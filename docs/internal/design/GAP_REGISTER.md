@@ -15,7 +15,7 @@
 | GAP-1 | 无视线模型（line of sight / 遮蔽探测） | `grep -rn 'line_of_sight\|obscured' src/rulesets/dnd2024/` 无命中 | Hide 的第三前提（"不在任何敌人视线内"）、战前潜行、F11 的远程重定向 | 阶段三（2D 地图 / 迷雾） | 未开工 |
 | GAP-2 | 技能检定系统是占位符 | `combat/resolution.py::_hide_events` 用 `DC = 10 + 存活敌人最高感知**豁免**` 冒充被动察觉 | Hide、开锁、拆陷阱、扒窃、所有将来的技能检定 | 独立片「检定工具」 | 未开工 |
 | GAP-3 | 战斗内无通用技能检定原语 | `combat/primitives.py::INTENT_TYPES` 无 `ability_check`；`check.resolved/ability_check` 只在 dispel 等处内联 | 任何"花动作掷技能"的新动作都要重抄一遍掷骰段 | 并入 GAP-4 任务书（`_skill_check_events`） | 已立项 |
-| GAP-4 | 无 GM 发起检定的入口 | `webui/services/game_controls.py::check_request_for_action` 只接受玩家 `text`；DC 取 `game_config.difficulty` 全局值 | "DM：这里有一把锁，DC 15" 这个最自然的裁定动作无法表达 | `GAP4_GM_CHECK_REQUEST_TASK_SPEC_2026-11-20.md`（已定稿） | 未开工 |
+| GAP-4 | 无 GM 发起检定的入口 | 初稿证据：`webui/services/game_controls.py::check_request_for_action` 只接受玩家 `text`；DC 取 `game_config.difficulty` 全局值 | "DM：这里有一把锁，DC 15" 这个最自然的裁定动作无法表达 | `GAP4_GM_CHECK_REQUEST_TASK_SPEC_2026-11-20.md`（A 片：`manual_rolls` 的 `check` 块 + 规则集结算 hook + 人类面板；B 片：全局 `request_ability_check` 工具） | 已修 |
 | GAP-5 | 无 Surprised / 遭遇前状态 | `grep -rn 'surprised' src/` 无命中；`combat.start` 不接受"谁先动手" | 战前潜行的产物（突袭）无消费者 | S0-F10C 的前置 | 未开工 |
 | GAP-6 | Utilize（操作）动作未实现（**数据已存在，缺意图**） | `INTENT_TYPES` 无 `utilize`；数据齐：`equipment_catalogs/srd_tools.json` 35 个工具带 `utilize: [{task, dc, ability}]`（含 `thieves_tools` 的 Pick a lock / Disarm a trap，DC 15、ability dex）；`srd_adventuring_gear.json` 另有 Ball Bearings / Bell / Caltrops / Chain 的操作原文与 DC | Fast Hands ②、所有"操纵物件"的行为 | S0-F10E | 未开工（**不需要对象模型**，见 §附注 A） |
 | GAP-7 | 物品激活只能治疗 | `items/activation.py::_EFFECT_KEYS = {"mode", "healing"}`；`ACTIVATION_COSTS = {"action", "bonus_action"}` | 魔法物品无一可用样本（135 条物品中激活声明 0 条） | S0-F10D | 未开工 |
