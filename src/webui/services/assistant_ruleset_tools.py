@@ -9,6 +9,12 @@ composition root records ``source -> runtime_id`` when it registers the source.
 This module holds no mechanics.  Each tool turns agent arguments into the same
 structured intent the table-facing path submits, so validation, dice, events
 and state mutation stay in one authoritative pipeline.
+
+This module also does not decide *which* runtime gets which builder: naming a
+concrete ruleset id is only legal in the composition root
+(``scripts/architecture_fitness.py`` keeps it that way), so the mapping lives
+next to the runtime opt-in list in ``webui/api.py`` and the builders here are
+plain callables.
 """
 from __future__ import annotations
 
@@ -21,9 +27,18 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from src.application_actions import ApplicationAction
+from src.engine.modules import ruleset_runtime
+from src.webui.services._common import is_game_gm
 
 #: Cover levels a GM may declare, in ascending order (SRD 5.2.1).
 COVER_LEVELS = ('none', 'half', 'three_quarters', 'total')
+#: Duration markers a GM-declared condition may carry.  They are *engine*
+#: markers, not free text: a marker the engine cannot honour would neither
+#: expire nor be cleared when combat ends, so it is refused rather than stored.
+#: Importing the ruleset's constant here would cross the concrete-ruleset
+#: boundary, so the list is mirrored and a ruleset-side test holds the two
+#: equal (`tests/rulesets/test_dnd2024_gm_condition_tool.py`).
+CONDITION_DURATIONS = ('combat', 'actor_turn_start', 'target_turn_start', 'target_turn_end')
 
 RULESET_DOMAIN_PREFIX = 'ruleset-'
 #: `register_source()` and `ApplicationAction.domain` both cap at 40 chars and
@@ -64,6 +79,10 @@ class RulesetToolDependencies:
     get_game: Callable[[str], Any]
     viewer_for: Callable[[Any, str], Any]
     submit_ruleset_intent: Callable[[str, str, bool, dict], Any] | None = None
+    #: The states this game's ruleset lets a GM hand out, read from the same
+    #: projection the human GM panel uses.  ``None`` means the runtime offers
+    #: no such list, which makes "apply" unavailable but leaves "remove" alone.
+    condition_catalog: Callable[[Any], list[dict]] | None = None
 
 
 def _digest(value: Any) -> str:
@@ -91,12 +110,12 @@ def _ruleset_state(game: Any) -> dict:
     return state if isinstance(state, dict) else {}
 
 
-def _cover_targets(game: Any) -> list[dict]:
-    """Combatants a cover declaration can name, in stable order.
+def _targetable_actors(game: Any) -> list[dict]:
+    """Combat actors a GM declaration can name, in stable order.
 
-    Cover validation only accepts players and enemies, so companions are
-    deliberately absent here: offering a value the validator will reject would
-    turn one clean retry into two.
+    Both cover and condition validation accept only players and enemies, so
+    companions are deliberately absent here: offering a value the validator
+    will reject would turn one clean retry into two.
     """
 
     rows: list[dict] = []
@@ -132,24 +151,72 @@ def _set_cover_schema() -> dict:
     }
 
 
-def ruleset_tools(
-    deps: RulesetToolDependencies, runtime_id: str,
-) -> tuple[ApplicationAction, ...]:
-    """Every agent-facing tool owned by one ruleset."""
+def _set_condition_schema() -> dict:
+    return {
+        'type': 'object',
+        'properties': {
+            'game_key': {'type': 'string', 'maxLength': 200},
+            'run_id': {'type': 'string', 'maxLength': 120},
+            'target_id': {'type': 'string', 'maxLength': 120},
+            'condition': {'type': 'string', 'maxLength': 80, 'minLength': 1},
+            'action': {'type': 'string', 'enum': ['apply', 'remove']},
+            'duration': {'type': 'string', 'enum': list(CONDITION_DURATIONS)},
+        },
+        'required': ['game_key', 'run_id', 'target_id', 'condition', 'action'],
+        'additionalProperties': False,
+    }
 
     submit_ruleset_intent = deps.submit_ruleset_intent
     if submit_ruleset_intent is None:
         return ()
 
-    domain = ruleset_domain(runtime_id)
+def _condition_catalog(deps: RulesetToolDependencies, game: Any) -> list[dict]:
+    """The states a GM may hand out, cut down to what a model needs to choose.
 
-    def set_cover_guard(args: dict, owner: str) -> str:
+    The ruleset keeps the mechanical flags and the source binding; a tool only
+    needs identity and rules text.  Reading the same projection the GM panel
+    reads is what keeps the two lists from drifting.
+    """
+
+    reader = deps.condition_catalog
+    if reader is None:
+        return []
+    rows = reader(game) or []
+    return [
+        {
+            'id': str(row.get('id') or ''),
+            'name': str(row.get('name') or row.get('id') or ''),
+            'summary': str(row.get('summary') or ''),
+        }
+        for row in rows
+        if isinstance(row, dict) and row.get('id')
+    ]
+
+
+def _state_guard(deps: RulesetToolDependencies):
+    """Digest of the rule state a declaration is about to change."""
+
+    def guard(args: dict, owner: str) -> str:
         game, viewer = _game(deps, args, owner)
         return _digest({
             'run_id': game.run_id,
             'ruleset_state': deepcopy(_ruleset_state(game)),
             'viewer_uid': getattr(viewer, 'uid', ''),
         })
+
+    return guard
+
+
+def dnd2024_tools(
+    deps: RulesetToolDependencies, runtime_id: str,
+) -> tuple[ApplicationAction, ...]:
+    """This ruleset's agent tools, or none when it cannot submit intents."""
+
+    if deps.submit_ruleset_intent is None:
+        return ()
+
+    domain = ruleset_domain(runtime_id)
+    guard = _state_guard(deps)
 
     async def set_cover(args: dict, owner: str) -> Any:
         game, viewer = _game(deps, args, owner)
@@ -171,7 +238,7 @@ def ruleset_tools(
                 'error_code': 'COMBAT_NOT_ACTIVE',
                 'error': 'Cover can only be declared while combat is active',
             }
-        targets = _cover_targets(game)
+        targets = _targetable_actors(game)
         target_id = str(args['target_id'])
         if target_id not in {row['actor_id'] for row in targets}:
             return {
@@ -200,7 +267,7 @@ def ruleset_tools(
             _set_cover_schema(),
             set_cover,
             mutation=True,
-            guard=set_cover_guard,
+            guard=guard,
             domain=domain,
             effect='write',
             instructions=(
@@ -213,6 +280,35 @@ def ruleset_tools(
                 'current list. '
                 'Levels: none, half (+2 AC and Dex saves), three_quarters (+5), '
                 'total (cannot be targeted directly).'
+            ),
+        ),
+        ApplicationAction(
+            'set_condition',
+            'Apply or remove one rulebook condition on a combatant',
+            _set_condition_schema(),
+            set_condition,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'Apply or remove one rulebook condition on a combatant (a GM '
+                'adjudication, not a spell or feature effect). Only the GM may '
+                'call this, and only while combat is active. '
+                'target_id must be one of the actor_id values from '
+                'get_ruleset_available_actions (gameplay.combat.actors), but only '
+                'players and enemies can carry a GM-declared condition '
+                '(companions are not covered yet), e.g. player:<uid> or '
+                'enemy:<id>; an unknown id comes back with the current list. '
+                'condition must be an id from '
+                'get_ruleset_available_actions (gameplay.combat.condition_catalog), '
+                'i.e. the same rulebook states the GM panel offers; for '
+                'action "apply" a wrong id comes back with that list. '
+                'duration is optional and defaults to until removed: "combat" '
+                'clears it when combat ends, actor_turn_start / target_turn_start / '
+                'target_turn_end clear it at the start or end of that turn. '
+                'action "remove" accepts any condition id, including effects a '
+                'spell or feature put there — that is a cleanup, not a grant.'
             ),
         ),
     )

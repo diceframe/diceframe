@@ -87,6 +87,24 @@ def can_modify_character(session_uid: str, target_uid: str, gm_uid: str, owner: 
     return session_uid == target_uid or session_uid == gm_uid or owner
 
 
+def _ruleset_tool_builders() -> dict[str, Any]:
+    """Which agent tools each opted-in runtime offers.
+
+    The mapping lives here because this is the only layer allowed to name a
+    concrete ruleset (`scripts/architecture_fitness.py` keeps the generic
+    service modules runtime-agnostic).  It is keyed by runtime id, the same key
+    the domain table uses, so 「这个 runtime 有没有工具」只有一个答案来源。
+
+    A runtime listed in `_agent_ruleset_runtime_ids()` but missing here offers
+    nothing: silence is the safe default.  A test holds the two lists equal, so
+    a new opt-in cannot ship without its builder unnoticed.
+    """
+
+    from src.webui.services.assistant_ruleset_tools import dnd2024_tools
+
+    return {"core:dnd2024": dnd2024_tools}
+
+
 class WebAPI:
     """WebUI 数据接口，供前端页面调用。
 
@@ -1130,13 +1148,14 @@ class WebAPI:
         # （core:dnd2024），而 source/domain 只允许 [a-z0-9_-]，所以名字由
         # 规范化生成、归属查表，绝不从 domain 反解 runtime。
         from src.webui.services.assistant_ruleset_tools import (
-            RulesetToolDependencies, ruleset_domain, ruleset_source_name, ruleset_tools,
+            RulesetToolDependencies, ruleset_domain, ruleset_source_name,
         )
         ruleset_tool_dependencies = RulesetToolDependencies(
             get_game=self.get_game_instance,
             viewer_for=lambda instance, owner: resolve_viewer(
                 instance, user_id=owner, owner_authenticated=True, player_preview=False),
             submit_ruleset_intent=self.ruleset_submit_intent,
+            condition_catalog=self._ruleset_condition_catalog,
         )
         self._ruleset_agent_sources: dict[str, str] = {}
         self._ruleset_agent_domains: dict[str, str] = {}
@@ -1146,7 +1165,8 @@ class WebAPI:
             self._ruleset_agent_domains[runtime_id] = ruleset_domain(runtime_id)
             self.application_actions.register_source(
                 source_name,
-                lambda runtime_id=runtime_id: ruleset_tools(ruleset_tool_dependencies, runtime_id),
+                lambda runtime_id=runtime_id: self._ruleset_agent_tools(
+                    ruleset_tool_dependencies, runtime_id),
             )
         self._assistant_agent = AgentRuntime(AgentDependencies(
             llm_client=lambda: self._llm_client, configuration_error=self._llm_configuration_error,
@@ -2157,6 +2177,34 @@ class WebAPI:
 
     def _resolve_ruleset_check(self, instance: Any, uid: str, check: dict[str, Any]):
         return rule_loading.resolve_ruleset_check(self._load_runtime_for_game, instance, uid, check)
+
+    def _ruleset_condition_catalog(self, instance: Any) -> list[dict[str, Any]]:
+        """The states a GM may hand out in this game, as its ruleset defines them.
+
+        与人类 GM 面板同源：都读 `gameplay_view` 的 `condition_catalog`，所以
+        目录只有一份投影。runtime 没有这个投影时返回空表——工具据此拒绝
+        "施加"，而不是凭空的通用条件清单冒充规则书。
+        """
+
+        try:
+            runtime = self._load_runtime_for_game(instance)
+        except Exception:  # noqa: BLE001 - 解析失败等于没有目录
+            return []
+        view = getattr(runtime, "gameplay_view", None)
+        if not callable(view):
+            return []
+        try:
+            projection = view(instance, viewer_id="", viewer_is_gm=True) or {}
+        except Exception:  # noqa: BLE001 - 投影失败不编造目录
+            return []
+        combat = projection.get("combat") or {}
+        return [row for row in (combat.get("condition_catalog") or []) if isinstance(row, dict)]
+
+    def _ruleset_agent_tools(self, deps: Any, runtime_id: str) -> tuple[Any, ...]:
+        """One runtime's tools; a runtime without a builder offers none."""
+
+        builder = _ruleset_tool_builders().get(str(runtime_id))
+        return tuple(builder(deps, runtime_id)) if builder else ()
 
     def _agent_ruleset_runtime_ids(self) -> tuple[str, ...]:
         return rule_loading.AGENT_RULESET_RUNTIME_IDS
