@@ -1180,6 +1180,21 @@ class Dnd2024Runtime:
             "success": total >= dc,
         }
 
+    def ability_check_options(self, instance: Any, uid: str) -> dict[str, list[str]]:
+        """GM 可以点名的检定类型（G4）。
+
+        技能的合法集合直接取角色卡已派生的 ``proficiencies.skill_values`` 的键——
+        那正是 :meth:`resolve_ability_check` 查的表，所以两边不会漂移。返回空表
+        会被调用方读成"能检定，但没有技能"，所以没建卡的角色一律抛错。
+        """
+
+        sheet = instance.get_character_sheet(uid)
+        canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
+        if not isinstance(canonical, dict):
+            raise ValueError("character is missing ruleset_character")
+        skills = sorted((canonical.get("proficiencies") or {}).get("skill_values") or {})
+        return {"abilities": list(ABILITY_IDS), "skills": skills}
+
     def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
         locale = str(getattr(instance, "language", "") or "")
         bundle = self.load_bundle(locale)

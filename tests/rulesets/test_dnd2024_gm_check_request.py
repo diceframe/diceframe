@@ -9,7 +9,11 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
+from src.engine.participant_view import resolve_viewer
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from src.webui.services.assistant_gameplay_tools import GameplayToolDependencies, gameplay_tools
 from src.webui.services.manual_rolls import ManualRollDependencies, ManualRollService
 
 from dnd2024_monk_common import SequenceRng
@@ -175,3 +179,126 @@ def test_a_dnd_check_rejects_at_most_comparison():
 
     assert created["ok"] is False
     assert "at_least" in created["error"]
+
+
+# ------------------------------------------- B 片：AI GM 的工具走同一条服务
+
+
+def _tool_and_service(instance, runtime):
+    """工具 + 真实的 `manual_rolls` 服务：不假造提交，走的是生产那条路。"""
+
+    async def save(_instance):
+        return None
+
+    service = ManualRollService(ManualRollDependencies(
+        lambda key: tuple(key.split("/")),
+        lambda _key: instance,
+        save,
+        None,
+        resolve_check=lambda inst, uid, check: runtime.resolve_ability_check(
+            inst, uid, check, rng=SequenceRng([10]),
+        ),
+    ))
+    deps = GameplayToolDependencies(
+        get_game=lambda _key: instance,
+        viewer_for=lambda inst, owner: resolve_viewer(
+            inst, user_id=owner, owner_authenticated=True, player_preview=False),
+        create_manual_roll=service.create,
+        check_options=runtime.ability_check_options,
+    )
+    tools = {tool.name: tool for tool in gameplay_tools(deps)}
+    return tools["request_ability_check"], service
+
+
+CHECK_ARGS = {"game_key": "test/game", "target_uids": ["gm"],
+              "skill": "perception", "dc": 12, "label": "你面前有一把锁"}
+
+
+def test_the_options_list_is_the_set_the_resolver_accepts():
+    _engine, instance = _instance()
+    runtime = Dnd2024Runtime()
+
+    options = runtime.ability_check_options(instance, "gm")
+
+    assert options["abilities"] == ["str", "dex", "con", "int", "wis", "cha"]
+    # 技能集合直接来自角色卡派生的 skill_values：结算认的就是这些键。
+    assert len(options["skills"]) == 18
+    assert "perception" in options["skills"]
+    # 词表里的 id 结算真的认，取到的修正也与角色卡一致（不只是回声输入）。
+    resolved = runtime.resolve_ability_check(
+        instance, "gm", {"skill": "perception", "dc": 10}, rng=SequenceRng([10]),
+    )
+    assert resolved["skill"] == "perception"
+    assert resolved["modifier"] == 2
+    assert resolved["total"] == 12 and resolved["success"] is True
+    with pytest.raises(ValueError, match="unknown skill"):
+        runtime.resolve_ability_check(instance, "gm", {"skill": "not_a_skill", "dc": 10})
+
+
+def test_the_tool_creates_a_pending_request_the_player_can_roll():
+    _engine, instance = _instance()
+    runtime = Dnd2024Runtime()
+    tool, service = _tool_and_service(instance, runtime)
+
+    result = asyncio.run(tool.handler(
+        {**CHECK_ARGS, "run_id": instance.run_id}, "gm",
+    ))
+
+    assert result["ok"] is True, result
+    request = result["request"]
+    assert request["purpose"] == "check"
+    assert request["check"] == {"ability": "", "skill": "perception", "dc": 12}
+    assert request["status"] == "pending"
+    # 走的是同一个存储：列表里查得到，玩家点一下就由规则集结算。
+    assert [row["id"] for row in service.list("test/game", "gm")] == [request["id"]]
+    resolved = asyncio.run(service.resolve(
+        "test/game", "gm", request["id"], {"run_id": instance.run_id},
+    ))
+    assert resolved["ok"] is True, resolved
+    assert resolved["result"]["modifier"] == 2  # perception 熟练
+    assert resolved["result"]["verdict"] == "success"
+
+
+def test_the_tool_can_ask_for_a_bare_ability_check():
+    _engine, instance = _instance()
+    runtime = Dnd2024Runtime()
+    tool, service = _tool_and_service(instance, runtime)
+
+    result = asyncio.run(tool.handler(
+        {**CHECK_ARGS, "run_id": instance.run_id, "skill": "", "ability": "str"}, "gm",
+    ))
+
+    assert result["ok"] is True, result
+    assert result["request"]["check"] == {"ability": "str", "skill": "", "dc": 12}
+    resolved = asyncio.run(service.resolve(
+        "test/game", "gm", result["request"]["id"], {"run_id": instance.run_id},
+    ))
+    assert resolved["ok"] is True, resolved
+    assert resolved["result"]["modifier"] == 3  # str 17 → +3
+
+
+def test_a_bad_skill_never_leaves_a_pending_request():
+    _engine, instance = _instance()
+    runtime = Dnd2024Runtime()
+    tool, service = _tool_and_service(instance, runtime)
+
+    result = asyncio.run(tool.handler(
+        {**CHECK_ARGS, "run_id": instance.run_id, "skill": "not_a_skill"}, "gm",
+    ))
+
+    # 词表在规则集里，所以拒绝也由规则集给：工具把清单原样回给模型，
+    # 而且一条待掷请求都不留（玩家不会看到一张掷不动的卡）。
+    assert result["code"] == "UNKNOWN_SKILL"
+    assert "perception" in result["skills"]
+    assert service.list("test/game", "gm") == []
+
+
+def test_a_player_cannot_ask_for_a_check_through_their_assistant():
+    _engine, instance = _instance()
+    runtime = Dnd2024Runtime()
+    tool, service = _tool_and_service(instance, runtime)
+
+    result = asyncio.run(tool.handler({**CHECK_ARGS, "run_id": instance.run_id}, "p1"))
+
+    assert result["code"] == "GM_ONLY"
+    assert service.list("test/game", "gm") == []
