@@ -370,7 +370,7 @@ kind 说明「用哪种方式结算」，两者分离。
 | `temp_hp` | `resource.changed`（`resource: temp_hp`） | |
 | `condition` | `condition.applied` | `source_rider` 保留生产方声明的 kind |
 | `remove_condition` | `condition.removed` | |
-| `push` | `dnd2024.position.changed` | **必须双写** `feet` + `away_from` + `distance`（`attack_riders.py:353` 已有先例） |
+| `push` | `dnd2024.position.changed` | **双写** `feet` + `away_from` + `distance`（已落地） |
 | `teleport` | `dnd2024.position.changed`（`distance` + `forced`，无 `feet`/`away_from`） | 已有实现（`spell_resolution.py:1215`）；自选方向，不是「远离某人」 |
 | `zone` | `dnd2024.zone.created` / `zone.removed` / `zone.moved` | 已有三种事件 |
 | `dispel` | 逐目标 `condition.removed` + `dnd2024.concentration.ended` | 已有实现（按环阶或检定） |
@@ -382,7 +382,8 @@ kind 说明「用哪种方式结算」，两者分离。
 
 `push` 一条是 #905 的实测缺陷：应用点写 `distance` + `source_rider`，法术内联写
 `feet` + `away_from` + `distance`。reducer 两者都认（`_position_delta`），但少了
-`feet`/`away_from` 就失去 2D 输入，只能退化成符号。统一时按双写处理。
+`feet`/`away_from` 就失去 2D 输入，只能退化成符号。第 2 步已按双写统一：
+`render_effect` 是唯一发射点，三种来源的事件都带齐三个键。
 
 ## 6. 障碍：真、假、多大程度
 
@@ -414,9 +415,10 @@ kind 说明「用哪种方式结算」，两者分离。
    法术按 41 键全分派，`SPELL_EFFECT_KEYS` 之外的键直接拒绝；受击面按 §2
    判据排除，不迁移；
 3. ✅ `render_effect(item, source, *, target_id, source_actor_id, direction,
-   expires_after)`：先过 `gate`（体型 / 豁免）再渲染，事件逐字不变。
-   目前只有 `push` 与 `condition` 有渲染体——它们是唯一已有消费者的两种载荷，
-   其余 12 种等第 2/3 步接上消费者时再补，**不再造第二套形状**；
+   expires_after, spell_source, present_conditions)`：先过 `gate`（体型 / 豁免）
+   再渲染，事件逐字不变（含键序）。目前只有 `push` / `condition` /
+   `remove_condition` 有渲染体——它们是唯一已有消费者的三种载荷，
+   其余 11 种等第 2/3 步接上消费者时再补，**不再造第二套形状**；
 4. ✅ 全集比对用例：`test_every_shipped_spell_effect_accounts_for_every_key`
    逐条逐键断言「进了 casting 的某个分区，或被某个 item 接住」，不再只查 6 个字段。
    这条用例第一次跑就抓到 `misty_step` 整条法术在 v2 里没有效应（§4.1）；
@@ -428,17 +430,65 @@ kind 说明「用哪种方式结算」，两者分离。
    `{"condition": {}}` 仍拒绝；
 7. ✅ 「选择」不再被抹平：`damage.type_choice` / `modifier.resistance_choice`。
 
-尚未接的：法术的条件 / 推挤仍内联在 `spell_resolution`；职业特性 84 个载荷键
-仍由 handler 自己拼事件。两者都是第 2/3 步的接线，不新增字段。
+尚未接的：职业特性 84 个载荷键仍由 handler 自己拼事件（第 3 步，不新增字段）。
 
-**第 2 步（接线：数据驱动源）**
-法术 48 条 / 怪物 43 动作 / `save_action` / 武器精通 8 种改走同一应用点；
-消费方不再直读 `effect.get(...)`，由 ratchet 用例禁止。
+**第 2 步（接线：数据驱动源）——已完成**
+
+四类数据源都过同一个渲染器，事件形状逐字不变：
+
+| 源 | 应用点 | 备注 |
+|---|---|---|
+| 怪物 rider（19 条） | `_apply_effect_items` | P2a，`source` 由生产方声明 |
+| `save_action` 结果行 | `_apply_effect_items` | P3，豁免在动作侧掷过，逐项不再要 save |
+| 法术 48 条（条件 / 移除 / 推挤） | `render_effect` + `SpellSource` | 新增：施放侧五个快照（来源法术 / 环阶 / 时长文本 / 重复豁免 DC / 选定抗性）以 `SpellSource` 传入，不塞进 item |
+| 武器精通 8 种 | `_apply_effect_items` | 新增：`normalize_mastery_row`；触发面 `on` / `requires_damage` 不进 item |
+
+法术不走 `_apply_effect_items` 是因为它的豁免在 `spell_resolution` 已经掷过
+（还带着掩蔽、Careful Spell、Evasion 这些改写），再掷一次就是两个 DC。
+所以做法是「两条入口、一个渲染器」：**"豁免结果是什么"仍归各源**，
+**"事件怎么拼"只剩一处**。
+
+`push` 落地时双写 `feet` + `away_from` + `distance`（§5）：迁移前三处各写一半，
+reducer 两种都认，所以丢哪一半都不会立刻报错。
 
 **第 3 步（接线：职业特性）**
 1. 323 个 `parameters` 键的归属已完成（§4.5）：99 效应 / 68 来源 / 156 配置；
 2. 84 个载荷侧效应键（81 有执行方 + 3 未实现）归一到 v2，`CapabilityAction` 增加 `effects`；
 3. 特性侧产事件站点（约 24 处 / 7 个文件）改为读 `effects`，走第 2 步同一个应用点。
+
+`grep 'effect.get("condition")'` 的 ratchet 在 `combat/` 仍有 3 处落点，都是
+**决定**不是**渲染**（`catalog.py` 判断"这条效果有没有条件"、`hit_resolution`
+判断"entry 带不带条件"、`spell_resolution` 判断条件是否落地 + 免疫），
+所以棘轮应该盯「`"condition.applied"` 字面量」，不是盯 `effect.get`。
+
+### 7.1 第 3 步开工前要先定的两件事
+
+**（a）来源上下文只能有一个**
+
+法术侧第 2 步新增了 `SpellSource`。特性侧要传的是另一组（`feature_id` /
+`channel_effect` / `turns_remaining` / `save_repeat.dc`）。若再加一个
+`FeatureSource`，`render_effect` 会长出第三个 `*_source` 形参，下一个来源
+（怪物、长时效果）还会再加一个——那正是"每套方言一个形状"在函数签名上重演。
+
+做法：**合并成 `EffectSource`**，字段与 §4.6「来源声明（10）」那张表一一对应，
+空字段不落键。它是"这次落地以谁的名义"，不是载荷；载荷说"落什么"。
+
+**（b）到期键的映射是一次性决定，不是逐处改名**
+
+§4.6 的到期机制有 11 个键，分布在 16 个文件。事件里的键名是存档契约，不能
+趁重构改名叫 `lifetime`。映射表（写一次，之后逐键对照）：
+
+| item | 事件键 | 谁算 |
+|---|---|---|
+| `lifetime.duration` | `duration` | item 直接给（`1_minute` / `until_stand`） |
+| `lifetime.rounds` | `turns_remaining` | item 给轮数；`*_minutes * 10` 的换算留在来源 |
+| `lifetime.ends_on` | `ends_on` / `ends_on_*` | item 给声明，来源决定用哪个键名（各族既有约定） |
+| `upkeep.repeat_save` | `save_repeat: {ability, dc}` | 能力在 item，DC 快照在来源 |
+| `upkeep.concentration` | `concentration_owner` | 来源给 owner |
+| `expires_at_minute` / `expires_at_round` | 同名 | 来源按"现在 + 时长"算，**不进 item**：它是时钟，不是效应 |
+
+顺带把 11 个键归成三档（`duration_hours` / `duration_minutes` / `duration_rounds`
+三种写法其实是 `lifetime` 的三种单位），否则第 3 步会在每个 handler 里各判一次。
 
 **第 4 步（维护者）**
 `upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
