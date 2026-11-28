@@ -1,0 +1,364 @@
+# S0-EFFECT1：全量载荷形状（All-Effects Shape）
+
+| 项 | 值 |
+|---|---|
+| 切片 | S0-EFFECT1（重写：形状一次定完，接线分批） |
+| 性质 | 契约设计 + 全量归属表。本文件**不含实现** |
+| 基线 | `dfea4855`（#905 已关闭，代码保留在该分支） |
+| 取代 | `S0EFFECT1_EFFECT_ITEM_TASK_SPEC_2026-11-28.md` 的 §2 闭集与 §6 分期 |
+| 状态 | 待评审 |
+
+## 0. 结论
+
+「所有效应」在仓库里是**七套形状**，不是三套。#905 只把其中三套折进第四套的
+9 字段子集，且折损 30 个键 / 16 条法术。本文件给出唯一形状与全量归属，使
+「每个键都有归宿」成为可验证的事实，而不是一句声明。
+
+三条硬结论：
+
+1. **形状必须一次定完**。分批定形状的结果是每批都在原形状外再长一个分支，
+   最终仍是多套。分批只能发生在「接线」。
+2. **载荷与结算是两个范畴**。`dash` / `action_surge` / `restore_feature_use` /
+   `end_long_effect` 改的是预算、经济、计数、登记，不是「对谁造成什么」。
+   判据见 §2，一次可划清。
+3. **事件形状不是障碍**。`source` 由生产方声明、出口按来源渲染，是 #905 已经
+   验证过的办法；把它从 rider 扩展到全部载荷即可。
+
+## 1. 七套形状（代码事实）
+
+| # | 来源 | 位置 | 载荷字段 | 驱动方式 |
+|---|---|---|---|---|
+| 1 | `spell_effects` | `templates/.../srd_combat_core.json`（48 条） | **41 键** | 数据 |
+| 2 | 怪物动作 + rider | `srd_monsters.json`（157 只 / 43 动作 / 19 rider） | action 12 键、rider 5 键 | 数据 |
+| 3 | `save_action` 结果行 | `validation.py::_validate_save_action` | 9 键 + damage part 3 键 | 数据 |
+| 4 | 武器精通 | `weapon_masteries.py::WEAPON_MASTERY_EFFECTS`（8 种） | 10 键 | 数据 |
+| 5 | 职业特性 | `srd_class_features.json` 的 `parameters`（153 个对象）+ `KIND_HANDLERS`（30 个） | **323 键**；`CapabilityAction` 本身只有 `kind/count/effect_id` | 数据+代码 |
+| 6 | 长时效果 | `dnd2024.long_effect.applied` | `effect_id` + 开放 `detail` 字典 | 数据+代码 |
+| 7 | 条件事件 | `condition.applied`（16 个文件各自拼装） | **45 键**（3 必填 + 42 可选） | 代码 |
+
+第 5 是根因，而且规模比法术大一个量级：**职业特性的载荷既在数据里，又在代码里**。
+153 个特性对象带 `parameters`，共 **323 个互不相同的键名**；handler 读这些键，再在
+Python 里拼事件。所以「每条各做各的形状」不是比喻：323 个参数名就是 323 个方言。
+
+全量键数：41（法术）+ 17（怪物）+ 12（save_action）+ 10（精通）+ 323（特性）+
+45（条件事件）+ 3（长时效果）≈ **451 个键**要逐个归属。这是本次重构的真实规模。
+
+## 2. 判据：载荷 vs 结算
+
+一条效应**进**载荷，当且仅当它回答「对某个作用域造成什么」：
+
+- 伤害、治疗、临时生命、附加伤害
+- 条件（含豁免、体型、生物类型门）、条件移除
+- 推挤、传送
+- 静态修正（AC 加值、抗性、速度、掷骰优势）
+- 标记（可转移的持续目标 + 附带伤害/技能）
+- 授予资源（给目标一个可用的骰/点，如 `bardic_grant`）——**授予动作许可不算**（`cleave`/`nick`/`unarmed_strike` 的第二击是独立意图）
+
+一条效应**不进**载荷，当它改的是结算本身：
+
+| kind | 归属 | 理由 |
+|---|---|---|
+| `dash` / `disengage` / `dodge` | 回合经济 | 改移动预算与反应许可，无作用域 |
+| `action_surge` / `inspiration_slot_exchange` / `font_slot_to_points` / `font_create_slot` | 资源经济 | 改池子，不产生可结算效果 |
+| `restore_feature_use` | 使用计数 | 改计数器 |
+| `end_long_effect` | 效果登记 | 删登记，不发载荷 |
+| `hide` | 掷骰面 | 潜行的检定属于窗口层，不产生对应目标的载荷 |
+| `unarmed_strike` / `cleave` / `nick` 的授予部分 | 动作授予 | 第二击是独立意图 |
+
+30 个 kind 的完整归类（逐个核对过 `_xxx_events` 实际产出的事件类型）：
+
+| 归类 | 数 | kind（括号内为实际事件） |
+|---|---|---|
+| 瞬时载荷 | 14 | `temp_hp`(resource.changed) `invisible`(condition.applied) `resistance_all`(condition.applied) `intimidating_presence`(condition.applied) `innate_sorcery`(condition.applied) `rage`(condition.applied) `heal`(resource.changed) `steady_aim`(condition.applied) `divine_spark`(check+resource.changed) `turn_undead`(check+condition.applied) `abjure_foes`(check+condition.applied) `preserve_life`(resource.changed) `lay_on_hands`(resource.changed+condition.removed) `divine_sense`(condition.applied) |
+| 长时效果载荷 | 2 | `holy_nimbus`(long_effect.applied / `bright_light_radius`) `dragon_wings`(long_effect.applied / `fly_speed`) |
+| 授予 | 2 | `unarmed_strike`(grants_attack，伤害走攻击结算) `bardic_grant`(`bardic.granted`) |
+| 维持 | 1 | `rage_sustain`(`condition.sustained`) |
+| 结算 | 9 | `hide` `end_long_effect` `quivering_palm_end`(long_effect.ended) `dash` `dodge` `disengage` `action_surge` `restore_feature_use` `inspiration_slot_exchange` |
+| 资源经济 | 2 | `font_slot_to_points` `font_create_slot` |
+
+合计 14 + 2 + 2 + 1 + 9 + 2 = 30。
+
+注意两处此前被我算错的地方：`holy_nimbus` / `dragon_wings` 的载荷住在
+`long_effect.applied` 的 `detail` 里，不是普通条件；`bardic_grant` 与
+`unarmed_strike` 授予的是资源与攻击，不是「对目标造成什么」。按事件类型分类，
+而不是按 kind 名字想象。
+
+「瞬时载荷 14」不等于「一次搬完」：它们的载荷目前写在 `_xxx_events` 里，要抽成
+数据（§7 第 3 步），这是本重构最贵的一块，也是之前一直绕开的那块。
+
+## 3. 统一形状 v2
+
+两层：**14 个原子载荷** + **5 个维度子对象**（`scope` / `gate` / `lifetime` / `upkeep` / `face`）。每个子对象自带闭集，未知键一律拒绝。
+
+```python
+EFFECT_FIELDS_V2 = frozenset({
+    # 数值
+    "damage", "heal", "temp_hp", "extra_damage",
+    # 状态
+    "condition", "remove_condition",
+    # 位置
+    "push", "teleport",
+    # 静态修正
+    "modifier",
+    # 标记
+    "mark",
+    # 授予资源
+    "grant",
+    # 区域 / 驱散 / 复活
+    "zone", "dispel", "revive",
+    # 维度
+    "scope", "gate", "lifetime", "upkeep", "face",
+})
+```
+
+### 3.1 原子载荷
+
+| 字段 | 形状 | 说明 |
+|---|---|---|
+| `damage` | `{dice, type, half_on_success?, parts?}` | `parts` 为多段独立抗性；旧 `list[{dice,type,half}]` 归一到这里 |
+| `heal` | `{dice, add_ability?}` | `add_ability` 对应旧 `add_spell_ability` |
+| `temp_hp` | `{dice}` 或 `{flat}` | 二选一，同时给拒绝 |
+| `extra_damage` | `{dice, type, vs_creature_types?}` | `divine_smite` 的「对邪魔/亡灵额外 1d8」 |
+| `condition` | `{code, escape_dc?, meta?}` | `meta` 装 `resist_damage_types` / `implies_incapacitated` 等条件自身属性 |
+| `remove_condition` | `[code]` | `protection_from_poison` |
+| `push` | `{feet, size_at_most?}` | 旧 `{"kind":"push","distance":10}` 归一到这里 |
+| `teleport` | `{feet}` | `misty_step`；作用域恒为 `self` |
+| `modifier` | `{armor_class?, resistance?, obscurement?, speed?, roll?}` | 静态修正；`shield` 的 `armor_class_bonus:5`、`protection_from_energy` 的 `resist_choice`、`fog_cloud` 的遮蔽等级 |
+| `mark` | `{damage, type, duration_hours, hours_by_slot?, retarget_ft?, grants_skills?}` | `hunter_s_mark` 的 7 个键收敛成一个子对象 |
+| `grant` | `{resource, amount?}` | 授予一个可用资源（灵感骰等）；授予「再打一次」不在此列 |
+| `zone` | `{obscurement?, radius_ft}` | `fog_cloud` / `darkness`；持续在 `lifetime`，几何在来源 |
+| `dispel` | `{max_level?, check_ability?}` | `dispel_magic`：按环阶自动或施法属性检定移除条件 |
+| `revive` | `{hp?, stabilized_only?}` | `revivify` / `spare_the_dying`：`stabilize` 是 `stabilized_only` 档 |
+
+### 3.2 维度
+
+| 字段 | 形状 | 取值 |
+|---|---|---|
+| `scope` | 枚举 | `target` / `self` / `area` / `multi`（`repeat_targets`） |
+| `gate` | `{save?, size_at_most?, creature_types?}` | 落地前的判定；`save` 为 `{ability, dc}`，DC 由来源提供（法术 339 条没有 DC 字段） |
+| `lifetime` | `{tier, duration?, ends_on?}` | `tier` = `instant` / `expiring` / `maintained` |
+| `upkeep` | `{concentration?, repeat_save?, retarget_ft?}` | **维护者协议**：谁在什么时机回来问它 |
+| `face` | 枚举 | `hit` / `miss`：这次结算属于攻击的哪一面（`graze`）。**不叫 `trigger`**，那个名字已被法术的反应窗口占用 |
+
+`upkeep` 是本版新增的核心维度。三档寿命只是分类，回答不了「谁回来问」：
+`save_repeat` 是每回合重掷、`concentration` 是专注级联、`mark` 是可转移。
+把维护者写进形状，到期逻辑才只有一份。
+
+### 3.3 不进 item 的两件事
+
+- **casting-shape**（`mode` / `range` / `target_count` / `save` / `upcast_*` /
+  `trigger` / `radius_ft` / `magical` / `damage_type_choice` / `target_creature_types` /
+  `repeat_targets` / `mark_duration_hours_by_slot`）：回答「怎么掷、对谁、花什么」，
+  属于来源。它们不进闭集，但**必须在归属表里有位置**（§4.1 的 casting 列）。
+- **来源上下文**（施法者、法术引用、环阶、施放当刻 DC 快照）：应用点的参数，
+  不是 item 的字段。
+
+## 4. 全量归属表
+
+规则：每个键必须落在 casting / v2 字段 / 明确排除 三者之一，不允许「消失了」。
+
+### 4.1 `spell_effects`：41 键（48 条）
+
+| 归属 | 键数 | 键 |
+|---|---|---|
+| casting | 15 | `mode` `range` `target_count` `save` `damage_type_choice` `radius_ft` `magical` `upcast_damage` `upcast_target_count` `upcast_healing` `upcast_flat` `mark_duration_hours_by_slot` `trigger` `target_creature_types` `repeat_targets` |
+| lifetime / upkeep | 3 | `concentration` → `upkeep.concentration`；`save_repeat` → `upkeep.repeat_save`；`duration_rounds` → `lifetime.duration` |
+| payload | 23 | 见下 |
+
+payload 23 键的落点：
+
+| 旧键 | 新位置 |
+|---|---|
+| `damage` + `damage_type` + `half_on_success` | `damage.{dice,type,half_on_success}` |
+| `healing` + `add_spell_ability` | `heal.{dice,add_ability}` |
+| `temp_hp` | `temp_hp.dice` |
+| `condition` + `condition_duration` | `condition.code` + `lifetime.duration` |
+| `ends_on` | `lifetime.ends_on` |
+| `removes_conditions` | `remove_condition` |
+| `push` | `push.feet` |
+| `armor_class_bonus` | `modifier.armor_class` |
+| `resist_choice` | `modifier.resistance` |
+| `extra_damage` + `extra_damage_creature_types` | `extra_damage.{dice,vs_creature_types}` |
+| `marks_target` + `mark_damage` + `mark_damage_type` + `mark_duration_hours` + `mark_retarget_range` + `mark_find_skills` | `mark.{damage,type,duration_hours,retarget_ft,grants_skills}` |
+| `target_scope` | `scope` |
+| `level` | `zone.obscurement`（注意：此键在 spell_effects 里**只**表示遮蔽等级，`fog_cloud` / `darkness` 各 1 次；法术环级不在本表） |
+
+`level` 的同名异义是既有事实，不是本设计引入的：两处取值是 `"heavily"`，与环级无关。
+归属时必须按 `mode: obscuring_zone` 解释。
+
+### 4.2 怪物 stat block：action 12 键 + rider 5 键
+
+| 归属 | 键 |
+|---|---|
+| action 元数据 | `id` `name` `kind` |
+| casting | `repeat`（多攻）`ability` + `dc`（豁免）`usage_limits` `combo` `pool` `choice` |
+| payload 分支 | `on_fail` / `on_success` → 效果项列表 |
+| rider → v2 | `kind` → `source`（生产方声明）· `condition` → `condition.code` · `duration` → `lifetime.duration` · `escape_dc` → `condition.escape_dc` · `max_target_size` → `gate.size_at_most` |
+
+19 条 rider 的 `kind` 只有 3 种（`prone` 7 / `grapple` 8 / `condition` 4），
+`push` 尚未出现在怪物数据里——即 #905 里「rider 的 push 分支」目前没有数据支撑。
+
+### 4.3 `save_action`：9 个动作键 + 3 个 damage part 键
+
+| 归属 | 键 |
+|---|---|
+| 动作 | `id` `name` `kind` `description` |
+| casting | `ability` `dc` `usage_limits` |
+| payload | `on_fail` / `on_success` → 效果项列表（`EFFECT_FIELDS_V2` 的子集） |
+| 旧 damage part | `dice` `type` `half` → `damage.parts[]` |
+
+### 4.4 武器精通：10 键（8 种）
+
+| 归属 | 键 |
+|---|---|
+| 触发面 | `on`（`hit` / `miss`）`requires_damage` `once_per_turn` |
+| payload | `condition` `duration` `feet`(push) `size_at_most` `ability`(豁免属性) |
+| casting | `target_within_ft`（cleave 的独立攻击距离） |
+| 非载荷 | `nick`（`light_extra_as_action`）、`cleave` 的授予部分、`graze` 的 `miss_damage` 需要「失败面也结算」这一新维度（`on: miss`） |
+
+`graze` 是唯一「命中失败仍造成伤害」的载荷。触发面（`hit` / `miss`）不是 `gate`
+的一部分——`gate` 决定载荷落不落地，触发面决定这次结算属于哪个面。v2 需要一个
+`face` 维度，否则 `graze` 只能继续走自己的实现。
+
+### 4.5 职业特性：323 个参数键 / 30 个 kind
+
+规模：`srd_class_features.json` 里 153 个对象带 `parameters`，去重后 **323 个键名**。
+执行形状 `CapabilityAction` 只有 `kind/count/effect_id`——参数说明「造成什么」，
+kind 说明「用哪种方式结算」，两者分离。
+
+按词根粗分（仅用于估量级，不是归属结论）：
+
+| 粗类 | 数 | 例子 |
+|---|---|---|
+| 直接是载荷 | ~81 | `damage_dice` `damage_type` `heal_dice` `temp_hp_dice` `condition` `push_distance_ft` `save_ability` `half_on_success_save` `extra_damage` `resist_all_except` |
+| 特性配置（不进载荷） | ~43 | `spell_choice_*` `free_cast_*` `invocation_*` `always_prepared` `metamagic_slots` `armor_category_grants` |
+| 需逐条判定 | ~199 | `daze_condition` `turn_conditions` `sear_die` `bright_light_radius` `deflect_damage_types` `rider_flat`… |
+
+**这 199 条判定本身就是第 3 步的第一个交付**，不能跳过去直接写归一器——判错的
+字段会被静默归到「配置」，等于又丢一次。
+
+30 个 kind 的结算归类见 §2：16 个产载荷（14 瞬时 + 2 长时）、14 个不产
+（授予 2 + 维持 1 + 结算 9 + 资源经济 2）。
+
+迁移前，任何「所有效应已统一」的说法都不成立：16 个 kind 的载荷分散在
+323 个参数名里，其中 2 份还藏在 `long_effect.detail` 这个开放字典里。
+
+### 4.6 条件事件：45 键（最大的一套）
+
+`condition.applied` 是所有非伤害效应的公共出口。45 个不同键散在 16 个文件里各自
+拼装，没有任何闭集——这比法术表更分散，也是「每条各做各的形状」最明显的证据。
+按用途归四类：
+
+| 用途 | 键 | 落点 |
+|---|---|---|
+| 核心（3） | `target_id` `condition` `duration` | `condition.code` + `lifetime.duration` |
+| 来源声明（10） | `source_actor_id` `source_feature` `source_rider` `source` `feature_id` `concentration_owner` `source_spell_ref` `source_spell_level` `weapon_ref` `paid_with` | 来源上下文（应用点参数），不进 item |
+| 到期机制（11） | `ends_on` `ends_on_incapacitated` `ends_on_damage` `ends_on_source_incapacitated` `expires_at_minute` `expires_at_round` `turns_remaining` `duration_minutes` `duration_rounds` `sustained_this_turn` `established` | `lifetime.ends_on` + `upkeep` |
+| 修正与条件行为（21） | `attack_bonus` `bonus` `ability` `armor_class_bonus` `cover_armor_class_bonus` `cover_dex_save_bonus` `cover_source_feature_id` `resist_damage_types` `resist_all_except` `damage_type_choices` `bright_light_radius` `dim_light_beyond` `light_automation` `range_ft` `creature_types` `flees_from` `banishment` `channel_effect` `turn_choice_limit` `save_repeat` `dc` | `condition.meta` |
+
+三点事实：
+
+- 到期机制有 11 个键，说明「什么时候到期」目前由每个生产方自己约定，没有统一时钟；
+- 其中属性修正 13 个键，说明「条件携带属性修正」是既有做法，v2 的 `modifier` 只是把
+  它从事件字段搬到 item 字段；
+- AC 修正有两种写法（`armor_class_bonus` 挂条件、`cover_armor_class_bonus` 挂掩体），
+  归属时按「修正的来源」分，不按名字分。
+
+`long_effect.applied` 的 `detail`（`bright_light_radius` / `fly_speed` / `target_id`）
+是同一问题的另一处：开放字典，无闭集。处置相同——纳入闭集校验，未知键拒绝。
+
+## 5. 事件渲染映射
+
+内部一份形状，出口按来源渲染成既有事件——`source` 由生产方声明，不从条件名反推。
+
+| item | 事件 | 备注 |
+|---|---|---|
+| `damage` | `resource.changed`（`resource: hp`, `delta: -n`） | `damage_type` / `rolls` / `critical` / `resisted` 照旧 |
+| `heal` | `resource.changed`（`delta: +n`） | |
+| `temp_hp` | `resource.changed`（`resource: temp_hp`） | |
+| `condition` | `condition.applied` | `source_rider` 保留生产方声明的 kind |
+| `remove_condition` | `condition.removed` | |
+| `push` | `dnd2024.position.changed` | **必须双写** `feet` + `away_from` + `distance`（`attack_riders.py:353` 已有先例） |
+| `teleport` | `dnd2024.position.changed`（`distance` + `forced`，无 `feet`/`away_from`） | 已有实现（`spell_resolution.py:1215`）；自选方向，不是「远离某人」 |
+| `zone` | `dnd2024.zone.created` / `zone.removed` / `zone.moved` | 已有三种事件 |
+| `dispel` | 逐目标 `condition.removed` + `dnd2024.concentration.ended` | 已有实现（按环阶或检定） |
+| `revive` | `dnd2024.character.revived` / `condition.applied: stable` | 已有实现 |
+| `modifier` | `condition.applied` + meta | 现状如此（`shield` / `blessed` 都是 condition 携带修正） |
+| `extra_damage` | 第二段 `resource.changed` | 独立抗性边界 |
+| `mark` | `dnd2024.attack_mark.set` | |
+| `gate.save` | `check.resolved`（`kind: save`） | DC 快照在来源侧算 |
+
+`push` 一条是 #905 的实测缺陷：应用点写 `distance` + `source_rider`，法术内联写
+`feet` + `away_from` + `distance`。reducer 两者都认（`_position_delta`），但少了
+`feet`/`away_from` 就失去 2D 输入，只能退化成符号。统一时按双写处理。
+
+## 6. 障碍：真、假、多大程度
+
+| # | 障碍 | 性质 | 拦不拦 | 规模 |
+|---|---|---|---|---|
+| 1 | 职业特性载荷既在数据又在代码 | 真 | 拦第 3 步，不拦形状 | 323 参数键 / 153 对象 / 16 个 handler；`CapabilityAction` 需扩 `effects` |
+| 2 | 维护者协议缺失（`save_repeat` / 专注 / 标记转移） | 真 | 不拦形状（`upkeep` 一个子对象表达） | 3 类，涉 2 + 15 + 1 条法术 |
+| 3 | `long_effect.detail` 无闭集 | 真 | 不拦形状 | 2 处产出点 |
+| 3b | `condition.applied` 的 42 个可选键无闭集 | 真 | 不拦形状（`condition.meta` 表达修正、`lifetime` 表达到期） | 16 个文件、45 键 |
+| 4 | 事件形状是存档契约 | **假** | 不拦 | 出口渲染层，`source` 声明已有先例 |
+| 5 | 闭集太小（9 字段） | **假** | 不拦 | 扩到 19 顶层 + 子闭集，加字段不破坏任何输入 |
+| 6 | 数据量（48 法术 / 43 动作 / 8 精通 / 157 只怪） | 工期 | 不拦 | 机械迁移 |
+
+**结论：没有任何一条要求「形状分批」。** 之前分四片定形状，是流程纪律
+（每片独立过 CI、独立审核）反过来塑造了设计，这是 #905 的根因。
+
+## 7. 迁移路径
+
+形状一次定完，之后只有接线，不新增字段。
+
+**第 1 步（形状，零行为变更）**
+1. `effect_items.py` 落地 `EFFECT_FIELDS_V2` 与各子闭集；
+2. 全量归一：七套方言 → v2，未知键拒绝（存量数据里的已知键逐个映射，见 §4）；
+3. 事件渲染表落成 `render_effect(item, source) -> events`；
+4. 全集比对用例：对**每个方言的每条数据**断言「原始键集合 == 已映射键集合 ∪ 明确排除」，
+   并留下排除名单与理由。
+
+**第 2 步（接线：数据驱动源）**
+法术 48 条 / 怪物 43 动作 / `save_action` / 武器精通 8 种改走同一应用点；
+消费方不再直读 `effect.get(...)`，由 ratchet 用例禁止。
+
+**第 3 步（接线：职业特性）**
+1. 先把 323 个 `parameters` 键逐条归属（载荷 / 配置 / 判定不出），产出第二张
+   《特性参数归属表》——这一步不写代码；
+2. 载荷类键归一到 v2，`CapabilityAction` 增加 `effects`；
+3. 16 个 handler 改为读 `effects`，走第 2 步同一个应用点。
+
+**第 4 步（维护者）**
+`upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
+标记转移。此前它们各写各的。
+
+## 8. 验收
+
+1. **零丢失**：七套方言的每一个键都有归宿，用例逐条证明（不是抽样）。
+2. **行为等价**：第 1 步跑全量回归，事件流快照一致；第 2/3 步逐源对照旧事件。
+3. **无第二形状**：`grep 'effect.get("condition")'` 在 `combat/` 与 `features/`
+   零命中（白名单除外），作为只减不增棘轮——第 2/3 步完成后才生效，形状步不强制。
+4. **未知键拒绝**：任何方言出现未登记键即失败，不允许默认丢弃。
+
+## 9. 与 #905 的关系
+
+保留：`source` 由生产方声明、三档寿命、唯一应用点、`damage_node_for`、
+`test_effect_ownership.py` 的只减不增名单。
+
+推翻：
+
+| #905 的做法 | 本文件 |
+|---|---|
+| 9 字段闭集 | 19 顶层 + 子闭集（§3） |
+| `SPELL_CASTING_FIELDS` 白名单（未知键默认丢弃） | 全集分派，未知键拒绝（§4.1） |
+| 法术条件/推挤仍内联 | 第 2 步接线（§7） |
+| 「48 条一条不丢」的断言只查 6 个字段 | 全集比对（§8.1） |
+| 形状分四片 | 形状一次定，接线分批（§7） |
+
+## 10. 执行反思
+
+这一片失败的形态不是「漏做某项」，而是**用可独立审核的最小片去切一个必须整体
+一致的对象**。形状被切碎后，每片都能自圆其说，合起来仍是四套方言；而「事件形状
+不变」被当成拒绝统一的理由，实际上它只是要求出口渲染，不要求内部保留多套。
+
+后续切片的判据应改为：**形状类改动一次性完成，无论多大；行为类改动才分批。**
