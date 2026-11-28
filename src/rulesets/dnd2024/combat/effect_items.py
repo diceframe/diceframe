@@ -435,6 +435,60 @@ def normalize_rider_items(raw_items: Any) -> list[tuple[str, dict[str, Any]]]:
     return pairs
 
 
+#: 武器精通里真正回答"造成什么"的三种 kind。其余五种（`miss_damage` /
+#: `light_extra_as_action` / `granted_attack`）改的是结算面或授予资格，
+#: 不产生目标状态，按 §2 判据不进 item。
+MASTERY_PAYLOAD_KINDS = frozenset({"apply_condition", "save_condition", "push"})
+
+
+def normalize_mastery_row(raw: Any) -> tuple[str, dict[str, Any]] | None:
+    """一条武器精通效果 → ``(source, item)``。不是载荷的 kind 返回 None。
+
+    精通没有 rider 种类：``source`` 是空串，``condition.applied`` 因此不带
+    ``source_rider``（与迁移前一致）。``on`` / ``requires_damage`` /
+    ``once_per_turn`` 回答的是"这次命中的哪一面触发"，不是"目标身上落什么"，
+    它们留在注册表里、由命中流程判断；只有载荷进 item。
+
+    声明里没写 ``kind`` 的条目按"施加条件"读——命中侧早就在没有 kind 时这么
+    默认了，数据里也确有这种条目（`sap` / `vex` / `slow` 的 entry 只带条件）。
+    """
+
+    if not isinstance(raw, dict):
+        return None
+    kind = str(raw.get("kind") or ("apply_condition" if raw.get("condition") else ""))
+    if kind not in MASTERY_PAYLOAD_KINDS:
+        return None
+    item: dict[str, Any] = {}
+    gate: dict[str, Any] = {}
+    if kind == "push":
+        feet = int(raw.get("feet") or 0)
+        if feet <= 0:
+            return None
+        item["push"] = {"feet": feet}
+    else:
+        code = str(raw.get("condition") or "")
+        if not code:
+            return None
+        item["condition"] = {"code": code}
+        # 倒下类没有写 duration 时是"直到站起来"；其余没写就是没有期限可言。
+        duration = str(raw.get("duration") or ("until_stand" if kind == "save_condition" else ""))
+        if duration:
+            item["lifetime"] = {"duration": duration}
+        if kind == "save_condition":
+            dc = int(raw.get("dc") or 0)
+            if dc <= 0:
+                # DC 由命中方算好写进来；缺失说明声明有误，fail closed：
+                # 不掷骰、也不施加条件，避免"必然失败"的豁免。
+                return None
+            gate["save"] = {"ability": str(raw.get("ability") or "con"), "dc": dc}
+    size_at_most = str(raw.get("size_at_most") or "")
+    if size_at_most:
+        gate["size_at_most"] = size_at_most
+    if gate:
+        item["gate"] = gate
+    return "", item
+
+
 def normalize_outcome_row(row: dict[str, Any]) -> list[dict[str, Any]]:
     """一条 `save_action` 结果行 → 效果项列表。
 

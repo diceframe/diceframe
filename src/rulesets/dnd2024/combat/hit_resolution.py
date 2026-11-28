@@ -14,6 +14,7 @@ from .effect_items import (
     duration_of,
     gate_of,
     normalize_effect_item,
+    normalize_mastery_row,
     normalize_rider_items,
     render_effect,
 )
@@ -1156,66 +1157,19 @@ class CombatHitResolutionMixin:
         Called only after the hit is final, so a Shield or Uncanny Dodge that
         turned it into a miss never pushes anyone or rolls a save.  Conditions,
         pushes and save-or-condition all come through here for that reason.
+
+        每条精通先归一成 v2 项再交给唯一应用点：体型门槛与豁免都在那里，
+        所以"推不动太大的人"与"豁免成功就不倒"只有一处判断。
         """
 
         events: list[dict[str, Any]] = []
         for effect in mastery_effects:
-            if not isinstance(effect, dict):
+            pair = normalize_mastery_row(effect)
+            if pair is None:
                 continue
-            kind = str(effect.get("kind") or "condition")
-            if kind == "push":
-                limit = str(effect.get("size_at_most") or "")
-                if limit and not size_at_most(str(target.get("size") or ""), limit):
-                    continue
-                feet = int(effect.get("feet") or 0)
-                if feet <= 0:
-                    continue
-                # 方向不在这里算：事件只说"推多远、远离谁"。1D 与将来的 2D
-                # 都由位置权威（reducer）解释这一句，发射点不认识几何。
-                events.append({
-                    "type": "dnd2024.position.changed",
-                    "actor_id": target_id,
-                    "feet": feet,
-                    "away_from": attacker_id,
-                    # 过渡期双写：旧事件重放与既有消费者仍读这个有符号值。
-                    "distance": feet * (
-                        1 if self._position(combat, target_id)
-                        >= self._position(combat, attacker_id) else -1
-                    ),
-                    "forced": True,
-                    "source_rider": "push",
-                })
-                continue
-            if kind == "save_condition":
-                ability = str(effect.get("ability") or "con")
-                dc = int(effect.get("dc") or 0)
-                if dc <= 0:
-                    # DC 由命中方算好写进来；缺失说明声明有误，fail closed：
-                    # 不掷骰、也不施加条件，避免"必然失败"的豁免。
-                    continue
-                check = self._saving_throw_check(
-                    instance, combat, target, target_id, ability, dc,
-                    attacker_id, events, rng,
-                )
-                # `_saving_throw_check` 只把"传奇抗性"之类的补充追加到列表，
-                # 豁免本身是返回值：不 append 就只剩 apply、没有掷骰记录。
-                events.append(check)
-                if check["success"]:
-                    continue
-                events.append({
-                    "type": "condition.applied",
-                    "target_id": target_id,
-                    "condition": str(effect["condition"]),
-                    "duration": str(effect.get("duration") or "until_stand"),
-                    "source_actor_id": attacker_id,
-                })
-                continue
-            if not effect.get("condition"):
-                continue
-            events.append({
-                "type": "condition.applied", "target_id": target_id,
-                **effect,
-            })
+            events.extend(self._apply_effect_items(
+                instance, combat, attacker_id, target, [pair], rng, events=events,
+            ))
         return events
 
     def _enemy_zero_hp_feature_events(

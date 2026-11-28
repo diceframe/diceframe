@@ -26,6 +26,7 @@ from src.rulesets.dnd2024.combat.effect_items import (
     duration_of,
     lifetime_of,
     normalize_effect_item,
+    normalize_mastery_row,
     normalize_outcome_row,
     normalize_rider,
     normalize_spell_effect,
@@ -243,6 +244,57 @@ def test_spell_effects_are_rendered_in_removal_then_application_order() -> None:
 
     _, items = normalize_spell_effect(EFFECTS["protection_from_poison"])
     assert [next(iter(item)) for item in items][:2] == ["remove_condition", "condition"]
+
+
+# ---------------------------------------------------------------------------
+# 武器精通 → v2
+# ---------------------------------------------------------------------------
+
+
+def test_mastery_payload_kinds_become_items_and_the_trigger_face_does_not() -> None:
+    """`on` / `requires_damage` 说的不是"目标身上落什么"。
+
+    触发面留在注册表里、由命中流程判断；item 只留载荷。命中侧给条件类条目
+    构造 entry 时本来就不再带 `kind`，所以没有 kind 而带 condition 的条目
+    按"施加条件"读——这条默认以前也写在命中流程里。
+    """
+
+    assert normalize_mastery_row({
+        "kind": "apply_condition", "on": "hit", "requires_damage": True,
+        "condition": "next_attack_advantage", "duration": "after_next_attack",
+    }) == ("", {
+        "condition": {"code": "next_attack_advantage"},
+        "lifetime": {"duration": "after_next_attack"},
+    })
+    assert normalize_mastery_row({
+        "kind": "push", "on": "hit", "feet": 10, "size_at_most": "large",
+    }) == ("", {"push": {"feet": 10}, "gate": {"size_at_most": "large"}})
+
+
+def test_mastery_save_condition_carries_its_gate() -> None:
+    """Topple 的豁免是 `gate.save`：DC 由命中方算好写入，没有 DC 就不落地。"""
+
+    assert normalize_mastery_row({
+        "kind": "save_condition", "on": "hit", "ability": "con",
+        "condition": "prone", "duration": "until_stand", "dc": 13,
+    }) == ("", {
+        "condition": {"code": "prone"},
+        "lifetime": {"duration": "until_stand"},
+        "gate": {"save": {"ability": "con", "dc": 13}},
+    })
+    # 没有 DC = 声明有误：fail closed，而不是造一次必然失败的豁免。
+    assert normalize_mastery_row({
+        "kind": "save_condition", "condition": "prone", "duration": "until_stand",
+    }) is None
+
+
+def test_mastery_kinds_that_change_settlement_are_not_payloads() -> None:
+    for raw in (
+        {"kind": "miss_damage"},                  # graze：改失败面的结算
+        {"kind": "light_extra_as_action"},         # nick：改经济
+        {"kind": "granted_attack", "target_within_ft": 5},  # cleave：授予一次攻击
+    ):
+        assert normalize_mastery_row(raw) is None
 
 
 # ---------------------------------------------------------------------------
