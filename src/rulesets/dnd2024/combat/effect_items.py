@@ -1,17 +1,26 @@
-"""S0-EFFECT1：载荷（"对某个目标造成什么"）的唯一词汇。
+"""S0-EFFECT1：载荷的唯一形状（v2）。
 
-本模块只回答 *造成什么*，不回答 *什么时候*、*对谁*：
+本模块回答一件事：**"对某个目标造成什么"**。它不回答"什么时候""对谁""花什么"
+——那三件事属于来源（casting-shape）与窗口层。
 
-* **时机**属于五个入口（掷骰面 / 命中后 / 主动使用 / 被动持续 / 反应），它们各有
-  自己的生命周期，合并会吞掉差异；
-* **目标集**属于来源（法术的 `target_count`、怪物动作的目标、攻击的 `target_id`）；
-* **对掷骰本身的修饰**（优势、加值）属于窗口层，不是这里。
+形状分两层：
 
-三档寿命（§3.3）：瞬间 / 带过期 / 需维护。需维护也有到期点，但它多一个维护者
-（专注、每回合重掷），所以是独立的一档而不是"带过期的特例"。
+* **原子载荷**（14 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
+  ``condition`` ``remove_condition`` ``push`` ``teleport`` ``modifier`` ``mark``
+  ``grant`` ``zone`` ``dispel`` ``revive``。每个自带闭集。
+* **维度**（5 个）：``scope`` ``gate`` ``lifetime`` ``upkeep`` ``face``。
+  ``gate`` 回答"落不落地"，``lifetime`` 回答"活多久"，``upkeep`` 回答"谁回来
+  问它"，``face`` 回答"属于攻击的哪一面"。
 
-P1 只做形状；P2a 起 rider 已接入应用点，P3 起 `save_action` 也接入——所以本模块
-**已经参与行为**，但事件形状保持不变（`source` 由生产方声明）。
+一个 item 至少有一个原子载荷；纯维度 item 是空效果，拒绝。
+
+**事件形状不属于这里**：``render_effect`` 把 item 渲染成既有的线上事件
+（``condition.applied`` / ``dnd2024.position.changed`` / ``resource.changed``），
+``source`` 由生产方声明，不从条件名反推。这是存档兼容的唯一手段。
+
+**收纳口径**（本片边界）：只收「主动选择目标并造成效应」的效应那一半。
+改结算的（``dash`` / ``action_surge`` / 受击面的伤害倍率与减伤）不进 item——
+它们不产生新状态，只改一次正在结算的数值。
 """
 
 from __future__ import annotations
@@ -20,73 +29,345 @@ from typing import Any
 
 from .primitives import CombatIntentError
 
-#: 效果项的字段闭集。少一个字段就意味着某种规则表达不了，多一个字段就意味着
-#: 有一份数据会静默失效——所以未知字段一律拒绝。
-EFFECT_ITEM_FIELDS = frozenset({
-    "damage", "condition", "duration", "escape_dc", "push",
+# ---------------------------------------------------------------------------
+# 闭集
+# ---------------------------------------------------------------------------
+
+DAMAGE_FIELDS = frozenset({"dice", "type", "half_on_success", "parts"})
+HEAL_FIELDS = frozenset({"dice", "add_ability"})
+TEMP_HP_FIELDS = frozenset({"dice", "flat"})
+EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
+CONDITION_FIELDS = frozenset({"code", "escape_dc", "meta"})
+PUSH_FIELDS = frozenset({"feet", "size_at_most"})
+TELEPORT_FIELDS = frozenset({"feet"})
+MODIFIER_FIELDS = frozenset({
+    "armor_class", "resistance", "resistance_except", "obscurement",
+    "speed", "roll", "sense", "light", "attack_bonus", "immune_conditions",
+})
+MARK_FIELDS = frozenset({
+    "damage", "type", "kind", "duration_hours", "hours_by_slot",
+    "retarget_ft", "grants_skills",
+})
+GRANT_FIELDS = frozenset({"resource", "amount"})
+ZONE_FIELDS = frozenset({"obscurement", "radius_ft"})
+DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
+REVIVE_FIELDS = frozenset({"hp", "stabilized_only"})
+
+#: 每个原子载荷的字段闭集。值是 ``None`` 的载荷取列表或标量（见 ``_check``）。
+PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
+    "damage": DAMAGE_FIELDS,
+    "heal": HEAL_FIELDS,
+    "temp_hp": TEMP_HP_FIELDS,
+    "extra_damage": EXTRA_DAMAGE_FIELDS,
+    "condition": CONDITION_FIELDS,
+    "remove_condition": None,
+    "push": PUSH_FIELDS,
+    "teleport": TELEPORT_FIELDS,
+    "modifier": MODIFIER_FIELDS,
+    "mark": MARK_FIELDS,
+    "grant": GRANT_FIELDS,
+    "zone": ZONE_FIELDS,
+    "dispel": DISPEL_FIELDS,
+    "revive": REVIVE_FIELDS,
+}
+
+EFFECT_PAYLOADS = frozenset(PAYLOAD_FIELDS)
+
+GATE_FIELDS = frozenset({"save", "size_at_most", "creature_types"})
+LIFETIME_FIELDS = frozenset({"tier", "duration", "ends_on"})
+UPKEEP_FIELDS = frozenset({"concentration", "repeat_save", "retarget_ft"})
+SAVE_FIELDS = frozenset({"ability", "dc"})
+
+SCOPE_VALUES = frozenset({"target", "self", "area", "multi"})
+FACE_VALUES = frozenset({"hit", "miss"})
+LIFETIME_TIERS = frozenset({"instant", "expiring", "maintained"})
+
+EFFECT_DIMENSIONS = frozenset({"scope", "gate", "lifetime", "upkeep", "face"})
+
+#: 效果项顶层字段闭集。少一个意味着某条规则表达不了；多一个意味着有数据
+#: 会静默失效——所以未知字段一律拒绝，不做"尽力而为"。
+EFFECT_FIELDS_V2 = EFFECT_PAYLOADS | EFFECT_DIMENSIONS
+
+#: 旧 rider 的四种 kind。读的一方要一直认识它们。
+LEGACY_RIDER_KINDS = frozenset({"condition", "prone", "grapple", "push"})
+
+#: 旧 rider / 旧平铺 item 才有的键。出现即走归一路径，不当作 v2 直接收。
+LEGACY_ONLY_FIELDS = frozenset({
+    "kind", "distance", "duration", "escape_dc", "max_target_size",
+    "save", "half_on_success", "save_repeat",
+})
+
+#: `save_action` 结果行**输入方言**允许的平铺字段。这是客户端提交的形状，
+#: 不是 v2 item——归一器负责把它翻成 v2，两个闭集因此可以各自演进。
+SAVE_ACTION_ROW_FIELDS = frozenset({
+    "damage", "condition", "push", "duration", "escape_dc",
     "max_target_size", "save", "half_on_success", "save_repeat",
 })
 
-#: 旧 rider 的四种 kind。P2/P4 会逐步停止产出它们，但读的一方要一直认识。
-LEGACY_RIDER_KINDS = frozenset({"condition", "prone", "grapple", "push"})
-
-#: 寿命三档。``save_repeat`` 是第三档的标志：需要维护的效果一定有重掷，
-#: 而"带过期"的条件没有维护者。专注（concentration）是 casting-shape，
-#: 由施法侧回答，不进载荷。
 LIFETIME_INSTANT = "instant"
 LIFETIME_EXPIRING = "expiring"
 LIFETIME_MAINTAINED = "maintained"
 
 
-def normalize_effect_item(raw: Any) -> dict[str, Any] | None:
-    """一条旧 rider 或一条新效果项 → 效果项。认不出来就返回 None。
+# ---------------------------------------------------------------------------
+# 校验
+# ---------------------------------------------------------------------------
 
-    不做"尽力而为"的猜测：认不出的形状会让调用方跳过并记账，而不是半懂不懂地
-    施加一半。``save`` 在本片保留 ``{"ability","dc"}``——DC 由来源提供是 P2 的
-    事，P1 先把形状统一，不顺手改语义。
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _check_payload(key: str, value: Any, label: str) -> None:
+    fields = PAYLOAD_FIELDS[key]
+    if fields is None:
+        # `remove_condition`：条件码列表。
+        if not isinstance(value, list) or not value:
+            raise CombatIntentError(f"{label} effect item {key} must be a non-empty list")
+        if any(not isinstance(code, str) or not code for code in value):
+            raise CombatIntentError(f"{label} effect item {key} has an empty code")
+        return
+    if not isinstance(value, dict):
+        raise CombatIntentError(f"{label} effect item {key} must be an object")
+    if not value:
+        raise CombatIntentError(f"{label} effect item {key} is empty")
+    unknown = sorted(set(value) - fields)
+    if unknown:
+        raise CombatIntentError(f"{label} effect item {key} has unknown field(s): {unknown[0]}")
+    if key in {"damage", "extra_damage"}:
+        if not str(value.get("dice") or ""):
+            raise CombatIntentError(f"{label} effect item {key} needs dice")
+    if key == "heal" and not str(value.get("dice") or ""):
+        raise CombatIntentError(f"{label} effect item heal needs dice")
+    if key == "temp_hp" and ("dice" in value) == ("flat" in value):
+        # 二选一：同时给两种来源，读的一方只能挑一个，另一个静默失效。
+        raise CombatIntentError(f"{label} effect item temp_hp takes dice or flat, not both")
+    if key == "condition":
+        if not str(value.get("code") or ""):
+            raise CombatIntentError(f"{label} effect item condition needs a code")
+        meta = value.get("meta")
+        if meta is not None and not isinstance(meta, dict):
+            raise CombatIntentError(f"{label} effect item condition meta must be an object")
+    if key == "push":
+        feet = value.get("feet")
+        if not _is_int(feet) or feet == 0:
+            raise CombatIntentError(f"{label} effect item push needs a non-zero feet")
+    if key == "teleport" and not _is_int(value.get("feet")):
+        raise CombatIntentError(f"{label} effect item teleport needs a distance")
+    if key == "zone":
+        # 几何在来源（`radius_ft` 属于 casting），所以 zone 只带遮蔽等级也合法。
+        if not str(value.get("obscurement") or "") and not _is_int(value.get("radius_ft")):
+            raise CombatIntentError(f"{label} effect item zone needs obscurement or radius")
+    if key == "grant" and not str(value.get("resource") or ""):
+        raise CombatIntentError(f"{label} effect item grant needs a resource")
+
+
+def _check_dimension(key: str, value: Any, label: str) -> None:
+    if key in {"scope", "face"}:
+        allowed = SCOPE_VALUES if key == "scope" else FACE_VALUES
+        if value not in allowed:
+            raise CombatIntentError(f"{label} effect item {key} is invalid")
+        return
+    if not isinstance(value, dict) or not value:
+        raise CombatIntentError(f"{label} effect item {key} must be a non-empty object")
+    fields = {"gate": GATE_FIELDS, "lifetime": LIFETIME_FIELDS, "upkeep": UPKEEP_FIELDS}[key]
+    unknown = sorted(set(value) - fields)
+    if unknown:
+        raise CombatIntentError(f"{label} effect item {key} has unknown field(s): {unknown[0]}")
+    if key == "gate":
+        save = value.get("save")
+        if save is not None:
+            if not isinstance(save, dict):
+                raise CombatIntentError(f"{label} effect item gate.save must be an object")
+            unknown = sorted(set(save) - SAVE_FIELDS)
+            if unknown:
+                raise CombatIntentError(
+                    f"{label} effect item gate.save has unknown field(s): {unknown[0]}",
+                )
+            if not str(save.get("ability") or ""):
+                raise CombatIntentError(f"{label} effect item gate.save needs an ability")
+    if key == "lifetime":
+        tier = value.get("tier")
+        if tier is not None and tier not in LIFETIME_TIERS:
+            raise CombatIntentError(f"{label} effect item lifetime.tier is invalid")
+
+
+def validate_effect_item(item: Any, label: str) -> None:
+    """一个 v2 效果项。未知字段、空效果、载荷/维度形状错误都拒绝。"""
+
+    if not isinstance(item, dict):
+        raise CombatIntentError(f"{label} effect item must be an object")
+    unknown = sorted(set(item) - EFFECT_FIELDS_V2)
+    if unknown:
+        raise CombatIntentError(f"{label} effect item has unknown field(s): {unknown[0]}")
+    if not set(item) & EFFECT_PAYLOADS:
+        raise CombatIntentError(f"{label} effect item has no payload")
+    for key, value in item.items():
+        if key in EFFECT_PAYLOADS:
+            _check_payload(key, value, label)
+        else:
+            _check_dimension(key, value, label)
+
+
+# ---------------------------------------------------------------------------
+# 读
+# ---------------------------------------------------------------------------
+
+
+def lifetime_of(item: dict[str, Any]) -> str:
+    """三档寿命。显式 ``lifetime.tier`` 优先，否则按维护者 / 到期点推断。"""
+
+    lifetime = item.get("lifetime")
+    if isinstance(lifetime, dict) and lifetime.get("tier"):
+        return str(lifetime["tier"])
+    if (item.get("upkeep") or {}).get("repeat_save"):
+        return LIFETIME_MAINTAINED
+    if isinstance(lifetime, dict) and (lifetime.get("duration") or lifetime.get("ends_on")):
+        return LIFETIME_EXPIRING
+    return LIFETIME_INSTANT
+
+
+def duration_of(item: dict[str, Any], default: str = "combat") -> str:
+    lifetime = item.get("lifetime")
+    if isinstance(lifetime, dict) and lifetime.get("duration"):
+        return str(lifetime["duration"])
+    return default
+
+
+def gate_of(item: dict[str, Any]) -> dict[str, Any]:
+    gate = item.get("gate")
+    return gate if isinstance(gate, dict) else {}
+
+
+def damage_item(items: list[dict[str, Any]], label: str) -> dict[str, Any]:
+    """挑出带伤害的那一个 item。
+
+    不写 ``items[0]``：顺序是实现细节，哪天归一器先产条件再产伤害，
+    ``items[0]`` 就会把条件当伤害用。
     """
 
-    if not isinstance(raw, dict):
-        return None
-    unknown = sorted(set(raw) - EFFECT_ITEM_FIELDS - {"kind", "distance"})
+    for item in items:
+        payload = item.get("damage")
+        if isinstance(payload, dict) and payload.get("dice"):
+            return item
+    raise CombatIntentError(f"{label} effect has no damage item")
+
+
+# ---------------------------------------------------------------------------
+# 归一：旧形状 → v2
+# ---------------------------------------------------------------------------
+
+
+def _looks_like_v2(raw: dict[str, Any]) -> bool:
+    if set(raw) & LEGACY_ONLY_FIELDS:
+        return False
+    condition = raw.get("condition")
+    if condition is not None and not isinstance(condition, dict):
+        return False
+    push = raw.get("push")
+    return not (push is not None and not isinstance(push, dict))
+
+
+def _legacy_to_v2(raw: dict[str, Any]) -> dict[str, Any] | None:
+    """旧 flat item / 旧 rider → v2。认不出就返回 None。"""
+
+    unknown = sorted(set(raw) - EFFECT_FIELDS_V2 - LEGACY_ONLY_FIELDS)
     if unknown:
         # 静默丢弃未知字段等于把数据错误藏起来：调用方以为施加了，其实没有。
         raise CombatIntentError(f"effect item has unknown field(s): {unknown[0]}")
     kind = raw.get("kind")
     if kind is not None and kind not in LEGACY_RIDER_KINDS:
         return None
+
     item: dict[str, Any] = {}
-    if kind == "push" or "push" in raw:
-        distance = raw.get("push", raw.get("distance"))
-        if not isinstance(distance, int) or isinstance(distance, bool) or distance <= 0:
+    damage = raw.get("damage")
+    if isinstance(damage, dict) and str(damage.get("dice") or ""):
+        part: dict[str, Any] = {
+            "dice": str(damage["dice"]),
+            "type": str(damage.get("type") or ""),
+        }
+        if damage.get("half") or raw.get("half_on_success"):
+            part["half_on_success"] = True
+        item["damage"] = part
+
+    push = raw.get("push", raw.get("distance"))
+    if kind == "push" or push is not None:
+        if not isinstance(push, int) or isinstance(push, bool) or push == 0:
             return None
-        item["push"] = distance
-    if kind in {"condition", "prone", "grapple"} or "condition" in raw:
-        condition = str(raw.get("condition") or ("prone" if kind == "prone" else
-                                                 "grappled" if kind == "grapple" else ""))
-        if not condition:
+        item["push"] = {"feet": push}
+
+    code = raw.get("condition")
+    if code is None and kind == "prone":
+        code = "prone"
+    elif code is None and kind == "grapple":
+        code = "grappled"
+    if code is not None:
+        if not str(code or ""):
             return None
+        condition: dict[str, Any] = {"code": str(code)}
+        if raw.get("escape_dc") is not None:
+            condition["escape_dc"] = int(raw["escape_dc"])
         item["condition"] = condition
-    if "damage" in raw:
-        item["damage"] = raw["damage"]
-    for key in ("duration", "max_target_size", "save", "half_on_success", "save_repeat"):
-        if key in raw and raw[key] not in (None, "", {}):
-            item[key] = raw[key]
-    if "escape_dc" in raw:
-        item["escape_dc"] = raw["escape_dc"]
-    elif kind == "grapple":
-        item["escape_dc"] = raw.get("escape_dc")
+
+    gate: dict[str, Any] = {}
+    save = raw.get("save")
+    if isinstance(save, dict) and save.get("ability"):
+        gate["save"] = {
+            "ability": str(save["ability"]),
+            **({"dc": int(save["dc"])} if save.get("dc") is not None else {}),
+        }
+    if str(raw.get("max_target_size") or ""):
+        gate["size_at_most"] = str(raw["max_target_size"])
+    if gate:
+        item["gate"] = gate
+
+    lifetime: dict[str, Any] = {}
+    if raw.get("duration") not in (None, ""):
+        lifetime["duration"] = str(raw["duration"])
+    if lifetime:
+        item["lifetime"] = lifetime
+
+    if raw.get("save_repeat") not in (None, "", {}):
+        item["upkeep"] = {"repeat_save": raw["save_repeat"]}
+
     if not item:
         return None
     return item
+
+
+def normalize_effect_item(raw: Any) -> dict[str, Any] | None:
+    """任意一种旧形状 → v2。认不出来返回 None；形状错则拒绝。
+
+    幂等：已是 v2 的 item 原样校验后返回。
+    """
+
+    if not isinstance(raw, dict):
+        return None
+    if _looks_like_v2(raw):
+        if not raw:
+            return None
+        validate_effect_item(raw, "normalized")
+        return dict(raw)
+    return _legacy_to_v2(raw)
+
+
+def normalize_effect_items(raw_items: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw_items, list):
+        return []
+    items: list[dict[str, Any]] = []
+    for raw in raw_items:
+        item = normalize_effect_item(raw)
+        if item is not None:
+            items.append(item)
+    return items
 
 
 def normalize_rider(raw: Any) -> tuple[str, dict[str, Any]] | None:
     """一条旧 rider → ``(source, item)``。
 
     `source` 是**生产方声明的**种类，不是从条件名反推的——反推会把
-    `{"kind":"condition","condition":"prone"}` 写成 `"prone"`，而旧事件写的是
-    `"condition"`。事件的 `source_rider` 保留它，replay 才不变。
+    ``{"kind":"condition","condition":"prone"}`` 写成 ``"prone"``，而旧事件写的是
+    ``"condition"``。事件的 ``source_rider`` 保留它，replay 才不变。
     """
 
     item = normalize_effect_item(raw)
@@ -94,7 +375,6 @@ def normalize_rider(raw: Any) -> tuple[str, dict[str, Any]] | None:
         return None
     source = str((raw or {}).get("kind") or "")
     if not source:
-        # 新形状没有 kind：由 item 自己回答它是什么。
         source = "push" if "push" in item else "condition"
     return source, item
 
@@ -114,96 +394,211 @@ def normalize_outcome_row(row: dict[str, Any]) -> list[dict[str, Any]]:
     """一条 `save_action` 结果行 → 效果项列表。
 
     旧行是 ``{"damage": [{"dice","type"}, ...]}``（一到两段、各自独立抗性），
-    新行直接是效果项。两种都收：旧数据零迁移是 §4 的承诺。
+    新行直接是效果项。两种都收：旧数据零迁移是承诺。
     """
 
     damage = row.get("damage")
     if isinstance(damage, list):
-        items = [
-            {"damage": {"dice": part["dice"], "type": str(part.get("type") or ""),
-                        **({"half": True} if part.get("half") else {})}}
-            for part in damage
-            if isinstance(part, dict) and part.get("dice")
-        ]
+        items: list[dict[str, Any]] = []
+        for part in damage:
+            if not isinstance(part, dict) or not part.get("dice"):
+                continue
+            payload: dict[str, Any] = {
+                "dice": str(part["dice"]),
+                "type": str(part.get("type") or ""),
+            }
+            if part.get("half") or row.get("half_on_success"):
+                payload["half_on_success"] = True
+            items.append({"damage": payload})
         return items
     item = normalize_effect_item(row)
     return [item] if item is not None else []
 
 
-def normalize_effect_items(raw_items: Any) -> list[dict[str, Any]]:
-    if not isinstance(raw_items, list):
-        return []
-    items: list[dict[str, Any]] = []
-    for raw in raw_items:
-        item = normalize_effect_item(raw)
-        if item is not None:
-            items.append(item)
-    return items
+# ---------------------------------------------------------------------------
+# 归一：spell_effects → (casting, items)
+# ---------------------------------------------------------------------------
 
-
-#: 法术效果里**不是载荷**的字段：掷骰形状、目标集、施法形状、升环参数。
-#: 它们回答"怎么掷、对谁、花什么"，不回答"造成什么"。
+#: 法术效果里回答"怎么掷、对谁、花什么"的字段：属于来源，不进 item。
 SPELL_CASTING_FIELDS = frozenset({
-    "mode", "save", "range", "target_count", "upcast_target_count", "radius_ft",
-    "concentration", "duration_rounds", "level", "magical", "upcast_damage",
-    "upcast_level", "damage_type_choice", "trigger", "half_on_success",
-    "condition_duration", "damage", "condition", "damage_type", "save_repeat",
+    "mode", "range", "target_count", "save", "damage_type_choice", "radius_ft",
+    "magical", "upcast_damage", "upcast_target_count", "upcast_healing",
+    "upcast_flat", "mark_duration_hours_by_slot", "trigger",
+    "target_creature_types", "repeat_targets",
+    # `duration_rounds` 留在 casting：它的消费方 `_duration_for` 负责把"几轮"
+    # 翻成引擎的 duration 词（`1_minute` / `10_minutes`…）。在这里提前翻等于
+    # 把一张表抄成两份。
+    "duration_rounds",
 })
+
+#: 回答"活多久 / 谁回来问"的字段：进维度。
+SPELL_LIFETIME_FIELDS = frozenset({"save_repeat", "concentration"})
+
+#: 回答"造成什么"的字段：进原子载荷。
+SPELL_PAYLOAD_FIELDS = frozenset({
+    "damage", "damage_type", "half_on_success",
+    "healing", "add_spell_ability",
+    "temp_hp",
+    "condition", "condition_duration",
+    "ends_on",
+    "removes_conditions",
+    "push",
+    "armor_class_bonus",
+    "resist_choice",
+    "extra_damage", "extra_damage_creature_types",
+    "marks_target", "mark_damage", "mark_damage_type", "mark_duration_hours",
+    "mark_retarget_range", "mark_find_skills",
+    "target_scope",
+    "level",
+})
+
+#: `spell_effects` 的全部已知键（41）。不属于任何一组的键必须被拒绝，
+#: 而不是像 #905 那样默认丢弃——那一次丢了 30 个键还没人发现。
+SPELL_EFFECT_KEYS = SPELL_CASTING_FIELDS | SPELL_LIFETIME_FIELDS | SPELL_PAYLOAD_FIELDS
 
 
 def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """一条 `spell_effects` → ``(casting_shape, items)``。
+    """一条 `spell_effects` → ``(casting_shape, items)``。全键分派，未知键拒绝。"""
 
-    P4 只做这一步：把"怎么掷"与"造成什么"分开，并证明 48 条效果一条都不丢。
-    消费方迁移（resolver 改读 ``items``）是 P4b，分开是为了让"形状"先被验完。
-    """
+    unknown = sorted(set(effect) - SPELL_EFFECT_KEYS)
+    if unknown:
+        raise CombatIntentError(f"spell effect has unknown field(s): {unknown[0]}")
 
-    casting = {
-        key: value for key, value in effect.items()
-        if key in SPELL_CASTING_FIELDS
-        and key not in {"damage", "damage_type", "condition", "condition_duration",
-                        "save_repeat", "half_on_success"}
-    }
+    casting = {key: value for key, value in effect.items() if key in SPELL_CASTING_FIELDS}
+
+    gate: dict[str, Any] = {}
+    if effect.get("save"):
+        gate["save"] = {"ability": str(effect["save"])}
+    if effect.get("target_creature_types"):
+        gate["creature_types"] = list(effect["target_creature_types"])
+
+    lifetime: dict[str, Any] = {}
+    if effect.get("condition_duration"):
+        lifetime["duration"] = str(effect["condition_duration"])
+    if effect.get("ends_on"):
+        lifetime["ends_on"] = effect["ends_on"]
+
+    upkeep: dict[str, Any] = {}
+    if effect.get("save_repeat"):
+        upkeep["repeat_save"] = effect["save_repeat"]
+    if effect.get("concentration"):
+        upkeep["concentration"] = True
+
     items: list[dict[str, Any]] = []
+
+    def _stamp(item: dict[str, Any]) -> dict[str, Any]:
+        if gate:
+            item["gate"] = dict(gate)
+        if lifetime:
+            item["lifetime"] = dict(lifetime)
+        if upkeep:
+            item["upkeep"] = dict(upkeep)
+        if effect.get("target_scope"):
+            item["scope"] = str(effect["target_scope"])
+        return item
+
     if effect.get("damage"):
-        item: dict[str, Any] = {
-            "damage": {"dice": str(effect["damage"]),
-                       "type": str(effect.get("damage_type") or "")},
+        payload: dict[str, Any] = {
+            "dice": str(effect["damage"]),
+            "type": str(effect.get("damage_type") or ""),
         }
         if effect.get("half_on_success"):
-            item["half_on_success"] = True
-        items.append(item)
+            payload["half_on_success"] = True
+        items.append(_stamp({"damage": payload}))
+    if effect.get("healing"):
+        heal: dict[str, Any] = {"dice": str(effect["healing"])}
+        if effect.get("add_spell_ability"):
+            heal["add_ability"] = str(effect["add_spell_ability"])
+        items.append(_stamp({"heal": heal}))
+    if effect.get("temp_hp"):
+        items.append(_stamp({"temp_hp": {"dice": str(effect["temp_hp"])}}))
     if effect.get("condition"):
-        item = {"condition": str(effect["condition"])}
-        if effect.get("condition_duration"):
-            item["duration"] = str(effect["condition_duration"])
-        if effect.get("save_repeat"):
-            item["save_repeat"] = effect["save_repeat"]
-        items.append(item)
+        condition: dict[str, Any] = {"code": str(effect["condition"])}
+        items.append(_stamp({"condition": condition}))
+    if effect.get("removes_conditions"):
+        items.append(_stamp({"remove_condition": list(effect["removes_conditions"])}))
+    if effect.get("push"):
+        items.append(_stamp({"push": {"feet": int(effect["push"])}}))
+    if effect.get("armor_class_bonus"):
+        items.append(_stamp({"modifier": {"armor_class": int(effect["armor_class_bonus"])}}))
+    if effect.get("resist_choice"):
+        items.append(_stamp({"modifier": {"resistance": list(effect["resist_choice"])}}))
+    if effect.get("extra_damage"):
+        extra: dict[str, Any] = {
+            "dice": str(effect["extra_damage"]),
+            "type": str(effect.get("damage_type") or ""),
+        }
+        if effect.get("extra_damage_creature_types"):
+            extra["vs_creature_types"] = list(effect["extra_damage_creature_types"])
+        items.append(_stamp({"extra_damage": extra}))
+    if effect.get("marks_target"):
+        mark: dict[str, Any] = {}
+        if effect.get("mark_damage"):
+            mark["damage"] = str(effect["mark_damage"])
+        if effect.get("mark_damage_type"):
+            mark["type"] = str(effect["mark_damage_type"])
+        if effect.get("mark_duration_hours"):
+            mark["duration_hours"] = int(effect["mark_duration_hours"])
+        if effect.get("mark_retarget_range"):
+            mark["retarget_ft"] = int(effect["mark_retarget_range"])
+        if effect.get("mark_find_skills"):
+            mark["grants_skills"] = list(effect["mark_find_skills"])
+        items.append(_stamp({"mark": mark or {"kind": "marked"}}))
+    if effect.get("level"):
+        # 本表里 `level` 只表示遮蔽等级（`fog_cloud` / `darkness` 各一次），
+        # 与法术环级无关。按 `mode: obscuring_zone` 解释。
+        items.append(_stamp({"zone": {"obscurement": str(effect["level"])}}))
+    if effect.get("mode") == "teleport" and effect.get("range"):
+        # `misty_step` 只有 `{mode, range, target_count, target_scope}`：位移距离
+        # 就是射程。不为它造 item 的话，这条法术在 v2 里根本没有效应。
+        items.append(_stamp({"teleport": {"feet": int(effect["range"])}}))
     return casting, items
 
 
-def lifetime_of(item: dict[str, Any]) -> str:
-    """三档寿命。``save_repeat``/专注就是"需维护"，其余按有没有 duration 分。"""
-
-    if item.get("save_repeat"):
-        return LIFETIME_MAINTAINED
-    if item.get("duration"):
-        return LIFETIME_EXPIRING
-    return LIFETIME_INSTANT
+# ---------------------------------------------------------------------------
+# 渲染：item → 既有线上事件
+# ---------------------------------------------------------------------------
 
 
-def validate_effect_item(item: Any, label: str) -> None:
-    if not isinstance(item, dict):
-        raise CombatIntentError(f"{label} effect item must be an object")
-    unknown = sorted(set(item) - EFFECT_ITEM_FIELDS)
-    if unknown:
-        raise CombatIntentError(f"{label} effect item has unknown field(s): {unknown[0]}")
-    if not item:
-        raise CombatIntentError(f"{label} effect item is empty")
-    if "condition" in item and not str(item["condition"] or ""):
-        raise CombatIntentError(f"{label} effect item condition is empty")
-    if "push" in item:
-        distance = item["push"]
-        if isinstance(distance, bool) or not isinstance(distance, int) or distance <= 0:
-            raise CombatIntentError(f"{label} effect item push distance is invalid")
+def render_effect(
+    item: dict[str, Any],
+    source: str,
+    *,
+    target_id: str,
+    source_actor_id: str,
+    direction: int = 1,
+    expires_after: int | None = None,
+) -> list[dict[str, Any]]:
+    """把一个效果项渲染成事件列表。事件形状与迁移前逐字一致。
+
+    ``direction`` 是推挤方向（+1 远离攻击者 / -1 靠近），由调用方按位置算；
+    ``expires_after`` 是同回合的双倍撑时长补偿，也由调用方按回合经济算——
+    这两件事都需要战场状态，不属于纯形状。
+    """
+
+    events: list[dict[str, Any]] = []
+    push = item.get("push")
+    if isinstance(push, dict):
+        events.append({
+            "type": "dnd2024.position.changed", "actor_id": target_id,
+            "distance": direction * int(push["feet"]),
+            "forced": True,
+            "source_rider": "push",
+        })
+    condition = item.get("condition")
+    if isinstance(condition, dict) and condition.get("code"):
+        meta: dict[str, Any] = {
+            "type": "condition.applied", "target_id": target_id,
+            "condition": str(condition["code"]),
+            "source_actor_id": source_actor_id,
+            "source_rider": source,
+            "duration": duration_of(item),
+        }
+        if expires_after:
+            meta["expires_after"] = int(expires_after)
+        if condition.get("escape_dc"):
+            meta["escape_dc"] = int(condition["escape_dc"])
+        for key, value in (condition.get("meta") or {}).items():
+            meta.setdefault(str(key), value)
+        events.append(meta)
+    return events

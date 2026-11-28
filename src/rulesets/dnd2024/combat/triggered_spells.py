@@ -13,7 +13,7 @@ from typing import Any
 
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.spells.casting import free_cast_resource, spell_cost_events
-from .effect_items import normalize_spell_effect
+from .effect_items import damage_item, normalize_spell_effect
 from .spell_damage import damage_node_for
 from .action_adapter import (
     double_dice_counts,
@@ -209,7 +209,8 @@ class CombatTriggeredSpellsMixin:
         # S0-EFFECT1 P4b：从效果项造节点，不再直接读 `effect["damage"]`。
         _, payload_items = normalize_spell_effect(effect)
         node = damage_node_for(
-            payload_items[0], upcast_damage=effect.get("upcast_damage"),
+            damage_item(payload_items, intent["spell_ref"]),
+            upcast_damage=effect.get("upcast_damage"),
             spell=spell, slot_level=slot, actor=actor,
         )
         target = self._actor_view(instance, combat, decision["target_id"])

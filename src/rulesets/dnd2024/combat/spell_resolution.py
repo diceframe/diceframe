@@ -12,7 +12,7 @@ from src.rulesets.dnd2024.features.resources import (
     USAGE_SCOPE_LONG_REST,
     feature_usage_count,
 )
-from .effect_items import normalize_spell_effect
+from .effect_items import damage_item, normalize_spell_effect
 from .spell_damage import damage_node_for
 from .action_adapter import (
     double_dice_counts,
@@ -877,7 +877,8 @@ class CombatSpellResolutionMixin:
                     # S0-EFFECT1 P4b：与命中触发法术共用同一个"效果项 → 伤害节点"。
                     _, payload_items = normalize_spell_effect(effect)
                     damage_node = damage_node_for(
-                        payload_items[0], upcast_damage=effect.get("upcast_damage"),
+                        damage_item(payload_items, spell_ref),
+                        upcast_damage=effect.get("upcast_damage"),
                         spell=spell, slot_level=slot_level, actor=actor,
                         critical=critical,
                     )
@@ -1038,7 +1039,8 @@ class CombatSpellResolutionMixin:
                     # 同一构造器：豁免分支也不自己读 payload。
                     _, payload_items = normalize_spell_effect(effect)
                     damage_node = damage_node_for(
-                        payload_items[0], upcast_damage=effect.get("upcast_damage"),
+                        damage_item(payload_items, spell_ref),
+                        upcast_damage=effect.get("upcast_damage"),
                         spell=spell, slot_level=slot_level, actor=actor,
                     )
                     # 加值先并入骰式，再走豁免减半与抗性：三者都只作用于
@@ -1103,7 +1105,8 @@ class CombatSpellResolutionMixin:
             elif mode == "automatic_damage":
                 _, payload_items = normalize_spell_effect(effect)
                 damage_node = damage_node_for(
-                    payload_items[0], upcast_damage=effect.get("upcast_damage"),
+                    damage_item(payload_items, spell_ref),
+                    upcast_damage=effect.get("upcast_damage"),
                     spell=spell, slot_level=slot_level, actor=actor,
                 )
                 damage_node = self._add_cantrip_damage_bonus(

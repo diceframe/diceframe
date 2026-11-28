@@ -228,7 +228,7 @@ class CombatSavingThrowsMixin:
                 if isinstance(damage, dict) and damage.get("dice"):
                     event, _amount = self._damage_instance_event(
                         str(damage["dice"]), str(damage.get("type") or ""), target,
-                        False, rng, half=bool(check["success"] and damage.get("half")),
+                        False, rng, half=bool(check["success"] and damage.get("half_on_success")),
                     )
                     if event is not None:
                         events.append(event)

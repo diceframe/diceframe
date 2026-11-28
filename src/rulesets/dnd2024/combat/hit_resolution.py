@@ -10,7 +10,13 @@ from src.rulesets.dnd2024.features.resources import (
     USAGE_SCOPE_LONG_REST,
     feature_usage_count,
 )
-from .effect_items import normalize_rider_items
+from .effect_items import (
+    duration_of,
+    gate_of,
+    normalize_effect_item,
+    normalize_rider_items,
+    render_effect,
+)
 from .action_adapter import (
     attack_damage_node,
     dice_count,
@@ -1002,15 +1008,20 @@ class CombatHitResolutionMixin:
     ) -> list[dict[str, Any]]:
         """把效果项施加到一个目标上，按声明顺序。
 
-        目前的使用者：rider（P2a）与 `save_action` 的结果行（P3）。法术的
-        条件/推挤仍在 `spell_resolution` 内联（P4b 只统一了**伤害**），把它们
-        接过来是下一片的事——注释不要替未完成的工作作保。
+        唯一应用点：先过 ``gate``（体型 / 豁免），再交给 ``render_effect``
+        渲染成既有事件。目前的使用者：rider（P2a）与 `save_action` 的结果行
+        （P3）。法术的条件/推挤仍在 `spell_resolution` 内联（P4b 只统一了
+        **伤害**），把它们接过来是下一片的事——注释不要替未完成的工作作保。
         """
 
         target_id = str(target["actor_id"])
         applied: list[dict[str, Any]] = []
-        for source, item in pairs:
-            limit = str(item.get("max_target_size") or "")
+        for source, raw in pairs:
+            item = normalize_effect_item(raw)
+            if item is None:
+                continue
+            gate = gate_of(item)
+            limit = str(gate.get("size_at_most") or "")
             if limit and not size_at_most(str(target.get("size") or ""), limit):
                 applied.append({
                     "type": "dnd2024.rider.skipped", "target_id": target_id,
@@ -1019,7 +1030,7 @@ class CombatHitResolutionMixin:
                     "reason": "size_gate",
                 })
                 continue
-            save = item.get("save")
+            save = gate.get("save")
             if isinstance(save, dict) and save.get("ability"):
                 check = self._saving_throw_check(
                     instance, combat, target, target_id,
@@ -1029,43 +1040,38 @@ class CombatHitResolutionMixin:
                 applied.append(check)
                 if check["success"]:
                     continue
-            if "push" in item:
-                direction = (
-                    1 if self._position(combat, target_id)
-                    >= self._position(combat, attacker_id) else -1
-                )
-                applied.append({
-                    "type": "dnd2024.position.changed", "actor_id": target_id,
-                    "distance": direction * int(item["push"]),
-                    "forced": True,
-                    "source_rider": "push",
-                })
-                continue
-            condition = str(item.get("condition") or "")
-            if not condition:
-                continue
-            meta: dict[str, Any] = {
-                "type": "condition.applied", "target_id": target_id,
-                "condition": condition,
-                "source_actor_id": attacker_id,
-                "source_rider": source,
-                "duration": str(item.get("duration") or "combat"),
-            }
-            if (
-                meta["duration"] == "target_turn_end"
-                and str((combat.get("economy") or {}).get("actor_id") or "") == target_id
-            ):
-                meta["expires_after"] = 2
-            if (
-                meta["duration"] == "attacker_next_turn_end"
-                and str((combat.get("economy") or {}).get("actor_id") or "") == attacker_id
-            ):
-                # 挂在来源自己回合内：那一次"回合结束"不是"下个回合"，多撑一轮。
-                meta["expires_after"] = 2
-            if item.get("escape_dc"):
-                meta["escape_dc"] = int(item["escape_dc"])
-            applied.append(meta)
+            expires_after = self._expires_after(combat, item, target_id, attacker_id)
+            applied.extend(render_effect(
+                item, source,
+                target_id=target_id,
+                source_actor_id=attacker_id,
+                direction=self._push_direction(combat, target_id, attacker_id),
+                expires_after=expires_after,
+            ))
         return applied
+
+    def _push_direction(
+        self, combat: dict[str, Any], target_id: str, attacker_id: str,
+    ) -> int:
+        return 1 if self._position(combat, target_id) >= self._position(combat, attacker_id) else -1
+
+    @staticmethod
+    def _expires_after(
+        combat: dict[str, Any], item: dict[str, Any], target_id: str, attacker_id: str,
+    ) -> int | None:
+        """同回合内挂上的 ``*_turn_end`` 要多撑一轮。
+
+        挂在目标自己回合内：那一次"回合结束"就是本回合，不算数；
+        挂在攻击者自己回合内：``attacker_next_turn_end`` 的第一轮同理。
+        """
+
+        duration = duration_of(item, "")
+        actor_id = str((combat.get("economy") or {}).get("actor_id") or "")
+        if duration == "target_turn_end" and actor_id == target_id:
+            return 2
+        if duration == "attacker_next_turn_end" and actor_id == attacker_id:
+            return 2
+        return None
 
     def _submit_hit_damage(
         self, damage_event: dict[str, Any], *,

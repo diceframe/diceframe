@@ -63,7 +63,7 @@ from .obscurement import (
     SANCTUARY_RANGE_FT,
     sanctuary_zone_id,
 )
-from .effect_items import EFFECT_ITEM_FIELDS
+from .effect_items import SAVE_ACTION_ROW_FIELDS
 from .primitives import (
     validate_multiattack_pool,
     validate_reactions,
@@ -634,9 +634,7 @@ def _validate_save_action(action: dict[str, Any], label: str) -> None:
             raise CombatIntentError(f"{label} save action {key} must list 1 to 2 outcomes")
         for row in rows:
             # S0-EFFECT1 P3：结果行可以是效果项（条件 / 推挤），不只是伤害。
-            if not isinstance(row, dict) or set(row) - (
-                set(EFFECT_ITEM_FIELDS) | {"damage"}
-            ):
+            if not isinstance(row, dict) or set(row) - SAVE_ACTION_ROW_FIELDS:
                 raise CombatIntentError(f"{label} save action {key} outcome is invalid")
             parts = row.get("damage")
             if isinstance(parts, list):

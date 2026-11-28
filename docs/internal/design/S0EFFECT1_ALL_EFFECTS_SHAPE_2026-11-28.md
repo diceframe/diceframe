@@ -177,8 +177,8 @@ EFFECT_FIELDS_V2 = frozenset({
 
 | 归属 | 键数 | 键 |
 |---|---|---|
-| casting | 15 | `mode` `range` `target_count` `save` `damage_type_choice` `radius_ft` `magical` `upcast_damage` `upcast_target_count` `upcast_healing` `upcast_flat` `mark_duration_hours_by_slot` `trigger` `target_creature_types` `repeat_targets` |
-| lifetime / upkeep | 3 | `concentration` → `upkeep.concentration`；`save_repeat` → `upkeep.repeat_save`；`duration_rounds` → `lifetime.duration` |
+| casting | 16 | `mode` `range` `target_count` `save` `damage_type_choice` `radius_ft` `magical` `upcast_damage` `upcast_target_count` `upcast_healing` `upcast_flat` `mark_duration_hours_by_slot` `trigger` `target_creature_types` `repeat_targets` `duration_rounds` |
+| lifetime / upkeep | 2 | `concentration` → `upkeep.concentration`；`save_repeat` → `upkeep.repeat_save` |
 | payload | 23 | 见下 |
 
 payload 23 键的落点：
@@ -201,6 +201,16 @@ payload 23 键的落点：
 
 `level` 的同名异义是既有事实，不是本设计引入的：两处取值是 `"heavily"`，与环级无关。
 归属时必须按 `mode: obscuring_zone` 解释。
+
+两处实测修正：
+
+- `duration_rounds` 留在 casting，不进 `lifetime.duration`。它的消费方 `_duration_for`
+  负责把"几轮"翻成引擎的 duration 词（`1_minute` / `10_minutes`…）；在归一器里
+  提前翻等于把同一张表抄成两份。
+- `misty_step` 的全部内容是 `{mode: teleport, range: 30, target_count: 1,
+  target_scope: self}`——没有伤害也没有条件。不按 `mode: teleport` 产一个
+  `teleport {feet: range}` item，这条法术在 v2 里就没有任何效应（全集比对用例
+  第一轮就是这么抓到的，不是靠人眼）。
 
 ### 4.2 怪物 stat block：action 12 键 + rider 5 键
 
@@ -359,12 +369,25 @@ kind 说明「用哪种方式结算」，两者分离。
 形状一次定完，之后只有接线，不新增字段。
 
 **第 1 步（形状，零行为变更）**
-1. `effect_items.py` 落地 `EFFECT_FIELDS_V2` 与各子闭集；
-2. 全量归一：八套方言 → v2，未知键拒绝（存量数据里的已知键逐个映射，见 §4）；
-   受击面（§4.7）按 §2 判据明确排除并登记，不迁移；
-3. 事件渲染表落成 `render_effect(item, source) -> events`；
-4. 全集比对用例：对**每个方言的每条数据**断言「原始键集合 == 已映射键集合 ∪ 明确排除」，
-   并留下排除名单与理由。
+
+已在 `effect_items.py` 落地，代码即本节的执行版：
+
+1. ✅ `EFFECT_FIELDS_V2` = 14 原子载荷 + 5 维度，每个子对象自带闭集
+   （`PAYLOAD_FIELDS` / `GATE_FIELDS` / `LIFETIME_FIELDS` / `UPKEEP_FIELDS`），
+   未知字段、空载荷、只有维度没有载荷一律拒绝；
+2. ✅ 归一：旧 rider / `save_action` 结果行 / `spell_effects` 三种输入 → v2。
+   法术按 41 键全分派，`SPELL_EFFECT_KEYS` 之外的键直接拒绝；受击面按 §2
+   判据排除，不迁移；
+3. ✅ `render_effect(item, source, *, target_id, source_actor_id, direction,
+   expires_after)`：先过 `gate`（体型 / 豁免）再渲染，事件逐字不变。
+   目前只有 `push` 与 `condition` 有渲染体——它们是唯一已有消费者的两种载荷，
+   其余 12 种等第 2/3 步接上消费者时再补，**不再造第二套形状**；
+4. ✅ 全集比对用例：`test_every_shipped_spell_effect_accounts_for_every_key`
+   逐条逐键断言「进了 casting 或被某个 item 接住」，不再只查 6 个字段。
+   这条用例第一次跑就抓到 `misty_step` 整条法术在 v2 里没有效应（§4.1）。
+
+尚未接的：法术的条件 / 推挤仍内联在 `spell_resolution`；职业特性 84 个载荷键
+仍由 handler 自己拼事件。两者都是第 2/3 步的接线，不新增字段。
 
 **第 2 步（接线：数据驱动源）**
 法术 48 条 / 怪物 43 动作 / `save_action` / 武器精通 8 种改走同一应用点；

@@ -1,31 +1,66 @@
-"""S0-EFFECT1 P1：载荷的读时归一。"""
+"""S0-EFFECT1：载荷的唯一形状（v2）与读时归一。
+
+三条硬要求：
+
+1. **未知字段拒绝**，不丢弃——#905 的 30 键静默蒸发就是丢弃造成的；
+2. **全集比对**：48 条法术效果的每一个键都必须有归宿（casting / item），
+   不是"抽查几个载荷字段"；
+3. **事件形状不变**：`render_effect` 产出的字典与迁移前逐字一致。
+"""
 
 from __future__ import annotations
+
+import json
+from pathlib import Path
 
 import pytest
 
 from src.rulesets.dnd2024.combat.effect_items import (
+    EFFECT_FIELDS_V2,
     LIFETIME_EXPIRING,
     LIFETIME_INSTANT,
     LIFETIME_MAINTAINED,
+    SPELL_EFFECT_KEYS,
+    duration_of,
     lifetime_of,
     normalize_effect_item,
+    normalize_outcome_row,
     normalize_rider,
+    normalize_spell_effect,
+    render_effect,
+    validate_effect_item,
 )
+
+CATALOG = json.loads(
+    (Path(__file__).resolve().parents[2]
+     / "templates/rulesets/dnd2024_srd/content/combat_catalogs/srd_combat_core.json"
+     ).read_text(encoding="utf-8")
+)
+EFFECTS = CATALOG["spell_effects"]
+
+
+# ---------------------------------------------------------------------------
+# 旧 rider → v2
+# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("raw, expected", [
-    ({"kind": "condition", "condition": "poisoned"}, {"condition": "poisoned"}),
-    ({"kind": "prone"}, {"condition": "prone"}),
+    ({"kind": "condition", "condition": "poisoned"},
+     {"condition": {"code": "poisoned"}}),
+    ({"kind": "prone"}, {"condition": {"code": "prone"}}),
     ({"kind": "grapple", "escape_dc": 12, "max_target_size": "medium"},
-     {"condition": "grappled", "escape_dc": 12, "max_target_size": "medium"}),
-    ({"kind": "push", "distance": 10}, {"push": 10}),
+     {"condition": {"code": "grappled", "escape_dc": 12},
+      "gate": {"size_at_most": "medium"}}),
+    ({"kind": "push", "distance": 10}, {"push": {"feet": 10}}),
     ({"kind": "condition", "condition": "restrained",
       "save": {"ability": "dex", "dc": 13}, "duration": "target_turn_end"},
-     {"condition": "restrained", "save": {"ability": "dex", "dc": 13},
-      "duration": "target_turn_end"}),
+     {"condition": {"code": "restrained"},
+      "gate": {"save": {"ability": "dex", "dc": 13}},
+      "lifetime": {"duration": "target_turn_end"}}),
+    ({"condition": "prone", "save_repeat": "wis"},
+     {"condition": {"code": "prone"}, "upkeep": {"repeat_save": "wis"}}),
 ])
-def test_legacy_riders_normalize_without_losing_meaning(raw, expected) -> None:
+def test_legacy_riders_normalise_into_the_v2_shape(raw, expected) -> None:
     assert normalize_effect_item(raw) == expected
 
 
@@ -36,18 +71,6 @@ def test_an_unknown_kind_is_not_guessed() -> None:
     assert normalize_effect_item("rubbish") is None
 
 
-def test_a_legal_but_ambiguous_rider_normalises_lossily_and_that_is_why_p1_has_no_consumer() -> None:
-    """`kind:"condition"` + `prone` 与 `kind:"prone"` 归一后不可区分。
-
-    旧事件按 `kind` 写字，所以这两种输入的事件不同；归一后信息丢了。因此 P1
-    不把归一连到 rider 路径上——那正是"事件一字不动"的要求。这条用例把限制
-    固定下来，免得有人以为 normalize 是旧事件的逆函数。
-    """
-
-    assert normalize_effect_item({"kind": "condition", "condition": "prone"}) == \
-        normalize_effect_item({"kind": "prone"})
-
-
 def test_an_unknown_field_is_refused_not_dropped() -> None:
     """静默丢弃未知字段 = 调用方以为施加了，其实没有。"""
 
@@ -55,61 +78,240 @@ def test_an_unknown_field_is_refused_not_dropped() -> None:
         normalize_effect_item({"kind": "prone", "surprise": 1})
 
 
+def test_normalisation_is_idempotent() -> None:
+    """应用点会对已经是 v2 的 item 再归一一次，必须稳定。"""
+
+    once = normalize_effect_item({"kind": "grapple", "escape_dc": 12})
+    assert normalize_effect_item(once) == once
+
+
+def test_a_v2_item_is_validated_not_trusted() -> None:
+    validate_effect_item({"condition": {"code": "prone"}}, "test")
+    with pytest.raises(Exception):
+        validate_effect_item({"condition": {"code": "prone", "nope": 1}}, "test")
+    # 只有维度、没有载荷 = 空效果。
+    with pytest.raises(Exception):
+        validate_effect_item({"gate": {"size_at_most": "small"}}, "test")
+    # 字段闭集之外的东西不能混进来。
+    with pytest.raises(Exception):
+        validate_effect_item({"condition": {"code": "prone"}, "legacy": 1}, "test")
+
+
 def test_lifetime_has_three_tiers() -> None:
     assert lifetime_of({"damage": {"dice": "1d6", "type": "fire"}}) == LIFETIME_INSTANT
-    assert lifetime_of({"condition": "prone", "duration": "target_turn_end"}) == LIFETIME_EXPIRING
+    assert lifetime_of({
+        "condition": {"code": "prone"},
+        "lifetime": {"duration": "target_turn_end"},
+    }) == LIFETIME_EXPIRING
     # 需维护也有到期点，区别在于有没有维护者（重掷 / 专注）。
-    assert lifetime_of({"condition": "paralyzed", "save_repeat": "wis"}) == LIFETIME_MAINTAINED
+    assert lifetime_of({
+        "condition": {"code": "paralyzed"},
+        "upkeep": {"repeat_save": "wis"},
+    }) == LIFETIME_MAINTAINED
 
 
 def test_the_declared_source_survives_normalisation() -> None:
     """事件里的 `source_rider` 由生产方声明，不靠条件名反推。
 
     `{"kind":"condition","condition":"prone"}` 与 `{"kind":"prone"}` 归一后虽然
-    得到同一个 item，但 `source` 各自保留原值——这正是 P1 不能接入、而 P2a
-    能接入的原因。
+    得到同一个 item，但 `source` 各自保留原值——这正是"事件一字不动"的手段。
     """
 
     assert normalize_rider({"kind": "condition", "condition": "prone"}) == (
-        "condition", {"condition": "prone"},
+        "condition", {"condition": {"code": "prone"}},
     )
-    assert normalize_rider({"kind": "prone"}) == ("prone", {"condition": "prone"})
+    assert normalize_rider({"kind": "prone"}) == (
+        "prone", {"condition": {"code": "prone"}},
+    )
 
 
 def test_a_kind_less_item_declares_its_own_source() -> None:
-    assert normalize_rider({"push": 10}) == ("push", {"push": 10})
-    assert normalize_rider({"condition": "poisoned"}) == ("condition", {"condition": "poisoned"})
+    assert normalize_rider({"push": 10}) == ("push", {"push": {"feet": 10}})
+    assert normalize_rider({"condition": "poisoned"}) == (
+        "condition", {"condition": {"code": "poisoned"}},
+    )
 
 
-def test_every_shipped_spell_effect_splits_without_losing_anything() -> None:
-    """P4 的硬指标：48 条法术效果，逐条拆成"施法形状 + 效果项"，一条不丢。
+# ---------------------------------------------------------------------------
+# 渲染：事件形状不变
+# ---------------------------------------------------------------------------
 
-    这条用例比"某条法术正确"更有价值：它是对**全部**既有数据的一次性证明，
-    也是 P4b 迁移消费方之前必须先有的安全网。
+
+def test_condition_renders_the_same_event_the_old_path_emitted() -> None:
+    events = render_effect(
+        {"condition": {"code": "prone"}, "lifetime": {"duration": "target_turn_end"}},
+        "prone", target_id="goblin-1", source_actor_id="hero",
+        expires_after=2,
+    )
+    assert events == [{
+        "type": "condition.applied", "target_id": "goblin-1",
+        "condition": "prone", "source_actor_id": "hero",
+        "source_rider": "prone", "duration": "target_turn_end",
+        "expires_after": 2,
+    }]
+
+
+def test_push_renders_a_forced_position_change() -> None:
+    events = render_effect(
+        {"push": {"feet": 10}}, "push",
+        target_id="goblin-1", source_actor_id="hero", direction=-1,
+    )
+    assert events == [{
+        "type": "dnd2024.position.changed", "actor_id": "goblin-1",
+        "distance": -10, "forced": True, "source_rider": "push",
+    }]
+
+
+def test_condition_meta_rides_on_the_event_but_cannot_overwrite_the_core() -> None:
+    events = render_effect(
+        {"condition": {"code": "frightened", "escape_dc": 13,
+                       "meta": {"condition": "forged", "turn_choice_limit": ["move"]}}},
+        "condition", target_id="goblin-1", source_actor_id="hero",
+    )
+    assert events[0]["escape_dc"] == 13
+    assert events[0]["turn_choice_limit"] == ["move"]
+    # 核心字段由 item 的形状决定，meta 不能改写成另一个条件。
+    assert events[0]["condition"] == "frightened"
+
+
+# ---------------------------------------------------------------------------
+# 法术：48 条 / 41 键，全集比对
+# ---------------------------------------------------------------------------
+
+
+def test_the_shipped_spell_effects_only_use_declared_keys() -> None:
+    """新增一个没登记的键 = fail closed，而不是悄悄丢掉。"""
+
+    used: set[str] = set()
+    for effect in EFFECTS.values():
+        used |= set(effect)
+    assert used == set(SPELL_EFFECT_KEYS), (
+        f"unplaced: {sorted(used - SPELL_EFFECT_KEYS)}, "
+        f"declared-but-unused: {sorted(SPELL_EFFECT_KEYS - used)}"
+    )
+
+
+def test_every_shipped_spell_effect_accounts_for_every_key() -> None:
+    """硬指标：48 条效果，逐条逐键都必须有归宿。
+
+    上一版这条用例只断言"6 个载荷字段不在 casting 里"，于是 16 条法术、30 个键
+    在拆分时蒸发也照绿。这里改成：**每个键要么进 casting，要么被某个 item 接住**。
     """
 
-    import json
-    from pathlib import Path
-
-    from src.rulesets.dnd2024.combat.effect_items import normalize_spell_effect
-
-    catalog = json.loads(
-        (Path(__file__).resolve().parents[2]
-         / "templates/rulesets/dnd2024_srd/content/combat_catalogs/srd_combat_core.json"
-         ).read_text(encoding="utf-8")
-    )
-    effects = catalog["spell_effects"]
-    assert len(effects) >= 48
-
-    for key, effect in effects.items():
+    assert len(EFFECTS) >= 48
+    for key, effect in EFFECTS.items():
         casting, items = normalize_spell_effect(effect)
-        # 载荷字段必须全部落进 items，不能留在 casting 里，也不能消失。
-        for field in ("damage", "damage_type", "condition", "condition_duration",
-                      "save_repeat", "half_on_success"):
-            assert field not in casting, f"{key}: {field} 留在施法形状里"
-        if effect.get("damage") or effect.get("condition"):
-            assert items, f"{key}: 有效果却没有效果项"
+        # 1) casting 里的键必须真的是来源字段。
+        assert set(casting) <= SPELL_EFFECT_KEYS
+        # 2) 任何没有进 casting 的键，必须由 item 承载；两者之和等于原键集合。
+        missing = sorted(
+            field for field in effect
+            if field not in casting and not _item_covers(field, items, effect)
+        )
+        assert not missing, f"{key}: {missing} 既不在 casting 也不在任何 item 里"
+
+
+def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
+    """这个键是否被某个 item（含维度）接住。
+
+    按"字段 → item 位置"的对应关系判，不按取值判——取值相等是巧合，位置才是契约。
+    """
+
+    payload_of = {
+        "damage": "damage", "damage_type": "damage", "half_on_success": "damage",
+        "healing": "heal", "add_spell_ability": "heal",
+        "temp_hp": "temp_hp",
+        "condition": "condition", "condition_duration": "condition",
+        "ends_on": "condition",
+        "removes_conditions": "remove_condition",
+        "push": "push",
+        "armor_class_bonus": "modifier",
+        "resist_choice": "modifier",
+        "extra_damage": "extra_damage",
+        "extra_damage_creature_types": "extra_damage",
+        "marks_target": "mark", "mark_damage": "mark", "mark_damage_type": "mark",
+        "mark_duration_hours": "mark", "mark_retarget_range": "mark",
+        "mark_find_skills": "mark",
+        "target_scope": "scope",
+        "level": "zone",
+        "save_repeat": "upkeep",
+        "concentration": "upkeep",
+    }
+    where = payload_of.get(field)
+    if where == "scope":
+        return any("scope" in item for item in items)
+    if where is None:
+        return False
+    return any(where in item for item in items)
+
+
+def test_a_demanding_spell_keeps_its_meaning() -> None:
+    """挑几条最难的：推挤、条件移除、7 键标记、遮蔽等级。"""
+
+    _, items = normalize_spell_effect(EFFECTS["thunderwave"])
+    assert any(item.get("push") == {"feet": 10} for item in items)
+
+    _, items = normalize_spell_effect(EFFECTS["protection_from_poison"])
+    assert any(item.get("remove_condition") == ["poisoned"] for item in items)
+
+    _, items = normalize_spell_effect(EFFECTS["hunter_s_mark"])
+    mark = next(item["mark"] for item in items if "mark" in item)
+    assert mark["damage"] and mark["duration_hours"] and mark["retarget_ft"]
+
+    _, items = normalize_spell_effect(EFFECTS["fog_cloud"])
+    assert any(item.get("zone", {}).get("obscurement") for item in items)
+
+    # 传送不是"没有效应"：`misty_step` 的位移距离就是射程。
+    _, items = normalize_spell_effect(EFFECTS["misty_step"])
+    assert items == [{"teleport": {"feet": 30}, "scope": "self"}]
+
+
+def test_every_produced_spell_item_is_a_legal_v2_item() -> None:
+    """归一器的产出必须过闭集校验，否则"形状统一"只是换了个写法。
+
+    这条用例同时盯着两件事：新增载荷忘了写渲染/校验，以及某条法术的字段组合
+    造出形状之外的 item（`fog_cloud` 的 `zone` 只有遮蔽等级、没有半径，就是
+    校验器第一版会误杀的形状）。
+    """
+
+    for key, effect in EFFECTS.items():
+        _, items = normalize_spell_effect(effect)
         for item in items:
-            assert set(item) <= {
-                "damage", "condition", "duration", "save_repeat", "half_on_success",
-            }, f"{key}: 效果项含非载荷字段"
+            validate_effect_item(item, f"spell {key}")
+
+
+def test_a_spell_key_outside_the_declared_set_is_refused() -> None:
+    with pytest.raises(Exception):
+        normalize_spell_effect({"damage": "1d6", "sneaky_new_key": 1})
+
+
+# ---------------------------------------------------------------------------
+# save_action 结果行
+# ---------------------------------------------------------------------------
+
+
+def test_damage_parts_normalise_with_half_on_a_successful_save() -> None:
+    items = normalize_outcome_row({
+        "damage": [{"dice": "2d6", "type": "fire", "half": True}],
+    })
+    assert items == [{"damage": {"dice": "2d6", "type": "fire", "half_on_success": True}}]
+
+
+def test_a_row_that_is_already_a_flat_effect_item_still_normalises() -> None:
+    assert normalize_outcome_row({"condition": "poisoned"}) == [
+        {"condition": {"code": "poisoned"}},
+    ]
+
+
+def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
+    assert set(EFFECT_FIELDS_V2) == {
+        "damage", "heal", "temp_hp", "extra_damage", "condition",
+        "remove_condition", "push", "teleport", "modifier", "mark",
+        "grant", "zone", "dispel", "revive",
+        "scope", "gate", "lifetime", "upkeep", "face",
+    }
+
+
+def test_duration_of_falls_back_like_before() -> None:
+    assert duration_of({"condition": {"code": "prone"}}) == "combat"
+    assert duration_of({"lifetime": {"duration": "1_minute"}}) == "1_minute"
