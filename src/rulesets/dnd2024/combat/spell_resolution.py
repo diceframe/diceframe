@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from copy import deepcopy
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.features.resources import (
@@ -12,7 +11,12 @@ from src.rulesets.dnd2024.features.resources import (
     USAGE_SCOPE_LONG_REST,
     feature_usage_count,
 )
-from .effect_items import damage_item, normalize_spell_effect
+from .effect_items import (
+    SpellSource,
+    damage_item,
+    normalize_spell_effect,
+    render_effect,
+)
 from .spell_damage import damage_node_for
 from .action_adapter import (
     double_dice_counts,
@@ -564,6 +568,38 @@ class CombatSpellResolutionMixin:
             ).rounds or 10,
         }
 
+    def _spell_source(
+        self, effect: dict[str, Any], spell: dict[str, Any], spell_ref: str,
+        actor: dict[str, Any], slot_level: int, plan: Any, intent: dict[str, Any],
+    ) -> SpellSource:
+        """这次施放的来源快照：以谁的名义、多久、凭什么抵抗。
+
+        这些值都由施放当刻决定（环阶、超魔法、施法属性），目录数据里没有，
+        所以只能由来源算好交给渲染器——效果项本身不知道自己是法术。
+        """
+
+        return SpellSource(
+            ref=spell_ref,
+            # 无槽施放（戏法/免槽）记的是法术自身环阶，不是 0：解除魔法拿它
+            # 判定"来源法术几环"，写 0 会让戏法变成自动被解除。
+            level=int(slot_level) if int(slot_level) > 0 else int(spell["level"]),
+            duration_text=self._duration_for(
+                effect, spell, slot_level, plan,
+            ).as_condition_text(),
+            # 每回合重复豁免：DC 是施放当刻的快照，之后施法者属性变化不影响。
+            # 快照取的是**这个法术**的 DC：Innate Sorcery 的 +1 只对术士法术生
+            # 效，若这里读基础 DC，首次豁免与后续豁免会差 1。
+            save_dc=(
+                self._spell_save_dc(actor, spell)
+                if effect.get("save_repeat") is not None else None
+            ),
+            # 选择型抗性：施法时选定的伤害类型写进 condition 元数据，
+            # 之后由结算期的抗性辅助读取（客户端不能直接写元数据）。
+            resist_types=(
+                (str(intent["resist_type"]),) if effect.get("resist_choice") else ()
+            ),
+        )
+
     def _duration_for(
         self, effect: dict[str, Any], spell: dict[str, Any] | None,
         slot_level: int, plan: Any,
@@ -773,6 +809,10 @@ class CombatSpellResolutionMixin:
         # 事件仍在批次末尾统一移除，状态写入时机不变。
         consumed_conditions: set[tuple[str, str]] = set()
         hit_declarations = held_hit_declarations(intent)
+        # 一次施放只归一一次：三个伤害分支与末尾的条件/推挤读同一份 item 列表。
+        # 分开归一的话，同一份 `effect` 会被翻成三个互不相干的列表，
+        # "所有效应走同一个应用点"就成了三处各走各的。
+        _, effect_items = normalize_spell_effect(effect)
         for ray_index, target_id in enumerate(target_ids):
             target = self._actor_view(instance, combat, target_id)
             mode = str(effect["mode"])
@@ -875,9 +915,8 @@ class CombatSpellResolutionMixin:
                 })
                 if succeeded:
                     # S0-EFFECT1 P4b：与命中触发法术共用同一个"效果项 → 伤害节点"。
-                    _, payload_items = normalize_spell_effect(effect)
                     damage_node = damage_node_for(
-                        damage_item(payload_items, spell_ref),
+                        damage_item(effect_items, spell_ref),
                         upcast_damage=effect.get("upcast_damage"),
                         spell=spell, slot_level=slot_level, actor=actor,
                         critical=critical,
@@ -1037,9 +1076,8 @@ class CombatSpellResolutionMixin:
                 events.extend(self._consume_save_markers(target_id, target))
                 if effect.get("damage"):
                     # 同一构造器：豁免分支也不自己读 payload。
-                    _, payload_items = normalize_spell_effect(effect)
                     damage_node = damage_node_for(
-                        damage_item(payload_items, spell_ref),
+                        damage_item(effect_items, spell_ref),
                         upcast_damage=effect.get("upcast_damage"),
                         spell=spell, slot_level=slot_level, actor=actor,
                     )
@@ -1103,9 +1141,8 @@ class CombatSpellResolutionMixin:
                                 instance, combat, actor_id, target, total_dealt,
                             ))
             elif mode == "automatic_damage":
-                _, payload_items = normalize_spell_effect(effect)
                 damage_node = damage_node_for(
-                    damage_item(payload_items, spell_ref),
+                    damage_item(effect_items, spell_ref),
                     upcast_damage=effect.get("upcast_damage"),
                     spell=spell, slot_level=slot_level, actor=actor,
                 )
@@ -1282,6 +1319,11 @@ class CombatSpellResolutionMixin:
                 or (mode == "saving_throw" and not succeeded)
                 or mode in {"buff", "debuff"}
             )
+            # 这次施放的来源快照。同一目标只算一次：条件与推挤共用它，
+            # 逐 item 重算会把"施放当刻的 DC 快照"变成"看起来像快照的现算值"。
+            spell_source = self._spell_source(
+                effect, spell, spell_ref, actor, slot_level, metamagic_plan, intent,
+            )
             # 条件免疫：命中则根本不产生 condition.applied，并把拦截来源写回
             # 本次豁免事件（没有 check event 时改用一条 message 留痕）。
             # 豁免本身仍然是失败——被免疫的是条件的落地，不是掷骰结果。
@@ -1322,42 +1364,16 @@ class CombatSpellResolutionMixin:
                         blocked_field: blocked,
                     })
             elif condition and condition_applies:
-                applied = {
-                    "type": "condition.applied", "target_id": target_id,
-                    "condition": condition,
-                    "duration": self._duration_for(
-                        effect, spell, slot_level, metamagic_plan,
-                    ).as_condition_text(),
-                    "source_actor_id": actor_id,
-                    "concentration_owner": actor_id if effect.get("concentration") else "",
-                    # 服务端来源快照：解除魔法只认这两个键，客户端不可声明。
-                    "source_spell_ref": spell_ref,
-                    "source_spell_level": (
-                        int(slot_level) if int(slot_level) > 0 else int(spell["level"])
-                    ),
-                }
-                # 服务端从目录效果拷贝提前终止声明；客户端永远无法声明它。
-                if effect.get("ends_on") is not None:
-                    applied["ends_on"] = deepcopy(effect["ends_on"])
-                # 选择型抗性：施法时选定的伤害类型写进 condition 元数据，
-                # 之后由结算期的抗性辅助读取（客户端不能直接写元数据）。
-                if effect.get("resist_choice"):
-                    applied["resist_damage_types"] = [str(intent["resist_type"])]
-                # 每回合重复豁免：DC 是施放当刻的快照，之后施法者属性变化不影响。
-                # 快照取的是**这个法术**的 DC：Innate Sorcery 的 +1 只对术士法术生
-                # 效，若这里读基础 DC，首次豁免与后续豁免会差 1。
-                if effect.get("save_repeat") is not None:
-                    applied["save_repeat"] = {
-                        "ability": str(effect["save_repeat"]),
-                        "dc": self._spell_save_dc(actor, spell),
-                    }
-                for removed in effect.get("removes_conditions") or []:
-                    if str(removed) in target["conditions"]:
-                        events.append({
-                            "type": "condition.removed", "target_id": target_id,
-                            "condition": str(removed),
-                        })
-                events.append(applied)
+                # 条件与移除由同一个渲染器落地：法术这一侧只回答"这次施放以谁的
+                # 名义、多久、凭什么抵抗"，事件怎么拼不归它管。
+                for item in effect_items:
+                    if "condition" not in item and "remove_condition" not in item:
+                        continue
+                    events.extend(render_effect(
+                        item, target_id=target_id, source_actor_id=actor_id,
+                        spell_source=spell_source,
+                        present_conditions=target.get("conditions") or (),
+                    ))
                 # 失能打断专注：目标自己正在专注时，施加失能族要终止其专注，
                 # 由 reducer 级联移除该目标名下的专注 condition。
                 if (self.catalog.conditions.get(condition) or {}).get(
@@ -1373,11 +1389,13 @@ class CombatSpellResolutionMixin:
                     })
             if succeeded and int(effect.get("push", 0) or 0):
                 direction = 1 if self._position(combat, target_id) >= self._position(combat, actor_id) else -1
-                events.append({
-                    "type": "dnd2024.position.changed", "actor_id": target_id,
-                    "feet": int(effect["push"]), "away_from": actor_id,
-                    "distance": direction * int(effect["push"]), "forced": True,
-                })
+                for item in effect_items:
+                    if "push" not in item:
+                        continue
+                    events.extend(render_effect(
+                        item, target_id=target_id, source_actor_id=actor_id,
+                        direction=direction, spell_source=spell_source,
+                    ))
         # 使用计数与自伤都落在法术效果之后、胜利判定之前：计数是这次施法的
         # 一部分，自伤是"施法后立即"的代价，二者都不该被战斗结束顺序吞掉。
         if overchannel:

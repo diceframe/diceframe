@@ -22,6 +22,7 @@ from src.rulesets.dnd2024.combat.effect_items import (
     LIFETIME_MAINTAINED,
     SPELL_CASTING_SECTIONS,
     SPELL_EFFECT_KEYS,
+    SpellSource,
     duration_of,
     lifetime_of,
     normalize_effect_item,
@@ -153,12 +154,20 @@ def test_condition_renders_the_same_event_the_old_path_emitted() -> None:
 
 
 def test_push_renders_a_forced_position_change() -> None:
+    """推挤双写：`feet` + `away_from` 是几何输入，`distance` 是有符号旧字段。
+
+    迁移前三处推挤各写一半（rider 只有 `distance`，法术只有 `feet`/`away_from`
+    ——它连 `distance` 都没有），reducer 两种都认，所以丢哪一半都不会立刻报错，
+    只会让 2D 输入退化成一个符号。形状统一后只有一个发射点，两边都写。
+    """
+
     events = render_effect(
         {"push": {"feet": 10}}, "push",
         target_id="goblin-1", source_actor_id="hero", direction=-1,
     )
     assert events == [{
         "type": "dnd2024.position.changed", "actor_id": "goblin-1",
+        "feet": 10, "away_from": "hero",
         "distance": -10, "forced": True, "source_rider": "push",
     }]
 
@@ -173,6 +182,67 @@ def test_condition_meta_rides_on_the_event_but_cannot_overwrite_the_core() -> No
     assert events[0]["turn_choice_limit"] == ["move"]
     # 核心字段由 item 的形状决定，meta 不能改写成另一个条件。
     assert events[0]["condition"] == "frightened"
+
+
+def test_a_spell_condition_carries_the_casting_snapshot() -> None:
+    """法术条件事件与迁移前逐字一致：来源法术、环阶、时长文本、重复豁免 DC。
+
+    这五个值由施放当刻决定（环阶 / 超魔法 / 施法属性），目录数据里没有；
+    它们走 `SpellSource`，不走 item——否则 `hold_person` 的 3 轮要在两个
+    地方各换算一次，而 Extended Spell 翻倍只知道其中一处。
+    """
+
+    events = render_effect(
+        {"condition": {"code": "paralyzed"},
+         "lifetime": {"duration": "1_minute", "ends_on": ["save_success"]},
+         "upkeep": {"concentration": True, "repeat_save": "wis"}},
+        target_id="goblin-1", source_actor_id="hero",
+        spell_source=SpellSource(
+            ref="spell:hold_person", level=4, duration_text="1_minute",
+            save_dc=15, resist_types=("fire",),
+        ),
+    )
+    assert events == [{
+        "type": "condition.applied", "target_id": "goblin-1",
+        "condition": "paralyzed",
+        "duration": "1_minute",
+        "source_actor_id": "hero",
+        "concentration_owner": "hero",
+        "source_spell_ref": "spell:hold_person",
+        "source_spell_level": 4,
+        "ends_on": ["save_success"],
+        "resist_damage_types": ["fire"],
+        "save_repeat": {"ability": "wis", "dc": 15},
+    }]
+
+
+def test_remove_condition_only_removes_what_the_target_has() -> None:
+    """撤销只对真的挂在目标身上的条件发事件。
+
+    无条件撤销一条不存在的条件，日志里会多出一次没发生过的移除，而状态没变——
+    这种"事件说做了、状态说没做"的分叉最难查。
+    """
+
+    item = {"remove_condition": ["poisoned", "blinded"]}
+    assert render_effect(
+        item, target_id="goblin-1", source_actor_id="hero",
+        present_conditions={"poisoned"},
+    ) == [{
+        "type": "condition.removed", "target_id": "goblin-1", "condition": "poisoned",
+    }]
+    assert render_effect(
+        item, target_id="goblin-1", source_actor_id="hero", present_conditions=(),
+    ) == []
+
+
+def test_spell_effects_are_rendered_in_removal_then_application_order() -> None:
+    """`protection_from_poison` 同一刻解除 poisoned 并挂上 poison_resistant。
+
+    顺序不是风格问题：item 列表的顺序就是事件流的顺序，而事件流是存档。
+    """
+
+    _, items = normalize_spell_effect(EFFECTS["protection_from_poison"])
+    assert [next(iter(item)) for item in items][:2] == ["remove_condition", "condition"]
 
 
 # ---------------------------------------------------------------------------

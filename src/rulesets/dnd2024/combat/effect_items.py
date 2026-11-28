@@ -25,6 +25,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Container
+from copy import deepcopy
+from dataclasses import dataclass
 from typing import Any
 
 from .primitives import CombatIntentError
@@ -114,6 +117,24 @@ SAVE_ACTION_ROW_FIELDS = frozenset({
 LIFETIME_INSTANT = "instant"
 LIFETIME_EXPIRING = "expiring"
 LIFETIME_MAINTAINED = "maintained"
+
+
+@dataclass(frozen=True)
+class SpellSource:
+    """一次施放的来源事实。
+
+    效果项回答"目标身上落什么"；这里回答同一句话的另一半——**以谁的名义落地、
+    多久、凭什么抵抗**。这五个值都由施放时算（环阶、超魔法、施法属性），
+    目录数据里没有，所以不能塞进 item：`duration_rounds` 是 3 轮，
+    而"3 轮"在玩家日志里写成什么、被 Extended Spell 翻倍后是多少，
+    只有施放那一刻知道。
+    """
+
+    ref: str
+    level: int
+    duration_text: str
+    save_dc: int | None = None
+    resist_types: tuple[str, ...] = ()
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +275,13 @@ def duration_of(item: dict[str, Any], default: str = "combat") -> str:
 def gate_of(item: dict[str, Any]) -> dict[str, Any]:
     gate = item.get("gate")
     return gate if isinstance(gate, dict) else {}
+
+
+def _sub_object(item: dict[str, Any], key: str) -> dict[str, Any]:
+    """维度子对象；缺失或类型不对一律当空。"""
+
+    value = item.get(key)
+    return value if isinstance(value, dict) else {}
 
 
 def damage_item(items: list[dict[str, Any]], label: str) -> dict[str, Any]:
@@ -557,6 +585,9 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         items.append(_stamp({"heal": heal}))
     if effect.get("temp_hp"):
         items.append(_stamp({"temp_hp": {"dice": str(effect["temp_hp"])}}))
+    if effect.get("removes_conditions"):
+        # 撤销排在施加之前：同一次施放里"解除旧的、挂上新的"就是读它的顺序。
+        items.append(_stamp({"remove_condition": list(effect["removes_conditions"])}))
     if effect.get("condition"):
         condition: dict[str, Any] = {"code": str(effect["condition"])}
         items.append(_stamp({"condition": condition}))
@@ -564,8 +595,6 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         # `spare_the_dying` 的全部内容就是"目标获得 stable"；数据里没有 condition
         # 键，所以早先这条法术在 v2 里一个效应都没有。
         items.append(_stamp({"condition": {"code": "stable"}}, duration="until_healed"))
-    if effect.get("removes_conditions"):
-        items.append(_stamp({"remove_condition": list(effect["removes_conditions"])}))
     if effect.get("push"):
         items.append(_stamp({"push": {"feet": int(effect["push"])}}))
     if effect.get("armor_class_bonus"):
@@ -626,43 +655,117 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
 
 def render_effect(
     item: dict[str, Any],
-    source: str,
+    source: str = "",
     *,
     target_id: str,
     source_actor_id: str,
     direction: int = 1,
     expires_after: int | None = None,
+    spell_source: SpellSource | None = None,
+    present_conditions: Container[str] = (),
 ) -> list[dict[str, Any]]:
     """把一个效果项渲染成事件列表。事件形状与迁移前逐字一致。
 
     ``direction`` 是推挤方向（+1 远离攻击者 / -1 靠近），由调用方按位置算；
     ``expires_after`` 是同回合的双倍撑时长补偿，也由调用方按回合经济算——
     这两件事都需要战场状态，不属于纯形状。
+
+    ``source`` 是生产方声明的种类，进 ``source_rider``；法术没有 rider 种类，
+    传空串，事件里就不出现这个键（迁移前法术事件本来也没有它）。
+
+    ``spell_source`` 非空表示"这条效应是某次施放挂上的"。它只补施放侧的五个
+    快照（来源法术 / 环阶 / 时长文本 / 重复豁免 DC / 选定的抗性类型），
+    不改变载荷本身——载荷在设计上就不知道自己是法术还是怪物动作。
+
+    ``present_conditions`` 用于 ``remove_condition``：只撤销目标身上真的有的
+    条件。不存在的条件也发一条 ``condition.removed``，会让日志里出现一次
+    没有发生过的移除。
     """
 
     events: list[dict[str, Any]] = []
+    removed = item.get("remove_condition")
+    if isinstance(removed, list):
+        # 先撤销、后施加：`protection_from_poison` 同一刻解除 poisoned 并挂上
+        # poison_resistant，先后顺序是它读起来的样子。
+        for code in removed:
+            if str(code) in present_conditions:
+                events.append({
+                    "type": "condition.removed", "target_id": target_id,
+                    "condition": str(code),
+                })
     push = item.get("push")
     if isinstance(push, dict):
         events.append({
             "type": "dnd2024.position.changed", "actor_id": target_id,
+            # 双写：`feet` + `away_from` 是几何输入（reducer 优先读它们），
+            # `distance` 是有符号的旧字段，供迁移前的重放与旧消费者读。
+            "feet": int(push["feet"]),
+            **({"away_from": source_actor_id} if source_actor_id else {}),
             "distance": direction * int(push["feet"]),
             "forced": True,
             "source_rider": "push",
         })
     condition = item.get("condition")
     if isinstance(condition, dict) and condition.get("code"):
-        meta: dict[str, Any] = {
+        events.append(_condition_applied(
+            item, condition, source,
+            target_id=target_id, source_actor_id=source_actor_id,
+            expires_after=expires_after, spell_source=spell_source,
+        ))
+    return events
+
+
+def _condition_applied(
+    item: dict[str, Any],
+    condition: dict[str, Any],
+    source: str,
+    *,
+    target_id: str,
+    source_actor_id: str,
+    expires_after: int | None,
+    spell_source: SpellSource | None,
+) -> dict[str, Any]:
+    """``condition.applied`` 的两种来源各按自己的键序拼装。
+
+    键序不是无所谓的：施放侧的事件是存档与日志里已有的那一串，换个顺序不会
+    改变语义，却会让"逐字一致"这句话失去可验证性。
+    """
+
+    lifetime = _sub_object(item, "lifetime")
+    upkeep = _sub_object(item, "upkeep")
+    code = str(condition["code"])
+    if spell_source is None:
+        applied: dict[str, Any] = {
             "type": "condition.applied", "target_id": target_id,
-            "condition": str(condition["code"]),
+            "condition": code,
             "source_actor_id": source_actor_id,
-            "source_rider": source,
+            **({"source_rider": source} if source else {}),
             "duration": duration_of(item),
         }
-        if expires_after:
-            meta["expires_after"] = int(expires_after)
-        if condition.get("escape_dc"):
-            meta["escape_dc"] = int(condition["escape_dc"])
-        for key, value in (condition.get("meta") or {}).items():
-            meta.setdefault(str(key), value)
-        events.append(meta)
-    return events
+    else:
+        applied = {
+            "type": "condition.applied", "target_id": target_id,
+            "condition": code,
+            "duration": spell_source.duration_text,
+            "source_actor_id": source_actor_id,
+            "concentration_owner": source_actor_id if upkeep.get("concentration") else "",
+            # 服务端来源快照：解除魔法只认这两个键，客户端不可声明。
+            "source_spell_ref": spell_source.ref,
+            "source_spell_level": int(spell_source.level),
+        }
+        if "ends_on" in lifetime:
+            applied["ends_on"] = deepcopy(lifetime["ends_on"])
+        if spell_source.resist_types:
+            applied["resist_damage_types"] = list(spell_source.resist_types)
+        if spell_source.save_dc is not None and upkeep.get("repeat_save"):
+            applied["save_repeat"] = {
+                "ability": str(upkeep["repeat_save"]),
+                "dc": int(spell_source.save_dc),
+            }
+    if expires_after:
+        applied["expires_after"] = int(expires_after)
+    if condition.get("escape_dc"):
+        applied["escape_dc"] = int(condition["escape_dc"])
+    for key, value in (condition.get("meta") or {}).items():
+        applied.setdefault(str(key), value)
+    return applied

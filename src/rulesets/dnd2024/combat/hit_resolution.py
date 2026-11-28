@@ -1008,10 +1008,12 @@ class CombatHitResolutionMixin:
     ) -> list[dict[str, Any]]:
         """把效果项施加到一个目标上，按声明顺序。
 
-        唯一应用点：先过 ``gate``（体型 / 豁免），再交给 ``render_effect``
-        渲染成既有事件。目前的使用者：rider（P2a）与 `save_action` 的结果行
-        （P3）。法术的条件/推挤仍在 `spell_resolution` 内联（P4b 只统一了
-        **伤害**），把它们接过来是下一片的事——注释不要替未完成的工作作保。
+        应用点之一：先过 ``gate``（体型 / 豁免），再交给 ``render_effect``
+        渲染成既有事件。使用者：rider（P2a）与 `save_action` 的结果行（P3）。
+        这里要自己掷豁免，是因为 rider 的 DC 在声明里；法术的豁免在
+        `spell_resolution` 已经掷过（还带着掩蔽、Careful Spell、Evasion 这些
+        改写），所以法术那一侧直接调 `render_effect`，不重复掷——两条入口、
+        同一个渲染器，判断"豁免结果是什么"仍然各归其位。
         """
 
         target_id = str(target["actor_id"])
