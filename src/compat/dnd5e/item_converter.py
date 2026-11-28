@@ -208,7 +208,7 @@ def _convert(
     if isinstance(system, Mapping) and system.get("activities"):
         report.keep(
             f"{path}.system.activities",
-            "Activity data is preserved but never mapped or executed (Activity 不映射)",
+            "Activity data is preserved but never mapped or executed",
             kind="activity",
         )
     if raw.get("effects"):
