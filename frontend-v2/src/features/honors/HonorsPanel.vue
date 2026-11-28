@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { NButton, NIcon, NInput, NSelect, NSpin, NSwitch, NTag } from 'naive-ui'
 import {
+  CopyOutline,
   OpenOutline,
   RefreshOutline,
   SearchOutline,
@@ -265,6 +266,17 @@ async function handleSetFeatured(badgeId: string) {
   }
 }
 
+async function copyActiveToken() {
+  const token = active.value?.token?.trim()
+  if (!token) return
+  try {
+    await navigator.clipboard.writeText(token)
+    toast.success(t('honorsTokenCopied'))
+  } catch {
+    toast.error(t('operationFailed'))
+  }
+}
+
 async function handleClear() {
   const ok = await confirm({
     title: t('honorsClearTitle'),
@@ -341,6 +353,15 @@ onMounted(async () => {
           </div>
           <div class="head-actions">
             <NButton
+              v-if="active?.token"
+              size="small"
+              quaternary
+              @click="copyActiveToken"
+            >
+              <template #icon><NIcon :component="CopyOutline" /></template>
+              {{ t('honorsCopyToken') }}
+            </NButton>
+            <NButton
               v-if="active"
               size="small"
               quaternary
@@ -381,7 +402,7 @@ onMounted(async () => {
           <div class="holder-info">
             <div class="holder-name-row">
               <strong>{{ active.name }}</strong>
-              <span class="holder-serial">NO. {{ active.id }}</span>
+              <span class="holder-serial">ID: {{ active.id }}</span>
               <NTag type="success" size="small" round>
                 {{ t('honorsUnlockedCount', { count: active.badges.length }) }}
               </NTag>
@@ -389,7 +410,7 @@ onMounted(async () => {
             <p class="muted holder-meta">
               {{ t('honorsIssuedAt', { date: formatDate(active.iat) }) }}
               <template v-if="featuredBadge">
-                · {{ t('honorsFeaturedLabel', { badge: badgeName(featuredBadge) }) }}
+                · {{ t('honorsFeaturedLabel', { badge: badgeName(featuredBadge) }) }}<template v-if="active.editions?.[featuredBadge.id]"> #{{ String(active.editions[featuredBadge.id]).padStart(4, '0') }}</template>
               </template>
             </p>
             <label class="play-wear-toggle">

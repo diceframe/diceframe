@@ -1342,6 +1342,8 @@ export const en = {
   honorsCabinetTitle: 'Commemorative Showcase',
   honorsCabinetSubtitle: 'Collect commemorative badges from community events and contributions. Click any piece for a closer look.',
   honorsUpdateToken: 'Update Code',
+  honorsCopyToken: 'Copy Code',
+  honorsTokenCopied: 'Badge code copied (paste on another device or when merging new badges)',
   honorsClearAction: 'Remove',
   honorsClearTitle: 'Remove Local Badges',
   honorsClearConfirm: 'This only clears badges displayed on this device. You can paste your badge code again anytime.',

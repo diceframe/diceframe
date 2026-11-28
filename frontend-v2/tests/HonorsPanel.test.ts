@@ -148,7 +148,7 @@ describe('HonorsPanel', () => {
 
     expect(honorsApiMocks.activateHonorsToken).toHaveBeenCalledWith('DFB1.sample.signature')
     expect(wrapper.text()).toContain('星界旅人')
-    expect(wrapper.text()).toContain('NO. DF-0042')
+    expect(wrapper.text()).toContain('ID: DF-0042')
   })
 
   it('guides users to the website when pasting an event redemption code (DF-...)', async () => {

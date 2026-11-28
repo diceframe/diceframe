@@ -1342,6 +1342,8 @@ export const zhCN = {
   honorsCabinetTitle: '纪念陈列柜',
   honorsCabinetSubtitle: '收藏来自社区活动与共创的纪念勋章，点击可放大欣赏。',
   honorsUpdateToken: '更新领取码',
+  honorsCopyToken: '复制领取码',
+  honorsTokenCopied: '已复制当前勋章领取码（换设备或合并新勋章时可直接粘贴）',
   honorsClearAction: '移除',
   honorsClearTitle: '移除本机勋章展示',
   honorsClearConfirm: '仅清除当前设备的勋章展示，之后随时可以重新输入领取码恢复。',

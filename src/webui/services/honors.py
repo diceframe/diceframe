@@ -371,6 +371,7 @@ class HonorsService:
             "name": payload["name"],
             "badges": payload["badges"],
             "iat": payload["iat"],
+            "token": token.strip(),
             **({"editions": payload["ed"]} if "ed" in payload else {}),
             **({"note": payload["note"]} if "note" in payload else {}),
             "featured_badge_id": featured,

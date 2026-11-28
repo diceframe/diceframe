@@ -40,6 +40,7 @@ export interface HonorsActiveCredential {
   name: string
   badges: string[]
   editions?: Record<string, number>
+  token?: string
   iat: number
   note?: string
   featured_badge_id: string
