@@ -56,7 +56,7 @@ const boxStyle = computed(() => ({
 </script>
 
 <template>
-  <template v-if="equippedPlayBadge">
+  <span v-if="equippedPlayBadge" class="honor-badge-pin-host">
     <button
       v-if="clickable"
       type="button"
@@ -98,10 +98,19 @@ const boxStyle = computed(() => ({
       :owned="true"
       :is-featured="true"
     />
-  </template>
+  </span>
 </template>
 
 <style scoped>
+.honor-badge-pin-host {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
 .honor-badge-pin {
   display: inline-flex;
   align-items: center;

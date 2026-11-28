@@ -347,15 +347,18 @@ function submitLevelUp(attrs: Record<string, number>) {
 .character-portrait-shell {
   position: relative;
   display: inline-flex;
+  align-self: flex-start;
+  flex-shrink: 0;
 }
 .character-honor-pin {
   position: absolute;
-  right: -5px;
-  bottom: -5px;
-  z-index: 2;
+  right: -6px;
+  bottom: -6px;
+  z-index: 3;
+  padding: 2px;
   border-radius: 999px;
-  background: var(--df-surface-2, var(--df-surface-1));
-  box-shadow: 0 0 0 2px var(--df-surface-2, var(--df-surface-1));
+  background: var(--df-surface-1, #0c1724);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, var(--df-accent) 45%, transparent);
 }
 .portrait-edit-button {
   position: relative;
