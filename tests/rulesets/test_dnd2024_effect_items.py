@@ -20,6 +20,7 @@ from src.rulesets.dnd2024.combat.effect_items import (
     LIFETIME_EXPIRING,
     LIFETIME_INSTANT,
     LIFETIME_MAINTAINED,
+    SPELL_CASTING_SECTIONS,
     SPELL_EFFECT_KEYS,
     duration_of,
     lifetime_of,
@@ -201,12 +202,14 @@ def test_every_shipped_spell_effect_accounts_for_every_key() -> None:
     assert len(EFFECTS) >= 48
     for key, effect in EFFECTS.items():
         casting, items = normalize_spell_effect(effect)
-        # 1) casting 里的键必须真的是来源字段。
-        assert set(casting) <= SPELL_EFFECT_KEYS
+        # 1) casting 是分区的：每个分区的每个键都必须真的属于该分区。
+        for section, picked in casting.items():
+            assert set(picked) <= SPELL_CASTING_SECTIONS[section], (key, section)
+        placed = {field for picked in casting.values() for field in picked}
         # 2) 任何没有进 casting 的键，必须由 item 承载；两者之和等于原键集合。
         missing = sorted(
             field for field in effect
-            if field not in casting and not _item_covers(field, items, effect)
+            if field not in placed and not _item_covers(field, items, effect)
         )
         assert not missing, f"{key}: {missing} 既不在 casting 也不在任何 item 里"
 
@@ -219,6 +222,7 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
 
     payload_of = {
         "damage": "damage", "damage_type": "damage", "half_on_success": "damage",
+        "damage_type_choice": "damage",
         "healing": "heal", "add_spell_ability": "heal",
         "temp_hp": "temp_hp",
         "condition": "condition", "condition_duration": "condition",
@@ -233,9 +237,11 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "mark_duration_hours": "mark", "mark_retarget_range": "mark",
         "mark_find_skills": "mark",
         "target_scope": "scope",
-        "level": "zone",
+        "level": "zone", "radius_ft": "zone", "magical": "zone",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
+        "duration_rounds": "lifetime",
+        "save": "gate", "target_creature_types": "gate",
     }
     where = payload_of.get(field)
     if where == "scope":
@@ -278,6 +284,82 @@ def test_every_produced_spell_item_is_a_legal_v2_item() -> None:
         _, items = normalize_spell_effect(effect)
         for item in items:
             validate_effect_item(item, f"spell {key}")
+
+
+def test_no_spell_ends_up_without_an_effect() -> None:
+    """48 条法术里没有任何一条"没有效应"。
+
+    早先 `spare_the_dying` / `dispel_magic` / `revivify` 三条产出空列表——不是
+    它们不该被收，而是归一器漏了分支：它们的效应全部写在 `mode` 上，数据里
+    没有多余的字段可读。
+    """
+
+    dry = [key for key, effect in EFFECTS.items() if not normalize_spell_effect(effect)[1]]
+    assert dry == []
+
+
+def test_a_parameterless_payload_is_a_legal_effect() -> None:
+    """`{"dispel": {}}` 的空不是缺字段，是"这类效应没有参数"。
+
+    校验器必须能区分两种空：载荷本身没有必填字段，和写了载荷却什么也没说
+    （`{"condition": {}}` 属于后者，必须拒绝）。
+    """
+
+    _, items = normalize_spell_effect(EFFECTS["dispel_magic"])
+    assert items and "dispel" in items[0]
+    validate_effect_item(items[0], "dispel_magic")
+
+    _, items = normalize_spell_effect(EFFECTS["revivify"])
+    assert items and "revive" in items[0]
+    validate_effect_item(items[0], "revivify")
+
+    with pytest.raises(Exception):
+        validate_effect_item({"condition": {}}, "empty condition")
+
+
+def test_a_chosen_value_keeps_the_choice() -> None:
+    """"从列表里选一个"不能被归一成"全都要"。
+
+    `chromatic_orb` 的伤害类型与 `protection_from_energy` 的抗性都是施放时二选一；
+    写成 `type: ""` / `resistance: [五个]` 分别把"未定"和"一个"变成了"无类型"和"全抗"。
+    """
+
+    _, items = normalize_spell_effect(EFFECTS["chromatic_orb"])
+    damage = next(item["damage"] for item in items if "damage" in item)
+    assert damage.get("type_choice") and "type" not in damage
+
+    _, items = normalize_spell_effect(EFFECTS["protection_from_energy"])
+    modifier = next(item["modifier"] for item in items if "modifier" in item)
+    assert modifier["resistance_choice"] == ["acid", "cold", "fire", "lightning", "thunder"]
+    assert "resistance" not in modifier
+
+
+def test_a_zone_carries_its_own_geometry_and_magicalness() -> None:
+    """半径与"是否魔法"是区域事实的属性，不是施放程序的一部分。"""
+
+    _, items = normalize_spell_effect(EFFECTS["fog_cloud"])
+    zone = next(item["zone"] for item in items if "zone" in item)
+    assert zone == {"obscurement": "heavily", "radius_ft": 20, "magical": False}
+
+    _, items = normalize_spell_effect(EFFECTS["darkness"])
+    zone = next(item["zone"] for item in items if "zone" in item)
+    assert zone["radius_ft"] == 15 and zone["magical"] is True
+
+
+def test_rounds_belong_to_lifetime_not_to_the_cast() -> None:
+    """"几轮"是寿命，不是施放程序。换算位置在 `_duration_for`，不在归一这一步。"""
+
+    casting, items = normalize_spell_effect(EFFECTS["fog_cloud"])
+    assert "duration_rounds" not in casting.get("procedure", {})
+    assert all("duration_rounds" not in picked for picked in casting.values())
+    lifetime = next(item["lifetime"] for item in items if "lifetime" in item)
+    assert lifetime["rounds"] == 10
+
+
+def test_healing_adds_the_spell_ability_as_a_flag() -> None:
+    _, items = normalize_spell_effect(EFFECTS["cure_wounds"])
+    heal = next(item["heal"] for item in items if "heal" in item)
+    assert heal["add_ability"] is True
 
 
 def test_a_spell_key_outside_the_declared_set_is_refused() -> None:

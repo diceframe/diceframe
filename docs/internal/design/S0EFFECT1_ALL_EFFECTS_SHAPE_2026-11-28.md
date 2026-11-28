@@ -131,7 +131,7 @@ EFFECT_FIELDS_V2 = frozenset({
 
 | 字段 | 形状 | 说明 |
 |---|---|---|
-| `damage` | `{dice, type, half_on_success?, parts?}` | `parts` 为多段独立抗性；旧 `list[{dice,type,half}]` 归一到这里 |
+| `damage` | `{dice, type\|type_choice, half_on_success?, parts?}` | `type` 与 `type_choice` 二选一：前者已知，后者由施放时选（`chromatic_orb`）。写空的 `type` 等于把"未定"说成"无类型" |
 | `heal` | `{dice, add_ability?}` | `add_ability` 对应旧 `add_spell_ability` |
 | `temp_hp` | `{dice}` 或 `{flat}` | 二选一，同时给拒绝 |
 | `extra_damage` | `{dice, type, vs_creature_types?}` | `divine_smite` 的「对邪魔/亡灵额外 1d8」 |
@@ -139,12 +139,12 @@ EFFECT_FIELDS_V2 = frozenset({
 | `remove_condition` | `[code]` | `protection_from_poison` |
 | `push` | `{feet, size_at_most?}` | 旧 `{"kind":"push","distance":10}` 归一到这里 |
 | `teleport` | `{feet}` | `misty_step`；作用域恒为 `self` |
-| `modifier` | `{armor_class?, resistance?, obscurement?, speed?, roll?}` | 静态修正；`shield` 的 `armor_class_bonus:5`、`protection_from_energy` 的 `resist_choice`、`fog_cloud` 的遮蔽等级 |
+| `modifier` | `{armor_class?, resistance?, resistance_choice?, obscurement?, speed?, roll?}` | 静态修正。`resistance_choice` 是"从列表里选一个"，不能退化成 `resistance: [全部]`——那会把二选一升级成全抗 |
 | `mark` | `{damage, type, duration_hours, hours_by_slot?, retarget_ft?, grants_skills?}` | `hunter_s_mark` 的 7 个键收敛成一个子对象 |
 | `grant` | `{resource, amount?}` | 授予一个可用资源（灵感骰等）；授予「再打一次」不在此列 |
-| `zone` | `{obscurement?, radius_ft}` | `fog_cloud` / `darkness`；持续在 `lifetime`，几何在来源 |
-| `dispel` | `{max_level?, check_ability?}` | `dispel_magic`：按环阶自动或施法属性检定移除条件 |
-| `revive` | `{hp?, stabilized_only?}` | `revivify` / `spare_the_dying`：`stabilize` 是 `stabilized_only` 档 |
+| `zone` | `{obscurement?, radius_ft?, magical?}` | `fog_cloud` / `darkness`。半径与 `magical` 都是**这个区域事实**的属性：多大、能不能被解除 |
+| `dispel` | `{max_level?, check_ability?}`（可为 `{}`） | `dispel_magic`：环阶上限来自施放时的 slot，目录里没有，所以合法形态就是空对象 |
+| `revive` | `{hp?, stabilized_only?}`（可为 `{}`） | `revivify`。注意 `spare_the_dying` 归 `condition: stable`，不是 `revive`——它不让死者复生 |
 
 ### 3.2 维度
 
@@ -152,7 +152,7 @@ EFFECT_FIELDS_V2 = frozenset({
 |---|---|---|
 | `scope` | 枚举 | `target` / `self` / `area` / `multi`（`repeat_targets`） |
 | `gate` | `{save?, size_at_most?, creature_types?}` | 落地前的判定；`save` 为 `{ability, dc}`，DC 由来源提供（法术 339 条没有 DC 字段） |
-| `lifetime` | `{tier, duration?, ends_on?}` | `tier` = `instant` / `expiring` / `maintained` |
+| `lifetime` | `{tier, duration?, ends_on?, rounds?}` | `tier` = `instant` / `expiring` / `maintained`。`rounds` 是"几轮"的原值，换算成 duration 词由 `_duration_for` 在施放时做 |
 | `upkeep` | `{concentration?, repeat_save?, retarget_ft?}` | **维护者协议**：谁在什么时机回来问它 |
 | `face` | 枚举 | `hit` / `miss`：这次结算属于攻击的哪一面（`graze`）。**不叫 `trigger`**，那个名字已被法术的反应窗口占用 |
 
@@ -162,12 +162,15 @@ EFFECT_FIELDS_V2 = frozenset({
 
 ### 3.3 不进 item 的两件事
 
-- **casting-shape**（`mode` / `range` / `target_count` / `save` / `upcast_*` /
-  `trigger` / `radius_ft` / `magical` / `damage_type_choice` / `target_creature_types` /
-  `repeat_targets` / `mark_duration_hours_by_slot`）：回答「怎么掷、对谁、花什么」，
-  属于来源。它们不进闭集，但**必须在归属表里有位置**（§4.1 的 casting 列）。
+- **施放程序**（casting，分三个具名分区）：`procedure`（`mode` / `trigger`）、
+  `targeting`（`range` / `target_count` / `repeat_targets`）、`upcast`
+  （`upcast_*` / `mark_duration_hours_by_slot`）。回答「什么时候能用、对谁、升环变什么」。
+  它不是效应，但**不是垃圾桶**：每个分区有自己的闭集，未知键拒绝（§4.1.1）。
 - **来源上下文**（施法者、法术引用、环阶、施放当刻 DC 快照）：应用点的参数，
   不是 item 的字段。
+
+`saves` / `target_creature_types` 不在上述任何一处：它们是 `gate` 维度，只进 item。
+早先它们同时在 casting 和 item 里，一个字段两个家。
 
 ## 4. 全量归属表
 
@@ -177,15 +180,17 @@ EFFECT_FIELDS_V2 = frozenset({
 
 | 归属 | 键数 | 键 |
 |---|---|---|
-| casting | 16 | `mode` `range` `target_count` `save` `damage_type_choice` `radius_ft` `magical` `upcast_damage` `upcast_target_count` `upcast_healing` `upcast_flat` `mark_duration_hours_by_slot` `trigger` `target_creature_types` `repeat_targets` `duration_rounds` |
-| lifetime / upkeep | 2 | `concentration` → `upkeep.concentration`；`save_repeat` → `upkeep.repeat_save` |
-| payload | 23 | 见下 |
+| 施放程序（casting，分区） | 10 | `procedure`：`mode` `trigger`；`targeting`：`range` `target_count` `repeat_targets`；`upcast`：`upcast_damage` `upcast_target_count` `upcast_healing` `upcast_flat` `mark_duration_hours_by_slot` |
+| gate 维度 | 2 | `save` → `gate.save.ability`；`target_creature_types` → `gate.creature_types` |
+| lifetime / upkeep | 3 | `condition_duration` → `lifetime.duration`；`duration_rounds` → `lifetime.rounds`；`concentration` → `upkeep.concentration`；`save_repeat` → `upkeep.repeat_save` |
+| payload | 26 | 见下 |
 
-payload 23 键的落点：
+payload 26 键的落点：
 
 | 旧键 | 新位置 |
 |---|---|
 | `damage` + `damage_type` + `half_on_success` | `damage.{dice,type,half_on_success}` |
+| `damage_type_choice` | `damage.type_choice`（**不写空的 `type`**） |
 | `healing` + `add_spell_ability` | `heal.{dice,add_ability}` |
 | `temp_hp` | `temp_hp.dice` |
 | `condition` + `condition_duration` | `condition.code` + `lifetime.duration` |
@@ -193,24 +198,54 @@ payload 23 键的落点：
 | `removes_conditions` | `remove_condition` |
 | `push` | `push.feet` |
 | `armor_class_bonus` | `modifier.armor_class` |
-| `resist_choice` | `modifier.resistance` |
+| `resist_choice` | `modifier.resistance_choice`（**不是 `resistance`**） |
 | `extra_damage` + `extra_damage_creature_types` | `extra_damage.{dice,vs_creature_types}` |
-| `marks_target` + `mark_damage` + `mark_damage_type` + `mark_duration_hours` + `mark_retarget_range` + `mark_find_skills` | `mark.{damage,type,duration_hours,retarget_ft,grants_skills}` |
+| `marks_target` + 5 个 `mark_*` | `mark.{damage,type,duration_hours,retarget_ft,grants_skills}` |
 | `target_scope` | `scope` |
-| `level` | `zone.obscurement`（注意：此键在 spell_effects 里**只**表示遮蔽等级，`fog_cloud` / `darkness` 各 1 次；法术环级不在本表） |
+| `level` + `radius_ft` + `magical` | `zone.{obscurement,radius_ft,magical}` |
 
 `level` 的同名异义是既有事实，不是本设计引入的：两处取值是 `"heavily"`，与环级无关。
 归属时必须按 `mode: obscuring_zone` 解释。
 
-两处实测修正：
+### 4.1.1 判据：什么不是 y，以及它不是 y 之后住哪
 
-- `duration_rounds` 留在 casting，不进 `lifetime.duration`。它的消费方 `_duration_for`
-  负责把"几轮"翻成引擎的 duration 词（`1_minute` / `10_minutes`…）；在归一器里
-  提前翻等于把同一张表抄成两份。
-- `misty_step` 的全部内容是 `{mode: teleport, range: 30, target_count: 1,
-  target_scope: self}`——没有伤害也没有条件。不按 `mode: teleport` 产一个
-  `teleport {feet: range}` item，这条法术在 v2 里就没有任何效应（全集比对用例
-  第一轮就是这么抓到的，不是靠人眼）。
+原先这 16 个键全塞在 `casting` 里，而 `casting` 的定义是"不在 payload、不在 lifetime
+的那些"——那就是垃圾桶。垃圾桶不会报错，只会静默装错东西。四个键装错了：
+
+| 键 | 原先 | 现在 | 为什么原先错了 |
+|---|---|---|---|
+| `duration_rounds` | casting | `lifetime.rounds` | "几轮"就是寿命。它原来待在 casting，只因为换算代码 `_duration_for` 在那儿——那是换算的位置，不是语义的位置 |
+| `radius_ft` | casting | `zone.radius_ft` | 本表里只有 `fog_cloud` / `darkness` 用它，指的是**留下的那个球有多大**，是效应 |
+| `magical` | casting | `zone.magical` | 这个区域能不能被解除魔法 / 被真实视觉看穿，是区域事实的属性 |
+| `save` / `target_creature_types` | casting（同时又在 item 的 `gate` 里） | 只进 `gate` | 一个字段两个家，读的人永远不知道哪个是权威 |
+
+剩下真正不是 y 的只有 **10 个**，按三个分区各有闭集：`procedure`（什么时候能用）、
+`targeting`（对谁、几个）、`upcast`（升环变什么）。它们**不以"效应"的形态存在，
+而以"同一张表的另一半"存在**——和效应项一起构成一条法术的完整描述，同样受闭集
+与未知键拒绝约束。
+
+### 4.1.2 没有参数的效应，和平凡的空
+
+`dispel_magic` / `revivify` 的效应就是"它发生了"：环阶上限由施放时的 slot 决定，
+复活的 1 点生命由法术自身规定，目录数据里都没有这两个数。硬塞默认值是编数据。
+所以 `{"dispel": {}}` 与 `{"revive": {}}` 必须是合法 item——而 `{"condition": {}}`
+仍然必须拒绝，因为条件码是载荷自己的必填字段。
+
+校验器因此要能区分两种"空"：**载荷本身没有必填字段**（`PARAMETERLESS_PAYLOADS`），
+与**写了载荷却什么也没说**。原规则一刀切拒绝所有空对象，等于逼着人给无参数效应
+编一个假参数。
+
+### 4.1.3 三条"没有效应"的法术
+
+| 法术 | `mode` | 效应 | 原实现 |
+|---|---|---|---|
+| `spare_the_dying` | `stabilize` | `condition: stable`，`lifetime.duration: until_healed` | 直接发 `condition.applied` |
+| `dispel_magic` | `dispel` | `dispel {}`（逐 condition 判定） | 直接发 `condition.removed` / `concentration.ended` |
+| `revivify` | `revive` | `revive {}` | 直接发 `character.revived` |
+
+三条的共同点：效应**全部写在 `mode` 上**，数据里没有第二个字段。归一器原先只认
+有字段的路径，于是它们的 items 是空列表——而"空列表"在当时被当成了"这条法术没有
+效应"，实际上是我漏了分支。
 
 ### 4.2 怪物 stat block：action 12 键 + rider 5 键
 
@@ -383,8 +418,15 @@ kind 说明「用哪种方式结算」，两者分离。
    目前只有 `push` 与 `condition` 有渲染体——它们是唯一已有消费者的两种载荷，
    其余 12 种等第 2/3 步接上消费者时再补，**不再造第二套形状**；
 4. ✅ 全集比对用例：`test_every_shipped_spell_effect_accounts_for_every_key`
-   逐条逐键断言「进了 casting 或被某个 item 接住」，不再只查 6 个字段。
-   这条用例第一次跑就抓到 `misty_step` 整条法术在 v2 里没有效应（§4.1）。
+   逐条逐键断言「进了 casting 的某个分区，或被某个 item 接住」，不再只查 6 个字段。
+   这条用例第一次跑就抓到 `misty_step` 整条法术在 v2 里没有效应（§4.1）；
+   它的加强版 `test_no_spell_ends_up_without_an_effect` 又抓到
+   `spare_the_dying` / `dispel_magic` / `revivify` 三条（§4.1.3）；
+5. ✅ casting 分区化（§4.1.1），`duration_rounds` / `radius_ft` / `magical` /
+   `save` / `target_creature_types` 从垃圾桶搬回语义位置；
+6. ✅ `PARAMETERLESS_PAYLOADS`（§4.1.2）：`{"dispel": {}}` 合法，
+   `{"condition": {}}` 仍拒绝；
+7. ✅ 「选择」不再被抹平：`damage.type_choice` / `modifier.resistance_choice`。
 
 尚未接的：法术的条件 / 推挤仍内联在 `spell_resolution`；职业特性 84 个载荷键
 仍由 handler 自己拼事件。两者都是第 2/3 步的接线，不新增字段。

@@ -33,7 +33,7 @@ from .primitives import CombatIntentError
 # 闭集
 # ---------------------------------------------------------------------------
 
-DAMAGE_FIELDS = frozenset({"dice", "type", "half_on_success", "parts"})
+DAMAGE_FIELDS = frozenset({"dice", "type", "type_choice", "half_on_success", "parts"})
 HEAL_FIELDS = frozenset({"dice", "add_ability"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
 EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
@@ -41,15 +41,16 @@ CONDITION_FIELDS = frozenset({"code", "escape_dc", "meta"})
 PUSH_FIELDS = frozenset({"feet", "size_at_most"})
 TELEPORT_FIELDS = frozenset({"feet"})
 MODIFIER_FIELDS = frozenset({
-    "armor_class", "resistance", "resistance_except", "obscurement",
-    "speed", "roll", "sense", "light", "attack_bonus", "immune_conditions",
+    "armor_class", "resistance", "resistance_choice", "resistance_except",
+    "obscurement", "speed", "roll", "sense", "light", "attack_bonus",
+    "immune_conditions",
 })
 MARK_FIELDS = frozenset({
     "damage", "type", "kind", "duration_hours", "hours_by_slot",
     "retarget_ft", "grants_skills",
 })
 GRANT_FIELDS = frozenset({"resource", "amount"})
-ZONE_FIELDS = frozenset({"obscurement", "radius_ft"})
+ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical"})
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
 REVIVE_FIELDS = frozenset({"hp", "stabilized_only"})
 
@@ -73,8 +74,14 @@ PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
 
 EFFECT_PAYLOADS = frozenset(PAYLOAD_FIELDS)
 
+#: 没有参数的载荷：``{"dispel": {}}`` 的"空"不是缺字段，而是这类效应的全部信息
+#: 就是"它发生了"。`dispel` 的环阶上限与 `revive` 的 1 点生命都由施放时的上下文
+#: 决定，不在目录数据里——硬塞一个默认值才是编数据。校验器必须能区分
+#: "载荷本身没有必填字段"与"写了载荷却什么也没说"。
+PARAMETERLESS_PAYLOADS = frozenset({"dispel", "revive"})
+
 GATE_FIELDS = frozenset({"save", "size_at_most", "creature_types"})
-LIFETIME_FIELDS = frozenset({"tier", "duration", "ends_on"})
+LIFETIME_FIELDS = frozenset({"tier", "duration", "ends_on", "rounds"})
 UPKEEP_FIELDS = frozenset({"concentration", "repeat_save", "retarget_ft"})
 SAVE_FIELDS = frozenset({"ability", "dc"})
 
@@ -129,7 +136,7 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         return
     if not isinstance(value, dict):
         raise CombatIntentError(f"{label} effect item {key} must be an object")
-    if not value:
+    if not value and key not in PARAMETERLESS_PAYLOADS:
         raise CombatIntentError(f"{label} effect item {key} is empty")
     unknown = sorted(set(value) - fields)
     if unknown:
@@ -137,6 +144,15 @@ def _check_payload(key: str, value: Any, label: str) -> None:
     if key in {"damage", "extra_damage"}:
         if not str(value.get("dice") or ""):
             raise CombatIntentError(f"{label} effect item {key} needs dice")
+        choice = value.get("type_choice")
+        if choice is not None and (
+            not isinstance(choice, list) or not choice or "type" in value
+        ):
+            # 类型要么已知、要么由施放时选，两者只能有一个：同时给会让读的一方
+            # 悄悄丢掉"选择"这层语义，把"火焰或寒冷"变成"火焰"。
+            raise CombatIntentError(
+                f"{label} effect item {key} takes type or type_choice, not both",
+            )
     if key == "heal" and not str(value.get("dice") or ""):
         raise CombatIntentError(f"{label} effect item heal needs dice")
     if key == "temp_hp" and ("dice" in value) == ("flat" in value):
@@ -155,7 +171,8 @@ def _check_payload(key: str, value: Any, label: str) -> None:
     if key == "teleport" and not _is_int(value.get("feet")):
         raise CombatIntentError(f"{label} effect item teleport needs a distance")
     if key == "zone":
-        # 几何在来源（`radius_ft` 属于 casting），所以 zone 只带遮蔽等级也合法。
+        # 区域是"留下的一个事实"：几何（半径）与"是否魔法"都是这个事实的属性，
+        # 不是施放程序的一部分——同样一个 20 尺球，是雾还是火墙，差别在效应里。
         if not str(value.get("obscurement") or "") and not _is_int(value.get("radius_ft")):
             raise CombatIntentError(f"{label} effect item zone needs obscurement or radius")
     if key == "grant" and not str(value.get("resource") or ""):
@@ -419,24 +436,31 @@ def normalize_outcome_row(row: dict[str, Any]) -> list[dict[str, Any]]:
 # 归一：spell_effects → (casting, items)
 # ---------------------------------------------------------------------------
 
-#: 法术效果里回答"怎么掷、对谁、花什么"的字段：属于来源，不进 item。
-SPELL_CASTING_FIELDS = frozenset({
-    "mode", "range", "target_count", "save", "damage_type_choice", "radius_ft",
-    "magical", "upcast_damage", "upcast_target_count", "upcast_healing",
-    "upcast_flat", "mark_duration_hours_by_slot", "trigger",
-    "target_creature_types", "repeat_targets",
-    # `duration_rounds` 留在 casting：它的消费方 `_duration_for` 负责把"几轮"
-    # 翻成引擎的 duration 词（`1_minute` / `10_minutes`…）。在这里提前翻等于
-    # 把一张表抄成两份。
-    "duration_rounds",
-})
+#: 施放程序：回答"什么时候能用、对谁、升环变什么"。它们不是效应，但也不是被丢弃
+#: 的东西——它们按分区各有闭集，与效应项一起构成同一条法术的完整描述。
+#: **按分区而不是一个大集合**：一个大集合就是垃圾桶，"剩下什么就进 casting"
+#: 正是 #905 丢键的机制。
+SPELL_CASTING_SECTIONS: dict[str, frozenset[str]] = {
+    "procedure": frozenset({"mode", "trigger"}),
+    "targeting": frozenset({"range", "target_count", "repeat_targets"}),
+    "upcast": frozenset({
+        "upcast_damage", "upcast_target_count", "upcast_healing",
+        "upcast_flat", "mark_duration_hours_by_slot",
+    }),
+}
+SPELL_CASTING_FIELDS = frozenset().union(*SPELL_CASTING_SECTIONS.values())
 
-#: 回答"活多久 / 谁回来问"的字段：进维度。
-SPELL_LIFETIME_FIELDS = frozenset({"save_repeat", "concentration"})
+#: 回答"活多久"的字段。`duration_rounds` 在这里，不在 casting：几轮就是寿命，
+#: 把它放进程只是因为"换算成 duration 词"的代码在那儿——那是换算的位置，
+#: 不是语义的位置。换算仍由 `_duration_for` 负责，item 只带事实。
+SPELL_LIFETIME_FIELDS = frozenset({"save_repeat", "concentration", "duration_rounds"})
 
-#: 回答"造成什么"的字段：进原子载荷。
+#: 回答"凭什么抵抗"的字段：进 `gate` 维度，不进 casting。
+SPELL_GATE_FIELDS = frozenset({"save", "target_creature_types"})
+
+#: 回答"造成什么"的字段：进原子载荷（`target_scope` 进 `scope` 维度）。
 SPELL_PAYLOAD_FIELDS = frozenset({
-    "damage", "damage_type", "half_on_success",
+    "damage", "damage_type", "damage_type_choice", "half_on_success",
     "healing", "add_spell_ability",
     "temp_hp",
     "condition", "condition_duration",
@@ -449,22 +473,35 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "marks_target", "mark_damage", "mark_damage_type", "mark_duration_hours",
     "mark_retarget_range", "mark_find_skills",
     "target_scope",
-    "level",
+    "level", "radius_ft", "magical",
 })
 
 #: `spell_effects` 的全部已知键（41）。不属于任何一组的键必须被拒绝，
 #: 而不是像 #905 那样默认丢弃——那一次丢了 30 个键还没人发现。
-SPELL_EFFECT_KEYS = SPELL_CASTING_FIELDS | SPELL_LIFETIME_FIELDS | SPELL_PAYLOAD_FIELDS
+SPELL_EFFECT_KEYS = (
+    SPELL_CASTING_FIELDS | SPELL_LIFETIME_FIELDS | SPELL_GATE_FIELDS | SPELL_PAYLOAD_FIELDS
+)
 
 
 def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """一条 `spell_effects` → ``(casting_shape, items)``。全键分派，未知键拒绝。"""
+    """一条 `spell_effects` → ``(casting_shape, items)``。全键分派，未知键拒绝。
+
+    ``casting_shape`` 是按 `SPELL_CASTING_SECTIONS` 分区的字典，不是"剩下什么"。
+    这条函数只做分派，不做换算：`duration_rounds` 原样进 ``lifetime.rounds``，
+    由 `_duration_for` 在施放时换成 duration 词。
+    """
 
     unknown = sorted(set(effect) - SPELL_EFFECT_KEYS)
     if unknown:
         raise CombatIntentError(f"spell effect has unknown field(s): {unknown[0]}")
 
-    casting = {key: value for key, value in effect.items() if key in SPELL_CASTING_FIELDS}
+    mode = str(effect.get("mode") or "")
+
+    casting: dict[str, dict[str, Any]] = {}
+    for section, fields in SPELL_CASTING_SECTIONS.items():
+        picked = {key: value for key, value in effect.items() if key in fields}
+        if picked:
+            casting[section] = picked
 
     gate: dict[str, Any] = {}
     if effect.get("save"):
@@ -475,6 +512,8 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
     lifetime: dict[str, Any] = {}
     if effect.get("condition_duration"):
         lifetime["duration"] = str(effect["condition_duration"])
+    if effect.get("duration_rounds"):
+        lifetime["rounds"] = int(effect["duration_rounds"])
     if effect.get("ends_on"):
         lifetime["ends_on"] = effect["ends_on"]
 
@@ -486,11 +525,14 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
 
     items: list[dict[str, Any]] = []
 
-    def _stamp(item: dict[str, Any]) -> dict[str, Any]:
+    def _stamp(item: dict[str, Any], *, duration: str | None = None) -> dict[str, Any]:
         if gate:
             item["gate"] = dict(gate)
-        if lifetime:
-            item["lifetime"] = dict(lifetime)
+        life = dict(lifetime)
+        if duration:
+            life["duration"] = duration
+        if life:
+            item["lifetime"] = life
         if upkeep:
             item["upkeep"] = dict(upkeep)
         if effect.get("target_scope"):
@@ -498,23 +540,30 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         return item
 
     if effect.get("damage"):
-        payload: dict[str, Any] = {
-            "dice": str(effect["damage"]),
-            "type": str(effect.get("damage_type") or ""),
-        }
+        damage: dict[str, Any] = {"dice": str(effect["damage"])}
+        if effect.get("damage_type_choice"):
+            # 类型由施放时选。写一个空 `type` 会让下游把"火焰或寒冷"当成
+            # "无类型"——那是把选择权丢在归一这一步。
+            damage["type_choice"] = list(effect["damage_type_choice"])
+        elif effect.get("damage_type"):
+            damage["type"] = str(effect["damage_type"])
         if effect.get("half_on_success"):
-            payload["half_on_success"] = True
-        items.append(_stamp({"damage": payload}))
+            damage["half_on_success"] = True
+        items.append(_stamp({"damage": damage}))
     if effect.get("healing"):
         heal: dict[str, Any] = {"dice": str(effect["healing"])}
         if effect.get("add_spell_ability"):
-            heal["add_ability"] = str(effect["add_spell_ability"])
+            heal["add_ability"] = True
         items.append(_stamp({"heal": heal}))
     if effect.get("temp_hp"):
         items.append(_stamp({"temp_hp": {"dice": str(effect["temp_hp"])}}))
     if effect.get("condition"):
         condition: dict[str, Any] = {"code": str(effect["condition"])}
         items.append(_stamp({"condition": condition}))
+    if mode == "stabilize":
+        # `spare_the_dying` 的全部内容就是"目标获得 stable"；数据里没有 condition
+        # 键，所以早先这条法术在 v2 里一个效应都没有。
+        items.append(_stamp({"condition": {"code": "stable"}}, duration="until_healed"))
     if effect.get("removes_conditions"):
         items.append(_stamp({"remove_condition": list(effect["removes_conditions"])}))
     if effect.get("push"):
@@ -522,7 +571,9 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
     if effect.get("armor_class_bonus"):
         items.append(_stamp({"modifier": {"armor_class": int(effect["armor_class_bonus"])}}))
     if effect.get("resist_choice"):
-        items.append(_stamp({"modifier": {"resistance": list(effect["resist_choice"])}}))
+        # 抗性从列表里**选一个**，不是全给。写成 `resistance: [...五个]` 会把
+        # "选择"升级成"全部"，是比丢键更糟的失真。
+        items.append(_stamp({"modifier": {"resistance_choice": list(effect["resist_choice"])}}))
     if effect.get("extra_damage"):
         extra: dict[str, Any] = {
             "dice": str(effect["extra_damage"]),
@@ -544,11 +595,24 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         if effect.get("mark_find_skills"):
             mark["grants_skills"] = list(effect["mark_find_skills"])
         items.append(_stamp({"mark": mark or {"kind": "marked"}}))
-    if effect.get("level"):
-        # 本表里 `level` 只表示遮蔽等级（`fog_cloud` / `darkness` 各一次），
-        # 与法术环级无关。按 `mode: obscuring_zone` 解释。
-        items.append(_stamp({"zone": {"obscurement": str(effect["level"])}}))
-    if effect.get("mode") == "teleport" and effect.get("range"):
+    if mode == "obscuring_zone":
+        # `level` 在本表里只表示遮蔽等级（`fog_cloud` / `darkness` 各一次），
+        # 与法术环级无关。半径与"是否魔法"同属这个区域事实，一并收进来。
+        zone: dict[str, Any] = {}
+        if effect.get("level"):
+            zone["obscurement"] = str(effect["level"])
+        if effect.get("radius_ft"):
+            zone["radius_ft"] = int(effect["radius_ft"])
+        if "magical" in effect:
+            zone["magical"] = bool(effect["magical"])
+        items.append(_stamp({"zone": zone}))
+    if mode == "dispel":
+        # 环阶上限由施放时的 slot 决定，目录里没有这个数——无线索就是无线索，
+        # 不编一个默认值。
+        items.append(_stamp({"dispel": {}}))
+    if mode == "revive":
+        items.append(_stamp({"revive": {}}))
+    if mode == "teleport" and effect.get("range"):
         # `misty_step` 只有 `{mode, range, target_count, target_scope}`：位移距离
         # 就是射程。不为它造 item 的话，这条法术在 v2 里根本没有效应。
         items.append(_stamp({"teleport": {"feet": int(effect["range"])}}))
