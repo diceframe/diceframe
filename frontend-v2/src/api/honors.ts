@@ -39,6 +39,7 @@ export interface HonorsActiveCredential {
   id: string
   name: string
   badges: string[]
+  editions?: Record<string, number>
   iat: number
   note?: string
   featured_badge_id: string
@@ -58,6 +59,7 @@ export interface HonorsWallItem {
   id: string
   name: string
   badges: string[]
+  editions?: Record<string, number>
   featured_badge_id?: string
   is_self?: boolean
 }

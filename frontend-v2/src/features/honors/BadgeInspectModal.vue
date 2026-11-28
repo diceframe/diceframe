@@ -119,9 +119,20 @@ const holderName = computed(() =>
   props.owned && props.active ? props.active.name : t('honorsPreviewHolderName'),
 )
 
-const holderId = computed(() =>
-  props.owned && props.active ? `NO. ${props.active.id}` : 'NO. DF-0000',
-)
+const badgeEditionNo = computed(() => {
+  if (!props.owned || !props.badge) return 0
+  return Number(props.active?.editions?.[props.badge.id] || 0)
+})
+
+const holderId = computed(() => {
+  if (props.owned && props.active) {
+    if (badgeEditionNo.value > 0) {
+      return `NO. ${String(badgeEditionNo.value).padStart(4, '0')}`
+    }
+    return `NO. ${props.active.id}`
+  }
+  return 'NO. 0001'
+})
 
 const frontSvg = computed(() =>
   props.badge ? buildBadgeFrontSvg(props.badge, locale.value, uid.value, false) : '',
@@ -282,7 +293,9 @@ async function downloadCard() {
       badge: props.badge,
       locale: locale.value,
       holderName: props.active.name,
-      holderId: props.active.id,
+      holderId: badgeEditionNo.value > 0
+        ? `#${String(badgeEditionNo.value).padStart(4, '0')} · ${props.active.id}`
+        : props.active.id,
       issuedDate: issuedDate.value,
       awardedPrefix: t('honorsAwardedTo'),
     })

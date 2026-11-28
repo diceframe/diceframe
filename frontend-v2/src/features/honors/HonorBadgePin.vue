@@ -33,7 +33,9 @@ const tooltip = computed(() => {
   if (!equippedPlayBadge.value) return ''
   const holder = activeCredential.value
   if (!holder) return badgeName.value
-  return `${badgeName.value} · ${holder.name} (NO. ${holder.id})`
+  const ed = Number(holder.editions?.[equippedPlayBadge.value.id] || 0)
+  const serial = ed > 0 ? `#${String(ed).padStart(4, '0')}` : `NO. ${holder.id}`
+  return `${badgeName.value} ${serial} · ${holder.name}`
 })
 
 const svgHtml = computed(() =>

@@ -502,7 +502,12 @@ onMounted(async () => {
               </span>
             </div>
             <span class="showcase-status">
-              {{ ownedSet.has(badge.id) ? t('honorsInspectAction') : t('honorsPreviewAction') }}
+              <template v-if="ownedSet.has(badge.id) && active?.editions?.[badge.id]">
+                #{{ String(active.editions[badge.id]).padStart(4, '0') }} · {{ t('honorsInspectAction') }}
+              </template>
+              <template v-else>
+                {{ ownedSet.has(badge.id) ? t('honorsInspectAction') : t('honorsPreviewAction') }}
+              </template>
             </span>
           </button>
         </div>

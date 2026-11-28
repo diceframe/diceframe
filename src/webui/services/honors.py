@@ -137,6 +137,20 @@ def _validate_payload_dict(raw: Any) -> dict[str, Any]:
         "badges": badges,
         "iat": iat_raw,
     }
+    raw_ed = raw.get("ed")
+    if isinstance(raw_ed, dict):
+        editions: dict[str, int] = {}
+        for k, v in raw_ed.items():
+            if (
+                isinstance(k, str)
+                and _BADGE_ID_RE.match(k.strip())
+                and isinstance(v, int)
+                and not isinstance(v, bool)
+                and v > 0
+            ):
+                editions[k.strip()] = v
+        if editions:
+            normalized["ed"] = dict(sorted(editions.items()))
     note = raw.get("note")
     if isinstance(note, str) and note.strip():
         normalized["note"] = note.strip()[:120]
@@ -357,6 +371,7 @@ class HonorsService:
             "name": payload["name"],
             "badges": payload["badges"],
             "iat": payload["iat"],
+            **({"editions": payload["ed"]} if "ed" in payload else {}),
             **({"note": payload["note"]} if "note" in payload else {}),
             "featured_badge_id": featured,
             "activated_at": activated_at if isinstance(activated_at, int) else payload["iat"],
