@@ -72,6 +72,16 @@ const PALETTES: Record<string, ThemePalette> = {
     metalDeep: '#6c5334',
     plateBase: '#9c7d54',
   },
+  amethyst: {
+    ringDark: '#120a24',
+    ringMid: '#361e6b',
+    ringLight: '#6f44c7',
+    dotColor: '#eadbff',
+    metalLight: '#fff4cf',
+    metalMid: '#dfb968',
+    metalDeep: '#7a571f',
+    plateBase: '#b58d46',
+  },
 }
 
 export function resolveLocalizedText(
@@ -137,6 +147,8 @@ function shapePath(shape: string): string {
       return 'M150 16 C174 14 192 26 214 34 C236 42 258 58 266 82 C274 106 286 126 284 150 C282 174 272 194 264 218 C256 242 238 258 214 268 C190 278 174 286 150 284 C126 282 108 276 84 266 C60 256 42 238 34 214 C26 190 16 174 16 150 C16 126 28 106 36 82 C44 58 64 42 86 34 C108 26 126 18 150 16 Z'
     case 'hexagon':
       return 'M150 14 L268 82 L268 218 L150 286 L32 218 L32 82 Z'
+    case 'octagon':
+      return 'M100 18 L200 18 L282 100 L282 200 L200 282 L100 282 L18 200 L18 100 Z'
     case 'compass':
     case 'coin':
     default:
@@ -154,6 +166,8 @@ function shapeInnerPath(shape: string): string {
       return 'M150 32 A118 118 0 1 1 149.9 32 Z'
     case 'hexagon':
       return 'M150 26 L256 88 L256 212 L150 274 L44 212 L44 88 Z'
+    case 'octagon':
+      return 'M106 30 L194 30 L270 106 L270 194 L194 270 L106 270 L30 194 L30 106 Z'
     case 'compass':
     case 'coin':
     default:
@@ -180,6 +194,18 @@ function shapeEmblemSvg(badgeId: string, shape: string, uid: string, palette: Th
         <path d="M138 93 H162 L159 122 H141 Z" fill="none" stroke="url(#text-${uid})" stroke-width="2.4" stroke-linejoin="round"/>
         <path d="M150 99 C150 99 156 105.5 156 110.5 C156 113.8 153.3 116.5 150 116.5 C146.7 116.5 144 113.8 144 110.5 C144 105.5 150 99 150 99 Z" fill="${palette.metalLight}"/>
         <path d="M135 122 H165 L162 129 H138 Z" fill="url(#text-${uid})"/>
+      </g>
+    `
+  }
+  if (badgeId === 'core_dev' || shape === 'octagon') {
+    return `
+      <g filter="url(#emboss-${uid})">
+        <circle cx="150" cy="103" r="27" fill="none" stroke="url(#text-${uid})" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.85"/>
+        <polygon points="150,76 173,90 173,116 150,130 127,116 127,90" fill="url(#text-${uid})" fill-opacity="0.18" stroke="url(#text-${uid})" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M139 95 L131 103 L139 111 M161 95 L169 103 L161 111" stroke="${palette.metalLight}" stroke-width="2.3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+        <polygon points="150,91 157,103 150,115 143,103" fill="${palette.metalLight}"/>
+        <circle cx="150" cy="70" r="2.6" fill="${palette.metalLight}"/>
+        <circle cx="150" cy="136" r="2.6" fill="${palette.metalLight}"/>
       </g>
     `
   }

@@ -289,6 +289,42 @@ def builtin_badge_catalog() -> list[dict[str, Any]]:
                 "en": "Claimable during major release celebrations and community milestone events.",
             },
         },
+        {
+            "id": "core_dev",
+            "category": "tribute",
+            "shape": "octagon",
+            "wall_mode": "listed",
+            "theme": "amethyst",
+            "craft": {"zh-CN": "曜石紫罗兰珐琅 × 浮雕耀金", "en": "Obsidian Amethyst Enamel × Relief Gold"},
+            "name": {"zh-CN": "核心开发者", "en": "Core Developer"},
+            "subtitle": {"zh-CN": "核心架构与长期维护", "en": "Core Architecture & Maintainer"},
+            "description": {
+                "zh-CN": "授予主导 DiceFrame 核心架构、引擎研发与长期版本维护的官方核心开发者。",
+                "en": "Awarded to core maintainers leading DiceFrame's architecture, engine engineering, and releases.",
+            },
+            "obtain_hint": {
+                "zh-CN": "由 DiceFrame 官方授予项目核心开发与维护成员。",
+                "en": "Awarded directly to core DiceFrame maintainers and lead developers.",
+            },
+        },
+        {
+            "id": "lantern_keeper",
+            "category": "tribute",
+            "shape": "diamond",
+            "wall_mode": "listed",
+            "theme": "lantern",
+            "craft": {"zh-CN": "酒红琥珀星尘珐琅 × 温润玫瑰金", "en": "Amber Crimson Enamel × Rose Gold"},
+            "name": {"zh-CN": "提灯人", "en": "Lantern Keeper"},
+            "subtitle": {"zh-CN": "项目赞助与长明守护", "en": "Project Patron & Sponsor"},
+            "description": {
+                "zh-CN": "授予慷慨赞助服务器、研发与社区运营，为 DiceFrame 旅途点亮长明灯的特别支持者。",
+                "en": "Awarded to generous sponsors supporting DiceFrame's infrastructure, development, and community.",
+            },
+            "obtain_hint": {
+                "zh-CN": "通过官方赞助渠道支持 DiceFrame 持续开发与运营即可获赠。",
+                "en": "Awarded to sponsors who support DiceFrame's ongoing development and hosting.",
+            },
+        },
     ]
 
 
