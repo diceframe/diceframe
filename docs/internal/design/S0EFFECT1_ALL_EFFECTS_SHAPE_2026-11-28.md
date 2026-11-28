@@ -10,7 +10,7 @@
 
 ## 0. 结论
 
-「所有效应」在仓库里是**七套形状**，不是三套。#905 只把其中三套折进第四套的
+「所有效应」在仓库里是**八套形状**，不是三套。#905 只把其中三套折进第四套的
 9 字段子集，且折损 30 个键 / 16 条法术。本文件给出唯一形状与全量归属，使
 「每个键都有归宿」成为可验证的事实，而不是一句声明。
 
@@ -24,7 +24,7 @@
 3. **事件形状不是障碍**。`source` 由生产方声明、出口按来源渲染，是 #905 已经
    验证过的办法；把它从 rider 扩展到全部载荷即可。
 
-## 1. 七套形状（代码事实）
+## 1. 八套形状（代码事实）
 
 | # | 来源 | 位置 | 载荷字段 | 驱动方式 |
 |---|---|---|---|---|
@@ -35,10 +35,25 @@
 | 5 | 职业特性 | `srd_class_features.json` 的 `parameters`（153 个对象）+ `KIND_HANDLERS`（30 个） | **323 键**；`CapabilityAction` 本身只有 `kind/count/effect_id` | 数据+代码 |
 | 6 | 长时效果 | `dnd2024.long_effect.applied` | `effect_id` + 开放 `detail` 字典 | 数据+代码 |
 | 7 | 条件事件 | `condition.applied`（16 个文件各自拼装） | **45 键**（3 必填 + 42 可选） | 代码 |
+| 8 | 受击面 | `combat/reaction_spells.py::REACTION_FEATURE_EFFECTS`（4 个特性） | 3 个 `effect_kind` + `redirect_*` 8 键 | 注册表 |
 
 第 5 是根因，而且规模比法术大一个量级：**职业特性的载荷既在数据里，又在代码里**。
 153 个特性对象带 `parameters`，共 **323 个互不相同的键名**；handler 读这些键，再在
-Python 里拼事件。所以「每条各做各的形状」不是比喻：323 个参数名就是 323 个方言。
+Python 里拼事件。
+
+**但「323 个键名 = 323 种形状」是错的**（本文件初稿如此写，实测推翻）。读取侧
+只有五种机制，并非 323 份实现：
+
+| 机制 | 覆盖 | 位置 |
+|---|---|---|
+| 字面键 `feature_value(..., "key")` | 大多数 | 各 handler |
+| 家族前缀 `f"{effect_id}_{suffix}"` | Cunning / Devious Strike 的 6 个选项族、28 键 | `attack_declarations.py::_cunning_strike_effect` |
+| 后缀扫描 `<name>_track` + `<name>_format` | 8 键（骰型间接） | `resolver.py::_value` |
+| 注册表 `effect_kind` | 受击面 4 特性 | `reaction_spells.py` |
+| `KIND_HANDLERS` | 30 个 kind | `features/kinds.py` |
+
+所以碎片化发生在**命名层**，不在读取层。这直接决定迁移成本：要改的是产事件的
+站点（特性侧约 24 处 / 7 个文件），不是 323 条映射。
 
 全量键数：41（法术）+ 17（怪物）+ 12（save_action）+ 10（精通）+ 323（特性）+
 45（条件事件）+ 3（长时效果）≈ **451 个键**要逐个归属。这是本次重构的真实规模。
@@ -64,6 +79,7 @@ Python 里拼事件。所以「每条各做各的形状」不是比喻：323 个
 | `end_long_effect` | 效果登记 | 删登记，不发载荷 |
 | `hide` | 掷骰面 | 潜行的检定属于窗口层，不产生对应目标的载荷 |
 | `unarmed_strike` / `cleave` / `nick` 的授予部分 | 动作授予 | 第二击是独立意图 |
+| 受击面的 15 个键（§4.7） | 结算修正 | 改的是正在落地的那一次伤害，不产生新状态 |
 
 30 个 kind 的完整归类（逐个核对过 `_xxx_events` 实际产出的事件类型）：
 
@@ -220,28 +236,31 @@ payload 23 键的落点：
 的一部分——`gate` 决定载荷落不落地，触发面决定这次结算属于哪个面。v2 需要一个
 `face` 维度，否则 `graze` 只能继续走自己的实现。
 
-### 4.5 职业特性：323 个参数键 / 30 个 kind
+### 4.5 职业特性：323 个参数键，其中 99 个是效应本体
 
 规模：`srd_class_features.json` 里 153 个对象带 `parameters`，去重后 **323 个键名**。
 执行形状 `CapabilityAction` 只有 `kind/count/effect_id`——参数说明「造成什么」，
 kind 说明「用哪种方式结算」，两者分离。
 
-按词根粗分（仅用于估量级，不是归属结论）：
+逐键实测（判据：该键是否回答「对某作用域造成什么」）：
 
-| 粗类 | 数 | 例子 |
+| 类别 | 数 | 处置 |
 |---|---|---|
-| 直接是载荷 | ~81 | `damage_dice` `damage_type` `heal_dice` `temp_hp_dice` `condition` `push_distance_ft` `save_ability` `half_on_success_save` `extra_damage` `resist_all_except` |
-| 特性配置（不进载荷） | ~43 | `spell_choice_*` `free_cast_*` `invocation_*` `always_prepared` `metamagic_slots` `armor_category_grants` |
-| 需逐条判定 | ~199 | `daze_condition` `turn_conditions` `sear_die` `bright_light_radius` `deflect_damage_types` `rider_flat`… |
+| **效应本体**（产 item） | **99** | 归一进 v2 原子载荷 |
+| 来源 / 施放形状（怎么掷、对谁、花什么） | 68 | 不进 item，进 casting 半边 |
+| 特性配置（构建期：选法术、选武器、资源池、熟练、跨特性关系） | 156 | 不是效应，不在本重构范围 |
 
-**这 199 条判定本身就是第 3 步的第一个交付**，不能跳过去直接写归一器——判错的
-字段会被静默归到「配置」，等于又丢一次。
+99 个效应本体键里 **96 个有执行方**读取；3 个没有：
 
-30 个 kind 的结算归类见 §2：16 个产载荷（14 瞬时 + 2 长时）、14 个不产
-（授予 2 + 维持 1 + 结算 9 + 资源经济 2）。
+| 键 | 特性 | 实况 |
+|---|---|---|
+| `blindsight_range_ft` | `feral_senses` | 整条特性无代码 |
+| `half_hp_cap` | `preserve_life` | 上限未实现 |
+| `hamstring_speed_reduction_ft` | `brutal_strike` | 减速未实现 |
 
-迁移前，任何「所有效应已统一」的说法都不成立：16 个 kind 的载荷分散在
-323 个参数名里，其中 2 份还藏在 `long_effect.detail` 这个开放字典里。
+所以「职业特性的效应落不进 v2」对 **84 个键不成立**（81 个有执行方，3 个待实现但
+字段有位）；落不进的只有 **15 个键**，见 §4.7——它们改的是一次正在结算的伤害，
+不是世界状态。
 
 ### 4.6 条件事件：45 键（最大的一套）
 
@@ -266,6 +285,34 @@ kind 说明「用哪种方式结算」，两者分离。
 
 `long_effect.applied` 的 `detail`（`bright_light_radius` / `fly_speed` / `target_id`）
 是同一问题的另一处：开放字典，无闭集。处置相同——纳入闭集校验，未知键拒绝。
+
+### 4.7 受击面：15 键，唯一落不进 v2 的一类
+
+`REACTION_FEATURE_EFFECTS`（`reaction_spells.py`）是第 8 套形状：一张注册表，
+`effect_kind` ∈ `damage_multiplier` / `damage_reduction` / `counterattack`，
+覆盖 5 个特性、15 个参数键。
+
+| kind | 键 | 特性 |
+|---|---|---|
+| `damage_multiplier` | `damage_multiplier` `sustained_condition` | `uncanny_dodge` `superior_hunters_defense` |
+| `damage_reduction` | `reduction_dice` `reduction_ability` `reduction_level_scale` `deflect_damage_types` `deflect_all_damage_types` `extends_feature` | `deflect_attacks` `deflect_energy` |
+| 重定向 | `redirect_focus_cost` `redirect_dice_count` `redirect_ability` `redirect_range_melee_ft` `redirect_range_ranged_ft` `redirect_requires_total_cover` | `deflect_attacks` |
+| `counterattack` | `counterattack_range` | `retaliation` |
+
+**为什么落不进**：v2 的 14 个原子载荷都回答「对某个作用域造成什么」——产出的是
+世界状态的新事实。这 15 个键改的是**一次正在结算的伤害实例**：它把即将落地的
+数字从 30 改成 15，或者把它改投给另一个生物。既不新增状态，也不延长已有状态，
+出口事件仍是那一条 `dnd2024.damage`，只是 `amount` 不同。用一个 item 表达它，
+会造出「一个不产生任何事件的效果项」。
+
+按 §2 已有的判据，这属于**改结算**，不属于载荷——和 `dash` / `action_surge`
+同一类，不需要新原子载荷，只需在归属表里登记为「明确排除 + 理由」。
+
+例外一个：`counterattack_range` 不在此列。反击产出的是**新的一次伤害**，作用域
+是攻击者，`retaliation` 因此可以用 `damage` + `scope` 表达，属载荷。
+
+处置：受击面保留注册表自身形状（它已经是闭集：`effect_kind` 三值 + 参数名），
+不并入 v2；§8 的「零丢失」验收对它的要求是**登记**，不是迁移。
 
 ## 5. 事件渲染映射
 
@@ -296,7 +343,7 @@ kind 说明「用哪种方式结算」，两者分离。
 
 | # | 障碍 | 性质 | 拦不拦 | 规模 |
 |---|---|---|---|---|
-| 1 | 职业特性载荷既在数据又在代码 | 真 | 拦第 3 步，不拦形状 | 323 参数键 / 153 对象 / 16 个 handler；`CapabilityAction` 需扩 `effects` |
+| 1 | 职业特性载荷既在数据又在代码 | 真 | 拦第 3 步，不拦形状 | 已归属：99 效应键（81 有执行方待迁移 + 3 未实现 + 15 受击面排除）/ 68 来源键 / 156 配置键；特性侧产事件站点约 24 处 / 7 个文件；`CapabilityAction` 需扩 `effects` |
 | 2 | 维护者协议缺失（`save_repeat` / 专注 / 标记转移） | 真 | 不拦形状（`upkeep` 一个子对象表达） | 3 类，涉 2 + 15 + 1 条法术 |
 | 3 | `long_effect.detail` 无闭集 | 真 | 不拦形状 | 2 处产出点 |
 | 3b | `condition.applied` 的 42 个可选键无闭集 | 真 | 不拦形状（`condition.meta` 表达修正、`lifetime` 表达到期） | 16 个文件、45 键 |
@@ -313,7 +360,8 @@ kind 说明「用哪种方式结算」，两者分离。
 
 **第 1 步（形状，零行为变更）**
 1. `effect_items.py` 落地 `EFFECT_FIELDS_V2` 与各子闭集；
-2. 全量归一：七套方言 → v2，未知键拒绝（存量数据里的已知键逐个映射，见 §4）；
+2. 全量归一：八套方言 → v2，未知键拒绝（存量数据里的已知键逐个映射，见 §4）；
+   受击面（§4.7）按 §2 判据明确排除并登记，不迁移；
 3. 事件渲染表落成 `render_effect(item, source) -> events`；
 4. 全集比对用例：对**每个方言的每条数据**断言「原始键集合 == 已映射键集合 ∪ 明确排除」，
    并留下排除名单与理由。
@@ -323,10 +371,9 @@ kind 说明「用哪种方式结算」，两者分离。
 消费方不再直读 `effect.get(...)`，由 ratchet 用例禁止。
 
 **第 3 步（接线：职业特性）**
-1. 先把 323 个 `parameters` 键逐条归属（载荷 / 配置 / 判定不出），产出第二张
-   《特性参数归属表》——这一步不写代码；
-2. 载荷类键归一到 v2，`CapabilityAction` 增加 `effects`；
-3. 16 个 handler 改为读 `effects`，走第 2 步同一个应用点。
+1. 323 个 `parameters` 键的归属已完成（§4.5）：99 效应 / 68 来源 / 156 配置；
+2. 84 个载荷侧效应键（81 有执行方 + 3 未实现）归一到 v2，`CapabilityAction` 增加 `effects`；
+3. 特性侧产事件站点（约 24 处 / 7 个文件）改为读 `effects`，走第 2 步同一个应用点。
 
 **第 4 步（维护者）**
 `upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
@@ -334,7 +381,8 @@ kind 说明「用哪种方式结算」，两者分离。
 
 ## 8. 验收
 
-1. **零丢失**：七套方言的每一个键都有归宿，用例逐条证明（不是抽样）。
+1. **零丢失**：八套方言的每一个键都有归宿（映射进 v2，或登记为明确排除），
+   用例逐条证明（不是抽样）。
 2. **行为等价**：第 1 步跑全量回归，事件流快照一致；第 2/3 步逐源对照旧事件。
 3. **无第二形状**：`grep 'effect.get("condition")'` 在 `combat/` 与 `features/`
    零命中（白名单除外），作为只减不增棘轮——第 2/3 步完成后才生效，形状步不强制。
@@ -362,3 +410,11 @@ kind 说明「用哪种方式结算」，两者分离。
 不变」被当成拒绝统一的理由，实际上它只是要求出口渲染，不要求内部保留多套。
 
 后续切片的判据应改为：**形状类改动一次性完成，无论多大；行为类改动才分批。**
+
+本文件初稿有两处与代码事实不符，已按实测改正，记在此处以免再次流传：
+
+| 初稿说法 | 实测 |
+|---|---|
+| 「323 个参数名就是 323 个方言」 | 读取侧只有 5 种机制（字面键 / 家族前缀 / track-format / 注册表 / kind handler）；碎片在命名层，不在读取层 |
+| 「七套形状」 | 八套。漏了 `REACTION_FEATURE_EFFECTS`（受击面，§4.7），它是唯一落不进 v2 的一类 |
+| 「~199 键需逐条判定」 | 已判完：99 效应 / 68 来源 / 156 配置 |
