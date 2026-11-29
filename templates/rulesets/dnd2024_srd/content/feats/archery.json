@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "feat",
+  "id": "archery",
+  "automation_level": "deterministic",
+  "category": "fighting_style",
+  "requires": [
+    {
+      "kind": "feature",
+      "id": "fighting_style"
+    }
+  ],
+  "repeatable": false,
+  "parameters": {
+    "ranged_attack_bonus": 2
+  },
+  "source_ref": "srd-5.2.1:p87:archery"
+}

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "feat",
+    "id": "boon_of_the_night_spirit"
+  },
+  "fields": {
+    "name": "夜灵恩惠"
+  }
+}

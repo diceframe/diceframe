@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "feat",
+    "id": "boon_of_dimensional_travel"
+  },
+  "fields": {
+    "name": "维度旅行恩惠"
+  }
+}

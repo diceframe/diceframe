@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "feat",
+  "id": "defense",
+  "automation_level": "deterministic",
+  "category": "fighting_style",
+  "requires": [
+    {
+      "kind": "feature",
+      "id": "fighting_style"
+    }
+  ],
+  "repeatable": false,
+  "passive_effects": [
+    {
+      "kind": "armor_class_bonus",
+      "value": 1,
+      "requires_armor": true
+    }
+  ],
+  "source_ref": "srd-5.2.1:p88:defense"
+}

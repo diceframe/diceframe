@@ -5,7 +5,6 @@
   "source_ref": "srd-5.2.1:p28-p79:class-feature-tables",
   "automation_level": "guided",
   "subclass_catalog_ref": "subclass_catalog:srd_subclasses",
-  "advancement_feat_catalog_ref": "advancement_feat_catalog:srd_advancement_feats",
   "spell_catalog_ref": "spell_catalog:srd_spells",
   "rest_catalog_ref": "rest_catalog:srd_recovery",
   "combat_catalog_ref": "combat_catalog:srd_combat_core",

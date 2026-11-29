@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "feat",
+    "id": "boon_of_dimensional_travel"
+  },
+  "fields": {
+    "name": "Boon of Dimensional Travel"
+  }
+}
