@@ -67,6 +67,20 @@ condition_applies = (
 
 要核实的是：它生效时 `source_ref` 指向别处——成功分支复用它时，`source_ref` 会记成 `ray_of_enfeeblement`（施加路径会写 `source_spell_ref` 快照），条件条目自己的 `source_ref` 不影响结算。这一点在用例里覆盖。
 
+## 4b. 形状待改（v2）
+
+本片实现时用的是 `spell_effects` 顶层的 `condition_on_success: {condition, duration}`。
+**EFFECT1 v2（#905）把成功分支定在来源层**，装的是一个效果项列表：
+
+```json
+"on_success": [{"condition": {"code": "next_attack_disadvantage"},
+                "lifetime": {"duration": "caster_next_turn_end"}}]
+```
+
+两者行为等价，只是位置不同：v2 让 `save_action`、怪物动作、法术三处的成功分支共用同一套渲染。
+
+**处理**：等 #905 合入 main 后单独一次改动迁移（形状替换，用例断言不变）。在那之前本片的实现合法且不需要回退——`#905` 未改 `srd_combat_core.json`，`spell_effects` 仍是旧拼写。
+
 ## 5. 验收
 
 1. **成功分支**：`rolls=[20]` → 目标拿到 `next_attack_disadvantage`，且**没有** `enfeebled`；
