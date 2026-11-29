@@ -649,8 +649,9 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 `reaction_spells` 2 处、`exploration` 1 处）。
 
 **"该不该进内容"和"该不该走统一渲染器"是两个问题。** 动作定义留在代码里，
-但那 5 处事件照样应该由 `render_effect` 拼——item 由代码构造，不来自内容。
-两者都收敛到同一个出口，形状才只有一套。
+但那 5 处事件照样由 `render_effect` 拼——item 由代码构造，不来自内容。
+两者都收敛到同一个出口，形状才只有一套。已落地：`stable`、`dodging` /
+`disengaged`、Hide 的两处（`check_windows` 与 `stealth_actions`）。
 
 **缺失期限的三种效应，与它们的原文**（这是"缺失"该是什么意思的依据）：
 
@@ -677,8 +678,13 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
   `reducer` 的清理也认它——战斗结束后没有"站起来"，姿势不能带进下一场；
 - 消费型（"下一次豁免"）由豁免时消费，不靠 `duration`。
 
-**未解决**：`staggering` 的第一条若要 item 化，需要"显式没有 duration"的表达
-（事件里本来就没有这个键），而兜底会补一个。在表达清楚之前不迁它。
+**已解决**：`lifetime.open_ended: true` 是明确的"没有期限"（结束靠被消费）。
+它与"缺失 `duration`"是两件事——缺失补 `"combat"`（生命周期标记），
+`open_ended` 则不写这个键。`staggering` 的第一条据此接入，事件里仍然没有
+`duration`。
+
+`lifetime.ends_on` 也从施放分支挪到了分支外：法术写 `"save_success"`，Hide 写
+`"attack_roll / spell_cast"`，都是"什么会让它结束"，与来源类型无关。
 
 **第 4 步（维护者）**
 `upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
