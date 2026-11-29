@@ -750,10 +750,12 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 
 ### 需修
 
-1. **键序基线覆盖不足。** 30 个 `render_effect` 调用点，只有 9 条 `list(event)` 基线。
-   其余 21 个只有全量测试的 dict 相等兜着——而 dict 相等抓不到键序。这是本切片
-   最薄的一环：契约写下来了，但没有全部锁住。补的方式只能是逐个发射点录基线，
-   没有捷径。
+1. ~~**键序基线覆盖不足。**~~ **已补**：26 个 `ORDER_*` 现在全部有断言——
+   21 个由端到端用例锁住（真引擎、真 intent），5 个（`SMITE_OF_PROTECTION` /
+   `WARDING` / `EXPLORATION_BUFF` / `INNATE_SORCERY`）由 `render_effect` 层的
+   参数化用例锁住，因为它们的端到端场景需要特定的反应窗口或探索环境，构造成本
+   高于收益。**这两层的保证强度不同**：端到端能发现"发射点用错了顺序表"，
+   单元层只能发现"顺序表本身被改了"。后者是前者的子集，不是等价物。
 2. **`lifetime` 没有"世界时钟量"的位置。** `duration_minutes` 仍留在 `parameters`
    （`superior_defense` / `holy_nimbus` / `dragon_wings` / `innate_sorcery`）。
    §7.1(b) 说的"11 个键归三档"只落了 `duration` 与 `rounds` 两档，分钟/小时

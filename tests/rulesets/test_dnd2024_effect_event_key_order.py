@@ -277,3 +277,251 @@ def test_sacred_weapon_key_order_is_recorded(paladin9) -> None:
         "damage_type_choices", "bright_light_radius", "dim_light_beyond",
         "light_automation", "source_actor_id", "feature_id",
     ]
+
+
+# ---------------------------------------------------------------------------
+# 10-14. 机制类与 GM：item 在代码里构造，但形状同样归发射点声明
+# ---------------------------------------------------------------------------
+
+
+def _events(engine, instance, intent: dict, rolls=()) -> list[dict]:
+    state = ruleset_runtime.state(instance)
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": f"key-order-{state['version']}-{intent.get('type')}",
+        "expected_version": int(state.get("version", 0) or 0),
+        "submitted_by": "gm",
+        **intent,
+    }, SequenceRng(list(rolls)))
+    assert resolved["ok"] is True, resolved
+    return resolved["event_batch"]["events"]
+
+
+def test_gm_condition_orders_source_before_duration(monk18) -> None:
+    """GM 裁定的来源是 `source: "gm"`，不是 `source_actor_id`。"""
+
+    engine, instance = _setup(monk18)
+    _start(engine, instance, enemies=_two_enemies())
+    events = _events(engine, instance, {
+        "type": "gm_condition", "action": "apply",
+        "target_id": "enemy:goblin-1", "condition": "poisoned",
+        "duration": "combat",
+    })
+    applied = _applied(events)
+    assert len(applied) == 1
+    assert list(applied[0]) == ["type", "target_id", "condition", "source", "duration"]
+
+
+def test_a_durationless_gm_condition_has_no_duration_key(monk18) -> None:
+    """GM 没说多久 = 没有期限，不冒充本场战斗。"""
+
+    engine, instance = _setup(monk18)
+    _start(engine, instance, enemies=_two_enemies())
+    events = _events(engine, instance, {
+        "type": "gm_condition", "action": "apply",
+        "target_id": "enemy:goblin-1", "condition": "poisoned",
+    })
+    applied = _applied(events)
+    assert list(applied[0]) == ["type", "target_id", "condition", "source"]
+
+
+@pytest.mark.parametrize("intent_type,condition", [
+    ("dodge", "dodging"), ("disengage", "disengaged"),
+])
+def test_dodge_and_disengage_share_the_plain_order(monk18, intent_type, condition) -> None:
+    engine, instance = _setup(monk18)
+    _start(engine, instance, enemies=_two_enemies())
+    events = _events(engine, instance, {
+        "type": intent_type, "actor_id": "player:gm",
+    })
+    applied = _applied(events)
+    assert len(applied) == 1
+    assert applied[0]["condition"] == condition
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "source_actor_id",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 15-16. Brutal Strike：三条互不相同的顺序，其中一条没有 duration
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def berserker_runtime():
+    return Dnd2024Runtime()
+
+
+def test_staggering_blow_orders_both_conditions(berserker_runtime) -> None:
+    """两条一起落：豁免劣势是消费型（没有 `duration`），反应封锁有时限。"""
+
+    from test_dnd2024_attack_state import _attack, _combat, barbarian
+
+    engine, instance = _combat(
+        berserker_runtime, {"gm": barbarian(17)}, initiative={"gm": 20},
+    )
+    events = _attack(
+        engine, instance, weapon_ref="item:greataxe", reckless_attack=True,
+        brutal_strike=True, brutal_strike_effects=["staggering"],
+        rolls=[12, 3, 5, 5],
+    )
+    applied = {row["condition"]: row for row in _applied(events)}
+    assert list(applied["next_save_disadvantage"]) == [
+        "type", "target_id", "condition", "source_actor_id", "source_feature",
+    ]
+    assert list(applied["opportunity_attack_blocked"]) == [
+        "type", "target_id", "condition", "duration", "source_actor_id",
+        "source_feature",
+    ]
+
+
+def test_hamstring_and_sundering_keep_the_attack_bonus_in_place(
+    berserker_runtime,
+) -> None:
+    """sundering 的 +5 排在 `source_feature` 之前，hamstring 没有这个键。"""
+
+    from test_dnd2024_attack_state import _attack, _combat, barbarian
+
+    engine, instance = _combat(
+        berserker_runtime, {"gm": barbarian(17)}, initiative={"gm": 20},
+    )
+    events = _attack(
+        engine, instance, weapon_ref="item:greataxe", reckless_attack=True,
+        brutal_strike=True, brutal_strike_effects=["hamstring", "sundering"],
+        rolls=[12, 3, 5, 5],
+    )
+    applied = {row["condition"]: row for row in _applied(events)}
+    assert list(applied["hamstrung"]) == [
+        "type", "target_id", "condition", "duration", "source_actor_id",
+        "source_feature",
+    ]
+    assert list(applied["sundered"]) == [
+        "type", "target_id", "condition", "duration", "source_actor_id",
+        "attack_bonus", "source_feature",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 17-18. Rage（时长由另一条特性改写）与 Divine Sense（感知窗口）
+# ---------------------------------------------------------------------------
+
+
+def test_rage_key_order_is_recorded(bundle) -> None:
+    from test_dnd2024_long_effects import _barbarian
+
+    engine, instance = _setup(_barbarian(bundle, 5))
+    _start(engine, instance, enemies=_two_enemies())
+    resolved = _capability(engine, instance, "rage", [])
+    assert resolved["ok"] is True, resolved
+    applied = _applied(resolved["event_batch"]["events"])
+    assert len(applied) == 1
+    assert applied[0]["condition"] == "rage"
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "turns_remaining",
+        "sustained_this_turn", "established", "source_actor_id",
+    ]
+
+
+def test_divine_sense_key_order_is_recorded(paladin9) -> None:
+    engine, instance = _setup(paladin9)
+    _start(engine, instance, enemies=_two_enemies())
+    resolved = _capability(engine, instance, "divine_sense", [])
+    assert resolved["ok"] is True, resolved
+    applied = _applied(resolved["event_batch"]["events"])
+    assert len(applied) == 1
+    assert applied[0]["condition"] == "divine_sense"
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "duration_minutes",
+        "expires_at_minute", "range_ft", "creature_types",
+        "ends_on_incapacitated", "source_actor_id", "feature_id",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 19. Hide：`ends_on` 排在末尾（攻击或施法即暴露）
+# ---------------------------------------------------------------------------
+
+
+def test_hide_key_order_is_recorded() -> None:
+    from test_dnd2024_cunning_action import _hide, _instance as rogue_instance
+
+    _runtime, engine, instance = rogue_instance()
+    result = _hide(instance, engine, [13])
+    applied = [
+        row for row in _applied(result["event_batch"]["events"])
+        if row["condition"] == "invisible"
+    ]
+    assert len(applied) == 1
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "source_actor_id",
+        "ends_on",
+    ]
+    assert applied[0]["ends_on"] == ["attack_roll", "spell_cast"]
+
+
+# ---------------------------------------------------------------------------
+# 20. Cunning Strike：`turn_choice_limit` 进条件 meta，DC 快照进 upkeep
+# ---------------------------------------------------------------------------
+
+
+def test_cunning_strike_key_order_is_recorded() -> None:
+    from test_dnd2024_cunning_strike import _attack, _grant_advantage, _instance as rogue
+
+    _runtime, engine, instance = rogue(level=14)
+    _grant_advantage(instance)
+    events = _attack(engine, instance, rolls=[15] + [3] * 20, effects=["daze"])
+    applied = [row for row in _applied(events) if row["condition"] == "dazed"]
+    assert len(applied) == 1
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "source_actor_id",
+        "source_feature", "turn_choice_limit",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 21. Turn Undead：两条条件一起落，带"逃离谁"
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def cleric5(bundle):
+    from test_dnd2024_channel_control import _cleric_sheet
+
+    return _cleric_sheet(bundle, 5)
+
+
+def test_turn_undead_key_order_is_recorded(cleric5) -> None:
+    from test_dnd2024_channel_control import TURN_DICE, _apply, _capability, _enemy
+
+    engine, instance = _setup(cleric5)
+    _start(engine, instance, enemies=[_enemy(creature_type="undead", hp=80)])
+    events = _apply(engine, instance, _capability(
+        engine, instance, "turn_undead", TURN_DICE,
+        target_ids=["enemy:goblin-1"],
+    ))
+    applied = [row for row in _applied(events) if row["condition"] == "frightened"]
+    assert len(applied) == 1
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "turns_remaining",
+        "source_actor_id", "feature_id", "channel_effect", "ends_on_damage",
+        "ends_on_source_incapacitated", "flees_from",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 22. Superior Hunter's Defense：买下"同类型伤害抵抗"，抗性列表在来源之后
+# ---------------------------------------------------------------------------
+
+
+def test_sustained_resistance_key_order_is_recorded() -> None:
+    from test_dnd2024_hunters_defense import _fight, _let_goblin_attack, _resolve
+
+    engine, instance = _fight()
+    _let_goblin_attack(engine, instance)
+    events = _resolve(engine, instance, "feature")
+    applied = [row for row in _applied(events) if row["condition"] == "hunters_defense"]
+    assert len(applied) == 1
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "resist_damage_types",
+        "source_actor_id", "feature_id",
+    ]
+

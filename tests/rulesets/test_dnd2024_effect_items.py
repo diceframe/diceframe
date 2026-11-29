@@ -21,8 +21,12 @@ from src.rulesets.dnd2024.combat.effect_items import (
     LIFETIME_INSTANT,
     LIFETIME_MAINTAINED,
     SPELL_CASTING_SECTIONS,
+    ORDER_EXPLORATION_BUFF,
+    ORDER_INNATE_SORCERY,
     ORDER_RIDER,
+    ORDER_SMITE_OF_PROTECTION,
     ORDER_SPELL,
+    ORDER_WARDING,
     SPELL_EFFECT_KEYS,
     EffectSource,
     duration_of,
@@ -571,3 +575,48 @@ def test_an_open_ended_effect_writes_no_duration() -> None:
     assert list(events[0]) == [
         "type", "target_id", "condition", "source_actor_id", "source_feature",
     ]
+
+
+# ---------------------------------------------------------------------------
+# 尚无可构造端到端场景的四个发射点：至少把顺序表本身锁住
+#
+# 它们的场景需要特定的反应窗口 / 探索环境，构造成本高于收益；发射点里
+# 显式写了 `order=`，而这里保证"那个名字对应的顺序"不会被人改掉。
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("order,item,expected", [
+    (
+        ORDER_SMITE_OF_PROTECTION,
+        {"condition": {"code": "smite_of_protection"},
+         "lifetime": {"duration": "combat"}},
+        ["type", "target_id", "condition", "duration", "source_actor_id",
+         "feature_id", "source_spell_ref", "cover_source_feature_id",
+         "cover_armor_class_bonus", "cover_dex_save_bonus"],
+    ),
+    (
+        ORDER_WARDING,
+        {"condition": {"code": "shield"}, "lifetime": {"duration": "actor_turn_start"}},
+        ["type", "target_id", "condition", "duration", "source_actor_id",
+         "armor_class_bonus"],
+    ),
+    (
+        ORDER_EXPLORATION_BUFF,
+        {"condition": {"code": "blessed"}, "lifetime": {"duration": "concentration"}},
+        ["type", "target_id", "condition", "duration", "source_actor_id",
+         "concentration_owner"],
+    ),
+    (
+        ORDER_INNATE_SORCERY,
+        {"condition": {"code": "innate_sorcery"}, "lifetime": {"open_ended": True}},
+        ["type", "target_id", "condition", "source_actor_id", "paid_with",
+         "expires_at_minute"],
+    ),
+])
+def test_order_tables_that_have_no_end_to_end_scene(order, item, expected) -> None:
+    events = render_effect(
+        item, target_id="target-1", source_actor_id="actor-1",
+        source=EffectSource(order=order),
+    )
+    # 与 `_ordered` 同口径：只查多、不查少（可选键本来就可能不出现）。
+    # 顺序必须与声明一致，且不能出现表外的键。
+    assert list(events[0]) == [key for key in expected if key in events[0]]
