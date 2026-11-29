@@ -75,6 +75,7 @@ def _end_turn(engine, instance, actor_id: str) -> list[dict]:
         ("1_hour", 600),
         ("one_hour", 600),
         ("1_round", 1),
+        ("one_round", 1),
         ("25_round", 25),
         ("3_round", 3),
     ],
@@ -155,8 +156,57 @@ def test_a_failed_repeat_save_keeps_the_condition_alive() -> None:
     # 换到哥布林自己：它的回合结束才 tick（之前施法者结束时不动它）。
     _end_turn(engine, instance, "player:gm")
     assert _enemy_conditions(instance)["blinded"]["turns_remaining"] == 10
-    _end_turn(engine, instance, "enemy:goblin-1")
+    events = _end_turn(engine, instance, "enemy:goblin-1")
+
+    # 重复豁免真的掷了，而且失败——否则下面的"仍然在"可能只是没人尝试。
+    checks = [e for e in events if e["type"] == "check.resolved"]
+    assert checks, "哥布林回合结束必须掷重复豁免"
+    assert checks[0]["kind"] == "saving_throw"
+    assert checks[0]["success"] is False
 
     conditions = _enemy_conditions(instance)
     assert "blinded" in conditions
     assert conditions["blinded"]["turns_remaining"] == 9
+
+
+def test_the_counter_and_the_repeat_save_coexist() -> None:
+    """`save_repeat` is not a maintainer: it is an extra way out, not the clock.
+
+    Blindness/Deafness is "1 minute, and the target repeats the save at the end
+    of each of its turns". Both facts have to travel: the counter ends it after
+    ten failed saves, the save ends it early on a success. An earlier draft of
+    this slice treated `save_repeat` as a maintainer and skipped the counter --
+    the condition then outlived the spell entirely.
+    """
+
+    _, engine, instance = _combat(focus="spell:blindness_deafness")
+    events = _cast(
+        engine, instance, "spell:blindness_deafness", 2, ["enemy:goblin-1"],
+        rolls=[1],
+    )
+
+    applied = next(e for e in events if e["type"] == "condition.applied")
+    assert applied["turns_remaining"] == 10
+    assert applied["save_repeat"]["ability"] == "con"
+
+
+def test_a_concentrated_condition_carries_no_counter() -> None:
+    """Concentration is the maintainer, so the clock is not the spell's job.
+
+    `ray_of_enfeeblement` is `1_minute` **and** concentration. Writing a counter
+    would make it expire while the caster is still holding it -- and would also
+    change the event's `duration` from the catalogue's `1_minute`.
+    """
+
+    _, engine, instance = _combat(focus="spell:ray_of_enfeeblement")
+
+    events = _cast(
+        engine, instance, "spell:ray_of_enfeeblement", 2, ["enemy:goblin-1"],
+        rolls=[1],
+    )
+
+    applied = next(e for e in events if e["type"] == "condition.applied")
+    assert applied["condition"] == "enfeebled"
+    assert "turns_remaining" not in applied
+    assert applied["duration"] == "1_minute"
+    assert applied["concentration_owner"] == "player:gm"
