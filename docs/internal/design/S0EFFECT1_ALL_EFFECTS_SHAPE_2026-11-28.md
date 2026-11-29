@@ -665,8 +665,20 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 写 `"combat"` 而武器精通的同一个 `prone` 写 `until_stand`；cunning_strike 的 trip
 干脆写成空串。
 
-已改为：**`lifetime.duration` 存在才写 `duration`**，缺失即没有期限；两处 Prone
-统一成 `until_stand`（`trip_duration` 进内容）。**不要**给缺失的项补任何默认期限。
+第一版据此移除了兜底，`test_a_rider_condition_does_not_outlive_the_combat` 立刻
+红：怪物咬一口留下的 prone / grappled 跟着角色卡走进了下一场战斗。
+
+**兜底不是"某条规则的期限"，是引擎的生命周期标记**：`reducer` 在
+`dnd2024.combat.ended` 时靠 `duration == "combat"` 清掉姿态与随战斗结束的状态。
+两者必须分开：
+
+- 兜底保留（缺失 → `"combat"`，含义"本场战斗内有效"），否则状态泄漏；
+- 规则期限显式写：两处 Prone 统一成 `until_stand`（`trip_duration` 进内容），
+  `reducer` 的清理也认它——战斗结束后没有"站起来"，姿势不能带进下一场；
+- 消费型（"下一次豁免"）由豁免时消费，不靠 `duration`。
+
+**未解决**：`staggering` 的第一条若要 item 化，需要"显式没有 duration"的表达
+（事件里本来就没有这个键），而兜底会补一个。在表达清楚之前不迁它。
 
 **第 4 步（维护者）**
 `upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
