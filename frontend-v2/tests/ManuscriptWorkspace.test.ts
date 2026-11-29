@@ -106,6 +106,22 @@ describe('ManuscriptWorkspace', () => {
     expect(wrapper.text()).toContain('旧句子')
   })
 
+  it('offers undo for the latest run and emits it', async () => {
+    const wrapper = mount(ManuscriptWorkspace, {
+      props: { files, revision: 5, undoTo: 3 },
+      global: { plugins: [i18n] },
+    })
+    const undo = wrapper.findAll('.ms-action').find(button => button.classes('undo'))
+    expect(undo).toBeTruthy()
+    await undo!.trigger('click')
+    expect(wrapper.emitted('undo')).toHaveLength(1)
+  })
+
+  it('hides undo when there is nothing to revert', () => {
+    const wrapper = mountWorkspace()
+    expect(wrapper.find('.ms-action.undo').exists()).toBe(false)
+  })
+
   it('saves edited text for the selected file', async () => {
     const wrapper = mountWorkspace()
     await wrapper.find('.ms-action').trigger('click')

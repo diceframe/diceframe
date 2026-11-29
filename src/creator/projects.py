@@ -26,6 +26,9 @@ _MAX_PROJECTS = 256
 _MAX_FILES = 2048
 _MAX_FILE_BYTES = 256 * 1024
 _MAX_TOTAL_BYTES = 4 * 1024 * 1024
+# Undo history keeps the previous content of changed files, bounded per project.
+_MAX_HISTORY_ENTRIES = 128
+_MAX_HISTORY_BYTES = 256 * 1024
 PROJECT_INDEX_LIMIT = 8
 PROJECT_RANGE_CHARS = 2800
 _PROJECT_PAGE_JSON_CHARS = 3500
@@ -95,6 +98,40 @@ def _apply_edits(text: str, edits: Any) -> str:
     for start, end, replacement in reversed(parsed):
         text = text[:start] + replacement + text[end:]
     return text
+
+
+def _undo_target(project: dict[str, Any], floor: int) -> int | None:
+    """Revision the latest task run started from, or the previous revision.
+
+    Only labelled run checkpoints count: the per-save revision markers that
+    ``update`` appends would otherwise shorten undo to a single edit.
+    """
+    current = int(project.get("revision") or 0)
+    for checkpoint in reversed(project.get("checkpoints") or []):
+        if not isinstance(checkpoint, dict) or checkpoint.get("label") != "task":
+            continue
+        revision = checkpoint.get("revision")
+        if type(revision) is int and floor <= revision < current:
+            return revision
+    return current - 1 if current > floor else None
+
+
+def _trim_history(project: dict[str, Any]) -> None:
+    """Keep undo history inside its caps; raise the floor when entries go.
+
+    ``history_floor`` is the oldest revision an undo may target: once any
+    entry at revision R is dropped, changes made in R can no longer be
+    reverted, so only targets at or above R remain safe (fail closed).
+    """
+    history = project.get("history") or []
+    floor = int(project.get("history_floor") or 0)
+    total = sum(len(entry.get("before") or "") for entry in history)
+    while history and (len(history) > _MAX_HISTORY_ENTRIES or total > _MAX_HISTORY_BYTES):
+        dropped = history.pop(0)
+        total -= len(dropped.get("before") or "")
+        floor = max(floor, int(dropped.get("revision") or 0))
+    project["history"] = history
+    project["history_floor"] = floor
 
 
 class CreatorProjectStore:
@@ -229,8 +266,12 @@ class CreatorProjectStore:
         project = self._owned(state, owner_id, project_id)
         result = deepcopy(project)
         result.pop("owner_id", None)
+        floor = int(project.get("history_floor") or 0)
+        result.pop("history", None)
+        result.pop("history_floor", None)
         result["id"] = self._project_id(project_id)
         result["digest"] = self._source_digest(project, result["id"])
+        result["undo"] = {"to_revision": _undo_target(project, floor)}
         return {"ok": True, "project": result}
 
     @staticmethod
@@ -238,7 +279,8 @@ class CreatorProjectStore:
         # Derived receipts don't change the source revision. The projection is
         # shallow: digesting does not copy all file text and metadata again.
         return _digest({**{key: value for key, value in project.items()
-                          if key not in {"owner_id", "build_receipts"}}, "id": project_id})
+                          if key not in {"owner_id", "build_receipts", "history", "history_floor"}},
+                        "id": project_id})
 
     @staticmethod
     def _require_revision(project: dict, expected_revision: int) -> int:
@@ -367,6 +409,48 @@ class CreatorProjectStore:
         return {**updated, "path": path, "file_hash": _file_hash(updated_text),
                 "total_chars": len(updated_text)}
 
+    def mark_checkpoint(self, owner_id: str, project_id: str, *, revision: int,
+                        label: str = "task") -> dict[str, Any]:
+        """Record where a run started so a whole writing task can be undone."""
+        state = self._load()
+        project = self._owned(state, owner_id, project_id)
+        current = int(project.get("revision") or 0)
+        if type(revision) is not int or not 0 <= revision <= current:
+            return {"ok": True, "checkpointed": False, "revision": current}
+        checkpoints = project.setdefault("checkpoints", [])
+        last = checkpoints[-1] if checkpoints else None
+        if not (isinstance(last, dict) and last.get("revision") == revision
+                and last.get("label") == label):
+            checkpoints.append({"revision": revision, "updated_at": _now(), "label": label})
+            project["checkpoints"] = checkpoints[-32:]
+            self._save(state)
+        return {"ok": True, "checkpointed": True, "revision": revision}
+
+    def undo(self, owner_id: str, project_id: str, *, expected_revision: int,
+             to_revision: int | None = None) -> dict[str, Any]:
+        """Revert every change made after ``to_revision`` (default: last run)."""
+        project = self._owned(self._load(), owner_id, project_id)
+        current = self._require_revision(project, expected_revision)
+        floor = int(project.get("history_floor") or 0)
+        target = _undo_target(project, floor) if to_revision is None else to_revision
+        if type(target) is not int or not 0 <= target < current:
+            raise ValueError("没有可撤销的改动")
+        if target < floor:
+            raise ValueError("撤销历史已超出保留范围")
+        restore: dict[str, str | None] = {}
+        for entry in project.get("history") or []:
+            if int(entry.get("revision") or 0) > target:
+                path = str(entry.get("path") or "")
+                if path and path not in restore:
+                    restore[path] = entry.get("before")
+        if not restore:
+            raise ValueError("没有可撤销的改动")
+        files = {path: value for path, value in restore.items() if isinstance(value, str)}
+        remove = [path for path, value in restore.items() if value is None]
+        updated = self.update(owner_id, project_id, expected_revision=current,
+                              files=files or None, remove=remove or None)
+        return {**updated, "undone_to": target}
+
     def update(
         self,
         owner_id: str,
@@ -383,6 +467,7 @@ class CreatorProjectStore:
         project = self._owned(state, owner_id, project_id)
         current_revision = self._require_revision(project, expected_revision)
         current = self._normalize_files(project.get("files") or {})
+        previous = dict(current)
         if files is not None:
             current.update(self._normalize_files(files))
         if remove is not None:
@@ -400,6 +485,14 @@ class CreatorProjectStore:
         # 项目内容与 revision 完全不变。
         current = self._normalize_files(current)
         project["files"] = current
+        changed_paths = {self._file_path(path) for path in (files or {})}
+        if remove is not None:
+            changed_paths.update(self._file_path(item) for item in remove)
+        history = project.setdefault("history", [])
+        for path in sorted(changed_paths):
+            history.append({"revision": current_revision + 1, "path": path,
+                            "before": previous.get(path)})
+        _trim_history(project)
         project["revision"] = current_revision + 1
         project["updated_at"] = _now()
         checkpoints = project.setdefault("checkpoints", [])

@@ -12,11 +12,13 @@ const props = defineProps<{
   revision: number
   busy?: boolean
   diff?: ManuscriptDiff | null
+  undoTo?: number | null
 }>()
 const emit = defineEmits<{
   save: [path: string, content: string]
   delete: [path: string]
   dismissDiff: []
+  undo: []
 }>()
 
 const { locale } = useLocale()
@@ -108,6 +110,10 @@ function remove(path: string) {
         <span v-if="diff && diff.path === selectedPath" class="ms-diff-badge">
           +{{ diff.added }} −{{ diff.removed }}
         </span>
+        <button v-if="typeof undoTo === 'number' && !editing" type="button" class="ms-action undo"
+          :title="zh ? `回到 r${undoTo}` : `Back to r${undoTo}`" :disabled="busy" @click="emit('undo')">
+          {{ zh ? '撤销本轮' : 'Undo run' }}
+        </button>
         <button v-if="selectedPath && !editing" type="button" class="ms-action" @click="startEditing">
           {{ zh ? '编辑' : 'Edit' }}
         </button>
@@ -188,6 +194,8 @@ function remove(path: string) {
 .ms-action:hover { color: var(--df-text); border-color: var(--df-interactive); }
 .ms-action.primary { border-color: var(--df-interactive); color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 16%, var(--df-surface-2)); }
 .ms-action:disabled { opacity: .5; cursor: not-allowed; }
+.ms-action.undo { border-color: color-mix(in srgb, var(--df-danger, #e57373) 40%, var(--df-border-soft)); color: var(--df-danger-strong, #c94b55); }
+.ms-action.undo:hover { background: color-mix(in srgb, var(--df-danger, #e57373) 10%, transparent); }
 .ms-diff-badge { padding: .1rem .4rem; border-radius: 999px; background: color-mix(in srgb, var(--df-interactive) 14%, var(--df-surface-2)); color: var(--df-text); font-size: .72rem; font-variant-numeric: tabular-nums; }
 
 .ms-diff { flex: 0 0 auto; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }

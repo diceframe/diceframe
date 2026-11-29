@@ -25,6 +25,12 @@ class FakeCreatorApi:
             "revision": expected_revision,
         }
 
+    def undo_creator_project(self, owner_id, project_id, *, expected_revision, to_revision=None):
+        return {
+            "ok": True, "owner": owner_id, "project_id": project_id,
+            "undone_to": to_revision, "revision": expected_revision + 1,
+        }
+
 
 @pytest.fixture
 def creator_app():
@@ -62,6 +68,20 @@ async def test_creator_preview_and_submission_routes_keep_owner_and_confirmation
         payload = await submitted.json()
         assert payload["submission"]["release_tag"] == "v1.0.0"
         assert payload["revision"] == 2
+
+
+@pytest.mark.asyncio
+async def test_creator_undo_route_requires_confirmation_and_passes_the_target(creator_app):
+    async with TestClient(TestServer(creator_app)) as client:
+        denied = await client.post("/api/creator/projects/project-harbor/undo",
+                                   json={"expected_revision": 3, "to_revision": 1})
+        assert denied.status == 403
+        result = await client.post("/api/creator/projects/project-harbor/undo",
+                                   json={"expected_revision": 3, "to_revision": 1},
+                                   headers={"X-TRPG-Confirm": "true"})
+        assert result.status == 200
+        body = await result.json()
+        assert body["owner"] == "alice" and body["undone_to"] == 1 and body["revision"] == 4
 
 
 @pytest.mark.asyncio

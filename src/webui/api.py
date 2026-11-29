@@ -1678,6 +1678,21 @@ class WebAPI:
             name=name,
         )
 
+    def undo_creator_project(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        expected_revision: int,
+        to_revision: int | None = None,
+    ) -> dict[str, Any]:
+        return self._creator_projects.undo(
+            owner_id,
+            project_id,
+            expected_revision=expected_revision,
+            to_revision=to_revision,
+        )
+
     def validate_creator_project(self, owner_id: str, project_id: str) -> dict[str, Any]:
         return self._creator_projects.validate(owner_id, project_id)
 

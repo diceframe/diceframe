@@ -197,6 +197,25 @@ async function deleteManuscript(path: string) {
   finally { projectAction.value = '' }
 }
 
+const manuscriptUndoTo = computed(() => project.value?.undo?.to_revision ?? null)
+
+async function undoManuscriptRun() {
+  if (!project.value || projectAction.value) return
+  const target = project.value.undo?.to_revision
+  if (typeof target !== 'number') return
+  const message = locale.value === 'zh-CN'
+    ? `撤销本轮改动，回到 r${target}？`
+    : `Undo this run and go back to r${target}?`
+  if (!window.confirm(message)) return
+  projectAction.value = 'save'
+  try {
+    const r = await creatorApi.undo(project.value.id, project.value.revision, target)
+    project.value = r.project
+    manuscriptDiff.value = null
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
+}
+
 async function reloadProject(changedPaths: string[] = []) {
   if (!project.value) return
   const previous = { ...project.value.files }
@@ -352,8 +371,10 @@ watch(projectId, load)
         :revision="project.revision"
         :busy="projectAction === 'save'"
         :diff="manuscriptDiff"
+        :undo-to="manuscriptUndoTo"
         @save="saveManuscript"
         @delete="deleteManuscript"
+        @undo="undoManuscriptRun"
         @dismiss-diff="manuscriptDiff = null"
       />
 

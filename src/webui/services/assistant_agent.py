@@ -596,6 +596,7 @@ class AgentRuntime:
             run_id = uuid.uuid4().hex
             creator_reads: dict[tuple[str, int, str], int] = {}
             creator_progress = CreatorReadProgress()
+            creator_checkpoint = {'marked': False}
             self._write(session)
             try:
                 if self.deps.configuration_error(language) or self.deps.llm_client() is None:
@@ -794,6 +795,17 @@ class AgentRuntime:
                             if not allowed(tool, args):
                                 from pydantic_ai import ApprovalRequired
                                 raise ApprovalRequired()
+                            # Mark the pre-edit revision once per run so the whole
+                            # writing task can be reverted as one unit.
+                            if (not creator_checkpoint['marked'] and self.deps.creator_projects is not None
+                                    and tool.name.startswith('creator_manuscript_')):
+                                try:
+                                    self.deps.creator_projects.mark_checkpoint(
+                                        owner, args.get('project_id', ''),
+                                        revision=args.get('expected_revision', 0))
+                                except (KeyError, ValueError, PermissionError):
+                                    pass
+                                creator_checkpoint['marked'] = True
                             plan = self._proposal(session, tool, args, owner)
                             session.data['authorization']['remaining_steps'] -= 1
                             self._write(session)
