@@ -25,6 +25,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
+from src.localization import messages
+from src.localization.messages import REQUIRED_LOCALES, t
+
 logger = logging.getLogger("trpg")
 
 TOKEN_PREFIX = "DFB1"
@@ -43,12 +46,15 @@ DEFAULT_HONORS_API_BASE = "https://diceframe.com/badge"
 
 
 class HonorsTokenError(ValueError):
-    """Raised when an honors credential token fails structural or signature checks."""
+    """Raised when an honors credential token fails structural or signature checks.
 
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(message)
+    ``code`` is the stable snake_case reason; it doubles as the key of the
+    user-facing text in ``locales/webui/services/honors.*.yml``.
+    """
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
         self.code = code
-        self.message = message
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -99,37 +105,37 @@ def sign_honors_token(
 
 def _validate_payload_dict(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
-        raise HonorsTokenError("invalid_payload", "Credential payload must be a JSON object.")
+        raise HonorsTokenError("invalid_payload")
 
     holder_id = str(raw.get("id") or "").strip()
     if not _HOLDER_ID_RE.match(holder_id):
-        raise HonorsTokenError("invalid_holder_id", "Credential holder ID is missing or invalid.")
+        raise HonorsTokenError("invalid_holder_id")
 
     name = str(raw.get("name") or "").strip()
     if not name or len(name) > _MAX_NAME_LENGTH:
-        raise HonorsTokenError("invalid_name", "Credential display name is missing or too long.")
+        raise HonorsTokenError("invalid_name")
 
     raw_badges = raw.get("badges")
     if not isinstance(raw_badges, list) or not raw_badges:
-        raise HonorsTokenError("invalid_badges", "Credential must include at least one badge ID.")
+        raise HonorsTokenError("invalid_badges")
 
     badges: list[str] = []
     seen: set[str] = set()
     for item in raw_badges:
         if not isinstance(item, str):
-            raise HonorsTokenError("invalid_badges", "Badge ID must be a string.")
+            raise HonorsTokenError("invalid_badges")
         bid = item.strip()
         if not _BADGE_ID_RE.match(bid):
-            raise HonorsTokenError("invalid_badges", f"Invalid badge ID: {bid!r}")
+            raise HonorsTokenError("invalid_badges")
         if bid not in seen:
             seen.add(bid)
             badges.append(bid)
         if len(badges) > _MAX_BADGES_PER_TOKEN:
-            raise HonorsTokenError("invalid_badges", "Too many badges in credential.")
+            raise HonorsTokenError("invalid_badges")
 
     iat_raw = raw.get("iat")
     if not isinstance(iat_raw, int) or isinstance(iat_raw, bool) or iat_raw <= 0:
-        raise HonorsTokenError("invalid_iat", "Credential issue timestamp is invalid.")
+        raise HonorsTokenError("invalid_iat")
 
     normalized: dict[str, Any] = {
         "id": holder_id,
@@ -163,168 +169,117 @@ def verify_honors_token(
 ) -> dict[str, Any]:
     """Verify a DFB1 offline honors token and return its validated payload."""
     if not isinstance(token, str):
-        raise HonorsTokenError("invalid_format", "Credential token must be a string.")
+        raise HonorsTokenError("invalid_format")
     cleaned = token.strip()
     parts = cleaned.split(".")
     if len(parts) != 3 or parts[0] != TOKEN_PREFIX:
-        raise HonorsTokenError(
-            "invalid_format",
-            "Invalid credential format. Expected a DFB1 credential string.",
-        )
+        raise HonorsTokenError("invalid_format")
 
     _, payload_segment, sig_segment = parts
     try:
         payload_bytes = _b64url_decode(payload_segment)
         sig_bytes = _b64url_decode(sig_segment)
     except Exception as exc:
-        raise HonorsTokenError("invalid_encoding", "Credential contains malformed base64url data.") from exc
+        raise HonorsTokenError("invalid_encoding") from exc
 
     if len(sig_bytes) != 64:
-        raise HonorsTokenError("invalid_signature", "Credential signature length is invalid.")
+        raise HonorsTokenError("invalid_signature")
 
     signing_input = f"{TOKEN_PREFIX}.{payload_segment}".encode("ascii")
     try:
         public_key.verify(sig_bytes, signing_input)
     except InvalidSignature as exc:
-        raise HonorsTokenError("invalid_signature", "Credential signature verification failed.") from exc
+        raise HonorsTokenError("invalid_signature") from exc
 
     try:
         decoded = json.loads(payload_bytes.decode("utf-8"))
     except Exception as exc:
-        raise HonorsTokenError("invalid_payload", "Credential payload is not valid UTF-8 JSON.") from exc
+        raise HonorsTokenError("invalid_payload") from exc
 
     return _validate_payload_dict(decoded)
 
 
+#: Translated badge fields; each reads the ``badge_<id>_<field>`` key of the honors catalog.
+_BADGE_TEXT_FIELDS = ("craft", "name", "subtitle", "description", "obtain_hint")
+_CATALOG_MESSAGES = "webui.services.honors"
+
+
+def _badge_text(badge_id: str, field: str) -> dict[str, str]:
+    """One badge field in every catalog language; empty when no text is declared."""
+    key = f"{_CATALOG_MESSAGES}.badge_{badge_id.replace('-', '_')}_{field}"
+    text: dict[str, str] = {}
+    for language in REQUIRED_LOCALES:
+        if messages.has(key, language):
+            text[language] = t(key, language)
+    return text
+
+
+def _builtin_badge(badge_id: str, **shape: Any) -> dict[str, Any]:
+    """Identity and shape from code, display text from the catalog."""
+    entry: dict[str, Any] = {"id": badge_id, **shape}
+    for field in _BADGE_TEXT_FIELDS:
+        text = _badge_text(badge_id, field)
+        if text:
+            entry[field] = text
+    return entry
+
+
 def builtin_badge_catalog() -> list[dict[str, Any]]:
-    """Offline fallback catalog of commemorative DiceFrame honors."""
+    """Offline fallback catalog of commemorative DiceFrame honors.
+
+    Display text lives in ``locales/webui/services/honors.*.yml`` so the catalog
+    follows the client language without translated literals in this module.
+    """
     return [
-        {
-            "id": "pioneer",
-            "category": "milestone",
-            "shape": "shield",
-            "wall_mode": "listed",
-            "theme": "starlight",
-            "craft": {"zh-CN": "星尘深蓝珐琅 × 拉丝香槟金", "en": "Starlight Enamel × Brushed Gold"},
-            "name": {"zh-CN": "先驱者", "en": "Pioneer"},
-            "subtitle": {"zh-CN": "早期启航限量纪念", "en": "Early Voyage Edition"},
-            "description": {
-                "zh-CN": "授予早期参与公测、反馈关键体验并陪伴 DiceFrame 启航的限量冒险者。",
-                "en": "Awarded to early adventurers who tested milestones and helped launch DiceFrame.",
-            },
-            "obtain_hint": {
-                "zh-CN": "参与早期公测、大版本启航活动或官方限量纪念抽奖获得。",
-                "en": "Earned via early testing, major launch events, or limited community giveaways.",
-            },
-        },
-        {
-            "id": "world_weaver",
-            "category": "creation",
-            "shape": "coin",
-            "wall_mode": "listed",
-            "theme": "celestial",
-            "craft": {"zh-CN": "星穹深蓝釉环 × 浮雕古金", "en": "Celestial Ring × Relief Gold"},
-            "name": {"zh-CN": "世界编织者", "en": "World Weaver"},
-            "subtitle": {"zh-CN": "模组与世界观创作奖", "en": "World & Adventure Award"},
-            "description": {
-                "zh-CN": "授予模组与世界观创作活动获奖者，以及优质世界书与设定集作者。",
-                "en": "Awarded to adventure contest winners and creators of memorable worlds and lorebooks.",
-            },
-            "obtain_hint": {
-                "zh-CN": "参与模组/世界观创作征集活动，或分享优质开源世界书与设定集获得。",
-                "en": "Earned by winning world/adventure contests or publishing featured lorebooks.",
-            },
-        },
-        {
-            "id": "chronicler",
-            "category": "creation",
-            "shape": "wax-seal",
-            "wall_mode": "listed",
-            "theme": "crimson",
-            "craft": {"zh-CN": "绯红火漆浮雕 × 烫金印纹", "en": "Crimson Wax Seal × Gilded Crest"},
-            "name": {"zh-CN": "吟游诗人", "en": "Chronicler"},
-            "subtitle": {"zh-CN": "精彩战报与二创精选", "en": "Featured Campaign Chronicle"},
-            "description": {
-                "zh-CN": "授予分享精彩跑团战报、创意二创与深度攻略的社区记录者。",
-                "en": "Awarded to storytellers sharing campaign chronicles, guides, and creative works.",
-            },
-            "obtain_hint": {
-                "zh-CN": "在社区分享精彩跑团战报、深度教程或精选二创作品获得。",
-                "en": "Earned by sharing featured campaign chronicles, guides, or fan creations.",
-            },
-        },
-        {
-            "id": "arcane_forger",
-            "category": "community",
-            "shape": "hexagon",
-            "wall_mode": "listed",
-            "theme": "jade",
-            "craft": {"zh-CN": "秘林翡翠珐琅 × 雅致铂香槟", "en": "Jade Enamel × Platinum Champagne"},
-            "name": {"zh-CN": "工坊匠人", "en": "Arcane Forger"},
-            "subtitle": {"zh-CN": "代码、翻译与插件共建", "en": "Code, Translation & Plugins"},
-            "description": {
-                "zh-CN": "授予为 DiceFrame 贡献代码、多语言翻译、社区插件或关键缺陷定位的共建者。",
-                "en": "Awarded to contributors of code, translations, plugins, and critical bug reports.",
-            },
-            "obtain_hint": {
-                "zh-CN": "向仓库贡献代码 PR、维护多语言翻译、开发社区插件或定位关键缺陷获得。",
-                "en": "Earned through merged PRs, translations, community plugins, or critical bug reports.",
-            },
-        },
-        {
-            "id": "voyage_mark",
-            "category": "milestone",
-            "shape": "compass",
-            "wall_mode": "counter",
-            "theme": "bronze",
-            "craft": {"zh-CN": "古铜星辰罗盘 × 哑光精钢", "en": "Antique Bronze × Brushed Steel"},
-            "name": {"zh-CN": "启航印记", "en": "Voyage Mark"},
-            "subtitle": {"zh-CN": "全服活动纪念章", "en": "Community Milestone Mark"},
-            "description": {
-                "zh-CN": "全服活动纪念印记：个人点亮专属编号并收藏于陈列柜，社区荣誉墙汇总展示点亮总人数。",
-                "en": "Community-wide milestone mark with a personal serial number; counted in aggregate on the wall.",
-            },
-            "obtain_hint": {
-                "zh-CN": "参与官方大版本发布或全服庆典纪念活动即可领取。",
-                "en": "Claimable during major release celebrations and community milestone events.",
-            },
-        },
-        {
-            "id": "core_dev",
-            "category": "tribute",
-            "shape": "octagon",
-            "wall_mode": "listed",
-            "theme": "amethyst",
-            "craft": {"zh-CN": "曜石紫罗兰珐琅 × 浮雕耀金", "en": "Obsidian Amethyst Enamel × Relief Gold"},
-            "name": {"zh-CN": "核心开发者", "en": "Core Developer"},
-            "subtitle": {"zh-CN": "核心架构与长期维护", "en": "Core Architecture & Maintainer"},
-            "description": {
-                "zh-CN": "授予主导 DiceFrame 核心架构、引擎研发与长期版本维护的官方核心开发者。",
-                "en": "Awarded to core maintainers leading DiceFrame's architecture, engine engineering, and releases.",
-            },
-            "obtain_hint": {
-                "zh-CN": "由 DiceFrame 官方授予项目核心开发与维护成员。",
-                "en": "Awarded directly to core DiceFrame maintainers and lead developers.",
-            },
-        },
-        {
-            "id": "lantern_keeper",
-            "category": "tribute",
-            "shape": "diamond",
-            "wall_mode": "listed",
-            "theme": "lantern",
-            "craft": {"zh-CN": "酒红琥珀星尘珐琅 × 温润玫瑰金", "en": "Amber Crimson Enamel × Rose Gold"},
-            "name": {"zh-CN": "提灯人", "en": "Lantern Keeper"},
-            "subtitle": {"zh-CN": "项目赞助与长明守护", "en": "Project Patron & Sponsor"},
-            "description": {
-                "zh-CN": "授予慷慨赞助服务器、研发与社区运营，为 DiceFrame 旅途点亮长明灯的特别支持者。",
-                "en": "Awarded to generous sponsors supporting DiceFrame's infrastructure, development, and community.",
-            },
-            "obtain_hint": {
-                "zh-CN": "通过官方赞助渠道支持 DiceFrame 持续开发与运营即可获赠。",
-                "en": "Awarded to sponsors who support DiceFrame's ongoing development and hosting.",
-            },
-        },
+        _builtin_badge(
+            "pioneer",
+            category="milestone",
+            shape="shield",
+            wall_mode="listed",
+            theme="starlight",
+        ),
+        _builtin_badge(
+            "world_weaver",
+            category="creation",
+            shape="coin",
+            wall_mode="listed",
+            theme="celestial",
+        ),
+        _builtin_badge(
+            "chronicler",
+            category="creation",
+            shape="wax-seal",
+            wall_mode="listed",
+            theme="crimson",
+        ),
+        _builtin_badge(
+            "arcane_forger",
+            category="community",
+            shape="hexagon",
+            wall_mode="listed",
+            theme="jade",
+        ),
+        _builtin_badge(
+            "voyage_mark",
+            category="milestone",
+            shape="compass",
+            wall_mode="counter",
+            theme="bronze",
+        ),
+        _builtin_badge(
+            "core_dev",
+            category="tribute",
+            shape="octagon",
+            wall_mode="listed",
+            theme="amethyst",
+        ),
+        _builtin_badge(
+            "lantern_keeper",
+            category="tribute",
+            shape="diamond",
+            wall_mode="listed",
+            theme="lantern",
+        ),
     ]
 
 
@@ -449,10 +404,10 @@ class HonorsService:
     def set_featured_badge(self, badge_id: str) -> dict[str, Any]:
         active, _ = self._active_credential()
         if active is None:
-            raise HonorsTokenError("not_activated", "No verified honors credential is active.")
+            raise HonorsTokenError("not_activated")
         cleaned = str(badge_id or "").strip()
         if cleaned and cleaned not in active["badges"]:
-            raise HonorsTokenError("badge_not_owned", "Selected badge is not in the active credential.")
+            raise HonorsTokenError("badge_not_owned")
         stored = self._read_raw_store()
         stored["featured_badge_id"] = cleaned or active["badges"][0]
         self._write_raw_store(stored)

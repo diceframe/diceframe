@@ -3,15 +3,43 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from aiohttp import web
 
+from src.webui.errors import error_payload
 from src.webui.services.honors import HonorsService, HonorsTokenError
 
 HONORS_SERVICE_KEY = "honors_service"
+_CREDENTIAL_MESSAGES = "webui.services.honors"
+
+
+class _BodyRejected(Exception):
+    """The request body is not a JSON object; carries the declared error payload."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        self.payload = error_payload(key)
 
 
 def _get_service(request: web.Request) -> HonorsService:
     return request.app[HONORS_SERVICE_KEY]
+
+
+async def _json_object(request: web.Request) -> dict[str, Any]:
+    """The request body as a JSON object, so handlers only ever see parsed input."""
+    try:
+        body = await request.json()
+    except Exception:
+        raise _BodyRejected("webui.routes.honors.body_must_be_json") from None
+    if not isinstance(body, dict):
+        raise _BodyRejected("webui.routes.honors.body_must_be_json_object")
+    return body
+
+
+def _credential_error(exc: HonorsTokenError) -> dict[str, Any]:
+    """A credential rejection as a declared error; its code names the catalog text."""
+    return error_payload(f"{_CREDENTIAL_MESSAGES}.{exc.code}")
 
 
 async def api_honors_get(request: web.Request) -> web.Response:
@@ -20,47 +48,23 @@ async def api_honors_get(request: web.Request) -> web.Response:
 
 async def api_honors_activate(request: web.Request) -> web.Response:
     try:
-        body = await request.json()
-    except Exception:
-        return web.json_response(
-            {"ok": False, "code": "invalid_json", "error": "Request body must be valid JSON."},
-            status=400,
-        )
-    if not isinstance(body, dict):
-        return web.json_response(
-            {"ok": False, "code": "invalid_json", "error": "Request body must be a JSON object."},
-            status=400,
-        )
-    try:
+        body = await _json_object(request)
         state = _get_service(request).activate_token(str(body.get("token") or ""))
+    except _BodyRejected as exc:
+        return web.json_response(exc.payload, status=400)
     except HonorsTokenError as exc:
-        return web.json_response(
-            {"ok": False, "code": exc.code, "error": exc.message},
-            status=400,
-        )
+        return web.json_response(_credential_error(exc), status=400)
     return web.json_response(state)
 
 
 async def api_honors_featured(request: web.Request) -> web.Response:
     try:
-        body = await request.json()
-    except Exception:
-        return web.json_response(
-            {"ok": False, "code": "invalid_json", "error": "Request body must be valid JSON."},
-            status=400,
-        )
-    if not isinstance(body, dict):
-        return web.json_response(
-            {"ok": False, "code": "invalid_json", "error": "Request body must be a JSON object."},
-            status=400,
-        )
-    try:
+        body = await _json_object(request)
         state = _get_service(request).set_featured_badge(str(body.get("badge_id") or ""))
+    except _BodyRejected as exc:
+        return web.json_response(exc.payload, status=400)
     except HonorsTokenError as exc:
-        return web.json_response(
-            {"ok": False, "code": exc.code, "error": exc.message},
-            status=400,
-        )
+        return web.json_response(_credential_error(exc), status=400)
     return web.json_response(state)
 
 
