@@ -81,6 +81,9 @@ def test_stunned_target_automatically_fails_open_hand_dex_saves(combat):
     assert len(saves) == 2
     assert all(not e["success"] and e["auto_failed"] and e["rolls"] == [] for e in saves)
     assert "prone" in _target(engine, instance)["conditions"]
+    # Prone 的结束是站起来，不是整场战斗——与武器精通的同一个条件一致。
+    knocked = [e for e in events if e.get("type") == "condition.applied"]
+    assert knocked[0]["duration"] == "until_stand"
 
 
 def test_push_stops_followup_attacks_once_the_target_leaves_reach(combat):

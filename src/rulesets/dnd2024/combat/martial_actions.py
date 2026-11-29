@@ -628,7 +628,11 @@ class CombatMartialActionsMixin:
             if condition:
                 events.append({
                     "type": "condition.applied", "target_id": target_id,
-                    "condition": condition, "duration": "combat",
+                    "condition": condition,
+                    # Prone 的结束是"站起来"（花一半移动力），不是整场战斗。
+                    # 武器精通的同一个 Prone 一直写的是 `until_stand`，两处
+                    # 不一致只是因为这里没写期限时按"战斗"兜底。
+                    "duration": "until_stand",
                     "source_actor_id": attacker_id,
                     "source_feature": "open_hand_technique",
                 })

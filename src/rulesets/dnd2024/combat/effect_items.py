@@ -948,8 +948,13 @@ def _condition_applied(
             "type": "condition.applied", "target_id": target_id,
             "condition": code,
             "source_actor_id": source_actor_id,
-            "duration": duration_of(item),
         }
+        # 有期限才写 `duration`。缺失不是"按战斗时长"：SRD 里没有"整场战斗"
+        # 这种期限，真正没有期限的效应分两类——消费型（"下一次豁免"）和
+        # `until_stand`（Prone 的结束是站起来）。给它们补 `"combat"` 会把
+        # 前者变成"整场战斗"，也会让同一个 Prone 在精通与徒手之间有两种时长。
+        if "duration" in lifetime:
+            applied["duration"] = str(lifetime["duration"])
         if source.source_rider:
             applied["source_rider"] = source.source_rider
         if source.feature_id:
