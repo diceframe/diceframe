@@ -78,18 +78,48 @@ apply_effect_items(instance, combat, source, target, items, rng, *, dc) -> list[
 
 ## 5. 阶段：什么时候对接到哪一步
 
-| 阶段 | 可以做 | 不可以做 |
-|---|---|---|
-| **现在**（P1 只有契约与归一，`apply_effect_items` 归 P2） | 用闭集内已有字段；改**语义**不改**形状**（如时长的到期判据）；把 payload 里的特殊形状往外挪 | 新增 payload 字段（`shared_roll` 除外，它已定契约）；接 `apply_effect_items` |
-| **P2/P3 落地后** | 接消费方；`on_fail` / `on_success` 按上游形状写 | 自造时机字段 |
-| **P4 收敛** | 存量条目逐条迁到 effect item 形状 | 再往 `spell_effects` 顶层加字段 |
+> **2026-11-29 重写。** 原文按"P2 → P3 → P4"顺序写，但实际进度不是那样：
+> `feat/dnd2024-s0effect1` 上 P2a/P2b/P3/P4a/P4b/P5 已在推，**归一已经接进
+> `spell_resolution.py:878`**，而数据侧仍是旧形状（48 条、`condition_duration` 都在）。
+> 也就是说"形状"先落、"内容"后迁——**中间这段时间最危险**。
+
+| 阶段 | 状态 | 可以做 | 不可以做 |
+|---|---|---|---|
+| **现在** | 归一半径已生效，数据未迁 | 改**语义**不改**形状**（如时长的到期判据）；用 `conditions` 条目的字段（`check_modes` 等，EFFECT1 不碰） | 往 `spell_effects` 加**不承认的顶层键**（见 §5b）；把 payload 做成多态 |
+| **数据迁移完成后** | 闭集生效 | 按 effect item 写新内容 | 再往顶层加字段 |
+| **`shared_roll` 落地时** | 需两处同时改 | 扩 `EFFECT_ITEM_FIELDS` + 扩 `SPELL_CASTING_FIELDS` | 只改一处——只改前者会让它在 casting 过滤里消失 |
+
+### 5b. 静默丢键：比抛错更该防
+
+`normalize_spell_effect` 的 casting 过滤是**允许清单**，不是排除清单：
+
+```python
+casting = {k: v for k, v in effect.items() if k in SPELL_CASTING_FIELDS and k not in {...}}
+items  = [damage item, condition item]
+```
+
+**不在 `SPELL_CASTING_FIELDS` 里的键，既不进 casting 也不进 items——直接消失**，不抛错、不记账。
+
+后果分两种，第二种更糟：
+
+| 我的字段 | 结果 |
+|---|---|
+| `condition_on_success` | 静默消失，成功分支回退成"什么都不做"——**看起来一切正常** |
+| `condition: {choices, picked}` | 走 `str(effect["condition"])`，变成字符串 `"{'choices': [...]}"` 当作条件 id 落进 `condition.applied`——**垃圾数据进存档** |
+
+所以新增 `spell_effects` 顶层键之前，必须先确认它在 `SPELL_CASTING_FIELDS` 里，否则等于写了一行永远不会生效的契约。
 
 ## 6. 法术线的三处自纠（按本契约）
+
+> **2026-11-29 修订。** 原文说 `condition_on_success` 应"改成 `on_success` 等 P3 接"——
+> 查过实现后这是错的：EFFECT1 的 P3（`4f2dd6e6`）做的 `on_fail` / `on_success` 在
+> `combat/validation.py`，是**stat block 的 `save_action`**，不是法术的成功分支。
+> 法术侧那里没有对应物，改名过去只会撞语义。
 
 | 现状 | 问题 | 改成 |
 |---|---|---|
 | `condition: {choices, picked}` | 二选一是**施法时选一**，不是 payload；它让 payload 变成多态 | 走施法时的选择参数，payload 只写被选中的那个条件 |
-| `condition_on_success: {condition, duration}` | 是 payload 的**时机变体**，却长在 `spell_effects` 顶层 | 改成 `on_success: [{condition, duration}]`（数组，与 payload 逐项结算一致），等 P3 接 |
+| `condition_on_success: {condition, duration}` | 是**施法的结果形态**（"这次施法在什么情况下留下什么"），和 `save_repeat` 同类；长在顶层但不是 payload | 保留顶层位置，**归入 casting-shape**，加进上游的 `SPELL_CASTING_FIELDS`。不要改名成 `on_success`——那是 stat block 的词 |
 | `ongoing` | 无内容使用，是死 schema | 删除 |
 
 ## 7. 不做
@@ -97,3 +127,25 @@ apply_effect_items(instance, combat, source, target, items, rng, *, dc) -> list[
 - 不解释对外 Effect DSL（`docs/rulesets/dnd2024/CONTENT_BUNDLE_CN.md` 的白名单），那是独立提案；
 - 不把区域几何（cone / radius / line）引入 payload；
 - 不让法术线反过来定义 EFFECT1 的闭集——扩字段要走上游任务书的修订，本文件只记录"法术线需要什么、为什么"。
+
+## 8. 上游状态快照（2026-11-29，供下次核对着用）
+
+| 项 | 值 |
+|---|---|
+| 分支 | `fork/feat/dnd2024-s0effect1`（PR #905 已 CLOSED，关闭理由：四份方言未映射到同一 schema，拆分丢 16 条法术的 30 个键；"will reopen when the full shape lands"） |
+| `main` | **没有** `effect_items.py`——这个分支的内容未进主干 |
+| 已推的片 | P2a/P2b/P3/P4a/P4b/P5（12 个提交，tip `dfea4855`） |
+| `EFFECT_ITEM_FIELDS` | 仍是 9 个键，未扩 |
+| `SPELL_CASTING_FIELDS` | 20 个键，见 `effect_items.py:146` |
+| 数据侧 | **旧形状**（48 条，`damage` + `damage_type` / `condition` + `condition_duration` 未拆） |
+| 消费方 | `spell_resolution.py:878` 已用 `normalize_spell_effect` 取 `payload_items[0]` 建伤害树；条件的施加路径尚未迁 |
+| 与法术线的关系 | 该分支基于 48 条，**不含** S0-SP1/SP2/SP3 加的 5 条与 3 个字段 |
+
+**下次动手前先跑**：
+
+```bash
+git fetch fork feat/dnd2024-s0effect1
+git show fork/feat/dnd2024-s0effect1:src/rulesets/dnd2024/combat/effect_items.py | grep -A6 "SPELL_CASTING_FIELDS"
+```
+
+两个清单任一变了，本文件 §5/§6 的结论都要重看。
