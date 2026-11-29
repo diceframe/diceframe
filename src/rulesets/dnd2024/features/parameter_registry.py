@@ -101,6 +101,17 @@ PARAMETERS: Mapping[str, ParameterSpec] = {
         stage="derivation",
         reader=("rulesets/dnd2024/character/derivation.py", "spell_list"),
     ),
+    # SRD 5.2.1 p87 Dual Wielder: the Light extra attack's *second* weapon no
+    # longer has to be Light -- "a Melee weapon that lacks the Two-Handed
+    # property".  The first attack is unchanged, which is why this is a
+    # parameter and not a new attack kind.
+    "light_extra_attack_second_weapon": ParameterSpec(
+        "str",
+        stage="combat",
+        reader=("rulesets/dnd2024/combat/validation_attack.py",
+                "light_extra_attack_second_weapon"),
+        allowed=("melee_non_two_handed",),
+    ),
 }
 
 

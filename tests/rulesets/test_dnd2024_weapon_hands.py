@@ -617,3 +617,112 @@ def test_combat_end_clears_the_grip(runtime) -> None:
     assert combat["mounted"] == {}
     assert combat["light_attacks"] == {}
     assert combat["loading_shots"] == {}
+
+
+def test_a_dual_wielder_may_make_the_extra_attack_with_a_non_light_melee_weapon(
+    runtime,
+) -> None:
+    """SRD 5.2.1 p87 Enhanced Dual Wielding: the second weapon only has to be
+    melee and lack Two-Handed -- it need not be Light."""
+
+    sheet = _sheet(runtime, equipment=["shortsword", "longsword"])
+    sheet["ruleset_character"]["features"].setdefault("feat_refs", []).append(
+        "feat:dual_wielder",
+    )
+    engine, instance = _start(runtime, sheet)
+    _turn(engine, instance)
+    _apply(engine, instance, _resolve(
+        engine, instance, _attack_intent(instance, weapon="shortsword"),
+    ))
+    _turn(engine, instance)
+
+    result = _resolve(
+        engine, instance,
+        _attack_intent(
+            instance, weapon="longsword", light_extra_attack=True,
+            light_extra_attack_source="dual_wielder",
+        ),
+    )
+
+    assert result["ok"] is True
+
+
+def test_without_dual_wielder_the_extra_attack_still_needs_a_light_weapon(
+    runtime,
+) -> None:
+    engine, instance = _start(
+        runtime, _sheet(runtime, equipment=["shortsword", "longsword"]),
+    )
+    _turn(engine, instance)
+    _apply(engine, instance, _resolve(
+        engine, instance, _attack_intent(instance, weapon="shortsword"),
+    ))
+    _turn(engine, instance)
+
+    result = _resolve(
+        engine, instance,
+        _attack_intent(instance, weapon="longsword", light_extra_attack=True),
+    )
+
+    assert result["ok"] is False
+    assert "Light weapon" in result["error"]
+
+
+def test_nick_and_dual_wielder_give_two_separate_extra_attacks(runtime) -> None:
+    """SRD 5.2.1: Nick rewrites *the Light property's* extra attack; Dual
+    Wielder adds its own.  With both, a 1st-level character makes three
+    attacks in one turn: action + Nick (free) + Dual Wielder (Bonus Action)."""
+
+    sheet = _sheet(runtime, equipment=["shortsword", "scimitar"])
+    sheet["ruleset_character"]["features"].setdefault("feat_refs", []).append(
+        "feat:dual_wielder",
+    )
+    engine, instance = _start(runtime, sheet)
+    _turn(engine, instance)
+
+    _apply(engine, instance, _resolve(
+        engine, instance, _attack_intent(instance, weapon="shortsword"),
+    ))
+    # Nick 的 Light 额外攻击：弯刀，作为攻击动作的一部分，不花附赠动作。
+    _apply(engine, instance, _resolve(
+        engine, instance,
+        _attack_intent(instance, weapon="scimitar", light_extra_attack=True),
+    ))
+    assert _combat(instance)["economy"]["bonus_action"] == 1
+
+    # Dual Wielder 的额外攻击：短剑，花附赠动作。
+    result = _resolve(
+        engine, instance,
+        _attack_intent(
+            instance, weapon="shortsword", light_extra_attack=True,
+            light_extra_attack_source="dual_wielder",
+        ),
+    )
+
+    assert result["ok"] is True
+
+
+def test_a_non_light_first_weapon_enables_no_extra_attack_at_all(runtime) -> None:
+    """A rapier is not Light, so neither the Light attack nor Dual Wielder's
+    own extra attack has a trigger."""
+
+    sheet = _sheet(runtime, equipment=["rapier", "scimitar"])
+    sheet["ruleset_character"]["features"].setdefault("feat_refs", []).append(
+        "feat:dual_wielder",
+    )
+    engine, instance = _start(runtime, sheet)
+    _turn(engine, instance)
+    _apply(engine, instance, _resolve(
+        engine, instance, _attack_intent(instance, weapon="rapier"),
+    ))
+
+    result = _resolve(
+        engine, instance,
+        _attack_intent(
+            instance, weapon="scimitar", light_extra_attack=True,
+            light_extra_attack_source="dual_wielder",
+        ),
+    )
+
+    assert result["ok"] is False
+    assert "Light weapon" in result["error"]

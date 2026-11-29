@@ -420,6 +420,26 @@ def declaration_value(intent: Mapping[str, Any], declaration: AttackDeclaration)
     return True if isinstance(raw, list) and declaration.id in raw else None
 
 
+LIGHT_EXTRA_ATTACK_SOURCES = frozenset({"light", "dual_wielder"})
+
+
+def light_extra_attack_source(intent: Mapping[str, Any]) -> str:
+    """Which rule grants this extra attack: the Light property, or Dual Wielder.
+
+    The two are not the same attack.  Nick rewrites "the extra attack of the
+    Light property", so it reaches only ``light``; Dual Wielder adds one of its
+    own that always costs the Bonus Action (SRD 5.2.1 p87 / p91-92).  Reading
+    the field here keeps the intent's own vocabulary in the declaration layer.
+    """
+
+    raw = str(intent.get("light_extra_attack_source") or "light")
+    if raw not in LIGHT_EXTRA_ATTACK_SOURCES:
+        raise ValueError(
+            f"light_extra_attack_source must be one of {sorted(LIGHT_EXTRA_ATTACK_SOURCES)}"
+        )
+    return raw
+
+
 def validate_uses(
     features: Dnd2024ClassFeatureResolver, character: dict[str, Any],
     intent: Mapping[str, Any], surface: str, *, attack_roll: bool = True,

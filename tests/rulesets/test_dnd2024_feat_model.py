@@ -46,6 +46,8 @@ EXPECTED_FEAT_IDS_BY_PACK: dict[str, frozenset[str]] = {
         "magic_initiate_wizard",
         "ability_score_improvement",
         "grappler",
+        # S0-G4：SRD 5.2.1 p87 的 general feat，原先清单漏了它。
+        "dual_wielder",
         "archery",
         "defense",
         "great_weapon_fighting",
@@ -111,13 +113,13 @@ def test_the_srd_pack_is_exactly_the_srd(bundle) -> None:
         for definition in load_feat_definitions(bundle).values()
         if definition.content_pack == "srd-5.2.1"
     ]
-    assert len(srd) == 19  # 17 条规则条目，Magic Initiate 的三个变体各一个实体
+    assert len(srd) == 20  # 18 条规则条目，Magic Initiate 的三个变体各一个实体
     by_category: dict[str, int] = {}
     for definition in srd:
         by_category[definition.category] = by_category.get(definition.category, 0) + 1
     assert by_category == {
         "origin": 6,          # Alert / Savage Attacker / Skilled + 3 × Magic Initiate
-        "general": 2,
+        "general": 3,
         "fighting_style": 4,
         "epic_boon": 7,
     }
