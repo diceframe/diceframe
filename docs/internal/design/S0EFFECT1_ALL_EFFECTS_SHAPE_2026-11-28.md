@@ -451,24 +451,30 @@ kind 说明「用哪种方式结算」，两者分离。
 `push` 落地时双写 `feet` + `away_from` + `distance`（§5）：迁移前三处各写一半，
 reducer 两种都认，所以丢哪一半都不会立刻报错。
 
-**第 3 步（接线：职业特性）——进行中**
+**第 3 步（职业特性）——拆成三层，顺序不可颠倒**
 
-1. ✅ 323 个 `parameters` 键的归属已完成（§4.5）：99 效应 / 68 来源 / 156 配置；
-2. ✅ **键序契约**（§7.1c）：`EffectSource.order` + `_ordered`。这是接线的前提——
-   把各发射点的不同顺序抹成一种，就是改写存档里的既有事件；
-3. ✅ 战斗包内三个特性发射点已接同一个渲染器：
-   `_self_invisible_events` / `_resistance_all_events` /
-   `_intimidating_presence_events`，事件逐字不变（§7.2 的基线用例证明）；
-4. ⏳ **Steady Aim 不接**：它在 `features/kinds.py`，import `combat.effect_items`
-   会让 features 依赖 combat（全仓无先例，只能靠函数内 import 绕环）。分层方向是
-   "features 声明、combat 实现"，所以它留在原处；键序已由基线用例锁住；
-5. ⏳ 其余发射点未接：`grep -rn '"condition.applied"' src/rulesets/dnd2024/`
-   可列出，逐个接、每接一个跑一次 §7.2 的基线。
+职业特性**是内容**：它在 `content/class_feature_catalogs/`，有 `locales/{en,zh-CN}`
+overlay，走 bundle 的校验与引用检查。所以"效应怎么表达"要归到内容层，而不是让
+每个 handler 自己拼。原先写的"84 个载荷键归一到 v2"方向对，但漏了两个前提。
 
-**不使用 `CapabilityAction.effects` 承载 v2 项。** 内容包里的 `effects` 已经是
-另一种东西（`op` 操作表，`bundle.py` 有闭集校验），同一个字段名叠第二套语义，
-只能靠启发式分辨，而 `heal` 恰好既是 action kind 又是内容 op 名。若将来确实要让
-数据驱动特性效应，字段名必须另起（如 `effect_items`），且不与内容校验共用。
+3a. ✅ **键序契约**（§7.1c）：`EffectSource.order` + `_ordered`。已落地。
+3b. ⏳ **时长归一**（§7.1b）：内容里 7 种时长写法 → `lifetime` 的单位；渲染器补
+   `lifetime.rounds` → `turns_remaining` / `duration_rounds` 的映射。**必须先做**，
+   否则 item 的 `lifetime` 无从算起。
+3c. ⏳ **效应进内容**（§7.3）：`actions[].effect_items`；加载期走 v2 校验。
+3d. ⏳ **接线**：29 个内联 `condition.applied` 发射点改读 item（§7.4 的范围）。
+
+已完成的接线（3 个战斗包内特性，事件逐字不变）：`_self_invisible_events` /
+`_resistance_all_events` / `_intimidating_presence_events`。**这 3 个只换了拼装
+方式，内容层没动**——所以还不能叫"归一"，只是把出口收敛了。
+
+**Steady Aim 不接**：它在 `features/kinds.py`，import `combat.effect_items` 会让
+features 依赖 combat（全仓无先例，只能靠函数内 import 绕环）。分层方向是
+"features 声明、combat 实现"，所以它留在原处；键序已由基线锁住。
+
+**不使用 `CapabilityAction.effects` 承载 v2 项**：那个名字已被内容包的 `op` 操作
+表占用（`bundle.py` 有闭集），`heal` 恰好既是 action kind 又是内容 op 名。改用
+`effect_items`（§7.3）。
 
 `grep 'effect.get("condition")'` 的 ratchet 在 `combat/` 仍有 3 处落点，都是
 **决定**不是**渲染**（`catalog.py` 判断"这条效果有没有条件"、`hit_resolution`
@@ -489,7 +495,20 @@ reducer 两种都认，所以丢哪一半都不会立刻报错。
 **（b）到期键的映射是一次性决定，不是逐处改名**
 
 §4.6 的到期机制有 11 个键，分布在 16 个文件。事件里的键名是存档契约，不能
-趁重构改名叫 `lifetime`。映射表（写一次，之后逐键对照）：
+趁重构改名叫 `lifetime`。
+
+实测（`srd_class_features.json`，153 个带 `parameters` 的对象）：**内容里只出现
+7 种写法、20 处**——`condition`(4) `condition_duration`(3) `condition_minutes`(2)
+`condition_turns`(2) `duration_minutes`(4) `duration_rounds`(1)
+`ends_on_incapacitated`(2)。`duration_hours` / `expires_at_minute` /
+`expires_at_round` 在内容里**没有**，它们是代码按"现在 + 时长"算的时钟，不进 item。
+
+两种轮数写法要分开记：`turns_remaining`（intimidating_presence）与
+`duration_rounds`（superior_defense）都是"还能撑几轮"，但事件键名不同。item 里
+统一成 `lifetime.rounds`，**键名由发射点声明**（`EffectSource.rounds_key`），
+这与键序同理：同一个语义、两个历史键名。
+
+映射表（写一次，之后逐键对照）：
 
 | item | 事件键 | 谁算 |
 |---|---|---|
@@ -559,6 +578,56 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 键，四处顺序全变了（`source_actor_id` 从第 6 位挪到第 4 位、`resist_all_except`
 从第 9 位挪到末尾），而全部用例仍绿——因为断言是 dict 相等。
 
+### 7.3 效应写进内容：`effect_items`
+
+字段位置：**feature 级，与 `parameters` 同级**。
+
+```json
+{
+  "id": "natures_veil",
+  "parameters": {"condition": "invisible", "condition_duration": "caster_next_turn_end", "condition_turns": 2},
+  "effect_items": [
+    {"condition": {"code": "invisible"},
+     "lifetime": {"duration": "caster_next_turn_end", "rounds": 2}}
+  ]
+}
+```
+
+三个理由：
+
+1. **与 `parameters` 同级**，迁移是"同一个对象多一个字段"，不是"挪到另一层"；
+2. **覆盖两条路径**：有的特性效应走 `class_capability`（有 `actions[]`），有的挂在
+   攻击命中上（`hurl_through_hell` 的 `incapacitated` 在 `hit_resolution` 里发，
+   它唯一的 action 是 `restore_feature_use`）。放 `actions[]` 会漏掉后者；
+3. **"哪个动作触发"本来就是 kind 的职责**——§4.5 已确认 `parameters` 说"造成
+   什么"、kind 说"用哪种方式结算"，`effect_items` 与 `parameters` 同一分工。
+
+名字不能叫 `effects`：那是内容包的 `op` 操作表，`bundle.py` 有闭集校验，且 `heal`
+既是 action kind 又是 op 名。`effect_items` 走**独立的** v2 校验分支（加载期调
+`validate_effect_item`），`effects` 仍走 op 表——两条规则各管一件事，不是放宽。
+
+迁移验收：
+
+- 等价性测试：每个 feature 的 `effect_items` 必须等于"从旧 `parameters` 推导的
+  item 集合"（逐键比对，不是抽样）；
+- 迁移完成后，`parameters` 里不再出现效应键，加一条只减不增的棘轮；
+- 迁移期不保留"新字段优先、旧字段回落"的兼容分支——内容在本仓库内，
+  一次性迁移，避免第二套读法长期存在。
+
+### 7.4 范围：能 item 化的只有"产状态"的那部分
+
+原先写的"84 个载荷键归一到 v2"**夸大了范围**。按读取侧实测（125 个 `feature_value`
+键名），大部分不是"落什么"，而是"算多少"：
+
+| 类别 | 例 | 处置 |
+|---|---|---|
+| 产状态 | `condition` / `condition_duration` / `condition_turns` / `condition_minutes` / `ends_on_incapacitated` / `save_ability`(gate) | 进 `effect_items` |
+| 算数值 | `spark_die` / `sear_ability` / `heal_bonus` / `deflect_damage_types` / `reduction_dice` | 留在 `parameters`，handler 算完走 `damage_item()` / `render_effect` |
+| 配置 | `free_cast_*` / `invocation_*` / `always_prepared` / `focus_cost` | 不是效应，不动 |
+
+所以 3b/3c 的实际范围是**产状态的那 7 个时长键 + 4 个 `condition` 键 + 若干 gate
+键**，不是 84 个。数值类永远由代码算——骰子怎么组成不是数据能表达的效应。
+
 **第 4 步（维护者）**
 `upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
 标记转移。此前它们各写各的。
@@ -573,6 +642,8 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 4. **未知键拒绝**：任何方言出现未登记键即失败，不允许默认丢弃。
    渲染层同样如此：`_ordered` 拒绝不在该发射点 `order` 里的键。
 5. **键序**：接线前后 `list(event)` 一致（§7.2）。dict 相等不算证明。
+6. **内容迁移等价**：`effect_items` 与旧 `parameters` 推导出的 item 逐键相等（§7.3），
+   且迁移后 `parameters` 不再含效应键——用棘轮保证它不会长回来。
 
 ## 9. 与 #905 的关系
 
