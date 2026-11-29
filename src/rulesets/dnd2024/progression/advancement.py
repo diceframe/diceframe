@@ -1060,18 +1060,6 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         # 旧的取下来，而追加记录只能表达加法。逐级提交内容留在 history 里。
         for record in preview["diff"].get("feature_pool_records") or []:
             option_pool.write_record(features, record)
-        grants = features.setdefault("class_feature_grants", [])
-        if not grants:
-            level_one = self.catalog.snapshot(preview["class_ref"], 1)
-            grants.extend(
-                {"id": feature_id, "class_ref": preview["class_ref"], "level": 1}
-                for feature_id in level_one["gained_feature_ids"]
-            )
-        grants.extend(
-            {"id": feature_id, "class_ref": preview["class_ref"], "level": target_level}
-            for feature_id in preview["diff"]["gained_feature_ids"]
-        )
-
         progression = character.setdefault("progression", {})
         progression.update({
             "mode": "single_class",
