@@ -207,6 +207,21 @@ payload 26 键的落点：
 `level` 的同名异义是既有事实，不是本设计引入的：两处取值是 `"heavily"`，与环级无关。
 归属时必须按 `mode: obscuring_zone` 解释。
 
+
+**为什么法术归一、而特性直写 `effect_items`**（这一条容易被读成遗漏）：
+
+| | 内容现状 | 本片做法 | 理由 |
+|---|---|---|---|
+| 特性 | 效应散在代码里，内容没有 | **内容直写 v2** | 没有旧数据要兼容，新建的字段直接就是目标形状 |
+| 法术（48 条） | 旧方言已在内容里 | **归一**（`normalize_spell_effect`） | 改写成 v2 是纯 breaking change，收益只是省一层转换 |
+
+更关键的是 `mode` 不是效应：它回答"这次怎么结算"（`spell_attack` 12 条、
+`saving_throw` 11 条、`buff` 11 条 …），进的是 `casting.procedure`，而结算分支
+仍在 `spell_resolution`。所以法术即便直写 v2，也只能覆盖"落什么"，
+程序那一半照旧留代码——直写带来的收益被这一步抵掉。
+
+「每个键都有归宿」由 `test_every_shipped_spell_effect_accounts_for_every_key`
+逐条逐键保证（48 条，少一个键就红），不是靠"看起来都归一了"。
 ### 4.1.1 判据：什么不是 y，以及它不是 y 之后住哪
 
 原先这 16 个键全塞在 `casting` 里，而 `casting` 的定义是"不在 payload、不在 lifetime
