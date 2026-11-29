@@ -1,0 +1,267 @@
+"""Manuscript sources compile into the existing adventure package contract."""
+from __future__ import annotations
+
+import json
+import io
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from src.adventures.bundle import AdventureBundleLoader
+from src.creator.manuscript import compile_project, directory_id_for, manuscript_paths
+from src.creator.projects import CreatorProjectStore
+
+PLUGIN = json.dumps({
+    'schema_version': 1, 'id': 'night-fog', 'name': '夜雾之城', 'version': '2.3.0',
+    'plugin_type': 'content', 'content_profile': 'adventure',
+})
+
+STORY = """# 夜雾之城
+
+## 第一章 码头夜谈
+
+### 1.1 线人
+
+雨在铁皮棚上砸出闷响。
+
+### 1.2 账本
+
+GM: 这里给一个察觉检定。
+"""
+
+
+def sources(path='manuscript/01-harbor.md', text=STORY, plugin=PLUGIN):
+    return {'plugin.json': plugin, path: text}
+
+
+def test_ascii_manuscript_compiles_to_the_pack_layout():
+    result = compile_project(sources())
+    assert result.ok, result.errors
+    directory = result.directories['manuscript/01-harbor.md']
+    assert directory == '01-harbor'
+    assert sorted(result.compiled) == [
+        'adventures/01-harbor/adventure.json',
+        'adventures/01-harbor/locales/zh-CN/adventure.json',
+        'adventures/01-harbor/manifest.json',
+    ]
+    graph = json.loads(result.compiled['adventures/01-harbor/adventure.json'])
+    assert graph['id'] == '01-harbor' and graph['source_ref'] == 'plugin:night-fog'
+    assert graph['name'] == '夜雾之城'
+    assert [chapter['name'] for chapter in graph['chapters']] == ['第一章 码头夜谈']
+    assert [node['name'] for node in graph['nodes'] if node['type'] == 'scene'] == ['1.1 线人', '1.2 账本']
+    manifest = json.loads(result.compiled['adventures/01-harbor/manifest.json'])
+    assert manifest['adventure_id'] == 'plugin:01-harbor'
+    assert manifest['version'] == '2.3.0'
+    assert manifest['default_locale'] == 'zh-CN' and manifest['supported_locales'] == ['zh-CN']
+    assert manifest['required_runtime'] == {'id': 'core:adventure', 'minimum_version': 1}
+    localized = json.loads(result.compiled['adventures/01-harbor/locales/zh-CN/adventure.json'])
+    assert localized['target'] == {'kind': 'adventure', 'id': '01-harbor'}
+
+
+def test_chinese_filenames_get_a_stable_hashed_directory():
+    result = compile_project(sources('manuscript/第一章.md'))
+    assert result.ok, result.errors
+    directory = result.directories['manuscript/第一章.md']
+    assert directory.startswith('ms-') and len(directory) == 13
+    assert directory == directory_id_for('manuscript/第一章.md')
+    again = compile_project(sources('manuscript/第一章.md'))
+    assert again.directories == result.directories
+
+
+def test_colliding_directory_ids_fail_closed():
+    files = {
+        'plugin.json': PLUGIN,
+        'manuscript/Harbor.md': STORY,
+        'manuscript/harbor.md': STORY,
+    }
+    result = compile_project(files)
+    assert not result.ok
+    assert result.compiled == {}
+    assert any('冲突' in error for error in result.errors)
+
+
+def test_a_broken_manuscript_fails_the_whole_compile():
+    result = compile_project(sources('manuscript/blank.md', '   \n'))
+    assert not result.ok and result.compiled == {}
+    assert any('blank.md' in error for error in result.errors)
+
+
+def test_compile_is_deterministic_and_replaces_stale_artifacts():
+    files = sources()
+    files['adventures/stale/adventure.json'] = '{"stale": true}'
+    first, second = compile_project(files), compile_project(files)
+    assert first.compiled == second.compiled
+    assert 'adventures/stale/adventure.json' not in first.files
+    assert first.files['plugin.json'] == PLUGIN
+    assert first.files['manuscript/01-harbor.md'] == STORY
+
+
+def test_compiled_output_loads_through_the_adventure_bundle_loader(tmp_path: Path):
+    result = compile_project(sources())
+    assert result.ok, result.errors
+    for path, payload in result.compiled.items():
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(payload, encoding='utf-8')
+    loaded = AdventureBundleLoader(tmp_path / 'adventures').load('01-harbor')
+    adventure = loaded.adventure
+    assert adventure['id'] == '01-harbor'
+    assert adventure['name'] == '夜雾之城'
+    assert len(adventure['nodes']) == 3  # two scenes plus the GM note
+
+
+def test_store_builds_a_manuscript_project_and_keeps_sources_prose_only(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', '夜雾之城')['project']['id']
+    files = {'plugin.json': PLUGIN, 'manuscript/01-harbor.md': STORY}
+    store.update('alice', project_id, expected_revision=0, files=files)
+
+    checked = store.validate('alice', project_id)
+    assert checked['ok'], checked['errors']
+
+    built = store.build('alice', project_id, expected_revision=1)
+    assert built['ok'], built['errors']
+    names = zipfile.ZipFile(io.BytesIO(built['payload'])).namelist()
+    assert 'night-fog/adventures/01-harbor/adventure.json' in names
+    assert 'night-fog/manuscript/01-harbor.md' in names
+    assert store.read('alice', project_id)['project']['files'] == files
+
+
+def test_store_reports_compile_errors_instead_of_building(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', '夜雾之城')['project']['id']
+    store.update('alice', project_id, expected_revision=0,
+                 files={'plugin.json': PLUGIN, 'manuscript/blank.md': '  \n'})
+
+    checked = store.validate('alice', project_id)
+    assert not checked['ok'] and checked['installable'] is False
+    assert any('blank.md' in error for error in checked['errors'])
+    built = store.build('alice', project_id, expected_revision=1)
+    assert not built['ok'] and 'payload' not in built
+
+
+def test_store_compile_reports_artifacts_without_generated_content(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', '夜雾之城')['project']['id']
+    store.update('alice', project_id, expected_revision=0,
+                 files={'plugin.json': PLUGIN, 'manuscript/01-harbor.md': STORY})
+
+    report = store.compile('alice', project_id)
+    assert report['ok'] and report['errors'] == []
+    assert report['directories'] == {'manuscript/01-harbor.md': '01-harbor'}
+    paths = [artifact['path'] for artifact in report['artifacts']]
+    assert 'adventures/01-harbor/adventure.json' in paths
+    assert '雨在铁皮棚上' not in json.dumps(report, ensure_ascii=False)
+
+
+def test_store_compile_reports_errors(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', '夜雾之城')['project']['id']
+    store.update('alice', project_id, expected_revision=0,
+                 files={'plugin.json': PLUGIN, 'manuscript/blank.md': '  \n'})
+    report = store.compile('alice', project_id)
+    assert not report['ok'] and report['artifacts'] == []
+    assert any('blank.md' in error for error in report['errors'])
+
+
+def _manuscript_store(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', '夜雾之城')['project']['id']
+    store.update('alice', project_id, expected_revision=0,
+                 files={'plugin.json': PLUGIN, 'manuscript/01-harbor.md': STORY})
+    return store, project_id
+
+
+def test_patch_applies_code_point_ranges_as_one_revision(tmp_path):
+    store, project_id = _manuscript_store(tmp_path)
+    path = 'manuscript/01-harbor.md'
+    page = store.read_file('alice', project_id, expected_revision=1, path=path)
+    start = page['content'].index('闷响')
+    result = store.patch_file('alice', project_id, expected_revision=1, path=path,
+                              file_hash=page['file_hash'],
+                              edits=[{'start': start, 'end': start + 2, 'replacement': '脆响'}])
+    assert result['project']['revision'] == 2
+    assert result['changed'] == [path]
+    text = store.read('alice', project_id)['project']['files'][path]
+    assert '雨在铁皮棚上砸出脆响。' in text and '闷响' not in text
+
+
+def test_patch_rejects_stale_source_and_unsafe_ranges(tmp_path):
+    store, project_id = _manuscript_store(tmp_path)
+    path = 'manuscript/01-harbor.md'
+    page = store.read_file('alice', project_id, expected_revision=1, path=path)
+    with pytest.raises(ValueError, match='已变化'):
+        store.patch_file('alice', project_id, expected_revision=1, path=path,
+                         file_hash='sha256:stale', edits=[{'start': 0, 'end': 0, 'replacement': 'x'}])
+    with pytest.raises(ValueError, match='重叠'):
+        store.patch_file('alice', project_id, expected_revision=1, path=path,
+                         file_hash=page['file_hash'],
+                         edits=[{'start': 1, 'end': 5, 'replacement': 'a'},
+                                {'start': 3, 'end': 8, 'replacement': 'b'}])
+    with pytest.raises(ValueError, match='超出'):
+        store.patch_file('alice', project_id, expected_revision=1, path=path,
+                         file_hash=page['file_hash'],
+                         edits=[{'start': 0, 'end': page['total_chars'] + 1, 'replacement': 'x'}])
+    assert store.read('alice', project_id)['project']['revision'] == 1
+
+
+def test_create_file_refuses_existing_paths_and_guards_tool_scope(tmp_path):
+    store, project_id = _manuscript_store(tmp_path)
+    with pytest.raises(ValueError, match='已存在'):
+        store.create_file('alice', project_id, expected_revision=1,
+                          path='manuscript/01-harbor.md', content='rewrite')
+    assert store.read('alice', project_id)['project']['revision'] == 1
+
+
+@pytest.mark.asyncio
+async def test_manuscript_tools_patch_edit_and_refuse_whole_file_rewrite(tmp_path):
+    from tests.test_assistant_agent_application import deps, tool
+
+    store, project_id = _manuscript_store(tmp_path)
+    dependencies = deps(creator_projects=store)
+    path = 'manuscript/01-harbor.md'
+
+    read = tool(dependencies, 'creator_project_read_file')
+    page = await read.handler({'project_id': project_id, 'path': path, 'expected_revision': 1}, 'alice')
+    start = page['content'].index('闷响')
+    patch = tool(dependencies, 'creator_manuscript_patch')
+    patched = await patch.handler({
+        'project_id': project_id, 'path': path, 'expected_revision': 1,
+        'file_hash': page['file_hash'],
+        'edits': [{'start': start, 'end': start + 2, 'replacement': '脆响'}]}, 'alice')
+    assert patched['project']['revision'] == 2
+
+    create = tool(dependencies, 'creator_manuscript_create')
+    with pytest.raises(ValueError, match='manuscript/'):
+        await create.handler({'project_id': project_id, 'path': 'notes/outline.md',
+                              'expected_revision': 2, 'content': 'x'}, 'alice')
+
+    update = tool(dependencies, 'creator_project_update')
+    with pytest.raises(ValueError, match='creator_manuscript_patch'):
+        await update.handler({'project_id': project_id, 'expected_revision': 2,
+                              'files': {path: 'whole file rewrite'}}, 'alice')
+    assert store.read('alice', project_id)['project']['revision'] == 2
+
+
+def test_manuscript_paths_ignores_non_markdown_and_other_trees():
+    files = {
+        'manuscript/a.md': STORY,
+        'manuscript/notes.txt': 'x',
+        'notes/ignored.md': STORY,
+        'plugin.json': PLUGIN,
+    }
+    assert manuscript_paths(files) == ['manuscript/a.md']
+
+
+@pytest.mark.parametrize('path,expected', [
+    ('manuscript/01-harbor.md', '01-harbor'),
+    ('manuscript/Vol-2/Scene_3.md', 'scene_3'),
+    ('manuscript/第二章.md', None),
+])
+def test_directory_id_is_canonical(path, expected):
+    derived = directory_id_for(path)
+    if expected is None:
+        assert derived.startswith('ms-')
+    else:
+        assert derived == expected

@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from src.creator.manuscript import compile_project
+
 
 _PROJECT_ID_RE = re.compile(r"^project-[a-zA-Z0-9_-]{8,48}$")
 _MAX_PROJECTS = 256
@@ -38,6 +40,61 @@ def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(
         json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+
+
+def _project_locale(files: dict[str, str]) -> str:
+    """Locale for manuscript compilation, taken from the package metadata."""
+    raw = files.get("plugin.json")
+    if isinstance(raw, str):
+        try:
+            manifest = json.loads(raw)
+        except json.JSONDecodeError:
+            manifest = None
+        if isinstance(manifest, dict):
+            declared = str(manifest.get("default_locale") or "").strip()
+            if declared:
+                return declared
+    return "zh-CN"
+
+
+def _compiled_files(files: dict[str, str]) -> tuple[dict[str, str], list[str]]:
+    """Return the files the package build should use.
+
+    Manuscript projects compile to ``adventures/**`` here, so stored project
+    files stay prose-only. Projects without ``manuscript/`` sources pass
+    through unchanged, keeping legacy pack projects on their existing path.
+    """
+    result = compile_project(files, locale=_project_locale(files))
+    if not result.ok:
+        return {}, result.errors
+    return result.files, []
+
+
+def _file_hash(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _apply_edits(text: str, edits: Any) -> str:
+    """Apply non-overlapping code-point range edits to one file."""
+    if not isinstance(edits, list) or not 1 <= len(edits) <= 32:
+        raise ValueError("edits 必须是 1–32 个区间修改")
+    parsed: list[tuple[int, int, str]] = []
+    for edit in edits:
+        if not isinstance(edit, dict):
+            raise ValueError("每个区间修改必须是对象")
+        start, end, replacement = edit.get("start"), edit.get("end"), edit.get("replacement")
+        if type(start) is not int or type(end) is not int or not isinstance(replacement, str):
+            raise ValueError("区间修改需要整数 start/end 和字符串 replacement")
+        if not 0 <= start <= end <= len(text):
+            raise ValueError("区间修改超出文件范围")
+        parsed.append((start, end, replacement))
+    parsed.sort(key=lambda item: (item[0], item[1]))
+    for previous, current in zip(parsed, parsed[1:]):
+        if current[0] < previous[1]:
+            raise ValueError("区间修改不得重叠")
+    for start, end, replacement in reversed(parsed):
+        text = text[:start] + replacement + text[end:]
+    return text
 
 
 class CreatorProjectStore:
@@ -255,6 +312,61 @@ class CreatorProjectStore:
                 "offset": offset, "end_offset": end, "total_chars": len(text), "has_more": end < len(text),
                 "next_offset": end if end < len(text) else None, "content": content}
 
+    def create_file(self, owner_id: str, project_id: str, *, expected_revision: int,
+                    path: str, content: str,
+                    allow_path: Callable[[str], bool] | None = None,
+                    allow_text: Callable[[str], bool] | None = None) -> dict[str, Any]:
+        """Create a new project file at the current revision.
+
+        Existing files are refused: rewriting them must go through
+        :meth:`patch_file` so the author's current text is never replaced blind.
+        """
+        project = self._owned(self._load(), owner_id, project_id)
+        self._require_revision(project, expected_revision)
+        path = self._file_path(path)
+        if path in (project.get("files") or {}):
+            raise ValueError("Creator 工程文件已存在，请用区间补丁修改")
+        if allow_path is not None and not allow_path(path):
+            raise PermissionError("无法通过 Agent 写入该工程路径")
+        if not isinstance(content, str):
+            raise ValueError("文件内容必须是字符串")
+        if allow_text is not None and not allow_text(content):
+            raise PermissionError("文件内容可能含敏感信息，不能通过 Agent 写入")
+        updated = self.update(owner_id, project_id, expected_revision=expected_revision,
+                              files={path: content})
+        return {**updated, "path": path, "file_hash": _file_hash(content),
+                "total_chars": len(content)}
+
+    def patch_file(self, owner_id: str, project_id: str, *, expected_revision: int,
+                   path: str, file_hash: str, edits: Any,
+                   allow_path: Callable[[str], bool] | None = None,
+                   allow_text: Callable[[str], bool] | None = None) -> dict[str, Any]:
+        """Apply code-point range edits to one file the caller has just read.
+
+        ``file_hash`` must match the current content, so a stale or partially
+        read source never lands. The whole project write stays one revision.
+        """
+        project = self._owned(self._load(), owner_id, project_id)
+        self._require_revision(project, expected_revision)
+        path = self._file_path(path)
+        if allow_path is not None and not allow_path(path):
+            raise PermissionError("无法通过 Agent 写入该工程路径")
+        files = project.get("files") or {}
+        if path not in files:
+            raise KeyError("Creator 工程文件不存在")
+        text = files[path]
+        if allow_text is not None and not allow_text(text):
+            raise PermissionError("工程文件可能含敏感内容，不能通过 Agent 修改；请使用工程编辑器")
+        if file_hash != _file_hash(text):
+            raise ValueError("工程文件内容已变化，请重新读取目标区间后再修改")
+        updated_text = _apply_edits(text, edits)
+        if allow_text is not None and not allow_text(updated_text):
+            raise PermissionError("修改结果可能含敏感信息，已拒绝写入")
+        updated = self.update(owner_id, project_id, expected_revision=expected_revision,
+                              files={path: updated_text})
+        return {**updated, "path": path, "file_hash": _file_hash(updated_text),
+                "total_chars": len(updated_text)}
+
     def update(
         self,
         owner_id: str,
@@ -323,9 +435,34 @@ class CreatorProjectStore:
                 archive.writestr(info, str(files[relative_path]).encode("utf-8"))
         return buffer.getvalue()
 
-    def validate(self, owner_id: str, project_id: str) -> dict[str, Any]:
+    def compile(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        """Report how the manuscript sources compile, without packaging.
+
+        Returns artifact paths and sizes rather than their content: the model
+        needs to know whether the build is clean, not to re-read generated JSON.
+        """
         project = self.read(owner_id, project_id)["project"]
         files = project.get("files") or {}
+        result = compile_project(files, locale=_project_locale(files))
+        return {
+            "ok": result.ok,
+            "project_id": project["id"],
+            "revision": project["revision"],
+            "digest": project["digest"],
+            "errors": result.errors,
+            "warnings": result.warnings,
+            "directories": result.directories,
+            "artifacts": [{"path": path, "chars": len(payload)}
+                           for path, payload in sorted(result.compiled.items())],
+        }
+
+    def validate(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        project = self.read(owner_id, project_id)["project"]
+        files, compile_errors = _compiled_files(project.get("files") or {})
+        if compile_errors:
+            return {"ok": False, "project_id": project["id"], "revision": project["revision"],
+                    "digest": project["digest"], "manifest": {}, "errors": compile_errors,
+                    "package_check": None, "installable": False}
         errors: list[str] = []
         manifest: dict[str, Any] = {}
         raw_manifest = files.get("plugin.json")
@@ -374,7 +511,7 @@ class CreatorProjectStore:
         if not checked["ok"]:
             return {"ok": False, **checked, "preview": None}
         project = self.read(owner_id, project_id)["project"]
-        files = project.get("files") or {}
+        files, _ = _compiled_files(project.get("files") or {})
         manifest = checked["manifest"]
         resource_counts: dict[str, int] = {}
         for path in files:
@@ -432,7 +569,11 @@ class CreatorProjectStore:
         plugin_id = str(checked["manifest"].get("id") or "").strip()
         version = str(checked["manifest"].get("version") or "0.0.0").strip()
         receipt_id = f"build:{project['revision']}:{project['digest']}"
-        files = project.get("files") or {}
+        files, compile_errors = _compiled_files(project.get("files") or {})
+        if compile_errors:
+            return {"ok": False, "project_id": project["id"], "revision": project["revision"],
+                    "digest": project["digest"], "manifest": checked["manifest"],
+                    "errors": compile_errors, "package_check": None, "installable": False}
         payload = self._package_payload(plugin_id, files)
         artifact_sha256 = hashlib.sha256(payload).hexdigest()
         state = self._load()

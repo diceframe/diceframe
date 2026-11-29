@@ -42,18 +42,20 @@ const contentOverview = computed(() => {
   if (!project.value?.files) return null
   return computeContentOverview(project.value.files, projectKind.value, locale.value === 'zh-CN')
 })
-const editorGroup = ref<'overview' | 'content' | 'rules' | 'docs' | 'all'>('overview')
+const editorGroup = ref<'manuscript' | 'overview' | 'content' | 'rules' | 'docs' | 'all'>('overview')
 const fileSearch = ref('')
 const selectedFile = ref('')
 const selectedContent = ref('')
 const advancedEdit = ref(false)
 const EDITOR_GROUPS = [
+  { id: 'manuscript' as const, test: (p: string) => p.startsWith('manuscript/') },
   { id: 'overview' as const, test: (p: string) => ['plugin.json', 'config.schema.json', 'README.md', 'manifest.json'].includes(p) },
   { id: 'content' as const, test: (p: string) => p.startsWith('content/') || p.startsWith('adventures/') },
   { id: 'rules' as const, test: (p: string) => p.startsWith('rules/') || p.startsWith('content/rules/') },
   { id: 'docs' as const, test: (p: string) => p.startsWith('docs/') },
 ]
 const EDITOR_GROUP_KEYS = {
+  manuscript: 'creatorEditorGroupManuscript',
   overview: 'creatorEditorGroupOverview', content: 'creatorEditorGroupContent',
   rules: 'creatorEditorGroupRules', docs: 'creatorEditorGroupDocs', all: 'creatorEditorGroupAll',
 } as const
@@ -308,7 +310,7 @@ watch(projectId, load)
           </button>
         </div>
         <div class="studio-file-tabs" role="tablist">
-          <button v-for="g in ['overview', 'content', 'rules', 'docs', 'all'] as const" :key="g"
+          <button v-for="g in ['manuscript', 'overview', 'content', 'rules', 'docs', 'all'] as const" :key="g"
             type="button" role="tab" :aria-selected="editorGroup === g" :class="{ active: editorGroup === g }"
             @click="editorGroup = g">{{ t(EDITOR_GROUP_KEYS[g]) }}</button>
         </div>

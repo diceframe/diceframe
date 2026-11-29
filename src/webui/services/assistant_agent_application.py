@@ -276,8 +276,38 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             except KeyError as exc:
                 raise ValueError("Creator 工程或文件不存在") from exc
 
+        async def creator_manuscript_create(args, owner):
+            projects = deps.creator_projects
+            if projects is None:
+                raise ValueError("Creator 工程存储尚未就绪")
+            path = str(args["path"]).replace("\\", "/").strip("/")
+            if not path.startswith("manuscript/") or not path.lower().endswith(".md"):
+                raise ValueError("稿件必须写在工作区 manuscript/ 下的 .md 文件")
+            return projects.create_file(
+                owner, args["project_id"], expected_revision=args["expected_revision"],
+                path=path, content=args["content"],
+                allow_path=safe_source_path, allow_text=safe_source)
+
+        async def creator_manuscript_patch(args, owner):
+            projects = deps.creator_projects
+            if projects is None:
+                raise ValueError("Creator 工程存储尚未就绪")
+            try:
+                return projects.patch_file(
+                    owner, args["project_id"], expected_revision=args["expected_revision"],
+                    path=args["path"], file_hash=args["file_hash"], edits=args["edits"],
+                    allow_path=safe_source_path, allow_text=safe_source)
+            except KeyError as exc:
+                raise ValueError("Creator 工程或稿件不存在") from exc
+
         async def creator_project_validate(args, owner):
             return deps.creator_projects.validate(owner, args["project_id"])
+
+        async def creator_project_compile(args, owner):
+            projects = deps.creator_projects
+            if projects is None:
+                raise ValueError("Creator 工程存储尚未就绪")
+            return projects.compile(owner, args["project_id"])
 
         async def creator_project_preview(args, owner):
             preview = getattr(deps.creator_projects, "preview", None)
@@ -341,6 +371,12 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             }
 
         async def creator_project_update(args, owner):
+            manuscript = sorted(
+                path for path in (args.get("files") or {})
+                if str(path).replace("\\", "/").strip("/").startswith("manuscript/"))
+            if manuscript:
+                raise ValueError("稿件必须用 creator_manuscript_patch 或 creator_manuscript_create 修改："
+                                 + ", ".join(manuscript[:3]))
             return deps.creator_projects.update(
                 owner,
                 args["project_id"],
@@ -405,11 +441,52 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                              "A range is not a complete replacement file; preserve all untouched text.",
             ),
             AgentTool(
+                "creator_manuscript_patch",
+                "Apply exact Unicode range edits to one project file the caller has just read",
+                obj({"project_id": string(64, minimum=1), "path": string(240, minimum=1),
+                     "expected_revision": {"type": "integer", "minimum": 0},
+                     "file_hash": string(80, minimum=1),
+                     "edits": {"type": "array", "minItems": 1, "maxItems": 32, "items": {
+                         "type": "object",
+                         "properties": {"start": {"type": "integer", "minimum": 0},
+                                        "end": {"type": "integer", "minimum": 0},
+                                        "replacement": {"type": "string", "maxLength": 20000}},
+                         "required": ["start", "end", "replacement"], "additionalProperties": False}}},
+                    ("project_id", "path", "expected_revision", "file_hash", "edits")),
+                creator_manuscript_patch,
+                domain="creator",
+                mutation=True,
+                instructions="Offsets are Unicode code points into the file you just read; file_hash must be "
+                             "the one that read returned. Edits must be sorted-free but never overlap. "
+                             "Prefer this over replacing the whole file.",
+            ),
+            AgentTool(
+                "creator_manuscript_create",
+                "Create a new manuscript Markdown file in the selected project",
+                obj({"project_id": string(64, minimum=1), "path": string(240, minimum=1),
+                     "expected_revision": {"type": "integer", "minimum": 0},
+                     "content": {"type": "string", "maxLength": 200000}},
+                    ("project_id", "path", "expected_revision", "content")),
+                creator_manuscript_create,
+                domain="creator",
+                mutation=True,
+                instructions="Only manuscript/*.md. Existing files must be changed with creator_manuscript_patch.",
+            ),
+            AgentTool(
                 "creator_project_validate",
                 "Validate the selected Creator Studio project revision",
                 obj({"project_id": string(64, minimum=1)}, ("project_id",)),
                 creator_project_validate,
                 domain="creator",
+            ),
+            AgentTool(
+                "creator_project_compile",
+                "Compile the project's manuscript/ Markdown into adventure package artifacts and report problems",
+                obj({"project_id": string(64, minimum=1)}, ("project_id",)),
+                creator_project_compile,
+                domain="creator",
+                instructions="Run it after manuscript edits and before build or preview. "
+                             "It reports artifact paths, sizes, errors and warnings, never generated JSON content.",
             ),
             AgentTool(
                 "creator_project_preview",

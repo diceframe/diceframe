@@ -465,6 +465,7 @@ export const en = {
   creatorEditorGroupContent: 'Content',
   creatorEditorGroupRules: 'Rules',
   creatorEditorGroupDocs: 'Docs',
+  creatorEditorGroupManuscript: 'Manuscript',
   creatorEditorGroupAll: 'Source (all)',
   creatorEditorGroupEmpty: 'No files in this group yet; create one under Source, or ask the AI assistant.',
   creatorAiToggle: 'AI assistant',

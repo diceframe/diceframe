@@ -465,6 +465,7 @@ export const zhCN = {
   creatorEditorGroupContent: '内容',
   creatorEditorGroupRules: '规则',
   creatorEditorGroupDocs: '文档',
+  creatorEditorGroupManuscript: '稿件',
   creatorEditorGroupAll: '源码（全部）',
   creatorEditorGroupEmpty: '这一组还没有文件；去「源码」页签新建，或让 AI 助手生成。',
   creatorAiToggle: 'AI 助手',
