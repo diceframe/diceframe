@@ -121,7 +121,7 @@ PARAMETERS: Mapping[str, ParameterSpec] = {
     "spell_grant_free_cast": ParameterSpec(
         "int",
         stage="progression",
-        reader=("rulesets/dnd2024/spells/feat_spells.py", "spell_grant_free_cast"),
+        reader=("rulesets/dnd2024/character/derivation.py", "spell_grant_free_cast"),
         minimum=0,
         maximum=3,
     ),
