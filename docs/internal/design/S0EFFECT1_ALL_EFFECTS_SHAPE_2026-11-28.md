@@ -634,7 +634,8 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 
 ### 7.5 哪些效应本来就该在代码里
 
-"进内容"不是一个可以一刀切的结论。实测 27 个内联 `condition.applied` 后，按
+"进内容"不是一个可以一刀切的结论。实测 27 个内联 `condition.applied`（现已
+全部接入，见 §11）后，按
 "这个值是谁的属性"分三类：
 
 | 类别 | 例 | 归属 |
@@ -733,3 +734,34 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 | 「323 个参数名就是 323 个方言」 | 读取侧只有 5 种机制（字面键 / 家族前缀 / track-format / 注册表 / kind handler）；碎片在命名层，不在读取层 |
 | 「七套形状」 | 八套。漏了 `REACTION_FEATURE_EFFECTS`（受击面，§4.7），它是唯一落不进 v2 的一类 |
 | 「~199 键需逐条判定」 | 已判完：99 效应 / 68 来源 / 156 配置 |
+
+## 11. 独立审核（2026-11-29）
+
+对本切片整体做了一次审阅。按"通过 / 需修 / 记账"三类，结论如下。
+
+### 通过
+
+| 项 | 证据 |
+|---|---|
+| 单一出口 | `grep '"condition.applied"'` 在 `src/rulesets/dnd2024/` 下共 10 处，全是读取方（`reducer` / `conditions` / `runtime` 的事件分派）；**发射点 0** |
+| 顺序表无死代码 | 26 个 `ORDER_*` 全部被引用 |
+| 分层未退化 | features 未新增对 combat 的依赖；Steady Aim 走 `EffectOperations` 协议，不 import 形状 |
+| 内容清理 | 6 个已迁移特性里 4 个的 `parameters` 已不含任何效应键 |
+
+### 需修
+
+1. **键序基线覆盖不足。** 30 个 `render_effect` 调用点，只有 9 条 `list(event)` 基线。
+   其余 21 个只有全量测试的 dict 相等兜着——而 dict 相等抓不到键序。这是本切片
+   最薄的一环：契约写下来了，但没有全部锁住。补的方式只能是逐个发射点录基线，
+   没有捷径。
+2. **`lifetime` 没有"世界时钟量"的位置。** `duration_minutes` 仍留在 `parameters`
+   （`superior_defense` / `holy_nimbus` / `dragon_wings` / `innate_sorcery`）。
+   §7.1(b) 说的"11 个键归三档"只落了 `duration` 与 `rounds` 两档，分钟/小时
+   没有归宿，所以 `expires_at_minute` 只能继续从 `parameters` 读。
+
+### 记账（本次不修）
+
+- features 包有 7 处函数内 import combat（`SIZE_CODES` / `DICE_RE` / `SAVE_ABILITIES`
+  等只读常量）。是既有债务，本次未新增；但它说明"不把环藏进函数内 import"这条
+  在仓库里还没有统一执行。
+- 本文档 §7.4 曾写"27 个内联"，现已 0（以本节为准）。
