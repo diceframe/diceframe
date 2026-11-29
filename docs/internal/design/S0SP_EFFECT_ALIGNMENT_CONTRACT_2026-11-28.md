@@ -164,18 +164,32 @@ CONDITION_FIELDS = frozenset({"code", "code_choice", "escape_dc", "meta"})
 - 不为了"形状统一"去迁存量 53 条 `spell_effects`——行为不变的重构，收益是整洁不是能力；**增量用 v2、存量靠 `normalize_effect_item` 兼容**是既定策略；
 - 不在 `spell_resolution` 的 `mode` 分支里塞 payload——`mode`（`spell_attack` / `saving_throw` / `heal` / `teleport` …）是 casting-shape，框架明确不收。
 
-## 8. 上游状态快照（2026-11-29，供下次核对着用）
+## 8. 上游状态快照（2026-11-29 23:15 重核，供下次核对着用）
+
+上一版快照（`a8ca8f01` 写入）有四项是错的，已按实测更正：
 
 | 项 | 值 |
 |---|---|
-| 分支 | `fork/feat/dnd2024-s0effect1`（PR #905 已 CLOSED，关闭理由：四份方言未映射到同一 schema，拆分丢 16 条法术的 30 个键；"will reopen when the full shape lands"） |
+| 分支 | `fork/feat/dnd2024-s0effect1`，**PR #905 是 OPEN**（不是 CLOSED），tip `9295c252` |
 | `main` | **没有** `effect_items.py`——这个分支的内容未进主干 |
-| 已推的片 | P2a/P2b/P3/P4a/P4b/P5（12 个提交，tip `dfea4855`） |
-| `EFFECT_ITEM_FIELDS` | 仍是 9 个键，未扩 |
-| `SPELL_CASTING_FIELDS` | 20 个键，见 `effect_items.py:146` |
-| 数据侧 | **旧形状**（48 条，`damage` + `damage_type` / `condition` + `condition_duration` 未拆） |
-| 消费方 | `spell_resolution.py:878` 已用 `normalize_spell_effect` 取 `payload_items[0]` 建伤害树；条件的施加路径尚未迁 |
-| 与法术线的关系 | 该分支基于 48 条，**不含** S0-SP1/SP2/SP3 加的 5 条与 3 个字段 |
+| 形状 | 14 载荷 + 5 维度 + 单一 `render_effect` + 26 张键序表，与本文 §0 一致 |
+| `DAMAGE_FIELDS` | 5 个键（`dice` / `type` / `type_choice` / `half_on_success` / `parts`）——**没有** `shared_roll`，§3 仍是待扩 |
+| `CONDITION_FIELDS` | 3 个键（`code` / `escape_dc` / `meta`）——**没有** `code_choice`，§6.2 仍是待扩 |
+| `SPELL_CASTING_FIELDS` | 20 个键，分 `procedure` / `targeting` / `upcast` 三节 |
+| `SPELL_EFFECT_KEYS` | **41 个键，未知键直接报错**（`CombatIntentError`）——不是"静默丢弃" |
+| 数据侧 | 旧形状（`damage` + `damage_type` / `condition` + `condition_duration`） |
+| 与法术线的关系 | 该分支不含 S0-SP1/SP2/SP3/SP4 加的字段 |
+
+### 8.1 合流前必须处理的两个断点（实测，不是推测）
+
+1. **`condition_on_success`（SP3）不在那 41 个键里** → 分支一旦读到我们的目录，
+   `normalize_spell_effect` 直接抛 `CombatIntentError`，**整个内容包加载失败**。
+2. **`condition: {choices, picked}`（SP2）会被解成 `str(dict)`** →
+   它只做 `{"code": str(effect["condition"])}`，条件码变成 `"{'choices': ...}"`。
+   SP4 在**我们的**应用点修了这个形状，但那一步若没同步到分支，合流后又会静默错。
+
+所以 §6 的形状自纠不是"以后有空做的等价重构"，而是合流前置。SP4 之后 SP2 的对象形态
+在我们这条线上已经能正确解析，但**声明形状**仍是对象——迁移到 `code_choice` 仍待做。
 
 **下次动手前先跑**：
 
