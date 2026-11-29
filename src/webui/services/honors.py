@@ -40,6 +40,11 @@ _MAX_CAMPAIGN_TITLE_LENGTH = 120
 _MAX_CAMPAIGN_SUMMARY_LENGTH = 300
 _MAX_CAMPAIGN_BADGES = 16
 _WALL_CACHE_TTL_SECONDS = 300.0
+# Same-key minimum spacing between outbound wall fetches, so ``refresh=1`` (or
+# repeated q= searches) cannot be used to spam requests from this host.
+_WALL_FETCH_MIN_SECONDS = 5.0
+# Cap on the remote wall response body accepted for parsing.
+_MAX_WALL_BODY_BYTES = 2 * 1024 * 1024
 _REMOTE_TIMEOUT_SECONDS = 5.0
 
 # Public Ed25519 key (32-byte raw key encoded as base64url without padding).
@@ -329,6 +334,7 @@ class HonorsService:
         )
         self._redeem_url = redeem_text.strip() or DEFAULT_REDEEM_URL
         self._wall_cache: dict[str, _CachedWall] = {}
+        self._wall_fetch_times: dict[str, float] = {}
 
     def _read_raw_store(self) -> dict[str, Any]:
         if not self._store_path.exists():
@@ -370,6 +376,7 @@ class HonorsService:
             "badges": payload["badges"],
             "iat": payload["iat"],
             "token": token.strip(),
+            "owner_uid": str(stored.get("owner_uid") or "").strip(),
             **({"editions": payload["ed"]} if "ed" in payload else {}),
             **({"note": payload["note"]} if "note" in payload else {}),
             "featured_badge_id": featured,
@@ -389,7 +396,47 @@ class HonorsService:
             result["warning"] = warning
         return result
 
-    def activate_token(self, token: str) -> dict[str, Any]:
+    def get_display_state(self) -> dict[str, Any]:
+        """Token-free projection for non-owner clients (seated multiplayer players).
+
+        Same envelope as ``get_state``, but ``active`` carries only the display
+        fields, so remote clients can render the badge pin without ever holding
+        the credential token. ``owner_uid`` tells them whose plaque it is.
+        """
+        active, warning = self._active_credential()
+        projected: dict[str, Any] | None = None
+        if active:
+            projected = {
+                "id": active["id"],
+                "name": active["name"],
+                "badges": active["badges"],
+                **({"editions": active["editions"]} if "editions" in active else {}),
+                "featured_badge_id": active["featured_badge_id"],
+                "owner_uid": active["owner_uid"],
+            }
+        result: dict[str, Any] = {
+            "ok": True,
+            "catalog": builtin_badge_catalog(),
+            "active": projected,
+            "remote_configured": bool(self._api_base),
+            "redeem_url": self._redeem_url,
+        }
+        if warning:
+            result["warning"] = warning
+        return result
+
+    def ensure_owner_uid(self, owner_uid: str) -> None:
+        """Legacy backfill: record the owner identity on the first owner visit."""
+        cleaned = str(owner_uid or "").strip()
+        if not cleaned:
+            return
+        stored = self._read_raw_store()
+        if not isinstance(stored.get("token"), str) or stored.get("owner_uid"):
+            return
+        stored["owner_uid"] = cleaned
+        self._write_raw_store(stored)
+
+    def activate_token(self, token: str, *, owner_uid: str = "") -> dict[str, Any]:
         payload = verify_honors_token(token, self._public_key)
         existing = self._read_raw_store()
         previous_featured = str(existing.get("featured_badge_id") or "").strip()
@@ -402,6 +449,9 @@ class HonorsService:
             {
                 "version": 1,
                 "token": token.strip(),
+                # The activating device owns this installation's plaque; other
+                # clients only ever see the token-free display projection.
+                "owner_uid": str(owner_uid or "").strip(),
                 "featured_badge_id": featured,
                 "activated_at": int(time.time()),
             }
@@ -506,8 +556,24 @@ class HonorsService:
         cache_key = f"{safe_page}:{safe_limit}:{safe_badge}:{safe_query}"
         now = time.monotonic()
         cached = self._wall_cache.get(cache_key)
-        if not refresh and cached and (now - cached.fetched_at) < _WALL_CACHE_TTL_SECONDS:
+        if cached and not refresh and (now - cached.fetched_at) < _WALL_CACHE_TTL_SECONDS:
             return cached.payload
+        # A searched wall turns every call into an outbound request from this
+        # host; keep one small same-key throttle in front of the remote fetch.
+        if (
+            safe_query
+            and (now - self._wall_fetch_times.get(cache_key, 0.0)) < _WALL_FETCH_MIN_SECONDS
+        ):
+            if cached:
+                return cached.payload
+            return self._offline_wall_response(
+                page=safe_page,
+                limit=safe_limit,
+                badge=safe_badge,
+                query=safe_query,
+                reason="search_throttled",
+            )
+        self._wall_fetch_times[cache_key] = now
 
         params: dict[str, str] = {
             "page": str(safe_page),
@@ -525,7 +591,10 @@ class HonorsService:
                 async with session.get(url, params=params) as response:
                     if response.status != 200:
                         raise RuntimeError(f"honors wall HTTP {response.status}")
-                    raw = await response.json()
+                    body = await response.content.read(_MAX_WALL_BODY_BYTES + 1)
+                    if len(body) > _MAX_WALL_BODY_BYTES:
+                        raise RuntimeError("honors wall payload exceeds size limit")
+                    raw = json.loads(body.decode("utf-8"))
         except Exception as exc:
             logger.info("Honors wall remote fetch unavailable (%s); falling back offline.", exc)
             return self._offline_wall_response(
@@ -578,8 +647,23 @@ def _merge_catalog(
                 continue
             if bid not in merged:
                 order.append(bid)
-            merged[bid] = {**merged.get(bid, {}), **entry, "id": bid}
+            merged[bid] = {**merged.get(bid, {}), **_sanitize_catalog_entry(entry), "id": bid}
     return [merged[bid] for bid in order]
+
+
+def _sanitize_catalog_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """A remote catalog entry with artwork URLs restricted to http(s).
+
+    The remote payload is untrusted; text fields are escaped where they are
+    rendered, but URL-shaped fields must already be URLs before they reach a
+    ``v-html`` / ``url(...)`` sink in the client.
+    """
+    return {
+        key: value
+        for key, value in entry.items()
+        if key not in ("image_url", "mask_url")
+        or (isinstance(value, str) and value.startswith(("https://", "http://")))
+    }
 
 
 def _campaign_text(value: Any, limit: int) -> str:

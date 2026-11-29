@@ -8,6 +8,7 @@ from typing import Any
 from aiohttp import web
 
 from src.webui.errors import error_payload
+from src.webui.routes._common import require_content_owner
 from src.webui.services.honors import HonorsService, HonorsTokenError
 
 HONORS_SERVICE_KEY = "honors_service"
@@ -43,13 +44,29 @@ def _credential_error(exc: HonorsTokenError) -> dict[str, Any]:
 
 
 async def api_honors_get(request: web.Request) -> web.Response:
-    return web.json_response(_get_service(request).get_state())
+    service = _get_service(request)
+    if require_content_owner(request) is None:
+        # Owners (and the open local-server mode) read the full credential; a
+        # legacy store is backfilled with the visiting owner's seat identity.
+        if request.get("owner_authenticated"):
+            service.ensure_owner_uid(str(request.get("user_id") or ""))
+        return web.json_response(service.get_state())
+    # Seated players keep the play-view badge working through the token-free
+    # projection; fully anonymous callers never reach the handler when the
+    # access password is configured (the middleware rejects them first).
+    return web.json_response(service.get_display_state())
 
 
 async def api_honors_activate(request: web.Request) -> web.Response:
+    denied = require_content_owner(request)
+    if denied is not None:
+        return denied
     try:
         body = await _json_object(request)
-        state = _get_service(request).activate_token(str(body.get("token") or ""))
+        state = _get_service(request).activate_token(
+            str(body.get("token") or ""),
+            owner_uid=str(request.get("user_id") or ""),
+        )
     except _BodyRejected as exc:
         return web.json_response(exc.payload, status=400)
     except HonorsTokenError as exc:
@@ -58,6 +75,9 @@ async def api_honors_activate(request: web.Request) -> web.Response:
 
 
 async def api_honors_featured(request: web.Request) -> web.Response:
+    denied = require_content_owner(request)
+    if denied is not None:
+        return denied
     try:
         body = await _json_object(request)
         state = _get_service(request).set_featured_badge(str(body.get("badge_id") or ""))
@@ -69,6 +89,9 @@ async def api_honors_featured(request: web.Request) -> web.Response:
 
 
 async def api_honors_clear(request: web.Request) -> web.Response:
+    denied = require_content_owner(request)
+    if denied is not None:
+        return denied
     return web.json_response(_get_service(request).clear_credential())
 
 

@@ -21,6 +21,7 @@ from src.localization.messages import (
     set_request_language,
 )
 from src.webui.routes import honors as honors_routes
+from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.webui.routes.honors import HONORS_SERVICE_KEY, register_honors
 from src.webui.services import honors as honors_service
 from src.webui.services.honors import (
@@ -31,6 +32,35 @@ from src.webui.services.honors import (
     sign_honors_token,
     verify_honors_token,
 )
+
+
+class _FakeRequest:
+    """Handler-level request stub: mapping-style ``.get`` over any key type."""
+
+    def __init__(
+        self,
+        app,
+        *,
+        body=None,
+        body_error=None,
+        query=None,
+        headers=None,
+        state=None,
+    ) -> None:
+        self.app = app
+        self.query = query or {}
+        self.headers = headers or {}
+
+        async def _json():
+            if body_error is not None:
+                raise ValueError(body_error)
+            return body if body is not None else {}
+
+        self.json = _json
+        self._state = dict(state or {})
+
+    def get(self, key, default=None):
+        return self._state.get(key, default)
 
 
 def _generate_keypair() -> tuple[Ed25519PrivateKey, str]:
@@ -175,10 +205,7 @@ async def test_honors_http_routes_end_to_end(tmp_path: Path):
     )
 
     def _req(body=None, query=None):
-        async def _json():
-            return body if body is not None else {}
-
-        return SimpleNamespace(app=app, json=_json, query=query or {})
+        return _FakeRequest(app, body=body, query=query)
 
     resp = await honors_routes.api_honors_get(_req())
     assert resp.status == 200
@@ -212,6 +239,138 @@ async def test_honors_http_routes_end_to_end(tmp_path: Path):
     assert deleted.status == 200
     del_body = json.loads(deleted.text)
     assert del_body["active"] is None
+
+
+# ------------------------------------------------------------- owner-only routes
+
+
+@pytest.mark.asyncio
+async def test_honors_owner_gates_reject_seat_players(tmp_path: Path):
+    private_key, pub_b64 = _generate_keypair()
+    app = web.Application()
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="")
+    app[HONORS_SERVICE_KEY] = service
+    register_honors(app)
+
+    token = sign_honors_token(
+        {"id": "DF-0100", "name": "Host", "badges": ["pioneer"], "iat": 1764300000},
+        private_key,
+    )
+    service.activate_token(token, owner_uid="GM-1")
+
+    def _seat(body=None):
+        return _FakeRequest(
+            app,
+            body=body,
+            state={
+                "owner_authenticated": False,
+                ACCESS_PASSWORD_CONFIGURED_KEY: True,
+                "user_id": "P2",
+            },
+        )
+
+    activate = await honors_routes.api_honors_activate(_seat({"token": token}))
+    assert activate.status == 403
+    assert json.loads(activate.text)["error_code"] == "OWNER_REQUIRED"
+
+    featured = await honors_routes.api_honors_featured(_seat({"badge_id": "pioneer"}))
+    assert featured.status == 403
+
+    cleared = await honors_routes.api_honors_clear(_seat())
+    assert cleared.status == 403
+
+    # The rejected calls left the credential untouched.
+    assert service.get_state()["active"]["token"] == token
+
+    # A seated player instead reads the token-free display projection.
+    projected = await honors_routes.api_honors_get(_seat())
+    assert projected.status == 200
+    body = json.loads(projected.text)
+    assert body["active"]["id"] == "DF-0100"
+    assert body["active"]["name"] == "Host"
+    assert body["active"]["badges"] == ["pioneer"]
+    assert body["active"]["featured_badge_id"] == "pioneer"
+    assert body["active"]["owner_uid"] == "GM-1"
+    assert "token" not in body["active"]
+    assert "note" not in body["active"]
+
+
+@pytest.mark.asyncio
+async def test_honors_owner_sees_token_and_backfills_owner_uid(tmp_path: Path):
+    private_key, pub_b64 = _generate_keypair()
+    app = web.Application()
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="")
+    app[HONORS_SERVICE_KEY] = service
+    register_honors(app)
+
+    token = sign_honors_token(
+        {"id": "DF-0110", "name": "Keeper", "badges": ["chronicler"], "iat": 1764300000},
+        private_key,
+    )
+    # Activated before owner attribution existed: no owner_uid is recorded.
+    service.activate_token(token)
+
+    def _owner():
+        return _FakeRequest(app, state={"owner_authenticated": True, "user_id": "GM-1"})
+
+    owner_view = json.loads((await honors_routes.api_honors_get(_owner())).text)
+    assert owner_view["active"]["token"] == token
+    # The legacy store is backfilled on the first owner visit ...
+    assert service.get_display_state()["active"]["owner_uid"] == "GM-1"
+    # ... and persists for the seat projection.
+    seat_view = json.loads(
+        (
+            await honors_routes.api_honors_get(
+                _FakeRequest(
+                    app,
+                    state={
+                        "owner_authenticated": False,
+                        ACCESS_PASSWORD_CONFIGURED_KEY: True,
+                        "user_id": "P2",
+                    },
+                )
+            )
+        ).text
+    )
+    assert seat_view["active"]["owner_uid"] == "GM-1"
+    assert "token" not in seat_view["active"]
+
+    # Activations from an owner device record the acting seat identity.
+    other = sign_honors_token(
+        {"id": "DF-0111", "name": "Second", "badges": ["pioneer"], "iat": 1764300100},
+        private_key,
+    )
+    activated = await honors_routes.api_honors_activate(
+        _FakeRequest(app, body={"token": other}, state={"owner_authenticated": True, "user_id": "GM-1"})
+    )
+    assert activated.status == 200
+    assert service.get_state()["active"]["owner_uid"] == "GM-1"
+
+
+@pytest.mark.asyncio
+async def test_honors_open_local_mode_keeps_full_state(tmp_path: Path):
+    """Without an access password every local request is treated as owner."""
+    private_key, pub_b64 = _generate_keypair()
+    app = web.Application()
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="")
+    app[HONORS_SERVICE_KEY] = service
+    register_honors(app)
+
+    token = sign_honors_token(
+        {"id": "DF-0120", "name": "Local", "badges": ["pioneer"], "iat": 1764300000},
+        private_key,
+    )
+
+    def _local(body=None):
+        # No access password configured: owner gate falls through.
+        return _FakeRequest(app, body=body, state={"owner_authenticated": False})
+
+    activated = await honors_routes.api_honors_activate(_local({"token": token}))
+    assert activated.status == 200
+    assert json.loads(activated.text)["active"]["token"] == token
+
+    state = json.loads((await honors_routes.api_honors_get(_local())).text)
+    assert state["active"]["token"] == token
 
 
 # --------------------------------------------------------------- localized text
@@ -262,12 +421,7 @@ async def test_honors_route_rejections_declare_codes_and_follow_request_language
     register_honors(app)
 
     def _req(body=None, raw=None):
-        async def _json():
-            if raw is not None:
-                raise ValueError(raw)
-            return body if body is not None else {}
-
-        return SimpleNamespace(app=app, json=_json, query={})
+        return _FakeRequest(app, body=body, body_error=raw)
 
     async def _under(language: str, respond):
         token = set_request_language(language)
@@ -306,18 +460,26 @@ async def test_honors_route_rejections_declare_codes_and_follow_request_language
 def _serve_remote_wall(monkeypatch: pytest.MonkeyPatch, payload: object, *, status: int = 200) -> list[str]:
     """Answer honors wall requests from ``payload``; no socket is ever opened."""
     urls: list[str] = []
+    body = (
+        payload
+        if isinstance(payload, bytes)
+        else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    )
+    response_status = status
 
     class FakeResponse:
+        status = response_status
+
         async def __aenter__(self):
             return self
 
         async def __aexit__(self, *_args):
             return None
 
-        async def json(self):
-            return payload
-
-    FakeResponse.status = status
+        class content:
+            @staticmethod
+            async def read(_limit: int = -1) -> bytes:
+                return body
 
     class FakeSession:
         def __init__(self, *, timeout):
