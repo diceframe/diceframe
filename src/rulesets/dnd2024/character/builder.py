@@ -11,7 +11,7 @@ from src.rulesets.dnd2024.features import (
     Dnd2024ClassFeatureResolver,
     FeatureChoice,
 )
-from src.rulesets.dnd2024.features.feat_models import load_feat_definitions
+from src.rulesets.dnd2024.features.feat_models import FeatDefinition, load_feat_definitions
 
 
 from src.rulesets.dnd2024.features import option_pool
@@ -247,13 +247,16 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             if feat is None and feat_id not in definitions:
                 continue
             definition = definitions.get(feat_id)
-            # ``choice_specs`` 仍是 Magic Initiate 的形状（P4 迁进 grants）。
-            # 从 ``definition.legacy`` 取，而不是从实体再读一次：同一个字段有
-            # 两个来源时，P4 删除会漏掉一处，那一处会静默变空。
+            # ``choice_specs`` 里只剩"施法属性"这种规则集自己的候选；法术
+            # 列表改由 ``parameters`` 的声明 + 法术目录派生（P4）。手抄的
+            # ``option_ids`` 与目录是同一份事实的两次写入，加一条目录法术时
+            # 前者不会跟着变，而且没有任何校验会报。
             specs = (
                 deepcopy(definition.legacy.get("choice_specs") or [])
                 if definition is not None else []
             )
+            if definition is not None:
+                specs.extend(self._spell_grant_specs(definition))
             choice = definition.choice if definition is not None else None
             if choice is not None and choice.kind == "skill_proficiency":
                 occupied = {
@@ -272,6 +275,44 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             if specs:
                 result[feat_ref] = specs
         return result
+
+    def _spell_grant_specs(self, definition: FeatDefinition) -> list[dict[str, Any]]:
+        """Cantrip / level-1 slots derived from ``spell_list`` and the catalog.
+
+        The count comes from the feat, the candidates from every spell whose
+        ``class_refs`` name the same list.  A catalog row added later shows up
+        here without a code change; a feat that lists its own ``option_ids``
+        would fork that truth, so it never does.
+        """
+
+        spell_list = str(definition.parameters.get("spell_list") or "")
+        if not spell_list:
+            return []
+        # 法术不是一个 kind，而是 ``spell_catalog`` 里的数组；条目自带
+        # ``class_refs``，这就是"列表"的唯一事实来源。
+        catalog = self.bundle.get("spell_catalog", "srd_spells") or {}
+        spells = [
+            item for item in (catalog.get("spells") or [])
+            if isinstance(item, dict)
+            and f"class:{spell_list}" in (item.get("class_refs") or [])
+        ]
+        specs: list[dict[str, Any]] = []
+        for spec_id, key, level in (
+            ("cantrips", "spell_grant_cantrips", 0),
+            ("level_1_spell", "spell_grant_level_1", 1),
+        ):
+            count = int(definition.parameters.get(key) or 0)
+            if not count:
+                continue
+            specs.append({
+                "id": spec_id,
+                "count": count,
+                "option_ids": sorted(
+                    str(item["id"]) for item in spells
+                    if int(item.get("level", 0) or 0) == level
+                ),
+            })
+        return specs
 
     def _choice_pool(
         self, choice: FeatureChoice, occupied: set[str],

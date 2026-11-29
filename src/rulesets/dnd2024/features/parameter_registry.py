@@ -101,6 +101,36 @@ PARAMETERS: Mapping[str, ParameterSpec] = {
         stage="derivation",
         reader=("rulesets/dnd2024/character/derivation.py", "spell_list"),
     ),
+    # P4: what a spell-granting feat hands out, how often it can be cast for
+    # free, and whether the choice may be replaced later.  The counts are read
+    # where the choice slots are built; free cast where grants are projected.
+    "spell_grant_cantrips": ParameterSpec(
+        "int",
+        stage="derivation",
+        reader=("rulesets/dnd2024/character/builder.py", "spell_grant_cantrips"),
+        minimum=0,
+        maximum=3,
+    ),
+    "spell_grant_level_1": ParameterSpec(
+        "int",
+        stage="derivation",
+        reader=("rulesets/dnd2024/character/builder.py", "spell_grant_level_1"),
+        minimum=0,
+        maximum=3,
+    ),
+    "spell_grant_free_cast": ParameterSpec(
+        "int",
+        stage="progression",
+        reader=("rulesets/dnd2024/spells/feat_spells.py", "spell_grant_free_cast"),
+        minimum=0,
+        maximum=3,
+    ),
+    "spell_grant_replacement": ParameterSpec(
+        "str",
+        stage="progression",
+        reader=("rulesets/dnd2024/progression/advancement.py", "spell_grant_replacement"),
+        allowed=("level_up",),
+    ),
 }
 
 

@@ -47,10 +47,12 @@ def feat_spell_grants(character: Mapping[str, Any] | None) -> list[dict[str, Any
                 grants.append({"spell_ref": f"spell:{cantrip_id}", **common})
         spell_id = str(entry.get("level_1_spell_id") or "")
         if spell_id:
-            grants.append({
-                "spell_ref": f"spell:{spell_id}", **common,
-                "free_cast_available": not bool(entry.get("free_cast_used")),
-            })
+            grant = {"spell_ref": f"spell:{spell_id}", **common}
+            if int(entry.get("free_cast") or 0) > 0:
+                # 只有声明了免费次数的专长才有这一项；不声明时法术仍可施放，
+                # 但只能用法术位。
+                grant["free_cast_available"] = not bool(entry.get("free_cast_used"))
+            grants.append(grant)
     return grants
 
 
