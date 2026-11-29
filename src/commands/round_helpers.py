@@ -12,12 +12,9 @@ from src.engine import module_hooks
 import re
 
 from src.engine import check_verdict
-from src.engine.constants import COMBAT_INTENT_KEYWORDS
 from src.engine.game_instance import GameInstance
-from src.engine.intent.lexicon import narration_patterns
+from src.engine.intent.lexicon import intent_matches, narration_patterns
 
-
-_DECISION_KEYWORDS = ("是否", "选择", "赌上", "决定", "要么")
 
 
 def log_round(item: Any, default: int = -1) -> int:
@@ -49,9 +46,12 @@ def should_semantic_review(instance: GameInstance, actions_text: str) -> bool:
 
     if instance.puzzle_manager and instance.puzzle_manager.get_active_puzzles():
         return True
-    if any(kw in actions_text for kw in COMBAT_INTENT_KEYWORDS):
+    # 触发词是语言资源（combat_intent / decision_marker），不是词表常量：
+    # 非中文局以前在这里静默丢掉语义复核。
+    language = instance.language
+    if intent_matches(language, "combat_intent", actions_text):
         return True
-    if any(kw in actions_text for kw in _DECISION_KEYWORDS):
+    if intent_matches(language, "decision_marker", actions_text):
         return True
     return _current_scene_has_multiple_npcs(instance)
 
