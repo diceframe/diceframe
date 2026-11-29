@@ -253,7 +253,11 @@ def test_only_defense_declares_the_armor_class_effect() -> None:
     """5. The +1 is declared on Defense alone, and it requires armor."""
 
     bundle = _runtime().load_bundle("en")
-    feats = bundle.get("advancement_feat_catalog", "srd_advancement_feats")["feats"]
+    feats = {
+        entity["id"]: entity
+        for entity in bundle.list("feat")
+        if entity.get("category") != "origin"
+    }
 
     assert feats["defense"]["passive_effects"] == [
         {"kind": "armor_class_bonus", "value": 1, "requires_armor": True},
