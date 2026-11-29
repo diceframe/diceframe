@@ -237,7 +237,6 @@ async function reloadProject(changedPaths: string[] = []) {
       diffs[path] = { path, lines, ...summarize(lines) }
     }
     manuscriptDiff.value = diffs
-    const changed = Object.keys(diffs)[0]
     const nextFile = changedPaths.find(p => r.project.files[p]) || (selectedFile.value && r.project.files[selectedFile.value] ? selectedFile.value : Object.keys(r.project.files).sort()[0] || '')
     if (nextFile) { selectedFile.value = nextFile; selectedContent.value = r.project.files[nextFile] || '' }
   } catch { /* keep state */ }
