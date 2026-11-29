@@ -15,7 +15,10 @@ from .primitives import (
     two_handed_weapon_refs,
 )
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
-from src.rulesets.dnd2024.features.attack_declarations import BRUTAL_STRIKE, LIGHT_EXTRA_ATTACK, SACRED_WEAPON, declaration_value
+from src.rulesets.dnd2024.features.attack_declarations import (
+    BRUTAL_STRIKE, LIGHT_EXTRA_ATTACK, SACRED_WEAPON, declaration_value,
+    light_extra_attack_source,
+)
 from .reaction_spells import effective_armor_class
 from .weapon_masteries import nick_active
 
@@ -695,6 +698,13 @@ class CombatAttackResolutionMixin:
         if crit_on_hit:
             # 麻痹/昏迷：5 尺内攻击者的"命中"直接变重击（失手不升级）。
             critical = True
+        # Nick 只改写 Light 词条那一次；Dual Wielder 自己那一次（source 为
+        # ``dual_wielder``）固定花附赠动作，不被 Nick 免费。
+        nick_here = bool(
+            declaration_value(intent, LIGHT_EXTRA_ATTACK)
+            and light_extra_attack_source(intent) == "light"
+            and nick_active(self.features, self._feature_character(actor), weapon)
+        )
         events: list[dict[str, Any]] = [
             # 提前终止先于消耗支付落账：预约的是"发起攻击检定"这一事实，
             # 命中与否、动作是否还能支付都不影响它（借机攻击同样触发）。
@@ -703,20 +713,12 @@ class CombatAttackResolutionMixin:
                 combat, actor,
                 resource=(
                     ""
-                    if declaration_value(intent, LIGHT_EXTRA_ATTACK)
-                    and nick_active(self.features, self._feature_character(actor), weapon)
+                    if nick_here
                     else "bonus_action"
                     if declaration_value(intent, LIGHT_EXTRA_ATTACK) else ""
                 ),
-                nick_extra=bool(
-                    declaration_value(intent, LIGHT_EXTRA_ATTACK)
-                    and nick_active(self.features, self._feature_character(actor), weapon)
-                ),
-                free=bool(
-                    (declaration_value(intent, LIGHT_EXTRA_ATTACK)
-                     and nick_active(self.features, self._feature_character(actor), weapon))
-                    or intent.get("cleave_from")
-                ),
+                nick_extra=nick_here,
+                free=bool(nick_here or intent.get("cleave_from")),
                 cleave_extra=bool(intent.get("cleave_from")),
                 weapon=weapon,
                 # Multiattack 的第一次攻击为"这一次动作"开一张总额度，后续
