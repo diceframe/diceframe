@@ -59,7 +59,7 @@
 |---|---|
 | 战斗位置为 **1D 剧场模式**（`position_mode: "theater"`，标量位置，距离=差值）；近战 5 尺、超射程劣势、借机攻击、推撞位移、移动预算校验均已实现 | `src/rulesets/dnd2024/combat/resolution.py`、`validation.py` |
 | 地图特性为**叙事节点图**：世界书地点力导向布局 + 当前场景锚定 + 背景图 | `frontend-v2/src/utils/mapLayout.ts`、`src/webui/services/maps.py` |
-| 完全缺失：2D 坐标/格子、token 层、迷雾、墙与光照、AoE 模板、实时位置同步 | — |
+| 完全缺失：2D 坐标/格子、token 层、迷雾、墙与光照、AoE 模板、实时位置同步（**2026-11-29**：前两项与墙由 #909 / ADR-0016 在审；迷雾与光照仍缺） | — |
 
 ### 上游与许可
 
@@ -242,10 +242,19 @@
 
 ### 阶段三：战术地图层（C 层）
 
+> **2026-11-29 改由 ADR-0016 与 #909 承接。** 本节原定的字段形状（把 `positions`
+> 的值从整数改成 `[x, y]`）**未被采用**：它会改变已持久化事件的形状，旧存档、旧事件
+> 与现有消费者都要跟着改。实际落地的是加法方案，见 PR #909（M1–M3，含
+> `docs/adr/0016-tactical-scene-position-authority.md` 与 `FVTT_COMPAT_WORKPLAN.md`；
+> 该 PR 合入后本条应改为直接链接 ADR）。本节其余结论仍然有效，保留作背景。
+
 选定路线：**最小 2D 升级（路线 C）**，增量演进而非一步到位。
 
 ```text
-positions: {actor: int}   →   positions: {actor: [x, y]}     # theater 数轴 → 2D 坐标
+# 原方案（未采用）：
+#   positions: {actor: int}  →  positions: {actor: [x, y]}
+# ADR-0016 实际采用：保留 position: number，新增
+position_mode: "theater" | "grid"   +   board（网格快照）   +   spatial_position（每 actor）
 MapBackground（已有）      +   token 渲染层（前端新增）
                           +   拖拽 → move intent（受移动预算校验）
 ```
@@ -254,6 +263,13 @@ MapBackground（已有）      +   token 渲染层（前端新增）
 - token 层复用现有 SSE 多人同步管线；
 - 迷雾 / 墙 / 光照延后；嵌入 Owlbear Rodeo 仅作为过渡演示方案（位置权威在第三方客户端，与 EventBatch 模型冲突，不作终局）；
 - 差异化方向：结合 `dnd2024/director/` 的 encounter planner，让 AI GM 获得空间权威（自动放怪 / AoE / 站位战术），这是 FVTT / OR2 不具备的能力。
+
+**ADR-0016 对法术线的约束**（写在这里，因为阶段三的 AoE 由它决定）：
+
+- 规则集**不 import** 场景模块。规则集声明它需要的空间输入，由应用服务从场景取好
+  后作为显式输入传入。所以 AoE 的"谁在范围内"永远不会进 `spell_effects`；
+- 位置权威按"是否在战斗中"划分：战斗中的参战 Token 归规则集 combat state，
+  其余（墙、Tile、光照、未参战 Token）归场景槽位。
 
 ## 进度跟踪
 
@@ -287,7 +303,7 @@ MapBackground（已有）      +   token 渲染层（前端新增）
 | 二 | 魔法物品分区 I0–I3（DMG 全量约 348，高频优先） | ⬜ 未开始 |
 | 二 | spells / progression / class_feature / subclass_catalog / feat / advancement_feat_catalog / 规则集 item source-aware 解耦 | ⬜ 未开始 |
 | 二 | 许可分层声明（AGPL 代码 / CC-BY 内容） | ⬜ 未开始 |
-| 三 | positions 升级 2D + token 渲染层 | ⬜ 未开始 |
+| 三 | positions 升级 2D + token 渲染层 | 🔄 改由 **ADR-0016 + #909** 承接（M1–M3 在审：战术场景平台、FVTT 场景导入导出、`position_mode:"grid"` 网格战斗；加法方案，不动 `theater` 的 `position: number`）。**AoE 法术（56 条几何依赖）等它合入后再排队**：目标集由来源算出、payload 只描述对单个目标造成什么，见 `design/S0SP_EFFECT_ALIGNMENT_CONTRACT_2026-11-28.md` |
 | 三 | 拖拽 → move intent 交互 | ⬜ 未开始 |
 | 三 | 迷雾 / 墙 / 光照（远期） | ⬜ 未开始 |
 | 三后 | 几何 AoE / zone 管线（56 条法术依赖，见矩阵） | ⬜ 未开始（zone 按"位置区间"抽象可与 1D 共用） |
