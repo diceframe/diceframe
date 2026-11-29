@@ -22,7 +22,9 @@ from .action_adapter import (
 )
 from .primitives import (
     CombatIntentError,
+    TURNS_SCOPED_DURATION_MARKS,
     actor_kind as _actor_kind,
+    duration_turns,
     enemy_actor as _enemy_actor,
 )
 from .check_modes import (
@@ -1293,6 +1295,11 @@ class CombatSpellResolutionMixin:
             success_duration = (
                 str(applied_success.get("duration") or "") if success_applies else ""
             )
+            # 这次施加的时长码：成功分支自带一个，失败/命中/增益分支走法术时长。
+            # 先算出来，下面既要写 `duration` 又要按它决定是否写计数器。
+            applied_duration = success_duration or self._duration_for(
+                effect, spell, slot_level, metamagic_plan,
+            ).as_condition_text()
             condition_applies = (
                 (mode in {"spell_attack", "automatic_damage"} and succeeded)
                 or (mode == "saving_throw" and not succeeded)
@@ -1342,11 +1349,10 @@ class CombatSpellResolutionMixin:
                 applied = {
                     "type": "condition.applied", "target_id": target_id,
                     "condition": condition,
-                    # 成功分支用自己的时长码（这里没有"施法者下回合结束"以外的
-                    # 语义，所以直接写字面量）；失败分支仍走法术时长。
-                    "duration": success_duration or self._duration_for(
-                        effect, spell, slot_level, metamagic_plan,
-                    ).as_condition_text(),
+                    # 时长码原样保留内容里的写法（`1_minute` 就是 `1_minute`）：
+                    # 事件字面是既有契约，统一的是记账（`duration_turns`），
+                    # 不是显示。
+                    "duration": applied_duration,
                     "source_actor_id": actor_id,
                     "concentration_owner": actor_id if effect.get("concentration") else "",
                     # 服务端来源快照：解除魔法只认这两个键，客户端不可声明。
@@ -1358,6 +1364,22 @@ class CombatSpellResolutionMixin:
                 # 服务端从目录效果拷贝提前终止声明；客户端永远无法声明它。
                 if effect.get("ends_on") is not None:
                     applied["ends_on"] = deepcopy(effect["ends_on"])
+                # v2 的 `lifetime.tier`：长度能用轮表达、又没有维护者，就是
+                # `expiring`——到期点必须存在。`conditions._expire_conditions`
+                # 读 `duration in TURNS_SCOPED_DURATIONS` 然后减 `turns_remaining`，
+                # 没有计数器会直接落到"减到 0 移除"：条件在目标自己的回合结束
+                # 就消失。有维护者（专注 / 重复豁免）时不写：前者由专注结束，
+                # 后者每次重掷失败都必须原样保留（见下面的 repeat_save 分支）。
+                turns = duration_turns(applied_duration)
+                mark = TURNS_SCOPED_DURATION_MARKS.get(turns or 0, "")
+                marked = (
+                    bool(mark)
+                    and not applied["concentration_owner"]
+                    and not applied.get("save_repeat")
+                )
+                if marked:
+                    applied["turns_remaining"] = turns
+                    applied["duration"] = mark
                 # 选择型抗性：施法时选定的伤害类型写进 condition 元数据，
                 # 之后由结算期的抗性辅助读取（客户端不能直接写元数据）。
                 if effect.get("resist_choice"):
