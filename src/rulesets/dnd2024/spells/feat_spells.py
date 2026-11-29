@@ -48,7 +48,9 @@ def feat_spell_grants(character: Mapping[str, Any] | None) -> list[dict[str, Any
         spell_id = str(entry.get("level_1_spell_id") or "")
         if spell_id:
             grant = {"spell_ref": f"spell:{spell_id}", **common}
-            if int(entry.get("free_cast") or 0) > 0:
+            # 旧档的条目没有 ``free_cast``：它的历史行为就是"1 环那条可以免费
+            # 施放一次"，缺省按 1 读，否则重新加载会让已存的免费面消失。
+            if int(entry.get("free_cast", 1) or 0) > 0:
                 # 只有声明了免费次数的专长才有这一项；不声明时法术仍可施放，
                 # 但只能用法术位。
                 grant["free_cast_available"] = not bool(entry.get("free_cast_used"))

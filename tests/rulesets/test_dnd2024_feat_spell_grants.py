@@ -93,3 +93,19 @@ def test_a_feat_without_the_declaration_cannot_replace(runtime) -> None:
                 "feat_ref": "feat:alert", "drop": "fire_bolt", "add": "light",
             },
         })
+
+
+def test_an_old_entry_without_the_count_keeps_its_free_cast(runtime) -> None:
+    """Cards written before P4 have no ``free_cast`` on the entry."""
+
+    from src.rulesets.dnd2024.spells.feat_spells import feat_spell_grants
+
+    character = _character(runtime)
+    entry = character["spellcasting"]["magic_initiate"][0]
+    entry.pop("free_cast", None)
+
+    grants = feat_spell_grants(character)
+    level_one = next(
+        row for row in grants if row["spell_ref"] == f"spell:{entry['level_1_spell_id']}"
+    )
+    assert level_one["free_cast_available"] is True
