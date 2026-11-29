@@ -17,7 +17,7 @@ from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .check_modes import effective_speed
 from .effect_items import (
     ORDER_OPEN_HAND,
-    ORDER_STUNNING_STRIKE,
+    ORDER_PLAIN,
     EffectSource,
     condition_item as _condition_item,
     render_effect,
@@ -415,13 +415,13 @@ class CombatMartialActionsMixin:
             events.extend(render_effect(
                 _condition_item(condition, lasted),
                 target_id=str(target["actor_id"]), source_actor_id=attacker_id,
-                source=EffectSource(order=ORDER_STUNNING_STRIKE),
+                source=EffectSource(order=ORDER_PLAIN),
             ))
             if succeeded and row.get("on_success_attack_condition"):
                 events.extend(render_effect(
                     _condition_item(str(row["on_success_attack_condition"]), lasted),
                     target_id=str(target["actor_id"]), source_actor_id=attacker_id,
-                    source=EffectSource(order=ORDER_STUNNING_STRIKE),
+                    source=EffectSource(order=ORDER_PLAIN),
                 ))
             events.append({
                 "type": "dnd2024.feature.used", "actor_id": attacker_id,

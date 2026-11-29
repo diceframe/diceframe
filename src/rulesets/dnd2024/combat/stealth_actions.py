@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from .effect_items import ORDER_HIDE, EffectSource, render_effect
 from .primitives import CombatIntentError
 
 if TYPE_CHECKING:
@@ -91,12 +92,13 @@ class CombatStealthActionsMixin:
             return events
         events.append(check)
         if check["success"]:
-            events.append({
-                "type": "condition.applied", "target_id": actor_id,
-                "condition": "invisible", "duration": "combat",
-                "source_actor_id": actor_id,
-                "ends_on": ["attack_roll", "spell_cast"],
-            })
+            events.extend(render_effect(
+                {"condition": {"code": "invisible"},
+                 "lifetime": {"duration": "combat",
+                              "ends_on": ["attack_roll", "spell_cast"]}},
+                target_id=actor_id, source_actor_id=actor_id,
+                source=EffectSource(order=ORDER_HIDE),
+            ))
         return events
 
     def has_moved_this_turn(

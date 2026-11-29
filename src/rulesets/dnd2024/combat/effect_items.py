@@ -84,7 +84,12 @@ EFFECT_PAYLOADS = frozenset(PAYLOAD_FIELDS)
 PARAMETERLESS_PAYLOADS = frozenset({"dispel", "revive"})
 
 GATE_FIELDS = frozenset({"save", "size_at_most", "creature_types"})
-LIFETIME_FIELDS = frozenset({"tier", "duration", "ends_on", "rounds"})
+#: `open_ended`：这条效应**没有期限**，结束靠被消费（"下一次豁免"、"下一次攻击"）。
+#: 它与"缺失 `duration`"不同——缺失是"没声明"，渲染器会给它补 `"combat"`
+#: 这个生命周期标记；`open_ended` 则是明确的"不要写 `duration`"。
+LIFETIME_FIELDS = frozenset({
+    "tier", "duration", "ends_on", "rounds", "open_ended",
+})
 UPKEEP_FIELDS = frozenset({"concentration", "repeat_save", "retarget_ft"})
 SAVE_FIELDS = frozenset({"ability", "dc"})
 
@@ -217,9 +222,15 @@ ORDER_INTIMIDATING_PRESENCE = (
     "source_actor_id", "feature_id", "channel_effect", "save_repeat",
 )
 
-#: Stunning Strike：两个条件（失败 / 成功）来自同一行，都没有 `source_feature`
-#: ——这条路径早就在用 `source_feature` 之外的写法。
-ORDER_STUNNING_STRIKE = (
+#: Hide 的结果：`ends_on` 写在末尾，说明"攻击或施法即暴露"。
+ORDER_HIDE = (
+    "type", "target_id", "condition", "duration", "source_actor_id", "ends_on",
+)
+
+#: 最朴素的一支：`duration` 在 `source_actor_id` 之前，没有别的键。
+#: 多个来源（Stunning Strike、稳定动作、GM 之外的状态）历史顺序恰好相同，
+#: 所以共用；顺序不同的仍各自声明——共用不等于可以抹平。
+ORDER_PLAIN = (
     "type", "target_id", "condition", "duration", "source_actor_id",
 )
 
@@ -234,6 +245,11 @@ ORDER_OPEN_HAND = (
 ORDER_BRUTAL = (
     "type", "target_id", "condition", "duration", "source_actor_id",
     "source_feature",
+)
+
+#: staggering 的第一条没有 `duration` 键：它是消费型（"下一次豁免"）。
+ORDER_BRUTAL_OPEN_ENDED = (
+    "type", "target_id", "condition", "source_actor_id", "source_feature",
 )
 
 #: Sundering 额外带一个攻击加值，排在 `source_feature` 之前。
@@ -997,7 +1013,10 @@ def _condition_applied(
         # 但它**不能替代规则期限**：Prone 的结束是"站起来"（`until_stand`），
         # 消费型（"下一次豁免"）的结束是掷过那次骰子。这两处要显式写出来，
         # 兜底只是为了不让状态泄漏。
-        applied["duration"] = duration_of(item)
+        # `open_ended` 的效应没有期限：写 `duration` 会让它看起来"到某个时点
+        # 结束"，而它实际是在被消费的那一刻消失（掷过那次豁免）。
+        if not lifetime.get("open_ended"):
+            applied["duration"] = duration_of(item)
         if source.source_rider:
             applied["source_rider"] = source.source_rider
         if source.feature_id:
@@ -1026,8 +1045,6 @@ def _condition_applied(
             "source_spell_ref": source.ref,
             "source_spell_level": int(source.level),
         }
-        if "ends_on" in lifetime:
-            applied["ends_on"] = deepcopy(lifetime["ends_on"])
         if source.resist_types:
             applied["resist_damage_types"] = list(source.resist_types)
         if source.save_dc is not None and upkeep.get("repeat_save"):
@@ -1035,6 +1052,10 @@ def _condition_applied(
                 "ability": str(upkeep["repeat_save"]),
                 "dc": int(source.save_dc),
             }
+    # `ends_on` 与来源类型无关：法术写"save_success"，Hide 写
+    # "attack_roll / spell_cast"——都是"什么会让它结束"。
+    if "ends_on" in lifetime:
+        applied["ends_on"] = deepcopy(lifetime["ends_on"])
     for key, value in source.extra:
         applied[key] = deepcopy(value)
     if expires_after:

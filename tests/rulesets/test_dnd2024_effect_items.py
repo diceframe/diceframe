@@ -549,3 +549,25 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
 def test_duration_of_falls_back_like_before() -> None:
     assert duration_of({"condition": {"code": "prone"}}) == "combat"
     assert duration_of({"lifetime": {"duration": "1_minute"}}) == "1_minute"
+
+
+def test_an_open_ended_effect_writes_no_duration() -> None:
+    """消费型效应（"下一次豁免"）没有期限，事件里就没有 `duration` 键。
+
+    `open_ended` 与"缺失 `duration`"不是一回事：缺失会补 `"combat"`（本场战斗
+    的生命周期标记），`open_ended` 是明确的"不要写"。
+    """
+
+    events = render_effect(
+        {"condition": {"code": "next_save_disadvantage"},
+         "lifetime": {"open_ended": True}},
+        target_id="goblin-1", source_actor_id="hero",
+        source=EffectSource(
+            order=("type", "target_id", "condition", "source_actor_id", "source_feature"),
+            extra=(("source_feature", "improved_brutal_strike"),),
+        ),
+    )
+    assert "duration" not in events[0]
+    assert list(events[0]) == [
+        "type", "target_id", "condition", "source_actor_id", "source_feature",
+    ]

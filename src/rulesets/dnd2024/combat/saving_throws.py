@@ -9,7 +9,13 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from ..features.resources import long_effect_active
-from .effect_items import ORDER_APPLICATION, normalize_outcome_row
+from .effect_items import (
+    ORDER_APPLICATION,
+    ORDER_PLAIN,
+    EffectSource,
+    normalize_outcome_row,
+    render_effect,
+)
 from .primitives import world_minutes, CombatIntentError, LEGENDARY_RESISTANCE_DEFAULT_PER_DAY, trait_ids, trait_params
 from .check_modifiers import active_modifiers, check_total
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
@@ -757,11 +763,14 @@ class CombatSavingThrowsMixin:
             "resource": self._spend_action_resource(combat), "amount": 1,
         }, check]
         if success:
-            events.append({
-                "type": "condition.applied", "target_id": target_id,
-                "condition": "stable", "duration": "until_healed",
-                "source_actor_id": actor["actor_id"],
-            })
+            # "稳定"是稳定动作的机制结果，不是可配内容：item 在这里构造，
+            # 但仍走同一个渲染器——出口只有一个，形状才只有一套。
+            events.extend(render_effect(
+                {"condition": {"code": "stable"},
+                 "lifetime": {"duration": "until_healed"}},
+                target_id=target_id, source_actor_id=str(actor["actor_id"]),
+                source=EffectSource(order=ORDER_PLAIN),
+            ))
         return events
 
     def _finish_relentless_rage(

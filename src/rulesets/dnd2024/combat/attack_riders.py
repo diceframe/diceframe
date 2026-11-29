@@ -12,6 +12,7 @@ from .primitives import CombatIntentError, attack_damage_parts, current_turn_slo
 from .check_modes import HUNTERS_MARK_REF, effective_speed
 from .effect_items import (
     ORDER_BRUTAL,
+    ORDER_BRUTAL_OPEN_ENDED,
     ORDER_BRUTAL_SUNDERING,
     EffectSource,
     condition_item as _condition_item,
@@ -379,15 +380,15 @@ class CombatAttackRidersMixin:
         if kind == "staggering":
             # 豁免劣势没有时限（"它进行的下一次豁免"），因此不带 duration：
             # 只有真掷过一次豁免才会被消费掉。反应封锁按时点到期，两者互不影响。
-            # 第一条没有期限：那是"下一次豁免"的劣势，掷过一次就被消费掉，
-            # 不是按时间到期。它的事件里因此没有 `duration` 键。
             return [
-                {
-                    "type": "condition.applied", "target_id": target_id,
-                    "condition": str(row["save_condition"]),
-                    "source_actor_id": attacker_id,
-                    "source_feature": feature_id,
-                },
+                *render_effect(
+                    {"condition": {"code": str(row["save_condition"])},
+                     "lifetime": {"open_ended": True}},
+                    target_id=target_id, source_actor_id=attacker_id,
+                    source=EffectSource(order=ORDER_BRUTAL_OPEN_ENDED, extra=(
+                        ("source_feature", feature_id),
+                    )),
+                ),
                 *render_effect(
                     _condition_item(row["reaction_condition"], row["duration"]),
                     target_id=target_id, source_actor_id=attacker_id,
