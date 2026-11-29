@@ -57,12 +57,29 @@ def test_a_replacement_from_another_list_is_refused(runtime) -> None:
     character = _character(runtime)
     before = list(character["build"]["feat_choice_answers"][WIZARD]["cantrips"])
 
-    with pytest.raises(ProgressionCatalogError, match="is not a wizard cantrip"):
+    with pytest.raises(ProgressionCatalogError, match="is not a wizard spell of level 0"):
         _engine(runtime).apply_next_level(character, {
             "spell_grant_replacement": {
                 "feat_ref": WIZARD, "drop": before[0], "add": "guidance",
             },
         })
+
+
+def test_a_level_1_spell_can_be_swapped_for_another_of_the_same_level(runtime) -> None:
+    """SRD 5.2.1 "Spell Change" says *spells*, not just cantrips."""
+
+    character = _character(runtime)
+    assert character["build"]["feat_choice_answers"][WIZARD]["level_1_spell"] == ["shield"]
+
+    upgraded = _engine(runtime).apply_next_level(character, {
+        "spell_grant_replacement": {
+            "feat_ref": WIZARD, "drop": "shield", "add": "magic_missile",
+        },
+    })
+
+    answers = upgraded["build"]["feat_choice_answers"][WIZARD]
+    assert answers["level_1_spell"] == ["magic_missile"]
+    assert len(answers["cantrips"]) == 2
 
 
 def test_a_feat_without_the_declaration_cannot_replace(runtime) -> None:

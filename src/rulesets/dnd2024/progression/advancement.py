@@ -1003,24 +1003,32 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         build = character.get("build") or {}
         answers = (build.get("feat_choice_answers") or {}).get(feat_ref) or {}
         current = [str(item) for item in (answers.get("cantrips") or [])]
+        level_one = str((answers.get("level_1_spell") or [""])[0] or "")
         errors: list[str] = []
-        if drop not in current:
-            errors.append(f"{drop!r} is not one of {feat_ref}'s cantrips")
+        # SRD 5.2.1 p87 "Spell Change": one of the spells you chose, same level.
+        # 原文说的是 spells，不只戏法——所以 1 环那条也能换，环级必须一致。
+        if drop in current:
+            field, level = "cantrips", 0
+        elif drop and drop == level_one:
+            field, level = "level_1_spell", 1
+        else:
+            errors.append(f"{drop!r} is not one of {feat_ref}'s chosen spells")
+            field, level = "cantrips", 0
         spell_list = str(definition.parameters.get("spell_list") or "")
         catalog = self.bundle.get("spell_catalog", "srd_spells") or {}
         allowed = {
             str(row["id"]) for row in (catalog.get("spells") or [])
             if isinstance(row, dict)
-            and int(row.get("level") or 0) == 0
+            and int(row.get("level") or 0) == level
             and f"class:{spell_list}" in (row.get("class_refs") or [])
         }
         if add not in allowed:
-            errors.append(f"{add!r} is not a {spell_list} cantrip")
-        if add in current:
-            errors.append(f"{add!r} is already one of {feat_ref}'s cantrips")
+            errors.append(f"{add!r} is not a {spell_list} spell of level {level}")
+        if add in current or (level == 1 and add == level_one):
+            errors.append(f"{add!r} is already one of {feat_ref}'s spells")
         if errors:
             return {}, errors
-        return {"feat_ref": feat_ref, "drop": drop, "add": add}, []
+        return {"feat_ref": feat_ref, "drop": drop, "add": add, "field": field}, []
 
     def apply_next_level(
         self,
@@ -1045,10 +1053,14 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             answers = build.setdefault("feat_choice_answers", {}).setdefault(
                 str(replacement["feat_ref"]), {},
             )
-            answers["cantrips"] = [
-                str(replacement["add"]) if str(ref) == str(replacement["drop"]) else str(ref)
-                for ref in (answers.get("cantrips") or [])
-            ]
+            if replacement.get("field") == "level_1_spell":
+                answers["level_1_spell"] = [str(replacement["add"])]
+            else:
+                answers["cantrips"] = [
+                    str(replacement["add"]) if str(ref) == str(replacement["drop"])
+                    else str(ref)
+                    for ref in (answers.get("cantrips") or [])
+                ]
         build["level"] = target_level
         build["class_levels"][0]["level"] = target_level
         character["abilities"] = deepcopy(preview["diff"]["abilities"])
