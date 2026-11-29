@@ -173,7 +173,7 @@ def test_a_player_cannot_apply_and_nothing_is_written():
         "target_id": "enemy:goblin-1", "condition": "prone", "action": "apply",
     }, "p1"))
 
-    assert result["code"] == "GM_ONLY"
+    assert result["error_code"] == "FORBIDDEN"
     assert int(_state(instance)["version"]) == before
     assert _conditions(instance) == {}
     assert captured == {}
@@ -186,7 +186,7 @@ def test_an_unknown_condition_never_reaches_the_engine():
 
     result = _apply(engine, instance, captured, condition="sleepy")
 
-    assert result["code"] == "UNKNOWN_CONDITION"
+    assert result["error_code"] == "unknown_condition"
     ids = [row["id"] for row in result["conditions"]]
     assert "prone" in ids and "sleepy" not in ids
     assert int(_state(instance)["version"]) == before
@@ -204,7 +204,7 @@ def test_a_source_bound_effect_cannot_be_handed_out_by_the_tool():
 
     result = _apply(engine, instance, captured, condition=sorted(bound)[0])
 
-    assert result["code"] == "UNKNOWN_CONDITION"
+    assert result["error_code"] == "unknown_condition"
     assert {row["id"] for row in result["conditions"]} == catalog
     assert captured == {}
 
@@ -216,7 +216,7 @@ def test_the_target_list_names_only_actors_the_engine_accepts():
     result = _apply(engine, instance, captured, target_id="goblin-1")
 
     # 裸 id 是模型最可能先试的形状：错误里必须直接给出可填的值。
-    assert result["code"] == "UNKNOWN_TARGET"
+    assert result["error_code"] == "UNKNOWN_TARGET"
     assert [row["actor_id"] for row in result["targets"]] == [
         "player:gm", "enemy:goblin-1",
     ]

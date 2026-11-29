@@ -329,7 +329,10 @@ def test_cover_is_refused_before_combat_starts():
 
 def test_non_gm_cannot_probe_cover_targets_or_declare_cover():
     captured: dict = {}
-    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="p1", is_gm=False), captured))
+    tool = _tool(
+        _deps(_battle_game(), SimpleNamespace(uid="p1", is_gm=False), captured),
+        "set_cover",
+    )
 
     result = asyncio.run(tool.handler({
         "game_key": GAME_KEY, "run_id": "run-1",
@@ -440,7 +443,7 @@ def test_a_players_session_cannot_declare_anything(tool_name):
     })
     result = asyncio.run(tool.handler(args, "p1"))
 
-    assert result["code"] == "GM_ONLY"
+    assert result["error_code"] == "FORBIDDEN"
     # 拒绝时也不把候选清单给出去：目录与目标列表都是 GM 视图的一部分。
     assert "targets" not in result and "conditions" not in result
     assert captured == {}
@@ -458,7 +461,7 @@ def test_set_condition_refuses_a_non_gm_without_touching_the_state():
         "target_id": "enemy:goblin", "condition": "prone", "action": "apply",
     }, "p1"))
 
-    assert result["code"] == "GM_ONLY"
+    assert result["error_code"] == "FORBIDDEN"
     assert "conditions" not in result, "目录属于 GM，拒绝时也不该顺手给出去"
     assert ruleset_runtime.state(game)["version"] == 7
     assert captured == {}
@@ -474,7 +477,7 @@ def test_an_unknown_condition_comes_back_with_the_catalog():
         "target_id": "enemy:goblin", "condition": "sleepy", "action": "apply",
     }, "gm"))
 
-    assert result["code"] == "UNKNOWN_CONDITION"
+    assert result["error_code"] == "unknown_condition"
     # 目录只回模型能用来判断的三样：id、名字、规则摘要。
     assert result["conditions"] == [
         {"id": "prone", "name": "Prone",
@@ -494,7 +497,7 @@ def test_apply_needs_a_catalog_but_removing_does_not():
         "game_key": GAME_KEY, "run_id": "run-1",
         "target_id": "enemy:goblin", "condition": "prone", "action": "apply",
     }, "gm"))
-    assert applied["code"] == "CONDITION_CATALOG_UNAVAILABLE"
+    assert applied["error_code"] == "condition_catalog_unavailable"
     assert captured == {}
 
     # 移除是清理动作：法术贴上的效应不在目录里，照样能摘。
@@ -516,7 +519,7 @@ def test_conditions_are_refused_before_combat_starts():
         "target_id": "enemy:goblin", "condition": "prone", "action": "apply",
     }, "gm"))
 
-    assert result["code"] == "COMBAT_NOT_ACTIVE"
+    assert result["error_code"] == "COMBAT_NOT_ACTIVE"
     assert captured == {}
 
 
@@ -553,7 +556,7 @@ def test_set_condition_names_only_players_and_enemies_as_targets():
 
     # 校验器只认玩家/敌人，同伴既不能施加也不能被列出——把同伴加进候选
     # 只会让模型多失败一次。这条顺带锁住 instructions 的措辞。
-    assert result["code"] == "UNKNOWN_TARGET"
+    assert result["error_code"] == "UNKNOWN_TARGET"
     assert [row["actor_id"] for row in result["targets"]] == [
         "player:p1", "enemy:goblin",
     ]
@@ -576,8 +579,8 @@ def test_empty_or_unknown_answers_are_refused_before_submitting():
     }, "gm"))
 
     # schema 是给模型看的，不是执行时校验；直接调用 handler 时也得在这里挡住。
-    assert blank["code"] == "INVALID_ARGUMENTS"
-    assert bogus["code"] == "INVALID_ARGUMENTS"
+    assert blank["error_code"] == "invalid_arguments"
+    assert bogus["error_code"] == "invalid_arguments"
     assert captured == {}
 
 
