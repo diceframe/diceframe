@@ -14,7 +14,7 @@
     "src/webui/routes/bot.py": 4,
     "src/webui/routes/character_cards.py": 5,
     "src/webui/routes/content_review.py": 1,
-    "src/webui/routes/creator.py": 13,
+    "src/webui/routes/creator.py": 15,
     "src/webui/routes/embedding_models.py": 8,
     "src/webui/routes/game_character_routes.py": 29,
     "src/webui/routes/game_control_routes.py": 39,

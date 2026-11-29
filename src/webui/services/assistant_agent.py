@@ -905,13 +905,21 @@ class AgentRuntime:
                     adapted.requires_approval = tool.mutation
                     return adapted
 
-                # 初始 payload 只带短索引：search 返回全量页，由首条消息的
-                # 结构化压缩压到 ≤20 条并标注 omitted_count（有界索引契约，
-                # 全量目录靠 search_capabilities / describe_capability 分页）。
+                # 初始 payload 只带短索引：这里就把目录截到 ≤20 条并标注 omitted_count，
+                # 不要等首条消息的结构化压缩——压缩触发时会整条丢弃 payload，
+                # 连工程卡和对话一起丢（HISTORY_FIRST_CHARS 兜底只救一次）。
                 catalog = self.registry.search(limit=160, visible_domains=scope_domains)
                 catalog['capabilities'] = [{key: item[key] for key in
                     ('name', 'label', 'domain', 'effect', 'version', 'requires_confirmation')}
                     for item in catalog['capabilities']]
+                indexed_total = catalog.get('total') if isinstance(catalog.get('total'), int) else len(catalog['capabilities'])
+                if len(catalog['capabilities']) > 20:
+                    omitted = len(catalog['capabilities']) - 20
+                    catalog['capabilities'] = catalog['capabilities'][:20]
+                    catalog['capabilities'][0] = {**catalog['capabilities'][0], 'omitted_count': omitted}
+                catalog['offset'] = 0
+                catalog['has_more'] = indexed_total > 20
+                catalog['next_offset'] = 20 if indexed_total > 20 else None
                 payload = safe_data({"conversation": conversation, "page_context": context,
                     'capability_catalog': catalog,
                     "drafts": {k: {"kind": v.get("kind"), "blockers": v.get("blockers"),
