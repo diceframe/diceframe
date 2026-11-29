@@ -12,7 +12,8 @@ from src.rulesets.dnd2024.features.resources import (
     feature_usage_count,
 )
 from .effect_items import (
-    SpellSource,
+    ORDER_SPELL,
+    EffectSource,
     damage_item,
     normalize_spell_effect,
     render_effect,
@@ -571,15 +572,17 @@ class CombatSpellResolutionMixin:
     def _spell_source(
         self, effect: dict[str, Any], spell: dict[str, Any], spell_ref: str,
         actor: dict[str, Any], slot_level: int, plan: Any, intent: dict[str, Any],
-    ) -> SpellSource:
+    ) -> EffectSource:
         """这次施放的来源快照：以谁的名义、多久、凭什么抵抗。
 
         这些值都由施放当刻决定（环阶、超魔法、施法属性），目录数据里没有，
         所以只能由来源算好交给渲染器——效果项本身不知道自己是法术。
         """
 
-        return SpellSource(
+        return EffectSource(
             ref=spell_ref,
+            # 施放侧的历史键序：`duration` 在 `source_actor_id` 之前。
+            order=ORDER_SPELL,
             # 无槽施放（戏法/免槽）记的是法术自身环阶，不是 0：解除魔法拿它
             # 判定"来源法术几环"，写 0 会让戏法变成自动被解除。
             level=int(slot_level) if int(slot_level) > 0 else int(spell["level"]),
@@ -1371,7 +1374,7 @@ class CombatSpellResolutionMixin:
                         continue
                     events.extend(render_effect(
                         item, target_id=target_id, source_actor_id=actor_id,
-                        spell_source=spell_source,
+                        source=spell_source,
                         present_conditions=target.get("conditions") or (),
                     ))
                 # 失能打断专注：目标自己正在专注时，施加失能族要终止其专注，
@@ -1394,7 +1397,7 @@ class CombatSpellResolutionMixin:
                         continue
                     events.extend(render_effect(
                         item, target_id=target_id, source_actor_id=actor_id,
-                        direction=direction, spell_source=spell_source,
+                        source=spell_source, direction=direction,
                     ))
         # 使用计数与自伤都落在法术效果之后、胜利判定之前：计数是这次施法的
         # 一部分，自伤是"施法后立即"的代价，二者都不该被战斗结束顺序吞掉。

@@ -120,21 +120,99 @@ LIFETIME_MAINTAINED = "maintained"
 
 
 @dataclass(frozen=True)
-class SpellSource:
-    """一次施放的来源事实。
+class EffectSource:
+    """一次落地的来源事实，外加**这个发射点的键序**。
 
     效果项回答"目标身上落什么"；这里回答同一句话的另一半——**以谁的名义落地、
-    多久、凭什么抵抗**。这五个值都由施放时算（环阶、超魔法、施法属性），
-    目录数据里没有，所以不能塞进 item：`duration_rounds` 是 3 轮，
-    而"3 轮"在玩家日志里写成什么、被 Extended Spell 翻倍后是多少，
+    多久、凭什么抵抗、按什么顺序写进事件**。前四个都由落地那一刻算（环阶、
+    超魔法、施法属性），目录数据里没有，所以不能塞进 item：`duration_rounds`
+    是 3 轮，而"3 轮"在日志里写成什么、被 Extended Spell 翻倍后是多少，
     只有施放那一刻知道。
+
+    法术、职业特性、怪物 rider 的差别只在**填哪些字段**，不在类型：三套
+    `*Source` 会让 `render_effect` 长出第三个 `*_source` 形参，那正是
+    "每套方言一个形状"在函数签名上重演。
+
+    ``order`` 是这个发射点的历史键序。它不是风格：事件流进存档，旧事件的顺序
+    是既有事实，而不同发射点的顺序**本来就不同**（rider 的 `source_actor_id`
+    在 `duration` 之前，法术与特性侧在之后）。所以顺序由发射点声明，渲染器
+    只负责照着排——`_ordered` 会拒绝任何不在 ``order`` 里的键，拼错或漏登记
+    都立刻失败，而不是静默丢掉。
     """
 
-    ref: str
-    level: int
-    duration_text: str
+    # --- 施放快照 ---
+    ref: str = ""
+    level: int = 0
+    duration_text: str = ""
     save_dc: int | None = None
     resist_types: tuple[str, ...] = ()
+    # --- 特性声明 ---
+    feature_id: str = ""
+    channel_effect: str = ""
+    turns_remaining: int | None = None
+    #: 生产方声明的 rider 种类（`condition` / `prone` / ...）。武器精通与
+    #: save_action 结果行没有种类，留空，事件里就不出现这个键。
+    source_rider: str = ""
+    # --- 到期机制等：由来源按自己的时钟算，不进 item，但必须登记进 order ---
+    extra: tuple[tuple[str, Any], ...] = ()
+    # --- 该发射点的历史键序（空 = 不重排、不校验） ---
+    order: tuple[str, ...] = ()
+
+    @property
+    def is_cast(self) -> bool:
+        """这条效应是不是某次施放的产物。
+
+        施放侧有它自己的快照与顺序；这不是"又一个来源类型"，而是一个开关。
+        """
+
+        return bool(self.ref)
+
+
+#: rider（怪物动作、武器精通、save_action 结果行）的键序。
+#: `source_actor_id` 在 `duration` 之前——与法术侧相反，不是笔误。
+ORDER_RIDER = (
+    "type", "target_id", "condition", "source_actor_id", "source_rider",
+    "duration", "expires_after", "escape_dc",
+)
+
+#: 施放侧：`duration` 先，五个快照在后，可选项夹在中间。
+ORDER_SPELL = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "concentration_owner", "source_spell_ref", "source_spell_level",
+    "ends_on", "resist_damage_types", "save_repeat", "expires_after", "escape_dc",
+)
+
+#: 应用点自己掷过豁免的那些来源（武器精通、`save_action` 结果行）：
+#: `duration` 在 `source_actor_id` 之前。与 ORDER_RIDER 只差这两个键的位置，
+#: 但那就是它们各自的历史形状，不能合并。
+ORDER_APPLICATION = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "source_rider", "expires_after", "escape_dc",
+)
+
+# 特性侧的顺序各自不同，所以按**发射点**逐个声明，不合并。这张表就是
+# `docs/internal/design/S0EFFECT1_ALL_EFFECTS_SHAPE_2026-11-28.md` §7.1(c)
+# 说的"顺序由发射点声明"：新增来源只加一行，不改渲染器。
+
+#: Nature's Veil：`turns_remaining` 在 `source_actor_id` 之前。
+ORDER_NATURES_VEIL = (
+    "type", "target_id", "condition", "duration", "turns_remaining",
+    "source_actor_id", "feature_id",
+)
+
+#: Superior Defense：两个时钟与排除式抗性都在来源声明里，`source_actor_id`
+#: 与 `feature_id` 排在最后。
+ORDER_SUPERIOR_DEFENSE = (
+    "type", "target_id", "condition", "duration", "duration_minutes",
+    "duration_rounds", "expires_at_minute", "expires_at_round",
+    "resist_all_except", "ends_on_incapacitated", "source_actor_id", "feature_id",
+)
+
+#: Intimidating Presence：`channel_effect` 与 `save_repeat` 排在 `feature_id` 之后。
+ORDER_INTIMIDATING_PRESENCE = (
+    "type", "target_id", "condition", "duration", "turns_remaining",
+    "source_actor_id", "feature_id", "channel_effect", "save_repeat",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -707,35 +785,53 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
 # ---------------------------------------------------------------------------
 
 
+def _ordered(
+    applied: dict[str, Any], order: tuple[str, ...], label: str,
+) -> dict[str, Any]:
+    """按发射点声明的键序重排；``order`` 之外的键一律报错。
+
+    只查"多"不查"少"：可选键（`ends_on` / `escape_dc` / 动态的 meta 键）
+    本来就可能不出现，缺失不是错误；但多出一个没登记的键，说明有人拼错了
+    键名或忘了声明，那会让这条事件在别的消费者那里静默少一个字段。
+    """
+
+    if not order:
+        return applied
+    unlisted = [key for key in applied if key not in order]
+    if unlisted:
+        raise CombatIntentError(
+            f"{label} condition.applied has unregistered key: {unlisted[0]}"
+        )
+    return {key: applied[key] for key in order if key in applied}
+
+
 def render_effect(
     item: dict[str, Any],
-    source: str = "",
     *,
     target_id: str,
     source_actor_id: str,
+    source: EffectSource | None = None,
     direction: int = 1,
     expires_after: int | None = None,
-    spell_source: SpellSource | None = None,
     present_conditions: Container[str] = (),
 ) -> list[dict[str, Any]]:
-    """把一个效果项渲染成事件列表。事件形状与迁移前逐字一致。
+    """把一个效果项渲染成事件列表。
 
     ``direction`` 是推挤方向（+1 远离攻击者 / -1 靠近），由调用方按位置算；
     ``expires_after`` 是同回合的双倍撑时长补偿，也由调用方按回合经济算——
     这两件事都需要战场状态，不属于纯形状。
 
-    ``source`` 是生产方声明的种类，进 ``source_rider``；法术没有 rider 种类，
-    传空串，事件里就不出现这个键（迁移前法术事件本来也没有它）。
-
-    ``spell_source`` 非空表示"这条效应是某次施放挂上的"。它只补施放侧的五个
-    快照（来源法术 / 环阶 / 时长文本 / 重复豁免 DC / 选定的抗性类型），
-    不改变载荷本身——载荷在设计上就不知道自己是法术还是怪物动作。
+    ``source`` 是**这次落地以谁的名义、按什么顺序**：施放快照、特性 id、
+    rider 种类都装在同一个 ``EffectSource`` 里，键序由它的 ``order`` 声明。
+    空字段不落键，所以事件内容仍由来源决定；载荷本身在设计上不知道自己是
+    法术、特性还是怪物动作。
 
     ``present_conditions`` 用于 ``remove_condition``：只撤销目标身上真的有的
     条件。不存在的条件也发一条 ``condition.removed``，会让日志里出现一次
     没有发生过的移除。
     """
 
+    src = source or EffectSource()
     events: list[dict[str, Any]] = []
     removed = item.get("remove_condition")
     if isinstance(removed, list):
@@ -762,9 +858,9 @@ def render_effect(
     condition = item.get("condition")
     if isinstance(condition, dict) and condition.get("code"):
         events.append(_condition_applied(
-            item, condition, source,
+            item, condition, src,
             target_id=target_id, source_actor_id=source_actor_id,
-            expires_after=expires_after, spell_source=spell_source,
+            expires_after=expires_after,
         ))
     return events
 
@@ -772,54 +868,73 @@ def render_effect(
 def _condition_applied(
     item: dict[str, Any],
     condition: dict[str, Any],
-    source: str,
+    source: EffectSource,
     *,
     target_id: str,
     source_actor_id: str,
     expires_after: int | None,
-    spell_source: SpellSource | None,
 ) -> dict[str, Any]:
-    """``condition.applied`` 的两种来源各按自己的键序拼装。
+    """``condition.applied``：先拼全部键值，再按来源声明的顺序重排。
 
-    键序不是无所谓的：施放侧的事件是存档与日志里已有的那一串，换个顺序不会
-    改变语义，却会让"逐字一致"这句话失去可验证性。
+    拼装顺序在这里不重要——重要的是 ``source.order``。同一个渲染器服务
+    五种历史顺序（rider、施放、三个特性发射点），靠的是"顺序由发射点声明"
+    而不是"把顺序抹成一种"。
     """
 
     lifetime = _sub_object(item, "lifetime")
     upkeep = _sub_object(item, "upkeep")
     code = str(condition["code"])
-    if spell_source is None:
+    if not source.is_cast:
         applied: dict[str, Any] = {
             "type": "condition.applied", "target_id": target_id,
             "condition": code,
             "source_actor_id": source_actor_id,
-            **({"source_rider": source} if source else {}),
             "duration": duration_of(item),
         }
+        if source.source_rider:
+            applied["source_rider"] = source.source_rider
+        if source.feature_id:
+            applied["feature_id"] = source.feature_id
+        if source.channel_effect:
+            applied["channel_effect"] = source.channel_effect
+        if source.turns_remaining is not None:
+            applied["turns_remaining"] = int(source.turns_remaining)
+        if source.save_dc is not None and upkeep.get("repeat_save"):
+            # "每回合重掷"是这条效应自己的维护方式（进 item 的 upkeep）；
+            # DC 是落地当刻的快照（来源给）。两半都齐了才写这个键。
+            applied["save_repeat"] = {
+                "ability": str(upkeep["repeat_save"]),
+                "dc": int(source.save_dc),
+            }
     else:
         applied = {
             "type": "condition.applied", "target_id": target_id,
             "condition": code,
-            "duration": spell_source.duration_text,
+            "duration": source.duration_text,
             "source_actor_id": source_actor_id,
             "concentration_owner": source_actor_id if upkeep.get("concentration") else "",
             # 服务端来源快照：解除魔法只认这两个键，客户端不可声明。
-            "source_spell_ref": spell_source.ref,
-            "source_spell_level": int(spell_source.level),
+            "source_spell_ref": source.ref,
+            "source_spell_level": int(source.level),
         }
         if "ends_on" in lifetime:
             applied["ends_on"] = deepcopy(lifetime["ends_on"])
-        if spell_source.resist_types:
-            applied["resist_damage_types"] = list(spell_source.resist_types)
-        if spell_source.save_dc is not None and upkeep.get("repeat_save"):
+        if source.resist_types:
+            applied["resist_damage_types"] = list(source.resist_types)
+        if source.save_dc is not None and upkeep.get("repeat_save"):
             applied["save_repeat"] = {
                 "ability": str(upkeep["repeat_save"]),
-                "dc": int(spell_source.save_dc),
+                "dc": int(source.save_dc),
             }
+    for key, value in source.extra:
+        applied[key] = deepcopy(value)
     if expires_after:
         applied["expires_after"] = int(expires_after)
     if condition.get("escape_dc"):
         applied["escape_dc"] = int(condition["escape_dc"])
-    for key, value in (condition.get("meta") or {}).items():
+    meta = condition.get("meta") or {}
+    for key, value in meta.items():
         applied.setdefault(str(key), value)
-    return applied
+    # meta 的键是动态的（`turn_choice_limit` 之类），无法预先登记进 order，
+    # 但它们跟着条件的书写顺序走，接在末尾即可。
+    return _ordered(applied, (*source.order, *map(str, meta)), "condition")

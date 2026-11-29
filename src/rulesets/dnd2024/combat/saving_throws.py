@@ -9,7 +9,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from ..features.resources import long_effect_active
-from .effect_items import normalize_outcome_row
+from .effect_items import ORDER_APPLICATION, normalize_outcome_row
 from .primitives import world_minutes, CombatIntentError, LEGENDARY_RESISTANCE_DEFAULT_PER_DAY, trait_ids, trait_params
 from .check_modifiers import active_modifiers, check_total
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
@@ -236,7 +236,8 @@ class CombatSavingThrowsMixin:
                 # 非伤害项走唯一应用点：豁免已经掷过，所以不再逐项要 save。
                 events.extend(self._apply_effect_items(
                     instance, combat, actor_id, target, [("save_action", item)], rng,
-                    events=events,
+                    # 结果行自己掷过豁免，顺序与应用点一致（`duration` 在前）。
+                    events=events, order=ORDER_APPLICATION,
                 ))
         return events
 

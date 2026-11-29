@@ -11,6 +11,9 @@ from src.rulesets.dnd2024.features.resources import (
     feature_usage_count,
 )
 from .effect_items import (
+    ORDER_APPLICATION,
+    ORDER_RIDER,
+    EffectSource,
     duration_of,
     gate_of,
     normalize_effect_item,
@@ -999,22 +1002,28 @@ class CombatHitResolutionMixin:
         if not pairs:
             return []
         return self._apply_effect_items(
-            instance, combat, attacker_id, target, pairs, rng, events=events,
+            instance, combat, attacker_id, target, pairs, rng,
+            events=events, order=ORDER_RIDER,
         )
 
     def _apply_effect_items(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
         target: dict[str, Any], pairs: list[tuple[str, dict[str, Any]]],
-        rng: Any, *, events: list[dict[str, Any]],
+        rng: Any, *, events: list[dict[str, Any]], order: tuple[str, ...],
     ) -> list[dict[str, Any]]:
-        """把效果项施加到一个目标上，按声明顺序。
+        """把效果项施加到一个目标上，按 item 列表的顺序。
 
         应用点之一：先过 ``gate``（体型 / 豁免），再交给 ``render_effect``
-        渲染成既有事件。使用者：rider（P2a）与 `save_action` 的结果行（P3）。
-        这里要自己掷豁免，是因为 rider 的 DC 在声明里；法术的豁免在
+        渲染成既有事件。使用者：rider、武器精通、`save_action` 的结果行。
+        这里要自己掷豁免，是因为它们的 DC 在声明里；法术的豁免在
         `spell_resolution` 已经掷过（还带着掩蔽、Careful Spell、Evasion 这些
         改写），所以法术那一侧直接调 `render_effect`，不重复掷——两条入口、
         同一个渲染器，判断"豁免结果是什么"仍然各归其位。
+
+        ``order`` 由调用方给：这个应用点统一的是"先过 gate 再渲染"，**不是**
+        "大家都按同一顺序写事件"。rider 的 `source_actor_id` 在 `duration`
+        之前，武器精通在之后——两者都是既有事件的形状，合并任何一个都是
+        改写存档。
         """
 
         target_id = str(target["actor_id"])
@@ -1045,7 +1054,8 @@ class CombatHitResolutionMixin:
                     continue
             expires_after = self._expires_after(combat, item, target_id, attacker_id)
             applied.extend(render_effect(
-                item, source,
+                item,
+                source=EffectSource(source_rider=source, order=order),
                 target_id=target_id,
                 source_actor_id=attacker_id,
                 direction=self._push_direction(combat, target_id, attacker_id),
@@ -1168,7 +1178,10 @@ class CombatHitResolutionMixin:
             if pair is None:
                 continue
             events.extend(self._apply_effect_items(
-                instance, combat, attacker_id, target, [pair], rng, events=events,
+                instance, combat, attacker_id, target, [pair], rng,
+                # 精通的两个分支（save_condition / apply_condition）在接入前
+                # 都是 `duration` 在前，与 rider 相反。
+                events=events, order=ORDER_APPLICATION,
             ))
         return events
 

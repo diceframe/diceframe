@@ -21,8 +21,10 @@ from src.rulesets.dnd2024.combat.effect_items import (
     LIFETIME_INSTANT,
     LIFETIME_MAINTAINED,
     SPELL_CASTING_SECTIONS,
+    ORDER_RIDER,
+    ORDER_SPELL,
     SPELL_EFFECT_KEYS,
-    SpellSource,
+    EffectSource,
     duration_of,
     lifetime_of,
     normalize_effect_item,
@@ -143,7 +145,8 @@ def test_a_kind_less_item_declares_its_own_source() -> None:
 def test_condition_renders_the_same_event_the_old_path_emitted() -> None:
     events = render_effect(
         {"condition": {"code": "prone"}, "lifetime": {"duration": "target_turn_end"}},
-        "prone", target_id="goblin-1", source_actor_id="hero",
+        source=EffectSource(source_rider="prone", order=ORDER_RIDER),
+        target_id="goblin-1", source_actor_id="hero",
         expires_after=2,
     )
     assert events == [{
@@ -152,6 +155,25 @@ def test_condition_renders_the_same_event_the_old_path_emitted() -> None:
         "source_rider": "prone", "duration": "target_turn_end",
         "expires_after": 2,
     }]
+    # 键序也录下来：`source_actor_id` 在 `duration` 之前，这与法术侧相反，
+    # 是 rider 这一支的历史顺序。dict 相等看不出差别，所以单独断言一次。
+    assert list(events[0]) == [
+        "type", "target_id", "condition", "source_actor_id",
+        "source_rider", "duration", "expires_after",
+    ]
+
+
+def test_a_source_less_condition_omits_the_rider_key() -> None:
+    """武器精通与 save_action 结果行没有 rider 种类，事件里就没有这个键。"""
+
+    events = render_effect(
+        {"condition": {"code": "prone"}, "lifetime": {"duration": "until_stand"}},
+        source=EffectSource(order=ORDER_RIDER),
+        target_id="goblin-1", source_actor_id="hero",
+    )
+    assert list(events[0]) == [
+        "type", "target_id", "condition", "source_actor_id", "duration",
+    ]
 
 
 def test_push_renders_a_forced_position_change() -> None:
@@ -163,7 +185,7 @@ def test_push_renders_a_forced_position_change() -> None:
     """
 
     events = render_effect(
-        {"push": {"feet": 10}}, "push",
+        {"push": {"feet": 10}},
         target_id="goblin-1", source_actor_id="hero", direction=-1,
     )
     assert events == [{
@@ -177,7 +199,8 @@ def test_condition_meta_rides_on_the_event_but_cannot_overwrite_the_core() -> No
     events = render_effect(
         {"condition": {"code": "frightened", "escape_dc": 13,
                        "meta": {"condition": "forged", "turn_choice_limit": ["move"]}}},
-        "condition", target_id="goblin-1", source_actor_id="hero",
+        source=EffectSource(order=ORDER_RIDER),
+        target_id="goblin-1", source_actor_id="hero",
     )
     assert events[0]["escape_dc"] == 13
     assert events[0]["turn_choice_limit"] == ["move"]
@@ -189,7 +212,7 @@ def test_a_spell_condition_carries_the_casting_snapshot() -> None:
     """法术条件事件与迁移前逐字一致：来源法术、环阶、时长文本、重复豁免 DC。
 
     这五个值由施放当刻决定（环阶 / 超魔法 / 施法属性），目录数据里没有；
-    它们走 `SpellSource`，不走 item——否则 `hold_person` 的 3 轮要在两个
+    它们走 `EffectSource` 的施放字段，不走 item——否则 `hold_person` 的 3 轮要在两个
     地方各换算一次，而 Extended Spell 翻倍只知道其中一处。
     """
 
@@ -198,9 +221,9 @@ def test_a_spell_condition_carries_the_casting_snapshot() -> None:
          "lifetime": {"duration": "1_minute", "ends_on": ["save_success"]},
          "upkeep": {"concentration": True, "repeat_save": "wis"}},
         target_id="goblin-1", source_actor_id="hero",
-        spell_source=SpellSource(
+        source=EffectSource(
             ref="spell:hold_person", level=4, duration_text="1_minute",
-            save_dc=15, resist_types=("fire",),
+            save_dc=15, resist_types=("fire",), order=ORDER_SPELL,
         ),
     )
     assert events == [{
@@ -215,6 +238,13 @@ def test_a_spell_condition_carries_the_casting_snapshot() -> None:
         "resist_damage_types": ["fire"],
         "save_repeat": {"ability": "wis", "dc": 15},
     }]
+    # 施放侧的键序：`duration` 在 `source_actor_id` 之前，与 rider 相反；
+    # 三个可选键（ends_on / resist / save_repeat）夹在快照与末尾之间。
+    assert list(events[0]) == [
+        "type", "target_id", "condition", "duration", "source_actor_id",
+        "concentration_owner", "source_spell_ref", "source_spell_level",
+        "ends_on", "resist_damage_types", "save_repeat",
+    ]
 
 
 def test_remove_condition_only_removes_what_the_target_has() -> None:

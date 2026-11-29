@@ -451,27 +451,40 @@ kind 说明「用哪种方式结算」，两者分离。
 `push` 落地时双写 `feet` + `away_from` + `distance`（§5）：迁移前三处各写一半，
 reducer 两种都认，所以丢哪一半都不会立刻报错。
 
-**第 3 步（接线：职业特性）**
-1. 323 个 `parameters` 键的归属已完成（§4.5）：99 效应 / 68 来源 / 156 配置；
-2. 84 个载荷侧效应键（81 有执行方 + 3 未实现）归一到 v2，`CapabilityAction` 增加 `effects`；
-3. 特性侧产事件站点（约 24 处 / 7 个文件）改为读 `effects`，走第 2 步同一个应用点。
+**第 3 步（接线：职业特性）——进行中**
+
+1. ✅ 323 个 `parameters` 键的归属已完成（§4.5）：99 效应 / 68 来源 / 156 配置；
+2. ✅ **键序契约**（§7.1c）：`EffectSource.order` + `_ordered`。这是接线的前提——
+   把各发射点的不同顺序抹成一种，就是改写存档里的既有事件；
+3. ✅ 战斗包内三个特性发射点已接同一个渲染器：
+   `_self_invisible_events` / `_resistance_all_events` /
+   `_intimidating_presence_events`，事件逐字不变（§7.2 的基线用例证明）；
+4. ⏳ **Steady Aim 不接**：它在 `features/kinds.py`，import `combat.effect_items`
+   会让 features 依赖 combat（全仓无先例，只能靠函数内 import 绕环）。分层方向是
+   "features 声明、combat 实现"，所以它留在原处；键序已由基线用例锁住；
+5. ⏳ 其余发射点未接：`grep -rn '"condition.applied"' src/rulesets/dnd2024/`
+   可列出，逐个接、每接一个跑一次 §7.2 的基线。
+
+**不使用 `CapabilityAction.effects` 承载 v2 项。** 内容包里的 `effects` 已经是
+另一种东西（`op` 操作表，`bundle.py` 有闭集校验），同一个字段名叠第二套语义，
+只能靠启发式分辨，而 `heal` 恰好既是 action kind 又是内容 op 名。若将来确实要让
+数据驱动特性效应，字段名必须另起（如 `effect_items`），且不与内容校验共用。
 
 `grep 'effect.get("condition")'` 的 ratchet 在 `combat/` 仍有 3 处落点，都是
 **决定**不是**渲染**（`catalog.py` 判断"这条效果有没有条件"、`hit_resolution`
 判断"entry 带不带条件"、`spell_resolution` 判断条件是否落地 + 免疫），
 所以棘轮应该盯「`"condition.applied"` 字面量」，不是盯 `effect.get`。
 
-### 7.1 第 3 步开工前要先定的两件事
+### 7.1 第 3 步的三个决定
 
-**（a）来源上下文只能有一个**
+**（a）来源上下文只能有一个** —— ✅ 已落地
 
 法术侧第 2 步新增了 `SpellSource`。特性侧要传的是另一组（`feature_id` /
 `channel_effect` / `turns_remaining` / `save_repeat.dc`）。若再加一个
 `FeatureSource`，`render_effect` 会长出第三个 `*_source` 形参，下一个来源
 （怪物、长时效果）还会再加一个——那正是"每套方言一个形状"在函数签名上重演。
 
-做法：**合并成 `EffectSource`**，字段与 §4.6「来源声明（10）」那张表一一对应，
-空字段不落键。它是"这次落地以谁的名义"，不是载荷；载荷说"落什么"。
+做法：合并成 `EffectSource`，空字段不落键。它是"这次落地以谁的名义"，不是载荷。
 
 **（b）到期键的映射是一次性决定，不是逐处改名**
 
@@ -490,6 +503,62 @@ reducer 两种都认，所以丢哪一半都不会立刻报错。
 顺带把 11 个键归成三档（`duration_hours` / `duration_minutes` / `duration_rounds`
 三种写法其实是 `lifetime` 的三种单位），否则第 3 步会在每个 handler 里各判一次。
 
+**（c）键序是逐发射点的事实，不能统一** —— ✅ 已落地
+
+这是本文件初稿没写、实际动手时才撞上的：**不同发射点的事件字段顺序本来就不同。**
+
+| 发射点 | 顺序 |
+|---|---|
+| rider（`_apply_effect_items`） | `… condition, source_actor_id, source_rider, duration` |
+| 武器精通 / `save_action`（同一应用点） | `… condition, duration, source_actor_id` |
+| 法术（`spell_resolution`） | `… condition, duration, source_actor_id, concentration_owner, source_spell_ref, …` |
+| Nature's Veil | `… condition, duration, turns_remaining, source_actor_id, feature_id` |
+| Superior Defense | `… condition, duration, duration_minutes, …, resist_all_except, ends_on_incapacitated, source_actor_id, feature_id` |
+| Intimidating Presence | `… condition, duration, turns_remaining, source_actor_id, feature_id, channel_effect, save_repeat` |
+| Steady Aim（两条） | `… condition, duration[, source_actor_id]`（两条不一致） |
+
+`source_actor_id` 在 rider 里排在 `duration` **前**，在其余发射点排在**后**；
+Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义，但事件流是存档，
+顺序变了会让逐字比对与日志 diff 失效。
+
+做法：**顺序由发射点声明**，渲染器只照着排。
+
+- `EffectSource.order` 携带该发射点的键序；`_ordered` 按它重排；
+- `order` 之外的键一律 `CombatIntentError`（拼错键名或忘登记都会立刻失败，
+  而不是静默丢字段）；缺失的键合法（可选键本来就可能不出现）；
+- `meta` 的键是动态的（`turn_choice_limit` 之类），接在 `order` 之后，按书写顺序；
+- 六份顺序表集中在 `effect_items.py` 顶部（`ORDER_RIDER` / `ORDER_APPLICATION` /
+  `ORDER_SPELL` / `ORDER_NATURES_VEIL` / `ORDER_SUPERIOR_DEFENSE` /
+  `ORDER_INTIMIDATING_PRESENCE`），新增来源只加一行，不改渲染器；
+- **应用点本身不选顺序**：`_apply_effect_items` 收一个 `order` 参数，由调用方传。
+  它统一的是"先过 gate 再渲染"，不是"大家都按同一顺序写事件"。上一版让它自己
+  取 rider 的顺序，结果把武器精通的 `duration` / `source_actor_id` 写反了——
+  用例是 dict 相等，全绿，靠 §7.2 的基线才看见。
+
+### 7.2 键序怎么验证
+
+`assert events == [{...}]` **抓不到键序**——dict 相等不比顺序。本文件说"事件形状
+逐字不变"时，如果验证只用 dict 相等，这句话就没有被执行过。
+
+基线用例分两处，都断言 `list(event)`：
+
+| 文件 | 覆盖 |
+|---|---|
+| `tests/rulesets/test_dnd2024_effect_event_key_order.py` | Nature's Veil / Superior Defense / Intimidating Presence / Steady Aim / 武器精通两条（真实 handler，真引擎，6 条） |
+| `tests/rulesets/test_dnd2024_effect_items.py` | rider 带 `source_rider`、rider 无种类、法术五个快照（纯渲染层） |
+
+顺序规则：
+
+1. **先录基线，再改代码**。基线录的是接线**之前**的真实输出；改完必须原样通过，
+   不通过就是事件流被改写了，不是"测试过时了"。
+2. 新增发射点：先跑一次、把 `list(event)` 写进基线，再接渲染器。
+3. 顺序表与基线是两份独立记录（一份在 `effect_items.py`，一份在测试里），
+   两边都要改才算有意的形状变更。
+
+反例（本切片真实发生过）：把四类特性事件接到统一渲染器时，先放公共键再追加可选
+键，四处顺序全变了（`source_actor_id` 从第 6 位挪到第 4 位、`resist_all_except`
+从第 9 位挪到末尾），而全部用例仍绿——因为断言是 dict 相等。
+
 **第 4 步（维护者）**
 `upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
 标记转移。此前它们各写各的。
@@ -502,6 +571,8 @@ reducer 两种都认，所以丢哪一半都不会立刻报错。
 3. **无第二形状**：`grep 'effect.get("condition")'` 在 `combat/` 与 `features/`
    零命中（白名单除外），作为只减不增棘轮——第 2/3 步完成后才生效，形状步不强制。
 4. **未知键拒绝**：任何方言出现未登记键即失败，不允许默认丢弃。
+   渲染层同样如此：`_ordered` 拒绝不在该发射点 `order` 里的键。
+5. **键序**：接线前后 `list(event)` 一致（§7.2）。dict 相等不算证明。
 
 ## 9. 与 #905 的关系
 

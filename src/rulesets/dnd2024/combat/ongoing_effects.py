@@ -9,6 +9,13 @@ from ..character.derivation import proficiency_bonus
 from ..features.attack_declarations import SACRED_WEAPON, declaration_value
 from ..features.resources import long_effect_active, resource_state
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
+from .effect_items import (
+    ORDER_INTIMIDATING_PRESENCE,
+    ORDER_NATURES_VEIL,
+    ORDER_SUPERIOR_DEFENSE,
+    EffectSource,
+    render_effect,
+)
 from .primitives import (
     INTIMIDATING_PRESENCE_DURATION,
     PERSISTENT_RAGE_DURATION,
@@ -164,12 +171,16 @@ class CombatOngoingEffectsMixin:
             character, feature_id, "condition_turns", 2,
         ) or 2)
         actor_id = str(actor["actor_id"])
-        return [{
-            "type": "condition.applied", "target_id": actor_id,
-            "condition": condition, "duration": duration,
-            "turns_remaining": turns, "source_actor_id": actor_id,
-            "feature_id": feature_id,
-        }]
+        return render_effect(
+            {"condition": {"code": condition},
+             "lifetime": {"duration": duration}},
+            target_id=actor_id,
+            source_actor_id=actor_id,
+            source=EffectSource(
+                feature_id=feature_id, turns_remaining=turns,
+                order=ORDER_NATURES_VEIL,
+            ),
+        )
 
     def _resistance_all_events(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -197,21 +208,31 @@ class CombatOngoingEffectsMixin:
         ) or []
         now = self._logical_minutes(instance)
         actor_id = str(actor["actor_id"])
-        return [{
-            "type": "condition.applied", "target_id": actor_id,
-            "condition": SUPERIOR_DEFENSE_CONDITION,
-            "duration": SUPERIOR_DEFENSE_DURATION,
-            "duration_minutes": minutes, "duration_rounds": rounds,
-            "expires_at_minute": now + minutes,
-            "expires_at_round": int(combat.get("round", 1) or 1) + rounds,
-            "resist_all_except": [
-                str(kind) for kind in excepted if isinstance(kind, str) and kind
-            ],
-            "ends_on_incapacitated": bool(self.features.feature_value(
-                character, feature_id, "ends_on_incapacitated", False,
-            )),
-            "source_actor_id": actor_id, "feature_id": feature_id,
-        }]
+        # 两个时钟与排除式抗性都由来源算：战斗轮不推进世界时钟、休息不推进
+        # 轮数，哪一个先到就结束——这是战场事实，不是效应本体，所以走 extra。
+        return render_effect(
+            {"condition": {"code": SUPERIOR_DEFENSE_CONDITION},
+             "lifetime": {"duration": SUPERIOR_DEFENSE_DURATION}},
+            target_id=actor_id,
+            source_actor_id=actor_id,
+            source=EffectSource(
+                feature_id=feature_id,
+                order=ORDER_SUPERIOR_DEFENSE,
+                extra=(
+                    ("duration_minutes", minutes),
+                    ("duration_rounds", rounds),
+                    ("expires_at_minute", now + minutes),
+                    ("expires_at_round", int(combat.get("round", 1) or 1) + rounds),
+                    ("resist_all_except", [
+                        str(kind) for kind in excepted
+                        if isinstance(kind, str) and kind
+                    ]),
+                    ("ends_on_incapacitated", bool(self.features.feature_value(
+                        character, feature_id, "ends_on_incapacitated", False,
+                    ))),
+                ),
+            ),
+        )
 
     def _superior_defense_expiry_events(
         self, instance: Any, combat: dict[str, Any], round_number: int | None = None,
@@ -498,15 +519,22 @@ class CombatOngoingEffectsMixin:
                     "blocked_by_aura" if scope == "aura" else "blocked_by_feature"
                 ] = {key: value for key, value in blocker.items() if key != "scope"}
                 continue
-            events.append({
-                "type": "condition.applied", "target_id": target_id,
-                "condition": condition,
-                "duration": INTIMIDATING_PRESENCE_DURATION,
-                "turns_remaining": minutes * 10,
-                "source_actor_id": actor_id, "feature_id": feature_id,
-                "channel_effect": "intimidating_presence",
-                "save_repeat": {"ability": save_ability, "dc": dc},
-            })
+            # "每回合重掷"进 item 的 upkeep，DC 快照由来源给；两者齐了才落
+            # `save_repeat`。`channel_effect` 是这条通道的身份，不是载荷。
+            events.extend(render_effect(
+                {"condition": {"code": condition},
+                 "lifetime": {"duration": INTIMIDATING_PRESENCE_DURATION},
+                 "upkeep": {"repeat_save": save_ability}},
+                target_id=target_id,
+                source_actor_id=actor_id,
+                source=EffectSource(
+                    feature_id=feature_id,
+                    channel_effect="intimidating_presence",
+                    turns_remaining=minutes * 10,
+                    save_dc=dc,
+                    order=ORDER_INTIMIDATING_PRESENCE,
+                ),
+            ))
         return events
 
     def _validate_sacred_weapon(
