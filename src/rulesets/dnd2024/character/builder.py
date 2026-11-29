@@ -285,9 +285,25 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
         would fork that truth, so it never does.
         """
 
+        cantrips = int(definition.parameters.get("spell_grant_cantrips") or 0)
+        level_one = int(definition.parameters.get("spell_grant_level_1") or 0)
         spell_list = str(definition.parameters.get("spell_list") or "")
-        if not spell_list:
+        if not cantrips and not level_one:
             return []
+        # 以下三条都是"声明了要给法术，但给不出来"的形状。它们必须在这里
+        # 拒绝，而不是建出一张"什么也没得到"的卡——静默失效正是本片要消灭的。
+        if not spell_list:
+            raise ValueError(
+                f"{definition.id} declares spell slots but no spell_list"
+            )
+        listed = {
+            str(spec.get("id"))
+            for spec in (definition.legacy.get("choice_specs") or [])
+        }
+        if listed & {"cantrips", "level_1_spell"}:
+            raise ValueError(
+                f"{definition.id} must not name a spell_list and list spells too"
+            )
         # 法术不是一个 kind，而是 ``spell_catalog`` 里的数组；条目自带
         # ``class_refs``，这就是"列表"的唯一事实来源。
         catalog = self.bundle.get("spell_catalog", "srd_spells") or {}
@@ -296,6 +312,11 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             if isinstance(item, dict)
             and f"class:{spell_list}" in (item.get("class_refs") or [])
         ]
+        if not spells:
+            raise ValueError(
+                f"{definition.id} names a spell list the catalog does not have: "
+                f"{spell_list!r}"
+            )
         specs: list[dict[str, Any]] = []
         for spec_id, key, level in (
             ("cantrips", "spell_grant_cantrips", 0),

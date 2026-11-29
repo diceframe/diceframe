@@ -68,8 +68,8 @@ Magic Initiate 的答案落在 `spellcasting.magic_initiate`，一项一条：
 | `spell_list` | 选项来源：目录里 `class_refs` 含 `class:<list>` 的法术 | 必填 |
 | `spell_grant_cantrips` | 戏法数量 | 0 |
 | `spell_grant_level_1` | 1 环数量 | 0 |
-| `spell_grant_free_cast` | 每长休免费施放次数 | 0（不产生免费面） |
-| `spellcasting_ability_choice` | 施法属性候选 | `["int", "wis", "cha"]` |
+| `spell_grant_free_cast` | 每长休免费施放次数，**上限 1**（消费端是"一次免费"的布尔） | 0（不产生免费面） |
+| ~~`spellcasting_ability_choice`~~ | **不实现**：属性候选是规则集自己的数据（int/wis/cha 三个 id），留在 `choice_specs` 的 `spellcasting_ability` 槽里；把它做成参数会让 `games` 域看见 D&D 的属性表 | — |
 | `spell_grant_replacement` | `"level_up"` = 每次升级可替换一个戏法；空 = 不可替换 | 空 |
 
 所有键进 FD1 的参数注册表，**每个键必须有读者**（FD1 的门禁）。没有读者的键在加载期被拒。

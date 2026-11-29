@@ -1061,6 +1061,25 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
                     else str(ref)
                     for ref in (answers.get("cantrips") or [])
                 ]
+            # 只改 build 不够：施法面板与 `feat_spell_grants` 读的是
+            # ``spellcasting.magic_initiate``，不同步会让替换"看起来成功、
+            # 用起来无效"——旧的戏法还在，换上的不能施放。
+            entries = (
+                (character.get("spellcasting") or {}).get("magic_initiate") or []
+            )
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                if str(entry.get("feat_ref") or "") != str(replacement["feat_ref"]):
+                    continue
+                if replacement.get("field") == "level_1_spell":
+                    entry["level_1_spell_id"] = str(replacement["add"])
+                else:
+                    entry["cantrip_ids"] = [
+                        str(replacement["add"]) if str(ref) == str(replacement["drop"])
+                        else str(ref)
+                        for ref in (entry.get("cantrip_ids") or [])
+                    ]
         build["level"] = target_level
         build["class_levels"][0]["level"] = target_level
         character["abilities"] = deepcopy(preview["diff"]["abilities"])
