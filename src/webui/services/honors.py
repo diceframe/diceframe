@@ -45,6 +45,10 @@ _WALL_CACHE_TTL_SECONDS = 300.0
 _WALL_FETCH_MIN_SECONDS = 5.0
 # Cap on the remote wall response body accepted for parsing.
 _MAX_WALL_BODY_BYTES = 2 * 1024 * 1024
+# How much of the wall body to pull per read. ``StreamReader.read(n)`` returns as
+# soon as *some* bytes are available, so a single bounded read truncates any
+# body that arrives in more than one network segment; the body is iterated.
+_WALL_READ_CHUNK_BYTES = 64 * 1024
 _REMOTE_TIMEOUT_SECONDS = 5.0
 
 # Public Ed25519 key (32-byte raw key encoded as base64url without padding).
@@ -591,10 +595,12 @@ class HonorsService:
                 async with session.get(url, params=params) as response:
                     if response.status != 200:
                         raise RuntimeError(f"honors wall HTTP {response.status}")
-                    body = await response.content.read(_MAX_WALL_BODY_BYTES + 1)
-                    if len(body) > _MAX_WALL_BODY_BYTES:
-                        raise RuntimeError("honors wall payload exceeds size limit")
-                    raw = json.loads(body.decode("utf-8"))
+                    body = bytearray()
+                    async for chunk in response.content.iter_chunked(_WALL_READ_CHUNK_BYTES):
+                        body += chunk
+                        if len(body) > _MAX_WALL_BODY_BYTES:
+                            raise RuntimeError("honors wall payload exceeds size limit")
+                    raw = json.loads(bytes(body).decode("utf-8"))
         except Exception as exc:
             logger.info("Honors wall remote fetch unavailable (%s); falling back offline.", exc)
             return self._offline_wall_response(
@@ -616,7 +622,7 @@ class HonorsService:
 
         merged_catalog = _merge_catalog(builtin_badge_catalog(), raw.get("catalog"))
         revoked = [str(item) for item in raw.get("revoked", []) if isinstance(item, str)]
-        result = {
+        result: dict[str, Any] = {
             "ok": True,
             "source": "remote",
             "page": int(raw.get("page") or safe_page),

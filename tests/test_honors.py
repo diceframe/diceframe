@@ -457,8 +457,19 @@ async def test_honors_route_rejections_declare_codes_and_follow_request_language
 # ------------------------------------------------------------ remote wall payload
 
 
-def _serve_remote_wall(monkeypatch: pytest.MonkeyPatch, payload: object, *, status: int = 200) -> list[str]:
-    """Answer honors wall requests from ``payload``; no socket is ever opened."""
+def _serve_remote_wall(
+    monkeypatch: pytest.MonkeyPatch,
+    payload: object,
+    *,
+    status: int = 200,
+    chunk_size: int = 7,
+) -> list[str]:
+    """Answer honors wall requests from ``payload``; no socket is ever opened.
+
+    The body is delivered in small chunks, the way a real response arrives in
+    several network segments, so every wall test also exercises the chunked
+    read. (A single bounded ``read(n)`` returns only the first chunk.)
+    """
     urls: list[str] = []
     body = (
         payload
@@ -466,6 +477,8 @@ def _serve_remote_wall(monkeypatch: pytest.MonkeyPatch, payload: object, *, stat
         else json.dumps(payload, ensure_ascii=False).encode("utf-8")
     )
     response_status = status
+    served_chunks = max(1, (len(body) + chunk_size - 1) // chunk_size) if chunk_size > 0 else 1
+    piece = len(body) if chunk_size <= 0 else chunk_size
 
     class FakeResponse:
         status = response_status
@@ -479,7 +492,15 @@ def _serve_remote_wall(monkeypatch: pytest.MonkeyPatch, payload: object, *, stat
         class content:
             @staticmethod
             async def read(_limit: int = -1) -> bytes:
-                return body
+                # Mirrors aiohttp: only what is already buffered, i.e. one chunk.
+                return body[:piece]
+
+            @staticmethod
+            async def iter_chunked(_size: int):
+                for start in range(0, len(body), piece):
+                    yield body[start:start + piece]
+
+    assert served_chunks >= 1
 
     class FakeSession:
         def __init__(self, *, timeout):
@@ -581,6 +602,86 @@ async def test_wall_proxies_campaigns_in_a_sanitized_shape(tmp_path: Path, monke
     cached = await app[HONORS_SERVICE_KEY].fetch_wall()
     assert cached["campaigns"] == campaigns
     assert urls == ["https://honors.example/api/honors"]
+
+
+@pytest.mark.asyncio
+async def test_wall_body_is_read_across_network_segments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Regression: a bounded ``read(n)`` returned only the first buffered chunk,
+    so every real wall response (which arrives in several segments) failed to
+    parse and silently fell back offline."""
+    _private_key, pub_b64 = _generate_keypair()
+    # Served in 7-byte pieces: dozens of reads for this body.
+    _serve_remote_wall(
+        monkeypatch,
+        {
+            "total": 3,
+            "items": [{"holder_id": f"DF-{index:04d}", "display_name": "名字" * 12} for index in range(3)],
+        },
+    )
+    app = web.Application()
+    app[HONORS_SERVICE_KEY] = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="https://honors.example")
+    register_honors(app)
+
+    resp = await honors_routes.api_honors_wall(SimpleNamespace(app=app, query={}))
+    body = json.loads(resp.text)
+    assert body["source"] == "remote"
+    assert body["total"] == 3
+    assert [item["holder_id"] for item in body["items"]] == ["DF-0000", "DF-0001", "DF-0002"]
+    assert body["items"][2]["display_name"] == "名字" * 12
+
+
+@pytest.mark.asyncio
+async def test_wall_body_over_the_cap_falls_back_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _private_key, pub_b64 = _generate_keypair()
+    _serve_remote_wall(monkeypatch, {"total": 1, "items": [], "padding": "x" * 5000})
+    monkeypatch.setattr(honors_service, "_MAX_WALL_BODY_BYTES", 1024)
+    app = web.Application()
+    app[HONORS_SERVICE_KEY] = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="https://honors.example")
+    register_honors(app)
+
+    resp = await honors_routes.api_honors_wall(SimpleNamespace(app=app, query={}))
+    body = json.loads(resp.text)
+    assert resp.status == 200
+    assert body["source"] == "offline"
+    assert body["reason"] == "remote_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_honors_owner_identity_survives_previewing_a_seat(tmp_path: Path):
+    """The plaque belongs to the owner, not to the seat the host is previewing."""
+    private_key, pub_b64 = _generate_keypair()
+    app = web.Application()
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="")
+    app[HONORS_SERVICE_KEY] = service
+    register_honors(app)
+
+    token = sign_honors_token(
+        {"id": "DF-0130", "name": "Host", "badges": ["pioneer"], "iat": 1764300000},
+        private_key,
+    )
+    # Activated before owner attribution existed: no owner_uid is recorded.
+    service.activate_token(token)
+
+    # The access middleware acts as the previewed seat in ``user_id`` and keeps
+    # the owner's own uid in ``viewer_user_id`` / ``session_user_id``.
+    previewing = {
+        "owner_authenticated": True,
+        "user_id": "P2",
+        "viewer_user_id": "GM-1",
+        "session_user_id": "GM-1",
+    }
+    await honors_routes.api_honors_get(_FakeRequest(app, state=dict(previewing)))
+    assert service.get_display_state()["active"]["owner_uid"] == "GM-1"
+
+    other = sign_honors_token(
+        {"id": "DF-0131", "name": "Second", "badges": ["pioneer"], "iat": 1764300100},
+        private_key,
+    )
+    activated = await honors_routes.api_honors_activate(
+        _FakeRequest(app, body={"token": other}, state=dict(previewing))
+    )
+    assert activated.status == 200
+    assert service.get_state()["active"]["owner_uid"] == "GM-1"
 
 
 @pytest.mark.asyncio

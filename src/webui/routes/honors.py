@@ -43,13 +43,29 @@ def _credential_error(exc: HonorsTokenError) -> dict[str, Any]:
     return error_payload(f"{_CREDENTIAL_MESSAGES}.{exc.code}")
 
 
+def _owner_uid(request: web.Request) -> str:
+    """The owner's own seat identity, for attributing the plaque.
+
+    When the host acts as a player (``?user=`` or a seat token), the access
+    middleware replaces ``user_id`` with that seat; the owner's own uid then
+    lives in ``viewer_user_id`` / ``session_user_id``. The plaque belongs to
+    whoever activated it on this installation, so it must never be recorded
+    under the seat the host happens to be previewing.
+    """
+    for key in ("viewer_user_id", "session_user_id", "user_id"):
+        value = str(request.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
 async def api_honors_get(request: web.Request) -> web.Response:
     service = _get_service(request)
     if require_content_owner(request) is None:
         # Owners (and the open local-server mode) read the full credential; a
         # legacy store is backfilled with the visiting owner's seat identity.
         if request.get("owner_authenticated"):
-            service.ensure_owner_uid(str(request.get("user_id") or ""))
+            service.ensure_owner_uid(_owner_uid(request))
         return web.json_response(service.get_state())
     # Seated players keep the play-view badge working through the token-free
     # projection; fully anonymous callers never reach the handler when the
@@ -65,7 +81,7 @@ async def api_honors_activate(request: web.Request) -> web.Response:
         body = await _json_object(request)
         state = _get_service(request).activate_token(
             str(body.get("token") or ""),
-            owner_uid=str(request.get("user_id") or ""),
+            owner_uid=_owner_uid(request),
         )
     except _BodyRejected as exc:
         return web.json_response(exc.payload, status=400)
