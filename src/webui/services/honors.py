@@ -264,6 +264,13 @@ def builtin_badge_catalog() -> list[dict[str, Any]]:
             theme="jade",
         ),
         _builtin_badge(
+            "bug_hunter",
+            category="community",
+            shape="hexagon",
+            wall_mode="listed",
+            theme="verdigris",
+        ),
+        _builtin_badge(
             "voyage_mark",
             category="milestone",
             shape="compass",

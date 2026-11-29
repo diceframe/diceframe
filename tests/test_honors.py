@@ -224,6 +224,7 @@ def test_builtin_badge_catalog_text_is_declared_in_both_catalogs():
         "world_weaver",
         "chronicler",
         "arcane_forger",
+        "bug_hunter",
         "voyage_mark",
         "core_dev",
         "lantern_keeper",
