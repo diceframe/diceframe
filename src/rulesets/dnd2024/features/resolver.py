@@ -15,6 +15,7 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 from src.rulesets.bundle import LoadedRulesetBundle
+from .declarations import find_effect_items
 from .grants import check_modifiers, fixed_sources, saving_throw_sources
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.progression.catalog import (
@@ -466,11 +467,8 @@ class Dnd2024ClassFeatureResolver:
         return self._value(definition, character, key, default)
 
     def feature_effect_items(
-        self,
-        character: Mapping[str, Any] | None,
-        feature_id: str,
-        *,
-        owner: str | None = None,
+        self, character: Mapping[str, Any] | None, feature_id: str,
+        *, owner: str | None = None,
     ) -> tuple[dict[str, Any], ...]:
         """What this owned feature lands on a target, as v2 items.
 
@@ -480,15 +478,7 @@ class Dnd2024ClassFeatureResolver:
         back into keys would rebuild the dialect this refactor removes.
         """
 
-        wanted = str(feature_id)
-        wanted_owner = str(owner) if owner is not None else None
-        for definition in self.features_for(character):
-            if definition.id != wanted:
-                continue
-            if wanted_owner is not None and definition.owner != wanted_owner:
-                continue
-            return definition.effect_items
-        return ()
+        return find_effect_items(self.features_for(character), feature_id, owner)
 
     def saving_throw_proficiency_all(
         self, character: Mapping[str, Any] | None,

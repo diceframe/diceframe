@@ -21,6 +21,8 @@ from typing import Any, Mapping
 
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
+from src.rulesets.dnd2024.features.declarations import parse_effect_items
+from src.rulesets.dnd2024.features.errors import ClassFeatureError
 
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
@@ -88,8 +90,6 @@ TARGET_KINDS = frozenset({
 })
 
 
-class ClassFeatureError(ValueError):
-    """Raised when a class feature catalog cannot be used authoritatively."""
 
 
 def _require_id(value: Any, field_name: str) -> str:
@@ -368,30 +368,6 @@ INVOCATION_EFFECT_KEYS = (
 #: Bindings an option may declare; anything else means the pick stores an
 #: object no validation knows how to check.
 INVOCATION_BINDINGS = frozenset({"known_cantrip", "origin_feat"})
-
-
-def _parse_effect_items(feature_id: str, raw: Any) -> tuple[dict[str, Any], ...]:
-    """A feature's declared effects, structurally checked here.
-
-    Only "is an array of objects" is enforced at this layer; the closed field
-    sets live in `combat.effect_items` and are validated at load time by the
-    runtime.  Splitting it this way keeps `features` free of a `combat`
-    dependency — the alternative (a function-local import) hides a cycle
-    rather than removing it.
-    """
-
-    if raw is None:
-        return ()
-    if not isinstance(raw, list):
-        raise ClassFeatureError(f"{feature_id}.effect_items must be an array")
-    parsed: list[dict[str, Any]] = []
-    for index, entry in enumerate(raw):
-        if not isinstance(entry, dict):
-            raise ClassFeatureError(
-                f"{feature_id}.effect_items[{index}] must be an object"
-            )
-        parsed.append(entry)
-    return tuple(parsed)
 
 
 def _parse_check_modifiers(feature_id: str, raw: Any) -> tuple[dict[str, Any], ...]:
@@ -1218,7 +1194,7 @@ class Dnd2024ClassFeatureCatalog:
             check_modifiers=_parse_check_modifiers(
                 feature_id, raw.get("check_modifiers"),
             ),
-            effect_items=_parse_effect_items(feature_id, raw.get("effect_items")),
+            effect_items=parse_effect_items(feature_id, raw.get("effect_items")),
         )
 
     @classmethod
