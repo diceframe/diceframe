@@ -470,6 +470,24 @@ type ToolEvent = { event: string; payload: Record<string, unknown> }
 function messageActions(message: { events?: ToolEvent[] }): ToolEvent[] {
   return (message.events || []).filter(event => event.event === 'tool_result')
 }
+const FOLD_AFTER = 4
+const expandedActions = ref<Record<number, boolean>>({})
+function folded(message: { events?: ToolEvent[] }): boolean {
+  return messageActions(message).length >= FOLD_AFTER
+}
+function actionSummary(message: { events?: ToolEvent[] }): string {
+  const events = messageActions(message)
+  const tool = (event: ToolEvent) => String(event.payload.tool || '')
+  const reads = events.filter(event => /read|inspect|search|compile/.test(tool(event))).length
+  const writes = events.filter(event => /patch|create|update|save|install/.test(tool(event))).length
+  const other = events.length - reads - writes
+  const zh = locale.value === 'zh-CN'
+  const parts: string[] = []
+  if (reads) parts.push(zh ? `读取 ${reads} 次` : `${reads} reads`)
+  if (writes) parts.push(zh ? `写入 ${writes} 次` : `${writes} writes`)
+  if (other) parts.push(zh ? `其它 ${other} 项` : `${other} other`)
+  return parts.join(' · ')
+}
 function actionNavigation(event: ToolEvent): { route: string; query?: Record<string, string> } | null {
   const result = event.payload.result as Record<string, unknown> | undefined
   const raw = (result && typeof result === 'object' ? result.navigation : null) as Record<string, unknown> | null
@@ -784,6 +802,15 @@ function toggleTaskWorkspace() {
             </details>
 
             <ul v-if="messageActions(message).length" class="assistant-actions" data-testid="assistant-actions">
+              <li v-if="folded(message)" class="assistant-actions-fold">
+                <button type="button" :aria-expanded="Boolean(expandedActions[index])" @click="expandedActions[index] = !expandedActions[index]">
+                  <span class="assistant-actions-fold-summary">{{ actionSummary(message) }}</span>
+                  <span class="assistant-actions-fold-toggle">
+                    {{ expandedActions[index] ? (locale === 'zh-CN' ? '收起' : 'Hide') : (locale === 'zh-CN' ? '展开' : 'Show') }}
+                  </span>
+                </button>
+              </li>
+              <template v-if="!folded(message) || expandedActions[index]">
               <li
                 v-for="(event, actionIndex) in messageActions(message)"
                 :key="actionIndex"
@@ -823,6 +850,7 @@ function toggleTaskWorkspace() {
                   <pre>{{ eventResult(event.payload.result, true) }}</pre>
                 </details>
               </li>
+              </template>
             </ul>
 
             <div v-if="message.error || message.stopped" class="assistant-inline-state">
@@ -1483,6 +1511,10 @@ function toggleTaskWorkspace() {
 .assistant-navigation:disabled { opacity: 0.6; cursor: default; }
 
 .assistant-actions { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.assistant-actions-fold { width: fit-content; }
+.assistant-actions-fold button { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px dashed var(--df-border-soft); border-radius: 999px; background: var(--df-surface-2); color: var(--df-text-muted); font: 12px/1.4 inherit; cursor: pointer; }
+.assistant-actions-fold button:hover { color: var(--df-text); border-color: var(--df-interactive); }
+.assistant-actions-fold-toggle { color: var(--df-interactive-strong); font-weight: 600; }
 .assistant-action {
   display: flex;
   flex-wrap: wrap;

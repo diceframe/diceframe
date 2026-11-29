@@ -11,7 +11,7 @@ const props = defineProps<{
   files: Record<string, string>
   revision: number
   busy?: boolean
-  diff?: ManuscriptDiff | null
+  diffs?: Record<string, ManuscriptDiff>
   undoTo?: number | null
 }>()
 const emit = defineEmits<{
@@ -35,8 +35,14 @@ watch(paths, next => {
 
 watch(selectedPath, () => { editing.value = false })
 
-watch(() => props.diff, diff => {
-  if (diff && paths.value.includes(diff.path)) selectedPath.value = diff.path
+const diffEntries = computed(() => Object.values(props.diffs || {})
+  .sort((a, b) => a.path.localeCompare(b.path)))
+const activeDiff = computed(() => (props.diffs || {})[selectedPath.value] || null)
+
+watch(diffEntries, entries => {
+  if (entries.length && !entries.some(entry => entry.path === selectedPath.value)) {
+    selectedPath.value = entries[0].path
+  }
 })
 
 const groups = computed(() => {
@@ -58,9 +64,7 @@ const sections = computed(() => parseSections(selectedText.value).map(section =>
   ...section,
   body: selectedText.value.split('\n').slice(section.start + (section.level ? 1 : 0), section.end + 1).join('\n').trim(),
 })))
-const changedLines = computed(() => (props.diff && props.diff.path === selectedPath.value
-  ? changedHunks(props.diff.lines)
-  : []))
+const changedLines = computed(() => (activeDiff.value ? changedHunks(activeDiff.value.lines) : []))
 
 function select(path: string) {
   selectedPath.value = path
@@ -107,8 +111,8 @@ function remove(path: string) {
       <header class="ms-reader-header">
         <code>{{ selectedPath || '—' }}</code>
         <span class="muted">{{ selectedText.length }} {{ zh ? '字' : 'chars' }}</span>
-        <span v-if="diff && diff.path === selectedPath" class="ms-diff-badge">
-          +{{ diff.added }} −{{ diff.removed }}
+        <span v-if="activeDiff" class="ms-diff-badge">
+          +{{ activeDiff.added }} −{{ activeDiff.removed }}
         </span>
         <button v-if="typeof undoTo === 'number' && !editing" type="button" class="ms-action undo"
           :title="zh ? `回到 r${undoTo}` : `Back to r${undoTo}`" :disabled="busy" @click="emit('undo')">
@@ -123,10 +127,22 @@ function remove(path: string) {
         </template>
       </header>
 
-      <div v-if="diff && diff.path === selectedPath" class="ms-diff">
+      <div v-if="diffEntries.length" class="ms-changes">
+        <span class="ms-changes-title">{{ zh ? '本轮改动' : 'This run' }}</span>
+        <button v-for="entry in diffEntries" :key="entry.path" type="button"
+          :class="['ms-change', { active: entry.path === selectedPath }]" :title="entry.path"
+          @click="select(entry.path)">
+          {{ manuscriptTitle(entry.path) }}
+          <em>+{{ entry.added }} −{{ entry.removed }}</em>
+        </button>
+        <button type="button" class="ms-change-dismiss" @click="emit('dismissDiff')">
+          {{ zh ? '知道了' : 'Dismiss' }}
+        </button>
+      </div>
+
+      <div v-if="activeDiff" class="ms-diff">
         <div class="ms-diff-title">
           <span>{{ zh ? '本轮改动' : 'Changes this run' }}</span>
-          <button type="button" @click="emit('dismissDiff')">{{ zh ? '知道了' : 'Dismiss' }}</button>
         </div>
         <div class="ms-diff-lines">
           <div v-for="(line, index) in changedLines" :key="index" class="ms-diff-line" :class="`kind-${line.kind}`">
@@ -197,6 +213,13 @@ function remove(path: string) {
 .ms-action.undo { border-color: color-mix(in srgb, var(--df-danger, #e57373) 40%, var(--df-border-soft)); color: var(--df-danger-strong, #c94b55); }
 .ms-action.undo:hover { background: color-mix(in srgb, var(--df-danger, #e57373) 10%, transparent); }
 .ms-diff-badge { padding: .1rem .4rem; border-radius: 999px; background: color-mix(in srgb, var(--df-interactive) 14%, var(--df-surface-2)); color: var(--df-text); font-size: .72rem; font-variant-numeric: tabular-nums; }
+
+.ms-changes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .4rem .9rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
+.ms-changes-title { font-size: .72rem; color: var(--df-text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.ms-change { display: inline-flex; align-items: baseline; gap: .35rem; padding: .15rem .5rem; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text-muted); font: .74rem/1.4 inherit; cursor: pointer; }
+.ms-change:hover, .ms-change.active { border-color: var(--df-interactive); color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-2)); }
+.ms-change em { font-style: normal; font-variant-numeric: tabular-nums; color: var(--df-interactive-strong); }
+.ms-change-dismiss { margin-left: auto; border: 0; background: transparent; color: var(--df-interactive-strong); font: .74rem/1 inherit; cursor: pointer; }
 
 .ms-diff { flex: 0 0 auto; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
 .ms-diff-title { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: .35rem .9rem; background: var(--df-surface-1); border-bottom: 1px solid var(--df-border-soft); font-size: .76rem; color: var(--df-text-muted); }

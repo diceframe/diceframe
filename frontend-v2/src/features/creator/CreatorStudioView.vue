@@ -43,7 +43,7 @@ const projectKind = computed<string>(() => {
 
 const hasManuscript = computed(() =>
   Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
-const manuscriptDiff = ref<ManuscriptDiff | null>(null)
+const manuscriptDiff = ref<Record<string, ManuscriptDiff>>({})
 
 const contentOverview = computed(() => {
   if (!project.value?.files) return null
@@ -178,7 +178,7 @@ async function saveManuscript(path: string, content: string) {
       files: { [path]: content },
     })
     project.value = r.project
-    manuscriptDiff.value = null
+    manuscriptDiff.value = {}
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -192,7 +192,7 @@ async function deleteManuscript(path: string) {
       remove: [path],
     })
     project.value = r.project
-    manuscriptDiff.value = null
+    manuscriptDiff.value = {}
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -211,7 +211,7 @@ async function undoManuscriptRun() {
   try {
     const r = await creatorApi.undo(project.value.id, project.value.revision, target)
     project.value = r.project
-    manuscriptDiff.value = null
+    manuscriptDiff.value = {}
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -222,15 +222,16 @@ async function reloadProject(changedPaths: string[] = []) {
   try {
     const r = await creatorApi.read(project.value.id)
     project.value = r.project
-    const changed = changedPaths.find(path => path.startsWith('manuscript/')
-      && r.project.files[path] !== undefined
-      && previous[path] !== r.project.files[path])
-    if (changed) {
-      const lines = diffLines(previous[changed] ?? '', r.project.files[changed])
-      manuscriptDiff.value = { path: changed, lines, ...summarize(lines) }
-    } else {
-      manuscriptDiff.value = null
+    const diffs: Record<string, ManuscriptDiff> = {}
+    for (const path of changedPaths) {
+      if (!path.startsWith('manuscript/')) continue
+      const after = r.project.files[path]
+      if (after === undefined || after === previous[path]) continue
+      const lines = diffLines(previous[path] ?? '', after)
+      diffs[path] = { path, lines, ...summarize(lines) }
     }
+    manuscriptDiff.value = diffs
+    const changed = Object.keys(diffs)[0]
     const nextFile = changedPaths.find(p => r.project.files[p]) || (selectedFile.value && r.project.files[selectedFile.value] ? selectedFile.value : Object.keys(r.project.files).sort()[0] || '')
     if (nextFile) { selectedFile.value = nextFile; selectedContent.value = r.project.files[nextFile] || '' }
   } catch { /* keep state */ }
@@ -370,12 +371,12 @@ watch(projectId, load)
         :files="project.files"
         :revision="project.revision"
         :busy="projectAction === 'save'"
-        :diff="manuscriptDiff"
+        :diffs="manuscriptDiff"
         :undo-to="manuscriptUndoTo"
         @save="saveManuscript"
         @delete="deleteManuscript"
         @undo="undoManuscriptRun"
-        @dismiss-diff="manuscriptDiff = null"
+        @dismiss-diff="manuscriptDiff = {}"
       />
 
       <!-- Files panel (edit mode only) -->

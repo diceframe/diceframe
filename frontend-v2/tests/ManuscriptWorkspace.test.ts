@@ -99,11 +99,28 @@ describe('ManuscriptWorkspace', () => {
     const lines = diffLines(before, after)
     const wrapper = mount(ManuscriptWorkspace, {
       props: { files: { 'manuscript/01-harbor.md': after }, revision: 4,
-        diff: { path: 'manuscript/01-harbor.md', lines, ...summarize(lines) } },
+        diffs: { 'manuscript/01-harbor.md': { path: 'manuscript/01-harbor.md', lines, ...summarize(lines) } } },
       global: { plugins: [i18n] },
     })
     expect(wrapper.text()).toContain('新句子')
     expect(wrapper.text()).toContain('旧句子')
+  })
+
+  it('lists every changed file and switches the diff on click', async () => {
+    const filesMap = { 'manuscript/01-a.md': '甲\n新甲\n', 'manuscript/02-b.md': '乙\n新乙\n' }
+    const first = diffLines('甲\n旧甲\n', filesMap['manuscript/01-a.md'])
+    const second = diffLines('乙\n旧乙\n', filesMap['manuscript/02-b.md'])
+    const wrapper = mount(ManuscriptWorkspace, {
+      props: { files: filesMap, revision: 4, diffs: {
+        'manuscript/01-a.md': { path: 'manuscript/01-a.md', lines: first, ...summarize(first) },
+        'manuscript/02-b.md': { path: 'manuscript/02-b.md', lines: second, ...summarize(second) },
+      } },
+      global: { plugins: [i18n] },
+    })
+    const changes = wrapper.findAll('.ms-change')
+    expect(changes).toHaveLength(2)
+    await changes[1]!.trigger('click')
+    expect(wrapper.text()).toContain('旧乙')
   })
 
   it('offers undo for the latest run and emits it', async () => {
