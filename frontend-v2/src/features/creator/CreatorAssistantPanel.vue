@@ -239,6 +239,9 @@ const workspaceIsCollapsed = computed(() => workspaceForcedOpen.value ? false : 
 const workspaceId = useId()
 const locationHash = ref(typeof window === 'undefined' ? '' : window.location.hash)
 const agentContext = computed(() => {
+  // Creator work is scoped to the open project: one task grant then covers
+  // every manuscript edit in the project instead of a per-scene approval.
+  if (props.projectId) return { project_id: props.projectId }
   const query = locationHash.value.split('?')[1]?.split('#')[0]
   if (!query) return {}
   const params = new URLSearchParams(query)

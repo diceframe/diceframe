@@ -11,10 +11,11 @@ import pytest
 from src.adventures.bundle import AdventureBundleLoader
 from src.creator.manuscript import compile_project, directory_id_for, manuscript_paths
 from src.creator.projects import CreatorProjectStore
+from src.plugin_host.manifest_validation import validate_adventure_packages
 
 PLUGIN = json.dumps({
     'schema_version': 1, 'id': 'night-fog', 'name': '夜雾之城', 'version': '2.3.0',
-    'plugin_type': 'content', 'content_profile': 'adventure',
+    'plugin_type': 'content-pack', 'content_profile': 'adventure',
 })
 
 STORY = """# 夜雾之城
@@ -44,7 +45,11 @@ def test_ascii_manuscript_compiles_to_the_pack_layout():
         'adventures/01-harbor/adventure.json',
         'adventures/01-harbor/locales/zh-CN/adventure.json',
         'adventures/01-harbor/manifest.json',
+        'plugin.json',
     ]
+    packaged = json.loads(result.files['plugin.json'])
+    assert packaged['adventure_packages'] == ['adventures/01-harbor']
+    assert packaged['id'] == 'night-fog' and packaged['name'] == '夜雾之城'
     graph = json.loads(result.compiled['adventures/01-harbor/adventure.json'])
     assert graph['id'] == '01-harbor' and graph['source_ref'] == 'plugin:night-fog'
     assert graph['name'] == '夜雾之城'
@@ -93,7 +98,8 @@ def test_compile_is_deterministic_and_replaces_stale_artifacts():
     first, second = compile_project(files), compile_project(files)
     assert first.compiled == second.compiled
     assert 'adventures/stale/adventure.json' not in first.files
-    assert first.files['plugin.json'] == PLUGIN
+    assert json.loads(first.files['plugin.json'])['adventure_packages'] == ['adventures/01-harbor']
+    assert files['plugin.json'] == PLUGIN  # the stored source is never rewritten
     assert first.files['manuscript/01-harbor.md'] == STORY
 
 
@@ -104,6 +110,8 @@ def test_compiled_output_loads_through_the_adventure_bundle_loader(tmp_path: Pat
         target = tmp_path / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(payload, encoding='utf-8')
+    declared = validate_adventure_packages(json.loads(result.files['plugin.json']), tmp_path)
+    assert declared is not None and declared[1] == ('01-harbor',)
     loaded = AdventureBundleLoader(tmp_path / 'adventures').load('01-harbor')
     adventure = loaded.adventure
     assert adventure['id'] == '01-harbor'

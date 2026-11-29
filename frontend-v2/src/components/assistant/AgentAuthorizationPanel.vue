@@ -32,7 +32,7 @@ const capabilityHasMore = ref(false)
 const capabilityDiscoveryHint = ref('')
 const capabilityRevision = ref('')
 let capabilityRequestId = 0
-const resourceKeys = ['game_key', 'world_id', 'book_id', 'card_id'] as const
+const resourceKeys = ['game_key', 'world_id', 'book_id', 'card_id', 'project_id'] as const
 const currentScope = computed<Record<string, string>>(() => {
   const normalized: Record<string, string> = {}
   for (const key of resourceKeys) {
@@ -45,7 +45,7 @@ const currentScope = computed<Record<string, string>>(() => {
 })
 const hasValidCurrentScope = computed(() => Object.keys(currentScope.value).length > 0)
 const stepOptions = [8, 16, 32, 48, 64].map(value => ({ label: String(value), value }))
-const fallbackDomains = ['application', 'lorebook', 'worlds', 'games', 'adventures', 'recovery', 'ruleset', 'settings', 'plugins']
+const fallbackDomains = ['creator', 'application', 'lorebook', 'worlds', 'games', 'adventures', 'recovery', 'ruleset', 'settings', 'plugins']
 const domainOptions = computed(() => [{ label: 'All', value: '' }, ...(capabilityDomains.value
   ? capabilityDomains.value.map(item => ({ label: item.domain, value: item.domain }))
   : fallbackDomains.map(value => ({ label: value, value })))])

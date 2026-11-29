@@ -119,6 +119,11 @@ def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> Compi
     if errors:
         return CompileResult(ok=False, errors=errors, warnings=warnings, directories=directories)
 
+    if compiled and isinstance(files.get('plugin.json'), str):
+        declared = _declare_packages(files['plugin.json'], sorted(set(directories.values())))
+        if declared is not None:
+            compiled['plugin.json'] = declared
+
     merged = {path: value for path, value in files.items()
               if not path.startswith(ADVENTURE_ROOT)}
     merged.update(compiled)
@@ -142,6 +147,23 @@ def _plugin_metadata(files: Mapping[str, str]) -> dict:
     except json.JSONDecodeError:
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def _declare_packages(raw: str, directories: list[str]) -> str | None:
+    """Declare compiled adventure directories in the package manifest.
+
+    Installers load declared-only packages; without this field the compiled
+    pack validates but its adventure never loads. Returns None for an
+    unreadable manifest so the normal validator reports the real error.
+    """
+    try:
+        manifest = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    manifest['adventure_packages'] = [f'{ADVENTURE_ROOT}{directory}' for directory in directories]
+    return _dump(manifest)
 
 
 def _retarget(files: Mapping[str, dict], directory: str, source_ref: str,

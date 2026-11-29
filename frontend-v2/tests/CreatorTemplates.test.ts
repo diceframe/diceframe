@@ -29,6 +29,21 @@ describe('Creator workspace templates', () => {
     expect(typeof overlay.fields.name).toBe('string')
   })
 
+  it('creates a prose-first manuscript project that compiles at build time', () => {
+    const files = templateSource('manuscript', '夜雾之城')
+    const manifest = JSON.parse(files['plugin.json'])
+    expect(manifest.plugin_type).toBe('content-pack')
+    expect(manifest.content_profile).toBe('adventure-module')
+    // 冒险包目录由编译生成，模板不能预先声明。
+    expect(manifest.adventure_packages).toBeUndefined()
+    const manuscript = files['manuscript/01-opening.md']
+    expect(manuscript).toContain('# 夜雾之城')
+    expect(manuscript).toContain('## 第一幕')
+    expect(manuscript).toContain('### 场景 1')
+    expect(files['README.md']).toContain('manuscript/')
+    expect(Object.keys(files).some(path => path.startsWith('adventures/'))).toBe(false)
+  })
+
   it('creates an installable rules content contribution', () => {
     const files = templateSource('rule', 'Starter Rules')
     const manifest = JSON.parse(files['plugin.json'])

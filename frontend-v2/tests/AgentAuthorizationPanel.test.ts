@@ -60,6 +60,16 @@ describe('AgentAuthorizationPanel', () => {
     expect(wrapper.text()).toContain(message)
   })
 
+  it('treats an open Creator project as a valid task scope', async () => {
+    const authorize = vi.fn()
+    const wrapper = mount(AgentAuthorizationPanel, {
+      props: { locale: 'en', context: { project_id: 'project-harbor' }, onAuthorize: authorize },
+    })
+    await wrapper.get('[data-testid="agent-authorization"] > button').trigger('click')
+    await wrapper.findAll('.agent-authorization-actions button').find(button => button.text() === 'Take over this task')!.trigger('click')
+    expect(authorize).toHaveBeenCalledWith('task', { project_id: 'project-harbor' }, undefined, 32)
+  })
+
   it('trims valid resource IDs and drops unknown context fields', async () => {
     const authorize = vi.fn()
     const wrapper = mount(AgentAuthorizationPanel, {
