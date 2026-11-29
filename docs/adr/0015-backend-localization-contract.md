@@ -116,7 +116,7 @@
   仍然成立（`tests/test_player_control_authority.py` 保护它）：出口会为它补 `error_code`，
   抛出点不声明。§4 不覆盖别的模块显式写下的响应契约，要改由该 owner 决定。
 - 前端 `apiErrors.<code>` 保持社区语言的唯一出口；未登记的 code 回退后端原文。
-- 迁移用 ratchet：`scripts/audit_error_codes.py` 按文件记录「载荷有 `error` 但没有 `error_code`」的处数（`scripts/error_code_baseline.json`），只允许减少。口径包含 `t()` 文本、裸字面量与只写 `code` 三种：前两种出口按冻结表仍可能补码，第三种由出口提升，但三者都还没按新契约在抛出点声明。当前基线 **511 处 / 89 个文件**（已迁移 581 处）。
+- 迁移用 ratchet：`scripts/audit_error_codes.py` 按文件记录「载荷有 `error` 但没有 `error_code`」的处数（`scripts/error_code_baseline.json`），只允许减少。口径包含 `t()` 文本、裸字面量与只写 `code` 三种：前两种出口按冻结表仍可能补码，第三种由出口提升，但三者都还没按新契约在抛出点声明。当前基线 **423 处 / 75 个文件**（已迁移 669 处）。
 - 剩余主要是动态消息（`str(exc)`：code 得来自异常类型，属于逐模块判断）、没有目录键也没有存量 code 的英文文案（需要新起 code 并补 `apiErrors`），以及带额外字段的载荷（批量报告、逐条目结果）。
 
 ### 5. verdict 词表统一（第一项落地，取代 display-as-identity）
