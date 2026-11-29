@@ -9,6 +9,7 @@ from src.engine.dice_rng import parse_dice_expression, roll
 from src.engine.modules import checks, progression_state, session_stats
 from src.engine.visibility_rules import manual_roll_visible_to
 from src.localization.messages import t
+from src.webui.errors import error_payload
 
 # 防止自由掷骰无限堆积导致存档膨胀；超限时仅裁剪最旧的已完成 quick 自由掷骰。
 MAX_QUICK_ROLLS_PER_INSTANCE = 200
@@ -197,7 +198,7 @@ class ManualRollService:
         """Any table member (player or GM) performs an immediate one-step free roll."""
         inst = self._inst(key)
         if not inst:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return {"ok": False, "error": t("webui.services.manual_rolls.game_not_found"), "error_code": "game_not_found"}
         actor_uid = str(uid or "").strip()
         is_member = bool(actor_uid) and (actor_uid == getattr(inst, "gm_uid", None) or actor_uid in inst.players)
         if not is_member:
@@ -206,13 +207,19 @@ class ManualRollService:
             return {"ok": False, "error": t("webui.services.manual_rolls.run_changed"), "error_code": "manual_rolls_run_changed"}
         try:
             formula = parse_dice_expression(body.get("formula", "d20")).formula
-        except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+        except ValueError:
+            return error_payload("webui.services.manual_rolls.formula_invalid")
         op = str(body.get("operation_id") or "").strip()
         if not op or len(op) > 128:
             return {"ok": False, "error": t("webui.services.manual_rolls.operation_id_invalid"), "error_code": "manual_rolls_operation_id_invalid"}
         for old in checks.manual_roll_requests(inst):
-            if old.get("operation_id") == op:
+            # Idempotency is per actor: only the caller's own earlier quick roll
+            # satisfies a repeated operation_id, never another member's request.
+            if (
+                old.get("operation_id") == op
+                and old.get("source") == "quick"
+                and old.get("created_by") == actor_uid
+            ):
                 existing_result = (old.get("results") or {}).get(actor_uid)
                 return {"ok": True, "request": old, "result": existing_result, "idempotent": True}
         session_stats.require_writable(inst)

@@ -458,6 +458,72 @@ def test_quick_roll_allows_any_player_one_step_with_extended_formula(monkeypatch
     assert len(saves) == 1
 
 
+def test_quick_roll_formula_failure_declares_error_code():
+    instance = _context_instance([])
+    saves = []
+    service = _make_service(instance, saves)
+
+    out = asyncio.run(service.quick_roll("game", "p1", {
+        "operation_id": "quick-bad-formula",
+        "run_id": "run-1",
+        "formula": "not-a-dice-formula!",
+    }))
+    assert out["ok"] is False
+    assert out["error_code"] == "manual_rolls_formula_invalid"
+    assert out["error"]
+    assert saves == []
+
+
+def test_quick_roll_operation_id_is_scoped_to_the_calling_actor(monkeypatch):
+    instance = _context_instance([])
+    saves = []
+    service = _make_service(instance, saves)
+    seq = iter([3, 4])
+    monkeypatch.setattr("random.randint", lambda a, b: next(seq))
+
+    first = asyncio.run(service.quick_roll("game", "p1", {
+        "operation_id": "shared-op",
+        "run_id": "run-1",
+    }))
+    assert first["ok"] is True and first["request"]["created_by"] == "p1"
+
+    # 另一个玩家复用同一 operation_id：必须掷出自己的骰子，而不是命中 p1 的请求。
+    second = asyncio.run(service.quick_roll("game", "p2", {
+        "operation_id": "shared-op",
+        "run_id": "run-1",
+    }))
+    assert second["ok"] is True
+    assert second.get("idempotent") is not True
+    assert second["request"]["created_by"] == "p2"
+    assert second["result"]["rolled_by"] == "p2"
+    assert len(saves) == 2
+
+
+def test_quick_roll_does_not_match_gm_check_requests_by_operation_id(monkeypatch):
+    instance = _context_instance([])
+    saves = []
+    service = _make_service(instance, saves)
+    created = asyncio.run(service.create("game", "gm", {
+        "operation_id": "shared-check",
+        "run_id": "run-1",
+        "formula": "d20",
+        "target_uids": ["p1"],
+        "purpose": "free",
+    }))
+    assert created["ok"] is True
+
+    # 与 GM 发起的检定请求 operation_id 相同也不能命中，p1 正常掷出自己的骰子。
+    out = asyncio.run(service.quick_roll("game", "p1", {
+        "operation_id": "shared-check",
+        "run_id": "run-1",
+    }))
+    assert out["ok"] is True
+    assert out.get("idempotent") is not True
+    assert out["request"]["source"] == "quick"
+    assert out["request"]["created_by"] == "p1"
+    assert len(saves) == 2
+
+
 def test_quick_roll_private_visibility_and_ai_context_opt_in(monkeypatch):
     instance = _context_instance([])
     service = _make_service(instance, [])

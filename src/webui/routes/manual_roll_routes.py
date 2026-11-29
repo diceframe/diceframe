@@ -1,4 +1,5 @@
 from aiohttp import web
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api
 from src.webui.routes.game_route_common import _gm_only_inst
 from src.localization.messages import t
@@ -44,7 +45,7 @@ async def api_manual_roll_quick(request):
     body = await request.json()
     if request.get("player_preview") and not request.get("player_delegate"):
         return web.json_response(
-            {"ok": False, "error": t("webui.routes.manual_roll_routes.preview_requires_proxy_permission")},
+            error_payload("webui.routes.manual_roll_routes.preview_requires_proxy_permission"),
             status=403,
         )
     inst = api.get_game_instance(request.match_info["game_key"])
