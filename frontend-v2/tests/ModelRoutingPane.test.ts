@@ -182,6 +182,25 @@ it('offers only the levels the provider format can express and resets the level 
   wrapper.unmount()
 })
 
+it('resets the level when the model changes within the same provider', async () => {
+  const twoModelProvider = { ...openAiProvider, models: ['chat', 'chat-mini'] }
+  const { wrapper, store } = setup({
+    ai_providers: [twoModelProvider],
+    llm_provider_ref: 'openai', model: 'chat', model_reasoning_effort: 'high',
+    fallback1_enabled: true, fallback1_provider_ref: 'openai', fallback1_model: 'chat', fallback1_reasoning_effort: 'low',
+    check_model_enabled: true, check_provider_ref: 'openai', check_model: 'chat', check_model_reasoning_effort: 'max',
+  })
+  await wrapper.get('.model-role-card-main > label:nth-of-type(2) select').setValue('chat-mini')
+  await wrapper.get('.model-fallback-slot > label:nth-of-type(2) select').setValue('chat-mini')
+  await wrapper.get('#settings-check-model > label:nth-of-type(3) select').setValue('chat-mini')
+
+  expect([store.config.model, store.config.fallback1_model, store.config.check_model]).toEqual(['chat-mini', 'chat-mini', 'chat-mini'])
+  // A level belongs to the model it was chosen for; a provider-specific identifier
+  // may not even exist on the next model.
+  expect([store.config.model_reasoning_effort, store.config.fallback1_reasoning_effort, store.config.check_model_reasoning_effort]).toEqual(['', '', ''])
+  wrapper.unmount()
+})
+
 it('keeps reasoning effort disabled until the route has a provider', () => {
   const { wrapper } = setup({ ai_providers: [openAiProvider], llm_provider_ref: '', model: '' })
   const main = wrapper.get('#settings-reasoning-effort')
