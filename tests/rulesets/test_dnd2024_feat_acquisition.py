@@ -21,6 +21,7 @@ from src.rulesets.dnd2024.features.feat_provenance import (
     owned_feat_refs,
     rule_from_advancement,
     rule_from_feature,
+    rule_from_species,
 )
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
@@ -175,3 +176,84 @@ def test_a_repair_refreshes_the_persisted_index(runtime) -> None:
 
 def bundle_of(runtime: Dnd2024Runtime):
     return runtime.load_bundle(LOCALE)
+
+
+# --------------------------------------------------------------------------
+# FD6c: the species declares a category instead of copying the list
+# --------------------------------------------------------------------------
+
+
+def test_a_species_category_accepts_an_origin_feat_and_refuses_another(
+    runtime,
+) -> None:
+    from test_dnd2024_fighting_style import fighter_draft
+
+    draft = fighter_draft(runtime, fighting_style=None)
+    draft["species_feat_refs"] = ["feat:alert"]
+    runtime.finalize_character(None, draft)
+
+    stray = {**draft, "species_feat_refs": ["feat:archery"]}
+    with pytest.raises(ValueError, match="species feat choice is not allowed"):
+        runtime.finalize_character(None, stray)
+
+
+def test_a_new_origin_feat_joins_the_species_pool_without_a_code_change(
+    runtime, bundle,
+) -> None:
+    """The category is the list: a new origin feat is selectable immediately."""
+
+    from test_dnd2024_fighting_style import bundle_with
+
+    fake = {
+        "schema_version": 1,
+        "kind": "feat",
+        "id": "test_origin_feat",
+        "automation_level": "guided",
+        "category": "origin",
+        "source_ref": "test:feat-acquisition",
+    }
+    patched = bundle_with(bundle, feat_list=[*bundle.list("feat"), fake])
+    definitions = load_feat_definitions(patched)
+    human = bundle.get("species", "human")
+
+    chosen = acquire(
+        (),
+        "feat:test_origin_feat",
+        FeatProvenance("feat:test_origin_feat", "species", "species:human"),
+        repeatable=False,
+        rule=rule_from_species(human),
+        definitions=definitions,
+    )
+
+    assert chosen[-1].ref == "feat:test_origin_feat"
+
+
+def test_a_species_choice_may_not_declare_a_list_and_a_category() -> None:
+    from src.rulesets.dnd2024.features.feat_provenance import rule_from_species
+
+    with pytest.raises(FeatAcquisitionError, match="not both"):
+        rule_from_species({
+            "feat_choice": {"count": 1, "allowed_refs": ["feat:alert"], "category": "origin"},
+        })
+
+
+def test_level_up_no_longer_writes_the_dead_ownership_record(runtime) -> None:
+    """`class_feature_grants` had no reader; the writer is gone too."""
+
+    from src.rulesets.dnd2024.progression.advancement import Dnd2024AdvancementEngine
+
+    from test_dnd2024_choice_repair import _advance_to, _fighter
+
+    engine = Dnd2024AdvancementEngine(runtime.load_bundle(LOCALE))
+    character = _advance_to(engine, _fighter(runtime), 4)
+
+    assert "class_feature_grants" not in character["features"]
+
+
+def test_a_species_choice_without_a_list_or_a_category_is_refused() -> None:
+    """Both empty would mean "any feat", which no species intends."""
+
+    from src.rulesets.dnd2024.features.feat_provenance import rule_from_species
+
+    with pytest.raises(FeatAcquisitionError, match="must name allowed_refs or category"):
+        rule_from_species({"feat_choice": {"count": 1}})
