@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { i18n } from '../src/i18n'
+import ManuscriptWorkspace from '../src/features/creator/manuscript/ManuscriptWorkspace.vue'
+import { changedHunks, diffLines, summarize } from '../src/features/creator/manuscript/diff'
+import { manuscriptPaths, parseSections } from '../src/features/creator/manuscript/structure'
+
+const STORY = `# 夜雾之城
+
+## 第一章 码头夜谈
+
+### 1.1 线人
+
+雨在铁皮棚上砸出闷响。
+
+GM: 察觉检定。
+`
+
+describe('manuscript diff', () => {
+  it('marks identical text as unchanged', () => {
+    const lines = diffLines('a\nb', 'a\nb')
+    expect(lines.every(line => line.kind === 'same')).toBe(true)
+    expect(summarize(lines)).toEqual({ added: 0, removed: 0 })
+  })
+
+  it('reports insertions, deletions and replacements', () => {
+    const added = diffLines('a\nc', 'a\nb\nc')
+    expect(summarize(added)).toEqual({ added: 1, removed: 0 })
+    expect(added.filter(line => line.kind === 'add').map(line => line.text)).toEqual(['b'])
+
+    const removed = diffLines('a\nb\nc', 'a\nc')
+    expect(summarize(removed)).toEqual({ added: 0, removed: 1 })
+
+    const replaced = diffLines('a\nold\nc', 'a\nnew\nc')
+    expect(summarize(replaced)).toEqual({ added: 1, removed: 1 })
+  })
+
+  it('keeps line numbers aligned for review', () => {
+    const lines = diffLines('one\ntwo\nthree', 'one\nTWO\nthree')
+    const added = lines.find(line => line.kind === 'add')
+    const deleted = lines.find(line => line.kind === 'del')
+    expect(added?.newLine).toBe(2)
+    expect(deleted?.oldLine).toBe(2)
+  })
+
+  it('collapses unchanged runs around changes', () => {
+    const before = Array.from({ length: 20 }, (_, index) => `line ${index}`).join('\n')
+    const after = before.replace('line 10', 'line ten')
+    const hunks = changedHunks(diffLines(before, after))
+    expect(hunks.length).toBeLessThan(10)
+    expect(hunks.some(line => line.kind === 'add' && line.text === 'line ten')).toBe(true)
+    expect(hunks.some(line => line.text === 'line 10')).toBe(true)
+  })
+})
+
+describe('manuscript structure', () => {
+  it('derives chapters and scenes from headings', () => {
+    const sections = parseSections(STORY).filter(section => section.level > 0)
+    expect(sections.map(section => [section.level, section.title])).toEqual([
+      [1, '夜雾之城'], [2, '第一章 码头夜谈'], [3, '1.1 线人'],
+    ])
+  })
+
+  it('keeps prose before the first heading', () => {
+    const sections = parseSections('前言\n## 章\n正文')
+    expect(sections[0]).toMatchObject({ level: 0, start: 0, end: 0 })
+  })
+
+  it('lists only manuscript Markdown files in reading order', () => {
+    expect(manuscriptPaths({
+      'manuscript/10-b.md': '',
+      'manuscript/2-a.md': '',
+      'manuscript/notes.txt': '',
+      'content/npc.json': '',
+    })).toEqual(['manuscript/2-a.md', 'manuscript/10-b.md'])
+  })
+})
+
+describe('ManuscriptWorkspace', () => {
+  const files = { 'manuscript/01-harbor.md': STORY }
+
+  function mountWorkspace() {
+    return mount(ManuscriptWorkspace, {
+      props: { files, revision: 3 },
+      global: { plugins: [i18n] },
+    })
+  }
+
+  it('shows the tree, headings and prose', () => {
+    const wrapper = mountWorkspace()
+    expect(wrapper.text()).toContain('01-harbor')
+    expect(wrapper.text()).toContain('第一章 码头夜谈')
+    expect(wrapper.text()).toContain('雨在铁皮棚上砸出闷响。')
+  })
+
+  it('renders an agent diff for the changed file', () => {
+    const before = '## 一章\n旧句子'
+    const after = '## 一章\n新句子'
+    const lines = diffLines(before, after)
+    const wrapper = mount(ManuscriptWorkspace, {
+      props: { files: { 'manuscript/01-harbor.md': after }, revision: 4,
+        diff: { path: 'manuscript/01-harbor.md', lines, ...summarize(lines) } },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.text()).toContain('新句子')
+    expect(wrapper.text()).toContain('旧句子')
+  })
+
+  it('saves edited text for the selected file', async () => {
+    const wrapper = mountWorkspace()
+    await wrapper.find('.ms-action').trigger('click')
+    const editor = wrapper.find('textarea')
+    expect(editor.exists()).toBe(true)
+    await editor.setValue('## 新的一章\n新的正文')
+    const save = wrapper.findAll('.ms-action').find(button => button.classes('primary'))
+    await save!.trigger('click')
+    expect(wrapper.emitted('save')).toEqual([['manuscript/01-harbor.md', '## 新的一章\n新的正文']])
+  })
+})

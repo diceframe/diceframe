@@ -8,6 +8,9 @@ import { creatorCopy } from './copy'
 import { detectProjectKind, computeContentOverview } from './contentOverview'
 import CreatorAssistantPanel from './CreatorAssistantPanel.vue'
 import SubmissionWizard from './SubmissionWizard.vue'
+import ManuscriptWorkspace from './manuscript/ManuscriptWorkspace.vue'
+import type { ManuscriptDiff } from './manuscript/diff'
+import { diffLines, summarize } from './manuscript/diff'
 
 const route = useRoute()
 const router = useRouter()
@@ -37,6 +40,10 @@ const projectKind = computed<string>(() => {
   if (!project.value?.files) return 'adventure'
   return detectProjectKind(project.value.files)
 })
+
+const hasManuscript = computed(() =>
+  Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
+const manuscriptDiff = ref<ManuscriptDiff | null>(null)
 
 const contentOverview = computed(() => {
   if (!project.value?.files) return null
@@ -162,11 +169,49 @@ async function deleteProject() {
   finally { projectAction.value = '' }
 }
 
+async function saveManuscript(path: string, content: string) {
+  if (!project.value || projectAction.value) return
+  projectAction.value = 'save'
+  try {
+    const r = await creatorApi.update(project.value.id, {
+      expected_revision: project.value.revision,
+      files: { [path]: content },
+    })
+    project.value = r.project
+    manuscriptDiff.value = null
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
+}
+
+async function deleteManuscript(path: string) {
+  if (!project.value || projectAction.value) return
+  projectAction.value = 'save'
+  try {
+    const r = await creatorApi.update(project.value.id, {
+      expected_revision: project.value.revision,
+      remove: [path],
+    })
+    project.value = r.project
+    manuscriptDiff.value = null
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
+}
+
 async function reloadProject(changedPaths: string[] = []) {
   if (!project.value) return
+  const previous = { ...project.value.files }
   try {
     const r = await creatorApi.read(project.value.id)
     project.value = r.project
+    const changed = changedPaths.find(path => path.startsWith('manuscript/')
+      && r.project.files[path] !== undefined
+      && previous[path] !== r.project.files[path])
+    if (changed) {
+      const lines = diffLines(previous[changed] ?? '', r.project.files[changed])
+      manuscriptDiff.value = { path: changed, lines, ...summarize(lines) }
+    } else {
+      manuscriptDiff.value = null
+    }
     const nextFile = changedPaths.find(p => r.project.files[p]) || (selectedFile.value && r.project.files[selectedFile.value] ? selectedFile.value : Object.keys(r.project.files).sort()[0] || '')
     if (nextFile) { selectedFile.value = nextFile; selectedContent.value = r.project.files[nextFile] || '' }
   } catch { /* keep state */ }
@@ -211,7 +256,7 @@ watch(projectId, load)
             {{ locale === 'zh-CN' ? '编辑' : 'Edit' }}
           </button>
         </div>
-        <button v-if="viewMode === 'edit'" type="button" :class="['studio-files-btn', { active: filesOpen }]" @click="filesOpen = !filesOpen">
+        <button v-if="viewMode === 'edit' && !hasManuscript" type="button" :class="['studio-files-btn', { active: filesOpen }]" @click="filesOpen = !filesOpen">
           {{ t('creatorStudioFilesToggle') }}
         </button>
         <div class="studio-publish-wrap">
@@ -300,8 +345,20 @@ watch(projectId, load)
         </ul>
       </aside>
 
+      <!-- Manuscript workspace (edit mode) -->
+      <ManuscriptWorkspace
+        v-if="viewMode === 'edit' && hasManuscript"
+        :files="project.files"
+        :revision="project.revision"
+        :busy="projectAction === 'save'"
+        :diff="manuscriptDiff"
+        @save="saveManuscript"
+        @delete="deleteManuscript"
+        @dismiss-diff="manuscriptDiff = null"
+      />
+
       <!-- Files panel (edit mode only) -->
-      <div v-if="viewMode === 'edit' && filesOpen" class="studio-files">
+      <div v-if="viewMode === 'edit' && !hasManuscript && filesOpen" class="studio-files">
         <div class="studio-files-header">
           <strong>{{ t('creatorFilesPanelTitle') }}</strong>
           <span class="muted">r{{ project.revision }}</span>
@@ -386,6 +443,9 @@ watch(projectId, load)
 .studio-body.mode-chat { grid-template-columns: 1fr 260px; }
 .studio-body.mode-edit { grid-template-columns: 1fr; }
 .studio-body.mode-edit:has(.studio-files) { grid-template-columns: 1fr 320px; }
+/* Manuscript mode: prose workspace on the left, assistant rail on the right. */
+.studio-body.mode-edit:has(.ms-workspace) { grid-template-columns: minmax(0, 1fr) minmax(300px, 38%); }
+.studio-body.mode-edit:has(.ms-workspace) .ms-workspace { order: -1; min-height: 0; }
 /* 最大化对话：收起总览/文件栏，对话占满整行 */
 .studio-body.assistant-max { grid-template-columns: 1fr !important; }
 .studio-body.assistant-max .studio-overview,
@@ -435,6 +495,8 @@ watch(projectId, load)
   .studio-body.mode-chat { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .studio-overview { border-left: 0; border-top: 1px solid var(--df-border-soft); max-height: 40vh; }
   .studio-body.mode-edit:has(.studio-files) { grid-template-columns: 1fr; }
+  .studio-body.mode-edit:has(.ms-workspace) { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .studio-body.mode-edit:has(.ms-workspace) .ms-workspace { order: 0; max-height: 62vh; }
   .studio-files { border-left: 0; border-top: 1px solid var(--df-border-soft); max-height: 50vh; }
 }
 </style>
