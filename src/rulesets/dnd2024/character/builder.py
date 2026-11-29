@@ -126,6 +126,15 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
         language_choices = self._present_language_choices(draft, class_ref)
         option_choices = self._present_feature_options(draft, class_ref)
         invocation_choices = self._present_invocation_choices(draft, class_ref)
+        # 选择池与校验读同一份展开结果：一个按 category 声明池、另一个还按
+        # allowed_refs 读，会让"可选"与"可通过校验"分成两套。
+        species_feat_refs = set(species_feat_choice.get("allowed_refs") or [])
+        species_feat_category = str(species_feat_choice.get("category") or "")
+        if not species_feat_refs and species_feat_category:
+            species_feat_refs = {
+                f"feat:{item['id']}" for item in self.bundle.list("feat")
+                if str(item.get("category") or "") == species_feat_category
+            }
         return {
             "ability_methods": [
                 {
@@ -193,7 +202,7 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
             "species_feats": [
                 present(item, "feat")
                 for item in self.bundle.list("feat")
-                if f"feat:{item['id']}" in set(species_feat_choice.get("allowed_refs") or [])
+                if f"feat:{item['id']}" in species_feat_refs
             ],
             "species_feat_count": int(species_feat_choice.get("count", 0) or 0),
             "feat_choices": feat_choices,
@@ -951,6 +960,27 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
         if len(raw) != required_count or len(set(raw)) != required_count:
             errors.append(f"{label} requires exactly {required_count} different choices")
         allowed = set(choice.get("allowed_refs") or [])
+        category = str(choice.get("category") or "")
+        if kind == "feat" and category:
+            if allowed:
+                errors.append(
+                    f"{label} must name allowed_refs or category, not both"
+                )
+            else:
+                from src.rulesets.dnd2024.features.catalog import (
+                    FeatCatalogError,
+                    feat_entities,
+                )
+
+                try:
+                    allowed = {
+                        f"feat:{feat_id}"
+                        for feat_id, entity in feat_entities(self.bundle).items()
+                        if str(entity.get("category")) == category
+                    }
+                except FeatCatalogError as exc:
+                    errors.append(str(exc))
+                    allowed = set()
         if any(ref not in allowed for ref in raw):
             errors.append(f"{label} choice is not allowed")
         for ref in raw:

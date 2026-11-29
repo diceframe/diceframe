@@ -219,14 +219,28 @@ class FeatGrantRule:
 
 
 def rule_from_species(species: Any) -> FeatGrantRule | None:
-    """``species.feat_choice{count, allowed_refs}``, or None when it grants none."""
+    """``species.feat_choice{count, allowed_refs|category}``.
+
+    The two selection forms are exclusive: a list says exactly which feats, a
+    category says "everything the pool declares under it".  Both empty would
+    mean "any feat", which is never what a species intends.
+    """
 
     choice = species.get("feat_choice") if isinstance(species, Mapping) else None
     if not isinstance(choice, Mapping):
         return None
+    allowed = tuple(str(ref) for ref in choice.get("allowed_refs") or ())
+    category = str(choice.get("category") or "")
+    if allowed and category:
+        raise FeatAcquisitionError(
+            "feat_choice must name allowed_refs or category, not both"
+        )
+    if not allowed and not category:
+        raise FeatAcquisitionError("feat_choice must name allowed_refs or category")
     return FeatGrantRule(
         count=int(choice.get("count") or 1),
-        allowed_refs=tuple(str(ref) for ref in choice.get("allowed_refs") or ()),
+        category=category,
+        allowed_refs=allowed,
     )
 
 
