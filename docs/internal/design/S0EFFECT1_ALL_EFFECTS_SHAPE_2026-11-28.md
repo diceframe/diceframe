@@ -691,6 +691,21 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 `upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
 标记转移。此前它们各写各的。
 
+**结论（2026-11-29）：形状接线已完成，消费侧不重构。**
+
+- `upkeep.concentration` → `concentration_owner`、`upkeep.repeat_save` → `save_repeat`：
+  `hold_person` 同时带两者，一条事件里能同时看到（
+  `test_upkeep_fields_land_in_one_event`）；
+- `upkeep.retarget_ft` → `mark.retarget_ft`，在 `mark` 子对象里，
+  `effect_items` 层已断言。
+
+消费侧仍是三处：`_save_repeat_events`（目标回合结束重掷）、`_concentration_events`
+（受伤掷 DC）、`availability.can_retarget`（目标倒地后换目标）。它们**语义不同**——
+触发时机、判定条件、结果都不一样。抽象成一个"维护者"会得到一个失去各自前提的
+五不像；正确的落点是"三者都从同一份形状取字段"，那是形状层的事，本片做了。
+
+原文的"接进回合推进"容易被读成"合并这三处"，这一句是任务书的措辞问题，不是待办。
+
 ## 8. 验收
 
 1. **零丢失**：八套方言的每一个键都有归宿（映射进 v2，或登记为明确排除），

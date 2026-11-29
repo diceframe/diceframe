@@ -525,3 +525,32 @@ def test_sustained_resistance_key_order_is_recorded() -> None:
         "source_actor_id", "feature_id",
     ]
 
+
+
+# ---------------------------------------------------------------------------
+# 24. upkeep 的两种维护者落在同一条事件上（专注归属 + 豁免快照）
+#
+# 第 4 步（维护者接进回合推进）的消费侧是存量代码；这里锁的是"形状接上了"：
+# `upkeep.concentration` 与 `upkeep.repeat_save` 经渲染器变成事件字段，
+# 顺序由 ORDER_SPELL 决定。hold_person 是唯一同时带两者的法术。
+# ---------------------------------------------------------------------------
+
+
+def test_upkeep_fields_land_in_one_event() -> None:
+    from test_dnd2024_hold_person import cast, event_of, new_combat
+
+    _runtime, engine, instance = new_combat()
+    result = cast(
+        engine, instance, "spell:hold_person", 2, ["enemy:goblin-1"], rolls=[1],
+    )
+    applied = event_of(result, "condition.applied", condition="paralyzed")
+    assert applied["duration"] == "concentration"
+    assert applied["concentration_owner"] == "player:gm"
+    assert applied["save_repeat"]["ability"] == "wis"
+    assert applied["save_repeat"]["dc"] > 0
+    # 施放侧的顺序：`duration` 先，来源与五个快照依次在后。
+    assert list(applied) == [
+        "type", "target_id", "condition", "duration", "source_actor_id",
+        "concentration_owner", "source_spell_ref", "source_spell_level",
+        "save_repeat",
+    ]
