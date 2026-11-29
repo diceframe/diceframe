@@ -510,6 +510,10 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
 
         errors: list[str] = []
         requirements: list[dict[str, Any]] = []
+        spell_replacement, replacement_errors = self._spell_grant_replacement(
+            character, choices.get("spell_grant_replacement"),
+        )
+        errors.extend(replacement_errors)
         feature_state = character.get("features")
         feature_state = feature_state if isinstance(feature_state, dict) else {}
 
@@ -955,6 +959,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
                 "abilities": new_abilities,
                 "ability_bonus_applied": ability_bonus_applied,
                 "class_spell_choices": spell_choices,
+                "spell_grant_replacement": spell_replacement,
                 "hp": {
                     "method": hp_method,
                     "base": hp_base,
@@ -970,6 +975,52 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             },
             "snapshot": after,
         }
+
+    def _spell_grant_replacement(
+        self, character: Mapping[str, Any], raw: Any,
+    ) -> tuple[dict[str, str], list[str]]:
+        """Validate "swap one granted cantrip at level-up" and return what to write.
+
+        Replacement is not a second acquisition: the entry keeps its count, the
+        dropped ref must already be one of this feat's cantrips, and the added
+        one must come from the same list at level 0.  A feat that does not
+        declare ``spell_grant_replacement: "level_up"`` cannot replace at all.
+        """
+
+        if raw in (None, "", {}):
+            return {}, []
+        if not isinstance(raw, Mapping):
+            return {}, ["spell_grant_replacement must be an object"]
+        feat_ref = str(raw.get("feat_ref") or "")
+        drop = str(raw.get("drop") or "")
+        add = str(raw.get("add") or "")
+        # 专长池是全池：origin 专长不在 ``advancement_feats``（那只装升级槽）。
+        definition = load_feat_definitions(self.bundle).get(feat_ref.removeprefix("feat:"))
+        if definition is None:
+            return {}, [f"spell_grant_replacement names an unknown feat: {feat_ref!r}"]
+        if str(definition.parameters.get("spell_grant_replacement") or "") != "level_up":
+            return {}, [f"{feat_ref} cannot replace its spells"]
+        build = character.get("build") or {}
+        answers = (build.get("feat_choice_answers") or {}).get(feat_ref) or {}
+        current = [str(item) for item in (answers.get("cantrips") or [])]
+        errors: list[str] = []
+        if drop not in current:
+            errors.append(f"{drop!r} is not one of {feat_ref}'s cantrips")
+        spell_list = str(definition.parameters.get("spell_list") or "")
+        catalog = self.bundle.get("spell_catalog", "srd_spells") or {}
+        allowed = {
+            str(row["id"]) for row in (catalog.get("spells") or [])
+            if isinstance(row, dict)
+            and int(row.get("level") or 0) == 0
+            and f"class:{spell_list}" in (row.get("class_refs") or [])
+        }
+        if add not in allowed:
+            errors.append(f"{add!r} is not a {spell_list} cantrip")
+        if add in current:
+            errors.append(f"{add!r} is already one of {feat_ref}'s cantrips")
+        if errors:
+            return {}, errors
+        return {"feat_ref": feat_ref, "drop": drop, "add": add}, []
 
     def apply_next_level(
         self,
@@ -989,6 +1040,15 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         character = deepcopy(original)
         target_level = int(preview["to_level"])
         build = character["build"]
+        replacement = preview["diff"].get("spell_grant_replacement") or {}
+        if replacement:
+            answers = build.setdefault("feat_choice_answers", {}).setdefault(
+                str(replacement["feat_ref"]), {},
+            )
+            answers["cantrips"] = [
+                str(replacement["add"]) if str(ref) == str(replacement["drop"]) else str(ref)
+                for ref in (answers.get("cantrips") or [])
+            ]
         build["level"] = target_level
         build["class_levels"][0]["level"] = target_level
         character["abilities"] = deepcopy(preview["diff"]["abilities"])
