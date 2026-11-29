@@ -15,6 +15,13 @@ from ..features.attack_declarations import (
 from ..features.models import FeatureCapability, ResourceCost
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .check_modes import effective_speed
+from .effect_items import (
+    ORDER_OPEN_HAND,
+    ORDER_STUNNING_STRIKE,
+    EffectSource,
+    condition_item as _condition_item,
+    render_effect,
+)
 from .primitives import (
     CombatIntentError, ONE_MINUTE_DURATION, ONE_MINUTE_ROUNDS, UNARMED_STRIKE_REF,
     canonical as _canonical, current_turn_slot as _current_turn_slot,
@@ -404,19 +411,18 @@ class CombatMartialActionsMixin:
             )
             if not condition:
                 continue
-            events.append({
-                "type": "condition.applied", "target_id": str(target["actor_id"]),
-                "condition": condition,
-                "duration": str(row.get("duration") or ""),
-                "source_actor_id": attacker_id,
-            })
+            lasted = str(row.get("duration") or "")
+            events.extend(render_effect(
+                _condition_item(condition, lasted),
+                target_id=str(target["actor_id"]), source_actor_id=attacker_id,
+                source=EffectSource(order=ORDER_STUNNING_STRIKE),
+            ))
             if succeeded and row.get("on_success_attack_condition"):
-                events.append({
-                    "type": "condition.applied", "target_id": str(target["actor_id"]),
-                    "condition": str(row["on_success_attack_condition"]),
-                    "duration": str(row.get("duration") or ""),
-                    "source_actor_id": attacker_id,
-                })
+                events.extend(render_effect(
+                    _condition_item(str(row["on_success_attack_condition"]), lasted),
+                    target_id=str(target["actor_id"]), source_actor_id=attacker_id,
+                    source=EffectSource(order=ORDER_STUNNING_STRIKE),
+                ))
             events.append({
                 "type": "dnd2024.feature.used", "actor_id": attacker_id,
                 "feature_id": "stunning_strike",
@@ -579,12 +585,13 @@ class CombatMartialActionsMixin:
         if choice == "addle":
             condition = str(row.get("addle_condition") or "")
             if condition:
-                events.append({
-                    "type": "condition.applied", "target_id": target_id,
-                    "condition": condition, "duration": "target_turn_start",
-                    "source_actor_id": attacker_id,
-                    "source_feature": "open_hand_technique",
-                })
+                events.extend(render_effect(
+                    _condition_item(condition, "target_turn_start"),
+                    target_id=target_id, source_actor_id=attacker_id,
+                    source=EffectSource(order=ORDER_OPEN_HAND, extra=(
+                        ("source_feature", "open_hand_technique"),
+                    )),
+                ))
             return events
         if choice == "push":
             ability = str(row.get("push_save_ability") or "")
@@ -626,16 +633,14 @@ class CombatMartialActionsMixin:
         else:
             condition = str(row.get("topple_condition") or "")
             if condition:
-                events.append({
-                    "type": "condition.applied", "target_id": target_id,
-                    "condition": condition,
+                events.extend(render_effect(
                     # Prone 的结束是"站起来"（花一半移动力），不是整场战斗。
-                    # 武器精通的同一个 Prone 一直写的是 `until_stand`，两处
-                    # 不一致只是因为这里没写期限时按"战斗"兜底。
-                    "duration": "until_stand",
-                    "source_actor_id": attacker_id,
-                    "source_feature": "open_hand_technique",
-                })
+                    _condition_item(condition, "until_stand"),
+                    target_id=target_id, source_actor_id=attacker_id,
+                    source=EffectSource(order=ORDER_OPEN_HAND, extra=(
+                        ("source_feature", "open_hand_technique"),
+                    )),
+                ))
         return events
 
     def _fleet_step_grant_events(

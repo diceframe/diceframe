@@ -217,6 +217,31 @@ ORDER_INTIMIDATING_PRESENCE = (
     "source_actor_id", "feature_id", "channel_effect", "save_repeat",
 )
 
+#: Stunning Strike：两个条件（失败 / 成功）来自同一行，都没有 `source_feature`
+#: ——这条路径早就在用 `source_feature` 之外的写法。
+ORDER_STUNNING_STRIKE = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+)
+
+#: Open Hand Technique：addle / topple 两条都带 `source_feature`。
+ORDER_OPEN_HAND = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "source_feature",
+)
+
+#: Brutal Strike 的三条（hamstring / staggering 的反应封锁 / sundering）：
+#: 条件码来自声明行，来源用 `source_feature` 而不是 `feature_id`。
+ORDER_BRUTAL = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "source_feature",
+)
+
+#: Sundering 额外带一个攻击加值，排在 `source_feature` 之前。
+ORDER_BRUTAL_SUNDERING = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "attack_bonus", "source_feature",
+)
+
 #: Sacred Weapon：武器绑定数据与光照声明都在事件里，`source_actor_id` 与
 #: `feature_id` 排最后。
 ORDER_SACRED_WEAPON = (
@@ -888,6 +913,21 @@ def render_effect(
             expires_after=expires_after,
         ))
     return events
+
+
+def condition_item(code: Any, duration: Any) -> dict[str, Any]:
+    """声明行里的"条件码 + 时长" → 一个效果项。
+
+    时长由声明给，不从条件名反推——反推会让同一份声明在两个条件上写出不同
+    的期限，而那正是这次重构要消掉的分叉。没有时长就不写 `lifetime`，
+    渲染器会补 `"combat"`（本场战斗内有效的生命周期标记）。
+    """
+
+    item: dict[str, Any] = {"condition": {"code": str(code)}}
+    lasted = str(duration or "")
+    if lasted:
+        item["lifetime"] = {"duration": lasted}
+    return item
 
 
 def render_effect_items(
