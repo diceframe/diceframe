@@ -288,7 +288,7 @@ def test_a_bad_skill_never_leaves_a_pending_request():
 
     # 词表在规则集里，所以拒绝也由规则集给：工具把清单原样回给模型，
     # 而且一条待掷请求都不留（玩家不会看到一张掷不动的卡）。
-    assert result["code"] == "UNKNOWN_SKILL"
+    assert result["error_code"] == "unknown_skill"
     assert "perception" in result["skills"]
     assert service.list("test/game", "gm") == []
 
@@ -300,5 +300,5 @@ def test_a_player_cannot_ask_for_a_check_through_their_assistant():
 
     result = asyncio.run(tool.handler({**CHECK_ARGS, "run_id": instance.run_id}, "p1"))
 
-    assert result["code"] == "GM_ONLY"
+    assert result["error_code"] == "forbidden"
     assert service.list("test/game", "gm") == []

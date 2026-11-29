@@ -15,9 +15,13 @@ from typing import Any, Callable
 
 from src.engine.modules import adventure_runtime_state, progression_state
 from src.webui.ruleset_rest_projection import public_rest_session
+from src.webui.errors import error_payload
 from src.webui.services._common import is_game_gm
 from src.webui.services.assistant_agent import AgentTool, _digest
 from src.webui.services.assistant_agent_application import obj, string
+
+#: 本模块文案的 catalog 前缀；键在 services/assistant_gameplay_tools.<lang>.yml。
+NS = "webui.services.assistant_gameplay_tools."
 
 
 @dataclass(frozen=True)
@@ -400,14 +404,12 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
             # 自己也有一道 `uid != gm_uid`；两道判据当前等价，将来支持 co-GM
             # 要一起改，否则会放行到服务层再被拒。）
             if not is_game_gm(game, owner):
-                return {"ok": False, "code": "GM_ONLY",
-                        "error": "Only the game master can ask for a check"}
+                return error_payload(f"{NS}only_gm_can_request_check", code="forbidden")
             targets = [str(uid) for uid in args["target_uids"]]
             unknown = [uid for uid in targets if uid not in (getattr(game, "players", {}) or {})]
             if unknown:
                 return {
-                    "ok": False, "code": "UNKNOWN_TARGET",
-                    "error": "every target must be a player in this game",
+                    **error_payload(f"{NS}targets_must_be_players", code="unknown_target"),
                     "targets": [
                         {"uid": uid,
                          "name": str((game.players[uid] or {}).get("character_name") or uid)}
@@ -417,8 +419,9 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
             ability = str(args.get("ability") or "")
             skill = str(args.get("skill") or "")
             if bool(ability) == bool(skill):
-                return {"ok": False, "code": "INVALID_ARGUMENTS",
-                        "error": 'give exactly one of "ability" or "skill"'}
+                return error_payload(
+                    f"{NS}exactly_one_of_ability_or_skill", code="invalid_arguments",
+                )
             # 词表不进 schema：6 属性 / 18 技能是 dnd2024 的形状，写进 `games`
             # 域就会让别的规则集看见 D&D 的技能表。合法集合由规则集现答，错的
             # id 直接回清单——而不是留一条玩家点"掷"才报错的待掷请求。
@@ -433,25 +436,36 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
                 except (ValueError, KeyError, TypeError) as exc:
                     # 角色卡还没建好这类状态：回一句能读的拒绝，不要把整轮
                     # agent 打成 recovery_required。
-                    return {"ok": False, "code": "CHECK_OPTIONS_UNAVAILABLE",
-                            "target_uid": uid, "error": str(exc)}
+                    return {
+                        **error_payload(
+                            f"{NS}check_options_unavailable",
+                            code="check_options_unavailable",
+                            reason=str(exc),
+                        ),
+                        "target_uid": uid,
+                    }
                 if options is None:
-                    return {"ok": False, "code": "CHECKS_UNAVAILABLE",
-                            "error": "this ruleset does not support ability checks"}
+                    return error_payload(f"{NS}checks_unavailable", code="checks_unavailable")
                 abilities = list(options.get("abilities") or [])
                 skills = list(options.get("skills") or [])
                 if not abilities and not skills:
                     continue
                 if ability and ability not in abilities:
-                    return {"ok": False, "code": "UNKNOWN_ABILITY", "target_uid": uid,
-                            "error": f"{ability!r} is not an ability here; "
-                                     "ability must be one of " + ", ".join(abilities),
-                            "abilities": abilities, "skills": skills}
+                    return {
+                        **error_payload(
+                            f"{NS}unknown_ability", code="unknown_ability",
+                            ability=ability, choices=", ".join(abilities),
+                        ),
+                        "target_uid": uid, "abilities": abilities, "skills": skills,
+                    }
                 if skill and skill not in skills:
-                    return {"ok": False, "code": "UNKNOWN_SKILL", "target_uid": uid,
-                            "error": f"{skill!r} is not a skill this character can be "
-                                     "asked for; skill must be one of " + ", ".join(skills),
-                            "abilities": abilities, "skills": skills}
+                    return {
+                        **error_payload(
+                            f"{NS}unknown_skill", code="unknown_skill",
+                            skill=skill, choices=", ".join(skills),
+                        ),
+                        "target_uid": uid, "abilities": abilities, "skills": skills,
+                    }
             body = {
                 "operation_id": uuid.uuid4().hex,
                 "run_id": args["run_id"],
