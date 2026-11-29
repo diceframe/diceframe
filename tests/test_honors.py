@@ -298,3 +298,168 @@ async def test_honors_route_rejections_declare_codes_and_follow_request_language
 
     unowned = json.loads((await honors_routes.api_honors_featured(_req({"badge_id": "chronicler"}))).text)
     assert unowned["error_code"] == "honors_not_activated"
+
+
+# ------------------------------------------------------------ remote wall payload
+
+
+def _serve_remote_wall(monkeypatch: pytest.MonkeyPatch, payload: object, *, status: int = 200) -> list[str]:
+    """Answer honors wall requests from ``payload``; no socket is ever opened."""
+    urls: list[str] = []
+
+    class FakeResponse:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def json(self):
+            return payload
+
+    FakeResponse.status = status
+
+    class FakeSession:
+        def __init__(self, *, timeout):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        def get(self, url, params=None):
+            urls.append(url)
+            return FakeResponse()
+
+    monkeypatch.setattr(honors_service.aiohttp, "ClientSession", FakeSession)
+    return urls
+
+
+@pytest.mark.asyncio
+async def test_wall_proxies_campaigns_in_a_sanitized_shape(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _private_key, pub_b64 = _generate_keypair()
+    urls = _serve_remote_wall(
+        monkeypatch,
+        {
+            "total": 0,
+            "campaigns": [
+                {
+                    "slug": "voyage-launch",
+                    "badge_id": "voyage_mark",
+                    "code": "DF-CUXP-A87D-M9NY",
+                    "title_zh": "启航庆典",
+                    "title_en": "Launch Celebration",
+                    "summary_zh": "全服共庆新版本启航",
+                    "summary_en": "Community launch celebration",
+                    "expires_at": 1764500000,
+                    "internal_note": "not part of the public shape",
+                },
+                # A comma-joined badge_id is split; blanks and invalid ids are dropped.
+                {
+                    "slug": "multi",
+                    "badge_id": "voyage_mark, pioneer,,Bad ID",
+                    "code": "DF-MULTI-0001",
+                    "title_en": "Multi",
+                    "expires_at": "1764500000",
+                },
+                # The normalized badge_ids array wins over badge_id; duplicates collapse.
+                {
+                    "slug": "normalized",
+                    "badge_id": "ghost",
+                    "badge_ids": ["pioneer", "Bad-ID", 7, "pioneer"],
+                    "code": "DF-NORM-0001",
+                    "expires_at": True,
+                },
+                # Non-text display fields arrive as empty strings; long text is capped.
+                {"slug": "capped", "badge_id": "pioneer", "code": "DF-CAPPED-0001", "title_zh": 42, "title_en": "x" * 500},
+                # Dropped: no valid badge id, an empty badge_ids array, a blank slug,
+                # a missing code, or an entry that is not an object.
+                {"slug": "no-badge", "badge_id": "Bad ID", "code": "DF-NONE-0001"},
+                {"slug": "empty-ids", "badge_id": "pioneer", "badge_ids": [], "code": "DF-EMPTY-0001"},
+                {"slug": "  ", "badge_id": "pioneer", "code": "DF-NOSLUG-0001"},
+                {"slug": "no-code", "badge_id": "pioneer"},
+                "junk",
+                None,
+            ],
+        },
+    )
+    app = web.Application()
+    app[HONORS_SERVICE_KEY] = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="https://honors.example")
+    register_honors(app)
+
+    resp = await honors_routes.api_honors_wall(SimpleNamespace(app=app, query={}))
+    assert resp.status == 200
+    body = json.loads(resp.text)
+    assert body["source"] == "remote"
+    campaigns = body["campaigns"]
+    assert [item["slug"] for item in campaigns] == ["voyage-launch", "multi", "normalized", "capped"]
+    assert campaigns[0] == {
+        "slug": "voyage-launch",
+        "badge_id": "voyage_mark",
+        "badge_ids": ["voyage_mark"],
+        "code": "DF-CUXP-A87D-M9NY",
+        "title_zh": "启航庆典",
+        "title_en": "Launch Celebration",
+        "summary_zh": "全服共庆新版本启航",
+        "summary_en": "Community launch celebration",
+        "expires_at": 1764500000,
+    }
+    assert campaigns[1]["badge_ids"] == ["voyage_mark", "pioneer"]
+    assert campaigns[1]["badge_id"] == "voyage_mark,pioneer"
+    assert campaigns[1]["expires_at"] is None
+    assert campaigns[2]["badge_ids"] == ["pioneer"]
+    assert campaigns[2]["badge_id"] == "pioneer"
+    assert campaigns[2]["expires_at"] is None
+    assert campaigns[3]["title_zh"] == ""
+    assert len(campaigns[3]["title_en"]) == 120
+
+    # Campaigns ride along in the cached wall payload: a second read does not refetch.
+    cached = await app[HONORS_SERVICE_KEY].fetch_wall()
+    assert cached["campaigns"] == campaigns
+    assert urls == ["https://honors.example/api/honors"]
+
+
+@pytest.mark.asyncio
+async def test_wall_without_remote_campaigns_reports_an_empty_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _private_key, pub_b64 = _generate_keypair()
+    local = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="")
+    assert (await local.fetch_wall())["campaigns"] == []
+
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="https://honors.example")
+    _serve_remote_wall(monkeypatch, {})
+    assert (await service.fetch_wall())["campaigns"] == []
+    _serve_remote_wall(monkeypatch, {"campaigns": "not a list"})
+    assert (await service.fetch_wall(refresh=True))["campaigns"] == []
+
+    _serve_remote_wall(monkeypatch, {}, status=503)
+    unavailable = await service.fetch_wall(refresh=True)
+    assert unavailable["source"] == "offline"
+    assert unavailable["reason"] == "remote_unavailable"
+    assert unavailable["campaigns"] == []
+
+
+# ------------------------------------------------------- hide_when_locked badge
+
+
+def test_only_core_dev_is_hidden_while_locked(tmp_path: Path):
+    _private_key, pub_b64 = _generate_keypair()
+    state = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="").get_state()
+    assert [entry["id"] for entry in state["catalog"] if entry.get("hide_when_locked")] == ["core_dev"]
+
+
+@pytest.mark.asyncio
+async def test_remote_catalog_without_the_flag_keeps_the_builtin_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _private_key, pub_b64 = _generate_keypair()
+    remote_catalog = [
+        {key: value for key, value in entry.items() if key != "hide_when_locked"}
+        for entry in builtin_badge_catalog()
+    ]
+    _serve_remote_wall(monkeypatch, {"catalog": remote_catalog})
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="https://honors.example")
+
+    wall = await service.fetch_wall()
+
+    assert wall["source"] == "remote"
+    assert [entry["id"] for entry in wall["catalog"] if entry.get("hide_when_locked")] == ["core_dev"]

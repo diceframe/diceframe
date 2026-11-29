@@ -33,6 +33,8 @@ export interface HonorsBadgeDefinition {
   obtain_hint?: LocalizedText
   image_url?: string
   mask_url?: string
+  /** The showcase lists this badge only once it is owned; the wall always lists it. */
+  hide_when_locked?: boolean
 }
 
 export interface HonorsActiveCredential {
@@ -65,6 +67,21 @@ export interface HonorsWallItem {
   is_self?: boolean
 }
 
+/** A public campaign code the website is currently advertising; each code awards its badges. */
+export interface HonorsPublicCampaign {
+  slug: string
+  /** Comma-joined badge ids; `badge_ids` is the same list, normalized by the backend. */
+  badge_id: string
+  badge_ids: string[]
+  code: string
+  title_zh: string
+  title_en: string
+  summary_zh: string
+  summary_en: string
+  /** Unix seconds, or null when the campaign does not expire. */
+  expires_at: number | null
+}
+
 export interface HonorsWallResponse {
   ok: boolean
   source: 'remote' | 'offline'
@@ -76,6 +93,7 @@ export interface HonorsWallResponse {
   counters: Record<string, number>
   catalog: HonorsBadgeDefinition[]
   revoked: string[]
+  campaigns: HonorsPublicCampaign[]
 }
 
 export interface HonorsWallQuery {

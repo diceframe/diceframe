@@ -27,6 +27,7 @@ import { useLocale } from '@/composables/useLocale'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import BadgeInspectModal from './BadgeInspectModal.vue'
+import HonorsCampaignTip from './HonorsCampaignTip.vue'
 import { buildBadgeFrontSvg, resolveLocalizedText } from './badgeArtwork'
 import { useHonorsDisplay } from './useHonorsDisplay'
 
@@ -90,10 +91,16 @@ const mergedShowcaseBadges = computed<HonorsBadgeDefinition[]>(() => {
   return result.sort((a, b) => Number(ownedSet.value.has(b.id)) - Number(ownedSet.value.has(a.id)))
 })
 
+// A badge flagged `hide_when_locked` leaves the personal showcase until it is owned.
+// Only the showcase derives from this list: the community wall keeps every badge.
+const showcaseBadges = computed(() =>
+  mergedShowcaseBadges.value.filter(b => !b.hide_when_locked || ownedSet.value.has(b.id)),
+)
+
 const showcaseCategories = computed(() => {
   const seen = new Set<string>()
   const out: string[] = []
-  for (const item of mergedShowcaseBadges.value) {
+  for (const item of showcaseBadges.value) {
     const cat = item.category || 'milestone'
     if (!seen.has(cat)) {
       seen.add(cat)
@@ -103,11 +110,18 @@ const showcaseCategories = computed(() => {
   return out
 })
 
-const filteredShowcaseBadges = computed(() => {
+// A category chip can disappear while it is the selected filter (its last badge
+// became hidden); fall back to "all" instead of showing an unexplained empty grid.
+const activeShowcaseFilter = computed(() => {
   const f = showcaseFilter.value
-  if (f === 'all') return mergedShowcaseBadges.value
-  if (f === 'owned') return mergedShowcaseBadges.value.filter(b => ownedSet.value.has(b.id))
-  return mergedShowcaseBadges.value.filter(b => (b.category || 'milestone') === f)
+  return f !== 'all' && f !== 'owned' && !showcaseCategories.value.includes(f) ? 'all' : f
+})
+
+const filteredShowcaseBadges = computed(() => {
+  const f = activeShowcaseFilter.value
+  if (f === 'all') return showcaseBadges.value
+  if (f === 'owned') return showcaseBadges.value.filter(b => ownedSet.value.has(b.id))
+  return showcaseBadges.value.filter(b => (b.category || 'milestone') === f)
 })
 
 const visibleShowcaseBadges = computed(() => {
@@ -162,6 +176,11 @@ const featuredBadge = computed(() => {
 
 function badgeName(badge: HonorsBadgeDefinition): string {
   return resolveLocalizedText(badge.name, locale.value, badge.id)
+}
+
+function badgeNameById(badgeId: string): string {
+  const badge = catalogMap.value.get(badgeId)
+  return badge ? badgeName(badge) : badgeId
 }
 
 function badgeCardSvg(badge: HonorsBadgeDefinition, prefix: string): string {
@@ -383,6 +402,14 @@ onMounted(async () => {
           </div>
         </header>
 
+        <!-- 活动提示条：仅当仍有未领取且未关闭的活动时占一行 -->
+        <HonorsCampaignTip
+          :campaigns="wallData?.campaigns ?? []"
+          :owned-badge-ids="ownedSet"
+          :redeem-url="redeemUrl"
+          :badge-name="badgeNameById"
+        />
+
         <!-- 已点亮铭牌 -->
         <div v-if="active" class="holder-banner">
           <button
@@ -469,16 +496,16 @@ onMounted(async () => {
           <button
             type="button"
             class="filter-chip"
-            :class="{ active: showcaseFilter === 'all' }"
+            :class="{ active: activeShowcaseFilter === 'all' }"
             @click="showcaseFilter = 'all'"
           >
-            {{ t('honorsFilterAll') }} ({{ mergedShowcaseBadges.length }})
+            {{ t('honorsFilterAll') }} ({{ showcaseBadges.length }})
           </button>
           <button
             v-if="active?.badges?.length"
             type="button"
             class="filter-chip"
-            :class="{ active: showcaseFilter === 'owned' }"
+            :class="{ active: activeShowcaseFilter === 'owned' }"
             @click="showcaseFilter = 'owned'"
           >
             {{ t('honorsBadgeOwned') }} ({{ active.badges.length }})
@@ -488,7 +515,7 @@ onMounted(async () => {
             :key="cat"
             type="button"
             class="filter-chip"
-            :class="{ active: showcaseFilter === cat }"
+            :class="{ active: activeShowcaseFilter === cat }"
             @click="showcaseFilter = cat"
           >
             {{ categoryLabel(cat) }}

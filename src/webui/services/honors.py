@@ -35,6 +35,10 @@ _BADGE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 _HOLDER_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$")
 _MAX_BADGES_PER_TOKEN = 64
 _MAX_NAME_LENGTH = 64
+_MAX_CAMPAIGN_KEY_LENGTH = 64
+_MAX_CAMPAIGN_TITLE_LENGTH = 120
+_MAX_CAMPAIGN_SUMMARY_LENGTH = 300
+_MAX_CAMPAIGN_BADGES = 16
 _WALL_CACHE_TTL_SECONDS = 300.0
 _REMOTE_TIMEOUT_SECONDS = 5.0
 
@@ -266,12 +270,15 @@ def builtin_badge_catalog() -> list[dict[str, Any]]:
             wall_mode="counter",
             theme="bronze",
         ),
+        # Locked badges flagged ``hide_when_locked`` stay out of the client's personal
+        # showcase; the community wall and the website catalog still list them.
         _builtin_badge(
             "core_dev",
             category="tribute",
             shape="octagon",
             wall_mode="listed",
             theme="amethyst",
+            hide_when_locked=True,
         ),
         _builtin_badge(
             "lantern_keeper",
@@ -470,6 +477,7 @@ class HonorsService:
             "counters": counters,
             "catalog": catalog,
             "revoked": [],
+            "campaigns": [],
         }
 
     async def fetch_wall(
@@ -549,6 +557,7 @@ class HonorsService:
             "counters": raw.get("counters") if isinstance(raw.get("counters"), dict) else {},
             "catalog": merged_catalog,
             "revoked": revoked,
+            "campaigns": _sanitize_campaigns(raw.get("campaigns")),
         }
         self._wall_cache[cache_key] = _CachedWall(fetched_at=now, payload=result)
         return result
@@ -571,3 +580,65 @@ def _merge_catalog(
                 order.append(bid)
             merged[bid] = {**merged.get(bid, {}), **entry, "id": bid}
     return [merged[bid] for bid in order]
+
+
+def _campaign_text(value: Any, limit: int) -> str:
+    """A remote campaign string, or empty when the field is missing or not text."""
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def _campaign_badge_ids(entry: dict[str, Any]) -> list[str]:
+    """Valid badge ids from ``badge_ids``, or from the comma-joined ``badge_id``."""
+    raw_ids = entry.get("badge_ids")
+    raw_badge_id = entry.get("badge_id")
+    if isinstance(raw_ids, list):
+        candidates: list[Any] = raw_ids
+    elif isinstance(raw_badge_id, str):
+        candidates = raw_badge_id.split(",")
+    else:
+        candidates = []
+    badge_ids: list[str] = []
+    for item in candidates:
+        if not isinstance(item, str):
+            continue
+        bid = item.strip()
+        if _BADGE_ID_RE.match(bid) and bid not in badge_ids:
+            badge_ids.append(bid)
+            if len(badge_ids) >= _MAX_CAMPAIGN_BADGES:
+                break
+    return badge_ids
+
+
+def _sanitize_campaigns(raw: Any) -> list[dict[str, Any]]:
+    """Public campaigns of the remote wall payload, reduced to a known shape.
+
+    The remote payload is untrusted: entries that are not objects, or that lack a
+    slug, a code, or at least one valid badge id, are dropped, and every kept
+    field is normalized so the client never has to re-validate it.
+    """
+    campaigns: list[dict[str, Any]] = []
+    if not isinstance(raw, list):
+        return campaigns
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        slug = _campaign_text(entry.get("slug"), _MAX_CAMPAIGN_KEY_LENGTH)
+        code = _campaign_text(entry.get("code"), _MAX_CAMPAIGN_KEY_LENGTH)
+        badge_ids = _campaign_badge_ids(entry)
+        if not slug or not code or not badge_ids:
+            continue
+        expires_at = entry.get("expires_at")
+        campaigns.append(
+            {
+                "slug": slug,
+                "badge_id": ",".join(badge_ids),
+                "badge_ids": badge_ids,
+                "code": code,
+                "title_zh": _campaign_text(entry.get("title_zh"), _MAX_CAMPAIGN_TITLE_LENGTH),
+                "title_en": _campaign_text(entry.get("title_en"), _MAX_CAMPAIGN_TITLE_LENGTH),
+                "summary_zh": _campaign_text(entry.get("summary_zh"), _MAX_CAMPAIGN_SUMMARY_LENGTH),
+                "summary_en": _campaign_text(entry.get("summary_en"), _MAX_CAMPAIGN_SUMMARY_LENGTH),
+                "expires_at": expires_at if isinstance(expires_at, int) and not isinstance(expires_at, bool) else None,
+            }
+        )
+    return campaigns
