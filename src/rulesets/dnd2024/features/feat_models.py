@@ -454,53 +454,27 @@ def _parse_passive_effects(feat_id: str, raw: Any) -> tuple[PassiveEffect, ...]:
 def load_feat_definitions(bundle: LoadedRulesetBundle) -> dict[str, FeatDefinition]:
     """Every declared feat, keyed by bare id.
 
-    Feats currently live in two places -- one entity per origin feat, and one
-    catalog entity holding the advancement feats.  FD3 collapses that into a
-    single ``kind``; until then both are read here so callers see one pool.
-
-    The catalog id is named literally on purpose: ``bundle.get`` takes an id, not
-    a default, so this is the one place that knows the current layout.  FD3's
-    job is to delete this line, not to spread it.
+    Every feat is one ``feat`` entity: FD3 collapsed the second shape (a single
+    catalog entity holding the advancement rows) into the same kind, so the pool
+    is ``bundle.list("feat")`` and no caller has to know a catalog id.
     """
 
     definitions: dict[str, FeatDefinition] = {}
     for entity in bundle.list("feat"):
         definition = parse_feat(entity)
+        # 目录里的十三行过去继承目录实体的 content_pack；现在每条是独立实体，
+        # bundle 已按 manifest 的 primary 填好，这里只保留"声明的包必须存在"
+        # 这一道，行为与拆分前一致。
+        if (
+            bundle.manifest.content_packs
+            and definition.content_pack
+            and definition.content_pack not in bundle.manifest.content_packs
+        ):
+            raise FeatDefinitionError(
+                f"feat {definition.id} declares an undeclared content_pack: "
+                f"{definition.content_pack!r}"
+            )
         definitions[definition.id] = definition
-
-    catalog = bundle.get("advancement_feat_catalog", "srd_advancement_feats")
-    entries = catalog.get("feats") if isinstance(catalog, Mapping) else None
-    if isinstance(entries, Mapping):
-        for feat_id, entry in entries.items():
-            if not isinstance(entry, Mapping):
-                continue
-            # The catalog declares one automation_level for all of its entries.
-            # Each row inherits it unless it says otherwise, so the model always
-            # holds a concrete value.
-            row = dict(entry)
-            row.setdefault("id", str(feat_id))
-            row.setdefault("kind", "feat")
-            row.setdefault("source_ref", str(catalog.get("source_ref") or ""))
-            row.setdefault("automation_level", str(catalog.get("automation_level") or ""))
-            # 目录里的 13 条没有各自的 content_pack，继承目录实体的（bundle 已按
-            # manifest 的 primary 填好）。不继承的话它们会落进"来源未知"那一组。
-            row.setdefault("content_pack", str(catalog.get("content_pack") or ""))
-            definition = parse_feat(row)
-            if (
-                bundle.manifest.content_packs
-                and definition.content_pack
-                and definition.content_pack not in bundle.manifest.content_packs
-            ):
-                raise FeatDefinitionError(
-                    f"feat {definition.id} declares an undeclared content_pack: "
-                    f"{definition.content_pack!r}"
-                )
-            if definition.id in definitions:
-                raise FeatDefinitionError(
-                    f"feat {definition.id} is declared twice: once as an entity "
-                    "and once inside the advancement catalog"
-                )
-            definitions[definition.id] = definition
     return definitions
 
 

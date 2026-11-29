@@ -22,7 +22,7 @@ from typing import Any, Mapping
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.features.feat_slots import (
-    advancement_feat_categories,
+    advancement_feat_categories, advancement_feat_vocabulary,
     fill_advancement_feat_options,
 )
 
@@ -802,7 +802,7 @@ def _validate_feature_choices(
     """
 
     categories = advancement_feat_categories(bundle)
-    known = set(categories.values())
+    known = advancement_feat_vocabulary()
     skill_ids = {
         str(entity.get("id")) for entity in bundle.list("skill")
         if isinstance(entity, Mapping)

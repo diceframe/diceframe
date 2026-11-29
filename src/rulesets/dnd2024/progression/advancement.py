@@ -28,6 +28,10 @@ from src.rulesets.dnd2024.features import (
     FeatDefinitionError,
     load_feat_definitions,
 )
+from src.rulesets.dnd2024.features.catalog import (
+    FeatCatalogError,
+    advancement_feat_entities,
+)
 from src.rulesets.dnd2024.features import option_pool
 from src.rulesets.dnd2024.progression.catalog import (
     Dnd2024ProgressionCatalog,
@@ -174,29 +178,34 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             definitions = load_feat_definitions(self.bundle)
         except FeatDefinitionError as exc:
             raise ProgressionCatalogError(str(exc)) from exc
-        feat_catalog = self.bundle.get("advancement_feat_catalog", "srd_advancement_feats")
-        entries = feat_catalog.get("feats") if isinstance(feat_catalog, Mapping) else None
-        if not isinstance(entries, Mapping) or not entries:
-            raise ProgressionCatalogError("D&D 2024 advancement feat catalog is missing")
-        # 池由 catalog 的键定义，而不是由 ``category != "origin"`` 反推：一条忘写
-        # category 的成长专长会因此从池里静默消失，而一条 category 写错的起源
-        # 专长会混进成长池。键就是"成长专长有哪些"的唯一权威。
+        try:
+            entries = advancement_feat_entities(self.bundle)
+        except FeatCatalogError as exc:
+            raise ProgressionCatalogError(str(exc)) from exc
+        if not entries:
+            raise ProgressionCatalogError("no advancement feat is declared")
+        # 池由每条 feat 自己的 category 定义（origin 之外的三类）。定义域是封闭的：
+        # ``catalog.feat_entities`` 对未知 category 直接报错，所以"写错就静默消失"
+        # 不会发生——这正是过去由 catalog 的键集负责的那件事。
         self.advancement_feats = {
-            str(feat_id): definitions[str(feat_id)]
+            feat_id: definitions[feat_id]
             for feat_id in entries
-            if str(feat_id) in definitions
+            if feat_id in definitions
         }
-        missing = sorted(set(str(feat_id) for feat_id in entries) - set(self.advancement_feats))
+        missing = sorted(set(entries) - set(self.advancement_feats))
         if missing:
             raise ProgressionCatalogError(
-                "advancement feat catalog names an undeclared feat: " + ", ".join(missing)
+                "advancement feat is declared but unparseable: " + ", ".join(missing)
             )
-        labels = feat_catalog.get("labels") if isinstance(feat_catalog, Mapping) else None
-        if not isinstance(labels, dict) or set(labels) != set(self.advancement_feats):
-            raise ProgressionCatalogError("advancement feat labels must cover the catalog")
-        self.advancement_feat_labels = {
-            str(feat_id): str(label) for feat_id, label in labels.items()
-        }
+        labels: dict[str, str] = {}
+        for feat_id in self.advancement_feats:
+            name = entries[feat_id].get("name")
+            if not isinstance(name, str) or not name:
+                raise ProgressionCatalogError(
+                    f"advancement feat {feat_id} has no locale name"
+                )
+            labels[feat_id] = name
+        self.advancement_feat_labels = labels
 
     def missing_choices(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
         """Choices this character still owes, in level order.
