@@ -167,6 +167,21 @@ def feat_provenance(
     return tuple(items)
 
 
+def refresh_feat_refs(
+    bundle: LoadedRulesetBundle, character: dict[str, Any],
+) -> None:
+    """Rewrite the persisted index from the sources it caches.
+
+    ``feat_refs`` is stored but never authoritative: every source is still on
+    the sheet.  A writer that grants a feat must call this instead of appending
+    -- an append drifts the moment a repair changes a source, and the next
+    reader sees an index that disagrees with the grant it just made.
+    """
+
+    features = character.setdefault("features", {})
+    features["feat_refs"] = owned_feat_refs(feat_provenance(bundle, character))
+
+
 def owned_feat_refs(provenance: Iterable[FeatProvenance]) -> list[str]:
     """The flat ref list a sheet stores, in acquisition order.
 
@@ -185,12 +200,75 @@ def owned_feat_refs(provenance: Iterable[FeatProvenance]) -> list[str]:
     return refs
 
 
+@dataclass(frozen=True, slots=True)
+class FeatGrantRule:
+    """What one source is allowed to grant, translated from its declaration.
+
+    Three declarations say the same three things in three shapes
+    (``species.feat_choice``, a feature ``choice``, the level table).  This is
+    the one shape the write path validates against, so "may this source give
+    this feat" is not re-implemented at each call site.
+    """
+
+    count: int = 1
+    category: str = ""
+    #: Empty means "no list"; ``category`` still applies when set.
+    allowed_refs: tuple[str, ...] = ()
+    #: The ASI slot may be answered without picking a feat at all.
+    allows_plain_increase: bool = False
+
+
+def rule_from_species(species: Any) -> FeatGrantRule | None:
+    """``species.feat_choice{count, allowed_refs}``, or None when it grants none."""
+
+    choice = species.get("feat_choice") if isinstance(species, Mapping) else None
+    if not isinstance(choice, Mapping):
+        return None
+    return FeatGrantRule(
+        count=int(choice.get("count") or 1),
+        allowed_refs=tuple(str(ref) for ref in choice.get("allowed_refs") or ()),
+    )
+
+
+def rule_from_feature(definition: Any) -> FeatGrantRule | None:
+    """A class/subclass feature's ``choice{count, category, enabled_options}``.
+
+    ``definition`` is a ``ClassFeatureDefinition``; it is taken as ``Any`` on
+    purpose -- importing ``progression.models`` here would close a package
+    cycle and this function only reads three attributes.
+    """
+
+    choice = getattr(definition, "choice", None)
+    if choice is None:
+        return None
+    return FeatGrantRule(
+        count=int(getattr(choice, "count", 1) or 1),
+        category=str(getattr(choice, "category", "") or ""),
+        allowed_refs=tuple(getattr(choice, "enabled_options", ()) or ()),
+        allows_plain_increase=bool(getattr(choice, "allows_plain_increase", False)),
+    )
+
+
+def rule_from_advancement(
+    category: str, *, allows_plain_increase: bool = False,
+) -> FeatGrantRule:
+    """The level table grants exactly one feat of the slot's category."""
+
+    return FeatGrantRule(
+        count=1,
+        category=category,
+        allows_plain_increase=allows_plain_increase,
+    )
+
+
 def acquire(
     existing: Sequence[FeatProvenance],
     ref: str,
     source: FeatProvenance,
     *,
     repeatable: bool,
+    rule: FeatGrantRule | None = None,
+    definitions: Mapping[str, Any] | None = None,
 ) -> tuple[FeatProvenance, ...]:
     """Add one grant, or explain why it cannot be added.
 
@@ -205,6 +283,19 @@ def acquire(
         raise FeatAcquisitionError(
             f"source {source.ref} does not grant {ref}"
         )
+    if rule is not None:
+        if rule.category:
+            definition = (definitions or {}).get(_ref_id(ref))
+            actual = str(getattr(definition, "category", "") or "")
+            if actual != rule.category:
+                raise FeatAcquisitionError(
+                    f"{ref} is a {actual or 'undeclared'} feat, but {source.source} "
+                    f"only grants {rule.category}"
+                )
+        if rule.allowed_refs and ref not in rule.allowed_refs:
+            raise FeatAcquisitionError(
+                f"{ref} is not in the allowed list of {source.source}"
+            )
     for item in existing:
         if item.ref != ref:
             continue
@@ -216,6 +307,19 @@ def acquire(
         if item.source_kind == source.source_kind and item.source_ref == source.source_ref:
             raise FeatAcquisitionError(
                 f"{ref} was already acquired from {source.source}"
+            )
+    if rule is not None:
+        # 数量放在重复判定之后：同一来源给两次时，"已经给过"比"数量不符"
+        # 更准确地描述发生了什么，也是玩家能照着改的那条。
+        granted = [
+            item for item in existing
+            if item.source_kind == source.source_kind
+            and item.source_ref == source.source_ref
+        ]
+        if len(granted) + 1 > rule.count:
+            raise FeatAcquisitionError(
+                f"{source.source} may grant {rule.count} feat(s); "
+                f"this would be {len(granted) + 1}"
             )
     return (*existing, source)
 
@@ -283,8 +387,13 @@ def _ref_id(ref: str) -> str:
 __all__ = [
     "SOURCE_KINDS",
     "FeatAcquisitionError",
+    "FeatGrantRule",
     "FeatProvenance",
     "acquire",
     "feat_provenance",
     "owned_feat_refs",
+    "refresh_feat_refs",
+    "rule_from_advancement",
+    "rule_from_feature",
+    "rule_from_species",
 ]

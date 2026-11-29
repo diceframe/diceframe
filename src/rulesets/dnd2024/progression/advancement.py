@@ -32,6 +32,7 @@ from src.rulesets.dnd2024.features.catalog import (
     FeatCatalogError,
     advancement_feat_entities,
 )
+from src.rulesets.dnd2024.features.feat_provenance import refresh_feat_refs
 from src.rulesets.dnd2024.features import option_pool
 from src.rulesets.dnd2024.progression.catalog import (
     Dnd2024ProgressionCatalog,
@@ -1049,22 +1050,12 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         subclass_ref = str(preview["choices"].get("subclass_ref") or "")
         if subclass_ref:
             features["subclass_ref"] = subclass_ref
-        advancement_feat_ref = str(preview["diff"].get("advancement_feat_ref") or "")
-        if advancement_feat_ref:
-            features.setdefault("feat_refs", []).append(advancement_feat_ref)
         choice_records = preview["diff"].get("feature_choices") or []
         if choice_records:
             # 选项槽与专长所有权分开保存：前者记录玩家选了什么、哪一级选的，
             # 后者才是既有专长前提与被动效果读取的所有权来源。技能选择只写
             # 槽，不写 feat_refs——否则 "skill:stealth" 会被当成一个专长。
             features.setdefault("feature_choices", []).extend(deepcopy(choice_records))
-            owned_refs = features.setdefault("feat_refs", [])
-            for record in choice_records:
-                for ref in record["selected_refs"]:
-                    if not str(ref).startswith("feat:"):
-                        continue
-                    if ref not in owned_refs:
-                        owned_refs.append(ref)
         # 池子写的是"当前持有的那一组"，不是"这一级新加了什么"：替换要能把
         # 旧的取下来，而追加记录只能表达加法。逐级提交内容留在 history 里。
         for record in preview["diff"].get("feature_pool_records") or []:
@@ -1115,6 +1106,10 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             "diff": deepcopy(preview["diff"]),
             "source_ref": preview["source_ref"],
         })
+        # ``feat_refs`` is a cache over the sources (history, build, features),
+        # not a second ledger: refresh it once the history entry exists instead
+        # of appending at each grant site.
+        refresh_feat_refs(self.bundle, character)
         self._update_spellcasting(character, preview)
         self._update_derived(character)
         return character
