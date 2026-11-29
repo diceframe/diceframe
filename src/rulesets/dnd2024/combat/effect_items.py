@@ -25,7 +25,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Container
+from collections.abc import Container, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -149,10 +149,13 @@ class EffectSource:
     # --- 特性声明 ---
     feature_id: str = ""
     channel_effect: str = ""
-    turns_remaining: int | None = None
     #: 生产方声明的 rider 种类（`condition` / `prone` / ...）。武器精通与
     #: save_action 结果行没有种类，留空，事件里就不出现这个键。
     source_rider: str = ""
+    #: item 的 `lifetime.rounds` 该落成哪个事件键。两套历史写法都有人读：
+    #: Intimidating Presence 用 `turns_remaining`，Superior Defense 用
+    #: `duration_rounds`。"还能撑几轮"只有一个语义，键名由发射点定。
+    rounds_key: str = "turns_remaining"
     # --- 到期机制等：由来源按自己的时钟算，不进 item，但必须登记进 order ---
     extra: tuple[tuple[str, Any], ...] = ()
     # --- 该发射点的历史键序（空 = 不重排、不校验） ---
@@ -212,6 +215,19 @@ ORDER_SUPERIOR_DEFENSE = (
 ORDER_INTIMIDATING_PRESENCE = (
     "type", "target_id", "condition", "duration", "turns_remaining",
     "source_actor_id", "feature_id", "channel_effect", "save_repeat",
+)
+
+#: Hurl Through Hell：命中结算里发，`banishment` 排在最后。
+ORDER_HURL_THROUGH_HELL = (
+    "type", "target_id", "condition", "duration", "turns_remaining",
+    "source_actor_id", "feature_id", "banishment",
+)
+
+#: Abjure Foes：`ends_on_damage` 与三选一限制排在 `channel_effect` 之后。
+ORDER_ABJURE_FOES = (
+    "type", "target_id", "condition", "duration", "turns_remaining",
+    "source_actor_id", "feature_id", "channel_effect",
+    "ends_on_damage", "turn_choice_limit",
 )
 
 
@@ -865,6 +881,40 @@ def render_effect(
     return events
 
 
+def render_effect_items(
+    items: Sequence[dict[str, Any]],
+    feature_id: str = "",
+    *,
+    target_id: str,
+    source_actor_id: str,
+    order: tuple[str, ...] = (),
+    rounds_key: str = "turns_remaining",
+    extra: tuple[tuple[str, Any], ...] = (),
+    save_dc: int | None = None,
+    present_conditions: Container[str] = (),
+) -> list[dict[str, Any]]:
+    """一组效果项 → 事件，共用一个来源。
+
+    handler 只回答"以谁的名义、按哪份顺序"，不再逐项拼事件；空列表返回空，
+    由调用方决定"没有声明算不算错误"（有的能力必须有，有的可以不落状态）。
+    """
+
+    source = EffectSource(
+        feature_id=feature_id, order=order, rounds_key=rounds_key,
+        extra=extra, save_dc=save_dc,
+    )
+    events: list[dict[str, Any]] = []
+    for item in items:
+        events.extend(render_effect(
+            item,
+            target_id=target_id,
+            source_actor_id=source_actor_id,
+            source=source,
+            present_conditions=present_conditions,
+        ))
+    return events
+
+
 def _condition_applied(
     item: dict[str, Any],
     condition: dict[str, Any],
@@ -897,8 +947,10 @@ def _condition_applied(
             applied["feature_id"] = source.feature_id
         if source.channel_effect:
             applied["channel_effect"] = source.channel_effect
-        if source.turns_remaining is not None:
-            applied["turns_remaining"] = int(source.turns_remaining)
+        # "还能撑几轮"是 item 的事（`lifetime.rounds`）；落成哪个键由发射点
+        # 声明——`turns_remaining` 与 `duration_rounds` 是两个历史键名。
+        if lifetime.get("rounds") is not None:
+            applied[source.rounds_key] = int(lifetime["rounds"])
         if source.save_dc is not None and upkeep.get("repeat_save"):
             # "每回合重掷"是这条效应自己的维护方式（进 item 的 upkeep）；
             # DC 是落地当刻的快照（来源给）。两半都齐了才写这个键。

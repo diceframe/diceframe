@@ -128,13 +128,39 @@ def _walk(value: Any):
             yield from _walk(child)
 
 
-def _validate_no_executable_content(entity: dict[str, Any], path: Path) -> None:
-    for node in _walk(entity):
-        forbidden = _FORBIDDEN_EXECUTION_KEYS.intersection(str(key).lower() for key in node)
-        if forbidden:
-            raise RulesetBundleError(
-                f"executable content key is forbidden in {path}: {sorted(forbidden)[0]}"
+def _validate_no_executable_content(
+    entity: dict[str, Any], path: Path, delegated: frozenset[str],
+) -> None:
+    """Reject executable-looking keys, except inside delegated subtrees.
+
+    ``delegated`` names subtrees whose values are checked by a stricter
+    owner-specific validator (a closed field set that rejects unknown keys).
+    Inside those, the blacklist would only misfire: a condition's ``code`` is a
+    data identifier, and a closed set already makes it impossible to smuggle a
+    ``script`` in.  The loader itself never learns the ruleset's field names —
+    the runtime declares them.
+    """
+
+    def check(node: Any) -> None:
+        if isinstance(node, dict):
+            if delegated and set(node) & delegated:
+                # 整棵子树交给专属校验器，不再往里走——否则只是跳过这一层的
+                # 键名检查，子对象里的同名键照样会撞上黑名单。
+                return
+            forbidden = _FORBIDDEN_EXECUTION_KEYS.intersection(
+                str(key).lower() for key in node
             )
+            if forbidden:
+                raise RulesetBundleError(
+                    f"executable content key is forbidden in {path}: {sorted(forbidden)[0]}"
+                )
+            for value in node.values():
+                check(value)
+        elif isinstance(node, list):
+            for value in node:
+                check(value)
+
+    check(entity)
 
 
 def _validate_effects(entity: dict[str, Any], path: Path) -> None:
@@ -153,8 +179,14 @@ def _validate_effects(entity: dict[str, Any], path: Path) -> None:
 
 
 class RulesetBundleLoader:
-    def __init__(self, bundles_dir: str | Path):
+    def __init__(
+        self, bundles_dir: str | Path, *,
+        delegated_subtrees: frozenset[str] = frozenset(),
+    ):
         self.bundles_dir = Path(bundles_dir)
+        #: 由 ruleset 自己声明的子树：其字段闭集比通用黑名单更严，
+        #: 黑名单不再进入它们内部。
+        self._delegated_subtrees = frozenset(delegated_subtrees)
 
     def load(self, directory_id: str, locale: str = "") -> LoadedRulesetBundle:
         directory_id = _required_text(directory_id, "directory_id", _ID_RE)
@@ -266,7 +298,7 @@ class RulesetBundleLoader:
                     )
                 if kind == "language":
                     _validate_language(entity, path)
-                _validate_no_executable_content(entity, path)
+                _validate_no_executable_content(entity, path, self._delegated_subtrees)
                 _validate_effects(entity, path)
                 # 来源写在实体上而不是靠目录布局：同一条目录（feats/）里可以
                 # 同时装 SRD 与 PHB 的内容，只靠"文件放在哪"是分不出来的。

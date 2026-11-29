@@ -108,6 +108,38 @@ def _normalize_legacy_check_bonus(event: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+def _validate_class_feature_effects(bundle: LoadedRulesetBundle) -> None:
+    """Every declared `effect_items` entry must be a legal v2 item.
+
+    Done at load time, in the assembly layer, so a broken declaration fails
+    where the content is read rather than the first time a feature is used.
+    `features.models` only checks "array of objects" — it cannot import
+    `combat.effect_items` at module scope without creating a cycle, and this
+    runtime already depends on combat, so the semantic check belongs here.
+    """
+
+    from src.rulesets.dnd2024.combat.effect_items import validate_effect_item
+
+    def walk(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            if "effect_items" in node:
+                items = node["effect_items"]
+                if not isinstance(items, list):
+                    raise ValueError(f"{path}.effect_items must be an array")
+                label = str(node.get("id") or path)
+                for index, item in enumerate(items):
+                    validate_effect_item(item, f"{label}.effect_items[{index}]")
+            for key, value in node.items():
+                walk(value, f"{path}.{key}")
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                walk(value, f"{path}[{index}]")
+
+    for kind in ("class_feature_catalog", "subclass_catalog"):
+        for entity in bundle.list(kind):
+            walk(entity, kind)
+
+
 class Dnd2024Runtime:
     def scene_objective_context(self, instance: Any, *, viewer_is_gm: bool) -> dict[str, Any]:
         from src.engine.staged_transaction import fork_domain_state
@@ -173,7 +205,14 @@ class Dnd2024Runtime:
         director_mode: str = "assist",
     ):
         default = Path(__file__).resolve().parents[3] / "templates" / "rulesets"
-        self._loader = RulesetBundleLoader(bundles_dir or default)
+        self._loader = RulesetBundleLoader(
+            bundles_dir or default,
+            # `effect_items` 由 `validate_effect_item` 的字段闭集管，比通用
+            # 黑名单更严：未知键直接拒绝，`script` 之类根本写不进去，而条件
+            # 的 `code` 是数据标识符，不该被黑名单误伤。通用层不认识这个
+            # 字段名，由 ruleset 在这里声明。
+            delegated_subtrees=frozenset({"effect_items"}),
+        )
         self._bundle_cache: dict[str, LoadedRulesetBundle] = {}
         default_adventures = (
             Path(__file__).resolve().parents[3] / "templates" / "adventures"
@@ -447,6 +486,7 @@ class Dnd2024Runtime:
 
         validate_item_declarations(bundle)
         validate_treasure_tables(bundle)
+        _validate_class_feature_effects(bundle)
         self._bundle_cache[cache_key] = bundle
         return bundle
 

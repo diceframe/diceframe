@@ -370,6 +370,30 @@ INVOCATION_EFFECT_KEYS = (
 INVOCATION_BINDINGS = frozenset({"known_cantrip", "origin_feat"})
 
 
+def _parse_effect_items(feature_id: str, raw: Any) -> tuple[dict[str, Any], ...]:
+    """A feature's declared effects, structurally checked here.
+
+    Only "is an array of objects" is enforced at this layer; the closed field
+    sets live in `combat.effect_items` and are validated at load time by the
+    runtime.  Splitting it this way keeps `features` free of a `combat`
+    dependency — the alternative (a function-local import) hides a cycle
+    rather than removing it.
+    """
+
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ClassFeatureError(f"{feature_id}.effect_items must be an array")
+    parsed: list[dict[str, Any]] = []
+    for index, entry in enumerate(raw):
+        if not isinstance(entry, dict):
+            raise ClassFeatureError(
+                f"{feature_id}.effect_items[{index}] must be an object"
+            )
+        parsed.append(entry)
+    return tuple(parsed)
+
+
 def _parse_check_modifiers(feature_id: str, raw: Any) -> tuple[dict[str, Any], ...]:
     """Parse the ``check_modifiers`` array, failing closed on every shape.
 
@@ -898,6 +922,13 @@ class ClassFeatureDefinition:
     choice: FeatureChoice | None = None
     #: 检定修正声明，与 `choice` 并列（`parameters` 只收标量）。
     check_modifiers: tuple[dict[str, Any], ...] = ()
+    #: 这个特性落地哪些效应（v2 项）。与 `parameters` 同级、分工不同：
+    #: `parameters` 说"算多少"，`effect_items` 说"落什么"。
+    #: 这里只做结构校验；v2 语义校验在加载期由 runtime 统一做——本模块顶层
+    #: import `combat.effect_items` 会成环（combat 包 → engine →
+    #: character.derivation → features 包），而把环藏进函数内 import 只是
+    #: 让下一个读的人看不见它。
+    effect_items: tuple[dict[str, Any], ...] = ()
 
     @property
     def key(self) -> tuple[str, str]:
@@ -1187,6 +1218,7 @@ class Dnd2024ClassFeatureCatalog:
             check_modifiers=_parse_check_modifiers(
                 feature_id, raw.get("check_modifiers"),
             ),
+            effect_items=_parse_effect_items(feature_id, raw.get("effect_items")),
         )
 
     @classmethod

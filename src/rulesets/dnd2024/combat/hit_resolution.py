@@ -12,6 +12,7 @@ from src.rulesets.dnd2024.features.resources import (
 )
 from .effect_items import (
     ORDER_APPLICATION,
+    ORDER_HURL_THROUGH_HELL,
     ORDER_RIDER,
     EffectSource,
     duration_of,
@@ -20,6 +21,7 @@ from .effect_items import (
     normalize_mastery_row,
     normalize_rider_items,
     render_effect,
+    render_effect_items,
 )
 from .action_adapter import (
     attack_damage_node,
@@ -890,20 +892,17 @@ class CombatHitResolutionMixin:
                 damage["feature_id"] = feature_id
                 damage["source_actor_id"] = attacker_id
                 events.append(damage)
-        events.append({
-            "type": "condition.applied",
-            "target_id": str(target["actor_id"]),
-            "condition": str(self.features.feature_value(
-                character, feature_id, "condition", "incapacitated",
-            ) or "incapacitated"),
+        # 落什么由内容声明（`effect_items`，§7.3）。
+        events.extend(render_effect_items(
+            self.features.feature_effect_items(character, feature_id),
+            feature_id,
+            target_id=str(target["actor_id"]),
+            source_actor_id=attacker_id,
             # "until the end of your next turn" 里的 your 是邪术师：归属是
             # 施法者，不是被失能的目标自己。
-            "duration": "caster_next_turn_end",
-            "turns_remaining": 2,
-            "source_actor_id": attacker_id,
-            "feature_id": feature_id,
-            "banishment": "guided",
-        })
+            order=ORDER_HURL_THROUGH_HELL,
+            extra=(("banishment", "guided"),),
+        ))
         return events
 
     def _hit_tail_events(

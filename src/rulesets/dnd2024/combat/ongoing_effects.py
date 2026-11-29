@@ -15,6 +15,7 @@ from .effect_items import (
     ORDER_SUPERIOR_DEFENSE,
     EffectSource,
     render_effect,
+    render_effect_items,
 )
 from .primitives import (
     INTIMIDATING_PRESENCE_DURATION,
@@ -152,35 +153,35 @@ class CombatOngoingEffectsMixin:
     ) -> list[dict[str, Any]]:
         """Nature's Veil: Invisible until the end of the actor's next turn.
 
-        ``caster_next_turn_end`` with two ticks is exactly that span: the
-        actor's own turn end takes it to one, the next one takes it to zero.
-        Nothing else ends it -- attacking or being attacked does not, because
-        the SRD text grants a fixed span and the generic visibility rules
-        already answer who can see whom.  Re-applying writes the same
-        condition again rather than stacking a second one.
+        ``caster_next_turn_end`` with two rounds is exactly that span: the
+        actor's own turn end takes it to one, the next one to zero.  Nothing
+        else ends it -- attacking or being attacked does not, because the SRD
+        text grants a fixed span and the generic visibility rules already
+        answer who can see whom.
+
+        落什么由内容声明（`effect_items`，§7.3）；这个 handler 只回答"以谁的
+        名义"。声明缺失就报错，不做默认值兜底——一条静默不生效的隐形比一条
+        报错的隐形难查得多。
         """
 
         character = self._feature_character(actor)
-        condition = str(self.features.feature_value(
-            character, feature_id, "condition", "invisible",
-        ) or "invisible")
-        duration = str(self.features.feature_value(
-            character, feature_id, "condition_duration", "caster_next_turn_end",
-        ) or "caster_next_turn_end")
-        turns = int(self.features.feature_value(
-            character, feature_id, "condition_turns", 2,
-        ) or 2)
+        items = self.features.feature_effect_items(character, feature_id)
+        if not items:
+            raise CombatIntentError(
+                f"{feature_id} declares no effect_items; the invisible capability needs one"
+            )
         actor_id = str(actor["actor_id"])
-        return render_effect(
-            {"condition": {"code": condition},
-             "lifetime": {"duration": duration}},
-            target_id=actor_id,
-            source_actor_id=actor_id,
-            source=EffectSource(
-                feature_id=feature_id, turns_remaining=turns,
-                order=ORDER_NATURES_VEIL,
-            ),
-        )
+        events: list[dict[str, Any]] = []
+        for item in items:
+            events.extend(render_effect(
+                item,
+                target_id=actor_id,
+                source_actor_id=actor_id,
+                source=EffectSource(
+                    feature_id=feature_id, order=ORDER_NATURES_VEIL,
+                ),
+            ))
+        return events
 
     def _resistance_all_events(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
@@ -212,15 +213,16 @@ class CombatOngoingEffectsMixin:
         # 轮数，哪一个先到就结束——这是战场事实，不是效应本体，所以走 extra。
         return render_effect(
             {"condition": {"code": SUPERIOR_DEFENSE_CONDITION},
-             "lifetime": {"duration": SUPERIOR_DEFENSE_DURATION}},
+             "lifetime": {"duration": SUPERIOR_DEFENSE_DURATION, "rounds": rounds}},
             target_id=actor_id,
             source_actor_id=actor_id,
             source=EffectSource(
                 feature_id=feature_id,
                 order=ORDER_SUPERIOR_DEFENSE,
+                # 轮数进 item；键名是这一支的历史写法（`duration_rounds`）。
+                rounds_key="duration_rounds",
                 extra=(
                     ("duration_minutes", minutes),
-                    ("duration_rounds", rounds),
                     ("expires_at_minute", now + minutes),
                     ("expires_at_round", int(combat.get("round", 1) or 1) + rounds),
                     ("resist_all_except", [
@@ -466,12 +468,18 @@ class CombatOngoingEffectsMixin:
         save_ability = str(self.features.feature_value(
             character, feature_id, "save_ability", "wis",
         ) or "wis")
-        condition = str(self.features.feature_value(
-            character, feature_id, "condition", "frightened",
-        ) or "frightened")
-        minutes = int(self.features.feature_value(
-            character, feature_id, "condition_minutes", 1,
-        ) or 1)
+        # 落什么由内容声明；`save_ability` / `dc_ability` / `target_range_ft`
+        # 依旧是参数——它们回答"对谁、掷什么、多难"，不是"落什么"。
+        items = [
+            item for item in self.features.feature_effect_items(character, feature_id)
+            if isinstance(item.get("condition"), dict)
+        ]
+        if not items:
+            raise CombatIntentError(
+                f"{feature_id} declares no condition effect; "
+                "Intimidating Presence needs one"
+            )
+        condition = str(items[0]["condition"].get("code") or "")
         range_ft = int(self.features.feature_value(
             character, feature_id, "target_range_ft", 30,
         ) or 30)
@@ -521,19 +529,13 @@ class CombatOngoingEffectsMixin:
                 continue
             # "每回合重掷"进 item 的 upkeep，DC 快照由来源给；两者齐了才落
             # `save_repeat`。`channel_effect` 是这条通道的身份，不是载荷。
-            events.extend(render_effect(
-                {"condition": {"code": condition},
-                 "lifetime": {"duration": INTIMIDATING_PRESENCE_DURATION},
-                 "upkeep": {"repeat_save": save_ability}},
+            events.extend(render_effect_items(
+                items, feature_id,
                 target_id=target_id,
                 source_actor_id=actor_id,
-                source=EffectSource(
-                    feature_id=feature_id,
-                    channel_effect="intimidating_presence",
-                    turns_remaining=minutes * 10,
-                    save_dc=dc,
-                    order=ORDER_INTIMIDATING_PRESENCE,
-                ),
+                order=ORDER_INTIMIDATING_PRESENCE,
+                save_dc=dc,
+                extra=(("channel_effect", "intimidating_presence"),),
             ))
         return events
 

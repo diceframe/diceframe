@@ -885,16 +885,27 @@
             "target_range_ft": 60,
             "target_count_ability": "cha",
             "target_count_minimum": 1,
-            "save_ability": "wis",
-            "condition": "frightened",
-            "condition_minutes": 1,
-            "turn_choice_limit": [
-              "move",
-              "action",
-              "bonus_action"
-            ],
-            "ends_on_damage": true
+            "save_ability": "wis"
           },
+          "effect_items": [
+            {
+              "condition": {
+                "code": "frightened",
+                "meta": {
+                  "ends_on_damage": true,
+                  "turn_choice_limit": [
+                    "move",
+                    "action",
+                    "bonus_action"
+                  ]
+                }
+              },
+              "lifetime": {
+                "duration": "abjure_foes",
+                "rounds": 10
+              }
+            }
+          ],
           "capabilities": [
             {
               "id": "abjure_foes",
@@ -1510,11 +1521,22 @@
           "parameters": {
             "target_range_ft": 30,
             "save_ability": "wis",
-            "dc_ability": "str",
-            "condition": "frightened",
-            "condition_minutes": 1,
-            "repeat_save": true
+            "dc_ability": "str"
           },
+          "effect_items": [
+            {
+              "condition": {
+                "code": "frightened"
+              },
+              "lifetime": {
+                "duration": "intimidating_presence",
+                "rounds": 10
+              },
+              "upkeep": {
+                "repeat_save": "wis"
+              }
+            }
+          ],
           "capabilities": [
             {
               "id": "intimidating_presence",
@@ -1922,11 +1944,17 @@
           "resource_id": "natures_veil",
           "source_ref": "srd-5.2.1:p59:natures-veil",
           "summary": "As a Bonus Action, you can give yourself the Invisible condition until the end of your next turn. You can use this feature a number of times equal to your Wisdom modifier (minimum of once), and you regain all expended uses when you finish a Long Rest.",
-          "parameters": {
-            "condition": "invisible",
-            "condition_duration": "caster_next_turn_end",
-            "condition_turns": 2
-          },
+          "effect_items": [
+            {
+              "condition": {
+                "code": "invisible"
+              },
+              "lifetime": {
+                "duration": "caster_next_turn_end",
+                "rounds": 2
+              }
+            }
+          ],
           "capabilities": [
             {
               "id": "natures_veil",
@@ -2675,10 +2703,19 @@
             "damage_exempt_creature_types": [
               "fiend"
             ],
-            "condition": "incapacitated",
-            "condition_turns": 1,
             "uses_per_long_rest": 1
           },
+          "effect_items": [
+            {
+              "condition": {
+                "code": "incapacitated"
+              },
+              "lifetime": {
+                "duration": "caster_next_turn_end",
+                "rounds": 2
+              }
+            }
+          ],
           "capabilities": [
             {
               "id": "hurl_through_hell_restore",

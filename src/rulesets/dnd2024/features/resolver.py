@@ -465,6 +465,31 @@ class Dnd2024ClassFeatureResolver:
             return default
         return self._value(definition, character, key, default)
 
+    def feature_effect_items(
+        self,
+        character: Mapping[str, Any] | None,
+        feature_id: str,
+        *,
+        owner: str | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        """What this owned feature lands on a target, as v2 items.
+
+        Empty means the feature does not declare its effects (yet) — the caller
+        then keeps its own construction.  Unlike `feature_value`, this returns
+        the declaration as a whole: an effect is not a scalar, and splitting it
+        back into keys would rebuild the dialect this refactor removes.
+        """
+
+        wanted = str(feature_id)
+        wanted_owner = str(owner) if owner is not None else None
+        for definition in self.features_for(character):
+            if definition.id != wanted:
+                continue
+            if wanted_owner is not None and definition.owner != wanted_owner:
+                continue
+            return definition.effect_items
+        return ()
+
     def saving_throw_proficiency_all(
         self, character: Mapping[str, Any] | None,
     ) -> bool:

@@ -179,3 +179,76 @@ def test_a_plain_mastery_condition_orders_duration_before_the_source() -> None:
     assert list(applied) == [
         "type", "target_id", "condition", "duration", "source_actor_id",
     ]
+
+
+# ---------------------------------------------------------------------------
+# 7. Hurl Through Hell（`hit_resolution` 里发，没有对应 action）
+#
+# 这条是"放 feature 级而不是 actions[]"的直接理由：它唯一的 action 是
+# `restore_feature_use`，真正的效应挂在命中结算里。
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def fiend14(bundle):
+    from test_dnd2024_long_effects import _fiend
+
+    return _fiend(bundle, 14)
+
+
+def test_hurl_through_hell_key_order_is_recorded(fiend14) -> None:
+    """效果来自内容声明；`banishment` 仍由来源补。
+
+    同一份数据里原本写着 `condition_turns: 1`，而代码硬编码 `turns_remaining: 2`
+    ——那条参数从来没被读过。迁移时按 SRD 文本（"until the end of your next
+    turn"）统一成 2 轮，事件本身不变。
+    """
+
+    from test_dnd2024_channel_control import _attack
+
+    engine, instance = _setup(fiend14)
+    _start(engine, instance, enemies=_two_enemies())
+    events, _decisions = _attack(
+        engine, instance, "item:dagger",
+        dice=[20, 1, 1] + [6] * 8, hurl_through_hell=True,
+    )
+    applied = _applied(events)
+    assert len(applied) == 1
+    assert applied[0]["condition"] == "incapacitated"
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "turns_remaining",
+        "source_actor_id", "feature_id", "banishment",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 8. Abjure Foes：`turn_choice_limit` 与 `ends_on_damage` 走条件 meta
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def paladin9(bundle):
+    from test_dnd2024_channel_control import _paladin_sheet
+
+    return _paladin_sheet(bundle, 9)
+
+
+def test_abjure_foes_key_order_is_recorded(paladin9) -> None:
+    """三选一限制与"受伤即结束"都是条件的附加字段，跟 meta 一起落顶层。"""
+
+    engine, instance = _setup(paladin9)
+    _start(engine, instance, enemies=_two_enemies())
+    # Charisma modifier 决定目标数（+2），所以要给两个目标。
+    resolved = _capability(
+        engine, instance, "abjure_foes", [3, 3],
+        target_ids=["enemy:goblin-1", "enemy:goblin-2"],
+    )
+    assert resolved["ok"] is True, resolved
+    engine.apply_batch(instance, resolved["event_batch"])
+    applied = _applied(resolved["event_batch"]["events"])
+    assert len(applied) == 2
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "turns_remaining",
+        "source_actor_id", "feature_id", "channel_effect",
+        "ends_on_damage", "turn_choice_limit",
+    ]
