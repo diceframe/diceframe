@@ -4,12 +4,6 @@
   "id": "defense",
   "automation_level": "deterministic",
   "category": "fighting_style",
-  "requires": [
-    {
-      "kind": "feature",
-      "id": "fighting_style"
-    }
-  ],
   "repeatable": false,
   "passive_effects": [
     {

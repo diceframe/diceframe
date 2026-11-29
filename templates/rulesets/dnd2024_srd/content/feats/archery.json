@@ -4,12 +4,6 @@
   "id": "archery",
   "automation_level": "deterministic",
   "category": "fighting_style",
-  "requires": [
-    {
-      "kind": "feature",
-      "id": "fighting_style"
-    }
-  ],
   "repeatable": false,
   "parameters": {
     "ranged_attack_bonus": 2

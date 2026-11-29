@@ -4,12 +4,6 @@
   "id": "great_weapon_fighting",
   "automation_level": "deterministic",
   "category": "fighting_style",
-  "requires": [
-    {
-      "kind": "feature",
-      "id": "fighting_style"
-    }
-  ],
   "repeatable": false,
   "parameters": {
     "two_handed_melee_damage_die_minimum": 3
