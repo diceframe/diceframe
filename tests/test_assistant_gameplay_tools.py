@@ -311,7 +311,7 @@ async def test_request_ability_check_refuses_a_player_whose_viewer_looks_like_a_
 
     result = await tool.handler(dict(ARGS), "alice")
 
-    assert result["code"] == "GM_ONLY"
+    assert result["error_code"] == "forbidden"
     assert writes == []
 
 
@@ -323,7 +323,7 @@ async def test_an_unknown_skill_comes_back_with_the_list_and_creates_nothing():
 
     # 错的 id 必须在建请求之前挡住：否则玩家点"掷"才报错，还会留一条
     # 永远 pending 的请求。
-    assert result["code"] == "UNKNOWN_SKILL"
+    assert result["error_code"] == "unknown_skill"
     assert result["target_uid"] == "alice"
     assert result["skills"] == ["perception", "stealth"]
     assert result["abilities"] == OPTIONS["abilities"]
@@ -336,7 +336,7 @@ async def test_an_unknown_ability_comes_back_with_the_list():
 
     result = await tool.handler({**ARGS, "skill": "", "ability": "luck"}, "gm")
 
-    assert result["code"] == "UNKNOWN_ABILITY"
+    assert result["error_code"] == "unknown_ability"
     assert result["target_uid"] == "alice"
     assert "luck" in result["error"] and "str" in result["error"]
     assert writes == []
@@ -352,7 +352,7 @@ async def test_request_ability_check_needs_exactly_one_of_ability_and_skill(over
 
     result = await tool.handler({**ARGS, **override}, "gm")
 
-    assert result["code"] == "INVALID_ARGUMENTS"
+    assert result["error_code"] == "invalid_arguments"
     assert writes == []
 
 
@@ -365,8 +365,9 @@ async def test_a_ruleset_that_cannot_check_is_refused_outright():
 
     result = await tool.handler(dict(ARGS), "gm")
 
-    assert result["code"] == "CHECKS_UNAVAILABLE"
-    assert "does not support" in result["error"]
+    assert result["error_code"] == "checks_unavailable"
+    # 文案按请求语言本地化，断言落在稳定码上。
+    assert result["error_code"] == "checks_unavailable"
     assert writes == []
     assert [uid for uid, _options in calls] == ["alice"]
 
@@ -391,7 +392,7 @@ async def test_a_character_that_is_not_ready_is_a_tool_error_not_a_run_abort():
 
     result = await tool.handler(dict(ARGS), "gm")
 
-    assert result["code"] == "CHECK_OPTIONS_UNAVAILABLE"
+    assert result["error_code"] == "check_options_unavailable"
     assert result["target_uid"] == "alice"
     assert "ruleset_character" in result["error"]
     assert writes == []
@@ -403,7 +404,7 @@ async def test_a_target_outside_the_party_comes_back_with_the_player_list():
 
     result = await tool.handler({**ARGS, "target_uids": ["carol"]}, "gm")
 
-    assert result["code"] == "UNKNOWN_TARGET"
+    assert result["error_code"] == "unknown_target"
     assert [row["uid"] for row in result["targets"]] == ["alice", "bob"]
     assert [row["name"] for row in result["targets"]] == ["Alice", "Bob"]
     assert writes == []

@@ -1,0 +1,9 @@
+# src/webui/services/assistant_gameplay_tools.py 返回给请求方的提示。
+"zh-CN":
+  check_options_unavailable: "这张角色卡还不能接受检定：%{reason}"
+  checks_unavailable: "本规则集不支持属性检定"
+  exactly_one_of_ability_or_skill: "ability 与 skill 必须且只能给一个"
+  only_gm_can_request_check: "只有游戏主持人可以要求检定"
+  targets_must_be_players: "每个目标都必须是本局的玩家"
+  unknown_ability: "%{ability} 不是本局可用的属性；可选：%{choices}"
+  unknown_skill: "%{skill} 不是这张角色卡可被要求的技能；可选：%{choices}"
