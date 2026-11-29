@@ -632,6 +632,31 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 所以 3b/3c 的实际范围是**产状态的那 7 个时长键 + 4 个 `condition` 键 + 若干 gate
 键**，不是 84 个。数值类永远由代码算——骰子怎么组成不是数据能表达的效应。
 
+### 7.5 哪些效应本来就该在代码里
+
+"进内容"不是一个可以一刀切的结论。实测 27 个内联 `condition.applied` 后，按
+"这个值是谁的属性"分三类：
+
+| 类别 | 例 | 归属 |
+|---|---|---|
+| **动作的定义** | `dodging` / `disengaged`（Dodge、Disengage 的机制结果）、`stable`（稳定动作）、`invisible` + `ends_on:[attack_roll, spell_cast]`（Hide 的隐匿规则） | **留代码**。换内容包不会改它，改了就是改规则集的身份 |
+| **运行时输入** | GM 裁定的 `condition_id` | 留代码，码由请求给 |
+| **特性 / 法术 / 物品的声明** | `rage`、`sacred_weapon`、`divine_sense`、`smite_of_protection`、`innate_sorcery`、`spare_the_dying`、`steady_aim`、`abjure_foes` | **进内容**——同一 ruleset 下不同内容包可以不同，`parameters` 本来就在这么做 |
+
+还有第四类，容易被漏：**条件码已经来自数据行**（`row["condition"]`、
+`effect["condition"]`、`choice["sustained_condition"]`），只是事件内联拼装。
+它们不需要搬数据，只需要换出口（`attack_riders` 4 处、`martial_actions` 5 处、
+`reaction_spells` 2 处、`exploration` 1 处）。
+
+**"该不该进内容"和"该不该走统一渲染器"是两个问题。** 动作定义留在代码里，
+但那 5 处事件照样应该由 `render_effect` 拼——item 由代码构造，不来自内容。
+两者都收敛到同一个出口，形状才只有一套。
+
+一个已知的语义缺口：`_condition_applied` 现在给缺失 `lifetime` 的 item 补
+`duration: "combat"`。而 "staggering" 的劣势明确**没有期限**（"它进行的下一次
+豁免"），写成 "combat" 等于"整场战斗"。批量迁移前要先决定：缺失是"没有期限"
+还是"按战斗时长"——`normalize_mastery_row` 的注释说的是前者，渲染器做的是后者。
+
 **第 4 步（维护者）**
 `upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
 标记转移。此前它们各写各的。

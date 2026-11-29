@@ -217,6 +217,15 @@ ORDER_INTIMIDATING_PRESENCE = (
     "source_actor_id", "feature_id", "channel_effect", "save_repeat",
 )
 
+#: Sacred Weapon：武器绑定数据与光照声明都在事件里，`source_actor_id` 与
+#: `feature_id` 排最后。
+ORDER_SACRED_WEAPON = (
+    "type", "target_id", "condition", "duration", "duration_minutes",
+    "expires_at_minute", "weapon_ref", "bonus", "ability",
+    "damage_type_choices", "bright_light_radius", "dim_light_beyond",
+    "light_automation", "source_actor_id", "feature_id",
+)
+
 #: Hurl Through Hell：命中结算里发，`banishment` 排在最后。
 ORDER_HURL_THROUGH_HELL = (
     "type", "target_id", "condition", "duration", "turns_remaining",

@@ -12,6 +12,7 @@ from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .effect_items import (
     ORDER_INTIMIDATING_PRESENCE,
     ORDER_NATURES_VEIL,
+    ORDER_SACRED_WEAPON,
     ORDER_SUPERIOR_DEFENSE,
     EffectSource,
     render_effect,
@@ -190,48 +191,40 @@ class CombatOngoingEffectsMixin:
 
         The condition carries the *exclusion* instead of an enumerated list of
         every type: a damage type added to the catalog later must be resisted by
-        default, and a copied list would silently be one entry short.  Both time
-        limits are recorded -- one real minute on the world clock and ten combat
-        rounds -- because a fight does not advance the clock and a rest does not
-        advance the round counter; whichever runs out first ends the effect.
+        default, and a copied list would silently be one entry short.
+
+        两个时钟仍由这里算：战斗轮不推进世界时钟、休息不推进轮数，哪一个先到
+        就结束——那是战场事实，不是效应本体。效应本身（条件码、排除列表、
+        结束条件、轮数）由内容声明。
         """
 
         character = self._feature_character(actor)
+        items = [
+            item for item in self.features.feature_effect_items(character, feature_id)
+            if isinstance(item.get("condition"), dict)
+        ]
+        if not items:
+            raise CombatIntentError(
+                f"{feature_id} declares no condition effect; "
+                "Superior Defense needs one"
+            )
+        rounds = int((items[0].get("lifetime") or {}).get("rounds") or 0)
         minutes = int(self.features.feature_value(
             character, feature_id, "duration_minutes", 1,
         ) or 1)
-        rounds = int(self.features.feature_value(
-            character, feature_id, "duration_rounds", 10,
-        ) or 10)
-        excepted = self.features.feature_value(
-            character, feature_id, "resist_all_except", ["force"],
-        ) or []
         now = self._logical_minutes(instance)
         actor_id = str(actor["actor_id"])
-        # 两个时钟与排除式抗性都由来源算：战斗轮不推进世界时钟、休息不推进
-        # 轮数，哪一个先到就结束——这是战场事实，不是效应本体，所以走 extra。
-        return render_effect(
-            {"condition": {"code": SUPERIOR_DEFENSE_CONDITION},
-             "lifetime": {"duration": SUPERIOR_DEFENSE_DURATION, "rounds": rounds}},
+        return render_effect_items(
+            items, feature_id,
             target_id=actor_id,
             source_actor_id=actor_id,
-            source=EffectSource(
-                feature_id=feature_id,
-                order=ORDER_SUPERIOR_DEFENSE,
-                # 轮数进 item；键名是这一支的历史写法（`duration_rounds`）。
-                rounds_key="duration_rounds",
-                extra=(
-                    ("duration_minutes", minutes),
-                    ("expires_at_minute", now + minutes),
-                    ("expires_at_round", int(combat.get("round", 1) or 1) + rounds),
-                    ("resist_all_except", [
-                        str(kind) for kind in excepted
-                        if isinstance(kind, str) and kind
-                    ]),
-                    ("ends_on_incapacitated", bool(self.features.feature_value(
-                        character, feature_id, "ends_on_incapacitated", False,
-                    ))),
-                ),
+            order=ORDER_SUPERIOR_DEFENSE,
+            # 轮数落成这一支的历史键名 `duration_rounds`。
+            rounds_key="duration_rounds",
+            extra=(
+                ("duration_minutes", minutes),
+                ("expires_at_minute", now + minutes),
+                ("expires_at_round", int(combat.get("round", 1) or 1) + rounds),
             ),
         )
 
@@ -694,25 +687,28 @@ class CombatOngoingEffectsMixin:
             "amount": 1,
             "feature_id": feature_id,
         })
-        events.append({
-            "type": "condition.applied", "target_id": actor_id,
-            "condition": SACRED_WEAPON_CONDITION,
-            "duration": SACRED_WEAPON_DURATION,
-            "duration_minutes": minutes,
-            "expires_at_minute": self._logical_minutes(instance) + minutes,
-            "weapon_ref": weapon_ref, "bonus": bonus, "ability": ability,
-            "damage_type_choices": choices,
-            # 光照只是可审计事实：没有光照系统时它不参与 AC、攻击、Hide 或
-            # 感知，所以这里显式写 guided，而不是假装已经自动判定。
-            "bright_light_radius": int(self.features.feature_value(
-                character, feature_id, "bright_light_radius", 20,
-            ) or 20),
-            "dim_light_beyond": int(self.features.feature_value(
-                character, feature_id, "dim_light_beyond", 20,
-            ) or 20),
-            "light_automation": str(self.features.feature_value(
-                character, feature_id, "light_automation", "guided",
-            ) or "guided"),
-            "source_actor_id": actor_id, "feature_id": feature_id,
-        })
+        # 条件码、时长与光照声明由内容给；武器引用、加成与类型选择是这次
+        # 使用的事实，走 extra。
+        items = [
+            item for item in self.features.feature_effect_items(character, feature_id)
+            if isinstance(item.get("condition"), dict)
+        ]
+        if not items:
+            raise CombatIntentError(
+                f"{feature_id} declares no condition effect; Sacred Weapon needs one"
+            )
+        events.extend(render_effect_items(
+            items, feature_id,
+            target_id=actor_id,
+            source_actor_id=actor_id,
+            order=ORDER_SACRED_WEAPON,
+            extra=(
+                ("duration_minutes", minutes),
+                ("expires_at_minute", self._logical_minutes(instance) + minutes),
+                ("weapon_ref", weapon_ref),
+                ("bonus", bonus),
+                ("ability", ability),
+                ("damage_type_choices", choices),
+            ),
+        ))
         return events

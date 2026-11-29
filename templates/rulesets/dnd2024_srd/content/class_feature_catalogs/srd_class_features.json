@@ -504,13 +504,25 @@
           "summary": "At the start of your turn, you can expend 3 Focus Points to bolster yourself against harm for 1 minute or until you have the Incapacitated condition. During that time, you have Resistance to all damage except Force damage.",
           "parameters": {
             "focus_cost": 3,
-            "duration_minutes": 1,
-            "duration_rounds": 10,
-            "resist_all_except": [
-              "force"
-            ],
-            "ends_on_incapacitated": true
+            "duration_minutes": 1
           },
+          "effect_items": [
+            {
+              "condition": {
+                "code": "superior_defense",
+                "meta": {
+                  "resist_all_except": [
+                    "force"
+                  ],
+                  "ends_on_incapacitated": true
+                }
+              },
+              "lifetime": {
+                "duration": "superior_defense",
+                "rounds": 10
+              }
+            }
+          ],
           "capabilities": [
             {
               "id": "superior_defense",
@@ -810,11 +822,23 @@
             "weapon_damage_type_choices": [
               "normal",
               "radiant"
-            ],
-            "bright_light_radius": 20,
-            "dim_light_beyond": 20,
-            "light_automation": "guided"
-          }
+            ]
+          },
+          "effect_items": [
+            {
+              "condition": {
+                "code": "sacred_weapon",
+                "meta": {
+                  "bright_light_radius": 20,
+                  "dim_light_beyond": 20,
+                  "light_automation": "guided"
+                }
+              },
+              "lifetime": {
+                "duration": "sacred_weapon"
+              }
+            }
+          ]
         },
         {
           "id": "paladins_smite",

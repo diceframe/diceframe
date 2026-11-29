@@ -252,3 +252,28 @@ def test_abjure_foes_key_order_is_recorded(paladin9) -> None:
         "source_actor_id", "feature_id", "channel_effect",
         "ends_on_damage", "turn_choice_limit",
     ]
+
+
+# ---------------------------------------------------------------------------
+# 9. Sacred Weapon：光照声明随条件走，武器绑定数据由来源补
+#
+# 它不是 class_capability，而是由"使用这件武器的第一次攻击"触发。
+# ---------------------------------------------------------------------------
+
+
+def test_sacred_weapon_key_order_is_recorded(paladin9) -> None:
+    from test_dnd2024_channel_control import MELEE, _attack
+
+    engine, instance = _setup(paladin9)
+    _start(engine, instance, enemies=_two_enemies())
+    events, _ = _attack(engine, instance, MELEE, activate_sacred_weapon=True)
+    applied = [
+        row for row in _applied(events) if row["condition"] == "sacred_weapon"
+    ]
+    assert len(applied) == 1
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "duration_minutes",
+        "expires_at_minute", "weapon_ref", "bonus", "ability",
+        "damage_type_choices", "bright_light_radius", "dim_light_beyond",
+        "light_automation", "source_actor_id", "feature_id",
+    ]
