@@ -394,7 +394,7 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
             game, _viewer = instance(args, owner)
             if args["run_id"] != game.run_id:
                 raise ValueError("Run changed; refresh first")
-            # GAP-44：`gm_instance` 的第一道与门读的是"全见投影"——任何已认证
+            # GAP-59：`gm_instance` 的第一道与门读的是"全见投影"——任何已认证
             # owner 的 `viewer.is_gm` 都是 True，所以它实际上永远放行。新工具
             # 不复制那道门，直接按这一局的 gm_uid 判。（`manual_rolls.create`
             # 自己也有一道 `uid != gm_uid`；两道判据当前等价，将来支持 co-GM
