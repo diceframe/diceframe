@@ -205,14 +205,7 @@ class Dnd2024Runtime:
         director_mode: str = "assist",
     ):
         default = Path(__file__).resolve().parents[3] / "templates" / "rulesets"
-        self._loader = RulesetBundleLoader(
-            bundles_dir or default,
-            # `effect_items` 由 `validate_effect_item` 的字段闭集管，比通用
-            # 黑名单更严：未知键直接拒绝，`script` 之类根本写不进去，而条件
-            # 的 `code` 是数据标识符，不该被黑名单误伤。通用层不认识这个
-            # 字段名，由 ruleset 在这里声明。
-            delegated_subtrees=frozenset({"effect_items"}),
-        )
+        self._loader = RulesetBundleLoader(bundles_dir or default)
         self._bundle_cache: dict[str, LoadedRulesetBundle] = {}
         default_adventures = (
             Path(__file__).resolve().parents[3] / "templates" / "adventures"

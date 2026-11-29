@@ -15,7 +15,6 @@ from ..features.resources import resource_state
 from .action_adapter import formula_node_from_dice_formula, maximize_dice_nodes, roll_damage_node
 from .effect_items import ORDER_ABJURE_FOES, render_effect_items
 from .primitives import (
-    ABJURE_FOES_DURATION,
     DIVINE_SENSE_CONDITION,
     DIVINE_SENSE_DURATION,
     TURN_UNDEAD_DURATION,

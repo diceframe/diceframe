@@ -458,11 +458,15 @@ overlay，走 bundle 的校验与引用检查。所以"效应怎么表达"要归
 每个 handler 自己拼。原先写的"84 个载荷键归一到 v2"方向对，但漏了两个前提。
 
 3a. ✅ **键序契约**（§7.1c）：`EffectSource.order` + `_ordered`。已落地。
-3b. ⏳ **时长归一**（§7.1b）：内容里 7 种时长写法 → `lifetime` 的单位；渲染器补
-   `lifetime.rounds` → `turns_remaining` / `duration_rounds` 的映射。**必须先做**，
-   否则 item 的 `lifetime` 无从算起。
-3c. ⏳ **效应进内容**（§7.3）：`actions[].effect_items`；加载期走 v2 校验。
-3d. ⏳ **接线**：29 个内联 `condition.applied` 发射点改读 item（§7.4 的范围）。
+3b. ✅ **时长归一**（§7.1b）：item 只有 `lifetime.rounds`，落成 `turns_remaining`
+   还是 `duration_rounds` 由 `EffectSource.rounds_key` 声明。
+3c. ✅ **效应进内容**（§7.3）：`effect_items`（feature 级）+ 委派子树 + 加载期校验。
+   已迁移 4 个声明了 `condition` 的特性：Nature's Veil / Hurl Through Hell /
+   Abjure Foes / Intimidating Presence，事件逐字不变（§7.2 基线 8 条）。
+3d. ⏳ **接线**：其余 `condition.applied` 发射点改读 item（§7.4 的范围）。
+   下一步的第一批是"补内容"：`superior_defense` / `rage` / `sacred_weapon` /
+   `holy_nimbus` / `dragon_wings` 的条件码还在代码常量里，内容没有 `condition`
+   键——先补进去，再迁移，否则 item 写不完整。
 
 已完成的接线（3 个战斗包内特性，事件逐字不变）：`_self_invisible_events` /
 `_resistance_all_events` / `_intimidating_presence_events`。**这 3 个只换了拼装

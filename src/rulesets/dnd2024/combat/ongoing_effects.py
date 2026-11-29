@@ -18,7 +18,6 @@ from .effect_items import (
     render_effect_items,
 )
 from .primitives import (
-    INTIMIDATING_PRESENCE_DURATION,
     PERSISTENT_RAGE_DURATION,
     RAGE_MAX_ROUNDS,
     SACRED_WEAPON_CONDITION,

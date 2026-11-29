@@ -57,6 +57,10 @@ class RulesetBundleManifest:
     # 非主来源的内容（例如 PHB 独有的专长），而不必假装它们是 SRD。
     primary_content_pack: str = ""
     content_packs: tuple[str, ...] = ()
+    #: 这些子树由内容包自己的专属校验器负责（字段闭集比通用黑名单更严），
+    #: 通用层的"可执行键"检查不再进入它们内部。声明在 manifest 里而不是由
+    #: 调用方传入：同一个 bundle 从任何入口加载，边界都该一致。
+    delegated_subtrees: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,14 +183,8 @@ def _validate_effects(entity: dict[str, Any], path: Path) -> None:
 
 
 class RulesetBundleLoader:
-    def __init__(
-        self, bundles_dir: str | Path, *,
-        delegated_subtrees: frozenset[str] = frozenset(),
-    ):
+    def __init__(self, bundles_dir: str | Path):
         self.bundles_dir = Path(bundles_dir)
-        #: 由 ruleset 自己声明的子树：其字段闭集比通用黑名单更严，
-        #: 黑名单不再进入它们内部。
-        self._delegated_subtrees = frozenset(delegated_subtrees)
 
     def load(self, directory_id: str, locale: str = "") -> LoadedRulesetBundle:
         directory_id = _required_text(directory_id, "directory_id", _ID_RE)
@@ -222,6 +220,11 @@ class RulesetBundleLoader:
             raise RulesetBundleError("supported_locales must not contain duplicates")
         if default_locale not in supported_locales:
             raise RulesetBundleError("default_locale must be listed in supported_locales")
+        delegated = raw.get("delegated_subtrees") or []
+        if not isinstance(delegated, list) or not all(
+            isinstance(item, str) and item for item in delegated
+        ):
+            raise RulesetBundleError("delegated_subtrees must be an array of names")
         license_block = raw.get("license")
         if not isinstance(license_block, dict):
             raise RulesetBundleError("license must be an object")
@@ -265,6 +268,7 @@ class RulesetBundleLoader:
             attribution_path=attribution_path,
             primary_content_pack=primary_pack,
             content_packs=packs,
+            delegated_subtrees=frozenset(delegated),
         )
 
     def _load_entities(
@@ -298,7 +302,9 @@ class RulesetBundleLoader:
                     )
                 if kind == "language":
                     _validate_language(entity, path)
-                _validate_no_executable_content(entity, path, self._delegated_subtrees)
+                _validate_no_executable_content(
+                    entity, path, manifest.delegated_subtrees,
+                )
                 _validate_effects(entity, path)
                 # 来源写在实体上而不是靠目录布局：同一条目录（feats/）里可以
                 # 同时装 SRD 与 PHB 的内容，只靠"文件放在哪"是分不出来的。
