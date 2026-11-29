@@ -12,6 +12,7 @@ from src.rulesets.dnd2024.features.resources import (
     feature_usage_count,
 )
 from .effect_items import (
+    ORDER_PLAIN,
     ORDER_SPELL,
     EffectSource,
     damage_item,
@@ -1297,11 +1298,13 @@ class CombatSpellResolutionMixin:
                         })
                         dispelled_owners.add(owner)
             elif mode == "stabilize":
-                events.append({
-                    "type": "condition.applied", "target_id": target_id,
-                    "condition": "stable", "duration": "until_healed",
-                    "source_actor_id": actor_id,
-                })
+                # Spare the Dying 的落点是"稳定"，与稳定动作同一支形状。
+                events.extend(render_effect(
+                    {"condition": {"code": "stable"},
+                     "lifetime": {"duration": "until_healed"}},
+                    target_id=target_id, source_actor_id=actor_id,
+                    source=EffectSource(order=ORDER_PLAIN),
+                ))
                 succeeded = True
             elif mode == "revive":
                 # 复活不是治疗：不经过 healing 管线、不发 resource.changed。

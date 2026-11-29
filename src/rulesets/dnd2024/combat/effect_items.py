@@ -222,6 +222,32 @@ ORDER_INTIMIDATING_PRESENCE = (
     "source_actor_id", "feature_id", "channel_effect", "save_repeat",
 )
 
+#: Divine Sense：感知窗口。半径与生物类型进条件 meta，世界时钟由来源算。
+ORDER_DIVINE_SENSE = (
+    "type", "target_id", "condition", "duration", "duration_minutes",
+    "expires_at_minute", "range_ft", "creature_types",
+    "ends_on_incapacitated", "source_actor_id", "feature_id",
+)
+
+#: Turn Undead：两条条件（frightened / incapacitated）一起落，带"逃离谁"。
+ORDER_TURN_UNDEAD = (
+    "type", "target_id", "condition", "duration", "turns_remaining",
+    "source_actor_id", "feature_id", "channel_effect", "ends_on_damage",
+    "ends_on_source_incapacitated", "flees_from",
+)
+
+#: 被买下的"同类型伤害抵抗"（反应特性）：抗性列表排在 `source_actor_id` 之前。
+ORDER_SUSTAINED = (
+    "type", "target_id", "condition", "duration", "resist_damage_types",
+    "source_actor_id", "feature_id",
+)
+
+#: 反应法术给的护盾类 AC 加值：加值排在最后。
+ORDER_WARDING = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "armor_class_bonus",
+)
+
 #: Hide 的结果：`ends_on` 写在末尾，说明"攻击或施法即暴露"。
 ORDER_HIDE = (
     "type", "target_id", "condition", "duration", "source_actor_id", "ends_on",
