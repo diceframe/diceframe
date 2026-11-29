@@ -245,6 +245,20 @@ async def test_repeated_read_coaches_the_model_before_pausing(tmp_path):
     assert 'continue' in delta
 
 
+@pytest.mark.asyncio
+async def test_manuscript_plan_emits_a_plan_event_and_needs_no_approval(tmp_path):
+    store, project_id = project(tmp_path, {'manuscript/01-opening.md': '## 第一幕\n正文\n'})
+    call = ('creator_manuscript_plan', {
+        'project_id': project_id, 'intent': '写第二幕',
+        'steps': [{'path': 'manuscript/01-opening.md', 'action': 'patch', 'summary': '补场景'}],
+    })
+    runtime, _sid, events = await run(tmp_path, store, Planner([call, 'Done']))
+    plans = [payload for name, payload in events if name == 'plan']
+    assert plans and plans[0]['plan']['intent'] == '写第二幕'
+    assert plans[0]['plan']['steps'][0]['action'] == 'patch'
+    assert not any(name == 'approval' for name, _ in events)
+
+
 def test_bounded_conversation_never_truncates_user_messages():
     """用户指令/确认不落 older 帽：agent 不得「失忆于用户想要什么」。"""
     from src.webui.services.assistant_agent import _bounded_conversation

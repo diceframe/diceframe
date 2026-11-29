@@ -25,16 +25,19 @@ import { assistantCopy, assistantToolLabel } from '@/features/assistant/copy'
 import { assistantWorkspaceCopy } from '@/features/assistant/workspaceCopy'
 import { assistantAuthorizationCopy } from '@/features/assistant/authorizationCopy'
 import type { AssistantDraft, AssistantEventRecord } from '@/composables/useAssistant'
+import type { AgentTask } from '@/api/assistant'
 import { generatedImageUrl } from '@/api/generatedImages'
 import { creatorApi, type CreatorProject } from '@/api/creator'
 import SubmissionWizard from './SubmissionWizard.vue'
 
 // `expanded`: the window is maximized; `wide`: the window is wide enough for the side-by-side layout.
 const props = withDefaults(defineProps<{ expanded?: boolean; wide?: boolean; reviewRequest?: number; projectId?: string; projectName?: string; projectRevision?: number; projectKind?: string; initialPrompt?: string }>(), { expanded: false, wide: false, reviewRequest: 0 })
-const emit = defineEmits<{ close: []; toggleExpanded: []; 'files-changed': [paths: string[]] }>()
+const emit = defineEmits<{ close: []; toggleExpanded: []; 'files-changed': [paths: string[]]; task: [task: AgentTask | null] }>()
 const { t, locale } = useLocale()
 const _projectScope = computed(() => props.projectId)
 const { messages, streaming, send: _rawSend, stop, retryLast, pendingApproval, drafts, status, navigation, actionBusy, actionError, confirmApproval, resumeApproval, cancelApproval, reviewDraft, saveDraft, invalidateApproval, authorization, task, authorizationBusy, authorizationError, authorize, sessionId } = useCreatorAssistant(_projectScope)
+// 工作室需要在本轮写作时显示进度；任务状态只在助手内部，向上透传一层。
+watch(task, value => emit('task', value || null), { immediate: true, deep: true })
 const attachments = useAssistantAttachments(sessionId, locale)
 const attachInput = ref<HTMLInputElement | null>(null)
 async function onAttachFile(ev: Event) {
@@ -472,6 +475,20 @@ function messageActions(message: { events?: ToolEvent[] }): ToolEvent[] {
 }
 const FOLD_AFTER = 4
 const expandedActions = ref<Record<number, boolean>>({})
+type PlanStep = { path: string; action: string; summary: string }
+type PlanPayload = { intent: string; steps: PlanStep[] }
+function plansOf(message: { events?: ToolEvent[] }): PlanPayload[] {
+  return (message.events || [])
+    .filter(event => event.event === 'plan')
+    .map(event => event.payload.plan as PlanPayload | undefined)
+    .filter((plan): plan is PlanPayload => Boolean(plan && Array.isArray(plan.steps)))
+}
+function planActionLabel(action: string): string {
+  const zh = locale.value === 'zh-CN'
+  if (action === 'create') return zh ? '新建' : 'Create'
+  if (action === 'delete') return zh ? '删除' : 'Delete'
+  return zh ? '修改' : 'Edit'
+}
 function folded(message: { events?: ToolEvent[] }): boolean {
   return messageActions(message).length >= FOLD_AFTER
 }
@@ -790,6 +807,21 @@ function toggleTaskWorkspace() {
               </span>
               <div v-else-if="message.role === 'assistant'" class="safe-markdown" v-html="renderMd(message.content)" />
               <span v-else>{{ message.content }}</span>
+            </div>
+
+            <div v-for="(plan, planIndex) in plansOf(message)" :key="`plan-${planIndex}`"
+              class="assistant-plan-card" data-testid="assistant-plan">
+              <div class="assistant-plan-header">
+                <span class="assistant-plan-badge">{{ locale === 'zh-CN' ? '计划' : 'Plan' }}</span>
+                <strong>{{ plan.intent }}</strong>
+              </div>
+              <ul>
+                <li v-for="step in plan.steps" :key="`${step.action}:${step.path}`">
+                  <span class="assistant-plan-action" :class="step.action">{{ planActionLabel(step.action) }}</span>
+                  <code>{{ step.path }}</code>
+                  <span v-if="step.summary" class="assistant-plan-summary">{{ step.summary }}</span>
+                </li>
+              </ul>
             </div>
 
             <details v-if="message.sources?.length" class="assistant-sources">
@@ -1515,6 +1547,16 @@ function toggleTaskWorkspace() {
 .assistant-actions-fold button { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px dashed var(--df-border-soft); border-radius: 999px; background: var(--df-surface-2); color: var(--df-text-muted); font: 12px/1.4 inherit; cursor: pointer; }
 .assistant-actions-fold button:hover { color: var(--df-text); border-color: var(--df-interactive); }
 .assistant-actions-fold-toggle { color: var(--df-interactive-strong); font-weight: 600; }
+.assistant-plan-card { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--df-interactive) 35%, var(--df-border-soft)); border-radius: var(--df-radius-md); background: color-mix(in srgb, var(--df-interactive) 6%, var(--df-surface-1)); }
+.assistant-plan-header { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--df-text); }
+.assistant-plan-badge { padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--df-interactive) 18%, var(--df-surface-2)); color: var(--df-interactive-strong); font-size: 11px; font-weight: 700; }
+.assistant-plan-card ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.assistant-plan-card li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; color: var(--df-text-muted); }
+.assistant-plan-card code { font-size: 11.5px; color: var(--df-text); }
+.assistant-plan-action { padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; background: var(--df-surface-2); }
+.assistant-plan-action.create { color: var(--df-success-strong, #2e7d32); }
+.assistant-plan-action.delete { color: var(--df-danger-strong, #c94b55); }
+.assistant-plan-action.patch { color: var(--df-interactive-strong); }
 .assistant-action {
   display: flex;
   flex-wrap: wrap;

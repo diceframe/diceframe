@@ -32,6 +32,8 @@ CREATOR_GUIDANCE = (
     'creator_manuscript_patch using the file_hash the read returned; do not send a whole chapter back as a '
     'replacement. creator_project_update refuses manuscript paths. After manuscript edits, run '
     'creator_project_compile to see whether the story still builds without reading generated JSON. '
+    'Before changing more than one manuscript file or writing a new chapter, call creator_manuscript_plan '
+    'once with the intent and the exact files, so the author sees the plan before any write. '
     'Summarize the exact files and intent before the approval boundary, and summarize approved changes '
     'in natural language before waiting for further input. Let the client refresh the project and show the diff. '
     'Use validate, preview, build or submission tools only when the user requests that step. '

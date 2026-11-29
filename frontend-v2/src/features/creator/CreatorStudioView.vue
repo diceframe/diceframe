@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton, NInput } from 'naive-ui'
 import { useLocale } from '@/composables/useLocale'
 import { creatorApi, type CreatorProject } from '@/api/creator'
+import type { AgentTask } from '@/api/assistant'
 import { creatorCopy } from './copy'
 import { detectProjectKind, computeContentOverview } from './contentOverview'
 import CreatorAssistantPanel from './CreatorAssistantPanel.vue'
@@ -11,6 +12,7 @@ import SubmissionWizard from './SubmissionWizard.vue'
 import ManuscriptWorkspace from './manuscript/ManuscriptWorkspace.vue'
 import type { ManuscriptDiff } from './manuscript/diff'
 import { diffLines, summarize } from './manuscript/diff'
+import { runProgress } from './progress'
 
 const route = useRoute()
 const router = useRouter()
@@ -44,6 +46,10 @@ const projectKind = computed<string>(() => {
 const hasManuscript = computed(() =>
   Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
 const manuscriptDiff = ref<Record<string, ManuscriptDiff>>({})
+
+// Run progress rail: the assistant owns the task, the studio shows it.
+const agentTask = ref<AgentTask | null>(null)
+const run = computed(() => runProgress(agentTask.value, locale.value === 'zh-CN'))
 
 const contentOverview = computed(() => {
   if (!project.value?.files) return null
@@ -328,6 +334,14 @@ watch(projectId, load)
       </div>
     </header>
 
+    <div v-if="run.active" class="studio-progress" role="status" aria-live="polite">
+      <span class="studio-progress-label">{{ run.label }}</span>
+      <div class="studio-progress-track">
+        <div class="studio-progress-fill" :class="{ paused: run.paused }" :style="{ width: `${run.percent}%` }" />
+      </div>
+      <span v-if="run.meta" class="studio-progress-meta">{{ run.meta }}</span>
+    </div>
+
     <p v-if="error" class="error-text studio-error">{{ error }}</p>
 
     <div v-if="loading" class="studio-loading muted">{{ t('modulesLoading') }}</div>
@@ -346,6 +360,7 @@ watch(projectId, load)
           @close="router.push({ name: 'creator' })"
           @toggle-expanded="assistantExpanded = !assistantExpanded"
           @files-changed="reloadProject"
+          @task="agentTask = $event"
         />
       </div>
 
@@ -461,6 +476,13 @@ watch(projectId, load)
 /* Body */
 .studio-loading { padding: 2rem; }
 .studio-error { padding: .5rem 1rem; }
+/* Run progress rail */
+.studio-progress { display: flex; align-items: center; gap: .6rem; padding: .3rem 1rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); font-size: .76rem; color: var(--df-text-muted); }
+.studio-progress-label { font-weight: 600; color: var(--df-text); white-space: nowrap; }
+.studio-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--df-surface-2); overflow: hidden; }
+.studio-progress-fill { height: 100%; border-radius: 999px; background: var(--df-interactive); transition: width .3s ease; }
+.studio-progress-fill.paused { background: color-mix(in srgb, var(--df-warning, #e0a34a) 80%, var(--df-interactive)); }
+.studio-progress-meta { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .studio-body { flex: 1; min-height: 0; display: grid; overflow: hidden; }
 .studio-body.mode-chat { grid-template-columns: 1fr 260px; }
 .studio-body.mode-edit { grid-template-columns: 1fr; }

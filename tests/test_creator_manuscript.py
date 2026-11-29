@@ -252,6 +252,24 @@ async def test_manuscript_tools_patch_edit_and_refuse_whole_file_rewrite(tmp_pat
     assert store.read('alice', project_id)['project']['revision'] == 2
 
 
+@pytest.mark.asyncio
+async def test_manuscript_plan_tool_shows_intent_without_writing(tmp_path):
+    from tests.test_assistant_agent_application import deps, tool
+
+    store, project_id = _manuscript_store(tmp_path)
+    plan = tool(deps(creator_projects=store), 'creator_manuscript_plan')
+    result = await plan.handler({
+        'project_id': project_id, 'intent': '扩写第二幕',
+        'steps': [{'path': 'manuscript/01-harbor.md', 'action': 'patch', 'summary': '补两段对话'}]}, 'alice')
+    assert result['plan']['intent'] == '扩写第二幕'
+    assert result['plan']['steps'] == [{'path': 'manuscript/01-harbor.md', 'action': 'patch',
+                                       'summary': '补两段对话'}]
+    assert store.read('alice', project_id)['project']['revision'] == 1
+    with pytest.raises(ValueError, match='动作'):
+        await plan.handler({'project_id': project_id, 'intent': 'x',
+                            'steps': [{'path': 'manuscript/a.md', 'action': 'rewrite'}]}, 'alice')
+
+
 def test_manuscript_paths_ignores_non_markdown_and_other_trees():
     files = {
         'manuscript/a.md': STORY,

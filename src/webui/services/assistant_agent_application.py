@@ -300,6 +300,31 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             except KeyError as exc:
                 raise ValueError("Creator 工程或稿件不存在") from exc
 
+        async def creator_manuscript_plan(args, owner):
+            projects = deps.creator_projects
+            if projects is None:
+                raise ValueError("Creator 工程存储尚未就绪")
+            projects.read(owner, args["project_id"])  # ownership check; writes nothing
+            intent = str(args.get("intent") or "").strip()[:500]
+            if not intent:
+                raise ValueError("计划需要一句说明")
+            raw_steps = args.get("steps")
+            if not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= 16:
+                raise ValueError("计划需要 1–16 个步骤")
+            steps = []
+            for step in raw_steps:
+                if not isinstance(step, dict):
+                    raise ValueError("每个计划步骤必须是对象")
+                action = str(step.get("action") or "").strip()
+                path = str(step.get("path") or "").strip()[:240]
+                if action not in {"create", "patch", "delete"}:
+                    raise ValueError("计划步骤动作必须是 create/patch/delete")
+                if not path:
+                    raise ValueError("计划步骤缺少文件路径")
+                steps.append({"path": path, "action": action,
+                              "summary": str(step.get("summary") or "").strip()[:200]})
+            return {"ok": True, "plan": {"intent": intent, "steps": steps}}
+
         async def creator_project_validate(args, owner):
             return deps.creator_projects.validate(owner, args["project_id"])
 
@@ -471,6 +496,23 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 domain="creator",
                 mutation=True,
                 instructions="Only manuscript/*.md. Existing files must be changed with creator_manuscript_patch.",
+            ),
+            AgentTool(
+                "creator_manuscript_plan",
+                "Show the author what this run intends to change before writing",
+                obj({"project_id": string(64, minimum=1),
+                     "intent": string(500, minimum=1),
+                     "steps": {"type": "array", "minItems": 1, "maxItems": 16, "items": {
+                         "type": "object",
+                         "properties": {"path": string(240, minimum=1),
+                                        "action": {"type": "string", "enum": ["create", "patch", "delete"]},
+                                        "summary": string(200)},
+                         "required": ["path", "action"], "additionalProperties": False}}},
+                    ("project_id", "intent", "steps")),
+                creator_manuscript_plan,
+                domain="creator",
+                instructions="Call once before changing more than one manuscript file. It writes nothing; "
+                             "it shows the author the intent and the exact files you will touch.",
             ),
             AgentTool(
                 "creator_project_validate",

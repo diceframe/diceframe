@@ -885,6 +885,8 @@ class AgentRuntime:
                                 await emit("sources", {"sources": sources})
                         if isinstance(result, dict) and result.get("navigation"):
                             await emit("navigate", result["navigation"])
+                        if isinstance(result, dict) and isinstance(result.get("plan"), dict):
+                            await emit("plan", {"plan": result["plan"], "tool": tool.name})
                         return safe_data(observation)
 
                     description = f'{tool.label}\n\n{tool.instructions}' if tool.instructions else tool.label
