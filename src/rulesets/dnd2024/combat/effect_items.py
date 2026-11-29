@@ -949,12 +949,15 @@ def _condition_applied(
             "condition": code,
             "source_actor_id": source_actor_id,
         }
-        # 有期限才写 `duration`。缺失不是"按战斗时长"：SRD 里没有"整场战斗"
-        # 这种期限，真正没有期限的效应分两类——消费型（"下一次豁免"）和
-        # `until_stand`（Prone 的结束是站起来）。给它们补 `"combat"` 会把
-        # 前者变成"整场战斗"，也会让同一个 Prone 在精通与徒手之间有两种时长。
-        if "duration" in lifetime:
-            applied["duration"] = str(lifetime["duration"])
+        # 缺失时写 `"combat"`：它不是某条规则的期限，而是引擎的"本场战斗内
+        # 有效"标记——`reducer` 在 `combat.ended` 时靠它清掉姿态与会随战斗
+        # 结束的状态。没有这个键，一条没写期限的 rider（怪物咬一口的 prone）
+        # 会跟着角色卡走进下一场战斗。
+        #
+        # 但它**不能替代规则期限**：Prone 的结束是"站起来"（`until_stand`），
+        # 消费型（"下一次豁免"）的结束是掷过那次骰子。这两处要显式写出来，
+        # 兜底只是为了不让状态泄漏。
+        applied["duration"] = duration_of(item)
         if source.source_rider:
             applied["source_rider"] = source.source_rider
         if source.feature_id:

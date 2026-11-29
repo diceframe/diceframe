@@ -652,10 +652,21 @@ Steady Aim 的两条一条有这个键、一条没有。这些都不改变语义
 但那 5 处事件照样应该由 `render_effect` 拼——item 由代码构造，不来自内容。
 两者都收敛到同一个出口，形状才只有一套。
 
-一个已知的语义缺口：`_condition_applied` 现在给缺失 `lifetime` 的 item 补
-`duration: "combat"`。而 "staggering" 的劣势明确**没有期限**（"它进行的下一次
-豁免"），写成 "combat" 等于"整场战斗"。批量迁移前要先决定：缺失是"没有期限"
-还是"按战斗时长"——`normalize_mastery_row` 的注释说的是前者，渲染器做的是后者。
+**缺失期限的三种效应，与它们的原文**（这是"缺失"该是什么意思的依据）：
+
+| 效应 | 落在什么上 | 原文 | 期限 |
+|---|---|---|---|
+| `improved_brutal_strike.staggering_save_condition` | 豁免劣势 | "Disadvantage on the **next saving throw it makes**" | 消费型：掷过一次就消失 |
+| `cunning_strike.trip` | Prone | "must succeed on a Dex save or have the Prone condition" | `until_stand`（Prone 的结束是花一半移动力站起来） |
+| `open_hand` 的 topple | Prone | 同上 | `until_stand` |
+
+没有一条贴合"永久"，也没有一条贴合"一场战斗"。所以 `duration: "combat"` 这个
+兜底不是任何规则的语义，而是占位——它已经遮住两处不一致：open_hand 的 topple
+写 `"combat"` 而武器精通的同一个 `prone` 写 `until_stand`；cunning_strike 的 trip
+干脆写成空串。
+
+已改为：**`lifetime.duration` 存在才写 `duration`**，缺失即没有期限；两处 Prone
+统一成 `until_stand`（`trip_duration` 进内容）。**不要**给缺失的项补任何默认期限。
 
 **第 4 步（维护者）**
 `upkeep` 的三种维护者接进回合推进：`save_repeat` 每回合重掷、专注级联、
