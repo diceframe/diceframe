@@ -12,7 +12,10 @@ from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .effect_items import (
     ORDER_INTIMIDATING_PRESENCE,
     ORDER_NATURES_VEIL,
+    ORDER_RAGE,
     ORDER_SACRED_WEAPON,
+    ORDER_STEADY_AIM_ADVANTAGE,
+    ORDER_STEADY_AIM_SLOW,
     ORDER_SUPERIOR_DEFENSE,
     EffectSource,
     render_effect,
@@ -92,18 +95,25 @@ class CombatOngoingEffectsMixin:
                 "type": "dnd2024.concentration.ended", "actor_id": actor_id,
                 "reason": "rage",
             })
-        events.append({
-            "type": "condition.applied", "target_id": actor_id,
-            "condition": "rage",
-            "duration": (
-                PERSISTENT_RAGE_DURATION
-                if self.features.has_feature(self._feature_character(actor), "persistent_rage")
-                else "rage"
+        # 时长由另一条特性（Persistent Rage）改写，所以在这里选好再交出去：
+        # item 表达的是"这次狂暴多久"，不是"狂暴默认多久"。
+        lasted = (
+            PERSISTENT_RAGE_DURATION
+            if self.features.has_feature(self._feature_character(actor), "persistent_rage")
+            else "rage"
+        )
+        events.extend(render_effect(
+            {"condition": {"code": "rage"},
+             "lifetime": {"duration": lasted, "rounds": RAGE_MAX_ROUNDS}},
+            target_id=actor_id, source_actor_id=actor_id,
+            source=EffectSource(
+                order=ORDER_RAGE,
+                extra=(
+                    ("sustained_this_turn", False),
+                    ("established", False),
+                ),
             ),
-            "turns_remaining": RAGE_MAX_ROUNDS,
-            "sustained_this_turn": False, "established": False,
-            "source_actor_id": actor_id,
-        })
+        ))
         # Gaining immunity also ends conditions that are already active.
         events.extend(self._condition_gain_cleanup_events(instance, actor, "rage"))
         events.extend(self._rider_move_events(combat, actor, "rage", intent))
@@ -147,6 +157,29 @@ class CombatOngoingEffectsMixin:
             "feature_id": feature_id, "ability": ability,
             "ability_modifier": modifier, "rolled": rolled,
         }]
+
+    def _steady_aim_events(self, actor: dict[str, Any]) -> list[dict[str, Any]]:
+        """Steady Aim 的两条状态：优势没有 `source_actor_id`，减速有。
+
+        两条顺序不同是历史事实（见 `ORDER_STEADY_AIM_*`），所以各渲染一次，
+        而不是拼成一张表再统一排序。
+        """
+
+        actor_id = str(actor["actor_id"])
+        return [
+            *render_effect(
+                {"condition": {"code": "next_attack_advantage"},
+                 "lifetime": {"duration": "combat"}},
+                target_id=actor_id, source_actor_id="",
+                source=EffectSource(order=ORDER_STEADY_AIM_ADVANTAGE),
+            ),
+            *render_effect(
+                {"condition": {"code": "steady_aim_slow"},
+                 "lifetime": {"duration": "caster_turn_end"}},
+                target_id=actor_id, source_actor_id=actor_id,
+                source=EffectSource(order=ORDER_STEADY_AIM_SLOW),
+            ),
+        ]
 
     def _self_invisible_events(
         self, actor: dict[str, Any], feature_id: str,

@@ -84,9 +84,10 @@ EFFECT_PAYLOADS = frozenset(PAYLOAD_FIELDS)
 PARAMETERLESS_PAYLOADS = frozenset({"dispel", "revive"})
 
 GATE_FIELDS = frozenset({"save", "size_at_most", "creature_types"})
-#: `open_ended`：这条效应**没有期限**，结束靠被消费（"下一次豁免"、"下一次攻击"）。
-#: 它与"缺失 `duration`"不同——缺失是"没声明"，渲染器会给它补 `"combat"`
-#: 这个生命周期标记；`open_ended` 则是明确的"不要写 `duration`"。
+#: `open_ended`：这条效应**没有 `duration` 词**，结束由别的机制决定——被消费
+#: （"下一次豁免"、"下一次攻击"），或由来源自己的时钟（`expires_at_minute`）。
+#: 它与"缺失 `duration`"不同：缺失是"没声明"，渲染器会补 `"combat"` 这个
+#: 生命周期标记；`open_ended` 是明确的"不要写 `duration`"。
 LIFETIME_FIELDS = frozenset({
     "tier", "duration", "ends_on", "rounds", "open_ended",
 })
@@ -260,26 +261,68 @@ ORDER_PLAIN = (
     "type", "target_id", "condition", "duration", "source_actor_id",
 )
 
-#: Open Hand Technique：addle / topple 两条都带 `source_feature`。
-ORDER_OPEN_HAND = (
+#: Steady Aim 的两条：优势没有 `source_actor_id`，减速有。两条不一致是历史事实。
+ORDER_STEADY_AIM_ADVANTAGE = ("type", "target_id", "condition", "duration")
+ORDER_STEADY_AIM_SLOW = (
     "type", "target_id", "condition", "duration", "source_actor_id",
-    "source_feature",
 )
 
-#: Brutal Strike 的三条（hamstring / staggering 的反应封锁 / sundering）：
-#: 条件码来自声明行，来源用 `source_feature` 而不是 `feature_id`。
-ORDER_BRUTAL = (
+#: GM 裁定原语：来源是 `source: "gm"` 而不是 `source_actor_id`，`duration` 可选。
+ORDER_GM = ("type", "target_id", "condition", "source", "duration")
+
+#: Rage：两个布尔状态排在 `source_actor_id` 之前。
+ORDER_RAGE = (
+    "type", "target_id", "condition", "duration", "turns_remaining",
+    "sustained_this_turn", "established", "source_actor_id",
+)
+
+#: Innate Sorcery：没有 `duration` 词，结束由 `expires_at_minute` 判定。
+ORDER_INNATE_SORCERY = (
+    "type", "target_id", "condition", "source_actor_id", "paid_with",
+    "expires_at_minute",
+)
+
+#: Smite of Protection：触发法术与"半掩蔽"三项都排在 `feature_id` 之后。
+ORDER_SMITE_OF_PROTECTION = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "feature_id", "source_spell_ref", "cover_source_feature_id",
+    "cover_armor_class_bonus", "cover_dex_save_bonus",
+)
+
+#: Cunning Strike：可选键最多的一支，顺序按历史写法逐项列出。
+ORDER_CUNNING = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "source_feature", "save_repeat", "ends_on_damage", "turn_choice_limit",
+    "turns_remaining", "expires_after",
+)
+
+#: 探索里施放的光环类法术：专注归属在末尾，`ends_on` 更后。
+ORDER_EXPLORATION_BUFF = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "concentration_owner", "ends_on",
+)
+
+#: 探索里施放的光环类法术：专注归属在末尾，`ends_on` 更后。
+ORDER_EXPLORATION_BUFF = (
+    "type", "target_id", "condition", "duration", "source_actor_id",
+    "concentration_owner", "ends_on",
+)
+
+#: 来源用 `source_feature` 而不是 `feature_id` 的那一族：Brutal Strike、
+#: Open Hand Technique、Reckless Attack 的历史顺序恰好相同，所以共用一张表。
+#: 共用不等于可以抹平——顺序真的不同时仍然各自声明。
+ORDER_SOURCE_FEATURE = (
     "type", "target_id", "condition", "duration", "source_actor_id",
     "source_feature",
 )
 
 #: staggering 的第一条没有 `duration` 键：它是消费型（"下一次豁免"）。
-ORDER_BRUTAL_OPEN_ENDED = (
+ORDER_SOURCE_FEATURE_OPEN_ENDED = (
     "type", "target_id", "condition", "source_actor_id", "source_feature",
 )
 
 #: Sundering 额外带一个攻击加值，排在 `source_feature` 之前。
-ORDER_BRUTAL_SUNDERING = (
+ORDER_SUNDERING = (
     "type", "target_id", "condition", "duration", "source_actor_id",
     "attack_bonus", "source_feature",
 )
@@ -1029,8 +1072,11 @@ def _condition_applied(
         applied: dict[str, Any] = {
             "type": "condition.applied", "target_id": target_id,
             "condition": code,
-            "source_actor_id": source_actor_id,
         }
+        # GM 裁定没有 actor：它的来源写成 `source: "gm"`。其余路径一律有
+        # `source_actor_id`，空串意味着"真的没有"，不是"忘了填"。
+        if source_actor_id:
+            applied["source_actor_id"] = source_actor_id
         # 缺失时写 `"combat"`：它不是某条规则的期限，而是引擎的"本场战斗内
         # 有效"标记——`reducer` 在 `combat.ended` 时靠它清掉姿态与会随战斗
         # 结束的状态。没有这个键，一条没写期限的 rider（怪物咬一口的 prone）

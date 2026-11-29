@@ -13,6 +13,11 @@ from typing import Any
 
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.spells.casting import free_cast_resource, spell_cost_events
+from .effect_items import (
+    ORDER_SMITE_OF_PROTECTION,
+    EffectSource,
+    render_effect,
+)
 from .effect_items import damage_item, normalize_spell_effect
 from .spell_damage import damage_node_for
 from .action_adapter import (
@@ -179,24 +184,29 @@ class CombatTriggeredSpellsMixin:
         if str(spell_ref).removeprefix("spell:") != trigger:
             return []
         actor_id = str(actor["actor_id"])
-        return [{
-            "type": "condition.applied", "target_id": actor_id,
-            "condition": SMITE_OF_PROTECTION_CONDITION,
-            "duration": SMITE_OF_PROTECTION_DURATION,
-            "source_actor_id": actor_id,
-            "feature_id": "smite_of_protection",
-            "source_spell_ref": spell_ref,
-            "cover_source_feature_id": str(self.features.feature_value(
-                character, "smite_of_protection", "cover_source_feature_id",
-                "aura_of_protection",
-            ) or "aura_of_protection"),
-            "cover_armor_class_bonus": int(self.features.feature_value(
-                character, "smite_of_protection", "cover_armor_class_bonus", 2,
-            ) or 2),
-            "cover_dex_save_bonus": int(self.features.feature_value(
-                character, "smite_of_protection", "cover_dex_save_bonus", 2,
-            ) or 2),
-        }]
+        return render_effect(
+            {"condition": {"code": SMITE_OF_PROTECTION_CONDITION},
+             "lifetime": {"duration": SMITE_OF_PROTECTION_DURATION}},
+            target_id=actor_id, source_actor_id=actor_id,
+            source=EffectSource(
+                feature_id="smite_of_protection",
+                order=ORDER_SMITE_OF_PROTECTION,
+                extra=(
+                    # 触发它的法术是这次使用的事实，不是效应本体。
+                    ("source_spell_ref", spell_ref),
+                    ("cover_source_feature_id", str(self.features.feature_value(
+                        character, "smite_of_protection", "cover_source_feature_id",
+                        "aura_of_protection",
+                    ) or "aura_of_protection")),
+                    ("cover_armor_class_bonus", int(self.features.feature_value(
+                        character, "smite_of_protection", "cover_armor_class_bonus", 2,
+                    ) or 2)),
+                    ("cover_dex_save_bonus", int(self.features.feature_value(
+                        character, "smite_of_protection", "cover_dex_save_bonus", 2,
+                    ) or 2)),
+                ),
+            ),
+        )
 
     def _triggered_spell_events(self, instance, combat, intent, rng):
         actor = self._actor_view(instance, combat, intent["actor_id"])

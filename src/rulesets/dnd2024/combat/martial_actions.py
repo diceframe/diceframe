@@ -16,7 +16,8 @@ from ..features.models import FeatureCapability, ResourceCost
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
 from .check_modes import effective_speed
 from .effect_items import (
-    ORDER_OPEN_HAND,
+    ORDER_CUNNING,
+    ORDER_SOURCE_FEATURE,
     ORDER_PLAIN,
     EffectSource,
     condition_item as _condition_item,
@@ -494,44 +495,66 @@ class CombatMartialActionsMixin:
             events.extend(self._consume_save_markers(target_id, target))
             if check["success"]:
                 continue
-            events.append(
-                self._cunning_condition_event(
-                    effect, target_id, attacker_id, ability, dc, currently_acting,
-                )
-            )
+            events.extend(self._cunning_condition_event(
+                effect, target_id, attacker_id, ability, dc, currently_acting,
+            ))
         return events
 
     @staticmethod
     def _cunning_condition_event(
         effect: dict[str, Any], target_id: str, attacker_id: str,
         ability: str, dc: int, currently_acting: str = "",
-    ) -> dict[str, Any]:
-        """The condition one failed save carries, with its full metadata."""
+    ) -> list[dict[str, Any]]:
+        """The condition one failed save carries, with its full metadata.
+
+        五个可选键各归各位：`turn_choice_limit` 是条件的附加字段（meta），
+        `save_repeat` 是维护方式（upkeep，DC 快照由来源给），
+        `ends_on_damage` / `expires_after` 是来源算的到期机制（extra）。
+        """
 
         duration = str(effect.get("duration") or "")
-        event: dict[str, Any] = {
-            "type": "condition.applied", "target_id": target_id,
-            "condition": str(effect.get("on_fail_condition") or ""),
-            "duration": duration,
-            "source_actor_id": attacker_id,
-            "source_feature": str(effect.get("feature_id") or ""),
+        condition: dict[str, Any] = {
+            "code": str(effect.get("on_fail_condition") or ""),
         }
+        limit = [
+            str(value) for value in effect.get("turn_choice_limit") or [] if str(value)
+        ]
+        if limit:
+            condition["meta"] = {"turn_choice_limit": limit}
+        item: dict[str, Any] = {"condition": condition}
+        lifetime: dict[str, Any] = {}
+        if duration:
+            lifetime["duration"] = duration
+        if duration == ONE_MINUTE_DURATION:
+            lifetime["rounds"] = ONE_MINUTE_ROUNDS
+        if lifetime:
+            item["lifetime"] = lifetime
         if effect.get("save_repeat"):
             # 快照豁免的难度：目标之后每回合都用落下时的这个 DC，而不是
-            # 重算攻击者的 DC（那会让"后来涨了熟练"变成buff）。
-            event["save_repeat"] = {"ability": ability, "dc": dc}
+            # 重算攻击者的 DC（那会让"后来涨了熟练"变成 buff）。
+            item["upkeep"] = {"repeat_save": ability}
+        extra: list[tuple[str, Any]] = []
         if effect.get("ends_on_damage"):
-            event["ends_on_damage"] = True
-        limit = [str(value) for value in effect.get("turn_choice_limit") or [] if str(value)]
-        if limit:
-            event["turn_choice_limit"] = limit
-        if duration == ONE_MINUTE_DURATION:
-            event["turns_remaining"] = ONE_MINUTE_ROUNDS
-        if duration == "target_turn_end" and currently_acting == target_id:
-            # 在目标自己的回合里挂上的（借机攻击是最现实的入口）：这一次
-            # 回合结束还不是"下个回合"，要再等一轮。与 statblock rider 同口径。
-            event["expires_after"] = 2
-        return event
+            extra.append(("ends_on_damage", True))
+        # 在目标自己的回合里挂上的（借机攻击是最现实的入口）：这一次回合
+        # 结束还不是"下个回合"，要再等一轮。与 statblock rider 同口径。
+        expires_after = (
+            2 if duration == "target_turn_end" and currently_acting == target_id else None
+        )
+        return render_effect(
+            item,
+            target_id=target_id, source_actor_id=attacker_id,
+            source=EffectSource(
+                order=ORDER_CUNNING,
+                save_dc=dc if effect.get("save_repeat") else None,
+                # 这一族用 `source_feature`（旧事件从来不带 `feature_id`），
+                # 而且它总是出现，空串也要写。
+                extra=((
+                    "source_feature", str(effect.get("feature_id") or ""),
+                ), *extra),
+            ),
+            expires_after=expires_after,
+        )
 
     def _withdraw_move_events(
         self, combat: dict[str, Any], attacker: dict[str, Any], effect: dict[str, Any],
@@ -588,7 +611,7 @@ class CombatMartialActionsMixin:
                 events.extend(render_effect(
                     _condition_item(condition, "target_turn_start"),
                     target_id=target_id, source_actor_id=attacker_id,
-                    source=EffectSource(order=ORDER_OPEN_HAND, extra=(
+                    source=EffectSource(order=ORDER_SOURCE_FEATURE, extra=(
                         ("source_feature", "open_hand_technique"),
                     )),
                 ))
@@ -637,7 +660,7 @@ class CombatMartialActionsMixin:
                     # Prone 的结束是"站起来"（花一半移动力），不是整场战斗。
                     _condition_item(condition, "until_stand"),
                     target_id=target_id, source_actor_id=attacker_id,
-                    source=EffectSource(order=ORDER_OPEN_HAND, extra=(
+                    source=EffectSource(order=ORDER_SOURCE_FEATURE, extra=(
                         ("source_feature", "open_hand_technique"),
                     )),
                 ))

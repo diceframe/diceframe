@@ -12,6 +12,7 @@ from src.rulesets.dnd2024.features.resources import (
     feature_usage_count,
 )
 from .effect_items import (
+    ORDER_INNATE_SORCERY,
     ORDER_PLAIN,
     ORDER_SPELL,
     EffectSource,
@@ -1481,10 +1482,16 @@ class CombatSpellResolutionMixin:
 
         actor_id = str(intent["actor_id"])
         paid = "use" if capability.id == "innate_sorcery" else "points"
-        return [{
-            "type": "condition.applied", "target_id": actor_id,
-            "condition": "innate_sorcery",
-            "source_actor_id": actor_id,
-            "paid_with": paid,
-            "expires_at_minute": self._logical_minutes(instance) + 1,
-        }]
+        return render_effect(
+            {"condition": {"code": "innate_sorcery"},
+             # 没有 `duration` 词：它的结束由到期分钟判定，不是某个时点名词。
+             "lifetime": {"open_ended": True}},
+            target_id=actor_id, source_actor_id=actor_id,
+            source=EffectSource(
+                order=ORDER_INNATE_SORCERY,
+                extra=(
+                    ("paid_with", paid),
+                    ("expires_at_minute", self._logical_minutes(instance) + 1),
+                ),
+            ),
+        )

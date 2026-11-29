@@ -11,9 +11,9 @@ from .action_adapter import attack_damage_node, average_damage, formula_node_fro
 from .primitives import CombatIntentError, attack_damage_parts, current_turn_slot as _current_turn_slot
 from .check_modes import HUNTERS_MARK_REF, effective_speed
 from .effect_items import (
-    ORDER_BRUTAL,
-    ORDER_BRUTAL_OPEN_ENDED,
-    ORDER_BRUTAL_SUNDERING,
+    ORDER_SOURCE_FEATURE,
+    ORDER_SOURCE_FEATURE_OPEN_ENDED,
+    ORDER_SUNDERING,
     EffectSource,
     condition_item as _condition_item,
     render_effect,
@@ -373,7 +373,7 @@ class CombatAttackRidersMixin:
             return render_effect(
                 _condition_item(row["condition"], row["duration"]),
                 target_id=target_id, source_actor_id=attacker_id,
-                source=EffectSource(order=ORDER_BRUTAL, extra=(
+                source=EffectSource(order=ORDER_SOURCE_FEATURE, extra=(
                     ("source_feature", feature_id),
                 )),
             )
@@ -385,14 +385,14 @@ class CombatAttackRidersMixin:
                     {"condition": {"code": str(row["save_condition"])},
                      "lifetime": {"open_ended": True}},
                     target_id=target_id, source_actor_id=attacker_id,
-                    source=EffectSource(order=ORDER_BRUTAL_OPEN_ENDED, extra=(
+                    source=EffectSource(order=ORDER_SOURCE_FEATURE_OPEN_ENDED, extra=(
                         ("source_feature", feature_id),
                     )),
                 ),
                 *render_effect(
                     _condition_item(row["reaction_condition"], row["duration"]),
                     target_id=target_id, source_actor_id=attacker_id,
-                    source=EffectSource(order=ORDER_BRUTAL, extra=(
+                    source=EffectSource(order=ORDER_SOURCE_FEATURE, extra=(
                         ("source_feature", feature_id),
                     )),
                 ),
@@ -401,7 +401,7 @@ class CombatAttackRidersMixin:
             return render_effect(
                 _condition_item(row["condition"], row["duration"]),
                 target_id=target_id, source_actor_id=attacker_id,
-                source=EffectSource(order=ORDER_BRUTAL_SUNDERING, extra=(
+                source=EffectSource(order=ORDER_SUNDERING, extra=(
                     ("attack_bonus", int(row["attack_bonus"])),
                     ("source_feature", feature_id),
                 )),

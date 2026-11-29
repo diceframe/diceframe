@@ -15,6 +15,11 @@ from typing import Any
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.bundle import LoadedRulesetBundle
+from src.rulesets.dnd2024.combat.effect_items import (
+    ORDER_EXPLORATION_BUFF,
+    EffectSource,
+    render_effect,
+)
 from src.rulesets.dnd2024.character.attunement import (
     AttunementError,
     attuned_refs,
@@ -766,13 +771,24 @@ class Dnd2024ExplorationEngine:
             elif mode == "buff":
                 condition = str(effect.get("condition") or "")
                 if condition:
-                    events.append({
-                        "type": "condition.applied", "target_id": target_id,
-                        "condition": condition,
+                    lifetime: dict[str, Any] = {
                         "duration": str(effect.get("condition_duration") or ""),
-                        "source_actor_id": actor_id,
-                        "concentration_owner": actor_id if effect.get("concentration") else "",
-                    })
+                    }
+                    # 探索里施放隐形术同样带"攻击/施法即暴露"：战斗内那一支
+                    # 一直带着它，这里以前漏了，同一条法术因此有两种寿命。
+                    if effect.get("ends_on"):
+                        lifetime["ends_on"] = list(effect["ends_on"])
+                    events.extend(render_effect(
+                        {"condition": {"code": condition}, "lifetime": lifetime},
+                        target_id=target_id, source_actor_id=actor_id,
+                        source=EffectSource(
+                            order=ORDER_EXPLORATION_BUFF,
+                            extra=((
+                                "concentration_owner",
+                                actor_id if effect.get("concentration") else "",
+                            ),),
+                        ),
+                    ))
         batch = self._batch(intent_id, expected, events)
         return {"ok": True, "events": events, "event_batch": batch}
 
