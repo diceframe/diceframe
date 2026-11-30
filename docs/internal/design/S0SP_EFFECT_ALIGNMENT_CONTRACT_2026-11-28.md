@@ -186,10 +186,12 @@ CONDITION_FIELDS = frozenset({"code", "code_choice", "escape_dc", "meta"})
    `normalize_spell_effect` 直接抛 `CombatIntentError`，**整个内容包加载失败**。
 2. **`condition: {choices, picked}`（SP2）会被解成 `str(dict)`** →
    它只做 `{"code": str(effect["condition"])}`，条件码变成 `"{'choices': ...}"`。
-   SP4 在**我们的**应用点修了这个形状，但那一步若没同步到分支，合流后又会静默错。
+   我们这条线在应用点把对象解析成码（SP2），但那是**我们的**分支；合流后要保证
+   走的仍是解析后的码，否则会静默出错。
 
-所以 §6 的形状自纠不是"以后有空做的等价重构"，而是合流前置。SP4 之后 SP2 的对象形态
-在我们这条线上已经能正确解析，但**声明形状**仍是对象——迁移到 `code_choice` 仍待做。
+所以 §6 的形状自纠不是"以后有空做的等价重构"，而是合流前置。SP2 的 `{choices, picked}`
+在**我们这条线**上已经能正确解析（`f7f2f5d1` 解的对象形态，SP4 只是补断言钉住），
+但**声明形状**仍是对象——迁移到 `code_choice` 仍待做。
 
 **下次动手前先跑**：
 

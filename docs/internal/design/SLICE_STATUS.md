@@ -41,7 +41,9 @@
 | 片 | 内容 | 状态 | 证据 |
 |---|---|---|---|
 | S0-SP1 | 1–2 环直填第一批：`ray_of_sickness`、`dissonant_whispers` | 🔵 | #899 + 执行报告；8 条候选里 2 条落地，6 条退回（各缺一个机制） |
-| S0-SP2 | `condition` 的检定维度与二选一：`mind_spike`、`blindness_deafness`、`ray_of_enfeeblement` | 🔵 | #899 + 执行报告；3 条落地（ray 只有失败分支），GAP-53/54/55 |
+| S0-SP2 | `condition` 的检定维度与二选一：`mind_spike`、`blindness_deafness`、`ray_of_enfeeblement` | 🔵 | #899 + 执行报告；3 条落地（ray 只有失败分支），GAP-53/55 仍开 |
+| S0-SP3 | 成功豁免仍有后果：`ray_of_enfeeblement` 的 `condition_on_success` | 🔵 | #899 + 执行报告；GAP-54 关闭 |
+| S0-SP4 | 时长语义：`duration_turns` 单表、`expiring` 档写 `turns_remaining` | 🟡 | 本地已实现 + SP4 用例 16 条；#899 之外，待明早跑全量门禁后推 |
 
 > 进度不要写在这里，跑 `python scripts/spell_coverage.py`。
 >
