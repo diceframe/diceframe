@@ -124,6 +124,27 @@ def test_mixed_project_keeps_author_owned_adventures_and_declarations():
     assert declared == ['adventures/legacy', 'adventures/01-harbor']
 
 
+def test_same_directory_mixed_content_keeps_author_resources():
+    files = sources('manuscript/01-opening.md')
+    files['plugin.json'] = json.dumps({
+        'schema_version': 1, 'id': 'night-fog', 'name': '夜雾之城', 'version': '2.3.0',
+        'plugin_type': 'content-pack', 'content_profile': 'adventure',
+        'adventure_packages': ['adventures/01-opening'],
+    })
+    files['adventures/01-opening/content/npcs/guide.json'] = '{"kind": "npc"}'
+    files['adventures/01-opening/locales/en/npcs/guide.json'] = '{"fields": {}}'
+    files['adventures/01-opening/manifest.json'] = '{"stale": true}'
+    files['adventures/01-opening/locales/en/adventure.json'] = '{"stale": true}'
+    result = compile_project(files)
+    assert result.ok, result.errors
+    # 编译器只替换自己写出的图/manifest/locale 图；同目录的作者资源保留。
+    assert result.files['adventures/01-opening/content/npcs/guide.json'] == '{"kind": "npc"}'
+    assert result.files['adventures/01-opening/locales/en/npcs/guide.json'] == '{"fields": {}}'
+    assert json.loads(result.files['adventures/01-opening/manifest.json'])['adventure_id'] == 'plugin:01-opening'
+    assert 'adventures/01-opening/locales/en/adventure.json' not in result.files
+    assert 'adventures/01-opening/locales/zh-CN/adventure.json' in result.files
+
+
 def test_compiled_output_loads_through_the_adventure_bundle_loader(tmp_path: Path):
     result = compile_project(sources())
     assert result.ok, result.errors

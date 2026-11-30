@@ -180,11 +180,24 @@ def _plugin_metadata(files: Mapping[str, str]) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+#: 编译器自己写出的文件名，按目录归属；同目录下的其它文件属于作者。
+_GENERATED_IN_DIRECTORY = frozenset({'manifest.json', 'adventure.json'})
+_LOCALE_GRAPH = re.compile(r'^locales/[^/]+/adventure\.json$')
+
+
 def _under_compiled_adventure(path: str, owned: set[str]) -> bool:
+    """True when this exact path is one the compiler (re)generates.
+
+    Precise, not directory-wide: a mixed project may keep its own
+    ``content/**`` and locale files inside a directory the compiler also owns;
+    only the generated graph/manifest/locale-graph files are replaced.
+    """
     if not path.startswith(ADVENTURE_ROOT):
         return False
-    directory = path[len(ADVENTURE_ROOT):].split('/', 1)[0]
-    return directory in owned
+    directory, _, tail = path[len(ADVENTURE_ROOT):].partition('/')
+    if directory not in owned:
+        return False
+    return tail in _GENERATED_IN_DIRECTORY or bool(_LOCALE_GRAPH.match(tail))
 
 
 def _declare_packages(raw: str, directories: list[str]) -> str | None:
