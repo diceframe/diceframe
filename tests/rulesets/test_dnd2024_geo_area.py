@@ -350,3 +350,21 @@ def test_a_cube_uses_half_its_edge_in_the_one_dimensional_projection() -> None:
 
     assert zone_contains(combat, zone, "edge") is True
     assert zone_contains(combat, zone, "past") is False
+
+
+def test_a_cube_originating_from_you_only_extends_forward() -> None:
+    """`thunderwave` 的立方贴在施法者身上，朝一个方向展开；居中立方则四面都有。"""
+
+    board = spatial.normalize_board(BOARD)
+    centred = spatial.area_covered_cells(
+        board, {"shape": "cube", "size_ft": 15, "origin_point": {"x": 5, "y": 5}},
+    )
+    face = spatial.area_covered_cells(
+        board,
+        {"shape": "cube", "size_ft": 15, "origin_mode": "face",
+         "direction_deg": 0, "origin_point": {"x": 5, "y": 5}},
+    )
+
+    assert any(x < 5 for x, _ in centred), "居中立方在源点身后也有格"
+    assert all(x >= 5 for x, _ in face), "贴面立方不应当出现在源点身后"
+    assert face, "贴面立方至少覆盖前方格"

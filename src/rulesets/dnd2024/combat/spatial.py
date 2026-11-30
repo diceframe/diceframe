@@ -768,6 +768,7 @@ def area_intersects_position(
         or raw_origin.get("y") is None
     ):
         raise SpatialError("MISSING_AREA_ORIGIN", "grid area needs origin_point")
+
     ox = float(raw_origin["x"]) * cell
     oy = float(raw_origin["y"]) * cell
     x0, y0, x1, y1 = _footprint_rect(position, cell)
@@ -924,6 +925,17 @@ def _rotated_shape(
     ux, uy = math.cos(angle), math.sin(angle)
     # 法向：逆时针转 90°，用于给线宽和锥底定位。
     nx, ny = -uy, ux
+    if shape == "cube":
+        size = float(int(area.get("size_ft", 0) or 0))
+        if size <= 0:
+            raise SpatialError("INVALID_AREA", "cube edge must be positive")
+        half = size / 2.0
+        return [
+            (ox - half * nx, oy - half * ny),
+            (ox + size * ux - half * nx, oy + size * uy - half * ny),
+            (ox + size * ux + half * nx, oy + size * uy + half * ny),
+            (ox + half * nx, oy + half * ny),
+        ]
     if shape == "cone":
         length = float(int(area.get("size_ft", 0) or 0))
         if length <= 0:
