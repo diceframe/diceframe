@@ -5,10 +5,10 @@
     "src/adventures": 11,
     "src/asr": 13,
     "src/bots/bridge_core": 385,
-    "src/commands": 540,
+    "src/commands": 529,
     "src/compat": 41,
     "src/content": 22,
-    "src/creator": 35,
+    "src/creator": 54,
     "src/docker_launcher": 6,
     "src/engine": 134,
     "src/engine/intent": 6,
@@ -33,8 +33,8 @@
     "src/web_transport/certificates": 47,
     "src/webui": 184,
     "src/webui/map_domain": 6,
-    "src/webui/routes": 113,
-    "src/webui/services": 659
+    "src/webui/routes": 115,
+    "src/webui/services": 671
   },
   "mechanics": {
     "src/engine/character_utils.py": 23,
@@ -76,5 +76,5 @@
     "src/rulesets/sequential_actions.py": 6,
     "src/rulesets/stdio_transport.py": 5
   },
-  "total": 3132
+  "total": 3154
 }
