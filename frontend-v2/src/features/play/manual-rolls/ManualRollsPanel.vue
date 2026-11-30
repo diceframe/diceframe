@@ -2,6 +2,7 @@
 import { computed, ref, toRef, watch } from 'vue'
 import Modal from '@/components/ui/Modal.vue'
 import { useLocale } from '@/composables/useLocale'
+import { manualRollsCopy, manualVerdictText } from './copy'
 import { ABILITY_OPTIONS, SKILL_OPTIONS } from './checkOptions'
 import { useManualRolls } from './useManualRolls'
 import type { ManualRollComparison, ManualRollPurpose, ManualRollRequest, ManualRollVisibility } from './types'
@@ -13,33 +14,7 @@ const props = defineProps<{
 const emit = defineEmits<{ availability: [available: boolean] }>()
 const { locale } = useLocale()
 const zh = computed(() => locale.value.startsWith('zh'))
-const copy = computed(() => zh.value ? {
-  title: '手动投掷', request: '发起投掷', retry: '重试', empty: '手动投掷', history: '投掷记录',
-  purpose: '用途', free: '自由投掷', check: '规则检定', contest: '对抗比较', target: '目标值', targetPlaceholder: '例如：15', comparison: '判定方向', auto: '按当前规则自动', atLeast: '达到目标即成功', atMost: '不超过目标即成功',
-  pending: '等待投掷', resolved: '已完成', cancelled: '已取消', rollFor: '代投',
-  gmOverride: 'GM 代投', requestNotice: 'GM 请求你进行一次投掷，请确认后提交结果。',
-  cancel: '取消请求', pendingRoll: '待投掷', dialog: '发起手动投掷', label: '说明',
-  labelPlaceholder: '例如：察觉检定', formula: '骰子公式', formulaHint: '例如 d20、d20+2、2d6+1；自由投掷只记录骰值，规则检定会显示成败。', visibility: '可见范围',
-  ability: '属性', skill: '技能', anyAbility: '按技能自带', anySkill: '不指定',
-  checkHint: '选了技能就用角色的技能加值（含熟练）；只选属性就用属性修正；都不选则按骰子公式结算。',
-  party: '全队可见', private: '仅目标可见', targets: '投掷角色', later: '稍后',
-  send: '发送请求', sending: '发送中…', roll: '投掷', rolling: '投掷中…',
-  chooseTarget: '请至少选择一名投掷角色。',
-  tellAi: '将结果告知 AI', aiAlwaysIncluded: '规则检定与对抗比较的结果始终会告知 AI。',
-} : {
-  title: 'Manual rolls', request: 'Request roll', retry: 'Retry', empty: 'Manual roll', history: 'Roll history',
-  pending: 'Pending', resolved: 'Resolved', cancelled: 'Cancelled', rollFor: 'Roll for',
-  gmOverride: 'GM override', requestNotice: 'The GM requested a roll from you. Confirm it to submit the result.',
-  cancel: 'Cancel request', pendingRoll: 'Pending roll', dialog: 'Request a manual roll',
-  purpose: 'Purpose', free: 'Free roll', check: 'Rule check', contest: 'Contest', target: 'Target', targetPlaceholder: 'e.g. 15', comparison: 'Success direction', auto: 'Use current rules', atLeast: 'Meet or exceed target', atMost: 'Stay at or below target',
-  label: 'Label', labelPlaceholder: 'e.g. Perception', formula: 'Dice formula', formulaHint: 'Examples: d20, d20+2, 2d6+1. Free rolls only record the result; checks also show success or failure.',
-  visibility: 'Visibility', party: 'Party', private: 'Targets only', targets: 'Targets',
-  ability: 'Ability', skill: 'Skill', anyAbility: 'From the skill', anySkill: 'None',
-  checkHint: "A skill uses the character's skill bonus (proficiency included); an ability alone uses its modifier; neither falls back to the dice formula.",
-  later: 'Later', send: 'Send request', sending: 'Sending…', roll: 'Roll',
-  rolling: 'Rolling…', chooseTarget: 'Select at least one target.',
-  tellAi: 'Tell the AI', aiAlwaysIncluded: 'Rule check and contest results are always shared with the AI.',
-})
+const copy = computed(() => manualRollsCopy(locale.value))
 const viewerIsGm = computed(() => props.isGm && !props.preview)
 const rolls = useManualRolls(toRef(props, 'gameKey'), toRef(props, 'runId'), toRef(props, 'actorId'), viewerIsGm, toRef(props, 'lastActivity'))
 const visibleRequests = rolls.visibleRequests
@@ -83,8 +58,7 @@ async function create() {
 async function resolve(request: ManualRollRequest, targetUid = props.actorId) { busy.value = true; try { await rolls.roll(request, targetUid) } catch (error: unknown) { submitError.value = error instanceof Error ? error.message : String(error) } finally { busy.value = false } }
 async function cancel(request: ManualRollRequest) { busy.value = true; try { await rolls.cancel(request) } catch (error: unknown) { submitError.value = error instanceof Error ? error.message : String(error) } finally { busy.value = false } }
 function verdictText(value?: string) {
-  if (zh.value) return value === 'success' ? '成功' : value === 'failure' ? '失败' : value === 'winner' ? '胜者' : value === 'loss' ? '落败' : ''
-  return value === 'success' ? 'success' : value === 'failure' ? 'failure' : value === 'winner' ? 'winner' : value === 'loss' ? 'loss' : ''
+  return manualVerdictText(locale.value, value)
 }
 function resultText(request: ManualRollRequest) { return Object.entries(request.results).map(([uid, result]) => `${request.target_names[uid] || uid}: ${result.total}${result.target == null ? '' : ` / ${result.target}`}${verdictText(result.verdict) ? ` · ${verdictText(result.verdict)}` : ''}`).join(' · ') }
 function statusText(status: ManualRollRequest['status']) { return copy.value[status] }
