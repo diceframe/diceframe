@@ -49,7 +49,8 @@ test.describe('UI redesign browser acceptance', () => {
     expect(geometry.railWidth).toBeGreaterThan(0)
     expect(geometry.railWidth).toBeLessThanOrEqual(410)
     expect(Math.abs(geometry.railRight - geometry.viewport)).toBeLessThanOrEqual(2)
-    expect(geometry.timelineHeight).toBeGreaterThan(300)
+    // 停靠 GM 列与矮屏下时间线让位给常驻输入框；可读高度下限与 final-construction 一致。
+    expect(geometry.timelineHeight).toBeGreaterThan(260)
     await page.getByTestId('play-gm-drawer').locator('.rail-toggle').click()
     await expect(page.getByTestId('play-gm-toggle')).toHaveAttribute('aria-expanded', 'false')
     await page.getByTestId('play-character-library').click()
