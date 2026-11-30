@@ -992,6 +992,8 @@ class CharacterDerivationMixin:
                 "spellcasting_ability": (answers.get("spellcasting_ability") or [""])[0],
                 "cantrip_ids": list(answers.get("cantrips") or []),
                 "level_1_spell_id": (answers.get("level_1_spell") or [""])[0],
+                # 免费施放的次数来自声明，不是"1 环那条天生带一次"。
+                "free_cast": int(definition.parameters.get("spell_grant_free_cast") or 0),
                 "source_ref": definition.source_ref,
             })
 

@@ -7,9 +7,19 @@ INDEX_TOOLS = frozenset({'creator_project_read', 'creator_project_inspect'})
 FILE_TOOL = 'creator_project_read_file'
 READ_TOOLS = INDEX_TOOLS | {FILE_TOOL}
 
+STALL_AFTER_REPEATS = 3
+
+REPEAT_HINT = (
+    'You already read this exact content earlier in this run and nothing changed. '
+    'Do not read it again. Make progress now: write with creator_project_update, or answer the user. '
+    'If the project is empty or nearly empty, create the requested content directly.'
+)
+
 CREATOR_GUIDANCE = (
     ' Creator Studio workflow is active. For conversational messages, answer without tools. '
-    'For project work, inspect the selected project with creator_project_inspect when you need its current '
+    'For project work, when creating new content for an empty or nearly-empty project, write directly with '
+    'creator_project_update without repeatedly inspecting — one inspect to get the revision is enough. '
+    'For projects with existing content, inspect the selected project with creator_project_inspect when you need its current '
     'revision or file index. Read only relevant source via creator_project_read_file using the index revision '
     'and exact path. Follow next_offset for missing ranges, not a full project read. Reuse source already '
     'present in the transcript; if content_omitted is set, fetch that exact range only when needed. A '
@@ -53,14 +63,16 @@ class CreatorReadProgress:
             if end < total:
                 raise ValueError('Only part of the source was read. Read the missing ranges before replacing the whole file, or stop without overwriting it.')
 
-    def record(self, tool: str, result: dict) -> bool:
-        """Pause after three reads with no new range, page or revision.
+    def record(self, tool: str, result: dict) -> int:
+        """Return how many consecutive reads produced nothing new.
 
-        Isolated re-fetches remain valid (e.g. after history compaction). A
-        successful non-read action breaks the streak; failures don't imply progress.
+        Zero means progress (a new range, page, revision, or a non-read
+        action). Isolated re-fetches remain valid (e.g. after history
+        compaction); the caller turns the first repeats into a hint and only
+        pauses at STALL_AFTER_REPEATS. Failures don't imply progress.
         """
         if not result.get('ok'):
-            return False
+            return 0
         if tool in INDEX_TOOLS:
             project = result.get('project', {})
             key = ('index', *(project.get(name) for name in ('id', 'revision', 'digest', 'offset')))
@@ -71,13 +83,13 @@ class CreatorReadProgress:
             ranges.add((result['offset'], result['end_offset']))
         else:
             self.repeated = 0
-            return False
+            return 0
         if key not in self.seen:
             self.seen.add(key)
             self.repeated = 0
-            return False
+            return 0
         self.repeated += 1
-        return self.repeated >= 3
+        return self.repeated
 
 
 def preserve_source_observations(message: dict, seen_ranges: set[tuple], *, omit_source: bool = False) -> dict:

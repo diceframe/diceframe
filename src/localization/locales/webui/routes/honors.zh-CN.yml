@@ -1,0 +1,5 @@
+# src/webui/routes/honors.py 返回给请求方的提示。
+"zh-CN":
+  # 请求体校验
+  body_must_be_json: "请求体必须是 JSON"
+  body_must_be_json_object: "请求体必须是 JSON 对象"
