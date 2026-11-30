@@ -540,7 +540,8 @@ describe('combat actions entry near the action composer', () => {
     const wrapper = await mountPlayView()
 
     expect(wrapper.find('.combat-message-composer').exists()).toBe(true)
-    expect(wrapper.find('.composer').exists()).toBe(false)
+    // 战斗发言与叙事输入框不共存；两者共用 .composer 外壳，故按叙事独有结构断言。
+    expect(wrapper.find('.composer-head').exists()).toBe(false)
     const trigger = wrapper.get('.combat-message-composer [data-testid="combat-extension-tool"]')
     expect(trigger.text()).toContain('战斗动作')
 

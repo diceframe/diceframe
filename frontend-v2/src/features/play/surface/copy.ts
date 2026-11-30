@@ -57,3 +57,23 @@ const composerDetails: Record<Locale, string> = {
   'zh-CN': '行动说明', en: 'Action details', ja: '行動の説明', de: 'Aktionsdetails', ru: 'Пояснение к действию',
 }
 export function composerDetailsLabel(locale: Locale): string { return composerDetails[locale] || composerDetails.en }
+
+const combatComposerEn = {
+  title: 'Combat communication',
+  hint: 'Talk to the party here without triggering checks. Use the combat tool for mechanical actions.',
+  placeholder: 'For example: I will hold it off—fall back!',
+  tool: 'Combat',
+  toolTitle: 'Open combat tool',
+  send: 'Send',
+  sending: 'Sending…',
+  sent: 'Sent without spending an action or advancing the turn.',
+}
+type CombatComposerCopy = typeof combatComposerEn
+const combatComposerCopies: Record<Locale, CombatComposerCopy> = {
+  en: combatComposerEn,
+  'zh-CN': { title: '战斗交流', hint: '这里可以说话或回复队友，不会触发检定；机械行动请打开战斗工具。', placeholder: '例如：我来挡住它，你先后退！', tool: '战斗工具', toolTitle: '打开战斗工具', send: '发送发言', sending: '发送中…', sent: '战斗发言已发送；不会消耗动作或推进回合。' },
+  ja: { title: '戦闘コミュニケーション', hint: 'ここでは判定を起こさずに発言・返信できます。機械的な行動は戦闘ツールを開いてください。', placeholder: '例：私が抑えるから、先に下がって！', tool: '戦闘ツール', toolTitle: '戦闘ツールを開く', send: '発言を送信', sending: '送信中…', sent: '戦闘発言を送信しました。アクション消費やターン進行はありません。' },
+  de: { title: 'Kampf-Kommunikation', hint: 'Hier sprechen oder antworten, ohne Würfe auszulösen. Mechanische Aktionen über das Kampfwerkzeug.', placeholder: 'Z. B.: Ich halte ihn auf – geh zurück!', tool: 'Kampf', toolTitle: 'Kampfwerkzeug öffnen', send: 'Senden', sending: 'Sendet…', sent: 'Gesendet, ohne eine Aktion zu verbrauchen oder den Zug voranzutreiben.' },
+  ru: { title: 'Боевое общение', hint: 'Здесь можно говорить и отвечать без проверок. Механические действия — через боевой инструмент.', placeholder: 'Например: я прикрою — отходи!', tool: 'Бой', toolTitle: 'Открыть боевой инструмент', send: 'Отправить', sending: 'Отправка…', sent: 'Отправлено без траты действия и продвижения хода.' },
+}
+export function combatComposerCopy(locale: Locale): CombatComposerCopy { return combatComposerCopies[locale] || combatComposerEn }
