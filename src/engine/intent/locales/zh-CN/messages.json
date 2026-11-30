@@ -39,5 +39,8 @@
   "quick_action_observe": "观察",
   "quick_action_talk": "交谈",
   "quick_action_explore": "探索",
-  "quick_action_guard": "戒备"
+  "quick_action_guard": "戒备",
+  "revival_method_spell": "法术",
+  "revival_method_npc": "NPC 治疗",
+  "revival_method_natural": "自然恢复"
 }

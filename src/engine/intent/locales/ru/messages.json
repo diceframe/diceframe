@@ -39,5 +39,8 @@
   "quick_action_observe": "Наблюдать",
   "quick_action_talk": "Говорить",
   "quick_action_explore": "Исследовать",
-  "quick_action_guard": "Охранять"
+  "quick_action_guard": "Охранять",
+  "revival_method_spell": "магия",
+  "revival_method_npc": "лечение у НПС",
+  "revival_method_natural": "естественное восстановление"
 }

@@ -57,23 +57,27 @@ def normalized_reward_entries(
 
 
 def classify_item(item_name: str, categories: dict[str, list[str]]) -> str:
-    if not item_name:
+    """战利品归类：规则声明的 keywords 优先，其次是语言中立的兜底表。
+
+    兜底表来自 `src/engine/item_categories.json`（五种语言）。以前是散在这个
+    函数里的中文词表，德语/俄语的凭证、地图一律归不到 `key_item`（ADR-0015 §2）。
+    """
+
+    from src.engine.item_categories import key_item_keywords, misc_items
+
+    name = str(item_name or "").strip()
+    if not name:
         return ""
-    if item_name in {"护甲油", "磨刀石"}:
+    folded = name.casefold()
+    if folded in misc_items():
         return "misc"
-    key_item_keywords = (
-        "凭证", "通行证", "许可证", "徽章", "令牌", "钥匙", "信件", "信",
-        "手稿", "笔记", "日记", "地图", "线索", "契约", "证明", "档案",
-        "访问卡", "门禁卡", "身份卡", "邀请函",
-    )
-    if any(keyword in item_name for keyword in key_item_keywords):
+    if any(keyword in folded for keyword in key_item_keywords()):
         return "key_item"
     for category, keywords in categories.items():
         for keyword in keywords:
-            if keyword in item_name:
+            if keyword.casefold() in folded:
                 return category.removesuffix("_keywords")
     return ""
-
 
 def equipment_entry(item_name: str, declared_damage: int = 0) -> dict:
     """条目骨架：identity 优先，其次是调用方已经声明的数值。

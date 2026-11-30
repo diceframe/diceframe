@@ -346,14 +346,11 @@ def _resolve_gm_command_target(
 
 
 def _normalize_revive_method(raw: str) -> str:
-    method = re.sub(r"\s+", "", raw or "").lower()
-    if method in {"法术", "魔法", "治疗术", "spell", "magic", "heal"}:
-        return "法术"
-    if method in {"npc", "npc治疗", "治疗者", "医师", "healer"}:
-        return "NPC"
-    if method in {"自然", "自然恢复", "natural", "rest"}:
-        return "自然"
-    return (raw or "法术").strip() or "法术"
+    """GM 指令里的复活方式归一化为 `spell` / `npc` / `natural`（§2）。"""
+
+    from src.engine.revival import revival_method
+
+    return revival_method(re.sub(r"\s+", "", raw or ""))
 
 
 def _parse_gm_revive_command(
@@ -381,7 +378,7 @@ def _parse_gm_revive_command(
     if error:
         return {"error": error, "error_code": "gm_command_rejected"}
     method = _normalize_revive_method(
-        match.groupdict().get("method") or "法术"
+        match.groupdict().get("method") or "spell"
     )
     return {"uid": user_id, "method": method}
 
@@ -548,19 +545,25 @@ class GameMasterService:
                 instance.players[revive["uid"]].get("character_name")
                 or revive["uid"]
             )
+            # 复活方式现在是对局内容里的 code：渲染成对局语言的标签再写进事件。
+            from src.engine.intent.locale_messages import locale_message
+
+            method_label = locale_message(
+                instance.language, f"revival_method_{revive['method']}", revive["method"],
+            )
             record_health_event(
                 instance,
                 component="gm_control",
                 code="GM_REVIVE",
                 severity="info",
                 title="GM 复活",
-                message=f"{name} 已复活（{revive['method']}）",
+                message=f"{name} 已复活（{method_label}）",
                 impact="角色死亡状态已清除，HP 按复活方式恢复。",
                 fallback="direct_state_update",
             )
             return {
                 "ok": True,
-                "message": t("webui.services.game_master.revived", name=name, method=revive['method']),
+                "message": t("webui.services.game_master.revived", name=name, method=method_label),
                 "kind": "revive",
             }
 
