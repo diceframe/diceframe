@@ -6,6 +6,7 @@ from aiohttp import web
 
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
+from src.webui.services import creator_playtest
 
 
 def _owner_id(request: web.Request) -> str:
@@ -205,6 +206,33 @@ async def api_creator_project_install(request: web.Request) -> web.Response:
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
+async def api_creator_project_playtest(request: web.Request) -> web.Response:
+    denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("expected a JSON object")
+        result = await creator_playtest.playtest(
+            _get_api(request), _owner_id(request), request.match_info["project_id"],
+            expected_revision=body.get("expected_revision"),
+            rule_id=str(body.get("rule_id") or ""),
+            language=str(body.get("language") or ""),
+        )
+    except (KeyError, ValueError, PermissionError) as exc:
+        return web.json_response(
+            error_payload('webui.routes.creator.playtest_rejected', detail=str(exc)),
+            status=409,
+        )
+    except (TypeError,) as exc:
+        return web.json_response(
+            error_payload('webui.routes.creator.playtest_invalid', detail=str(exc)),
+            status=400,
+        )
+    return web.json_response(result, status=200 if result.get("ok") else 422)
+
+
 async def api_creator_project_submission(request: web.Request) -> web.Response:
     denied = _require_confirmed_request(request)
     if denied is not None:
@@ -248,5 +276,6 @@ def register_creator(app: web.Application) -> None:
     app.router.add_post("/api/creator/projects/{project_id}/preview", api_creator_project_preview)
     app.router.add_post("/api/creator/projects/{project_id}/build", api_creator_project_build)
     app.router.add_post("/api/creator/projects/{project_id}/install", api_creator_project_install)
+    app.router.add_post("/api/creator/projects/{project_id}/playtest", api_creator_project_playtest)
     app.router.add_post("/api/creator/projects/{project_id}/submission", api_creator_project_submission)
     app.router.add_delete("/api/creator/projects/{project_id}", api_creator_project_delete)

@@ -74,4 +74,16 @@ describe('SchemaForm', () => {
     const emitted = wrapper.emitted('update:modelValue')!.at(-1)![0] as { tags: string[] }
     expect(emitted.tags).toEqual(['x', 'y', 'z'])
   })
+
+  it('renders readonly fields disabled with their value', () => {
+    const readonlyDescriptor = {
+      fields: [{ path: 'id', label: 'ID', type: 'readonly' as const }],
+      lists: [],
+    }
+    const wrapper = mount(SchemaForm, { props: { modelValue: { id: 'pack-1' }, descriptor: readonlyDescriptor, zh: false } })
+    const input = wrapper.find('input.schema-control')
+    expect((input.element as HTMLInputElement).disabled).toBe(true)
+    expect((input.element as HTMLInputElement).value).toBe('pack-1')
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
 })

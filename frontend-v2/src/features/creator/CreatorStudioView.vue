@@ -4,6 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { NButton } from 'naive-ui'
 import { useLocale } from '@/composables/useLocale'
 import { creatorApi, type CreatorAdventureStructure, type CreatorManuscriptReference, type CreatorProject } from '@/api/creator'
+import { moduleApi } from '@/api/modules'
+import { pluginApi } from '@/api/plugins'
+import { promptEnableAfterInstall } from '@/features/plugins/installEnable'
 import type { AgentTask } from '@/api/assistant'
 import { creatorCopy } from './copy'
 import { detectProjectKind } from './contentOverview'
@@ -102,10 +105,12 @@ function backToForm() {
 const hasManuscriptFiles = computed(() => Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
 const hasAdventureJson = computed(() => Object.keys(project.value?.files || {}).some(path => path.endsWith('adventure.json')))
 const hasRuleFile = computed(() => Object.keys(project.value?.files || {}).some(path => /(^|\/)content\/rules\//.test(path)))
+const hasAssetFile = computed(() => Object.keys(project.value?.files || {}).some(path => /(^|\/)content\//.test(path) || path.startsWith('docs/')))
 const lifecycle = computed(() => [
   { key: 'write', label: zh.value ? '写作' : 'Write', state: hasManuscriptFiles.value || hasAdventureJson.value ? 'done' : 'todo' },
   { key: 'structure', label: zh.value ? '结构' : 'Structure', state: hasManuscriptFiles.value || hasAdventureJson.value ? 'done' : 'todo' },
   { key: 'mechanisms', label: zh.value ? '机制' : 'Mechanics', state: hasRuleFile.value ? 'done' : 'opt' },
+  { key: 'assets', label: zh.value ? '资产' : 'Assets', state: hasAssetFile.value ? 'done' : 'opt' },
   { key: 'pack', label: zh.value ? '打包' : 'Package', state: projectStage.value !== 'draft' ? 'done' : 'todo' },
 ])
 function firstItemByView(views: Array<string>): NavItem | null {
@@ -117,6 +122,10 @@ function firstItemByView(views: Array<string>): NavItem | null {
 }
 function goPhase(key: string) {
   if (key === 'pack') { void runValidate(); return }
+  if (key === 'assets') {
+    selection.value = { id: 'assets', label: zh.value ? '资产' : 'Assets', view: 'assets' }
+    return
+  }
   if (key === 'mechanisms') {
     selection.value = { id: 'mechanisms', label: zh.value ? '机制' : 'Mechanics', view: 'mechanisms' }
     return
@@ -161,6 +170,27 @@ async function createSub(kind: 'rule' | 'gameplay' | 'toolkit') {
     project.value = r.project
     notice.value = zh.value ? `已在当前工程添加「${kind === 'rule' ? '规则' : kind === 'gameplay' ? '玩法' : '工具'}」，仍在同一个包里` : 'Added in this project'
     selectPath(path)
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
+}
+// Imported files (for example a lorebook exported from the local library) are
+// written into the pack together with the contributes declaration they need.
+async function importFiles(files: Record<string, string>) {
+  if (!project.value || projectAction.value) return
+  projectAction.value = 'save'
+  try {
+    const merged = { ...files }
+    try {
+      const manifest = JSON.parse(project.value.files['plugin.json'] || '{}') as Record<string, unknown>
+      const contributes = { ...((manifest.contributes as Record<string, unknown>) || {}) }
+      const declared = Array.isArray(contributes.lorebooks) ? (contributes.lorebooks as string[]) : []
+      if (!declared.includes('content/lorebooks/*.json')) contributes.lorebooks = [...declared, 'content/lorebooks/*.json']
+      manifest.contributes = contributes
+      merged['plugin.json'] = JSON.stringify(manifest, null, 2)
+    } catch { /* keep plugin.json untouched when it is not valid JSON */ }
+    const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, files: merged })
+    project.value = r.project
+    notice.value = zh.value ? '已从本机导入资料册，并登记到当前包' : 'Imported a lorebook and declared it in this pack'
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -273,8 +303,88 @@ async function installLocal() {
   if (!ok) return
   try {
     const r = await creatorApi.install(project.value.id, project.value.revision)
-    notice.value = r.ok ? (zh.value ? '已安装到本机' : 'Installed locally') : (r.error || (zh.value ? '安装失败' : 'Install failed'))
+    const installed = r.install || {}
+    if (r.ok && installed.ok !== false) {
+      notice.value = zh.value ? '已安装到本机' : 'Installed locally'
+      // Fresh installs are disabled; the pack contributes nothing until enabled.
+      await promptEnableAfterInstall({
+        id: installed.id || project.value.id,
+        name: project.value.name,
+        enabled: (installed as { enabled?: boolean }).enabled,
+      })
+    } else {
+      notice.value = installed.error || r.error || (r.errors || [])[0] || (zh.value ? '安装失败' : 'Install failed')
+    }
   } catch (e) { error.value = String(e) }
+}
+
+// Local playtest: build+install+enable and start a game with a starter
+// character. Rules without a quick preset fall back to the create wizard.
+const playtestRunning = ref(false)
+function projectRuleId(): string {
+  const files = project.value?.files || {}
+  for (const path of Object.keys(files)) {
+    if (!/(^|\/)content\/rules\/[^/]+\.json$/.test(path)) continue
+    try {
+      const rule = JSON.parse(files[path]) as { rule_id?: unknown }
+      if (rule.rule_id) return String(rule.rule_id)
+    } catch { /* keep looking */ }
+  }
+  return 'dnd2024_srd'
+}
+function projectLanguage(): string {
+  try {
+    const manifest = JSON.parse(project.value?.files['plugin.json'] || '{}') as { default_locale?: unknown }
+    return String(manifest.default_locale || 'zh-CN')
+  } catch { return 'zh-CN' }
+}
+async function openCreateHandoff(moduleId: string, adventureId: string) {
+  if (!project.value) return
+  await router.push({
+    name: 'create',
+    query: { module_id: moduleId, adventure_id: adventureId, return_to: 'studio', studio: project.value.id },
+  })
+}
+async function startPlaytest() {
+  if (!project.value || playtestRunning.value) return
+  playtestRunning.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const r = await creatorApi.playtest(project.value.id, project.value.revision, projectRuleId(), projectLanguage())
+    if (r.ok && r.game_key) {
+      notice.value = zh.value ? '试玩局已创建，正在进入游戏…' : 'Playtest game created; entering…'
+      await router.push({ name: 'play', query: { game: r.game_key } })
+      return
+    }
+    if (r.error_code === 'playtest_unsupported') {
+      // No quick character preset for this rule: hand off to the create wizard
+      // with the pack preselected instead of guessing a character sheet.
+      const installed = await creatorApi.install(project.value.id, project.value.revision)
+      const pack = installed.install || {}
+      const moduleId = pack.id || ''
+      if (!installed.ok || pack.ok === false || !moduleId) {
+        throw new Error(pack.error || installed.error || (zh.value ? '安装失败' : 'Install failed'))
+      }
+      if ((pack as { enabled?: boolean }).enabled !== true) await pluginApi.setRunning(moduleId, true)
+      const detail = await moduleApi.detail(moduleId)
+      const adventures = detail.module?.adventures || []
+      if (!adventures.length) {
+        notice.value = zh.value
+          ? '这个包没有冒险可试玩（规则/工具包请到「内容包」查看资源）。'
+          : 'This pack has no adventure to play (open Content packages for rules/tools).'
+        return
+      }
+      notice.value = zh.value ? '该规则需要先建角色，已转到创建向导。' : 'This rule needs a character; opening game setup.'
+      await openCreateHandoff(moduleId, adventures[0].adventure_id)
+      return
+    }
+    throw new Error(r.error || (r.errors || [])[0] || (zh.value ? '试玩失败' : 'Playtest failed'))
+  } catch (e) {
+    error.value = String(e)
+  } finally {
+    playtestRunning.value = false
+  }
 }
 
 const manuscriptUndoTo = computed(() => project.value?.undo?.to_revision ?? null)
@@ -340,6 +450,7 @@ watch(projectId, load)
       </div>
       <span class="wb-spacer"></span>
       <button type="button" class="wb-btn" :disabled="projectAction === 'delete'" @click="installLocal">{{ zh ? '安装到本机' : 'Install locally' }}</button>
+      <button type="button" class="wb-btn wb-playtest" :disabled="playtestRunning || projectAction === 'delete'" @click="startPlaytest">{{ playtestRunning ? (zh ? '准备中…' : 'Preparing…') : (zh ? '试玩' : 'Playtest') }}</button>
       <div class="wb-publish-wrap">
         <NButton type="primary" size="small" @click="publishOpen ? publishOpen = false : runPublish()">{{ t('creatorPublishAction') }}</NButton>
         <div v-if="publishOpen" class="wb-pop">
@@ -412,7 +523,7 @@ watch(projectId, load)
           :files="project.files" :kind="projectKind" :zh="zh" :view="selection?.view || 'overview'"
           :path="selection?.path" :revision="project.revision" :busy="projectAction === 'save'"
           :structure="adventureStructure"
-          @save="saveFileContent" @remove="deleteFile" @select="selectPath" @source="openSource" @form="backToForm" @create-sub="createSub" :has-structured-form="!!structuredForPath"
+          @save="saveFileContent" @remove="deleteFile" @select="selectPath" @source="openSource" @form="backToForm" @create-sub="createSub" @import-files="importFiles" :has-structured-form="!!structuredForPath"
         />
       </main>
 
@@ -449,6 +560,8 @@ watch(projectId, load)
 .wb-spacer { flex: 1; }
 .wb-btn { padding: 5px 12px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: transparent; color: var(--df-text-secondary); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .wb-btn:hover { color: var(--df-text); border-color: var(--df-interactive); }
+.wb-playtest { border-color: color-mix(in srgb, var(--df-interactive) 55%, var(--df-border-soft)); color: var(--df-interactive-strong); font-weight: 700; }
+.wb-playtest:hover { background: color-mix(in srgb, var(--df-interactive) 10%, transparent); }
 .wb-publish-wrap, .wb-menu-wrap { position: relative; }
 .wb-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 200; width: min(400px, calc(100vw - 2rem)); padding: 12px; border: 1px solid color-mix(in srgb, var(--df-interactive) 40%, var(--df-border-soft)); border-radius: 12px; background: var(--df-surface-1); box-shadow: 0 8px 32px rgba(0,0,0,.2); display: grid; gap: 8px; }
 .wb-pop strong { font-size: 13px; }
