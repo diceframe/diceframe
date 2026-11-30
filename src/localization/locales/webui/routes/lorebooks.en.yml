@@ -1,0 +1,9 @@
+# src/webui/routes/lorebooks.py 返回给请求方的提示。
+"en":
+  request_must_be_object: "request must be an object"
+  book_must_be_object: "book must be an object"
+  binding_must_be_object: "binding must be an object"
+  entry_must_be_object: "entry must be an object"
+  import_payload_must_be_object: "payload must be an object"
+  invalid_scope_kind: "invalid scope_kind"
+  plan_fields_need_preview: "source, external_id and decision need a previewed plan_digest"
