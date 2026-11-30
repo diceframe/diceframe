@@ -170,8 +170,14 @@ KIND_HANDLERS: dict[str, KindHandler] = {
         validate=effects.validate_intimidating_presence,
     ),
     "innate_sorcery": KindHandler(resolve=effects.innate_sorcery),
-    "nature_magician": KindHandler(resolve=effects.nature_magician),
-    "wild_resurgence_to_use": KindHandler(resolve=effects.wild_resurgence_to_use),
+    "nature_magician": KindHandler(
+        resolve=effects.nature_magician,
+        validate=effects.validate_nature_magician,
+    ),
+    "wild_resurgence_to_use": KindHandler(
+        resolve=effects.wild_resurgence_to_use,
+        validate=effects.validate_wild_resurgence_slot,
+    ),
     "wild_resurgence_to_slot": KindHandler(resolve=effects.wild_resurgence_to_slot),
     "natures_sanctuary": KindHandler(resolve=effects.natures_sanctuary),
     "natures_sanctuary_move": KindHandler(resolve=effects.natures_sanctuary_move),

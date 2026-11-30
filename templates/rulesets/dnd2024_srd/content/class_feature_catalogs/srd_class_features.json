@@ -3867,6 +3867,8 @@
               "id": "nature_magician",
               "cost": {},
               "target_kind": "none",
+              "payload_kind": "uses",
+              "payload_limit": 4,
               "pool_resource_id": "archdruid",
               "actions": [
                 {
@@ -3929,6 +3931,7 @@
               "requires_zone_kind": "sanctuary",
               "target_kind": "position",
               "origin_limit_ft": 120,
+              "origin_move_limit_ft": 60,
               "actions": [
                 {
                   "kind": "natures_sanctuary_move"

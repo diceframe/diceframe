@@ -1442,6 +1442,15 @@ class CombatResolutionMixin(
         events.extend(
             self._pay_cost(actor_id, capability, via_fleet_step=via_fleet_step)
         )
+        if capability.once_per_turn:
+            # 声明了"每回合一次"就要有人记这笔账：投影与校验都读
+            # economy.capabilities_used，换回合时整份 economy 被替换，标记
+            # 自动消失，不需要另一条清理路径。
+            events.append({
+                "type": "dnd2024.capability.used",
+                "actor_id": actor_id,
+                "capability_id": capability_id,
+            })
         events.extend(self._fleet_step_grant_events(actor, capability))
         for action in capability.actions:
             context = KindContext(self, instance, combat, actor, intent, tuple(events))

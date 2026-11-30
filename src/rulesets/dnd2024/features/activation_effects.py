@@ -258,6 +258,60 @@ def wild_resurgence_to_slot(
     )
 
 
+def validate_wild_resurgence_slot(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    """A spell slot of the declared level has to actually be unspent.
+
+    ``payload_kind: slot_level`` only fixes the closed range (1..9).  Whether
+    that level exists on this character is a fact about the character, so it is
+    answered here, next to the event that spends it.
+    """
+
+    from ...dnd2024.combat.primitives import CombatIntentError  # local: avoid a cycle
+
+    try:
+        character = context.operations._canonical_for_actor(
+            context.instance, str(context.intent["actor_id"]),
+        )
+        level = int(context.intent.get("slot_level") or 0)
+        slots = (
+            (character.get("spellcasting") or {}).get("class") or {}
+        ).get("slots_current") or {}
+        if int(slots.get(str(level), 0) or 0) < 1:
+            raise CombatIntentError(f"no level {level} spell slot is available")
+    except CombatIntentError as exc:
+        return str(exc)
+    return ""
+
+
+def validate_nature_magician(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    """You cannot convert more uses than you still have.
+
+    ``payload_limit`` caps the declaration at 4; the remaining bound is the
+    character's current Wild Shape count, which the spend event would otherwise
+    reject at apply time as "already spent" -- a confusing way to say this.
+    """
+
+    from ...dnd2024.combat.primitives import CombatIntentError  # local: avoid a cycle
+
+    try:
+        character = context.operations._canonical_for_actor(
+            context.instance, str(context.intent["actor_id"]),
+        )
+        uses = int(context.intent.get("uses") or 0)
+        current = int(resource_state(character, "wild_shape").get("current", 0) or 0)
+        if uses > current:
+            raise CombatIntentError(
+                f"you only have {current} Wild Shape uses left"
+            )
+    except CombatIntentError as exc:
+        return str(exc)
+    return ""
+
+
 def validate_wild_shape_assume(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext,
 ) -> str:

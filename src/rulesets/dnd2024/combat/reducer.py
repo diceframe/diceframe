@@ -292,7 +292,6 @@ class CombatReducerMixin:
             combat["status"] = "ended"
             combat["outcome"] = str(event.get("reason") or "ended")
             combat["economy"] = {}
-            combat.pop("wild_resurgence_turn", None)
             # 握持、骑乘与两个攻击窗口账本都是"这一场"的事实：战斗结束就没有
             # 回合，也没有"手上拿着什么"。留着它们只会让下一场之前的读取看到
             # 一场已经结束的战斗的姿势。
@@ -696,10 +695,17 @@ class CombatReducerMixin:
             # Apotheosis 的免费额度每回合一次：标记跟着当前回合清。
             combat["economy"]["free_metamagic_used"] = True
             return
+        if event_type == "dnd2024.capability.used":
+            # 声明了 once_per_turn 的能力记一笔"本回合已用"。存在 economy 里：
+            # 换回合时整份 economy 被新的替换，标记随之消失，不需要额外清理。
+            used = combat["economy"].setdefault("capabilities_used", [])
+            capability_id = str(event["capability_id"])
+            if capability_id not in used:
+                used.append(capability_id)
+            return
         if event_type == "dnd2024.wild_resurgence.used":
-            # 每个自己的回合一次：标记跟着"当前回合的 actor"走，换人就失效。
-            if event.get("turn_limited"):
-                combat["wild_resurgence_turn"] = str(event["actor_id"])
+            # 这条事件现在只是账本明细：每回合一次由 ``once_per_turn`` 声明
+            # 经 ``capabilities_used`` 落地，不再需要第二个标记。
             return
         if event_type == "dnd2024.class_resource.restored":
             # 恢复与消耗走同一本账：加回去必须被 maximum 夹住，否则
@@ -1272,8 +1278,8 @@ class CombatReducerMixin:
                 else:
                     zone["rounds_left"] = left
             combat["economy"] = deepcopy(event["economy"])
-            # 换回合：上一个 actor 的"本回合一次"限制不该跟着新 actor。
-            combat.pop("wild_resurgence_turn", None)
+            # 换回合：整份 economy 被新的替换，``capabilities_used`` 里的
+            # "本回合一次"标记随之消失，不需要单独的清理。
             combat.setdefault("reactions", {})[str(event["actor_id"])] = 1
             return
         if event_type == "dnd2024.death_save.resolved":
