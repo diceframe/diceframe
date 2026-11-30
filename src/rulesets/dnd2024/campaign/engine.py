@@ -159,10 +159,7 @@ class Dnd2024CampaignEngine:
             "chapter_summaries": [],
         }
 
-    def initialize_state(self, instance: Any) -> dict[str, Any]:
-        state = ruleset_runtime.state(instance)
-        if not isinstance(state, dict):
-            raise CampaignIntentError("ruleset_state must be an object")
+    def _normalize_campaign_state(self, instance: Any, state: dict[str, Any]) -> dict[str, Any]:
         state.setdefault("state_schema_version", 1)
         state.setdefault("version", 0)
         state.setdefault("campaign", self._initial_campaign())
@@ -253,6 +250,35 @@ class Dnd2024CampaignEngine:
             })
         return state
 
+    def initialize_state(self, instance: Any) -> dict[str, Any]:
+        state = ruleset_runtime.state(instance)
+        if not isinstance(state, dict):
+            raise CampaignIntentError("ruleset_state must be an object")
+        schema_version = state.get("state_schema_version")
+        if schema_version is not None and schema_version != 1:
+            raise CampaignIntentError("unsupported D&D 2024 campaign state schema")
+        campaign = state.get("campaign")
+        if isinstance(campaign, dict) and int(campaign.get("schema_version", 0) or 0) not in (0, 1):
+            raise CampaignIntentError("unsupported D&D 2024 campaign state schema")
+        return self._normalize_campaign_state(instance, state)
+
+    def read_state(self, instance: Any) -> dict[str, Any]:
+        """Pure read-only state projection: never mutates live authoritative state."""
+        try:
+            raw_state = ruleset_runtime.read_state(instance)
+        except Exception as exc:
+            raise CampaignIntentError(str(exc)) from exc
+        if not isinstance(raw_state, dict):
+            raise CampaignIntentError("ruleset_state must be an object")
+        schema_version = raw_state.get("state_schema_version")
+        if schema_version is not None and schema_version != 1:
+            raise CampaignIntentError("unsupported D&D 2024 campaign state schema")
+        campaign = raw_state.get("campaign")
+        if isinstance(campaign, dict) and int(campaign.get("schema_version", 0) or 0) not in (0, 1):
+            raise CampaignIntentError("unsupported D&D 2024 campaign state schema")
+        state = deepcopy(raw_state)
+        return self._normalize_campaign_state(instance, state)
+
     @staticmethod
     def default_agreement() -> dict[str, Any]:
         return {
@@ -268,7 +294,7 @@ class Dnd2024CampaignEngine:
         }
 
     def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         campaign = state["campaign"]
         version = int(state.get("version", 0) or 0)
         gm_uid = str(getattr(instance, "gm_uid", "") or "")
@@ -539,7 +565,7 @@ class Dnd2024CampaignEngine:
     def _party_decision_required(
         self, instance: Any, state: dict[str, Any] | None = None,
     ) -> bool:
-        state = state if isinstance(state, dict) else self.initialize_state(instance)
+        state = state if isinstance(state, dict) else self.read_state(instance)
         campaign = state.get("campaign") or {}
         party = campaign.get("party_decision") or {}
         if str(party.get("status") or "") == "open":
@@ -642,7 +668,7 @@ class Dnd2024CampaignEngine:
     def gameplay_view(
         self, instance: Any, viewer_id: str = "", viewer_is_gm: bool = False,
     ) -> dict[str, Any]:
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         campaign = deepcopy(state["campaign"])
         is_gm = viewer_is_gm or viewer_id == str(getattr(instance, "gm_uid", "") or "")
         campaign["proposals"] = [
@@ -711,7 +737,7 @@ class Dnd2024CampaignEngine:
         if intent_type not in CAMPAIGN_INTENT_TYPES:
             raise CampaignIntentError("campaign intent type is not supported")
         expected = intent.get("expected_version")
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         if isinstance(expected, bool) or not isinstance(expected, int) or expected < 0:
             raise CampaignIntentError("expected_version must be a non-negative integer")
         if expected != int(state.get("version", 0) or 0):

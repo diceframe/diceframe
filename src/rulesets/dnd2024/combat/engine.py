@@ -142,17 +142,17 @@ class Dnd2024CombatEngine(
         self.spells = Dnd2024SpellCatalog.from_bundle(self.bundle)
         self.features = Dnd2024ClassFeatureResolver(self.bundle)
 
-    def initialize_state(self, instance: Any) -> dict[str, Any]:
-        state = ruleset_runtime.state(instance)
-        if not isinstance(state, dict):
-            raise CombatIntentError("ruleset_state must be an object")
+    def _normalize_combat_state(self, state: dict[str, Any]) -> dict[str, Any]:
         state.setdefault("state_schema_version", 1)
         state.setdefault("version", 0)
         state.setdefault("combat_history", [])
         # AI 队友的权威角色资源挂在 DND 自己的 party 状态下（不进 instance.players）；
         # 旧存档缺省自动补齐，行为不变。
         state.setdefault("party", {"companions": {}})
-        state["party"].setdefault("companions", {})
+        if isinstance(state.get("party"), dict):
+            state["party"].setdefault("companions", {})
+        else:
+            state["party"] = {"companions": {}}
         state.setdefault("combat", {
             "status": "none", "round": 0, "turn_index": 0,
             "initiative": [], "enemies": {}, "positions": {},
@@ -160,11 +160,32 @@ class Dnd2024CombatEngine(
             # 持握与骑乘是遭遇级状态；旧档没有这两个键时同样安全。
             "hands": {}, "mounted": {},
         })
-        if state.get("state_schema_version") != 1:
-            raise CombatIntentError("unsupported D&D 2024 combat state schema")
         if not isinstance(state.get("combat_history"), list):
             raise CombatIntentError("combat_history must be an array")
         return state
+
+    def initialize_state(self, instance: Any) -> dict[str, Any]:
+        state = ruleset_runtime.state(instance)
+        if not isinstance(state, dict):
+            raise CombatIntentError("ruleset_state must be an object")
+        schema_version = state.get("state_schema_version")
+        if schema_version is not None and schema_version != 1:
+            raise CombatIntentError("unsupported D&D 2024 combat state schema")
+        return self._normalize_combat_state(state)
+
+    def read_state(self, instance: Any) -> dict[str, Any]:
+        """Pure read-only state projection: never mutates live authoritative state."""
+        try:
+            raw_state = ruleset_runtime.read_state(instance)
+        except Exception as exc:
+            raise CombatIntentError(str(exc)) from exc
+        if not isinstance(raw_state, dict):
+            raise CombatIntentError("ruleset_state must be an object")
+        schema_version = raw_state.get("state_schema_version")
+        if schema_version is not None and schema_version != 1:
+            raise CombatIntentError("unsupported D&D 2024 combat state schema")
+        state = deepcopy(raw_state)
+        return self._normalize_combat_state(state)
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:
             self._validate(instance, intent)
@@ -770,7 +791,7 @@ class Dnd2024CombatEngine(
     def gameplay_view(
         self, instance: Any, viewer_id: str = "", viewer_is_gm: bool = True,
     ) -> dict[str, Any]:
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         grid = spatial.is_grid(combat)
         actors: list[dict[str, Any]] = []

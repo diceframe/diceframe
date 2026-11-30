@@ -29,12 +29,35 @@ def _level(character: dict[str, Any]) -> int:
         return 1
 
 
+def _read_advancement_state(instance: Any) -> dict[str, Any]:
+    from src.engine.modules import ruleset_runtime
+
+    raw_state = ruleset_runtime.read_state(instance)
+    raw = raw_state.get("advancement") if isinstance(raw_state, dict) else None
+    state = deepcopy(raw) if isinstance(raw, dict) else {}
+    mode = str(state.get("mode") or "milestone")
+    authority = str(state.get("authority") or "ai_gm")
+    state.update({
+        "schema_version": 1,
+        "mode": mode if mode in VALID_MODES else "milestone",
+        "authority": authority if authority in VALID_AUTHORITIES else "ai_gm",
+    })
+    if not isinstance(state.get("xp"), dict):
+        state["xp"] = {}
+    if not isinstance(state.get("entitlements"), dict):
+        state["entitlements"] = {}
+    if not isinstance(state.get("history"), list):
+        state["history"] = []
+    return state
+
+
 def _state(instance: Any, *, for_write: bool = False) -> dict[str, Any]:
+    if not for_write:
+        return _read_advancement_state(instance)
     from src.engine.modules import ruleset_runtime
 
     ruleset_runtime.require_writable(instance)
-    if for_write:
-        ruleset_runtime.require_binding(instance, "core:dnd2024")
+    ruleset_runtime.require_binding(instance, "core:dnd2024")
     ruleset_state = ruleset_runtime.state(instance)
     if not isinstance(ruleset_state, dict):
         ruleset_state = {}

@@ -976,8 +976,8 @@ class RoundProcessor:
         state_msgs = append_state_change_messages(instance, response, public_state_before, data)
         state_msgs.extend(system_changes)
         request = (
-            ruleset_runtime.state(instance).get("encounter_request")
-            if isinstance(ruleset_runtime.state(instance), dict)
+            ruleset_runtime.read_state(instance).get("encounter_request")
+            if isinstance(ruleset_runtime.read_state(instance), dict)
             else None
         )
         if combat_requested and isinstance(request, dict) and request.get("status") == "pending":

@@ -150,13 +150,23 @@ class Dnd2024ExplorationEngine:
 
     @staticmethod
     def _state(instance: Any) -> dict[str, Any]:
-        state = ruleset_runtime.state(instance)
-        if not isinstance(state, dict):
+        try:
+            raw_state = ruleset_runtime.read_state(instance)
+        except Exception as exc:
+            raise ExplorationIntentError(str(exc)) from exc
+        if not isinstance(raw_state, dict):
             raise ExplorationIntentError("ruleset_state must be an object")
+        schema_version = raw_state.get("state_schema_version")
+        if schema_version is not None and schema_version != 1:
+            raise ExplorationIntentError("unsupported D&D 2024 exploration state schema")
+        state = deepcopy(raw_state)
         state.setdefault("state_schema_version", 1)
         state.setdefault("version", 0)
         state.setdefault("party", {"companions": {}})
-        state["party"].setdefault("companions", {})
+        if isinstance(state.get("party"), dict):
+            state["party"].setdefault("companions", {})
+        else:
+            state["party"] = {"companions": {}}
         state.setdefault("combat", {"status": "none"})
         return state
 
@@ -166,12 +176,17 @@ class Dnd2024ExplorationEngine:
         if kind == "player":
             if raw_id not in instance.players:
                 raise ExplorationIntentError("spellcasting actor does not exist")
-            return instance.get_character_sheet(raw_id).setdefault("ruleset_character", {})
-        party = ruleset_runtime.state(instance).get("party", {})
+            sheet = instance.get_character_sheet(raw_id)
+            if not isinstance(sheet, dict):
+                return {}
+            canonical = sheet.get("ruleset_character")
+            return canonical if isinstance(canonical, dict) else {}
+        party = ruleset_runtime.read_state(instance).get("party", {})
         companion = (party.get("companions", {}) or {}).get(raw_id)
         if not isinstance(companion, dict) or not companion.get("active", True):
             raise ExplorationIntentError("spellcasting target does not exist")
-        return companion["ruleset_character"]
+        canonical = companion.get("ruleset_character")
+        return canonical if isinstance(canonical, dict) else {}
 
     def _party_targets(self, instance: Any) -> list[dict[str, Any]]:
         targets = []
@@ -185,7 +200,7 @@ class Dnd2024ExplorationEngine:
                 "name": str(instance.players[uid].get("character_name") or uid),
             })
         for companion_id, companion in sorted(
-            (ruleset_runtime.state(instance).get("party", {}).get("companions", {}) or {}).items(),
+            (ruleset_runtime.read_state(instance).get("party", {}).get("companions", {}) or {}).items(),
         ):
             if not isinstance(companion, dict) or not companion.get("active", True):
                 continue

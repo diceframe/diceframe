@@ -8,6 +8,7 @@ this runtime.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -63,6 +64,21 @@ def ensure_module_states(modules: Any) -> dict[str, dict[str, Any]]:
     for spec in registered_module_states():
         result[spec.name] = spec.ensure(result.get(spec.name))
     return result
+
+
+def read_module_state(instance: Any, name: str) -> dict[str, Any]:
+    """Pure read-only access to a module slot without materializing or mutating live state."""
+
+    modules = getattr(instance, MODULES_KEY, None)
+    if not isinstance(modules, dict):
+        raise ModuleStateError("instance has no module state container")
+    spec = module_state_spec(name)
+    slot = modules.get(name)
+    if not isinstance(slot, dict):
+        return spec.fresh()
+    if slot.get("schema_version") != spec.schema_version:
+        raise ModuleStateError(f"unsupported {name} module schema: {slot.get('schema_version')!r}")
+    return deepcopy(slot)
 
 
 def get_module_state(instance: Any, name: str) -> dict[str, Any]:

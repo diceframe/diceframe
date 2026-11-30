@@ -274,7 +274,7 @@ class CombatAvailabilityMixin:
         return options
 
     def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         version = int(state["version"])
         gm_uid = str(getattr(instance, "gm_uid", "") or "")
@@ -990,7 +990,7 @@ class CombatAvailabilityMixin:
         automatic intent here: the server never plays a human's character.
         """
 
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         if combat.get("status") != "active":
             return None

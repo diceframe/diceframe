@@ -151,7 +151,7 @@ def _seat_actor_id(uid: str) -> str:
 
 
 def _active_combat(instance: Any) -> dict[str, Any] | None:
-    state = ruleset_runtime.state(instance)
+    state = ruleset_runtime.read_state(instance)
     combat = state.get("combat") if isinstance(state, dict) else None
     if isinstance(combat, dict) and combat.get("status") == "active":
         return combat
@@ -603,7 +603,7 @@ def _bind_grid_start_input(runtime: Any, instance: Any, intent: dict[str, Any]) 
 
 
 def _ended_grid_combat(instance: Any) -> dict[str, Any] | None:
-    state = ruleset_runtime.state(instance)
+    state = ruleset_runtime.read_state(instance)
     combat = state.get("combat") if isinstance(state, dict) else None
     if not isinstance(combat, dict) or str(combat.get("status") or "") != "ended":
         return None
