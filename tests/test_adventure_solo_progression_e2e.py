@@ -56,6 +56,7 @@ async def _bound_game(api, registry, *, solo: bool):
 async def test_solo_adventure_advances_on_a_narrator_proposal(web_api, monkeypatch, tag_name):
     api, _lorebook, registry, llm, worlds = web_api
     game_key, instance = await _bound_game(api, registry, solo=True)
+    round_number = progression_state.round_value(instance)
     prompts: list[str] = []
 
     async def call(system_prompt, user_message, **kwargs):
@@ -67,9 +68,15 @@ async def test_solo_adventure_advances_on_a_narrator_proposal(web_api, monkeypat
     result = await api.submit_action(game_key, "gm", "I search the desk", expected_run_id=instance.run_id)
 
     assert result["status"] == 200 and result["payload"]["advanced"] is True
-    # The scene block showed the narrator the exact line it has to emit.
+    # The scene block showed the narrator the exact line it has to emit ...
     assert any("This line is the only way the adventure advances" in prompt
                and 'ADVENTURE_COMPLETE:{"format_version":1' in prompt for prompt in prompts)
+    # ... and the very last thing it reads names the node and the round again:
+    # a small model proposed in 2 of 8 finished rounds without it, 6 of 6 with.
+    assert prompts and prompts[0].rstrip().endswith(
+        f'ADVENTURE_COMPLETE:{{"format_version":1,"node_id":"opening","reason":"…","evidence_rounds":[{round_number}]}}'
+        ". If no listed goal was reached this round, do not output it."
+    )
     progress_value = adventure_runtime_state.progress(instance)
     assert progress_value["completed_nodes"] == ["opening"]
     assert "opening" not in progress_value["active_nodes"]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -114,15 +115,28 @@ def test_dropped_proposal_states_its_reason_in_the_runtime_log(tmp_path, caplog)
     candidate = _suggestion()
 
     with caplog.at_level("INFO", logger="trpg"):
+        # No tag in the narration is the common case on most rounds, not a drop.
+        assert not adventure_runtime_state.record_completion_suggestion(instance, None)
         adventure_runtime_state.record_completion_suggestion(instance, candidate)
         instance.log.append({"round": 1, "gm_response": "The party found the key."})
         adventure_runtime_state.record_completion_suggestion(instance, candidate)
         adventure_runtime_state.record_completion_suggestion(instance, candidate)
 
-    drops = [record for record in caplog.records if "提议无效" in record.getMessage()]
+    drops = [record for record in caplog.records if "proposal is invalid and was dropped" in record.getMessage()]
     assert [record.levelname for record in drops] == ["WARNING"]
     assert "reason=evidence round is not a committed GM round" in drops[0].getMessage()
-    assert "提议已登记" in caplog.text
+    assert "proposal recorded, awaiting confirmation" in caplog.text
+
+
+def test_every_gm_prompt_lists_the_completion_tag_in_its_protocol():
+    """The system prompt says tags must keep "the above uppercase names".  With
+    the completion tag absent from that list a model dropped it as invalid on
+    most rounds, whatever the scene block asked for (live probe 2026-11-30)."""
+    for name in ("zh", "en", "ja", "de", "ru"):
+        text = (Path("prompts") / f"gm_system_{name}.md").read_text(encoding="utf-8")
+        protocol = [line for line in text.splitlines() if line.startswith("ADVENTURE_COMPLETE:{")]
+        assert len(protocol) == 1, name
+        assert '"format_version":1' in protocol[0] and '"evidence_rounds":[7]}' in protocol[0], name
 
 
 @pytest.mark.asyncio

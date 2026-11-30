@@ -15,6 +15,7 @@ from src.adventures.resolver import AdventureResolution, binding_matches
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text
 from src.engine.modules import adventure_runtime_state
+from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
 _MAX_ITEMS = 8
@@ -245,3 +246,30 @@ def _fit_scene_text(text: str, limit: int) -> str:
     head = (limit - 1) * 2 // 3
     tail = limit - 1 - head
     return f"{text[:head]}…{text[len(text) - tail:]}"
+
+
+def format_scene_reminder(view: dict[str, Any] | None, language: str, *, round_number: int) -> str:
+    """One concrete closing line for the very end of the GM context.
+
+    Small narrators drop a rule that sits at the top of a long prompt.  Measured
+    on a live model (deepseek-v4-flash) with the rule only there: 2 proposals in
+    8 finished rounds; with this line naming the node and the round: 6 of 6
+    finished rounds, and it rightly stayed silent in the 2 rounds whose
+    narration had not reached the goal.  It points back at the rule and grants
+    nothing by itself.
+    """
+    if not view or view.get("status") == "unavailable":
+        return ""
+    nodes = [
+        (str(node["id"]), str(node.get("name") or "")[:160])
+        for node in view.get("current_nodes", [])[:_MAX_ITEMS]
+        if isinstance(node, dict) and isinstance(node.get("id"), str) and node["id"]
+    ]
+    if not nodes:
+        return ""
+    listed = "; ".join(f"[{node_id}] {name}".rstrip() for node_id, name in nodes)
+    sample = (
+        f'ADVENTURE_COMPLETE:{{"format_version":1,"node_id":"{nodes[0][0]}",'
+        f'"reason":"…","evidence_rounds":[{round_number}]}}'
+    )
+    return t("adventures.scene_context.scene_reminder", language, nodes=listed, round=round_number, sample=sample)

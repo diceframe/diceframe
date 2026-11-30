@@ -102,7 +102,7 @@ async def settle_adventure_completion(
             # routes needs a GM or player decision.  Keep the proposal pending
             # and visible; confirm nothing, drop nothing, move on.
             logger.info(
-                "叙事者节点完成提议等待明确选择，保留待确认: game=%s node=%s reason=%s",
+                "Narrator node-completion proposal awaits an explicit choice; kept pending: game=%s node=%s reason=%s",
                 getattr(instance, "game_key", ""), node_id, exc,
             )
             continue

@@ -20,7 +20,7 @@ def test_v1_runtime_current_step_is_player_safe_and_read_only():
     assert instance.to_dict() == before
 
 from src.adventures.scene_context import (
-    AdventureSceneContext, format_scene_context, project_scene_objectives,
+    AdventureSceneContext, format_scene_context, format_scene_reminder, project_scene_objectives,
 )
 from src.adventures.graph_v2 import validate_graph_v2
 from src.adventures.progress import new_progress
@@ -129,6 +129,38 @@ def test_gm_instruction_treats_the_completion_line_as_the_way_forward():
     assert 'ADVENTURE_COMPLETE:{"format_version":1,"node_id":"n12"' in text
     assert 'Do not output it while the goal is still open' in text
     assert 'optional' not in text
+
+
+def test_closing_reminder_names_the_node_and_round_for_the_gm_only():
+    view = {'current_nodes': [{'id': 'gate', 'name': 'Waiting room', 'description': 'brief'}],
+            'objectives': [{'id': 'o1', 'name': 'Meet the investigator', 'status': 'active'}]}
+
+    reminder = format_scene_reminder(view, 'en', round_number=7)
+
+    # A small narrator drops a rule that sits at the top of a long prompt: the
+    # last thing it reads repeats it with the concrete id and round.
+    assert reminder.startswith('Adventure check before writing the tag block: active node(s) [gate] Waiting room; this is round 7.')
+    assert 'ADVENTURE_COMPLETE:{"format_version":1,"node_id":"gate"' in reminder and '"evidence_rounds":[7]}' in reminder
+    assert 'do not output it' in reminder
+    assert '【冒险节点提醒】' in format_scene_reminder(view, 'zh-CN', round_number=7)
+    for empty in (None, {}, {'status': 'unavailable'}, {'current_nodes': [{'name': 'no id'}]}):
+        assert format_scene_reminder(empty, 'en', round_number=7) == ''
+
+
+@pytest.mark.asyncio
+async def test_reminder_closes_the_gm_context_and_never_reaches_a_player(tmp_path):
+    instance, source = installed(tmp_path)
+    instance.round_number = 7
+    composer = PromptComposer(Path('prompts'), Path('templates/rules'))
+    composer.set_scene_context_provider(source)
+
+    gm = await composer.build_user_context(instance, 'GM', [], 'Wait')
+    player = await composer.build_player_safe_context(instance, 'Player', [], 'Where next?', 'alice')
+
+    expected = format_scene_reminder(source(instance, viewer_is_gm=True), 'zh-CN', round_number=7)
+    assert gm.rstrip().endswith(expected)
+    assert gm.rstrip().endswith('未达成则不要输出。')
+    assert '【冒险节点提醒】' not in player and '[gate]' not in player
 
 
 def test_tiny_block_budget_keeps_goals_and_drops_scene_text():

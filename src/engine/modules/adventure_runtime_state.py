@@ -104,8 +104,9 @@ def _drop_completion_suggestion(instance: Any, candidate: Any, reason: str) -> b
     adventure diagnosable from the runtime log instead of silently losing
     the only trace that the narrator ever proposed progress.
     """
+    # Mechanics directories may not gain CJK literals (localization audit).
     logger.warning(
-        "叙事者节点完成提议无效，已丢弃: game=%s node=%s reason=%s",
+        "Narrator node-completion proposal is invalid and was dropped: game=%s node=%s reason=%s",
         getattr(instance, "game_key", ""),
         candidate.get("node_id") if isinstance(candidate, dict) else "",
         reason,
@@ -118,6 +119,8 @@ def record_completion_suggestion(instance: Any, candidate: Any) -> bool:
     binding = getattr(instance, "adventure_binding", None)
     if not isinstance(binding, dict) or binding.get("format") != "diceframe:adventure-graph-v2":
         return False
+    if candidate is None:
+        return False  # The narrator proposed nothing this round: the common case, not a drop.
     if (
         not isinstance(candidate, dict)
         or set(candidate) != {"format_version", "node_id", "reason", "evidence_rounds"}
@@ -175,7 +178,7 @@ def record_completion_suggestion(instance: Any, candidate: Any) -> bool:
     })
     progress_value["completion_suggestions"] = suggestions
     logger.info(
-        "叙事者节点完成提议已登记，等待确认: game=%s node=%s rounds=%s",
+        "Narrator node-completion proposal recorded, awaiting confirmation: game=%s node=%s rounds=%s",
         getattr(instance, "game_key", ""), node_id, evidence_rounds,
     )
     return True

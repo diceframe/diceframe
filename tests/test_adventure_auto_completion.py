@@ -678,7 +678,7 @@ async def test_webapi_auto_confirmation_defers_a_route_only_a_person_can_pick(
     with caplog.at_level("INFO", logger="trpg"):
         assert await api._settle_adventure_completion_for(instance) is None
 
-    assert "保留待确认" in caplog.text and "已丢弃" not in caplog.text
+    assert "kept pending" in caplog.text and "dropped" not in caplog.text
     assert adventure_runtime_state.progress(instance) == before
     assert instance.world_state == before_world
     # The kept proposal stays actionable: the GM's explicit choice settles it.
