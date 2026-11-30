@@ -1,13 +1,7 @@
 {
   "note": "ADR-0015 §4 ratchet: undeclared interface errors per file. Only decrease.",
   "files": {
-    "src/webui/routes/adventures.py": 8,
     "src/webui/routes/creator.py": 2,
-    "src/webui/routes/embedding_models.py": 7,
-    "src/webui/routes/game_gameplay_routes.py": 6,
-    "src/webui/routes/game_package_routes.py": 9,
-    "src/webui/routes/game_profiles.py": 6,
-    "src/webui/routes/speech.py": 7,
     "src/webui/services/memory.py": 2,
     "src/webui/services/turns.py": 1,
     "src/webui/services/updater.py": 1
