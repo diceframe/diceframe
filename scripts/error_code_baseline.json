@@ -71,6 +71,7 @@
     "src/webui/services/standing_portraits.py": 1,
     "src/webui/services/system.py": 2,
     "src/webui/services/tavern.py": 1,
+    "src/webui/services/turns.py": 1,
     "src/webui/services/updater.py": 1
   }
 }

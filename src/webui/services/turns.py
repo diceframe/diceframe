@@ -202,7 +202,9 @@ def _gate_rejection(instance: "GameInstance", actor_uid: str, code: str) -> Turn
     """Map admission codes to the existing response text and HTTP status."""
     if code == PLAYER_NOT_IN_GAME:
         # Preserve the existing error-only membership response contract.
-        return _result({"error": "未加入本局，请先通过邀请链接加入", "error_code": "player_not_in_game"}, 403)
+        # ADR-0015 §4 的 R4-a 例外：这个 error-only 响应由出口补码，
+        # 抛出点不声明（tests/test_player_control_authority.py 保护它）。
+        return _result({"error": "未加入本局，请先通过邀请链接加入"}, 403)
     if code in SUBMISSION_BLOCK_CODES:
         return _result({
             "ok": False,
