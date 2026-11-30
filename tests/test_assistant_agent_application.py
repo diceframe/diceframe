@@ -78,6 +78,25 @@ async def test_create_game_resolves_actual_adventure_id_and_explicit_book_refs()
 
 
 @pytest.mark.asyncio
+async def test_create_game_resolution_fetches_each_catalogue_once():
+    counts: dict[str, int] = {}
+    def counted(kind, payload):
+        def load():
+            counts[kind] = counts.get(kind, 0) + 1
+            return payload
+        return load
+    values = deps(create_game=lambda **kw: {"ok": True, "game_key": "g"})
+    values.catalogs["characters"] = counted("characters", {"cards": [
+        {"id": "a", "character_name": "A"}, {"id": "b", "character_name": "B"}]})
+    values.catalogs["lorebooks"] = counted("lorebooks", {"books": [
+        {"id": "x", "ref": {}}, {"id": "y", "ref": {}}]})
+    create_tool = tool(values, "create_game")
+    await create_tool.handler({"world_id": "harbor", "character_card_ids": ["a", "b"],
+                               "lorebook_ids": ["x", "y"]}, "alice")
+    assert counts == {"characters": 1, "lorebooks": 1}
+
+
+@pytest.mark.asyncio
 async def test_navigation_only_accepts_local_known_routes():
     nav = tool(deps(), "navigate")
     with pytest.raises(ValueError):

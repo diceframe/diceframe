@@ -29,8 +29,8 @@ from src.runtime_diagnostics import redact_runtime_log_text
 from src.webui.services.assistant_authorization import current_authorization, make_authorization, permits
 from src.webui.services.assistant_action_plans import prepare_action, signed_plan, stored_assessment
 from src.webui.services.assistant_creator_reads import (
-    CREATOR_GUIDANCE, INDEX_TOOLS, READ_TOOLS, REPEAT_HINT, STALL_AFTER_REPEATS, CreatorReadProgress,
-    creator_receipt_observation, creator_write_observation,
+    CREATOR_GUIDANCE, CREATOR_WRITE_TOOLS, INDEX_TOOLS, READ_TOOLS, REPEAT_HINT, STALL_AFTER_REPEATS,
+    CreatorReadProgress, creator_receipt_observation, creator_write_observation,
 )
 
 usage_logger = logging.getLogger('trpg.llm_usage')
@@ -848,8 +848,7 @@ class AgentRuntime:
                             if not result.get('ok'):
                                 raise AgentExecutionStopped('The operation did not succeed; inspect its receipt before continuing')
                             creator_progress.record(tool.name, result)
-                            return creator_receipt_observation(result) if tool.name in {
-                                'creator_project_create', 'creator_project_update'} else result
+                            return creator_receipt_observation(result) if tool.name in CREATOR_WRITE_TOOLS else result
                         await emit("tool_start", {"tool": tool.name, "label": tool.label})
                         try:
                             raw = await _invoke(tool.handler, args, owner)
@@ -869,7 +868,12 @@ class AgentRuntime:
                             await emit("tool_result", {"tool": tool.name, "result": result})
                             # These observations are bounded in the Creator store
                             # and structured to avoid generic text truncation.
-                            observation = result if tool.name in READ_TOOLS else _bounded_observation(result)
+                            # Creator writes may surface outside the plan branch
+                            # too; strip the full project text before bounding.
+                            written = (creator_write_observation(result)
+                                       if isinstance(result, dict) and tool.name in CREATOR_WRITE_TOOLS
+                                       else result)
+                            observation = result if tool.name in READ_TOOLS else _bounded_observation(written)
                             if (tool.name in INDEX_TOOLS and isinstance(result, dict)
                                     and usage_logger.isEnabledFor(logging.INFO)):
                                 project = result.get('project')

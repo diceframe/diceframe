@@ -6,6 +6,11 @@ from dataclasses import dataclass, field
 INDEX_TOOLS = frozenset({'creator_project_read', 'creator_project_inspect'})
 FILE_TOOL = 'creator_project_read_file'
 READ_TOOLS = INDEX_TOOLS | {FILE_TOOL}
+# Writes that return the whole updated project; only the receipt fields may
+# reach model context.
+CREATOR_WRITE_TOOLS = frozenset({
+    'creator_project_create', 'creator_project_update',
+    'creator_manuscript_create', 'creator_manuscript_patch'})
 
 STALL_AFTER_REPEATS = 5
 
