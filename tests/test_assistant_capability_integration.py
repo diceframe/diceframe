@@ -42,10 +42,17 @@ async def test_real_visibility_only_task_discovers_new_action_and_keeps_content(
 
 def test_runtime_catalog_includes_wired_business_actions_and_keeps_credentials_private(web_api):
     api, *_ = web_api
-    result = api.assistant_agent_capabilities('owner')
-    names = {item['name'] for item in result['capabilities']}
+    names: set[str] = set()
+    offset = 0
+    while True:
+        result = api.assistant_agent_capabilities('owner', offset=offset)
+        assert 'handler' not in repr(result)
+        page = result['capabilities']
+        names.update(item['name'] for item in page)
+        if not result.get('has_more') or not page:
+            break
+        offset += len(page)
     assert {'set_lorebook_entry_visibility', 'get_world_state', 'set_world_fact_visibility',
             'get_ruleset_available_actions', 'submit_ruleset_intent', 'perform_ruleset_rest',
             'complete_adventure_node', 'mutate_resource_recovery', 'set_room_preferences',
             'clone_world_from_template', 'update_lorebook_metadata', 'commit_lorebook_import'} <= names
-    assert 'handler' not in repr(result)
