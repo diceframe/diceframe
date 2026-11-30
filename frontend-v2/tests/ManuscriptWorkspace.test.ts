@@ -139,6 +139,29 @@ describe('ManuscriptWorkspace', () => {
     expect(wrapper.find('.ms-action.undo').exists()).toBe(false)
   })
 
+  it('shows a live preview beside the editor', async () => {
+    const wrapper = mountWorkspace()
+    await wrapper.find('.ms-action').trigger('click')
+    await wrapper.find('textarea').setValue('## 新章\n正文一')
+    const preview = wrapper.find('[data-testid="manuscript-preview"]')
+    expect(preview.exists()).toBe(true)
+    expect(preview.html()).toContain('新章')
+  })
+
+  it('shows story bible references from the compile report', () => {
+    const wrapper = mount(ManuscriptWorkspace, {
+      props: { files, revision: 3, references: [
+        { path: 'manuscript/01-harbor.md', kind: 'npc', id: 'mara' },
+        { path: 'manuscript/01-harbor.md', kind: 'map_location', id: 'harbor' },
+        { path: 'manuscript/01-harbor.md', kind: 'npc', id: 'mara' },
+      ] },
+      global: { plugins: [i18n] },
+    })
+    expect(wrapper.text()).toContain('mara')
+    expect(wrapper.text()).toContain('harbor')
+    expect(wrapper.text()).toContain('Characters')
+  })
+
   it('saves edited text for the selected file', async () => {
     const wrapper = mountWorkspace()
     await wrapper.find('.ms-action').trigger('click')

@@ -270,6 +270,30 @@ async def test_manuscript_plan_tool_shows_intent_without_writing(tmp_path):
                             'steps': [{'path': 'manuscript/a.md', 'action': 'rewrite'}]}, 'alice')
 
 
+def test_manuscript_references_become_a_story_bible():
+    story = ('# 夜雾之城\n\n## 第一章\n\n### 场景 1\n\n'
+             '@npc mara\n@location harbor\n@npc mara\n正文。\n')
+    result = compile_project(sources('manuscript/01-harbor.md', story))
+    assert result.ok, result.errors
+    assert sorted((ref['path'], ref['kind'], ref['id']) for ref in result.references) == [
+        ('manuscript/01-harbor.md', 'map_location', 'harbor'),
+        ('manuscript/01-harbor.md', 'npc', 'mara'),
+    ]
+    assert all('source_kind' in ref and 'source_id' in ref for ref in result.references)
+
+
+def test_store_compile_counts_story_bible_references(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', '夜雾之城')['project']['id']
+    story = '# 夜雾之城\n\n## 第一章\n\n### 场景 1\n\n@npc mara\n@location harbor\n正文。\n'
+    store.update('alice', project_id, expected_revision=0,
+                 files={'plugin.json': PLUGIN, 'manuscript/01-harbor.md': story})
+    report = store.compile('alice', project_id)
+    assert report['ok'], report['errors']
+    assert report['reference_counts'] == {'map_location': 1, 'npc': 1}
+    assert {ref['id'] for ref in report['references']} == {'mara', 'harbor'}
+
+
 def test_manuscript_paths_ignores_non_markdown_and_other_trees():
     files = {
         'manuscript/a.md': STORY,

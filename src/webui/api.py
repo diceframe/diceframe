@@ -1659,6 +1659,24 @@ class WebAPI:
     def read_creator_project(self, owner_id: str, project_id: str) -> dict[str, Any]:
         return self._creator_projects.read(owner_id, project_id)
 
+    def inspect_creator_project(self, owner_id: str, project_id: str, *, offset: int = 0,
+                                expected_revision: int | None = None) -> dict[str, Any]:
+        return self._creator_projects.inspect(
+            owner_id, project_id, offset=offset, expected_revision=expected_revision,
+        )
+
+    def read_creator_project_file(self, owner_id: str, project_id: str, *, expected_revision: int,
+                                  path: str, offset: int = 0,
+                                  max_chars: int | None = None) -> dict[str, Any]:
+        if max_chars is None:
+            return self._creator_projects.read_file(
+                owner_id, project_id, expected_revision=expected_revision, path=path, offset=offset,
+            )
+        return self._creator_projects.read_file(
+            owner_id, project_id, expected_revision=expected_revision, path=path, offset=offset,
+            max_chars=max_chars,
+        )
+
     def update_creator_project(
         self,
         owner_id: str,

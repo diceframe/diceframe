@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NInput } from 'naive-ui'
 import { useLocale } from '@/composables/useLocale'
-import { creatorApi, type CreatorProject } from '@/api/creator'
+import { creatorApi, type CreatorManuscriptReference, type CreatorProject } from '@/api/creator'
 import type { AgentTask } from '@/api/assistant'
 import { creatorCopy } from './copy'
 import { detectProjectKind, computeContentOverview } from './contentOverview'
@@ -50,6 +50,16 @@ const manuscriptDiff = ref<Record<string, ManuscriptDiff>>({})
 // Run progress rail: the assistant owns the task, the studio shows it.
 const agentTask = ref<AgentTask | null>(null)
 const run = computed(() => runProgress(agentTask.value, locale.value === 'zh-CN'))
+
+// Story bible: manuscript reference markers, from the compile report.
+const manuscriptReferences = ref<CreatorManuscriptReference[]>([])
+async function loadCompile() {
+  if (!project.value) return
+  try {
+    const report = await creatorApi.compile(project.value.id)
+    manuscriptReferences.value = Array.isArray(report.references) ? report.references : []
+  } catch { /* keep the previous report */ }
+}
 
 const contentOverview = computed(() => {
   if (!project.value?.files) return null
@@ -185,6 +195,7 @@ async function saveManuscript(path: string, content: string) {
     })
     project.value = r.project
     manuscriptDiff.value = {}
+    void loadCompile()
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -199,6 +210,7 @@ async function deleteManuscript(path: string) {
     })
     project.value = r.project
     manuscriptDiff.value = {}
+    void loadCompile()
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -218,6 +230,7 @@ async function undoManuscriptRun() {
     const r = await creatorApi.undo(project.value.id, project.value.revision, target)
     project.value = r.project
     manuscriptDiff.value = {}
+    void loadCompile()
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -228,6 +241,7 @@ async function reloadProject(changedPaths: string[] = []) {
   try {
     const r = await creatorApi.read(project.value.id)
     project.value = r.project
+    void loadCompile()
     const diffs: Record<string, ManuscriptDiff> = {}
     for (const path of changedPaths) {
       if (!path.startsWith('manuscript/')) continue
@@ -248,6 +262,7 @@ async function load() {
   try {
     const r = await creatorApi.read(projectId.value)
     project.value = r.project
+    void loadCompile()
     const first = Object.keys(r.project.files).sort()[0] || ''
     selectedFile.value = first; selectedContent.value = first ? r.project.files[first] : ''
   } catch (e) { error.value = String(e) }
@@ -386,6 +401,7 @@ watch(projectId, load)
         :revision="project.revision"
         :busy="projectAction === 'save'"
         :diffs="manuscriptDiff"
+        :references="manuscriptReferences"
         :undo-to="manuscriptUndoTo"
         @save="saveManuscript"
         @delete="deleteManuscript"

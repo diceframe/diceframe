@@ -38,6 +38,7 @@ from src.webui.routes.character_cards import register_character_cards
 from src.webui.routes.content import register_content
 from src.webui.routes.content_review import register as register_content_review
 from src.webui.routes.creator import register_creator
+from src.webui.routes.mcp import register_mcp
 from src.webui.routes.games import register_games
 from src.webui.routes.generated_images import register_generated_images
 from src.webui.routes.embedding_models import register_embedding_models
@@ -185,6 +186,7 @@ def register_routes(
     register_character_cards(application)
     register_content(application)
     register_creator(application)
+    register_mcp(application)
     register_content_review(application)
     register_avatars(application)
     register_scene_images(application)

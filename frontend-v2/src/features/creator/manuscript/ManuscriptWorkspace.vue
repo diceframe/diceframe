@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useLocale } from '@/composables/useLocale'
+import { renderSafeMarkdown } from '@/utils/markdown'
 import type { ManuscriptDiff } from './diff'
 import { changedHunks } from './diff'
 import {
@@ -12,6 +13,7 @@ const props = defineProps<{
   revision: number
   busy?: boolean
   diffs?: Record<string, ManuscriptDiff>
+  references?: { path: string; kind: string; id: string }[]
   undoTo?: number | null
 }>()
 const emit = defineEmits<{
@@ -38,6 +40,23 @@ watch(selectedPath, () => { editing.value = false })
 const diffEntries = computed(() => Object.values(props.diffs || {})
   .sort((a, b) => a.path.localeCompare(b.path)))
 const activeDiff = computed(() => (props.diffs || {})[selectedPath.value] || null)
+
+const bible = computed(() => {
+  const groups = new Map<string, Set<string>>()
+  for (const reference of props.references || []) {
+    if (!reference || !reference.kind || !reference.id) continue
+    const ids = groups.get(reference.kind) || new Set<string>()
+    ids.add(reference.id)
+    groups.set(reference.kind, ids)
+  }
+  return [...groups.entries()].map(([kind, ids]) => ({ kind, ids: [...ids].sort() }))
+})
+function bibleKindLabel(kind: string): string {
+  if (kind === 'npc') return zh.value ? '角色' : 'Characters'
+  if (kind === 'map_location') return zh.value ? '地点' : 'Locations'
+  if (kind === 'encounter_catalog') return zh.value ? '遭遇' : 'Encounters'
+  return kind
+}
 
 watch(diffEntries, entries => {
   if (entries.length && !entries.some(entry => entry.path === selectedPath.value)) {
@@ -105,6 +124,13 @@ function remove(path: string) {
         </div>
       </div>
       <p v-if="!groups.length" class="ms-empty">{{ zh ? '工程里还没有 manuscript/ 稿件' : 'No manuscript/ sources yet' }}</p>
+      <div v-if="bible.length" class="ms-bible">
+        <div class="ms-group-name">{{ zh ? '设定' : 'Story bible' }}</div>
+        <div v-for="group in bible" :key="group.kind" class="ms-bible-row">
+          <span class="ms-bible-kind">{{ bibleKindLabel(group.kind) }}</span>
+          <span class="ms-bible-ids">{{ group.ids.join('、') }}</span>
+        </div>
+      </div>
     </aside>
 
     <div class="ms-reader">
@@ -153,13 +179,15 @@ function remove(path: string) {
         </div>
       </div>
 
-      <textarea
-        v-if="editing"
-        v-model="draft"
-        class="ms-editor"
-        spellcheck="false"
-        :aria-label="zh ? '稿件编辑器' : 'Manuscript editor'"
-      />
+      <div v-if="editing" class="ms-editor-split">
+        <textarea
+          v-model="draft"
+          class="ms-editor"
+          spellcheck="false"
+          :aria-label="zh ? '稿件编辑器' : 'Manuscript editor'"
+        />
+        <div class="ms-preview" data-testid="manuscript-preview" v-html="renderSafeMarkdown(draft)" />
+      </div>
 
       <div v-else-if="selectedPath" class="ms-document">
         <section v-for="(section, index) in sections" :key="index" class="ms-section">
@@ -201,6 +229,10 @@ function remove(path: string) {
 .ms-sections li { padding: .12rem .3rem; color: var(--df-text-muted); font-size: .72rem; line-height: 1.4; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-sections li:hover { color: var(--df-text); }
 .ms-empty { padding: .5rem .3rem; font-size: .76rem; color: var(--df-text-muted); line-height: 1.5; }
+.ms-bible { display: grid; gap: .25rem; margin-top: .6rem; padding-top: .5rem; border-top: 1px dashed var(--df-border-soft); }
+.ms-bible-row { display: flex; gap: .4rem; align-items: baseline; font-size: .74rem; color: var(--df-text-muted); }
+.ms-bible-kind { flex: 0 0 auto; padding: 0 .35rem; border-radius: 4px; background: var(--df-surface-2); color: var(--df-interactive-strong); font-size: .7rem; font-weight: 600; }
+.ms-bible-ids { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .ms-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--df-canvas); }
 .ms-reader-header { display: flex; align-items: center; gap: .6rem; padding: .5rem .9rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
@@ -243,10 +275,17 @@ function remove(path: string) {
 .ms-prose { margin: 0; max-width: 46rem; color: var(--df-text); font-size: .92rem; line-height: 1.85; white-space: pre-wrap; }
 .ms-reader-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; padding: 2rem; text-align: center; color: var(--df-text-muted); font-size: .84rem; }
 
-.ms-editor { flex: 1; min-height: 0; margin: .9rem; padding: .8rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: var(--df-surface-2); color: var(--df-text); font: .84rem/1.7 ui-monospace, Consolas, monospace; resize: none; }
+.ms-editor-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6rem; margin: .9rem; }
+.ms-editor { min-height: 0; width: 100%; padding: .8rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: var(--df-surface-2); color: var(--df-text); font: .84rem/1.7 ui-monospace, Consolas, monospace; resize: none; }
+.ms-preview { min-height: 0; overflow-y: auto; padding: .6rem .9rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: var(--df-canvas); font-size: .9rem; line-height: 1.8; }
+.ms-preview :deep(h1), .ms-preview :deep(h2), .ms-preview :deep(h3) { margin: .6rem 0 .3rem; line-height: 1.35; }
+.ms-preview :deep(h2) { font-size: 1.05rem; }
+.ms-preview :deep(h3) { font-size: .92rem; color: var(--df-text-muted); }
+.ms-preview :deep(p) { margin: 0 0 .6rem; white-space: pre-wrap; }
 
 @media (max-width: 900px) {
   .ms-workspace { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .ms-tree { max-height: 34vh; border-right: 0; border-bottom: 1px solid var(--df-border-soft); }
+  .ms-editor-split { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 }
 </style>

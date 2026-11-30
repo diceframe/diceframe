@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from aiohttp import web
 
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
 
 
@@ -120,6 +121,19 @@ async def api_creator_project_undo(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+async def api_creator_project_compile(request: web.Request) -> web.Response:
+    try:
+        result = _get_api(request).compile_creator_project(
+            _owner_id(request), request.match_info["project_id"],
+        )
+    except (KeyError, ValueError) as exc:
+        return web.json_response(
+            error_payload('webui.routes.creator.project_not_found', detail=str(exc)),
+            status=404,
+        )
+    return web.json_response(result)
+
+
 async def api_creator_project_validate(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).validate_creator_project(
@@ -221,6 +235,7 @@ def register_creator(app: web.Application) -> None:
     app.router.add_post("/api/creator/projects/{project_id}/worker-run", api_creator_project_worker_run)
     app.router.add_patch("/api/creator/projects/{project_id}", api_creator_project_update)
     app.router.add_post("/api/creator/projects/{project_id}/undo", api_creator_project_undo)
+    app.router.add_post("/api/creator/projects/{project_id}/compile", api_creator_project_compile)
     app.router.add_post("/api/creator/projects/{project_id}/validate", api_creator_project_validate)
     app.router.add_post("/api/creator/projects/{project_id}/preview", api_creator_project_preview)
     app.router.add_post("/api/creator/projects/{project_id}/build", api_creator_project_build)

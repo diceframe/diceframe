@@ -366,6 +366,20 @@ def error_fields(key: str, /, *, code: str | None = None, **params: object) -> d
     return {"error_code": resolved, "error": t(key, **params)}
 
 
+def jsonrpc_error(request_id: object, code: int, message: str, *,
+                  data: object | None = None) -> dict:
+    """A JSON-RPC 2.0 error object.
+
+    It keeps the protocol's own ``code``/``message`` shape instead of
+    ``error_payload``'s ``error_code``/``error``; MCP clients parse the former.
+    """
+
+    error: dict[str, object] = {"code": code, "message": message}
+    if data is not None:
+        error["data"] = data
+    return {"jsonrpc": "2.0", "id": request_id, "error": error}
+
+
 def error_payload(key: str, /, *, code: str | None = None, **params: object) -> dict:
     """An error result that carries its stable code.
 

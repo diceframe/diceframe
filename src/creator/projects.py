@@ -100,6 +100,15 @@ def _apply_edits(text: str, edits: Any) -> str:
     return text
 
 
+def _reference_counts(references: list[dict]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for reference in references:
+        kind = str(reference.get("kind") or "")
+        if kind:
+            counts[kind] = counts.get(kind, 0) + 1
+    return dict(sorted(counts.items()))
+
+
 def _undo_target(project: dict[str, Any], floor: int) -> int | None:
     """Revision the latest task run started from, or the previous revision.
 
@@ -547,6 +556,8 @@ class CreatorProjectStore:
             "directories": result.directories,
             "artifacts": [{"path": path, "chars": len(payload)}
                            for path, payload in sorted(result.compiled.items())],
+            "references": result.references,
+            "reference_counts": _reference_counts(result.references),
         }
 
     def validate(self, owner_id: str, project_id: str) -> dict[str, Any]:

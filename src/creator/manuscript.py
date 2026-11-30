@@ -45,6 +45,7 @@ class CompileResult:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     directories: dict[str, str] = field(default_factory=dict)  # path -> directory id
+    references: list[dict] = field(default_factory=list)  # story-bible refs, per source path
 
 
 def manuscript_paths(files: Mapping[str, str]) -> list[str]:
@@ -92,6 +93,8 @@ def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> Compi
     warnings: list[str] = []
     directories: dict[str, str] = {}
     owners: dict[str, str] = {}
+    references: list[dict] = []
+    seen_references: set[tuple] = set()
 
     for path in sources:
         directory = directory_id_for(path)
@@ -115,9 +118,19 @@ def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> Compi
             compiled[f'{ADVENTURE_ROOT}{directory}/{relative}'] = payload
         directories[path] = directory
         warnings.extend(f'{path}: {warning}' for warning in parsed.get('warnings') or ())
+        for reference in parsed.get('references') or ():
+            if not isinstance(reference, dict):
+                continue
+            key = (path, reference.get('kind'), reference.get('id'))
+            if key in seen_references:
+                continue
+            seen_references.add(key)
+            references.append({'path': path, **{name: reference.get(name) for name in
+                ('kind', 'id', 'source_kind', 'source_id')}})
 
     if errors:
-        return CompileResult(ok=False, errors=errors, warnings=warnings, directories=directories)
+        return CompileResult(ok=False, errors=errors, warnings=warnings, directories=directories,
+                         references=references)
 
     if compiled and isinstance(files.get('plugin.json'), str):
         declared = _declare_packages(files['plugin.json'], sorted(set(directories.values())))
@@ -128,7 +141,7 @@ def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> Compi
               if not path.startswith(ADVENTURE_ROOT)}
     merged.update(compiled)
     return CompileResult(ok=True, files=merged, compiled=compiled,
-                         warnings=warnings, directories=directories)
+                         warnings=warnings, directories=directories, references=references)
 
 
 _SUPPORTED_LOCALES = ('zh-CN', 'en', 'ja', 'de')

@@ -22,6 +22,8 @@ export type CreatorProjectsResponse = {
   error?: string
 }
 
+export type CreatorManuscriptReference = { path: string; kind: string; id: string }
+
 export const creatorApi = {
   list: () => api<CreatorProjectsResponse>('/creator/projects'),
   create: (name: string, source?: Record<string, string>) => api<{ ok: boolean; project: CreatorProjectSummary }>('/creator/projects', {
@@ -41,6 +43,13 @@ export const creatorApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ expected_revision: expectedRevision, to_revision: toRevision ?? null }),
+    }),
+  compile: (projectId: string) =>
+    api<{ ok: boolean; references?: CreatorManuscriptReference[]; reference_counts?: Record<string, number>;
+      errors?: string[]; warnings?: string[] }>('/creator/projects/' + encodeURIComponent(projectId) + '/compile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
     }),
   validate: (projectId: string) =>
     api<{ ok: boolean; errors?: string[]; revision?: number; digest?: string;
