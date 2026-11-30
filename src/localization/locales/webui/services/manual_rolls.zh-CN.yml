@@ -9,3 +9,5 @@
   not_allowed_to_roll: "无权投掷"
   request_cancelled: "请求已取消"
   request_already_resolved: "请求已完成，无法取消"
+  game_not_found: "游戏不存在"
+  formula_invalid: "骰子公式无法解析"

@@ -105,10 +105,19 @@
 - service 抛错时用 `src/webui/errors.py` 的 `error_payload("webui.services.<module>.<key>", **params)` 返回；code 由目录键派生（`worlds_name_empty`），也可用 `code=` 指定共享语义 code。**不再从文案反推 code。**
 - 出口 `error_code_middleware` 的职责收窄：已声明的 code 原样保留；能在 `webui/errors.<lang>.yml` 找到同码译文时用译文替换 `error`，否则保留抛出点渲染的文案。
 - `ERROR_CODE_MAP`（中文文案 → code）冻结：只允许删除，不允许新增。它是迁移遗留，不是新路径。
-- 新 code 必须 snake_case（`^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$`）；现存的 80 个 UPPER 写法登记为 `LEGACY_DECLARED_CODES` 并冻结。**不批量改写旧 code**：`apiErrors` 的社区译文按 key 名登记来源指纹，改名会让已审核译文失效，收益不匹配代价。
+- 新 code 必须 snake_case（`^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$`）；现存的 180 个 UPPER 写法登记为 `LEGACY_DECLARED_CODES` 并冻结。**不批量改写旧 code**：`apiErrors` 的社区译文按 key 名登记来源指纹，改名会让已审核译文失效，收益不匹配代价。
+- 载荷只用旧 `code` 键时，出口把它提升为 `error_code`（值相同，`code` 保留给内部读取）。
+  这样 100 处尚未迁移的载荷立刻对客户端可见；ratchet 仍把它们计为未迁移，因为目标是在抛出点声明。
+- **一个载荷只能声明一个 code。** `code` 与 `error_code` 同时出现时值必须相同；路由状态经
+  `declared_error_code()`（优先 `error_code`，回退 `code`）解析，两个不同的值会让白名单失配，
+  把 403 变成 422。`tests/test_error_codes.py` 对全仓 AST 检查这条不变量。
 - 同一条错误只在一处登记译文：`webui/errors.<lang>.yml` 与 service 级 yml 不得重复覆盖同一 code。
+- 拥有该契约的模块可以保留刻意的载荷形状例外。R4-a 对 `PLAYER_NOT_IN_GAME` 的 error-only 响应
+  仍然成立（`tests/test_player_control_authority.py` 保护它）：出口会为它补 `error_code`，
+  抛出点不声明。§4 不覆盖别的模块显式写下的响应契约，要改由该 owner 决定。
 - 前端 `apiErrors.<code>` 保持社区语言的唯一出口；未登记的 code 回退后端原文。
-- 迁移用 ratchet：`scripts/audit_error_codes.py` 按文件记录未声明 code 的 `"error": t(...)` 数量（`scripts/error_code_baseline.json`），只允许减少。首个模块 `webui/services/worlds.py` 已完成（52 处）。
+- 迁移用 ratchet：`scripts/audit_error_codes.py` 按文件记录「载荷有 `error` 但没有 `error_code`」的处数（`scripts/error_code_baseline.json`），只允许减少。口径包含 `t()` 文本、裸字面量与只写 `code` 三种：前两种出口按冻结表仍可能补码，第三种由出口提升，但三者都还没按新契约在抛出点声明。当前基线 **511 处 / 89 个文件**（已迁移 581 处）。
+- 剩余主要是动态消息（`str(exc)`：code 得来自异常类型，属于逐模块判断）、没有目录键也没有存量 code 的英文文案（需要新起 code 并补 `apiErrors`），以及带额外字段的载荷（批量报告、逐条目结果）。
 
 ### 5. verdict 词表统一（第一项落地，取代 display-as-identity）
 
@@ -135,7 +144,37 @@
 
 ### 6. 语言触发模式与基于文本的校验
 
-- 语言触发模式一律进 `src/engine/intent/locales/<lang>/`（沿用 §15.2 与 `lexicon.py` 的 union 语义）。`COMBAT_ATTACK_KEYWORDS` / `PUZZLE_KEYWORDS` 迁入资源，业务代码只消费稳定 intent ID。
+- 语言触发模式一律进 `src/engine/intent/locales/<lang>/`（沿用 §15.2 与 `lexicon.py` 的 union 语义）。业务代码只消费稳定 intent ID。
+- **已落地**：`src/engine/constants.py` 的三个中文元组（`COMBAT_INTENT_KEYWORDS` /
+  `COMBAT_ATTACK_KEYWORDS` / `PUZZLE_KEYWORDS`）与 `src/engine/checks.py` 的四个临时
+  英文正则（`_CHINESE_COMBAT_WORD` / `_CHINESE_NEGATED_COMBAT` / `_ENGLISH_COMBAT_WORD` /
+  `_ENGLISH_NEGATED_COMBAT` / `_EXPLICIT_ATTACK_WORD`）已删除，改为每种语言资源里
+  的稳定 ID：`combat_intent`、`combat_attack`、`attack_word`、`combat_word`、
+  `negated_combat`、`puzzle_action`、`decision_marker`。消费点只有三处，都带语言：
+  `checks.is_explicit_attack_action` / `is_non_combat_declaration`、
+  `round_helpers.should_semantic_review`、`puzzle_processor.process_puzzles`。
+- 机制触发词与购买 parser 共用 union，但调用方**没有**语言时（safety net 早于实例）
+  放宽到全部已发布 locale，而不是回退到 zh-CN：漏识别会静默关掉机制，多识别只是
+  多一次判定。精度靠 pattern 本身（拉丁/Cyrillic 词用 `\b` 边界，CJK 用子串）。
+- 资源缺失时该 ID 返回 `None` 而不是空正则。`re.compile("")` 匹配一切，把“这门
+  语言没有触发词”与“命中”混为一谈会让机制永远开启。
+- 仍未迁移：`check_planner(_checks).py` 的 safety-net 主语/前缀启发式
+  （`_ACTOR_SELF_MARKERS`、`_REPORTED_CONTENT_MARKERS`、`_SKILL_USE_PREFIXES`、
+  `_CONCEALED_OR_HAZARDOUS_WORDS`）。它们需要先把 safety net 拆成「结构化主语 +
+  资源前缀」才好进资源，作为该模块 owner 的后续任务。
+- **显式骰子模式**：`checks.detect_advantage_mode` 的声明词（优势/劣势、奖励骰/
+  惩罚骰）改为 `advantage_declaration` / `disadvantage_declaration` /
+  `bonus_die_declaration` / `penalty_die_declaration`，覆盖 zh-CN、en、ja、de、ru
+  五语言；`action.advantage_mode` 仍是机器值（`advantage` / `disadvantage`），
+  不进资源。
+- **核对文案**：检定标签（`check_label`）、优势/抵消解释（`advantage_*`）、修正
+  明细（`modifier_proficiency` / `modifier_skill` / `modifier_attribute` /
+  `modifier_situational` / `modifier_separator`）、折叠说明
+  （`duplicate_channel_note`）改为 `intent/locales/<lang>/messages.json` 的键，
+  经 `locale_message(lang, key, fallback, **params)` 渲染。理由同一：这些文本
+  属于生成时按 `game_locale` 冻结的内容（§3 显式例外），不能是模块里的字面量。
+  本项落地后 `src/engine/checks.py` 的运行期 CJK 字面量从 31 降到 7（剩下的是
+  内部异常消息，归 §4 的 error_code 轨道）。
 - 依赖叙事文本内容的校验（如 `validate_dice_constraint`）不得以单一语言词表实现。优先级：消费结构化输入（`is_critical` / `is_fumble` / 主语）→ 若必须保留启发式，则模式进 locale 资源。语言无资源时**跳过**该校验（它本来就是软性质量检查，fail open 不得阻断回合），并记录一次可观测警告。
 
 ### 7. 新增语言的验收标准
@@ -143,7 +182,7 @@
 新增一门语言只允许改资源文件，不允许改业务代码。完成条件：
 
 1. `src/localization/locales/` 对应文件的 key 与 en 齐平；
-2. `src/engine/intent/locales/<lang>/{intents,messages}.json` 覆盖当前声明的稳定键；
+2. `src/engine/intent/locales/<lang>/{intents,messages}.json` 覆盖当前声明的稳定键，包括 §6 的机制触发 ID（缺 `combat_attack` 等于该语言没有伤害结算）；
 3. 内容 overlay 目录按需提供，缺失时回退链可验证；
 4. `src/localization/registry.json` 登记层级与状态；
 5. 通过下面 Validation 的多语言行为等价测试。
@@ -152,7 +191,10 @@
 
 两个脚本都是「冻结今天，只允许变好」，不清算存量：
 
-- `scripts/audit_error_codes.py` + `scripts/error_code_baseline.json`：扫描 `src/webui/services`、`src/webui/routes` 与 `src/webui/api.py`，按文件统计「顶层 `{"error": t(...)}` 且没有 `error_code`」的处数。`src/webui/api.py` 必须在内，否则 orchestrator 等于有免检通道。
+- `scripts/audit_error_codes.py` + `scripts/error_code_baseline.json`：扫描 `src/webui/services`、`src/webui/routes` 与 `src/webui/api.py`，按文件统计「载荷有 `error` 但没有 `error_code`」的处数（`t()` 文本、裸字面量、只写 `code` 都算）。
+  「载荷」指响应体本身：直接 `return` 的字典，或 `web.json_response(<dict>)` 的第一个参数；
+  批量报告里的逐条目明细不计。注意这量的是抛出点是否按新契约声明，不是响应是否缺 code——
+  出口仍会为存量文案补码并提升 `code`。`src/webui/api.py` 必须在内，否则 orchestrator 等于有免检通道。
 - `scripts/audit_localization.py` + `scripts/localization_baseline.json`：按包统计运行期 CJK 字符串字面量（排除 docstring），并对 `src/engine/` 与 `src/rulesets/` 逐文件单独统计 —— 机械目录的增长（包括新增文件）直接失败。已登记例外只有 `check_verdict.py`、`language.py` 与 `intent/locales/`。
 - `localization/locales/**/*.yml` 的 en / zh-CN key 齐平由 `tests/test_localization_messages.py` 覆盖；前端目录由 `locales:check` 覆盖。
 

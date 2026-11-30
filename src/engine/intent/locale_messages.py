@@ -25,9 +25,25 @@ def _load_messages(language: str) -> dict[str, str]:
     } if isinstance(data, dict) else {}
 
 
-def locale_message(language: str, key: str, fallback: str = "") -> str:
+def locale_message(language: str, key: str, fallback: str = "", /, **params: Any) -> str:
+    """One locale-backed message, formatted with ``params`` when given.
+
+    Lookup follows the intent union (language, then en, then zh-CN), so a
+    language that ships no catalog still renders the English or Chinese text
+    instead of an empty string.
+    """
+
+    value = fallback
     for candidate in intent_languages(language):
-        value = _load_messages(candidate).get(str(key))
-        if value:
-            return value
-    return fallback
+        found = _load_messages(candidate).get(str(key))
+        if found:
+            value = found
+            break
+    if not params:
+        return value
+    try:
+        return value.format(**params)
+    except (KeyError, IndexError, ValueError):
+        # A template that does not match its params must not break settlement;
+        # render it verbatim so the mismatch is visible in the log instead.
+        return value
