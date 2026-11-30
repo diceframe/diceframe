@@ -5,27 +5,21 @@
   "source_ref": "srd-5.2.1:p87:magic-initiate",
   "automation_level": "guided",
   "category": "origin",
-  "parameters": {"spell_list": "druid"},
+  "parameters": {
+    "spell_list": "druid",
+    "spell_grant_cantrips": 2,
+    "spell_grant_level_1": 1,
+    "spell_grant_free_cast": 1,
+    "spell_grant_replacement": "level_up"
+  },
   "choice_specs": [
-    {"id": "spellcasting_ability", "count": 1, "option_ids": ["int", "wis", "cha"]},
     {
-      "id": "cantrips",
-      "count": 2,
-      "option_ids": [
-        "druidcraft", "elementalism", "guidance", "mending", "message",
-        "poison_spray", "produce_flame", "resistance", "shillelagh",
-        "spare_the_dying", "starry_wisp"
-      ]
-    },
-    {
-      "id": "level_1_spell",
+      "id": "spellcasting_ability",
       "count": 1,
       "option_ids": [
-        "animal_friendship", "charm_person", "create_or_destroy_water", "cure_wounds",
-        "detect_magic", "detect_poison_and_disease", "entangle", "faerie_fire",
-        "fog_cloud", "goodberry", "healing_word", "ice_knife", "jump",
-        "longstrider", "protection_from_evil_and_good", "purify_food_and_drink",
-        "speak_with_animals", "thunderwave"
+        "int",
+        "wis",
+        "cha"
       ]
     }
   ]

@@ -3,5 +3,18 @@
   "unbacked_purchase_notice": "支払いが確認されていないため、購入品は付与されませんでした。",
   "unpriced_purchase_notice": "購入注文は作成されませんでした。明示的で決済可能な通貨の価格が必要です。支払いも商品付与もありません。",
   "pending_decision_notice": "決済確認待ち：関連結果はまだ発効していません。",
-  "economy_repair_prompt": "経済見積もり再確認：提示されたプレイヤー行動と直近の GM 描写だけを再確認し、明確な購入意図だけを報告してください。dice_checks を一度呼び、checks=[] にしてください。明示された金額と通貨だけを使い、価格や通貨を推測しないでください。価格がない場合は price_source=none として amount/unit を省略してください。"
+  "economy_repair_prompt": "経済見積もり再確認：提示されたプレイヤー行動と直近の GM 描写だけを再確認し、明確な購入意図だけを報告してください。dice_checks を一度呼び、checks=[] にしてください。明示された金額と通貨だけを使い、価格や通貨を推測しないでください。価格がない場合は price_source=none として amount/unit を省略してください。",
+  "check_label": "{subject}判定",
+  "advantage_coc_cancelled": "ボーナス・ダイスとペナルティ・ダイスが同時に存在するため相殺",
+  "advantage_coc_bonus": "ボーナス・ダイス：一の位を共有し、追加の十の位は低い方の最終値を採用",
+  "advantage_coc_penalty": "ペナルティ・ダイス：一の位を共有し、追加の十の位は高い方の最終値を採用",
+  "advantage_d20_cancelled": "有利と不利が同時に存在するため相殺",
+  "advantage_d20_advantage": "有利：2d20 の高い方",
+  "advantage_d20_disadvantage": "不利：2d20 の低い方",
+  "duplicate_channel_note": "状況修正に重複または根拠のない計上項目があったため、単一の経路のみで処理した。",
+  "modifier_proficiency": "習熟ボーナス {value}",
+  "modifier_skill": "技能「{skill}」{value} → ボーナス {bonus}",
+  "modifier_attribute": "{subject}ボーナス {value}",
+  "modifier_situational": "状況修正 {value}",
+  "modifier_separator": "；"
 }

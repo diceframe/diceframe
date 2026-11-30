@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import logging
 
-from src.engine.constants import PUZZLE_KEYWORDS
 from src.engine.dice import roll as dice_roll
 from src.engine.game_instance import GameInstance
+from src.engine.intent.lexicon import intent_matches
 from src.engine.language import localized_text
 from src.engine.puzzle import PuzzleType
 
@@ -27,8 +27,9 @@ class PuzzleProcessor:
         if not active_puzzles:
             return ""
 
-        has_puzzle_intent = any(kw in actions_text for kw in PUZZLE_KEYWORDS)
-        if not has_puzzle_intent:
+        # 谜题触发词是语言资源（puzzle_action）；以前只有中文词表，
+        # 英文/日文局的谜题交互因为识别不到意图而完全不响应。
+        if not intent_matches(instance.language, "puzzle_action", actions_text):
             return ""
 
         language = instance.language

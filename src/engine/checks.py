@@ -12,8 +12,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from src.engine.constants import COMBAT_ATTACK_KEYWORDS
 from src.engine.character_utils import armor_ac_components, armor_value, get_resource
+from src.engine.intent.lexicon import intent_matches, intent_trigger_regex
+from src.engine.intent.locale_messages import locale_message
 from src.engine import check_verdict
 from src.engine.dice import (
     check_d100_bonus,
@@ -38,28 +39,9 @@ from src.rules.rule_system import RuleSystem
 
 logger = logging.getLogger("trpg")
 
-_CHINESE_COMBAT_WORD = re.compile(r"攻击|袭击|战斗|交战|开枪|开火|射击|动手|击杀|杀死")
-_CHINESE_NEGATED_COMBAT = re.compile(
-    r"(?:没有敌人时|无敌人时)?"
-    r"(?:不要|不会|不再|不愿|不想|不打算|不准备|避免|拒绝|停止|禁止|不|别|勿)"
-    r"(?:再|去|进行|参与|主动|随意|轻易|贸然|立刻|马上|不必要的|"
-    r"与(?:任何|未知|当前)?目标)*"
-    r"(?:攻击|袭击|战斗|交战|开枪|开火|射击|动手|击杀|杀死)"
-)
-_ENGLISH_COMBAT_WORD = re.compile(
-    r"\b(?:attack(?:ing)?|fight(?:ing)?|shoot(?:ing)?|engag(?:e|ing)|open fire)\b",
-    flags=re.IGNORECASE,
-)
-_ENGLISH_NEGATED_COMBAT = re.compile(
-    r"\b(?:do\s+not|don't|will\s+not|won't|avoid|without|refuse\s+to|stop)\s+"
-    r"(?:unnecessary\s+|randomly\s+|actively\s+)?"
-    r"(?:attack(?:ing)?|fight(?:ing)?|shoot(?:ing)?|engag(?:e|ing)|open\s+fire)\b",
-    flags=re.IGNORECASE,
-)
-_EXPLICIT_ATTACK_WORD = re.compile(
-    r"\b(?:attack|shoot|strike|slash|stab|kick|fire at)\b",
-    flags=re.IGNORECASE,
-)
+# 战斗措辞全部是语言资源（locales/<lang>/intents.json）的稳定 ID：
+# combat_word / negated_combat / combat_attack / attack_word。
+# 这个模块不再持有任何一种语言的词表。
 
 # 只有这些规划器 note 才意味着“数值或渠道真的被改过”，需要在给玩家的说明里
 # 体现；``advantage_without_reason`` 仅是审计提示、不改写掷骰方式，因此不触发
@@ -73,24 +55,38 @@ _MATERIAL_PLANNER_NOTES = frozenset({
 })
 
 
-def is_non_combat_declaration(text: object) -> bool:
-    """识别“声明不战斗”，但保留同句中转而发动的真实攻击。"""
+def is_non_combat_declaration(text: object, language: object = "") -> bool:
+    """识别“声明不战斗”，但保留同句中转而发动的真实攻击。
+
+    否定模式与战斗措辞都来自语言资源：先剥掉 ``negated_combat``，只在真的剥到
+    东西之后才问“剩下的句子里还有没有实际战斗”。中文与拉丁文字的空白处理不同，
+    因此同一份联合正则在原文与去空白文本上各跑一次。
+    """
+
     original = str(text or "").casefold()
     compact = re.sub(r"\s+", "", original)
-    compact, chinese_count = _CHINESE_NEGATED_COMBAT.subn("", compact)
-    english, english_count = _ENGLISH_NEGATED_COMBAT.subn("", original)
-    if not (chinese_count or english_count):
+    negated = intent_trigger_regex(language, "negated_combat")
+    if negated is None:
         return False
-    return not _CHINESE_COMBAT_WORD.search(compact) and not _ENGLISH_COMBAT_WORD.search(english)
+    stripped_compact, compact_hits = negated.subn("", compact)
+    stripped_original, original_hits = negated.subn("", original)
+    if not (compact_hits or original_hits):
+        return False
+    combat = intent_trigger_regex(language, "combat_word")
+    if combat is None:
+        # 没有任何战斗措辞可查时，宁可相信玩家的声明而是不替他把结果结算了。
+        return True
+    return not combat.search(stripped_compact) and not combat.search(stripped_original)
 
 
-def is_explicit_attack_action(text: object) -> bool:
+def is_explicit_attack_action(text: object, language: object = "") -> bool:
     """只识别会进入伤害结算的明确攻击，不把格挡/闪避当攻击。"""
+
     raw = str(text or "")
-    if is_non_combat_declaration(raw):
+    if is_non_combat_declaration(raw, language):
         return False
-    return any(keyword in raw for keyword in COMBAT_ATTACK_KEYWORDS) or bool(
-        _EXPLICIT_ATTACK_WORD.search(raw)
+    return intent_matches(language, "combat_attack", raw) or intent_matches(
+        language, "attack_word", raw
     )
 
 
@@ -263,12 +259,31 @@ def _attribute_name(rule: RuleSystem | None, key: str) -> str:
     return key
 
 
-def detect_advantage_mode(text: str, action: dict, rule: RuleSystem | None) -> tuple[str, str]:
+def _advantage_note(language: object, key: str) -> str:
+    """The single-line explanation a player reads next to the rolled check.
+
+    Check labels are rendered at generation time in the game locale (ADR-0015
+    §3 explicit exception), so this stays a rendered string rather than a code
+    the client would have to know about. The wording is a locale resource
+    (`intent/locales/<lang>/messages.json`) — never a literal in this module.
+    """
+
+    return locale_message(language, f"advantage_{key}")
+
+
+def detect_advantage_mode(
+    text: str, action: dict, rule: RuleSystem | None, language: object = ""
+) -> tuple[str, str]:
     """只识别玩家明确声明的骰子模式（优势/劣势、奖励骰/惩罚骰）。
 
     情境性优劣势（高地、黑暗、偷袭等）由 LLM 检定规划器结合 scene /
     recent_narration 裁量，经 dice_checks.advantage 下发；这里不再凭单个
     情境词机械改判，避免“高地营地”“黑暗神殿”这类描写误触发。
+
+    声明词本身是语言资源（advantage_declaration / disadvantage_declaration /
+    bonus_die_declaration / penalty_die_declaration）。此前它们是写死的中文
+    字面量，于是英文/日语/德语/俄语局即便玩家明确说 “advantage” 也不会被识别。
+    ``action`` 里的 ``advantage_mode`` 仍是机器值（identity），不参与本地化。
     """
     if not rule:
         return "", ""
@@ -278,29 +293,33 @@ def detect_advantage_mode(text: str, action: dict, rule: RuleSystem | None) -> t
         return "", ""
     raw_mode = str(action.get("advantage_mode") or action.get("advantage") or "").strip().lower()
     if kind == "coc_bonus_penalty":
-        has_bonus = raw_mode in {"advantage", "奖励骰", "bonus"} or "奖励骰" in text
-        has_penalty = raw_mode in {"disadvantage", "惩罚骰", "penalty"} or "惩罚骰" in text
+        has_bonus = raw_mode in {"advantage", "bonus"} or intent_matches(
+            language, "bonus_die_declaration", text
+        )
+        has_penalty = raw_mode in {"disadvantage", "penalty"} or intent_matches(
+            language, "penalty_die_declaration", text
+        )
         if has_bonus and has_penalty:
-            return "", "奖励骰与惩罚骰同时存在，已抵消"
+            return "", _advantage_note(language, "coc_cancelled")
         if has_bonus:
-            return "advantage", "奖励骰：共享个位，额外十位取较低最终值"
+            return "advantage", _advantage_note(language, "coc_bonus")
         if has_penalty:
-            return "disadvantage", "惩罚骰：共享个位，额外十位取较高最终值"
+            return "disadvantage", _advantage_note(language, "coc_penalty")
         return "", ""
     if kind != "d20_keep_high_low":
         return "", ""
-    has_advantage = raw_mode in {"advantage", "优势", "有利", "bonus"} or any(
-        word in text for word in ("优势", "有利", "奖励骰")
+    has_advantage = raw_mode in {"advantage", "bonus"} or intent_matches(
+        language, "advantage_declaration", text
     )
-    has_disadvantage = raw_mode in {"disadvantage", "劣势", "不利", "penalty"} or any(
-        word in text for word in ("劣势", "不利", "惩罚骰")
+    has_disadvantage = raw_mode in {"disadvantage", "penalty"} or intent_matches(
+        language, "disadvantage_declaration", text
     )
     if has_advantage and has_disadvantage:
-        return "", "优势与劣势同时存在，已抵消"
+        return "", _advantage_note(language, "d20_cancelled")
     if has_advantage:
-        return "advantage", "优势：2d20 取高"
+        return "advantage", _advantage_note(language, "d20_advantage")
     if has_disadvantage:
-        return "disadvantage", "劣势：2d20 取低"
+        return "disadvantage", _advantage_note(language, "d20_disadvantage")
     return "", ""
 
 
@@ -364,15 +383,10 @@ def build_check_request(
     if not attribute:
         attribute = "dex" if not rule or "dex" in rule.attribute_keys else (rule.attribute_keys[0] if rule.attribute_keys else "")
 
-    kind = "attack" if intent == "combat" and is_explicit_attack_action(action.get("text")) else "check"
+    kind = "attack" if intent == "combat" and is_explicit_attack_action(action.get("text"), instance.language) else "check"
     opponent = find_action_opponent(instance, uid, action.get("text")) if kind == "attack" else ""
     subject = skill or _attribute_name(rule, attribute)
-    label = localized_text(instance.language, {
-        "en": f"{subject} Check",
-        "zh-CN": f"{subject}检定",
-        "ja": f"{subject}判定",
-        "de": f"{subject}-Probe",
-    })
+    label = _localized_check_label(instance.language, subject)
     actor_name = str(instance.players.get(uid, {}).get("character_name") or uid)
     request = {
         "check_id": uuid.uuid4().hex,
@@ -514,12 +528,7 @@ def _attribute_label(rule: RuleSystem | None, key: str) -> str:
 def _localized_check_label(language: object, subject: str) -> str:
     """Check label suffix in the game language; never a Chinese-only literal."""
 
-    return localized_text(language, {
-        "en": f"{subject} Check",
-        "zh-CN": f"{subject}检定",
-        "ja": f"{subject}判定",
-        "de": f"{subject}-Probe",
-    })
+    return locale_message(language, "check_label", "{subject} Check", subject=subject)
 
 
 def default_check_attribute(text: str, rule: RuleSystem | None) -> str:
@@ -678,15 +687,10 @@ def _attack_target_dc(rule: RuleSystem | None, target: dict[str, Any]) -> int | 
 def _duplicate_channel_note(language: object) -> str:
     """规划器的情境修正被折叠时，给玩家的单行解释（跟随界面语言）。
 
-    覆盖两类“计入项被忽略”：同一事实重复进入多条渠道，以及没有依据、无法审计
+    覆盖两类"计入项被忽略"：同一事实重复进入多条渠道，以及没有依据、无法审计
     的修正被按 0 处理。仅审计提示（如 ``advantage_without_reason``）不触发本行。
     """
-    return localized_text(language, {
-        "en": "The situational adjustment contained a duplicated or unsupported entry; only one channel was applied.",
-        "zh-CN": "情境修正存在重复或无依据的计入项，已按单一渠道结算。",
-        "ja": "状況修正に重複または根拠のない計上項目があったため、単一の経路のみで処理した。",
-        "de": "Die situative Anpassung enthielt einen doppelten oder unbelegten Eintrag; es wurde nur ein Kanal angewendet.",
-    })
+    return locale_message(language, "duplicate_channel_note")
 
 
 def resolve_check_request(
@@ -884,10 +888,19 @@ def resolve_check_request(
         matched_skill or (common["kind"] == "attack" and rule.attack_proficiency)
     ):
         skill_bonus = rule.proficiency_bonus(int(character_sheet.get("level", 1) or 1))
-        bonus_label = f"熟练加值 +{skill_bonus}"
+        bonus_label = locale_message(
+            instance.language, "modifier_proficiency", "proficiency bonus +{value}", value=f"{skill_bonus:+d}"
+        )
     elif rule and matched_skill:
         skill_bonus = rule.skill_bonus(skill_value)
-        bonus_label = f"技能「{skill_name}」{skill_value} → 加值 +{skill_bonus}"
+        bonus_label = locale_message(
+            instance.language,
+            "modifier_skill",
+            "skill {skill} {value} -> bonus +{bonus}",
+            skill=skill_name,
+            value=skill_value,
+            bonus=f"{skill_bonus:+d}",
+        )
     circumstance_modifier = _bounded_modifier(request.get("circumstance_modifier"))
     modifier = attribute_modifier + skill_bonus + circumstance_modifier
     total = roll_value + modifier
@@ -940,10 +953,18 @@ def resolve_check_request(
         "modifier": modifier,
         # 明细要让玩家能从总额倒推：属性加值 + 规则/技能加值 + 情境修正，
         # 三项依次列出，否则「modifier=5」和明细里的「熟练加值 +2」对不上账。
-        "modifier_breakdown": "；".join(filter(None, [
-            f"{attribute_label or '属性'}加值 {attribute_modifier:+d}" if attribute_modifier else "",
+        "modifier_breakdown": locale_message(
+            instance.language, "modifier_separator", "; "
+        ).join(filter(None, [
+            locale_message(
+                instance.language, "modifier_attribute", "attribute {value}",
+                subject=attribute_label, value=f"{attribute_modifier:+d}",
+            ) if attribute_modifier else "",
             bonus_label,
-            f"情境修正 {circumstance_modifier:+d}" if circumstance_modifier else "",
+            locale_message(
+                instance.language, "modifier_situational", "situational {value}",
+                value=f"{circumstance_modifier:+d}",
+            ) if circumstance_modifier else "",
             _duplicate_channel_note(instance.language)
             if any(note in _MATERIAL_PLANNER_NOTES for note in common["planner_notes"])
             else "",

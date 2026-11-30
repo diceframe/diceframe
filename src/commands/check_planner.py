@@ -615,7 +615,7 @@ def _safety_net_action_confirmed(
     需要同时满足：命中具体动作短语（而不是裸动词），且这句话的主语是行动者
     本人当前的动作。明确攻击仍由既有攻击关键词兜底，不受短语规则影响。
     """
-    if intent == "combat" and is_explicit_attack_action(text):
+    if intent == "combat" and is_explicit_attack_action(text, instance.language):
         return True
     scope = _safety_net_action_scope(text)
     if not scope:
@@ -671,7 +671,7 @@ def _merge_safety_net_checks(
         for action, request in planned
         if not (
             (str(request.get("kind") or "") == "attack" or str(request.get("intent") or "") == "combat")
-            and _is_non_combat_declaration(action.get("text"))
+            and _is_non_combat_declaration(action.get("text"), instance.language)
         )
     ]
     planned_uids = {str(request.get("actor_uid") or "") for _, request in planned}
@@ -693,7 +693,7 @@ def _merge_safety_net_checks(
             if skill_cue:
                 break
         intent = str(request.get("intent") or "")
-        if intent == "combat" and is_explicit_attack_action(action.get("text")):
+        if intent == "combat" and is_explicit_attack_action(action.get("text"), instance.language):
             request["kind"] = "attack"
             request["opponent"] = str(request.get("opponent") or "") or find_action_opponent(
                 instance, uid, action.get("text")
@@ -705,7 +705,7 @@ def _merge_safety_net_checks(
         safety_intent = intent in _SAFETY_CHECK_INTENTS and _safety_net_action_confirmed(
             instance, uid, action.get("text"), rule, intent,
         )
-        if intent == "combat" and _is_non_combat_declaration(action.get("text")):
+        if intent == "combat" and _is_non_combat_declaration(action.get("text"), instance.language):
             safety_intent = False
         if not (
             explicit_selection
