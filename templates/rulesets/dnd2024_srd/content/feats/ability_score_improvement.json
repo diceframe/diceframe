@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "feat",
+  "id": "ability_score_improvement",
+  "automation_level": "guided",
+  "category": "general",
+  "minimum_level": 4,
+  "repeatable": true,
+  "ability_increase": {
+    "allowed": "any",
+    "points": 2,
+    "pattern": "2_or_1_1",
+    "maximum": 20
+  },
+  "source_ref": "srd-5.2.1:p87:ability-score-improvement"
+}

@@ -235,11 +235,12 @@ class AdvancementChoicesMixin:
             epic = slot is not None and slot.category == "epic_boon"
             # The feat slot is a fact about the character, whether or not any
             # ledger is being maintained, so it must not live inside the
-            # ledger's branch.
+            # ledger's branch.  The index is not maintained here: ``feat_refs``
+            # is derived from the sources, and an append would be overwritten by
+            # the next derivation.  What this path owes is the acquisition
+            # check, before the history entry claims the feat.
             if feat_ref and feat_ref != PLAIN_ABILITY_FEAT_REF:
-                owned = features.setdefault("feat_refs", [])
-                if feat_ref not in owned:
-                    owned.append(feat_ref)
+                self._check_acquisition(character, feat_ref, raw_level, epic)
             if entries is not None and history is not None:
                 self._merge_history_choice(
                     history,
@@ -271,6 +272,14 @@ class AdvancementChoicesMixin:
                     int(resources["max_hp"]),
                     int(resources.get("hp", 0) or 0) + hp_gain,
                 )
+            # Index first, then derive: the derived sheet reads ``feat_refs``
+            # for ownership, and a repair that only wrote history would leave
+            # the stored index stale (and the next grant would look new).
+            from src.rulesets.dnd2024.features.feat_provenance import (
+                refresh_feat_refs,
+            )
+
+            refresh_feat_refs(self.bundle, character)
             self._update_derived(character)
         return character
 
@@ -348,6 +357,32 @@ class AdvancementChoicesMixin:
             # ability increase and then failed "must total exactly 2".
             if feat_ref != PLAIN_ABILITY_FEAT_REF:
                 choices["epic_boon_ref" if epic else "feat_ref"] = feat_ref
+
+    def _check_acquisition(
+        self, character: dict[str, Any], feat_ref: str, level: int, epic: bool,
+    ) -> None:
+        """Refuse a repair that grants what this level's slot cannot give."""
+
+        from src.rulesets.dnd2024.features.feat_provenance import (
+            FeatAcquisitionError,
+            FeatProvenance,
+            acquire,
+            feat_provenance,
+            rule_from_advancement,
+        )
+
+        definition = self.advancement_feats.get(feat_ref.removeprefix("feat:"))
+        try:
+            acquire(
+                feat_provenance(self.bundle, character),
+                feat_ref,
+                FeatProvenance(feat_ref, "advancement", f"level:{level}", level),
+                repeatable=bool(definition is not None and definition.repeatable),
+                rule=rule_from_advancement("epic_boon" if epic else "general"),
+                definitions=self.advancement_feats,
+            )
+        except FeatAcquisitionError as exc:
+            raise ProgressionCatalogError(str(exc)) from exc
 
     def _advancement_feat(
         self,

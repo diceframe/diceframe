@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "feat",
+  "id": "two_weapon_fighting",
+  "automation_level": "deterministic",
+  "category": "fighting_style",
+  "repeatable": false,
+  "parameters": {
+    "light_extra_attack_ability_damage": true
+  },
+  "source_ref": "srd-5.2.1:p88:two-weapon-fighting"
+}

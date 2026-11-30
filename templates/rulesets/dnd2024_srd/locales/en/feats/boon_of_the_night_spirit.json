@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "feat",
+    "id": "boon_of_the_night_spirit"
+  },
+  "fields": {
+    "name": "Boon of the Night Spirit"
+  }
+}

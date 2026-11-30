@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "kind": "feat",
+  "id": "boon_of_dimensional_travel",
+  "automation_level": "guided",
+  "category": "epic_boon",
+  "minimum_level": 19,
+  "repeatable": false,
+  "ability_increase": {
+    "allowed": "any",
+    "points": 1,
+    "pattern": "1",
+    "maximum": 30
+  },
+  "source_ref": "srd-5.2.1:p88:boon-of-dimensional-travel"
+}

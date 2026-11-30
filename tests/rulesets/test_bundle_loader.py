@@ -206,7 +206,8 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         "class": 12,
         "species": 9,
         "background": 4,
-        "feat": 7,
+        # 20 = 7 个起源专长 + 13 个从 advancement_feat_catalog 拆出的成长专长
+        "feat": 20,
         "equipment_package": 33,
         "item": 115,
         "tool": 32,

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "feat",
+    "id": "boon_of_irresistible_offense"
+  },
+  "fields": {
+    "name": "无阻攻势恩惠"
+  }
+}

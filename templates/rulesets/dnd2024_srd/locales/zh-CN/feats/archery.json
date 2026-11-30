@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "feat",
+    "id": "archery"
+  },
+  "fields": {
+    "name": "箭术"
+  }
+}
