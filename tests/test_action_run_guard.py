@@ -244,7 +244,7 @@ async def test_existing_pre_retry_errors_keep_priority_over_run_guard(failure, t
     deps = turn_dependencies(instance, drain_economy_outbox=drain)
     if failure == "missing":
         deps = replace(deps, get_instance=lambda _: None)
-        response = {"status": 404, "payload": {"error": "游戏不存在，请刷新页面重新开始"}}
+        response = {"status": 404, "payload": {"error": "游戏不存在，请刷新页面重新开始", "error_code": "game_not_found"}}
     elif failure == "runtime":
         deps = replace(deps, load_rule_for_game=lambda _: SimpleNamespace(template={}),
                        ruleset_registry=SimpleNamespace(resolve=Mock(side_effect=ValueError("unavailable"))))
@@ -392,7 +392,7 @@ async def test_revision_limit_does_not_resume_or_save_rejected_request(token) ->
     expected = "old-run" if token == "stale" else instance.run_id if token == "matching" else ""
     result = await turns.submit_action(deps, "game", "actor", "look", expected_run_id=expected)
     assert result == (STALE if token == "stale" else {
-        "status": 400, "payload": {"error": "本轮行动已修改 3 次，请等待其他玩家或 GM 推进"},
+        "status": 400, "payload": {"error": "本轮行动已修改 3 次，请等待其他玩家或 GM 推进", "error_code": "action_revision_limit"},
     })
     assert instance.to_dict() == before
     deps.save_instance.assert_not_called()

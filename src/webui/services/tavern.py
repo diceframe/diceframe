@@ -52,7 +52,7 @@ async def import_tavern_card(dependencies: TavernImportDependencies, file_path: 
         return {"ok": False, "error": t("webui.services.tavern.file_missing"), "error_code": "tavern_file_missing"}
 
     if "error" in card:
-        return {"ok": False, "error": card["error"]}
+        return {"ok": False, "error": card["error"], "error_code": "tavern_card_invalid"}
 
     npc_info = {
         "name": card["name"],

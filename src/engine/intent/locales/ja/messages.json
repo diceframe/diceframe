@@ -39,5 +39,8 @@
   "quick_action_observe": "観察",
   "quick_action_talk": "会話",
   "quick_action_explore": "探索",
-  "quick_action_guard": "警戒"
+  "quick_action_guard": "警戒",
+  "revival_method_spell": "魔法",
+  "revival_method_npc": "NPC の治療",
+  "revival_method_natural": "自然回復"
 }

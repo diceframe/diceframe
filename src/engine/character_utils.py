@@ -414,17 +414,25 @@ def apply_death_save(character_sheet: dict, roll_value: int, round_number: int |
     return event
 
 
-def revive_character(character_sheet: dict, method: str = "法术") -> bool:
-    """按复活方式恢复角色；成功复活返回 True。"""
+def revive_character(character_sheet: dict, method: str = "spell") -> bool:
+    """按复活方式恢复角色；成功复活返回 True。
+
+    ``method`` 归一化为 `spell` / `npc` / `natural` 后再决定回血比例：
+    以前直接比「法术」/「NPC」/「自然」三个中文串，日语或俄语的 GM 指令
+    一律落到默认分支（ADR-0015 §2）。
+    """
+    from src.engine.revival import NATURAL, NPC, SPELL, revival_method
+
     if not character_sheet.get("deceased"):
         return False
+    method = revival_method(method)
     raw_max_hp = character_sheet.get("max_hp", 100)
     max_hp = int(raw_max_hp if raw_max_hp is not None else 100)
-    if method == "法术":
+    if method == SPELL:
         set_hp(character_sheet, max(1, max_hp // 2), max_hp)
-    elif method == "NPC":
+    elif method == NPC:
         set_hp(character_sheet, max(1, int(max_hp * 0.3)), max_hp)
-    elif method == "自然":
+    elif method == NATURAL:
         set_hp(character_sheet, max(1, int(max_hp * 0.1)), max_hp)
         xp = int(character_sheet.get("xp", 0) or 0)
         character_sheet["xp"] = max(0, xp - int(xp * 0.2))

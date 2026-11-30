@@ -24,7 +24,7 @@ async def api_test_transcription(request: web.Request) -> web.Response:
 async def api_assistant_transcription(request: web.Request) -> web.Response:
     """Transcribe DF Agent voice input with the configured ASR provider (owner only)."""
     if not request.get("owner_authenticated", False) or not request.get("user_id"):
-        return web.json_response({"ok": False, "error": "Owner authentication required"}, status=401)
+        return web.json_response({"ok": False, "error": "Owner authentication required", "error_code": "owner_authentication_required"}, status=401)
     return await _transcribe(request)
 
 
@@ -55,11 +55,11 @@ async def _transcribe(request: web.Request, game_key: str = "") -> web.Response:
         else:
             result = await api.test_transcription(audio, content_type, language)
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "asr_transcription_not_found"}, status=404)
     except PermissionError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=403)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "asr_forbidden"}, status=403)
     except (AsrServiceError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_asr_request"}, status=400)
     return web.json_response(result)
 
 

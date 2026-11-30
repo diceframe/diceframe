@@ -393,6 +393,7 @@ class DiceFrameModel(Model):
             # Let upstream own retry limits. The next request also receives
             # the actual format correction instead of only an unknown name.
             parts.append(ToolCallPart("invalid_provider_response", {
+            "error_code": "invalid_provider_response",
                 "error": self.response_correction}))
         else:
             self.response_correction = ""

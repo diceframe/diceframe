@@ -184,7 +184,7 @@ async def create_from_seed(
             )
         )
     except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "error_code": "game_seed_failed"}
 
     # Read the original save's source-aware World ref before registering the
     # new instance, so an unreadable slot cannot leave a half-created save.

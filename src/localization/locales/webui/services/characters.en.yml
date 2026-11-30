@@ -34,3 +34,6 @@
   uploaded_avatar_missing: "The uploaded avatar does not exist"
   voice_binding_invalid: "Invalid voice binding"
   voice_binding_not_string: "The voice binding must be a string"
+  skills_must_be_list: "Skills must be a list"
+  skill_identity_ambiguous: "Skill identity changed or is ambiguous; reload the character and retry"
+  settled_skill_locked: "A marked skill cannot be removed or renamed before settlement"

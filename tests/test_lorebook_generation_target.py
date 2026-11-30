@@ -55,7 +55,11 @@ async def test_lorebook_generation_rejects_book_bound_to_another_world(web_api):
         "target_world", "不应写入", book_id="book:other-world",
     )
 
-    assert result == {"ok": False, "error": "lorebook target is outside the current world/game scope"}
+    assert result == {
+        "ok": False,
+        "error": "lorebook target is outside the current world/game scope",
+        "error_code": "lorebook_target_out_of_scope",
+    }
 
 
 @pytest.mark.asyncio
@@ -76,7 +80,11 @@ async def test_lorebook_generation_rejects_game_target_from_another_world(web_ap
         "target_world", "不应跨世界写入", book_id="book:game", game_key="web|room|game-a",
     )
 
-    assert result == {"ok": False, "error": "lorebook target is outside the current world/game scope"}
+    assert result == {
+        "ok": False,
+        "error": "lorebook target is outside the current world/game scope",
+        "error_code": "lorebook_target_out_of_scope",
+    }
 
 
 @pytest.mark.asyncio
@@ -93,7 +101,11 @@ async def test_lorebook_generation_rejects_game_binding_without_active_instance(
         "target_world", "不应写入不存在的游戏", book_id="book:missing-game", game_key="web|room|missing",
     )
 
-    assert result == {"ok": False, "error": "lorebook target is outside the current world/game scope"}
+    assert result == {
+        "ok": False,
+        "error": "lorebook target is outside the current world/game scope",
+        "error_code": "lorebook_target_out_of_scope",
+    }
 
 
 def test_lorebook_list_entry_count_isolated_per_book(web_api):

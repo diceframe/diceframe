@@ -9,3 +9,4 @@
   regenerate_failed: "Regenerating the local certificate failed: %{exc}"
   tls_mode_managed_by_env: "TRPG_TLS_MODE is managed by an environment variable; change .env and restart the backend"
   use_disable_action: "Use the disable action to turn connection security off"
+  unsupported_tls_mode: "Unsupported connection mode: %{mode}"

@@ -223,7 +223,7 @@ def save_custom_rule(
 
     currency_error = _validate_currency_declaration(template)
     if currency_error:
-        return {"ok": False, "error": currency_error}
+        return {"ok": False, "error": currency_error, "error_code": "rules_currency_invalid"}
 
     dependencies.rules_dir.mkdir(parents=True, exist_ok=True)
     tmp_path = target_path.with_suffix(".json.tmp")
@@ -321,7 +321,8 @@ def update_custom_rule(
         return {"ok": False, "error": t("webui.services.rules.attributes_not_array"), "error_code": "rules_attributes_not_array"}
     if diagnostics := validate_special_stats(template):
         return {
-            "ok": False, "code": "INVALID_RULE_TEMPLATE", "diagnostics": diagnostics,
+            "ok": False, "code": "INVALID_RULE_TEMPLATE", "error_code": "INVALID_RULE_TEMPLATE",
+            "diagnostics": diagnostics,
             "error": "; ".join(f"{item['path']}: {item['message']}" for item in diagnostics),
         }
     dice_system = str(template.get("dice_system") or "d20").lower()
@@ -363,7 +364,7 @@ def update_custom_rule(
 
     currency_error = _validate_currency_declaration(template)
     if currency_error:
-        return {"ok": False, "error": currency_error}
+        return {"ok": False, "error": currency_error, "error_code": "rules_currency_invalid"}
     # 已有游戏实例使用该规则时禁止修改 base_unit 数值语义：旧余额会被重新
     # 解释（如 legacy 人民币改成 yuan/fen 后 100 元静默变成 1 元）。名称/
     # 符号等显示字段仍可自由编辑。第一版不做在线迁移 UI，fail closed。

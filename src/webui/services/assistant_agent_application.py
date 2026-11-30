@@ -189,7 +189,12 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
         result = await _call(deps.invoke_plugin_tool, args["plugin_id"], args["tool_name"], args["arguments"])
         payload = result.get("result")
         if isinstance(payload, dict) and payload.get("ok") is False:
-            return {**result, "ok": False, "error": str(payload.get("error") or "Plugin tool reported failure")}
+            return {
+            **result,
+            "ok": False,
+            "error": str(payload.get("error") or "Plugin tool reported failure"),
+            "error_code": str(payload.get("error_code") or "plugin_tool_failed"),
+        }
         return result
 
     def plugin_descriptor(args, owner):

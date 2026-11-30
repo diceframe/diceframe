@@ -24,7 +24,7 @@ async def api_creator_project_worker_jobs(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result)
 
 
@@ -45,7 +45,7 @@ async def api_creator_project_worker_run(request: web.Request) -> web.Response:
             idempotency_key=body.get("idempotency_key"),
         )
     except (KeyError, ValueError, PermissionError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_conflict"}, status=409)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -63,7 +63,7 @@ async def api_creator_project_create(request: web.Request) -> web.Response:
             body.get("source"),
         )
     except (TypeError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_request_rejected"}, status=400)
     return web.json_response(result, status=201)
 
 
@@ -73,7 +73,7 @@ async def api_creator_project(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result)
 
 
@@ -94,9 +94,17 @@ async def api_creator_project_update(request: web.Request) -> web.Response:
             name=body.get("name"),
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     except (TypeError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409 if "版本已变化" in str(exc) else 400)
+        stale = "版本已变化" in str(exc)
+        return web.json_response(
+            {
+                "ok": False,
+                "error": str(exc),
+                "error_code": "creator_version_stale" if stale else "creator_request_rejected",
+            },
+            status=409 if stale else 400,
+        )
     return web.json_response(result)
 
 
@@ -140,7 +148,7 @@ async def api_creator_project_validate(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -150,7 +158,7 @@ async def api_creator_project_preview(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -168,7 +176,7 @@ async def api_creator_project_build(request: web.Request) -> web.StreamResponse:
             expected_revision=body.get("expected_revision"),
         )
     except (KeyError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_conflict"}, status=409)
     if not result.get("ok"):
         return web.json_response(result, status=422)
     return web.Response(
@@ -191,9 +199,9 @@ async def api_creator_project_install(request: web.Request) -> web.Response:
             expected_revision=body.get("expected_revision"),
         )
     except (KeyError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_conflict"}, status=409)
     except (TypeError,) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_request_rejected"}, status=400)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -210,7 +218,7 @@ async def api_creator_project_submission(request: web.Request) -> web.Response:
             expected_revision=body.get("expected_revision"),
         )
     except (KeyError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_conflict"}, status=409)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -223,7 +231,7 @@ async def api_creator_project_delete(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result)
 
 

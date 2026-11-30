@@ -39,5 +39,8 @@
   "quick_action_observe": "Beobachten",
   "quick_action_talk": "Reden",
   "quick_action_explore": "Erkunden",
-  "quick_action_guard": "Wache halten"
+  "quick_action_guard": "Wache halten",
+  "revival_method_spell": "Magie",
+  "revival_method_npc": "Heilung durch einen NCS",
+  "revival_method_natural": "natürliche Erholung"
 }

@@ -39,5 +39,8 @@
   "quick_action_observe": "Observe",
   "quick_action_talk": "Talk",
   "quick_action_explore": "Explore",
-  "quick_action_guard": "Stand guard"
+  "quick_action_guard": "Stand guard",
+  "revival_method_spell": "magic",
+  "revival_method_npc": "an NPC healer",
+  "revival_method_natural": "natural recovery"
 }

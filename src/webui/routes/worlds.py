@@ -24,7 +24,7 @@ async def api_world_create(request: web.Request) -> web.Response:
         return denied
     body = await request.json()
     if error := _narrative_request_error(body):
-        return web.json_response({"ok": False, "error": error}, status=400)
+        return web.json_response({"ok": False, "error": error, "error_code": "worlds_request_invalid"}, status=400)
     result = _get_api(request).create_world(
         body.get("name", ""),
         body.get("description", ""),
@@ -65,7 +65,7 @@ async def api_world_update(request: web.Request) -> web.Response:
         return denied
     body = await request.json()
     if error := _narrative_request_error(body):
-        return web.json_response({"ok": False, "error": error}, status=400)
+        return web.json_response({"ok": False, "error": error, "error_code": "worlds_request_invalid"}, status=400)
     narrative_kwargs = {
         field: body[field]
         for field in ("world_setting", "starter_scene")

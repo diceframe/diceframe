@@ -401,7 +401,13 @@ async def test_batch_delete_checks_gm_per_save(tmp_path):
 
     assert response.status == 200
     assert payload["deleted"] == ["web|owned|bot"]
-    assert payload["failed"] == [{"key": "web|foreign|bot", "error": "非 GM 不可删除"}]
+    assert payload["failed"] == [
+        {
+            "key": "web|foreign|bot",
+            "error": "非 GM 不可删除",
+            "error_code": "route_game_package_routes_delete_gm_only",
+        }
+    ]
     assert registry.removed == [owned]
     assert not registry._save_path(owned).parent.exists()
     assert registry._save_path(foreign).parent.exists()

@@ -73,7 +73,7 @@ def save_map_background_upload(
     try:
         payload = _normalized_map_background(raw)
     except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "error_code": "map_background_failed"}
     asset_id = hashlib.sha256(payload).hexdigest()
     path = backgrounds_dir / f"{asset_id}.webp"
     path.parent.mkdir(parents=True, exist_ok=True)

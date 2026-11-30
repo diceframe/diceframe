@@ -3,3 +3,5 @@
   browser_session_unavailable: "浏览器会话不可用"
   gm_style_invalid: "GM 叙事风格设置无效"
   no_recoverable_host: "存档没有可恢复的房主身份"
+  game_not_found: "游戏不存在"
+  gm_or_self_only: "只有 GM 或该玩家本人可以这样做"

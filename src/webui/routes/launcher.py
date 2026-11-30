@@ -48,7 +48,7 @@ async def api_launcher_identity(request: web.Request) -> web.Response:
         return _unavailable()
     nonce = request.query.get("nonce", "")
     if not valid_nonce(nonce):
-        return web.json_response({"ok": False, "error": "nonce 无效"}, status=400)
+        return web.json_response({"ok": False, "error": "nonce 无效", "error_code": "launcher_nonce_invalid"}, status=400)
     boot_id = str(request.app["runtime_control"]["boot_id"])
     pid = os.getpid()
     return web.json_response(
@@ -79,14 +79,14 @@ async def api_launcher_stop(request: web.Request) -> web.Response:
     except ValueError:
         body = None
     if not isinstance(body, dict) or not valid_nonce(body.get("nonce")):
-        return web.json_response({"ok": False, "error": "请求无效"}, status=400)
+        return web.json_response({"ok": False, "error": "请求无效", "error_code": "launcher_request_invalid"}, status=400)
     control = request.app["runtime_control"]
     boot_id = str(control["boot_id"])
     if body.get("boot_id") != boot_id:
         # 启动器要停的是另一次启动（已经重启过）：不能误停新的进程。
-        return web.json_response({"ok": False, "error": "boot_id 不匹配"}, status=409)
+        return web.json_response({"ok": False, "error": "boot_id 不匹配", "error_code": "launcher_boot_id_mismatch"}, status=409)
     if not proof_matches(stop_proof(key, str(body["nonce"]), boot_id), body.get("proof")):
-        return web.json_response({"ok": False, "error": "签名无效"}, status=403)
+        return web.json_response({"ok": False, "error": "签名无效", "error_code": "launcher_signature_invalid"}, status=403)
     already = bool(control.get("stop_requested")) or bool(control["restart_requested"])
     control["stop_requested"] = True
     if not already:

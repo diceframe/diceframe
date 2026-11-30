@@ -73,7 +73,7 @@ def apply_revive_commands(
     hardcore = game_config.difficulty_code(instance) == HARD_DIFFICULTY
     for cmd in revive_commands:
         uid = cmd["uid"]
-        method = cmd.get("method", "法术")
+        method = cmd.get("method", "spell")
         if uid not in instance.players:
             continue
         if hardcore:

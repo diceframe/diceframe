@@ -1,3 +1,4 @@
 # src/webui/routes/assistant_agent.py 返回给请求方的提示。
 "zh-CN":
   agent_run_failed: "DF Agent 执行失败，请重试。"
+  agent_run_interrupted: "执行已中断，请检查状态后重试。"

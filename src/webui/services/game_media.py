@@ -178,7 +178,7 @@ class GameMediaService:
                 }
             materialized = self._dependencies.materialize_scene_image(selected)
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "game_media_failed"}
         instance.set_scene_image(materialized)
         await self._dependencies.save_instance(instance)
         return {"ok": True, "scene_image": materialized}

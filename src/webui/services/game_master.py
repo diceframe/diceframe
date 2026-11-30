@@ -197,7 +197,7 @@ def _parse_gm_resource_change(
                 currency_match, sign=currency_sign, spec=currency_spec, unit=unit,
             )
         except CurrencySystemError as exc:
-            return {"error": str(exc)}
+            return {"error": str(exc), "error_code": "gm_command_rejected"}
     else:
         currency_match = None
         generic_patterns: tuple[tuple[re.Pattern[str], int], ...] = (
@@ -227,7 +227,7 @@ def _parse_gm_resource_change(
         instance, target_source.group("target")
     )
     if error:
-        return {"error": error}
+        return {"error": error, "error_code": "gm_command_rejected"}
     character_sheet = instance.get_character_sheet(user_id)
     allowed_resources = {
         "currency",
@@ -346,14 +346,11 @@ def _resolve_gm_command_target(
 
 
 def _normalize_revive_method(raw: str) -> str:
-    method = re.sub(r"\s+", "", raw or "").lower()
-    if method in {"法术", "魔法", "治疗术", "spell", "magic", "heal"}:
-        return "法术"
-    if method in {"npc", "npc治疗", "治疗者", "医师", "healer"}:
-        return "NPC"
-    if method in {"自然", "自然恢复", "natural", "rest"}:
-        return "自然"
-    return (raw or "法术").strip() or "法术"
+    """GM 指令里的复活方式归一化为 `spell` / `npc` / `natural`（§2）。"""
+
+    from src.engine.revival import revival_method
+
+    return revival_method(re.sub(r"\s+", "", raw or ""))
 
 
 def _parse_gm_revive_command(
@@ -379,9 +376,9 @@ def _parse_gm_revive_command(
         prefer_deceased=True,
     )
     if error:
-        return {"error": error}
+        return {"error": error, "error_code": "gm_command_rejected"}
     method = _normalize_revive_method(
-        match.groupdict().get("method") or "法术"
+        match.groupdict().get("method") or "spell"
     )
     return {"uid": user_id, "method": method}
 
@@ -490,7 +487,11 @@ class GameMasterService:
         resource_change = _parse_gm_resource_change(instance, command, rule, runtime)
         if resource_change:
             if resource_change.get("error"):
-                return {"ok": False, "error": resource_change["error"]}
+                return {
+            "ok": False,
+            "error": resource_change["error"],
+            "error_code": str(resource_change.get("error_code") or "gm_resource_change_failed"),
+        }
             if resource_change.get("revived"):
                 self._sync_revived_character(instance, str(resource_change["uid"]), runtime)
             record_health_event(
@@ -529,7 +530,11 @@ class GameMasterService:
         revive = _parse_gm_revive_command(instance, command)
         if revive:
             if revive.get("error"):
-                return {"ok": False, "error": revive["error"]}
+                return {
+            "ok": False,
+            "error": revive["error"],
+            "error_code": str(revive.get("error_code") or "gm_revive_failed"),
+        }
             character_sheet = instance.get_character_sheet(revive["uid"])
             if not revive_character(character_sheet, revive["method"]):
                 return {"ok": False, "error": "该角色当前并未死亡", "error_code": "character_not_dead"}
@@ -540,19 +545,25 @@ class GameMasterService:
                 instance.players[revive["uid"]].get("character_name")
                 or revive["uid"]
             )
+            # 复活方式现在是对局内容里的 code：渲染成对局语言的标签再写进事件。
+            from src.engine.intent.locale_messages import locale_message
+
+            method_label = locale_message(
+                instance.language, f"revival_method_{revive['method']}", revive["method"],
+            )
             record_health_event(
                 instance,
                 component="gm_control",
                 code="GM_REVIVE",
                 severity="info",
                 title="GM 复活",
-                message=f"{name} 已复活（{revive['method']}）",
+                message=f"{name} 已复活（{method_label}）",
                 impact="角色死亡状态已清除，HP 按复活方式恢复。",
                 fallback="direct_state_update",
             )
             return {
                 "ok": True,
-                "message": t("webui.services.game_master.revived", name=name, method=revive['method']),
+                "message": t("webui.services.game_master.revived", name=name, method=method_label),
                 "kind": "revive",
             }
 
