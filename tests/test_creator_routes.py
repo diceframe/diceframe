@@ -41,6 +41,20 @@ class FakeCreatorApi:
             "references": [{"path": "manuscript/a.md", "kind": "npc", "id": "mara"}],
         }
 
+    async def test_creator_tool(self, owner_id, project_id, *, expected_revision, tool, arguments):
+        if project_id == "missing":
+            raise KeyError("Creator 工程不存在")
+        if not isinstance(tool, str) or not tool:
+            raise ValueError("工具测试需要有效的工具名")
+        if arguments is not None and not isinstance(arguments, dict):
+            raise ValueError("工具测试参数必须是 JSON 对象")
+        if tool == "slow":
+            return {"ok": False, "project_id": project_id, "revision": expected_revision,
+                    "tool": tool, "status": "timeout", "error": "工具测试超时"}
+        return {"ok": True, "owner": owner_id, "project_id": project_id,
+                "revision": expected_revision, "tool": tool,
+                "result": {"echo": arguments or {}}, "sandbox": True}
+
 
 @pytest.fixture
 def creator_app():
@@ -225,3 +239,49 @@ async def test_creator_install_route_is_owner_and_confirmation_bound(creator_app
         body = await result.json()
         assert body["ok"] is True and body["owner"] == "alice"
         assert body["install"] == {"ok": True, "id": "harbor", "version": "0.1.0"}
+
+
+@pytest.mark.asyncio
+async def test_creator_tool_test_route_requires_confirmation_and_scopes_to_the_owner(creator_app):
+    async with TestClient(TestServer(creator_app)) as client:
+        denied = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                   json={"expected_revision": 2, "tool": "echo",
+                                         "arguments": {"roll": 18}})
+        assert denied.status == 403
+
+        result = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                   json={"expected_revision": 2, "tool": "echo",
+                                         "arguments": {"roll": 18}},
+                                   headers={"X-TRPG-Confirm": "true"})
+        assert result.status == 200
+        body = await result.json()
+        assert body["owner"] == "alice" and body["sandbox"] is True
+        assert body["tool"] == "echo" and body["result"] == {"echo": {"roll": 18}}
+
+
+@pytest.mark.asyncio
+async def test_creator_tool_test_route_rejects_invalid_input_and_reports_failures(creator_app):
+    async with TestClient(TestServer(creator_app)) as client:
+        invalid = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                    json={"expected_revision": 2, "tool": "",
+                                          "arguments": {"roll": 18}},
+                                    headers={"X-TRPG-Confirm": "true"})
+        assert invalid.status == 409
+        assert "工具名" in (await invalid.json())["error"]
+
+        bad_arguments = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                          json={"expected_revision": 2, "tool": "echo",
+                                                "arguments": "not-an-object"},
+                                          headers={"X-TRPG-Confirm": "true"})
+        assert bad_arguments.status == 409
+
+        timed_out = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                      json={"expected_revision": 2, "tool": "slow"},
+                                      headers={"X-TRPG-Confirm": "true"})
+        assert timed_out.status == 422
+        assert (await timed_out.json())["status"] == "timeout"
+
+        missing = await client.post("/api/creator/projects/missing/tool-test",
+                                    json={"expected_revision": 2, "tool": "echo"},
+                                    headers={"X-TRPG-Confirm": "true"})
+        assert missing.status == 404

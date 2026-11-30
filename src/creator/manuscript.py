@@ -225,6 +225,64 @@ def _declare_packages(raw: str, directories: list[str]) -> str | None:
     return _dump(manifest)
 
 
+def adventure_structure(result: CompileResult) -> list[dict]:
+    """Chapter/scene/transition summary of each compiled adventure package.
+
+    Derived from the compiled ``adventure.json`` artifacts themselves, so the
+    structure a UI renders can never drift from what installs.
+    """
+    structure: list[dict] = []
+    for source_path, directory in sorted(result.directories.items()):
+        raw = result.compiled.get(f'{ADVENTURE_ROOT}{directory}/adventure.json')
+        if not isinstance(raw, str):
+            continue
+        try:
+            graph = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(graph, dict):
+            continue
+        chapters: list[dict] = []
+        by_id: dict[str, dict] = {}
+        for chapter in graph.get('chapters') or []:
+            if not isinstance(chapter, dict):
+                continue
+            entry = {'id': str(chapter.get('id') or ''), 'name': str(chapter.get('name') or ''), 'scenes': []}
+            chapters.append(entry)
+            by_id.setdefault(entry['id'], entry)
+        for node in graph.get('nodes') or []:
+            if not isinstance(node, dict):
+                continue
+            scene = {
+                'id': str(node.get('id') or ''),
+                'name': str(node.get('name') or ''),
+                'type': str(node.get('type') or 'scene'),
+                'optional': bool(node.get('optional')),
+                'transitions': [
+                    {'to': str(transition.get('to'))} | {
+                        key: str(transition[key])
+                        for key in ('choice_id', 'choice_label') if transition.get(key)}
+                    for transition in node.get('transitions') or []
+                    if isinstance(transition, dict) and transition.get('to')
+                ],
+            }
+            chapter = by_id.get(str(node.get('chapter_id') or ''))
+            if chapter is None:
+                # Keep unparented nodes visible instead of silently dropping them.
+                chapter = {'id': '', 'name': '', 'scenes': []}
+                chapters.append(chapter)
+                by_id[''] = chapter
+            chapter['scenes'].append(scene)
+        structure.append({
+            'path': source_path,
+            'directory': directory,
+            'title': str(graph.get('name') or ''),
+            'start_node_ids': [item for item in graph.get('start_node_ids') or [] if isinstance(item, str)],
+            'chapters': chapters,
+        })
+    return structure
+
+
 def _retarget(files: Mapping[str, dict], directory: str, source_ref: str,
               version: str, locale: str) -> dict[str, str]:
     """Point one parsed adventure at this package's identity and locale."""
