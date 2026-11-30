@@ -649,7 +649,7 @@ class Dnd2024ExplorationEngine:
         # Replay before validation: a genuine retry of an applied intent must
         # return the original receipt (no RNG, no stale-version error), while
         # a reused intent_id with any different content is a hard conflict.
-        replay_id = str(intent.get("intent_id") or "")
+        replay_id = str(intent.get("intent_id") or "").strip()
         prior = next(
             (item for item in ruleset_runtime.event_ledger(instance) if item.get("intent_id") == replay_id),
             None,
@@ -665,7 +665,12 @@ class Dnd2024ExplorationEngine:
                     "code": "INTENT_ID_CONFLICT",
                     "error": "intent_id was already used for a different request",
                 }
-            return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
+            return {
+                "ok": True,
+                "events": deepcopy(prior.get("events") or []),
+                "event_batch": deepcopy(prior),
+                "replayed": True,
+            }
         try:
             self._validate(instance, intent)
         except ExplorationIntentError as exc:

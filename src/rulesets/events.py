@@ -51,6 +51,10 @@ def validate_batch(batch: dict[str, Any]) -> None:
             raise EventBatchError("event type is invalid")
 
 
+def _canonical_json(val: Any) -> str:
+    return dumps(val, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
 def _require_same_batch(existing: dict[str, Any], batch: dict[str, Any]) -> None:
     """Reject a replayed batch_id whose recorded contents differ.
 
@@ -62,12 +66,12 @@ def _require_same_batch(existing: dict[str, Any], batch: dict[str, Any]) -> None
     if str(existing.get("intent_id") or "") != str(batch["intent_id"]):
         raise EventBatchError("batch_id conflicts with an existing intent")
     for key in ("expected_version", "result_version", "events"):
-        if key in existing and existing[key] != batch[key]:
+        if key in existing and _canonical_json(existing[key]) != _canonical_json(batch[key]):
             raise EventBatchError(f"batch_id conflicts with recorded {key}")
     if (
         existing.get("intent_type") is not None
         and batch.get("intent_type") is not None
-        and existing["intent_type"] != batch["intent_type"]
+        and str(existing["intent_type"]) != str(batch["intent_type"])
     ):
         raise EventBatchError("batch_id conflicts with recorded intent_type")
 

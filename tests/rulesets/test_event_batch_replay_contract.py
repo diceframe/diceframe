@@ -1,11 +1,14 @@
 """RECEIPT-01: unified EventBatch identity, replay and conflict contract."""
 
 from copy import deepcopy
+import json
 
 import pytest
 
 import test_dnd2024_failed_d20_windows as f
 import test_dnd2024_free_casting as fc
+from src.engine.game_instance import GameInstance
+from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
 
@@ -54,6 +57,15 @@ def test_same_batch_id_with_different_contents_is_rejected(override):
     snapshot, ledger = _applied()
     with pytest.raises(EventBatchError):
         apply_event_batch(snapshot, ledger, _batch(**override), _reducer)
+
+
+def test_bool_vs_int_event_payload_is_rejected_as_conflict():
+    batch_bool = _batch(events=[{"type": "x", "flag": True}])
+    snapshot, ledger, dup = apply_event_batch({"version": 0}, [], batch_bool, _reducer)
+    assert not dup
+    batch_int = _batch(events=[{"type": "x", "flag": 1}])
+    with pytest.raises(EventBatchError):
+        apply_event_batch(snapshot, ledger, batch_int, _reducer)
 
 
 def test_same_intent_id_with_different_batch_id_is_rejected():
@@ -123,6 +135,7 @@ def test_exploration_retry_returns_original_receipt_and_conflicts_rejected(runti
     retry = engine.resolve_intent(instance, deepcopy(intent), _NoRng())
     assert retry["ok"] and retry["replayed"] is True
     assert retry["event_batch"] == first["event_batch"]
+    assert retry["events"] == first["events"]
     assert engine.apply_batch(instance, retry["event_batch"])["duplicate"]
     # The same intent_id with any different content is a conflict.
     for change in (
@@ -147,3 +160,92 @@ def test_exploration_batch_id_binds_full_intent(runtime):
         instance, {**intent, "slot_level": 2, "intent_id": "cast-two"}, f.SequenceRng([]),
     )
     assert other["event_batch"]["batch_id"] != batch["batch_id"]
+
+
+def test_combat_retry_returns_original_receipt_and_conflicts_rejected(runtime):
+    engine, instance = f.monk_instance(runtime, fc._sheet(runtime, "class:wizard", 18))
+    intent = {
+        "intent_id": "combat-start-1",
+        "type": "combat.start",
+        "expected_version": 0,
+        "submitted_by": "gm",
+        "encounter_preset_id": "goblin_patrol",
+    }
+    first = engine.resolve_intent(instance, deepcopy(intent), f.SequenceRng([20, 1]))
+    assert first["ok"] is True
+    applied = engine.apply_batch(instance, first["event_batch"])
+    assert applied["applied"] is True
+
+    # Replay with _NoRng returns identical receipt
+    retry = engine.resolve_intent(instance, deepcopy(intent), _NoRng())
+    assert retry["ok"] is True and retry["replayed"] is True
+    assert retry["event_batch"] == first["event_batch"]
+
+    # Reused intent_id with different payload / expected_version / type rejected
+    for change in (
+        {"expected_version": 1},
+        {"encounter_preset_id": "other_preset"},
+        {"type": "combat.end"},
+        {"submitted_by": "other_user"},
+    ):
+        rejected = engine.resolve_intent(instance, {**intent, **change}, _NoRng())
+        assert not rejected["ok"] and rejected["code"] == "INTENT_ID_CONFLICT", change
+
+
+def test_save_reload_preserves_replay_protection(runtime):
+    instance = f.monk_instance(
+        runtime, fc._sheet(runtime, "class:wizard", 18, free_cast={"spell_mastery_1": "spell:mage_armor"}),
+    )[1]
+    engine = runtime._exploration_engine("en")
+    intent = _intent(instance)
+    first = engine.resolve_intent(instance, deepcopy(intent), f.SequenceRng([]))
+    assert first["ok"], first
+    assert engine.apply_batch(instance, first["event_batch"])["applied"]
+
+    # Round trip through serialization
+    reloaded = GameInstance.from_dict(json.loads(json.dumps(instance.to_dict())))
+
+    # Retry on reloaded instance works without RNG
+    retry = engine.resolve_intent(reloaded, deepcopy(intent), _NoRng())
+    assert retry["ok"] is True and retry["replayed"] is True
+    assert retry["event_batch"] == first["event_batch"]
+
+    # Conflicting intent on reloaded instance rejected
+    conflict = engine.resolve_intent(reloaded, {**intent, "slot_level": 3}, _NoRng())
+    assert conflict["ok"] is False and conflict["code"] == "INTENT_ID_CONFLICT"
+
+
+def test_rollback_marker_rewinds_ledger_so_retrying_with_new_payload_succeeds(runtime):
+    instance = f.monk_instance(
+        runtime, fc._sheet(runtime, "class:wizard", 18, free_cast={"spell_mastery_1": "spell:mage_armor"}),
+    )[1]
+    engine = runtime._exploration_engine("en")
+    intent_base = _intent(instance)
+
+    # Apply batch 1 (pre-rollback)
+    res1 = engine.resolve_intent(instance, deepcopy(intent_base), f.SequenceRng([]))
+    assert res1["ok"] is True
+    assert engine.apply_batch(instance, res1["event_batch"])["applied"]
+
+    # Snapshot before batch 2
+    snapshot = ruleset_runtime.round_entry_snapshot(instance)
+
+    # Apply batch 2 (to be rolled back)
+    intent2 = {**intent_base, "intent_id": "cast-rolled-back", "expected_version": 1, "slot_level": 1}
+    res2 = engine.resolve_intent(instance, deepcopy(intent2), f.SequenceRng([]))
+    assert res2["ok"] is True
+    assert engine.apply_batch(instance, res2["event_batch"])["applied"]
+
+    # Roll back to snapshot
+    assert ruleset_runtime.restore_round_entry(instance, snapshot) is True
+    assert ruleset_runtime.state(instance)["version"] == 1
+
+    # Pre-rollback intent_base is STILL conflict-protected
+    conflict1 = engine.resolve_intent(instance, {**intent_base, "slot_level": 2}, _NoRng())
+    assert conflict1["ok"] is False and conflict1["code"] == "INTENT_ID_CONFLICT"
+
+    # But rolled back intent_id can now be submitted with a NEW payload and succeeds!
+    intent2_new = {**intent_base, "intent_id": "cast-rolled-back", "expected_version": 1, "slot_level": 2}
+    res2_new = engine.resolve_intent(instance, intent2_new, f.SequenceRng([]))
+    assert res2_new["ok"] is True
+    assert engine.apply_batch(instance, res2_new["event_batch"])["applied"]
