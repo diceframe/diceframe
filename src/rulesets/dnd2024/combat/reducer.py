@@ -1116,6 +1116,11 @@ class CombatReducerMixin:
                 key: deepcopy(value) for key, value in event.items()
                 if key not in {"type", "target_id", "condition"}
             }
+            if str(event["condition"]) in {"incapacitated", "dead"}:
+                # 抓人者失去行动能力就等于松手：Movable 是"抓人者带着它走"，
+                # 没有抓人者就没有这条规则。被擒抱者的条件与账本一起清掉，
+                # 否则它会永远挂着一个没人抓的 grappled。
+                self._release_grapples_of(snapshot, combat, str(event["target_id"]))
             if event["condition"] == "stable":
                 kind, raw = _actor_kind(str(event["target_id"]))
                 if kind == "player":
@@ -1332,6 +1337,23 @@ class CombatReducerMixin:
             ]
             return
         raise EventBatchError(f"unsupported event type: {event_type}")
+
+    def _release_grapples_of(
+        self, snapshot: dict[str, Any], combat: dict[str, Any], grappler_id: str,
+    ) -> None:
+        """Drop every grapple held by an actor who just went down.
+
+        Movable is "the grappler moves, and the creature comes along" -- with
+        no grappler there is no rule, so the target loses ``grappled`` and the
+        ledger entry with it.
+        """
+
+        ledger = combat.get("grapples") or {}
+        for target_id, record in list(ledger.items()):
+            if str((record or {}).get("by") or "") != grappler_id:
+                continue
+            self._conditions(snapshot, combat, str(target_id)).pop("grappled", None)
+            ledger.pop(target_id, None)
 
     def _companion_character(self, snapshot: dict[str, Any], companion_id: str) -> dict[str, Any]:
         """从 detached snapshot 读取 companion 的权威 canonical 角色。"""

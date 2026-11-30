@@ -168,3 +168,106 @@ def test_grappled_costs_disadvantage_against_others_but_not_the_grappler() -> No
     against_grappler = attack_sources(registry, holder, grappler, False)
     assert not any(row["code"] == "grappled" for row in against_grappler)
 
+def _grabbed(engine, instance) -> dict:
+    """抓住哥布林并返回结算后的事件批次。"""
+    result = _attack(engine, instance, weapon="unarmed_strike", rolls=(15, 1), unarmed_option="grapple")
+    assert result["ok"] is True, result.get("error")
+    engine.apply_batch(instance, result["event_batch"])
+    return result
+
+
+def _move(engine, instance, *, distance: int, **extra):
+    payload = {
+        "intent_id": f"move:{distance}", "type": "move",
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "distance": distance,
+        "expected_version": ruleset_runtime.state(instance)["version"],
+    }
+    payload.update(extra)
+    return engine.resolve_intent(instance, payload, SequenceRng([1]))
+
+
+def test_dragging_a_grabbed_creature_costs_double() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+    # 与抓人者同体型：没有"更大"的例外，每尺都要多花 1 尺。
+    enemies = ruleset_runtime.state(instance)["combat"]["enemies"]
+    next(iter(enemies.values()))["size"] = "medium"
+    _grabbed(engine, instance)
+
+    result = _move(engine, instance, distance=10, drag_target_id="enemy:goblin-1")
+
+    assert result["ok"] is True, result.get("error")
+    changed = [
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "dnd2024.position.changed"
+    ]
+    mover = next(event for event in changed if event["actor_id"] == "player:gm")
+    follower = next(event for event in changed if event["actor_id"] == "enemy:goblin-1")
+    # 抓人者付 20，被抓者跟着走但不付。
+    assert mover["movement_cost"] == 20
+    assert follower["movement_cost"] == 0
+    assert follower["distance"] == mover["distance"]
+
+
+def test_dragging_something_you_do_not_hold_is_refused() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+
+    result = _move(engine, instance, distance=10, drag_target_id="enemy:goblin-1")
+
+    assert result["ok"] is False
+    assert "you can only drag a creature you are grappling" in result["error"]
+
+
+def test_walking_away_releases_the_grapple() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+    _grabbed(engine, instance)
+
+    # 负数是远离哥布林：走开超过 5 尺就该松手。
+    result = _move(engine, instance, distance=-10)
+
+    assert result["ok"] is True, result.get("error")
+    print("DEBUG-EVENTS", [e["type"] for e in result["event_batch"]["events"]])
+    print("DEBUG-POS", ruleset_runtime.state(instance)["combat"]["positions"])
+    released = [
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "condition.removed"
+    ]
+    assert [(event["target_id"], event["condition"]) for event in released] == [
+        ("enemy:goblin-1", "grappled"),
+    ]
+
+
+def test_going_down_releases_the_grapple() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+    _grabbed(engine, instance)
+
+    # 直接走 reducer 的释放分支：手造事件批缺 batch_id 契约，而这条用例
+    # 要验的是"抓人者倒下时谁被放开"，不是事件批的包装。
+    state = ruleset_runtime.state(instance)
+    engine._release_grapples_of(state, state["combat"], "player:gm")
+
+    assert not (state["combat"].get("grapples") or {})
+    assert "grappled" not in engine._conditions(
+        state, state["combat"], "enemy:goblin-1",
+    )
+
+def test_dragging_a_smaller_creature_is_free() -> None:
+    """目标比抓人者小：Movable 的例外，不加价。"""
+
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+    _grabbed(engine, instance)
+
+    result = _move(engine, instance, distance=10, drag_target_id="enemy:goblin-1")
+
+    assert result["ok"] is True, result.get("error")
+    mover = next(
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "dnd2024.position.changed"
+        and event["actor_id"] == "player:gm"
+    )
+    assert mover["movement_cost"] == 10
