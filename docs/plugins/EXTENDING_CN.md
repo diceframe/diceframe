@@ -26,6 +26,8 @@ python scripts/validate_content_module.py dist/plugins/plugin-id-1.0.0.dfplugin 
 
 冒险仍使用 `content-pack` 分发，声明 `content_profile: "adventure-module"`、`content_delivery_mode: "catalog"` 和 `adventure_packages`。Catalog 模式拒绝 `entrypoint`，只登记供主动使用的数据，不启动程序或灌入所有游戏。缺省 delivery 字段的旧包保留既有行为；旧执行包仍按进程风险处理。深度验证器检查声明的冒险/目录与 runtime 要求，打包成功本身不代表游玩兼容。
 
+同一个包可以同时声明冒险与数据贡献：`adventure_packages` 与 `contributes.rules` / `contributes.world_templates` / `contributes.lorebooks` 并存时，校验、构建、安装与内容库按各自类型登记，互不替代。冒险资源只声明 `adventures/<目录>/adventure.json`；其分语言文件在冒险目录内，由冒险加载器读取，不参与包级 `content/` locale 叠加。
+
 这条路径不需要修改 `PluginHost`。
 
 ## B. Tool Plugin

@@ -551,7 +551,7 @@ def build_content_pack_manifest(
         manifest["adventure_packages"] = [
             f"adventures/{directory}" for directory in (adventure_directories or [])
         ]
-        contributes["adventure_resources"] = ["adventures/*/*.json"]
+        contributes["adventure_resources"] = ["adventures/*/adventure.json"]
         manifest["contributes"] = contributes
     return manifest
 

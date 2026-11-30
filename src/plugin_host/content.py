@@ -439,6 +439,11 @@ class PluginContentCatalog:
         """Apply a validated plugin locale overlay without changing mechanics."""
         if item.content_schema_version < 2:
             return data
+        # Adventure graphs are package data under ``adventures/`` and carry
+        # their own per-locale files; the ``content/`` overlay rule does not
+        # apply to them (they are loaded by the adventure bundle loader).
+        if kind == "adventure":
+            return data
         relative = Path(item.relative_path)
         if len(relative.parts) < 3 or relative.parts[0] != "content":
             raise ValueError(t("plugin_host.content.content_v2_location"))
