@@ -58,19 +58,19 @@ def engine(bundle):
 # ---------------------------------------------------------------------------
 
 
-def test_eight_feats_are_one_point_and_asi_is_two(bundle) -> None:
+def test_nine_feats_are_one_point_and_asi_is_two(bundle) -> None:
     definitions = load_feat_definitions(bundle)
     with_increase = {
         feat_id: definition.ability_increase
         for feat_id, definition in definitions.items()
         if definition.ability_increase is not None
     }
-    assert len(with_increase) == 9
+    assert len(with_increase) == 10
     one_point = {
         feat_id: profile for feat_id, profile in with_increase.items()
         if profile.points == 1
     }
-    assert len(one_point) == 8
+    assert len(one_point) == 9
     assert all(profile.pattern == "1" for profile in one_point.values())
     asi = with_increase["ability_score_improvement"]
     assert (asi.points, asi.pattern, asi.maximum) == (2, "2_or_1_1", 20)

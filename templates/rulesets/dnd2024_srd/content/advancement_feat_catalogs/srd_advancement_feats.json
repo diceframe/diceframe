@@ -177,11 +177,16 @@
       "source_ref": "srd-5.2.1:p87:grappler",
       "minimum_level": 4,
       "repeatable": false,
-      "any_ability_minimum": {
-        "str": 13,
-        "dex": 13
-      },
-      "ability_choice": {
+      "requires": [
+        {
+          "kind": "ability_minimum",
+          "any_of": {
+            "str": 13,
+            "dex": 13
+          }
+        }
+      ],
+      "ability_increase": {
         "allowed": [
           "str",
           "dex"

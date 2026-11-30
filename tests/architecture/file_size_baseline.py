@@ -25,6 +25,8 @@ SIZE_BASELINE: dict[str, int] = {
     "src/rulesets/dnd2024/combat/check_windows.py": 1854,
     "src/rulesets/dnd2024/combat/resolution.py": 1773,
     "src/rulesets/dnd2024/combat/validation.py": 1542,
+    # #922 合并时涨过 1500 且未登记；这一条是替它补票，不属本片改动。
+    "src/rulesets/dnd2024/progression/advancement.py": 1577,
     "src/rulesets/dnd2024/features/resolver.py": 1871,
     # Crossed 1500 when the feat chain (#902 + #922) merged; extraction is tracked.
     "src/rulesets/dnd2024/progression/advancement.py": 1577,
