@@ -97,14 +97,31 @@ REACTION_FEATURE_EFFECTS: dict[str, dict[str, Any]] = {
 
 
 def effective_armor_class(target: dict[str, Any]) -> int:
-    """AC after the defensive spell conditions currently on the target."""
+    """AC after the defensive spell conditions currently on the target.
+
+    Two different kinds of contribution, and they must not be added together:
+
+    * **加值** (``shield_of_faith`` +2, ``shield`` +5) 叠在当前 AC 上；
+    * **下限** (``barkskin`` "AC of 17 if its AC is lower", ``mage_armor``
+      "base AC becomes 13 plus Dex") 取较高者。
+
+    下限在施加时已按目标算成一个数字写进实例（``armor_class_min``），所以
+    这里只读实例、不回查目录——AC 计算是每次攻击都要走的路径，不该有目录查找。
+    """
 
     conditions = target.get("conditions") or {}
     bonus = 2 if "shield_of_faith" in conditions else 0
     shield = conditions.get("shield")
     if isinstance(shield, dict):
         bonus += int(shield.get("armor_class_bonus", 0) or 0)
-    return int(target["armor_class"]) + bonus
+    base = int(target["armor_class"])
+    for row in conditions.values():
+        if not isinstance(row, dict):
+            continue
+        floor = row.get("armor_class_min")
+        if isinstance(floor, int) and not isinstance(floor, bool) and floor > base:
+            base = floor
+    return base + bonus
 
 
 class CombatReactionSpellsMixin:

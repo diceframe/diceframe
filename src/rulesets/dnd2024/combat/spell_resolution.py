@@ -34,7 +34,6 @@ from .primitives import (
     CombatIntentError,
     actor_kind as _actor_kind,
     enemy_actor as _enemy_actor,
-    stamp_expiry_tier,
 )
 from .check_modes import (
     HUNTERS_MARK_REF,
@@ -149,6 +148,14 @@ class CombatSpellResolutionMixin:
         @staticmethod
         def _spell_caster(actor: dict[str, Any], spell_ref: str) -> dict[str, Any]: ...
         def _spell_cost_events(self, actor, spell, slot_level, *, spend_action=True, quickened=False): ...
+        def _spell_miss_half_event(
+            self, effect: dict[str, Any], spell: dict[str, Any], actor: dict[str, Any],
+            target: dict[str, Any], slot_level: int, rng: Any, *, damage_type: str = "",
+        ) -> dict[str, Any] | None: ...
+        def _stamp_persistent_effect(
+            self, instance: Any, applied: dict[str, Any], entry: dict[str, Any],
+            target: dict[str, Any], duration_code: str, slot_level: int,
+        ) -> None: ...
         def _strength_total_replacement(
             self, target: dict[str, Any], ability: str, total: int,
         ) -> tuple[int, dict[str, Any]]: ...
@@ -1075,6 +1082,16 @@ class CombatSpellResolutionMixin:
                             self, instance, combat, actor, target, hit_declarations, rng,
                         ))
                         hit_declarations = {}
+                else:
+                    # 未命中的攻击法术仍可能溅到一半（Acid Arrow 的"初始伤害的
+                    # 一半，仅此而已"）。只有初始段：延迟 tick 在命中路径上才盖，
+                    # 所以未命中不留任何状态。
+                    miss = self._spell_miss_half_event(
+                        effect, spell, actor, target, slot_level, rng,
+                        damage_type=str(intent.get("damage_type") or ""),
+                    )
+                    if miss is not None:
+                        events.append(miss)
                 consumed_events = self._consume_attack_conditions(
                     actor_id, target_id, visible_actor, visible_target,
                 )
@@ -1490,10 +1507,16 @@ class CombatSpellResolutionMixin:
                             source=spell_source,
                             present_conditions=target.get("conditions") or (),
                         ))
-                # 到期记账：按施放当刻的时长码给条件盖时钟（SP4 的 turns_remaining）。
+                # 记账：到期时钟（SP4 的 turns_remaining）与"这次施放对**这个**目标
+                # 意味着什么"（AC 地板、下回合付款的骰子、小时级到期，SP5）都在
+                # 渲染之后贴——渲染器只认目录声明的通用形状。
                 for rendered in events[rendered_from:]:
                     if isinstance(rendered, dict) and rendered.get("type") == "condition.applied":
-                        stamp_expiry_tier(rendered, applied_duration)
+                        self._stamp_persistent_effect(
+                            instance, rendered,
+                            self.catalog.effects.get(str(rendered["condition"])) or {},
+                            target, str(rendered.get("duration") or ""), slot_level,
+                        )
             if succeeded and int(effect.get("push", 0) or 0):
                 direction = 1 if self._position(combat, target_id) >= self._position(combat, actor_id) else -1
                 for item in effect_items:

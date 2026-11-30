@@ -8,7 +8,11 @@ from ..character.builder import ability_modifier
 from ..character.derivation import proficiency_bonus
 from ..features.attack_declarations import SACRED_WEAPON, declaration_value
 from ..features.resources import long_effect_active, resource_state
-from .action_adapter import formula_node_from_dice_formula, roll_damage_node
+from .action_adapter import (
+    formula_node_from_dice_formula,
+    roll_damage_node,
+    spell_formula_node,
+)
 from .effect_items import (
     ORDER_INTIMIDATING_PRESENCE,
     ORDER_NATURES_VEIL,
@@ -22,6 +26,7 @@ from .effect_items import (
     render_effect_items,
 )
 from .primitives import (
+    ONE_MINUTE_ROUNDS,
     PERSISTENT_RAGE_DURATION,
     RAGE_MAX_ROUNDS,
     SACRED_WEAPON_CONDITION,
@@ -29,13 +34,33 @@ from .primitives import (
     SUPERIOR_DEFENSE_CONDITION,
     SUPERIOR_DEFENSE_DURATION,
     CombatIntentError,
+    duration_turns,
+    stamp_expiry_tier,
     world_minutes,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from ..features.resolver import Dnd2024ClassFeatureResolver
+
+
+def _duration_minutes(duration_code: str) -> int:
+    """How many world minutes a duration code covers; ``0`` when it is no length.
+
+    The world clock is the second half of the expiry decision: ``stamp_expiry_tier``
+    answers "does a turn counter own this", and this answers "how long does the
+    printed text run". Both read the same code -- the one the emitted event
+    carries -- so the two clocks can never disagree about a single cast.
+
+    Derived from ``duration_turns`` rather than from the ``SpellDuration`` object:
+    the code is what the event says, and upcasting / Extended Spell have already
+    been folded into it by the time the text was produced. ``None`` (no length:
+    ``concentration``, ``end_of_next_turn``) is "no clock", never "zero minutes".
+    """
+
+    turns = duration_turns(duration_code)
+    return turns // ONE_MINUTE_ROUNDS if turns and turns >= ONE_MINUTE_ROUNDS else 0
 
 
 class CombatOngoingEffectsMixin:
@@ -53,6 +78,8 @@ class CombatOngoingEffectsMixin:
         _condition_gain_cleanup_events: Callable[[Any, dict[str, Any], str], list[dict[str, Any]]]
         _rider_move_events: Callable[[dict[str, Any], dict[str, Any], str, dict[str, Any]], list[dict[str, Any]]]
         _saving_throw_check: Callable[[Any, dict[str, Any], dict[str, Any], str, str, int, str, list[dict[str, Any]], Any], dict[str, Any]]
+        _resist_damage: Callable[[dict[str, Any], int, str], tuple[int, str]]
+        spells: dict[str, dict[str, Any]]
 
         def _damage_instance_event(
             self, dice: str, damage_type: str, target: dict[str, Any],
@@ -261,6 +288,63 @@ class CombatOngoingEffectsMixin:
             ),
         )
 
+    def _stamp_persistent_effect(
+        self, instance: Any, applied: dict[str, Any], entry: dict[str, Any],
+        target: dict[str, Any], duration_code: str, slot_level: int,
+    ) -> None:
+        """Put a spell-made state's *facts* on the instance being applied.
+
+        The catalog declares what an effect means; the instance carries what it
+        means **for this target, this cast**. Three facts need resolving now
+        because the reader cannot (or should not) look them up later:
+
+        * ``armor_class_min`` -- ``plus_dex`` depends on whose skin it is, and
+          the AC path runs on every attack, so it must not query the catalog;
+        * ``tick`` -- the dice and the slot level are known at cast time; the
+          handler that runs at the holder's turn end should not have to guess
+          which level the spell was cast at;
+        * ``expires_at_minute`` -- an hour-long buff ends on the world clock,
+          not on a turn counter. Without this it has no ending at all (GAP-59).
+
+        Two Acid Arrows on one target is the reason ``ticks`` is a list: the
+        condition map is keyed by code, so a second application would otherwise
+        overwrite the first one's pending damage.
+        """
+
+        # 到期档位（`expiring` 写轮计数器）与下面的世界时钟是同一件事的两半，
+        # 所以放在这里一起决定，调用点只做一次。
+        stamp_expiry_tier(applied, duration_code)
+        floor = entry.get("armor_class_min")
+        if isinstance(floor, dict):
+            value = int(floor.get("base", 0) or 0)
+            if floor.get("plus_dex"):
+                abilities = target.get("abilities") or {}
+                value += ability_modifier(int(abilities.get("dex", 10) or 10))
+            applied["armor_class_min"] = value
+        tick = entry.get("tick")
+        if isinstance(tick, dict):
+            existing = (target.get("conditions") or {}).get(str(applied["condition"]))
+            pending = list(existing.get("ticks") or []) if isinstance(existing, dict) else []
+            pending.append({
+                "at": str(tick.get("at") or ""),
+                "damage": str(tick.get("damage") or ""),
+                "damage_type": str(tick.get("damage_type") or ""),
+                "upcast_damage": str(tick.get("upcast_damage") or ""),
+                "slot_level": int(slot_level),
+                "source_actor_id": str(applied.get("source_actor_id") or ""),
+            })
+            applied["ticks"] = pending
+        if (
+            not applied.get("concentration_owner")
+            and "turns_remaining" not in applied
+        ):
+            # 分钟与小时都按世界时钟到期。带回合计数器的（一分钟以内）已经
+            # 由 `turns_remaining` 记账，上面那一条把它们排除，免得同一段
+            # 时长有两套时钟。
+            minutes = _duration_minutes(duration_code)
+            if minutes:
+                applied["expires_at_minute"] = self._logical_minutes(instance) + minutes
+
     def _superior_defense_expiry_events(
         self, instance: Any, combat: dict[str, Any], round_number: int | None = None,
     ) -> list[dict[str, Any]]:
@@ -308,6 +392,111 @@ class CombatOngoingEffectsMixin:
                 "condition": SUPERIOR_DEFENSE_CONDITION,
                 "reason": "one minute passed",
             })
+        return events
+
+    def _persistent_tick_events(
+        self, instance: Any, combat: dict[str, Any], actor_id: str, rng: Any,
+        *, prior_events: Sequence[dict[str, Any]] = (),
+    ) -> list[dict[str, Any]]:
+        """Settle a spell-made state's damage at the holder's turn end.
+
+        Acid Arrow is the carrier: "2d4 Acid damage at the end of its next
+        turn". The state was written when the arrow hit; this is where it pays
+        out. Rolling happens **here**, not in the reducer's expiry sweep: that
+        layer has no rng, and it removes conditions by silent ``pop`` (GAP-60),
+        so a damage roll there would be both non-deterministic and unlogged.
+
+        The whole condition is removed after its ticks fire: the state exists
+        only to carry that one payment.
+
+        ``prior_events`` is the same turn-end's earlier output. A repeat save
+        that already removed the condition in this very tick must not be paid
+        as well -- the save that ended it is the reason there is nothing left
+        to damage.
+        """
+
+        skip = {
+            str(event.get("condition") or "")
+            for event in prior_events
+            if event.get("type") == "condition.removed"
+        }
+        try:
+            target = self._actor_view(instance, combat, actor_id)
+        except CombatIntentError:
+            return []
+        events: list[dict[str, Any]] = []
+        for condition_id, meta in list((target.get("conditions") or {}).items()):
+            if not isinstance(meta, dict):
+                continue
+            if skip and str(condition_id) in skip:
+                continue
+            ticks = meta.get("ticks")
+            if not isinstance(ticks, list) or not ticks:
+                continue
+            spell = self.spells.get(str(meta.get("source_spell_ref") or "")) or {
+                "level": 0,
+            }
+            for row in ticks:
+                if not isinstance(row, dict) or row.get("at") != "holder_turn_end":
+                    continue
+                node = spell_formula_node(
+                    str(row.get("damage") or ""), row.get("upcast_damage") or None,
+                    spell, int(row.get("slot_level", 0) or 0), target,
+                )
+                amount, rolls = roll_damage_node(node, rng)
+                damage_type = str(row.get("damage_type") or "")
+                damage, resistance = self._resist_damage(
+                    target, max(0, int(amount)), damage_type,
+                )
+                if damage <= 0:
+                    continue
+                event: dict[str, Any] = {
+                    "type": "resource.changed", "resource": "hp",
+                    "target_id": actor_id, "delta": -damage, "amount": damage,
+                    "damage_type": damage_type, "critical": False, "rolls": rolls,
+                }
+                if resistance:
+                    event["resisted"] = True
+                    event["resistance"] = resistance
+                events.append(event)
+            events.append({
+                "type": "condition.removed", "target_id": actor_id,
+                "condition": condition_id, "reason": "tick resolved",
+            })
+        return events
+
+    def _world_clock_expiry_events(
+        self, instance: Any, combat: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """End states whose printed hours have run out.
+
+        ``superior_defense`` keeps its own handler because it has two limits and
+        one of them is counted in rounds. This one covers the plain "8 hours" /
+        "1 hour" buffs: no turn counter (they are not measured in rounds), no
+        maintainer (no concentration), and `combat.ended` does not clear them
+        either -- so without this sweep they have no ending at all (GAP-59).
+        """
+
+        now = self._logical_minutes(instance)
+        events: list[dict[str, Any]] = []
+        for actor_id in combat.get("initiative") or []:
+            identifier = str(actor_id)
+            try:
+                view = self._actor_view(instance, combat, identifier)
+            except CombatIntentError:
+                continue
+            for code, meta in (view.get("conditions") or {}).items():
+                if not isinstance(meta, dict) or code == SUPERIOR_DEFENSE_CONDITION:
+                    continue
+                expires = meta.get("expires_at_minute")
+                if (
+                    isinstance(expires, int) and not isinstance(expires, bool)
+                    and now >= expires
+                ):
+                    events.append({
+                        "type": "condition.removed", "target_id": identifier,
+                        "condition": str(code), "reason": "duration expired",
+                    })
         return events
 
     def _quivering_palm_end_events(

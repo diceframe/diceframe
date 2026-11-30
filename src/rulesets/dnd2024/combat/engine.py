@@ -426,6 +426,7 @@ class Dnd2024CombatEngine(
         # 由回合推进处统一查两个上限，这里不能重复发同一条移除事件。
         if intent_type != "end_turn" and combat.get("initiative"):
             events.extend(self._superior_defense_expiry_events(instance, combat))
+            events.extend(self._world_clock_expiry_events(instance, combat))
         # S0-MM1：条件免疫是 stat block 事实，拦在"产出侧"一处，覆盖所有生产者。
         events = self._statblock_immunity_events(combat, events)
 
