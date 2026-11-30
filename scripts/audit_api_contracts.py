@@ -95,7 +95,7 @@ def main() -> int:
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source)
         lines = source.splitlines()
-        for node in tree.body:
+        for node in ast.walk(tree):
             if isinstance(node, ast.AsyncFunctionDef | ast.FunctionDef):
                 handler_bodies.setdefault(node.name, "\n".join(lines[node.lineno - 1: node.end_lineno]))
                 handler_calls.setdefault(

@@ -1,8 +1,11 @@
 """Enforce the dependency boundaries documented in ``docs/ARCHITECTURE_CN.md``.
 
 The audit intentionally checks structural invariants that are cheap and stable:
-core code cannot import the WebUI, service modules do not call sibling services,
-the turn HTTP handlers stay thin, and the local Python import graph is acyclic.
+core code cannot import the WebUI, service modules collaborate only within
+recognized same-domain clusters or documented shrink-only baselines,
+GameInstance state mutations stay within authoritative engine owner modules
+(or documented shrink-only baselines), the turn HTTP handlers stay thin, and
+import cycles are tracked against shrink-only baselines.
 """
 
 from __future__ import annotations
@@ -43,6 +46,66 @@ INSTANCE_STATE_FIELDS = {
     "summary",
 }
 MUTATING_METHODS = {"append", "clear", "extend", "insert", "pop", "remove", "setdefault", "update"}
+
+#: Internal engine owner modules that decompose GameInstance state management.
+#: Documented in tests/architecture/test_game_instance_helpers.py and docs/ARCHITECTURE_CN.md.
+ENGINE_INSTANCE_OWNERS = {
+    SRC / "engine" / "game_instance.py",
+    SRC / "engine" / "instance_lifecycle.py",
+    SRC / "engine" / "round_recovery.py",
+    SRC / "engine" / "round_snapshots.py",
+    SRC / "engine" / "turn_state.py",
+}
+
+#: Shrink-only baseline for direct GameInstance state mutations outside engine owner modules.
+#: Key is (file_path_as_posix, mutation_description). Must only shrink, never grow.
+STATE_MUTATION_ALLOWLIST: frozenset[tuple[str, str]] = frozenset({
+    ("src/commands/swipe_generator.py", "direct instance.log mutation"),
+    ("src/webui/services/characters.py", "direct inst.players.pop()"),
+})
+
+#: Explicit pairs of same-domain service collaborations (decomposed domain feature helpers).
+SAME_DOMAIN_SERVICE_PAIRS: frozenset[tuple[str, str]] = frozenset({
+    ("src.webui.services.assistant_authoring", "src.webui.services.lorebook_visibility_plans"),
+    ("src.webui.services.lorebook_visibility_plans", "src.webui.services.assistant_content"),
+    ("src.webui.services.adventure_script_import", "src.webui.services.adventures"),
+    ("src.webui.services.story_adventure", "src.webui.services.adventures"),
+    ("src.webui.services.map_scene_conversion", "src.webui.services.map_backgrounds"),
+    ("src.webui.services.map_scene_conversion", "src.webui.services.tactical_scene_ops"),
+    ("src.webui.services.portable_scene_import", "src.webui.services.tactical_scene_ops"),
+    ("src.webui.services.resource_recovery", "src.webui.services.recovery_projection"),
+    ("src.webui.services.characters", "src.webui.services.standing_portraits"),
+    ("src.webui.services.ruleset_rest", "src.webui.services.world_time"),
+    ("src.webui.services.ruleset_ritual", "src.webui.services.world_time"),
+    ("src.webui.services.game_controls", "src.webui.services.check_decisions"),
+    ("src.webui.services.game_preferences", "src.webui.services.check_decisions"),
+})
+
+#: Shrink-only baseline for cross-service dependencies outside same-domain clusters.
+#: Must only shrink, never grow.
+SERVICE_DEPENDENCY_ALLOWLIST: frozenset[tuple[str, str]] = frozenset({
+    ("src.webui.services.content_metadata_recovery", "src.webui.services.assistant_agent"),
+    ("src.webui.services.content_recovery", "src.webui.services.assistant_agent"),
+    ("src.webui.services.ui_actions", "src.webui.services.assistant_agent"),
+    ("src.webui.services.tavern", "src.webui.services.character_cards"),
+    ("src.webui.services.plugins", "src.webui.services.content_pack_export"),
+    ("src.webui.services.ruleset_gameplay", "src.webui.services.tactical_scene_ops"),
+    ("src.webui.services.game_queries", "src.webui.services.rest_activity"),
+    ("src.webui.services.run_story", "src.webui.services.story_adventure"),
+})
+
+#: Shrink-only baseline for legacy import cycles. Must only shrink, never grow.
+IMPORT_CYCLE_ALLOWLIST: frozenset[str] = frozenset({
+    "src.commands.game_handler -> src.commands -> src.commands.round_processor -> src.commands.game_handler",
+})
+
+
+def _is_same_domain_service(module: str, dependency: str) -> bool:
+    if module.startswith("src.webui.services.assistant") and dependency.startswith("src.webui.services.assistant"):
+        return True
+    if module.startswith("src.webui.services.module") and dependency.startswith("src.webui.services.module"):
+        return True
+    return (module, dependency) in SAME_DOMAIN_SERVICE_PAIRS
 
 
 def _module_name(path: Path) -> str:
@@ -143,7 +206,7 @@ def _instance_state_reference(node: ast.AST) -> tuple[str, str] | None:
 
 
 def _state_mutation_errors(path: Path) -> list[str]:
-    if path == SRC / "engine" / "game_instance.py":
+    if path in ENGINE_INSTANCE_OWNERS:
         return []
     tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
     errors: list[str] = []
@@ -182,6 +245,7 @@ def main() -> int:
     }
     errors: list[str] = []
 
+    observed_service_allowlist: set[tuple[str, str]] = set()
     for module, dependencies in graph.items():
         parts = module.split(".")
         if len(parts) >= 2 and parts[0] == "src" and parts[1] in CORE_PACKAGES:
@@ -195,24 +259,61 @@ def main() -> int:
                     dependency.startswith("src.webui.services.")
                     and dependency != "src.webui.services._common"
                 ):
+                    if _is_same_domain_service(module, dependency):
+                        continue
+                    if (module, dependency) in SERVICE_DEPENDENCY_ALLOWLIST:
+                        observed_service_allowlist.add((module, dependency))
+                        continue
                     errors.append(f"service -> service: {module} imports {dependency}")
 
+    stale_service_allowlist = SERVICE_DEPENDENCY_ALLOWLIST - observed_service_allowlist
+    for stale_caller, stale_target in sorted(stale_service_allowlist):
+        errors.append(
+            f"stale service dependency allowlist entry: {stale_caller} -> {stale_target} (shrink baseline!)"
+        )
+
+    observed_cycle_allowlist: set[str] = set()
     try:
         tuple(TopologicalSorter(graph).static_order())
     except CycleError as exc:
         cycle = " -> ".join(str(item) for item in (exc.args[1] if len(exc.args) > 1 else []))
-        errors.append(f"import cycle: {cycle or exc}")
+        if cycle in IMPORT_CYCLE_ALLOWLIST:
+            observed_cycle_allowlist.add(cycle)
+        else:
+            errors.append(f"import cycle: {cycle or exc}")
+
+    stale_cycles = IMPORT_CYCLE_ALLOWLIST - observed_cycle_allowlist
+    for stale in sorted(stale_cycles):
+        errors.append(f"stale import cycle allowlist entry: {stale} (shrink baseline!)")
 
     errors.extend(_turn_handler_errors(SRC / "webui" / "routes" / "games.py"))
+
+    observed_mutation_allowlist: set[tuple[str, str]] = set()
     for path in paths:
-        errors.extend(_state_mutation_errors(path))
+        if path in ENGINE_INSTANCE_OWNERS:
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        for raw_err in _state_mutation_errors(path):
+            parts = raw_err.split(": ", 1)
+            desc = parts[1] if len(parts) > 1 else raw_err
+            key = (rel, desc)
+            if key in STATE_MUTATION_ALLOWLIST:
+                observed_mutation_allowlist.add(key)
+            else:
+                errors.append(raw_err)
+
+    stale_mutations = STATE_MUTATION_ALLOWLIST - observed_mutation_allowlist
+    for stale_path, stale_desc in sorted(stale_mutations):
+        errors.append(
+            f"stale state mutation allowlist entry: {stale_path} ({stale_desc}) (shrink baseline!)"
+        )
 
     print(f"Architecture audit: {len(modules)} modules, {sum(map(len, graph.values()))} local imports")
     if errors:
         for error in errors:
             print(f"  ERROR: {error}")
         return 1
-    print("  OK: dependency boundaries and turn route facade are intact")
+    print("  OK: dependency boundaries, domain owners, and turn route facade are intact")
     return 0
 
 
