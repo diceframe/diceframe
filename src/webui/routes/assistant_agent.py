@@ -20,7 +20,7 @@ logger = logging.getLogger("trpg")
 
 def _owner(request):
     if not request.get("owner_authenticated") or not request.get("user_id"):
-        raise web.HTTPUnauthorized(text=json.dumps({"ok": False, "error": "Owner authentication required"}), content_type="application/json")
+        raise web.HTTPUnauthorized(text=json.dumps({"ok": False, "error": "Owner authentication required", "error_code": "owner_authentication_required"}), content_type="application/json")
     return request["user_id"]
 
 
@@ -59,7 +59,7 @@ async def api_agent_run(request):
         context = _context(body.get("context", {}))
         sid = _id(body.get("session_id", ""), optional=True)
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_agent_request"}, status=400)
     response = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache",
         "X-Accel-Buffering": "no"})
     apply_session_cookie(request, response)
@@ -74,10 +74,10 @@ async def api_agent_run(request):
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         raise
     except (ValueError, PermissionError) as exc:
-        await emit("error", {"code": getattr(exc, "code", "AGENT_REJECTED"), "error": str(exc)})
+        await emit("error", {"code": getattr(exc, "code", "AGENT_REJECTED"), "error_code": getattr(exc, "code", "AGENT_REJECTED"), "error": str(exc)})
     except Exception:
         logger.exception("DF Agent run failed")
-        await emit("error", {"code": "AGENT_FAILED", "error": t("webui.routes.assistant_agent.agent_run_failed") if language.startswith("zh") else "DF Agent failed. Please try again."})
+        await emit("error", {"code": "AGENT_FAILED", "error_code": "AGENT_FAILED", "error": t("webui.routes.assistant_agent.agent_run_failed") if language.startswith("zh") else "DF Agent failed. Please try again."})
     return response
 
 
@@ -90,7 +90,7 @@ async def api_agent_confirm(request):
         if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest) or not isinstance(body.get("approved"), bool):
             raise ValueError("Invalid confirmation")
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_agent_request"}, status=400)
 
     response = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache",
         "X-Accel-Buffering": "no"})
@@ -107,15 +107,16 @@ async def api_agent_confirm(request):
         await response.write(f"event: confirm_result\ndata: {json.dumps(result, ensure_ascii=False)}\n\n".encode())
         await response.write(b"event: done\ndata: complete\n\n")
     except PermissionError as exc:
-        await emit("error", {"code": "AGENT_REJECTED", "error": str(exc)})
+        await emit("error", {"code": "AGENT_REJECTED", "error_code": "AGENT_REJECTED", "error": str(exc)})
     except (ValueError, TypeError) as exc:
-        await emit("error", {"code": "AGENT_REJECTED", "error": str(exc)})
+        await emit("error", {"code": "AGENT_REJECTED", "error_code": "AGENT_REJECTED", "error": str(exc)})
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         raise
     except Exception:
         logger.exception("DF Agent confirmed operation failed")
         await emit("error", {"code": "AGENT_FAILED",
-            "error": "执行已中断，请检查状态后重试。"})
+            "error_code": "AGENT_FAILED",
+            "error": t("webui.routes.assistant_agent.agent_run_interrupted")})
     return response
 
 
@@ -126,9 +127,9 @@ async def api_agent_review(request):
         return web.json_response(await _get_api(request).assistant_agent_review(owner, _id(body.get("session_id")),
             _id(body.get("draft_id")), body.get("draft")))
     except PermissionError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=403)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "agent_forbidden"}, status=403)
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_agent_request"}, status=400)
 
 
 async def api_agent_resume(request):
@@ -140,7 +141,7 @@ async def api_agent_resume(request):
         if not isinstance(digest, str) or not re.fullmatch(r'sha256:[a-f0-9]{64}', digest):
             raise ValueError('Invalid execution digest')
     except (ValueError, TypeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'invalid_agent_request'}, status=400)
 
     response = web.StreamResponse(headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache",
         "X-Accel-Buffering": "no"})
@@ -156,15 +157,16 @@ async def api_agent_resume(request):
         await response.write(f"event: confirm_result\ndata: {json.dumps(result, ensure_ascii=False)}\n\n".encode())
         await response.write(b"event: done\ndata: complete\n\n")
     except PermissionError as exc:
-        await emit("error", {"code": "AGENT_REJECTED", "error": str(exc)})
+        await emit("error", {"code": "AGENT_REJECTED", "error_code": "AGENT_REJECTED", "error": str(exc)})
     except (ValueError, TypeError) as exc:
-        await emit("error", {"code": "AGENT_REJECTED", "error": str(exc)})
+        await emit("error", {"code": "AGENT_REJECTED", "error_code": "AGENT_REJECTED", "error": str(exc)})
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         raise
     except Exception:
         logger.exception("DF Agent resume failed")
         await emit("error", {"code": "AGENT_FAILED",
-            "error": "执行已中断，请检查状态后重试。"})
+            "error_code": "AGENT_FAILED",
+            "error": t("webui.routes.assistant_agent.agent_run_interrupted")})
     return response
 
 
@@ -173,9 +175,9 @@ async def api_agent_session(request):
     try:
         return web.json_response(_get_api(request).assistant_agent_session(owner, _id(request.match_info["session_id"])))
     except PermissionError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=403)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "agent_forbidden"}, status=403)
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "agent_session_not_found"}, status=404)
 
 
 async def api_agent_plan(request):
@@ -185,9 +187,9 @@ async def api_agent_plan(request):
         sid = _id(body.get('session_id', ''), optional=True)
         return web.json_response(await _get_api(request).assistant_agent_plan(owner, body.get('tool'), body.get('arguments'), sid))
     except PermissionError as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=403)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'agent_forbidden'}, status=403)
     except (ValueError, TypeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'invalid_agent_request'}, status=400)
 
 
 async def api_agent_content_operations(request):
@@ -203,7 +205,7 @@ async def api_agent_capabilities(request):
             int(request.query.get('offset', '0')),
             game_key=request.query.get('game_key', '')))
     except (ValueError, TypeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'invalid_agent_request'}, status=400)
 
 
 _ATTACHMENT_EXTENSIONS = {'.txt', '.md', '.markdown', '.json', '.csv', '.log'}
@@ -246,9 +248,9 @@ async def api_agent_attachments(request):
         result = _get_api(request).assistant_agent_attach(
             owner, sid, name, bytes(payload).decode('utf-8', errors='replace'))
     except (ValueError, TypeError, UnicodeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'invalid_agent_request'}, status=400)
     except PermissionError as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=403)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'agent_forbidden'}, status=403)
     return web.json_response(result)
 
 
@@ -260,9 +262,9 @@ async def api_agent_authorization(request):
         return web.json_response(_get_api(request).assistant_agent_authorize(owner, sid,
             body.get('mode'), body.get('scope', {}), body.get('domains', []), body.get('max_steps', 32)))
     except PermissionError as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=403)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'agent_forbidden'}, status=403)
     except (ValueError, TypeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'invalid_agent_request'}, status=400)
 
 
 async def api_agent_cancel(request):
@@ -271,9 +273,9 @@ async def api_agent_cancel(request):
         body = _body(await request.json(), ('session_id',))
         return web.json_response(_get_api(request).assistant_agent_cancel(owner, _id(body.get('session_id'))))
     except PermissionError as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=403)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'agent_forbidden'}, status=403)
     except (ValueError, TypeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'invalid_agent_request'}, status=400)
 
 
 def register_agent(app):

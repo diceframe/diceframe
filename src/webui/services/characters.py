@@ -888,7 +888,7 @@ async def _update_character_authority(
             return field_requires_gm_failure(denied)
     if "skills" in updates:
         if not isinstance(updates["skills"], list):
-            return {"ok": False, "error": "Skills must be a list"}
+            return error_payload("webui.services.characters.skills_must_be_list")
         old_skills = inst.get_character_sheet(user_id).get("skills", [])
         accepted = set()
         for row in updates["skills"]:
@@ -898,11 +898,11 @@ async def _update_character_authority(
             matches = [s for s in old_skills if isinstance(s, dict) and s.get('id') == sid]
             if (not isinstance(sid, str) or len(matches) != 1 or sid in accepted
                     or matches[0].get('name') != row.get('name')):
-                return {"ok": False, "error": "Skill identity changed or is ambiguous; reload the character and retry"}
+                return error_payload("webui.services.characters.skill_identity_ambiguous")
             accepted.add(sid)
         pending = {mark['skill_id'] for mark in skill_growth.view(inst)['pending'] if mark['actor_uid'] == user_id}
         if not pending.issubset(accepted):
-            return {"ok": False, "error": "A marked skill cannot be removed or renamed before settlement"}
+            return error_payload("webui.services.characters.settled_skill_locked")
     character_name = str(updates.pop("character_name", "")).strip()
     if character_name:
         inst.set_player_name(user_id, character_name)
@@ -912,14 +912,18 @@ async def _update_character_authority(
     rule = dependencies.rules.load_rule_for_game(inst)
     damage_dice_error = _validate_damage_dice(updates.get("equipment"))
     if damage_dice_error:
-        return {"ok": False, "error": damage_dice_error}
+        return {
+            "ok": False,
+            "error": damage_dice_error,
+            "error_code": "invalid_damage_dice",
+        }
     if "portrait" in updates:
         try:
             portrait = _validated_portrait(
                 dependencies.assets, updates.pop("portrait"),
             )
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "invalid_portrait"}
         if portrait is None:
             cs.pop("portrait", None)
         else:
@@ -945,7 +949,7 @@ async def _update_character_authority(
                 if standing_expressions_present else None
             )
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "invalid_portrait_expression"}
         if standing_portrait_present:
             updates.pop("standing_portrait")
             if standing is None:
@@ -962,7 +966,7 @@ async def _update_character_authority(
         try:
             voice = _validated_voice_profile(updates.pop("voice_profile"))
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "invalid_voice_profile"}
         if voice is None:
             cs.pop("voice_profile", None)
         else:
@@ -1241,7 +1245,7 @@ async def _update_npc_portrait_authority(
     try:
         normalized = _validated_portrait(dependencies.assets, portrait)
     except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "error_code": "invalid_portrait"}
     if normalized is None:
         npc.pop("portrait", None)
     else:
@@ -1293,7 +1297,7 @@ async def update_npc_standing_portrait(
                 if expressions_present else None
             )
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "invalid_portrait_expression"}
         if portrait_present:
             if normalized is None:
                 npc.pop("standing_portrait", None)
@@ -1335,7 +1339,7 @@ async def update_npc_voice(
         try:
             normalized = _validated_voice_profile(voice_profile)
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "invalid_voice_profile"}
         if normalized is None:
             npc.pop("voice_profile", None)
         else:
@@ -1835,7 +1839,11 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
         return error_payload("webui.services.characters.background_too_long", max_bio_chars=MAX_BIO_CHARS)
     damage_dice_error = _validate_damage_dice(character.get("equipment"))
     if damage_dice_error:
-        return {"ok": False, "error": damage_dice_error}
+        return {
+            "ok": False,
+            "error": damage_dice_error,
+            "error_code": "invalid_damage_dice",
+        }
     starter_equip, starter_inv = build_starter_items(rule, character.get("class") or default_class)
     cs = {
         "race": character.get("race", "人类"),
