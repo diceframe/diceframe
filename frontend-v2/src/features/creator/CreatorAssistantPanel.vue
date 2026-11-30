@@ -31,7 +31,7 @@ import { creatorApi, type CreatorProject } from '@/api/creator'
 import SubmissionWizard from './SubmissionWizard.vue'
 
 // `expanded`: the window is maximized; `wide`: the window is wide enough for the side-by-side layout.
-const props = withDefaults(defineProps<{ expanded?: boolean; wide?: boolean; reviewRequest?: number; projectId?: string; projectName?: string; projectRevision?: number; projectKind?: string; initialPrompt?: string }>(), { expanded: false, wide: false, reviewRequest: 0 })
+const props = withDefaults(defineProps<{ expanded?: boolean; wide?: boolean; reviewRequest?: number; projectId?: string; projectName?: string; projectRevision?: number; projectKind?: string; initialPrompt?: string; showProjectActions?: boolean }>(), { expanded: false, wide: false, reviewRequest: 0, showProjectActions: true })
 const emit = defineEmits<{ close: []; toggleExpanded: []; 'files-changed': [paths: string[]]; task: [task: AgentTask | null] }>()
 const { t, locale } = useLocale()
 const _projectScope = computed(() => props.projectId)
@@ -621,10 +621,10 @@ function toggleTaskWorkspace() {
       </div>
       <div class="assistant-head-actions">
       <!-- Creator-specific: Files + Publish buttons -->
-      <button v-if="props.projectId" type="button" :class="['creator-head-btn', { active: filesOpen }]" @click="filesOpen = !filesOpen">
+      <button v-if="props.projectId && props.showProjectActions" type="button" :class="['creator-head-btn', { active: filesOpen }]" @click="filesOpen = !filesOpen">
         {{ locale === 'zh-CN' ? '文件' : 'Files' }}
       </button>
-      <div v-if="props.projectId" class="creator-publish-wrap">
+      <div v-if="props.projectId && props.showProjectActions" class="creator-publish-wrap">
         <button type="button" :class="['creator-head-btn', { active: installState !== 'idle' }]" :disabled="installState === 'running'"
                 :title="installMessage" @click="runInstall">
           {{ installState === 'running' ? (locale === 'zh-CN' ? '安装中…' : 'Installing…')
@@ -638,7 +638,7 @@ function toggleTaskWorkspace() {
       </div>
       <!-- Publish popover teleported to body to escape backdrop-filter stacking context -->
       <Teleport to="body">
-        <template v-if="publishOpen">
+        <template v-if="publishOpen && props.showProjectActions">
           <div class="creator-publish-backdrop" @click.self="publishOpen = false" />
           <div class="creator-publish-popover" :style="publishPopoverStyle">
           <strong>{{ locale === 'zh-CN' ? '发布工程' : 'Publish project' }}</strong>

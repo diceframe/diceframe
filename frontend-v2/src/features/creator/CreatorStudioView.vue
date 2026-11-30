@@ -262,6 +262,9 @@ async function load() {
   try {
     const r = await creatorApi.read(projectId.value)
     project.value = r.project
+    // A manuscript project is a writing workspace first. Open the prose view
+    // immediately so the first screen shows the work, with the agent beside it.
+    viewMode.value = Object.keys(r.project.files || {}).some(path => path.startsWith('manuscript/')) ? 'edit' : 'chat'
     void loadCompile()
     const first = Object.keys(r.project.files).sort()[0] || ''
     selectedFile.value = first; selectedContent.value = first ? r.project.files[first] : ''
@@ -369,6 +372,7 @@ watch(projectId, load)
           :project-name="project.name"
           :project-revision="project.revision"
           :project-kind="projectKind"
+          :show-project-actions="false"
           :expanded="assistantExpanded"
           :wide="viewMode === 'edit' && filesOpen"
           @close="router.push({ name: 'creator' })"

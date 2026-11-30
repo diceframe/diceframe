@@ -207,4 +207,16 @@ describe('AgentAuthorizationPanel', () => {
     await wrapper.findAll('button').find(button => button.text() === 'Continue task')!.trigger('click')
     expect(onContinue).toHaveBeenCalledOnce()
   })
+
+  it('opens the authorization panel when a task needs owner attention', async () => {
+    const wrapper = mount(AgentAuthorizationPanel, {
+      props: {
+        locale: 'en',
+        context: { project_id: 'project-harbor' },
+        task: { status: 'approval_required', completed_steps: 1 },
+      },
+    })
+    expect(wrapper.get('.agent-authorization-toggle').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-testid="agent-authorization-project"]').text()).toContain('Open Creator project')
+  })
 })
