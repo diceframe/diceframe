@@ -27,11 +27,17 @@ const SCENE_DOCUMENT = {
 
 test('tactical board opens inside the play stage beside the story timeline', async ({ page }, info) => {
   const headers = { Authorization: `Bearer ${accessToken()}`, 'X-TRPG-Confirm': 'true' }
-  const created = await page.request.post(`/api/games/${encodeURIComponent(GAME_KEY)}/tactical-scenes`, {
-    headers,
-    data: { expected_revision: 0, scene: SCENE_DOCUMENT },
-  })
-  expect(created.ok()).toBe(true)
+  const base = `/api/games/${encodeURIComponent(GAME_KEY)}/tactical-scenes`
+  // desktop 与 mobile 共用同一份 e2e 数据：先查后建，避免 revision 冲突。
+  const list = await page.request.get(base, { headers })
+  const existing = (await list.json()) as { scenes?: { canonical_id: string }[]; revision?: number }
+  if (!(existing.scenes || []).some(scene => scene.canonical_id === SCENE_DOCUMENT.canonical_id)) {
+    const created = await page.request.post(base, {
+      headers,
+      data: { expected_revision: existing.revision ?? 0, scene: SCENE_DOCUMENT },
+    })
+    expect(created.ok()).toBe(true)
+  }
   await page.goto(`/#/play?game=${encodeURIComponent(GAME_KEY)}`)
   await expect(page.getByTestId('timeline')).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
   await page.getByTestId('play-scene-toggle').click()
@@ -45,9 +51,10 @@ test('tactical board opens inside the play stage beside the story timeline', asy
   const geometry = await page.evaluate(() => {
     const board = document.querySelector('.play-board-area')!.getBoundingClientRect()
     const story = document.querySelector('.play-story-column')!.getBoundingClientRect()
-    return { boardRight: board.right, storyLeft: story.left, storyWidth: story.width, overflow: document.documentElement.scrollWidth - innerWidth }
+    return { boardRight: board.right, boardBottom: board.bottom, storyLeft: story.left, storyTop: story.top, storyWidth: story.width, overflow: document.documentElement.scrollWidth - innerWidth }
   })
-  expect(geometry.storyLeft).toBeGreaterThanOrEqual(geometry.boardRight - 1)
+  if (info.project.name === 'desktop') expect(geometry.storyLeft).toBeGreaterThanOrEqual(geometry.boardRight - 1)
+  else expect(geometry.storyTop).toBeGreaterThanOrEqual(geometry.boardBottom - 1)
   expect(geometry.storyWidth).toBeGreaterThan(150)
   expect(geometry.overflow).toBeLessThanOrEqual(1)
   await page.screenshot({ path: info.outputPath('board-in-stage.png') })
