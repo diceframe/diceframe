@@ -110,9 +110,8 @@ def test_advancement_requires_subclass_and_ability_score_choices() -> None:
         level_two, {"subclass_ref": "subclass:champion"}
     )
     assert level_three["features"]["subclass_ref"] == "subclass:champion"
-    assert {"improved_critical", "remarkable_athlete"}.issubset(
-        {item["id"] for item in level_three["features"]["class_feature_grants"]}
-    )
+    # ``class_feature_grants`` 曾是这份答案的持久化副本，零读者，已删除；
+    # 权威回答是 resolver 对职业表 + 等级 + 子职的重算。
     resolver = Dnd2024ClassFeatureResolver(runtime.load_bundle("en"))
     assert resolver.has_feature(
         level_three, "improved_critical", owner="subclass:champion",

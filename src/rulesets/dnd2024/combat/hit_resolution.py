@@ -11,6 +11,19 @@ from src.rulesets.dnd2024.features.resources import (
     USAGE_SCOPE_LONG_REST,
     feature_usage_count,
 )
+from .effect_items import (
+    ORDER_APPLICATION,
+    ORDER_HURL_THROUGH_HELL,
+    ORDER_RIDER,
+    EffectSource,
+    duration_of,
+    gate_of,
+    normalize_effect_item,
+    normalize_mastery_row,
+    normalize_rider_items,
+    render_effect,
+    render_effect_items,
+)
 from .action_adapter import (
     attack_damage_node,
     damage_dice_count,
@@ -987,20 +1000,17 @@ class CombatHitResolutionMixin:
                 damage["feature_id"] = feature_id
                 damage["source_actor_id"] = attacker_id
                 events.append(damage)
-        events.append({
-            "type": "condition.applied",
-            "target_id": str(target["actor_id"]),
-            "condition": str(self.features.feature_value(
-                character, feature_id, "condition", "incapacitated",
-            ) or "incapacitated"),
+        # 落什么由内容声明（`effect_items`，§7.3）。
+        events.extend(render_effect_items(
+            self.features.feature_effect_items(character, feature_id),
+            feature_id,
+            target_id=str(target["actor_id"]),
+            source_actor_id=attacker_id,
             # "until the end of your next turn" 里的 your 是邪术师：归属是
             # 施法者，不是被失能的目标自己。
-            "duration": "caster_next_turn_end",
-            "turns_remaining": 2,
-            "source_actor_id": attacker_id,
-            "feature_id": feature_id,
-            "banishment": "guided",
-        })
+            order=ORDER_HURL_THROUGH_HELL,
+            extra=(("banishment", "guided"),),
+        ))
         return events
 
     def _hit_tail_events(
@@ -1092,21 +1102,54 @@ class CombatHitResolutionMixin:
         riders = damage_event.get("statblock_riders")
         if not isinstance(riders, list) or not riders:
             return []
+        # S0-EFFECT1 P2a：唯一应用点。事件里的 `source_rider` 由生产方声明
+        # （见 `normalize_rider`），所以 `kind:"condition"+prone` 仍然写
+        # `"condition"`，与接入前逐字节相同。
+        pairs = normalize_rider_items(riders)
+        if not pairs:
+            return []
+        return self._apply_effect_items(
+            instance, combat, attacker_id, target, pairs, rng,
+            events=events, order=ORDER_RIDER,
+        )
+
+    def _apply_effect_items(
+        self, instance: Any, combat: dict[str, Any], attacker_id: str,
+        target: dict[str, Any], pairs: list[tuple[str, dict[str, Any]]],
+        rng: Any, *, events: list[dict[str, Any]], order: tuple[str, ...],
+    ) -> list[dict[str, Any]]:
+        """把效果项施加到一个目标上，按 item 列表的顺序。
+
+        应用点之一：先过 ``gate``（体型 / 豁免），再交给 ``render_effect``
+        渲染成既有事件。使用者：rider、武器精通、`save_action` 的结果行。
+        这里要自己掷豁免，是因为它们的 DC 在声明里；法术的豁免在
+        `spell_resolution` 已经掷过（还带着掩蔽、Careful Spell、Evasion 这些
+        改写），所以法术那一侧直接调 `render_effect`，不重复掷——两条入口、
+        同一个渲染器，判断"豁免结果是什么"仍然各归其位。
+
+        ``order`` 由调用方给：这个应用点统一的是"先过 gate 再渲染"，**不是**
+        "大家都按同一顺序写事件"。rider 的 `source_actor_id` 在 `duration`
+        之前，武器精通在之后——两者都是既有事件的形状，合并任何一个都是
+        改写存档。
+        """
+
         target_id = str(target["actor_id"])
         applied: list[dict[str, Any]] = []
-        for rider in riders:
-            if not isinstance(rider, dict):
+        for source, raw in pairs:
+            item = normalize_effect_item(raw)
+            if item is None:
                 continue
-            limit = str(rider.get("max_target_size") or "")
+            gate = gate_of(item)
+            limit = str(gate.get("size_at_most") or "")
             if limit and not size_at_most(str(target.get("size") or ""), limit):
                 applied.append({
                     "type": "dnd2024.rider.skipped", "target_id": target_id,
                     "source_actor_id": attacker_id,
-                    "kind": str(rider.get("kind") or ""),
+                    "kind": source,
                     "reason": "size_gate",
                 })
                 continue
-            save = rider.get("save")
+            save = gate.get("save")
             if isinstance(save, dict) and save.get("ability"):
                 check = self._saving_throw_check(
                     instance, combat, target, target_id,
@@ -1115,50 +1158,40 @@ class CombatHitResolutionMixin:
                 )
                 applied.append(check)
                 if check["success"]:
-                    # 失败才吃效果：成功就等于这条 rider 没有发生，不必再
-                    # 发一条空事件，`check.resolved` 已经把掷骰留在日志里。
                     continue
-            kind = str(rider.get("kind") or "")
-            if kind == "push":
-                direction = (
-                    1 if self._position(combat, target_id)
-                    >= self._position(combat, attacker_id) else -1
-                )
-                applied.append({
-                    "type": "dnd2024.position.changed", "actor_id": target_id,
-                    "feet": int(rider.get("distance") or 0),
-                    "away_from": attacker_id,
-                    "distance": direction * int(rider.get("distance") or 0),
-                    "forced": True,
-                    "source_rider": "push",
-                })
-                continue
-            condition = rider_condition(rider)
-            if not condition:
-                continue
-            meta: dict[str, Any] = {
-                "type": "condition.applied", "target_id": target_id,
-                "condition": condition,
-                "source_actor_id": attacker_id,
-                "source_rider": kind,
-                # 缺省按遭遇计时。没有"起身""挣脱"这两个动作时，一条没有
-                # 时限的击倒会跟着角色卡活到下一场战斗——那是数据泄漏，不是
-                # 规则。登记 GAP-38。
-                "duration": str(rider.get("duration") or "combat"),
-            }
-            if (
-                meta["duration"] == "target_turn_end"
-                and str((combat.get("economy") or {}).get("actor_id") or "") == target_id
-            ):
-                # 在目标自己的回合里给它"到其下个回合结束"：这一次回合结束
-                # 不是"下个"，所以要多撑一个回合边界。
-                meta["expires_after"] = 2
-            if kind == "grapple":
-                # 挣脱 DC 是擒抱的一部分事实，跟着条件走；挣脱本身是一个
-                # 技能检定动作（下一片的消费者），这里只把数字留下。
-                meta["escape_dc"] = int(rider.get("escape_dc") or 0)
-            applied.append(meta)
+            expires_after = self._expires_after(combat, item, target_id, attacker_id)
+            applied.extend(render_effect(
+                item,
+                source=EffectSource(source_rider=source, order=order),
+                target_id=target_id,
+                source_actor_id=attacker_id,
+                direction=self._push_direction(combat, target_id, attacker_id),
+                expires_after=expires_after,
+            ))
         return applied
+
+    def _push_direction(
+        self, combat: dict[str, Any], target_id: str, attacker_id: str,
+    ) -> int:
+        return 1 if self._position(combat, target_id) >= self._position(combat, attacker_id) else -1
+
+    @staticmethod
+    def _expires_after(
+        combat: dict[str, Any], item: dict[str, Any], target_id: str, attacker_id: str,
+    ) -> int | None:
+        """同回合内挂上的 ``*_turn_end`` 要多撑一轮。
+
+        挂在目标自己回合内：那一次"回合结束"就是本回合，不算数；
+        挂在攻击者自己回合内：``attacker_next_turn_end`` 的第一轮同理。
+        """
+
+        duration = duration_of(item, "")
+        actor_id = str((combat.get("economy") or {}).get("actor_id") or "")
+        if duration == "target_turn_end" and actor_id == target_id:
+            return 2
+        if duration == "attacker_next_turn_end" and actor_id == attacker_id:
+            return 2
+        return None
 
     def _submit_hit_damage(
         self, damage_event: dict[str, Any], *,
@@ -1241,66 +1274,22 @@ class CombatHitResolutionMixin:
         Called only after the hit is final, so a Shield or Uncanny Dodge that
         turned it into a miss never pushes anyone or rolls a save.  Conditions,
         pushes and save-or-condition all come through here for that reason.
+
+        每条精通先归一成 v2 项再交给唯一应用点：体型门槛与豁免都在那里，
+        所以"推不动太大的人"与"豁免成功就不倒"只有一处判断。
         """
 
         events: list[dict[str, Any]] = []
         for effect in mastery_effects:
-            if not isinstance(effect, dict):
+            pair = normalize_mastery_row(effect)
+            if pair is None:
                 continue
-            kind = str(effect.get("kind") or "condition")
-            if kind == "push":
-                limit = str(effect.get("size_at_most") or "")
-                if limit and not size_at_most(str(target.get("size") or ""), limit):
-                    continue
-                feet = int(effect.get("feet") or 0)
-                if feet <= 0:
-                    continue
-                # 方向不在这里算：事件只说"推多远、远离谁"。1D 与将来的 2D
-                # 都由位置权威（reducer）解释这一句，发射点不认识几何。
-                events.append({
-                    "type": "dnd2024.position.changed",
-                    "actor_id": target_id,
-                    "feet": feet,
-                    "away_from": attacker_id,
-                    # 过渡期双写：旧事件重放与既有消费者仍读这个有符号值。
-                    "distance": feet * (
-                        1 if self._position(combat, target_id)
-                        >= self._position(combat, attacker_id) else -1
-                    ),
-                    "forced": True,
-                    "source_rider": "push",
-                })
-                continue
-            if kind == "save_condition":
-                ability = str(effect.get("ability") or "con")
-                dc = int(effect.get("dc") or 0)
-                if dc <= 0:
-                    # DC 由命中方算好写进来；缺失说明声明有误，fail closed：
-                    # 不掷骰、也不施加条件，避免"必然失败"的豁免。
-                    continue
-                check = self._saving_throw_check(
-                    instance, combat, target, target_id, ability, dc,
-                    attacker_id, events, rng,
-                )
-                # `_saving_throw_check` 只把"传奇抗性"之类的补充追加到列表，
-                # 豁免本身是返回值：不 append 就只剩 apply、没有掷骰记录。
-                events.append(check)
-                if check["success"]:
-                    continue
-                events.append({
-                    "type": "condition.applied",
-                    "target_id": target_id,
-                    "condition": str(effect["condition"]),
-                    "duration": str(effect.get("duration") or "until_stand"),
-                    "source_actor_id": attacker_id,
-                })
-                continue
-            if not effect.get("condition"):
-                continue
-            events.append({
-                "type": "condition.applied", "target_id": target_id,
-                **effect,
-            })
+            events.extend(self._apply_effect_items(
+                instance, combat, attacker_id, target, [pair], rng,
+                # 精通的两个分支（save_condition / apply_condition）在接入前
+                # 都是 `duration` 在前，与 rider 相反。
+                events=events, order=ORDER_APPLICATION,
+            ))
         return events
 
     def _enemy_zero_hp_feature_events(

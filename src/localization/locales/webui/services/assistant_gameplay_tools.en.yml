@@ -1,0 +1,9 @@
+# src/webui/services/assistant_gameplay_tools.py 返回给请求方的提示。
+"en":
+  check_options_unavailable: "This character is not ready for checks yet: %{reason}"
+  checks_unavailable: "This ruleset does not support ability checks"
+  exactly_one_of_ability_or_skill: 'Give exactly one of "ability" or "skill"'
+  only_gm_can_request_check: "Only the game master can ask for a check"
+  targets_must_be_players: "Every target must be a player in this game"
+  unknown_ability: "%{ability} is not an ability here; ability must be one of %{choices}"
+  unknown_skill: "%{skill} is not a skill this character can be asked for; skill must be one of %{choices}"

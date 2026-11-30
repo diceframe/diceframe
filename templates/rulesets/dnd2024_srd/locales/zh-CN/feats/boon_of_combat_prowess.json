@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "feat",
+    "id": "boon_of_combat_prowess"
+  },
+  "fields": {
+    "name": "战斗英勇恩惠"
+  }
+}

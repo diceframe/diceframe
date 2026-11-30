@@ -35,14 +35,7 @@
   },
   "feat_choice": {
     "count": 1,
-    "allowed_refs": [
-      "feat:alert",
-      "feat:magic_initiate_cleric",
-      "feat:magic_initiate_druid",
-      "feat:magic_initiate_wizard",
-      "feat:savage_attacker",
-      "feat:skilled"
-    ]
+    "category": "origin"
   },
   "traits": [
     {

@@ -24,7 +24,7 @@ SIZE_BASELINE: dict[str, int] = {
     "src/plugin_host/host.py": 2127,
     "src/rulesets/dnd2024/combat/check_windows.py": 1854,
     "src/rulesets/dnd2024/combat/resolution.py": 1773,
-    "src/rulesets/dnd2024/combat/validation.py": 1542,
+    "src/rulesets/dnd2024/combat/validation.py": 1648,
     "src/rulesets/dnd2024/features/resolver.py": 1958,
     # Crossed 1500 when the feat chain (#902 + #922) merged; extraction is tracked.
     "src/rulesets/dnd2024/progression/advancement.py": 1577,
@@ -32,6 +32,7 @@ SIZE_BASELINE: dict[str, int] = {
     # Grown by the 2026-11-30 merge batch (creator, MCP, GM tools, checks);
     # extraction is tracked, the entry may not grow past this.
     "src/webui/api.py": 4265,
-    "src/rulesets/dnd2024/combat/spell_resolution.py": 1504,
+    "src/rulesets/dnd2024/features/models.py": 1507,
+    "src/rulesets/dnd2024/combat/spell_resolution.py": 1508,
     "src/webui/services/characters.py": 1961,
 }

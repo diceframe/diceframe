@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "feat",
+    "id": "two_weapon_fighting"
+  },
+  "fields": {
+    "name": "双武器战斗"
+  }
+}

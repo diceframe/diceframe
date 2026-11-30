@@ -15,6 +15,7 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 from src.rulesets.bundle import LoadedRulesetBundle
+from .declarations import find_effect_items
 from .grants import check_modifiers, fixed_sources, saving_throw_sources
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.progression.catalog import (
@@ -31,6 +32,7 @@ from .combat import (
 from .equipment import Dnd2024EquipmentCatalog
 from . import option_pool
 from .feat_capabilities import capability_labels, owned_capability_feats
+from .catalog import advancement_feat_entities
 from .feat_models import FeatDefinition, load_feat_definitions
 from .feat_parameters import (
     two_handed_melee_damage_die_minimum,
@@ -468,6 +470,20 @@ class Dnd2024ClassFeatureResolver:
         if definition is None:
             return default
         return self._value(definition, character, key, default)
+
+    def feature_effect_items(
+        self, character: Mapping[str, Any] | None, feature_id: str,
+        *, owner: str | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        """What this owned feature lands on a target, as v2 items.
+
+        Empty means the feature does not declare its effects (yet) — the caller
+        then keeps its own construction.  Unlike `feature_value`, this returns
+        the declaration as a whole: an effect is not a scalar, and splitting it
+        back into keys would rebuild the dialect this refactor removes.
+        """
+
+        return find_effect_items(self.features_for(character), feature_id, owner)
 
     def saving_throw_proficiency_all(
         self, character: Mapping[str, Any] | None,
@@ -1329,17 +1345,12 @@ class Dnd2024ClassFeatureResolver:
         """The advancement feat catalog's id -> category map, read once."""
 
         if self._feat_categories is None:
-            catalog = self.bundle.get("advancement_feat_catalog", "srd_advancement_feats")
-            feats = catalog.get("feats") if isinstance(catalog, Mapping) else None
-            self._feat_categories = (
-                {
-                    str(feat_id): str(feat.get("category") or "")
-                    for feat_id, feat in feats.items()
-                    if isinstance(feat, Mapping)
-                }
-                if isinstance(feats, Mapping)
-                else {}
-            )
+            self._feat_categories = {
+                feat_id: str(entity.get("category") or "")
+                for feat_id, entity in advancement_feat_entities(
+                    self.bundle,
+                ).items()
+            }
         return self._feat_categories
 
     def feature_views(
@@ -1751,7 +1762,7 @@ class Dnd2024ClassFeatureResolver:
         feat_refs = features.get("feat_refs") if isinstance(features, Mapping) else None
         if not isinstance(feat_refs, list) or not feat_refs:
             return 0
-        # 读已校验的声明，不读原始目录：直接摸 ``bundle.get("advancement_feat_catalog")``
+        # 读已校验的声明，不读原始目录：直接摸旧目录实体会绕过校验
         # 会绕开参数注册表，"值域写错"要到战斗里才表现为一个怪数字。
         definitions = self.feat_definitions
         total = 0

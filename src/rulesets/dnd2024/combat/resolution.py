@@ -46,6 +46,7 @@ from ..features.resources import (
     long_effect_active,
 )
 from ..character.derivation import proficiency_bonus
+from .effect_items import ORDER_PLAIN, EffectSource, render_effect
 from .primitives import (
     world_minutes,
     INITIATIVE_CHOICES,
@@ -1239,11 +1240,16 @@ class CombatResolutionMixin(
                 "type": "dnd2024.movement.granted", "actor_id": actor_id, "amount": speed,
             })
         else:
-            events.append({
-                "type": "condition.applied", "target_id": actor_id,
-                "condition": "dodging" if intent_type == "dodge" else "disengaged",
-                "duration": "actor_turn_start", "source_actor_id": actor_id,
-            })
+            # Dodge / Disengage 的机制结果：条件码是动作定义的一部分，不是
+            # 可配内容，所以 item 在这里构造——但事件仍由同一个渲染器拼。
+            events.extend(render_effect(
+                {"condition": {
+                    "code": "dodging" if intent_type == "dodge" else "disengaged",
+                 },
+                 "lifetime": {"duration": "actor_turn_start"}},
+                target_id=actor_id, source_actor_id=actor_id,
+                source=EffectSource(order=ORDER_PLAIN),
+            ))
         return events
 
     def _skill_abilities(self) -> dict[str, str]:

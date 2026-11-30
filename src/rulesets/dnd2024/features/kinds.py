@@ -100,14 +100,9 @@ def _validate_steady_aim(
 def _resolve_steady_aim(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
 ) -> list[dict[str, Any]]:
-    actor_id = context.actor_id
-    return [
-        {"type": "condition.applied", "target_id": actor_id,
-         "condition": "next_attack_advantage", "duration": "combat"},
-        {"type": "condition.applied", "target_id": actor_id,
-         "condition": "steady_aim_slow", "duration": "caster_turn_end",
-         "source_actor_id": actor_id},
-    ]
+    # 事件怎么拼归 combat：这层只声明"这个 kind 要什么"，不 import 它的形状
+    # ——features 依赖 combat 会成环，把环藏进函数内 import 只是让它看不见。
+    return context.operations._steady_aim_events(context.actor)
 
 
 def _resolve_end_long_effect(

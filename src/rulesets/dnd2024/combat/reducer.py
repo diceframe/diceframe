@@ -325,6 +325,10 @@ class CombatReducerMixin:
                             isinstance(value, dict) and (
                                 value.get("duration") in _TURN_SCOPED_DURATIONS
                                 or value.get("duration") == "combat"
+                                # `until_stand` 的结束条件是"站起来"，战斗结束
+                                # 后没有那个动作了：姿势不能带进下一场。它与
+                                # "按回合到期"不是一回事，所以不复用集合。
+                                or value.get("duration") == "until_stand"
                             )
                         )
                     )

@@ -37,6 +37,10 @@ class EffectOperations(Protocol):
         self, actor: dict[str, Any], feature_id: str, rng: Any,
     ) -> list[dict[str, Any]]: ...
 
+    def _steady_aim_events(
+        self, actor: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
     def _self_invisible_events(
         self, actor: dict[str, Any], feature_id: str,
     ) -> list[dict[str, Any]]: ...

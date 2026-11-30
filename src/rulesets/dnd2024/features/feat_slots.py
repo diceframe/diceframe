@@ -22,15 +22,32 @@ if TYPE_CHECKING:
 def advancement_feat_categories(bundle: LoadedRulesetBundle) -> dict[str, str]:
     """Every declared advancement feat's id and category, for cross-catalog checks."""
 
-    catalog = bundle.get("advancement_feat_catalog", "srd_advancement_feats")
-    feats = catalog.get("feats") if isinstance(catalog, Mapping) else None
-    if not isinstance(feats, Mapping):
-        return {}
+    from .catalog import FeatCatalogError, advancement_feat_entities
+    from .models import ClassFeatureError
+
+    try:
+        entities = advancement_feat_entities(bundle)
+    except FeatCatalogError as exc:
+        # 调用方（models 的目录校验、resolver）只认 ClassFeatureError；
+        # 让一个未声明的 category 直接漏出去，会被上层当成未预期异常。
+        raise ClassFeatureError(str(exc)) from exc
     return {
-        str(feat_id): str(feat.get("category") or "")
-        for feat_id, feat in feats.items()
-        if isinstance(feat, Mapping)
+        feat_id: str(entity.get("category") or "")
+        for feat_id, entity in entities.items()
     }
+
+
+def advancement_feat_vocabulary() -> set[str]:
+    """The categories an advancement slot may name, independent of the pool.
+
+    The pool can be empty in a trimmed bundle (a test fixture, a partial
+    content pack).  A legal ``general`` slot must not become illegal just
+    because no feat of that category happens to be loaded.
+    """
+
+    from .catalog import ADVANCEMENT_CATEGORIES
+
+    return set(ADVANCEMENT_CATEGORIES)
 
 
 def fill_advancement_feat_options(
@@ -92,4 +109,8 @@ def fill_advancement_feat_options(
     return result
 
 
-__all__ = ["advancement_feat_categories", "fill_advancement_feat_options"]
+__all__ = [
+    "advancement_feat_categories",
+    "advancement_feat_vocabulary",
+    "fill_advancement_feat_options",
+]

@@ -954,7 +954,11 @@ _CUNNING_STRIKE_EFFECT_KEYS: dict[str, frozenset[str]] = {
         "dice_cost", "save_ability", "condition", "duration", "repeat_save",
         "requires_item",
     }),
-    "trip": frozenset({"dice_cost", "save_ability", "condition", "max_target_size"}),
+    # Prone 的结束是"站起来"，所以 trip 也有时长，只是它的词是 `until_stand`
+    # 而不是时钟——不写会退化成"整场战斗"。
+    "trip": frozenset({
+        "dice_cost", "save_ability", "condition", "duration", "max_target_size",
+    }),
     "withdraw": frozenset({"dice_cost", "speed_divisor", "provokes_opportunity"}),
     "daze": frozenset({
         "dice_cost", "save_ability", "condition", "duration", "turn_choice_limit",
@@ -972,7 +976,9 @@ _CUNNING_STRIKE_DICE_COSTS: dict[str, int] = {
     "poison": 1, "trip": 1, "withdraw": 1,
     "daze": 2, "knock_out": 6, "obscure": 3,
 }
-_CUNNING_STRIKE_DURATIONS = frozenset({"target_turn_end", "one_minute"})
+_CUNNING_STRIKE_DURATIONS = frozenset({
+    "target_turn_end", "one_minute", "until_stand",
+})
 _CUNNING_STRIKE_TURN_CHOICES = frozenset({"move", "action", "bonus_action"})
 
 

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "feat",
+    "id": "defense"
+  },
+  "fields": {
+    "name": "防御"
+  }
+}
