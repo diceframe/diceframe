@@ -58,5 +58,103 @@
     "credit",
     "dollars",
     "dollar"
+  ],
+  "combat_intent": [
+    "\\battack(?:s|ed|ing)?\\b",
+    "\\bfight(?:s|ing)?\\b",
+    "\\bshoot(?:s|ing)?\\b",
+    "\\bstrike\\b",
+    "\\bslash\\b",
+    "\\bstab(?:s|bed|bing)?\\b",
+    "\\bkick(?:s|ed|ing)?\\b",
+    "\\bpunch(?:es|ed|ing)?\\b",
+    "\\bcast(?:s|ing)?\\b",
+    "\\bspell\\b",
+    "\\bblock(?:s|ed|ing)?\\b",
+    "\\bdefend(?:s|ed|ing)?\\b",
+    "\\bdodge(?:s|d|ing)?\\b",
+    "\\bparry\\b",
+    "\\bcharge at\\b",
+    "\\bambush\\b"
+  ],
+  "combat_attack": [
+    "\\battack(?:s|ed|ing)?\\b",
+    "\\bslash(?:es|ed|ing)?\\b",
+    "\\bstab(?:s|bed|bing)?\\b",
+    "\\bshoot(?:s|ing)?\\b",
+    "\\bfire at\\b",
+    "\\bkick(?:s|ed|ing)?\\b",
+    "\\bpunch(?:es|ed|ing)?\\b",
+    "\\bsmash(?:es|ed|ing)?\\b",
+    "\\bkill\\b",
+    "\\bslay\\b",
+    "\\bcharge at\\b",
+    "\\bbite\\b"
+  ],
+  "attack_word": [
+    "\\battack(?:s|ed|ing)?\\b",
+    "\\bshoot(?:s|ing)?\\b",
+    "\\bstrike\\b",
+    "\\bslash\\b",
+    "\\bstab(?:s|bed|bing)?\\b",
+    "\\bkick(?:s|ed|ing)?\\b",
+    "\\bfire at\\b"
+  ],
+  "combat_word": [
+    "\\battack(?:ing)?\\b",
+    "\\bfight(?:ing)?\\b",
+    "\\bshoot(?:ing)?\\b",
+    "\\bengag(?:e|ing)\\b",
+    "\\bopen fire\\b",
+    "\\bstrike\\b",
+    "\\bslash(?:es|ing)?\\b",
+    "\\bstab(?:s|bing)?\\b",
+    "\\bkick(?:s|ed|ing)?\\b"
+  ],
+  "negated_combat": [
+    "\\b(?:do\\s+not|don't|will\\s+not|won't|avoid|without|refuse\\s+to|stop)\\s+(?:unnecessary\\s+|randomly\\s+|actively\\s+)?(?:attack(?:ing)?|fight(?:ing)?|shoot(?:ing)?|engag(?:e|ing)|open\\s+fire)\\b"
+  ],
+  "puzzle_action": [
+    "\\bpuzzle\\b",
+    "\\brätsel\\b",
+    "\\bexamine\\b",
+    "\\binspect\\b",
+    "\\binvestigate\\b",
+    "\\bsearch\\b",
+    "\\bdecipher\\b",
+    "\\bdecode\\b",
+    "\\bunlock\\b",
+    "\\bpick the lock\\b",
+    "\\bdisarm\\b",
+    "\\bidentify\\b",
+    "\\bappraise\\b",
+    "\\bperceive\\b",
+    "\\btrack(?:s|ed|ing)?\\b",
+    "\\bobserve\\b",
+    "\\bexplore\\b",
+    "\\blook for\\b"
+  ],
+  "decision_marker": [
+    "\\bwhether\\b",
+    "\\bchoose\\b",
+    "\\bchoice\\b",
+    "\\bdecide\\b",
+    "\\beither\\b"
+  ],
+  "advantage_declaration": [
+    "\\badvantage\\b",
+    "\\bfavou?rable\\b"
+  ],
+  "disadvantage_declaration": [
+    "\\bdisadvantage\\b",
+    "\\bunfavou?rable\\b"
+  ],
+  "bonus_die_declaration": [
+    "\\bbonus d(?:ie|ice)\\b",
+    "\\bbonus die\\b"
+  ],
+  "penalty_die_declaration": [
+    "\\bpenalty d(?:ie|ice)\\b",
+    "\\bpenalty die\\b"
   ]
 }

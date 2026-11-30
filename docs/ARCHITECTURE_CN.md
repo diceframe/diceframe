@@ -2542,6 +2542,38 @@ chunk2 = "nk>..."
 
 ---
 
+## 15.6 推理强度
+
+`src/llm/reasoning.py` 是推理强度（reasoning effort）契约的 owner：档位、按 API 格式的合法性，以及各格式的请求参数。
+
+每个聊天路由一个配置键，随「模型配置」保存，保存后重建模型运行时：
+
+```text
+llm_provider_ref        → model_reasoning_effort
+fallback1_provider_ref  → fallback1_reasoning_effort
+fallback2_provider_ref  → fallback2_reasoning_effort
+check_provider_ref      → check_model_reasoning_effort
+```
+
+档位是**显式用户设置**，随该路由的所有请求原样发送（叙事、流式、工具调用）；端点拒绝即报错。不做模型名启发式，也不协商撤掉。未设置时各路径保持既有默认，只有这些自动默认值会由 `OpenAIChatTransport` 协商：
+
+| 请求路径 | 未设置 | 显式档位 |
+| --- | --- | --- |
+| OpenAI Chat · 叙事 / 流式 | 不发送（官方 DeepSeek 端点：`thinking.type = disabled`） | `reasoning_effort` |
+| OpenAI Chat · 工具调用 | `reasoning_effort = none`（官方 DeepSeek 端点：`thinking.type = disabled`） | `reasoning_effort` |
+| OpenAI Responses | `reasoning.effort = medium` | `reasoning.effort` |
+| Anthropic Messages | 不发送 | `output_config.effort`，不改 `thinking` |
+
+- OpenAI 格式接受 `none / minimal / low / medium / high / xhigh / max`；Anthropic 原生格式只有 `low … max`，保存时明确拒绝 `none / minimal`。
+- 预设之外的值是服务商自定义标识：匹配 `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` 即原样透传，由端点判定。`off` 是保留字，未设置以空值表达。
+- Anthropic 的 effort 独立于 `thinking` 生效，客户端不发送 `thinking`：部分模型拒绝 `disabled` 或 `adaptive`。
+- 磁盘上的非法档位在加载时降为未设置并告警；配置 API 对非法值明确报错。
+- `anthropic-version` 保持 `2023-06-01`：`2026-10-21` 起任何携带 `temperature` / `top_p` / `top_k` 的请求都会被拒绝，改用该版本头属于独立的契约变更。
+
+AI 玩家席位（`src/webui/services/ai_seats.py`）和连接测试自行构造请求，不在这些键的作用范围内。
+
+---
+
 # 16. LLM 返回后的 Stale Fence
 
 调用 LLM 是长耗时操作。
@@ -6505,7 +6537,7 @@ Agent 每次模型输出使用独立 `assistant_agent_max_tokens`（默认 4096�
 
 `assistant_authoring.py`、`assistant_gameplay_tools.py`、`assistant_world_tools.py`、`assistant_settings_tools.py` 和独立内容库/插件适配器接入所属服务。资料册可见性按实际 audience policy 处理：visibility-only 写入只提交实际行的 `visible_to` patch；普通 `write_lorebook_entries` 的 prepared payload 含待写正文并执行正常内容写入，拆分不能绕过审批。`set_lorebooks_visibility(book_ids, audience, ...)` 先从 live catalog 解析显式 1..128 个 canonical book IDs，每册最多 1000 条目；scope 绑定 owner 解析的每册 book target，`game_key` 只验证 live 角色，不构成 book 授权。低风险 GM 收窄可由覆盖目标的 task 执行，扩展到 public 或新增角色 audience 时由一个封存多册计划统一审批。计划签名绑定不可变 payload、assessment、版本和 contract digest，4 MiB 上限只作用于 `prepared.payload`；逐册报告 success/failure/unconfirmed/not-executed 并提供 `unconfirmed_count`，使用隐藏 `visibility_plan_book` 记录幂等协调 parent receipt，真正可撤销的子记录仍是 `kind=write_entries` 加 `visibility_only` marker。册间可取消但没有跨册事务。`POST /api/assistant/agent/resume` 是 owner 对原封存剩余目标的显式确认，复核 plan/contract/TTL 和每个未完成目标；原 automatic 执行还逐册重新检查 live task grant，不依赖已撤销 grant，并跳过已提交回执；重复确认返回存储响应且不重试部分写入，未知突变仍为 `recovery_required`。prepared visibility payload 不含授权正文，private-marker 只做 validation warning；恢复仅对 visibility-only 记录忽略派生 revision/time 字段。前端无目标 ID 时仍要求明确选择“全部”。世界事实走 World Runtime operations；休整、恢复、剧情、冒险及规则行动保留各自版本、身份与服务器骰权威。后续功能注册动作后可被发现，未注册功能仍需适配；完整契约见 [ADR-0011](adr/0011-application-actions-and-agent-delegation.md)。
 
-规则集自有的工具（首个是 D&D 2024 的 `set_cover` 掩护裁定）由 `assistant_ruleset_tools.py` 接入，同属一个 `ruleset-<runtime>` domain。它们的可见性取决于会话当前所看的对局：`_visible_ruleset_domains()` 要求 owner 是该对局的 GM 或玩家，并解析出该对局的 runtime，否则只剩全局能力；没有 game_key、未知对局或解析失败一律返回空集，而不是全部可见。初始目录、`search_capabilities`、`describe_capability`、HTTP capabilities 以及初始 payload 的域列表都按同一作用域过滤（过滤早于统计与分页），调用层再校一次，不可见与不存在返回同一个错误。规则域与其它域一样必须显式授予，“空列表 = 不限域”的既有含义不变。规则层适配器只把参数翻成结构化意图，经 `submit_ruleset_intent` 走与桌面相同的权威路径，GM 身份与机制仍由规则集校验。运行时登记目前在 composition root 显式列出，动作名全局唯一。见 [ADR-0011](adr/0011-application-actions-and-agent-delegation.md)。
+规则集自有的工具（D&D 2024 的 `set_cover` 掩护裁定与 `set_condition` 状态裁定）由 `assistant_ruleset_tools.py` 接入，同属一个 `ruleset-<runtime>` domain。它们的可见性取决于会话当前所看的对局：`_visible_ruleset_domains()` 要求 owner 是该对局的 GM 或玩家，并解析出该对局的 runtime，否则只剩全局能力；没有 game_key、未知对局或解析失败一律返回空集，而不是全部可见。初始目录、`search_capabilities`、`describe_capability`、HTTP capabilities 以及初始 payload 的域列表都按同一作用域过滤（过滤早于统计与分页），调用层再校一次，不可见与不存在返回同一个错误。规则域与其它域一样必须显式授予，“空列表 = 不限域”的既有含义不变。规则层适配器只把参数翻成结构化意图，经 `submit_ruleset_intent` 走与桌面相同的权威路径，GM 身份与机制仍由规则集校验。运行时登记、以及每个 runtime 提供哪些工具，目前在 composition root 显式列出（`_agent_ruleset_runtime_ids()` / `_ruleset_tool_builders()`），动作名全局唯一。见 [ADR-0011](adr/0011-application-actions-and-agent-delegation.md)。
 
 创作工坊 Agent 用 `creator_project_inspect` 获取无正文的分页文件目录；旧 `creator_project_read` 是首屏目录别名，不再提供全量源文件。`creator_project_read_file` 按 owner、工程、revision、路径及 Unicode 字符偏移读取精确片段；分页绑定 revision，变更后重新定位，不从缓存读取旧正文。历史压缩保留完整片段或明确省略正文的可重取引用；连续三次重复读取无新目录页、文件片段或版本时暂停。Agent 不应把截断内容当成完整替换文件，本轮仅部分读取的现有文件不能据此提交整文件替换。人工编辑 API、写入审批、`expected_revision` 与回执契约不变。
 

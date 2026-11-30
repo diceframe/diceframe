@@ -3,5 +3,18 @@
   "unbacked_purchase_notice": "The item was not granted because its payment is not confirmed yet.",
   "unpriced_purchase_notice": "No purchase order was created: the price needs an explicit, settleable currency. No payment was charged and no item was granted.",
   "pending_decision_notice": "Settlement pending: dependent results are not effective yet.",
-  "economy_repair_prompt": "Economy repair pass. Re-scan only the supplied player actions and recent GM narration for explicit purchase intents. Return one dice_checks tool call with checks=[] and economy_actions containing only purchases clearly requested by a player. If a price and currency were explicitly stated, report them exactly; if the purchase is clear but the price is absent or the currency cannot be represented, emit an unpriced intent with price_source=none and omit amount/unit. Never infer a price, quantity, unit, budget, or target. If there is no clear purchase, return an empty economy_actions array."
+  "economy_repair_prompt": "Economy repair pass. Re-scan only the supplied player actions and recent GM narration for explicit purchase intents. Return one dice_checks tool call with checks=[] and economy_actions containing only purchases clearly requested by a player. If a price and currency were explicitly stated, report them exactly; if the purchase is clear but the price is absent or the currency cannot be represented, emit an unpriced intent with price_source=none and omit amount/unit. Never infer a price, quantity, unit, budget, or target. If there is no clear purchase, return an empty economy_actions array.",
+  "check_label": "{subject} Check",
+  "advantage_coc_cancelled": "Bonus and penalty dice cancel each other out.",
+  "advantage_coc_bonus": "Bonus die: shared ones digit, the extra tens die keeps the lower total.",
+  "advantage_coc_penalty": "Penalty die: shared ones digit, the extra tens die keeps the higher total.",
+  "advantage_d20_cancelled": "Advantage and disadvantage cancel each other out.",
+  "advantage_d20_advantage": "Advantage: 2d20, keep the higher.",
+  "advantage_d20_disadvantage": "Disadvantage: 2d20, keep the lower.",
+  "duplicate_channel_note": "The situational adjustment contained a duplicated or unsupported entry; only one channel was applied.",
+  "modifier_proficiency": "proficiency bonus {value}",
+  "modifier_skill": "skill {skill} {value} → bonus {bonus}",
+  "modifier_attribute": "attribute {value}",
+  "modifier_situational": "situational {value}",
+  "modifier_separator": "; "
 }

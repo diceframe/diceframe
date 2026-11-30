@@ -2599,6 +2599,38 @@ Filtering is therefore stateful. An unclosed think block must not be flushed to 
 
 ---
 
+## 15.6 Reasoning Effort
+
+`src/llm/reasoning.py` owns the reasoning-effort contract: the levels, their validity per API format and the request parameters of each format.
+
+Each chat route has one config key, saved with Model Routing; saving one rebuilds the model runtime:
+
+```text
+llm_provider_ref        → model_reasoning_effort
+fallback1_provider_ref  → fallback1_reasoning_effort
+fallback2_provider_ref  → fallback2_reasoning_effort
+check_provider_ref      → check_model_reasoning_effort
+```
+
+A level is an **explicit user setting**. It is sent as-is with every request on its route (narration, streaming, tool calls), and a rejecting endpoint surfaces as an error. No model-name heuristics are involved and nothing negotiates it away. Unset, each path keeps its pre-existing default, and only those automatic defaults are negotiated by `OpenAIChatTransport`:
+
+| Request path | Unset | Configured level |
+| --- | --- | --- |
+| OpenAI Chat · narration / streaming | nothing (official DeepSeek endpoint: `thinking.type = disabled`) | `reasoning_effort` |
+| OpenAI Chat · tool calls | `reasoning_effort = none` (official DeepSeek endpoint: `thinking.type = disabled`) | `reasoning_effort` |
+| OpenAI Responses | `reasoning.effort = medium` | `reasoning.effort` |
+| Anthropic Messages | nothing | `output_config.effort`; `thinking` untouched |
+
+- The OpenAI format accepts `none / minimal / low / medium / high / xhigh / max`. The native Anthropic format only has `low … max`; `none / minimal` are rejected on save.
+- Any other value is a provider-specific identifier: it is passed through as-is when it matches `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, and the endpoint judges it. `off` is reserved; unset is an empty value.
+- Anthropic effort applies with or without `thinking`, and the client never sends `thinking`: some models reject `disabled` or `adaptive`.
+- An unusable level on disk loads as unset with a warning; the config API rejects unusable values explicitly.
+- `anthropic-version` stays `2023-06-01`: from `2026-10-21` any request carrying `temperature`, `top_p` or `top_k` is rejected, so moving to that header is a separate contract change.
+
+AI seats (`src/webui/services/ai_seats.py`) and the connection test build their own requests and are outside these keys.
+
+---
+
 # 16. Stale Fence After an LLM Response
 
 Calling an LLM is a long-running operation.
@@ -6601,7 +6633,7 @@ The launcher is a liquid-glass d20 familiar (`AssistantAvatar`): purely presenta
 
 Independent authoring, gameplay, world, settings, library and plugin adapters delegate to their owners. Lorebook visibility follows the actual audience policy: visibility-only writes submit actual-row `visible_to` patches, while ordinary `write_lorebook_entries` prepared payloads contain the entry bodies to be written and perform normal content writes. The single-entry setter and ordinary writer share the same policy, so splitting a change cannot bypass approval. `set_lorebooks_visibility(book_ids, audience, ...)` first resolves an explicit 1..128 canonical book ID list from the live catalog, bounded to 1000 entries per book. Scope binds the owner-resolved book target; `game_key` only validates live characters and does not authorize a book. Low-risk GM narrowing may run under a task covering the canonical targets; expansion to public or new characters uses one sealed multi-book approval. The signed plan binds immutable payload, assessment, version and contract digest; the 4 MiB limit applies only to `prepared.payload`. It reports success, failure, unconfirmed and not-executed books with `unconfirmed_count`, supports cancellation between books, and writes each book in its own transaction: hidden `visibility_plan_book` records idempotently coordinate the parent receipt, while the revocable child records remain `kind=write_entries` with the `visibility_only` marker, without a cross-book transaction. `POST /api/assistant/agent/resume` is the owner's explicit confirmation of the sealed plan's remaining targets; it rechecks plan/contract/TTL and every incomplete target, and automatic execution rechecks the live task grant per book rather than relying on a revoked grant, then skips committed receipts. Repeated confirmation returns the stored response and never retries partial writes. Only registered resumable executors reconcile owner receipts; unknown mutations remain `recovery_required`. Visibility-only prepared payloads contain no authorization body; private-marker scanning is validation only, and recovery ignores derived revision/time fields only for visibility-only records. The current-page scope still requires an explicit All selection when no ID is available. World facts use World Runtime operations. Rest, recovery, story, adventure and rules actions retain domain revisions, identities and server dice. New registered actions become discoverable; unregistered features still need adapters. See [ADR-0011](adr/0011-application-actions-and-agent-delegation.md).
 
-Ruleset-owned tools (the first is D&D 2024's `set_cover`, a cover ruling) are registered by `assistant_ruleset_tools.py` under one `ruleset-<runtime>` domain. Their visibility depends on the game the session is currently viewing: `_visible_ruleset_domains()` requires the owner to be that game's GM or a player and resolves the game's runtime, otherwise only global capabilities remain. A missing `game_key`, an unknown game or a failed resolution yields the empty set, never "everything visible". The initial catalog, `search_capabilities`, `describe_capability`, the HTTP capabilities endpoint and the domain list of the initial payload are filtered by the same scope (before counts and paging), and the call layer checks again; an invisible tool and a missing one return the same error. A ruleset domain must be granted explicitly like any other, and "an empty list means every domain" keeps its meaning. The ruleset adapter only turns arguments into a structured intent and submits it through `submit_ruleset_intent`, the same authoritative path the table uses, so GM identity and mechanics are still decided by the ruleset. Runtimes are currently listed explicitly at the composition root and action names are globally unique. See [ADR-0011](adr/0011-application-actions-and-agent-delegation.md).
+Ruleset-owned tools (D&D 2024's `set_cover`, a cover ruling, and `set_condition`, a condition ruling) are registered by `assistant_ruleset_tools.py` under one `ruleset-<runtime>` domain. Their visibility depends on the game the session is currently viewing: `_visible_ruleset_domains()` requires the owner to be that game's GM or a player and resolves the game's runtime, otherwise only global capabilities remain. A missing `game_key`, an unknown game or a failed resolution yields the empty set, never "everything visible". The initial catalog, `search_capabilities`, `describe_capability`, the HTTP capabilities endpoint and the domain list of the initial payload are filtered by the same scope (before counts and paging), and the call layer checks again; an invisible tool and a missing one return the same error. A ruleset domain must be granted explicitly like any other, and "an empty list means every domain" keeps its meaning. The ruleset adapter only turns arguments into a structured intent and submits it through `submit_ruleset_intent`, the same authoritative path the table uses, so GM identity and mechanics are still decided by the ruleset. Runtimes, and which tools each runtime offers, are currently listed explicitly at the composition root (`_agent_ruleset_runtime_ids()` / `_ruleset_tool_builders()`), and action names are globally unique. See [ADR-0011](adr/0011-application-actions-and-agent-delegation.md).
 
 Creator Studio Agent uses `creator_project_inspect` for a paginated file index without source text. The old `creator_project_read` tool is a first-page index alias, not a full snapshot. `creator_project_read_file` returns exact Unicode code-point ranges for an owned project, revision and path. Pagination is pinned to the revision; edits require a fresh locator, not a stale cache. History retains a range intact or explicitly omits its body while preserving a re-fetchable reference. Three consecutive redundant reads without a new page, range or revision pause the task. A range is not a replacement file; the Agent rejects whole-file replacements when the run read only part of that source. The manual editor API, approval boundary, `expected_revision` and receipts are unchanged.
 

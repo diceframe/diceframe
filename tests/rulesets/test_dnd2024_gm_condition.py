@@ -302,3 +302,22 @@ def test_a_condition_duration_must_be_a_marker_the_engine_can_honour():
     assert applied[0]["duration"] == "combat"
     stored = _actor_conditions(instance, "enemy:goblin-1")["poisoned"]
     assert stored["duration"] == "combat"
+
+
+def test_turn_end_applied_on_the_actors_own_turn_gets_one_more_boundary():
+    engine, instance = _combat()
+    actor = str((_state(instance)["combat"].get("economy") or {}).get("actor_id") or "")
+    assert actor == "player:gm"
+    events = _apply(engine, instance, _declare(
+        engine, instance, condition="stunned", target_id=actor, duration="target_turn_end"))
+    applied = [event for event in events if event.get("type") == "condition.applied"]
+    # 在目标自己的回合里挂"到其下个回合结束"：多撑一个回合边界（GAP-45）。
+    assert applied and applied[-1].get("expires_after") == 2
+
+
+def test_turn_end_applied_on_someone_elses_turn_keeps_one_boundary():
+    engine, instance = _combat()
+    events = _apply(engine, instance, _declare(
+        engine, instance, condition="stunned", duration="target_turn_end"))
+    applied = [event for event in events if event.get("type") == "condition.applied"]
+    assert applied and "expires_after" not in applied[-1]

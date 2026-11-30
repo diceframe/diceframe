@@ -111,7 +111,7 @@ Blindness/Deafness 原文是"1 分钟；目标每个回合结束时可以再掷�
    `turns_remaining: 10`，同时仍有 `save_repeat`；
 2. 推 10 个目标自己的回合（重复豁免全部失败）→ 条件消失，且**没有** `condition.removed`
    （到期是直接 `pop`，见 GAP-60）；
-3. `1_hour` / `10_minute` 解析成 600 / 100 轮（只是解析，不给它们写计数器，见 GAP-59）；
+3. `1_hour` / `10_minute` 解析成 600 / 100 轮（只是解析，不给它们写计数器，见 GAP-62）；
 4. 既有 `one_minute` 拼写与既有 `1_hour` 事件字面不变；
 5. 有专注的法术（`ray_of_enfeeblement`）不写 `turns_remaining`，`duration` 保持 `1_minute`。
 
@@ -136,7 +136,7 @@ Blindness/Deafness 原文是"1 分钟；目标每个回合结束时可以再掷�
 - **只给一分钟加了记账标记**：`1_hour` / `10_minute` 在 `TURNS_SCOPED_DURATION_MARKS` 里
   没有对应项，所以 `charm_person` 这类长条件不进按回合推进的分支。**独立审查指出这比
   "短战斗里正确"严重**：它们既不到期、`combat.ended` 也不清，会跨战斗永久留存。
-  已按实情重写 GAP-59。
+  已按实情重写 GAP-62。
 
 ## 8. 不做
 

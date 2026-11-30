@@ -67,5 +67,120 @@
     "goldstück",
     "goldstücke",
     "kreditpunkte"
+  ],
+  "combat_intent": [
+    "\\bangriff\\w*\\b",
+    "\\bangreifen\\b",
+    "\\bgreife\\s+an\\b",
+    "\\bgreift\\s+an\\b",
+    "\\bkämpfen\\b",
+    "\\bkämpfe\\b",
+    "\\bkampf\\b",
+    "\\bschlagen\\b",
+    "\\bschlage\\b",
+    "\\bschlägt\\b",
+    "\\bstechen\\b",
+    "\\bsticht\\b",
+    "\\bschießen\\b",
+    "\\bschieße\\b",
+    "\\bschießt\\b",
+    "\\bfeuern\\b",
+    "\\bfeuere\\b",
+    "\\btreten\\b",
+    "\\bboxen\\b",
+    "\\bzaubern\\b",
+    "\\bzauber\\b",
+    "\\bspruch\\b",
+    "\\bblocken\\b",
+    "\\bverteidigen\\b",
+    "\\bausweichen\\b",
+    "\\bparieren\\b"
+  ],
+  "combat_attack": [
+    "\\bangreifen\\b",
+    "\\bangriff\\b",
+    "\\bgreife\\s+an\\b",
+    "\\bgreift\\s+an\\b",
+    "\\bschlagen\\b",
+    "\\bschlage\\b",
+    "\\bschlägt\\b",
+    "\\bstechen\\b",
+    "\\bsticht\\b",
+    "\\berstechen\\b",
+    "\\bschießen\\b",
+    "\\bschieße\\b",
+    "\\bschießt\\b",
+    "\\bfeuern\\b",
+    "\\bfeuere\\b",
+    "\\btreten\\b",
+    "\\bboxen\\b",
+    "\\berschlagen\\b",
+    "\\btöten\\b",
+    "\\btöte\\b",
+    "\\berledigen\\b",
+    "\\bbeißen\\b",
+    "\\bhieb\\b"
+  ],
+  "attack_word": [],
+  "combat_word": [
+    "\\bangriff\\w*\\b",
+    "\\bangreifen\\b",
+    "\\bgreife\\s+an\\b",
+    "\\bgreift\\s+an\\b",
+    "\\bkampf\\b",
+    "\\bkämpfen\\b",
+    "\\bschießen\\b",
+    "\\bschieße\\b",
+    "\\bschießt\\b",
+    "\\bfeuern\\b",
+    "\\btöten\\b",
+    "\\bschlagen\\b",
+    "\\bschlage\\b",
+    "\\bschlägt\\b"
+  ],
+  "negated_combat": [
+    "\\b(?:niemand\\w*|nicht|kein(?:e|en|er|em)?|ohne)\\s+(?:\\w+\\s+)?(?:angreifen|angriff\\w*|kämpfen|kampf|schießen|schieße|schießt|feuern|töten)\\b",
+    "\\b(?:greif|schlag|schieß|kämpf)(?:e|en|t|st)?\\b[^.!?]{0,24}?\\bnicht\\b"
+  ],
+  "puzzle_action": [
+    "\\brätsel\\b",
+    "\\buntersuchen\\b",
+    "\\buntersuche\\b",
+    "\\bdurchsuchen\\b",
+    "\\berforschen\\b",
+    "\\bentschlüsseln\\b",
+    "\\bentziffern\\b",
+    "\\bknacken\\b",
+    "\\baufbrechen\\b",
+    "\\bidentifizieren\\b",
+    "\\bwahrnehmen\\b",
+    "\\bspüren\\b",
+    "\\bverfolgen\\b",
+    "\\bbeobachten\\b",
+    "\\bsuchen\\b",
+    "\\bsuche\\b",
+    "\\babsuchen\\b",
+    "\\bumsehen\\b"
+  ],
+  "decision_marker": [
+    "\\bwählen\\b",
+    "\\bwähle\\b",
+    "\\bentscheiden\\b",
+    "\\bentscheide\\b",
+    "\\bentweder\\b"
+  ],
+  "advantage_declaration": [
+    "\\bvorteil\\w*\\b"
+  ],
+  "disadvantage_declaration": [
+    "\\bnachteil\\w*\\b"
+  ],
+  "bonus_die_declaration": [
+    "\\bbonusw(?:ü|ue)rfel\\w*\\b",
+    "\\bbonus\\s+w(?:ü|ue)rfel\\b"
+  ],
+  "penalty_die_declaration": [
+    "\\bstrafw(?:ü|ue)rfel\\w*\\b",
+    "\\bmalusw(?:ü|ue)rfel\\w*\\b"
   ]
 }

@@ -29,8 +29,8 @@ from src.runtime_diagnostics import redact_runtime_log_text
 from src.webui.services.assistant_authorization import current_authorization, make_authorization, permits
 from src.webui.services.assistant_action_plans import prepare_action, signed_plan, stored_assessment
 from src.webui.services.assistant_creator_reads import (
-    CREATOR_GUIDANCE, INDEX_TOOLS, READ_TOOLS, CreatorReadProgress, creator_receipt_observation,
-    creator_write_observation,
+    CREATOR_GUIDANCE, INDEX_TOOLS, READ_TOOLS, REPEAT_HINT, STALL_AFTER_REPEATS, CreatorReadProgress,
+    creator_receipt_observation, creator_write_observation,
 )
 
 usage_logger = logging.getLogger('trpg.llm_usage')
@@ -857,8 +857,15 @@ class AgentRuntime:
                                         'observation_chars': len(json.dumps(observation, ensure_ascii=False))
                                             if isinstance(observation, dict) else len(observation),
                                     }))
-                        if isinstance(result, dict) and creator_progress.record(tool.name, result):
-                            raise CreatorReadStalled()
+                        if isinstance(result, dict):
+                            repeats = creator_progress.record(tool.name, result)
+                            if repeats >= STALL_AFTER_REPEATS:
+                                raise CreatorReadStalled()
+                            if repeats and isinstance(observation, dict):
+                                # Coach the model before the hard pause: a
+                                # repeated read is usually "I forgot I already
+                                # have this", not a reason to stop the task.
+                                observation = {**observation, 'read_hint': REPEAT_HINT}
                         if isinstance(result, dict) and isinstance(result.get("sources"), list):
                             sources = [source for source in result["sources"] if isinstance(source, dict)
                                        and isinstance(source.get("source"), str) and isinstance(source.get("heading"), str)]
@@ -947,13 +954,14 @@ class AgentRuntime:
                     session.data['task'].update(status='paused', pause_reason='repeated_creator_read')
                     await progress()
                     await emit('delta', {'delta': (
-                        '已暂停：我反复读到了同样的内容，没有新信息，为避免空转先停一下。'
-                        '直接告诉我接下来写什么（例如「再加两个 NPC」「把第二章改成三条支线」），'
-                        '我会只读需要的部分然后直接改。'
+                        '已暂停：这一轮里我重复读了同样的内容、没有获得新信息，所以先停住避免空转。'
+                        '你的写作要求我已经收到——直接回复「继续」，我就跳过重复读取、按你的大纲开始写；'
+                        '也可以顺便补充篇幅、章节划分或人物细节。'
                         if language.startswith('zh') else
-                        'Paused: I kept reading the same content with nothing new, so I stopped to avoid '
-                        'spinning. Just tell me what to write next (e.g. "add two NPCs", "split chapter 2 '
-                        'into three branches") and I will read only what I need, then edit.'
+                        'Paused: I re-read the same content repeatedly this run without learning anything new, '
+                        'so I stopped instead of spinning. I already have your writing request — reply '
+                        '"continue" and I will skip the re-reads and write from your outline, or add detail '
+                        '(length, chapter split, characters) first.'
                     )})
                     return
                 except AgentExecutionStopped as exc:
