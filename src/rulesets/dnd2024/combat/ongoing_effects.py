@@ -33,6 +33,7 @@ from .primitives import (
     SACRED_WEAPON_DURATION,
     SUPERIOR_DEFENSE_CONDITION,
     SUPERIOR_DEFENSE_DURATION,
+    WORLD_CLOCK_DURATIONS,
     CombatIntentError,
     duration_turns,
     stamp_expiry_tier,
@@ -43,6 +44,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from ..features.resolver import Dnd2024ClassFeatureResolver
+
+#: 已经有专属到期处理器的状态码，通用世界时钟扫描必须跳过它们。
+_OWN_EXPIRY_HANDLERS = WORLD_CLOCK_DURATIONS | {SUPERIOR_DEFENSE_CONDITION}
 
 
 def _duration_minutes(duration_code: str) -> int:
@@ -486,7 +490,10 @@ class CombatOngoingEffectsMixin:
             except CombatIntentError:
                 continue
             for code, meta in (view.get("conditions") or {}).items():
-                if not isinstance(meta, dict) or code == SUPERIOR_DEFENSE_CONDITION:
+                if not isinstance(meta, dict) or code in _OWN_EXPIRY_HANDLERS:
+                    # 有自己的到期处理器的状态不归这里管：两处都发移除事件，
+                    # 事件流里会出现两条 ``condition.removed``，而它们的原因
+                    # 串不同（``ten minutes passed`` vs ``duration expired``）。
                     continue
                 expires = meta.get("expires_at_minute")
                 if (
