@@ -95,7 +95,7 @@ def save_scene_image_upload(dependencies: SceneImageDependencies | None, file_da
     try:
         payload = _normalized_scene_image(raw)
     except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "error_code": "scene_image_failed"}
     reference = _store_payload(dependencies, payload) if dependencies is not None else {
         "kind": "upload", "asset_id": hashlib.sha256(payload).hexdigest(),
     }

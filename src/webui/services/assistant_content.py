@@ -84,7 +84,7 @@ def _validate_language(value: object) -> str:
 
 def _generated_failure(kind: str, error: object) -> dict[str, Any]:
     message = str(error or "text generation failed")
-    return {"ok": False, "kind": kind, "error": message}
+    return {"ok": False, "kind": kind, "error": message, "error_code": "assistant_content_invalid"}
 
 
 def _has_private_markers(text: str) -> bool:

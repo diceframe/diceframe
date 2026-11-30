@@ -30,7 +30,7 @@ async def handle(request: web.Request) -> web.Response:
         else:
             result = api.commit_content_text(body)
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_content_review_request"}, status=400)
     return web.json_response(result)
 
 

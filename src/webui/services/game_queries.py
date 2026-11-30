@@ -509,5 +509,5 @@ def game_health(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "game not found"}
+        return {"ok": False, "error": "game not found", "error_code": "game_not_found"}
     return health_payload(instance, include_resolved)

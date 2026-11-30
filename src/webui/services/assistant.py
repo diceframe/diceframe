@@ -356,5 +356,8 @@ async def chat_stream(
             "助手请求失败，请稍后重试。",
             "Anfrage an den Assistenten fehlgeschlagen. Bitte erneut versuchen.",
         )
-        payload = json.dumps({"code": "ASSISTANT_FAILED", "error": message}, ensure_ascii=False)
+        payload = json.dumps(
+            {"code": "ASSISTANT_FAILED", "error_code": "ASSISTANT_FAILED", "error": message},
+            ensure_ascii=False,
+        )
         await response.write(f"event: error\ndata: {payload}\n\n".encode())

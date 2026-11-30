@@ -285,7 +285,7 @@ def export_content_pack(
                     icon_uploads=map_icons,
                 )
             except ValueError as exc:
-                return {"ok": False, "error": str(exc)}
+                return {"ok": False, "error": str(exc), "error_code": "content_pack_export_failed"}
             if map_package and map_package.default_map:
                 template["default_map"] = map_package.default_map
         references = _scene_image_references(template, world_scene_image)
@@ -434,7 +434,7 @@ def export_content_pack(
     try:
         cover_relative = _package_cover(files, cover_data, cover_filename)
     except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "error_code": "content_pack_export_failed"}
     manifest = build_content_pack_manifest(
         plugin_id, name, version, description, has_world, has_rule, has_cards, has_portraits, has_scene_images,
         bool(map_package and map_package.has_definitions),

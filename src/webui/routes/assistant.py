@@ -49,7 +49,7 @@ async def api_assistant_chat(request: web.Request) -> web.StreamResponse:
         body = await request.json()
         messages, language = _validated_messages(body)
     except (ValueError, TypeError) as exc:
-        return web.json_response({"error": str(exc)}, status=400)
+        return web.json_response({"error": str(exc), "error_code": "invalid_assistant_request"}, status=400)
     response = web.StreamResponse(headers={
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache",

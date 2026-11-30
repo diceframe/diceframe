@@ -179,6 +179,7 @@ async def plugin_readme(dependencies: HubDependencies, plugin_id: str) -> dict[s
             "ok": True,
             "html": str(cached.get("html") or ""),
             "source": {
+                "error_code": "hub_readme_cached",
                 "hub": True,
                 "github": False,
                 "cached": True,
@@ -200,7 +201,15 @@ async def plugin_readme(dependencies: HubDependencies, plugin_id: str) -> dict[s
         "html": "",
         "markdown": "",
         "error": hub_error or t("webui.services.hub.readme_unavailable"),
-        "source": {"hub": False, "github": False, "cached": False, "stale": False, "error": hub_error},
+        "error_code": "hub_readme_unavailable",
+        "source": {
+            "hub": False,
+            "github": False,
+            "cached": False,
+            "stale": False,
+            "error": hub_error,
+            "error_code": "hub_readme_unavailable",
+        },
     }
 
 

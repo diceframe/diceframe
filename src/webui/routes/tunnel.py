@@ -26,7 +26,7 @@ async def api_tunnel_publish(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).publish_tunnel_url(plugin_id, str(body.get("url") or ""))
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_tunnel_request"}, status=400)
     return web.json_response(result, status=200)
 
 

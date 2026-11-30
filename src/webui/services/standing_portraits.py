@@ -72,7 +72,7 @@ def save_standing_portrait_upload(
     try:
         payload = _normalized_standing_portrait(raw)
     except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "error_code": "standing_portrait_failed"}
 
     asset_id = hashlib.sha256(payload).hexdigest()
     if portraits_dir is not None:
