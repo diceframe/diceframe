@@ -229,15 +229,33 @@ class ContentTextReview:
                     self.write_receipt(path, receipt)
                 except (ValueError, OSError) as exc:
                     if results and results[-1]["id"] == item["id"] and results[-1]["ok"]:
-                        return {"ok": False, "partial": True, "recovery_required": True, "results": results,
-                                "error": "Resource saved but its receipt could not be persisted; inspect the saved library before retrying"}
-                    results.append({"id": item["id"], "target": item["target"], "ok": False, "error": str(exc)})
+                        return {
+                            "ok": False,
+                            "partial": True,
+                            "recovery_required": True,
+                            "results": results,
+                            "error": "Resource saved but its receipt could not be persisted; inspect the saved library before retrying",
+                            "error_code": "receipt_not_persisted",
+                        }
+                    results.append({
+                        "id": item["id"],
+                        "target": item["target"],
+                        "ok": False,
+                        "error": str(exc),
+                        "error_code": "content_text_review_failed",
+                    })
                     return {"ok": False, "partial": bool(receipt["completed"]), "results": results}
             response = {"ok": True, "partial": False, "results": results}
             receipt.update({"ok": True, "response": deepcopy(response)})
             try:
                 self.write_receipt(path, receipt)
             except OSError:
-                return {"ok": False, "partial": True, "recovery_required": True, "results": results,
-                        "error": "Content saved; completion receipt could not be persisted"}
+                return {
+                    "ok": False,
+                    "partial": True,
+                    "recovery_required": True,
+                    "results": results,
+                    "error": "Content saved; completion receipt could not be persisted",
+                    "error_code": "receipt_not_persisted",
+                }
             return response

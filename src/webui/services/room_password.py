@@ -63,21 +63,21 @@ async def verify_and_issue_room_token(
     """Return ``(response body, HTTP status)`` for a room password attempt."""
     stored = room_access.room_password_hash(instance)
     if not stored:
-        return {"ok": False, "error": "该游戏未设置房间密码"}, 400
+        return {"ok": False, "error": "该游戏未设置房间密码", "error_code": "room_password_not_set"}, 400
     # PBKDF2 is deliberately slow; keep it off the event loop. The thread
     # only sees the hash read here, never the live instance.
     matched = await asyncio.to_thread(room_access.verify_room_password_hash, password, stored)
     if not matched:
-        return {"ok": False, "error": ROOM_PASSWORD_WRONG}, 403
+        return {"ok": False, "error": ROOM_PASSWORD_WRONG, "error_code": "room_password_wrong"}, 403
     # The GM may have replaced or removed the password while the hash ran: a
     # token must never be issued under a password that is no longer current.
     if room_access.room_password_hash(instance) != stored:
-        return {"ok": False, "error": ROOM_PASSWORD_CHANGED}, 409
+        return {"ok": False, "error": ROOM_PASSWORD_CHANGED, "error_code": "room_password_changed"}, 409
     try:
         token, expires_at = room_access.issue_room_token(
             instance, ttl_seconds=room_token_ttl_seconds(environ),
         )
     except ValueError:
-        return {"ok": False, "error": ROOM_PASSWORD_CHANGED}, 409
+        return {"ok": False, "error": ROOM_PASSWORD_CHANGED, "error_code": "room_password_changed"}, 409
     await save(instance)
     return {"ok": True, "room_token": token, "expires_at": expires_at}, 200

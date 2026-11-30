@@ -49,10 +49,15 @@ class CheckRevealService:
         key = self.d.parse_game_key(game_key)
         inst = self.d.get_instance(key)
         if not inst:
-            return {"ok": False, "error": "游戏不存在", "status": 404}
+            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found", "status": 404}
         uid = str(uid or "")
         if not uid:
-            return {"ok": False, "error": t("webui.services.check_reveals.not_logged_in"), "status": 403}
+            return {
+            "ok": False,
+            "error": t("webui.services.check_reveals.not_logged_in"),
+            "error_code": "check_reveals_not_logged_in",
+            "status": 403,
+        }
         check_id = str(check_id or "")
         async with inst.authoritative_write() as entered:
             if not entered:
@@ -62,9 +67,19 @@ class CheckRevealService:
             assert inst is not None
             check = _find_check(inst, check_id)
             if check is None:
-                return {"ok": False, "error": t("webui.services.check_reveals.check_missing"), "status": 404}
+                return {
+            "ok": False,
+            "error": t("webui.services.check_reveals.check_missing"),
+            "error_code": "check_reveal_missing",
+            "status": 404,
+        }
             if uid != str(inst.gm_uid) and uid != str(check.get("actor_uid") or ""):
-                return {"ok": False, "error": t("webui.services.check_reveals.actor_or_gm_only"), "status": 403}
+                return {
+            "ok": False,
+            "error": t("webui.services.check_reveals.actor_or_gm_only"),
+            "error_code": "check_reveals_actor_or_gm_only",
+            "status": 403,
+        }
             existing = check_reveals.reveal_record(inst, check_id)
             already = existing is not None
             if not already:

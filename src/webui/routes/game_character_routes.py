@@ -279,7 +279,7 @@ async def api_live_character_spells(request: web.Request) -> web.Response:
         inst.gm_uid,
         owner=bool(request.get("owner_authenticated", False)),
     ):
-        return web.json_response({"ok": False, "error": "无权查看他人角色卡"}, status=403)
+        return web.json_response({"ok": False, "error": "无权查看他人角色卡", "error_code": "forbidden_view_character_card"}, status=403)
     result = api.live_character_spell_options(gk, uid)
     code = declared_error_code(result)
     status = (
@@ -308,7 +308,12 @@ async def api_live_character_rest_options(request: web.Request) -> web.Response:
         owner=bool(request.get("owner_authenticated", False)),
     ):
         return web.json_response(
-            {"ok": False, "error": "无权查看他人角色卡的休息选项"}, status=403
+            {
+                "ok": False,
+                "error": "无权查看他人角色卡的休息选项",
+                "error_code": "forbidden_view_character_card",
+            },
+            status=403,
         )
     result = api.ruleset_rest_options(gk, uid)
     code = declared_error_code(result)
@@ -372,7 +377,12 @@ async def api_live_character_ritual_options(request: web.Request) -> web.Respons
         owner=bool(request.get("owner_authenticated", False)),
     ):
         return web.json_response(
-            {"ok": False, "error": "无权查看他人角色卡的仪式选项"}, status=403
+            {
+                "ok": False,
+                "error": "无权查看他人角色卡的仪式选项",
+                "error_code": "forbidden_view_character_card",
+            },
+            status=403,
         )
     result = api.ruleset_ritual_options(gk, uid)
     code = declared_error_code(result)
