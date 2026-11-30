@@ -7,11 +7,22 @@ from typing import Any
 from src.engine.modules import room_access
 
 
-def _projection(instance: Any) -> dict:
+def snapshot_domain_projection(instance: Any) -> dict:
+    """Capture the complete persisted domain projection for optimistic fencing.
+
+    The save codec bounds inline history/health events and omits unbound
+    ruleset slots. A staged transaction must fence all persisted domain state,
+    including every module slot (such as seat_activity, narrative_notes,
+    tactical_scene, progression, session_stats, and ruleset_runtime).
+    """
     result = deepcopy(instance.to_dict())
-    # The save codec bounds inline history. A transaction must fence all history.
     result["log"] = deepcopy(instance.log)
+    result["modules"] = deepcopy(instance.modules)
     return result
+
+
+def _projection(instance: Any) -> dict:
+    return snapshot_domain_projection(instance)
 
 
 def fork_domain_state(instance: Any) -> Any:
@@ -61,6 +72,9 @@ class StagedGameTransaction:
 
     def matches(self, instance: Any) -> bool:
         return _projection(instance) == self._expected
+
+    def has_changes(self) -> bool:
+        return _projection(self.staged) != self._expected
 
     def publish(self, instance: Any) -> None:
         if not self.matches(instance):

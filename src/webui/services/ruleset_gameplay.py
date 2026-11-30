@@ -19,11 +19,11 @@ from src.engine.module_state import ModuleStateError
 from src.engine.modules import (
     adventure_runtime_state,
     economy_state,
-    progression_state,
     ruleset_runtime,
     session_stats,
     tactical_scene,
 )
+from src.engine.staged_transaction import fork_domain_state
 from src.tactical_scene.codec import decode_tactical_scene_document
 from src.tactical_scene.contract import TacticalSceneContractError
 from src.tactical_scene.ops import PLACEABLE_UPDATE, TacticalSceneOpError
@@ -43,14 +43,12 @@ from src.rulesets.contracts import (
     AutomaticIntentRuntime,
     IntentResultProjectionRuntime,
     HostedIntentChoiceRuntime,
-    SequentialActionRuntime,
     TemporaryEncounterPlannerRuntime,
 )
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.rulesets.remote_adapter import RemoteRulesetRuntimeAdapter
-from src.rulesets.sequential_actions import execute_sequential_plan
 from src.llm.seat_policy import SeatRuntime
-from src.webui.services import hosted_combat, adventure_commands
+from src.webui.services import adventure_commands, hosted_combat, ruleset_transactions
 from src.localization.messages import t
 
 
@@ -202,13 +200,19 @@ async def _project_batch_memory(
 ) -> None:
     """Best-effort long-term memory projection of already-persisted batches."""
 
-    if not dependencies.apply_memory_delta:
+    if not dependencies.apply_memory_delta or not batches:
         return
-    memories = [
-        memory
-        for batch in batches
-        for memory in runtime.memory_deltas_from_event_batch(batch, instance)
-    ]
+    memories: list[dict[str, Any]] = []
+    for batch in batches:
+        try:
+            deltas = await _await_runtime_call(
+                runtime, "memory_deltas_from_event_batch", batch, instance,
+            )
+        except Exception:
+            logger.exception("Ruleset memory delta extraction failed")
+            continue
+        if isinstance(deltas, list):
+            memories.extend(deltas)
     for memory in memories:
         try:
             await dependencies.apply_memory_delta(
@@ -297,6 +301,25 @@ async def _response(
             runtime, instance, result, requester_id, requester_is_gm,
         )
     return payload
+
+
+async def _response_for_live_instance(
+    dependencies: RulesetGameplayDependencies,
+    rule: Any,
+    runtime: Any,
+    instance: Any,
+    requester_id: str,
+    *, requester_is_gm: bool = False, result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+        async with instance._lock:
+            target = fork_domain_state(instance)
+    else:
+        target = instance
+    return await _response(
+        dependencies, rule, runtime, target, requester_id,
+        requester_is_gm=requester_is_gm, result=result,
+    )
 
 
 async def _viewer_result(
@@ -487,10 +510,17 @@ async def available_actions(
         )
         if binding_error:
             return binding_error
-        return await _response(
-            dependencies, rule, runtime, instance, effective_requester,
-            requester_is_gm=requester_is_gm,
-        )
+        if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+            snapshot = fork_domain_state(instance)
+        else:
+            return await _response(
+                dependencies, rule, runtime, instance, effective_requester,
+                requester_is_gm=requester_is_gm,
+            )
+    return await _response(
+        dependencies, rule, runtime, snapshot, effective_requester,
+        requester_is_gm=requester_is_gm,
+    )
 
 class _SceneBoardError(ValueError):
     """The active scene cannot supply a square grid board."""
@@ -951,185 +981,117 @@ async def submit_intent(
         )
         if not command["ok"]:
             return command
-        return await _response(dependencies, rule, runtime, instance, effective_requester,
-                         requester_is_gm=requester_is_gm, result=command["result"])
+        return await _response_for_live_instance(
+            dependencies, rule, runtime, instance, effective_requester,
+            requester_is_gm=requester_is_gm, result=command["result"],
+        )
 
     try:
-        intent = deepcopy(validate_draft_shape(body))
+        raw_intent = deepcopy(validate_draft_shape(body))
     except ValueError as exc:
         return _error("INVALID_INTENT_SHAPE", str(exc))
-    intent["submitted_by"] = effective_requester
+    raw_intent["submitted_by"] = effective_requester
     if not isinstance(runtime, AuthoritativeIntentHooks):
         return _error(
             "RULESET_INTENT_HOOKS_UNAVAILABLE",
             t("webui.services.ruleset_gameplay.runtime_missing_requester_boundary"),
         )
-    intent = await _await_runtime_call(
-        runtime, "prepare_intent_submission", intent, effective_requester, requester_is_gm, instance,
-    )
-    board_error = _bind_grid_start_input(runtime, instance, intent)
-    if board_error:
-        return board_error
-    is_sequential_action = str(intent.get("type") or "") == "sequential_action"
+    is_sequential_action = str(raw_intent.get("type") or "") == "sequential_action"
+
+    async def preflight() -> dict[str, Any] | None:
+        if dependencies.get_instance(instance.game_key) is not instance:
+            return _error("GAME_CHANGED", t("webui.services.ruleset_gameplay.game_replaced_refresh"))
+        admission = _intent_write_error(instance, requester_id, requester_is_gm)
+        if admission:
+            return admission
+        if ruleset_runtime.bound_runtime_id(instance) != runtime.runtime_id:
+            return _error(
+                "RULESET_BINDING_MISMATCH",
+                t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),
+            )
+        progression.require_writable(instance)
+        session_stats.require_writable(instance)
+        ruleset_runtime.require_writable(instance)
+        module_hooks.run(module_hooks.SEAT_PREFLIGHT, instance)
+        return await _ensure_compatible_adventure_binding(dependencies, runtime, instance)
 
     if dependencies.seat_runtime is not None and isinstance(runtime, HostedIntentChoiceRuntime) and not is_sequential_action:
-        async def preflight() -> dict | None:
-            if dependencies.get_instance(instance.game_key) is not instance:
-                return _error("GAME_CHANGED", t("webui.services.ruleset_gameplay.game_replaced_refresh"))
-            admission = _intent_write_error(instance, requester_id, requester_is_gm)
-            if admission:
-                return admission
-            progression.require_writable(instance)
-            session_stats.require_writable(instance)
-            return await _ensure_compatible_adventure_binding(dependencies, runtime, instance)
+        def _prepare_hosted_initial(staged: Any, draft: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+            prepared = runtime.prepare_intent_submission(
+                deepcopy(draft), effective_requester, requester_is_gm, staged,
+            )
+            if not isinstance(prepared, dict):
+                return None, _error("INVALID_INTENT_SHAPE", "runtime returned invalid prepared intent")
+            board_error = _bind_grid_start_input(runtime, staged, prepared)
+            if board_error:
+                return None, board_error
+            return prepared, None
 
-        combat_was_active = _active_combat(instance) is not None
+        def _mark_hosted_seat(staged: Any) -> None:
+            if (
+                not requester_is_gm
+                and effective_requester in staged.players
+                and not module_hooks.seat_has_acted(staged, effective_requester)
+            ):
+                module_hooks.run(
+                    module_hooks.SEAT_ACTED, staged, effective_requester,
+                    module_hooks.SEAT_SOURCE_INTENT,
+                )
+
         planned = await hosted_combat.plan_and_commit(
             instance, runtime, dependencies.seat_runtime, preflight=preflight,
-            save=dependencies.save_instance, initial_intent=intent,
+            save=dependencies.save_instance, initial_intent=raw_intent,
+            prepare_initial=_prepare_hosted_initial,
+            on_initial_applied=_mark_hosted_seat,
+            rng_factory=dependencies.rng_factory,
+            is_combat_active=lambda target: _active_combat(target) is not None,
             project_batch=lambda staged, b, a: _project_public_batch(runtime, staged, b, a),
         )
         if not planned.get("ok"):
             return planned
-        await _project_batch_memory(dependencies, runtime, instance, planned["batches"])
         result = planned["result"]
-        await _sync_scene_after_combat_end(
-            dependencies, instance, intent, result, requester_is_gm,
-            combat_was_active=combat_was_active,
-        )
-        return await _response(dependencies, rule, runtime, instance, effective_requester,
-                         requester_is_gm=requester_is_gm, result=result)
-
-    async with instance._lock:
-        admission_error = _intent_write_error(instance, requester_id, requester_is_gm)
-        if admission_error:
-            return admission_error
-        progression.require_writable(instance)
-        session_stats.require_writable(instance)
-        module_hooks.run(module_hooks.SEAT_PREFLIGHT, instance)
-        binding_error = await _ensure_compatible_adventure_binding(
-            dependencies, runtime, instance,
-        )
-        if binding_error:
-            return binding_error
-        combat_was_active = _active_combat(instance) is not None
-        before = {
-            "ruleset_state": deepcopy(ruleset_runtime.state(instance)),
-            "event_ledger": deepcopy(ruleset_runtime.event_ledger(instance)),
-            "players": deepcopy(instance.players),
-            "combat_state": module_hooks.combat_view(instance)["combat_state"],
-            "combat_active": module_hooks.combat_view(instance)["combat_active"],
-            "initiative_order": deepcopy(module_hooks.combat_view(instance)["initiative_order"]),
-            "initiative_current": module_hooks.combat_view(instance)["initiative_current"],
-            "last_activity": session_stats.last_activity(instance),
-            "log": deepcopy(instance.log),
-            "round_number": progression_state.round_value(instance),
-        }
-        # Only a first mark is undone if the transaction rolls back.
-        marks_seat = (
-            not requester_is_gm
-            and effective_requester in instance.players
-            and not module_hooks.seat_has_acted(instance, effective_requester)
-        )
-        try:
-            rng = dependencies.rng_factory()
-            batch: dict[str, Any] | None = None
-            if is_sequential_action:
-                if not isinstance(runtime, SequentialActionRuntime):
-                    return _error(
-                        "SEQUENTIAL_ACTION_UNAVAILABLE",
-                        "当前规则运行时没有提供顺序动作 authority",
-                    )
-                if isinstance(runtime, RemoteRulesetRuntimeAdapter):
-                    # 外部 adapter 的逐步骤 RPC 是有界同步阻塞（P1-04），
-                    # 整个计划执行卸到工作线程；进程内实现留在事件循环上。
-                    sequential = await asyncio.to_thread(
-                        execute_sequential_plan, instance, runtime, intent,
-                        effective_requester, requester_is_gm, rng,
-                    )
-                else:
-                    sequential = execute_sequential_plan(
-                        instance, runtime, intent, effective_requester,
-                        requester_is_gm, rng,
-                    )
-                if not sequential.get("ok"):
-                    return sequential
-                resolved = sequential
-                batches = [
-                    batch for batch in sequential.get("resolved_event_batches") or []
-                    if isinstance(batch, dict)
-                ]
-                applied = {"ok": True, "applied": bool(batches)}
-                for batch in batches:
-                    _project_public_batch(runtime, instance, batch, applied)
-                batch = None
-            else:
-                resolved = await _await_runtime_call(runtime, "resolve_intent", instance, intent, rng)
-                if not resolved.get("ok"):
-                    return resolved
-                batch = resolved.get("event_batch")
-                if not isinstance(batch, dict):
-                    return _error("INVALID_EVENT_BATCH", t("webui.services.ruleset_gameplay.runtime_no_event_batch"))
-                applied = await _await_runtime_call(runtime, "apply_event_batch", instance, batch)
-                _project_public_batch(runtime, instance, batch, applied)
-            if marks_seat:
-                # A player-side intent applied for its own seat: the seat has
-                # acted, so card adoption / deletion become GM-only for it.
-                module_hooks.run(
-                    module_hooks.SEAT_ACTED, instance, effective_requester,
-                    module_hooks.SEAT_SOURCE_INTENT,
-                )
-            automatic_batches, automatic_results = _automatic_segment(
-                runtime, instance, rng,
+        if planned.get("committed") and planned.get("applied"):
+            await _project_batch_memory(dependencies, runtime, instance, planned["batches"])
+            await _sync_scene_after_combat_end(
+                dependencies, instance, planned.get("intent") or raw_intent, result,
+                requester_is_gm,
+                combat_was_active=bool(planned.get("combat_was_active", False)),
             )
-            session_stats.touch(instance)
-            await dependencies.save_instance(instance)
-        except (ValueError, KeyError, TypeError) as exc:
-            instance.restore_ruleset_transaction(before)
-            if marks_seat:
-                module_hooks.run(module_hooks.SEAT_FORGOTTEN, instance, effective_requester)
-            return _error("INTENT_REJECTED", str(exc))
-        except Exception:
-            instance.restore_ruleset_transaction(before)
-            if marks_seat:
-                module_hooks.run(module_hooks.SEAT_FORGOTTEN, instance, effective_requester)
-            raise
-        resolved_batches = [
-            item for item in (resolved.get("resolved_event_batches") or [batch])
-            if isinstance(item, dict)
-        ]
-        await _project_batch_memory(
-            dependencies, runtime, instance, [*resolved_batches, *automatic_batches],
-        )
-        if is_sequential_action:
-            result = {
-                **resolved,
-                "automatic_event_batches": automatic_batches,
-                "automatic_results": automatic_results,
-            }
-        else:
-            result = {
-                **applied,
-                "replayed": bool(resolved.get("replayed", False)),
-                "pending_decision": deepcopy(resolved.get("pending_decision")),
-                "automatic_event_batches": automatic_batches,
-                "automatic_results": automatic_results,
-                "resolved_event_batches": [batch, *automatic_batches],
-            }
-        scene_event = await _sync_scene_after_combat_end_locked(
-            dependencies, instance, intent, result, requester_is_gm,
-            combat_was_active=combat_was_active,
-        )
-        response = await _response(
+        return await _response_for_live_instance(
             dependencies, rule, runtime, instance, effective_requester,
-            requester_is_gm=requester_is_gm,
-            result=result,
+            requester_is_gm=requester_is_gm, result=result,
         )
-    await _emit_scene_write_broadcast(
-        dependencies.resolve_broadcast() if dependencies.resolve_broadcast else None,
-        instance, scene_event,
+
+    outcome = await ruleset_transactions.execute_intent_transaction(
+        instance,
+        runtime,
+        raw_intent,
+        effective_requester=effective_requester,
+        requester_is_gm=requester_is_gm,
+        preflight=preflight,
+        bind_grid_start=_bind_grid_start_input,
+        project_public_batch=_project_public_batch,
+        automatic_segment=_automatic_segment,
+        save_instance=dependencies.save_instance,
+        rng_factory=dependencies.rng_factory,
+        is_combat_active=lambda target: _active_combat(target) is not None,
     )
-    return response
+    if not outcome.ok:
+        return outcome.error or _error("INTENT_REJECTED", "intent was rejected")
+    result = outcome.result or {}
+    if outcome.committed and outcome.applied:
+        memory_target = outcome.post_snapshot if outcome.post_snapshot is not None else instance
+        await _project_batch_memory(
+            dependencies, runtime, memory_target, list(outcome.memory_batches),
+        )
+        await _sync_scene_after_combat_end(
+            dependencies, instance, outcome.intent, result, requester_is_gm,
+            combat_was_active=outcome.combat_was_active,
+        )
+    return await _response_for_live_instance(
+        dependencies, rule, runtime, instance, effective_requester,
+        requester_is_gm=requester_is_gm, result=result,
+    )
 
 
 async def resume_authoritative_combat(
@@ -1182,20 +1144,27 @@ async def resume_authoritative_combat(
             "reason": "no_automatic_intent_runtime",
         }
 
-    if dependencies.seat_runtime is not None and isinstance(runtime, HostedIntentChoiceRuntime):
-        async def preflight() -> dict | None:
-            if dependencies.get_instance(instance.game_key) is not instance:
-                return _error("GAME_CHANGED", t("webui.services.ruleset_gameplay.game_replaced_refresh"))
-            code = check_not_judging(instance, GateRequest(actor_uid=seat_uid, source=SOURCE_INTENT))
-            if code:
-                return _error(code, t("webui.services.ruleset_gameplay.round_processing_retry_later"))
-            progression.require_writable(instance)
-            session_stats.require_writable(instance)
-            return await _ensure_compatible_adventure_binding(dependencies, runtime, instance)
+    async def resume_preflight() -> dict[str, Any] | None:
+        if dependencies.get_instance(instance.game_key) is not instance:
+            return _error("GAME_CHANGED", t("webui.services.ruleset_gameplay.game_replaced_refresh"))
+        code = check_not_judging(instance, GateRequest(actor_uid=seat_uid, source=SOURCE_INTENT))
+        if code:
+            return _error(code, t("webui.services.ruleset_gameplay.round_processing_retry_later"))
+        if ruleset_runtime.bound_runtime_id(instance) != runtime.runtime_id:
+            return _error(
+                "RULESET_BINDING_MISMATCH",
+                t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),
+            )
+        progression.require_writable(instance)
+        session_stats.require_writable(instance)
+        ruleset_runtime.require_writable(instance)
+        return await _ensure_compatible_adventure_binding(dependencies, runtime, instance)
 
+    if dependencies.seat_runtime is not None and isinstance(runtime, HostedIntentChoiceRuntime):
         planned = await hosted_combat.plan_and_commit(
-            instance, runtime, dependencies.seat_runtime, preflight=preflight,
+            instance, runtime, dependencies.seat_runtime, preflight=resume_preflight,
             save=dependencies.save_instance, resume_uid=seat_uid,
+            rng_factory=dependencies.rng_factory,
             project_batch=lambda staged, b, a: _project_public_batch(runtime, staged, b, a),
         )
         if planned.get("ok") and planned.get("resumed"):
@@ -1206,72 +1175,43 @@ async def resume_authoritative_combat(
         return {**planned, "handled": True, "resumed": False,
                 **({"error_code": planned.get("code")} if not planned.get("ok") else {})}
 
-    async with instance._lock:
-        # Server-owned automation keeps its existing actor checks below; only
-        # narrative judgment is a new restriction, including after lock waits.
-        code = check_not_judging(instance, GateRequest(actor_uid=seat_uid, source=SOURCE_INTENT))
-        if code:
-            return {
-                "ok": False, "handled": True, "resumed": False,
-                "error_code": code, "error": t("webui.services.ruleset_gameplay.round_processing_retry_later"),
-            }
-        progression.require_writable(instance)
-        session_stats.require_writable(instance)
-        binding_error = await _ensure_compatible_adventure_binding(
-            dependencies, runtime, instance,
-        )
-        if binding_error:
-            return {**binding_error, "handled": True, "resumed": False}
-        # 复核与推进在同一个持锁区段内：飞行期间回合可能已经易主，此时
-        # "轮到谁"必须以写入那一刻的状态为准。
-        pending = runtime.next_automatic_intent(instance)
-        if pending is None or str(pending.get("actor_id") or "") != _seat_actor_id(seat_uid):
-            return {
-                "ok": True, "handled": True, "resumed": False,
-                "reason": "not_this_seat",
-            }
-        before = {
-            "ruleset_state": deepcopy(ruleset_runtime.state(instance)),
-            "event_ledger": deepcopy(ruleset_runtime.event_ledger(instance)),
-            "players": deepcopy(instance.players),
-            "combat_state": module_hooks.combat_view(instance)["combat_state"],
-            "combat_active": module_hooks.combat_view(instance)["combat_active"],
-            "initiative_order": deepcopy(module_hooks.combat_view(instance)["initiative_order"]),
-            "initiative_current": module_hooks.combat_view(instance)["initiative_current"],
-            "last_activity": session_stats.last_activity(instance),
-            "log": deepcopy(instance.log),
-            "round_number": progression_state.round_value(instance),
+    resume_outcome = await ruleset_transactions.execute_automatic_resume_transaction(
+        instance,
+        runtime,
+        game_key=game_key,
+        seat_uid=seat_uid,
+        expected_actor_id=_seat_actor_id(seat_uid),
+        preflight=resume_preflight,
+        automatic_segment=_automatic_segment,
+        save_instance=dependencies.save_instance,
+        rng_factory=dependencies.rng_factory,
+    )
+    if not resume_outcome.ok:
+        return resume_outcome.error or {
+            "ok": False, "handled": True, "resumed": False,
+            "code": "AUTOMATIC_TURN_FAILED", "error_code": "AUTOMATIC_TURN_FAILED",
+            "error": "automatic turn failed",
         }
-        try:
-            rng = dependencies.rng_factory()
-            automatic_batches, automatic_results = _automatic_segment(
-                runtime, instance, rng,
-            )
-            session_stats.touch(instance)
-            await dependencies.save_instance(instance)
-        except (ValueError, KeyError, TypeError) as exc:
-            instance.restore_ruleset_transaction(before)
-            logger.warning(
-                "控制权变更后的权威回合推进失败，已回滚: game=%s uid=%s",
-                game_key, seat_uid, exc_info=True,
-            )
-            return {
-                "ok": False, "handled": True, "resumed": False,
-                "error_code": "AUTOMATIC_TURN_FAILED", "error": str(exc),
-            }
-        except Exception:
-            instance.restore_ruleset_transaction(before)
-            raise
-        await _project_batch_memory(
-            dependencies, runtime, instance, automatic_batches,
-        )
+    if not resume_outcome.resumed:
+        return {
+            "ok": True, "handled": True, "resumed": False,
+            "reason": resume_outcome.reason or "not_this_seat",
+        }
+    automatic_batches = list(resume_outcome.automatic_batches)
+    automatic_results = list(resume_outcome.automatic_results)
+    projection_target = (
+        resume_outcome.post_snapshot if resume_outcome.post_snapshot is not None else instance
+    )
+    await _project_batch_memory(
+        dependencies, runtime, projection_target, automatic_batches,
+    )
     # Seat-control callers are not necessarily the GM: project as that seat.
     return {
         "ok": True,
         "handled": True,
         "resumed": True,
         **await _viewer_result(
-            runtime, instance,
+            runtime, projection_target,
             {
                 "automatic_event_batches": automatic_batches,
                 "automatic_results": automatic_results,
