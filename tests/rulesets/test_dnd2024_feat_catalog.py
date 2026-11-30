@@ -38,9 +38,9 @@ ADVANCEMENT = {
 GUIDED = (
     {"ability_score_improvement", "grappler"}
     | {feat for feat in ADVANCEMENT if feat.startswith("boon_of_")}
-    # 七个起源专长里只有 Skilled 有读者（一次技能/工具选择），其余仍是声明。
+    # 七个起源专长里 Skilled（选择）与 Savage Attacker（重掷额度）已有读者，其余仍是声明。
     | {
-        "alert", "lucky", "savage_attacker",
+        "alert", "lucky",
         "magic_initiate_cleric", "magic_initiate_druid", "magic_initiate_wizard",
     }
 )
@@ -109,8 +109,8 @@ def test_guided_matches_the_declarations_that_have_no_effect_yet() -> None:
         if entity.get("automation_level") == "deterministic"
     } == {
         "archery", "defense", "great_weapon_fighting", "two_weapon_fighting",
-        # Skilled 的选择也有读者，所以它同样是 deterministic。
-        "skilled",
+        # Skilled 的选择与 Savage Attacker 的重掷额度都有读者，同样是 deterministic。
+        "skilled", "savage_attacker",
     }
 
 
