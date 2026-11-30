@@ -94,12 +94,14 @@ def _barbarian_sheet(runtime: Dnd2024Runtime, *, level: int = 10) -> dict:
     sheet = runtime.finalize_character(
         None, {**preset["draft"], "locale": "en", "name": "Barbarian"},
     )
+    sheet = _advance(runtime, sheet, level) if level > 1 else sheet
     # Soldier grants Savage Attacker; its hit window would hold the damage
-    # this file asserts on directly.
+    # this file asserts on directly. Advancement refreshes feat_refs from
+    # provenance, so strip after it.
     feats = sheet["ruleset_character"]["features"].setdefault("feat_refs", [])
     if "feat:savage_attacker" in feats:
         feats.remove("feat:savage_attacker")
-    return _advance(runtime, sheet, level) if level > 1 else sheet
+    return sheet
 
 
 def _instance(
