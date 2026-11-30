@@ -386,16 +386,26 @@ def nature_magician(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext,
     rng: Any = None,
 ) -> list[dict[str, Any]]:
-    """Archdruid's Nature Magician: N Wild Shape uses become a 2N-level slot.
+    """Archdruid's Nature Magician: N Wild Shape uses become a 2N-level slot (SRD p43).
 
     The spend is not a fixed cost (N comes from the payload), so it happens
     here rather than in ``cost.resources``; the once-per-long-rest ledger is
     the ``archdruid`` resource, checked through ``pool_resource_id``.
+
+    The events are built here rather than in a `combat/` helper: one kind, one
+    real implementation (§6.12 keeps a machine-checked eye on that).
     """
 
-    return context.operations._nature_magician_events(
-        context.instance, context.combat, context.intent,
-    )
+    uses = int(context.intent.get("uses") or 0)
+    return [
+        {"type": "dnd2024.class_resource.spent", "actor_id": context.actor_id,
+         "resource_id": "wild_shape", "amount": uses},
+        # 两次长休之间一次：与 Wild Resurgence 的 use_to_slot 分账。
+        {"type": "dnd2024.class_resource.spent", "actor_id": context.actor_id,
+         "resource_id": "archdruid", "amount": 1},
+        {"type": "dnd2024.spell.font_slot_created", "actor_id": context.actor_id,
+         "slot_level": 2 * uses, "source": "archdruid_nature_magician"},
+    ]
 
 
 def innate_sorcery(

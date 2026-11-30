@@ -246,7 +246,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/saving_throws.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/attack_resolution.py", "intent_switch", "two_handed"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "type"),
-    DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "uses"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "via_fleet_step"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "kind_branch", "normal"),
     # GAP-43 D: re-key existing reads moved with support actions.

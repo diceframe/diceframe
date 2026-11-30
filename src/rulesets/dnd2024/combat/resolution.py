@@ -1237,23 +1237,6 @@ class CombatResolutionMixin(
              "direction": "use_to_slot", "turn_limited": False},
         ]
 
-    def _nature_magician_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-    ) -> list[dict[str, Any]]:
-        """SRD p43：消耗 N 次 Wild Shape，换一个 2N 级的临时法术位。"""
-
-        actor_id = str(intent["actor_id"])
-        uses = int(intent.get("uses") or 0)
-        return [
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "wild_shape", "amount": uses},
-            # 两次长休之间一次：与 Wild Resurgence 的 use_to_slot 分账。
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "archdruid", "amount": 1},
-            {"type": "dnd2024.spell.font_slot_created", "actor_id": actor_id,
-             "slot_level": 2 * uses, "source": "archdruid_nature_magician"},
-        ]
-
     def _form_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     ) -> list[dict[str, Any]]:

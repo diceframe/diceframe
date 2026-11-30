@@ -65,10 +65,6 @@ class CapabilityOperations(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     ) -> list[dict[str, Any]]: ...
 
-    def _nature_magician_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-    ) -> list[dict[str, Any]]: ...
-
 
 
 @dataclass(frozen=True, slots=True)
