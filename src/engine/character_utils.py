@@ -162,7 +162,7 @@ def armor_ac_components(character_sheet: dict) -> dict[str, Any]:
 
     无已知护甲时 base=0，调用方按 10 + 完整 DEX 处理（无甲）。
     """
-    from src.engine.constants import ARMOR_LITE
+    from src.engine.constants import armor_spec
 
     base = 0
     dex_cap: int | None = None
@@ -191,8 +191,7 @@ def armor_ac_components(character_sheet: dict) -> dict[str, Any]:
 
         # Old saves and V1 content only contain names/item keys, so retain the
         # historical lookup exclusively as a compatibility boundary.
-        key = str(item.get("item_key") or item.get("name") or "").strip().casefold()
-        spec = ARMOR_LITE.get(key)
+        spec = armor_spec(item.get("item_key") or item.get("name"))
         if not spec:
             continue
         if spec.get("category") == "shield":
@@ -562,12 +561,8 @@ def build_starter_items(rule, class_name: str) -> tuple[list[dict], list[dict]]:
         starter = []
     if not starter:
         return [], []
-    from src.engine.constants import (
-        ARMOR_LITE,
-        WEAPON_DAMAGE,
-        WEAPON_DAMAGE_DICE,
-        canonical_item_key,
-    )
+    from src.compat.item_names import canonical_item_key
+    from src.engine.constants import armor_spec, weapon_damage, weapon_damage_dice
     equip: list[dict] = []
     inv: list[dict] = []
     category_lite = getattr(rule, "armor_model", "sum") == "category_lite"
@@ -658,7 +653,7 @@ def build_starter_items(rule, class_name: str) -> tuple[list[dict], list[dict]]:
                 "quality": "common",
                 "item_key": item_key,
             }
-        armor = ARMOR_LITE.get(key)
+        armor = armor_spec(key)
         if category_lite and armor:
             if armor.get("category") == "shield":
                 return {
@@ -673,8 +668,8 @@ def build_starter_items(rule, class_name: str) -> tuple[list[dict], list[dict]]:
                 "quality": "common",
                 **({"item_key": item_key} if item_key else {}),
             }
-        damage = WEAPON_DAMAGE.get(key, WEAPON_DAMAGE.get(display_key, 0))
-        damage_dice = WEAPON_DAMAGE_DICE.get(key, WEAPON_DAMAGE_DICE.get(display_key, ""))
+        damage = weapon_damage(key) or weapon_damage(display_key)
+        damage_dice = weapon_damage_dice(key) or weapon_damage_dice(display_key)
         if damage_dice or damage:
             return {
                 "name": display_name,

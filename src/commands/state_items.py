@@ -76,9 +76,9 @@ def classify_item(item_name: str, categories: dict[str, list[str]]) -> str:
 
 
 def equipment_entry(item_name: str) -> dict:
-    from src.engine.constants import WEAPON_DAMAGE as weapon_damage
+    from src.engine.constants import weapon_damage as resolve_weapon_damage
 
-    damage = weapon_damage.get(item_name, 0)
+    damage = resolve_weapon_damage(item_name)
     is_weapon = damage > 0 or any(
         keyword in item_name for keyword in ("剑", "刀", "弓", "弩", "杖", "匕首", "矛", "锤", "斧", "钉头锤")
     )
@@ -278,7 +278,7 @@ def canonical_equipment_entry(item_name: str, rule=None) -> dict | None:
     item_defs = template.get("items") if isinstance(template, dict) else None
     if not isinstance(item_defs, dict) or not item_defs:
         return None
-    from src.engine.constants import canonical_item_key
+    from src.compat.item_names import canonical_item_key
 
     display_key = str(item_name or "").strip().casefold()
     if not display_key:
@@ -370,7 +370,7 @@ def _find_inventory_row(
     多行且身份不同 = 无法唯一定位，一律 fail closed 而不是取第一行。
     """
 
-    from src.engine.constants import canonical_item_key
+    from src.compat.item_names import canonical_item_key
 
     wanted_ref = str(item_ref or "")
     if wanted_ref:
@@ -470,10 +470,10 @@ def _resolve_weapon_damage(
     existing = int(entry.get("damage", 0) or 0)
     if existing > 0:
         return existing
-    from src.engine.constants import WEAPON_DAMAGE
+    from src.engine.constants import weapon_damage
 
     name = str(entry.get("name") or requested_name)
-    table_damage = WEAPON_DAMAGE.get(name, WEAPON_DAMAGE.get(requested_name, 0))
+    table_damage = weapon_damage(name) or weapon_damage(requested_name)
     if table_damage > 0:
         return int(table_damage)
     if isinstance(custom_damage, int) and custom_damage > 0:
@@ -593,7 +593,7 @@ def equip_owned_item(
 def unequip_item(character_sheet: dict, item_name: str) -> bool:
     """卸下当前装备中的一件并放回背包；未装备时 warning + no-op。"""
 
-    from src.engine.constants import canonical_item_key
+    from src.compat.item_names import canonical_item_key
 
     name = str(item_name or "").strip()
     if not name:

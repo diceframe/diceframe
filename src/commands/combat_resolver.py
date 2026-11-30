@@ -13,7 +13,8 @@ from typing import Any
 
 from src.engine.combat import AttackResult, resolve_attack, _check_succeeded
 from src.engine.character_utils import is_conscious, record_death_save_failures, sync_death_from_hp
-from src.engine.constants import WEAPON_DAMAGE, canonical_item_key
+from src.compat.item_names import canonical_item_key
+from src.engine.constants import weapon_damage
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text
 from src.engine import module_hooks
@@ -104,7 +105,7 @@ class CombatResolver:
             is_weapon = (
                 explicit_type == "weapon"
                 if explicit_type
-                else bool(name) and (key in WEAPON_DAMAGE or name.casefold() in WEAPON_DAMAGE)
+                else bool(name) and weapon_damage(key or name) > 0
             )
             if is_weapon:
                 weapons.append({**item, "name": name or "徒手", "damage": item.get("damage", 2)})

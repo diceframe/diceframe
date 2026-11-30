@@ -1,0 +1,115 @@
+"""Item identity is canonical; display names are not keys (ADR-0015 §2/§3).
+
+`WEAPON_DAMAGE` / `ARMOR_LITE` used to be keyed by display names — Chinese rows
+with English and Japanese names hand-added as they came up. A German or Russian
+game missed every hop and fell back to the default damage, which is a mechanic
+changing with the game language, not a wording gap.
+
+These tests pin the two directions: every spelling of one item resolves to the
+same canonical key and the same mechanics, and an unknown spelling never invents
+an identity.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from src.compat.item_names import ITEM_NAME_ALIASES, canonical_item_key
+from src.engine.constants import ARMOR_LITE, WEAPON_DAMAGE, armor_spec, weapon_damage, weapon_damage_dice
+
+#: One weapon and one armour, spelled the way each shipped language names it.
+LONGSWORD = {
+    "zh-CN": "长剑",
+    "en": "longsword",
+    "ja": "ロングソード",
+    "de": "Langschwert",
+    "ru": "длинный меч",
+}
+LEATHER_ARMOR = {
+    "zh-CN": "皮甲",
+    "en": "leather armor",
+    "ja": "革鎧",
+    "de": "Lederrüstung",
+    "ru": "кожаный доспех",
+}
+DAGGER = {
+    "zh-CN": "匕首",
+    "en": "dagger",
+    "ja": "短剣",
+    "de": "Dolch",
+    "ru": "кинжал",
+}
+SHIELD = {
+    "zh-CN": "盾牌",
+    "en": "shield",
+    "ja": "盾",
+    "de": "Schild",
+    "ru": "щит",
+}
+
+
+@pytest.mark.parametrize("language", ["zh-CN", "en", "ja", "de", "ru"])
+def test_every_language_resolves_the_same_weapon(language: str) -> None:
+    assert canonical_item_key(LONGSWORD[language]) == "longsword"
+    assert weapon_damage(LONGSWORD[language]) == WEAPON_DAMAGE["longsword"]
+    assert weapon_damage_dice(LONGSWORD[language]) == "1d8"
+    assert canonical_item_key(DAGGER[language]) == "dagger"
+    assert weapon_damage(DAGGER[language]) == 4
+
+
+@pytest.mark.parametrize("language", ["zh-CN", "en", "ja", "de", "ru"])
+def test_every_language_resolves_the_same_armour(language: str) -> None:
+    assert canonical_item_key(LEATHER_ARMOR[language]) == "leather_armor"
+    assert armor_spec(LEATHER_ARMOR[language]) == ARMOR_LITE["leather_armor"]
+    assert canonical_item_key(SHIELD[language]) == "shield"
+    assert armor_spec(SHIELD[language])["category"] == "shield"
+
+
+def test_a_canonical_key_is_its_own_identity() -> None:
+    """Rules pass canonical keys; they must not need the alias table."""
+
+    assert weapon_damage("longsword") == weapon_damage("长剑")
+    assert weapon_damage_dice("greataxe") == "1d12"
+    assert armor_spec("plate_armor")["ac_base"] == 18
+    assert canonical_item_key("longsword") == "longsword"
+
+
+def test_an_unknown_spelling_never_invents_an_identity() -> None:
+    """No guessing: an unknown name resolves to "" and no mechanics."""
+
+    assert canonical_item_key("mystery blade") == ""
+    assert canonical_item_key("") == ""
+    assert canonical_item_key(None) == ""
+    assert weapon_damage("mystery blade") == 0
+    assert weapon_damage_dice("mystery blade") == ""
+    assert armor_spec("mystery blade") is None
+
+
+def test_every_alias_target_is_a_canonical_identifier() -> None:
+    """A display string must never become the target of an alias.
+
+    Not every canonical item has mechanics (arrows, holy symbol, thieves' tools
+    carry none), so the invariant is the spelling: an identity is a lowercase
+    ASCII identifier, never a translated name.
+    """
+
+    bad = sorted(
+        f"{alias!r}->{key!r}"
+        for alias, key in ITEM_NAME_ALIASES.items()
+        if not key or not key.isascii() or key != key.casefold().strip() or " " in key
+    )
+    assert not bad, bad
+
+
+def test_no_canonical_table_is_keyed_by_a_display_name() -> None:
+    """The regression this task exists for: display names back in the tables."""
+
+    # Only non-ASCII spellings: `dagger` is both a display name and a canonical
+    # key, so an ASCII check could not tell them apart.
+    display_names = {
+        "长剑", "长弓", "匕首", "皮甲", "盾牌", "短剣", "ロングソード",
+        "Dolch", "Langschwert", "кинжал", "длинный меч", "Lederrüstung", "кожаный доспех",
+    }
+    for table in (WEAPON_DAMAGE, ARMOR_LITE):
+        offenders = sorted(display_names & set(table))
+        assert not offenders, offenders

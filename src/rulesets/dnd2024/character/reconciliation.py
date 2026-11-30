@@ -200,11 +200,11 @@ def _compat_alias_index(known_ids: frozenset[str]) -> dict[str, str]:
     actually defines are accepted, so the table can never invent mechanics.
     """
 
-    from src.engine.constants import ITEM_KEY_ALIASES
+    from src.compat.item_names import ITEM_NAME_ALIASES
 
     return {
         _normalized(alias): item_key
-        for alias, item_key in ITEM_KEY_ALIASES.items()
+        for alias, item_key in ITEM_NAME_ALIASES.items()
         if item_key in known_ids
     }
 
