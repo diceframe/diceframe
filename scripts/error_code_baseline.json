@@ -12,7 +12,6 @@
     "src/webui/routes/creator.py": 13,
     "src/webui/routes/embedding_models.py": 7,
     "src/webui/routes/game_character_routes.py": 3,
-    "src/webui/routes/game_control_routes.py": 20,
     "src/webui/routes/game_gameplay_routes.py": 6,
     "src/webui/routes/game_lorebooks.py": 2,
     "src/webui/routes/game_package_routes.py": 9,
