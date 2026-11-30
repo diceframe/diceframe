@@ -83,7 +83,7 @@ class ManualRollService:
         if uid != inst.gm_uid: return {"ok":False,"error":"GM only", "error_code": "gm_only"}
         if str(body.get("run_id") or "") != inst.run_id: return {"ok":False,"error":t("webui.services.manual_rolls.run_changed"), "error_code": "manual_rolls_run_changed"}
         try: formula = parse_dice_expression(body.get("formula","d20")).formula
-        except ValueError as e: return {"ok":False,"error":str(e)}
+        except ValueError as e: return {"ok":False,"error":str(e),"error_code":"manual_roll_request_invalid"}
         targets=[str(x).strip() for x in (body.get("target_uids") or []) if str(x).strip() in inst.players]
         if not targets: return {"ok":False,"error":t("webui.services.manual_rolls.targets_required"), "error_code": "manual_rolls_targets_required"}
         purpose = self._purpose(body.get("purpose"))
@@ -91,15 +91,15 @@ class ManualRollService:
         try:
             check = _validated_check(check) if check is not None else None
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "manual_roll_request_invalid"}
         if check is not None and purpose != "check":
-            return {"ok": False, "error": "check block requires purpose=check"}
+            return {"ok": False, "error": "check block requires purpose=check", "error_code": "manual_roll_purpose_mismatch"}
         if check is not None and self.d.resolve_check is None:
-            return {"ok": False, "error": "this ruleset does not support ability checks"}
+            return {"ok": False, "error": "this ruleset does not support ability checks", "error_code": "manual_roll_checks_unsupported"}
         rule = self._rule(inst)
         comparison = self._comparison(body.get("comparison"), rule)
         if check is not None and comparison == "at_most":
-            return {"ok": False, "error": "D&D ability checks use at_least comparison"}
+            return {"ok": False, "error": "D&D ability checks use at_least comparison", "error_code": "manual_roll_comparison_invalid"}
         target = None
         if purpose == "check":
             # check 块自带 DC；旧的裸公式检定仍从 body.target 取目标值。
@@ -139,7 +139,7 @@ class ManualRollService:
             resolved = self.d.resolve_check(inst, target, check)
             resolved = await resolved if inspect.isawaitable(resolved) else resolved
             if not isinstance(resolved, dict) or "total" not in resolved:
-                return {"ok": False, "error": "ruleset returned an invalid check result"}
+                return {"ok": False, "error": "ruleset returned an invalid check result", "error_code": "manual_roll_result_invalid"}
             value = {**resolved, "rolled_by": uid, "rolled_at": _now()}
             value["target"] = int(check["dc"])
             value["comparison"] = str(req.get("comparison") or "at_least")
@@ -172,7 +172,7 @@ class ManualRollService:
         req=next((r for r in checks.manual_roll_requests(inst) if r.get("id")==rid),None)
         if not req or req.get("run_id")!=body.get("run_id"): return {"ok":False,"error":t("webui.services.manual_rolls.request_missing"), "error_code": "manual_rolls_request_missing"}
         # A fully rolled request is final: cancelling it would drop its results from the AI context.
-        if req.get("status") == "resolved": return {"ok":False,"error":t("webui.services.manual_rolls.request_already_resolved"),"request":req}
+        if req.get("status") == "resolved": return {"ok":False,"error":t("webui.services.manual_rolls.request_already_resolved"),"error_code":"manual_rolls_request_already_resolved","request":req}
         if req.get("status") == "cancelled": return {"ok":True,"request":req,"idempotent":True}
         session_stats.require_writable(inst)
         checks.require_writable(inst)

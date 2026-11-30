@@ -48,7 +48,6 @@
     "src/webui/services/game_controls.py": 4,
     "src/webui/services/game_creation_phases.py": 1,
     "src/webui/services/game_lifecycle.py": 2,
-    "src/webui/services/game_lorebooks.py": 6,
     "src/webui/services/game_master.py": 5,
     "src/webui/services/game_media.py": 1,
     "src/webui/services/game_packages.py": 3,
@@ -59,7 +58,6 @@
     "src/webui/services/hub.py": 3,
     "src/webui/services/lorebook_visibility_plans.py": 1,
     "src/webui/services/lorebooks.py": 24,
-    "src/webui/services/manual_rolls.py": 7,
     "src/webui/services/map_backgrounds.py": 1,
     "src/webui/services/maps.py": 1,
     "src/webui/services/memory.py": 2,
@@ -73,8 +71,6 @@
     "src/webui/services/standing_portraits.py": 1,
     "src/webui/services/system.py": 2,
     "src/webui/services/tavern.py": 1,
-    "src/webui/services/turns.py": 8,
-    "src/webui/services/updater.py": 8,
-    "src/webui/services/worlds.py": 8
+    "src/webui/services/updater.py": 1
   }
 }

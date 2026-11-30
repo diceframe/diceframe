@@ -475,7 +475,12 @@ class GameLorebookService:
             aliases_before = self._game_aliases(instance, game_key, canonical_before)
             bindings_before = self._target_bindings(self.deps.store, aliases_before)
             if self._state_fence(instance) != before_fence or self._target_bindings(self.deps.store, aliases_before) != bindings_before:
-                return {"ok": False, "game_key": game_key, "error": "game state changed; reload and retry"}
+                return {
+            "ok": False,
+            "game_key": game_key,
+            "error": "game state changed; reload and retry",
+            "error_code": "game_state_changed",
+        }
             owner_id = self._owner_id(owner)
             operation_id = uuid.uuid4().hex
             payload: dict[str, Any] = {
@@ -521,6 +526,7 @@ class GameLorebookService:
                     return {
                         "ok": False, "game_key": game_key,
                         "error": "game state or bindings changed during save; manual recovery required",
+                        "error_code": "save_outcome_uncertain",
                         "recovery_required": True,
                     }
                 payload["phase"] = "applied"
@@ -549,6 +555,7 @@ class GameLorebookService:
                     return {
                         "ok": False, "game_key": game_key,
                         "error": "save outcome or bindings are uncertain; manual recovery required",
+                        "error_code": "save_outcome_uncertain",
                         "recovery_required": True,
                     }
                 try:
@@ -574,6 +581,7 @@ class GameLorebookService:
                         return {
                             "ok": False, "game_key": game_key,
                             "error": "compensation outcome is uncertain; manual recovery required",
+                            "error_code": "compensation_outcome_uncertain",
                             "recovery_required": True,
                         }
                     payload["phase"] = "undone"
@@ -587,9 +595,15 @@ class GameLorebookService:
                     return {
                         "ok": False, "game_key": game_key,
                         "error": "save failed; compensation was not confirmed",
+                        "error_code": "compensation_unconfirmed",
                         "recovery_required": True,
                     }
-                return {"ok": False, "game_key": game_key, "error": str(exc) or "save failed"}
+                return {
+            "ok": False,
+            "game_key": game_key,
+            "error": str(exc) or "save failed",
+            "error_code": "game_lorebook_save_failed",
+        }
             return {
                 "ok": True, "game_key": game_key,
                 "world_id": str(getattr(instance, "world_id", "") or ""),
