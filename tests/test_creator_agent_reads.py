@@ -228,6 +228,23 @@ async def test_redundant_retrieval_pauses_but_a_new_range_resets_the_streak(tmp_
     assert any(name == 'delta' and payload['delta'].startswith('Paused:') for name, payload in events)
 
 
+@pytest.mark.asyncio
+async def test_repeated_read_coaches_the_model_before_pausing(tmp_path):
+    """A repeat is usually forgetfulness, not a reason to stop the task."""
+    store, project_id = project(tmp_path, {'chapter.json': 'story'})
+    index = ('creator_project_inspect', {'project_id': project_id})
+    runtime, sid, events = await run(tmp_path, store, Planner([index] * 4))
+    task = runtime.snapshot('alice', sid)['task']
+    assert task['status'] == 'paused' and task['pause_reason'] == 'repeated_creator_read'
+    history = json.loads(runtime.deps.llm_client().requests[3][1])['agent_history']
+    hinted = [part['content'] for msg in history for part in msg['parts']
+              if part.get('part_kind') == 'tool-return' and isinstance(part.get('content'), dict)]
+    assert sum(1 for value in hinted if 'read_hint' in value) == 2
+    delta = next(payload['delta'] for name, payload in events
+                 if name == 'delta' and payload['delta'].startswith('Paused:'))
+    assert 'continue' in delta
+
+
 def test_bounded_conversation_never_truncates_user_messages():
     """用户指令/确认不落 older 帽：agent 不得「失忆于用户想要什么」。"""
     from src.webui.services.assistant_agent import _bounded_conversation
