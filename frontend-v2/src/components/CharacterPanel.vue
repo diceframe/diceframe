@@ -12,10 +12,19 @@ import Modal from '@/components/ui/Modal.vue'
 import LevelUpDialog from '@/components/admin/LevelUpDialog.vue'
 import GeneratedImageThumbnail from '@/components/common/GeneratedImageThumbnail.vue'
 import HonorBadgePin from '@/features/honors/HonorBadgePin.vue'
+import { useHonorsDisplay } from '@/features/honors/useHonorsDisplay'
 
 const props = defineProps<{ player?: Player; ruleMeta?: RuleMeta | null; portraitEditable?: boolean; showAdvancedCenter?: boolean }>()
 const emit = defineEmits<{ 'portrait-click': []; 'allocate-level-up': [attrs: Record<string, number>]; 'open-character-center': [] }>()
 const { t } = useLocale()
+const { activeCredential } = useHonorsDisplay()
+// This panel always shows the viewer's own character, so the pin is worn when
+// the plaque belongs to this seat. Unknown owner (legacy credential, local
+// mode) keeps the previous always-on behavior.
+const showHonorPin = computed(() => {
+  const ownerUid = activeCredential.value?.owner_uid || ''
+  return !ownerUid || String(props.player?.user_id || '') === ownerUid
+})
 function label(item: unknown) { if (typeof item === 'string') return item; if (item && typeof item === 'object' && 'name' in item) return String((item as { name?: unknown }).name || JSON.stringify(item)); return JSON.stringify(item) }
 
 const cs = computed<CharacterSheet>(() => props.player?.character_sheet || {})
@@ -181,7 +190,7 @@ function submitLevelUp(attrs: Record<string, number>) {
           <span>{{ t('changeAvatar') }}</span>
         </button>
         <PortraitImage v-else :portrait="cs.portrait" :rule-id="String(ruleMeta?.rule_id || '')" :seed="player.user_id" :name="player.character_name" :size="64" />
-        <HonorBadgePin :size="24" clickable instance-id="char" class="character-honor-pin" />
+        <HonorBadgePin v-if="showHonorPin" :size="24" clickable instance-id="char" class="character-honor-pin" />
       </div>
       <div class="character-title">
         <h3>{{ player.character_name }}</h3>

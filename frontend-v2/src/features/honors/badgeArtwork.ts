@@ -82,6 +82,16 @@ const PALETTES: Record<string, ThemePalette> = {
     metalDeep: '#7a571f',
     plateBase: '#b58d46',
   },
+  verdigris: {
+    ringDark: '#061c1e',
+    ringMid: '#0f4e52',
+    ringLight: '#258a8c',
+    dotColor: '#ccf7f2',
+    metalLight: '#f5e2c0',
+    metalMid: '#c79f68',
+    metalDeep: '#6b4c26',
+    plateBase: '#9f7a49',
+  },
 }
 
 export function resolveLocalizedText(
@@ -227,6 +237,20 @@ function shapeEmblemSvg(badgeId: string, shape: string, uid: string, palette: Th
         <path d="M139 95 H156 M139 104 H154 M139 113 H148" stroke="url(#text-${uid})" stroke-width="1.8" stroke-linecap="round"/>
         <path d="M178 79 C168 83 160 93 157 107 L153 123 L167 119 C175 111 180 96 178 79 Z" fill="url(#text-${uid})" fill-opacity="0.32" stroke="${palette.metalLight}" stroke-width="2" stroke-linejoin="round"/>
         <path d="M153 123 L174 87" stroke="${palette.metalLight}" stroke-width="1.8" stroke-linecap="round"/>
+      </g>
+    `
+  }
+  if (badgeId === 'bug_hunter') {
+    return `
+      <g filter="url(#emboss-${uid})">
+        <circle cx="150" cy="103" r="27" fill="none" stroke="url(#text-${uid})" stroke-width="1.5" stroke-dasharray="10 6" opacity="0.82"/>
+        <path d="M150 71 V78 M150 128 V135 M118 103 H125 M175 103 H182" stroke="${palette.metalLight}" stroke-width="1.9" stroke-linecap="round"/>
+        <path d="M146 86 L141 79 M154 86 L159 79" stroke="${palette.metalLight}" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M143 91 C143 85 157 85 157 91 Z" fill="url(#text-${uid})"/>
+        <path d="M140 93 H160 C163 93 164 106 160 116 C157 122 153 125 150 126 C147 125 143 122 140 116 C136 106 137 93 140 93 Z" fill="url(#text-${uid})" fill-opacity="0.24" stroke="url(#text-${uid})" stroke-width="2.3" stroke-linejoin="round"/>
+        <path d="M150 93 V125" stroke="${palette.metalLight}" stroke-width="1.8" stroke-linecap="round"/>
+        <polygon points="150,99 154,105 150,111 146,105" fill="${palette.metalLight}"/>
+        <path d="M139 97 L131 93 L128 89 M161 97 L169 93 L172 89 M138 104 H129 M162 104 H171 M140 112 L132 117 L129 122 M160 112 L168 117 L171 122" stroke="url(#text-${uid})" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
       </g>
     `
   }

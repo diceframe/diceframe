@@ -241,6 +241,60 @@ const looksLikeRedeemCode = computed(() => {
   return /^DF-/i.test(trimmed) && !/^DFB1\./i.test(trimmed)
 })
 
+/** Display-only decode of a plaque payload; the signature is re-checked by the server on activate. */
+function peekPlaque(token: string): { id: string; name: string; badges: string[] } | null {
+  try {
+    const [, segment] = token.trim().split('.')
+    if (!segment) return null
+    const b64 = segment.replace(/-/g, '+').replace(/_/g, '/')
+    const bytes = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), ch => ch.charCodeAt(0))
+    const json = JSON.parse(new TextDecoder().decode(bytes)) as {
+      id?: unknown
+      name?: unknown
+      badges?: unknown
+    }
+    if (typeof json.id !== 'string' || !Array.isArray(json.badges)) return null
+    return {
+      id: json.id,
+      name: typeof json.name === 'string' ? json.name : '',
+      badges: json.badges.filter((item): item is string => typeof item === 'string'),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Replacing the local plaque silently hides the previous one, so confirm when
+ * the pasted code belongs to a different plaque, or to the same plaque with
+ * fewer badges than currently shown (an older pre-merge code).
+ */
+async function confirmReplace(next: { id: string; name: string; badges: string[] }): Promise<boolean> {
+  const current = active.value
+  if (!current) return true
+  if (next.id !== current.id) {
+    return confirm({
+      title: t('honorsReplaceConfirmTitle'),
+      content: t('honorsReplaceConfirmBody', {
+        newId: next.id,
+        newName: next.name,
+        oldId: current.id,
+        oldName: current.name,
+      }),
+      type: 'warning',
+    })
+  }
+  const nextBadges = new Set(next.badges)
+  if (current.badges.some(badgeId => !nextBadges.has(badgeId))) {
+    return confirm({
+      title: t('honorsReplaceConfirmTitle'),
+      content: t('honorsReplaceFewerBody', { count: next.badges.length }),
+      type: 'warning',
+    })
+  }
+  return true
+}
+
 async function submitToken() {
   const value = tokenInput.value.trim()
   if (!value) {
@@ -251,6 +305,8 @@ async function submitToken() {
     toast.warning(t('honorsRedeemCodeHint'))
     return
   }
+  const next = peekPlaque(value)
+  if (next && !(await confirmReplace(next))) return
   activateBusy.value = true
   try {
     const res = await activateHonorsToken(value)
@@ -375,6 +431,7 @@ onMounted(async () => {
               v-if="active?.token"
               size="small"
               quaternary
+              :title="t('honorsCopyHint')"
               @click="copyActiveToken"
             >
               <template #icon><NIcon :component="CopyOutline" /></template>
@@ -489,6 +546,7 @@ onMounted(async () => {
               <NIcon :component="OpenOutline" :size="13" />
             </a>
           </div>
+          <p class="muted token-single-plaque-hint">{{ t('honorsSinglePlaqueHint') }}</p>
         </div>
 
         <!-- 陈列柜分类筛选（为未来几十枚勋章提前做好分组与折叠） -->
@@ -911,6 +969,12 @@ onMounted(async () => {
   font-size: 12px;
 }
 
+.token-single-plaque-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .redeem-code-alert {
   display: flex;
   align-items: center;
@@ -994,13 +1058,16 @@ onMounted(async () => {
 }
 
 .showcase-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 12px;
 }
 
 .showcase-item {
   position: relative;
+  flex: 0 1 168px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
