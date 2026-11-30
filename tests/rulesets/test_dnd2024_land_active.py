@@ -172,7 +172,7 @@ def test_sanctuary_gives_allies_half_cover_but_not_enemies() -> None:
         "current": 2, "maximum": 2,
     }
     created = _resolve(engine, instance, {
-        "intent_id": "san-1", "type": "nature_sanctuary", "mode": "create", "origin": 0,
+        "intent_id": "san-1", "type": "class_capability", "capability_id": "natures_sanctuary", "mode": "create", "origin": 0,
     })
     assert created["ok"] is True, created.get("error")
     engine.apply_batch(instance, created["event_batch"])
@@ -203,7 +203,7 @@ def test_sanctuary_expires_on_the_world_clock() -> None:
         "current": 2, "maximum": 2,
     }
     created = _resolve(engine, instance, {
-        "intent_id": "san-exp", "type": "nature_sanctuary", "mode": "create", "origin": 0,
+        "intent_id": "san-exp", "type": "class_capability", "capability_id": "natures_sanctuary", "mode": "create", "origin": 0,
     })
     assert created["ok"] is True, created.get("error")
     engine.apply_batch(instance, created["event_batch"])
@@ -224,7 +224,7 @@ def test_moving_the_sanctuary_does_not_recharge_it() -> None:
         "current": 2, "maximum": 2,
     }
     created = _resolve(engine, instance, {
-        "intent_id": "san-move-1", "type": "nature_sanctuary", "mode": "create", "origin": 0,
+        "intent_id": "san-move-1", "type": "class_capability", "capability_id": "natures_sanctuary", "mode": "create", "origin": 0,
     })
     engine.apply_batch(instance, created["event_batch"])
     combat = _state(instance)["combat"]
@@ -234,7 +234,7 @@ def test_moving_the_sanctuary_does_not_recharge_it() -> None:
         "resources"
     ]["class"]["wild_shape"]["current"]
     moved = _resolve(engine, instance, {
-        "intent_id": "san-move-2", "type": "nature_sanctuary", "mode": "move",
+        "intent_id": "san-move-2", "type": "class_capability", "capability_id": "natures_sanctuary_move", "mode": "move",
         "zone_id": zone_id, "origin": 20,
     })
     assert moved["ok"] is True, moved.get("error")
@@ -296,7 +296,7 @@ def test_zones_survive_a_state_round_trip() -> None:
         "current": 2, "maximum": 2,
     }
     created = _resolve(engine, instance, {
-        "intent_id": "rt-1", "type": "nature_sanctuary", "mode": "create", "origin": 0,
+        "intent_id": "rt-1", "type": "class_capability", "capability_id": "natures_sanctuary", "mode": "create", "origin": 0,
     })
     engine.apply_batch(instance, created["event_batch"])
     before = _state(instance)
@@ -322,15 +322,29 @@ def test_the_two_abilities_are_offered_to_the_player_as_actions() -> None:
     actions = engine.available_intents(instance, "gm")
     types = {str(action.get("type")) for action in actions}
     assert "land_aid" in types, types
-    assert "nature_sanctuary" in types, types
-    sanctuary = next(a for a in actions if a["type"] == "nature_sanctuary")
-    assert sanctuary["mode"] == "create"
+    # Nature's Sanctuary 的两条入口现在是 class_capability（建立 / 移动）。
+    capability_ids = {
+        str(action.get("capability_id")) for action in actions
+        if action.get("type") == "class_capability"
+    }
+    assert "natures_sanctuary" in capability_ids, capability_ids
+    sanctuary = next(
+        a for a in actions if a.get("capability_id") == "natures_sanctuary"
+    )
+    assert sanctuary["target_kind"] == "position"
+    assert sanctuary["origin_limit_ft"] == 120
 
     # 次数用光后入口消失：面板不该给一个按下去必被拒的按钮。
     character["resources"]["class"]["wild_shape"]["current"] = 0
-    types = {str(a.get("type")) for a in engine.available_intents(instance, "gm")}
+    actions = engine.available_intents(instance, "gm")
+    types = {str(a.get("type")) for a in actions}
+    capability_ids = {
+        str(a.get("capability_id")) for a in actions
+        if a.get("type") == "class_capability"
+    }
     assert "land_aid" not in types
-    assert "nature_sanctuary" not in types
+    assert "natures_sanctuary" not in capability_ids
+    assert "natures_sanctuary_move" not in capability_ids
 
 
 # ---------------------------------------------------------------------------
@@ -346,7 +360,8 @@ def _grant_wild_shape_uses(instance) -> None:
 
 def _create_sanctuary(engine, instance, origin: int = 0, **extra) -> str:
     created = _resolve(engine, instance, {
-        "intent_id": f"san-{origin}", "type": "nature_sanctuary",
+        "intent_id": f"san-{origin}", "type": "class_capability",
+        "capability_id": "natures_sanctuary",
         "mode": "create", "origin": origin, **extra,
     })
     assert created["ok"] is True, created.get("error")
@@ -371,25 +386,25 @@ def test_moving_the_sanctuary_has_real_limits() -> None:
 
     # 离自己 100 尺：在作用距离内，但离 Cube 现在的位置超过一次能走的 60 尺。
     too_far = _resolve(engine, instance, {
-        "intent_id": "mv-far", "type": "nature_sanctuary", "mode": "move", "origin": 100,
+        "intent_id": "mv-far", "type": "class_capability", "capability_id": "natures_sanctuary_move", "mode": "move", "origin": 100,
     })
     assert too_far["ok"] is False
     assert "at most 60 feet" in too_far["error"]
 
     out_of_range = _resolve(engine, instance, {
-        "intent_id": "mv-away", "type": "nature_sanctuary", "mode": "move", "origin": 5000,
+        "intent_id": "mv-away", "type": "class_capability", "capability_id": "natures_sanctuary_move", "mode": "move", "origin": 5000,
     })
     assert out_of_range["ok"] is False
-    assert "within 120 feet" in out_of_range["error"]
+    assert "120 feet" in out_of_range["error"]
 
     not_a_position = _resolve(engine, instance, {
-        "intent_id": "mv-text", "type": "nature_sanctuary", "mode": "move", "origin": "abc",
+        "intent_id": "mv-text", "type": "class_capability", "capability_id": "natures_sanctuary_move", "mode": "move", "origin": "abc",
     })
     assert not_a_position["ok"] is False
-    assert "integer position" in not_a_position["error"]
+    assert "origin position" in not_a_position["error"]
 
     fine = _resolve(engine, instance, {
-        "intent_id": "mv-ok", "type": "nature_sanctuary", "mode": "move", "origin": 40,
+        "intent_id": "mv-ok", "type": "class_capability", "capability_id": "natures_sanctuary_move", "mode": "move", "origin": 40,
     })
     assert fine["ok"] is True, fine.get("error")
     engine.apply_batch(instance, fine["event_batch"])
@@ -405,12 +420,14 @@ def test_a_druids_own_spell_zone_is_not_a_sanctuary_to_move() -> None:
     _state(instance)["combat"]["economy"]["bonus_action"] = 1
 
     moved = _resolve(engine, instance, {
-        "intent_id": "mv-fog", "type": "nature_sanctuary", "mode": "move",
-        "zone_id": fog, "origin": 4000,
+        "intent_id": "mv-fog", "type": "class_capability", "capability_id": "natures_sanctuary_move", "mode": "move",
+        # 20 尺在 120 尺作用距离内，这样被拒的原因只能是"那块区域不是你的"。
+        "zone_id": fog, "origin": 20,
     })
 
     assert moved["ok"] is False
-    assert "not yours" in moved["error"]
+    # 法术区域不是 sanctuary：capability 的 requires_zone_kind 先拒。
+    assert "needs your sanctuary zone" in moved["error"]
     assert _state(instance)["combat"]["zones"][fog]["origin"] == 0
 
 

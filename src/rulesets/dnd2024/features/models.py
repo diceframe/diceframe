@@ -94,7 +94,24 @@ CHECK_WINDOW_TRIGGERS = frozenset({
 # ``undead`` 只接受亡灵，``none`` 表示不取目标（例如自身侦测）。
 TARGET_KINDS = frozenset({
     "none", "creature", "bloodied_creature", "undead", "hostile",
+    # 一个战场坐标：Nature's Sanctuary 的 15 尺 Cube 以它为中心。
+    "position",
 })
+
+#: The kinds of extra value a capability may require beyond its target.
+#: Each one names a closed vocabulary the intent must satisfy; the projection
+#: ships the candidate values so a client never invents one.
+CAPABILITY_PAYLOADS = frozenset({"form", "slot_level", "uses"})
+
+#: payload kind -> the intent field that carries it. The field name belongs to
+#: the declaration, not to combat: that is what keeps ``validation.py`` from
+#: spelling a feature's vocabulary (the coupling ratchet counts every
+#: ``intent.get("literal")``), and it is what the projection ships to the client.
+CAPABILITY_PAYLOAD_FIELDS: dict[str, str] = {
+    "form": "form_ref",
+    "slot_level": "slot_level",
+    "uses": "uses",
+}
 
 
 
@@ -283,6 +300,28 @@ class FeatureCapability:
     # 换一次"从 7 级的 Sorcery Incarnate 才开始。声明出来，引擎就不必记住
     # "哪条能力在几级多出一种付法"。
     requires_feature_id: str = ""
+    # 除了"指向谁"还要一个值的那些能力：Wild Shape 要形态、Wild Resurgence
+    # 要法术位环阶、Nature Magician 要次数。闭集在 CAPABILITY_PAYLOADS，
+    # 具体值由 intent 携带（客户端可选的候选取自投影）。
+    payload_kind: str = ""
+    # 承载载荷值的意图字段名。与种类一起声明，战斗层只读这个字段而不写字符串，
+    # 客户端也从投影里拿它，不必自己维护第二张映射表。
+    payload_field: str = ""
+    # 载荷值的上界，只对 ``uses`` 成立：Nature Magician 一次最多换 4 次。
+    # 0 表示这条能力自己不设上界（环阶由法术位表回答）。
+    payload_limit: int = 0
+    # 只在已经变形时成立（变回去）。形态是运行时事实（forms.active），
+    # 不是角色身上的 condition，不能借 requires_condition 表达。
+    requires_active_form: bool = False
+    # 只对 target_kind == "position" 成立：坐标必须在施法者这么多尺以内。
+    # 与声明绑在一起，而不是在引擎里记 "Land's Aid 60 尺"。
+    origin_limit_ft: int = 0
+    # 移动一个既有区域时，新原点离旧原点最多这么远。与 ``origin_limit_ft``
+    # 量的不是同一段距离，所以是两个字段。
+    origin_move_limit_ft: int = 0
+    # 必须在某个区域里才成立（Nature's Sanctuary 的"移动"要求那块 Cube 还在）。
+    # 区域是战场图上的运行时事实，同样不是角色身上的 condition。
+    requires_zone_kind: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1383,6 +1422,70 @@ class Dnd2024ClassFeatureCatalog:
         requires_feature_id = str(raw.get("requires_feature_id") or "")
         if requires_feature_id:
             _require_id(requires_feature_id, f"{capability_id}.requires_feature_id")
+        payload_kind = str(raw.get("payload_kind") or "")
+        if payload_kind and payload_kind not in CAPABILITY_PAYLOADS:
+            raise ClassFeatureError(
+                f"{capability_id}.payload_kind is not a known payload: {payload_kind!r}"
+            )
+        payload_limit = raw.get("payload_limit", 0)
+        if (
+            isinstance(payload_limit, bool)
+            or not isinstance(payload_limit, int)
+            or payload_limit < 0
+        ):
+            raise ClassFeatureError(
+                f"{capability_id}.payload_limit must be a non-negative integer"
+            )
+        if payload_limit and payload_kind != "uses":
+            raise ClassFeatureError(
+                f"{capability_id}.payload_limit only applies to a uses payload"
+            )
+        if payload_kind == "uses" and not payload_limit:
+            # 没有上界的"次数"没法校验，等于让客户端自己决定付多少。
+            raise ClassFeatureError(
+                f"{capability_id}.payload_kind uses needs a payload_limit"
+            )
+        requires_active_form = raw.get("requires_active_form", False)
+        if not isinstance(requires_active_form, bool):
+            raise ClassFeatureError(
+                f"{capability_id}.requires_active_form must be a boolean"
+            )
+        origin_limit_ft = raw.get("origin_limit_ft", 0)
+        if (
+            isinstance(origin_limit_ft, bool)
+            or not isinstance(origin_limit_ft, int)
+            or origin_limit_ft < 0
+        ):
+            raise ClassFeatureError(
+                f"{capability_id}.origin_limit_ft must be a non-negative integer"
+            )
+        if origin_limit_ft and target_kind != "position":
+            raise ClassFeatureError(
+                f"{capability_id}.origin_limit_ft only applies to a position target"
+            )
+        origin_move_limit_ft = raw.get("origin_move_limit_ft", 0)
+        if (
+            isinstance(origin_move_limit_ft, bool)
+            or not isinstance(origin_move_limit_ft, int)
+            or origin_move_limit_ft < 0
+        ):
+            raise ClassFeatureError(
+                f"{capability_id}.origin_move_limit_ft must be a non-negative integer"
+            )
+        if origin_move_limit_ft and target_kind != "position":
+            raise ClassFeatureError(
+                f"{capability_id}.origin_move_limit_ft only applies to a position target"
+            )
+        requires_zone_kind = str(raw.get("requires_zone_kind") or "")
+        if requires_zone_kind and not _ID_RE.fullmatch(requires_zone_kind):
+            raise ClassFeatureError(
+                f"{capability_id}.requires_zone_kind is not a canonical id"
+            )
+        if origin_move_limit_ft and not requires_zone_kind:
+            # 挪区域的 60 尺是"相对旧区域"量的：没有旧区域就没有可量的一段。
+            raise ClassFeatureError(
+                f"{capability_id}.origin_move_limit_ft needs requires_zone_kind"
+            )
         return FeatureCapability(
             id=capability_id,
             feature_id=feature_id,
@@ -1400,6 +1503,13 @@ class Dnd2024ClassFeatureCatalog:
             requires=tuple(requires),
             exhausted_resource_id=exhausted_resource_id,
             requires_feature_id=requires_feature_id,
+            payload_kind=payload_kind,
+            payload_field=CAPABILITY_PAYLOAD_FIELDS.get(payload_kind, ""),
+            payload_limit=payload_limit,
+            requires_active_form=requires_active_form,
+            origin_limit_ft=origin_limit_ft,
+            origin_move_limit_ft=origin_move_limit_ft,
+            requires_zone_kind=requires_zone_kind,
         )
 
     def label(self, key: str, default: str = "") -> str:

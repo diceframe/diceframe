@@ -66,11 +66,12 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:brutal_strike"),
     DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:improved_brutal_strike"),
     DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:lands_aid"),
-    DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:natures_sanctuary"),
-    DependencyDebt("src/rulesets/dnd2024/combat/availability.py", "feature_literal", "has_feature:wild_shape"),
     DependencyDebt("src/rulesets/dnd2024/combat/check_modes.py", "feature_literal", "feature_value:precise_hunter"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "spell_push_ft"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "spell_push_ft"),
+    # ``origin`` 是一个战场坐标，不是特性词汇：守护它的 capability 校验必须读
+    # 这个字段才能判距离。登记在此而不是让 validation 去猜目标。
+    DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "origin"),
     # S0-F7R: the mastery registry names its own effect kinds, and the commit
     # step branches on them.  Both are data about a *declaration*, not a
     # feature name, so they belong to the mastery module rather than to
@@ -245,7 +246,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/saving_throws.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/attack_resolution.py", "intent_switch", "two_handed"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "type"),
-    DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "uses"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "via_fleet_step"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "kind_branch", "normal"),
     # GAP-43 D: re-key existing reads moved with support actions.
@@ -299,7 +299,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "feature_literal", "feature_value:stunning_strike"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "feature_literal", "feature_value:superior_hunters_prey"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "feature_literal", "has_feature:arcane_apotheosis"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "feature_literal", "has_feature:archdruid"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "feature_literal", "has_feature:brutal_strike"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "feature_literal", "has_feature:horde_breaker"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "feature_literal", "has_feature:improved_blessed_strikes"),
@@ -310,8 +309,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "feature_literal", "has_feature:sorcery_incarnate"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "feature_literal", "has_feature:stunning_strike"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "feature_literal", "has_feature:superior_hunters_prey"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "feature_literal", "has_feature:wild_resurgence"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "feature_literal", "has_feature:wild_shape"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_choices.py", "intent_switch", "ability"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "action"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "actor_id"),
@@ -329,7 +326,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "damage_type"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_choices.py", "intent_switch", "dc"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "decision_id"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "intent_switch", "direction"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "distance"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "duration"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "encounter_instance_id"),
@@ -364,7 +360,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "second_target_of"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "second_target_of"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_choices.py", "intent_switch", "self_restoration_condition"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "intent_switch", "slot_level"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "slot_level"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_choices.py", "intent_switch", "spell_ref"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "intent_switch", "spell_ref"),
@@ -385,7 +380,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "type"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "intent_switch", "type"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "unarmed_damage_type"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "intent_switch", "uses"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "via_fleet_step"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "weapon_swap"),
     # S0-F31: not a feature branch but a *rejection*. Combat has no 10-minute
@@ -421,18 +415,13 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "encounter.unready",
     "end_turn",
     "escape",
-    "form.assume",
-    "form.revert",
     "gm_condition",
     "hide",
     "land_aid",
     "move",
     "multiattack",
-    "nature_magician",
-    "nature_sanctuary",
     "save_action",
     "stabilize",
     "stand_up",
     "superior_hunters_prey",
-    "wild_resurgence",
 })

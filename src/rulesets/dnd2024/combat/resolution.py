@@ -1071,6 +1071,72 @@ class CombatResolutionMixin(
         land = self._land_terrain(character)
         return self.LAND_WARD_DAMAGE.get(land, "")
 
+    def _form_capability_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """The form half of Wild Shape.
+
+        The Bonus Action and the Wild Shape use are declared in the
+        capability's cost; this drops the copies ``_form_events`` emits so one
+        transformation is never charged twice.  What remains is the actual
+        shape change: the temporary HP on the way in, and the revert.
+        """
+
+        # 形态的准入（野兽、CR 上限、飞行、已学会、装备模式）原来挂在
+        # ``form.assume`` 意图上；走 capability 后没有那条路径，所以在这里
+        # 补上——resolve 抛错会丢弃整批，不会被部分应用。
+        actor_id = str(intent["actor_id"])
+        character = self._canonical_for_actor(instance, actor_id)
+        level = declaring_class_level(character, "druid")
+        events = self._form_events(instance, combat, intent)
+        return [
+            event
+            for event in events
+            if not (
+                event.get("type") == "dnd2024.action.spent"
+                or (
+                    event.get("type") == "dnd2024.class_resource.spent"
+                    and event.get("resource_id") == "wild_shape"
+                )
+            )
+        ]
+
+    def _nature_sanctuary_zone_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """The zone half of Nature's Sanctuary.
+
+        The action slot and the Wild Shape use are declared in the
+        capability's cost, so this only changes the battlefield: create the
+        Cube, or move it.  Emitting the spends here as well would charge the
+        transformation twice.
+        """
+
+        actor_id = str(intent["actor_id"])
+        zone_id = sanctuary_zone_id(actor_id)
+        if str(intent.get("mode") or "create") == "move":
+            return [{
+                "type": "dnd2024.zone.moved", "zone_id": zone_id,
+                "origin": int(intent.get("origin", 0) or 0),
+            }]
+        character = self._canonical_for_actor(instance, actor_id)
+        return [{
+            "type": "dnd2024.zone.created", "zone_id": zone_id,
+            "kind": "sanctuary", "shape": "cube", "size_ft": 15,
+            "level": "none", "origin": int(intent.get("origin", 0) or 0),
+            "radius_ft": 7, "magical": False, "concentration": False,
+            "rounds_left": 0,
+            "owner_id": actor_id, "caster_id": actor_id,
+            "beneficiaries": "allies", "half_cover": True,
+            "resistance_from_owner": True,
+            "expires_at_minute": self._logical_minutes(instance) + 1,
+            "expires_at_round": int(combat.get("round", 0) or 0) + SANCTUARY_DURATION_ROUNDS,
+            "ends_on_owner_incapacitated": True,
+            "feature_id": "natures_sanctuary",
+            "projection": "theater_1d",
+            "ward_type": self._land_ward_type(character),
+        }]
+
     def _nature_sanctuary_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     ) -> list[dict[str, Any]]:
@@ -1153,21 +1219,21 @@ class CombatResolutionMixin(
              "direction": direction, "turn_limited": False},
         ]
 
-    def _nature_magician_events(
+    def _wild_resurgence_slot_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """SRD p43：消耗 N 次 Wild Shape，换一个 2N 级的临时法术位。"""
+        """The slot-creation half of Wild Resurgence.
+
+        Both spends live in the capability's ``cost.resources``; emitting them
+        here as well would charge the character twice for one conversion.
+        """
 
         actor_id = str(intent["actor_id"])
-        uses = int(intent.get("uses") or 0)
         return [
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "wild_shape", "amount": uses},
-            # 两次长休之间一次：与 Wild Resurgence 的 use_to_slot 分账。
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "archdruid", "amount": 1},
             {"type": "dnd2024.spell.font_slot_created", "actor_id": actor_id,
-             "slot_level": 2 * uses, "source": "archdruid_nature_magician"},
+             "slot_level": 1, "source": "wild_resurgence"},
+            {"type": "dnd2024.wild_resurgence.used", "actor_id": actor_id,
+             "direction": "use_to_slot", "turn_limited": False},
         ]
 
     def _form_events(
@@ -1182,7 +1248,10 @@ class CombatResolutionMixin(
         actor_id = str(intent["actor_id"])
         character = self._canonical_for_actor(instance, actor_id)
         level = declaring_class_level(character, "druid")
-        if str(intent.get("type")) == "form.revert":
+        if (
+            str(intent.get("type")) == "form.revert"
+            or str(intent.get("mode") or "") == "revert"
+        ):
             return [
                 {"type": "dnd2024.action.spent", "actor_id": actor_id,
                  "resource": "bonus_action", "amount": 1},
@@ -1355,6 +1424,15 @@ class CombatResolutionMixin(
         events.extend(
             self._pay_cost(actor_id, capability, via_fleet_step=via_fleet_step)
         )
+        if capability.once_per_turn:
+            # 声明了"每回合一次"就要有人记这笔账：投影与校验都读
+            # economy.capabilities_used，换回合时整份 economy 被替换，标记
+            # 自动消失，不需要另一条清理路径。
+            events.append({
+                "type": "dnd2024.capability.used",
+                "actor_id": actor_id,
+                "capability_id": capability_id,
+            })
         events.extend(self._fleet_step_grant_events(actor, capability))
         for action in capability.actions:
             context = KindContext(self, instance, combat, actor, intent, tuple(events))
