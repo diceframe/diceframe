@@ -20,6 +20,13 @@ const INTERNAL_KEYS = new Set([
   'kind', 'source_ref', 'automation_level', 'extensions', 'target', 'locale', 'plugin_type',
 ])
 
+// Keys that read/write as long text (multi-line) instead of a single input.
+const LONG_TEXT_KEYS = new Set(['content', 'description', 'summary', 'intro', 'notes', 'text', 'body', 'lore', 'readme'])
+
+function stringFieldType(key: string): 'text' | 'textarea' {
+  return LONG_TEXT_KEYS.has(key) ? 'textarea' : 'text'
+}
+
 const LABELS: Record<string, [string, string]> = {
   name: ['名称', 'Name'], title: ['标题', 'Title'], summary: ['简介', 'Summary'],
   description: ['描述', 'Description'], content: ['内容', 'Content'], tags: ['标签', 'Tags'],
@@ -67,7 +74,7 @@ function collectFields(value: Record<string, unknown>, prefix: string, opts: Der
     if (isPlainObject(val)) { collectFields(val, path, opts, out); continue }
     if (Array.isArray(val)) continue
     if (val === null || val === undefined) continue
-    out.push({ path, label: labelFor(key, opts), type: scalarType(val) })
+    out.push({ path, label: labelFor(key, opts), type: typeof val === 'string' ? stringFieldType(key) : scalarType(val) })
   }
 }
 
@@ -79,16 +86,12 @@ function listFrom(items: Record<string, unknown>[], key: string, opts: DeriveOpt
     if (isPlainObject(itemVal) || Array.isArray(itemVal)) {
       // nested arrays/objects inside rows stay source-only for now
       if (Array.isArray(itemVal) && isStringArray(itemVal)) {
-        fields.push({
-          path: itemKey, label: labelFor(itemKey, opts), type: 'text',
-          format: v => Array.isArray(v) ? v.join('、') : String(v ?? ''),
-          parse: t => t.split(/[,，、]/).map(s => s.trim()).filter(Boolean),
-        })
+        fields.push({ path: itemKey, label: labelFor(itemKey, opts), type: 'tags' })
       }
       continue
     }
     if (itemVal === null || itemVal === undefined) continue
-    fields.push({ path: itemKey, label: labelFor(itemKey, opts), type: scalarType(itemVal) })
+    fields.push({ path: itemKey, label: labelFor(itemKey, opts), type: typeof itemVal === 'string' ? stringFieldType(itemKey) : scalarType(itemVal) })
   }
   return {
     path: key, label: labelFor(key, opts),
@@ -107,20 +110,14 @@ export function descriptorFromValue(value: Record<string, unknown>, opts: Derive
     if (Array.isArray(val)) {
       if (val.length && val.every(isPlainObject)) lists.push(listFrom(val as Record<string, unknown>[], key, opts))
       else if (val.length && isStringArray(val)) {
-        const sample = val[0]
-        fields.push({
-          path: key, label: labelFor(key, opts), type: 'text',
-          format: v => Array.isArray(v) ? v.join('、') : String(v ?? ''),
-          parse: t => t.split(/[,，、]/).map(s => s.trim()).filter(Boolean),
-          ...(sample === undefined ? {} : {}),
-        })
+        fields.push({ path: key, label: labelFor(key, opts), type: 'tags' })
       }
       // empty arrays are not shown until they have a shape
       continue
     }
     if (isPlainObject(val)) { collectFields(val, key, opts, fields); continue }
     if (val === null || val === undefined) continue
-    fields.push({ path: key, label: labelFor(key, opts), type: scalarType(val) })
+    fields.push({ path: key, label: labelFor(key, opts), type: typeof val === 'string' ? stringFieldType(key) : scalarType(val) })
   }
   return { fields, lists }
 }
@@ -158,7 +155,7 @@ export function schemaToDescriptor(schema: JsonSchema, opts: DeriveOptions = {})
           fields: itemFields,
         })
       } else {
-        fields.push({ path: key, label, type: 'text', format: v => Array.isArray(v) ? v.join('、') : String(v ?? ''), parse: t => t.split(/[,，、]/).map(s => s.trim()).filter(Boolean) })
+        fields.push({ path: key, label, type: 'tags' })
       }
     } else {
       fields.push({ path: key, label, type: prop.type === 'number' ? 'number' : prop.type === 'boolean' ? 'toggle' : 'text' })

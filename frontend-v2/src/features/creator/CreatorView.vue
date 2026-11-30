@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, type Component } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { NButton, NInput, NIcon } from 'naive-ui'
+import { NButton, NIcon } from 'naive-ui'
 import { MapOutline, OptionsOutline, GameControllerOutline, BuildOutline } from '@vicons/ionicons5'
 import { useLocale } from '@/composables/useLocale'
 import { creatorCopy } from './copy'
@@ -39,11 +39,6 @@ const heroLoading = ref(false)
 const heroKind = ref<CreatorTemplateId>('manuscript')
 
 // ── Creation kinds (adventure merges the manuscript + graph scaffolds) ──
-const expandedTemplate = ref<string | null>(null)
-const templateName = ref('')
-const templateLoading = ref(false)
-const templateMode = ref<CreatorTemplateId>('manuscript')
-
 interface KindMode { id: CreatorTemplateId; label: string; desc: string }
 interface KindOption { key: string; template: CreatorTemplateId; icon: Component; title: string; desc: string; warning?: string; modes?: KindMode[] }
 
@@ -59,23 +54,11 @@ const kindOptions = computed<KindOption[]>(() => {
     { key: 'toolkit', template: 'toolkit', icon: BuildOutline, title: zh ? '工具扩展' : 'Tools', desc: zh ? '骰子助手、查询器、导入器' : 'Dice helpers, lookups, importers' },
   ]
 })
-function kindOption(key: string): KindOption | undefined { return kindOptions.value.find(option => option.key === key) }
 function kindIconFor(template: CreatorTemplateId) {
   return kindOptions.value.find(option => option.template === template || option.modes?.some(mode => mode.id === template))?.icon || MapOutline
 }
 function kindActive(key: string): boolean {
   return key === 'adventure' ? (heroKind.value === 'manuscript' || heroKind.value === 'adventure') : heroKind.value === key
-}
-function expandTemplate(key: string) {
-  expandedTemplate.value = expandedTemplate.value === key ? null : key
-  if (expandedTemplate.value === key) {
-    templateName.value = ''
-    templateMode.value = kindOption(key)?.template || 'manuscript'
-  }
-}
-function resolvedTemplateFor(key: string): CreatorTemplateId {
-  const option = kindOption(key)
-  return option?.modes ? templateMode.value : (option?.template || 'manuscript')
 }
 
 // ── Projects ────────────────────────────────────────────────
@@ -126,16 +109,6 @@ async function startFromHero() {
   await createAndOpen(name, heroKind.value, text)
   heroInput.value = ''
   heroLoading.value = false
-}
-
-async function startFromTemplate(key: string) {
-  const name = templateName.value.trim()
-  if (!name || templateLoading.value) return
-  templateLoading.value = true
-  await createAndOpen(name, resolvedTemplateFor(key))
-  templateName.value = ''
-  expandedTemplate.value = null
-  templateLoading.value = false
 }
 
 function projectKindLabel(project: CreatorProjectSummary): string {
@@ -221,6 +194,11 @@ onMounted(loadProjects)
             <span v-if="o.warning" class="creator-kind-warn">⚠</span>
           </button>
         </div>
+        <div v-if="kindActive('adventure')" class="creator-hero-kinds">
+          <span class="creator-hero-sub" style="font-size:12px;align-self:center;margin-right:2px">{{ locale === 'zh-CN' ? '起步：' : 'Start: ' }}</span>
+          <button type="button" :class="['creator-hero-kind-chip', { active: heroKind === 'manuscript' }]" @click="heroKind = 'manuscript'">{{ locale === 'zh-CN' ? '从正文写' : 'Write prose' }}</button>
+          <button type="button" :class="['creator-hero-kind-chip', { active: heroKind === 'adventure' }]" @click="heroKind = 'adventure'">{{ locale === 'zh-CN' ? '从结构搭' : 'Build graph' }}</button>
+        </div>
         <p v-if="heroKind === 'gameplay'" class="creator-hero-warn">
           {{ locale === 'zh-CN' ? '⚠ 玩法机制产出的是设计草稿，需进一步实现 Provider 才能运行。' : '⚠ Gameplay produces a design draft only; implementing a Provider is needed to run it.' }}
         </p>
@@ -228,46 +206,6 @@ onMounted(loadProjects)
           {{ t('creatorHeroAction') }} →
         </NButton>
       </form>
-    </section>
-
-    <!-- ── 模板卡 ── -->
-    <section class="creator-templates" data-testid="creator-templates">
-      <h2 class="creator-section-title">{{ t('creatorTemplatesTitle') }}</h2>
-      <div class="creator-template-grid">
-        <div
-          v-for="o in kindOptions"
-          :key="o.key"
-          class="creator-template-card"
-          :class="{ expanded: expandedTemplate === o.key }"
-          :data-testid="`creator-template-${o.key}`"
-        >
-          <button type="button" class="creator-template-btn" @click="expandTemplate(o.key)">
-            <NIcon :component="o.icon" class="creator-template-icon" />
-            <strong>{{ o.title }}</strong>
-            <span class="creator-template-desc">{{ o.desc }}</span>
-            <span v-if="o.warning" class="creator-template-warn">⚠ {{ o.warning }}</span>
-          </button>
-          <form v-if="expandedTemplate === o.key" class="creator-template-form" @submit.prevent="startFromTemplate(o.key)">
-            <div v-if="o.modes" class="creator-template-modes">
-              <button
-                v-for="mode in o.modes"
-                :key="mode.id"
-                type="button"
-                :class="['creator-template-mode', { active: templateMode === mode.id }]"
-                @click="templateMode = mode.id"
-              >
-                <strong>{{ mode.label }}</strong>
-                <span>{{ mode.desc }}</span>
-              </button>
-            </div>
-            <NInput v-model:value="templateName" :placeholder="copy.projectPlaceholder" autofocus />
-            <NButton type="primary" attr-type="submit" :loading="templateLoading" :disabled="!templateName.trim()">
-              {{ t('creatorHeroAction') }}
-            </NButton>
-            <button type="button" class="creator-template-cancel" @click="expandedTemplate = null; templateName = ''">✕</button>
-          </form>
-        </div>
-      </div>
     </section>
 
     <!-- ── 我的作品 ── -->
@@ -297,8 +235,8 @@ onMounted(loadProjects)
     <p v-if="projectError" class="creator-error" role="alert">{{ projectError }}</p>
 
     <!-- ── 内容资产与工具（折叠） ── -->
-    <details class="creator-tools-details" data-testid="creator-tools" open>
-      <summary class="creator-tools-summary">{{ t('creatorToolsTitle') }}</summary>
+    <details class="creator-tools-details" data-testid="creator-tools">
+      <summary class="creator-tools-summary">{{ t('creatorToolsTitle') }} <span class="muted" style="font-size:11px">· {{ locale === 'zh-CN' ? '进阶' : 'Advanced' }}</span></summary>
       <div class="creator-tools-body">
         <section v-for="group in groups" :key="group.id" class="creator-group">
           <header class="creator-group-heading"><h2>{{ groupTitle(group.id) }}</h2></header>

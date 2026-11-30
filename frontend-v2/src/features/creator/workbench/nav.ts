@@ -4,7 +4,7 @@
 
 export type NavView =
   | 'overview' | 'manuscript' | 'structure' | 'source'
-  | 'entity' | 'scenes' | 'lorebook' | 'manifest' | 'rule' | 'gameplay' | 'contract' | 'toolkit' | 'perms'
+  | 'entity' | 'scenes' | 'lorebook' | 'manifest' | 'rule' | 'mechanisms' | 'gameplay' | 'contract' | 'toolkit' | 'perms'
 
 export interface NavItem {
   id: string
@@ -115,6 +115,17 @@ export function buildNav(files: Record<string, string>, kind: string, zh: boolea
   }
 
   if (projectGroup.items.length) groups.push(projectGroup)
+  // Markdown docs (e.g. gameplay design added in place) get a readable group
+  // for kinds that don't already surface a design group.
+  if (kind !== 'gameplay') {
+    const docs = under(files, 'docs/', '.md')
+    if (docs.length) {
+      groups.splice(groups.length - (projectGroup.items.length ? 1 : 0), 0, {
+        id: 'docs', label: L('文档', 'Docs'),
+        items: docs.map(path => ({ id: `src:${path}`, label: stem(path), view: 'gameplay' as NavView, path })),
+      })
+    }
+  }
   return groups
 }
 

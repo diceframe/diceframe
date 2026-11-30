@@ -27,6 +27,7 @@ const emit = defineEmits<{
   select: [path: string]
   source: [path: string]
   form: []
+  'create-sub': [kind: 'rule' | 'gameplay' | 'toolkit']
 }>()
 
 const overview = computed(() => computeContentOverview(props.files, props.kind, props.zh))
@@ -214,18 +215,17 @@ const lorebookDescriptor = computed<SchemaDescriptor>(() => ({
     blank: () => ({ id: `entry_${Math.random().toString(36).slice(2, 8)}`, name: '', content: '', keys: [] }),
     fields: [
       { path: 'name', label: props.zh ? '名称' : 'Name', type: 'text' },
-      { path: 'content', label: props.zh ? '内容' : 'Content', type: 'text' },
-      {
-        path: 'keys', label: props.zh ? '关键词（逗号分隔）' : 'Keys (comma separated)', type: 'text',
-        format: value => Array.isArray(value) ? value.join('、') : String(value ?? ''),
-        parse: text => text.split(/[,，、]/).map(part => part.trim()).filter(Boolean),
-      },
+      { path: 'content', label: props.zh ? '内容' : 'Content', type: 'textarea' },
+      { path: 'keys', label: props.zh ? '关键词' : 'Keys', type: 'tags' },
     ],
   }],
 }))
 function saveLorebook() {
   if (props.path) emit('save', props.path, JSON.stringify(lorebookState.value, null, 2))
 }
+
+const hasRuleFiles = computed(() => Object.keys(props.files).some(path => /(^|\/)content\/rules\//.test(path)))
+function firstRulePath(): string { return Object.keys(props.files).find(path => /(^|\/)content\/rules\//.test(path)) || '' }
 
 // ── Gameplay contract checklist ─────────────────────────────
 const contract = computed(() => {
@@ -395,6 +395,33 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
     <div class="cw-scroll"><div class="cw-wrap">
       <div v-for="perm in permissions" :key="perm" class="cw-perm"><code>{{ perm }}</code><span>{{ zh ? (permDesc[perm] || '') : '' }}</span></div>
       <div class="cw-hint">💡 {{ zh ? '权限在 plugin.json 声明，宿主启动时校验 entrypoint。' : 'Permissions are declared in plugin.json; the host validates the entrypoint on start.' }}</div>
+    </div></div>
+  </div>
+
+  <!-- Mechanisms (rules / gameplay / tools) -->
+  <div v-else-if="view === 'mechanisms'" class="cw-body">
+    <div class="cw-head"><strong>{{ zh ? '机制' : 'Mechanics' }}</strong><span class="cw-meta">{{ zh ? '规则 / 玩法 / 工具' : 'Rules / Gameplay / Tools' }}</span></div>
+    <div class="cw-scroll"><div class="cw-wrap">
+      <div class="cw-card">
+        <div class="cw-cardhead"><strong>{{ zh ? '规则' : 'Rules' }}</strong><span class="cw-tag">{{ zh ? '现成 dnd2024' : 'Built-in dnd2024' }}</span><span class="cw-spacer"></span>
+          <button v-if="hasRuleFiles" type="button" class="cw-btn" @click="emit('select', firstRulePath())">{{ zh ? '打开规则' : 'Open rules' }}</button>
+          <button type="button" class="cw-btn" @click="emit('create-sub', 'rule')">{{ zh ? '自定义规则' : 'Custom rules' }}</button>
+        </div>
+        <div class="cw-meta">{{ zh ? '默认引用现成运行时即可玩；要全新规则再新建「规则」工程。' : 'Uses the built-in runtime; create a Rule project for a new system.' }}</div>
+      </div>
+      <div class="cw-card">
+        <div class="cw-cardhead"><strong>{{ zh ? '玩法' : 'Gameplay' }}</strong><span class="cw-tag plain">{{ zh ? '默认' : 'Default' }}</span><span class="cw-spacer"></span>
+          <button type="button" class="cw-btn" @click="emit('create-sub', 'gameplay')">{{ zh ? '添加玩法' : 'Add gameplay' }}</button>
+        </div>
+        <div class="cw-meta">{{ zh ? '不改回合/推进就用默认；需要新玩法再添加（需实现 provider）。' : 'Keep default turns; add a gameplay for a new loop (needs a provider).' }}</div>
+      </div>
+      <div class="cw-card">
+        <div class="cw-cardhead"><strong>{{ zh ? '工具' : 'Tools' }}</strong><span class="cw-tag plain">{{ zh ? '可选' : 'Optional' }}</span><span class="cw-spacer"></span>
+          <button type="button" class="cw-btn" @click="emit('create-sub', 'toolkit')">{{ zh ? '添加工具' : 'Add tool' }}</button>
+        </div>
+        <div class="cw-meta">{{ zh ? '让 AI 在游戏里调用你的小工具（掷骰/查询…）再添加，作为独立插件。' : 'Let the AI call your helpers; added as a separate plugin.' }}</div>
+      </div>
+      <div class="cw-hint">💡 {{ zh ? '数据类（规则配置/世界/世界书）随冒险包一起；进程类（工具/自定义玩法）作为关联的独立包。' : 'Data kinds ship with the adventure; process kinds (tools/custom gameplay) are linked separate packages.' }}</div>
     </div></div>
   </div>
 
