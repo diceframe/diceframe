@@ -385,7 +385,7 @@ class GameControlService:
         try:
             instance.set_narrative_perspective(perspective)
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "game_control_rejected"}
         await self._dependencies.save_instance(instance)
         return {
             "ok": True,
@@ -402,7 +402,7 @@ class GameControlService:
         try:
             instance.set_gm_style_override(raw)
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "game_control_rejected"}
         await self._dependencies.save_instance(instance)
         return {
             "ok": True,
@@ -419,11 +419,11 @@ class GameControlService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "game not found"}
+            return {"ok": False, "error": "game not found", "error_code": "game_not_found"}
         if not mark_health_event(
             instance, event_id, resolved=resolved, ignored=ignored,
         ):
-            return {"ok": False, "error": "health event not found"}
+            return {"ok": False, "error": "health event not found", "error_code": "health_event_not_found"}
         await self._dependencies.save_instance(instance)
         return {
             "ok": True,

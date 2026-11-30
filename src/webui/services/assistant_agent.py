@@ -145,7 +145,11 @@ def _creator_project_card(store: Any, owner: str, project_id: str) -> dict | Non
     try:
         project = store.read(owner, project_id)["project"]
     except (KeyError, ValueError, PermissionError):
-        return {"error": "project not accessible", "project_id": project_id}
+        return {
+            "error": "project not accessible",
+            "error_code": "creator_project_not_accessible",
+            "project_id": project_id,
+        }
     files = project.get("files") or {}
     chapters = scenes = npcs = 0
     for path, raw in files.items():
@@ -781,7 +785,12 @@ class AgentRuntime:
                                     if not draft or draft.get("blockers") or draft.get("ok") is not True:
                                         raise ValueError("Draft must pass review before saving")
                         except (ValueError, PermissionError) as exc:
-                            invalid = safe_data({"ok": False, "error": str(exc), "executed": False})
+                            invalid = safe_data({
+                                "ok": False,
+                                "error": str(exc),
+                                "error_code": "agent_tool_rejected",
+                                "executed": False,
+                            })
                             await emit("tool_result", {"tool": tool.name, "result": invalid})
                             raise ModelRetry(invalid["error"]) from exc
 
@@ -1234,6 +1243,7 @@ class AgentRuntime:
                 if tool.resumable:
                     result = {**deepcopy(plan.get('execution_state', {}).get('report') or {}),
                               'ok': False, 'status': 'interrupted',
+                              'error_code': 'agent_execution_interrupted',
                               'error': 'Execution interrupted; resume to reconcile owner receipts'}
                     response = {'ok': False, 'result': result}
                 else:
