@@ -17,6 +17,7 @@ Theater combat is untouched: nothing in this module runs unless
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from typing import Any, Iterable, Mapping
 
@@ -660,3 +661,173 @@ def guard_automatic_intent(
         guarded["intent_id"] = f"{guarded.get('intent_id')}:grid-end"
         return guarded
     return candidate
+
+# --- areas of effect -------------------------------------------------------
+#
+# 本步只实现轴对齐的四种形状。锥与线需要「旋转多边形 ∩ 格」（S0-GEO1 D2），
+# 留到步 3：现在没有任何一条已实现的区域法术用到它们，先造只会得到没人跑的
+# 分支，而且很容易让「任意角」悄悄退化成 8 方向查表。
+#
+# 2024 DMG：源点取格交点，某格被覆盖 ≥ 半格即整格受影响。所以判定不是点到点
+# 距离，而是「格与形状的交面积」。格心法看起来更简单，但它与规则差得远（20 尺
+# 球：Chebyshev 81 格、格心欧氏 49 格、半格覆盖 45 格）。
+
+AREA_SHAPES_IMPLEMENTED = frozenset({"sphere", "cube", "cylinder", "emanation"})
+AREA_SHAPES_RESERVED = frozenset({"cone", "line"})
+_HALF_CELL = 0.5
+#: 恰好落在一半的格按「≥」计入；浮点求交的误差可能把它推到另一侧。
+_AREA_EPSILON = 1e-9
+
+
+def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
+    """A token's footprint centre, in cells. Grid intersections are integers."""
+
+    x, y = _anchor(position)
+    return {"x": x, "y": y}
+
+
+def area_covered_cells(
+    board: Mapping[str, Any], area: Mapping[str, Any],
+) -> set[tuple[int, int]]:
+    """Every cell covered by at least half, per the 2024 grid rule.
+
+    The area is ``{shape, size_ft, origin_point}`` where ``origin_point`` is a
+    grid intersection in cell coordinates.  ``cube`` is centred on the origin,
+    matching what theater combat already assumes (``± size/2``); the cube's face
+    orientation is not modelled yet -- that needs the direction field the
+    reserved shapes bring.
+    """
+
+    shape = str(area.get("shape") or "sphere")
+    if shape in AREA_SHAPES_RESERVED:
+        raise SpatialError(
+            "AREA_SHAPE_UNSUPPORTED", f"area shape needs rotation support: {shape}",
+        )
+    if shape not in AREA_SHAPES_IMPLEMENTED:
+        raise SpatialError("AREA_SHAPE_UNKNOWN", f"unknown area shape: {shape}")
+    cell = int(board.get("cell_size") or DEFAULT_CELL_SIZE_FT)
+    if cell <= 0:
+        raise SpatialError("INVALID_BOARD", "board.cell_size must be positive")
+    size = int(area.get("size_ft", 0) or 0)
+    if size <= 0:
+        raise SpatialError("INVALID_AREA", "area size_ft must be positive")
+    raw_origin = area.get("origin_point")
+    if not isinstance(raw_origin, Mapping):
+        raise SpatialError("MISSING_AREA_ORIGIN", "grid area needs origin_point")
+    ox = float(raw_origin.get("x", 0) or 0) * cell
+    oy = float(raw_origin.get("y", 0) or 0) * cell
+    if shape == "cube":
+        half = size / 2.0
+        return _box_cells(ox - half, oy - half, ox + half, oy + half, cell)
+    # sphere / cylinder / emanation: a disc.  Height is stored, not judged
+    # (S0-GEO1 D3 -- the board has no levels yet).
+    return _disc_cells(ox, oy, float(size), cell)
+
+
+def area_contains_position(
+    board: Mapping[str, Any], area: Mapping[str, Any],
+    position: Mapping[str, Any],
+) -> bool:
+    """Whether any cell this token occupies is in the area."""
+
+    return bool(occupied_cells(position) & area_covered_cells(board, area))
+
+
+def _box_cells(
+    x0: float, y0: float, x1: float, y1: float, cell: int,
+) -> set[tuple[int, int]]:
+    need = _HALF_CELL * cell * cell - _AREA_EPSILON
+    cells: set[tuple[int, int]] = set()
+    for i in range(math.floor(x0 / cell), math.floor(x1 / cell) + 1):
+        for j in range(math.floor(y0 / cell), math.floor(y1 / cell) + 1):
+            width = max(0.0, min(x1, (i + 1) * cell) - max(x0, i * cell))
+            height = max(0.0, min(y1, (j + 1) * cell) - max(y0, j * cell))
+            if width * height >= need:
+                cells.add((i, j))
+    return cells
+
+
+def _disc_cells(
+    cx: float, cy: float, radius: float, cell: int,
+) -> set[tuple[int, int]]:
+    need = _HALF_CELL * cell * cell - _AREA_EPSILON
+    cells: set[tuple[int, int]] = set()
+    for i in range(math.floor((cx - radius) / cell), math.floor((cx + radius) / cell) + 1):
+        for j in range(math.floor((cy - radius) / cell), math.floor((cy + radius) / cell) + 1):
+            covered = _circle_rect_area(
+                cx, cy, radius, i * cell, j * cell, (i + 1) * cell, (j + 1) * cell,
+            )
+            if covered >= need:
+                cells.add((i, j))
+    return cells
+
+
+def _circle_rect_area(
+    cx: float, cy: float, radius: float,
+    x0: float, y0: float, x1: float, y1: float,
+) -> float:
+    """Exact area shared by a circle and an axis-aligned rectangle.
+
+    Inclusion-exclusion over the four quadrants around the centre: each quadrant
+    contributes the integral of ``min(top, sqrt(r² - x²))``, which has a closed
+    form.  No sampling -- a sampled "half a cell" would depend on the sample
+    count and could disagree with itself at exactly 50%.
+    """
+
+    def quadrant(x: float, y: float) -> float:
+        """Signed area of the quadrant ``[0, x] × [0, y]`` inside the circle.
+
+        The sign matters: inclusion-exclusion runs over rectangles that may sit
+        entirely on the negative side of the centre, and a function that clamps
+        negatives to zero would silently return 0 for three of the four
+        quadrants.  So this is the odd extension of the positive-quadrant area
+        (``q(-x, y) = -q(x, y)``), which is what makes the four-corner
+        subtraction correct for any rectangle.
+        """
+
+        if radius <= 0.0 or x == 0.0 or y == 0.0:
+            return 0.0
+        sign = (-1.0 if x < 0 else 1.0) * (-1.0 if y < 0 else 1.0)
+        x = min(abs(x), radius)
+        y = min(abs(y), radius)
+        # Below ``split`` the circle height exceeds ``y``, so the slab is full.
+        split = min(x, math.sqrt(max(0.0, radius * radius - y * y)))
+        area = y * split
+        if x > split:
+            area += _circle_integral(split, x, radius)
+        return sign * area
+
+    return (
+        quadrant(x1 - cx, y1 - cy)
+        - quadrant(x0 - cx, y1 - cy)
+        - quadrant(x1 - cx, y0 - cy)
+        + quadrant(x0 - cx, y0 - cy)
+    )
+
+
+def _circle_integral(a: float, b: float, radius: float) -> float:
+    """``∫ sqrt(r² - t²) dt`` from ``a`` to ``b``, for ``0 ≤ a ≤ b ≤ r``."""
+
+    def primitive(t: float) -> float:
+        t = max(0.0, min(t, radius))
+        root = math.sqrt(max(0.0, radius * radius - t * t))
+        return 0.5 * (t * root + radius * radius * math.asin(t / radius))
+
+    return primitive(b) - primitive(a)
+
+
+def zone_origin_point(
+    combat: Mapping[str, Any], actor_id: str,
+) -> dict[str, float] | None:
+    """The cell centre an actor stands on, or ``None`` when it has no cell.
+
+    Zone creation needs a point on the board.  Placement is still "where the
+    anchor stands" -- arbitrary placement needs a targeting intent, which is a
+    later slice; returning ``None`` keeps that limitation explicit instead of
+    inventing coordinates.
+    """
+
+    try:
+        return anchor_point(position_of(combat, str(actor_id)))
+    except SpatialError:
+        return None

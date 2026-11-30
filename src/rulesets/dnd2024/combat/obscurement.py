@@ -21,6 +21,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from . import spatial
+
 #: Ordered, least to most obscuring.
 OBSCUREMENT_LEVELS = ("none", "lightly", "heavily")
 
@@ -100,34 +102,80 @@ def sanctuary_zone_id(actor_id: str) -> str:
     return f"sanctuary:{actor_id}"
 
 
-def zone_covers(combat_row: dict, origin: int, position: int) -> bool:
-    """Whether a zone centred at ``origin`` reaches ``position``."""
+#: 区域的两种投影。缺省是 theater——旧存档、旧事件里没有这个字段，按模型解释。
+THEATER_PROJECTION = "theater_1d"
+GRID_PROJECTION = "grid_2d"
 
-    radius = int(combat_row.get("radius_ft", 0) or 0)
-    return abs(int(origin) - int(position)) <= radius
+
+def zone_shape(zone: Mapping[str, Any]) -> str:
+    return str(zone.get("shape") or zone.get("kind") or "sphere")
+
+
+def zone_size_ft(zone: Mapping[str, Any]) -> int:
+    return int(zone.get("size_ft") or zone.get("radius_ft") or 0)
+
+
+def zone_projection(zone: Mapping[str, Any]) -> str:
+    return str(zone.get("projection") or THEATER_PROJECTION)
+
+
+def _theater_reach_ft(zone: Mapping[str, Any]) -> int:
+    """The one-dimensional reach: a cube's size is its edge, others are radii."""
+
+    size = zone_size_ft(zone)
+    return size // 2 if zone_shape(zone) == "cube" else size
+
+
+def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: str) -> bool:
+    """Whether one actor is inside a zone, under the zone's own projection.
+
+    ``theater_1d`` keeps the pre-grid model untouched: an origin on a line plus
+    a reach.  ``grid_2d`` asks the board instead, so a fog cloud on a tactical
+    map is judged by cells rather than by a coordinate the map never used.
+    """
+
+    if zone_projection(zone) == GRID_PROJECTION:
+        board = combat.get("board") or {}
+        if "cell_size" not in board:
+            raise spatial.SpatialError(
+                "INVALID_BOARD", "grid zone is in a combat with no board",
+            )
+        try:
+            position = spatial.position_of(combat, str(actor_id))
+        except spatial.SpatialError:
+            # A combatant with no spatial position is not somewhere in the area.
+            return False
+        area = {
+            "shape": zone_shape(zone),
+            "size_ft": zone_size_ft(zone),
+            "origin_point": zone.get("origin_point"),
+        }
+        return spatial.area_contains_position(board, area, position)
+    position = int((combat.get("positions") or {}).get(str(actor_id), 0) or 0)
+    origin = int(zone.get("origin", 0) or 0)
+    return abs(position - origin) <= _theater_reach_ft(zone)
 
 
 def zone_members(
-    combat: dict, zone: dict, positions: dict[str, int], predicate,
+    combat: Mapping[str, Any], zone: Mapping[str, Any], predicate=None,
 ) -> list[str]:
     """Who is inside this area, in a stable order.
 
-    The area is a one-dimensional projection: an origin plus a size.  Members
-    are ``|position - origin| <= reach``; ``predicate(actor_id)`` filters for
-    the abilities that only cover allies (Nature's Sanctuary).
+    The roster comes from the projection: theater combat keeps one coordinate
+    per combatant in ``positions``, grid combat keeps ``spatial_position``.
+    Reading the wrong one is how a fog cloud ends up covering nobody.
     """
 
-    shape = str(zone.get("shape") or "sphere")
-    size = int(zone.get("size_ft") or zone.get("radius_ft") or 0)
-    reach = size // 2 if shape == "cube" else size
-    origin = int(zone.get("origin", 0) or 0)
+    if zone_projection(zone) == GRID_PROJECTION:
+        roster = (combat.get("spatial_position") or {}).keys()
+    else:
+        roster = (combat.get("positions") or {}).keys()
     members: list[str] = []
-    for actor_id, position in sorted(positions.items()):
-        if abs(int(position) - origin) > reach:
-            continue
+    for actor_id in sorted(str(actor) for actor in roster):
         if predicate is not None and not predicate(actor_id):
             continue
-        members.append(str(actor_id))
+        if zone_contains(combat, zone, actor_id):
+            members.append(actor_id)
     return members
 
 

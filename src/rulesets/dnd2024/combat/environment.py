@@ -10,7 +10,7 @@ from .obscurement import (
     best_obscurement,
     effective_level,
     obscurement_row,
-    zone_covers,
+    zone_contains,
 )
 from src.rulesets.dnd2024.features.resources import long_effect_active
 from .primitives import world_minutes, SMITE_OF_PROTECTION_CONDITION
@@ -218,11 +218,10 @@ class CombatEnvironmentMixin:
             if level != "none":
                 levels.append(level)
                 sources.append(str(declared.get("source") or "gm"))
-        position = self._position(combat, str(actor_id))
         for zone_id, zone in sorted((combat.get("zones") or {}).items()):
             if not isinstance(zone, dict):
                 continue
-            if not zone_covers(zone, int(zone.get("origin", 0) or 0), position):
+            if not zone_contains(combat, zone, str(actor_id)):
                 continue
             levels.append(str(zone.get("level") or "none"))
             sources.append(f"zone:{zone_id}")
@@ -266,12 +265,11 @@ class CombatEnvironmentMixin:
 
         if not actor_id:
             return "none"
-        position = int((combat.get("positions") or {}).get(actor_id, 0) or 0)
         level = "none"
         for zone in (combat.get("zones") or {}).values():
             if not isinstance(zone, dict) or not zone.get("half_cover"):
                 continue
-            if not zone_covers(zone, int(zone.get("origin", 0) or 0), position):
+            if not zone_contains(combat, zone, actor_id):
                 continue
             if str(zone.get("beneficiaries") or "all") == "allies" and side != "party":
                 continue

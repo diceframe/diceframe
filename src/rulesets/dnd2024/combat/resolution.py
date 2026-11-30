@@ -1021,8 +1021,7 @@ class CombatResolutionMixin(
         actor = self._actor_view(instance, combat, actor_id)
         origin = int(intent.get("origin", 0) or 0)
         inside = set(zone_members(
-            combat, {"shape": "sphere", "size_ft": 10, "origin": origin},
-            combat.get("positions") or {}, None,
+            combat, {"shape": "sphere", "size_ft": 10, "origin": origin}, None,
         ))
         # 校验层已拒绝重复目标；这里再去一次重，"一个目标最多一段伤害"不依赖调用方。
         targets = list(dict.fromkeys(

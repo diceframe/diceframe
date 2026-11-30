@@ -1059,6 +1059,13 @@ class CombatReducerMixin:
                 "feature_id": str(event.get("feature_id") or ""),
                 "projection": str(event.get("projection") or "theater_1d"),
             }
+            # 二维棋盘上的原点只在 grid 里出现；缺省不写键，避免给 theater 的
+            # 区域添一个永远为 null 的字段（判断“有没有”只有一种答案）。
+            point = event.get("origin_point")
+            if isinstance(point, dict):
+                zones[zone_id]["origin_point"] = {
+                    "x": float(point["x"]), "y": float(point["y"]),
+                }
             return
         if event_type == "dnd2024.zone.removed":
             (combat.get("zones") or {}).pop(str(event["zone_id"]), None)
