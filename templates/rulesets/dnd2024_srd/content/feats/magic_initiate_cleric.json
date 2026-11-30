@@ -4,26 +4,21 @@
   "id": "magic_initiate_cleric",
   "automation_level": "guided",
   "category": "origin",
-  "parameters": {"spell_list": "cleric"},
+  "parameters": {
+    "spell_list": "cleric",
+    "spell_grant_cantrips": 2,
+    "spell_grant_level_1": 1,
+    "spell_grant_free_cast": 1,
+    "spell_grant_replacement": "level_up"
+  },
   "choice_specs": [
-    {"id": "spellcasting_ability", "count": 1, "option_ids": ["int", "wis", "cha"]},
     {
-      "id": "cantrips",
-      "count": 2,
-      "option_ids": [
-        "guidance", "light", "mending", "resistance", "sacred_flame",
-        "spare_the_dying", "thaumaturgy"
-      ]
-    },
-    {
-      "id": "level_1_spell",
+      "id": "spellcasting_ability",
       "count": 1,
       "option_ids": [
-        "bane", "bless", "command", "create_or_destroy_water", "cure_wounds",
-        "detect_evil_and_good", "detect_magic", "detect_poison_and_disease",
-        "guiding_bolt", "healing_word", "inflict_wounds",
-        "protection_from_evil_and_good", "purify_food_and_drink", "sanctuary",
-        "shield_of_faith"
+        "int",
+        "wis",
+        "cha"
       ]
     }
   ],

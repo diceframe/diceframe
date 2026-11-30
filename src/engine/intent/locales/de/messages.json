@@ -3,5 +3,18 @@
   "unbacked_purchase_notice": "Der Gegenstand wurde nicht übergeben, da die Zahlung noch nicht bestätigt ist.",
   "unpriced_purchase_notice": "Es wurde kein Kaufauftrag erstellt: Der Preis muss eine ausdrückliche, abrechenbare Währung enthalten. Es wurde nichts abgebucht und kein Gegenstand gewährt.",
   "pending_decision_notice": "Abrechnung ausstehend: Abhängige Ergebnisse sind noch nicht wirksam.",
-  "economy_repair_prompt": "Wirtschafts-Nachprüfung: Prüfe nur Spieleraktionen und die letzte GM-Erzählung auf klare Käufe. Rufe dice_checks einmal mit checks=[] auf. Verwende nur ausdrücklich genannte Preise und Währungen; rate niemals. Bei klarem Kauf ohne abrechenbaren Preis: price_source=none verwenden und amount/unit weglassen."
+  "economy_repair_prompt": "Wirtschafts-Nachprüfung: Prüfe nur Spieleraktionen und die letzte GM-Erzählung auf klare Käufe. Rufe dice_checks einmal mit checks=[] auf. Verwende nur ausdrücklich genannte Preise und Währungen; rate niemals. Bei klarem Kauf ohne abrechenbaren Preis: price_source=none verwenden und amount/unit weglassen.",
+  "check_label": "{subject}-Probe",
+  "advantage_coc_cancelled": "Bonus- und Strafwürfel heben sich gegenseitig auf.",
+  "advantage_coc_bonus": "Bonuswürfel: gemeinsame Einerstelle, die zusätzliche Zehnerstelle behält den niedrigeren Endwert.",
+  "advantage_coc_penalty": "Strafwürfel: gemeinsame Einerstelle, die zusätzliche Zehnerstelle behält den höheren Endwert.",
+  "advantage_d20_cancelled": "Vorteil und Nachteil heben sich gegenseitig auf.",
+  "advantage_d20_advantage": "Vorteil: 2d20, höheren Wert behalten.",
+  "advantage_d20_disadvantage": "Nachteil: 2d20, niedrigeren Wert behalten.",
+  "duplicate_channel_note": "Die situative Anpassung enthielt einen doppelten oder unbelegten Eintrag; es wurde nur ein Kanal angewendet.",
+  "modifier_proficiency": "Übungsbonus {value}",
+  "modifier_skill": "Fertigkeit {skill} {value} → Bonus {bonus}",
+  "modifier_attribute": "Attribut {value}",
+  "modifier_situational": "situativ {value}",
+  "modifier_separator": "; "
 }

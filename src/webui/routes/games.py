@@ -93,6 +93,10 @@ from src.webui.routes.game_character_routes import (
     api_seat_token_claim,
     api_seat_token_issue,
 )
+from src.webui.routes.dnd5e_import import (
+    api_dnd5e_character_commit,
+    api_dnd5e_character_preview,
+)
 from src.webui.routes.game_package_routes import (
     _SavePackageTooLarge,
     _read_save_upload as _read_save_upload_impl,
@@ -114,7 +118,13 @@ from src.webui.routes.storytelling import (
     api_set_story_mode,
     api_set_story_speaker_portrait,
 )
-from src.webui.routes.manual_roll_routes import api_manual_roll_list, api_manual_roll_create, api_manual_roll_resolve, api_manual_roll_cancel
+from src.webui.routes.manual_roll_routes import (
+    api_manual_roll_cancel,
+    api_manual_roll_create,
+    api_manual_roll_list,
+    api_manual_roll_quick,
+    api_manual_roll_resolve,
+)
 
 
 async def _read_save_upload(reader) -> bytes:
@@ -156,6 +166,7 @@ def register_games(app: web.Application) -> None:
     app.router.add_get("/api/games/{game_key}/player-context", api_player_context)
     app.router.add_get("/api/games/{game_key}/roll-requests", api_manual_roll_list)
     app.router.add_post("/api/games/{game_key}/roll-requests", api_manual_roll_create)
+    app.router.add_post("/api/games/{game_key}/roll-requests/quick", api_manual_roll_quick)
     app.router.add_post("/api/games/{game_key}/roll-requests/{request_id}/roll", api_manual_roll_resolve)
     app.router.add_post("/api/games/{game_key}/roll-requests/{request_id}/cancel", api_manual_roll_cancel)
     app.router.add_get("/api/games/{game_key}/health", api_game_health)
@@ -308,6 +319,14 @@ def register_games(app: web.Application) -> None:
         "PUT", "/api/games/{game_key}/npc/{npc_id}/voice", api_npc_voice_update
     )
     app.router.add_post("/api/games/{game_key}/players", api_player_create)
+    app.router.add_post(
+        "/api/games/{game_key}/dnd5e/characters/preview",
+        api_dnd5e_character_preview,
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/dnd5e/characters/commit",
+        api_dnd5e_character_commit,
+    )
     app.router.add_post(
         "/api/games/{game_key}/players/{uid}/seat-token", api_seat_token_issue
     )

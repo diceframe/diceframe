@@ -5,12 +5,12 @@
     "src/adventures": 11,
     "src/asr": 13,
     "src/bots/bridge_core": 385,
-    "src/commands": 553,
+    "src/commands": 552,
     "src/compat": 41,
     "src/content": 22,
     "src/creator": 35,
     "src/docker_launcher": 6,
-    "src/engine": 236,
+    "src/engine": 204,
     "src/engine/intent": 6,
     "src/engine/modules": 5,
     "src/gameplays": 2,
@@ -38,10 +38,10 @@
   },
   "mechanics": {
     "src/engine/character_utils.py": 23,
-    "src/engine/checks.py": 31,
+    "src/engine/checks.py": 7,
     "src/engine/combat.py": 13,
     "src/engine/combat_narrative.py": 2,
-    "src/engine/constants.py": 78,
+    "src/engine/constants.py": 70,
     "src/engine/dice.py": 1,
     "src/engine/economy.py": 3,
     "src/engine/game_context_projector.py": 1,
@@ -77,5 +77,5 @@
     "src/rulesets/sequential_actions.py": 6,
     "src/rulesets/stdio_transport.py": 5
   },
-  "total": 3248
+  "total": 3215
 }

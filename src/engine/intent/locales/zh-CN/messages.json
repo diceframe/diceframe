@@ -3,5 +3,18 @@
   "unbacked_purchase_notice": "支付尚未确认，本次购买的物品未发放。",
   "unpriced_purchase_notice": "未建立购买订单：需要明确且可结算的币种报价。本次未扣款，也未发放物品。",
   "pending_decision_notice": "结算待确认：关联结果尚未生效。",
-  "economy_repair_prompt": "经济报价补扫：只重新检查提供的玩家行动和最近 GM 叙事中的明确购买意图。必须返回一次 dice_checks 工具调用，checks=[]。只把玩家明确要买的商品放入 economy_actions。如果人类明确说出了金额和币种，原样填写；如果购买明确但没有价格，或币种无法表示，仍输出无价意图，使用 price_source=none 并省略 amount/unit。绝不推断价格、数量、币种、预算或目标。没有明确购买时返回空数组。"
+  "economy_repair_prompt": "经济报价补扫：只重新检查提供的玩家行动和最近 GM 叙事中的明确购买意图。必须返回一次 dice_checks 工具调用，checks=[]。只把玩家明确要买的商品放入 economy_actions。如果人类明确说出了金额和币种，原样填写；如果购买明确但没有价格，或币种无法表示，仍输出无价意图，使用 price_source=none 并省略 amount/unit。绝不推断价格、数量、币种、预算或目标。没有明确购买时返回空数组。",
+  "check_label": "{subject}检定",
+  "advantage_coc_cancelled": "奖励骰与惩罚骰同时存在，已抵消",
+  "advantage_coc_bonus": "奖励骰：共享个位，额外十位取较低最终值",
+  "advantage_coc_penalty": "惩罚骰：共享个位，额外十位取较高最终值",
+  "advantage_d20_cancelled": "优势与劣势同时存在，已抵消",
+  "advantage_d20_advantage": "优势：2d20 取高",
+  "advantage_d20_disadvantage": "劣势：2d20 取低",
+  "duplicate_channel_note": "情境修正存在重复或无依据的计入项，已按单一渠道结算。",
+  "modifier_proficiency": "熟练加值 {value}",
+  "modifier_skill": "技能「{skill}」{value} → 加值 {bonus}",
+  "modifier_attribute": "{subject}加值 {value}",
+  "modifier_situational": "情境修正 {value}",
+  "modifier_separator": "；"
 }

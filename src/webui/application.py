@@ -38,10 +38,12 @@ from src.webui.routes.character_cards import register_character_cards
 from src.webui.routes.content import register_content
 from src.webui.routes.content_review import register as register_content_review
 from src.webui.routes.creator import register_creator
+from src.webui.routes.foundry import register_foundry
 from src.webui.routes.games import register_games
 from src.webui.routes.generated_images import register_generated_images
 from src.webui.routes.embedding_models import register_embedding_models
 from src.webui.routes.generation import register_generation
+from src.webui.routes.honors import HONORS_SERVICE_KEY, register_honors
 from src.webui.routes.hub import register_hub
 from src.webui.routes.launcher import LAUNCHER_DATA_DIR_KEY, register_launcher
 from src.webui.routes.legal import register_legal
@@ -53,6 +55,7 @@ from src.webui.routes.pages import add_response_security_headers, register_pages
 from src.webui.routes.pairing import PAIRING_SERVICE_KEY, register_pairing
 from src.webui.routes.plugins import register_plugins
 from src.webui.routes.rules import register_rules
+from src.webui.routes.tactical_scene import register_tactical_scene
 from src.webui.routes.scene_images import register_scene_images
 from src.webui.routes.security import register_security
 from src.webui.routes.speech import register_speech
@@ -62,6 +65,7 @@ from src.webui.routes.tunnel import register_tunnel
 from src.webui.routes.updater import register_updater
 from src.webui.routes.ui_actions import register_ui_actions
 from src.webui.routes.worlds import register_worlds
+from src.webui.services.honors import HonorsService
 from src.webui.services.security import SecurityTransportService
 from src.webui.session import SessionManager, session_middleware
 from src.webui.update_admission import update_admission
@@ -144,6 +148,7 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
         host_data,
         dependencies.transport,
     )
+    application[HONORS_SERVICE_KEY] = HonorsService(host_data)
     register_routes(application, dependencies)
     return application
 
@@ -162,6 +167,7 @@ def register_routes(
     register_security(application)
     register_announcements(application)
     register_hub(application)
+    register_honors(application)
     register_legal(application)
     register_assistant(application)
     register_tunnel(application)
@@ -185,6 +191,8 @@ def register_routes(
     register_avatars(application)
     register_scene_images(application)
     register_maps(application)
+    register_tactical_scene(application)
+    register_foundry(application)
     application.router.add_get("/api/config", dependencies.config_get)
     application.router.add_post("/api/config", dependencies.config_post)
     application.router.add_post(
