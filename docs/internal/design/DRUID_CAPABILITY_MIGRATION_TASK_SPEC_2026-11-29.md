@@ -86,3 +86,25 @@
 - 需要改 `FeatureCapability` 的**已有**字段语义 → 停止，先评审；
 - 需要把触发式窗口（GAP-43）一起改 → 停止，分片；
 - 某个特性需要"动态成本"（成本随形态/环阶变化）而现有 `CapabilityCost` 表达不了 → 停止，先补成本模型。
+
+## 8. 评审补齐（2026-11-30）
+
+首版实现只落了引擎侧：删掉了四条 `elif`，但投影、面板与两条"声明了却没人读"的字段没跟上。评审发现的偏差与处理：
+
+| 偏差 | 现象 | 处理 |
+|---|---|---|
+| `form.assume` / `form.revert` / `nature_sanctuary` 仍由 `available_intents` 发包 | 面板按服务端给的动作提交，`resolve_intent` 已无分支，抛未捕获的 `unsupported intent`（那条 `else` 标着 `# pragma: no cover - validation guards this`） | 投影改为只发 `class_capability`；`form.assume` 这类旧意图从 `INTENT_TYPES` 移除，提交时由校验层拒（返回 `ok: false`，不再抛） |
+| `_validate_druid_conversion` 的 `if` 守卫被删、方法体留在 12 空格缩进 | 整段并进上面的 `if kind == "enemy"` 块成为死代码：Wild Resurgence / Nature Magician 的资格校验全部失效；`uses: -3`、`slot_level: 0` 一路走到 resolver，靠 reducer 的 "already spent" 兜底 | 补齐为 `payload_kind` 驱动的校验：通用范围在 `_validate_capability_payload`，角色相关的边界（该环有没有槽、还剩几次）在 kind handler 的 `validate` |
+| `payload_kind` 声明了但零消费 | 与上一条同源：三种载荷都只写在 JSON 里 | `payload_field` 一并声明（字段名属于声明，不属于战斗层）；投影下发 `payload.field` + 候选值，面板照抄 |
+| `once_per_turn` 声明了但没人记账 | 唯一的读者是 `economy[f"{id}_used"]`，而没有任何代码写它 | `_class_capability_events` 发 `dnd2024.capability.used`，reducer 记进 `economy.capabilities_used`；换回合时整份 economy 被替换，标记随之消失 |
+| Nature's Sanctuary 的 60 尺与"这块区域是你的" | 前者硬编码在 `validation.py` 且靠 `intent["mode"]` 判别；后者只校验"战场上存在同类区域" | 新增声明字段 `origin_move_limit_ft`；`requires_zone_kind` 收紧为"**你的**区域"（按 `owner_id`），移动距离相对旧原点 |
+| 面板无载荷入口 | 四个特性里只有 Wild Shape 有 UI（且发的是旧意图），Nature's Sanctuary / Nature Magician / Wild Resurgence 从来没有入口 | 抽 `useCapabilityDock.ts`：形态 / 环阶 / 次数 / 落点四种输入都由投影驱动；面板体积回到棘轮线以下 |
+
+验收矩阵第 7 条（"面板没入口不算交付"）此前是空的，现在有 vitest 覆盖；闭环不变量见 `tests/rulesets/test_dnd2024_capability_projection.py`（"投影给出的每个动作原样提交必须能通过校验"）。
+
+## 9. 未决
+
+- `payload_kind: "uses"` 的花费对象仍写死为 `wild_shape`：投影阶段读 `resource_state(character, "wild_shape")`、handler 校验也读同一个 id。第二个"次数型"能力出现时应改为声明字段（如 `payload_resource_id`），本片只有一个消费者，先不造参数。
+- `natures_sanctuary` 的落点仍是 1 维坐标（`origin`，施法者 ±120 尺）。二维棋盘上的任意点放置要 `targeting` 意图，属于 S0-GEO1 后续片。
+- 区域移动的 60 尺只对 theater 投影成立；`zone.moved` 不写 `origin_point`，grid 区域暂时不能移动。
+- "每回合一次"现在有两个记账处：`economy.capabilities_used`（通道为每条 `once_per_turn` 声明记）与 `economy.<id>_used`（Action Surge 的 handler 自己写）。可用性判断读两者之一，行为正确但同一事实有两个来源；清理时把后者并进前者即可，公开事件里 `flags: {"action_surge_used": true}` 需要同时改三处断言。
