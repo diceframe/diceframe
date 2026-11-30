@@ -7,12 +7,14 @@ INDEX_TOOLS = frozenset({'creator_project_read', 'creator_project_inspect'})
 FILE_TOOL = 'creator_project_read_file'
 READ_TOOLS = INDEX_TOOLS | {FILE_TOOL}
 
-STALL_AFTER_REPEATS = 3
+STALL_AFTER_REPEATS = 5
 
 REPEAT_HINT = (
     'You already read this exact content earlier in this run and nothing changed. '
-    'Do not read it again. Make progress now: write with creator_project_update, or answer the user. '
-    'If the project is empty or nearly empty, create the requested content directly.'
+    'Do not read it again. The project card already lists the files and counts, and '
+    'creator_project_compile reports the compiled structure. Make progress now: write '
+    'with creator_manuscript_patch or creator_manuscript_create, or answer the user. If the '
+    'project is empty or nearly empty, create the requested content directly.'
 )
 
 CREATOR_GUIDANCE = (

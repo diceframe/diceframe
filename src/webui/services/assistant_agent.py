@@ -148,6 +148,7 @@ def _creator_project_card(store: Any, owner: str, project_id: str) -> dict | Non
         return {"error": "project not accessible", "project_id": project_id}
     files = project.get("files") or {}
     chapters = scenes = npcs = 0
+    npc_ids: set[str] = set()
     for path, raw in files.items():
         if path.endswith("adventure.json"):
             try:
@@ -159,8 +160,21 @@ def _creator_project_card(store: Any, owner: str, project_id: str) -> dict | Non
                             if node.get("type") == "npc")
             except (TypeError, ValueError):
                 pass
+        if path.startswith("manuscript/") and path.lower().endswith(".md"):
+            # Manuscript projects keep prose only; count the structure the
+            # parser will produce, so the author and the agent are not told the
+            # project is empty right after a chapter was written.
+            for line in str(raw).splitlines():
+                stripped = line.strip()
+                if stripped.startswith("### "):
+                    scenes += 1
+                elif stripped.startswith("## "):
+                    chapters += 1
+                elif stripped.startswith("@npc "):
+                    npc_ids.add(stripped[5:].strip())
         if re.search(r"(^|/)content/npcs/[^/]+\.json$", path):
             npcs += 1
+    npcs += len(npc_ids)
     listing = sorted(files)
     return {"id": project.get("id"), "name": project.get("name"),
             "revision": project.get("revision"), "file_count": len(files),
@@ -792,11 +806,10 @@ class AgentRuntime:
                         # Both automatic and manually approved writes use the
                         # same durable plan, guard and receipt boundary.
                         if tool.mutation:
-                            if not allowed(tool, args):
-                                from pydantic_ai import ApprovalRequired
-                                raise ApprovalRequired()
                             # Mark the pre-edit revision once per run so the whole
-                            # writing task can be reverted as one unit.
+                            # writing task can be reverted as one unit. This sits
+                            # before the permission gate: approval-confirmed writes
+                            # never pass through `allowed`, and undo must cover them.
                             if (not creator_checkpoint['marked'] and self.deps.creator_projects is not None
                                     and tool.name.startswith('creator_manuscript_')):
                                 try:
@@ -806,6 +819,9 @@ class AgentRuntime:
                                 except (KeyError, ValueError, PermissionError):
                                     pass
                                 creator_checkpoint['marked'] = True
+                            if not allowed(tool, args):
+                                from pydantic_ai import ApprovalRequired
+                                raise ApprovalRequired()
                             plan = self._proposal(session, tool, args, owner)
                             session.data['authorization']['remaining_steps'] -= 1
                             self._write(session)
@@ -1032,6 +1048,17 @@ class AgentRuntime:
                     if tool is None or not tool.mutation:
                         raise ValueError("Unknown approval tool")
                     args = validate_arguments(deferred.args_as_dict(), tool.schema)
+                    # Approval-path writes never enter adapt(tool).call(); mark
+                    # the run's start here so undo covers confirmed writes too.
+                    if (not creator_checkpoint['marked'] and self.deps.creator_projects is not None
+                            and tool.name.startswith('creator_manuscript_')):
+                        try:
+                            self.deps.creator_projects.mark_checkpoint(
+                                owner, args.get('project_id', ''),
+                                revision=args.get('expected_revision', 0))
+                        except (KeyError, ValueError, PermissionError):
+                            pass
+                        creator_checkpoint['marked'] = True
                     await emit("approval", self._proposal(session, tool, args, owner))
                     session.data['task']['status'] = 'approval_required'
                     await progress()
