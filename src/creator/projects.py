@@ -20,7 +20,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from src.creator.manuscript import CompileResult, compile_project, is_manuscript_path, manuscript_paths
+from src.creator.manuscript import (
+    CompileResult, adventure_structure, compile_project, is_manuscript_path, manuscript_paths,
+)
 
 
 _PROJECT_ID_RE = re.compile(r"^project-[a-zA-Z0-9_-]{8,48}$")
@@ -591,6 +593,7 @@ class CreatorProjectStore:
             "errors": result.errors,
             "warnings": result.warnings,
             "directories": result.directories,
+            "structure": adventure_structure(result) if result.ok else [],
             "artifacts": [{"path": path, "chars": len(payload)}
                            for path, payload in sorted(result.compiled.items())],
             "references": result.references,

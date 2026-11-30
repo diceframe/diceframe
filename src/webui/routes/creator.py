@@ -50,6 +50,34 @@ async def api_creator_project_worker_run(request: web.Request) -> web.Response:
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
+async def api_creator_project_tool_test(request: web.Request) -> web.Response:
+    denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("expected a JSON object")
+        result = await _get_api(request).test_creator_tool(
+            _owner_id(request),
+            request.match_info["project_id"],
+            expected_revision=body.get("expected_revision"),
+            tool=body.get("tool"),
+            arguments=body.get("arguments"),
+        )
+    except KeyError as exc:
+        return web.json_response(
+            error_payload('webui.routes.creator.project_not_found', detail=str(exc)),
+            status=404,
+        )
+    except (ValueError, PermissionError, TypeError) as exc:
+        return web.json_response(
+            error_payload('webui.routes.creator.tool_test_rejected', detail=str(exc)),
+            status=409,
+        )
+    return web.json_response(result, status=200 if result.get("ok") else 422)
+
+
 async def api_creator_project_create(request: web.Request) -> web.Response:
     denied = _require_confirmed_request(request)
     if denied is not None:
@@ -269,6 +297,7 @@ def register_creator(app: web.Application) -> None:
     app.router.add_get("/api/creator/projects/{project_id}", api_creator_project)
     app.router.add_get("/api/creator/projects/{project_id}/worker-jobs", api_creator_project_worker_jobs)
     app.router.add_post("/api/creator/projects/{project_id}/worker-run", api_creator_project_worker_run)
+    app.router.add_post("/api/creator/projects/{project_id}/tool-test", api_creator_project_tool_test)
     app.router.add_patch("/api/creator/projects/{project_id}", api_creator_project_update)
     app.router.add_post("/api/creator/projects/{project_id}/undo", api_creator_project_undo)
     app.router.add_post("/api/creator/projects/{project_id}/compile", api_creator_project_compile)
