@@ -535,7 +535,7 @@ class UpdaterService:
             return {"ok": False, "error": t("webui.services.updater.update_in_progress"), "error_code": "updater_update_in_progress"}
         target = self._rollback_target()
         if target is None:
-            return {"ok": False, "error": self.get_rollback_status()["reason"]}
+            return {"ok": False, "error": self.get_rollback_status()["reason"], "error_code": "updater_rollback_unavailable"}
 
         mode, target_dir, version = target
         if mode == "docker" and os.getenv("TRPG_DOCKER_DATA_HOME"):
@@ -607,19 +607,20 @@ class UpdaterService:
             return {
                 "ok": False,
                 "error": support.get("hint") or t("webui.services.updater.auto_update_unsupported"),
+                "error_code": "updater_auto_update_unsupported",
             }
         mode = str(support.get("mode", ""))
         if kind != mode:
             return {"ok": False, "error": t(
                 "webui.services.updater.portable_package_required" if mode == "portable" else "webui.services.updater.source_package_required"
-            )}
+            ), "error_code": "updater_package_kind_mismatch"}
 
         check = await self._check_updates()
         if not check.get("ok"):
-            return {"ok": False, "error": check.get("error", "版本检查失败")}
+            return {"ok": False, "error": check.get("error", "版本检查失败"), "error_code": "updater_version_check_failed"}
         latest = check.get("latest") or {}
         if not latest:
-            return {"ok": False, "error": t("webui.services.updater.latest_not_found"), "no_release": True}
+            return {"ok": False, "error": t("webui.services.updater.latest_not_found"), "error_code": "updater_latest_not_found", "no_release": True}
         version = str(latest.get("version", ""))
         selection = select_asset(latest, kind, version)
         if not selection:
@@ -741,14 +742,18 @@ class UpdaterService:
 
         support = is_self_update_supported(self._root)
         if not support.get("supported"):
-            return {"ok": False, "error": support.get("hint") or t("webui.services.updater.auto_update_unsupported")}
+            return {
+                "ok": False,
+                "error": support.get("hint") or t("webui.services.updater.auto_update_unsupported"),
+                "error_code": "updater_auto_update_unsupported",
+            }
 
         kind = str(self._state.get("kind", ""))
         mode = str(support.get("mode", ""))
         if kind != mode:
             return {"ok": False, "error": t(
                 "webui.services.updater.portable_package_required" if mode == "portable" else "webui.services.updater.source_package_required"
-            )}
+            ), "error_code": "updater_package_kind_mismatch"}
 
         version = str(self._state.get("version", ""))
         if version_key(version) == version_key(__version__):

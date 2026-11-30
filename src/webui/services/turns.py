@@ -202,6 +202,8 @@ def _gate_rejection(instance: "GameInstance", actor_uid: str, code: str) -> Turn
     """Map admission codes to the existing response text and HTTP status."""
     if code == PLAYER_NOT_IN_GAME:
         # Preserve the existing error-only membership response contract.
+        # ADR-0015 §4 的 R4-a 例外：这个 error-only 响应由出口补码，
+        # 抛出点不声明（tests/test_player_control_authority.py 保护它）。
         return _result({"error": "未加入本局，请先通过邀请链接加入"}, 403)
     if code in SUBMISSION_BLOCK_CODES:
         return _result({
@@ -882,7 +884,7 @@ async def resume_after_control_change(
         dependencies.parse_game_key(game_key)
     )
     if not instance:
-        return _result({"ok": False, "resumed": False, "error": "游戏不存在"}, 404)
+        return _result({"ok": False, "resumed": False, "error": "游戏不存在", "error_code": "game_not_found"}, 404)
 
     if not progression.accepts_narrative(instance):
         return _result({'ok': True, 'resumed': False, 'reason': 'profile_progression'})
@@ -967,7 +969,7 @@ async def submit_action(
         dependencies.parse_game_key(game_key)
     )
     if not instance:
-        return _result({"error": "游戏不存在，请刷新页面重新开始"}, 404)
+        return _result({"error": "游戏不存在，请刷新页面重新开始", "error_code": "game_not_found"}, 404)
     gameplay_registry = getattr(dependencies, "gameplay_registry", None)
     if gameplay_registry is not None:
         mode_id = str(adventure_runtime_state.play_mode(instance) or "free")
@@ -1054,13 +1056,16 @@ async def submit_action(
         if game_config.solo_mode(instance):
             action_count = sum(1 for action in instance.action_queue if action.get("user_id") == actor_uid)
             if action_count >= MAX_ACTIONS_PER_TURN:
-                return _result({"error": t("webui.services.turns.action_limit_reached", max_actions_per_turn=MAX_ACTIONS_PER_TURN)}, 400)
+                return _result({
+            "error": t("webui.services.turns.action_limit_reached", max_actions_per_turn=MAX_ACTIONS_PER_TURN),
+            "error_code": "turns_action_limit_reached",
+        }, 400)
         elif (
             existing_action
             and int(existing_action.get("revision_count", 1) or 1) >= 3
             and not (confirm and existing_pending_roll)
         ):
-            return _result({"error": "本轮行动已修改 3 次，请等待其他玩家或 GM 推进"}, 400)
+            return _result({"error": "本轮行动已修改 3 次，请等待其他玩家或 GM 推进", "error_code": "action_revision_limit"}, 400)
 
         # Forward only nonempty tokens: existing callers and test adapters keep
         # their original call shape. Aggregate checks run after its state lock.
@@ -1195,7 +1200,7 @@ async def continue_after_decision(
         dependencies.parse_game_key(game_key)
     )
     if not instance:
-        return _result({"ok": False, "error": "游戏不存在"}, 404)
+        return _result({"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}, 404)
     await _retry_external_economy_effects(dependencies, instance)
     if has_blocking_economy_decision(
         instance, auto_reward_gold_cap=_auto_reward_cap(dependencies, instance),
@@ -1235,9 +1240,9 @@ async def advance_round(
         dependencies.parse_game_key(game_key)
     )
     if not instance:
-        return _result({"error": "not found"}, 404)
+        return _result({"error": "not found", "error_code": "game_not_found"}, 404)
     if actor_uid != instance.gm_uid:
-        return _result({"ok": False, "error": t("webui.services.turns.advance_gm_only")}, 403)
+        return _result({"ok": False, "error": t("webui.services.turns.advance_gm_only"), "error_code": "turns_advance_gm_only"}, 403)
     progression.require_writable(instance)
     session_stats.require_writable(instance)
     checks.require_writable(instance)
