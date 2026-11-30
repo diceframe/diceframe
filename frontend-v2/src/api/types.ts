@@ -1443,6 +1443,8 @@ export interface RulesetCombatWeapon extends JsonObject {
   attack_id?: string
   damage: string
   damage_two_handed?: string
+  // 徒手打击的档案带这个标记：它决定攻击面板是否给出 Grapple / Shove 两个选项。
+  unarmed?: boolean
   damage_type?: string
   range?: number
   thrown_range?: number

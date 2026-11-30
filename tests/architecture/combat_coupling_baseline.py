@@ -232,6 +232,10 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/saving_throws.py", "intent_switch", "option"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "origin"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "origin_step_id"),
+    # ``drag_target_id`` 与 ``origin`` 同类：它是移动意图的几何参数（拖着谁走），
+    # 不是特性词汇。校验与结算都必须读它才能算价格与位置。
+    DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "drag_target_id"),
+    DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "drag_target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "player_positions"),
     DependencyDebt("src/rulesets/dnd2024/combat/attack_resolution.py", "intent_switch", "reckless_attack"),
     DependencyDebt("src/rulesets/dnd2024/combat/attack_resolution.py", "intent_switch", "sacred_weapon_damage"),

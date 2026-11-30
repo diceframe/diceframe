@@ -850,6 +850,24 @@ class CombatResolutionMixin(
             },
         ]
 
+    def _grapple_release_events(
+        self, combat: dict[str, Any], actor_id: str, distance: int, drag_id: str,
+    ) -> list[dict[str, Any]]:
+        """Grapples that end because the grappler walked out of reach."""
+
+        events: list[dict[str, Any]] = []
+        for target_id, record in (combat.get("grapples") or {}).items():
+            if str(record.get("by") or "") != actor_id or str(target_id) == drag_id:
+                continue
+            if self._distance_after_move(
+                combat, actor_id, str(target_id), distance,
+            ) > 5:
+                events.append({
+                    "type": "condition.removed", "target_id": str(target_id),
+                    "condition": "grappled",
+                })
+        return events
+
     def _movement_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
@@ -901,6 +919,7 @@ class CombatResolutionMixin(
         # 三种一次性额度（暴击后移动 / Forceful Blow 的跟步 / 诡诈打击的撤步）
         # 形状相同：英尺预算 + 可选的"只能朝某个目标走"。它们共用一个键。
         covered = self._covered_by_move_allowance(combat, actor_id, distance, economy)
+        drag_id = str(intent.get("drag_target_id") or "")
         if adjacent_hostiles and not disengaged and not covered:
             decision = {
                 "decision_id": f"decision:{intent['intent_id']}",
@@ -913,14 +932,37 @@ class CombatResolutionMixin(
                     **({"target_cell": target_cell} if grid else {"distance": distance}),
                 },
             }
-            return decision, [{"type": "dnd2024.decision.pending", **decision}]
-        return None, [{
+            return decision, [
+                {"type": "dnd2024.decision.pending", **decision},
+                # 机会攻击的窗口不改变"走出 5 尺就松手"这条事实。
+                *self._grapple_release_events(combat, actor_id, distance, drag_id),
+            ]
+        move_cost = distance if grid else abs(distance)
+        if drag_id and not grid and self._drag_costs_extra(
+            instance, combat, self._actor_view(instance, combat, actor_id), drag_id,
+        ):
+            # 拖拽的每尺多耗 1 尺，价格记在抓人者这一条上。
+            move_cost = abs(distance) * 2
+        events: list[dict[str, Any]] = [{
             "type": "dnd2024.position.changed", "actor_id": actor_id,
             "distance": 0 if grid else distance,
-            "movement_cost": distance if grid else abs(distance), "forced": False,
+            "movement_cost": move_cost, "forced": False,
             **({"target_cell": target_cell} if grid else {}),
             **({"move_allowance": True} if covered else {}),
         }]
+        # Movable：抓人者可以拖着它一起走。跟随时位置事件与抓人者同向同距，
+        # 但它自己不花移动力（价格已经算在抓人者身上）。
+        if drag_id:
+            events.append({
+                "type": "dnd2024.position.changed", "actor_id": drag_id,
+                "distance": 0 if grid else distance,
+                "movement_cost": 0, "forced": True,
+                **({"target_cell": target_cell} if grid else {}),
+            })
+        events.extend(
+            self._grapple_release_events(combat, actor_id, distance, drag_id)
+        )
+        return None, events
 
     def _covered_by_move_allowance(
         self, combat: dict[str, Any], actor_id: str, distance: int,
