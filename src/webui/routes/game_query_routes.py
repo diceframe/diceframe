@@ -32,7 +32,7 @@ async def api_detail(request: web.Request) -> web.Response:
     viewer = viewer_for(request, instance)
     d = api.game_detail(game_key, viewer.uid, viewer_is_gm=viewer.is_gm)
     if not d:
-        return web.json_response({"error": "not found"}, status=404)
+        return web.json_response({"error": "not found", "error_code": "game_not_found"}, status=404)
     if not viewer.is_member:
         # Visitors (no seat, revoked binding, or no valid seat token) get the
         # lobby only: no uids, GM identity, plot, recap, luck or economy data.
@@ -60,7 +60,7 @@ async def api_game_adventure_projection(request: web.Request) -> web.Response:
     return (
         web.json_response(result)
         if result is not None
-        else web.json_response({"error": "not found"}, status=404)
+        else web.json_response({"error": "not found", "error_code": "game_not_found"}, status=404)
     )
 
 
@@ -129,7 +129,7 @@ async def api_game_scene_image_file(request: web.Request) -> web.StreamResponse:
     game_key = request.match_info["game_key"]
     inst = api.get_game_instance(game_key)
     if not inst:
-        return web.json_response({"error": "not found"}, status=404)
+        return web.json_response({"error": "not found", "error_code": "game_not_found"}, status=404)
     use_default = request.query.get("default", "").lower() in {"1", "true", "yes"}
     reference = (
         api.resolve_default_scene_image(inst.world_id, inst.rule_id)
@@ -139,7 +139,7 @@ async def api_game_scene_image_file(request: web.Request) -> web.StreamResponse:
     )
     path = api.resolve_scene_image_file(reference)
     if path is None:
-        return web.json_response({"error": "scene image not found"}, status=404)
+        return web.json_response({"error": "scene image not found", "error_code": "scene_image_not_found"}, status=404)
     return web.FileResponse(path, headers={"Cache-Control": "private, max-age=300"})
 
 

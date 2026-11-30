@@ -37,7 +37,7 @@ async def api_sse_ticket(request: web.Request) -> web.Response:
     api = _get_api(request)
     inst = api.get_game_instance(game_key)
     if not inst:
-        return web.json_response({"error": "not found"}, status=404)
+        return web.json_response({"error": "not found", "error_code": "game_not_found"}, status=404)
     if not user_id or user_id not in inst.players:
         return web.json_response({"error": "未加入本局，无法订阅", "error_code": "player_not_in_game"}, status=403)
     ticket, expires_in = request.app["sse_tickets"].issue(
@@ -51,7 +51,7 @@ async def sse_stream(request: web.Request) -> web.StreamResponse:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"error": "not found"}, status=404)
+        return web.json_response({"error": "not found", "error_code": "game_not_found"}, status=404)
 
     response = web.StreamResponse()
     response.headers["Content-Type"] = "text/event-stream"
@@ -94,7 +94,7 @@ async def sse_stream_action(request: web.Request) -> web.StreamResponse:
 
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"error": "not found"}, status=404)
+        return web.json_response({"error": "not found", "error_code": "game_not_found"}, status=404)
     user_id = request.get("user_id", "")
     if not user_id or user_id not in inst.players:
         return web.json_response({"error": "未加入本局，无法提交行动", "error_code": "player_not_in_game"}, status=403)
@@ -170,7 +170,10 @@ async def sse_stream_action(request: web.Request) -> web.StreamResponse:
         await response.write(b"event: done\ndata: complete\n\n")
     except Exception:
         logger.exception("SSE 流处理异常")
-        error_data = json.dumps({"error": t("webui.routes.sse.error_see_logs")}, ensure_ascii=False)
+        error_data = json.dumps(
+            {"error": t("webui.routes.sse.error_see_logs"), "error_code": "sse_stream_failed"},
+            ensure_ascii=False,
+        )
         await response.write(f"event: error\ndata: {error_data}\n\n".encode())
     finally:
         return response

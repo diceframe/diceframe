@@ -1697,7 +1697,12 @@ class WebAPI:
                 receipt = self._creator_worker_jobs.fail(
                     owner_id, row["id"], claim["lease_id"], str(exc),
                 )
-                return {"ok": False, "job": receipt["job"], "error": str(exc)}
+                return {
+                    "ok": False,
+                    "job": receipt["job"],
+                    "error": str(exc),
+                    "error_code": "creator_job_failed",
+                }
         # 收尾调用自身也可能失败（租约过期 / 回执超限）；此时返回结构化错误，
         # 不让 WorkerJobError 冒泡成路由 409，把回执永久卡在 running。
         last_known = claim["job"]
@@ -1711,7 +1716,7 @@ class WebAPI:
                     owner_id, row["id"], claim["lease_id"], result,
                 )
         except WorkerJobError as exc:
-            return {"ok": False, "job": last_known, "error": str(exc)}
+            return {"ok": False, "job": last_known, "error": str(exc), "error_code": "creator_job_failed"}
         return {"ok": bool(result.get("ok")), "job": receipt["job"], "result": result}
 
     def create_creator_project(
@@ -1796,7 +1801,11 @@ class WebAPI:
         )
         if not result.get("ok") or self._plugins is None:
             if result.get("ok") and self._plugins is None:
-                return {"ok": False, "error": "插件宿主未启用，无法完成包预检"}
+                return {
+                    "ok": False,
+                    "error": "插件宿主未启用，无法完成包预检",
+                    "error_code": "plugin_host_disabled",
+                }
             return result
         payload = result["payload"]
         try:
@@ -1811,6 +1820,7 @@ class WebAPI:
             return {
                 "ok": False,
                 "error": str(exc),
+                "error_code": "creator_package_invalid",
                 "project_id": result["project_id"],
                 "revision": result["revision"],
                 "digest": result["digest"],
@@ -2485,6 +2495,7 @@ class WebAPI:
             return {
                 "ok": False,
                 "code": "GAMEPLAY_ACTION_UNAVAILABLE",
+                "error_code": "GAMEPLAY_ACTION_UNAVAILABLE",
                 "mode_id": mode_id,
                 "error": str(exc),
             }
@@ -3466,11 +3477,11 @@ class WebAPI:
     ) -> dict[str, Any]:
         instance = self.get_game_instance(game_key)
         if instance is None:
-            return {"ok": False, "error": "not found"}
+            return {"ok": False, "error": "not found", "error_code": "game_not_found"}
         try:
             instance.configure_session(economy_reward_policy=policy)
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "invalid_settings"}
         await self.save_game_instance(instance)
         return {"ok": True, "economy_reward_policy": economy_state.reward_policy(instance)}
 
