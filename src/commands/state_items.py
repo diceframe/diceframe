@@ -75,13 +75,18 @@ def classify_item(item_name: str, categories: dict[str, list[str]]) -> str:
     return ""
 
 
-def equipment_entry(item_name: str) -> dict:
+def equipment_entry(item_name: str, declared_damage: int = 0) -> dict:
+    """条目骨架：identity 优先，其次是调用方已经声明的数值。
+
+    武器判定不再看显示名里的「剑/刀/弓/弩/杖…」：那让德语/俄语武器名一律
+    落到 armor 分支（ADR-0015 §2/§3）。只有两种情况算武器 —— canonical
+    表认得它，或者调用方为它提供了权威伤害（自定义武器）。
+    """
+
     from src.engine.constants import weapon_damage as resolve_weapon_damage
 
-    damage = resolve_weapon_damage(item_name)
-    is_weapon = damage > 0 or any(
-        keyword in item_name for keyword in ("剑", "刀", "弓", "弩", "杖", "匕首", "矛", "锤", "斧", "钉头锤")
-    )
+    damage = resolve_weapon_damage(item_name) or int(declared_damage or 0)
+    is_weapon = damage > 0
     return {
         "name": item_name,
         "type": "weapon" if is_weapon else "armor",
@@ -508,7 +513,7 @@ def _finalize_equipment_entry(
                 canonical[key] = value
         entry = canonical
     else:
-        inferred = equipment_entry(requested_name)
+        inferred = equipment_entry(requested_name, int(custom_damage or 0))
         entry.setdefault("type", inferred.get("type", "armor"))
         entry.setdefault("quality", inferred.get("quality", "common"))
         if int(entry.get("damage", 0) or 0) == 0:
@@ -566,7 +571,9 @@ def equip_owned_item(
         logger.info(
             "legacy WEAPON acquisition compatibility: %s 不在背包，先获得再装备", name,
         )
-        entry = canonical_equipment_entry(name, rule) or equipment_entry(name)
+        entry = canonical_equipment_entry(name, rule) or equipment_entry(
+            name, int(custom_damage or 0),
+        )
         entry["qty"] = 1
     slot = str(slot or "").strip().lower()
     if slot and slot not in EQUIPMENT_SLOTS:

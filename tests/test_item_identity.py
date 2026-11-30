@@ -113,3 +113,27 @@ def test_no_canonical_table_is_keyed_by_a_display_name() -> None:
     for table in (WEAPON_DAMAGE, ARMOR_LITE):
         offenders = sorted(display_names & set(table))
         assert not offenders, offenders
+
+
+def test_an_unknown_custom_weapon_is_a_weapon_when_its_damage_is_declared() -> None:
+    """No name heuristics: a declared damage is the caller's identity claim."""
+
+    from src.commands.state_items import equipment_entry
+
+    assert equipment_entry("血色魔剑", 15)["type"] == "weapon"
+    assert equipment_entry("血色魔剑", 15)["damage"] == 15
+    assert equipment_entry("Blutklinge", 15)["type"] == "weapon"
+    # Nothing declared, nothing known: it is not guessed into a weapon.
+    assert equipment_entry("血色魔剑")["type"] == "armor"
+    assert equipment_entry("Blutklinge")["type"] == "armor"
+
+
+def test_a_german_weapon_name_is_not_typed_as_armour() -> None:
+    """The regression this holds: 「剑/刀/弓」 matched zh names only."""
+
+    from src.commands.state_items import equipment_entry
+
+    for name in ("Langschwert", "длинный меч", "longsword", "长剑"):
+        entry = equipment_entry(name)
+        assert entry["type"] == "weapon", name
+        assert entry["damage"] == 7, name
