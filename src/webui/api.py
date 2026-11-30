@@ -2348,6 +2348,9 @@ class WebAPI:
     async def cancel_manual_roll_request(self, game_key, user_id, request_id, body):
         return await self._manual_rolls.cancel(game_key, user_id, request_id, body)
 
+    async def quick_manual_roll(self, game_key, user_id, body):
+        return await self._manual_rolls.quick_roll(game_key, user_id, body)
+
     async def reveal_check(self, game_key: str, check_id: str, user_id: str):
         return await self._check_reveals.reveal(game_key, check_id, user_id)
 
@@ -3256,7 +3259,7 @@ class WebAPI:
 
         instance = self.get_game_instance(game_key)
         if instance is None:
-            return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在"}
+            return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在", "error_code": "GAME_NOT_FOUND"}
         async with instance.authoritative_write() as entered:
             if not entered:
                 return error_payload("webui.api.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")
@@ -3277,7 +3280,7 @@ class WebAPI:
 
         instance = self.get_game_instance(game_key)
         if instance is None:
-            return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在"}
+            return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在", "error_code": "GAME_NOT_FOUND"}
         async with instance.authoritative_write() as entered:
             if not entered:
                 return error_payload("webui.api.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")

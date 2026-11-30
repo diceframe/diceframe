@@ -42,11 +42,14 @@ export interface HonorsActiveCredential {
   name: string
   badges: string[]
   editions?: Record<string, number>
+  /** Only ever present for owner devices; seat players get the token-free projection. */
   token?: string
-  iat: number
+  /** Seat uid of the device that activated this plaque; empty for legacy credentials. */
+  owner_uid?: string
+  iat?: number
   note?: string
   featured_badge_id: string
-  activated_at: number
+  activated_at?: number
 }
 
 export interface HonorsStateResponse {

@@ -23,7 +23,7 @@
 | GAP-9 | 轻度遮蔽没有消费者 | 战斗引擎无感知检定（GAP-3 的直接后果）；`lightly` 只有事实层与投影 | "微光/薄雾里感知有劣势"这条规则无处生效 | 随 GAP-2/GAP-3 | 未开工 |
 | GAP-10 | 猜位置攻击未建模 | `effective_obscurement` 只给"看不见"，不产生"目标位置未知" | 看不见目标时"猜错即失手"这半条规则 | 目标可知性（未立项） | 未开工 |
 | GAP-11 | Cutting Words 伤害面与受击反应是两条路径 | `check_windows.py::_damage_window_offer` 与 `reaction_spells.py::REACTION_FEATURE_EFFECTS` 并存 | 每加一个"花反应改伤害"的特性都要再分叉一次 | 独立重构片 | 已尝试、已回退 |
-| GAP-12 | 玩家侧感官无统一投影 | 只有特性声明 `blindsight_range_ft`；`_actor_view` 不带 `senses` | 玩家角色的 darkvision / truesight 在遮蔽判定里读不到 | S0-C2D（未写） | 未开工 |
+| GAP-12 | 玩家侧感官无统一投影（两侧不对称） | 怪物：`view.py:161` 直接投影 `senses` 映射（157 条里有 88 条带 darkvision），`obscurement.sense_map` 读它；玩家：`view.py:606` 走 `sense_declarations`，只认特性参数 `<code>_range_ft`，而种族内容写的是 `{"id": "darkvision_120"}`（范围编码在 id 里），且 `features_for` 不含种族特质 → **玩家暗视恒为 0**。另外 `sense_declarations` 的 statblock 分支只收 blindsight/truesight，darkvision 靠 `sense_map` 的另一条路生效 | 同一个 `narrow_obscurement` 对两侧行为不同：怪物能把 heavily 降成 lightly，玩家不能；于是矮人在黑暗里被当作"看不见"，CR 1/8 的哥布林反而看得见。遮蔽带来的 `obscured_target` / `unseen_attacker` 优劣势因此依赖 actor 类型而不是 senses 数据 | 三步：①`sense_declarations` 的 statblock 分支收全 `SENSE_KINDS`；②种族内容改 `parameters: {"darkvision_range_ft": 120}`（不在引擎里解析 id 里的数字——那正是 GAP-43 在清的隐式契约）；③`_actor_view` 玩家分支补 `senses` 投影，并加"矮人 vs 哥布林"端到端 + 视图结构断言 | 未开工（S0-C2D 的入口） |
 | GAP-13 | 可用性门槛字段只有 hide 一个消费者 | `engine.py::available_intents` 的 `unavailable_reason` 只给 hide | 第二个"有环境门槛"的动作出现时需抽象 | S0-F10A 之后 | 未开工 |
 | GAP-14 | 无"本回合是否移动过"的观察方法 | 标记本身**已存在**：`reducer.py::position.changed` 在行动者花掉移动时写 `economy.moved = True`（每回合 economy 重建）；缺的只是读取方法 | Steady Aim 的第一前提（"you haven't moved during this turn"）无法权威判定 | S0-F10A（片内加 `has_moved_this_turn()`） | 已定：只加读方法，不加状态 |
 | GAP-15 | 战前潜行（遭遇前）无任何入口 | `src/rulesets/dnd2024/exploration/engine.py` 无技能检定、无 stealth；`combat.start` 不接受"谁先动手/谁在潜行" | 网团最常见的"确认对方没发现你 → 掷隐匿 → 突袭"整条实践无法表达 | S0-F10C（前置仍是 GAP-5） | 未开工 |
@@ -66,6 +66,10 @@
 | GAP-51 | 触发式能力没有策略层（询问 / 自动 / 不触发） | `check_windows._window_assigned_to` 只有席位级分叉：真人派给玩家，其余派给 GM；没有触发器级偏好存储。命中后的 offer 是三处手写（`_hit_spell_offer` / `_hit_reaction_offer` / `_damage_window_offer`），既没有注册表，也没有"候选目标"的数据形状。自动作答阶梯（`_allied_automatic_intent`）是**确定性优先级**，没有随机选择，也没有骰迹 | 玩家无法对单个触发器选"每次都问 / 自动挑一个 / 从不"；Cleave、Smite、Shield、Lucky 这些触发式能力只能"每次都问"，托管席位则被确定性代打 | 策略层（未立项）。前置：先把命中后 offer 那一层数据化（触发器 → 候选集）；若做"自动随机选"，必须走引擎 rng 并把选择记进事件流，否则 replay 不一致 | 未开工 |
 | GAP-52 | 非战斗时 GMAgent 拿不到 stat block | GM 上下文走 `instance.to_llm_view()` → `GameContextProjector.project()`，字段只有 `scene` / `players` / `away_players` / `combat_state`；而 `combat_state` 来自 `module_hooks.combat_view()`，没有战斗投影时返回 `neutral_combat_view()`（`{"combat_state": "none", "combat_active": false, 空先攻}`）——**里面没有 `enemies`**。怪物信息的唯一入口是战斗中的 actor 视图（`view.py:172` 带出 stat block 的 `languages`），战斗一结束就随 `combat_state` 一起清空 | 探索、社交、偷听对话这些非战斗场景里，GM 无法“翻 MM 看这个怪物会什么语言”，也看不到 CR / 抗性 / 特质；它只能依赖作者写进 lorebook 的内容或自己的记忆。注意这**不是语言独有的问题**，语言只是受影响字段之一 | 需要一条按需查阅通道（按 id / 名字 / CR 查精简卡），而不是把 stat block 塞进叙事上下文——后者会让每次叙事都带上用不到的整张卡 | 已登记 |
 
+
+| GAP-58 | 巨武器战斗的伤害骰作用域无法选择 | `srd_advancement_feats.json` 的 `great_weapon_fighting` 只声明 `two_handed_melee_damage_die_minimum`；`combat/hit_resolution.py::_hit_settlement_events` 只对主骰取下限，附伤分别走 `hit_riders` / `extra_damage_parts` / `statblock_riders` 与独立的法术伤害事件（至圣斩），不在同一 AST | 网团常见的「所有附伤都吃 GWF」房规无法表达；若只在主骰路径加，会得到"hex/偷袭吃了、hit rider 与至圣斩没吃"的半成品，比不支持更难发现 | 专长域 L2（前置：把攻击附伤统一到一个 settlement 上下文，scope 才可安全扩成 `attack_dice`） | 未开工（本期按贤者谏言只落武器骰） |
+
+> 编号说明：专长域的 `GAP-50`~`57` 记在 `FD1`/`FD6` 文档对应的工作树里，与本文件已有的 50 号段并行占用；本文件从 58 起编，合并时按内容去重，不按号段拼接。
 
 ## 按片索引
 

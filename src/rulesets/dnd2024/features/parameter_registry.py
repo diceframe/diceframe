@@ -87,6 +87,20 @@ PARAMETERS: Mapping[str, ParameterSpec] = {
             "light_extra_attack_ability_damage",
         ),
     ),
+    # Great Weapon Fighting: 1s and 2s on the weapon's own damage dice become 3.
+    # The name carries the two conditions (two-handed melee) because the resolver
+    # answers "does this character have it", while combat decides whether *this*
+    # attack qualifies.
+    "two_handed_melee_damage_die_minimum": ParameterSpec(
+        "int",
+        stage="combat",
+        reader=(
+            "rulesets/dnd2024/features/feat_parameters.py",
+            "two_handed_melee_damage_die_minimum",
+        ),
+        minimum=2,
+        maximum=12,
+    ),
     "initiative_proficiency_bonus": ParameterSpec(
         "str",
         stage="derivation",
@@ -111,6 +125,40 @@ PARAMETERS: Mapping[str, ParameterSpec] = {
         reader=("rulesets/dnd2024/combat/validation_attack.py",
                 "light_extra_attack_second_weapon"),
         allowed=("melee_non_two_handed",),
+    ),
+    # P4: what a spell-granting feat hands out, how often it can be cast for
+    # free, and whether the choice may be replaced later.  The counts are read
+    # where the choice slots are built; free cast where grants are projected.
+    "spell_grant_cantrips": ParameterSpec(
+        "int",
+        # 建卡期读取（选项槽），属派生的输入面。
+        stage="derivation",
+        reader=("rulesets/dnd2024/character/builder.py", "spell_grant_cantrips"),
+        minimum=0,
+        maximum=3,
+    ),
+    "spell_grant_level_1": ParameterSpec(
+        "int",
+        stage="derivation",
+        reader=("rulesets/dnd2024/character/builder.py", "spell_grant_level_1"),
+        minimum=0,
+        maximum=3,
+    ),
+    "spell_grant_free_cast": ParameterSpec(
+        "int",
+        # 读者在 derivation：次数被写进条目，feat_spells 只读条目上的计数。
+        stage="derivation",
+        reader=("rulesets/dnd2024/character/derivation.py", "spell_grant_free_cast"),
+        # 消费端是"一次免费"的布尔（free_cast_available / free_cast_used），
+        # 声明 2 或 3 会静默只给一次，所以上限就写 1，不假装支持。
+        minimum=0,
+        maximum=1,
+    ),
+    "spell_grant_replacement": ParameterSpec(
+        "str",
+        stage="progression",
+        reader=("rulesets/dnd2024/progression/advancement.py", "spell_grant_replacement"),
+        allowed=("level_up",),
     ),
 }
 

@@ -10,7 +10,12 @@ from ..character.attunement import AttunementError, canonical_item_ref, inventor
 from ..features.attack_declarations import light_extra_attack_source
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from ..features.attack_declarations import BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, STUNNING_STRIKE, declaration_value, validate_cunning_strike, validate_uses, validate_weapon_selection
-from .primitives import CombatIntentError, rider_attack_kind, world_minutes
+from .primitives import (
+    CombatIntentError,
+    rider_attack_kind,
+    two_handed_weapon_refs,
+    world_minutes,
+)
 from .check_modes import effective_speed, marked_target_id
 from .hands import apply_swap
 
@@ -82,17 +87,7 @@ class CombatValidationAttackMixin:
     def _two_handed_refs(self, actor: dict[str, Any]) -> set[str]:
         """Carried refs whose weapon needs both hands (mounted exception aside)."""
 
-        refs: set[str] = set()
-        for raw in actor.get("equipment_refs") or []:
-            ref = str(raw)
-            weapon = self.catalog.weapons.get(ref.removeprefix("item:"))
-            if not isinstance(weapon, dict) or not weapon.get("two_handed"):
-                continue
-            exception = str(weapon.get("two_handed_exception") or "")
-            if exception == "mounted" and bool(actor.get("mounted")):
-                continue
-            refs.add(ref)
-        return refs
+        return two_handed_weapon_refs(actor, self.catalog.weapons)
 
     def _weapon_swap_hands(
         self, actor: dict[str, Any], intent: dict[str, Any],
@@ -549,6 +544,8 @@ class CombatValidationAttackMixin:
         if set(intent) - {
             "intent_id", "type", "expected_version", "submitted_by", "actor_id",
             "target_id", "action_id", "choice",
+            # S0-MM5：池形状按声明的顺序结算，所以 `sequence` 只属于这一形状。
+            "sequence",
         }:
             raise CombatIntentError("multiattack intent has unknown field(s)")
         action = self._declared_action(actor, intent)
