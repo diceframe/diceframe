@@ -325,3 +325,42 @@ def test_acid_arrow_upcast_tick_rolls_the_extra_die() -> None:
     # 3 环的延迟段是 3d4（2d4 + 1d4），全部取 1 → 3 点。
     assert tick[0]["amount"] == 3
     assert len(tick[0]["rolls"]) == 3
+
+
+# --- load-time refusal ----------------------------------------------------
+
+def test_a_tick_trigger_that_nothing_consumes_is_refused() -> None:
+    """Declaring `caster_turn_start` would be damage that never lands."""
+
+    import pytest
+
+    from src.rulesets.dnd2024.combat.catalog import (
+        CombatCatalogError,
+        Dnd2024CombatCatalog,
+    )
+
+    with pytest.raises(CombatCatalogError):
+        Dnd2024CombatCatalog._validated_conditions({
+            "bad": {
+                "kind": "effect", "source_ref": "spell:acid_arrow",
+                "tick": {"at": "caster_turn_start", "damage": "2d4",
+                         "damage_type": "acid"},
+            },
+        })
+
+
+def test_an_ac_floor_without_a_base_is_refused() -> None:
+    import pytest
+
+    from src.rulesets.dnd2024.combat.catalog import (
+        CombatCatalogError,
+        Dnd2024CombatCatalog,
+    )
+
+    with pytest.raises(CombatCatalogError):
+        Dnd2024CombatCatalog._validated_conditions({
+            "bad": {
+                "kind": "effect", "source_ref": "spell:barkskin",
+                "armor_class_min": {"plus_dex": True},
+            },
+        })

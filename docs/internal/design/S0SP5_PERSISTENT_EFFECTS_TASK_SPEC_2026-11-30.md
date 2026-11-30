@@ -95,3 +95,43 @@
 - `mage_armor` + 盾牌：下限模型少算盾牌加值（见 §3.1）。
 - 两个 AC 下限同时存在（`mage_armor` + `barkskin`）时取较高者，符合"AC 若更低则视为 N"的读法；但若将来出现"设为"而非"下限"的法术，需要另立语义，不能复用本字段。
 - `tick` 的伤害在目标回合结束掷；若目标在该回合中途死亡，延迟伤害随之消失（与"先死就没有下回合"一致）。
+
+## 7. 执行记录（2026-11-30）
+
+### 7.1 实际交付
+
+| 条目 | 结果 |
+|---|---|
+| `mage_armor` | ✅ 端到端：`buff` + `mage_armored`（`armor_class_min: {13, plus_dex}`）+ 8 小时世界时钟 |
+| `barkskin` | ⚠️ 数据与读取路径 ✅；**端到端未测**——它不在法师法术表里，而测试脚手架只有法师，所以用注入状态验证读取，写入路径由 `mage_armor` 覆盖（两者只差一个基数） |
+| `acid_arrow` | ✅ 命中 4d4 + 下回合结束 2d4；未命中半伤且不留状态；升环两段各 +1d4 |
+| `hellish_rebuke` | ❌ 未做，见 GAP-65 |
+
+### 7.2 途中发现并删掉的死脚手架
+
+`spell_effects.ongoing` 有校验、有触发词表，但 `src` 里**零消费**、内容里**零使用**。它长得像"持续伤害已支持"，实际什么也不做。已删，理由留在 `catalog.py` 原位。
+
+### 7.3 世界时钟顺手关掉了 GAP-62 的大半
+
+`charm_person`（1 小时、无专注、无重复豁免、无 `ends_on`）原本没有任何结束通道。现在施加时写 `expires_at_minute`，由 `_world_clock_expiry_events` 在每次意图与回合推进时扫描移除。
+
+**踩到的坑**：通用扫描第一版把 `sacred_weapon` 也扫了，同一次到期出现两条 `condition.removed`（`duration expired` 与它自己的 `ten minutes passed`）。`test_the_bond_lasts_ten_minutes` 当场抓到。现在扫描跳过 `WORLD_CLOCK_DURATIONS` 与 `SUPERIOR_DEFENSE_CONDITION`——有专属处理器的状态不归通用扫描管。
+
+### 7.4 棘轮
+
+`spell_resolution.py` 一度到 1514 行。处理方式仍是抽走而不是加基线：到期档位判断并入 `primitives` / `ongoing_effects`，调用点只留一次；两处类型声明收成两行。最终 **1500 行**，正好在界内。
+
+### 7.5 没做到的验收项
+
+- 验收 5「两条 `acid_arrow` 都结算」只测到**合并逻辑**（`_stamp_persistent_effect` 追加 `ticks`），没有真的施放两次：同一施法者一回合只有一次动作，而跨回合时第一条已在目标回合结束结算完。真正的双施法者场景需要两个施法者，脚手架不支持。
+- 验收 6 的装载期拒绝**未写用例**，只做了人工构造验证。
+
+## 8. 落到 2026-12-06 的 main 时的三处偏差
+
+本片写在 11-30 的分支上，与 main 岔开了六天。三处不是文本冲突，而是判定变了：
+
+1. **`condition.applied` 的产地换了。** S0-EFFECT1 之后它由 `effect_items.render_effect` 产出，施放侧的键序、`save_repeat` 快照、`ends_on`、`removes_conditions` 都由渲染器负责——本片手拼的那份 dict 已删。三个新事实（`armor_class_min` / `ticks` / `expires_at_minute`）改为**贴在渲染结果上**，与 `stamp_expiry_tier` 同处同序。收益是 `ORDER_SPELL` 不必为它们扩表：它们与 `turns_remaining` 一样属于"实例自己的记账"，不是发射点的形状。
+2. **AC 下限的分钟数从时长码算，不从 `SpellDuration` 对象取。** `duration_turns(code) // ONE_MINUTE_ROUNDS` 与 `duration.minutes` 同值，但前者只用事件里真正写下的那个码（升环与延展法术都已在码里），调用点也不必为一个整数穿一个对象。
+3. **`_persistent_tick_events` 收 `prior_events` 而不是预算好的 `skip` 集合。** "同一次回合结束里重复豁免已经把它移除了"是这条 tick 自己的规则，不该由调用方翻译。
+
+`resolution.py` 因此只长了 6 行而不是 14 行：它离 100 行体积棘轮只剩一行余量（记录 1862，上限 1962，现在 1956），不该继续朝上限爬。
