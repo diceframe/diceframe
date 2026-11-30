@@ -22,6 +22,7 @@ export function computeContentOverview(
 ): ContentOverviewResult | null {
   if (kind === 'adventure') {
     let scenes = 0, npcs = 0, chapters = 0
+    const npcIds = new Set<string>()
     for (const [p, content] of Object.entries(files)) {
       if (p.endsWith('/adventure.json') || p === 'adventure.json') {
         try {
@@ -33,10 +34,21 @@ export function computeContentOverview(
           npcs += nodes.filter(n => n.type === 'npc').length
         } catch { /* skip */ }
       }
+      // 稿件工程只存 Markdown：按解析器将生成的章节/场景与 NPC 标记计数，
+      // 否则刚写完的章节在总览里仍然是 0。
+      if (p.startsWith('manuscript/') && p.toLowerCase().endsWith('.md')) {
+        for (const line of content.split('\n')) {
+          const stripped = line.trim()
+          if (stripped.startsWith('### ')) scenes += 1
+          else if (stripped.startsWith('## ')) chapters += 1
+          else if (stripped.startsWith('@npc ')) npcIds.add(stripped.slice(5).trim())
+        }
+      }
       // NPC 可以作为独立实体文件存在（工程根或冒险包内的 content/npcs/），
       // 不只是 adventure.json 节点。
       if (/(^|\/)content\/npcs\/[^/]+\.json$/.test(p)) npcs += 1
     }
+    npcs += npcIds.size
     const hasMap = Object.keys(files).some(p => p.includes('map'))
     return {
       kind,

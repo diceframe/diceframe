@@ -1,0 +1,3 @@
+# Messages returned by src/webui/routes/creator.py.
+en:
+  project_not_found: "Creator project not found or not accessible: %{detail}"

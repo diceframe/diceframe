@@ -60,6 +60,16 @@ describe('AgentAuthorizationPanel', () => {
     expect(wrapper.text()).toContain(message)
   })
 
+  it('treats an open Creator project as a valid task scope', async () => {
+    const authorize = vi.fn()
+    const wrapper = mount(AgentAuthorizationPanel, {
+      props: { locale: 'en', context: { project_id: 'project-harbor' }, onAuthorize: authorize },
+    })
+    await wrapper.get('[data-testid="agent-authorization"] > button').trigger('click')
+    await wrapper.findAll('.agent-authorization-actions button').find(button => button.text() === 'Take over this task')!.trigger('click')
+    expect(authorize).toHaveBeenCalledWith('task', { project_id: 'project-harbor' }, undefined, 32)
+  })
+
   it('trims valid resource IDs and drops unknown context fields', async () => {
     const authorize = vi.fn()
     const wrapper = mount(AgentAuthorizationPanel, {
@@ -196,5 +206,17 @@ describe('AgentAuthorizationPanel', () => {
     await toggle.trigger('click')
     await wrapper.findAll('button').find(button => button.text() === 'Continue task')!.trigger('click')
     expect(onContinue).toHaveBeenCalledOnce()
+  })
+
+  it('opens the authorization panel when a task needs owner attention', async () => {
+    const wrapper = mount(AgentAuthorizationPanel, {
+      props: {
+        locale: 'en',
+        context: { project_id: 'project-harbor' },
+        task: { status: 'approval_required', completed_steps: 1 },
+      },
+    })
+    expect(wrapper.get('.agent-authorization-toggle').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-testid="agent-authorization-project"]').text()).toContain('Open Creator project')
   })
 })
