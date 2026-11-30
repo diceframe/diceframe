@@ -35,6 +35,7 @@ from src.web_transport import (
 )
 from src.web_transport.certificates.acme_client import AcmeError
 from src.localization.messages import t as translate
+from src.webui.errors import error_payload
 
 _PREPARATION_TTL_SECONDS = 600
 
@@ -106,13 +107,13 @@ class SecurityTransportService:
         mode = str(mode or "").strip().lower()
         if mode not in (TLS_MODE_OFF, TLS_MODE_SELF_SIGNED):
             if mode != TLS_MODE_LETS_ENCRYPT:
-                return {"ok": False, "error": f"不支持的连接模式：{mode or '(空)'}"}
+                return error_payload("webui.services.security.unsupported_tls_mode", mode=mode or "-")
         if mode == TLS_MODE_OFF:
             # 关闭不生成候选证书，直接走 disable 事务。
-            return {"ok": False, "error": translate("webui.services.security.use_disable_action")}
+            return error_payload("webui.services.security.use_disable_action")
         env_mode = str(os.environ.get("TRPG_TLS_MODE") or "").strip().lower()
         if env_mode and env_mode != mode:
-            return {"ok": False, "error": translate("webui.services.security.tls_mode_managed_by_env")}
+            return error_payload("webui.services.security.tls_mode_managed_by_env")
 
         if mode == TLS_MODE_LETS_ENCRYPT:
             return await self._prepare_lets_encrypt(acme_raw)
@@ -123,7 +124,7 @@ class SecurityTransportService:
             ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             ssl_context.load_cert_chain(str(prepared.cert_path), str(prepared.key_path))
         except (CertificateError, ssl.SSLError, OSError, ValueError) as exc:
-            return {"ok": False, "error": translate("webui.services.security.local_certificate_verification_failed", exc=exc)}
+            return error_payload("webui.services.security.local_certificate_verification_failed", exc=exc)
 
         token = secrets_module.token_urlsafe(24)
         self._preparations[token] = {
@@ -147,16 +148,16 @@ class SecurityTransportService:
         )
         error = validate_activation(candidate)
         if error:
-            return {"ok": False, "error": error}
+            return {"ok": False, "error_code": "invalid_tls_activation", "error": error}
         env_mode = str(os.environ.get("TRPG_TLS_MODE") or "").strip().lower()
         if env_mode and env_mode != TLS_MODE_LETS_ENCRYPT:
-            return {"ok": False, "error": translate("webui.services.security.tls_mode_managed_by_env")}
+            return error_payload("webui.services.security.tls_mode_managed_by_env")
         settings = candidate.acme
         request = self._acme_request(candidate)
         try:
             result = await self._acme_provider.issue(request)
         except (AcmeError, CertificateError, aiohttp.ClientError, OSError, ValueError) as exc:
-            return {"ok": False, "error": translate("webui.services.security.lets_encrypt_request_failed", exc=exc)}
+            return error_payload("webui.services.security.lets_encrypt_request_failed", exc=exc)
 
         token = secrets_module.token_urlsafe(24)
         self._preparations[token] = {
@@ -222,7 +223,7 @@ class SecurityTransportService:
                 result = await self._acme_provider.issue(self._acme_request(config))
             except (AcmeError, CertificateError, aiohttp.ClientError, OSError, ValueError) as exc:
                 self._acme_provider.record_renewal(False, str(exc))
-                return {"status": "failed", "error": str(exc)}
+                return {"status": "failed", "error_code": "renewal_failed", "error": str(exc)}
             finally:
                 self._store.release_lock(lock_path)
             self._acme_provider.record_renewal(True)
@@ -235,16 +236,16 @@ class SecurityTransportService:
         token = str(token or "").strip()
         preparation = self._preparations.get(token)
         if not preparation:
-            return {"ok": False, "error": translate("webui.services.security.prepare_token_invalid")}
+            return error_payload("webui.services.security.prepare_token_invalid")
         if time.time() > preparation["expires_at"]:
             self._preparations.pop(token, None)
-            return {"ok": False, "error": translate("webui.services.security.prepare_token_expired")}
+            return error_payload("webui.services.security.prepare_token_expired")
 
         mode = preparation["mode"]
         candidate = parse_web_transport(preparation.get("config") or {})
         error = validate_activation(candidate)
         if error:
-            return {"ok": False, "error": error}
+            return {"ok": False, "error_code": "invalid_tls_activation", "error": error}
         # 候选证书在 prepare 与 activate 之间可能被 regenerate 替换；
         # 再次验证指纹，不一致则要求重新 prepare。
         try:
@@ -255,9 +256,9 @@ class SecurityTransportService:
             else:
                 prepared = self._self_signed_provider.prepare()
         except (CertificateError, ssl.SSLError, OSError, ValueError) as exc:
-            return {"ok": False, "error": translate("webui.services.security.certificate_verification_failed", exc=exc)}
+            return error_payload("webui.services.security.certificate_verification_failed", exc=exc)
         if prepared.metadata.fingerprint_sha256 != preparation["fingerprint"]:
-            return {"ok": False, "error": translate("webui.services.security.certificate_changed")}
+            return error_payload("webui.services.security.certificate_changed")
 
         # 一次性令牌：无论后续成败都销毁，防止重试重复执行。
         self._preparations.pop(token, None)
@@ -284,7 +285,7 @@ class SecurityTransportService:
         try:
             prepared = self._self_signed_provider.regenerate()
         except (CertificateError, OSError, ValueError) as exc:
-            return {"ok": False, "error": translate("webui.services.security.regenerate_failed", exc=exc)}
+            return error_payload("webui.services.security.regenerate_failed", exc=exc)
         current_mode = self.current_config().tls_mode
         return {
             "ok": True,

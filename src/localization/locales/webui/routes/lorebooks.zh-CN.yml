@@ -1,0 +1,9 @@
+# src/webui/routes/lorebooks.py 返回给请求方的提示。
+"zh-CN":
+  request_must_be_object: "请求体必须是一个对象"
+  book_must_be_object: "资料册必须是一个对象"
+  binding_must_be_object: "绑定必须是一个对象"
+  entry_must_be_object: "条目必须是一个对象"
+  import_payload_must_be_object: "payload 必须是一个对象"
+  invalid_scope_kind: "scope_kind 无效"
+  plan_fields_need_preview: "source、external_id、decision 需要先预览得到 plan_digest"
