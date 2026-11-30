@@ -4,18 +4,18 @@
     "src": 32,
     "src/adventures": 11,
     "src/asr": 13,
-    "src/bots/bridge_core": 358,
-    "src/commands": 520,
+    "src/bots/bridge_core": 385,
+    "src/commands": 529,
     "src/compat": 41,
     "src/content": 22,
     "src/creator": 54,
     "src/docker_launcher": 6,
-    "src/engine": 201,
+    "src/engine": 134,
     "src/engine/intent": 6,
     "src/engine/modules": 5,
     "src/gameplays": 2,
     "src/gameplays/gal": 2,
-    "src/generation": 49,
+    "src/generation": 68,
     "src/imagegen": 91,
     "src/knowledge": 3,
     "src/llm": 178,
@@ -25,7 +25,7 @@
     "src/migrations": 115,
     "src/plugin_host": 119,
     "src/plugin_sdk": 23,
-    "src/rules": 44,
+    "src/rules": 43,
     "src/rulesets": 34,
     "src/rulesets/dnd2024": 82,
     "src/tts": 43,
@@ -34,14 +34,13 @@
     "src/webui": 184,
     "src/webui/map_domain": 6,
     "src/webui/routes": 115,
-    "src/webui/services": 665
+    "src/webui/services": 671
   },
   "mechanics": {
     "src/engine/character_utils.py": 23,
     "src/engine/checks.py": 7,
-    "src/engine/combat.py": 10,
+    "src/engine/combat.py": 13,
     "src/engine/combat_narrative.py": 2,
-    "src/engine/constants.py": 70,
     "src/engine/dice.py": 1,
     "src/engine/economy.py": 3,
     "src/engine/game_context_projector.py": 1,
@@ -77,5 +76,5 @@
     "src/rulesets/sequential_actions.py": 6,
     "src/rulesets/stdio_transport.py": 5
   },
-  "total": 3161
+  "total": 3154
 }
