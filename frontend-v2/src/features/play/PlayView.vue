@@ -64,6 +64,8 @@ import { pendingPostChecks, postCheckWaiting } from '@/features/play/check-decis
 import { useCheckReveal } from '@/features/play/check-decisions/useCheckReveal'
 import CheckModePanel from '@/features/play/check-modes/CheckModePanel.vue'
 import AdventurePanel from '@/components/play/AdventurePanel.vue'
+import AdventureChoiceCard from '@/features/adventures/AdventureChoiceCard.vue'
+import type { PendingChoice } from '@/features/adventures/pendingChoice'
 import RulesetCharacterCenterHost from '@/features/rulesets/RulesetCharacterCenterHost.vue'
 import RulesetPanels from '@/features/play/RulesetPanels.vue'
 import RulesetPlayHost from '@/features/rulesets/RulesetPlayHost.vue'
@@ -314,6 +316,18 @@ watch(
   () => [game.detail.value?.round_number, game.log.value] as const,
   () => { adventureRefreshKey.value += 1 },
 )
+const adventurePanel = ref<InstanceType<typeof AdventurePanel> | null>(null)
+const pendingAdventureChoice = ref<PendingChoice | null>(null)
+const adventureChoiceBusy = ref(false)
+const adventureChoiceError = ref('')
+// The engine leaves an open route to the table: offer the choice where the story is read.
+async function chooseAdventureBranch(choiceId: string) {
+  const nodeId = pendingAdventureChoice.value?.node.id
+  if (!nodeId || adventureChoiceBusy.value) return
+  adventureChoiceBusy.value = true
+  adventureChoiceError.value = await adventurePanel.value?.completeNode(nodeId, choiceId) ?? ''
+  adventureChoiceBusy.value = false
+}
 async function refreshRulesetPanels(): Promise<void> {
   rulesetRefreshKey.value += 1
   await game.refresh(true)
@@ -1527,13 +1541,25 @@ function onPlayKeydown(event: KeyboardEvent) {
             <CheckModePanel ref="checkModeTool" :game-key="game.currentGame.value" :run-id="game.detail.value.run_id || ''"
               :actor-id="actorId" :is-gm="game.isGm.value" :preview="preview" :delegate="delegate" @status="checkModeStatus = $event" @changed="game.refresh(true)" />
             <AdventurePanel
+              ref="adventurePanel"
               :game-key="game.currentGame.value"
               :is-gm="game.isGm.value"
               :refresh-key="adventureRefreshKey"
               @completed="refreshRulesetPanels"
+              @pending-choice="pendingAdventureChoice = $event"
             />
           </template>
         </PlayStageHeader>
+
+        <AdventureChoiceCard
+          v-if="pendingAdventureChoice && game.isGm.value"
+          :choice="pendingAdventureChoice"
+          :is-gm="game.isGm.value"
+          :busy="adventureChoiceBusy"
+          :error="adventureChoiceError"
+          @choose="chooseAdventureBranch"
+          @open-panel="adventurePanel?.openPanel()"
+        />
 
         <DirectorProposalCard
           v-if="directorProposal"
