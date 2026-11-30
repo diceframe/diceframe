@@ -35,6 +35,7 @@ import Battlefield from './hud/Battlefield.vue'
 import MoveDock from './hud/MoveDock.vue'
 import { battleDistance, buildBattleTokens } from './hud/battleView'
 import { useGridCombat } from './hud/useGridCombat'
+import { useCapabilityDock } from './useCapabilityDock'
 import ConditionAdjudicator, { type AdjudicableCondition } from './hud/ConditionAdjudicator.vue'
 import InitiativeBar from './hud/InitiativeBar.vue'
 import type { BattlefieldLabels } from './hud/labels'
@@ -136,39 +137,41 @@ function stageLightExtra(row: RulesetCombatAction): void {
   const payload = lightExtraIntent(row, selectedTargetId.value)
   if (payload) stage(payload)
 }
-const formAssumeAction = computed(() => action('form.assume'))
-const formRevertAction = computed(() => action('form.revert'))
-// 变形之后只要还有 Wild Shape 次数，服务端会同时给出「变形」和「恢复原形」。
-// 做哪一个由玩家在卡片里选；只有一条入口时不需要选。
-const formMode = ref<'assume' | 'revert'>('assume')
-const formAction = computed(() => (
-  formMode.value === 'revert'
-    ? (formRevertAction.value || formAssumeAction.value)
-    : (formAssumeAction.value || formRevertAction.value)
-))
-const formChoices = computed(() => (formAssumeAction.value?.forms || []) as JsonObject[])
+// 职业特性提供的战斗能力：服务端只返回当前真实可用的 capability。载荷、
+// 目标与坐标的选取都在 useCapabilityDock 里（面板本身体积已到棘轮线）。
+const {
+  capabilityActions,
+  selectedCapabilityId,
+  selectedCapability,
+  capabilityTargets,
+  capabilityTargetId,
+  capabilityPayloadChoice,
+  capabilityOrigin,
+  capabilityCostLabel,
+  capabilityPayloadOptions,
+  syncCapabilityPayload,
+  stageCapability,
+  formAssumeAction,
+  formRevertAction,
+  formMode,
+  formAction,
+  formChoices,
+  selectedFormRef,
+  syncFormChoice,
+  stageForm,
+} = useCapabilityDock({
+  actions: computed(() => actions.value.filter(item => item.type === 'class_capability')),
+  currentActor,
+  stage: payload => stage(payload),
+})
 const spellAction = computed(() => action('cast_spell'))
 const spellActor = computed(() => combat.value?.actors?.find(actor => actor.actor_id === (spellAction.value?.actor_id || `player:${props.actorId}`)))
-// 职业特性提供的战斗能力：服务端只返回当前真实可用的 capability，前端只渲染
-// 服务端给的 id / 名称 / 成本 / 目标要求，绝不自己判断职业或等级。
-const capabilityActions = computed<RulesetCombatAction[]>(() => (
-  actions.value.filter(item => item.type === 'class_capability')
-))
-const capabilityTargets = computed<RulesetCombatTarget[]>(() => (
-  capabilityActions.value.find(item => item.requires_target)?.targets || []
-))
-const capabilityTargetId = ref('')
 // 只有服务端投影出的数组才渲染：老存档 / 敌人 actor / 缺失投影一律退化为「没有
 // 职业资源」，绝不能让一个不是数组的值把整块战斗面板渲染炸掉。
 const currentClassResources = computed<CharacterClassResource[]>(() => {
   const rows = currentActor.value?.class_resources
   return Array.isArray(rows) ? rows.filter(row => Number(row.maximum) > 0) : []
 })
-function capabilityCostLabel(capability: RulesetCombatAction): string {
-  return (capability.costs || []).map(cost => cost.kind === 'resource'
-    ? `${cost.name} ${cost.amount}（${cost.current}/${cost.maximum}）`
-    : cost.name).join(' · ')
-}
 // 非战斗施法（§35.3）：仅当 server available_intents 提供 exploration.cast_spell
 // 时渲染入口，不永久硬编码按钮。
 const explorationAction = computed(() => action('exploration.cast_spell'))
@@ -192,7 +195,6 @@ const treasureTableRef = ref('')
 const treasureResult = ref('')
 const selectedItemRef = ref('')
 const selectedItemTargetId = ref('')
-const selectedFormRef = ref('')
 const explorationItemRef = ref('')
 const itemChoices = computed(() => {
   if (dockTab.value !== 'action' && dockTab.value !== 'bonus') return []
@@ -325,9 +327,6 @@ const stagedSummary = computed(() => {
     const aimed = capability?.requires_target ? ` → ${target}` : ''
     return [label, cost].filter(Boolean).join(' · ') + aimed
   }
-  if (type === 'form.assume' || type === 'form.revert') {
-    return type === 'form.assume' ? copy.value.assumeForm : copy.value.revertForm
-  }
   return localizedTerm(type)
 })
 
@@ -436,7 +435,6 @@ type DockMode = '' | 'attack' | 'form' | 'spell' | 'item' | 'capability' | 'expl
 const dockTab = ref<'action' | 'bonus' | 'move' | 'reaction'>('action')
 const dockMode = ref<DockMode>('')
 const inspectedId = ref('')
-const selectedCapabilityId = ref('')
 
 const castingKey = (spell: RulesetCombatSpell) => String(spell.casting_time || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
 const isBonusSpell = (spell: RulesetCombatSpell) => Boolean(spell.trigger_target_id) || castingKey(spell) === 'bonus_action'
@@ -474,9 +472,6 @@ const targetCardLabels = computed(() => ({
   sideEnemy: copy.value.sideEnemy, empty: copy.value.pickTarget, listSeparator: t('listSeparator'),
   condition: localizedTerm,
 }))
-const selectedCapability = computed(() => capabilityActions.value.find(
-  item => item.capability_id === selectedCapabilityId.value,
-))
 // The unit the open action would be sent at; empty while no aimed action is open.
 const aimedTargetId = computed(() => {
   switch (dockMode.value) {
@@ -552,12 +547,16 @@ const canStageDock = computed(() => {
   if (busy.value) return false
   switch (dockMode.value) {
     case 'attack': return Boolean(selectedWeapon.value && selectedTargetId.value && selectedWeaponRange.value?.usable)
-    case 'form': return Boolean(formAction.value && (formAction.value.type === 'form.revert' || selectedFormRef.value))
+    case 'form': return Boolean(
+      formAction.value
+      && (formAction.value.payload?.kind !== 'form' || selectedFormRef.value),
+    )
     // Only a spell listed under the open tab may be sent from it.
     case 'spell': return Boolean(spellTargetsValid.value
       && spellChoices.value.some(item => item.spell_ref === selectedSpellRef.value))
     case 'capability': return Boolean(selectedCapability.value
-      && (!selectedCapability.value.requires_target || capabilityTargetId.value))
+      && (!selectedCapability.value.requires_target || capabilityTargetId.value)
+      && (!selectedCapability.value.payload || capabilityPayloadChoice.value !== ''))
     case 'item': return Boolean(selectedItem.value
       && (selectedItem.value.target !== 'ally' || selectedItemTargetId.value))
     case 'explore': return Boolean(explorationSpellRef.value && explorationSlotValid.value)
@@ -575,12 +574,11 @@ function openDockMode(mode: DockMode, keepOpen = false): void {
       selectedSpellRef.value = choices[0]!.spell_ref
     }
   }
-  if (dockMode.value === 'form' && !formChoices.value.some(item => String(item.ref || '') === selectedFormRef.value)) {
-    selectedFormRef.value = String(formChoices.value[0]?.ref || '')
-  }
+  if (dockMode.value === 'form') syncFormChoice()
   if (dockMode.value === 'capability' && !selectedCapability.value) {
     selectedCapabilityId.value = capabilityActions.value[0]?.capability_id || ''
   }
+  if (dockMode.value === 'capability') syncCapabilityPayload()
   if (dockMode.value === 'explore' && !explorationSpellRef.value) {
     explorationSpellRef.value = explorationAction.value?.spells?.[0]?.spell_ref || ''
   }
@@ -796,9 +794,7 @@ function resetSelections(): void {
   )) {
     explorationItemRef.value = explorationItemAction.value?.items?.[0]?.item_ref || ''
   }
-  if (!formChoices.value.some(item => String(item.ref || '') === selectedFormRef.value)) {
-    selectedFormRef.value = String(formChoices.value[0]?.ref || '')
-  }
+  syncFormChoice()
   // 恢复原形入口消失后（已经变回来了），下次打开卡片从「变形」开始。
   if (!formRevertAction.value) formMode.value = 'assume'
   if (!treasureTables.value.some(
@@ -962,16 +958,6 @@ function stageAttack(): void {
   })
 }
 
-function stageForm(): void {
-  if (!formAction.value) return
-  const payload: JsonObject = {
-    type: formAction.value.type,
-    actor_id: formAction.value.actor_id,
-  }
-  if (formAction.value.type === 'form.assume') payload.form_ref = selectedFormRef.value
-  stage(payload)
-}
-
 function stageSpell(): void {
   const spell = selectedSpell.value
   if (!spell || !spellAction.value || !spellTargetsValid.value) return
@@ -1052,23 +1038,6 @@ function stageDeathSave(): void {
     type: 'death_save', actor_id: item.actor_id,
     ...(declareDeathSaveLuck.value ? { spend_luck: true } : {}),
   })
-}
-
-// 职业能力统一走 canonical intent：只提交 capability id 与目标，成本与结算
-// 全部由服务端 capability 声明和既有攻击链决定。
-function stageCapability(capability: RulesetCombatAction): void {
-  if (!capability.capability_id) return
-  const payload: JsonObject = {
-    type: 'class_capability',
-    actor_id: capability.actor_id,
-    capability_id: capability.capability_id,
-  }
-  if (capability.requires_target) {
-    const targetId = capabilityTargetId.value
-    if (!targetId) return
-    payload.target_id = targetId
-  }
-  stage(payload)
 }
 
 const reactionSpellRef = ref('')
@@ -1549,7 +1518,7 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
                 <button type="button" :class="{ active: formMode === 'assume' }" data-form-mode="assume" @click="formMode = 'assume'">{{ copy.assumeForm }}</button>
                 <button type="button" :class="{ active: formMode === 'revert' }" data-form-mode="revert" @click="formMode = 'revert'">{{ copy.revertForm }}</button>
               </div>
-              <template v-if="formAction.type === 'form.assume' && formChoices.length">
+              <template v-if="formAction.payload?.kind === 'form' && formChoices.length">
                 <label>{{ copy.chooseForm }}
                   <select v-model="selectedFormRef">
                     <option v-for="form in formChoices" :key="String(form.ref || '')" :value="String(form.ref || '')">
@@ -1558,7 +1527,7 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
                   </select>
                 </label>
               </template>
-              <p v-else-if="formAction.type === 'form.revert'" class="dock-hint">{{ copy.revertForm }}</p>
+              <p v-else-if="formAction.requires_active_form" class="dock-hint">{{ copy.revertForm }}</p>
               <p v-else class="dock-hint">{{ copy.noFormAvailable }}</p>
             </div>
 
@@ -1652,6 +1621,32 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
                 </select>
               </label>
               <p v-else-if="selectedCapability?.requires_target" class="range-guide blocked">{{ copy.noCapabilityTarget }}</p>
+              <label v-if="selectedCapability?.payload?.kind === 'form'">{{ copy.chooseForm }}
+                <select v-model="capabilityPayloadChoice" data-testid="capability-payload-form">
+                  <option v-for="row in capabilityPayloadOptions()" :key="String(row)" :value="row">
+                    {{ String((selectedCapability.payload!.options as Array<{ ref: string; name: string; cr: string }>).find(entry => entry.ref === row)?.name || row) }}
+                  </option>
+                </select>
+              </label>
+              <label v-else-if="selectedCapability?.payload?.kind === 'slot_level'">{{ copy.slot }}
+                <select v-model.number="capabilityPayloadChoice" data-testid="capability-payload-slot">
+                  <option v-for="row in capabilityPayloadOptions()" :key="String(row)" :value="row">{{ row }}</option>
+                </select>
+              </label>
+              <label v-else-if="selectedCapability?.payload?.kind === 'uses'">{{ copy.uses }}
+                <select v-model.number="capabilityPayloadChoice" data-testid="capability-payload-uses">
+                  <option v-for="row in capabilityPayloadOptions()" :key="String(row)" :value="row">{{ row }}</option>
+                </select>
+              </label>
+              <label v-if="selectedCapability?.target_kind === 'position'">{{ copy.originDistance }}
+                <input
+                  v-model.number="capabilityOrigin"
+                  type="number"
+                  :min="Number(currentActor?.position || 0) - Number(selectedCapability.origin_limit_ft || 0)"
+                  :max="Number(currentActor?.position || 0) + Number(selectedCapability.origin_limit_ft || 0)"
+                  data-testid="capability-origin"
+                />
+              </label>
             </div>
 
             <div v-if="dockMode === 'explore' && explorationAction" class="mode-panel" data-mode="explore">
@@ -1703,7 +1698,7 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
                 <template #icon><NIcon :component="FlashOutline" /></template>
               </ActionTile>
             </template>
-            <ActionTile v-if="formAction && dockTab === 'bonus'" :label="copy.wildShape" :hint="formAction.type === 'form.revert' ? copy.revertForm : copy.assumeForm" :active="dockMode === 'form'" data-tile="form" @click="openDockMode('form')">
+            <ActionTile v-if="formAction && dockTab === 'bonus'" :label="copy.wildShape" :hint="formAction.requires_active_form ? copy.revertForm : copy.assumeForm" :active="dockMode === 'form'" data-tile="form" @click="openDockMode('form')">
               <template #icon><NIcon :component="SparklesOutline" /></template>
             </ActionTile>
             <ActionTile v-if="showSpellTile" :label="copy.cast" :active="dockMode === 'spell'" data-tile="spell" @click="openDockMode('spell')">
