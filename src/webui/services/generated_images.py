@@ -349,7 +349,7 @@ class GeneratedImageService:
                     requested_panel_count=requested_count,
                 )
             except StoryboardInferenceError as exc:
-                return {"ok": False, "error": str(exc)}
+                return {"ok": False, "error": str(exc), "error_code": "generated_image_failed"}
             if requested_count is not None and len(panels) != requested_count:
                 return error_payload("webui.services.generated_images.storyboard_panel_count_mismatch", requested_count=requested_count)
             self._storyboard_cache[cache_key] = (deepcopy(panels), compressed)
@@ -412,7 +412,7 @@ class GeneratedImageService:
         try:
             composed, budget = backend.preview_prompt(str(prompt or "").strip(), "scene", context)
         except Exception as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "generated_image_failed"}
         return {"ok": True, "prompt": composed, "prompt_budget": budget}
 
     async def optimize_prompt(
@@ -734,7 +734,7 @@ class GeneratedImageService:
                 len(normalized_panels),
                 exc,
             )
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "generated_image_failed"}
         current = self._dependencies.get_instance(game_key)
         if current is None or str(getattr(current, "run_id", "") or "") != expected_run_id:
             return error_payload("webui.services.generated_images.game_restarted_image_not_saved")

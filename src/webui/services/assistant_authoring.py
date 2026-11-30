@@ -152,11 +152,16 @@ def authoring_tools(deps: AuthoringDependencies) -> tuple[AgentTool, ...]:
             try:
                 result = deps.save_book_entry(args["book_id"], row)
             except (ValueError, OSError) as exc:
-                result = {"ok": False, "error": str(exc)}
+                result = {"ok": False, "error": str(exc), "error_code": "book_entry_save_failed"}
             results.append({"id": row["id"], **result})
             if result.get("ok") is not True:
-                return {"ok": False, "partial": len(results) > 1, "results": results,
-                        "error": "Some entries could not be saved; inspect results before planning again"}
+                return {
+                    "ok": False,
+                    "partial": len(results) > 1,
+                    "results": results,
+                    "error": "Some entries could not be saved; inspect results before planning again",
+                    "error_code": "book_entries_partially_saved",
+                }
         return {"ok": True, "results": results, "navigation": {"route": "lorebook", "query": {"book": args["book_id"]}}}
 
     def prepare_entry_visibility(args, owner):
@@ -225,8 +230,13 @@ def authoring_tools(deps: AuthoringDependencies) -> tuple[AgentTool, ...]:
             result = deps.save_book_entry(args["book_id"], row)
             results.append({"id": row["id"], **result})
             if result.get("ok") is not True:
-                return {"ok": False, "partial": len(results) > 1, "results": results,
-                        "error": "Some entries could not be saved; inspect results before planning again"}
+                return {
+                    "ok": False,
+                    "partial": len(results) > 1,
+                    "results": results,
+                    "error": "Some entries could not be saved; inspect results before planning again",
+                    "error_code": "book_entries_partially_saved",
+                }
         return {"ok": True, "results": results,
                 "navigation": {"route": "lorebook", "query": {"book": args["book_id"]}}}
 

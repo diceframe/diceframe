@@ -86,10 +86,10 @@ class GamePackageService:
         parsed, save_path = self._save_path(game_key)
         instance = self._dependencies.get_instance(parsed)
         if instance is None:
-            return {"ok": False, "error": "not found", "status": 404}
+            return {"ok": False, "error": "not found", "error_code": "game_not_found", "status": 404}
         state_path = save_path if save_path.exists() else save_path.with_name("state.backup.json")
         if not state_path.exists():
-            return {"ok": False, "error": "存档文件不存在", "status": 404}
+            return {"ok": False, "error": "存档文件不存在", "error_code": "save_package_missing", "status": 404}
 
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -119,7 +119,12 @@ class GamePackageService:
                 return {"ok": False, "error_code": "UNSUPPORTED_MEDIA_SCHEMA", "error": str(exc), "status": 400}
             except Exception:
                 logger.exception("读取存档失败: %s", state_path)
-                return {"ok": False, "error": t("webui.services.game_packages.read_failed_see_logs"), "status": 500}
+                return {
+            "ok": False,
+            "error": t("webui.services.game_packages.read_failed_see_logs"),
+            "error_code": "save_package_read_failed",
+            "status": 500,
+        }
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         safe_name = re.sub(r"[^\w一-鿿-]+", "_", instance.world_name or "save").strip("_") or "save"
