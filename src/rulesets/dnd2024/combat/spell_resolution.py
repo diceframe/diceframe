@@ -22,10 +22,9 @@ from .action_adapter import (
 )
 from .primitives import (
     CombatIntentError,
-    TURNS_SCOPED_DURATION_MARKS,
     actor_kind as _actor_kind,
-    duration_turns,
     enemy_actor as _enemy_actor,
+    stamp_expiry_tier,
 )
 from .check_modes import (
     HUNTERS_MARK_REF,
@@ -1366,28 +1365,7 @@ class CombatSpellResolutionMixin:
                 # 服务端从目录效果拷贝提前终止声明；客户端永远无法声明它。
                 if effect.get("ends_on") is not None:
                     applied["ends_on"] = deepcopy(effect["ends_on"])
-                # v2 的 `lifetime.tier`：长度能用轮表达、又没有**维护者**，就是
-                # `expiring`——到期点必须存在。`conditions._expire_conditions`
-                # 读 `duration in TURNS_SCOPED_DURATIONS` 然后减 `turns_remaining`，
-                # 没有计数器会直接落到"减到 0 移除"：条件在目标自己的回合结束
-                # 就消失。
-                #
-                # 维护者只有专注。`save_repeat` **不是**维护者：它给的是"每次
-                # 挣脱机会"，而寿命仍由时长决定——Blindness/Deafness 是"1 分钟，
-                # 目标每回合结束可再豁免"，10 次全失败时条件由时长结束，不是
-                # 永远挂着。所以计数器与 `save_repeat` 必须并存。
-                #
-                # 读法上这里必须问**内容**（`effect`）而不是 `applied["save_repeat"]`：
-                # 那个键在下面才写，判断它会永远是假（S0-SP4 初版就是这个 bug）。
-                turns = duration_turns(applied_duration)
-                mark = TURNS_SCOPED_DURATION_MARKS.get(turns or 0, "")
-                if mark and not applied["concentration_owner"]:
-                    applied["turns_remaining"] = turns
-                    # `duration` 换码：`TURNS_SCOPED_DURATIONS` 不认识 `1_minute`，
-                    # 而这一支**必须**认得它才能递减。不另起 `duration_text`
-                    # ——公共事件 feed 的字段白名单里没有它，写进去只会被静默
-                    # 丢弃（`runtime._recent_combat_events`）。
-                    applied["duration"] = mark
+                stamp_expiry_tier(applied, applied_duration)
                 # 选择型抗性：施法时选定的伤害类型写进 condition 元数据，
                 # 之后由结算期的抗性辅助读取（客户端不能直接写元数据）。
                 if effect.get("resist_choice"):

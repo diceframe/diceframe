@@ -186,6 +186,41 @@ TURNS_SCOPED_DURATIONS = frozenset({
 TURNS_SCOPED_DURATION_MARKS: dict[int, str] = {
     ONE_MINUTE_ROUNDS: ONE_MINUTE_DURATION,
 }
+
+
+def stamp_expiry_tier(applied: dict[str, Any], duration_code: str) -> None:
+    """Give an applied condition a turn counter iff no *maintainer* holds it.
+
+    This is the ``lifetime`` tier decision, kept next to the table it reads:
+
+    * length expressible in turns, no maintainer -> ``expiring``: the deadline
+      must exist, so ``turns_remaining`` goes on and ``duration`` is rewritten
+      to the code the expiry sweep knows (same length, other spelling);
+    * anything with a maintainer -> ``maintained``: the maintainer ends it, and
+      a counter would make the condition expire while it still holds.
+
+    The only maintainer is concentration.  ``save_repeat`` is **not** one: it is
+    an extra chance to break out early, while the printed duration still ends
+    the spell when every save fails -- Blindness/Deafness is "1 minute, repeat
+    the save at the end of each turn". Both facts therefore travel together.
+
+    The maintainer is read from ``applied["concentration_owner"]``, which the
+    caller sets while building the event; it must **not** be read from
+    ``applied["save_repeat"]``, which the caller writes only afterwards -- a
+    guard asking that key answers "no maintainer, ever", which is how the first
+    version of this check became dead code (S0-SP4).
+    """
+
+    if applied.get("concentration_owner"):
+        return
+    turns = duration_turns(duration_code)
+    mark = TURNS_SCOPED_DURATION_MARKS.get(turns or 0, "")
+    if not mark:
+        return
+    applied["turns_remaining"] = turns
+    # 不另起 `duration_text` 保留原文：公共事件 feed 的字段白名单里没有它，
+    # 写进去只会被静默丢弃（`runtime._recent_combat_events`）。
+    applied["duration"] = mark
 # 只有世界时钟能结束的效果：它们不参与回合域到期，也不随战斗结束消失。
 WORLD_CLOCK_DURATIONS = frozenset({DIVINE_SENSE_DURATION, SACRED_WEAPON_DURATION})
 # GM 用裁定原语施加的状态没有"来源生物"，也不带额外的回合计数，所以只认
