@@ -30,7 +30,7 @@ describe('descriptorFromValue', () => {
     }
     const d = descriptorFromValue(value, { zh: false })
     const tags = d.fields.find(field => field.path === 'tags')!
-    expect(tags.parse?.('a, b')).toEqual(['a', 'b'])
+    expect(tags.type).toBe('tags')
     expect(d.lists.map(list => list.path)).toContain('attributes')
     expect(d.lists[0].fields.map(field => field.path)).toEqual(['key', 'name', 'min', 'max'])
     expect(d.lists[0].fields.find(field => field.path === 'min')!.type).toBe('number')

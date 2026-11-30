@@ -85,4 +85,11 @@ describe('workbench nav', () => {
     const lore = buildNav(files, 'adventure', true).find(group => group.id === 'lorebooks')!
     expect(lore.items.map(item => item.view)).toEqual(['lorebook', 'lorebook'])
   })
+
+  it('markdown docs appear as a readable group for non-gameplay kinds', () => {
+    const groups = buildNav({ 'plugin.json': '{}', 'docs/gameplay-design.md': '# x' }, 'adventure', true)
+    const docs = groups.find(group => group.id === 'docs')!
+    expect(docs.items[0].path).toBe('docs/gameplay-design.md')
+    expect(docs.items[0].view).toBe('gameplay')
+  })
 })

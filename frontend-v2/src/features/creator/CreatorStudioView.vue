@@ -31,10 +31,6 @@ const notice = ref('')
 const projectAction = ref('')
 
 const projectStage = ref<'draft' | 'validated' | 'built' | 'submission'>('draft')
-const stageLabels = computed(() => (zh.value
-  ? { draft: '草稿', validated: '已完善', built: '已构建', submission: '待投稿' }
-  : { draft: 'Draft', validated: 'Polished', built: 'Built', submission: 'Ready' }))
-const STAGES = ['draft', 'validated', 'built', 'submission'] as const
 
 const projectKind = computed<string>(() => project.value?.files ? detectProjectKind(project.value.files) : 'adventure')
 const kindLabel = computed(() => ({ adventure: zh.value ? '冒险' : 'Adventure', rule: zh.value ? '规则' : 'Rule', gameplay: zh.value ? '玩法' : 'Gameplay', toolkit: zh.value ? '工具' : 'Toolkit' }[projectKind.value] || projectKind.value))
@@ -100,6 +96,73 @@ const structuredForPath = computed(() => {
 })
 function backToForm() {
   if (structuredForPath.value) selection.value = structuredForPath.value
+}
+
+// ── Lifecycle strip: 写作 → 结构 → 机制 → 打包 ──────────────
+const hasManuscriptFiles = computed(() => Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
+const hasAdventureJson = computed(() => Object.keys(project.value?.files || {}).some(path => path.endsWith('adventure.json')))
+const hasRuleFile = computed(() => Object.keys(project.value?.files || {}).some(path => /(^|\/)content\/rules\//.test(path)))
+const lifecycle = computed(() => [
+  { key: 'write', label: zh.value ? '写作' : 'Write', state: hasManuscriptFiles.value || hasAdventureJson.value ? 'done' : 'todo' },
+  { key: 'structure', label: zh.value ? '结构' : 'Structure', state: hasManuscriptFiles.value || hasAdventureJson.value ? 'done' : 'todo' },
+  { key: 'mechanisms', label: zh.value ? '机制' : 'Mechanics', state: hasRuleFile.value ? 'done' : 'opt' },
+  { key: 'pack', label: zh.value ? '打包' : 'Package', state: projectStage.value !== 'draft' ? 'done' : 'todo' },
+])
+function firstItemByView(views: Array<string>): NavItem | null {
+  for (const group of navGroups.value) {
+    const found = group.items.find(item => views.includes(item.view))
+    if (found) return found
+  }
+  return null
+}
+function goPhase(key: string) {
+  if (key === 'pack') { void runValidate(); return }
+  if (key === 'mechanisms') {
+    selection.value = { id: 'mechanisms', label: zh.value ? '机制' : 'Mechanics', view: 'mechanisms' }
+    return
+  }
+  const views = key === 'write' ? ['manuscript', 'scenes']
+    : key === 'structure' ? ['structure', 'scenes']
+      : ['rule']
+  const target = firstItemByView(views)
+  if (target) { selection.value = target; return }
+  notice.value = key === 'mechanisms'
+    ? (zh.value ? '机制默认用现成规则（可玩）；要自定义规则请新建「规则」工程。' : 'Uses built-in rules by default; create a Rule project to customize.')
+    : (zh.value ? '还没有内容，先写正文。' : 'Nothing yet — write first.')
+}
+// Add a sub-module IN PLACE inside the current project — stay in the same pack.
+function subSlug(): string {
+  return (project.value?.name || 'mod').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'mod'
+}
+function subFiles(kind: 'rule' | 'gameplay' | 'toolkit'): Record<string, string> {
+  const slug = subSlug()
+  if (kind === 'rule') {
+    return {
+      [`content/rules/${slug}.json`]: JSON.stringify({
+        rule_id: slug, rule_name: project.value?.name || slug, description: '',
+        dice_system: 'd20', combat_model: 'hp_based',
+        check_mechanic: { dice: 'd20', comparison: 'roll_plus_modifier_gte_target', critical: { success: 20, failure: 1 } },
+        max_check_dc: 20, hp_formula: '10 + CON', attributes: [], skills: [], attribute_points: 60,
+      }, null, 2),
+    }
+  }
+  if (kind === 'gameplay') {
+    return { 'docs/gameplay-design.md': `# ${project.value?.name || '玩法'} 设计\n\n## 回合与阶段\n\n在这里写清楚一局怎么推进。\n\n## 玩家动作与状态\n\n## 胜负条件\n` }
+  }
+  return { 'runtime/server.py': `"""工具插件入口（骨架）。实现一个可被 AI 调用的工具。"""\nfrom src.plugin_sdk import ToolRuntime\n\nruntime = ToolRuntime()\n\n# @runtime.tool(name="my_tool", ...)\n# def my_tool(arguments, context):\n#     ...\n\nif __name__ == "__main__":\n    runtime.run()\n` }
+}
+async function createSub(kind: 'rule' | 'gameplay' | 'toolkit') {
+  if (!project.value || projectAction.value) return
+  const files = subFiles(kind)
+  const path = Object.keys(files)[0]
+  projectAction.value = 'save'
+  try {
+    const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, files })
+    project.value = r.project
+    notice.value = zh.value ? `已在当前工程添加「${kind === 'rule' ? '规则' : kind === 'gameplay' ? '玩法' : '工具'}」，仍在同一个包里` : 'Added in this project'
+    selectPath(path)
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
 }
 function toggleGroup(id: string) { openGroups.value[id] = !openGroups.value[id] }
 function isGroupOpen(id: string): boolean { return navSearch.value ? true : (openGroups.value[id] ?? true) }
@@ -203,6 +266,11 @@ async function deleteProject() {
 async function installLocal() {
   if (!project.value) return
   menuOpen.value = false
+  // Reinstall overwrites the same plugin id; warn that it refreshes any save using it.
+  const ok = window.confirm(zh.value
+    ? '将安装 / 更新本机同 id 的内容包，可能影响正在引用它的存档。继续？'
+    : 'Install/update the local pack (same id). Saves that reference it may see new content. Continue?')
+  if (!ok) return
   try {
     const r = await creatorApi.install(project.value.id, project.value.revision)
     notice.value = r.ok ? (zh.value ? '已安装到本机' : 'Installed locally') : (r.error || (zh.value ? '安装失败' : 'Install failed'))
@@ -270,11 +338,8 @@ watch(projectId, load)
         <span class="wb-kind">{{ kindLabel }}</span>
         <span v-if="project" class="wb-rev">r{{ project.revision }}</span>
       </div>
-      <div class="wb-stages">
-        <span v-for="(stage, i) in STAGES" :key="stage" :class="['wb-stage', { active: stage === projectStage, done: i < STAGES.indexOf(projectStage) }]">{{ stageLabels[stage] }}</span>
-      </div>
       <span class="wb-spacer"></span>
-      <button type="button" class="wb-btn" @click="runValidate">{{ t('creatorPublishValidate') }}</button>
+      <button type="button" class="wb-btn" :disabled="projectAction === 'delete'" @click="installLocal">{{ zh ? '安装到本机' : 'Install locally' }}</button>
       <div class="wb-publish-wrap">
         <NButton type="primary" size="small" @click="publishOpen ? publishOpen = false : runPublish()">{{ t('creatorPublishAction') }}</NButton>
         <div v-if="publishOpen" class="wb-pop">
@@ -295,12 +360,18 @@ watch(projectId, load)
       <div class="wb-menu-wrap">
         <button type="button" class="wb-icon" :title="zh ? '更多' : 'More'" @click="menuOpen = !menuOpen; publishOpen = false">⋯</button>
         <div v-if="menuOpen" class="wb-menu">
-          <button type="button" @click="installLocal">{{ zh ? '安装到本机' : 'Install locally' }}</button>
+          <button type="button" @click="menuOpen = false; runValidate()">{{ zh ? '预检' : 'Validate' }}</button>
           <button type="button" class="danger" :disabled="projectAction === 'delete'" @click="menuOpen = false; deleteProject()">{{ copy.projectDelete }}</button>
         </div>
       </div>
       <button type="button" class="wb-icon wb-narrow" :title="zh ? 'AI 助手' : 'AI'" @click="aiCollapsed = !aiCollapsed">✦</button>
     </header>
+
+    <div v-if="project && !loading" class="wb-life" role="group" :aria-label="zh ? '创作流程' : 'Flow'">
+      <button v-for="phase in lifecycle" :key="phase.key" type="button" :class="['wb-life-chip', 'is-' + phase.state]" @click="goPhase(phase.key)">
+        <span class="wb-life-dot" aria-hidden="true"></span>{{ phase.label }}
+      </button>
+    </div>
 
     <div v-if="run.active" class="wb-progress" role="status" aria-live="polite">
       <span class="wb-progress-label">{{ run.label }}</span>
@@ -341,7 +412,7 @@ watch(projectId, load)
           :files="project.files" :kind="projectKind" :zh="zh" :view="selection?.view || 'overview'"
           :path="selection?.path" :revision="project.revision" :busy="projectAction === 'save'"
           :structure="adventureStructure"
-          @save="saveFileContent" @remove="deleteFile" @select="selectPath" @source="openSource" @form="backToForm" :has-structured-form="!!structuredForPath"
+          @save="saveFileContent" @remove="deleteFile" @select="selectPath" @source="openSource" @form="backToForm" @create-sub="createSub" :has-structured-form="!!structuredForPath"
         />
       </main>
 
@@ -362,8 +433,8 @@ watch(projectId, load)
 </template>
 
 <style scoped>
-.wb-view { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--df-canvas); }
-.wb-top { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
+.wb-view { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--df-canvas); }
+.wb-top { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); position: sticky; top: 0; z-index: 20; box-shadow: 0 1px 0 var(--df-border-soft), 0 4px 12px rgba(0,0,0,.06); }
 .wb-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--df-text-muted); font-size: 15px; cursor: pointer; flex: none; }
 .wb-icon:hover { color: var(--df-text); background: var(--df-surface-2); }
 .wb-narrow { display: none; }
@@ -394,6 +465,13 @@ watch(projectId, load)
 .wb-menu button:hover { background: var(--df-surface-2); color: var(--df-text); }
 .wb-menu button.danger { color: var(--df-danger-strong); }
 .wb-progress { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); font-size: 12px; color: var(--df-text-muted); }
+.wb-life { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
+.wb-life-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.wb-life-chip:hover { color: var(--df-text); border-color: var(--df-interactive); }
+.wb-life-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--df-border-soft); flex: none; }
+.wb-life-chip.is-done .wb-life-dot { background: var(--df-success-strong, #2e7d32); }
+.wb-life-chip.is-opt .wb-life-dot { border: 1px dashed var(--df-text-muted); background: transparent; }
+.wb-life-chip.is-todo .wb-life-dot { background: var(--df-border-soft); }
 .wb-progress-label { font-weight: 600; color: var(--df-text); white-space: nowrap; }
 .wb-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--df-surface-2); overflow: hidden; }
 .wb-progress-fill { height: 100%; background: var(--df-interactive); transition: width .3s ease; }

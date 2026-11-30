@@ -82,6 +82,22 @@ describe('CreatorStudioView unified workbench', () => {
     expect(wrapper.find('.cw-code').exists()).toBe(true)
   })
 
+  it('shows the lifecycle strip', async () => {
+    i18n.global.locale.value = 'zh-CN'
+    const wrapper = await render()
+    const life = wrapper.find('.wb-life')
+    expect(life.exists()).toBe(true)
+    expect(life.text()).toContain('写作')
+    expect(life.text()).toContain('结构')
+    expect(life.text()).toContain('机制')
+    expect(life.text()).toContain('打包')
+    const mech = wrapper.findAll('.wb-life-chip').find(chip => chip.text().includes('机制'))!
+    await mech.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('玩法')
+    expect(wrapper.text()).toContain('工具')
+  })
+
   it('collapses the AI rail to an edge button', async () => {
     i18n.global.locale.value = 'zh-CN'
     const wrapper = await render()
