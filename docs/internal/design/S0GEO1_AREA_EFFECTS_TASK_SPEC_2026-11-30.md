@@ -382,3 +382,18 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
 - `enter` 触发与 `grease`（步 2b）：需要移动结算处的"进入前/后成员差集"。
 - `caster_turn_start` / `on_create`。
 - 结算里的**伤害**（当前只支持豁免 + 条件）；`cloudkill`/`spirit_guardians` 需要它。
+
+### 8.7 步 2b（2026-11-30，已实现，本地未推送）
+
+| 项 | 结果 |
+|---|---|
+| `enter` 触发 | 移动结算处比较"移动前/移动后"的成员关系，只结算新进入的区域 |
+| 首批法术 | `grease`（10 尺立方，DEX 豁免，失败则 `prone` / `until_stand`） |
+| 结算声明 | 两条：`enter` 与 `holder_turn_end` |
+| 两种模式 | theater 用 `distance`，grid 用 `target_cell` + 占据格 |
+
+**进入检测落在 `area_settlement.entered_zone_events`**，不在 resolution 里。原因不是审美：放在移动分支里会把 `resolution.py` 顶过体积棘轮（1893 行 vs 基线 1773，超出 100 行缓冲）。按本仓规矩是抽走而不是抬基线，而且"这次移动跨过了哪些区域"本来就属于结算层。
+
+**一个真实缺陷**：第一版对进入者复用了区域的成员表，于是**已经站在油腻里**的生物会因为别人走进来而被再掷一次豁免。进入是移动者一个人的状态变化，现在只结算移动者本人。
+
+**去重口径**：`enter` 与 `holder_turn_end` 共用 `(zone, actor, round)` 记账。对 `grease` 这条意味着"同一回合内走进来又结束回合"只掷一次；相邻法术的原文是 "first time on a turn"，口径一致。这是简化，记录在此。
