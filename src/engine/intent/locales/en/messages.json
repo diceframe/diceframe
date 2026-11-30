@@ -16,5 +16,8 @@
   "modifier_skill": "skill {skill} {value} → bonus {bonus}",
   "modifier_attribute": "attribute {value}",
   "modifier_situational": "situational {value}",
-  "modifier_separator": "; "
+  "modifier_separator": "; ",
+  "revival_method_spell": "magic",
+  "revival_method_npc": "an NPC healer",
+  "revival_method_natural": "natural recovery"
 }

@@ -16,5 +16,8 @@
   "modifier_skill": "Fertigkeit {skill} {value} → Bonus {bonus}",
   "modifier_attribute": "Attribut {value}",
   "modifier_situational": "situativ {value}",
-  "modifier_separator": "; "
+  "modifier_separator": "; ",
+  "revival_method_spell": "Magie",
+  "revival_method_npc": "Heilung durch einen NCS",
+  "revival_method_natural": "natürliche Erholung"
 }

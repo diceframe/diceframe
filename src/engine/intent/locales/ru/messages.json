@@ -16,5 +16,8 @@
   "modifier_skill": "навык «{skill}» {value} → бонус {bonus}",
   "modifier_attribute": "характеристика {value}",
   "modifier_situational": "ситуационно {value}",
-  "modifier_separator": "; "
+  "modifier_separator": "; ",
+  "revival_method_spell": "магия",
+  "revival_method_npc": "лечение у НПС",
+  "revival_method_natural": "естественное восстановление"
 }

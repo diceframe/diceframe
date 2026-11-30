@@ -16,5 +16,8 @@
   "modifier_skill": "技能「{skill}」{value} → ボーナス {bonus}",
   "modifier_attribute": "{subject}ボーナス {value}",
   "modifier_situational": "状況修正 {value}",
-  "modifier_separator": "；"
+  "modifier_separator": "；",
+  "revival_method_spell": "魔法",
+  "revival_method_npc": "NPC の治療",
+  "revival_method_natural": "自然回復"
 }

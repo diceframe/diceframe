@@ -16,5 +16,8 @@
   "modifier_skill": "技能「{skill}」{value} → 加值 {bonus}",
   "modifier_attribute": "{subject}加值 {value}",
   "modifier_situational": "情境修正 {value}",
-  "modifier_separator": "；"
+  "modifier_separator": "；",
+  "revival_method_spell": "法术",
+  "revival_method_npc": "NPC 治疗",
+  "revival_method_natural": "自然恢复"
 }
