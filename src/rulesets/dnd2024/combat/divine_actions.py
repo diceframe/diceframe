@@ -13,8 +13,15 @@ from typing import TYPE_CHECKING, Any
 from ..character.builder import ability_modifier
 from ..features.resources import resource_state
 from .action_adapter import formula_node_from_dice_formula, maximize_dice_nodes, roll_damage_node
+from .effect_items import (
+    ORDER_ABJURE_FOES,
+    ORDER_DIVINE_SENSE,
+    ORDER_TURN_UNDEAD,
+    EffectSource,
+    render_effect,
+    render_effect_items,
+)
 from .primitives import (
-    ABJURE_FOES_DURATION,
     DIVINE_SENSE_CONDITION,
     DIVINE_SENSE_DURATION,
     TURN_UNDEAD_DURATION,
@@ -501,17 +508,24 @@ class CombatDivineActionsMixin:
             if saved:
                 continue
             failed.append(target_id)
-            for condition_id in conditions:
-                events.append({
-                    "type": "condition.applied", "target_id": target_id,
-                    "condition": condition_id,
-                    "duration": duration, "turns_remaining": turns,
-                    "source_actor_id": actor_id, "feature_id": feature_id,
-                    "channel_effect": "turn_undead",
-                    "ends_on_damage": ends_on_damage,
-                    "ends_on_source_incapacitated": True,
-                    "flees_from": actor_id,
-                })
+            events.extend(render_effect_items(
+                [
+                    {"condition": {"code": code},
+                     "lifetime": {"duration": duration, "rounds": turns}}
+                    for code in conditions
+                ],
+                feature_id,
+                target_id=target_id,
+                source_actor_id=actor_id,
+                order=ORDER_TURN_UNDEAD,
+                extra=(
+                    ("channel_effect", "turn_undead"),
+                    ("ends_on_damage", ends_on_damage),
+                    ("ends_on_source_incapacitated", True),
+                    # "逃离谁"是这次使用的战场事实，不是效应本体。
+                    ("flees_from", actor_id),
+                ),
+            ))
         events.extend(self._sear_undead_events(
             instance, combat, actor_id, actor, intent, failed, rng,
         ))
@@ -606,23 +620,16 @@ class CombatDivineActionsMixin:
         save_ability = str(self.features.feature_value(
             character, feature_id, "save_ability", "wis",
         ) or "wis")
-        condition = str(self.features.feature_value(
-            character, feature_id, "condition", "frightened",
-        ) or "frightened")
-        minutes = int(self.features.feature_value(
-            character, feature_id, "condition_minutes", 1,
-        ) or 1)
-        choices = [
-            str(value) for value in (
-                self.features.feature_value(
-                    character, feature_id, "turn_choice_limit",
-                    ["move", "action", "bonus_action"],
-                ) or []
-            ) if str(value)
+        # 落什么由内容声明（`effect_items`）；这里只回答"对谁、凭什么抵抗"。
+        items = [
+            item for item in self.features.feature_effect_items(character, feature_id)
+            if isinstance(item.get("condition"), dict)
         ]
-        ends_on_damage = bool(self.features.feature_value(
-            character, feature_id, "ends_on_damage", True,
-        ))
+        if not items:
+            raise CombatIntentError(
+                f"{feature_id} declares no condition effect; Abjure Foes needs one"
+            )
+        condition = str(items[0]["condition"].get("code") or "")
         dc = int(actor.get("spell_save_dc", 0) or 0)
         events: list[dict[str, Any]] = []
         for target_id in [str(item) for item in (intent.get("target_ids") or [])]:
@@ -659,16 +666,13 @@ class CombatDivineActionsMixin:
                     "blocked_by_aura" if scope == "aura" else "blocked_by_feature"
                 ] = {key: value for key, value in blocker.items() if key != "scope"}
                 continue
-            events.append({
-                "type": "condition.applied", "target_id": target_id,
-                "condition": condition,
-                "duration": ABJURE_FOES_DURATION,
-                "turns_remaining": minutes * 10,
-                "source_actor_id": actor_id, "feature_id": feature_id,
-                "channel_effect": "abjure_foes",
-                "ends_on_damage": ends_on_damage,
-                "turn_choice_limit": choices,
-            })
+            events.extend(render_effect_items(
+                items, feature_id,
+                target_id=target_id,
+                source_actor_id=actor_id,
+                order=ORDER_ABJURE_FOES,
+                extra=(("channel_effect", "abjure_foes"),),
+            ))
         return events
 
     def _preserve_life_events(
@@ -733,21 +737,32 @@ class CombatDivineActionsMixin:
                 ) or []
             ) if str(kind)
         ]
-        return [{
-            "type": "condition.applied", "target_id": actor_id,
-            "condition": DIVINE_SENSE_CONDITION,
-            "duration": DIVINE_SENSE_DURATION,
-            "duration_minutes": minutes,
-            "expires_at_minute": self._logical_minutes(instance) + minutes,
-            "range_ft": int(self.features.feature_value(
-                character, feature_id, "sense_range_ft", 60,
-            ) or 60),
-            "creature_types": creature_types,
-            "ends_on_incapacitated": bool(self.features.feature_value(
-                character, feature_id, "ends_on_incapacitated", True,
-            )),
-            "source_actor_id": actor_id, "feature_id": feature_id,
-        }]
+        return render_effect(
+            {"condition": {
+                "code": DIVINE_SENSE_CONDITION,
+                # 感知半径与生物类型是这条效应的声明，跟条件一起走。
+                "meta": {
+                    "range_ft": int(self.features.feature_value(
+                        character, feature_id, "sense_range_ft", 60,
+                    ) or 60),
+                    "creature_types": creature_types,
+                    "ends_on_incapacitated": bool(self.features.feature_value(
+                        character, feature_id, "ends_on_incapacitated", True,
+                    )),
+                },
+             },
+             "lifetime": {"duration": DIVINE_SENSE_DURATION}},
+            target_id=actor_id, source_actor_id=actor_id,
+            source=EffectSource(
+                feature_id=feature_id,
+                order=ORDER_DIVINE_SENSE,
+                # 世界时钟仍由这里算：它不是效应本体。
+                extra=(
+                    ("duration_minutes", minutes),
+                    ("expires_at_minute", self._logical_minutes(instance) + minutes),
+                ),
+            ),
+        )
 
     def _lay_on_hands_events(
         self, instance: Any, combat: dict[str, Any], actor_id: str,

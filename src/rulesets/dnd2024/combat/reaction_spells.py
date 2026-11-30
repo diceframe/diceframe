@@ -17,6 +17,12 @@ from typing import Any
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.features.resources import resource_state
+from .effect_items import (
+    ORDER_SUSTAINED,
+    ORDER_WARDING,
+    EffectSource,
+    render_effect,
+)
 from .check_modes import condition_check_bonus_rolls, condition_flags
 from .primitives import CombatIntentError, actor_kind, enemy_actor, player_actor as _player_actor
 from .triggered_spells import free_cast_resource
@@ -557,15 +563,21 @@ class CombatReactionSpellsMixin:
             # 结算路径，所以在这里补一次 condition.applied 就够了。
             sustained = str(choice.get("sustained_condition") or "")
             if sustained:
-                events.append({
-                    "type": "condition.applied", "target_id": defender_id,
-                    "condition": sustained, "duration": "turn",
-                    "resist_damage_types": [
-                        str(damage_event.get("damage_type") or "")
-                    ] if damage_event.get("damage_type") else [],
-                    "source_actor_id": defender_id,
-                    "feature_id": str(choice["feature_id"]),
-                })
+                damage_type = str(damage_event.get("damage_type") or "")
+                events.extend(render_effect(
+                    {"condition": {"code": sustained},
+                     "lifetime": {"duration": "turn"}},
+                    target_id=defender_id, source_actor_id=defender_id,
+                    source=EffectSource(
+                        feature_id=str(choice["feature_id"]),
+                        order=ORDER_SUSTAINED,
+                        # 抗性列表总是出现（可为空），它是这条被买下的
+                        # "同类型伤害"声明的一部分。
+                        extra=((
+                            "resist_damage_types", [damage_type] if damage_type else [],
+                        ),),
+                    ),
+                ))
             next_decision = decision.get("next_decision")
             if isinstance(next_decision, dict):
                 next_decision = deepcopy(next_decision)
@@ -622,12 +634,16 @@ class CombatReactionSpellsMixin:
                 "type": "dnd2024.spell.cast", "actor_id": defender_id, "spell_ref": spell_ref,
                 "slot_level": slot_level, "target_ids": [defender_id],
             })
-            events.append({
-                "type": "condition.applied", "target_id": defender_id,
-                "condition": str(effect["condition"]),
-                "duration": str(effect.get("condition_duration") or ""),
-                "source_actor_id": defender_id, "armor_class_bonus": bonus,
-            })
+            events.extend(render_effect(
+                {"condition": {"code": str(effect["condition"])},
+                 "lifetime": {
+                     "duration": str(effect.get("condition_duration") or ""),
+                 }},
+                target_id=defender_id, source_actor_id=defender_id,
+                source=EffectSource(order=ORDER_WARDING, extra=(
+                    ("armor_class_bonus", bonus),
+                )),
+            ))
             armor_class += bonus
             hit = bool(decision.get("critical")) or int(decision["attack_total"]) >= armor_class
             events.append({

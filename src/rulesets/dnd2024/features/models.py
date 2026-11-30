@@ -21,6 +21,8 @@ from typing import Any, Mapping
 
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
+from src.rulesets.dnd2024.features.declarations import parse_effect_items
+from src.rulesets.dnd2024.features.errors import ClassFeatureError
 from src.rulesets.dnd2024.features.feat_slots import (
     advancement_feat_categories, advancement_feat_vocabulary,
     fill_advancement_feat_options,
@@ -95,8 +97,6 @@ TARGET_KINDS = frozenset({
 })
 
 
-class ClassFeatureError(ValueError):
-    """Raised when a class feature catalog cannot be used authoritatively."""
 
 
 def _require_id(value: Any, field_name: str) -> str:
@@ -904,6 +904,13 @@ class ClassFeatureDefinition:
     choice: FeatureChoice | None = None
     #: 检定修正声明，与 `choice` 并列（`parameters` 只收标量）。
     check_modifiers: tuple[dict[str, Any], ...] = ()
+    #: 这个特性落地哪些效应（v2 项）。与 `parameters` 同级、分工不同：
+    #: `parameters` 说"算多少"，`effect_items` 说"落什么"。
+    #: 这里只做结构校验；v2 语义校验在加载期由 runtime 统一做——本模块顶层
+    #: import `combat.effect_items` 会成环（combat 包 → engine →
+    #: character.derivation → features 包），而把环藏进函数内 import 只是
+    #: 让下一个读的人看不见它。
+    effect_items: tuple[dict[str, Any], ...] = ()
 
     @property
     def key(self) -> tuple[str, str]:
@@ -1194,6 +1201,7 @@ class Dnd2024ClassFeatureCatalog:
             check_modifiers=_parse_check_modifiers(
                 feature_id, raw.get("check_modifiers"),
             ),
+            effect_items=parse_effect_items(feature_id, raw.get("effect_items")),
         )
 
     @classmethod

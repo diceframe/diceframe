@@ -110,6 +110,37 @@ def _normalize_legacy_check_bonus(event: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+def _validate_class_feature_effects(bundle: LoadedRulesetBundle) -> None:
+    """Every declared `effect_items` entry must be a legal v2 item.
+
+    Done at load time, in the assembly layer, so a broken declaration fails
+    where the content is read rather than the first time a feature is used.
+    `features.models` only checks "array of objects" — it cannot import
+    `combat.effect_items` at module scope without creating a cycle, and this
+    runtime already depends on combat, so the semantic check belongs here.
+    """
+
+    from src.rulesets.dnd2024.combat.effect_items import validate_effect_item
+
+    def walk(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            if "effect_items" in node:
+                items = node["effect_items"]
+                if not isinstance(items, list):
+                    raise ValueError(f"{path}.effect_items must be an array")
+                label = str(node.get("id") or path)
+                for index, item in enumerate(items):
+                    validate_effect_item(item, f"{label}.effect_items[{index}]")
+            for key, value in node.items():
+                walk(value, f"{path}.{key}")
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                walk(value, f"{path}[{index}]")
+
+    for kind in ("class_feature_catalog", "subclass_catalog"):
+        for entity in bundle.list(kind):
+            walk(entity, kind)
+
 @dataclass(frozen=True, slots=True)
 class _Dnd2024Capabilities(RulesetCapabilities):
     """D&D 2024 adds its declared spatial modes to the shared capability DTO.
@@ -460,6 +491,7 @@ class Dnd2024Runtime:
 
         validate_item_declarations(bundle)
         validate_treasure_tables(bundle)
+        _validate_class_feature_effects(bundle)
         self._bundle_cache[cache_key] = bundle
         return bundle
 

@@ -8,6 +8,11 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 from src.rulesets.dnd2024.character.builder import ability_modifier
+from .effect_items import (
+    ORDER_SOURCE_FEATURE,
+    EffectSource,
+    render_effect,
+)
 from .primitives import (
     CombatIntentError,
     attack_damage_parts,
@@ -293,18 +298,18 @@ class CombatAttackResolutionMixin:
         round_index = int(combat.get("round", 0))
         turn_index = int(combat.get("turn_index", 0))
         if declaration["reckless"]:
-            events.append({
-                "type": "condition.applied", "target_id": actor_id,
-                "condition": declaration["reckless_condition"],
-                "duration": declaration["reckless_duration"],
-                # "Until the start of your next turn" is an expiry the engine
-                # resolves by comparing this field to whoever's turn begins,
-                # so it has to name the declarer even though the target is
-                # also the declarer.  Without it the condition would never
-                # come off.
-                "source_actor_id": actor_id,
-                "source_feature": "reckless_attack",
-            })
+            # "Until the start of your next turn" is an expiry the engine
+            # resolves by comparing this field to whoever's turn begins, so it
+            # has to name the declarer even though the target is also the
+            # declarer.  Without it the condition would never come off.
+            events.extend(render_effect(
+                {"condition": {"code": declaration["reckless_condition"]},
+                 "lifetime": {"duration": declaration["reckless_duration"]}},
+                target_id=actor_id, source_actor_id=actor_id,
+                source=EffectSource(order=ORDER_SOURCE_FEATURE, extra=(
+                    ("source_feature", "reckless_attack"),
+                )),
+            ))
         if declaration["track_roll"]:
             events.append({
                 "type": "dnd2024.attack_roll.recorded", "actor_id": actor_id,

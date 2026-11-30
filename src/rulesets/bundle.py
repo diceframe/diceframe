@@ -57,6 +57,10 @@ class RulesetBundleManifest:
     # 非主来源的内容（例如 PHB 独有的专长），而不必假装它们是 SRD。
     primary_content_pack: str = ""
     content_packs: tuple[str, ...] = ()
+    #: 这些子树由内容包自己的专属校验器负责（字段闭集比通用黑名单更严），
+    #: 通用层的"可执行键"检查不再进入它们内部。声明在 manifest 里而不是由
+    #: 调用方传入：同一个 bundle 从任何入口加载，边界都该一致。
+    delegated_subtrees: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,13 +132,39 @@ def _walk(value: Any):
             yield from _walk(child)
 
 
-def _validate_no_executable_content(entity: dict[str, Any], path: Path) -> None:
-    for node in _walk(entity):
-        forbidden = _FORBIDDEN_EXECUTION_KEYS.intersection(str(key).lower() for key in node)
-        if forbidden:
-            raise RulesetBundleError(
-                f"executable content key is forbidden in {path}: {sorted(forbidden)[0]}"
+def _validate_no_executable_content(
+    entity: dict[str, Any], path: Path, delegated: frozenset[str],
+) -> None:
+    """Reject executable-looking keys, except inside delegated subtrees.
+
+    ``delegated`` names subtrees whose values are checked by a stricter
+    owner-specific validator (a closed field set that rejects unknown keys).
+    Inside those, the blacklist would only misfire: a condition's ``code`` is a
+    data identifier, and a closed set already makes it impossible to smuggle a
+    ``script`` in.  The loader itself never learns the ruleset's field names —
+    the runtime declares them.
+    """
+
+    def check(node: Any) -> None:
+        if isinstance(node, dict):
+            if delegated and set(node) & delegated:
+                # 整棵子树交给专属校验器，不再往里走——否则只是跳过这一层的
+                # 键名检查，子对象里的同名键照样会撞上黑名单。
+                return
+            forbidden = _FORBIDDEN_EXECUTION_KEYS.intersection(
+                str(key).lower() for key in node
             )
+            if forbidden:
+                raise RulesetBundleError(
+                    f"executable content key is forbidden in {path}: {sorted(forbidden)[0]}"
+                )
+            for value in node.values():
+                check(value)
+        elif isinstance(node, list):
+            for value in node:
+                check(value)
+
+    check(entity)
 
 
 def _validate_effects(entity: dict[str, Any], path: Path) -> None:
@@ -190,6 +220,11 @@ class RulesetBundleLoader:
             raise RulesetBundleError("supported_locales must not contain duplicates")
         if default_locale not in supported_locales:
             raise RulesetBundleError("default_locale must be listed in supported_locales")
+        delegated = raw.get("delegated_subtrees") or []
+        if not isinstance(delegated, list) or not all(
+            isinstance(item, str) and item for item in delegated
+        ):
+            raise RulesetBundleError("delegated_subtrees must be an array of names")
         license_block = raw.get("license")
         if not isinstance(license_block, dict):
             raise RulesetBundleError("license must be an object")
@@ -233,6 +268,7 @@ class RulesetBundleLoader:
             attribution_path=attribution_path,
             primary_content_pack=primary_pack,
             content_packs=packs,
+            delegated_subtrees=frozenset(delegated),
         )
 
     def _load_entities(
@@ -266,7 +302,9 @@ class RulesetBundleLoader:
                     )
                 if kind == "language":
                     _validate_language(entity, path)
-                _validate_no_executable_content(entity, path)
+                _validate_no_executable_content(
+                    entity, path, manifest.delegated_subtrees,
+                )
                 _validate_effects(entity, path)
                 # 来源写在实体上而不是靠目录布局：同一条目录（feats/）里可以
                 # 同时装 SRD 与 PHB 的内容，只靠"文件放在哪"是分不出来的。
