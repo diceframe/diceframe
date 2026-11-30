@@ -46,7 +46,7 @@ def test_a_failed_save_imposes_enfeebled_and_not_the_penalty() -> None:
 
 
 def test_the_success_condition_keeps_the_caster_as_its_source() -> None:
-    """专注归属与解除魔法的来源快照都走同一条路，不能因为分支不同就丢。"""
+    """来源快照走同一条路，但成功分支有自己的寿命，不继承失败分支。"""
 
     _, engine, instance = _combat(focus=FOCUS)
 
@@ -55,7 +55,10 @@ def test_the_success_condition_keeps_the_caster_as_its_source() -> None:
     applied = next(e for e in events if e["type"] == "condition.applied")
     assert applied["source_actor_id"] == "player:gm"
     assert applied["source_spell_ref"] == FOCUS
-    assert applied["concentration_owner"] == "player:gm"
+    assert applied["duration"] == "caster_next_turn_end"
+    # 失败分支是"专注 + 每分钟重复豁免"；成功分支两者都不继承（review R09/F12）。
+    assert applied["concentration_owner"] == ""
+    assert "save_repeat" not in applied
 
 
 def _patched_bundle(base, effect_override: dict):

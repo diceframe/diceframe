@@ -1416,8 +1416,8 @@ class CombatSpellResolutionMixin:
                     item: dict[str, Any] = {"condition": {"code": condition}}
                     if success_duration:
                         item["lifetime"] = {"duration": success_duration}
-                    if effect.get("concentration"):
-                        item["upkeep"] = {"concentration": True}
+                    # 成功分支有自己的寿命（如"到施法者下回合结束"），不继承失败
+                    # 分支的专注与重复豁免；这是它的独立生命周期（review R09/F12）。
                     events.extend(render_effect(
                         item, target_id=target_id, source_actor_id=actor_id,
                         source=spell_source,
