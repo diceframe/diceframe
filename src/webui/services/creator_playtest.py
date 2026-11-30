@@ -114,5 +114,4 @@ def starter_character(host: Any, rule_id: str, language: str) -> dict[str, Any]:
         or player.get("character_name")
         or t("webui.services.creator_playtest.starter_name")
     )
-    player["control"] = "human"
     return {"ok": True, "player": player}

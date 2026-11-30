@@ -129,7 +129,6 @@ def test_playtest_character_uses_the_rules_quick_preset():
     result = creator_playtest.starter_character(Stub(), 'dnd2024_srd', 'zh-CN')
     assert result["ok"] is True
     assert result["player"]["character_name"] == "游侠"
-    assert result["player"]["control"] == "human"
     assert result["player"]["ruleset_character"] == {"build": {"level": 1}}
 
 
@@ -184,7 +183,7 @@ async def test_playtest_installs_enables_and_creates_a_game():
     assert create["adventure_source_kind"] == "plugin"
     assert create["adventure_source_id"] == "harbor"
     assert create["adventure_id"] == "a1"
-    assert create["players"][0]["control"] == "human"
+    assert "control" not in create["players"][0]
 
 
 @pytest.mark.asyncio
