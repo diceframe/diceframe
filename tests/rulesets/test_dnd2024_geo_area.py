@@ -134,12 +134,78 @@ def test_a_tangent_with_an_arbitrary_origin_does_not_hit() -> None:
     assert spatial.area_intersects_position(board, area, MEDIUM) is False
 
 
-@pytest.mark.parametrize("shape", ["cone", "line"])
-def test_rotating_shapes_are_refused_until_step_three(shape: str) -> None:
+def test_a_fifteen_foot_cone_is_a_53_degree_triangle() -> None:
+    """半角 atan(0.5)：15 尺处宽 15 尺。
+
+    「宽」用单位判：正前方 5 尺偏一格还在里面，偏两格就出去了。这比数格更准，
+    因为它问的是 token 的底座与三角形有没有正面积相交。
+    """
+
+    board = spatial.normalize_board(BOARD)
+    cone = {
+        "shape": "cone", "size_ft": 15, "direction_deg": 0,
+        "origin_point": {"x": 5, "y": 5},
+    }
+
+    assert spatial.area_intersects_position(
+        board, cone, {"x": 6, "y": 5, "footprint": {"w": 1, "h": 1}},
+    ) is True, "正前方"
+    assert spatial.area_intersects_position(
+        board, cone, {"x": 6, "y": 4, "footprint": {"w": 1, "h": 1}},
+    ) is True, "偏一格仍在 53° 内"
+    assert spatial.area_intersects_position(
+        board, cone, {"x": 6, "y": 3, "footprint": {"w": 1, "h": 1}},
+    ) is False, "偏两格已在锥外"
+
+
+def test_a_longer_cone_grows_without_changing_its_angle() -> None:
+    """延长只加射程，不改张角：同一个远处目标，15 尺够不到、30 尺够得到。"""
+
+    board = spatial.normalize_board(BOARD)
+    far = {"x": 10, "y": 5, "footprint": {"w": 1, "h": 1}}
+    short = {"shape": "cone", "size_ft": 15, "direction_deg": 0,
+             "origin_point": {"x": 5, "y": 5}}
+    longer = {"shape": "cone", "size_ft": 30, "direction_deg": 0,
+              "origin_point": {"x": 5, "y": 5}}
+
+    assert spatial.area_intersects_position(board, short, far) is False
+    assert spatial.area_intersects_position(board, longer, far) is True
+
+
+def test_a_line_of_width_five_reaches_two_columns() -> None:
+    """5 尺宽的带居中在格交点上：两侧各占半格，所以相邻两列都算。
+
+    按单位判，这条断言就变成"带子两侧的 token 都在里面、再往外一格就不在"。
+    """
+
+    board = spatial.normalize_board({"id": "scene:line", "width": 24, "height": 12,
+                                     "cell_size": 5})
+    line = {
+        "shape": "line", "length_ft": 100, "width_ft": 5, "direction_deg": 0,
+        "origin_point": {"x": 0, "y": 5},
+    }
+
+    assert spatial.area_intersects_position(
+        board, line, {"x": 2, "y": 4, "footprint": {"w": 1, "h": 1}},
+    ) is True
+    assert spatial.area_intersects_position(
+        board, line, {"x": 2, "y": 5, "footprint": {"w": 1, "h": 1}},
+    ) is True
+    assert spatial.area_intersects_position(
+        board, line, {"x": 2, "y": 3, "footprint": {"w": 1, "h": 1}},
+    ) is False
+
+
+def test_a_line_without_a_direction_is_refused() -> None:
     board = spatial.normalize_board(BOARD)
     with pytest.raises(spatial.SpatialError) as caught:
-        spatial.area_intersects_position(board, _area(shape=shape), MEDIUM)
-    assert caught.value.code == "AREA_SHAPE_UNSUPPORTED"
+        spatial.area_intersects_position(
+            board,
+            {"shape": "line", "length_ft": 60, "width_ft": 5,
+             "origin_point": {"x": 0, "y": 5}},
+            MEDIUM,
+        )
+    assert caught.value.code == "MISSING_AREA_DIRECTION"
 
 
 def test_a_grid_area_without_an_origin_is_refused() -> None:
