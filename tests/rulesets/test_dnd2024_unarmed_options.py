@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from dnd2024_monk_common import SequenceRng, goblin, monk_instance
@@ -120,3 +121,50 @@ def test_unarmed_option_on_a_weapon_is_refused() -> None:
 
     assert result["ok"] is False
     assert "Unarmed Strike" in result["error"]
+
+def test_a_grapple_cannot_reach_two_sizes_up() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+    # 夹具的哥布林是 small；把目标改成 huge（medium + 2）。
+    enemies = ruleset_runtime.state(instance)["combat"]["enemies"]
+    next(iter(enemies.values()))["size"] = "huge"
+
+    result = _attack(engine, instance, weapon="unarmed_strike", rolls=(15, 1), unarmed_option="grapple")
+
+    assert result["ok"] is False
+    assert "one size larger" in result["error"]
+
+
+def test_a_grapple_refuses_an_unknown_size() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+    enemies = ruleset_runtime.state(instance)["combat"]["enemies"]
+    next(iter(enemies.values())).pop("size", None)
+
+    result = _attack(engine, instance, weapon="unarmed_strike", rolls=(15, 1), unarmed_option="grapple")
+
+    assert result["ok"] is False
+    assert "one size larger" in result["error"]
+
+
+def test_grappled_costs_disadvantage_against_others_but_not_the_grappler() -> None:
+    """Grappled 的第二条：对抓人者以外的一切目标有劣势。"""
+
+    from src.rulesets.dnd2024.combat.check_modes import attack_sources
+
+    registry = Dnd2024CombatCatalog.from_bundle(
+        Dnd2024Runtime().load_bundle("en"),
+    ).conditions
+    holder = {
+        "actor_id": "enemy:goblin-1",
+        "conditions": {"grappled": {"source_actor_id": "player:gm"}},
+    }
+    other = {"actor_id": "player:ally", "conditions": {}}
+    grappler = {"actor_id": "player:gm", "conditions": {}}
+
+    against_other = attack_sources(registry, holder, other, False)
+    assert {"code": "grappled", "mode": "disadvantage"} in against_other
+
+    against_grappler = attack_sources(registry, holder, grappler, False)
+    assert not any(row["code"] == "grappled" for row in against_grappler)
+

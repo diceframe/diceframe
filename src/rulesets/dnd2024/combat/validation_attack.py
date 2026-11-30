@@ -17,6 +17,7 @@ from ..features.attack_declarations import (
 from .primitives import (
     CombatIntentError,
     rider_attack_kind,
+    size_at_most_step,
     two_handed_weapon_refs,
     world_minutes,
 )
@@ -491,6 +492,14 @@ class CombatValidationAttackMixin:
         if option != "damage" and not bool(weapon.get("unarmed")):
             raise CombatIntentError(
                 "unarmed_option applies only to an Unarmed Strike"
+            )
+        if option == "grapple" and not size_at_most_step(
+            str(target.get("size") or ""), str(actor.get("size") or ""),
+        ):
+            # SRD：擒抱只对"至多大你一个体型"的目标成立。尺寸未知同样拒绝
+            # （fail closed，与 Trip / Repelling Blast 的判据一致）。
+            raise CombatIntentError(
+                "a Grapple can only target a creature no more than one size larger"
             )
         # 先算出手部变化，再按变化后的握持判定：规则允许"先拔出再攻击"，
         # 所以这一击可以合法地使用刚拔出的那把武器。

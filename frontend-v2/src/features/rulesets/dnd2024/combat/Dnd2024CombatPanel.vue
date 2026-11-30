@@ -32,6 +32,7 @@ import CombatLiveBar from '@/components/play/CombatLiveBar.vue'
 import ActionDock, { type DockTab } from './hud/ActionDock.vue'
 import ActionTile from './hud/ActionTile.vue'
 import Battlefield from './hud/Battlefield.vue'
+import UnarmedStrikeOptions from './UnarmedStrikeOptions.vue'
 import MoveDock from './hud/MoveDock.vue'
 import { battleDistance, buildBattleTokens } from './hud/battleView'
 import { useGridCombat } from './hud/useGridCombat'
@@ -82,8 +83,7 @@ const declareAttackLuck = ref(false)
 const declareTwoHanded = ref(false)
 // 徒手打击的三个选项共用一次攻击检定：damage 是默认，擒抱/推撞命中后
 // 只是让目标开始豁免，不造成伤害。
-const UNARMED_OPTIONS = ['damage', 'grapple', 'shove'] as const
-const unarmedOption = ref<(typeof UNARMED_OPTIONS)[number]>('damage')
+const unarmedOption = ref<'damage' | 'grapple' | 'shove'>('damage')
 const shoveEffect = ref<'push' | 'prone'>('push')
 // 诡诈打击选中的效果 id。代价不随选择提交：服务端按内容表定价。
 const cunningEffects = ref<string[]>([])
@@ -1476,27 +1476,12 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
                   </option>
                 </select>
               </label>
-              <div
+              <UnarmedStrikeOptions
                 v-if="selectedWeapon?.unarmed"
-                class="unarmed-options"
-                data-testid="unarmed-options"
-              >
-                <p class="unarmed-head">{{ copy.unarmedOption }}</p>
-                <label v-for="option in UNARMED_OPTIONS" :key="option">
-                  <input v-model="unarmedOption" type="radio" :value="option" />
-                  <span>
-                    {{ option === 'damage' ? copy.unarmedDamage : option === 'grapple' ? copy.unarmedGrapple : copy.unarmedShove }}
-                  </span>
-                </label>
-                <label v-if="unarmedOption === 'shove'" class="shove-effect">
-                  <input v-model="shoveEffect" type="radio" value="push" />
-                  <span>{{ copy.unarmedPush }}</span>
-                </label>
-                <label v-if="unarmedOption === 'shove'" class="shove-effect">
-                  <input v-model="shoveEffect" type="radio" value="prone" />
-                  <span>{{ copy.unarmedProne }}</span>
-                </label>
-              </div>
+                v-model:option="unarmedOption"
+                v-model:shove="shoveEffect"
+                :copy="copy"
+              />
               <p v-if="selectedTargetId" :class="['range-guide', { blocked: !hasUsableWeapon }]">
                 {{ copy.targetDistance }} {{ attackDistance }} {{ copy.feet }}。
                 {{ hasUsableWeapon ? copy.autoWeapon : copy.moveCloser }}

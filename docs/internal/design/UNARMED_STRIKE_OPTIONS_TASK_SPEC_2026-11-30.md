@@ -1,117 +1,168 @@
 # 徒手打击的三个选项（Grapple / Shove）任务书
 
-- 日期：2026-11-30
-- 状态：**待实现**
-- 前置：无（不依赖任何在途 PR）
-- 关联：Grappler 专长（S0-G5）建立在本片之上；`grappled` 条件已存在
+- 日期：2026-11-30（初版）；2026-11-30 修订：补全 Grappled 条件的完整语义
+- 状态：提交 1 进行中
+- 前置：无
+- 关联：Grappler 专长（S0-G5）的三条增益都建立在本片之上
 
 ---
 
-## 1. 规则文本（SRD 5.2.1 p90，Unarmed Strike）
+## 1. 规则文本
 
-> **Unarmed Strike.** Instead of using a weapon to make a melee attack, you can use your **Unarmed Strike**: a punch, kick, head-butt, or similar forceful blow. ... **Choose one of the following options**:
+### 1.1 Unarmed Strike（SRD 5.2.1 p90）
+
+> **Choose one of the following options**:
 >
 > - **Damage.** You deal bludgeoning damage equal to 1 + your Strength modifier.
-> - **Grapple.** The target must succeed on a Strength or Dexterity saving throw (its choice) or have the **Grappled** condition. The DC equals 8 + your Proficiency Bonus + your Strength modifier.
+> - **Grapple.** The target must succeed on a Strength or Dexterity saving throw (its choice) or have the **Grappled** condition. The DC equals 8 + your Proficiency Bonus + your Strength modifier. **The target must be no more than one size larger than you.**
 > - **Shove.** The target must succeed on a Strength or Dexterity saving throw or be pushed 5 feet away from you or have the **Prone** condition (your choice).
 
-三个选项共用一次"攻击动作中的近战攻击"：先按普通攻击检定判定命中（对抗 AC），命中后再看选项。Grapple / Shove **不是**命中后必成——目标是**豁免**，不是对抗检定。这一点容易记错，任务书按原文实现。
+### 1.2 Grappled 条件（三条效果，缺一不可）
 
-## 2. 现状（2026-11-30 实测）
+> - **Speed 0.** Its Speed is 0 and can't increase.
+> - **Attacks Affected.** It has **Disadvantage on attack rolls against any target other than the grappler**.
+> - **Movable.** The grappler can **drag or carry it** when the grappler moves, but every foot of movement costs the grappler **1 extra foot** unless the creature is Tiny or the grappler's size is larger.
 
-| 事实 | 位置 | 结论 |
+## 2. 现状
+
+### 2.1 初版实现（已推，语义不完整）
+
+| 规则 | 状态 |
+|---|---|
+| 选项共用一次攻击检定，Grapple / Shove 不造成伤害 | ✅ |
+| 目标豁免（8 + PB + 力量，自选力量或敏捷） | ✅ |
+| `grappled` 施加 + `escape_dc` 落在条件实例上 | ✅ |
+| `combat.grapples` 账本（谁抓谁、DC、回合） | ✅ |
+| Shove：prone / 推 5 尺 | ✅ |
+| **Grapple 的尺寸限制** | ❌ 现在能擒抱巨龙 |
+| **Grappled 第二条：对非抓人者的攻击劣势** | ❌ 声明与消费都没有 |
+| **Grappled 第三条：Movable（拖拽）** | ❌ 移动只处理自己 |
+| **抓人者失能 / 死亡 / 超距 → 自动释放** | ❌ |
+
+### 2.2 可复用的零件（调研结论）
+
+| 零件 | 位置 | 说明 |
 |---|---|---|
-| `grappled` 条件存在，`speed_zero: true` | `srd_combat_core.json` | 速度归零已生效 |
-| `grappled` 的 escape 声明存在（动作 + 力量运动/敏捷体操） | 同上 | 挣脱入口已投影 |
-| 怪物 rider 能施 `grappled` | `primitives.RIDER_KINDS`、`hit_resolution.py` | 施加路径存在 |
-| `prone` 能由 rider 施加 | 同上 | 击倒路径存在 |
-| `unarmed_strike` 只是 catalog 里的一个攻击 profile（`damage: "1"`，无属性加值） | `srd_combat_core.json` | 只有"伤害"这一种语义 |
-| **没有** Unarmed Strike 的选项 | — | 本片补 |
-| **没有** 对抗检定原语 | 只有单方 `check.resolved` | 本片不需要对抗——Grapple/Shove 是豁免 |
-| **没有** "谁擒抱了谁"的账本 | `grappled` 只是一个条件 id | 本片补（挣脱与移动都需要知道对手） |
-
-一个容易忽略的细节：`grappled` 的 escape 声明里没有 DC，只有"花动作 + 两项检定二选一"。挣脱的实际难度取决于**谁抓的**，所以账本是本片的必需项，不是附加项。
+| `size_at_most(size, limit)` | `primitives.py` | 闭集比较，未知尺寸一律 False（fail closed） |
+| `SIZE_CODES` | `primitives.py` | 有序表，缺"大一档"换算 |
+| `attack_sources()` | `check_modes.py` | 已支持条件上的 `attack_modes` 声明（`side` / `negated_by` / 距离条件） |
+| 条件实例的 `source_actor_id` | `condition.applied` 透传 | "谁抓的我"已在条件上，读劣势时不必读账本 |
+| 位置事件 | `position.changed` | 拖拽会让它从一条变两条 |
+| 账本 | `combat.grapples` | 释放与超距判定读它 |
 
 ## 3. 设计
 
-### 3.1 意图：扩展现有的攻击意图，而不是新开一种
+### 3.1 意图字段（已实现）
 
-`attack` 意图增加一个可选字段 `unarmed_option`：
+`attack` 意图：`unarmed_option`（`damage` / `grapple` / `shove`）、`shove_effect`（`push` / `prone`）、`save_ability`（`str` / `dex`，可缺省）。
+
+词汇与读取在 `features/attack_declarations.py`，combat 只调函数（耦合棘轮要求）。
+
+### 3.2 命中后的分叉（已实现）
+
+```
+攻击检定 → 命中
+  ├─ damage  → 伤害结算
+  ├─ grapple → 豁免 → 失败：施 grappled（带 escape_dc、source_actor_id）+ 写账本
+  └─ shove   → 豁免 → 失败：prone 或推 5 尺
+```
+
+### 3.3 尺寸校验（待补，提交 1）
+
+新增 `primitives.size_at_most_step(size, base)`：`index(size) <= index(base) + 1`。
+
+校验位置：`_validate_attack`（意图合法性），不是 resolve。目标尺寸未知 → 拒绝（fail closed，与 `size_at_most` 一致）。
+
+### 3.4 攻击劣势（待补，提交 1）
+
+内容声明：
 
 ```json
-{"type": "attack", "weapon_ref": "unarmed_strike", "unarmed_option": "grapple", ...}
+"grappled": {
+  "speed_zero": true,
+  "attack_modes": [{"side": "actor", "mode": "disadvantage", "unless_target_grappler": true}],
+  "escape": {"cost": "action", "checks": [...]}
+}
 ```
 
-缺省 `"damage"`，旧客户端不变。**不是**新的 `type`，因为三个选项共用同一套"攻击检定 → 命中 → 结算"的流水线，新开一个意图会把命中判定复制一遍。
+`attack_sources` 加一个判断：声明带 `unless_target_grappler` 且 `holder.conditions["grappled"]["source_actor_id"] == target["actor_id"]` 时跳过该条。
 
-### 3.2 命中后的分叉
+**不读账本**：条件实例上的 `source_actor_id` 就是答案，账本是给"拖拽"与"释放"用的。
 
-```
-攻击检定（对抗 AC，现有路径）
-  ├─ 未命中 → 现有未命中路径，选项不生效
-  └─ 命中
-      ├─ damage  → 现有伤害结算（1 + 力量调整值）
-      ├─ grapple → 目标豁免（力量或敏捷，由目标选）→ 失败：施 grappled + 写账本
-      └─ shove   → 目标豁免 → 失败：推 5 尺（远离攻击者）或 prone（攻击者选）
-```
+### 3.5 Movable（待补，提交 2）
 
-目标"选择用力量还是敏捷豁免"：`intent` 带 `save_ability`（`"str"` / `"dex"`），缺省取两者中较高的一项并在事件里记下用了哪一个——这是玩家（目标方）的选择，不该由引擎替它挑。
+| 要点 | 落点 |
+|---|---|
+| `move` 意图新增 `drag_target_id` | 校验：该目标必须被我擒抱（账本 `by` == 我），且体型满足"非 Tiny 或我不比它小"的例外 |
+| 每尺多耗 1 尺 | `_validate_move` 按拖拽与否改扣减；例外时不加价 |
+| 被抓者位置跟随 | 移动后对被抓者发一条 `position.changed`（方向与距离同抓人者） |
+| 超出 5 尺自动松开 | 移动后判距离 → 移除 `grappled` + 清账本（与 §3.6 共用释放函数） |
 
-### 3.3 账本：`combat.grapples`
+**影响面**：`position.changed` 从每回合一条变成可能两条，任何按它计数的读方都要复查（`_position` 的缓存、Battlefield 的渲染、机会攻击的距离判定）。
 
-```json
-{"grapples": {"enemy:goblin": {"by": "player:gm", "round": 3, "turn_index": 1}}}
-```
+### 3.6 释放条件（待补，提交 2）
 
-- 键是**被抓者**，值是抓它的人与发生的时间；
-- 挣脱成功、抓人者死亡/失能、被抓者被移出战斗 → 清条目；
-- 施 `grappled` 的条件事件本身不变（条件 id 仍是 `grappled`），账本是 combat 的附加事实。
+一个统一的 `_release_grapple_events(combat, target_id, reason)`，产出 `condition.removed(grappled)`（reducer 会顺带清账本）。触发点：
 
-**为什么不给条件加 `source_actor_id`**：条件表是内容层，同一个 `grappled` 由怪物 rider、法术、本片三条路径施加，把来源写进条件会让内容层承载运行时身份。账本在 combat 层，符合"内容声明形态、引擎记状态"的既有分工。
+1. 抓人者获得 `incapacitated`（含死亡——死亡是否必然带 incapacitated 需在实现时确认）；
+2. 抓人者死亡；
+3. 拖拽后两者距离 > 5 尺；
+4. 挣脱成功（已由 `condition.removed` 路径处理）。
 
-### 3.4 挣脱
+### 3.7 Fast Wrestler（不在本片）
 
-`availability.py` 已经在投影 escape 入口。本片要补的是：挣脱的 DC = 抓人者的被动值？不——原文是**被抓者自己做检定 vs 抓人者的 DC**，而 `grappled` 的 escape 声明只写了"花动作 + 两项检定"。
-
-按 SRD："A Grappled creature can use its action to make a **Strength (Athletics) or Dexterity (Acrobatics) check against your Grapple DC**"——DC 就是 8 + PB + 力量调整值，与施加时相同。所以挣脱不需要额外读抓人者的数值，只需要账本里记下**施加时算出的 DC**。账本因此要存 `dc`。
+它只是 §3.5 里"每尺多耗 1 尺"的减免条件（目标 Tiny 或抓人者更大时免加价）。按 SRD，Movable 的价格是**条件规则本身**，不是专长给的；专长（S0-G5）只是把"能拖"变成"拖着不额外花钱"。
 
 ## 4. 数据与 schema
 
-- `attack` 意图新增 `unarmed_option`（闭集 `damage` / `grapple` / `shove`）、`save_ability`（闭集 `str` / `dex`）、`shove_effect`（闭集 `push` / `prone`）；
-- `combat.grapples` 新增（reducer 维护，回合/战斗结束清理）；
-- `check.resolved` 新增一个 kind：`unarmed_save`（复用现有字段：`ability` / `total` / `target` / `success`）；
-- 无存档 schema 版本变更（`combat.grapples` 是战斗期状态，不进存档）。
+- `attack` 意图：`unarmed_option` / `shove_effect` / `save_ability`（已实现）；
+- `move` 意图：`drag_target_id`（提交 2）；
+- `combat.grapples`：`{by, dc, round, turn_index}`（已实现）；
+- 条件声明：`attack_modes` 的 `unless_target_grappler`（提交 1）；
+- 无存档 schema 版本变更（全部是战斗期状态）。
 
 ## 5. 边界
 
-- **不做** Grappler 专长的三条增益（属 S0-G5）；
-- **不做** "移动被抓者"的额外速度计算（需要先有账本 + DC，属 S0-G5）；
-- **不做** 擒抱的"互相擒抱""多人擒抱同一目标"——账本一条记录只记一个 `by`，第二个抓人者覆盖前一个，这是 2024 规则里"一个生物只能被一个来源擒抱"的简化；
-- **不改** 怪物 rider 的 `grapple` 路径（它直接施条件，不写账本——怪物没有"挣脱 DC"的声明，保持现状）。
+- **不做** Grappler 的三条增益（S0-G5）：Punch and Grab（伤害 + 擒抱同时）、对被你擒抱者的攻击优势、Fast Wrestler 的减免授予；
+- **不做** "互相擒抱"（一个目标只记一个抓人者）；
+- **不改** 怪物 rider 的 `grapple` 路径（它不写账本、没有 DC 声明，保持现状）；
+- **不做** 2D 网格下的拖拽路径（1D theater 下跟随即可）。
 
 ## 6. 验收矩阵
 
-1. `unarmed_option: "damage"` → 与现在完全一致（事件形状逐字不变，用 `list(event)` 断言键序）；
-2. `unarmed_option: "grapple"` + 命中 + 目标豁免失败 → `check.resolved(unarmed_save)` + `condition.applied(grappled)` + 账本条目；
-3. 同上但豁免成功 → 只有 `check.resolved`，无 `condition.applied`，无账本；
-4. `unarmed_option: "shove"` + `shove_effect: "prone"` → `condition.applied(prone)`，无账本；
-5. `shove_effect: "push"` → `combat.moved`（或既有的位移事件）且位置远离攻击者 5 尺；
-6. 未命中的 grapple / shove → 无豁免、无条件、无账本；
-7. 挣脱：账本存在时 escape 入口出现，成功一次移除 `grappled` 并清账本；DC 与施加时一致；
-8. 非 Unarmed Strike 的武器带 `unarmed_option` → 拒绝（该字段只对 `unarmed_strike` 成立）；
-9. `unarmed_option` 在非法值 → 拒绝；
-10. 旧意图（不带该字段）在全部既有用例上的事件流逐字不变。
+### 已实现（初版）
+
+1. `unarmed_option` 缺省 `damage`，旧意图事件流逐字不变（`list(event)` 断言键序）；
+2. grapple + 豁免失败 → `check.resolved(unarmed_save)` + `condition.applied(grappled)` + 账本 + **无伤害**；
+3. grapple + 豁免成功 → 只有 `check.resolved`，无条件、无账本；
+4. shove + prone → `condition.applied(prone)`；
+5. 武器带 `unarmed_option` → 拒绝。
+
+### 提交 1 新增
+
+6. 对"体型大两档"的目标擒抱 → 拒绝，理由指名体型；
+7. 体型未知的目标 → 拒绝（fail closed）；
+8. 被擒抱者对**非抓人者**攻击 → 有劣势（`advantage_mode == "disadvantage"`，来源含 `grappled`）；
+9. 被擒抱者对**抓人者**攻击 → 无该来源的劣势；
+10. 未被擒抱者攻击 → 无该来源。
+
+### 提交 2 新增
+
+11. 拖拽移动：每尺扣 2（无例外）；
+12. 目标 Tiny 或抓人者更大 → 每尺扣 1；
+13. 拖拽后被抓者位置跟随；
+14. 拖拽后距离 > 5 尺 → 自动释放（条件 + 账本都清）；
+15. 抓人者失能 → 自动释放；
+16. 拖拽一个没有被我擒抱的目标 → 拒绝。
 
 ## 7. 施工顺序
 
-1. **账本 + 条件施加**（先让 grapple 能施加、能挣脱，不接意图）；
-2. **意图字段与校验**（`unarmed_option` / `save_ability` / `shove_effect`）；
-3. **两条分叉的结算**（grapple / shove）；
-4. **测试**（上述 10 条）；
-5. **删临时开关**（若为分步而加）。
+1. **提交 1**：尺寸校验 + 攻击劣势（声明 + 一行判断）+ 5 条用例；
+2. **提交 2**：Movable（意图 + 扣减 + 跟随 + 超距释放）+ 释放条件 + 6 条用例；
+3. 两步都完成后，本片才算"完整语义"，Grappler 才有意义。
 
 ## 8. 已知风险
 
-- **命中判定的复用**：`_hit_settlement_events` 是所有攻击共用入口（player / companion / enemy 都走），加选项分叉时要先确认"敌人不会走到这里"——`unarmed_option` 只对 `weapon_ref == "unarmed_strike"` 且 actor 是 player/companion 成立，else 分支要保持原样；
-- **`check.resolved` 的 kind 闭集**：新增 `unarmed_save` 有消费方（前端战斗日志按 kind 渲染），要同步检查前端是否有 unknown kind 的兜底；
-- **推 5 尺的方向**：1D theater 下"远离"= `origin` 符号，要确认既有位移事件（`combat.moved`？）的字段形状，不能自创。
+- **位置事件翻倍**：`position.changed` 是多个读方的输入（渲染、机会攻击、`_position` 缓存），拖拽让它可能一回合两条，必须逐处复查；
+- **`incapacitated` 与 `dead` 的关系**：抓人者死亡是否必然带 `incapacitated`，实现时要确认；若不是，释放判断要同时看两个；
+- **内容校验链**：`attack_modes` 的 `unless_target_grappler` 是新字段，`catalog.py` 的条件加载是闭集校验，必须同步放行并加测试。
