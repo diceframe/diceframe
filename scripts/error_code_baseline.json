@@ -8,12 +8,10 @@
     "src/webui/routes/game_gameplay_routes.py": 6,
     "src/webui/routes/game_package_routes.py": 9,
     "src/webui/routes/game_profiles.py": 6,
-    "src/webui/routes/plugins.py": 38,
     "src/webui/routes/speech.py": 7,
     "src/webui/services/character_cards.py": 10,
     "src/webui/services/characters.py": 11,
     "src/webui/services/memory.py": 2,
-    "src/webui/services/plugins.py": 18,
     "src/webui/services/turns.py": 1,
     "src/webui/services/updater.py": 1
   }
