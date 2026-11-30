@@ -197,7 +197,7 @@ def _parse_gm_resource_change(
                 currency_match, sign=currency_sign, spec=currency_spec, unit=unit,
             )
         except CurrencySystemError as exc:
-            return {"error": str(exc)}
+            return {"error": str(exc), "error_code": "gm_command_rejected"}
     else:
         currency_match = None
         generic_patterns: tuple[tuple[re.Pattern[str], int], ...] = (
@@ -227,7 +227,7 @@ def _parse_gm_resource_change(
         instance, target_source.group("target")
     )
     if error:
-        return {"error": error}
+        return {"error": error, "error_code": "gm_command_rejected"}
     character_sheet = instance.get_character_sheet(user_id)
     allowed_resources = {
         "currency",
@@ -379,7 +379,7 @@ def _parse_gm_revive_command(
         prefer_deceased=True,
     )
     if error:
-        return {"error": error}
+        return {"error": error, "error_code": "gm_command_rejected"}
     method = _normalize_revive_method(
         match.groupdict().get("method") or "法术"
     )
@@ -490,7 +490,11 @@ class GameMasterService:
         resource_change = _parse_gm_resource_change(instance, command, rule, runtime)
         if resource_change:
             if resource_change.get("error"):
-                return {"ok": False, "error": resource_change["error"]}
+                return {
+            "ok": False,
+            "error": resource_change["error"],
+            "error_code": str(resource_change.get("error_code") or "gm_resource_change_failed"),
+        }
             if resource_change.get("revived"):
                 self._sync_revived_character(instance, str(resource_change["uid"]), runtime)
             record_health_event(
@@ -529,7 +533,11 @@ class GameMasterService:
         revive = _parse_gm_revive_command(instance, command)
         if revive:
             if revive.get("error"):
-                return {"ok": False, "error": revive["error"]}
+                return {
+            "ok": False,
+            "error": revive["error"],
+            "error_code": str(revive.get("error_code") or "gm_revive_failed"),
+        }
             character_sheet = instance.get_character_sheet(revive["uid"])
             if not revive_character(character_sheet, revive["method"]):
                 return {"ok": False, "error": "该角色当前并未死亡", "error_code": "character_not_dead"}
