@@ -93,31 +93,41 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
         return next((items for key, items in value.items() if isinstance(items, list)), [])
 
     def resources(args):
-        world = next((w for w in rows("world_templates") if str(w.get("world_id") or w.get("id")) == args["world_id"]), None)
+        # One catalogue snapshot per resolution: per-ID loops must not refetch
+        # the same catalogue, and a preview and its execution see the same rows.
+        snapshot: dict[str, list] = {}
+
+        def catalog_rows(kind):
+            items = snapshot.get(kind)
+            if items is None:
+                items = snapshot[kind] = rows(kind)
+            return items
+
+        world = next((w for w in catalog_rows("world_templates") if str(w.get("world_id") or w.get("id")) == args["world_id"]), None)
         if world is None:
             raise ValueError("World is unavailable; read world_templates first")
         rule_id = args.get("rule_id") or world.get("default_rule") or ""
         rule = None
         if rule_id:
-            rule = next((r for r in rows("rules") if (r.get("id") or r.get("rule_id")) == rule_id), None)
+            rule = next((r for r in catalog_rows("rules") if (r.get("id") or r.get("rule_id")) == rule_id), None)
             if rule is None:
                 raise ValueError("Rule is unavailable; read rules first")
         adventure = None
         if args.get("adventure_id"):
-            adventure = next((r for r in rows("adventures") if r.get("adventure_id") == args["adventure_id"]
+            adventure = next((r for r in catalog_rows("adventures") if r.get("adventure_id") == args["adventure_id"]
                 and str(r.get("source_kind") or "") == str(args.get("adventure_source_kind") or "")
                 and str(r.get("source_id") or "") == str(args.get("adventure_source_id") or "")), None)
             if adventure is None:
                 raise ValueError("Adventure source is unavailable; read adventures first")
         cards = []
         for card_id in args.get("character_card_ids", []):
-            card = next((r for r in rows("characters") if r.get("id") == card_id), None)
+            card = next((r for r in catalog_rows("characters") if r.get("id") == card_id), None)
             if card is None:
                 raise ValueError("Character card is unavailable")
             cards.append(card)
         books = []
         for book_id in args.get("lorebook_ids", []):
-            book = next((r for r in rows("lorebooks") if r.get("id") == book_id), None)
+            book = next((r for r in catalog_rows("lorebooks") if r.get("id") == book_id), None)
             if not book or not isinstance(book.get("ref"), dict):
                 raise ValueError("Lorebook source is unavailable; read lorebooks first")
             books.append(book)
