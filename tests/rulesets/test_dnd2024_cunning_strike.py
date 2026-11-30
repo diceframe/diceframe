@@ -183,6 +183,9 @@ def test_trip_spends_one_die_and_knocks_the_target_prone() -> None:
     assert sum(tripped["rolls"]) == sum(plain["rolls"]) - 3
     assert len(tripped["rolls"]) == len(plain["rolls"]) - 1
     assert "prone" in _enemy_conditions(instance)
+    # Prone 的结束是站起来，不是整场战斗——数据里 `trip_duration` 说明它。
+    knocked = [e for e in events if e.get("type") == "condition.applied"]
+    assert knocked[0]["duration"] == "until_stand"
     assert _skipped(events) is None
 
 

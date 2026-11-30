@@ -19,5 +19,8 @@
       "srd-5.2.1",
       "phb-2024"
     ]
-  }
+  },
+  "delegated_subtrees": [
+    "effect_items"
+  ]
 }

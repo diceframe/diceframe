@@ -42,6 +42,7 @@ from src.rulesets.dnd2024.features.resources import resource_state
 from .action_adapter import roll_damage_node_with_trace
 
 from .check_modes import mode_from_sources
+from .effect_items import ORDER_HIDE, EffectSource, render_effect
 from .primitives import (
     CombatIntentError,
     actor_kind,
@@ -1267,12 +1268,16 @@ class CombatCheckWindowsMixin:
             events.append({"type": "dnd2024.decision.pending", **next_window})
             return events
         if check.get("success") and str(settlement.get("kind") or "") == "hide":
-            events.append({
-                "type": "condition.applied", "target_id": str(decision["actor_id"]),
-                "condition": "invisible", "duration": "combat",
-                "source_actor_id": str(decision["actor_id"]),
-                "ends_on": ["attack_roll", "spell_cast"],
-            })
+            # Hide 的隐匿规则：条件码、时长与"攻击/施法即暴露"都是机制，
+            # 所以在代码里构造 item；事件仍由同一个渲染器拼。
+            events.extend(render_effect(
+                {"condition": {"code": "invisible"},
+                 "lifetime": {"duration": "combat",
+                              "ends_on": ["attack_roll", "spell_cast"]}},
+                target_id=str(decision["actor_id"]),
+                source_actor_id=str(decision["actor_id"]),
+                source=EffectSource(order=ORDER_HIDE),
+            ))
         return events
 
     def _check_total(self, check: dict[str, Any], natural: int) -> int:

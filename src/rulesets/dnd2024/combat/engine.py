@@ -36,6 +36,7 @@ from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
 
 
+from .effect_items import ORDER_GM, EffectSource, render_effect
 from .availability import CombatAvailabilityMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
@@ -261,23 +262,27 @@ class Dnd2024CombatEngine(
             target_id = str(intent["target_id"])
             condition_id = str(intent["condition"])
             if str(intent.get("action") or "") == "apply":
-                event = {
-                    "type": "condition.applied",
-                    "target_id": target_id,
-                    "condition": condition_id,
-                    "source": "gm",
-                }
-                if intent.get("duration"):
-                    event["duration"] = str(intent["duration"])
-                    if (
-                        event["duration"] == "target_turn_end"
+                lasted = str(intent.get("duration") or "")
+                events.extend(render_effect(
+                    {"condition": {"code": condition_id},
+                     "lifetime": (
+                         {"duration": lasted} if lasted
+                         # GM 没说多久就是"没有期限"，不冒充本场战斗。
+                         else {"open_ended": True}
+                     )},
+                    # GM 裁定没有 actor，来源是 `source: "gm"`。
+                    target_id=target_id, source_actor_id="",
+                    source=EffectSource(
+                        order=ORDER_GM, extra=(("source", "gm"),),
+                    ),
+                    # GAP-45: 在目标自己的回合里挂"到其下个回合结束"，
+                    # 多撑一个回合边界（与 rider 路径同一条规则）。
+                    expires_after=(
+                        2 if lasted == "target_turn_end"
                         and str((combat.get("economy") or {}).get("actor_id") or "") == target_id
-                    ):
-                        # 在目标自己的回合里挂"到其下个回合结束"：这一次回合
-                        # 结束不是"下个"，多撑一个回合边界（与 rider 路径
-                        # ``hit_resolution`` 同一条规则，GAP-45）。
-                        event["expires_after"] = 2
-                events.append(event)
+                        else None
+                    ),
+                ))
             else:
                 events.append({
                     "type": "condition.removed",

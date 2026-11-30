@@ -51,6 +51,24 @@ describe('creator content overview', () => {
     expect(overview!.hints).not.toContain('还没有 NPC，试试说"加两个 NPC"')
   })
 
+  it('counts manuscript chapters, scenes and NPC markers', () => {
+    // 稿件工程只存 Markdown：总览必须按解析器将生成的章节/场景计数，
+    // 否则刚写完的章节在总览里仍然是 0。
+    const files = {
+      'plugin.json': JSON.stringify({ kind: 'adventure' }),
+      'manuscript/01-opening.md': [
+        '# 夜雾', '', '## 第一幕', '', '### 场景 1', '', '@npc mara', '@npc chen', '',
+        '### 场景 2', '', '@npc mara', '', '## 第二幕', '', '### 场景 3', '',
+      ].join('\n'),
+    }
+    const overview = computeContentOverview(files, 'adventure', true)!
+    const stat = (label: string) => overview.stats.find(s => s.label === label)!.value
+    expect(stat('章节')).toBe(2)
+    expect(stat('场景')).toBe(3)
+    expect(stat('NPC')).toBe(2)
+    expect(overview.hints).not.toContain('还没有 NPC，试试说"加两个 NPC"')
+  })
+
   it('keeps English labels when zh is false', () => {
     const overview = computeContentOverview(adventureFiles(), 'adventure', false)
     expect(overview!.stats.map(s => s.label)).toEqual(['Chapters', 'Scenes', 'NPCs'])

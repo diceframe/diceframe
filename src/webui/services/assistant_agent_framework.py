@@ -73,8 +73,11 @@ class FinalAnswer(BaseModel):
 HISTORY_RECENT_MESSAGES = 6
 HISTORY_RECENT_CHARS = 4000
 HISTORY_OLDER_CHARS = 1200
-HISTORY_FIRST_CHARS = 12000
-# 总量上限按可严格执行的口径设定：首条（结构化压缩后 ≤12K）+ 最近窗口
+# 首条（初始 payload：page_context、工程状态卡、能力短索引）的结构化压缩上限。
+# 必须明显高于实际 payload：超过上限会退化成 truncated preview，把对话和工程卡
+# 一起丢掉。能力目录随工具增加而变长，12K 曾因新增三个 creator 工具被击穿。
+HISTORY_FIRST_CHARS = 16000
+# 总量上限按可严格执行的口径设定：首条（结构化压缩后 ≤16K）+ 最近窗口
 # （每条压缩后 ≤4K × 6）+ 中间回收余量；所有消息经压缩后均有单条上限，
 # 因此该总量可被真正执行（review 第二轮 P1-2）。
 HISTORY_TOTAL_CHARS = 60000

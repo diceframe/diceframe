@@ -15,9 +15,13 @@ from typing import Any, Callable
 
 from src.engine.modules import adventure_runtime_state, progression_state
 from src.webui.ruleset_rest_projection import public_rest_session
+from src.webui.errors import error_payload
 from src.webui.services._common import is_game_gm
 from src.webui.services.assistant_agent import AgentTool, _digest
 from src.webui.services.assistant_agent_application import obj, string
+
+#: 本模块文案的 catalog 前缀；键在 services/assistant_gameplay_tools.<lang>.yml。
+NS = "webui.services.assistant_gameplay_tools."
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,11 @@ class GameplayToolDependencies:
     set_room_preferences: Callable[[str, Any, dict], Any] | None = None
     available_ruleset_actions: Callable[[str, str, bool], Any] | None = None
     submit_ruleset_intent: Callable[[str, str, bool, dict], Any] | None = None
+    #: G4：把"要一次检定"交给引擎级的 `manual_rolls`（属主是引擎，不是规则集）。
+    create_manual_roll: Callable[[str, str, dict], Any] | None = None
+    #: G4：这套规则认哪些属性 / 技能。None 表示当前 runtime 没有这个能力，
+    #: 工具据此拒绝——合法性由规则集回答，工具不内置任何词表。
+    check_options: Callable[[Any, str], Any] | None = None
 
 
 async def _call(callback: Callable, *args: Any, **kwargs: Any) -> Any:
@@ -361,5 +370,131 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
         tools.append(_tool("decide_party_rest", "Approve or reject a fully submitted party rest; approval advances game time",
             obj(decide_props, ("game_key", "run_id", "approve")), decide_call, mutation=True,
             guard=decide_guard, preview=decide_preview, domain="ruleset", effect="external", automatic=False, version=1))
+
+    if deps.create_manual_roll is not None:
+        # G4-B：AI GM 与人类 GM 走同一条 `manual_rolls.create`——工具只把"要一次
+        # 什么检定"翻成待掷请求，掷骰与加值仍在规则集里（`resolve_ability_check`）。
+        # 因此它是全局 `games` 域工具，不是规则集工具：工具体里没有一行只有
+        # dnd2024 成立，能力声明由那个 hook 承担。
+        check_props = {
+            **run_prop,
+            "target_uids": {
+                "type": "array", "items": string(64), "minItems": 1,
+            },
+            "ability": string(16),
+            "skill": string(64),
+            "dc": {"type": "integer", "minimum": 1, "maximum": 100},
+            "label": string(200),
+            "visibility": string(8, choices=("party", "private")),
+        }
+
+        def check_guard(args: dict, owner: str) -> str:
+            game, _viewer = instance(args, owner)
+            return _digest({"game_key": args["game_key"], "run_id": game.run_id,
+                            "round": progression_state.peek_round_value(game),
+                            "targets": sorted(str(uid) for uid in args["target_uids"])})
+
+        async def request_check(args: dict, owner: str) -> Any:
+            game, _viewer = instance(args, owner)
+            if args["run_id"] != game.run_id:
+                raise ValueError("Run changed; refresh first")
+            # GAP-59：`gm_instance` 的第一道与门读的是"全见投影"——任何已认证
+            # owner 的 `viewer.is_gm` 都是 True，所以它实际上永远放行。新工具
+            # 不复制那道门，直接按这一局的 gm_uid 判。（`manual_rolls.create`
+            # 自己也有一道 `uid != gm_uid`；两道判据当前等价，将来支持 co-GM
+            # 要一起改，否则会放行到服务层再被拒。）
+            if not is_game_gm(game, owner):
+                return error_payload(f"{NS}only_gm_can_request_check", code="forbidden")
+            targets = [str(uid) for uid in args["target_uids"]]
+            unknown = [uid for uid in targets if uid not in (getattr(game, "players", {}) or {})]
+            if unknown:
+                return {
+                    **error_payload(f"{NS}targets_must_be_players", code="unknown_target"),
+                    "targets": [
+                        {"uid": uid,
+                         "name": str((game.players[uid] or {}).get("character_name") or uid)}
+                        for uid in sorted(game.players)
+                    ],
+                }
+            ability = str(args.get("ability") or "")
+            skill = str(args.get("skill") or "")
+            if bool(ability) == bool(skill):
+                return error_payload(
+                    f"{NS}exactly_one_of_ability_or_skill", code="invalid_arguments",
+                )
+            # 词表不进 schema：6 属性 / 18 技能是 dnd2024 的形状，写进 `games`
+            # 域就会让别的规则集看见 D&D 的技能表。合法集合由规则集现答，错的
+            # id 直接回清单——而不是留一条玩家点"掷"才报错的待掷请求。
+            #
+            # `check_options` 是三态（见 api.py::_ruleset_check_options）：
+            # None = 本规则不支持检定（拒绝）；{} = 支持但没词表（跳过预检）；
+            # 否则按它校验。没有词表时不给"拒绝"，否则只实现结算 hook 的规则集
+            # 会让 AI GM 比人类 GM 少一个能力。
+            for uid in targets:
+                try:
+                    options = deps.check_options(game, uid) if deps.check_options else {}
+                except (ValueError, KeyError, TypeError) as exc:
+                    # 角色卡还没建好这类状态：回一句能读的拒绝，不要把整轮
+                    # agent 打成 recovery_required。
+                    return {
+                        **error_payload(
+                            f"{NS}check_options_unavailable",
+                            code="check_options_unavailable",
+                            reason=str(exc),
+                        ),
+                        "target_uid": uid,
+                    }
+                if options is None:
+                    return error_payload(f"{NS}checks_unavailable", code="checks_unavailable")
+                abilities = list(options.get("abilities") or [])
+                skills = list(options.get("skills") or [])
+                if not abilities and not skills:
+                    continue
+                if ability and ability not in abilities:
+                    return {
+                        **error_payload(
+                            f"{NS}unknown_ability", code="unknown_ability",
+                            ability=ability, choices=", ".join(abilities),
+                        ),
+                        "target_uid": uid, "abilities": abilities, "skills": skills,
+                    }
+                if skill and skill not in skills:
+                    return {
+                        **error_payload(
+                            f"{NS}unknown_skill", code="unknown_skill",
+                            skill=skill, choices=", ".join(skills),
+                        ),
+                        "target_uid": uid, "abilities": abilities, "skills": skills,
+                    }
+            body = {
+                "operation_id": uuid.uuid4().hex,
+                "run_id": args["run_id"],
+                "purpose": "check",
+                "target_uids": targets,
+                "label": str(args.get("label") or ""),
+                "visibility": str(args.get("visibility") or "party"),
+                "check": {"ability": ability, "skill": skill, "dc": int(args["dc"])},
+            }
+            return await _call(deps.create_manual_roll, args["game_key"], owner, body)
+
+        tools.append(_tool(
+            "request_ability_check",
+            "Ask players to roll an ability or skill check against a DC the GM sets",
+            obj(check_props, ("game_key", "run_id", "target_uids", "dc")),
+            request_check, mutation=True, guard=check_guard, domain="games",
+            effect="write", automatic=False, version=1,
+            instructions=(
+                'Ask one or more players for one ability or skill check, the way a GM '
+                'would say "give me a Perception check, DC 15". Only the game master '
+                'may call this. Pass exactly one of "ability" or "skill": which ids '
+                'are legal is decided by this table\'s ruleset, not by this tool — '
+                'call it once and a wrong id comes back with the list of legal ones. '
+                'dc is the number to beat, as the table\'s ruleset defines difficulty. '
+                'target_uids are the players who must roll, by uid from '
+                'get_gameplay_status (players). '
+                'This creates a pending request, it does not roll: each target clicks '
+                'once and the server settles the check with their real modifier.'
+            ),
+        ))
 
     return tuple(tools)

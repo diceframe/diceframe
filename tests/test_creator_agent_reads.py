@@ -135,7 +135,8 @@ class Planner:
 async def run(tmp_path, store, planner):
     from src.webui.services.assistant_agent_application import application_tools
     runtime = AgentRuntime(AgentDependencies(lambda: planner, lambda _: None,
-                           application_tools(deps(creator_projects=store)), tmp_path / 'agent'))
+                           application_tools(deps(creator_projects=store)), tmp_path / 'agent',
+                           creator_projects=store))
     events = []
     async def emit(name, payload):
         events.append((name, deepcopy(payload)))
@@ -217,9 +218,9 @@ async def test_redundant_retrieval_pauses_but_a_new_range_resets_the_streak(tmp_
     legacy = ('creator_project_read', {'project_id': project_id})
     read = ('creator_project_read_file', {'project_id': project_id, 'expected_revision': 1,
                                          'path': 'chapter.json', 'max_chars': 89})
-    planner = Planner([index, legacy, index, read, index, legacy, index])
+    planner = Planner([index, legacy, index, read, index, legacy, index, legacy, index])
     runtime, sid, events = await run(tmp_path, store, planner)
-    assert len(planner.requests) == 7
+    assert len(planner.requests) == 9
     assert all('storystory' not in payload for _, payload in planner.requests[:4])
     task = runtime.snapshot('alice', sid)['task']
     assert task['status'] == 'paused' and task['pause_reason'] == 'repeated_creator_read'
@@ -233,16 +234,46 @@ async def test_repeated_read_coaches_the_model_before_pausing(tmp_path):
     """A repeat is usually forgetfulness, not a reason to stop the task."""
     store, project_id = project(tmp_path, {'chapter.json': 'story'})
     index = ('creator_project_inspect', {'project_id': project_id})
-    runtime, sid, events = await run(tmp_path, store, Planner([index] * 4))
+    runtime, sid, events = await run(tmp_path, store, Planner([index] * 6))
     task = runtime.snapshot('alice', sid)['task']
     assert task['status'] == 'paused' and task['pause_reason'] == 'repeated_creator_read'
-    history = json.loads(runtime.deps.llm_client().requests[3][1])['agent_history']
+    history = json.loads(runtime.deps.llm_client().requests[5][1])['agent_history']
     hinted = [part['content'] for msg in history for part in msg['parts']
               if part.get('part_kind') == 'tool-return' and isinstance(part.get('content'), dict)]
-    assert sum(1 for value in hinted if 'read_hint' in value) == 2
+    assert sum(1 for value in hinted if 'read_hint' in value) == 4
     delta = next(payload['delta'] for name, payload in events
                  if name == 'delta' and payload['delta'].startswith('Paused:'))
     assert 'continue' in delta
+
+
+@pytest.mark.asyncio
+async def test_manuscript_plan_emits_a_plan_event_and_needs_no_approval(tmp_path):
+    store, project_id = project(tmp_path, {'manuscript/01-opening.md': '## 第一幕\n正文\n'})
+    call = ('creator_manuscript_plan', {
+        'project_id': project_id, 'intent': '写第二幕',
+        'steps': [{'path': 'manuscript/01-opening.md', 'action': 'patch', 'summary': '补场景'}],
+    })
+    runtime, _sid, events = await run(tmp_path, store, Planner([call, 'Done']))
+    plans = [payload for name, payload in events if name == 'plan']
+    assert plans and plans[0]['plan']['intent'] == '写第二幕'
+    assert plans[0]['plan']['steps'][0]['action'] == 'patch'
+    assert not any(name == 'approval' for name, _ in events)
+
+
+@pytest.mark.asyncio
+async def test_manuscript_write_records_a_run_checkpoint_before_approval(tmp_path):
+    store, project_id = project(tmp_path, {'manuscript/01-opening.md': '## 第一幕\n旧\n'})
+    page = store.read_file('alice', project_id, expected_revision=1, path='manuscript/01-opening.md')
+    call = ('creator_manuscript_patch', {
+        'project_id': project_id, 'expected_revision': 1, 'path': 'manuscript/01-opening.md',
+        'file_hash': page['file_hash'],
+        'edits': [{'start': 0, 'end': 0, 'replacement': '新'}],
+    })
+    _runtime, _sid, events = await run(tmp_path, store, Planner([call, 'Done']))
+    assert any(name == 'approval' for name, _ in events)
+    # 审批路径也必须记录本轮起点，否则「撤销本轮」覆盖不到逐次确认的写入。
+    checkpoints = store.read('alice', project_id)['project']['checkpoints']
+    assert any(cp.get('label') == 'task' and cp['revision'] == 1 for cp in checkpoints)
 
 
 def test_bounded_conversation_never_truncates_user_messages():

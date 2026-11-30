@@ -12,6 +12,8 @@ export type CreatorProjectSummary = {
 export type CreatorProject = CreatorProjectSummary & {
   files: Record<string, string>
   digest: string
+  /** Target revision for the latest writing run, or null when there is none. */
+  undo?: { to_revision: number | null }
 }
 
 export type CreatorProjectsResponse = {
@@ -19,6 +21,8 @@ export type CreatorProjectsResponse = {
   projects: CreatorProjectSummary[]
   error?: string
 }
+
+export type CreatorManuscriptReference = { path: string; kind: string; id: string }
 
 export const creatorApi = {
   list: () => api<CreatorProjectsResponse>('/creator/projects'),
@@ -33,6 +37,19 @@ export const creatorApi = {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+    }),
+  undo: (projectId: string, expectedRevision: number, toRevision?: number | null) =>
+    api<{ ok: boolean; project: CreatorProject; undone_to?: number }>('/creator/projects/' + encodeURIComponent(projectId) + '/undo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expected_revision: expectedRevision, to_revision: toRevision ?? null }),
+    }),
+  compile: (projectId: string) =>
+    api<{ ok: boolean; references?: CreatorManuscriptReference[]; reference_counts?: Record<string, number>;
+      errors?: string[]; warnings?: string[] }>('/creator/projects/' + encodeURIComponent(projectId) + '/compile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
     }),
   validate: (projectId: string) =>
     api<{ ok: boolean; errors?: string[]; revision?: number; digest?: string;

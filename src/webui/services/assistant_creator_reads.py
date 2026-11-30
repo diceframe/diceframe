@@ -7,12 +7,14 @@ INDEX_TOOLS = frozenset({'creator_project_read', 'creator_project_inspect'})
 FILE_TOOL = 'creator_project_read_file'
 READ_TOOLS = INDEX_TOOLS | {FILE_TOOL}
 
-STALL_AFTER_REPEATS = 3
+STALL_AFTER_REPEATS = 5
 
 REPEAT_HINT = (
     'You already read this exact content earlier in this run and nothing changed. '
-    'Do not read it again. Make progress now: write with creator_project_update, or answer the user. '
-    'If the project is empty or nearly empty, create the requested content directly.'
+    'Do not read it again. The project card already lists the files and counts, and '
+    'creator_project_compile reports the compiled structure. Make progress now: write '
+    'with creator_manuscript_patch or creator_manuscript_create, or answer the user. If the '
+    'project is empty or nearly empty, create the requested content directly.'
 )
 
 CREATOR_GUIDANCE = (
@@ -27,6 +29,16 @@ CREATOR_GUIDANCE = (
     'To change project content, use creator_project_update with the revision of the source you actually read. '
     'Its files values replace whole files, not ranges: never submit a clipped, redacted, or reconstructed '
     'partial file. If you cannot safely preserve the complete file, explain that and stop rather than overwrite it. '
+    'Manuscript projects are prose-first: manuscript/**/*.md is the only authoring surface and adventure JSON is '
+    'compiled at build time. Add a chapter with creator_manuscript_create, and change one with '
+    'creator_manuscript_patch using the file_hash the read returned; do not send a whole chapter back as a '
+    'replacement. creator_project_update refuses manuscript paths. After manuscript edits, run '
+    'creator_project_compile to see whether the story still builds without reading generated JSON. '
+    'Before changing more than one manuscript file or writing a new chapter, call creator_manuscript_plan '
+    'once with the intent and the exact files, so the author sees the plan before any write. '
+    'When a character, location or encounter first appears, add a standalone line `@npc <id>`, '
+    '`@location <id>` or `@encounter <id>` in that scene; the story bible, counts and build references '
+    'come from those markers, not from bold names in prose. '
     'Summarize the exact files and intent before the approval boundary, and summarize approved changes '
     'in natural language before waiting for further input. Let the client refresh the project and show the diff. '
     'Use validate, preview, build or submission tools only when the user requests that step. '

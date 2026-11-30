@@ -13,6 +13,13 @@ from typing import Any
 
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.spells.casting import free_cast_resource, spell_cost_events
+from .effect_items import (
+    ORDER_SMITE_OF_PROTECTION,
+    EffectSource,
+    render_effect,
+)
+from .effect_items import damage_item, normalize_spell_effect
+from .spell_damage import damage_node_for
 from .action_adapter import (
     double_dice_counts,
     formula_node_from_dice_formula,
@@ -177,24 +184,29 @@ class CombatTriggeredSpellsMixin:
         if str(spell_ref).removeprefix("spell:") != trigger:
             return []
         actor_id = str(actor["actor_id"])
-        return [{
-            "type": "condition.applied", "target_id": actor_id,
-            "condition": SMITE_OF_PROTECTION_CONDITION,
-            "duration": SMITE_OF_PROTECTION_DURATION,
-            "source_actor_id": actor_id,
-            "feature_id": "smite_of_protection",
-            "source_spell_ref": spell_ref,
-            "cover_source_feature_id": str(self.features.feature_value(
-                character, "smite_of_protection", "cover_source_feature_id",
-                "aura_of_protection",
-            ) or "aura_of_protection"),
-            "cover_armor_class_bonus": int(self.features.feature_value(
-                character, "smite_of_protection", "cover_armor_class_bonus", 2,
-            ) or 2),
-            "cover_dex_save_bonus": int(self.features.feature_value(
-                character, "smite_of_protection", "cover_dex_save_bonus", 2,
-            ) or 2),
-        }]
+        return render_effect(
+            {"condition": {"code": SMITE_OF_PROTECTION_CONDITION},
+             "lifetime": {"duration": SMITE_OF_PROTECTION_DURATION}},
+            target_id=actor_id, source_actor_id=actor_id,
+            source=EffectSource(
+                feature_id="smite_of_protection",
+                order=ORDER_SMITE_OF_PROTECTION,
+                extra=(
+                    # 触发它的法术是这次使用的事实，不是效应本体。
+                    ("source_spell_ref", spell_ref),
+                    ("cover_source_feature_id", str(self.features.feature_value(
+                        character, "smite_of_protection", "cover_source_feature_id",
+                        "aura_of_protection",
+                    ) or "aura_of_protection")),
+                    ("cover_armor_class_bonus", int(self.features.feature_value(
+                        character, "smite_of_protection", "cover_armor_class_bonus", 2,
+                    ) or 2)),
+                    ("cover_dex_save_bonus", int(self.features.feature_value(
+                        character, "smite_of_protection", "cover_dex_save_bonus", 2,
+                    ) or 2)),
+                ),
+            ),
+        )
 
     def _triggered_spell_events(self, instance, combat, intent, rng):
         actor = self._actor_view(instance, combat, intent["actor_id"])
@@ -204,8 +216,12 @@ class CombatTriggeredSpellsMixin:
         spell = self.spells.get(intent["spell_ref"])
         effect = self.catalog.spell_effects[intent["spell_ref"].removeprefix("spell:")]
         slot = int(intent.get("slot_level", spell["level"]))
-        node = spell_formula_node(
-            effect["damage"], effect.get("upcast_damage"), spell, slot, actor
+        # S0-EFFECT1 P4b：从效果项造节点，不再直接读 `effect["damage"]`。
+        _, payload_items = normalize_spell_effect(effect)
+        node = damage_node_for(
+            damage_item(payload_items, intent["spell_ref"]),
+            upcast_damage=effect.get("upcast_damage"),
+            spell=spell, slot_level=slot, actor=actor,
         )
         target = self._actor_view(instance, combat, decision["target_id"])
         if target.get("creature_type") in effect.get("extra_damage_creature_types", []):
@@ -214,6 +230,9 @@ class CombatTriggeredSpellsMixin:
                 "args": [node, formula_node_from_dice_formula(effect["extra_damage"])],
             }
         if decision["critical"]:
+            # 重击翻的是"树里每个骰节点的**骰数**"（固定加值不动，见
+            # `double_dice_counts`）。额外伤害段在上一行刚加进去，所以翻骰必须
+            # 发生在它之后——改从效果项重建会丢掉那一段。
             node = double_dice_counts(node)
         damage, rolls = roll_damage_node(node, rng)
         events = self._spell_cost_events(actor, spell, slot)

@@ -110,6 +110,37 @@ def _normalize_legacy_check_bonus(event: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
+def _validate_class_feature_effects(bundle: LoadedRulesetBundle) -> None:
+    """Every declared `effect_items` entry must be a legal v2 item.
+
+    Done at load time, in the assembly layer, so a broken declaration fails
+    where the content is read rather than the first time a feature is used.
+    `features.models` only checks "array of objects" — it cannot import
+    `combat.effect_items` at module scope without creating a cycle, and this
+    runtime already depends on combat, so the semantic check belongs here.
+    """
+
+    from src.rulesets.dnd2024.combat.effect_items import validate_effect_item
+
+    def walk(node: Any, path: str) -> None:
+        if isinstance(node, dict):
+            if "effect_items" in node:
+                items = node["effect_items"]
+                if not isinstance(items, list):
+                    raise ValueError(f"{path}.effect_items must be an array")
+                label = str(node.get("id") or path)
+                for index, item in enumerate(items):
+                    validate_effect_item(item, f"{label}.effect_items[{index}]")
+            for key, value in node.items():
+                walk(value, f"{path}.{key}")
+        elif isinstance(node, list):
+            for index, value in enumerate(node):
+                walk(value, f"{path}[{index}]")
+
+    for kind in ("class_feature_catalog", "subclass_catalog"):
+        for entity in bundle.list(kind):
+            walk(entity, kind)
+
 @dataclass(frozen=True, slots=True)
 class _Dnd2024Capabilities(RulesetCapabilities):
     """D&D 2024 adds its declared spatial modes to the shared capability DTO.
@@ -460,6 +491,7 @@ class Dnd2024Runtime:
 
         validate_item_declarations(bundle)
         validate_treasure_tables(bundle)
+        _validate_class_feature_effects(bundle)
         self._bundle_cache[cache_key] = bundle
         return bundle
 
@@ -1192,6 +1224,21 @@ class Dnd2024Runtime:
             "ability": ability, "skill": skill, "total": total, "dc": dc,
             "success": total >= dc,
         }
+
+    def ability_check_options(self, instance: Any, uid: str) -> dict[str, list[str]]:
+        """GM 可以点名的检定类型（G4）。
+
+        技能的合法集合直接取角色卡已派生的 ``proficiencies.skill_values`` 的键——
+        那正是 :meth:`resolve_ability_check` 查的表，所以两边不会漂移。返回空表
+        会被调用方读成"能检定，但没有技能"，所以没建卡的角色一律抛错。
+        """
+
+        sheet = instance.get_character_sheet(uid)
+        canonical = sheet.get("ruleset_character") if isinstance(sheet, dict) else None
+        if not isinstance(canonical, dict):
+            raise ValueError("character is missing ruleset_character")
+        skills = sorted((canonical.get("proficiencies") or {}).get("skill_values") or {})
+        return {"abilities": list(ABILITY_IDS), "skills": skills}
 
     def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
         locale = str(getattr(instance, "language", "") or "")

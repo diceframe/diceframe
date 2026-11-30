@@ -15,6 +15,7 @@ from copy import deepcopy
 from typing import Any, Mapping
 
 from src.rulesets.bundle import LoadedRulesetBundle
+from .declarations import find_effect_items
 from .grants import check_modifiers, fixed_sources, saving_throw_sources
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.progression.catalog import (
@@ -469,6 +470,20 @@ class Dnd2024ClassFeatureResolver:
         if definition is None:
             return default
         return self._value(definition, character, key, default)
+
+    def feature_effect_items(
+        self, character: Mapping[str, Any] | None, feature_id: str,
+        *, owner: str | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        """What this owned feature lands on a target, as v2 items.
+
+        Empty means the feature does not declare its effects (yet) — the caller
+        then keeps its own construction.  Unlike `feature_value`, this returns
+        the declaration as a whole: an effect is not a scalar, and splitting it
+        back into keys would rebuild the dialect this refactor removes.
+        """
+
+        return find_effect_items(self.features_for(character), feature_id, owner)
 
     def saving_throw_proficiency_all(
         self, character: Mapping[str, Any] | None,
