@@ -34,7 +34,7 @@
     "src/webui": 184,
     "src/webui/map_domain": 6,
     "src/webui/routes": 115,
-    "src/webui/services": 658
+    "src/webui/services": 657
   },
   "mechanics": {
     "src/engine/character_utils.py": 20,
@@ -76,5 +76,5 @@
     "src/rulesets/sequential_actions.py": 6,
     "src/rulesets/stdio_transport.py": 5
   },
-  "total": 3052
+  "total": 3051
 }
