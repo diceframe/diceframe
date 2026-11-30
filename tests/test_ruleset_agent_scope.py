@@ -13,15 +13,17 @@ from types import SimpleNamespace
 import pytest
 
 from src.application_actions import ActionRegistry, ApplicationAction, visible_domain
+from src.engine.modules import ruleset_runtime
+from src.engine.participant_view import resolve_viewer
 from src.llm.client import LLMToolResponse
 from src.webui.services.assistant_agent import AgentDependencies, AgentRuntime
-from src.webui.api import WebAPI
+from src.webui.api import WebAPI, _ruleset_tool_builders
 from src.webui.services.assistant_authorization import make_authorization, permits
 from src.webui.services.assistant_ruleset_tools import (
     RulesetToolDependencies,
+    dnd2024_tools,
     ruleset_domain,
     ruleset_source_name,
-    ruleset_tools,
 )
 
 RULESET_DOMAIN = "ruleset-core-dnd2024"
@@ -201,13 +203,25 @@ def test_long_runtime_ids_keep_distinct_registry_identifiers():
     assert ruleset_source_name(first) != ruleset_source_name(second)
 
 
-def _tool(deps: RulesetToolDependencies, runtime_id: str = "core:dnd2024"):
-    tools = ruleset_tools(deps, runtime_id)
-    assert len(tools) == 1
-    return tools[0]
+def _tool(
+    deps: RulesetToolDependencies, name: str, runtime_id: str = "core:dnd2024",
+):
+    tools = {tool.name: tool for tool in dnd2024_tools(deps, runtime_id)}
+    assert set(tools) == {"set_cover", "set_condition"}
+    return tools[name]
 
 
-def _deps(game, viewer, captured: dict) -> RulesetToolDependencies:
+#: The GM panel reads this list from `gameplay.combat.condition_catalog`; the
+#: tool gets it through a seam so a fake never has to invent rulebook states.
+CATALOG = [
+    {"id": "prone", "name": "Prone", "summary": "Attack rolls against it have advantage.",
+     "effects": {"speed_zero": False}},
+    {"id": "poisoned", "name": "Poisoned", "summary": "Disadvantage on attack rolls.",
+     "effects": {"attack_disadvantage": True}},
+]
+
+
+def _deps(game, viewer, captured: dict, *, catalog=CATALOG) -> RulesetToolDependencies:
     async def submit(game_key, uid, is_gm, intent):
         captured.update(game_key=game_key, uid=uid, is_gm=is_gm, intent=intent)
         return {"ok": True}
@@ -216,12 +230,17 @@ def _deps(game, viewer, captured: dict) -> RulesetToolDependencies:
         get_game=lambda _key: game,
         viewer_for=lambda _instance, _owner: viewer,
         submit_ruleset_intent=submit,
+        condition_catalog=lambda _game: list(catalog),
     )
 
 
 def _battle_game(status: str = "active"):
-    return SimpleNamespace(
+    # 用模块自己的槽形状播种，不手搓 ``{"ruleset_runtime": {...}}``：
+    # 槽是容器（state / event_ledger），手搓成"槽即状态"会让阶段检查永远
+    # 读到"战斗未开始"，而测试照样绿。
+    game = SimpleNamespace(
         run_id="run-1",
+        gm_uid="gm",
         players={"p1": {"character_name": "Alice"}},
         modules={"ruleset_runtime": {
             "schema_version": 1,
@@ -233,11 +252,21 @@ def _battle_game(status: str = "active"):
             "event_ledger": [],
         }},
     )
+    ruleset_runtime.replace_state(game, {
+        "version": 7,
+        "combat": {
+            "status": status,
+            "enemies": {"goblin": {"name": "Goblin"}},
+            # 同伴既不是玩家也不是敌人：GM 裁定的目标里不该出现它。
+            "companions": {"mira": {"name": "Mira"}},
+        },
+    })
+    return game
 
 
 def test_set_cover_turns_one_call_into_the_table_intent():
     captured: dict = {}
-    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured))
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured), "set_cover")
 
     result = asyncio.run(tool.handler({
         "game_key": GAME_KEY, "run_id": "run-1",
@@ -256,7 +285,7 @@ def test_set_cover_turns_one_call_into_the_table_intent():
 
 def test_set_cover_refuses_a_stale_run():
     captured: dict = {}
-    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured))
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured), "set_cover")
 
     with pytest.raises(ValueError):
         asyncio.run(tool.handler({
@@ -268,7 +297,7 @@ def test_set_cover_refuses_a_stale_run():
 
 def test_an_unknown_target_comes_back_with_the_current_list():
     captured: dict = {}
-    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured))
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured), "set_cover")
 
     result = asyncio.run(tool.handler({
         "game_key": GAME_KEY, "run_id": "run-1",
@@ -287,7 +316,7 @@ def test_an_unknown_target_comes_back_with_the_current_list():
 
 def test_cover_is_refused_before_combat_starts():
     captured: dict = {}
-    tool = _tool(_deps(_battle_game("idle"), SimpleNamespace(uid="gm", is_gm=True), captured))
+    tool = _tool(_deps(_battle_game("idle"), SimpleNamespace(uid="gm", is_gm=True), captured), "set_cover")
 
     result = asyncio.run(tool.handler({
         "game_key": GAME_KEY, "run_id": "run-1",
@@ -300,7 +329,10 @@ def test_cover_is_refused_before_combat_starts():
 
 def test_non_gm_cannot_probe_cover_targets_or_declare_cover():
     captured: dict = {}
-    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="p1", is_gm=False), captured))
+    tool = _tool(
+        _deps(_battle_game(), SimpleNamespace(uid="p1", is_gm=False), captured),
+        "set_cover",
+    )
 
     result = asyncio.run(tool.handler({
         "game_key": GAME_KEY, "run_id": "run-1",
@@ -314,11 +346,289 @@ def test_non_gm_cannot_probe_cover_targets_or_declare_cover():
 
 
 def test_the_tool_tells_the_model_where_target_ids_come_from():
-    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), {}))
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), {}), "set_cover")
 
     # 取数路径属于工具自描述：不写进系统提示词，也不能悄悄丢。
     assert "get_ruleset_available_actions" in tool.instructions
     assert "player:<uid>" in tool.instructions
+
+
+# ------------------------------------------------- 分派：谁拿得到工具
+
+
+def test_every_opted_in_runtime_has_a_builder():
+    # 两个清单必须同时改：只在 opt-in 表里出现、却没有 builder 的 runtime
+    # 会静默地一个工具都没有（工具"消失"比"泄漏"更难发现）。
+    assert set(_ruleset_tool_builders()) == set(WebAPI._agent_ruleset_runtime_ids(None))
+
+
+def test_a_runtime_without_a_builder_offers_no_tools(monkeypatch):
+    deps = _deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), {})
+
+    # 作用域回答"你是哪个规则集"，分派表回答"这个规则集有哪些工具"。
+    # 只有前者时，legacy 会话会继承 D&D 的工具——而 legacy 一个域覆盖全部
+    # 非 D&D 规则，一旦漏出去就是全域泄漏。
+    assert WebAPI._ruleset_agent_tools(None, deps, "core:legacy") == ()
+    assert len(WebAPI._ruleset_agent_tools(None, deps, "core:dnd2024")) == 2
+
+    # 上面两条只证明输出；这条证明输出是查表来的——把表清空，同一个
+    # runtime id 也必须变成"没有工具"，否则表只是摆设。
+    monkeypatch.setattr("src.webui.api._ruleset_tool_builders", lambda: {})
+    assert WebAPI._ruleset_agent_tools(None, deps, "core:dnd2024") == ()
+
+
+# ------------------------------------------------- set_condition
+
+
+def test_set_condition_turns_one_call_into_the_gm_intent():
+    captured: dict = {}
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured),
+                 "set_condition")
+
+    result = asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "enemy:goblin", "condition": "prone",
+        "action": "apply", "duration": "target_turn_end",
+    }, "gm"))
+
+    assert result == {"ok": True}
+    intent = captured["intent"]
+    assert intent["type"] == "gm_condition"
+    assert intent["expected_version"] == 7
+    assert intent["target_id"] == "enemy:goblin"
+    assert intent["condition"] == "prone"
+    assert intent["action"] == "apply"
+    assert intent["duration"] == "target_turn_end"
+    assert captured["uid"] == "gm" and captured["is_gm"] is True
+
+
+def test_set_condition_omits_duration_when_the_gm_did_not_give_one():
+    captured: dict = {}
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured),
+                 "set_condition")
+
+    asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "player:p1", "condition": "poisoned", "action": "apply",
+    }, "gm"))
+
+    # 缺省是"不写这个键"，不是写 None：引擎按"没有时长标记"处理，
+    # 而 null 会被校验当成一个存在的非法标记。
+    assert "duration" not in captured["intent"]
+
+
+def test_an_authenticated_viewer_looks_like_a_gm():
+    # owner_authenticated 的 viewer 是"能看到全部"的投影：玩家会话的 kind
+    # 同样是 gm。所以它不能当授权信号——这条用例把这个陷阱写下来，
+    # 下面两条才是真正的授权断言。
+    viewer = resolve_viewer(_battle_game(), user_id="p1",
+                            owner_authenticated=True, player_preview=False)
+    assert viewer.is_gm is True
+    assert viewer.uid == "p1"
+
+
+@pytest.mark.parametrize("tool_name", ["set_cover", "set_condition"])
+def test_a_players_session_cannot_declare_anything(tool_name):
+    captured: dict = {}
+    viewer = resolve_viewer(_battle_game(), user_id="p1",
+                            owner_authenticated=True, player_preview=False)
+    tool = _tool(_deps(_battle_game(), viewer, captured), tool_name)
+
+    args = {
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "enemy:goblin",
+    }
+    args.update({"level": "half"} if tool_name == "set_cover" else {
+        "condition": "prone", "action": "apply",
+    })
+    result = asyncio.run(tool.handler(args, "p1"))
+
+    assert result["error_code"] == "FORBIDDEN"
+    # 拒绝时也不把候选清单给出去：目录与目标列表都是 GM 视图的一部分。
+    assert "targets" not in result and "conditions" not in result
+    assert captured == {}
+
+
+def test_set_condition_refuses_a_non_gm_without_touching_the_state():
+    captured: dict = {}
+    game = _battle_game()
+    viewer = resolve_viewer(game, user_id="p1",
+                            owner_authenticated=True, player_preview=False)
+    tool = _tool(_deps(game, viewer, captured), "set_condition")
+
+    result = asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "enemy:goblin", "condition": "prone", "action": "apply",
+    }, "p1"))
+
+    assert result["error_code"] == "FORBIDDEN"
+    assert "conditions" not in result, "目录属于 GM，拒绝时也不该顺手给出去"
+    assert ruleset_runtime.state(game)["version"] == 7
+    assert captured == {}
+
+
+def test_an_unknown_condition_comes_back_with_the_catalog():
+    captured: dict = {}
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured),
+                 "set_condition")
+
+    result = asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "enemy:goblin", "condition": "sleepy", "action": "apply",
+    }, "gm"))
+
+    assert result["error_code"] == "unknown_condition"
+    # 目录只回模型能用来判断的三样：id、名字、规则摘要。
+    assert result["conditions"] == [
+        {"id": "prone", "name": "Prone",
+         "summary": "Attack rolls against it have advantage."},
+        {"id": "poisoned", "name": "Poisoned",
+         "summary": "Disadvantage on attack rolls."},
+    ]
+    assert captured == {}
+
+
+def test_apply_needs_a_catalog_but_removing_does_not():
+    captured: dict = {}
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True),
+                       captured, catalog=[]), "set_condition")
+
+    applied = asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "enemy:goblin", "condition": "prone", "action": "apply",
+    }, "gm"))
+    assert applied["error_code"] == "condition_catalog_unavailable"
+    assert captured == {}
+
+    # 移除是清理动作：法术贴上的效应不在目录里，照样能摘。
+    removed = asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "enemy:goblin", "condition": "frightened", "action": "remove",
+    }, "gm"))
+    assert removed == {"ok": True}
+    assert captured["intent"]["action"] == "remove"
+
+
+def test_conditions_are_refused_before_combat_starts():
+    captured: dict = {}
+    tool = _tool(_deps(_battle_game("idle"), SimpleNamespace(uid="gm", is_gm=True), captured),
+                 "set_condition")
+
+    result = asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "enemy:goblin", "condition": "prone", "action": "apply",
+    }, "gm"))
+
+    assert result["error_code"] == "COMBAT_NOT_ACTIVE"
+    assert captured == {}
+
+
+def test_the_condition_schema_carries_the_closed_sets():
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), {}),
+                 "set_condition")
+    props = tool.schema["properties"]
+
+    # schema 是"调用前就能看见的合法值"：模型不必先用错一次再读报错。
+    # 这里写死字面量而不是拿 CONDITION_DURATIONS 比——与本文件里的常量比
+    # 是同义反复；与引擎相等的锚在
+    # `tests/rulesets/test_dnd2024_gm_condition_tool.py`。
+    assert props["action"]["enum"] == ["apply", "remove"]
+    assert props["duration"]["enum"] == [
+        "combat", "actor_turn_start", "target_turn_start", "target_turn_end",
+    ]
+    assert props["condition"]["minLength"] == 1
+    assert tool.schema["required"] == [
+        "game_key", "run_id", "target_id", "condition", "action",
+    ]
+    assert "get_ruleset_available_actions" in tool.instructions
+    assert "condition_catalog" in tool.instructions
+
+
+def test_set_condition_names_only_players_and_enemies_as_targets():
+    captured: dict = {}
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured),
+                 "set_condition")
+
+    result = asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "companion:mira", "condition": "prone", "action": "apply",
+    }, "gm"))
+
+    # 校验器只认玩家/敌人，同伴既不能施加也不能被列出——把同伴加进候选
+    # 只会让模型多失败一次。这条顺带锁住 instructions 的措辞。
+    assert result["error_code"] == "UNKNOWN_TARGET"
+    assert [row["actor_id"] for row in result["targets"]] == [
+        "player:p1", "enemy:goblin",
+    ]
+    assert "companions are not covered" in tool.instructions
+    assert captured == {}
+
+
+def test_empty_or_unknown_answers_are_refused_before_submitting():
+    captured: dict = {}
+    tool = _tool(_deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured),
+                 "set_condition")
+
+    blank = asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "enemy:goblin", "condition": "", "action": "apply",
+    }, "gm"))
+    bogus = asyncio.run(tool.handler({
+        "game_key": GAME_KEY, "run_id": "run-1",
+        "target_id": "enemy:goblin", "condition": "prone", "action": "bogus",
+    }, "gm"))
+
+    # schema 是给模型看的，不是执行时校验；直接调用 handler 时也得在这里挡住。
+    assert blank["error_code"] == "invalid_arguments"
+    assert bogus["error_code"] == "invalid_arguments"
+    assert captured == {}
+
+
+# --------------------------------------------- 目录 seam（组合根那一侧）
+
+
+class _CatalogHost:
+    """只带目录读取所需依赖的最小宿主；直接调用未绑定的 WebAPI 方法。"""
+
+    def __init__(self, runtime):
+        self.runtime = runtime
+
+    def _load_runtime_for_game(self, _instance):
+        if isinstance(self.runtime, Exception):
+            raise self.runtime
+        return self.runtime
+
+
+def _catalog(host, instance=None):
+    return WebAPI._ruleset_condition_catalog(host, instance or SimpleNamespace())
+
+
+def test_the_catalog_comes_from_the_gm_projection():
+    seen: dict = {}
+
+    def gameplay_view(instance, viewer_id="", viewer_is_gm=False):
+        seen.update(viewer_id=viewer_id, viewer_is_gm=viewer_is_gm)
+        return {"combat": {"condition_catalog": CATALOG}}
+
+    rows = _catalog(_CatalogHost(SimpleNamespace(gameplay_view=gameplay_view)))
+
+    assert [row["id"] for row in rows] == ["prone", "poisoned"]
+    # 目录本身是 GM-only 投影：用玩家视图取会静默拿到空表，然后工具就
+    # 一直说"没有可施加的状态"。
+    assert seen == {"viewer_id": "", "viewer_is_gm": True}
+
+
+def test_a_runtime_without_a_projection_yields_no_catalog():
+    assert _catalog(_CatalogHost(SimpleNamespace())) == []
+    assert _catalog(_CatalogHost(None)) == []
+
+
+def test_a_failing_projection_yields_no_catalog():
+    def boom(instance, viewer_id="", viewer_is_gm=False):
+        raise RuntimeError("projection failed")
+
+    assert _catalog(_CatalogHost(SimpleNamespace(gameplay_view=boom))) == []
+    assert _catalog(_CatalogHost(RuntimeError("runtime missing"))) == []
 
 
 # --------------------------------------------------------------- 端到端
@@ -349,7 +659,7 @@ def _runtime(tmp_path, planner, scope, captured):
     registry = ActionRegistry()
     registry.register_source(
         ruleset_source_name("core:dnd2024"),
-        lambda: ruleset_tools(
+        lambda: dnd2024_tools(
             _deps(_battle_game(), SimpleNamespace(uid="gm", is_gm=True), captured),
             "core:dnd2024",
         ),

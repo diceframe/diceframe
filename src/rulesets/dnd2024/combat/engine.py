@@ -275,6 +275,13 @@ class Dnd2024CombatEngine(
                     source=EffectSource(
                         order=ORDER_GM, extra=(("source", "gm"),),
                     ),
+                    # GAP-45: 在目标自己的回合里挂"到其下个回合结束"，
+                    # 多撑一个回合边界（与 rider 路径同一条规则）。
+                    expires_after=(
+                        2 if lasted == "target_turn_end"
+                        and str((combat.get("economy") or {}).get("actor_id") or "") == target_id
+                        else None
+                    ),
                 ))
             else:
                 events.append({

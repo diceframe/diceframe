@@ -27,7 +27,7 @@
 | GAP-13 | 可用性门槛字段只有 hide 一个消费者 | `engine.py::available_intents` 的 `unavailable_reason` 只给 hide | 第二个"有环境门槛"的动作出现时需抽象 | S0-F10A 之后 | 未开工 |
 | GAP-14 | 无"本回合是否移动过"的观察方法 | 标记本身**已存在**：`reducer.py::position.changed` 在行动者花掉移动时写 `economy.moved = True`（每回合 economy 重建）；缺的只是读取方法 | Steady Aim 的第一前提（"you haven't moved during this turn"）无法权威判定 | S0-F10A（片内加 `has_moved_this_turn()`） | 已定：只加读方法，不加状态 |
 | GAP-15 | 战前潜行（遭遇前）无任何入口 | `src/rulesets/dnd2024/exploration/engine.py` 无技能检定、无 stealth；`combat.start` 不接受"谁先动手/谁在潜行" | 网团最常见的"确认对方没发现你 → 掷隐匿 → 突袭"整条实践无法表达 | S0-F10C（前置仍是 GAP-5） | 未开工 |
-| GAP-16 | 无 GM 裁定原语（施加/移除条件） | `INTENT_TYPES` 无任何条件写入意图；`gm_command` 只解析资源修正与复活（`_parse_gm_resource_change` / `_parse_gm_revive_command`）；条件只由法术/特性路径产生 | 用铁蒺藜铺地、锁链束缚、DM 临时裁定中毒/目盲等**全部无法落地** | `GAP16_GM_CONDITION_TOOL_TASK_SPEC_2026-11-20.md`（已定稿） | 未开工 |
+| GAP-16 | 无 GM 裁定原语（施加/移除条件） | 初稿证据：`INTENT_TYPES` 无任何条件写入意图；`gm_command` 只解析资源修正与复活；条件只由法术/特性路径产生 | 用铁蒺藜铺地、锁链束缚、DM 临时裁定中毒/目盲等**全部无法落地** | `GAP16_GM_CONDITION_TOOL_TASK_SPEC_2026-11-20.md`（A 片：`gm_condition` 意图 + `ConditionAdjudicator.vue`；B 片：`set_condition` 工具） | 已修 |
 | GAP-17 | 无"发声"事件，Hide 的四类终止之一没有产生者 | `_hide_events` 依赖 `source="hide"` 的 invisible；终止路径里"高于耳语的声音"没有任何事件能触发它（铃铛、喊叫都无处表达） | 铃铛等 Utilize 的叙事后果无法影响隐藏 | 同 GAP-16 | 未开工 |
 | GAP-18 | 区域只有遮蔽等级，没有进入触发/困难地形 | `combat.zones` 字段仅 `{level, origin, radius_ft, magical, ...}`；无 `on_enter` / `difficult_terrain` / `speed_zero` | 铁蒺藜、滚珠、油腻术这类"铺开一块地"的操作无机械后果 | 阶段三（zone 扩展） | 未开工 |
 | GAP-19 | Heightened Focus 的「Step 携带生物」未实现 | `class_feature_catalogs/srd_class_features.json` 里 `heightened_focus.parameters` 只有 `flurry_strikes` 与 `patient_defense_temp_hp_dice`；付费 Step 携带 5 尺内自愿 Large 或更小生物的能力没有任何事件形状（缺"移动另一个 actor 的 position"的载体） | 付费 Step 少一条效果；被携带者随行、不扣其移动、不引发借机攻击三条都无从表达 | S0-F10A 后续（本片已登记为未实现） | 未开工 |
@@ -64,7 +64,8 @@
 | GAP-49 | 借机攻击没有声明通道 | `resolution.py:5900` 的 `opportunity_attack` 窗口在 `resolve` 分支构造的 `attack_intent` 只有 `actor_id` / `target_id` / `weapon_ref`（或 `attack_id`），answer intent 也只有 `option` | 规则允许在借机攻击里打出偷袭并选诡诈打击（或 Brutal Strike），引擎无法表达；「每回合」账本本身是对的（`feature_usage` 按 round+turn_index 记账），缺的只是声明入口 | 未立项（需先想清 answer intent 如何携带声明） | 未开工 |
 | GAP-50 | 坠落没有触发通道 | `src/rulesets/dnd2024/` 下 `falling` / `fall_damage` 零命中；决策 kind 只有 `hit_reaction_spell` 与 `counter_spell`，没有"你正在坠落"这种窗口；也没有让 GM 声明一次坠落的意图类型 | Monk 4 的 Slow Fall 无法实现——规则要求它在**真实坠落**时提供 Reaction，F11 任务书 §7 停止条件第 3 条因此成立；任何"GM 直接扣血 + 施加 Prone"的替代都不满足反应窗口 | 需要新意图类型 + 新决策 kind，属 GAP-43 的 kind 注册表之后（先定 window registry 再开口子） | 已登记 |
 | GAP-51 | 触发式能力没有策略层（询问 / 自动 / 不触发） | `check_windows._window_assigned_to` 只有席位级分叉：真人派给玩家，其余派给 GM；没有触发器级偏好存储。命中后的 offer 是三处手写（`_hit_spell_offer` / `_hit_reaction_offer` / `_damage_window_offer`），既没有注册表，也没有"候选目标"的数据形状。自动作答阶梯（`_allied_automatic_intent`）是**确定性优先级**，没有随机选择，也没有骰迹 | 玩家无法对单个触发器选"每次都问 / 自动挑一个 / 从不"；Cleave、Smite、Shield、Lucky 这些触发式能力只能"每次都问"，托管席位则被确定性代打 | 策略层（未立项）。前置：先把命中后 offer 那一层数据化（触发器 → 候选集）；若做"自动随机选"，必须走引擎 rng 并把选择记进事件流，否则 replay 不一致 | 未开工 |
-| GAP-52 | 非战斗时 GMAgent 拿不到 stat block | GM 上下文走 `instance.to_llm_view()` → `GameContextProjector.project()`，字段只有 `scene` / `players` / `away_players` / `combat_state`；而 `combat_state` 来自 `module_hooks.combat_view()`，没有战斗投影时返回 `neutral_combat_view()`（`{"combat_state": "none", "combat_active": false, 空先攻}`）——**里面没有 `enemies`**。怪物信息的唯一入口是战斗中的 actor 视图（`view.py:172` 带出 stat block 的 `languages`），战斗一结束就随 `combat_state` 一起清空 | 探索、社交、偷听对话这些非战斗场景里，GM 无法“翻 MM 看这个怪物会什么语言”，也看不到 CR / 抗性 / 特质；它只能依赖作者写进 lorebook 的内容或自己的记忆。注意这**不是语言独有的问题**，语言只是受影响字段之一 | 需要一条按需查阅通道（按 id / 名字 / CR 查精简卡），而不是把 stat block 塞进叙事上下文——后者会让每次叙事都带上用不到的整张卡 | 已登记 |
+| GAP-52 | 非战斗时 GMAgent 拿不到 stat block | GM 上下文走 `instance.to_llm_view()` → `GameContextProjector.project()`，字段只有 `scene` / `players` / `away_players` / `combat_state`；而 `combat_state` 来自 `module_hooks.combat_view()`，没有战斗投影时返回 `neutral_combat_view()`（`{"combat_state": "none", "combat_active": false, 空先攻}`）——**里面没有 `enemies`**。怪物信息的唯一入口是战斗中的 actor 视图（`view.py:172` 带出 stat block 的 `languages`），战斗一结束就随 `combat_state` 一起清空 | 探索、社交、偷听对话这些非战斗场景里，GM 无法“翻 MM 看这个怪物会什么语言”，也看不到 CR / 抗性 / 特质；它只能依赖作者写进 lorebook 的内容或自己的记忆。注意这**不是语言独有的问题**，语言只是受影响字段之一 | 需要一条按需查阅通道（按 id / 名字 / CR 查精简卡），而不是把 stat block 塞进叙事上下文——后者会让每次叙事都带上用不到的整张卡 | 已登记 || GAP-45 | GM 裁定的 `target_turn_end` 在目标自己回合施加会提前一回合到期 | `gm_condition` 生成的 `condition.applied` 只写 `duration`（`combat/engine.py:1195-1203`），到期逻辑按 `expires_after` 递减、缺省 1（`combat/engine.py:3188-3192`）；既有 rider 路径在目标自己回合施加同一标记时显式写 `expires_after=2`（`combat/resolution.py:3657-3662`） | GM 在敌人回合说「他麻痹到你的下个回合结束」，条件却在**当前**回合结束就掉了——同一标记，两条路径两种寿命 | G16 的时长切片（`rounds` / `gm_duration` 同批，未立项） | 未开工 |
+| GAP-59 | Agent 会话没有角色身份，工具层还把「全见投影」当授权 | `api.py` 的 `viewer_for` 以 `owner_authenticated=True` 构造 viewer，而 `engine/participant_view.py::resolve_viewer` 对任何非空 uid 都返回 `Viewer(kind="gm", uid)`——玩家 p1 的 viewer `is_gm` 也是 `True`。`assistant_gameplay_tools.py:91` 的 `gm_instance()` 恰好以 `not viewer.is_gm` 作第一道与门，于是 `is_game_gm(game, owner, owner_authenticated=False)`（真正的那道）被短路；`ruleset_gameplay.py:224` 又在 `requester_is_gm=True` 时把 `effective_requester` 改写成 `instance.gm_uid`，使校验里的 `submitted_by != gm_uid` 也不再成立 | `games` 域 11 处 `gm_instance`（`mutate_run_story` / `complete_adventure_node` / `decide_party_rest` …）对玩家会话「看得见也调得动」；规则集工具 `set_cover` 曾以 GM 身份提交（本片两个工具都改成 `is_game_gm(game, owner)`，并在 handler 里先回 `GM_ONLY`）。规则集域的可见性只按「是本局成员」过滤，不区分 GM 与玩家，现在只剩调用层能拦 | 独立片：把 viewer 的「投影」与「授权」分开（`viewer_for` 的 `owner_authenticated` 语义 + `gm_instance` 的门），未立项 | 未开工 |
 
 
 | GAP-58 | 巨武器战斗的伤害骰作用域无法选择 | `srd_advancement_feats.json` 的 `great_weapon_fighting` 只声明 `two_handed_melee_damage_die_minimum`；`combat/hit_resolution.py::_hit_settlement_events` 只对主骰取下限，附伤分别走 `hit_riders` / `extra_damage_parts` / `statblock_riders` 与独立的法术伤害事件（至圣斩），不在同一 AST | 网团常见的「所有附伤都吃 GWF」房规无法表达；若只在主骰路径加，会得到"hex/偷袭吃了、hit rider 与至圣斩没吃"的半成品，比不支持更难发现 | 专长域 L2（前置：把攻击附伤统一到一个 settlement 上下文，scope 才可安全扩成 `attack_dice`） | 未开工（本期按贤者谏言只落武器骰） |
@@ -80,12 +81,14 @@
 - **S0-F10E**：GAP-6（② 操作动作本身）
 - **独立片「检定工具」**：GAP-2、GAP-4（并消化 GAP-9）
 - **阶段三**：GAP-1、GAP-37
-- **未立项**：GAP-10、GAP-11、GAP-12、GAP-13
+- **未立项**：GAP-10、GAP-11、GAP-12、GAP-13、GAP-44
+- **G16 时长切片**：GAP-45（与 `rounds` / `gm_duration` 同批）
 - **S0-MM3a**：GAP-26（本片内解决）
 - **S0-MM3e**：GAP-38、GAP-39（本片内解决）
 - **S0-MM3b/c/d 的遗留 + 后续 MM 片**：GAP-27 – GAP-37、GAP-40 – GAP-42
 - **未立项（资源日计数）**：GAP-46
 - **未立项（兼职休息）**：GAP-47
+- **未立项（Agent 会话身份）**：GAP-59
 - **S0-F17**：GAP-48（F17e 内解决）、GAP-49（登记，本片不修）
 
 ## 附注 A：为什么 Utilize 不需要对象模型

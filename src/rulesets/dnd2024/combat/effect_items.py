@@ -268,7 +268,7 @@ ORDER_STEADY_AIM_SLOW = (
 )
 
 #: GM 裁定原语：来源是 `source: "gm"` 而不是 `source_actor_id`，`duration` 可选。
-ORDER_GM = ("type", "target_id", "condition", "source", "duration")
+ORDER_GM = ("type", "target_id", "condition", "source", "duration", "expires_after")
 
 #: Rage：两个布尔状态排在 `source_actor_id` 之前。
 ORDER_RAGE = (
