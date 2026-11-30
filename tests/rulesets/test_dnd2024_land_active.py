@@ -322,15 +322,29 @@ def test_the_two_abilities_are_offered_to_the_player_as_actions() -> None:
     actions = engine.available_intents(instance, "gm")
     types = {str(action.get("type")) for action in actions}
     assert "land_aid" in types, types
-    assert "nature_sanctuary" in types, types
-    sanctuary = next(a for a in actions if a["type"] == "nature_sanctuary")
-    assert sanctuary["mode"] == "create"
+    # Nature's Sanctuary 的两条入口现在是 class_capability（建立 / 移动）。
+    capability_ids = {
+        str(action.get("capability_id")) for action in actions
+        if action.get("type") == "class_capability"
+    }
+    assert "natures_sanctuary" in capability_ids, capability_ids
+    sanctuary = next(
+        a for a in actions if a.get("capability_id") == "natures_sanctuary"
+    )
+    assert sanctuary["target_kind"] == "position"
+    assert sanctuary["origin_limit_ft"] == 120
 
     # 次数用光后入口消失：面板不该给一个按下去必被拒的按钮。
     character["resources"]["class"]["wild_shape"]["current"] = 0
-    types = {str(a.get("type")) for a in engine.available_intents(instance, "gm")}
+    actions = engine.available_intents(instance, "gm")
+    types = {str(a.get("type")) for a in actions}
+    capability_ids = {
+        str(a.get("capability_id")) for a in actions
+        if a.get("type") == "class_capability"
+    }
     assert "land_aid" not in types
-    assert "nature_sanctuary" not in types
+    assert "natures_sanctuary" not in capability_ids
+    assert "natures_sanctuary_move" not in capability_ids
 
 
 # ---------------------------------------------------------------------------
@@ -407,12 +421,13 @@ def test_a_druids_own_spell_zone_is_not_a_sanctuary_to_move() -> None:
 
     moved = _resolve(engine, instance, {
         "intent_id": "mv-fog", "type": "class_capability", "capability_id": "natures_sanctuary_move", "mode": "move",
-        "zone_id": fog, "origin": 4000,
+        # 20 尺在 120 尺作用距离内，这样被拒的原因只能是"那块区域不是你的"。
+        "zone_id": fog, "origin": 20,
     })
 
     assert moved["ok"] is False
     # 法术区域不是 sanctuary：capability 的 requires_zone_kind 先拒。
-    assert "needs a sanctuary zone" in moved["error"]
+    assert "needs your sanctuary zone" in moved["error"]
     assert _state(instance)["combat"]["zones"][fog]["origin"] == 0
 
 

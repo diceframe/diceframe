@@ -148,11 +148,15 @@ def test_using_action_surge_grants_a_separate_action_pool() -> None:
     applied = [event for event in events if event["type"] != "intent.submitted"]
 
     assert [event["type"] for event in applied] == [
-        "dnd2024.class_resource.spent", "dnd2024.economy.granted",
+        "dnd2024.class_resource.spent", "dnd2024.capability.used",
+        "dnd2024.economy.granted",
     ]
+    assert applied[0]["resource_id"] == "action_surge"
     assert (applied[0]["resource_id"], applied[0]["amount"]) == ("action_surge", 1)
-    assert applied[1]["grants"] == {"surge_action": 1}
-    assert applied[1]["flags"] == {"action_surge_used": True}
+    # once_per_turn 由通道自己记账，不再依赖 handler 顺手写 economy flag。
+    assert applied[1]["capability_id"] == "action_surge"
+    assert applied[2]["grants"] == {"surge_action": 1}
+    assert applied[2]["flags"] == {"action_surge_used": True}
 
     economy = _economy(instance)
     assert economy["surge_action"] == 1

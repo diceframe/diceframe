@@ -532,8 +532,13 @@ def test_legacy_druid_without_known_form_state_uses_the_safe_bootstrap() -> None
 def test_available_intents_exposes_assume_and_revert_controls() -> None:
     engine, instance, rng = _druid_combat(2)
     actions = engine.available_intents(instance, "gm")
-    assume = next(action for action in actions if action["type"] == "form.assume")
-    assert {row["ref"] for row in assume["forms"]} >= {"wolf"}
+    # 变形本身现在是 class_capability：形态候选随投影下发，不再是 form.assume。
+    assume = next(
+        action for action in actions
+        if action.get("capability_id") == "wild_shape_assume"
+    )
+    assert assume["payload"]["kind"] == "form"
+    assert {row["ref"] for row in assume["payload"]["options"]} >= {"wolf"}
 
     state = __import__("src.engine.modules", fromlist=["ruleset_runtime"]).ruleset_runtime.state(instance)
     result = engine.resolve_intent(instance, {
@@ -546,7 +551,10 @@ def test_available_intents_exposes_assume_and_revert_controls() -> None:
     state = __import__("src.engine.modules", fromlist=["ruleset_runtime"]).ruleset_runtime.state(instance)
     state["combat"]["economy"]["bonus_action"] = 1
     actions = engine.available_intents(instance, "gm")
-    assert any(action["type"] == "form.revert" for action in actions), actions
+    # 只有真的变形中才给"变回去"的入口，判据是 requires_active_form。
+    assert any(
+        action.get("capability_id") == "wild_shape_revert" for action in actions
+    ), actions
 
 
 def test_wild_shape_refuses_a_form_above_the_level_cap() -> None:
@@ -958,9 +966,12 @@ def test_an_incapacitated_druid_cannot_change_shape() -> None:
     }]
     engine.apply_batch(instance, batch)
 
-    for intent_id, intent_type in (("revert-stunned", "form.revert"), ("assume-stunned", "form.assume")):
+    for intent_id, capability_id in (
+        ("revert-stunned", "wild_shape_revert"), ("assume-stunned", "wild_shape_assume"),
+    ):
         result = engine.resolve_intent(instance, {
-            "intent_id": intent_id, "type": intent_type,
+            "intent_id": intent_id, "type": "class_capability",
+            "capability_id": capability_id,
             "expected_version": ruleset_runtime.state(instance)["version"],
             "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
         }, rng([]))
@@ -1326,6 +1337,93 @@ def test_a_merged_item_cannot_be_activated_in_beast_form() -> None:
     }, rng([]))
     assert blocked["ok"] is False
     assert "merged" in blocked["error"]
+
+
+def test_a_declared_payload_is_actually_enforced() -> None:
+    """``payload_kind`` 不是装饰：它声明的那个字段必须在这里被读。
+
+    这些值以前一路走到 resolver，再由 reducer 以"already spent"拒掉——
+    同一个错误被说成两件不相干的事。
+    """
+
+    from src.engine.modules import ruleset_runtime
+
+    for slot_level in (0, 10, -1, "1"):
+        engine, instance, rng = _conversion_engine(5, uses=0)
+        result = engine.resolve_intent(instance, {
+            "intent_id": f"wr-slot-{slot_level}", "type": "class_capability",
+            "capability_id": "wild_resurgence_to_use",
+            "expected_version": ruleset_runtime.state(instance)["version"],
+            "submitted_by": "gm", "actor_id": "player:gm", "slot_level": slot_level,
+        }, rng([]))
+        assert result["ok"] is False, slot_level
+        assert "slot_level" in result["error"], (slot_level, result["error"])
+
+    # 环阶本身合法，但这个角色没有 9 环槽：拒绝理由要说的是槽，而不是 1..9。
+    engine, instance, rng = _conversion_engine(5, uses=0)
+    missing = engine.resolve_intent(instance, {
+        "intent_id": "wr-slot-9", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "player:gm", "slot_level": 9,
+    }, rng([]))
+    assert missing["ok"] is False
+    assert "no level 9 spell slot" in missing["error"]
+
+
+def test_nature_magician_refuses_a_use_count_it_cannot_pay() -> None:
+    from src.engine.modules import ruleset_runtime
+
+    for uses in (0, -3, 99):
+        engine, instance, rng = _conversion_engine(20, uses=4, maximum=4)
+        result = engine.resolve_intent(instance, {
+            "intent_id": f"nm-uses-{uses}", "type": "class_capability",
+            "capability_id": "nature_magician",
+            "expected_version": ruleset_runtime.state(instance)["version"],
+            "submitted_by": "gm", "actor_id": "player:gm", "uses": uses,
+        }, rng([]))
+        assert result["ok"] is False, uses
+        assert "uses must be between 1 and 4" in result["error"], (uses, result["error"])
+
+    # 4 是声明的上界，但只有 1 次可用：拒绝要说"你只剩 1 次"。
+    engine, instance, rng = _conversion_engine(20, uses=1, maximum=4)
+    short = engine.resolve_intent(instance, {
+        "intent_id": "nm-short", "type": "class_capability",
+        "capability_id": "nature_magician",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "player:gm", "uses": 4,
+    }, rng([]))
+    assert short["ok"] is False
+    assert "only have 1 Wild Shape uses left" in short["error"]
+
+
+def test_wild_resurgence_is_once_per_turn() -> None:
+    """``once_per_turn`` 现在真的记在 economy 上，而不只是写在声明里。"""
+
+    from src.engine.modules import ruleset_runtime
+
+    engine, instance, rng = _conversion_engine(5, uses=0)
+    first = engine.resolve_intent(instance, {
+        "intent_id": "wr-once-1", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "player:gm", "slot_level": 1,
+    }, rng([]))
+    assert first["ok"] is True, first.get("error")
+    engine.apply_batch(instance, first["event_batch"])
+    # 把恢复出来的那一次用掉，让 exhausted_resource_id 重新成立：此时唯一
+    # 还能拦住第二次的，就是"每回合一次"。
+    character = instance.get_character_sheet("gm")["ruleset_character"]
+    character["resources"]["class"]["wild_shape"]["current"] = 0
+
+    second = engine.resolve_intent(instance, {
+        "intent_id": "wr-once-2", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "player:gm", "slot_level": 1,
+    }, rng([]))
+    assert second["ok"] is False
+    assert "not available" in second["error"]
 
 
 def test_nature_magician_spends_the_archdruid_long_rest_charge() -> None:
