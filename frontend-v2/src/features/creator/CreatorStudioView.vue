@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NInput } from 'naive-ui'
+import { NButton } from 'naive-ui'
 import { useLocale } from '@/composables/useLocale'
-import { creatorApi, type CreatorManuscriptReference, type CreatorProject } from '@/api/creator'
+import { creatorApi, type CreatorAdventureStructure, type CreatorManuscriptReference, type CreatorProject } from '@/api/creator'
 import type { AgentTask } from '@/api/assistant'
 import { creatorCopy } from './copy'
-import { detectProjectKind, computeContentOverview } from './contentOverview'
+import { detectProjectKind } from './contentOverview'
 import CreatorAssistantPanel from './CreatorAssistantPanel.vue'
 import SubmissionWizard from './SubmissionWizard.vue'
 import ManuscriptWorkspace from './manuscript/ManuscriptWorkspace.vue'
+import CenterViews from './workbench/CenterViews.vue'
+import { buildNav, defaultSelection, type NavItem } from './workbench/nav'
 import type { ManuscriptDiff } from './manuscript/diff'
 import { diffLines, summarize } from './manuscript/diff'
 import { runProgress } from './progress'
@@ -17,90 +19,80 @@ import { runProgress } from './progress'
 const route = useRoute()
 const router = useRouter()
 const { locale, t } = useLocale()
+const zh = computed(() => locale.value === 'zh-CN')
 const copy = computed(() => creatorCopy(locale.value))
 
 const projectId = computed(() => String(route.params.projectId || ''))
+const initialPrompt = computed(() => String(route.query.prompt || ''))
 const project = ref<CreatorProject | null>(null)
 const loading = ref(true)
 const error = ref('')
+const notice = ref('')
 const projectAction = ref('')
 
-// Stage
 const projectStage = ref<'draft' | 'validated' | 'built' | 'submission'>('draft')
-const stageLabels = computed(() => ({
-  'zh-CN': { draft: '草稿', validated: '已完善', built: '已构建', submission: '待投稿' },
-  en: { draft: 'Draft', validated: 'Polished', built: 'Built', submission: 'Ready' },
-}[locale.value as 'zh-CN' | 'en'] || { draft: 'Draft', validated: 'Polished', built: 'Built', submission: 'Ready' }))
+const stageLabels = computed(() => (zh.value
+  ? { draft: '草稿', validated: '已完善', built: '已构建', submission: '待投稿' }
+  : { draft: 'Draft', validated: 'Polished', built: 'Built', submission: 'Ready' }))
+const STAGES = ['draft', 'validated', 'built', 'submission'] as const
 
-// Files panel
-const filesOpen = ref(false)
-const viewMode = ref<'chat' | 'edit'>('chat')
-// 最大化由 studio 自己持有（此前写死 false + 空回调，按钮完全无效）
-const assistantExpanded = ref(false)
-
-const projectKind = computed<string>(() => {
-  if (!project.value?.files) return 'adventure'
-  return detectProjectKind(project.value.files)
-})
-
-const hasManuscript = computed(() =>
-  Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
+const projectKind = computed<string>(() => project.value?.files ? detectProjectKind(project.value.files) : 'adventure')
+const kindLabel = computed(() => ({ adventure: zh.value ? '冒险' : 'Adventure', rule: zh.value ? '规则' : 'Rule', gameplay: zh.value ? '玩法' : 'Gameplay', toolkit: zh.value ? '工具' : 'Toolkit' }[projectKind.value] || projectKind.value))
+const hasManuscript = computed(() => Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
 const manuscriptDiff = ref<Record<string, ManuscriptDiff>>({})
 
-// Run progress rail: the assistant owns the task, the studio shows it.
 const agentTask = ref<AgentTask | null>(null)
-const run = computed(() => runProgress(agentTask.value, locale.value === 'zh-CN'))
+const run = computed(() => runProgress(agentTask.value, zh.value))
 
-// Story bible: manuscript reference markers, from the compile report.
 const manuscriptReferences = ref<CreatorManuscriptReference[]>([])
+const adventureStructure = ref<CreatorAdventureStructure[]>([])
 async function loadCompile() {
   if (!project.value) return
   try {
     const report = await creatorApi.compile(project.value.id)
     manuscriptReferences.value = Array.isArray(report.references) ? report.references : []
-  } catch { /* keep the previous report */ }
+    adventureStructure.value = Array.isArray(report.structure) ? report.structure : []
+  } catch { /* keep previous report */ }
 }
 
-const contentOverview = computed(() => {
-  if (!project.value?.files) return null
-  return computeContentOverview(project.value.files, projectKind.value, locale.value === 'zh-CN')
-})
-const editorGroup = ref<'manuscript' | 'overview' | 'content' | 'rules' | 'docs' | 'all'>('overview')
-const fileSearch = ref('')
-const selectedFile = ref('')
-const selectedContent = ref('')
-const advancedEdit = ref(false)
-const EDITOR_GROUPS = [
-  { id: 'manuscript' as const, test: (p: string) => p.startsWith('manuscript/') },
-  { id: 'overview' as const, test: (p: string) => ['plugin.json', 'config.schema.json', 'README.md', 'manifest.json'].includes(p) },
-  { id: 'content' as const, test: (p: string) => p.startsWith('content/') || p.startsWith('adventures/') },
-  { id: 'rules' as const, test: (p: string) => p.startsWith('rules/') || p.startsWith('content/rules/') },
-  { id: 'docs' as const, test: (p: string) => p.startsWith('docs/') },
-]
-const EDITOR_GROUP_KEYS = {
-  manuscript: 'creatorEditorGroupManuscript',
-  overview: 'creatorEditorGroupOverview', content: 'creatorEditorGroupContent',
-  rules: 'creatorEditorGroupRules', docs: 'creatorEditorGroupDocs', all: 'creatorEditorGroupAll',
-} as const
-const projectFileList = computed(() => Object.keys(project.value?.files || {}).sort())
-const groupFiles = computed(() => {
-  if (editorGroup.value === 'all') return projectFileList.value
-  const group = EDITOR_GROUPS.find(g => g.id === editorGroup.value)
-  return projectFileList.value.filter(p => group?.test(p))
-})
-const filteredFiles = computed(() => {
-  const needle = fileSearch.value.trim().toLowerCase()
-  return needle ? groupFiles.value.filter(p => p.toLowerCase().includes(needle)) : groupFiles.value
-})
-watch(editorGroup, () => { fileSearch.value = '' })
+// ── Unified navigation ──────────────────────────────────────
+const navGroups = computed(() => buildNav(project.value?.files || {}, projectKind.value, zh.value))
+const selection = ref<NavItem | null>(null)
+const navSearch = ref('')
+const openGroups = ref<Record<string, boolean>>({})
+const aiCollapsed = ref(false)
+const menuOpen = ref(false)
+const navOpen = ref(false)
 
-function selectFile(path: string) {
-  if (!project.value) return
-  selectedFile.value = path
-  selectedContent.value = project.value.files[path] || ''
+const filteredGroups = computed(() => {
+  const needle = navSearch.value.trim().toLowerCase()
+  if (!needle) return navGroups.value
+  return navGroups.value
+    .map(group => ({ ...group, items: group.items.filter(item => item.label.toLowerCase().includes(needle) || (item.path || '').toLowerCase().includes(needle)) }))
+    .filter(group => group.items.length)
+})
+
+function selectItem(item: NavItem) {
+  selection.value = item
+  navOpen.value = false
 }
+function selectPath(path: string) {
+  for (const group of navGroups.value) {
+    const found = group.items.find(item => item.path === path)
+    if (found) { selection.value = found; return }
+  }
+  selection.value = { id: `src:${path}`, label: path, view: 'source', path }
+}
+function toggleGroup(id: string) { openGroups.value[id] = !openGroups.value[id] }
+function isGroupOpen(id: string): boolean { return navSearch.value ? true : (openGroups.value[id] ?? true) }
 
-// Publish popover
+watch(navGroups, groups => {
+  if (!selection.value || !groups.some(group => group.items.some(item => item.id === selection.value!.id))) {
+    selection.value = defaultSelection(groups)
+  }
+}, { immediate: true })
+
+// ── Publish ─────────────────────────────────────────────────
 const publishOpen = ref(false)
 type PublishStep = 'idle' | 'running' | 'ok' | 'fail'
 const publishValidate = ref<PublishStep>('idle')
@@ -111,15 +103,25 @@ const builtFileName = ref('')
 const submissionPluginId = ref('')
 const submissionVersion = ref('')
 
+async function runValidate() {
+  if (!project.value) return
+  notice.value = ''
+  try {
+    const r = await creatorApi.validate(project.value.id)
+    const packageErrors = r.package_check && !r.package_check.ok ? r.package_check.errors : []
+    if (r.ok && !packageErrors.length) { projectStage.value = 'validated'; notice.value = zh.value ? '预检通过' : 'Validation passed' }
+    else { error.value = (packageErrors.length ? packageErrors : (r.errors || [])).join('；') }
+  } catch (e) { error.value = String(e) }
+}
+
 async function runPublish() {
   if (!project.value) return
-  publishOpen.value = true
+  publishOpen.value = true; menuOpen.value = false
   publishValidate.value = 'running'; publishBuild.value = 'idle'; publishSubmit.value = 'idle'; publishErrors.value = []
   try {
     const r = await creatorApi.validate(project.value.id)
     const packageErrors = r.package_check && !r.package_check.ok
-      ? r.package_check.errors.map(item => `${locale.value === 'zh-CN' ? '安装前检查' : 'Pre-install check'}：${item}`)
-      : []
+      ? r.package_check.errors.map(item => `${zh.value ? '安装前检查' : 'Pre-install check'}：${item}`) : []
     if (r.ok && !packageErrors.length) { publishValidate.value = 'ok'; projectStage.value = 'validated' }
     else { publishValidate.value = 'fail'; publishErrors.value = packageErrors.length ? packageErrors : (r.errors || []); return }
   } catch (e) { publishValidate.value = 'fail'; publishErrors.value = [String(e)]; return }
@@ -131,8 +133,7 @@ async function runPublish() {
     const a = document.createElement('a')
     const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || project.value.id + '.dfplugin'
     builtFileName.value = filename
-    a.href = url; a.download = filename
-    a.click(); URL.revokeObjectURL(url)
+    a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url)
     publishBuild.value = 'ok'; projectStage.value = 'built'
   } catch (e) { publishBuild.value = 'fail'; publishErrors.value = [String(e)]; return }
   publishSubmit.value = 'running'
@@ -143,34 +144,32 @@ async function runPublish() {
       submissionPluginId.value = String(sub?.plugin_id || project.value.id)
       submissionVersion.value = String(sub?.release_tag || '1.0').replace(/^v/, '')
       publishSubmit.value = 'ok'; projectStage.value = 'submission'
-    }
-    else { publishSubmit.value = 'fail'; publishErrors.value = [r.error || ''] }
+    } else { publishSubmit.value = 'fail'; publishErrors.value = [r.error || ''] }
   } catch (e) { publishSubmit.value = 'fail'; publishErrors.value = [String(e)] }
 }
 
-// Project actions
-async function deleteFile(path: string) {
+// ── Project actions ─────────────────────────────────────────
+async function saveFileContent(path: string, content: string) {
   if (!project.value || projectAction.value) return
-  const msg = locale.value === 'zh-CN' ? `确定删除文件 ${path}？` : `Delete ${path}?`
-  if (!window.confirm(msg)) return
   projectAction.value = 'save'
   try {
-    const r = await creatorApi.update(project.value.id, {
-      expected_revision: project.value.revision,
-      remove: [path],
-    })
+    const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, files: { [path]: content } })
     project.value = r.project
-    if (selectedFile.value === path) { selectedFile.value = ''; selectedContent.value = '' }
+    if (path.startsWith('manuscript/')) { manuscriptDiff.value = {}; void loadCompile() }
+    notice.value = zh.value ? '已保存' : 'Saved'
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
 
-async function saveFile() {
-  if (!project.value || !selectedFile.value || projectAction.value) return
+async function deleteFile(path: string) {
+  if (!project.value || projectAction.value) return
+  if (!window.confirm(zh.value ? `确定删除文件 ${path}？` : `Delete ${path}?`)) return
   projectAction.value = 'save'
   try {
-    const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, files: { [selectedFile.value]: selectedContent.value } })
+    const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, remove: [path] })
     project.value = r.project
+    if (selection.value?.path === path) selection.value = defaultSelection(navGroups.value)
+    if (path.startsWith('manuscript/')) { manuscriptDiff.value = {}; void loadCompile() }
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -178,59 +177,30 @@ async function saveFile() {
 async function deleteProject() {
   if (!project.value || !window.confirm(copy.value.projectDeleteConfirm)) return
   projectAction.value = 'delete'
-  try {
-    await creatorApi.delete(project.value.id)
-    router.push({ name: 'creator' })
-  } catch (e) { error.value = String(e) }
+  try { await creatorApi.delete(project.value.id); router.push({ name: 'creator' }) }
+  catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
 
-async function saveManuscript(path: string, content: string) {
-  if (!project.value || projectAction.value) return
-  projectAction.value = 'save'
+async function installLocal() {
+  if (!project.value) return
+  menuOpen.value = false
   try {
-    const r = await creatorApi.update(project.value.id, {
-      expected_revision: project.value.revision,
-      files: { [path]: content },
-    })
-    project.value = r.project
-    manuscriptDiff.value = {}
-    void loadCompile()
+    const r = await creatorApi.install(project.value.id, project.value.revision)
+    notice.value = r.ok ? (zh.value ? '已安装到本机' : 'Installed locally') : (r.error || (zh.value ? '安装失败' : 'Install failed'))
   } catch (e) { error.value = String(e) }
-  finally { projectAction.value = '' }
-}
-
-async function deleteManuscript(path: string) {
-  if (!project.value || projectAction.value) return
-  projectAction.value = 'save'
-  try {
-    const r = await creatorApi.update(project.value.id, {
-      expected_revision: project.value.revision,
-      remove: [path],
-    })
-    project.value = r.project
-    manuscriptDiff.value = {}
-    void loadCompile()
-  } catch (e) { error.value = String(e) }
-  finally { projectAction.value = '' }
 }
 
 const manuscriptUndoTo = computed(() => project.value?.undo?.to_revision ?? null)
-
 async function undoManuscriptRun() {
   if (!project.value || projectAction.value) return
   const target = project.value.undo?.to_revision
   if (typeof target !== 'number') return
-  const message = locale.value === 'zh-CN'
-    ? `撤销本轮改动，回到 r${target}？`
-    : `Undo this run and go back to r${target}?`
-  if (!window.confirm(message)) return
+  if (!window.confirm(zh.value ? `撤销本轮改动，回到 r${target}？` : `Undo this run and go back to r${target}?`)) return
   projectAction.value = 'save'
   try {
     const r = await creatorApi.undo(project.value.id, project.value.revision, target)
-    project.value = r.project
-    manuscriptDiff.value = {}
-    void loadCompile()
+    project.value = r.project; manuscriptDiff.value = {}; void loadCompile()
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -251,8 +221,8 @@ async function reloadProject(changedPaths: string[] = []) {
       diffs[path] = { path, lines, ...summarize(lines) }
     }
     manuscriptDiff.value = diffs
-    const nextFile = changedPaths.find(p => r.project.files[p]) || (selectedFile.value && r.project.files[selectedFile.value] ? selectedFile.value : Object.keys(r.project.files).sort()[0] || '')
-    if (nextFile) { selectedFile.value = nextFile; selectedContent.value = r.project.files[nextFile] || '' }
+    const changed = changedPaths.find(path => r.project.files[path])
+    if (changed) selectPath(changed)
   } catch { /* keep state */ }
 }
 
@@ -262,12 +232,8 @@ async function load() {
   try {
     const r = await creatorApi.read(projectId.value)
     project.value = r.project
-    // A manuscript project is a writing workspace first. Open the prose view
-    // immediately so the first screen shows the work, with the agent beside it.
-    viewMode.value = Object.keys(r.project.files || {}).some(path => path.startsWith('manuscript/')) ? 'edit' : 'chat'
     void loadCompile()
-    const first = Object.keys(r.project.files).sort()[0] || ''
-    selectedFile.value = first; selectedContent.value = first ? r.project.files[first] : ''
+    selection.value = defaultSelection(buildNav(r.project.files || {}, detectProjectKind(r.project.files || {}), zh.value))
   } catch (e) { error.value = String(e) }
   finally { loading.value = false }
 }
@@ -277,289 +243,173 @@ watch(projectId, load)
 </script>
 
 <template>
-  <div class="studio-view">
-    <!-- Top bar -->
-    <header class="studio-header">
-      <button type="button" class="studio-back" @click="router.push({ name: 'creator' })">
-        ← {{ locale === 'zh-CN' ? '返回' : 'Back' }}
-      </button>
-      <span class="studio-project-name">{{ project?.name || '…' }}</span>
-      <div class="studio-stages">
-        <span v-for="(stage, i) in ['draft', 'validated', 'built', 'submission']" :key="stage"
-          :class="['studio-stage', { active: stage === projectStage, done: i < ['draft','validated','built','submission'].indexOf(projectStage) }]">
-          {{ stageLabels[stage as keyof typeof stageLabels] }}
-        </span>
+  <div class="wb-view">
+    <header class="wb-top">
+      <button type="button" class="wb-icon" :title="zh ? '返回' : 'Back'" @click="router.push({ name: 'creator' })">←</button>
+      <button type="button" class="wb-icon wb-narrow" :title="zh ? '目录' : 'Menu'" @click="navOpen = !navOpen">☰</button>
+      <div class="wb-name">
+        <strong>{{ project?.name || '…' }}</strong>
+        <span class="wb-kind">{{ kindLabel }}</span>
+        <span v-if="project" class="wb-rev">r{{ project.revision }}</span>
       </div>
-      <div class="studio-header-actions">
-        <div class="studio-mode-toggle" role="group">
-          <button type="button" :class="['studio-mode-btn', { active: viewMode === 'chat' }]" @click="viewMode = 'chat'">
-            {{ locale === 'zh-CN' ? '对话' : 'Chat' }}
-          </button>
-          <button type="button" :class="['studio-mode-btn', { active: viewMode === 'edit' }]" @click="viewMode = 'edit'">
-            {{ locale === 'zh-CN' ? '编辑' : 'Edit' }}
-          </button>
-        </div>
-        <button v-if="viewMode === 'edit' && !hasManuscript" type="button" :class="['studio-files-btn', { active: filesOpen }]" @click="filesOpen = !filesOpen">
-          {{ t('creatorStudioFilesToggle') }}
-        </button>
-        <div class="studio-publish-wrap">
-          <NButton type="primary" size="small" @click="publishOpen ? publishOpen = false : runPublish()">
-            {{ t('creatorPublishAction') }}
-          </NButton>
-          <div v-if="publishOpen" class="studio-publish-popover">
-            <strong>{{ t('creatorPublishAction') }}</strong>
-            <div class="studio-publish-steps">
-              <div class="studio-publish-step" :class="`is-${publishValidate}`">
-                <span class="step-icon">{{ publishValidate === 'ok' ? '✓' : publishValidate === 'fail' ? '✗' : publishValidate === 'running' ? '…' : '①' }}</span>
-                <span>{{ t('creatorPublishValidate') }}</span>
-                <span v-if="publishValidate === 'ok'" class="step-ok">{{ t('creatorPublishValidateOk') }}</span>
-                <span v-if="publishValidate === 'fail'" class="step-fail">{{ t('creatorPublishValidateFail') }}</span>
-              </div>
-              <div class="studio-publish-step" :class="`is-${publishBuild}`">
-                <span class="step-icon">{{ publishBuild === 'ok' ? '✓' : publishBuild === 'fail' ? '✗' : publishBuild === 'running' ? '…' : '②' }}</span>
-                <span>{{ t('creatorPublishBuild') }}</span>
-                <span v-if="publishBuild === 'ok'" class="step-ok">{{ t('creatorPublishBuildOk') }}</span>
-              </div>
-              <div class="studio-publish-step" :class="`is-${publishSubmit}`">
-                <span class="step-icon">{{ publishSubmit === 'ok' ? '✓' : publishSubmit === 'fail' ? '✗' : publishSubmit === 'running' ? '…' : '③' }}</span>
-                <span>{{ t('creatorPublishSubmission') }}</span>
-                <span v-if="publishSubmit === 'ok'" class="step-ok">{{ t('creatorPublishSubmissionOk') }}</span>
-              </div>
-            </div>
-            <!-- Submission wizard shown after build+receipt succeed -->
-            <div v-if="publishSubmit === 'ok'" class="studio-submission-wizard">
-              <SubmissionWizard
-                :plugin-id="submissionPluginId || project?.id || ''"
-                :version="submissionVersion || '1.0'"
-                :file-name="builtFileName || ''"
-              />
-            </div>
-            <div v-if="publishErrors.length" class="studio-publish-errors">
-              <p v-for="(e, i) in publishErrors" :key="i" class="error-text">{{ e }}</p>
-            </div>
-            <div class="studio-publish-footer">
-              <button v-if="publishValidate === 'fail' || publishBuild === 'fail' || publishSubmit === 'fail'" type="button" class="studio-retry-btn" @click="runPublish">
-                {{ locale === 'zh-CN' ? '重试' : 'Retry' }}
-              </button>
-              <NButton v-if="publishSubmit === 'ok'" size="small" secondary @click="publishOpen = false">{{ t('creatorPublishDone') }}</NButton>
-            </div>
+      <div class="wb-stages">
+        <span v-for="(stage, i) in STAGES" :key="stage" :class="['wb-stage', { active: stage === projectStage, done: i < STAGES.indexOf(projectStage) }]">{{ stageLabels[stage] }}</span>
+      </div>
+      <span class="wb-spacer"></span>
+      <button type="button" class="wb-btn" @click="runValidate">{{ t('creatorPublishValidate') }}</button>
+      <div class="wb-publish-wrap">
+        <NButton type="primary" size="small" @click="publishOpen ? publishOpen = false : runPublish()">{{ t('creatorPublishAction') }}</NButton>
+        <div v-if="publishOpen" class="wb-pop">
+          <strong>{{ t('creatorPublishAction') }}</strong>
+          <div class="wb-steps">
+            <div class="wb-step" :class="`is-${publishValidate}`"><i>{{ publishValidate === 'ok' ? '✓' : publishValidate === 'fail' ? '✗' : publishValidate === 'running' ? '…' : '①' }}</i>{{ t('creatorPublishValidate') }}</div>
+            <div class="wb-step" :class="`is-${publishBuild}`"><i>{{ publishBuild === 'ok' ? '✓' : publishBuild === 'fail' ? '✗' : publishBuild === 'running' ? '…' : '②' }}</i>{{ t('creatorPublishBuild') }}</div>
+            <div class="wb-step" :class="`is-${publishSubmit}`"><i>{{ publishSubmit === 'ok' ? '✓' : publishSubmit === 'fail' ? '✗' : publishSubmit === 'running' ? '…' : '③' }}</i>{{ t('creatorPublishSubmission') }}</div>
+          </div>
+          <SubmissionWizard v-if="publishSubmit === 'ok'" :plugin-id="submissionPluginId || project?.id || ''" :version="submissionVersion || '1.0'" :file-name="builtFileName || ''" />
+          <div v-if="publishErrors.length" class="wb-errors"><p v-for="(e, i) in publishErrors" :key="i" class="error-text">{{ e }}</p></div>
+          <div class="wb-pop-foot">
+            <button v-if="publishValidate === 'fail' || publishBuild === 'fail' || publishSubmit === 'fail'" type="button" class="wb-btn" @click="runPublish">{{ zh ? '重试' : 'Retry' }}</button>
+            <NButton v-if="publishSubmit === 'ok'" size="small" secondary @click="publishOpen = false">{{ t('creatorPublishDone') }}</NButton>
           </div>
         </div>
-        <button type="button" class="studio-delete-btn" :disabled="projectAction === 'delete'" @click="deleteProject">
-          {{ copy.projectDelete }}
-        </button>
       </div>
+      <div class="wb-menu-wrap">
+        <button type="button" class="wb-icon" :title="zh ? '更多' : 'More'" @click="menuOpen = !menuOpen; publishOpen = false">⋯</button>
+        <div v-if="menuOpen" class="wb-menu">
+          <button type="button" @click="installLocal">{{ zh ? '安装到本机' : 'Install locally' }}</button>
+          <button type="button" class="danger" :disabled="projectAction === 'delete'" @click="menuOpen = false; deleteProject()">{{ copy.projectDelete }}</button>
+        </div>
+      </div>
+      <button type="button" class="wb-icon wb-narrow" :title="zh ? 'AI 助手' : 'AI'" @click="aiCollapsed = !aiCollapsed">✦</button>
     </header>
 
-    <div v-if="run.active" class="studio-progress" role="status" aria-live="polite">
-      <span class="studio-progress-label">{{ run.label }}</span>
-      <div class="studio-progress-track">
-        <div class="studio-progress-fill" :class="{ paused: run.paused }" :style="{ width: `${run.percent}%` }" />
-      </div>
-      <span v-if="run.meta" class="studio-progress-meta">{{ run.meta }}</span>
+    <div v-if="run.active" class="wb-progress" role="status" aria-live="polite">
+      <span class="wb-progress-label">{{ run.label }}</span>
+      <div class="wb-progress-track"><div class="wb-progress-fill" :class="{ paused: run.paused }" :style="{ width: `${run.percent}%` }"></div></div>
+      <span v-if="run.meta" class="wb-progress-meta">{{ run.meta }}</span>
     </div>
+    <p v-if="error" class="error-text wb-error">{{ error }}</p>
+    <p v-else-if="notice" class="wb-notice" role="status">{{ notice }}</p>
+    <div v-if="loading" class="wb-loading muted">{{ t('modulesLoading') }}</div>
 
-    <p v-if="error" class="error-text studio-error">{{ error }}</p>
-
-    <div v-if="loading" class="studio-loading muted">{{ t('modulesLoading') }}</div>
-
-    <!-- Main area -->
-    <div v-else-if="project" :class="['studio-body', `mode-${viewMode}`, { 'assistant-max': assistantExpanded }]">
-      <!-- AI chat -->
-      <div class="studio-chat">
-        <CreatorAssistantPanel
-          :project-id="project.id"
-          :project-name="project.name"
-          :project-revision="project.revision"
-          :project-kind="projectKind"
-          :show-project-actions="false"
-          :expanded="assistantExpanded"
-          :wide="viewMode === 'edit' && filesOpen"
-          @close="router.push({ name: 'creator' })"
-          @toggle-expanded="assistantExpanded = !assistantExpanded"
-          @files-changed="reloadProject"
-          @task="agentTask = $event"
-        />
-      </div>
-
-      <!-- Content overview (chat mode) -->
-      <aside v-if="viewMode === 'chat' && contentOverview" class="studio-overview">
-        <h3 class="studio-overview-title">{{ locale === 'zh-CN' ? '内容总览' : 'Overview' }}</h3>
-        <div class="studio-overview-stats">
-          <div v-for="stat in contentOverview.stats" :key="stat.label" class="studio-overview-stat">
-            <span class="studio-stat-label">{{ stat.label }}</span>
-            <span class="studio-stat-value">{{ stat.value }}</span>
-          </div>
+    <div v-else-if="project" class="wb-body" :class="{ 'nav-open': navOpen, 'ai-collapsed': aiCollapsed }">
+      <div v-if="navOpen" class="wb-backdrop" @click="navOpen = false"></div>
+      <aside class="wb-nav" :aria-label="zh ? '目录' : 'Navigation'">
+        <div class="wb-nav-head"><strong>{{ zh ? '目录' : 'Contents' }}</strong></div>
+        <input v-model="navSearch" class="wb-search" type="search" :placeholder="zh ? '搜索稿件或文件…' : 'Search…'" :aria-label="zh ? '搜索目录' : 'Search navigation'">
+        <div class="wb-tree">
+          <button type="button" :class="['wb-row', { active: selection?.view === 'overview' }]" @click="selectItem({ id: 'overview', label: zh ? '总览' : 'Overview', view: 'overview' })">▦ {{ zh ? '总览' : 'Overview' }}</button>
+          <template v-for="group in filteredGroups" :key="group.id">
+            <button type="button" class="wb-group" :aria-expanded="isGroupOpen(group.id)" @click="toggleGroup(group.id)"><span class="wb-chev" :class="{ closed: !isGroupOpen(group.id) }">⌄</span>{{ group.label }}<span class="wb-count">{{ group.items.length }}</span></button>
+            <template v-if="isGroupOpen(group.id)">
+              <button v-for="item in group.items" :key="item.id" type="button" :class="['wb-row', { active: selection?.id === item.id }]" @click="selectItem(item)">{{ item.label }}</button>
+            </template>
+          </template>
         </div>
-        <ul v-if="contentOverview.hints.length" class="studio-overview-hints">
-          <li v-for="hint in contentOverview.hints" :key="hint" class="studio-overview-hint">
-            <span class="studio-hint-icon">💡</span>{{ hint }}
-          </li>
-        </ul>
       </aside>
 
-      <!-- Manuscript workspace (edit mode) -->
-      <ManuscriptWorkspace
-        v-if="viewMode === 'edit' && hasManuscript"
-        :files="project.files"
-        :revision="project.revision"
-        :busy="projectAction === 'save'"
-        :diffs="manuscriptDiff"
-        :references="manuscriptReferences"
-        :undo-to="manuscriptUndoTo"
-        @save="saveManuscript"
-        @delete="deleteManuscript"
-        @undo="undoManuscriptRun"
-        @dismiss-diff="manuscriptDiff = {}"
-      />
+      <main class="wb-center">
+        <ManuscriptWorkspace
+          v-if="selection?.view === 'manuscript' && hasManuscript"
+          :files="project.files" :revision="project.revision" :busy="projectAction === 'save'"
+          :diffs="manuscriptDiff" :references="manuscriptReferences" :undo-to="manuscriptUndoTo"
+          hide-tree :active-path="selection.path"
+          @save="saveFileContent" @delete="deleteFile" @undo="undoManuscriptRun" @dismiss-diff="manuscriptDiff = {}"
+          @update:active-path="selectPath"
+        />
+        <CenterViews
+          v-else
+          :files="project.files" :kind="projectKind" :zh="zh" :view="selection?.view || 'overview'"
+          :path="selection?.path" :revision="project.revision" :busy="projectAction === 'save'"
+          :structure="adventureStructure"
+          @save="saveFileContent" @remove="deleteFile" @select="selectPath"
+        />
+      </main>
 
-      <!-- Files panel (edit mode only) -->
-      <div v-if="viewMode === 'edit' && !hasManuscript && filesOpen" class="studio-files">
-        <div class="studio-files-header">
-          <strong>{{ t('creatorFilesPanelTitle') }}</strong>
-          <span class="muted">r{{ project.revision }}</span>
-          <button type="button" class="studio-adv-toggle" @click="advancedEdit = !advancedEdit">
-            {{ advancedEdit ? t('creatorInspectorReadonly') : t('creatorInspectorAdvanced') }}
-          </button>
-        </div>
-        <div class="studio-file-tabs" role="tablist">
-          <button v-for="g in ['manuscript', 'overview', 'content', 'rules', 'docs', 'all'] as const" :key="g"
-            type="button" role="tab" :aria-selected="editorGroup === g" :class="{ active: editorGroup === g }"
-            @click="editorGroup = g">{{ t(EDITOR_GROUP_KEYS[g]) }}</button>
-        </div>
-        <NInput v-model:value="fileSearch" size="small" clearable :placeholder="t('creatorFileSearchPlaceholder')" />
-        <div class="studio-file-list">
-          <div v-for="path in filteredFiles" :key="path" class="studio-file-row" :class="{ active: path === selectedFile }" @click="selectFile(path)">
-            <span class="studio-file-row-name">{{ path }}</span>
-            <button type="button" class="studio-file-delete" :title="locale === 'zh-CN' ? '删除文件' : 'Delete file'" @click.stop="deleteFile(path)">×</button>
-          </div>
-          <p v-if="!filteredFiles.length" class="muted">{{ fileSearch ? t('creatorFileSearchEmpty') : t('creatorEditorGroupEmpty') }}</p>
-        </div>
-        <div class="studio-file-content">
-          <div class="studio-file-name"><code>{{ selectedFile || '—' }}</code></div>
-          <textarea v-model="selectedContent" class="studio-textarea" spellcheck="false" :readonly="!advancedEdit" :placeholder="copy.projectFilePlaceholder" />
-          <div v-if="advancedEdit" class="studio-file-save">
-            <NButton size="small" :loading="projectAction === 'save'" :disabled="!selectedFile" @click="saveFile">{{ copy.projectSave }}</NButton>
-            <span class="muted">{{ t('creatorInspectorAdvancedHint') }}</span>
-          </div>
-        </div>
-      </div>
+      <aside v-if="!aiCollapsed" class="wb-ai" :aria-label="zh ? 'AI 助手' : 'AI assistant'">
+        <CreatorAssistantPanel
+          :project-id="project.id" :project-name="project.name" :project-revision="project.revision"
+          :project-kind="projectKind" :show-project-actions="false" :expanded="false" :wide="false"
+          :initial-prompt="initialPrompt"
+          @close="aiCollapsed = true" @toggle-expanded="aiCollapsed = false"
+          @files-changed="reloadProject" @task="agentTask = $event"
+        />
+      </aside>
+      <button v-else type="button" class="wb-ai-edge" :aria-label="zh ? '展开 AI 助手' : 'Expand AI'" @click="aiCollapsed = false">
+        <span class="wb-edge-icon">✦</span><span class="wb-edge-label">{{ zh ? 'AI 助手' : 'AI' }}</span>
+      </button>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* Full-page studio */
-.studio-view { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--df-canvas); }
-
-/* Header */
-.studio-header { display: flex; align-items: center; gap: .6rem; padding: .6rem 1rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); flex: 0 0 auto; flex-wrap: wrap; }
-.studio-back { padding: .25rem .6rem; border: 0; background: transparent; color: var(--df-text-muted); font: .84rem/1 inherit; cursor: pointer; white-space: nowrap; }
-.studio-back:hover { color: var(--df-text); }
-.studio-project-name { font-size: .95rem; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
-.studio-stages { display: flex; align-items: center; gap: .3rem; flex: 1; }
-.studio-stage { padding: .18rem .5rem; border-radius: 999px; font-size: .72rem; color: var(--df-text-muted); background: var(--df-surface-2); }
-.studio-stage.active { color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 20%, var(--df-surface-2)); }
-.studio-stage.done { color: var(--df-success-strong, var(--df-interactive-strong)); }
-.studio-header-actions { display: flex; align-items: center; gap: .5rem; }
-/* Mode toggle */
-.studio-mode-toggle { display: flex; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); overflow: hidden; }
-.studio-mode-btn { padding: .25rem .65rem; border: 0; background: transparent; color: var(--df-text-muted); font: .82rem/1 inherit; cursor: pointer; transition: background .12s, color .12s; }
-.studio-mode-btn:hover { color: var(--df-text); background: var(--df-surface-2); }
-.studio-mode-btn.active { background: color-mix(in srgb, var(--df-interactive) 16%, var(--df-surface-2)); color: var(--df-text); font-weight: 700; }
-.studio-files-btn { padding: .25rem .6rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: transparent; color: var(--df-text-muted); font: .82rem/1 inherit; cursor: pointer; }
-.studio-files-btn:hover, .studio-files-btn.active { border-color: var(--df-interactive); color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-2)); }
-.studio-delete-btn { padding: .25rem .6rem; border: 1px solid color-mix(in srgb, var(--df-danger, #e57373) 40%, var(--df-border-soft)); border-radius: var(--df-radius-md); background: transparent; color: var(--df-danger-strong, #c94b55); font: .82rem/1 inherit; cursor: pointer; }
-.studio-delete-btn:hover { background: color-mix(in srgb, var(--df-danger, #e57373) 10%, transparent); }
-.studio-delete-btn:disabled { opacity: .5; cursor: not-allowed; }
-
-/* Publish popover */
-.studio-publish-wrap { position: relative; }
-.studio-publish-popover { position: absolute; top: calc(100% + 8px); right: 0; z-index: 200; width: min(480px, calc(100vw - 2rem)); max-height: 80vh; overflow-y: auto; padding: .9rem; border: 1px solid color-mix(in srgb, var(--df-interactive) 40%, var(--df-border-soft)); border-radius: var(--df-radius-lg); background: var(--df-surface-1); box-shadow: 0 8px 32px rgba(0,0,0,.2); }
-.studio-submission-wizard { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--df-border-soft); }
-.studio-publish-popover strong { display: block; font-size: .9rem; margin-bottom: .65rem; }
-.studio-publish-steps { display: grid; gap: .5rem; }
-.studio-publish-step { display: flex; align-items: center; gap: .5rem; font-size: .84rem; }
-.step-icon { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--df-surface-2); font-size: .78rem; font-weight: 700; flex: 0 0 auto; }
-.is-ok .step-icon { background: color-mix(in srgb, var(--df-success, #4caf50) 20%, var(--df-surface-2)); color: var(--df-success, #4caf50); }
-.is-fail .step-icon { background: color-mix(in srgb, var(--df-danger) 20%, var(--df-surface-2)); color: var(--df-danger-strong); }
-.is-running .step-icon { background: color-mix(in srgb, var(--df-interactive) 20%, var(--df-surface-2)); color: var(--df-interactive-strong); animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.step-ok { margin-left: auto; color: var(--df-success, #4caf50); font-size: .76rem; font-weight: 700; }
-.step-fail { margin-left: auto; color: var(--df-danger-strong); font-size: .76rem; font-weight: 700; }
-.studio-publish-errors { margin-top: .5rem; padding: .5rem; border-radius: var(--df-radius-sm); background: color-mix(in srgb, var(--df-danger) 8%, var(--df-surface-2)); }
-.studio-publish-errors p { margin: 0; font-size: .78rem; }
-.studio-publish-footer { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
-.studio-retry-btn { padding: .25rem .6rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: transparent; color: var(--df-text-muted); font: .82rem/1 inherit; cursor: pointer; }
-
-/* Body */
-.studio-loading { padding: 2rem; }
-.studio-error { padding: .5rem 1rem; }
-/* Run progress rail */
-.studio-progress { display: flex; align-items: center; gap: .6rem; padding: .3rem 1rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); font-size: .76rem; color: var(--df-text-muted); }
-.studio-progress-label { font-weight: 600; color: var(--df-text); white-space: nowrap; }
-.studio-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--df-surface-2); overflow: hidden; }
-.studio-progress-fill { height: 100%; border-radius: 999px; background: var(--df-interactive); transition: width .3s ease; }
-.studio-progress-fill.paused { background: color-mix(in srgb, var(--df-warning, #e0a34a) 80%, var(--df-interactive)); }
-.studio-progress-meta { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.studio-body { flex: 1; min-height: 0; display: grid; overflow: hidden; }
-.studio-body.mode-chat { grid-template-columns: 1fr 260px; }
-.studio-body.mode-edit { grid-template-columns: 1fr; }
-.studio-body.mode-edit:has(.studio-files) { grid-template-columns: 1fr 320px; }
-/* Manuscript mode: prose workspace on the left, assistant rail on the right. */
-.studio-body.mode-edit:has(.ms-workspace) { grid-template-columns: minmax(0, 1fr) minmax(300px, 38%); }
-.studio-body.mode-edit:has(.ms-workspace) .ms-workspace { order: -1; min-height: 0; }
-/* 最大化对话：收起总览/文件栏，对话占满整行 */
-.studio-body.assistant-max { grid-template-columns: 1fr !important; }
-.studio-body.assistant-max .studio-overview,
-.studio-body.assistant-max .studio-files { display: none; }
-
-/* Chat — full height; the assistant panel manages its own scrolling */
-.studio-chat { min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-
-/* Content overview */
-.studio-overview { display: flex; flex-direction: column; gap: .75rem; padding: 1rem; border-left: 1px solid var(--df-border-soft); background: var(--df-surface-1); overflow-y: auto; min-height: 0; }
-.studio-overview-title { margin: 0; font-size: .82rem; font-weight: 700; color: var(--df-text-muted); letter-spacing: .04em; text-transform: uppercase; }
-.studio-overview-stats { display: grid; gap: .5rem; }
-.studio-overview-stat { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .4rem .6rem; border-radius: var(--df-radius-md); background: var(--df-surface-2); }
-.studio-stat-label { font-size: .82rem; color: var(--df-text-muted); }
-.studio-stat-value { font-size: 1.1rem; font-weight: 700; color: var(--df-text); font-variant-numeric: tabular-nums; }
-.studio-stat-value:is(:only-child) { margin-left: auto; }
-.studio-overview-hints { margin: 0; padding: 0; list-style: none; display: grid; gap: .4rem; }
-.studio-overview-hint { display: flex; align-items: flex-start; gap: .4rem; font-size: .8rem; color: var(--df-text-muted); line-height: 1.45; padding: .35rem .5rem; border-radius: var(--df-radius-sm); background: color-mix(in srgb, var(--df-interactive) 6%, var(--df-surface-2)); }
-.studio-hint-icon { flex: 0 0 auto; }
-
-/* Files panel */
-.studio-files { display: flex; flex-direction: column; gap: .5rem; padding: .75rem; border-left: 1px solid var(--df-border-soft); background: var(--df-surface-1); overflow-y: auto; min-height: 0; }
-.studio-files-header { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding-bottom: .4rem; border-bottom: 1px solid var(--df-border-soft); }
-.studio-files-header strong { font-size: .85rem; }
-.studio-files-header .muted { font-size: .74rem; flex: 1; }
-.studio-adv-toggle { padding: .15rem .5rem; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-interactive-strong); font-size: .72rem; font-weight: 700; cursor: pointer; }
-.studio-file-tabs { display: flex; flex-wrap: wrap; gap: .3rem; }
-.studio-file-tabs button { padding: .25rem .6rem; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text-muted); font-size: .76rem; font-weight: 600; cursor: pointer; }
-.studio-file-tabs button.active { color: var(--df-text); border-color: var(--df-interactive); background: color-mix(in srgb, var(--df-interactive) 12%, var(--df-surface-2)); }
-.studio-file-list { display: grid; gap: .15rem; max-height: 180px; overflow-y: auto; }
-.studio-file-row { display: flex; align-items: center; gap: .2rem; border-radius: var(--df-radius-sm); cursor: pointer; }
-.studio-file-row:hover, .studio-file-row.active { background: var(--df-surface-2); }
-.studio-file-row-name { flex: 1; min-width: 0; overflow: hidden; padding: .3rem .45rem; font: .78rem/1.4 inherit; color: var(--df-text-muted); text-overflow: ellipsis; white-space: nowrap; }
-.studio-file-row.active .studio-file-row-name, .studio-file-row:hover .studio-file-row-name { color: var(--df-text); }
-.studio-file-delete { display: none; align-items: center; justify-content: center; width: 20px; height: 20px; flex: 0 0 auto; border: 0; background: transparent; color: var(--df-text-muted); font-size: .88rem; cursor: pointer; border-radius: var(--df-radius-sm); margin-right: .2rem; }
-.studio-file-row:hover .studio-file-delete { display: inline-flex; }
-.studio-file-delete:hover { color: var(--df-danger-strong); background: color-mix(in srgb, var(--df-danger) 12%, transparent); }
-.studio-file-content { display: flex; flex-direction: column; gap: .35rem; flex: 1; }
-.studio-file-name { padding: .25rem .45rem; border-radius: var(--df-radius-sm); background: var(--df-surface-2); }
-.studio-file-name code { font-size: .73rem; color: var(--df-text-muted); }
-.studio-textarea { flex: 1; min-height: 140px; width: 100%; box-sizing: border-box; resize: vertical; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); padding: .55rem; color: var(--df-text); background: var(--df-surface-2); font: .78rem/1.5 ui-monospace, Consolas, monospace; }
-.studio-textarea[readonly] { opacity: .7; cursor: default; }
-.studio-file-save { display: flex; align-items: center; gap: .5rem; }
-
-/* Responsive */
-@media (max-width: 800px) {
-  .studio-body.mode-chat { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
-  .studio-overview { border-left: 0; border-top: 1px solid var(--df-border-soft); max-height: 40vh; }
-  .studio-body.mode-edit:has(.studio-files) { grid-template-columns: 1fr; }
-  .studio-body.mode-edit:has(.ms-workspace) { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
-  .studio-body.mode-edit:has(.ms-workspace) .ms-workspace { order: 0; max-height: 62vh; }
-  .studio-files { border-left: 0; border-top: 1px solid var(--df-border-soft); max-height: 50vh; }
+.wb-view { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: var(--df-canvas); }
+.wb-top { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
+.wb-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--df-text-muted); font-size: 15px; cursor: pointer; flex: none; }
+.wb-icon:hover { color: var(--df-text); background: var(--df-surface-2); }
+.wb-narrow { display: none; }
+.wb-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.wb-name strong { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.wb-kind { font-size: 11px; color: var(--df-interactive-strong); background: color-mix(in srgb, var(--df-interactive) 12%, transparent); border: 1px solid color-mix(in srgb, var(--df-interactive) 40%, var(--df-border-soft)); padding: 1px 7px; border-radius: 999px; flex: none; }
+.wb-rev { font-size: 11px; color: var(--df-text-muted); flex: none; }
+.wb-stages { display: flex; align-items: center; gap: 6px; margin-left: 6px; }
+.wb-stage { font-size: 11px; color: var(--df-text-muted); white-space: nowrap; }
+.wb-stage.done { color: var(--df-success-strong, var(--df-interactive-strong)); }
+.wb-stage.active { color: var(--df-interactive-strong); font-weight: 700; }
+.wb-spacer { flex: 1; }
+.wb-btn { padding: 5px 12px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: transparent; color: var(--df-text-secondary); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
+.wb-btn:hover { color: var(--df-text); border-color: var(--df-interactive); }
+.wb-publish-wrap, .wb-menu-wrap { position: relative; }
+.wb-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 200; width: min(400px, calc(100vw - 2rem)); padding: 12px; border: 1px solid color-mix(in srgb, var(--df-interactive) 40%, var(--df-border-soft)); border-radius: 12px; background: var(--df-surface-1); box-shadow: 0 8px 32px rgba(0,0,0,.2); display: grid; gap: 8px; }
+.wb-pop strong { font-size: 13px; }
+.wb-steps { display: grid; gap: 6px; }
+.wb-step { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--df-text-secondary); }
+.wb-step i { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 50%; background: var(--df-surface-2); font-style: normal; font-size: 11px; flex: none; }
+.wb-step.is-ok i { background: var(--df-success, #4caf50); color: #fff; }
+.wb-step.is-fail i { background: var(--df-danger); color: #fff; }
+.wb-step.is-running i { background: var(--df-interactive); color: #fff; }
+.wb-errors p { margin: 0; font-size: 12px; }
+.wb-pop-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.wb-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 200; width: 180px; padding: 6px; border: 1px solid var(--df-border-soft); border-radius: 10px; background: var(--df-surface-1); box-shadow: 0 8px 32px rgba(0,0,0,.2); display: grid; gap: 2px; }
+.wb-menu button { padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--df-text-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.wb-menu button:hover { background: var(--df-surface-2); color: var(--df-text); }
+.wb-menu button.danger { color: var(--df-danger-strong); }
+.wb-progress { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); font-size: 12px; color: var(--df-text-muted); }
+.wb-progress-label { font-weight: 600; color: var(--df-text); white-space: nowrap; }
+.wb-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--df-surface-2); overflow: hidden; }
+.wb-progress-fill { height: 100%; background: var(--df-interactive); transition: width .3s ease; }
+.wb-progress-fill.paused { background: var(--df-warning, #e0a34a); }
+.wb-error { padding: 6px 12px; margin: 0; }
+.wb-notice { padding: 6px 12px; margin: 0; font-size: 12px; color: var(--df-success-strong, var(--df-interactive-strong)); }
+.wb-loading { padding: 2rem; }
+.wb-body { flex: 1; min-height: 0; display: flex; position: relative; }
+.wb-nav { flex: none; width: 232px; display: flex; flex-direction: column; border-right: 1px solid var(--df-border-soft); background: var(--df-surface-1); min-height: 0; }
+.wb-nav-head { padding: 10px 12px 6px; }
+.wb-nav-head strong { font-size: 12px; font-weight: 600; color: var(--df-text-muted); }
+.wb-search { margin: 0 10px 8px; height: 32px; padding: 0 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); color: var(--df-text); font: inherit; font-size: 12px; width: calc(100% - 20px); box-sizing: border-box; }
+.wb-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; }
+.wb-row { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--df-text-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-row:hover { background: var(--df-surface-2); color: var(--df-text); }
+.wb-row.active { background: color-mix(in srgb, var(--df-interactive) 12%, transparent); color: var(--df-interactive-strong); }
+.wb-group { display: flex; align-items: center; gap: 5px; width: 100%; padding: 8px 8px 3px; border: 0; background: none; color: var(--df-text-muted); font: inherit; font-size: 11px; letter-spacing: .04em; cursor: pointer; text-align: left; }
+.wb-chev { transition: transform .12s; display: inline-block; }
+.wb-chev.closed { transform: rotate(-90deg); }
+.wb-count { margin-left: auto; font-size: 11px; color: var(--df-text-muted); }
+.wb-center { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--df-canvas); }
+.wb-ai { flex: none; width: 340px; display: flex; flex-direction: column; border-left: 1px solid var(--df-border-soft); background: var(--df-surface-1); min-height: 0; }
+.wb-ai-edge { flex: none; width: 44px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; border: 0; border-left: 1px solid var(--df-border-soft); background: var(--df-surface-1); color: var(--df-text-muted); cursor: pointer; }
+.wb-ai-edge:hover { color: var(--df-interactive-strong); }
+.wb-edge-label { writing-mode: vertical-rl; font-size: 11px; letter-spacing: .1em; }
+.wb-backdrop { display: none; }
+@media (max-width: 900px) {
+  .wb-stages { display: none; }
+  .wb-narrow { display: inline-grid; }
+  .wb-nav { position: absolute; left: 0; top: 0; bottom: 0; z-index: 30; width: min(280px, 84%); transform: translateX(-105%); transition: transform .15s; box-shadow: 8px 0 24px rgba(0,0,0,.3); }
+  .wb-body.nav-open .wb-nav { transform: none; }
+  .wb-ai { position: absolute; right: 0; top: 0; bottom: 0; z-index: 30; width: min(340px, 92%); box-shadow: -8px 0 24px rgba(0,0,0,.3); }
+  .wb-body.ai-collapsed .wb-ai { display: none; }
+  .wb-ai-edge { display: none; }
+  .wb-backdrop { display: block; position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,.4); }
 }
 </style>

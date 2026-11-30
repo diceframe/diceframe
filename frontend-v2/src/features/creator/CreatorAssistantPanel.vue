@@ -269,10 +269,27 @@ const historyOpen = ref(false)
 const renamingId = ref('')
 const renameDraft = ref('')
 const conversationBusy = computed(() => streaming.value || actionBusy.value)
+const conversationScope = ref<'project' | 'all'>('project')
+const CONV_PROJECT_KEY = 'diceframe_creator_conv_projects'
+function readConvProjects(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(CONV_PROJECT_KEY) || '{}') as Record<string, string> } catch { return {} }
+}
+const convProjects = ref<Record<string, string>>(readConvProjects())
+function tagActiveConversation() {
+  if (!props.projectId || !messages.value.length) return
+  const id = activeConversationId.value
+  if (convProjects.value[id] === props.projectId) return
+  convProjects.value = { ...convProjects.value, [id]: props.projectId }
+  try { localStorage.setItem(CONV_PROJECT_KEY, JSON.stringify(convProjects.value)) } catch { /* optional */ }
+}
+watch([activeConversationId, () => messages.value.length, () => props.projectId], tagActiveConversation, { immediate: true })
 const conversationList = computed(() => {
-  const list = [...conversations.value]
+  let list = [...conversations.value]
   if (messages.value.length && !list.some(item => item.id === activeConversationId.value)) {
     list.unshift({ id: activeConversationId.value, title: '', createdAt: Date.now(), updatedAt: Date.now(), sessionId: null, messages: [] })
+  }
+  if (props.projectId && conversationScope.value === 'project') {
+    list = list.filter(item => item.id === activeConversationId.value || convProjects.value[item.id] === props.projectId)
   }
   return list
 })
@@ -291,6 +308,10 @@ async function openConversation(id: string) {
   if (await conversationsApi.open(id)) historyOpen.value = !props.expanded ? false : historyOpen.value
 }
 async function deleteConversation(id: string) {
+  const item = conversations.value.find(entry => entry.id === id)
+  const label = item?.title || conversationCopy.value.untitled
+  const message = locale.value === 'zh-CN' ? `删除会话「${label}」？` : `Delete conversation "${label}"?`
+  if (!window.confirm(message)) return
   await conversationsApi.remove(id)
 }
 function startRename(id: string, title: string) {
@@ -379,7 +400,7 @@ function scrollTasksToBottom() {
   })
 }
 
-watch(messages, scrollToBottom, { deep: true })
+watch(() => messages.value.map(message => message.content.length).join(','), scrollToBottom)
 watch([pendingApproval, status, streaming], scrollTasksToBottom)
 watch(() => props.expanded, () => { scrollToBottom(); scrollTasksToBottom() })
 watch(workspaceCollapsed, value => { if (!value) scrollTasksToBottom() })
@@ -727,9 +748,13 @@ function toggleTaskWorkspace() {
 
     <div class="assistant-body" :class="{ 'assistant-body-history': historyOpen }">
     <aside v-if="historyOpen" class="assistant-history" data-testid="assistant-history" :aria-label="conversationCopy.history">
-      <button type="button" class="assistant-history-new" :disabled="conversationBusy || !messages.length" @click="newConversation">
+      <button type="button" class="assistant-history-new" :disabled="conversationBusy" @click="newConversation">
         <NIcon :component="AddOutline" /> {{ conversationCopy.newConversation }}
       </button>
+      <div v-if="props.projectId" class="assistant-history-scopes" role="group" :aria-label="conversationCopy.history">
+        <button type="button" :class="['assistant-history-scope', { active: conversationScope === 'project' }]" :aria-pressed="conversationScope === 'project'" @click="conversationScope = 'project'">{{ locale === 'zh-CN' ? '当前工程' : 'This project' }}</button>
+        <button type="button" :class="['assistant-history-scope', { active: conversationScope === 'all' }]" :aria-pressed="conversationScope === 'all'" @click="conversationScope = 'all'">{{ locale === 'zh-CN' ? '全部' : 'All' }}</button>
+      </div>
       <p v-if="!conversationList.length" class="assistant-history-empty">{{ conversationCopy.empty }}</p>
       <ul>
         <li
@@ -1129,6 +1154,9 @@ function toggleTaskWorkspace() {
   cursor: pointer;
 }
 .assistant-history-new:disabled { opacity: 0.5; cursor: not-allowed; }
+.assistant-history-scopes { display: flex; gap: 6px; margin: 0 0 4px; }
+.assistant-history-scope { padding: 3px 10px; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text-muted); font: inherit; font-size: 11px; cursor: pointer; }
+.assistant-history-scope.active { color: var(--df-interactive-strong); border-color: var(--df-interactive); background: color-mix(in srgb, var(--df-interactive) 12%, transparent); }
 .assistant-history-empty { margin: 8px 4px; color: var(--df-text-muted); font-size: 12px; }
 
 .assistant-history-item {
@@ -1182,7 +1210,7 @@ function toggleTaskWorkspace() {
   color: var(--df-text-muted);
   background: none;
   cursor: pointer;
-  opacity: 0;
+  opacity: 0.55;
   transition: opacity 0.15s ease, color 0.15s ease;
 }
 .assistant-history-item:hover .assistant-history-tool,

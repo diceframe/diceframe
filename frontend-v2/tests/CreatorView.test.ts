@@ -72,7 +72,7 @@ describe('CreatorView', () => {
     expect(wrapper.get('[data-testid="creator-myworks"]').text()).toContain('稿件')
     // 切换类型 chip 后再创建，source.kind 必须跟着变。
     const chips = wrapper.findAll('.creator-hero-kind-chip')
-    await chips[2]!.trigger('click')
+    await chips.find(chip => chip.text().includes('规则系统'))!.trigger('click')
     await wrapper.get('textarea.creator-hero-input').setValue('我的规则')
     await wrapper.get('form.creator-hero-form').trigger('submit')
     await flushPromises()

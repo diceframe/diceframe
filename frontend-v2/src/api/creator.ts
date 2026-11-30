@@ -24,6 +24,16 @@ export type CreatorProjectsResponse = {
 
 export type CreatorManuscriptReference = { path: string; kind: string; id: string }
 
+export type CreatorStructureScene = {
+  id: string; name: string; type: string; optional?: boolean
+  transitions?: { to: string; choice_id?: string; choice_label?: string }[]
+}
+export type CreatorStructureChapter = { id: string; name: string; scenes: CreatorStructureScene[] }
+export type CreatorAdventureStructure = {
+  path: string; directory: string; title: string
+  start_node_ids?: string[]; chapters: CreatorStructureChapter[]
+}
+
 export const creatorApi = {
   list: () => api<CreatorProjectsResponse>('/creator/projects'),
   create: (name: string, source?: Record<string, string>) => api<{ ok: boolean; project: CreatorProjectSummary }>('/creator/projects', {
@@ -46,7 +56,7 @@ export const creatorApi = {
     }),
   compile: (projectId: string) =>
     api<{ ok: boolean; references?: CreatorManuscriptReference[]; reference_counts?: Record<string, number>;
-      errors?: string[]; warnings?: string[] }>('/creator/projects/' + encodeURIComponent(projectId) + '/compile', {
+      structure?: CreatorAdventureStructure[]; errors?: string[]; warnings?: string[] }>('/creator/projects/' + encodeURIComponent(projectId) + '/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',

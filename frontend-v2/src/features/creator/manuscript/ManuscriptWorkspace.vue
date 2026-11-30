@@ -15,12 +15,15 @@ const props = defineProps<{
   diffs?: Record<string, ManuscriptDiff>
   references?: { path: string; kind: string; id: string }[]
   undoTo?: number | null
+  hideTree?: boolean
+  activePath?: string
 }>()
 const emit = defineEmits<{
   save: [path: string, content: string]
   delete: [path: string]
   dismissDiff: []
   undo: []
+  'update:activePath': [path: string]
 }>()
 
 const { locale } = useLocale()
@@ -36,6 +39,9 @@ watch(paths, next => {
 }, { immediate: true })
 
 watch(selectedPath, () => { editing.value = false })
+watch(() => props.activePath, path => {
+  if (path && paths.value.includes(path)) selectedPath.value = path
+})
 
 const diffEntries = computed(() => Object.values(props.diffs || {})
   .sort((a, b) => a.path.localeCompare(b.path)))
@@ -87,6 +93,7 @@ const changedLines = computed(() => (activeDiff.value ? changedHunks(activeDiff.
 
 function select(path: string) {
   selectedPath.value = path
+  emit('update:activePath', path)
 }
 
 function startEditing() {
@@ -107,8 +114,8 @@ function remove(path: string) {
 </script>
 
 <template>
-  <section class="ms-workspace">
-    <aside class="ms-tree">
+  <section class="ms-workspace" :class="{ 'ms-tree-hidden': hideTree }">
+    <aside v-if="!hideTree" class="ms-tree">
       <div class="ms-tree-header">
         <strong>{{ zh ? '稿件' : 'Manuscript' }}</strong>
         <span class="muted">r{{ revision }}</span>
@@ -212,6 +219,7 @@ function remove(path: string) {
 
 <style scoped>
 .ms-workspace { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 0; height: 100%; }
+.ms-workspace.ms-tree-hidden { grid-template-columns: minmax(0, 1fr); }
 .ms-tree { display: flex; flex-direction: column; gap: .35rem; padding: .7rem; border-right: 1px solid var(--df-border-soft); background: var(--df-surface-1); overflow-y: auto; }
 .ms-tree-header { display: flex; align-items: baseline; gap: .4rem; padding-bottom: .4rem; border-bottom: 1px solid var(--df-border-soft); }
 .ms-tree-header strong { font-size: .85rem; }
