@@ -163,3 +163,35 @@ def test_a_rule_declaring_legacy_difficulty_names_still_works() -> None:
     rule = RuleSystem.load("templates/rules/dnd5e.json")
     assert rule.dc_for_difficulty("硬核") == rule.dc_for_difficulty("hard")
     assert rule.dc_for_difficulty("轻松") == rule.dc_for_difficulty("easy")
+
+
+def test_quick_actions_follow_the_class_identity_not_the_language() -> None:
+    """A German `Kämpfer` used to fall through to the generic button set."""
+
+    from src.commands.round_helpers import default_quick_actions_by_class
+
+    warrior = default_quick_actions_by_class("战士", "zh-CN")
+    assert warrior == ["攻击", "防御", "冲锋", "威吓"]
+    for spelling in ("Fighter", "Kämpfer", "воин", "戦士"):
+        actions = default_quick_actions_by_class(spelling, "en")
+        assert len(actions) == 4, (spelling, actions)
+        assert actions == ["Attack", "Defend", "Charge", "Intimidate"], spelling
+
+
+def test_quick_action_labels_are_rendered_in_the_game_language() -> None:
+    from src.commands.round_helpers import default_quick_actions_by_class
+
+    for language in ("zh-CN", "en", "ja", "de", "ru"):
+        actions = default_quick_actions_by_class("Fighter", language)
+        assert len(actions) == 4, language
+        assert all(actions), language
+    assert default_quick_actions_by_class("Fighter", "de")[0] == "Angreifen"
+    assert default_quick_actions_by_class("Fighter", "ru")[0] == "Атаковать"
+
+
+def test_an_unknown_class_falls_back_to_the_generic_set() -> None:
+    from src.commands.round_helpers import default_quick_actions_by_class
+
+    assert default_quick_actions_by_class("Wanderer", "en") == [
+        "Observe", "Talk", "Explore", "Stand guard",
+    ]

@@ -132,7 +132,7 @@ def update_quick_actions(instance: GameInstance, data: dict) -> None:
     if not quick_actions:
         first_uid = next(iter(instance.alive_players), "")
         class_name = instance.get_character_sheet(first_uid).get("class", "")
-        quick_actions = default_quick_actions_by_class(class_name)
+        quick_actions = default_quick_actions_by_class(class_name, instance.language)
     instance.set_quick_actions(quick_actions)
 
 async def apply_memory_delta(instance: GameInstance, response: Any, memory_store: Any) -> None:

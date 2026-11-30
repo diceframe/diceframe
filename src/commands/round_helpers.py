@@ -157,16 +157,30 @@ def _mentions(text: str, token: str) -> bool:
     return needle in haystack
 
 
-def default_quick_actions_by_class(class_name: str) -> list[str]:
-    class_text = (class_name or "").lower()
-    if any(k in class_text for k in ("战", "war", "fighter", "paladin", "蛮")):
-        return ["攻击", "防御", "冲锋", "威吓"]
-    if any(k in class_text for k in ("法", "mage", "wizard", "sorcerer", "术")):
-        return ["施法", "吟唱", "元素掌控", "法术反制"]
-    if any(k in class_text for k in ("盗", "rogue", "thief", "贼", "刺客")):
-        return ["潜行", "侦查", "偷袭", "开锁"]
-    if any(k in class_text for k in ("牧", "cleric", "priest", "医", "德鲁伊")):
-        return ["治疗", "祝福", "驱散", "祈祷"]
-    if any(k in class_text for k in ("游", "ranger", "猎人", "弓")):
-        return ["射击", "追踪", "设陷阱", "侦查"]
-    return ["观察", "交谈", "探索", "戒备"]
+def default_quick_actions_by_class(class_name: str, language: object = "") -> list[str]:
+    """该类在缺少模型建议时的默认快捷动作（按对局语言渲染）。
+
+    以前用「战/法/盗/牧/游」这类中文字符匹配职业名，德语 `Kämpfer`、俄语
+    `воин` 一律落到通用按钮；按钮文案本身也是中文常量（ADR-0015 §2/§6）。
+    现在 archetype 来自 `src/compat/class_names.json`，文案来自语言资源。
+    """
+
+    from src.compat.class_names import class_archetype
+    from src.engine.intent.locale_messages import locale_message
+
+    archetype = class_archetype(class_name)
+    actions = {
+        "warrior": ("quick_action_attack", "quick_action_defend", "quick_action_charge", "quick_action_intimidate"),
+        "arcane": ("quick_action_cast", "quick_action_chant", "quick_action_channel", "quick_action_counterspell"),
+        "rogue": ("quick_action_sneak", "quick_action_scout", "quick_action_backstab", "quick_action_picklock"),
+        "divine": ("quick_action_heal", "quick_action_bless", "quick_action_dispel", "quick_action_pray"),
+        "ranger": ("quick_action_shoot", "quick_action_track", "quick_action_trap", "quick_action_scout"),
+    }.get(archetype)
+    if not actions:
+        actions = ("quick_action_observe", "quick_action_talk", "quick_action_explore", "quick_action_guard")
+    rendered: list[str] = []
+    for key in actions:
+        label = locale_message(language, key)
+        if label and label not in rendered:
+            rendered.append(label)
+    return rendered

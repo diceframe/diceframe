@@ -1,0 +1,25 @@
+{
+  "warrior": [
+    "fighter", "barbarian", "paladin", "warrior", "战士", "蛮", "圣武士", "游侠骑士",
+    "戦士", "バーバリアン", "kämpfer", "barbar", "paladin", "воин", "варвар", "паладин"
+  ],
+  "arcane": [
+    "wizard", "mage", "sorcerer", "warlock", "arcane", "法", "术", "术士", "法师",
+    "ウィザード", "メイジ", "ソーサラー", "magier", "zauberer", "hexenmeister",
+    "маг", "волшебник", "чародей", "колдун"
+  ],
+  "rogue": [
+    "rogue", "thief", "assassin", "盗", "贼", "刺客", "游荡者",
+    "ローグ", "シーフ", "アサシン", "schurke", "dieb", "assassine",
+    "плут", "вор", "ассасин"
+  ],
+  "divine": [
+    "cleric", "priest", "druid", "medic", "牧", "医", "德鲁伊", "牧师",
+    "クレリック", "プリースト", "ドルイド", "kleriker", "priester", "druide",
+    "жрец", "клирик", "друид"
+  ],
+  "ranger": [
+    "ranger", "hunter", "archer", "游侠", "猎人", "弓", "レンジャー", "ハンター",
+    "waldläufer", "jäger", "следопыт", "охотник", "лучник"
+  ]
+}
