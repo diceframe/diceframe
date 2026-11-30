@@ -137,3 +137,29 @@ def test_a_german_weapon_name_is_not_typed_as_armour() -> None:
         entry = equipment_entry(name)
         assert entry["type"] == "weapon", name
         assert entry["damage"] == 7, name
+
+
+def test_difficulty_is_an_identity_not_a_display_string() -> None:
+    """Mechanics used to compare 轻松/标准/硬核 literally (ADR-0015 §2)."""
+
+    from src.engine.difficulty import EASY, HARD, STANDARD, difficulty_code
+
+    for spelling in ("轻松", "easy", "leicht", "лёгкий", "イージー"):
+        assert difficulty_code(spelling) == EASY, spelling
+    for spelling in ("标准", "normal", "mittel", "стандартный", "スタンダード", "standard"):
+        assert difficulty_code(spelling) == STANDARD, spelling
+    for spelling in ("硬核", "hard", "schwer", "сложный", "ハード"):
+        assert difficulty_code(spelling) == HARD, spelling
+    # Unknown spellings behave like a fresh table instead of raising mid-round.
+    assert difficulty_code("nightmare") == STANDARD
+    assert difficulty_code(None) == STANDARD
+
+
+def test_a_rule_declaring_legacy_difficulty_names_still_works() -> None:
+    """Templates may ship the legacy display keys; the lookup normalises them."""
+
+    from src.rules.rule_system import RuleSystem
+
+    rule = RuleSystem.load("templates/rules/dnd5e.json")
+    assert rule.dc_for_difficulty("硬核") == rule.dc_for_difficulty("hard")
+    assert rule.dc_for_difficulty("轻松") == rule.dc_for_difficulty("easy")

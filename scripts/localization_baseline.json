@@ -5,7 +5,7 @@
     "src/adventures": 11,
     "src/asr": 13,
     "src/bots/bridge_core": 385,
-    "src/commands": 543,
+    "src/commands": 540,
     "src/compat": 41,
     "src/content": 22,
     "src/creator": 35,
@@ -25,7 +25,7 @@
     "src/migrations": 115,
     "src/plugin_host": 119,
     "src/plugin_sdk": 23,
-    "src/rules": 44,
+    "src/rules": 43,
     "src/rulesets": 34,
     "src/rulesets/dnd2024": 82,
     "src/tts": 43,
@@ -76,5 +76,5 @@
     "src/rulesets/sequential_actions.py": 6,
     "src/rulesets/stdio_transport.py": 5
   },
-  "total": 3136
+  "total": 3132
 }

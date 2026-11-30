@@ -563,11 +563,24 @@ class RuleSystem:
 
     @property
     def difficulty_dc_modifiers(self) -> dict[str, int]:
-        return self.template.get("difficulty_dc_modifiers", {"轻松": -2, "标准": 0, "硬核": 2})
+        """DC offsets keyed by canonical difficulty code (ADR-0015 §2).
+
+        A template may still declare the legacy display names; they are
+        normalised on read so mechanics never depend on the spelling.
+        """
+
+        from src.engine.difficulty import STANDARD, difficulty_code
+
+        raw = self.template.get("difficulty_dc_modifiers")
+        if not isinstance(raw, dict) or not raw:
+            return {"easy": -2, STANDARD: 0, "hard": 2}
+        return {difficulty_code(key): int(value) for key, value in raw.items()}
 
     def dc_for_difficulty(self, difficulty: str, level: str = "normal") -> int:
+        from src.engine.difficulty import difficulty_code
+
         base = int(self.dc_table.get(level, self.dc_table.get("normal", 15)))
-        return base + int(self.difficulty_dc_modifiers.get(difficulty, 0))
+        return base + int(self.difficulty_dc_modifiers.get(difficulty_code(difficulty), 0))
 
     @staticmethod
     def attribute_modifier(value: int) -> int:
