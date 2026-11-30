@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from src.creator.manuscript import compile_project
+from src.creator.manuscript import compile_project, is_manuscript_path
 
 
 _PROJECT_ID_RE = re.compile(r"^project-[a-zA-Z0-9_-]{8,48}$")
@@ -33,6 +33,7 @@ PROJECT_INDEX_LIMIT = 8
 PROJECT_RANGE_CHARS = 2800
 _PROJECT_PAGE_JSON_CHARS = 3500
 _SECRET_NAME_RE = re.compile(r"(^|/)(?:\.env(?:\.|$)|id_rsa|id_ed25519|secrets?\.json|credentials?\.json)$", re.I)
+_MANUSCRIPT_ONLY = "稿件工具只能写入 manuscript/ 下的 .md 文件"
 
 
 def _now() -> str:
@@ -366,7 +367,8 @@ class CreatorProjectStore:
     def create_file(self, owner_id: str, project_id: str, *, expected_revision: int,
                     path: str, content: str,
                     allow_path: Callable[[str], bool] | None = None,
-                    allow_text: Callable[[str], bool] | None = None) -> dict[str, Any]:
+                    allow_text: Callable[[str], bool] | None = None,
+                    manuscript_only: bool = True) -> dict[str, Any]:
         """Create a new project file at the current revision.
 
         Existing files are refused: rewriting them must go through
@@ -375,6 +377,8 @@ class CreatorProjectStore:
         project = self._owned(self._load(), owner_id, project_id)
         self._require_revision(project, expected_revision)
         path = self._file_path(path)
+        if manuscript_only and not is_manuscript_path(path):
+            raise PermissionError(_MANUSCRIPT_ONLY)
         if path in (project.get("files") or {}):
             raise ValueError("Creator 工程文件已存在，请用区间补丁修改")
         if allow_path is not None and not allow_path(path):
@@ -391,7 +395,8 @@ class CreatorProjectStore:
     def patch_file(self, owner_id: str, project_id: str, *, expected_revision: int,
                    path: str, file_hash: str, edits: Any,
                    allow_path: Callable[[str], bool] | None = None,
-                   allow_text: Callable[[str], bool] | None = None) -> dict[str, Any]:
+                   allow_text: Callable[[str], bool] | None = None,
+                   manuscript_only: bool = True) -> dict[str, Any]:
         """Apply code-point range edits to one file the caller has just read.
 
         ``file_hash`` must match the current content, so a stale or partially
@@ -400,6 +405,8 @@ class CreatorProjectStore:
         project = self._owned(self._load(), owner_id, project_id)
         self._require_revision(project, expected_revision)
         path = self._file_path(path)
+        if manuscript_only and not is_manuscript_path(path):
+            raise PermissionError(_MANUSCRIPT_ONLY)
         if allow_path is not None and not allow_path(path):
             raise PermissionError("无法通过 Agent 写入该工程路径")
         files = project.get("files") or {}

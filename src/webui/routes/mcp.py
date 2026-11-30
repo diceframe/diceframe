@@ -93,6 +93,7 @@ def _call(api: Any, owner: str, name: str, arguments: dict[str, Any]) -> Any:
     if name == 'creator_project_inspect':
         return api.inspect_creator_project(
             owner, str(arguments['project_id']), offset=int(arguments.get('offset') or 0),
+            manuscript_only=True,
         )
     if name == 'creator_project_read_file':
         return api.read_creator_project_file(
@@ -101,6 +102,7 @@ def _call(api: Any, owner: str, name: str, arguments: dict[str, Any]) -> Any:
             path=str(arguments['path']),
             offset=int(arguments.get('offset') or 0),
             max_chars=arguments.get('max_chars'),
+            manuscript_only=True,
         )
     if name == 'creator_project_compile':
         return api.compile_creator_project(owner, str(arguments['project_id']))

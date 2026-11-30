@@ -9,13 +9,20 @@ from src.webui.routes.mcp import register_mcp
 
 
 class FakeCreatorApi:
+    def __init__(self):
+        self.calls = []
+
     def list_creator_projects(self, owner_id):
         return {"ok": True, "owner": owner_id, "projects": [{"id": "project-harbor", "name": "Harbor"}]}
 
-    def inspect_creator_project(self, owner_id, project_id, *, offset=0, expected_revision=None):
+    def inspect_creator_project(self, owner_id, project_id, *, offset=0, expected_revision=None,
+                                manuscript_only=False):
+        self.calls.append(('inspect', manuscript_only))
         return {"ok": True, "owner": owner_id, "project": {"id": project_id, "revision": 2, "offset": offset}}
 
-    def read_creator_project_file(self, owner_id, project_id, *, expected_revision, path, offset=0, max_chars=None):
+    def read_creator_project_file(self, owner_id, project_id, *, expected_revision, path, offset=0,
+                                  max_chars=None, manuscript_only=False):
+        self.calls.append(('read_file', manuscript_only))
         return {"ok": True, "owner": owner_id, "project_id": project_id, "path": path,
                 "revision": expected_revision, "content": "雨在铁皮棚上砸出闷响。"}
 
@@ -73,6 +80,12 @@ async def test_tool_calls_are_owner_scoped_and_return_json_text():
             'name': 'creator_project_read_file',
             'arguments': {'project_id': 'project-harbor', 'path': 'manuscript/01.md', 'expected_revision': 2}}})
         assert '雨在铁皮棚上' in json.loads(read['result']['content'][0]['text'])['content']
+
+        await rpc(client, {'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {
+            'name': 'creator_project_inspect', 'arguments': {'project_id': 'project-harbor'}}})
+        # MCP 的读取面必须带上稿件范围策略（路径限制 + 内容脱敏）。
+        calls = client.server.app['api'].calls
+        assert ('read_file', True) in calls and ('inspect', True) in calls
 
 
 @pytest.mark.asyncio

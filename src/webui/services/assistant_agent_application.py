@@ -16,6 +16,7 @@ from src.webui.services.assistant_agent import AgentTool, _digest, safe_data
 
 ROUTES = ("overview", "create", "play", "characters", "library", "creator", "map", "lorebook",
           "worlds", "adventures", "modules", "memory", "logs", "rules", "settings", "plugins")
+_MANUSCRIPT_PATH_HINT = "稿件必须写在工作区 manuscript/ 下的 .md 文件"
 
 
 def obj(properties=None, required=()):
@@ -282,7 +283,7 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
                 raise ValueError("Creator 工程存储尚未就绪")
             path = str(args["path"]).replace("\\", "/").strip("/")
             if not path.startswith("manuscript/") or not path.lower().endswith(".md"):
-                raise ValueError("稿件必须写在工作区 manuscript/ 下的 .md 文件")
+                raise ValueError(_MANUSCRIPT_PATH_HINT)
             return projects.create_file(
                 owner, args["project_id"], expected_revision=args["expected_revision"],
                 path=path, content=args["content"],
@@ -292,11 +293,14 @@ def application_tools(deps: AgentApplicationDependencies) -> tuple[AgentTool, ..
             projects = deps.creator_projects
             if projects is None:
                 raise ValueError("Creator 工程存储尚未就绪")
+            path = str(args["path"]).replace("\\", "/").strip("/")
+            if not path.startswith("manuscript/") or not path.lower().endswith(".md"):
+                raise ValueError(_MANUSCRIPT_PATH_HINT)
             try:
                 return projects.patch_file(
                     owner, args["project_id"], expected_revision=args["expected_revision"],
-                    path=args["path"], file_hash=args["file_hash"], edits=args["edits"],
-                    allow_path=safe_source_path, allow_text=safe_source)
+                    path=path, file_hash=args["file_hash"], edits=args["edits"],
+                    allow_path=safe_source_path, allow_text=safe_source, manuscript_only=True)
             except KeyError as exc:
                 raise ValueError("Creator 工程或稿件不存在") from exc
 

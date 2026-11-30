@@ -57,6 +57,19 @@ def manuscript_paths(files: Mapping[str, str]) -> list[str]:
     )
 
 
+def is_manuscript_path(path: str) -> bool:
+    """True only for ``manuscript/**/*.md``; every writer and reader enforces it."""
+    normalized = str(path or '').replace('\\', '/').strip('/')
+    return normalized.startswith(MANUSCRIPT_PREFIX) and normalized.lower().endswith(MANUSCRIPT_SUFFIX)
+
+
+def manuscript_text_allowed(text: str) -> bool:
+    """Manuscript text must not carry credential-like secrets."""
+    from src.runtime_diagnostics import redact_runtime_log_text
+
+    return redact_runtime_log_text(text) == text
+
+
 def directory_id_for(path: str) -> str:
     """Derive a stable, canonical adventure directory id from a source path.
 

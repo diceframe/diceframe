@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from src.adventures.bundle import AdventureBundleLoader
-from src.creator.manuscript import compile_project, directory_id_for, manuscript_paths
+from src.creator.manuscript import (
+    compile_project, directory_id_for, is_manuscript_path, manuscript_paths, manuscript_text_allowed,
+)
 from src.creator.projects import CreatorProjectStore
 from src.plugin_host.manifest_validation import validate_adventure_packages
 
@@ -292,6 +294,51 @@ def test_store_compile_counts_story_bible_references(tmp_path):
     assert report['ok'], report['errors']
     assert report['reference_counts'] == {'map_location': 1, 'npc': 1}
     assert {ref['id'] for ref in report['references']} == {'mara', 'harbor'}
+
+
+def test_manuscript_writers_reject_non_manuscript_paths(tmp_path):
+    store, project_id = _manuscript_store(tmp_path)
+    plugin_page = store.read_file('alice', project_id, expected_revision=1, path='plugin.json')
+    with pytest.raises(PermissionError, match='manuscript/'):
+        store.patch_file('alice', project_id, expected_revision=1, path='plugin.json',
+                         file_hash=plugin_page['file_hash'],
+                         edits=[{'start': 0, 'end': 0, 'replacement': 'X'}])
+    with pytest.raises(PermissionError, match='manuscript/'):
+        store.create_file('alice', project_id, expected_revision=1,
+                          path='adventures/pack/adventure.json', content='{}')
+    assert store.read('alice', project_id)['project']['revision'] == 1
+    assert store.read('alice', project_id)['project']['files']['plugin.json'] == PLUGIN
+
+
+@pytest.mark.asyncio
+async def test_manuscript_patch_tool_rejects_plugin_json(tmp_path):
+    from tests.test_assistant_agent_application import deps, tool
+
+    store, project_id = _manuscript_store(tmp_path)
+    patch = tool(deps(creator_projects=store), 'creator_manuscript_patch')
+    with pytest.raises(ValueError, match='manuscript/'):
+        await patch.handler({'project_id': project_id, 'expected_revision': 1,
+                             'path': 'plugin.json', 'file_hash': 'sha256:x',
+                             'edits': [{'start': 0, 'end': 0, 'replacement': 'X'}]}, 'alice')
+    assert store.read('alice', project_id)['project']['revision'] == 1
+
+
+def test_manuscript_read_policy_blocks_other_files_and_secrets(tmp_path):
+    store, project_id = _manuscript_store(tmp_path)
+    store.update('alice', project_id, expected_revision=1,
+                 files={'manuscript/02-secret.md': 'api_key: sk-abcdef1234567890\n'})
+    # 路径策略：只有 manuscript/**/*.md 可读。
+    with pytest.raises(PermissionError):
+        store.read_file('alice', project_id, expected_revision=2, path='plugin.json',
+                        allow_path=is_manuscript_path, allow_text=manuscript_text_allowed)
+    # 内容策略：凭据样式的正文连分页前整段检查都不放行。
+    with pytest.raises(PermissionError):
+        store.read_file('alice', project_id, expected_revision=2, path='manuscript/02-secret.md',
+                        allow_path=is_manuscript_path, allow_text=manuscript_text_allowed)
+    page = store.read_file('alice', project_id, expected_revision=2,
+                           path='manuscript/01-harbor.md',
+                           allow_path=is_manuscript_path, allow_text=manuscript_text_allowed)
+    assert '雨在铁皮棚上' in page['content']
 
 
 def test_manuscript_paths_ignores_non_markdown_and_other_trees():

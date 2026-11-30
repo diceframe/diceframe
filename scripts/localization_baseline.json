@@ -8,7 +8,7 @@
     "src/commands": 521,
     "src/compat": 41,
     "src/content": 22,
-    "src/creator": 53,
+    "src/creator": 54,
     "src/docker_launcher": 6,
     "src/engine": 233,
     "src/engine/intent": 6,
@@ -77,5 +77,5 @@
     "src/rulesets/sequential_actions.py": 6,
     "src/rulesets/stdio_transport.py": 5
   },
-  "total": 3193
+  "total": 3194
 }
