@@ -26,6 +26,8 @@ SIZE_BASELINE: dict[str, int] = {
     "src/rulesets/dnd2024/combat/resolution.py": 1773,
     "src/rulesets/dnd2024/combat/validation.py": 1542,
     "src/rulesets/dnd2024/features/resolver.py": 1871,
+    # Crossed 1500 when the feat chain (#902 + #922) merged; extraction is tracked.
+    "src/rulesets/dnd2024/progression/advancement.py": 1577,
     "src/rulesets/dnd2024/runtime.py": 1997,
     "src/webui/api.py": 4079,
     "src/webui/services/characters.py": 1961,
