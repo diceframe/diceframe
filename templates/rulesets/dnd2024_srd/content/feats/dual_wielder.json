@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "feat",
+  "id": "dual_wielder",
+  "automation_level": "guided",
+  "category": "general",
+  "minimum_level": 4,
+  "repeatable": false,
+  "requires": [
+    {
+      "kind": "ability_minimum",
+      "any_of": {
+        "str": 13,
+        "dex": 13
+      }
+    }
+  ],
+  "parameters": {
+    "light_extra_attack_second_weapon": "melee_non_two_handed"
+  },
+  "source_ref": "srd-5.2.1:p87:dual-wielder"
+}

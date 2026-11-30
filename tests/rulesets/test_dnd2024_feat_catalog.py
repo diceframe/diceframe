@@ -33,10 +33,11 @@ ADVANCEMENT = {
     "boon_of_combat_prowess", "boon_of_dimensional_travel", "boon_of_fate",
     "boon_of_irresistible_offense", "boon_of_spell_recall",
     "boon_of_the_night_spirit", "boon_of_truesight",
+    "dual_wielder",
 }
 # SRD 的七条恩惠、擒抱者与属性提升目前没有效果；四个战斗风格有读者。
 GUIDED = (
-    {"ability_score_improvement", "grappler"}
+    {"ability_score_improvement", "grappler", "dual_wielder"}
     | {feat for feat in ADVANCEMENT if feat.startswith("boon_of_")}
     # 七个起源专长里 Skilled（选择）与 Savage Attacker（重掷额度）已有读者，其余仍是声明。
     | {
@@ -67,7 +68,7 @@ def test_the_pool_holds_every_feat_under_one_kind() -> None:
     entities = feat_entities(_bundle())
 
     assert set(entities) == ORIGIN | ADVANCEMENT
-    assert len(entities) == 20
+    assert len(entities) == 21
 
 
 def test_the_advancement_pool_is_everything_but_origin() -> None:

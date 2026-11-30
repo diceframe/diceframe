@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "feat",
+    "id": "dual_wielder"
+  },
+  "fields": {
+    "name": "Dual Wielder",
+    "summary": "When you take the Attack action and attack with a weapon that lacks Two-Handed, you can make one extra attack with a different weapon that also lacks Two-Handed."
+  }
+}

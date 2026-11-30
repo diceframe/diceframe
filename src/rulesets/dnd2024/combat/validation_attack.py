@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 from ..character.attunement import AttunementError, canonical_item_ref, inventory_ref_counts, owned_ref_counts
+from ..features.attack_declarations import light_extra_attack_source
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from ..features.attack_declarations import BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, STUNNING_STRIKE, declaration_value, validate_cunning_strike, validate_uses, validate_weapon_selection
 from .primitives import (
@@ -178,6 +179,19 @@ class CombatValidationAttackMixin:
         ):
             raise CombatIntentError("a Loading weapon can fire only once per action")
 
+    def _dual_wielder_widens(self, feat_refs: list[str]) -> bool:
+        """Whether this character owns Dual Wielder and it declares the widening."""
+
+        if "feat:dual_wielder" not in feat_refs:
+            return False
+        definitions = getattr(self.features, "feat_definitions", {}) or {}
+        definition = definitions.get("dual_wielder")
+        if definition is None:
+            return False
+        return str(
+            definition.parameters.get("light_extra_attack_second_weapon") or ""
+        ) == "melee_non_two_handed"
+
     def _validate_light_extra_attack(
         self, combat: dict[str, Any], actor: dict[str, Any], intent: dict[str, Any],
         weapon: dict[str, Any],
@@ -203,7 +217,33 @@ class CombatValidationAttackMixin:
             raise CombatIntentError("light_extra_attack must be a boolean")
         if actor["kind"] not in {"player", "companion"}:
             raise CombatIntentError("light_extra_attack is not available to this actor")
-        if not weapon.get("light"):
+        # 两条**互相独立**的额外攻击，不是"放宽同一次"：
+        # * ``light``：Light 词条给的那一次，第二把必须 Light；Nick 改写支付；
+        # * ``dual_wielder``：专长自己给的那一次，第二把只需"近战且非双手"；
+        #   Nick 的原文限定 "the extra attack of the Light property"，管不到它。
+        # 因此有 Nick 时两者可以在同一回合各出现一次：Light 那次不花附赠，
+        # 附赠动作留给 Dual Wielder 那次（SRD 5.2.1 p87 / p90 / p91-92）。
+        try:
+            source = light_extra_attack_source(intent)
+        except ValueError as exc:
+            raise CombatIntentError(str(exc)) from exc
+        character = self._feature_character(actor)
+        feat_refs = [
+            str(item) for item in (character.get("features") or {}).get("feat_refs") or []
+        ]
+        ref = str(weapon.get("weapon_ref") or "")
+        if source == "dual_wielder":
+            if not self._dual_wielder_widens(feat_refs):
+                raise CombatIntentError(
+                    "the Dual Wielder extra attack needs the feat"
+                )
+            catalog_weapon = self.catalog.weapons.get(ref.removeprefix("item:")) or {}
+            if bool(catalog_weapon.get("ranged")) or bool(catalog_weapon.get("two_handed")):
+                raise CombatIntentError(
+                    "a Dual Wielder's extra attack must use a melee weapon "
+                    "that lacks the Two-Handed property"
+                )
+        elif not weapon.get("light"):
             raise CombatIntentError("the extra attack must use a Light weapon")
         record = (combat.get("light_attacks") or {}).get(str(actor["actor_id"]))
         this_round = int(combat.get("round", 0) or 0)
@@ -215,7 +255,6 @@ class CombatValidationAttackMixin:
             raise CombatIntentError(
                 "the extra attack requires an Attack action with a Light weapon this turn"
             )
-        ref = str(weapon.get("weapon_ref") or "")
         # 参照点是"触发这次追加的那次攻击所用的武器"。同一把武器不能给自己做
         # 参照（无论本回合用它打过几次），非 Light 武器也不是合法参照 —— 两条
         # 都由这一个过滤表达，不做集合比较、不取末项。
@@ -234,6 +273,13 @@ class CombatValidationAttackMixin:
         economy = combat.get("economy") or {}
         if str(economy.get("actor_id") or "") != str(actor["actor_id"]):
             raise CombatIntentError("the extra attack can only be made on your own turn")
+        if source == "dual_wielder":
+            # Nick 只改写 Light 词条那一次；专长这一次固定花附赠动作。
+            if int(economy.get("bonus_action", 0) or 0) < 1:
+                raise CombatIntentError(
+                    "the Dual Wielder extra attack costs a Bonus Action that is already spent"
+                )
+            return
         if nick_active(self.features, self._feature_character(actor), weapon):
             # Nick：这一次属于 Attack action，不花附赠动作，但每回合只有一次。
             # "另一把 Light 武器"这条不受影响，所以放在它之后判。

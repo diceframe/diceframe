@@ -1,0 +1,12 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "feat",
+    "id": "dual_wielder"
+  },
+  "fields": {
+    "name": "双持客",
+    "summary": "当你采取攻击动作并使用一件不具备双手属性的武器攻击时，可以用另一件同样不具备双手属性的武器额外攻击一次。"
+  }
+}
