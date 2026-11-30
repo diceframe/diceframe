@@ -28,6 +28,11 @@ from src.rulesets.dnd2024.features import (
     FeatDefinitionError,
     load_feat_definitions,
 )
+from src.rulesets.dnd2024.features.catalog import (
+    FeatCatalogError,
+    advancement_feat_entities,
+)
+from src.rulesets.dnd2024.features.feat_provenance import refresh_feat_refs
 from src.rulesets.dnd2024.features import option_pool
 from src.rulesets.dnd2024.progression.catalog import (
     Dnd2024ProgressionCatalog,
@@ -174,29 +179,34 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             definitions = load_feat_definitions(self.bundle)
         except FeatDefinitionError as exc:
             raise ProgressionCatalogError(str(exc)) from exc
-        feat_catalog = self.bundle.get("advancement_feat_catalog", "srd_advancement_feats")
-        entries = feat_catalog.get("feats") if isinstance(feat_catalog, Mapping) else None
-        if not isinstance(entries, Mapping) or not entries:
-            raise ProgressionCatalogError("D&D 2024 advancement feat catalog is missing")
-        # 池由 catalog 的键定义，而不是由 ``category != "origin"`` 反推：一条忘写
-        # category 的成长专长会因此从池里静默消失，而一条 category 写错的起源
-        # 专长会混进成长池。键就是"成长专长有哪些"的唯一权威。
+        try:
+            entries = advancement_feat_entities(self.bundle)
+        except FeatCatalogError as exc:
+            raise ProgressionCatalogError(str(exc)) from exc
+        if not entries:
+            raise ProgressionCatalogError("no advancement feat is declared")
+        # 池由每条 feat 自己的 category 定义（origin 之外的三类）。定义域是封闭的：
+        # ``catalog.feat_entities`` 对未知 category 直接报错，所以"写错就静默消失"
+        # 不会发生——这正是过去由 catalog 的键集负责的那件事。
         self.advancement_feats = {
-            str(feat_id): definitions[str(feat_id)]
+            feat_id: definitions[feat_id]
             for feat_id in entries
-            if str(feat_id) in definitions
+            if feat_id in definitions
         }
-        missing = sorted(set(str(feat_id) for feat_id in entries) - set(self.advancement_feats))
+        missing = sorted(set(entries) - set(self.advancement_feats))
         if missing:
             raise ProgressionCatalogError(
-                "advancement feat catalog names an undeclared feat: " + ", ".join(missing)
+                "advancement feat is declared but unparseable: " + ", ".join(missing)
             )
-        labels = feat_catalog.get("labels") if isinstance(feat_catalog, Mapping) else None
-        if not isinstance(labels, dict) or set(labels) != set(self.advancement_feats):
-            raise ProgressionCatalogError("advancement feat labels must cover the catalog")
-        self.advancement_feat_labels = {
-            str(feat_id): str(label) for feat_id, label in labels.items()
-        }
+        labels: dict[str, str] = {}
+        for feat_id in self.advancement_feats:
+            name = entries[feat_id].get("name")
+            if not isinstance(name, str) or not name:
+                raise ProgressionCatalogError(
+                    f"advancement feat {feat_id} has no locale name"
+                )
+            labels[feat_id] = name
+        self.advancement_feat_labels = labels
 
     def missing_choices(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
         """Choices this character still owes, in level order.
@@ -1131,38 +1141,16 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         subclass_ref = str(preview["choices"].get("subclass_ref") or "")
         if subclass_ref:
             features["subclass_ref"] = subclass_ref
-        advancement_feat_ref = str(preview["diff"].get("advancement_feat_ref") or "")
-        if advancement_feat_ref:
-            features.setdefault("feat_refs", []).append(advancement_feat_ref)
         choice_records = preview["diff"].get("feature_choices") or []
         if choice_records:
             # 选项槽与专长所有权分开保存：前者记录玩家选了什么、哪一级选的，
             # 后者才是既有专长前提与被动效果读取的所有权来源。技能选择只写
             # 槽，不写 feat_refs——否则 "skill:stealth" 会被当成一个专长。
             features.setdefault("feature_choices", []).extend(deepcopy(choice_records))
-            owned_refs = features.setdefault("feat_refs", [])
-            for record in choice_records:
-                for ref in record["selected_refs"]:
-                    if not str(ref).startswith("feat:"):
-                        continue
-                    if ref not in owned_refs:
-                        owned_refs.append(ref)
         # 池子写的是"当前持有的那一组"，不是"这一级新加了什么"：替换要能把
         # 旧的取下来，而追加记录只能表达加法。逐级提交内容留在 history 里。
         for record in preview["diff"].get("feature_pool_records") or []:
             option_pool.write_record(features, record)
-        grants = features.setdefault("class_feature_grants", [])
-        if not grants:
-            level_one = self.catalog.snapshot(preview["class_ref"], 1)
-            grants.extend(
-                {"id": feature_id, "class_ref": preview["class_ref"], "level": 1}
-                for feature_id in level_one["gained_feature_ids"]
-            )
-        grants.extend(
-            {"id": feature_id, "class_ref": preview["class_ref"], "level": target_level}
-            for feature_id in preview["diff"]["gained_feature_ids"]
-        )
-
         progression = character.setdefault("progression", {})
         progression.update({
             "mode": "single_class",
@@ -1197,6 +1185,10 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             "diff": deepcopy(preview["diff"]),
             "source_ref": preview["source_ref"],
         })
+        # ``feat_refs`` is a cache over the sources (history, build, features),
+        # not a second ledger: refresh it once the history entry exists instead
+        # of appending at each grant site.
+        refresh_feat_refs(self.bundle, character)
         self._update_spellcasting(character, preview)
         self._update_derived(character)
         return character

@@ -164,11 +164,13 @@ def barbarian(level: int) -> dict:
             None, {**preset["draft"], "locale": LOCALE, "name": "Berserker"},
         )
         # Soldier grants Savage Attacker; its hit window would hold the damage
-        # these tests assert on directly.  They test something else, so opt out.
+        # these tests assert on directly. Advancement refreshes feat_refs from
+        # provenance, so opt out after it.
+        sheet = _advance(_RUNTIME, sheet, level, "class:barbarian")
         feats = sheet["ruleset_character"]["features"].setdefault("feat_refs", [])
         if "feat:savage_attacker" in feats:
             feats.remove("feat:savage_attacker")
-        _SHEETS[key] = _advance(_RUNTIME, sheet, level, "class:barbarian")
+        _SHEETS[key] = sheet
     return deepcopy(_SHEETS[key])
 
 

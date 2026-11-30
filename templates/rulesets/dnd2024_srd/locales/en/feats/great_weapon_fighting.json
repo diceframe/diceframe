@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "feat",
+    "id": "great_weapon_fighting"
+  },
+  "fields": {
+    "name": "Great Weapon Fighting"
+  }
+}

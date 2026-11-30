@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "feat",
+    "id": "boon_of_truesight"
+  },
+  "fields": {
+    "name": "真实视觉恩惠"
+  }
+}

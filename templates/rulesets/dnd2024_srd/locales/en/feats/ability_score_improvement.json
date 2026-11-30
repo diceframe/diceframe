@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "feat",
+    "id": "ability_score_improvement"
+  },
+  "fields": {
+    "name": "Ability Score Improvement"
+  }
+}

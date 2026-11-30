@@ -209,9 +209,18 @@ def test_a_choice_slot_counts_as_a_feature(bundle) -> None:
     assert "second_wind" in known
 
 
-def test_the_real_catalog_declares_its_prerequisites_in_the_new_field(bundle) -> None:
+def test_the_fighting_styles_declare_no_slot_prerequisite(bundle) -> None:
+    """槽位关系由 ``choice.category`` 表达，``requires`` 不再复制一份。
+
+    两处并存时"哪个授予路径有效"会变成数据问题：一条 requires 能被删掉而
+    类别仍在，或反过来。结构只留一处。
+    """
+
     definitions = load_feat_definitions(bundle)
-    assert [r.kind for r in definitions["archery"].requires] == ["feature"]
+    for feat_id in (
+        "archery", "defense", "great_weapon_fighting", "two_weapon_fighting",
+    ):
+        assert definitions[feat_id].requires == ()
     assert definitions["grappler"].requires[0].any_of == {"str": 13, "dex": 13}
     assert [r.kind for r in definitions["boon_of_spell_recall"].requires] == ["spellcasting"]
     # 前置与属性提升都已迁出 legacy 袋子；只剩 P4 的 spell grants。
@@ -275,24 +284,19 @@ def _bare_character(*, feat_refs=()) -> dict:
     }
 
 
-def test_the_level_up_path_reports_a_missing_feature(bundle) -> None:
-    """The old behaviour was "no reason at all", because nothing read it.
+def test_a_class_without_the_slot_never_offers_the_category(bundle) -> None:
+    """没有该槽的 class 不可选风格，理由是"等级表里没有这个槽"，不是 requires。
 
-    A class without the Fighting Style slot saw every fighting style as
-    available; the only thing that kept it out of reach was that the category
-    never showed up in a level-up slot.  Asking for the category directly is
-    what turns that coincidence into a verdict.
+    旧实现靠四条 ``requires: [{kind: "feature", id: "fighting_style"}]`` 把
+    它们挡在外面；那让"这个 class 有没有槽"同时由等级表与专长声明回答。
+    现在只有等级表回答，所以断言看快照，而不是选项的 unavailable_reasons。
     """
 
     engine = Dnd2024AdvancementEngine(bundle)
-    snapshot = engine.catalog.snapshot("class:monk", 4)
-    options = engine._feat_options("fighting_style", _bare_character(), 4, snapshot)
-    assert {option["value"]: option["unavailable_reasons"] for option in options} == {
-        f"feat:{feat_id}": ["feature"]
-        for feat_id in (
-            "archery", "defense", "great_weapon_fighting", "two_weapon_fighting",
-        )
-    }
+    monk = engine.catalog.snapshot("class:monk", 4)
+    assert "fighting_style" not in monk["gained_feature_ids"]
+    fighter = engine.catalog.snapshot("class:fighter", 1)
+    assert "fighting_style" in fighter["gained_feature_ids"]
 
 
 def test_the_two_paths_agree_for_a_real_character(bundle) -> None:

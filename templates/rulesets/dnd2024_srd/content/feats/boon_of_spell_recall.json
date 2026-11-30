@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "kind": "feat",
+  "id": "boon_of_spell_recall",
+  "automation_level": "guided",
+  "category": "epic_boon",
+  "minimum_level": 19,
+  "requires": [
+    {
+      "kind": "spellcasting"
+    }
+  ],
+  "repeatable": false,
+  "ability_increase": {
+    "allowed": [
+      "int",
+      "wis",
+      "cha"
+    ],
+    "points": 1,
+    "pattern": "1",
+    "maximum": 30
+  },
+  "source_ref": "srd-5.2.1:p88:boon-of-spell-recall"
+}

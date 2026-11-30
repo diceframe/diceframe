@@ -53,7 +53,14 @@ class RecordingRng(SequenceRng):
 
 
 def bundle_with(base, **override):
-    """The real bundle with selected catalogs replaced (catalog fail-closed tests)."""
+    """The real bundle with selected entities replaced (fail-closed tests).
+
+    ``feat_list`` replaces the enumerated pool: feats are no longer a single
+    catalog entity, so the old ``advancement_feat_catalog=`` override no longer
+    reaches ``load_feat_definitions``.
+    """
+
+    feat_list = override.pop("feat_list", None)
 
     class _Bundle:
         manifest = base.manifest
@@ -64,6 +71,8 @@ def bundle_with(base, **override):
             return base.get(kind, ident)
 
         def list(self, kind):
+            if kind == "feat" and feat_list is not None:
+                return deepcopy(feat_list)
             return base.list(kind)
 
     return _Bundle()
@@ -672,8 +681,11 @@ def test_combat_catalog_rejects_invalid_bonus_dice() -> None:
 def test_advancement_rejects_invalid_feat_parameters() -> None:
     runtime = Dnd2024Runtime()
     bundle = runtime.load_bundle(LOCALE)
-    catalog = bundle.get("advancement_feat_catalog", "srd_advancement_feats")
-    feats = deepcopy(catalog["feats"])
+    feats = {
+        entity["id"]: deepcopy(entity)
+        for entity in bundle.list("feat")
+        if entity.get("category") != "origin"
+    }
 
     Dnd2024AdvancementEngine(bundle)
 
@@ -689,10 +701,7 @@ def test_advancement_rejects_invalid_feat_parameters() -> None:
         mutated = {**feats, "archery": {**feats["archery"], "parameters": bad}}
         with pytest.raises(ProgressionCatalogError):
             Dnd2024AdvancementEngine(
-                bundle_with(
-                    bundle,
-                    advancement_feat_catalog={**catalog, "feats": mutated},
-                ),
+                bundle_with(bundle, feat_list=[mutated[key] for key in feats]),
             )
 
     # 旧的白名单把每个数值钉在 1..10，惩罚值根本写不进来。注册表按条目给
@@ -702,10 +711,7 @@ def test_advancement_rejects_invalid_feat_parameters() -> None:
         "archery": {**feats["archery"], "parameters": {"ranged_attack_bonus": -2}},
     }
     Dnd2024AdvancementEngine(
-        bundle_with(
-            bundle,
-            advancement_feat_catalog={**catalog, "feats": negative},
-        ),
+        bundle_with(bundle, feat_list=[negative[key] for key in feats]),
     )
 
 
