@@ -1,0 +1,3 @@
+# src/webui/routes/mcp.py 返回给请求方的提示。
+"zh-CN":
+  auth_required: "MCP 需要已认证作者"

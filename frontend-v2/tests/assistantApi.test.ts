@@ -62,6 +62,7 @@ describe('assistant SSE client', () => {
       'event: session\ndata: {"session_id":"s-1"}\n\n',
       'event: status\ndata: {"message":"planning"}\n\n',
       'event: tool_start\ndata: {"tool":"create","label":"Create"}\n\n',
+      'event: plan\ndata: {"plan":{"intent":"写第二幕","steps":[]}}\n\n',
       'data: {"delta":"ok"}\n\n',
       'event: done\ndata: complete\n\n',
     ])))
@@ -90,7 +91,8 @@ describe('assistant SSE client', () => {
       }),
     }))
     expect(deltas).toEqual(['ok'])
-    expect(events.map(([event]) => event)).toEqual(['session', 'status', 'tool_start'])
+    expect(events.map(([event]) => event)).toEqual(['session', 'status', 'tool_start', 'plan'])
+    expect(events.at(-1)?.[1]).toEqual({ plan: { intent: '写第二幕', steps: [] } })
   })
 
   it('calls agent confirm, review, and session endpoints', async () => {

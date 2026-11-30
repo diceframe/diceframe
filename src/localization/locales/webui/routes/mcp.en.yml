@@ -1,0 +1,3 @@
+# Messages returned by src/webui/routes/mcp.py.
+en:
+  auth_required: "MCP requires an authenticated author"

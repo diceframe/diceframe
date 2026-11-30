@@ -3,11 +3,16 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NInput } from 'naive-ui'
 import { useLocale } from '@/composables/useLocale'
-import { creatorApi, type CreatorProject } from '@/api/creator'
+import { creatorApi, type CreatorManuscriptReference, type CreatorProject } from '@/api/creator'
+import type { AgentTask } from '@/api/assistant'
 import { creatorCopy } from './copy'
 import { detectProjectKind, computeContentOverview } from './contentOverview'
 import CreatorAssistantPanel from './CreatorAssistantPanel.vue'
 import SubmissionWizard from './SubmissionWizard.vue'
+import ManuscriptWorkspace from './manuscript/ManuscriptWorkspace.vue'
+import type { ManuscriptDiff } from './manuscript/diff'
+import { diffLines, summarize } from './manuscript/diff'
+import { runProgress } from './progress'
 
 const route = useRoute()
 const router = useRouter()
@@ -38,22 +43,42 @@ const projectKind = computed<string>(() => {
   return detectProjectKind(project.value.files)
 })
 
+const hasManuscript = computed(() =>
+  Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
+const manuscriptDiff = ref<Record<string, ManuscriptDiff>>({})
+
+// Run progress rail: the assistant owns the task, the studio shows it.
+const agentTask = ref<AgentTask | null>(null)
+const run = computed(() => runProgress(agentTask.value, locale.value === 'zh-CN'))
+
+// Story bible: manuscript reference markers, from the compile report.
+const manuscriptReferences = ref<CreatorManuscriptReference[]>([])
+async function loadCompile() {
+  if (!project.value) return
+  try {
+    const report = await creatorApi.compile(project.value.id)
+    manuscriptReferences.value = Array.isArray(report.references) ? report.references : []
+  } catch { /* keep the previous report */ }
+}
+
 const contentOverview = computed(() => {
   if (!project.value?.files) return null
   return computeContentOverview(project.value.files, projectKind.value, locale.value === 'zh-CN')
 })
-const editorGroup = ref<'overview' | 'content' | 'rules' | 'docs' | 'all'>('overview')
+const editorGroup = ref<'manuscript' | 'overview' | 'content' | 'rules' | 'docs' | 'all'>('overview')
 const fileSearch = ref('')
 const selectedFile = ref('')
 const selectedContent = ref('')
 const advancedEdit = ref(false)
 const EDITOR_GROUPS = [
+  { id: 'manuscript' as const, test: (p: string) => p.startsWith('manuscript/') },
   { id: 'overview' as const, test: (p: string) => ['plugin.json', 'config.schema.json', 'README.md', 'manifest.json'].includes(p) },
   { id: 'content' as const, test: (p: string) => p.startsWith('content/') || p.startsWith('adventures/') },
   { id: 'rules' as const, test: (p: string) => p.startsWith('rules/') || p.startsWith('content/rules/') },
   { id: 'docs' as const, test: (p: string) => p.startsWith('docs/') },
 ]
 const EDITOR_GROUP_KEYS = {
+  manuscript: 'creatorEditorGroupManuscript',
   overview: 'creatorEditorGroupOverview', content: 'creatorEditorGroupContent',
   rules: 'creatorEditorGroupRules', docs: 'creatorEditorGroupDocs', all: 'creatorEditorGroupAll',
 } as const
@@ -160,11 +185,72 @@ async function deleteProject() {
   finally { projectAction.value = '' }
 }
 
+async function saveManuscript(path: string, content: string) {
+  if (!project.value || projectAction.value) return
+  projectAction.value = 'save'
+  try {
+    const r = await creatorApi.update(project.value.id, {
+      expected_revision: project.value.revision,
+      files: { [path]: content },
+    })
+    project.value = r.project
+    manuscriptDiff.value = {}
+    void loadCompile()
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
+}
+
+async function deleteManuscript(path: string) {
+  if (!project.value || projectAction.value) return
+  projectAction.value = 'save'
+  try {
+    const r = await creatorApi.update(project.value.id, {
+      expected_revision: project.value.revision,
+      remove: [path],
+    })
+    project.value = r.project
+    manuscriptDiff.value = {}
+    void loadCompile()
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
+}
+
+const manuscriptUndoTo = computed(() => project.value?.undo?.to_revision ?? null)
+
+async function undoManuscriptRun() {
+  if (!project.value || projectAction.value) return
+  const target = project.value.undo?.to_revision
+  if (typeof target !== 'number') return
+  const message = locale.value === 'zh-CN'
+    ? `撤销本轮改动，回到 r${target}？`
+    : `Undo this run and go back to r${target}?`
+  if (!window.confirm(message)) return
+  projectAction.value = 'save'
+  try {
+    const r = await creatorApi.undo(project.value.id, project.value.revision, target)
+    project.value = r.project
+    manuscriptDiff.value = {}
+    void loadCompile()
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
+}
+
 async function reloadProject(changedPaths: string[] = []) {
   if (!project.value) return
+  const previous = { ...project.value.files }
   try {
     const r = await creatorApi.read(project.value.id)
     project.value = r.project
+    void loadCompile()
+    const diffs: Record<string, ManuscriptDiff> = {}
+    for (const path of changedPaths) {
+      if (!path.startsWith('manuscript/')) continue
+      const after = r.project.files[path]
+      if (after === undefined || after === previous[path]) continue
+      const lines = diffLines(previous[path] ?? '', after)
+      diffs[path] = { path, lines, ...summarize(lines) }
+    }
+    manuscriptDiff.value = diffs
     const nextFile = changedPaths.find(p => r.project.files[p]) || (selectedFile.value && r.project.files[selectedFile.value] ? selectedFile.value : Object.keys(r.project.files).sort()[0] || '')
     if (nextFile) { selectedFile.value = nextFile; selectedContent.value = r.project.files[nextFile] || '' }
   } catch { /* keep state */ }
@@ -176,6 +262,10 @@ async function load() {
   try {
     const r = await creatorApi.read(projectId.value)
     project.value = r.project
+    // A manuscript project is a writing workspace first. Open the prose view
+    // immediately so the first screen shows the work, with the agent beside it.
+    viewMode.value = Object.keys(r.project.files || {}).some(path => path.startsWith('manuscript/')) ? 'edit' : 'chat'
+    void loadCompile()
     const first = Object.keys(r.project.files).sort()[0] || ''
     selectedFile.value = first; selectedContent.value = first ? r.project.files[first] : ''
   } catch (e) { error.value = String(e) }
@@ -209,7 +299,7 @@ watch(projectId, load)
             {{ locale === 'zh-CN' ? '编辑' : 'Edit' }}
           </button>
         </div>
-        <button v-if="viewMode === 'edit'" type="button" :class="['studio-files-btn', { active: filesOpen }]" @click="filesOpen = !filesOpen">
+        <button v-if="viewMode === 'edit' && !hasManuscript" type="button" :class="['studio-files-btn', { active: filesOpen }]" @click="filesOpen = !filesOpen">
           {{ t('creatorStudioFilesToggle') }}
         </button>
         <div class="studio-publish-wrap">
@@ -261,6 +351,14 @@ watch(projectId, load)
       </div>
     </header>
 
+    <div v-if="run.active" class="studio-progress" role="status" aria-live="polite">
+      <span class="studio-progress-label">{{ run.label }}</span>
+      <div class="studio-progress-track">
+        <div class="studio-progress-fill" :class="{ paused: run.paused }" :style="{ width: `${run.percent}%` }" />
+      </div>
+      <span v-if="run.meta" class="studio-progress-meta">{{ run.meta }}</span>
+    </div>
+
     <p v-if="error" class="error-text studio-error">{{ error }}</p>
 
     <div v-if="loading" class="studio-loading muted">{{ t('modulesLoading') }}</div>
@@ -274,11 +372,13 @@ watch(projectId, load)
           :project-name="project.name"
           :project-revision="project.revision"
           :project-kind="projectKind"
+          :show-project-actions="false"
           :expanded="assistantExpanded"
           :wide="viewMode === 'edit' && filesOpen"
           @close="router.push({ name: 'creator' })"
           @toggle-expanded="assistantExpanded = !assistantExpanded"
           @files-changed="reloadProject"
+          @task="agentTask = $event"
         />
       </div>
 
@@ -298,8 +398,23 @@ watch(projectId, load)
         </ul>
       </aside>
 
+      <!-- Manuscript workspace (edit mode) -->
+      <ManuscriptWorkspace
+        v-if="viewMode === 'edit' && hasManuscript"
+        :files="project.files"
+        :revision="project.revision"
+        :busy="projectAction === 'save'"
+        :diffs="manuscriptDiff"
+        :references="manuscriptReferences"
+        :undo-to="manuscriptUndoTo"
+        @save="saveManuscript"
+        @delete="deleteManuscript"
+        @undo="undoManuscriptRun"
+        @dismiss-diff="manuscriptDiff = {}"
+      />
+
       <!-- Files panel (edit mode only) -->
-      <div v-if="viewMode === 'edit' && filesOpen" class="studio-files">
+      <div v-if="viewMode === 'edit' && !hasManuscript && filesOpen" class="studio-files">
         <div class="studio-files-header">
           <strong>{{ t('creatorFilesPanelTitle') }}</strong>
           <span class="muted">r{{ project.revision }}</span>
@@ -308,7 +423,7 @@ watch(projectId, load)
           </button>
         </div>
         <div class="studio-file-tabs" role="tablist">
-          <button v-for="g in ['overview', 'content', 'rules', 'docs', 'all'] as const" :key="g"
+          <button v-for="g in ['manuscript', 'overview', 'content', 'rules', 'docs', 'all'] as const" :key="g"
             type="button" role="tab" :aria-selected="editorGroup === g" :class="{ active: editorGroup === g }"
             @click="editorGroup = g">{{ t(EDITOR_GROUP_KEYS[g]) }}</button>
         </div>
@@ -380,10 +495,20 @@ watch(projectId, load)
 /* Body */
 .studio-loading { padding: 2rem; }
 .studio-error { padding: .5rem 1rem; }
+/* Run progress rail */
+.studio-progress { display: flex; align-items: center; gap: .6rem; padding: .3rem 1rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); font-size: .76rem; color: var(--df-text-muted); }
+.studio-progress-label { font-weight: 600; color: var(--df-text); white-space: nowrap; }
+.studio-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--df-surface-2); overflow: hidden; }
+.studio-progress-fill { height: 100%; border-radius: 999px; background: var(--df-interactive); transition: width .3s ease; }
+.studio-progress-fill.paused { background: color-mix(in srgb, var(--df-warning, #e0a34a) 80%, var(--df-interactive)); }
+.studio-progress-meta { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .studio-body { flex: 1; min-height: 0; display: grid; overflow: hidden; }
 .studio-body.mode-chat { grid-template-columns: 1fr 260px; }
 .studio-body.mode-edit { grid-template-columns: 1fr; }
 .studio-body.mode-edit:has(.studio-files) { grid-template-columns: 1fr 320px; }
+/* Manuscript mode: prose workspace on the left, assistant rail on the right. */
+.studio-body.mode-edit:has(.ms-workspace) { grid-template-columns: minmax(0, 1fr) minmax(300px, 38%); }
+.studio-body.mode-edit:has(.ms-workspace) .ms-workspace { order: -1; min-height: 0; }
 /* 最大化对话：收起总览/文件栏，对话占满整行 */
 .studio-body.assistant-max { grid-template-columns: 1fr !important; }
 .studio-body.assistant-max .studio-overview,
@@ -433,6 +558,8 @@ watch(projectId, load)
   .studio-body.mode-chat { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
   .studio-overview { border-left: 0; border-top: 1px solid var(--df-border-soft); max-height: 40vh; }
   .studio-body.mode-edit:has(.studio-files) { grid-template-columns: 1fr; }
+  .studio-body.mode-edit:has(.ms-workspace) { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  .studio-body.mode-edit:has(.ms-workspace) .ms-workspace { order: 0; max-height: 62vh; }
   .studio-files { border-left: 0; border-top: 1px solid var(--df-border-soft); max-height: 50vh; }
 }
 </style>
