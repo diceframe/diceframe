@@ -1,0 +1,218 @@
+"""Compile Creator manuscript sources into an installable adventure package.
+
+The manuscript layer is the authoring surface: ``manuscript/**/*.md`` is the
+only place an author or agent writes prose. Adventure JSON is a build artifact
+produced here, never stored in the project, so no agent ever has to rewrite a
+whole ``adventure.json`` to change a line of story.
+
+The Markdown conventions come from :func:`src.adventures.script_import.parse_script`
+(``#`` title, ``##`` chapter, ``###`` scene, ``GM:`` notes, reference markers),
+so the compiler adds no second dialect.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+from typing import Mapping
+
+from src.adventures.compatibility import default_runtime_requirement
+from src.adventures.script_import import parse_script
+
+MANUSCRIPT_PREFIX = 'manuscript/'
+MANUSCRIPT_SUFFIX = '.md'
+ADVENTURE_ROOT = 'adventures/'
+
+_DIRECTORY_ID_RE = re.compile(r'^[a-z0-9][a-z0-9_.-]*$')
+_SLUG_STRIP_RE = re.compile(r'[^a-z0-9_.-]+')
+
+
+@dataclass(frozen=True)
+class CompileResult:
+    """Outcome of one deterministic manuscript compile.
+
+    ``files`` is the full project file map with ``adventures/**`` merged in and
+    is only populated when ``ok`` is true; a failed compile never emits partial
+    artifacts. ``compiled`` holds just the generated paths, for previews and
+    diffs.
+    """
+
+    ok: bool
+    files: dict[str, str] = field(default_factory=dict)
+    compiled: dict[str, str] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    directories: dict[str, str] = field(default_factory=dict)  # path -> directory id
+    references: list[dict] = field(default_factory=list)  # story-bible refs, per source path
+
+
+def manuscript_paths(files: Mapping[str, str]) -> list[str]:
+    """Return sorted manuscript source paths; other project files are ignored."""
+    return sorted(
+        path for path in files
+        if path.startswith(MANUSCRIPT_PREFIX)
+        and path.lower().endswith(MANUSCRIPT_SUFFIX)
+    )
+
+
+def is_manuscript_path(path: str) -> bool:
+    """True only for ``manuscript/**/*.md``; every writer and reader enforces it."""
+    normalized = str(path or '').replace('\\', '/').strip('/')
+    return normalized.startswith(MANUSCRIPT_PREFIX) and normalized.lower().endswith(MANUSCRIPT_SUFFIX)
+
+
+def manuscript_text_allowed(text: str) -> bool:
+    """Manuscript text must not carry credential-like secrets."""
+    from src.runtime_diagnostics import redact_runtime_log_text
+
+    return redact_runtime_log_text(text) == text
+
+
+def directory_id_for(path: str) -> str:
+    """Derive a stable, canonical adventure directory id from a source path.
+
+    ASCII stems are used verbatim; anything else (for example a Chinese
+    chapter name) falls back to a content-independent hash of the path so the
+    id stays stable across revisions and runs.
+    """
+    stem = PurePosixPath(path.replace('\\', '/')).stem.lower()
+    slug = _SLUG_STRIP_RE.sub('-', stem.replace(' ', '-')).strip('-')
+    if slug and _DIRECTORY_ID_RE.fullmatch(slug):
+        return slug
+    digest = hashlib.sha256(path.replace('\\', '/').encode('utf-8')).hexdigest()[:10]
+    return f'ms-{digest}'
+
+
+def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> CompileResult:
+    """Compile every manuscript file into ``adventures/<id>/`` package files.
+
+    Pure and deterministic: the same sources always produce byte-identical
+    output, which the build receipt's content hash relies on. Any failure
+    aborts the whole compile instead of emitting a partially valid package.
+    """
+    sources = manuscript_paths(files)
+    if not sources:
+        return CompileResult(ok=True, files=dict(files))
+
+    locale = _normalize_locale(locale)
+    plugin = _plugin_metadata(files)
+    source_ref = f"plugin:{plugin['id']}" if plugin.get('id') else 'creator:manuscript'
+    version = str(plugin.get('version') or '1.0.0')
+
+    compiled: dict[str, str] = {}
+    errors: list[str] = []
+    warnings: list[str] = []
+    directories: dict[str, str] = {}
+    owners: dict[str, str] = {}
+    references: list[dict] = []
+    seen_references: set[tuple] = set()
+
+    for path in sources:
+        directory = directory_id_for(path)
+        if directory in owners:
+            errors.append(
+                f'{path}: 目录 id "{directory}" 与 {owners[directory]} 冲突，请重命名其中一个稿件')
+            continue
+        owners[directory] = path
+        try:
+            parsed = parse_script(
+                str(files[path]).encode('utf-8'),
+                f'{PurePosixPath(path).stem}.md',
+                default_runtime_requirement(),
+                locale,
+            )
+        except ValueError as exc:
+            errors.append(f'{path}: {exc}')
+            continue
+        compiled_files = _retarget(parsed['files'], directory, source_ref, version, locale)
+        for relative, payload in compiled_files.items():
+            compiled[f'{ADVENTURE_ROOT}{directory}/{relative}'] = payload
+        directories[path] = directory
+        warnings.extend(f'{path}: {warning}' for warning in parsed.get('warnings') or ())
+        for reference in parsed.get('references') or ():
+            if not isinstance(reference, dict):
+                continue
+            key = (path, reference.get('kind'), reference.get('id'))
+            if key in seen_references:
+                continue
+            seen_references.add(key)
+            references.append({'path': path, **{name: reference.get(name) for name in
+                ('kind', 'id', 'source_kind', 'source_id')}})
+
+    if errors:
+        return CompileResult(ok=False, errors=errors, warnings=warnings, directories=directories,
+                         references=references)
+
+    if compiled and isinstance(files.get('plugin.json'), str):
+        declared = _declare_packages(files['plugin.json'], sorted(set(directories.values())))
+        if declared is not None:
+            compiled['plugin.json'] = declared
+
+    merged = {path: value for path, value in files.items()
+              if not path.startswith(ADVENTURE_ROOT)}
+    merged.update(compiled)
+    return CompileResult(ok=True, files=merged, compiled=compiled,
+                         warnings=warnings, directories=directories, references=references)
+
+
+_SUPPORTED_LOCALES = ('zh-CN', 'en', 'ja', 'de')
+
+
+def _normalize_locale(value: str) -> str:
+    return value if value in _SUPPORTED_LOCALES else 'en'
+
+
+def _plugin_metadata(files: Mapping[str, str]) -> dict:
+    raw = files.get('plugin.json')
+    if not isinstance(raw, str) or not raw.strip():
+        return {}
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _declare_packages(raw: str, directories: list[str]) -> str | None:
+    """Declare compiled adventure directories in the package manifest.
+
+    Installers load declared-only packages; without this field the compiled
+    pack validates but its adventure never loads. Returns None for an
+    unreadable manifest so the normal validator reports the real error.
+    """
+    try:
+        manifest = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    manifest['adventure_packages'] = [f'{ADVENTURE_ROOT}{directory}' for directory in directories]
+    return _dump(manifest)
+
+
+def _retarget(files: Mapping[str, dict], directory: str, source_ref: str,
+              version: str, locale: str) -> dict[str, str]:
+    """Point one parsed adventure at this package's identity and locale."""
+    graph = dict(files['adventure.json'])
+    graph['id'] = directory
+    graph['source_ref'] = source_ref
+    manifest = dict(files['manifest.json'])
+    manifest['adventure_id'] = f'plugin:{directory}'
+    manifest['version'] = version
+    manifest['default_locale'] = locale
+    manifest['supported_locales'] = [locale]
+    manifest['required_runtime'] = default_runtime_requirement()
+    localized = dict(files[f'locales/{locale}/adventure.json'])
+    localized['locale'] = locale
+    localized['target'] = {'kind': 'adventure', 'id': directory}
+    return {
+        'manifest.json': _dump(manifest),
+        'adventure.json': _dump(graph),
+        f'locales/{locale}/adventure.json': _dump(localized),
+    }
+
+
+def _dump(value: dict) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2)

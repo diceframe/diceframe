@@ -32,7 +32,7 @@ const capabilityHasMore = ref(false)
 const capabilityDiscoveryHint = ref('')
 const capabilityRevision = ref('')
 let capabilityRequestId = 0
-const resourceKeys = ['game_key', 'world_id', 'book_id', 'card_id'] as const
+const resourceKeys = ['game_key', 'world_id', 'book_id', 'card_id', 'project_id'] as const
 const currentScope = computed<Record<string, string>>(() => {
   const normalized: Record<string, string> = {}
   for (const key of resourceKeys) {
@@ -45,13 +45,22 @@ const currentScope = computed<Record<string, string>>(() => {
 })
 const hasValidCurrentScope = computed(() => Object.keys(currentScope.value).length > 0)
 const stepOptions = [8, 16, 32, 48, 64].map(value => ({ label: String(value), value }))
-const fallbackDomains = ['application', 'lorebook', 'worlds', 'games', 'adventures', 'recovery', 'ruleset', 'settings', 'plugins']
+const fallbackDomains = ['creator', 'application', 'lorebook', 'worlds', 'games', 'adventures', 'recovery', 'ruleset', 'settings', 'plugins']
 const domainOptions = computed(() => [{ label: 'All', value: '' }, ...(capabilityDomains.value
   ? capabilityDomains.value.map(item => ({ label: item.domain, value: item.domain }))
   : fallbackDomains.map(value => ({ label: value, value })))])
 const scope = computed(() => scopeMode.value === 'all' ? {} : currentScope.value)
 const currentScopeLabel = computed(() => hasValidCurrentScope.value ? copy.value.current : copy.value.currentUnavailable)
 const grantDisabled = computed(() => props.busy || (scopeMode.value === 'current' && !hasValidCurrentScope.value))
+const creatorScope = computed(() => Boolean(currentScope.value.project_id))
+const needsAttention = computed(() => Boolean(
+  props.pendingApproval
+  || props.error
+  || ['approval_required', 'recovery_required', 'interrupted', 'failed', 'partial'].includes(props.task?.status || ''),
+))
+watch(needsAttention, value => {
+  if (value) expanded.value = true
+}, { immediate: true })
 function toggleAuthorization() {
   expanded.value = !expanded.value
   if (props.pendingApproval) props.onReview?.()
@@ -139,6 +148,10 @@ function clearCapabilitySearch() {
     </button>
     <div v-show="expanded" class="agent-authorization-body">
       <p>{{ copy.hint }}</p>
+        <div v-if="creatorScope" class="agent-authorization-project" data-testid="agent-authorization-project">
+          <strong>{{ locale.startsWith('zh') ? '当前创作工程' : 'Open Creator project' }}</strong>
+          <span>{{ locale.startsWith('zh') ? '本次任务只会修改这个工程，完成后可整轮撤销。' : 'This task can change only this project and can be undone as one run.' }}</span>
+        </div>
       <div v-if="disabled" class="agent-authorization-disabled" role="status">{{ copy.disabled }}</div>
       <template v-else>
         <div class="agent-authorization-scope">
@@ -200,6 +213,9 @@ function clearCapabilitySearch() {
 .agent-authorization-steps { display: flex; align-items: center; gap: 8px; }
 .agent-authorization-steps .n-select { width: 70px; }
 .agent-authorization-effect { color: var(--df-text-muted); }
+.agent-authorization-project { display: grid; gap: 2px; padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--df-interactive) 28%, var(--df-border-soft)); border-radius: var(--df-radius-sm); background: color-mix(in srgb, var(--df-interactive) 7%, var(--df-surface-2)); }
+.agent-authorization-project strong { color: var(--df-text); font-size: 11px; }
+.agent-authorization-project span { color: var(--df-text-muted); line-height: 1.4; }
 .agent-authorization-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .agent-authorization-task { color: var(--df-interactive-strong); }
 .agent-authorization-error, .agent-authorization-disabled { color: var(--df-danger-strong); }

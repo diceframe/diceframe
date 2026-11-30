@@ -18,16 +18,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from src.creator.manuscript import compile_project, is_manuscript_path
+
 
 _PROJECT_ID_RE = re.compile(r"^project-[a-zA-Z0-9_-]{8,48}$")
 _MAX_PROJECTS = 256
 _MAX_FILES = 2048
 _MAX_FILE_BYTES = 256 * 1024
 _MAX_TOTAL_BYTES = 4 * 1024 * 1024
+# Undo history keeps the previous content of changed files, bounded per project.
+_MAX_HISTORY_ENTRIES = 128
+_MAX_HISTORY_BYTES = 256 * 1024
 PROJECT_INDEX_LIMIT = 8
 PROJECT_RANGE_CHARS = 2800
 _PROJECT_PAGE_JSON_CHARS = 3500
 _SECRET_NAME_RE = re.compile(r"(^|/)(?:\.env(?:\.|$)|id_rsa|id_ed25519|secrets?\.json|credentials?\.json)$", re.I)
+_MANUSCRIPT_ONLY = "稿件工具只能写入 manuscript/ 下的 .md 文件"
 
 
 def _now() -> str:
@@ -38,6 +44,104 @@ def _digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(
         json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+
+
+def _project_locale(files: dict[str, str]) -> str:
+    """Locale for manuscript compilation, taken from the package metadata."""
+    raw = files.get("plugin.json")
+    if isinstance(raw, str):
+        try:
+            manifest = json.loads(raw)
+        except json.JSONDecodeError:
+            manifest = None
+        if isinstance(manifest, dict):
+            declared = str(manifest.get("default_locale") or "").strip()
+            if declared:
+                return declared
+    return "zh-CN"
+
+
+def _compiled_files(files: dict[str, str]) -> tuple[dict[str, str], list[str]]:
+    """Return the files the package build should use.
+
+    Manuscript projects compile to ``adventures/**`` here, so stored project
+    files stay prose-only. Projects without ``manuscript/`` sources pass
+    through unchanged, keeping legacy pack projects on their existing path.
+    """
+    result = compile_project(files, locale=_project_locale(files))
+    if not result.ok:
+        return {}, result.errors
+    return result.files, []
+
+
+def _file_hash(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _apply_edits(text: str, edits: Any) -> str:
+    """Apply non-overlapping code-point range edits to one file."""
+    if not isinstance(edits, list) or not 1 <= len(edits) <= 32:
+        raise ValueError("edits 必须是 1–32 个区间修改")
+    parsed: list[tuple[int, int, str]] = []
+    for edit in edits:
+        if not isinstance(edit, dict):
+            raise ValueError("每个区间修改必须是对象")
+        start, end, replacement = edit.get("start"), edit.get("end"), edit.get("replacement")
+        if type(start) is not int or type(end) is not int or not isinstance(replacement, str):
+            raise ValueError("区间修改需要整数 start/end 和字符串 replacement")
+        if not 0 <= start <= end <= len(text):
+            raise ValueError("区间修改超出文件范围")
+        parsed.append((start, end, replacement))
+    parsed.sort(key=lambda item: (item[0], item[1]))
+    for previous, current in zip(parsed, parsed[1:]):
+        if current[0] < previous[1]:
+            raise ValueError("区间修改不得重叠")
+    for start, end, replacement in reversed(parsed):
+        text = text[:start] + replacement + text[end:]
+    return text
+
+
+def _reference_counts(references: list[dict]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for reference in references:
+        kind = str(reference.get("kind") or "")
+        if kind:
+            counts[kind] = counts.get(kind, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def _undo_target(project: dict[str, Any], floor: int) -> int | None:
+    """Revision the latest task run started from, or the previous revision.
+
+    Only labelled run checkpoints count: the per-save revision markers that
+    ``update`` appends would otherwise shorten undo to a single edit.
+    """
+    current = int(project.get("revision") or 0)
+    for checkpoint in reversed(project.get("checkpoints") or []):
+        if not isinstance(checkpoint, dict) or checkpoint.get("label") != "task":
+            continue
+        revision = checkpoint.get("revision")
+        if type(revision) is int and floor <= revision < current:
+            return revision
+    return current - 1 if current > floor else None
+
+
+def _trim_history(project: dict[str, Any]) -> None:
+    """Keep undo history inside its caps; raise the floor when entries go.
+
+    ``history_floor`` is the oldest revision an undo may target: once any
+    entry at revision R is dropped, changes made in R can no longer be
+    reverted, so only targets at or above R remain safe (fail closed).
+    """
+    history = project.get("history") or []
+    floor = int(project.get("history_floor") or 0)
+    total = sum(len(entry.get("before") or "") for entry in history)
+    while history and (len(history) > _MAX_HISTORY_ENTRIES or total > _MAX_HISTORY_BYTES):
+        dropped = history.pop(0)
+        total -= len(dropped.get("before") or "")
+        floor = max(floor, int(dropped.get("revision") or 0))
+    project["history"] = history
+    project["history_floor"] = floor
 
 
 class CreatorProjectStore:
@@ -172,8 +276,12 @@ class CreatorProjectStore:
         project = self._owned(state, owner_id, project_id)
         result = deepcopy(project)
         result.pop("owner_id", None)
+        floor = int(project.get("history_floor") or 0)
+        result.pop("history", None)
+        result.pop("history_floor", None)
         result["id"] = self._project_id(project_id)
         result["digest"] = self._source_digest(project, result["id"])
+        result["undo"] = {"to_revision": _undo_target(project, floor)}
         return {"ok": True, "project": result}
 
     @staticmethod
@@ -181,7 +289,8 @@ class CreatorProjectStore:
         # Derived receipts don't change the source revision. The projection is
         # shallow: digesting does not copy all file text and metadata again.
         return _digest({**{key: value for key, value in project.items()
-                          if key not in {"owner_id", "build_receipts"}}, "id": project_id})
+                          if key not in {"owner_id", "build_receipts", "history", "history_floor"}},
+                        "id": project_id})
 
     @staticmethod
     def _require_revision(project: dict, expected_revision: int) -> int:
@@ -255,6 +364,109 @@ class CreatorProjectStore:
                 "offset": offset, "end_offset": end, "total_chars": len(text), "has_more": end < len(text),
                 "next_offset": end if end < len(text) else None, "content": content}
 
+    def create_file(self, owner_id: str, project_id: str, *, expected_revision: int,
+                    path: str, content: str,
+                    allow_path: Callable[[str], bool] | None = None,
+                    allow_text: Callable[[str], bool] | None = None,
+                    manuscript_only: bool = True) -> dict[str, Any]:
+        """Create a new project file at the current revision.
+
+        Existing files are refused: rewriting them must go through
+        :meth:`patch_file` so the author's current text is never replaced blind.
+        """
+        project = self._owned(self._load(), owner_id, project_id)
+        self._require_revision(project, expected_revision)
+        path = self._file_path(path)
+        if manuscript_only and not is_manuscript_path(path):
+            raise PermissionError(_MANUSCRIPT_ONLY)
+        if path in (project.get("files") or {}):
+            raise ValueError("Creator 工程文件已存在，请用区间补丁修改")
+        if allow_path is not None and not allow_path(path):
+            raise PermissionError("无法通过 Agent 写入该工程路径")
+        if not isinstance(content, str):
+            raise ValueError("文件内容必须是字符串")
+        if allow_text is not None and not allow_text(content):
+            raise PermissionError("文件内容可能含敏感信息，不能通过 Agent 写入")
+        updated = self.update(owner_id, project_id, expected_revision=expected_revision,
+                              files={path: content})
+        return {**updated, "path": path, "file_hash": _file_hash(content),
+                "total_chars": len(content)}
+
+    def patch_file(self, owner_id: str, project_id: str, *, expected_revision: int,
+                   path: str, file_hash: str, edits: Any,
+                   allow_path: Callable[[str], bool] | None = None,
+                   allow_text: Callable[[str], bool] | None = None,
+                   manuscript_only: bool = True) -> dict[str, Any]:
+        """Apply code-point range edits to one file the caller has just read.
+
+        ``file_hash`` must match the current content, so a stale or partially
+        read source never lands. The whole project write stays one revision.
+        """
+        project = self._owned(self._load(), owner_id, project_id)
+        self._require_revision(project, expected_revision)
+        path = self._file_path(path)
+        if manuscript_only and not is_manuscript_path(path):
+            raise PermissionError(_MANUSCRIPT_ONLY)
+        if allow_path is not None and not allow_path(path):
+            raise PermissionError("无法通过 Agent 写入该工程路径")
+        files = project.get("files") or {}
+        if path not in files:
+            raise KeyError("Creator 工程文件不存在")
+        text = files[path]
+        if allow_text is not None and not allow_text(text):
+            raise PermissionError("工程文件可能含敏感内容，不能通过 Agent 修改；请使用工程编辑器")
+        if file_hash != _file_hash(text):
+            raise ValueError("工程文件内容已变化，请重新读取目标区间后再修改")
+        updated_text = _apply_edits(text, edits)
+        if allow_text is not None and not allow_text(updated_text):
+            raise PermissionError("修改结果可能含敏感信息，已拒绝写入")
+        updated = self.update(owner_id, project_id, expected_revision=expected_revision,
+                              files={path: updated_text})
+        return {**updated, "path": path, "file_hash": _file_hash(updated_text),
+                "total_chars": len(updated_text)}
+
+    def mark_checkpoint(self, owner_id: str, project_id: str, *, revision: int,
+                        label: str = "task") -> dict[str, Any]:
+        """Record where a run started so a whole writing task can be undone."""
+        state = self._load()
+        project = self._owned(state, owner_id, project_id)
+        current = int(project.get("revision") or 0)
+        if type(revision) is not int or not 0 <= revision <= current:
+            return {"ok": True, "checkpointed": False, "revision": current}
+        checkpoints = project.setdefault("checkpoints", [])
+        last = checkpoints[-1] if checkpoints else None
+        if not (isinstance(last, dict) and last.get("revision") == revision
+                and last.get("label") == label):
+            checkpoints.append({"revision": revision, "updated_at": _now(), "label": label})
+            project["checkpoints"] = checkpoints[-32:]
+            self._save(state)
+        return {"ok": True, "checkpointed": True, "revision": revision}
+
+    def undo(self, owner_id: str, project_id: str, *, expected_revision: int,
+             to_revision: int | None = None) -> dict[str, Any]:
+        """Revert every change made after ``to_revision`` (default: last run)."""
+        project = self._owned(self._load(), owner_id, project_id)
+        current = self._require_revision(project, expected_revision)
+        floor = int(project.get("history_floor") or 0)
+        target = _undo_target(project, floor) if to_revision is None else to_revision
+        if type(target) is not int or not 0 <= target < current:
+            raise ValueError("没有可撤销的改动")
+        if target < floor:
+            raise ValueError("撤销历史已超出保留范围")
+        restore: dict[str, str | None] = {}
+        for entry in project.get("history") or []:
+            if int(entry.get("revision") or 0) > target:
+                path = str(entry.get("path") or "")
+                if path and path not in restore:
+                    restore[path] = entry.get("before")
+        if not restore:
+            raise ValueError("没有可撤销的改动")
+        files = {path: value for path, value in restore.items() if isinstance(value, str)}
+        remove = [path for path, value in restore.items() if value is None]
+        updated = self.update(owner_id, project_id, expected_revision=current,
+                              files=files or None, remove=remove or None)
+        return {**updated, "undone_to": target}
+
     def update(
         self,
         owner_id: str,
@@ -271,6 +483,7 @@ class CreatorProjectStore:
         project = self._owned(state, owner_id, project_id)
         current_revision = self._require_revision(project, expected_revision)
         current = self._normalize_files(project.get("files") or {})
+        previous = dict(current)
         if files is not None:
             current.update(self._normalize_files(files))
         if remove is not None:
@@ -288,6 +501,14 @@ class CreatorProjectStore:
         # 项目内容与 revision 完全不变。
         current = self._normalize_files(current)
         project["files"] = current
+        changed_paths = {self._file_path(path) for path in (files or {})}
+        if remove is not None:
+            changed_paths.update(self._file_path(item) for item in remove)
+        history = project.setdefault("history", [])
+        for path in sorted(changed_paths):
+            history.append({"revision": current_revision + 1, "path": path,
+                            "before": previous.get(path)})
+        _trim_history(project)
         project["revision"] = current_revision + 1
         project["updated_at"] = _now()
         checkpoints = project.setdefault("checkpoints", [])
@@ -323,9 +544,36 @@ class CreatorProjectStore:
                 archive.writestr(info, str(files[relative_path]).encode("utf-8"))
         return buffer.getvalue()
 
-    def validate(self, owner_id: str, project_id: str) -> dict[str, Any]:
+    def compile(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        """Report how the manuscript sources compile, without packaging.
+
+        Returns artifact paths and sizes rather than their content: the model
+        needs to know whether the build is clean, not to re-read generated JSON.
+        """
         project = self.read(owner_id, project_id)["project"]
         files = project.get("files") or {}
+        result = compile_project(files, locale=_project_locale(files))
+        return {
+            "ok": result.ok,
+            "project_id": project["id"],
+            "revision": project["revision"],
+            "digest": project["digest"],
+            "errors": result.errors,
+            "warnings": result.warnings,
+            "directories": result.directories,
+            "artifacts": [{"path": path, "chars": len(payload)}
+                           for path, payload in sorted(result.compiled.items())],
+            "references": result.references,
+            "reference_counts": _reference_counts(result.references),
+        }
+
+    def validate(self, owner_id: str, project_id: str) -> dict[str, Any]:
+        project = self.read(owner_id, project_id)["project"]
+        files, compile_errors = _compiled_files(project.get("files") or {})
+        if compile_errors:
+            return {"ok": False, "project_id": project["id"], "revision": project["revision"],
+                    "digest": project["digest"], "manifest": {}, "errors": compile_errors,
+                    "package_check": None, "installable": False}
         errors: list[str] = []
         manifest: dict[str, Any] = {}
         raw_manifest = files.get("plugin.json")
@@ -374,7 +622,7 @@ class CreatorProjectStore:
         if not checked["ok"]:
             return {"ok": False, **checked, "preview": None}
         project = self.read(owner_id, project_id)["project"]
-        files = project.get("files") or {}
+        files, _ = _compiled_files(project.get("files") or {})
         manifest = checked["manifest"]
         resource_counts: dict[str, int] = {}
         for path in files:
@@ -432,7 +680,11 @@ class CreatorProjectStore:
         plugin_id = str(checked["manifest"].get("id") or "").strip()
         version = str(checked["manifest"].get("version") or "0.0.0").strip()
         receipt_id = f"build:{project['revision']}:{project['digest']}"
-        files = project.get("files") or {}
+        files, compile_errors = _compiled_files(project.get("files") or {})
+        if compile_errors:
+            return {"ok": False, "project_id": project["id"], "revision": project["revision"],
+                    "digest": project["digest"], "manifest": checked["manifest"],
+                    "errors": compile_errors, "package_check": None, "installable": False}
         payload = self._package_payload(plugin_id, files)
         artifact_sha256 = hashlib.sha256(payload).hexdigest()
         state = self._load()

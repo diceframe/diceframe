@@ -25,6 +25,21 @@ class FakeCreatorApi:
             "revision": expected_revision,
         }
 
+    def undo_creator_project(self, owner_id, project_id, *, expected_revision, to_revision=None):
+        return {
+            "ok": True, "owner": owner_id, "project_id": project_id,
+            "undone_to": to_revision, "revision": expected_revision + 1,
+        }
+
+    def compile_creator_project(self, owner_id, project_id):
+        if project_id == 'missing':
+            raise KeyError("Creator 工程不存在")
+        return {
+            "ok": True, "owner": owner_id, "project_id": project_id,
+            "reference_counts": {"npc": 1},
+            "references": [{"path": "manuscript/a.md", "kind": "npc", "id": "mara"}],
+        }
+
 
 @pytest.fixture
 def creator_app():
@@ -62,6 +77,42 @@ async def test_creator_preview_and_submission_routes_keep_owner_and_confirmation
         payload = await submitted.json()
         assert payload["submission"]["release_tag"] == "v1.0.0"
         assert payload["revision"] == 2
+
+
+@pytest.mark.asyncio
+async def test_creator_compile_route_is_owner_scoped_and_read_only(creator_app):
+    async with TestClient(TestServer(creator_app)) as client:
+        response = await client.post("/api/creator/projects/project-harbor/compile")
+        assert response.status == 200
+        body = await response.json()
+        assert body["owner"] == "alice"
+        assert body["reference_counts"] == {"npc": 1}
+        assert body["references"][0]["id"] == "mara"
+
+
+@pytest.mark.asyncio
+async def test_creator_compile_reports_a_declared_error_code(creator_app):
+    async with TestClient(TestServer(creator_app)) as client:
+        response = await client.post("/api/creator/projects/missing/compile")
+        assert response.status == 404
+        body = await response.json()
+        assert body["ok"] is False
+        assert body["error_code"] == "route_creator_project_not_found"
+        assert "Creator 工程不存在" in body["error"]
+
+
+@pytest.mark.asyncio
+async def test_creator_undo_route_requires_confirmation_and_passes_the_target(creator_app):
+    async with TestClient(TestServer(creator_app)) as client:
+        denied = await client.post("/api/creator/projects/project-harbor/undo",
+                                   json={"expected_revision": 3, "to_revision": 1})
+        assert denied.status == 403
+        result = await client.post("/api/creator/projects/project-harbor/undo",
+                                   json={"expected_revision": 3, "to_revision": 1},
+                                   headers={"X-TRPG-Confirm": "true"})
+        assert result.status == 200
+        body = await result.json()
+        assert body["owner"] == "alice" and body["undone_to"] == 1 and body["revision"] == 4
 
 
 @pytest.mark.asyncio

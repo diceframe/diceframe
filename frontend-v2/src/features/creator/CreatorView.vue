@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NButton, NInput, NIcon } from 'naive-ui'
-import { MapOutline, OptionsOutline, GameControllerOutline, BuildOutline } from '@vicons/ionicons5'
+import { MapOutline, OptionsOutline, GameControllerOutline, BuildOutline, BookOutline } from '@vicons/ionicons5'
 import { useLocale } from '@/composables/useLocale'
 import { creatorCopy } from './copy'
 import type { CreatorCardId, CreatorPackageExportMode } from './copy'
@@ -62,7 +62,7 @@ const packageExportMode = ref<CreatorPackageExportMode | null>(null)
 // ── Hero input ──────────────────────────────────────────────
 const heroInput = ref('')
 const heroLoading = ref(false)
-const heroKind = ref<CreatorTemplateId>('adventure')
+const heroKind = ref<CreatorTemplateId>('manuscript')
 
 // ── Template inline expansion ───────────────────────────────
 const expandedTemplate = ref<CreatorTemplateId | null>(null)
@@ -72,6 +72,7 @@ const templateLoading = ref(false)
 const wizardTypes = computed(() => {
   const zh = locale.value === 'zh-CN'
   return [
+    { id: 'manuscript' as CreatorTemplateId, icon: BookOutline, title: zh ? '故事稿件' : 'Manuscript', desc: zh ? '按幕写正文，AI 直接改稿' : 'Write prose; the AI edits the draft', warning: '' },
     { id: 'adventure' as CreatorTemplateId, icon: MapOutline, title: zh ? '冒险故事' : 'Adventure', desc: zh ? '剧情、NPC、遭遇、章节' : 'Story, NPCs, encounters, chapters', warning: '' },
     { id: 'rule' as CreatorTemplateId, icon: OptionsOutline, title: zh ? '规则系统' : 'Ruleset', desc: zh ? '属性、骰制、战斗模型' : 'Attributes, dice, combat model', warning: '' },
     { id: 'gameplay' as CreatorTemplateId, icon: GameControllerOutline, title: zh ? '玩法机制' : 'Gameplay', desc: zh ? '回合、阶段、推进方式' : 'Turns, phases, progression', warning: zh ? '高级·需编码，产出设计草稿' : 'Advanced · produces a design draft only' },
@@ -142,6 +143,7 @@ async function startFromTemplate(type: CreatorTemplateId) {
 function projectKindLabel(project: CreatorProjectSummary): string {
   const kind = project.source?.kind || project.source?.plugin_type || ''
   const zh = locale.value === 'zh-CN'
+  if (kind === 'manuscript') return zh ? '稿件' : 'Manuscript'
   if (kind === 'tool' || kind === 'toolkit') return zh ? '工具' : 'Tool'
   if (kind === 'rule') return zh ? '规则' : 'Rule'
   if (kind === 'gameplay') return zh ? '玩法' : 'Gameplay'
@@ -150,6 +152,7 @@ function projectKindLabel(project: CreatorProjectSummary): string {
 
 function inferKindId(project: CreatorProjectSummary): CreatorTemplateId {
   const kind = project.source?.kind || project.source?.plugin_type || ''
+  if (kind === 'manuscript') return 'manuscript'
   if (kind === 'tool' || kind === 'toolkit') return 'toolkit'
   if (kind === 'rule') return 'rule'
   if (kind === 'gameplay') return 'gameplay'

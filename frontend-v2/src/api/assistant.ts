@@ -15,7 +15,7 @@ export type AssistantContext = {
   project_id?: string
 }
 
-export type AgentEventName = 'session' | 'status' | 'tool_start' | 'tool_result' | 'draft' | 'approval' | 'navigate' | 'authorization' | 'task'
+export type AgentEventName = 'session' | 'status' | 'tool_start' | 'tool_result' | 'draft' | 'approval' | 'navigate' | 'authorization' | 'task' | 'plan'
 
 export type AgentAuthorizationMode = 'suggest' | 'routine' | 'task'
 export interface AgentAuthorization {
@@ -227,7 +227,7 @@ function dispatchEvent(block: string, handlers: AssistantStreamHandlers): boolea
   if (!data) return false
 
   const payload = parsePayload(data)
-  if (event === 'session' || event === 'status' || event === 'tool_start' || event === 'tool_result' || event === 'draft' || event === 'approval' || event === 'navigate' || event === 'authorization' || event === 'task') {
+  if (event === 'session' || event === 'status' || event === 'tool_start' || event === 'tool_result' || event === 'draft' || event === 'approval' || event === 'navigate' || event === 'authorization' || event === 'task' || event === 'plan') {
     handlers.onAgentEvent?.(event, payload)
   }
   if (event === 'error') {
