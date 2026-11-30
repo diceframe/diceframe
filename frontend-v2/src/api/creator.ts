@@ -92,6 +92,20 @@ export const creatorApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ expected_revision: expectedRevision }),
     }),
+  playtest: (projectId: string, expectedRevision: number, ruleId = '', language = '') =>
+    api<{
+      ok: boolean
+      game_key?: string
+      module_id?: string
+      adventure_id?: string
+      error_code?: string
+      error?: string
+      errors?: string[]
+    }>('/creator/projects/' + encodeURIComponent(projectId) + '/playtest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expected_revision: expectedRevision, rule_id: ruleId, language }),
+    }),
   delete: (projectId: string) =>
     api<{ ok: boolean; deleted?: boolean }>('/creator/projects/' + encodeURIComponent(projectId), {
       method: 'DELETE',

@@ -23,10 +23,9 @@ function openStudio(project: CreatorProjectSummary, initialPrompt?: string) {
 
 // ── Template tiles ──────────────────────────────────────────
 type CreatorGroup = 'story' | 'foundation' | 'source' | 'tools' | 'packaging'
+// Local assets and the store live in their own modules; only the occasional
+// text/export tools stay inside the studio home.
 const groups: Array<{ id: CreatorGroup; cards: CreatorCardId[] }> = [
-  { id: 'story', cards: ['adventures'] },
-  { id: 'foundation', cards: ['worlds', 'lorebook', 'rules'] },
-  { id: 'source', cards: ['modules'] },
   { id: 'tools', cards: ['textReview'] },
   { id: 'packaging', cards: ['exportAdventureModule', 'exportAdventureBundle'] },
 ]
@@ -234,9 +233,22 @@ onMounted(loadProjects)
 
     <p v-if="projectError" class="creator-error" role="alert">{{ projectError }}</p>
 
-    <!-- ── 内容资产与工具（折叠） ── -->
+    <!-- ── 本机内容与游玩 ── -->
+    <section class="creator-local" data-testid="creator-local">
+      <h2 class="creator-section-title">{{ locale === 'zh-CN' ? '本机内容与游玩' : 'Local content & play' }}</h2>
+      <div class="creator-local-links">
+        <RouterLink :to="{ name: 'modules' }">{{ locale === 'zh-CN' ? '内容包与商店' : 'Packages & store' }}</RouterLink>
+        <RouterLink :to="{ name: 'adventures' }">{{ locale === 'zh-CN' ? '本机冒险' : 'Your adventures' }}</RouterLink>
+        <RouterLink :to="{ name: 'worlds' }">{{ locale === 'zh-CN' ? '世界' : 'Worlds' }}</RouterLink>
+        <RouterLink :to="{ name: 'lorebook' }">{{ locale === 'zh-CN' ? '资料册' : 'Lorebooks' }}</RouterLink>
+        <RouterLink :to="{ name: 'rules' }">{{ locale === 'zh-CN' ? '规则' : 'Rules' }}</RouterLink>
+      </div>
+      <p class="creator-local-hint">{{ locale === 'zh-CN' ? '做好的作品在工作台点「试玩」直接在本机开一局；安装、升级和商店都在内容包。' : 'Hit Playtest in the workbench to run your pack locally; install, update and the store live under Packages.' }}</p>
+    </section>
+
+    <!-- ── 进阶工具（折叠） ── -->
     <details class="creator-tools-details" data-testid="creator-tools">
-      <summary class="creator-tools-summary">{{ t('creatorToolsTitle') }} <span class="muted" style="font-size:11px">· {{ locale === 'zh-CN' ? '进阶' : 'Advanced' }}</span></summary>
+      <summary class="creator-tools-summary">{{ locale === 'zh-CN' ? '进阶工具' : 'Advanced tools' }} <span class="muted" style="font-size:11px">· {{ locale === 'zh-CN' ? '文本整理与导出' : 'text & export' }}</span></summary>
       <div class="creator-tools-body">
         <section v-for="group in groups" :key="group.id" class="creator-group">
           <header class="creator-group-heading"><h2>{{ groupTitle(group.id) }}</h2></header>
@@ -319,6 +331,11 @@ onMounted(loadProjects)
 .creator-work-delete { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: var(--df-radius-sm); background: transparent; color: var(--df-text-muted); font-size: 1rem; line-height: 1; cursor: pointer; }
 .creator-work-delete:hover { background: color-mix(in srgb, var(--df-danger) 12%, transparent); color: var(--df-danger-strong); }
 .creator-works-empty { margin: 0; }
+.creator-local { display: grid; gap: .55rem; }
+.creator-local-links { display: flex; flex-wrap: wrap; gap: .45rem; }
+.creator-local-links a { display: inline-flex; align-items: center; padding: .34rem .8rem; border: 1px solid var(--df-border-soft); border-radius: 999px; background: var(--df-surface-1); color: var(--df-text-secondary); font-size: .82rem; font-weight: 600; text-decoration: none; transition: border-color .12s, color .12s; }
+.creator-local-links a:hover { border-color: var(--df-interactive); color: var(--df-text); }
+.creator-local-hint { margin: 0; color: var(--df-text-muted); font-size: .8rem; line-height: 1.5; }
 .creator-error { color: var(--df-danger-strong); margin: 0; font-size: .88rem; }
 .creator-tools-details { border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-lg); overflow: hidden; }
 .creator-tools-summary { display: flex; align-items: center; gap: .5rem; padding: .75rem 1rem; background: var(--df-surface-1); color: var(--df-text-muted); font-size: .88rem; font-weight: 700; cursor: pointer; list-style: none; user-select: none; }

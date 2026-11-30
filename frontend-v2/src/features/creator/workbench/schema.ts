@@ -2,7 +2,7 @@
 // A form only writes the declared field paths; every other key is preserved
 // (round-trip safe), so an author never loses data the form does not show.
 
-export type FieldType = 'text' | 'textarea' | 'tags' | 'number' | 'select' | 'toggle'
+export type FieldType = 'text' | 'textarea' | 'tags' | 'number' | 'select' | 'toggle' | 'readonly'
 
 export interface FieldDef {
   /** Dot path into the JSON object, e.g. "check_mechanic.critical.success". */
