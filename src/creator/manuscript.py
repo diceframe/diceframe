@@ -150,8 +150,13 @@ def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> Compi
         if declared is not None:
             compiled['plugin.json'] = declared
 
+    # The compiler owns only the directories it derived from manuscript
+    # sources. Any other adventures/** entry is an author resource (an older
+    # hand-authored pack, extra locales, custom entities) and must survive a
+    # mixed project; stale artifacts under an owned directory are replaced.
+    owned = set(directories.values())
     merged = {path: value for path, value in files.items()
-              if not path.startswith(ADVENTURE_ROOT)}
+              if not _under_compiled_adventure(path, owned)}
     merged.update(compiled)
     return CompileResult(ok=True, files=merged, compiled=compiled,
                          warnings=warnings, directories=directories, references=references)
@@ -175,6 +180,13 @@ def _plugin_metadata(files: Mapping[str, str]) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def _under_compiled_adventure(path: str, owned: set[str]) -> bool:
+    if not path.startswith(ADVENTURE_ROOT):
+        return False
+    directory = path[len(ADVENTURE_ROOT):].split('/', 1)[0]
+    return directory in owned
+
+
 def _declare_packages(raw: str, directories: list[str]) -> str | None:
     """Declare compiled adventure directories in the package manifest.
 
@@ -188,7 +200,15 @@ def _declare_packages(raw: str, directories: list[str]) -> str | None:
         return None
     if not isinstance(manifest, dict):
         return None
-    manifest['adventure_packages'] = [f'{ADVENTURE_ROOT}{directory}' for directory in directories]
+    declared = manifest.get('adventure_packages')
+    kept = ([str(item).strip().rstrip('/') for item in declared
+             if isinstance(item, str) and str(item).strip()]
+            if isinstance(declared, list) else [])
+    # Declarations are additive: the compiler appends its directories and never
+    # drops a package the author already declared.
+    manifest['adventure_packages'] = list(dict.fromkeys(
+        [*kept, *(f'{ADVENTURE_ROOT}{directory}' for directory in directories)]
+    ))
     return _dump(manifest)
 
 

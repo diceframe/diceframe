@@ -96,13 +96,32 @@ def test_a_broken_manuscript_fails_the_whole_compile():
 
 def test_compile_is_deterministic_and_replaces_stale_artifacts():
     files = sources()
-    files['adventures/stale/adventure.json'] = '{"stale": true}'
+    files['adventures/01-harbor/adventure.json'] = '{"stale": true}'
     first, second = compile_project(files), compile_project(files)
     assert first.compiled == second.compiled
-    assert 'adventures/stale/adventure.json' not in first.files
+    assert json.loads(first.files['adventures/01-harbor/adventure.json'])['id'] == '01-harbor'
     assert json.loads(first.files['plugin.json'])['adventure_packages'] == ['adventures/01-harbor']
     assert files['plugin.json'] == PLUGIN  # the stored source is never rewritten
     assert first.files['manuscript/01-harbor.md'] == STORY
+
+
+def test_mixed_project_keeps_author_owned_adventures_and_declarations():
+    files = sources()
+    files['plugin.json'] = json.dumps({
+        'schema_version': 1, 'id': 'night-fog', 'name': '夜雾之城', 'version': '2.3.0',
+        'plugin_type': 'content-pack', 'content_profile': 'adventure',
+        'adventure_packages': ['adventures/legacy'],
+    })
+    files['adventures/legacy/manifest.json'] = '{"old": true}'
+    files['adventures/legacy/adventure.json'] = '{"old": true}'
+    files['adventures/legacy/content/npcs/guide.json'] = '{"kind": "npc"}'
+    result = compile_project(files)
+    assert result.ok, result.errors
+    # 作者已有的冒险目录不属于编译器，必须原样保留。
+    assert result.files['adventures/legacy/adventure.json'] == '{"old": true}'
+    assert result.files['adventures/legacy/content/npcs/guide.json'] == '{"kind": "npc"}'
+    declared = json.loads(result.files['plugin.json'])['adventure_packages']
+    assert declared == ['adventures/legacy', 'adventures/01-harbor']
 
 
 def test_compiled_output_loads_through_the_adventure_bundle_loader(tmp_path: Path):
