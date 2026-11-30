@@ -268,6 +268,14 @@ class Dnd2024CombatEngine(
                 }
                 if intent.get("duration"):
                     event["duration"] = str(intent["duration"])
+                    if (
+                        event["duration"] == "target_turn_end"
+                        and str((combat.get("economy") or {}).get("actor_id") or "") == target_id
+                    ):
+                        # 在目标自己的回合里挂"到其下个回合结束"：这一次回合
+                        # 结束不是"下个"，多撑一个回合边界（与 rider 路径
+                        # ``hit_resolution`` 同一条规则，GAP-45）。
+                        event["expires_after"] = 2
                 events.append(event)
             else:
                 events.append({
