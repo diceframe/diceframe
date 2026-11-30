@@ -102,7 +102,8 @@ async def list_models(
     )
     try:
         if not dependencies.llm_client:
-            return {"ok": False, "error": t("webui.services.generation.llm_client_uninitialized"), "models": []}
+            return {"ok": False, "error": t("webui.services.generation.llm_client_uninitialized"),
+                "error_code": "generation_llm_client_uninitialized", "models": []}
         session = await dependencies.llm_client._get_session()
         active_proxy = proxy_url or dependencies.llm_client.proxy_url
         request_kwargs = {"proxy": active_proxy} if active_proxy else {}
@@ -116,17 +117,20 @@ async def list_models(
         ) as response:
             if response.status != 200:
                 error_text = await response.text()
-                return {"ok": False, "error": f"HTTP {response.status}: {error_text[:200]}", "models": []}
+                return {"ok": False, "error": f"HTTP {response.status}: {error_text[:200]}",
+                    "error_code": "generation_upstream_http_error", "models": []}
             try:
                 payload = await response.json()
             except (aiohttp.ContentTypeError, json.JSONDecodeError):
-                return {"ok": False, "error": t("webui.services.generation.model_list_not_json"), "models": []}
+                return {"ok": False, "error": t("webui.services.generation.model_list_not_json"),
+                    "error_code": "generation_model_list_not_json", "models": []}
             models = _extract_model_ids(payload)
             if not models:
-                return {"ok": False, "error": t("webui.services.generation.model_list_unrecognized"), "models": []}
+                return {"ok": False, "error": t("webui.services.generation.model_list_unrecognized"),
+                    "error_code": "generation_model_list_unrecognized", "models": []}
             return {"ok": True, "models": models, "count": len(models)}
     except Exception as exc:
-        return {"ok": False, "error": str(exc), "models": []}
+        return {"ok": False, "error": str(exc), "error_code": "generation_model_list_failed", "models": []}
 
 
 async def test_connection(
@@ -173,7 +177,8 @@ async def _test_openai_connection(
     start = time.time()
     try:
         if not dependencies.llm_client:
-            return {"ok": False, "error": t("webui.services.generation.llm_client_uninitialized"), "elapsed": 0}
+            return {"ok": False, "error": t("webui.services.generation.llm_client_uninitialized"),
+                "error_code": "generation_llm_client_uninitialized", "elapsed": 0}
         session = await dependencies.llm_client._get_session()
         active_proxy = proxy_url or dependencies.llm_client.proxy_url
         timeout = aiohttp.ClientTimeout(total=connection_test_timeout(dependencies.config_state()))
@@ -199,7 +204,8 @@ async def _test_openai_connection(
         ) as resp:
             return await _parse_connection_test_response(resp, start)
     except Exception as e:
-        return {"ok": False, "error": str(e), "elapsed": round(time.time() - start, 2)}
+        return {"ok": False, "error": str(e), "error_code": "generation_connection_failed",
+                "elapsed": round(time.time() - start, 2)}
 
 
 async def _test_anthropic_connection(
@@ -227,7 +233,8 @@ async def _test_anthropic_connection(
     start = time.time()
     try:
         if not dependencies.llm_client:
-            return {"ok": False, "error": t("webui.services.generation.llm_client_uninitialized"), "elapsed": 0}
+            return {"ok": False, "error": t("webui.services.generation.llm_client_uninitialized"),
+                "error_code": "generation_llm_client_uninitialized", "elapsed": 0}
         session = await dependencies.llm_client._get_session()
         active_proxy = proxy_url or dependencies.llm_client.proxy_url
         request_kwargs = {"proxy": active_proxy} if active_proxy else {}
@@ -253,10 +260,12 @@ async def _test_anthropic_connection(
             return {
                 "ok": False,
                 "error": f"HTTP {resp.status}: {error_text[:200]}",
+                "error_code": "generation_upstream_http_error",
                 "elapsed": elapsed,
             }
     except Exception as e:
-        return {"ok": False, "error": str(e), "elapsed": round(time.time() - start, 2)}
+        return {"ok": False, "error": str(e), "error_code": "generation_connection_failed",
+                "elapsed": round(time.time() - start, 2)}
 
 
 async def _parse_connection_test_response(resp, start: float) -> dict[str, Any]:
@@ -274,6 +283,7 @@ async def _parse_connection_test_response(resp, start: float) -> dict[str, Any]:
     return {
         "ok": False,
         "error": f"HTTP {resp.status}: {error_text[:200]}",
+        "error_code": "generation_upstream_http_error",
         "elapsed": elapsed,
     }
 
@@ -293,7 +303,7 @@ async def generate_world(
         )
     except Exception as e:
         logger.exception("AI 生成世界失败")
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": str(e), "error_code": "generation_world_failed"}
 
 
 async def _gen_world(
@@ -369,7 +379,7 @@ async def generate_rule(
         }
     except Exception as e:
         logger.exception("AI 生成规则失败")
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": str(e), "error_code": "generation_rule_failed"}
 
 
 async def generate_character(
@@ -406,7 +416,7 @@ async def generate_character(
         return {"ok": True, "character": data}
     except Exception as e:
         logger.exception("AI 生成角色失败")
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": str(e), "error_code": "generation_character_failed"}
 
 
 async def generate_text(
@@ -438,4 +448,4 @@ async def generate_text(
         return {"ok": True, "text": text.strip()}
     except Exception as e:
         logger.exception("文字生成失败")
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": str(e), "error_code": "generation_text_failed"}

@@ -193,7 +193,11 @@ async def test_missing_retriever_keeps_original_activation_error(store: Lorebook
         get_lore_retriever=lambda: None,
     )
     payload = {"game_key": "web|room|gm"}
-    expected = {"ok": False, "error": "game_key must reference an active game"}
+    expected = {
+        "ok": False,
+        "error": "game_key must reference an active game",
+        "error_code": "game_not_found",
+    }
     assert await lorebooks.lorebook_activation_preview(deps, payload) == expected
     assert await api.lorebook_activation_preview(payload) == expected
 

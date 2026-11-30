@@ -59,7 +59,13 @@ async def api_hub_preferences_update(request: web.Request) -> web.Response:
             language=language,
         )
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=502)
+        return web.json_response({
+                "ok": False,
+                "error": str(exc),
+                "error_code": "hub_connection_unavailable",
+            },
+            status=502,
+        )
     return web.json_response(result)
 
 
@@ -67,7 +73,13 @@ async def api_hub_identity_delete(request: web.Request) -> web.Response:
     try:
         result = await _get_api(request).delete_hub_identity()
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=502)
+        return web.json_response({
+                "ok": False,
+                "error": str(exc),
+                "error_code": "hub_connection_unavailable",
+            },
+            status=502,
+        )
     return web.json_response(result)
 
 
@@ -100,7 +112,13 @@ async def api_hub_rendezvous_room_create(request: web.Request) -> web.Response:
             status=502,
         )
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=502)
+        return web.json_response({
+                "ok": False,
+                "error": str(exc),
+                "error_code": "hub_connection_unavailable",
+            },
+            status=502,
+        )
     return web.json_response(result, status=201)
 
 
@@ -110,7 +128,13 @@ async def api_hub_rendezvous_config(request: web.Request) -> web.Response:
     except HubHTTPError as exc:
         return _hub_error_response(exc)
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=502)
+        return web.json_response({
+                "ok": False,
+                "error": str(exc),
+                "error_code": "hub_connection_unavailable",
+            },
+            status=502,
+        )
     return web.json_response(result)
 
 
@@ -123,7 +147,13 @@ async def api_hub_plugin_detail(request: web.Request) -> web.Response:
     except _ClientDisconnected:
         return web.Response(status=499)
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=502)
+        return web.json_response({
+                "ok": False,
+                "error": str(exc),
+                "error_code": "hub_connection_unavailable",
+            },
+            status=502,
+        )
     return web.json_response(result)
 
 
@@ -141,12 +171,24 @@ async def api_hub_plugin_readme(request: web.Request) -> web.Response:
         return web.Response(status=499)
     except asyncio.TimeoutError:
         return web.json_response(
-            {"ok": False, "html": "", "markdown": "", "error": t("webui.routes.hub.readme_timeout")},
+            {
+                "ok": False,
+                "html": "",
+                "markdown": "",
+                "error": t("webui.routes.hub.readme_timeout"),
+                "error_code": "hub_readme_timeout",
+            },
             status=504,
         )
     except Exception as exc:
         return web.json_response(
-            {"ok": False, "html": "", "markdown": "", "error": str(exc)},
+            {
+                "ok": False,
+                "html": "",
+                "markdown": "",
+                "error": str(exc),
+                "error_code": "hub_connection_unavailable",
+            },
             status=502,
         )
     return web.json_response(result)
@@ -161,7 +203,13 @@ async def api_hub_plugin_ratings(request: web.Request) -> web.Response:
     except _ClientDisconnected:
         return web.Response(status=499)
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=502)
+        return web.json_response({
+                "ok": False,
+                "error": str(exc),
+                "error_code": "hub_connection_unavailable",
+            },
+            status=502,
+        )
     return web.json_response(result)
 
 
@@ -173,7 +221,13 @@ async def api_hub_plugin_like(request: web.Request) -> web.Response:
     except HubHTTPError as exc:
         return _hub_error_response(exc)
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=502)
+        return web.json_response({
+                "ok": False,
+                "error": str(exc),
+                "error_code": "hub_connection_unavailable",
+            },
+            status=502,
+        )
     return web.json_response(result)
 
 
@@ -197,7 +251,13 @@ async def api_hub_plugin_rating(request: web.Request) -> web.Response:
     except HubHTTPError as exc:
         return _hub_error_response(exc)
     except Exception as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=502)
+        return web.json_response({
+                "ok": False,
+                "error": str(exc),
+                "error_code": "hub_connection_unavailable",
+            },
+            status=502,
+        )
     return web.json_response(result)
 
 
@@ -206,9 +266,13 @@ def _hub_error_response(exc: HubHTTPError) -> web.Response:
 
     429 冷却时同时带 retry_after（秒数），前端 api() 据此显示"请 X 秒后重试"。
     """
-    payload: dict[str, Any] = {"ok": False, "error": _hub_error_message(exc)}
-    if exc.error_code:
-        payload["error_code"] = exc.error_code
+    # Hub's own code wins when it sent one; the fallback keeps every relayed
+    # rejection translatable instead of leaving the body code-less.
+    payload: dict[str, Any] = {
+        "ok": False,
+        "error": _hub_error_message(exc),
+        "error_code": exc.error_code or "hub_request_rejected",
+    }
     if exc.retry_after:
         payload["retry_after"] = exc.retry_after
     return web.json_response(payload, status=exc.status)
