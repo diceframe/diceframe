@@ -646,6 +646,26 @@ class Dnd2024ExplorationEngine:
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
+        # Replay before validation: a genuine retry of an applied intent must
+        # return the original receipt (no RNG, no stale-version error), while
+        # a reused intent_id with any different content is a hard conflict.
+        replay_id = str(intent.get("intent_id") or "")
+        prior = next(
+            (item for item in ruleset_runtime.event_ledger(instance) if item.get("intent_id") == replay_id),
+            None,
+        ) if replay_id else None
+        if prior is not None:
+            replay_expected = intent.get("expected_version")
+            if (
+                isinstance(replay_expected, bool) or not isinstance(replay_expected, int)
+                or str(prior.get("batch_id") or "") != stable_batch_id(intent, replay_expected)
+            ):
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": "intent_id was already used for a different request",
+                }
+            return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
         try:
             self._validate(instance, intent)
         except ExplorationIntentError as exc:
@@ -670,7 +690,7 @@ class Dnd2024ExplorationEngine:
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
-                    intent_id, expected, events, "exploration.roll_treasure",
+                    intent, intent_id, expected, events, "exploration.roll_treasure",
                 ),
             }
         actor_id = _canonical_actor_id(intent["actor_id"])
@@ -685,7 +705,7 @@ class Dnd2024ExplorationEngine:
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
-                    intent_id, expected, events, "exploration.activate_item",
+                    intent, intent_id, expected, events, "exploration.activate_item",
                 ),
             }
         spell_ref = str(intent["spell_ref"])
@@ -736,7 +756,7 @@ class Dnd2024ExplorationEngine:
                 events.extend(revive_events(target_id, revive, max_hp))
             return {
                 "ok": True, "events": events,
-                "event_batch": self._batch(intent_id, expected, events),
+                "event_batch": self._batch(intent, intent_id, expected, events),
             }
         if effect is None:
             # 未自动化的 utility spell：合法施放、扣资源、事件交给叙事层（§32）。
@@ -745,7 +765,7 @@ class Dnd2024ExplorationEngine:
                 "spell_ref": spell_ref, "slot_level": slot_level,
                 "resolution": "narrative",
             })
-            return {"ok": True, "events": events, "event_batch": self._batch(intent_id, expected, events)}
+            return {"ok": True, "events": events, "event_batch": self._batch(intent, intent_id, expected, events)}
         for target_id in target_ids:
             target_canonical = self._canonical_of(instance, target_id)
             mode = str(effect["mode"])
@@ -789,18 +809,16 @@ class Dnd2024ExplorationEngine:
                             ),),
                         ),
                     ))
-        batch = self._batch(intent_id, expected, events)
+        batch = self._batch(intent, intent_id, expected, events)
         return {"ok": True, "events": events, "event_batch": batch}
 
     @staticmethod
     def _batch(
-        intent_id: str, expected: int, events: list[dict[str, Any]],
+        intent: dict[str, Any], intent_id: str, expected: int, events: list[dict[str, Any]],
         intent_type: str = "exploration.cast_spell",
     ) -> dict[str, Any]:
         return {
-            "batch_id": stable_batch_id(
-                {"intent_id": intent_id, "expected_version": expected}, expected,
-            ),
+            "batch_id": stable_batch_id(intent, expected),
             "intent_id": intent_id,
             "intent_type": intent_type,
             "expected_version": expected,
