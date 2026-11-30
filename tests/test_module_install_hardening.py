@@ -316,6 +316,26 @@ async def test_broken_declared_adventure_is_rejected_inside_the_transaction(env)
 
 
 @pytest.mark.asyncio
+async def test_non_object_tutorial_is_rejected_at_import_with_a_precise_reason(env) -> None:
+    """A string ``tutorial`` used to pass validation and then 500 every module
+    read model; authoring tools now learn the fix at the validation door."""
+    files = _module_files()
+    for name, payload in files.items():
+        if name.startswith("adventures/castle/locales/") and name.endswith("/adventure.json"):
+            locale = json.loads(payload.decode("utf-8"))
+            locale["fields"]["tutorial"] = "a plain string"
+            files[name] = json.dumps(locale, ensure_ascii=False).encode("utf-8")
+    payload = _zip_payload(files)
+
+    preview = env.api.preview_module_import(payload)
+
+    assert "adventure_package_invalid:castle:tutorial must be an object with name and summary" in preview["blockers"]
+    with pytest.raises(ValueError, match="tutorial must be an object"):
+        await env.api.import_module(payload)
+    assert MODULE_ID not in env.host.plugins
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("runtime_id", "minimum"),
     [("core:not-installed", 1), ("core:dnd2024", 999)],

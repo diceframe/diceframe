@@ -9,6 +9,8 @@ parse_tag_state 按标签类型分派到 tag_handlers 中的 typed handler：
 
 from __future__ import annotations
 
+import json
+
 from src.llm.parser import normalize_tag_protocol
 from src.llm.protocol import normalize_protocol_line
 from src.commands.tag_handlers import (
@@ -73,6 +75,26 @@ def _split_tag_line(line: str) -> tuple[str | None, str | None]:
     return tag, value
 
 
+_COMPLETION_KEYS = frozenset({"format_version", "node_id", "reason", "evidence_rounds"})
+
+
+def _bare_completion_json(line: str) -> str:
+    """The completion proposal JSON when the line carries it without its tag.
+
+    Narrators copy the object the prompt showed and drop the
+    ``ADVENTURE_COMPLETE:`` prefix.  Its closed key set is unambiguous, so read
+    it as that tag instead of losing the only trace of a proposed completion.
+    """
+    stripped = line.strip().strip("`").strip()
+    if not stripped.startswith("{"):
+        return ""
+    try:
+        value = json.loads(stripped)
+    except ValueError:
+        return ""
+    return stripped if isinstance(value, dict) and set(value) == _COMPLETION_KEYS else ""
+
+
 def parse_tag_state(text: str, combat_model: str = "hp_based") -> dict:
     """从 LLM 输出的标签格式中提取结构化状态。
     根据规则体系（combat_model）动态调整数值上限。
@@ -86,6 +108,9 @@ def parse_tag_state(text: str, combat_model: str = "hp_based") -> dict:
     for line in _extract_tag_lines(text, result):
         tag, value = _split_tag_line(line)
         if tag is None:
+            bare = _bare_completion_json(line)
+            if bare:
+                parse_adventure_tag("ADVENTURE_COMPLETE", bare, result)
             continue
         if tag in PLAYER_TAGS:
             parse_player_tag(tag, value, result, limits)

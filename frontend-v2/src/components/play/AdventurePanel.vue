@@ -7,6 +7,8 @@ import { useLocale } from '@/composables/useLocale'
 import { X } from 'lucide-vue-next'
 import Modal from '@/components/ui/Modal.vue'
 import AdventureNodeActions from '@/features/adventures/AdventureNodeActions.vue'
+import { pendingAdventureChoice } from '@/features/adventures/pendingChoice'
+import type { PendingChoice } from '@/features/adventures/pendingChoice'
 
 type AdventureNode = {
   id: string
@@ -57,7 +59,7 @@ type AdventureResponse = {
 }
 
 const props = defineProps<{ gameKey: string; isGm: boolean; refreshKey?: string | number }>()
-const emit = defineEmits<{ completed: [] }>()
+const emit = defineEmits<{ completed: []; pendingChoice: [choice: PendingChoice | null] }>()
 const { t } = useLocale()
 const router = useRouter()
 const loading = ref(false)
@@ -73,8 +75,12 @@ let loadSequence = 0
 
 const graph = computed(() => adventure.value?.projection || null)
 const chapters = computed(() => graph.value?.chapters || [])
+// A proposal waiting on a choice node is owed a route, not a review: the
+// story area offers the branches inline, so the floating notice skips it.
+const pendingChoice = computed(() => (props.isGm ? pendingAdventureChoice(graph.value) : null))
 const pendingSuggestions = computed(() => (
-  props.isGm ? graph.value?.progress?.completion_suggestions || [] : []
+  (props.isGm ? graph.value?.progress?.completion_suggestions || [] : [])
+    .filter(suggestion => suggestion.proposal_id !== pendingChoice.value?.proposalId)
 ))
 const activeToastSuggestion = computed(() => pendingSuggestions.value.find(
   suggestion => suggestion.proposal_id === activeToastProposalId.value,
@@ -114,8 +120,9 @@ function linkedNames(ids: string[] | undefined): string {
 function isActiveNode(nodeId: string): boolean {
   return activeNodeIds.value.has(nodeId)
 }
-async function completeNode(nodeId: string, choiceId?: string): Promise<void> {
-  if ((!props.isGm && !choiceId) || !isActiveNode(nodeId) || completingNodeId.value) return
+async function completeNode(nodeId: string, choiceId?: string): Promise<string> {
+  // Resolves to the message shown to the caller ('' on success).
+  if ((!props.isGm && !choiceId) || !isActiveNode(nodeId) || completingNodeId.value) return error.value
   completingNodeId.value = nodeId
   error.value = ''
   try {
@@ -131,6 +138,7 @@ async function completeNode(nodeId: string, choiceId?: string): Promise<void> {
   } finally {
     completingNodeId.value = ''
   }
+  return error.value
 }
 function nodeLabelForSuggestion(nodeId: string): string {
   return graph.value?.nodes.find(node => node.id === nodeId)?.name || nodeId
@@ -219,6 +227,7 @@ watch(
     void load()
   },
 )
+watch(() => pendingChoice.value?.proposalId ?? null, () => emit('pendingChoice', pendingChoice.value), { immediate: true })
 watch(() => pendingSuggestions.value.map(item => item.proposal_id), proposalIds => {
   if (activeToastProposalId.value && !proposalIds.includes(activeToastProposalId.value)) {
     activeToastProposalId.value = ''
@@ -226,6 +235,7 @@ watch(() => pendingSuggestions.value.map(item => item.proposal_id), proposalIds 
   showNextSuggestionToast()
 })
 onMounted(() => { void load() })
+defineExpose({ completeNode, openPanel: () => { open.value = true } })
 </script>
 
 <template>

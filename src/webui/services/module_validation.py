@@ -198,6 +198,14 @@ def _validate_declared_adventures(
         except Exception as exc:  # noqa: BLE001 - 任何装载失败都必须阻断安装
             blockers.append(f"adventure_package_invalid:{name}:{exc}")
             continue
+        tutorial = bundle.adventure.get("tutorial")
+        if tutorial is not None and not isinstance(tutorial, dict):
+            # A display override only, but a non-object here passed validation
+            # and then crashed every module read model; name the fix instead.
+            blockers.append(
+                f"adventure_package_invalid:{name}:tutorial must be an object with name and summary"
+            )
+            continue
         runtime_id = str(bundle.manifest.required_runtime_id or "")
         minimum = int(bundle.manifest.required_runtime_version or 1)
         from src.adventures.compatibility import narrative_requirement_supported

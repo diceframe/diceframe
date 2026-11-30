@@ -33,7 +33,7 @@ from src.plugin_host.support import (
     content_profile,
 )
 from src.lorebook.module_books import module_book_display_name, module_book_id
-from src.adventures import AdventureBundleLoader
+from src.adventures import AdventureBundleLoader, adventure_display_text
 from src.plugin_host.registry import ContributionRegistry
 from src.version import version_below
 from src.webui.services.module_validation import (
@@ -756,17 +756,19 @@ def _module_adventure_rows(deps: ModuleDependencies, module_id: str) -> list[dic
             bundles = list(source.loader.list(""))
         except Exception:  # noqa: BLE001 - 坏包不拖垮详情页
             return []
-    return [
-        {
+    # 行不可丢：adventure_id 是绑定存档保护的目标，展示字段对坏包降级即可。
+    rows: list[dict[str, Any]] = []
+    for bundle in bundles:
+        name, summary = adventure_display_text(bundle.adventure, bundle.manifest.adventure_id)
+        rows.append({
             "adventure_id": bundle.manifest.adventure_id,
             "version": bundle.manifest.version,
             "format": bundle.manifest.format,
             "directory_id": bundle.root.name,
-            "name": str(bundle.adventure.get("tutorial", {}).get("name") or bundle.adventure.get("name") or bundle.manifest.adventure_id),
-            "summary": str(bundle.adventure.get("tutorial", {}).get("summary") or bundle.adventure.get("summary") or ""),
-        }
-        for bundle in bundles
-    ]
+            "name": name,
+            "summary": summary,
+        })
+    return rows
 
 
 def module_adventure_ids(deps: ModuleDependencies, module_id: str) -> set[str]:

@@ -9,6 +9,7 @@ from .bundle import (
     AdventureBundleError,
     AdventureBundleLoader,
     LoadedAdventureBundle,
+    adventure_display_text,
 )
 from .catalog import is_builtin_adventure_directory, sync_adventure_catalog
 from .registry import AdventureSource, AdventureSourceConflict, AdventureSourceRegistry
@@ -34,6 +35,7 @@ __all__ = [
     "AdventureSourceConflict",
     "AdventureSourceRegistry",
     "LoadedAdventureBundle",
+    "adventure_display_text",
     "binding_matches",
     "binding_source",
     "is_builtin_adventure_directory",

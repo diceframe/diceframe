@@ -10,7 +10,7 @@ import os
 from copy import deepcopy
 from typing import Any, Literal
 
-from src.adventures.scene_context import format_scene_context
+from src.adventures.scene_context import format_scene_context, format_scene_reminder
 from src.engine import module_hooks
 from src.engine.game_instance import GameInstance
 from src.engine.language import localized_text, normalize_language
@@ -963,6 +963,14 @@ async def build_context(
         logger.warning("Context 超窗 %d > %d，触发收尾收缩", total_len, max_total)
         _shrink_to_window(parts, sec_idx, max_total)
         context = "\n\n---\n\n".join(parts)
+
+    # A small narrator drops a rule that sits at the top of a long prompt: the
+    # adventure's completion rule is repeated as the last thing it reads.
+    reminder = format_scene_reminder(
+        scene_objective_view, language, round_number=progression_state.round_value(instance),
+    )
+    if reminder:
+        context = f"{context}\n\n{reminder}"
 
     logger.debug(
         "Context 拼接完成: total_chars=%d, est_tokens=%d, max=%d",

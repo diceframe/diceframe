@@ -19,7 +19,9 @@ def test_v1_runtime_current_step_is_player_safe_and_read_only():
     assert 'next_step_id' not in str(view) and 'encounter_preset_id' not in str(view)
     assert instance.to_dict() == before
 
-from src.adventures.scene_context import AdventureSceneContext, project_scene_objectives
+from src.adventures.scene_context import (
+    AdventureSceneContext, format_scene_context, format_scene_reminder, project_scene_objectives,
+)
 from src.adventures.graph_v2 import validate_graph_v2
 from src.adventures.progress import new_progress
 from src.commands.prompt_composer import PromptComposer
@@ -69,6 +71,107 @@ def test_gm_receives_current_goals_and_candidate_successors_without_the_whole_pl
     assert view['objectives'][0]['id'] == 'find_investigator'
     assert view['possible_next_nodes'][0]['id'] == 'vault'
     assert 'SECRET_KILLER' not in str(view)
+
+
+def test_long_scene_text_uses_the_block_budget_instead_of_a_fixed_excerpt():
+    g = graph(); progress = new_progress(g)
+    g['nodes'][0]['description'] = 'B' * 3000 + ' completion evidence'
+    view = project_scene_objectives(g, progress, viewer_is_gm=True)
+
+    text = format_scene_context(view, 'en', max_chars=4096)
+
+    # A single scene brief used to be cut to its first 800 characters while most
+    # of the block stayed unused; goals and successors keep their place.
+    assert 'B' * 3000 + ' completion evidence' in text
+    assert len(text) <= 4096
+    assert 'Meet the investigator' in text and 'Unvisited cellar' in text
+
+
+def test_scene_text_is_shared_between_active_nodes_within_the_block_budget():
+    g = graph(); progress = new_progress(g)
+    g['nodes'][0]['description'], g['nodes'][1]['description'] = 'A' * 3000, 'B' * 3000
+    progress['active_nodes'] = ['gate', 'vault']
+    view = project_scene_objectives(g, progress, viewer_is_gm=True)
+
+    text = format_scene_context(view, 'en', max_chars=3000)
+
+    assert len(text) <= 3000
+    shared = (text.count('A'), text.count('B'))
+    assert abs(shared[0] - shared[1]) <= 1 and min(shared) > 800
+    assert text.index('Meet the investigator') < text.index('A' * 100)
+    assert 'Unvisited cellar' in text and 'SECRET_KILLER' in text
+
+
+def test_over_long_scene_text_keeps_its_opening_and_its_exit_conditions():
+    view = {'current_nodes': [{'id': 'n1', 'name': 'Station',
+                               'description': 'A' * 2000 + 'B' * 900 + '【完成条件】拿到证据。'}],
+            'objectives': [{'id': 'o1', 'name': 'Meet the investigator', 'status': 'active'}]}
+
+    text = format_scene_context(view, 'en', max_chars=2000)
+
+    assert len(text) <= 2000
+    # Authors write the scene first and the exit conditions last: a head-only
+    # cut dropped exactly the part telling the GM when the node is done.
+    assert text.count('A') > 500 and text.count('B') > 100
+    assert '【完成条件】拿到证据。' in text
+
+
+def test_gm_instruction_treats_the_completion_line_as_the_way_forward():
+    view = {'current_nodes': [{'id': 'n1', 'name': 'Station', 'description': 'brief'}],
+            'objectives': [{'id': 'o1', 'name': 'Meet the investigator', 'status': 'active'}]}
+
+    text = format_scene_context(view, 'en', max_chars=4096)
+
+    # The narrator skipped an "optional suggestion for GM review" for a whole
+    # session; the line must read as the obligation it is, with its limits.
+    assert 'you must append one' in text and 'ADVENTURE_COMPLETE' in text
+    # The parser only reads "TAG: value" lines: show the whole line, not just the JSON.
+    assert 'ADVENTURE_COMPLETE:{"format_version":1,"node_id":"n12"' in text
+    assert 'Do not output it while the goal is still open' in text
+    assert 'optional' not in text
+
+
+def test_closing_reminder_names_the_node_and_round_for_the_gm_only():
+    view = {'current_nodes': [{'id': 'gate', 'name': 'Waiting room', 'description': 'brief'}],
+            'objectives': [{'id': 'o1', 'name': 'Meet the investigator', 'status': 'active'}]}
+
+    reminder = format_scene_reminder(view, 'en', round_number=7)
+
+    # A small narrator drops a rule that sits at the top of a long prompt: the
+    # last thing it reads repeats it with the concrete id and round.
+    assert reminder.startswith('Adventure check before writing the tag block: active node(s) [gate] Waiting room; this is round 7.')
+    assert 'ADVENTURE_COMPLETE:{"format_version":1,"node_id":"gate"' in reminder and '"evidence_rounds":[7]}' in reminder
+    assert 'do not output it' in reminder
+    assert '【冒险节点提醒】' in format_scene_reminder(view, 'zh-CN', round_number=7)
+    for empty in (None, {}, {'status': 'unavailable'}, {'current_nodes': [{'name': 'no id'}]}):
+        assert format_scene_reminder(empty, 'en', round_number=7) == ''
+
+
+@pytest.mark.asyncio
+async def test_reminder_closes_the_gm_context_and_never_reaches_a_player(tmp_path):
+    instance, source = installed(tmp_path)
+    instance.round_number = 7
+    composer = PromptComposer(Path('prompts'), Path('templates/rules'))
+    composer.set_scene_context_provider(source)
+
+    gm = await composer.build_user_context(instance, 'GM', [], 'Wait')
+    player = await composer.build_player_safe_context(instance, 'Player', [], 'Where next?', 'alice')
+
+    expected = format_scene_reminder(source(instance, viewer_is_gm=True), 'zh-CN', round_number=7)
+    assert gm.rstrip().endswith(expected)
+    assert gm.rstrip().endswith('未达成则不要输出。')
+    assert '【冒险节点提醒】' not in player and '[gate]' not in player
+
+
+def test_tiny_block_budget_keeps_goals_and_drops_scene_text():
+    view = {'current_nodes': [{'id': 'n1', 'name': 'Station', 'description': '§' * 40000}],
+            'objectives': [{'id': 'o1', 'name': 'Meet the investigator', 'status': 'active'}]}
+
+    text = format_scene_context(view, 'en', max_chars=260)
+
+    assert len(text) <= 260
+    assert 'Meet the investigator' in text and 'Station' in text
+    assert '§' not in text
 
 
 def test_hidden_current_node_and_gm_only_package_have_no_player_projection():

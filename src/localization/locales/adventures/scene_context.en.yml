@@ -1,0 +1,3 @@
+# src/adventures/scene_context.py, text composed into the GM prompt.
+"en":
+  scene_reminder: "Adventure check before writing the tag block: active node(s) %{nodes}; this is round %{round}. If this round's narration has clearly reached the goal of a listed node, the tag block must contain that node's completion line, e.g. %{sample}. If no listed goal was reached this round, do not output it."

@@ -5,7 +5,9 @@
 2) 声明启用后，结算只经由标准完成事务（gates / world ops / ending 冻结 /
    奖励出口）确认；被拒的提议即丢弃，路线保持锁定（fail closed）；
 3) 每次结算至多一次权威确认（链式上限）；
-4) 过渡叙事为纯文本，失败降级为无叙事，绝不回滚完成本身。
+4) 过渡叙事为纯文本，失败降级为无叙事，绝不回滚完成本身；
+5) 分支只有人能选（玩家请求分歧或多个分支可行）时提议保留给 GM，不丢弃，
+   当轮继续结算其它提议。
 """
 
 from __future__ import annotations
@@ -19,12 +21,15 @@ from src.adventures.outcomes import OutcomeError
 from src.adventures.progress import ProgressError
 from src.commands import adventure_effects
 from src.commands.adventure_effects import (
+    AdventureCompletionDeferred,
     AdventureCompletionRejected,
     settle_adventure_completion,
 )
 from src.engine.game_instance import GameInstance
 from src.engine.modules import adventure_runtime_state
-from src.rules.adventure_progression_config import parse_adventure_progression_config
+from src.rules.adventure_progression_config import (
+    AdventureProgressionConfig, derived_adventure_progression, parse_adventure_progression_config,
+)
 from src.rules.rule_system import RuleSystem
 from src.webui.api import WebAPI
 from src.webui.services import adventure_runtime
@@ -58,6 +63,15 @@ def test_gal_rule_declares_progression_and_others_stay_off(tmp_path):
     for rule_id in ("tavern_free", "freeform_coc", "dnd2024_srd"):
         rule = RuleSystem.load(f"templates/rules/{rule_id}.json")
         assert rule.adventure_progression is None, rule_id
+
+
+def test_rule_declaration_wins_and_only_solo_tables_default_to_auto_confirm():
+    declared = parse_adventure_progression_config({"auto_confirm_completion": False, "activation_narration": True})
+    assert derived_adventure_progression(declared, solo_mode=True) is declared
+    assert derived_adventure_progression(None, solo_mode=False) is None
+    assert derived_adventure_progression(None, solo_mode=True) == AdventureProgressionConfig(
+        auto_confirm_completion=True, activation_narration=True,
+    )
 
 
 # ---- 全栈 fixture ------------------------------------------------------------
@@ -431,10 +445,40 @@ async def test_stale_confirmation_failure_keeps_proposal(tmp_path):
         discarded.append(node_id)
 
     assert await settle_adventure_completion(
-        instance, config=ON, confirm=stale, discard=discard,
+        instance, config=ON, confirm=stale, discard=discarded,
     ) is None
     assert discarded == []
     assert _suggestions(instance)
+
+
+@pytest.mark.asyncio
+async def test_deferred_proposal_stays_pending_and_the_pass_moves_on(tmp_path):
+    from src.engine.modules.adventure_runtime_state import progress
+
+    instance, confirm = _settled_game(tmp_path, config=ON)
+    progress(instance).setdefault("completion_suggestions", []).append(
+        {"proposal_id": "p1", "node_id": "crossroads", "reason": "x", "evidence_rounds": [1]},
+    )
+    _suggest(instance, "start")
+    discarded: list[str] = []
+
+    async def deciding(node_id: str) -> dict:
+        if node_id == "crossroads":
+            raise AdventureCompletionDeferred("an explicit declared choice is required")
+        return await confirm(node_id)
+
+    async def discard(node_id: str) -> None:
+        discarded.append(node_id)
+
+    settlement = await settle_adventure_completion(
+        instance, config=ON, confirm=deciding, discard=discard,
+    )
+
+    # Nothing rejected: the route decision stays owed, the other proposal is
+    # still confirmed in the same pass.
+    assert settlement is not None and settlement.node_id == "start"
+    assert discarded == []
+    assert [row["node_id"] for row in _suggestions(instance)] == ["crossroads"]
 
 
 @pytest.mark.asyncio
@@ -506,6 +550,143 @@ async def test_webapi_persistence_failure_rolls_back_and_retry_persists_save(
     assert restored_progress["completed_nodes"] == ["start"]
     assert restored_progress["active_nodes"] == ["mid"]
     assert restored_progress["completion_suggestions"] == []
+
+
+def _exclusive_game(tmp_path, progression=SimpleNamespace(auto_confirm_completion=True, activation_narration=False)):
+    """A production ``WebAPI`` over a choice node whose two routes are gated.
+
+    ``progression=None`` is a rule that declares no ``adventure_progression``.
+    """
+    from tests.test_adventure_choices import choice_graph
+    from tests.test_adventure_v2_runtime import PACKAGE_ID
+
+    graph = choice_graph()
+    graph.update(id=PACKAGE_ID, format="diceframe:adventure-graph-v2")
+    graph['nodes'][2].pop('visibility')  # both routes public: players may ask for either
+    resolver = _install(tmp_path, graph)
+    instance = _instance(resolver)
+    runtime_deps = _deps(resolver)
+    adventure_runtime.initialize_adventure_run(runtime_deps, instance)
+    for uid in ("alice", "bob"):
+        instance.put_player(uid, {"character_name": uid.title(), "character_sheet": {}})
+    instance.log.append({"round": 1, "gm_response": "队伍停在岔路口。", "actions": []})
+
+    class Registry:
+        persisted: dict | None = None
+
+        def get(self, game_key):
+            return instance
+
+        async def save(self, target):
+            self.persisted = deepcopy(target.to_dict())
+
+    registry = Registry()
+    api = WebAPI.__new__(WebAPI)
+    api._reg = registry
+    api._adventure_runtime_dependencies = runtime_deps
+    api._handler = None
+    api._llm_client = None
+    api._load_rule_for_game = lambda _instance: SimpleNamespace(adventure_progression=progression)
+    return api, instance, registry, runtime_deps
+
+
+def _open_both_routes(instance) -> None:
+    from src.engine.world_state import apply_world_ops
+
+    apply_world_ops(instance, [{"op": "set_fact", "key": "key", "value": True}])
+
+
+@pytest.mark.asyncio
+async def test_webapi_auto_confirmation_selects_the_only_open_branch(tmp_path):
+    """The narrator closure passes no ``choice_id``: before, every proposal on
+    an exclusive node was rejected even when gates left exactly one route."""
+    api, instance, registry, _deps = _exclusive_game(tmp_path)
+    _suggest(instance, "gate")
+
+    assert await api._settle_adventure_completion_for(instance) == {
+        "node_id": "gate", "activated_nodes": ["bridge"], "transition_narration": "",
+    }
+    progress_value = adventure_runtime_state.progress(instance)
+    assert progress_value["selected_choices"] == {"gate": "bridge_route"}
+    assert progress_value["completed_nodes"] == ["gate"]
+    assert progress_value["active_nodes"] == ["bridge"]
+    restored = GameInstance.from_dict(registry.persisted)
+    assert adventure_runtime_state.progress(restored)["selected_choices"] == {
+        "gate": "bridge_route",
+    }
+
+
+@pytest.mark.asyncio
+async def test_webapi_auto_confirmation_follows_agreeing_player_requests(tmp_path):
+    """Player requests only ever notified the GM; nothing completed them.  When
+    they agree, the auto pass takes that route over gates that cannot decide."""
+    api, instance, _registry, deps = _exclusive_game(tmp_path)
+    _open_both_routes(instance)
+    for uid in ("alice", "bob"):
+        adventure_runtime.request_adventure_choice(deps, instance, "gate", "tunnel_route", uid)
+    _suggest(instance, "gate")
+
+    assert await api._settle_adventure_completion_for(instance) == {
+        "node_id": "gate", "activated_nodes": ["tunnel"], "transition_narration": "",
+    }
+    progress_value = adventure_runtime_state.progress(instance)
+    assert progress_value["selected_choices"] == {"gate": "tunnel_route"}
+    assert progress_value["choice_requests"] == []
+
+
+@pytest.mark.asyncio
+async def test_solo_table_auto_confirms_without_a_rule_declaration(tmp_path):
+    """Solo players cannot be expected to find a rule-JSON opt-in: the narrator
+    is the only GM there, so the default follows the campaign automation one."""
+    api, instance, registry, _deps = _exclusive_game(tmp_path, progression=None)
+    instance.set_solo_mode(True)
+    _suggest(instance, "gate")
+
+    assert await api._settle_adventure_completion_for(instance) == {
+        "node_id": "gate", "activated_nodes": ["bridge"], "transition_narration": "",
+    }
+    restored = GameInstance.from_dict(registry.persisted)
+    assert adventure_runtime_state.progress(restored)["completed_nodes"] == ["gate"]
+
+
+@pytest.mark.asyncio
+async def test_table_with_a_gm_stays_advisory_without_a_rule_declaration(tmp_path):
+    api, instance, _registry, _deps = _exclusive_game(tmp_path, progression=None)
+    _suggest(instance, "gate")
+
+    assert await api._settle_adventure_completion_for(instance) is None
+    assert adventure_runtime_state.progress(instance)["active_nodes"] == ["gate"]
+    assert [row["node_id"] for row in _suggestions(instance)] == ["gate"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("requests", ["none", "disagreeing"])
+async def test_webapi_auto_confirmation_defers_a_route_only_a_person_can_pick(
+    tmp_path, caplog, requests,
+):
+    """Several open routes (or disagreeing players) used to be a deterministic
+    rejection: the proposal vanished and nobody learned a decision was owed."""
+    api, instance, _registry, deps = _exclusive_game(tmp_path)
+    _open_both_routes(instance)
+    if requests == "disagreeing":
+        adventure_runtime.request_adventure_choice(deps, instance, "gate", "bridge_route", "alice")
+        adventure_runtime.request_adventure_choice(deps, instance, "gate", "tunnel_route", "bob")
+    _suggest(instance, "gate")
+    before = deepcopy(adventure_runtime_state.progress(instance))
+    before_world = deepcopy(instance.world_state)
+
+    with caplog.at_level("INFO", logger="trpg"):
+        assert await api._settle_adventure_completion_for(instance) is None
+
+    assert "kept pending" in caplog.text and "dropped" not in caplog.text
+    assert adventure_runtime_state.progress(instance) == before
+    assert instance.world_state == before_world
+    # The kept proposal stays actionable: the GM's explicit choice settles it.
+    adventure_runtime.complete_adventure_node(
+        deps, instance, "gate", choice_id="bridge_route", actor_uid="gm",
+    )
+    assert _suggestions(instance) == []
+    assert adventure_runtime_state.progress(instance)["selected_choices"] == {"gate": "bridge_route"}
 
 
 def _fake_settle(node_id, activated, transition):

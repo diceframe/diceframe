@@ -322,6 +322,25 @@ def test_plugin_adventure_is_not_editable_or_deletable(tmp_path: Path) -> None:
     assert _directory_snapshot(plugin_root) == before
 
 
+def test_malformed_display_field_does_not_break_the_catalog_listing(tmp_path: Path) -> None:
+    """A plugin package is untrusted: a non-object ``tutorial`` must not take
+    down the catalog listing that every create-game dialog reads."""
+    api = _api(tmp_path)
+    deps, plugin_root, _user_dir = _plugin_dependencies(api, tmp_path)
+    for path in (plugin_root / "locales").glob("*/adventure.json"):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["fields"]["tutorial"] = "a plain string"
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    listed = {
+        item["adventure_id"]: item
+        for item in adventures.list_adventures(deps)["adventures"]
+    }
+    assert listed[PLUGIN_ID]["name"] == "lanterns_of_greymoor"
+    assert listed[PLUGIN_ID]["summary"] == ""
+    assert "core:lanterns_of_greymoor" in listed
+
+
 def test_plugin_adventure_can_be_exported_and_forked_into_a_writable_user_package(
     tmp_path: Path,
 ) -> None:
