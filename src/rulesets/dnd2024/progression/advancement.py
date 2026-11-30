@@ -525,6 +525,10 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
 
         errors: list[str] = []
         requirements: list[dict[str, Any]] = []
+        spell_replacement, replacement_errors = self._spell_grant_replacement(
+            character, choices.get("spell_grant_replacement"),
+        )
+        errors.extend(replacement_errors)
         feature_state = character.get("features")
         feature_state = feature_state if isinstance(feature_state, dict) else {}
 
@@ -964,6 +968,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
                 "abilities": new_abilities,
                 "ability_bonus_applied": ability_bonus_applied,
                 "class_spell_choices": spell_choices,
+                "spell_grant_replacement": spell_replacement,
                 "hp": {
                     "method": hp_method,
                     "base": hp_base,
@@ -979,6 +984,60 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             },
             "snapshot": after,
         }
+
+    def _spell_grant_replacement(
+        self, character: Mapping[str, Any], raw: Any,
+    ) -> tuple[dict[str, str], list[str]]:
+        """Validate "swap one granted cantrip at level-up" and return what to write.
+
+        Replacement is not a second acquisition: the entry keeps its count, the
+        dropped ref must already be one of this feat's cantrips, and the added
+        one must come from the same list at level 0.  A feat that does not
+        declare ``spell_grant_replacement: "level_up"`` cannot replace at all.
+        """
+
+        if raw in (None, "", {}):
+            return {}, []
+        if not isinstance(raw, Mapping):
+            return {}, ["spell_grant_replacement must be an object"]
+        feat_ref = str(raw.get("feat_ref") or "")
+        drop = str(raw.get("drop") or "")
+        add = str(raw.get("add") or "")
+        # 专长池是全池：origin 专长不在 ``advancement_feats``（那只装升级槽）。
+        definition = load_feat_definitions(self.bundle).get(feat_ref.removeprefix("feat:"))
+        if definition is None:
+            return {}, [f"spell_grant_replacement names an unknown feat: {feat_ref!r}"]
+        if str(definition.parameters.get("spell_grant_replacement") or "") != "level_up":
+            return {}, [f"{feat_ref} cannot replace its spells"]
+        build = character.get("build") or {}
+        answers = (build.get("feat_choice_answers") or {}).get(feat_ref) or {}
+        current = [str(item) for item in (answers.get("cantrips") or [])]
+        level_one = str((answers.get("level_1_spell") or [""])[0] or "")
+        errors: list[str] = []
+        # SRD 5.2.1 p87 "Spell Change": one of the spells you chose, same level.
+        # 原文说的是 spells，不只戏法——所以 1 环那条也能换，环级必须一致。
+        if drop in current:
+            field, level = "cantrips", 0
+        elif drop and drop == level_one:
+            field, level = "level_1_spell", 1
+        else:
+            errors.append(f"{drop!r} is not one of {feat_ref}'s chosen spells")
+            field, level = "cantrips", 0
+        spell_list = str(definition.parameters.get("spell_list") or "")
+        catalog = self.bundle.get("spell_catalog", "srd_spells") or {}
+        allowed = {
+            str(row["id"]) for row in (catalog.get("spells") or [])
+            if isinstance(row, dict)
+            and int(row.get("level") or 0) == level
+            and f"class:{spell_list}" in (row.get("class_refs") or [])
+        }
+        if add not in allowed:
+            errors.append(f"{add!r} is not a {spell_list} spell of level {level}")
+        if add in current or (level == 1 and add == level_one):
+            errors.append(f"{add!r} is already one of {feat_ref}'s spells")
+        if errors:
+            return {}, errors
+        return {"feat_ref": feat_ref, "drop": drop, "add": add, "field": field}, []
 
     def apply_next_level(
         self,
@@ -998,6 +1057,38 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         character = deepcopy(original)
         target_level = int(preview["to_level"])
         build = character["build"]
+        replacement = preview["diff"].get("spell_grant_replacement") or {}
+        if replacement:
+            answers = build.setdefault("feat_choice_answers", {}).setdefault(
+                str(replacement["feat_ref"]), {},
+            )
+            if replacement.get("field") == "level_1_spell":
+                answers["level_1_spell"] = [str(replacement["add"])]
+            else:
+                answers["cantrips"] = [
+                    str(replacement["add"]) if str(ref) == str(replacement["drop"])
+                    else str(ref)
+                    for ref in (answers.get("cantrips") or [])
+                ]
+            # 只改 build 不够：施法面板与 `feat_spell_grants` 读的是
+            # ``spellcasting.magic_initiate``，不同步会让替换"看起来成功、
+            # 用起来无效"——旧的戏法还在，换上的不能施放。
+            entries = (
+                (character.get("spellcasting") or {}).get("magic_initiate") or []
+            )
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                if str(entry.get("feat_ref") or "") != str(replacement["feat_ref"]):
+                    continue
+                if replacement.get("field") == "level_1_spell":
+                    entry["level_1_spell_id"] = str(replacement["add"])
+                else:
+                    entry["cantrip_ids"] = [
+                        str(replacement["add"]) if str(ref) == str(replacement["drop"])
+                        else str(ref)
+                        for ref in (entry.get("cantrip_ids") or [])
+                    ]
         build["level"] = target_level
         build["class_levels"][0]["level"] = target_level
         character["abilities"] = deepcopy(preview["diff"]["abilities"])
