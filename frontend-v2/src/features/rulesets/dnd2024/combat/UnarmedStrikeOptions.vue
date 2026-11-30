@@ -12,7 +12,15 @@
 const OPTIONS = ['damage', 'grapple', 'shove'] as const
 const SHOVE_EFFECTS = ['push', 'prone'] as const
 
-defineProps<{ copy: Record<string, string> }>()
+type UnarmedCopy = {
+  unarmedOption: string
+  unarmedDamage: string
+  unarmedGrapple: string
+  unarmedShove: string
+  unarmedPush: string
+  unarmedProne: string
+}
+defineProps<{ copy: UnarmedCopy }>()
 const option = defineModel<(typeof OPTIONS)[number]>('option', { required: true })
 const shoveEffect = defineModel<(typeof SHOVE_EFFECTS)[number]>('shove', { required: true })
 </script>
