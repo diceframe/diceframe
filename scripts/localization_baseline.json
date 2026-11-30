@@ -5,7 +5,7 @@
     "src/adventures": 11,
     "src/asr": 13,
     "src/bots/bridge_core": 385,
-    "src/commands": 552,
+    "src/commands": 543,
     "src/compat": 41,
     "src/content": 22,
     "src/creator": 35,
@@ -76,5 +76,5 @@
     "src/rulesets/sequential_actions.py": 6,
     "src/rulesets/stdio_transport.py": 5
   },
-  "total": 3145
+  "total": 3136
 }

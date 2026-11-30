@@ -182,5 +182,39 @@
   "penalty_die_declaration": [
     "\\bstrafw(?:ü|ue)rfel\\w*\\b",
     "\\bmalusw(?:ü|ue)rfel\\w*\\b"
+  ],
+  "actor_self_marker": [
+    "ich",
+    "mich",
+    "mir",
+    "wir",
+    "uns"
+  ],
+  "reported_content_marker": [
+    ":",
+    "\"",
+    "„",
+    "“"
+  ],
+  "skill_use_prefix": [
+    "benutz",
+    "verwend",
+    "versuch",
+    "nutze",
+    "setze"
+  ],
+  "concealed_or_hazardous": [
+    "geheimtür",
+    "versteck",
+    "geheim",
+    "gefahr",
+    "verdächtig",
+    "seltsam",
+    "unbekannt",
+    "blut",
+    "gift",
+    "falle",
+    "verfolg",
+    "überfall"
   ]
 }
