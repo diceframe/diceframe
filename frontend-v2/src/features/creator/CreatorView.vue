@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onMounted, ref, type Component } from 'vue'
+import { RouterLink, useRouter } from 'vue-router'
 import { NButton, NInput, NIcon } from 'naive-ui'
-import { MapOutline, OptionsOutline, GameControllerOutline, BuildOutline, BookOutline } from '@vicons/ionicons5'
+import { MapOutline, OptionsOutline, GameControllerOutline, BuildOutline } from '@vicons/ionicons5'
 import { useLocale } from '@/composables/useLocale'
 import { creatorCopy } from './copy'
 import type { CreatorCardId, CreatorPackageExportMode } from './copy'
 import ContentTextReviewDialog from '@/features/content-review/ContentTextReviewDialog.vue'
 import CreatorPackageExportDialog from './CreatorPackageExportDialog.vue'
-import CreatorAssistantWindow from './CreatorAssistantWindow.vue'
 import { templateSource } from './templates'
 import type { CreatorTemplateId } from './templates'
 import { creatorApi } from '@/api/creator'
@@ -16,35 +15,10 @@ import type { CreatorProjectSummary } from '@/api/creator'
 
 const { t, locale } = useLocale()
 const copy = computed(() => creatorCopy(locale.value))
+const router = useRouter()
 
-// ── Active project for the floating window ──────────────────
-const activeProject = ref<{ id: string; name: string; revision: number; kind: string; initialPrompt?: string } | null>(null)
-
-function detectKindFromFiles(files: Record<string, string>): string {
-  try {
-    const manifest = JSON.parse(files['plugin.json'] || '{}')
-    if (manifest.kind) return manifest.kind
-    if (manifest.plugin_type === 'tool') return 'toolkit'
-    const caps: string[] = manifest.capabilities || []
-    if (caps.includes('content.rule')) return 'rule'
-    if (manifest.plugin_type === 'gameplay') return 'gameplay'
-  } catch { /* keep adventure */ }
-  return 'adventure'
-}
-
-function openProjectWindow(project: CreatorProjectSummary, kind?: string, initialPrompt?: string) {
-  let resolvedKind = kind
-  if (!resolvedKind) {
-    const src = project.source || {}
-    if (src.kind) resolvedKind = src.kind
-    else if (src.plugin_type === 'tool') resolvedKind = 'toolkit'
-    else if (src.capabilities?.includes?.('content.rule')) resolvedKind = 'rule'
-    else {
-      const files = (project as unknown as { files?: Record<string, string> }).files
-      if (files) resolvedKind = detectKindFromFiles(files)
-    }
-  }
-  activeProject.value = { id: project.id, name: project.name, revision: project.revision, kind: resolvedKind || 'adventure', initialPrompt }
+function openStudio(project: CreatorProjectSummary, initialPrompt?: string) {
+  router.push({ name: 'creator-studio', params: { projectId: project.id }, query: initialPrompt ? { prompt: initialPrompt } : {} })
 }
 
 // ── Template tiles ──────────────────────────────────────────
@@ -64,21 +38,45 @@ const heroInput = ref('')
 const heroLoading = ref(false)
 const heroKind = ref<CreatorTemplateId>('manuscript')
 
-// ── Template inline expansion ───────────────────────────────
-const expandedTemplate = ref<CreatorTemplateId | null>(null)
+// ── Creation kinds (adventure merges the manuscript + graph scaffolds) ──
+const expandedTemplate = ref<string | null>(null)
 const templateName = ref('')
 const templateLoading = ref(false)
+const templateMode = ref<CreatorTemplateId>('manuscript')
 
-const wizardTypes = computed(() => {
+interface KindMode { id: CreatorTemplateId; label: string; desc: string }
+interface KindOption { key: string; template: CreatorTemplateId; icon: Component; title: string; desc: string; warning?: string; modes?: KindMode[] }
+
+const kindOptions = computed<KindOption[]>(() => {
   const zh = locale.value === 'zh-CN'
   return [
-    { id: 'manuscript' as CreatorTemplateId, icon: BookOutline, title: zh ? '故事稿件' : 'Manuscript', desc: zh ? '按幕写正文，AI 直接改稿' : 'Write prose; the AI edits the draft', warning: '' },
-    { id: 'adventure' as CreatorTemplateId, icon: MapOutline, title: zh ? '冒险故事' : 'Adventure', desc: zh ? '剧情、NPC、遭遇、章节' : 'Story, NPCs, encounters, chapters', warning: '' },
-    { id: 'rule' as CreatorTemplateId, icon: OptionsOutline, title: zh ? '规则系统' : 'Ruleset', desc: zh ? '属性、骰制、战斗模型' : 'Attributes, dice, combat model', warning: '' },
-    { id: 'gameplay' as CreatorTemplateId, icon: GameControllerOutline, title: zh ? '玩法机制' : 'Gameplay', desc: zh ? '回合、阶段、推进方式' : 'Turns, phases, progression', warning: zh ? '高级·需编码，产出设计草稿' : 'Advanced · produces a design draft only' },
-    { id: 'toolkit' as CreatorTemplateId, icon: BuildOutline, title: zh ? '工具扩展' : 'Tools', desc: zh ? '骰子助手、查询器、导入器' : 'Dice helpers, lookups, importers', warning: '' },
+    { key: 'adventure', template: 'manuscript', icon: MapOutline, title: zh ? '冒险' : 'Adventure', desc: zh ? '从正文写，或从结构搭' : 'Write prose, or build the graph', modes: [
+      { id: 'manuscript', label: zh ? '从正文写' : 'Write prose', desc: zh ? 'manuscript/ 正文，构建时编译成冒险' : 'manuscript/ prose, compiled at build' },
+      { id: 'adventure', label: zh ? '从结构搭' : 'Build graph', desc: zh ? 'adventure.json 图 + NPC/地点/遭遇' : 'adventure.json graph + entities' },
+    ] },
+    { key: 'rule', template: 'rule', icon: OptionsOutline, title: zh ? '规则系统' : 'Ruleset', desc: zh ? '属性、骰制、战斗模型' : 'Attributes, dice, combat model' },
+    { key: 'gameplay', template: 'gameplay', icon: GameControllerOutline, title: zh ? '玩法机制' : 'Gameplay', desc: zh ? '回合、阶段、推进方式' : 'Turns, phases, progression', warning: zh ? '高级·需编码，产出设计草稿' : 'Advanced · produces a design draft only' },
+    { key: 'toolkit', template: 'toolkit', icon: BuildOutline, title: zh ? '工具扩展' : 'Tools', desc: zh ? '骰子助手、查询器、导入器' : 'Dice helpers, lookups, importers' },
   ]
 })
+function kindOption(key: string): KindOption | undefined { return kindOptions.value.find(option => option.key === key) }
+function kindIconFor(template: CreatorTemplateId) {
+  return kindOptions.value.find(option => option.template === template || option.modes?.some(mode => mode.id === template))?.icon || MapOutline
+}
+function kindActive(key: string): boolean {
+  return key === 'adventure' ? (heroKind.value === 'manuscript' || heroKind.value === 'adventure') : heroKind.value === key
+}
+function expandTemplate(key: string) {
+  expandedTemplate.value = expandedTemplate.value === key ? null : key
+  if (expandedTemplate.value === key) {
+    templateName.value = ''
+    templateMode.value = kindOption(key)?.template || 'manuscript'
+  }
+}
+function resolvedTemplateFor(key: string): CreatorTemplateId {
+  const option = kindOption(key)
+  return option?.modes ? templateMode.value : (option?.template || 'manuscript')
+}
 
 // ── Projects ────────────────────────────────────────────────
 const projects = ref<CreatorProjectSummary[]>([])
@@ -112,7 +110,7 @@ async function createAndOpen(name: string, type: CreatorTemplateId, initialPromp
       project = updated.project
     } catch { /* template init failed, empty project still usable */ }
     projects.value = [project, ...projects.value]
-    openProjectWindow(project, type, initialPrompt)
+    openStudio(project, initialPrompt)
   } catch (error: unknown) {
     projectError.value = error instanceof Error ? error.message : String(error)
   } finally {
@@ -130,11 +128,11 @@ async function startFromHero() {
   heroLoading.value = false
 }
 
-async function startFromTemplate(type: CreatorTemplateId) {
+async function startFromTemplate(key: string) {
   const name = templateName.value.trim()
   if (!name || templateLoading.value) return
   templateLoading.value = true
-  await createAndOpen(name, type)
+  await createAndOpen(name, resolvedTemplateFor(key))
   templateName.value = ''
   expandedTemplate.value = null
   templateLoading.value = false
@@ -164,7 +162,6 @@ async function deleteProjectFromList(id: string) {
   try {
     await creatorApi.delete(id)
     projects.value = projects.value.filter(p => p.id !== id)
-    if (activeProject.value?.id === id) activeProject.value = null
   } catch { /* silent */ }
 }
 
@@ -213,15 +210,15 @@ onMounted(loadProjects)
         />
         <div class="creator-hero-kinds">
           <button
-            v-for="k in wizardTypes"
-            :key="k.id"
+            v-for="o in kindOptions"
+            :key="o.key"
             type="button"
-            :class="['creator-hero-kind-chip', { active: heroKind === k.id }]"
-            @click="heroKind = k.id"
+            :class="['creator-hero-kind-chip', { active: kindActive(o.key) }]"
+            @click="heroKind = o.template"
           >
-            <NIcon :component="k.icon" class="creator-kind-icon" />
-            <span>{{ k.title }}</span>
-            <span v-if="k.warning" class="creator-kind-warn">⚠</span>
+            <NIcon :component="o.icon" class="creator-kind-icon" />
+            <span>{{ o.title }}</span>
+            <span v-if="o.warning" class="creator-kind-warn">⚠</span>
           </button>
         </div>
         <p v-if="heroKind === 'gameplay'" class="creator-hero-warn">
@@ -238,19 +235,31 @@ onMounted(loadProjects)
       <h2 class="creator-section-title">{{ t('creatorTemplatesTitle') }}</h2>
       <div class="creator-template-grid">
         <div
-          v-for="tpl in wizardTypes"
-          :key="tpl.id"
+          v-for="o in kindOptions"
+          :key="o.key"
           class="creator-template-card"
-          :class="{ expanded: expandedTemplate === tpl.id }"
-          :data-testid="`creator-template-${tpl.id}`"
+          :class="{ expanded: expandedTemplate === o.key }"
+          :data-testid="`creator-template-${o.key}`"
         >
-          <button type="button" class="creator-template-btn" @click="expandedTemplate = expandedTemplate === tpl.id ? null : tpl.id">
-            <NIcon :component="tpl.icon" class="creator-template-icon" />
-            <strong>{{ tpl.title }}</strong>
-            <span class="creator-template-desc">{{ tpl.desc }}</span>
-            <span v-if="tpl.warning" class="creator-template-warn">⚠ {{ tpl.warning }}</span>
+          <button type="button" class="creator-template-btn" @click="expandTemplate(o.key)">
+            <NIcon :component="o.icon" class="creator-template-icon" />
+            <strong>{{ o.title }}</strong>
+            <span class="creator-template-desc">{{ o.desc }}</span>
+            <span v-if="o.warning" class="creator-template-warn">⚠ {{ o.warning }}</span>
           </button>
-          <form v-if="expandedTemplate === tpl.id" class="creator-template-form" @submit.prevent="startFromTemplate(tpl.id)">
+          <form v-if="expandedTemplate === o.key" class="creator-template-form" @submit.prevent="startFromTemplate(o.key)">
+            <div v-if="o.modes" class="creator-template-modes">
+              <button
+                v-for="mode in o.modes"
+                :key="mode.id"
+                type="button"
+                :class="['creator-template-mode', { active: templateMode === mode.id }]"
+                @click="templateMode = mode.id"
+              >
+                <strong>{{ mode.label }}</strong>
+                <span>{{ mode.desc }}</span>
+              </button>
+            </div>
             <NInput v-model:value="templateName" :placeholder="copy.projectPlaceholder" autofocus />
             <NButton type="primary" attr-type="submit" :loading="templateLoading" :disabled="!templateName.trim()">
               {{ t('creatorHeroAction') }}
@@ -270,15 +279,14 @@ onMounted(loadProjects)
             <strong>{{ project.name }}</strong>
             <span class="muted">
               <span class="creator-work-kind">
-                <NIcon :component="wizardTypes.find(w => w.id === inferKindId(project))?.icon || MapOutline" class="creator-work-kind-icon" />
+                <NIcon :component="kindIconFor(inferKindId(project))" class="creator-work-kind-icon" />
                 {{ projectKindLabel(project) }}
               </span>
               · {{ project.file_count }} {{ locale === 'zh-CN' ? '个文件' : 'files' }}
             </span>
           </div>
           <div class="creator-work-actions">
-            <NButton size="small" type="primary" @click="openProjectWindow(project)">{{ t('creatorStudioContinue') }}</NButton>
-            <RouterLink :to="{ name: 'creator-studio', params: { projectId: project.id } }" class="creator-work-studio-btn" :title="locale === 'zh-CN' ? '全屏编辑' : 'Full-screen editor'">⛶</RouterLink>
+            <RouterLink :to="{ name: 'creator-studio', params: { projectId: project.id } }" class="creator-work-continue">{{ t('creatorStudioContinue') }}</RouterLink>
             <button type="button" class="creator-work-delete" :title="copy.projectDeleteConfirm" @click.stop="deleteProjectFromList(project.id)">×</button>
           </div>
         </div>
@@ -289,7 +297,7 @@ onMounted(loadProjects)
     <p v-if="projectError" class="creator-error" role="alert">{{ projectError }}</p>
 
     <!-- ── 内容资产与工具（折叠） ── -->
-    <details class="creator-tools-details" data-testid="creator-tools">
+    <details class="creator-tools-details" data-testid="creator-tools" open>
       <summary class="creator-tools-summary">{{ t('creatorToolsTitle') }}</summary>
       <div class="creator-tools-body">
         <section v-for="group in groups" :key="group.id" class="creator-group">
@@ -318,19 +326,6 @@ onMounted(loadProjects)
 
     <ContentTextReviewDialog v-if="textReviewOpen" @close="textReviewOpen = false" />
     <CreatorPackageExportDialog v-if="packageExportMode" :mode="packageExportMode" @close="packageExportMode = null" />
-
-    <!-- Floating creator assistant window -->
-    <Teleport to="body">
-      <CreatorAssistantWindow
-        v-if="activeProject"
-        :project-id="activeProject.id"
-        :project-name="activeProject.name"
-        :project-revision="activeProject.revision"
-        :project-kind="activeProject.kind"
-        :initial-prompt="activeProject.initialPrompt"
-        @close="activeProject = null"
-      />
-    </Teleport>
   </section>
 </template>
 
@@ -364,8 +359,13 @@ onMounted(loadProjects)
 .creator-template-btn strong { font-size: .95rem; }
 .creator-template-desc { color: var(--df-text-muted); font-size: .78rem; line-height: 1.4; }
 .creator-template-warn { color: var(--df-warn-strong, #c97b22); font-size: .74rem; line-height: 1.4; font-weight: 600; }
-.creator-template-form { display: flex; gap: .5rem; align-items: center; padding: .65rem .9rem; background: var(--df-surface-2); border-top: 1px solid var(--df-border-soft); justify-content: flex-start; }
+.creator-template-form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .65rem .9rem; background: var(--df-surface-2); border-top: 1px solid var(--df-border-soft); justify-content: flex-start; }
 .creator-template-form .n-input { flex: 1; min-width: 0; }
+.creator-template-modes { flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.creator-template-mode { display: grid; gap: 2px; text-align: left; padding: .5rem .7rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: var(--df-surface-1); color: var(--df-text-secondary); cursor: pointer; }
+.creator-template-mode strong { font-size: .82rem; }
+.creator-template-mode span { font-size: .72rem; color: var(--df-text-muted); }
+.creator-template-mode.active { border-color: var(--df-interactive); background: color-mix(in srgb, var(--df-interactive) 12%, var(--df-surface-1)); color: var(--df-text); }
 .creator-template-cancel { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: var(--df-radius-sm); background: transparent; color: var(--df-text-muted); cursor: pointer; font-size: .9rem; }
 .creator-template-cancel:hover { background: var(--df-surface-1); color: var(--df-text); }
 .creator-myworks { display: grid; gap: .75rem; }
@@ -374,8 +374,8 @@ onMounted(loadProjects)
 .creator-work-info { display: grid; gap: .1rem; min-width: 0; flex: 1; }
 .creator-work-info strong { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creator-work-actions { display: flex; align-items: center; gap: .4rem; flex: 0 0 auto; }
-.creator-work-studio-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--df-radius-sm); color: var(--df-text-muted); font-size: 1.1rem; text-decoration: none; transition: color .12s, background .12s; }
-.creator-work-studio-btn:hover { color: var(--df-text); background: var(--df-surface-2); }
+.creator-work-continue { display: inline-flex; align-items: center; padding: .32rem .85rem; border-radius: var(--df-radius-md); background: var(--df-interactive); color: var(--df-on-accent, #fff); font-size: .8rem; font-weight: 600; text-decoration: none; transition: filter .12s; }
+.creator-work-continue:hover { filter: brightness(1.1); }
 .creator-work-kind { display: inline-flex; align-items: center; gap: .25rem; padding: .05rem .4rem; border-radius: 999px; background: color-mix(in srgb, var(--df-interactive) 12%, var(--df-surface-2)); color: var(--df-interactive-strong); font-size: .72rem; font-weight: 700; }
 .creator-work-kind-icon { font-size: .78rem; }
 .creator-work-delete { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: var(--df-radius-sm); background: transparent; color: var(--df-text-muted); font-size: 1rem; line-height: 1; cursor: pointer; }
