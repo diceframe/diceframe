@@ -758,7 +758,7 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "damage", "damage_type", "damage_type_choice", "half_on_success",
     "healing", "add_spell_ability",
     "temp_hp",
-    "condition", "condition_duration",
+    "condition", "condition_duration", "condition_on_success",
     "ends_on",
     "removes_conditions",
     "push",
@@ -855,9 +855,17 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
     if effect.get("removes_conditions"):
         # 撤销排在施加之前：同一次施放里"解除旧的、挂上新的"就是读它的顺序。
         items.append(_stamp({"remove_condition": list(effect["removes_conditions"])}))
-    if effect.get("condition"):
-        condition: dict[str, Any] = {"code": str(effect["condition"])}
-        items.append(_stamp({"condition": condition}))
+    declared_condition = effect.get("condition")
+    if isinstance(declared_condition, dict):
+        # 二选一的法术（Blindness/Deafness）用 {choices, picked} 表达；归一在
+        # 这里取声明值，让下游只看见一个码。
+        choices = [str(code) for code in declared_condition.get("choices") or []]
+        picks = int(declared_condition.get("picked", 0) or 0)
+        declared_condition = choices[picks] if 0 <= picks < len(choices) else ""
+    if declared_condition:
+        items.append(_stamp({"condition": {"code": str(declared_condition)}}))
+    # `condition_on_success` 是成功豁免分支，由施放层在成功后单独渲染；归一不
+    # 生成 item，否则失败分支会把它一起落下去。
     if mode == "stabilize":
         # `spare_the_dying` 的全部内容就是"目标获得 stable"；数据里没有 condition
         # 键，所以早先这条法术在 v2 里一个效应都没有。
