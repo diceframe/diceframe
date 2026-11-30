@@ -21,6 +21,7 @@ from src.localization.messages import (
     set_request_language,
 )
 from src.webui.routes import honors as honors_routes
+from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.webui.routes.honors import HONORS_SERVICE_KEY, register_honors
 from src.webui.services import honors as honors_service
 from src.webui.services.honors import (
@@ -31,6 +32,35 @@ from src.webui.services.honors import (
     sign_honors_token,
     verify_honors_token,
 )
+
+
+class _FakeRequest:
+    """Handler-level request stub: mapping-style ``.get`` over any key type."""
+
+    def __init__(
+        self,
+        app,
+        *,
+        body=None,
+        body_error=None,
+        query=None,
+        headers=None,
+        state=None,
+    ) -> None:
+        self.app = app
+        self.query = query or {}
+        self.headers = headers or {}
+
+        async def _json():
+            if body_error is not None:
+                raise ValueError(body_error)
+            return body if body is not None else {}
+
+        self.json = _json
+        self._state = dict(state or {})
+
+    def get(self, key, default=None):
+        return self._state.get(key, default)
 
 
 def _generate_keypair() -> tuple[Ed25519PrivateKey, str]:
@@ -175,10 +205,7 @@ async def test_honors_http_routes_end_to_end(tmp_path: Path):
     )
 
     def _req(body=None, query=None):
-        async def _json():
-            return body if body is not None else {}
-
-        return SimpleNamespace(app=app, json=_json, query=query or {})
+        return _FakeRequest(app, body=body, query=query)
 
     resp = await honors_routes.api_honors_get(_req())
     assert resp.status == 200
@@ -212,6 +239,138 @@ async def test_honors_http_routes_end_to_end(tmp_path: Path):
     assert deleted.status == 200
     del_body = json.loads(deleted.text)
     assert del_body["active"] is None
+
+
+# ------------------------------------------------------------- owner-only routes
+
+
+@pytest.mark.asyncio
+async def test_honors_owner_gates_reject_seat_players(tmp_path: Path):
+    private_key, pub_b64 = _generate_keypair()
+    app = web.Application()
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="")
+    app[HONORS_SERVICE_KEY] = service
+    register_honors(app)
+
+    token = sign_honors_token(
+        {"id": "DF-0100", "name": "Host", "badges": ["pioneer"], "iat": 1764300000},
+        private_key,
+    )
+    service.activate_token(token, owner_uid="GM-1")
+
+    def _seat(body=None):
+        return _FakeRequest(
+            app,
+            body=body,
+            state={
+                "owner_authenticated": False,
+                ACCESS_PASSWORD_CONFIGURED_KEY: True,
+                "user_id": "P2",
+            },
+        )
+
+    activate = await honors_routes.api_honors_activate(_seat({"token": token}))
+    assert activate.status == 403
+    assert json.loads(activate.text)["error_code"] == "OWNER_REQUIRED"
+
+    featured = await honors_routes.api_honors_featured(_seat({"badge_id": "pioneer"}))
+    assert featured.status == 403
+
+    cleared = await honors_routes.api_honors_clear(_seat())
+    assert cleared.status == 403
+
+    # The rejected calls left the credential untouched.
+    assert service.get_state()["active"]["token"] == token
+
+    # A seated player instead reads the token-free display projection.
+    projected = await honors_routes.api_honors_get(_seat())
+    assert projected.status == 200
+    body = json.loads(projected.text)
+    assert body["active"]["id"] == "DF-0100"
+    assert body["active"]["name"] == "Host"
+    assert body["active"]["badges"] == ["pioneer"]
+    assert body["active"]["featured_badge_id"] == "pioneer"
+    assert body["active"]["owner_uid"] == "GM-1"
+    assert "token" not in body["active"]
+    assert "note" not in body["active"]
+
+
+@pytest.mark.asyncio
+async def test_honors_owner_sees_token_and_backfills_owner_uid(tmp_path: Path):
+    private_key, pub_b64 = _generate_keypair()
+    app = web.Application()
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="")
+    app[HONORS_SERVICE_KEY] = service
+    register_honors(app)
+
+    token = sign_honors_token(
+        {"id": "DF-0110", "name": "Keeper", "badges": ["chronicler"], "iat": 1764300000},
+        private_key,
+    )
+    # Activated before owner attribution existed: no owner_uid is recorded.
+    service.activate_token(token)
+
+    def _owner():
+        return _FakeRequest(app, state={"owner_authenticated": True, "user_id": "GM-1"})
+
+    owner_view = json.loads((await honors_routes.api_honors_get(_owner())).text)
+    assert owner_view["active"]["token"] == token
+    # The legacy store is backfilled on the first owner visit ...
+    assert service.get_display_state()["active"]["owner_uid"] == "GM-1"
+    # ... and persists for the seat projection.
+    seat_view = json.loads(
+        (
+            await honors_routes.api_honors_get(
+                _FakeRequest(
+                    app,
+                    state={
+                        "owner_authenticated": False,
+                        ACCESS_PASSWORD_CONFIGURED_KEY: True,
+                        "user_id": "P2",
+                    },
+                )
+            )
+        ).text
+    )
+    assert seat_view["active"]["owner_uid"] == "GM-1"
+    assert "token" not in seat_view["active"]
+
+    # Activations from an owner device record the acting seat identity.
+    other = sign_honors_token(
+        {"id": "DF-0111", "name": "Second", "badges": ["pioneer"], "iat": 1764300100},
+        private_key,
+    )
+    activated = await honors_routes.api_honors_activate(
+        _FakeRequest(app, body={"token": other}, state={"owner_authenticated": True, "user_id": "GM-1"})
+    )
+    assert activated.status == 200
+    assert service.get_state()["active"]["owner_uid"] == "GM-1"
+
+
+@pytest.mark.asyncio
+async def test_honors_open_local_mode_keeps_full_state(tmp_path: Path):
+    """Without an access password every local request is treated as owner."""
+    private_key, pub_b64 = _generate_keypair()
+    app = web.Application()
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="")
+    app[HONORS_SERVICE_KEY] = service
+    register_honors(app)
+
+    token = sign_honors_token(
+        {"id": "DF-0120", "name": "Local", "badges": ["pioneer"], "iat": 1764300000},
+        private_key,
+    )
+
+    def _local(body=None):
+        # No access password configured: owner gate falls through.
+        return _FakeRequest(app, body=body, state={"owner_authenticated": False})
+
+    activated = await honors_routes.api_honors_activate(_local({"token": token}))
+    assert activated.status == 200
+    assert json.loads(activated.text)["active"]["token"] == token
+
+    state = json.loads((await honors_routes.api_honors_get(_local())).text)
+    assert state["active"]["token"] == token
 
 
 # --------------------------------------------------------------- localized text
@@ -262,12 +421,7 @@ async def test_honors_route_rejections_declare_codes_and_follow_request_language
     register_honors(app)
 
     def _req(body=None, raw=None):
-        async def _json():
-            if raw is not None:
-                raise ValueError(raw)
-            return body if body is not None else {}
-
-        return SimpleNamespace(app=app, json=_json, query={})
+        return _FakeRequest(app, body=body, body_error=raw)
 
     async def _under(language: str, respond):
         token = set_request_language(language)
@@ -303,21 +457,50 @@ async def test_honors_route_rejections_declare_codes_and_follow_request_language
 # ------------------------------------------------------------ remote wall payload
 
 
-def _serve_remote_wall(monkeypatch: pytest.MonkeyPatch, payload: object, *, status: int = 200) -> list[str]:
-    """Answer honors wall requests from ``payload``; no socket is ever opened."""
+def _serve_remote_wall(
+    monkeypatch: pytest.MonkeyPatch,
+    payload: object,
+    *,
+    status: int = 200,
+    chunk_size: int = 7,
+) -> list[str]:
+    """Answer honors wall requests from ``payload``; no socket is ever opened.
+
+    The body is delivered in small chunks, the way a real response arrives in
+    several network segments, so every wall test also exercises the chunked
+    read. (A single bounded ``read(n)`` returns only the first chunk.)
+    """
     urls: list[str] = []
+    body = (
+        payload
+        if isinstance(payload, bytes)
+        else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    )
+    response_status = status
+    served_chunks = max(1, (len(body) + chunk_size - 1) // chunk_size) if chunk_size > 0 else 1
+    piece = len(body) if chunk_size <= 0 else chunk_size
 
     class FakeResponse:
+        status = response_status
+
         async def __aenter__(self):
             return self
 
         async def __aexit__(self, *_args):
             return None
 
-        async def json(self):
-            return payload
+        class content:
+            @staticmethod
+            async def read(_limit: int = -1) -> bytes:
+                # Mirrors aiohttp: only what is already buffered, i.e. one chunk.
+                return body[:piece]
 
-    FakeResponse.status = status
+            @staticmethod
+            async def iter_chunked(_size: int):
+                for start in range(0, len(body), piece):
+                    yield body[start:start + piece]
+
+    assert served_chunks >= 1
 
     class FakeSession:
         def __init__(self, *, timeout):
@@ -419,6 +602,86 @@ async def test_wall_proxies_campaigns_in_a_sanitized_shape(tmp_path: Path, monke
     cached = await app[HONORS_SERVICE_KEY].fetch_wall()
     assert cached["campaigns"] == campaigns
     assert urls == ["https://honors.example/api/honors"]
+
+
+@pytest.mark.asyncio
+async def test_wall_body_is_read_across_network_segments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Regression: a bounded ``read(n)`` returned only the first buffered chunk,
+    so every real wall response (which arrives in several segments) failed to
+    parse and silently fell back offline."""
+    _private_key, pub_b64 = _generate_keypair()
+    # Served in 7-byte pieces: dozens of reads for this body.
+    _serve_remote_wall(
+        monkeypatch,
+        {
+            "total": 3,
+            "items": [{"holder_id": f"DF-{index:04d}", "display_name": "名字" * 12} for index in range(3)],
+        },
+    )
+    app = web.Application()
+    app[HONORS_SERVICE_KEY] = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="https://honors.example")
+    register_honors(app)
+
+    resp = await honors_routes.api_honors_wall(SimpleNamespace(app=app, query={}))
+    body = json.loads(resp.text)
+    assert body["source"] == "remote"
+    assert body["total"] == 3
+    assert [item["holder_id"] for item in body["items"]] == ["DF-0000", "DF-0001", "DF-0002"]
+    assert body["items"][2]["display_name"] == "名字" * 12
+
+
+@pytest.mark.asyncio
+async def test_wall_body_over_the_cap_falls_back_offline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _private_key, pub_b64 = _generate_keypair()
+    _serve_remote_wall(monkeypatch, {"total": 1, "items": [], "padding": "x" * 5000})
+    monkeypatch.setattr(honors_service, "_MAX_WALL_BODY_BYTES", 1024)
+    app = web.Application()
+    app[HONORS_SERVICE_KEY] = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="https://honors.example")
+    register_honors(app)
+
+    resp = await honors_routes.api_honors_wall(SimpleNamespace(app=app, query={}))
+    body = json.loads(resp.text)
+    assert resp.status == 200
+    assert body["source"] == "offline"
+    assert body["reason"] == "remote_unavailable"
+
+
+@pytest.mark.asyncio
+async def test_honors_owner_identity_survives_previewing_a_seat(tmp_path: Path):
+    """The plaque belongs to the owner, not to the seat the host is previewing."""
+    private_key, pub_b64 = _generate_keypair()
+    app = web.Application()
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="")
+    app[HONORS_SERVICE_KEY] = service
+    register_honors(app)
+
+    token = sign_honors_token(
+        {"id": "DF-0130", "name": "Host", "badges": ["pioneer"], "iat": 1764300000},
+        private_key,
+    )
+    # Activated before owner attribution existed: no owner_uid is recorded.
+    service.activate_token(token)
+
+    # The access middleware acts as the previewed seat in ``user_id`` and keeps
+    # the owner's own uid in ``viewer_user_id`` / ``session_user_id``.
+    previewing = {
+        "owner_authenticated": True,
+        "user_id": "P2",
+        "viewer_user_id": "GM-1",
+        "session_user_id": "GM-1",
+    }
+    await honors_routes.api_honors_get(_FakeRequest(app, state=dict(previewing)))
+    assert service.get_display_state()["active"]["owner_uid"] == "GM-1"
+
+    other = sign_honors_token(
+        {"id": "DF-0131", "name": "Second", "badges": ["pioneer"], "iat": 1764300100},
+        private_key,
+    )
+    activated = await honors_routes.api_honors_activate(
+        _FakeRequest(app, body={"token": other}, state=dict(previewing))
+    )
+    assert activated.status == 200
+    assert service.get_state()["active"]["owner_uid"] == "GM-1"
 
 
 @pytest.mark.asyncio

@@ -112,6 +112,17 @@ function wallWith(campaigns: HonorsPublicCampaign[]): HonorsWallResponse {
   }
 }
 
+/** A structurally valid (but unsigned) credential; the panel only peeks at the payload. */
+function plaqueToken(id: string, name: string, badges: string[]): string {
+  const json = JSON.stringify({ id, name, badges, iat: 1764300000 })
+  const segment = btoa(String.fromCharCode(...new TextEncoder().encode(json)))
+  return `DFB1.${segment}.${'A'.repeat(86)}`
+}
+
+async function openTokenEditor(wrapper: ReturnType<typeof mountPanel>) {
+  await wrapper.findAll('button').find(btn => btn.text().includes('更新领取码'))!.trigger('click')
+}
+
 function mountPanel() {
   return mount(HonorsPanel, {
     global: {
@@ -137,6 +148,8 @@ const honorsApiMocks = vi.hoisted(() => ({
   getHonorsWall: vi.fn(),
 }))
 
+const confirmMock = vi.hoisted(() => vi.fn())
+
 vi.mock('@/api/honors', () => honorsApiMocks)
 
 vi.mock('@/composables/useToast', () => ({
@@ -150,7 +163,7 @@ vi.mock('@/composables/useToast', () => ({
 
 vi.mock('@/composables/useConfirm', () => ({
   useConfirm: () => ({
-    confirm: vi.fn().mockResolvedValue(true),
+    confirm: confirmMock,
   }),
 }))
 
@@ -184,6 +197,8 @@ describe('honors settings wiring & artwork', () => {
 describe('HonorsPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    confirmMock.mockReset()
+    confirmMock.mockResolvedValue(true)
     localStorage.clear()
     i18n.global.locale.value = 'zh-CN'
     const initialState: HonorsStateResponse = {
@@ -433,6 +448,63 @@ describe('HonorsPanel', () => {
       expect(showcase.findAll('.showcase-item')).toHaveLength(3)
       expect(wrapper.find('.showcase-filter-bar').text()).toContain('全部 (3)')
       expect(wrapper.find('.showcase-filter-bar').text()).toContain('特别致谢')
+    })
+  })
+
+  describe('plaque replace guard', () => {
+    it('confirms before switching plaques and aborts on cancel', async () => {
+      honorsApiMocks.getHonorsState.mockResolvedValue(stateWith(holder(['pioneer'])))
+      const wrapper = mountPanel()
+      await flushPromises()
+      await openTokenEditor(wrapper)
+
+      confirmMock.mockResolvedValue(false)
+      await wrapper.find('input').setValue(plaqueToken('DF-7777', '另一张', ['voyage_mark']))
+      const activateBtn = wrapper.findAll('button').find(btn => btn.text().includes('点亮'))
+      await activateBtn!.trigger('click')
+      await flushPromises()
+
+      expect(confirmMock).toHaveBeenCalledTimes(1)
+      const opts = confirmMock.mock.calls[0][0]
+      expect(opts.title).toContain('换成另一张铭牌')
+      expect(opts.content).toContain('DF-7777')
+      expect(opts.content).toContain('DF-0042')
+      expect(honorsApiMocks.activateHonorsToken).not.toHaveBeenCalled()
+      // The previous plaque is still displayed.
+      expect(wrapper.text()).toContain('ID: DF-0042')
+    })
+
+    it('warns with a distinct message when the same plaque arrives with fewer badges, then continues on confirm', async () => {
+      honorsApiMocks.getHonorsState.mockResolvedValue(stateWith(holder(['pioneer', 'voyage_mark'])))
+      honorsApiMocks.activateHonorsToken.mockResolvedValue(stateWith(holder(['pioneer'])))
+      const wrapper = mountPanel()
+      await flushPromises()
+      await openTokenEditor(wrapper)
+
+      const next = plaqueToken('DF-0042', '星界旅人', ['pioneer'])
+      confirmMock.mockResolvedValue(true)
+      await wrapper.find('input').setValue(next)
+      const activateBtn = wrapper.findAll('button').find(btn => btn.text().includes('点亮'))
+      await activateBtn!.trigger('click')
+      await flushPromises()
+
+      expect(confirmMock).toHaveBeenCalledTimes(1)
+      expect(confirmMock.mock.calls[0][0].content).toContain('只显示 1 枚勋章')
+      expect(honorsApiMocks.activateHonorsToken).toHaveBeenCalledWith(next)
+    })
+
+    it('activates without a prompt when no plaque is active yet', async () => {
+      const wrapper = mountPanel()
+      await flushPromises()
+
+      const next = plaqueToken('DF-0042', '星界旅人', ['pioneer'])
+      await wrapper.find('input').setValue(next)
+      const activateBtn = wrapper.findAll('button').find(btn => btn.text().includes('点亮'))
+      await activateBtn!.trigger('click')
+      await flushPromises()
+
+      expect(confirmMock).not.toHaveBeenCalled()
+      expect(honorsApiMocks.activateHonorsToken).toHaveBeenCalledWith(next)
     })
   })
 })
