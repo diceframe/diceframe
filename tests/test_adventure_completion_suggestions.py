@@ -57,6 +57,33 @@ def test_adventure_completion_tag_is_parsed_as_advisory_data():
     assert parsed["plot_update"]["adventure_completion"] == expected
 
 
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_completion_json_without_its_tag_name_is_still_read(tmp_path, wrapped):
+    """The prompt's example used to show only the JSON object: a narrator that
+    copied it dropped the ``ADVENTURE_COMPLETE:`` prefix and lost its only
+    trace of proposing progress."""
+    _, instance = installed_choice(tmp_path)
+    instance.log.append({"round": 1, "gm_response": "The party found the key."})
+    body = json.dumps(_suggestion())
+    line = f"`{body}`" if wrapped else body
+
+    parsed = parse_tag_state(f"The party opened the gate.\n---\n{line}")
+
+    assert parsed["plot_update"]["adventure_completion"] == _suggestion()
+    assert adventure_runtime_state.record_completion_suggestion(
+        instance, parsed["plot_update"]["adventure_completion"],
+    )
+
+
+def test_other_json_lines_in_the_tag_block_are_not_completion_proposals():
+    transition = json.dumps({
+        "format_version": 1, "run_id": "r1", "from_id": "a", "to_id": "b", "evidence_rounds": [1],
+    })
+
+    for line in (transition, "{not json}", json.dumps({"node_id": "gate"})):
+        assert parse_tag_state(f"---\n{line}")["plot_update"]["adventure_completion"] is None
+
+
 def test_suggestion_requires_committed_positive_evidence_and_closed_shape(tmp_path):
     _, instance = installed_choice(tmp_path)
     candidate = _suggestion()
@@ -78,6 +105,24 @@ def test_suggestion_requires_committed_positive_evidence_and_closed_shape(tmp_pa
     instance.log.append({"round": 1, "gm_response": "The party found the key."})
     assert adventure_runtime_state.record_completion_suggestion(instance, candidate)
     assert not adventure_runtime_state.record_completion_suggestion(instance, candidate)
+
+
+def test_dropped_proposal_states_its_reason_in_the_runtime_log(tmp_path, caplog):
+    """A stalled adventure must stay diagnosable: a proposal the narrator did
+    emit but the engine cannot store says why instead of vanishing."""
+    _, instance = installed_choice(tmp_path)
+    candidate = _suggestion()
+
+    with caplog.at_level("INFO", logger="trpg"):
+        adventure_runtime_state.record_completion_suggestion(instance, candidate)
+        instance.log.append({"round": 1, "gm_response": "The party found the key."})
+        adventure_runtime_state.record_completion_suggestion(instance, candidate)
+        adventure_runtime_state.record_completion_suggestion(instance, candidate)
+
+    drops = [record for record in caplog.records if "提议无效" in record.getMessage()]
+    assert [record.levelname for record in drops] == ["WARNING"]
+    assert "reason=evidence round is not a committed GM round" in drops[0].getMessage()
+    assert "提议已登记" in caplog.text
 
 
 @pytest.mark.asyncio

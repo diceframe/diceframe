@@ -2,7 +2,9 @@
 
 A rule enables narrator-proposed node completion by declaring an
 ``adventure_progression`` block; without one the existing advisory-only
-completion suggestions flow is unchanged (GM clicks stay the only authority).
+completion suggestions flow is unchanged (GM clicks stay the only authority)
+— except on a solo table, where ``derived_adventure_progression`` supplies the
+auto-confirming default because nobody else is sitting at the Adventure panel.
 The block is pure capability + balance declaration; gate evaluation and the
 completion transaction remain the adventure runtime's invariants.
 
@@ -44,3 +46,21 @@ def parse_adventure_progression_config(raw: Any) -> AdventureProgressionConfig |
             raise ValueError(f"adventure_progression.{field} must be a boolean: {value!r}")
         values[field] = value
     return AdventureProgressionConfig(**values)
+
+
+def derived_adventure_progression(
+    declared: AdventureProgressionConfig | None, *, solo_mode: bool,
+) -> AdventureProgressionConfig | None:
+    """The progression that governs one table.
+
+    A rule's declaration always wins.  Without one, a solo table auto-confirms
+    narrator proposals — the narrator is the only GM and the player should not
+    have to know the Adventure panel exists — mirroring the campaign automation
+    default (``auto`` when solo, ``assist`` otherwise); any other table keeps
+    advisory-only suggestions.
+    """
+    if declared is not None:
+        return declared
+    if not solo_mode:
+        return None
+    return AdventureProgressionConfig(auto_confirm_completion=True, activation_narration=True)

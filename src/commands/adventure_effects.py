@@ -12,6 +12,10 @@ Fail-closed rule: a rejected proposal is dropped (the route stays locked);
 the narrator may re-propose with fresh evidence next round. A confirmed
 completion is narration-only — this module never hands the narrator state
 write access; every state change happens inside the completion transaction.
+
+A deferred proposal is neither: the node can complete, but a person still
+owes the route decision. It stays pending and visible to the GM and is
+retried on later rounds.
 """
 
 from __future__ import annotations
@@ -31,6 +35,10 @@ logger = logging.getLogger("trpg")
 
 class AdventureCompletionRejected(ValueError):
     """The authority deterministically rejected a completion proposal."""
+
+
+class AdventureCompletionDeferred(Exception):
+    """The proposal stands, but a person still owes the route decision."""
 
 
 # One authoritative auto-confirmation per settle pass. A transition narration
@@ -61,7 +69,9 @@ async def settle_adventure_completion(
     ``confirm(node_id)`` must run the standard completion transaction under the
     same concurrency boundary the GM command uses (authoritative write, lock,
     stale-run check) and raise on rejection — the transaction restores its own
-    before-images. ``narration(result, activated_nodes)`` optionally produces
+    before-images. ``AdventureCompletionDeferred`` means nothing was rejected:
+    the proposal is kept for the GM and the pass moves on.
+    ``narration(result, activated_nodes)`` optionally produces
     one scene-transition narration for a confirmed completion; its failure
     degrades to no narration and never rolls the completion back.
     ``discard(node_id)`` is the matching authority-bound cleanup for a rejected
@@ -87,6 +97,15 @@ async def settle_adventure_completion(
             continue
         try:
             result = await confirm(node_id)
+        except AdventureCompletionDeferred as exc:
+            # Not a rejection: a choice node with disagreeing or several open
+            # routes needs a GM or player decision.  Keep the proposal pending
+            # and visible; confirm nothing, drop nothing, move on.
+            logger.info(
+                "叙事者节点完成提议等待明确选择，保留待确认: game=%s node=%s reason=%s",
+                getattr(instance, "game_key", ""), node_id, exc,
+            )
+            continue
         except AdventureCompletionRejected as exc:
             # Only a deterministic domain rejection drops the proposal. Save,
             # stale-run, rewrite and unknown failures keep it retryable.

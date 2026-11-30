@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from src.engine.modules import adventure_runtime_state, economy_state
+from src.engine.modules import adventure_runtime_state, economy_state, game_config
 from src.adventures.outcomes import OutcomeError
-from src.adventures.progress import ProgressError
+from src.adventures.progress import ChoiceRequired, ProgressError
 from src.assistant_agent_limits import DEFAULT_TASK_MAX_TOKENS
 from src.generation_limits import DEFAULT_TEXT_GEN_MAX_TOKENS
 
@@ -34,6 +34,7 @@ from src.lorebook.store import LorebookStore
 from src.adventures import AdventureResolver
 from src.adventures.scene_context import AdventureSceneContext
 from src.memory.delta import MemoryStore
+from src.rules.adventure_progression_config import derived_adventure_progression
 from src.rules.rule_system import RuleSystem
 from src.rulesets.builtin import (
     build_default_ruleset_registry,
@@ -3277,10 +3278,10 @@ class WebAPI:
     async def _settle_adventure_completion_for(self, instance: Any) -> dict[str, Any] | None:
         """回合提交后结算叙事者节点完成提议（GAL 轨道 P6）。
 
-        规则未声明 ``adventure_progression`` 时不做任何事（提议保持
-        advisory-only）。确认走标准完成事务（gates / world ops / ending
-        冻结 / 奖励出口，全有或全无回滚）；场景过渡叙事为纯文本，不向
-        叙事者开放状态写权。
+        规则未声明 ``adventure_progression`` 时只有单人局默认自动确认，其余
+        对局提议保持 advisory-only。确认走标准完成事务（gates / world ops /
+        ending 冻结 / 奖励出口，全有或全无回滚）；场景过渡叙事为纯文本，
+        不向叙事者开放状态写权。
         """
 
         try:
@@ -3288,7 +3289,7 @@ class WebAPI:
         except Exception:
             logger.warning("读取规则失败，跳过节点完成提议结算", exc_info=True)
             return None
-        config = getattr(rule, "adventure_progression", None) if rule is not None else None
+        config = derived_adventure_progression(getattr(rule, "adventure_progression", None), solo_mode=game_config.solo_mode(instance))
         if config is None or not getattr(config, "auto_confirm_completion", False):
             return None
 
@@ -3317,8 +3318,10 @@ class WebAPI:
                             self._adventure_runtime_dependencies,
                             instance,
                             node_id,
-                            actor_uid="narrator-auto",
+                            actor_uid="narrator-auto", automatic_choice=True,
                         )
+                    except ChoiceRequired as exc:
+                        raise adventure_effects.AdventureCompletionDeferred(str(exc)) from exc
                     except (
                         adventure_runtime.AdventureRuntimeError,
                         ProgressError,

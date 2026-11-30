@@ -39,6 +39,10 @@ class ProgressError(ValueError):
     """A progress mutation is invalid against the graph: fail closed."""
 
 
+class ChoiceRequired(ProgressError):
+    """A choice node is completable, but only a person may pick its route."""
+
+
 def new_progress(graph: dict[str, Any]) -> dict[str, Any]:
     """Initial progress for one validated v2 graph."""
 
@@ -91,6 +95,45 @@ def validate_choice_state(progress: dict[str, Any], graph: dict[str, Any]) -> No
             raise ProgressError('saved choice request does not match the graph')
 
 
+def _automatic_choice_id(
+    transitions: list[dict[str, Any]], *, node_id: str, progress: dict[str, Any],
+    instance: Any, rules_evaluator: Any,
+) -> str:
+    """The route an automatic completion may take for a choice node.
+
+    A person decides, never the narrator: the branch players asked for wins
+    when their requests agree, otherwise the one branch the gates leave open
+    does.  Disagreeing requests or several open routes raise
+    :class:`ChoiceRequired` so the proposal waits for a person instead of
+    being rejected; no open route means the node cannot complete yet.
+    """
+    requested = list(dict.fromkeys(
+        str(row.get("choice_id") or "")
+        for row in progress.get("choice_requests") or []
+        if isinstance(row, dict) and row.get("node_id") == node_id
+    ))
+    if len(requested) > 1:
+        raise ChoiceRequired("players disagree on the choice")
+    if requested:
+        return requested[0]
+    open_choices: list[dict[str, Any]] = []
+    for transition in transitions:
+        try:
+            satisfied = gates_satisfied(
+                transition.get("conditions") or [], instance=instance,
+                progress=progress, rules_evaluator=rules_evaluator,
+            )
+        except GateError:
+            satisfied = False  # 坏 gate = 不放行（fail closed）。
+        if satisfied:
+            open_choices.append(transition)
+    if len(open_choices) > 1:
+        raise ChoiceRequired("an explicit declared choice is required")
+    if not open_choices:
+        raise ProgressError("no choice conditions are satisfied")
+    return str(open_choices[0]["choice_id"])
+
+
 def complete_node(
     progress: dict[str, Any],
     graph: dict[str, Any],
@@ -99,11 +142,17 @@ def complete_node(
     instance: Any = None,
     rules_evaluator: Any = None,
     choice_id: str = "",
+    automatic_choice: bool = False,
 ) -> list[str]:
     """Complete one active node; activate gate-satisfied successors.
 
     返回本次新激活的节点 id。节点不在 active 中（已完成/未激活/不存在）时
     抛 :class:`ProgressError`——进度推进必须是显式的合法动作，不是 no-op。
+
+    exclusive 节点默认必须带显式 ``choice_id``；仅当调用方声明
+    ``automatic_choice``（叙事者提议的引擎自动确认）时，由引擎按
+    ``choice_requests``（玩家一致的请求）或 gates（唯一可行分支）选定，
+    分支始终由人或 gates 决定，不由叙事者决定。
     """
 
     nodes = _node_map(graph)
@@ -121,6 +170,12 @@ def complete_node(
     transitions = node.get("transitions", [])
     if node.get("choice_mode") == "exclusive":
         selected = next((transition for transition in transitions if transition.get("choice_id") == choice_id), None)
+        if selected is None and automatic_choice and not choice_id:
+            choice_id = _automatic_choice_id(
+                transitions, node_id=node_id, progress=progress, instance=instance,
+                rules_evaluator=rules_evaluator,
+            )
+            selected = next((transition for transition in transitions if transition.get("choice_id") == choice_id), None)
         if selected is None:
             raise ProgressError("an explicit declared choice is required")
         try:
@@ -213,6 +268,7 @@ def complete_milestone(
 
 __all__ = [
     "MAX_HISTORY",
+    "ChoiceRequired",
     "ProgressError",
     "complete_milestone",
     "complete_node",

@@ -24,6 +24,7 @@ mode and re-initializes v2 progress through the Adventure runtime.
 from __future__ import annotations
 
 from copy import deepcopy
+import logging
 import uuid
 from typing import Any
 
@@ -32,6 +33,8 @@ from src.gameplays import builtin as gameplay_builtin
 from src.engine.module_state import (
     ModuleStateError, ModuleStateSpec, get_module_state, register_module_state,
 )
+
+logger = logging.getLogger("trpg")
 
 MODULE_NAME = "adventure_runtime"
 SCHEMA_VERSION = 1
@@ -94,6 +97,22 @@ def replace_progress(instance: Any, value: Any) -> None:
     get_module_state(instance, MODULE_NAME)["progress"] = value if isinstance(value, dict) else {}
 
 
+def _drop_completion_suggestion(instance: Any, candidate: Any, reason: str) -> bool:
+    """A narrator proposal that reached the engine but cannot be stored.
+
+    Dropping it is the fail-closed default; saying why keeps a stalled
+    adventure diagnosable from the runtime log instead of silently losing
+    the only trace that the narrator ever proposed progress.
+    """
+    logger.warning(
+        "叙事者节点完成提议无效，已丢弃: game=%s node=%s reason=%s",
+        getattr(instance, "game_key", ""),
+        candidate.get("node_id") if isinstance(candidate, dict) else "",
+        reason,
+    )
+    return False
+
+
 def record_completion_suggestion(instance: Any, candidate: Any) -> bool:
     """Store a bounded, non-authoritative GM suggestion against server facts."""
     binding = getattr(instance, "adventure_binding", None)
@@ -106,7 +125,7 @@ def record_completion_suggestion(instance: Any, candidate: Any) -> bool:
         or isinstance(candidate.get("format_version"), bool)
         or candidate.get("format_version") != 1
     ):
-        return False
+        return _drop_completion_suggestion(instance, candidate, "payload does not match format_version 1")
     node_id = candidate.get("node_id")
     reason = candidate.get("reason")
     evidence = candidate.get("evidence_rounds")
@@ -117,15 +136,15 @@ def record_completion_suggestion(instance: Any, candidate: Any) -> bool:
         or any(not isinstance(round_number, int) or isinstance(round_number, bool) or round_number < 0
                for round_number in evidence)
     ):
-        return False
+        return _drop_completion_suggestion(instance, candidate, "node_id, reason or evidence_rounds is invalid")
 
     progress_value = progress(instance)
     active_nodes = progress_value.get("active_nodes")
     if not isinstance(active_nodes, list) or node_id not in active_nodes:
-        return False
+        return _drop_completion_suggestion(instance, candidate, "node is not active")
     ignored = progress_value.get("ignored_completion_nodes")
     if isinstance(ignored, list) and node_id in ignored:
-        return False
+        return False  # The GM dismissed this node's suggestions on purpose.
 
     logged_rounds = {
         entry.get("round")
@@ -136,15 +155,17 @@ def record_completion_suggestion(instance: Any, candidate: Any) -> bool:
     }
     evidence_rounds = list(dict.fromkeys(evidence))
     if any(round_number not in logged_rounds for round_number in evidence_rounds):
-        return False
+        return _drop_completion_suggestion(
+            instance, candidate, f"evidence round is not a committed GM round (cited {evidence_rounds})",
+        )
 
     suggestions = progress_value.get("completion_suggestions")
     if not isinstance(suggestions, list):
         suggestions = []
     if any(isinstance(row, dict) and row.get("node_id") == node_id for row in suggestions):
-        return False
+        return False  # Already pending for the GM; nothing new to store.
     if len(suggestions) >= MAX_COMPLETION_SUGGESTIONS:
-        return False
+        return _drop_completion_suggestion(instance, candidate, "suggestion limit reached")
 
     suggestions.append({
         "proposal_id": uuid.uuid4().hex,
@@ -153,6 +174,10 @@ def record_completion_suggestion(instance: Any, candidate: Any) -> bool:
         "evidence_rounds": evidence_rounds,
     })
     progress_value["completion_suggestions"] = suggestions
+    logger.info(
+        "叙事者节点完成提议已登记，等待确认: game=%s node=%s rounds=%s",
+        getattr(instance, "game_key", ""), node_id, evidence_rounds,
+    )
     return True
 
 
