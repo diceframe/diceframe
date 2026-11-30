@@ -15,7 +15,8 @@ describe('workbench nav', () => {
     expect(ids).toContain('project')
     const story = groups.find(group => group.id === 'story')!
     expect(story.items.some(item => item.view === 'structure')).toBe(true)
-    expect(story.items.some(item => item.path === 'content/npcs/guide.json')).toBe(true)
+    const npc = story.items.find(item => item.path === 'content/npcs/guide.json')!
+    expect(npc.view).toBe('entity')
   })
 
   it('rule project exposes rule design and source', () => {
@@ -44,5 +45,44 @@ describe('workbench nav', () => {
   it('defaultSelection picks the first item', () => {
     const groups = buildNav({ 'plugin.json': '{}', 'manuscript/a.md': '# T' }, 'adventure', true)
     expect(defaultSelection(groups)?.view).toBe('manuscript')
+  })
+
+  it('nested adventure entities get the entity view, adventure.json stays source', () => {
+    const files = {
+      'plugin.json': '{}',
+      'adventures/pack/adventure.json': '{}',
+      'adventures/pack/content/npcs/guide.json': '{}',
+    }
+    const groups = buildNav(files, 'adventure', true)
+    const story = groups.find(group => group.id === 'story')!
+    expect(story.items.find(item => item.path === 'adventures/pack/content/npcs/guide.json')!.view).toBe('entity')
+    expect(story.items.find(item => item.path === 'adventures/pack/adventure.json')!.view).toBe('scenes')
+  })
+
+  it('plugin.json opens the manifest form view', () => {
+    const groups = buildNav({ 'plugin.json': '{}', 'README.md': '#r' }, 'adventure', true)
+    const project = groups.find(group => group.id === 'project')!
+    expect(project.items.find(item => item.path === 'plugin.json')!.view).toBe('manifest')
+    expect(project.items.find(item => item.path === 'README.md')!.view).toBe('source')
+  })
+
+  it('any content/<type> entity gets the form: items and monsters too', () => {
+    const files = {
+      'plugin.json': '{}',
+      'content/items/sword.json': '{}',
+      'adventures/p/content/monsters/goblin.json': '{}',
+      'adventures/p/content/rules/extra.json': '{}',
+    }
+    const story = buildNav(files, 'adventure', true).find(group => group.id === 'story')!
+    expect(story.items.find(item => item.path === 'content/items/sword.json')!.view).toBe('entity')
+    expect(story.items.find(item => item.path === 'adventures/p/content/monsters/goblin.json')!.view).toBe('entity')
+    // rules files are not the generic entity view (they fall back to source here)
+    expect(story.items.find(item => item.path === 'adventures/p/content/rules/extra.json')?.view).toBe('source')
+  })
+
+  it('pack world books (content/lorebooks/*.json) get the lorebook view', () => {
+    const files = { 'plugin.json': '{}', 'content/lorebooks/main.json': '{}', 'adventures/p/content/lorebooks/extra.json': '{}' }
+    const lore = buildNav(files, 'adventure', true).find(group => group.id === 'lorebooks')!
+    expect(lore.items.map(item => item.view)).toEqual(['lorebook', 'lorebook'])
   })
 })

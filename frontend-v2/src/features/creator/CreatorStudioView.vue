@@ -83,6 +83,24 @@ function selectPath(path: string) {
   }
   selection.value = { id: `src:${path}`, label: path, view: 'source', path }
 }
+// Always open the raw source for a path, even when a structured form also maps it.
+function openSource(path: string) {
+  selection.value = { id: `src:${path}`, label: path, view: 'source', path }
+}
+// In source view, offer a way back when this path also has a structured form.
+const structuredForPath = computed(() => {
+  if (selection.value?.view !== 'source') return null
+  const path = selection.value?.path
+  if (!path) return null
+  for (const group of navGroups.value) {
+    const found = group.items.find(item => item.path === path && item.view !== 'source' && item.view !== 'manuscript')
+    if (found) return found
+  }
+  return null
+})
+function backToForm() {
+  if (structuredForPath.value) selection.value = structuredForPath.value
+}
 function toggleGroup(id: string) { openGroups.value[id] = !openGroups.value[id] }
 function isGroupOpen(id: string): boolean { return navSearch.value ? true : (openGroups.value[id] ?? true) }
 
@@ -323,7 +341,7 @@ watch(projectId, load)
           :files="project.files" :kind="projectKind" :zh="zh" :view="selection?.view || 'overview'"
           :path="selection?.path" :revision="project.revision" :busy="projectAction === 'save'"
           :structure="adventureStructure"
-          @save="saveFileContent" @remove="deleteFile" @select="selectPath"
+          @save="saveFileContent" @remove="deleteFile" @select="selectPath" @source="openSource" @form="backToForm" :has-structured-form="!!structuredForPath"
         />
       </main>
 

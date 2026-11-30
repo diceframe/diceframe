@@ -13,6 +13,7 @@ const manuscriptProject = {
     'plugin.json': JSON.stringify({ id: 'ctest', name: '测试冒险', version: '0.1.0', kind: 'adventure', plugin_type: 'content-pack' }),
     'manuscript/01-opening.md': '# 测试冒险\n\n## 第一幕\n\n### 场景 1\n\n正文。\n',
     'content/npcs/guide.json': '{"kind":"npc","id":"guide","name":"向导"}',
+    'README.md': '# 测试冒险',
   },
 }
 
@@ -55,7 +56,26 @@ describe('CreatorStudioView unified workbench', () => {
     await rows[0].trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('内容总览')
-    const sourceRow = wrapper.findAll('.wb-row').find(row => row.text().includes('guide'))
+    // An entity (npc) now opens a schema form, not raw source.
+    const entityRow = wrapper.findAll('.wb-row').find(row => row.text().includes('guide'))
+    expect(entityRow).toBeTruthy()
+    await entityRow!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.schema-form').exists()).toBe(true)
+    // 编辑源码 on the entity opens the raw source for that path.
+    const editSource = wrapper.findAll('.cw-head .cw-btn').find(btn => btn.text().includes('编辑源码'))
+    expect(editSource).toBeTruthy()
+    await editSource!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.cw-code').exists()).toBe(true)
+    // 返回表格 brings the structured form back.
+    const backToForm = wrapper.findAll('.cw-head .cw-btn').find(btn => btn.text().includes('返回表格'))
+    expect(backToForm).toBeTruthy()
+    await backToForm!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.schema-form').exists()).toBe(true)
+    // A plain source file still opens the code view (plugin.json is a form now).
+    const sourceRow = wrapper.findAll('.wb-row').find(row => row.text().includes('README'))
     expect(sourceRow).toBeTruthy()
     await sourceRow!.trigger('click')
     await flushPromises()

@@ -6,6 +6,9 @@ import { manuscriptPaths, parseSections } from '../manuscript/structure'
 import { renderSafeMarkdown } from '@/utils/markdown'
 import type { CreatorAdventureStructure } from '@/api/creator'
 import type { NavView } from './nav'
+import type { SchemaDescriptor } from './schema'
+import { descriptorFromValue } from './derive'
+import SchemaForm from './SchemaForm.vue'
 
 const props = defineProps<{
   files: Record<string, string>
@@ -16,11 +19,14 @@ const props = defineProps<{
   revision: number
   busy?: boolean
   structure?: CreatorAdventureStructure[]
+  hasStructuredForm?: boolean
 }>()
 const emit = defineEmits<{
   save: [path: string, content: string]
   remove: [path: string]
   select: [path: string]
+  source: [path: string]
+  form: []
 }>()
 
 const overview = computed(() => computeContentOverview(props.files, props.kind, props.zh))
@@ -55,11 +61,171 @@ const structure = computed(() => {
   })
 })
 
-// ── Rule form ───────────────────────────────────────────────
-const rule = computed(() => {
-  if (!props.path) return null
-  try { return JSON.parse(props.files[props.path] || '{}') } catch { return null }
-})
+// ── Rule form (editable, schema-driven) ─────────────────────
+const ruleState = ref<Record<string, unknown>>({})
+const ruleValid = ref(true)
+watch([() => props.path, () => props.view], () => {
+  if (props.view !== 'rule') return
+  try {
+    ruleState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
+    ruleValid.value = true
+  } catch {
+    ruleState.value = {}
+    ruleValid.value = false
+  }
+}, { immediate: true })
+const ruleDescriptor = computed<SchemaDescriptor>(() => ({
+  fields: [
+    { path: 'dice_system', label: props.zh ? '骰制' : 'Dice system', type: 'text', placeholder: 'd20' },
+    { path: 'attribute_points', label: props.zh ? '点数池' : 'Point pool', type: 'number', min: 0 },
+    { path: 'hp_formula', label: props.zh ? '生命公式' : 'HP formula', type: 'text', placeholder: '10 + CON' },
+    { path: 'combat_model', label: props.zh ? '战斗模型' : 'Combat model', type: 'text', placeholder: 'hp_based' },
+    { path: 'check_mechanic.dice', label: props.zh ? '检定骰' : 'Check dice', type: 'text', placeholder: 'd20' },
+    { path: 'check_mechanic.comparison', label: props.zh ? '比较方式' : 'Comparison', type: 'text', placeholder: 'roll_plus_modifier_gte_target' },
+    { path: 'check_mechanic.critical.success', label: props.zh ? '大成功阈值' : 'Crit success', type: 'number' },
+    { path: 'check_mechanic.critical.failure', label: props.zh ? '大失败阈值' : 'Crit failure', type: 'number' },
+    { path: 'max_check_dc', label: props.zh ? '最大 DC' : 'Max DC', type: 'number' },
+  ],
+  lists: [
+    {
+      path: 'attributes', label: props.zh ? '属性' : 'Attributes',
+      keyOf: (item, index) => String(item.key ?? index), blank: () => ({ key: '', name: '', min: 1, max: 20 }),
+      fields: [
+        { path: 'key', label: props.zh ? '键' : 'Key', type: 'text' },
+        { path: 'name', label: props.zh ? '名称' : 'Name', type: 'text' },
+        { path: 'min', label: props.zh ? '最小' : 'Min', type: 'number' },
+        { path: 'max', label: props.zh ? '最大' : 'Max', type: 'number' },
+      ],
+    },
+    {
+      path: 'skills', label: props.zh ? '技能' : 'Skills',
+      keyOf: (item, index) => String(item.key ?? index), blank: () => ({ key: '', name: '' }),
+      fields: [
+        { path: 'key', label: props.zh ? '键' : 'Key', type: 'text' },
+        { path: 'name', label: props.zh ? '名称' : 'Name', type: 'text' },
+      ],
+    },
+  ],
+}))
+function saveRule() {
+  if (props.path) emit('save', props.path, JSON.stringify(ruleState.value, null, 2))
+}
+
+// ── Entity form (npc / location / encounter) ────────────────
+const entityState = ref<Record<string, unknown>>({})
+const entityValid = ref(true)
+watch([() => props.path, () => props.view], () => {
+  if (props.view !== 'entity') return
+  try {
+    entityState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
+    entityValid.value = true
+  } catch {
+    entityState.value = {}
+    entityValid.value = false
+  }
+}, { immediate: true })
+const entityDescriptor = computed<SchemaDescriptor>(() => descriptorFromValue(entityState.value, { zh: props.zh }))
+function saveEntity() {
+  if (props.path) emit('save', props.path, JSON.stringify(entityState.value, null, 2))
+}
+
+// ── Scenes (adventure graph nodes) ──────────────────────────
+const scenesState = ref<Record<string, unknown>>({})
+const scenesValid = ref(true)
+watch([() => props.path, () => props.view], () => {
+  if (props.view !== 'scenes') return
+  try {
+    scenesState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
+    scenesValid.value = true
+  } catch {
+    scenesState.value = {}
+    scenesValid.value = false
+  }
+}, { immediate: true })
+const scenesDescriptor = computed<SchemaDescriptor>(() => ({
+  fields: [{ path: 'name', label: props.zh ? '冒险名称' : 'Adventure name', type: 'text' }],
+  lists: [{
+    path: 'nodes', label: props.zh ? '场景节点' : 'Scene nodes',
+    keyOf: (item, index) => String(item.id ?? index),
+    blank: () => ({ id: `scene_${Math.random().toString(36).slice(2, 8)}`, type: 'scene', name: '', description: '', transitions: [] }),
+    fields: [
+      { path: 'name', label: props.zh ? '名称' : 'Name', type: 'text' },
+      { path: 'description', label: props.zh ? '描述' : 'Description', type: 'text' },
+    ],
+  }],
+}))
+function saveScenes() {
+  if (props.path) emit('save', props.path, JSON.stringify(scenesState.value, null, 2))
+}
+
+// ── Manifest (plugin.json) ──────────────────────────────────
+const manifestState = ref<Record<string, unknown>>({})
+const manifestValid = ref(true)
+watch([() => props.path, () => props.view], () => {
+  if (props.view !== 'manifest') return
+  try {
+    manifestState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
+    manifestValid.value = true
+  } catch {
+    manifestState.value = {}
+    manifestValid.value = false
+  }
+}, { immediate: true })
+const manifestDescriptor = computed<SchemaDescriptor>(() => ({
+  fields: [
+    { path: 'name', label: props.zh ? '名称' : 'Name', type: 'text' },
+    { path: 'version', label: props.zh ? '版本' : 'Version', type: 'text', placeholder: '0.1.0' },
+    { path: 'description', label: props.zh ? '描述' : 'Description', type: 'text' },
+  ],
+  lists: [{
+    path: 'rulebooks', label: props.zh ? '资料册（声明）' : 'Rulebooks (declared)',
+    keyOf: (item, index) => String(item.id ?? index),
+    blank: () => ({ id: '', title: '', audience: 'gm', path: '' }),
+    fields: [
+      { path: 'id', label: props.zh ? '标识' : 'ID', type: 'text' },
+      { path: 'title', label: props.zh ? '标题' : 'Title', type: 'text' },
+      { path: 'audience', label: props.zh ? '读者' : 'Audience', type: 'text', placeholder: 'gm / player' },
+      { path: 'path', label: props.zh ? '文件路径' : 'Path', type: 'text' },
+    ],
+  }],
+}))
+function saveManifest() {
+  if (props.path) emit('save', props.path, JSON.stringify(manifestState.value, null, 2))
+}
+
+// ── World book (lorebook-v3) ────────────────────────────────
+const lorebookState = ref<Record<string, unknown>>({})
+const lorebookValid = ref(true)
+watch([() => props.path, () => props.view], () => {
+  if (props.view !== 'lorebook') return
+  try {
+    lorebookState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
+    lorebookValid.value = true
+  } catch {
+    lorebookState.value = {}
+    lorebookValid.value = false
+  }
+}, { immediate: true })
+const lorebookDescriptor = computed<SchemaDescriptor>(() => ({
+  fields: [{ path: 'data.lorebook.name', label: props.zh ? '书名' : 'Book name', type: 'text' }],
+  lists: [{
+    path: 'data.lorebook.entries', label: props.zh ? '条目' : 'Entries',
+    keyOf: (item, index) => String(item.id ?? item.name ?? index),
+    blank: () => ({ id: `entry_${Math.random().toString(36).slice(2, 8)}`, name: '', content: '', keys: [] }),
+    fields: [
+      { path: 'name', label: props.zh ? '名称' : 'Name', type: 'text' },
+      { path: 'content', label: props.zh ? '内容' : 'Content', type: 'text' },
+      {
+        path: 'keys', label: props.zh ? '关键词（逗号分隔）' : 'Keys (comma separated)', type: 'text',
+        format: value => Array.isArray(value) ? value.join('、') : String(value ?? ''),
+        parse: text => text.split(/[,，、]/).map(part => part.trim()).filter(Boolean),
+      },
+    ],
+  }],
+}))
+function saveLorebook() {
+  if (props.path) emit('save', props.path, JSON.stringify(lorebookState.value, null, 2))
+}
 
 // ── Gameplay contract checklist ─────────────────────────────
 const contract = computed(() => {
@@ -129,38 +295,72 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
     </div></div>
   </div>
 
-  <!-- Rule form -->
+  <!-- Rule form (editable) -->
   <div v-else-if="view === 'rule'" class="cw-body">
-    <div class="cw-head"><strong>{{ zh ? '规则设计' : 'Rule design' }}</strong><span class="cw-spacer"></span><button v-if="path" type="button" class="cw-btn" @click="emit('select', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button></div>
+    <div class="cw-head"><strong>{{ zh ? '规则设计' : 'Rule design' }}</strong><span class="cw-spacer"></span>
+      <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <NButton v-if="ruleValid" size="small" type="primary" :loading="busy" @click="saveRule">{{ zh ? '保存' : 'Save' }}</NButton>
+    </div>
     <div class="cw-scroll"><div class="cw-wrap">
-      <template v-if="rule">
-        <div class="cw-card">
-          <div class="cw-cardhead"><strong>{{ zh ? '属性' : 'Attributes' }}</strong><span class="cw-tag plain">{{ (rule.attributes || []).length }}</span></div>
-          <table class="cw-table"><thead><tr><th>{{ zh ? '键' : 'Key' }}</th><th>{{ zh ? '名称' : 'Name' }}</th><th>{{ zh ? '最小' : 'Min' }}</th><th>{{ zh ? '最大' : 'Max' }}</th></tr></thead>
-            <tbody><tr v-for="attr in rule.attributes || []" :key="attr.key"><td><code>{{ attr.key }}</code></td><td>{{ attr.name }}</td><td>{{ attr.min }}</td><td>{{ attr.max }}</td></tr></tbody></table>
-        </div>
-        <div class="cw-card">
-          <div class="cw-cardhead"><strong>{{ zh ? '检定机制' : 'Check mechanic' }}</strong><span class="cw-tag">{{ rule.dice_system || 'd20' }}</span></div>
-          <dl class="cw-kv">
-            <dt>{{ zh ? '比较方式' : 'Comparison' }}</dt><dd>{{ rule.check_mechanic?.comparison || '—' }}</dd>
-            <dt>{{ zh ? '大成功 / 大失败' : 'Critical' }}</dt><dd>{{ rule.check_mechanic?.critical?.success ?? '—' }} / {{ rule.check_mechanic?.critical?.failure ?? '—' }}</dd>
-            <dt>{{ zh ? '生命公式' : 'HP formula' }}</dt><dd><code>{{ rule.hp_formula || '—' }}</code></dd>
-            <dt>{{ zh ? '点数池' : 'Point pool' }}</dt><dd>{{ rule.attribute_points ?? '—' }}</dd>
-          </dl>
-        </div>
-        <div class="cw-card">
-          <div class="cw-cardhead"><strong>{{ zh ? '技能' : 'Skills' }}</strong><span class="cw-tag plain">{{ (rule.skills || []).length }}</span></div>
-          <p v-if="!(rule.skills || []).length" class="cw-meta">{{ zh ? '还没有技能定义。' : 'No skills defined yet.' }}</p>
-          <div v-else class="cw-scenes"><span v-for="skill in rule.skills" :key="skill.key || skill.name" class="cw-scene">{{ skill.name || skill.key }}</span></div>
-        </div>
-      </template>
+      <SchemaForm v-if="ruleValid" :model-value="ruleState" :descriptor="ruleDescriptor" :zh="zh" @update:model-value="ruleState = $event" />
       <p v-else class="cw-empty">{{ zh ? '规则文件不是合法 JSON。' : 'Rule file is not valid JSON.' }}</p>
+    </div></div>
+  </div>
+
+  <!-- Entity form (npc / location / encounter) -->
+  <div v-else-if="view === 'entity'" class="cw-body">
+    <div class="cw-head"><strong>{{ path }}</strong><span class="cw-spacer"></span>
+      <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <NButton v-if="entityValid" size="small" type="primary" :loading="busy" @click="saveEntity">{{ zh ? '保存' : 'Save' }}</NButton>
+    </div>
+    <div class="cw-scroll"><div class="cw-wrap">
+      <SchemaForm v-if="entityValid" :model-value="entityState" :descriptor="entityDescriptor" :zh="zh" @update:model-value="entityState = $event" />
+      <p v-else class="cw-empty">{{ zh ? '实体文件不是合法 JSON。' : 'Entity file is not valid JSON.' }}</p>
+    </div></div>
+  </div>
+
+  <!-- Scenes (adventure graph) -->
+  <div v-else-if="view === 'scenes'" class="cw-body">
+    <div class="cw-head"><strong>{{ zh ? '场景编辑' : 'Scenes' }}</strong><span class="cw-meta">{{ path }}</span><span class="cw-spacer"></span>
+      <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <NButton v-if="scenesValid" size="small" type="primary" :loading="busy" @click="saveScenes">{{ zh ? '保存' : 'Save' }}</NButton>
+    </div>
+    <div class="cw-scroll"><div class="cw-wrap">
+      <SchemaForm v-if="scenesValid" :model-value="scenesState" :descriptor="scenesDescriptor" :zh="zh" @update:model-value="scenesState = $event" />
+      <p v-else class="cw-empty">{{ zh ? 'adventure.json 不是合法 JSON。' : 'adventure.json is not valid JSON.' }}</p>
+      <div class="cw-hint">💡 {{ zh ? '名称/描述可直接改；转移、类型等高级字段保留，用「编辑源码」修改。' : 'Edit name/description here; transitions and types stay intact — use Edit source for those.' }}</div>
+    </div></div>
+  </div>
+
+  <!-- Manifest (plugin.json) -->
+  <div v-else-if="view === 'manifest'" class="cw-body">
+    <div class="cw-head"><strong>{{ zh ? '工程信息' : 'Project info' }}</strong><span class="cw-spacer"></span>
+      <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <NButton v-if="manifestValid" size="small" type="primary" :loading="busy" @click="saveManifest">{{ zh ? '保存' : 'Save' }}</NButton>
+    </div>
+    <div class="cw-scroll"><div class="cw-wrap">
+      <SchemaForm v-if="manifestValid" :model-value="manifestState" :descriptor="manifestDescriptor" :zh="zh" @update:model-value="manifestState = $event" />
+      <p v-else class="cw-empty">{{ zh ? 'plugin.json 不是合法 JSON。' : 'plugin.json is not valid JSON.' }}</p>
+      <div class="cw-hint">💡 {{ zh ? '这里只改名称/版本/描述；id、类型、权限等由「编辑源码」处理。' : 'Only name/version/description here; id, type, permissions are under Edit source.' }}</div>
+    </div></div>
+  </div>
+
+  <!-- World book (lorebook) -->
+  <div v-else-if="view === 'lorebook'" class="cw-body">
+    <div class="cw-head"><strong>{{ zh ? '世界书' : 'World book' }}</strong><span class="cw-meta">{{ path }}</span><span class="cw-spacer"></span>
+      <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <NButton v-if="lorebookValid" size="small" type="primary" :loading="busy" @click="saveLorebook">{{ zh ? '保存' : 'Save' }}</NButton>
+    </div>
+    <div class="cw-scroll"><div class="cw-wrap">
+      <SchemaForm v-if="lorebookValid" :model-value="lorebookState" :descriptor="lorebookDescriptor" :zh="zh" @update:model-value="lorebookState = $event" />
+      <p v-else class="cw-empty">{{ zh ? '世界书文件不是合法 JSON。' : 'World book file is not valid JSON.' }}</p>
+      <div class="cw-hint">💡 {{ zh ? '随包世界书（lorebook-v3）：书名 + 条目（名称/内容/关键词）。进游戏后可成为可编辑的书。' : 'Pack world book (lorebook-v3): name + entries. Becomes an editable book when brought into a game.' }}</div>
     </div></div>
   </div>
 
   <!-- Gameplay design doc -->
   <div v-else-if="view === 'gameplay'" class="cw-body">
-    <div class="cw-head"><strong>{{ path }}</strong><span class="cw-spacer"></span><button v-if="path" type="button" class="cw-btn" @click="emit('select', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button></div>
+    <div class="cw-head"><strong>{{ path }}</strong><span class="cw-spacer"></span><button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button></div>
     <div class="cw-scroll"><div class="cw-wrap"><div class="cw-prose safe-markdown" v-html="renderMd(path ? (files[path] || '') : '')"></div></div></div>
   </div>
 
@@ -201,6 +401,7 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
   <!-- Source file -->
   <div v-else class="cw-body">
     <div class="cw-head"><strong>{{ path || '—' }}</strong><span class="cw-spacer"></span>
+      <button v-if="hasStructuredForm" type="button" class="cw-btn" @click="emit('form')">{{ zh ? '返回表格' : 'Back to form' }}</button>
       <button type="button" class="cw-btn" :class="{ primary: advanced }" @click="advanced ? advanced = false : startAdvanced()">{{ advanced ? (zh ? '只读' : 'Read-only') : (zh ? '高级编辑' : 'Advanced') }}</button>
       <NButton v-if="advanced" size="small" type="primary" :loading="busy" @click="saveSource">{{ zh ? '保存' : 'Save' }}</NButton>
       <button v-if="path" type="button" class="cw-link danger" @click="emit('remove', path)">{{ zh ? '删除' : 'Delete' }}</button>

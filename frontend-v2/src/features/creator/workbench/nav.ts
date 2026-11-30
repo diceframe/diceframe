@@ -4,7 +4,7 @@
 
 export type NavView =
   | 'overview' | 'manuscript' | 'structure' | 'source'
-  | 'rule' | 'gameplay' | 'contract' | 'toolkit' | 'perms'
+  | 'entity' | 'scenes' | 'lorebook' | 'manifest' | 'rule' | 'gameplay' | 'contract' | 'toolkit' | 'perms'
 
 export interface NavItem {
   id: string
@@ -49,7 +49,7 @@ export function buildNav(files: Record<string, string>, kind: string, zh: boolea
   const projectGroup: NavGroup = {
     id: 'project', label: L('工程', 'Project'),
     items: Object.keys(files).filter(isProjectFile).sort()
-      .map(path => ({ id: `src:${path}`, label: path, view: 'source' as NavView, path })),
+      .map(path => ({ id: `src:${path}`, label: path, view: (path === 'plugin.json' ? 'manifest' : 'source') as NavView, path })),
   }
 
   if (kind === 'rule') {
@@ -80,21 +80,37 @@ export function buildNav(files: Record<string, string>, kind: string, zh: boolea
       groups.push({ id: 'manuscript', label: L('稿件', 'Manuscript'), items: ms.map(path => ({ id: `ms:${path}`, label: stem(path), view: 'manuscript' as NavView, path })) })
       groups.push({ id: 'story', label: L('故事', 'Story'), items: [{ id: 'structure', label: L('冒险结构', 'Adventure structure'), view: 'structure' }] })
     }
-    const entities = [
-      ...under(files, 'content/npcs/', '.json'),
-      ...under(files, 'content/locations/', '.json'),
-      ...under(files, 'content/encounters/', '.json'),
-      ...under(files, 'adventures/').filter(path => path.endsWith('.json') && !path.endsWith('manifest.json') && !path.endsWith('adventure.json')),
-    ]
-    const storyItems = entities.map(path => ({ id: `src:${path}`, label: stem(path), view: 'source' as NavView, path }))
+    // Structured entities get a form; other adventure JSON stays as source.
+    // Any content/<type>/*.json (except rules, which have their own form),
+    // at root or nested under adventures/<slug>/content, gets the entity form.
+    const ENTITY_RE = /(^|\/)content\/(?!rules\/)[^/]+\/[^/]+\.json$/
+    const entityItems = Object.keys(files)
+      .filter(path => ENTITY_RE.test(path))
+      .sort()
+      .map(path => ({ id: `ent:${path}`, label: stem(path), view: 'entity' as NavView, path }))
+    const otherStory = under(files, 'adventures/')
+      .filter(path => path.endsWith('.json') && !path.endsWith('manifest.json') && !path.endsWith('adventure.json') && !ENTITY_RE.test(path))
+      .map(path => ({ id: `src:${path}`, label: stem(path), view: 'source' as NavView, path }))
+    const storyItems = [...entityItems, ...otherStory]
+    // Ship-with-pack world books: content/lorebooks/*.json (lorebook-v3), root or nested.
+    const LOREBOOK_RE = /(^|\/)content\/lorebooks\/[^/]+\.json$/
+    const lorebookItems = Object.keys(files)
+      .filter(path => LOREBOOK_RE.test(path))
+      .sort()
+      .map(path => ({ id: `lore:${path}`, label: stem(path), view: 'lorebook' as NavView, path }))
+    if (lorebookItems.length) {
+      groups.push({ id: 'lorebooks', label: L('世界书', 'World books'), items: lorebookItems })
+    }
+    // Without a manuscript, the adventure graph itself is the story source.
+    if (!ms.length) {
+      for (const path of Object.keys(files).filter(path => path.endsWith('adventure.json')).sort()) {
+        storyItems.push({ id: `src:${path}`, label: L('场景编辑（adventure.json）', 'Scenes (adventure.json)'), view: 'scenes' as NavView, path })
+      }
+    }
     if (storyItems.length) {
       const story = groups.find(group => group.id === 'story')
       if (story) story.items.push(...storyItems)
       else groups.push({ id: 'story', label: L('故事', 'Story'), items: storyItems })
-    }
-    if (!ms.length) {
-      const adventureJson = Object.keys(files).filter(path => path.endsWith('adventure.json')).sort()
-      if (adventureJson.length) groups.push({ id: 'story', label: L('故事', 'Story'), items: adventureJson.map(path => ({ id: `src:${path}`, label: path, view: 'source' as NavView, path })) })
     }
   }
 
