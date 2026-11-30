@@ -22,7 +22,8 @@ from .primitives import (
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
 from src.rulesets.dnd2024.features.attack_declarations import (
     BRUTAL_STRIKE, LIGHT_EXTRA_ATTACK, SACRED_WEAPON, declaration_value,
-    light_extra_attack_source,
+light_extra_attack_source,
+    unarmed_option,
 )
 from .reaction_spells import effective_armor_class
 from .weapon_masteries import nick_active
@@ -57,6 +58,7 @@ class CombatAttackResolutionMixin:
         _effective_conditions: Any
         _failed_attack_window_offer: Any
         _hit_settlement_events: Any
+        _unarmed_option_events: Any
         _miss_mastery_events: Any
         _multiattack_mark_events: Any
         @staticmethod
@@ -847,14 +849,23 @@ class CombatAttackResolutionMixin:
                 "condition": "rage",
             })
         if hit:
-            events.extend(self._hit_settlement_events(
-                instance, combat, actor, target, weapon, check_event, intent, rng,
-                ability=ability, modifier=modifier,
-                damage_formula=damage_formula, damage_type=damage_type,
-                crit_on_hit=crit_on_hit, granted_by=granted_by,
-                horde_breaker=horde_breaker,
-                die_floor=int(settlement["die_floor"]),
-            ))
+            option = unarmed_option(intent)
+            if bool(weapon.get("unarmed")) and option in {"grapple", "shove"}:
+                # 三个选项共用一次攻击检定；Grapple / Shove 不造成伤害，
+                # 命中只是让目标开始豁免。
+                events.extend(self._unarmed_option_events(
+                    instance, combat, actor, target, weapon, check_event, intent, rng,
+                    option=option,
+                ))
+            else:
+                events.extend(self._hit_settlement_events(
+                    instance, combat, actor, target, weapon, check_event, intent, rng,
+                    ability=ability, modifier=modifier,
+                    damage_formula=damage_formula, damage_type=damage_type,
+                    crit_on_hit=crit_on_hit, granted_by=granted_by,
+                    horde_breaker=horde_breaker,
+                    die_floor=int(settlement["die_floor"]),
+                ))
         else:
             events.extend(self._miss_mastery_events(
                 instance, combat, actor, target, weapon, modifier, damage_type, rng,

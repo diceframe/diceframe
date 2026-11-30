@@ -1034,6 +1034,20 @@ class CombatReducerMixin:
                     "source": str(event.get("source") or "gm"),
                 }
             return
+        if event_type == "dnd2024.grapple.started":
+            # 谁抓着谁：挣脱的 DC 与"移动被抓者"的额外速度都读这张表。
+            # 一个生物只记一个抓人者（2024 规则里一个目标不会被两处同时擒抱）。
+            combat.setdefault("grapples", {})[str(event["target_id"])] = {
+                "by": str(event["by"]),
+                "dc": int(event.get("dc") or 0),
+                "round": int(combat.get("round", 0) or 0),
+                "turn_index": int(combat.get("turn_index", 0) or 0),
+            }
+            return
+        if event_type == "condition.removed" and str(event.get("condition") or "") == "grappled":
+            # 只清账本；条件本身的移除由下面的通用分支处理——在这里 return
+            # 会让 grappled 永远留在目标身上。
+            (combat.get("grapples") or {}).pop(str(event["target_id"]), None)
         if event_type == "dnd2024.zone.created":
             zones = combat.setdefault("zones", {})
             zone_id = str(event["zone_id"])

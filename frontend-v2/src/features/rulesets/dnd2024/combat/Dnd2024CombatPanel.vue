@@ -80,6 +80,11 @@ const teleportDistance = ref<number | string>('')
 const movementDistance = ref(5)
 const declareAttackLuck = ref(false)
 const declareTwoHanded = ref(false)
+// 徒手打击的三个选项共用一次攻击检定：damage 是默认，擒抱/推撞命中后
+// 只是让目标开始豁免，不造成伤害。
+const UNARMED_OPTIONS = ['damage', 'grapple', 'shove'] as const
+const unarmedOption = ref<(typeof UNARMED_OPTIONS)[number]>('damage')
+const shoveEffect = ref<'push' | 'prone'>('push')
 // 诡诈打击选中的效果 id。代价不随选择提交：服务端按内容表定价。
 const cunningEffects = ref<string[]>([])
 const declareSpellLuck = ref(false)
@@ -948,6 +953,12 @@ function stageAttack(): void {
     target_id: selectedTargetId.value,
     ...(weapon.weapon_ref ? { weapon_ref: weapon.weapon_ref } : { attack_id: weapon.id }),
     ...(declareTwoHanded.value && weapon.damage_two_handed ? { two_handed: true } : {}),
+    ...(weapon.unarmed && unarmedOption.value !== 'damage'
+      ? {
+          unarmed_option: unarmedOption.value,
+          ...(unarmedOption.value === 'shove' ? { shove_effect: shoveEffect.value } : {}),
+        }
+      : {}),
     ...(declareAttackLuck.value ? { spend_luck: true } : {}),
     ...(cunningEffects.value.length
       ? {
@@ -1465,6 +1476,27 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
                   </option>
                 </select>
               </label>
+              <div
+                v-if="selectedWeapon?.unarmed"
+                class="unarmed-options"
+                data-testid="unarmed-options"
+              >
+                <p class="unarmed-head">{{ copy.unarmedOption }}</p>
+                <label v-for="option in UNARMED_OPTIONS" :key="option">
+                  <input v-model="unarmedOption" type="radio" :value="option" />
+                  <span>
+                    {{ option === 'damage' ? copy.unarmedDamage : option === 'grapple' ? copy.unarmedGrapple : copy.unarmedShove }}
+                  </span>
+                </label>
+                <label v-if="unarmedOption === 'shove'" class="shove-effect">
+                  <input v-model="shoveEffect" type="radio" value="push" />
+                  <span>{{ copy.unarmedPush }}</span>
+                </label>
+                <label v-if="unarmedOption === 'shove'" class="shove-effect">
+                  <input v-model="shoveEffect" type="radio" value="prone" />
+                  <span>{{ copy.unarmedProne }}</span>
+                </label>
+              </div>
               <p v-if="selectedTargetId" :class="['range-guide', { blocked: !hasUsableWeapon }]">
                 {{ copy.targetDistance }} {{ attackDistance }} {{ copy.feet }}。
                 {{ hasUsableWeapon ? copy.autoWeapon : copy.moveCloser }}

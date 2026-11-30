@@ -1,0 +1,122 @@
+"""徒手打击的三个选项：Damage / Grapple / Shove（SRD 5.2.1 p90）。
+
+这一组只验"选项"本身：命中之后目标才豁免，Grapple / Shove 不造成伤害，
+豁免失败才施加条件并写账本。Grappler 专长的三条增益不在这里。
+
+第 1 条守的是旧路径：不带 `unarmed_option` 的攻击事件流逐字不变。
+"""
+
+from __future__ import annotations
+
+from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+
+from dnd2024_monk_common import SequenceRng, goblin, monk_instance
+
+LOCALE = "en"
+
+
+def _sheet(runtime: Dnd2024Runtime, *, equipment: list[str]) -> dict:
+    choices = runtime.builder_choices(None, {"locale": LOCALE})
+    preset = next(
+        item for item in choices["quick_presets"] if item["id"] == "stalwart_guardian"
+    )
+    sheet = runtime.finalize_character(
+        None, {**preset["draft"], "locale": LOCALE, "name": "Grip"},
+    )
+    sheet["ruleset_character"]["equipment"]["item_refs"] = [
+        f"item:{item}" for item in equipment
+    ]
+    return sheet
+
+
+def _start(runtime: Dnd2024Runtime, sheet: dict):
+    engine, instance = monk_instance(runtime, sheet, uid="gm")
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "start", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm", "enemies": [goblin(hp=100)],
+    }, SequenceRng([20, 1]))
+    assert resolved["ok"], resolved
+    engine.apply_batch(instance, resolved["event_batch"])
+    return engine, instance
+
+
+def _attack(engine, instance, *, weapon: str, rolls, **extra):
+    payload = {
+        "intent_id": f"attack:{weapon}:{id(rolls)}", "type": "attack",
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "target_id": "enemy:goblin-1",
+        "weapon_ref": weapon if weapon == "unarmed_strike" else f"item:{weapon}",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+    }
+    payload.update(extra)
+    return engine.resolve_intent(instance, payload, SequenceRng(list(rolls)))
+
+
+def test_a_grapple_applies_grappled_and_records_who_holds_whom() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+
+    # 攻击骰 15 命中，豁免骰 1 失败。
+    result = _attack(engine, instance, weapon="unarmed_strike", rolls=(15, 1), unarmed_option="grapple")
+
+    assert result["ok"] is True, result.get("error")
+    kinds = [event["type"] for event in result["event_batch"]["events"]]
+    assert "check.resolved" in kinds
+    assert "condition.applied" in kinds
+    assert "dnd2024.grapple.started" in kinds
+    # 账本真的落了：挣脱的 DC 与"移动被抓者"都要读它。
+    engine.apply_batch(instance, result["event_batch"])
+    ledger = ruleset_runtime.state(instance)["combat"].get("grapples") or {}
+    assert ledger["enemy:goblin-1"]["by"] == "player:gm"
+    assert ledger["enemy:goblin-1"]["dc"] > 0
+    # Grapple 不造成伤害：三选一，不是叠加。
+    assert not any(
+        event["type"] == "resource.changed" and event.get("resource") == "hp"
+        for event in result["event_batch"]["events"]
+    )
+
+
+def test_a_successful_save_leaves_the_target_free() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+
+    result = _attack(engine, instance, weapon="unarmed_strike", rolls=(15, 20), unarmed_option="grapple")
+
+    assert result["ok"] is True, result.get("error")
+    kinds = [event["type"] for event in result["event_batch"]["events"]]
+    assert "condition.applied" not in kinds
+    assert "dnd2024.grapple.started" not in kinds
+
+
+def test_a_shove_can_knock_the_target_prone() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=[]))
+
+    result = _attack(
+        engine, instance, weapon="unarmed_strike", rolls=(15, 1),
+        unarmed_option="shove", shove_effect="prone",
+    )
+
+    assert result["ok"] is True, result.get("error")
+    applied = [
+        event for event in result["event_batch"]["events"]
+        if event["type"] == "condition.applied"
+    ]
+    assert [event["condition"] for event in applied] == ["prone"]
+    assert not any(
+        event["type"] == "dnd2024.grapple.started"
+        for event in result["event_batch"]["events"]
+    )
+
+
+def test_unarmed_option_on_a_weapon_is_refused() -> None:
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, equipment=["longsword"]))
+
+    result = _attack(
+        engine, instance, weapon="longsword", rolls=(15, 1), unarmed_option="grapple",
+    )
+
+    assert result["ok"] is False
+    assert "Unarmed Strike" in result["error"]

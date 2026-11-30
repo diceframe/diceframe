@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any
 from ..character.attunement import AttunementError, canonical_item_ref, inventory_ref_counts, owned_ref_counts
 from ..features.attack_declarations import light_extra_attack_source
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
-from ..features.attack_declarations import BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, STUNNING_STRIKE, declaration_value, validate_cunning_strike, validate_uses, validate_weapon_selection
+from ..features.attack_declarations import (
+    BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, STUNNING_STRIKE,
+    declaration_value, unarmed_option, validate_cunning_strike, validate_uses,
+    validate_weapon_selection,
+)
 from .primitives import (
     CombatIntentError,
     rider_attack_kind,
@@ -480,6 +484,14 @@ class CombatValidationAttackMixin:
             # 一个 lookup 同时覆盖装备武器、徒手打击与敌人 attack profile：
             # 客户端无法声明角色并不真正拥有的攻击档案。
             raise CombatIntentError("attack profile is not available to the actor")
+        try:
+            option = unarmed_option(intent)
+        except ValueError as exc:
+            raise CombatIntentError(str(exc)) from exc
+        if option != "damage" and not bool(weapon.get("unarmed")):
+            raise CombatIntentError(
+                "unarmed_option applies only to an Unarmed Strike"
+            )
         # 先算出手部变化，再按变化后的握持判定：规则允许"先拔出再攻击"，
         # 所以这一击可以合法地使用刚拔出的那把武器。
         swap_hands = self._weapon_swap_hands(actor, intent)
