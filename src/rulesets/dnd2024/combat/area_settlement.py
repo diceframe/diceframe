@@ -26,8 +26,10 @@ from .obscurement import zone_contains, zone_members
 #: Triggers that have a call site today.  ``enter`` and the caster-turn
 #: triggers are declared in the spec but rejected at load time until they have
 #: one -- a trigger nobody evaluates is damage that silently never lands.
-SETTLEMENT_TRIGGERS = frozenset({"enter", "holder_turn_start", "holder_turn_end"})
-RESERVED_TRIGGERS = frozenset({"caster_turn_start", "on_create"})
+SETTLEMENT_TRIGGERS = frozenset({
+    "enter", "holder_turn_start", "holder_turn_end", "on_create",
+})
+RESERVED_TRIGGERS = frozenset({"caster_turn_start"})
 SUBJECTS = frozenset({"all", "others", "designated"})
 
 
@@ -172,3 +174,27 @@ def entered_zone_events(
         engine, instance, preview, "enter", rng=rng,
         holder_id=actor_id, zone_ids=entered,
     )
+
+
+def settle_area_on_create(
+    engine: Any, instance: Any, combat: dict[str, Any], area: dict[str, Any], *,
+    rng: Any, settlements: Any,
+) -> list[dict[str, Any]]:
+    """An instantaneous area: one settlement, at cast, and no instance.
+
+    ``area`` is a zone-shaped dict (shape / size_ft / origin / projection /
+    origin_point / save_dc / caster_id), so membership goes through the same
+    projection-aware path as a persistent zone.  Nothing is stored: there is no
+    round to remember, because the area is gone by the next one.
+    """
+
+    rules = [rule for rule in settlements or [] if isinstance(rule, dict)]
+    if not any(str(rule.get("at")) == "on_create" for rule in rules):
+        return []
+    events: list[dict[str, Any]] = []
+    for rule in rules:
+        if str(rule.get("at")) != "on_create":
+            continue
+        for actor_id in _subjects(engine, combat, area, rule, "", "on_create"):
+            events.extend(_settle_one(engine, instance, combat, area, rule, actor_id, rng))
+    return events

@@ -410,3 +410,23 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
 **一个真实缺陷**：第一版对进入者复用了区域的成员表，于是**已经站在油腻里**的生物会因为别人走进来而被再掷一次豁免。进入是移动者一个人的状态变化，现在只结算移动者本人。
 
 **去重口径**：`enter` 与 `holder_turn_end` 共用 `(zone, actor, round)` 记账。对 `grease` 这条意味着"同一回合内走进来又结束回合"只掷一次；相邻法术的原文是 "first time on a turn"，口径一致。这是简化，记录在此。
+
+### 8.8 步 3 进度（2026-11-30，未完成）
+
+已完成：
+
+| 项 | 状态 |
+|---|---|
+| 锥 / 线几何（53°、任意角、Sutherland–Hodgman） | ✅ 13 条几何用例 |
+| `cube` 贴面模式（`origin_mode: face` + `direction_deg`） | ✅ 语义用例：贴面立方不覆盖源点身后 |
+| 校验层：区域法术不再要求 1..N 个生物目标 | ✅ |
+| 瞬时区域结算入口 `settle_area_on_create` | ✅（尚未接线） |
+
+未完成，原因与做法：
+
+1. **接线 `spell_resolution` 的区域分支**：把 `_area_from_intent`（从 `area_origin` / `direction_deg` 造 zone-like dict）与瞬时/持续分流放进 `area_settlement`，`spell_resolution` 只留一行调用。直接写进 `spell_resolution.py` 会把它从 1489 推到 1500 以上，触发体积棘轮——必须抽，不能抬。
+2. **伤害结算**：`_settle_one` 目前只支持"豁免 + 条件"。`thunderwave` 需要 2d8 半伤 + 推 10 尺，`fireball` 同理。这是 `settlements.effect` 的第二种载荷。
+3. **`subject: chosen`**：`sleep` 的 "of your choice" 复用 `target_ids` 作为被选中者（与区域成员求交），需要在 `_subjects` 里加一支。
+4. **三条法术的数据**：`faerie_fire`（立方 20、全体）、`sleep`（球 5、chosen）、`thunderwave`（贴面立方 15、伤害 + 推）。
+
+**教训记录**：这一片我先写了接线再发现棘轮，只能回滚到可编译状态。顺序应当是"先决定落点，再决定放在哪一层"——与 §8.2 的象限积分同类：都是先动手后验证。
