@@ -1058,13 +1058,16 @@ onMounted(async () => {
 }
 
 .showcase-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 12px;
 }
 
 .showcase-item {
   position: relative;
+  flex: 0 1 168px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
