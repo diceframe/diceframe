@@ -87,34 +87,23 @@ for (const solo of [false, true]) test(`an invited ${solo ? 'solo' : 'multiplaye
     await expect(message.locator('p')).not.toBeEmpty()
   }
   await expect(page.getByPlaceholder('用自然语言描述行动')).toBeVisible()
-  const tools = page.getByTestId('play-tools-toggle')
-  const exposed = await tools.evaluate(element => {
+  const sceneEntry = page.getByTestId('play-scene-toggle')
+  const exposed = await sceneEntry.evaluate(element => {
     const box = element.getBoundingClientRect()
     return element.contains(document.elementFromPoint(box.right - 6, box.top + box.height / 2))
   })
   expect(exposed).toBe(true)
   await expect(page.getByTestId('play-gm-toggle')).toHaveCount(0)
   await expect(page.getByTestId('play-gm-drawer')).toHaveCount(0)
-  await tools.click()
   await expect(page.getByTestId('play-collaboration-toggle')).toHaveCount(0)
-  await page.keyboard.press('Escape')
   if (info.project.name === 'mobile') {
-    const styles = await page.locator('[data-testid="play-character-toggle"], .kp-question-tool-trigger').evaluateAll(elements => elements.map(element => {
-      const style = getComputedStyle(element)
-      const isLeft = element.matches('.mobile-drawer-trigger-left')
-      return {
-        color: style.borderTopColor, width: style.borderTopWidth, background: style.backgroundColor,
-        shadow: style.boxShadow, height: element.getBoundingClientRect().height,
-        innerBorder: isLeft ? style.borderRight : style.borderLeft,
-        outerBorder: isLeft ? style.borderLeft : style.borderRight,
-        innerTopRadius: isLeft ? style.borderTopRightRadius : style.borderTopLeftRadius,
-        innerBottomRadius: isLeft ? style.borderBottomRightRadius : style.borderBottomLeftRadius,
-        outerTopRadius: isLeft ? style.borderTopLeftRadius : style.borderTopRightRadius,
-        outerBottomRadius: isLeft ? style.borderBottomLeftRadius : style.borderBottomRightRadius,
-      }
-    }))
-    expect(styles).toHaveLength(2)
-    expect(styles[0]).toEqual(styles[1])
+    const characterEntry = page.getByTestId('play-character-toggle')
+    await expect(characterEntry).toBeVisible()
+    const hit = await characterEntry.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })
+    expect(hit).toBe(true)
   }
   await page.screenshot({ path: info.outputPath(`invite-${solo ? 'solo' : 'multiplayer'}-${info.project.name}.png`) })
   await context.close()

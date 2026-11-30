@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { gameSseEffect, updatedGameSseCursor } from '@/composables/gameSse'
+import { gameSseEffect, gameSseRefreshScope, updatedGameSseCursor } from '@/composables/gameSse'
 
 describe('game SSE reconnect state', () => {
   it('records a baseline without scheduling another HTTP refresh', () => {
@@ -27,5 +27,15 @@ describe('game SSE reconnect state', () => {
   it('keeps story snapshots local and clears both live render buffers on reset', () => {
     expect(gameSseEffect({ type: 'story_update', story: { version: 1, segments: [] } })).toBe('story-update')
     expect(gameSseEffect({ type: 'narration_reset' })).toBe('narration-reset')
+  })
+
+  it('narrows refresh scope for typed events and keeps unknown events on the full path', () => {
+    expect(gameSseRefreshScope('table_talk_changed')).toEqual(['tableTalk'])
+    expect(gameSseRefreshScope('check_revealed')).toEqual(['log'])
+    expect(gameSseRefreshScope('table_settings_changed')).toEqual(['detail', 'players'])
+    expect(gameSseRefreshScope('tactical_scene_updated')).toBeNull()
+    expect(gameSseRefreshScope('heartbeat')).toBeNull()
+    expect(gameSseRefreshScope('public_actions')).toBeUndefined()
+    expect(gameSseRefreshScope('private')).toBeUndefined()
   })
 })

@@ -6,8 +6,7 @@ async function showNotices(page: Page, mobile: boolean) {
   const entry = page.getByTestId('rest-notices-open')
   if (!(await entry.isVisible())) {
     if (mobile) {
-      await page.getByTestId('play-tools-toggle').click()
-      await page.getByTestId('play-tools-panel').getByRole('button', { name: '队伍', exact: true }).click()
+      await page.getByTestId('play-party-toggle').click()
     } else {
       await page.getByTestId('play-party-rail').getByRole('button', { name: '展开侧栏', exact: true }).click()
     }

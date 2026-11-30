@@ -5,8 +5,7 @@ import { PLAY_READY_TIMEOUT, seatTakeoverPath } from './support'
 async function openParty(page: Page) {
   const rail = page.getByTestId('play-party-rail')
   if (!await rail.isVisible()) {
-    await page.getByTestId('play-tools-toggle').click()
-    await page.getByTestId('play-tools-panel').getByRole('button', { name: '队伍', exact: true }).click()
+    await page.getByTestId('play-party-toggle').click()
   }
   await expect(rail).toBeVisible()
   return rail

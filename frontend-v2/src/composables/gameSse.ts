@@ -23,3 +23,24 @@ export function gameSseEffect(payload: GameSsePayload | null): GameSseEffect {
 export function updatedGameSseCursor(current: string, eventId: string): string {
   return eventId || current
 }
+
+export type GameRefreshScope = 'detail' | 'players' | 'log' | 'private' | 'tableTalk' | 'map' | 'lore'
+
+// 窄事件只刷新受影响的接口；未登记的事件保持全量刷新兜底，
+// 避免前端猜测存档结构。null 表示该事件不携带 useGame 持有的数据。
+const NARROW_SCOPES: Record<string, GameRefreshScope[] | null> = {
+  table_talk_changed: ['tableTalk'],
+  check_revealed: ['log'],
+  manual_roll_requests_changed: ['detail'],
+  table_settings_changed: ['detail', 'players'],
+  combat_state_changed: ['detail'],
+  ruleset_state_changed: ['detail', 'players'],
+  run_story_changed: ['detail'],
+  story_settings_changed: ['detail'],
+  tactical_scene_updated: null,
+  heartbeat: null,
+}
+
+export function gameSseRefreshScope(type: string): GameRefreshScope[] | null | undefined {
+  return type in NARROW_SCOPES ? NARROW_SCOPES[type] : undefined
+}

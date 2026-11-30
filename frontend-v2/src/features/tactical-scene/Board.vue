@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import './tactical-scene.css'
 import type { TacticalSceneProjection } from '@/api/tacticalScene'
 import { useLocale } from '@/composables/useLocale'
 import { tacticalSceneCopy } from './copy'

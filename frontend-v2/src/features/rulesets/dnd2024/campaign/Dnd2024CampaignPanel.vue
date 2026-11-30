@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { fetchRulesetAvailableActions, submitRulesetIntent } from '@/features/rulesets/dnd2024/api'
 import type {
   JsonObject,
@@ -10,6 +10,7 @@ import type {
   RulesetTutorialChoice,
 } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
+import { useScheduledPoll } from '@/composables/usePollScheduler'
 
 const props = defineProps<{
   gameKey: string
@@ -42,7 +43,6 @@ const agreement = reactive({
 const proposal = reactive({
   kind: 'task', title: '', summary: '', visibility: 'public', target_id: '',
 })
-let pollTimer: number | undefined
 
 const copy = computed(() => zh.value ? {
   eyebrow: '新手护航 · 你现在只需要看这块', title: '当前冒险', standardEyebrow: '高级规则 · 标准模式', standardTitle: '当前对局', refresh: '刷新',
@@ -299,13 +299,8 @@ watch(partyChoices, (choices) => {
 
 watch(() => props.gameKey, () => void load())
 watch(() => props.refreshKey, () => void load(true))
-onMounted(() => {
-  void load()
-  pollTimer = window.setInterval(() => {
-    if (document.visibilityState !== 'hidden') void load(true)
-  }, 7000)
-})
-onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
+useScheduledPoll(() => void load(true), 7000)
+onMounted(() => { void load() })
 </script>
 
 <template>

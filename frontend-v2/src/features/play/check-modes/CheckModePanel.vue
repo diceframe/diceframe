@@ -3,6 +3,7 @@ import { computed, onUnmounted, ref, toRaw, watch } from 'vue'
 import { api } from '@/api/client'
 import Modal from '@/components/ui/Modal.vue'
 import { useLocale } from '@/composables/useLocale'
+import { useScheduledPoll } from '@/composables/usePollScheduler'
 import { modeCopy, modeText } from './copy'
 import { parseModeResponse, type CheckMode, type ModeResponse, type ModeSeat } from './types'
 
@@ -23,7 +24,7 @@ const pendingSeats = computed(() => displaySeats.value.filter(s => s.request?.st
 const ownPending = computed(() => pendingSeats.value.some(s => s.uid === props.actorId))
 const toolVisible = computed(() => visible.value && Boolean(error.value || displaySeats.value.length))
 const base = computed(() => `/games/${encodeURIComponent(props.gameKey)}/check-modes`)
-let epoch = 0, timer: ReturnType<typeof setInterval> | undefined
+let epoch = 0
 function text(code: string) { return modeText(copy.value, code) }
 function emitStatus() { emit('status', { pendingCount: pendingSeats.value.length, error: error.value }) }
 function label(seat: ModeSeat, value: string) {
@@ -40,12 +41,12 @@ async function refresh() {
     if (current === epoch) { error.value = copy.value.error; emitStatus() }
   }
 }
+useScheduledPoll(() => { if (!busy.value) void refresh() }, 4000, () => visible.value)
 watch([visible, () => props.gameKey, () => props.runId, () => props.actorId, () => props.isGm, writable], () => {
   epoch++; state.value = null; editing.value = null; toolOpen.value = false; error.value = ''; busy.value = false; emitStatus()
-  if (timer) clearInterval(timer)
-  if (visible.value) { void refresh(); timer = setInterval(() => { if (!busy.value) void refresh() }, 4000) }
+  if (visible.value) void refresh()
 }, { immediate: true })
-onUnmounted(() => { epoch++; if (timer) clearInterval(timer) })
+onUnmounted(() => { epoch++ })
 function openTool() { if (toolVisible.value) toolOpen.value = true }
 function closeTool() { toolOpen.value = false; editing.value = null }
 function editSeat(seat: ModeSeat, operation: 'request' | 'grant' | 'reject') {
@@ -89,7 +90,13 @@ function submit() {
         <p v-if="seat.grant">{{ copy.grant }}: {{ label(seat, seat.grant.mode) }} · {{ seat.grant.reason }}</p>
         <ul v-if="seat.previews.length"><li v-for="(item, index) in seat.previews" :key="index">{{ item.label }}: {{ label(seat, item.mode) }}<ul v-if="item.sources.length"><li v-for="(source, i) in item.sources" :key="i">{{ text(source.code) }} · {{ label(seat, source.mode) }}<span v-if="source.reason"> · {{ source.reason }}</span></li></ul></li></ul>
         <p v-if="seat.blocked_reason" class="hint">{{ text(seat.blocked_reason) }}</p>
-        <div class="actions">
+        <form v-if="editing && editing.seat.uid === seat.uid" class="check-mode-edit" @submit.prevent="submit">
+          <select v-if="editing.operation !== 'reject'" v-model="mode" aria-label="Mode"><option value="advantage">{{ label(editing.seat, 'advantage') }}</option><option value="disadvantage">{{ label(editing.seat, 'disadvantage') }}</option></select>
+          <label>{{ copy.reason }}<textarea v-model="reason" data-testid="mode-reason" required maxlength="500" rows="3" /></label>
+          <p v-if="error" role="alert">{{ error }}</p>
+          <div class="actions"><button type="submit" :disabled="busy || !reason.trim()">{{ copy.save }}</button><button type="button" :disabled="busy" @click="editing = null">{{ copy.cancel }}</button></div>
+        </form>
+        <div v-else class="actions">
           <button v-if="!gm" type="button" :data-testid="`request-${seat.uid}`" :disabled="busy || !writable || Boolean(seat.blocked_reason)" @click="editSeat(seat, 'request')">{{ copy.request }}</button>
           <template v-else>
             <button type="button" :data-testid="`grant-${seat.uid}`" :disabled="busy || !writable || Boolean(seat.blocked_reason)" @click="editSeat(seat, 'grant')">{{ copy.grant }}</button>
@@ -98,14 +105,6 @@ function submit() {
           </template>
         </div>
       </article>
-    </Modal>
-    <Modal v-if="editing" :title="`${text(editing.operation)} · ${editing.seat.name}`" dialog-class="check-mode-dialog" @close="editing = null">
-      <form @submit.prevent="submit">
-        <select v-if="editing.operation !== 'reject'" v-model="mode" aria-label="Mode"><option value="advantage">{{ label(editing.seat, 'advantage') }}</option><option value="disadvantage">{{ label(editing.seat, 'disadvantage') }}</option></select>
-        <label>{{ copy.reason }}<textarea v-model="reason" data-testid="mode-reason" required maxlength="500" rows="3" /></label>
-        <p v-if="error" role="alert">{{ error }}</p>
-        <div class="actions"><button type="submit" :disabled="busy || !reason.trim()">{{ copy.save }}</button><button type="button" :disabled="busy" @click="editing = null">{{ copy.cancel }}</button></div>
-      </form>
     </Modal>
   </section>
 </template>

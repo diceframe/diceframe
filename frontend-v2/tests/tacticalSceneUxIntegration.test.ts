@@ -6,10 +6,16 @@ import { resolveSceneAssetEndpoint } from '@/features/tactical-scene/useSceneAss
 import BoardBackground from '@/features/tactical-scene/BoardBackground.vue'
 import EncounterPrep from '@/features/rulesets/dnd2024/combat/EncounterPrep.vue'
 import GameSidebar from '@/components/GameSidebar.vue'
+import ScenePanel from '@/features/play/surface/ScenePanel.vue'
 import type { TacticalSceneProjection } from '@/api/tacticalScene'
 
 const apiBlobMock = vi.fn()
 const fetchActiveTacticalSceneMock = vi.fn()
+const fetchTacticalScenesMock = vi.fn()
+
+vi.mock('@/composables/useToast', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }),
+}))
 
 vi.mock('@/api/client', async () => {
   const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
@@ -24,6 +30,7 @@ vi.mock('@/api/tacticalScene', async () => {
   return {
     ...actual,
     fetchActiveTacticalScene: (...args: unknown[]) => fetchActiveTacticalSceneMock(...args),
+    fetchTacticalScenes: (...args: unknown[]) => fetchTacticalScenesMock(...args),
   }
 })
 
@@ -177,7 +184,7 @@ describe('tactical scene UX integration', () => {
     }))
   })
 
-  it('renders a direct Tactical Scene link inside GameSidebar map drawer', async () => {
+  it('routes the GameSidebar map drawer through the single scene panel entry', async () => {
     const router = makeRouter()
     const wrapper = mount(GameSidebar, {
       props: {
@@ -189,8 +196,24 @@ describe('tactical scene UX integration', () => {
         stubs: { CharacterPanel: true, MapGraph: true },
       },
     })
-    const link = wrapper.find('[data-testid="sidebar-open-tactical-scene"]')
-    expect(link.exists()).toBe(true)
-    expect(link.attributes('href')).toContain('/tactical-scene?game=g-42')
+    const entry = wrapper.get('[data-testid="sidebar-open-scene-panel"]')
+    await entry.trigger('click')
+    expect(wrapper.emitted('open-map')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="sidebar-open-tactical-scene"]').exists()).toBe(false)
+  })
+
+  it('lists tactical scenes and opens them in the play stage from the unified scene panel', async () => {
+    fetchTacticalScenesMock.mockResolvedValue({ ok: true, scenes: [squareScene()], active_scene_ref: 'scene_tavern', revision: 1 })
+    const router = makeRouter()
+    const wrapper = mount(ScenePanel, {
+      props: { gameKey: 'g-42', isGm: true },
+      global: { plugins: [i18n, router], stubs: { Teleport: true, MapGraph: true, SceneImageBlock: true } },
+    })
+    await wrapper.get('[data-testid="scene-tab-tactical"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Red Tavern')
+    await wrapper.get('[data-testid="scene-panel-open-board"]').trigger('click')
+    expect(wrapper.emitted('open-board')).toEqual([['scene_tavern']])
+    expect(wrapper.get('.scene-panel-manage').attributes('href')).toContain('/tactical-scene?game=g-42')
   })
 })

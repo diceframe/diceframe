@@ -38,8 +38,7 @@ test('room password can be set and explicitly removed beside the invite action',
   await page.goto(`/#/play?game=${encodeURIComponent(GAME_KEY)}`)
   const party = page.getByTestId('play-party-rail')
   if (info.project.name === 'mobile') {
-    await page.getByTestId('play-tools-toggle').click()
-    await page.getByTestId('play-tools-panel').getByRole('button', { name: '队伍', exact: true }).click()
+    await page.getByTestId('play-party-toggle').click()
   }
   await expect(party.getByTestId('play-invite-player')).toBeVisible()
   const password = party.getByTestId('play-room-password')

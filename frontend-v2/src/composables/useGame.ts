@@ -8,7 +8,8 @@ import type { LoreKeywords } from '@/utils/renderer'
 import { clearCurrentGame, gameFromQuery, queryString, readCurrentGame, rememberCurrentGame } from '@/stores/gameContext'
 import { resolveMapBackgroundAsset, revokeMapBackgroundAsset } from '@/api/mapBackgrounds'
 import { activePeerGameClient } from '@/peer/game/bridge'
-import { gameSseEffect, updatedGameSseCursor, type GameSsePayload } from '@/composables/gameSse'
+import { gameSseEffect, gameSseRefreshScope, updatedGameSseCursor, type GameRefreshScope, type GameSsePayload } from '@/composables/gameSse'
+import { useScheduledPoll } from '@/composables/usePollScheduler'
 import { isStorySequence } from '@/features/play/story/story'
 
 const KEY_MAP:Record<string,keyof LoreKeywords>={npc:'npc',location:'location',item:'item',faction:'faction',event:'event',puzzle:'puzzle',other:'other',lore:'other'}
@@ -39,7 +40,10 @@ export function useGame(){
   const accessClosed = ref(false)
   let source:EventSource|null=null
   let unsubscribePeerEvents:(()=>void)|null=null
-  let pollTimer:number|undefined
+  const fallbackPoll = ref(false)
+  const tunnelPoll = ref(false)
+  useScheduledPoll(() => { void refresh(true) }, 30000, () => fallbackPoll.value)
+  useScheduledPoll(() => { if (!activeRefreshes) void refresh(true) }, 2000, () => tunnelPoll.value)
   let refreshTimer:number|undefined
   let reconnectTimer:number|undefined
   let connectVersion=0
@@ -81,16 +85,31 @@ export function useGame(){
     }
   }
 
-  function scheduleSilentRefresh() {
+  // 合并窗口内到达的窄事件取并集；任一全量事件把窗口升级为全量。
+  let pendingRefresh: { scope?: GameRefreshScope[] } | null = null
+  function armRefreshTimer() {
     clearRefreshTimer()
+    refreshTimer = window.setTimeout(() => {
+      refreshTimer = undefined
+      const next = pendingRefresh
+      pendingRefresh = null
+      void refresh(true, next?.scope)
+    }, AUTO_REFRESH_DELAY)
+  }
+
+  function scheduleSilentRefresh(scope?: GameRefreshScope[] | null) {
+    if (scope === null) return
+    if (pendingRefresh) {
+      if (pendingRefresh.scope && scope) pendingRefresh.scope = [...new Set([...pendingRefresh.scope, ...scope])]
+      else pendingRefresh.scope = undefined
+    } else {
+      pendingRefresh = { scope }
+    }
     if (activeRefreshes) {
       refreshAfterCurrent = true
       return
     }
-    refreshTimer = window.setTimeout(() => {
-      refreshTimer = undefined
-      void refresh(true)
-    }, AUTO_REFRESH_DELAY)
+    armRefreshTimer()
   }
 
   function clearMissingGame(gameKey: string) {
@@ -120,10 +139,9 @@ export function useGame(){
     unsubscribePeerEvents?.()
     unsubscribePeerEvents = null
     clearRefreshTimer()
-    if (pollTimer) {
-      clearInterval(pollTimer)
-      pollTimer = undefined
-    }
+    pendingRefresh = null
+    fallbackPoll.value = false
+    tunnelPoll.value = false
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
       reconnectTimer = undefined
@@ -138,10 +156,9 @@ export function useGame(){
     unsubscribePeerEvents = null
     clearRefreshTimer()
     refreshAfterCurrent = false
-    if (pollTimer) {
-      clearInterval(pollTimer)
-      pollTimer = undefined
-    }
+    pendingRefresh = null
+    fallbackPoll.value = false
+    tunnelPoll.value = false
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
       reconnectTimer = undefined
@@ -163,60 +180,68 @@ export function useGame(){
     if (!accessClosed.value) await connect()
   }
 
-  async function refresh(silent=false){
+  async function refresh(silent=false, scope?: GameRefreshScope[]){
     const gameKey = currentGame.value
     if(!gameKey)return false
     const viewerId = userId.value
     const epoch = ++refreshEpoch
     activeRefreshes++
     const current = () => epoch === refreshEpoch && currentGame.value === gameKey && userId.value === viewerId
+    const wants = (part: GameRefreshScope) => !scope || scope.includes(part)
     if(!silent){loading.value=true; error.value=''}
     try{
       const [d,c,l,p,tt,m]=await Promise.all([
-        api<GameDetail>(`/games/${encodeURIComponent(gameKey)}`),
-        api<CharacterListResponse>(`/games/${encodeURIComponent(gameKey)}/characters`),
-        api<GameLogResponse>(`/games/${encodeURIComponent(gameKey)}/log`),
-        api<PrivateLogResponse>(`/games/${encodeURIComponent(gameKey)}/private-log`),
-        api<TableTalkResponse>(`/games/${encodeURIComponent(gameKey)}/table-talk`),
-        api<MapData>(`/games/${encodeURIComponent(gameKey)}/map`)
+        wants('detail') ? api<GameDetail>(`/games/${encodeURIComponent(gameKey)}`) : Promise.resolve(null),
+        wants('players') ? api<CharacterListResponse>(`/games/${encodeURIComponent(gameKey)}/characters`) : Promise.resolve(null),
+        wants('log') ? api<GameLogResponse>(`/games/${encodeURIComponent(gameKey)}/log`) : Promise.resolve(null),
+        wants('private') ? api<PrivateLogResponse>(`/games/${encodeURIComponent(gameKey)}/private-log`) : Promise.resolve(null),
+        wants('tableTalk') ? api<TableTalkResponse>(`/games/${encodeURIComponent(gameKey)}/table-talk`) : Promise.resolve(null),
+        wants('map') ? api<MapData>(`/games/${encodeURIComponent(gameKey)}/map`) : Promise.resolve(null)
       ])
       if(!current())return false
-      setIfChanged('detail', detail, d)
-      setIfChanged('players', players, c.players||[])
-      setIfChanged('log', log, l.log||[])
-      // 展示层附加信息：揭示标记与揭示方式（自动/点击）。
-      checkReveals.value = l.check_reveals || {}
-      diceRevealMode.value = l.dice_reveal_mode === 'click' ? 'click' : 'auto'
-      setIfChanged('privateMessages', privateMessages, p.messages||p.private_log||[])
-      setIfChanged('tableTalk', tableTalk, tt.exchanges||[])
-      const nextMap = m || { locations: [] }
-      const nextMapSignature = signature(nextMap)
-      if (signatures.map !== nextMapSignature) {
-        const resolvedMap = await resolveMapBackgroundAsset(nextMap)
-        if (!current()) {
-          revokeMapBackgroundAsset(resolvedMap)
-          return false
-        }
-        revokeMapBackgroundAsset(map.value)
-        signatures.map = nextMapSignature
-        map.value = resolvedMap
+      if (d) setIfChanged('detail', detail, d)
+      if (c) setIfChanged('players', players, c.players||[])
+      if (l) {
+        setIfChanged('log', log, l.log||[])
+        // 展示层附加信息：揭示标记与揭示方式（自动/点击）。
+        checkReveals.value = l.check_reveals || {}
+        diceRevealMode.value = l.dice_reveal_mode === 'click' ? 'click' : 'auto'
       }
-      if(d.world_id && isGm.value){
-        try{
-          const lb=await api<LorebookResponse>(`/lorebook/${encodeURIComponent(d.world_id)}`)
-          if(!current())return false
-          const entries = lb.entries||[]
-          setIfChanged('loreEntries', loreEntries, entries)
-          lore.value=buildLore(entries)
-        }catch{
-          if (!current()) return false
+      if (p) setIfChanged('privateMessages', privateMessages, p.messages||p.private_log||[])
+      if (tt) setIfChanged('tableTalk', tableTalk, tt.exchanges||[])
+      if (m) {
+        const nextMap = m || { locations: [] }
+        const nextMapSignature = signature(nextMap)
+        if (signatures.map !== nextMapSignature) {
+          const resolvedMap = await resolveMapBackgroundAsset(nextMap)
+          if (!current()) {
+            revokeMapBackgroundAsset(resolvedMap)
+            return false
+          }
+          revokeMapBackgroundAsset(map.value)
+          signatures.map = nextMapSignature
+          map.value = resolvedMap
+        }
+      }
+      const worldId = d?.world_id || detail.value?.world_id
+      if (wants('lore')) {
+        if(worldId && isGm.value){
+          try{
+            const lb=await api<LorebookResponse>(`/lorebook/${encodeURIComponent(worldId)}`)
+            if(!current())return false
+            const entries = lb.entries||[]
+            setIfChanged('loreEntries', loreEntries, entries)
+            lore.value=buildLore(entries)
+          }catch{
+            if (!current()) return false
+            setIfChanged('loreEntries', loreEntries, [])
+            setIfChanged('lore', lore, {})
+          }
+        }
+        else {
           setIfChanged('loreEntries', loreEntries, [])
           setIfChanged('lore', lore, {})
         }
-      }
-      else {
-        setIfChanged('loreEntries', loreEntries, [])
-        setIfChanged('lore', lore, {})
       }
       error.value=''
       return true
@@ -237,7 +262,7 @@ export function useGame(){
       if(current())loading.value=false
       if(!activeRefreshes && refreshAfterCurrent && !accessClosed.value){
         refreshAfterCurrent=false
-        scheduleSilentRefresh()
+        armRefreshTimer()
       }
     }
   }
@@ -248,20 +273,19 @@ export function useGame(){
     liveStory.value = null
     unsubscribePeerEvents?.(); unsubscribePeerEvents=null
     if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=undefined}
-    if(pollTimer){clearInterval(pollTimer);pollTimer=undefined}
+    fallbackPoll.value=false
+    tunnelPoll.value=false
     const gameKey=currentGame.value
     if(!gameKey || accessClosed.value)return
     const peerGame = activePeerGameClient()
     if (peerGame?.gameKey === gameKey) {
-      unsubscribePeerEvents = peerGame.subscribe(scheduleSilentRefresh)
-      pollTimer=window.setInterval(() => void refresh(true),30000)
+      unsubscribePeerEvents = peerGame.subscribe(() => scheduleSilentRefresh())
+      fallbackPoll.value = true
       return
     }
     // shortcut: Quick Tunnels lack SSE; poll until the endpoint supports streaming.
     if (window.location.hostname.endsWith('.trycloudflare.com')) {
-      pollTimer = window.setInterval(() => {
-        if (!activeRefreshes) void refresh(true)
-      }, 2000)
+      tunnelPoll.value = true
       return
     }
     try{
@@ -270,10 +294,12 @@ export function useGame(){
       source=next
       source.onopen=()=>{
         if(source!==next)return
-        if(pollTimer){clearInterval(pollTimer);pollTimer=undefined}
+        fallbackPoll.value=false
+        tunnelPoll.value=false
       }
       source.onmessage=(ev:MessageEvent)=>{
-        if(pollTimer){clearInterval(pollTimer);pollTimer=undefined}
+        fallbackPoll.value=false
+        tunnelPoll.value=false
         eventCursor=updatedGameSseCursor(eventCursor, ev.lastEventId)
         let payload:GameSsePayload|null=null
         try{payload=JSON.parse(ev.data)}catch{payload=null}
@@ -292,7 +318,9 @@ export function useGame(){
             Number(payload.state_version || 0),
           )
         }
-        scheduleSilentRefresh()
+        const scope = gameSseRefreshScope(String(payload?.type || ''))
+        if (scope === null) return
+        scheduleSilentRefresh(scope)
       }
       next.addEventListener('revoked', (ev: MessageEvent) => {
         if (source !== next) return
@@ -305,7 +333,7 @@ export function useGame(){
       source.onerror=()=>{
         if(source!==next)return
         source?.close(); source=null
-        if(!pollTimer)pollTimer=window.setInterval(() => void refresh(true),30000)
+        fallbackPoll.value=true
         if(!reconnectTimer)reconnectTimer=window.setTimeout(()=>{reconnectTimer=undefined;void connect()},5000)
       }
     }catch(e:unknown){
@@ -314,7 +342,7 @@ export function useGame(){
         if(currentGame.value===gameKey)closeForPlayerAccess()
         return
       }
-      if(!pollTimer)pollTimer=window.setInterval(() => void refresh(true),30000)
+      fallbackPoll.value=true
       if(!reconnectTimer)reconnectTimer=window.setTimeout(()=>{reconnectTimer=undefined;void connect()},5000)
     }
   }
@@ -342,6 +370,6 @@ export function useGame(){
   // 新回合写入 log 时清掉流式气泡。第一页满员后长度不再增长（旧条目被挤到下一页），
   // 须按最新条目的 round 判断，否则“GM 思考中”在正式输出落地后残留。
   watch(() => log.value[log.value.length - 1]?.round, (next, prev) => { if (next !== prev) { liveNarration.value = ''; liveStory.value = null } })
-  onBeforeUnmount(()=>{connectVersion++;refreshEpoch++;refreshAfterCurrent=false;source?.close();unsubscribePeerEvents?.();revokeMapBackgroundAsset(map.value);clearRefreshTimer();if(pollTimer)clearInterval(pollTimer);if(reconnectTimer)clearTimeout(reconnectTimer)})
+  onBeforeUnmount(()=>{connectVersion++;refreshEpoch++;refreshAfterCurrent=false;source?.close();unsubscribePeerEvents?.();revokeMapBackgroundAsset(map.value);clearRefreshTimer();fallbackPoll.value=false;tunnelPoll.value=false;if(reconnectTimer)clearTimeout(reconnectTimer)})
   return {currentGame,userId,actorId,detail,players,player,log,privateMessages,tableTalk,map,lore,loreEntries,loading,error,accessClosed,isGm,refresh,connect,retryAccess,selectGame,liveNarration,liveStory,rulesetStateSignal,checkReveals,diceRevealMode}
 }

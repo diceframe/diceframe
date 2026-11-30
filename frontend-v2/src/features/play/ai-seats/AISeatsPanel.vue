@@ -4,6 +4,7 @@ import { api } from '@/api/client'
 import type { Player } from '@/api/types'
 import Modal from '@/components/ui/Modal.vue'
 import { useLocale } from '@/composables/useLocale'
+import { useScheduledPoll } from '@/composables/usePollScheduler'
 import { aiSeatCopy, aiSeatReason } from './copy'
 import type { AISeatResponse, AISeatSettings, AISeatStyle } from './types'
 import { parseAISeatResponse } from './types'
@@ -16,7 +17,7 @@ const visible = computed(() => props.isGm && !props.preview && Boolean(props.gam
 const state = ref<AISeatResponse | null>(null), error = ref(''), busy = ref(false)
 const editorOpen = ref(false), editedUid = ref<string | undefined>(), editRevision = ref(0)
 const provider = ref(''), model = ref(''), style = ref<AISeatStyle | ''>('')
-let epoch = 0, timer: ReturnType<typeof setInterval> | undefined
+let epoch = 0
 const base = computed(() => `/games/${encodeURIComponent(props.gameKey)}/ai-seats`)
 const providerRef = computed(() => provider.value || state.value?.defaults.provider_ref || state.value?.application?.provider_ref || '')
 const models = computed(() => state.value?.providers.find(p => p.id === providerRef.value)?.models || [])
@@ -45,13 +46,13 @@ async function refresh() {
   } catch { if (current === epoch) error.value = copy.value.error }
 }
 watch(attentionCount, count => emit('attention', count), { immediate: true })
+useScheduledPoll(() => { if (!busy.value) void refresh() }, 4000, () => visible.value)
 watch([visible, () => props.gameKey, () => props.runId], () => {
   emit('attention', 0)
   epoch++; state.value = null; editorOpen.value = false; error.value = ''; busy.value = false
-  if (timer) clearInterval(timer)
-  if (visible.value) { void refresh(); timer = setInterval(() => { if (!busy.value) void refresh() }, 4000) }
+  if (visible.value) void refresh()
 }, { immediate: true })
-onUnmounted(() => { epoch++; if (timer) clearInterval(timer); emit('attention', 0) })
+onUnmounted(() => { epoch++; emit('attention', 0) })
 
 function open(uid?: string) {
   if (!state.value) return

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
 import {
   FlashOutline,
@@ -28,6 +28,7 @@ import type {
 } from '@/api/types'
 import { api, ApiError } from '@/api/client'
 import { useLocale } from '@/composables/useLocale'
+import { useScheduledPoll } from '@/composables/usePollScheduler'
 import CombatLiveBar from '@/components/play/CombatLiveBar.vue'
 import ActionDock, { type DockTab } from './hud/ActionDock.vue'
 import ActionTile from './hud/ActionTile.vue'
@@ -86,7 +87,6 @@ const declareMaximize = ref(false)
 const declareDeathSaveLuck = ref(false)
 const staged = ref<JsonObject | null>(null)
 const confirmCard = ref<HTMLElement | null>(null)
-let pollTimer: number | undefined
 let returnFocus: HTMLElement | null = null
 let loadSequence = 0
 
@@ -1261,14 +1261,11 @@ watch(() => props.gameKey, (next, previous) => {
   }
 })
 watch(() => props.refreshKey, () => void load(true))
+useScheduledPoll(() => void load(true), 30000)
 onMounted(() => {
   void load()
   void loadCombatPortraits()
-  pollTimer = window.setInterval(() => {
-    if (document.visibilityState !== 'hidden') void load(true)
-  }, 30000)
 })
-onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
 </script>
 
 <template>

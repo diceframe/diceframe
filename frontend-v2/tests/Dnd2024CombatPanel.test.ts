@@ -1351,6 +1351,7 @@ describe('D&D 2024 combat panel', () => {
     await wrapper.get('.confirm-card .combat-primary').trigger('click')
     await flushPromises()
     expect(mocks.submit.mock.calls[0][1]).toMatchObject({ type: 'form.assume', form_ref: 'wolf' })
+    wrapper.unmount()
   })
 
   it('stages form.revert once the player picks Revert Form', async () => {
@@ -1368,6 +1369,7 @@ describe('D&D 2024 combat panel', () => {
       type: 'form.revert', actor_id: 'player:gm',
     })
     expect(mocks.submit.mock.calls[0][1]).not.toHaveProperty('form_ref')
+    wrapper.unmount()
   })
 
   it('sends form.revert without a switch when it is the only entry', async () => {
@@ -1380,6 +1382,7 @@ describe('D&D 2024 combat panel', () => {
     await wrapper.get('.confirm-card .combat-primary').trigger('click')
     await flushPromises()
     expect(mocks.submit.mock.calls[0][1]).toMatchObject({ type: 'form.revert' })
+    wrapper.unmount()
   })
 
   it('keeps a bonus-action spell and slot picked across the periodic refresh', async () => {

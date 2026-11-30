@@ -72,7 +72,7 @@ const STUBS = {
   HealthPanel: true,
   ManualRollsPanel: true,
   MapWorkspace: true,
-  SceneGalleryModal: true,
+  ScenePanel: true,
   CurrentRoundImageModal: true,
   PlayHelpCenter: true,
   InviteQrModal: true,
@@ -308,7 +308,6 @@ describe('combat actions entry near the action composer', () => {
     const wrapper = await mountPlayView()
     expect(wrapper.find('[data-testid="play-gm-toggle"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="play-gm-drawer"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="play-tools-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="play-collaboration-toggle"]').exists()).toBe(false)
     const rolls = wrapper.findAllComponents({ name: 'ManualRollsPanel' })
     expect(rolls).toHaveLength(1)
@@ -334,15 +333,15 @@ describe('combat actions entry near the action composer', () => {
     })
     expect(wrapper.findAll('[data-testid="check-controller"]')).toHaveLength(1)
     expect(wrapper.find('.scene-strip [data-testid="check-controller"]').exists()).toBe(true)
-    expect(wrapper.get('[role="tab"]').text()).toContain('2')
+    expect(wrapper.get('[data-testid="play-gm-toggle"]').text()).toContain('2')
     await wrapper.get('[data-testid="gm-open-check-requests"]').trigger('click')
     expect(opened).toHaveBeenCalledTimes(1)
     const tabs = wrapper.findAll('[role="tab"]')
     await tabs[1]!.trigger('click')
     expect(wrapper.find('[data-section="party"] multiplayer-panel-stub').exists()).toBe(true)
     expect(wrapper.find('[data-section="party"] a-i-seats-panel-stub').exists()).toBe(true)
-    await tabs[3]!.trigger('click')
-    expect(wrapper.find('[data-section="rules"] manual-rolls-panel-stub').exists()).toBe(false)
+    await tabs[2]!.trigger('click')
+    expect(wrapper.find('[data-section="settings"] manual-rolls-panel-stub').exists()).toBe(false)
     expect(wrapper.findAll('.party-rail manual-rolls-panel-stub')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="check-controller"]')).toHaveLength(1)
     wrapper.unmount()
@@ -368,7 +367,7 @@ describe('combat actions entry near the action composer', () => {
     const wrapper = await mountPlayView({ game: GAME_KEY }, {
       GmToolbar: false, AISeatsPanel: SeatTool, ActionComposer: Composer,
     })
-    expect(wrapper.get('[role="tab"]').text()).toContain('3')
+    expect(wrapper.get('[data-testid="play-gm-toggle"]').text()).toContain('3')
     expect(wrapper.get('[data-testid="seat-tool"]').text()).toBe('7')
     await wrapper.get('[data-testid="gm-open-ai-attention"]').trigger('click')
     expect(wrapper.findAll('[role="tab"]')[1]!.attributes('aria-selected')).toBe('true')
@@ -387,12 +386,12 @@ describe('combat actions entry near the action composer', () => {
       setup(_, { expose }) { expose({ openSection }); return () => h('div', { 'data-testid': 'toolbar-stub' }) },
     })
     const wrapper = await mountPlayView({ game: GAME_KEY, workbench: '1' }, { GmToolbar: Toolbar })
-    expect(openSection).toHaveBeenCalledWith('todo')
+    expect(openSection).toHaveBeenCalledWith('advance')
     openSection.mockClear()
     gameState.currentGame.value = 'web|new|bot'
     gameState.detail.value = combatExtensionDetail({ game_key: 'web|new|bot', solo_mode: false })
     await flushPromises()
-    expect(openSection).toHaveBeenCalledWith('todo')
+    expect(openSection).toHaveBeenCalledWith('advance')
     wrapper.unmount()
   })
 

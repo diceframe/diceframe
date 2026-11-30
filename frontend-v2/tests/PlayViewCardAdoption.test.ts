@@ -60,7 +60,7 @@ const STUBS = {
   Teleport: true, GameSidebar: true, KpQuestionDialog: true, MapBackgroundSettingsModal: true,
   RulesetPlayHost: true, DirectorProposalCard: true, GameTimeline: true, EconomyProposalCard: true,
   TableTalkFeed: true, GmToolbar: true, MultiplayerPanel: true, HealthPanel: true,
-  ManualRollsPanel: true, MapWorkspace: true, SceneGalleryModal: true, CurrentRoundImageModal: true,
+  ManualRollsPanel: true, MapWorkspace: true, CurrentRoundImageModal: true,
   PlayHelpCenter: true, InviteQrModal: true, GmChargeComposer: true, PortraitPicker: true,
   AdventureSceneImagePicker: true, RulesetCharacterCenterHost: true,
 }
@@ -83,12 +83,7 @@ async function mountPlayView(query: Record<string, string>) {
 }
 
 async function openCardLibrary(wrapper: Awaited<ReturnType<typeof mountPlayView>>) {
-  await wrapper.get('[data-testid="play-tools-toggle"]').trigger('click')
-  await flushPromises()
-  const button = wrapper.findAll('button.play-secondary-action')
-    .find(item => item.text() === i18n.global.t('sharedCharacterLibrary'))
-  expect(button).toBeTruthy()
-  await button!.trigger('click')
+  await wrapper.get('[data-testid="play-character-library"]').trigger('click')
   await flushPromises()
 }
 

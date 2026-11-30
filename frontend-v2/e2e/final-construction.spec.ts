@@ -52,26 +52,16 @@ for (const theme of ['dark', 'light']) {
 test('play tools remain reachable and keep the GM and character surfaces independent', async ({ page }) => {
   await page.goto(`/#/play?game=${encodeURIComponent(game)}`)
   await expect(page.getByTestId('timeline')).toBeVisible()
-  const tools = page.getByTestId('play-tools-toggle')
-  await tools.click()
-  const panel = page.getByTestId('play-tools-panel')
-  await expect(panel).toBeVisible()
-  for (const name of ['共享角色卡库', '场景画廊', '帮助', '刷新']) {
-    await expect(panel.getByRole('button', { name, exact: true })).toBeVisible()
+  for (const id of ['play-character-toggle', 'play-scene-toggle', 'play-party-toggle', 'play-help-toggle']) {
+    await expect(page.getByTestId(id)).toBeVisible()
   }
-  const compact = page.viewportSize()!.width <= 800
-  for (const name of ['角色', '场景地图', '队伍']) {
-    await expect(panel.getByRole('button', { name, exact: true })).toHaveCount(compact ? 1 : 0)
-  }
-  await panel.getByRole('button', { name: '刷新', exact: true }).click()
-  await expect(tools).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByTestId('timeline')).toBeVisible()
-  await tools.click()
+  await expect(page.getByTestId('play-character-library')).toBeAttached()
+  await page.getByTestId('play-help-toggle').click()
+  await expect(page.getByRole('dialog', { name: '游玩帮助' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(tools).toBeFocused()
+  await expect(page.getByTestId('timeline')).toBeVisible()
   await page.getByTestId('play-gm-toggle').click()
   await expect(page.getByTestId('gm-workspace')).toBeVisible()
-  await expect(page.getByTestId('play-tools-panel')).toHaveCount(0)
 })
 
 test('management deep links and advanced disclosures preserve their original task controls', async ({ page }) => {

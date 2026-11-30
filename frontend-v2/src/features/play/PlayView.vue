@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
-import { BookOutline, ChatbubbleEllipsesOutline, ChevronBack, ChevronForward, KeyOutline, PlayForwardOutline, ShareOutline, ShieldOutline, StatsChartOutline, TerminalOutline } from '@vicons/ionicons5'
+import { BookOutline, ChatbubbleEllipsesOutline, ChevronBack, ChevronForward, KeyOutline, PlayForwardOutline, ShareOutline, ShieldOutline } from '@vicons/ionicons5'
 import { useRoute, useRouter } from 'vue-router'
 import { api, apiBlob, errorMessage as apiErrorMessage, hasAccessToken, isNotFoundError, retryOnRateLimit } from '@/api/client'
 import type { BotBindTokenResponse, CharacterCard, CharacterCardsResponse, CharacterListResponse, CharacterPortrait, CharacterSheet, CheckResult, CommandResponse, GameDetail, GmStyle, HealthResponse, JsonObject, LuckDecisionResponse, PendingPayment, Player, PlayerContextResponse, PublicAction, RestActivity, RuleMeta, StoryMode, WorldCandidate, WorldListResponse, WorldTemplatesResponse } from '@/api/types'
@@ -39,8 +39,8 @@ import HealthPanel from '@/components/HealthPanel.vue'
 import Modal from '@/components/ui/Modal.vue'
 import GmToolbar from '@/components/play/GmToolbar.vue'
 import PlayStageHeader from '@/features/play/surface/PlayStageHeader.vue'
-import PlayUtilityMenu from '@/features/play/surface/PlayUtilityMenu.vue'
-import { gameToolsLabel } from '@/features/play/surface/copy'
+import ScenePanel from '@/features/play/surface/ScenePanel.vue'
+import { scenePanelCopy } from '@/features/play/surface/copy'
 import CharacterQuickStatus from '@/features/play/surface/CharacterQuickStatus.vue'
 import PartyRail from '@/features/play/surface/PartyRail.vue'
 import { useDesktopDock } from '@/features/play/surface/useDesktopDock'
@@ -50,7 +50,6 @@ import CombatActionsTool from '@/components/play/CombatActionsTool.vue'
 import SequentialActionComposer from './SequentialActionComposer.vue'
 import MultiplayerPanel from '@/components/play/MultiplayerPanel.vue'
 import MapWorkspace from '@/components/play/MapWorkspace.vue'
-import SceneGalleryModal from '@/components/play/SceneGalleryModal.vue'
 import CurrentRoundImageModal from '@/components/play/CurrentRoundImageModal.vue'
 import { generateCurrentRoundImage } from '@/api/generatedImages'
 import PortraitPicker from '@/components/admin/PortraitPicker.vue'
@@ -66,6 +65,9 @@ import AdventurePanel from '@/components/play/AdventurePanel.vue'
 import RulesetCharacterCenterHost from '@/features/rulesets/RulesetCharacterCenterHost.vue'
 import RulesetPanels from '@/features/play/RulesetPanels.vue'
 import RulesetPlayHost from '@/features/rulesets/RulesetPlayHost.vue'
+import Board from '@/features/tactical-scene/Board.vue'
+import CombatLiveBar from '@/components/play/CombatLiveBar.vue'
+import { useBoardProjection } from '@/features/tactical-scene/useBoardProjection'
 import { resolveRulesetPlayExtension } from '@/features/rulesets/registry'
 import { ruleSceneUrl } from '@/composables/useBackgroundImages'
 import { fileToBase64, resolveGameSceneImageUrl, revokeSceneImageUrl, sceneImageStyle } from '@/api/sceneImages'
@@ -92,7 +94,7 @@ const { locale, setLocale, t } = useLocale()
 const help = ref(false), ruleMeta = ref<RuleMeta>({}), preview = ref(false), delegate = ref(false), cards = ref<CharacterCard[]>([]), showCards = ref(false), health = ref<HealthResponse>({ events: [] })
 const showKpQuestion = ref(false)
 const checkModeTool = ref<{ open: () => void } | null>(null)
-const gmToolbar = ref<{ openSection: (section: 'todo' | 'party' | 'scene' | 'rules' | 'settings') => void } | null>(null)
+const gmToolbar = ref<{ openSection: (section: 'advance' | 'party' | 'settings') => void } | null>(null)
 const checkModeStatus = ref({ pendingCount: 0, error: '' })
 const aiAttentionCount = ref(0)
 const actionRecoveryStatus = ref({ count: 0, message: '' })
@@ -100,7 +102,6 @@ const actionComposer = ref<{ focusRecovery: () => void } | null>(null)
 const recoveryRefreshToken = ref('')
 const resourceRecoveryPanel = ref<{ open: () => void } | null>(null)
 const gmToggle = ref<HTMLButtonElement | null>(null)
-const utilityMenu = ref<InstanceType<typeof PlayUtilityMenu> | null>(null)
 const unresolvedHealthCount = computed(() => (health.value.events || []).filter(event => !event.resolved && !event.ignored).length)
 const gmPendingCount = computed(() => (
   checkModeStatus.value.pendingCount
@@ -111,30 +112,25 @@ const gmPendingCount = computed(() => (
   + actionRecoveryStatus.value.count
 ))
 const workspaceCopy = computed(() => workbenchCopy(locale.value))
+const scenesCopy = computed(() => scenePanelCopy(locale.value))
 const worldCandidates = ref<WorldCandidate[]>([]), showWorldSwitch = ref(false)
 const showGameSettings = ref(false), showRoomPassword = ref(false)
 // 邀请/接管二维码弹窗：title 非空即展示，关闭时置空。链接由弹窗自己按选中的
 // 可达地址算（见 InviteQrModal），这里只交代给谁开、开哪一局。
 const inviteTitle = ref(''), inviteHint = ref(''), inviteSeatToken = ref('')
 const rewardPolicyMode = ref(''), rewardPolicyCap = ref(''), rewardPolicyTouched = ref(false)
-const sidebarOpen = ref(false)
 const characterDocked = useDesktopDock()
-const mobilePanel = ref<'sidebar' | 'controls' | 'party' | ''>('')
+// 移动端只有一个抽屉槽：角色 / 队伍 / GM 互斥；桌面停靠列与折叠旗标与此状态无关。
+const mobileDrawer = ref<'' | 'character' | 'party' | 'gm'>('')
 const railCollapsed = ref(true)
-// Desktop keeps the character and party rails in the three-column layout, but
-// both rails still need an explicit collapse affordance.  Mobile uses the
-// drawer state instead, so these flags only affect the docked presentation.
 const characterSidebarCollapsed = ref(false)
 const partyRailCollapsed = ref(false)
-// On every docked layout the GM entry belongs above the party rail.  Keeping
-// this tied to the reactive dock breakpoint also avoids a stale placement
-// when the browser is resized across desktop widths.
-const partyRailInline = computed(() => characterDocked.value)
-const gmToolsOpen = computed(() => characterDocked.value ? !railCollapsed.value : mobilePanel.value === 'controls')
+const sidebarOpen = computed(() => !characterDocked.value && mobileDrawer.value === 'character')
+const gmToolsOpen = computed(() => characterDocked.value ? !railCollapsed.value : mobileDrawer.value === 'gm')
 const gmDrawer = ref<HTMLElement | null>(null)
 const { trapTab: trapDrawerTab } = usePlayDrawerFocus(gmToolsOpen, gmDrawer)
 const showMap = ref(false)
-const showSceneGallery = ref(false)
+const showScenePanel = ref(false)
 const showCurrentRoundImage = ref(false)
 const currentRoundImageBusy = ref(false)
 const economyCard = ref<InstanceType<typeof EconomyProposalCard> | null>(null)
@@ -163,30 +159,38 @@ const composerSelfCheckout = ref(false)
 const composerRecipientUid = ref('')
 const paymentBusy = ref(false)
 function openSidebar() {
-  sidebarOpen.value = true
   characterSidebarCollapsed.value = false
-  mobilePanel.value = ''
-  // The mobile GM rail uses its own expanded flag in addition to the drawer
-  // selector.  Close it before opening character status so two fixed panels
-  // cannot remain stacked over the story.
-  if (!characterDocked.value) railCollapsed.value = true
+  if (characterDocked.value) return
+  mobileDrawer.value = 'character'
+  railCollapsed.value = true
 }
-function closeSidebar() { sidebarOpen.value = false }
+function closeSidebar() {
+  if (!characterDocked.value && mobileDrawer.value === 'character') mobileDrawer.value = ''
+}
 function toggleCharacterSidebar() {
   if (!characterDocked.value) {
-    closeSidebar()
+    if (mobileDrawer.value === 'character') mobileDrawer.value = ''
+    else openSidebar()
     return
   }
   characterSidebarCollapsed.value = !characterSidebarCollapsed.value
 }
 function togglePartyRail() { partyRailCollapsed.value = !partyRailCollapsed.value }
 function closeControls() {
-  mobilePanel.value = ''
+  mobileDrawer.value = ''
   railCollapsed.value = true
   void nextTick(() => {
-    if (gmToggle.value) gmToggle.value.focus()
-    else utilityMenu.value?.focusTrigger()
+    gmToggle.value?.focus()
   })
+}
+function toggleCharacterEntry() {
+  if (characterDocked.value) toggleCharacterSidebar()
+  else if (mobileDrawer.value === 'character') mobileDrawer.value = ''
+  else openSidebar()
+}
+function togglePartyEntry() {
+  if (characterDocked.value) togglePartyRail()
+  else toggleMobileDrawer('party')
 }
 
 function focusActionRecovery() {
@@ -206,46 +210,54 @@ function toggleRail() { railCollapsed.value = !railCollapsed.value }
 // KeepAlive retains the story and drafts; temporary drawers belong to this visit.
 onDeactivated(() => {
   railCollapsed.value = true
-  mobilePanel.value = ''
-  sidebarOpen.value = false
+  mobileDrawer.value = ''
 })
 function toggleRailPanel() {
-  // On phones the drawer is shown by both `mobilePanel` and the expanded
-  // rail state.  Clear both pieces of state when the close affordance is
-  // pressed; leaving railCollapsed=false would keep the `:not(.collapsed)`
-  // drawer visible after mobilePanel is cleared.
-  if (mobilePanel.value === 'controls') {
-    mobilePanel.value = ''
-    if (!characterDocked.value) railCollapsed.value = true
-    return
-  }
-  if (!characterDocked.value) { openMobilePanel('controls'); return }
+  if (!characterDocked.value) { toggleMobileDrawer('gm'); return }
   toggleRail()
 }
-function openMobilePanel(panel: 'sidebar' | 'controls' | 'party') {
-  if (panel === 'sidebar') { openSidebar(); return }
-  sidebarOpen.value = false
-  if (panel !== 'controls' && !characterDocked.value) railCollapsed.value = true
-  if (panel === 'controls' && railCollapsed.value) toggleRail()
-  mobilePanel.value = panel
+function openMobileDrawer(drawer: 'character' | 'party' | 'gm') {
+  if (drawer === 'character') { openSidebar(); return }
+  mobileDrawer.value = drawer
+  railCollapsed.value = drawer !== 'gm'
 }
-function toggleMobilePanel(panel: 'sidebar' | 'controls' | 'party') {
-  if (panel === 'sidebar') {
-    if (sidebarOpen.value) closeSidebar()
-    else openSidebar()
+function toggleMobileDrawer(drawer: 'character' | 'party' | 'gm') {
+  if (mobileDrawer.value === drawer) {
+    mobileDrawer.value = ''
+    if (drawer === 'gm') railCollapsed.value = true
     return
   }
-  if (mobilePanel.value === panel) {
-    mobilePanel.value = ''
-    if (panel === 'controls' && !characterDocked.value) railCollapsed.value = true
-    return
-  }
-  openMobilePanel(panel)
+  openMobileDrawer(drawer)
 }
 function openMap() {
-  mobilePanel.value = ''
+  mobileDrawer.value = ''
   showMap.value = true
 }
+function openScenePanel() {
+  mobileDrawer.value = ''
+  showScenePanel.value = true
+}
+const boardSceneId = ref('')
+const boardTokenId = ref<string | null>(null)
+const board = useBoardProjection(game.currentGame, boardSceneId)
+const boardActive = computed(() => Boolean(boardSceneId.value))
+const tacticalManageHref = computed(() => router.resolve({
+  path: '/tactical-scene',
+  query: game.currentGame.value ? { game: game.currentGame.value } : undefined,
+}).href)
+function openBoardScene(sceneId: string) {
+  showScenePanel.value = false
+  boardTokenId.value = null
+  boardSceneId.value = sceneId
+}
+function closeBoard() {
+  boardSceneId.value = ''
+  boardTokenId.value = null
+}
+watch(() => game.currentGame.value, () => {
+  boardSceneId.value = ''
+  boardTokenId.value = null
+})
 function refreshMapAfterBackground() {
   void game.refresh(true)
 }
@@ -309,8 +321,9 @@ const canAskKp = computed(() => Boolean(
 ))
 const rulesetRefreshKey = ref(0)
 const adventureRefreshKey = ref(0)
+// 冒险进度随回合推进与规则状态变化更新；逐条日志刷新会让面板每次事件都重取。
 watch(
-  () => [game.detail.value?.round_number, game.log.value] as const,
+  () => [game.detail.value?.round_number, game.rulesetStateSignal.value] as const,
   () => { adventureRefreshKey.value += 1 },
 )
 async function refreshRulesetPanels(): Promise<void> {
@@ -438,7 +451,6 @@ const progressLabel = computed(() => {
   const total = detail.multiplayer?.active_count ?? detail.multiplayer?.player_count ?? 0
   return t('actedProgress', { ready, total })
 })
-const gameCode = computed(() => game.currentGame.value ? game.currentGame.value.slice(0, 8) : '')
 const tokenBudgetHint = computed(() => {
   if (!game.isGm.value) return ''
   const bump = game.detail.value?.token_budget_bump
@@ -514,7 +526,7 @@ async function onCharacterCenterRestPending() {
 function openCharacterRest() {
   characterCenterFocus.value = 'rest'
   showCharacterCenter.value = true
-  if (!characterDocked.value) mobilePanel.value = ''
+  if (!characterDocked.value) mobileDrawer.value = ''
 }
 
 function openRestNotice(kind: RestActivity['kind']) {
@@ -1022,7 +1034,11 @@ const actionableEconomyProposals = computed(() => economyProposalList.value.filt
 )))
 const pendingEconomyCount = computed(() => actionableEconomyProposals.value.length)
 
-watch(actionableEconomyProposals, (list) => {
+const economySignature = computed(() => economyProposalList.value.map(proposal => (
+  `${proposal.id || proposal.payment_id}:${proposal.status}:${proposal.kind}:${proposal.amount}`
+)).join('|'))
+watch(economySignature, () => {
+  const list = actionableEconomyProposals.value
   const activeIds = new Set(list.map(item => String(item.id || item.payment_id || '')).filter(Boolean))
   const currentId = String(pendingPay.value?.id || pendingPay.value?.payment_id || '')
   if (currentId && !activeIds.has(currentId)) pendingPay.value = null
@@ -1037,7 +1053,7 @@ watch(actionableEconomyProposals, (list) => {
   )
   const mineId = String(mine?.id || mine?.payment_id || '')
   if (mine && (!pendingPay.value || currentId !== mineId)) pendingPay.value = mine
-}, { immediate: true, deep: true })
+}, { immediate: true })
 
 function economyPlayerName(uid?: string): string {
   if (!uid) return '—'
@@ -1253,11 +1269,11 @@ watch(
     workbenchOpenedForGame.value = targetGame
     railCollapsed.value = false
     const mobileWorkbench = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 800px)').matches
-    if (mobileWorkbench) mobilePanel.value = 'controls'
+    if (mobileWorkbench) mobileDrawer.value = 'gm'
     await nextTick()
     if (String(game.currentGame.value || '') !== targetGame || route.query.workbench !== '1') return
-    gmToolbar.value?.openSection('todo')
-    if (mobileWorkbench) mobilePanel.value = 'controls'
+    gmToolbar.value?.openSection('advance')
+    if (mobileWorkbench) mobileDrawer.value = 'gm'
   },
   { immediate: true },
 )
@@ -1268,7 +1284,11 @@ watch(() => game.rulesetStateSignal.value, () => {
   if (hasAuthoritativeCombat.value) rulesetRefreshKey.value += 1
 })
 watch(
-  [() => game.currentGame.value, () => JSON.stringify(game.detail.value?.scene_image || {})],
+  [() => game.currentGame.value, () => {
+    const image = game.detail.value?.scene_image
+    if (!image) return ''
+    return `${image.kind}:${image.asset_id || image.id || image.path || ''}`
+  }],
   () => { refreshPlaySceneImage() },
   { immediate: true },
 )
@@ -1294,7 +1314,7 @@ function onPlayKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     closeSidebar()
     if (gmToolsOpen.value) closeControls()
-    else if (mobilePanel.value) mobilePanel.value = ''
+    else if (mobileDrawer.value) mobileDrawer.value = ''
   }
 }
 </script>
@@ -1314,18 +1334,8 @@ function onPlayKeydown(event: KeyboardEvent) {
           <h1>{{ game.detail.value?.world_name || 'DiceFrame' }}</h1>
         </div>
       </div>
-      <div class="play-hud-stats" :aria-label="t('gameStatus')">
-        <span class="hud-stat"><strong>{{ stateLabel }}</strong><small>{{ t('status') }}</small></span>
-        <span class="hud-stat"><strong>{{ progressLabel }}</strong><small>{{ t('progress') }}</small></span>
-        <span v-if="gameCode" class="hud-stat"><strong>{{ gameCode }}</strong><small>{{ t('save') }}</small></span>
-      </div>
       <div class="toolbar play-toolbar">
         <span v-if="game.loading.value" class="busy">{{ t('updating') }}</span>
-        <button
-          v-if="pendingEconomyCount && !pendingPay"
-          class="play-economy-pending"
-          @click="reopenPendingEconomy"
-        >{{ t('economyPendingAction', { count: pendingEconomyCount }) }}</button>
         <button
           v-if="game.isGm.value && !game.players.value.length"
           class="play-economy-pending"
@@ -1337,20 +1347,20 @@ function onPlayKeydown(event: KeyboardEvent) {
             <option v-for="code in UI_LOCALES" :key="code" :value="code">{{ uiLocaleLabel(code) }}</option>
           </select>
         </label>
-        <button class="play-secondary-action" @click="openSidebar">{{ t('characters') }}</button>
-        <button v-if="(!characterDocked || !partyRailInline) && game.isGm.value" ref="gmToggle" class="play-gm-toggle" data-testid="play-gm-toggle" :aria-expanded="gmToolsOpen" @click="toggleRailPanel">
+        <button class="play-nav-action" data-testid="play-character-toggle" @click="toggleCharacterEntry">{{ t('characters') }}</button>
+        <button class="play-nav-action" data-testid="play-scene-toggle" @click="openScenePanel">{{ scenesCopy.title }}</button>
+        <button class="play-nav-action" data-testid="play-party-toggle" @click="togglePartyEntry">{{ workspaceCopy.party }}</button>
+        <button
+          v-if="game.isGm.value"
+          ref="gmToggle"
+          class="play-nav-action play-gm-toggle"
+          data-testid="play-gm-toggle"
+          :aria-expanded="gmToolsOpen"
+          @click="toggleRailPanel"
+        >
           {{ workspaceCopy.title }}<span v-if="gmPendingCount" class="gm-task-count">{{ gmPendingCount }}</span>
         </button>
-        <button class="play-secondary-action play-map-action" @click="openMap">{{ t('mapTitle') }}</button>
-        <PlayUtilityMenu ref="utilityMenu" :key="game.currentGame.value" :label="gameToolsLabel(locale)">
-          <button v-if="!characterDocked" @click="openSidebar">{{ t('characters') }}</button>
-          <button v-if="!characterDocked" @click="openMap">{{ t('mapTitle') }}</button>
-          <button v-if="!characterDocked" @click="toggleMobilePanel('party')">{{ workspaceCopy.party }}</button>
-          <button class="play-secondary-action play-character-cards-action" @click="openCards">{{ t('sharedCharacterLibrary') }}</button>
-          <button class="play-secondary-action" @click="showSceneGallery = true">{{ t('sceneGallery') }}</button>
-          <button class="play-secondary-action" @click="help = true">{{ t('help') }}</button>
-          <button class="play-secondary-action play-refresh" @click="game.refresh()">{{ t('refresh') }}</button>
-        </PlayUtilityMenu>
+        <button class="play-nav-action play-help-action" data-testid="play-help-toggle" :title="t('help')" :aria-label="t('help')" @click="help = true">?</button>
         <ThemeToggle v-if="isPlayer" />
       </div>
     </header>
@@ -1358,6 +1368,7 @@ function onPlayKeydown(event: KeyboardEvent) {
     <div v-if="game.error.value" class="error-banner" :role="game.accessClosed.value ? 'alert' : undefined">
       {{ game.error.value }}
       <button v-if="game.accessClosed.value" class="play-secondary-action" @click="game.retryAccess()">{{ t('retry') }}</button>
+      <button v-else class="play-secondary-action" data-testid="play-error-refresh" @click="game.refresh()">{{ t('refresh') }}</button>
     </div>
     <div v-else-if="!game.detail.value" class="play-loading">
       <span class="spinner"></span>
@@ -1373,6 +1384,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         'rail-collapsed': railCollapsed,
         'character-sidebar-collapsed': characterSidebarCollapsed,
         'party-rail-collapsed': partyRailCollapsed,
+        'gm-tools-open': characterDocked && gmToolsOpen,
       }"
     >
       <aside class="play-sidebar-drawer" data-testid="play-character-dock" :class="{ open: sidebarOpen, docked: characterDocked }" :aria-hidden="!characterDocked && !sidebarOpen" :inert="!characterDocked && !sidebarOpen || undefined">
@@ -1388,7 +1400,7 @@ function onPlayKeydown(event: KeyboardEvent) {
           :portrait-editable="canEditOwnPortrait"
           :show-advanced-center="hasRulesAwareCharacters"
           @lore-click="onLoreClick"
-          @open-map="openMap"
+          @open-map="openScenePanel"
           @toggle-sidebar="toggleCharacterSidebar"
           @portrait-click="openPortraitEditor"
           @allocate-level-up="allocateLevelUp"
@@ -1502,12 +1514,12 @@ function onPlayKeydown(event: KeyboardEvent) {
         @close="activeRulesetTool = ''"
         @refresh="refreshRulesetPanels"
         @navigate="navigateRulesetTool"
-        @open-map="openMap"
+        @open-map="openScenePanel"
       />
 
       <section class="play-main" data-testid="play-chat">
         <CharacterQuickStatus :player="game.player.value" :rule-meta="ruleMeta" @open="openSidebar" />
-        <PlayStageHeader compact-on-mobile table-layout :title="sceneTitle" :subtitle="`${tableMode} · ${stateLabel}`"
+        <PlayStageHeader v-show="!boardActive" compact-on-mobile table-layout :title="sceneTitle" :subtitle="`${tableMode} · ${stateLabel}`"
           :markers="[t('roundLabel', { round: game.detail.value.round_number || 0 }), progressLabel]">
           <template #trailing>
             <CheckModePanel ref="checkModeTool" :game-key="game.currentGame.value" :run-id="game.detail.value.run_id || ''"
@@ -1522,7 +1534,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         </PlayStageHeader>
 
         <DirectorProposalCard
-          v-if="directorProposal"
+          v-if="directorProposal && !boardActive"
           :proposal="directorProposal"
           :is-gm="game.isGm.value"
           @open-campaign="openRulesetTool('campaign')"
@@ -1532,11 +1544,39 @@ function onPlayKeydown(event: KeyboardEvent) {
         <!-- 规则运行时自带的声明式面板：插件无法携带 Vue 组件，命刻/机会/冲突
              步骤这类专属信息只能以节点形式下发，由统一渲染器呈现。 -->
         <RulesetPanels
+          v-show="!boardActive"
           :game-key="game.currentGame.value"
           :panels="rulesetGameplay?.panels"
           @refresh="refreshRulesetPanels"
         />
 
+        <div class="play-stage-body" :class="{ 'board-mode': boardActive }">
+          <div v-if="boardActive" class="play-board-area" data-testid="play-board-stage">
+            <div class="play-board-head">
+              <button type="button" data-testid="play-board-back" @click="closeBoard">{{ scenesCopy.backToStory }}</button>
+              <a :href="tacticalManageHref" @click.prevent="router.push({ path: '/tactical-scene', query: { game: game.currentGame.value } })">{{ scenesCopy.manage }}</a>
+              <span v-if="board.loading.value" class="muted">{{ scenesCopy.loading }}</span>
+            </div>
+            <CombatLiveBar
+              v-if="rulesetCombatActive && rulesetGameplay"
+              :gameplay="rulesetGameplay"
+              :actor-id="actorId"
+              embedded
+              @open-combat="openRulesetTool('combat')"
+            />
+            <p v-if="board.error.value" class="table-notice notice" role="alert">
+              {{ board.error.value }}
+              <button type="button" @click="board.retry()">{{ scenesCopy.retry }}</button>
+            </p>
+            <Board
+              v-if="board.scene.value"
+              :scene="board.scene.value"
+              :game-key="game.currentGame.value"
+              :selected-token-id="boardTokenId"
+              @select-token="boardTokenId = $event"
+            />
+          </div>
+          <div class="play-story-column">
         <GameTimeline
           :log="game.log.value"
           :live="game.detail.value.multiplayer?.submitted_actions || []"
@@ -1586,8 +1626,10 @@ function onPlayKeydown(event: KeyboardEvent) {
 
         <RunFinalePanel v-if="runReadOnly"
           :game-key="game.currentGame.value" :revision="`${game.detail.value.run_lifecycle?.status}:${game.detail.value.run_lifecycle?.id}:${game.detail.value.run_lifecycle?.revision || 0}`" :lifecycle-status="game.detail.value.run_lifecycle?.status" :is-gm="false" />
+          </div>
+        </div>
         <CombatMessageComposer
-          v-else-if="rulesetCombatActive && rulesetGameplay"
+          v-if="!runReadOnly && rulesetCombatActive && rulesetGameplay"
           :game-key="game.currentGame.value"
           :gameplay="rulesetGameplay"
           @refresh="refreshRulesetPanels"
@@ -1650,7 +1692,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         </CombatMessageComposer>
 
         <ActionComposer
-          v-else
+          v-else-if="!runReadOnly"
           ref="actionComposer"
           :game-key="game.currentGame.value"
           :user-id="actorId"
@@ -1720,11 +1762,11 @@ function onPlayKeydown(event: KeyboardEvent) {
       </section>
 
       <PartyRail
-        v-show="characterDocked || mobilePanel === 'party'"
+        v-show="characterDocked || mobileDrawer === 'party'"
         class="play-party-dock"
-        :aria-hidden="!characterDocked && mobilePanel !== 'party'"
-        :inert="(!characterDocked && mobilePanel !== 'party') || undefined"
-        :class="{ 'party-rail--collapsed': characterDocked && partyRailCollapsed, 'gm-tools-open': characterDocked && gmToolsOpen, 'mobile-open': mobilePanel === 'party' }"
+        :aria-hidden="!characterDocked && mobileDrawer !== 'party'"
+        :inert="(!characterDocked && mobileDrawer !== 'party') || undefined"
+        :class="{ 'party-rail--collapsed': characterDocked && partyRailCollapsed, 'gm-tools-open': characterDocked && gmToolsOpen, 'mobile-open': mobileDrawer === 'party' }"
         :detail="game.detail.value"
         :players="game.players.value"
         :rule-meta="ruleMeta"
@@ -1737,25 +1779,12 @@ function onPlayKeydown(event: KeyboardEvent) {
       >
         <template #toolbar>
           <button
-            v-if="partyRailInline && game.isGm.value"
-            ref="gmToggle"
-            class="play-gm-toggle party-rail__gm-toggle"
-            data-testid="play-gm-toggle"
-            :aria-expanded="gmToolsOpen"
-            type="button"
-            @click="toggleRailPanel"
-          >
-            <NIcon :component="TerminalOutline" size="15" />
-            <span class="party-rail__gm-label">{{ workspaceCopy.title }}</span>
-            <span v-if="gmPendingCount" class="gm-task-count">{{ gmPendingCount }}</span>
-          </button>
-          <button
             class="party-rail__toggle"
             type="button"
             :aria-expanded="characterDocked ? !partyRailCollapsed : true"
             :title="!characterDocked ? t('close') : partyRailCollapsed ? t('expandSidebar') : t('collapseSidebar')"
             :aria-label="!characterDocked ? t('close') : partyRailCollapsed ? t('expandSidebar') : t('collapseSidebar')"
-            @click="characterDocked ? togglePartyRail() : mobilePanel = ''"
+            @click="characterDocked ? togglePartyRail() : mobileDrawer = ''"
           >
             <NIcon :component="characterDocked && partyRailCollapsed ? ChevronBack : ChevronForward" size="16" />
           </button>
@@ -1773,6 +1802,7 @@ function onPlayKeydown(event: KeyboardEvent) {
           </div>
         </template>
         <template #actions>
+          <button class="party-rail__library" data-testid="play-character-library" type="button" @click="openCards">{{ t('sharedCharacterLibrary') }}</button>
           <PartyActions
             :game-key="game.currentGame.value" :detail="game.detail.value" :players="game.players.value" :player="game.player.value"
             :actor-id="actorId" :is-gm="game.isGm.value" :preview="preview" :delegate="delegate"
@@ -1794,9 +1824,9 @@ function onPlayKeydown(event: KeyboardEvent) {
         :aria-hidden="!gmToolsOpen"
         :inert="!gmToolsOpen || undefined"
         tabindex="-1"
-        :class="{ collapsed: railCollapsed, 'mobile-open': mobilePanel === 'controls' }"
+        :class="{ collapsed: railCollapsed, 'mobile-open': mobileDrawer === 'gm' }"
       >
-        <button class="rail-toggle" @click="toggleRailPanel" :title="mobilePanel === 'controls' ? t('close') : railCollapsed ? t('expandGmControls') : t('collapseGmControls')">
+        <button class="rail-toggle" @click="toggleRailPanel" :title="mobileDrawer === 'gm' ? t('close') : railCollapsed ? t('expandGmControls') : t('collapseGmControls')">
           <NIcon :component="railCollapsed ? ChevronBack : ChevronForward" size="16" />
         </button>
 
@@ -1809,7 +1839,6 @@ function onPlayKeydown(event: KeyboardEvent) {
           :recap-busy="storyRecapBusy"
           :manual-image-enabled="Boolean(settings.config.imagegen_manual_scene)"
           :manual-image-busy="currentRoundImageBusy"
-          :pending-count="gmPendingCount"
           :needs-attention="Boolean(checkModeStatus.error) || roundJudgmentStuck"
           :game-key="game.currentGame.value"
           :log="game.log.value"
@@ -1831,7 +1860,6 @@ function onPlayKeydown(event: KeyboardEvent) {
           @export="exportSave"
           @reset="lifecycle('reset')"
           @restart="lifecycle('restart')"
-          @cards="openCards"
           @world-switch="openWorldSwitch"
           @lorebooks="showGameLorebooks = true"
           @game-settings="openGameSettings"
@@ -1841,7 +1869,7 @@ function onPlayKeydown(event: KeyboardEvent) {
           @generate-current-round="showCurrentRoundImage = true"
           @refresh="game.refresh"
         >
-          <template #todo>
+          <template #advance>
             <button v-if="aiAttentionCount" type="button" class="gm-task-link" data-testid="gm-open-ai-attention" @click="gmToolbar?.openSection('party')">
               {{ workspaceCopy.aiRecovery }}<strong>{{ aiAttentionCount }}</strong>
             </button>
@@ -1862,7 +1890,7 @@ function onPlayKeydown(event: KeyboardEvent) {
             <button v-if="pendingPay" type="button" class="gm-task-link" @click="reopenPendingEconomy">
               {{ workspaceCopy.economy }}<strong>1</strong>
             </button>
-            <button v-if="unresolvedHealthCount" type="button" class="gm-task-link" @click="gmToolbar?.openSection('rules')">
+            <button v-if="unresolvedHealthCount" type="button" class="gm-task-link" @click="gmToolbar?.openSection('settings')">
               {{ workspaceCopy.health }}<strong>{{ unresolvedHealthCount }}</strong>
             </button>
             <p v-if="!gmPendingCount && !checkModeStatus.error && !roundJudgmentStuck" class="muted gm-task-notice">{{ workspaceCopy.quiet }}</p>
@@ -1880,7 +1908,7 @@ function onPlayKeydown(event: KeyboardEvent) {
               <p class="muted">{{ t(continueAsFailure ? 'gmContinueAsFailureHint' : 'gmForceAdvanceHint') }}</p>
             </section>
           </template>
-          <template #party>
+          <template #party="{ active }">
             <MultiplayerPanel
               v-if="game.detail.value.solo_mode === false"
               :players="game.players.value"
@@ -1890,7 +1918,9 @@ function onPlayKeydown(event: KeyboardEvent) {
               @open-character-center="openCharacterRest"
             />
 
+            <!-- 关闭工作区时仍需收集 AI 席位注意力（顶栏角标）；打开后只在队伍 tab 轮询。 -->
             <AISeatsPanel
+              v-if="!gmToolsOpen || active"
               :game-key="game.currentGame.value" :run-id="String(game.detail.value.run_id || '')"
               :round="game.detail.value.round_number"
               @attention="aiAttentionCount = $event"
@@ -1898,7 +1928,7 @@ function onPlayKeydown(event: KeyboardEvent) {
               @changed="game.refresh(true)" @set-control="setControl"
             />
           </template>
-          <template #rules>
+          <template #settings>
             <HealthPanel v-if="game.isGm.value" :health="health" :detail="game.detail.value" :is-gm="game.isGm.value" @resolve="resolveHealth" />
           </template>
         </GmToolbar>
@@ -1928,22 +1958,13 @@ function onPlayKeydown(event: KeyboardEvent) {
       </section>
 
       </aside>
-      <button
-        v-if="!characterDocked && !sidebarOpen && !mobilePanel"
-        type="button"
-        class="mobile-drawer-trigger mobile-drawer-trigger-left"
-        data-testid="play-character-toggle"
-        :aria-label="t('mobileStatusLabel')"
-        :title="t('mobileStatusLabel')"
-        @click="openSidebar"
-      ><NIcon :component="StatsChartOutline" /></button>
       <div
-        v-if="!characterDocked && mobilePanel === 'controls'"
+        v-if="!characterDocked && mobileDrawer === 'gm'"
         class="play-drawer-backdrop"
         aria-hidden="true"
       />
       <button
-        v-else-if="!characterDocked && (mobilePanel || sidebarOpen)"
+        v-else-if="!characterDocked && mobileDrawer"
         class="play-drawer-backdrop"
         :aria-label="t('close')"
         @click="closeSidebar(); closeControls()"
@@ -1967,13 +1988,18 @@ function onPlayKeydown(event: KeyboardEvent) {
       :current-scene="game.detail.value?.scene"
       @close="showMap = false"
     />
-    <SceneGalleryModal
-      v-if="showSceneGallery"
-      open
+    <ScenePanel
+      v-if="showScenePanel"
       :game-key="game.currentGame.value || ''"
+      :map="game.map.value"
+      :current-scene="game.detail.value?.scene"
       :is-gm="game.isGm.value"
-      @close="showSceneGallery = false"
+      @close="showScenePanel = false"
+      @open-map="showScenePanel = false; openMap()"
+      @open-background="showScenePanel = false; openMapBackgroundEditor()"
+      @open-board="openBoardScene"
       @background-saved="refreshMapAfterBackground"
+      @lore-click="onLoreClick"
     />
     <CurrentRoundImageModal
       v-if="game.currentGame.value && game.detail.value"
@@ -1992,38 +2018,32 @@ function onPlayKeydown(event: KeyboardEvent) {
       @close="help = false"
     />
 
-    <div v-if="showCards" class="modal" @click.self="showCards = false">
-      <section class="dialog">
-        <header><h2>{{ t('sharedCharacterLibrary') }}</h2><button @click="showCards = false">×</button></header>
-        <p v-if="adoptLocked" class="muted adopt-locked-hint">{{ t('adoptRequiresGmHint') }}</p>
-        <p v-else>{{ t('replaceCharacterHint') }}</p>
-        <button v-for="c in cards" :key="c.character_name" class="card-choice" :disabled="adoptLocked" @click="selectCard(c)">
-          <strong>{{ c.character_name }}</strong><span>{{ characterCardRuleName(c, t('unboundRule')) }} · {{ c.race }} · {{ c.class }}</span>
-        </button>
-        <p v-if="!cards.length" class="muted">{{ t('emptyCharacterLibrary') }}</p>
-      </section>
-    </div>
+    <Modal v-if="showCards" :title="t('sharedCharacterLibrary')" @close="showCards = false">
+      <p v-if="adoptLocked" class="muted adopt-locked-hint">{{ t('adoptRequiresGmHint') }}</p>
+      <p v-else>{{ t('replaceCharacterHint') }}</p>
+      <button v-for="c in cards" :key="c.character_name" class="card-choice" :disabled="adoptLocked" @click="selectCard(c)">
+        <strong>{{ c.character_name }}</strong><span>{{ characterCardRuleName(c, t('unboundRule')) }} · {{ c.race }} · {{ c.class }}</span>
+      </button>
+      <p v-if="!cards.length" class="muted">{{ t('emptyCharacterLibrary') }}</p>
+    </Modal>
 
-    <div v-if="showWorldSwitch" class="modal" @click.self="showWorldSwitch = false">
-      <section class="dialog world-switch-dialog">
-        <header><h2>{{ t('switchWorldTitle') }}</h2><button @click="showWorldSwitch = false">×</button></header>
-        <p>{{ t('currentWorldBinding', { id: game.detail.value?.world_id || t('notBound') }) }}</p>
-        <div class="world-switch-list">
-          <button
-            v-for="w in worldCandidates"
-            :key="w.id"
-            class="world-choice"
-            :class="{ active: w.id === game.detail.value?.world_id }"
-            @click="switchWorld(w.id)"
-          >
-            <strong>{{ w.name }}</strong>
-            <span>{{ w.source }}<template v-if="w.default_rule"> · {{ w.default_rule }}</template><template v-if="w.entry_count !== undefined"> · {{ t('entriesCount', { count: w.entry_count }) }}</template></span>
-            <small>{{ w.description || w.id }}</small>
-          </button>
-          <p v-if="!worldCandidates.length" class="muted">{{ t('noWorldCandidates') }}</p>
-        </div>
-      </section>
-    </div>
+    <Modal v-if="showWorldSwitch" :title="t('switchWorldTitle')" dialog-class="world-switch-dialog" @close="showWorldSwitch = false">
+      <p>{{ t('currentWorldBinding', { id: game.detail.value?.world_id || t('notBound') }) }}</p>
+      <div class="world-switch-list">
+        <button
+          v-for="w in worldCandidates"
+          :key="w.id"
+          class="world-choice"
+          :class="{ active: w.id === game.detail.value?.world_id }"
+          @click="switchWorld(w.id)"
+        >
+          <strong>{{ w.name }}</strong>
+          <span>{{ w.source }}<template v-if="w.default_rule"> · {{ w.default_rule }}</template><template v-if="w.entry_count !== undefined"> · {{ t('entriesCount', { count: w.entry_count }) }}</template></span>
+          <small>{{ w.description || w.id }}</small>
+        </button>
+        <p v-if="!worldCandidates.length" class="muted">{{ t('noWorldCandidates') }}</p>
+      </div>
+    </Modal>
 
     <InviteQrModal
       v-if="inviteTitle"

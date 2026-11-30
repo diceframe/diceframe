@@ -40,15 +40,10 @@ for (const width of [320, 390, 740]) test(`phone play at ${width}px uses one nav
     expect(button.overflow).toBeLessThanOrEqual(1)
   }
   expect(await page.locator('.quick-actions').evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
-  await expect(page.locator('.mobile-drawer-trigger:visible')).toHaveCount(1)
+  await expect(page.locator('.mobile-drawer-trigger:visible')).toHaveCount(0)
   const characterEntry = page.getByTestId('play-character-toggle')
   await expect(characterEntry).toBeVisible()
-  expect((await characterEntry.boundingBox())!.x).toBe(0)
-  await page.getByTestId('play-tools-toggle').click()
-  const tools = page.getByTestId('play-tools-panel')
-  await expect(tools.getByRole('button', { name: '角色', exact: true })).toBeVisible()
-  await expect(tools.getByRole('button', { name: '场景地图', exact: true })).toBeVisible()
-  await tools.getByRole('button', { name: '队伍', exact: true }).click()
+  await page.getByTestId('play-party-toggle').click()
   await expect(page.getByTestId('play-party-rail')).toBeVisible()
   await expect(page.getByTestId('play-invite-player')).toBeVisible()
   await page.locator('.play-drawer-backdrop').click({ position: { x: 8, y: 100 } })
@@ -57,12 +52,14 @@ for (const width of [320, 390, 740]) test(`phone play at ${width}px uses one nav
   await expect(drawer).toBeVisible()
   await expect.poll(() => drawer.evaluate(element => Math.round(element.getBoundingClientRect().x))).toBe(0)
   await page.screenshot({ path: info.outputPath('character-drawer-phone.png') })
-  const style = await drawer.locator('.game-sidebar').evaluate(element => ({
-    image: getComputedStyle(element).backgroundImage,
-    filter: getComputedStyle(element).backdropFilter,
+  const style = await drawer.evaluate(element => ({
     top: element.getBoundingClientRect().top,
   }))
-  expect(style.image).not.toContain('url(')
-  expect(style.filter).toContain('blur')
+  const sidebarStyle = await drawer.locator('.game-sidebar').evaluate(element => ({
+    image: getComputedStyle(element).backgroundImage,
+    filter: getComputedStyle(element).backdropFilter,
+  }))
+  expect(sidebarStyle.image).not.toContain('url(')
+  expect(sidebarStyle.filter).toContain('blur')
   expect(style.top).toBe(0)
 })

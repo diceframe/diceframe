@@ -84,9 +84,11 @@ for (const mode of ['dark', 'light']) test(`ordinary play entry preserves the ch
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await expect(page.getByTestId('gm-workspace')).toBeVisible()
   if (info.project.name === 'desktop') {
-    // The workbench is a drawer, so a click on the story surface should be a
-    // fast, discoverable close path in addition to the arrow button.
+    // The workbench is docked beside the story now: working in the story must
+    // not dismiss it; closing stays explicit via the rail arrow / HUD toggle.
     await page.locator('.play-main').click({ position: { x: 18, y: 18 } })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await page.getByTestId('play-gm-drawer').locator('.rail-toggle').click()
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   }
 })
