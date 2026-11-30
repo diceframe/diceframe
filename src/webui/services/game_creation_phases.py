@@ -309,6 +309,7 @@ async def create_players(
             transaction.rollback()
             return [], {
                 "ok": False,
+                "error_code": "GAME_CREATE_FAILED",
                 "error": f"创建角色失败: {created.get('error', '未知错误')}",
             }
         requested = _requested_control(character, unclaimed_control_default)

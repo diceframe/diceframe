@@ -72,7 +72,7 @@ async def api_optimize_image_prompt(request: web.Request) -> web.Response:
             language=str(body.get("language") or ""),
         )
     except ImageGenerationError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_generated_image_request"}, status=400)
     return web.json_response(result)
 
 
@@ -116,7 +116,7 @@ async def api_generate_image(request: web.Request) -> web.Response:
             context=body.get("context") if isinstance(body.get("context"), dict) else {},
         )
     except ImageGenerationError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_generated_image_request"}, status=400)
     return web.json_response(result)
 
 

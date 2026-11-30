@@ -163,7 +163,14 @@ _PLAN_CONFLICT_CODES = frozenset({
 async def api_character_card_import_preview(request: web.Request) -> web.Response:
     body = await request.json()
     if not isinstance(body, dict):
-        return web.json_response({"ok": False, "error": "request must be an object"}, status=400)
+        return web.json_response(
+            {
+                "ok": False,
+                "error": "request must be an object",
+                "error_code": "request_not_an_object",
+            },
+            status=400,
+        )
     result = _get_api(request).preview_character_card_import(body)
     return web.json_response(result, status=200 if result.get("ok") else 400)
 

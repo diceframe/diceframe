@@ -81,7 +81,7 @@ def _gm_only_inst(request: web.Request, gk: str):
     api = _get_api(request)
     inst = api.get_game_instance(gk)
     if not inst:
-        return None, web.json_response({"ok": False, "error": "not found"}, status=404)
+        return None, web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
     if not is_game_gm(
         inst,
         request.get("user_id", ""),
