@@ -10,7 +10,7 @@ test('workbench remains open after outside clicks and nested dialogs, and preser
   await toggle.click()
   const drawer = page.getByTestId('play-gm-drawer')
   const workspace = page.getByTestId('gm-workspace')
-  await workspace.getByRole('tab', { name: '设置', exact: true }).click()
+  await workspace.getByRole('tab', { name: '规则·设置', exact: true }).click()
   const command = workspace.locator('.gm-command-group input')
   await command.fill('keep this unfinished command')
   await page.mouse.click(4, 450)

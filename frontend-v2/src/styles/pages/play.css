@@ -1847,7 +1847,8 @@ body.light .play-main {
 .play-drawer-backdrop {
   display: block;
   position: fixed;
-  z-index: 65;
+  /* 顶栏换行变高后仍须盖住 HUD（z67），但低于抽屉（z70/72）。 */
+  z-index: 68;
   inset: 0;
   border: 0;
   background: rgba(0, 0, 0, .42);
@@ -3859,6 +3860,7 @@ button.mobile-drawer-trigger:hover {
 @media (max-width: 800px) {
   .play-stage-body.board-mode {
     flex-direction: column;
+    overflow-y: auto;
   }
   .play-board-area {
     flex: 0 0 auto;
@@ -3869,7 +3871,11 @@ button.mobile-drawer-trigger:hover {
     min-height: 200px;
   }
   .play-stage-body.board-mode .play-story-column {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     width: auto;
+  }
+  .play-stage-body.board-mode .play-story-column .timeline-wrap {
+    flex: 0 0 auto;
+    height: 220px;
   }
 }
