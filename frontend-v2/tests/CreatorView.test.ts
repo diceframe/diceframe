@@ -58,20 +58,21 @@ describe('CreatorView', () => {
     })
     const updateSpy = vi.spyOn(creatorApi, 'update').mockResolvedValue({
       ok: true,
-      project: { id: 'p1', name: '我的模组', revision: 1, source: { kind: 'adventure' }, file_count: 5, files: {}, digest: 'd' },
+      project: { id: 'p1', name: '我的模组', revision: 1, source: { kind: 'manuscript' }, file_count: 5, files: {}, digest: 'd' },
     })
     const { wrapper } = await render()
     await wrapper.get('textarea.creator-hero-input').setValue('我的模组')
     await wrapper.get('form.creator-hero-form').trigger('submit')
     await flushPromises()
     // source.kind 必须在创建时直传后端，作品卡片的类型图标/文案依赖它。
-    expect(created[0]).toEqual({ name: '我的模组', source: { kind: 'adventure' } })
+    expect(created[0]).toEqual({ name: '我的模组', source: { kind: 'manuscript' } })
     expect(updateSpy).toHaveBeenCalledTimes(1)
     expect(updateSpy.mock.calls[0]?.[1]?.files).toHaveProperty('plugin.json')
-    expect(wrapper.get('[data-testid="creator-myworks"]').text()).toContain('冒险')
+    expect(updateSpy.mock.calls[0]?.[1]?.files).toHaveProperty('manuscript/01-opening.md')
+    expect(wrapper.get('[data-testid="creator-myworks"]').text()).toContain('稿件')
     // 切换类型 chip 后再创建，source.kind 必须跟着变。
     const chips = wrapper.findAll('.creator-hero-kind-chip')
-    await chips[1]!.trigger('click')
+    await chips[2]!.trigger('click')
     await wrapper.get('textarea.creator-hero-input').setValue('我的规则')
     await wrapper.get('form.creator-hero-form').trigger('submit')
     await flushPromises()

@@ -107,6 +107,20 @@ def test_creator_project_card_counts_match_overview_semantics(tmp_path):
     assert _creator_project_card(store, 'bob', pid)['error']
 
 
+def test_creator_project_card_counts_manuscript_structure(tmp_path):
+    store, _pid = seeded_store(tmp_path)
+    manuscript_id = store.create('alice', '做点什么')['project']['id']
+    store.update('alice', manuscript_id, expected_revision=0, files={
+        'plugin.json': '{}',
+        'manuscript/01-opening.md': (
+            '# 夜雾\n\n## 第一幕\n\n### 场景 1\n\n@npc mara\n\n'
+            '### 场景 2\n\n@npc mara\n@npc chen\n\n## 第二幕\n\n### 场景 3\n'),
+    })
+    card = _creator_project_card(store, 'alice', manuscript_id)
+    # 稿件工程的卡片不能报 0，否则 agent 会以为工程是空的并反复读取。
+    assert card['counts'] == {'chapters': 2, 'scenes': 3, 'npcs': 2}
+
+
 # ── runtime 集成 ──────────────────────────────────────────
 
 @pytest.mark.asyncio

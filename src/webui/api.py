@@ -26,6 +26,7 @@ from src.engine import persistence
 from src.webui.services.adventure_materialization import materialize_world_seed
 from src.engine.memory_outbox import pending_memory_deliveries, pending_memory_reversals
 from src.creator import CreatorProjectStore
+from src.creator.manuscript import is_manuscript_path, manuscript_text_allowed
 from src.creator.worker_jobs import MAX_LEASE_SECONDS, MAX_RESULT_BYTES, WorkerJobError, WorkerJobStore
 from src.creator.worker import WorkerPolicy, run_worker
 
@@ -1716,6 +1717,29 @@ class WebAPI:
     def read_creator_project(self, owner_id: str, project_id: str) -> dict[str, Any]:
         return self._creator_projects.read(owner_id, project_id)
 
+    def inspect_creator_project(self, owner_id: str, project_id: str, *, offset: int = 0,
+                                expected_revision: int | None = None,
+                                manuscript_only: bool = False) -> dict[str, Any]:
+        return self._creator_projects.inspect(
+            owner_id, project_id, offset=offset, expected_revision=expected_revision,
+            allow_path=is_manuscript_path if manuscript_only else None,
+        )
+
+    def read_creator_project_file(self, owner_id: str, project_id: str, *, expected_revision: int,
+                                  path: str, offset: int = 0, max_chars: int | None = None,
+                                  manuscript_only: bool = False) -> dict[str, Any]:
+        allow_path = is_manuscript_path if manuscript_only else None
+        allow_text = manuscript_text_allowed if manuscript_only else None
+        if max_chars is None:
+            return self._creator_projects.read_file(
+                owner_id, project_id, expected_revision=expected_revision, path=path, offset=offset,
+                allow_path=allow_path, allow_text=allow_text,
+            )
+        return self._creator_projects.read_file(
+            owner_id, project_id, expected_revision=expected_revision, path=path, offset=offset,
+            max_chars=max_chars, allow_path=allow_path, allow_text=allow_text,
+        )
+
     def update_creator_project(
         self,
         owner_id: str,
@@ -1733,6 +1757,21 @@ class WebAPI:
             files=files,
             remove=remove,
             name=name,
+        )
+
+    def undo_creator_project(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        expected_revision: int,
+        to_revision: int | None = None,
+    ) -> dict[str, Any]:
+        return self._creator_projects.undo(
+            owner_id,
+            project_id,
+            expected_revision=expected_revision,
+            to_revision=to_revision,
         )
 
     def validate_creator_project(self, owner_id: str, project_id: str) -> dict[str, Any]:

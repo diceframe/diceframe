@@ -1,0 +1,291 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useLocale } from '@/composables/useLocale'
+import { renderSafeMarkdown } from '@/utils/markdown'
+import type { ManuscriptDiff } from './diff'
+import { changedHunks } from './diff'
+import {
+  manuscriptDirectory, manuscriptPaths, manuscriptTitle, parseSections,
+} from './structure'
+
+const props = defineProps<{
+  files: Record<string, string>
+  revision: number
+  busy?: boolean
+  diffs?: Record<string, ManuscriptDiff>
+  references?: { path: string; kind: string; id: string }[]
+  undoTo?: number | null
+}>()
+const emit = defineEmits<{
+  save: [path: string, content: string]
+  delete: [path: string]
+  dismissDiff: []
+  undo: []
+}>()
+
+const { locale } = useLocale()
+const zh = computed(() => locale.value === 'zh-CN')
+
+const paths = computed(() => manuscriptPaths(props.files))
+const selectedPath = ref(paths.value[0] || '')
+const editing = ref(false)
+const draft = ref('')
+
+watch(paths, next => {
+  if (!next.includes(selectedPath.value)) selectedPath.value = next[0] || ''
+}, { immediate: true })
+
+watch(selectedPath, () => { editing.value = false })
+
+const diffEntries = computed(() => Object.values(props.diffs || {})
+  .sort((a, b) => a.path.localeCompare(b.path)))
+const activeDiff = computed(() => (props.diffs || {})[selectedPath.value] || null)
+
+const bible = computed(() => {
+  const groups = new Map<string, Set<string>>()
+  for (const reference of props.references || []) {
+    if (!reference || !reference.kind || !reference.id) continue
+    const ids = groups.get(reference.kind) || new Set<string>()
+    ids.add(reference.id)
+    groups.set(reference.kind, ids)
+  }
+  return [...groups.entries()].map(([kind, ids]) => ({ kind, ids: [...ids].sort() }))
+})
+function bibleKindLabel(kind: string): string {
+  if (kind === 'npc') return zh.value ? '角色' : 'Characters'
+  if (kind === 'map_location') return zh.value ? '地点' : 'Locations'
+  if (kind === 'encounter_catalog') return zh.value ? '遭遇' : 'Encounters'
+  return kind
+}
+
+watch(diffEntries, entries => {
+  if (entries.length && !entries.some(entry => entry.path === selectedPath.value)) {
+    selectedPath.value = entries[0].path
+  }
+})
+
+const groups = computed(() => {
+  const map = new Map<string, { path: string; name: string; sections: string[] }[]>()
+  for (const path of paths.value) {
+    const directory = manuscriptDirectory(path)
+    const sections = parseSections(props.files[path] || '')
+      .filter(section => section.level >= 2)
+      .map(section => section.title)
+    const list = map.get(directory) || []
+    list.push({ path, name: manuscriptTitle(path), sections })
+    map.set(directory, list)
+  }
+  return [...map.entries()]
+})
+
+const selectedText = computed(() => props.files[selectedPath.value] || '')
+const sections = computed(() => parseSections(selectedText.value).map(section => ({
+  ...section,
+  body: selectedText.value.split('\n').slice(section.start + (section.level ? 1 : 0), section.end + 1).join('\n').trim(),
+})))
+const changedLines = computed(() => (activeDiff.value ? changedHunks(activeDiff.value.lines) : []))
+
+function select(path: string) {
+  selectedPath.value = path
+}
+
+function startEditing() {
+  draft.value = selectedText.value
+  editing.value = true
+}
+
+function save() {
+  if (!selectedPath.value) return
+  emit('save', selectedPath.value, draft.value)
+  editing.value = false
+}
+
+function remove(path: string) {
+  if (!window.confirm(zh.value ? `确定删除稿件 ${path}？` : `Delete ${path}?`)) return
+  emit('delete', path)
+}
+</script>
+
+<template>
+  <section class="ms-workspace">
+    <aside class="ms-tree">
+      <div class="ms-tree-header">
+        <strong>{{ zh ? '稿件' : 'Manuscript' }}</strong>
+        <span class="muted">r{{ revision }}</span>
+      </div>
+      <div v-for="[directory, entries] in groups" :key="directory" class="ms-group">
+        <div class="ms-group-name">{{ directory }}</div>
+        <div v-for="entry in entries" :key="entry.path" class="ms-file" :class="{ active: entry.path === selectedPath }">
+          <button type="button" class="ms-file-name" @click="select(entry.path)">{{ entry.name }}</button>
+          <button type="button" class="ms-file-delete" :title="zh ? '删除' : 'Delete'" @click="remove(entry.path)">×</button>
+          <ul v-if="entry.sections.length" class="ms-sections">
+            <li v-for="(title, index) in entry.sections.slice(0, 12)" :key="index" @click="select(entry.path)">{{ title }}</li>
+          </ul>
+        </div>
+      </div>
+      <p v-if="!groups.length" class="ms-empty">{{ zh ? '工程里还没有 manuscript/ 稿件' : 'No manuscript/ sources yet' }}</p>
+      <div v-if="bible.length" class="ms-bible">
+        <div class="ms-group-name">{{ zh ? '设定' : 'Story bible' }}</div>
+        <div v-for="group in bible" :key="group.kind" class="ms-bible-row">
+          <span class="ms-bible-kind">{{ bibleKindLabel(group.kind) }}</span>
+          <span class="ms-bible-ids">{{ group.ids.join('、') }}</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="ms-reader">
+      <header class="ms-reader-header">
+        <code>{{ selectedPath || '—' }}</code>
+        <span class="muted">{{ selectedText.length }} {{ zh ? '字' : 'chars' }}</span>
+        <span v-if="activeDiff" class="ms-diff-badge">
+          +{{ activeDiff.added }} −{{ activeDiff.removed }}
+        </span>
+        <button v-if="typeof undoTo === 'number' && !editing" type="button" class="ms-action undo"
+          :title="zh ? `回到 r${undoTo}` : `Back to r${undoTo}`" :disabled="busy" @click="emit('undo')">
+          {{ zh ? '撤销本轮' : 'Undo run' }}
+        </button>
+        <button v-if="selectedPath && !editing" type="button" class="ms-action" @click="startEditing">
+          {{ zh ? '编辑' : 'Edit' }}
+        </button>
+        <template v-else-if="editing">
+          <button type="button" class="ms-action" @click="editing = false">{{ zh ? '取消' : 'Cancel' }}</button>
+          <button type="button" class="ms-action primary" :disabled="busy" @click="save">{{ zh ? '保存' : 'Save' }}</button>
+        </template>
+      </header>
+
+      <div v-if="diffEntries.length" class="ms-changes">
+        <span class="ms-changes-title">{{ zh ? '本轮改动' : 'This run' }}</span>
+        <button v-for="entry in diffEntries" :key="entry.path" type="button"
+          :class="['ms-change', { active: entry.path === selectedPath }]" :title="entry.path"
+          @click="select(entry.path)">
+          {{ manuscriptTitle(entry.path) }}
+          <em>+{{ entry.added }} −{{ entry.removed }}</em>
+        </button>
+        <button type="button" class="ms-change-dismiss" @click="emit('dismissDiff')">
+          {{ zh ? '知道了' : 'Dismiss' }}
+        </button>
+      </div>
+
+      <div v-if="activeDiff" class="ms-diff">
+        <div class="ms-diff-title">
+          <span>{{ zh ? '本轮改动' : 'Changes this run' }}</span>
+        </div>
+        <div class="ms-diff-lines">
+          <div v-for="(line, index) in changedLines" :key="index" class="ms-diff-line" :class="`kind-${line.kind}`">
+            <span class="ms-diff-no">{{ line.kind === 'add' ? line.newLine : line.oldLine }}</span>
+            <span class="ms-diff-sign">{{ line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' ' }}</span>
+            <span class="ms-diff-text">{{ line.text }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="editing" class="ms-editor-split">
+        <textarea
+          v-model="draft"
+          class="ms-editor"
+          spellcheck="false"
+          :aria-label="zh ? '稿件编辑器' : 'Manuscript editor'"
+        />
+        <div class="ms-preview" data-testid="manuscript-preview" v-html="renderSafeMarkdown(draft)" />
+      </div>
+
+      <div v-else-if="selectedPath" class="ms-document">
+        <section v-for="(section, index) in sections" :key="index" class="ms-section">
+          <h2 v-if="section.level === 1" class="ms-heading is-title">{{ section.title }}</h2>
+          <h3 v-else-if="section.level === 2" class="ms-heading is-chapter">{{ section.title }}</h3>
+          <h4 v-else-if="section.level >= 3" class="ms-heading is-scene">{{ section.title }}</h4>
+          <p v-if="section.body" class="ms-prose">{{ section.body }}</p>
+        </section>
+      </div>
+
+      <div v-else class="ms-reader-empty">
+        <p>{{ zh ? '选中左侧稿件开始阅读。' : 'Select a manuscript file to read it.' }}</p>
+        <p class="muted">
+          {{ zh
+            ? '写作者可以直接编辑；AI 的改动会以行级 diff 出现在这里，逐条看过再保存。'
+            : 'Write directly here; agent edits arrive as a line diff you can review before saving.' }}
+        </p>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.ms-workspace { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 0; height: 100%; }
+.ms-tree { display: flex; flex-direction: column; gap: .35rem; padding: .7rem; border-right: 1px solid var(--df-border-soft); background: var(--df-surface-1); overflow-y: auto; }
+.ms-tree-header { display: flex; align-items: baseline; gap: .4rem; padding-bottom: .4rem; border-bottom: 1px solid var(--df-border-soft); }
+.ms-tree-header strong { font-size: .85rem; }
+.ms-tree-header .muted { font-size: .72rem; }
+.ms-group-name { padding: .3rem .2rem 0; font-size: .7rem; color: var(--df-text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.ms-file { border-radius: var(--df-radius-sm); }
+.ms-file:hover, .ms-file.active { background: var(--df-surface-2); }
+.ms-file-name { width: 100%; padding: .28rem .4rem; border: 0; background: transparent; color: var(--df-text-muted); font: .8rem/1.4 inherit; text-align: left; cursor: pointer; }
+.ms-file.active .ms-file-name, .ms-file:hover .ms-file-name { color: var(--df-text); font-weight: 600; }
+.ms-file { position: relative; }
+.ms-file-delete { position: absolute; top: .2rem; right: .2rem; display: none; width: 20px; height: 20px; border: 0; border-radius: var(--df-radius-sm); background: transparent; color: var(--df-text-muted); cursor: pointer; }
+.ms-file:hover .ms-file-delete { display: block; }
+.ms-file-delete:hover { color: var(--df-danger-strong); background: color-mix(in srgb, var(--df-danger) 12%, transparent); }
+.ms-sections { margin: 0 0 .25rem; padding: 0 0 0 .9rem; list-style: none; }
+.ms-sections li { padding: .12rem .3rem; color: var(--df-text-muted); font-size: .72rem; line-height: 1.4; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-sections li:hover { color: var(--df-text); }
+.ms-empty { padding: .5rem .3rem; font-size: .76rem; color: var(--df-text-muted); line-height: 1.5; }
+.ms-bible { display: grid; gap: .25rem; margin-top: .6rem; padding-top: .5rem; border-top: 1px dashed var(--df-border-soft); }
+.ms-bible-row { display: flex; gap: .4rem; align-items: baseline; font-size: .74rem; color: var(--df-text-muted); }
+.ms-bible-kind { flex: 0 0 auto; padding: 0 .35rem; border-radius: 4px; background: var(--df-surface-2); color: var(--df-interactive-strong); font-size: .7rem; font-weight: 600; }
+.ms-bible-ids { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ms-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--df-canvas); }
+.ms-reader-header { display: flex; align-items: center; gap: .6rem; padding: .5rem .9rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
+.ms-reader-header code { font-size: .74rem; color: var(--df-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-reader-header .muted { font-size: .72rem; margin-left: auto; }
+.ms-action { padding: .22rem .6rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: transparent; color: var(--df-text-muted); font: .78rem/1 inherit; cursor: pointer; }
+.ms-action:hover { color: var(--df-text); border-color: var(--df-interactive); }
+.ms-action.primary { border-color: var(--df-interactive); color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 16%, var(--df-surface-2)); }
+.ms-action:disabled { opacity: .5; cursor: not-allowed; }
+.ms-action.undo { border-color: color-mix(in srgb, var(--df-danger, #e57373) 40%, var(--df-border-soft)); color: var(--df-danger-strong, #c94b55); }
+.ms-action.undo:hover { background: color-mix(in srgb, var(--df-danger, #e57373) 10%, transparent); }
+.ms-diff-badge { padding: .1rem .4rem; border-radius: 999px; background: color-mix(in srgb, var(--df-interactive) 14%, var(--df-surface-2)); color: var(--df-text); font-size: .72rem; font-variant-numeric: tabular-nums; }
+
+.ms-changes { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .4rem .9rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
+.ms-changes-title { font-size: .72rem; color: var(--df-text-muted); letter-spacing: .04em; text-transform: uppercase; }
+.ms-change { display: inline-flex; align-items: baseline; gap: .35rem; padding: .15rem .5rem; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text-muted); font: .74rem/1.4 inherit; cursor: pointer; }
+.ms-change:hover, .ms-change.active { border-color: var(--df-interactive); color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-2)); }
+.ms-change em { font-style: normal; font-variant-numeric: tabular-nums; color: var(--df-interactive-strong); }
+.ms-change-dismiss { margin-left: auto; border: 0; background: transparent; color: var(--df-interactive-strong); font: .74rem/1 inherit; cursor: pointer; }
+
+.ms-diff { flex: 0 0 auto; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
+.ms-diff-title { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: .35rem .9rem; background: var(--df-surface-1); border-bottom: 1px solid var(--df-border-soft); font-size: .76rem; color: var(--df-text-muted); }
+.ms-diff-title button { border: 0; background: transparent; color: var(--df-interactive-strong); font: .74rem/1 inherit; cursor: pointer; }
+.ms-diff-lines { font: .76rem/1.5 ui-monospace, Consolas, monospace; }
+.ms-diff-line { display: grid; grid-template-columns: 3rem 1.1rem minmax(0, 1fr); gap: .3rem; padding: 0 .6rem; white-space: pre-wrap; word-break: break-word; }
+.ms-diff-line.kind-add { background: color-mix(in srgb, var(--df-success, #4caf50) 14%, transparent); }
+.ms-diff-line.kind-del { background: color-mix(in srgb, var(--df-danger, #e57373) 12%, transparent); }
+.ms-diff-no { color: var(--df-text-muted); text-align: right; font-variant-numeric: tabular-nums; }
+.ms-diff-sign { color: var(--df-text-muted); }
+.ms-diff-line.kind-add .ms-diff-sign { color: var(--df-success-strong, #2e7d32); }
+.ms-diff-line.kind-del .ms-diff-sign { color: var(--df-danger-strong); }
+.ms-diff-text { color: var(--df-text); }
+
+.ms-document { flex: 1; min-height: 0; overflow-y: auto; padding: 1.4rem clamp(1rem, 6%, 4rem); }
+.ms-section + .ms-section { margin-top: 1.1rem; }
+.ms-heading { margin: 0 0 .5rem; line-height: 1.35; }
+.ms-heading.is-title { font-size: 1.35rem; }
+.ms-heading.is-chapter { font-size: 1.08rem; color: var(--df-text); padding-bottom: .3rem; border-bottom: 1px solid var(--df-border-soft); }
+.ms-heading.is-scene { font-size: .92rem; color: var(--df-text-muted); }
+.ms-prose { margin: 0; max-width: 46rem; color: var(--df-text); font-size: .92rem; line-height: 1.85; white-space: pre-wrap; }
+.ms-reader-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; padding: 2rem; text-align: center; color: var(--df-text-muted); font-size: .84rem; }
+
+.ms-editor-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6rem; margin: .9rem; }
+.ms-editor { min-height: 0; width: 100%; padding: .8rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: var(--df-surface-2); color: var(--df-text); font: .84rem/1.7 ui-monospace, Consolas, monospace; resize: none; }
+.ms-preview { min-height: 0; overflow-y: auto; padding: .6rem .9rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: var(--df-canvas); font-size: .9rem; line-height: 1.8; }
+.ms-preview :deep(h1), .ms-preview :deep(h2), .ms-preview :deep(h3) { margin: .6rem 0 .3rem; line-height: 1.35; }
+.ms-preview :deep(h2) { font-size: 1.05rem; }
+.ms-preview :deep(h3) { font-size: .92rem; color: var(--df-text-muted); }
+.ms-preview :deep(p) { margin: 0 0 .6rem; white-space: pre-wrap; }
+
+@media (max-width: 900px) {
+  .ms-workspace { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .ms-tree { max-height: 34vh; border-right: 0; border-bottom: 1px solid var(--df-border-soft); }
+  .ms-editor-split { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+}
+</style>

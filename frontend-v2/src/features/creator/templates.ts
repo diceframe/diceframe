@@ -1,7 +1,7 @@
 // W3 拍板 B：新建工程先问「要做什么」，按类型给可校验的模板工程。
 // 模板必须能让 create_creator_project 的 source 直传，并通过预检
 // （plugin.json 需要 schema_version/id/name/version/plugin_type）。
-export type CreatorTemplateId = 'adventure' | 'rule' | 'gameplay' | 'toolkit'
+export type CreatorTemplateId = 'manuscript' | 'adventure' | 'rule' | 'gameplay' | 'toolkit'
 
 export function templateSlug(name: string): string {
   const raw = name.trim()
@@ -22,6 +22,55 @@ function readme(templateTitle: string, lines: string[]): string {
 
 export function templateSource(id: CreatorTemplateId, name: string): Record<string, string> {
   const slug = templateSlug(name)
+  if (id === 'manuscript') {
+    // 稿件工程：manuscript/ 下的 Markdown 是唯一书写面，冒险 JSON 由构建时编译生成。
+    return {
+      'plugin.json': JSON.stringify({
+        schema_version: 1,
+        content_schema_version: 2,
+        locale_schema_version: 1,
+        default_locale: 'zh-CN',
+        id: slug,
+        name,
+        version: '0.1.0',
+        description: '',
+        kind: 'adventure',
+        plugin_type: 'content-pack',
+        content_profile: 'adventure-module',
+        content_delivery_mode: 'catalog',
+        contributes: {},
+      }, null, 2),
+      'manuscript/01-opening.md': [
+        `# ${name}`,
+        '',
+        '## 第一幕 起',
+        '',
+        '### 场景 1',
+        '',
+        '在这里写下开场：谁、在哪里、被什么打断。',
+        '',
+        '## 第二幕 承',
+        '',
+        '### 场景 1',
+        '',
+        '在这里写下转折：线索指向更糟的地方。',
+        '',
+        '## 第三幕 合',
+        '',
+        '### 场景 1',
+        '',
+        '在这里写下收束：代价与选择。',
+        '',
+      ].join('\n'),
+      'README.md': readme(name, [
+        '这是一个稿件工程：`manuscript/` 下的 Markdown 就是正文，构建时自动编译成冒险包。',
+        '',
+        '- `##` 是章，`###` 是场景，`GM:` 开头的一行会记成给 GM 的备注。',
+        '- 直接改这里的文字；也可以让右侧 AI 助手按你的描述扩写，改动会以行级 diff 显示。',
+        '- 编辑完成点「预检」查看问题，然后「构建 .dfplugin」。',
+      ]),
+    }
+  }
   if (id === 'adventure') {
     const adventureRoot = `adventures/${slug}`
     return {

@@ -148,6 +148,7 @@ def _creator_project_card(store: Any, owner: str, project_id: str) -> dict | Non
         return {"error": "project not accessible", "project_id": project_id}
     files = project.get("files") or {}
     chapters = scenes = npcs = 0
+    npc_ids: set[str] = set()
     for path, raw in files.items():
         if path.endswith("adventure.json"):
             try:
@@ -159,8 +160,21 @@ def _creator_project_card(store: Any, owner: str, project_id: str) -> dict | Non
                             if node.get("type") == "npc")
             except (TypeError, ValueError):
                 pass
+        if path.startswith("manuscript/") and path.lower().endswith(".md"):
+            # Manuscript projects keep prose only; count the structure the
+            # parser will produce, so the author and the agent are not told the
+            # project is empty right after a chapter was written.
+            for line in str(raw).splitlines():
+                stripped = line.strip()
+                if stripped.startswith("### "):
+                    scenes += 1
+                elif stripped.startswith("## "):
+                    chapters += 1
+                elif stripped.startswith("@npc "):
+                    npc_ids.add(stripped[5:].strip())
         if re.search(r"(^|/)content/npcs/[^/]+\.json$", path):
             npcs += 1
+    npcs += len(npc_ids)
     listing = sorted(files)
     return {"id": project.get("id"), "name": project.get("name"),
             "revision": project.get("revision"), "file_count": len(files),
@@ -596,6 +610,7 @@ class AgentRuntime:
             run_id = uuid.uuid4().hex
             creator_reads: dict[tuple[str, int, str], int] = {}
             creator_progress = CreatorReadProgress()
+            creator_checkpoint = {'marked': False}
             self._write(session)
             try:
                 if self.deps.configuration_error(language) or self.deps.llm_client() is None:
@@ -791,6 +806,19 @@ class AgentRuntime:
                         # Both automatic and manually approved writes use the
                         # same durable plan, guard and receipt boundary.
                         if tool.mutation:
+                            # Mark the pre-edit revision once per run so the whole
+                            # writing task can be reverted as one unit. This sits
+                            # before the permission gate: approval-confirmed writes
+                            # never pass through `allowed`, and undo must cover them.
+                            if (not creator_checkpoint['marked'] and self.deps.creator_projects is not None
+                                    and tool.name.startswith('creator_manuscript_')):
+                                try:
+                                    self.deps.creator_projects.mark_checkpoint(
+                                        owner, args.get('project_id', ''),
+                                        revision=args.get('expected_revision', 0))
+                                except (KeyError, ValueError, PermissionError):
+                                    pass
+                                creator_checkpoint['marked'] = True
                             if not allowed(tool, args):
                                 from pydantic_ai import ApprovalRequired
                                 raise ApprovalRequired()
@@ -873,6 +901,8 @@ class AgentRuntime:
                                 await emit("sources", {"sources": sources})
                         if isinstance(result, dict) and result.get("navigation"):
                             await emit("navigate", result["navigation"])
+                        if isinstance(result, dict) and isinstance(result.get("plan"), dict):
+                            await emit("plan", {"plan": result["plan"], "tool": tool.name})
                         return safe_data(observation)
 
                     description = f'{tool.label}\n\n{tool.instructions}' if tool.instructions else tool.label
@@ -891,13 +921,21 @@ class AgentRuntime:
                     adapted.requires_approval = tool.mutation
                     return adapted
 
-                # 初始 payload 只带短索引：search 返回全量页，由首条消息的
-                # 结构化压缩压到 ≤20 条并标注 omitted_count（有界索引契约，
-                # 全量目录靠 search_capabilities / describe_capability 分页）。
+                # 初始 payload 只带短索引：这里就把目录截到 ≤20 条并标注 omitted_count，
+                # 不要等首条消息的结构化压缩——压缩触发时会整条丢弃 payload，
+                # 连工程卡和对话一起丢（HISTORY_FIRST_CHARS 兜底只救一次）。
                 catalog = self.registry.search(limit=160, visible_domains=scope_domains)
                 catalog['capabilities'] = [{key: item[key] for key in
                     ('name', 'label', 'domain', 'effect', 'version', 'requires_confirmation')}
                     for item in catalog['capabilities']]
+                indexed_total = catalog.get('total') if isinstance(catalog.get('total'), int) else len(catalog['capabilities'])
+                if len(catalog['capabilities']) > 20:
+                    omitted = len(catalog['capabilities']) - 20
+                    catalog['capabilities'] = catalog['capabilities'][:20]
+                    catalog['capabilities'][0] = {**catalog['capabilities'][0], 'omitted_count': omitted}
+                catalog['offset'] = 0
+                catalog['has_more'] = indexed_total > 20
+                catalog['next_offset'] = 20 if indexed_total > 20 else None
                 payload = safe_data({"conversation": conversation, "page_context": context,
                     'capability_catalog': catalog,
                     "drafts": {k: {"kind": v.get("kind"), "blockers": v.get("blockers"),
@@ -1010,6 +1048,17 @@ class AgentRuntime:
                     if tool is None or not tool.mutation:
                         raise ValueError("Unknown approval tool")
                     args = validate_arguments(deferred.args_as_dict(), tool.schema)
+                    # Approval-path writes never enter adapt(tool).call(); mark
+                    # the run's start here so undo covers confirmed writes too.
+                    if (not creator_checkpoint['marked'] and self.deps.creator_projects is not None
+                            and tool.name.startswith('creator_manuscript_')):
+                        try:
+                            self.deps.creator_projects.mark_checkpoint(
+                                owner, args.get('project_id', ''),
+                                revision=args.get('expected_revision', 0))
+                        except (KeyError, ValueError, PermissionError):
+                            pass
+                        creator_checkpoint['marked'] = True
                     await emit("approval", self._proposal(session, tool, args, owner))
                     session.data['task']['status'] = 'approval_required'
                     await progress()

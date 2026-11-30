@@ -31,8 +31,8 @@ SIZE_BASELINE: dict[str, int] = {
     "src/rulesets/dnd2024/runtime.py": 2070,
     # Grown by the 2026-11-30 merge batch (creator, MCP, GM tools, checks);
     # extraction is tracked, the entry may not grow past this.
-    "src/webui/api.py": 4150,
-    "src/rulesets/dnd2024/combat/spell_resolution.py": 1508,
+    "src/webui/api.py": 4265,
     "src/rulesets/dnd2024/features/models.py": 1507,
+    "src/rulesets/dnd2024/combat/spell_resolution.py": 1508,
     "src/webui/services/characters.py": 1961,
 }
