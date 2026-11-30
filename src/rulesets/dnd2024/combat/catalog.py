@@ -89,6 +89,8 @@ SPELL_MODES = frozenset({
     "stabilize", "reaction_defense", "temp_hp", "teleport", "dispel", "revive",
     # 区域遮蔽：法术自己不定目标伤害，只在场上落一个区域事实。
     "obscuring_zone",
+    # 区域生效：落一个区域事实，并在回合边界对区域内的人结算（S0-GEO1 步 2）。
+    "area",
 })
 DAMAGE_TYPES = frozenset({
     "bludgeoning", "slashing", "piercing", "acid", "cold", "fire", "lightning",
@@ -344,6 +346,8 @@ class Dnd2024CombatCatalog:
                 or not effect.get("condition")
             ):
                 raise CombatCatalogError(f"combat reaction spell is invalid: {spell_id}")
+            if effect["mode"] == "area":
+                cls._validate_area_effect(effect, spell_id)
             if "extra_damage_creature_types" in effect and (
                 not isinstance(effect["extra_damage_creature_types"], list)
                 or any(not isinstance(kind, str) or kind not in {"fiend", "undead"} for kind in effect["extra_damage_creature_types"])
@@ -438,6 +442,50 @@ class Dnd2024CombatCatalog:
             effects=deepcopy(condition_effects),
             labels={str(key): str(value) for key, value in labels.items()},
         )
+
+    #: 区域效果允许的形状：轴对齐四种。锥与线需要旋转求交（S0-GEO1 步 3）。
+    AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation"})
+    AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "effect"})
+    AREA_EFFECT_KEYS = frozenset({"save", "condition", "duration"})
+
+    @classmethod
+    def _validate_area_effect(cls, effect: dict[str, Any], spell_id: str) -> None:
+        """Fail closed on an area the engine would not actually settle.
+
+        A declaration nobody evaluates is worse than no declaration: it reads
+        like support in the content and silently does nothing at the table.
+        """
+
+        from .area_settlement import RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS
+
+        shape = str(effect.get("shape") or "")
+        if shape not in cls.AREA_SHAPES:
+            raise CombatCatalogError(f"combat area shape is invalid: {spell_id}")
+        size = effect.get("size_ft")
+        if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+            raise CombatCatalogError(f"combat area size is invalid: {spell_id}")
+        rules = effect.get("settlements")
+        if not isinstance(rules, list) or not rules:
+            raise CombatCatalogError(f"combat area has no settlements: {spell_id}")
+        for rule in rules:
+            if not isinstance(rule, dict) or set(rule) - cls.AREA_SETTLEMENT_KEYS:
+                raise CombatCatalogError(f"combat area settlement is invalid: {spell_id}")
+            at = str(rule.get("at") or "")
+            if at in RESERVED_TRIGGERS:
+                raise CombatCatalogError(
+                    f"combat area trigger is not implemented: {spell_id}"
+                )
+            if at not in SETTLEMENT_TRIGGERS:
+                raise CombatCatalogError(f"combat area trigger is invalid: {spell_id}")
+            if str(rule.get("subject") or "all") not in SUBJECTS:
+                raise CombatCatalogError(f"combat area subject is invalid: {spell_id}")
+            rule_effect = rule.get("effect")
+            if not isinstance(rule_effect, dict) or set(rule_effect) - cls.AREA_EFFECT_KEYS:
+                raise CombatCatalogError(f"combat area effect is invalid: {spell_id}")
+            if str(rule_effect.get("save") or "") not in SAVE_ABILITIES:
+                raise CombatCatalogError(f"combat area save is invalid: {spell_id}")
+            if not str(rule_effect.get("condition") or ""):
+                raise CombatCatalogError(f"combat area condition is invalid: {spell_id}")
 
     @staticmethod
     def _validated_conditions(raw: Any) -> dict[str, dict[str, Any]]:

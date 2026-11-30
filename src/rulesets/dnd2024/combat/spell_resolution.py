@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.engine.player_control import is_ai_controlled
@@ -541,9 +542,10 @@ class CombatSpellResolutionMixin:
         return maximize_dice_nodes(node)
 
     def _obscuring_zone_event(
-        self, combat: dict[str, Any], intent: dict[str, Any], effect: dict[str, Any],
-        actor_id: str, spell_ref: str, slot_level: int, target_ids: list[str],
-        spell: dict[str, Any] | None = None, plan: Any = None,
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        effect: dict[str, Any], actor_id: str, spell_ref: str, slot_level: int,
+        target_ids: list[str], spell: dict[str, Any] | None = None,
+        plan: Any = None,
     ) -> dict[str, Any]:
         """The zone a cast leaves behind: a fact on the battlefield, no targets.
 
@@ -559,8 +561,19 @@ class CombatSpellResolutionMixin:
         payload = {
             "type": "dnd2024.zone.created",
             "zone_id": zone_id,
-            "kind": "sphere",
-            "level": str(effect.get("level") or "heavily"),
+            "kind": str(effect.get("shape") or "sphere"),
+            # 遮蔽区给 level；纯结算区不改环境，写 "none" 让遮蔽合并忽略它。
+            "level": str(effect.get("level") or (
+                "heavily" if effect["mode"] == "obscuring_zone" else "none"
+            )),
+            "shape": str(effect.get("shape") or "sphere"),
+            "size_ft": int(effect.get("size_ft") or effect.get("radius_ft") or 0),
+            "settlements": deepcopy(effect.get("settlements") or []),
+            "save_dc": (
+                self._spell_save_dc(
+                    self._actor_view(instance, combat, actor_id), spell or {},
+                ) if effect["mode"] == "area" else 0
+            ),
             "origin": origin,
             "radius_ft": int(effect.get("radius_ft", 0) or 0),
             "magical": bool(effect.get("magical")),
@@ -799,12 +812,12 @@ class CombatSpellResolutionMixin:
         if overchannel:
             cast_event["overchannel"] = True
         events.append(cast_event)
-        if str(effect["mode"]) == "obscuring_zone":
+        if str(effect["mode"]) in {"obscuring_zone", "area"}:
             # 区域法术没有目标结算：落一个区域事实就结束。区域从"目标所在的
             # 那一点"展开并在施放瞬间定死，之后不随生物移动。
             events.append(self._obscuring_zone_event(
-                combat, intent, effect, actor_id, spell_ref, slot_level, target_ids,
-                spell, metamagic_plan,
+                instance, combat, intent, effect, actor_id, spell_ref, slot_level,
+                target_ids, spell, metamagic_plan,
             ))
             return events
         # Lucky's advantage face declares one extra source for the first

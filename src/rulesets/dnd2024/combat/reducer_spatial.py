@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from src.rulesets.events import EventBatchError
@@ -152,6 +153,9 @@ def _reduce_zone_created(
         ),
         "feature_id": str(event.get("feature_id") or ""),
         "projection": str(event.get("projection") or "theater_1d"),
+        # 结算声明与它的 DC：区域自己就能回答"豁免几"，不必回头找施法者。
+        "settlements": deepcopy(event.get("settlements") or []),
+        "save_dc": int(event.get("save_dc", 0) or 0),
     }
     # 二维棋盘上的原点只在 grid 里出现；缺省不写键，避免给 theater 的
     # 区域添一个永远为 null 的字段（判断“有没有”只有一种答案）。
@@ -180,6 +184,19 @@ def _reduce_zone_moved(
     # 移动不重建区域、不刷新时长：只改原点。
 
 
+def _reduce_zone_settled(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    # 一次结算的记账："这条区域在这个回合已经结算过这个生物"。丢事件
+    # 而不记账会让同一个边界重复结算，所以它必须落盘。
+    combat = snapshot["ruleset_state"]["combat"]
+    zone = (combat.get("zones") or {}).get(str(event["zone_id"]))
+    if not isinstance(zone, dict):
+        raise EventBatchError("settled zone does not exist")
+    settled = zone.setdefault("settled", {})
+    settled[str(event["actor_id"])] = int(event.get("round", 0) or 0)
+
+
 def _reduce_obscurement_declared(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -205,5 +222,6 @@ SPATIAL_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.zone.created": _reduce_zone_created,
     "dnd2024.zone.removed": _reduce_zone_removed,
     "dnd2024.zone.moved": _reduce_zone_moved,
+    "dnd2024.zone.settled": _reduce_zone_settled,
     "dnd2024.obscurement.declared": _reduce_obscurement_declared,
 }
