@@ -144,7 +144,37 @@
 
 ### 6. 语言触发模式与基于文本的校验
 
-- 语言触发模式一律进 `src/engine/intent/locales/<lang>/`（沿用 §15.2 与 `lexicon.py` 的 union 语义）。`COMBAT_ATTACK_KEYWORDS` / `PUZZLE_KEYWORDS` 迁入资源，业务代码只消费稳定 intent ID。
+- 语言触发模式一律进 `src/engine/intent/locales/<lang>/`（沿用 §15.2 与 `lexicon.py` 的 union 语义）。业务代码只消费稳定 intent ID。
+- **已落地**：`src/engine/constants.py` 的三个中文元组（`COMBAT_INTENT_KEYWORDS` /
+  `COMBAT_ATTACK_KEYWORDS` / `PUZZLE_KEYWORDS`）与 `src/engine/checks.py` 的四个临时
+  英文正则（`_CHINESE_COMBAT_WORD` / `_CHINESE_NEGATED_COMBAT` / `_ENGLISH_COMBAT_WORD` /
+  `_ENGLISH_NEGATED_COMBAT` / `_EXPLICIT_ATTACK_WORD`）已删除，改为每种语言资源里
+  的稳定 ID：`combat_intent`、`combat_attack`、`attack_word`、`combat_word`、
+  `negated_combat`、`puzzle_action`、`decision_marker`。消费点只有三处，都带语言：
+  `checks.is_explicit_attack_action` / `is_non_combat_declaration`、
+  `round_helpers.should_semantic_review`、`puzzle_processor.process_puzzles`。
+- 机制触发词与购买 parser 共用 union，但调用方**没有**语言时（safety net 早于实例）
+  放宽到全部已发布 locale，而不是回退到 zh-CN：漏识别会静默关掉机制，多识别只是
+  多一次判定。精度靠 pattern 本身（拉丁/Cyrillic 词用 `\b` 边界，CJK 用子串）。
+- 资源缺失时该 ID 返回 `None` 而不是空正则。`re.compile("")` 匹配一切，把“这门
+  语言没有触发词”与“命中”混为一谈会让机制永远开启。
+- 仍未迁移：`check_planner(_checks).py` 的 safety-net 主语/前缀启发式
+  （`_ACTOR_SELF_MARKERS`、`_REPORTED_CONTENT_MARKERS`、`_SKILL_USE_PREFIXES`、
+  `_CONCEALED_OR_HAZARDOUS_WORDS`）。它们需要先把 safety net 拆成「结构化主语 +
+  资源前缀」才好进资源，作为该模块 owner 的后续任务。
+- **显式骰子模式**：`checks.detect_advantage_mode` 的声明词（优势/劣势、奖励骰/
+  惩罚骰）改为 `advantage_declaration` / `disadvantage_declaration` /
+  `bonus_die_declaration` / `penalty_die_declaration`，覆盖 zh-CN、en、ja、de、ru
+  五语言；`action.advantage_mode` 仍是机器值（`advantage` / `disadvantage`），
+  不进资源。
+- **核对文案**：检定标签（`check_label`）、优势/抵消解释（`advantage_*`）、修正
+  明细（`modifier_proficiency` / `modifier_skill` / `modifier_attribute` /
+  `modifier_situational` / `modifier_separator`）、折叠说明
+  （`duplicate_channel_note`）改为 `intent/locales/<lang>/messages.json` 的键，
+  经 `locale_message(lang, key, fallback, **params)` 渲染。理由同一：这些文本
+  属于生成时按 `game_locale` 冻结的内容（§3 显式例外），不能是模块里的字面量。
+  本项落地后 `src/engine/checks.py` 的运行期 CJK 字面量从 31 降到 7（剩下的是
+  内部异常消息，归 §4 的 error_code 轨道）。
 - 依赖叙事文本内容的校验（如 `validate_dice_constraint`）不得以单一语言词表实现。优先级：消费结构化输入（`is_critical` / `is_fumble` / 主语）→ 若必须保留启发式，则模式进 locale 资源。语言无资源时**跳过**该校验（它本来就是软性质量检查，fail open 不得阻断回合），并记录一次可观测警告。
 
 ### 7. 新增语言的验收标准
@@ -152,7 +182,7 @@
 新增一门语言只允许改资源文件，不允许改业务代码。完成条件：
 
 1. `src/localization/locales/` 对应文件的 key 与 en 齐平；
-2. `src/engine/intent/locales/<lang>/{intents,messages}.json` 覆盖当前声明的稳定键；
+2. `src/engine/intent/locales/<lang>/{intents,messages}.json` 覆盖当前声明的稳定键，包括 §6 的机制触发 ID（缺 `combat_attack` 等于该语言没有伤害结算）；
 3. 内容 overlay 目录按需提供，缺失时回退链可验证；
 4. `src/localization/registry.json` 登记层级与状态；
 5. 通过下面 Validation 的多语言行为等价测试。
