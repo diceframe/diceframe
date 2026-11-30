@@ -420,7 +420,10 @@ def test_gm_command_integer_currency_stays_canonical():
 
     # 0.5 灵石无法变成整数个下品灵石 → 拒绝。
     result = _parse_gm_resource_change(instance, "给张三增加0.5灵石", spirit)
-    assert result == {"error": "金额 0.5 灵石 无法精确转换为整数个 灵石"}
+    assert result == {
+        "error": "金额 0.5 灵石 无法精确转换为整数个 灵石",
+        "error_code": "gm_command_rejected",
+    }
 
     # 存量语序（单位在前）继续工作。
     result = _parse_gm_resource_change(instance, "给张三加金币5", spirit)

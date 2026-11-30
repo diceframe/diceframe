@@ -142,9 +142,13 @@ def test_the_interfaces_are_scanned_including_the_orchestrator(error_codes) -> N
 
     assert "src/webui/api.py" in error_codes.SCAN_FILES
     scanned = set(error_codes.scan())
-    assert "src/webui/api.py" in scanned
     assert any(name.startswith("src/webui/services/") for name in scanned)
     assert any(name.startswith("src/webui/routes/") for name in scanned)
+    # `api.py` declared its last undeclared payload, so it is no longer in
+    # `scan()` (which only lists files that still have one). The guarantee
+    # that matters — the orchestrator is not a free pass — is that the
+    # scanner really parses and walks it, which running it proves.
+    assert error_codes.undeclared_sites(error_codes.ROOT / "src/webui/api.py") == []
 
 
 def test_a_payload_that_only_declares_code_still_counts(tmp_path: Path, error_codes) -> None:
