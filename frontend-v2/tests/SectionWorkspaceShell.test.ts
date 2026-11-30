@@ -28,23 +28,23 @@ describe('SectionWorkspaceShell', () => {
     const links = wrapper.get('nav[aria-label="内容"]').findAll('a')
 
     const labels = links.map(link => link.text())
-    expect(labels).toEqual(['内容库', '创作工坊', '内容包', '规则与玩法', '世界资料'])
+    expect(labels).toEqual(['世界资料', '内容库', '创作工坊', '内容包', '规则与玩法'])
     expect(links.map(link => link.attributes('href'))).toEqual([
-      '/library', '/creator', '/modules', '/rules', '/lorebook',
+      '/lorebook', '/library', '/creator', '/modules', '/rules',
     ])
-    expect(links[4].classes()).toContain('active')
+    expect(links[0].classes()).toContain('active')
     expect(wrapper.text()).toContain('content')
   })
 
   it('keeps worlds in world lore and adventure authoring in the adventure tab', async () => {
     const lorebook = await mountShell('lorebook')
     const links = lorebook.get('nav[aria-label="内容"]').findAll('a')
-    expect(links[4].attributes('href')).toBe('/lorebook')
-    expect(links[4].classes()).toContain('active')
+    expect(links[0].attributes('href')).toBe('/lorebook')
+    expect(links[0].classes()).toContain('active')
 
     const adventures = await mountShell('adventures')
     const adventureLinks = adventures.get('nav[aria-label="内容"]').findAll('a')
-    expect(adventureLinks[0].classes()).toContain('active')
+    expect(adventureLinks[1].classes()).toContain('active')
     expect(isNavItemActive('lorebook', 'lorebook')).toBe(true)
     expect(isNavItemActive('library', 'adventures')).toBe(true)
     expect(isNavItemActive('lorebook', 'worlds')).toBe(true)
