@@ -371,7 +371,7 @@ class Dnd2024CombatEngine(
         elif intent_type == "activate_item":
             events.extend(self._activate_item_events(instance, combat, intent, rng))
         elif intent_type == "move":
-            pending, movement_events = self._movement_events(instance, combat, intent)
+            pending, movement_events = self._movement_events(instance, combat, intent, rng)
             events.extend(movement_events)
         elif intent_type in {"dash", "dodge", "disengage"}:
             conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)

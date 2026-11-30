@@ -33,8 +33,10 @@ from ..items.charges import (
     validate_charges_declaration,
 )
 from ..spells.font_of_magic import declaring_class_level
-from .area_settlement import zone_settlement_events
-from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_members
+from .area_settlement import entered_zone_events, zone_settlement_events
+from .obscurement import (
+    SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members,
+)
 from . import spatial
 from .validation_conversion import authorize_convert_declaration, convert_spend_events
 from .action_adapter import (
@@ -875,6 +877,7 @@ class CombatResolutionMixin(
 
     def _movement_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        rng: Any,
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
         actor_id = str(intent["actor_id"])
         grid = spatial.is_grid(combat)
@@ -983,6 +986,13 @@ class CombatResolutionMixin(
             **({"target_cell": target_cell} if grid else {}),
             **({"move_allowance": True} if covered else {}),
         })
+        # 走进去就结算：前提是"位置已经到那儿"，所以排在移动事件之后。
+        events.extend(
+            entered_zone_events(
+                self, instance, combat, actor_id, distance=distance,
+                target_cell=target_cell, rng=rng,
+            )
+        )
         # Movable：抓人者可以拖着它一起走。跟随时位置事件与抓人者同向同距，
         # 但它自己不花移动力（价格已经算在抓人者身上）。
         if drag_id:

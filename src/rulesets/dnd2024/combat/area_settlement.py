@@ -20,19 +20,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from .obscurement import zone_members
+from . import spatial
+from .obscurement import zone_contains, zone_members
 
 #: Triggers that have a call site today.  ``enter`` and the caster-turn
 #: triggers are declared in the spec but rejected at load time until they have
 #: one -- a trigger nobody evaluates is damage that silently never lands.
-SETTLEMENT_TRIGGERS = frozenset({"holder_turn_start", "holder_turn_end"})
-RESERVED_TRIGGERS = frozenset({"enter", "caster_turn_start", "on_create"})
+SETTLEMENT_TRIGGERS = frozenset({"enter", "holder_turn_start", "holder_turn_end"})
+RESERVED_TRIGGERS = frozenset({"caster_turn_start", "on_create"})
 SUBJECTS = frozenset({"all", "others", "designated"})
 
 
 def zone_settlement_events(
     engine: Any, instance: Any, combat: dict[str, Any], trigger: str, *,
-    rng: Any, holder_id: str = "",
+    rng: Any, holder_id: str = "", zone_ids: Any = None,
 ) -> list[dict[str, Any]]:
     """Every settlement this trigger fires, as events.
 
@@ -47,8 +48,9 @@ def zone_settlement_events(
         return []
     events: list[dict[str, Any]] = []
     round_index = int(combat.get("round", 0) or 0)
+    only = None if zone_ids is None else {str(item) for item in zone_ids}
     for zone_id, zone in sorted((combat.get("zones") or {}).items()):
-        if not isinstance(zone, dict):
+        if not isinstance(zone, dict) or (only is not None and zone_id not in only):
             continue
         rules = zone.get("settlements")
         if not isinstance(rules, list):
@@ -56,7 +58,7 @@ def zone_settlement_events(
         for rule in rules:
             if not isinstance(rule, dict) or str(rule.get("at")) != trigger:
                 continue
-            for actor_id in _subjects(engine, combat, zone, rule, holder_id):
+            for actor_id in _subjects(engine, combat, zone, rule, holder_id, trigger):
                 if _already_settled(zone, actor_id, round_index):
                     # "A creature makes this save only once per turn": the same
                     # zone cannot hit the same creature twice at one boundary,
@@ -74,9 +76,13 @@ def zone_settlement_events(
 
 def _subjects(
     engine: Any, combat: dict[str, Any], zone: dict[str, Any],
-    rule: dict[str, Any], holder_id: str,
+    rule: dict[str, Any], holder_id: str, trigger: str,
 ) -> list[str]:
     members = zone_members(combat, zone)
+    if trigger == "enter":
+        # 进入是一次移动造成的事实：只有移动者本人算"进入"，圈里原来的人
+        # 不能因为别人走进来就被再结算一次。
+        members = [actor for actor in members if actor == holder_id]
     subject = str(rule.get("subject") or "all")
     if subject == "others":
         caster = str(zone.get("caster_id") or "")
@@ -125,3 +131,44 @@ def _settle_one(
             "source_actor_id": caster,
         })
     return events
+
+
+def entered_zone_events(
+    engine: Any, instance: Any, combat: dict[str, Any], actor_id: str, *,
+    distance: int, target_cell: dict[str, int] | None, rng: Any,
+) -> list[dict[str, Any]]:
+    """Zones this move walks into, settled at the moment of entry.
+
+    Entry is a *transition*, so it needs both sides: where the actor was and
+    where the move puts them.  The preview is a shallow copy carrying only the
+    new coordinate -- nothing is written to state here, the reducer does that
+    when it applies the batch.
+    """
+
+    if spatial.is_grid(combat):
+        if target_cell is None:
+            return []
+        positions = dict(combat.get("spatial_position") or {})
+        current = spatial.position_of(combat, actor_id)
+        positions[actor_id] = {
+            "x": int(target_cell["x"]), "y": int(target_cell["y"]),
+            "footprint": dict(current.get("footprint") or {"w": 1, "h": 1}),
+        }
+        preview = {**combat, "spatial_position": positions}
+    else:
+        positions = dict(combat.get("positions") or {})
+        positions[actor_id] = int(positions.get(actor_id, 0) or 0) + int(distance)
+        preview = {**combat, "positions": positions}
+    entered = [
+        zone_id
+        for zone_id, zone in sorted((combat.get("zones") or {}).items())
+        if isinstance(zone, dict)
+        and zone_contains(preview, zone, actor_id)
+        and not zone_contains(combat, zone, actor_id)
+    ]
+    if not entered:
+        return []
+    return zone_settlement_events(
+        engine, instance, preview, "enter", rng=rng,
+        holder_id=actor_id, zone_ids=entered,
+    )

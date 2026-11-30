@@ -49,18 +49,18 @@ FILLER = [
 CANTRIPS = ["spell:fire_bolt", "spell:ray_of_frost", "spell:light", "spell:mage_hand"]
 
 
-def _choices(runtime: Dnd2024Runtime, level: int) -> dict:
+def _choices(runtime: Dnd2024Runtime, level: int, focus: str = FOCUS) -> dict:
     selection = Dnd2024SpellSelection(runtime.load_bundle("en"))
     requirements = selection.requirements("class:wizard", level)
     count = int(requirements["prepared_spell_count"])
     minimum = int(requirements["spellbook_minimum"])
     cap = int(requirements["maximum_spell_level"])
-    filler = [ref for ref in FILLER if ref != FOCUS]
+    filler = [ref for ref in FILLER if ref != focus]
     prepared = list(filler[:count])
     book = list(filler[:minimum])
     if cap >= 3:
-        prepared[-1] = FOCUS
-        book[-1] = FOCUS
+        prepared[-1] = focus
+        book[-1] = focus
     return {
         "cantrip_refs": CANTRIPS[: requirements["cantrip_count"]],
         "prepared_spell_refs": prepared,
@@ -68,7 +68,7 @@ def _choices(runtime: Dnd2024Runtime, level: int) -> dict:
     }
 
 
-def _sheet(runtime: Dnd2024Runtime, level: int = 5) -> dict:
+def _sheet(runtime: Dnd2024Runtime, level: int = 5, focus: str = FOCUS) -> dict:
     draft = monk_draft(runtime)
     draft.update(
         class_ref="class:wizard",
@@ -78,23 +78,23 @@ def _sheet(runtime: Dnd2024Runtime, level: int = 5) -> dict:
         base_abilities={
             "str": 8, "dex": 13, "con": 14, "int": 15, "wis": 12, "cha": 10,
         },
-        class_spell_choices=_choices(runtime, 1),
+        class_spell_choices=_choices(runtime, 1, focus),
     )
     sheet = runtime.finalize_character(None, draft)
     while int(sheet["ruleset_character"]["build"]["level"]) < level:
         next_level = int(sheet["ruleset_character"]["build"]["level"]) + 1
         preview = runtime.preview_advancement(None, sheet, {})
         picks = advancement_choices(preview)
-        picks["class_spell_choices"] = _choices(runtime, next_level)
+        picks["class_spell_choices"] = _choices(runtime, next_level, focus)
         preview = runtime.preview_advancement(None, sheet, picks)
         assert preview["ok"] is True, preview["errors"]
         sheet = runtime.apply_advancement(None, sheet, picks)
     return sheet
 
 
-def _combat(*, grid: bool = False):
+def _combat(*, grid: bool = False, focus: str = FOCUS):
     runtime = Dnd2024Runtime()
-    engine, instance = monk_instance(runtime, _sheet(runtime), uid="gm")
+    engine, instance = monk_instance(runtime, _sheet(runtime, focus=focus), uid="gm")
     start_combat(engine, instance, hp=100)
     if grid:
         _turn_to_grid(engine, instance)
@@ -145,13 +145,17 @@ def _advance(engine, instance) -> dict:
     return result["event_batch"]["events"]
 
 
-def _cast(engine, instance, *, rolls: list[int]) -> list[dict]:
+def _cast(
+    engine, instance, *, rolls: list[int], spell_ref: str = FOCUS,
+    slot_level: int = 3, targets: list[str] | None = None,
+) -> list[dict]:
     intent = {
         "intent_id": f"cast:{ruleset_runtime.state(instance)['version']}",
         "type": "cast_spell", "submitted_by": "gm", "actor_id": PLAYER,
         # 区域暂时以"某个生物所在格"为锚点：任意点放置要 targeting，
         # `fog_cloud` 的 target_count 也是 1。
-        "spell_ref": FOCUS, "slot_level": 3, "target_ids": [ENEMY],
+        "spell_ref": spell_ref, "slot_level": slot_level,
+        "target_ids": list(targets) if targets is not None else [ENEMY],
         "expected_version": ruleset_runtime.state(instance)["version"],
     }
     result = engine.resolve_intent(instance, intent, SequenceRng(list(rolls)))
@@ -269,7 +273,7 @@ def test_a_trigger_nothing_evaluates_is_refused() -> None:
     bad = {
         "mode": "area", "shape": "sphere", "size_ft": 20,
         "settlements": [{
-            "at": "enter", "subject": "all",
+            "at": "caster_turn_start", "subject": "all",
             "effect": {"save": "dex", "condition": "prone"},
         }],
     }
@@ -285,3 +289,71 @@ def test_a_shape_without_rotation_support_is_refused() -> None:
         }],
     }
     assert "rejected" in _effects(bad)
+
+
+# --- entering an area (grease) -------------------------------------------
+
+GREASE = "spell:grease"
+
+
+def _grease_combat(*, grid: bool) -> tuple:
+    engine, instance = _combat(grid=grid, focus=GREASE)
+    _cast(
+        engine, instance, rolls=[], spell_ref=GREASE, slot_level=1,
+        targets=[ENEMY],
+    )
+    return engine, instance
+
+
+def _move(engine, instance, *, distance: int | None = None,
+          target_cell: dict | None = None) -> list[dict]:
+    intent = {
+        "intent_id": f"move:{ruleset_runtime.state(instance)['version']}",
+        "type": "move", "submitted_by": "gm", "actor_id": PLAYER,
+        "expected_version": ruleset_runtime.state(instance)["version"],
+    }
+    if target_cell is not None:
+        intent["target_cell"] = target_cell
+    else:
+        intent["distance"] = distance
+    result = engine.resolve_intent(instance, intent, SequenceRng([]))
+    assert result["ok"], result
+    assert engine.apply_batch(instance, result["event_batch"])["applied"]
+    return result["event_batch"]["events"]
+
+
+def test_walking_into_grease_settles_at_the_moment_of_entry() -> None:
+    engine, instance = _grease_combat(grid=False)
+    # 油腻区落在敌人所在的 40 尺处，半径 5 尺；玩家从 34 尺走进去。
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 34, ENEMY: 40}
+
+    events = _move(engine, instance, distance=6)
+
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [PLAYER]
+    assert checks[0]["ability"] == "dex"
+    applied = _of(events, "condition.applied", condition="prone")
+    assert [event["target_id"] for event in applied] == [PLAYER]
+    assert applied[0]["duration"] == "until_stand"
+
+
+def test_walking_past_grease_without_entering_does_not_settle() -> None:
+    engine, instance = _grease_combat(grid=False)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 20, ENEMY: 40}
+
+    events = _move(engine, instance, distance=5)  # 20 -> 25，仍在圈外
+
+    assert not _of(events, "check.resolved", kind="saving_throw")
+    assert not _of(events, "condition.applied", condition="prone")
+
+
+def test_on_a_board_stepping_into_the_cube_settles() -> None:
+    engine, instance = _grease_combat(grid=True)
+    zone = _zone(instance)
+    assert zone["shape"] == "cube" and zone["size_ft"] == 10
+    assert zone["origin_point"] == {"x": 5.5, "y": 5.5}
+
+    events = _move(engine, instance, target_cell={"x": 6, "y": 5})
+
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [PLAYER]
