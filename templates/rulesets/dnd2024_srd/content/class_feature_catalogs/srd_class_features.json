@@ -3771,14 +3771,84 @@
           "minimum_level": 2,
           "resource_id": "wild_shape",
           "source_ref": "srd-5.2.1:p42:wild-shape",
-          "summary": "As a Bonus Action, assume a Beast form you know. You keep your HP, Hit Dice, INT/WIS/CHA, creature type and languages; your physical scores, AC (if higher), speeds, senses and attacks come from the beast. You gain Temporary HP equal to your Druid level."
+          "summary": "As a Bonus Action, assume a Beast form you know. You keep your HP, Hit Dice, INT/WIS/CHA, creature type and languages; your physical scores, AC (if higher), speeds, senses and attacks come from the beast. You gain Temporary HP equal to your Druid level.",
+          "capabilities": [
+            {
+              "id": "wild_shape_assume",
+              "cost": {
+                "slot": "bonus_action",
+                "resources": [
+                  {
+                    "id": "wild_shape",
+                    "amount": 1
+                  }
+                ]
+              },
+              "target_kind": "none",
+              "payload_kind": "form",
+              "actions": [
+                {
+                  "kind": "wild_shape_assume"
+                }
+              ]
+            },
+            {
+              "id": "wild_shape_revert",
+              "cost": {
+                "slot": "bonus_action"
+              },
+              "target_kind": "none",
+              "requires_active_form": true,
+              "actions": [
+                {
+                  "kind": "wild_shape_revert"
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "wild_resurgence",
           "minimum_level": 5,
           "resource_id": "wild_resurgence",
           "source_ref": "srd-5.2.1:p42:wild-resurgence",
-          "summary": "Once on each of your turns, if you have no Wild Shape uses left, you can expend a spell slot to regain one use (no action). Alternatively, expend one use to gain a level 1 spell slot (no action); this direction needs a Long Rest before it can be used again."
+          "summary": "Once on each of your turns, if you have no Wild Shape uses left, you can expend a spell slot to regain one use (no action). Alternatively, expend one use to gain a level 1 spell slot (no action); this direction needs a Long Rest before it can be used again.",
+          "capabilities": [
+            {
+              "id": "wild_resurgence_to_use",
+              "cost": {},
+              "exhausted_resource_id": "wild_shape",
+              "once_per_turn": true,
+              "target_kind": "none",
+              "payload_kind": "slot_level",
+              "actions": [
+                {
+                  "kind": "wild_resurgence_to_use"
+                }
+              ]
+            },
+            {
+              "id": "wild_resurgence_to_slot",
+              "cost": {
+                "resources": [
+                  {
+                    "id": "wild_shape",
+                    "amount": 1
+                  },
+                  {
+                    "id": "wild_resurgence",
+                    "amount": 1
+                  }
+                ]
+              },
+              "target_kind": "none",
+              "actions": [
+                {
+                  "kind": "wild_resurgence_to_slot"
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "beast_spells",
@@ -3830,7 +3900,42 @@
           "owner": "subclass:circle_of_the_land",
           "minimum_level": 14,
           "source_ref": "srd-5.2.1:p46:natures-sanctuary",
-          "summary": "Magic action + one Wild Shape use: a 15-foot Cube on the ground within 120 feet for 1 minute or until you are Incapacitated or die. You and your allies have Half Cover there, and allies also gain your Nature's Ward resistance. A Bonus Action moves it up to 60 feet."
+          "summary": "Magic action + one Wild Shape use: a 15-foot Cube on the ground within 120 feet for 1 minute or until you are Incapacitated or die. You and your allies have Half Cover there, and allies also gain your Nature's Ward resistance. A Bonus Action moves it up to 60 feet.",
+          "capabilities": [
+            {
+              "id": "natures_sanctuary",
+              "cost": {
+                "slot": "action",
+                "resources": [
+                  {
+                    "id": "wild_shape",
+                    "amount": 1
+                  }
+                ]
+              },
+              "target_kind": "position",
+              "origin_limit_ft": 120,
+              "actions": [
+                {
+                  "kind": "natures_sanctuary"
+                }
+              ]
+            },
+            {
+              "id": "natures_sanctuary_move",
+              "cost": {
+                "slot": "bonus_action"
+              },
+              "requires_zone_kind": "sanctuary",
+              "target_kind": "position",
+              "origin_limit_ft": 120,
+              "actions": [
+                {
+                  "kind": "natures_sanctuary_move"
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "ability_score_improvement",

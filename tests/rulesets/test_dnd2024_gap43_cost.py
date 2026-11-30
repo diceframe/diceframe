@@ -20,6 +20,9 @@ from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 #: (feature, capability, action kinds) of every capability with an empty cost.
 EMPTY_COST_CAPABILITIES = {
+    # 德鲁伊的 Nature Magician 与它们同类：换资源不占动作槽。
+    ("archdruid", "nature_magician", ("nature_magician",)),
+    ("wild_resurgence", "wild_resurgence_to_use", ("wild_resurgence_to_use",)),
     ("dragon_wings", "dragon_wings_end", ("end_long_effect",)),
     ("font_of_inspiration", "font_slot_exchange", ("inspiration_slot_exchange",)),
     ("font_of_magic", "font_slot_to_points", ("font_slot_to_points",)),
@@ -37,7 +40,7 @@ def _resolver() -> Dnd2024ClassFeatureResolver:
     return Dnd2024ClassFeatureResolver(Dnd2024Runtime().load_bundle("en"))
 
 
-def test_exactly_these_five_capabilities_declare_no_cost() -> None:
+def test_exactly_these_seven_capabilities_declare_no_cost() -> None:
     empty = set()
     for definition in _resolver().catalog.features.values():
         for capability in definition.capabilities:
@@ -70,6 +73,11 @@ def test_an_empty_cost_needs_no_slot_and_reports_nothing_to_pay() -> None:
         )
         view = next(view for view in views if view.id == capability_id)
 
+        if not view.available:
+            # 空成本不等于"随时可用"：Archdruid 与 Wild Resurgence 是高等级
+            # 授予的特性，空角色上本来就不该出现。这条用例问的是槽位。
+            assert "not available" in view.blocked_reason
+            continue
         assert view.available is True, (capability_id, view.blocked_reason)
         assert view.blocked_reason == ""
         assert view.costs == ()

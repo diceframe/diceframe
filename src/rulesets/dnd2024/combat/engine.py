@@ -355,12 +355,6 @@ class Dnd2024CombatEngine(
             ))
         elif intent_type == "land_aid":
             events.extend(self._land_aid_events(instance, combat, intent, rng))
-        elif intent_type == "nature_sanctuary":
-            events.extend(self._nature_sanctuary_events(instance, combat, intent))
-        elif intent_type == "wild_resurgence":
-            events.extend(self._wild_resurgence_events(instance, combat, intent))
-        elif intent_type in {"form.assume", "form.revert"}:
-            events.extend(self._form_events(instance, combat, intent))
         elif intent_type == "ability_check":
             events.extend(self._ability_check_events(
                 combat, intent, self._actor_view(instance, combat, str(intent["actor_id"])), rng,

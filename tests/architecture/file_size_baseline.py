@@ -23,8 +23,9 @@ SIZE_BASELINE: dict[str, int] = {
     "src/engine/economy.py": 1639,
     "src/plugin_host/host.py": 2127,
     "src/rulesets/dnd2024/combat/check_windows.py": 1854,
-    "src/rulesets/dnd2024/combat/resolution.py": 1773,
-    "src/rulesets/dnd2024/combat/validation.py": 1648,
+    "src/rulesets/dnd2024/combat/resolution.py": 1927,
+    "src/rulesets/dnd2024/combat/validation.py": 1687,
+    "src/rulesets/dnd2024/features/models.py": 1559,
     "src/rulesets/dnd2024/features/resolver.py": 1958,
     # Crossed 1500 when the feat chain (#902 + #922) merged; extraction is tracked.
     "src/rulesets/dnd2024/progression/advancement.py": 1577,

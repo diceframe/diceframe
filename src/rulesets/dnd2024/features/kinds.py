@@ -37,6 +37,34 @@ class CapabilityOperations(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         capability: FeatureCapability,
     ) -> list[dict[str, Any]]: ...
+    def _canonical_for_actor(
+        self, instance: Any, actor_id: str,
+    ) -> dict[str, Any]: ...
+
+    def _validate_wild_shape_form(
+        self, intent: dict[str, Any], level: int,
+    ) -> None: ...
+
+    def _validate_known_form(
+        self, character: dict[str, Any], level: int, form_ref: str,
+    ) -> None: ...
+
+    def _wild_resurgence_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
+    def _form_capability_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
+    def _nature_sanctuary_zone_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
+    def _wild_resurgence_slot_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
     def _nature_magician_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     ) -> list[dict[str, Any]]: ...
@@ -143,6 +171,15 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     ),
     "innate_sorcery": KindHandler(resolve=effects.innate_sorcery),
     "nature_magician": KindHandler(resolve=effects.nature_magician),
+    "wild_resurgence_to_use": KindHandler(resolve=effects.wild_resurgence_to_use),
+    "wild_resurgence_to_slot": KindHandler(resolve=effects.wild_resurgence_to_slot),
+    "natures_sanctuary": KindHandler(resolve=effects.natures_sanctuary),
+    "natures_sanctuary_move": KindHandler(resolve=effects.natures_sanctuary_move),
+    "wild_shape_assume": KindHandler(
+        resolve=effects.wild_shape_assume,
+        validate=effects.validate_wild_shape_assume,
+    ),
+    "wild_shape_revert": KindHandler(resolve=effects.wild_shape_revert),
     "restore_feature_use": KindHandler(
         resolve=effects.restore_feature_use, validate=effects.validate_restore_feature_use,
         requires_resource_cost=True,

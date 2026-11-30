@@ -71,6 +71,9 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/check_modes.py", "feature_literal", "feature_value:precise_hunter"),
     DependencyDebt("src/rulesets/dnd2024/combat/spell_resolution.py", "intent_switch", "spell_push_ft"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "spell_push_ft"),
+    # ``origin`` 是一个战场坐标，不是特性词汇：守护它的 capability 校验必须读
+    # 这个字段才能判距离。登记在此而不是让 validation 去猜目标。
+    DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "origin"),
     # S0-F7R: the mastery registry names its own effect kinds, and the commit
     # step branches on them.  Both are data about a *declaration*, not a
     # feature name, so they belong to the mastery module rather than to

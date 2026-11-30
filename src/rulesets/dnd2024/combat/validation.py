@@ -1137,7 +1137,6 @@ class CombatValidationMixin(
             raise CombatIntentError("only the GM can submit enemy intents")
         # 特性资格排在版本、回合与归属之后：轮不到的人、别人的角色，先拿到的是
         # 拒绝本身，而不是这个角色还剩几次 Wild Shape。
-        if intent_type == "wild_resurgence":
             self._validate_druid_conversion(instance, intent, state)
         if intent_type in {"form.assume", "form.revert"}:
             self._validate_form_intent(instance, intent)
@@ -1382,6 +1381,46 @@ class CombatValidationMixin(
                     f"{self.features.catalog.label(capability_id, capability_id)} requires "
                     f"{self.features.catalog.label(capability.requires_feature_id, capability.requires_feature_id)}"
                 )
+            if capability.requires_active_form:
+                # 形态是运行时事实（forms.active），不是角色身上的 condition。
+                if not str(actor.get("form_ref") or ""):
+                    raise CombatIntentError(
+                        "this capability needs an active form"
+                    )
+            if capability.requires_zone_kind:
+                wanted = str(capability.requires_zone_kind)
+                present = any(
+                    isinstance(zone, dict) and str(zone.get("kind") or "") == wanted
+                    for zone in (combat.get("zones") or {}).values()
+                )
+                if not present:
+                    raise CombatIntentError(
+                        f"this capability needs a {wanted} zone on the battlefield"
+                    )
+            if capability.origin_limit_ft > 0:
+                origin = intent.get("origin")
+                if isinstance(origin, bool) or not isinstance(origin, int):
+                    raise CombatIntentError(
+                        "this capability needs an origin position"
+                    )
+                actor_position = int(actor.get("position", 0) or 0)
+                if abs(origin - actor_position) > capability.origin_limit_ft:
+                    raise CombatIntentError(
+                        "the origin is beyond this capability's range "
+                        f"({capability.origin_limit_ft} feet)"
+                    )
+                # 移动既有区域时，一次只能挪 60 尺：限制的是"区域的新位置与旧
+                # 位置的距离"，与施法者到新位置的距离是两件事。
+                if str(intent.get("mode") or "") == "move":
+                    zone = (combat.get("zones") or {}).get(
+                        sanctuary_zone_id(str(actor["actor_id"]))
+                    )
+                    if isinstance(zone, dict):
+                        old_origin = int(zone.get("origin", 0) or 0)
+                        if abs(origin - old_origin) > SANCTUARY_MOVE_LIMIT_FT:
+                            raise CombatIntentError(
+                                "a moved zone may travel at most 60 feet at a time"
+                            )
             if capability.exhausted_resource_id:
                 # 与池相反：还有余额时这条价格根本不成立。
                 state = resource_state(

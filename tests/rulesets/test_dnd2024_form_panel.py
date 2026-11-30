@@ -497,7 +497,7 @@ def test_a_druid_can_assume_a_beast_form() -> None:
 
     state = ruleset_runtime.state(instance)
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-1", "type": "form.assume",
+        "intent_id": "shape-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -521,7 +521,7 @@ def test_legacy_druid_without_known_form_state_uses_the_safe_bootstrap() -> None
     state = __import__("src.engine.modules", fromlist=["ruleset_runtime"]).ruleset_runtime.state(instance)
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "legacy-shape", "type": "form.assume",
+        "intent_id": "legacy-shape", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -537,7 +537,7 @@ def test_available_intents_exposes_assume_and_revert_controls() -> None:
 
     state = __import__("src.engine.modules", fromlist=["ruleset_runtime"]).ruleset_runtime.state(instance)
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-ui", "type": "form.assume",
+        "intent_id": "shape-ui", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -554,7 +554,7 @@ def test_wild_shape_refuses_a_form_above_the_level_cap() -> None:
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-2", "type": "form.assume",
+        "intent_id": "shape-2", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "brown-bear",
     }, rng([]))
@@ -567,7 +567,7 @@ def test_wild_shape_refuses_a_non_beast_form() -> None:
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-3", "type": "form.assume",
+        "intent_id": "shape-3", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "skeleton",
     }, rng([]))
@@ -580,12 +580,12 @@ def test_reverting_requires_an_active_form() -> None:
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-4", "type": "form.revert",
+        "intent_id": "shape-4", "type": "class_capability", "capability_id": "wild_shape_revert", "mode": "revert",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm",
     }, rng([]))
     assert result["ok"] is False
-    assert "no shape" in result["error"]
+    assert "active form" in result["error"]
 
 
 def test_new_incapacitation_is_seen_by_the_same_batch_shape_exit_sweep() -> None:
@@ -696,7 +696,7 @@ def _shaped_druid(level: int):
 
     state = ruleset_runtime.state(instance)
     result = engine.resolve_intent(instance, {
-        "intent_id": f"shape-{level}", "type": "form.assume",
+        "intent_id": f"shape-{level}", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -926,7 +926,7 @@ def test_the_revert_reason_is_set_by_the_engine() -> None:
 
     _stored_shape(instance)
     result = engine.resolve_intent(instance, {
-        "intent_id": "revert-1", "type": "form.revert",
+        "intent_id": "revert-1", "type": "class_capability", "capability_id": "wild_shape_revert", "mode": "revert",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm",
         "reason": "death",
@@ -1022,7 +1022,7 @@ def test_outside_combat_the_shape_intent_reports_the_real_reason() -> None:
     # 版本、战斗状态、回合与归属先于特性资格：否则玩家在战斗外看到的是
     # "附赠动作已用完"，而不是这里真正的原因。
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-outside", "type": "form.assume",
+        "intent_id": "shape-outside", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -1150,19 +1150,22 @@ def test_wild_resurgence_converts_a_slot_into_a_use_only_when_empty() -> None:
 
     state = ruleset_runtime.state(instance)
     blocked = engine.resolve_intent(instance, {
-        "intent_id": "wr-1", "type": "wild_resurgence",
+        "intent_id": "wr-1", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
         "expected_version": state["version"], "submitted_by": "gm",
-        "actor_id": "player:gm", "direction": "slot_to_use", "slot_level": 1,
+        "actor_id": "player:gm", "slot_level": 1,
     }, rng([]))
     assert blocked["ok"] is False
-    assert "still have Wild Shape uses" in blocked["error"]
+    # capability 的拒绝文案：exhausted_resource_id 未满足。
+    assert "not exhausted" in blocked["error"]
 
     engine, instance, rng = _conversion_engine(5, uses=0)
     state = ruleset_runtime.state(instance)
     allowed = engine.resolve_intent(instance, {
-        "intent_id": "wr-2", "type": "wild_resurgence",
+        "intent_id": "wr-2", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
         "expected_version": state["version"], "submitted_by": "gm",
-        "actor_id": "player:gm", "direction": "slot_to_use", "slot_level": 1,
+        "actor_id": "player:gm", "slot_level": 1,
     }, rng([]))
     assert allowed["ok"] is True, allowed.get("error")
     kinds = [event["type"] for event in allowed["event_batch"]["events"]]
@@ -1177,9 +1180,10 @@ def test_wild_resurgence_converts_a_use_into_a_level_one_slot() -> None:
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "wr-3", "type": "wild_resurgence",
+        "intent_id": "wr-3", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_slot",
         "expected_version": ruleset_runtime.state(instance)["version"],
-        "submitted_by": "gm", "actor_id": "player:gm", "direction": "use_to_slot",
+        "submitted_by": "gm", "actor_id": "player:gm",
     }, rng([]))
     assert result["ok"] is True, result.get("error")
     created = [
@@ -1263,7 +1267,7 @@ def test_wild_shape_is_gated_by_the_feature_not_the_level_number() -> None:
     character.setdefault("progression", {})["tracks"] = {}
     character.setdefault("features", {})["feature_choices"] = []
     result = engine.resolve_intent(instance, {
-        "intent_id": "gate-1", "type": "form.assume",
+        "intent_id": "gate-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -1307,7 +1311,7 @@ def test_a_merged_item_cannot_be_activated_in_beast_form() -> None:
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "merge-1", "type": "form.assume",
+        "intent_id": "merge-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
         "equipment_modes": {item_ref: "merge"},
@@ -1439,7 +1443,7 @@ def test_a_shaped_druid_can_attack_with_the_beasts_profile() -> None:
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "bite-1", "type": "form.assume",
+        "intent_id": "bite-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -1469,7 +1473,7 @@ def test_a_shaped_druid_sees_the_beasts_traits() -> None:
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "trait-1", "type": "form.assume",
+        "intent_id": "trait-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -1528,7 +1532,7 @@ def test_mixed_equipment_modes_filter_merged_items_from_equipment_hands_and_acti
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "mixed-1", "type": "form.assume",
+        "intent_id": "mixed-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
         "equipment_modes": {
@@ -1576,7 +1580,7 @@ def test_dropped_equipment_loses_ac_hands_and_activation_while_shaped(monkeypatc
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "drop-1", "type": "form.assume",
+        "intent_id": "drop-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
         "equipment_mode": "drop",

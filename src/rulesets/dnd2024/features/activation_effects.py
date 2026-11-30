@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
+from ..spells.font_of_magic import declaring_class_level
 from .models import ResourceCost
 from .resources import USAGE_SCOPE_LONG_REST, feature_usage_count, long_effects, resource_state
 
@@ -222,6 +223,109 @@ def action_surge(
         "grants": {"surge_action": 1},
         "flags": {"action_surge_used": True},
     }]
+
+
+def wild_resurgence_to_use(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any = None,
+) -> list[dict[str, Any]]:
+    """Spend a spell slot to regain one Wild Shape use (SRD p42).
+
+    Only usable when every use is gone -- ``exhausted_resource_id`` on the
+    declaration, not a check here.  The slot spend is marked ``exchange`` so it
+    does not also consume this turn's "cast with a slot" credit.
+    """
+
+    return context.operations._wild_resurgence_events(
+        context.instance, context.combat,
+        {**context.intent, "direction": "slot_to_use"},
+    )
+
+
+def wild_resurgence_to_slot(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any = None,
+) -> list[dict[str, Any]]:
+    """Spend one Wild Shape use for a level 1 slot (SRD p42).
+
+    The two spends are declared in ``cost.resources``; this only creates the
+    slot and records the once-per-long-rest direction, so the resource events
+    are not emitted twice.
+    """
+
+    return context.operations._wild_resurgence_slot_events(
+        context.instance, context.combat, context.intent,
+    )
+
+
+def validate_wild_shape_assume(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    """Beast form, CR ceiling, flight, equipment modes -- before any spend.
+
+    These used to hang off the ``form.assume`` intent's own validator.  On the
+    capability channel the rejection has to happen here: raising during resolve
+    would surface as a server error instead of a refused intent.
+    """
+
+    from ...dnd2024.combat.primitives import CombatIntentError  # local: avoid a cycle
+
+    try:
+        character = context.operations._canonical_for_actor(
+            context.instance, str(context.intent["actor_id"]),
+        )
+        level = declaring_class_level(character, "druid")
+        context.operations._validate_wild_shape_form(context.intent, level)
+        context.operations._validate_known_form(
+            character, level, str(context.intent.get("form_ref") or ""),
+        )
+    except CombatIntentError as exc:
+        return str(exc)
+    return ""
+
+
+def wild_shape_assume(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any = None,
+) -> list[dict[str, Any]]:
+    """Become a stat-block form (SRD p42)."""
+
+    return context.operations._form_capability_events(
+        context.instance, context.combat, {**context.intent, "mode": "assume"},
+    )
+
+
+def wild_shape_revert(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any = None,
+) -> list[dict[str, Any]]:
+    """Return to your own body (SRD p42)."""
+
+    return context.operations._form_capability_events(
+        context.instance, context.combat, {**context.intent, "mode": "revert"},
+    )
+
+
+def natures_sanctuary(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any = None,
+) -> list[dict[str, Any]]:
+    """Place the 15-foot Cube (SRD p43)."""
+
+    return context.operations._nature_sanctuary_zone_events(
+        context.instance, context.combat, context.intent,
+    )
+
+
+def natures_sanctuary_move(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any = None,
+) -> list[dict[str, Any]]:
+    """Move the existing Cube as a Bonus Action."""
+
+    return context.operations._nature_sanctuary_zone_events(
+        context.instance, context.combat, {**context.intent, "mode": "move"},
+    )
 
 
 def nature_magician(
