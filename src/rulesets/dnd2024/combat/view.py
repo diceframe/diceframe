@@ -24,7 +24,7 @@ from src.rulesets.dnd2024.features.resources import (
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
 from .check_modes import marked_target_id, sense_declarations
-from .obscurement import zone_covers
+from .obscurement import zone_contains
 from .check_windows import LUCKY_RESOURCE
 from .primitives import (
     slot_available,
@@ -387,7 +387,6 @@ class CombatViewMixin:
         )
         if land and owns:
             return mapping.get(land, "")
-        position = int((combat.get("positions") or {}).get(actor_id, 0) or 0)
         for zone in (combat.get("zones") or {}).values():
             if not isinstance(zone, dict) or not zone.get("resistance_from_owner"):
                 continue
@@ -395,7 +394,7 @@ class CombatViewMixin:
                 ("player:", "companion:")
             ):
                 continue
-            if not zone_covers(zone, int(zone.get("origin", 0) or 0), position):
+            if not zone_contains(combat, zone, actor_id):
                 continue
             shared = str(zone.get("ward_type") or "")
             if shared:

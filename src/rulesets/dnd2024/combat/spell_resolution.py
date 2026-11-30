@@ -546,7 +546,7 @@ class CombatSpellResolutionMixin:
         anchor_id = target_ids[0] if target_ids else actor_id
         origin = self._position(combat, anchor_id)
         zone_id = f"{spell_ref}:{actor_id}:{intent.get('intent_id', '')}"
-        return {
+        payload = {
             "type": "dnd2024.zone.created",
             "zone_id": zone_id,
             "kind": "sphere",
@@ -562,6 +562,15 @@ class CombatSpellResolutionMixin:
                 effect, spell, slot_level, plan,
             ).rounds or 10,
         }
+        if spatial.is_grid(combat):
+            # 二维棋盘上的原点取锚点所在的格；任意点放置要 targeting，留给后续片
+            # （任务书 §6）。拿不到格就不写字段：区域在 grid 下会明确报错，
+            # 而不是退回用一条棋盘上不存在的坐标。
+            point = spatial.zone_origin_point(combat, anchor_id)
+            if point is not None:
+                payload["projection"] = "grid_2d"
+                payload["origin_point"] = point
+        return payload
 
     def _duration_for(
         self, effect: dict[str, Any], spell: dict[str, Any] | None,

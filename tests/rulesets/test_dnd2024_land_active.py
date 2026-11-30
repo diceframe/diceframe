@@ -254,7 +254,7 @@ def test_an_ally_inside_the_sanctuary_borrows_the_ward_resistance() -> None:
     zone = {"shape": "cube", "size_ft": 15, "origin": 0, "beneficiaries": "allies"}
     positions = {"player:gm": 0, "player:ally": 7, "enemy:goblin-1": 10}
     inside = zone_members(
-        {"positions": positions}, zone, positions,
+        {"positions": positions}, zone,
         lambda actor: actor.startswith("player:"),
     )
     assert inside == ["player:ally", "player:gm"]   # 稳定顺序；敌人不在受益者之列
