@@ -119,7 +119,7 @@ async def test_tool_test_rpc_timeout_is_bounded_by_the_worker_policy(tmp_path):
                                  base_dir=tmp_path, rpc_timeout=0.5)
     assert time.monotonic() - started < 10
     assert result['ok'] is False
-    assert '超时' in result['error']
+    assert 'timed out' in result['error']
 
 
 @pytest.mark.asyncio
@@ -179,4 +179,4 @@ async def test_tool_test_rejects_runtime_only_entrypoint_placeholders(tmp_path):
     result = await run_tool_test(project(files), project_id='project-test', tool='echo',
                                  arguments={}, sandbox_backend=local_backend, base_dir=tmp_path)
     assert result['ok'] is False
-    assert '占位符' in result['error']
+    assert 'placeholder' in result['error']

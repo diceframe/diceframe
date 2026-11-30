@@ -57,7 +57,7 @@ async def api_creator_project_tool_test(request: web.Request) -> web.Response:
     try:
         body = await request.json()
         if not isinstance(body, dict):
-            raise ValueError("请求体必须是 JSON 对象")
+            raise ValueError("expected a JSON object")
         result = await _get_api(request).test_creator_tool(
             _owner_id(request),
             request.match_info["project_id"],
@@ -66,9 +66,15 @@ async def api_creator_project_tool_test(request: web.Request) -> web.Response:
             arguments=body.get("arguments"),
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response(
+            error_payload('webui.routes.creator.project_not_found', detail=str(exc)),
+            status=404,
+        )
     except (ValueError, PermissionError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response(
+            error_payload('webui.routes.creator.tool_test_rejected', detail=str(exc)),
+            status=409,
+        )
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 

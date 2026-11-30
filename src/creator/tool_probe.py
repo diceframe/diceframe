@@ -26,7 +26,7 @@ def _options(argv: list[str]) -> dict[str, str]:
         flag = argv[index]
         key = flag[2:] if flag.startswith("--") else ""
         if key not in values or index + 1 >= len(argv):
-            raise ValueError("工具探测参数无效")
+            raise ValueError("invalid tool probe arguments")
         values[key] = argv[index + 1]
         index += 2
     return values
@@ -35,21 +35,21 @@ def _options(argv: list[str]) -> dict[str, str]:
 def _entrypoint() -> list[str]:
     manifest = json.loads(Path("plugin.json").read_text(encoding="utf-8"))
     if not isinstance(manifest, dict) or manifest.get("plugin_type") != "tool":
-        raise ValueError("工程不是 tool 插件")
+        raise ValueError("project is not a tool plugin")
     command = manifest.get("entrypoint")
     if (not isinstance(command, list) or not command
             or not all(isinstance(item, str) and item for item in command)):
-        raise ValueError("tool 插件缺少可执行的 entrypoint")
+        raise ValueError("tool plugin has no executable entrypoint")
     if any(item.startswith(placeholder) for item in command
            for placeholder in ("{app_root}", "{data_dir}", "{plugin_dir}")):
-        raise ValueError("工具测试暂不支持该 entrypoint 占位符")
+        raise ValueError("tool test does not support this entrypoint placeholder")
     return [sys.executable if item == "{python}" else item for item in command]
 
 
 def _error_text(error: object) -> str:
     if isinstance(error, dict):
-        return str(error.get("message") or "工具返回错误")
-    return str(error or "工具返回错误")
+        return str(error.get("message") or "tool returned an error")
+    return str(error or "tool returned an error")
 
 
 def _call(process: subprocess.Popen, payload: dict, timeout: float) -> dict:
@@ -68,14 +68,14 @@ def _call(process: subprocess.Popen, payload: dict, timeout: float) -> dict:
                 detail = (process.stderr.read() or "").strip()[:2000]
             except (OSError, ValueError):
                 detail = ""
-        raise TimeoutError("工具进程在超时内没有响应" + (f"：{detail}" if detail else ""))
+        raise TimeoutError("tool process timed out before responding" + (f"：{detail}" if detail else ""))
     if len(line.encode("utf-8")) > MAX_MESSAGE_BYTES:
-        raise ValueError("工具进程的响应超过上限")
+        raise ValueError("tool process response exceeds the limit")
     response = json.loads(line)
     if not isinstance(response, dict) or response.get("jsonrpc") != "2.0":
-        raise ValueError("工具进程返回了无效的 JSON-RPC 响应")
+        raise ValueError("tool process returned an invalid JSON-RPC response")
     if response.get("id") != payload["id"]:
-        raise ValueError("工具进程返回了不匹配的响应 id")
+        raise ValueError("tool process returned a mismatched response id")
     if "error" in response:
         raise ValueError(_error_text(response["error"]))
     return response
@@ -87,13 +87,13 @@ def main(argv: list[str]) -> int:
         options = _options(argv)
         tool = options["tool"].strip()
         if not tool:
-            raise ValueError("工具名不能为空")
+            raise ValueError("tool name must not be empty")
         timeout = float(options["timeout"])
         if not 0 < timeout <= 60:
-            raise ValueError("工具调用超时设置超出范围")
+            raise ValueError("tool call timeout is out of range")
         arguments = json.loads(options["arguments"])
         if not isinstance(arguments, dict):
-            raise ValueError("工具参数必须是 JSON 对象")
+            raise ValueError("tool arguments must be a JSON object")
         env = {key: value for key, value in os.environ.items()
                if key.upper() not in {"PYTHONPATH", "PYTHONHOME", "NODE_PATH"}}
         process = subprocess.Popen(
@@ -104,14 +104,14 @@ def main(argv: list[str]) -> int:
                                       "params": {"protocol_version": PROTOCOL_VERSION}},
                             timeout=min(timeout, 5))
         if not isinstance(initialized.get("result"), dict):
-            raise ValueError("工具进程没有返回协议握手结果")
+            raise ValueError("tool process returned no handshake result")
         called = _call(process, {"jsonrpc": "2.0", "id": 2, "method": "tool.call",
                                  "params": {"name": tool, "arguments": arguments,
                                             "context": {"source": "creator_tool_test"}}},
                        timeout=timeout)
         encoded = json.dumps({"ok": True, "tool": tool, "result": called.get("result")})
         if len(encoded.encode("utf-8")) > MAX_MESSAGE_BYTES:
-            raise ValueError("工具结果超出可返回上限")
+            raise ValueError("tool result exceeds the return limit")
         print(encoded, flush=True)
         return 0
     except Exception as exc:  # noqa: BLE001 - every probe failure is reported as data

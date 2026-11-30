@@ -3,3 +3,4 @@
   project_not_found: "Creator 工程不存在或不可访问：%{detail}"
   playtest_rejected: "试玩请求被拒绝：%{detail}"
   playtest_invalid: "试玩请求格式无效：%{detail}"
+  tool_test_rejected: "工具测试请求被拒绝：%{detail}"

@@ -3,3 +3,4 @@ en:
   project_not_found: "Creator project not found or not accessible: %{detail}"
   playtest_rejected: "Playtest request rejected: %{detail}"
   playtest_invalid: "Playtest request is invalid: %{detail}"
+  tool_test_rejected: "Tool test request rejected: %{detail}"

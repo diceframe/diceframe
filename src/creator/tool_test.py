@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from src.creator.worker import WorkerPolicy, run_worker
+from src.localization.messages import t
 
 PROBE_FILENAME = "_diceframe_tool_probe.py"
 PROBE_SOURCE = Path(__file__).with_name("tool_probe.py")
@@ -22,6 +23,10 @@ TOOL_RPC_TIMEOUT_SECONDS = 20.0
 MAX_TOOL_NAME_CHARS = 200
 MAX_TOOL_ARGUMENT_BYTES = 4096
 _TOOL_TEST_OUTPUT_BYTES = 128 * 1024
+
+
+def _m(key: str, **params: object) -> str:
+    return t(f"creator.tool_test.{key}", **params)
 
 
 def _manifest(files: dict[str, str]) -> dict:
@@ -39,25 +44,25 @@ def _validated_call(project: dict, tool: Any, arguments: Any, rpc_timeout: float
     files = project.get("files") or {}
     if (not isinstance(tool, str) or not tool.strip() or len(tool) > MAX_TOOL_NAME_CHARS
             or any(ord(char) < 32 for char in tool)):
-        raise ValueError("工具测试需要有效的工具名")
+        raise ValueError(_m("invalid_tool"))
     if arguments is None:
         arguments = {}
     if not isinstance(arguments, dict):
-        raise ValueError("工具测试参数必须是 JSON 对象")
+        raise ValueError(_m("invalid_arguments"))
     encoded = json.dumps(arguments, ensure_ascii=False)
     if len(encoded.encode("utf-8")) > MAX_TOOL_ARGUMENT_BYTES:
-        raise ValueError("工具测试参数超过 4 KiB")
+        raise ValueError(_m("arguments_too_large"))
     if not 0 < float(rpc_timeout) <= 60:
-        raise ValueError("工具测试超时设置超出范围")
+        raise ValueError(_m("timeout_out_of_range"))
     manifest = _manifest(files)
     if manifest.get("plugin_type") != "tool":
-        raise ValueError("工程不是 tool 插件，不能执行工具测试")
+        raise ValueError(_m("not_tool_plugin"))
     entrypoint = manifest.get("entrypoint")
     if (not isinstance(entrypoint, list) or not entrypoint
             or not all(isinstance(item, str) and item for item in entrypoint)):
-        raise ValueError("tool 插件缺少可执行的 entrypoint")
+        raise ValueError(_m("missing_entrypoint"))
     if any(str(path).replace("\\", "/").split("/", 1)[0] == PROBE_FILENAME for path in files):
-        raise ValueError("工程包含与工具测试探测脚本同名的文件，拒绝执行")
+        raise ValueError(_m("probe_collision"))
     return files, tool.strip(), encoded
 
 
@@ -77,10 +82,10 @@ def _probe_result(stdout: Any) -> dict | None:
 
 def _require_revision(project: dict, expected_revision: Any) -> int:
     if type(expected_revision) is not int or expected_revision < 0:
-        raise ValueError("expected_revision 必须是非负整数")
+        raise ValueError(_m("invalid_revision"))
     revision = project.get("revision")
     if revision != expected_revision:
-        raise ValueError("工程版本已变化，请重新读取后再测试工具")
+        raise ValueError(_m("stale_revision"))
     return int(revision)
 
 
@@ -127,7 +132,7 @@ async def run_tool_test(
         for relative, content in files.items():
             target = (workspace / str(relative).replace("\\", "/")).resolve()
             if workspace not in target.parents:
-                raise ValueError("工程文件路径越界")
+                raise ValueError(_m("path_escape"))
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(str(content), encoding="utf-8")
         (workspace / PROBE_FILENAME).write_text(
@@ -145,14 +150,14 @@ async def run_tool_test(
     if not result.get("ok"):
         error = (parsed or {}).get("error") or str(result.get("stderr") or "").strip()[:2000]
         if not error:
-            error = "工具测试超时" if result.get("status") == "timeout" else "工具测试执行失败"
+            error = _m("timed_out") if result.get("status") == "timeout" else _m("execution_failed")
         return {"ok": False, "project_id": project_id, "revision": revision,
                 "tool": tool_name, "status": str(result.get("status") or "failed"),
                 "error": str(error)[:2000], "sandbox": bool(result.get("sandbox"))}
     if not isinstance(parsed, dict) or parsed.get("ok") is not True:
         return {"ok": False, "project_id": project_id, "revision": revision,
                 "tool": tool_name, "status": "invalid_response",
-                "error": "工具测试没有返回有效结果", "sandbox": bool(result.get("sandbox"))}
+                "error": _m("invalid_result"), "sandbox": bool(result.get("sandbox"))}
     return {"ok": True, "project_id": project_id, "revision": revision, "tool": tool_name,
             "result": parsed.get("result"), "sandbox": True,
             "elapsed_ms": result.get("elapsed_ms")}
