@@ -24,7 +24,7 @@ describe('app navigation', () => {
 
   it('keeps content and management route identity independent of labels', () => {
     expect(appNavGroups.find(group => group.id === 'content')?.itemIds)
-      .toEqual(['library', 'creator', 'modules', 'rules', 'lorebook'])
+      .toEqual(['lorebook', 'library', 'creator', 'modules', 'rules'])
     expect(appNavGroups.find(group => group.id === 'content')?.defaultItemId).toBe('library')
     expect(appNavGroups.find(group => group.id === 'management')?.itemIds)
       .toEqual(['memory', 'logs', 'plugins', 'settings'])

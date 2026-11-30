@@ -66,15 +66,14 @@ export const appNavItems = [
   { id: 'settings', labelKey: 'navSettings', icon: SettingsOutline },
 ] as const satisfies readonly AppNavItem[]
 
-// W1 拍板 F：创作工坊从一级入口移入「内容」组，使用动线排序
-// （内容库=用什么 → 创作工坊=做什么 → 内容包=装什么 → 规则=怎么跑 → 世界书）。
+// 世界资料（world lore）排在最前，其后按动线：内容库 → 创作工坊 → 内容包 → 规则。
 export const appNavGroups = [
   {
     id: 'content',
     labelKey: 'navContent',
     icon: BookOutline,
     defaultItemId: 'library',
-    itemIds: ['library', 'creator', 'modules', 'rules', 'lorebook'],
+    itemIds: ['lorebook', 'library', 'creator', 'modules', 'rules'],
   },
   {
     id: 'management',
