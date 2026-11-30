@@ -356,3 +356,29 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
 - **Land's Aid 仍按 theater 语义**（不给 `projection` 时走 1D）：它在 grid 下同样没有放置坐标，改变行为需要先有 targeting。
 - **立方不看面朝向**：居中处理，与 theater 的 `± size/2` 一致。
 - **高度不参与**（D3）。
+
+### 8.4 步 2（2026-11-30，已实现，本地未推送）
+
+| 项 | 结果 |
+|---|---|
+| 结算声明 | `spell_effects` 新增 `mode: "area"`，带 `shape` / `size_ft` / `settlements` |
+| 结算执行 | `combat/area_settlement.py`，在 resolution 的回合边界求值 |
+| 记账 | `dnd2024.zone.settled` → `zone["settled"][actor] = round`，去重键是 (zone, actor, round) |
+| 首批法术 | `stinking_cloud`（`holder_turn_start`，CON 豁免，失败则 `poisoned` 到 `target_turn_end`） |
+| 两种模式 | theater 与 grid 各一条端到端用例 |
+
+**与计划的偏差**：§4 步 2 原写 `grease` + `stinking_cloud`。实际只做了 `stinking_cloud`——`grease` 的两条触发都含 `enter`（"进入区域或在其内结束回合"），而 `enter` 还没有调用点。按"不实现就不接受声明"的原则，`enter` 在装载期被拒绝，`grease` 顺延到步 2b。
+
+**只开两个触发**：`holder_turn_start` / `holder_turn_end`。`enter` / `caster_turn_start` / `on_create` 在装载期抛错，不是被静默忽略。
+
+### 8.5 步 2 途中修掉的三个问题
+
+1. **开场第一个 turn-start 的 `combat` 是 `None`**：`_turn_start_events(instance, None, first, rng)` 在战斗状态建立前就跑了，结算扫描直接解引用崩。改为提前返回（那时场上不可能有区域）。
+2. **`zone.settled` 没注册**：reducer 缺少该事件分支，apply_batch 抛 `unsupported event type`。补了分支并落盘记账——丢事件会让同一回合重复结算。
+3. **区域需要一个锚点目标**：校验层要求 1 个目标（`target_count` 缺省 1，`fog_cloud` 也是这么做的）。所以区域暂时以"某个生物所在格"为锚点，与 §8.3 的已知限制同源。
+
+### 8.6 仍未做（步 2 之后）
+
+- `enter` 触发与 `grease`（步 2b）：需要移动结算处的"进入前/后成员差集"。
+- `caster_turn_start` / `on_create`。
+- 结算里的**伤害**（当前只支持豁免 + 条件）；`cloudkill`/`spirit_guardians` 需要它。
