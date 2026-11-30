@@ -224,6 +224,22 @@ def action_surge(
     }]
 
 
+def nature_magician(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+    rng: Any = None,
+) -> list[dict[str, Any]]:
+    """Archdruid's Nature Magician: N Wild Shape uses become a 2N-level slot.
+
+    The spend is not a fixed cost (N comes from the payload), so it happens
+    here rather than in ``cost.resources``; the once-per-long-rest ledger is
+    the ``archdruid`` resource, checked through ``pool_resource_id``.
+    """
+
+    return context.operations._nature_magician_events(
+        context.instance, context.combat, context.intent,
+    )
+
+
 def innate_sorcery(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
 ) -> list[dict[str, Any]]:

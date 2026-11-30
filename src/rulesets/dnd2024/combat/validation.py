@@ -1137,7 +1137,7 @@ class CombatValidationMixin(
             raise CombatIntentError("only the GM can submit enemy intents")
         # 特性资格排在版本、回合与归属之后：轮不到的人、别人的角色，先拿到的是
         # 拒绝本身，而不是这个角色还剩几次 Wild Shape。
-        if intent_type in {"wild_resurgence", "nature_magician"}:
+        if intent_type == "wild_resurgence":
             self._validate_druid_conversion(instance, intent, state)
         if intent_type in {"form.assume", "form.revert"}:
             self._validate_form_intent(instance, intent)

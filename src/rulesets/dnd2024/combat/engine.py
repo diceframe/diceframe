@@ -359,8 +359,6 @@ class Dnd2024CombatEngine(
             events.extend(self._nature_sanctuary_events(instance, combat, intent))
         elif intent_type == "wild_resurgence":
             events.extend(self._wild_resurgence_events(instance, combat, intent))
-        elif intent_type == "nature_magician":
-            events.extend(self._nature_magician_events(instance, combat, intent))
         elif intent_type in {"form.assume", "form.revert"}:
             events.extend(self._form_events(instance, combat, intent))
         elif intent_type == "ability_check":

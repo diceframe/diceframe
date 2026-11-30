@@ -37,6 +37,10 @@ class CapabilityOperations(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         capability: FeatureCapability,
     ) -> list[dict[str, Any]]: ...
+    def _nature_magician_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +142,7 @@ KIND_HANDLERS: dict[str, KindHandler] = {
         validate=effects.validate_intimidating_presence,
     ),
     "innate_sorcery": KindHandler(resolve=effects.innate_sorcery),
+    "nature_magician": KindHandler(resolve=effects.nature_magician),
     "restore_feature_use": KindHandler(
         resolve=effects.restore_feature_use, validate=effects.validate_restore_feature_use,
         requires_resource_cost=True,

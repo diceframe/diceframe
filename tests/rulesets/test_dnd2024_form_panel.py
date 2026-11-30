@@ -1198,16 +1198,19 @@ def test_nature_magician_needs_level_twenty_and_turns_n_uses_into_2n() -> None:
     from src.engine.modules import ruleset_runtime
 
     early = engine.resolve_intent(instance, {
-        "intent_id": "nm-1", "type": "nature_magician",
+        "intent_id": "nm-1", "type": "class_capability",
+        "capability_id": "nature_magician",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "uses": 2,
     }, rng([]))
     assert early["ok"] is False
-    assert "level 20" in early["error"]
+    # capability 通道的拒绝文案是通用的一条：不可用即不在投影里。
+    assert "not available" in early["error"]
 
     engine, instance, rng = _conversion_engine(20, uses=3)
     ok = engine.resolve_intent(instance, {
-        "intent_id": "nm-2", "type": "nature_magician",
+        "intent_id": "nm-2", "type": "class_capability",
+        "capability_id": "nature_magician",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "uses": 3,
     }, rng([]))
@@ -1327,7 +1330,8 @@ def test_nature_magician_spends_the_archdruid_long_rest_charge() -> None:
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "nm-3", "type": "nature_magician",
+        "intent_id": "nm-3", "type": "class_capability",
+        "capability_id": "nature_magician",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "uses": 2,
     }, rng([]))
@@ -1342,12 +1346,14 @@ def test_nature_magician_spends_the_archdruid_long_rest_charge() -> None:
     # 次数用完之后，同一长休内不能再用
     engine.apply_batch(instance, result["event_batch"])
     again = engine.resolve_intent(instance, {
-        "intent_id": "nm-4", "type": "nature_magician",
+        "intent_id": "nm-4", "type": "class_capability",
+        "capability_id": "nature_magician",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "uses": 1,
     }, rng([]))
     assert again["ok"] is False
-    assert "long rest" in again["error"]
+    # 走 capability 通道后，拒绝文案是资源池为空（每长休一次由它承载）。
+    assert "empty" in again["error"].lower()
 
 
 def test_the_runtime_forwards_the_long_rest_form_replacement() -> None:
