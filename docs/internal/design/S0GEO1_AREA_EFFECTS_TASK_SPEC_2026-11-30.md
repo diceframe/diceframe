@@ -275,10 +275,12 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
 
 - `zone_covers` → `Area.contains / contains_cell`，`projection` 缺省 `theater_1d`。
 - `zone_members` 签名从"传 1D 位置字典"改为"传 combat + 模式"，改掉 4 个消费者。
+- **本步只实现轴对齐形状**：`sphere` / `cube` / `cylinder` / `emanation`（圆-矩形、矩形-矩形求交）。`cone` / `line` 的 `covered_cells` 显式抛 `NotImplemented`（fail closed），留到步 3 与旋转求交一起做——现在没有一条已实现的区域法术用锥或线，先造它只会得到没人跑的分支。
 - 验收：
   1. `grid` 下 `fog_cloud` 遮蔽按二维位置判定（新增用例：格上两角色，一内一外）；
   2. `theater` 下所有既有行为逐字不变（现有 40 + 16 + 37 条有关测试全绿）；
-  3. 视图 `view.py` 的庇护区域在两种模式各一条用例。
+  3. 视图 `view.py` 的庇护区域在两种模式各一条用例；
+  4. `cone` / `line` 在 grid 下请求覆盖时抛错，而不是返回空集合（空集合会被误读成“没人受影响”）。
 
 ### 步 2：结算层 + 两条固定区域
 
@@ -326,3 +328,29 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
 4. **fail closed**：`zone` 模式与缺 `board` 的 grid 快照都必须拒绝，不猜。
 5. **旋转求交的边界**（D2 的代价）：面积恰好 50% 的格按"≥"计入；`direction_deg` 为 90° 的整数倍时旋转三角形退化、不应产生与轴对齐不同的结果——这两条都要有用例，否则"任意角"会悄悄变成"近似 8 方向"。
 6. **格交点与格心的换算**：`spatial._anchor` 返回格心，区域原点要求格交点，差 0.5 格。换算必须只在一处，否则不同形状会各自偏半格。
+
+## 8. 执行记录
+
+### 8.1 步 1（2026-11-30，已实现，未推送）
+
+| 项 | 结果 |
+|---|---|
+| 二维覆盖 | `spatial.area_covered_cells` / `area_contains_position`，解析求交，半格口径 |
+| 投影分派 | `zone_contains(combat, zone, actor)` / `zone_members(combat, zone, predicate)`；`zone_covers` 退役 |
+| 四个消费者 | 遮蔽、半掩护、角色视图的庇护、Land's Aid 全部改完 |
+| 区域创建 | grid 下 `zone.created` 带 `projection: grid_2d` 与 `origin_point`；reducer 落键（缺省不写） |
+| 形状 | 球/柱/光环 = 圆盘；立方 = 居中方形；锥与线抛 `AREA_SHAPE_UNSUPPORTED` |
+
+**实测格数**（20 尺、5 尺格、源点在格交点）：Chebyshev 81、格心欧氏 49、**半格 52**；5 尺球恰好 4 格；20 尺立方 16 格。
+
+### 8.2 途中抓到的两个错误
+
+1. **象限积分漏了符号**：`q(x, y)` 若把负坐标裁成 0，四个象限里只有 +x/+y 会被算进去，20 尺球只剩 13 格（应是 52）。修法是取正象限面积的奇延拓（`q(-x, y) = -q(x, y)`），这样四角相减才对任意矩形成立。
+2. **`spatial` 与 `obscurement` 的导入方向**：`obscurement` 原本不依赖 `spatial`。新增依赖后架构守卫仍通过，但这是新的耦合边，记录在此。
+
+### 8.3 已知限制（步 1 交付时存在）
+
+- **区域原点取“锚点所在格”**：`zone.created` 在 grid 下用锚点（第一个目标或施法者）的格心，而不是任意点。任意点放置要 targeting 意图，尚未存在；拿不到格就不写 `origin_point`，成员判定随后抛 `MISSING_AREA_ORIGIN`，不退回 1D。
+- **Land's Aid 仍按 theater 语义**（不给 `projection` 时走 1D）：它在 grid 下同样没有放置坐标，改变行为需要先有 targeting。
+- **立方不看面朝向**：居中处理，与 theater 的 `± size/2` 一致。
+- **高度不参与**（D3）。
