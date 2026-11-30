@@ -1140,6 +1140,10 @@ class WebAPI:
             room_preferences=self.game_preferences, set_room_preferences=self.update_game_preferences,
             available_ruleset_actions=self.ruleset_available_actions,
             submit_ruleset_intent=self.ruleset_submit_intent,
+            # G4-B：AI GM 的"要一次检定"与人类 GM 共用同一个引擎级服务；
+            # 合法词表由规则集回答，工具不内置属性/技能表。
+            create_manual_roll=self.create_manual_roll_request,
+            check_options=self._ruleset_check_options,
         ))
         agent_tools += world_tools(WorldToolDependencies(
             get_game=self.get_game_instance,
@@ -2253,6 +2257,29 @@ class WebAPI:
 
     def _resolve_ruleset_check(self, instance: Any, uid: str, check: dict[str, Any]):
         return rule_loading.resolve_ruleset_check(self._load_runtime_for_game, instance, uid, check)
+
+    def _ruleset_check_options(self, instance: Any, uid: str) -> dict[str, Any] | None:
+        """G4：这套规则允许这个角色做哪些属性/技能检定。
+
+        返回值是三态，因为"不支持检定"和"支持但没有词表"是两件事：
+
+        - ``None``：运行时没有 ``resolve_ability_check``，本规则根本不能检定
+          → 工具必须拒绝（否则会建出一条玩家掷不动的待掷请求）。
+        - ``{}``：能检定但没声明词表 → 工具跳过预检，交给服务/结算。
+        - ``{abilities, skills}``：词表由规则集回答。
+
+        工具不内置 6 属性 / 18 技能：那是 dnd2024 的形状，写进 `games` 域就会
+        让别的规则集看见 D&D 的词表。
+        """
+
+        try:
+            runtime = self._load_runtime_for_game(instance)
+        except Exception:  # noqa: BLE001 - 解析失败等于没有这个能力
+            return None
+        if not callable(getattr(runtime, "resolve_ability_check", None)):
+            return None
+        hook = getattr(runtime, "ability_check_options", None)
+        return hook(instance, uid) if callable(hook) else {}
 
     def _ruleset_condition_catalog(self, instance: Any) -> list[dict[str, Any]]:
         """The states a GM may hand out in this game, as its ruleset defines them.

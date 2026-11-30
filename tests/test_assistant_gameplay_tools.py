@@ -214,3 +214,217 @@ async def test_ruleset_actions_unavailable_reads_as_information_not_failure():
     assert result["available"] is False
     assert result["actions"] == []
     assert "自由文本" in result["reason"]
+
+
+# ------------------------------------------------- G4-B：request_ability_check
+
+
+class _CheckGame:
+    run_id = "run-1"
+    state = "active_action"
+    gm_uid = "gm"
+    players = {"alice": {"character_name": "Alice"}, "bob": {"character_name": "Bob"}}
+    # 守卫要读回合号；空容器读作 0，不物化任何状态。
+    modules: dict = {}
+
+    def get_character_sheet(self, uid):
+        return {"ruleset_revision": 1}
+
+
+OPTIONS = {"abilities": ["str", "dex", "con", "int", "wis", "cha"],
+           "skills": ["perception", "stealth"]}
+
+
+def _check_tool(create=None, options=OPTIONS, raises=None):
+    """``options=None`` 表示这套规则不支持检定；``{}`` 表示支持但没词表。"""
+
+    game = _CheckGame()
+    writes: list[dict] = []
+    calls: list[tuple] = []
+
+    async def default_create(key, uid, body):
+        writes.append(body)
+        return {"ok": True, "request": {"id": "mr_1", **body}}
+
+    def check_options(g, uid):
+        calls.append((uid, options))
+        if raises is not None:
+            raise raises
+        return options
+
+    deps = GameplayToolDependencies(
+        get_game=lambda key: game if key == "game" else None,
+        # 生产形状：owner_authenticated=True 时任何非空 uid 的 viewer 都是 gm。
+        viewer_for=lambda instance, owner: resolve_viewer(
+            instance, user_id=owner, owner_authenticated=True, player_preview=False),
+        create_manual_roll=create or default_create,
+        check_options=check_options,
+    )
+    tool = next(item for item in gameplay_tools(deps) if item.name == "request_ability_check")
+    return tool, writes, calls
+
+
+ARGS = {"game_key": "game", "run_id": "run-1", "target_uids": ["alice"],
+        "skill": "perception", "dc": 15, "label": "你面前有一把锁"}
+
+
+def test_request_ability_check_is_a_games_tool_without_a_vocabulary_enum():
+    tool, _writes, _calls = _check_tool()
+    props = tool.schema["properties"]
+
+    # 全局域：不按规则集过滤（工具的能力声明由 runtime hook 承担）。
+    assert tool.domain == "games"
+    assert tool.name == "request_ability_check"
+    # 6 属性 / 18 技能是 dnd2024 的形状，不能写进 games 域的 schema。
+    assert "enum" not in props["ability"]
+    assert "enum" not in props["skill"]
+    assert set(tool.schema["required"]) == {"game_key", "run_id", "target_uids", "dc"}
+    assert "get_gameplay_status" in tool.instructions
+
+
+@pytest.mark.asyncio
+async def test_request_ability_check_turns_one_call_into_a_pending_request():
+    tool, writes, calls = _check_tool()
+
+    result = await tool.handler(dict(ARGS), "gm")
+
+    assert result["ok"] is True
+    body = writes[0]
+    assert body["purpose"] == "check"
+    assert body["check"] == {"ability": "", "skill": "perception", "dc": 15}
+    assert body["target_uids"] == ["alice"]
+    assert body["label"] == "你面前有一把锁"
+    assert body["visibility"] == "party"
+    assert body["run_id"] == "run-1" and body["operation_id"]
+    # 词表按目标逐个问：不同角色可以有不同的技能表。
+    assert [uid for uid, _options in calls] == ["alice"]
+
+
+@pytest.mark.asyncio
+async def test_request_ability_check_refuses_a_player_whose_viewer_looks_like_a_gm():
+    tool, writes, _calls = _check_tool()
+
+    # resolve_viewer 对已认证 owner 一律返回 kind="gm"——它就是玩家 alice。
+    viewer = resolve_viewer(_CheckGame(), user_id="alice",
+                            owner_authenticated=True, player_preview=False)
+    assert viewer.is_gm is True
+
+    result = await tool.handler(dict(ARGS), "alice")
+
+    assert result["error_code"] == "forbidden"
+    assert writes == []
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_skill_comes_back_with_the_list_and_creates_nothing():
+    tool, writes, _calls = _check_tool()
+
+    result = await tool.handler({**ARGS, "skill": "sleight_of_hand"}, "gm")
+
+    # 错的 id 必须在建请求之前挡住：否则玩家点"掷"才报错，还会留一条
+    # 永远 pending 的请求。
+    assert result["error_code"] == "unknown_skill"
+    assert result["target_uid"] == "alice"
+    assert result["skills"] == ["perception", "stealth"]
+    assert result["abilities"] == OPTIONS["abilities"]
+    assert writes == []
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_ability_comes_back_with_the_list():
+    tool, writes, _calls = _check_tool()
+
+    result = await tool.handler({**ARGS, "skill": "", "ability": "luck"}, "gm")
+
+    assert result["error_code"] == "unknown_ability"
+    assert result["target_uid"] == "alice"
+    assert "luck" in result["error"] and "str" in result["error"]
+    assert writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("override", [
+    {"skill": "", "ability": ""},                # 两个都没给
+    {"skill": "perception", "ability": "wis"},   # 两个都给
+])
+async def test_request_ability_check_needs_exactly_one_of_ability_and_skill(override):
+    tool, writes, _calls = _check_tool()
+
+    result = await tool.handler({**ARGS, **override}, "gm")
+
+    assert result["error_code"] == "invalid_arguments"
+    assert writes == []
+
+
+@pytest.mark.asyncio
+async def test_a_ruleset_that_cannot_check_is_refused_outright():
+    # 没有结算 hook 的规则集（legacy / freeform）：这里必须拒绝。`create` 自己
+    # 那道 resolve_check 守卫在组合根上恒为 callable（`_resolve_ruleset_check`
+    # 永远存在，没 hook 时它抛错），所以放过去就会留一条掷不动的待掷请求。
+    tool, writes, calls = _check_tool(options=None)
+
+    result = await tool.handler(dict(ARGS), "gm")
+
+    assert result["error_code"] == "checks_unavailable"
+    # 文案按请求语言本地化，断言落在稳定码上。
+    assert result["error_code"] == "checks_unavailable"
+    assert writes == []
+    assert [uid for uid, _options in calls] == ["alice"]
+
+
+@pytest.mark.asyncio
+async def test_a_ruleset_without_a_vocabulary_still_gets_the_request():
+    # 能检定但没声明词表：不拒绝，否则 AI GM 比人类 GM 少一个能力。
+    tool, writes, calls = _check_tool(options={})
+
+    result = await tool.handler(dict(ARGS), "gm")
+
+    assert result["ok"] is True
+    assert len(writes) == 1
+    assert [uid for uid, options in calls] == ["alice"]
+
+
+@pytest.mark.asyncio
+async def test_a_character_that_is_not_ready_is_a_tool_error_not_a_run_abort():
+    # 角色卡还没建好时 hook 抛错：包成结构化拒绝，而不是把整轮 agent 打成
+    # recovery_required。
+    tool, writes, _calls = _check_tool(raises=ValueError("character is missing ruleset_character"))
+
+    result = await tool.handler(dict(ARGS), "gm")
+
+    assert result["error_code"] == "check_options_unavailable"
+    assert result["target_uid"] == "alice"
+    assert "ruleset_character" in result["error"]
+    assert writes == []
+
+
+@pytest.mark.asyncio
+async def test_a_target_outside_the_party_comes_back_with_the_player_list():
+    tool, writes, _calls = _check_tool()
+
+    result = await tool.handler({**ARGS, "target_uids": ["carol"]}, "gm")
+
+    assert result["error_code"] == "unknown_target"
+    assert [row["uid"] for row in result["targets"]] == ["alice", "bob"]
+    assert [row["name"] for row in result["targets"]] == ["Alice", "Bob"]
+    assert writes == []
+
+
+@pytest.mark.asyncio
+async def test_a_stale_run_never_reaches_the_service():
+    tool, writes, _calls = _check_tool()
+
+    with pytest.raises(ValueError):
+        await tool.handler({**ARGS, "run_id": "run-old"}, "gm")
+    assert writes == []
+
+
+def test_request_ability_check_guard_fences_the_targets():
+    tool, _writes, _calls = _check_tool()
+
+    first = tool.guard(dict(ARGS), "gm")
+    again = tool.guard(dict(ARGS), "gm")
+    wider = tool.guard({**ARGS, "target_uids": ["alice", "bob"]}, "gm")
+
+    # 同一个请求重复预览要得到同一个摘要；换了目标就是另一个请求。
+    assert first == again and first != wider
