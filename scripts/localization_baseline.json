@@ -33,7 +33,7 @@
     "src/web_transport/certificates": 47,
     "src/webui": 184,
     "src/webui/map_domain": 6,
-    "src/webui/routes": 112,
+    "src/webui/routes": 110,
     "src/webui/services": 657
   },
   "mechanics": {
@@ -76,5 +76,5 @@
     "src/rulesets/sequential_actions.py": 6,
     "src/rulesets/stdio_transport.py": 5
   },
-  "total": 3048
+  "total": 3046
 }
