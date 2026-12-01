@@ -309,6 +309,27 @@ def test_a_trigger_nothing_evaluates_is_refused() -> None:
     assert "rejected" in _effects(bad)
 
 
+def test_an_area_key_the_vocabulary_does_not_know_is_refused() -> None:
+    """区域法术在施放路径上不经过归一，所以顶格未知键只能在这里拒。
+
+    拼错的键若被放行，装载期通过、结算时被无视——正是 #905 的形态（丢了 30 个键
+    还没人发现）。这条守卫用的是与 `normalize_spell_effect` 同一份词表。
+    """
+
+    bad = {
+        "mode": "area", "shape": "sphere", "size_ft": 20,
+        "settlementz": [{
+            "at": "on_create", "subject": "all",
+            "effect": {"save": "dex", "condition": "prone"},
+        }],
+        "settlements": [{
+            "at": "on_create", "subject": "all",
+            "effect": {"save": "dex", "condition": "prone"},
+        }],
+    }
+    assert "rejected" in _effects(bad)
+
+
 def test_a_shape_without_rotation_support_is_refused() -> None:
     bad = {
         "mode": "area", "shape": "cone", "size_ft": 15,

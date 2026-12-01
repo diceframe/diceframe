@@ -11,6 +11,7 @@ from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..items.activation import validate_item_declarations
 from ..character.primitives import ABILITY_IDS
+from .effect_items import SPELL_EFFECT_KEYS
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -461,6 +462,14 @@ class Dnd2024CombatCatalog:
 
         from .area_settlement import RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS
 
+        # 区域法术在施放路径上**不经过** `normalize_spell_effect`（area 分支在归一
+        # 之前就 return），所以"未登记的键一律拒绝"这条纪律只能在这里守。不守的
+        # 话，一个拼错的顶格键装载期通过、结算时被无视——正是 #905 的形态。
+        unknown = sorted(set(effect) - SPELL_EFFECT_KEYS)
+        if unknown:
+            raise CombatCatalogError(
+                f"combat area effect has unknown field: {spell_id}: {unknown[0]}"
+            )
         shape = str(effect.get("shape") or "")
         if shape not in cls.AREA_SHAPES:
             raise CombatCatalogError(f"combat area shape is invalid: {spell_id}")
