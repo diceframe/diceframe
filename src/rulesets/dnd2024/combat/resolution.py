@@ -954,6 +954,7 @@ class CombatResolutionMixin(
                 "usage_limits": deepcopy(grant.get("usage_limits")),
             })
         if adjacent_hostiles and not skips_oa:
+            geometric_cost = distance if grid else abs(distance)
             decision = {
                 "decision_id": f"decision:{intent['intent_id']}",
                 "kind": "opportunity_attack",
@@ -962,7 +963,7 @@ class CombatResolutionMixin(
                 "threat_actor_ids": [item["actor_id"] for item in adjacent_hostiles],
                 "movement": {
                     "actor_id": actor_id,
-                    "movement_cost": move_cost,
+                    **({"movement_cost": move_cost} if move_cost != geometric_cost else {}),
                     **({"target_cell": target_cell} if grid else {"distance": distance}),
                 },
             }
