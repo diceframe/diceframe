@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import ast
 import importlib.util
-from graphlib import CycleError, TopologicalSorter
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 
@@ -57,12 +58,14 @@ ENGINE_INSTANCE_OWNERS = {
     SRC / "engine" / "turn_state.py",
 }
 
-#: Shrink-only baseline for direct GameInstance state mutations outside engine owner modules.
-#: Key is (file_path_as_posix, mutation_description). Must only shrink, never grow.
-STATE_MUTATION_ALLOWLIST: frozenset[tuple[str, str]] = frozenset({
-    ("src/commands/swipe_generator.py", "direct instance.log mutation"),
-    ("src/webui/services/characters.py", "direct inst.players.pop()"),
-})
+#: Shrink-only COUNT baseline for direct GameInstance state mutations outside engine
+#: owner modules. Key is (file_path_as_posix, mutation_description); the value is the
+#: exact number of occurrences. Observed > allowed is new debt, observed < allowed is a
+#: stale baseline: both fail, so the numbers can only ever go down.
+STATE_MUTATION_ALLOWLIST: Mapping[tuple[str, str], int] = {
+    ("src/commands/swipe_generator.py", "direct instance.log mutation"): 1,
+    ("src/webui/services/characters.py", "direct inst.players.pop()"): 1,
+}
 
 #: Explicit pairs of same-domain service collaborations (decomposed domain feature helpers).
 SAME_DOMAIN_SERVICE_PAIRS: frozenset[tuple[str, str]] = frozenset({
@@ -94,9 +97,113 @@ SERVICE_DEPENDENCY_ALLOWLIST: frozenset[tuple[str, str]] = frozenset({
     ("src.webui.services.run_story", "src.webui.services.story_adventure"),
 })
 
-#: Shrink-only baseline for legacy import cycles. Must only shrink, never grow.
-IMPORT_CYCLE_ALLOWLIST: frozenset[str] = frozenset({
-    "src.commands.game_handler -> src.commands -> src.commands.round_processor -> src.commands.game_handler",
+#: Shrink-only baseline for legacy import cycles, stored as canonical strongly connected
+#: components (the full member set of each non-trivial SCC of the import graph, which
+#: counts function-level lazy imports). Every SCC of the whole graph is checked, so a new
+#: cycle anywhere fails, a baseline SCC that grows fails, and one that shrinks or vanishes
+#: also fails until it is updated here. The previous TopologicalSorter check stopped at
+#: the first cycle it met and therefore never reported these other cycles.
+IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
+    # commands: GameHandler <-> round_processor (3 modules)
+    frozenset({
+        "src.commands",
+        "src.commands.game_handler",
+        "src.commands.round_processor",
+    }),
+    # engine: GameInstance <-> GameRegistry (2 modules)
+    frozenset({
+        "src.engine.game_instance",
+        "src.engine.game_registry",
+    }),
+    # plugin_host: package <-> host (2 modules)
+    frozenset({
+        "src.plugin_host",
+        "src.plugin_host.host",
+    }),
+    # dnd2024: package <-> finale <-> runtime (3 modules)
+    frozenset({
+        "src.rulesets.dnd2024",
+        "src.rulesets.dnd2024.finale",
+        "src.rulesets.dnd2024.runtime",
+    }),
+    # dnd2024: character builder/derivation/validation <-> features (19 modules)
+    frozenset({
+        "src.rulesets.dnd2024.character.builder",
+        "src.rulesets.dnd2024.character.derivation",
+        "src.rulesets.dnd2024.character.validation",
+        "src.rulesets.dnd2024.combat.action_adapter",
+        "src.rulesets.dnd2024.features",
+        "src.rulesets.dnd2024.features.activation_effects",
+        "src.rulesets.dnd2024.features.combat",
+        "src.rulesets.dnd2024.features.equipment",
+        "src.rulesets.dnd2024.features.feat_capabilities",
+        "src.rulesets.dnd2024.features.feat_models",
+        "src.rulesets.dnd2024.features.feat_parameters",
+        "src.rulesets.dnd2024.features.feat_provenance",
+        "src.rulesets.dnd2024.features.feat_slots",
+        "src.rulesets.dnd2024.features.kinds",
+        "src.rulesets.dnd2024.features.models",
+        "src.rulesets.dnd2024.features.resolver",
+        "src.rulesets.dnd2024.features.resources",
+        "src.rulesets.dnd2024.features.validation",
+        "src.rulesets.dnd2024.spells.font_of_magic",
+    }),
+    # dnd2024: combat engine cluster (24 modules)
+    frozenset({
+        "src.rulesets.dnd2024.combat",
+        "src.rulesets.dnd2024.combat.attack_resolution",
+        "src.rulesets.dnd2024.combat.attack_riders",
+        "src.rulesets.dnd2024.combat.availability",
+        "src.rulesets.dnd2024.combat.check_modes",
+        "src.rulesets.dnd2024.combat.check_windows",
+        "src.rulesets.dnd2024.combat.conditions",
+        "src.rulesets.dnd2024.combat.engine",
+        "src.rulesets.dnd2024.combat.environment",
+        "src.rulesets.dnd2024.combat.hit_resolution",
+        "src.rulesets.dnd2024.combat.martial_actions",
+        "src.rulesets.dnd2024.combat.obscurement",
+        "src.rulesets.dnd2024.combat.reaction_spells",
+        "src.rulesets.dnd2024.combat.reducer",
+        "src.rulesets.dnd2024.combat.resolution",
+        "src.rulesets.dnd2024.combat.saving_throws",
+        "src.rulesets.dnd2024.combat.spell_resolution",
+        "src.rulesets.dnd2024.combat.validation",
+        "src.rulesets.dnd2024.combat.validation_attack",
+        "src.rulesets.dnd2024.combat.validation_choices",
+        "src.rulesets.dnd2024.combat.validation_forms",
+        "src.rulesets.dnd2024.combat.validation_spells",
+        "src.rulesets.dnd2024.combat.view",
+        "src.rulesets.dnd2024.director.temporary_encounter",
+    }),
+    # dnd2024: combat.catalog <-> items activation/charges (3 modules)
+    frozenset({
+        "src.rulesets.dnd2024.combat.catalog",
+        "src.rulesets.dnd2024.items.activation",
+        "src.rulesets.dnd2024.items.charges",
+    }),
+    # webui: api <-> assistant agent / content recovery services (15 modules)
+    frozenset({
+        "src.webui",
+        "src.webui.api",
+        "src.webui.services.assistant",
+        "src.webui.services.assistant_agent",
+        "src.webui.services.assistant_agent_application",
+        "src.webui.services.assistant_agent_knowledge",
+        "src.webui.services.assistant_authoring",
+        "src.webui.services.assistant_game_lorebook_tools",
+        "src.webui.services.assistant_gameplay_tools",
+        "src.webui.services.assistant_library_tools",
+        "src.webui.services.assistant_recovery_tools",
+        "src.webui.services.assistant_world_tools",
+        "src.webui.services.content_metadata_recovery",
+        "src.webui.services.content_recovery",
+        "src.webui.services.ui_actions",
+    }),
+    # webui routes: assistant <-> assistant_agent (2 modules)
+    frozenset({
+        "src.webui.routes.assistant",
+        "src.webui.routes.assistant_agent",
+    }),
 })
 
 
@@ -205,11 +312,10 @@ def _instance_state_reference(node: ast.AST) -> tuple[str, str] | None:
     return None
 
 
-def _state_mutation_errors(path: Path) -> list[str]:
-    if path in ENGINE_INSTANCE_OWNERS:
-        return []
-    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-    errors: list[str] = []
+def mutation_findings(source: str, filename: str = "<string>") -> list[tuple[int, str]]:
+    """Return ``(lineno, description)`` for every direct GameInstance state mutation."""
+    tree = ast.parse(source, filename=filename)
+    findings: list[tuple[int, str]] = []
     for node in ast.walk(tree):
         targets: list[ast.AST] = []
         if isinstance(node, (ast.Assign, ast.Delete)):
@@ -219,9 +325,7 @@ def _state_mutation_errors(path: Path) -> list[str]:
         for target in targets:
             reference = _instance_state_reference(target)
             if reference:
-                errors.append(
-                    f"{path.relative_to(ROOT)}:{node.lineno}: direct {reference[0]}.{reference[1]} mutation"
-                )
+                findings.append((node.lineno, f"direct {reference[0]}.{reference[1]} mutation"))
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -229,9 +333,166 @@ def _state_mutation_errors(path: Path) -> list[str]:
         ):
             reference = _instance_state_reference(node.func.value)
             if reference:
-                errors.append(
-                    f"{path.relative_to(ROOT)}:{node.lineno}: direct {reference[0]}.{reference[1]}.{node.func.attr}()"
+                findings.append(
+                    (node.lineno, f"direct {reference[0]}.{reference[1]}.{node.func.attr}()")
                 )
+    return sorted(findings)
+
+
+def state_mutation_findings(paths: Iterable[Path]) -> dict[tuple[str, str], list[int]]:
+    """Group mutation line numbers by ``(rel_path, description)``, skipping engine owners."""
+    grouped: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for path in paths:
+        if path in ENGINE_INSTANCE_OWNERS:
+            continue
+        rel = path.relative_to(ROOT).as_posix()
+        source = path.read_text(encoding="utf-8-sig")
+        for lineno, description in mutation_findings(source, str(path)):
+            grouped[(rel, description)].append(lineno)
+    return dict(grouped)
+
+
+def mutation_ratchet_errors(
+    findings: Mapping[tuple[str, str], list[int]],
+    allowlist: Mapping[tuple[str, str], int],
+) -> list[str]:
+    """Count ratchet: observed must equal the allowed count (new debt / stale baseline)."""
+    errors: list[str] = []
+    for key in sorted(findings):
+        rel, description = key
+        lines = findings[key]
+        allowed = allowlist.get(key, 0)
+        if len(lines) > allowed:
+            where = ", ".join(f"{rel}:{lineno}" for lineno in lines)
+            errors.append(
+                f"{description} in {rel}: observed {len(lines)} > allowed {allowed} ({where})"
+            )
+    for key in sorted(allowlist):
+        observed = len(findings.get(key, []))
+        if observed < allowlist[key]:
+            errors.append(
+                f"stale state mutation allowlist entry: {key[0]} ({key[1]}) "
+                f"allowed {allowlist[key]} > observed {observed} (shrink baseline!)"
+            )
+    return errors
+
+
+def strongly_connected_components(graph: Mapping[str, Iterable[str]]) -> list[frozenset[str]]:
+    """Iterative Tarjan SCC over the WHOLE graph (no early exit on the first cycle)."""
+    neighbours = {node: sorted(targets) for node, targets in graph.items()}
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    on_stack: set[str] = set()
+    stack: list[str] = []
+    components: list[frozenset[str]] = []
+    counter = 0
+    for root in sorted(neighbours):
+        if root in index:
+            continue
+        index[root] = low[root] = counter
+        counter += 1
+        stack.append(root)
+        on_stack.add(root)
+        work = [(root, iter(neighbours.get(root, ())))]
+        while work:
+            node, targets = work[-1]
+            descended = False
+            for target in targets:
+                if target not in index:
+                    index[target] = low[target] = counter
+                    counter += 1
+                    stack.append(target)
+                    on_stack.add(target)
+                    work.append((target, iter(neighbours.get(target, ()))))
+                    descended = True
+                    break
+                if target in on_stack:
+                    low[node] = min(low[node], index[target])
+            if descended:
+                continue
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                low[parent] = min(low[parent], low[node])
+            if low[node] == index[node]:
+                members: set[str] = set()
+                while True:
+                    member = stack.pop()
+                    on_stack.discard(member)
+                    members.add(member)
+                    if member == node:
+                        break
+                components.append(frozenset(members))
+    return components
+
+
+def import_cycles(graph: Mapping[str, Iterable[str]]) -> set[frozenset[str]]:
+    """Every non-trivial SCC (size > 1 or a self-loop) of the import graph."""
+    return {
+        component
+        for component in strongly_connected_components(graph)
+        if len(component) > 1
+        or any(member in set(graph.get(member, ())) for member in component)
+    }
+
+
+def import_cycle_errors(
+    graph: Mapping[str, Iterable[str]],
+    allowlist: frozenset[frozenset[str]],
+) -> list[str]:
+    errors: list[str] = []
+    observed = import_cycles(graph)
+    for cycle in sorted(observed, key=sorted):
+        if cycle in allowlist:
+            continue
+        if any(cycle < allowed for allowed in allowlist):
+            errors.append(
+                f"allowlisted import cycle shrank to {sorted(cycle)}: update IMPORT_CYCLE_ALLOWLIST "
+                "(shrink baseline!)"
+            )
+        else:
+            errors.append(f"import cycle: {sorted(cycle)}")
+    for allowed in sorted(allowlist, key=sorted):
+        if allowed not in observed and not any(cycle < allowed for cycle in observed):
+            errors.append(f"stale import cycle allowlist entry: {sorted(allowed)} (shrink baseline!)")
+    return errors
+
+
+def service_dependency_errors(
+    graph: Mapping[str, Iterable[str]],
+    allowlist: frozenset[tuple[str, str]],
+) -> list[str]:
+    errors: list[str] = []
+    observed_allowlisted: set[tuple[str, str]] = set()
+    for module, dependencies in graph.items():
+        if not module.startswith("src.webui.services.") or module == "src.webui.services._common":
+            continue
+        for dependency in sorted(dependencies):
+            if (
+                not dependency.startswith("src.webui.services.")
+                or dependency == "src.webui.services._common"
+                or _is_same_domain_service(module, dependency)
+            ):
+                continue
+            if (module, dependency) in allowlist:
+                observed_allowlisted.add((module, dependency))
+            else:
+                errors.append(f"service -> service: {module} imports {dependency}")
+    for stale_caller, stale_target in sorted(allowlist - observed_allowlisted):
+        errors.append(
+            f"stale service dependency allowlist entry: {stale_caller} -> {stale_target} (shrink baseline!)"
+        )
+    return errors
+
+
+def core_webui_errors(graph: Mapping[str, Iterable[str]]) -> list[str]:
+    errors: list[str] = []
+    for module, dependencies in graph.items():
+        parts = module.split(".")
+        if len(parts) >= 2 and parts[0] == "src" and parts[1] in CORE_PACKAGES:
+            for dependency in sorted(dependencies):
+                if dependency == "src.webui" or dependency.startswith("src.webui."):
+                    errors.append(f"core -> webui: {module} imports {dependency}")
     return errors
 
 
@@ -244,69 +505,13 @@ def main() -> int:
         for module, path in path_by_module.items()
     }
     errors: list[str] = []
-
-    observed_service_allowlist: set[tuple[str, str]] = set()
-    for module, dependencies in graph.items():
-        parts = module.split(".")
-        if len(parts) >= 2 and parts[0] == "src" and parts[1] in CORE_PACKAGES:
-            for dependency in dependencies:
-                if dependency == "src.webui" or dependency.startswith("src.webui."):
-                    errors.append(f"core -> webui: {module} imports {dependency}")
-
-        if module.startswith("src.webui.services.") and module != "src.webui.services._common":
-            for dependency in dependencies:
-                if (
-                    dependency.startswith("src.webui.services.")
-                    and dependency != "src.webui.services._common"
-                ):
-                    if _is_same_domain_service(module, dependency):
-                        continue
-                    if (module, dependency) in SERVICE_DEPENDENCY_ALLOWLIST:
-                        observed_service_allowlist.add((module, dependency))
-                        continue
-                    errors.append(f"service -> service: {module} imports {dependency}")
-
-    stale_service_allowlist = SERVICE_DEPENDENCY_ALLOWLIST - observed_service_allowlist
-    for stale_caller, stale_target in sorted(stale_service_allowlist):
-        errors.append(
-            f"stale service dependency allowlist entry: {stale_caller} -> {stale_target} (shrink baseline!)"
-        )
-
-    observed_cycle_allowlist: set[str] = set()
-    try:
-        tuple(TopologicalSorter(graph).static_order())
-    except CycleError as exc:
-        cycle = " -> ".join(str(item) for item in (exc.args[1] if len(exc.args) > 1 else []))
-        if cycle in IMPORT_CYCLE_ALLOWLIST:
-            observed_cycle_allowlist.add(cycle)
-        else:
-            errors.append(f"import cycle: {cycle or exc}")
-
-    stale_cycles = IMPORT_CYCLE_ALLOWLIST - observed_cycle_allowlist
-    for stale in sorted(stale_cycles):
-        errors.append(f"stale import cycle allowlist entry: {stale} (shrink baseline!)")
-
+    errors.extend(core_webui_errors(graph))
+    errors.extend(service_dependency_errors(graph, SERVICE_DEPENDENCY_ALLOWLIST))
+    errors.extend(import_cycle_errors(graph, IMPORT_CYCLE_ALLOWLIST))
     errors.extend(_turn_handler_errors(SRC / "webui" / "routes" / "games.py"))
-
-    observed_mutation_allowlist: set[tuple[str, str]] = set()
-    for path in paths:
-        if path in ENGINE_INSTANCE_OWNERS:
-            continue
-        rel = path.relative_to(ROOT).as_posix()
-        for raw_err in _state_mutation_errors(path):
-            parts = raw_err.split(": ", 1)
-            desc = parts[1] if len(parts) > 1 else raw_err
-            key = (rel, desc)
-            if key in STATE_MUTATION_ALLOWLIST:
-                observed_mutation_allowlist.add(key)
-            else:
-                errors.append(raw_err)
-
-    stale_mutations = STATE_MUTATION_ALLOWLIST - observed_mutation_allowlist
-    for stale_path, stale_desc in sorted(stale_mutations):
-        errors.append(
-            f"stale state mutation allowlist entry: {stale_path} ({stale_desc}) (shrink baseline!)"
-        )
+    errors.extend(
+        mutation_ratchet_errors(state_mutation_findings(paths), STATE_MUTATION_ALLOWLIST)
+    )
 
     print(f"Architecture audit: {len(modules)} modules, {sum(map(len, graph.values()))} local imports")
     if errors:
