@@ -13,9 +13,10 @@ from hashlib import sha256
 import json
 from typing import Any
 
-from src.engine.staged_transaction import fork_domain_state
+from src.engine.staged_transaction import fork_domain_state, snapshot_domain_projection
 from src.engine.modules import ruleset_runtime
 from src.rulesets.contracts import SequentialActionRuntime
+from src.rulesets.apply_result import classify_apply_result
 
 
 MAX_SEQUENTIAL_STEPS = 8
@@ -34,7 +35,7 @@ _FORBIDDEN_STEP_KEYS = {
 
 
 def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:
-    return {"ok": False, "code": code, "error": message, **extra}
+    return {"ok": False, "code": code, "error_code": code, "error": message, **extra}
 
 
 def _bounded_json(value: Any) -> None:
@@ -206,6 +207,7 @@ def _prior_receipt(instance: Any, plan_id: str, digest: str) -> dict[str, Any] |
     )
     return {
         "ok": True,
+        "applied": False,
         "replayed": True,
         "receipt_id": f"seq:{plan_id}",
         "steps": deepcopy((receipt or {}).get("steps") or []),
@@ -240,18 +242,19 @@ def execute_sequential_plan(
     prior = _prior_receipt(instance, str(plan["intent_id"]), digest)
     if prior is not None:
         return prior
+    staged = fork_domain_state(instance)
     try:
         validation = runtime.validate_sequential_plan(
-            instance, deepcopy(plan), requester_id, requester_is_gm,
+            staged, deepcopy(plan), requester_id, requester_is_gm,
         )
     except (ValueError, KeyError, TypeError) as exc:
         return _error("SEQUENTIAL_PLAN_REJECTED", str(exc))
     if not isinstance(validation, dict) or not validation.get("ok"):
         if isinstance(validation, dict):
-            return {**validation, "ok": False}
+            code = str(validation.get("code") or validation.get("error_code") or "SEQUENTIAL_PLAN_REJECTED")
+            return {**validation, "ok": False, "code": code, "error_code": code}
         return _error("SEQUENTIAL_PLAN_REJECTED", "规则运行时拒绝了顺序动作计划")
 
-    staged = fork_domain_state(instance)
     steps: list[dict[str, Any]] = []
     step_status: dict[str, str] = {}
     batches: list[dict[str, Any]] = []
@@ -296,12 +299,29 @@ def execute_sequential_plan(
                 "steps": [],
             },
         })
+        before_step = snapshot_domain_projection(staged)
         try:
             applied = runtime.apply_event_batch(staged, batch)
         except (ValueError, KeyError, TypeError) as exc:
             return _error("SEQUENTIAL_STEP_REJECTED", str(exc), step_id=step_id)
         if not isinstance(applied, dict):
             return _error("INVALID_EVENT_BATCH_RESULT", "顺序动作步骤返回了无效结算结果", step_id=step_id)
+        outcome = classify_apply_result(
+            applied, state_changed=snapshot_domain_projection(staged) != before_step,
+        )
+        if outcome == "rejected":
+            code = str(applied.get("code") or applied.get("error_code") or "SEQUENTIAL_STEP_REJECTED")
+            return _error(
+                code,
+                str(applied.get("error") or "the ruleset runtime rejected the sequential action step settlement"),
+                step_id=step_id,
+            )
+        if outcome != "applied":
+            return _error(
+                "SEQUENTIAL_STEP_REJECTED",
+                str(applied.get("error") or "the sequential action step did not advance state"),
+                step_id=step_id,
+            )
         success = resolved.get("success")
         if not isinstance(success, bool):
             success = bool(resolved.get("passed", applied.get("success", True)))

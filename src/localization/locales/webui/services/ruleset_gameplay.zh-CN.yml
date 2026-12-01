@@ -11,6 +11,7 @@
   player_not_in_game: "当前玩家不在本局中"
   round_processing_retry_later: "回合正在处理中，请稍后重试"
   rule_uses_free_text_rounds: "该规则继续使用自由文本回合流程"
+  run_not_writable: "本局已结束或已冻结，不能接受玩法写入"
   runtime_missing_requester_boundary: "权威规则运行时缺少请求身份与投影边界"
   runtime_no_event_batch: "规则运行时没有返回有效事件批次"
   save_not_bound_to_runtime: "存档未绑定当前权威规则运行时"

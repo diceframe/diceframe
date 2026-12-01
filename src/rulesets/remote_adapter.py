@@ -202,36 +202,6 @@ class RemoteRulesetRuntimeAdapter:
             raise RuntimeProbeError("remote game_binding result must be an object")
         return result
 
-    @staticmethod
-    def _rule_dto(rule: Any) -> Any:
-        """Send the rule's template, never the host's rule object.
-
-        ``RuleSystem`` is a host-side behaviour object with no wire form; its
-        ``template`` is the canonical JSON the child is allowed to read.  Call
-        sites pass the object, so the unwrapping belongs here rather than in
-        every service that calls a remote runtime.
-        """
-
-        template = getattr(rule, "template", None)
-        return RemoteRulesetRuntimeAdapter._dto(
-            rule if template is None else template, "rule",
-        )
-
-    def game_binding(self, rule: Any, locale: str) -> dict[str, Any]:
-        """Name the runtime that owns this rule's versioned save state.
-
-        ``VersionedStateRuntime`` requires the binding before any ruleset state
-        is written, so a remote runtime that declares ``versioned_state`` must
-        answer it exactly like a built-in one.  The host keeps transaction,
-        save and upgrade ownership; the runtime only states its own identity
-        and schema version (ADR-0014 §4).
-        """
-
-        result = self._call("game_binding", {"rule": self._rule_dto(rule), "locale": locale})
-        if not isinstance(result, dict):
-            raise RuntimeProbeError("remote game_binding result must be an object")
-        return result
-
     def describe_experience(self, rule: Any, locale: str) -> dict[str, Any]:
         return self._call("describe_experience", {"rule": self._rule_dto(rule), "locale": locale})
 
@@ -416,7 +386,12 @@ class RemoteRulesetRuntimeAdapter:
                              if key not in bridge_keys}
             # A rejected/no-op child must not smuggle a post-image into a new
             # ledger version. Historical replays were already handled above.
-            if result.get("ok") is False or result.get("applied") is False or result.get("replayed") is True:
+            if (
+                result.get("ok") is False
+                or result.get("applied") is False
+                or result.get("replayed") is True
+                or result.get("duplicate") is True
+            ):
                 raise RuntimeProbeError("remote bridge did not apply a new batch")
             ledger = remote_event_receipts.record(
                 current, ledger, batch, public_result,
@@ -432,7 +407,20 @@ class RemoteRulesetRuntimeAdapter:
             for uid, sheet in sheets.items():
                 instance.set_character_sheet(uid, sheet)
             return public_result
-        return result
+        # Without bridge keys, enforce fail-closed result semantics so a
+        # rejection, unbacked replay claim, or no-op cannot be mistaken for a
+        # state-advancing success.
+        if result.get("replayed") is True or result.get("duplicate") is True:
+            raise RuntimeProbeError("remote batch claimed replay without host receipt")
+        if result.get("ok") is False:
+            return {**deepcopy(result), "ok": False, "applied": False}
+        if result.get("applied") is not True:
+            return {**deepcopy(result), "applied": False}
+        if self.capabilities.versioned_state:
+            raise RuntimeProbeError(
+                "remote versioned runtime applied batch without state or sheet bridge",
+            )
+        return deepcopy(result)
 
     def _validate_sheet_bridge(
         self, instance: Any, result: dict[str, Any],

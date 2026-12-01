@@ -11,6 +11,7 @@
   player_not_in_game: "The current player is not in this game"
   round_processing_retry_later: "The round is being processed; try again later"
   rule_uses_free_text_rounds: "This rule keeps using the free-text round flow"
+  run_not_writable: "This run has ended or is frozen and cannot accept gameplay writes"
   runtime_missing_requester_boundary: "The authoritative ruleset runtime lacks the requester identity and projection boundary"
   runtime_no_event_batch: "The ruleset runtime did not return a valid event batch"
   save_not_bound_to_runtime: "The save is not bound to the current authoritative ruleset runtime"

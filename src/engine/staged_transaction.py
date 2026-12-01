@@ -7,11 +7,32 @@ from typing import Any
 from src.engine.modules import room_access
 
 
-def _projection(instance: Any) -> dict:
-    result = deepcopy(instance.to_dict())
-    # The save codec bounds inline history. A transaction must fence all history.
+def snapshot_domain_projection(instance: Any) -> dict:
+    """Capture the complete persisted domain projection for optimistic fencing.
+
+    The save codec bounds inline history/health events and omits unbound
+    ruleset slots. A staged transaction must fence all persisted domain state,
+    including every module slot (such as seat_activity, narrative_notes,
+    tactical_scene, progression, session_stats, and ruleset_runtime), while
+    excluding ``room_access`` because ``replace_persisted_state`` preserves the
+    live ``room_access`` slot independently of staged commits.
+    """
+    result = instance.to_dict()
+    # ``to_dict`` is a shallow projection: its nested values still reference the
+    # live aggregate.  Copy every field except the two rebuilt below so the full
+    # log and raw module slots are never deep-copied twice.
+    for name, value in list(result.items()):
+        if name not in {"log", "modules"}:
+            result[name] = deepcopy(value)
     result["log"] = deepcopy(instance.log)
+    modules = deepcopy(instance.modules)
+    modules.pop(room_access.MODULE_NAME, None)
+    result["modules"] = modules
     return result
+
+
+def _projection(instance: Any) -> dict:
+    return snapshot_domain_projection(instance)
 
 
 def fork_domain_state(instance: Any) -> Any:
@@ -62,8 +83,17 @@ class StagedGameTransaction:
     def matches(self, instance: Any) -> bool:
         return _projection(instance) == self._expected
 
-    def publish(self, instance: Any) -> None:
-        if not self.matches(instance):
+    def has_changes(self) -> bool:
+        return _projection(self.staged) != self._expected
+
+    def publish(self, instance: Any, *, verified: bool = False) -> None:
+        """Publish the staged aggregate after the caller fenced the live state.
+
+        ``verified=True`` lets a commit path that already ran ``matches`` inside
+        the authority/state gate skip the second full projection diff; callers
+        that have not fenced the instance must leave it false.
+        """
+        if not verified and not self.matches(instance):
             raise ValueError("game changed during transaction planning")
         instance.replace_persisted_state_from(self.staged)
 

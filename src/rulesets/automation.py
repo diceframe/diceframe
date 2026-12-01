@@ -10,12 +10,14 @@ from datetime import datetime, timezone
 from typing import Any
 
 from src.engine import progression
+from src.engine.staged_transaction import fork_domain_state
 from src.rulesets.contracts import (
     AutomaticIntentRuntime,
     HostedIntentChoiceRuntime,
     NarrativeDirectorAutomationRuntime,
     PublicTimelineProjectionRuntime,
 )
+from src.rulesets.apply_result import classify_apply_result
 
 
 def append_public_timeline_entry(
@@ -113,13 +115,13 @@ def advance_automatic_intents(
 
 def _apply_automatic_intent(runtime: Any, instance: Any, intent: dict, rng: Any) -> tuple[dict, dict]:
     resolved = runtime.resolve_intent(instance, intent, rng)
-    if not resolved.get("ok"):
-        raise ValueError(str(resolved.get("error") or "automatic intent was rejected"))
+    if not isinstance(resolved, dict) or not resolved.get("ok"):
+        raise ValueError(str((resolved or {}).get("error") if isinstance(resolved, dict) else "automatic intent was rejected"))
     batch = resolved.get("event_batch")
     if not isinstance(batch, dict):
         raise ValueError("automatic intent returned no event batch")
     applied = runtime.apply_event_batch(instance, batch)
-    if not applied.get("applied"):
+    if classify_apply_result(applied) != "applied":
         raise ValueError("automatic intent did not advance state")
     return batch, applied
 
@@ -169,55 +171,43 @@ def apply_director_automation(
     initial_intents = initial if isinstance(initial, list) else [initial]
     if not initial_intents:
         return []
-    from src.engine import module_hooks
-    from src.engine.modules import ruleset_runtime
-
-    # The snapshot below includes the scene; reject an unsupported notes slot
-    # before any batch runs so the rollback never has to touch it.
+    # Reject an unsupported notes slot before any batch runs so staging never
+    # attempts to write through an unsupported module schema.
     module_hooks.preflight(instance, module_hooks.NARRATIVE_VIEW)
-    before = {
-        "ruleset_state": deepcopy(ruleset_runtime.state(instance)),
-        "event_ledger": deepcopy(ruleset_runtime.event_ledger(instance)),
-        "players": deepcopy(instance.players),
-        "combat_state": module_hooks.combat_view(instance)["combat_state"],
-        "combat_active": module_hooks.combat_view(instance)["combat_active"],
-        "initiative_order": deepcopy(module_hooks.combat_view(instance)["initiative_order"]),
-        "initiative_current": module_hooks.combat_view(instance)["initiative_current"],
-        "scene": module_hooks.narrative_view(instance)["scene"],
-    }
+    staged = fork_domain_state(instance)
     batches: list[dict[str, Any]] = []
-    try:
-        pending_intents = list(initial_intents)
-        pending: dict[str, Any] | None = pending_intents.pop(0)
-        for _ in range(limit):
-            if pending is None:
-                return batches
-            resolved = runtime.resolve_intent(instance, pending, rng)
-            if not resolved.get("ok"):
-                raise ValueError(str(resolved.get("error") or "Director intent was rejected"))
-            batch = resolved.get("event_batch")
-            if not isinstance(batch, dict):
-                raise ValueError("Director intent returned no event batch")
-            applied = runtime.apply_event_batch(instance, batch)
-            if not applied.get("applied"):
-                raise ValueError("Director intent did not advance state")
-            batches.append(deepcopy(batch))
-            if pending_intents:
-                pending = pending_intents.pop(0)
-            else:
-                pending = (
-                    runtime.next_automatic_intent(instance)
-                    if isinstance(runtime, AutomaticIntentRuntime)
-                    else None
-                )
-                if defer_hosted_players and pending and isinstance(runtime, HostedIntentChoiceRuntime):
-                    actor = str(pending.get("actor_id") or "")
-                    if actor.startswith("player:") and runtime.hosted_intent_choices(instance, actor.removeprefix("player:")):
-                        return batches
-        raise ValueError("Director automation exceeded the safety limit")
-    except Exception:
-        instance.restore_ruleset_transaction(before)
-        raise
+    pending_intents = list(initial_intents)
+    pending: dict[str, Any] | None = pending_intents.pop(0)
+    for _ in range(limit):
+        if pending is None:
+            if batches:
+                instance.replace_persisted_state_from(staged)
+            return batches
+        resolved = runtime.resolve_intent(staged, pending, rng)
+        if not isinstance(resolved, dict) or not resolved.get("ok"):
+            raise ValueError(str((resolved or {}).get("error") if isinstance(resolved, dict) else "Director intent was rejected"))
+        batch = resolved.get("event_batch")
+        if not isinstance(batch, dict):
+            raise ValueError("Director intent returned no event batch")
+        applied = runtime.apply_event_batch(staged, batch)
+        if classify_apply_result(applied) != "applied":
+            raise ValueError("Director intent did not advance state")
+        batches.append(deepcopy(batch))
+        if pending_intents:
+            pending = pending_intents.pop(0)
+        else:
+            pending = (
+                runtime.next_automatic_intent(staged)
+                if isinstance(runtime, AutomaticIntentRuntime)
+                else None
+            )
+            if defer_hosted_players and pending and isinstance(runtime, HostedIntentChoiceRuntime):
+                actor = str(pending.get("actor_id") or "")
+                if actor.startswith("player:") and runtime.hosted_intent_choices(staged, actor.removeprefix("player:")):
+                    if batches:
+                        instance.replace_persisted_state_from(staged)
+                    return batches
+    raise ValueError("Director automation exceeded the safety limit")
 
 
 def summarize_automation_batches(batches: list[dict[str, Any]], *, chinese: bool = True) -> str:
