@@ -18,8 +18,7 @@ SIZE_BASELINE: dict[str, int] = {
     "frontend-v2/src/features/admin/SettingsView.vue": 2308,
     "frontend-v2/src/features/creator/CreatorAssistantPanel.vue": 1740,
     "frontend-v2/src/features/lorebook/LorebookView.vue": 1778,
-    "frontend-v2/src/features/play/PlayView.vue": 2124,
-    "frontend-v2/src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue": 1889,
+    "frontend-v2/src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue": 1820,
     "src/engine/economy.py": 1639,
     "src/rulesets/dnd2024/combat/check_windows.py": 1854,
     "src/rulesets/dnd2024/combat/resolution.py": 1862,
@@ -28,9 +27,9 @@ SIZE_BASELINE: dict[str, int] = {
     # Crossed 1500 when the feat chain (#902 + #922) merged; extraction is tracked.
     "src/rulesets/dnd2024/progression/advancement.py": 1577,
     "src/rulesets/dnd2024/runtime.py": 2070,
-    # Grown by the 2026-11-30 merge batch (creator, MCP, GM tools, checks);
-    # extraction is tracked, the entry may not grow past this.
-    "src/webui/api.py": 4265,
+    # Decomposed __init__ into domain assembly modules (API-01/API-02);
+    # further extraction is tracked, the entry may not grow past this.
+    "src/webui/api.py": 3538,
     # Grown past 1500 by #937 (feat kind and pool); the druid migration adds ~110.
     "src/rulesets/dnd2024/features/models.py": 1617,
     "src/rulesets/dnd2024/combat/spell_resolution.py": 1508,

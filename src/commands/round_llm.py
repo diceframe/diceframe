@@ -11,6 +11,7 @@ from typing import Any
 from src.commands.narrative_application import apply_parsed_data_to_response as _apply_parsed
 from src.commands.narrative_quality import NarrativeQualityError
 from src.commands.round_helpers import should_multi_step, validate_dice_constraint
+from src.engine.intent.lexicon import intent_matches
 from src.commands.protocol_repair import append_protocol_repair_instruction
 from src.commands.tag_json import safe_parse_json
 from src.commands.tag_parser import parse_tag_state
@@ -277,8 +278,9 @@ async def _compress_long_narration(
     is_de = lang == "de"
     if _narration_len(narration) <= limits["trigger"]:
         return
-    combat_words = ("战斗", "攻击", "砍", "刺", "射", "突袭", "格挡", "防御", "回避")
-    is_combat = combat_model != "none" and any(word in actions_text for word in combat_words)
+    # 触发词走语言资源（combat_intent）：这里原本是 #914 之前那份中文词表的
+    # 私有副本，于是日语/德语/俄语的战斗旁白按普通档长度压缩，而不是战斗档。
+    is_combat = combat_model != "none" and intent_matches(lang, "combat_intent", actions_text)
     target = limits["combat"] if is_combat else limits["soft"]
     style_section = _extract_narration_style_section(gm_prompt)
     old_quick_actions = [str(item) for item in (data.get("quick_actions") or [])]
