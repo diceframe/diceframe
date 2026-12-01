@@ -50,9 +50,9 @@
   },
   "spell_effects": {
     "fog_cloud": {"mode": "obscuring_zone", "range": 120, "level": "heavily", "radius_ft": 20, "magical": false, "concentration": true, "duration_rounds": 10, "target_count": 1},
-    "fireball": {"mode": "area", "shape": "sphere", "size_ft": 20, "range": 150, "settlements": [{"at": "on_create", "subject": "all", "effect": {"save": "dex", "damage": "8d6", "damage_type": "fire", "half_on_success": true}}]},
-    "grease": {"mode": "area", "shape": "cube", "size_ft": 10, "range": 60, "duration_rounds": 10, "settlements": [{"at": "enter", "subject": "all", "effect": {"save": "dex", "condition": "prone", "duration": "until_stand"}}, {"at": "holder_turn_end", "subject": "all", "effect": {"save": "dex", "condition": "prone", "duration": "until_stand"}}]},
-    "stinking_cloud": {"mode": "area", "shape": "sphere", "size_ft": 20, "range": 120, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "holder_turn_start", "subject": "all", "effect": {"save": "con", "condition": "poisoned", "duration": "target_turn_end"}}]},
+    "fireball": {"mode": "area", "shape": "sphere", "size_ft": 20, "range": 150, "settlements": [{"at": "on_create", "subject": "all", "save": "dex", "effect_items": [{"damage": {"dice": "8d6", "type": "fire", "half_on_success": true}}]}]},
+    "grease": {"mode": "area", "shape": "cube", "size_ft": 10, "range": 60, "duration_rounds": 10, "settlements": [{"at": "enter", "subject": "all", "save": "dex", "effect_items": [{"condition": {"code": "prone"}, "lifetime": {"duration": "until_stand"}}]}, {"at": "holder_turn_end", "subject": "all", "save": "dex", "effect_items": [{"condition": {"code": "prone"}, "lifetime": {"duration": "until_stand"}}]}]},
+    "stinking_cloud": {"mode": "area", "shape": "sphere", "size_ft": 20, "range": 120, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "holder_turn_start", "subject": "all", "save": "con", "effect_items": [{"condition": {"code": "poisoned"}, "lifetime": {"duration": "target_turn_end"}}]}]},
     "darkness": {"mode": "obscuring_zone", "range": 60, "level": "heavily", "radius_ft": 15, "magical": true, "concentration": true, "duration_rounds": 10, "target_count": 1},
     "eldritch_blast": {"mode": "spell_attack", "damage": "1d10", "damage_type": "force", "range": 120},
     "ray_of_enfeeblement": {"mode": "saving_throw", "save": "con", "range": 60, "condition": "enfeebled", "condition_duration": "1_minute", "concentration": true, "save_repeat": "con", "condition_on_success": {"condition": "next_attack_disadvantage", "duration": "caster_next_turn_end"}},
@@ -90,7 +90,7 @@
     "bless": {"mode": "buff", "range": 30, "target_count": 3, "condition": "blessed", "condition_duration": "concentration", "concentration": true},
     "shield_of_faith": {"mode": "buff", "range": 60, "target_count": 1, "condition": "shield_of_faith", "condition_duration": "concentration", "concentration": true},
     "hex": {"mode": "debuff", "range": 90, "target_count": 1, "condition": "hexed", "condition_duration": "concentration", "concentration": true},
-    "faerie_fire": {"mode": "area", "shape": "cube", "size_ft": 20, "range": 60, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "all", "effect": {"save": "dex", "condition": "faerie_fire", "duration": "concentration"}}]},
+    "faerie_fire": {"mode": "area", "shape": "cube", "size_ft": 20, "range": 60, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "all", "save": "dex", "effect_items": [{"condition": {"code": "faerie_fire"}, "lifetime": {"duration": "concentration"}}]}]},
     "heroism": {"mode": "buff", "range": 5, "target_count": 1, "condition": "heroism", "condition_duration": "concentration", "concentration": true},
     "hunter_s_mark": {
       "mode": "debuff",

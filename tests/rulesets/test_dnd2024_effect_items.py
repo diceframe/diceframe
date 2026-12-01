@@ -416,6 +416,9 @@ def test_an_area_spell_normalises_into_one_area_item() -> None:
 
     不拆成 condition / damage 项：同一块地的一次豁免同时决定"受伤"和"倒地"，
     拆开就变成两次独立判定。载荷原样保留，几何键按 `AREA_GEOMETRY_KEYS` 的顺序。
+
+    豁免写在结算层、效应写在 `effect_items` 里：一次结算只有一次豁免，它管的是
+    "这几件事一起过没过"；而 `8d6` 与"倒地"是那一次判定的两个后果，各自成项。
     """
 
     _, items = normalize_spell_effect(EFFECTS["fireball"])
@@ -426,10 +429,12 @@ def test_an_area_spell_normalises_into_one_area_item() -> None:
             "settlements": [{
                 "at": "on_create",
                 "subject": "all",
-                "effect": {
-                    "save": "dex", "damage": "8d6", "damage_type": "fire",
-                    "half_on_success": True,
-                },
+                "save": "dex",
+                "effect_items": [{
+                    "damage": {
+                        "dice": "8d6", "type": "fire", "half_on_success": True,
+                    },
+                }],
             }],
         },
     }]
@@ -446,9 +451,10 @@ def test_an_area_spells_settlement_condition_is_not_a_condition_item() -> None:
     _, items = normalize_spell_effect(EFFECTS["grease"])
     assert [item for item in items if "condition" in item] == []
     area = next(item["area"] for item in items if "area" in item)
-    assert [settlement["effect"]["condition"] for settlement in area["settlements"]] == [
-        "prone", "prone",
-    ]
+    assert [
+        settlement["effect_items"][0]["condition"]["code"]
+        for settlement in area["settlements"]
+    ] == ["prone", "prone"]
     # 区域能活多久仍是 item 的事：10 轮写在 `lifetime` 上，不是写在结算里。
     assert next(item["lifetime"] for item in items if "area" in item) == {"rounds": 10}
 

@@ -22,6 +22,7 @@ import re
 from typing import Any
 
 from . import spatial
+from .effect_items import duration_of
 from .obscurement import GRID_PROJECTION, THEATER_PROJECTION, zone_contains, zone_members
 
 #: Triggers that have a call site today.  ``enter`` and the caster-turn
@@ -110,19 +111,24 @@ def _already_settled(zone: dict[str, Any], actor_id: str, round_index: int) -> b
 
 
 def rule_effects(rule: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
-    """One save, then any number of effects.
+    """One save, then any number of effect items.
 
-    A settlement used to carry a single `effect`; `thunderwave` needs two (8d8
-    and a 10-ft push) behind one save, so the plural form was added.  The
-    singular stays valid so the data written before this change keeps working.
+    ``thunderwave`` needs two (8d8 and a 10-ft push) behind one save, so the
+    settlement declares a list under ``effect_items`` -- the same v2 shape every
+    other producer uses (`{"damage": ...}`, `{"condition": ..., "lifetime": ...}`,
+    `{"push": {"feet": n}}`), validated by the same ``validate_effect_item``.
+    A flat dict from before the migration is refused rather than half-read: only
+    half of its fields were ever read.
     """
 
-    effect = rule.get("effect")
-    if isinstance(effect, list):
-        save = str(rule.get("save") or "")
-        return save, [item for item in effect if isinstance(item, dict)]
-    effect = effect or {}
-    return str(effect.get("save") or ""), [effect]
+    items = rule.get("effect_items")
+    if not isinstance(items, list):
+        raise ValueError(
+            "a settlement declares its effects as a list of items"
+            f" (got {type(items).__name__})"
+        )
+    save = str(rule.get("save") or "")
+    return save, [item for item in items if isinstance(item, dict)]
 
 
 def _settle_one(
@@ -145,31 +151,32 @@ def _settle_one(
     )
     events: list[dict[str, Any]] = [check]
     succeeded = bool(check.get("success"))
-    for effect in effects:
+    for item in effects:
         # 豁免只否定"条件"与"推动"。伤害不能跟着一起跳过：`half_on_success`
         # 的法术在成功豁免时是半伤，跳过就等于零伤——`_damage_events` 里那条
         # 减半分支曾经是永远走不到的死代码。
         events.extend(_damage_events(
-            engine, instance, effect, target, actor_id, save, check, rng,
+            engine, instance, item, target, actor_id, save, check, rng,
         ))
         if succeeded:
             continue
-        condition = str(effect.get("condition") or "")
-        if condition:
+        condition = item.get("condition")
+        code = str((condition or {}).get("code") or "") if isinstance(condition, dict) else ""
+        if code:
             applied: dict[str, Any] = {
                 "type": "condition.applied", "target_id": actor_id,
-                "condition": condition,
-                "duration": str(effect.get("duration") or "target_turn_end"),
+                "condition": code,
+                "duration": duration_of(item, "target_turn_end"),
                 "source_actor_id": caster,
             }
-            if effect.get("save_repeat") is not None:
+            upkeep = item.get("upkeep")
+            repeat = (upkeep or {}).get("repeat_save") if isinstance(upkeep, dict) else None
+            if repeat is not None:
                 # 与施法路径同一个快照形状（`saving_throws` 读 ability/dc）：
                 # 丢掉它，走结算落下的条件就永远不会自己结束。
-                applied["save_repeat"] = {
-                    "ability": str(effect["save_repeat"]), "dc": dc,
-                }
+                applied["save_repeat"] = {"ability": str(repeat), "dc": dc}
             events.append(applied)
-        events.extend(_push_events(effect, combat, actor_id, caster))
+        events.extend(_push_events(item, combat, actor_id, caster))
     return events
 
 
@@ -330,7 +337,7 @@ _DICE = re.compile(r"(\d+)d(\d+)")
 
 
 def _damage_events(
-    engine: Any, instance: Any, effect: dict[str, Any], target: dict[str, Any],
+    engine: Any, instance: Any, item: dict[str, Any], target: dict[str, Any],
     actor_id: str, save_ability: str, check: dict[str, Any], rng: Any,
 ) -> list[dict[str, Any]]:
     """Damage for one settlement, adjudicated exactly as the cast path does it.
@@ -345,7 +352,10 @@ def _damage_events(
     damage path whose numbers disagree with the same spell cast normally.
     """
 
-    formula = str(effect.get("damage") or "")
+    payload = item.get("damage")
+    if not isinstance(payload, dict):
+        return []
+    formula = str(payload.get("dice") or "")
     if not formula:
         return []
     match = _DICE.fullmatch(formula)
@@ -354,9 +364,9 @@ def _damage_events(
     count, sides = int(match.group(1)), int(match.group(2))
     rolls = [int(rng.randint(1, sides)) for _ in range(count)]
     amount = sum(rolls)
-    damage_type = str(effect.get("damage_type") or "force")
+    damage_type = str(payload.get("type") or "force")
     if check.get("success"):
-        if not effect.get("half_on_success"):
+        if not payload.get("half_on_success"):
             amount = 0
         elif engine._evasion_applies(target, save_ability):
             # Evasion 改写的是"允许敏捷豁免半伤"的分支：成功 0、失败半伤，
@@ -383,7 +393,7 @@ def _damage_events(
 
 
 def _push_events(
-    effect: dict[str, Any], combat: dict[str, Any], actor_id: str, caster: str,
+    item: dict[str, Any], combat: dict[str, Any], actor_id: str, caster: str,
 ) -> list[dict[str, Any]]:
     """A forced move away from the caster, in the one-dimensional projection.
 
@@ -393,7 +403,10 @@ def _push_events(
     membership follows.
     """
 
-    feet = int(effect.get("push_ft") or 0)
+    push = item.get("push")
+    if not isinstance(push, dict):
+        return []
+    feet = int(push.get("feet") or 0)
     if feet <= 0:
         return []
     if spatial.is_grid(combat):

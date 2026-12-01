@@ -11,7 +11,8 @@ from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..items.activation import validate_item_declarations
 from ..character.primitives import ABILITY_IDS
-from .effect_items import SPELL_EFFECT_KEYS
+from .effect_items import EFFECT_PAYLOADS, SPELL_EFFECT_KEYS, validate_effect_item
+from .primitives import CombatIntentError
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -446,11 +447,14 @@ class Dnd2024CombatCatalog:
 
     #: 区域效果允许的形状：轴对齐四种。锥与线需要旋转求交（S0-GEO1 步 3）。
     AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation"})
-    AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "effect", "save"})
-    AREA_EFFECT_KEYS = frozenset({
-        "save", "condition", "duration", "damage", "damage_type", "half_on_success",
-        "push_ft", "save_repeat",
-    })
+    #: 结算的键。效果项用 `effect_items` 这个名字：bundle 把该子树交给
+    #: 专属校验器（`manifest.delegated_subtrees`），因为 v2 的
+    #: `condition.code` 里有 `code` 这个在禁止键名单上的字面键。换个名字
+    #: 塞不进去——那不是绕过黑名单，而是绕过它存在的理由。
+    AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "save", "effect_items"})
+    #: 结算里允许出现的载荷：这三个引擎真的会渲染。收了不渲染的载荷，读起来
+    #: 像"支持"，到了桌上什么也不发生——比没有声明更糟。
+    AREA_SETTLEMENT_PAYLOADS = frozenset({"damage", "condition", "push"})
 
     @classmethod
     def _validate_area_effect(cls, effect: dict[str, Any], spell_id: str) -> None:
@@ -491,41 +495,46 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(f"combat area trigger is invalid: {spell_id}")
             if str(rule.get("subject") or "all") not in SUBJECTS:
                 raise CombatCatalogError(f"combat area subject is invalid: {spell_id}")
+            items = rule.get("effect_items")
+            if not isinstance(items, list) or not items:
+                # 旧形状（扁平 dict，`duration` / `push_ft` / 顶格 `save`）在
+                # S0-GEO1 C 迁到效果项后不再接受：两套词并存就是下一次读错的
+                # 地方，宁可装载期报错也不静默按一半字段结算。
+                # 这一条排在 `save` 之前：形状错了就说形状，不要让读的人去改
+                # 一个其实没问题的豁免属性。
+                raise CombatCatalogError(
+                    f"combat area settlement needs effect_items: {spell_id}"
+                )
             save = str(rule.get("save") or "")
-            raw_effects = rule.get("effect")
-            if isinstance(raw_effects, list):
-                if save not in SAVE_ABILITIES:
-                    raise CombatCatalogError(
-                        f"combat area save is invalid: {spell_id}"
-                    )
-                items = raw_effects
-            else:
-                items = [rule.get("effect")]
-            for rule_effect in items:
-                if (not isinstance(rule_effect, dict)
-                        or set(rule_effect) - cls.AREA_EFFECT_KEYS):
+            if save not in SAVE_ABILITIES:
+                # 一次结算一次豁免：`thunderwave` 的 8d8 与 10 尺推动共用它。
+                # 豁免属性写在结算层而不是 item 的 `gate` 上，正是因为它管的是
+                # "这几件事一起过没过"，不是某一件。
+                raise CombatCatalogError(f"combat area save is invalid: {spell_id}")
+            for item in items:
+                if not isinstance(item, dict):
                     raise CombatCatalogError(
                         f"combat area effect is invalid: {spell_id}"
                     )
-                if not save and str(rule_effect.get("save") or "") not in SAVE_ABILITIES:
+                try:
+                    validate_effect_item(item, f"combat area {spell_id}")
+                except CombatIntentError as error:
+                    raise CombatCatalogError(str(error)) from None
+                payloads = set(item) & EFFECT_PAYLOADS
+                extra = sorted(payloads - cls.AREA_SETTLEMENT_PAYLOADS)
+                if extra:
                     raise CombatCatalogError(
-                        f"combat area save is invalid: {spell_id}"
+                        f"combat area cannot settle {extra[0]}: {spell_id}"
                     )
-                push = int(rule_effect.get("push_ft") or 0)
-                if not str(rule_effect.get("condition") or "") and not str(
-                    rule_effect.get("damage") or ""
-                ) and push <= 0:
-                    raise CombatCatalogError(
-                        f"combat area effect needs a condition, damage or push: {spell_id}"
-                    )
-                if str(rule_effect.get("damage") or "") and str(
-                    rule_effect.get("damage_type") or ""
-                ) not in DAMAGE_TYPES:
-                    raise CombatCatalogError(
-                        f"combat area damage type is invalid: {spell_id}"
-                    )
-                repeat = rule_effect.get("save_repeat")
-                if repeat is not None and repeat not in SAVE_ABILITIES:
+                damage = item.get("damage")
+                if isinstance(damage, dict) and damage.get("type") is not None:
+                    if str(damage["type"]) not in DAMAGE_TYPES:
+                        raise CombatCatalogError(
+                            f"combat area damage type is invalid: {spell_id}"
+                        )
+                upkeep = item.get("upkeep")
+                repeat = (upkeep or {}).get("repeat_save") if isinstance(upkeep, dict) else None
+                if repeat is not None and str(repeat) not in SAVE_ABILITIES:
                     # 结算会把它写成 `condition.applied.save_repeat`；拼错的能力名
                     # 会让条件永远等一个不存在的豁免。
                     raise CombatCatalogError(

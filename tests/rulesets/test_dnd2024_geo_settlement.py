@@ -189,8 +189,11 @@ def test_the_cloud_lands_a_zone_with_its_settlement_and_dc() -> None:
     assert zone["level"] == "none", "结算区不是遮蔽区，不该参与遮蔽合并"
     assert zone["save_dc"] > 0
     assert zone["settlements"] == [{
-        "at": "holder_turn_start", "subject": "all",
-        "effect": {"save": "con", "condition": "poisoned", "duration": "target_turn_end"},
+        "at": "holder_turn_start", "subject": "all", "save": "con",
+        "effect_items": [
+            {"condition": {"code": "poisoned"},
+             "lifetime": {"duration": "target_turn_end"}},
+        ],
     }]
 
 
@@ -247,11 +250,12 @@ def test_a_settlement_condition_carries_its_repeat_save_snapshot() -> None:
 
     zone = _zone(instance)
     zone["settlements"] = [{
-        "at": "holder_turn_start", "subject": "all",
-        "effect": {
-            "save": "con", "condition": "poisoned", "duration": "target_turn_end",
-            "save_repeat": "con",
-        },
+        "at": "holder_turn_start", "subject": "all", "save": "con",
+        "effect_items": [{
+            "condition": {"code": "poisoned"},
+            "lifetime": {"duration": "target_turn_end"},
+            "upkeep": {"repeat_save": "con"},
+        }],
     }]
 
     events = _advance(engine, instance)  # 玩家结束回合 -> 敌人回合开始
@@ -288,25 +292,35 @@ def test_on_a_board_only_the_occupant_inside_is_settled() -> None:
 
 # --- load-time refusal ----------------------------------------------------
 
-def _effects(raw: dict) -> dict:
+def _why(raw: dict) -> str:
+    """装载期拒绝的**理由**，不是"被拒了"这个事实。
+
+    只断言"有东西报错"会让一条因为别的原因被你拒的用例一直绿着——迁移结算
+    词汇时，旧的扁平声明正是这样被新校验顺手挡掉的。
+    """
+
     from src.rulesets.dnd2024.combat.catalog import CombatCatalogError, Dnd2024CombatCatalog
 
     try:
         Dnd2024CombatCatalog._validate_area_effect(raw, "spell:test")
     except CombatCatalogError as error:
-        return {"rejected": str(error)}
-    return {}
+        return str(error)
+    return ""
+
+
+def _area(settlements: list[dict], **extra) -> dict:
+    return {
+        "mode": "area", "shape": "sphere", "size_ft": 20,
+        "settlements": settlements, **extra,
+    }
 
 
 def test_a_trigger_nothing_evaluates_is_refused() -> None:
-    bad = {
-        "mode": "area", "shape": "sphere", "size_ft": 20,
-        "settlements": [{
-            "at": "caster_turn_start", "subject": "all",
-            "effect": {"save": "dex", "condition": "prone"},
-        }],
-    }
-    assert "rejected" in _effects(bad)
+    bad = _area([{
+        "at": "caster_turn_start", "subject": "all", "save": "dex",
+        "effect_items": [{"condition": {"code": "prone"}}],
+    }])
+    assert "trigger is not implemented" in _why(bad)
 
 
 def test_an_area_key_the_vocabulary_does_not_know_is_refused() -> None:
@@ -316,29 +330,45 @@ def test_an_area_key_the_vocabulary_does_not_know_is_refused() -> None:
     还没人发现）。这条守卫用的是与 `normalize_spell_effect` 同一份词表。
     """
 
-    bad = {
-        "mode": "area", "shape": "sphere", "size_ft": 20,
-        "settlementz": [{
-            "at": "on_create", "subject": "all",
-            "effect": {"save": "dex", "condition": "prone"},
-        }],
-        "settlements": [{
-            "at": "on_create", "subject": "all",
-            "effect": {"save": "dex", "condition": "prone"},
-        }],
-    }
-    assert "rejected" in _effects(bad)
+    bad = _area(
+        [{"at": "on_create", "subject": "all", "save": "dex",
+          "effect_items": [{"condition": {"code": "prone"}}]}],
+        settlementz=[],
+    )
+    assert "unknown field" in _why(bad)
 
 
 def test_a_shape_without_rotation_support_is_refused() -> None:
-    bad = {
-        "mode": "area", "shape": "cone", "size_ft": 15,
-        "settlements": [{
-            "at": "holder_turn_start", "subject": "all",
-            "effect": {"save": "dex", "condition": "prone"},
-        }],
-    }
-    assert "rejected" in _effects(bad)
+    bad = _area(
+        [{"at": "holder_turn_start", "subject": "all", "save": "dex",
+          "effect_items": [{"condition": {"code": "prone"}}]}],
+        shape="cone", size_ft=15,
+    )
+    assert "shape is invalid" in _why(bad)
+
+
+def test_a_settlement_still_written_as_a_flat_dict_is_refused() -> None:
+    """旧形状整体拒掉，不半读。
+
+    扁平声明里 `save` / `duration` / `push_ft` 各有一套位置，只有一半字段曾经
+    被真的读过；留着它兼容，下一次读错就藏在这条兼容分支里。
+    """
+
+    bad = _area([{
+        "at": "holder_turn_start", "subject": "all",
+        "effect_items": {"save": "con", "condition": "poisoned"},
+    }])
+    assert "needs effect_items" in _why(bad)
+
+
+def test_a_settlement_payload_the_engine_cannot_render_is_refused() -> None:
+    """能写进 item 的载荷，不等于结算会渲染它。"""
+
+    bad = _area([{
+        "at": "holder_turn_start", "subject": "all", "save": "dex",
+        "effect_items": [{"grant": {"resource": "ki", "amount": 1}}],
+    }])
+    assert "cannot settle grant" in _why(bad)
 
 
 # --- entering an area (grease) -------------------------------------------
