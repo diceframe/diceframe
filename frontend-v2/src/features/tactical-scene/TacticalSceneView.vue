@@ -25,7 +25,6 @@ import TokenDetail from './TokenDetail.vue'
 import TokenBindDialog from './TokenBindDialog.vue'
 import { useBoardProjection } from './useBoardProjection'
 import { isGmSceneDocument } from './useSceneEditor'
-import './tactical-scene.css'
 
 const route = useRoute(), router = useRouter()
 const { locale } = useLocale()
