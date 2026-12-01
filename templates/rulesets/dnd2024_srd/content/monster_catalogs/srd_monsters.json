@@ -11481,7 +11481,7 @@
       "Rock (Recharge)"
     ],
     "blink-dog": [
-      "Teleport (Recharge 4-6) (Bonus Action)"
+      "Teleport (Recharge 4-6) (Bonus Action: movement)"
     ],
     "boar": [
       "Bloodied Fury"
@@ -11527,7 +11527,7 @@
       "Multiattack",
       "Speak with Beasts and Plants",
       "Spellcasting",
-      "Tree Stride (Bonus Action)"
+      "Tree Stride (Bonus Action: movement)"
     ],
     "dust-mephit": [
       "Blinding Breath",
@@ -11548,7 +11548,7 @@
       "Swallow"
     ],
     "giant-hyena": [
-      "Rampage (Bonus Action)"
+      "Rampage (Bonus Action: movement)"
     ],
     "giant-octopus": [
       "Ink Cloud (Reaction)"
@@ -11557,7 +11557,7 @@
       "Spellcasting"
     ],
     "giant-seahorse": [
-      "Bubble Dash (Bonus Action)"
+      "Bubble Dash (Bonus Action: movement)"
     ],
     "giant-spider": [
       "Web",
@@ -11568,17 +11568,17 @@
       "Swallow"
     ],
     "gnoll-warrior": [
-      "Rampage (Bonus Action)"
+      "Rampage (Bonus Action: movement)"
     ],
     "goblin-boss": [
-      "Nimble Escape (Bonus Action)",
+      "Nimble Escape (Bonus Action: conversion)",
       "Redirect Attack (Reaction)"
     ],
     "goblin-minion": [
-      "Nimble Escape (Bonus Action)"
+      "Nimble Escape (Bonus Action: conversion)"
     ],
     "goblin-warrior": [
-      "Nimble Escape (Bonus Action)"
+      "Nimble Escape (Bonus Action: conversion)"
     ],
     "gray-ooze": [
       "Corrosive Form"
@@ -11614,7 +11614,7 @@
     ],
     "magmin": [
       "Death Burst",
-      "Ignited Illumination (Bonus Action)"
+      "Ignited Illumination (Bonus Action: other)"
     ],
     "mule": [
       "Beast of Burden"
@@ -11624,14 +11624,14 @@
       "Ink Cloud (Reaction)"
     ],
     "panther": [
-      "Nimble Escape (Bonus Action)"
+      "Nimble Escape (Bonus Action: conversion)"
     ],
     "pirate": [
       "Enthralling Panache",
       "Multiattack"
     ],
     "priest-acolyte": [
-      "Divine Aid (Bonus Action)",
+      "Divine Aid (Bonus Action: spell)",
       "Spellcasting"
     ],
     "pseudodragon": [
@@ -11656,7 +11656,7 @@
       "Reflexive Antennae (Reaction)"
     ],
     "sahuagin-warrior": [
-      "Aquatic Charge (Bonus Action)",
+      "Aquatic Charge (Bonus Action: other)",
       "Blood Frenzy",
       "Limited Amphibiousness",
       "Shark Telepathy"
@@ -11665,7 +11665,7 @@
       "Bubble Dash"
     ],
     "shadow": [
-      "Shadow Stealth (Bonus Action)",
+      "Shadow Stealth (Bonus Action: conversion)",
       "Sunlight Weakness"
     ],
     "shrieker-fungus": [
@@ -11686,7 +11686,7 @@
       "Invisibility"
     ],
     "spy": [
-      "Cunning Action (Bonus Action)"
+      "Cunning Action (Bonus Action: other)"
     ],
     "steam-mephit": [
       "Blurred Form",
@@ -11712,7 +11712,7 @@
       "Swarm"
     ],
     "tiger": [
-      "Nimble Escape (Bonus Action)"
+      "Nimble Escape (Bonus Action: conversion)"
     ],
     "troll-limb": [
       "Regeneration",
@@ -11747,7 +11747,7 @@
       "Diabolical Restoration"
     ],
     "basilisk": [
-      "Petrifying Gaze (Recharge 4-6) (Bonus Action)"
+      "Petrifying Gaze (Recharge 4-6) (Bonus Action: save)"
     ],
     "berserker": [
       "Bloodied Frenzy"
@@ -11762,14 +11762,14 @@
     "bugbear-stalker": [
       "Abduct",
       "Morningstar (rider)",
-      "Quick Grapple (Bonus Action)"
+      "Quick Grapple (Bonus Action: save)"
     ],
     "bulette": [
       "Deadly Leap (area)",
-      "Leap (Bonus Action)"
+      "Leap (Bonus Action: movement)"
     ],
     "centaur-trooper": [
-      "Trampling Charge (Bonus Action)"
+      "Trampling Charge (Bonus Action: movement)"
     ],
     "chuul": [
       "Multiattack",
@@ -11778,18 +11778,18 @@
     ],
     "couatl": [
       "Constrict (rider)",
-      "Divine Aid (Bonus Action)",
+      "Divine Aid (Bonus Action: spell)",
       "Shielded Mind",
       "Spellcasting"
     ],
     "cultist-fanatic": [
       "Spellcasting",
-      "Spiritual Weapon (Bonus Action)"
+      "Spiritual Weapon (Bonus Action: spell)"
     ],
     "doppelganger": [
       "Multiattack",
       "Read Thoughts",
-      "Shape-Shift (Bonus Action)",
+      "Shape-Shift (Bonus Action: form)",
       "Unsettling Visage"
     ],
     "druid": [
@@ -11801,10 +11801,10 @@
     ],
     "elephant": [
       "Gore (condition without a stated duration)",
-      "Trample (Bonus Action)"
+      "Trample (Bonus Action: save)"
     ],
     "ettercap": [
-      "Reel (Bonus Action)",
+      "Reel (Bonus Action: other)",
       "Web Strand",
       "Web Walker"
     ],
@@ -11856,7 +11856,7 @@
     "gorgon": [
       "Gore (condition without a stated duration)",
       "Petrifying Breath",
-      "Trample (Bonus Action)"
+      "Trample (Bonus Action: save)"
     ],
     "green-hag": [
       "Mimicry",
@@ -11865,7 +11865,7 @@
     "half-dragon": [
       "Draconic Origin",
       "Dragon's Breath",
-      "Leap (Bonus Action)"
+      "Leap (Bonus Action: movement)"
     ],
     "hippopotamus": [
       "Hold Breath"
@@ -11874,7 +11874,6 @@
       "Aura of Authority"
     ],
     "incubus": [
-      "Nightmare (Bonus Action)",
       "Restless Touch (rider)",
       "Spellcasting",
       "Succubus Form"
@@ -11884,13 +11883,13 @@
     ],
     "lamia": [
       "Corrupting Touch (rider)",
-      "Leap (Bonus Action)",
+      "Leap (Bonus Action: movement)",
       "Spellcasting"
     ],
     "mimic": [
       "Adhesive (Object Form Only)",
       "Bite (rider)",
-      "Shape-Shift (Bonus Action)"
+      "Shape-Shift (Bonus Action: form)"
     ],
     "minotaur-of-baphomet": [
       "Gore (Recharge)"
@@ -11901,7 +11900,7 @@
     ],
     "night-hag": [
       "Nightmare Haunting",
-      "Shape-Shift (Bonus Action)",
+      "Shape-Shift (Bonus Action: form)",
       "Soul Bag",
       "Spellcasting"
     ],
@@ -11920,7 +11919,7 @@
       "Bite (condition without a stated duration)"
     ],
     "phase-spider": [
-      "Ethereal Jaunt (Bonus Action)",
+      "Ethereal Jaunt (Bonus Action: movement)",
       "Ethereal Sight",
       "Web Walker"
     ],
@@ -11928,7 +11927,7 @@
       "Hold Breath"
     ],
     "priest": [
-      "Divine Aid (Bonus Action)",
+      "Divine Aid (Bonus Action: spell)",
       "Spellcasting"
     ],
     "roper": [
@@ -11937,7 +11936,7 @@
       "Tentacle"
     ],
     "saber-toothed-tiger": [
-      "Nimble Escape (Bonus Action)",
+      "Nimble Escape (Bonus Action: conversion)",
       "Running Leap"
     ],
     "salamander": [
@@ -11960,7 +11959,7 @@
       "Charm",
       "Incubus Form",
       "Multiattack",
-      "Shape-Shift (Bonus Action)"
+      "Shape-Shift (Bonus Action: form)"
     ],
     "swarm-of-crawling-claws": [
       "Swarm"
@@ -11969,7 +11968,7 @@
       "Swarm"
     ],
     "troll": [
-      "Charge (Bonus Action)",
+      "Charge (Bonus Action: movement)",
       "Loathsome Limbs (4/Day)",
       "Regeneration"
     ],
@@ -11978,16 +11977,16 @@
       "Legendary Resistance (3/Day)",
       "Shimmering Shield (Legendary Action)",
       "Spellcasting",
-      "Unicorn's Blessing (Bonus Action)"
+      "Unicorn's Blessing (Bonus Action: spell)"
     ],
     "vampire-familiar": [
-      "Deathless Agility (Bonus Action)",
+      "Deathless Agility (Bonus Action: conversion)",
       "Umbral Dagger (condition without a stated duration)",
       "Vampiric Connection"
     ],
     "vampire-spawn": [
       "Bite",
-      "Deathless Agility (Bonus Action)",
+      "Deathless Agility (Bonus Action: conversion)",
       "Multiattack",
       "Vampire Weakness"
     ],
@@ -11997,20 +11996,20 @@
       "Whelm"
     ],
     "werebear": [
-      "Shape-Shift (Bonus Action)"
+      "Shape-Shift (Bonus Action: form)"
     ],
     "wereboar": [
-      "Shape-Shift (Bonus Action)"
+      "Shape-Shift (Bonus Action: form)"
     ],
     "wererat": [
-      "Shape-Shift (Bonus Action)"
+      "Shape-Shift (Bonus Action: form)"
     ],
     "weretiger": [
-      "Prowl (Tiger or Hybrid Form Only) (Bonus Action)",
-      "Shape-Shift (Bonus Action)"
+      "Prowl (Tiger or Hybrid Form Only) (Bonus Action: movement)",
+      "Shape-Shift (Bonus Action: form)"
     ],
     "werewolf": [
-      "Shape-Shift (Bonus Action)"
+      "Shape-Shift (Bonus Action: form)"
     ],
     "white-dragon-wyrmling": [
       "Ice Walk"
@@ -12020,11 +12019,11 @@
       "Sunlight Sensitivity"
     ],
     "will-o-wisp": [
-      "Consume Life (Bonus Action)",
+      "Consume Life (Bonus Action: save)",
       "Ephemeral",
       "Illumination",
       "Incorporeal Movement",
-      "Vanish (Bonus Action)"
+      "Vanish (Bonus Action: other)"
     ],
     "wraith": [
       "Create Specter",
@@ -12032,7 +12031,7 @@
       "Sunlight Sensitivity"
     ],
     "xorn": [
-      "Charge (Bonus Action)",
+      "Charge (Bonus Action: movement)",
       "Earth Glide",
       "Treasure Sense"
     ]

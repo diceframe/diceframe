@@ -1038,9 +1038,19 @@ class CombatValidationMixin(
             "attack", "multiattack", "save_action", "dash", "dodge", "disengage",
             "hide", "stabilize",
         }:
-            has_action = int(economy.get("action", 0) or 0) > 0 or int(
-                economy.get("surge_action", 0) or 0
-            ) > 0
+            # S0-MM9A：存档型动作可以声明自己花附赠动作。那种动作不占动作池，
+            # 也不吃 Action Surge——Surge 给的是"多一个动作"。
+            required = "action"
+            if intent_type == "save_action":
+                declared = self._declared_action(actor, intent)
+                if (
+                    isinstance(declared, dict)
+                    and str(declared.get("cost") or "") == "bonus_action"
+                ):
+                    required = "bonus_action"
+            has_action = int(economy.get(required, 0) or 0) > 0 or (
+                required == "action" and int(economy.get("surge_action", 0) or 0) > 0
+            )
             if intent_type in {"attack", "multiattack", "save_action"}:
                 # Horde Breaker 的第二击不付动作：它由"本回合已经打过一次"
                 # 这个事实买断，校验里另行证明。
@@ -1072,10 +1082,12 @@ class CombatValidationMixin(
                     raise CombatIntentError(
                         "the Attack action is no longer available"
                         if intent_type == "attack"
-                        else "the action has already been spent"
+                        else f"the {required.replace('_', ' ')} has already been spent"
                     )
             elif not has_action:
-                raise CombatIntentError("the action has already been spent")
+                raise CombatIntentError(
+                    f"the {required.replace('_', ' ')} has already been spent"
+                )
             if intent_type == "hide":
                 gate = self.hide_preconditions(
                     instance, combat, str(actor["actor_id"]),

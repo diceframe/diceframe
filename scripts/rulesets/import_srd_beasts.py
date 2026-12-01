@@ -955,6 +955,11 @@ def parse_save_action(action: dict) -> dict | None:
     """
 
     text = str(action.get("desc") or "")
+    if _SAVE_TARGET_PRECONDITION_RE.search(text):
+        # 目标已经被某个状态占住才轮得到这条动作（"one creature … that has the
+        # Prone condition"）。前提既不能在意图里声明、也不在结算前验，所以整条
+        # 不解析——把 Elephant 的 Trample 当成"打谁都可以"比不导入更糟。
+        return None
     head = _SAVE_ACTION_RE.search(text)
     if head is None:
         return None
@@ -1040,13 +1045,24 @@ def map_actions(actions: list[dict], attacks: list[dict]) -> list[dict]:
     by_index: dict[int, dict] = {}
     save_actions: list[dict] = []
     for index, action in enumerate(actions):
-        if str(action.get("action_type") or "ACTION") != "ACTION":
+        action_type = str(action.get("action_type") or "ACTION")
+        # S0-MM9A：`BONUS_ACTION` 里凡是能解析成"一次豁免 + 结果行"的，就是
+        # 同一种动作、只是花另一个池——成本写进声明，不另立 kind。
+        if action_type not in {"ACTION", "BONUS_ACTION"}:
             continue
         if str(action.get("name") or "").strip().lower() == "multiattack":
             continue
         parsed = parse_save_action(action)
         if parsed is None:
             continue
+        if action_type == "BONUS_ACTION":
+            # 附赠动作里有一类"先移动、再对路过的每个生物结算"：Trampling
+            # Charge 就是。它的一半是位移，目标集合又是"路上进过谁"——我们既
+            # 不算路径也不选目标，只取后半段等于把一半原文吞掉。判定在
+            # `bonus_action_maps_to_save` 里，与账本共用。
+            if not bonus_action_maps_to_save(action):
+                continue
+            parsed["cost"] = "bonus_action"
         parsed["id"] = f"save-{len(save_actions)}"
         save_actions.append(parsed)
         by_index[index] = parsed
@@ -1354,6 +1370,50 @@ def proficiency_bonus_for_cr(record: dict) -> int:
     return 9
 
 
+#: 目标身上必须先有某个状态，这条动作才用得上（"one creature … that has the Prone
+#: condition"）。我们既不能在意图里声明这个前提，也不会在结算前验它，所以整条不
+#: 解析——否则 Elephant 的 Trample 会变成"打谁都可以"，比不导入更糟。
+_SAVE_TARGET_PRECONDITION_RE = re.compile(
+    r"one creature[^.]*?(?:that has the \w+ condition|that is \w+)", re.IGNORECASE,
+)
+
+
+def bonus_action_maps_to_save(action: dict) -> bool:
+    """Whether a ``BONUS_ACTION`` maps as a plain save action.
+
+    **唯一的判定**：`map_actions` 与 `unmapped` 都调它。两处各判一遍必然分叉——
+    第一版就是这样：映射侧拒绝了"先移动再结算"的 Trampling Charge，账本侧却
+    因为 `parse_save_action` 能解析后半段而认为它已经落地，那只半人马于是带着
+    半条原文进了库。
+    """
+
+    if _bonus_action_shape(str(action.get("desc") or "")) != "save":
+        return False
+    return parse_save_action(action) is not None
+
+
+def _bonus_action_shape(desc: str) -> str:
+    """What a bonus action is, when it is not a save action.
+
+    只用来写缺口原因，不驱动任何映射：账本上写 `(Bonus Action: form)` 比写
+    `(Bonus Action)` 有用，因为前者直接指向下一片该做什么。
+    """
+
+    text = desc.lower()
+    if "shape-shift" in text or "shape shift" in text:
+        return "form"
+    # 位移要在最前面：Trampling Charge 同时有位移与豁免，它属于位移那一类。
+    if re.search(r"\bmoves? up to|jumps? up to|teleports?\b", text):
+        return "movement"
+    if re.search(r"takes the (dash|disengage|hide)(?: or (?:dash|disengage|hide))? action", text):
+        return "conversion"
+    if re.search(r"\bcasts?\b|spell", text):
+        return "spell"
+    if re.search(r"saving throw|failure:", text):
+        return "save"
+    return "other"
+
+
 def unmapped(record: dict) -> list[str]:
     """这个条目里**真的**被丢掉了的动作/特质名。
 
@@ -1384,6 +1444,13 @@ def unmapped(record: dict) -> list[str]:
             if any(row.get("id") == name.strip().lower().replace(" ", "_")
                    for row in map_reactions([action])):
                 # Parry 现在照原文的固定值落地（S0-MM8h），能映射就是没有缺口。
+                continue
+            if kind == "BONUS_ACTION":
+                # S0-MM9A：能解析成存档动作的已经在 map_actions 里落地，走到这里
+                # 的都是别的形状。把"别的形状"分成可读的几类，账本才看得出下一步
+                # 该做哪一片（MM9B 形态 / MM9C 位移 / 施法 / 预算转换）。
+                if not bonus_action_maps_to_save(action):
+                    dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")
                 continue
             dropped.append(f"{name} ({kind.replace(chr(95), chr(32)).title()})")
             continue

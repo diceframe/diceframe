@@ -18,6 +18,7 @@ from typing import Any
 from .action_adapter import validate_damage_formula
 from .effect_items import SAVE_ACTION_ROW_FIELDS
 from .primitives import (
+    ACTION_COSTS,
     MAX_ATTACK_DAMAGE_PARTS,
     MULTIATTACK_MAX_ATTACKS,
     SAVE_ACTION_AREA_SHAPES,
@@ -170,9 +171,15 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
         "on_fail", "on_success", "usage_limits",
         # S0-MM8e：区域声明。只是事实，不参与几何判定（见 GAP-40）。
         "area",
+        # S0-MM9A：这个动作花哪个池。SRD 里一批 stat block 动作印在附赠动作位
+        # （Petrifying Gaze、Trample），成本是数据事实，不该由引擎按名字猜。
+        "cost",
     }
     if set(action) - allowed:
         raise CombatIntentError(f"{label} save action has unknown field(s)")
+    cost = action.get("cost")
+    if cost is not None and cost not in ACTION_COSTS:
+        raise CombatIntentError(f"{label} save action cost is invalid")
     ability = action.get("ability")
     if not isinstance(ability, str) or ability not in SAVE_ABILITIES:
         raise CombatIntentError(f"{label} save action ability is invalid")
