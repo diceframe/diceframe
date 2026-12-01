@@ -4,7 +4,7 @@ import type { GameDetail } from '../src/api/types'
 import GameSidebar from '../src/components/GameSidebar.vue'
 
 vi.mock('../src/composables/useLocale', () => ({
-  useLocale: () => ({ t: (key: string) => key }),
+  useLocale: () => ({ t: (key: string) => key, locale: { value: 'zh-CN' } }),
 }))
 
 describe('GameSidebar navigation', () => {
@@ -16,7 +16,7 @@ describe('GameSidebar navigation', () => {
       },
     })
     const sections = wrapper.findAll('.game-sidebar > details').map(section => section.get('summary strong').text())
-    expect(sections).toEqual(['mapTitle', 'characterPerception', 'statusInfo'])
+    expect(sections).toEqual(['mapTitle', 'characterPerception'])
     expect(wrapper.text()).not.toContain('gameAdventureBinding')
     await wrapper.get('.sidebar-map-open').trigger('click')
     expect(wrapper.emitted('open-map')).toHaveLength(1)
@@ -29,7 +29,7 @@ describe('GameSidebar navigation', () => {
       global: { stubs: { MapGraph: true } },
     })
     const rows = wrapper.findAll('.game-sidebar > details > summary')
-    expect(rows.map(row => row.get('strong').text())).toEqual(['plotTracker', 'mapTitle', 'characterPerception', 'statusInfo'])
+    expect(rows.map(row => row.get('strong').text())).toEqual(['plotTracker', 'mapTitle', 'characterPerception'])
     for (const row of rows) {
       const icon = row.get('svg.sidebar-row-icon')
       expect([icon.attributes('width'), icon.attributes('height'), icon.attributes('stroke-width'), icon.attributes('aria-hidden')]).toEqual(['16', '16', '1.5', 'true'])

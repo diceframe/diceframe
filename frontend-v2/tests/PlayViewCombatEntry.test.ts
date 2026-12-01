@@ -308,7 +308,6 @@ describe('combat actions entry near the action composer', () => {
     const wrapper = await mountPlayView()
     expect(wrapper.find('[data-testid="play-gm-toggle"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="play-gm-drawer"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="play-tools-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="play-collaboration-toggle"]').exists()).toBe(false)
     const rolls = wrapper.findAllComponents({ name: 'ManualRollsPanel' })
     expect(rolls).toHaveLength(1)
@@ -334,15 +333,15 @@ describe('combat actions entry near the action composer', () => {
     })
     expect(wrapper.findAll('[data-testid="check-controller"]')).toHaveLength(1)
     expect(wrapper.find('.scene-strip [data-testid="check-controller"]').exists()).toBe(true)
-    expect(wrapper.get('[role="tab"]').text()).toContain('2')
+    expect(wrapper.get('[data-testid="play-gm-toggle"]').text()).toContain('2')
     await wrapper.get('[data-testid="gm-open-check-requests"]').trigger('click')
     expect(opened).toHaveBeenCalledTimes(1)
     const tabs = wrapper.findAll('[role="tab"]')
     await tabs[1]!.trigger('click')
     expect(wrapper.find('[data-section="party"] multiplayer-panel-stub').exists()).toBe(true)
     expect(wrapper.find('[data-section="party"] a-i-seats-panel-stub').exists()).toBe(true)
-    await tabs[3]!.trigger('click')
-    expect(wrapper.find('[data-section="rules"] manual-rolls-panel-stub').exists()).toBe(false)
+    await tabs[2]!.trigger('click')
+    expect(wrapper.find('[data-section="settings"] manual-rolls-panel-stub').exists()).toBe(false)
     expect(wrapper.findAll('.party-rail manual-rolls-panel-stub')).toHaveLength(1)
     expect(wrapper.findAll('[data-testid="check-controller"]')).toHaveLength(1)
     wrapper.unmount()
@@ -368,7 +367,7 @@ describe('combat actions entry near the action composer', () => {
     const wrapper = await mountPlayView({ game: GAME_KEY }, {
       GmToolbar: false, AISeatsPanel: SeatTool, ActionComposer: Composer,
     })
-    expect(wrapper.get('[role="tab"]').text()).toContain('3')
+    expect(wrapper.get('[data-testid="play-gm-toggle"]').text()).toContain('3')
     expect(wrapper.get('[data-testid="seat-tool"]').text()).toBe('7')
     await wrapper.get('[data-testid="gm-open-ai-attention"]').trigger('click')
     expect(wrapper.findAll('[role="tab"]')[1]!.attributes('aria-selected')).toBe('true')
@@ -379,7 +378,70 @@ describe('combat actions entry near the action composer', () => {
     wrapper.unmount()
   })
 
-  it('opens workbench todo only for the current game after a game switch', async () => {
+  it('keeps the AI seat attention badge while switching GM tabs or closing the dock', async () => {
+    gameState.isGm.value = true
+    gameState.detail.value = combatExtensionDetail({ solo_mode: false, round_number: 7 })
+    const SeatTool = defineComponent({
+      name: 'AISeatsPanel', props: ['round', 'active', 'refreshSignal'], emits: ['attention'],
+      setup(_, { emit }) { onMounted(() => emit('attention', 2)); return () => h('span', { 'data-testid': 'seat-tool' }) },
+    })
+    const wrapper = await mountPlayView({ game: GAME_KEY }, { GmToolbar: false, AISeatsPanel: SeatTool })
+    // The header is a five-door surface: no overflow utility menu remains.
+    for (const door of ['play-character-toggle', 'play-scene-toggle', 'play-party-toggle', 'play-gm-toggle', 'play-help-toggle']) {
+      expect(wrapper.find(`[data-testid="${door}"]`).exists()).toBe(true)
+    }
+    expect(wrapper.find('[data-testid="play-tools-toggle"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="play-gm-toggle"]').text()).toContain('2')
+
+    const tabs = wrapper.findAll('[role="tab"]')
+    await tabs[2]!.trigger('click')
+    // Hidden panes stay mounted, so the badge and unfinished state survive.
+    expect(wrapper.get('[data-testid="play-gm-toggle"]').text()).toContain('2')
+    expect(wrapper.find('[data-testid="seat-tool"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="play-gm-toggle"]').trigger('click')
+    expect(wrapper.get('[data-testid="play-gm-toggle"]').text()).toContain('2')
+    expect(wrapper.find('[data-testid="seat-tool"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('lets a non-GM player reopen a postponed pending economy charge from the top bar', async () => {
+    gameState.isGm.value = false
+    gameState.userId.value = 'ally'
+    gameState.detail.value = combatExtensionDetail({
+      solo_mode: false,
+      economy_proposals: [{
+        id: 'pay-1', status: 'pending', kind: 'purchase', approval_policy: 'payer',
+        payer_uid: 'ally', recipient_uid: 'ally', amount: 25,
+      }],
+    })
+    const focus = vi.fn()
+    const EconomyCard = defineComponent({
+      emits: ['dismiss'],
+      setup(_, { expose, emit }) {
+        expose({ focus })
+        return () => h('button', { 'data-testid': 'economy-card', onClick: () => emit('dismiss') })
+      },
+    })
+    const wrapper = await mountPlayView({ game: GAME_KEY }, { EconomyProposalCard: EconomyCard })
+
+    // The proposal is actionable for the player: card is mounted, top-bar button waits.
+    expect(wrapper.find('[data-testid="economy-card"]').exists()).toBe(true)
+    expect(wrapper.find('button.play-economy-pending').exists()).toBe(false)
+    await wrapper.get('[data-testid="economy-card"]').trigger('click')
+    await flushPromises()
+
+    // Postponing must not strand a non-GM player: the header door stays available.
+    const reopen = wrapper.get('button.play-economy-pending')
+    expect(reopen.text()).toContain('待确认结算')
+    await reopen.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="economy-card"]').exists()).toBe(true)
+    expect(focus).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('opens the workbench advance pane only for the current game after a game switch', async () => {
     gameState.isGm.value = true
     gameState.detail.value = combatExtensionDetail({ solo_mode: false })
     const openSection = vi.fn()
@@ -387,12 +449,12 @@ describe('combat actions entry near the action composer', () => {
       setup(_, { expose }) { expose({ openSection }); return () => h('div', { 'data-testid': 'toolbar-stub' }) },
     })
     const wrapper = await mountPlayView({ game: GAME_KEY, workbench: '1' }, { GmToolbar: Toolbar })
-    expect(openSection).toHaveBeenCalledWith('todo')
+    expect(openSection).toHaveBeenCalledWith('advance')
     openSection.mockClear()
     gameState.currentGame.value = 'web|new|bot'
     gameState.detail.value = combatExtensionDetail({ game_key: 'web|new|bot', solo_mode: false })
     await flushPromises()
-    expect(openSection).toHaveBeenCalledWith('todo')
+    expect(openSection).toHaveBeenCalledWith('advance')
     wrapper.unmount()
   })
 
