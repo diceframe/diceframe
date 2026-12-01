@@ -39,6 +39,7 @@ from src.rulesets.dnd2024.combat.effect_items import (
     render_effect,
     validate_effect_item,
 )
+from src.rulesets.dnd2024.combat.primitives import CombatIntentError
 
 CATALOG = json.loads(
     (Path(__file__).resolve().parents[2]
@@ -622,3 +623,50 @@ def test_order_tables_that_have_no_end_to_end_scene(order, item, expected) -> No
     # 与 `_ordered` 同口径：只查多、不查少（可选键本来就可能不出现）。
     # 顺序必须与声明一致，且不能出现表外的键。
     assert list(events[0]) == [key for key in expected if key in events[0]]
+
+
+# ---------------------------------------------------------------------------
+# 发射点准入：`condition.applied` 必须声明自己属于哪种历史键序
+# ---------------------------------------------------------------------------
+
+
+def _fire_bolt() -> dict:
+    return {
+        "condition": {"code": "blessed"},
+        "lifetime": {"duration": "concentration"},
+    }
+
+
+def test_a_condition_without_a_declared_order_is_refused() -> None:
+    """空 ``order`` 曾经是"不重排、不校验"，于是拼错的键静默丢字段。
+
+    现在它是准入条件：没有 `ORDER_*` 的发射点无法落地一条条件。
+    """
+
+    with pytest.raises(CombatIntentError, match="needs a declared ORDER_"):
+        render_effect(
+            _fire_bolt(), target_id="target-1", source_actor_id="actor-1",
+            source=EffectSource(),
+        )
+
+
+def test_a_condition_with_no_source_at_all_is_refused() -> None:
+    """省略 ``source`` 是同一种疏忽的另一种写法，必须同样失败。"""
+
+    with pytest.raises(CombatIntentError, match="needs a declared ORDER_"):
+        render_effect(
+            _fire_bolt(), target_id="target-1", source_actor_id="actor-1",
+        )
+
+
+def test_an_item_without_a_condition_still_needs_no_order() -> None:
+    """守卫只落在 `condition.applied` 上：只撤销/只推开的 item 不需要键序。"""
+
+    events = render_effect(
+        {"remove_condition": ["poisoned"]},
+        target_id="target-1", source_actor_id="actor-1",
+        present_conditions={"poisoned"},
+    )
+    assert events == [{
+        "type": "condition.removed", "target_id": "target-1", "condition": "poisoned",
+    }]
