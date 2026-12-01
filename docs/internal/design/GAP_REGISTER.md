@@ -79,6 +79,7 @@
 
 
 | GAP-58 | 巨武器战斗的伤害骰作用域无法选择 | `great_weapon_fighting` 只声明 `two_handed_melee_damage_die_minimum`；`combat/hit_resolution.py::_hit_settlement_events` 只对主骰取下限，附伤分别走 `hit_riders` / `extra_damage_parts` / `statblock_riders` 与独立的法术伤害事件（至圣斩），不在同一 AST | 网团常见的「所有附伤都吃 GWF」房规无法表达；若只在主骰路径加，会得到"hex/偷袭吃了、hit rider 与至圣斩没吃"的半成品，比不支持更难发现 | 专长域 L2（前置：把攻击附伤统一到一个 settlement 上下文，scope 才可安全扩成 `attack_dice`） | 未开工（本期按贤者谏言只落武器骰） |
+| GAP-63 | 掷完先攻、首回合开始之前没有可停留的阶段 | `combat/resolution.py::_start_combat` 一个批次同时产出 `dnd2024.combat.started`（含 `initiative` / `turn_index` / `economy`）与 `_initiative_opening_events`；`combat.started` 里没有 `phase` 字段 | Alert 的「与自愿盟友交换先攻」无从落点；任何"先攻已定、回合未开始"的调整（含未来可能的先攻重掷）都同样无处安放 | 未定：需要把 `combat.start` 拆出 `phase: "initiative"` 或新的 `combat.begin` 意图，并逐处复核 `combat.started` 的读者（视图 / availability / 前端）；另需 AI 座位能自行决策（今天是 GM 代决） | 未开工（现状记在 `ALERT_TASK_SPEC_2026-12-01.md` §2.2） |
 
 > 编号说明：专长域的 `GAP-50`~`57` 记在 `FD1`/`FD6` 文档对应的工作树里，与本文件已有的 50 号段并行占用；本文件从 58 起编，合并时按内容去重，不按号段拼接。
 
