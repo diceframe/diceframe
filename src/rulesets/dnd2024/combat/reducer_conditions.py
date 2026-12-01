@@ -1,0 +1,217 @@
+"""Conditions, concentration, long-lived effects, and shape-shift reducers."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
+from src.rulesets.events import EventBatchError
+
+from .primitives import actor_kind as _actor_kind
+from .reducer_common import (
+    EventHandler,
+    ReduceContext,
+    canonical_actor_character,
+    release_grapples_of,
+)
+
+
+def _reduce_long_effect(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    # 与形态同层：角色级状态，跨战斗、跨存档。战斗结束会清掉按回合
+    # 计时的条件，所以"10 分钟""1 小时"这类事实必须住在这里。
+    event_type = str(event["type"])
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind != "player" or raw_id not in snapshot["characters"]:
+        raise EventBatchError(
+            "only an existing player can hold a long-lived effect"
+        )
+    character = snapshot["characters"][raw_id]
+    effect_id = str(event.get("effect_id") or "")
+    if not effect_id:
+        raise EventBatchError(f"{event_type} needs an effect id")
+    effects = character.setdefault("long_effects", {})
+    if event_type == "dnd2024.long_effect.ended":
+        effects.pop(effect_id, None)
+        if not effects:
+            character.pop("long_effects", None)
+        return
+    payload = event.get("effect") or {}
+    if not isinstance(payload, dict) or not payload:
+        raise EventBatchError(
+            "long_effect.applied needs an effect payload"
+        )
+    expires = payload.get("expires_at")
+    if isinstance(expires, bool) or not isinstance(expires, int):
+        # 缺失或非整数的到期时间会让 _expired 永远判"未过期"，
+        # 效果就此永生。宁可拒绝一个形状不对的载荷。
+        raise EventBatchError(
+            "long_effect.applied needs an integer expires_at"
+        )
+    if not isinstance(effects, dict):
+        raise EventBatchError("long_effects is not an object")
+    existing = effects.get(effect_id)
+    if isinstance(existing, dict):
+        # 重放同一条 applied 不能续期：到期时间只能由新的、更晚的
+        # 施加推进，否则回放历史事件就能让效果原地续命。
+        previous = existing.get("expires_at")
+        if isinstance(previous, int) and not isinstance(previous, bool):
+            if expires <= previous:
+                return
+    effects[effect_id] = dict(payload)
+
+
+def _reduce_form_change(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    # 变形是**角色级**状态而不是战斗状态：Wild Shape 持续等级/2 小时，
+    # 跨遭遇、跨存档。写进 combat 会在下一场战斗里凭空变回原形。
+    event_type = str(event["type"])
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind != "player" or raw_id not in snapshot["characters"]:
+        raise EventBatchError("only an existing player can change shape")
+    character = snapshot["characters"][raw_id]
+    forms = character.get("forms")
+    if not isinstance(forms, dict):
+        forms = {}
+    if event_type == "dnd2024.form.reverted":
+        # 只清 active：known 是角色级选择，清掉它等于让德鲁伊变回原形
+        # 之后就"忘了"自己会变成哪些野兽，而长休才不会重新教他。
+        forms.pop("active", None)
+        if forms:
+            character["forms"] = forms
+        else:
+            character.pop("forms", None)
+        return
+    payload = event.get("form") or {}
+    if not isinstance(payload, dict) or not payload.get("form_ref"):
+        raise EventBatchError("form.assumed needs a form payload")
+    forms["active"] = dict(payload)
+    character["forms"] = forms
+
+
+def _reduce_condition_applied(
+    snapshot: dict[str, Any], event: dict[str, Any], ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    conditions = ctx.conditions_of(snapshot, combat, str(event["target_id"]))
+    conditions[str(event["condition"])] = {
+        key: deepcopy(value) for key, value in event.items()
+        if key not in {"type", "target_id", "condition"}
+    }
+    if str(event["condition"]) in {"incapacitated", "dead"}:
+        # 抓人者失去行动能力就等于松手：Movable 是"抓人者带着它走"，
+        # 没有抓人者就没有这条规则。被擒抱者的条件与账本一起清掉，
+        # 否则它会永远挂着一个没人抓的 grappled。
+        release_grapples_of(
+            snapshot, combat, str(event["target_id"]), ctx.conditions_of,
+        )
+    if event["condition"] == "stable":
+        kind, raw = _actor_kind(str(event["target_id"]))
+        if kind == "player":
+            snapshot["characters"][raw].setdefault("conditions", {})[
+                "death_saves"
+            ] = {"successes": 3, "failures": 0}
+
+
+def _reduce_condition_removed(
+    snapshot: dict[str, Any], event: dict[str, Any], ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    condition_id = str(event.get("condition") or "")
+    if condition_id == "grappled":
+        # 只清账本；条件本身的移除由下面的通用路径处理。
+        (combat.get("grapples") or {}).pop(str(event["target_id"]), None)
+    ctx.conditions_of(snapshot, combat, str(event["target_id"])).pop(
+        str(event["condition"]), None,
+    )
+
+
+def _reduce_condition_sustained(
+    snapshot: dict[str, Any], event: dict[str, Any], ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    conditions = ctx.conditions_of(snapshot, combat, str(event["target_id"]))
+    condition_id = str(event["condition"])
+    if condition_id not in conditions:
+        raise EventBatchError("sustained condition is not active")
+    conditions[condition_id]["sustained_this_turn"] = True
+
+
+def _reduce_concentration_started(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind in {"player", "companion"}:
+        instance: dict[str, Any] = {
+            "spell_ref": event["spell_ref"],
+            "target_ids": deepcopy(event["target_ids"]),
+        }
+        # 只有把"唯一当前目标"写进实例，同一施法者"同时只有一个标记"
+        # 才是数据形状：任何第二个标记都必须先覆盖这一条。
+        if event.get("mark_target_id"):
+            instance["mark_target_id"] = str(event["mark_target_id"])
+        if event.get("mark_expires_hours") is not None:
+            instance["mark_expires_hours"] = int(event["mark_expires_hours"])
+        if event.get("extended"):
+            instance["extended"] = True
+        concentration_holder(canonical_actor_character(snapshot, kind, raw_id))[
+            "concentration"
+        ] = instance
+
+
+def _reduce_concentration_retargeted(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    # 转移只改目标：spell_ref 与剩余时长都留在原实例上，所以它不是
+    # 一次新的专注，也不会被写成第二个实例。
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind not in {"player", "companion"}:
+        return
+    holder = concentration_holder(canonical_actor_character(snapshot, kind, raw_id))
+    instance = holder.get("concentration")
+    if not isinstance(instance, dict):
+        raise EventBatchError("no concentration instance to retarget")
+    if str(instance.get("spell_ref") or "") != str(event["spell_ref"]):
+        raise EventBatchError("the concentration instance holds another spell")
+    if not instance.get("mark_target_id"):
+        raise EventBatchError("the concentration instance is not a mark")
+    instance["mark_target_id"] = str(event["target_id"])
+    # 标记法术的 target_ids 与 mark_target_id 是同一件事的两种写法；
+    # 一个写入点同时更新两者，才不会出现"标已转移、目标列表还停在
+    # 上一只生物"的实例。
+    instance["target_ids"] = [str(event["target_id"])]
+
+
+def _reduce_concentration_ended(
+    snapshot: dict[str, Any], event: dict[str, Any], ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    owner = str(event["actor_id"])
+    zones = combat.get("zones") or {}
+    for zone_id, zone in list(zones.items()):
+        if str(zone.get("caster_id") or "") == owner and zone.get("concentration"):
+            zones.pop(zone_id, None)
+            combat.setdefault("expired_zones", []).append(zone_id)
+    kind, raw_id = _actor_kind(owner)
+    if kind in {"player", "companion"}:
+        concentration_holder(canonical_actor_character(snapshot, kind, raw_id))[
+            "concentration"
+        ] = None
+    ctx.remove_concentration_conditions(snapshot, combat, owner)
+
+
+CONDITION_HANDLERS: dict[str, EventHandler] = {
+    "dnd2024.long_effect.applied": _reduce_long_effect,
+    "dnd2024.long_effect.ended": _reduce_long_effect,
+    "dnd2024.form.assumed": _reduce_form_change,
+    "dnd2024.form.reverted": _reduce_form_change,
+    "condition.applied": _reduce_condition_applied,
+    "condition.removed": _reduce_condition_removed,
+    "dnd2024.condition.sustained": _reduce_condition_sustained,
+    "dnd2024.concentration.started": _reduce_concentration_started,
+    "dnd2024.concentration.retargeted": _reduce_concentration_retargeted,
+    "dnd2024.concentration.ended": _reduce_concentration_ended,
+}
