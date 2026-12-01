@@ -475,7 +475,7 @@ class CombatAvailabilityMixin:
                     ):
                         continue
                     entry: dict[str, Any] = {
-                        "type": kind,
+                        "type": "form.change" if kind == "form_change" else kind,
                         "label": str(declaration.get("name") or action_id),
                         "actor_id": current,
                         "expected_version": version,

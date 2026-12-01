@@ -180,9 +180,48 @@ def test_the_projection_offers_the_forms_and_the_current_one() -> None:
     options = engine.available_intents(instance, "gm")
     entry = next(
         row for row in options
-        if row.get("type") == "form_change" and row.get("action_id") == "form-0"
+        if row.get("type") == "form.change" and row.get("action_id") == "form-0"
     )
 
     assert [form["id"] for form in entry["forms"]] == ["hybrid", "wolf"]
     assert entry["current_form"] == ""
     assert entry["cost"] == "bonus_action"
+    # 投影出来的 type 必须可直接作为意图提交，不能出现 form_change vs form.change 失配。
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "form-projected",
+        "type": entry["type"],
+        "expected_version": entry["expected_version"],
+        "submitted_by": "gm",
+        "actor_id": entry["actor_id"],
+        "action_id": entry["action_id"],
+        "form_id": entry["forms"][0]["id"],
+    }, SequenceRng([1]))
+    assert resolved["ok"] is True, resolved
+
+
+def test_grid_footprint_grows_on_shift_and_restores_on_revert() -> None:
+    """网格中变大占 2×2，变回真身时必须恢复为原体型 1×1。"""
+
+    engine, instance = _instance()
+    intent = {
+        "intent_id": "start-grid", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": [_enemy()],
+        "board": {"id": "scene-1", "width": 10, "height": 10, "cell_ft": 5},
+        "spatial_positions": {
+            "player:gm": {"x": 1, "y": 1, "footprint": {"w": 1, "h": 1}},
+            "enemy:werewolf-1": {"x": 5, "y": 5, "footprint": {"w": 1, "h": 1}},
+        },
+    }
+    resolved = engine.resolve_intent(instance, intent, SequenceRng([1, 20]))
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+
+    _shift(engine, instance, form_id="hybrid", tag="grow")
+    pos = ruleset_runtime.state(instance)["combat"]["spatial_position"]["enemy:werewolf-1"]
+    assert pos["footprint"] == {"w": 2, "h": 2}
+
+    ruleset_runtime.state(instance)["combat"]["economy"]["bonus_action"] = 1
+    _shift(engine, instance, form_id=None, tag="shrink")
+    pos = ruleset_runtime.state(instance)["combat"]["spatial_position"]["enemy:werewolf-1"]
+    assert pos["footprint"] == {"w": 1, "h": 1}
