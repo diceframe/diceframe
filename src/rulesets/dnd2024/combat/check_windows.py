@@ -37,6 +37,7 @@ from typing import Any
 
 from src.engine.player_control import is_ai_controlled
 from src.engine.world.contracts import clock_minutes
+from src.rulesets.dnd2024.features.attack_declarations import unarmed_option
 from src.rulesets.dnd2024.features.resources import resource_state
 
 from .action_adapter import roll_damage_node_with_trace
@@ -1598,21 +1599,38 @@ class CombatCheckWindowsMixin:
                 events.append({"type": "dnd2024.decision.pending", **follow_up})
                 return events
         if check.get("success"):
-            events.extend(self._hit_settlement_events(
-                instance, combat, actor, target,
-                deepcopy(settlement.get("weapon") or {}), check,
-                deepcopy(settlement.get("intent") or {}), rng,
-                ability=str(settlement.get("ability") or ""),
-                modifier=int(settlement.get("modifier", 0) or 0),
-                damage_formula=str(settlement.get("damage_formula") or ""),
-                damage_type=str(settlement.get("damage_type") or ""),
-                crit_on_hit=bool(settlement.get("crit_on_hit")),
-                exclude_bards=exclude_bards,
-                spent_reactions=spent_reactions,
-                # 这一击是否吃巨武器下限已在建立 settlement 时定下：窗口改判的
-                # 只是命中与否，不改变握法与武器。
-                die_floor=int(settlement.get("die_floor") or 0),
-            ))
+            settlement_weapon = deepcopy(settlement.get("weapon") or {})
+            settlement_intent = deepcopy(settlement.get("intent") or {})
+            option = unarmed_option(settlement_intent)
+            settle_kwargs: dict[str, Any] = {
+                "ability": str(settlement.get("ability") or ""),
+                "modifier": int(settlement.get("modifier", 0) or 0),
+                "damage_formula": str(settlement.get("damage_formula") or ""),
+                "damage_type": str(settlement.get("damage_type") or ""),
+                "crit_on_hit": bool(settlement.get("crit_on_hit")),
+                "exclude_bards": exclude_bards,
+                "spent_reactions": spent_reactions,
+                # 窗口只改判命中与否，不改变握法与武器；巨武器下限已定。
+                "die_floor": int(settlement.get("die_floor") or 0),
+            }
+            if bool(settlement_weapon.get("unarmed")) and option in {"grapple", "shove"}:
+                # 窗口把未命中改判成命中时，徒手打击的选项必须跟着走。
+                unarmed_events, stopped = self._settle_unarmed_window_hit(
+                    instance, combat, actor, target,
+                    settlement_weapon, check, settlement_intent, rng,
+                    option=option,
+                    from_attack_action=bool(settlement.get("from_attack_action")),
+                    settle_kwargs=settle_kwargs,
+                )
+                events.extend(unarmed_events)
+                if stopped:
+                    return events
+            else:
+                events.extend(self._hit_settlement_events(
+                    instance, combat, actor, target,
+                    settlement_weapon, check, settlement_intent, rng,
+                    **settle_kwargs,
+                ))
         elif settlement.get("miss_face"):
             # The straight-through miss of this attack would have applied the
             # weapon's miss mastery; a declined or failed window changes

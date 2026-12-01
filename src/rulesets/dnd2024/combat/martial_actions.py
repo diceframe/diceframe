@@ -60,6 +60,7 @@ class CombatMartialActionsMixin:
             self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
             *, spend_attack_action: bool = True, granted_by: str = "",
             opportunity: bool = False,
+            from_attack_action: bool | None = None,
         ) -> list[dict[str, Any]]: ...
 
     #: Bonus Action 附带移动的声明表。今天只有两项消费者，所以先写成代码表；
@@ -132,6 +133,9 @@ class CombatMartialActionsMixin:
                 staged, current_combat, strike_intent, rng,
                 spend_attack_action=False,
                 granted_by=str(capability.feature_id),
+                # Martial Arts / Flurry of Blows strikes are bonus-action
+                # grants, never the Attack action.
+                from_attack_action=False,
             )
             events.extend(pending)
             if any(event["type"] == "dnd2024.combat.ended" for event in pending):
@@ -156,6 +160,16 @@ class CombatMartialActionsMixin:
         if capability.feature_id != "flurry_of_blows" or upgraded <= 0:
             return int(declared)
         return max(int(declared), upgraded)
+
+    @staticmethod
+    def _punch_and_grab_marker(payload: dict[str, Any]) -> dict[str, Any]:
+        """The record the damage event carries until the hit is committed."""
+
+        return {
+            "feature_id": "punch_and_grab",
+            "option": "grapple",
+            "save_ability": str(payload.get("save_ability") or ""),
+        }
 
     def _simulate_capability_events(
         self, instance: Any, events: list[dict[str, Any]],
@@ -379,6 +393,64 @@ class CombatMartialActionsMixin:
             "source_feature": "unarmed_strike",
         })
         return events
+
+    def _committed_punch_and_grab_events(
+        self, instance: Any, combat: dict[str, Any], attacker_id: str,
+        target: dict[str, Any], damage_event: dict[str, Any],
+        total_damage: int, rng: Any,
+    ) -> list[dict[str, Any]]:
+        """Land Grappler's Punch and Grab after the hit's damage is final.
+
+        The damage event carries the marker through every damage / reaction
+        window.  This hook runs only on the paths that actually commit the
+        damage, so a cancelled hit never consumes the once-per-turn budget and
+        never grabs anyone.  The target's post-damage HP is the authority on
+        whether the save is even rolled: a creature defeated by the damage is
+        neither grabbed nor asked to save, and no RNG is spent on it.
+        """
+
+        marker = damage_event.get("punch_and_grab")
+        if not isinstance(marker, dict):
+            return []
+        events: list[dict[str, Any]] = [{
+            "type": "dnd2024.feature.used", "actor_id": attacker_id,
+            "feature_id": str(marker.get("feature_id") or "punch_and_grab"),
+            "round": int(combat.get("round", 0) or 0),
+            "turn_index": int(combat.get("turn_index", 0) or 0),
+        }]
+        if self._hp_after_damage(target, damage_event, total_damage) <= 0:
+            return events
+        actor = self._actor_view(instance, combat, attacker_id)
+        intent = {
+            "unarmed_option": "grapple",
+            "save_ability": str(marker.get("save_ability") or ""),
+        }
+        events.extend(self._unarmed_option_events(
+            instance, combat, actor, target, {}, {}, intent, rng, option="grapple",
+        ))
+        return events
+
+    @staticmethod
+    def _hp_after_damage(
+        target: dict[str, Any], damage_event: dict[str, Any], total_damage: int,
+    ) -> int:
+        """HP left after this hit's committed damage, before new conditions.
+
+        Temporary HP absorbs first, exactly like the reducer.  Relentless Rage
+        is represented by its marker (it may put the creature back above zero),
+        so a target carrying that marker is never treated as definitively
+        defeated here.
+        """
+
+        hp = int(target.get("hp", 0) or 0)
+        temp_hp = int(target.get("temp_hp", 0) or 0)
+        damage = max(0, int(total_damage or 0))
+        absorbed = min(temp_hp, damage)
+        hp -= damage - absorbed
+        relentless = damage_event.get("relentless")
+        if isinstance(relentless, dict):
+            hp = max(hp, 0) + int(relentless.get("hp_amount") or 0)
+        return hp
 
     def _hit_condition_events(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,

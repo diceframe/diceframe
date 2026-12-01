@@ -7,6 +7,6 @@
   },
   "fields": {
     "name": "Alert",
-    "summary": "Add your Proficiency Bonus to Initiative and, after rolling, optionally swap Initiative with a willing ally."
+    "summary": "Add your Proficiency Bonus to Initiative and, after rolling, optionally swap Initiative with a willing ally (the swap is not available in this build)."
   }
 }

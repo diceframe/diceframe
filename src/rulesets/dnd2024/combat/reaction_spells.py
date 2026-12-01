@@ -540,6 +540,10 @@ class CombatReactionSpellsMixin:
             )
             events.extend(tail_events)
             total = int(damage_event.get("amount", 0) or 0) + tail_damage
+            events.extend(self._committed_punch_and_grab_events(
+                instance, combat, str(decision["attacker_id"]), defender,
+                damage_event, total, rng,
+            ))
             events.extend(self._concentration_events(instance, combat, defender, total, rng))
             events.extend(self._enemy_zero_hp_feature_events(
                 instance, combat, str(decision["attacker_id"]), defender, total,
@@ -617,6 +621,10 @@ class CombatReactionSpellsMixin:
             )
             events.extend(tail_events)
             total = amount + tail_damage
+            events.extend(self._committed_punch_and_grab_events(
+                instance, combat, str(decision["attacker_id"]), defender,
+                damage_event, total, rng,
+            ))
             events.extend(self._concentration_events(instance, combat, defender, total, rng))
             events.extend(self._enemy_zero_hp_feature_events(
                 instance, combat, str(decision["attacker_id"]), defender, total,
@@ -690,6 +698,10 @@ class CombatReactionSpellsMixin:
         )
         events.extend(tail_events)
         total = int(damage_event["amount"]) + tail_damage
+        events.extend(self._committed_punch_and_grab_events(
+            instance, combat, str(decision["attacker_id"]), defender,
+            damage_event, total, rng,
+        ))
         events.extend(self._concentration_events(instance, combat, defender, total, rng))
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, str(decision["attacker_id"]), defender, total,
@@ -1025,6 +1037,8 @@ class CombatReactionSpellsMixin:
         counterattack = self._attack_events(
             instance, combat, attack_intent, rng,
             actor_view=counter_actor, target_view=counter_target,
+            # Retaliation is a reaction attack, not the Attack action.
+            from_attack_action=False,
         )
         cost_index = next(
             index for index, event in enumerate(counterattack)

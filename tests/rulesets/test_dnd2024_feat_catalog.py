@@ -35,9 +35,11 @@ ADVANCEMENT = {
     "boon_of_the_night_spirit", "boon_of_truesight",
     "dual_wielder",
 }
-# SRD 的七条恩惠、擒抱者与属性提升目前没有效果；四个战斗风格有读者。
+# SRD 的七条恩惠与属性提升目前没有效果；四个战斗风格有读者。
+# Grappler 已离开这一组：三条增益都有引擎行为（Punch and Grab / Attack
+# Advantage / Fast Wrestler）。
 GUIDED = (
-    {"ability_score_improvement", "grappler", "dual_wielder"}
+    {"ability_score_improvement", "dual_wielder"}
     | {feat for feat in ADVANCEMENT if feat.startswith("boon_of_")}
     # 七个起源专长里 Skilled（选择）与 Savage Attacker（重掷额度）已有读者，其余仍是声明。
     | {
@@ -112,6 +114,9 @@ def test_guided_matches_the_declarations_that_have_no_effect_yet() -> None:
         "archery", "defense", "great_weapon_fighting", "two_weapon_fighting",
         # Skilled 的选择与 Savage Attacker 的重掷额度都有读者，同样是 deterministic。
         "skilled", "savage_attacker",
+        # Grappler 的三条增益现在都有引擎行为（Punch and Grab / Attack
+        # Advantage / Fast Wrestler），所以它离开了 guided。
+        "grappler",
     }
 
 
