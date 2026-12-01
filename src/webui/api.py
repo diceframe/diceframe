@@ -29,6 +29,7 @@ from src.creator import CreatorProjectStore
 from src.creator.manuscript import is_manuscript_path, manuscript_text_allowed
 from src.creator.worker_jobs import MAX_LEASE_SECONDS, MAX_RESULT_BYTES, WorkerJobError, WorkerJobStore
 from src.creator.worker import WorkerPolicy, run_worker
+from src.creator.tool_test import run_project_tool_test
 
 from src.engine.participant_view import Viewer
 from src.lorebook.store import LorebookStore
@@ -200,8 +201,12 @@ class WebAPI:
                  config_state: dict | None = None,
                  save_config: Callable[[], None] | None = None,
                  assistant_agent_max_tokens: int = 4096,
-                 assistant_agent_task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS):
+                 assistant_agent_task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS,
+                 creator_sandbox_backend: Callable | None = None):
         self._reg = registry
+        # 显式的 Creator 工具测试沙箱后端；组合根不注入时未信任代码执行保持拒绝，
+        # 不会隐式拉起 Docker。
+        self._creator_sandbox_backend = creator_sandbox_backend
         self._creator_projects = CreatorProjectStore(
             self._reg.save_dir.parent / "creator-projects.json",
             # P1-03：Creator 验证/构建复用与安装同源的深度校验器。
@@ -1718,6 +1723,27 @@ class WebAPI:
         except WorkerJobError as exc:
             return {"ok": False, "job": last_known, "error": str(exc), "error_code": "creator_job_failed"}
         return {"ok": bool(result.get("ok")), "job": receipt["job"], "result": result}
+
+    async def test_creator_tool(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        expected_revision: int,
+        tool: Any,
+        arguments: Any = None,
+    ) -> dict[str, Any]:
+        """Run one JSON-RPC tool call against the project's own tool plugin.
+
+        The author's entrypoint is untrusted code, so the call only runs when a
+        sandbox backend was injected at composition; otherwise it fails closed.
+        """
+        return await run_project_tool_test(
+            self._creator_projects, owner_id, project_id,
+            expected_revision=expected_revision, tool=tool, arguments=arguments,
+            sandbox_backend=self._creator_sandbox_backend,
+            base_dir=self._reg.save_dir.parent,
+        )
 
     def create_creator_project(
         self, owner_id: str, name: str, source: dict[str, str] | None = None,

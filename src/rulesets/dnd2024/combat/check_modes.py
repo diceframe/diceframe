@@ -216,6 +216,16 @@ def attack_sources(
                 for code in declaration.get("negated_by") or []
             ):
                 continue
+            if declaration.get("unless_target_grappler"):
+                # Grappled 的劣势只对"抓我的人以外"的目标成立；抓人者是
+                # 谁写在条件实例上（source_actor_id），不必查账本。
+                grappler = str(
+                    (holder["conditions"].get(condition_id) or {}).get(
+                        "source_actor_id",
+                    ) or ""
+                )
+                if grappler and grappler == str(target.get("actor_id") or ""):
+                    continue
             sources.append({"code": condition_id, "mode": declaration["mode"]})
     if range_disadvantage:
         sources.append({"code": "long_range", "mode": "disadvantage"})

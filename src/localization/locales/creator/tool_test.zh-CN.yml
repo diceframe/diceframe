@@ -1,0 +1,15 @@
+# Messages returned by src/creator/tool_test.py.
+"zh-CN":
+  invalid_tool: "工具测试需要有效的工具名"
+  invalid_arguments: "工具测试参数必须是 JSON 对象"
+  arguments_too_large: "工具测试参数超过 4 KiB"
+  timeout_out_of_range: "工具测试超时设置超出范围"
+  not_tool_plugin: "工程不是 tool 插件，不能执行工具测试"
+  missing_entrypoint: "tool 插件缺少可执行的 entrypoint"
+  probe_collision: "工程包含与工具测试探测脚本同名的文件，拒绝执行"
+  stale_revision: "工程版本已变化，请重新读取后再测试工具"
+  path_escape: "工程文件路径越界"
+  timed_out: "工具测试超时"
+  execution_failed: "工具测试执行失败"
+  invalid_result: "工具测试没有返回有效结果"
+  invalid_revision: "expected_revision 必须是非负整数"

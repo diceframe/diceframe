@@ -32,6 +32,7 @@ import CombatLiveBar from '@/components/play/CombatLiveBar.vue'
 import ActionDock, { type DockTab } from './hud/ActionDock.vue'
 import ActionTile from './hud/ActionTile.vue'
 import Battlefield from './hud/Battlefield.vue'
+import UnarmedStrikeOptions from './UnarmedStrikeOptions.vue'
 import MoveDock from './hud/MoveDock.vue'
 import { battleDistance, buildBattleTokens } from './hud/battleView'
 import { useGridCombat } from './hud/useGridCombat'
@@ -80,6 +81,10 @@ const teleportDistance = ref<number | string>('')
 const movementDistance = ref(5)
 const declareAttackLuck = ref(false)
 const declareTwoHanded = ref(false)
+// 徒手打击的三个选项共用一次攻击检定：damage 是默认，擒抱/推撞命中后
+// 只是让目标开始豁免，不造成伤害。
+const unarmedOption = ref<'damage' | 'grapple' | 'shove'>('damage')
+const shoveEffect = ref<'push' | 'prone'>('push')
 // 诡诈打击选中的效果 id。代价不随选择提交：服务端按内容表定价。
 const cunningEffects = ref<string[]>([])
 const declareSpellLuck = ref(false)
@@ -948,6 +953,12 @@ function stageAttack(): void {
     target_id: selectedTargetId.value,
     ...(weapon.weapon_ref ? { weapon_ref: weapon.weapon_ref } : { attack_id: weapon.id }),
     ...(declareTwoHanded.value && weapon.damage_two_handed ? { two_handed: true } : {}),
+    ...(weapon.unarmed && unarmedOption.value !== 'damage'
+      ? {
+          unarmed_option: unarmedOption.value,
+          ...(unarmedOption.value === 'shove' ? { shove_effect: shoveEffect.value } : {}),
+        }
+      : {}),
     ...(declareAttackLuck.value ? { spend_luck: true } : {}),
     ...(cunningEffects.value.length
       ? {
@@ -1465,6 +1476,12 @@ onBeforeUnmount(() => { if (pollTimer) window.clearInterval(pollTimer) })
                   </option>
                 </select>
               </label>
+              <UnarmedStrikeOptions
+                v-if="selectedWeapon?.unarmed"
+                v-model:option="unarmedOption"
+                v-model:shove="shoveEffect"
+                :copy="copy"
+              />
               <p v-if="selectedTargetId" :class="['range-guide', { blocked: !hasUsableWeapon }]">
                 {{ copy.targetDistance }} {{ attackDistance }} {{ copy.feet }}。
                 {{ hasUsableWeapon ? copy.autoWeapon : copy.moveCloser }}

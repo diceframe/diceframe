@@ -195,6 +195,9 @@ def goblin(*, position: int = 5, hp: int = 40) -> dict[str, Any]:
         "id": "goblin-1", "name": "Goblin", "hp": hp, "armor_class": 12,
         "speed": 30, "position": position, "initiative_modifier": 2,
         "creature_type": "humanoid",
+        # 体型是 Grapple 选项的准入条件（至多大你一个体型）；夹具不给就会
+        # 被 fail closed 拒绝。
+        "size": "small",
         "abilities": {"str": 8, "dex": 14, "con": 10, "int": 10, "wis": 8, "cha": 8},
         "saving_throws": {"dex": 2, "wis": -1, "con": 0},
         "attacks": [{
