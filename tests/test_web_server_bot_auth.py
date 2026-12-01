@@ -31,16 +31,16 @@ def test_generation_defaults_migration_raises_only_the_old_narrative_default():
 
     assert web_server._migrate_generation_defaults(old_default) is True
     assert old_default["narrative_max_tokens"] == web_server.DEFAULT_NARRATIVE_MAX_TOKENS
-    assert old_default["generation_defaults_version"] == 7
+    assert old_default["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
     assert web_server._migrate_generation_defaults(old_default) is False
 
     assert web_server._migrate_generation_defaults(previous_default) is True
     assert previous_default["narrative_max_tokens"] == web_server.DEFAULT_NARRATIVE_MAX_TOKENS
-    assert previous_default["generation_defaults_version"] == 7
+    assert previous_default["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
 
     assert web_server._migrate_generation_defaults(custom) is True
     assert custom["narrative_max_tokens"] == 1280
-    assert custom["generation_defaults_version"] == 7
+    assert custom["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
 
 
 def test_generation_defaults_migration_raises_old_analysis_default():
@@ -50,12 +50,12 @@ def test_generation_defaults_migration_raises_old_analysis_default():
 
     assert web_server._migrate_generation_defaults(old_analysis) is True
     assert old_analysis["analysis_max_tokens"] == 4096
-    assert old_analysis["generation_defaults_version"] == 7
+    assert old_analysis["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
     assert web_server._migrate_generation_defaults(old_analysis) is False
 
     assert web_server._migrate_generation_defaults(custom_analysis) is True
     assert custom_analysis["analysis_max_tokens"] == 768
-    assert custom_analysis["generation_defaults_version"] == 7
+    assert custom_analysis["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
 
 
 def test_generation_defaults_migration_raises_old_summary_brief_textgen_defaults():
@@ -77,14 +77,14 @@ def test_generation_defaults_migration_raises_old_summary_brief_textgen_defaults
     assert old_defaults["summary_max_tokens"] == 4096
     assert old_defaults["brief_max_tokens"] == 4096
     assert old_defaults["text_gen_max_tokens"] == 16384
-    assert old_defaults["generation_defaults_version"] == 7
+    assert old_defaults["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
     assert web_server._migrate_generation_defaults(old_defaults) is False
 
     assert web_server._migrate_generation_defaults(custom) is True
     assert custom["summary_max_tokens"] == 500
     assert custom["brief_max_tokens"] == 350
     assert custom["text_gen_max_tokens"] == 20000
-    assert custom["generation_defaults_version"] == 7
+    assert custom["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
 
 
 def test_generation_defaults_migration_v6_raises_all_caps_to_current_defaults():
@@ -111,13 +111,13 @@ def test_generation_defaults_migration_v6_raises_all_caps_to_current_defaults():
     assert previous_defaults["summary_max_tokens"] == 4096
     assert previous_defaults["brief_max_tokens"] == 4096
     assert previous_defaults["text_gen_max_tokens"] == 16384
-    assert previous_defaults["generation_defaults_version"] == 7
+    assert previous_defaults["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
     assert web_server._migrate_generation_defaults(previous_defaults) is False
 
     assert web_server._migrate_generation_defaults(custom) is True
     assert custom["narrative_max_tokens"] == 6144
     assert custom["text_gen_max_tokens"] == 20000
-    assert custom["generation_defaults_version"] == 7
+    assert custom["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
 
 
 def test_generation_defaults_migration_raises_legacy_text_generation_values():
@@ -126,7 +126,7 @@ def test_generation_defaults_migration_raises_legacy_text_generation_values():
 
         assert web_server._migrate_generation_defaults(config) is True
         assert config["text_gen_max_tokens"] == 16384
-        assert config["generation_defaults_version"] == 7
+        assert config["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
         assert web_server._migrate_generation_defaults(config) is False
 
 
@@ -136,14 +136,22 @@ def test_generation_defaults_migration_preserves_existing_higher_text_budgets(va
 
     assert web_server._migrate_generation_defaults(config) is True
     assert config["text_gen_max_tokens"] == value
-    assert config["generation_defaults_version"] == 7
+    assert config["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
 
 
 def test_generation_defaults_v7_preserves_manual_lower_text_budget():
+    """v7 已应用后，手选的更低 text budget 不被后续升级改动。
+
+    返回值只反映「是否发生过升级」，会随新版本增加；契约是值不变，
+    不是「永远返回 False」。
+    """
     config = {"text_gen_max_tokens": 8192, "generation_defaults_version": 7}
 
-    assert web_server._migrate_generation_defaults(config) is False
+    web_server._migrate_generation_defaults(config)
     assert config["text_gen_max_tokens"] == 8192
+    assert config["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
+    # 记录到当前版本后不再重放。
+    assert web_server._migrate_generation_defaults(config) is False
 
 
 def test_generation_defaults_v6_upgrade_only_changes_text_budget():
@@ -160,7 +168,7 @@ def test_generation_defaults_v6_upgrade_only_changes_text_budget():
     assert config["narrative_max_tokens"] == 2048
     assert config["summary_max_tokens"] == 1024
     assert config["custom_setting"] == "keep"
-    assert config["generation_defaults_version"] == 7
+    assert config["generation_defaults_version"] == web_server.CONFIG_DEFAULTS_VERSION
 
 
 def test_invalid_config_is_quarantined_instead_of_silently_discarded(tmp_path):
@@ -720,3 +728,20 @@ async def test_sse_stream_does_not_accept_user_param_for_share_players(monkeypat
 
     assert response.status == 401
     assert body["error_code"] == "SEAT_TOKEN_REQUIRED"
+
+
+def test_new_default_rebase_needs_a_row_not_a_branch():
+    """加默认值只追加一行数据：版本分支数量不随版本增长。
+
+    这条锁的是迁移的可维护性契约——曾经每加一个默认值就要在 migrate() 里
+    多写一个 `if version < N`，分支随版本线性增长。
+    """
+    from src.migrations.config import DEFAULT_REBASES, DefaultRebase
+
+    assert all(isinstance(rule, DefaultRebase) for rule in DEFAULT_REBASES)
+    versions = sorted({rule.introduced_in for rule in DEFAULT_REBASES})
+    assert versions == list(range(6, web_server.CONFIG_DEFAULTS_VERSION + 1))
+    # 同一版本可有多条规则（v6 就是一组），但每个版本都必须有规则，
+    # 否则版本号只涨不平账，下一个人会以为漏了 migration。
+    covered = {rule.field for rule in DEFAULT_REBASES if rule.introduced_in == 8}
+    assert "assistant_agent_max_tokens" in covered

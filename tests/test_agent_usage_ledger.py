@@ -98,7 +98,7 @@ async def test_all_failed_attempts_retain_known_usage_in_agent_task(tmp_path, mo
             await client.close()
         sid = next(value["session_id"] for event, value in events if event == "session")
         task = agent.snapshot("owner", sid)["task"]
-    assert task["used_tokens"] == 320  # native + three JSON truncations
+    assert task["used_tokens"] == 320  # 原生三档 + 回退一次，全部截断
     assert task["provider_requests"] == 4
     assert task["usage_complete"] is True
     traces = [record for record in caplog.records if record.message.startswith('tool_request_usage ')]
@@ -150,9 +150,10 @@ async def test_anthropic_usage_includes_cache_input_and_truncated_native_reply()
             result = await client.call_tools('system', 'data', tools=[TOOL], force_tool_choice=False)
         finally:
             await client.close()
-    assert result.total_tokens == 130
-    assert result.usage['input_tokens'] == 90 and result.usage['output_tokens'] == 40
-    assert result.attempted_requests == len(requests) == 2
+    assert result.total_tokens == 330
+    assert result.usage['input_tokens'] == 250 and result.usage['output_tokens'] == 80
+    # 原生三档（4096/8192/16384）都截断，JSON 回退只接上最大档位，不回头重发。
+    assert result.attempted_requests == len(requests) == 4
 
 
 @pytest.mark.asyncio
@@ -185,3 +186,40 @@ async def test_creator_trace_correlates_repeat_snapshot_with_bounded_model_histo
     assert [item['creator_observations'] for item in histories] == [0, 1, 2]
     assert len({item['run_id'] for item in snapshots + histories}) == 1
     assert 0 < snapshots[0]['ui_chars'] == snapshots[0]['observation_chars'] < 500
+
+
+@pytest.mark.asyncio
+async def test_agent_request_history_reports_fixed_overhead(tmp_path, caplog):
+    """固定开销必须可见：工具 schema 与指令同轮发送，漏记它会把预算归因错到历史上。
+
+    实测一轮任务里 instructions 只有 5390 chars，而 31 个工具 schema 有 19982
+    chars；只看前者会得出「历史吃掉了预算」的错误结论。
+    """
+    caplog.set_level('INFO', logger='trpg.llm_usage')
+    captured = {}
+
+    async def probe(args, owner):
+        return {'ok': True}
+
+    class FakeProvider:
+        async def call_tools(self, instructions, user_message, *, tools=None, **kwargs):
+            captured['instructions'] = instructions
+            captured['tools'] = list(tools or [])
+            return LLMToolResponse([], 10, 'test', content='done')
+
+    tool = AgentTool('probe_read', 'x' * 4000, {'type': 'object', 'additionalProperties': False}, probe)
+    agent = AgentRuntime(AgentDependencies(FakeProvider, lambda lang: None, (tool,), tmp_path / 'agent'))
+
+    async def emit(event, value):
+        pass
+
+    await agent.run('owner', [{'role': 'user', 'content': 'read it'}], 'en', {}, '', emit)
+    histories = [json.loads(record.message.split(' ', 1)[1])
+                 for record in caplog.records
+                 if record.message.startswith('agent_request_history ')]
+    assert histories, 'agent 请求未产生历史 trace'
+    first = histories[0]
+    assert first['schema_chars'] == len(json.dumps(captured['tools'], ensure_ascii=False))
+    assert first['schema_chars'] >= 4000
+    assert first['tool_count'] == len(captured['tools'])
+    assert first['instructions_chars'] == len(captured['instructions'])
