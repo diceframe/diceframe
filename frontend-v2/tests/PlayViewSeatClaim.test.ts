@@ -285,7 +285,7 @@ describe('PlayView takeover link', () => {
     dropdown.vm.$emit('select', 'kick')
     await flushPromises()
     expect(api.mock.calls.filter(([, init]) => init?.method === 'DELETE')).toEqual([
-      [`/games/${encodeURIComponent(GAME_KEY)}/character/p2`, { method: 'DELETE' }],
+      [`/games/${encodeURIComponent(GAME_KEY)}/character/p2`, { method: 'DELETE', signal: expect.any(AbortSignal) }],
     ])
     dropdown.vm.$emit('select', 'edit')
     await flushPromises()
