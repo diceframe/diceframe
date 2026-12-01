@@ -158,8 +158,9 @@ class _IndexedLedger(list[dict[str, Any]]):
         return self._shallow_clone()
 
     def __deepcopy__(self, memo: dict[int, Any]) -> _IndexedLedger:
-        copied = _IndexedLedger(deepcopy(item, memo) for item in self)
+        copied = _IndexedLedger()
         memo[id(self)] = copied
+        copied.extend(deepcopy(item, memo) for item in self)
         return copied
 
 

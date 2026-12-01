@@ -209,7 +209,7 @@ class CreatorProjectStore:
         self.path = Path(path)
         self._projects_dir = self.path.parent / f"{self.path.stem}.projects"
         self._store_key = str(self._projects_dir.resolve())
-        self._summary_cache: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
+        self._summary_cache: dict[str, tuple[tuple[int, int, int], dict[str, Any]]] = {}
         self._summary_cache_lock = threading.Lock()
         # P1-03：可选的"安装前深度校验"回调——输入构建好的 .dfplugin 字节，
         # 返回阻断安装的错误列表（空列表 = 可安装）。由组合根注入与
@@ -258,7 +258,7 @@ class CreatorProjectStore:
             return
         summary = self._build_summary(project_id, project)
         with self._summary_cache_lock:
-            self._summary_cache[project_id] = ((st.st_mtime_ns, st.st_size), summary)
+            self._summary_cache[project_id] = ((st.st_ino, st.st_mtime_ns, st.st_size), summary)
 
     @staticmethod
     def _build_summary(project_id: str, project: dict[str, Any]) -> dict[str, Any]:
@@ -290,6 +290,7 @@ class CreatorProjectStore:
                 raise ValueError("Creator 工程存储损坏，已拒绝继续写入") from exc
             if (
                 not isinstance(raw, dict)
+                or type(raw.get("schema_version")) is not int
                 or raw.get("schema_version") != 1
                 or not isinstance(raw.get("projects"), dict)
             ):
@@ -322,6 +323,7 @@ class CreatorProjectStore:
             raise ValueError("Creator 工程存储损坏，已拒绝继续写入") from exc
         if (
             not isinstance(raw, dict)
+            or type(raw.get("schema_version")) is not int
             or raw.get("schema_version") != 1
             or not isinstance(raw.get("project"), dict)
         ):
@@ -434,19 +436,25 @@ class CreatorProjectStore:
                     st = entry.stat()
                 except OSError:
                     continue
-                sig = (st.st_mtime_ns, st.st_size)
+                sig = (st.st_ino, st.st_mtime_ns, st.st_size)
                 with self._summary_cache_lock:
                     cached = self._summary_cache.get(pid)
                 if cached is not None and cached[0] == sig:
                     summary = cached[1]
                 else:
                     with self._project_lock(pid):
+                        target = self._project_file(pid)
+                        try:
+                            locked_st = target.stat()
+                        except OSError:
+                            continue
+                        locked_sig = (locked_st.st_ino, locked_st.st_mtime_ns, locked_st.st_size)
                         project = self._read_project_file(pid)
-                    if project is None:
-                        continue
-                    summary = self._build_summary(pid, project)
-                    with self._summary_cache_lock:
-                        self._summary_cache[pid] = (sig, summary)
+                        if project is None:
+                            continue
+                        summary = self._build_summary(pid, project)
+                        with self._summary_cache_lock:
+                            self._summary_cache[pid] = (locked_sig, summary)
                 if summary["owner_id"] == owner:
                     rows.append({
                         "id": summary["id"],

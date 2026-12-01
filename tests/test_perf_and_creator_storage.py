@@ -94,6 +94,20 @@ def test_ledger_apply_does_not_mutate_input_and_isolates_new_batch() -> None:
     assert deep_copied[0] is not ledger2[0]
 
 
+def test_indexed_ledger_deepcopy_registers_memo_before_recursing() -> None:
+    snapshot = {"version": 0, "counter": 0}
+    _, ledger, _ = apply_event_batch(snapshot, [], _make_batch(0), _counter_reducer)
+    # A direct self-reference forces deepcopy to consult the memo for the ledger
+    # itself; without registering it before recursing this hits RecursionError.
+    ledger.append(ledger)
+
+    copied = deepcopy(ledger)
+
+    assert copied is not ledger
+    assert copied[0] is not ledger[0]
+    assert copied[1] is copied
+
+
 def test_ledger_index_stays_consistent_after_round_rollback_and_clear() -> None:
     instance = GameInstance(game_key=("web", "perf-rollback", "bot"))
     ruleset_runtime.bind(instance, {"id": "test-rt", "state_schema_version": 1})
@@ -249,6 +263,59 @@ def test_creator_legacy_migration_fails_closed_on_corrupt_or_invalid_json(tmp_pa
     with pytest.raises(ValueError, match="不支持"):
         CreatorProjectStore(bad_ver_path).list("alice")
     assert bad_ver_path.exists()
+
+    bool_ver_path = tmp_path / "boolver-projects.json"
+    bool_ver_path.write_text(json.dumps({"schema_version": True, "projects": {}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="不支持"):
+        CreatorProjectStore(bool_ver_path).list("alice")
+    assert bool_ver_path.exists()
+
+    # Per-project file with boolean schema_version also fails closed.
+    store = CreatorProjectStore(tmp_path / "per-proj-bool.json")
+    pid = store.create("alice", "Valid")["project"]["id"]
+    proj_file = tmp_path / "per-proj-bool.projects" / f"{pid}.json"
+    raw = json.loads(proj_file.read_text(encoding="utf-8"))
+    raw["schema_version"] = True
+    proj_file.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ValueError, match="不支持"):
+        store.read("alice", pid)
+
+
+def test_creator_list_summary_cache_detects_same_size_same_mtime_update_across_instances(
+    tmp_path: Path,
+) -> None:
+    store_path = tmp_path / "creator-projects.json"
+    store_a = CreatorProjectStore(store_path)
+    store_b = CreatorProjectStore(store_path)
+
+    pid = store_a.create("alice", "Alpha")["project"]["id"]
+    # Populate store_a's summary cache.
+    first_list = store_a.list("alice")["projects"]
+    assert first_list[0]["name"] == "Alpha"
+    assert first_list[0]["revision"] == 0
+
+    proj_file = tmp_path / "creator-projects.projects" / f"{pid}.json"
+    before_stat = proj_file.stat()
+
+    # Second instance performs a same-length rename ("Alpha" -> "Bravo") that is
+    # written atomically: the payload length is unchanged but the file is replaced.
+    project = store_b._read_project_file(pid)
+    assert project is not None
+    project["name"] = "Bravo"
+    store_b._write_project_atomic(pid, project)
+    # Force identical mtime_ns (simulating coarse Windows NTFS timer ticks).
+    os.utime(proj_file, ns=(before_stat.st_atime_ns, before_stat.st_mtime_ns))
+
+    after_stat = proj_file.stat()
+    # The regression is only meaningful if size and mtime are truly identical;
+    # the replacement inode is what distinguishes the new content.
+    assert after_stat.st_size == before_stat.st_size
+    assert after_stat.st_mtime_ns == before_stat.st_mtime_ns
+    assert after_stat.st_ino != before_stat.st_ino
+
+    refreshed = store_a.list("alice")["projects"]
+    assert refreshed[0]["name"] == "Bravo"
+    assert refreshed[0]["revision"] == 0
 
 
 def test_creator_concurrent_different_project_updates_never_clobber(tmp_path: Path) -> None:
