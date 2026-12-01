@@ -310,6 +310,7 @@ def move_cost_ft(
 def check_move(
     combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
     *, budget_ft: int, approach_sources: Iterable[str] = (),
+    charge_ft: int | None = None,
 ) -> int:
     """Validate one grid move and return its cost in feet.
 
@@ -341,10 +342,13 @@ def check_move(
     if wall_blocks(board, start, target):
         raise SpatialError("GRID_MOVE_BLOCKED_BY_WALL", "a wall blocks this move")
     cost = move_cost_ft(combat, actor_id, target)
-    if cost > max(0, int(budget_ft or 0)):
+    # S0-MM9C：一段位移可以"走 30 尺只扣 10 尺"。`charge_ft` 是实际扣费，
+    # 几何照旧按真实距离算（借机攻击、穿墙都用真实距离）。
+    charged = cost if charge_ft is None else int(charge_ft)
+    if charged > max(0, int(budget_ft or 0)):
         raise SpatialError(
             "GRID_MOVE_EXCEEDS_SPEED",
-            f"movement costs {cost} feet but only {budget_ft} remain",
+            f"movement costs {charged} feet but only {budget_ft} remain",
         )
     for source_id in approach_sources:
         source = str(source_id or "")

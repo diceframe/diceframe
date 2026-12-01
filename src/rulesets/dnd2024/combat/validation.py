@@ -106,6 +106,7 @@ from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
 from .validation_forms_enemy import validate_form_change
+from .validation_move_grant import move_grant_distance, validate_grant_move
 from .validation_multiattack import validate_multiattack_action, validate_save_action
 
 
@@ -637,6 +638,9 @@ def _validate_enemy_actions(
         if kind == "form_change":
             validate_form_change(action, f"{label} {action_id}")
             continue
+        if kind == "grant_move":
+            validate_grant_move(action, f"{label} {action_id}")
+            continue
         raise CombatIntentError(f"{label} action kind is not supported")
 
 
@@ -1099,17 +1103,32 @@ class CombatValidationMixin(
                 if not gate["allowed"]:
                     raise CombatIntentError(str(gate["reason"]))
         if intent_type == "move":
+            grant = self._validate_move_grant(intent, actor, economy)
+            # "jumps 30 feet by spending 10"：几何按真实距离，扣费按声明。
+            charged = (
+                None if grant is None
+                else (grant.get("cost_feet") if grant.get("cost_feet") is not None else None)
+            )
+            allowed = (
+                None if grant is None
+                else move_grant_distance(grant, int(economy.get("speed", 0) or 0))
+            )
             if combat.get("position_mode") == spatial.POSITION_MODE_GRID:
                 try:
-                    spatial.check_move(
+                    moved = spatial.check_move(
                         combat, str(actor["actor_id"]), intent,
                         budget_ft=int(economy.get("movement", 0) or 0),
                         approach_sources=self._restriction_sources(
                             conditions, "cannot_approach_source",
                         ),
+                        charge_ft=charged,
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc
+                if allowed is not None and moved > allowed:
+                    raise CombatIntentError(
+                        "this move goes further than the action allows"
+                    )
             else:
                 distance = intent.get("distance")
                 if isinstance(distance, bool) or not isinstance(distance, int) or distance == 0:
@@ -1122,6 +1141,12 @@ class CombatValidationMixin(
                     self._validate_drag(instance, combat, actor, drag_id)
                     if self._drag_costs_extra(instance, combat, actor, drag_id):
                         price = abs(distance) * 2
+                if allowed is not None:
+                    if abs(distance) > allowed:
+                        raise CombatIntentError(
+                            "this move goes further than the action allows"
+                        )
+                    price = int(charged) if charged is not None else price
                 if price > int(economy.get("movement", 0) or 0):
                     raise CombatIntentError("movement exceeds the remaining speed")
                 for source_id in self._restriction_sources(conditions, "cannot_approach_source"):

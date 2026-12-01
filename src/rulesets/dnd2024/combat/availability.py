@@ -49,6 +49,7 @@ from .primitives import (
     player_actor as _player_actor,
     stand_up_declaration,
 )
+from .validation_move_grant import move_grant_distance
 from .readiness import required_encounter_player_ids
 from .triggered_spells import HIT_SPELL_DECISION, hit_spell_decision
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
@@ -460,7 +461,7 @@ class CombatAvailabilityMixin:
                     kind = str(declaration.get("kind") or "")
                     action_id = str(declaration.get("id") or "")
                     if not action_id or kind not in {
-                        "multiattack", "save_action", "form_change",
+                        "multiattack", "save_action", "form_change", "grant_move",
                     }:
                         continue
                     if kind == "save_action" and not self._action_usage(actor, action_id)["available"]:
@@ -483,6 +484,17 @@ class CombatAvailabilityMixin:
                         "targets": targets,
                         **({"cost": action_cost} if action_cost != "action" else {}),
                     }
+                    if kind == "grant_move":
+                        # 位移动作不是"换个目标"，是"这次 move 用哪个动作买"：
+                        # 界面要知道能走多远、扣多少、会不会引发借机攻击。
+                        granted = move_grant_distance(
+                            declaration, int(economy.get("speed", 0) or 0),
+                        )
+                        entry["targets"] = []
+                        entry["distance_ft"] = granted
+                        entry["provokes"] = declaration.get("provokes", True) is not False
+                        if declaration.get("cost_feet") is not None:
+                            entry["cost_feet"] = int(declaration["cost_feet"])
                     if kind == "form_change":
                         # 形态切换没有目标，只有"变成什么"：投影出可选形态与当前
                         # 形态，界面不该自己去比对 id。

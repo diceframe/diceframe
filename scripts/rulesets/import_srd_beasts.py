@@ -1047,6 +1047,7 @@ def map_actions(
     by_index: dict[int, dict] = {}
     save_actions: list[dict] = []
     form_actions: list[dict] = []
+    move_actions: list[dict] = []
     for index, action in enumerate(actions):
         action_type = str(action.get("action_type") or "ACTION")
         # S0-MM9A：`BONUS_ACTION` 里凡是能解析成"一次豁免 + 结果行"的，就是
@@ -1063,6 +1064,13 @@ def map_actions(
                 form_action["id"] = f"form-{len(form_actions)}"
                 form_actions.append(form_action)
                 by_index[index] = form_action
+                continue
+        if action_type == "BONUS_ACTION":
+            move_action = parse_move_grant(action)
+            if move_action is not None:
+                move_action["id"] = f"move-{len(move_actions)}"
+                move_actions.append(move_action)
+                by_index[index] = move_action
                 continue
         parsed = parse_save_action(action)
         if parsed is None:
@@ -1088,7 +1096,9 @@ def map_actions(
             by_index[index] = parsed
     # 输出按档案里的声明顺序，不按"先动作后连击"：顺序也是数据的一部分，
     # 界面按它排列动作。
-    return [by_index[index] for index in sorted(by_index)]
+    ordered = [by_index[index] for index in sorted(by_index)]
+    resolve_only_in_forms(ordered)
+    return ordered
 
 
 _TRAIT_IDS = {
@@ -1517,6 +1527,103 @@ def parse_shape_shift(action: dict, own_size: str = "") -> dict | None:
     }
 
 
+_MOVE_GRANT_RE = re.compile(
+    r"(?:moves?|jumps?) up to (?:(?P<half>half )?its "
+    r"(?P<kind>speed|swim speed|fly speed|climb speed)|(?P<feet>\d+) feet)",
+    re.IGNORECASE,
+)
+_SPEND_RE = re.compile(r"by spending (?P<feet>\d+) feet of movement", re.IGNORECASE)
+_ONLY_FORM_RE = re.compile(r"\((?P<forms>[A-Z][a-z]+(?: or [A-Z][a-z]+)*) Form Only\)", re.IGNORECASE)
+
+
+def parse_move_grant(action: dict) -> dict | None:
+    """``moves up to its Speed without provoking …`` 作为一个 ``grant_move``。
+
+    只认**纯位移**：同一段里如果还有"路过的每个生物各结算一次"，那是位移 + 判定
+    的复合形状，目标集合由路径决定，我们既不算路径也不选目标——整条不解析。
+    """
+
+    text = str(action.get("desc") or "")
+    lowered = text.lower()
+    match = _MOVE_GRANT_RE.search(text)
+    if match is None:
+        return None
+    if "saving throw" in lowered or "each creature whose space" in lowered:
+        return None
+    # 两类不是"花资源换位移"，混进来等于把触发条件丢掉：
+    # - "Immediately after dealing damage …" 是伤害后钩子（Rampage）；
+    # - "While underwater …" 是环境限定（Bubble Dash），我们没有环境模型。
+    if "immediately after" in lowered or lowered.startswith("while "):
+        return None
+    if "while " in lowered and "while underwater" in lowered:
+        return None
+    if match.group("feet"):
+        distance: dict = {"kind": "fixed", "feet": int(match.group("feet"))}
+    else:
+        distance = {"kind": "speed", "multiplier": 0.5 if match.group("half") else 1}
+    parsed: dict = {
+        "id": "move-0",
+        "name": str(action.get("name") or "Move"),
+        "kind": "grant_move",
+        "cost": "bonus_action",
+        "distance": distance,
+        "provokes": "without provoking" not in lowered,
+    }
+    spend = _SPEND_RE.search(text)
+    if spend is not None:
+        parsed["cost_feet"] = int(spend.group("feet"))
+    if "straight toward" in lowered or "toward an enemy" in lowered:
+        parsed["toward"] = "target"
+    forms = _ONLY_FORM_RE.search(str(action.get("name") or ""))
+    if forms is not None:
+        parsed["only_in_forms"] = [
+            _form_id(part) for part in re.split(r"\s+or\s+", forms.group("forms"))
+        ]
+    return parsed
+
+
+def resolve_only_in_forms(actions: list[dict]) -> None:
+    """把 "(Tiger or Hybrid Form Only)" 里的词换成本档案真正声明的形态 id。
+
+    原文用的是简称（Hybrid），而 Shape-Shift 声明的是 `tiger-humanoid-hybrid`。
+    在导入期对齐一次，比让引擎在运行期做模糊匹配可靠：模糊匹配会把 `wolf`
+    匹配到毫不相干的形上。
+    """
+
+    declared: list[str] = []
+    for action in actions:
+        if str(action.get("kind") or "") == "form_change":
+            declared.extend(
+                str(form.get("id") or "")
+                for form in action.get("forms") or [] if isinstance(form, dict)
+            )
+    if not declared:
+        return
+    for action in actions:
+        labels = action.get("only_in_forms")
+        if not labels:
+            continue
+        resolved: list[str] = []
+        for label in labels:
+            match = next(
+                (
+                    form_id for form_id in declared
+                    if form_id == label or form_id.endswith(f"-{label}")
+                ),
+                None,
+            )
+            if match is None:
+                # 对不上就不写前置：宁可让动作"任何形态都能用"，也不要写一个
+                # 永远不成立的 id 让它彻底消失。
+                return
+            resolved.append(match)
+        action["only_in_forms"] = resolved
+
+
+def _form_id(label: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", label.strip().lower()).strip("-")
+
+
 def bonus_action_maps_to_save(action: dict) -> bool:
     """Whether a ``BONUS_ACTION`` maps as a plain save action.
 
@@ -1590,6 +1697,8 @@ def unmapped(record: dict) -> list[str]:
                 # 的都是别的形状。把"别的形状"分成可读的几类，账本才看得出下一步
                 # 该做哪一片（MM9B 形态 / MM9C 位移 / 施法 / 预算转换）。
                 if parse_shape_shift(action, size) is not None:
+                    continue
+                if parse_move_grant(action) is not None:
                     continue
                 if not bonus_action_maps_to_save(action):
                     dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")

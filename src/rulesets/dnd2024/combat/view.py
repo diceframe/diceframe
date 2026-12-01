@@ -46,6 +46,19 @@ from .primitives import (
 BENEFICIAL_MODES = frozenset({"healing", "buff", "stabilize", "temp_hp", "teleport", "revive"})
 
 
+def action_available_in_form(action: dict[str, Any], form: Any) -> bool:
+    """Whether an action's ``only_in_forms`` matches the actor's current form.
+
+    没声明就是任何形态都能用；当前不在任何形态（真身）时只匹配 `null`。
+    """
+
+    allowed = action.get("only_in_forms")
+    if not allowed:
+        return True
+    current = form.get("form_id") if isinstance(form, dict) else None
+    return str(current or "") in {str(item) for item in allowed}
+
+
 def _target_side(mode: str) -> str:
     """Server-owned target side for a spell effect, matching validation."""
 
@@ -965,13 +978,15 @@ class CombatViewMixin:
         """
 
         action_id = str(intent.get("action_id") or "")
-        return next(
-            (
-                deepcopy(action) for action in actor.get("actions") or []
-                if isinstance(action, dict) and str(action.get("id") or "") == action_id
-            ),
-            None,
-        )
+        for action in actor.get("actions") or []:
+            if not isinstance(action, dict) or str(action.get("id") or "") != action_id:
+                continue
+            if not action_available_in_form(action, actor.get("form")):
+                # 形态前置在**唯一**的解析点生效：投影与校验都从这里读，
+                # 所以"界面不该显示"和"引擎会拒绝"不可能分叉。
+                return None
+            return deepcopy(action)
+        return None
 
     def _multiattack_parts(
         self, actor: dict[str, Any], action: dict[str, Any], intent: dict[str, Any],
