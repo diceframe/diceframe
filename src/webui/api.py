@@ -227,6 +227,9 @@ class WebAPI:
                 get_llm_client=lambda: self._llm_client,
                 llm_configuration_error=self._llm_configuration_error,
                 plugin_host=self._plugins,
+                get_plugin_host=lambda: self._plugins,
+                get_avatar_file=lambda asset_id: self.avatar_file(asset_id),
+                get_generated_image_file=lambda asset_id: self.generated_image_file(asset_id),
                 hub_client=self._hub,
                 speech_service=self._speech,
                 asr_service=self._asr,
@@ -306,6 +309,11 @@ class WebAPI:
                 save_lorebook_entry=self.save_lorebook_entry,
                 list_lorebooks=self.list_lorebooks,
                 rebuild_lorebook_index=self._rebuild_lorebook_index,
+                get_adventure_resolver=lambda: self._adventure_resolver,
+                get_character_card_dependencies=lambda: self._character_card_dependencies,
+                get_world_dependencies=lambda: self._world_dependencies,
+                get_lorebook_dependencies=lambda: self._lorebook_dependencies(),
+                get_plugin_host=lambda: self._plugins,
             )
         )
         self._content_creator_domain = content_domain
@@ -391,6 +399,19 @@ class WebAPI:
                 settle_adventure_completion=self._settle_adventure_completion_for,
                 create_player=lambda *args, **kwargs: self.create_player(*args, **kwargs),
                 cleanup_orphan_game_templates=self.cleanup_orphan_game_templates,
+                get_adventure_dependencies=lambda: self._adventure_dependencies,
+                get_adventure_runtime_dependencies=(
+                    lambda: self._adventure_runtime_dependencies
+                ),
+                get_character_card_dependencies=(
+                    lambda: self._character_card_dependencies
+                ),
+                get_character_dependencies=lambda: self._character_dependencies,
+                get_plugin_host=lambda: self._plugins,
+                get_turn_dependencies=lambda: self._turn_dependencies,
+                get_ruleset_gameplay_dependencies=(
+                    lambda: self._ruleset_gameplay_dependencies
+                ),
             )
         )
         self._game_domain = game_domain

@@ -114,7 +114,10 @@ def _default_standing_portrait_is_referenced(
             return True
         cards = read_cards_strict() if read_cards_strict is not None else []
     except Exception:
-        logger.exception("立绘引用扫描失败，拒绝删除: %s", asset_id)
+        logger.exception(
+            "Standing portrait reference scan failed; refusing to delete: %s",
+            asset_id,
+        )
         return True
     return contains(cards)
 
@@ -157,6 +160,11 @@ class PlatformDomainDependencies:
     standing_portrait_is_referenced: Callable[[str], bool] | None = None
     list_plugins: Callable[[], dict[str, Any]] | None = None
     plugin_asset_path: Callable[[str, str], Any] | None = None
+    # Lazy getters for instance-owned, replaceable dependencies; closures must
+    # not capture the value at assembly time.
+    get_plugin_host: Callable[[], Any] | None = None
+    get_avatar_file: Callable[[str], Any] | None = None
+    get_generated_image_file: Callable[[str], Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +200,7 @@ def assemble_platform_domain(deps: PlatformDomainDependencies) -> PlatformDomain
     )
     get_llm = deps.get_llm_client or (lambda: deps.llm_client)
     llm_config_error = deps.llm_configuration_error or (lambda _language="zh-CN": None)
+    get_plugin_host = deps.get_plugin_host or (lambda: deps.plugin_host)
 
     plugin_host_deps = plugins.PluginHostDependencies(plugin_host=deps.plugin_host)
     list_plugins = deps.list_plugins or (lambda: plugins.list_plugins(plugin_host_deps))
@@ -229,19 +238,25 @@ def assemble_platform_domain(deps: PlatformDomainDependencies) -> PlatformDomain
     )
 
     generated_images_service: generated_images.GeneratedImageService
+    get_avatar_file = deps.get_avatar_file or (
+        lambda asset_id: avatars_service.file(asset_id)
+    )
+    get_generated_image_file = deps.get_generated_image_file or (
+        lambda asset_id: generated_images_service.image_file(asset_id)
+    )
 
     scene_images_service = scene_images.SceneImageService(
         scene_images.SceneImageDependencies(
             images_dir=deps.data_dir / "scene-images",
             load_world_template=deps.load_world_template or (lambda _wid, _lang="": None),
             get_rule_template=deps.get_rule_template or (lambda _rid, _lang="": {}),
-            generated_image_file=lambda asset_id: generated_images_service.image_file(asset_id),
+            generated_image_file=lambda asset_id: get_generated_image_file(asset_id),
             plugin_asset_path=plugin_asset_path,
         )
     )
     map_backgrounds_service = map_backgrounds.MapBackgroundService(
         deps.data_dir / "map-backgrounds",
-        lambda asset_id: generated_images_service.image_file(asset_id),
+        lambda asset_id: get_generated_image_file(asset_id),
     )
     content_map_deps = content_pack_maps.ContentMapDependencies(
         resolve_background_file=map_backgrounds_service.resolve_file,
@@ -253,7 +268,7 @@ def assemble_platform_domain(deps: PlatformDomainDependencies) -> PlatformDomain
             get_instance=get_game_instance,
             save_instance=deps.registry.save,
             update_map_background=deps.update_map_background or (lambda *_a, **_kw: {"ok": False}),
-            avatar_file=avatars_service.file,
+            avatar_file=lambda asset_id: get_avatar_file(asset_id),
             llm_client=deps.llm_client,
         )
     )
@@ -317,7 +332,7 @@ def assemble_platform_domain(deps: PlatformDomainDependencies) -> PlatformDomain
             data_dir=deps.data_dir,
             config_state=lambda: deps.config_state() or {},
             proxy_url=lambda: str(getattr(get_llm(), "proxy_url", "") or ""),
-            mirrors=lambda: getattr(deps.plugin_host, "mirrors", None),
+            mirrors=lambda: getattr(get_plugin_host(), "mirrors", None),
         )
     )
     announcements_service = announcements.AnnouncementService(

@@ -109,6 +109,16 @@ class ContentCreatorDomainDependencies:
     list_lorebooks: Callable[..., Any] | None = None
     rebuild_lorebook_index: Callable[[str], None] | None = None
     creator_package_checker: Callable[[bytes], list[str]] | None = None
+    # Lazy getters for instance-owned, replaceable dependencies. ``WebAPI``
+    # rewires many of these attributes after construction (tests and hot reload),
+    # so closures must resolve them at call time instead of capturing the value.
+    get_adventure_resolver: Callable[[], AdventureResolver] | None = None
+    get_character_card_dependencies: (
+        Callable[[], character_cards.CharacterCardDependencies] | None
+    ) = None
+    get_world_dependencies: Callable[[], worlds.WorldDependencies] | None = None
+    get_lorebook_dependencies: Callable[[], lorebooks.LorebookDependencies] | None = None
+    get_plugin_host: Callable[[], Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -157,13 +167,14 @@ def assemble_content_creator_domain(
         or getattr(deps.handler, "ruleset_registry", None)
         or build_default_ruleset_registry()
     )
+    get_plugin_host = deps.get_plugin_host or (lambda: deps.plugin_host)
     load_rule_by_id = deps.load_rule_by_id or (
         lambda rule_id, language="": rule_loading.load_rule_by_id(
-            deps.rules_dir, deps.plugin_host, rule_id, language,
+            deps.rules_dir, get_plugin_host(), rule_id, language,
         )
     )
     load_world_template = lambda world_id, language="": rule_loading.load_world_template(
-        deps.worlds_dir, deps.plugin_host, world_id, language,
+        deps.worlds_dir, get_plugin_host(), world_id, language,
     )
     load_rule_for_game = deps.load_rule_for_game or (
         lambda instance: rule_loading.load_rule_for_game(
@@ -194,6 +205,7 @@ def assemble_content_creator_domain(
         ),
     )
     adventure_source_registry = adventure_resolver.registry
+    get_adventure_resolver = deps.get_adventure_resolver or (lambda: adventure_resolver)
     ruleset_registry.set_adventure_resolver(adventure_resolver)
     if deps.module_content_sources is not None:
         ruleset_registry.set_module_content_sources(deps.module_content_sources)
@@ -212,6 +224,7 @@ def assemble_content_creator_domain(
         ),
         get_lore_retriever=lambda: getattr(deps.handler, "lore_retriever", None),
     )
+    get_lorebook_dependencies = deps.get_lorebook_dependencies or (lambda: lorebook_deps)
     lorebook_usage_deps = lorebook_usage.LorebookUsageDependencies(
         lorebook=deps.lorebook,
         get_instance=lambda key: (
@@ -235,13 +248,17 @@ def assemble_content_creator_domain(
         list_instances=deps.registry.list_all,
         content_projection=getattr(deps.handler, "content_projection", None),
     )
+    get_world_dependencies = deps.get_world_dependencies or (lambda: world_deps)
 
     rebuild_lorebook_index = deps.rebuild_lorebook_index or (
-        lambda world_id: worlds.rebuild_lorebook_index(world_deps, world_id)
+        lambda world_id: worlds.rebuild_lorebook_index(get_world_dependencies(), world_id)
     )
 
     character_cards_path = deps.data_dir / "character_cards.json"
     character_card_deps: character_cards.CharacterCardDependencies
+    get_character_card_dependencies = deps.get_character_card_dependencies or (
+        lambda: character_card_deps
+    )
 
     ruleset_character_deps = ruleset_characters.RulesetCharacterDependencies(
         get_instance=deps.registry.get,
@@ -250,8 +267,10 @@ def assemble_content_creator_domain(
         load_rule_by_id=load_rule_by_id,
         load_rule_for_game=load_rule_for_game,
         ruleset_registry=ruleset_registry,
-        read_cards=lambda: character_cards._read_cards(character_card_deps),
-        write_cards=lambda cards: character_cards._write_cards(character_card_deps, cards),
+        read_cards=lambda: character_cards._read_cards(get_character_card_dependencies()),
+        write_cards=lambda cards: character_cards._write_cards(
+            get_character_card_dependencies(), cards,
+        ),
         validate_portrait=deps.validate_portrait or (lambda portrait: portrait),
     )
     character_card_deps = character_cards.CharacterCardDependencies(
@@ -269,8 +288,10 @@ def assemble_content_creator_domain(
         rebuild_lorebook_index=rebuild_lorebook_index,
     )
     card_advancement_deps = ruleset_advancement.CardAdvancementDependencies(
-        read_cards=lambda: character_cards._read_cards(character_card_deps),
-        write_cards=lambda cards: character_cards._write_cards(character_card_deps, cards),
+        read_cards=lambda: character_cards._read_cards(get_character_card_dependencies()),
+        write_cards=lambda cards: character_cards._write_cards(
+            get_character_card_dependencies(), cards,
+        ),
         load_rule_by_id=load_rule_by_id,
         runtime_for_card=lambda card: ruleset_characters.runtime_for_card(
             ruleset_character_deps, card,
@@ -314,10 +335,11 @@ def assemble_content_creator_domain(
             except ValueError as exc:
                 errors.append(str(exc))
 
-        if deps.plugin_host is None:
+        plugin_host = get_plugin_host()
+        if plugin_host is None:
             return errors
         try:
-            deps.plugin_host.validate_package(payload, collect)
+            plugin_host.validate_package(payload, collect)
         except ValueError as exc:
             errors.append(str(exc))
         return errors
@@ -329,14 +351,17 @@ def assemble_content_creator_domain(
     creator_worker_jobs = WorkerJobStore(deps.data_dir / "creator-worker-jobs.json")
     recovered = creator_worker_jobs.recover_expired()
     if recovered:
-        logger.warning("已收敛 %d 个 Creator worker 孤儿回执为 interrupted", len(recovered))
+        logger.warning(
+            "Recovered %d orphaned Creator worker receipt(s) as interrupted",
+            len(recovered),
+        )
 
     queue_rewards = (
         deps.queue_adventure_reward_intents
         or adventure_rewards.queue_adventure_reward_intents
     )
     adventure_runtime_deps = adventure_runtime.AdventureRuntimeDependencies(
-        resolve_binding=lambda instance: adventure_resolver.resolve_binding(
+        resolve_binding=lambda instance: get_adventure_resolver().resolve_binding(
             getattr(instance, "adventure_binding", None) or {},
             str(getattr(instance, "language", "") or ""),
         ),
@@ -402,17 +427,17 @@ def assemble_content_creator_domain(
             lorebook=deps.lorebook,
             list_games=deps.registry.list_all,
             list_character_cards=lambda: character_cards.list_character_cards(
-                character_card_deps,
+                get_character_card_dependencies(),
             ),
             save_character_card=lambda card: character_cards.save_character_card(
-                character_card_deps, card,
+                get_character_card_dependencies(), card,
             ),
             delete_character_card=lambda card_id: character_cards.delete_character_card(
-                character_card_deps, card_id,
+                get_character_card_dependencies(), card_id,
             ),
-            save_entry=lambda entry: worlds.save_entry(world_deps, entry),
+            save_entry=lambda entry: worlds.save_entry(get_world_dependencies(), entry),
             save_book_entry=lambda book_id, entry: lorebooks.save_lorebook_entry(
-                lorebook_deps, book_id, entry,
+                get_lorebook_dependencies(), book_id, entry,
             ),
         ),
         portraits=plugins.PluginPortraitDependencies(
@@ -433,7 +458,7 @@ def assemble_content_creator_domain(
         lorebook=deps.lorebook,
         rules_dir=deps.rules_dir,
         list_character_cards=lambda: character_cards.list_character_cards(
-            character_card_deps,
+            get_character_card_dependencies(),
         ),
         media=plugins.PluginExportMediaDependencies(
             package_scene_image=package_scene_image,
@@ -521,7 +546,7 @@ def assemble_content_creator_domain(
 
     list_lorebooks = deps.list_lorebooks or (
         lambda include_all=False: lorebooks.list_lorebooks(
-            lorebook_deps, "", "", include_all=include_all,
+            get_lorebook_dependencies(), "", "", include_all=include_all,
         )
     )
     game_lorebooks = GameLorebookService(
@@ -533,23 +558,29 @@ def assemble_content_creator_domain(
         )
     )
 
-    world_snapshot = lambda identity: worlds.authoring_recovery_snapshot(world_deps, identity)
+    world_snapshot = lambda identity: worlds.authoring_recovery_snapshot(
+        get_world_dependencies(), identity,
+    )
     card_snapshot = lambda identity: character_cards.authoring_recovery_snapshot(
-        character_card_deps, identity,
+        get_character_card_dependencies(), identity,
     )
     update_world = deps.update_world or (
-        lambda world_id, **fields: worlds.update_world(world_deps, world_id, **fields)
+        lambda world_id, **fields: worlds.update_world(
+            get_world_dependencies(), world_id, **fields,
+        )
     )
     update_card = deps.update_character_card or (
         lambda card_id, updates: character_cards.update_character_card(
-            character_card_deps, card_id, updates,
+            get_character_card_dependencies(), card_id, updates,
         )
     )
     get_world_definition = deps.get_world_definition or (
-        lambda world_id: worlds.get_world_definition(world_deps, world_id)
+        lambda world_id: worlds.get_world_definition(get_world_dependencies(), world_id)
     )
     save_lorebook_entry = deps.save_lorebook_entry or (
-        lambda book_id, entry: lorebooks.save_lorebook_entry(lorebook_deps, book_id, entry)
+        lambda book_id, entry: lorebooks.save_lorebook_entry(
+            get_lorebook_dependencies(), book_id, entry,
+        )
     )
     list_games = deps.list_games or (lambda: {"games": []})
 

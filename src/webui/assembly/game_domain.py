@@ -120,6 +120,16 @@ class GameDomainDependencies:
     settle_adventure_completion: Callable[..., Any] | None = None
     create_player: Callable[..., Any] | None = None
     cleanup_orphan_game_templates: Callable[..., Any] | None = None
+    # Lazy getters for instance-owned, replaceable dependencies. ``WebAPI``
+    # exposes these as live attributes (tests and hot reload replace them after
+    # construction), so closures must resolve them at call time.
+    get_adventure_dependencies: Callable[[], Any] | None = None
+    get_adventure_runtime_dependencies: Callable[[], Any] | None = None
+    get_character_card_dependencies: Callable[[], Any] | None = None
+    get_character_dependencies: Callable[[], Any] | None = None
+    get_plugin_host: Callable[[], Any] | None = None
+    get_turn_dependencies: Callable[[], Any] | None = None
+    get_ruleset_gameplay_dependencies: Callable[[], Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -178,15 +188,25 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     get_game_instance = deps.get_game_instance or (
         lambda game_key: deps.registry.get(_parse_game_key(game_key))
     )
+    get_adventure_dependencies = deps.get_adventure_dependencies or (
+        lambda: deps.adventure_dependencies
+    )
+    get_adventure_runtime_dependencies = deps.get_adventure_runtime_dependencies or (
+        lambda: deps.adventure_runtime_dependencies
+    )
+    get_character_card_dependencies = deps.get_character_card_dependencies or (
+        lambda: deps.character_card_dependencies
+    )
+    get_plugin_host = deps.get_plugin_host or (lambda: deps.plugin_host)
 
     load_world_template = deps.load_world_template or (
         lambda world_id, language="": rule_loading.load_world_template(
-            deps.worlds_dir, deps.plugin_host, world_id, language,
+            deps.worlds_dir, get_plugin_host(), world_id, language,
         )
     )
     load_rule_by_id = deps.load_rule_by_id or (
         lambda rule_id, language="": rule_loading.load_rule_by_id(
-            deps.rules_dir, deps.plugin_host, rule_id, language,
+            deps.rules_dir, get_plugin_host(), rule_id, language,
         )
     )
     load_rule_for_game = deps.load_rule_for_game or (
@@ -208,14 +228,22 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     game_defaults = lambda: validate_preferences((get_config_state() or {}).get("game_defaults", {}))
 
     turn_deps: turns.TurnDependencies
+    character_deps: characters.CharacterDependencies
+    ruleset_gameplay_deps: ruleset_gameplay.RulesetGameplayDependencies
     scene_context_provider: Callable[..., dict[str, Any]]
+    get_character_dependencies = deps.get_character_dependencies or (
+        lambda: character_deps
+    )
+    get_turn_dependencies = deps.get_turn_dependencies or (lambda: turn_deps)
+    get_ruleset_gameplay_dependencies = deps.get_ruleset_gameplay_dependencies or (
+        lambda: ruleset_gameplay_deps
+    )
 
     def _advance_adventure_world(instance: Any) -> Any:
-        if deps.adventure_runtime_dependencies is None:
+        runtime_deps = get_adventure_runtime_dependencies()
+        if runtime_deps is None:
             return None
-        return adventure_runtime.advance_adventure_world(
-            deps.adventure_runtime_dependencies, instance,
-        )
+        return adventure_runtime.advance_adventure_world(runtime_deps, instance)
 
     ai_seat_runtime = AISeatRuntime(config_state=get_config_state)
     ai_seats = AISeatService(
@@ -223,7 +251,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             get_instance=lambda game_key: deps.registry.get(_parse_game_key(game_key)),
             save_instance=deps.registry.save,
             resume=lambda game_key, uid: turns.resume_after_control_change(
-                turn_deps, game_key, seat_uid=uid,
+                get_turn_dependencies(), game_key, seat_uid=uid,
             ),
         ),
         ai_seat_runtime,
@@ -308,6 +336,12 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     standing_portrait_file = deps.standing_portrait_file or (lambda _asset_id: None)
     map_background_file = deps.map_background_file or (lambda _asset_id: None)
 
+    def _save_character_card(character: Any) -> Any:
+        card_deps = get_character_card_dependencies()
+        if card_deps is None:
+            return {"ok": False}
+        return character_cards.save_character_card(card_deps, character, from_game=True)
+
     character_deps = characters.CharacterDependencies(
         games=characters.CharacterGameDependencies(
             get_instance=deps.registry.get,
@@ -329,15 +363,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             standing_portrait_file=standing_portrait_file,
         ),
         voice_profile_exists=deps.voice_profile_exists or (lambda _voice: True),
-        save_character_card=(
-            (
-                lambda character: character_cards.save_character_card(
-                    deps.character_card_dependencies, character, from_game=True,
-                )
-            )
-            if deps.character_card_dependencies is not None
-            else (lambda _character: {"ok": False})
-        ),
+        save_character_card=_save_character_card,
         apply_economy_effects=(
             handler.commit_deferred_economy_effects
             if handler is not None
@@ -364,7 +390,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             get_instance=deps.registry.get,
             save_instance=deps.registry.save,
             validate_portrait=lambda portrait: characters.validate_character_portrait(
-                character_deps.assets, portrait,
+                get_character_dependencies().assets, portrait,
             ),
         )
     )
@@ -434,7 +460,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             load_rule=load_rule_for_game,
             resume_after_control_change=lambda game_key, seat_uid: (
                 turns.resume_after_control_change(
-                    turn_deps, game_key, seat_uid=seat_uid,
+                    get_turn_dependencies(), game_key, seat_uid=seat_uid,
                 )
             ),
         )
@@ -500,9 +526,10 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     def resolve_scene_binding(instance: Any) -> Any:
         if deps.sync_plugin_adventure_sources is not None:
             deps.sync_plugin_adventure_sources()
-        if deps.adventure_runtime_dependencies is None:
+        runtime_deps = get_adventure_runtime_dependencies()
+        if runtime_deps is None:
             return None
-        return deps.adventure_runtime_dependencies.resolve_binding(instance)
+        return runtime_deps.resolve_binding(instance)
 
     def legacy_scene_context(instance: Any, *, viewer_is_gm: bool) -> dict[str, Any]:
         runtime = load_runtime_for_game(instance)
@@ -532,9 +559,9 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         handler.set_adventure_run_initializer(
             lambda instance: (
                 adventure_runtime.initialize_adventure_new_run(
-                    deps.adventure_runtime_dependencies, instance,
+                    get_adventure_runtime_dependencies(), instance,
                 )
-                if deps.adventure_runtime_dependencies is not None
+                if get_adventure_runtime_dependencies() is not None
                 else None
             )
         )
@@ -547,10 +574,11 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         source_kind: str = "",
         source_id: str = "",
     ) -> Any:
-        if deps.adventure_dependencies is None:
+        adventure_deps = get_adventure_dependencies()
+        if adventure_deps is None:
             return None
         return adventures.resolve_binding_for_runtime(
-            deps.adventure_dependencies,
+            adventure_deps,
             adventure_id,
             runtime,
             world_id,
@@ -568,25 +596,25 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         save_instance=deps.registry.save,
         complete_adventure_node=lambda instance, node_id, recipient_uid, actor_uid, choice_id="": (
             adventure_runtime.complete_adventure_node(
-                deps.adventure_runtime_dependencies,
+                get_adventure_runtime_dependencies(),
                 instance,
                 node_id,
                 recipient_uid=recipient_uid,
                 actor_uid=actor_uid,
                 choice_id=choice_id,
             )
-            if deps.adventure_runtime_dependencies is not None
+            if get_adventure_runtime_dependencies() is not None
             else {"ok": False}
         ),
         request_adventure_choice=lambda instance, node_id, choice_id, actor_uid: (
             adventure_runtime.request_adventure_choice(
-                deps.adventure_runtime_dependencies,
+                get_adventure_runtime_dependencies(),
                 instance,
                 node_id,
                 choice_id,
                 actor_uid,
             )
-            if deps.adventure_runtime_dependencies is not None
+            if get_adventure_runtime_dependencies() is not None
             else {"ok": False}
         ),
         apply_memory_delta=(
@@ -606,10 +634,10 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         hosted_combat_scheduler = HostedCombatScheduler(
             get_instance=deps.registry.get,
             seat_for=lambda instance: ruleset_gameplay.current_hosted_seat(
-                ruleset_gameplay_deps, instance,
+                get_ruleset_gameplay_dependencies(), instance,
             ),
             resume=lambda key, uid: ruleset_gameplay.resume_authoritative_combat(
-                ruleset_gameplay_deps, key, uid,
+                get_ruleset_gameplay_dependencies(), key, uid,
             ),
         )
         handler.set_hosted_combat_resume(hosted_combat_scheduler.schedule)
@@ -624,7 +652,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         fill_ai_player_actions=getattr(handler, "fill_ai_player_actions", None),
         resume_authoritative_combat=lambda game_key, seat_uid: (
             ruleset_gameplay.resume_authoritative_combat(
-                ruleset_gameplay_deps, game_key, seat_uid,
+                get_ruleset_gameplay_dependencies(), game_key, seat_uid,
             )
         ),
         resolve_pending_dice=deps.resolve_pending_dice,
@@ -641,20 +669,17 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         gameplay_registry=DEFAULT_GAMEPLAYS,
     )
 
+    def _list_map_assets(world_id: str) -> Any:
+        host = get_plugin_host()
+        if host is not None:
+            return host.list_map_assets(world_id)
+        return {"maps": [], "locations": [], "icons": [], "scenes": []}
+
     map_deps = maps.MapDependencies(
         get_instance=deps.registry.get,
         parse_game_key=_parse_game_key,
         list_lore_entries=deps.lorebook.list_entries,
-        list_map_assets=(
-            deps.plugin_host.list_map_assets
-            if deps.plugin_host is not None
-            else lambda _world_id: {
-                "maps": [],
-                "locations": [],
-                "icons": [],
-                "scenes": [],
-            }
-        ),
+        list_map_assets=_list_map_assets,
         validate_background_selection=deps.validate_map_background_selection or (lambda *_a, **_kw: None),
         save_instance=deps.registry.save,
         load_world_template=load_world_template,
@@ -688,9 +713,9 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             resolve_adventure_binding=_resolve_adventure_binding,
             initialize_adventure_run=lambda instance: (
                 adventure_runtime.initialize_adventure_run(
-                    deps.adventure_runtime_dependencies, instance,
+                    get_adventure_runtime_dependencies(), instance,
                 )
-                if deps.adventure_runtime_dependencies is not None
+                if get_adventure_runtime_dependencies() is not None
                 else None
             ),
             resolve_default_scene_image=deps.resolve_default_scene_image or (lambda *_a, **_kw: ""),
@@ -706,7 +731,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
             clean_public_narration=game_queries.clean_public_narration,
             get_game_defaults=game_defaults,
             resume_after_creation=lambda instance: turns.resume_after_creation(
-                turn_deps, "|".join(instance.game_key),
+                get_turn_dependencies(), "|".join(instance.game_key),
             ),
             materialize_module_book=lambda source_kind, source_id, book_id: (
                 plugins.materialize_module_book_binding(
@@ -721,8 +746,9 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         )
     )
 
-    if deps.plugin_host and handler and hasattr(handler, "set_plugin_host"):
-        handler.set_plugin_host(deps.plugin_host)
+    plugin_host = get_plugin_host()
+    if plugin_host and handler and hasattr(handler, "set_plugin_host"):
+        handler.set_plugin_host(plugin_host)
 
     return GameDomainBundle(
         ai_seat_runtime=ai_seat_runtime,
