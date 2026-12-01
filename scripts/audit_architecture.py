@@ -78,6 +78,7 @@ SAME_DOMAIN_SERVICE_PAIRS: frozenset[tuple[str, str]] = frozenset({
     ("src.webui.services.portable_scene_import", "src.webui.services.tactical_scene_ops"),
     ("src.webui.services.resource_recovery", "src.webui.services.recovery_projection"),
     ("src.webui.services.characters", "src.webui.services.standing_portraits"),
+    ("src.webui.services.ruleset_gameplay", "src.webui.services.ruleset_transactions"),
     ("src.webui.services.ruleset_rest", "src.webui.services.world_time"),
     ("src.webui.services.ruleset_ritual", "src.webui.services.world_time"),
     ("src.webui.services.game_controls", "src.webui.services.check_decisions"),
@@ -233,12 +234,16 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.items.activation",
         "src.rulesets.dnd2024.items.charges",
     }),
-    # webui: package <-> api <-> assistant/agent (4 modules)
-    # #974 severed the content recovery / ui_actions edges and dissolved the old
-    # 15-module SCC; this is the remaining, smaller cycle.
+    # webui: package <-> api <-> domain assembly <-> assistant/agent (8 modules)
+    # #974 severed the content recovery / ui_actions edges; #975 extracted
+    # src.webui.assembly.* under src.webui (whose __init__ re-exports WebAPI).
     frozenset({
         "src.webui",
         "src.webui.api",
+        "src.webui.assembly",
+        "src.webui.assembly.content_creator_domain",
+        "src.webui.assembly.game_domain",
+        "src.webui.assembly.platform_domain",
         "src.webui.services.assistant",
         "src.webui.services.assistant_agent",
     }),
