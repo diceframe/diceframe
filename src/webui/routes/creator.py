@@ -152,9 +152,20 @@ async def api_creator_project_undo(request: web.Request) -> web.Response:
             to_revision=body.get("to_revision"),
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response(
+            {"ok": False, "error": str(exc), "error_code": "creator_project_not_found"},
+            status=404,
+        )
     except (TypeError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409 if "版本已变化" in str(exc) else 400)
+        stale = "版本已变化" in str(exc)
+        return web.json_response(
+            {
+                "ok": False,
+                "error": str(exc),
+                "error_code": "creator_version_stale" if stale else "creator_request_rejected",
+            },
+            status=409 if stale else 400,
+        )
     return web.json_response(result)
 
 
