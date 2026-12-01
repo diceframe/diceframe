@@ -171,11 +171,13 @@ class Dnd2024CombatEngine(
         return self._normalize_combat_state(state)
 
     def read_state(self, instance: Any) -> dict[str, Any]:
-        """Pure read-only state projection: never mutates live authoritative state."""
-        try:
-            raw_state = ruleset_runtime.read_state(instance)
-        except Exception as exc:
-            raise CombatIntentError(str(exc)) from exc
+        """Pure read-only state projection: never mutates live authoritative state.
+
+        ``ruleset_runtime.read_state`` already returns a detached copy, so the
+        projection can normalize it in place.  ``ModuleStateError`` is a
+        runtime-level fail-closed signal and must reach the caller unchanged.
+        """
+        raw_state = ruleset_runtime.read_state(instance)
         if not isinstance(raw_state, dict):
             raise CombatIntentError("ruleset_state must be an object")
         schema_version = raw_state.get("state_schema_version")
@@ -183,8 +185,7 @@ class Dnd2024CombatEngine(
             isinstance(schema_version, bool) or schema_version != 1
         ):
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
-        state = deepcopy(raw_state)
-        return self._normalize_combat_state(state)
+        return self._normalize_combat_state(raw_state)
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:

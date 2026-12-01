@@ -1596,10 +1596,7 @@ class Dnd2024Runtime:
             # 所以三个审计数字与原天然骰并存，任何一方都不覆盖另一方。
             "ordinary_total", "replacement_score", "total_replaced",
         }
-        combat = (
-            ruleset_runtime.read_state(instance).get("combat")
-            if isinstance(ruleset_runtime.read_state(instance), dict) else {}
-        )
+        combat = ruleset_runtime.read_state(instance).get("combat") or {}
         enemies = combat.get("enemies") if isinstance(combat, dict) else {}
         enemies = enemies if isinstance(enemies, dict) else {}
 
@@ -1753,14 +1750,13 @@ class Dnd2024Runtime:
             instance, str(getattr(instance, "gm_uid", "") or ""), True,
         )
         director = self.director_proposal(instance, gameplay.get("campaign"))
+        event_ledger = ruleset_runtime.read_event_ledger(instance)
         state["ruleset_authority"] = {
             "runtime_id": self.runtime_id,
             "state_version": gameplay["state_version"],
             "combat": gameplay["combat"],
             "campaign": gameplay["campaign"],
-            "latest_event_batch": (
-                deepcopy(ruleset_runtime.read_event_ledger(instance)[-1]) if ruleset_runtime.read_event_ledger(instance) else None
-            ),
+            "latest_event_batch": deepcopy(event_ledger[-1]) if event_ledger else None,
             "director": director,
             "policy": "Narrate resolved events only; never invent or mutate mechanics.",
         }

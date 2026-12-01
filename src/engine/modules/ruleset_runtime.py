@@ -17,10 +17,14 @@ def fresh() -> dict[str, Any]:
     return {"schema_version": SCHEMA_VERSION, "binding": {}, "state": {}, "event_ledger": []}
 
 
+def _schema_version_supported(value: Any) -> bool:
+    return not isinstance(value, bool) and value == SCHEMA_VERSION
+
+
 def ensure(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return fresh()
-    if raw.get("schema_version") != SCHEMA_VERSION:
+    if not _schema_version_supported(raw.get("schema_version")):
         return raw
     for key in ("binding", "state"):
         if not isinstance(raw.get(key), dict):
@@ -38,7 +42,7 @@ def require_writable(instance: Any) -> None:
     slot = modules.get(MODULE_NAME)
     if not isinstance(slot, dict):
         return
-    if slot.get("schema_version") != SCHEMA_VERSION:
+    if not _schema_version_supported(slot.get("schema_version")):
         raise ModuleStateError(f"unsupported ruleset_runtime module schema: {slot.get('schema_version')!r}")
 
 
@@ -72,19 +76,19 @@ def read_slot(instance: Any) -> dict[str, Any]:
 def read_binding(instance: Any) -> dict[str, Any]:
     """Read binding without repairing, materializing or exposing live mutable state."""
     raw = read_slot(instance).get("binding")
-    return deepcopy(raw) if isinstance(raw, dict) else {}
+    return raw if isinstance(raw, dict) else {}
 
 
 def read_state(instance: Any) -> dict[str, Any]:
     """Read ruleset state without repairing, materializing or exposing live mutable state."""
     raw = read_slot(instance).get("state")
-    return deepcopy(raw) if isinstance(raw, dict) else {}
+    return raw if isinstance(raw, dict) else {}
 
 
 def read_event_ledger(instance: Any) -> list[dict[str, Any]]:
     """Read event ledger without repairing, materializing or exposing live mutable state."""
     raw = read_slot(instance).get("event_ledger")
-    return deepcopy(raw) if isinstance(raw, list) else []
+    return raw if isinstance(raw, list) else []
 
 
 def binding(instance: Any) -> dict[str, Any]:
@@ -118,7 +122,7 @@ def persisted_state(instance: Any) -> dict[str, Any]:
     Unknown slot versions remain opaque, just like other module slots.
     """
     slot = instance.modules[MODULE_NAME]
-    if slot.get("schema_version") != SCHEMA_VERSION:
+    if not _schema_version_supported(slot.get("schema_version")):
         return slot
     return slot if slot.get("binding") else fresh()
 

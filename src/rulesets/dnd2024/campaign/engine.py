@@ -276,11 +276,15 @@ class Dnd2024CampaignEngine:
         return self._normalize_campaign_state(instance, state)
 
     def read_state(self, instance: Any) -> dict[str, Any]:
-        """Pure read-only state projection: never mutates live authoritative state."""
-        try:
-            raw_state = ruleset_runtime.read_state(instance)
-        except Exception as exc:
-            raise CampaignIntentError(str(exc)) from exc
+        """Pure read-only state projection: never mutates live authoritative state.
+
+        ``ruleset_runtime.read_state`` already returns a detached copy, so the
+        projection can normalize it in place.  ``ModuleStateError`` is a
+        runtime-level fail-closed signal and must reach the caller unchanged --
+        wrapping it as an intent error would let ``validate_intent`` treat an
+        unsupported future module schema as an ordinary business rejection.
+        """
+        raw_state = ruleset_runtime.read_state(instance)
         if not isinstance(raw_state, dict):
             raise CampaignIntentError("ruleset_state must be an object")
         schema_version = raw_state.get("state_schema_version")
@@ -291,8 +295,7 @@ class Dnd2024CampaignEngine:
         campaign = raw_state.get("campaign")
         if isinstance(campaign, dict) and _schema_version_of(campaign) not in (0, 1):
             raise CampaignIntentError("unsupported D&D 2024 campaign state schema")
-        state = deepcopy(raw_state)
-        return self._normalize_campaign_state(instance, state)
+        return self._normalize_campaign_state(instance, raw_state)
 
     @staticmethod
     def default_agreement() -> dict[str, Any]:

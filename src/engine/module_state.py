@@ -66,6 +66,13 @@ def ensure_module_states(modules: Any) -> dict[str, dict[str, Any]]:
     return result
 
 
+def _schema_is_supported(slot: Mapping[str, Any], schema_version: int) -> bool:
+    """Strict schema match: ``True == 1`` in Python, so bools are never accepted."""
+
+    value = slot.get("schema_version")
+    return not isinstance(value, bool) and value == schema_version
+
+
 def read_module_state(instance: Any, name: str) -> dict[str, Any]:
     """Pure read-only access to a module slot without materializing or mutating live state."""
 
@@ -76,7 +83,7 @@ def read_module_state(instance: Any, name: str) -> dict[str, Any]:
     slot = modules.get(name)
     if not isinstance(slot, dict):
         return spec.fresh()
-    if slot.get("schema_version") != spec.schema_version:
+    if not _schema_is_supported(slot, spec.schema_version):
         raise ModuleStateError(f"unsupported {name} module schema: {slot.get('schema_version')!r}")
     return deepcopy(slot)
 
@@ -92,7 +99,7 @@ def get_module_state(instance: Any, name: str) -> dict[str, Any]:
     if not isinstance(slot, dict):
         slot = spec.ensure(slot)
         modules[name] = slot
-    if slot.get("schema_version") != spec.schema_version:
+    if not _schema_is_supported(slot, spec.schema_version):
         raise ModuleStateError(f"unsupported {name} module schema: {slot.get('schema_version')!r}")
     return slot
 
@@ -103,7 +110,7 @@ def set_module_state(instance: Any, name: str, value: Mapping[str, Any]) -> dict
     get_module_state(instance, name)
     spec = module_state_spec(name)
     slot = spec.ensure(dict(value))
-    if slot.get("schema_version") != spec.schema_version:
+    if not _schema_is_supported(slot, spec.schema_version):
         raise ModuleStateError(f"unsupported {name} module schema: {slot.get('schema_version')!r}")
     modules = getattr(instance, MODULES_KEY)
     modules[name] = slot

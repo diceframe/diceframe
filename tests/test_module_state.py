@@ -240,3 +240,17 @@ def test_read_module_state_never_mutates_container_or_live_slot():
     with pytest.raises(ModuleStateError, match="unsupported lorebook_runtime module schema"):
         read_module_state(unknown, "lorebook_runtime")
     assert unknown.modules == before
+
+
+def test_bool_schema_version_is_not_accepted_as_the_integer_version():
+    # ``True == 1`` in Python: a bool must not pass the strict schema check.
+    instance = GameInstance(game_key=("web", "t", "u"))
+    instance.modules["lorebook_runtime"] = {"schema_version": True, "timers": {}}
+    before = deepcopy(instance.modules)
+    with pytest.raises(ModuleStateError, match="unsupported lorebook_runtime module schema"):
+        read_module_state(instance, "lorebook_runtime")
+    with pytest.raises(ModuleStateError, match="unsupported lorebook_runtime module schema"):
+        get_module_state(instance, "lorebook_runtime")
+    with pytest.raises(ModuleStateError, match="unsupported lorebook_runtime module schema"):
+        set_module_state(instance, "lorebook_runtime", lorebook_runtime.fresh())
+    assert instance.modules == before

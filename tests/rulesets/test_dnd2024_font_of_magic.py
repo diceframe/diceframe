@@ -408,7 +408,7 @@ def test_matrix_18_the_temporary_slot_also_pays_outside_combat(
 
     resolved = engine.resolve_intent(instance, {
         "intent_id": "explore-font", "type": "exploration.cast_spell",
-        "expected_version": int(_state(instance)["version"]),
+        "expected_version": int(ruleset_runtime.read_state(instance).get("version", 0) or 0),
         "submitted_by": "gm", "actor_id": "player:gm",
         "spell_ref": "spell:cure_wounds", "slot_level": 2,
         "target_ids": ["player:gm"],

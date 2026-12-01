@@ -150,10 +150,10 @@ class Dnd2024ExplorationEngine:
 
     @staticmethod
     def _state(instance: Any) -> dict[str, Any]:
-        try:
-            raw_state = ruleset_runtime.read_state(instance)
-        except Exception as exc:
-            raise ExplorationIntentError(str(exc)) from exc
+        # ``read_state`` already returns a detached copy.  ModuleStateError is a
+        # runtime-level fail-closed signal and must not be downgraded to an
+        # intent error: callers use intent errors as ordinary business refusals.
+        raw_state = ruleset_runtime.read_state(instance)
         if not isinstance(raw_state, dict):
             raise ExplorationIntentError("ruleset_state must be an object")
         schema_version = raw_state.get("state_schema_version")
@@ -161,7 +161,7 @@ class Dnd2024ExplorationEngine:
             isinstance(schema_version, bool) or schema_version != 1
         ):
             raise ExplorationIntentError("unsupported D&D 2024 exploration state schema")
-        state = deepcopy(raw_state)
+        state = raw_state
         state.setdefault("state_schema_version", 1)
         state.setdefault("version", 0)
         state.setdefault("party", {"companions": {}})
@@ -926,9 +926,13 @@ class Dnd2024ExplorationEngine:
     def apply_batch(self, instance: Any, batch: dict[str, Any]) -> dict[str, Any]:
         ruleset_runtime.require_writable(instance)
         ruleset_runtime.require_binding(instance, self.bundle.manifest.runtime_id)
+        # Writes own the materialization of default keys: use the normalized
+        # projection so an out-of-combat batch persists ``version``, ``party``
+        # and ``combat`` instead of leaving live state incomplete.
+        state = self._state(instance)
         snapshot = {
-            "version": int(ruleset_runtime.state(instance).get("version", 0) or 0),
-            "ruleset_state": deepcopy(ruleset_runtime.state(instance)),
+            "version": int(state.get("version", 0) or 0),
+            "ruleset_state": state,
             "characters": {
                 uid: deepcopy(instance.get_character_sheet(uid).get("ruleset_character", {}))
                 for uid in instance.players

@@ -237,11 +237,14 @@ def test_pure_read_projections_fail_closed_on_unknown_future_schema():
     instance.modules["ruleset_runtime"] = deepcopy(unknown_slot)
     before_unknown_slot = deepcopy(instance.modules)
 
-    with pytest.raises(CampaignIntentError):
+    # An unknown *module slot* schema is a runtime-level fail-closed signal.
+    # It must not be downgraded to a domain intent error, which callers treat
+    # as an ordinary business rejection.
+    with pytest.raises(ModuleStateError):
         campaign_engine.gameplay_view(instance)
-    with pytest.raises(CombatIntentError):
+    with pytest.raises(ModuleStateError):
         combat_engine.gameplay_view(instance)
-    with pytest.raises(ExplorationIntentError):
+    with pytest.raises(ModuleStateError):
         exploration_engine.available_intents(instance, "player:p1")
 
     # Authoritative slot is 100% untouched
