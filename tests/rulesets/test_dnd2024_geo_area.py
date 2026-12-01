@@ -329,6 +329,43 @@ def test_a_grid_zone_without_an_origin_raises_instead_of_covering_nobody(
     assert caught.value.code == "MISSING_AREA_ORIGIN"
 
 
+def test_a_rotated_zone_keeps_its_geometry_once_it_is_stored(sheet) -> None:
+    """锥的方向与线的宽必须随区域一起落盘。
+
+    `apply_area_fields` 把它们写进 `zone.created`，reducer 原先只存
+    shape / size / origin，于是区域一入库就丢了朝向：下一次判定要么抛
+    `MISSING_AREA_DIRECTION`，要么按默认朝向给出另一个答案。这里断言
+    的是"入了库还能算"，不是"事件里带了这个键"。
+    """
+
+    engine, instance, _ = _start(sheet)
+    _inject(engine, instance, [
+        _zone_event(
+            zone_id="cone:1", kind="cone", shape="cone", size_ft=15,
+            projection="grid_2d", origin_point={"x": 5.5, "y": 5.5},
+            direction_deg=90,
+        ),
+        _zone_event(
+            zone_id="line:1", kind="line", shape="line", size_ft=0,
+            length_ft=60, width_ft=5,
+            projection="grid_2d", origin_point={"x": 0.5, "y": 5.5},
+            direction_deg=0,
+        ),
+    ])
+    combat = _combat(instance)
+
+    cone = combat["zones"]["cone:1"]
+    assert cone["direction_deg"] == 90.0
+    assert cone["size_ft"] == 15
+    line = combat["zones"]["line:1"]
+    assert (line["length_ft"], line["width_ft"]) == (60, 5)
+    assert line["direction_deg"] == 0.0
+
+    # 两个区域都能回答"谁在里面"，没有因为缺几何而抛错。
+    assert isinstance(zone_contains(combat, cone, ENEMY), bool)
+    assert isinstance(zone_contains(combat, line, ENEMY), bool)
+
+
 # --- theater projection stays byte for byte -------------------------------
 
 def test_theater_zones_keep_the_one_dimensional_answer() -> None:
@@ -353,18 +390,22 @@ def test_a_cube_uses_half_its_edge_in_the_one_dimensional_projection() -> None:
 
 
 def test_a_cube_originating_from_you_only_extends_forward() -> None:
-    """`thunderwave` 的立方贴在施法者身上，朝一个方向展开；居中立方则四面都有。"""
+    """`thunderwave` 的立方贴在施法者身上，朝一个方向展开；居中立方则四面都有。
+
+    按单位判：源点身后一格的 token 只在居中立方里，贴面立方碰不到它。
+    """
 
     board = spatial.normalize_board(BOARD)
-    centred = spatial.area_covered_cells(
-        board, {"shape": "cube", "size_ft": 15, "origin_point": {"x": 5, "y": 5}},
-    )
-    face = spatial.area_covered_cells(
-        board,
-        {"shape": "cube", "size_ft": 15, "origin_mode": "face",
-         "direction_deg": 0, "origin_point": {"x": 5, "y": 5}},
-    )
+    behind = {"x": 4, "y": 5, "footprint": {"w": 1, "h": 1}}
+    ahead = {"x": 6, "y": 5, "footprint": {"w": 1, "h": 1}}
+    centred = {"shape": "cube", "size_ft": 15, "origin_point": {"x": 5, "y": 5}}
+    face = {
+        "shape": "cube", "size_ft": 15, "origin_mode": "face",
+        "direction_deg": 0, "origin_point": {"x": 5, "y": 5},
+    }
 
-    assert any(x < 5 for x, _ in centred), "居中立方在源点身后也有格"
-    assert all(x >= 5 for x, _ in face), "贴面立方不应当出现在源点身后"
-    assert face, "贴面立方至少覆盖前方格"
+    assert spatial.area_intersects_position(board, centred, behind) is True, \
+        "居中立方在源点身后也有"
+    assert spatial.area_intersects_position(board, face, behind) is False, \
+        "贴面立方不应当出现在源点身后"
+    assert spatial.area_intersects_position(board, face, ahead) is True

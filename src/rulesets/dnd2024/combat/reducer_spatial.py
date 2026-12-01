@@ -164,6 +164,16 @@ def _reduce_zone_created(
         zones[zone_id]["origin_point"] = {
             "x": float(point["x"]), "y": float(point["y"]),
         }
+    # 旋转几何：锥的方向、线的长与宽、贴面立方的原点在哪一面。
+    # 不落盘就等于区域一入库就换了形状——判定下一次会抛
+    # MISSING_AREA_DIRECTION，或者更糟，按默认朝向算出不同答案。
+    for key in ("length_ft", "width_ft"):
+        if event.get(key) is not None:
+            zones[zone_id][key] = int(event[key])
+    if event.get("origin_mode"):
+        zones[zone_id]["origin_mode"] = str(event["origin_mode"])
+    if event.get("direction_deg") is not None:
+        zones[zone_id]["direction_deg"] = float(event["direction_deg"])
 
 
 def _reduce_zone_removed(

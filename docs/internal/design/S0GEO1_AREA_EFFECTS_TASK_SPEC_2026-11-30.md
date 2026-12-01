@@ -470,6 +470,7 @@ A1 / A2 是**真缺陷**（规则算错），A3 / A4 是**通道重复**，A5 �
 | D2 | **`subject: "chosen"` 没有任何法术消费**。4 个法术全是 `subject: "all"`。该分支只被测试覆盖。 | 同上 |
 | D3 | **`on_create` 结算路径零用例**。`settle_area_on_create` 只由 `cast_area_events` 调用；`on_create` 法术只有 `fireball` 与 `faerie_fire`，两者都没有区域结算用例（`faerie_fire` 在测试里出现，但全是 `condition_effects.faerie_fire` 那条攻击加成，不是这个法术）。 | `grep -rn "settle_area_on_create\|cast_area_events" src/ tests/` |
 | D4 | **`test_an_instantaneous_area_settles_once_and_leaves_no_zone` 名不副实**。它用 `sleep` 证明"瞬时区域不落盘"，但 `sleep` 已回退成 `saving_throw`，这条用例现在走旧路径也能过。名字与 docstring 声称的语义已无对应用例。 | `tests/rulesets/test_dnd2024_geo_settlement.py:367-378`；`sleep` 目录定义 `mode: saving_throw` |
+| D5 | **旋转几何在"存"和"读"两头都断了**。`apply_area_fields` 把 `length_ft` / `width_ft` / `origin_mode` / `direction_deg` 写进 `zone.created`，但 reducer 的落盘白名单里没有这四个（存的时候丢了）；`obscurement.zone_contains` 取成员时只重建 `{shape, size_ft, origin_point}` 三个键（读的时候也丢了）。两处都修好之前，任何锥/线/贴面立方的区域一入库就换形状——现状是抛 `MISSING_AREA_DIRECTION`，属于 fail closed，但只要默认朝向被补上就会变成静默算错。 | `reducer.py:1027-1065`、`obscurement.py:148-153`、`area_settlement.py:302-313` |
 
 D4 是最危险的一条：它不是"少了个测试"，是**一个看起来在守护 area 语义的测试，实际守护的是旧语义**。绿色因此是假的。
 
@@ -501,6 +502,7 @@ D4 是最危险的一条：它不是"少了个测试"，是**一个看起来在�
 | A4 超魔 | `_validate_metamagic` 增加区域分支：`empowered_spell` / `heightened_spell` / `careful_spell` 直接拒绝（与既有 `triggered_damage` 同一条理由）；Transmuted 仍允许，因为它改写的是结算会读的那个字段 | `test_an_area_spell_refuses_the_options_settlement_cannot_honour` |
 | C1 重复豁免 | `condition.applied` 补 `save_repeat = {ability, dc}`；`AREA_EFFECT_KEYS` 加入 `save_repeat` 并在装载期校验能力名 | `test_a_settlement_condition_carries_its_repeat_save_snapshot` |
 | D4 假绿用例 | `test_an_instantaneous_area_settles_once_and_leaves_no_zone` 改用 `fireball`（唯一的"瞬时 + 伤害"结算），名字与语义重新对应 | 同上文件 |
+| D5 旋转几何断链 | 新 `spatial.AREA_GEOMETRY_KEYS` + `spatial.area_geometry(zone)` 作为"区域有哪些形状字段"的唯一答案；reducer 落盘这四个字段，`obscurement.zone_contains` 用它重建面积映射 | `test_a_rotated_zone_keeps_its_geometry_once_it_is_stored`（入库后锥仍有方向、线仍有长宽，且能算出成员） |
 | C1 收尾 | 目录里还没有区域法术用 `save_repeat`，它是 `sleep` 的前置件；不装作已有消费方 | —— |
 
 **仍未做**：A3（结算伤害的骰式与强化链，需要先把 `spell_formula_node` / `_damage_roll` 抽成结算能调的公共入口，否则 `spell_resolution` 会顶破棘轮）、B1/B2（`sleep` 的二次失败 → Unconscious，缺可结算的 `unconscious` 与失败累计）、E1（rebase 推送）。

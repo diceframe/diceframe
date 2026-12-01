@@ -732,6 +732,24 @@ def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
     return {"x": x, "y": y}
 
 
+#: Fields that describe an area's shape.  A zone keeps them flat (that is what
+#: `zone.created` carries and what the reducer stores); the geometry reads them
+#: off one mapping.  Keeping the list here means "which fields make an area an
+#: area" has a single answer -- a field missing from it is a zone that silently
+#: changes shape between the event that created it and the query that reads it.
+AREA_GEOMETRY_KEYS = (
+    "shape", "size_ft", "length_ft", "width_ft", "origin_mode", "direction_deg",
+)
+
+
+def area_geometry(zone: Mapping[str, Any]) -> dict[str, Any]:
+    """The shape fields of a stored zone, as the mapping geometry expects."""
+
+    return {
+        key: zone[key] for key in AREA_GEOMETRY_KEYS if zone.get(key) is not None
+    }
+
+
 def area_intersects_position(
     board: Mapping[str, Any], area: Mapping[str, Any],
     position: Mapping[str, Any],
@@ -976,6 +994,7 @@ def _polygon_rect_area(
     """
 
     polygon = _counter_clockwise(points)
+
     rect = _counter_clockwise([
         (x0, y0), (x1, y0), (x1, y1), (x0, y1),
     ])
