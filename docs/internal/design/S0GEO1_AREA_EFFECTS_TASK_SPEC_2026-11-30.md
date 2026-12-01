@@ -545,3 +545,62 @@ D4 是最危险的一条：它不是"少了个测试"，是**一个看起来在�
 
 B 是 C 的严格子集，做 B 不做废功。选哪个是"要不要现在付 A3 的账"的范围决定，交维护者定。
 在定之前**没有**去改 main 刚加的守卫用例来放自己一马——那是把 fail-closed 换成 fail-open。
+
+### 8.12 选 B：把区域登记进 v2 词汇（2026-12-01，维护者定）
+
+B 的实质是"承认区域是一类载荷，但不在这一片里改写结算的读法"。落地成五项：
+
+| 改动 | 位置 |
+|---|---|
+| `shape` / `size_ft` / `settlements` 进 `SPELL_PAYLOAD_FIELDS`（因此进 `SPELL_EFFECT_KEYS`） | `effect_items.py` |
+| `AREA_ORDER = (*spatial.AREA_GEOMETRY_KEYS, "settlements")`，`PAYLOAD_FIELDS["area"] = AREA_FIELDS` | 同上 |
+| `normalize_spell_effect` 在 `mode == "area"` 时产出一个 `{"area": {...}}` 项（`_stamp` 照旧附 `lifetime`/`upkeep`），`settlements` 原样保留 | 同上 |
+| `_check_payload("area")` 只查"有 shape、`settlements` 非空列表"；触发词 / 豁免属性 / 效果白名单仍只由 `catalog._validate_area_effect` 在装载期校验 | 同上 |
+| `_validate_area_effect` 新增顶格未知键拒绝，用的是**同一份** `SPELL_EFFECT_KEYS` | `catalog.py` |
+
+最后一项是登记之后才看出来的不对称：**区域法术在施放路径上不经过 `normalize_spell_effect`**
+（`spell_resolution` 的 area 分支在归一之前就 `return`），而"未登记的键一律拒绝"这条纪律
+原本只由归一执行。不补的话，一个拼错的顶格键（`settlementz`）装载期通过、结算时被无视——
+正是 #905 的形态。归一那条纪律对其它模式仍是施放期才执行（不在本片范围内扩大成全量装载期
+校验：那会改变所有法术的装载行为，属于另一个决定）。
+
+**与 §8.11 的两处偏差，都是核对后改的**：
+
+1. **不是新开 `area` casting 分区**。`shape` / `size_ft` / `settlements` 不是"什么时候能用、对谁"
+   （`procedure` / `targeting`），而是"造成什么"。放 casting 还有第二个后果：
+   `test_no_spell_ends_up_without_an_effect` 会继续红——区域法术的 `items` 依旧是空列表。
+2. **没有把区域塞进 `zone` 载荷**。`ZONE_FIELDS` 的校验要求 `obscurement` 或 `radius_ft`，
+   区域法术两者都没有；凑进去就得放宽那条校验，而 `zone` 的既有消费者（遮蔽判定）从此
+   要自己分辨"这是雾还是火球"。两个意思一个载荷 = 下一次读错的地方。
+
+**键序**：`AREA_ORDER` 是有序元组，`AREA_FIELDS` 由它派生。用 `frozenset` 直接构造字典会让
+载荷键序随 `PYTHONHASHSEED` 变，而这个仓库把键序当契约（`test_dnd2024_effect_event_key_order.py`
+就是为此存在的）。
+
+**B 买到什么**：装运数据不再违规（4 条红转绿）；每条区域法术在 v2 里有一个可校验的效应形状；
+几何子键拼错（`size_ftt`）在装载期即失败，而不是被读的一方忽略。
+**B 没买到什么**：`settlements[].effect` 仍是自己的一套词（`duration` / `push_ft`），结算仍读目录
+原文，所以**升环、强化链、超魔一件都没接上**（A3 还在）。`area` 载荷目前没有任何运行时消费者
+——这是 B 的定义，不是遗漏；`spell_resolution` 的 area 分支在归一之前就 return 了，登记不改变
+任何一条运行时路径。
+
+新增用例（`tests/rulesets/test_dnd2024_effect_items.py`）：
+
+- `test_an_area_spell_normalises_into_one_area_item`：`fireball` 的载荷逐字相等——证明归一没有
+  改写 `settlements`；
+- `test_an_area_spells_settlement_condition_is_not_a_condition_item`：`grease` 的 `prone` 留在
+  结算里，没有被提成顶格的 `condition` 项（提上去会让区域里的目标在进入前先被打上倒地）；
+- `test_an_area_item_rejects_geometry_it_does_not_know`：拼错的几何键 / 缺 shape / 空 settlements 三拒。
+
+`tests/rulesets/test_dnd2024_geo_settlement.py` 另加 `test_an_area_key_the_vocabulary_does_not_know_is_refused`：
+在 `_validate_area_effect` 上直接喂一条带 `settlementz` 的声明，断言装载期就拒。
+
+`test_the_v2_field_set_is_the_two_layers_and_nothing_else` 里加了 `area`——那条守卫的用意就是
+逼人在这里显式声明新载荷，改它属于按规矩办事，不是放水。
+
+**顺带核对到的文档陈化（不是本片造成，未改）**：`S0SP_EFFECT_ALIGNMENT_CONTRACT_2026-11-28.md:178-179`
+写 `SPELL_CASTING_FIELDS` 20 个键、`SPELL_EFFECT_KEYS` 41 个键；登记前实测是 casting 10、总计 42，
+登记后总计 45。两份内部设计文档记的是各自切片的当时状态，本片不在其中改数字；代码与测试注释里
+的"N 个键"已删掉（数字必然陈化，守卫比的是集合）。
+
+验证：`tests/rulesets/test_dnd2024_effect_items.py` 46 passed；ruff 干净；mypy 153 文件干净。
