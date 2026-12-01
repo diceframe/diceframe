@@ -8,17 +8,21 @@ can later validate and export a selected revision.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
+import os
 import re
 import secrets
 import threading
-import io
+import time
+import weakref
 import zipfile
 from collections import OrderedDict
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from src.creator.manuscript import (
     CompileResult, adventure_structure, compile_project, is_manuscript_path, manuscript_paths,
@@ -38,6 +42,17 @@ PROJECT_RANGE_CHARS = 2800
 _PROJECT_PAGE_JSON_CHARS = 3500
 _SECRET_NAME_RE = re.compile(r"(^|/)(?:\.env(?:\.|$)|id_rsa|id_ed25519|secrets?\.json|credentials?\.json)$", re.I)
 _MANUSCRIPT_ONLY = "稿件工具只能写入 manuscript/ 下的 .md 文件"
+# One corrupt-store message per context: a write path may say it refuses to
+# keep writing, while a read-only listing must not imply it attempted a write.
+_CORRUPT_STORE = "Creator 工程存储损坏，已拒绝继续写入"
+_CORRUPT_STORE_READ_ONLY = "Creator 工程存储损坏，无法读取"
+_PROJECT_NAME_INVALID = "Creator 工程名称不能为空且不能超过 160 个字符"
+_REVISION_INVALID = "expected_revision 必须是非负整数"
+# Windows antivirus/indexers can hold a freshly written temp file briefly; a
+# few short retries absorb that transient PermissionError without hiding a
+# genuinely persistent failure.
+_REPLACE_ATTEMPTS = 4
+_REPLACE_RETRY_DELAY_SECONDS = 0.015
 
 
 def _now() -> str:
@@ -110,6 +125,18 @@ def _file_hash(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _replace_with_retry(source: Path, target: Path) -> None:
+    """``os.replace`` with a tiny backoff for transient Windows share locks."""
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt + 1 >= _REPLACE_ATTEMPTS:
+                raise
+            time.sleep(_REPLACE_RETRY_DELAY_SECONDS)
+
+
 def _apply_edits(text: str, edits: Any) -> str:
     """Apply non-overlapping code-point range edits to one file."""
     if not isinstance(edits, list) or not 1 <= len(edits) <= 32:
@@ -176,30 +203,185 @@ def _trim_history(project: dict[str, Any]) -> None:
     project["history_floor"] = floor
 
 
+class _LockBox:
+    """Weak-referenceable wrapper around an RLock for per-project locking."""
+
+    __slots__ = ("lock", "__weakref__")
+
+    def __init__(self) -> None:
+        self.lock = threading.RLock()
+
+
+_STORE_LOCKS_GUARD = threading.Lock()
+_STORE_LOCKS: "weakref.WeakValueDictionary[tuple[str, str], _LockBox]" = weakref.WeakValueDictionary()
+
+
+@contextmanager
+def _acquire_scoped_lock(store_key: str, scope: str) -> Iterator[None]:
+    key = (store_key, scope)
+    with _STORE_LOCKS_GUARD:
+        box = _STORE_LOCKS.get(key)
+        if box is None:
+            box = _LockBox()
+            _STORE_LOCKS[key] = box
+    with box.lock:
+        yield
+
+
 class CreatorProjectStore:
     def __init__(self, path: Path, *, package_checker: Any = None) -> None:
         self.path = Path(path)
+        self._projects_dir = self.path.parent / f"{self.path.stem}.projects"
+        self._store_key = str(self._projects_dir.resolve())
+        self._summary_cache: dict[str, tuple[tuple[int, int, int], dict[str, Any]]] = {}
+        self._summary_cache_lock = threading.Lock()
         # P1-03：可选的"安装前深度校验"回调——输入构建好的 .dfplugin 字节，
         # 返回阻断安装的错误列表（空列表 = 可安装）。由组合根注入与
         # PluginHost 安装完全同源的校验器，Creator 不复制简化校验。
         self._package_checker = package_checker
 
-    def _load(self) -> dict[str, Any]:
-        if not self.path.exists():
-            return {"schema_version": 1, "projects": {}}
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            raise ValueError("Creator 工程存储损坏，已拒绝继续写入") from exc
-        if not isinstance(raw, dict) or raw.get("schema_version") != 1 or not isinstance(raw.get("projects"), dict):
-            raise ValueError("不支持的 Creator 工程存储版本")
-        return raw
+    @contextmanager
+    def _store_lock(self) -> Iterator[None]:
+        with _acquire_scoped_lock(self._store_key, "__store__"):
+            yield
 
-    def _save(self, state: dict[str, Any]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix(self.path.suffix + ".tmp")
-        temp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        temp.replace(self.path)
+    @contextmanager
+    def _project_lock(self, project_id: str) -> Iterator[None]:
+        with _acquire_scoped_lock(self._store_key, project_id):
+            yield
+
+    def _project_file(self, project_id: str) -> Path:
+        return self._projects_dir / f"{project_id}.json"
+
+    def _write_project_atomic(self, project_id: str, project: dict[str, Any]) -> None:
+        self._projects_dir.mkdir(parents=True, exist_ok=True)
+        target = self._project_file(project_id)
+        payload = {
+            "schema_version": 1,
+            "project_id": project_id,
+            "project": project,
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+        temp = self._projects_dir / (
+            f".{project_id}.{os.getpid()}.{threading.get_ident()}.{secrets.token_hex(4)}.tmp"
+        )
+        try:
+            temp.write_text(encoded, encoding="utf-8")
+            _replace_with_retry(temp, target)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+        self._cache_summary_from_project(project_id, project, target)
+
+    def _cache_summary_from_project(
+        self, project_id: str, project: dict[str, Any], target: Path
+    ) -> None:
+        try:
+            st = target.stat()
+        except OSError:
+            return
+        summary = self._build_summary(project_id, project)
+        with self._summary_cache_lock:
+            self._summary_cache[project_id] = ((st.st_ino, st.st_mtime_ns, st.st_size), summary)
+
+    @staticmethod
+    def _build_summary(project_id: str, project: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "owner_id": str(project.get("owner_id") or ""),
+            "id": project_id,
+            "name": project.get("name", ""),
+            "revision": int(project.get("revision", 0)),
+            "source": deepcopy(project.get("source") or {}),
+            "updated_at": project.get("updated_at", ""),
+            "file_count": len(project.get("files") or {}),
+        }
+
+    def _ensure_migrated(self) -> None:
+        """Idempotently migrate a legacy monolithic projects JSON into per-project files.
+
+        Fail-closed on corrupt or unsupported legacy files. Existing per-project
+        files are never overwritten, and the legacy file is preserved as a
+        ``.legacy.bak`` backup only after all projects are atomically written.
+        """
+        if not self.path.exists():
+            return
+        with self._store_lock():
+            if not self.path.exists():
+                return
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ValueError(_CORRUPT_STORE) from exc
+            if (
+                not isinstance(raw, dict)
+                or type(raw.get("schema_version")) is not int
+                or raw.get("schema_version") != 1
+                or not isinstance(raw.get("projects"), dict)
+            ):
+                raise ValueError("不支持的 Creator 工程存储版本")
+            validated: list[tuple[str, dict[str, Any]]] = []
+            for raw_id, project in raw["projects"].items():
+                pid = self._project_id(raw_id)
+                if not isinstance(project, dict):
+                    raise ValueError(_CORRUPT_STORE)
+                validated.append((pid, project))
+            self._projects_dir.mkdir(parents=True, exist_ok=True)
+            for pid, project in validated:
+                target = self._project_file(pid)
+                if not target.exists():
+                    self._write_project_atomic(pid, project)
+            backup = self.path.with_name(self.path.name + ".legacy.bak")
+            if backup.exists():
+                backup = self.path.with_name(
+                    f"{self.path.name}.legacy.{secrets.token_hex(4)}.bak"
+                )
+            _replace_with_retry(self.path, backup)
+
+    def _read_project_file(
+        self, project_id: str, *, read_only: bool = False
+    ) -> dict[str, Any] | None:
+        target = self._project_file(project_id)
+        if not target.exists():
+            return None
+        corrupt_message = _CORRUPT_STORE_READ_ONLY if read_only else _CORRUPT_STORE
+        try:
+            raw = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(corrupt_message) from exc
+        if (
+            not isinstance(raw, dict)
+            or type(raw.get("schema_version")) is not int
+            or raw.get("schema_version") != 1
+            or not isinstance(raw.get("project"), dict)
+        ):
+            raise ValueError("不支持的 Creator 工程存储版本")
+        if raw.get("project_id") not in (None, project_id):
+            raise ValueError(corrupt_message)
+        return raw["project"]
+
+    def _load_owned_project(self, owner_id: str, project_id: str) -> tuple[str, dict[str, Any]]:
+        owner = self._owner(owner_id)
+        normalized_id = self._project_id(project_id)
+        project = self._read_project_file(normalized_id)
+        if not isinstance(project, dict) or project.get("owner_id") != owner:
+            raise KeyError("Creator 工程不存在")
+        return normalized_id, project
+
+    def _iter_project_ids(self) -> list[str]:
+        if not self._projects_dir.exists():
+            return []
+        ids: list[str] = []
+        with os.scandir(self._projects_dir) as entries:
+            for entry in entries:
+                name = entry.name
+                if not name.startswith("project-") or not name.endswith(".json"):
+                    continue
+                if not entry.is_file():
+                    continue
+                pid = name[:-5]
+                if _PROJECT_ID_RE.fullmatch(pid):
+                    ids.append(pid)
+        return ids
 
     @staticmethod
     def _owner(owner_id: str) -> str:
@@ -247,40 +429,81 @@ class CreatorProjectStore:
             raise ValueError("工程文件数量超过 2048")
         return normalized
 
-    def _owned(self, state: dict[str, Any], owner_id: str, project_id: str) -> dict[str, Any]:
-        owner = self._owner(owner_id)
-        project = state["projects"].get(self._project_id(project_id))
-        if not isinstance(project, dict) or project.get("owner_id") != owner:
-            raise KeyError("Creator 工程不存在")
-        return project
+    @classmethod
+    def _project_view(cls, project: dict[str, Any], project_id: str) -> dict[str, Any]:
+        result = deepcopy(project)
+        result.pop("owner_id", None)
+        floor = int(project.get("history_floor") or 0)
+        result.pop("history", None)
+        result.pop("history_floor", None)
+        result["id"] = project_id
+        result["digest"] = cls._source_digest(project, project_id)
+        result["undo"] = {"to_revision": _undo_target(project, floor)}
+        return result
 
     def list(self, owner_id: str) -> dict[str, Any]:
         owner = self._owner(owner_id)
-        state = self._load()
-        rows = [
-            {
-                "id": project_id,
-                "name": row.get("name", ""),
-                "revision": int(row.get("revision", 0)),
-                "source": deepcopy(row.get("source") or {}),
-                "updated_at": row.get("updated_at", ""),
-                "file_count": len(row.get("files") or {}),
-            }
-            for project_id, row in state["projects"].items()
-            if isinstance(row, dict) and row.get("owner_id") == owner
-        ]
+        self._ensure_migrated()
+        if not self._projects_dir.exists():
+            return {"ok": True, "projects": []}
+        rows: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        with os.scandir(self._projects_dir) as entries:
+            for entry in entries:
+                name = entry.name
+                if not name.startswith("project-") or not name.endswith(".json"):
+                    continue
+                if not entry.is_file():
+                    continue
+                pid = name[:-5]
+                if not _PROJECT_ID_RE.fullmatch(pid):
+                    continue
+                seen.add(pid)
+                try:
+                    st = entry.stat()
+                except OSError:
+                    continue
+                sig = (st.st_ino, st.st_mtime_ns, st.st_size)
+                with self._summary_cache_lock:
+                    cached = self._summary_cache.get(pid)
+                if cached is not None and cached[0] == sig:
+                    summary = cached[1]
+                else:
+                    with self._project_lock(pid):
+                        target = self._project_file(pid)
+                        try:
+                            locked_st = target.stat()
+                        except OSError:
+                            continue
+                        locked_sig = (locked_st.st_ino, locked_st.st_mtime_ns, locked_st.st_size)
+                        # list() is read-only: a corrupt file must report a read
+                        # failure, not imply that a write was attempted.
+                        project = self._read_project_file(pid, read_only=True)
+                        if project is None:
+                            continue
+                        summary = self._build_summary(pid, project)
+                        with self._summary_cache_lock:
+                            self._summary_cache[pid] = (locked_sig, summary)
+                if summary["owner_id"] == owner:
+                    rows.append({
+                        "id": summary["id"],
+                        "name": summary["name"],
+                        "revision": summary["revision"],
+                        "source": deepcopy(summary["source"]),
+                        "updated_at": summary["updated_at"],
+                        "file_count": summary["file_count"],
+                    })
+        with self._summary_cache_lock:
+            stale_ids = [pid for pid in self._summary_cache if pid not in seen]
+            for pid in stale_ids:
+                self._summary_cache.pop(pid, None)
         return {"ok": True, "projects": sorted(rows, key=lambda item: item["id"])}
 
     def create(self, owner_id: str, name: str, *, source: dict[str, str] | None = None) -> dict[str, Any]:
         owner = self._owner(owner_id)
         title = str(name or "").strip()
         if not title or len(title) > 160:
-            raise ValueError("Creator 工程名称不能为空且不能超过 160 个字符")
-        state = self._load()
-        if len(state["projects"]) >= _MAX_PROJECTS:
-            raise ValueError("Creator 工程数量已达上限")
-        project_id = "project-" + secrets.token_urlsafe(12).replace("-", "_").replace("=", "")[:16]
-        now = _now()
+            raise ValueError(_PROJECT_NAME_INVALID)
         normalized_source = {}
         if source is not None:
             if not isinstance(source, dict):
@@ -289,32 +512,35 @@ class CreatorProjectStore:
                 "kind": str(source.get("kind") or "").strip()[:64],
                 "id": str(source.get("id") or "").strip()[:200],
             }
-        state["projects"][project_id] = {
-            "owner_id": owner,
-            "name": title,
-            "revision": 0,
-            "files": {},
-            "source": normalized_source,
-            "checkpoints": [],
-            "build_receipts": [],
-            "created_at": now,
-            "updated_at": now,
-        }
-        self._save(state)
-        return {"ok": True, "project": self.read(owner, project_id)["project"]}
+        self._ensure_migrated()
+        with self._store_lock():
+            existing_ids = self._iter_project_ids()
+            if len(existing_ids) >= _MAX_PROJECTS:
+                raise ValueError("Creator 工程数量已达上限")
+            project_id = "project-" + secrets.token_urlsafe(12).replace("-", "_").replace("=", "")[:16]
+            while self._project_file(project_id).exists():
+                project_id = "project-" + secrets.token_urlsafe(12).replace("-", "_").replace("=", "")[:16]
+            now = _now()
+            project = {
+                "owner_id": owner,
+                "name": title,
+                "revision": 0,
+                "files": {},
+                "source": normalized_source,
+                "checkpoints": [],
+                "build_receipts": [],
+                "created_at": now,
+                "updated_at": now,
+            }
+            self._write_project_atomic(project_id, project)
+        return {"ok": True, "project": self._project_view(project, project_id)}
 
     def read(self, owner_id: str, project_id: str) -> dict[str, Any]:
-        state = self._load()
-        project = self._owned(state, owner_id, project_id)
-        result = deepcopy(project)
-        result.pop("owner_id", None)
-        floor = int(project.get("history_floor") or 0)
-        result.pop("history", None)
-        result.pop("history_floor", None)
-        result["id"] = self._project_id(project_id)
-        result["digest"] = self._source_digest(project, result["id"])
-        result["undo"] = {"to_revision": _undo_target(project, floor)}
-        return {"ok": True, "project": result}
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
+        return {"ok": True, "project": self._project_view(project, normalized_id)}
 
     @staticmethod
     def _source_digest(project: dict, project_id: str) -> str:
@@ -327,7 +553,7 @@ class CreatorProjectStore:
     @staticmethod
     def _require_revision(project: dict, expected_revision: int) -> int:
         if type(expected_revision) is not int or expected_revision < 0:
-            raise ValueError("expected_revision 必须是非负整数")
+            raise ValueError(_REVISION_INVALID)
         revision = int(project.get("revision", 0))
         if revision != expected_revision:
             raise ValueError("工程版本已变化，请重新读取后再修改")
@@ -337,7 +563,10 @@ class CreatorProjectStore:
                 expected_revision: int | None = None,
                 allow_path: Callable[[str], bool] | None = None) -> dict[str, Any]:
         """Return a paginated, source-free index of the current owned revision."""
-        project = self._owned(self._load(), owner_id, project_id)
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
         if type(offset) is not int or offset < 0 or (offset and expected_revision is None):
             raise ValueError("工程文件目录翻页需要有效的 offset 和 expected_revision")
         revision = (self._require_revision(project, expected_revision) if expected_revision is not None
@@ -357,8 +586,8 @@ class CreatorProjectStore:
                 break
             entries.append(entry)
         end = offset + len(entries)
-        return {"ok": True, "project": {"id": self._project_id(project_id), "name": project.get("name", ""),
-                "revision": revision, "digest": self._source_digest(project, project_id),
+        return {"ok": True, "project": {"id": normalized_id, "name": project.get("name", ""),
+                "revision": revision, "digest": self._source_digest(project, normalized_id),
                 "file_count": len(paths), "redacted_file_count": len(files) - len(paths), "files": entries,
                 "offset": offset, "has_more": end < len(paths), "next_offset": end if end < len(paths) else None}}
 
@@ -367,7 +596,10 @@ class CreatorProjectStore:
                   allow_path: Callable[[str], bool] | None = None,
                   allow_text: Callable[[str], bool] | None = None) -> dict[str, Any]:
         """Read exact Unicode code-point offsets from an owned, live revision."""
-        project = self._owned(self._load(), owner_id, project_id)
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
         revision = self._require_revision(project, expected_revision)
         path = self._file_path(path)
         if type(max_chars) is not int or not 1 <= max_chars <= PROJECT_RANGE_CHARS:
@@ -391,7 +623,7 @@ class CreatorProjectStore:
         if allow_text is not None and not allow_text(content):
             raise PermissionError("工程片段可能含敏感内容，不能通过 Agent 读取；请使用工程编辑器")
         end = offset + len(content)
-        return {"ok": True, "project_id": self._project_id(project_id), "revision": revision, "path": path,
+        return {"ok": True, "project_id": normalized_id, "revision": revision, "path": path,
                 "file_hash": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(),
                 "offset": offset, "end_offset": end, "total_chars": len(text), "has_more": end < len(text),
                 "next_offset": end if end < len(text) else None, "content": content}
@@ -406,21 +638,24 @@ class CreatorProjectStore:
         Existing files are refused: rewriting them must go through
         :meth:`patch_file` so the author's current text is never replaced blind.
         """
-        project = self._owned(self._load(), owner_id, project_id)
-        self._require_revision(project, expected_revision)
-        path = self._file_path(path)
-        if manuscript_only and not is_manuscript_path(path):
-            raise PermissionError(_MANUSCRIPT_ONLY)
-        if path in (project.get("files") or {}):
-            raise ValueError("Creator 工程文件已存在，请用区间补丁修改")
-        if allow_path is not None and not allow_path(path):
-            raise PermissionError("无法通过 Agent 写入该工程路径")
-        if not isinstance(content, str):
-            raise ValueError("文件内容必须是字符串")
-        if allow_text is not None and not allow_text(content):
-            raise PermissionError("文件内容可能含敏感信息，不能通过 Agent 写入")
-        updated = self.update(owner_id, project_id, expected_revision=expected_revision,
-                              files={path: content})
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
+            self._require_revision(project, expected_revision)
+            path = self._file_path(path)
+            if manuscript_only and not is_manuscript_path(path):
+                raise PermissionError(_MANUSCRIPT_ONLY)
+            if path in (project.get("files") or {}):
+                raise ValueError("Creator 工程文件已存在，请用区间补丁修改")
+            if allow_path is not None and not allow_path(path):
+                raise PermissionError("无法通过 Agent 写入该工程路径")
+            if not isinstance(content, str):
+                raise ValueError("文件内容必须是字符串")
+            if allow_text is not None and not allow_text(content):
+                raise PermissionError("文件内容可能含敏感信息，不能通过 Agent 写入")
+            updated = self.update(owner_id, normalized_id, expected_revision=expected_revision,
+                                  files={path: content})
         return {**updated, "path": path, "file_hash": _file_hash(content),
                 "total_chars": len(content)}
 
@@ -434,69 +669,77 @@ class CreatorProjectStore:
         ``file_hash`` must match the current content, so a stale or partially
         read source never lands. The whole project write stays one revision.
         """
-        project = self._owned(self._load(), owner_id, project_id)
-        self._require_revision(project, expected_revision)
-        path = self._file_path(path)
-        if manuscript_only and not is_manuscript_path(path):
-            raise PermissionError(_MANUSCRIPT_ONLY)
-        if allow_path is not None and not allow_path(path):
-            raise PermissionError("无法通过 Agent 写入该工程路径")
-        files = project.get("files") or {}
-        if path not in files:
-            raise KeyError("Creator 工程文件不存在")
-        text = files[path]
-        if allow_text is not None and not allow_text(text):
-            raise PermissionError("工程文件可能含敏感内容，不能通过 Agent 修改；请使用工程编辑器")
-        if file_hash != _file_hash(text):
-            raise ValueError("工程文件内容已变化，请重新读取目标区间后再修改")
-        updated_text = _apply_edits(text, edits)
-        if allow_text is not None and not allow_text(updated_text):
-            raise PermissionError("修改结果可能含敏感信息，已拒绝写入")
-        updated = self.update(owner_id, project_id, expected_revision=expected_revision,
-                              files={path: updated_text})
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
+            self._require_revision(project, expected_revision)
+            path = self._file_path(path)
+            if manuscript_only and not is_manuscript_path(path):
+                raise PermissionError(_MANUSCRIPT_ONLY)
+            if allow_path is not None and not allow_path(path):
+                raise PermissionError("无法通过 Agent 写入该工程路径")
+            files = project.get("files") or {}
+            if path not in files:
+                raise KeyError("Creator 工程文件不存在")
+            text = files[path]
+            if allow_text is not None and not allow_text(text):
+                raise PermissionError("工程文件可能含敏感内容，不能通过 Agent 修改；请使用工程编辑器")
+            if file_hash != _file_hash(text):
+                raise ValueError("工程文件内容已变化，请重新读取目标区间后再修改")
+            updated_text = _apply_edits(text, edits)
+            if allow_text is not None and not allow_text(updated_text):
+                raise PermissionError("修改结果可能含敏感信息，已拒绝写入")
+            updated = self.update(owner_id, normalized_id, expected_revision=expected_revision,
+                                  files={path: updated_text})
         return {**updated, "path": path, "file_hash": _file_hash(updated_text),
                 "total_chars": len(updated_text)}
 
     def mark_checkpoint(self, owner_id: str, project_id: str, *, revision: int,
                         label: str = "task") -> dict[str, Any]:
         """Record where a run started so a whole writing task can be undone."""
-        state = self._load()
-        project = self._owned(state, owner_id, project_id)
-        current = int(project.get("revision") or 0)
-        if type(revision) is not int or not 0 <= revision <= current:
-            return {"ok": True, "checkpointed": False, "revision": current}
-        checkpoints = project.setdefault("checkpoints", [])
-        last = checkpoints[-1] if checkpoints else None
-        if not (isinstance(last, dict) and last.get("revision") == revision
-                and last.get("label") == label):
-            checkpoints.append({"revision": revision, "updated_at": _now(), "label": label})
-            project["checkpoints"] = checkpoints[-32:]
-            self._save(state)
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
+            current = int(project.get("revision") or 0)
+            if type(revision) is not int or not 0 <= revision <= current:
+                return {"ok": True, "checkpointed": False, "revision": current}
+            checkpoints = project.setdefault("checkpoints", [])
+            last = checkpoints[-1] if checkpoints else None
+            if not (isinstance(last, dict) and last.get("revision") == revision
+                    and last.get("label") == label):
+                checkpoints.append({"revision": revision, "updated_at": _now(), "label": label})
+                project["checkpoints"] = checkpoints[-32:]
+                self._write_project_atomic(normalized_id, project)
         return {"ok": True, "checkpointed": True, "revision": revision}
 
     def undo(self, owner_id: str, project_id: str, *, expected_revision: int,
              to_revision: int | None = None) -> dict[str, Any]:
         """Revert every change made after ``to_revision`` (default: last run)."""
-        project = self._owned(self._load(), owner_id, project_id)
-        current = self._require_revision(project, expected_revision)
-        floor = int(project.get("history_floor") or 0)
-        target = _undo_target(project, floor) if to_revision is None else to_revision
-        if type(target) is not int or not 0 <= target < current:
-            raise ValueError("没有可撤销的改动")
-        if target < floor:
-            raise ValueError("撤销历史已超出保留范围")
-        restore: dict[str, str | None] = {}
-        for entry in project.get("history") or []:
-            if int(entry.get("revision") or 0) > target:
-                path = str(entry.get("path") or "")
-                if path and path not in restore:
-                    restore[path] = entry.get("before")
-        if not restore:
-            raise ValueError("没有可撤销的改动")
-        files = {path: value for path, value in restore.items() if isinstance(value, str)}
-        remove = [path for path, value in restore.items() if value is None]
-        updated = self.update(owner_id, project_id, expected_revision=current,
-                              files=files or None, remove=remove or None)
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
+            current = self._require_revision(project, expected_revision)
+            floor = int(project.get("history_floor") or 0)
+            target = _undo_target(project, floor) if to_revision is None else to_revision
+            if type(target) is not int or not 0 <= target < current:
+                raise ValueError("没有可撤销的改动")
+            if target < floor:
+                raise ValueError("撤销历史已超出保留范围")
+            restore: dict[str, str | None] = {}
+            for entry in project.get("history") or []:
+                if int(entry.get("revision") or 0) > target:
+                    path = str(entry.get("path") or "")
+                    if path and path not in restore:
+                        restore[path] = entry.get("before")
+            if not restore:
+                raise ValueError("没有可撤销的改动")
+            files = {path: value for path, value in restore.items() if isinstance(value, str)}
+            remove = [path for path, value in restore.items() if value is None]
+            updated = self.update(owner_id, normalized_id, expected_revision=current,
+                                  files=files or None, remove=remove or None)
         return {**updated, "undone_to": target}
 
     def update(
@@ -510,58 +753,62 @@ class CreatorProjectStore:
         name: str | None = None,
     ) -> dict[str, Any]:
         if type(expected_revision) is not int or expected_revision < 0:
-            raise ValueError("expected_revision 必须是非负整数")
-        state = self._load()
-        project = self._owned(state, owner_id, project_id)
-        current_revision = self._require_revision(project, expected_revision)
-        current = self._normalize_files(project.get("files") or {})
-        previous = dict(current)
-        if files is not None:
-            current.update(self._normalize_files(files))
-        if remove is not None:
-            if not isinstance(remove, list):
-                raise ValueError("remove 必须是数组")
-            for item in remove:
-                current.pop(self._file_path(item), None)
-        if name is not None:
-            title = str(name).strip()
-            if not title or len(title) > 160:
-                raise ValueError("Creator 工程名称不能为空且不能超过 160 个字符")
-            project["name"] = title
-        # 合并后的最终集合必须整体重新校验：多次合法的小批次写入
-        # 不能绕过总文件数 / 总大小上限（P2-01）。校验失败时在写入前抛出，
-        # 项目内容与 revision 完全不变。
-        current = self._normalize_files(current)
-        project["files"] = current
-        changed_paths = {self._file_path(path) for path in (files or {})}
-        if remove is not None:
-            changed_paths.update(self._file_path(item) for item in remove)
-        history = project.setdefault("history", [])
-        for path in sorted(changed_paths):
-            history.append({"revision": current_revision + 1, "path": path,
-                            "before": previous.get(path)})
-        _trim_history(project)
-        project["revision"] = current_revision + 1
-        project["updated_at"] = _now()
-        checkpoints = project.setdefault("checkpoints", [])
-        checkpoints.append({
-            "revision": project["revision"],
-            "updated_at": project["updated_at"],
-        })
-        project["checkpoints"] = checkpoints[-32:]
-        self._save(state)
-        # 显式改动清单：agent 的工具观察与前端 files-changed 事件都靠它，
-        # 不必从整包 project.files 反推（观察体积大且会被压缩，前端曾因
-        # 读不到文件清单而永不刷新总览）。
-        changed = sorted({*(files or {}), *(remove or [])})
-        return self.read(owner_id, project_id) | {"changed": changed}
+            raise ValueError(_REVISION_INVALID)
+        self._ensure_migrated()
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, project = self._load_owned_project(owner_id, normalized_id)
+            current_revision = self._require_revision(project, expected_revision)
+            current = self._normalize_files(project.get("files") or {})
+            previous = dict(current)
+            if files is not None:
+                current.update(self._normalize_files(files))
+            if remove is not None:
+                if not isinstance(remove, list):
+                    raise ValueError("remove 必须是数组")
+                for item in remove:
+                    current.pop(self._file_path(item), None)
+            if name is not None:
+                title = str(name).strip()
+                if not title or len(title) > 160:
+                    raise ValueError(_PROJECT_NAME_INVALID)
+                project["name"] = title
+            # 合并后的最终集合必须整体重新校验：多次合法的小批次写入
+            # 不能绕过总文件数 / 总大小上限（P2-01）。校验失败时在写入前抛出，
+            # 项目内容与 revision 完全不变。
+            current = self._normalize_files(current)
+            project["files"] = current
+            changed_paths = {self._file_path(path) for path in (files or {})}
+            if remove is not None:
+                changed_paths.update(self._file_path(item) for item in remove)
+            history = project.setdefault("history", [])
+            for path in sorted(changed_paths):
+                history.append({"revision": current_revision + 1, "path": path,
+                                "before": previous.get(path)})
+            _trim_history(project)
+            project["revision"] = current_revision + 1
+            project["updated_at"] = _now()
+            checkpoints = project.setdefault("checkpoints", [])
+            checkpoints.append({
+                "revision": project["revision"],
+                "updated_at": project["updated_at"],
+            })
+            project["checkpoints"] = checkpoints[-32:]
+            self._write_project_atomic(normalized_id, project)
+            # 显式改动清单：agent 的工具观察与前端 files-changed 事件都靠它，
+            # 不必从整包 project.files 反推（观察体积大且会被压缩，前端曾因
+            # 读不到文件清单而永不刷新总览）。
+            changed = sorted({*(files or {}), *(remove or [])})
+            return {"ok": True, "project": self._project_view(project, normalized_id), "changed": changed}
 
     def delete(self, owner_id: str, project_id: str) -> dict[str, Any]:
-        state = self._load()
-        self._owned(state, owner_id, project_id)
+        self._ensure_migrated()
         normalized_id = self._project_id(project_id)
-        del state["projects"][normalized_id]
-        self._save(state)
+        with self._project_lock(normalized_id):
+            self._load_owned_project(owner_id, normalized_id)
+            self._project_file(normalized_id).unlink(missing_ok=True)
+            with self._summary_cache_lock:
+                self._summary_cache.pop(normalized_id, None)
         return {"ok": True, "project_id": normalized_id, "deleted": True}
 
     @staticmethod
@@ -698,10 +945,11 @@ class CreatorProjectStore:
 
     def build(self, owner_id: str, project_id: str, *, expected_revision: int) -> dict[str, Any]:
         if type(expected_revision) is not int or expected_revision < 0:
-            raise ValueError("expected_revision 必须是非负整数")
+            raise ValueError(_REVISION_INVALID)
         checked = self.validate(owner_id, project_id)
-        if checked["revision"] != expected_revision:
-            raise ValueError("工程版本已变化，请重新读取后再构建")
+        # validate() already read the current revision: reuse the single CAS
+        # helper (strict int check included) instead of duplicating both errors.
+        self._require_revision({"revision": checked["revision"]}, expected_revision)
         if not checked["ok"]:
             return {**checked, "ok": False}
         package_check = checked.get("package_check")
@@ -720,23 +968,25 @@ class CreatorProjectStore:
                     "errors": compile_errors, "package_check": None, "installable": False}
         payload = self._package_payload(plugin_id, files)
         artifact_sha256 = hashlib.sha256(payload).hexdigest()
-        state = self._load()
-        stored = self._owned(state, owner_id, project_id)
-        receipts = stored.setdefault("build_receipts", [])
-        previous = next((item for item in receipts if isinstance(item, dict) and item.get("receipt_id") == receipt_id), None)
-        replayed = previous is not None
-        if previous is None:
-            receipts.append({
-                "receipt_id": receipt_id,
-                "revision": project["revision"],
-                "digest": project["digest"],
-                "artifact_sha256": artifact_sha256,
-                "filename": f"{plugin_id}-{version}.dfplugin",
-            })
-            stored["build_receipts"] = receipts[-32:]
-            self._save(state)
-        elif previous.get("artifact_sha256") != artifact_sha256:
-            raise ValueError("构建回执与确定性产物不一致")
+        normalized_id = self._project_id(project_id)
+        with self._project_lock(normalized_id):
+            _, stored = self._load_owned_project(owner_id, normalized_id)
+            self._require_revision(stored, expected_revision)
+            receipts = stored.setdefault("build_receipts", [])
+            previous = next((item for item in receipts if isinstance(item, dict) and item.get("receipt_id") == receipt_id), None)
+            replayed = previous is not None
+            if previous is None:
+                receipts.append({
+                    "receipt_id": receipt_id,
+                    "revision": project["revision"],
+                    "digest": project["digest"],
+                    "artifact_sha256": artifact_sha256,
+                    "filename": f"{plugin_id}-{version}.dfplugin",
+                })
+                stored["build_receipts"] = receipts[-32:]
+                self._write_project_atomic(normalized_id, stored)
+            elif previous.get("artifact_sha256") != artifact_sha256:
+                raise ValueError("构建回执与确定性产物不一致")
         return {
             "ok": True,
             "project_id": project["id"],
