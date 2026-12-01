@@ -417,7 +417,7 @@ class Dnd2024Runtime:
     def _rules_outcome(instance: Any, outcome_id: str) -> str:
         """One canonical rules outcome id → its current status string."""
 
-        state = ruleset_runtime.state(instance)
+        state = ruleset_runtime.read_state(instance)
         state = state if isinstance(state, dict) else {}
         raw_combat = state.get("combat")
         combat: dict[str, Any] = raw_combat if isinstance(raw_combat, dict) else {}
@@ -1184,7 +1184,7 @@ class Dnd2024Runtime:
     @staticmethod
     def validate_rest_context(instance: Any, actor_id: str, rest: str) -> None:
         del actor_id, rest
-        state = ruleset_runtime.state(instance)
+        state = ruleset_runtime.read_state(instance)
         combat = state.get("combat") if isinstance(state, dict) else None
         if isinstance(combat, dict) and combat.get("active"):
             raise ValueError("战斗进行中不能休息；请先在“权威战斗”中结束战斗")
@@ -1257,7 +1257,7 @@ class Dnd2024Runtime:
             # 探索态施法只在非战斗时暴露，且不与 combat 同名 action 重复。
             *(
                 exploration_engine.available_intents(instance, actor_id)
-                if combat_engine.initialize_state(instance)["combat"].get("status") != "active"
+                if combat_engine.read_state(instance)["combat"].get("status") != "active"
                 else []
             ),
             *combat_engine.available_intents(instance, actor_id),
@@ -1281,7 +1281,7 @@ class Dnd2024Runtime:
     def next_automatic_intent(self, instance: Any) -> dict[str, Any] | None:
         locale = str(getattr(instance, "language", "") or "")
         intent = self._combat_engine(instance, locale=locale).next_automatic_intent(instance)
-        combat = ruleset_runtime.state(instance).get("combat") or {}
+        combat = ruleset_runtime.read_state(instance).get("combat") or {}
         return combat_spatial.guard_automatic_intent(intent, combat)
 
     def check_mode_policy(self, instance: Any, rule: Any, uid: str) -> dict[str, Any]:
@@ -1496,7 +1496,7 @@ class Dnd2024Runtime:
         view = combat_engine.gameplay_view(
             instance, viewer_id=viewer_id, viewer_is_gm=viewer_is_gm,
         )
-        request = ruleset_runtime.state(instance).get("encounter_request")
+        request = ruleset_runtime.read_state(instance).get("encounter_request")
         if isinstance(request, dict):
             projected_request = deepcopy(request)
             required_ids = required_encounter_player_ids(instance)
@@ -1548,7 +1548,7 @@ class Dnd2024Runtime:
     def _recent_combat_events(instance: Any) -> list[dict[str, Any]]:
         """Project a bounded, presentation-safe public combat event feed."""
 
-        ledger = list(ruleset_runtime.event_ledger(instance) or [])
+        ledger = list(ruleset_runtime.read_event_ledger(instance) or [])
         start_index = 0
         for index in range(len(ledger) - 1, -1, -1):
             if str((ledger[index] or {}).get("intent_type") or "") == "combat.start":
@@ -1596,10 +1596,7 @@ class Dnd2024Runtime:
             # 所以三个审计数字与原天然骰并存，任何一方都不覆盖另一方。
             "ordinary_total", "replacement_score", "total_replaced",
         }
-        combat = (
-            ruleset_runtime.state(instance).get("combat")
-            if isinstance(ruleset_runtime.state(instance), dict) else {}
-        )
+        combat = ruleset_runtime.read_state(instance).get("combat") or {}
         enemies = combat.get("enemies") if isinstance(combat, dict) else {}
         enemies = enemies if isinstance(enemies, dict) else {}
 
@@ -1753,14 +1750,13 @@ class Dnd2024Runtime:
             instance, str(getattr(instance, "gm_uid", "") or ""), True,
         )
         director = self.director_proposal(instance, gameplay.get("campaign"))
+        event_ledger = ruleset_runtime.read_event_ledger(instance)
         state["ruleset_authority"] = {
             "runtime_id": self.runtime_id,
             "state_version": gameplay["state_version"],
             "combat": gameplay["combat"],
             "campaign": gameplay["campaign"],
-            "latest_event_batch": (
-                deepcopy(ruleset_runtime.event_ledger(instance)[-1]) if ruleset_runtime.event_ledger(instance) else None
-            ),
+            "latest_event_batch": deepcopy(event_ledger[-1]) if event_ledger else None,
             "director": director,
             "policy": "Narrate resolved events only; never invent or mutate mechanics.",
         }
@@ -1782,7 +1778,7 @@ class Dnd2024Runtime:
             campaign = self._campaign_engine(
                 instance, str(getattr(instance, "language", "") or ""),
             ).gameplay_view(instance)
-        state = ruleset_runtime.state(instance)
+        state = ruleset_runtime.read_state(instance)
         persisted_campaign = state.get("campaign") if isinstance(state, dict) else None
         automation = campaign.get("automation") if isinstance(campaign, dict) else None
         if not isinstance(automation, dict) and isinstance(persisted_campaign, dict):
@@ -1799,7 +1795,7 @@ class Dnd2024Runtime:
 
         if not isinstance(proposal, dict) or proposal.get("mode") != "auto":
             return None
-        version = int(ruleset_runtime.state(instance).get("version", 0) or 0)
+        version = int(ruleset_runtime.read_state(instance).get("version", 0) or 0)
         if proposal.get("kind") == "adventure_choice":
             choice_id = str(proposal.get("choice_id") or "")
             if not choice_id:
@@ -2092,7 +2088,7 @@ class Dnd2024Runtime:
 def project_combat_view(instance: Any) -> dict[str, Any] | None:
     """Read-only combat turn view derived from ``ruleset_state["combat"]``."""
 
-    combat = ruleset_runtime.state(instance).get("combat")
+    combat = ruleset_runtime.read_state(instance).get("combat")
     if not isinstance(combat, Mapping):
         return None
     active = combat.get("status") == "active"

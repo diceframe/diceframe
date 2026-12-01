@@ -18,7 +18,7 @@ def _text(value: Any, limit: int = 500) -> str:
 def build_director_context(instance: Any, campaign: dict[str, Any] | None = None) -> DirectorContext:
     """Copy only facts needed for a proposal; never expose mutable state."""
 
-    state = ruleset_runtime.state(instance)
+    state = ruleset_runtime.read_state(instance)
     state = state if isinstance(state, dict) else {}
     combat = state.get("combat") if isinstance(state.get("combat"), dict) else {}
     campaign = campaign if isinstance(campaign, dict) else {}

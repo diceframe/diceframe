@@ -741,7 +741,7 @@ def resolve_check_request(
     actor_ref = str(request.get("actor_ref") or "")
     actor_is_companion = actor_ref.startswith("companion:")
     if actor_is_companion:
-        companions = (ruleset_runtime.state(instance).get("party", {}) or {}).get("companions", {})
+        companions = (ruleset_runtime.read_state(instance).get("party", {}) or {}).get("companions", {})
         companion = companions.get(actor_ref.removeprefix("companion:")) or {}
         character_sheet = (
             companion.get("ruleset_character")
