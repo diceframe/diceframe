@@ -1,0 +1,386 @@
+"""Regression tests for PERF-01 (EventBatch ledger) and CREATOR-01 (per-project storage)."""
+
+from __future__ import annotations
+
+import concurrent.futures
+import json
+import os
+import zipfile
+from copy import deepcopy
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from src.creator import projects as projects_module
+from src.creator.projects import CreatorProjectStore
+from src.engine.game_instance import GameInstance
+from src.engine.modules import ruleset_runtime
+from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
+
+
+def _make_batch(version: int, *, intent_suffix: str = "", amount: int = 1) -> dict[str, Any]:
+    intent_id = f"intent-{version}{intent_suffix}"
+    intent = {"intent_id": intent_id, "type": "counter.add", "amount": amount, "v": version}
+    return {
+        "batch_id": stable_batch_id(intent, version),
+        "intent_id": intent_id,
+        "expected_version": version,
+        "result_version": version + 1,
+        "events": [
+            {"type": "counter.added", "amount": amount, "tags": ["test"]},
+        ],
+    }
+
+
+def _counter_reducer(state: dict[str, Any], event: dict[str, Any]) -> None:
+    if event.get("type") == "counter.added":
+        state["counter"] = int(state.get("counter", 0)) + int(event["amount"])
+
+
+# ---------------------------------------------------------------------------
+# PERF-01: EventBatch ledger immutability, indexing, replay & rollback
+# ---------------------------------------------------------------------------
+
+
+def test_ledger_apply_does_not_mutate_input_and_isolates_new_batch() -> None:
+    snapshot = {"version": 0, "counter": 0}
+    plain_ledger: list[dict[str, Any]] = []
+    batch0 = _make_batch(0, amount=5)
+
+    snap1, ledger1, dup1 = apply_event_batch(snapshot, plain_ledger, batch0, _counter_reducer)
+    assert dup1 is False
+    assert plain_ledger == []
+    assert snapshot == {"version": 0, "counter": 0}
+    assert snap1 == {"version": 1, "counter": 5}
+    assert len(ledger1) == 1
+
+    # Mutating caller's batch dict must not corrupt committed ledger entry.
+    batch0["events"][0]["amount"] = 999
+    assert ledger1[0]["events"][0]["amount"] == 5
+
+    # Applying a second batch leaves ledger1 intact and returns an independent list.
+    batch1 = _make_batch(1, amount=3)
+    snap2, ledger2, dup2 = apply_event_batch(snap1, ledger1, batch1, _counter_reducer)
+    assert dup2 is False
+    assert len(ledger1) == 1
+    assert len(ledger2) == 2
+    assert snap2 == {"version": 2, "counter": 8}
+
+    # Replaying an earlier batch is O(1) idempotent and does not invoke reducer.
+    replayed_snap, replayed_ledger, is_dup = apply_event_batch(
+        snap2,
+        ledger2,
+        _make_batch(0, amount=5),
+        lambda s, _e: s.clear(),
+    )
+    assert is_dup is True
+    assert replayed_snap == snap2
+    assert replayed_ledger == ledger2
+    assert replayed_ledger is not ledger2
+
+    # Same batch_id with a different intent_id still raises EventBatchError.
+    conflicting = deepcopy(ledger2[0])
+    conflicting["intent_id"] = "different-intent"
+    with pytest.raises(EventBatchError, match="conflicts with an existing intent"):
+        apply_event_batch(snap2, ledger2, conflicting, _counter_reducer)
+
+    # JSON serialization and deepcopy remain 100% compatible with plain list.
+    assert json.loads(json.dumps(ledger2)) == list(ledger2)
+    deep_copied = deepcopy(ledger2)
+    assert deep_copied == ledger2
+    assert deep_copied is not ledger2
+    assert deep_copied[0] is not ledger2[0]
+
+
+def test_ledger_index_stays_consistent_after_round_rollback_and_clear() -> None:
+    instance = GameInstance(game_key=("web", "perf-rollback", "bot"))
+    ruleset_runtime.bind(instance, {"id": "test-rt", "state_schema_version": 1})
+
+    snap = {"version": 0, "counter": 0}
+    ledger: list[dict[str, Any]] = []
+    for v in range(3):
+        snap, ledger, dup = apply_event_batch(snap, ledger, _make_batch(v, amount=1), _counter_reducer)
+        assert dup is False
+    ruleset_runtime.replace_state(instance, snap)
+    ruleset_runtime.replace_event_ledger(instance, ledger)
+
+    entry = ruleset_runtime.round_entry_snapshot(instance)
+    assert entry["ledger_length"] == 3
+    assert entry["ledger_last_batch_id"] == ledger[-1]["batch_id"]
+
+    # Apply two more batches during the round.
+    b3 = _make_batch(3, amount=10)
+    b4 = _make_batch(4, amount=20)
+    snap, ledger, _ = apply_event_batch(snap, ledger, b3, _counter_reducer)
+    snap, ledger, _ = apply_event_batch(snap, ledger, b4, _counter_reducer)
+    ruleset_runtime.replace_state(instance, snap)
+    ruleset_runtime.replace_event_ledger(instance, ledger)
+    assert len(ruleset_runtime.event_ledger(instance)) == 5
+
+    # Roll back to round entry via del ledger[length:].
+    assert ruleset_runtime.restore_round_entry(instance, entry) is True
+    rewound = ruleset_runtime.event_ledger(instance)
+    assert len(rewound) == 3
+
+    # Pre-entry batch is still detected as duplicate.
+    _, _, is_dup = apply_event_batch(
+        ruleset_runtime.state(instance), rewound, _make_batch(1, amount=1), _counter_reducer
+    )
+    assert is_dup is True
+
+    # Rolled-back batch b3 is no longer in the ledger and can be applied fresh.
+    snap_after, ledger_after, dup_after = apply_event_batch(
+        ruleset_runtime.state(instance), rewound, b3, _counter_reducer
+    )
+    assert dup_after is False
+    assert snap_after == {"version": 4, "counter": 13}
+    assert len(ledger_after) == 4
+
+    # Clearing the ledger invalidates/clears the index as well.
+    ledger_after.clear()
+    snap_zero, ledger_zero, dup_zero = apply_event_batch(
+        {"version": 0, "counter": 0}, ledger_after, _make_batch(0, amount=2), _counter_reducer
+    )
+    assert dup_zero is False
+    assert snap_zero == {"version": 1, "counter": 2}
+    assert len(ledger_zero) == 1
+
+
+# ---------------------------------------------------------------------------
+# CREATOR-01: Per-project storage, migration, concurrency, CAS & atomicity
+# ---------------------------------------------------------------------------
+
+
+_PLUGIN_JSON = json.dumps(
+    {
+        "schema_version": 1,
+        "id": "harbor-pack",
+        "name": "Harbor Pack",
+        "version": "1.0.0",
+        "plugin_type": "content-pack",
+    }
+)
+
+
+def test_creator_legacy_monolithic_json_migrates_idempotently_and_preserves_state(tmp_path: Path) -> None:
+    legacy_path = tmp_path / "creator-projects.json"
+    legacy_payload = {
+        "schema_version": 1,
+        "projects": {
+            "project-legacy001": {
+                "owner_id": "alice",
+                "name": "Legacy Harbor",
+                "revision": 2,
+                "files": {
+                    "plugin.json": _PLUGIN_JSON,
+                    "manuscript/01-intro.md": "## Intro\nv2\n",
+                },
+                "source": {"kind": "world", "id": "harbor"},
+                "checkpoints": [
+                    {"revision": 1, "updated_at": "2026-01-01T00:00:00Z", "label": "task"},
+                    {"revision": 2, "updated_at": "2026-01-01T00:01:00Z"},
+                ],
+                "history": [
+                    {"revision": 2, "path": "manuscript/01-intro.md", "before": "## Intro\nv1\n"},
+                ],
+                "history_floor": 1,
+                "build_receipts": [],
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:01:00Z",
+            },
+            "project-legacy002": {
+                "owner_id": "bob",
+                "name": "Bob Project",
+                "revision": 0,
+                "files": {},
+                "source": {},
+                "checkpoints": [],
+                "build_receipts": [],
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z",
+            },
+        },
+    }
+    legacy_path.write_text(json.dumps(legacy_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    store = CreatorProjectStore(legacy_path)
+    alice_list = store.list("alice")["projects"]
+    assert [row["id"] for row in alice_list] == ["project-legacy001"]
+    assert [row["id"] for row in store.list("bob")["projects"]] == ["project-legacy002"]
+
+    # Legacy file is safely backed up, and per-project files exist.
+    assert not legacy_path.exists()
+    assert (tmp_path / "creator-projects.json.legacy.bak").exists()
+    projects_dir = tmp_path / "creator-projects.projects"
+    assert (projects_dir / "project-legacy001.json").exists()
+    assert (projects_dir / "project-legacy002.json").exists()
+
+    # Undo and build/export parity work on the migrated project.
+    read_before = store.read("alice", "project-legacy001")["project"]
+    assert read_before["undo"] == {"to_revision": 1}
+    undone = store.undo("alice", "project-legacy001", expected_revision=2)
+    assert undone["undone_to"] == 1
+    assert undone["project"]["revision"] == 3
+    assert undone["project"]["files"]["manuscript/01-intro.md"] == "## Intro\nv1\n"
+
+    built = store.build("alice", "project-legacy001", expected_revision=3)
+    assert built["ok"] is True
+    with zipfile.ZipFile(BytesIO(built["payload"])) as zf:
+        assert "harbor-pack/plugin.json" in zf.namelist()
+
+    # Re-opening store is idempotent and preserves the updated revision (3).
+    reopened = CreatorProjectStore(legacy_path)
+    assert reopened.read("alice", "project-legacy001")["project"]["revision"] == 3
+
+
+def test_creator_legacy_migration_fails_closed_on_corrupt_or_invalid_json(tmp_path: Path) -> None:
+    corrupt_path = tmp_path / "corrupt-projects.json"
+    corrupt_path.write_text("{not-json", encoding="utf-8")
+    store = CreatorProjectStore(corrupt_path)
+    with pytest.raises(ValueError, match="损坏"):
+        store.list("alice")
+    # Corrupt legacy file is never deleted or silently discarded.
+    assert corrupt_path.exists()
+
+    bad_ver_path = tmp_path / "badver-projects.json"
+    bad_ver_path.write_text(json.dumps({"schema_version": 99, "projects": {}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="不支持"):
+        CreatorProjectStore(bad_ver_path).list("alice")
+    assert bad_ver_path.exists()
+
+
+def test_creator_concurrent_different_project_updates_never_clobber(tmp_path: Path) -> None:
+    store = CreatorProjectStore(tmp_path / "creator-projects.json")
+    project_ids = [store.create("alice", f"Project {i}")["project"]["id"] for i in range(8)]
+    iterations = 10
+
+    def worker(pid: str) -> int:
+        # Use a separate store instance per thread to verify cross-instance locking too.
+        local_store = CreatorProjectStore(tmp_path / "creator-projects.json")
+        rev = 0
+        for step in range(iterations):
+            res = local_store.update(
+                "alice",
+                pid,
+                expected_revision=rev,
+                files={f"notes/{step}.md": f"{pid}:{step}"},
+            )
+            rev = res["project"]["revision"]
+        return rev
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        revisions = list(pool.map(worker, project_ids))
+
+    assert revisions == [iterations] * len(project_ids)
+    for pid in project_ids:
+        proj = store.read("alice", pid)["project"]
+        assert proj["revision"] == iterations
+        assert len(proj["files"]) == iterations
+        assert proj["files"][f"notes/{iterations - 1}.md"] == f"{pid}:{iterations - 1}"
+
+
+def test_creator_concurrent_same_project_revision_cas_rejects_stale_writers(tmp_path: Path) -> None:
+    store = CreatorProjectStore(tmp_path / "creator-projects.json")
+    pid = store.create("alice", "Shared")["project"]["id"]
+    store.update("alice", pid, expected_revision=0, files={"README.md": "v1"})
+
+    def contend(idx: int) -> str:
+        try:
+            store.update("alice", pid, expected_revision=1, files={"README.md": f"winner-{idx}"})
+            return "ok"
+        except ValueError as exc:
+            if "版本已变化" in str(exc):
+                return "conflict"
+            raise
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(contend, range(8)))
+
+    assert outcomes.count("ok") == 1
+    assert outcomes.count("conflict") == 7
+    final = store.read("alice", pid)["project"]
+    assert final["revision"] == 2
+    assert final["files"]["README.md"].startswith("winner-")
+
+
+def test_creator_failed_write_is_atomic_and_leaves_no_temp_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = CreatorProjectStore(tmp_path / "creator-projects.json")
+    pid = store.create("alice", "Atomic")["project"]["id"]
+    store.update("alice", pid, expected_revision=0, files={"README.md": "original"})
+    before = store.read("alice", pid)["project"]
+
+    def failing_replace(_src: Any, _dst: Any) -> None:
+        raise OSError("simulated disk failure")
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+    with pytest.raises(OSError, match="simulated disk failure"):
+        store.update("alice", pid, expected_revision=1, files={"README.md": "corrupted"})
+
+    monkeypatch.undo()
+    after = store.read("alice", pid)["project"]
+    assert after["revision"] == 1
+    assert after["files"] == before["files"]
+
+    projects_dir = tmp_path / "creator-projects.projects"
+    leftover_tmps = [p.name for p in projects_dir.iterdir() if p.name.endswith(".tmp")]
+    assert leftover_tmps == []
+
+
+def test_creator_single_project_update_touches_only_target_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = CreatorProjectStore(tmp_path / "creator-projects.json")
+    pids = []
+    for i in range(20):
+        pid = store.create("alice", f"P{i}")["project"]["id"]
+        store.update("alice", pid, expected_revision=0, files={"README.md": f"init-{i}"})
+        pids.append(pid)
+
+    target_pid = pids[0]
+    read_files: list[str] = []
+    written_files: list[str] = []
+    orig_read_text = Path.read_text
+    orig_write_text = Path.write_text
+
+    def spy_read(self: Path, *args: Any, **kwargs: Any) -> str:
+        read_files.append(self.name)
+        return orig_read_text(self, *args, **kwargs)
+
+    def spy_write(self: Path, *args: Any, **kwargs: Any) -> int:
+        written_files.append(self.name)
+        return orig_write_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", spy_read)
+    monkeypatch.setattr(Path, "write_text", spy_write)
+
+    updated = store.update("alice", target_pid, expected_revision=1, files={"README.md": "v2"})
+    assert updated["project"]["revision"] == 2
+    assert read_files == [f"{target_pid}.json"]
+    assert len(written_files) == 1
+    assert written_files[0].startswith(f".{target_pid}.")
+    assert written_files[0].endswith(".tmp")
+
+
+def test_creator_history_floor_and_export_parity(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(projects_module, "_MAX_HISTORY_ENTRIES", 2)
+    store = CreatorProjectStore(tmp_path / "creator-projects.json")
+    pid = store.create("alice", "Parity")["project"]["id"]
+    store.update("alice", pid, expected_revision=0, files={"plugin.json": _PLUGIN_JSON, "a.md": "v1"})
+    store.mark_checkpoint("alice", pid, revision=1)
+    for rev in range(1, 5):
+        store.update("alice", pid, expected_revision=rev, files={"a.md": f"v{rev + 1}"})
+
+    with pytest.raises(ValueError, match="保留范围"):
+        store.undo("alice", pid, expected_revision=5, to_revision=1)
+
+    undone = store.undo("alice", pid, expected_revision=5, to_revision=4)
+    assert undone["project"]["files"]["a.md"] == "v4"
+
+    sub = store.submission("alice", pid, expected_revision=6)
+    assert sub["ok"] is True
+    assert sub["submission"]["release_tag"] == "v1.0.0"
+    assert "payload" not in sub
