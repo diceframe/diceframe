@@ -215,6 +215,92 @@ def test_save_reload_preserves_replay_protection(runtime):
     assert conflict["ok"] is False and conflict["code"] == "INTENT_ID_CONFLICT"
 
 
+def test_exploration_rejections_without_runtime_slot_do_not_materialize_it(runtime):
+    """Replay lookup and validation are pure reads (#971 READ-01 alignment)."""
+
+    instance = GameInstance(
+        game_key=("test", "receipt-01", "no-runtime-slot"),
+        world_id="default_fantasy",
+        rule_id="dnd2024_srd",
+        gm_uid="gm",
+        language="en",
+    )
+    instance.players["gm"] = {"character_name": "Arden", "character_sheet": {}}
+    instance.modules.pop(ruleset_runtime.MODULE_NAME, None)
+    before = deepcopy(instance.modules)
+    engine = runtime._exploration_engine("en")
+
+    for intent in (
+        # Unsupported intent type: rejected before any state read.
+        {
+            "intent_id": "probe-type", "type": "exploration.unknown",
+            "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
+        },
+        # Supported type but stale version: the state read must stay pure.
+        {
+            "intent_id": "probe-version", "type": "exploration.cast_spell",
+            "expected_version": 5, "submitted_by": "gm", "actor_id": "player:gm",
+            "spell_ref": "spell:mage_armor",
+        },
+        # Non-JSON payload: a structured rejection, never a leaked TypeError.
+        {
+            "intent_id": "probe-json", "type": "exploration.cast_spell",
+            "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
+            "spell_ref": "spell:mage_armor", "unexpected": {1, 2},
+        },
+    ):
+        rejected = engine.resolve_intent(instance, intent, _NoRng())
+        assert rejected["ok"] is False
+        assert rejected["code"] == "INVALID_INTENT"
+        assert instance.modules == before
+        assert ruleset_runtime.MODULE_NAME not in instance.modules
+
+    assert engine.validate_intent(instance, {
+        "intent_id": "probe-validate", "type": "exploration.cast_spell",
+        "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": "spell:mage_armor", "unexpected": {1, 2},
+    }) == {"ok": False, "code": "INVALID_INTENT", "error": "intent must be JSON serializable"}
+    assert instance.modules == before
+
+
+def test_replay_lookup_with_non_json_intent_is_a_structured_rejection(runtime):
+    """A non-serializable retry cannot match a JSON ledger receipt; reject it cleanly."""
+
+    instance = GameInstance(
+        game_key=("test", "receipt-01", "non-json-replay"),
+        world_id="default_fantasy",
+        rule_id="dnd2024_srd",
+        gm_uid="gm",
+        language="en",
+    )
+    instance.players["gm"] = {"character_name": "Arden", "character_sheet": {}}
+    instance.modules[ruleset_runtime.MODULE_NAME] = {
+        "schema_version": ruleset_runtime.SCHEMA_VERSION,
+        "binding": {"id": "core:dnd2024", "version": 1, "state_schema_version": 1},
+        "state": {"state_schema_version": 1},
+        "event_ledger": [{
+            "batch_id": "batch_deadbeef",
+            "intent_id": "cast-once",
+            "intent_type": "exploration.cast_spell",
+            "expected_version": 0,
+            "result_version": 1,
+            "events": [{"type": "intent.submitted"}],
+        }],
+    }
+    before = deepcopy(instance.modules)
+    engine = runtime._exploration_engine("en")
+
+    rejected = engine.resolve_intent(instance, {
+        "intent_id": "cast-once", "type": "exploration.cast_spell",
+        "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": "spell:mage_armor", "unexpected": {1, 2},
+    }, _NoRng())
+    assert rejected["ok"] is False
+    assert rejected["code"] == "INVALID_INTENT"
+    assert "JSON" in rejected["error"]
+    assert instance.modules == before
+
+
 def test_rollback_marker_rewinds_ledger_so_retrying_with_new_payload_succeeds(runtime):
     instance = f.monk_instance(
         runtime, fc._sheet(runtime, "class:wizard", 18, free_cast={"spell_mastery_1": "spell:mage_armor"}),

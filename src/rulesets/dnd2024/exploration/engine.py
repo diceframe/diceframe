@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
+from json import dumps
 from typing import Any
 
 from src.engine.modules import ruleset_runtime
@@ -428,6 +429,14 @@ class Dnd2024ExplorationEngine:
             raise ExplorationIntentError("intent must be an object")
         if str(intent.get("type") or "") not in EXPLORATION_INTENT_TYPES:
             raise ExplorationIntentError("intent type is not supported")
+        try:
+            # Batch identity hashes the canonical JSON payload.  Validate that
+            # nothing non-serializable slipped in *before* any computation, so
+            # the caller gets a structured rejection instead of a leaked
+            # ``TypeError`` from ``stable_batch_id``.
+            dumps(intent, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        except (TypeError, ValueError):
+            raise ExplorationIntentError("intent must be JSON serializable") from None
         state = self._state(instance)
         expected = intent.get("expected_version")
         if isinstance(expected, bool) or not isinstance(expected, int):
@@ -666,17 +675,36 @@ class Dnd2024ExplorationEngine:
         # Replay before validation: a genuine retry of an applied intent must
         # return the original receipt (no RNG, no stale-version error), while
         # a reused intent_id with any different content is a hard conflict.
-        replay_id = str(intent.get("intent_id") or "").strip()
+        # ``read_event_ledger`` is a pure read: a rejected intent or a read-only
+        # query must not materialize the ruleset_runtime slot (#971).
+        replay_id = (
+            str(intent.get("intent_id") or "").strip()
+            if isinstance(intent, dict) else ""
+        )
         prior = next(
-            (item for item in ruleset_runtime.event_ledger(instance) if item.get("intent_id") == replay_id),
+            (item for item in ruleset_runtime.read_event_ledger(instance) if item.get("intent_id") == replay_id),
             None,
         ) if replay_id else None
         if prior is not None:
             replay_expected = intent.get("expected_version")
-            if (
-                isinstance(replay_expected, bool) or not isinstance(replay_expected, int)
-                or str(prior.get("batch_id") or "") != stable_batch_id(intent, replay_expected)
-            ):
+            if isinstance(replay_expected, bool) or not isinstance(replay_expected, int):
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": "intent_id was already used for a different request",
+                }
+            try:
+                replay_batch_id = stable_batch_id(intent, replay_expected)
+            except (TypeError, ValueError):
+                # The ledger only ever stores JSON receipts, so an intent
+                # carrying a non-serializable value can never match one.
+                # Reject it structurally instead of leaking json's TypeError.
+                return {
+                    "ok": False,
+                    "code": "INVALID_INTENT",
+                    "error": "intent must be JSON serializable",
+                }
+            if str(prior.get("batch_id") or "") != replay_batch_id:
                 return {
                     "ok": False,
                     "code": "INTENT_ID_CONFLICT",
