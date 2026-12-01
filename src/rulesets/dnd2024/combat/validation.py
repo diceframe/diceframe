@@ -1113,6 +1113,14 @@ class CombatValidationMixin(
                 None if grant is None
                 else move_grant_distance(grant, int(economy.get("speed", 0) or 0))
             )
+            toward_targets = (
+                [
+                    str(target["actor_id"])
+                    for target in self._hostile_targets(instance, combat, str(actor["actor_id"]))
+                ]
+                if grant is not None and grant.get("toward") == "target"
+                else None
+            )
             if combat.get("position_mode") == spatial.POSITION_MODE_GRID:
                 try:
                     moved = spatial.check_move(
@@ -1121,6 +1129,7 @@ class CombatValidationMixin(
                         approach_sources=self._restriction_sources(
                             conditions, "cannot_approach_source",
                         ),
+                        toward_targets=toward_targets,
                         charge_ft=charged,
                     )
                 except spatial.SpatialError as exc:
@@ -1149,6 +1158,17 @@ class CombatValidationMixin(
                     price = int(charged) if charged is not None else price
                 if price > int(economy.get("movement", 0) or 0):
                     raise CombatIntentError("movement exceeds the remaining speed")
+                if toward_targets is not None:
+                    approached = any(
+                        self._distance_after_move(
+                            combat, actor["actor_id"], target_id, distance,
+                        ) < self._distance(combat, actor["actor_id"], target_id)
+                        for target_id in toward_targets
+                    )
+                    if not approached:
+                        raise CombatIntentError(
+                            "this move must bring the creature closer to a hostile target"
+                        )
                 for source_id in self._restriction_sources(conditions, "cannot_approach_source"):
                     before = self._distance(combat, actor["actor_id"], source_id)
                     after = self._distance_after_move(

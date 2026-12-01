@@ -505,6 +505,8 @@ class CombatAvailabilityMixin:
                     entry["provokes"] = declaration.get("provokes", True) is not False
                     if declaration.get("cost_feet") is not None:
                         entry["cost_feet"] = int(declaration["cost_feet"])
+                    if declaration.get("toward") is not None:
+                        entry["toward"] = str(declaration["toward"])
                 if kind == "form_change":
                     # 形态切换没有目标，只有"变成什么"：投影出可选形态与当前
                     # 形态，界面不该自己去比对 id。

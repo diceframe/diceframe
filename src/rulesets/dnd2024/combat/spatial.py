@@ -310,6 +310,7 @@ def move_cost_ft(
 def check_move(
     combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
     *, budget_ft: int, approach_sources: Iterable[str] = (),
+    toward_targets: Iterable[str] | None = None,
     charge_ft: int | None = None,
 ) -> int:
     """Validate one grid move and return its cost in feet.
@@ -360,6 +361,22 @@ def check_move(
             raise SpatialError(
                 "GRID_MOVE_CANNOT_APPROACH",
                 "a frightened creature cannot move closer to the source of its fear",
+            )
+    if toward_targets is not None:
+        approached = False
+        for target_id in toward_targets:
+            tid = str(target_id or "")
+            if not tid or tid not in positions:
+                continue
+            before = distance_between(combat, actor_id, tid)
+            after = distance_ft(board, target, positions[tid])
+            if after < before:
+                approached = True
+                break
+        if not approached:
+            raise SpatialError(
+                "GRID_MOVE_MUST_APPROACH_TARGET",
+                "this move must bring the creature closer to a hostile target",
             )
     return cost
 

@@ -328,3 +328,122 @@ def test_provoking_leap_keeps_discounted_cost_across_opportunity_attack() -> Non
     combat_after = ruleset_runtime.state(instance)["combat"]
     assert combat_after["positions"]["enemy:probe-1"] == 35
     assert combat_after["economy"]["movement"] == 0
+
+
+def _charge() -> dict:
+    return {
+        "id": "move-0", "name": "Charge", "kind": "grant_move",
+        "cost": "bonus_action",
+        "distance": {"kind": "speed", "multiplier": 0.5},
+        "provokes": True,
+        "toward": "target",
+    }
+
+
+def test_toward_target_move_refuses_retreat_and_allows_approach_in_1d() -> None:
+    """toward=target 必须朝敌对目标缩短距离，背离敌人被拒绝且投影带 toward。"""
+
+    engine, instance = _instance()
+    enemy = _enemy(_charge())
+    enemy["position"] = 60
+    _start(engine, instance, enemy)
+    ruleset_runtime.state(instance)["combat"]["positions"]["player:gm"] = 0
+
+    options = engine.available_intents(instance, "gm")
+    entry = next(
+        row for row in options
+        if row.get("type") == "move" and row.get("action_id") == "move-0"
+    )
+    assert entry["toward"] == "target"
+    assert entry["distance_ft"] == 20
+
+    away = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "charge-away",
+            "type": "move",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": "gm",
+            "actor_id": "enemy:probe-1",
+            "action_id": "move-0",
+            "distance": 15,
+        },
+        SequenceRng([1]),
+    )
+    assert away["ok"] is False
+    assert "closer to a hostile target" in away["error"]
+
+    toward = _move(engine, instance, distance=15)
+    assert any(event.get("type") == "dnd2024.position.changed" for event in toward["events"])
+    assert ruleset_runtime.state(instance)["combat"]["positions"]["enemy:probe-1"] == 45
+
+
+def test_toward_target_move_enforces_direction_on_grid() -> None:
+    """网格模式下 toward=target 拒绝背离与等距横向移动，允许向敌对目标靠近。"""
+
+    engine, instance = _instance()
+    enemy = _enemy(_charge())
+    start_intent = {
+        "intent_id": "start-grid-charge",
+        "type": "combat.start",
+        "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": [enemy],
+        "board": {"id": "charge-board", "width": 12, "height": 12, "cell_size": 5},
+        "spatial_positions": {
+            "player:gm": {"x": 2, "y": 2},
+            "enemy:probe-1": {"x": 6, "y": 2},
+        },
+    }
+    started = engine.resolve_intent(instance, start_intent, SequenceRng([1, 20]))
+    assert started["ok"] is True, started
+    assert engine.apply_batch(instance, started["event_batch"])["applied"] is True
+
+    retreat = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "grid-charge-retreat",
+            "type": "move",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": "gm",
+            "actor_id": "enemy:probe-1",
+            "action_id": "move-0",
+            "target_cell": {"x": 8, "y": 2},
+        },
+        SequenceRng([1]),
+    )
+    assert retreat["ok"] is False
+    assert "closer to a hostile target" in retreat["error"]
+
+    sideways = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "grid-charge-sideways",
+            "type": "move",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": "gm",
+            "actor_id": "enemy:probe-1",
+            "action_id": "move-0",
+            "target_cell": {"x": 6, "y": 4},
+        },
+        SequenceRng([1]),
+    )
+    assert sideways["ok"] is False
+    assert "closer to a hostile target" in sideways["error"]
+
+    approach = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "grid-charge-approach",
+            "type": "move",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": "gm",
+            "actor_id": "enemy:probe-1",
+            "action_id": "move-0",
+            "target_cell": {"x": 4, "y": 2},
+        },
+        SequenceRng([1]),
+    )
+    assert approach["ok"] is True, approach
+    assert engine.apply_batch(instance, approach["event_batch"])["applied"] is True
+    assert ruleset_runtime.state(instance)["combat"]["spatial_position"]["enemy:probe-1"]["x"] == 4
