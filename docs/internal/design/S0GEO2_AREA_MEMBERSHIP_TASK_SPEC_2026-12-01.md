@@ -163,4 +163,48 @@ A 是现行口径（格级 OR）的**超集**：只新增命中，不新增漏�
 
 ## 9. 执行记录
 
-（待实现后填写）
+### 9.1 落地范围（2026-12-01）
+
+| 文件 | 改动 |
+|---|---|
+| `combat/spatial.py` | 新增 `area_intersects_position` / `_footprint_rect` / `_rect_rect_area`；删除 `area_covered_cells` / `area_contains_position` / `_box_cells` / `_disc_cells` / `_HALF_CELL` / `_AREA_EPSILON`；新增 `_AREA_TOUCH_EPSILON_FT2 = 1e-6` |
+| `combat/obscurement.py` | `zone_contains` 的 grid 分支改调新函数；新增 `zone_applies_to`（包含 + `beneficiaries`）与 `affecting_zones` |
+| `combat/view.py` | `_actor_view` 增加 `view["zones"]` |
+| `tests/rulesets/test_dnd2024_geo_area.py` | 9 条 → 17 条（含 5 条格集合用例删除后的替代） |
+| 前端 4 个文件 | `RulesetCombatTarget.zones` / `BattleToken.zoneIds` / 网格令牌的 `zone-affected` 环 / 两条用例 |
+
+### 9.2 与任务书的偏差
+
+1. **净行数不是"减 90 行"。** 删除约 71 行（含常量），新增约 68 行，`spatial.py` 833 → 830（净 −3）。此前估的"约 90 行出"是按旧函数体长度算的，实际被新增的求交函数吃掉了。真正的收益在判定路径（每 actor 约 52 次格子求交 → 1 次），不在行数。
+2. **§5 第 9 条改成"区域事件 → actor 视图"，没有走施法整链。** 施法 → 建区 → 判定的链路已有覆盖（`test_dnd2024_obscurement_levels.py` / `test_dnd2024_land_active.py` 全绿），本片新增的只有"判定结果进视图"这一段，所以直接钉那一段。
+3. **相切用例改用任意浮点原点**（`{x: -2.4, y: 5.74}`，r=37）。圆整半径下 `_circle_rect_area` 的相切残差全是 0 或负数，证明不了 ε 承重；换成 D8 允许的任意点后残差是 **+2.8e-14**，`> 0` 会误判命中。这条同时把 D8 的"原点可以是任意点"钉住了。
+
+### 9.3 未决
+
+- `affecting_zones` 挂在 `_actor_view` 上，攻击结算、可用性判断等 mechanics 路径也会各算一遍（zone 数 0–3，`position_of` 是字典取值）。zone 数量增长后应把它移到纯投影侧，别让它变成判定路径的固定开销。
+- 前端的环只是"有可见标记"，颜色/形状未定，也不进 i18n——按维护者要求"方式不重要且后面可能改"。
+
+### 9.4 只看门禁才现形的缺陷
+
+1. **`zone_applies_to` 自己又写了一份阵营推导。** 初版用 `actor_id.startswith(("player:", "companion:"))` 判 side，而 `primitives.py` 早就有 `actor_side(actor_kind(...))`，注释原话是「敌我判断必须基于 side，而不是 kind」。问题不在于结果错（两者对现存的三种前缀一致），而在于**我一边在 docstring 里写"免得视图再实现第四遍"，一边造了第三份**。已改为调 `actor_side`。行为差异只在未知前缀：从 `"enemy"` 变成 `""`，两者都不等于 `"party"`，`beneficiaries` 判定不变。这一条是逐行复核 diff 时发现的，用例和 ruff/mypy 都不会报。
+2. **相切用例在圆整半径下证明不了 ε 承重**（见 §9.2 第 3 条）。原计划用 5/10/15/20 尺半径测，实测残差全是 0 或负数；换成任意浮点原点才拿到 +2.8e-14。如果不先量一遍就写用例，这条会是**假绿**。
+
+### 9.5 门禁结果
+
+环境：`E:/Github/diceframe/.venv/Scripts/python.exe`，**Python 3.11.15**（2026-12-01 21:46 由另一会话对齐上游重建），`ruff 0.17.6`、`mypy 1.20.2`、`pytest-xdist 3.8.0`。
+
+- `ruff check src/` → All checks passed
+- `mypy` → Success: no issues found in 153 source files
+- 全量 `pytest tests -n 4 --dist loadfile` → **2 failed, 12355 passed, 12 skipped**（60m16s）
+  - 2 条 = `test_updater.py::test_safe_extract_writes_and_cleans_paths_beyond_max_path`、`test_runtime_dependencies.py::test_startup_installs_requirements_when_pydantic_ai_is_missing`；在 `7fae6e2e` 的纯文档树上跑同一批 node id，**同样 2 failed**，故为本机环境基线，非本改动引入
+- 前端：`vitest`（GridBoard / BattleView）17 passed；`eslint` 干净
+
+**环境造成的两轮废数据**（记录下来，免得下次重踩）：
+
+| 轮次 | 环境 | 结果 | 判定 |
+|---|---|---|---|
+| 1 | 3.13 → 中途被换成 3.11 | 10 failed + 3 errors | 10+3 全部在 base 上复现（`Docker update requires cp311, running cp313`），环境基线 |
+| 2 | 重建中途 | 19 failed + 3 errors | **作废**：多出的 9 条 `KeyError: 'WEBP'` 是 worker 解释器在跑动中被换掉（worker 头写着 `Python 3.13.14`），串行复跑两边各 15 passed |
+| 3 | 3.11.15，跑前跑后指纹一致 | **2 failed + 12355 passed** | 有效 |
+
+教训：共享 venv 会被别的会话重建，**长跑前后必须 `ls -ld .venv/Lib` 记指纹**；判"有没有新增失败"必须拿 base 在同一解释器上跑同一批 node id，不能拿上一轮的数字当基线。
