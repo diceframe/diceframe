@@ -157,7 +157,9 @@ class Dnd2024ExplorationEngine:
         if not isinstance(raw_state, dict):
             raise ExplorationIntentError("ruleset_state must be an object")
         schema_version = raw_state.get("state_schema_version")
-        if schema_version is not None and schema_version != 1:
+        if schema_version is not None and (
+            isinstance(schema_version, bool) or schema_version != 1
+        ):
             raise ExplorationIntentError("unsupported D&D 2024 exploration state schema")
         state = deepcopy(raw_state)
         state.setdefault("state_schema_version", 1)

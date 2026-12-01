@@ -169,7 +169,9 @@ class Dnd2024CombatEngine(
         if not isinstance(state, dict):
             raise CombatIntentError("ruleset_state must be an object")
         schema_version = state.get("state_schema_version")
-        if schema_version is not None and schema_version != 1:
+        if schema_version is not None and (
+            isinstance(schema_version, bool) or schema_version != 1
+        ):
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
         return self._normalize_combat_state(state)
 
@@ -182,10 +184,13 @@ class Dnd2024CombatEngine(
         if not isinstance(raw_state, dict):
             raise CombatIntentError("ruleset_state must be an object")
         schema_version = raw_state.get("state_schema_version")
-        if schema_version is not None and schema_version != 1:
+        if schema_version is not None and (
+            isinstance(schema_version, bool) or schema_version != 1
+        ):
             raise CombatIntentError("unsupported D&D 2024 combat state schema")
         state = deepcopy(raw_state)
         return self._normalize_combat_state(state)
+
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:
             self._validate(instance, intent)
@@ -457,7 +462,7 @@ class Dnd2024CombatEngine(
             for uid in sorted(getattr(instance, "players", {}) or {})
         ]
         party = (
-            ruleset_runtime.state(instance).get("ruleset_state", {}) or {}
+            ruleset_runtime.read_state(instance).get("ruleset_state", {}) or {}
         ).get("party", {}) or {}
         ids.extend(
             _companion_actor(str(companion_id))

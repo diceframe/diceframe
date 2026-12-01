@@ -264,7 +264,7 @@ def _context(
             "RULESET_INTENTS_UNAVAILABLE", t("webui.services.ruleset_gameplay.rule_uses_free_text_rounds"),
         )
     if not adventure_command or runtime.capabilities.versioned_state:
-        binding = dict(ruleset_runtime.binding(instance) or {})
+        binding = dict(ruleset_runtime.read_binding(instance) or {})
         if binding.get("id") != runtime.runtime_id:
             return instance, rule, runtime, effective_requester, _error(
                 "RULESET_BINDING_MISMATCH", t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),

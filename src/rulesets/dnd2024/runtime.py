@@ -417,7 +417,7 @@ class Dnd2024Runtime:
     def _rules_outcome(instance: Any, outcome_id: str) -> str:
         """One canonical rules outcome id → its current status string."""
 
-        state = ruleset_runtime.state(instance)
+        state = ruleset_runtime.read_state(instance)
         state = state if isinstance(state, dict) else {}
         raw_combat = state.get("combat")
         combat: dict[str, Any] = raw_combat if isinstance(raw_combat, dict) else {}
@@ -1184,7 +1184,7 @@ class Dnd2024Runtime:
     @staticmethod
     def validate_rest_context(instance: Any, actor_id: str, rest: str) -> None:
         del actor_id, rest
-        state = ruleset_runtime.state(instance)
+        state = ruleset_runtime.read_state(instance)
         combat = state.get("combat") if isinstance(state, dict) else None
         if isinstance(combat, dict) and combat.get("active"):
             raise ValueError("战斗进行中不能休息；请先在“权威战斗”中结束战斗")

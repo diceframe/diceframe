@@ -9,6 +9,7 @@ import pytest
 from src.engine.game_instance import GameInstance
 from src.engine.module_state import ModuleStateError
 from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024 import advancement_access
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime, project_combat_view
 from src.rulesets.dnd2024.combat.engine import CombatIntentError
 from src.rulesets.dnd2024.campaign.engine import CampaignIntentError
@@ -266,3 +267,112 @@ def test_private_and_gm_visibility_boundaries():
 
     assert len(gm_combat["combat"]["condition_catalog"]) > 0
     assert len(player_combat["combat"]["condition_catalog"]) == 0
+
+
+def _call_all_reads(runtime: Dnd2024Runtime, instance: Any) -> None:
+    """Invoke every read entry point; domain errors are acceptable, mutation is not."""
+    campaign_engine = runtime._campaign_engine(instance, "en")
+    combat_engine = runtime._combat_engine(instance, None, "en")
+    exploration_engine = runtime._exploration_engine("en")
+    intent = {
+        "intent_id": "probe", "type": "end_turn", "expected_version": 0,
+        "submitted_by": "p1", "actor_id": "player:p1",
+    }
+    calls = [
+        lambda: runtime.gameplay_view(instance, viewer_id="p1", viewer_is_gm=False),
+        lambda: runtime.gameplay_view(instance, viewer_id="gm", viewer_is_gm=True),
+        lambda: runtime.available_intents(instance, "player:p1"),
+        lambda: runtime.build_llm_view(instance),
+        lambda: runtime.director_proposal(instance),
+        lambda: project_combat_view(instance),
+        lambda: runtime.next_automatic_intent(instance),
+        lambda: runtime.validate_rest_context(instance, "p1", "short"),
+        lambda: runtime._rules_outcome(instance, "combat_ended"),
+        lambda: runtime.check_mode_policy(instance, None, "p1"),
+        lambda: combat_engine.validate_intent(instance, intent),
+        lambda: combat_engine.find_check_advantage_sources(instance, "p1", "perception", "player:gm"),
+        lambda: combat_engine.available_intents(instance, "player:p1"),
+        lambda: campaign_engine.validate_intent(instance, intent),
+        lambda: exploration_engine.available_intents(instance, "player:p1"),
+        lambda: advancement_access.project(instance),
+    ]
+    for call in calls:
+        try:
+            call()
+        except (CombatIntentError, CampaignIntentError, ExplorationIntentError,
+                ModuleStateError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+
+
+def test_reads_without_ruleset_runtime_slot_do_not_materialize_it():
+    runtime = Dnd2024Runtime()
+    instance = GameInstance(
+        game_key=("test", "read-purity", "noslot"),
+        world_id="default_fantasy", rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    instance.players["p1"] = {"character_name": "Mira", "character_sheet": {}}
+    instance.modules.pop("ruleset_runtime", None)
+    before = deepcopy(instance.modules)
+    for _ in range(2):
+        _call_all_reads(runtime, instance)
+        assert instance.modules == before
+        assert "ruleset_runtime" not in instance.modules
+
+
+def test_direct_queries_do_not_mutate_incomplete_state():
+    runtime = Dnd2024Runtime()
+    instance = GameInstance(
+        game_key=("test", "read-purity", "direct"),
+        world_id="default_fantasy", rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    instance.players["p1"] = {"character_name": "Mira", "character_sheet": {"hp": 8}}
+    instance.modules["ruleset_runtime"] = {
+        "schema_version": 1,
+        "binding": {"id": "core:dnd2024", "version": 1, "state_schema_version": 1},
+        "state": {"state_schema_version": 1},
+        "event_ledger": [],
+    }
+    before_modules = deepcopy(instance.modules)
+    before_dict = deepcopy(instance.to_dict())
+    for _ in range(2):
+        _call_all_reads(runtime, instance)
+        assert instance.modules == before_modules
+        assert instance.to_dict() == before_dict
+
+
+@pytest.mark.parametrize("bad_version", [True, "v2", 99, 1.5])
+def test_non_integer_or_bool_schema_versions_fail_closed(bad_version):
+    runtime = Dnd2024Runtime()
+    instance = GameInstance(
+        game_key=("test", "read-purity", "badver"),
+        world_id="default_fantasy", rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    instance.players["p1"] = {"character_name": "Mira", "character_sheet": {}}
+    for scope in ("state", "campaign"):
+        state: dict[str, Any] = {"state_schema_version": 1}
+        if scope == "state":
+            state["state_schema_version"] = bad_version
+        else:
+            state["campaign"] = {"schema_version": bad_version, "keep": "me"}
+        instance.modules["ruleset_runtime"] = {
+            "schema_version": 1,
+            "binding": {"id": "core:dnd2024", "version": 1, "state_schema_version": 1},
+            "state": deepcopy(state),
+            "event_ledger": [],
+        }
+        before = deepcopy(instance.modules)
+        campaign_engine = runtime._campaign_engine(instance, "en")
+        with pytest.raises(CampaignIntentError):
+            campaign_engine.gameplay_view(instance)
+        with pytest.raises(CampaignIntentError):
+            campaign_engine.available_intents(instance, "player:p1")
+        assert campaign_engine.validate_intent(
+            instance, {"intent_id": "x", "type": "session_zero.propose",
+                       "expected_version": 0, "submitted_by": "p1"},
+        )["ok"] is False
+        if scope == "state":
+            with pytest.raises(CombatIntentError):
+                runtime._combat_engine(instance, None, "en").gameplay_view(instance)
+            with pytest.raises(ExplorationIntentError):
+                runtime._exploration_engine("en").available_intents(instance, "player:p1")
+        assert instance.modules == before

@@ -187,7 +187,7 @@ def project(instance: Any) -> dict[str, Any]:
 
     from src.engine.modules import ruleset_runtime
 
-    ruleset_state = ruleset_runtime.state(instance)
+    ruleset_state = ruleset_runtime.read_state(instance)
     raw = ruleset_state.get("advancement") if isinstance(ruleset_state, dict) else None
     saved = raw if isinstance(raw, dict) else {}
     mode = str(saved.get("mode") or "milestone")
