@@ -38,14 +38,14 @@ describe('Creator approval actions', () => {
   it('sends the explicit rejection rather than silently ignoring cancel', async () => {
     const { assistant } = await setup()
     await assistant.cancelApproval()
-    expect(mocks.confirm).toHaveBeenCalledWith('session-a', 'approval-a', 'digest-a', false, expect.any(Object))
+    expect(mocks.confirm).toHaveBeenCalledWith('session-a', 'approval-a', 'digest-a', false, expect.any(Object), expect.any(AbortSignal))
     expect(assistant.pendingApproval.value).toBeNull()
   })
 
   it('uses the resume endpoint without approving the plan again', async () => {
     const { assistant } = await setup()
     await assistant.resumeApproval()
-    expect(mocks.resume).toHaveBeenCalledWith('session-a', 'approval-a', 'digest-a', expect.any(Object))
+    expect(mocks.resume).toHaveBeenCalledWith('session-a', 'approval-a', 'digest-a', expect.any(Object), expect.any(AbortSignal))
     expect(mocks.confirm).not.toHaveBeenCalled()
     expect(assistant.pendingApproval.value).toBeNull()
   })

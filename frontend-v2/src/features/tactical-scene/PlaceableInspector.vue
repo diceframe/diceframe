@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { TacticalSceneDocument } from '@/api/tacticalScene'
 import { useLocale } from '@/composables/useLocale'
 import { tacticalEditorCopy } from './copy'
+import { LIGHT_COLOR_PRESETS } from './boardVisuals'
 import type { PlaceableRef } from './useSceneEditor'
 
 const props = defineProps<{
@@ -12,6 +13,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'set-field': [ref: PlaceableRef, field: string, value: number | string | boolean]
+  'set-field-live': [ref: PlaceableRef, field: string, value: number | string | boolean]
+  'edit-end': []
   remove: [refs: PlaceableRef[]]
 }>()
 
@@ -24,6 +27,11 @@ const wall = computed(() => (single.value?.collection === 'walls' ? props.scene.
 const light = computed(() => (single.value?.collection === 'lights' ? props.scene.placeables.lights[single.value.id] ?? null : null))
 const note = computed(() => (single.value?.collection === 'notes' ? props.scene.placeables.notes[single.value.id] ?? null : null))
 const opaque = computed(() => !!single.value && !token.value && !wall.value && !light.value && !note.value)
+
+const tokenNameValue = computed(() => {
+  const raw = token.value?.extensions?.name
+  return typeof raw === 'string' ? raw : ''
+})
 
 function setNumber(field: string, e: Event) {
   const raw = (e.target as HTMLInputElement | HTMLSelectElement).value
@@ -38,6 +46,27 @@ function setChecked(field: string, e: Event) {
 
 function setText(field: string, e: Event) {
   if (single.value) emit('set-field', single.value, field, (e.target as HTMLInputElement | HTMLTextAreaElement).value)
+}
+
+// Continuous controls emit a live write per input event; the parent keeps the
+// whole sweep in one undo gesture and closes it on change/blur/pointerup.
+function setNumberLive(field: string, e: Event) {
+  const raw = (e.target as HTMLInputElement).value
+  if (raw.trim() === '' || !single.value) return
+  const value = Number(raw)
+  if (Number.isFinite(value)) emit('set-field-live', single.value, field, value)
+}
+
+function setTextLive(field: string, e: Event) {
+  if (single.value) emit('set-field-live', single.value, field, (e.target as HTMLInputElement).value)
+}
+
+function presetLabel(key: (typeof LIGHT_COLOR_PRESETS)[number]['key']): string {
+  return copy.value.lightPresetNames[key]
+}
+
+function pickLightPreset(color: string) {
+  if (single.value) emit('set-field', single.value, 'color', color)
 }
 </script>
 
@@ -55,6 +84,9 @@ function setText(field: string, e: Event) {
       </p>
 
       <template v-if="token">
+        <label class="editor-field-block">{{ copy.tokenName }}
+          <input type="text" :value="tokenNameValue" :placeholder="token.canonical_id" data-testid="editor-token-name" @change="setText('name', $event)">
+        </label>
         <div class="editor-field-grid">
           <label>{{ copy.positionX }}<input type="number" step="1" :value="token.position.x" data-testid="editor-token-x" @change="setNumber('x', $event)"></label>
           <label>{{ copy.positionY }}<input type="number" step="1" :value="token.position.y" data-testid="editor-token-y" @change="setNumber('y', $event)"></label>
@@ -70,8 +102,14 @@ function setText(field: string, e: Event) {
             </select>
           </label>
         </div>
-        <label class="editor-check"><input type="checkbox" :checked="token.hidden" data-testid="editor-token-hidden" @change="setChecked('hidden', $event)"> {{ copy.hidden }}</label>
-        <label class="editor-check"><input type="checkbox" :checked="token.locked" data-testid="editor-token-locked" @change="setChecked('locked', $event)"> {{ copy.locked }}</label>
+        <label class="editor-range-field">
+          <span>{{ copy.tokenAlpha }} <strong>{{ Math.round(token.alpha * 100) }}%</strong></span>
+          <input type="range" min="0.1" max="1" step="0.05" :value="token.alpha" data-testid="editor-token-alpha" @input="setNumberLive('alpha', $event)" @change="emit('edit-end')" @pointerup="emit('edit-end')" @blur="emit('edit-end')">
+        </label>
+        <div class="editor-check-row">
+          <label class="editor-check"><input type="checkbox" :checked="token.hidden" data-testid="editor-token-hidden" @change="setChecked('hidden', $event)"> {{ copy.hidden }}</label>
+          <label class="editor-check"><input type="checkbox" :checked="token.locked" data-testid="editor-token-locked" @change="setChecked('locked', $event)"> {{ copy.locked }}</label>
+        </div>
       </template>
 
       <template v-else-if="wall">
@@ -82,17 +120,23 @@ function setText(field: string, e: Event) {
           <label>{{ copy.wallEndpoints }} y1<input type="number" step="1" :value="wall.endpoints.y1" data-testid="editor-wall-y1" @change="setNumber('y1', $event)"></label>
           <label>{{ copy.direction }}
             <select :value="wall.direction" data-testid="editor-wall-direction" @change="setNumber('direction', $event)">
-              <option :value="0">0</option><option :value="1">1</option><option :value="2">2</option>
+              <option :value="0">{{ copy.directionBoth }}</option>
+              <option :value="1">{{ copy.directionLeft }}</option>
+              <option :value="2">{{ copy.directionRight }}</option>
             </select>
           </label>
           <label>{{ copy.door }}
             <select :value="wall.door" data-testid="editor-wall-door" @change="setNumber('door', $event)">
-              <option :value="0">0</option><option :value="1">1</option><option :value="2">2</option>
+              <option :value="0">{{ copy.doorNone }}</option>
+              <option :value="1">{{ copy.doorNormal }}</option>
+              <option :value="2">{{ copy.doorSecret }}</option>
             </select>
           </label>
           <label>{{ copy.doorState }}
             <select :value="wall.door_state" data-testid="editor-wall-door-state" @change="setNumber('door_state', $event)">
-              <option :value="0">0</option><option :value="1">1</option><option :value="2">2</option>
+              <option :value="0">{{ copy.doorClosed }}</option>
+              <option :value="1">{{ copy.doorOpen }}</option>
+              <option :value="2">{{ copy.doorLocked }}</option>
             </select>
           </label>
         </div>
@@ -102,11 +146,30 @@ function setText(field: string, e: Event) {
         <div class="editor-field-grid">
           <label>{{ copy.positionX }}<input type="number" step="1" :value="light.position.x" data-testid="editor-light-x" @change="setNumber('x', $event)"></label>
           <label>{{ copy.positionY }}<input type="number" step="1" :value="light.position.y" data-testid="editor-light-y" @change="setNumber('y', $event)"></label>
-          <label>{{ copy.lightRadiusDim }}<input type="number" step="5" min="0" :value="light.radius.dim" data-testid="editor-light-dim" @change="setNumber('dim', $event)"></label>
-          <label>{{ copy.lightRadiusBright }}<input type="number" step="5" min="0" :value="light.radius.bright" data-testid="editor-light-bright" @change="setNumber('bright', $event)"></label>
+          <label>{{ copy.lightRadiusDim }}<input type="number" step="10" min="0" :value="light.radius.dim" data-testid="editor-light-dim" @change="setNumber('dim', $event)"></label>
+          <label>{{ copy.lightRadiusBright }}<input type="number" step="10" min="0" :value="light.radius.bright" data-testid="editor-light-bright" @change="setNumber('bright', $event)"></label>
           <label>{{ copy.intensity }}<input type="number" step="0.1" min="0" max="1" :value="light.intensity" data-testid="editor-light-intensity" @change="setNumber('intensity', $event)"></label>
           <label>{{ copy.angle }}<input type="number" step="5" min="0" max="360" :value="light.angle" data-testid="editor-light-angle" @change="setNumber('angle', $event)"></label>
-          <label>{{ copy.color }}<input type="text" :value="light.color" placeholder="#rrggbb" data-testid="editor-light-color" @change="setText('color', $event)"></label>
+        </div>
+        <label class="editor-field-block">{{ copy.color }}
+          <div class="editor-color-input-row">
+            <input type="color" class="editor-color-swatch" :value="light.color || '#ffd27f'" @input="setTextLive('color', $event)" @change="emit('edit-end')" @pointerup="emit('edit-end')" @blur="emit('edit-end')">
+            <input type="text" :value="light.color" placeholder="#rrggbb" data-testid="editor-light-color" @change="setText('color', $event)">
+          </div>
+        </label>
+        <div class="editor-light-presets" :aria-label="copy.lightPresets">
+          <button
+            v-for="preset in LIGHT_COLOR_PRESETS"
+            :key="preset.color"
+            type="button"
+            class="editor-light-preset"
+            :class="{ active: (light.color || '').toLowerCase() === preset.color.toLowerCase() }"
+            :title="presetLabel(preset.key)"
+            @click="pickLightPreset(preset.color)"
+          >
+            <span class="editor-light-preset-dot" :style="{ background: preset.color }" />
+            <span>{{ presetLabel(preset.key) }}</span>
+          </button>
         </div>
         <label class="editor-check"><input type="checkbox" :checked="light.hidden" data-testid="editor-light-hidden" @change="setChecked('hidden', $event)"> {{ copy.hidden }}</label>
       </template>

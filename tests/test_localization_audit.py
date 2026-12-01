@@ -141,14 +141,15 @@ def test_the_interfaces_are_scanned_including_the_orchestrator(error_codes) -> N
     """`api.py` 直接组装响应体；漏扫它等于给 orchestrator 开一条免检通道。"""
 
     assert "src/webui/api.py" in error_codes.SCAN_FILES
+    assert {"src/webui/services", "src/webui/routes"} <= set(error_codes.SCAN_DIRS)
     scanned = set(error_codes.scan())
-    assert any(name.startswith("src/webui/services/") for name in scanned)
-    assert any(name.startswith("src/webui/routes/") for name in scanned)
-    # `api.py` declared its last undeclared payload, so it is no longer in
-    # `scan()` (which only lists files that still have one). The guarantee
-    # that matters — the orchestrator is not a free pass — is that the
-    # scanner really parses and walks it, which running it proves.
+    # The orchestrator and the whole routes tree have declared every payload,
+    # so they no longer appear in `scan()` (which lists only files that still
+    # have an undeclared one). The guarantee that matters is that the scanner
+    # really walks all three surfaces — the services tree is the one that
+    # still has the documented exceptions.
     assert error_codes.undeclared_sites(error_codes.ROOT / "src/webui/api.py") == []
+    assert any(name.startswith("src/webui/services/") for name in scanned)
 
 
 def test_a_payload_that_only_declares_code_still_counts(tmp_path: Path, error_codes) -> None:

@@ -1,0 +1,228 @@
+"""Hit points, temporary HP, death saves, revival, and relentless-rage reducers."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from typing import Any
+
+from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
+from src.rulesets.events import EventBatchError
+
+from .primitives import RELENTLESS_RAGE_DECISION
+from .primitives import actor_kind as _actor_kind
+from .reducer_common import EventHandler, ReduceContext, canonical_actor_character
+
+
+def end_damage_conditions(
+    conditions: dict[str, Any],
+    before_hp: int,
+    after_hp: int,
+    event: dict[str, Any],
+) -> None:
+    """Remove the conditions whose own text says damage ends them.
+
+    Turn Undead is the first such effect: "this effect ends early on the
+    creature if it takes any damage".  The flag lives on the condition, so
+    a later effect with the same wording needs no branch here.
+
+    ``turn_effect_preserved`` is how one *specific* damage source opts out:
+    Sear Undead damages the turned Undead without ending the turn, and that
+    sentence belongs to the damage event, not to this sweep.  Protection
+    from Pose is not required either -- only a *reduction in Hit Points*
+    ends an effect, so a fully resisted hit leaves it in place.
+    """
+
+    if after_hp >= before_hp or event.get("turn_effect_preserved"):
+        return
+    for condition_id, meta in list(conditions.items()):
+        if isinstance(meta, dict) and meta.get("ends_on_damage"):
+            conditions.pop(condition_id, None)
+
+
+def open_relentless_rage(
+    snapshot: dict[str, Any],
+    target_id: str,
+    before: int,
+    event: dict[str, Any],
+    marker: dict[str, Any],
+) -> None:
+    """Hold the damage and offer the zero-HP survival save.
+
+    ``decision_id`` is derived from round/turn/HP so a replay that reaches
+    the same damage produces the same window instead of a second one.
+    """
+
+    combat = snapshot["ruleset_state"]["combat"]
+    decision_id = (
+        f"relentless-rage:{target_id}:{combat.get('round', 0)}:"
+        f"{combat.get('turn_index', 0)}:{before}"
+    )
+    pending = combat.setdefault("pending_decisions", [])
+    if any(item.get("decision_id") == decision_id for item in pending):
+        return
+    pending.append({
+        "decision_id": decision_id,
+        "kind": RELENTLESS_RAGE_DECISION,
+        "actor_id": target_id,
+        "assigned_to": str(marker.get("assigned_to") or ""),
+        "options": ["use", "decline"],
+        "dc": int(marker["dc"]),
+        "dc_step": int(marker.get("dc_step", 5) or 5),
+        "hp_amount": int(marker.get("hp_amount", 0) or 0),
+        "save_ability": str(marker.get("save_ability") or "con"),
+        "damage_event": {**deepcopy(event), "relentless_deferred": True},
+    })
+
+
+def apply_temp_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
+    """授予临时生命值：玩家/同伴走 keep-max，敌人 fail closed.
+
+    临时生命值既不是治疗也不是生命值本身：不碰 unconscious / stable /
+    death_saves / hp，也不受 max_hp clamp。规则书的“保留原值或新值”简化为
+    保留较高者（确定性引擎下较低值永远是非理性选择）。
+    """
+
+    target_id = str(event["target_id"])
+    kind, raw_id = _actor_kind(target_id)
+    if kind not in {"player", "companion"}:
+        raise EventBatchError("temp HP target actor is invalid")
+    character = canonical_actor_character(snapshot, kind, raw_id)
+    resources = character["resources"]
+    resources["temp_hp"] = max(
+        int(resources.get("temp_hp", 0) or 0), int(event["amount"])
+    )
+
+
+def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
+    target_id = str(event["target_id"])
+    kind, raw_id = _actor_kind(target_id)
+    delta = int(event["delta"])
+    # 临时 HP 会在下面被吸收，从而把 delta 改成 0；死亡豁免必须依据
+    # “0 HP 角色是否真的受到伤害”的原始事实，而不是吸收后的剩余伤害。
+    raw_damage = delta
+    if kind in {"player", "companion"}:
+        character = canonical_actor_character(snapshot, kind, raw_id)
+        resources = character["resources"]
+        before = int(resources.get("hp", 0) or 0)
+        maximum = int(resources.get("max_hp", 0) or 0)
+        # 优先失去临时生命值：伤害先吸收，余下的才扣 hp；事件的 amount
+        # 仍是打出的伤害，吸收只反映在资源状态上。
+        temp = int(resources.get("temp_hp", 0) or 0)
+        if delta < 0 and temp > 0 and not event.get("healing"):
+            absorbed = min(temp, -delta)
+            resources["temp_hp"] = temp - absorbed
+            delta += absorbed
+        next_hp = max(0, min(maximum, before + delta))
+        relentless = event.get("relentless")
+        if (
+            isinstance(relentless, dict)
+            and next_hp <= 0
+            and before > 0
+            and not event.get("relentless_deferred")
+        ):
+            # 归零前拦截：临时 HP 已经吸收，但 HP 本身不动、昏迷与结束
+            # 狂暴都还没发生。伤害随决策挂起，等本人决定是否用这次特性。
+            open_relentless_rage(snapshot, target_id, before, event, relentless)
+            return
+        resources["hp"] = next_hp
+        conditions = character.setdefault("conditions", {})
+        end_damage_conditions(conditions, before, next_hp, event)
+        if resources["hp"] <= 0:
+            conditions["unconscious"] = {"source": "zero_hp"}
+            # 昏迷即失能：狂暴立即结束。
+            conditions.pop("rage", None)
+            death = conditions.setdefault("death_saves", {"successes": 0, "failures": 0})
+            if before == 0 and raw_damage < 0:
+                death["failures"] = min(
+                    3, int(death.get("failures", 0)) + (2 if event.get("critical") else 1)
+                )
+                if death["failures"] >= 3:
+                    conditions["dead"] = {"source": "damage_at_zero_hp"}
+                    conditions.pop("unconscious", None)
+                    clear_attunement_on_death(character)
+        elif delta > 0:
+            conditions.pop("unconscious", None)
+            conditions.pop("stable", None)
+            conditions["death_saves"] = {"successes": 0, "failures": 0}
+    elif kind == "enemy":
+        enemy = snapshot["ruleset_state"]["combat"]["enemies"][raw_id]
+        before_hp = int(enemy["hp"])
+        enemy["hp"] = max(0, min(int(enemy["max_hp"]), before_hp + delta))
+        end_damage_conditions(
+            enemy.setdefault("conditions", {}), before_hp, int(enemy["hp"]), event,
+        )
+        if enemy["hp"] <= 0:
+            enemy.setdefault("conditions", {})["defeated"] = {"source": "zero_hp"}
+    else:
+        raise EventBatchError("HP target actor is invalid")
+
+
+def _reduce_resource_changed(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    combat = snapshot["ruleset_state"]["combat"]
+    if (
+        event.get("resource") == "hp"
+        and int(event.get("delta", 0) or 0) < 0
+        and event.get("feature_id") == "hunter_s_mark"
+        and event.get("source_actor_id")
+    ):
+        # 标记伤害真的落地了：Superior Hunter's Prey 的前提是"你本回合对
+        # 标记目标造成过伤害"，记在账本上比让调用方自己声明更可靠。
+        history = combat.setdefault("mark_damage_history", [])
+        history.append({
+            "actor_id": str(event.get("source_actor_id") or ""),
+            "target_id": str(event.get("target_id") or ""),
+            "round": int(combat.get("round", 0) or 0),
+            "turn_index": int(combat.get("turn_index", 0) or 0),
+        })
+        return
+    if str(event.get("resource") or "hp") == "temp_hp":
+        apply_temp_hp_change(snapshot, event)
+    else:
+        apply_hp_change(snapshot, event)
+
+
+def _reduce_character_revived(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    kind, raw_id = _actor_kind(str(event["actor_id"]))
+    if kind != "player" or raw_id not in snapshot["characters"]:
+        raise EventBatchError("revived actor must be an existing player")
+    character = snapshot["characters"][raw_id]
+    resources = character.setdefault("resources", {})
+    max_hp = int(resources.get("max_hp", 0) or 0)
+    hp = max(1, int(event.get("hp", 1) or 1))
+    if max_hp > 0:
+        hp = min(max_hp, hp)
+    resources["hp"] = hp
+    conditions = character.setdefault("conditions", {})
+    for condition in ("dead", "unconscious", "stable", "death_saves"):
+        conditions.pop(condition, None)
+
+
+def _reduce_death_save_resolved(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    _kind, raw_id = _actor_kind(str(event["actor_id"]))
+    character = snapshot["characters"][raw_id]
+    character.setdefault("conditions", {})["death_saves"] = {
+        "successes": int(event["successes"]), "failures": int(event["failures"]),
+    }
+    if event.get("hp"):
+        character["resources"]["hp"] = int(event["hp"])
+        character["conditions"].pop("unconscious", None)
+    if event.get("stable"):
+        character["conditions"]["stable"] = {"duration": "until_healed"}
+    if event.get("dead"):
+        character["conditions"]["dead"] = {"source": "death_saves"}
+        character["conditions"].pop("unconscious", None)
+        # 死亡终止全部同调；复活不会把绑定还回来。
+        clear_attunement_on_death(character)
+
+
+HEALTH_HANDLERS: dict[str, EventHandler] = {
+    "resource.changed": _reduce_resource_changed,
+    "dnd2024.character.revived": _reduce_character_revived,
+    "dnd2024.death_save.resolved": _reduce_death_save_resolved,
+}

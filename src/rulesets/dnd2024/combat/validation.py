@@ -880,7 +880,7 @@ class CombatValidationMixin(
         intent_type = str(intent.get("type") or "")
         if intent_type not in INTENT_TYPES:
             raise CombatIntentError("intent type is not supported")
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         if intent_type == "ability_check":
             # 成本可变的检定不属于"动作经济块"，所以放在通用分支之前：
             # 挂在 hide 那段里会因为外层的动作成本守卫而永远不执行。

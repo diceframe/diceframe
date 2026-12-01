@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.application_actions import ActionRegistry
-from src.webui.services.assistant_agent import validate_arguments
+from src.tool_arguments import validate_arguments
 
 
 @dataclass(frozen=True)

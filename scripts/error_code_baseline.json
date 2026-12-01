@@ -1,7 +1,6 @@
 {
   "note": "ADR-0015 §4 ratchet: undeclared interface errors per file. Only decrease.",
   "files": {
-    "src/webui/routes/creator.py": 2,
     "src/webui/services/memory.py": 2,
     "src/webui/services/turns.py": 1,
     "src/webui/services/updater.py": 1

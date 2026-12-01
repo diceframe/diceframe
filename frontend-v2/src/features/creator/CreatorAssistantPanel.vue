@@ -35,7 +35,8 @@ const props = withDefaults(defineProps<{ expanded?: boolean; wide?: boolean; rev
 const emit = defineEmits<{ close: []; toggleExpanded: []; 'files-changed': [paths: string[]]; task: [task: AgentTask | null] }>()
 const { t, locale } = useLocale()
 const _projectScope = computed(() => props.projectId)
-const { messages, streaming, send: _rawSend, stop, retryLast, pendingApproval, drafts, status, navigation, actionBusy, actionError, confirmApproval, resumeApproval, cancelApproval, reviewDraft, saveDraft, invalidateApproval, authorization, task, authorizationBusy, authorizationError, authorize, sessionId } = useCreatorAssistant(_projectScope)
+const creatorAssistant = useCreatorAssistant(_projectScope)
+const { messages, streaming, send: _rawSend, stop, retryLast, pendingApproval, drafts, status, navigation, actionBusy, actionError, confirmApproval, resumeApproval, cancelApproval, reviewDraft, saveDraft, invalidateApproval, authorization, task, authorizationBusy, authorizationError, authorize, sessionId } = creatorAssistant
 // 工作室需要在本轮写作时显示进度；任务状态只在助手内部，向上透传一层。
 watch(task, value => emit('task', value || null), { immediate: true, deep: true })
 const attachments = useAssistantAttachments(sessionId, locale)
@@ -262,34 +263,17 @@ const imageUrls = ref<Record<string, string>>({})
 const imageLoads = new Set<string>()
 const draft = ref('')
 const voice = useAssistantVoice()
-const conversationsApi = useAssistantConversations()
+const conversationsApi = useAssistantConversations({ scope: _projectScope, assistant: creatorAssistant })
 const { conversations, activeId: activeConversationId } = conversationsApi
 const conversationCopy = computed(() => assistantConversationCopy(locale.value))
 const historyOpen = ref(false)
 const renamingId = ref('')
 const renameDraft = ref('')
 const conversationBusy = computed(() => streaming.value || actionBusy.value)
-const conversationScope = ref<'project' | 'all'>('project')
-const CONV_PROJECT_KEY = 'diceframe_creator_conv_projects'
-function readConvProjects(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem(CONV_PROJECT_KEY) || '{}') as Record<string, string> } catch { return {} }
-}
-const convProjects = ref<Record<string, string>>(readConvProjects())
-function tagActiveConversation() {
-  if (!props.projectId || !messages.value.length) return
-  const id = activeConversationId.value
-  if (convProjects.value[id] === props.projectId) return
-  convProjects.value = { ...convProjects.value, [id]: props.projectId }
-  try { localStorage.setItem(CONV_PROJECT_KEY, JSON.stringify(convProjects.value)) } catch { /* optional */ }
-}
-watch([activeConversationId, () => messages.value.length, () => props.projectId], tagActiveConversation, { immediate: true })
 const conversationList = computed(() => {
-  let list = [...conversations.value]
+  const list = [...conversations.value]
   if (messages.value.length && !list.some(item => item.id === activeConversationId.value)) {
-    list.unshift({ id: activeConversationId.value, title: '', createdAt: Date.now(), updatedAt: Date.now(), sessionId: null, messages: [] })
-  }
-  if (props.projectId && conversationScope.value === 'project') {
-    list = list.filter(item => item.id === activeConversationId.value || convProjects.value[item.id] === props.projectId)
+    list.unshift({ id: activeConversationId.value, title: '', createdAt: Date.now(), updatedAt: Date.now(), sessionId: sessionId.value, messages: [] })
   }
   return list
 })
@@ -751,10 +735,6 @@ function toggleTaskWorkspace() {
       <button type="button" class="assistant-history-new" :disabled="conversationBusy" @click="newConversation">
         <NIcon :component="AddOutline" /> {{ conversationCopy.newConversation }}
       </button>
-      <div v-if="props.projectId" class="assistant-history-scopes" role="group" :aria-label="conversationCopy.history">
-        <button type="button" :class="['assistant-history-scope', { active: conversationScope === 'project' }]" :aria-pressed="conversationScope === 'project'" @click="conversationScope = 'project'">{{ locale === 'zh-CN' ? '当前工程' : 'This project' }}</button>
-        <button type="button" :class="['assistant-history-scope', { active: conversationScope === 'all' }]" :aria-pressed="conversationScope === 'all'" @click="conversationScope = 'all'">{{ locale === 'zh-CN' ? '全部' : 'All' }}</button>
-      </div>
       <p v-if="!conversationList.length" class="assistant-history-empty">{{ conversationCopy.empty }}</p>
       <ul>
         <li

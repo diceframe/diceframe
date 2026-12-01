@@ -149,7 +149,7 @@ def _companion_roster(instance: GameInstance) -> dict[str, dict[str, Any]]:
     只返回活跃且有 canonical 角色卡的队友；generic planner 不感知规则集差异，
     没有该状态时（CoC 等）自然为空。
     """
-    state = ruleset_runtime.state(instance)
+    state = ruleset_runtime.read_state(instance)
     party = state.get("party") if isinstance(state, dict) else None
     companions = party.get("companions") if isinstance(party, dict) else None
     if not isinstance(companions, dict):

@@ -108,7 +108,7 @@ def resolve_v2_encounter_access(
         encounter_id = v2_encounter_instance_id(
             str(progress.get("adventure_id") or adventure_id), node_id,
         )
-        state = ruleset_runtime.state(instance)
+        state = ruleset_runtime.read_state(instance)
         combat = state.get("combat") if isinstance(state, dict) else None
         combat = combat if isinstance(combat, dict) else {}
         history = state.get("combat_history") if isinstance(state, dict) else []
@@ -166,7 +166,7 @@ def resolve_story_encounter_access(
         or ""
     )
     encounter_id = story_encounter_instance_id(adventure_id, step_id)
-    state = ruleset_runtime.state(instance)
+    state = ruleset_runtime.read_state(instance)
     combat = state.get("combat") if isinstance(state, dict) else None
     combat = combat if isinstance(combat, dict) else {}
     history = state.get("combat_history") if isinstance(state, dict) else []

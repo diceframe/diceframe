@@ -99,8 +99,7 @@ def _death_attunement_events(
 @dataclass(slots=True)
 class Dnd2024CombatEngine(
     # The three mixins below carry the engine's own availability, condition, and
-    # environment rules; they must stay ahead of the sibling mixins so that
-    # ``super(CombatAvailabilityMixin, self)`` still reaches CombatViewMixin.
+    # environment rules alongside the sibling stage mixins.
     CombatAvailabilityMixin, CombatConditionsMixin, CombatEnvironmentMixin,
     CombatValidationMixin, CombatResolutionMixin,
     CombatSpellResolutionMixin, CombatHitResolutionMixin,
@@ -127,10 +126,6 @@ class Dnd2024CombatEngine(
     # 避免引擎自己猜测 bundle 目录。
     locale_loader: Any | None = None
     supported_locales: tuple[str, ...] = ()
-    # 掩护等级查询的调用深度（同步方法内使用）：灵光投影内部重建 actor
-    # 视图时视图不再嵌套查询掩护，环在此断开。0 = 不在掩护计算中。
-    # 读写方是 environment mixin 的 ``cover_level``；字段属于引擎。
-    _cover_depth: int = 0
     catalog: Dnd2024CombatCatalog = field(init=False)
     spells: Dnd2024SpellCatalog = field(init=False)
     features: Dnd2024ClassFeatureResolver = field(init=False)
@@ -142,17 +137,17 @@ class Dnd2024CombatEngine(
         self.spells = Dnd2024SpellCatalog.from_bundle(self.bundle)
         self.features = Dnd2024ClassFeatureResolver(self.bundle)
 
-    def initialize_state(self, instance: Any) -> dict[str, Any]:
-        state = ruleset_runtime.state(instance)
-        if not isinstance(state, dict):
-            raise CombatIntentError("ruleset_state must be an object")
+    def _normalize_combat_state(self, state: dict[str, Any]) -> dict[str, Any]:
         state.setdefault("state_schema_version", 1)
         state.setdefault("version", 0)
         state.setdefault("combat_history", [])
         # AI 队友的权威角色资源挂在 DND 自己的 party 状态下（不进 instance.players）；
         # 旧存档缺省自动补齐，行为不变。
         state.setdefault("party", {"companions": {}})
-        state["party"].setdefault("companions", {})
+        if isinstance(state.get("party"), dict):
+            state["party"].setdefault("companions", {})
+        else:
+            state["party"] = {"companions": {}}
         state.setdefault("combat", {
             "status": "none", "round": 0, "turn_index": 0,
             "initiative": [], "enemies": {}, "positions": {},
@@ -160,11 +155,38 @@ class Dnd2024CombatEngine(
             # 持握与骑乘是遭遇级状态；旧档没有这两个键时同样安全。
             "hands": {}, "mounted": {},
         })
-        if state.get("state_schema_version") != 1:
-            raise CombatIntentError("unsupported D&D 2024 combat state schema")
         if not isinstance(state.get("combat_history"), list):
             raise CombatIntentError("combat_history must be an array")
         return state
+
+    def initialize_state(self, instance: Any) -> dict[str, Any]:
+        state = ruleset_runtime.state(instance)
+        if not isinstance(state, dict):
+            raise CombatIntentError("ruleset_state must be an object")
+        schema_version = state.get("state_schema_version")
+        if schema_version is not None and (
+            isinstance(schema_version, bool) or schema_version != 1
+        ):
+            raise CombatIntentError("unsupported D&D 2024 combat state schema")
+        return self._normalize_combat_state(state)
+
+    def read_state(self, instance: Any) -> dict[str, Any]:
+        """Pure read-only state projection: never mutates live authoritative state.
+
+        ``ruleset_runtime.read_state`` already returns a detached copy, so the
+        projection can normalize it in place.  ``ModuleStateError`` is a
+        runtime-level fail-closed signal and must reach the caller unchanged.
+        """
+        raw_state = ruleset_runtime.read_state(instance)
+        if not isinstance(raw_state, dict):
+            raise CombatIntentError("ruleset_state must be an object")
+        schema_version = raw_state.get("state_schema_version")
+        if schema_version is not None and (
+            isinstance(schema_version, bool) or schema_version != 1
+        ):
+            raise CombatIntentError("unsupported D&D 2024 combat state schema")
+        return self._normalize_combat_state(raw_state)
+
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:
             self._validate(instance, intent)
@@ -436,7 +458,7 @@ class Dnd2024CombatEngine(
             for uid in sorted(getattr(instance, "players", {}) or {})
         ]
         party = (
-            ruleset_runtime.state(instance).get("ruleset_state", {}) or {}
+            ruleset_runtime.read_state(instance).get("ruleset_state", {}) or {}
         ).get("party", {}) or {}
         ids.extend(
             _companion_actor(str(companion_id))
@@ -770,7 +792,7 @@ class Dnd2024CombatEngine(
     def gameplay_view(
         self, instance: Any, viewer_id: str = "", viewer_is_gm: bool = True,
     ) -> dict[str, Any]:
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         grid = spatial.is_grid(combat)
         actors: list[dict[str, Any]] = []

@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from dataclasses import fields
+from types import SimpleNamespace
 
 import pytest
 
@@ -259,3 +260,44 @@ def test_transaction_restore_deepcopies_state_and_ledger_without_touching_bindin
     module.state(instance)["combat"]["status"] = "none"
     module.event_ledger(instance)[0]["events"].clear()
     assert snapshot == VALUES
+
+
+def test_ruleset_runtime_read_apis_are_pure():
+    empty_instance = SimpleNamespace(modules={})
+    assert module.read_binding(empty_instance) == {}
+    assert module.read_state(empty_instance) == {}
+    assert module.read_event_ledger(empty_instance) == []
+    assert module.MODULE_NAME not in empty_instance.modules
+
+    instance = populated_instance()
+    before_modules = deepcopy(instance.modules)
+    read_state = module.read_state(instance)
+    read_binding = module.read_binding(instance)
+    read_ledger = module.read_event_ledger(instance)
+
+    assert read_state == module.state(instance)
+    assert read_state is not module.state(instance)
+    assert read_binding == module.binding(instance)
+    assert read_binding is not module.binding(instance)
+    assert read_ledger == module.event_ledger(instance)
+    assert read_ledger is not module.event_ledger(instance)
+
+    # Mutating read copies never affects authoritative state
+    read_state["injected"] = True
+    read_binding["injected"] = True
+    read_ledger.append({"injected": True})
+    assert instance.modules == before_modules
+
+    # Unknown schema version fails closed and preserves slot
+    unknown_slot = {"schema_version": 99, "opaque": [123]}
+    unknown_instance = new_instance(modules={module.MODULE_NAME: unknown_slot})
+    before_unknown = deepcopy(unknown_instance.modules)
+    with pytest.raises(ModuleStateError):
+        module.read_slot(unknown_instance)
+    with pytest.raises(ModuleStateError):
+        module.read_state(unknown_instance)
+    with pytest.raises(ModuleStateError):
+        module.read_binding(unknown_instance)
+    with pytest.raises(ModuleStateError):
+        module.read_event_ledger(unknown_instance)
+    assert unknown_instance.modules == before_unknown

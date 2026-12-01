@@ -111,6 +111,24 @@ def _project_collection(
     return projected
 
 
+def _project_walls(placeables: Any) -> dict[str, Any]:
+    """Project walls without revealing unopened secret doors to a seat.
+
+    Secret doors (``door == 2``) stay indistinguishable from ordinary walls
+    until they are opened (``door_state == 1``); the player payload must not
+    carry the secret marker early, so it is replaced by ``door = 0``.
+    """
+
+    projected = _project_collection(placeables, "walls", WALL_PLAYER_FIELDS)
+    for wall in projected.values():
+        if wall.get("door") == 2 and wall.get("door_state") != 1:
+            # Match an ordinary wall exactly: a retained "locked" state would
+            # still hint that something is hidden here.
+            wall["door"] = 0
+            wall["door_state"] = 0
+    return projected
+
+
 def project_tactical_scene_player(
     document: Mapping[str, Any],
     *,
@@ -140,7 +158,7 @@ def project_tactical_scene_player(
     # The three keys are always present so the seat shape stays stable.
     projection["placeables"] = {
         "tokens": tokens,
-        "walls": _project_collection(placeables, "walls", WALL_PLAYER_FIELDS),
+        "walls": _project_walls(placeables),
         "lights": _project_collection(
             placeables, "lights", LIGHT_PLAYER_FIELDS, skip_hidden=True,
         ),
