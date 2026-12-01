@@ -11,6 +11,7 @@ from src.engine.staged_transaction import fork_domain_state
 from ..character.builder import ability_modifier
 from ..features.attack_declarations import (
     STUNNING_STRIKE, HitConditionContext, granted_strike_selection, plan_hit_conditions,
+    shove_effect, shove_save_ability,
 )
 from ..features.models import FeatureCapability, ResourceCost
 from .action_adapter import formula_node_from_dice_formula, roll_damage_node
@@ -303,6 +304,81 @@ class CombatMartialActionsMixin:
             intent,
         )))
         return declarations
+
+    def _unarmed_option_events(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
+        target: dict[str, Any], weapon: dict[str, Any], check: dict[str, Any],
+        intent: dict[str, Any], rng: Any, *, option: str,
+    ) -> list[dict[str, Any]]:
+        """SRD 5.2.1 p90: the Unarmed Strike's Grapple / Shove options.
+
+        Three options share one attack roll: Damage, Grapple, Shove.  The last
+        two do not deal damage -- a success on the attack only opens the
+        target's save.  The DC is 8 + PB + Strength modifier for both, and the
+        target picks Strength or Dexterity for its save (the caller may name
+        one; otherwise the better of the two is used).
+        """
+
+        actor_id = str(actor["actor_id"])
+        target_id = str(target["actor_id"])
+        ability = shove_save_ability(intent)
+        saves = target.get("saving_throws") or {}
+        if ability not in {"str", "dex"}:
+            str_mod = int(saves.get("str", 0) or 0)
+            dex_mod = int(saves.get("dex", 0) or 0)
+            ability = "dex" if dex_mod > str_mod else "str"
+        dc = (
+            8 + int(actor.get("proficiency_bonus", 0) or 0)
+            + ability_modifier(actor["abilities"].get("str", 10))
+        )
+        roll = int(rng.randint(1, 20))
+        modifier = int(saves.get(ability, 0) or 0)
+        total = roll + modifier
+        success = total >= dc
+        events: list[dict[str, Any]] = [{
+            "type": "check.resolved", "kind": "unarmed_save",
+            "actor_id": target_id, "ability": ability,
+            "rolls": [roll], "natural": roll, "modifier": modifier,
+            "total": total, "target": dc, "success": success,
+            "source_actor_id": actor_id, "unarmed_option": option,
+        }]
+        if success:
+            return events
+        if option == "grapple":
+            events.extend([
+                {
+                    "type": "condition.applied", "target_id": target_id,
+                    "condition": "grappled",
+                    "source_actor_id": actor_id,
+                    "source_feature": "unarmed_strike",
+                    # 挣脱要用施加时的 DC，所以它必须随条件实例落下来。
+                    "escape_dc": dc,
+                },
+                {
+                    "type": "dnd2024.grapple.started", "target_id": target_id,
+                    "by": actor_id, "dc": dc,
+                },
+            ])
+            return events
+        if shove_effect(intent) == "prone":
+            events.append({
+                "type": "condition.applied", "target_id": target_id,
+                "condition": "prone",
+                "source_actor_id": actor_id,
+                "source_feature": "unarmed_strike",
+            })
+            return events
+        direction = (
+            1 if self._position(combat, target_id) >= self._position(combat, actor_id)
+            else -1
+        )
+        events.append({
+            "type": "dnd2024.position.changed", "actor_id": target_id,
+            "feet": 5, "away_from": actor_id,
+            "distance": direction * 5, "forced": True,
+            "source_feature": "unarmed_strike",
+        })
+        return events
 
     def _hit_condition_events(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,

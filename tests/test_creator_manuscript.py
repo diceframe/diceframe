@@ -324,6 +324,44 @@ def test_manuscript_references_become_a_story_bible():
     assert all('source_kind' in ref and 'source_id' in ref for ref in result.references)
 
 
+def test_compile_structure_matches_the_compiled_adventure(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', '夜雾之城')['project']['id']
+    story = ('# 夜雾之城\n\n## 第一章\n\n### 场景 1\n\n@choice 去码头 -> harbor\n\n'
+             '### 场景 2\n\n@npc mara\n正文。\n')
+    files = {'plugin.json': PLUGIN, 'manuscript/01-harbor.md': story}
+    store.update('alice', project_id, expected_revision=0, files=files)
+    report = store.compile('alice', project_id)
+    assert report['ok'], report['errors']
+    assert [entry['directory'] for entry in report['structure']] == ['01-harbor']
+    entry = report['structure'][0]
+    assert entry['path'] == 'manuscript/01-harbor.md'
+    graph = json.loads(compile_project(files).compiled['adventures/01-harbor/adventure.json'])
+    assert entry['title'] == graph['name']
+    assert entry['start_node_ids'] == graph['start_node_ids']
+    assert [(chapter['id'], chapter['name']) for chapter in entry['chapters']] == [
+        (chapter['id'], chapter['name']) for chapter in graph['chapters']]
+    scenes = {scene['id']: scene for chapter in entry['chapters'] for scene in chapter['scenes']}
+    assert list(scenes) == [node['id'] for node in graph['nodes']]
+    for node in graph['nodes']:
+        assert scenes[node['id']]['type'] == node['type']
+        assert scenes[node['id']]['transitions'] == [
+            {'to': transition['to'], **{key: transition[key]
+                                        for key in ('choice_id', 'choice_label') if transition.get(key)}}
+            for transition in node['transitions']]
+
+
+def test_compile_structure_is_empty_without_or_with_a_broken_compile(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', 'Plain pack')['project']['id']
+    store.update('alice', project_id, expected_revision=0, files={'plugin.json': PLUGIN})
+    assert store.compile('alice', project_id)['structure'] == []
+    store.update('alice', project_id, expected_revision=1,
+                 files={'manuscript/blank.md': '   \n'})
+    broken = store.compile('alice', project_id)
+    assert broken['ok'] is False and broken['structure'] == []
+
+
 def test_store_compile_counts_story_bible_references(tmp_path):
     store = CreatorProjectStore(tmp_path / 'projects.json')
     project_id = store.create('alice', '夜雾之城')['project']['id']

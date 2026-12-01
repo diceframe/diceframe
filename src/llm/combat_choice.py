@@ -81,6 +81,6 @@ class HostedCombatChooser:
         finally:
             if outcome["status"] == "fallback":
                 self._failed.add(uid)  # One failed request never creates a retry storm.
-            outcome["combat_round"] = ruleset_runtime.state(instance).get("combat", {}).get("round", 0)
+            outcome["combat_round"] = ruleset_runtime.read_state(instance).get("combat", {}).get("round", 0)
             generation.finish(outcome)
             await generation.close()

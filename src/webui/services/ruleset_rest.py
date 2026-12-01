@@ -767,7 +767,7 @@ async def _plan_decision(
         # awaiting_approval，若先判状态就会把一次成功的裁决报成失败。
         decision = session.get("decision")
         decision = deepcopy(decision) if isinstance(decision, dict) else {}
-        receipts = ruleset_runtime.state(instance).get("rest_decision_receipts", [])
+        receipts = ruleset_runtime.read_state(instance).get("rest_decision_receipts", [])
         if decision.get("operation_id") == operation_id or any(
             entry.get("operation_id") == operation_id
             for entry in receipts if isinstance(entry, dict)

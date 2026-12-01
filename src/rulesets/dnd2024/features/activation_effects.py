@@ -237,8 +237,7 @@ def wild_resurgence_to_use(
     """
 
     return context.operations._wild_resurgence_events(
-        context.instance, context.combat,
-        {**context.intent, "direction": "slot_to_use"},
+        context.instance, context.combat, context.intent,
     )
 
 

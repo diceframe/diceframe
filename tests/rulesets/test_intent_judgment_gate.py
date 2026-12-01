@@ -101,7 +101,9 @@ async def test_real_narration_and_concurrent_milestone(web_api, monkeypatch, gua
         assert instance.state == GameState.ACTIVE_ACTION
         assert instance.round_number == 4
         assert [entry["round"] for entry in instance.log] == [3]
-        assert ruleset_runtime.state(instance)["combat"]["status"] != "active"
+        # Pure read projection: the narrative round did not materialize or
+        # start a combat slot, so the default status is "none".
+        assert ruleset_runtime.read_state(instance).get("combat", {}).get("status") != "active"
         assert ruleset_runtime.event_ledger(instance) == _event_ledger(before)
         # Once narration completes, the same milestone is legal and gets its own
         # public round, rather than relabeling the in-flight narrative entry.
