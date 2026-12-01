@@ -210,7 +210,7 @@ def settle_area_on_create(
 
 def area_from_intent(
     engine: Any, combat: dict[str, Any], effect: dict[str, Any],
-    intent: dict[str, Any], actor_id: str, target_ids: list[str],
+    payload: Any, actor_id: str, target_ids: list[str],
 ) -> dict[str, Any]:
     """A zone-shaped area built from a cast, so it can be settled or stored.
 
@@ -220,22 +220,23 @@ def area_from_intent(
     one-dimensional position.
     """
 
+    point, direction = spatial.area_placement(payload)
     area: dict[str, Any] = {
         "shape": str(effect.get("shape") or "sphere"),
         "size_ft": int(effect.get("size_ft") or 0),
         "length_ft": int(effect.get("length_ft") or 0),
         "width_ft": int(effect.get("width_ft") or 0),
         "origin_mode": str(effect.get("origin_mode") or "center"),
-        "direction_deg": intent.get("direction_deg", effect.get("direction_deg")),
+        "direction_deg": direction if direction is not None
+        else effect.get("direction_deg"),
         # 由 cast_area_events 填：它拿得到 instance 与法术快照。
         "save_dc": 0,
         "caster_id": actor_id,
         "projection": THEATER_PROJECTION,
     }
     if spatial.is_grid(combat):
-        raw = intent.get("area_origin")
-        if isinstance(raw, dict) and "x" in raw and "y" in raw:
-            area["origin_point"] = {"x": float(raw["x"]), "y": float(raw["y"])}
+        if point is not None:
+            area["origin_point"] = point
         else:
             anchor = target_ids[0] if target_ids else actor_id
             point = spatial.zone_origin_point(combat, anchor)
@@ -253,14 +254,14 @@ def area_from_intent(
 
 
 def cast_area_events(
-    engine: Any, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    engine: Any, instance: Any, combat: dict[str, Any], payload: Any,
     effect: dict[str, Any], actor_id: str, spell: dict[str, Any] | None, rng: Any,
-    **zone_kwargs: Any,
+    target_ids: list[str] | None = None, **zone_kwargs: Any,
 ) -> list[dict[str, Any]]:
     """Either settle an instantaneous area once, or leave a zone behind."""
 
-    target_ids = [str(item) for item in intent.get("target_ids") or [] if str(item)]
-    area = area_from_intent(engine, combat, effect, intent, actor_id, target_ids)
+    picked = [str(item) for item in target_ids or [] if str(item)]
+    area = area_from_intent(engine, combat, effect, payload, actor_id, picked)
     area["save_dc"] = int(engine._spell_save_dc(
         engine._actor_view(instance, combat, actor_id), spell or {},
     ) or 0)
@@ -271,11 +272,11 @@ def cast_area_events(
         # 发生的事实，所以没有实例可存。
         return settle_area_on_create(
             engine, instance, combat, area, rng=rng, settlements=settlements,
-            chosen=target_ids,
+            chosen=picked,
         )
     return [engine._obscuring_zone_event(
-        instance, combat, intent, effect, actor_id, spell=spell, area=area,
-        **zone_kwargs,
+        instance, combat, payload, effect, actor_id, spell=spell,
+        target_ids=picked, area=area, **zone_kwargs,
     )]
 
 

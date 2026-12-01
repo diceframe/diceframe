@@ -818,7 +818,7 @@ class CombatSpellResolutionMixin:
         if str(effect["mode"]) == "area":
             return cast_area_events(
                 self, instance, combat, intent, effect, actor_id, spell, rng,
-                spell_ref=spell_ref, slot_level=slot_level, target_ids=target_ids,
+                target_ids=target_ids, spell_ref=spell_ref, slot_level=slot_level,
                 plan=metamagic_plan,
             )
         if str(effect["mode"]) == "obscuring_zone":

@@ -1039,3 +1039,23 @@ def _edge_intersection(
         return second
     t = ((x1 - ax) * (ay - by) - (y1 - ay) * (ax - bx)) / denom
     return (x1 + t * (x2 - x1), y1 + t * (y2 - y1))
+
+
+def area_placement(
+    payload: Mapping[str, Any],
+) -> tuple[dict[str, float] | None, float | None]:
+    """Read where a cast puts its area, and which way it points.
+
+    The two travel together and belong to the same owner: a point on the board
+    and an angle.  Returning them as plain values keeps the reader of the intent
+    at the boundary, the same way ``require_target_cell`` owns ``target_cell``
+    for moves and teleports.
+    """
+
+    origin = payload.get("area_origin")
+    point = None
+    if isinstance(origin, Mapping) and "x" in origin and "y" in origin:
+        point = {"x": float(origin["x"]), "y": float(origin["y"])}
+    raw_direction = payload.get("direction_deg")
+    direction = None if raw_direction is None else float(raw_direction)
+    return point, direction
