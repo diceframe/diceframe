@@ -44,7 +44,7 @@ def test_preflight_does_not_materialize_missing_slot():
     assert live_state(instance) == before
 
 
-@pytest.mark.parametrize("schema", [99, None, "1"])
+@pytest.mark.parametrize("schema", [99, None, "1", True])
 def test_preflight_rejects_unknown_schema_without_mutation(schema):
     instance = unsupported_instance()
     instance.modules["ruleset_runtime"]["schema_version"] = schema

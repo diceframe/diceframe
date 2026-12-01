@@ -268,6 +268,34 @@ def test_actor_ref_is_kept_only_when_owned_or_publicly_disposed():
     assert tokens["token_owned_secret"]["actor_ref"] == _actor_ref("owned")
 
 
+def test_seat_projection_desensitises_unopened_secret_doors():
+    payload = _scene_payload()
+    payload["placeables"]["walls"] = {
+        "wall_secret_closed": _wall("wall_secret_closed", door=2, door_state=0),
+        "wall_secret_locked": _wall("wall_secret_locked", door=2, door_state=2),
+        "wall_secret_open": _wall("wall_secret_open", door=2, door_state=1),
+        "wall_door": _wall("wall_door", door=1, door_state=0),
+    }
+    document = validate_tactical_scene_payload(payload)
+
+    walls = project_tactical_scene_player(
+        document, uid="p1", owned_actor_refs=set(),
+    )["placeables"]["walls"]
+
+    # Unopened secret doors must be indistinguishable from ordinary walls.
+    assert walls["wall_secret_closed"]["door"] == 0
+    assert walls["wall_secret_closed"]["door_state"] == 0
+    assert walls["wall_secret_locked"]["door"] == 0
+    assert walls["wall_secret_locked"]["door_state"] == 0
+    # Once opened, the secret door is a normal visible door.
+    assert walls["wall_secret_open"]["door"] == 2
+    assert walls["wall_secret_open"]["door_state"] == 1
+    assert walls["wall_door"]["door"] == 1
+    # The GM projection keeps the secret marker.
+    gm_walls = project_tactical_scene_gm(document)["placeables"]["walls"]
+    assert gm_walls["wall_secret_closed"]["door"] == 2
+
+
 def test_projection_never_mutates_the_normalized_document():
     document = validate_tactical_scene_payload(_scene_payload())
     snapshot = deepcopy(document)

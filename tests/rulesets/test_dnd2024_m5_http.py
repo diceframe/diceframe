@@ -127,6 +127,9 @@ def _bound_instance_with_digest(
     )
     assert instance.bind_adventure(package.binding("greymoor"))
     runtime.gameplay_view(instance, "gm", True)
+    # Explicit initialization: the campaign projection is written here so the
+    # test can seed a migration scenario.  Reads no longer materialize it.
+    runtime._campaign_engine(instance, "en").initialize_state(instance)
     instance.adventure_binding["content_digest"] = digest
     ruleset_runtime.state(instance)["campaign"]["adventure_binding"][
         "content_digest"

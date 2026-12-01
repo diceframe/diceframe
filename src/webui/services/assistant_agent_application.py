@@ -12,19 +12,11 @@ from src.creator.projects import PROJECT_RANGE_CHARS
 from src.engine.modules import progression_state, session_stats
 from src.runtime_diagnostics import redact_runtime_log_text
 from src.webui.services._common import is_game_gm
-from src.webui.services.assistant_agent import AgentTool, _digest, safe_data
+from src.webui.services.assistant_agent_contracts import AgentTool, _digest, obj, safe_data, string
 
 ROUTES = ("overview", "create", "play", "characters", "library", "creator", "map", "lorebook",
           "worlds", "adventures", "modules", "memory", "logs", "rules", "settings", "plugins")
 _MANUSCRIPT_PATH_HINT = "稿件必须写在工作区 manuscript/ 下的 .md 文件"
-
-
-def obj(properties=None, required=()):
-    return {"type": "object", "properties": properties or {}, "required": list(required), "additionalProperties": False}
-
-
-def string(limit=200, choices=None, minimum=0):
-    return {"type": "string", "maxLength": limit, "minLength": minimum, **({"enum": list(choices)} if choices else {})}
 
 
 @dataclass(frozen=True)

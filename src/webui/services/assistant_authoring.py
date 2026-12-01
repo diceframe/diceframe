@@ -9,8 +9,7 @@ from typing import Callable
 from src.application_actions import ActionAssessment, PreparedAction
 from src.knowledge.visibility import classify_audience
 
-from src.webui.services.assistant_agent import AgentTool, _digest
-from src.webui.services.assistant_agent_application import obj, string
+from src.webui.services.assistant_agent_contracts import AgentTool, _digest, obj, string
 from src.webui.services.assistant_content import _has_private_markers
 from src.webui.services.lorebook_visibility_plans import (
     LorebookVisibilityPlanDependencies, LorebookVisibilityPlans, audience_expands,

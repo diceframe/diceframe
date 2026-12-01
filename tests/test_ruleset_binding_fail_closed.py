@@ -194,11 +194,15 @@ def test_read_entries_do_not_require_binding(context, binding):
     context.save.assert_not_called()
 
 
-def test_unbound_read_defaults_still_materialize(context):
+def test_unbound_read_defaults_are_projected_without_materializing(context):
+    # READ-01: reads return the default projection but must not write it back
+    # into the live ruleset slot.
     ruleset_runtime.replace_binding(context.instance, {})
     assert ruleset_runtime.state(context.instance) == {}
-    assert ruleset_advancement.live_status(context.advancement, "game")["ok"] is True
-    assert ruleset_runtime.state(context.instance)["advancement"]["mode"] == "milestone"
+    status = ruleset_advancement.live_status(context.advancement, "game")
+    assert status["ok"] is True
+    assert status["advancement"]["mode"] == "milestone"
+    assert "advancement" not in ruleset_runtime.state(context.instance)
     assert context.instance.to_dict()["modules"]["ruleset_runtime"] == ruleset_runtime.fresh()
     context.save.assert_not_called()
 
