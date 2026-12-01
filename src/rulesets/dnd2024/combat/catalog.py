@@ -445,9 +445,10 @@ class Dnd2024CombatCatalog:
 
     #: 区域效果允许的形状：轴对齐四种。锥与线需要旋转求交（S0-GEO1 步 3）。
     AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation"})
-    AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "effect"})
+    AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "effect", "save"})
     AREA_EFFECT_KEYS = frozenset({
         "save", "condition", "duration", "damage", "damage_type", "half_on_success",
+        "push_ft",
     })
 
     @classmethod
@@ -481,21 +482,39 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(f"combat area trigger is invalid: {spell_id}")
             if str(rule.get("subject") or "all") not in SUBJECTS:
                 raise CombatCatalogError(f"combat area subject is invalid: {spell_id}")
-            rule_effect = rule.get("effect")
-            if not isinstance(rule_effect, dict) or set(rule_effect) - cls.AREA_EFFECT_KEYS:
-                raise CombatCatalogError(f"combat area effect is invalid: {spell_id}")
-            if str(rule_effect.get("save") or "") not in SAVE_ABILITIES:
-                raise CombatCatalogError(f"combat area save is invalid: {spell_id}")
-            if not str(rule_effect.get("condition") or "") and not str(
-                rule_effect.get("damage") or ""
-            ):
-                raise CombatCatalogError(
-                    f"combat area effect needs a condition or damage: {spell_id}"
-                )
-            if str(rule_effect.get("damage") or "") and str(
-                rule_effect.get("damage_type") or ""
-            ) not in DAMAGE_TYPES:
-                raise CombatCatalogError(f"combat area damage type is invalid: {spell_id}")
+            save = str(rule.get("save") or "")
+            raw_effects = rule.get("effect")
+            if isinstance(raw_effects, list):
+                if save not in SAVE_ABILITIES:
+                    raise CombatCatalogError(
+                        f"combat area save is invalid: {spell_id}"
+                    )
+                items = raw_effects
+            else:
+                items = [rule.get("effect")]
+            for rule_effect in items:
+                if (not isinstance(rule_effect, dict)
+                        or set(rule_effect) - cls.AREA_EFFECT_KEYS):
+                    raise CombatCatalogError(
+                        f"combat area effect is invalid: {spell_id}"
+                    )
+                if not save and str(rule_effect.get("save") or "") not in SAVE_ABILITIES:
+                    raise CombatCatalogError(
+                        f"combat area save is invalid: {spell_id}"
+                    )
+                push = int(rule_effect.get("push_ft") or 0)
+                if not str(rule_effect.get("condition") or "") and not str(
+                    rule_effect.get("damage") or ""
+                ) and push <= 0:
+                    raise CombatCatalogError(
+                        f"combat area effect needs a condition, damage or push: {spell_id}"
+                    )
+                if str(rule_effect.get("damage") or "") and str(
+                    rule_effect.get("damage_type") or ""
+                ) not in DAMAGE_TYPES:
+                    raise CombatCatalogError(
+                        f"combat area damage type is invalid: {spell_id}"
+                    )
 
     @staticmethod
     def _validated_conditions(raw: Any) -> dict[str, dict[str, Any]]:

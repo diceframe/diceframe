@@ -109,12 +109,27 @@ def _already_settled(zone: dict[str, Any], actor_id: str, round_index: int) -> b
     return int(settled.get(actor_id, -1) or -1) == round_index
 
 
+def rule_effects(rule: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """One save, then any number of effects.
+
+    A settlement used to carry a single `effect`; `thunderwave` needs two (8d8
+    and a 10-ft push) behind one save, so the plural form was added.  The
+    singular stays valid so the data written before this change keeps working.
+    """
+
+    effect = rule.get("effect")
+    if isinstance(effect, list):
+        save = str(rule.get("save") or "")
+        return save, [item for item in effect if isinstance(item, dict)]
+    effect = effect or {}
+    return str(effect.get("save") or ""), [effect]
+
+
 def _settle_one(
     engine: Any, instance: Any, combat: dict[str, Any], zone: dict[str, Any],
     rule: dict[str, Any], actor_id: str, rng: Any,
 ) -> list[dict[str, Any]]:
-    effect = rule.get("effect") or {}
-    save = str(effect.get("save") or "")
+    save, effects = rule_effects(rule)
     if not save:
         raise ValueError("a settlement needs a save before it can be settled")
     dc = int(zone.get("save_dc") or 0)
@@ -131,15 +146,17 @@ def _settle_one(
     events: list[dict[str, Any]] = [check]
     if check.get("success"):
         return events
-    events.extend(_damage_events(effect, actor_id, check, rng))
-    condition = str(effect.get("condition") or "")
-    if condition:
-        events.append({
-            "type": "condition.applied", "target_id": actor_id,
-            "condition": condition,
-            "duration": str(effect.get("duration") or "target_turn_end"),
-            "source_actor_id": caster,
-        })
+    for effect in effects:
+        events.extend(_damage_events(effect, actor_id, check, rng))
+        condition = str(effect.get("condition") or "")
+        if condition:
+            events.append({
+                "type": "condition.applied", "target_id": actor_id,
+                "condition": condition,
+                "duration": str(effect.get("duration") or "target_turn_end"),
+                "source_actor_id": caster,
+            })
+        events.extend(_push_events(effect, combat, actor_id, caster))
     return events
 
 
@@ -327,4 +344,31 @@ def _damage_events(
         "delta": -amount, "amount": amount,
         "damage_type": str(effect.get("damage_type") or "force"),
         "critical": False, "rolls": rolls,
+    }]
+
+
+def _push_events(
+    effect: dict[str, Any], combat: dict[str, Any], actor_id: str, caster: str,
+) -> list[dict[str, Any]]:
+    """A forced move away from the caster, in the one-dimensional projection.
+
+    On a board this needs a destination *cell* (vector maths plus collision),
+    which the forced-move path does not have yet, so it refuses rather than
+    pushing along a coordinate the board never used -- the same rule the zone
+    membership follows.
+    """
+
+    feet = int(effect.get("push_ft") or 0)
+    if feet <= 0:
+        return []
+    if spatial.is_grid(combat):
+        raise ValueError("push on a grid needs a target cell, which is not built yet")
+    positions = combat.get("positions") or {}
+    target_position = int(positions.get(actor_id, 0) or 0)
+    caster_position = int(positions.get(caster, 0) or 0)
+    direction = 1 if target_position >= caster_position else -1
+    return [{
+        "type": "dnd2024.position.changed", "actor_id": actor_id,
+        "feet": feet, "away_from": caster,
+        "distance": direction * feet, "forced": True,
     }]
