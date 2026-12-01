@@ -670,7 +670,7 @@ def guard_automatic_intent(
 #
 # 2024 DMG：源点取格交点，某格被覆盖 ≥ 半格即整格受影响。所以判定不是点到点
 # 距离，而是「格与形状的交面积」。格心法看起来更简单，但它与规则差得远（20 尺
-# 球：Chebyshev 81 格、格心欧氏 49 格、半格覆盖 45 格）。
+# 球：Chebyshev 81 格、格心欧氏 49 格、格交点半格覆盖 52 格）。
 
 AREA_SHAPES_IMPLEMENTED = frozenset({"sphere", "cube", "cylinder", "emanation"})
 AREA_SHAPES_RESERVED = frozenset({"cone", "line"})
@@ -679,11 +679,24 @@ _HALF_CELL = 0.5
 _AREA_EPSILON = 1e-9
 
 
-def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
-    """A token's footprint centre, in cells. Grid intersections are integers."""
+def anchor_intersection(position: Mapping[str, Any]) -> dict[str, float]:
+    """The grid intersection a token's origin falls on, in cells.
+
+    The 2024 DMG puts an area's origin on an intersection, not in the middle of
+    a cell, and the origin decides how many cells the area covers: a 20-foot
+    sphere around an intersection takes 52 cells, the same sphere centred on a
+    cell takes 45.  This is the only place that converts, so every caller gets
+    the same convention.
+
+    A one-cell or odd-sided footprint has its centre on an intersection and the
+    rounding changes nothing.  An even-sided one (a large creature on a 2×2
+    footprint) sits on an intersection itself, and its centre lands in the
+    middle of that block; flooring picks the corner the token is anchored at
+    instead of inventing a point half a cell from every cell it occupies.
+    """
 
     x, y = _anchor(position)
-    return {"x": x, "y": y}
+    return {"x": float(math.floor(x)), "y": float(math.floor(y))}
 
 
 def area_covered_cells(
@@ -728,7 +741,12 @@ def area_contains_position(
     board: Mapping[str, Any], area: Mapping[str, Any],
     position: Mapping[str, Any],
 ) -> bool:
-    """Whether any cell this token occupies is in the area."""
+    """Whether any cell this token occupies is in the area.
+
+    A multi-cell creature is in the area when at least one of its cells is
+    (S0-GEO1 §2.2).  Reading only the anchor cell would make a large creature
+    miss an area it visibly stands in.
+    """
 
     return bool(occupied_cells(position) & area_covered_cells(board, area))
 
@@ -819,7 +837,7 @@ def _circle_integral(a: float, b: float, radius: float) -> float:
 def zone_origin_point(
     combat: Mapping[str, Any], actor_id: str,
 ) -> dict[str, float] | None:
-    """The cell centre an actor stands on, or ``None`` when it has no cell.
+    """The grid intersection an actor's zone is placed on, or ``None`` if it has no cell.
 
     Zone creation needs a point on the board.  Placement is still "where the
     anchor stands" -- arbitrary placement needs a targeting intent, which is a
@@ -828,6 +846,6 @@ def zone_origin_point(
     """
 
     try:
-        return anchor_point(position_of(combat, str(actor_id)))
+        return anchor_intersection(position_of(combat, str(actor_id)))
     except SpatialError:
         return None

@@ -350,7 +350,21 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
 
 ### 8.3 已知限制（步 1 交付时存在）
 
-- **区域原点取“锚点所在格”**：`zone.created` 在 grid 下用锚点（第一个目标或施法者）的格心，而不是任意点。任意点放置要 targeting 意图，尚未存在；拿不到格就不写 `origin_point`，成员判定随后抛 `MISSING_AREA_ORIGIN`，不退回 1D。
+- **区域原点取“锚点所在格”**：`zone.created` 在 grid 下用锚点（第一个目标或施法者）的格中线，而不是任意点。任意点放置要 targeting 意图，尚未存在。
 - **Land's Aid 仍按 theater 语义**（不给 `projection` 时走 1D）：它在 grid 下同样没有放置坐标，改变行为需要先有 targeting。
 - **立方不看面朝向**：居中处理，与 theater 的 `± size/2` 一致。
 - **高度不参与**（D3）。
+
+### 8.4 步 1.1（2026-12-01，步 1 合并后补，`fix/geo-area-origin`）
+
+步 1 (#951) 合并后复核，§8.3 第一项描述的行为与代码不一致，且另外两处与 §7 风险表自己的要求相抵。本片只修这三处，不改形状语义、不加新形状。
+
+| 问题 | 代码行为 | 修法 |
+|---|---|---|
+| 原点落在**格心** | `zone_origin_point` → `anchor_point` → `_anchor`，返回 `x + w/2`。20 尺球在格心只有 45 格，格交点才是 52 格 | 新增 `spatial.anchor_intersection`（`_anchor` 后取 `floor`），`zone_origin_point` 改用它；`anchor_point` 已无调用方，删除 |
+| 拿不到格时**静默降级** | `_obscuring_zone_event` 里 `if point is not None`：不写 `projection`，reducer 落默认 `theater_1d`，区域改读棋盘上没用过的一维 `positions` | 改为 `raise CombatIntentError("MISSING_AREA_ORIGIN: ...")` |
+| 名单里缺坐标的人**静默消失** | `zone_members` 遍历 `spatial_position` 的键，`zone_contains` 对缺坐标 `return False` | 新增 `closed_contains`：grid 投影下缺格直接抛 `MISSING_SPATIAL_POSITION`；`zone_members` 对 grid 走它。单点查询 `zone_contains` 保持 `False`（"我在这团雾里吗"对没有位置的生物只能是"不"） |
+
+**实测**（5 尺格、源点取格交点）：10 尺 12 格、15 尺 32 格、20 尺 52 格、30 尺 112 格、5 尺 4 格；同一球若放在格心分别是 9 / 25 / 45 / 109 / 1 格，这条差异现在有用例钉住。
+
+**未改、留作记录**：立方仍居中（`± size/2`），与 theater 一致；锥与线仍抛 `AREA_SHAPE_UNSUPPORTED`；`zone.moved` 只改 `origin`、不动 `origin_point`，步 4 的可移动区域在 grid 下要一并处理。

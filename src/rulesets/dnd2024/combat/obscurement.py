@@ -132,6 +132,10 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
     ``theater_1d`` keeps the pre-grid model untouched: an origin on a line plus
     a reach.  ``grid_2d`` asks the board instead, so a fog cloud on a tactical
     map is judged by cells rather than by a coordinate the map never used.
+
+    A grid actor with no cell answers ``False`` at this level because every
+    caller asks "am I inside?" and a missing coordinate cannot be inside
+    anything; ``zone_members`` does not take that answer quietly, see there.
     """
 
     if zone_projection(zone) == GRID_PROJECTION:
@@ -143,7 +147,6 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
         try:
             position = spatial.position_of(combat, str(actor_id))
         except spatial.SpatialError:
-            # A combatant with no spatial position is not somewhere in the area.
             return False
         area = {
             "shape": zone_shape(zone),
@@ -156,6 +159,20 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
     return abs(position - origin) <= _theater_reach_ft(zone)
 
 
+def closed_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: str) -> bool:
+    """``zone_contains`` for a call that must not lose a combatant silently.
+
+    Only the grid projection can be under-specified: a theater zone answers for
+    every id because a missing coordinate reads as 0 there, which is the model
+    it has always had.  On the grid a missing cell is a board fact the zone
+    cannot stand in for, so it is raised instead of answered.
+    """
+
+    if zone_projection(zone) == GRID_PROJECTION:
+        spatial.position_of(combat, str(actor_id))
+    return zone_contains(combat, zone, actor_id)
+
+
 def zone_members(
     combat: Mapping[str, Any], zone: Mapping[str, Any], predicate=None,
 ) -> list[str]:
@@ -164,18 +181,24 @@ def zone_members(
     The roster comes from the projection: theater combat keeps one coordinate
     per combatant in ``positions``, grid combat keeps ``spatial_position``.
     Reading the wrong one is how a fog cloud ends up covering nobody.
+
+    An actor on the grid with no cell is *not* silently dropped.  "Not in the
+    area" and "the board does not say where it is" are different answers, and a
+    roster that returns fewer names than the board can account for is how a
+    fogged creature ends up fighting at full visibility with nothing in the log.
     """
 
-    if zone_projection(zone) == GRID_PROJECTION:
-        roster = (combat.get("spatial_position") or {}).keys()
-    else:
-        roster = (combat.get("positions") or {}).keys()
+    grid = zone_projection(zone) == GRID_PROJECTION
+    roster = (combat.get("spatial_position") if grid else combat.get("positions")) or {}
     members: list[str] = []
     for actor_id in sorted(str(actor) for actor in roster):
         if predicate is not None and not predicate(actor_id):
             continue
-        if zone_contains(combat, zone, actor_id):
-            members.append(actor_id)
+        if grid and not closed_contains(combat, zone, actor_id):
+            continue
+        if not grid and not zone_contains(combat, zone, actor_id):
+            continue
+        members.append(actor_id)
     return members
 
 
