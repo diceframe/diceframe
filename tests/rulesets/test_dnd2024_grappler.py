@@ -234,3 +234,43 @@ def test_a_defeated_target_is_not_grappled() -> None:
         for event in result["event_batch"]["events"]
     )
 
+def test_a_watch_window_that_turns_the_miss_into_a_hit_still_grapples() -> None:
+    """窗口把未命中改判成命中时，Grapple 选项跟着走——不能只剩伤害。
+
+    直接调收尾函数，因为造一条真实的"激励骰救回"链路（bard + fighter +
+    三个回合）会把这条用例的重点埋掉：这里要验的是选项在收尾路径上还在。
+    """
+
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, grappler=False))
+    combat = ruleset_runtime.state(instance)["combat"]
+    decision = {
+        "attacker_id": "player:gm",
+        "target_id": "enemy:goblin-1",
+        "window_code": "bardic_inspiration",
+        "settlement": {
+            "weapon": {
+                "unarmed": True, "weapon_ref": "unarmed_strike",
+                "damage": "1", "damage_type": "bludgeoning",
+            },
+            "intent": {"weapon_ref": "unarmed_strike", "unarmed_option": "grapple"},
+            "ability": "str", "modifier": 0,
+            "damage_formula": "1", "damage_type": "bludgeoning",
+        },
+    }
+    check = {
+        "type": "check.resolved", "kind": "attack", "actor_id": "player:gm",
+        "success": True, "total": 15, "target": 12, "natural": 15,
+    }
+
+    events = engine._finish_attack_check_window(
+        instance, combat, decision, check, False, [], SequenceRng([1, 1]),
+    )
+
+    applied = [
+        event["condition"] for event in events
+        if event["type"] == "condition.applied"
+    ]
+    assert "grappled" in applied
+    assert any(event["type"] == "dnd2024.grapple.started" for event in events)
+
