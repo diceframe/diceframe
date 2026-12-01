@@ -506,3 +506,42 @@ D4 是最危险的一条：它不是"少了个测试"，是**一个看起来在�
 | C1 收尾 | 目录里还没有区域法术用 `save_repeat`，它是 `sleep` 的前置件；不装作已有消费方 | —— |
 
 **仍未做**：A3（结算伤害的骰式与强化链，需要先把 `spell_formula_node` / `_damage_roll` 抽成结算能调的公共入口，否则 `spell_resolution` 会顶破棘轮）、B1/B2（`sleep` 的二次失败 → Unconscious，缺可结算的 `unconscious` 与失败累计）、E1（rebase 推送）。
+
+### 8.11 rebase 到当前 main（2026-12-01）
+
+17 个提交重放到 `origin/main`，只撞 2 处冲突，都是同一件事：**`reducer.py` 被 #978 拆成了
+`reducer_common/conditions/economy/health/resources/spatial/turn`**。本片对 `reducer.py` 的两次
+改动（步 2 的 `settlements` / `save_dc` 落盘与 `dnd2024.zone.settled` 记账、步 3 的旋转几何四字段）
+现在都在 `reducer_spatial.py` 里，作为 `_reduce_zone_created` 的一部分与 `_reduce_zone_settled`。
+
+机械性核对（不是"看起来对"）：
+
+| 检查 | 结果 |
+|---|---|
+| 逐提交对比改动的文件集合（旧 tip vs 新 tip） | 17 条全部一致，只有 2 条把 `reducer.py` 换成 `reducer_spatial.py` |
+| 本片新增/独有文件的字节对比（`area_settlement` / `obscurement` / `spatial` / `validation_spells` / 两个 geo 用例） | 与 rebase 前**完全相同** |
+| 目录 JSON 里四条区域法术 | `fireball` / `grease` / `stinking_cloud` / `faerie_fire` 全部保留，键值未变 |
+| ruff / mypy | 干净（153 个文件） |
+| `tests/architecture` | 174 passed |
+| geo + metamagic | 58 passed |
+
+**但 rebase 暴露了一个不是合并错误的真问题**：main 在分支在飞期间落了 S0-EFFECT1 的效果项词汇
+（`effect_items.normalize_spell_effect` + 闭集 `SPELL_EFFECT_KEYS` + `validate_effect_item`），
+并加了守卫「装运的每条 `spell_effects` 只能用已登记的键」。本片的区域声明用的是另一套词：
+
+- `shape` / `size_ft` / `settlements` 三个键**不在** `SPELL_EFFECT_KEYS` 里；
+- `settlements[].effect` 的字段名也与效果项不同：`duration` vs `condition_duration`、`push_ft` vs `push`。
+
+于是 `tests/rulesets/test_dnd2024_effect_items.py` 有 4 条红：`only_use_declared_keys`（报
+`unplaced: ['settlements','shape','size_ft']`）、`accounts_for_every_key`（`normalize_spell_effect`
+抛 `unknown field(s): settlements`）、`produced_spell_item_is_a_legal_v2_item`、`no_spell_ends_up_without_an_effect`。
+
+这不是"两套词并存但互不影响"——守卫是对的，本片的数据确实在一个 main 不认识的词里。两条解法：
+
+| 方案 | 做法 | 代价 |
+|---|---|---|
+| **B. 登记** | 把三个键登记进词汇（区域作为 `zone` 项的扩展，或新开 `area` casting 分区），守卫按"已登记"通过；结算仍读原始声明 | 小；但 `duration`/`push_ft` 的改名不还，A3 之后仍要再改一次 |
+| **C. 就是 A3** | `settlements[].effect` 走同一套载荷 → 效果项，结算改读效果项并经 `damage_node_for` + `_damage_roll` | 大；直接拿到升环 / 强化链 / 超魔，且消掉第二套词；碰 `spell_resolution`（棘轮 1583/1608） |
+
+B 是 C 的严格子集，做 B 不做废功。选哪个是"要不要现在付 A3 的账"的范围决定，交维护者定。
+在定之前**没有**去改 main 刚加的守卫用例来放自己一马——那是把 fail-closed 换成 fail-open。
