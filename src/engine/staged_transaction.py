@@ -13,11 +13,15 @@ def snapshot_domain_projection(instance: Any) -> dict:
     The save codec bounds inline history/health events and omits unbound
     ruleset slots. A staged transaction must fence all persisted domain state,
     including every module slot (such as seat_activity, narrative_notes,
-    tactical_scene, progression, session_stats, and ruleset_runtime).
+    tactical_scene, progression, session_stats, and ruleset_runtime), while
+    excluding ``room_access`` because ``replace_persisted_state`` preserves the
+    live ``room_access`` slot independently of staged commits.
     """
     result = deepcopy(instance.to_dict())
     result["log"] = deepcopy(instance.log)
-    result["modules"] = deepcopy(instance.modules)
+    modules = deepcopy(instance.modules)
+    modules.pop(room_access.MODULE_NAME, None)
+    result["modules"] = modules
     return result
 
 

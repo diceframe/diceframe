@@ -53,8 +53,6 @@ async def plan_and_commit(
     chooser = HostedCombatChooser(runtime, seats)
     initial, batch, applied = {}, None, {}
     prepared_intent = deepcopy(initial_intent) if initial_intent is not None else None
-    initial_applied = True
-    initial_replayed = False
     try:
         if prepared_intent is not None:
             if prepare_initial is not None:
@@ -88,19 +86,31 @@ async def plan_and_commit(
                         "resolved_event_batches": [],
                     },
                 }
-            initial_replayed = outcome == "replayed"
-            initial_applied = outcome == "applied"
-            if initial_applied:
-                project_batch(staged, batch, applied)
-                if on_initial_applied is not None:
-                    on_initial_applied(staged)
-        if initial_replayed:
-            batches, results = [], []
-        else:
-            batches, results = await advance_automatic_intents_with_choice(
-                runtime, staged, rng, choose=chooser.choose,
-                on_applied=lambda b, a: project_batch(staged, b, a),
-            )
+            if outcome == "replayed":
+                return {
+                    "ok": True, "resumed": False, "committed": False, "applied": False,
+                    "replayed": True,
+                    "combat_was_active": combat_was_active, "intent": prepared_intent,
+                    "batches": [],
+                    "result": {
+                        **applied, "applied": False, "replayed": True,
+                        "pending_decision": deepcopy(initial.get("pending_decision")),
+                        "automatic_event_batches": [], "automatic_results": [],
+                        "resolved_event_batches": [batch],
+                    },
+                }
+            project_batch(staged, batch, applied)
+            if on_initial_applied is not None:
+                on_initial_applied(staged)
+        batches, results = await advance_automatic_intents_with_choice(
+            runtime, staged, rng, choose=chooser.choose,
+            on_applied=lambda b, a: project_batch(staged, b, a),
+        )
+        if prepared_intent is None and not batches:
+            return {
+                "ok": True, "resumed": False, "committed": False, "applied": False,
+                "reason": "no_automatic_batches", "batches": [],
+            }
         session_stats.touch(staged)
     except (ValueError, KeyError, TypeError):
         logger.warning("Hosted combat plan rejected before publication", exc_info=True)
@@ -126,10 +136,10 @@ async def plan_and_commit(
                 transaction.rollback(instance)
                 raise
     resolved_batches = [*([batch] if batch is not None else []), *batches]
-    memory_batches = [*([batch] if batch is not None and initial_applied else []), *batches]
+    memory_batches = [*([batch] if batch is not None else []), *batches]
     return {
         "ok": True, "resumed": True, "committed": True,
-        "applied": bool(initial_applied or batches),
+        "applied": bool(batch is not None or batches),
         "combat_was_active": combat_was_active, "intent": prepared_intent,
         "batches": memory_batches,
         "result": {

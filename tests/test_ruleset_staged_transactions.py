@@ -32,7 +32,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.engine.game_instance import GameInstance, GameState
-from src.engine.modules import narrative_notes, ruleset_runtime, seat_activity
+from src.engine.modules import narrative_notes, room_access, ruleset_runtime, seat_activity
 from src.engine.staged_transaction import StagedGameTransaction
 from src.rules.rule_system import RuleSystem
 from src.rulesets.contracts import RulesetCapabilities
@@ -900,8 +900,9 @@ async def test_hosted_combat_save_failure_rolls_back_cross_owner_scene_and_seat(
 async def test_replayed_sequential_plan_does_not_duplicate_memory_projection():
     runtime = _CrossOwnerInProcessRuntime(apply_mode="applied", step2_mode="applied")
     instance = _make_remote_instance(runtime_id=runtime.runtime_id)
+    save = AsyncMock()
     memory = AsyncMock()
-    deps = _make_deps(instance, runtime, apply_memory_delta=memory)
+    deps = _make_deps(instance, runtime, save_instance=save, apply_memory_delta=memory)
     plan = {
         "type": "sequential_action",
         "intent_id": "seq-replay-mem",
@@ -916,8 +917,10 @@ async def test_replayed_sequential_plan_does_not_duplicate_memory_projection():
     )
     assert first["ok"] is True
     assert first["result"]["replayed"] is False
+    assert save.await_count == 1
     first_mem_calls = memory.await_count
     assert first_mem_calls == 2
+    before_replay = _domain_snapshot(instance)
 
     second = await ruleset_gameplay.submit_intent(
         deps, "|".join(instance.game_key), "alice", False, plan,
@@ -925,5 +928,144 @@ async def test_replayed_sequential_plan_does_not_duplicate_memory_projection():
     assert second["ok"] is True
     assert second["result"]["replayed"] is True
     assert second["result"]["applied"] is False
-    # Replaying must NOT duplicate memory projections.
+    # Replaying must be a zero-write receipt return: no save, no session_stats
+    # touch, no domain mutation, and no duplicate memory projections.
+    assert save.await_count == 1
     assert memory.await_count == first_mem_calls
+    assert _domain_snapshot(instance) == before_replay
+
+
+def test_staged_transaction_excludes_room_access_from_diff_and_preserves_concurrent_credentials():
+    instance = _make_remote_instance()
+    instance.put_player("bob", {
+        "user_id": "bob",
+        "character_name": "Bob",
+        "character_sheet": {"hp": 18},
+    })
+    room_access.set_room_password(instance, "initial-secret")
+    token_alice = room_access.issue_seat_token(instance, "alice")
+
+    tx = StagedGameTransaction(instance)
+    assert tx.has_changes() is False
+    assert tx.matches(instance) is True
+
+    # Concurrent GM credential rotation & seat-token issuance must not invalidate
+    # a domain transaction and must survive publication.
+    room_access.set_room_password(instance, "rotated-secret")
+    token_bob = room_access.issue_seat_token(instance, "bob")
+    room_token, _expires = room_access.issue_room_token(instance, token="room-tok-new")
+
+    ruleset_runtime.state(tx.staged)["version"] = 3
+    assert tx.has_changes() is True
+    assert tx.matches(instance) is True
+
+    tx.publish(instance)
+    assert ruleset_runtime.state(instance)["version"] == 3
+    assert room_access.verify_room_password(instance, "rotated-secret")
+    assert not room_access.verify_room_password(instance, "initial-secret")
+    assert room_access.verify_seat_token(instance, token_alice) == "alice"
+    assert room_access.verify_seat_token(instance, token_bob) == "bob"
+    assert room_access.verify_room_token(instance, room_token) is True
+
+
+@pytest.mark.asyncio
+async def test_replayed_regular_and_hosted_intent_is_zero_write_without_save_or_touch():
+    class _ReplayRuntime(_CrossOwnerInProcessRuntime):
+        def apply_event_batch(self, instance, batch):
+            del instance, batch
+            return {"ok": True, "applied": False, "replayed": True}
+
+    runtime = _ReplayRuntime()
+    instance = _make_remote_instance(runtime_id=runtime.runtime_id)
+    before = _domain_snapshot(instance)
+    save = AsyncMock()
+    memory = AsyncMock()
+    deps = _make_deps(instance, runtime, save_instance=save, apply_memory_delta=memory)
+
+    regular = await ruleset_gameplay.submit_intent(
+        deps, "|".join(instance.game_key), "alice", False,
+        {"type": "test.act", "intent_id": "replay-regular"},
+    )
+    assert regular["ok"] is True
+    assert regular["result"]["replayed"] is True
+    assert regular["result"]["applied"] is False
+    assert _domain_snapshot(instance) == before
+    assert not seat_activity.has_acted(instance, "alice")
+    save.assert_not_awaited()
+    memory.assert_not_awaited()
+
+    hosted = await hosted_combat.plan_and_commit(
+        instance,
+        runtime,
+        SimpleNamespace(config_snapshot=lambda: {}),  # type: ignore[arg-type]
+        preflight=AsyncMock(return_value=None),
+        save=save,
+        project_batch=lambda *_args: None,
+        initial_intent={"type": "test.act", "intent_id": "replay-hosted"},
+        on_initial_applied=lambda staged: seat_activity.mark_acted(staged, "alice"),
+    )
+    assert hosted["ok"] is True
+    assert hosted["committed"] is False
+    assert hosted["applied"] is False
+    assert hosted["replayed"] is True
+    assert hosted["batches"] == []
+    assert _domain_snapshot(instance) == before
+    assert not seat_activity.has_acted(instance, "alice")
+    save.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_automatic_resume_skips_commit_when_no_automatic_batches_produced():
+    class _EmptyAutomaticRuntime(_CrossOwnerInProcessRuntime):
+        def __init__(self) -> None:
+            super().__init__()
+            self.next_calls = 0
+
+        def next_automatic_intent(self, instance):
+            del instance
+            self.next_calls += 1
+            # First call (preflight ownership check) reports alice's seat;
+            # subsequent call inside automatic_segment returns None (0 batches).
+            if self.next_calls == 1:
+                return {"intent_id": "auto-empty", "type": "test.auto", "actor_id": "player:alice"}
+            return None
+
+    # Non-hosted path
+    runtime = _EmptyAutomaticRuntime()
+    instance = _make_remote_instance(runtime_id=runtime.runtime_id)
+    ruleset_runtime.replace_state(instance, {"version": 0, "combat": {"status": "active"}})
+    before = _domain_snapshot(instance)
+    save = AsyncMock()
+    memory = AsyncMock()
+    deps = _make_deps(instance, runtime, save_instance=save, apply_memory_delta=memory)
+
+    resumed = await ruleset_gameplay.resume_authoritative_combat(
+        deps, "|".join(instance.game_key), "alice",
+    )
+    assert resumed == {
+        "ok": True,
+        "handled": True,
+        "resumed": False,
+        "reason": "no_automatic_batches",
+    }
+    assert _domain_snapshot(instance) == before
+    save.assert_not_awaited()
+    memory.assert_not_awaited()
+
+    # Hosted path
+    hosted_runtime = _EmptyAutomaticRuntime()
+    hosted = await hosted_combat.plan_and_commit(
+        instance,
+        hosted_runtime,
+        SimpleNamespace(config_snapshot=lambda: {}),  # type: ignore[arg-type]
+        preflight=AsyncMock(return_value=None),
+        save=save,
+        project_batch=lambda *_args: None,
+        resume_uid="alice",
+    )
+    assert hosted["ok"] is True
+    assert hosted["resumed"] is False
+    assert hosted["committed"] is False
+    assert hosted["reason"] == "no_automatic_batches"
+    assert _domain_snapshot(instance) == before
+    save.assert_not_awaited()

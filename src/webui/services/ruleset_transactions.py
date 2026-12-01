@@ -196,8 +196,20 @@ async def execute_intent_transaction(
                     item for item in (sequential.get("resolved_event_batches") or [])
                     if isinstance(item, dict)
                 ]
-                is_applied = (not is_replayed) and bool(sequential.get("applied", bool(batches)))
-                if not is_applied and not is_replayed:
+                if is_replayed:
+                    return {
+                        "kind": "replayed",
+                        "intent": prepared,
+                        "result": {
+                            **sequential,
+                            "applied": False,
+                            "replayed": True,
+                            "automatic_event_batches": [],
+                            "automatic_results": [],
+                        },
+                    }
+                is_applied = bool(sequential.get("applied", bool(batches)))
+                if not is_applied:
                     return {
                         "kind": "noop",
                         "intent": prepared,
@@ -209,30 +221,27 @@ async def execute_intent_transaction(
                             "automatic_results": [],
                         },
                     }
-                if is_applied:
-                    applied_marker = {"ok": True, "applied": True}
-                    for seq_batch in batches:
-                        project_public_batch(runtime, staged, seq_batch, applied_marker)
-                    if marks_seat:
-                        module_hooks.run(
-                            module_hooks.SEAT_ACTED, staged, effective_requester,
-                            module_hooks.SEAT_SOURCE_INTENT,
-                        )
-                    automatic_batches, automatic_results = automatic_segment(runtime, staged, rng)
-                else:
-                    automatic_batches, automatic_results = [], []
+                applied_marker = {"ok": True, "applied": True}
+                for seq_batch in batches:
+                    project_public_batch(runtime, staged, seq_batch, applied_marker)
+                if marks_seat:
+                    module_hooks.run(
+                        module_hooks.SEAT_ACTED, staged, effective_requester,
+                        module_hooks.SEAT_SOURCE_INTENT,
+                    )
+                automatic_batches, automatic_results = automatic_segment(runtime, staged, rng)
                 session_stats.touch(staged)
                 return {
                     "kind": "commit",
-                    "applied": is_applied,
-                    "replayed": is_replayed,
+                    "applied": True,
+                    "replayed": False,
                     "intent": prepared,
                     "result": {
                         **sequential,
                         "automatic_event_batches": automatic_batches,
                         "automatic_results": automatic_results,
                     },
-                    "memory_batches": [*batches, *automatic_batches] if is_applied else [],
+                    "memory_batches": [*batches, *automatic_batches],
                 }
 
             resolved = runtime.resolve_intent(staged, prepared, rng)
@@ -286,20 +295,30 @@ async def execute_intent_transaction(
                     },
                 }
 
-            is_replayed = outcome == "replayed"
-            is_applied = outcome == "applied"
-            if is_applied:
-                project_public_batch(runtime, staged, batch, applied)
-                if marks_seat:
-                    # A player-side intent applied for its own seat: the seat has
-                    # acted, so card adoption / deletion become GM-only for it.
-                    module_hooks.run(
-                        module_hooks.SEAT_ACTED, staged, effective_requester,
-                        module_hooks.SEAT_SOURCE_INTENT,
-                    )
-                automatic_batches, automatic_results = automatic_segment(runtime, staged, rng)
-            else:
-                automatic_batches, automatic_results = [], []
+            if outcome == "replayed":
+                return {
+                    "kind": "replayed",
+                    "intent": prepared,
+                    "result": {
+                        **applied,
+                        "applied": False,
+                        "replayed": True,
+                        "pending_decision": deepcopy(resolved.get("pending_decision")),
+                        "automatic_event_batches": [],
+                        "automatic_results": [],
+                        "resolved_event_batches": [batch],
+                    },
+                }
+
+            project_public_batch(runtime, staged, batch, applied)
+            if marks_seat:
+                # A player-side intent applied for its own seat: the seat has
+                # acted, so card adoption / deletion become GM-only for it.
+                module_hooks.run(
+                    module_hooks.SEAT_ACTED, staged, effective_requester,
+                    module_hooks.SEAT_SOURCE_INTENT,
+                )
+            automatic_batches, automatic_results = automatic_segment(runtime, staged, rng)
             session_stats.touch(staged)
             resolved_batches = [
                 item for item in (resolved.get("resolved_event_batches") or [batch])
@@ -307,8 +326,8 @@ async def execute_intent_transaction(
             ]
             return {
                 "kind": "commit",
-                "applied": is_applied,
-                "replayed": is_replayed,
+                "applied": True,
+                "replayed": False,
                 "intent": prepared,
                 "result": {
                     **applied,
@@ -320,7 +339,7 @@ async def execute_intent_transaction(
                     "automatic_results": automatic_results,
                     "resolved_event_batches": [batch, *automatic_batches],
                 },
-                "memory_batches": [*resolved_batches, *automatic_batches] if is_applied else [],
+                "memory_batches": [*resolved_batches, *automatic_batches],
             }
 
         try:
@@ -339,10 +358,14 @@ async def execute_intent_transaction(
                 ok=False, committed=False, applied=False, replayed=False,
                 intent=plan["intent"], error=plan["error"],
             )
-        if plan["kind"] == "noop":
+        if plan["kind"] in {"noop", "replayed"}:
             return IntentTransactionOutcome(
-                ok=True, committed=False, applied=False, replayed=False,
-                intent=plan["intent"], result=plan["result"],
+                ok=True,
+                committed=False,
+                applied=False,
+                replayed=(plan["kind"] == "replayed"),
+                intent=plan["intent"],
+                result=plan["result"],
                 combat_was_active=combat_was_active,
                 post_snapshot=transaction.before,
             )
@@ -441,6 +464,8 @@ async def execute_automatic_resume_transaction(
                 return {"kind": "skip", "reason": "not_this_seat"}
         rng = rng_factory()
         automatic_batches, automatic_results = automatic_segment(runtime, staged, rng)
+        if not automatic_batches:
+            return {"kind": "skip", "reason": "no_automatic_batches"}
         session_stats.touch(staged)
         return {
             "kind": "commit",

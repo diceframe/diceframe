@@ -113,9 +113,13 @@ async def test_sheet_only_original_intent_replay_through_submission_service(tmp_
             {"type": "sheet.action", "intent_id": intent_id, "hp": hp},
         )
         assert result["ok"], result
+    assert result["result"]["replayed"] is True
+    assert result["result"]["applied"] is False
     assert instance.get_character_sheet("alice") == {"hp": 3}
     assert [r["payload"]["batch"]["batch_id"] for r in calls if r["operation"] == "apply_event_batch"] == ["b1", "b2"]
-    assert len(saves) == 3
+    # Idempotent replay is a zero-write receipt return: only the 2 applied
+    # submissions persist; replaying b1 does not touch session_stats or save again.
+    assert len(saves) == 2
     assert len(ruleset_runtime.event_ledger(instance)) == 2
 
 
