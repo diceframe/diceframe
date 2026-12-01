@@ -7,7 +7,7 @@ from src.rulesets.dnd2024 import advancement_access
 
 
 def preflight(instance: Any) -> list[str]:
-    state = ruleset_runtime.state(instance)
+    state = ruleset_runtime.read_state(instance)
     rest = state.get('rest_session') or {}
     problems = []
     if rest.get('status') == 'collecting':

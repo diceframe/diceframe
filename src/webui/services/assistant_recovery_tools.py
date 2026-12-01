@@ -1,6 +1,5 @@
 """Bounded, approval-only Agent adapters for content recovery."""
-from src.webui.services.assistant_agent import AgentTool
-from src.webui.services.assistant_agent_application import obj, string
+from src.webui.services.assistant_agent_contracts import AgentTool, obj, string
 
 
 def recovery_tools(service):

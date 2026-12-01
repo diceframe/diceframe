@@ -25,6 +25,20 @@ PERSISTENT_RAGE_DURATION = "persistent_rage"
 SIZE_CODES = ("tiny", "small", "medium", "large", "huge", "gargantuan")
 
 
+def size_at_most_step(size: str, base: str) -> bool:
+    """Whether ``size`` is no more than one step above ``base``.
+
+    Unarmed Strike's Grapple option reaches "no more than one size larger than
+    you" -- one step, not "at most": a Medium grappler may seize a Large
+    creature and nothing bigger.  Unknown sizes are refused, same as
+    :func:`size_at_most`.
+    """
+
+    if size not in SIZE_CODES or base not in SIZE_CODES:
+        return False
+    return SIZE_CODES.index(size) <= SIZE_CODES.index(base) + 1
+
+
 def size_at_most(size: str, limit: str) -> bool:
     """Whether ``size`` is no larger than ``limit``; unknown is always False.
 

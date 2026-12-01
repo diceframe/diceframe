@@ -93,6 +93,10 @@ class CombatAvailabilityMixin:
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
+        def _feature_combat_capabilities(
+            self, actor: dict[str, Any], economy: dict[str, Any],
+            *, include_unavailable: bool = False,
+        ) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
         def _feature_used_this_turn(
             combat: dict[str, Any], actor_id: str, feature_id: str,
@@ -123,6 +127,7 @@ class CombatAvailabilityMixin:
             self, instance: Any, combat: dict[str, Any], actor_id: str,
         ) -> dict[str, Any]: ...
         def initialize_state(self, instance: Any) -> dict[str, Any]: ...
+        def read_state(self, instance: Any) -> dict[str, Any]: ...
         spells: Dnd2024SpellCatalog
         @staticmethod
         def stand_up_cost(
@@ -140,12 +145,7 @@ class CombatAvailabilityMixin:
         re-entered while raging, and Sustain Rage is meaningless outside it.
         """
 
-        # Two-argument super(): the engine class is rebuilt by
-        # @dataclass(slots=True), and the base implementation lives in
-        # CombatViewMixin, which this mixin must precede in the MRO.
-        # mypy only sees this mixin's own bases, not the engine MRO that puts
-        # CombatViewMixin behind it, so the cooperative call needs a waiver.
-        views = super(CombatAvailabilityMixin, self)._available_class_capabilities(  # type: ignore[misc]
+        views = self._feature_combat_capabilities(
             actor, economy, include_unavailable=include_unavailable,
         )
         if not views:
@@ -274,7 +274,7 @@ class CombatAvailabilityMixin:
         return options
 
     def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         version = int(state["version"])
         gm_uid = str(getattr(instance, "gm_uid", "") or "")
@@ -667,7 +667,7 @@ class CombatAvailabilityMixin:
         one place instead of letting each caller re-read concentration.
         """
 
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         actor = self._actor_view(instance, combat, f"player:{actor_id}")
         return mark_find_sources(self, actor, skill_id, target_id)
@@ -990,7 +990,7 @@ class CombatAvailabilityMixin:
         automatic intent here: the server never plays a human's character.
         """
 
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         if combat.get("status") != "active":
             return None
@@ -1335,7 +1335,7 @@ class CombatAvailabilityMixin:
             # 失能者不能执行动作：校验层会拒绝，投影层就不该把入口摆出来。
             return []
         character = self._feature_character(actor)
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat_state = state.get("combat") or {}
         if str(combat_state.get("status") or "") != "active":
             return []

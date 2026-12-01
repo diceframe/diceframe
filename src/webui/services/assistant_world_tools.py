@@ -14,8 +14,7 @@ from typing import Any, Awaitable, Callable
 from src.engine.world.read import project_visible_state, world_facts, world_revision
 from src.engine.world_state import FACT_VISIBILITIES, apply_world_ops
 from src.webui.services._common import is_game_gm
-from src.webui.services.assistant_agent import AgentTool, _digest
-from src.webui.services.assistant_agent_application import obj, string
+from src.webui.services.assistant_agent_contracts import AgentTool, _digest, obj, string
 
 
 @dataclass(frozen=True)

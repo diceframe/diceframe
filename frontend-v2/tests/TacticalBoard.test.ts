@@ -186,6 +186,56 @@ describe('TacticalBoard layers', () => {
     expect(wrapper.findAll('[data-testid="board-token"]')).toHaveLength(3)
   })
 
+  it('hides an unopened secret door from players and reveals it to the GM', () => {
+    const scene = seatScene()
+    scene.placeables.walls = {
+      'wall-secret': {
+        canonical_id: 'wall-secret',
+        endpoints: { x0: 0, y0: 0, x1: 400, y1: 0 },
+        direction: 0,
+        door: 2,
+        door_state: 0,
+        restrictions: { move: 1, sight: 1, sound: 1, light: 1 },
+      },
+    }
+    i18n.global.locale.value = 'en'
+    const player = mount(Board, { global: { plugins: [i18n] }, props: { scene } })
+    expect(player.findAll('[data-testid="board-wall"]')).toHaveLength(1)
+    // A closed secret door must look like an ordinary wall to a player.
+    expect(player.find('.board-wall-secret').exists()).toBe(false)
+    expect(player.find('.board-wall-door').exists()).toBe(false)
+    expect(player.find('.board-door-badge').exists()).toBe(false)
+
+    const gm = mount(Board, { global: { plugins: [i18n] }, props: { scene, isGm: true } })
+    expect(gm.find('.board-wall-secret').exists()).toBe(true)
+    expect(gm.find('.board-door-badge').exists()).toBe(true)
+  })
+
+  it('still reveals an opened secret door to players', () => {
+    const scene = seatScene()
+    scene.placeables.walls = {
+      'wall-secret': {
+        canonical_id: 'wall-secret',
+        endpoints: { x0: 0, y0: 0, x1: 400, y1: 0 },
+        direction: 0,
+        door: 2,
+        door_state: 1,
+        restrictions: { move: 1, sight: 1, sound: 1, light: 1 },
+      },
+    }
+    i18n.global.locale.value = 'en'
+    const player = mount(Board, { global: { plugins: [i18n] }, props: { scene } })
+    expect(player.find('.board-wall-door').exists()).toBe(true)
+    expect(player.find('.board-door-badge').exists()).toBe(true)
+  })
+
+  it('skips hidden lights instead of glowing them on the board', () => {
+    const scene = seatScene()
+    Object.assign(scene.placeables.lights['light-1']!, { hidden: true })
+    const wrapper = mountBoard(scene)
+    expect(wrapper.findAll('[data-testid="board-light"]')).toHaveLength(0)
+  })
+
   it('degrades to placeholders when the background or a token texture fails to load', async () => {
     const wrapper = mountBoard(seatScene())
     await wrapper.get('[data-testid="board-background-image"]').trigger('error')

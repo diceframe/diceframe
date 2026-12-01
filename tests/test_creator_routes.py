@@ -3,6 +3,7 @@ from aiohttp.test_utils import TestClient, TestServer
 import pytest
 
 from src.webui.routes.creator import register_creator
+from src.webui.services import creator_playtest
 
 
 class FakeCreatorApi:
@@ -39,6 +40,20 @@ class FakeCreatorApi:
             "reference_counts": {"npc": 1},
             "references": [{"path": "manuscript/a.md", "kind": "npc", "id": "mara"}],
         }
+
+    async def test_creator_tool(self, owner_id, project_id, *, expected_revision, tool, arguments):
+        if project_id == "missing":
+            raise KeyError("Creator 工程不存在")
+        if not isinstance(tool, str) or not tool:
+            raise ValueError("工具测试需要有效的工具名")
+        if arguments is not None and not isinstance(arguments, dict):
+            raise ValueError("工具测试参数必须是 JSON 对象")
+        if tool == "slow":
+            return {"ok": False, "project_id": project_id, "revision": expected_revision,
+                    "tool": tool, "status": "timeout", "error": "工具测试超时"}
+        return {"ok": True, "owner": owner_id, "project_id": project_id,
+                "revision": expected_revision, "tool": tool,
+                "result": {"echo": arguments or {}}, "sandbox": True}
 
 
 @pytest.fixture
@@ -115,6 +130,101 @@ async def test_creator_undo_route_requires_confirmation_and_passes_the_target(cr
         assert body["owner"] == "alice" and body["undone_to"] == 1 and body["revision"] == 4
 
 
+def test_playtest_character_uses_the_rules_quick_preset():
+    class Stub:
+        def ruleset_builder_choices(self, rule_id, draft, language):
+            assert (rule_id, draft, language) == ('dnd2024_srd', {}, 'zh-CN')
+            return {"ok": True, "choices": {"quick_presets": [{"name": "游侠", "draft": {"class_ref": "class:ranger"}}]}}
+
+        def ruleset_builder_finalize(self, rule_id, draft, language):
+            assert draft == {"class_ref": "class:ranger"}
+            return {"ok": True, "character": {"ruleset_character": {"build": {"level": 1}}}}
+
+    result = creator_playtest.starter_character(Stub(), 'dnd2024_srd', 'zh-CN')
+    assert result["ok"] is True
+    assert result["player"]["character_name"] == "游侠"
+    assert result["player"]["ruleset_character"] == {"build": {"level": 1}}
+
+
+def test_playtest_character_reports_unsupported_without_a_preset():
+    class Stub:
+        def ruleset_builder_choices(self, rule_id, draft, language):
+            return {"ok": True, "choices": {"quick_presets": []}}
+
+    result = creator_playtest.starter_character(Stub(), 'custom_rule', 'zh-CN')
+    assert result["ok"] is False
+    assert result["error_code"] == "playtest_unsupported"
+
+
+@pytest.mark.asyncio
+async def test_playtest_installs_enables_and_creates_a_game():
+    calls = {}
+
+    class Host:
+        async def install_creator_project(self, owner_id, project_id, *, expected_revision):
+            calls["install"] = (owner_id, project_id, expected_revision)
+            return {"ok": True, "install": {"ok": True, "id": "harbor", "enabled": False}}
+
+        async def control_plugin(self, module_id, action):
+            calls["control"] = (module_id, action)
+            return {"ok": True, "enabled": True}
+
+        def module_detail(self, module_id):
+            return {"ok": True, "module": {"adventures": [{"adventure_id": "a1"}]}}
+
+        def read_creator_project(self, owner_id, project_id):
+            return {"project": {"name": "Harbor", "files": {"plugin.json": '{"default_locale":"zh-CN"}'}}}
+
+        def ruleset_builder_choices(self, rule_id, draft, language):
+            return {"ok": True, "choices": {"quick_presets": [{"name": "游侠", "draft": {"a": 1}}]}}
+
+        def ruleset_builder_finalize(self, rule_id, draft, language):
+            return {"ok": True, "character": {"ruleset_character": {}}}
+
+        async def create_game(self, world_id, **kwargs):
+            calls["create"] = (world_id, kwargs)
+            return {"ok": True, "game_key": "web_g1"}
+
+    result = await creator_playtest.playtest(
+        Host(), "alice", "project-harbor", expected_revision=3,
+        rule_id="dnd2024_srd", language="zh-CN",
+    )
+    assert result["ok"] is True and result["game_key"] == "web_g1"
+    assert calls["install"] == ("alice", "project-harbor", 3)
+    assert calls["control"] == ("harbor", "start")
+    world_id, create = calls["create"]
+    assert world_id.startswith("custom_")
+    assert create["adventure_source_kind"] == "plugin"
+    assert create["adventure_source_id"] == "harbor"
+    assert create["adventure_id"] == "a1"
+    assert "control" not in create["players"][0]
+
+
+@pytest.mark.asyncio
+async def test_creator_playtest_route_is_owner_and_confirmation_bound(creator_app, monkeypatch):
+    """试玩：需要确认头，透传规则/语言并返回可直接进入的游戏键。"""
+    async def fake_playtest(api, owner_id, project_id, *, expected_revision, rule_id="", language=""):
+        return {
+            "ok": True, "owner": owner_id, "project_id": project_id,
+            "game_key": "web_g1", "playtest": True,
+            "rule_id": rule_id, "language": language,
+        }
+
+    monkeypatch.setattr(creator_playtest, "playtest", fake_playtest)
+    async with TestClient(TestServer(creator_app)) as client:
+        denied = await client.post("/api/creator/projects/project-harbor/playtest",
+                                   json={"expected_revision": 2})
+        assert denied.status == 403
+        result = await client.post("/api/creator/projects/project-harbor/playtest",
+                                   json={"expected_revision": 2, "rule_id": "dnd2024_srd", "language": "zh-CN"},
+                                   headers={"X-TRPG-Confirm": "true"})
+        assert result.status == 200
+        body = await result.json()
+        assert body["ok"] is True and body["owner"] == "alice"
+        assert body["game_key"] == "web_g1" and body["playtest"] is True
+        assert body["rule_id"] == "dnd2024_srd" and body["language"] == "zh-CN"
+
+
 @pytest.mark.asyncio
 async def test_creator_install_route_is_owner_and_confirmation_bound(creator_app):
     """安装到本机：需要确认头、绑定 owner、透传 install 结果。"""
@@ -129,3 +239,49 @@ async def test_creator_install_route_is_owner_and_confirmation_bound(creator_app
         body = await result.json()
         assert body["ok"] is True and body["owner"] == "alice"
         assert body["install"] == {"ok": True, "id": "harbor", "version": "0.1.0"}
+
+
+@pytest.mark.asyncio
+async def test_creator_tool_test_route_requires_confirmation_and_scopes_to_the_owner(creator_app):
+    async with TestClient(TestServer(creator_app)) as client:
+        denied = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                   json={"expected_revision": 2, "tool": "echo",
+                                         "arguments": {"roll": 18}})
+        assert denied.status == 403
+
+        result = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                   json={"expected_revision": 2, "tool": "echo",
+                                         "arguments": {"roll": 18}},
+                                   headers={"X-TRPG-Confirm": "true"})
+        assert result.status == 200
+        body = await result.json()
+        assert body["owner"] == "alice" and body["sandbox"] is True
+        assert body["tool"] == "echo" and body["result"] == {"echo": {"roll": 18}}
+
+
+@pytest.mark.asyncio
+async def test_creator_tool_test_route_rejects_invalid_input_and_reports_failures(creator_app):
+    async with TestClient(TestServer(creator_app)) as client:
+        invalid = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                    json={"expected_revision": 2, "tool": "",
+                                          "arguments": {"roll": 18}},
+                                    headers={"X-TRPG-Confirm": "true"})
+        assert invalid.status == 409
+        assert "工具名" in (await invalid.json())["error"]
+
+        bad_arguments = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                          json={"expected_revision": 2, "tool": "echo",
+                                                "arguments": "not-an-object"},
+                                          headers={"X-TRPG-Confirm": "true"})
+        assert bad_arguments.status == 409
+
+        timed_out = await client.post("/api/creator/projects/project-harbor/tool-test",
+                                      json={"expected_revision": 2, "tool": "slow"},
+                                      headers={"X-TRPG-Confirm": "true"})
+        assert timed_out.status == 422
+        assert (await timed_out.json())["status"] == "timeout"
+
+        missing = await client.post("/api/creator/projects/missing/tool-test",
+                                    json={"expected_revision": 2, "tool": "echo"},
+                                    headers={"X-TRPG-Confirm": "true"})
+        assert missing.status == 404

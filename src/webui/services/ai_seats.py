@@ -190,7 +190,7 @@ def retry_block(instance: Any, uid: str) -> str:
         return "not_ai_controlled"
     if instance.state != GameState.ACTIVE_ACTION:
         return "phase_not_actionable"
-    state = ruleset_runtime.state(instance)
+    state = ruleset_runtime.read_state(instance)
     combat = state.get("combat") if isinstance(state, dict) else None
     if isinstance(combat, dict) and combat.get("status") == "active":
         actor_id = module_hooks.combat_view(instance).get("current_actor_id")

@@ -17,7 +17,7 @@ import {
 // replays the whole draft through tactical_scene_update with expected_revision.
 // Frozen contract: docs/internal/FVTT_COMPAT_WORKPLAN.md §6.8 / §10.3 F2.
 
-export type EditorTool = 'select' | 'pan' | 'token' | 'wall'
+export type EditorTool = 'select' | 'pan' | 'token' | 'wall' | 'light'
 
 export interface PlaceableRef {
   collection: TacticalSceneCollection
@@ -118,23 +118,43 @@ export function useSceneEditor(gameKey: Ref<string>, sceneId: Ref<string>) {
     if (undoStack.value.length > UNDO_LIMIT) undoStack.value.shift()
   }
 
+  // A gesture (drag, slider sweep, colour picker session) is one undo entry:
+  // beginGesture arms it, the first applyGesture snapshot is taken lazily so a
+  // click/focus without a real change never pushes an empty entry, and further
+  // changes stay inside the same snapshot until endGesture.
+  let gestureActive = false
+  let gestureSnapshotPending = false
+
+  function beginGesture() {
+    if (gestureActive) return
+    gestureActive = true
+    gestureSnapshotPending = true
+  }
+
+  function endGesture() {
+    gestureActive = false
+    gestureSnapshotPending = false
+  }
+
+  function applyGesture(change: (scene: TacticalSceneDocument) => void) {
+    if (!draft.value) return
+    if (gestureActive && gestureSnapshotPending) {
+      pushUndo()
+      gestureSnapshotPending = false
+    }
+    change(draft.value)
+  }
+
   function mutate(change: (scene: TacticalSceneDocument) => void) {
     if (!draft.value) return
+    // A discrete mutation is its own undo entry, never merged into a gesture.
+    endGesture()
     pushUndo()
     change(draft.value)
   }
 
-  // A drag pushes one undo snapshot when it starts moving, then applies
-  // incremental changes without growing the stack on every pointer event.
-  function beginGesture() {
-    pushUndo()
-  }
-
-  function applyGesture(change: (scene: TacticalSceneDocument) => void) {
-    if (draft.value) change(draft.value)
-  }
-
   function undo() {
+    endGesture()
     const previous = undoStack.value.pop()
     if (previous) {
       draft.value = previous
@@ -186,55 +206,80 @@ export function useSceneEditor(gameKey: Ref<string>, sceneId: Ref<string>) {
   // Inspector field writes. Values are clamped to the typed contract
   // (src/tactical_scene/contract.py) so a draft can never fail its own save on
   // a field the editor controls; opaque collections stay uninterpreted.
+  function writePlaceableField(
+    scene: TacticalSceneDocument,
+    ref: PlaceableRef,
+    field: string,
+    value: number | string | boolean,
+  ) {
+    const number = typeof value === 'number' && Number.isFinite(value) ? value : null
+    if (ref.collection === 'tokens') {
+      const token = scene.placeables.tokens[ref.id]
+      if (!token) return
+      if (field === 'x' && number !== null) token.position.x = number
+      else if (field === 'y' && number !== null) token.position.y = number
+      else if (field === 'width' && number !== null) token.size.width = Math.max(0.25, number)
+      else if (field === 'height' && number !== null) token.size.height = Math.max(0.25, number)
+      else if (field === 'rotation' && number !== null) token.rotation = number
+      else if (field === 'disposition' && number !== null) token.disposition = Math.round(number)
+      else if (field === 'alpha' && number !== null) token.alpha = Math.min(1, Math.max(0.05, number))
+      else if (field === 'name' && typeof value === 'string') {
+        const trimmed = value.trim()
+        if (trimmed) token.extensions = { ...token.extensions, name: trimmed }
+        else if (token.extensions && 'name' in token.extensions) {
+          const next = { ...token.extensions }
+          delete next.name
+          token.extensions = next
+        }
+      }
+      else if (field === 'hidden' && typeof value === 'boolean') token.hidden = value
+      else if (field === 'locked' && typeof value === 'boolean') token.locked = value
+      return
+    }
+    if (ref.collection === 'walls') {
+      const wall = scene.placeables.walls[ref.id]
+      if (!wall) return
+      if (field === 'x0' && number !== null) wall.endpoints.x0 = number
+      else if (field === 'y0' && number !== null) wall.endpoints.y0 = number
+      else if (field === 'x1' && number !== null) wall.endpoints.x1 = number
+      else if (field === 'y1' && number !== null) wall.endpoints.y1 = number
+      else if (field === 'direction' && number !== null) wall.direction = clampInt(number, 0, 2)
+      else if (field === 'door' && number !== null) wall.door = clampInt(number, 0, 2)
+      else if (field === 'door_state' && number !== null) wall.door_state = clampInt(number, 0, 2)
+      return
+    }
+    if (ref.collection === 'lights') {
+      const light = scene.placeables.lights[ref.id]
+      if (!light) return
+      if (field === 'x' && number !== null) light.position.x = number
+      else if (field === 'y' && number !== null) light.position.y = number
+      else if (field === 'dim' && number !== null) light.radius.dim = Math.max(0, number)
+      else if (field === 'bright' && number !== null) light.radius.bright = Math.max(0, number)
+      else if (field === 'intensity' && number !== null) light.intensity = Math.min(1, Math.max(0, number))
+      else if (field === 'angle' && number !== null) light.angle = Math.min(360, Math.max(0, number))
+      else if (field === 'color' && typeof value === 'string' && (value === '' || /^#[0-9a-fA-F]{6}$/u.test(value))) light.color = value
+      else if (field === 'hidden' && typeof value === 'boolean') light.hidden = value
+      return
+    }
+    if (ref.collection === 'notes') {
+      const note = scene.placeables.notes[ref.id]
+      if (!note) return
+      if (field === 'x' && number !== null) note.position.x = number
+      else if (field === 'y' && number !== null) note.position.y = number
+      else if (field === 'text' && typeof value === 'string') note.text = value
+    }
+  }
+
   function setPlaceableField(ref: PlaceableRef, field: string, value: number | string | boolean) {
-    mutate(scene => {
-      const number = typeof value === 'number' && Number.isFinite(value) ? value : null
-      if (ref.collection === 'tokens') {
-        const token = scene.placeables.tokens[ref.id]
-        if (!token) return
-        if (field === 'x' && number !== null) token.position.x = number
-        else if (field === 'y' && number !== null) token.position.y = number
-        else if (field === 'width' && number !== null) token.size.width = Math.max(0.25, number)
-        else if (field === 'height' && number !== null) token.size.height = Math.max(0.25, number)
-        else if (field === 'rotation' && number !== null) token.rotation = number
-        else if (field === 'disposition' && number !== null) token.disposition = Math.round(number)
-        else if (field === 'hidden' && typeof value === 'boolean') token.hidden = value
-        else if (field === 'locked' && typeof value === 'boolean') token.locked = value
-        return
-      }
-      if (ref.collection === 'walls') {
-        const wall = scene.placeables.walls[ref.id]
-        if (!wall) return
-        if (field === 'x0' && number !== null) wall.endpoints.x0 = number
-        else if (field === 'y0' && number !== null) wall.endpoints.y0 = number
-        else if (field === 'x1' && number !== null) wall.endpoints.x1 = number
-        else if (field === 'y1' && number !== null) wall.endpoints.y1 = number
-        else if (field === 'direction' && number !== null) wall.direction = clampInt(number, 0, 2)
-        else if (field === 'door' && number !== null) wall.door = clampInt(number, 0, 2)
-        else if (field === 'door_state' && number !== null) wall.door_state = clampInt(number, 0, 2)
-        return
-      }
-      if (ref.collection === 'lights') {
-        const light = scene.placeables.lights[ref.id]
-        if (!light) return
-        if (field === 'x' && number !== null) light.position.x = number
-        else if (field === 'y' && number !== null) light.position.y = number
-        else if (field === 'dim' && number !== null) light.radius.dim = Math.max(0, number)
-        else if (field === 'bright' && number !== null) light.radius.bright = Math.max(0, number)
-        else if (field === 'intensity' && number !== null) light.intensity = Math.min(1, Math.max(0, number))
-        else if (field === 'angle' && number !== null) light.angle = Math.min(360, Math.max(0, number))
-        else if (field === 'color' && typeof value === 'string' && (value === '' || /^#[0-9a-fA-F]{6}$/u.test(value))) light.color = value
-        else if (field === 'hidden' && typeof value === 'boolean') light.hidden = value
-        return
-      }
-      if (ref.collection === 'notes') {
-        const note = scene.placeables.notes[ref.id]
-        if (!note) return
-        if (field === 'x' && number !== null) note.position.x = number
-        else if (field === 'y' && number !== null) note.position.y = number
-        else if (field === 'text' && typeof value === 'string') note.text = value
-      }
-    })
+    mutate(scene => writePlaceableField(scene, ref, field, value))
+  }
+
+  // Continuous controls (range sliders, colour pickers) write through the
+  // gesture path so a whole drag produces exactly one undo snapshot instead of
+  // cloning the whole draft on every input event.
+  function setPlaceableFieldLive(ref: PlaceableRef, field: string, value: number | string | boolean) {
+    beginGesture()
+    applyGesture(scene => writePlaceableField(scene, ref, field, value))
   }
 
   function removePlaceables(refs: PlaceableRef[]) {
@@ -421,6 +466,7 @@ export function useSceneEditor(gameKey: Ref<string>, sceneId: Ref<string>) {
     mutate,
     beginGesture,
     applyGesture,
+    endGesture,
     undo,
     discard,
     isSelected,
@@ -430,6 +476,7 @@ export function useSceneEditor(gameKey: Ref<string>, sceneId: Ref<string>) {
     placeableAt,
     addPlaceable,
     setPlaceableField,
+    setPlaceableFieldLive,
     removePlaceables,
     movePlaceables,
     reorderPlaceable,

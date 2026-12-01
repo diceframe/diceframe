@@ -2,10 +2,10 @@
 
 import inspect
 
+from src.webui.services.assistant_agent_contracts import AgentTool
+
 
 def documentation_tool(lookup):
-    from src.webui.services.assistant_agent import AgentTool
-
     async def search(args, owner):
         result = lookup(args["question"], args["language"])
         return await result if inspect.isawaitable(result) else result

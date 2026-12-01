@@ -9,7 +9,7 @@ from src.engine.world.contracts import clock_from_total_minutes
 
 
 def saved_rest_session(instance: Any) -> dict[str, Any]:
-    state = ruleset_runtime.state(instance)
+    state = ruleset_runtime.read_state(instance)
     if not isinstance(state, dict):
         return {}
     session = state.get("rest_session")

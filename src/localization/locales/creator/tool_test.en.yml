@@ -1,0 +1,15 @@
+# Messages returned by src/creator/tool_test.py.
+en:
+  invalid_tool: "Tool test needs a valid tool name"
+  invalid_arguments: "Tool test arguments must be a JSON object"
+  arguments_too_large: "Tool test arguments exceed 4 KiB"
+  timeout_out_of_range: "Tool test timeout is out of range"
+  not_tool_plugin: "Project is not a tool plugin; the tool test was refused"
+  missing_entrypoint: "Tool plugin has no executable entrypoint"
+  probe_collision: "Project contains a file named like the tool-test probe; refused"
+  stale_revision: "Project changed; reload before testing the tool"
+  path_escape: "Project file path escapes the workspace"
+  timed_out: "Tool test timed out"
+  execution_failed: "Tool test failed to run"
+  invalid_result: "Tool test returned no valid result"
+  invalid_revision: "expected_revision must be a non-negative integer"

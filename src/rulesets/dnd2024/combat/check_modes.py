@@ -10,11 +10,11 @@ from .obscurement import SENSE_KINDS
 
 
 def context_id(engine: Any, instance: Any) -> str:
-    combat = ruleset_runtime.state(instance).get("combat", {})
+    combat = ruleset_runtime.read_state(instance).get("combat", {})
     order = combat.get("initiative", [])
     index = combat.get("turn_index", -1)
     current = order[index] if type(index) is int and 0 <= index < len(order) else ""
-    return f"combat:{int(ruleset_runtime.state(instance).get('version', 0))}:{current}"
+    return f"combat:{int(ruleset_runtime.read_state(instance).get('version', 0))}:{current}"
 
 
 def check_disadvantage_sources(
@@ -216,6 +216,16 @@ def attack_sources(
                 for code in declaration.get("negated_by") or []
             ):
                 continue
+            if declaration.get("unless_target_grappler"):
+                # Grappled 的劣势只对"抓我的人以外"的目标成立；抓人者是
+                # 谁写在条件实例上（source_actor_id），不必查账本。
+                grappler = str(
+                    (holder["conditions"].get(condition_id) or {}).get(
+                        "source_actor_id",
+                    ) or ""
+                )
+                if grappler and grappler == str(target.get("actor_id") or ""):
+                    continue
             sources.append({"code": condition_id, "mode": declaration["mode"]})
     if range_disadvantage:
         sources.append({"code": "long_range", "mode": "disadvantage"})
@@ -387,7 +397,7 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
         actor = engine._effective_target(instance, combat, actor)
         target = engine._effective_target(instance, combat, target)
     if combat is None:
-        combat = ruleset_runtime.state(instance).get("combat") or {}
+        combat = ruleset_runtime.read_state(instance).get("combat") or {}
     # 感官依赖两只生物之间的距离，所以在这里按本次攻击求值；写进任一方身上
     # 都会变成"隔着 60 尺也看得见"。
     distance: int | None = None
@@ -430,7 +440,7 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
 
 
 def policy(engine: Any, instance: Any, uid: str) -> dict:
-    combat = ruleset_runtime.state(instance).get("combat", {})
+    combat = ruleset_runtime.read_state(instance).get("combat", {})
     scope = context_id(engine, instance)
     result = {"kind": "d20_keep_high_low", "scope": "combat_attack", "context_id": scope,
               "blocked_reason": "", "previews": []}
@@ -444,6 +454,7 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
         result["blocked_reason"] = "not_this_seat"
         return result
     actor = engine._actor_view(instance, combat, actor_id)
+    state_version = int(ruleset_runtime.read_state(instance).get("version", 0) or 0)
     for available in engine.available_intents(instance, uid):
         if available["type"] == "cast_spell":
             for spell in available.get("spells", []):
@@ -453,7 +464,7 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                     intent = {"intent_id": "check-mode-spell-preview", "submitted_by": instance.gm_uid,
                               "type": "cast_spell", "actor_id": actor_id, "target_ids": [target["actor_id"]],
                               "spell_ref": spell["spell_ref"], "slot_level": spell["available_slot_levels"][0],
-                              "expected_version": int(ruleset_runtime.state(instance)["version"])}
+                              "expected_version": state_version}
                     if engine.validate_intent(instance, intent).get("ok"):
                         result["previews"].append({"spell_ref": spell["spell_ref"], "target_id": target["actor_id"],
                             "label": f"{spell['name']} → {target.get('name') or target['actor_id']}",
@@ -464,7 +475,7 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
             for target in available.get("targets", []):
                 intent = {"intent_id": "check-mode-preview", "submitted_by": instance.gm_uid,
                           "type": "attack", "actor_id": actor_id, "target_id": target["actor_id"],
-                          "weapon_ref": weapon["weapon_ref"], "expected_version": int(ruleset_runtime.state(instance)["version"])}
+                          "weapon_ref": weapon["weapon_ref"], "expected_version": state_version}
                 if not engine.validate_intent(instance, intent).get("ok"):
                     continue
                 profile = engine._declared_attack(actor, intent)
