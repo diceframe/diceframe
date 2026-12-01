@@ -5,9 +5,11 @@
 
 形状分两层：
 
-* **原子载荷**（14 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
+* **原子载荷**（15 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
   ``condition`` ``remove_condition`` ``push`` ``teleport`` ``modifier`` ``mark``
-  ``grant`` ``zone`` ``dispel`` ``revive``。每个自带闭集。
+  ``grant`` ``zone`` ``dispel`` ``revive`` ``area``。每个自带闭集。
+  ``zone`` 是"留下来的一个遮蔽/几何事实"，``area`` 是"这块地在什么时候对谁结算
+  什么"——雾墙与火球都有形状，但只有后者的形状带逐次结算。
 * **维度**（5 个）：``scope`` ``gate`` ``lifetime`` ``upkeep`` ``face``。
   ``gate`` 回答"落不落地"，``lifetime`` 回答"活多久"，``upkeep`` 回答"谁回来
   问它"，``face`` 回答"属于攻击的哪一面"。
@@ -31,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .primitives import CombatIntentError
+from .spatial import AREA_GEOMETRY_KEYS
 
 # ---------------------------------------------------------------------------
 # 闭集
@@ -54,6 +57,16 @@ MARK_FIELDS = frozenset({
 })
 GRANT_FIELDS = frozenset({"resource", "amount"})
 ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical"})
+#: 区域（AoE）：几何子键与 `settlements` 一起回答"这块地是什么形状、谁在里面、
+#: 什么时候挨什么"。**这不是第二个读取者**：结算引擎读的是目录原文
+#: （`catalog._validate_area_effect` 在装载期把关），本载荷只把同一段声明收进
+#: v2 词汇，使"这条法术有效应"与"子键闭集"两件事在归一处都成立。
+#: 几何子键直接取 `spatial.AREA_GEOMETRY_KEYS`（"哪些字段构成一块区域"只有那
+#: 一个答案），再加 `settlements`——它回答"谁、什么时候、挨什么"，不是几何。
+#: **有序元组是权威**：载荷的键序就是这里的顺序。用 frozenset 直接构造字典会让
+#: 键序随 `PYTHONHASHSEED` 变，而这个仓库把键序当契约（见 ENGINEERING_RULES）。
+AREA_ORDER = (*AREA_GEOMETRY_KEYS, "settlements")
+AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
 REVIVE_FIELDS = frozenset({"hp", "stabilized_only"})
 
@@ -71,6 +84,7 @@ PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
     "mark": MARK_FIELDS,
     "grant": GRANT_FIELDS,
     "zone": ZONE_FIELDS,
+    "area": AREA_FIELDS,
     "dispel": DISPEL_FIELDS,
     "revive": REVIVE_FIELDS,
 }
@@ -403,6 +417,15 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         # 不是施放程序的一部分——同样一个 20 尺球，是雾还是火墙，差别在效应里。
         if not str(value.get("obscurement") or "") and not _is_int(value.get("radius_ft")):
             raise CombatIntentError(f"{label} effect item zone needs obscurement or radius")
+    if key == "area":
+        # 闭集已在上面查过；这里只查"这条区域说清了没有"。逐次结算的内容由
+        # `catalog._validate_area_effect` 在装载期校验——两处都查同一份数据会
+        # 各自漂移，所以这里不重复它的细则（触发词、豁免属性、效果白名单）。
+        if not str(value.get("shape") or ""):
+            raise CombatIntentError(f"{label} effect item area needs a shape")
+        settlements = value.get("settlements")
+        if not isinstance(settlements, list) or not settlements:
+            raise CombatIntentError(f"{label} effect item area needs settlements")
     if key == "grant" and not str(value.get("resource") or ""):
         raise CombatIntentError(f"{label} effect item grant needs a resource")
 
@@ -763,10 +786,13 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "mark_retarget_range", "mark_find_skills",
     "target_scope",
     "level", "radius_ft", "magical",
+    # 区域法术：形状、尺寸与逐次结算。三者一起进 `area` 载荷，见 `AREA_FIELDS`。
+    "shape", "size_ft", "settlements",
 })
 
-#: `spell_effects` 的全部已知键（41）。不属于任何一组的键必须被拒绝，
+#: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，
 #: 而不是像 #905 那样默认丢弃——那一次丢了 30 个键还没人发现。
+#: 不在这里写"共 N 个键"：数字会随每一次登记变陈，而守卫比的是集合本身。
 SPELL_EFFECT_KEYS = (
     SPELL_CASTING_FIELDS | SPELL_LIFETIME_FIELDS | SPELL_GATE_FIELDS | SPELL_PAYLOAD_FIELDS
 )
@@ -893,6 +919,16 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         if effect.get("mark_find_skills"):
             mark["grants_skills"] = list(effect["mark_find_skills"])
         items.append(_stamp({"mark": mark or {"kind": "marked"}}))
+    if mode == "area":
+        # 区域法术的效应写在 `settlements` 里（谁、什么时候、挨什么），归一不
+        # 拆开它：拆成条件/伤害项会让"同一次豁免一起决定这几件事"这条语义
+        # 散进几个 item，而结算引擎读的仍是目录原文。这里收进一个 `area`
+        # 载荷，只为让这条法术在 v2 里"有效应"且子键受闭集约束。
+        area: dict[str, Any] = {
+            key: effect[key] for key in AREA_ORDER if key in effect
+        }
+        if area:
+            items.append(_stamp({"area": area}))
     if mode == "obscuring_zone":
         # `level` 在本表里只表示遮蔽等级（`fog_cloud` / `darkness` 各一次），
         # 与法术环级无关。半径与"是否魔法"同属这个区域事实，一并收进来。

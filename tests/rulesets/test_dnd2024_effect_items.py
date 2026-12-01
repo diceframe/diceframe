@@ -333,7 +333,7 @@ def test_mastery_kinds_that_change_settlement_are_not_payloads() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 法术：48 条 / 41 键，全集比对
+# 法术：全集比对。不写"共 N 键"——N 每次登记都会变，守卫比的是集合。
 # ---------------------------------------------------------------------------
 
 
@@ -397,6 +397,7 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "mark_find_skills": "mark",
         "target_scope": "scope",
         "level": "zone", "radius_ft": "zone", "magical": "zone",
+        "shape": "area", "size_ft": "area", "settlements": "area",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
         "duration_rounds": "lifetime",
@@ -408,6 +409,62 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
     if where is None:
         return False
     return any(where in item for item in items)
+
+
+def test_an_area_spell_normalises_into_one_area_item() -> None:
+    """区域法术的效应写在 `settlements` 里，归一收成一个 `area` 载荷。
+
+    不拆成 condition / damage 项：同一块地的一次豁免同时决定"受伤"和"倒地"，
+    拆开就变成两次独立判定。载荷原样保留，几何键按 `AREA_GEOMETRY_KEYS` 的顺序。
+    """
+
+    _, items = normalize_spell_effect(EFFECTS["fireball"])
+    assert items == [{
+        "area": {
+            "shape": "sphere",
+            "size_ft": 20,
+            "settlements": [{
+                "at": "on_create",
+                "subject": "all",
+                "effect": {
+                    "save": "dex", "damage": "8d6", "damage_type": "fire",
+                    "half_on_success": True,
+                },
+            }],
+        },
+    }]
+    validate_effect_item(items[0], "spell fireball")
+
+
+def test_an_area_spells_settlement_condition_is_not_a_condition_item() -> None:
+    """`grease` 的 `prone` 在结算里，不是"无条件落地"的 `condition` 项。
+
+    这一条盯的是"两套词被顺手合并"：把 settlements 里的 `condition` 提到顶格，
+    就会让区域里的目标在进入前先被打上一次倒地。
+    """
+
+    _, items = normalize_spell_effect(EFFECTS["grease"])
+    assert [item for item in items if "condition" in item] == []
+    area = next(item["area"] for item in items if "area" in item)
+    assert [settlement["effect"]["condition"] for settlement in area["settlements"]] == [
+        "prone", "prone",
+    ]
+    # 区域能活多久仍是 item 的事：10 轮写在 `lifetime` 上，不是写在结算里。
+    assert next(item["lifetime"] for item in items if "area" in item) == {"rounds": 10}
+
+
+def test_an_area_item_rejects_geometry_it_does_not_know() -> None:
+    """子键闭集：拼错的几何键不能被悄悄接受（它会被读的一方忽略）。"""
+
+    with pytest.raises(CombatIntentError):
+        validate_effect_item(
+            {"area": {"shape": "sphere", "size_ftt": 20, "settlements": [{}]}},
+            "typo",
+        )
+    with pytest.raises(CombatIntentError):
+        validate_effect_item({"area": {"size_ft": 20, "settlements": [{}]}}, "no shape")
+    with pytest.raises(CombatIntentError):
+        validate_effect_item({"area": {"shape": "sphere", "settlements": []}}, "no settlements")
 
 
 def test_a_demanding_spell_keeps_its_meaning() -> None:
@@ -548,7 +605,7 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
     assert set(EFFECT_FIELDS_V2) == {
         "damage", "heal", "temp_hp", "extra_damage", "condition",
         "remove_condition", "push", "teleport", "modifier", "mark",
-        "grant", "zone", "dispel", "revive",
+        "grant", "zone", "dispel", "revive", "area",
         "scope", "gate", "lifetime", "upkeep", "face",
     }
 
