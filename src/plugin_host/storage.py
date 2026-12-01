@@ -253,9 +253,15 @@ class PluginStorage:
         plugin_type = manifest_validation.plugin_type(manifest)
         if plugin_type not in _PLUGIN_TYPES:
             raise ValueError(t("plugin_host.host.plugin_type_unsupported", plugin_type=plugin_type))
-        schema_path = (plugin_dir / str(manifest.get("config_schema") or "config.schema.json")).resolve()
+        rel_schema = str(manifest.get("config_schema") or "config.schema.json").replace("\\", "/").strip()
+        schema_path = (plugin_dir / rel_schema).resolve()
         manifest_validation.ensure_inside(plugin_dir, schema_path)
-        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        if not schema_path.is_file():
+            raise ValueError(t("plugin_host.host.config_schema_missing", path=rel_schema))
+        try:
+            schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(t("plugin_host.host.config_schema_invalid_json", path=rel_schema)) from exc
         manifest_validation.validate_schema(schema)
         validate_content_module_profile(manifest)
         # M01: validate the established hard runtime requirement shape before

@@ -208,12 +208,25 @@ describe('AgentAuthorizationPanel', () => {
     expect(onContinue).toHaveBeenCalledOnce()
   })
 
-  it('opens the authorization panel when a task needs owner attention', async () => {
+  it('keeps the authorization panel collapsed on routine approval_required while showing badge 1', async () => {
+    const wrapper = mount(AgentAuthorizationPanel, {
+      props: {
+        locale: 'en',
+        pendingApproval: true,
+        context: { project_id: 'project-harbor' },
+        task: { status: 'approval_required', completed_steps: 1 },
+      },
+    })
+    expect(wrapper.get('.agent-authorization-toggle').attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('.agent-authorization-badge').text()).toBe('1')
+  })
+
+  it('opens the authorization panel when a task needs owner recovery attention', async () => {
     const wrapper = mount(AgentAuthorizationPanel, {
       props: {
         locale: 'en',
         context: { project_id: 'project-harbor' },
-        task: { status: 'approval_required', completed_steps: 1 },
+        task: { status: 'recovery_required', completed_steps: 1 },
       },
     })
     expect(wrapper.get('.agent-authorization-toggle').attributes('aria-expanded')).toBe('true')

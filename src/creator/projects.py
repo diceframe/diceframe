@@ -873,17 +873,38 @@ class CreatorProjectStore:
                         errors.append("plugin.json 缺少 " + field)
         # P1-03：结构检查通过后，再用与安装同源的深度校验器检查整个包；
         # 两层结果分开上报（工程文件结构检查 / 生成可安装内容包检查）。
+        diagnostics: list[dict[str, Any]] = [
+            {"code": "project_validation_error", "message": item}
+            for item in errors
+        ]
         package_check: dict[str, Any] | None = None
         if self._package_checker is not None and not errors:
             plugin_id = str(manifest.get("id") or "").strip()
+            rel_schema = str(manifest.get("config_schema") or "config.schema.json").replace("\\", "/").strip()
             try:
                 package_errors = list(self._package_checker(
                     self._package_payload(plugin_id, files)) or [])
             except ValueError as exc:
                 package_errors = [str(exc)]
+            except FileNotFoundError as exc:
+                missing_name = Path(str(getattr(exc, "filename", "") or "")).name or rel_schema
+                package_errors = [f"Missing required package file: {missing_name}"]
             except Exception as exc:  # noqa: BLE001 - 校验器故障也视为不可安装
-                package_errors = [f"安装前校验失败: {exc}"]
+                package_errors = [f"Pre-install check failed: {type(exc).__name__}"]
             package_check = {"ok": not package_errors, "errors": package_errors}
+            for item in package_errors:
+                if rel_schema and rel_schema not in files and rel_schema in item:
+                    diagnostics.append({
+                        "code": "plugin_config_schema_missing",
+                        "message": item,
+                        "fix_action": "create_empty_config_schema",
+                        "target_path": rel_schema,
+                    })
+                else:
+                    diagnostics.append({
+                        "code": "package_validation_error",
+                        "message": item,
+                    })
         return {
             "ok": not errors,
             "project_id": project["id"],
@@ -892,6 +913,7 @@ class CreatorProjectStore:
             "manifest": manifest,
             "errors": errors,
             "package_check": package_check,
+            "diagnostics": diagnostics,
             "installable": not errors and (package_check is None or package_check["ok"]),
         }
 

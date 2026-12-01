@@ -19,6 +19,8 @@
   capability_alias_unsupported: "capability %{capability} does not support the method alias: %{method_alias}"
   capability_not_declared: "Plugin %{plugin_id} does not declare the capability: %{capability}"
   config_required_missing: "A required setting is missing: %{field}"
+  config_schema_invalid_json: "The configuration schema file %{path} is not valid JSON"
+  config_schema_missing: "The plugin package is missing its configuration schema file: %{path} (if no settings are needed, add {\"type\": \"object\", \"properties\": {}} at the package root)"
   config_schema_not_object: "The configuration schema must be an object"
   default_locale_empty: "default_locale cannot be empty"
   docs_missing: "The plugin documentation does not exist"

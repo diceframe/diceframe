@@ -19,6 +19,8 @@
   capability_alias_unsupported: "capability %{capability} 不支持方法别名：%{method_alias}"
   capability_not_declared: "插件 %{plugin_id} 未声明 capability：%{capability}"
   config_required_missing: "缺少必填配置：%{field}"
+  config_schema_invalid_json: "配置声明文件 %{path} 不是有效 JSON"
+  config_schema_missing: "插件包缺少配置声明文件：%{path}（如无需自定义配置，可在根目录添加空的 {\"type\": \"object\", \"properties\": {}}）"
   config_schema_not_object: "配置 Schema 必须是 object"
   default_locale_empty: "default_locale 不能为空"
   docs_missing: "插件说明文档不存在"
