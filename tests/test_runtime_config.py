@@ -51,7 +51,7 @@ def test_legacy_text_budget_migrates_once_and_remains_editable(tmp_path):
     store.save(runtime.state)
     persisted = json.loads(paths.config_file.read_text(encoding="utf-8"))
     assert persisted["text_gen_max_tokens"] == 16384
-    assert persisted["generation_defaults_version"] == 7
+    assert persisted["generation_defaults_version"] == 8
     assert store.load().generation_defaults_migrated is False
 
     prepared = prepare_config_update(runtime.state, {"text_gen_max_tokens": 8192})
@@ -70,10 +70,46 @@ def test_legacy_text_budget_upgrade_preserves_explicit_environment_override(tmp_
     runtime = store.load()
 
     assert runtime.generation_defaults_migrated is True
-    assert runtime.state["generation_defaults_version"] == 7
+    assert runtime.state["generation_defaults_version"] == 8
     assert runtime.state["text_gen_max_tokens"] == 8192
     store.save(runtime.state)
     assert store.load().state["text_gen_max_tokens"] == 8192
+
+
+def test_legacy_agent_reply_budget_migrates_once_without_touching_explicit_choices(tmp_path):
+    """旧默认 4096 只够 reasoning，必须升一次；用户选过的其它档位不得被覆盖。"""
+    from src.assistant_agent_limits import DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
+
+    legacy_store, legacy_paths = _store(tmp_path / "legacy")
+    legacy_paths.data_dir.mkdir(parents=True)
+    legacy_paths.config_file.write_text(json.dumps({
+        "assistant_agent_max_tokens": 4096, "generation_defaults_version": 7,
+    }), encoding="utf-8")
+    runtime = legacy_store.load()
+    assert runtime.state["assistant_agent_max_tokens"] == DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
+    legacy_store.save(runtime.state)
+    persisted = json.loads(legacy_paths.config_file.read_text(encoding="utf-8"))
+    assert persisted["assistant_agent_max_tokens"] == DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
+    assert persisted["generation_defaults_version"] == 8
+
+    # 版本已记录后不再改动：这只会发生一次。
+    persisted["assistant_agent_max_tokens"] = 4096
+    legacy_paths.config_file.write_text(json.dumps(persisted), encoding="utf-8")
+    assert legacy_store.load().state["assistant_agent_max_tokens"] == 4096
+
+    explicit_store, explicit_paths = _store(tmp_path / "explicit")
+    explicit_paths.data_dir.mkdir(parents=True)
+    explicit_paths.config_file.write_text(json.dumps({
+        "assistant_agent_max_tokens": 2048, "generation_defaults_version": 7,
+    }), encoding="utf-8")
+    assert explicit_store.load().state["assistant_agent_max_tokens"] == 2048
+
+    # 从未写过该键：不往配置里新写字段，读取时直接拿到新默认。
+    fresh_store, fresh_paths = _store(tmp_path / "fresh")
+    assert fresh_store.load().state["assistant_agent_max_tokens"] == DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
+    assert not fresh_paths.config_file.exists() or \
+        "assistant_agent_max_tokens" not in json.loads(
+            fresh_paths.config_file.read_text(encoding="utf-8"))
 
 
 def test_image_prompt_reuse_defaults_on_but_preserves_explicit_off(tmp_path):

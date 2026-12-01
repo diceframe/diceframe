@@ -98,11 +98,11 @@ async def test_all_failed_attempts_retain_known_usage_in_agent_task(tmp_path, mo
             await client.close()
         sid = next(value["session_id"] for event, value in events if event == "session")
         task = agent.snapshot("owner", sid)["task"]
-    assert task["used_tokens"] == 240  # 原生两次 + JSON 回退一次，全部截断
-    assert task["provider_requests"] == 3
+    assert task["used_tokens"] == 320  # 原生三档 + 回退一次，全部截断
+    assert task["provider_requests"] == 4
     assert task["usage_complete"] is True
     traces = [record for record in caplog.records if record.message.startswith('tool_request_usage ')]
-    assert len(traces) == 3
+    assert len(traces) == 4
     assert all("private-project" not in record.message and "private-invalid-output" not in record.message
                and "not-logged-key" not in record.message for record in traces)
     assert all('"run_id"' in record.message and '"request_id"' in record.message for record in traces)
@@ -150,10 +150,10 @@ async def test_anthropic_usage_includes_cache_input_and_truncated_native_reply()
             result = await client.call_tools('system', 'data', tools=[TOOL], force_tool_choice=False)
         finally:
             await client.close()
-    assert result.total_tokens == 230
-    assert result.usage['input_tokens'] == 170 and result.usage['output_tokens'] == 60
-    # 原生两次（4096/8192）都截断，JSON 回退只接上未试过的档位。
-    assert result.attempted_requests == len(requests) == 3
+    assert result.total_tokens == 330
+    assert result.usage['input_tokens'] == 250 and result.usage['output_tokens'] == 80
+    # 原生三档（4096/8192/16384）都截断，JSON 回退只接上最大档位，不回头重发。
+    assert result.attempted_requests == len(requests) == 4
 
 
 @pytest.mark.asyncio

@@ -25,9 +25,6 @@ MAX_RETRIES = 3          # 总共尝试次数（含首次）
 BASE_DELAY = 2.0         # 基础重试间隔（秒）
 LENGTH_RETRY_FACTOR = 2    # finish_reason=length 时重试放大 max_tokens 的倍数
 LENGTH_RETRY_MAX_MULT = 4  # 最大放大到原始 max_tokens 的多少倍
-# 原生工具调用因输出截断而重试的最大次数。超过这个次数仍截断，就不再是“预算
-# 小了”：继续原生重试只会把一个整包输入再发几遍（实测每次 2.5-3 万 token）。
-NATIVE_TRUNCATION_RETRY_ATTEMPTS = 2
 
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 
@@ -258,16 +255,14 @@ class LLMClient:
             ledger.stage = 'native'
             budgets = length_retry_budgets(max_tokens)
             # 截断是输出预算问题，不是工具调用模式问题：同一档位重发必然再次截断，
-            # 而每一次重发都把整包输入再算一遍。思考模式模型在 4096 下几乎必然
-            # 截断（实测 reasoning 占满 4095 token），一次逻辑步骤能烧掉三次请求。
-            # 原生阶段只试前几个档位；后面的档位交给 JSON 回退，避免对“原生从不
-            # 装得下”的供应商无限放大重试。
-            native_budgets = budgets[:NATIVE_TRUNCATION_RETRY_ATTEMPTS]
+            # 而每一次重发都把整包输入再算一遍。思考模式模型在 4096 下很容易被
+            # reasoning 占满（实测 4095/4096），一次逻辑步骤能因此烧掉三次请求。
+            # 阶梯本身已由 length_retry_budgets 限定上限，无需额外计数。
             proven_truncated = 0
             forced = force_tool_choice and provider.provider_name not in self._native_tool_unsupported
             if not force_tool_choice or forced or provider.provider_name in self._native_tool_auto:
                 reason = 'unknown'
-                for index, budget in enumerate(native_budgets):
+                for index, budget in enumerate(budgets):
                     ledger.stage = 'native' if index == 0 else 'native_truncation_retry'
                     try:
                         native_result = await self._call_tools_one(
@@ -285,7 +280,7 @@ class LLMClient:
                     except OutputTruncatedError as exc:
                         proven_truncated = index + 1
                         reason = record_failure(exc)
-                        if index + 1 < len(native_budgets):
+                        if index + 1 < len(budgets):
                             logger.warning(
                                 "模型原生工具调用输出截断，提高 max_tokens 重试 (%s): %d -> %d",
                                 provider.provider_name, budget, budgets[index + 1],

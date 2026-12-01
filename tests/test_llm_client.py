@@ -732,7 +732,7 @@ async def test_json_fallback_skips_budgets_proven_to_truncate(monkeypatch):
     provider = ProviderConfig("provider", "https://example.invalid", "test", "model", api_format="openai")
     client = LLMClient([provider], "provider")
     session = _SequentialSession(
-        [TruncatedResponse(), TruncatedResponse(), FallbackResponse()])
+        [TruncatedResponse(), TruncatedResponse(), TruncatedResponse(), FallbackResponse()])
     async def fake_session():
         return session
     monkeypatch.setattr(client, "_get_session", fake_session)
@@ -740,8 +740,10 @@ async def test_json_fallback_skips_budgets_proven_to_truncate(monkeypatch):
     result = await client.call_tools("system", "actions", tools=[_DICE_TOOL], max_tokens=512)
     assert result.tool_calls == [{"name": "dice_checks", "arguments": retried}]
     assert result.native_tools is False
-    # 512/1024 已被原生证明装不下，回退只接上剩下的 2048，不回头重发。
-    assert [call["json"]["max_tokens"] for call in session.calls] == [512, 1024, 2048]
+    # 原生按阶梯升到 2048 仍截断，回退只接上剩下的最大档位，不回头重发小档位。
+    assert [call["json"]["max_tokens"] for call in session.calls] == [512, 1024, 2048, 2048]
+    assert "tools" in session.calls[2]["json"]
+    assert "tools" not in session.calls[3]["json"]
     assert "tools" not in session.calls[-1]["json"]
 
 

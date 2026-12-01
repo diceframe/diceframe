@@ -27,7 +27,7 @@ from src.ai_providers import (
 from src.generation_limits import DEFAULT_TEXT_GEN_MAX_TOKENS
 from src.migrations.config import (
     DEFAULT_NARRATIVE_MAX_TOKENS,
-    GENERATION_DEFAULTS_VERSION,
+    CONFIG_DEFAULTS_VERSION,
     migrate_generation_defaults,
 )
 from src.llm.generation_options import validate_generation_options, validate_recent_rounds
@@ -256,7 +256,7 @@ class ConfigStore:
             "check_model_enabled": bool(saved.get("check_model_enabled", False)),
             "check_provider_ref": str(saved.get("check_provider_ref", "")),
             "check_model": str(saved.get("check_model", "")),
-            "generation_defaults_version": GENERATION_DEFAULTS_VERSION,
+            "generation_defaults_version": CONFIG_DEFAULTS_VERSION,
             "model": model,
             "web_port": port,
             "web_cors_origins": normalize_cors_origins(cors_config_value),
