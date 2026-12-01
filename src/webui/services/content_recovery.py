@@ -12,7 +12,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from src.webui.services.assistant_agent_contracts import _digest
+from src.application_actions import _digest
 from src.localization.messages import t
 
 _MAX_SNAPSHOT_BYTES = 512 * 1024

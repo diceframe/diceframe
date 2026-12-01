@@ -163,4 +163,97 @@ describe('useCreatorAssistant', () => {
     const globalStored = JSON.parse(localStorage.getItem(ASSISTANT_CONVERSATIONS_STORAGE_KEY) || '{}')
     expect(globalStored.items.map((item: { title: string }) => item.title)).toEqual(['全局助手问题'])
   })
+
+  it('rejects late confirmApproval and restoreSession results after switching projects', async () => {
+    let resolveRestoreA!: (snapshot: Record<string, unknown>) => void
+    let releaseConfirmA!: () => void
+
+    localStorage.setItem('diceframe_creator_assistant_session_project-a', 'session-a')
+    localStorage.setItem('diceframe_creator_assistant_session_project-b', 'session-b')
+
+    mocks.session.mockImplementation((id: string) => {
+      if (id === 'session-a') {
+        return new Promise((resolve) => { resolveRestoreA = resolve })
+      }
+      return Promise.resolve({ session_id: 'session-b', status: 'idle', pending: null, task: null })
+    })
+
+    mocks.confirm.mockImplementation(async (_sid, _aid, _digest, _approved, handlers) => {
+      await new Promise<void>((resolve) => { releaseConfirmA = resolve })
+      handlers.onDelta('late approval delta from A')
+      handlers.onAgentEvent('status', { message: 'leaked confirm status' })
+      handlers.onAgentEvent('task', { status: 'completed', completed_steps: 3 })
+      handlers.onConfirmResult({
+        ok: true,
+        pending: { approval_id: 'apr-next', plan_digest: 'dig-next', tool: 'creator_project_update' },
+      })
+    })
+
+    const scope = ref<string | undefined>('project-a')
+    const assistant = useCreatorAssistant(scope)
+    await nextTick()
+
+    // Seed a pending approval on project A and start confirming it while restoreSession(A) is also pending
+    assistant.pendingApproval.value = {
+      approval_id: 'apr-a',
+      plan_digest: 'dig-a',
+      tool: 'creator_project_update',
+    }
+    const confirmPromise = assistant.confirmApproval(true)
+    expect(assistant.actionBusy.value).toBe(true)
+
+    // Switch to project B mid-confirmApproval and mid-restoreSession
+    scope.value = 'project-b'
+    await nextTick()
+    await Promise.resolve()
+
+    // Both stale restoreSession(A) and stale confirmApproval(A) resolve after the switch
+    resolveRestoreA({
+      session_id: 'session-a',
+      status: 'approval_required',
+      pending: { approval_id: 'apr-stale', plan_digest: 'dig-stale', tool: 'creator_project_update' },
+      task: { status: 'approval_required', completed_steps: 1 },
+    })
+    releaseConfirmA()
+    await confirmPromise
+    await Promise.resolve()
+    await nextTick()
+
+    // Project B must remain completely clean
+    expect(assistant.sessionId.value).toBe('session-b')
+    expect(assistant.messages.value).toEqual([])
+    expect(assistant.status.value).toBe('idle')
+    expect(assistant.pendingApproval.value).toBeNull()
+    expect(assistant.task.value).toBeNull()
+    expect(assistant.actionBusy.value).toBe(false)
+  })
+
+  it('does not auto-confirm expired or recovery_required approvals when autoApprove is enabled', async () => {
+    localStorage.setItem('diceframe_creator_auto_approve', '1')
+    localStorage.setItem('diceframe_creator_assistant_session_project-a', 'session-a')
+
+    const scope = ref<string | undefined>('project-a')
+    const assistant = useCreatorAssistant(scope)
+    await nextTick()
+    await Promise.resolve()
+    expect(assistant.autoApprove.value).toBe(true)
+
+    assistant.pendingApproval.value = {
+      approval_id: 'apr-expired',
+      plan_digest: 'dig-expired',
+      tool: 'creator_project_update',
+      expired: true,
+    }
+    await nextTick()
+    expect(mocks.confirm).not.toHaveBeenCalled()
+
+    assistant.pendingApproval.value = {
+      approval_id: 'apr-recovery',
+      plan_digest: 'dig-recovery',
+      tool: 'creator_project_update',
+      recovery_required: true,
+    }
+    await nextTick()
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
 })

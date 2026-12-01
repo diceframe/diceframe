@@ -62,6 +62,17 @@ def test_agent_tool_modules_do_not_import_agent_runtime() -> None:
     assert not violations, f"Reverse imports of assistant_agent found in: {violations}"
 
 
+def test_content_recovery_modules_do_not_import_assistant_services() -> None:
+    """Content recovery services must import _digest from src.application_actions, never assistant_* services."""
+    for filename in ("content_recovery.py", "content_metadata_recovery.py"):
+        imports = _imported_modules(SERVICES_DIR / filename)
+        assistant_imports = [
+            mod for mod in sorted(imports)
+            if mod.startswith("src.webui.services.assistant_")
+        ]
+        assert not assistant_imports, f"{filename} must not import assistant services: {assistant_imports}"
+
+
 def test_agent_contracts_is_pure_leaf_module() -> None:
     """assistant_agent_contracts must not depend on runtime, framework, or tool adapters."""
     imports = _imported_modules(SERVICES_DIR / "assistant_agent_contracts.py")
