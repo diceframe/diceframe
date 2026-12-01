@@ -55,7 +55,6 @@ const items = computed(() => Object.values(props.tokens).map((token, index) => {
 }))
 
 const glossGradId = computed(() => `board-tok-gloss-${uid}`)
-const shadowFilterId = computed(() => `board-tok-shadow-${uid}`)
 
 // Failed loads are keyed by id + URL so a changed texture retries naturally.
 const failed = ref(new Set<string>())
@@ -78,9 +77,6 @@ function onKeydown(id: string, event: KeyboardEvent) {
         <stop offset="52%" stop-color="#ffffff" stop-opacity="0.04" />
         <stop offset="100%" stop-color="#000000" stop-opacity="0.38" />
       </radialGradient>
-      <filter :id="shadowFilterId" x="-25%" y="-25%" width="150%" height="150%">
-        <feDropShadow dx="0" dy="3" stdDeviation="3.5" flood-color="#000000" flood-opacity="0.58" />
-      </filter>
       <!-- Use ellipse in clipPath so [data-testid="board-tokens"] circle counts stay exact for texture fallbacks -->
       <clipPath v-for="item in items" :key="`clip-${item.token.canonical_id}`" :id="item.clipId">
         <ellipse :cx="item.cx" :cy="item.cy" :rx="item.radius" :ry="item.radius" />
@@ -138,7 +134,7 @@ function onKeydown(id: string, event: KeyboardEvent) {
         />
 
         <!-- Artwork or spherical disposition emblem -->
-        <g v-if="item.url && !failed.has(failedKey(item.token.canonical_id, item.url))" :filter="`url(#${shadowFilterId})`">
+        <g v-if="item.url && !failed.has(failedKey(item.token.canonical_id, item.url))">
           <image
             :href="item.url"
             :x="item.cx - item.radius"
@@ -158,7 +154,7 @@ function onKeydown(id: string, event: KeyboardEvent) {
             pointer-events="none"
           />
         </g>
-        <g v-else :filter="`url(#${shadowFilterId})`">
+        <g v-else>
           <circle
             :cx="item.cx"
             :cy="item.cy"

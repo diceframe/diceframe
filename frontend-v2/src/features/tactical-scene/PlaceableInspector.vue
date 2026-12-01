@@ -13,12 +13,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'set-field': [ref: PlaceableRef, field: string, value: number | string | boolean]
+  'set-field-live': [ref: PlaceableRef, field: string, value: number | string | boolean]
+  'edit-end': []
   remove: [refs: PlaceableRef[]]
 }>()
 
 const { locale } = useLocale()
 const copy = computed(() => tacticalEditorCopy(locale.value))
-const isZh = computed(() => String(locale.value || '').toLowerCase().startsWith('zh'))
 
 const single = computed<PlaceableRef | null>(() => (props.selection.length === 1 ? props.selection[0]! : null))
 const token = computed(() => (single.value?.collection === 'tokens' ? props.scene.placeables.tokens[single.value.id] ?? null : null))
@@ -45,6 +46,23 @@ function setChecked(field: string, e: Event) {
 
 function setText(field: string, e: Event) {
   if (single.value) emit('set-field', single.value, field, (e.target as HTMLInputElement | HTMLTextAreaElement).value)
+}
+
+// Continuous controls emit a live write per input event; the parent keeps the
+// whole sweep in one undo gesture and closes it on change/blur/pointerup.
+function setNumberLive(field: string, e: Event) {
+  const raw = (e.target as HTMLInputElement).value
+  if (raw.trim() === '' || !single.value) return
+  const value = Number(raw)
+  if (Number.isFinite(value)) emit('set-field-live', single.value, field, value)
+}
+
+function setTextLive(field: string, e: Event) {
+  if (single.value) emit('set-field-live', single.value, field, (e.target as HTMLInputElement).value)
+}
+
+function presetLabel(key: (typeof LIGHT_COLOR_PRESETS)[number]['key']): string {
+  return copy.value.lightPresetNames[key]
 }
 
 function pickLightPreset(color: string) {
@@ -86,7 +104,7 @@ function pickLightPreset(color: string) {
         </div>
         <label class="editor-range-field">
           <span>{{ copy.tokenAlpha }} <strong>{{ Math.round(token.alpha * 100) }}%</strong></span>
-          <input type="range" min="0.1" max="1" step="0.05" :value="token.alpha" data-testid="editor-token-alpha" @input="setNumber('alpha', $event)">
+          <input type="range" min="0.1" max="1" step="0.05" :value="token.alpha" data-testid="editor-token-alpha" @input="setNumberLive('alpha', $event)" @change="emit('edit-end')" @pointerup="emit('edit-end')" @blur="emit('edit-end')">
         </label>
         <div class="editor-check-row">
           <label class="editor-check"><input type="checkbox" :checked="token.hidden" data-testid="editor-token-hidden" @change="setChecked('hidden', $event)"> {{ copy.hidden }}</label>
@@ -135,7 +153,7 @@ function pickLightPreset(color: string) {
         </div>
         <label class="editor-field-block">{{ copy.color }}
           <div class="editor-color-input-row">
-            <input type="color" class="editor-color-swatch" :value="light.color || '#ffd27f'" @input="setText('color', $event)">
+            <input type="color" class="editor-color-swatch" :value="light.color || '#ffd27f'" @input="setTextLive('color', $event)" @change="emit('edit-end')" @pointerup="emit('edit-end')" @blur="emit('edit-end')">
             <input type="text" :value="light.color" placeholder="#rrggbb" data-testid="editor-light-color" @change="setText('color', $event)">
           </div>
         </label>
@@ -146,11 +164,11 @@ function pickLightPreset(color: string) {
             type="button"
             class="editor-light-preset"
             :class="{ active: (light.color || '').toLowerCase() === preset.color.toLowerCase() }"
-            :title="isZh ? preset.nameZh : preset.name"
+            :title="presetLabel(preset.key)"
             @click="pickLightPreset(preset.color)"
           >
             <span class="editor-light-preset-dot" :style="{ background: preset.color }" />
-            <span>{{ isZh ? preset.nameZh : preset.name }}</span>
+            <span>{{ presetLabel(preset.key) }}</span>
           </button>
         </div>
         <label class="editor-check"><input type="checkbox" :checked="light.hidden" data-testid="editor-light-hidden" @change="setChecked('hidden', $event)"> {{ copy.hidden }}</label>

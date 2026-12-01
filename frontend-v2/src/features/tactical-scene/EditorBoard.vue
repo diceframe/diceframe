@@ -34,6 +34,7 @@ const emit = defineEmits<{
   'gesture-move': [refs: PlaceableRef[], dx: number, dy: number]
   'gesture-resize': [ref: PlaceableRef, width: number, height: number]
   'gesture-rotate': [ref: PlaceableRef, rotation: number]
+  'gesture-end': []
 }>()
 
 const uid = useId()
@@ -154,7 +155,17 @@ function onWheel(e: WheelEvent) {
 // ---- pointer gestures ------------------------------------------------------
 type Drag =
   | { kind: 'pan'; lastX: number; lastY: number }
-  | { kind: 'move'; refs: PlaceableRef[]; lastX: number; lastY: number; started: boolean }
+  | {
+      kind: 'move'
+      refs: PlaceableRef[]
+      startClientX: number
+      startClientY: number
+      baseX: number
+      baseY: number
+      appliedDx: number
+      appliedDy: number
+      started: boolean
+    }
   | { kind: 'marquee'; startX: number; startY: number; currentX: number; currentY: number; additive: boolean }
   | { kind: 'wall'; startX: number; startY: number; currentX: number; currentY: number }
   | { kind: 'token'; startX: number; startY: number; moved: boolean }
@@ -215,6 +226,28 @@ function tokenAt(ref: PlaceableRef): TacticalSceneTokenDocument | null {
   return props.scene.placeables.tokens[ref.id] ?? null
 }
 
+// Anchor used to snap a dragged selection: the first placeable's own origin.
+function anchorOf(ref: PlaceableRef | undefined): { x: number; y: number } | null {
+  if (!ref) return null
+  if (ref.collection === 'tokens') {
+    const token = props.scene.placeables.tokens[ref.id]
+    return token ? { x: token.position.x, y: token.position.y } : null
+  }
+  if (ref.collection === 'walls') {
+    const wall = props.scene.placeables.walls[ref.id]
+    return wall ? { x: wall.endpoints.x0, y: wall.endpoints.y0 } : null
+  }
+  if (ref.collection === 'lights') {
+    const light = props.scene.placeables.lights[ref.id]
+    return light ? { x: light.position.x, y: light.position.y } : null
+  }
+  if (ref.collection === 'notes') {
+    const note = props.scene.placeables.notes[ref.id]
+    return note ? { x: note.position.x, y: note.position.y } : null
+  }
+  return null
+}
+
 function onItemPointerDown(ref: PlaceableRef, e: PointerEvent) {
   if (props.tool !== 'select' || spacePressed.value) return
   e.stopPropagation()
@@ -231,7 +264,18 @@ function onItemPointerDown(ref: PlaceableRef, e: PointerEvent) {
     return !(item.collection === 'tokens' && token?.locked)
   })
   if (!movable) return
-  drag = { kind: 'move', refs, lastX: e.clientX, lastY: e.clientY, started: false }
+  const anchor = anchorOf(refs[0])
+  drag = {
+    kind: 'move',
+    refs,
+    startClientX: e.clientX,
+    startClientY: e.clientY,
+    baseX: anchor?.x ?? 0,
+    baseY: anchor?.y ?? 0,
+    appliedDx: 0,
+    appliedDy: 0,
+    started: false,
+  }
 }
 
 function onHandlePointerDown(kind: 'resize' | 'rotate', ref: PlaceableRef, e: PointerEvent) {
@@ -287,13 +331,24 @@ function onPointerMove(e: PointerEvent) {
   }
   if (drag.kind === 'move') {
     if (!drag.started) {
-      if (Math.hypot(e.clientX - drag.lastX, e.clientY - drag.lastY) < DRAG_THRESHOLD_PX) return
+      if (Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) < DRAG_THRESHOLD_PX) return
       drag.started = true
       emit('gesture-begin')
     }
-    emit('gesture-move', drag.refs, (e.clientX - drag.lastX) / zoom.value, (e.clientY - drag.lastY) / zoom.value)
-    drag.lastX = e.clientX
-    drag.lastY = e.clientY
+    // Work from the drag origin so snapping can align the selection's anchor
+    // to the grid regardless of pointer speed or sub-pixel deltas.
+    let nextDx = (e.clientX - drag.startClientX) / zoom.value
+    let nextDy = (e.clientY - drag.startClientY) / zoom.value
+    if (props.snapToGrid && props.scene.grid.type === 'square' && props.scene.grid.size > 0) {
+      const snapped = snapPoint({ x: drag.baseX + nextDx, y: drag.baseY + nextDy }, 'corner')
+      nextDx = snapped.x - drag.baseX
+      nextDy = snapped.y - drag.baseY
+    }
+    const dx = nextDx - drag.appliedDx
+    const dy = nextDy - drag.appliedDy
+    drag.appliedDx = nextDx
+    drag.appliedDy = nextDy
+    if (dx !== 0 || dy !== 0) emit('gesture-move', drag.refs, dx, dy)
     return
   }
   if (drag.kind === 'marquee') {
@@ -378,6 +433,8 @@ function onPointerUp(e: PointerEvent) {
     wallPreview.value = null
     return
   }
+  if (current.kind === 'move' && current.started) emit('gesture-end')
+  if ((current.kind === 'resize' || current.kind === 'rotate') && current.started) emit('gesture-end')
   if (current.kind === 'marquee') {
     const rect = marquee.value
     marquee.value = null
@@ -510,13 +567,25 @@ const handleToken = computed(() => {
   }
 })
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null
+  if (!element) return false
+  if (element.isContentEditable) return true
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName)) return true
+  return Boolean(element.closest?.('[contenteditable="true"]'))
+}
+
 function onKeyDown(e: KeyboardEvent) {
-  if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement | null)?.tagName || '')) {
-    spacePressed.value = true
-  }
+  if (e.code !== 'Space' || isEditableTarget(e.target)) return
+  // Holding Space is a pan modifier; stop the page from scrolling instead.
+  e.preventDefault()
+  spacePressed.value = true
 }
 function onKeyUp(e: KeyboardEvent) {
   if (e.code === 'Space') spacePressed.value = false
+}
+function onWindowBlur() {
+  spacePressed.value = false
 }
 
 watch(() => props.scene.canonical_id, () => { fitView() })
@@ -528,12 +597,14 @@ onMounted(() => {
   window.addEventListener('resize', measure)
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
+  window.addEventListener('blur', onWindowBlur)
 })
 onBeforeUnmount(() => {
   svgEl.value?.removeEventListener('wheel', onWheel)
   window.removeEventListener('resize', measure)
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
+  window.removeEventListener('blur', onWindowBlur)
 })
 </script>
 

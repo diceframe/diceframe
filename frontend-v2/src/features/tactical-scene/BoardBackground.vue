@@ -24,7 +24,6 @@ const noteSize = computed(() => Math.max(12, Math.min(props.rect.width, props.re
 const texturePatternId = computed(() => `board-bg-tex-${uid}`)
 const vignetteGradId = computed(() => `board-bg-vig-${uid}`)
 const emptyGradId = computed(() => `board-bg-empty-${uid}`)
-const shadowFilterId = computed(() => `board-bg-shadow-${uid}`)
 
 const cornerSize = computed(() => Math.max(16, Math.min(props.rect.width, props.rect.height) * 0.035))
 const showCoreOutline = computed(() => {
@@ -50,12 +49,19 @@ const showCoreOutline = computed(() => {
         <path d="M 36 0 L 0 0 0 36" fill="none" stroke="var(--df-accent)" stroke-opacity="0.045" stroke-width="1" />
         <circle cx="18" cy="18" r="1" fill="var(--df-accent)" fill-opacity="0.09" />
       </pattern>
-      <filter :id="shadowFilterId" x="-6%" y="-6%" width="112%" height="112%">
-        <feDropShadow dx="0" dy="8" stdDeviation="14" flood-color="#000000" flood-opacity="0.55" />
-      </filter>
     </defs>
 
-    <!-- Board slab frame drop shadow -->
+    <!-- Board slab shadow: a cheap offset translucent rect instead of an SVG
+         filter over the whole (potentially huge) map image. -->
+    <rect
+      v-if="rect.width > 0 && rect.height > 0"
+      :x="rect.x + 6"
+      :y="rect.y + 10"
+      :width="rect.width"
+      :height="rect.height"
+      class="board-background-shadow"
+      pointer-events="none"
+    />
     <rect
       v-if="rect.width > 0 && rect.height > 0"
       :x="rect.x"
@@ -63,7 +69,6 @@ const showCoreOutline = computed(() => {
       :width="rect.width"
       :height="rect.height"
       class="board-background-slab"
-      :filter="`url(#${shadowFilterId})`"
     />
 
     <image

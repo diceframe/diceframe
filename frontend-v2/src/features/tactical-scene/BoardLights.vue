@@ -4,7 +4,9 @@ import type { TacticalSceneEnvironment, TacticalSceneLightProjection } from '@/a
 import { lightConePath } from './boardVisuals'
 
 const props = defineProps<{
-  lights: Record<string, TacticalSceneLightProjection>
+  // Seat projections drop hidden lights server-side and carry no `hidden`
+  // field; GM documents still include it, so accept it optionally and filter.
+  lights: Record<string, TacticalSceneLightProjection & { hidden?: boolean }>
   environment?: TacticalSceneEnvironment | null
   rect?: { x: number; y: number; width: number; height: number } | null
 }>()
@@ -22,7 +24,7 @@ function clamp01(value: number): number {
 }
 
 const items = computed(() => Object.values(props.lights)
-  .filter(light => light.radius.dim > 0 || light.radius.bright > 0)
+  .filter(light => light.hidden !== true && (light.radius.dim > 0 || light.radius.bright > 0))
   .map((light, index) => {
     const maxRadius = Math.max(light.radius.dim, light.radius.bright, 1)
     const isCone = light.angle > 0 && light.angle < 360

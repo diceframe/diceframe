@@ -4,6 +4,7 @@ import { FlameOutline, GitCommitOutline, HandLeftOutline, MagnetOutline, Navigat
 import { NIcon } from 'naive-ui'
 import type {
   TacticalSceneCollection,
+  TacticalSceneDocument,
   TacticalSceneLightDocument,
   TacticalSceneTokenDocument,
   TacticalSceneWallEndpoints,
@@ -188,21 +189,34 @@ function setGridType(e: Event) {
   editor.mutate(scene => { scene.grid.type = value })
 }
 
+// Continuous controls live inside one gesture: the first input pushes the undo
+// snapshot, the rest only update the draft, and change/blur/pointerup closes it.
+function liveChange(change: (scene: TacticalSceneDocument) => void) {
+  if (!editor.draft.value) return
+  editor.beginGesture()
+  editor.applyGesture(change)
+}
+
 function setGridColor(e: Event) {
   const value = (e.target as HTMLInputElement).value.trim()
   editor.mutate(scene => { scene.grid.color = value })
 }
 
-function setGridAlpha(e: Event) {
-  const value = Number((e.target as HTMLInputElement).value)
-  if (!Number.isFinite(value)) return
-  editor.mutate(scene => { scene.grid.alpha = Math.min(1, Math.max(0, value)) })
+function setGridColorLive(e: Event) {
+  const value = (e.target as HTMLInputElement).value.trim()
+  liveChange(scene => { scene.grid.color = value })
 }
 
-function setDarkness(e: Event) {
+function setGridAlphaLive(e: Event) {
   const value = Number((e.target as HTMLInputElement).value)
   if (!Number.isFinite(value)) return
-  editor.mutate(scene => { scene.environment.darkness = Math.min(1, Math.max(0, value)) })
+  liveChange(scene => { scene.grid.alpha = Math.min(1, Math.max(0, value)) })
+}
+
+function setDarknessLive(e: Event) {
+  const value = Number((e.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  liveChange(scene => { scene.environment.darkness = Math.min(1, Math.max(0, value)) })
 }
 
 function setGlobalIllumination(e: Event) {
@@ -243,8 +257,13 @@ function requestClose() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  const tag = (e.target as HTMLElement | null)?.tagName || ''
+  const target = e.target as HTMLElement | null
+  const tag = target?.tagName || ''
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+  // Never hijack undo/delete inside editable regions or while a confirmation
+  // banner owns the interaction.
+  if (target?.isContentEditable || target?.closest?.('[contenteditable="true"]')) return
+  if (confirmingDelete.value || confirmingClose.value) return
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
     if (editor.canUndo.value) {
       e.preventDefault()
@@ -358,6 +377,7 @@ watch(() => props.sceneId, () => {
         @gesture-move="(refs, dx, dy) => editor.movePlaceables(refs, dx, dy)"
         @gesture-resize="resizeToken"
         @gesture-rotate="rotateToken"
+        @gesture-end="editor.endGesture()"
       />
       <aside class="editor-sidebar">
         <div class="editor-save-bar">
@@ -379,6 +399,8 @@ watch(() => props.sceneId, () => {
           :scene="editor.draft.value"
           :selection="editor.selection.value"
           @set-field="(ref, field, value) => editor.setPlaceableField(ref, field, value)"
+          @set-field-live="(ref, field, value) => editor.setPlaceableFieldLive(ref, field, value)"
+          @edit-end="editor.endGesture()"
           @remove="refs => editor.removePlaceables(refs)"
         />
 
@@ -405,17 +427,17 @@ watch(() => props.sceneId, () => {
           </div>
           <label class="editor-field-block">{{ copy.gridColor }}
             <div class="editor-color-input-row">
-              <input type="color" class="editor-color-swatch" :value="editor.draft.value.grid.color || '#c7a362'" @input="setGridColor($event)">
-              <input type="text" :value="editor.draft.value.grid.color" placeholder="#c7a362" @change="setGridColor($event)">
+              <input type="color" class="editor-color-swatch" :value="editor.draft.value.grid.color || '#c7a362'" data-testid="editor-grid-color" @input="setGridColorLive($event)" @change="editor.endGesture()" @pointerup="editor.endGesture()" @blur="editor.endGesture()">
+              <input type="text" :value="editor.draft.value.grid.color" placeholder="#c7a362" data-testid="editor-grid-color-text" @change="setGridColor($event)">
             </div>
           </label>
           <label class="editor-range-field">
             <span>{{ copy.gridAlpha }} <strong>{{ Math.round((editor.draft.value.grid.alpha || 0) * 100) }}%</strong></span>
-            <input type="range" min="0" max="1" step="0.05" :value="editor.draft.value.grid.alpha" @input="setGridAlpha($event)">
+            <input type="range" min="0" max="1" step="0.05" :value="editor.draft.value.grid.alpha" data-testid="editor-grid-alpha" @input="setGridAlphaLive($event)" @change="editor.endGesture()" @pointerup="editor.endGesture()" @blur="editor.endGesture()">
           </label>
           <label class="editor-range-field">
             <span>{{ copy.darkness }} <strong>{{ Math.round((editor.draft.value.environment?.darkness || 0) * 100) }}%</strong></span>
-            <input type="range" min="0" max="1" step="0.05" :value="editor.draft.value.environment?.darkness || 0" @input="setDarkness($event)">
+            <input type="range" min="0" max="1" step="0.05" :value="editor.draft.value.environment?.darkness || 0" data-testid="editor-darkness" @input="setDarknessLive($event)" @change="editor.endGesture()" @pointerup="editor.endGesture()" @blur="editor.endGesture()">
           </label>
           <label class="editor-check">
             <input type="checkbox" :checked="Boolean(editor.draft.value.environment?.global_illumination)" @change="setGlobalIllumination($event)">

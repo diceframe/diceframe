@@ -14,11 +14,14 @@ import BoardLights from './BoardLights.vue'
 import BoardTokens from './BoardTokens.vue'
 import BoardWalls from './BoardWalls.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   scene: TacticalSceneProjection
   gameKey?: string
   selectedTokenId?: string | null
-}>()
+  isGm?: boolean
+}>(), {
+  isGm: false,
+})
 
 const emit = defineEmits<{
   'select-token': [id: string]
@@ -118,12 +121,28 @@ const centerY = ref(0)
 const svgEl = ref<SVGSVGElement | null>(null)
 const viewport = ref({ width: 0, height: 0 })
 
+// getBoundingClientRect forces layout; hover/pan handlers run per pointer event
+// but the SVG box only changes on resize/scroll, so cache it and refresh on a
+// short throttle (or explicitly at gesture start).
+const RECT_MAX_AGE_MS = 120
+let svgRect: DOMRect | null = null
+let svgRectReadAt = 0
+
+function readSvgRect(force = false): DOMRect | null {
+  const now = Date.now()
+  if (force || !svgRect || now - svgRectReadAt > RECT_MAX_AGE_MS) {
+    svgRect = svgEl.value?.getBoundingClientRect() ?? null
+    svgRectReadAt = now
+  }
+  return svgRect
+}
+
 function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value))
 }
 
 function measure() {
-  const rect = svgEl.value?.getBoundingClientRect()
+  const rect = readSvgRect(true)
   if (rect?.width && rect.height) viewport.value = { width: rect.width, height: rect.height }
 }
 
@@ -139,7 +158,7 @@ const viewBox = computed(() => {
 const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
 function toWorld(clientX: number, clientY: number): { x: number; y: number } {
-  const rect = svgEl.value?.getBoundingClientRect()
+  const rect = readSvgRect()
   if (!rect?.width || !rect.height) return { x: centerX.value, y: centerY.value }
   return {
     x: centerX.value + (clientX - rect.left - rect.width / 2) / zoom.value,
@@ -166,7 +185,7 @@ function fitView() {
 function zoomAt(clientX: number, clientY: number, factor: number) {
   const next = clampZoom(zoom.value * factor)
   if (next === zoom.value) return
-  const rect = svgEl.value?.getBoundingClientRect()
+  const rect = readSvgRect()
   if (!rect?.width || !rect.height) { zoom.value = next; return }
   const localX = clientX - rect.left - rect.width / 2
   const localY = clientY - rect.top - rect.height / 2
@@ -178,13 +197,14 @@ function zoomAt(clientX: number, clientY: number, factor: number) {
 }
 
 function zoomBy(factor: number) {
-  const rect = svgEl.value?.getBoundingClientRect()
+  const rect = readSvgRect()
   if (rect?.width && rect.height) zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, factor)
   else zoom.value = clampZoom(zoom.value * factor)
 }
 
 function onWheel(e: WheelEvent) {
   e.preventDefault()
+  readSvgRect(true)
   zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.002))
 }
 
@@ -199,6 +219,7 @@ function pointerDistance(): number {
 }
 
 function onPointerDown(e: PointerEvent) {
+  readSvgRect(true)
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
   try {
     ;(e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId)
@@ -223,12 +244,15 @@ function updateHoverCoord(e: PointerEvent) {
     hoverCoord.value = ''
     return
   }
-  const rect = svgEl.value?.getBoundingClientRect()
+  const rect = readSvgRect()
   if (!rect?.width || !rect.height) return
   const pt = toWorld(e.clientX, e.clientY)
   const col = Math.floor((pt.x - gridOrigin.value.x) / grid.value.size)
   const row = Math.floor((pt.y - gridOrigin.value.y) / grid.value.size)
-  if (col >= 0 && row >= 0 && pt.x >= sceneRect.value.x && pt.x <= sceneRect.value.x + sceneRect.value.width && pt.y >= sceneRect.value.y && pt.y <= sceneRect.value.y + sceneRect.value.height) {
+  // Coordinates only exist inside the playable core rect, not the padded
+  // background margin.
+  const core = coreRect.value
+  if (col >= 0 && row >= 0 && pt.x >= core.x && pt.x <= core.x + core.width && pt.y >= core.y && pt.y <= core.y + core.height) {
     hoverCoord.value = `${columnLabel(col)}${row + 1}`
   } else {
     hoverCoord.value = ''
@@ -287,15 +311,23 @@ watch(() => props.scene.canonical_id, () => {
   fitView()
 })
 
+let resizeObserver: ResizeObserver | null = null
+
 onMounted(() => {
   measure()
   fitView()
   svgEl.value?.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('resize', measure)
+  if (typeof ResizeObserver !== 'undefined' && svgEl.value) {
+    resizeObserver = new ResizeObserver(() => measure())
+    resizeObserver.observe(svgEl.value)
+  }
 })
 onBeforeUnmount(() => {
   svgEl.value?.removeEventListener('wheel', onWheel)
   window.removeEventListener('resize', measure)
+  resizeObserver?.disconnect()
+  resizeObserver = null
 })
 </script>
 
@@ -387,7 +419,7 @@ onBeforeUnmount(() => {
         <BoardBackground :background="scene.background" :rect="sceneRect" :core-rect="coreRect" :game-key="gameKey" />
         <BoardGrid v-if="showGrid" :grid="grid" :rect="sceneRect" :origin="gridOrigin" />
         <BoardLights v-if="showLights" :lights="scene.placeables.lights" :environment="scene.environment" :rect="sceneRect" />
-        <BoardWalls v-if="showWalls" :walls="scene.placeables.walls" />
+        <BoardWalls v-if="showWalls" :walls="scene.placeables.walls" :is-gm="isGm" :zoom="zoom" />
         <BoardTokens
           :tokens="scene.placeables.tokens"
           :cell-size="cellSize"

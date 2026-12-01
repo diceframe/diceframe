@@ -35,13 +35,14 @@ const props = defineProps<{
 const emit = defineEmits<{ selectToken: [id: string]; chooseCell: [cell: GridCell] }>()
 
 const uid = useId()
-const { locale, t } = useLocale()
-const isZh = computed(() => String(locale.value || '').toLowerCase().startsWith('zh'))
+const { t } = useLocale()
 
 // Optional display-only backdrop & lighting atmosphere from the bound tactical
 // scene. Never affects coordinates or rules; falls back silently if unavailable.
 const backdropPath = ref('')
-const sceneLights = ref<TacticalSceneLightProjection[]>([])
+// GM documents still carry `hidden`; seat projections omit hidden lights
+// server-side and have no such field, hence the optional marker.
+const sceneLights = ref<Array<TacticalSceneLightProjection & { hidden?: boolean }>>([])
 const sceneEnvironment = ref<TacticalSceneEnvironment | null>(null)
 const sceneDimensions = ref<{ width: number; height: number; offsetX: number; offsetY: number } | null>(null)
 let backdropSeq = 0
@@ -60,7 +61,10 @@ watch(
       if (seq !== backdropSeq) return
       const scene = response?.scene
       backdropPath.value = scene?.background?.source_path || ''
-      sceneLights.value = Object.values(scene?.placeables?.lights || {})
+      const lights = Object.values(scene?.placeables?.lights || {}) as Array<
+        TacticalSceneLightProjection & { hidden?: boolean }
+      >
+      sceneLights.value = lights.filter(light => light.hidden !== true)
       sceneEnvironment.value = scene?.environment || null
       if (scene?.dimensions && scene.dimensions.width > 0 && scene.dimensions.height > 0) {
         sceneDimensions.value = {
@@ -250,6 +254,27 @@ function builtinPortraitUrl(portrait?: CharacterPortrait | null): string {
   return resolveBuiltinPortrait(portrait).image
 }
 
+// Revoke object URLs that the next portrait set no longer references. Without
+// this, every combat refresh (new generated portrait, token change, …) leaks a
+// blob until the whole HUD unmounts.
+function commitPortraitUrls(next: Record<string, string>, seq: number) {
+  if (seq !== portraitLoadSeq) return
+  portraitUrls.value = { ...next }
+  const referenced = new Set<string>()
+  for (const url of Object.values(next)) {
+    if (url.startsWith('blob:')) {
+      ownedBlobUrls.add(url)
+      referenced.add(url)
+    }
+  }
+  for (const url of [...ownedBlobUrls]) {
+    if (!referenced.has(url)) {
+      URL.revokeObjectURL(url)
+      ownedBlobUrls.delete(url)
+    }
+  }
+}
+
 async function resolvePortraitUrls(tokens: BattleToken[]) {
   const seq = ++portraitLoadSeq
   const next: Record<string, string> = {}
@@ -266,7 +291,11 @@ async function resolvePortraitUrls(tokens: BattleToken[]) {
     if (p.kind === 'upload' && p.asset_id) {
       asyncLoads.push(
         uploadedAvatarUrl(p.asset_id)
-          .then(url => { if (seq === portraitLoadSeq && url) next[token.id] = url })
+          .then(url => {
+            // A stale upload URL comes from the shared avatar cache; another
+            // live consumer may still own it, so just drop it here.
+            if (seq === portraitLoadSeq && url) next[token.id] = url
+          })
           .catch(() => {}),
       )
     } else if (p.kind === 'generated' && p.asset_id) {
@@ -277,10 +306,7 @@ async function resolvePortraitUrls(tokens: BattleToken[]) {
               if (url.startsWith('blob:')) URL.revokeObjectURL(url)
               return
             }
-            if (url) {
-              if (url.startsWith('blob:')) ownedBlobUrls.add(url)
-              next[token.id] = url
-            }
+            if (url) next[token.id] = url
           })
           .catch(() => {}),
       )
@@ -294,7 +320,6 @@ async function resolvePortraitUrls(tokens: BattleToken[]) {
               URL.revokeObjectURL(url)
               return
             }
-            ownedBlobUrls.add(url)
             next[token.id] = url
           })
           .catch(() => {}),
@@ -302,11 +327,15 @@ async function resolvePortraitUrls(tokens: BattleToken[]) {
     }
   }
 
+  // Keep the synchronous (builtin) portraits visible while async loads run,
+  // but only prune once the final set is authoritative.
   portraitUrls.value = { ...next }
-  if (asyncLoads.length) {
-    await Promise.all(asyncLoads)
-    if (seq === portraitLoadSeq) portraitUrls.value = { ...next }
+  if (!asyncLoads.length) {
+    commitPortraitUrls(next, seq)
+    return
   }
+  await Promise.all(asyncLoads)
+  commitPortraitUrls(next, seq)
 }
 
 watch(
@@ -366,6 +395,23 @@ function shortName(name: string): string {
 function floatersFor(id: string): Floater[] {
   return (props.floaters || []).filter(item => item.targetId === id)
 }
+
+// Precompute per-token geometry, sanitised clip ids and derived labels once per
+// render instead of re-running tokenBox()/replace() dozens of times per token
+// inside the template.
+const tokenItems = computed(() => props.tokens.map(token => {
+  const box = tokenBox(token)
+  return {
+    token,
+    box,
+    clipId: `gb-tok-clip-${uid}-${token.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+    hue: tokenHue(token),
+    initials: initials(token.name),
+    shortName: shortName(token.name),
+    portraitUrl: tokenPortrait(token.id),
+    floaters: floatersFor(token.id),
+  }
+}))
 
 function cellLabel(cell: GridCell): string {
   return t('dndGridCell', { x: cell.x, y: cell.y })
@@ -494,12 +540,14 @@ function onCellClick(cell: GridCell): void {
 }
 
 function onWheel(e: WheelEvent): void {
-  e.preventDefault()
   const svg = svgEl.value
   const rect = svg?.getBoundingClientRect()
   const factor = Math.exp(-e.deltaY * 0.002)
   const nextZ = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom.value * factor))
+  // At a zoom boundary the page keeps its native scroll; only swallow the
+  // wheel event when the view actually zooms.
   if (nextZ === zoom.value) return
+  e.preventDefault()
   if (!rect?.width || !rect.height) {
     clampCamera(nextZ, panX.value, panY.value)
     return
@@ -633,8 +681,8 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
           <clipPath v-for="light in mappedLights.filter(l => l.isCone)" :key="`lc-${light.id}`" :id="light.clipId">
             <path :d="light.conePath" />
           </clipPath>
-          <clipPath v-for="token in tokens" :key="`tc-${token.id}`" :id="`gb-tok-clip-${uid}-${token.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`">
-            <circle :cx="tokenBox(token).cx" :cy="tokenBox(token).cy" :r="tokenBox(token).r" />
+          <clipPath v-for="item in tokenItems" :key="`tc-${item.token.id}`" :id="item.clipId">
+            <circle :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r" />
           </clipPath>
         </defs>
 
@@ -763,131 +811,131 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
 
         <!-- VTT Combat Tokens -->
         <g
-          v-for="token in tokens"
-          :key="token.id"
+          v-for="item in tokenItems"
+          :key="item.token.id"
           class="grid-token"
-          :class="{ current: token.isCurrent, targeted: token.id === targetId, defeated: token.isDefeated, dying: token.isDying, own: token.isOwn, enemy: token.side === 'enemy' }"
-          :style="{ '--token-hue': tokenHue(token) }"
-          :data-token="token.id"
+          :class="{ current: item.token.isCurrent, targeted: item.token.id === targetId, defeated: item.token.isDefeated, dying: item.token.isDying, own: item.token.isOwn, enemy: item.token.side === 'enemy' }"
+          :style="{ '--token-hue': item.hue }"
+          :data-token="item.token.id"
           role="button"
-          :tabindex="selectableIds.includes(token.id) ? 0 : -1"
-          :aria-label="labels.selectTarget(token.name)"
-          @pointerdown="onTokenPointerDown($event, token)"
-          @pointerenter="hoveredTokenId = token.id"
-          @pointerleave="hoveredTokenId === token.id && (hoveredTokenId = '')"
-          @keydown.enter="emit('selectToken', token.id)"
+          :tabindex="selectableIds.includes(item.token.id) ? 0 : -1"
+          :aria-label="labels.selectTarget(item.token.name)"
+          @pointerdown="onTokenPointerDown($event, item.token)"
+          @pointerenter="hoveredTokenId = item.token.id"
+          @pointerleave="hoveredTokenId === item.token.id && (hoveredTokenId = '')"
+          @keydown.enter="emit('selectToken', item.token.id)"
         >
-          <title>{{ token.name }} · {{ labels.hp }} {{ token.hp }}/{{ token.maxHp }}</title>
+          <title>{{ item.token.name }} · {{ labels.hp }} {{ item.token.hp }}/{{ item.token.maxHp }}</title>
 
           <!-- Current turn aura + rotating ring -->
-          <circle v-if="token.isCurrent" class="grid-token-current-aura" :cx="tokenBox(token).cx" :cy="tokenBox(token).cy" :r="tokenBox(token).r + 6" />
-          <circle v-if="token.isCurrent" class="grid-token-current-ring" :cx="tokenBox(token).cx" :cy="tokenBox(token).cy" :r="tokenBox(token).r + 4" />
+          <circle v-if="item.token.isCurrent" class="grid-token-current-aura" :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r + 6" />
+          <circle v-if="item.token.isCurrent" class="grid-token-current-ring" :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r + 4" />
 
           <!-- Targeted reticle ring with 4 cardinal ticks -->
-          <g v-if="token.id === targetId" class="grid-token-target-group" pointer-events="none">
-            <circle class="grid-token-target-ring" :cx="tokenBox(token).cx" :cy="tokenBox(token).cy" :r="tokenBox(token).r + 3.5" />
+          <g v-if="item.token.id === targetId" class="grid-token-target-group" pointer-events="none">
+            <circle class="grid-token-target-ring" :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r + 3.5" />
             <path
               class="grid-token-target-ticks"
-              :d="`M${tokenBox(token).cx} ${tokenBox(token).cy - tokenBox(token).r - 6}V${tokenBox(token).cy - tokenBox(token).r - 1.5}`
-                + ` M${tokenBox(token).cx} ${tokenBox(token).cy + tokenBox(token).r + 1.5}V${tokenBox(token).cy + tokenBox(token).r + 6}`
-                + ` M${tokenBox(token).cx - tokenBox(token).r - 6} ${tokenBox(token).cy}H${tokenBox(token).cx - tokenBox(token).r - 1.5}`
-                + ` M${tokenBox(token).cx + tokenBox(token).r + 1.5} ${tokenBox(token).cy}H${tokenBox(token).cx + tokenBox(token).r + 6}`"
+              :d="`M${item.box.cx} ${item.box.cy - item.box.r - 6}V${item.box.cy - item.box.r - 1.5}`
+                + ` M${item.box.cx} ${item.box.cy + item.box.r + 1.5}V${item.box.cy + item.box.r + 6}`
+                + ` M${item.box.cx - item.box.r - 6} ${item.box.cy}H${item.box.cx - item.box.r - 1.5}`
+                + ` M${item.box.cx + item.box.r + 1.5} ${item.box.cy}H${item.box.cx + item.box.r + 6}`"
             />
           </g>
 
           <!-- Grounded contact shadow -->
           <ellipse
             class="grid-token-shadow"
-            :cx="tokenBox(token).cx"
-            :cy="tokenBox(token).cy + 2"
-            :rx="tokenBox(token).r * 0.96"
-            :ry="tokenBox(token).r * 0.88"
+            :cx="item.box.cx"
+            :cy="item.box.cy + 2"
+            :rx="item.box.r * 0.96"
+            :ry="item.box.r * 0.88"
           />
 
           <!-- Portrait artwork or spherical medallion -->
-          <template v-if="tokenPortrait(token.id)">
+          <template v-if="item.portraitUrl">
             <image
-              :href="tokenPortrait(token.id)"
-              :x="tokenBox(token).cx - tokenBox(token).r"
-              :y="tokenBox(token).cy - tokenBox(token).r"
-              :width="tokenBox(token).r * 2"
-              :height="tokenBox(token).r * 2"
-              :clip-path="`url(#gb-tok-clip-${uid}-${token.id.replace(/[^a-zA-Z0-9_-]/g, '_')})`"
+              :href="item.portraitUrl"
+              :x="item.box.cx - item.box.r"
+              :y="item.box.cy - item.box.r"
+              :width="item.box.r * 2"
+              :height="item.box.r * 2"
+              :clip-path="`url(#${item.clipId})`"
               preserveAspectRatio="xMidYMid slice"
-              @error="markPortraitFailed(token.id, tokenPortrait(token.id))"
+              @error="markPortraitFailed(item.token.id, item.portraitUrl)"
             />
-            <circle class="grid-token-portrait-ring" :cx="tokenBox(token).cx" :cy="tokenBox(token).cy" :r="tokenBox(token).r" />
+            <circle class="grid-token-portrait-ring" :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r" />
           </template>
           <template v-else>
-            <circle class="grid-token-body" :cx="tokenBox(token).cx" :cy="tokenBox(token).cy" :r="tokenBox(token).r" />
-            <circle :cx="tokenBox(token).cx" :cy="tokenBox(token).cy" :r="tokenBox(token).r" :fill="`url(#${glossId})`" pointer-events="none" />
-            <text class="grid-token-initial" :x="tokenBox(token).cx" :y="tokenBox(token).cy">{{ initials(token.name) }}</text>
+            <circle class="grid-token-body" :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r" />
+            <circle :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r" :fill="`url(#${glossId})`" pointer-events="none" />
+            <text class="grid-token-initial" :x="item.box.cx" :y="item.box.cy">{{ item.initials }}</text>
           </template>
 
           <!-- Inner rim sheen -->
-          <circle class="grid-token-inner-rim" :cx="tokenBox(token).cx" :cy="tokenBox(token).cy" :r="Math.max(2, tokenBox(token).r - 1.5)" />
+          <circle class="grid-token-inner-rim" :cx="item.box.cx" :cy="item.box.cy" :r="Math.max(2, item.box.r - 1.5)" />
 
           <!-- Condition count pill (top-right corner) -->
-          <g v-if="token.conditions.length && !token.isDefeated" class="grid-token-cond" pointer-events="none">
-            <circle :cx="tokenBox(token).cx + tokenBox(token).r * 0.72" :cy="tokenBox(token).cy - tokenBox(token).r * 0.72" r="5.5" class="grid-token-cond-bg" />
-            <text :x="tokenBox(token).cx + tokenBox(token).r * 0.72" :y="tokenBox(token).cy - tokenBox(token).r * 0.72" text-anchor="middle" dominant-baseline="central" class="grid-token-cond-text">{{ token.conditions.length }}</text>
+          <g v-if="item.token.conditions.length && !item.token.isDefeated" class="grid-token-cond" pointer-events="none">
+            <circle :cx="item.box.cx + item.box.r * 0.72" :cy="item.box.cy - item.box.r * 0.72" r="5.5" class="grid-token-cond-bg" />
+            <text :x="item.box.cx + item.box.r * 0.72" :y="item.box.cy - item.box.r * 0.72" text-anchor="middle" dominant-baseline="central" class="grid-token-cond-text">{{ item.token.conditions.length }}</text>
           </g>
 
           <!-- HP bar with dark track & threshold color -->
           <rect
             class="grid-token-hp-track"
-            :x="tokenBox(token).cx - tokenBox(token).r"
-            :y="tokenBox(token).cy + tokenBox(token).r + 1.5"
-            :width="tokenBox(token).r * 2"
+            :x="item.box.cx - item.box.r"
+            :y="item.box.cy + item.box.r + 1.5"
+            :width="item.box.r * 2"
             :height="4"
             rx="2"
           />
           <rect
             class="grid-token-hp"
-            :x="tokenBox(token).cx - tokenBox(token).r + 0.5"
-            :y="tokenBox(token).cy + tokenBox(token).r + 2"
-            :width="Math.max(0, (tokenBox(token).r * 2 - 1) * token.hpRatio)"
+            :x="item.box.cx - item.box.r + 0.5"
+            :y="item.box.cy + item.box.r + 2"
+            :width="Math.max(0, (item.box.r * 2 - 1) * item.token.hpRatio)"
             :height="3"
             rx="1.5"
-            :style="{ fill: hpBarColor(token.hpRatio) }"
+            :style="{ fill: hpBarColor(item.token.hpRatio) }"
           />
 
           <!-- Crisp compact nameplate -->
-          <g class="grid-token-label" pointer-events="none" :transform="`translate(${tokenBox(token).cx}, ${tokenBox(token).cy + tokenBox(token).r + 11.5})`">
+          <g class="grid-token-label" pointer-events="none" :transform="`translate(${item.box.cx}, ${item.box.cy + item.box.r + 11.5})`">
             <rect
-              :x="-Math.max(16, shortName(token.name).length * 3.4 + 6)"
+              :x="-Math.max(16, item.shortName.length * 3.4 + 6)"
               y="-5"
-              :width="Math.max(32, shortName(token.name).length * 6.8 + 12)"
+              :width="Math.max(32, item.shortName.length * 6.8 + 12)"
               height="10"
               rx="3.5"
               class="grid-token-label-bg"
             />
-            <text text-anchor="middle" dominant-baseline="central" class="grid-token-label-text">{{ shortName(token.name) }}</text>
+            <text text-anchor="middle" dominant-baseline="central" class="grid-token-label-text">{{ item.shortName }}</text>
           </g>
 
           <!-- Animated combat floaters -->
           <text
-            v-for="floater in floatersFor(token.id)"
+            v-for="floater in item.floaters"
             :key="floater.key"
             class="grid-floater"
             :class="`kind-${floater.kind}`"
-            :x="tokenBox(token).cx"
-            :y="tokenBox(token).cy - tokenBox(token).r - 5 - floater.slot * 12"
+            :x="item.box.cx"
+            :y="item.box.cy - item.box.r - 5 - floater.slot * 12"
           >{{ floater.text }}</text>
         </g>
       </svg>
 
       <!-- Floating glass camera toolbar -->
       <div class="grid-board-cam-controls" :aria-label="t('dndGridBoard')">
-        <button type="button" :title="isZh ? '缩小' : 'Zoom out'" data-testid="grid-zoom-out" @click="zoomBy(0.8)">−</button>
+        <button type="button" :title="t('dndGridZoomOut')" data-testid="grid-zoom-out" @click="zoomBy(0.8)">−</button>
         <span class="grid-board-cam-readout">{{ zoomPercent }}</span>
-        <button type="button" :title="isZh ? '放大' : 'Zoom in'" data-testid="grid-zoom-in" @click="zoomBy(1.25)">+</button>
-        <button v-if="currentToken" type="button" :title="isZh ? '居中当前角色' : 'Center active'" data-testid="grid-center-active" @click="centerOnCurrent">◎</button>
-        <button v-if="zoom > 1" type="button" :title="isZh ? '重置视角' : 'Reset view'" data-testid="grid-reset-view" @click="resetCamera">⤢</button>
+        <button type="button" :title="t('dndGridZoomIn')" data-testid="grid-zoom-in" @click="zoomBy(1.25)">+</button>
+        <button v-if="currentToken" type="button" :title="t('dndGridCenterActive')" data-testid="grid-center-active" @click="centerOnCurrent">◎</button>
+        <button v-if="zoom > 1" type="button" :title="t('dndGridResetView')" data-testid="grid-reset-view" @click="resetCamera">⤢</button>
       </div>
 
       <!-- Hover tactical stat card -->
-      <div v-if="hoveredToken" class="grid-hover-card" :class="hoveredToken.side" pointer-events="none">
+      <div v-if="hoveredToken" class="grid-hover-card" :class="hoveredToken.side">
         <div class="grid-hover-head">
           <strong>{{ hoveredToken.name }}</strong>
           <span v-if="hoveredToken.armorClass !== undefined" class="grid-hover-ac">AC {{ hoveredToken.armorClass }}</span>

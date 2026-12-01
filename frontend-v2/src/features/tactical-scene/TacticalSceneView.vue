@@ -29,6 +29,11 @@ import './tactical-scene.css'
 
 const route = useRoute(), router = useRouter()
 const { locale } = useLocale()
+// Resolve the toast bridge synchronously at setup; calling useToast() after an
+// await can run outside the component's injection scope. Isolated tests mount
+// this view without the Naive provider, so absence is tolerated.
+let toast: ReturnType<typeof useToast> | null = null
+try { toast = useToast() } catch { toast = null }
 const copy = computed(() => tacticalSceneCopy(locale.value))
 const importCopy = computed(() => tacticalImportCopy(locale.value))
 const portableCopy = computed(() => tacticalPortableCopy(locale.value))
@@ -198,19 +203,24 @@ function onEditorDeleted() {
 }
 
 async function createFromMapBackground() {
-  if (!gameKey.value || convertingMapBg.value) return
+  const key = gameKey.value
+  if (!key || convertingMapBg.value) return
   convertingMapBg.value = true
   error.value = ''
   try {
-    const result = await convertMapBackgroundToTacticalScene(gameKey.value)
+    const result = await convertMapBackgroundToTacticalScene(key)
+    // The user may have switched games while the request was in flight.
+    if (key !== gameKey.value) return
     const msg = result.created ? copy.value.fromMapBackgroundCreated : copy.value.fromMapBackgroundReused
-    try { useToast().success(msg) } catch { /* toast bridge absent in isolated tests */ }
+    toast?.success(msg)
     await loadScenes()
+    if (key !== gameKey.value) return
     if (result.scene_id) selectedSceneId.value = result.scene_id
   } catch (cause) {
+    if (key !== gameKey.value) return
     const msg = errorMessage(cause)
     error.value = msg
-    try { useToast().error(msg) } catch { /* toast bridge absent in isolated tests */ }
+    toast?.error(msg)
   } finally {
     convertingMapBg.value = false
   }
@@ -324,6 +334,7 @@ async function createFromMapBackground() {
             :scene="boardScene"
             :game-key="gameKey"
             :selected-token-id="selectedTokenId"
+            :is-gm="isGm"
             @select-token="onSelectToken"
           />
           <TokenDetail

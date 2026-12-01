@@ -389,6 +389,8 @@
 }
 
 /* ---- SVG Tabletop Layers ---- */
+/* Offset slab instead of an SVG drop-shadow filter over the full map. */
+.board-background-shadow { fill: rgba(0, 0, 0, .42); }
 .board-background-slab { fill: var(--df-surface-1); }
 .board-background-empty { stroke: none; }
 .board-background-texture { pointer-events: none; }

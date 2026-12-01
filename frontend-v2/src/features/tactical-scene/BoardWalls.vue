@@ -2,19 +2,37 @@
 import { computed } from 'vue'
 import type { TacticalSceneWallProjection } from '@/api/tacticalScene'
 
-const props = defineProps<{ walls: Record<string, TacticalSceneWallProjection> }>()
+const props = withDefaults(defineProps<{
+  walls: Record<string, TacticalSceneWallProjection>
+  isGm?: boolean
+  zoom?: number
+}>(), {
+  isGm: false,
+  zoom: 1,
+})
 
 const items = computed(() => Object.values(props.walls).map(wall => {
   const { x0, y0, x1, y1 } = wall.endpoints
   const mx = (x0 + x1) / 2
   const my = (y0 + y1) / 2
   const angle = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI
-  const isDoor = wall.door > 0
-  const isSecret = wall.door === 2
+  // Defence in depth: a seat projection already desensitises unopened secret
+  // doors server-side, but a GM document handed to the player view must not
+  // leak one either. Non-GM viewers see it as an ordinary wall segment.
+  const door = !props.isGm && wall.door === 2 && wall.door_state !== 1 ? 0 : wall.door
+  const isDoor = door > 0
+  const isSecret = door === 2
   const isOpen = isDoor && wall.door_state === 1
   const isLocked = isDoor && wall.door_state === 2
   return { wall, mx, my, angle, isDoor, isSecret, isOpen, isLocked }
 }))
+
+// Door medallions stay legible across zoom levels: their world-space size is
+// compensated by the viewport scale, clamped so they never vanish or dominate.
+const badgeScale = computed(() => {
+  const raw = 1 / (props.zoom > 0 ? props.zoom : 1)
+  return Math.min(2.5, Math.max(0.35, raw))
+})
 </script>
 
 <template>
@@ -56,7 +74,7 @@ const items = computed(() => Object.values(props.walls).map(wall => {
     <g
       v-for="item in items.filter(i => i.isDoor)"
       :key="`door-${item.wall.canonical_id}`"
-      :transform="`translate(${item.mx},${item.my})`"
+      :transform="`translate(${item.mx},${item.my}) scale(${badgeScale})`"
       class="board-door-badge"
       :class="{
         'is-open': item.isOpen,

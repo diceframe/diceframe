@@ -153,11 +153,13 @@ export function hpBarColor(ratio: number): string {
   return '#e66b5e'
 }
 
+// Colour values only; display names live in the locale copy
+// (tacticalEditorCopy.lightPresetNames) so no locale is hardcoded here.
 export const LIGHT_COLOR_PRESETS = [
-  { name: 'Torch', nameZh: '火把暖光', color: '#ffb357' },
-  { name: 'Campfire', nameZh: '篝火烈焰', color: '#ff7847' },
-  { name: 'Daylight', nameZh: '正午日光', color: '#fff4d6' },
-  { name: 'Moonlight', nameZh: '清冷月华', color: '#8ab8ff' },
-  { name: 'Arcane', nameZh: '奥术秘光', color: '#c48aff' },
-  { name: 'Venom', nameZh: '幽绿磷火', color: '#6ee09a' },
+  { key: 'torch', color: '#ffb357' },
+  { key: 'campfire', color: '#ff7847' },
+  { key: 'daylight', color: '#fff4d6' },
+  { key: 'moonlight', color: '#8ab8ff' },
+  { key: 'arcane', color: '#c48aff' },
+  { key: 'venom', color: '#6ee09a' },
 ] as const
