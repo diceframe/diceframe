@@ -24,6 +24,38 @@ from src.migrations.config import DEFAULT_NARRATIVE_MAX_TOKENS
 from src.network_proxy import effective_proxy_url
 from src.tts import SpeechService
 from src.webui.api import WebAPI
+from src.webui.assembly import (
+    AssistantAgentAssemblyDependencies,
+    AssistantAgentBundle,
+    ContentCreatorDomainBundle,
+    ContentCreatorDomainDependencies,
+    GameDomainBundle,
+    GameDomainDependencies,
+    PlatformDomainBundle,
+    PlatformDomainDependencies,
+    assemble_assistant_agent,
+    assemble_content_creator_domain,
+    assemble_game_domain,
+    assemble_platform_domain,
+)
+
+__all__ = [
+    "AssistantAgentAssemblyDependencies",
+    "AssistantAgentBundle",
+    "ContentCreatorDomainBundle",
+    "ContentCreatorDomainDependencies",
+    "GameDomainBundle",
+    "GameDomainDependencies",
+    "PlatformDomainBundle",
+    "PlatformDomainDependencies",
+    "RuntimeComposition",
+    "RuntimeFactories",
+    "RuntimePaths",
+    "assemble_assistant_agent",
+    "assemble_content_creator_domain",
+    "assemble_game_domain",
+    "assemble_platform_domain",
+]
 
 if TYPE_CHECKING:
     from src.memory.local_embedding import LocalOnnxEmbeddingBackend

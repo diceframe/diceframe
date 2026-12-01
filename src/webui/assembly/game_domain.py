@@ -1,0 +1,763 @@
+"""Game domain assembly for DiceFrame's WebUI runtime.
+
+Owns assembly of game lifecycle, queries, turns, ruleset gameplay, characters,
+manual rolls, tactical scenes, maps, hosted combat, storytelling, and GM tools.
+"""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from src.adventures.scene_context import AdventureSceneContext
+from src.commands.hosted_combat import HostedCombatScheduler
+from src.game_preferences import validate_preferences
+from src.game_profiles.service import ProfileDependencies, ProfileService
+from src.gameplays.builtin import DEFAULT_GAMEPLAYS
+from src.rulesets.builtin import build_default_ruleset_registry
+from src.rulesets.contracts import CurrentSceneRuntime
+from src.rulesets.registry import RulesetRuntimeRegistry
+from src.webui import rule_loading
+from src.webui.services import (
+    adventure_runtime,
+    adventures,
+    character_cards,
+    characters,
+    check_reveals,
+    foundry_import as foundry_import_service,
+    game_controls,
+    game_lifecycle,
+    game_master,
+    game_media,
+    game_packages,
+    game_queries,
+    kp_questions,
+    logs,
+    manual_rolls,
+    maps,
+    memory as memory_service,
+    plugins,
+    ruleset_advancement,
+    ruleset_gameplay,
+    ruleset_rest,
+    ruleset_ritual,
+    seat_tokens,
+    storytelling,
+    tactical_scene_ops as tactical_scene_ops_service,
+    tactical_scene_read as tactical_scene_read_service,
+    turns,
+)
+from src.webui.services._common import _parse_game_key
+from src.webui.services.ai_seats import AISeatDependencies, AISeatRuntime, AISeatService
+from src.webui.services.check_decisions import (
+    CheckDecisionDependencies,
+    CheckDecisionService,
+)
+from src.webui.services.check_modes import CheckModeDependencies, CheckModeService
+from src.webui.services.game_preferences import (
+    GamePreferenceDependencies,
+    GamePreferenceService,
+)
+from src.webui.services.resource_recovery import RecoveryDependencies, RecoveryService
+from src.webui.services.run_story import RunStoryDependencies, RunStoryService
+
+
+@dataclass(frozen=True)
+class GameDomainDependencies:
+    """Explicit dependencies required to assemble the game domain."""
+
+    registry: Any
+    lorebook: Any
+    memory: Any
+    rules_dir: Path
+    worlds_dir: Path
+    ruleset_registry: RulesetRuntimeRegistry | None = None
+    handler: Any = None
+    llm_client: Any = None
+    get_llm_client: Callable[[], Any] | None = None
+    plugin_host: Any = None
+    config_state: Callable[[], dict[str, Any]] | None = None
+    has_config_state: bool = False
+    load_world_template: Callable[[str, str], dict[str, Any] | None] | None = None
+    load_rule_by_id: Callable[[str, str], Any] | None = None
+    load_rule_for_game: Callable[[Any], Any] | None = None
+    load_runtime_for_game: Callable[[Any], Any] | None = None
+    resolve_ruleset_check: Callable[..., Any] | None = None
+    llm_configuration_error: Callable[[str], dict[str, Any] | None] | None = None
+    get_game_instance: Callable[[str], Any] | None = None
+    avatar_file: Callable[[str], Any] | None = None
+    generated_image_file: Callable[[str], Any] | None = None
+    standing_portrait_file: Callable[[str], Any] | None = None
+    map_background_file: Callable[[str], Any] | None = None
+    resolve_scene_image_file: Callable[..., Any] | None = None
+    resolve_map_background_file: Callable[..., Any] | None = None
+    save_scene_image_upload: Callable[..., Any] | None = None
+    save_map_background_upload: Callable[..., Any] | None = None
+    resolve_default_scene_image: Callable[..., Any] | None = None
+    list_default_scene_images: Callable[..., Any] | None = None
+    materialize_scene_image: Callable[..., Any] | None = None
+    validate_map_background_selection: Callable[..., Any] | None = None
+    voice_profile_exists: Callable[[str], bool] | None = None
+    character_card_dependencies: character_cards.CharacterCardDependencies | None = None
+    adventure_runtime_dependencies: adventure_runtime.AdventureRuntimeDependencies | None = None
+    adventure_dependencies: adventures.AdventureDependencies | None = None
+    plugin_content_dependencies: plugins.PluginContentDependencies | None = None
+    sync_plugin_adventure_sources: Callable[[], None] | None = None
+    bind_carried_game: Callable[[Any], Any] | None = None
+    prepare_adventure_draft: Callable[[Any], Any] | None = None
+    refresh_game_lorebook_index: Callable[[str], None] | None = None
+    drain_economy_outbox: Callable[[Any], Any] | None = None
+    resolve_broadcast: Callable[[], Any] | None = None
+    resolve_pending_dice: Callable[..., Any] | None = None
+    roll_for_game: Callable[..., Any] | None = None
+    resolve_luck_decision: Callable[..., Any] | None = None
+    decline_pending_luck: Callable[..., Any] | None = None
+    economy_auto_reward_settings: Callable[..., Any] | None = None
+    resolve_reward: Callable[..., Any] | None = None
+    settle_adventure_completion: Callable[..., Any] | None = None
+    create_player: Callable[..., Any] | None = None
+    cleanup_orphan_game_templates: Callable[..., Any] | None = None
+
+
+@dataclass(frozen=True)
+class GameDomainBundle:
+    """Typed service/dependency bundle owned by the game domain."""
+
+    ai_seat_runtime: AISeatRuntime
+    ai_seats: AISeatService
+    check_decisions: CheckDecisionService
+    game_preferences: GamePreferenceService
+    resource_recovery: RecoveryService
+    run_story: RunStoryService
+    check_modes: CheckModeService
+    game_query_dependencies: game_queries.GameQueryDependencies
+    tactical_scene_read_dependencies: tactical_scene_read_service.TacticalSceneReadDependencies
+    tactical_scene_ops_dependencies: tactical_scene_ops_service.TacticalSceneOpDependencies
+    foundry_import_dependencies: foundry_import_service.FoundryImportDependencies
+    character_dependencies: characters.CharacterDependencies
+    storytelling: storytelling.StorytellingService
+    ruleset_advancement_dependencies: ruleset_advancement.RulesetAdvancementDependencies
+    live_advancement_dependencies: ruleset_advancement.LiveAdvancementDependencies
+    ruleset_rest_dependencies: ruleset_rest.RulesetRestDependencies
+    live_ruleset_rest_dependencies: ruleset_rest.LiveRulesetRestDependencies
+    live_ruleset_ritual_dependencies: ruleset_ritual.LiveRulesetRitualDependencies
+    memory_service: memory_service.MemoryService
+    game_logs: logs.GameLogService
+    game_packages: game_packages.GamePackageService
+    game_controls: game_controls.GameControlService
+    manual_rolls: manual_rolls.ManualRollService
+    profile_games: ProfileService
+    check_reveals: check_reveals.CheckRevealService
+    seat_tokens: seat_tokens.SeatTokenService
+    game_master: game_master.GameMasterService
+    game_media: game_media.GameMediaService
+    kp_questions: kp_questions.KPQuestionService
+    scene_context_provider: Callable[..., dict[str, Any]]
+    ruleset_gameplay_dependencies: ruleset_gameplay.RulesetGameplayDependencies
+    hosted_combat_scheduler: HostedCombatScheduler | None
+    turn_dependencies: turns.TurnDependencies
+    map_dependencies: maps.MapDependencies
+    game_lifecycle: game_lifecycle.GameLifecycleService
+
+
+def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
+    """Assemble game lifecycle, query, turn, ruleset gameplay, and character services."""
+
+    handler = deps.handler
+    ruleset_registry = (
+        deps.ruleset_registry
+        or getattr(handler, "ruleset_registry", None)
+        or build_default_ruleset_registry()
+    )
+    get_config_state = deps.config_state or (lambda: {})
+    get_llm = deps.get_llm_client or (lambda: deps.llm_client)
+    llm_config_error = deps.llm_configuration_error or (lambda _language="zh-CN": None)
+    get_game_instance = deps.get_game_instance or (
+        lambda game_key: deps.registry.get(_parse_game_key(game_key))
+    )
+
+    load_world_template = deps.load_world_template or (
+        lambda world_id, language="": rule_loading.load_world_template(
+            deps.worlds_dir, deps.plugin_host, world_id, language,
+        )
+    )
+    load_rule_by_id = deps.load_rule_by_id or (
+        lambda rule_id, language="": rule_loading.load_rule_by_id(
+            deps.rules_dir, deps.plugin_host, rule_id, language,
+        )
+    )
+    load_rule_for_game = deps.load_rule_for_game or (
+        lambda instance: rule_loading.load_rule_for_game(
+            instance, deps.worlds_dir, load_world_template, load_rule_by_id,
+        )
+    )
+    load_runtime_for_game = deps.load_runtime_for_game or (
+        lambda instance: rule_loading.load_runtime_for_game(
+            instance, load_rule_for_game, ruleset_registry,
+        )
+    )
+    resolve_ruleset_check = deps.resolve_ruleset_check or (
+        lambda instance, uid, check: rule_loading.resolve_ruleset_check(
+            load_runtime_for_game, instance, uid, check,
+        )
+    )
+
+    game_defaults = lambda: validate_preferences((get_config_state() or {}).get("game_defaults", {}))
+
+    turn_deps: turns.TurnDependencies
+    scene_context_provider: Callable[..., dict[str, Any]]
+
+    def _advance_adventure_world(instance: Any) -> Any:
+        if deps.adventure_runtime_dependencies is None:
+            return None
+        return adventure_runtime.advance_adventure_world(
+            deps.adventure_runtime_dependencies, instance,
+        )
+
+    ai_seat_runtime = AISeatRuntime(config_state=get_config_state)
+    ai_seats = AISeatService(
+        AISeatDependencies(
+            get_instance=lambda game_key: deps.registry.get(_parse_game_key(game_key)),
+            save_instance=deps.registry.save,
+            resume=lambda game_key, uid: turns.resume_after_control_change(
+                turn_deps, game_key, seat_uid=uid,
+            ),
+        ),
+        ai_seat_runtime,
+    )
+    if handler is not None and deps.has_config_state:
+        handler.ai_seat_runtime = ai_seat_runtime
+
+    check_decisions = CheckDecisionService(
+        CheckDecisionDependencies(
+            get_instance=get_game_instance,
+            save_instance=deps.registry.save,
+        )
+    )
+    game_preferences = GamePreferenceService(
+        GamePreferenceDependencies(
+            get_instance=get_game_instance,
+            save_instance=deps.registry.save,
+            load_rule=load_rule_for_game,
+            get_runtime=load_runtime_for_game,
+            get_defaults=game_defaults,
+        )
+    )
+    resource_recovery = RecoveryService(
+        RecoveryDependencies(
+            get_instance=get_game_instance,
+            save_instance=deps.registry.save,
+            load_rule=load_rule_for_game,
+            advance_adventure_world=_advance_adventure_world,
+        )
+    )
+    run_story = RunStoryService(
+        RunStoryDependencies(
+            get_instance=get_game_instance,
+            save_instance=deps.registry.save,
+            load_rule=load_rule_for_game,
+            get_runtime=load_runtime_for_game,
+            get_llm=get_llm,
+            register_instance=deps.registry.register,
+            project_scene=lambda instance, **options: scene_context_provider(instance, **options),
+            bind_carried_game=deps.bind_carried_game or (lambda _candidate: None),
+            prepare_adventure_draft=deps.prepare_adventure_draft or (lambda draft: draft),
+        )
+    )
+    if callable(getattr(handler, "set_game_defaults_provider", None)):
+        handler.set_game_defaults_provider(game_defaults)
+
+    check_modes = CheckModeService(
+        CheckModeDependencies(
+            get_instance=lambda key: deps.registry.get(_parse_game_key(key)),
+            save_instance=deps.registry.save,
+            load_rule=load_rule_for_game,
+            rulesets=ruleset_registry,
+        )
+    )
+
+    legacy_world_loader = getattr(handler, "_load_world_template", None)
+    game_query_deps = game_queries.GameQueryDependencies(
+        list_instances=deps.registry.list_all,
+        get_instance=deps.registry.get,
+        parse_game_key=_parse_game_key,
+        load_world_template=(
+            legacy_world_loader if callable(legacy_world_loader) else None
+        ),
+        load_rule_for_game=load_rule_for_game,
+        ruleset_registry=ruleset_registry,
+    )
+
+    tactical_scene_read_deps = tactical_scene_read_service.TacticalSceneReadDependencies(
+        get_instance=get_game_instance,
+    )
+    tactical_scene_ops_deps = tactical_scene_ops_service.TacticalSceneOpDependencies(
+        get_instance=get_game_instance,
+        save_instance=deps.registry.save,
+    )
+    foundry_import_deps = foundry_import_service.FoundryImportDependencies(
+        get_instance=get_game_instance,
+        save_instance=deps.registry.save,
+    )
+
+    avatar_file = deps.avatar_file or (lambda _asset_id: None)
+    generated_image_file = deps.generated_image_file or (lambda _asset_id: None)
+    standing_portrait_file = deps.standing_portrait_file or (lambda _asset_id: None)
+    map_background_file = deps.map_background_file or (lambda _asset_id: None)
+
+    character_deps = characters.CharacterDependencies(
+        games=characters.CharacterGameDependencies(
+            get_instance=deps.registry.get,
+            parse_game_key=_parse_game_key,
+            save_instance=deps.registry.save,
+        ),
+        rules=characters.CharacterRuleDependencies(
+            rules_dir=deps.rules_dir,
+            load_rule_by_id=load_rule_by_id,
+            load_rule_for_game=load_rule_for_game,
+            ruleset_registry=ruleset_registry,
+        ),
+        assets=characters.CharacterAssetDependencies(
+            lorebook=deps.lorebook,
+            load_world_template=load_world_template,
+            avatar_file=avatar_file,
+            generated_image_file=generated_image_file,
+            content_projection=getattr(handler, "content_projection", None),
+            standing_portrait_file=standing_portrait_file,
+        ),
+        voice_profile_exists=deps.voice_profile_exists or (lambda _voice: True),
+        save_character_card=(
+            (
+                lambda character: character_cards.save_character_card(
+                    deps.character_card_dependencies, character, from_game=True,
+                )
+            )
+            if deps.character_card_dependencies is not None
+            else (lambda _character: {"ok": False})
+        ),
+        apply_economy_effects=(
+            handler.commit_deferred_economy_effects
+            if handler is not None
+            and callable(getattr(handler, "commit_deferred_economy_effects", None))
+            else None
+        ),
+        schedule_economy_scene_image=(
+            handler.schedule_deferred_economy_scene_image
+            if handler is not None
+            and callable(getattr(handler, "schedule_deferred_economy_scene_image", None))
+            else None
+        ),
+        apply_economy_memory=(
+            deps.memory.apply_economy_delta if deps.memory is not None else None
+        ),
+        reverse_economy_memory=(
+            deps.memory.reverse_economy_delta if deps.memory is not None else None
+        ),
+    )
+
+    storytelling_service = storytelling.StorytellingService(
+        storytelling.StorytellingDependencies(
+            parse_game_key=_parse_game_key,
+            get_instance=deps.registry.get,
+            save_instance=deps.registry.save,
+            validate_portrait=lambda portrait: characters.validate_character_portrait(
+                character_deps.assets, portrait,
+            ),
+        )
+    )
+
+    ruleset_advancement_deps = ruleset_advancement.RulesetAdvancementDependencies(
+        load_rule_by_id=load_rule_by_id,
+        ruleset_registry=ruleset_registry,
+    )
+    live_advancement_deps = ruleset_advancement.LiveAdvancementDependencies(
+        get_instance=deps.registry.get,
+        parse_game_key=_parse_game_key,
+        save_instance=deps.registry.save,
+        load_rule_for_game=load_rule_for_game,
+        ruleset_registry=ruleset_registry,
+    )
+    ruleset_rest_deps = ruleset_rest.RulesetRestDependencies(
+        load_rule_by_id=load_rule_by_id,
+        ruleset_registry=ruleset_registry,
+    )
+    live_ruleset_rest_deps = ruleset_rest.LiveRulesetRestDependencies(
+        get_instance=deps.registry.get,
+        parse_game_key=_parse_game_key,
+        save_instance=deps.registry.save,
+        load_rule_for_game=load_rule_for_game,
+        ruleset_registry=ruleset_registry,
+        advance_adventure_world=_advance_adventure_world,
+    )
+    live_ruleset_ritual_deps = ruleset_ritual.LiveRulesetRitualDependencies(
+        get_instance=deps.registry.get,
+        parse_game_key=_parse_game_key,
+        save_instance=deps.registry.save,
+        load_rule_for_game=load_rule_for_game,
+        ruleset_registry=ruleset_registry,
+        advance_adventure_world=_advance_adventure_world,
+    )
+
+    mem_service = memory_service.MemoryService(
+        memory_service.MemoryDependencies(
+            repository=deps.memory,
+            parse_game_key=_parse_game_key,
+            get_instance=deps.registry.get,
+        )
+    )
+    game_logs_service = logs.GameLogService(
+        logs.LogDependencies(
+            registry=deps.registry,
+            parse_game_key=_parse_game_key,
+        )
+    )
+    game_packages_service = game_packages.GamePackageService(
+        game_packages.GamePackageDependencies(
+            parse_game_key=_parse_game_key,
+            get_instance=deps.registry.get,
+            state_path_for=deps.registry.save_package_state_path,
+            import_save_zip=deps.registry.import_save_zip,
+            resolve_scene_image_file=deps.resolve_scene_image_file or (lambda _ref: None),
+            resolve_map_background_file=deps.resolve_map_background_file or (lambda _ref: None),
+            save_scene_image_upload=deps.save_scene_image_upload or (lambda *_a, **_kw: {"ok": False}),
+            save_map_background_upload=deps.save_map_background_upload or (lambda *_a, **_kw: {"ok": False}),
+        )
+    )
+    game_controls_service = game_controls.GameControlService(
+        game_controls.GameControlDependencies(
+            parse_game_key=_parse_game_key,
+            get_instance=deps.registry.get,
+            save_instance=deps.registry.save,
+            load_rule=load_rule_for_game,
+            resume_after_control_change=lambda game_key, seat_uid: (
+                turns.resume_after_control_change(
+                    turn_deps, game_key, seat_uid=seat_uid,
+                )
+            ),
+        )
+    )
+    manual_rolls_service = manual_rolls.ManualRollService(
+        manual_rolls.ManualRollDependencies(
+            _parse_game_key,
+            deps.registry.get,
+            deps.registry.save,
+            load_rule_for_game,
+            resolve_check=resolve_ruleset_check,
+        )
+    )
+    profile_games = ProfileService(
+        ProfileDependencies(
+            get=deps.registry.get,
+            register=deps.registry.register,
+            save=deps.registry.save,
+            roll=lambda: secrets.randbelow(6) + 1,
+        )
+    )
+    check_reveals_service = check_reveals.CheckRevealService(
+        check_reveals.CheckRevealDependencies(
+            _parse_game_key, deps.registry.get, deps.registry.save,
+        )
+    )
+    seat_tokens_service = seat_tokens.SeatTokenService(
+        seat_tokens.SeatTokenDependencies(
+            _parse_game_key, deps.registry.get, deps.registry.save,
+        )
+    )
+    game_master_service = game_master.GameMasterService(
+        game_master.GameMasterDependencies(
+            parse_game_key=_parse_game_key,
+            get_instance=deps.registry.get,
+            save_instance=deps.registry.save,
+            load_rule=load_rule_for_game,
+            load_runtime=load_runtime_for_game,
+            generate_recap=getattr(handler, "generate_story_recap", None),
+            drain_economy_outbox=deps.drain_economy_outbox,
+        )
+    )
+    game_media_service = game_media.GameMediaService(
+        game_media.GameMediaDependencies(
+            parse_game_key=_parse_game_key,
+            get_instance=deps.registry.get,
+            save_instance=deps.registry.save,
+            load_world_template=(load_world_template if deps.worlds_dir else None),
+            get_lore_world=(
+                deps.lorebook.get_world if deps.lorebook is not None else None
+            ),
+            refresh_lorebook_index=(
+                deps.refresh_game_lorebook_index if handler is not None else None
+            ),
+            resolve_rule_id=lambda instance: game_queries.projected_rule_id(
+                game_query_deps, instance,
+            ),
+            resolve_default_scene_image=deps.resolve_default_scene_image or (lambda *_a, **_kw: ""),
+            materialize_scene_image=deps.materialize_scene_image or (lambda *_a, **_kw: ""),
+        )
+    )
+
+    def resolve_scene_binding(instance: Any) -> Any:
+        if deps.sync_plugin_adventure_sources is not None:
+            deps.sync_plugin_adventure_sources()
+        if deps.adventure_runtime_dependencies is None:
+            return None
+        return deps.adventure_runtime_dependencies.resolve_binding(instance)
+
+    def legacy_scene_context(instance: Any, *, viewer_is_gm: bool) -> dict[str, Any]:
+        runtime = load_runtime_for_game(instance)
+        return (
+            runtime.scene_objective_context(instance, viewer_is_gm=viewer_is_gm)
+            if isinstance(runtime, CurrentSceneRuntime)
+            else {}
+        )
+
+    adventure_scene_context = AdventureSceneContext(
+        resolve_scene_binding, legacy_projection=legacy_scene_context,
+    )
+
+    def scene_context(instance: Any, *, viewer_is_gm: bool) -> dict[str, Any]:
+        from src.engine.modules import run_story as run_story_module
+
+        if instance.adventure_binding:
+            return adventure_scene_context(instance, viewer_is_gm=viewer_is_gm)
+        return run_story_module.project(instance, viewer_is_gm=viewer_is_gm)
+
+    scene_context_provider = scene_context
+    if handler is not None and hasattr(handler, "set_scene_context_provider"):
+        handler.set_scene_context_provider(scene_context)
+    if handler is not None and hasattr(handler, "set_adventure_world_advance"):
+        handler.set_adventure_world_advance(_advance_adventure_world)
+    if handler is not None and hasattr(handler, "set_adventure_run_initializer"):
+        handler.set_adventure_run_initializer(
+            lambda instance: (
+                adventure_runtime.initialize_adventure_new_run(
+                    deps.adventure_runtime_dependencies, instance,
+                )
+                if deps.adventure_runtime_dependencies is not None
+                else None
+            )
+        )
+
+    def _resolve_adventure_binding(
+        adventure_id: str,
+        runtime: Any,
+        world_id: str,
+        language: str,
+        source_kind: str = "",
+        source_id: str = "",
+    ) -> Any:
+        if deps.adventure_dependencies is None:
+            return None
+        return adventures.resolve_binding_for_runtime(
+            deps.adventure_dependencies,
+            adventure_id,
+            runtime,
+            world_id,
+            language,
+            source_kind=source_kind,
+            source_id=source_id,
+        )
+
+    ruleset_gameplay_deps = ruleset_gameplay.RulesetGameplayDependencies(
+        get_instance=deps.registry.get,
+        parse_game_key=_parse_game_key,
+        load_rule_for_game=load_rule_for_game,
+        ruleset_registry=ruleset_registry,
+        resolve_adventure_binding=_resolve_adventure_binding,
+        save_instance=deps.registry.save,
+        complete_adventure_node=lambda instance, node_id, recipient_uid, actor_uid, choice_id="": (
+            adventure_runtime.complete_adventure_node(
+                deps.adventure_runtime_dependencies,
+                instance,
+                node_id,
+                recipient_uid=recipient_uid,
+                actor_uid=actor_uid,
+                choice_id=choice_id,
+            )
+            if deps.adventure_runtime_dependencies is not None
+            else {"ok": False}
+        ),
+        request_adventure_choice=lambda instance, node_id, choice_id, actor_uid: (
+            adventure_runtime.request_adventure_choice(
+                deps.adventure_runtime_dependencies,
+                instance,
+                node_id,
+                choice_id,
+                actor_uid,
+            )
+            if deps.adventure_runtime_dependencies is not None
+            else {"ok": False}
+        ),
+        apply_memory_delta=(
+            deps.memory.apply_delta if deps.memory is not None else None
+        ),
+        resolve_llm_client=get_llm,
+        seat_runtime=ai_seat_runtime if deps.has_config_state else None,
+        resolve_broadcast=deps.resolve_broadcast or (lambda: None),
+    )
+
+    hosted_combat_scheduler: HostedCombatScheduler | None = None
+    if (
+        deps.has_config_state
+        and handler is not None
+        and hasattr(handler, "set_hosted_combat_resume")
+    ):
+        hosted_combat_scheduler = HostedCombatScheduler(
+            get_instance=deps.registry.get,
+            seat_for=lambda instance: ruleset_gameplay.current_hosted_seat(
+                ruleset_gameplay_deps, instance,
+            ),
+            resume=lambda key, uid: ruleset_gameplay.resume_authoritative_combat(
+                ruleset_gameplay_deps, key, uid,
+            ),
+        )
+        handler.set_hosted_combat_resume(hosted_combat_scheduler.schedule)
+
+    turn_deps = turns.TurnDependencies(
+        get_instance=deps.registry.get,
+        parse_game_key=_parse_game_key,
+        ruleset_registry=ruleset_registry,
+        load_rule_for_game=load_rule_for_game,
+        prepare_round_checks_ai=getattr(handler, "prepare_round_checks_ai", None),
+        prepare_round_checks=getattr(handler, "prepare_round_checks", None),
+        fill_ai_player_actions=getattr(handler, "fill_ai_player_actions", None),
+        resume_authoritative_combat=lambda game_key, seat_uid: (
+            ruleset_gameplay.resume_authoritative_combat(
+                ruleset_gameplay_deps, game_key, seat_uid,
+            )
+        ),
+        resolve_pending_dice=deps.resolve_pending_dice,
+        roll_for_game=deps.roll_for_game,
+        save_instance=deps.registry.save,
+        process_round=getattr(handler, "process_round", None),
+        schedule_decision_timeouts=getattr(handler, "schedule_decision_timeouts", None),
+        resolve_luck_decision=deps.resolve_luck_decision,
+        decline_pending_luck=deps.decline_pending_luck,
+        drain_economy_outbox=deps.drain_economy_outbox,
+        economy_auto_reward_settings=deps.economy_auto_reward_settings,
+        resolve_reward=deps.resolve_reward,
+        settle_adventure_completion=deps.settle_adventure_completion,
+        gameplay_registry=DEFAULT_GAMEPLAYS,
+    )
+
+    map_deps = maps.MapDependencies(
+        get_instance=deps.registry.get,
+        parse_game_key=_parse_game_key,
+        list_lore_entries=deps.lorebook.list_entries,
+        list_map_assets=(
+            deps.plugin_host.list_map_assets
+            if deps.plugin_host is not None
+            else lambda _world_id: {
+                "maps": [],
+                "locations": [],
+                "icons": [],
+                "scenes": [],
+            }
+        ),
+        validate_background_selection=deps.validate_map_background_selection or (lambda *_a, **_kw: None),
+        save_instance=deps.registry.save,
+        load_world_template=load_world_template,
+        map_background_file=map_background_file,
+        generated_image_file=generated_image_file,
+        content_projection=getattr(handler, "content_projection", None),
+    )
+
+    kp_answerer = (
+        getattr(handler, "answer_kp_question", None) if handler is not None else None
+    )
+    kp_questions_service = kp_questions.KPQuestionService(
+        kp_questions.KPQuestionDependencies(
+            registry=deps.registry,
+            parse_game_key=_parse_game_key,
+            answer_question=kp_answerer if callable(kp_answerer) else None,
+        )
+    )
+
+    game_lifecycle_service = game_lifecycle.GameLifecycleService(
+        game_lifecycle.GameLifecycleDependencies(
+            registry=deps.registry,
+            handler=handler,
+            rulesets=ruleset_registry,
+            lorebook=deps.lorebook,
+            worlds_dir=deps.worlds_dir,
+            rules_dir=deps.rules_dir,
+            parse_game_key=_parse_game_key,
+            llm_configuration_error=llm_config_error,
+            load_rule_by_id=load_rule_by_id,
+            resolve_adventure_binding=_resolve_adventure_binding,
+            initialize_adventure_run=lambda instance: (
+                adventure_runtime.initialize_adventure_run(
+                    deps.adventure_runtime_dependencies, instance,
+                )
+                if deps.adventure_runtime_dependencies is not None
+                else None
+            ),
+            resolve_default_scene_image=deps.resolve_default_scene_image or (lambda *_a, **_kw: ""),
+            list_default_scene_images=deps.list_default_scene_images or (lambda *_a, **_kw: []),
+            materialize_scene_image=deps.materialize_scene_image or (lambda *_a, **_kw: ""),
+            validate_map_background=deps.validate_map_background_selection or (lambda *_a, **_kw: None),
+            create_player=deps.create_player or (lambda *_a, **_kw: {"ok": False}),
+            cleanup_orphan_game_templates=deps.cleanup_orphan_game_templates or (lambda *_a, **_kw: None),
+            refresh_lorebook_index=deps.refresh_game_lorebook_index or (lambda _wid: None),
+            project_rule_id=lambda instance: game_queries.projected_rule_id(
+                game_query_deps, instance,
+            ),
+            clean_public_narration=game_queries.clean_public_narration,
+            get_game_defaults=game_defaults,
+            resume_after_creation=lambda instance: turns.resume_after_creation(
+                turn_deps, "|".join(instance.game_key),
+            ),
+            materialize_module_book=lambda source_kind, source_id, book_id: (
+                plugins.materialize_module_book_binding(
+                    deps.plugin_content_dependencies,
+                    source_kind,
+                    source_id,
+                    book_id,
+                )
+                if deps.plugin_content_dependencies is not None
+                else None
+            ),
+        )
+    )
+
+    if deps.plugin_host and handler and hasattr(handler, "set_plugin_host"):
+        handler.set_plugin_host(deps.plugin_host)
+
+    return GameDomainBundle(
+        ai_seat_runtime=ai_seat_runtime,
+        ai_seats=ai_seats,
+        check_decisions=check_decisions,
+        game_preferences=game_preferences,
+        resource_recovery=resource_recovery,
+        run_story=run_story,
+        check_modes=check_modes,
+        game_query_dependencies=game_query_deps,
+        tactical_scene_read_dependencies=tactical_scene_read_deps,
+        tactical_scene_ops_dependencies=tactical_scene_ops_deps,
+        foundry_import_dependencies=foundry_import_deps,
+        character_dependencies=character_deps,
+        storytelling=storytelling_service,
+        ruleset_advancement_dependencies=ruleset_advancement_deps,
+        live_advancement_dependencies=live_advancement_deps,
+        ruleset_rest_dependencies=ruleset_rest_deps,
+        live_ruleset_rest_dependencies=live_ruleset_rest_deps,
+        live_ruleset_ritual_dependencies=live_ruleset_ritual_deps,
+        memory_service=mem_service,
+        game_logs=game_logs_service,
+        game_packages=game_packages_service,
+        game_controls=game_controls_service,
+        manual_rolls=manual_rolls_service,
+        profile_games=profile_games,
+        check_reveals=check_reveals_service,
+        seat_tokens=seat_tokens_service,
+        game_master=game_master_service,
+        game_media=game_media_service,
+        kp_questions=kp_questions_service,
+        scene_context_provider=scene_context_provider,
+        ruleset_gameplay_dependencies=ruleset_gameplay_deps,
+        hosted_combat_scheduler=hosted_combat_scheduler,
+        turn_dependencies=turn_deps,
+        map_dependencies=map_deps,
+        game_lifecycle=game_lifecycle_service,
+    )
