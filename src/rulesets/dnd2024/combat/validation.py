@@ -16,7 +16,7 @@ from ..character.attunement import (
     item_requires_attunement,
     owned_ref_counts,
 )
-from .action_adapter import is_supported_damage_formula
+from .action_adapter import validate_damage_formula
 from . import spatial
 from ..features.attack_declarations import (
     BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, SELECTION_KEY,
@@ -61,19 +61,15 @@ from .obscurement import (
     LAND_AID_RANGE_FT,
     OBSCUREMENT_LEVELS,
 )
-from .effect_items import SAVE_ACTION_ROW_FIELDS
 from .primitives import (
-    validate_multiattack_pool,
     validate_reactions,
     slot_available,
     CONDITION_CODES,
-    DICE_RE,
     GM_CONDITION_DURATIONS,
     INITIATIVE_CHOICES,
     INTENT_TYPES,
     MAX_ATTACK_DAMAGE_PARTS,
     MAX_ATTACK_RIDERS,
-    MULTIATTACK_MAX_ATTACKS,
     RELENTLESS_RAGE_DECISION,
     SAVAGE_ATTACKER_DECISION,
     RIDER_DURATIONS,
@@ -107,6 +103,7 @@ from .validation_spells import CombatValidationSpellsMixin
 from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
+from .validation_multiattack import validate_multiattack_action, validate_save_action
 
 
 _TURN_DECISION_ERRORS = {
@@ -382,25 +379,6 @@ def validate_enemy_profiles(enemies: Any) -> None:
                 raise CombatIntentError(f"enemy {field_name} is invalid")
 
 
-def _validate_damage_formula(formula: Any) -> None:
-    """One damage instance: a dice formula or a flat amount the AST can read.
-
-    公式层（``formula_node_from_dice_formula``）本来就接受固定值（"1 点穿刺"
-    这类 Tiny 野兽），校验层不该比它更严——否则目录里一半的 Animals 进不来。
-    """
-
-    text = str(formula or "")
-    dice_match = DICE_RE.fullmatch(text)
-    if dice_match is not None:
-        dice_count = int(dice_match.group(1))
-        dice_sides = int(dice_match.group(2))
-        if not 1 <= dice_count <= 100 or not 2 <= dice_sides <= 1000:
-            raise CombatIntentError("enemy attack damage dice are invalid")
-        return
-    if not is_supported_damage_formula(text):
-        raise CombatIntentError("enemy attack damage is invalid")
-    if not 1 <= int(text) <= 1000:
-        raise CombatIntentError("enemy attack flat damage is invalid")
 
 
 def _validate_attack_damage(attack: dict[str, Any]) -> None:
@@ -432,10 +410,10 @@ def _validate_attack_damage(attack: dict[str, Any]) -> None:
             damage_type = row.get("type")
             if not isinstance(damage_type, str) or damage_type not in DAMAGE_TYPES:
                 raise CombatIntentError("enemy attack damage part type is invalid")
-            _validate_damage_formula(row.get("dice"))
+            validate_damage_formula(row.get("dice"))
         return
     if isinstance(raw, str):
-        _validate_damage_formula(raw)
+        validate_damage_formula(raw)
         return
     # 都缺 —— 每次命中要打多少点没有答案，不能默认 0。
     raise CombatIntentError("enemy attack requires damage")
@@ -499,6 +477,26 @@ def _validate_rider(rider: dict[str, Any], label: str) -> None:
             raise CombatIntentError(f"{label} rider save DC is invalid")
 
 
+def _validate_attack_ranged(ranged: Any) -> None:
+    """S0-MM8j: an attack that has both a melee reach and a ranged form.
+
+    ``range`` 记的是**近战触及**（这只生物贴身能打到多远），``ranged`` 记的是
+    投掷/远程那一档。此前 "reach 5 ft. or range 20/60 ft." 只留下其中一档：
+    要么丢掉 20 尺常规射程，要么丢掉 5 尺贴身。
+    """
+
+    if not isinstance(ranged, dict) or set(ranged) != {"range", "long_range"}:
+        raise CombatIntentError("enemy attack ranged form is invalid")
+    short = ranged.get("range")
+    far = ranged.get("long_range")
+    if (
+        isinstance(short, bool) or not isinstance(short, int) or not 5 <= short <= 1000
+        or isinstance(far, bool) or not isinstance(far, int)
+        or not short <= far <= 2000
+    ):
+        raise CombatIntentError("enemy attack ranged form is invalid")
+
+
 def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> None:
     """One attack profile: identity, reach, damage instances and riders."""
 
@@ -506,6 +504,9 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
     attack_bonus = attack.get("attack_bonus")
     normal_range = attack.get("range", 5)
     long_range = attack.get("long_range", normal_range)
+    ranged = attack.get("ranged")
+    if ranged is not None:
+        _validate_attack_ranged(ranged)
     if (
         not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", attack_id)
         or attack_id in attack_ids
@@ -546,164 +547,12 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
     attack_ids.add(attack_id)
 
 
-def _validate_multiattack_action(
-    action: dict[str, Any], label: str, attack_ids: set[str],
-) -> None:
-    """S0-MM3b: repeat / combo / choice, and nothing else."""
-
-    shapes = [key for key in ("repeat", "combo", "choice", "pool") if key in action]
-    if len(shapes) != 1:
-        raise CombatIntentError(
-            f"{label} multiattack needs exactly one of repeat, combo, choice or pool"
-        )
-    shape = shapes[0]
-    allowed = {"id", "name", "kind", "description", shape}
-    if set(action) - allowed:
-        raise CombatIntentError(f"{label} multiattack has unknown field(s)")
-
-    def parts_of(entry: Any, where: str) -> list[dict[str, Any]]:
-        if not isinstance(entry, list) or not 1 <= len(entry) <= 4:
-            raise CombatIntentError(f"{label} {where} must list 1 to 4 parts")
-        total = 0
-        for part in entry:
-            if not isinstance(part, dict) or set(part) - {"attack_id", "count"}:
-                raise CombatIntentError(f"{label} {where} part is invalid")
-            attack_id = part.get("attack_id")
-            count = part.get("count")
-            if not isinstance(attack_id, str) or not re.fullmatch(
-                r"[a-z0-9][a-z0-9_.-]{0,63}", attack_id
-            ):
-                raise CombatIntentError(f"{label} {where} attack id is invalid")
-            if attack_id.lower() not in attack_ids:
-                raise CombatIntentError(
-                    f"{label} {where} names an attack this creature does not have"
-                )
-            if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 6:
-                raise CombatIntentError(f"{label} {where} attack count is invalid")
-            total += count
-        if total > MULTIATTACK_MAX_ATTACKS:
-            raise CombatIntentError(f"{label} multiattack makes too many attacks")
-        return entry
-
-    if shape == "repeat":
-        repeat = action.get("repeat")
-        if not isinstance(repeat, dict) or set(repeat) - {"attack_id", "count"}:
-            raise CombatIntentError(f"{label} multiattack repeat is invalid")
-        parts_of([repeat], "repeat")
-        return
-    if shape == "combo":
-        parts_of(action.get("combo"), "combo")
-        return
-    if shape == "pool":
-        validate_multiattack_pool(action.get("pool"), attack_ids, label)
-        return
-    branches = action.get("choice")
-    if not isinstance(branches, list) or not 2 <= len(branches) <= 4:
-        raise CombatIntentError(f"{label} multiattack choice needs 2 to 4 branches")
-    seen: set[str] = set()
-    for branch in branches:
-        if not isinstance(branch, dict) or set(branch) - {"label", "parts"}:
-            raise CombatIntentError(f"{label} multiattack choice branch is invalid")
-        branch_label = str(branch.get("label") or "")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,31}", branch_label):
-            raise CombatIntentError(f"{label} multiattack choice label is invalid")
-        if branch_label in seen:
-            raise CombatIntentError(f"{label} multiattack choice label is duplicated")
-        seen.add(branch_label)
-        parts_of(branch.get("parts"), f"choice {branch_label}")
 
 
-def _validate_save_action(action: dict[str, Any], label: str) -> None:
-    """S0-MM3c: "one save, then one of two outcomes".
-
-    The save is rolled by the server, so the client only ever names the action.
-    Both outcome lists may carry damage and nothing else: an action that also
-    applies a condition or moves a target is a different primitive, and letting
-    a half-implemented one through would silently drop half its text.
-    """
-
-    from .catalog import SAVE_ABILITIES
-
-    allowed = {
-        "id", "name", "kind", "description", "ability", "dc",
-        "on_fail", "on_success", "usage_limits",
-    }
-    if set(action) - allowed:
-        raise CombatIntentError(f"{label} save action has unknown field(s)")
-    ability = action.get("ability")
-    if not isinstance(ability, str) or ability not in SAVE_ABILITIES:
-        raise CombatIntentError(f"{label} save action ability is invalid")
-    dc = action.get("dc")
-    if isinstance(dc, bool) or not isinstance(dc, int) or not 1 <= dc <= 30:
-        raise CombatIntentError(f"{label} save action DC is invalid")
-    for key in ("on_fail", "on_success"):
-        if key not in action:
-            continue
-        rows = action[key]
-        if not isinstance(rows, list) or not 1 <= len(rows) <= 2:
-            raise CombatIntentError(f"{label} save action {key} must list 1 to 2 outcomes")
-        for row in rows:
-            # S0-EFFECT1 P3：结果行可以是效果项（条件 / 推挤），不只是伤害。
-            if not isinstance(row, dict) or set(row) - SAVE_ACTION_ROW_FIELDS:
-                raise CombatIntentError(f"{label} save action {key} outcome is invalid")
-            parts = row.get("damage")
-            if isinstance(parts, list):
-                # 旧形状（一到两段伤害）不能顺带别的字段：混写会让归一只能二选一，
-                # 丢掉的那一半没人知道。
-                if set(row) != {"damage"}:
-                    raise CombatIntentError(
-                        f"{label} save action {key} cannot mix damage parts with an effect item"
-                    )
-            if parts is None:
-                # 纯效果项（条件 / 推挤）：没有伤害段，交给效果项闭集管。
-                continue
-            if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_ATTACK_DAMAGE_PARTS:
-                raise CombatIntentError(
-                    f"{label} save action {key} needs 1 or 2 damage parts"
-                )
-            for part in parts:
-                if not isinstance(part, dict) or set(part) - {"dice", "type", "half"}:
-                    raise CombatIntentError(f"{label} save action damage part is invalid")
-                _validate_damage_formula(part.get("dice"))
-                from .catalog import DAMAGE_TYPES
-                damage_type = part.get("type")
-                if not isinstance(damage_type, str) or damage_type not in DAMAGE_TYPES:
-                    raise CombatIntentError(
-                        f"{label} save action damage type is invalid"
-                    )
-                half = part.get("half")
-                if half is not None and not isinstance(half, bool):
-                    raise CombatIntentError(f"{label} save action half flag is invalid")
-    if "on_fail" not in action:
-        raise CombatIntentError(f"{label} save action needs an on_fail outcome")
-    _validate_usage_limits(action.get("usage_limits"), f"{label} save action")
 
 
-def _validate_usage_limits(limits: Any, label: str) -> None:
-    """S0-MM3c: ``recharge`` or ``per_day`` — the two the engine can answer."""
 
-    if limits is None:
-        return
-    if not isinstance(limits, dict) or len(limits) != 1:
-        raise CombatIntentError(f"{label} usage_limits must name one limit")
-    if "recharge" in limits:
-        window = limits["recharge"]
-        if not isinstance(window, dict) or set(window) - {"from", "to"}:
-            raise CombatIntentError(f"{label} recharge window is invalid")
-        start = window.get("from")
-        end = window.get("to", 6)
-        if (
-            isinstance(start, bool) or not isinstance(start, int) or not 2 <= start <= 6
-            or isinstance(end, bool) or not isinstance(end, int) or not start <= end <= 6
-        ):
-            raise CombatIntentError(f"{label} recharge window is invalid")
-        return
-    if "per_day" in limits:
-        count = limits["per_day"]
-        if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 10:
-            raise CombatIntentError(f"{label} per_day limit is invalid")
-        return
-    raise CombatIntentError(f"{label} usage_limits must name recharge or per_day")
+
 
 
 def _validate_enemy_traits(enemy: dict[str, Any], label: str) -> None:
@@ -760,6 +609,12 @@ def _validate_enemy_actions(
     if not isinstance(raw, list) or not 0 <= len(raw) <= 20:
         raise CombatIntentError(f"{label} actions must list 0 to 20 entries")
     seen: set[str] = set()
+    # Multiattack 可以引用同一档案里靠后声明的动作，所以先把 save_action 的 id
+    # 收全，再逐条校验。
+    save_actions = {
+        str(row.get("id") or "").lower(): row for row in raw
+        if isinstance(row, dict) and str(row.get("kind") or "") == "save_action"
+    }
     for action in raw:
         if not isinstance(action, dict):
             raise CombatIntentError(f"{label} action must be an object")
@@ -769,10 +624,12 @@ def _validate_enemy_actions(
         seen.add(action_id)
         kind = str(action.get("kind") or "")
         if kind == "multiattack":
-            _validate_multiattack_action(action, f"{label} {action_id}", attack_ids)
+            validate_multiattack_action(
+                action, f"{label} {action_id}", attack_ids, save_actions,
+            )
             continue
         if kind == "save_action":
-            _validate_save_action(action, f"{label} {action_id}")
+            validate_save_action(action, f"{label} {action_id}")
             continue
         raise CombatIntentError(f"{label} action kind is not supported")
 

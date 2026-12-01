@@ -431,10 +431,11 @@ def test_the_shipped_catalog_uses_the_structured_shape() -> None:
             assert isinstance(attack["damage"], list)
             riders += len(attack.get("riders") or [])
             multipart += 1 if len(attack["damage"]) > 1 else 0
-    # 精确覆盖数，不是"大于零"：解析退化时这里必须红。15 条 rider 与 22 条
-    # 两段伤害就是 CR 0-1 里能被这三条句式确切读出的全部；其余（移动前提、
+    # 精确覆盖数，不是"大于零"：解析退化时这里必须红。19 条 rider 与 22 条
+    # 两段伤害就是 CR 0-1 里能被这几条句式确切读出的全部；其余（移动前提、
     # 分档失败、吞下、附着、生物类型前提）没有解析，见执行报告 §3/§6。
-    assert (riders, multipart) == (15, 22)
+    # S0-MM8a 把 4 条"只有 prone、没写期限"的攻击从缺口里捞了回来（15 → 19）。
+    assert (riders, multipart) == (19, 22)
 
 
 def test_a_conditional_second_part_is_not_imported() -> None:
@@ -454,7 +455,10 @@ def test_the_catalog_wolf_knocks_its_target_down() -> None:
     assert wolf is not None
     bite = next(attack for attack in wolf["attacks"] if attack["id"] == "bite-0")
     assert bite["damage"] == [{"dice": "1d6+2", "type": "piercing"}]
-    assert bite["riders"] == [{"kind": "prone", "max_target_size": "medium"}]
+    # S0-MM8a：没有期限词的击倒不是"漏写"，规则只给它一种结束方式——半速起身。
+    assert bite["riders"] == [
+        {"kind": "prone", "max_target_size": "medium", "duration": "until_stand"},
+    ]
 
 
 # 受击反应窗口：窗口挡在中间时，第二段与 rider 不能丢 ----------------------

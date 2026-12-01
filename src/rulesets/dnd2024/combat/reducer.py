@@ -57,6 +57,7 @@ _NOOP_EVENTS = frozenset({
     "dnd2024.damage.reduced",
     # Multiattack 提前收尾的回执：剩余几击没打出去，原因写在事件里。
     "dnd2024.multiattack.truncated",
+    "dnd2024.multiattack.part_skipped",
     # 纯审计事件：谁把哪几颗骰子重掷了、前值后值各是多少。
     "dnd2024.metamagic.rerolled",
     # 每回合一次由 once_per_turn 经 capabilities_used 落地，这里仅作账本明细。

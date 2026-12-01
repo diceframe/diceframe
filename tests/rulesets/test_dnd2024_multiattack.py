@@ -92,6 +92,29 @@ def _start(engine, instance, enemy: dict) -> list[dict]:
     return _events(engine, instance, intent, SequenceRng([1, 20]))
 
 
+def _next_turn(engine, instance, actor_id: str) -> None:
+    """Close the turn and come back round to ``actor_id``.
+
+    新一轮才恢复动作经济，所以"同一只怪下一轮再试"不能用同一轮里的第二次
+    意图来伪造。
+    """
+
+    for _ in range(12):
+        state = ruleset_runtime.state(instance)
+        combat = state["combat"]
+        current = str(combat["initiative"][combat["turn_index"]])
+        _events(engine, instance, {
+            "intent_id": f"end-{state['version']}", "type": "end_turn",
+            "expected_version": int(state["version"]), "submitted_by": "gm",
+            "actor_id": current,
+        }, SequenceRng([1]))
+        state = ruleset_runtime.state(instance)
+        combat = state["combat"]
+        if str(combat["initiative"][combat["turn_index"]]) == actor_id:
+            return
+    raise AssertionError("the requested actor never got a turn")
+
+
 def _multiattack(engine, instance, *, rolls: list[int], choice: str | None = None,
                  intent_id: str = "multi-1") -> list[dict]:
     intent = {
@@ -574,3 +597,419 @@ def test_parry_is_offered_for_melee_only_and_reaches_the_view() -> None:
 
     assert engine._enemy_reaction_choices(combat, view), "reactions 必须在视图里"
     assert engine._enemy_reaction_choices(combat, view, ranged=True) == [], "远程不能 Parry"
+
+
+def test_parry_uses_the_number_the_stat_block_prints() -> None:
+    """S0-MM8h：加值照原文的固定数值，不从熟练加值推算。
+
+    SRD 里七只 Parry 印刷值恰好都等于 PB（CR 2 → +2、CR 5 → +3、CR 12 → +4、
+    CR 16 → +5），但那是巧合。把它的 PB 改成一个不一样的数，落地值必须不变。
+    """
+
+    engine, instance = _instance()
+    enemy = _enemy([_attack("bite-0", "Bite")], [])
+    enemy["reactions"] = [{"id": "parry", "kind": "ac_bonus", "bonus": 3}]
+    enemy["proficiency_bonus"] = 2  # 与印刷值不同，验证我们读的是哪一个
+    _start(engine, instance, enemy)
+    combat = ruleset_runtime.state(instance)["combat"]
+    view = engine._actor_view(instance, combat, "enemy:beast-1")
+
+    choices = engine._enemy_reaction_choices(combat, view)
+    assert [choice["bonus"] for choice in choices] == [3]
+
+
+def test_a_parry_entry_that_declares_proficiency_still_reads_it() -> None:
+    """``proficiency`` 那条路保留：玩家侧的 Shield 之类仍按 PB 走。"""
+
+    engine, instance = _instance()
+    enemy = _enemy([_attack("bite-0", "Bite")], [])
+    enemy["reactions"] = [{"id": "parry", "kind": "ac_bonus", "bonus": "proficiency"}]
+    enemy["proficiency_bonus"] = 4
+    _start(engine, instance, enemy)
+    combat = ruleset_runtime.state(instance)["combat"]
+    view = engine._actor_view(instance, combat, "enemy:beast-1")
+
+    assert [c["bonus"] for c in engine._enemy_reaction_choices(combat, view)] == [4]
+
+
+# S0-MM8f：动作型 part --------------------------------------------------------
+# ---------------------------------------------------------------------------
+
+def _save_action_blob(action_id: str = "save-0", *, name: str = "Roar",
+                      dc: int = 15, per_day: int | None = None,
+                      recharge: int | None = None,
+                      damage: str = "2d6") -> dict:
+    action: dict = {
+        "id": action_id, "name": name, "kind": "save_action",
+        "ability": "wis", "dc": dc,
+        "on_fail": [{"damage": [{"dice": damage, "type": "psychic"}]}],
+    }
+    if per_day is not None:
+        action["usage_limits"] = {"per_day": per_day}
+    if recharge is not None:
+        action["usage_limits"] = {"recharge": {"from": recharge, "to": 6}}
+    return action
+
+
+def test_a_multiattack_runs_its_save_action_part() -> None:
+    """A 类：动作固定在连击里，不占攻击位，攻击数不变。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"attack_id": "claw-0", "count": 2},
+              {"action_id": "save-0", "count": 1},
+          ]},
+         _save_action_blob()],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 15, 2, 1, 1])
+
+    assert len([r for r in _of_type(events, "check.resolved") if r["kind"] == "attack"]) == 2
+    saves = [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+    assert [r["source_action"] for r in saves] == ["save-0"]
+    # 动作型 part 不占攻击额度：这次 Multiattack 买的还是 2 击的额度。
+    spent = _of_type(events, "dnd2024.attack.spent")
+    assert spent and spent[0]["attacks_per_action"] == 2, spent
+
+
+def test_a_second_multiattack_exhausts_the_action_by_actually_using_it() -> None:
+    """真实记账路径：打两次就把 1/日 的动作用完，第三次才被跳过。
+
+    手改 ``usage`` 的用例只能证明"读到 False 就跳过"，证明不了 ``action.used``
+    真的把账扣了。
+    """
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"attack_id": "claw-0", "count": 1},
+              {"action_id": "save-0", "count": 1},
+          ]},
+         _save_action_blob(per_day=2)],
+    ))
+
+    _multiattack(engine, instance, rolls=[15, 2, 1, 1], intent_id="m1")
+    usage = ruleset_runtime.state(instance)["combat"]["enemies"]["beast-1"]["usage"]
+    assert usage["save-0"] == {"used": 1, "available": True}
+
+    _next_turn(engine, instance, "enemy:beast-1")
+    _multiattack(engine, instance, rolls=[15, 2, 1, 1], intent_id="m2")
+    usage = ruleset_runtime.state(instance)["combat"]["enemies"]["beast-1"]["usage"]
+    assert usage["save-0"] == {"used": 2, "available": False}
+
+    _next_turn(engine, instance, "enemy:beast-1")
+    third = _multiattack(engine, instance, rolls=[15, 2], intent_id="m3")
+    skipped = _of_type(third, "dnd2024.multiattack.part_skipped")
+    assert skipped and skipped[0]["reason"] == "usage_exhausted"
+    assert not [r for r in _of_type(third, "check.resolved") if r["kind"] == "saving_throw"]
+
+
+def test_a_twice_part_does_not_use_a_per_day_action_twice() -> None:
+    """``count=2`` 不能绕过日限：1/日 的动作在一次连击里也只能做一次。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"attack_id": "claw-0", "count": 1},
+              {"action_id": "save-0", "count": 2},
+          ]},
+         _save_action_blob(per_day=1)],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 1, 1])
+
+    saves = [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+    assert len(saves) == 1
+    assert _of_type(events, "dnd2024.multiattack.part_skipped")
+
+
+def test_an_action_part_does_not_fire_at_a_target_that_already_fell() -> None:
+    """前面那几击把人打倒之后，动作不该再对着尸体掷豁免、还白烧一次日限。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw", damage="30d6")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"attack_id": "claw-0", "count": 1},
+              {"action_id": "save-0", "count": 1},
+          ]},
+         _save_action_blob(per_day=1)],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[20, 6, 6, 6, 1, 1])
+
+    assert not [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+    assert not _of_type(events, "dnd2024.action.used")
+    assert _of_type(events, "dnd2024.multiattack.truncated")
+
+
+def test_an_action_part_that_ran_out_is_skipped_not_fatal() -> None:
+    """SRD 只印 "uses Roar."，而 Roar 是 3/日——第 4 次按字面无法执行。
+
+    处理口径（S0-MM8f）：跳过该 part、照常打攻击，并留一条可审计的
+    ``part_skipped``。整批拒绝会让这只怪彻底无法行动。
+    """
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"attack_id": "claw-0", "count": 2},
+              {"action_id": "save-0", "count": 1},
+          ]},
+         _save_action_blob(per_day=1)],
+    ))
+    state = ruleset_runtime.state(instance)["combat"]
+    state["enemies"]["beast-1"]["usage"] = {"save-0": {"used": 1, "available": False}}
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 15, 2])
+
+    skipped = _of_type(events, "dnd2024.multiattack.part_skipped")
+    assert skipped and skipped[0]["reason"] == "usage_exhausted"
+    assert len([r for r in _of_type(events, "check.resolved") if r["kind"] == "attack"]) == 2
+    assert not [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+
+
+def test_a_choice_branch_may_carry_the_action_part() -> None:
+    """B 类：替换分支 = 少一次攻击 + 一个动作 part。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("spear-0", "Spear")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "choice": [
+              {"label": "attacks_only", "parts": [{"attack_id": "spear-0", "count": 3}]},
+              {"label": "replace_with_action", "parts": [
+                  {"attack_id": "spear-0", "count": 2},
+                  {"action_id": "save-0", "count": 1},
+              ]},
+          ]},
+         _save_action_blob()],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 15, 2, 1, 1],
+                          choice="replace_with_action")
+
+    assert len([r for r in _of_type(events, "check.resolved") if r["kind"] == "attack"]) == 2
+    saves = [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+    assert len(saves) == 1
+
+
+def test_an_exhausted_action_hides_the_branch_a_client_would_pick() -> None:
+    """界面靠这条投影知道"替换分支现在选不了"，而不是让玩家选了才发现被跳过。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("spear-0", "Spear")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "choice": [
+              {"label": "attacks_only", "parts": [{"attack_id": "spear-0", "count": 3}]},
+              {"label": "replace_with_action", "parts": [
+                  {"attack_id": "spear-0", "count": 2},
+                  {"action_id": "save-0", "count": 1},
+              ]},
+          ]},
+         _save_action_blob(per_day=1)],
+    ))
+    ruleset_runtime.state(instance)["combat"]["enemies"]["beast-1"]["usage"] = {
+        "save-0": {"used": 1, "available": False},
+    }
+
+    options = engine.available_intents(instance, "gm")
+    multi = next(
+        row for row in options
+        if row.get("type") == "multiattack" and row.get("action_id") == "multiattack-0"
+    )
+
+    assert multi["choice_ids"] == ["attacks_only", "replace_with_action"]
+    assert multi["unavailable_choice_ids"] == ["replace_with_action"]
+
+
+def test_a_multiattack_with_no_attack_part_is_refused() -> None:
+    """纯动作形状不是 Multiattack：动作的经济由第一击买断，否则那次动作免费。"""
+
+    engine, instance = _instance()
+    enemy = _enemy(
+        [_attack("spear-0", "Spear")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [{"action_id": "save-0", "count": 1}]},
+         _save_action_blob()],
+    )
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm", "enemies": [enemy],
+    }, SequenceRng([1, 20]))
+
+    assert resolved["ok"] is False
+    assert "at least one attack part" in resolved["error"]
+
+
+def test_a_thrown_weapon_is_not_at_long_range_while_still_close() -> None:
+    """有近战档的攻击，超过触及就是在用远程档：10 尺投矛不该算长射程劣势。"""
+
+    profile = {"range": 5, "long_range": 60, "ranged": {"range": 20, "long_range": 60}}
+
+    assert Dnd2024CombatEngine.attack_range_disadvantage(profile, 5) is False
+    assert Dnd2024CombatEngine.attack_range_disadvantage(profile, 10) is False
+    assert Dnd2024CombatEngine.attack_range_disadvantage(profile, 20) is False
+    assert Dnd2024CombatEngine.attack_range_disadvantage(profile, 21) is True
+    assert Dnd2024CombatEngine.attack_range_disadvantage(profile, 60) is True
+    assert Dnd2024CombatEngine.attack_range_disadvantage(profile, 61) is False
+
+
+def test_an_area_action_cannot_be_a_multiattack_part() -> None:
+    """区域动作当 part 时只有一个目标：契约拒绝，而不是悄悄少打。"""
+
+    engine, instance = _instance()
+    breath = _save_action_blob("save-0", name="Breath")
+    breath["area"] = {"shape": "cone", "size_ft": 15}
+    enemy = _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [{"attack_id": "claw-0", "count": 2},
+                    {"action_id": "save-0", "count": 1}]},
+         breath],
+    )
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm", "enemies": [enemy],
+    }, SequenceRng([1, 20]))
+
+    assert resolved["ok"] is False
+    assert "area action" in resolved["error"]
+
+
+def test_an_attack_after_a_condition_part_is_refused() -> None:
+    """动作施加条件后又打攻击：后续攻击读不到那个条件，所以拒绝这种顺序。"""
+
+    engine, instance = _instance()
+    roar = _save_action_blob("save-0", name="Roar")
+    roar["on_fail"] = [
+        {"damage": [{"dice": "2d6", "type": "psychic"}]},
+        {"condition": "frightened", "duration": "target_turn_end"},
+    ]
+    enemy = _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [{"action_id": "save-0", "count": 1},
+                    {"attack_id": "claw-0", "count": 1}]},
+         roar],
+    )
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm", "enemies": [enemy],
+    }, SequenceRng([1, 20]))
+
+    assert resolved["ok"] is False
+    assert "action that changes the target" in resolved["error"]
+
+
+def test_a_condition_part_after_the_attacks_is_accepted() -> None:
+    """动作放在最后是 SRD 的常见写法（先打后吼），这种顺序没问题。"""
+
+    engine, instance = _instance()
+    roar = _save_action_blob("save-0", name="Roar")
+    roar["on_fail"] = [
+        {"damage": [{"dice": "2d6", "type": "psychic"}]},
+        {"condition": "frightened", "duration": "target_turn_end"},
+    ]
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [{"attack_id": "claw-0", "count": 2},
+                    {"action_id": "save-0", "count": 1}]},
+         roar],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 15, 2, 1, 1])
+
+    assert [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+
+
+def test_an_action_first_part_pays_the_action_before_it_defeats_the_target() -> None:
+    """动作型 part 排在第一位时，动作不能等第一击来买。
+
+    "uses Roar, then makes two Claw attacks"：Roar 一嗓子把人打倒（或挂起窗口）
+    后批次提前收尾，若动作还等着第一击的 ``attack.spent``，这一次动作就白嫖了。
+    """
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"action_id": "save-0", "count": 1},
+              {"attack_id": "claw-0", "count": 1},
+          ]},
+         _save_action_blob(damage="100d6")],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[1, *([6] * 100)])
+
+    # 恰好 1 次动作：由前置的 action part 买断，第一击不再重复支付。
+    assert len(_of_type(events, "dnd2024.attack.spent")) == 1
+    assert ruleset_runtime.state(instance)["combat"]["economy"]["action"] == 0
+    assert len([r for r in _of_type(events, "check.resolved") if r["kind"] == "attack"]) == 0
+    truncated = _of_type(events, "dnd2024.multiattack.truncated")
+    assert [(row["reason"], row["attacks_made"]) for row in truncated] == [
+        ("target_defeated", 0),
+    ]
+
+
+def test_a_twice_action_part_stops_once_the_first_use_defeats_the_target() -> None:
+    """``count=2`` 的第一段已经打倒目标：第二段不掷豁免、也不再烧日限。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"attack_id": "claw-0", "count": 1},
+              {"action_id": "save-0", "count": 2},
+          ]},
+         _save_action_blob(damage="100d6")],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 1, *([6] * 100)])
+
+    saves = [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+    assert len(saves) == 1
+    assert len(_of_type(events, "dnd2024.action.used")) == 1
+    skipped = _of_type(events, "dnd2024.multiattack.part_skipped")
+    assert [row["reason"] for row in skipped] == ["target_defeated"]
+    assert ruleset_runtime.state(instance)["combat"]["economy"]["action"] == 0
+
+
+def test_two_action_part_executions_get_unique_roll_ids() -> None:
+    """``count=2`` 两段都执行时，豁免检定不能各拿一个 ``:0``。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"attack_id": "claw-0", "count": 1},
+              {"action_id": "save-0", "count": 2},
+          ]},
+         _save_action_blob()],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 1, 1, 1, 1, 1, 1])
+
+    saves = [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+    assert len(saves) == 2
+    roll_ids = [row["roll_id"] for row in saves]
+    assert len(roll_ids) == len(set(roll_ids)) == 2
+    assert len(_of_type(events, "dnd2024.action.used")) == 2

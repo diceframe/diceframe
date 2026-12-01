@@ -6,7 +6,13 @@ One of the validation mixins: the engine assembles them into
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from .primitives import slot_available, stand_up_declaration, CombatIntentError
+from .primitives import (
+    SAVE_ACTION_MAX_TARGETS,
+    CombatIntentError,
+    save_action_target_ids,
+    slot_available,
+    stand_up_declaration,
+)
 
 
 class CombatValidationMovementMixin:
@@ -30,10 +36,6 @@ class CombatValidationMovementMixin:
         the whole intent — and must not consume the creature's action either.
         """
 
-        target_id = str(intent.get("target_id") or "")
-        target = self._actor_view(instance, combat, target_id)
-        if str(target.get("side") or "") == str(actor.get("side") or "") or target["hp"] <= 0:
-            raise CombatIntentError("save action target must be a living hostile actor")
         action = self._declared_action(actor, intent)
         if action is None or str(action.get("kind") or "") != "save_action":
             raise CombatIntentError("save action profile is not available to the actor")
@@ -42,9 +44,30 @@ class CombatValidationMovementMixin:
             raise CombatIntentError("this action is not available yet")
         if set(intent) - {
             "intent_id", "type", "expected_version", "submitted_by", "actor_id",
-            "target_id", "action_id",
+            "target_id", "target_ids", "action_id",
         }:
             raise CombatIntentError("save action intent has unknown field(s)")
+        # 两种写法同时出现时，"打谁"有两个答案；helper 自己就拒绝，校验层不再
+        # 各写一遍。
+        target_ids = save_action_target_ids(intent)
+        if not target_ids:
+            raise CombatIntentError("save action needs a target")
+        if len(target_ids) != len(set(target_ids)):
+            raise CombatIntentError("save action target is duplicated")
+        if not 1 <= len(target_ids) <= SAVE_ACTION_MAX_TARGETS:
+            raise CombatIntentError("save action has too many targets")
+        if len(target_ids) > 1 and action.get("area") is None:
+            # 单体动作打多个目标是不可能的：区域声明才是"能同时影响几人"的
+            # 唯一依据，没有它就只能是一个。
+            raise CombatIntentError(
+                "this save action affects a single target; it declares no area"
+            )
+        for target_id in target_ids:
+            target = self._actor_view(instance, combat, target_id)
+            if str(target.get("side") or "") == str(actor.get("side") or "") or target["hp"] <= 0:
+                raise CombatIntentError(
+                    f"save action target {target_id} must be a living hostile actor"
+                )
 
     @staticmethod
     def _action_usage(actor: dict[str, Any], action_id: str) -> dict[str, Any]:

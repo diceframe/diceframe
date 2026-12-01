@@ -963,13 +963,18 @@ class CombatViewMixin:
 
     def _multiattack_parts(
         self, actor: dict[str, Any], action: dict[str, Any], intent: dict[str, Any],
-    ) -> list[tuple[dict[str, Any], int]]:
-        """Expand a Multiattack action into (attack profile, count) pairs.
+    ) -> list[tuple[str, dict[str, Any], int]]:
+        """Expand a Multiattack action into ``(kind, payload, count)`` rows.
 
         Three shapes, one expansion: ``repeat`` is a single part, ``combo`` is
         the list, ``choice`` is the branch the intent names.  Every reference is
-        resolved **inside this creature's own attack list** — a Multiattack that
-        named another monster's attack would silently borrow its numbers.
+        resolved **inside this creature's own lists** — a Multiattack that named
+        another monster's attack would silently borrow its numbers.
+
+        S0-MM8f: a part may name one of the creature's own save actions instead
+        of an attack ("makes two Pincer attacks and uses Paralyzing Tentacles").
+        ``kind`` is therefore ``"attack"`` or ``"action"``; the count belongs to
+        that one entry either way.
         """
 
         if intent.get("sequence") is not None and not isinstance(action.get("pool"), dict):
@@ -1033,15 +1038,29 @@ class CombatViewMixin:
                 raise CombatIntentError("this multiattack has no such branch")
             raw_parts = list(branch.get("parts") or [])
         attacks = [item for item in actor.get("attacks") or [] if isinstance(item, dict)]
-        resolved: list[tuple[dict[str, Any], int]] = []
+        declared = {
+            str(row.get("id") or ""): row
+            for row in actor.get("actions") or [] if isinstance(row, dict)
+        }
+        resolved: list[tuple[str, dict[str, Any], int]] = []
         for part in raw_parts:
+            named_action = str(part.get("action_id") or "")
+            if named_action:
+                entry = declared.get(named_action)
+                if entry is None or str(entry.get("kind") or "") != "save_action":
+                    raise CombatIntentError(
+                        f"multiattack names a save action this creature does not have: "
+                        f"{named_action}"
+                    )
+                resolved.append(("action", deepcopy(entry), int(part.get("count") or 1)))
+                continue
             attack = resolve_attack_ref(attacks, str(part.get("attack_id") or ""))
             if attack is None:
                 raise CombatIntentError(
                     f"multiattack names an attack this creature does not have: "
                     f"{part.get('attack_id')}"
                 )
-            resolved.append((deepcopy(attack), int(part.get("count") or 0)))
+            resolved.append(("attack", deepcopy(attack), int(part.get("count") or 0)))
         return resolved
 
     @staticmethod
