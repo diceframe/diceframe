@@ -507,4 +507,31 @@ describe('HonorsPanel', () => {
       expect(honorsApiMocks.activateHonorsToken).toHaveBeenCalledWith(next)
     })
   })
+
+  it('renders stargazer star-crest SVG artwork with solaris palette', () => {
+    const stargazer: HonorsBadgeDefinition = {
+      id: 'stargazer',
+      category: 'community',
+      shape: 'star',
+      wall_mode: 'counter',
+      theme: 'solaris',
+      name: { 'zh-CN': '点星人', en: 'Stargazer' },
+      subtitle: { 'zh-CN': 'GitHub Star 纪念章', en: 'GitHub Star Tribute' },
+    }
+    const front = buildBadgeFrontSvg(stargazer, 'zh-CN', 'star-test')
+    const back = buildBadgeBackSvg(stargazer, {
+      holderName: '星界旅人',
+      holderId: 'DF-0042',
+      issuedLabel: '2026-12-01',
+      awardedPrefix: '授予',
+      uid: 'star-test',
+    })
+    const mask = buildBadgeMaskDataUrl(stargazer)
+
+    expect(front).toContain('点星人')
+    expect(front).toContain('#1d356e')
+    expect(front).toContain('150,76 156.8,93.7')
+    expect(back).toContain('DF-0042')
+    expect(mask).toContain('M150%2012%20L196%2039')
+  })
 })

@@ -384,6 +384,7 @@ def test_builtin_badge_catalog_text_is_declared_in_both_catalogs():
         "chronicler",
         "arcane_forger",
         "bug_hunter",
+        "stargazer",
         "voyage_mark",
         "core_dev",
         "lantern_keeper",
@@ -395,6 +396,12 @@ def test_builtin_badge_catalog_text_is_declared_in_both_catalogs():
             assert set(entry[field]) == set(REQUIRED_LOCALES), (entry["id"], field)
             assert all(value.strip() and not value.startswith("webui.") for value in entry[field].values())
     assert catalog[0]["name"] == {"zh-CN": "先驱者", "en": "Pioneer"}
+    stargazer = next(entry for entry in catalog if entry["id"] == "stargazer")
+    assert stargazer["category"] == "community"
+    assert stargazer["shape"] == "star"
+    assert stargazer["wall_mode"] == "counter"
+    assert stargazer["theme"] == "solaris"
+    assert stargazer["name"] == {"zh-CN": "点星人", "en": "Stargazer"}
 
 
 def test_every_credential_error_code_has_catalog_text():
