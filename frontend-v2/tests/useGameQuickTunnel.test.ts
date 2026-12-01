@@ -28,6 +28,8 @@ function useHostname(hostname: string) {
     location: { hostname },
     setInterval: globalThis.setInterval,
     setTimeout: globalThis.setTimeout,
+    clearInterval: globalThis.clearInterval,
+    clearTimeout: globalThis.clearTimeout,
   })
 }
 

@@ -1,4 +1,5 @@
 import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { useScheduledPoll } from '@/composables/usePollScheduler'
 import { errorMessage, gameEventSource, isNotFoundError } from '@/api/client'
 import {
   fetchTacticalScene,
@@ -24,7 +25,8 @@ export function useBoardProjection(gameKey: Ref<string>, sceneId: Ref<string>) {
 
   let source: EventSource | null = null
   let reconnectTimer: number | undefined
-  let pollTimer: number | undefined
+  const pollActive = ref(false)
+  useScheduledPoll(() => { void load(true) }, POLL_INTERVAL_MS, () => pollActive.value)
   let connectVersion = 0
   let loadVersion = 0
 
@@ -72,7 +74,7 @@ export function useBoardProjection(gameKey: Ref<string>, sceneId: Ref<string>) {
 
   function clearTimers() {
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = undefined }
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = undefined }
+    pollActive.value = false
   }
 
   function stopLive() {
@@ -84,7 +86,7 @@ export function useBoardProjection(gameKey: Ref<string>, sceneId: Ref<string>) {
   }
 
   function scheduleReconnect() {
-    if (!pollTimer) pollTimer = window.setInterval(() => { void load(true) }, POLL_INTERVAL_MS)
+    pollActive.value = true
     if (!reconnectTimer) {
       reconnectTimer = window.setTimeout(() => {
         reconnectTimer = undefined
@@ -107,7 +109,7 @@ export function useBoardProjection(gameKey: Ref<string>, sceneId: Ref<string>) {
       source = next
       next.onopen = () => {
         if (source !== next) return
-        if (pollTimer) { clearInterval(pollTimer); pollTimer = undefined }
+        pollActive.value = false
       }
       next.onmessage = (ev: MessageEvent) => {
         if (source !== next) return

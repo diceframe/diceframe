@@ -23,3 +23,29 @@ export function gameSseEffect(payload: GameSsePayload | null): GameSseEffect {
 export function updatedGameSseCursor(current: string, eventId: string): string {
   return eventId || current
 }
+
+export type GameRefreshScope = 'detail' | 'players' | 'log' | 'private' | 'tableTalk' | 'map' | 'lore'
+
+// Narrow events only refetch the projections they mutate. Events that touch
+// `log`/`players` as well as `detail` must list every projection the backend
+// rewrites, otherwise the timeline or roster silently goes stale. Unknown event
+// types stay on the full-refresh path (undefined), and `null` marks events that
+// carry no useGame-owned data.
+const NARROW_SCOPES: Record<string, GameRefreshScope[] | null> = {
+  table_talk_changed: ['tableTalk'],
+  check_revealed: ['log'],
+  manual_roll_requests_changed: ['detail', 'log'],
+  table_settings_changed: ['detail', 'players', 'log'],
+  combat_state_changed: ['detail', 'players', 'log'],
+  ruleset_state_changed: ['detail', 'players', 'log'],
+  run_story_changed: ['detail'],
+  story_settings_changed: ['detail'],
+  tactical_scene_updated: null,
+  heartbeat: null,
+}
+
+export function gameSseRefreshScope(type: string): GameRefreshScope[] | null | undefined {
+  // `hasOwn` (not `in`): inherited Object keys such as `constructor` must still
+  // fall back to a full refresh instead of being treated as a scope list.
+  return Object.prototype.hasOwnProperty.call(NARROW_SCOPES, type) ? NARROW_SCOPES[type] : undefined
+}

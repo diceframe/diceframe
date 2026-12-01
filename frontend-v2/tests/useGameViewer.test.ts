@@ -164,20 +164,20 @@ it('coalesces lifecycle notifications while a snapshot is loading instead of sta
   const { game, wrapper } = await loaded()
   try {
     await game.connect()
-    const map = deferred<{ locations: never[] }>()
-    let mapCalls = 0
+    // 窄事件（run_story_changed）只取 detail；用慢 detail 快照验证合并窗口。
+    const detail = deferred<{ gm_uid: string; world_id: string; world_name: string; state: string }>()
+    let detailCalls = 0
     const original = mocks.api.getMockImplementation()!
-    mocks.api.mockImplementation(async (path: string) => path.endsWith('/map') ? (++mapCalls === 1 ? map.promise : { locations: [] })
-      : path === '/games/web%7Cviewer%7Cbot' ? { gm_uid: 'gm', world_id: '', world_name: 'Viewer game', state: 'ended' } : original(path))
+    mocks.api.mockImplementation(async (path: string) => path === '/games/web%7Cviewer%7Cbot' ? (++detailCalls === 1 ? detail.promise : { gm_uid: 'gm', world_id: '', world_name: 'Viewer game', state: 'ended' }) : original(path))
     source.onmessage!(new MessageEvent('message', { data: '{"type":"run_story_changed"}' }))
     await vi.advanceTimersByTimeAsync(120)
     source.onmessage!(new MessageEvent('message', { data: '{"type":"refresh"}' }))
     await vi.advanceTimersByTimeAsync(120)
-    expect(mapCalls).toBe(1)
-    map.resolve({ locations: [] })
+    expect(detailCalls).toBe(1)
+    detail.resolve({ gm_uid: 'gm', world_id: '', world_name: 'Viewer game', state: 'ended' })
     await flushPromises()
     expect(game.detail.value?.state).toBe('ended')
     await vi.advanceTimersByTimeAsync(120)
-    expect(mapCalls).toBe(2)
+    expect(detailCalls).toBe(2)
   } finally { wrapper.unmount(); vi.useRealTimers() }
 })

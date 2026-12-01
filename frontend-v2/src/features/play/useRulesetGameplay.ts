@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { useScheduledPoll } from '@/composables/usePollScheduler'
 import { fetchRulesetAvailableActions } from '@/api/rulesets'
 import type { GameDetail, RulesetCombatAction, RulesetGameplayView } from '@/api/types'
 
@@ -18,7 +19,7 @@ export function useRulesetGameplay(context: RulesetGameplayContext) {
   const enabled = computed(() => Boolean(context.detail.value?.ruleset_runtime?.capabilities?.authoritative_intents))
   let sequence = 0
   let stopped = false
-  let poll: number | undefined
+  useScheduledPoll(() => void refresh(), 30000, () => enabled.value)
 
   function clear() {
     gameplay.value = null
@@ -44,23 +45,14 @@ export function useRulesetGameplay(context: RulesetGameplayContext) {
     }
   }
 
-  function stopPolling() {
-    if (poll !== undefined) window.clearInterval(poll)
-    poll = undefined
-  }
-
   watch(
     [context.gameKey, context.viewer, context.isGm, enabled, () => context.detail.value?.ruleset_runtime?.id],
     () => {
       // Invalidate synchronously, including A -> B -> A switches before Vue's next tick.
       sequence += 1
       clear()
-      stopPolling()
       if (!context.gameKey.value || !enabled.value) return
       void refresh()
-      poll = window.setInterval(() => {
-        if (document.visibilityState !== 'hidden') void refresh()
-      }, 30000)
     },
     { immediate: true, flush: 'sync' },
   )
@@ -68,7 +60,6 @@ export function useRulesetGameplay(context: RulesetGameplayContext) {
   onBeforeUnmount(() => {
     stopped = true
     sequence += 1
-    stopPolling()
   })
 
   return { gameplay, availableActions, refresh }

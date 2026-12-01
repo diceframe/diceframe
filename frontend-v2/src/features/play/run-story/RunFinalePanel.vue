@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useLocale } from '@/composables/useLocale'
+import { runFinaleCopy } from './copy'
 import { carryGame, changeStory, downloadRun, generateStory, loadStory, storyError as errorMessage, type AiProgress, type RunStoryState } from './api'
 
 const props = defineProps<{ gameKey: string; revision: number | string; isGm: boolean; lifecycleStatus?: string }>()
 const emit = defineEmits<{ changed: [] }>()
 const { locale } = useLocale()
-const c = (zh: string, en: string) => locale.value === 'zh-CN' ? zh : en
+const copy = computed(() => runFinaleCopy(locale.value))
 const state = ref<RunStoryState>(), busy = ref(false), error = ref(''), progress = ref<AiProgress>()
 const epilogue = ref(''), recap = ref(''), notes = ref(''), consent = ref(false), review = ref(false), confirmed = ref(false)
 const carryActors = ref<string[]>([]), nextGame = ref('')
@@ -80,35 +81,35 @@ onBeforeUnmount(() => controller?.abort())
 
 <template>
   <section v-if="isGm || preparing || ended" class="run-finale" data-testid="run-finale">
-    <h3>{{ ended ? c('本次冒险已结束', 'This adventure has ended') : c('幕间与结团', 'Intermission & finale') }}</h3>
+    <h3>{{ ended ? copy.thisAdventureHasEnded : copy.intermissionFinale }}</h3>
     <template v-if="ended && finale">
-      <h4>{{ c('尾声', 'Epilogue') }}</h4><p class="public-text">{{ finale?.epilogue }}</p>
-      <h4>{{ c('全程团录', 'Whole-run recap') }}</h4><p class="public-text">{{ finale?.recap }}</p>
-      <p>{{ c('本局为只读档案。结算已提交，重试导出不会重新发放成长或奖励。', 'This run is a read-only archive. Retrying export cannot award growth or rewards again.') }}</p>
-      <div class="finale-actions"><button @click="download()">{{ c('导出团录', 'Export recap') }}</button><button v-if="finale?.character" @click="download(true)">{{ c('带走我的角色', 'Export my settled character') }}</button></div>
-      <details v-if="isGm"><summary>{{ c('结算回执', 'Settlement receipt') }}</summary><pre>{{ finale?.receipt }}</pre></details>
-      <details v-if="isGm"><summary>{{ c('角色带入下一次冒险', 'Carry characters to another adventure') }}</summary><p>{{ c('选择结算后的角色，创建同世界的独立自由对局。旧档案保留；新局可重新邀请玩家，不继承旧邀请凭据、秘密或剧情计划。', 'Create a separate free game in the same world with settled characters. The old archive remains; invitations, secrets and story progress are not carried.') }}</p><label v-for="(_, uid) in finale?.characters" :key="uid" class="check"><input v-model="carryActors" type="checkbox" :value="String(uid)">{{ finale?.character_names?.[uid] || uid }} <button @click="download(true, String(uid))">{{ c('导出角色', 'Export character') }}</button></label><button :disabled="busy || !carryActors.length" @click="carry">{{ c('创建下一局（保留旧档案）', 'Create next game (keep archive)') }}</button><a v-if="nextGame" :href="`#/play?game=${encodeURIComponent(nextGame)}`">{{ c('进入下一局', 'Open next game') }}</a></details>
+      <h4>{{ copy.epilogue }}</h4><p class="public-text">{{ finale?.epilogue }}</p>
+      <h4>{{ copy.wholeRunRecap }}</h4><p class="public-text">{{ finale?.recap }}</p>
+      <p>{{ copy.thisRunIsA }}</p>
+      <div class="finale-actions"><button @click="download()">{{ copy.exportRecap }}</button><button v-if="finale?.character" @click="download(true)">{{ copy.exportMySettledCharacter }}</button></div>
+      <details v-if="isGm"><summary>{{ copy.settlementReceipt }}</summary><pre>{{ finale?.receipt }}</pre></details>
+      <details v-if="isGm"><summary>{{ copy.carryCharactersToAnother }}</summary><p>{{ copy.createASeparateFree }}</p><label v-for="(_, uid) in finale?.characters" :key="uid" class="check"><input v-model="carryActors" type="checkbox" :value="String(uid)">{{ finale?.character_names?.[uid] || uid }} <button @click="download(true, String(uid))">{{ copy.exportCharacter }}</button></label><button :disabled="busy || !carryActors.length" @click="carry">{{ copy.createNextGameKeep }}</button><a v-if="nextGame" :href="`#/play?game=${encodeURIComponent(nextGame)}`">{{ copy.openNextGame }}</a></details>
     </template>
-    <template v-else-if="preparing && !isGm"><p role="status">{{ c('GM 正在准备尾声与结算，本局暂时不能提交行动。', 'The GM is preparing the finale. Actions are temporarily frozen.') }}</p></template>
+    <template v-else-if="preparing && !isGm"><p role="status">{{ copy.theGmIsPreparing }}</p></template>
     <template v-else-if="preparing && isGm">
-      <p>{{ c('已冻结本局。现在取消可恢复游玩；正式提交后不能取消。可手写材料，也可选择 AI 起草。', 'The run is frozen. Cancel now to resume play; committed settlement cannot be cancelled. Write materials manually or draft with AI.') }}</p>
-      <label>{{ c('公开尾声', 'Public epilogue') }}<textarea v-model="epilogue" maxlength="80000" @input="review = false" /></label>
-      <label>{{ c('公开全程团录', 'Public whole-run recap') }}<textarea v-model="recap" maxlength="80000" @input="review = false" /></label>
-      <label>{{ c('GM 私有补充（不会给玩家）', 'Private GM notes (not shared)') }}<textarea v-model="notes" maxlength="80000" @input="review = false" /></label>
-      <label class="check"><input v-model="consent" type="checkbox">{{ c('AI 将读取整次运行的公开日志并消耗 token。取消不能撤回已发生的用量。', 'AI reads the whole public run and consumes tokens. Cancellation cannot undo usage.') }}</label>
-      <div class="finale-actions"><button :disabled="busy || !consent" @click="generate">{{ c('AI 起草尾声与团录', 'Draft finale with AI') }}</button><button v-if="busy && controller" @click="controller.abort()">{{ c('取消生成', 'Cancel generation') }}</button><button :disabled="busy" @click="mutate('cancel')">{{ c('取消结团，继续游玩', 'Cancel finale and resume play') }}</button></div>
+      <p>{{ copy.theRunIsFrozen }}</p>
+      <label>{{ copy.publicEpilogue }}<textarea v-model="epilogue" maxlength="80000" @input="review = false" /></label>
+      <label>{{ copy.publicWholeRunRecap }}<textarea v-model="recap" maxlength="80000" @input="review = false" /></label>
+      <label>{{ copy.privateGmNotesNot }}<textarea v-model="notes" maxlength="80000" @input="review = false" /></label>
+      <label class="check"><input v-model="consent" type="checkbox">{{ copy.aiReadsTheWhole }}</label>
+      <div class="finale-actions"><button :disabled="busy || !consent" @click="generate">{{ copy.draftFinaleWithAi }}</button><button v-if="busy && controller" @click="controller.abort()">{{ copy.cancelGeneration }}</button><button :disabled="busy" @click="mutate('cancel')">{{ copy.cancelFinaleAndResume }}</button></div>
       <p v-if="progress" role="status">{{ progress.stage }} · {{ progress.completed }}/{{ progress.total }}<progress :value="progress.completed" :max="Math.max(1, progress.total)" /></p>
-      <button data-testid="review-finale" :disabled="busy || !epilogue.trim() || !recap.trim()" @click="saveMaterials">{{ c('保存材料并检查结算', 'Save materials and review settlement') }}</button>
-      <div v-if="review" class="finale-review"><p>{{ c('提交将执行规则支持的幕间成长并结束本局。不会自动补发经验、SAN 或金钱。结算结果会永久保存；导出失败可重试。', 'Commit applies supported intermission growth and ends the run. No automatic extra XP, SAN or money. Results are permanent; failed exports can be retried.') }}</p><label class="check"><input v-model="confirmed" type="checkbox">{{ c('已核对公开材料，确认结束本次冒险', 'I reviewed the public materials and confirm the end of this adventure') }}</label><button data-testid="commit-finale" class="primary" :disabled="busy || !confirmed" @click="mutate('commit', { confirmed: true })">{{ c('提交结算并结团', 'Commit settlement and end run') }}</button></div>
+      <button data-testid="review-finale" :disabled="busy || !epilogue.trim() || !recap.trim()" @click="saveMaterials">{{ copy.saveMaterialsAndReview }}</button>
+      <div v-if="review" class="finale-review"><p>{{ copy.commitAppliesSupportedIntermission }}</p><label class="check"><input v-model="confirmed" type="checkbox">{{ copy.iReviewedThePublic }}</label><button data-testid="commit-finale" class="primary" :disabled="busy || !confirmed" @click="mutate('commit', { confirmed: true })">{{ copy.commitSettlementAndEnd }}</button></div>
     </template>
     <template v-else-if="isGm && state?.ok">
-      <details v-if="state?.growth?.supported"><summary>{{ c('技能成长勾选', 'Skill development marks') }} · {{ state.growth.pending.length }}</summary><p>{{ c('仅由已结算的成功技能检定产生；幸运改成的成功不打勾，技能数值在幕间前不变。', 'Marks come from settled successful skill checks; luck-spent checks do not mark. Values stay unchanged until intermission.') }}</p><ul><li v-for="(mark, index) in state.growth.pending" :key="index">{{ mark.actor_uid }} · {{ mark.label }}</li></ul><button :disabled="busy || !state.growth.pending.length || !!state.blockers?.length" @click="intermission">{{ c('结算本次幕间成长', 'Settle intermission growth') }}</button></details>
-      <p>{{ c('结束前需处理行动、战斗、检定、休息和待领取奖励。准备阶段不会发放成长或奖励。', 'Resolve actions, combat, checks, rest and pending rewards first. Preparation awards nothing.') }}</p>
+      <details v-if="state?.growth?.supported"><summary>{{ copy.skillDevelopmentMarks }} · {{ state.growth.pending.length }}</summary><p>{{ copy.marksComeFromSettled }}</p><ul><li v-for="(mark, index) in state.growth.pending" :key="index">{{ mark.actor_uid }} · {{ mark.label }}</li></ul><button :disabled="busy || !state.growth.pending.length || !!state.blockers?.length" @click="intermission">{{ copy.settleIntermissionGrowth }}</button></details>
+      <p>{{ copy.resolveActionsCombatChecks }}</p>
       <ul v-if="state?.blockers?.length"><li v-for="problem in state.blockers" :key="problem">{{ problem }}</li></ul>
-      <button :disabled="busy || !!state?.blockers?.length" @click="mutate('prepare')">{{ c('准备结束本次冒险', 'Prepare to end this adventure') }}</button>
+      <button :disabled="busy || !!state?.blockers?.length" @click="mutate('prepare')">{{ copy.prepareToEndThis }}</button>
     </template>
-    <p v-else>{{ c('正在读取本局状态…', 'Loading the current run…') }}</p>
-    <p v-if="error" role="alert">{{ error }} <button @click="load">{{ c('重试', 'Retry') }}</button></p>
+    <p v-else>{{ copy.loadingTheCurrentRun }}</p>
+    <p v-if="error" role="alert">{{ error }} <button @click="load">{{ copy.retry }}</button></p>
   </section>
 </template>
 
