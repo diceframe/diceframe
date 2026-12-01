@@ -80,7 +80,7 @@
 
 | GAP-58 | 巨武器战斗的伤害骰作用域无法选择 | `great_weapon_fighting` 只声明 `two_handed_melee_damage_die_minimum`；`combat/hit_resolution.py::_hit_settlement_events` 只对主骰取下限，附伤分别走 `hit_riders` / `extra_damage_parts` / `statblock_riders` 与独立的法术伤害事件（至圣斩），不在同一 AST | 网团常见的「所有附伤都吃 GWF」房规无法表达；若只在主骰路径加，会得到"hex/偷袭吃了、hit rider 与至圣斩没吃"的半成品，比不支持更难发现 | 专长域 L2（前置：把攻击附伤统一到一个 settlement 上下文，scope 才可安全扩成 `attack_dice`） | 未开工（本期按贤者谏言只落武器骰） |
 | GAP-63 | 掷完先攻、首回合开始之前没有可停留的阶段 | `combat/resolution.py::_start_combat` 一个批次同时产出 `dnd2024.combat.started`（含 `initiative` / `turn_index` / `economy`）与 `_initiative_opening_events`；`combat.started` 里没有 `phase` 字段 | Alert 的「与自愿盟友交换先攻」无从落点；任何"先攻已定、回合未开始"的调整（含未来可能的先攻重掷）都同样无处安放 | 未定：需要把 `combat.start` 拆出 `phase: "initiative"` 或新的 `combat.begin` 意图，并逐处复核 `combat.started` 的读者（视图 / availability / 前端）；另需 AI 座位能自行决策（今天是 GM 代决） | 未开工（现状记在 `ALERT_TASK_SPEC_2026-12-01.md` §2.2） |
-| GAP-64 | 没有规则选项（变体规则 / 房规）层 | `grep -rn "variant_rule\|optional_rules\|rule_options\|houserule" src/` 无命中；每局配置只有两类：`src/engine/modules/game_config.py`（全局标量 `difficulty` / `solo_mode` / `seed_code` / `entry_point`，dnd2024 只读 `solo_mode`）与 `src/engine/game_preferences.py`（展示/流程偏好）；规则集侧唯一的"每局可配策略"是 `src/rulesets/contracts.py:341 LiveAdvancementPolicyRuntime`（单条，无注册表、无 schema、无"影响哪些判定"的声明）。存储件已具备（`module_hooks` 的 `STATE_RECORD` / `STATE_READ` / `STATE_WRITE_PREFLIGHT`） | 区域成员判定口径（"碰到就中" / "覆盖 ≥ 50%"）只能写死一个，玩家无法选择——而两者都不天然正确；同一族的"网格翻译"规则（对角线移动、flanking、先攻）将来也只能各写死一个 | 另立任务（独立工作量，不并入 S0-GEO1 任何一片；本片只写死一个口径）。先定选项层最小形状（声明表 + 每局存储 + 战斗开始快照 + 变更事件 + `affects` 影响面）与作用域（instance vs world），再落第一个取值。见 `S0GEO1_AREA_COVERAGE_SURVEY_2026-12-01.md` §5 / §6 | 已登记（本片搁置） |
+| GAP-64 | 没有规则选项（变体规则 / 房规）层 | `grep -rn "variant_rule\|optional_rules\|rule_options\|houserule" src/` 无命中；每局配置只有两类：`src/engine/modules/game_config.py`（全局标量 `difficulty` / `solo_mode` / `seed_code` / `entry_point`，dnd2024 只读 `solo_mode`）与 `src/engine/game_preferences.py`（展示/流程偏好）；规则集侧唯一的"每局可配策略"是 `src/rulesets/contracts.py:341 LiveAdvancementPolicyRuntime`（单条，无注册表、无 schema、无"影响哪些判定"的声明）。存储件已具备（`module_hooks` 的 `STATE_RECORD` / `STATE_READ` / `STATE_WRITE_PREFLIGHT`） | 区域成员判定口径（"碰到就中" / "覆盖 ≥ 50%"）只能写死一个，玩家无法选择——而两者都不天然正确；同一族的"网格翻译"规则（对角线移动、flanking、先攻）将来也只能各写死一个 | **另立任务**（独立工作量，不并入 S0-GEO1 任何一片；本片只写死一个口径）。立项时先定选项层最小形状（声明表 + 每局存储 + 战斗开始快照 + 变更事件 + `affects` 影响面）与作用域（instance vs world）。见 `S0GEO1_AREA_COVERAGE_SURVEY_2026-12-01.md` §5 / §6 | 已登记（本片搁置） |
 
 > 编号说明：专长域的 `GAP-50`~`57` 记在 `FD1`/`FD6` 文档对应的工作树里，与本文件已有的 50 号段并行占用；本文件从 58 起编，合并时按内容去重，不按号段拼接。
 
@@ -100,7 +100,7 @@
 - **未立项（资源日计数）**：GAP-46
 - **未立项（兼职休息）**：GAP-47
 - **S0-F17**：GAP-48（F17e 内解决）、GAP-49（登记，本片不修）
-- **S0-GEO1 后续（区域覆盖口径）**：GAP-64（选项层缺失，本片只登记）
+- **S0-GEO1 后续（区域覆盖口径）**：GAP-64（选项层缺失——已登记并**搁置**，本片只写死一个口径，不实现选项层）
 
 ## 附注 A：为什么 Utilize 不需要对象模型
 
