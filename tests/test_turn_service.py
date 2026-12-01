@@ -192,7 +192,10 @@ async def test_submit_action_rejects_invalid_actor_and_busy_round() -> None:
     missing = await submit_action(
         missing_api.dependencies, "game", "gm", "行动",
     )
-    assert missing == {"payload": {"error": "游戏不存在，请刷新页面重新开始"}, "status": 404}
+    assert missing == {
+        "payload": {"error": "游戏不存在，请刷新页面重新开始", "error_code": "game_not_found"},
+        "status": 404,
+    }
 
     instance = FakeInstance()
     api = FakeApi(instance)

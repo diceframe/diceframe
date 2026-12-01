@@ -127,7 +127,7 @@ async def api_module_import_preview(request: web.Request) -> web.Response:
             return web.json_response({"ok": False, "error": t("webui.routes.modules.preview_dfplugin_only"), "error_code": "route_modules_preview_dfplugin_only"}, status=400)
         result = _get_api(request).preview_module_import(payload)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_request"}, status=400)
     return web.json_response(result, status=200 if result.get("ok") else 400)
 
 
@@ -167,7 +167,7 @@ async def api_module_import(request: web.Request) -> web.Response:
             return web.json_response({"ok": False, "error": t("webui.routes.modules.install_dfplugin_only"), "error_code": "route_modules_install_dfplugin_only"}, status=400)
         result = await _get_api(request).import_module(payload, overwrite)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_request"}, status=400)
     return web.json_response(result, status=200 if result.get("ok") else 400)
 
 
@@ -200,7 +200,7 @@ async def api_external_module_preview(request: web.Request) -> web.Response:
             return web.json_response({"ok": False, "error": t("webui.routes.modules.external_metadata_missing"), "error_code": "route_modules_external_metadata_missing"}, status=400)
         result = _get_api(request).preview_external_module_import(payload, filename)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_request"}, status=400)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -216,7 +216,7 @@ async def api_module_marketplace_install(request: web.Request) -> web.Response:
             request.match_info["module_id"], bool(body.get("overwrite")),
         )
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_request"}, status=400)
     return web.json_response(result, status=200 if result.get("ok") else 400)
 
 

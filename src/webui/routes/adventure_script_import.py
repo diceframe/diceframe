@@ -49,7 +49,7 @@ async def preview(request: web.Request) -> web.Response:
         draft = await asyncio.to_thread(api.prepare_adventure_script_source, bytes(payload), filename, language)
         result = api.review_adventure_script(draft)
     except ValueError as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'adventure_script_invalid'}, status=400)
     return web.json_response(result)
 
 
@@ -81,7 +81,7 @@ async def organize_ai(request: web.Request) -> web.StreamResponse:
         if len(body.get('instructions', '')) > 2000:
             raise ValueError('AI instructions exceed 2000 characters')
     except (ValueError, TypeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'adventure_script_invalid'}, status=400)
     response = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
     await response.prepare(request)
     progress: asyncio.Queue = asyncio.Queue()
@@ -116,7 +116,7 @@ async def organize_ai(request: web.Request) -> web.StreamResponse:
     except Exception as exc:
         if request.transport is not None and not request.transport.is_closing():
             with suppress(ConnectionResetError, BrokenPipeError):
-                await write({'type': 'error', 'error': str(exc)})
+                await write({'type': 'error', 'error': str(exc), 'error_code': 'adventure_script_invalid'})
     finally:
         if not task.done():
             task.cancel()
@@ -140,7 +140,7 @@ async def _review_or_commit(request: web.Request, *, publish: bool) -> web.Respo
         api = _get_api(request)
         result = api.commit_adventure_script(body) if publish else api.review_adventure_script(body)
     except (ValueError, TypeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'adventure_script_invalid'}, status=400)
     return web.json_response(result, status=201 if publish else 200)
 
 

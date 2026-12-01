@@ -276,6 +276,23 @@ async def test_manuscript_write_records_a_run_checkpoint_before_approval(tmp_pat
     assert any(cp.get('label') == 'task' and cp['revision'] == 1 for cp in checkpoints)
 
 
+def test_manuscript_write_receipt_keeps_the_receipt_but_drops_file_text():
+    """Manuscript writes must not feed the whole edited project into context."""
+    from src.webui.services.assistant_creator_reads import CREATOR_WRITE_TOOLS, creator_receipt_observation
+    assert {'creator_manuscript_create', 'creator_manuscript_patch'} <= CREATOR_WRITE_TOOLS
+    write = {'ok': True, 'changed': ['manuscript/01.md'], 'path': 'manuscript/01.md',
+             'file_hash': 'sha256:file', 'total_chars': 18,
+             'project': {'id': 'project-1', 'name': 'An adventure', 'revision': 3, 'digest': 'sha256:d',
+                         'history': [], 'files': {'manuscript/01.md': 'WHOLE CHAPTER TEXT'}}}
+    receipt = creator_receipt_observation({'ok': True, 'result': write})
+    assert receipt['result']['project'] == {'id': 'project-1', 'name': 'An adventure',
+                                            'revision': 3, 'digest': 'sha256:d'}
+    assert receipt['result']['path'] == 'manuscript/01.md'
+    assert receipt['result']['file_hash'] == 'sha256:file'
+    assert receipt['result']['changed'] == ['manuscript/01.md']
+    assert 'WHOLE CHAPTER TEXT' not in json.dumps(receipt)
+
+
 def test_bounded_conversation_never_truncates_user_messages():
     """用户指令/确认不落 older 帽：agent 不得「失忆于用户想要什么」。"""
     from src.webui.services.assistant_agent import _bounded_conversation

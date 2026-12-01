@@ -12,7 +12,7 @@ async def list_resources(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).module_resources(request.match_info["module_id"])
     except (ValueError, TypeError, OSError, KeyError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_resource_request"}, status=400)
     return web.json_response(result)
 
 
@@ -39,7 +39,7 @@ async def read_or_fork(request: web.Request) -> web.Response:
         else:
             result = api.commit_module_fork(module_id, body)
     except (ValueError, TypeError, OSError, KeyError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_resource_request"}, status=400)
     return web.json_response(result)
 
 
@@ -52,7 +52,7 @@ async def asset(request: web.Request) -> web.StreamResponse:
             raise ValueError("invalid module asset selector")
         path = _get_api(request).module_resource_asset(request.match_info["module_id"], json.loads(selector))
     except (ValueError, TypeError, OSError, KeyError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_resource_request"}, status=400)
     return web.FileResponse(path)
 
 

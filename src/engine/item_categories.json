@@ -1,0 +1,22 @@
+{
+  "misc_items": [
+    "护甲油", "磨刀石",
+    "armor oil", "whetstone", "hone",
+    "waffenöl", "wetzstein",
+    "масло для доспехов", "точильный камень",
+    "防具油", "砥石"
+  ],
+  "key_item_keywords": [
+    "凭证", "通行证", "许可证", "徽章", "令牌", "钥匙", "信件", "信",
+    "手稿", "笔记", "日记", "地图", "线索", "契约", "证明", "档案",
+    "访问卡", "门禁卡", "身份卡", "邀请函",
+    "credential", "permit", "licence", "license", "badge", "token", "key",
+    "letter", "manuscript", "diary", "map", "clue", "contract", "certificate",
+    "dossier", "access card", "invitation",
+    "証", "許可証", "徽章", "鍵", "手紙", "日記", "地図", "手掛かり", "契約", "招待状",
+    "ausweis", "genehmigung", "abzeichen", "schlüssel", "brief", "tagebuch",
+    "karte", "hinweis", "vertrag", "urkunde", "einladung",
+    "пропуск", "лицензия", "удостоверение", "значок", "ключ", "письмо",
+    "дневник", "карта", "улика", "договор", "справка", "приглашение"
+  ]
+}

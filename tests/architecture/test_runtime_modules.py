@@ -592,7 +592,7 @@ def test_only_session_stats_owners_assign_fields() -> None:
         # through record_llm_usage.
         (SRC / "llm" / "client.py", "native_result", "total_tokens"),
         (SRC / "llm" / "client.py", "result", "total_tokens"),
-        (SRC / "plugin_host" / "host.py", "runtime", "started_at"),
+        (SRC / "plugin_host" / "supervisor.py", "runtime", "started_at"),
     }
     violations: list[str] = []
     for path in sorted(SRC.rglob("*.py")):

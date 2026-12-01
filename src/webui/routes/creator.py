@@ -6,6 +6,7 @@ from aiohttp import web
 
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
+from src.webui.services import creator_playtest
 
 
 def _owner_id(request: web.Request) -> str:
@@ -24,7 +25,7 @@ async def api_creator_project_worker_jobs(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result)
 
 
@@ -45,7 +46,35 @@ async def api_creator_project_worker_run(request: web.Request) -> web.Response:
             idempotency_key=body.get("idempotency_key"),
         )
     except (KeyError, ValueError, PermissionError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_conflict"}, status=409)
+    return web.json_response(result, status=200 if result.get("ok") else 422)
+
+
+async def api_creator_project_tool_test(request: web.Request) -> web.Response:
+    denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("expected a JSON object")
+        result = await _get_api(request).test_creator_tool(
+            _owner_id(request),
+            request.match_info["project_id"],
+            expected_revision=body.get("expected_revision"),
+            tool=body.get("tool"),
+            arguments=body.get("arguments"),
+        )
+    except KeyError as exc:
+        return web.json_response(
+            error_payload('webui.routes.creator.project_not_found', detail=str(exc)),
+            status=404,
+        )
+    except (ValueError, PermissionError, TypeError) as exc:
+        return web.json_response(
+            error_payload('webui.routes.creator.tool_test_rejected', detail=str(exc)),
+            status=409,
+        )
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -63,7 +92,7 @@ async def api_creator_project_create(request: web.Request) -> web.Response:
             body.get("source"),
         )
     except (TypeError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_request_rejected"}, status=400)
     return web.json_response(result, status=201)
 
 
@@ -73,7 +102,7 @@ async def api_creator_project(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result)
 
 
@@ -94,9 +123,17 @@ async def api_creator_project_update(request: web.Request) -> web.Response:
             name=body.get("name"),
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     except (TypeError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409 if "版本已变化" in str(exc) else 400)
+        stale = "版本已变化" in str(exc)
+        return web.json_response(
+            {
+                "ok": False,
+                "error": str(exc),
+                "error_code": "creator_version_stale" if stale else "creator_request_rejected",
+            },
+            status=409 if stale else 400,
+        )
     return web.json_response(result)
 
 
@@ -115,9 +152,20 @@ async def api_creator_project_undo(request: web.Request) -> web.Response:
             to_revision=body.get("to_revision"),
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response(
+            {"ok": False, "error": str(exc), "error_code": "creator_project_not_found"},
+            status=404,
+        )
     except (TypeError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409 if "版本已变化" in str(exc) else 400)
+        stale = "版本已变化" in str(exc)
+        return web.json_response(
+            {
+                "ok": False,
+                "error": str(exc),
+                "error_code": "creator_version_stale" if stale else "creator_request_rejected",
+            },
+            status=409 if stale else 400,
+        )
     return web.json_response(result)
 
 
@@ -140,7 +188,7 @@ async def api_creator_project_validate(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -150,7 +198,7 @@ async def api_creator_project_preview(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -168,7 +216,7 @@ async def api_creator_project_build(request: web.Request) -> web.StreamResponse:
             expected_revision=body.get("expected_revision"),
         )
     except (KeyError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_conflict"}, status=409)
     if not result.get("ok"):
         return web.json_response(result, status=422)
     return web.Response(
@@ -191,9 +239,36 @@ async def api_creator_project_install(request: web.Request) -> web.Response:
             expected_revision=body.get("expected_revision"),
         )
     except (KeyError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_conflict"}, status=409)
     except (TypeError,) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_request_rejected"}, status=400)
+    return web.json_response(result, status=200 if result.get("ok") else 422)
+
+
+async def api_creator_project_playtest(request: web.Request) -> web.Response:
+    denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("expected a JSON object")
+        result = await creator_playtest.playtest(
+            _get_api(request), _owner_id(request), request.match_info["project_id"],
+            expected_revision=body.get("expected_revision"),
+            rule_id=str(body.get("rule_id") or ""),
+            language=str(body.get("language") or ""),
+        )
+    except (KeyError, ValueError, PermissionError) as exc:
+        return web.json_response(
+            error_payload('webui.routes.creator.playtest_rejected', detail=str(exc)),
+            status=409,
+        )
+    except (TypeError,) as exc:
+        return web.json_response(
+            error_payload('webui.routes.creator.playtest_invalid', detail=str(exc)),
+            status=400,
+        )
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -210,7 +285,7 @@ async def api_creator_project_submission(request: web.Request) -> web.Response:
             expected_revision=body.get("expected_revision"),
         )
     except (KeyError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_conflict"}, status=409)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -223,7 +298,7 @@ async def api_creator_project_delete(request: web.Request) -> web.Response:
             _owner_id(request), request.match_info["project_id"],
         )
     except (KeyError, ValueError, PermissionError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "creator_project_not_found"}, status=404)
     return web.json_response(result)
 
 
@@ -233,6 +308,7 @@ def register_creator(app: web.Application) -> None:
     app.router.add_get("/api/creator/projects/{project_id}", api_creator_project)
     app.router.add_get("/api/creator/projects/{project_id}/worker-jobs", api_creator_project_worker_jobs)
     app.router.add_post("/api/creator/projects/{project_id}/worker-run", api_creator_project_worker_run)
+    app.router.add_post("/api/creator/projects/{project_id}/tool-test", api_creator_project_tool_test)
     app.router.add_patch("/api/creator/projects/{project_id}", api_creator_project_update)
     app.router.add_post("/api/creator/projects/{project_id}/undo", api_creator_project_undo)
     app.router.add_post("/api/creator/projects/{project_id}/compile", api_creator_project_compile)
@@ -240,5 +316,6 @@ def register_creator(app: web.Application) -> None:
     app.router.add_post("/api/creator/projects/{project_id}/preview", api_creator_project_preview)
     app.router.add_post("/api/creator/projects/{project_id}/build", api_creator_project_build)
     app.router.add_post("/api/creator/projects/{project_id}/install", api_creator_project_install)
+    app.router.add_post("/api/creator/projects/{project_id}/playtest", api_creator_project_playtest)
     app.router.add_post("/api/creator/projects/{project_id}/submission", api_creator_project_submission)
     app.router.add_delete("/api/creator/projects/{project_id}", api_creator_project_delete)

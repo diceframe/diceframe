@@ -3719,8 +3719,13 @@ and position helpers. Its three own rule surfaces are sibling mixins:
 `combat/availability.py` answers what an actor may do now, including forms, item
 activations, and what an automatic actor picks; `combat/conditions.py` owns condition
 projection, immunity, and expiry; `combat/environment.py` owns cover, obscurement, and aura
-projection. All three are `__slots__ = ()` mixins that hold no instance state of their own;
-engine fields such as the cover recursion depth `_cover_depth` still belong to the engine.
+projection. All three are `__slots__ = ()` mixins that hold no instance state of their own.
+Cover, obscurement, and auras are computed by stateless pure spatial queries
+(`query_cover_record`, `query_obscurement_row`, `query_effective_obscurement`, and aura
+projection); projection first takes the mechanical `_base_actor_view` snapshot, which excludes
+cover, obscurement, and lore, then runs the query once and writes the result. No
+`cover -> actor_view -> cover` callback cycle exists, so no recursion-depth engine field
+such as the former `_cover_depth` is needed.
 
 Attack add-ons register in `features/attack_declarations.py`. New intents select IDs in
 `attack_declarations`: `sacred_weapon`, `light_extra_attack`, `brutal_strike`,
@@ -5489,6 +5494,16 @@ It must not affect mechanics.
 The play view places the `AdventurePanel` trigger beside Checks in the scene header. Its contents use the shared `Modal` teleported to the document body: closing it leaves no panel space in chat, and opening it does not resize the timeline or composer. Adventure projection and node actions retain their existing game-scoped permissions and server endpoints.
 
 Adventure v2 may receive an `ADVENTURE_COMPLETE` suggestion from the GM prompt. After the round log is committed, the server validates the active node, bounded reason, and cited existing GM-log rounds before storing it in Adventure runtime progress; the suggestion never advances a node or runs outcomes. Suggestions and evidence are projected to the GM only. In AdventurePanel the GM can review a suggestion, close its transient notice, or dismiss it; dismissal suppresses repeat suggestions for that node. The node still advances only through the existing GM-authorized `adventure.node.complete` command. Node completion clears its suggestion in the authoritative transaction, and failures restore it with the progress snapshot.
+
+A rule's `adventure_progression` declaration always wins. Without one, a solo table defaults to `auto_confirm_completion` and `activation_narration` on — the same convention as campaign automation ("auto" when solo: the narrator is the only GM) — while every other table stays advisory-only. When auto-confirmation is on, the engine confirms narrator node-completion proposals after a round commits. Confirmation still runs only through the same node-completion transaction (gates, world ops, ending freeze, reward sink, all-or-nothing), and a rejected proposal is dropped. The narrator never picks a route on an exclusive node: after the node's outcomes are applied, agreeing player `choice_requests` win, otherwise the engine takes the one branch the gates leave open, and either way records `selected_choices`. Disagreeing requests or several open branches defer the proposal instead of rejecting it: it stays pending for the GM and the pass moves on; no open branch drops it.
+
+The play view presents a deferred proposal where the story is read: `AdventureChoiceCard`, above the timeline, lists every branch of that node, and a GM click submits `adventure.node.complete` with the `choice_id`, with a refusal shown beside the buttons. AdventurePanel's floating notice no longer repeats for such a proposal. The card is projected to the GM only and submits through the panel's existing intent path.
+
+The GM-facing scene block states `ADVENTURE_COMPLETE` as an obligation rather than an optional suggestion: it must be emitted when an active node's goal was clearly reached this round, must not be emitted otherwise, and the server decides whether to advance. Its example shows the whole `ADVENTURE_COMPLETE:{...}` line, and a tag-block line holding only the JSON object is read as that tag too.
+
+The `Current Scene and Objectives` block given to models has its own budget (at most 4096 characters and at most a tenth of the context budget). Goals, active node names and the successor hint are placed first; the active nodes' descriptions share the remaining budget instead of being cut to a fixed 800-character excerpt, an over-long description keeps its opening and its closing (authors put the exit conditions last), and when the budget is too small the descriptions are dropped before the goals. NPC and scene entities inside an adventure package only feed reference validation and world-entity registration (ids, no descriptions); their text never reaches a model, and character or setting material belongs in a module lorebook (`contributes.lorebooks`). Dropped, rejected, deferred and recorded narrator proposals are written to the runtime log.
+
+The completion rule is repeated as the last line of the GM context (`format_scene_reminder`, text in `locales/adventures/scene_context.*.yml`, rendered in the game language). Small narrators drop a rule that sits at the top of a long prompt: measured on one model (deepseek-v4-flash) in one scene, the rule at the top alone produced a proposal in 2 of 8 finished rounds, and a closing line naming the node and the round produced one in all 6 finished rounds while staying silent in the rounds whose narration had not reached the goal. Through the real turn pipeline, the new code completed the node in 5 of 6 games against 0 of 6 on `main`. The reminder only points back at the rule and grants no progress.
 
 On desktop and mobile the GM workbench closes through its explicit toggle or Escape; outside clicks and nested dialogs leave it open, and unfinished inputs stay mounted. Invite friends and the GM-only Room password entry sit together below party members. `RoomPasswordDialog` owns password creation, replacement and explicit removal using the existing server validation and authorization endpoint. Game settings submit only edited reward and away policies and no longer own password fields or password writes.
 

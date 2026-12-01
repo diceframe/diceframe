@@ -144,7 +144,7 @@ async def update_map_background(
     try:
         normalized = dependencies.validate_background_selection(selection)
     except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "error_code": "map_failed"}
     if normalized["kind"] == "plugin":
         assets = _content_map_assets(
             dependencies,

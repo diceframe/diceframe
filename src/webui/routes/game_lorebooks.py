@@ -10,6 +10,6 @@ async def api_game_lorebooks(request):
     try:
         return web.json_response(_get_api(request).game_lorebook_selection(request['user_id'], request.match_info['game_key']))
     except PermissionError as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=403)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'game_lorebooks_forbidden'}, status=403)
     except ValueError as exc:
-        return web.json_response({'ok': False, 'error': str(exc)}, status=400)
+        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'invalid_game_lorebook_request'}, status=400)

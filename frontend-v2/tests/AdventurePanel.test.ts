@@ -136,4 +136,62 @@ describe('AdventurePanel completion reminders', () => {
     expect(document.body.querySelector('[data-testid="adventure-suggestion-toast"]')?.getAttribute('data-proposal-id'))
       .toBe('proposal-2')
   })
+
+  it('hands a proposal waiting on a choice node to the story area instead of the floating notice', async () => {
+    let resolved = false
+    const fork = () => ({
+      ok: true,
+      adventure: {
+        binding: { adventure_id: 'test:adventure', version: '1.0.0' },
+        available: true,
+        format: 'diceframe:adventure-graph-v2',
+        projection: {
+          chapters: [{ id: 'chapter', name: '第一章' }],
+          nodes: [{
+            id: 'gate', type: 'decision', chapter_id: 'chapter', name: '岔路口', choice_mode: 'exclusive',
+            transitions: [
+              { to: 'bridge', choice_id: 'bridge_route', choice_label: '过桥' },
+              { to: 'tunnel', choice_id: 'tunnel_route', choice_label: '走隧道' },
+            ],
+          }],
+          objectives: [],
+          milestones: [],
+          progress: { active_nodes: ['gate'], completion_suggestions: resolved ? [] : [suggestion] },
+        },
+      },
+    })
+    api.mockImplementation(async () => fork())
+    const wrapper = mount(AdventurePanel, {
+      attachTo: document.body,
+      props: { gameKey: 'web|room|bot', isGm: true },
+      global: { plugins: [i18n] },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+
+    expect(wrapper.emitted('pendingChoice')?.at(-1)?.[0]).toMatchObject({
+      proposalId: 'proposal-1', node: { id: 'gate' }, reason: suggestion.reason,
+    })
+    expect(document.body.querySelector('[data-testid="adventure-suggestion-toast"]')).toBeNull()
+    expect(wrapper.element.querySelector('[data-testid="adventure-suggestion-badge"]')).toBeNull()
+
+    // The story area submits through the panel: one intent, one authority path.
+    submitRulesetIntent.mockImplementation(async () => { resolved = true; return { ok: true } })
+    expect(await wrapper.vm.completeNode('gate', 'tunnel_route')).toBe('')
+    expect(submitRulesetIntent).toHaveBeenCalledWith('web|room|bot', {
+      type: 'adventure.node.complete', node_id: 'gate', choice_id: 'tunnel_route',
+    })
+    expect(wrapper.emitted('pendingChoice')?.at(-1)?.[0]).toBeNull()
+  })
+
+  it('never hands a route to the player view', async () => {
+    const wrapper = mount(AdventurePanel, {
+      props: { gameKey: 'web|room|bot', isGm: false },
+      global: { plugins: [i18n] },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+
+    expect(wrapper.emitted('pendingChoice')?.every(([value]) => value === null)).toBe(true)
+  })
 })

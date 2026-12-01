@@ -190,7 +190,7 @@ def list_plugin_dependencies(dependencies: PluginHostDependencies) -> dict[str, 
 
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "plugins": []}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "plugins": []}
     return {"ok": True, "plugins": host.dependency_plan()}
 
 def list_plugin_types() -> dict[str, Any]:
@@ -200,7 +200,7 @@ def list_plugin_types() -> dict[str, Any]:
 async def rescan_plugins(dependencies: PluginHostDependencies) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "plugins": []}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "plugins": []}
     await host.rescan()
     return {"ok": True, "plugins": host.list_public()}
 
@@ -231,7 +231,7 @@ def list_plugin_rulebooks(
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "rulebooks": []}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "rulebooks": []}
     return host.list_rulebooks(plugin_id, viewer_is_gm=viewer_is_gm)
 
 
@@ -244,7 +244,7 @@ def read_plugin_rulebook(
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "found": False}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "found": False}
     return host.read_rulebook(plugin_id, book_id, viewer_is_gm=viewer_is_gm)
 
 
@@ -665,7 +665,7 @@ async def list_plugin_marketplace(
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "plugins": []}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "plugins": []}
     return await host.marketplace_plugins()
 
 async def install_marketplace_plugin(
@@ -744,7 +744,7 @@ async def uninstall_plugin(
 def list_plugin_mirrors(dependencies: PluginHostDependencies) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "mirrors": []}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "mirrors": []}
     return {"ok": True, **host.list_mirrors()}
 
 def add_plugin_mirror(
@@ -808,7 +808,7 @@ def list_plugin_contributions(
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "contributions": []}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "contributions": []}
     contributions = host.list_contributions((kind or "").strip())
     return {"ok": True, "contributions": contributions, "total": len(contributions)}
 
@@ -822,7 +822,7 @@ def list_plugin_ui(dependencies: PluginHostDependencies) -> dict[str, Any]:
 
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "views": []}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "views": []}
     from src.webui.ui_extension_probe import DeclarativeUiError, normalize_declarative_descriptor
 
     views: list[dict[str, Any]] = []
@@ -859,12 +859,20 @@ def list_plugin_ui(dependencies: PluginHostDependencies) -> dict[str, Any]:
         try:
             descriptor = normalize_declarative_descriptor(raw)
         except (DeclarativeUiError, TypeError, ValueError) as exc:
-            diagnostics.append({"plugin_id": str(plugin_id), "error": str(exc)})
+            diagnostics.append({
+                "plugin_id": str(plugin_id),
+                "error": str(exc),
+                "error_code": "plugin_ui_descriptor_invalid",
+            })
             continue
         try:
             contracts = action_contracts(descriptor, str(plugin_id))
         except DeclarativeUiError as exc:
-            diagnostics.append({"plugin_id": str(plugin_id), "error": str(exc)})
+            diagnostics.append({
+                "plugin_id": str(plugin_id),
+                "error": str(exc),
+                "error_code": "plugin_ui_descriptor_invalid",
+            })
             continue
         view = {
             "plugin_id": str(plugin_id),
@@ -914,12 +922,22 @@ def project_plugin_ui(
     requested = str(plugin_id or "").strip()
     view = next((item for item in listed.get("views", []) if item.get("plugin_id") == requested), None)
     if view is None:
-        return {"ok": False, "error": "插件 UI 不存在或未启用", "plugin_id": requested}
+        return {
+            "ok": False,
+            "error": "插件 UI 不存在或未启用",
+            "error_code": "plugin_ui_unavailable",
+            "plugin_id": requested,
+        }
     from src.webui.ui_extension_probe import DeclarativeUiError, project_declarative_descriptor
     try:
         descriptor = project_declarative_descriptor(view["descriptor"], projection)
     except (DeclarativeUiError, TypeError, ValueError) as exc:
-        return {"ok": False, "error": str(exc), "plugin_id": requested}
+        return {
+            "ok": False,
+            "error": str(exc),
+            "error_code": "plugin_ui_projection_failed",
+            "plugin_id": requested,
+        }
     return {
         "ok": True,
         "plugin_id": requested,
@@ -932,7 +950,7 @@ def project_plugin_ui(
 def list_plugin_themes(dependencies: PluginHostDependencies) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "themes": []}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "themes": []}
     themes = host.list_themes()
     return {"ok": True, "themes": themes, "total": len(themes)}
 
@@ -940,7 +958,7 @@ def list_plugin_themes(dependencies: PluginHostDependencies) -> dict[str, Any]:
 def list_plugin_tools(dependencies: PluginHostDependencies) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "tools": []}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "tools": []}
     tools = host.list_tools()
     return {"ok": True, "tools": tools, "total": len(tools)}
 
@@ -973,7 +991,7 @@ def list_plugin_content(
 ) -> dict[str, Any]:
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "resources": {}}
+        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled", "resources": {}}
     resources = host.list_content_resources(
         (kind or "").strip(),
         world_id=(world_id or "").strip(),
@@ -1116,7 +1134,12 @@ def import_all_plugin_content(
                             dependencies, plugin_id, "character_card", str(card.get("id") or ""),
                         )
                     else:
-                        errors.append({"kind": kind, "name": _content_name(resource), "error": result.get("error", "")})
+                        errors.append({
+                            "kind": kind,
+                            "name": _content_name(resource),
+                            "error": result.get("error", ""),
+                            "error_code": result.get("error_code", ""),
+                        })
                 elif import_target == "lorebook_entry":
                     if not target_book_id and not target_world_id:
                         skipped.append({"kind": kind, "name": _content_name(resource), "reason": t("webui.services.plugins.lorebook_not_selected")})
@@ -1154,7 +1177,12 @@ def import_all_plugin_content(
                             updated=existed,
                         )
                     else:
-                        errors.append({"kind": kind, "name": _content_name(resource), "error": result.get("error", "")})
+                        errors.append({
+                            "kind": kind,
+                            "name": _content_name(resource),
+                            "error": result.get("error", ""),
+                            "error_code": result.get("error_code", ""),
+                        })
                 else:
                     skipped.append({
                         "kind": kind,
@@ -1162,7 +1190,12 @@ def import_all_plugin_content(
                         "reason": t("webui.services.plugins.catalog_resources_not_copyable"),
                     })
             except Exception as exc:
-                errors.append({"kind": kind, "name": _content_name(resource), "error": str(exc)})
+                errors.append({
+                        "kind": kind,
+                        "name": _content_name(resource),
+                        "error": str(exc),
+                        "error_code": "content_import_failed",
+                    })
     return {
         "ok": True,
         "plugin_id": plugin_id,

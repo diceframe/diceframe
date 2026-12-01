@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from src.engine.modules import adventure_runtime_state, economy_state
+from src.engine.modules import adventure_runtime_state, economy_state, game_config
 from src.adventures.outcomes import OutcomeError
-from src.adventures.progress import ProgressError
+from src.adventures.progress import ChoiceRequired, ProgressError
 from src.assistant_agent_limits import DEFAULT_TASK_MAX_TOKENS
 from src.generation_limits import DEFAULT_TEXT_GEN_MAX_TOKENS
 
@@ -29,12 +29,14 @@ from src.creator import CreatorProjectStore
 from src.creator.manuscript import is_manuscript_path, manuscript_text_allowed
 from src.creator.worker_jobs import MAX_LEASE_SECONDS, MAX_RESULT_BYTES, WorkerJobError, WorkerJobStore
 from src.creator.worker import WorkerPolicy, run_worker
+from src.creator.tool_test import run_project_tool_test
 
 from src.engine.participant_view import Viewer
 from src.lorebook.store import LorebookStore
 from src.adventures import AdventureResolver
 from src.adventures.scene_context import AdventureSceneContext
 from src.memory.delta import MemoryStore
+from src.rules.adventure_progression_config import derived_adventure_progression
 from src.rules.rule_system import RuleSystem
 from src.rulesets.builtin import (
     build_default_ruleset_registry,
@@ -199,8 +201,12 @@ class WebAPI:
                  config_state: dict | None = None,
                  save_config: Callable[[], None] | None = None,
                  assistant_agent_max_tokens: int = 4096,
-                 assistant_agent_task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS):
+                 assistant_agent_task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS,
+                 creator_sandbox_backend: Callable | None = None):
         self._reg = registry
+        # 显式的 Creator 工具测试沙箱后端；组合根不注入时未信任代码执行保持拒绝，
+        # 不会隐式拉起 Docker。
+        self._creator_sandbox_backend = creator_sandbox_backend
         self._creator_projects = CreatorProjectStore(
             self._reg.save_dir.parent / "creator-projects.json",
             # P1-03：Creator 验证/构建复用与安装同源的深度校验器。
@@ -1696,7 +1702,12 @@ class WebAPI:
                 receipt = self._creator_worker_jobs.fail(
                     owner_id, row["id"], claim["lease_id"], str(exc),
                 )
-                return {"ok": False, "job": receipt["job"], "error": str(exc)}
+                return {
+                    "ok": False,
+                    "job": receipt["job"],
+                    "error": str(exc),
+                    "error_code": "creator_job_failed",
+                }
         # 收尾调用自身也可能失败（租约过期 / 回执超限）；此时返回结构化错误，
         # 不让 WorkerJobError 冒泡成路由 409，把回执永久卡在 running。
         last_known = claim["job"]
@@ -1710,8 +1721,29 @@ class WebAPI:
                     owner_id, row["id"], claim["lease_id"], result,
                 )
         except WorkerJobError as exc:
-            return {"ok": False, "job": last_known, "error": str(exc)}
+            return {"ok": False, "job": last_known, "error": str(exc), "error_code": "creator_job_failed"}
         return {"ok": bool(result.get("ok")), "job": receipt["job"], "result": result}
+
+    async def test_creator_tool(
+        self,
+        owner_id: str,
+        project_id: str,
+        *,
+        expected_revision: int,
+        tool: Any,
+        arguments: Any = None,
+    ) -> dict[str, Any]:
+        """Run one JSON-RPC tool call against the project's own tool plugin.
+
+        The author's entrypoint is untrusted code, so the call only runs when a
+        sandbox backend was injected at composition; otherwise it fails closed.
+        """
+        return await run_project_tool_test(
+            self._creator_projects, owner_id, project_id,
+            expected_revision=expected_revision, tool=tool, arguments=arguments,
+            sandbox_backend=self._creator_sandbox_backend,
+            base_dir=self._reg.save_dir.parent,
+        )
 
     def create_creator_project(
         self, owner_id: str, name: str, source: dict[str, str] | None = None,
@@ -1795,7 +1827,11 @@ class WebAPI:
         )
         if not result.get("ok") or self._plugins is None:
             if result.get("ok") and self._plugins is None:
-                return {"ok": False, "error": "插件宿主未启用，无法完成包预检"}
+                return {
+                    "ok": False,
+                    "error": "插件宿主未启用，无法完成包预检",
+                    "error_code": "plugin_host_disabled",
+                }
             return result
         payload = result["payload"]
         try:
@@ -1810,6 +1846,7 @@ class WebAPI:
             return {
                 "ok": False,
                 "error": str(exc),
+                "error_code": "creator_package_invalid",
                 "project_id": result["project_id"],
                 "revision": result["revision"],
                 "digest": result["digest"],
@@ -2484,6 +2521,7 @@ class WebAPI:
             return {
                 "ok": False,
                 "code": "GAMEPLAY_ACTION_UNAVAILABLE",
+                "error_code": "GAMEPLAY_ACTION_UNAVAILABLE",
                 "mode_id": mode_id,
                 "error": str(exc),
             }
@@ -3343,10 +3381,10 @@ class WebAPI:
     async def _settle_adventure_completion_for(self, instance: Any) -> dict[str, Any] | None:
         """回合提交后结算叙事者节点完成提议（GAL 轨道 P6）。
 
-        规则未声明 ``adventure_progression`` 时不做任何事（提议保持
-        advisory-only）。确认走标准完成事务（gates / world ops / ending
-        冻结 / 奖励出口，全有或全无回滚）；场景过渡叙事为纯文本，不向
-        叙事者开放状态写权。
+        规则未声明 ``adventure_progression`` 时只有单人局默认自动确认，其余
+        对局提议保持 advisory-only。确认走标准完成事务（gates / world ops /
+        ending 冻结 / 奖励出口，全有或全无回滚）；场景过渡叙事为纯文本，
+        不向叙事者开放状态写权。
         """
 
         try:
@@ -3354,7 +3392,7 @@ class WebAPI:
         except Exception:
             logger.warning("读取规则失败，跳过节点完成提议结算", exc_info=True)
             return None
-        config = getattr(rule, "adventure_progression", None) if rule is not None else None
+        config = derived_adventure_progression(getattr(rule, "adventure_progression", None), solo_mode=game_config.solo_mode(instance))
         if config is None or not getattr(config, "auto_confirm_completion", False):
             return None
 
@@ -3383,8 +3421,10 @@ class WebAPI:
                             self._adventure_runtime_dependencies,
                             instance,
                             node_id,
-                            actor_uid="narrator-auto",
+                            actor_uid="narrator-auto", automatic_choice=True,
                         )
+                    except ChoiceRequired as exc:
+                        raise adventure_effects.AdventureCompletionDeferred(str(exc)) from exc
                     except (
                         adventure_runtime.AdventureRuntimeError,
                         ProgressError,
@@ -3463,11 +3503,11 @@ class WebAPI:
     ) -> dict[str, Any]:
         instance = self.get_game_instance(game_key)
         if instance is None:
-            return {"ok": False, "error": "not found"}
+            return {"ok": False, "error": "not found", "error_code": "game_not_found"}
         try:
             instance.configure_session(economy_reward_policy=policy)
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "invalid_settings"}
         await self.save_game_instance(instance)
         return {"ok": True, "economy_reward_policy": economy_state.reward_policy(instance)}
 

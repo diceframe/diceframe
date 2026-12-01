@@ -85,6 +85,21 @@ class LoadedAdventureBundle:
         }
 
 
+def adventure_display_text(adventure: Any, fallback_name: str = "") -> tuple[str, str]:
+    """Display name and summary of one adventure entity.
+
+    ``tutorial`` is an optional display override.  Entity bodies are only
+    type-checked by the format validator, so an imported package may carry a
+    non-object ``tutorial``; that degrades to the plain fields instead of
+    raising in read models that list packages.
+    """
+    fields = adventure if isinstance(adventure, dict) else {}
+    override = fields.get("tutorial")
+    override = override if isinstance(override, dict) else {}
+    name = override.get("name") or fields.get("name") or fallback_name
+    return str(name), str(override.get("summary") or fields.get("summary") or "")
+
+
 def _read_object(path: Path) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))

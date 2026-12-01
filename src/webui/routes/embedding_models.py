@@ -34,17 +34,17 @@ def _require_confirmed_owner(request: web.Request) -> web.Response | None:
     if denied is not None:
         return denied
     if not request.get("owner_authenticated", False):
-        return web.json_response({"ok": False, "error": "owner authentication required"}, status=403)
+        return web.json_response({"ok": False, "error": "owner authentication required", "error_code": "owner_authentication_required"}, status=403)
     return None
 
 
 async def api_embedding_models(request: web.Request) -> web.Response:
     if not request.get("owner_authenticated", False):
-        return web.json_response({"ok": False, "error": "owner authentication required"}, status=403)
+        return web.json_response({"ok": False, "error": "owner authentication required", "error_code": "owner_authentication_required"}, status=403)
     try:
         return web.json_response({"ok": True, "models": await asyncio.to_thread(_manager(request).catalog)})
     except ModelCatalogError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=422)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_embedding_model"}, status=422)
 
 
 async def api_embedding_model_install(request: web.Request) -> web.Response:
@@ -61,7 +61,7 @@ async def api_embedding_model_install(request: web.Request) -> web.Response:
     try:
         result = await _manager(request).install(request.match_info["model_id"])
     except ModelCatalogError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=422)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_embedding_model"}, status=422)
     return web.json_response({"ok": True, "model": result})
 
 
@@ -81,7 +81,7 @@ async def api_embedding_model_uninstall(request: web.Request) -> web.Response:
             request.match_info["model_id"], active_model_id=active_model_id,
         )
     except ModelCatalogError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=422)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_embedding_model"}, status=422)
     return web.json_response(result)
 
 
@@ -99,7 +99,7 @@ async def api_embedding_catalog_refresh(request: web.Request) -> web.Response:
         url = str((body or {}).get("url") or "").strip()
         result = await _manager(request).refresh_remote_catalog(url)
     except ModelCatalogError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=422)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_embedding_model"}, status=422)
     return web.json_response(result)
 
 
@@ -133,7 +133,7 @@ async def api_embedding_rebuild(request: web.Request) -> web.Response:
     subsystems = request.app.get("subsystems")
     store = getattr(subsystems, "memory_store", None)
     if store is None or store.embedding_client is None:
-        return web.json_response({"ok": False, "error": "请先启用并测试一个可用的向量模型"}, status=409)
+        return web.json_response({"ok": False, "error": "请先启用并测试一个可用的向量模型", "error_code": "embedding_model_not_ready"}, status=409)
     previous = request.app.get("_embedding_backfill_task")
     if previous is not None and not previous.done():
         return web.json_response({"ok": True, "state": "rebuilding"})

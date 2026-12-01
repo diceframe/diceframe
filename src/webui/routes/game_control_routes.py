@@ -15,6 +15,7 @@ from src.webui.routes._common import (
 from src.engine.module_state import ModuleStateError
 
 from src.webui.services import room_password as room_password_svc
+from src.webui.errors import error_payload
 from src.webui.services._common import is_game_gm
 from src.webui.viewer import viewer_for
 from src.localization.messages import t
@@ -67,7 +68,10 @@ async def api_game_health(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if not _system_log_allowed(request, inst):
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     include_resolved = request.query.get("include_resolved", "").lower() in {
@@ -84,7 +88,10 @@ async def api_mark_health_event(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if not _health_allowed(request, inst):
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     action = request.match_info["action"]
@@ -102,7 +109,10 @@ async def api_set_solo_mode(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if not is_game_gm(
         inst,
         request.get("user_id", ""),
@@ -119,7 +129,10 @@ async def api_set_narrative_perspective(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if not is_game_gm(
         inst,
         request.get("user_id", ""),
@@ -140,7 +153,10 @@ async def api_set_gm_style(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if not is_game_gm(
         inst,
         request.get("user_id", ""),
@@ -162,14 +178,19 @@ async def api_set_dice_reveal_mode(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if request.get("user_id", "") != inst.gm_uid:
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     body = await request.json()
     try:
         inst.configure_session(dice_reveal_mode=str(body.get("mode") or ""))
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response(
+            {"ok": False, "error": str(exc), "error_code": "invalid_settings"}, status=400
+        )
     await api.save_game_instance(inst)
     pool = request.app.get("connection_pool")
     if pool is not None:
@@ -186,7 +207,10 @@ async def api_set_luck_timeout(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if request.get("user_id", "") != inst.gm_uid:
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     body = await request.json()
@@ -199,7 +223,9 @@ async def api_set_luck_timeout(request: web.Request) -> web.Response:
     try:
         inst.configure_session(luck_timeout_seconds=seconds)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response(
+            {"ok": False, "error": str(exc), "error_code": "invalid_settings"}, status=400
+        )
     await api.save_game_instance(inst)
     return web.json_response(
         {"ok": True, "luck_timeout_seconds": module_hooks.check_presentation(inst)["luck_timeout_seconds"]}
@@ -217,7 +243,10 @@ async def api_set_reward_policy(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if request.get("user_id", "") != inst.gm_uid:
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     body = await request.json()
@@ -235,10 +264,15 @@ async def api_set_player_away(request: web.Request) -> web.Response:
     uid = request.match_info["user_id"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     actor = request.get("user_id", "")
     if actor != inst.gm_uid and actor != uid:
-        return web.json_response({"ok": False, "error": "GM or self only"}, status=403)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.gm_or_self_only"), status=403
+        )
     body = await request.json()
     result = await api.set_player_away(gk, uid, bool(body.get("away")))
     status = 200 if result.get("ok") else (409 if result.get("error_code") == "CONTROL_CHANGE_BUSY" else 400)
@@ -253,7 +287,10 @@ async def api_set_player_control(request: web.Request) -> web.Response:
     uid = request.match_info["user_id"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if request.get("user_id", "") != inst.gm_uid:
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     body = await request.json()
@@ -269,7 +306,10 @@ async def api_set_away_control_policy(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if request.get("user_id", "") != inst.gm_uid:
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     body = await request.json()
@@ -282,7 +322,10 @@ async def api_set_player_access(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if request.get("user_id", "") != inst.gm_uid:
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     body = await request.json()
@@ -295,7 +338,10 @@ async def api_set_room_password(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     if request.get("user_id", "") != inst.gm_uid:
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     body = await request.json()
@@ -303,7 +349,9 @@ async def api_set_room_password(request: web.Request) -> web.Response:
     try:
         inst.set_room_password(password)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response(
+            {"ok": False, "error": str(exc), "error_code": "invalid_room_password"}, status=400
+        )
     await api.save_game_instance(inst)
     return web.json_response({"ok": True, "has_room_password": bool(password)})
 
@@ -313,7 +361,10 @@ async def api_private_log(request: web.Request) -> web.Response:
     api = _get_api(request)
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     viewer = viewer_for(request, inst)
     if viewer.is_gm:
         result = _get_api(request).private_log(gk)
@@ -330,7 +381,10 @@ async def api_table_talk(request: web.Request) -> web.Response:
     api = _get_api(request)
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.game_control_routes.game_not_found", code="game_not_found"),
+            status=404,
+        )
     viewer = viewer_for(request, inst)
     if not viewer.is_member:
         return web.json_response({"ok": False, "error": "未加入本局", "error_code": "player_not_in_game"}, status=403)
@@ -350,7 +404,9 @@ async def api_verify_room_password(request: web.Request) -> web.Response:
             inst, password, api.save_game_instance,
         )
     except ModuleStateError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=409)
+        return web.json_response(
+            {"ok": False, "error": str(exc), "error_code": "module_state_unavailable"}, status=409
+        )
     response = web.json_response(result, status=status, headers={"Cache-Control": "no-store"})
     if status == 403 and result.get("error") == room_password_svc.ROOM_PASSWORD_WRONG:
         room_password_svc.mark_room_password_rejected(response)

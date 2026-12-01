@@ -28,7 +28,9 @@ class _Deps:
         self.list_instances = lambda: instances
 
 
-def _make_module(tmp_path: Path) -> tuple[PluginHost, AdventureSourceRegistry]:
+def _make_module(
+    tmp_path: Path, *, locale_fields: dict | None = None,
+) -> tuple[PluginHost, AdventureSourceRegistry]:
     plugins_root = tmp_path / "plugins"
     plugin_dir = plugins_root / "castle-module"
     (plugin_dir / "adventures" / "castle").mkdir(parents=True)
@@ -48,6 +50,10 @@ def _make_module(tmp_path: Path) -> tuple[PluginHost, AdventureSourceRegistry]:
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     payload["adventure_id"] = "plugin:castle-quest"
     manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    for path in (package / "locales").glob("*/adventure.json"):
+        locale_payload = json.loads(path.read_text(encoding="utf-8"))
+        locale_payload["fields"].update(locale_fields or {})
+        path.write_text(json.dumps(locale_payload, ensure_ascii=False), encoding="utf-8")
 
     host = PluginHost(plugins_dir=plugins_root, data_dir=tmp_path / "data")
     _, runtime = host._load_runtime(plugin_dir)
@@ -114,6 +120,34 @@ def test_unknown_module_has_no_bound_games(tmp_path: Path) -> None:
     deps = _Deps(host, registry, [])
     assert module_bound_games(deps, "nope") == []
     assert_module_action_allowed(deps, "nope", "uninstall")  # 不抛
+
+
+def test_malformed_display_field_never_breaks_reads_or_save_protection(tmp_path: Path) -> None:
+    """Imported packages are untrusted: a non-object ``tutorial`` crashed the
+    module detail and the mutation guard with a 500 (runtime log 2026-11-30).
+    Reads degrade to the manifest identity and the adventure id still protects
+    the bound save."""
+    from src.engine.game_instance import GameInstance
+    from src.webui.services.modules import module_detail
+
+    host, registry = _make_module(tmp_path, locale_fields={"tutorial": "a plain string"})
+    bound = GameInstance(game_key=("web", "room-a", "bot"))
+    bound.world_id = "greymoor"
+    assert bound.bind_adventure({
+        "adventure_id": "plugin:castle-quest", "version": "1", "format": "v1",
+        "content_digest": "deadbeef", "world_id": "greymoor",
+    })
+    deps = _Deps(host, registry, [bound])
+
+    detail = module_detail(deps, "castle-module")
+    assert detail["ok"] is True
+    [row] = detail["module"]["adventures"]
+    assert row["adventure_id"] == "plugin:castle-quest"
+    assert row["name"] == "plugin:castle-quest"
+    assert row["summary"] == ""
+    assert [game["game_key"] for game in detail["module"]["bound_games"]] == ["web|room-a|bot"]
+    with pytest.raises(ModuleInUse):
+        assert_module_action_allowed(deps, "castle-module", "uninstall")
 
 
 def test_source_aware_binding_only_blocks_its_own_module(tmp_path: Path) -> None:

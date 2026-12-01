@@ -497,7 +497,7 @@ def test_a_druid_can_assume_a_beast_form() -> None:
 
     state = ruleset_runtime.state(instance)
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-1", "type": "form.assume",
+        "intent_id": "shape-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -521,7 +521,7 @@ def test_legacy_druid_without_known_form_state_uses_the_safe_bootstrap() -> None
     state = __import__("src.engine.modules", fromlist=["ruleset_runtime"]).ruleset_runtime.state(instance)
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "legacy-shape", "type": "form.assume",
+        "intent_id": "legacy-shape", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -532,12 +532,17 @@ def test_legacy_druid_without_known_form_state_uses_the_safe_bootstrap() -> None
 def test_available_intents_exposes_assume_and_revert_controls() -> None:
     engine, instance, rng = _druid_combat(2)
     actions = engine.available_intents(instance, "gm")
-    assume = next(action for action in actions if action["type"] == "form.assume")
-    assert {row["ref"] for row in assume["forms"]} >= {"wolf"}
+    # 变形本身现在是 class_capability：形态候选随投影下发，不再是 form.assume。
+    assume = next(
+        action for action in actions
+        if action.get("capability_id") == "wild_shape_assume"
+    )
+    assert assume["payload"]["kind"] == "form"
+    assert {row["ref"] for row in assume["payload"]["options"]} >= {"wolf"}
 
     state = __import__("src.engine.modules", fromlist=["ruleset_runtime"]).ruleset_runtime.state(instance)
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-ui", "type": "form.assume",
+        "intent_id": "shape-ui", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -546,7 +551,10 @@ def test_available_intents_exposes_assume_and_revert_controls() -> None:
     state = __import__("src.engine.modules", fromlist=["ruleset_runtime"]).ruleset_runtime.state(instance)
     state["combat"]["economy"]["bonus_action"] = 1
     actions = engine.available_intents(instance, "gm")
-    assert any(action["type"] == "form.revert" for action in actions), actions
+    # 只有真的变形中才给"变回去"的入口，判据是 requires_active_form。
+    assert any(
+        action.get("capability_id") == "wild_shape_revert" for action in actions
+    ), actions
 
 
 def test_wild_shape_refuses_a_form_above_the_level_cap() -> None:
@@ -554,7 +562,7 @@ def test_wild_shape_refuses_a_form_above_the_level_cap() -> None:
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-2", "type": "form.assume",
+        "intent_id": "shape-2", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "brown-bear",
     }, rng([]))
@@ -567,7 +575,7 @@ def test_wild_shape_refuses_a_non_beast_form() -> None:
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-3", "type": "form.assume",
+        "intent_id": "shape-3", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "skeleton",
     }, rng([]))
@@ -580,12 +588,12 @@ def test_reverting_requires_an_active_form() -> None:
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-4", "type": "form.revert",
+        "intent_id": "shape-4", "type": "class_capability", "capability_id": "wild_shape_revert", "mode": "revert",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm",
     }, rng([]))
     assert result["ok"] is False
-    assert "no shape" in result["error"]
+    assert "active form" in result["error"]
 
 
 def test_new_incapacitation_is_seen_by_the_same_batch_shape_exit_sweep() -> None:
@@ -696,7 +704,7 @@ def _shaped_druid(level: int):
 
     state = ruleset_runtime.state(instance)
     result = engine.resolve_intent(instance, {
-        "intent_id": f"shape-{level}", "type": "form.assume",
+        "intent_id": f"shape-{level}", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -926,7 +934,7 @@ def test_the_revert_reason_is_set_by_the_engine() -> None:
 
     _stored_shape(instance)
     result = engine.resolve_intent(instance, {
-        "intent_id": "revert-1", "type": "form.revert",
+        "intent_id": "revert-1", "type": "class_capability", "capability_id": "wild_shape_revert", "mode": "revert",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm",
         "reason": "death",
@@ -958,9 +966,12 @@ def test_an_incapacitated_druid_cannot_change_shape() -> None:
     }]
     engine.apply_batch(instance, batch)
 
-    for intent_id, intent_type in (("revert-stunned", "form.revert"), ("assume-stunned", "form.assume")):
+    for intent_id, capability_id in (
+        ("revert-stunned", "wild_shape_revert"), ("assume-stunned", "wild_shape_assume"),
+    ):
         result = engine.resolve_intent(instance, {
-            "intent_id": intent_id, "type": intent_type,
+            "intent_id": intent_id, "type": "class_capability",
+            "capability_id": capability_id,
             "expected_version": ruleset_runtime.state(instance)["version"],
             "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
         }, rng([]))
@@ -1022,7 +1033,7 @@ def test_outside_combat_the_shape_intent_reports_the_real_reason() -> None:
     # 版本、战斗状态、回合与归属先于特性资格：否则玩家在战斗外看到的是
     # "附赠动作已用完"，而不是这里真正的原因。
     result = engine.resolve_intent(instance, {
-        "intent_id": "shape-outside", "type": "form.assume",
+        "intent_id": "shape-outside", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -1150,19 +1161,22 @@ def test_wild_resurgence_converts_a_slot_into_a_use_only_when_empty() -> None:
 
     state = ruleset_runtime.state(instance)
     blocked = engine.resolve_intent(instance, {
-        "intent_id": "wr-1", "type": "wild_resurgence",
+        "intent_id": "wr-1", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
         "expected_version": state["version"], "submitted_by": "gm",
-        "actor_id": "player:gm", "direction": "slot_to_use", "slot_level": 1,
+        "actor_id": "player:gm", "slot_level": 1,
     }, rng([]))
     assert blocked["ok"] is False
-    assert "still have Wild Shape uses" in blocked["error"]
+    # capability 的拒绝文案：exhausted_resource_id 未满足。
+    assert "not exhausted" in blocked["error"]
 
     engine, instance, rng = _conversion_engine(5, uses=0)
     state = ruleset_runtime.state(instance)
     allowed = engine.resolve_intent(instance, {
-        "intent_id": "wr-2", "type": "wild_resurgence",
+        "intent_id": "wr-2", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
         "expected_version": state["version"], "submitted_by": "gm",
-        "actor_id": "player:gm", "direction": "slot_to_use", "slot_level": 1,
+        "actor_id": "player:gm", "slot_level": 1,
     }, rng([]))
     assert allowed["ok"] is True, allowed.get("error")
     kinds = [event["type"] for event in allowed["event_batch"]["events"]]
@@ -1177,9 +1191,10 @@ def test_wild_resurgence_converts_a_use_into_a_level_one_slot() -> None:
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "wr-3", "type": "wild_resurgence",
+        "intent_id": "wr-3", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_slot",
         "expected_version": ruleset_runtime.state(instance)["version"],
-        "submitted_by": "gm", "actor_id": "player:gm", "direction": "use_to_slot",
+        "submitted_by": "gm", "actor_id": "player:gm",
     }, rng([]))
     assert result["ok"] is True, result.get("error")
     created = [
@@ -1198,16 +1213,19 @@ def test_nature_magician_needs_level_twenty_and_turns_n_uses_into_2n() -> None:
     from src.engine.modules import ruleset_runtime
 
     early = engine.resolve_intent(instance, {
-        "intent_id": "nm-1", "type": "nature_magician",
+        "intent_id": "nm-1", "type": "class_capability",
+        "capability_id": "nature_magician",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "uses": 2,
     }, rng([]))
     assert early["ok"] is False
-    assert "level 20" in early["error"]
+    # capability 通道的拒绝文案是通用的一条：不可用即不在投影里。
+    assert "not available" in early["error"]
 
     engine, instance, rng = _conversion_engine(20, uses=3)
     ok = engine.resolve_intent(instance, {
-        "intent_id": "nm-2", "type": "nature_magician",
+        "intent_id": "nm-2", "type": "class_capability",
+        "capability_id": "nature_magician",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "uses": 3,
     }, rng([]))
@@ -1260,7 +1278,7 @@ def test_wild_shape_is_gated_by_the_feature_not_the_level_number() -> None:
     character.setdefault("progression", {})["tracks"] = {}
     character.setdefault("features", {})["feature_choices"] = []
     result = engine.resolve_intent(instance, {
-        "intent_id": "gate-1", "type": "form.assume",
+        "intent_id": "gate-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -1304,7 +1322,7 @@ def test_a_merged_item_cannot_be_activated_in_beast_form() -> None:
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "merge-1", "type": "form.assume",
+        "intent_id": "merge-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
         "equipment_modes": {item_ref: "merge"},
@@ -1321,13 +1339,101 @@ def test_a_merged_item_cannot_be_activated_in_beast_form() -> None:
     assert "merged" in blocked["error"]
 
 
+def test_a_declared_payload_is_actually_enforced() -> None:
+    """``payload_kind`` 不是装饰：它声明的那个字段必须在这里被读。
+
+    这些值以前一路走到 resolver，再由 reducer 以"already spent"拒掉——
+    同一个错误被说成两件不相干的事。
+    """
+
+    from src.engine.modules import ruleset_runtime
+
+    for slot_level in (0, 10, -1, "1"):
+        engine, instance, rng = _conversion_engine(5, uses=0)
+        result = engine.resolve_intent(instance, {
+            "intent_id": f"wr-slot-{slot_level}", "type": "class_capability",
+            "capability_id": "wild_resurgence_to_use",
+            "expected_version": ruleset_runtime.state(instance)["version"],
+            "submitted_by": "gm", "actor_id": "player:gm", "slot_level": slot_level,
+        }, rng([]))
+        assert result["ok"] is False, slot_level
+        assert "slot_level" in result["error"], (slot_level, result["error"])
+
+    # 环阶本身合法，但这个角色没有 9 环槽：拒绝理由要说的是槽，而不是 1..9。
+    engine, instance, rng = _conversion_engine(5, uses=0)
+    missing = engine.resolve_intent(instance, {
+        "intent_id": "wr-slot-9", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "player:gm", "slot_level": 9,
+    }, rng([]))
+    assert missing["ok"] is False
+    assert "no level 9 spell slot" in missing["error"]
+
+
+def test_nature_magician_refuses_a_use_count_it_cannot_pay() -> None:
+    from src.engine.modules import ruleset_runtime
+
+    for uses in (0, -3, 99):
+        engine, instance, rng = _conversion_engine(20, uses=4, maximum=4)
+        result = engine.resolve_intent(instance, {
+            "intent_id": f"nm-uses-{uses}", "type": "class_capability",
+            "capability_id": "nature_magician",
+            "expected_version": ruleset_runtime.state(instance)["version"],
+            "submitted_by": "gm", "actor_id": "player:gm", "uses": uses,
+        }, rng([]))
+        assert result["ok"] is False, uses
+        assert "uses must be between 1 and 4" in result["error"], (uses, result["error"])
+
+    # 4 是声明的上界，但只有 1 次可用：拒绝要说"你只剩 1 次"。
+    engine, instance, rng = _conversion_engine(20, uses=1, maximum=4)
+    short = engine.resolve_intent(instance, {
+        "intent_id": "nm-short", "type": "class_capability",
+        "capability_id": "nature_magician",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "player:gm", "uses": 4,
+    }, rng([]))
+    assert short["ok"] is False
+    assert "only have 1 Wild Shape uses left" in short["error"]
+
+
+def test_wild_resurgence_is_once_per_turn() -> None:
+    """``once_per_turn`` 现在真的记在 economy 上，而不只是写在声明里。"""
+
+    from src.engine.modules import ruleset_runtime
+
+    engine, instance, rng = _conversion_engine(5, uses=0)
+    first = engine.resolve_intent(instance, {
+        "intent_id": "wr-once-1", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "player:gm", "slot_level": 1,
+    }, rng([]))
+    assert first["ok"] is True, first.get("error")
+    engine.apply_batch(instance, first["event_batch"])
+    # 把恢复出来的那一次用掉，让 exhausted_resource_id 重新成立：此时唯一
+    # 还能拦住第二次的，就是"每回合一次"。
+    character = instance.get_character_sheet("gm")["ruleset_character"]
+    character["resources"]["class"]["wild_shape"]["current"] = 0
+
+    second = engine.resolve_intent(instance, {
+        "intent_id": "wr-once-2", "type": "class_capability",
+        "capability_id": "wild_resurgence_to_use",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": "gm", "actor_id": "player:gm", "slot_level": 1,
+    }, rng([]))
+    assert second["ok"] is False
+    assert "not available" in second["error"]
+
+
 def test_nature_magician_spends_the_archdruid_long_rest_charge() -> None:
     engine, instance, rng = _conversion_engine(20, uses=3)
     character = instance.get_character_sheet("gm")["ruleset_character"]
     from src.engine.modules import ruleset_runtime
 
     result = engine.resolve_intent(instance, {
-        "intent_id": "nm-3", "type": "nature_magician",
+        "intent_id": "nm-3", "type": "class_capability",
+        "capability_id": "nature_magician",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "uses": 2,
     }, rng([]))
@@ -1342,12 +1448,14 @@ def test_nature_magician_spends_the_archdruid_long_rest_charge() -> None:
     # 次数用完之后，同一长休内不能再用
     engine.apply_batch(instance, result["event_batch"])
     again = engine.resolve_intent(instance, {
-        "intent_id": "nm-4", "type": "nature_magician",
+        "intent_id": "nm-4", "type": "class_capability",
+        "capability_id": "nature_magician",
         "expected_version": ruleset_runtime.state(instance)["version"],
         "submitted_by": "gm", "actor_id": "player:gm", "uses": 1,
     }, rng([]))
     assert again["ok"] is False
-    assert "long rest" in again["error"]
+    # 走 capability 通道后，拒绝文案是资源池为空（每长休一次由它承载）。
+    assert "empty" in again["error"].lower()
 
 
 def test_the_runtime_forwards_the_long_rest_form_replacement() -> None:
@@ -1433,7 +1541,7 @@ def test_a_shaped_druid_can_attack_with_the_beasts_profile() -> None:
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "bite-1", "type": "form.assume",
+        "intent_id": "bite-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -1463,7 +1571,7 @@ def test_a_shaped_druid_sees_the_beasts_traits() -> None:
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "trait-1", "type": "form.assume",
+        "intent_id": "trait-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
     }, rng([]))
@@ -1522,7 +1630,7 @@ def test_mixed_equipment_modes_filter_merged_items_from_equipment_hands_and_acti
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "mixed-1", "type": "form.assume",
+        "intent_id": "mixed-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
         "equipment_modes": {
@@ -1570,7 +1678,7 @@ def test_dropped_equipment_loses_ac_hands_and_activation_while_shaped(monkeypatc
 
     state = ruleset_runtime.state(instance)
     shaped = engine.resolve_intent(instance, {
-        "intent_id": "drop-1", "type": "form.assume",
+        "intent_id": "drop-1", "type": "class_capability", "capability_id": "wild_shape_assume",
         "expected_version": state["version"], "submitted_by": "gm",
         "actor_id": "player:gm", "form_ref": "wolf",
         "equipment_mode": "drop",

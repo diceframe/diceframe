@@ -162,7 +162,7 @@ def armor_ac_components(character_sheet: dict) -> dict[str, Any]:
 
     无已知护甲时 base=0，调用方按 10 + 完整 DEX 处理（无甲）。
     """
-    from src.engine.constants import ARMOR_LITE
+    from src.engine.constants import armor_spec
 
     base = 0
     dex_cap: int | None = None
@@ -191,8 +191,7 @@ def armor_ac_components(character_sheet: dict) -> dict[str, Any]:
 
         # Old saves and V1 content only contain names/item keys, so retain the
         # historical lookup exclusively as a compatibility boundary.
-        key = str(item.get("item_key") or item.get("name") or "").strip().casefold()
-        spec = ARMOR_LITE.get(key)
+        spec = armor_spec(item.get("item_key") or item.get("name"))
         if not spec:
             continue
         if spec.get("category") == "shield":
@@ -415,17 +414,25 @@ def apply_death_save(character_sheet: dict, roll_value: int, round_number: int |
     return event
 
 
-def revive_character(character_sheet: dict, method: str = "法术") -> bool:
-    """按复活方式恢复角色；成功复活返回 True。"""
+def revive_character(character_sheet: dict, method: str = "spell") -> bool:
+    """按复活方式恢复角色；成功复活返回 True。
+
+    ``method`` 归一化为 `spell` / `npc` / `natural` 后再决定回血比例：
+    以前直接比「法术」/「NPC」/「自然」三个中文串，日语或俄语的 GM 指令
+    一律落到默认分支（ADR-0015 §2）。
+    """
+    from src.engine.revival import NATURAL, NPC, SPELL, revival_method
+
     if not character_sheet.get("deceased"):
         return False
+    method = revival_method(method)
     raw_max_hp = character_sheet.get("max_hp", 100)
     max_hp = int(raw_max_hp if raw_max_hp is not None else 100)
-    if method == "法术":
+    if method == SPELL:
         set_hp(character_sheet, max(1, max_hp // 2), max_hp)
-    elif method == "NPC":
+    elif method == NPC:
         set_hp(character_sheet, max(1, int(max_hp * 0.3)), max_hp)
-    elif method == "自然":
+    elif method == NATURAL:
         set_hp(character_sheet, max(1, int(max_hp * 0.1)), max_hp)
         xp = int(character_sheet.get("xp", 0) or 0)
         character_sheet["xp"] = max(0, xp - int(xp * 0.2))
@@ -562,12 +569,8 @@ def build_starter_items(rule, class_name: str) -> tuple[list[dict], list[dict]]:
         starter = []
     if not starter:
         return [], []
-    from src.engine.constants import (
-        ARMOR_LITE,
-        WEAPON_DAMAGE,
-        WEAPON_DAMAGE_DICE,
-        canonical_item_key,
-    )
+    from src.compat.item_names import canonical_item_key
+    from src.engine.constants import armor_spec, weapon_damage, weapon_damage_dice
     equip: list[dict] = []
     inv: list[dict] = []
     category_lite = getattr(rule, "armor_model", "sum") == "category_lite"
@@ -658,7 +661,7 @@ def build_starter_items(rule, class_name: str) -> tuple[list[dict], list[dict]]:
                 "quality": "common",
                 "item_key": item_key,
             }
-        armor = ARMOR_LITE.get(key)
+        armor = armor_spec(key)
         if category_lite and armor:
             if armor.get("category") == "shield":
                 return {
@@ -673,8 +676,8 @@ def build_starter_items(rule, class_name: str) -> tuple[list[dict], list[dict]]:
                 "quality": "common",
                 **({"item_key": item_key} if item_key else {}),
             }
-        damage = WEAPON_DAMAGE.get(key, WEAPON_DAMAGE.get(display_key, 0))
-        damage_dice = WEAPON_DAMAGE_DICE.get(key, WEAPON_DAMAGE_DICE.get(display_key, ""))
+        damage = weapon_damage(key) or weapon_damage(display_key)
+        damage_dice = weapon_damage_dice(key) or weapon_damage_dice(display_key)
         if damage_dice or damage:
             return {
                 "name": display_name,

@@ -145,7 +145,12 @@ async def test_generation_failure_does_not_review_or_commit():
     tools = AgentContentTools(AgentContentDependencies(generate, review_content, lambda body: body))
     result = await tools.draft("adventure", "A short quest", "en")
 
-    assert result == {"ok": False, "kind": "adventure", "error": "provider unavailable"}
+    assert result == {
+        "ok": False,
+        "kind": "adventure",
+        "error": "provider unavailable",
+        "error_code": "assistant_content_invalid",
+    }
     assert review_calls == []
 
 

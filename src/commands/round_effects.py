@@ -10,6 +10,8 @@ from typing import Any
 from src.commands.round_helpers import default_quick_actions_by_class
 from src.commands.state_recap import build_state_change_messages
 from src.engine.character_utils import revive_character
+from src.engine.difficulty import EASY as EASY_DIFFICULTY
+from src.engine.difficulty import HARD as HARD_DIFFICULTY
 from src.engine.game_instance import GameInstance
 from src.engine.health import record_health_event
 from src.engine.modules import progression_state
@@ -68,10 +70,10 @@ def apply_revive_commands(
 ) -> None:
     revive_commands = data.get("revive_commands", [])
     # P2-O：硬核难度禁止复活，落实"硬核=角色可永久死亡"的机制差异（不只靠 GM prompt 文案）。
-    hardcore = str(game_config.difficulty(instance) or "") == "硬核"
+    hardcore = game_config.difficulty_code(instance) == HARD_DIFFICULTY
     for cmd in revive_commands:
         uid = cmd["uid"]
-        method = cmd.get("method", "法术")
+        method = cmd.get("method", "spell")
         if uid not in instance.players:
             continue
         if hardcore:
@@ -130,7 +132,7 @@ def update_quick_actions(instance: GameInstance, data: dict) -> None:
     if not quick_actions:
         first_uid = next(iter(instance.alive_players), "")
         class_name = instance.get_character_sheet(first_uid).get("class", "")
-        quick_actions = default_quick_actions_by_class(class_name)
+        quick_actions = default_quick_actions_by_class(class_name, instance.language)
     instance.set_quick_actions(quick_actions)
 
 async def apply_memory_delta(instance: GameInstance, response: Any, memory_store: Any) -> None:

@@ -850,6 +850,24 @@ class CombatResolutionMixin(
             },
         ]
 
+    def _grapple_release_events(
+        self, combat: dict[str, Any], actor_id: str, distance: int, drag_id: str,
+    ) -> list[dict[str, Any]]:
+        """Grapples that end because the grappler walked out of reach."""
+
+        events: list[dict[str, Any]] = []
+        for target_id, record in (combat.get("grapples") or {}).items():
+            if str(record.get("by") or "") != actor_id or str(target_id) == drag_id:
+                continue
+            if self._distance_after_move(
+                combat, actor_id, str(target_id), distance,
+            ) > 5:
+                events.append({
+                    "type": "condition.removed", "target_id": str(target_id),
+                    "condition": "grappled",
+                })
+        return events
+
     def _movement_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
@@ -901,6 +919,7 @@ class CombatResolutionMixin(
         # 三种一次性额度（暴击后移动 / Forceful Blow 的跟步 / 诡诈打击的撤步）
         # 形状相同：英尺预算 + 可选的"只能朝某个目标走"。它们共用一个键。
         covered = self._covered_by_move_allowance(combat, actor_id, distance, economy)
+        drag_id = str(intent.get("drag_target_id") or "")
         if adjacent_hostiles and not disengaged and not covered:
             decision = {
                 "decision_id": f"decision:{intent['intent_id']}",
@@ -913,14 +932,37 @@ class CombatResolutionMixin(
                     **({"target_cell": target_cell} if grid else {"distance": distance}),
                 },
             }
-            return decision, [{"type": "dnd2024.decision.pending", **decision}]
-        return None, [{
+            return decision, [
+                {"type": "dnd2024.decision.pending", **decision},
+                # 机会攻击的窗口不改变"走出 5 尺就松手"这条事实。
+                *self._grapple_release_events(combat, actor_id, distance, drag_id),
+            ]
+        move_cost = distance if grid else abs(distance)
+        if drag_id and not grid and self._drag_costs_extra(
+            instance, combat, self._actor_view(instance, combat, actor_id), drag_id,
+        ):
+            # 拖拽的每尺多耗 1 尺，价格记在抓人者这一条上。
+            move_cost = abs(distance) * 2
+        events: list[dict[str, Any]] = [{
             "type": "dnd2024.position.changed", "actor_id": actor_id,
             "distance": 0 if grid else distance,
-            "movement_cost": distance if grid else abs(distance), "forced": False,
+            "movement_cost": move_cost, "forced": False,
             **({"target_cell": target_cell} if grid else {}),
             **({"move_allowance": True} if covered else {}),
         }]
+        # Movable：抓人者可以拖着它一起走。跟随时位置事件与抓人者同向同距，
+        # 但它自己不花移动力（价格已经算在抓人者身上）。
+        if drag_id:
+            events.append({
+                "type": "dnd2024.position.changed", "actor_id": drag_id,
+                "distance": 0 if grid else distance,
+                "movement_cost": 0, "forced": True,
+                **({"target_cell": target_cell} if grid else {}),
+            })
+        events.extend(
+            self._grapple_release_events(combat, actor_id, distance, drag_id)
+        )
+        return None, events
 
     def _covered_by_move_allowance(
         self, combat: dict[str, Any], actor_id: str, distance: int,
@@ -1021,8 +1063,7 @@ class CombatResolutionMixin(
         actor = self._actor_view(instance, combat, actor_id)
         origin = int(intent.get("origin", 0) or 0)
         inside = set(zone_members(
-            combat, {"shape": "sphere", "size_ft": 10, "origin": origin},
-            combat.get("positions") or {}, None,
+            combat, {"shape": "sphere", "size_ft": 10, "origin": origin}, None,
         ))
         # 校验层已拒绝重复目标；这里再去一次重，"一个目标最多一段伤害"不依赖调用方。
         targets = list(dict.fromkeys(
@@ -1072,126 +1113,26 @@ class CombatResolutionMixin(
         land = self._land_terrain(character)
         return self.LAND_WARD_DAMAGE.get(land, "")
 
-    def _nature_sanctuary_events(
+    def _form_capability_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """Nature's Sanctuary: place a 15-foot Cube, or move it as a Bonus Action."""
+        """The form half of Wild Shape (assume or revert).
 
-        actor_id = str(intent["actor_id"])
-        # 区域 id 由服务端派生，不读意图里的值：reducer 按 id 存区域，客户端自报
-        # 的 id 会覆盖别人的区域（另一位德鲁伊的 Sanctuary、法术的遮蔽区）。
-        zone_id = sanctuary_zone_id(actor_id)
-        mode = str(intent.get("mode") or "create")
-        if mode == "move":
-            return [
-                {"type": "dnd2024.action.spent", "actor_id": actor_id,
-                 "resource": "bonus_action", "amount": 1},
-                {"type": "dnd2024.zone.moved",
-                 "zone_id": zone_id,
-                 "origin": int(intent.get("origin", 0) or 0)},
-            ]
-        character = self._canonical_for_actor(instance, actor_id)
-        return [
-            {"type": "dnd2024.action.spent", "actor_id": actor_id,
-             "resource": "action", "amount": 1},
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "wild_shape", "amount": 1},
-            {
-                "type": "dnd2024.zone.created", "zone_id": zone_id,
-                "kind": "sanctuary", "shape": "cube", "size_ft": 15,
-                "level": "none", "origin": int(intent.get("origin", 0) or 0),
-                "radius_ft": 7, "magical": False, "concentration": False,
-                "rounds_left": 0,
-                "owner_id": actor_id, "caster_id": actor_id,
-                "beneficiaries": "allies", "half_cover": True,
-                "resistance_from_owner": True,
-                "expires_at_minute": self._logical_minutes(instance) + 1,
-                # 一分钟也是十个战斗回合：战斗不推进世界时钟，只记分钟的话
-                # 这个 Cube 会在整场战斗里一直在。
-                "expires_at_round": int(combat.get("round", 0) or 0) + SANCTUARY_DURATION_ROUNDS,
-                "ends_on_owner_incapacitated": True,
-                "feature_id": "natures_sanctuary",
-                "projection": "theater_1d",
-                # 一分钟内不会发生长休换 land，所以把建立时的类型写在区域上，
-                # 盟友在区域内按它取抗性；离开即失去。
-                "ward_type": self._land_ward_type(character),
-            },
-        ]
-
-    def _wild_resurgence_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-    ) -> list[dict[str, Any]]:
-        """SRD p42：法术位 ↔ Wild Shape 使用次数的两个单向换算。
-
-        两个方向各自记账：`slot_to_use` 每回合一次（economy 里的标记），
-        `use_to_slot` 两次长休之间一次（`wild_resurgence` 资源）。**不允许**
-        在同一声明里连续做两次——那不是换算，是免费资源。
-        """
-
-        actor_id = str(intent["actor_id"])
-        direction = str(intent.get("direction") or "")
-        if direction == "slot_to_use":
-            slot_level = int(intent.get("slot_level") or 0)
-            return [
-                # exchange=True：这次消耗法术位不算"这一回合已经用槽施法"，
-                # 否则 Wild Resurgence 会顺带吃掉本回合的施法额度。
-                {"type": "dnd2024.spell.slot_spent", "actor_id": actor_id,
-                 "slot_level": slot_level, "exchange": True},
-                {"type": "dnd2024.class_resource.restored", "actor_id": actor_id,
-                 "resource_id": "wild_shape", "amount": 1},
-                {"type": "dnd2024.wild_resurgence.used", "actor_id": actor_id,
-                 "direction": direction, "turn_limited": True},
-            ]
-        return [
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "wild_shape", "amount": 1},
-            # 两次长休之间一次：必须真扣，否则这个方向可以无限续。
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "wild_resurgence", "amount": 1},
-            {"type": "dnd2024.spell.font_slot_created", "actor_id": actor_id,
-             "slot_level": 1, "source": "wild_resurgence"},
-            {"type": "dnd2024.wild_resurgence.used", "actor_id": actor_id,
-             "direction": direction, "turn_limited": False},
-        ]
-
-    def _nature_magician_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-    ) -> list[dict[str, Any]]:
-        """SRD p43：消耗 N 次 Wild Shape，换一个 2N 级的临时法术位。"""
-
-        actor_id = str(intent["actor_id"])
-        uses = int(intent.get("uses") or 0)
-        return [
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "wild_shape", "amount": uses},
-            # 两次长休之间一次：与 Wild Resurgence 的 use_to_slot 分账。
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "archdruid", "amount": 1},
-            {"type": "dnd2024.spell.font_slot_created", "actor_id": actor_id,
-             "slot_level": 2 * uses, "source": "archdruid_nature_magician"},
-        ]
-
-    def _form_events(
-        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
-    ) -> list[dict[str, Any]]:
-        """变成某个形态，或变回来。
-
-        面板怎么合成不在这里——那是 ``forms.panel`` 的策略表。这里只做变形这个
-        动作本身的三件事：付附赠动作、扣一次 Wild Shape、按德鲁伊等级给临时 HP。
+        The Bonus Action and Wild Shape use live in the capability's declared
+        cost; this emits only the shape transition itself (revert or temp HP
+        plus assumed form).
         """
 
         actor_id = str(intent["actor_id"])
         character = self._canonical_for_actor(instance, actor_id)
+        if str(intent.get("mode") or "") == "revert":
+            # 原因由引擎决定：主动变回就是 voluntary。存客户端给的字符串等于
+            # 让它把"死亡""失能"写进权威事件流。
+            return [{
+                "type": "dnd2024.form.reverted", "actor_id": actor_id,
+                "reason": "voluntary",
+            }]
         level = declaring_class_level(character, "druid")
-        if str(intent.get("type")) == "form.revert":
-            return [
-                {"type": "dnd2024.action.spent", "actor_id": actor_id,
-                 "resource": "bonus_action", "amount": 1},
-                # 原因由引擎决定：主动变回就是 voluntary。存客户端给的字符串等于
-                # 让它把"死亡""失能"写进权威事件流。
-                {"type": "dnd2024.form.reverted", "actor_id": actor_id,
-                 "reason": "voluntary"},
-            ]
         entry = self._statblock_by_ref(str(intent.get("form_ref") or ""))
         if entry is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("form reference is not available")
@@ -1209,10 +1150,6 @@ class CombatResolutionMixin(
             events.append({"type": "dnd2024.form.reverted", "actor_id": actor_id,
                            "reason": "reshaped"})
         events.extend([
-            {"type": "dnd2024.action.spent", "actor_id": actor_id,
-             "resource": "bonus_action", "amount": 1},
-            {"type": "dnd2024.class_resource.spent", "actor_id": actor_id,
-             "resource_id": "wild_shape", "amount": 1},
             # Temporary HP 等于德鲁伊等级（SRD p43）；"保留较高值"由 reducer 决定，
             # 这里只声明这次变形给了多少。
             {"type": "resource.changed", "target_id": actor_id,
@@ -1221,6 +1158,81 @@ class CombatResolutionMixin(
              "form": state.as_payload()},
         ])
         return events
+
+    def _nature_sanctuary_zone_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """The zone half of Nature's Sanctuary.
+
+        The action slot and the Wild Shape use are declared in the
+        capability's cost, so this only changes the battlefield: create the
+        Cube, or move it.  Emitting the spends here as well would charge the
+        transformation twice.
+        """
+
+        actor_id = str(intent["actor_id"])
+        zone_id = sanctuary_zone_id(actor_id)
+        if str(intent.get("mode") or "create") == "move":
+            return [{
+                "type": "dnd2024.zone.moved", "zone_id": zone_id,
+                "origin": int(intent.get("origin", 0) or 0),
+            }]
+        character = self._canonical_for_actor(instance, actor_id)
+        return [{
+            "type": "dnd2024.zone.created", "zone_id": zone_id,
+            "kind": "sanctuary", "shape": "cube", "size_ft": 15,
+            "level": "none", "origin": int(intent.get("origin", 0) or 0),
+            "radius_ft": 7, "magical": False, "concentration": False,
+            "rounds_left": 0,
+            "owner_id": actor_id, "caster_id": actor_id,
+            "beneficiaries": "allies", "half_cover": True,
+            "resistance_from_owner": True,
+            "expires_at_minute": self._logical_minutes(instance) + 1,
+            "expires_at_round": int(combat.get("round", 0) or 0) + SANCTUARY_DURATION_ROUNDS,
+            "ends_on_owner_incapacitated": True,
+            "feature_id": "natures_sanctuary",
+            "projection": "theater_1d",
+            "ward_type": self._land_ward_type(character),
+        }]
+
+    def _wild_resurgence_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """SRD p42：Wild Resurgence 的法术位换 Wild Shape 使用次数方向。
+
+        反向（``use_to_slot``）由 ``_wild_resurgence_slot_events`` 承载，
+        其两次资源消耗已声明在 capability 的 ``cost.resources`` 里。
+        """
+
+        actor_id = str(intent["actor_id"])
+        slot_level = int(intent.get("slot_level") or 0)
+        return [
+            # exchange=True：这次消耗法术位不算"这一回合已经用槽施法"，
+            # 否则 Wild Resurgence 会顺带吃掉本回合的施法额度。
+            {"type": "dnd2024.spell.slot_spent", "actor_id": actor_id,
+             "slot_level": slot_level, "exchange": True},
+            {"type": "dnd2024.class_resource.restored", "actor_id": actor_id,
+             "resource_id": "wild_shape", "amount": 1},
+            {"type": "dnd2024.wild_resurgence.used", "actor_id": actor_id,
+             "direction": "slot_to_use", "turn_limited": True},
+        ]
+
+    def _wild_resurgence_slot_events(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """The slot-creation half of Wild Resurgence.
+
+        Both spends live in the capability's ``cost.resources``; emitting them
+        here as well would charge the character twice for one conversion.
+        """
+
+        actor_id = str(intent["actor_id"])
+        return [
+            {"type": "dnd2024.spell.font_slot_created", "actor_id": actor_id,
+             "slot_level": 1, "source": "wild_resurgence"},
+            {"type": "dnd2024.wild_resurgence.used", "actor_id": actor_id,
+             "direction": "use_to_slot", "turn_limited": False},
+        ]
 
     @staticmethod
     def _basic_action_events(
@@ -1356,6 +1368,15 @@ class CombatResolutionMixin(
         events.extend(
             self._pay_cost(actor_id, capability, via_fleet_step=via_fleet_step)
         )
+        if capability.once_per_turn:
+            # 声明了"每回合一次"就要有人记这笔账：投影与校验都读
+            # economy.capabilities_used，换回合时整份 economy 被替换，标记
+            # 自动消失，不需要另一条清理路径。
+            events.append({
+                "type": "dnd2024.capability.used",
+                "actor_id": actor_id,
+                "capability_id": capability_id,
+            })
         events.extend(self._fleet_step_grant_events(actor, capability))
         for action in capability.actions:
             context = KindContext(self, instance, combat, actor, intent, tuple(events))

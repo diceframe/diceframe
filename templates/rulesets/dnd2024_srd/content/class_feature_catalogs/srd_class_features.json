@@ -308,7 +308,11 @@
             "reduction_dice": "1d10",
             "reduction_ability": "dex",
             "reduction_level_scale": 1,
-            "deflect_damage_types": ["bludgeoning", "piercing", "slashing"],
+            "deflect_damage_types": [
+              "bludgeoning",
+              "piercing",
+              "slashing"
+            ],
             "redirect_focus_cost": 1,
             "redirect_dice_count": 2,
             "redirect_ability": "dex",
@@ -677,7 +681,9 @@
             {
               "id": "quivering_palm_dismiss",
               "cost": {},
-              "requires": ["active_long_effect:quivering_palm"],
+              "requires": [
+                "active_long_effect:quivering_palm"
+              ],
               "actions": [
                 {
                   "kind": "end_long_effect",
@@ -698,8 +704,7 @@
               ]
             }
           ]
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -1056,7 +1061,11 @@
             {
               "id": "holy_nimbus_restore",
               "cost": {
-                "resources": [{"spell_slot": 5}]
+                "resources": [
+                  {
+                    "spell_slot": 5
+                  }
+                ]
               },
               "actions": [
                 {
@@ -1068,7 +1077,9 @@
             {
               "id": "holy_nimbus_end",
               "cost": {},
-              "requires": ["active_long_effect:holy_nimbus"],
+              "requires": [
+                "active_long_effect:holy_nimbus"
+              ],
               "actions": [
                 {
                   "kind": "end_long_effect",
@@ -1078,8 +1089,7 @@
               ]
             }
           ]
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -1330,8 +1340,7 @@
             "mode": "advantage",
             "expiry": "attacker_next_turn_end"
           }
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -1688,7 +1697,12 @@
             {
               "id": "intimidating_presence_restore",
               "cost": {
-                "resources": [{"id": "rages", "amount": 1}]
+                "resources": [
+                  {
+                    "id": "rages",
+                    "amount": 1
+                  }
+                ]
               },
               "actions": [
                 {
@@ -1698,8 +1712,7 @@
               ]
             }
           ]
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -1740,7 +1753,9 @@
           "source_ref": "srd-5.2.1:p62:thieves-cant",
           "summary": "You know Thieves' Cant and one other language of your choice, which you choose from the language tables in Character Creation.",
           "parameters": {
-            "language_grants": ["language:thieves_cant"]
+            "language_grants": [
+              "language:thieves_cant"
+            ]
           },
           "choice": {
             "id": "thieves_cant_language",
@@ -1934,7 +1949,11 @@
           "source_ref": "srd-5.2.1:p62:cunning-strike",
           "summary": "When you deal Sneak Attack damage, you can spend Sneak Attack dice on one effect before rolling the damage: Poison, Trip, or Withdraw. A save against it uses DC 8 + your Proficiency Bonus + your Dexterity modifier.",
           "parameters": {
-            "effect_options": ["poison", "trip", "withdraw"],
+            "effect_options": [
+              "poison",
+              "trip",
+              "withdraw"
+            ],
             "effects_per_use": 1,
             "upgrade_level": 11,
             "effects_per_use_upgrade": 2,
@@ -1968,12 +1987,20 @@
           "source_ref": "srd-5.2.1:p62:devious-strikes",
           "summary": "Daze, Knock Out, and Obscure join your Cunning Strike options.",
           "parameters": {
-            "additional_effect_options": ["daze", "knock_out", "obscure"],
+            "additional_effect_options": [
+              "daze",
+              "knock_out",
+              "obscure"
+            ],
             "daze_dice_cost": 2,
             "daze_save_ability": "con",
             "daze_condition": "dazed",
             "daze_duration": "target_turn_end",
-            "daze_turn_choice_limit": ["move", "action", "bonus_action"],
+            "daze_turn_choice_limit": [
+              "move",
+              "action",
+              "bonus_action"
+            ],
             "knock_out_dice_cost": 6,
             "knock_out_save_ability": "con",
             "knock_out_condition": "unconscious",
@@ -1985,8 +2012,7 @@
             "obscure_condition": "blinded",
             "obscure_duration": "target_turn_end"
           }
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -2323,8 +2349,7 @@
             "grants": "damage_resistance",
             "sustained_condition": "hunters_defense"
           }
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -2532,8 +2557,7 @@
               "frightened"
             ]
           }
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -2696,7 +2720,12 @@
             {
               "id": "dragon_wings_restore",
               "cost": {
-                "resources": [{"id": "sorcery_points", "amount": 3}]
+                "resources": [
+                  {
+                    "id": "sorcery_points",
+                    "amount": 3
+                  }
+                ]
               },
               "actions": [
                 {
@@ -2708,7 +2737,9 @@
             {
               "id": "dragon_wings_end",
               "cost": {},
-              "requires": ["active_long_effect:dragon_wings"],
+              "requires": [
+                "active_long_effect:dragon_wings"
+              ],
               "actions": [
                 {
                   "kind": "end_long_effect",
@@ -2734,23 +2765,41 @@
               "id": "innate_sorcery",
               "cost": {
                 "slot": "bonus_action",
-                "resources": [{"id": "innate_sorcery", "amount": 1}]
+                "resources": [
+                  {
+                    "id": "innate_sorcery",
+                    "amount": 1
+                  }
+                ]
               },
               "forbidden_condition": "innate_sorcery",
               "target_kind": "none",
-              "actions": [{"kind": "innate_sorcery"}]
+              "actions": [
+                {
+                  "kind": "innate_sorcery"
+                }
+              ]
             },
             {
               "id": "innate_sorcery_from_points",
               "cost": {
                 "slot": "bonus_action",
-                "resources": [{"id": "sorcery_points", "amount": 2}]
+                "resources": [
+                  {
+                    "id": "sorcery_points",
+                    "amount": 2
+                  }
+                ]
               },
               "forbidden_condition": "innate_sorcery",
               "exhausted_resource_id": "innate_sorcery",
               "requires_feature_id": "sorcery_incarnate",
               "target_kind": "none",
-              "actions": [{"kind": "innate_sorcery"}]
+              "actions": [
+                {
+                  "kind": "innate_sorcery"
+                }
+              ]
             }
           ]
         },
@@ -2786,8 +2835,7 @@
           "parameters": {
             "free_metamagic_per_turn": 1
           }
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -3012,7 +3060,11 @@
             {
               "id": "hurl_through_hell_restore",
               "cost": {
-                "resources": [{"spell_slot": 5}]
+                "resources": [
+                  {
+                    "spell_slot": 5
+                  }
+                ]
               },
               "actions": [
                 {
@@ -3160,8 +3212,7 @@
             "invocation_effect_status": "complete",
             "truesight_range_ft": 30
           }
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -3220,8 +3271,12 @@
           "source_ref": "srd-5.2.1:p37:divine-order",
           "summary": "Protector. You gain proficiency with Martial weapons and training with Heavy armor.",
           "parameters": {
-            "armor_category_grants": ["heavy"],
-            "weapon_category_grants": ["martial"]
+            "armor_category_grants": [
+              "heavy"
+            ],
+            "weapon_category_grants": [
+              "martial"
+            ]
           }
         },
         {
@@ -3237,8 +3292,13 @@
           "check_modifiers": [
             {
               "surface": "skill_check",
-              "skills": ["skill:arcana", "skill:religion"],
-              "abilities": ["int"],
+              "skills": [
+                "skill:arcana",
+                "skill:religion"
+              ],
+              "abilities": [
+                "int"
+              ],
               "add": {
                 "source": "ability_modifier",
                 "ability": "wis",
@@ -3486,8 +3546,7 @@
             "temp_hp_ability_multiplier": 2,
             "temp_hp_range_ft": 60
           }
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -3528,8 +3587,12 @@
           "source_ref": "srd-5.2.1:p42:druidic",
           "summary": "You know Druidic, the secret language of Druids. You always have the Speak with Animals spell prepared. You can use Druidic to leave hidden messages: creatures that know Druidic automatically spot such a message, and others can tell a message is present with a successful DC 15 Intelligence (Investigation) check but cannot decipher it without magic.",
           "parameters": {
-            "language_grants": ["language:druidic"],
-            "always_prepared": ["1:spell:speak_with_animals"]
+            "language_grants": [
+              "language:druidic"
+            ],
+            "always_prepared": [
+              "1:spell:speak_with_animals"
+            ]
           }
         },
         {
@@ -3562,8 +3625,13 @@
           "check_modifiers": [
             {
               "surface": "skill_check",
-              "skills": ["skill:arcana", "skill:nature"],
-              "abilities": ["int"],
+              "skills": [
+                "skill:arcana",
+                "skill:nature"
+              ],
+              "abilities": [
+                "int"
+              ],
               "add": {
                 "source": "ability_modifier",
                 "ability": "wis",
@@ -3580,8 +3648,12 @@
           "source_ref": "srd-5.2.1:p42:primal-order",
           "summary": "Warden. You gain proficiency with Martial weapons and training with Medium armor.",
           "parameters": {
-            "armor_category_grants": ["medium"],
-            "weapon_category_grants": ["martial"]
+            "armor_category_grants": [
+              "medium"
+            ],
+            "weapon_category_grants": [
+              "martial"
+            ]
           }
         },
         {
@@ -3699,14 +3771,84 @@
           "minimum_level": 2,
           "resource_id": "wild_shape",
           "source_ref": "srd-5.2.1:p42:wild-shape",
-          "summary": "As a Bonus Action, assume a Beast form you know. You keep your HP, Hit Dice, INT/WIS/CHA, creature type and languages; your physical scores, AC (if higher), speeds, senses and attacks come from the beast. You gain Temporary HP equal to your Druid level."
+          "summary": "As a Bonus Action, assume a Beast form you know. You keep your HP, Hit Dice, INT/WIS/CHA, creature type and languages; your physical scores, AC (if higher), speeds, senses and attacks come from the beast. You gain Temporary HP equal to your Druid level.",
+          "capabilities": [
+            {
+              "id": "wild_shape_assume",
+              "cost": {
+                "slot": "bonus_action",
+                "resources": [
+                  {
+                    "id": "wild_shape",
+                    "amount": 1
+                  }
+                ]
+              },
+              "target_kind": "none",
+              "payload_kind": "form",
+              "actions": [
+                {
+                  "kind": "wild_shape_assume"
+                }
+              ]
+            },
+            {
+              "id": "wild_shape_revert",
+              "cost": {
+                "slot": "bonus_action"
+              },
+              "target_kind": "none",
+              "requires_active_form": true,
+              "actions": [
+                {
+                  "kind": "wild_shape_revert"
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "wild_resurgence",
           "minimum_level": 5,
           "resource_id": "wild_resurgence",
           "source_ref": "srd-5.2.1:p42:wild-resurgence",
-          "summary": "Once on each of your turns, if you have no Wild Shape uses left, you can expend a spell slot to regain one use (no action). Alternatively, expend one use to gain a level 1 spell slot (no action); this direction needs a Long Rest before it can be used again."
+          "summary": "Once on each of your turns, if you have no Wild Shape uses left, you can expend a spell slot to regain one use (no action). Alternatively, expend one use to gain a level 1 spell slot (no action); this direction needs a Long Rest before it can be used again.",
+          "capabilities": [
+            {
+              "id": "wild_resurgence_to_use",
+              "cost": {},
+              "exhausted_resource_id": "wild_shape",
+              "once_per_turn": true,
+              "target_kind": "none",
+              "payload_kind": "slot_level",
+              "actions": [
+                {
+                  "kind": "wild_resurgence_to_use"
+                }
+              ]
+            },
+            {
+              "id": "wild_resurgence_to_slot",
+              "cost": {
+                "resources": [
+                  {
+                    "id": "wild_shape",
+                    "amount": 1
+                  },
+                  {
+                    "id": "wild_resurgence",
+                    "amount": 1
+                  }
+                ]
+              },
+              "target_kind": "none",
+              "actions": [
+                {
+                  "kind": "wild_resurgence_to_slot"
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "beast_spells",
@@ -3719,7 +3861,22 @@
           "minimum_level": 20,
           "resource_id": "archdruid",
           "source_ref": "srd-5.2.1:p43:archdruid",
-          "summary": "Evergreen Wild Shape: when you roll Initiative and have no Wild Shape uses left, you regain one. Nature Magician: convert Wild Shape uses into a spell slot of twice that level. Longevity: for every ten years that pass, your body ages only one year (narrative; not modelled mechanically)."
+          "summary": "Evergreen Wild Shape: when you roll Initiative and have no Wild Shape uses left, you regain one. Nature Magician: convert Wild Shape uses into a spell slot of twice that level. Longevity: for every ten years that pass, your body ages only one year (narrative; not modelled mechanically).",
+          "capabilities": [
+            {
+              "id": "nature_magician",
+              "cost": {},
+              "target_kind": "none",
+              "payload_kind": "uses",
+              "payload_limit": 4,
+              "pool_resource_id": "archdruid",
+              "actions": [
+                {
+                  "kind": "nature_magician"
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "lands_aid",
@@ -3745,9 +3902,44 @@
           "owner": "subclass:circle_of_the_land",
           "minimum_level": 14,
           "source_ref": "srd-5.2.1:p46:natures-sanctuary",
-          "summary": "Magic action + one Wild Shape use: a 15-foot Cube on the ground within 120 feet for 1 minute or until you are Incapacitated or die. You and your allies have Half Cover there, and allies also gain your Nature's Ward resistance. A Bonus Action moves it up to 60 feet."
-        }
-      ,
+          "summary": "Magic action + one Wild Shape use: a 15-foot Cube on the ground within 120 feet for 1 minute or until you are Incapacitated or die. You and your allies have Half Cover there, and allies also gain your Nature's Ward resistance. A Bonus Action moves it up to 60 feet.",
+          "capabilities": [
+            {
+              "id": "natures_sanctuary",
+              "cost": {
+                "slot": "action",
+                "resources": [
+                  {
+                    "id": "wild_shape",
+                    "amount": 1
+                  }
+                ]
+              },
+              "target_kind": "position",
+              "origin_limit_ft": 120,
+              "actions": [
+                {
+                  "kind": "natures_sanctuary"
+                }
+              ]
+            },
+            {
+              "id": "natures_sanctuary_move",
+              "cost": {
+                "slot": "bonus_action"
+              },
+              "requires_zone_kind": "sanctuary",
+              "target_kind": "position",
+              "origin_limit_ft": 120,
+              "origin_move_limit_ft": 60,
+              "actions": [
+                {
+                  "kind": "natures_sanctuary_move"
+                }
+              ]
+            }
+          ]
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,
@@ -3826,7 +4018,9 @@
           "parameters": {
             "spell_choice_count": 2,
             "spell_choice_per_new_slot_level": 1,
-            "spell_choice_lists": ["class:wizard"],
+            "spell_choice_lists": [
+              "class:wizard"
+            ],
             "spell_choice_school": "evocation",
             "spell_choice_min_level": 1,
             "spell_choice_target": "spellbook",
@@ -3886,8 +4080,7 @@
             "free_cast_prepares": true,
             "free_cast_replacement": 0
           }
-        }
-      ,
+        },
         {
           "id": "ability_score_improvement",
           "minimum_level": 4,

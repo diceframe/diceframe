@@ -221,7 +221,7 @@ def test_replaying_the_same_declaration_is_deterministic() -> None:
 
 from src.rulesets.dnd2024.combat.obscurement import (  # noqa: E402
     effective_level,
-    zone_covers,
+    zone_contains,
 )
 
 
@@ -253,8 +253,10 @@ def test_zone_rows_are_written_with_their_magic_flag() -> None:
 
 
 def test_coverage_is_a_radius_on_the_existing_axis() -> None:
-    assert zone_covers({"radius_ft": 20}, origin=10, position=25) is True
-    assert zone_covers({"radius_ft": 20}, origin=10, position=31) is False
+    zone = {"radius_ft": 20, "origin": 10}
+    combat = {"positions": {"a": 25, "b": 31}}
+    assert zone_contains(combat, zone, "a") is True
+    assert zone_contains(combat, zone, "b") is False
 
 
 def test_a_creature_inside_a_zone_reads_that_level() -> None:

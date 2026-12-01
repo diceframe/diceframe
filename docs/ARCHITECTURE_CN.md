@@ -3645,7 +3645,10 @@ validate → resolve → events → reducer
 `combat/availability.py` 回答“这个 actor 现在能做什么”——意图、形态、物品激活，
 以及自动行动替谁选什么；`combat/conditions.py` 负责状态的投影、免疫与到期；
 `combat/environment.py` 负责掩护、遮蔽与灵光投影。三者都是 `__slots__ = ()` 的 mixin，
-不持有自己的实例状态；引擎字段（例如掩护递归深度 `_cover_depth`）仍属于引擎。
+不持有自己的实例状态；掩护、遮蔽与灵光由无状态纯空间查询（`query_cover_record`、
+`query_obscurement_row`、`query_effective_obscurement`、灵光投影）计算。投影先取不含
+掩护/遮蔽/资料的 `_base_actor_view` 机械快照，再对其做一次纯查询并写入结果，因此不存在
+`cover -> actor_view -> cover` 回调环，也不需要递归深度之类的引擎字段（如旧 `_cover_depth`）。
 
 攻击附加选项在 `features/attack_declarations.py` 注册。新意图使用
 `attack_declarations` ID 数组，可选 `sacred_weapon`、`light_extra_attack`、
@@ -5390,6 +5393,16 @@ GM style 只能影响：
 游玩页的 `AdventurePanel` 入口与检定并排放在场景标题栏；内容通过共享 `Modal` 传送到页面根部，关闭时不在对话区占位，打开时也不改变时间线和输入框尺寸。冒险投影和节点操作仍沿用原有游戏级权限与服务端接口。
 
 Adventure v2 可由 GM 提示词输出 `ADVENTURE_COMPLETE` 建议。建议只在对应回合日志提交后，校验其活动节点、理由及已存在的 GM 日志回合，并存入 Adventure runtime 进度；它不会推进节点或执行 outcome。建议和证据仅投影给 GM；GM 可在 AdventurePanel 查看、关闭提示或忽略建议，忽略会按节点抑制重复提示。节点仍须由 GM 使用既有 `adventure.node.complete` 命令确认；节点完成事务会清理对应建议，失败则随进度快照回滚。
+
+规则声明 `adventure_progression` 时以声明为准；未声明时单人局默认开启 `auto_confirm_completion` 与 `activation_narration`（与战役自动化“solo 即 auto”同一约定：单人局的叙事者就是唯一的 GM），其余对局保持 advisory-only。开启后，回合提交后引擎自动确认叙事者的节点完成提议；确认仍只经同一节点完成事务（gates / world ops / ending 冻结 / 奖励出口，全有或全无），被拒的提议即丢弃。exclusive 节点的分支不由叙事者决定：节点后果落世界之后，先看玩家的 `choice_requests`（请求一致即采用），否则取 gates 唯一放行的分支，选定即记录 `selected_choices`。玩家请求分歧或多个分支可行属于“待决”而非拒绝：提议保留给 GM，当轮继续结算其它提议；零个分支可行则丢弃。
+
+待决的提议由游玩页直接呈现：对话区上方的 `AdventureChoiceCard` 列出该节点的全部分支，GM 点击即提交带 `choice_id` 的 `adventure.node.complete`，被拒原因显示在按钮旁；AdventurePanel 的浮动提示不再为这类提议重复弹出。卡片只投影给 GM，提交走面板已有的同一意图路径。
+
+GM 侧场景区块把 `ADVENTURE_COMPLETE` 写成义务而不是可选建议：活动节点目标在本轮明确达成时必须输出，未达成不得输出，是否推进由服务端校验；示例给出完整的 `ADVENTURE_COMPLETE:{...}` 行，标签块里只写 JSON 本体的行也按该标签读取。
+
+给模型的【当前场景与目标】区块有独立预算（不超过 4096 字符，且不超过上下文总预算的十分之一）。目标、活动节点名与后继提示先占位，活动节点的正文在剩余预算内均分，而不是固定截取前 800 字；超出份额的正文保留开头与结尾（作者习惯把完成条件写在末尾）；预算不足时先舍正文、保留目标。冒险包内的 NPC / 场景实体只用于引用校验和世界实体登记（仅 ID，不含描述），其正文不进入模型上下文；人物与设定资料由模组资料册（`contributes.lorebooks`）提供。无效、被拒、待决与已登记的叙事者提议都写入运行日志。
+
+完成行的规则还作为 GM 上下文的最后一行重复一次（`format_scene_reminder`，文案在 `locales/adventures/scene_context.*.yml`，按对局语言渲染）。小模型会丢掉长提示顶部的规则：实测同一模型（deepseek-v4-flash）同一场景，只在开头给出规则时 8 个已完成回合里提议 2 次；最后一行点名节点与回合号后 6 个已完成回合全部提议，未达成的回合则不提议。真实回合管线的整体对局中，新代码 5/6 局自动完成节点，`main` 上 0/6。该提醒只回指规则，不授予任何推进。
 
 GM 工作台在桌面和手机上均由显式收起按钮或 Esc 关闭，点击外部区域及操作嵌套弹窗不会收起工作台，未完成输入保持挂载。队伍成员列表下方并排提供“邀请好友”和 GM 专用“房间密码”入口；`RoomPasswordDialog` 独立负责设置、替换与显式移除密码，继续使用已有服务端校验和权限接口。对局设置只提交已修改的奖励与暂离策略，不再拥有密码字段或密码写入路径。
 

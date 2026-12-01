@@ -25,6 +25,20 @@ PERSISTENT_RAGE_DURATION = "persistent_rage"
 SIZE_CODES = ("tiny", "small", "medium", "large", "huge", "gargantuan")
 
 
+def size_at_most_step(size: str, base: str) -> bool:
+    """Whether ``size`` is no more than one step above ``base``.
+
+    Unarmed Strike's Grapple option reaches "no more than one size larger than
+    you" -- one step, not "at most": a Medium grappler may seize a Large
+    creature and nothing bigger.  Unknown sizes are refused, same as
+    :func:`size_at_most`.
+    """
+
+    if size not in SIZE_CODES or base not in SIZE_CODES:
+        return False
+    return SIZE_CODES.index(size) <= SIZE_CODES.index(base) + 1
+
+
 def size_at_most(size: str, limit: str) -> bool:
     """Whether ``size`` is no larger than ``limit``; unknown is always False.
 
@@ -115,10 +129,112 @@ ONE_MINUTE_DURATION = "one_minute"
 #: 一分钟在回合制里是十个自己的回合（与 ``ongoing_effects`` 的 ``minutes * 10``
 #: 同口径），不是十轮——被震慑之类错过的回合不该白送时长。
 ONE_MINUTE_ROUNDS = 10
+#: 码 → 轮数。**这是唯一一张表**：条件记账（``TURNS_SCOPED_DURATIONS``）、
+#: 法术时长（``spells.duration``）都从这里读，不再各解析一遍。
+#:
+#: 为什么同一件事有两种拼写：特性目录写 ``one_minute``，法术目录写 ``1_minute``，
+#: 两处都早于这张表。把它们统一成一套要改事件字面（``charm_person`` 的
+#: ``1_hour`` 已经进了用例断言），所以表认两套，写出的仍是内容里那一个。
+_ROUNDS_PER_MINUTE = 10
+_ROUNDS_PER_HOUR = 600
+#: 带数字的 ``n_unit`` 形态，以及目录里 ``"Concentration, up to 1 hour"``
+#: 这类散文。按单位词找、按数字取值：``up to 10 minutes`` 是 100 轮，
+#: ``3 rounds`` 是 3 轮。没有单位词就是"由事件结束"，不是长度。
+_UNIT_RE = re.compile(r"(?<![a-z])(round|minute|min|hour|hr)s?(?![a-z])")
+
+
+def duration_turns(code: str) -> int | None:
+    """How many of the holder's turns a duration code covers.
+
+    ``None`` means "not a length" -- ``concentration``, ``caster_next_turn_end``
+    and friends say *what* ends an effect, not how long it runs.  Callers must
+    treat ``None`` as "no turn counter", never as "zero turns": a counter of 0
+    reads to the expiry sweep as "already over", which is how a condition with
+    a missing deadline would vanish on the turn it was applied.
+
+    Two spellings of one fact are both accepted (``one_minute`` from the feature
+    catalogue, ``1_minute`` from the spell catalogue) because collapsing them
+    would rewrite event text that clients and tests already read.
+    """
+
+    text = str(code or "").strip().lower().replace(" ", "_")
+    if not text:
+        return None
+    if text in _WORDED_DURATIONS:
+        return _WORDED_DURATIONS[text]
+    match = _UNIT_RE.search(text)
+    if not match:
+        return None
+    digits = "".join(ch for ch in text[: match.start()] if ch.isdigit())
+    count = int(digits) if digits else 1
+    unit = match.group(1)
+    if unit == "round":
+        return count
+    if unit in {"minute", "min"}:
+        return count * _ROUNDS_PER_MINUTE
+    return count * _ROUNDS_PER_HOUR
+
+
+_WORDED_DURATIONS: dict[str, int] = {
+    "one_round": 1,
+    "one_minute": ONE_MINUTE_ROUNDS,
+    "one_hour": _ROUNDS_PER_HOUR,
+}
+#: 按回合推进、由条件自己的计数器到期的时长。它是 ``duration_turns`` 的
+#: **子集**：``target_turn_start`` 这类也按回合结束，但由 reducer 的
+#: ``_TURN_SCOPED_DURATIONS`` 处理，不进这张表。
 TURNS_SCOPED_DURATIONS = frozenset({
     TURN_UNDEAD_DURATION, ABJURE_FOES_DURATION, INTIMIDATING_PRESENCE_DURATION,
     ONE_MINUTE_DURATION,
 })
+#: 目录里 "N unit" 写法 → **同一段长度**在 `TURNS_SCOPED_DURATIONS` 里的标记。
+#:
+#: 为什么要换码而不是把 `1_minute` 直接加进集合：集合里的码不只有"长度"，
+#: 还有"哪条特性给的"（`turn_undead`…）和持有者自己的到期规则；把每个数字
+#: 形态都塞进去，集合就同时承担了两件事。换码只发生在**带计数器**的那条路径
+#: （`expiring` tier），有维护者的条件原样保留内容里的写法。
+#:
+#: ``1_hour`` 不在这张表里：它现在落不到按回合推进的分支（`duration_turns`
+#: 给出 600 轮，但集合里没有对应的"一小时"标记）。那条路径要等"分钟/小时在
+#: 战斗内是否该按回合数走"定下来再开——见 GAP-55 的后续条目。
+TURNS_SCOPED_DURATION_MARKS: dict[int, str] = {
+    ONE_MINUTE_ROUNDS: ONE_MINUTE_DURATION,
+}
+
+
+def stamp_expiry_tier(applied: dict[str, Any], duration_code: str) -> None:
+    """Give an applied condition a turn counter iff no *maintainer* holds it.
+
+    This is the ``lifetime`` tier decision, kept next to the table it reads:
+
+    * length expressible in turns, no maintainer -> ``expiring``: the deadline
+      must exist, so ``turns_remaining`` goes on and ``duration`` is rewritten
+      to the code the expiry sweep knows (same length, other spelling);
+    * anything with a maintainer -> ``maintained``: the maintainer ends it, and
+      a counter would make the condition expire while it still holds.
+
+    The only maintainer is concentration.  ``save_repeat`` is **not** one: it is
+    an extra chance to break out early, while the printed duration still ends
+    the spell when every save fails -- Blindness/Deafness is "1 minute, repeat
+    the save at the end of each turn". Both facts therefore travel together.
+
+    The maintainer is read from ``applied["concentration_owner"]``, which the
+    caller sets while building the event; it must **not** be read from
+    ``applied["save_repeat"]``, which the caller writes only afterwards -- a
+    guard asking that key answers "no maintainer, ever", which is how the first
+    version of this check became dead code (S0-SP4).
+    """
+
+    if applied.get("concentration_owner"):
+        return
+    turns = duration_turns(duration_code)
+    mark = TURNS_SCOPED_DURATION_MARKS.get(turns or 0, "")
+    if not mark:
+        return
+    applied["turns_remaining"] = turns
+    # 不另起 `duration_text` 保留原文：公共事件 feed 的字段白名单里没有它，
+    # 写进去只会被静默丢弃（`runtime._recent_combat_events`）。
+    applied["duration"] = mark
 # 只有世界时钟能结束的效果：它们不参与回合域到期，也不随战斗结束消失。
 WORLD_CLOCK_DURATIONS = frozenset({DIVINE_SENSE_DURATION, SACRED_WEAPON_DURATION})
 # GM 用裁定原语施加的状态没有"来源生物"，也不带额外的回合计数，所以只认
@@ -192,12 +308,9 @@ INTENT_TYPES = frozenset({
     # 一次裸属性检定。成本由调用方声明（可能是动作、附赠动作或免费）：
     # 规则里它既可能是"花动作开锁"，也可能是对抗/失败窗口的一部分。
     "ability_check",
-    # S0-F25：变形本身是一个意图（附赠动作 + 一次 Wild Shape）。
-    "form.assume", "form.revert",
-    # S0-F25：Wild Resurgence 的两个方向与 Nature Magician 的换算，全部 no action。
-    "wild_resurgence", "nature_magician",
-    # S0-F26：Circle of the Land 的两个主动能力。
-    "land_aid", "nature_sanctuary",
+    # S0-F26：Circle of the Land 的主动能力。Land's Aid 仍走自己的意图；
+    # Nature's Sanctuary 已迁到 class_capability（两条声明），不再有专用意图。
+    "land_aid",
     # 职业特性提供的战斗能力：Combat 只认 capability id、动作/资源成本与底层
     # canonical action，"哪个职业在第几级授予它" 由 feature boundary 回答。
     "class_capability",

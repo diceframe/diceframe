@@ -96,13 +96,53 @@ def test_a_broken_manuscript_fails_the_whole_compile():
 
 def test_compile_is_deterministic_and_replaces_stale_artifacts():
     files = sources()
-    files['adventures/stale/adventure.json'] = '{"stale": true}'
+    files['adventures/01-harbor/adventure.json'] = '{"stale": true}'
     first, second = compile_project(files), compile_project(files)
     assert first.compiled == second.compiled
-    assert 'adventures/stale/adventure.json' not in first.files
+    assert json.loads(first.files['adventures/01-harbor/adventure.json'])['id'] == '01-harbor'
     assert json.loads(first.files['plugin.json'])['adventure_packages'] == ['adventures/01-harbor']
     assert files['plugin.json'] == PLUGIN  # the stored source is never rewritten
     assert first.files['manuscript/01-harbor.md'] == STORY
+
+
+def test_mixed_project_keeps_author_owned_adventures_and_declarations():
+    files = sources()
+    files['plugin.json'] = json.dumps({
+        'schema_version': 1, 'id': 'night-fog', 'name': '夜雾之城', 'version': '2.3.0',
+        'plugin_type': 'content-pack', 'content_profile': 'adventure',
+        'adventure_packages': ['adventures/legacy'],
+    })
+    files['adventures/legacy/manifest.json'] = '{"old": true}'
+    files['adventures/legacy/adventure.json'] = '{"old": true}'
+    files['adventures/legacy/content/npcs/guide.json'] = '{"kind": "npc"}'
+    result = compile_project(files)
+    assert result.ok, result.errors
+    # 作者已有的冒险目录不属于编译器，必须原样保留。
+    assert result.files['adventures/legacy/adventure.json'] == '{"old": true}'
+    assert result.files['adventures/legacy/content/npcs/guide.json'] == '{"kind": "npc"}'
+    declared = json.loads(result.files['plugin.json'])['adventure_packages']
+    assert declared == ['adventures/legacy', 'adventures/01-harbor']
+
+
+def test_same_directory_mixed_content_keeps_author_resources():
+    files = sources('manuscript/01-opening.md')
+    files['plugin.json'] = json.dumps({
+        'schema_version': 1, 'id': 'night-fog', 'name': '夜雾之城', 'version': '2.3.0',
+        'plugin_type': 'content-pack', 'content_profile': 'adventure',
+        'adventure_packages': ['adventures/01-opening'],
+    })
+    files['adventures/01-opening/content/npcs/guide.json'] = '{"kind": "npc"}'
+    files['adventures/01-opening/locales/en/npcs/guide.json'] = '{"fields": {}}'
+    files['adventures/01-opening/manifest.json'] = '{"stale": true}'
+    files['adventures/01-opening/locales/en/adventure.json'] = '{"stale": true}'
+    result = compile_project(files)
+    assert result.ok, result.errors
+    # 编译器只替换自己写出的图/manifest/locale 图；同目录的作者资源保留。
+    assert result.files['adventures/01-opening/content/npcs/guide.json'] == '{"kind": "npc"}'
+    assert result.files['adventures/01-opening/locales/en/npcs/guide.json'] == '{"fields": {}}'
+    assert json.loads(result.files['adventures/01-opening/manifest.json'])['adventure_id'] == 'plugin:01-opening'
+    assert 'adventures/01-opening/locales/en/adventure.json' not in result.files
+    assert 'adventures/01-opening/locales/zh-CN/adventure.json' in result.files
 
 
 def test_compiled_output_loads_through_the_adventure_bundle_loader(tmp_path: Path):
@@ -282,6 +322,44 @@ def test_manuscript_references_become_a_story_bible():
         ('manuscript/01-harbor.md', 'npc', 'mara'),
     ]
     assert all('source_kind' in ref and 'source_id' in ref for ref in result.references)
+
+
+def test_compile_structure_matches_the_compiled_adventure(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', '夜雾之城')['project']['id']
+    story = ('# 夜雾之城\n\n## 第一章\n\n### 场景 1\n\n@choice 去码头 -> harbor\n\n'
+             '### 场景 2\n\n@npc mara\n正文。\n')
+    files = {'plugin.json': PLUGIN, 'manuscript/01-harbor.md': story}
+    store.update('alice', project_id, expected_revision=0, files=files)
+    report = store.compile('alice', project_id)
+    assert report['ok'], report['errors']
+    assert [entry['directory'] for entry in report['structure']] == ['01-harbor']
+    entry = report['structure'][0]
+    assert entry['path'] == 'manuscript/01-harbor.md'
+    graph = json.loads(compile_project(files).compiled['adventures/01-harbor/adventure.json'])
+    assert entry['title'] == graph['name']
+    assert entry['start_node_ids'] == graph['start_node_ids']
+    assert [(chapter['id'], chapter['name']) for chapter in entry['chapters']] == [
+        (chapter['id'], chapter['name']) for chapter in graph['chapters']]
+    scenes = {scene['id']: scene for chapter in entry['chapters'] for scene in chapter['scenes']}
+    assert list(scenes) == [node['id'] for node in graph['nodes']]
+    for node in graph['nodes']:
+        assert scenes[node['id']]['type'] == node['type']
+        assert scenes[node['id']]['transitions'] == [
+            {'to': transition['to'], **{key: transition[key]
+                                        for key in ('choice_id', 'choice_label') if transition.get(key)}}
+            for transition in node['transitions']]
+
+
+def test_compile_structure_is_empty_without_or_with_a_broken_compile(tmp_path):
+    store = CreatorProjectStore(tmp_path / 'projects.json')
+    project_id = store.create('alice', 'Plain pack')['project']['id']
+    store.update('alice', project_id, expected_revision=0, files={'plugin.json': PLUGIN})
+    assert store.compile('alice', project_id)['structure'] == []
+    store.update('alice', project_id, expected_revision=1,
+                 files={'manuscript/blank.md': '   \n'})
+    broken = store.compile('alice', project_id)
+    assert broken['ok'] is False and broken['structure'] == []
 
 
 def test_store_compile_counts_story_bible_references(tmp_path):

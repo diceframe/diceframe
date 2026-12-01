@@ -307,7 +307,7 @@ async def create_game(
         )
         selected_map_background = dependencies.validate_map_background(map_background)
     except ValueError as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), "error_code": "game_lifecycle_failed"}
 
     instance = dependencies.registry.get(game_key)
     if instance and instance.state not in (GameState.CREATED, GameState.ENDED):
@@ -330,7 +330,7 @@ async def create_game(
         try:
             room_access.validate_new_room_password(room_password)
         except ValueError as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "error_code": "game_lifecycle_failed"}
 
     # Professional sheets are validated as a complete batch before any game,
     # player, card, or save mutation. create_player repeats normalization at the

@@ -31,7 +31,7 @@ async def api_gm_command(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
     if request.get("user_id", "") != inst.gm_uid:
         return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
     body = await request.json()
@@ -123,6 +123,7 @@ async def api_action(request: web.Request) -> web.Response:
             {
                 "ok": False,
                 "error": t("webui.routes.game_gameplay_routes.request_error_see_logs"),
+                "error_code": "gameplay_request_failed",
                 "narration": "处理请求时出错，请查看服务器日志",
                 "advanced": False,
                 "phase": "error",
@@ -387,6 +388,7 @@ async def api_advance(request: web.Request) -> web.Response:
             {
                 "ok": False,
                 "error": t("webui.routes.game_gameplay_routes.advance_error_see_logs"),
+                "error_code": "gameplay_advance_failed",
                 "advanced": False,
                 "phase": "error",
             },
@@ -432,7 +434,7 @@ async def api_payment_create(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
     try:
         body = await request.json()
     except Exception:
@@ -495,7 +497,7 @@ async def api_combat_action(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if inst is None:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
     session_uid = str(request.get("user_id", "") or "")
     owner = bool(request.get("owner_authenticated", False))
     if not session_uid or (
@@ -530,7 +532,7 @@ async def api_combat_scheduler_advance(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if inst is None:
-        return web.json_response({"ok": False, "error": "not found"}, status=404)
+        return web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
     session_uid = str(request.get("user_id", "") or "")
     owner = bool(request.get("owner_authenticated", False))
     if not is_game_gm(inst, session_uid, owner):

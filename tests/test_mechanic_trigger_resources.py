@@ -30,6 +30,10 @@ RESOURCE_ROOT = Path("src/engine/intent/locales")
 #: ``combat_attack`` already covers every explicit verb does not need a second
 #: list (zh-CN, ja, de and ru ship both, but en needs the split).
 REQUIRED_TRIGGERS = {
+    "actor_self_marker",
+    "reported_content_marker",
+    "skill_use_prefix",
+    "concealed_or_hazardous",
     "combat_intent",
     "combat_attack",
     "attack_word",
@@ -217,3 +221,23 @@ def test_opposing_declarations_cancel_in_every_language(
     mode, note = detect_advantage_mode(text, {}, rules["d20"], language)
     assert mode == ""
     assert note
+
+PLANNER_SUBJECT = {
+    "zh-CN": "我使用侦查查看暗门",
+    "en": "I use investigation to look for a hidden door",
+    "ja": "私は探索で隠し扉を調べる",
+    "de": "Ich benutze Wahrnehmung, um eine Geheimtür zu finden",
+    "ru": "Я использую восприятие, чтобы найти потайная дверь",
+}
+
+
+@pytest.mark.parametrize("language", LOCALES)
+def test_the_planner_safety_net_speaks_every_language(language: str) -> None:
+    """The safety net used to recognise only Chinese subjects and cues."""
+
+    from src.engine.intent.lexicon import intent_patterns
+
+    assert intent_patterns(language, "actor_self_marker")
+    assert intent_patterns(language, "reported_content_marker")
+    assert intent_patterns(language, "skill_use_prefix")
+    assert intent_matches(language, "concealed_or_hazardous", PLANNER_SUBJECT[language]) is True

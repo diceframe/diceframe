@@ -7,8 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 from ..forms import FormState, FormStateError, bootstrap_known_forms, mode_for, restrictions
-from ..spells.font_of_magic import declaring_class_level
-from .obscurement import LAND_AID_RANGE_FT, SANCTUARY_MOVE_LIMIT_FT, SANCTUARY_RANGE_FT, sanctuary_zone_id
+from .obscurement import LAND_AID_RANGE_FT
 from .primitives import CombatIntentError, actor_kind as _actor_kind, canonical as _canonical
 
 def _cr_value(label: str) -> float:
@@ -33,45 +32,6 @@ class CombatValidationFormsMixin:
         bundle: Any
         def _spell_entity(self, spell_ref: str) -> dict[str, Any] | None:
             ...
-
-    def _validate_form_intent(self, instance: Any, intent: dict[str, Any]) -> None:
-        """变形只校验"能不能变"，不校验面板怎么合成。
-
-        形态的 CR/Fly 门槛按德鲁伊等级走（SRD p42：2/4/8 级分别 1/4、1/2、1，
-        8 级前不能有飞行速度）。这些门槛属于**动作资格**，所以放在校验层，
-        而不是放进合成策略里。
-        """
-
-        actor_id = str(intent.get("actor_id") or "")
-        kind, raw_id = _actor_kind(actor_id)
-        if kind != "player":
-            raise CombatIntentError("only a player can change shape")
-        character = _canonical(instance.get_character_sheet(raw_id))
-        level = declaring_class_level(character, "druid")
-        # 门控按"是否拥有该特性"，不再按等级硬编码：等级只是授予条件，
-        # 特性声明才是权威（多职业/兼职时两者会分叉）。
-        if not self.features.has_feature(character, "wild_shape"):
-            raise CombatIntentError("Wild Shape starts at druid level 2")
-        forms = character.get("forms")
-        active = forms.get("active") if isinstance(forms, dict) else None
-        if str(intent.get("type")) == "form.revert":
-            if not isinstance(active, dict):
-                raise CombatIntentError("no shape is active")
-            # SRD p42：主动离开形态是 Bonus Action。
-            economy = (self.initialize_state(instance).get("combat") or {}).get("economy") or {}
-            if int(economy.get("bonus_action", 0) or 0) < 1:
-                raise CombatIntentError("the bonus action has already been spent")
-            return
-        self._validate_wild_shape_form(intent, level)
-        self._validate_known_form(character, int(level), str(intent.get("form_ref") or ""))
-        economy = (self.initialize_state(instance).get("combat") or {}).get("economy") or {}
-        if int(economy.get("bonus_action", 0) or 0) < 1:
-            raise CombatIntentError("the bonus action has already been spent")
-        remaining = self._class_resource_state(character, "wild_shape")
-        if remaining["maximum"] < 1:
-            raise CombatIntentError("Wild Shape uses are not initialized")
-        if remaining["current"] < 1:
-            raise CombatIntentError("no Wild Shape uses left")
 
     def _validate_wild_shape_form(self, intent: dict[str, Any], level: int) -> None:
         form_ref = str(intent.get("form_ref") or "")
@@ -194,68 +154,6 @@ class CombatValidationFormsMixin:
         if reason:
             raise CombatIntentError(f"beast spells cannot cast it: {reason}")
 
-    def _validate_druid_conversion(
-        self, instance: Any, intent: dict[str, Any], state: dict[str, Any],
-    ) -> None:
-        """Wild Resurgence 与 Nature Magician 的资格校验。
-
-        两条都要求"次数不够就不能换"：`current == 0` 才能用法术位换回一次，
-        `current >= 1` 才能把次数换成法术位。前者还要求本回合没用过。
-        """
-
-        actor_id = str(intent.get("actor_id") or "")
-        kind, raw_id = _actor_kind(actor_id)
-        if kind != "player":
-            raise CombatIntentError("only a player can convert Wild Shape uses")
-        character = _canonical(instance.get_character_sheet(raw_id))
-        level = declaring_class_level(character, "druid")
-        uses = self._class_resource_state(character, "wild_shape")
-        combat = state.get("combat") or {}
-        if str(intent.get("type")) == "nature_magician":
-            if not self.features.has_feature(character, "archdruid"):
-                raise CombatIntentError("Nature Magician starts at druid level 20")
-            chosen = intent.get("uses")
-            if isinstance(chosen, bool) or not isinstance(chosen, int):
-                raise CombatIntentError("uses must be an integer")
-            if not 1 <= chosen <= min(4, uses["current"]):
-                raise CombatIntentError("uses must be between 1 and the uses you have (max 4)")
-            rest = self._class_resource_state(character, "archdruid")
-            if rest["maximum"] < 1:
-                # 资源没初始化就 fail closed：放行等于"没有次数限制"，
-                # 而这条特性恰好就是靠次数限制成立的。
-                raise CombatIntentError(
-                    "Archdruid uses are not initialized on this character"
-                )
-            if rest["current"] < 1:
-                raise CombatIntentError(
-                    "Nature Magician needs a long rest before it can be used again"
-                )
-            return
-        direction = str(intent.get("direction") or "")
-        if not self.features.has_feature(character, "wild_resurgence"):
-            raise CombatIntentError("Wild Resurgence starts at druid level 5")
-        if direction == "slot_to_use":
-            if uses["current"] != 0:
-                raise CombatIntentError("you still have Wild Shape uses left")
-            if combat.get("wild_resurgence_turn"):
-                raise CombatIntentError("Wild Resurgence was already used this turn")
-            slot_level = intent.get("slot_level")
-            if isinstance(slot_level, bool) or not isinstance(slot_level, int) or slot_level < 1:
-                raise CombatIntentError("a spell slot level is required")
-            return
-        if direction == "use_to_slot":
-            if uses["current"] < 1:
-                raise CombatIntentError("no Wild Shape use left to convert")
-            rest = self._class_resource_state(character, "wild_resurgence")
-            if rest["maximum"] < 1:
-                raise CombatIntentError("Wild Resurgence uses are not initialized")
-            if rest["current"] < 1:
-                raise CombatIntentError(
-                    "this direction needs a long rest before it can be used again"
-                )
-            return
-        raise CombatIntentError("wild_resurgence direction is not supported")
-
     def _form_item_mode(
         self, instance: Any, actor_id: str, item_ref: str,
     ) -> str:
@@ -293,36 +191,14 @@ class CombatValidationFormsMixin:
             raise CombatIntentError(f"origin must be within {limit} feet of you")
         return origin
 
-    def _validate_sanctuary_move(
-        self, combat: dict[str, Any], actor_id: str, intent: dict[str, Any],
-        economy: dict[str, Any],
-    ) -> None:
-        """Moving the Cube costs a Bonus Action, covers at most 60 feet, and only your own."""
-
-        if int(economy.get("bonus_action", 0) or 0) < 1:
-            raise CombatIntentError("the bonus action has already been spent")
-        # 区域 id 由服务端按施法者派生。reducer 会给每个法术区域用 caster 回填
-        # owner_id，所以"是我放的"不等于"是我的 Sanctuary"：只认 Sanctuary 本身。
-        zone = (combat.get("zones") or {}).get(sanctuary_zone_id(actor_id))
-        if (
-            not isinstance(zone, dict)
-            or str(zone.get("kind") or "") != "sanctuary"
-            or str(zone.get("owner_id") or "") != actor_id
-        ):
-            raise CombatIntentError("that sanctuary is not yours")
-        origin = self._origin_position(intent, combat, actor_id, SANCTUARY_RANGE_FT)
-        if abs(origin - int(zone.get("origin", 0) or 0)) > SANCTUARY_MOVE_LIMIT_FT:
-            raise CombatIntentError(
-                f"the sanctuary can move at most {SANCTUARY_MOVE_LIMIT_FT} feet"
-            )
-
     def _validate_land_feature(
         self, instance: Any, intent: dict[str, Any], state: dict[str, Any],
     ) -> None:
-        """Circle of the Land 的主动能力：谁能不能用、够不够付、点在哪。
+        """Circle of the Land 的主动能力（Land's Aid）：谁能不能用、够不够付、点在哪。
 
-        一维投影下"点"就是坐标线上的一个位置：客户端给的 origin 必须落在
-        60/120 尺之内，超出即拒绝，不做静默截断。
+        Nature's Sanctuary 已迁到 ``class_capability`` 通道；这里只服务
+        ``land_aid`` 意图。一维投影下"点"就是坐标线上的一个位置：客户端给的
+        origin 必须落在 60 尺之内，超出即拒绝，不做静默截断。
         """
 
         actor_id = str(intent.get("actor_id") or "")
@@ -330,26 +206,17 @@ class CombatValidationFormsMixin:
         if kind != "player":
             raise CombatIntentError("only a player can use a land feature")
         character = _canonical(instance.get_character_sheet(raw_id))
-        intent_type = str(intent.get("type"))
-        feature_id = "natures_sanctuary" if intent_type == "nature_sanctuary" else "lands_aid"
+        feature_id = "lands_aid"
         if not self.features.has_feature(character, feature_id):
             raise CombatIntentError(f"{feature_id} is not granted to this character")
         combat = state.get("combat") or {}
         economy = combat.get("economy") or {}
-        mode = str(intent.get("mode") or "create")
-        if feature_id == "natures_sanctuary" and mode == "move":
-            self._validate_sanctuary_move(combat, actor_id, intent, economy)
-            return
         if int(economy.get("action", 0) or 0) < 1:
             raise CombatIntentError("the action has already been spent")
         uses = self._class_resource_state(character, "wild_shape")
         if uses["current"] < 1:
             raise CombatIntentError("no Wild Shape uses left")
-        limit = LAND_AID_RANGE_FT if feature_id == "lands_aid" else SANCTUARY_RANGE_FT
-        origin = self._origin_position(intent, combat, actor_id, limit)
-        if feature_id == "natures_sanctuary":
-            # 区域 id 由服务端派生；新建只替换自己的那一个 Cube。
-            return
+        origin = self._origin_position(intent, combat, actor_id, LAND_AID_RANGE_FT)
         raw_targets = intent.get("damage_targets") or []
         if not isinstance(raw_targets, list):
             raise CombatIntentError("damage_targets must be a list")

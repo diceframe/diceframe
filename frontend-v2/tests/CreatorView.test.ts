@@ -30,9 +30,10 @@ describe('CreatorView', () => {
     i18n.global.locale.value = 'zh-CN'
     const { wrapper } = await render()
     expect(wrapper.get('h1').text()).toBe('创作属于你的世界')
-    expect(wrapper.findAll('[data-testid^="creator-card-"]')).toHaveLength(8)
-    expect(wrapper.get('[data-testid="creator-card-adventures"]').attributes('href')).toBe('/adventures')
-    expect(wrapper.get('[data-testid="creator-card-worlds"]').attributes('href')).toBe('/worlds')
+    // Local assets and the store are one chip row; only text/export tools stay as cards.
+    expect(wrapper.findAll('[data-testid^="creator-card-"]')).toHaveLength(3)
+    const localHrefs = wrapper.findAll('.creator-local-links a').map(link => link.attributes('href'))
+    expect(localHrefs).toEqual(['/modules', '/adventures', '/worlds', '/lorebook', '/rules'])
     expect(wrapper.get('[data-testid="creator-card-textReview"]').element.tagName).toBe('BUTTON')
     expect(wrapper.text()).not.toMatch(/Profile|profile|玩法模板/i)
   })
@@ -72,7 +73,7 @@ describe('CreatorView', () => {
     expect(wrapper.get('[data-testid="creator-myworks"]').text()).toContain('稿件')
     // 切换类型 chip 后再创建，source.kind 必须跟着变。
     const chips = wrapper.findAll('.creator-hero-kind-chip')
-    await chips[2]!.trigger('click')
+    await chips.find(chip => chip.text().includes('规则系统'))!.trigger('click')
     await wrapper.get('textarea.creator-hero-input').setValue('我的规则')
     await wrapper.get('form.creator-hero-form').trigger('submit')
     await flushPromises()
@@ -92,7 +93,7 @@ describe('CreatorView', () => {
       i18n.global.locale.value = locale
       const { wrapper } = await render()
       expect(wrapper.get('h1').text()).toBe(title)
-      expect(wrapper.findAll('[data-testid^="creator-card-"]')).toHaveLength(8)
+      expect(wrapper.findAll('[data-testid^="creator-card-"]')).toHaveLength(3)
       wrapper.unmount()
     }
   })

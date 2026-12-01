@@ -61,7 +61,7 @@ async def api_speech_profile_delete(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).delete_personal_speech_profile(request.match_info["profile_id"])
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc.args[0])}, status=404)
+        return web.json_response({"ok": False, "error": str(exc.args[0]), "error_code": "speech_profile_not_found"}, status=404)
     return web.json_response(result)
 
 
@@ -85,9 +85,9 @@ async def _save_profile(request: web.Request, profile_id: str) -> web.Response:
             file_name=str(body.get("file_name") or ""),
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc.args[0])}, status=404)
+        return web.json_response({"ok": False, "error": str(exc.args[0]), "error_code": "speech_profile_not_found"}, status=404)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_speech_request"}, status=400)
     return web.json_response(result)
 
 
@@ -102,7 +102,7 @@ def _require_tts_admin(request: web.Request) -> web.Response | None:
 
 def _require_owner(request: web.Request) -> web.Response | None:
     if not request.get("owner_authenticated", False) or not request.get("user_id"):
-        return web.json_response({"ok": False, "error": "Owner authentication required"}, status=401)
+        return web.json_response({"ok": False, "error": "Owner authentication required", "error_code": "owner_authentication_required"}, status=401)
     return None
 
 
@@ -135,11 +135,11 @@ async def _synthesize(request: web.Request, game_key: str = "") -> web.Response:
         else:
             audio = await api.test_speech(text, voice, language, speed)
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "speech_profile_not_found"}, status=404)
     except PermissionError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=403)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "speech_forbidden"}, status=403)
     except (SpeechServiceError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_speech_request"}, status=400)
     return web.Response(
         body=audio.body,
         content_type=audio.content_type,

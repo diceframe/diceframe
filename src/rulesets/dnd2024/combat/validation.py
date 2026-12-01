@@ -60,9 +60,6 @@ from .cover import COVER_LEVELS
 from .obscurement import (
     LAND_AID_RANGE_FT,
     OBSCUREMENT_LEVELS,
-    SANCTUARY_MOVE_LIMIT_FT,
-    SANCTUARY_RANGE_FT,
-    sanctuary_zone_id,
 )
 from .effect_items import SAVE_ACTION_ROW_FIELDS
 from .primitives import (
@@ -94,6 +91,7 @@ from .primitives import (
     canonical as _canonical,
     rider_attack_kind,
     world_minutes,
+    size_at_most_step,
 )
 from .check_modes import condition_flags, effective_speed, marked_target_id, owned_mark, vision_codes
 from .hands import apply_swap
@@ -297,6 +295,15 @@ def _validate_condition_immunities(enemy: dict[str, Any], label: str) -> None:
                 f"{label} condition_immunities lists {code!r} twice"
             )
         seen.add(code)
+
+
+def _capability_origin(intent: dict[str, Any]) -> int:
+    """The battlefield coordinate a ``position``-targeted capability centres on."""
+
+    origin = intent.get("origin")
+    if isinstance(origin, bool) or not isinstance(origin, int):
+        raise CombatIntentError("this capability needs an origin position")
+    return origin
 
 
 def validate_enemy_profiles(enemies: Any) -> None:
@@ -1263,13 +1270,7 @@ class CombatValidationMixin(
                 raise CombatIntentError("companions do not make death saves")
         if kind == "enemy" and submitted_by != gm_uid:
             raise CombatIntentError("only the GM can submit enemy intents")
-        # 特性资格排在版本、回合与归属之后：轮不到的人、别人的角色，先拿到的是
-        # 拒绝本身，而不是这个角色还剩几次 Wild Shape。
-        if intent_type in {"wild_resurgence", "nature_magician"}:
-            self._validate_druid_conversion(instance, intent, state)
-        if intent_type in {"form.assume", "form.revert"}:
-            self._validate_form_intent(instance, intent)
-        if intent_type in {"land_aid", "nature_sanctuary"}:
+        if intent_type == "land_aid":
             self._validate_land_feature(instance, intent, state)
         actor = self._actor_view(instance, combat, actor_id)
         if "dead" in actor["conditions"]:
@@ -1293,8 +1294,7 @@ class CombatValidationMixin(
         if flags["incapacitated"] and intent_type in {
             "attack", "multiattack", "save_action", "escape", "stand_up",
             "cast_spell", "activate_item", "class_capability", "dash", "dodge",
-            "disengage", "hide", "stabilize", "form.assume", "form.revert",
-            "land_aid", "nature_sanctuary",
+            "disengage", "hide", "stabilize", "land_aid",
         }:
             raise CombatIntentError("an incapacitated actor cannot take actions")
         if flags["speed_zero"] and intent_type == "move":
@@ -1367,7 +1367,15 @@ class CombatValidationMixin(
                 distance = intent.get("distance")
                 if isinstance(distance, bool) or not isinstance(distance, int) or distance == 0:
                     raise CombatIntentError("movement distance must be a non-zero integer")
-                if abs(distance) > int(economy.get("movement", 0) or 0):
+                # Grappled 的第三条（Movable）：抓人者移动时可以拖着它走，
+                # 但每尺多耗 1 尺——除非它 Tiny 或我比它更大。
+                drag_id = str(intent.get("drag_target_id") or "")
+                price = abs(distance)
+                if drag_id:
+                    self._validate_drag(instance, combat, actor, drag_id)
+                    if self._drag_costs_extra(instance, combat, actor, drag_id):
+                        price = abs(distance) * 2
+                if price > int(economy.get("movement", 0) or 0):
                     raise CombatIntentError("movement exceeds the remaining speed")
                 for source_id in self._restriction_sources(conditions, "cannot_approach_source"):
                     before = self._distance(combat, actor["actor_id"], source_id)
@@ -1441,6 +1449,72 @@ class CombatValidationMixin(
             for capability in definition.capabilities
         )
 
+    def _validate_capability_payload(
+        self, capability: Any, intent: dict[str, Any],
+    ) -> None:
+        """The extra value a capability needs beyond its target.
+
+        ``payload_kind`` names the one field the intent must carry and
+        ``payload_limit`` its closed range, so a payload the engine never reads
+        cannot exist: declaring a rule and believing it are different things,
+        and only the first one is what a declaration is for.  Bounds that need
+        the character (does that slot exist, how many uses are left) belong to
+        the kind handler's ``validate``, next to the effect that spends them.
+        """
+
+        kind = str(capability.payload_kind)
+        # 字段名来自声明：这里不写 "form_ref" 这类字符串，既少一处漂移，
+        # 也让"战斗层认识某个特性的词汇"这件事不会长回来。
+        value = intent.get(capability.payload_field)
+        if kind == "form":
+            if not isinstance(value, str) or not value.strip():
+                raise CombatIntentError("this capability needs a form_ref")
+            return
+        if kind == "slot_level":
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise CombatIntentError("this capability needs a slot_level")
+            if not 1 <= value <= 9:
+                raise CombatIntentError("slot_level must be between 1 and 9")
+            return
+        if kind == "uses":
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise CombatIntentError("this capability needs a use count")
+            ceiling = int(capability.payload_limit or 0)
+            if not 1 <= value <= max(1, ceiling):
+                raise CombatIntentError(
+                    f"uses must be between 1 and {max(1, ceiling)}"
+                )
+            return
+        raise CombatIntentError(f"unknown capability payload: {kind}")
+    def _validate_drag(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], drag_id: str,
+    ) -> None:
+        """Only the creature holding it may drag a Grappled target."""
+
+        record = (combat.get("grapples") or {}).get(drag_id)
+        if not isinstance(record, dict) or str(record.get("by") or "") != str(actor["actor_id"]):
+            raise CombatIntentError("you can only drag a creature you are grappling")
+
+    def _drag_costs_extra(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], drag_id: str,
+    ) -> bool:
+        """Whether dragging this creature costs the extra foot per foot.
+
+        SRD: every foot costs 1 extra unless the Grappled creature is Tiny or
+        the grappler's size is larger.  Unknown sizes take the price (fail
+        closed -- free dragging is the exception, not the default).
+        """
+
+        target = self._actor_view(instance, combat, drag_id)
+        target_size = str(target.get("size") or "")
+        if target_size == "tiny":
+            return False
+        actor_size = str(actor.get("size") or "")
+        if actor_size not in SIZE_CODES or target_size not in SIZE_CODES:
+            # 尺寸未知按"要加价"处理：免加价是例外，不是默认。
+            return True
+        return SIZE_CODES.index(actor_size) <= SIZE_CODES.index(target_size)
+
     def _validate_class_capability(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         actor: dict[str, Any], economy: dict[str, Any],
@@ -1510,6 +1584,46 @@ class CombatValidationMixin(
                     f"{self.features.catalog.label(capability_id, capability_id)} requires "
                     f"{self.features.catalog.label(capability.requires_feature_id, capability.requires_feature_id)}"
                 )
+            if capability.requires_active_form:
+                # 形态是运行时事实（forms.active），不是角色身上的 condition。
+                if not str(actor.get("form_ref") or ""):
+                    raise CombatIntentError(
+                        "this capability needs an active form"
+                    )
+            if capability.origin_limit_ft > 0:
+                origin = _capability_origin(intent)
+                actor_position = int(actor.get("position", 0) or 0)
+                if abs(origin - actor_position) > capability.origin_limit_ft:
+                    raise CombatIntentError(
+                        "the origin is beyond this capability's range "
+                        f"({capability.origin_limit_ft} feet)"
+                    )
+            if capability.requires_zone_kind:
+                # "某个区域的移动"问的是**你那个**区域：只要战场上存在一块同类
+                # Cube 就放行的话，别人放的区域会替你满足前置。
+                wanted = str(capability.requires_zone_kind)
+                owned_zones = [
+                    zone for zone in (combat.get("zones") or {}).values()
+                    if isinstance(zone, dict)
+                    and str(zone.get("kind") or "") == wanted
+                    and str(zone.get("owner_id") or "") == str(actor["actor_id"])
+                ]
+                if not owned_zones:
+                    raise CombatIntentError(
+                        f"this capability needs your {wanted} zone on the battlefield"
+                    )
+                if capability.origin_move_limit_ft > 0:
+                    origin = _capability_origin(intent)
+                    # 移动既有区域限制的是"新位置与旧位置的距离"，与施法者到
+                    # 新位置的距离是两件事，所以两者各查一次。
+                    old_origin = int(owned_zones[0].get("origin", 0) or 0)
+                    if abs(origin - old_origin) > capability.origin_move_limit_ft:
+                        raise CombatIntentError(
+                            f"a moved zone may travel at most "
+                            f"{capability.origin_move_limit_ft} feet at a time"
+                        )
+            if capability.payload_kind:
+                self._validate_capability_payload(capability, intent)
             if capability.exhausted_resource_id:
                 # 与池相反：还有余额时这条价格根本不成立。
                 state = resource_state(

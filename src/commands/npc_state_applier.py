@@ -9,6 +9,8 @@ from src.engine.modules import game_config
 
 import logging
 
+from src.engine.difficulty import EASY as EASY_DIFFICULTY
+from src.engine.difficulty import HARD as HARD_DIFFICULTY
 from src.engine.game_instance import GameInstance
 from src.engine.modules import progression_state
 from src.engine import module_hooks
@@ -29,11 +31,11 @@ class NpcStateApplier:
             else:
                 # D10: NPC 默认战斗属性（按 tier 和难度推断，避免一击必杀）
                 tier = nud.get("tier", nud.get("relation", "neutral"))
-                diff = game_config.difficulty(instance)
+                diff = game_config.difficulty_code(instance)
                 base_hp = {"friendly": 15, "neutral": 20, "hostile": 30, "boss": 60}.get(tier, 20)
-                if diff == "硬核":
+                if diff == HARD_DIFFICULTY:
                     base_hp = int(base_hp * 1.3)
-                elif diff == "轻松":
+                elif diff == EASY_DIFFICULTY:
                     base_hp = int(base_hp * 0.7)
                 base_armor = {"friendly": 0, "neutral": 1, "hostile": 2, "boss": 5}.get(tier, 1)
                 instance.npcs[npc_name] = {

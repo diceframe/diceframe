@@ -20,11 +20,23 @@ from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 #: (feature, capability, action kinds) of every capability with an empty cost.
 EMPTY_COST_CAPABILITIES = {
+    # 德鲁伊的 Nature Magician 与它们同类：换资源不占动作槽。代价是资源
+    # 而不是槽位，所以"空角色上不可用"是正常的——但原因必须是**那个资源
+    # 不存在**，见 RESOURCE_MISSING。
+    ("archdruid", "nature_magician", ("nature_magician",)),
+    ("wild_resurgence", "wild_resurgence_to_use", ("wild_resurgence_to_use",)),
     ("dragon_wings", "dragon_wings_end", ("end_long_effect",)),
     ("font_of_inspiration", "font_slot_exchange", ("inspiration_slot_exchange",)),
     ("font_of_magic", "font_slot_to_points", ("font_slot_to_points",)),
     ("holy_nimbus", "holy_nimbus_end", ("end_long_effect",)),
     ("quivering_palm", "quivering_palm_dismiss", ("end_long_effect",)),
+}
+
+#: 空成本但"空角色上仍不可用"的那两条，必须因为**指名**的资源缺失被拒。
+#: 只断言 "not available" 会让一条写错的资源声明也满足条件。
+RESOURCE_MISSING = {
+    "nature_magician": "Archdruid is not available to this character",
+    "wild_resurgence_to_use": "Wild Shape is not available to this character",
 }
 
 
@@ -37,7 +49,7 @@ def _resolver() -> Dnd2024ClassFeatureResolver:
     return Dnd2024ClassFeatureResolver(Dnd2024Runtime().load_bundle("en"))
 
 
-def test_exactly_these_five_capabilities_declare_no_cost() -> None:
+def test_exactly_these_seven_capabilities_declare_no_cost() -> None:
     empty = set()
     for definition in _resolver().catalog.features.values():
         for capability in definition.capabilities:
@@ -70,6 +82,12 @@ def test_an_empty_cost_needs_no_slot_and_reports_nothing_to_pay() -> None:
         )
         view = next(view for view in views if view.id == capability_id)
 
+        if not view.available:
+            # 空成本不等于"随时可用"：Archdruid 与 Wild Resurgence 是高等级
+            # 授予的特性，空角色上连它们要花的资源都没有。这条用例问的是槽位，
+            # 所以这里只放过"指名资源缺失"这一种原因。
+            assert view.blocked_reason == RESOURCE_MISSING[capability_id], capability_id
+            continue
         assert view.available is True, (capability_id, view.blocked_reason)
         assert view.blocked_reason == ""
         assert view.costs == ()

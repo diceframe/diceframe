@@ -38,12 +38,7 @@ from .check_modes import (
     sense_declarations,
 )
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_RESOURCE
-from .obscurement import (
-    LAND_AID_RANGE_FT,
-    SANCTUARY_MOVE_LIMIT_FT,
-    SANCTUARY_RANGE_FT,
-    sanctuary_zone_id,
-)
+from .obscurement import LAND_AID_RANGE_FT
 from .primitives import (
     SAVE_ACTION_MAX_TARGETS,
     slot_available,
@@ -99,6 +94,10 @@ class CombatAvailabilityMixin:
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
+        def _feature_combat_capabilities(
+            self, actor: dict[str, Any], economy: dict[str, Any],
+            *, include_unavailable: bool = False,
+        ) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
         def _feature_used_this_turn(
             combat: dict[str, Any], actor_id: str, feature_id: str,
@@ -146,12 +145,7 @@ class CombatAvailabilityMixin:
         re-entered while raging, and Sustain Rage is meaningless outside it.
         """
 
-        # Two-argument super(): the engine class is rebuilt by
-        # @dataclass(slots=True), and the base implementation lives in
-        # CombatViewMixin, which this mixin must precede in the MRO.
-        # mypy only sees this mixin's own bases, not the engine MRO that puts
-        # CombatViewMixin behind it, so the cooperative call needs a waiver.
-        views = super(CombatAvailabilityMixin, self)._available_class_capabilities(  # type: ignore[misc]
+        views = self._feature_combat_capabilities(
             actor, economy, include_unavailable=include_unavailable,
         )
         if not views:
@@ -173,34 +167,90 @@ class CombatAvailabilityMixin:
                 and capability.forbidden_condition in conditions
             ):
                 continue
-            if capability.once_per_turn and economy.get(f"{capability.id}_used"):
-                # 同一回合第二次使用：与被 requires/forbidden_condition 过滤
-                # 的能力同等处理——不出现在可用列表，伪造请求也走同一条拒绝。
+            # 同一回合第二次使用：与被 requires/forbidden_condition 过滤的能力
+            # 同等处理——不出现在可用列表，伪造请求也走同一条拒绝。
+            #
+            # 两个来源都读：``<id>_used`` 是 handler 自己写的旧标记（Action
+            # Surge 的 economy 沿用至今），``capabilities_used`` 是通道为每一条
+            # ``once_per_turn`` 声明记的账，不需要 handler 配合。
+            if capability.once_per_turn and (
+                economy.get(f"{capability.id}_used")
+                or capability.id in (economy.get("capabilities_used") or ())
+            ):
                 continue
             usable.append(view)
         return tuple(usable)
 
-    def _available_form_intents(
-        self, instance: Any, actor: dict[str, Any], economy: dict[str, Any],
-        version: int,
-    ) -> list[dict[str, Any]]:
-        """Project the normal UI entries for Wild Shape's form intents."""
+    @staticmethod
+    def _owns_zone_kind(
+        combat: dict[str, Any], actor_id: str, kind: str,
+    ) -> bool:
+        """Whether this actor already has a zone of ``kind`` on the field.
 
-        if actor.get("kind") != "player":
-            return []
-        if condition_flags(
-            self.catalog.conditions, actor.get("conditions") or {},
-        )["incapacitated"]:
-            # 失能者不能执行附赠动作：校验层会拒绝，投影层就不该把入口摆出来。
-            return []
-        feature_character = self._feature_character(actor)
-        if not self.features.has_feature(feature_character, "wild_shape"):
-            return []
+        "Your zone", not "a zone": letting anyone's sanctuary satisfy the
+        precondition is how a feature ends up moving someone else's Cube.
+        """
+
+        return any(
+            isinstance(zone, dict)
+            and str(zone.get("kind") or "") == kind
+            and str(zone.get("owner_id") or "") == actor_id
+            for zone in (combat.get("zones") or {}).values()
+        )
+
+    def _capability_payload(
+        self, capability: Any, instance: Any, actor: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """The candidate values for a capability's payload, or ``None``.
+
+        The declaration names the payload kind; the *candidates* are runtime
+        facts (which beasts this druid knows, which slots are unspent, how many
+        uses are left).  Shipping them with the projection is what keeps a
+        client from inventing a value the server would only reject later.
+        """
+
+        kind = str(capability.payload_kind or "")
+        field = str(capability.payload_field or "")
+        if kind == "form":
+            options = self._wild_shape_form_options(instance, actor)
+            return {"kind": kind, "field": field, "options": options} if options else None
+        if kind == "slot_level":
+            character = self._capability_character(instance, actor)
+            slots = (
+                (character.get("spellcasting") or {}).get("class") or {}
+            ).get("slots_current") or {}
+            levels = sorted(
+                int(level) for level, count in slots.items()
+                if str(level).isdigit() and int(count or 0) > 0
+            )
+            return (
+                {"kind": kind, "field": field, "options": levels} if levels else None
+            )
+        if kind == "uses":
+            character = self._capability_character(instance, actor)
+            current = int(
+                (resource_state(character, "wild_shape") or {}).get("current", 0) or 0
+            )
+            ceiling = int(capability.payload_limit or 0)
+            top = min(current, ceiling) if ceiling else current
+            return (
+                {"kind": kind, "field": field, "options": list(range(1, top + 1))}
+                if top >= 1 else None
+            )
+        return None
+
+    def _capability_character(self, instance: Any, actor: dict[str, Any]) -> dict[str, Any]:
         _kind, raw_id = _actor_kind(str(actor.get("actor_id") or ""))
-        character = _canonical(instance.get_character_sheet(raw_id))
+        return _canonical(instance.get_character_sheet(raw_id))
+
+    def _wild_shape_form_options(
+        self, instance: Any, actor: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Every beast this actor may choose right now, in display order."""
+
+        character = self._capability_character(instance, actor)
         forms = character.get("forms")
         forms = forms if isinstance(forms, dict) else {}
-        active = forms.get("active")
         known = forms.get("known")
         known = known.get("wild_shape") if isinstance(known, dict) else known
         if not isinstance(known, list) or not known:
@@ -211,37 +261,17 @@ class CombatAvailabilityMixin:
             ]
             level = declaring_class_level(character, "druid")
             known = bootstrap_known_forms(entries, int(level))
-        form_options: list[dict[str, Any]] = []
+        options: list[dict[str, Any]] = []
         for form_ref in known:
             entry = self._statblock_by_ref(str(form_ref))
             if entry is None:
                 continue
-            form_options.append({
+            options.append({
                 "ref": str(entry.get("id") or ""),
                 "name": str(entry.get("name") or entry.get("id") or ""),
                 "cr": str(entry.get("cr") or "0"),
             })
-        actions: list[dict[str, Any]] = []
-        if isinstance(active, dict):
-            if int(economy.get("bonus_action", 0) or 0) > 0:
-                actions.append({
-                    "type": "form.revert",
-                    "label": "Revert form",
-                    "actor_id": actor["actor_id"],
-                    "expected_version": version,
-                })
-        if form_options and (
-            int(economy.get("bonus_action", 0) or 0) > 0
-            and int((resource_state(character, "wild_shape") or {}).get("current", 0) or 0) > 0
-        ):
-            actions.append({
-                "type": "form.assume",
-                "label": "Wild Shape",
-                "actor_id": actor["actor_id"],
-                "expected_version": version,
-                "forms": form_options,
-            })
-        return actions
+        return options
 
     def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
         state = self.initialize_state(instance)
@@ -376,7 +406,6 @@ class CombatAvailabilityMixin:
             }]
         economy = combat.get("economy", {})
         actions: list[dict[str, Any]] = []  # type: ignore[no-redef]
-        actions.extend(self._available_form_intents(instance, actor, combat.get("economy", {}), version))
         # Light 追加攻击花的是附赠动作，所以它**不**受"动作是否已花"影响；
         # 放进下面的动作门禁里会让它永远不出现（动作先被普通攻击用掉）。
         actions.extend(
@@ -520,7 +549,16 @@ class CombatAvailabilityMixin:
         # 职业特性提供的战斗能力（v1: Monk 的附赠徒手打击 / 疾风连击 /
         # 坚守防御 / 疾风步）。服务端只暴露当前真实可用的 capability，因此
         # 不会出现空的「附赠动作」入口；按钮自带成本与目标要求。
-        for capability in self._available_class_capabilities(actor, economy):
+        #
+        # 失能者一条都不给：校验层把 class_capability 整体算作"动作"，摆出来
+        # 就是一条按下去必被拒的按钮（Wild Shape 的入口以前单独判过这件事）。
+        incapacitated = condition_flags(
+            self.catalog.conditions, actor.get("conditions") or {},
+        )["incapacitated"]
+        offered_capabilities = (
+            () if incapacitated else self._available_class_capabilities(actor, economy)
+        )
+        for capability in offered_capabilities:
             entry = capability.to_dict()
             entry.update({
                 "type": "class_capability",
@@ -529,6 +567,35 @@ class CombatAvailabilityMixin:
             })
             if capability.requires_hostile_target:
                 entry["targets"] = self._hostile_targets(instance, combat, current)
+            declared = self.features.declared_capability(
+                self._feature_character(actor), capability.id,
+            )
+            # 三条运行时前置：形态、区域、载荷候选。它们都是"提交后会被拒"的
+            # 判据，投影层不先问一遍，摆出来就是一条点不动的按钮。
+            if declared is not None:
+                if declared.requires_active_form and not str(actor.get("form_ref") or ""):
+                    continue
+                if (
+                    declared.requires_zone_kind
+                    and not self._owns_zone_kind(combat, current, declared.requires_zone_kind)
+                ):
+                    continue
+                if declared.payload_kind:
+                    payload = self._capability_payload(declared, instance, actor)
+                    if payload is None:
+                        # 没有可选值 = 这条押金付不出：形态没学会、槽位全空、
+                        # 次数已用完，都走同一个答案。
+                        continue
+                    entry["payload"] = payload
+                if declared.target_kind == "position":
+                    # 面板需要一个上限才能画出"放多远"的输入；两个距离不是
+                    # 同一个数，所以各自带出去。
+                    entry["origin_limit_ft"] = declared.origin_limit_ft
+                    if declared.origin_move_limit_ft:
+                        entry["origin_move_limit_ft"] = declared.origin_move_limit_ft
+                if declared.requires_active_form:
+                    # 面板用这条区分"变形"与"变回去"，不必认识德鲁伊的 id。
+                    entry["requires_active_form"] = True
             actions.append(entry)
         actions.extend(self._land_feature_actions(instance, combat, current, actor))
         if int(economy.get("movement", 0) or 0) > 0:
@@ -1310,24 +1377,7 @@ class CombatAvailabilityMixin:
                     "radius_ft": 10, "wild_shape_uses": uses,
                     "targets": self._all_targets(instance, combat),
                 })
-        if self.features.has_feature(character, "natures_sanctuary"):
-            zone_id = sanctuary_zone_id(actor_id)
-            existing = (combat_state.get("zones") or {}).get(zone_id)
-            if isinstance(existing, dict) and int(economy.get("bonus_action", 0) or 0) > 0:
-                actions.append({
-                    "type": "nature_sanctuary", "label": "Move the sanctuary",
-                    "mode": "move", "zone_id": zone_id, "actor_id": actor_id,
-                    "expected_version": version, "origin_limit_ft": SANCTUARY_RANGE_FT,
-                    "move_limit_ft": SANCTUARY_MOVE_LIMIT_FT,
-                })
-            elif (
-                int(economy.get("action", 0) or 0) > 0
-                and self._class_resource_current(character, "wild_shape") >= 1
-            ):
-                actions.append({
-                    "type": "nature_sanctuary", "label": "Nature's Sanctuary",
-                    "mode": "create", "actor_id": actor_id,
-                    "expected_version": version, "origin_limit_ft": SANCTUARY_RANGE_FT,
-                    "size_ft": 15,
-                })
+        # Nature's Sanctuary 不再有自己的意图：它是两条声明的 capability
+        # （建立 / 移动），由上面的 class_capability 通用投影带出，这里的
+        # 专用条目只会跟引擎里的分支各说一套。
         return actions

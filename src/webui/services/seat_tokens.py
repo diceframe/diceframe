@@ -52,7 +52,7 @@ class SeatTokenService:
         key = self.d.parse_game_key(game_key)
         inst = self.d.get_instance(key)
         if not inst:
-            return {"ok": False, "error": "游戏不存在", "status": 404}
+            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found", "status": 404}
         uid = str(uid or "")
         # Credential delivery stays possible on a frozen or ended run: players
         # still need to reach their settled characters and the archive.
@@ -63,9 +63,19 @@ class SeatTokenService:
                 return {"ok": False, "error_code": "STALE_RUN", "error": t("webui.services.seat_tokens.game_restarted_refresh_and_retry"), "status": 409}
             gm_uid = str(inst.gm_uid or "")
             if not owner and (not requester_uid or requester_uid != gm_uid):
-                return {"ok": False, "error": t("webui.services.seat_tokens.seat_link_gm_only"), "status": 403}
+                return {
+            "ok": False,
+            "error": t("webui.services.seat_tokens.seat_link_gm_only"),
+            "error_code": "seat_tokens_gm_only",
+            "status": 403,
+        }
             if uid not in inst.players:
-                return {"ok": False, "error": t("webui.services.seat_tokens.seat_missing"), "status": 404}
+                return {
+            "ok": False,
+            "error": t("webui.services.seat_tokens.seat_missing"),
+            "error_code": "seat_token_missing",
+            "status": 404,
+        }
             if uid == gm_uid:
                 return {"ok": False, "error_code": "GM_SEAT_REQUIRES_OWNER", "error": t("webui.services.seat_tokens.gm_seat_not_shareable"), "status": 400}
             if check_token and room_access.verify_seat_token(inst, check_token) == uid:
@@ -87,7 +97,7 @@ class SeatTokenService:
         key = self.d.parse_game_key(game_key)
         inst = self.d.get_instance(key)
         if not inst:
-            return {"ok": False, "error": "游戏不存在", "status": 404}
+            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found", "status": 404}
         session_uid = str(session_uid or "")
         async with inst.authoritative_write(administrative=True) as entered:
             if not entered:

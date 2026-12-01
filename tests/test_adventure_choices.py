@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from src.adventures.graph_v2 import AdventureGraphV2Error, project_graph_v2, validate_graph_v2
-from src.adventures.progress import ProgressError, complete_node, new_progress
+from src.adventures.progress import ChoiceRequired, ProgressError, complete_node, new_progress
 from src.adventures.script_import import parse_script
 
 
@@ -34,6 +34,78 @@ def test_missing_unknown_or_closed_choice_leaves_progress_unchanged(choice):
     progress = new_progress(graph); before = deepcopy(progress)
     with pytest.raises(ProgressError):
         complete_node(progress, graph, 'gate', choice_id=choice)
+    assert progress == before
+
+
+def test_automatic_choice_selects_the_only_open_branch_and_records_its_identity():
+    graph = validate_graph_v2(choice_graph())
+    progress = new_progress(graph)
+    assert complete_node(progress, graph, 'gate', automatic_choice=True) == ['bridge']
+    assert progress['selected_choices'] == {'gate': 'bridge_route'}
+    assert progress['active_nodes'] == ['bridge']
+
+
+@pytest.mark.parametrize('open_routes', ['none', 'both'])
+def test_automatic_choice_never_guesses_a_route(open_routes):
+    source = choice_graph()
+    transitions = source['nodes'][0]['transitions']
+    closed = [{'type': 'world.fact_equals', 'key': 'key', 'value': True}]
+    if open_routes == 'none': transitions[0]['conditions'] = closed
+    if open_routes == 'both': transitions[1].pop('conditions')
+    graph = validate_graph_v2(source)
+    progress = new_progress(graph); before = deepcopy(progress)
+    expected = ChoiceRequired if open_routes == 'both' else ProgressError
+    with pytest.raises(expected) as rejected:
+        complete_node(progress, graph, 'gate', automatic_choice=True)
+    # Several open routes still need a person; no open route cannot complete.
+    assert type(rejected.value) is expected
+    assert progress == before
+    if open_routes == 'both':
+        with pytest.raises(ProgressError) as manual:
+            complete_node(progress, graph, 'gate')
+        assert type(manual.value) is ProgressError  # the GM path is unchanged
+
+
+def test_automatic_choice_follows_agreeing_player_requests_over_open_gates():
+    source = choice_graph()
+    source['nodes'][0]['transitions'][1].pop('conditions')  # ambiguous for gates
+    graph = validate_graph_v2(source)
+    progress = new_progress(graph)
+    progress['choice_requests'] = [
+        {'node_id': 'gate', 'choice_id': 'bridge_route', 'actor_uid': actor}
+        for actor in ('alice', 'bob')
+    ]
+    assert complete_node(progress, graph, 'gate', automatic_choice=True) == ['bridge']
+    assert progress['selected_choices'] == {'gate': 'bridge_route'}
+    assert progress['choice_requests'] == []  # resolved like an explicit choice
+
+    disagreeing = new_progress(graph)
+    disagreeing['choice_requests'] = [
+        {'node_id': 'gate', 'choice_id': 'bridge_route', 'actor_uid': 'alice'},
+        {'node_id': 'gate', 'choice_id': 'tunnel_route', 'actor_uid': 'bob'},
+    ]
+    before = deepcopy(disagreeing)
+    with pytest.raises(ChoiceRequired, match='disagree'):
+        complete_node(disagreeing, graph, 'gate', automatic_choice=True)
+    assert disagreeing == before
+
+
+def test_automatic_choice_never_swaps_a_requested_route_for_another_one():
+    graph = validate_graph_v2(choice_graph())
+    progress = new_progress(graph)
+    progress['choice_requests'] = [{'node_id': 'gate', 'choice_id': 'tunnel_route', 'actor_uid': 'alice'}]
+    before = deepcopy(progress)
+    # The tunnel gate has closed since the request: fail closed, never reroute.
+    with pytest.raises(ProgressError, match='conditions are not satisfied'):
+        complete_node(progress, graph, 'gate', automatic_choice=True)
+    assert progress == before
+
+
+def test_automatic_choice_never_replaces_an_explicit_choice():
+    graph = validate_graph_v2(choice_graph())
+    progress = new_progress(graph); before = deepcopy(progress)
+    with pytest.raises(ProgressError, match='conditions are not satisfied'):
+        complete_node(progress, graph, 'gate', choice_id='tunnel_route', automatic_choice=True)
     assert progress == before
 
 

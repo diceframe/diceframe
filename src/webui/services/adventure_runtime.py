@@ -194,11 +194,17 @@ def complete_adventure_node(
     recipient_uid: str = "",
     actor_uid: str = "",
     choice_id: str = "",
+    automatic_choice: bool = False,
 ) -> dict[str, Any]:
     """§6.7：完成一个节点，在**一个权威事务**里执行它的 outcome 声明。
 
     顺序：校验 transition/progress → 准备 outcomes → 应用 world ops → 进度事件
     → 奖励 intent 出口；任一失败恢复进度与世界状态的 before-image（全有或全无）。
+
+    exclusive 节点需要显式 ``choice_id``；``automatic_choice`` 仅供叙事者提议的
+    引擎自动确认使用：分支在本事务内、节点后果落世界之后判定——玩家一致的
+    ``choice_requests`` 优先，否则取 gates 唯一放行的分支。需要人来选（请求分歧
+    或多个分支可行）时抛 ``ChoiceRequired`` 并整体回滚，叙事者不选路线。
     """
 
     resolution = resolve_instance_adventure(dependencies, instance)
@@ -270,7 +276,8 @@ def complete_adventure_node(
             world_summary = apply_world_ops(instance, intents["world_ops"])
         # ③ 进度推进（含 gate 评估 → 开放合法后继）
         activated = complete_node(
-            progress, graph, wanted, instance=instance, rules_evaluator=evaluator, choice_id=choice_id,
+            progress, graph, wanted, instance=instance, rules_evaluator=evaluator,
+            choice_id=choice_id, automatic_choice=automatic_choice,
         )
         adventure_runtime_state.clear_completion_suggestion(instance, wanted)
         # ④ 进度事件（同一事务内）
@@ -302,7 +309,9 @@ def complete_adventure_node(
     return {
         "ok": True,
         "node_id": wanted,
-        "choice_id": choice_id,
+        "choice_id": choice_id or str(
+            progress.get("selected_choices", {}).get(wanted) or "",
+        ),
         "activated_nodes": activated,
         "world_ops": len(intents["world_ops"]),
         "world_summary": world_summary,

@@ -12,7 +12,14 @@ async def api_ui_action(request: web.Request) -> web.Response:
     if denied is not None:
         return denied
     if not request.get("owner_authenticated") or not request.get("user_id"):
-        return web.json_response({"ok": False, "error": "UI action requires owner authentication"}, status=401)
+        return web.json_response(
+            {
+                "ok": False,
+                "error": "UI action requires owner authentication",
+                "error_code": "owner_authentication_required",
+            },
+            status=401,
+        )
     try:
         body = await request.json()
         if not isinstance(body, dict):
@@ -23,9 +30,9 @@ async def api_ui_action(request: web.Request) -> web.Response:
             body,
         )
     except PermissionError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=403)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "ui_action_forbidden"}, status=403)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_ui_action"}, status=400)
     return web.json_response(result)
 
 

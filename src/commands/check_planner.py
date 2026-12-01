@@ -16,6 +16,7 @@ from typing import Any
 
 from src.compat.characters import MAX_SKILL_EFFECT_CHARS
 from src.engine.check_channels import normalize_check_channels
+from src.engine.intent.lexicon import intent_matches, intent_patterns
 from src.engine.checks import (
     build_check_request,
     find_action_opponent,
@@ -64,15 +65,11 @@ _SAFETY_CHECK_INTENTS = {"combat", "athletics", "stealth"}
 # Safety Net 只判断「行动者本人当前的动作」：冒号与引号之后是转述/引用内容
 # （第三方言行、过去事件），不是本轮动作。这里不做完整 NLP——只切掉明确
 # 属于转述的尾巴，宁可保守。
-_REPORTED_CONTENT_MARKERS = ("：", ":", "“", "”", "「", "」", "\"")
-# 行动者本人作主语的标记；角色名与「我」等价。
-_ACTOR_SELF_MARKERS = ("我", "自己", "本人", "i", "me", "my", "myself", "we", "our")
-_CONCEALED_OR_HAZARDOUS_WORDS = (
-    "暗门", "暗室", "隐藏", "秘密", "危险", "异常", "诡异", "未知",
-    "残留", "血迹", "毒", "陷阱", "追赶", "袭击",
-    "hidden", "secret", "hazard", "danger", "trap", "poison", "attack",
-)
-_SKILL_USE_PREFIXES = ("使用", "运用", "尝试", "进行", "施展", "用", "use", "attempt")
+# 触发词全部是语言资源（intent/locales/<lang>/intents.json）的稳定 ID：
+# reported_content_marker / actor_self_marker / skill_use_prefix /
+# concealed_or_hazardous。这个模块不再持有任何一门语言的词表，
+# 于是日语/德语/俄语局的 Safety Net 不会因为只认中文而静默失效。
+
 _is_non_combat_declaration = is_non_combat_declaration
 
 
@@ -166,6 +163,8 @@ from src.commands.check_planner_context import (
     _context_match_text,
     _item_context,
     _match_actor,
+    _match_opponent,
+    _match_player,
     _npc_context,
     _planner_context,
     _positive_inventory_quantity,
@@ -173,48 +172,6 @@ from src.commands.check_planner_context import (
     _recent_purchases,
     _skill_rows,
 )
-
-def _match_player(instance: GameInstance, value: object) -> str:
-    query = str(value or "").strip().casefold()
-    if not query:
-        return ""
-    for uid, player in instance.players.items():
-        if query in {uid.casefold(), str(player.get("character_name") or "").strip().casefold()}:
-            return uid
-    return ""
-
-
-def _match_opponent(instance: GameInstance, value: object) -> str:
-    query = str(value or "").strip().casefold()
-    if not query:
-        return ""
-    player = _match_player(instance, query)
-    if player:
-        return player
-    for npc_id, npc in instance.npcs.items():
-        names = {
-            str(npc_id).strip().casefold(),
-            str(npc.get("name") or "").strip().casefold(),
-            str(npc.get("character_name") or "").strip().casefold(),
-        }
-        if query in names:
-            return f"npc:{npc_id}"
-    # 模型常把“考古学系主任”简称为“系主任”。仅在唯一匹配时接受双向包含，
-    # 避免同场景有多个主任/守卫时猜错目标。
-    if len(query) >= 2:
-        partial_matches: set[str] = set()
-        for npc_id, npc in instance.npcs.items():
-            names = {
-                str(npc_id).strip().casefold(),
-                str(npc.get("name") or "").strip().casefold(),
-                str(npc.get("character_name") or "").strip().casefold(),
-            }
-            if any(name and (query in name or name in query) for name in names):
-                partial_matches.add(str(npc_id))
-        if len(partial_matches) == 1:
-            return f"npc:{next(iter(partial_matches))}"
-    return ""
-
 
 def _attribute_key(rule: RuleSystem | None, value: object) -> str:
     query = str(value or "").strip().casefold()
@@ -550,11 +507,11 @@ def normalize_check_specs(
     return planned, errors
 
 
-def _safety_net_action_scope(text: object) -> str:
+def _safety_net_action_scope(text: object, language: object = "") -> str:
     """行动者本人可能作主语的那部分文本（切掉转述/引用内容）。"""
     source = str(text or "")
     cut = len(source)
-    for marker in _REPORTED_CONTENT_MARKERS:
+    for marker in intent_patterns(language, "reported_content_marker"):
         index = source.find(marker)
         if 0 <= index < cut:
             cut = index
@@ -566,7 +523,7 @@ def _safety_net_subjects(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """(行动者本人标记, 其他已知参与者名)。只认权威状态里的参与者。"""
     player = instance.players.get(uid) or {}
-    self_markers = list(_ACTOR_SELF_MARKERS)
+    self_markers = list(intent_patterns(instance.language, "actor_self_marker"))
     actor_name = str(player.get("character_name") or "").strip()
     if actor_name:
         self_markers.append(actor_name)
@@ -617,7 +574,7 @@ def _safety_net_action_confirmed(
     """
     if intent == "combat" and is_explicit_attack_action(text, instance.language):
         return True
-    scope = _safety_net_action_scope(text)
+    scope = _safety_net_action_scope(text, instance.language)
     if not scope:
         return False
     self_markers, foreign_names = _safety_net_subjects(instance, uid)
@@ -689,7 +646,10 @@ def _merge_safety_net_checks(
             skill = re.sub(r"\s+", "", str(row.get("name") or "")).casefold()
             if not skill or skill not in text:
                 continue
-            skill_cue = any(f"{prefix}{skill}" in text for prefix in _SKILL_USE_PREFIXES)
+            skill_cue = any(
+                f"{prefix}{skill}" in text
+                for prefix in intent_patterns(instance.language, "skill_use_prefix")
+            )
             if skill_cue:
                 break
         intent = str(request.get("intent") or "")
@@ -700,7 +660,7 @@ def _merge_safety_net_checks(
             )
         concealed_or_hazardous = (
             intent in {"investigate", "perception"}
-            and any(word in text for word in _CONCEALED_OR_HAZARDOUS_WORDS)
+            and intent_matches(instance.language, "concealed_or_hazardous", text)
         )
         safety_intent = intent in _SAFETY_CHECK_INTENTS and _safety_net_action_confirmed(
             instance, uid, action.get("text"), rule, intent,

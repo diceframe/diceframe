@@ -69,7 +69,7 @@ class RunStoryService:
                 result['blockers'] = run_finale.blockers(instance, self.deps.get_runtime(instance)) if not run_finale.view(instance)['job'] else []
             return result
         except ValueError as exc:
-            return {'ok': False, 'error': str(exc)}
+            return {'ok': False, 'error': str(exc), 'error_code': 'run_story_rejected'}
 
     async def mutate(self, key: str, viewer: Viewer, action: str, body: Any) -> dict:
         if not viewer.is_gm:
@@ -152,7 +152,7 @@ class RunStoryService:
             except asyncio.CancelledError:
                 raise
             except (ValueError, PermissionError) as exc:
-                return {'ok': False, 'error': str(exc)}
+                return {'ok': False, 'error': str(exc), 'error_code': 'run_story_rejected'}
             except Exception:
                 logger.exception('Run story transaction failed: %s', action)
                 return {'ok': False, 'error_code': 'SAVE_FAILED', 'error': t("webui.services.run_story.save_failed_run_retained")}
@@ -163,9 +163,9 @@ class RunStoryService:
         from src.engine.run_carry import candidate_from_archive
         delivery_id = body.get('delivery_id')
         if not isinstance(delivery_id, str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', delivery_id):
-            return {'ok': False, 'error': 'invalid carry delivery identity'}
+            return {'ok': False, 'error': 'invalid carry delivery identity', 'error_code': 'carry_delivery_invalid'}
         if self.deps.register_instance is None:
-            return {'ok': False, 'error': 'this transport cannot create a carried game'}
+            return {'ok': False, 'error': 'this transport cannot create a carried game', 'error_code': 'carry_delivery_unsupported'}
         async with instance.authoritative_write(administrative=True) as entered, instance._lock:
             if not entered or self.deps.get_instance(key) is not instance or instance.state != GameState.ENDED:
                 return {'ok': False, 'error_code': 'STALE_OR_UNSETTLED_RUN'}

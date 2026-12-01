@@ -34,3 +34,6 @@
   uploaded_avatar_missing: "上传头像不存在"
   voice_binding_invalid: "音色绑定无效"
   voice_binding_not_string: "音色绑定必须是字符串"
+  skills_must_be_list: "技能必须是一个数组"
+  skill_identity_ambiguous: "技能标识已变化或存在歧义，请重新读取人物后再试"
+  settled_skill_locked: "已标记的技能在结算前不能删除或改名"

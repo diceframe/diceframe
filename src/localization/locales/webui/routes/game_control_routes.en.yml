@@ -3,3 +3,5 @@
   browser_session_unavailable: "The browser session is unavailable"
   gm_style_invalid: "Invalid GM narration style setting"
   no_recoverable_host: "The save has no host identity that can be restored"
+  game_not_found: "Game not found"
+  gm_or_self_only: "Only the GM or the player themselves can do this"

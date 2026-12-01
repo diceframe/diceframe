@@ -412,6 +412,43 @@ def selection_error(intent: Mapping[str, Any], surface: str) -> str:
     return ""
 
 
+UNARMED_OPTIONS = frozenset({"damage", "grapple", "shove"})
+SHOVE_EFFECTS = frozenset({"push", "prone"})
+SAVE_ABILITIES = frozenset({"str", "dex"})
+
+
+def unarmed_option(intent: Mapping[str, Any]) -> str:
+    """Which of the Unarmed Strike's three options this attack takes.
+
+    Damage is the default so an intent that predates the options keeps its
+    meaning.  The vocabulary lives here with the other attack declarations;
+    combat reads it through this function rather than matching the string.
+    """
+
+    raw = str(intent.get("unarmed_option") or "damage")
+    if raw not in UNARMED_OPTIONS:
+        raise ValueError(f"unarmed_option must be one of {sorted(UNARMED_OPTIONS)}")
+    return raw
+
+
+def shove_effect(intent: Mapping[str, Any]) -> str:
+    """Push or prone -- the striker's choice, defaulting to the push."""
+
+    raw = str(intent.get("shove_effect") or "push")
+    if raw not in SHOVE_EFFECTS:
+        raise ValueError(f"shove_effect must be one of {sorted(SHOVE_EFFECTS)}")
+    return raw
+
+
+def shove_save_ability(intent: Mapping[str, Any]) -> str:
+    """The ability the target saves with, or "" to let the target pick."""
+
+    raw = str(intent.get("save_ability") or "")
+    if raw and raw not in SAVE_ABILITIES:
+        raise ValueError(f"save_ability must be one of {sorted(SAVE_ABILITIES)}")
+    return raw
+
+
 def declaration_value(intent: Mapping[str, Any], declaration: AttackDeclaration) -> Any:
     """Read an opt-in, preserving old flag types for existing diagnostics."""
     if SELECTION_KEY not in intent:

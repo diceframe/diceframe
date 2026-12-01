@@ -150,8 +150,13 @@ def compile_project(files: Mapping[str, str], *, locale: str = 'zh-CN') -> Compi
         if declared is not None:
             compiled['plugin.json'] = declared
 
+    # The compiler owns only the directories it derived from manuscript
+    # sources. Any other adventures/** entry is an author resource (an older
+    # hand-authored pack, extra locales, custom entities) and must survive a
+    # mixed project; stale artifacts under an owned directory are replaced.
+    owned = set(directories.values())
     merged = {path: value for path, value in files.items()
-              if not path.startswith(ADVENTURE_ROOT)}
+              if not _under_compiled_adventure(path, owned)}
     merged.update(compiled)
     return CompileResult(ok=True, files=merged, compiled=compiled,
                          warnings=warnings, directories=directories, references=references)
@@ -175,6 +180,26 @@ def _plugin_metadata(files: Mapping[str, str]) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+#: 编译器自己写出的文件名，按目录归属；同目录下的其它文件属于作者。
+_GENERATED_IN_DIRECTORY = frozenset({'manifest.json', 'adventure.json'})
+_LOCALE_GRAPH = re.compile(r'^locales/[^/]+/adventure\.json$')
+
+
+def _under_compiled_adventure(path: str, owned: set[str]) -> bool:
+    """True when this exact path is one the compiler (re)generates.
+
+    Precise, not directory-wide: a mixed project may keep its own
+    ``content/**`` and locale files inside a directory the compiler also owns;
+    only the generated graph/manifest/locale-graph files are replaced.
+    """
+    if not path.startswith(ADVENTURE_ROOT):
+        return False
+    directory, _, tail = path[len(ADVENTURE_ROOT):].partition('/')
+    if directory not in owned:
+        return False
+    return tail in _GENERATED_IN_DIRECTORY or bool(_LOCALE_GRAPH.match(tail))
+
+
 def _declare_packages(raw: str, directories: list[str]) -> str | None:
     """Declare compiled adventure directories in the package manifest.
 
@@ -188,8 +213,74 @@ def _declare_packages(raw: str, directories: list[str]) -> str | None:
         return None
     if not isinstance(manifest, dict):
         return None
-    manifest['adventure_packages'] = [f'{ADVENTURE_ROOT}{directory}' for directory in directories]
+    declared = manifest.get('adventure_packages')
+    kept = ([str(item).strip().rstrip('/') for item in declared
+             if isinstance(item, str) and str(item).strip()]
+            if isinstance(declared, list) else [])
+    # Declarations are additive: the compiler appends its directories and never
+    # drops a package the author already declared.
+    manifest['adventure_packages'] = list(dict.fromkeys(
+        [*kept, *(f'{ADVENTURE_ROOT}{directory}' for directory in directories)]
+    ))
     return _dump(manifest)
+
+
+def adventure_structure(result: CompileResult) -> list[dict]:
+    """Chapter/scene/transition summary of each compiled adventure package.
+
+    Derived from the compiled ``adventure.json`` artifacts themselves, so the
+    structure a UI renders can never drift from what installs.
+    """
+    structure: list[dict] = []
+    for source_path, directory in sorted(result.directories.items()):
+        raw = result.compiled.get(f'{ADVENTURE_ROOT}{directory}/adventure.json')
+        if not isinstance(raw, str):
+            continue
+        try:
+            graph = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(graph, dict):
+            continue
+        chapters: list[dict] = []
+        by_id: dict[str, dict] = {}
+        for chapter in graph.get('chapters') or []:
+            if not isinstance(chapter, dict):
+                continue
+            entry = {'id': str(chapter.get('id') or ''), 'name': str(chapter.get('name') or ''), 'scenes': []}
+            chapters.append(entry)
+            by_id.setdefault(entry['id'], entry)
+        for node in graph.get('nodes') or []:
+            if not isinstance(node, dict):
+                continue
+            scene = {
+                'id': str(node.get('id') or ''),
+                'name': str(node.get('name') or ''),
+                'type': str(node.get('type') or 'scene'),
+                'optional': bool(node.get('optional')),
+                'transitions': [
+                    {'to': str(transition.get('to'))} | {
+                        key: str(transition[key])
+                        for key in ('choice_id', 'choice_label') if transition.get(key)}
+                    for transition in node.get('transitions') or []
+                    if isinstance(transition, dict) and transition.get('to')
+                ],
+            }
+            chapter = by_id.get(str(node.get('chapter_id') or ''))
+            if chapter is None:
+                # Keep unparented nodes visible instead of silently dropping them.
+                chapter = {'id': '', 'name': '', 'scenes': []}
+                chapters.append(chapter)
+                by_id[''] = chapter
+            chapter['scenes'].append(scene)
+        structure.append({
+            'path': source_path,
+            'directory': directory,
+            'title': str(graph.get('name') or ''),
+            'start_node_ids': [item for item in graph.get('start_node_ids') or [] if isinstance(item, str)],
+            'chapters': chapters,
+        })
+    return structure
 
 
 def _retarget(files: Mapping[str, dict], directory: str, source_ref: str,

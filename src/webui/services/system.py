@@ -101,6 +101,7 @@ async def check_updates(
         return {
             "ok": False,
             "error": t("webui.services.system.update_repo_invalid"),
+            "error_code": "update_repo_invalid",
             "current_version": __version__,
             "repository": repo,
             "update_available": False,
@@ -136,6 +137,7 @@ async def check_updates(
         return {
             "ok": False,
             "error": str(exc),
+            "error_code": "update_check_failed",
             "current_version": __version__,
             "repository": repo,
             "update_available": False,

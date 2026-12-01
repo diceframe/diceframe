@@ -264,7 +264,7 @@ def create_world(
     if not isinstance(language, str):
         return error_payload("webui.services.worlds.language_not_text")
     if error := _narrative_error(world_setting, starter_scene):
-        return {"ok": False, "error": error}
+        return {"ok": False, "error": error, "error_code": "worlds_narrative_invalid"}
     world_id = _new_user_world_id(dependencies, name)
     return create_imported_world(
         dependencies, world_id, name, description, language,
@@ -301,7 +301,7 @@ def update_world(
     if not isinstance(language, str):
         return error_payload("webui.services.worlds.language_not_text")
     if error := _narrative_error(world_setting, starter_scene):
-        return {"ok": False, "error": error}
+        return {"ok": False, "error": error, "error_code": "worlds_narrative_invalid"}
     worlds_dir = dependencies.worlds_dir
     if not worlds_dir:
         return error_payload("webui.services.worlds.template_dir_unconfigured")
@@ -774,7 +774,11 @@ def save_entry(
     # 不让 KeyError 漏成 500（UI 导入的 body 可能完全不带 id 键）。
     prepared, error = _prepare_entry(dependencies, entry, existing_ids=None)
     if error or prepared is None:
-        return {"ok": False, "error": error or t("webui.services.worlds.entry_invalid")}
+        return {
+            "ok": False,
+            "error": error or t("webui.services.worlds.entry_invalid"),
+            "error_code": "worlds_entry_invalid",
+        }
     dependencies.lorebook.add_entry(prepared)
     rebuild_lorebook_index(dependencies, prepared["world_id"])
     _sync_user_template_lorebook(dependencies, prepared["world_id"])
@@ -812,12 +816,17 @@ def import_entries(
     failures: list[dict[str, Any]] = []
     for index, raw in enumerate(entries):
         if not isinstance(raw, dict):
-            failures.append({"index": index, "error": t("webui.services.worlds.entry_not_object")})
+            failures.append({
+                "index": index,
+                "error": t("webui.services.worlds.entry_not_object"),
+                "error_code": "worlds_entry_not_object",
+            })
             continue
         if len(str(raw.get("content", ""))) > MAX_LOREBOOK_CHARS:
             failures.append({
                 "index": index,
                 "error": t("webui.services.worlds.entry_too_long", max_lorebook_chars=MAX_LOREBOOK_CHARS),
+                "error_code": "worlds_entry_too_long",
             })
             continue
         # world_id 来自路径参数：批量端点替客户端统一盖章，避免逐条重复。
@@ -830,7 +839,11 @@ def import_entries(
             dependencies, candidate, existing_ids=existing_ids,
         )
         if error or prepared is None:
-            failures.append({"index": index, "error": error or t("webui.services.worlds.entry_invalid")})
+            failures.append({
+                "index": index,
+                "error": error or t("webui.services.worlds.entry_invalid"),
+                "error_code": "worlds_entry_invalid",
+            })
             continue
         dependencies.lorebook.add_entry(prepared)
         # 冲突集 = 库内既有 id + 本批已导入 id，防止同批后续条目复用。
@@ -943,7 +956,7 @@ async def generate_lorebook_entries(dependencies: WorldDependencies, world_id: s
     target_book_id = str(book_id or dependencies.lorebook.primary_world_book_id(world_id))
     target_book = dependencies.lorebook.get_lorebook(target_book_id)
     if target_book is None:
-        return {"ok": False, "error": "lorebook target does not exist"}
+        return {"ok": False, "error": "lorebook target does not exist", "error_code": "lorebook_target_missing"}
     bindings = [
         binding for binding in dependencies.lorebook.list_bindings()
         if str(binding.get("book_id") or "") == target_book_id
@@ -976,7 +989,7 @@ async def generate_lorebook_entries(dependencies: WorldDependencies, world_id: s
                 allowed = True
                 break
         if not allowed:
-            return {"ok": False, "error": "lorebook target is outside the current world/game scope"}
+            return {"ok": False, "error": "lorebook target is outside the current world/game scope", "error_code": "lorebook_target_out_of_scope"}
 
     existing_entries = dependencies.lorebook.list_book_entries(target_book_id)
     raw_entries = await creator.generate_lorebook_entries(

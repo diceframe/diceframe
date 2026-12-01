@@ -382,6 +382,8 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "healing": "heal", "add_spell_ability": "heal",
         "temp_hp": "temp_hp",
         "condition": "condition", "condition_duration": "condition",
+        # 成功豁免分支由施放层在成功之后单独渲染成同一个 condition 载荷。
+        "condition_on_success": "condition",
         "ends_on": "condition",
         "removes_conditions": "remove_condition",
         "push": "push",

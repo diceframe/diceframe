@@ -61,6 +61,7 @@ PUZZLE:puzzle_id:status        (puzzle status change)
 QUICK_ACTIONS:option1|option2|option3|option4
 CONFIRMED:completed item       (mark a resolved topic so it is not repeated)
 MEMORY:long-term memory        (required; write at least one key fact, secret, relationship, or setting detail every round)
+ADVENTURE_COMPLETE:{"format_version":1,"node_id":"n12","reason":"one sentence on what was achieved","evidence_rounds":[7]}  (adventure node completion proposal. Output it only when the context contains a "Current Scene and Objectives" block and the goal of one of its active [node_id] nodes was clearly reached in this round's narration — it is the only way an adventure advances, so never omit it then; never output it while the goal is still open or when that block is absent. Fill the node id and the round number as that block instructs; the server validates the proposal, and narration or any other tag does not replace this line)
 
 Keep tag names uppercase and exactly as listed. Keep player IDs exact. Tags must be plain text after `---`; never bold, quote, rename, or place a tag on the same line as narration. Do not translate tag names, JSON keys, dice notation, or the `---` separator.
 

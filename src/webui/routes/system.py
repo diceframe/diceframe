@@ -32,7 +32,7 @@ async def api_export_runtime_logs(request: web.Request) -> web.Response:
     try:
         payload, _file_count = _get_api(request).export_runtime_logs()
     except FileNotFoundError as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=404)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "system_resource_not_found"}, status=404)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     filename = f"DiceFrame-runtime-logs-{timestamp}.zip"
     return web.Response(

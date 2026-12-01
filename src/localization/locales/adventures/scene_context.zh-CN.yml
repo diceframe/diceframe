@@ -1,0 +1,3 @@
+# src/adventures/scene_context.py 发给 GM 模型的文案。
+"zh-CN":
+  scene_reminder: "【冒险节点提醒】当前开放节点：%{nodes}，本回合号为 %{round}。对照【当前场景与目标】里的完成条件：若本轮叙事中某个开放节点的目标已经明确达成，必须在 `---` 后输出它的完成行，例如 %{sample}；未达成则不要输出。"

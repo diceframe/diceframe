@@ -19,7 +19,7 @@ from src.commands.madness_tracker import MadnessTracker
 from src.commands.player_state_applier import PlayerStateApplier
 from src.commands.tag_parser import parse_tag_state
 from src.commands.tag_summary import summarize_tags
-from src.engine.constants import WEAPON_DAMAGE
+from src.engine.constants import weapon_damage
 from src.engine.economy import filter_unconfirmed_purchase_grants, queue_purchase_offer
 from src.engine.game_instance import GameInstance, GameState
 from src.engine.modules import economy_state
@@ -140,7 +140,7 @@ def test_weapon_switch_returns_old_main_hand_to_inventory():
     })
     main_hand = _equip_slot(cs, "main_hand")
     assert main_hand is not None and main_hand["name"] == "长弓"
-    assert main_hand["damage"] == WEAPON_DAMAGE["长弓"]  # 服务端武器表是权威
+    assert main_hand["damage"] == weapon_damage("longbow")  # 服务端武器表是权威
     old = _inv(cs, "铁剑")
     assert old is not None and old["qty"] == 1 and old.get("damage") == 6
 
@@ -152,7 +152,7 @@ def test_same_round_gain_then_equip_longsword():
     })
     main_hand = _equip_slot(cs, "main_hand")
     assert main_hand is not None and main_hand["name"] == "长剑"
-    assert main_hand["damage"] == WEAPON_DAMAGE["长剑"]
+    assert main_hand["damage"] == weapon_damage("longsword")
     assert _inv(cs, "长剑") is None
 
 

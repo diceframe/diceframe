@@ -33,6 +33,7 @@ from .primitives import (
     CombatIntentError,
     actor_kind as _actor_kind,
     enemy_actor as _enemy_actor,
+    stamp_expiry_tier,
 )
 from .check_modes import (
     HUNTERS_MARK_REF,
@@ -555,7 +556,7 @@ class CombatSpellResolutionMixin:
         anchor_id = target_ids[0] if target_ids else actor_id
         origin = self._position(combat, anchor_id)
         zone_id = f"{spell_ref}:{actor_id}:{intent.get('intent_id', '')}"
-        return {
+        payload = {
             "type": "dnd2024.zone.created",
             "zone_id": zone_id,
             "kind": "sphere",
@@ -571,10 +572,20 @@ class CombatSpellResolutionMixin:
                 effect, spell, slot_level, plan,
             ).rounds or 10,
         }
+        if spatial.is_grid(combat):
+            # 二维棋盘上的原点取锚点所在的格；任意点放置要 targeting，留给后续片
+            # （任务书 §6）。拿不到格就不写字段：区域在 grid 下会明确报错，
+            # 而不是退回用一条棋盘上不存在的坐标。
+            point = spatial.zone_origin_point(combat, anchor_id)
+            if point is not None:
+                payload["projection"] = "grid_2d"
+                payload["origin_point"] = point
+        return payload
 
     def _spell_source(
         self, effect: dict[str, Any], spell: dict[str, Any], spell_ref: str,
         actor: dict[str, Any], slot_level: int, plan: Any, intent: dict[str, Any],
+        *, duration_text: str | None = None,
     ) -> EffectSource:
         """这次施放的来源快照：以谁的名义、多久、凭什么抵抗。
 
@@ -589,9 +600,10 @@ class CombatSpellResolutionMixin:
             # 无槽施放（戏法/免槽）记的是法术自身环阶，不是 0：解除魔法拿它
             # 判定"来源法术几环"，写 0 会让戏法变成自动被解除。
             level=int(slot_level) if int(slot_level) > 0 else int(spell["level"]),
-            duration_text=self._duration_for(
-                effect, spell, slot_level, plan,
-            ).as_condition_text(),
+            duration_text=(
+                duration_text if duration_text is not None
+                else self._duration_for(effect, spell, slot_level, plan).as_condition_text()
+            ),
             # 每回合重复豁免：DC 是施放当刻的快照，之后施法者属性变化不影响。
             # 快照取的是**这个法术**的 DC：Innate Sorcery 的 +1 只对术士法术生
             # 效，若这里读基础 DC，首次豁免与后续豁免会差 1。
@@ -1331,16 +1343,39 @@ class CombatSpellResolutionMixin:
                 # 标记类法术也走这条分支：它们不造成伤害、不施加条件，只把
                 # "谁是我的目标"写进施法者的专注实例（已在上方落地）。
                 succeeded = True
-            condition = str(effect.get("condition") or "")
+            # S0-SP2：`condition` 可以是字符串，也可以是 {choices, picked} 对象
+            # ——二选一的法术（Blindness/Deafness）只能这样表达。
+            declared = effect.get("condition")
+            if isinstance(declared, dict):
+                candidates = [str(c) for c in declared.get("choices") or []]
+                index = int(declared.get("picked", 0) or 0)
+                condition = candidates[index] if 0 <= index < len(candidates) else ""
+            else:
+                condition = str(declared or "")
+            # S0-SP3：成功豁免后仍有后果的法术（`ray_of_enfeeblement` 的"下次
+            # 攻击劣势"）。成功分支的条件与失败分支不是同一个，时长也不同。
+            success_condition = effect.get("condition_on_success")
+            success_applies = (
+                mode == "saving_throw" and succeeded and isinstance(success_condition, dict)
+            )
+            applied_success = success_condition if isinstance(success_condition, dict) else {}
+            if success_applies:
+                condition = str(applied_success.get("condition") or "")
+            success_duration = str(applied_success.get("duration") or "") if success_applies else ""
+            applied_duration = success_duration or self._duration_for(
+                effect, spell, slot_level, metamagic_plan,
+            ).as_condition_text()
             condition_applies = (
                 (mode in {"spell_attack", "automatic_damage"} and succeeded)
                 or (mode == "saving_throw" and not succeeded)
+                or success_applies
                 or mode in {"buff", "debuff"}
             )
             # 这次施放的来源快照。同一目标只算一次：条件与推挤共用它，
             # 逐 item 重算会把"施放当刻的 DC 快照"变成"看起来像快照的现算值"。
             spell_source = self._spell_source(
                 effect, spell, spell_ref, actor, slot_level, metamagic_plan, intent,
+                duration_text=applied_duration,
             )
             # 条件免疫：命中则根本不产生 condition.applied，并把拦截来源写回
             # 本次豁免事件（没有 check event 时改用一条 message 留痕）。
@@ -1384,14 +1419,32 @@ class CombatSpellResolutionMixin:
             elif condition and condition_applies:
                 # 条件与移除由同一个渲染器落地：法术这一侧只回答"这次施放以谁的
                 # 名义、多久、凭什么抵抗"，事件怎么拼不归它管。
-                for item in effect_items:
-                    if "condition" not in item and "remove_condition" not in item:
-                        continue
+                rendered_from = len(events)
+                if success_applies:
+                    # 成功豁免分支：条件与失败分支不同，由这里单独落地。
+                    item: dict[str, Any] = {"condition": {"code": condition}}
+                    if success_duration:
+                        item["lifetime"] = {"duration": success_duration}
+                    # 成功分支有自己的寿命（如"到施法者下回合结束"），不继承失败
+                    # 分支的专注与重复豁免；这是它的独立生命周期（review R09/F12）。
                     events.extend(render_effect(
                         item, target_id=target_id, source_actor_id=actor_id,
                         source=spell_source,
                         present_conditions=target.get("conditions") or (),
                     ))
+                else:
+                    for item in effect_items:
+                        if "condition" not in item and "remove_condition" not in item:
+                            continue
+                        events.extend(render_effect(
+                            item, target_id=target_id, source_actor_id=actor_id,
+                            source=spell_source,
+                            present_conditions=target.get("conditions") or (),
+                        ))
+                # 到期记账：按施放当刻的时长码给条件盖时钟（SP4 的 turns_remaining）。
+                for rendered in events[rendered_from:]:
+                    if isinstance(rendered, dict) and rendered.get("type") == "condition.applied":
+                        stamp_expiry_tier(rendered, applied_duration)
                 # 失能打断专注：目标自己正在专注时，施加失能族要终止其专注，
                 # 由 reducer 级联移除该目标名下的专注 condition。
                 if (self.catalog.conditions.get(condition) or {}).get(

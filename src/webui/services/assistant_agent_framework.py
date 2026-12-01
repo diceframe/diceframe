@@ -252,24 +252,22 @@ def _bound_history(history: list) -> list:
 
     # 3) 中间历史从新到旧回收，直到把剩余预算用完。
     middle: list = []
+    middle_cost = 0
     budget = max(0, HISTORY_TOTAL_CHARS - first_cost - recent_cost)
     for index in range(recent_start - 1, 0, -1):
         message = bound_at(index, HISTORY_OLDER_CHARS)
         cost = len(json.dumps(message, ensure_ascii=False))
-        if running_cost(cost, middle) > budget:
+        if middle_cost + cost > budget:
             # If an older source page no longer fits, keep its ref/offsets when
             # possible instead of leaving a clipped string labelled as exact.
             message = preserve_source_observations(message, seen_ranges, omit_source=True)
             cost = len(json.dumps(message, ensure_ascii=False))
-            if running_cost(cost, middle) > budget:
+            if middle_cost + cost > budget:
                 break
         middle.append(message)
+        middle_cost += cost
     middle.reverse()
     return [first, *middle, *recent]
-
-
-def running_cost(cost: int, middle: list) -> int:
-    return sum(len(json.dumps(message, ensure_ascii=False)) for message in middle) + cost
 
 
 class DiceFrameModel(Model):
@@ -395,6 +393,7 @@ class DiceFrameModel(Model):
             # Let upstream own retry limits. The next request also receives
             # the actual format correction instead of only an unknown name.
             parts.append(ToolCallPart("invalid_provider_response", {
+            "error_code": "invalid_provider_response",
                 "error": self.response_correction}))
         else:
             self.response_correction = ""

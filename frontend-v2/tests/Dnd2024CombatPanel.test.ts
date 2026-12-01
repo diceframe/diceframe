@@ -1312,19 +1312,25 @@ describe('D&D 2024 combat panel', () => {
     wrapper.unmount()
   })
 
-  // 服务端在「已变形」时给出 form.revert，在「还有 Wild Shape 次数」时给出
-  // form.assume；两个条件同时成立时两条入口都在。
+  // 服务端在「已变形」时给出 requires_active_form 的 capability，在「还有
+  // Wild Shape 次数」时给出带 form 载荷的那条；两个条件同时成立时两条都在。
   function wildShapeResponse(entries: 'both' | 'revert' | 'assume' = 'both') {
     const result = response('active') as any
     if (entries !== 'assume') {
       result.available_actions.push({
-        type: 'form.revert', label: 'Revert form', actor_id: 'player:gm', expected_version: 1,
+        type: 'class_capability', capability_id: 'wild_shape_revert', label: 'Revert form',
+        actor_id: 'player:gm', expected_version: 1, costs: [], requires_active_form: true,
       })
     }
     if (entries !== 'revert') {
       result.available_actions.push({
-        type: 'form.assume', label: 'Wild Shape', actor_id: 'player:gm', expected_version: 1,
-        forms: [{ ref: 'wolf', name: 'Wolf', cr: '1/4' }, { ref: 'rat', name: 'Rat', cr: '1/8' }],
+        type: 'class_capability', capability_id: 'wild_shape_assume', label: 'Wild Shape',
+        actor_id: 'player:gm', expected_version: 1, costs: [],
+        payload: {
+          kind: 'form',
+          field: 'form_ref',
+          options: [{ ref: 'wolf', name: 'Wolf', cr: '1/4' }, { ref: 'rat', name: 'Rat', cr: '1/8' }],
+        },
       })
     }
     return result
@@ -1350,7 +1356,9 @@ describe('D&D 2024 combat panel', () => {
     await stageFromDock(wrapper)
     await wrapper.get('.confirm-card .combat-primary').trigger('click')
     await flushPromises()
-    expect(mocks.submit.mock.calls[0][1]).toMatchObject({ type: 'form.assume', form_ref: 'wolf' })
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'class_capability', capability_id: 'wild_shape_assume', form_ref: 'wolf',
+    })
   })
 
   it('stages form.revert once the player picks Revert Form', async () => {
@@ -1365,7 +1373,7 @@ describe('D&D 2024 combat panel', () => {
     await wrapper.get('.confirm-card .combat-primary').trigger('click')
     await flushPromises()
     expect(mocks.submit.mock.calls[0][1]).toMatchObject({
-      type: 'form.revert', actor_id: 'player:gm',
+      type: 'class_capability', capability_id: 'wild_shape_revert', actor_id: 'player:gm',
     })
     expect(mocks.submit.mock.calls[0][1]).not.toHaveProperty('form_ref')
   })
@@ -1379,7 +1387,9 @@ describe('D&D 2024 combat panel', () => {
     await stageFromDock(wrapper)
     await wrapper.get('.confirm-card .combat-primary').trigger('click')
     await flushPromises()
-    expect(mocks.submit.mock.calls[0][1]).toMatchObject({ type: 'form.revert' })
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'class_capability', capability_id: 'wild_shape_revert',
+    })
   })
 
   it('keeps a bonus-action spell and slot picked across the periodic refresh', async () => {
@@ -1873,6 +1883,9 @@ interface CapabilityFixture {
   label: string
   costs: Array<Record<string, unknown>>
   requiresTarget?: boolean
+  payload?: { kind: 'form' | 'slot_level' | 'uses'; field: string; options: unknown[] }
+  targetKind?: string
+  originLimitFt?: number
 }
 
 function capabilityCosts(includeFocus: boolean): Array<Record<string, unknown>> {
@@ -1916,6 +1929,9 @@ function monkResponse(options: {
       costs: capability.costs,
       requires_target: capability.requiresTarget !== false,
       ...(capability.requiresTarget === false ? {} : { targets: [MONK_TARGET] }),
+      ...(capability.payload ? { payload: capability.payload } : {}),
+      ...(capability.targetKind ? { target_kind: capability.targetKind } : {}),
+      ...(capability.originLimitFt ? { origin_limit_ft: capability.originLimitFt } : {}),
     })),
   ]
   return result
@@ -2028,6 +2044,77 @@ describe('D&D 2024 combat panel class capabilities', () => {
     const payload = mocks.submit.mock.calls[0][1]
     expect(payload).toMatchObject({ type: 'class_capability', capability_id: 'step_of_the_wind' })
     expect(payload).not.toHaveProperty('target_id')
+    wrapper.unmount()
+  })
+
+  it('submits the payload value the server offered instead of inventing one', async () => {
+    const wrapper = await mountMonk(monkResponse({
+      focus: 2,
+      capabilities: [{
+        id: 'nature_magician', label: 'Nature Magician',
+        costs: capabilityCosts(false), requiresTarget: false,
+        payload: { kind: 'uses', field: 'uses', options: [1, 2, 3] },
+      }],
+    }))
+
+    await (await capabilityButtons(wrapper))[0]!.trigger('click')
+    const select = wrapper.get('[data-testid=capability-payload-uses]')
+    expect((select.element as HTMLSelectElement).value).toBe('1')
+    await select.setValue('3')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'class_capability', capability_id: 'nature_magician', uses: 3,
+    })
+    wrapper.unmount()
+  })
+
+  it('submits the chosen slot level for a slot_level payload', async () => {
+    const wrapper = await mountMonk(monkResponse({
+      focus: 2,
+      capabilities: [{
+        id: 'wild_resurgence_to_use', label: 'Wild Resurgence',
+        costs: capabilityCosts(false), requiresTarget: false,
+        payload: { kind: 'slot_level', field: 'slot_level', options: [1, 2] },
+      }],
+    }))
+
+    await (await capabilityButtons(wrapper))[0]!.trigger('click')
+    await wrapper.get('[data-testid=capability-payload-slot]').setValue('2')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'class_capability', capability_id: 'wild_resurgence_to_use', slot_level: 2,
+    })
+    wrapper.unmount()
+  })
+
+  it('sends an origin for a position-targeted capability, clamped to its range', async () => {
+    const wrapper = await mountMonk(monkResponse({
+      focus: 2,
+      capabilities: [{
+        id: 'natures_sanctuary', label: "Nature's Sanctuary",
+        costs: capabilityCosts(false), requiresTarget: false,
+        targetKind: 'position', originLimitFt: 120,
+      }],
+    }))
+
+    await (await capabilityButtons(wrapper))[0]!.trigger('click')
+    const input = wrapper.get('[data-testid=capability-origin]')
+    expect((input.element as HTMLInputElement).value).toBe('0')
+    await input.setValue('40')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'class_capability', capability_id: 'natures_sanctuary', origin: 40,
+    })
+    expect(mocks.submit.mock.calls[0][1]).not.toHaveProperty('target_id')
     wrapper.unmount()
   })
 

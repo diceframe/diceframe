@@ -62,6 +62,7 @@ PUZZLE:puzzle_id:Status        (Rätsel-Statusänderung)
 QUICK_ACTIONS:Option1|Option2|Option3|Option4
 CONFIRMED:erledigter Punkt     (markiert ein geklärtes Thema, damit es nicht wiederholt wird)
 MEMORY:Langzeitgedächtnis      (erforderlich; jede Runde mindestens eine wichtige Tatsache, ein Geheimnis, eine Beziehung oder ein Setting-Detail festhalten)
+ADVENTURE_COMPLETE:{"format_version":1,"node_id":"n12","reason":"ein Satz zum Erreichten","evidence_rounds":[7]}  (Vorschlag zum Abschluss eines Abenteuerknotens. Nur ausgeben, wenn der Kontext einen Block "Current Scene and Objectives" enthält und das Ziel eines dort aktiven [node_id]-Knotens in der Narration dieser Runde klar erreicht wurde — das ist der einzige Weg, wie ein Abenteuer weitergeht, also dann niemals weglassen; nie ausgeben, solange das Ziel offen ist oder der Block fehlt. Knoten-ID und Rundennummer wie im Block beschrieben eintragen; der Server prüft den Vorschlag, Narration oder andere Tags ersetzen diese Zeile nicht)
 
 Tag-Namen groß und exakt wie aufgeführt beibehalten. Spieler-IDs exakt beibehalten. Tags müssen nach `---` reiner Text sein; niemals fett, in Anführungszeichen, umbenannt oder mit Erzähltext in derselben Zeile. Tag-Namen, JSON-Schlüssel, Würfelnotation oder den `---`-Trenner nicht übersetzen.
 

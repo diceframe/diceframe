@@ -1443,6 +1443,8 @@ export interface RulesetCombatWeapon extends JsonObject {
   attack_id?: string
   damage: string
   damage_two_handed?: string
+  // 徒手打击的档案带这个标记：它决定攻击面板是否给出 Grapple / Shove 两个选项。
+  unarmed?: boolean
   damage_type?: string
   range?: number
   thrown_range?: number
@@ -1508,8 +1510,28 @@ export interface RulesetCombatAction extends JsonObject {
   feature_id?: string
   costs?: RulesetCapabilityCost[]
   requires_target?: boolean
+  /**
+   * The extra value a capability needs beyond its target, with the closed set
+   * of values the server will accept. The client picks from `options` and
+   * never invents one: the same declaration is enforced on submit.
+   */
+  payload?: RulesetCapabilityPayload
+  /** Position-targeted capabilities: how far the origin may be, and (moving an existing zone) how far it may travel. */
+  target_kind?: string
+  origin_limit_ft?: number
+  origin_move_limit_ft?: number
+  /** True when the capability is only legal while a shape is active. */
+  requires_active_form?: boolean
   /** Declared only for actions whose roll can still spend a Lucky point. */
   lucky_advantage_available?: boolean
+}
+
+/** One payload kind, the intent field that carries it, and its legal values. */
+export interface RulesetCapabilityPayload extends JsonObject {
+  kind: 'form' | 'slot_level' | 'uses'
+  /** Intent key for the chosen value (e.g. `form_ref`); the server owns it. */
+  field: string
+  options: Array<{ ref: string; name: string; cr: string }> | number[]
 }
 
 /**

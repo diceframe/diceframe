@@ -13,8 +13,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..combat.primitives import duration_turns
+
 _MAX_MINUTES = 24 * 60
 _MAX_ROUNDS = 24 * 600
+_ROUNDS_PER_MINUTE = 10
+_ROUNDS_PER_HOUR = 600
 
 
 @dataclass(frozen=True)
@@ -114,7 +118,6 @@ def base(effect: Mapping[str, Any], spell: Mapping[str, Any] | None = None) -> D
         return Duration(0, 0, 0, raw=text)
     return resolved
 
-
 def effective(
     effect: Mapping[str, Any],
     spell: Mapping[str, Any] | None = None,
@@ -158,21 +161,28 @@ def _ceiling(spell: Mapping[str, Any] | None) -> Duration:
 
 
 def _from_code(code: str) -> Duration:
+    """A duration code, in the three units -- via the one table that owns it.
+
+    Length codes (``1_minute``, ``one_hour``, ``10_round``) are read by
+    :func:`primitives.duration_turns`; this function only turns the turn count
+    back into the units a caller displays.  Anything ``duration_turns`` refuses
+    is a *termination rule* (``concentration``, ``caster_next_turn_end``) and is
+    carried through as ``raw`` -- converting those to 24 hours would make the
+    condition never end.
+    """
+
     text = code.strip().lower().replace(" ", "_")
     if not text:
         return Duration(0, 0, 0)
-    digits = "".join(ch for ch in text if ch.isdigit())
-    count = int(digits) if digits else 1
-    if "hour" in text:
-        return Duration(0, count * 60, count)
-    if "minute" in text:
-        return Duration(0, count, 0)
-    if "round" in text:
-        # 只有整十轮才有等值的分钟写法：三轮就是三轮（写成 1_minute 会让条件
-        # 多撑两个回合），二十五轮也不能被截成两分钟。
-        return Duration(count, count // 10 if count % 10 == 0 else 0, 0)
     if text in {"instantaneous", "instant"}:
         return Duration(0, 0, 0)
-    # 其余都是"由某个事件结束"的代码（target_turn_start、caster_next_turn_end、
-    # concentration……）。原样带回：把它们换算成 24 小时会让条件永不消失。
-    return Duration(0, 0, 0, raw=code)
+    turns = duration_turns(text)
+    if turns is None:
+        return Duration(0, 0, 0, raw=code)
+    # 只有整十轮才有等值的分钟写法：三轮就是三轮（写成 1_minute 会让条件
+    # 多撑两个回合），二十五轮也不能被截成两分钟。
+    minutes = turns // _ROUNDS_PER_MINUTE if turns % _ROUNDS_PER_MINUTE == 0 else 0
+    hours = turns // _ROUNDS_PER_HOUR if turns % _ROUNDS_PER_HOUR == 0 else 0
+    if hours:
+        return Duration(0, hours * 60, hours)
+    return Duration(turns, minutes, 0)

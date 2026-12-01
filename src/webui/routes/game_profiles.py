@@ -21,7 +21,7 @@ async def create(request):
         body = await request.json()
         return web.json_response(await _get_api(request).create_profile_game(body))
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_game_profile"}, status=400)
 
 
 async def view(request):
@@ -31,7 +31,7 @@ async def view(request):
     viewer = viewer_for(request, instance)
     if not viewer.is_member:
         return web.json_response(
-            {"ok": False, "error": "GAME_MEMBER_REQUIRED"}, status=403
+            {"ok": False, "error": "GAME_MEMBER_REQUIRED", "error_code": "game_member_required"}, status=403
         )
     try:
         return web.json_response(
@@ -40,7 +40,7 @@ async def view(request):
             )
         )
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_game_profile"}, status=400)
 
 
 async def action(request):
@@ -50,7 +50,7 @@ async def action(request):
     viewer = viewer_for(request, instance)
     if not viewer.is_member:
         return web.json_response(
-            {"ok": False, "error": "GAME_MEMBER_REQUIRED"}, status=403
+            {"ok": False, "error": "GAME_MEMBER_REQUIRED", "error_code": "game_member_required"}, status=403
         )
     try:
         if request.content_length and request.content_length > 16384:
@@ -61,10 +61,15 @@ async def action(request):
             )
         )
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_game_profile"}, status=400)
     except Exception:
         return web.json_response(
-            {"ok": False, "error": "profile action failed; state restored"}, status=500
+            {
+                "ok": False,
+                "error": "profile action failed; state restored",
+                "error_code": "game_profile_action_failed",
+            },
+            status=500,
         )
 
 

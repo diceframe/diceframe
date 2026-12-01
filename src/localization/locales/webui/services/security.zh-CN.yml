@@ -9,3 +9,4 @@
   regenerate_failed: "重新生成本地证书失败：%{exc}"
   tls_mode_managed_by_env: "TRPG_TLS_MODE 已由环境变量接管，请修改 .env 后重启后端"
   use_disable_action: "关闭连接安全请使用 disable 操作"
+  unsupported_tls_mode: "不支持的连接模式：%{mode}"

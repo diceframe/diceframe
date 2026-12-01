@@ -291,7 +291,7 @@ class LorebookVisibilityPlans:
         targets = [{"id": row["book_id"], "label": row["name"],
                     "status": row["status"], "changed_count": row["changed_count"],
                     "operation_ids": list(row["operation_ids"]),
-                    **({"error": row["error"]} if "error" in row else {})}
+                    **({"error": row["error"], "error_code": row.get("error_code", "lorebook_visibility_failed")} if "error" in row else {})}
                    for row in rows]
         successes = sum(row["status"] == "succeeded" for row in rows)
         failures = sum(row["status"] == "failed" for row in rows)

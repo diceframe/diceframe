@@ -25,6 +25,7 @@ from src.adventures import (
     AdventureBundleError,
     AdventureBundleLoader,
     LoadedAdventureBundle,
+    adventure_display_text,
     is_builtin_adventure_directory,
 )
 from src.adventures.progress import ending_node_id
@@ -136,6 +137,7 @@ def list_adventures(
         builtin = resolution.source_kind == "builtin" or _is_builtin_bundle(
             dependencies, bundle,
         )
+        name, summary = adventure_display_text(adventure, str(adventure["id"]))
         items.append({
             "adventure_id": bundle.manifest.adventure_id,
             "version": bundle.manifest.version,
@@ -146,8 +148,8 @@ def list_adventures(
                 "id": bundle.manifest.required_runtime_id,
                 "minimum_version": bundle.manifest.required_runtime_version,
             },
-            "name": str(adventure.get("tutorial", {}).get("name") or adventure.get("name") or adventure["id"]),
-            "summary": str(adventure.get("tutorial", {}).get("summary") or adventure.get("summary") or ""),
+            "name": name,
+            "summary": summary,
             "estimated_minutes": int(adventure.get("estimated_minutes", 0) or 0),
             "compatibility": status,
             "incompatibility_reasons": reasons,
@@ -516,7 +518,7 @@ def review_native_adventure_fork(dependencies: AdventureDependencies, payload: d
     # silently hides the user's edit when the copied adventure is selected.
     graph = files.get("adventure.json")
     if isinstance(graph, dict):
-        name = (graph.get("tutorial") or {}).get("name") or graph.get("name")
+        name = adventure_display_text(graph)[0]
         for value in files.values():
             if isinstance(value, dict) and value.get("target", {}).get("kind") == "adventure":
                 fields = value.get("fields", {})

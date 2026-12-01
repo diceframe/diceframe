@@ -11,14 +11,18 @@ import hashlib
 import json
 import re
 import secrets
+import threading
 import io
 import zipfile
+from collections import OrderedDict
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from src.creator.manuscript import compile_project, is_manuscript_path
+from src.creator.manuscript import (
+    CompileResult, adventure_structure, compile_project, is_manuscript_path, manuscript_paths,
+)
 
 
 _PROJECT_ID_RE = re.compile(r"^project-[a-zA-Z0-9_-]{8,48}$")
@@ -68,10 +72,38 @@ def _compiled_files(files: dict[str, str]) -> tuple[dict[str, str], list[str]]:
     files stay prose-only. Projects without ``manuscript/`` sources pass
     through unchanged, keeping legacy pack projects on their existing path.
     """
-    result = compile_project(files, locale=_project_locale(files))
+    result = _compile_cached(files, _project_locale(files))
     if not result.ok:
         return {}, result.errors
     return result.files, []
+
+
+# Compile is pure and deterministic, so one publish (validate -> build ->
+# submission) and repeated compile reports can reuse a result keyed by source
+# content. Bounded LRU; cached results are shared and must be treated read-only.
+_COMPILE_CACHE: "OrderedDict[tuple[str, str], CompileResult]" = OrderedDict()
+_COMPILE_CACHE_LOCK = threading.Lock()
+_COMPILE_CACHE_MAX = 32
+
+
+def _compile_cached(files: dict[str, str], locale: str) -> CompileResult:
+    # Legacy packs without manuscript sources compile trivially; keep them off
+    # the cache so their path stays unchanged and pays no digest cost.
+    if not manuscript_paths(files):
+        return compile_project(files, locale=locale)
+    key = (_digest(files), locale)
+    with _COMPILE_CACHE_LOCK:
+        hit = _COMPILE_CACHE.get(key)
+        if hit is not None:
+            _COMPILE_CACHE.move_to_end(key)
+            return hit
+    result = compile_project(files, locale=locale)
+    with _COMPILE_CACHE_LOCK:
+        _COMPILE_CACHE[key] = result
+        _COMPILE_CACHE.move_to_end(key)
+        while len(_COMPILE_CACHE) > _COMPILE_CACHE_MAX:
+            _COMPILE_CACHE.popitem(last=False)
+    return result
 
 
 def _file_hash(text: str) -> str:
@@ -552,7 +584,7 @@ class CreatorProjectStore:
         """
         project = self.read(owner_id, project_id)["project"]
         files = project.get("files") or {}
-        result = compile_project(files, locale=_project_locale(files))
+        result = _compile_cached(files, _project_locale(files))
         return {
             "ok": result.ok,
             "project_id": project["id"],
@@ -561,6 +593,7 @@ class CreatorProjectStore:
             "errors": result.errors,
             "warnings": result.warnings,
             "directories": result.directories,
+            "structure": adventure_structure(result) if result.ok else [],
             "artifacts": [{"path": path, "chars": len(payload)}
                            for path, payload in sorted(result.compiled.items())],
             "references": result.references,

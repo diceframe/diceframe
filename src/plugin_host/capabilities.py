@@ -2,20 +2,35 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from typing import cast
+from collections.abc import Awaitable, Callable, Mapping
+import logging
+from pathlib import Path
+from typing import Any, cast
 
 from src.plugin_sdk.contracts import ProviderCapabilityDescriptor
 
+from . import manifest_validation
 from .contracts import ListedBridgeExtensionDescriptor, ListedToolDescriptor
 from .descriptors import (
+    BRIDGE_EXTENSION_STAGES,
+    normalize_bridge_outputs,
     validate_bridge_extension_descriptors,
     validate_provider_capabilities,
     validate_tool_descriptors,
 )
 from .models import PluginRuntime
-from .runtime_protocol import PluginProtocolError
+from .runtime_protocol import (
+    DEFAULT_RPC_TIMEOUT,
+    PluginInvocationError,
+    PluginProtocolError,
+    validate_tool_arguments,
+)
 from src.localization.messages import t
+
+_BRIDGE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+_MAX_BRIDGE_IMAGE_BYTES = 10 * 1024 * 1024
+
+RpcProtocolErrorHandler = Callable[[PluginRuntime, str], Awaitable[None]]
 
 
 RuntimeCapabilityInitializer = Callable[[PluginRuntime, object], None]
@@ -141,3 +156,180 @@ def list_runtime_bridge_extensions(
 
 def _plugin_type(runtime: PluginRuntime) -> str:
     return str(runtime.manifest.get("plugin_type") or "").strip()
+
+
+async def call_runtime_tool(
+    runtime: PluginRuntime,
+    tool_name: str,
+    arguments: dict[str, Any],
+    *,
+    context: dict[str, Any] | None = None,
+    on_protocol_error: RpcProtocolErrorHandler,
+) -> dict[str, Any]:
+    if manifest_validation.plugin_type(runtime.manifest) != "tool":
+        raise ValueError(t("plugin_host.host.not_tool_plugin"))
+    if runtime.status != "running" or not runtime.rpc_client:
+        raise ValueError(t("plugin_host.host.tool_plugin_not_running"))
+    if not isinstance(arguments, dict):
+        raise ValueError(t("plugin_host.host.tool_arguments_not_object"))
+    if context is not None and not isinstance(context, dict):
+        raise ValueError(t("plugin_host.host.tool_context_not_object"))
+    descriptor = next((item for item in runtime.tools if item.get("name") == tool_name), None)
+    if not descriptor:
+        raise KeyError(t("plugin_host.host.tool_missing", tool_name=tool_name))
+    validate_tool_arguments(descriptor["input_schema"], arguments)
+    try:
+        result = await runtime.rpc_client.request(
+            "tool.call",
+            {"name": tool_name, "arguments": arguments, "context": context or {}},
+            timeout=DEFAULT_RPC_TIMEOUT,
+        )
+        if not isinstance(result, dict):
+            raise PluginProtocolError(t("plugin_host.host.tool_result_not_object"))
+    except PluginProtocolError as exc:
+        await on_protocol_error(runtime, str(exc))
+        raise
+    return result
+
+
+async def call_runtime_provider(
+    plugin_id: str,
+    runtime: PluginRuntime,
+    capability: str,
+    method_alias: str,
+    arguments: dict[str, Any],
+    *,
+    timeout: float = 120.0,
+    on_protocol_error: RpcProtocolErrorHandler,
+) -> dict[str, Any]:
+    """按 capability 别名调用 provider 插件；默认超时长于普通 RPC。"""
+    if manifest_validation.plugin_type(runtime.manifest) != "provider":
+        raise ValueError(t("plugin_host.host.not_provider_plugin"))
+    if runtime.status != "running" or not runtime.rpc_client:
+        raise ValueError(t("plugin_host.host.provider_not_running"))
+    descriptor = provider_capability(runtime, capability)
+    if not descriptor:
+        raise KeyError(t("plugin_host.host.capability_not_declared", plugin_id=plugin_id, capability=capability))
+    method_name = str(descriptor.get("methods", {}).get(method_alias) or "")
+    if not method_name:
+        raise KeyError(t("plugin_host.host.capability_alias_unsupported", capability=capability, method_alias=method_alias))
+    if not isinstance(arguments, dict):
+        raise ValueError(t("plugin_host.host.provider_arguments_not_object"))
+    try:
+        result = await runtime.rpc_client.request(
+            "provider.request",
+            {"capability": capability, "method": method_alias, "arguments": arguments},
+            timeout=max(float(timeout), DEFAULT_RPC_TIMEOUT),
+        )
+        if not isinstance(result, dict):
+            raise PluginProtocolError(t("plugin_host.host.provider_result_not_object"))
+    except PluginProtocolError as exc:
+        await on_protocol_error(runtime, str(exc))
+        raise
+    return result
+
+
+def resolve_bridge_asset_path(
+    data_dir: Path,
+    plugin_id: str,
+    runtime: PluginRuntime,
+    relative_path: str,
+) -> Path:
+    if manifest_validation.plugin_type(runtime.manifest) != "bot-extension" or runtime.status != "running":
+        raise KeyError(t("plugin_host.host.bridge_extension_not_running"))
+    root = (data_dir / plugin_id / "runtime").resolve()
+    target = (root / str(relative_path or "")).resolve()
+    manifest_validation.ensure_inside(root, target)
+    if not target.is_file() or target.suffix.lower() not in _BRIDGE_IMAGE_SUFFIXES:
+        raise KeyError(t("plugin_host.host.bridge_image_missing_or_unsupported"))
+    if target.stat().st_size > _MAX_BRIDGE_IMAGE_BYTES:
+        raise ValueError(t("plugin_host.host.bridge_image_too_large"))
+    return target
+
+
+async def apply_runtime_bridge_extensions(
+    runtimes: Mapping[str, PluginRuntime],
+    stage: str,
+    payload: dict[str, Any],
+    *,
+    asset_resolver: Callable[[str, str], Path],
+    on_protocol_error: RpcProtocolErrorHandler,
+    logger: logging.Logger,
+) -> dict[str, Any]:
+    stage = str(stage or "").strip()
+    if stage not in BRIDGE_EXTENSION_STAGES:
+        raise ValueError(t("plugin_host.host.bridge_stage_unsupported", stage=stage))
+    if not isinstance(payload, dict):
+        raise ValueError(t("plugin_host.host.bridge_payload_not_object"))
+    current = dict(payload)
+    outputs: list[dict[str, Any]] = []
+    applied: list[dict[str, str]] = []
+    handled = False
+    platform = str(current.get("platform") or "").strip().lower()
+    kind = str(current.get("kind") or "").strip().lower()
+
+    for descriptor in list_runtime_bridge_extensions(runtimes):
+        if stage not in descriptor.get("stages", []):
+            continue
+        platforms = descriptor.get("platforms", [])
+        kinds = descriptor.get("kinds", [])
+        if platforms and platform not in platforms:
+            continue
+        if kinds and kind not in kinds:
+            continue
+        plugin_id = str(descriptor["plugin_id"])
+        runtime = runtimes.get(plugin_id)
+        if runtime is None or not runtime.rpc_client:
+            continue
+        try:
+            result = await runtime.rpc_client.request(
+                "bridge.apply",
+                {
+                    "name": descriptor["name"],
+                    "stage": stage,
+                    "payload": current,
+                },
+                timeout=min(30.0, max(1.0, float(descriptor.get("timeout_sec", 5)))),
+            )
+            if not isinstance(result, dict):
+                raise PluginProtocolError(t("plugin_host.host.bridge_result_not_object"))
+            next_payload = result.get("payload")
+            if next_payload is not None:
+                if not isinstance(next_payload, dict):
+                    raise PluginProtocolError(t("plugin_host.host.bridge_returned_payload_not_object"))
+                current = next_payload
+            normalized_outputs = normalize_bridge_outputs(
+                runtime,
+                result.get("outputs"),
+                asset_resolver,
+            )
+            applied.append({"plugin_id": plugin_id, "name": str(descriptor["name"])})
+            if bool(result.get("handled")):
+                handled = True
+                outputs = normalized_outputs
+                break
+            if stage != "render" and normalized_outputs:
+                outputs.extend(normalized_outputs)
+        except PluginInvocationError as exc:
+            logger.warning(
+                "Bot Bridge 扩展调用失败，已跳过: plugin=%s extension=%s stage=%s error=%s",
+                plugin_id,
+                descriptor["name"],
+                stage,
+                exc,
+            )
+        except PluginProtocolError as exc:
+            logger.error(
+                "Bot Bridge 扩展协议错误，已停止插件: plugin=%s extension=%s error=%s",
+                plugin_id,
+                descriptor["name"],
+                exc,
+            )
+            await on_protocol_error(runtime, str(exc))
+
+    return {
+        "handled": handled,
+        "payload": current,
+        "outputs": outputs[:16],
+        "applied": applied,
+    }
