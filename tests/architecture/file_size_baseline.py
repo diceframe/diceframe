@@ -21,7 +21,6 @@ SIZE_BASELINE: dict[str, int] = {
     "frontend-v2/src/features/play/PlayView.vue": 2124,
     "frontend-v2/src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue": 1889,
     "src/engine/economy.py": 1639,
-    "src/plugin_host/host.py": 2127,
     "src/rulesets/dnd2024/combat/check_windows.py": 1854,
     "src/rulesets/dnd2024/combat/resolution.py": 1862,
     "src/rulesets/dnd2024/combat/validation.py": 1725,
