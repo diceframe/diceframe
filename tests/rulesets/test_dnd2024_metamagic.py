@@ -296,10 +296,14 @@ def test_an_area_spell_honours_the_options_it_settles_with() -> None:
 def test_an_area_spell_refuses_the_options_that_need_a_named_target() -> None:
     """Heightened / Careful 在区域上一律拒绝，而且拒绝发生在扣点之前。
 
-    理由与点数无关：施放意图命名的是区域的锚点，不是圈里每一个生物，替玩家挑
-    "这一个劣势""这一个自动成功"是引擎在替他做决定。目录里的区域法术把豁免
-    写在 settlement 上，所以它们更早就被 `metamagic.plan` 以"不强制豁免"挡下；
-    这条盯的是那个共同结果——没扣点、没写 applied。
+    理由**不是**"结算看不见这份计划"——结算看得见，Empowered 就是靠这一点
+    放行的。真正的理由是它们要指认一个生物：区域里站着谁是结算算出来的，
+    而施放意图命名的是区域的锚点。引擎替玩家挑"这一个劣势""这一个自动成功"，
+    是替他做决定，而且玩家根本没有可以照办的说法。
+
+    目录里的区域法术把豁免写在 settlement 上，所以它们更早就被
+    `metamagic.plan` 以"不强制豁免"挡下；这条盯的是那个共同结果——没扣点、
+    没写 applied。
     """
 
     engine, instance = _sorcerer(
@@ -322,6 +326,28 @@ def test_an_area_spell_refuses_the_options_that_need_a_named_target() -> None:
         ["resources"]["class"]["sorcery_points"]["current"]
     )
     assert after == before, "拒绝必须发生在扣点之前"
+
+
+def test_a_named_target_option_says_why_it_cannot_cross_an_area() -> None:
+    """两条拒绝路径的文案要能分辨：一个说"区域里挑不出人"，一个说"它连豁免都不强制"。
+
+    以前区域那一段统一报 `metamagic cannot modify an area spell`，读的人会以为
+    是"区域不支持超魔"。现在瞬时区域放行 Empowered，Heightened / Careful 的
+    真实理由必须自己说出来——否则下一个人会去查一个不存在的实现缺口。
+    """
+
+    engine, instance = _sorcerer(
+        level=10, known=("careful_spell",), extra_spells=("spell:fireball",),
+    )
+    result = _cast(engine, instance, {
+        "intent_id": "area-mm-careful", "type": "cast_spell",
+        "spell_ref": "spell:fireball", "slot_level": 3,
+        "target_ids": ["enemy:goblin-1"],
+        "metamagic": [{"option_id": "careful_spell", "target": "enemy:goblin-1"}],
+    }, rolls=[1] * 40)
+    assert result["ok"] is False
+    assert "saving throw" in result["error"] or "creature inside an area" in result["error"], \
+        result["error"]
 
 
 def test_heightened_spell_gives_exactly_one_target_disadvantage() -> None:

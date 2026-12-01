@@ -71,22 +71,38 @@ class CombatValidationSpellsMixin:
             # （结算用同一棵伤害树、同一个掷骰函数，而且只掷一次）。
             # 之后才触发的区域不行：区域里存的是战场事实，不是"这次施放付了
             # 哪些点"，重掷与取满都无从谈起——那种接受才是"扣了点、什么也没改"。
-            #
-            # Heightened / Careful 拒绝，理由与点数无关：施放意图命名的是区域的
-            # 锚点，不是圈里每一个生物。目录里的区域法术把豁免写在 settlement
-            # 上，`metamagic.plan` 更早就以"不强制豁免"拒了它们；这里守的是另一
-            # 种合法写法——区域同时声明了顶层 `save`。
             settles_at_cast = area_settles_at_cast(effect)
             unsupported = [
                 option for option in (
-                    ("heightened_spell", "careful_spell") if settles_at_cast
-                    else ("empowered_spell", "heightened_spell", "careful_spell")
+                    ("empowered_spell", "heightened_spell", "careful_spell")
+                    if not settles_at_cast
+                    else ("heightened_spell", "careful_spell")
                 ) if plan.has(option)
             ]
             if unsupported:
                 raise CombatIntentError(
                     "metamagic cannot modify an area spell: "
                     + ", ".join(unsupported)
+                )
+            # Heightened / Careful 即使区域在施放里结算，仍然拒绝，但理由已经
+            # 不是"结算看不见这份计划"——它看得见（上一条就是靠这个放行
+            # Empowered）。真正的理由是**它们要指认一个生物**：
+            #
+            # * Heightened 让"你指定的那个目标"带劣势豁免；
+            # * Careful 让"你指定的那几个"自动成功。
+            #
+            # 区域里站着谁是结算自己算出来的，施放意图命名的是区域的锚点。
+            # 替玩家挑"这一个劣势""这一个自动成功"是引擎在替他做决定，而且
+            # 玩家无法在意图里表达"我要给圈里第三个生物"——所以不是能力不足，
+            # 是没有可以照办的指令。要放行它们，先得让意图能指名区域内的生物。
+            named = [
+                option for option in ("heightened_spell", "careful_spell")
+                if plan.has(option)
+            ]
+            if named and settles_at_cast:
+                raise CombatIntentError(
+                    "metamagic cannot pick a creature inside an area: "
+                    + ", ".join(named)
                 )
         if plan.has("careful_spell"):
             # 原文：最多等于魅力调整值（至少 1 个）的生物，且必须是本法术的
