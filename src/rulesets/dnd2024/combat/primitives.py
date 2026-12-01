@@ -300,9 +300,14 @@ RIDER_PUSH_MINIMUM_FT = 5
 RIDER_PUSH_MAXIMUM_FT = 60
 # 附带效果能声明的时长。闭集，因为只有这几个被 ``reducer._expire_conditions``
 # 真正兑现；写一个没人读的时长等于给数据一个"永远不会到期"的假承诺。
+#
+# ``until_stand`` 是唯一一个"由受害者自己的动作结束"的时长：它不靠时间流逝，
+# 靠 ``condition.removed(reason="stand_up")``（S0-MM3e）。stat block 里成篇的
+# "the target has the Prone condition."（SRD 里 30 条）并没有漏写期限，
+# 它就是这条——被击倒后花半速起身。
 RIDER_DURATIONS = frozenset({
     "combat", "target_turn_start", "target_turn_end",
-    "attacker_next_turn_start", "attacker_next_turn_end",
+    "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",
 })
 # 规则的 15 个标准条件码。校验用它回答"这是不是一个条件名"；某个条件是否
 # 已经有机械落点，由战斗目录的 ``conditions`` 注册表回答（两者不混用）。
@@ -538,7 +543,39 @@ def stand_up_declaration(
     return None
 
 
+#: S0-MM8e：``save_action`` 能一次影响几个目标。上限不是规则数字，是健全性
+#: 边界——SRD 里最宽的锥形也装不下二十个战斗单位。
+SAVE_ACTION_MAX_TARGETS = 20
+#: 区域形状。只作为事实与界面用：**不参与几何判定**。位置模型目前是一维整数，
+#: 锥形/线形里"谁在里面"算不出来，那部分仍是 GAP-40 的剩余项。
+SAVE_ACTION_AREA_SHAPES = frozenset({
+    "cone", "line", "sphere", "emanation", "cylinder", "cube",
+})
+
+
+def save_action_target_ids(intent: Mapping[str, Any]) -> list[str]:
+    """A save-action intent's targets, in the order they were named.
+
+    Two spellings, one reading: ``target_ids`` for an area action, and the
+    legacy single ``target_id``.  Everything downstream reads this helper, so
+    "which targets does this hit" has exactly one answer.
+    """
+
+    raw = intent.get("target_ids")
+    single = str(intent.get("target_id") or "")
+    if raw is not None and single:
+        # 两个键同时出现时"打谁"有两个答案。校验层已经拒绝，这里也拒绝：
+        # 只靠一层守的优先级，换个入口就会被绕过。
+        raise CombatIntentError("save action takes target_ids or target_id, not both")
+    if isinstance(raw, list) and raw:
+        return [str(item) for item in raw]
+    return [single] if single else []
+
+
 REACTION_KINDS = frozenset({"ac_bonus"})
+#: AC 加值的来源。``proficiency`` 表示"加熟练加值"，整数表示 stat block 印的
+#: 固定值。两者必须在数据里区分开：SRD 里七只 Parry 的印刷值恰好都等于熟练
+#: 加值（+2/+3/+4/+5），但那是巧合，不是规则——按规则读原文，不从 PB 推算。
 REACTION_BONUSES = frozenset({"proficiency"})
 
 
@@ -565,8 +602,14 @@ def validate_reactions(raw: Any, label: str) -> None:
         seen.add(reaction_id)
         if str(row.get("kind") or "") not in REACTION_KINDS:
             raise CombatIntentError(f"{label} reaction kind is unknown")
-        if str(row.get("bonus") or "") not in REACTION_BONUSES:
-            raise CombatIntentError(f"{label} reaction bonus is unknown")
+        bonus = row.get("bonus")
+        if isinstance(bonus, bool) or not isinstance(bonus, (str, int)):
+            raise CombatIntentError(f"{label} reaction bonus is invalid")
+        if isinstance(bonus, str):
+            if bonus not in REACTION_BONUSES:
+                raise CombatIntentError(f"{label} reaction bonus is unknown")
+        elif not 1 <= bonus <= 10:
+            raise CombatIntentError(f"{label} reaction bonus is out of range")
 
 
 def validate_multiattack_pool(

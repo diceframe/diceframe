@@ -97,6 +97,16 @@ _DESC_ATTACK_RE = re.compile(
 )
 # 骰式优先于固定值：prose 写成 "4 (1d4 + 2) Slashing"，前面的 4 是平均值，
 # 先匹固定值会把每一击都读成常数。
+#: 规则的 15 个标准条件码（与 ``combat/primitives.CONDITION_CODES`` 同集）。
+CONDITION_CODES_PATTERN = frozenset({
+    "blinded", "charmed", "deafened", "exhaustion", "frightened", "grappled",
+    "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone",
+    "restrained", "stunned", "unconscious",
+})
+#: 三条 rider 正则共用一个条件名清单。手写清单一定会漏——上一版漏了
+#: ``Stunned``，Otyugh 的 Tentacle Slam 因此永远解析不出来。
+_CONDITION_ALT = "|".join(sorted(code.capitalize() for code in CONDITION_CODES_PATTERN))
+
 _DESC_DICE_RE = re.compile(r"(?P<count>\d+)d(?P<sides>\d+)(?:\s*\+\s*(?P<bonus>\d+))?")
 _DESC_FLAT_RE = re.compile(r"(?<![\d(])(?P<flat>\d+)\s+(?:[A-Z][a-z]+)\s+damage")
 # S0-MM3a："5 (1d6 + 2) Piercing damage plus 5 (2d4) Poison damage" 是两段
@@ -115,28 +125,63 @@ _DESC_SECOND_PART_RE = re.compile(
 )
 # 附带效果的三种可解析句式。不做"读完整段散文"的自然语言解析：只认这三条
 # 明确的形状，其余一律不猜（未解析的部分在执行报告里按数量登记）。
+#: 体型门。中间允许一段"前提"（"and the elk moved 20+ feet straight toward it
+#: immediately before the hit"）与一次额外伤害（"takes an extra 3 (1d6) ...
+#: damage and"）。前者是"这次有没有生效"，不改变"谁会被击倒"；后者由
+#: ``second_damage_part`` 单独读，这里只负责跨过它。不认这两段，
+#: Boar / Elk / Warhorse 等 6 只的整条 rider 会连同额外伤害一起消失。
 _RIDER_SIZE_GATE_RE = re.compile(
-    r"If the target is an? (?P<size>Tiny|Small|Medium|Large|Huge) or smaller creature,?\s*"
-    r"it has the (?P<condition>Prone|Grappled|Restrained|Blinded|Charmed|"
-    r"Frightened|Poisoned|Incapacitated) condition"
+    r"If (?:the target is|target is) an? (?P<size>Tiny|Small|Medium|Large|Huge) or smaller creature"
+    r"(?:(?:\s+and the \w+ moved \d+\+ feet straight toward it[^,]*)?,?\s*"
+    r"(?:the target takes an extra [^.]*?damage and\s*)?)?"
+    # 带额外伤害的那句省掉主语："...damage and has the Prone condition."
+    r"(?:it )?has the (?P<condition>" + _CONDITION_ALT + r") condition"
     r"(?: \(escape DC (?P<escape>\d+)\))?",
 )
 _RIDER_ON_HIT_RE = re.compile(
-    r",\s*and the target has the (?P<condition>Prone|Grappled|Restrained|Blinded|"
-    r"Charmed|Frightened|Poisoned|Deafened|Incapacitated) condition"
-    r"(?: until the (?P<when>start|end) of (?:its|the (?P<owner>[A-Za-z' -]+?)'s) next turn)?",
+    # 主语可有可无："..., and the target has the Prone condition."（多数）
+    # 与 "...elemental and has the Prone condition."（Air Elemental 的 Whirlwind）
+    # 是同一件事，后者只是省了主语。
+    r",?\s*and (?:the target )?has the (?P<condition>" + _CONDITION_ALT + r") condition"
+    # 期限只认"到它的/它的行动者的下个回合"这一段；分句到此为止。
+    # Otyugh 的 Bite 是 "Poisoned condition. Whenever the Poisoned target
+    # finishes a Long Rest, …"：不截断的话 `(?P<when>…)` 一路扫到后面那句
+    # 独立豁免，把疾病段当成"Poisoned 的真正期限"，于是骑乘项"读成功"，
+    # 而那条疾病（每次长休 DC 15，HP 上限 −5）被静默丢掉。
+    r"(?: until the (?P<when>start|end) of (?:its|the (?P<owner>[A-Za-z' -]+?)'s)"
+    r" next turn)?"
+    r"(?=[.;:]|$)",
 )
 _RIDER_SAVE_RE = re.compile(
     r"(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
     r"Saving Throw: DC (?P<dc>\d+)[^.]*\.\s*(?:First )?Failure: The target has the "
-    r"(?P<condition>Prone|Grappled|Restrained|Blinded|Charmed|Frightened|Poisoned|"
-    r"Deafened|Incapacitated|Paralyzed) condition"
+    r"(?P<condition>" + _CONDITION_ALT + r") condition"
     r"(?: until the (?P<when>start|end) of (?:its|the (?P<owner>[A-Za-z' -]+?)'s) next turn)?",
 )
+#: 引擎会兑现的 rider 时长（与 ``combat/primitives.RIDER_DURATIONS`` 同一闭集）。
+#: 导入器不 import 引擎（它是离线生成器），所以在这里复述一次；两处若分叉，
+#: `tests/rulesets/test_dnd2024_srd_importer.py` 会红。
+RIDER_DURATIONS = frozenset({
+    "combat", "target_turn_start", "target_turn_end",
+    "attacker_next_turn_start", "attacker_next_turn_end", "until_stand",
+})
 _ABILITIES = {
     "strength": "str", "dexterity": "dex", "constitution": "con",
     "intelligence": "int", "wisdom": "wis", "charisma": "cha",
 }
+
+
+def _default_stand_up_duration(rider: dict) -> None:
+    """A knockdown with no stated deadline is ended by standing up.
+
+    SRD 里成篇的 "the target has the Prone condition." 不是漏写期限：规则只给
+    Prone 一种结束方式——花一半速度站起来（S0-MM3e 的 ``stand_up`` 动作）。
+    引擎里那个时长码叫 ``until_stand``，与武器精通的 Topple 同一个。
+    """
+
+    if rider.get("kind") != "prone" or "duration" in rider:
+        return
+    rider["duration"] = "until_stand"
 
 
 def rider_duration(when: str, owner: str) -> str | None:
@@ -179,11 +224,13 @@ def parse_riders(desc: str) -> list[dict]:
                 "max_target_size": gated.group("size").lower(),
             })
         else:
-            riders.append({
+            rider = {
                 "kind": "prone" if condition == "prone" else "condition",
                 **({"condition": condition} if condition != "prone" else {}),
                 "max_target_size": gated.group("size").lower(),
-            })
+            }
+            _default_stand_up_duration(rider)
+            riders.append(rider)
         return riders
     saved = _RIDER_SAVE_RE.search(desc)
     if saved is not None:
@@ -195,6 +242,7 @@ def parse_riders(desc: str) -> list[dict]:
             return riders
         if duration:
             rider["duration"] = duration
+        _default_stand_up_duration(rider)
         riders.append(rider)
         return riders
     plain = _RIDER_ON_HIT_RE.search(desc)
@@ -208,6 +256,7 @@ def parse_riders(desc: str) -> list[dict]:
             return riders
         if duration:
             rider["duration"] = duration
+        _default_stand_up_duration(rider)
         riders.append(rider)
     return riders
 
@@ -273,10 +322,19 @@ def parse_prose_attack(action: dict, index: int) -> dict | None:
         if alternate is not None:
             ranged = alternate.group("range")
             long_side = alternate.group("long")
+    extra_ranged: dict | None = None
     if ranged is not None:
-        # 投掷/远程形态优先：射程是这只生物真正会用的距离，近战触及都短于它。
-        range_ft = int(ranged)
-        long_range = int(long_side or ranged)
+        # "reach 5 ft. or range 20/60 ft." 是两档：``range`` 记贴身触及，
+        # ``ranged`` 记投掷/远程那一档。只留一档会丢掉另一档（S0-MM8j）。
+        far_short = int(ranged)
+        far_long = int(long_side or ranged)
+        if reach and reach < far_short:
+            extra_ranged = {"range": far_short, "long_range": far_long}
+            range_ft = reach
+            long_range = max(reach, far_long)
+        else:
+            range_ft = far_short
+            long_range = far_long
     else:
         range_ft = reach or 5
         long_range = range_ft
@@ -295,6 +353,8 @@ def parse_prose_attack(action: dict, index: int) -> dict | None:
         "range": range_ft,
         "long_range": long_range,
     }
+    if extra_ranged is not None:
+        profile["ranged"] = extra_ranged
     riders = parse_riders(description)
     if riders:
         profile["riders"] = riders
@@ -328,6 +388,16 @@ def map_attacks(actions: list[dict]) -> list[dict]:
             kind = (raw.get("damage_type") or raw.get("extra_damage_type") or {})
             slug = str(action.get("name") or "attack").lower().replace(" ", "-")
             reach = int(raw.get("reach") or raw.get("range") or 5)
+            # feed 对投掷武器给出三个数（Spear: reach 5 / range 20 / long 60），
+            # 只取 reach 会丢掉 20 尺常规射程。
+            raw_range = raw.get("range")
+            raw_long = raw.get("long_range")
+            feed_ranged = None
+            if raw_range and int(raw_range) > reach:
+                feed_ranged = {
+                    "range": int(raw_range),
+                    "long_range": int(raw_long or raw_range),
+                }
             parts = [{"dice": formula, "type": str(kind.get("key") or "bludgeoning")}]
             second = second_damage_part(description)
             if second is not None:
@@ -338,8 +408,15 @@ def map_attacks(actions: list[dict]) -> list[dict]:
                 "attack_bonus": int(raw.get("to_hit_mod") or 0),
                 "damage": parts,
                 "range": reach,
-                "long_range": int(raw.get("long_range") or reach),
+                # 纯远程攻击没有 reach，feed 的 long_range 就是它的长射程；
+                # 只有两档并存时才取两者的最大值。
+                "long_range": (
+                    max(reach, feed_ranged["long_range"]) if feed_ranged is not None
+                    else int(raw_long or reach)
+                ),
             }
+            if feed_ranged is not None:
+                profile["ranged"] = feed_ranged
             riders = parse_riders(description)
             if riders:
                 profile["riders"] = riders
@@ -359,9 +436,12 @@ _MULTI_REPEAT_RE = re.compile(
     r"makes (?P<count>one|two|three|four|five) " + _ATTACK_NAME + r" attacks?\.",
 )
 # "The bear makes one Bite attack and one Claw attack."
+# S0-MM8d：三段也常见——"two Claw attacks and one Sting attack"（Giant Scorpion）。
+#: 第一段可能是复数（"makes two Claw attack**s** and one Sting attack"）。
 _MULTI_COMBO_RE = re.compile(
-    r"makes (?P<count>one|two|three) " + _ATTACK_NAME + r" attack and "
-    r"(?P<count2>one|two|three) (?P<name2>[A-Z][A-Za-z'’ -]*?) attacks?\.",
+    r"makes (?P<count>one|two|three) " + _ATTACK_NAME + r" attacks? and "
+    r"(?P<count2>one|two|three) (?P<name2>[A-Z][A-Za-z'’ -]*?) attacks?"
+    r"(?: and (?P<count3>one|two|three) (?P<name3>[A-Z][A-Za-z'’ -]*?) attacks?)?\.",
 )
 # 这些说法需要本片没有表达力的机制（替换攻击、组合自由选择、施法）。整条
 # 不解析，不做"近似成 repeat"。
@@ -376,11 +456,16 @@ _WHOLE_GROUP_OR_RE = re.compile(
     r"(?P<b>[A-Z][A-Za-z'’ -]*?) attacks\."
 )
 #: "... using A and B in any combination" / "using A or B in any combination".
+#: 名字之间可以是 "and"、"or"，也可以是逗号——"using Bite, Claw, or Harpoon
+#: in any combination"（Merrow）。名字本身允许连字符与空格，所以分隔符必须写死，
+#: 否则 "Claw, or Harpoon" 会被当成一个名字。
 _POOL_RE = re.compile(
     r"makes (?P<count>one|two|three|four) attacks?, using "
-    r"(?P<names>[A-Z][A-Za-z'’ -]*(?:(?: and | or )[A-Z][A-Za-z'’ -]*)+) "
-    r"in any combination"
+    r"(?P<names>.+?) in any combination"
 )
+#: 名单分隔符。名字本身可能带空格与连字符，所以先截出整段再切，而不是在
+#: 一个名字模式里塞分隔符——后者会把 "Claw, or Harpoon" 读成一个名字。
+_POOL_NAME_SPLIT_RE = re.compile(r",\s*(?:and|or)?\s*|\s+(?:and|or)\s+")
 _WORD_COUNT = {"one": 1, "two": 2, "three": 3, "four": 4}
 
 
@@ -400,26 +485,43 @@ def _parse_pool_combination(action: dict, attacks: list[dict]) -> dict | None:
     """
 
     text = str(action.get("desc") or "")
-    # 同一句里还带 replace / uses / 施法时，池只表达得了一半——整条不解析，
-    # 让它留在 skipped 里，而不是把"还能替换一次"这个能力悄悄吞掉。
-    if re.search(r"replace|uses |use of|Spellcasting", text):
+    # "还能把一次攻击换成另一个**攻击**" 用 ``at_most`` 表达（S0-MM8f 的 C 类）：
+    # 池里多一个选项，并限制它最多出现一次。换成**动作**（use of …）或施法时
+    # 池只表达得了一半，整条不解析。
+    substitute = re.search(
+        r"replace (?:one|two|any) attacks? with an? (?P<name>[A-Z][A-Za-z' -]*?) attack",
+        text,
+    )
+    if re.search(r"uses |use of|Spellcasting", text):
+        return None
+    if "replace" in text and substitute is None:
         return None
     match = _POOL_RE.search(text)
     if not match:
         return None
     ids = []
-    for name in re.split(r" and | or ", match.group("names")):
+    for name in _POOL_NAME_SPLIT_RE.split(match.group("names")):
         attack_id = _resolve_attack_id(attacks, name)
         if attack_id is None:
             return None
         ids.append(attack_id)
     if len(set(ids)) != len(ids):
         return None
+    pool: dict = {
+        "attacks": ids, "count": _WORD_COUNT[match.group("count").lower()],
+    }
+    if substitute is not None:
+        extra = _resolve_attack_id(attacks, substitute.group("name"))
+        if extra is None or extra in ids:
+            return None
+        pool["attacks"] = [*ids, extra]
+        # 原文是"把一次攻击换掉"，所以这个选项最多出现一次。
+        pool["at_most"] = [{"attack_id": extra, "count": 1}]
     return {
-        "id": str(action.get("id") or "multiattack"),
+        "id": str(action.get("id") or "multiattack-0"),
         "name": str(action.get("name") or "Multiattack"),
         "kind": "multiattack",
-        "pool": {"attacks": ids, "count": _WORD_COUNT[match.group("count").lower()]},
+        "pool": pool,
     }
 
 
@@ -441,30 +543,304 @@ def _parse_whole_group_or(
     if branches[0]["label"] == branches[1]["label"]:
         return None
     return {
-        "id": str(action.get("id") or "multiattack"),
+        "id": str(action.get("id") or "multiattack-0"),
         "name": str(action.get("name") or "Multiattack"),
         "kind": "multiattack",
         "choice": branches,
     }
 
 
-def parse_multiattack(action: dict, attacks: list[dict]) -> dict | None:
-    """One Multiattack line as a ``repeat`` or ``combo`` action, or nothing.
+#: A/B 类引用动作的两种写法。"uses X"（固定附加）与
+#: "replace one attack with a use of X"（可替换）。
+_USES_ACTION_RE = re.compile(r"\band uses? (?P<name>[A-Z][A-Za-z' -]*?)(?: twice)?(?: if available)?[.,]")
+_REPLACE_ACTION_RE = re.compile(
+    r"replace (?P<count>one|two|any) attacks? with a use of (?P<name>[A-Z][A-Za-z' -]*?)(?: if available)?[.,]"
+)
+#: 指名替换："replace **the Claw** attack with a use of Fire Breath"（Chimera）。
+_REPLACE_NAMED_RE = re.compile(
+    r"replace the (?P<attack>[A-Z][A-Za-z' -]*?) attack with a use of "
+    r"(?P<name>[A-Z][A-Za-z' -]*?)(?: if available)?[.,]"
+)
+
+
+def _save_action_declaration(actions: list[dict], name: str) -> dict | None:
+    wanted = name.strip().lower()
+    for action in actions:
+        if str(action.get("kind") or "") != "save_action":
+            continue
+        if str(action.get("name") or "").strip().lower() == wanted:
+            return action
+    return None
+
+
+def _resolve_save_action_id(actions: list[dict], name: str) -> str | None:
+    declaration = _save_action_declaration(actions, name)
+    return str(declaration.get("id") or "") if declaration is not None else None
+
+
+def _action_changes_the_target(declaration: dict) -> bool:
+    """Whether this action lands something the target keeps (a condition / a push)."""
+
+    for row in [
+        *(declaration.get("on_fail") or []), *(declaration.get("on_success") or []),
+    ]:
+        if isinstance(row, dict) and ("condition" in row or "push" in row):
+            return True
+    return False
+
+
+def multiattack_gap(action: dict, actions: list[dict]) -> str:
+    """Why a Multiattack that mentions an action cannot be expressed, if it can't.
+
+    引擎对两种顺序明确不接（见 `combat/validation.py`）：区域动作当 part 时
+    只有一个目标；动作施加条件后又打攻击时，后续攻击看不到那个条件。这里给出
+    可读的原因，账本上才不会只剩一个 "Multiattack"。
+    """
+
+    text = str(action.get("desc") or "")
+    names = [
+        match.group("name") for match in _USES_ACTION_RE.finditer(text)
+    ] + [
+        match.group("name")
+        for match in _REPLACE_ACTION_RE.finditer(text)
+    ] + [
+        match.group("name")
+        for match in _REPLACE_NAMED_RE.finditer(text)
+    ]
+    for name in names:
+        declaration = _save_action_declaration(actions, name or "")
+        if declaration is None:
+            continue
+        if declaration.get("area") is not None:
+            return "area action"
+        if _action_changes_the_target(declaration) and re.search(
+            r"(?:and uses?|and it can)[^.]*?\.\s*\S", text,
+        ):
+            return "effect ordering"
+    return ""
+
+
+def _branch_label(parts: list[dict], *, taken: set[str] | None = None) -> str:
+    """A stable, contract-legal label for a choice branch.
+
+    两个分支可能取到同一个首词（``hurl-flame-0`` 与 ``hurl-rock-0`` 都是
+    ``hurl``）。以前撞名就整条不解析，于是一只怪的能力凭空消失；现在换成加
+    序号，冲突只影响标签，不影响语义。
+    """
+
+    names = [str(part.get("attack_id") or part.get("action_id") or "") for part in parts]
+    base = "_".join(name.split("-")[0] for name in names if name)
+    base = re.sub(r"[^a-z0-9_.-]", "", base.lower()) or "branch"
+    label = base[:32]
+    if taken is None or label not in taken:
+        return label
+    for suffix in range(2, 10):
+        candidate = f"{base[:28]}_{suffix}"
+        if candidate not in taken:
+            return candidate
+    return f"{base[:29]}_x"
+
+
+def _parse_two_combo_or(action: dict, attacks: list[dict]) -> dict | None:
+    """D 类：``makes one Claws and one Tail, or it makes two Hurl Flame``.
+
+    两个分支是**整组打法**，不是池：选了一边就不能混另一边。用 ``choice`` 表达，
+    分支名从攻击 id 派生，稳定且能过契约。
+    """
+
+    text = str(action.get("desc") or "")
+    match = re.search(r"^(?P<left>.+?),\s*or it makes (?P<right>.+)$", text)
+    if match is None:
+        return None
+    left = _parse_attack_sequence({"desc": match.group("left")}, attacks)
+    right = _parse_attack_sequence({"desc": f"It makes {match.group('right')}"}, attacks)
+    if not left or not right:
+        return None
+    first = _branch_label(left)
+    second = _branch_label(right, taken={first})
+    branches = [
+        {"label": first, "parts": left},
+        {"label": second, "parts": right},
+    ]
+    return {
+        "id": str(action.get("id") or "multiattack-0"),
+        "name": str(action.get("name") or "Multiattack"),
+        "kind": "multiattack",
+        "choice": branches,
+    }
+
+
+def _parse_action_part(
+    action: dict, attacks: list[dict], actions: list[dict],
+) -> dict | None:
+    """S0-MM8f 的 A 类与 B 类：把一个 save_action 作为 part。
+
+    * A ``"makes two Pincer attacks and uses Paralyzing Tentacles"`` →
+      ``combo`` 里直接多一个 action part（固定附加，不占攻击位）；
+    * B ``"makes three Spear attacks. It can replace one attack with a use of
+      Shield Bash"`` → ``choice`` 两分支：不替换 / 少一次攻击 + 一个 action part。
+
+    动作名解析不到本生物已映射的 ``save_action`` 时整条不解析——把没落地的
+    动作塞进 part，等于宣称一个引擎执行不了的动作。
+    """
+
+    text = str(action.get("desc") or "")
+    named = _REPLACE_NAMED_RE.search(text)
+    if named is not None:
+        action_id = _resolve_save_action_id(actions, named.group("name"))
+        if action_id is None:
+            return None
+        base = _parse_attack_sequence(action, attacks)
+        if base is None:
+            return None
+        target_attack = _resolve_attack_id(attacks, named.group("attack"))
+        reduced = None
+        if target_attack is not None:
+            reduced = [
+                {**part, "count": int(part["count"]) - 1} if part.get("attack_id") == target_attack
+                else part
+                for part in base
+            ]
+            if any(int(part["count"]) < 0 for part in reduced):
+                reduced = None
+            else:
+                reduced = [part for part in reduced if int(part["count"]) > 0]
+        if reduced is None:
+            return None
+        return {
+            "id": str(action.get("id") or "multiattack-0"),
+            "name": str(action.get("name") or "Multiattack"),
+            "kind": "multiattack",
+            "choice": [
+                {"label": "attacks_only", "parts": base},
+                {"label": "replace_with_action", "parts": [
+                    *reduced, {"action_id": action_id, "count": 1},
+                ]},
+            ],
+        }
+    replaced = _REPLACE_ACTION_RE.search(text)
+    if replaced is not None:
+        action_id = _resolve_save_action_id(actions, replaced.group("name"))
+        if action_id is None:
+            return None
+        base = _parse_attack_sequence(action, attacks)
+        if base is None:
+            return None
+        spent = 1 if replaced.group("count") == "one" else 2
+        reduced = _drop_attack_part(base, attacks, spent)
+        if reduced is None:
+            return None
+        return {
+            "id": str(action.get("id") or "multiattack-0"),
+            "name": str(action.get("name") or "Multiattack"),
+            "kind": "multiattack",
+            "choice": [
+                {"label": "attacks_only", "parts": base},
+                {"label": "replace_with_action", "parts": [
+                    *reduced, {"action_id": action_id, "count": 1},
+                ]},
+            ],
+        }
+    used = _USES_ACTION_RE.search(text)
+    if used is None:
+        return None
+    declaration = _save_action_declaration(actions, used.group("name"))
+    if declaration is None:
+        return None
+    if declaration.get("area") is not None:
+        # 区域动作当 part 时只能打一个目标：宁可不导入。
+        return None
+    action_id = str(declaration.get("id") or "")
+    base = _parse_attack_sequence(action, attacks)
+    if base is None:
+        return None
+    if _action_changes_the_target(declaration):
+        # 动作施加条件 / 推动目标之后还有攻击：后续攻击读的是批前快照，看不到
+        # 那个条件（引擎在契约层同样拒绝）。只在"动作在攻击之前"时才是问题。
+        tail = text[used.end():]
+        if re.search(r"attack", tail, re.IGNORECASE):
+            return None
+    # 只看 "uses X twice" 里那个 twice：整句扫会把别处的 twice 也算上。
+    repeats = 2 if re.search(r"\btwice\b", used.group(0)) else 1
+    return {
+        "id": str(action.get("id") or "multiattack-0"),
+        "name": str(action.get("name") or "Multiattack"),
+        "kind": "multiattack",
+        "combo": [*base, {"action_id": action_id, "count": repeats}],
+    }
+
+
+def _parse_attack_sequence(action: dict, attacks: list[dict]) -> list[dict] | None:
+    """The attack-only half of a Multiattack sentence, as combo parts.
+
+    只扫 "N 次 X 攻击" 这一种片段，顺序照原文。逗号并列（"one Ram attack, one
+    Bite attack, and one Claw attack"）与 and 并列一样处理——两种都是同一件事。
+    """
+
+    text = str(action.get("desc") or "")
+    head = re.split(r"\sIt can |\s? and uses? |\s? and it can ", text)[0].strip()
+    found = re.findall(
+        r"(one|two|three|four|five) ([A-Z][A-Za-z' -]*?) attacks?", head,
+    )
+    if not found:
+        return None
+    parts: list[dict] = []
+    for count_word, name in found:
+        attack_id = _resolve_attack_id(attacks, name)
+        if attack_id is None:
+            return None
+        parts.append({"attack_id": attack_id, "count": _COUNT_WORDS[count_word]})
+    return parts
+
+
+def _drop_attack_part(parts: list[dict], attacks: list[dict], spent: int) -> list[dict] | None:
+    """Take ``spent`` attacks out of an attack sequence, from the back.
+
+    原文只说 "replace one attack"，没说是哪一击。引擎的意图面目前没有"替换第
+    几击"这个字段，所以固定从尾部扣：对 "three Spear attacks" 这类同型连击是
+    等价的，对异型连击则不是（玩家不能自己挑）。这是**建模限制**，不是漏实现；
+    要放开得先给 Multiattack 意图加"替换位置"。
+    """
+
+    result = [dict(part) for part in parts]
+    left = spent
+    for part in reversed(result):
+        if left <= 0:
+            break
+        take = min(left, int(part["count"]))
+        part["count"] -= take
+        left -= take
+    if left > 0:
+        return None
+    return [part for part in result if int(part["count"]) > 0]
+
+
+def parse_multiattack(
+    action: dict, attacks: list[dict], actions: list[dict] | None = None,
+) -> dict | None:
+    """One Multiattack line as a ``repeat`` / ``combo`` / ``choice`` / ``pool``.
 
     Every referenced name must resolve inside *this* creature's attack list:
     "Rend" is a real attack for some beasts and another creature's combo name
-    for others, so a global lookup would attach the wrong numbers.
+    for others, so a global lookup would attach the wrong numbers.  ``actions``
+    is the creature's already-mapped ``actions[]``, used only to resolve the
+    save action a part may name (S0-MM8f).
     """
 
     text = str(action.get("desc") or "")
     if any(word in text for word in _MULTI_UNSUPPORTED):
         # S0-MM5：唯二被放行的两句话——"in any combination" 与整组二选一——
-        # 都在下面单独解析；其余（uses / replace with a use of / 施法）仍然不解析。
+        # 都在下面单独解析。
         if "in any combination" in text:
             return _parse_pool_combination(action, attacks)
+        if " or it makes " in text:
+            return _parse_two_combo_or(action, attacks)
         whole = _WHOLE_GROUP_OR_RE.search(text)
         if whole:
             return _parse_whole_group_or(whole, attacks, action)
+        # S0-MM8f：A/B 两类——把动作作为一个 part。
+        if actions:
+            return _parse_action_part(action, attacks, actions)
         return None
 
     def resolve(name: str) -> str | None:
@@ -476,16 +852,21 @@ def parse_multiattack(action: dict, attacks: list[dict]) -> dict | None:
 
     combo = _MULTI_COMBO_RE.search(text)
     if combo is not None:
-        first = resolve(combo.group("name"))
-        second = resolve(combo.group("name2"))
-        if not first or not second:
-            return None
+        parts = []
+        for count_word, name in (
+            (combo.group("count"), combo.group("name")),
+            (combo.group("count2"), combo.group("name2")),
+            (combo.group("count3"), combo.group("name3")),
+        ):
+            if not count_word:
+                continue
+            attack_id = resolve(name or "")
+            if not attack_id:
+                return None
+            parts.append({"attack_id": attack_id, "count": _COUNT_WORDS[count_word]})
         return {
             "id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
-            "combo": [
-                {"attack_id": first, "count": _COUNT_WORDS[combo.group("count")]},
-                {"attack_id": second, "count": _COUNT_WORDS[combo.group("count2")]},
-            ],
+            "combo": parts,
         }
     repeat = _MULTI_REPEAT_RE.search(text)
     if repeat is not None:
@@ -513,6 +894,37 @@ _SAVE_ROLL_RE = re.compile(
 )
 _USAGE_RE = re.compile(r"\(Recharge (?P<from>\d)(?:-(?P<to>\d))?\)", re.IGNORECASE)
 _USAGE_PER_DAY_RE = re.compile(r"\((?P<count>\d)/(?:Day|day)\)")
+
+
+#: S0-MM8e：区域声明的四种可读写法。形状只是**事实**，引擎不据它判定"谁在
+#: 里面"（位置模型是一维的，算不出来），所以这里只抄印刷的尺寸。
+_SAVE_AREA_RE = re.compile(
+    r"each (?:creature|enemy) (?:in|within) an? (?P<size>\d+)-foot"
+    r"(?P<mods>(?:-(?:long|radius|high)|, \d+-foot-(?:wide|high))*)"
+    r"\s+(?P<shape>Cone|Line|Sphere|Cube|Cylinder|Emanation)",
+    re.IGNORECASE,
+)
+_WIDTH_RE = re.compile(r"(\d+)-foot-wide")
+_HEIGHT_RE = re.compile(r"(\d+)-foot-high")
+
+
+def parse_save_area(desc: str) -> dict | None:
+    """The printed area of a save action, when it states one."""
+
+    match = _SAVE_AREA_RE.search(desc)
+    if match is None:
+        return None
+    area: dict = {
+        "shape": match.group("shape").lower(), "size_ft": int(match.group("size")),
+    }
+    mods = match.group("mods") or ""
+    width = _WIDTH_RE.search(mods)
+    if width is not None:
+        area["width_ft"] = int(width.group(1))
+    height = _HEIGHT_RE.search(mods)
+    if height is not None:
+        area["height_ft"] = int(height.group(1))
+    return area
 
 
 def parse_save_action(action: dict) -> dict | None:
@@ -557,6 +969,16 @@ def parse_save_action(action: dict) -> dict | None:
         "dc": int(head.group("dc")),
         "on_fail": [{"damage": [{"dice": fail_formula, "type": kind.lower()}]}],
     }
+    area = parse_save_area(text)
+    if area is not None:
+        action_row["area"] = area
+    # 失败句里若还施加了条件，它必须真的进结果行——只记进缺口账本不算落地。
+    extra_rows = _save_action_condition_rows(text)
+    if extra_rows:
+        if len(action_row["on_fail"]) + len(extra_rows) > 2:
+            # 契约上限两条：多出来的没法表达，整条不解析（宁可缺，不可半）。
+            return None
+        action_row["on_fail"].extend(extra_rows)
     success = text.find("Success:")
     if success >= 0:
         tail = text[success:]
@@ -598,23 +1020,36 @@ def parse_save_action(action: dict) -> dict | None:
 
 
 def map_actions(actions: list[dict], attacks: list[dict]) -> list[dict]:
-    """The stat block's ``actions[]``: Multiattack and save-based actions."""
+    """The stat block's ``actions[]``: Multiattack and save-based actions.
 
-    produced: list[dict] = []
-    for action in actions:
+    两遍：先把豁免型动作编好号，再解析 Multiattack——后者可以引用同一档案里
+    靠后声明的动作（S0-MM8f 的 action part），一遍扫过去时它还看不到。
+    """
+
+    by_index: dict[int, dict] = {}
+    save_actions: list[dict] = []
+    for index, action in enumerate(actions):
         if str(action.get("action_type") or "ACTION") != "ACTION":
             continue
-        name = str(action.get("name") or "").strip().lower()
-        if name == "multiattack":
-            parsed = parse_multiattack(action, attacks)
-            if parsed is not None:
-                produced.append(parsed)
+        if str(action.get("name") or "").strip().lower() == "multiattack":
             continue
         parsed = parse_save_action(action)
+        if parsed is None:
+            continue
+        parsed["id"] = f"save-{len(save_actions)}"
+        save_actions.append(parsed)
+        by_index[index] = parsed
+    for index, action in enumerate(actions):
+        if str(action.get("action_type") or "ACTION") != "ACTION":
+            continue
+        if str(action.get("name") or "").strip().lower() != "multiattack":
+            continue
+        parsed = parse_multiattack(action, attacks, save_actions)
         if parsed is not None:
-            parsed["id"] = f"save-{len(produced)}"
-            produced.append(parsed)
-    return produced
+            by_index[index] = parsed
+    # 输出按档案里的声明顺序，不按"先动作后连击"：顺序也是数据的一部分，
+    # 界面按它排列动作。
+    return [by_index[index] for index in sorted(by_index)]
 
 
 _TRAIT_IDS = {
@@ -628,15 +1063,29 @@ _TRAIT_IDS = {
     "amorphous": "amorphous",
 }
 _LEGENDARY_USES_RE = re.compile(r"\((?P<count>\d)/(?:Day|day)")
+#: "…has the Poisoned condition." 后面没有期限词：规则上它没有时限，
+#: 而引擎只有按遭遇的兜底。记成缺口，而不是悄悄填一个凑合的期限。
+_NO_STATED_DURATION = re.compile(r"has the \w+ condition\.(?! until)", re.IGNORECASE)
+#: 传奇抗性的巢穴变体："(3/Day, or 4/Day in Lair)"。
+_LAIR_VARIANT = re.compile(r"/Day,? or \d/Day in Lair")
+#: 描述里声称了一个区域（"each creature/enemy in a …"）。与 ``_SAVE_AREA_RE``
+#: 成对使用：后者能读出来的话就不算缺口，读不出来就是缺口。
+_CLAIMS_AN_AREA = re.compile(r"each (?:creature|enemy) (?:in|within) ", re.IGNORECASE)
 #: 描述里"还有一个效果没被读出来"的线索。只用于判定缺口，不参与映射。
+#: "the target is Bloodied" 是**判定前提**（Blood Hawk 的血腥伤害），不是施加
+#: 的效果，所以 "the target is/has the " 后面必须紧跟一个条件名。
 _CLAIMS_A_RIDER = re.compile(
-    r"the target is |the target has |and the target |knocked |grappled |restrained |prone",
+    r"the target (?:is |has the )(?:" + "|".join(sorted(CONDITION_CODES_PATTERN))
+    + r")\b|and the target |knocked |grappled |restrained |prone",
     re.IGNORECASE,
 )
 
 
 #: S0-MM6：能映射的反应只有 Parry，且它只加熟练加值。
 _REACTION_KINDS = {"parry": "ac_bonus"}
+#: Parry 的加值：原文印的就是数字（"adds 2 to its AC against that attack"）。
+#: 照抄，不从熟练加值推算——七只的印刷值恰好都等于 PB，但那是巧合。
+_PARRY_BONUS_RE = re.compile(r"adds (?P<bonus>\d+) to its AC against")
 
 
 def map_reactions(actions: list[dict]) -> list[dict]:
@@ -650,7 +1099,14 @@ def map_reactions(actions: list[dict]) -> list[dict]:
         kind = _REACTION_KINDS.get(name)
         if kind is None:
             continue
-        produced.append({"id": name.replace(" ", "_"), "kind": kind, "bonus": "proficiency"})
+        bonus = _PARRY_BONUS_RE.search(str(action.get("desc") or ""))
+        if bonus is None:
+            # 名字叫 Parry 却没印数字（Black Pudding 的 "Parry" 其实是分裂）：
+            # 那不是这条反应，映射不了。
+            continue
+        produced.append({
+            "id": name.replace(" ", "_"), "kind": kind, "bonus": int(bonus.group("bonus")),
+        })
     return produced
 
 
@@ -736,7 +1192,7 @@ def map_record(record: dict) -> dict:
         "size": str((record.get("size") or {}).get("key") or ""),
         "cr": cr_label(record.get("challenge_rating") or 0),
         "xp": int(record.get("experience_points") or 0),
-        "proficiency_bonus": int(record.get("proficiency_bonus") or 2),
+        "proficiency_bonus": proficiency_bonus_for_cr(record),
         "armor_class": int(record.get("armor_class") or 10),
         "hp": int(record.get("hit_points") or 1),
         "hit_dice": str(record.get("hit_dice") or "").replace(" ", ""),
@@ -753,6 +1209,10 @@ def map_record(record: dict) -> dict:
         "resist_damage_types": list(defenses.get("resistances") or []),
         "immune_damage_types": list(defenses.get("immunities") or []),
         "vulnerable_damage_types": list(defenses.get("vulnerabilities") or []),
+        # 条件免疫是 stat block 的防御栏，引擎按目标查它
+        # （``combat/conditions.py::_statblock_immunity_events``）。此前导入器
+        # 整栏没读，目录里 0 条——Skeleton 能被打中毒、元素能被打恐惧。
+        "condition_immunities": condition_immunities(defenses),
         "attacks": attacks,
         "actions": map_actions(record.get("actions") or [], attacks),
         "traits": map_traits(record.get("traits") or []),
@@ -761,54 +1221,186 @@ def map_record(record: dict) -> dict:
     }
 
 
+def _save_action_condition_rows(desc: str) -> list[dict]:
+    """失败句里的条件，写成 ``save_action`` 的结果行。
+
+    引擎从 S0-EFFECT1 P3 起就收这种行：``normalize_outcome_row`` 把没有
+    ``damage`` 的行当效果项，交给 ``_apply_effect_items``。所以这里能真的落地，
+    而不是只在缺口账本上"算作已解析"——后者正是审核抓到的那类静默丢失。
+    """
+
+    rows: list[dict] = []
+    for rider in parse_riders(desc[desc.find("Failure:"):] if "Failure:" in desc else desc):
+        kind = str(rider.get("kind") or "")
+        if kind == "prone":
+            code = "prone"
+        elif kind in {"condition", "grapple"}:
+            code = str(rider.get("condition") or ("grappled" if kind == "grapple" else ""))
+        else:
+            continue
+        if not code:
+            continue
+        row: dict = {"condition": code}
+        if rider.get("duration"):
+            row["duration"] = rider["duration"]
+        if rider.get("max_target_size"):
+            row["max_target_size"] = rider["max_target_size"]
+        if rider.get("escape_dc"):
+            row["escape_dc"] = rider["escape_dc"]
+        rows.append(row)
+    return rows
+
+
+def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int = 0) -> str:
+    """这段话声称了一个 hit rider，而落地的 rider 里没有它，返回缺口名。
+
+    *exclude* 表示这段话里"不是骑乘项"的部分有多长（save 动作的伤害句），
+    判定只在它之后找线索。
+    """
+
+    body = desc[exclude:]
+    if not _CLAIMS_A_RIDER.search(body):
+        return ""
+    if _has_engine_fallbacks(riders):
+        return ""
+    if _NO_STATED_DURATION.search(body):
+        return f"{name} (condition without a stated duration)"
+    return f"{name} (rider)"
+
+
+def _has_engine_fallbacks(riders: list[dict]) -> bool:
+    """这些 rider 里有没有必须靠引擎兜底才不泄漏的（无期限 / 挣脱 / 推挤 / 豁免）。
+
+    「条件」「击倒」两种只要时长在闭集内就算兑现；擒抱没有期限但挣脱是它规则
+    的一部分（``escape_dc``），推挤与"豁免失败才吃"各有自己的落地路径。反过
+    来说，一条 ``poisoned`` 没写期限，就只剩引擎的"按遭遇"兜底——那是数据
+    泄漏，记缺口。
+    """
+
+    for rider in riders:
+        if "save" in rider or rider.get("kind") in {"push", "grapple"}:
+            return True
+        duration = rider.get("duration")
+        if isinstance(duration, str) and duration in RIDER_DURATIONS:
+            return True
+    return False
+
+
+def condition_immunities(defenses: dict) -> list[str]:
+    """The printed condition immunities, as canonical condition codes.
+
+    feed 给的是 ``[{"name": "Poisoned", "key": "poisoned"}]``。只收 15 个标准
+    条件码：其余（"cannot be surprised" 这类）不是条件，写进闭集只会变成一条
+    永远匹配不上的惰性条目。
+    """
+
+    codes: list[str] = []
+    for row in defenses.get("condition_immunities") or []:
+        raw = row.get("key") if isinstance(row, dict) else row
+        code = str(raw or "").strip().lower()
+        if code in CONDITION_CODES_PATTERN and code not in codes:
+            codes.append(code)
+    return codes
+
+
+#: 挑战等级 → 熟练加值（与 ``monsters/catalog.PROFICIENCY_BONUS_BY_CR`` 同一张表）。
+#: feed 把 ``proficiency_bonus`` 全部给成 null，早先的 ``or 2`` 于是让 CR 5 的怪
+#: 也拿 +2——凡是按"8 + PB + 属性调整"算 DC 的地方（擒抱、推撞、骑乘豁免）都低 1。
+PROFICIENCY_BONUS_BY_CR: tuple[tuple[float, int], ...] = (
+    (4.0, 2), (8.0, 3), (12.0, 4), (16.0, 5), (20.0, 6), (24.0, 7), (28.0, 8),
+)
+
+
+def proficiency_bonus_for_cr(record: dict) -> int:
+    """The printed bonus when the feed gives one, otherwise the CR table."""
+
+    printed = record.get("proficiency_bonus")
+    if isinstance(printed, int) and not isinstance(printed, bool) and 1 <= printed <= 9:
+        return printed
+    try:
+        value = float(str(record.get("challenge_rating") or 0))
+    except (TypeError, ValueError):
+        return 2
+    for ceiling, bonus in PROFICIENCY_BONUS_BY_CR:
+        if value <= ceiling:
+            return bonus
+    return 9
+
+
 def unmapped(record: dict) -> list[str]:
     """这个条目里**真的**被丢掉了的动作/特质名。
 
-    与映射函数逐条对齐，而不是"再解析一遍"——两者一旦分叉，就会出现
-    "标记为完整、实际丢了能力"。四条对齐点：
+    S0-MM7 之前这里是"再解析一遍 prose"，与 ``map_*`` 是两份实现，于是出现了
+    "标记为完整、实际丢了能力"：Otyugh 的 Tentacle Slam 把 Stunned 丢了，而被判
+    为零缺口。现在改成"读回已落地的 profile"，判定与产物同源：
 
     * ``map_attacks`` / ``map_actions`` 只处理 ``ACTION``：Bonus/Reaction 动作
-      会被整条跳过，所以它们一律是缺口；
-    * 攻击上的 ``RECHARGE_ON_ROLL`` 不在攻击档案里（``map_attacks`` 不读
-      ``usage_limits``），限次丢失；
-    * 描述里有条件/推倒一类的 rider、而 ``parse_riders`` 什么都没读出来；
-    * 已经由``attacks`` 结构化产出、只是 prose 解析不出来的动作**不算**缺口。
+      会被整条跳过，所以它们一律是缺口（Parry 除外，S0-MM6）；
+    * 攻击上的 ``RECHARGE_ON_ROLL`` 不在攻击档案里，限次丢失；
+    * 攻击与 save 动作的 outcome 行都有 hit rider 的位置：描述里声称了一个，
+      而落地的 ``riders`` 里没有它（含"没有写期限"这条），就是缺口；
+    * 传奇抗性的 "or 4/Day in Lair" 变体：巢穴部分没有参数，只能记缺口；
+    * 已经由 ``attacks`` 结构化产出、只是 prose 解析不出来的动作**不算**缺口。
     """
 
     actions = record.get("actions") or []
     attacks = map_attacks(actions)
-    produced = {str(attack.get("id") or "") for attack in attacks}
+    mapped = {str(attack.get("name") or ""): attack for attack in attacks}
+    mapped_actions = map_actions(actions, attacks)
     dropped: list[str] = []
     for action in actions:
         name = str(action.get("name") or "")
         kind = str(action.get("action_type") or "ACTION").upper()
+        desc = str(action.get("desc") or "")
         if kind != "ACTION":
             # Bonus 动作仍是缺口；Reaction 里只有 Parry 有消费者（S0-MM6）。
             if any(row.get("id") == name.strip().lower().replace(" ", "_")
                    for row in map_reactions([action])):
+                # Parry 现在照原文的固定值落地（S0-MM8h），能映射就是没有缺口。
                 continue
             dropped.append(f"{name} ({kind.replace(chr(95), chr(32)).title()})")
             continue
         if name.strip().lower() == "multiattack":
-            if parse_multiattack(action, attacks) is None:
-                dropped.append(name)
+            if parse_multiattack(action, attacks, mapped_actions) is None:
+                reason = multiattack_gap(action, mapped_actions)
+                dropped.append(f"{name} ({reason})" if reason else name)
             continue
-        parsed = parse_prose_attack(action, 0)
-        if parsed is None and parse_save_action(action) is None:
-            # 结构化攻击已产出时，prose 解析失败不是缺口。
-            if not any(str(attack.get("name") or "") == name for attack in attacks):
-                dropped.append(name)
-            continue
-        if parsed is not None:
+        if kind == "ACTION" and name in mapped:
             limits = action.get("usage_limits") or {}
             if str(limits.get("type") or "").upper() == "RECHARGE_ON_ROLL":
                 dropped.append(f"{name} (Recharge)")
-            desc = str(action.get("desc") or "")
-            if not parse_riders(desc) and _CLAIMS_A_RIDER.search(desc):
-                dropped.append(f"{name} (rider)")
+            gap = _claimed_rider_gap(name, desc, list(mapped[name].get("riders") or []))
+            if gap:
+                dropped.append(gap)
+            continue
+        save_action = parse_save_action(action)
+        if save_action is not None:
+            # 只判"落地的 rider 里有没有它的位置"，不按句裁：save 动作的
+            # 伤害句本身不含线索，而失败句里的条件正是要找的东西。
+            if _CLAIMS_AN_AREA.search(desc) and save_action.get("area") is None:
+                # 原文写了"每个生物在一个区域内"，而区域抄不出来：这条动作会被
+                # 静默当成单体。宁可记缺口，也不让目录宣称一个它做不到的范围。
+                dropped.append(f"{name} (area)")
+            riders = [
+                row for row in
+                [*(save_action.get("on_fail") or []), *(save_action.get("on_success") or [])]
+                if "damage" not in row
+            ]
+            gap = _claimed_rider_gap(name, desc, riders)
+            if gap:
+                dropped.append(gap)
+            continue
+        dropped.append(name)
     for trait in record.get("traits") or []:
         if not map_traits([trait]):
             dropped.append(str(trait.get("name") or ""))
+            continue
+        if str(trait.get("name") or "").strip().lower() == "legendary resistance":
+            desc = str(trait.get("desc") or "")
+            if _LAIR_VARIANT.search(desc):
+                # "3/Day, or 4/Day in Lair"：巢穴那一份没有参数可放，
+                # 收进来会让"在巢穴里"永远是 3 次。
+                dropped.append(f"{trait.get('name')} (Lair variant)")
     return sorted({name for name in dropped if name})
 
 

@@ -153,6 +153,9 @@ class CombatReducerMixin:
             "dnd2024.damage.reduced",
             # Multiattack 提前收尾的回执：剩余几击没打出去，原因写在事件里。
             "dnd2024.multiattack.truncated",
+            # 动作型 part 不可用（次数/充能耗尽）时被跳过：状态不变，原因在
+            # 事件里。SRD 只印 "uses Roar."，而 Roar 是 3/日——见 S0-MM8f。
+            "dnd2024.multiattack.part_skipped",
         }:
             return
         if event_type == "dnd2024.encounter.readiness.changed":

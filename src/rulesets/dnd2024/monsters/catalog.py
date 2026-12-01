@@ -30,6 +30,31 @@ def cr_value(label: str) -> float:
     return float(text)
 
 
+#: 挑战等级 → 熟练加值。2024 规则里它是 CR 的函数，不是印在条目上的自由字段。
+#: 表格在这里是"规则的家"：导入器复述一次（它不 import 引擎），两边由
+#: `tests/rulesets/test_dnd2024_srd_importer.py` 的对照用例钉住。
+PROFICIENCY_BONUS_BY_CR: tuple[tuple[float, int], ...] = (
+    (4.0, 2), (8.0, 3), (12.0, 4), (16.0, 5), (20.0, 6), (24.0, 7), (28.0, 8),
+)
+
+
+def proficiency_bonus_for_cr(label: str) -> int:
+    """The proficiency bonus a creature of this CR has.
+
+    超过 28 的是 +9（CR 29–30）；CR 为负或不可解析时按最低档处理——一只
+    读不出等级的怪不该因此拿到 +9。
+    """
+
+    try:
+        value = cr_value(label)
+    except (TypeError, ValueError):
+        return 2
+    for ceiling, bonus in PROFICIENCY_BONUS_BY_CR:
+        if value <= ceiling:
+            return bonus
+    return 9
+
+
 def _gap_table(raw: Any) -> dict[str, list[str]]:
     """``{id: [reasons]}`` as a plain table; anything malformed is empty.
 

@@ -16,7 +16,14 @@ from .effect_items import (
     normalize_outcome_row,
     render_effect,
 )
-from .primitives import world_minutes, CombatIntentError, LEGENDARY_RESISTANCE_DEFAULT_PER_DAY, trait_ids, trait_params
+from .primitives import (
+    LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
+    CombatIntentError,
+    save_action_target_ids,
+    trait_ids,
+    trait_params,
+    world_minutes,
+)
 from .check_modifiers import active_modifiers, check_total
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
 
@@ -189,7 +196,7 @@ class CombatSavingThrowsMixin:
     def _save_action_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
-        """S0-MM3c: one save, then one of two declared outcomes.
+        """S0-MM3c: one save per target, then one of two declared outcomes.
 
         The save is the target's, rolled by the server; the damage comes from
         the branch the result selects.  Each part of that branch is its own
@@ -197,16 +204,21 @@ class CombatSavingThrowsMixin:
         not be halved as a lump.  ``usage_limits`` is settled in the same batch
         as the effect: an action that was spent must read as spent even if the
         target saved.
+
+        S0-MM8e: an area action names several targets, and every one of them
+        rolls its own save and takes its own outcome.  The action is spent once
+        -- ``action.spent`` is emitted before the loop, not inside it.
         """
 
         actor_id = str(intent["actor_id"])
-        target_id = str(intent["target_id"])
         actor = self._actor_view(instance, combat, actor_id)
         action = self._declared_action(actor, intent)
         if action is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("save action profile is not available to the actor")
-        target = self._actor_view(instance, combat, target_id)
         action_id = str(action.get("id") or "")
+        # S0-MM8e：一次动作可以影响多个目标，**每个目标各掷一次豁免、各吃一份
+        # 结果行**。动作本身只花一次（`action.spent` 只发一条）。
+        target_ids = save_action_target_ids(intent)
         events: list[dict[str, Any]] = [
             {
                 "type": "dnd2024.action.spent", "actor_id": actor_id,
@@ -218,6 +230,26 @@ class CombatSavingThrowsMixin:
                 "usage_limits": deepcopy(action.get("usage_limits")),
             },
         ]
+        for target_id in target_ids:
+            self._settle_save_action_for_target(
+                instance, combat, action, action_id, actor_id, target_id, events, rng,
+            )
+        return events
+
+    def _settle_save_action_for_target(
+        self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
+        action_id: str, actor_id: str, target_id: str,
+        events: list[dict[str, Any]], rng: Any,
+    ) -> None:
+        """One target's save and outcome rows, appended to ``events``.
+
+        Nothing is spent here: the caller owns the action budget.  The plain
+        ``save_action`` intent spends once and then calls this per target; a
+        Multiattack part (S0-MM8f) has already bought the action, so it only
+        settles the effect.
+        """
+
+        target = self._actor_view(instance, combat, target_id)
         check = self._saving_throw_check(
             instance, combat, target, target_id,
             str(action.get("ability") or ""), int(action.get("dc") or 0),
@@ -234,7 +266,8 @@ class CombatSavingThrowsMixin:
                 if isinstance(damage, dict) and damage.get("dice"):
                     event, _amount = self._damage_instance_event(
                         str(damage["dice"]), str(damage.get("type") or ""), target,
-                        False, rng, half=bool(check["success"] and damage.get("half_on_success")),
+                        False, rng,
+                        half=bool(check["success"] and damage.get("half_on_success")),
                     )
                     if event is not None:
                         events.append(event)
@@ -245,7 +278,6 @@ class CombatSavingThrowsMixin:
                     # 结果行自己掷过豁免，顺序与应用点一致（`duration` 在前）。
                     events=events, order=ORDER_APPLICATION,
                 ))
-        return events
 
     @staticmethod
     def _spend_action_resource(combat: dict[str, Any]) -> str:

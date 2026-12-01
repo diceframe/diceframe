@@ -45,6 +45,7 @@ from .obscurement import (
     sanctuary_zone_id,
 )
 from .primitives import (
+    SAVE_ACTION_MAX_TARGETS,
     slot_available,
     CombatIntentError,
     actor_kind as _actor_kind,
@@ -440,6 +441,11 @@ class CombatAvailabilityMixin:
                         "action_id": action_id,
                         "targets": targets,
                     }
+                    if kind == "save_action" and declaration.get("area") is not None:
+                        # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，
+                        # 否则它只能照着"一次一个"去发意图。
+                        entry["area"] = dict(declaration["area"])
+                        entry["max_targets"] = SAVE_ACTION_MAX_TARGETS
                     pool = declaration.get("pool")
                     if isinstance(pool, dict):
                         # 面板要能渲染"从这几把里挑 N 次"，所以把池本身投影出去，
@@ -465,6 +471,24 @@ class CombatAvailabilityMixin:
                             for row in choices
                             if isinstance(row, dict) and str(row.get("label") or "")
                         ]
+                        # S0-MM8f：分支里若含一个已经用尽的动作（充能/日限），
+                        # 那个分支现在就是不可选的。不投影的话界面会把它列成
+                        # 可选，玩家选了之后才被结算层静默跳过。
+                        blocked = [
+                            str(row.get("label") or "")
+                            for row in choices
+                            if isinstance(row, dict)
+                            and any(
+                                str(part.get("action_id") or "")
+                                and not self._action_usage(
+                                    actor, str(part["action_id"]),
+                                )["available"]
+                                for part in row.get("parts") or []
+                                if isinstance(part, dict)
+                            )
+                        ]
+                        if blocked:
+                            entry["unavailable_choice_ids"] = blocked
                     actions.append(entry)
         spells = self._available_spells(
             instance, actor, economy, hit_spell_decision(combat, current),

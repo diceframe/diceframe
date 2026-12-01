@@ -46,8 +46,10 @@ class CombatAttackResolutionMixin:
         ) -> bool:
             ...
         _actor_view: Any
+        _action_usage: Any
         _declared_action: Any
         _multiattack_parts: Any
+        _settle_save_action_for_target: Any
         _attack_check_window_offer: Any
         _attack_cost_event: Any
         _consume_attack_conditions: Any
@@ -104,13 +106,25 @@ class CombatAttackResolutionMixin:
 
     @staticmethod
     def attack_range_disadvantage(weapon: dict[str, Any], distance: int) -> bool:
-        """Whether this attack is past its normal range but still in long range."""
+        """Whether this attack is past its normal range but still in long range.
+
+        S0-MM8j：同时有近战与远程两档的攻击（"reach 5 ft. or range 20/60 ft."），
+        ``range`` 是贴身触及。超出触及就是在用远程那一档，边界要换成 ``ranged``
+        的两档——否则 10 尺投矛会被判成"长射程劣势"。
+        """
 
         normal = int(weapon.get("thrown_range") or weapon.get("range", 5) or 5)
         maximum = int(
             weapon.get("long_range") or weapon.get("thrown_range")
             or weapon.get("range", 5) or 5
         )
+        ranged = weapon.get("ranged")
+        if isinstance(ranged, dict):
+            melee = int(weapon.get("range", 5) or 5)
+            far_short = int(ranged.get("range") or 0)
+            far_long = int(ranged.get("long_range") or far_short)
+            if far_short > 0 and int(distance) > melee:
+                normal, maximum = far_short, max(far_long, melee)
         return normal < int(distance) <= maximum
 
     def _attack_check_mode(
@@ -422,7 +436,8 @@ class CombatAttackResolutionMixin:
         if action is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("multiattack profile is not available to the actor")
         parts = self._multiattack_parts(actor, action, intent)
-        total = sum(count for _attack, count in parts)
+        # 攻击上限只数攻击：动作型 part（S0-MM8f）不占攻击次数。
+        total = sum(count for kind, _payload, count in parts if kind == "attack")
         target = self._actor_view(instance, combat, target_id)
         remaining_hp = int(target["hp"])
         events: list[dict[str, Any]] = []
@@ -435,7 +450,46 @@ class CombatAttackResolutionMixin:
         # 同时保持对调用方 ``combat`` 的只读不变性。
         working_combat = combat
         made = 0
-        for attack, count in parts:
+        # 同一个动作在一次连击里可能出现两次（"Antennae twice"），而账本要到
+        # apply_batch 才落，所以本地记一份"这一批已经用了几次"。
+        used_this_batch: dict[str, int] = {}
+        for kind, payload, count in parts:
+            if kind == "action":
+                if remaining_hp <= 0:
+                    # 目标已经倒下：和攻击一样收尾，而不是对着尸体再掷一次豁免
+                    # （那会白烧日限、还会给尸体挂上条件）。
+                    events.append({
+                        "type": "dnd2024.multiattack.truncated",
+                        "actor_id": actor_id, "action_id": str(action.get("id") or ""),
+                        "reason": "target_defeated", "attacks_made": made,
+                        "attacks_left": max(total - made, 0),
+                    })
+                    return events
+                part_events = self._multiattack_action_part_events(
+                    instance, working_combat, payload, actor_id, target_id,
+                    int(count), rng, used_this_batch,
+                )
+                events.extend(part_events)
+                remaining_hp -= sum(
+                    -int(event.get("delta", 0) or 0)
+                    for event in part_events
+                    if event.get("type") == "resource.changed"
+                    and event.get("resource") == "hp"
+                    and event.get("target_id") == target_id
+                )
+                if any(
+                    event.get("type") == "dnd2024.decision.pending"
+                    for event in part_events
+                ):
+                    events.append({
+                        "type": "dnd2024.multiattack.truncated",
+                        "actor_id": actor_id, "action_id": str(action.get("id") or ""),
+                        "reason": "pending_decision", "attacks_made": made,
+                        "attacks_left": max(total - made, 0),
+                    })
+                    return events
+                continue
+            attack = payload
             for _ in range(count):
                 if remaining_hp <= 0:
                     events.append({
@@ -515,6 +569,72 @@ class CombatAttackResolutionMixin:
                     })
                     return events
         return events
+
+    def _multiattack_action_part_events(
+        self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
+        actor_id: str, target_id: str, count: int, rng: Any,
+        used_this_batch: dict[str, int],
+    ) -> list[dict[str, Any]]:
+        """One save action inside a Multiattack ("makes two Claws and uses X").
+
+        The action is already bought by the Multiattack, so nothing spends an
+        action here; the usage ledger is still charged, because "uses Roar" that
+        is 3/Day must read as spent.
+
+        An action that has run out is **skipped, not fatal**: SRD prints
+        "The sphinx makes two Claw attacks and uses Roar." without any
+        "if available", yet Roar is 3/Day -- the fourth such Multiattack cannot
+        be executed as written.  We do the attacks and leave an auditable
+        ``part_skipped`` event rather than refusing the whole turn, which would
+        leave the creature unable to act at all.
+        """
+
+        produced: list[dict[str, Any]] = []
+        action_id = str(action.get("id") or "")
+        actor = self._actor_view(instance, combat, actor_id)
+        raw_limits = action.get("usage_limits")
+        limits: dict[str, Any] = raw_limits if isinstance(raw_limits, dict) else {}
+        for _ in range(max(count, 1)):
+            # 账本要到 apply_batch 才落，所以"这一批还能用几次"必须在这里自己算：
+            # 只读一次快照会让 count=2 + 1/日 的动作连做两次。
+            if not self._action_still_available(actor, action_id, limits, used_this_batch):
+                produced.append({
+                    "type": "dnd2024.multiattack.part_skipped",
+                    "actor_id": actor_id, "action_id": action_id,
+                    "reason": "usage_exhausted",
+                })
+                break
+            used_this_batch[action_id] = used_this_batch.get(action_id, 0) + 1
+            produced.append({
+                "type": "dnd2024.action.used", "actor_id": actor_id,
+                "action_id": action_id,
+                "usage_limits": deepcopy(action.get("usage_limits")),
+            })
+            self._settle_save_action_for_target(
+                instance, combat, action, action_id, actor_id, target_id, produced, rng,
+            )
+        return produced
+
+    def _action_still_available(
+        self, actor: dict[str, Any], action_id: str,
+        limits: dict[str, Any], used_this_batch: dict[str, int],
+    ) -> bool:
+        """Whether the action may be used once more **in this batch**.
+
+        The ledger only moves on ``apply_batch``, so a second use in the same
+        Multiattack would otherwise read the stale snapshot and be granted.
+        """
+
+        usage = (actor.get("usage") or {}).get(action_id) or {}
+        if not bool(usage.get("available", True)):
+            return False
+        already = int(usage.get("used", 0) or 0) + int(used_this_batch.get(action_id, 0) or 0)
+        if "recharge" in limits and int(used_this_batch.get(action_id, 0) or 0) > 0:
+            # 充能动作用掉即不可用，直到持有者回合开始掷回。
+            return False
+        if "per_day" in limits:
+            return already < int(limits["per_day"])
+        return True
 
     def _great_weapon_fighting_die_floor(
         self, actor: dict[str, Any], weapon: dict[str, Any], intent: dict[str, Any],

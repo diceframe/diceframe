@@ -55,7 +55,9 @@ def test_a_ranged_prose_line_keeps_its_long_range() -> None:
     assert (profile["range"], profile["long_range"]) == (40, 160)
 
 
-def test_a_thrown_weapons_alternate_range_wins_over_melee_reach() -> None:
+def test_a_thrown_weapon_keeps_its_reach_next_to_its_ranged_form() -> None:
+    """S0-MM8j：以前是"远程档盖掉触及"，于是这只怪贴身时也算远程。"""
+
     action = {
         "name": "Light Hammer",
         "desc": "Melee or Ranged Attack Roll: +4, reach 10 ft. or range 20/60 ft. "
@@ -66,7 +68,8 @@ def test_a_thrown_weapons_alternate_range_wins_over_melee_reach() -> None:
     profile = IMP.parse_prose_attack(action, 0)
 
     assert profile is not None
-    assert (profile["range"], profile["long_range"]) == (20, 60)
+    assert (profile["range"], profile["long_range"]) == (10, 60)
+    assert profile["ranged"] == {"range": 20, "long_range": 60}
 
 
 def test_a_conditional_second_part_is_not_imported() -> None:
@@ -162,14 +165,642 @@ def test_an_unparsable_multiattack_is_a_gap() -> None:
     assert "Multiattack" in IMP.unmapped(record)
 
 
-def test_a_rider_that_lasts_until_the_source_turn_ends_keeps_its_anchor() -> None:
-    """"until the end of the couatl's next turn" 是"带过期"档里的一个锚点。
+def test_s0mm7_lets_a_clean_bite_pair_through_at_cr5() -> None:
+    """CR 5 的纯 repeat：两只同一攻击，形状 S0-MM5 早就会展开。"""
 
-    以前这种写法返回 None，整条 rider 被丢掉；它和 `_next_turn_start` 只差边界
-    在哪一侧，不是两种机制。
+    record = _record(
+        challenge_rating=5,
+        actions=[
+            {"name": "Bite", "action_type": "ACTION",
+             "desc": "Melee Attack Roll: +9, reach 5 ft. Hit: 22 (3d10 + 6) Piercing damage."},
+            {"name": "Multiattack", "action_type": "ACTION",
+             "desc": "The probe makes two Bite attacks."},
+        ],
+    )
+
+    assert IMP.unmapped(record) == []
+    entry = IMP.map_record(record)
+    assert entry["cr"] == "5"
+    assert entry["actions"][0]["repeat"] == {"attack_id": "bite-0", "count": 2}
+
+
+def test_s0mm7_keeps_a_cr5_caster_out_of_the_catalog() -> None:
+    """施法动作还没有消费者：整条记缺口，这个 CR 档就整只不进库。"""
+
+    record = _record(
+        challenge_rating=5,
+        actions=[
+            {"name": "Claw", "action_type": "ACTION",
+             "desc": "Melee Attack Roll: +5, reach 5 ft. Hit: 7 (1d8 + 3) Slashing damage."},
+            {"name": "Spellcasting", "action_type": "ACTION",
+             "desc": "The probe casts one of the following spells, requiring no "
+                     "material components and using Intelligence as the spellcasting "
+                     "ability (spell save DC 14): At will: mage hand, prestidigitation."},
+        ],
+    )
+
+    assert IMP.unmapped(record) == ["Spellcasting"]
+
+
+# ---------------------------------------------------------------------------
+# S0-MM7：缺口判定改成"读回已落地的 profile"，这一组钉住它挡下的四类误判。
+# ---------------------------------------------------------------------------
+
+def test_a_disease_paragraph_does_not_pass_for_the_riders_duration() -> None:
+    """Otyugh 的 Bite：`Poisoned` 后面没有期限，紧跟着的是一次长休豁免。
+
+    旧正则的 `until` 是可选的，`So` 吃掉 `...Poisoned condition. Whenever the
+    Poisoned target...` 里的 `s` 就当"没有期限"收下，rider 记为读成功；那条
+    疾病（每次长休 DC 15、HP 上限 −5）则无声消失。
     """
 
-    assert IMP.rider_duration("end", "couatl") == "attacker_next_turn_end"
-    assert IMP.rider_duration("start", "couatl") == "attacker_next_turn_start"
-    # 没有主语时仍然是"目标自己"的边界。
-    assert IMP.rider_duration("end", "") == "target_turn_end"
+    desc = (
+        "Melee Attack Roll: +6, reach 5 ft. 12 (2d8 + 3) Piercing damage, and the "
+        "target has the Poisoned condition. Whenever the Poisoned target finishes a "
+        "Long Rest, it is subjected to the following effect. Constitution Saving "
+        "Throw: DC 15. Failure: The target's Hit Point maximum decreases by 5."
+    )
+
+    riders = IMP.parse_riders(desc)
+
+    assert riders == [{"kind": "condition", "condition": "poisoned"}]
+
+
+def test_a_knockdown_with_no_deadline_ends_by_standing_up() -> None:
+    """S0-MM8a：``prone`` 没写期限不是缺口，规则只给它一种结束方式——站起来。
+
+    SRD 里 30 条攻击都写成 "it has the Prone condition."，那不是漏写，而是
+    "直到站起来"。写成 ``until_stand`` 之后这条攻击就不再是缺口。
+    """
+
+    record = _record(actions=[
+        {"name": "Tree Club", "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +8, reach 10 ft. 18 (3d8 + 5) Bludgeoning damage. "
+                 "If the target is a Large or smaller creature, it has the Prone condition."},
+    ])
+
+    assert IMP.unmapped(record) == []
+    attack = IMP.map_attacks(record["actions"])[0]
+    assert attack["riders"] == [
+        {"kind": "prone", "max_target_size": "large", "duration": "until_stand"},
+    ]
+
+
+def test_a_non_prone_condition_with_no_stated_duration_is_still_a_gap() -> None:
+    """``prone`` 有 ``stand_up`` 兜底，``poisoned`` 没有：这才是真缺口。"""
+
+    record = _record(actions=[
+        {"name": "Tentacle Slam", "action_type": "ACTION",
+         "desc": "Constitution Saving Throw: DC 14. Failure: 16 (3d8 + 3) Bludgeoning "
+                 "damage, and the target has the Stunned condition."},
+    ])
+
+    assert IMP.unmapped(record) == ["Tentacle Slam (condition without a stated duration)"]
+
+
+def test_a_stated_duration_still_counts_as_mapped() -> None:
+    record = _record(actions=[
+        {"name": "Trash Lob", "action_type": "ACTION",
+         "desc": "Ranged Attack Roll: +8, range 60/240 ft. 16 (2d10 + 5) Bludgeoning "
+                 "damage, and the target has the Poisoned condition until the end of "
+                 "its next turn."},
+    ])
+
+    assert IMP.unmapped(record) == []
+
+
+def test_a_save_action_that_also_stuns_is_no_longer_a_gap() -> None:
+    """S0-MM7 抓到的那个洞，S0-MM8a 补上了：条件现在真的进结果行。
+
+    判定仍然独立于产物——`unmapped` 读的是落地的行，不是"再解析一遍"，所以
+    这里能同时断言"没有缺口"和"行里确实有 Stunned"。
+    """
+
+    action = {
+        "name": "Tentacle Slam", "action_type": "ACTION",
+        "desc": "Constitution Saving Throw: DC 14. Failure: 16 (3d8 + 3) Bludgeoning "
+                "damage, and the target has the Stunned condition until the start of "
+                "the otyugh's next turn. Success: Half damage only.",
+    }
+    record = _record(actions=[action])
+
+    assert IMP.unmapped(record) == []
+    mapped = IMP.map_actions(record["actions"], [])
+    assert mapped[0]["on_fail"][1] == {
+        "condition": "stunned", "duration": "attacker_next_turn_start",
+    }
+
+
+def test_a_conditional_disease_clause_is_not_the_saves_rider() -> None:
+    """Otyugh 的 Bite：疾病段在 "Whenever ..." 之后，不该被算到攻击骑乘项上。"""
+
+    action = {
+        "name": "Bite", "action_type": "ACTION",
+        "desc": "Melee Attack Roll: +6, reach 5 ft. 12 (2d8 + 3) Piercing damage, and "
+                "the target has the Poisoned condition. Whenever the Poisoned target "
+                "finishes a Long Rest, it is subjected to the following effect. "
+                "Constitution Saving Throw: DC 15. Failure: The target's Hit Point "
+                "maximum decreases by 5.",
+    }
+
+    assert IMP.unmapped(_record(actions=[action])) == [
+        "Bite (condition without a stated duration)",
+    ]
+
+
+def test_a_legacy_parry_still_maps() -> None:
+    """S0-MM6 收的 Parry 是"只加固定值"的那一句。"""
+
+    record = _record(actions=[{
+        "name": "Parry", "action_type": "REACTION",
+        "desc": "The knight adds 2 to its AC against one melee attack that would hit it.",
+    }])
+
+    assert IMP.unmapped(record) == []
+
+
+def test_legendary_resistance_with_a_lair_variant_is_a_gap() -> None:
+    """"3/Day, or 4/Day in Lair"：巢穴那一份没有参数可放。"""
+
+    record = _record(traits=[{
+        "name": "Legendary Resistance", "desc": "Legendary Resistance (3/Day, or 4/Day in Lair).",
+    }])
+
+    assert IMP.unmapped(record) == ["Legendary Resistance (Lair variant)"]
+
+
+def test_rider_durations_match_the_engine() -> None:
+    """导入器不 import 引擎，所以闭集在这里复述了一次；分叉就会失配。"""
+
+    primitives = Path(__file__).resolve().parents[2] / "src/rulesets/dnd2024/combat/primitives.py"
+    spec = importlib.util.spec_from_file_location("dnd2024_primitives", primitives)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    assert IMP.RIDER_DURATIONS == module.RIDER_DURATIONS
+
+
+def test_s0mm8b_condition_immunities_keep_only_canonical_codes() -> None:
+    """防御栏原样进目录，但只收 15 个条件码。"""
+
+    defenses = {"condition_immunities": [
+        {"name": "Poisoned", "key": "poisoned"},
+        {"name": "Charmed", "key": "charmed"},
+        {"name": "Poisoned", "key": "poisoned"},
+        {"name": "Cannot Be Surprised", "key": "surprised"},
+    ]}
+
+    assert IMP.condition_immunities(defenses) == ["poisoned", "charmed"]
+
+
+def test_s0mm8b_a_missing_defence_column_is_an_empty_list() -> None:
+    assert IMP.condition_immunities({}) == []
+
+
+# ---------------------------------------------------------------------------
+# S0-MM8h：Parry 的加值照原文读
+# ---------------------------------------------------------------------------
+
+def test_a_parry_is_imported_with_the_number_it_prints() -> None:
+    """"adds 2 to its AC against that attack" → ``bonus: 2``，不是 ``proficiency``。
+
+    七只 Parry 的印刷值恰好都等于 PB，按 PB 落地在今天的 SRD 上看不出差别；
+    差别在下一版 SRD 或自制怪物上——那时候推算的会错。
+    """
+
+    record = _record(actions=[{
+        "name": "Parry", "action_type": "REACTION",
+        "desc": "_Trigger:_ The knight is hit by a melee attack roll while holding a "
+                "weapon. _Response:_ The knight adds 2 to its AC against that attack.",
+    }])
+
+    assert IMP.map_reactions(record["actions"]) == [
+        {"id": "parry", "kind": "ac_bonus", "bonus": 2},
+    ]
+    assert IMP.unmapped(record) == []
+
+
+def test_a_reaction_named_parry_without_a_number_is_not_that_reaction() -> None:
+    """Black Pudding 的 "Parry" 其实是分裂：名字撞了，内容不是这条反应。"""
+
+    record = _record(actions=[{
+        "name": "Parry", "action_type": "REACTION",
+        "desc": "_Trigger:_ While the pudding is Large or Medium and has 10+ Hit Points, "
+                "it becomes Bloodied. _Response:_ The pudding splits into two new "
+                "Black Puddings.",
+    }])
+
+    assert IMP.map_reactions(record["actions"]) == []
+    assert IMP.unmapped(record) == ["Parry (Reaction)"]
+
+
+def test_a_condition_in_the_failure_sentence_reaches_the_outcome_row() -> None:
+    """S0-MM8a：条件必须真的写进 ``on_fail``，不是只在账本上"算已解析"。
+
+    审核抓到的那类静默丢失，根因就是"账本说解析了、产物里没有"。
+    """
+
+    action = {
+        "name": "Tentacle Slam", "action_type": "ACTION",
+        "desc": "Constitution Saving Throw: DC 14. Failure: 16 (3d8 + 3) Bludgeoning "
+                "damage, and the target has the Stunned condition until the start of "
+                "the otyugh's next turn. Success: Half damage only.",
+    }
+
+    parsed = IMP.parse_save_action(action)
+
+    assert parsed is not None
+    assert parsed["on_fail"] == [
+        {"damage": [{"dice": "3d8+3", "type": "bludgeoning"}]},
+        {"condition": "stunned", "duration": "attacker_next_turn_start"},
+    ]
+
+
+def test_a_size_gated_condition_in_the_failure_sentence_keeps_the_gate() -> None:
+    action = {
+        "name": "Shield Bash", "action_type": "ACTION",
+        "desc": "Strength Saving Throw: DC 15, one creature within 5 feet. Failure: "
+                "9 (2d4 + 4) Bludgeoning damage. If the target is a Medium or smaller "
+                "creature, it has the Prone condition.",
+    }
+
+    parsed = IMP.parse_save_action(action)
+
+    assert parsed is not None
+    assert parsed["on_fail"][1] == {
+        "condition": "prone", "duration": "until_stand", "max_target_size": "medium",
+    }
+
+
+def test_every_canonical_condition_is_parsable() -> None:
+    """手写清单一定会漏：上一版漏了 Stunned，Otyugh 的招牌因此永远解析不出来。"""
+
+    for code in IMP.CONDITION_CODES_PATTERN:
+        desc = f"Melee Attack Roll: +5, reach 5 ft. 5 (1d6 + 2) Piercing damage, and the target has the {code.capitalize()} condition."
+        assert IMP.parse_riders(desc), code
+
+
+# ---------------------------------------------------------------------------
+# S0-MM8d：三段连击与逗号名单
+# ---------------------------------------------------------------------------
+
+def test_a_three_part_combo_is_imported_in_order() -> None:
+    """"two Claw attacks and one Sting attack" —— 三段，不是两段。"""
+
+    record = _record(actions=[
+        {"name": "Claw", "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage."},
+        {"name": "Sting", "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +4, reach 5 ft. 5 (1d4 + 2) Piercing damage."},
+        {"name": "Multiattack", "action_type": "ACTION",
+         "desc": "The probe makes two Claw attacks and one Sting attack."},
+    ])
+    attacks = IMP.map_attacks(record["actions"])
+
+    parsed = IMP.parse_multiattack(record["actions"][2], attacks)
+
+    assert parsed is not None
+    assert parsed["combo"] == [
+        {"attack_id": "claw-0", "count": 2},
+        {"attack_id": "sting-0", "count": 1},
+    ]
+    assert IMP.unmapped(record) == []
+
+
+def test_a_comma_separated_pool_keeps_every_option() -> None:
+    """"using Bite, Claw, or Harpoon in any combination" —— 名字之间是逗号。"""
+
+    record = _record(actions=[
+        {"name": n, "action_type": "ACTION",
+         "desc": f"Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage."}
+        for n in ("Bite", "Claw", "Harpoon")
+    ] + [{"name": "Multiattack", "action_type": "ACTION",
+          "desc": "The probe makes two attacks, using Bite, Claw, or Harpoon in any "
+                  "combination."}])
+    attacks = IMP.map_attacks(record["actions"])
+
+    parsed = IMP.parse_multiattack(record["actions"][-1], attacks)
+
+    assert parsed is not None
+    assert parsed["pool"]["attacks"] == ["bite-0", "claw-0", "harpoon-0"]
+    assert IMP.unmapped(record) == []
+
+
+# ---------------------------------------------------------------------------
+# S0-MM8e：区域声明
+# ---------------------------------------------------------------------------
+
+def test_a_printed_area_is_carried_as_fact() -> None:
+    """区域是原文印的事实；几何判定不在这一层（GAP-40 的剩余项）。"""
+
+    assert IMP.parse_save_area(
+        "Dexterity Saving Throw: DC 11, each creature in a 15-foot-long, "
+        "5-foot-wide Line. Failure: 22 (4d6) Acid damage."
+    ) == {"shape": "line", "size_ft": 15, "width_ft": 5}
+    assert IMP.parse_save_area(
+        "Dexterity Saving Throw: DC 13, each creature in a 15-foot Cone."
+    ) == {"shape": "cone", "size_ft": 15}
+    assert IMP.parse_save_area(
+        "Dexterity Saving Throw: DC 10, each creature in a 10-foot-radius Sphere "
+        "centered on that point."
+    ) == {"shape": "sphere", "size_ft": 10}
+    # 单体动作没有区域，不能凭空补一个。
+    assert IMP.parse_save_area(
+        "Dexterity Saving Throw: DC 12, one creature within 5 feet."
+    ) is None
+
+
+def test_a_single_target_save_action_gets_no_area_field() -> None:
+    action = {
+        "name": "Shield Bash", "action_type": "ACTION",
+        "desc": "Strength Saving Throw: DC 15, one creature within 5 feet. Failure: "
+                "9 (2d4 + 4) Bludgeoning damage.",
+    }
+
+    parsed = IMP.parse_save_action(action)
+
+    assert parsed is not None
+    assert "area" not in parsed
+
+
+# ---------------------------------------------------------------------------
+# S0-MM8f：Multiattack 的动作型 part（A / B / C / D）
+# ---------------------------------------------------------------------------
+
+def _multiattack_record(desc: str, attacks: list[str], *, action: str = "") -> dict:
+    rows = [
+        {"name": name, "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +5, reach 5 ft. 5 (1d6 + 2) Piercing damage."}
+        for name in attacks
+    ]
+    if action:
+        rows.append({
+            "name": action, "action_type": "ACTION",
+            "desc": "Strength Saving Throw: DC 15, one creature within 5 feet. Failure: "
+                    "9 (2d4 + 4) Bludgeoning damage.",
+        })
+    rows.append({"name": "Multiattack", "action_type": "ACTION", "desc": desc})
+    return _record(actions=rows)
+
+
+def test_a_combo_can_carry_a_save_action_part() -> None:
+    """A 类："makes two Pincer attacks and uses Paralyzing Tentacles"。"""
+
+    record = _multiattack_record(
+        "The probe makes two Pincer attacks and uses Shield Bash.",
+        ["Pincer"], action="Shield Bash",
+    )
+    attacks = IMP.map_attacks(record["actions"])
+    actions = IMP.map_actions(record["actions"], attacks)
+
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert multi["combo"] == [
+        {"attack_id": "pincer-0", "count": 2},
+        {"action_id": "save-0", "count": 1},
+    ]
+    assert IMP.unmapped(record) == []
+
+
+def test_a_replace_becomes_a_two_branch_choice() -> None:
+    """B 类："It can replace one attack with a use of Shield Bash"。"""
+
+    record = _multiattack_record(
+        "The probe makes three Spear attacks. It can replace one attack with a use "
+        "of Shield Bash.",
+        ["Spear"], action="Shield Bash",
+    )
+    attacks = IMP.map_attacks(record["actions"])
+    actions = IMP.map_actions(record["actions"], attacks)
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert [row["label"] for row in multi["choice"]] == [
+        "attacks_only", "replace_with_action",
+    ]
+    assert multi["choice"][1]["parts"] == [
+        {"attack_id": "spear-0", "count": 2},
+        {"action_id": "save-0", "count": 1},
+    ]
+
+
+def test_a_replace_that_names_the_attacked_part_drops_that_part() -> None:
+    """"replace **the Claw** attack" 换掉的是指名的那一击，不是最后一击。"""
+
+    record = _multiattack_record(
+        "The probe makes one Ram attack, one Bite attack, and one Claw attack. "
+        "It can replace the Claw attack with a use of Shield Bash.",
+        ["Ram", "Bite", "Claw"], action="Shield Bash",
+    )
+    attacks = IMP.map_attacks(record["actions"])
+    actions = IMP.map_actions(record["actions"], attacks)
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert multi["choice"][1]["parts"] == [
+        {"attack_id": "ram-0", "count": 1},
+        {"attack_id": "bite-0", "count": 1},
+        {"action_id": "save-0", "count": 1},
+    ]
+
+
+def test_a_pool_can_express_replace_one_attack_with_another_attack() -> None:
+    """C 类：狼人那种"换成一记 Bite 攻击"，用 ``at_most`` 表达，不需要新契约。"""
+
+    record = _multiattack_record(
+        "The probe makes two attacks, using Scratch or Longbow in any combination. "
+        "It can replace one attack with a Bite attack.",
+        ["Scratch", "Longbow", "Bite"],
+    )
+    attacks = IMP.map_attacks(record["actions"])
+    actions = IMP.map_actions(record["actions"], attacks)
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert multi["pool"] == {
+        "attacks": ["scratch-0", "longbow-0", "bite-0"],
+        "count": 2,
+        "at_most": [{"attack_id": "bite-0", "count": 1}],
+    }
+
+
+def test_a_whole_group_or_with_different_counts_is_two_branches() -> None:
+    """D 类："one Claws and one Tail, or it makes two Hurl Flame"。"""
+
+    record = _multiattack_record(
+        "The probe makes one Claws attack and one Tail attack, or it makes two "
+        "Hurl Flame attacks.",
+        ["Claws", "Tail", "Hurl Flame"],
+    )
+    attacks = IMP.map_attacks(record["actions"])
+    actions = IMP.map_actions(record["actions"], attacks)
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert [row["parts"] for row in multi["choice"]] == [
+        [{"attack_id": "claws-0", "count": 1}, {"attack_id": "tail-0", "count": 1}],
+        [{"attack_id": "hurl-flame-0", "count": 2}],
+    ]
+
+
+def test_an_action_part_that_does_not_resolve_is_left_a_gap() -> None:
+    """引用一个没落地的动作时整条不解析：不能宣称引擎执行不了的动作。"""
+
+    record = _multiattack_record(
+        "The probe makes two Pincer attacks and uses Spellcasting.", ["Pincer"],
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+
+    assert not [row for row in actions if row["kind"] == "multiattack"]
+    assert IMP.unmapped(record) == ["Multiattack"]
+
+
+# ---------------------------------------------------------------------------
+# S0-MM8i：熟练加值按挑战等级给，不再一律 +2
+# ---------------------------------------------------------------------------
+
+def test_the_cr_table_matches_the_engine() -> None:
+    """导入器不 import 引擎，所以表复述了一次；分叉就会失配。"""
+
+    from src.rulesets.dnd2024.monsters.catalog import (
+        PROFICIENCY_BONUS_BY_CR,
+        proficiency_bonus_for_cr as engine_bonus,
+    )
+
+    assert IMP.PROFICIENCY_BONUS_BY_CR == PROFICIENCY_BONUS_BY_CR
+    for label in ("0", "1/8", "1", "4", "5", "8", "9", "12", "13", "16", "17", "20", "30"):
+        assert IMP.proficiency_bonus_for_cr({"challenge_rating": label}) == (
+            engine_bonus(label)
+        ), label
+
+
+def test_a_cr5_creature_gets_three() -> None:
+    """feed 把 proficiency_bonus 全给成 null，早先的 ``or 2`` 让 CR 5 也拿 +2。"""
+
+    assert IMP.proficiency_bonus_for_cr({"challenge_rating": 5}) == 3
+    assert IMP.proficiency_bonus_for_cr({"challenge_rating": 4}) == 2
+    assert IMP.proficiency_bonus_for_cr({"challenge_rating": 17}) == 6
+
+
+def test_a_printed_bonus_wins_over_the_table() -> None:
+    """原文若印了加值，就以原文为准——自制怪物可以偏离默认。"""
+
+    assert IMP.proficiency_bonus_for_cr(
+        {"challenge_rating": 5, "proficiency_bonus": 5},
+    ) == 5
+
+
+# ---------------------------------------------------------------------------
+# S0-MM8j：近战 / 远程两档射程
+# ---------------------------------------------------------------------------
+
+def test_a_thrown_weapon_keeps_both_its_reach_and_its_ranged_form() -> None:
+    """"reach 5 ft. or range 20/60 ft." 是两档，只留一档就会丢另一档。"""
+
+    record = _record(actions=[{
+        "name": "Spear", "action_type": "ACTION",
+        "desc": "Melee or Ranged Attack Roll: +7, reach 5 ft. or range 20/60 ft. "
+                "11 (2d6 + 4) Piercing damage.",
+    }])
+
+    attack = IMP.map_attacks(record["actions"])[0]
+
+    assert attack["range"] == 5, "range 记贴身触及"
+    assert attack["long_range"] == 60, "long_range 记最远可达"
+    assert attack["ranged"] == {"range": 20, "long_range": 60}
+
+
+def test_a_structured_thrown_weapon_keeps_all_three_numbers() -> None:
+    """feed 对投掷武器给三个数：reach 10 / range 20 / long 60。"""
+
+    record = _record(actions=[{
+        "name": "Light Hammer", "action_type": "ACTION",
+        "desc": "Melee or Ranged Attack Roll: +4, reach 10 ft. or range 20/60 ft. "
+                "9 (3d4 + 2) Bludgeoning damage.",
+        "attacks": [{
+            "name": "Light Hammer attack", "to_hit_mod": 4,
+            "reach": 10, "range": 20, "long_range": 60,
+            "damage_die_count": 3, "damage_die_type": "D4", "damage_bonus": 2,
+            "damage_type": {"key": "bludgeoning"},
+        }],
+    }])
+
+    attack = IMP.map_attacks(record["actions"])[0]
+
+    assert (attack["range"], attack["long_range"]) == (10, 60)
+    assert attack["ranged"] == {"range": 20, "long_range": 60}
+
+
+def test_a_purely_ranged_attack_has_no_ranged_form() -> None:
+    """只有一档时不写 ``ranged``：那会把"唯一射程"说成"第二形态"。"""
+
+    record = _record(actions=[{
+        "name": "Longbow", "action_type": "ACTION",
+        "desc": "Ranged Attack Roll: +4, range 150/600 ft. 5 (1d8 + 2) Piercing damage.",
+    }])
+
+    attack = IMP.map_attacks(record["actions"])[0]
+
+    assert "ranged" not in attack
+    assert (attack["range"], attack["long_range"]) == (150, 600)
+
+
+# ---------------------------------------------------------------------------
+# S0-MM8k：A5–A8 的四条边角
+# ---------------------------------------------------------------------------
+
+def test_two_branches_that_share_a_first_word_still_get_distinct_labels() -> None:
+    """``hurl-flame`` 与 ``hurl-rock`` 的首词都是 hurl：以前撞名就整条丢弃。"""
+
+    record = _multiattack_record(
+        "The probe makes two Hurl Flame attacks, or it makes two Hurl Rock attacks.",
+        ["Hurl Flame", "Hurl Rock"],
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    labels = [row["label"] for row in multi["choice"]]
+    assert len(set(labels)) == 2, labels
+    assert all(len(label) <= 32 for label in labels)
+
+
+def test_an_area_action_is_not_used_as_a_multiattack_part() -> None:
+    """区域动作当 part 时只有一个目标，打不出它的范围——不导入，并写明原因。"""
+
+    record = _multiattack_record(
+        "The probe makes two Claw attacks and uses Breath.",
+        ["Claw"], action="Breath",
+    )
+    record["actions"][-2]["desc"] = (
+        "Dexterity Saving Throw: DC 15, each creature in a 15-foot Cone. "
+        "Failure: 7 (2d6) Fire damage."
+    )
+
+    assert IMP.unmapped(record) == ["Multiattack (area action)"]
+
+
+def test_an_action_that_changes_the_target_before_attacks_is_left_a_gap() -> None:
+    """动作施加条件之后再打攻击：后续攻击看不到那个条件，所以不导入。"""
+
+    record = _multiattack_record(
+        "The probe makes one Claw attack and uses Roar. It then makes one Claw attack.",
+        ["Claw"], action="Roar",
+    )
+    record["actions"][-2]["desc"] = (
+        "Wisdom Saving Throw: DC 13, one creature within 30 feet. Failure: "
+        "9 (2d4 + 4) Psychic damage, and the target has the Frightened condition "
+        "until the end of its next turn."
+    )
+
+    assert IMP.unmapped(record) == ["Multiattack (effect ordering)"]
+
+
+def test_an_action_that_changes_the_target_last_is_still_imported() -> None:
+    """动作放在最后就没有"后续攻击看不到条件"的问题。"""
+
+    record = _multiattack_record(
+        "The probe makes two Claw attacks and uses Roar.",
+        ["Claw"], action="Roar",
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+    multi = next(row for row in actions if row["kind"] == "multiattack")
+
+    assert multi["combo"][-1] == {"action_id": "save-0", "count": 1}
+    assert IMP.unmapped(record) == []

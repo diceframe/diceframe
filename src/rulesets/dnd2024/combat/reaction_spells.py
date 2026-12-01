@@ -197,16 +197,26 @@ class CombatReactionSpellsMixin:
             return []
         if not self._reaction_eligible(combat, defender):
             return []
-        bonus = int(defender.get("proficiency_bonus", 0) or 0)
-        if bonus <= 0:
-            return []
-        return [
-            {"kind": "parry", "reaction_id": str(row.get("id") or ""), "bonus": bonus}
-            for row in defender.get("reactions") or []
-            if isinstance(row, dict)
-            and str(row.get("kind") or "") == "ac_bonus"
-            and str(row.get("bonus") or "") == "proficiency"
-        ]
+        proficiency = int(defender.get("proficiency_bonus", 0) or 0)
+        choices: list[dict[str, Any]] = []
+        for row in defender.get("reactions") or []:
+            if not isinstance(row, dict) or str(row.get("kind") or "") != "ac_bonus":
+                continue
+            declared = row.get("bonus")
+            # 印刷值是固定数字时照原文用；写 ``proficiency`` 才去读 PB。
+            # SRD 里七只 Parry 的数字恰好都等于 PB，但规则该按原文走。
+            if isinstance(declared, int) and not isinstance(declared, bool):
+                bonus = declared
+            elif declared == "proficiency":
+                bonus = proficiency
+            else:
+                continue
+            if bonus <= 0:
+                continue
+            choices.append({
+                "kind": "parry", "reaction_id": str(row.get("id") or ""), "bonus": bonus,
+            })
+        return choices
 
     def _reaction_feature_choices(
         self, combat: dict[str, Any], defender: dict[str, Any],

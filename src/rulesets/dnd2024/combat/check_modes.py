@@ -417,10 +417,8 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                     continue
                 profile = engine._declared_attack(actor, intent)
                 distance = engine._distance(combat, actor_id, target["actor_id"])
-                normal = int(profile.get("thrown_range") or profile["range"])
-                maximum = int(profile.get("long_range") or profile.get("thrown_range") or profile["range"])
                 result["previews"].append({"weapon_ref": weapon["weapon_ref"], "target_id": target["actor_id"],
                     "label": f"{weapon.get('name') or weapon['weapon_ref']} → {target.get('name') or target['actor_id']}",
                     **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]),
-                                  normal < distance <= maximum, combat=combat)})
+                                  engine.attack_range_disadvantage(profile, distance), combat=combat)})
     return result
