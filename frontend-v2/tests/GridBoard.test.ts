@@ -1,6 +1,6 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick, ref } from 'vue'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../src/composables/useLocale', () => ({
   useLocale: () => ({
@@ -9,7 +9,12 @@ vi.mock('../src/composables/useLocale', () => ({
   }),
 }))
 
+vi.mock('../src/api/generatedImages', () => ({
+  generatedImageUrl: vi.fn(),
+}))
+
 import GridBoard from '../src/features/rulesets/dnd2024/combat/hud/GridBoard.vue'
+import { generatedImageUrl } from '../src/api/generatedImages'
 import type { BattleToken } from '../src/features/rulesets/dnd2024/combat/hud/battleView'
 import type { RulesetGridBoard } from '../src/api/types'
 import type { BattlefieldLabels } from '../src/features/rulesets/dnd2024/combat/hud/labels'
@@ -52,6 +57,11 @@ function mountBoard(props: Partial<InstanceType<typeof GridBoard>['$props']> = {
   svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 400, right: 400, bottom: 400, x: 0, y: 0, toJSON: () => ({}) })
   return wrapper
 }
+
+afterEach(() => {
+  vi.clearAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('GridBoard', () => {
   it('renders the board, walls and one group per token', () => {
@@ -115,5 +125,28 @@ describe('GridBoard', () => {
     await nextTick()
     expect(wrapper.emitted('chooseCell')).toBeUndefined()
     expect(wrapper.emitted('selectToken')).toEqual([['player:a']])
+  })
+
+  it('revokes a portrait blob URL once a refresh supersedes it', async () => {
+    const generated = vi.mocked(generatedImageUrl)
+    generated.mockResolvedValueOnce('blob:old').mockResolvedValueOnce('blob:new')
+    const revokeObjectURL = vi.fn()
+    class MockURL extends URL {}
+    MockURL.createObjectURL = vi.fn(() => 'blob:unused')
+    MockURL.revokeObjectURL = revokeObjectURL
+    vi.stubGlobal('URL', MockURL)
+
+    const wrapper = mountBoard({
+      tokens: [token('player:a', 0, 0, { portrait: { kind: 'generated', asset_id: 'a1' } })],
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-token="player:a"] image').attributes('href')).toBe('blob:old')
+
+    await wrapper.setProps({
+      tokens: [token('player:a', 0, 0, { portrait: { kind: 'generated', asset_id: 'a2' } })],
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-token="player:a"] image').attributes('href')).toBe('blob:new')
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:old')
   })
 })
