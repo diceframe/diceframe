@@ -26,6 +26,10 @@ BASE_DELAY = 2.0         # 基础重试间隔（秒）
 LENGTH_RETRY_FACTOR = 2    # finish_reason=length 时重试放大 max_tokens 的倍数
 LENGTH_RETRY_MAX_MULT = 4  # 最大放大到原始 max_tokens 的多少倍
 
+# 截断升档只留一条文案：本地化棘轮（ADR-0015 §8）不允许 src/llm 新增用户可见
+# CJK 字面量，阶段名沿用已有的机器名（native / native_truncation_retry / json_*）。
+_TRUNCATION_RETRY_LOG = "%s 输出截断，提高 max_tokens 重试 (%s): %d -> %d"
+
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
@@ -282,8 +286,8 @@ class LLMClient:
                         reason = record_failure(exc)
                         if index + 1 < len(budgets):
                             logger.warning(
-                                "模型原生工具调用输出截断，提高 max_tokens 重试 (%s): %d -> %d",
-                                provider.provider_name, budget, budgets[index + 1],
+                                _TRUNCATION_RETRY_LOG,
+                                ledger.stage, provider.provider_name, budget, budgets[index + 1],
                             )
                             await asyncio.sleep(BASE_DELAY * 0.5)
                             continue
@@ -356,8 +360,8 @@ class LLMClient:
                         if attempt >= len(fallback_budgets):
                             raise
                         logger.warning(
-                            "JSON 回退输出截断，提高 max_tokens 重试 (%s): %d -> %d",
-                            provider.provider_name, budget, fallback_budgets[attempt],
+                            _TRUNCATION_RETRY_LOG,
+                            ledger.stage, provider.provider_name, budget, fallback_budgets[attempt],
                         )
                         await asyncio.sleep(BASE_DELAY * 0.5)
                 calls = _parse_json_tool_calls(response.content, allow_legacy=force_tool_choice)
