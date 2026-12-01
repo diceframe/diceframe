@@ -6,7 +6,9 @@
    其中的中日文字面量要么是待迁文案、要么是机制表（如 `constants.py` 的关键词
    表）；两者都不许增长，出现新的机械文件也直接失败。
 2. **全仓 CJK 字面量按包 ratchet**。`scripts/localization_baseline.json` 记录
-   当前数量，只允许减少；完成一处迁移就把基线调低。
+   当前数量，只允许减少；完成一处迁移就把基线调低。计数口径是**字面量出现
+   次数**，不是行数：按行去重会让结果随 Python 版本变化（3.11 把相邻 f-string
+   的每段都报成首行行号），而棘轮必须只受源码影响。
 
 用法::
 
@@ -51,7 +53,14 @@ def _docstring_ids(tree: ast.AST) -> set[int]:
 
 
 def cjk_literals(path: Path) -> list[int]:
-    """Line numbers of runtime string literals containing CJK, docstrings excluded."""
+    """Runtime string literals containing CJK, one entry per occurrence.
+
+    计数口径是「字面量出现次数」，不是「出现行数」。按行去重会让同一份代码在
+    不同解释器上给出不同数字：相邻 f-string 隐式拼接时，3.11 把每个部分都报成
+    首行的行号（``set()`` 后少算），3.12+ 按各自行号上报。实测同一棵树在
+    3.11 / 3.12 / 3.13 上按行去重分别得到 3046 / 3133 / —，按出现次数都是 4071。
+    棘轮必须只受源码影响，否则 3.12+ 的开发者会看到与自身改动无关的红灯。
+    """
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SyntaxWarning)  # 被扫描文件自身的转义告警
@@ -64,7 +73,7 @@ def cjk_literals(path: Path) -> list[int]:
         if id(node) in skip or not _has_cjk(node.value):
             continue
         lines.append(node.lineno)
-    return sorted(set(lines))
+    return sorted(lines)
 
 
 def _package(rel: str) -> str:
@@ -103,7 +112,11 @@ def main(argv: list[str]) -> int:
         BASELINE_PATH.write_text(
             json.dumps(
                 {
-                    "note": "ADR-0015 §8 ratchet: runtime CJK string literals. Only decrease.",
+                    "note": (
+                        "ADR-0015 §8 ratchet: runtime CJK string literals, counted per "
+                        "literal occurrence (not per line). Only decrease."
+                    ),
+                    "metric": "cjk-literal-occurrences",
                     "packages": dict(sorted(counts.items())),
                     "mechanics": dict(sorted(mechanics.items())),
                     "total": total,
