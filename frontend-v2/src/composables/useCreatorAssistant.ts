@@ -1,4 +1,4 @@
-import { ref, watch, type Ref } from 'vue'
+import { readonly, ref, watch, type Ref } from 'vue'
 import {
   cancelAssistantAgent,
   streamAssistantAgentConfirm,
@@ -97,15 +97,27 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
   const autoApprove = ref((() => {
     try { return localStorage.getItem('diceframe_creator_auto_approve') === '1' } catch { return false }
   })())
-  let activeScope = ''
+  // Read-only view of the scope whose transcript is currently loaded. Scoped
+  // conversation archives use it to prove they only ever write their own scope.
+  const activeScope = ref('')
+  const scopeChangeListeners = new Set<(previousScope: string, nextScope: string) => void>()
   let controller: AbortController | null = null
+  let actionController: AbortController | null = null
   let switchGeneration = 0
 
-  function persist(): void { saveState(activeScope, messages.value, sessionId.value) }
+  function persist(): void { saveState(activeScope.value, messages.value, sessionId.value) }
+
+  /** Register a callback that flushes state for the outgoing scope. */
+  function onBeforeScopeChange(listener: (previousScope: string, nextScope: string) => void): () => void {
+    scopeChangeListeners.add(listener)
+    return () => { scopeChangeListeners.delete(listener) }
+  }
 
   function resetRuntime(): void {
     controller?.abort()
     controller = null
+    actionController?.abort()
+    actionController = null
     streaming.value = false
     status.value = ''
     task.value = null
@@ -123,13 +135,13 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
 
   async function restoreSession(generation: number): Promise<void> {
     if (!sessionId.value) return
-    const expectedScope = activeScope
+    const expectedScope = activeScope.value
     try {
       const snapshot = await getAssistantAgentSession(sessionId.value)
-      if (generation !== switchGeneration || activeScope !== expectedScope || activeScope !== String(scope.value || '')) return
+      if (generation !== switchGeneration || activeScope.value !== expectedScope || activeScope.value !== String(scope.value || '')) return
       updateFromSession(snapshot)
     } catch {
-      if (generation !== switchGeneration || activeScope !== expectedScope || activeScope !== String(scope.value || '')) return
+      if (generation !== switchGeneration || activeScope.value !== expectedScope || activeScope.value !== String(scope.value || '')) return
       // A missing or expired project session only means the local transcript
       // remains available; the next request starts a fresh server session.
       sessionId.value = null
@@ -140,9 +152,19 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
 
   async function switchScope(nextScope: string): Promise<void> {
     const generation = ++switchGeneration
-    if (activeScope) persist()
+    const previousScope = activeScope.value
+    if (previousScope) persist()
+    // Flush dependent state (e.g. the conversation archive) while the assistant
+    // still belongs to the outgoing scope. Watcher order alone is unreliable:
+    // by the time a `scope` watcher runs, this composable may already have
+    // switched, which would archive the transcript under the new project.
+    if (previousScope !== nextScope) {
+      for (const listener of [...scopeChangeListeners]) {
+        try { listener(previousScope, nextScope) } catch { /* archiving is best effort */ }
+      }
+    }
     resetRuntime()
-    activeScope = nextScope
+    activeScope.value = nextScope
     messages.value = loadMessages(nextScope)
     sessionId.value = loadSession(nextScope)
     if (nextScope) await restoreSession(generation)
@@ -162,14 +184,14 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
     messages.value = JSON.parse(JSON.stringify(nextMessages)) as AssistantMessage[]
     sessionId.value = nextSessionId || null
     persist()
-    if (activeScope && sessionId.value) await restoreSession(generation)
+    if (activeScope.value && sessionId.value) await restoreSession(generation)
   }
 
   watch(scope, value => { void switchScope(String(value || '')) }, { immediate: true })
 
   async function send(text: string, locale = 'zh-CN', hiddenInstruction = ''): Promise<void> {
     const value = text.trim()
-    if (!value || !activeScope || streaming.value) return
+    if (!value || !activeScope.value || streaming.value) return
     const history: ChatMessage[] = messages.value
       .filter(message => message.content.trim())
       .map(({ role, content }) => ({ role, content: content.slice(0, 8_000) }))
@@ -189,8 +211,8 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
     controller = new AbortController()
     const requestSignal = controller.signal
     const generation = switchGeneration
-    const expectedScope = activeScope
-    const isCurrent = () => generation === switchGeneration && activeScope === expectedScope && !requestSignal.aborted
+    const expectedScope = activeScope.value
+    const isCurrent = () => generation === switchGeneration && activeScope.value === expectedScope && !requestSignal.aborted
     try {
       await streamAssistantAgent(requestMessages, locale, {
         onDelta(delta) {
@@ -213,7 +235,7 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
       }, requestSignal, sessionId.value || undefined, { route: 'creator',
         ...(expectedScope ? { project_id: expectedScope } : {}) })
     } catch (error: unknown) {
-      if (generation !== switchGeneration || activeScope !== expectedScope) return
+      if (generation !== switchGeneration || activeScope.value !== expectedScope) return
       const current = messages.value[assistantIdx]
       if (current) {
         if (error instanceof DOMException && error.name === 'AbortError') {
@@ -226,7 +248,7 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
         }
       }
     } finally {
-      if (generation === switchGeneration && activeScope === expectedScope) {
+      if (generation === switchGeneration && activeScope.value === expectedScope) {
         controller = null
         streaming.value = false
         persist()
@@ -238,6 +260,8 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
     const current = sessionId.value
     controller?.abort()
     controller = null
+    actionController?.abort()
+    actionController = null
     streaming.value = false
     if (current) void cancelAssistantAgent(current).catch(() => undefined)
   }
@@ -255,10 +279,14 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
     const approval = pendingApproval.value
     const currentSession = sessionId.value
     const generation = switchGeneration
-    const expectedScope = activeScope
+    const expectedScope = activeScope.value
     if (!approval || !currentSession || actionBusy.value) return undefined
     if (resume && (!approval.resumable || approval.expired || approval.recovery_required)) return undefined
-    const isCurrent = () => generation === switchGeneration && activeScope === expectedScope && sessionId.value === currentSession
+    const actionRequest = new AbortController()
+    actionController = actionRequest
+    const requestSignal = actionRequest.signal
+    const isCurrent = () => generation === switchGeneration && activeScope.value === expectedScope
+      && sessionId.value === currentSession && !requestSignal.aborted
     actionBusy.value = true
     actionError.value = ''
     try {
@@ -285,7 +313,7 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
             const current = messages.value[assistantIdx]
             if (!current) return
             const events = [...(current.events || []), { event, payload }]
-            messages.value[assistantIdx] = { ...current, events }
+            messages.value[assistantIdx] = { ...current, events: events.length > 40 ? events.slice(-40) : events }
             if (event === 'status') status.value = typeof payload.message === 'string' ? payload.message : ''
             if (event === 'task') task.value = payload as unknown as AgentSession['task']
           },
@@ -295,9 +323,9 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
           },
       }
       if (resume) {
-        await streamAssistantAgentResume(currentSession, approval.approval_id, approval.plan_digest, handlers)
+        await streamAssistantAgentResume(currentSession, approval.approval_id, approval.plan_digest, handlers, requestSignal)
       } else {
-        await streamAssistantAgentConfirm(currentSession, approval.approval_id, approval.plan_digest, approved, handlers)
+        await streamAssistantAgentConfirm(currentSession, approval.approval_id, approval.plan_digest, approved, handlers, requestSignal)
       }
       if (!isCurrent()) return undefined
       const result = confirmResult ?? { ok: false, error: 'No result received' }
@@ -311,7 +339,11 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
       actionError.value = error instanceof Error ? error.message : 'Assistant action failed.'
       return undefined
     } finally {
-      if (isCurrent()) actionBusy.value = false
+      if (actionController === actionRequest) actionController = null
+      // A user-initiated abort keeps the same scope/session; still release the
+      // busy flag even though `isCurrent()` now returns false.
+      if (generation === switchGeneration && activeScope.value === expectedScope
+        && sessionId.value === currentSession) actionBusy.value = false
     }
   }
 
@@ -336,6 +368,8 @@ export function useCreatorAssistant(scope: Ref<string | undefined>) {
   })
 
   return { messages, streaming, status, task, actionError, pendingApproval, actionBusy, autoApprove, toggleAutoApprove, send, stop, clear, loadConversation, confirmApproval, sessionId,
+    activeScope: readonly(activeScope),
+    onBeforeScopeChange,
     // Stubs to match useAssistant interface (not needed in creator context)
     drafts: ref<Record<string, import('./useAssistant').AssistantDraft>>({}),
     navigation: ref<import('./useAssistant').AssistantNavigation | null>(null),

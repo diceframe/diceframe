@@ -184,6 +184,50 @@ async def test_agent_runtime_isolates_project_global_and_owner_sessions(tmp_path
     assert runtime.snapshot("owner-1", sid_a)["status"] == "cancelled"
 
 
+@pytest.mark.asyncio
+async def test_agent_runtime_rejects_cross_project_session_reuse(tmp_path: Path) -> None:
+    runtime = AgentRuntime(AgentDependencies(
+        llm_client=lambda: None,
+        configuration_error=lambda _lang: None,
+        tools=(),
+        storage_dir=tmp_path / "sessions",
+    ))
+
+    async def drive(text: str, context: dict, session_id: str = "") -> str:
+        events: list[tuple[str, dict]] = []
+
+        async def emit(event, payload):
+            events.append((event, payload))
+
+        await runtime.run("owner-1", [{"role": "user", "content": text}], "en", context, session_id, emit)
+        return next(payload["session_id"] for event, payload in events if event == "session")
+
+    sid_a = await drive("project a task", {"route": "creator", "project_id": "project-a"})
+    assert "project a task" in [turn["content"] for turn in runtime.snapshot("owner-1", sid_a)["memory"]]
+
+    # Reusing project A's session while naming project B must fail closed and
+    # must not merge project B's turn into project A's server memory.
+    with pytest.raises(PermissionError):
+        await drive("project b task", {"route": "creator", "project_id": "project-b"}, sid_a)
+    memory_a = [turn["content"] for turn in runtime.snapshot("owner-1", sid_a)["memory"]]
+    assert "project a task" in memory_a
+    assert "project b task" not in memory_a
+
+    # Global and creator scopes never share a session either.
+    sid_global = await drive("global task", {"route": "play"})
+    with pytest.raises(PermissionError):
+        await drive("creator task", {"route": "creator", "project_id": "project-a"}, sid_global)
+    with pytest.raises(PermissionError):
+        await drive("global task", {"route": "play"}, sid_a)
+
+    # The creator project-list view makes no project claim, so it may continue
+    # the project session (existing behaviour) without being rebound to it.
+    await drive("list projects", {"route": "creator"}, sid_a)
+    memory_a = [turn["content"] for turn in runtime.snapshot("owner-1", sid_a)["memory"]]
+    assert "list projects" in memory_a
+    assert "project b task" not in memory_a
+
+
 def test_bound_history_preserves_first_and_recent_messages_within_budget() -> None:
     history = [
         {"kind": "request", "parts": [{"part_kind": "user-prompt", "content": "initial task"}]},

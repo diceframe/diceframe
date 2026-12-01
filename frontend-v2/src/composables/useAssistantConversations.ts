@@ -34,6 +34,10 @@ export interface ScopedConversationTarget {
   streaming: Ref<boolean>
   actionBusy: Ref<boolean>
   sessionId: Ref<string | null>
+  /** Scope whose transcript the assistant currently holds, when known. */
+  activeScope?: { readonly value: string }
+  /** Flush the outgoing scope before the assistant switches away from it. */
+  onBeforeScopeChange?: (listener: (previousScope: string, nextScope: string) => void) => () => void
   clear: () => void
   loadConversation: (messages: AssistantMessage[], sessionId: string | null) => Promise<void>
 }
@@ -202,6 +206,9 @@ function createScopedConversations(scope: Ref<string | undefined>, assistant: Sc
   let currentScope = ''
   const scopedItems = ref<AssistantConversation[]>([])
   const scopedActiveId = ref(newId())
+  // Bumped for every async selection so a stale load cannot report success on
+  // top of a newer conversation or a different project.
+  let selectionGeneration = 0
 
   function currentKey(): string {
     return scopedStorageKey(currentScope)
@@ -218,12 +225,16 @@ function createScopedConversations(scope: Ref<string | undefined>, assistant: Sc
     scopedActiveId.value = archive.activeId || newId()
   }
 
-  function syncScoped(): void {
-    if (!currentScope || currentScope !== String(scope.value || '')) return
+  /** Archive the assistant transcript into `targetScope` when it belongs there. */
+  function archiveScoped(targetScope: string): void {
+    if (!targetScope || targetScope !== currentScope) return
+    // Guard against cross-project writes: the assistant may already have
+    // switched scopes by the time a watcher runs.
+    if (assistant.activeScope && assistant.activeScope.value !== currentScope) return
     const index = scopedItems.value.findIndex(item => item.id === scopedActiveId.value)
     if (!assistant.messages.value.length) {
       if (index >= 0 && !scopedItems.value[index].messages.length) scopedItems.value.splice(index, 1)
-      saveScoped()
+      saveArchive(scopedStorageKey(targetScope), scopedActiveId.value, scopedItems.value)
       return
     }
     const snapshot = compactConversation(JSON.parse(JSON.stringify(assistant.messages.value)) as AssistantMessage[])
@@ -243,10 +254,26 @@ function createScopedConversations(scope: Ref<string | undefined>, assistant: Sc
     if (index >= 0) scopedItems.value.splice(index, 1, entry)
     else scopedItems.value.unshift(entry)
     sortAndTrimList(scopedItems.value)
-    saveScoped()
+    saveArchive(scopedStorageKey(targetScope), scopedActiveId.value, scopedItems.value)
   }
 
-  watch(scope, value => { loadScope(String(value || '')) }, { immediate: true })
+  function syncScoped(): void {
+    if (!currentScope || currentScope !== String(scope.value || '')) return
+    archiveScoped(currentScope)
+  }
+
+  // Flush the outgoing scope before the assistant switches `activeScope`.
+  // Watcher order alone is unsafe: this composable's `scope` watcher may run
+  // after the assistant has already loaded the next project's transcript.
+  assistant.onBeforeScopeChange?.((previousScope) => { archiveScoped(previousScope) })
+
+  watch(scope, value => {
+    const nextScope = String(value || '')
+    // Fallback for when this watcher runs first; a no-op if the pre-switch
+    // hook already archived (the assistant now belongs to the next scope).
+    archiveScoped(currentScope)
+    loadScope(nextScope)
+  }, { immediate: true })
   watch(
     [assistant.streaming, assistant.actionBusy, assistant.messages, () => assistant.messages.value.length, assistant.sessionId],
     () => {
@@ -260,6 +287,7 @@ function createScopedConversations(scope: Ref<string | undefined>, assistant: Sc
 
   function scopedStartNew(): boolean {
     if (scopedBusy() || !currentScope) return false
+    selectionGeneration += 1
     syncScoped()
     scopedActiveId.value = newId()
     assistant.clear()
@@ -271,10 +299,13 @@ function createScopedConversations(scope: Ref<string | undefined>, assistant: Sc
     if (scopedBusy() || !currentScope || id === scopedActiveId.value) return false
     const target = scopedItems.value.find(item => item.id === id)
     if (!target) return false
+    const generation = ++selectionGeneration
+    const scopeAtStart = currentScope
     syncScoped()
     scopedActiveId.value = target.id
     saveScoped()
     await assistant.loadConversation(target.messages, target.sessionId)
+    if (generation !== selectionGeneration || currentScope !== scopeAtStart) return false
     return true
   }
 
@@ -282,12 +313,15 @@ function createScopedConversations(scope: Ref<string | undefined>, assistant: Sc
     if (!currentScope) return false
     if (id === scopedActiveId.value) {
       if (scopedBusy()) return false
+      const generation = ++selectionGeneration
+      const scopeAtStart = currentScope
       scopedItems.value = scopedItems.value.filter(item => item.id !== id)
       const next = scopedItems.value[0]
       if (next) {
         scopedActiveId.value = next.id
         saveScoped()
         await assistant.loadConversation(next.messages, next.sessionId)
+        if (generation !== selectionGeneration || currentScope !== scopeAtStart) return false
       } else {
         scopedActiveId.value = newId()
         assistant.clear()
@@ -295,6 +329,7 @@ function createScopedConversations(scope: Ref<string | undefined>, assistant: Sc
       }
       return true
     }
+    selectionGeneration += 1
     scopedItems.value = scopedItems.value.filter(item => item.id !== id)
     saveScoped()
     return true

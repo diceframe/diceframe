@@ -326,21 +326,24 @@ export async function streamAssistantAgentConfirm(
   planDigest: string,
   approved: boolean,
   handlers: AssistantStreamHandlers & { onConfirmResult?: (result: AgentConfirmResult) => void },
+  signal?: AbortSignal,
 ): Promise<void> {
   return _streamConfirmOrResume('/assistant/agent/confirm',
     { session_id: sessionId, approval_id: approvalId, plan_digest: planDigest, approved },
-    handlers)
+    handlers, signal)
 }
 
 async function _streamConfirmOrResume(
   path: string,
   body: Record<string, unknown>,
   handlers: AssistantStreamHandlers & { onConfirmResult?: (result: AgentConfirmResult) => void },
+  signal?: AbortSignal,
 ): Promise<void> {
   const resp = await fetch(apiUrl(path), {
     method: 'POST',
     headers: authHeaders(undefined, true),
     body: JSON.stringify(body),
+    signal,
     credentials: 'include',
   })
   if (!resp.ok || !resp.body) {
@@ -404,10 +407,11 @@ export async function streamAssistantAgentResume(
   approvalId: string,
   planDigest: string,
   handlers: AssistantStreamHandlers & { onConfirmResult?: (result: AgentConfirmResult) => void },
+  signal?: AbortSignal,
 ): Promise<void> {
   return _streamConfirmOrResume('/assistant/agent/resume',
     { session_id: sessionId, approval_id: approvalId, plan_digest: planDigest },
-    handlers)
+    handlers, signal)
 }
 
 export function reviewAssistantAgent(

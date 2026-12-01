@@ -118,6 +118,41 @@ def _memory_conversation(session_memory: list) -> tuple[list, dict | None]:
     return _bounded_conversation(window), card
 
 
+def _session_scope(context: Any) -> tuple[str, str]:
+    """Normalise page context into the session's isolating scope.
+
+    Creator sessions are bound to one project; every other route shares the
+    single global assistant session the browser keeps while navigating. The
+    recorded scope is what lets ``_session`` reject silent cross-project reuse.
+    """
+    context = context if isinstance(context, dict) else {}
+    if context.get('route') == 'creator':
+        return ('creator', str(context.get('project_id') or ''))
+    return ('global', '')
+
+
+def _scope_conflict(recorded: Any, incoming: tuple[str, str]) -> bool:
+    """True when ``incoming`` may not reuse a session recorded under ``recorded``.
+
+    A creator request without ``project_id`` is the project-list view: it makes
+    no project claim, so it may continue a project session (memory and cards
+    stay project-agnostic). A request naming a different project, or crossing
+    the global/creator boundary, must never reuse the old session.
+    """
+    if not isinstance(recorded, (list, tuple)) or len(recorded) != 2:
+        # An unreadable recorded scope cannot be proven safe: fail closed.
+        return True
+    recorded_kind, recorded_project = str(recorded[0]), str(recorded[1] or '')
+    incoming_kind, incoming_project = incoming
+    if recorded_kind != incoming_kind:
+        return True
+    if recorded_kind != 'creator':
+        return False
+    if not incoming_project:
+        return False
+    return incoming_project != recorded_project
+
+
 def _creator_project_card(store: Any, owner: str, project_id: str) -> dict | None:
     """Creator 状态卡：定向信息先于任何工程读取工具注入上下文。
 
@@ -423,7 +458,8 @@ class AgentRuntime:
         finally:
             temporary.unlink(missing_ok=True)
 
-    def _session(self, owner: str, session_id: str = "") -> _Session:
+    def _session(self, owner: str, session_id: str = "", *,
+                 scope: tuple[str, str] | None = None) -> _Session:
         if not isinstance(owner, str) or not owner:
             raise PermissionError("Owner session required")
         if not isinstance(session_id, str) or (session_id and not re.fullmatch(r"[a-f0-9]{32}", session_id)):
@@ -437,6 +473,7 @@ class AgentRuntime:
                 raise ValueError("Too many active agent sessions; try again later")
             session_id = uuid.uuid4().hex
             session = _Session({"schema": 1, "session_id": session_id, "owner": _digest(owner),
+                "scope": list(scope) if scope is not None else None,
                 "updated_at": self.deps.clock(), "pending": None, "drafts": {}, "receipts": [], "status": "idle"})
             self._write(session)
             self.sessions[session_id] = session
@@ -475,7 +512,25 @@ class AgentRuntime:
             raise PermissionError("Agent session belongs to another owner session")
         if session.data["updated_at"] + self.SESSION_TTL < self.deps.clock():
             raise ValueError("Agent session expired")
+        self._bind_scope(session, scope)
         return session
+
+    def _bind_scope(self, session: _Session, scope: tuple[str, str] | None) -> None:
+        """Record a session's scope and refuse silent cross-scope reuse.
+
+        Sessions opened by owner UI paths (plan/authorize/attach) carry no page
+        context, so they adopt the scope of their first scoped run after the
+        owner check has already passed. Once recorded, a conflicting request
+        fails closed rather than replaying another project's memory/approval.
+        """
+        if scope is None:
+            return
+        recorded = session.data.get('scope')
+        if recorded is None:
+            session.data['scope'] = list(scope)
+            return
+        if _scope_conflict(recorded, scope):
+            raise PermissionError("Agent session belongs to another project scope")
 
     def snapshot(self, owner: str, session_id: str) -> dict:
         data = self._session(owner, session_id).data
@@ -555,7 +610,7 @@ class AgentRuntime:
     async def run(self, owner: str, messages: list[dict], language: str, context: dict,
                   session_id: str, emit: Callable) -> None:
         self.registry.refresh_sources()
-        session = self._session(owner, session_id)
+        session = self._session(owner, session_id, scope=_session_scope(context))
         if session.lock.locked():
             raise ValueError("Agent is already working in this session")
         async with session.lock:

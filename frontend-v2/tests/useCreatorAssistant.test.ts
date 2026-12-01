@@ -164,6 +164,79 @@ describe('useCreatorAssistant', () => {
     expect(globalStored.items.map((item: { title: string }) => item.title)).toEqual(['全局助手问题'])
   })
 
+  it('archives an in-flight project transcript under the old scope when switching', async () => {
+    const scope = ref<string | undefined>('project-a')
+    const assistant = useCreatorAssistant(scope)
+    const history = useAssistantConversations({ scope, assistant })
+    await nextTick()
+
+    // Project A already has one archived conversation.
+    assistant.messages.value.push({ role: 'user', content: '工程 A 旧对话' })
+    await nextTick()
+    expect(history.conversations.value.map(item => item.title)).toEqual(['工程 A 旧对话'])
+
+    // Start a second conversation and leave the reply streaming.
+    expect(history.startNew()).toBe(true)
+    assistant.messages.value.push({ role: 'user', content: '工程 A 新对话' })
+    assistant.streaming.value = true
+    await nextTick()
+
+    // Switch to B while A is still streaming. The streaming watcher now fires
+    // with the scope already changed, so the outgoing transcript must have
+    // been flushed before the switch.
+    scope.value = 'project-b'
+    await nextTick()
+    await Promise.resolve()
+
+    expect(assistant.messages.value).toEqual([])
+    expect(history.conversations.value).toEqual([])
+
+    scope.value = 'project-a'
+    await nextTick()
+    await Promise.resolve()
+
+    const titles = history.conversations.value.map(item => item.title)
+    expect(titles).toEqual(['工程 A 新对话', '工程 A 旧对话'])
+    expect(titles).not.toContain('工程 B 对话')
+
+    // The archive on disk is project A's, not a cross-project overwrite.
+    const stored = JSON.parse(localStorage.getItem(
+      'diceframe_creator_assistant_conversations_project-a',
+    ) || '{}')
+    expect(stored.items.map((item: { title: string }) => item.title))
+      .toEqual(['工程 A 新对话', '工程 A 旧对话'])
+  })
+
+  it('discards stale scopedOpen results when conversations are opened rapidly', async () => {
+    const scope = ref<string | undefined>('project-a')
+    const assistant = useCreatorAssistant(scope)
+    const history = useAssistantConversations({ scope, assistant })
+    await nextTick()
+
+    assistant.messages.value.push({ role: 'user', content: '第一段' })
+    await nextTick()
+    const firstId = history.activeId.value
+
+    expect(history.startNew()).toBe(true)
+    assistant.messages.value.push({ role: 'user', content: '第二段' })
+    await nextTick()
+    const secondId = history.activeId.value
+
+    expect(history.startNew()).toBe(true)
+    assistant.messages.value.push({ role: 'user', content: '第三段' })
+    await nextTick()
+    expect(history.activeId.value).not.toBe(firstId)
+
+    // Fire two opens without awaiting the first; only the newest may win.
+    const firstOpen = history.open(firstId)
+    const secondOpen = history.open(secondId)
+    expect(await firstOpen).toBe(false)
+    expect(await secondOpen).toBe(true)
+
+    expect(history.activeId.value).toBe(secondId)
+    expect(assistant.messages.value.map(message => message.content)).toEqual(['第二段'])
+  })
+
   it('rejects late confirmApproval and restoreSession results after switching projects', async () => {
     let resolveRestoreA!: (snapshot: Record<string, unknown>) => void
     let releaseConfirmA!: () => void
