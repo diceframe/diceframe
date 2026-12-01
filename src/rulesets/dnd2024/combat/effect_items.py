@@ -164,7 +164,7 @@ class EffectSource:
     rounds_key: str = "turns_remaining"
     # --- 到期机制等：由来源按自己的时钟算，不进 item，但必须登记进 order ---
     extra: tuple[tuple[str, Any], ...] = ()
-    # --- 该发射点的历史键序（空 = 不重排、不校验） ---
+    # --- 该发射点的历史键序（空 = 未声明：落地 `condition.applied` 时直接报错） ---
     order: tuple[str, ...] = ()
 
     @property
@@ -294,12 +294,6 @@ ORDER_CUNNING = (
     "type", "target_id", "condition", "duration", "source_actor_id",
     "source_feature", "save_repeat", "ends_on_damage", "turn_choice_limit",
     "turns_remaining", "expires_after",
-)
-
-#: 探索里施放的光环类法术：专注归属在末尾，`ends_on` 更后。
-ORDER_EXPLORATION_BUFF = (
-    "type", "target_id", "condition", "duration", "source_actor_id",
-    "concentration_owner", "ends_on",
 )
 
 #: 探索里施放的光环类法术：专注归属在末尾，`ends_on` 更后。
@@ -1076,6 +1070,16 @@ def _condition_applied(
     lifetime = _sub_object(item, "lifetime")
     upkeep = _sub_object(item, "upkeep")
     code = str(condition["code"])
+    if not source.order:
+        # 空的 order 以前是"不重排、不校验"：事件跟着 dict 拼装顺序走，且表外
+        # 的键不会被拒。这比报错更贵——拼错一个键名会静默丢掉一个消费者要读
+        # 的字段，而 `assert events == [{...}]` 抓不到顺序。
+        # 现在把它变成发射点的准入条件：任何 `condition.applied` 都必须由
+        # `EffectSource(order=ORDER_*)` 声明自己属于哪种历史形状。
+        raise CombatIntentError(
+            "condition.applied needs a declared ORDER_* at its emission site: "
+            f"condition={code!r} target={target_id!r}"
+        )
     if not source.is_cast:
         applied: dict[str, Any] = {
             "type": "condition.applied", "target_id": target_id,
