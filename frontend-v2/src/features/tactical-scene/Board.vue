@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import './tactical-scene.css'
 import { CompassOutline, EyeOutline, FlameOutline, GridOutline, LayersOutline, ResizeOutline } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
 import type { TacticalSceneProjection } from '@/api/tacticalScene'

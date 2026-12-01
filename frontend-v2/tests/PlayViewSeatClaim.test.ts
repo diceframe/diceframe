@@ -69,7 +69,7 @@ const STUBS = {
   HealthPanel: true,
   ManualRollsPanel: true,
   MapWorkspace: true,
-  SceneGalleryModal: true,
+  ScenePanel: true,
   CurrentRoundImageModal: true,
   PlayHelpCenter: true,
   InviteQrModal: true,

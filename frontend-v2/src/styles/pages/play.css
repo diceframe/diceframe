@@ -3775,3 +3775,112 @@ button.mobile-drawer-trigger:hover {
     min-height: 32px;
   }
 }
+
+/* ---- P3: the tactical board shares the center stage with the story ---- */
+
+.play-stage-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 7px;
+}
+
+.play-story-column {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 7px;
+}
+
+.play-stage-body.board-mode {
+  flex-direction: row;
+}
+
+.play-stage-body.board-mode .play-story-column {
+  flex: 0 0 300px;
+  width: 300px;
+}
+
+.play-board-area {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  gap: 7px;
+}
+
+.play-board-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.play-board-head button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--df-accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--df-accent) 14%, var(--df-surface-1));
+  color: var(--df-accent-strong);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.play-board-head button:hover {
+  background: var(--df-accent);
+  color: var(--df-on-accent);
+}
+
+.play-board-head a {
+  color: var(--df-interactive-strong);
+  font-size: 12px;
+}
+
+.play-board-area .tactical-board {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+}
+
+.play-board-area .tactical-board-viewport {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 220px;
+}
+
+@media (min-width: 801px) and (max-width: 1200px) {
+  .play-stage-body.board-mode .play-story-column {
+    flex-basis: 260px;
+    width: 260px;
+  }
+}
+
+@media (max-width: 800px) {
+  .play-stage-body.board-mode {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .play-board-area {
+    flex: 0 0 auto;
+  }
+  .play-board-area .tactical-board-viewport {
+    flex: 0 0 auto;
+    height: 40vh;
+    min-height: 200px;
+  }
+  .play-stage-body.board-mode .play-story-column {
+    flex: 0 0 auto;
+    width: auto;
+  }
+  .play-stage-body.board-mode .play-story-column .timeline-wrap {
+    flex: 0 0 auto;
+    height: 220px;
+  }
+}

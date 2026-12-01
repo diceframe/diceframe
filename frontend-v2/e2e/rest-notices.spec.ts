@@ -2,16 +2,16 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { accessToken, PLAY_READY_TIMEOUT, seatTakeoverPath } from './support'
 
-async function showNotices(page: Page, mobile: boolean) {
+async function showNotices(page: Page) {
   const entry = page.getByTestId('rest-notices-open')
   if (!(await entry.isVisible())) {
-    if (mobile) {
-      await page.getByTestId('play-tools-toggle').click()
-      await page.getByTestId('play-tools-panel').getByRole('button', { name: '队伍', exact: true }).click()
-    } else {
-      await page.getByTestId('play-party-rail').getByRole('button', { name: '展开侧栏', exact: true }).click()
-    }
+    // On narrow layouts the party rail lives behind the single top-bar door;
+    // on desktop it is docked but may be collapsed to its toolbar strip.
+    const party = page.getByTestId('play-party-rail')
+    if (!(await party.isVisible())) await page.getByTestId('play-party-toggle').click()
+    else await party.getByRole('button', { name: '展开侧栏', exact: true }).click()
   }
+  await expect(entry).toBeVisible()
   await entry.click()
   await expect(page.getByTestId('rest-notices-dialog')).toBeVisible()
 }
@@ -74,7 +74,7 @@ test('rest requests and settlement reach the team without resizing chat; mute is
     await apply('request', { kind: 'overnight', actor_uid: 'e2e-gm' })
     await expect(page.getByTestId('rest-notice-toast')).toContainText('申请')
     await expect(player.getByTestId('rest-notice-toast')).toHaveCount(0)
-    await showNotices(player, mobile)
+    await showNotices(player)
     await expect(player.getByTestId('rest-notices-list').locator('article')).toHaveCount(3)
     await expect(player.getByTestId('rest-notices-enabled')).not.toBeChecked()
     await expect(player.getByTestId('rest-notices-list')).toContainText('结算完成')
@@ -87,7 +87,7 @@ test('rest requests and settlement reach the team without resizing chat; mute is
     await player.reload()
     await expect(player.getByTestId('timeline')).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
     await expect(player.getByTestId('rest-notice-toast')).toHaveCount(0)
-    await showNotices(player, mobile)
+    await showNotices(player)
     await expect(player.getByTestId('rest-notices-enabled')).not.toBeChecked()
   } finally {
     await context.close()

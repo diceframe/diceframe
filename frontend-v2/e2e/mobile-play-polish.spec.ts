@@ -40,15 +40,16 @@ for (const width of [320, 390, 740]) test(`phone play at ${width}px uses one nav
     expect(button.overflow).toBeLessThanOrEqual(1)
   }
   expect(await page.locator('.quick-actions').evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
-  await expect(page.locator('.mobile-drawer-trigger:visible')).toHaveCount(1)
+  // The single-door top bar replaces the former edge drawer triggers.
+  await expect(page.locator('.mobile-drawer-trigger:visible')).toHaveCount(0)
+  await expect(page.locator('.play-toolbar .play-nav-action:visible').first()).toBeVisible()
   const characterEntry = page.getByTestId('play-character-toggle')
   await expect(characterEntry).toBeVisible()
-  expect((await characterEntry.boundingBox())!.x).toBe(0)
-  await page.getByTestId('play-tools-toggle').click()
-  const tools = page.getByTestId('play-tools-panel')
-  await expect(tools.getByRole('button', { name: '角色', exact: true })).toBeVisible()
-  await expect(tools.getByRole('button', { name: '场景地图', exact: true })).toBeVisible()
-  await tools.getByRole('button', { name: '队伍', exact: true }).click()
+  const characterBox = (await characterEntry.boundingBox())!
+  expect(characterBox.x).toBeGreaterThanOrEqual(0)
+  expect(characterBox.x + characterBox.width).toBeLessThanOrEqual(width + 1)
+  await expect(page.getByTestId('play-scene-toggle')).toBeVisible()
+  await page.getByTestId('play-party-toggle').click()
   await expect(page.getByTestId('play-party-rail')).toBeVisible()
   await expect(page.getByTestId('play-invite-player')).toBeVisible()
   await page.locator('.play-drawer-backdrop').click({ position: { x: 8, y: 100 } })

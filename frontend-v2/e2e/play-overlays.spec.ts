@@ -15,9 +15,9 @@ for (const width of [1280, 390, 740]) test(`map location names share a fixed lef
     ],
   } }))
   await page.goto(playUrl)
-  await expect(page.getByTestId('play-tools-toggle')).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
-  if (width <= 800) await page.getByTestId('play-tools-toggle').click()
-  await page.getByRole('button', { name: '场景地图', exact: true }).click()
+  await expect(page.getByTestId('play-scene-toggle')).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
+  await page.getByTestId('play-scene-toggle').click()
+  await page.getByTestId('scene-panel-open-large').click()
   const list = page.locator('.map-location-list')
   await expect(list.locator('button')).toHaveCount(3)
   const edges = await list.locator('strong').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().left))
@@ -36,40 +36,59 @@ for (const viewport of [
   test.skip((viewport.width > 800) !== (info.project.name === 'desktop'), 'Use mouse on desktop and touch on narrow screens.')
   await page.setViewportSize(viewport)
   await page.goto(playUrl)
-  const trigger = page.getByTestId('play-tools-toggle')
-  await expect(trigger).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
-  await trigger.click()
-  const panel = page.getByTestId('play-tools-panel')
-  await expect(panel).toBeVisible()
+  const doors = ['play-character-toggle', 'play-scene-toggle', 'play-party-toggle', 'play-help-toggle']
+  for (const id of doors) {
+    const door = page.getByTestId(id)
+    await door.scrollIntoViewIfNeeded()
+    await expect(door).toBeVisible()
+    const hit = await door.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })
+    expect(hit, `${id} must be reachable, not clipped or covered`).toBe(true)
+  }
+
+  const scenePanel = page.getByTestId('scene-panel')
+  await page.getByTestId('play-scene-toggle').click()
+  await expect(scenePanel).toBeVisible()
   await page.screenshot({ path: info.outputPath('game-tools.png') })
-  const bounds = await panel.boundingBox()
+  const bounds = await page.locator('.scene-panel-dialog').boundingBox()
   expect(bounds).not.toBeNull()
   expect(bounds!.x).toBeGreaterThanOrEqual(8)
   expect(bounds!.y).toBeGreaterThanOrEqual(8)
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width - 8)
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewport.height - 8)
 
-  const names = viewport.width <= 800
-    ? ['角色', '场景地图', '队伍', '共享角色卡库', '场景画廊', '帮助', '刷新']
-    : ['共享角色卡库', '场景画廊', '帮助', '刷新']
-  for (const name of names) {
-    const button = panel.getByRole('button', { name, exact: true })
-    await button.scrollIntoViewIfNeeded()
-    await expect(button).toBeVisible()
-    const hit = await button.evaluate(element => {
+  for (const id of ['scene-tab-locations', 'scene-tab-tactical', 'scene-tab-gallery', 'scene-panel-open-large']) {
+    const control = scenePanel.getByTestId(id)
+    await control.scrollIntoViewIfNeeded()
+    await expect(control).toBeVisible()
+    const hit = await control.evaluate(element => {
       const box = element.getBoundingClientRect()
       return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
     })
-    expect(hit, `${name} must be reachable, not clipped or covered`).toBe(true)
+    expect(hit, `${id} must be reachable, not clipped or covered`).toBe(true)
   }
-  await panel.getByRole('button', { name: '帮助', exact: true }).click()
-  await expect(panel).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(scenePanel).toHaveCount(0)
+
+  const partyRail = page.getByTestId('play-party-rail')
+  const openedParty = !(await partyRail.isVisible())
+  if (openedParty) await page.getByTestId('play-party-toggle').click()
+  await expect(partyRail).toBeVisible()
+  if (openedParty) {
+    // The narrow-layout drawer covers the top bar; close it from inside so the
+    // help door remains clickable.
+    await partyRail.locator('.party-rail__toggle').click()
+    await expect(partyRail).toBeHidden()
+  }
+  await page.getByTestId('play-help-toggle').click()
   await expect(page.getByRole('dialog', { name: '游玩帮助' })).toBeVisible()
 })
 
 test('DF Agent can open immediately after moving its launcher on the play page', async ({ page }, info) => {
   await page.goto(playUrl)
-  await expect(page.getByTestId('play-tools-toggle')).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
+  await expect(page.getByTestId('play-help-toggle')).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
   const launcher = page.getByTestId('assistant-shell-fab')
   await expect(launcher).toBeVisible()
   const before = (await launcher.boundingBox())!
