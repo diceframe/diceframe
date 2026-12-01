@@ -54,7 +54,7 @@ def test_free_and_paid_sources_remain_distinct_with_font_slots(
         "intent_id": "combined-sources",
         "type": "cast_spell" if mode == "combat" else "exploration.cast_spell",
         "submitted_by": "gm", "actor_id": "player:gm",
-        "expected_version": font._state(instance)["version"],
+        "expected_version": font._state(instance).get("version", 0),
         "spell_ref": "spell:cure_wounds", "slot_level": slot_level,
         "target_ids": ["player:gm"],
     }
@@ -112,7 +112,11 @@ def test_font_healing_conditions_only_change_when_the_batch_commits(runtime, tar
         def current_target():
             return font._canonical(instance, "ally")
     else:
-        font._state(instance)["party"]["companions"]["ally"] = {
+        # Seeding the live slot is an explicit test write; a read projection
+        # is not allowed to materialize ``party`` for us any more.
+        font._state(instance).setdefault("party", {"companions": {}})[
+            "companions"
+        ]["ally"] = {
             "active": True, "name": "Ally", "ruleset_character": target,
         }
 
@@ -123,7 +127,7 @@ def test_font_healing_conditions_only_change_when_the_batch_commits(runtime, tar
     result = engine.resolve_intent(instance, {
         "intent_id": "font-healing-atomic", "type": "exploration.cast_spell",
         "submitted_by": "gm", "actor_id": "player:gm",
-        "expected_version": font._state(instance)["version"],
+        "expected_version": font._state(instance).get("version", 0),
         "spell_ref": "spell:cure_wounds", "slot_level": 1,
         "target_ids": [f"{target_kind}:ally"],
     }, font._FixedDie())

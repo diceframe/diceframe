@@ -12,6 +12,7 @@ from src.engine.module_state import (
     ModuleStateError,
     ensure_module_states,
     get_module_state,
+    read_module_state,
     registered_module_states,
     set_module_state,
 )
@@ -218,3 +219,38 @@ def test_slot_replacement_returns_live_dict_and_rejects_future_input():
     with pytest.raises(ModuleStateError):
         set_module_state(instance, "lorebook_runtime", {"schema_version": 99})
     assert instance.modules["lorebook_runtime"] is slot
+
+
+def test_read_module_state_never_mutates_container_or_live_slot():
+    container = SimpleNamespace(modules={})
+    slot = read_module_state(container, "lorebook_runtime")
+    assert slot == {"schema_version": 1, "timers": {}}
+    assert "lorebook_runtime" not in container.modules
+
+    instance = GameInstance(game_key=("web", "t", "u"))
+    live_slot = instance.modules["lorebook_runtime"]
+    read_slot = read_module_state(instance, "lorebook_runtime")
+    assert read_slot == live_slot
+    assert read_slot is not live_slot
+    read_slot["timers"]["injected"] = {"sticky_remaining": 5}
+    assert "injected" not in live_slot["timers"]
+
+    unknown = SimpleNamespace(modules={"lorebook_runtime": {"schema_version": 99, "data": [1]}})
+    before = deepcopy(unknown.modules)
+    with pytest.raises(ModuleStateError, match="unsupported lorebook_runtime module schema"):
+        read_module_state(unknown, "lorebook_runtime")
+    assert unknown.modules == before
+
+
+def test_bool_schema_version_is_not_accepted_as_the_integer_version():
+    # ``True == 1`` in Python: a bool must not pass the strict schema check.
+    instance = GameInstance(game_key=("web", "t", "u"))
+    instance.modules["lorebook_runtime"] = {"schema_version": True, "timers": {}}
+    before = deepcopy(instance.modules)
+    with pytest.raises(ModuleStateError, match="unsupported lorebook_runtime module schema"):
+        read_module_state(instance, "lorebook_runtime")
+    with pytest.raises(ModuleStateError, match="unsupported lorebook_runtime module schema"):
+        get_module_state(instance, "lorebook_runtime")
+    with pytest.raises(ModuleStateError, match="unsupported lorebook_runtime module schema"):
+        set_module_state(instance, "lorebook_runtime", lorebook_runtime.fresh())
+    assert instance.modules == before

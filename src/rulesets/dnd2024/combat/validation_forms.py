@@ -27,7 +27,6 @@ class CombatValidationFormsMixin:
         def _class_resource_state(self, character: dict[str, Any], resource_id: str) -> dict[str, int]:
             ...
         features: Any
-        initialize_state: Any
         _WILD_SHAPE_CR_BY_LEVEL: Any
         bundle: Any
         def _spell_entity(self, spell_ref: str) -> dict[str, Any] | None:

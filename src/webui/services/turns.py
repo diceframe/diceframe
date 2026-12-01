@@ -362,7 +362,7 @@ async def _fill_ai_player_actions(
             runtime = dependencies.ruleset_registry.resolve(rule.template)
         except ValueError:
             return True  # Unknown/incompatible runtimes must not admit free text.
-        state = ruleset_runtime.state(instance)
+        state = ruleset_runtime.read_state(instance)
         combat = state.get("combat") if isinstance(state, dict) else None
         combat_active = isinstance(combat, dict) and combat.get("status") == "active"
         return runtime.capabilities.authoritative_intents and (
@@ -991,7 +991,7 @@ async def submit_action(
                 "error_code": "RULESET_RUNTIME_UNAVAILABLE",
                 "error": str(exc),
             }, 409)
-        state = ruleset_runtime.state(instance)
+        state = ruleset_runtime.read_state(instance)
         combat = state.get("combat") if isinstance(state, dict) else None
         combat_active = isinstance(combat, dict) and combat.get("status") == "active"
         requires_structured = runtime.capabilities.authoritative_intents and (

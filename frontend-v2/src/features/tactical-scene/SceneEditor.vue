@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import type { TacticalSceneCollection, TacticalSceneTokenDocument, TacticalSceneWallEndpoints } from '@/api/tacticalScene'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { FlameOutline, GitCommitOutline, HandLeftOutline, MagnetOutline, NavigateOutline, PersonAddOutline } from '@vicons/ionicons5'
+import { NIcon } from 'naive-ui'
+import type {
+  TacticalSceneCollection,
+  TacticalSceneDocument,
+  TacticalSceneLightDocument,
+  TacticalSceneTokenDocument,
+  TacticalSceneWallEndpoints,
+} from '@/api/tacticalScene'
 import { useLocale } from '@/composables/useLocale'
 import { tacticalEditorCopy } from './copy'
+import { tokenDisplayName } from './tokenDisplay'
 import EditorBoard from './EditorBoard.vue'
 import PlaceableInspector from './PlaceableInspector.vue'
 import { useSceneEditor, type PlaceableRef } from './useSceneEditor'
@@ -24,6 +33,7 @@ const editor = useSceneEditor(gameKeyRef, sceneIdRef)
 
 const confirmingDelete = ref(false)
 const confirmingClose = ref(false)
+const snapToGrid = ref(false)
 let placeableCounter = 0
 
 const sceneName = computed(() => editor.draft.value?.display_name || props.sceneId)
@@ -31,6 +41,7 @@ const toolHint = computed(() => {
   if (editor.tool.value === 'pan') return copy.value.panToolHint
   if (editor.tool.value === 'token') return copy.value.tokenToolHint
   if (editor.tool.value === 'wall') return copy.value.wallToolHint
+  if (editor.tool.value === 'light') return copy.value.lightToolHint
   return copy.value.selectToolHint
 })
 
@@ -38,13 +49,16 @@ const COLLECTION_ORDER: TacticalSceneCollection[] = ['tokens', 'walls', 'lights'
 const layerRows = computed(() => {
   const draft = editor.draft.value
   if (!draft) return []
-  const rows: { ref: PlaceableRef; hidden: boolean; locked: boolean }[] = []
+  const rows: { ref: PlaceableRef; label: string; hidden: boolean; locked: boolean }[] = []
   for (const collection of COLLECTION_ORDER) {
     for (const id of Object.keys(draft.placeables[collection]).reverse()) {
       const hidden = collection === 'tokens' ? draft.placeables.tokens[id]!.hidden
         : collection === 'lights' ? draft.placeables.lights[id]!.hidden : false
       const locked = collection === 'tokens' ? draft.placeables.tokens[id]!.locked : false
-      rows.push({ ref: { collection, id }, hidden, locked })
+      let label = id
+      if (collection === 'tokens') label = tokenDisplayName(draft.placeables.tokens[id]!)
+      else if (collection === 'notes') label = draft.placeables.notes[id]!.text?.trim() || id
+      rows.push({ ref: { collection, id }, label, hidden, locked })
     }
   }
   return rows
@@ -83,6 +97,30 @@ function placeToken(point: { x: number; y: number }) {
     provenance: {},
   }
   editor.addPlaceable('tokens', document)
+}
+
+function placeLight(point: { x: number; y: number }) {
+  const cell = editor.draft.value && editor.draft.value.grid.size > 0 ? editor.draft.value.grid.size : 100
+  const document: TacticalSceneLightDocument = {
+    schema_version: 1,
+    kind: 'light',
+    canonical_id: nextId('light'),
+    position: { x: Math.round(point.x), y: Math.round(point.y) },
+    rotation: 0,
+    elevation: 0,
+    radius: { dim: Math.round(cell * 3), bright: Math.round(cell * 1.5) },
+    color: '#ffb357',
+    intensity: 0.75,
+    angle: 360,
+    hidden: false,
+    provides_vision: false,
+    blocked_by_walls: false,
+    external_ids: {},
+    flags: {},
+    extensions: {},
+    provenance: {},
+  }
+  editor.addPlaceable('lights', document)
 }
 
 function drawWall(endpoints: TacticalSceneWallEndpoints) {
@@ -151,6 +189,41 @@ function setGridType(e: Event) {
   editor.mutate(scene => { scene.grid.type = value })
 }
 
+// Continuous controls live inside one gesture: the first input pushes the undo
+// snapshot, the rest only update the draft, and change/blur/pointerup closes it.
+function liveChange(change: (scene: TacticalSceneDocument) => void) {
+  if (!editor.draft.value) return
+  editor.beginGesture()
+  editor.applyGesture(change)
+}
+
+function setGridColor(e: Event) {
+  const value = (e.target as HTMLInputElement).value.trim()
+  editor.mutate(scene => { scene.grid.color = value })
+}
+
+function setGridColorLive(e: Event) {
+  const value = (e.target as HTMLInputElement).value.trim()
+  liveChange(scene => { scene.grid.color = value })
+}
+
+function setGridAlphaLive(e: Event) {
+  const value = Number((e.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  liveChange(scene => { scene.grid.alpha = Math.min(1, Math.max(0, value)) })
+}
+
+function setDarknessLive(e: Event) {
+  const value = Number((e.target as HTMLInputElement).value)
+  if (!Number.isFinite(value)) return
+  liveChange(scene => { scene.environment.darkness = Math.min(1, Math.max(0, value)) })
+}
+
+function setGlobalIllumination(e: Event) {
+  const checked = (e.target as HTMLInputElement).checked
+  editor.mutate(scene => { scene.environment.global_illumination = checked })
+}
+
 function setDisplayName(e: Event) {
   const value = (e.target as HTMLInputElement).value
   editor.mutate(scene => { scene.display_name = value })
@@ -183,6 +256,30 @@ function requestClose() {
   emit('close')
 }
 
+function onKeydown(e: KeyboardEvent) {
+  const target = e.target as HTMLElement | null
+  const tag = target?.tagName || ''
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+  // Never hijack undo/delete inside editable regions or while a confirmation
+  // banner owns the interaction.
+  if (target?.isContentEditable || target?.closest?.('[contenteditable="true"]')) return
+  if (confirmingDelete.value || confirmingClose.value) return
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+    if (editor.canUndo.value) {
+      e.preventDefault()
+      editor.undo()
+    }
+    return
+  }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && editor.selection.value.length) {
+    e.preventDefault()
+    editor.removePlaceables([...editor.selection.value])
+  }
+}
+
+onMounted(() => { window.addEventListener('keydown', onKeydown) })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKeydown) })
+
 watch(() => props.sceneId, () => {
   confirmingDelete.value = false
   confirmingClose.value = false
@@ -193,13 +290,36 @@ watch(() => props.sceneId, () => {
 <template>
   <section class="tactical-board tactical-scene-editor" data-testid="scene-editor">
     <header class="tactical-board-toolbar editor-toolbar">
-      <h2>{{ copy.editorTitle }} · {{ sceneName }}</h2>
-      <span class="tactical-board-hint" data-testid="editor-gm-hint">{{ copy.gmOnly }}</span>
+      <div class="tactical-board-title-group">
+        <h2>{{ copy.editorTitle }} · {{ sceneName }}</h2>
+        <span class="tactical-board-hint" data-testid="editor-gm-hint">{{ copy.gmOnly }}</span>
+      </div>
       <div class="editor-tools" role="toolbar" :aria-label="copy.editorTitle">
-        <button type="button" :aria-pressed="editor.tool.value === 'select'" :class="{ active: editor.tool.value === 'select' }" data-testid="editor-tool-select" @click="editor.tool.value = 'select'">{{ copy.toolSelect }}</button>
-        <button type="button" :aria-pressed="editor.tool.value === 'pan'" :class="{ active: editor.tool.value === 'pan' }" data-testid="editor-tool-pan" @click="editor.tool.value = 'pan'">{{ copy.toolPan }}</button>
-        <button type="button" :aria-pressed="editor.tool.value === 'token'" :class="{ active: editor.tool.value === 'token' }" data-testid="editor-tool-token" @click="editor.tool.value = 'token'">{{ copy.toolToken }}</button>
-        <button type="button" :aria-pressed="editor.tool.value === 'wall'" :class="{ active: editor.tool.value === 'wall' }" data-testid="editor-tool-wall" @click="editor.tool.value = 'wall'">{{ copy.toolWall }}</button>
+        <button type="button" :aria-pressed="editor.tool.value === 'select'" :class="{ active: editor.tool.value === 'select' }" data-testid="editor-tool-select" @click="editor.tool.value = 'select'">
+          <NIcon :component="NavigateOutline" />
+          <span>{{ copy.toolSelect }}</span>
+        </button>
+        <button type="button" :aria-pressed="editor.tool.value === 'pan'" :class="{ active: editor.tool.value === 'pan' }" data-testid="editor-tool-pan" @click="editor.tool.value = 'pan'">
+          <NIcon :component="HandLeftOutline" />
+          <span>{{ copy.toolPan }}</span>
+        </button>
+        <button type="button" :aria-pressed="editor.tool.value === 'token'" :class="{ active: editor.tool.value === 'token' }" data-testid="editor-tool-token" @click="editor.tool.value = 'token'">
+          <NIcon :component="PersonAddOutline" />
+          <span>{{ copy.toolToken }}</span>
+        </button>
+        <button type="button" :aria-pressed="editor.tool.value === 'wall'" :class="{ active: editor.tool.value === 'wall' }" data-testid="editor-tool-wall" @click="editor.tool.value = 'wall'">
+          <NIcon :component="GitCommitOutline" />
+          <span>{{ copy.toolWall }}</span>
+        </button>
+        <button type="button" :aria-pressed="editor.tool.value === 'light'" :class="{ active: editor.tool.value === 'light' }" data-testid="editor-tool-light" @click="editor.tool.value = 'light'">
+          <NIcon :component="FlameOutline" />
+          <span>{{ copy.toolLight }}</span>
+        </button>
+        <span class="editor-tool-divider" aria-hidden="true" />
+        <button type="button" :aria-pressed="snapToGrid" :class="{ active: snapToGrid }" data-testid="editor-snap-toggle" @click="snapToGrid = !snapToGrid">
+          <NIcon :component="MagnetOutline" />
+          <span>{{ copy.snapToGrid }}</span>
+        </button>
       </div>
       <div class="tactical-board-controls">
         <button type="button" :disabled="!editor.canUndo.value" data-testid="editor-undo" @click="editor.undo()">{{ copy.undo }}</button>
@@ -246,15 +366,18 @@ watch(() => props.sceneId, () => {
         :game-key="gameKey"
         :tool="editor.tool.value"
         :selection="editor.selection.value"
+        :snap-to-grid="snapToGrid"
         @select="(ref, additive) => editor.select(ref, additive)"
         @select-many="(refs, additive) => editor.selectMany(refs, additive)"
         @clear-selection="editor.clearSelection()"
         @place-token="placeToken"
+        @place-light="placeLight"
         @draw-wall="drawWall"
         @gesture-begin="editor.beginGesture()"
         @gesture-move="(refs, dx, dy) => editor.movePlaceables(refs, dx, dy)"
         @gesture-resize="resizeToken"
         @gesture-rotate="rotateToken"
+        @gesture-end="editor.endGesture()"
       />
       <aside class="editor-sidebar">
         <div class="editor-save-bar">
@@ -271,6 +394,15 @@ watch(() => props.sceneId, () => {
             @click="save()"
           >{{ editor.saving.value ? copy.saving : copy.save }}</button>
         </div>
+
+        <PlaceableInspector
+          :scene="editor.draft.value"
+          :selection="editor.selection.value"
+          @set-field="(ref, field, value) => editor.setPlaceableField(ref, field, value)"
+          @set-field-live="(ref, field, value) => editor.setPlaceableFieldLive(ref, field, value)"
+          @edit-end="editor.endGesture()"
+          @remove="refs => editor.removePlaceables(refs)"
+        />
 
         <section class="editor-panel" data-testid="editor-settings">
           <h3>{{ copy.settings }}</h3>
@@ -293,6 +425,24 @@ watch(() => props.sceneId, () => {
             </label>
             <label>{{ copy.gridSize }}<input type="number" min="0" step="10" :value="editor.draft.value.grid.size" data-testid="editor-grid-size" @change="setSceneNumber('gridSize', $event)"></label>
           </div>
+          <label class="editor-field-block">{{ copy.gridColor }}
+            <div class="editor-color-input-row">
+              <input type="color" class="editor-color-swatch" :value="editor.draft.value.grid.color || '#c7a362'" data-testid="editor-grid-color" @input="setGridColorLive($event)" @change="editor.endGesture()" @pointerup="editor.endGesture()" @blur="editor.endGesture()">
+              <input type="text" :value="editor.draft.value.grid.color" placeholder="#c7a362" data-testid="editor-grid-color-text" @change="setGridColor($event)">
+            </div>
+          </label>
+          <label class="editor-range-field">
+            <span>{{ copy.gridAlpha }} <strong>{{ Math.round((editor.draft.value.grid.alpha || 0) * 100) }}%</strong></span>
+            <input type="range" min="0" max="1" step="0.05" :value="editor.draft.value.grid.alpha" data-testid="editor-grid-alpha" @input="setGridAlphaLive($event)" @change="editor.endGesture()" @pointerup="editor.endGesture()" @blur="editor.endGesture()">
+          </label>
+          <label class="editor-range-field">
+            <span>{{ copy.darkness }} <strong>{{ Math.round((editor.draft.value.environment?.darkness || 0) * 100) }}%</strong></span>
+            <input type="range" min="0" max="1" step="0.05" :value="editor.draft.value.environment?.darkness || 0" data-testid="editor-darkness" @input="setDarknessLive($event)" @change="editor.endGesture()" @pointerup="editor.endGesture()" @blur="editor.endGesture()">
+          </label>
+          <label class="editor-check">
+            <input type="checkbox" :checked="Boolean(editor.draft.value.environment?.global_illumination)" @change="setGlobalIllumination($event)">
+            {{ copy.globalIllumination }}
+          </label>
         </section>
 
         <section class="editor-panel" data-testid="editor-layers">
@@ -302,7 +452,7 @@ watch(() => props.sceneId, () => {
             <li v-for="row in layerRows" :key="`${row.ref.collection}:${row.ref.id}`" :class="{ selected: editor.isSelected(row.ref) }">
               <button type="button" class="editor-layer-select" data-testid="editor-layer-item" :data-id="row.ref.id" @click="editor.select(row.ref, $event.shiftKey)">
                 <span class="editor-layer-collection">{{ copy.collections[row.ref.collection] }}</span>
-                <span class="editor-layer-id">{{ row.ref.id }}</span>
+                <span class="editor-layer-id">{{ row.label }}</span>
                 <span v-if="row.hidden" class="editor-badge">{{ copy.hiddenBadge }}</span>
                 <span v-if="row.locked" class="editor-badge">{{ copy.lockedBadge }}</span>
               </button>
@@ -313,13 +463,6 @@ watch(() => props.sceneId, () => {
             </li>
           </ul>
         </section>
-
-        <PlaceableInspector
-          :scene="editor.draft.value"
-          :selection="editor.selection.value"
-          @set-field="(ref, field, value) => editor.setPlaceableField(ref, field, value)"
-          @remove="refs => editor.removePlaceables(refs)"
-        />
       </aside>
     </div>
   </section>

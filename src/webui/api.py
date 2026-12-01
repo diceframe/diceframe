@@ -8,66 +8,44 @@ from src.adventures.progress import ChoiceRequired, ProgressError
 from src.assistant_agent_limits import DEFAULT_TASK_MAX_TOKENS
 from src.generation_limits import DEFAULT_TEXT_GEN_MAX_TOKENS
 
-import asyncio
-import json
 import logging
 import tempfile
-import time
 from copy import deepcopy
 from pathlib import Path
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
-from src.engine.character_utils import calc_hp_from_rule, get_rule_attr_config, make_default_character, parse_tavern_card, roll_attributes
 from src.engine.economy import resolve_auto_reward_policy
 from src.engine.game_instance import GameRegistry
 from src.engine.game_state import GameState
-from src.engine import persistence
-from src.webui.services.adventure_materialization import materialize_world_seed
 from src.engine.memory_outbox import pending_memory_deliveries, pending_memory_reversals
-from src.creator import CreatorProjectStore
 from src.creator.manuscript import is_manuscript_path, manuscript_text_allowed
-from src.creator.worker_jobs import MAX_LEASE_SECONDS, MAX_RESULT_BYTES, WorkerJobError, WorkerJobStore
+from src.creator.worker_jobs import MAX_LEASE_SECONDS, MAX_RESULT_BYTES, WorkerJobError
 from src.creator.worker import WorkerPolicy, run_worker
 from src.creator.tool_test import run_project_tool_test
 
 from src.engine.participant_view import Viewer
 from src.lorebook.store import LorebookStore
-from src.adventures import AdventureResolver
-from src.adventures.scene_context import AdventureSceneContext
 from src.memory.delta import MemoryStore
 from src.rules.adventure_progression_config import derived_adventure_progression
 from src.rules.rule_system import RuleSystem
 from src.rulesets.builtin import (
     build_default_ruleset_registry,
-    default_adventure_runtime_requirement,
-    default_module_runtime_requirement,
 )
 from src.rulesets.plugin_runtime_source import PluginRulesetRuntimeSource
 from src.rulesets.registry import RulesetRuntimeRegistry
-from src.content_modules.projection import ContentProjectionService
 from src.webui import content_sources, rule_loading
-from src.webui.services import adventures, asr, avatars, bot_access, bot_extensions, character_cards, characters, content, content_pack_maps, game_controls, game_lifecycle, game_master, game_media, game_packages, game_queries, generated_images, generation, knowledge, kp_questions, logs, lorebooks, map_backgrounds, maps, tavern, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, scene_images, speech, system, tunnel, announcements, assistant, hub, legal, manual_rolls, check_reveals, seat_tokens, storytelling
+from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
 from src.webui.services import lorebook_usage
 from src.webui.services import foundry_import as foundry_import_service
 from src.webui.services import tactical_scene_read as tactical_scene_read_service
 from src.webui.services import tactical_scene_ops as tactical_scene_ops_service
 from src.webui.services import map_scene_conversion
 from src.webui.services.ui_actions import UiActionDependencies, dispatch_ui_action
-from src.webui.services import standing_portraits
 from src.webui.services import combat_extension as combat_extension_service
 from src.webui.services import adventure_rewards, adventure_runtime
-from src.gameplays.builtin import DEFAULT_GAMEPLAYS
 from src.gameplays.contracts import GameplayProviderRegistry, project_gameplay_view
-from src.game_profiles.service import ProfileService, ProfileDependencies
-from src.webui.services.ai_seats import AISeatDependencies, AISeatRuntime, AISeatService
-from src.webui.services.check_decisions import CheckDecisionDependencies, CheckDecisionService
-from src.webui.services.game_preferences import GamePreferenceDependencies, GamePreferenceService
-from src.webui.services.run_story import RunStoryDependencies, RunStoryService
-from src.webui.services.resource_recovery import RecoveryDependencies, RecoveryService
-from src.game_preferences import UNSET, validate_preferences
-from src.webui.services.check_modes import CheckModeDependencies, CheckModeService
-from src.commands.hosted_combat import HostedCombatScheduler
+from src.game_preferences import UNSET
 from src.commands import adventure_effects
 from src.commands.scene_transition import SceneTransitionNarrator
 from src.webui.services import ruleset_characters
@@ -75,10 +53,19 @@ from src.webui.services import ruleset_ritual
 from src.webui.services import character_card_import
 from src.webui.services import content_sync
 from src.lorebook.sync import LorebookSyncExporter, LorebookSyncImporter
-from src.webui.services import memory as memory_service
 from src.webui.services import module_import_adapters
-from src.webui.services._common import _parse_game_key, _is_safe_world_id
-from src.localization.messages import t
+from src.webui.services._common import _parse_game_key
+from src.webui.assembly import (
+    AssistantAgentAssemblyDependencies,
+    ContentCreatorDomainDependencies,
+    GameDomainDependencies,
+    PlatformDomainDependencies,
+    assemble_assistant_agent,
+    assemble_content_creator_domain,
+    assemble_game_domain,
+    assemble_platform_domain,
+)
+from src.webui.assembly.platform_domain import voice_profile_exists
 from src.webui.errors import error_payload
 
 # Preserve the existing public import used by callers while the service owns the value.
@@ -204,1027 +191,348 @@ class WebAPI:
                  assistant_agent_task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS,
                  creator_sandbox_backend: Callable | None = None):
         self._reg = registry
-        # 显式的 Creator 工具测试沙箱后端；组合根不注入时未信任代码执行保持拒绝，
-        # 不会隐式拉起 Docker。
         self._creator_sandbox_backend = creator_sandbox_backend
-        self._creator_projects = CreatorProjectStore(
-            self._reg.save_dir.parent / "creator-projects.json",
-            # P1-03：Creator 验证/构建复用与安装同源的深度校验器。
-            package_checker=self._creator_package_checker,
-        )
-        self._creator_worker_jobs = WorkerJobStore(self._reg.save_dir.parent / "creator-worker-jobs.json")
-        # 启动装配期收敛崩溃遗留的 running 回执（孤儿租约），避免回执永久卡在 running。
-        recovered = self._creator_worker_jobs.recover_expired()
-        if recovered:
-            logger.warning("已收敛 %d 个 Creator worker 孤儿回执为 interrupted", len(recovered))
         self._lore = lorebook
         self._mem = memory
         self._rules_dir = rules_dir
         self._handler = handler
-        # External gameplay owners may be injected at the composition root.
-        # An empty registry is intentional: unsupported modes receive a
-        # read-only diagnostic instead of entering the TRPG view by default.
         self._gameplay_providers = gameplay_provider_registry or GameplayProviderRegistry()
         self._config_state = config_state if config_state is not None else {}
-        self._ai_seat_runtime = AISeatRuntime(config_state=lambda: self._config_state)
-        self._ai_seats = AISeatService(AISeatDependencies(
-            get_instance=lambda game_key: self._reg.get(_parse_game_key(game_key)),
-            save_instance=self._reg.save,
-            resume=lambda game_key, uid: turns.resume_after_control_change(
-                self._turn_dependencies, game_key, seat_uid=uid,
-            ),
-        ), self._ai_seat_runtime)
-        if handler is not None and config_state is not None:
-            handler.ai_seat_runtime = self._ai_seat_runtime
         self._save_config = save_config or (lambda: None)
         handler_rulesets = getattr(handler, "ruleset_registry", None)
         self._ruleset_registry: RulesetRuntimeRegistry = (
             ruleset_registry or handler_rulesets or build_default_ruleset_registry()
         )
-        self._check_decisions = CheckDecisionService(CheckDecisionDependencies(
-            get_instance=self.get_game_instance, save_instance=self._reg.save,
-        ))
-        self._game_preferences = GamePreferenceService(GamePreferenceDependencies(
-            get_instance=self.get_game_instance, save_instance=self._reg.save,
-            load_rule=self._load_rule_for_game, get_runtime=self._load_runtime_for_game,
-            get_defaults=lambda: validate_preferences((getattr(self, '_config_state', {}) or {}).get('game_defaults', {})),
-        ))
-        self.resource_recovery = RecoveryService(RecoveryDependencies(
-            get_instance=self.get_game_instance, save_instance=self._reg.save,
-            load_rule=self._load_rule_for_game,
-            advance_adventure_world=lambda instance: adventure_runtime.advance_adventure_world(
-                self._adventure_runtime_dependencies, instance,
-            ),
-        ))
-        self.run_story = RunStoryService(RunStoryDependencies(
-            get_instance=self.get_game_instance, save_instance=self._reg.save,
-            load_rule=self._load_rule_for_game, get_runtime=self._load_runtime_for_game,
-            get_llm=lambda: self._llm_client,
-            register_instance=self._reg.register,
-            project_scene=lambda instance, **options: self.scene_context_provider(instance, **options),
-            bind_carried_game=lambda candidate: self._game_lorebooks.bind_carried_game(candidate),
-            prepare_adventure_draft=lambda draft: self.review_adventure_script(draft),
-        ))
-        if callable(getattr(handler, 'set_game_defaults_provider', None)):
-            handler.set_game_defaults_provider(lambda: validate_preferences((getattr(self, '_config_state', {}) or {}).get('game_defaults', {})))
-        self._check_modes = CheckModeService(CheckModeDependencies(
-            get_instance=lambda key: self._reg.get(_parse_game_key(key)), save_instance=self._reg.save,
-            load_rule=self._load_rule_for_game, rulesets=self._ruleset_registry,
-        ))
-        legacy_world_loader = getattr(handler, "_load_world_template", None)
-        self._game_query_dependencies = game_queries.GameQueryDependencies(
-            list_instances=self._reg.list_all,
-            get_instance=self._reg.get,
-            parse_game_key=_parse_game_key,
-            load_world_template=(
-                legacy_world_loader if callable(legacy_world_loader) else None
-            ),
-            load_rule_for_game=self._load_rule_for_game,
-            ruleset_registry=self._ruleset_registry,
-        )
-        # Agent 写路径的 SSE 广播器由组合根在启动时接线（attach_connection_pool）。
-        # 未接线时为 None：Agent 写照常落库，只是不广播。
         self._connection_pool: Any | None = None
-        self._tactical_scene_read_dependencies = tactical_scene_read_service.TacticalSceneReadDependencies(
-            get_instance=self.get_game_instance,
-        )
-        self._tactical_scene_ops_dependencies = tactical_scene_ops_service.TacticalSceneOpDependencies(
-            get_instance=self.get_game_instance, save_instance=self._reg.save,
-        )
-        self._foundry_import_dependencies = foundry_import_service.FoundryImportDependencies(
-            get_instance=self.get_game_instance, save_instance=self._reg.save,
-        )
         self._llm_client = llm_client
         self._worlds_dir = worlds_dir or (Path(__file__).parent.parent.parent / "templates" / "worlds")
-        self._builtin_adventures_dir = (
-            Path(__file__).parent.parent.parent / "templates" / "adventures"
-        ).resolve()
-        # FIX-02 §4.1：唯一的 AdventureResolver。builtin（runtime 数据目录里的
-        # 同步副本或发布目录）/ user（不含 builtin 标记的目录）/ plugin（模组声明）
-        # 三类来源由它统一解析；WebAPI 与 D&D Runtime 共用同一个实例
-        # （见下方 set_adventure_resolver 注入）。
         self._dnd_module_catalogs: list[tuple[str, Any]] = []
-        self._adventure_resolver = AdventureResolver.from_directories(
-            self._builtin_adventures_dir,
-            (
-                adventures_dir
-                if adventures_dir is not None
-                and adventures_dir.resolve() != self._builtin_adventures_dir
-                else None
-            ),
-        )
-        self._adventure_source_registry = self._adventure_resolver.registry
-        self._adventure_loader = self._adventure_resolver
-        # 让 runtime（D&D load_adventure）也走同一个 resolver，消除双解析路径。
-        self._ruleset_registry.set_adventure_resolver(self._adventure_resolver)
-        # FIX-03 §5.2：把"模组 catalog 来源"注入 runtime；gameplay catalog 的
-        # 链路与解析语义留在 runtime，WebAPI 不拥有它。
-        self._ruleset_registry.set_module_content_sources(self.module_content_sources)
-        # Some embedders construct GameHandler before WebAPI and provide it a
-        # distinct registry.  Its RoundProcessor is still a production path,
-        # so inject the same application-owned sources there as well instead
-        # of letting it silently fall back to a private Adventure loader.
-        handler_registry = getattr(self._handler, "ruleset_registry", None)
-        if handler_registry is not None and handler_registry is not self._ruleset_registry:
-            handler_registry.set_adventure_resolver(self._adventure_resolver)
-            handler_registry.set_module_content_sources(self.module_content_sources)
-        self._character_cards_path = self._reg.save_dir.parent / "character_cards.json"
-        self._character_dependencies = characters.CharacterDependencies(
-            games=characters.CharacterGameDependencies(
-                get_instance=self._reg.get,
-                parse_game_key=_parse_game_key,
-                save_instance=self._reg.save,
-            ),
-            rules=characters.CharacterRuleDependencies(
-                rules_dir=self._rules_dir,
-                load_rule_by_id=self._load_rule_by_id,
-                load_rule_for_game=self._load_rule_for_game,
-                ruleset_registry=self._ruleset_registry,
-            ),
-            assets=characters.CharacterAssetDependencies(
-                lorebook=self._lore,
-                load_world_template=self._load_world_template,
-                avatar_file=lambda asset_id: self.avatar_file(asset_id),
-                generated_image_file=lambda asset_id: self.generated_image_file(
-                    asset_id,
-                ),
-                content_projection=getattr(handler, "content_projection", None),
-                standing_portrait_file=lambda asset_id: self.standing_portrait_file(
-                    asset_id,
-                ),
-            ),
-            # GAL P8：投影侧校验个人音色仍存在（失效省略，保持未配置）。
-            voice_profile_exists=(
-                lambda voice: self._voice_profile_exists(voice)
-            ),
-            # Table characters auto-saved into the library: never plugin cards.
-            save_character_card=lambda character: character_cards.save_character_card(
-                self._character_card_dependencies, character, from_game=True,
-            ),
-            apply_economy_effects=(
-                handler.commit_deferred_economy_effects
-                if handler is not None
-                and callable(getattr(handler, "commit_deferred_economy_effects", None))
-                else None
-            ),
-            schedule_economy_scene_image=(
-                handler.schedule_deferred_economy_scene_image
-                if handler is not None
-                and callable(
-                    getattr(handler, "schedule_deferred_economy_scene_image", None)
-                )
-                else None
-            ),
-            apply_economy_memory=(
-                self._mem.apply_economy_delta if self._mem is not None else None
-            ),
-            reverse_economy_memory=(
-                self._mem.reverse_economy_delta if self._mem is not None else None
-            ),
-        )
-        self._ruleset_character_dependencies = (
-            ruleset_characters.RulesetCharacterDependencies(
-                get_instance=self._reg.get,
-                parse_game_key=_parse_game_key,
-                save_instance=self._reg.save,
-                load_rule_by_id=self._load_rule_by_id,
-                load_rule_for_game=self._load_rule_for_game,
-                ruleset_registry=self._ruleset_registry,
-                read_cards=lambda: character_cards._read_cards(
-                    self._character_card_dependencies,
-                ),
-                write_cards=lambda cards: character_cards._write_cards(
-                    self._character_card_dependencies, cards,
-                ),
-                validate_portrait=lambda portrait: characters._validated_portrait(
-                    self._character_dependencies.assets, portrait,
-                ),
-            )
-        )
-        self._character_card_dependencies = character_cards.CharacterCardDependencies(
-            cards_path=self._character_cards_path,
-            ruleset_card_metadata=lambda card: ruleset_characters.runtime_metadata_for_card(
-                self._ruleset_character_dependencies, card,
-            ),
-            normalize_ruleset_card=lambda card: ruleset_characters.normalize_character_card_blueprint(
-                self._ruleset_character_dependencies, card,
-            ),
-            is_ruleset_card=lambda card: ruleset_characters.card_has_rules_aware_lifecycle(
-                self._ruleset_character_dependencies, card,
-            ),
-            lorebook=self._lore,
-            rebuild_lorebook_index=self._rebuild_lorebook_index,
-        )
-        self._storytelling = storytelling.StorytellingService(
-            storytelling.StorytellingDependencies(
-                parse_game_key=_parse_game_key,
-                get_instance=self._reg.get,
-                save_instance=self._reg.save,
-                validate_portrait=lambda portrait: characters.validate_character_portrait(
-                    self._character_dependencies.assets, portrait,
-                ),
-            )
-        )
-        self._ruleset_advancement_dependencies = (
-            ruleset_advancement.RulesetAdvancementDependencies(
-                load_rule_by_id=self._load_rule_by_id,
-                ruleset_registry=self._ruleset_registry,
-            )
-        )
-        self._card_advancement_dependencies = (
-            ruleset_advancement.CardAdvancementDependencies(
-                read_cards=lambda: character_cards._read_cards(
-                    self._character_card_dependencies,
-                ),
-                write_cards=lambda cards: character_cards._write_cards(
-                    self._character_card_dependencies, cards,
-                ),
-                load_rule_by_id=self._load_rule_by_id,
-                runtime_for_card=lambda card: ruleset_characters.runtime_for_card(
-                    self._ruleset_character_dependencies, card,
-                ),
-            )
-        )
-        self._live_advancement_dependencies = (
-            ruleset_advancement.LiveAdvancementDependencies(
-                get_instance=self._reg.get,
-                parse_game_key=_parse_game_key,
-                save_instance=self._reg.save,
-                load_rule_for_game=self._load_rule_for_game,
-                ruleset_registry=self._ruleset_registry,
-            )
-        )
-        self._ruleset_rest_dependencies = ruleset_rest.RulesetRestDependencies(
-            load_rule_by_id=self._load_rule_by_id,
-            ruleset_registry=self._ruleset_registry,
-        )
-        self._live_ruleset_rest_dependencies = ruleset_rest.LiveRulesetRestDependencies(
-            get_instance=self._reg.get,
-            parse_game_key=_parse_game_key,
-            save_instance=self._reg.save,
-            load_rule_for_game=self._load_rule_for_game,
-            ruleset_registry=self._ruleset_registry,
-            # 休息推进游戏时间后 Adventure 的 gate 与进程到期条件要重新求值；
-            # 属性在调用时才解析，与 resource_recovery 的组装方式一致。
-            advance_adventure_world=lambda instance: adventure_runtime.advance_adventure_world(
-                self._adventure_runtime_dependencies, instance,
-            ),
-        )
-        self._live_ruleset_ritual_dependencies = ruleset_ritual.LiveRulesetRitualDependencies(
-            get_instance=self._reg.get,
-            parse_game_key=_parse_game_key,
-            save_instance=self._reg.save,
-            load_rule_for_game=self._load_rule_for_game,
-            ruleset_registry=self._ruleset_registry,
-            advance_adventure_world=lambda instance: adventure_runtime.advance_adventure_world(
-                self._adventure_runtime_dependencies, instance,
-            ),
-        )
-        self._content = content.PublicContentService(
-            content_cache_dir,
-            mirror_manager=content_mirrors,
-        )
-        self._legal = legal.LegalService(
-            legal.LegalDependencies(
-                fetch_public_json=self.fetch_public_content_json,
-                fetch_public_text=self.fetch_public_content_text,
-            )
-        )
-        self._avatars = avatars.AvatarService(self._reg.save_dir.parent / "avatars")
-        self._standing_portraits = standing_portraits.StandingPortraitService(
-            self._reg.save_dir.parent / "standing-portraits",
-            is_referenced=lambda asset_id: self._standing_portrait_is_referenced(asset_id),
-        )
-        self._scene_images = scene_images.SceneImageService(
-            scene_images.SceneImageDependencies(
-                images_dir=self._reg.save_dir.parent / "scene-images",
+        self.character_gen_max_tokens = character_gen_max_tokens
+        self.text_gen_max_tokens = text_gen_max_tokens
+        self._plugins = plugin_host
+        self._hub = hub_client
+        self._speech = speech_service
+        self._asr = asr_service
+        self._imagegen = imagegen_service
+
+        data_dir = self._reg.save_dir.parent
+
+        platform = assemble_platform_domain(
+            PlatformDomainDependencies(
+                data_dir=data_dir,
+                registry=self._reg,
+                config_state=lambda: getattr(self, "_config_state", {}),
+                save_config=lambda: getattr(self, "_save_config")(),
+                llm_client=self._llm_client,
+                get_llm_client=lambda: self._llm_client,
+                llm_configuration_error=self._llm_configuration_error,
+                plugin_host=self._plugins,
+                get_plugin_host=lambda: self._plugins,
+                get_avatar_file=lambda asset_id: self.avatar_file(asset_id),
+                get_generated_image_file=lambda asset_id: self.generated_image_file(asset_id),
+                hub_client=self._hub,
+                speech_service=self._speech,
+                asr_service=self._asr,
+                imagegen_service=self._imagegen,
+                content_cache_dir=content_cache_dir,
+                content_mirrors=content_mirrors,
+                text_gen_max_tokens=self.text_gen_max_tokens,
+                get_game_instance=self.get_game_instance,
                 load_world_template=self._load_world_template,
                 get_rule_template=self.get_rule_template,
-                generated_image_file=lambda asset_id: self.generated_image_file(asset_id),
+                update_map_background=self.update_map_background,
+                read_character_cards_strict=lambda: character_cards._read_cards(
+                    self._character_card_dependencies, strict=True,
+                ),
+                list_plugins=self.list_plugins,
                 plugin_asset_path=self.plugin_asset_path,
             )
         )
-        self._map_backgrounds = map_backgrounds.MapBackgroundService(
-            self._reg.save_dir.parent / "map-backgrounds",
-            lambda asset_id: self.generated_image_file(asset_id),
-        )
-        self._content_map_dependencies = content_pack_maps.ContentMapDependencies(
-            resolve_background_file=self.resolve_map_background_file,
-        )
-        self._memory_service = memory_service.MemoryService(
-            memory_service.MemoryDependencies(
-                repository=self._mem,
-                parse_game_key=_parse_game_key,
-                get_instance=self._reg.get,
-            )
-        )
-        self._bot_access = bot_access.BotAccessService(
-            bot_access.BotAccessDependencies(
+        self._platform_domain = platform
+        self._content = platform.content
+        self._legal = platform.legal
+        self._avatars = platform.avatars
+        self._standing_portraits = platform.standing_portraits
+        self._scene_images = platform.scene_images
+        self._map_backgrounds = platform.map_backgrounds
+        self._content_map_dependencies = platform.content_map_dependencies
+        self._bot_access = platform.bot_access
+        self._bot_extensions = platform.bot_extensions
+        self._plugin_host_dependencies = platform.plugin_host_dependencies
+        self._assistant_dependencies = platform.assistant_dependencies
+        self._connection_dependencies = platform.connection_dependencies
+        self._tunnel_dependencies = platform.tunnel_dependencies
+        self._hub_service = platform.hub_service
+        self._web_speech = platform.web_speech
+        self._web_asr = platform.web_asr
+        self._system = platform.system
+        self._announcements = platform.announcements
+        self._generated_images = platform.generated_images
+
+        content_domain = assemble_content_creator_domain(
+            ContentCreatorDomainDependencies(
+                data_dir=data_dir,
                 registry=self._reg,
-                parse_game_key=_parse_game_key,
-            )
-        )
-        self._game_logs = logs.GameLogService(
-            logs.LogDependencies(
-                registry=self._reg,
-                parse_game_key=_parse_game_key,
-            )
-        )
-        self._tavern_import = tavern.TavernImportService(
-            tavern.TavernImportDependencies(
                 lorebook=self._lore,
-                get_instance=self._reg.get,
-                parse_game_key=_parse_game_key,
+                rules_dir=self._rules_dir,
+                worlds_dir=self._worlds_dir,
+                adventures_dir=adventures_dir,
+                builtin_adventures_dir=(
+                    Path(__file__).parent.parent.parent / "templates" / "adventures"
+                ).resolve(),
+                ruleset_registry=self._ruleset_registry,
+                handler=self._handler,
+                plugin_host=self._plugins,
+                llm_client=self._llm_client,
+                character_gen_max_tokens=self.character_gen_max_tokens,
+                text_gen_max_tokens=self.text_gen_max_tokens,
+                load_rule_by_id=self._load_rule_by_id,
+                load_rule_for_game=self._load_rule_for_game,
+                load_runtime_for_game=self._load_runtime_for_game,
+                llm_configuration_error=self._llm_configuration_error,
+                get_game_instance=self.get_game_instance,
+                list_games=self.list_games,
+                module_content_sources=self.module_content_sources,
+                sync_plugin_adventure_sources=self._sync_plugin_adventure_sources,
+                queue_adventure_reward_intents=self._queue_adventure_reward_intents,
+                validate_portrait=lambda portrait: characters._validated_portrait(
+                    self._character_dependencies.assets, portrait,
+                ),
+                plugin_host_dependencies=self._plugin_host_dependencies,
+                avatars=self._avatars,
+                scene_images=self._scene_images,
+                generated_images=self._generated_images,
+                content_map_dependencies=self._content_map_dependencies,
+                update_world=self.update_world,
+                update_character_card=self.update_character_card,
+                get_world_definition=self.get_world_definition,
+                save_lorebook_entry=self.save_lorebook_entry,
+                list_lorebooks=self.list_lorebooks,
                 rebuild_lorebook_index=self._rebuild_lorebook_index,
+                get_adventure_resolver=lambda: self._adventure_resolver,
+                get_character_card_dependencies=lambda: self._character_card_dependencies,
+                get_world_dependencies=lambda: self._world_dependencies,
+                get_lorebook_dependencies=lambda: self._lorebook_dependencies(),
+                get_plugin_host=lambda: self._plugins,
             )
         )
-        self._game_packages = game_packages.GamePackageService(
-            game_packages.GamePackageDependencies(
-                parse_game_key=_parse_game_key,
-                get_instance=self._reg.get,
-                state_path_for=self._reg.save_package_state_path,
-                import_save_zip=self._reg.import_save_zip,
+        self._content_creator_domain = content_domain
+        self._creator_projects = content_domain.creator_projects
+        self._creator_worker_jobs = content_domain.creator_worker_jobs
+        self._builtin_adventures_dir = content_domain.builtin_adventures_dir
+        self._adventure_resolver = content_domain.adventure_resolver
+        self._adventure_source_registry = content_domain.adventure_source_registry
+        self._adventure_loader = content_domain.adventure_loader
+        self._character_cards_path = content_domain.character_cards_path
+        self._ruleset_character_dependencies = content_domain.ruleset_character_dependencies
+        self._character_card_dependencies = content_domain.character_card_dependencies
+        self._card_advancement_dependencies = content_domain.card_advancement_dependencies
+        self._tavern_import = content_domain.tavern_import
+        self._module_dependencies = content_domain.module_dependencies
+        self._adventure_runtime_dependencies = content_domain.adventure_runtime_dependencies
+        self._world_dependencies = content_domain.world_dependencies
+        self._plugin_content_dependencies = content_domain.plugin_content_dependencies
+        self._plugin_lifecycle_dependencies = content_domain.plugin_lifecycle_dependencies
+        self._plugin_export_dependencies = content_domain.plugin_export_dependencies
+        self._adventure_dependencies = content_domain.adventure_dependencies
+        self.content_text_review = content_domain.content_text_review
+        self.module_resources_service = content_domain.module_resources_service
+        self.module_forks_service = content_domain.module_forks_service
+        self._generation_dependencies = content_domain.generation_dependencies
+        self._rule_dependencies = content_domain.rule_dependencies
+        self._ruleset_builder_dependencies = content_domain.ruleset_builder_dependencies
+        self._lore_preview = content_domain.lore_preview
+        self._game_lorebooks = content_domain.game_lorebooks
+        self._metadata_recovery = content_domain.metadata_recovery
+        self._content_recovery = content_domain.content_recovery
+
+        game_domain = assemble_game_domain(
+            GameDomainDependencies(
+                registry=self._reg,
+                lorebook=self._lore,
+                memory=self._mem,
+                rules_dir=self._rules_dir,
+                worlds_dir=self._worlds_dir,
+                ruleset_registry=self._ruleset_registry,
+                handler=self._handler,
+                llm_client=self._llm_client,
+                get_llm_client=lambda: self._llm_client,
+                plugin_host=self._plugins,
+                config_state=lambda: getattr(self, "_config_state", {}),
+                has_config_state=config_state is not None,
+                load_world_template=self._load_world_template,
+                load_rule_by_id=self._load_rule_by_id,
+                load_rule_for_game=self._load_rule_for_game,
+                load_runtime_for_game=self._load_runtime_for_game,
+                resolve_ruleset_check=self._resolve_ruleset_check,
+                llm_configuration_error=self._llm_configuration_error,
+                get_game_instance=self.get_game_instance,
+                avatar_file=lambda asset_id: self.avatar_file(asset_id),
+                generated_image_file=lambda asset_id: self.generated_image_file(asset_id),
+                standing_portrait_file=lambda asset_id: self.standing_portrait_file(asset_id),
+                map_background_file=self.map_background_file,
                 resolve_scene_image_file=self.resolve_scene_image_file,
                 resolve_map_background_file=self.resolve_map_background_file,
                 save_scene_image_upload=self.save_scene_image_upload,
                 save_map_background_upload=self.save_map_background_upload,
-            )
-        )
-        self._game_controls = game_controls.GameControlService(
-            game_controls.GameControlDependencies(
-                parse_game_key=_parse_game_key,
-                get_instance=self._reg.get,
-                save_instance=self._reg.save,
-                load_rule=self._load_rule_for_game,
-                # 延迟到调用时解析：回合依赖在下面才创建，而且这里只做组合，
-                # 不把 WebAPI 自己变成 service locator。
-                resume_after_control_change=lambda game_key, seat_uid: (
-                    turns.resume_after_control_change(
-                        self._turn_dependencies, game_key, seat_uid=seat_uid,
-                    )
-                ),
-            )
-        )
-        self._manual_rolls = manual_rolls.ManualRollService(manual_rolls.ManualRollDependencies(
-            _parse_game_key, self._reg.get, self._reg.save, self._load_rule_for_game,
-            resolve_check=self._resolve_ruleset_check))
-        import secrets
-        self._profile_games = ProfileService(ProfileDependencies(get=self._reg.get, register=self._reg.register, save=self._reg.save, roll=lambda: secrets.randbelow(6) + 1))
-        self._check_reveals = check_reveals.CheckRevealService(check_reveals.CheckRevealDependencies(_parse_game_key, self._reg.get, self._reg.save))
-        self._seat_tokens = seat_tokens.SeatTokenService(seat_tokens.SeatTokenDependencies(_parse_game_key, self._reg.get, self._reg.save))
-        self._game_master = game_master.GameMasterService(
-            game_master.GameMasterDependencies(
-                parse_game_key=_parse_game_key,
-                get_instance=self._reg.get,
-                save_instance=self._reg.save,
-                load_rule=self._load_rule_for_game,
-                load_runtime=self._load_runtime_for_game,
-                generate_recap=(
-                    self._handler.generate_story_recap
-                    if self._handler is not None
-                    else None
-                ),
-                drain_economy_outbox=self._drain_economy_outbox,
-            )
-        )
-        self._game_media = game_media.GameMediaService(
-            game_media.GameMediaDependencies(
-                parse_game_key=_parse_game_key,
-                get_instance=self._reg.get,
-                save_instance=self._reg.save,
-                load_world_template=(
-                    self._load_world_template if self._worlds_dir else None
-                ),
-                get_lore_world=(
-                    self._lore.get_world if self._lore is not None else None
-                ),
-                refresh_lorebook_index=(
-                    self._refresh_game_lorebook_index
-                    if self._handler is not None
-                    else None
-                ),
-                resolve_rule_id=self._project_game_rule_id,
-                resolve_default_scene_image=self.resolve_default_scene_image,
-                materialize_scene_image=self.materialize_scene_image,
-            )
-        )
-        self.character_gen_max_tokens = character_gen_max_tokens
-        self.text_gen_max_tokens = text_gen_max_tokens
-        self._plugins = plugin_host
-        self._plugin_host_dependencies = plugins.PluginHostDependencies(
-            plugin_host=self._plugins,
-        )
-        self._module_dependencies = modules.ModuleDependencies(
-            plugin_host=self._plugins,
-            adventure_registry=self._adventure_source_registry,
-            lorebook_store=self._lore,
-            ruleset_registry=self._ruleset_registry,
-            list_instances=self._reg.list_all,
-            # FIX-01 §3.7：绑定存档保护必须覆盖所有持久化存档（paused / ended /
-            # 加载失败但元数据可读），不能只看内存 active GameInstance。
-            list_save_metadata=lambda: persistence.scan_save_metadata(self._reg),
-            # FIX-01 §3.6：destructive module action 前刷新来源注册表。
-            refresh_adventure_sources=self._sync_plugin_adventure_sources,
-            default_runtime_requirement=default_module_runtime_requirement,
-            # FIX-06 §8：在线模组区块复用既有插件市场索引（含 installed 判定）。
-            list_marketplace_plugins=(
-                self._plugins.marketplace_plugins if self._plugins is not None else None
-            ),
-        )
-        self._adventure_runtime_dependencies = adventure_runtime.AdventureRuntimeDependencies(
-            resolve_binding=lambda instance: self._adventure_resolver.resolve_binding(
-                getattr(instance, "adventure_binding", None) or {},
-                str(getattr(instance, "language", "") or ""),
-            ),
-            materialize_world_seed=materialize_world_seed,
-            rules_evaluator=lambda instance: self._adventure_runtime_adapter(
-                instance, "adventure_rules_evaluator",
-            ),
-            reward_converter=lambda instance: self._adventure_runtime_adapter(
-                instance, "adventure_reward_converter",
-            ),
-            # FIX-08 §10 步骤 12：item_reward 的权威出口（既有 reward proposal /
-            # GM 确认 / rollback 快照），adventure runtime 绝不直接写 inventory。
-            queue_reward_intents=self._queue_adventure_reward_intents,
-            save_instance=self._reg.save,
-        )
-        def resolve_scene_binding(instance):
-            self._sync_plugin_adventure_sources()
-            return self._adventure_runtime_dependencies.resolve_binding(instance)
-
-        def legacy_scene_context(instance, *, viewer_is_gm):
-            from src.rulesets.contracts import CurrentSceneRuntime
-            runtime = self._load_runtime_for_game(instance)
-            return runtime.scene_objective_context(instance, viewer_is_gm=viewer_is_gm) if isinstance(runtime, CurrentSceneRuntime) else {}
-
-        adventure_scene_context = AdventureSceneContext(resolve_scene_binding, legacy_projection=legacy_scene_context)
-
-        def scene_context(instance, *, viewer_is_gm):
-            from src.engine.modules import run_story
-            if instance.adventure_binding:
-                return adventure_scene_context(instance, viewer_is_gm=viewer_is_gm)
-            return run_story.project(instance, viewer_is_gm=viewer_is_gm)
-
-        self.scene_context_provider = scene_context
-        if self._handler is not None and hasattr(self._handler, "set_scene_context_provider"):
-            self._handler.set_scene_context_provider(scene_context)
-        if self._handler is not None and hasattr(self._handler, "set_adventure_world_advance"):
-            self._handler.set_adventure_world_advance(
-                lambda instance: adventure_runtime.advance_adventure_world(
-                    self._adventure_runtime_dependencies, instance,
-                )
-            )
-        if self._handler is not None and hasattr(self._handler, "set_adventure_run_initializer"):
-            # Reset/restart build a new run of the same game: initialize v2
-            # progress + world seed like the creation transaction (v1 bindings
-            # are not re-resolved, preserving their previous restart path).
-            self._handler.set_adventure_run_initializer(
-                lambda instance: adventure_runtime.initialize_adventure_new_run(
-                    self._adventure_runtime_dependencies, instance,
-                )
-            )
-        self._world_dependencies = worlds.WorldDependencies(
-            lorebook=self._lore,
-            worlds_dir=self._worlds_dir,
-            plugin_host=self._plugins,
-            llm_client=self._llm_client,
-            character_gen_max_tokens=self.character_gen_max_tokens,
-            invalidate_lorebook_index=(
-                self._handler.invalidate_matcher_for_world
-                if self._handler is not None
-                else None
-            ),
-            list_instances=self._reg.list_all,
-            content_projection=getattr(self._handler, "content_projection", None),
-        )
-        self._plugin_content_dependencies = plugins.PluginContentDependencies(
-            plugin_host=self._plugins,
-            store=plugins.PluginContentStoreDependencies(
-                lorebook=self._lore,
-                list_games=self._reg.list_all,
-                list_character_cards=lambda: character_cards.list_character_cards(
-                    self._character_card_dependencies,
-                ),
-                save_character_card=lambda card: character_cards.save_character_card(
-                    self._character_card_dependencies, card,
-                ),
-                delete_character_card=lambda card_id: character_cards.delete_character_card(
-                    self._character_card_dependencies, card_id,
-                ),
-                save_entry=lambda entry: worlds.save_entry(
-                    self._world_dependencies, entry,
-                ),
-                save_book_entry=lambda book_id, entry: lorebooks.save_lorebook_entry(
-                    self._lorebook_dependencies(), book_id, entry,
-                ),
-            ),
-            portraits=plugins.PluginPortraitDependencies(
-                plugin_asset_path=lambda plugin_id, relative_path: plugins.plugin_asset_path(
-                    self._plugin_host_dependencies, plugin_id, relative_path,
-                ),
-                avatar_file=lambda asset_id: self._avatars.file(asset_id),
-                generated_image_file=lambda asset_id: self._generated_images.image_file(
-                    asset_id,
-                ),
-                save_avatar_upload=lambda file_data, file_name: self._avatars.save_upload(
-                    file_data, file_name,
-                ),
-            ),
-        )
-        self._plugin_lifecycle_dependencies = plugins.PluginLifecycleDependencies(
-            plugin_host=self._plugins,
-            content=self._plugin_content_dependencies,
-        )
-        self._plugin_export_dependencies = plugins.PluginExportDependencies(
-            plugin_host=self._plugins,
-            lorebook=self._lore,
-            rules_dir=self._rules_dir,
-            list_character_cards=lambda: character_cards.list_character_cards(
-                self._character_card_dependencies,
-            ),
-            media=plugins.PluginExportMediaDependencies(
-                package_scene_image=lambda reference, files: self._scene_images.package(
-                    reference, files,
-                ),
-                package_content_map=lambda *args, **kwargs: content_pack_maps.package_content_map(
-                    self._content_map_dependencies, *args, **kwargs,
-                ),
-                avatar_file=lambda asset_id: self._avatars.file(asset_id),
-                generated_image_file=lambda asset_id: self._generated_images.image_file(
-                    asset_id,
-                ),
-                plugin_asset_path=lambda plugin_id, relative_path: plugins.plugin_asset_path(
-                    self._plugin_host_dependencies, plugin_id, relative_path,
-                ),
-            ),
-            adventure_resolver=self._adventure_resolver,
-        )
-        self._adventure_dependencies = adventures.AdventureDependencies(
-            adventure_loader=self._adventure_loader,
-            adventure_registry=self._adventure_source_registry,
-            adventure_resolver=self._adventure_resolver,
-            list_instances=self._reg.list_all,
-            load_rule_by_id=self._load_rule_by_id,
-            ruleset_registry=self._ruleset_registry,
-            default_runtime_requirement=default_adventure_runtime_requirement,
-            builtin_adventures_dir=self._builtin_adventures_dir,
-        )
-        from src.webui.services.content_text_review import ContentReviewDependencies, ContentTextReview
-        self.content_text_review = ContentTextReview(ContentReviewDependencies(
-            self._world_dependencies, self._lorebook_dependencies(), self._character_card_dependencies,
-            self._adventure_dependencies, self._reg.save_dir.parent / "content-import-receipts",
-        ))
-        from src.webui.services.module_resources import ModuleResourceDependencies, ModuleResources
-        self.module_resources_service = ModuleResources(ModuleResourceDependencies(self._module_dependencies, self._lorebook_dependencies()))
-        from src.webui.services.module_forks import ModuleForkDependencies, ModuleForks
-        self.module_forks_service = ModuleForks(ModuleForkDependencies(
-            self.module_resources_service, self._world_dependencies, self._lorebook_dependencies(), self._character_card_dependencies,
-            self._adventure_dependencies, self._avatars.save_upload, self._scene_images.save_upload,
-            self._avatars.preview_upload, self._scene_images.preview_upload,
-        ))
-        self._ruleset_gameplay_dependencies = (
-            ruleset_gameplay.RulesetGameplayDependencies(
-                get_instance=self._reg.get,
-                parse_game_key=_parse_game_key,
-                load_rule_for_game=self._load_rule_for_game,
-                ruleset_registry=self._ruleset_registry,
-                resolve_adventure_binding=lambda adventure_id, runtime, world_id, language, source_kind="", source_id="": adventures.resolve_binding_for_runtime(
-                    self._adventure_dependencies,
-                    adventure_id,
-                    runtime,
-                    world_id,
-                    language,
-                    source_kind=source_kind,
-                    source_id=source_id,
-                ),
-                save_instance=self._reg.save,
-                complete_adventure_node=lambda instance, node_id, recipient_uid, actor_uid, choice_id="": adventure_runtime.complete_adventure_node(
-                    self._adventure_runtime_dependencies,
-                    instance,
-                    node_id,
-                    recipient_uid=recipient_uid,
-                    actor_uid=actor_uid,
-                    choice_id=choice_id,
-                ),
-                request_adventure_choice=lambda instance, node_id, choice_id, actor_uid: adventure_runtime.request_adventure_choice(
-                    self._adventure_runtime_dependencies, instance, node_id, choice_id, actor_uid,
-                ),
-                apply_memory_delta=(
-                    self._mem.apply_delta if self._mem is not None else None
-                ),
-                resolve_llm_client=lambda: self._llm_client,
-                seat_runtime=self._ai_seat_runtime if config_state is not None else None,
-                resolve_broadcast=lambda: self._write_broadcast(None),
-            )
-        )
-        self._hosted_combat_scheduler = None
-        if config_state is not None and handler is not None and hasattr(handler, "set_hosted_combat_resume"):
-            self._hosted_combat_scheduler = HostedCombatScheduler(
-                get_instance=self._reg.get,
-                seat_for=lambda instance: ruleset_gameplay.current_hosted_seat(self._ruleset_gameplay_dependencies, instance),
-                resume=lambda key, uid: ruleset_gameplay.resume_authoritative_combat(self._ruleset_gameplay_dependencies, key, uid),
-            )
-            handler.set_hosted_combat_resume(self._hosted_combat_scheduler.schedule)
-        self._turn_dependencies = turns.TurnDependencies(
-            get_instance=self._reg.get,
-            parse_game_key=_parse_game_key,
-            ruleset_registry=self._ruleset_registry,
-            load_rule_for_game=self._load_rule_for_game,
-            prepare_round_checks_ai=getattr(
-                self._handler, "prepare_round_checks_ai", None,
-            ),
-            prepare_round_checks=getattr(
-                self._handler, "prepare_round_checks", None,
-            ),
-            fill_ai_player_actions=getattr(
-                self._handler, "fill_ai_player_actions", None,
-            ),
-            resume_authoritative_combat=lambda game_key, seat_uid: (
-                ruleset_gameplay.resume_authoritative_combat(
-                    self._ruleset_gameplay_dependencies, game_key, seat_uid,
-                )
-            ),
-            resolve_pending_dice=self.resolve_pending_dice_for_game,
-            roll_for_game=self.roll_for_game,
-            save_instance=self._reg.save,
-            process_round=getattr(self._handler, "process_round", None),
-            schedule_decision_timeouts=getattr(self._handler, "schedule_decision_timeouts", None),
-            resolve_luck_decision=self.resolve_luck_decision,
-            decline_pending_luck=self.decline_pending_luck,
-            drain_economy_outbox=self._drain_economy_outbox,
-            economy_auto_reward_settings=self.economy_auto_reward_settings,
-            resolve_reward=self.resolve_reward_as_gm,
-            settle_adventure_completion=self._settle_adventure_completion_for,
-            gameplay_registry=DEFAULT_GAMEPLAYS,
-        )
-        self._map_dependencies = maps.MapDependencies(
-            get_instance=self._reg.get,
-            parse_game_key=_parse_game_key,
-            list_lore_entries=self._lore.list_entries,
-            list_map_assets=(
-                plugin_host.list_map_assets
-                if plugin_host is not None
-                else lambda _world_id: {
-                    "maps": [],
-                    "locations": [],
-                    "icons": [],
-                    "scenes": [],
-                }
-            ),
-            validate_background_selection=self.validate_map_background_selection,
-            save_instance=self._reg.save,
-            load_world_template=self._load_world_template,
-            map_background_file=self.map_background_file,
-            generated_image_file=self.generated_image_file,
-            content_projection=getattr(handler, "content_projection", None),
-        )
-        self._assistant_dependencies = assistant.AssistantDependencies(
-            list_plugins=self.list_plugins,
-            llm_configuration_error=self._llm_configuration_error,
-            llm_client=self._llm_client,
-            data_dir=self._reg.save_dir.parent,
-            text_gen_max_tokens=self.text_gen_max_tokens,
-        )
-        self._connection_dependencies = generation.ConnectionDependencies(
-            llm_client=self._llm_client,
-            config_state=lambda: getattr(self, "_config_state", {}) or {},
-        )
-        self._generation_dependencies = generation.GenerationDependencies(
-            llm_client=self._llm_client,
-            llm_configuration_error=self._llm_configuration_error,
-            worlds_dir=self._worlds_dir,
-            lorebook_store=self._lore,
-            rules_dir=self._rules_dir,
-            registry=self._reg,
-            parse_game_key=_parse_game_key,
-            get_instance=self._reg.get,
-            load_rule_by_id=self._load_rule_by_id,
-            load_rule_for_game=self._load_rule_for_game,
-            character_gen_max_tokens=self.character_gen_max_tokens,
-            text_gen_max_tokens=self.text_gen_max_tokens,
-        )
-        self._rule_dependencies = rules.RuleDependencies(
-            rules_dir=self._rules_dir,
-            ruleset_registry=self._ruleset_registry,
-            plugin_host=plugin_host,
-            has_games_using_rule=lambda rule_id: any(
-                instance.rule_id == rule_id for instance in self._reg.list_all()
-            ),
-        )
-        self._ruleset_builder_dependencies = ruleset_builder.RulesetBuilderDependencies(
-            load_rule=self._load_rule_by_id,
-            ruleset_registry=self._ruleset_registry,
-        )
-        self._tunnel_dependencies = tunnel.TunnelDependencies(
-            config_state=lambda: getattr(self, "_config_state", {}),
-            save_config=lambda: getattr(self, "_save_config")(),
-            list_plugins=self.list_plugins,
-        )
-        self._bot_extensions = bot_extensions.BotExtensionService(
-            bot_extensions.BotExtensionDependencies(plugin_host=plugin_host)
-        )
-        self._hub = hub_client
-        self._hub_service = hub.HubService(
-            hub.HubDependencies(
-                client=hub_client,
-                plugin_host=plugin_host,
-                config_state=lambda: getattr(self, "_config_state", {}),
-                save_config=lambda: getattr(self, "_save_config")(),
-                current_legal_documents=self.current_legal_documents,
-                legal_bundle_version=self.legal_bundle_version,
-                legal_acceptance_payload=self.legal_acceptance_payload,
-                legal_accepted=self.legal_accepted,
-                record_legal_acceptance=self.record_legal_acceptance,
-            )
-        )
-        self._speech = speech_service
-        self._web_speech = speech.WebSpeechService(
-            speech.SpeechDependencies(
-                backend=speech_service,
-                plugin_host=plugin_host,
-                get_instance=self._reg.get,
-                parse_game_key=_parse_game_key,
-            )
-        )
-        self._asr = asr_service
-        self._imagegen = imagegen_service
-        self._system = system.SystemService(
-            system.SystemDependencies(
-                data_dir=self._reg.save_dir.parent,
-                config_state=lambda: getattr(self, "_config_state", {}) or {},
-                proxy_url=lambda: str(
-                    getattr(self._llm_client, "proxy_url", "") or ""
-                ),
-                mirrors=lambda: getattr(self._plugins, "mirrors", None),
-            )
-        )
-        self._announcements = announcements.AnnouncementService(
-            announcements.AnnouncementDependencies(
-                fetch_public_text=self.fetch_public_content_text,
-                disk_cache_age=self.public_content_disk_age,
-            )
-        )
-        self._web_asr = asr.WebAsrService(
-            asr.AsrDependencies(
-                backend=self._asr,
-                get_instance=self._reg.get,
-                parse_game_key=_parse_game_key,
-            )
-        )
-        self._lore_preview = knowledge.LorePreviewService(
-            knowledge.LorePreviewDependencies(
-                lorebook=self._lore,
-                get_instance=self._reg.get,
-                parse_game_key=_parse_game_key,
-                content_projection=ContentProjectionService(self._lore),
-            )
-        )
-        kp_answerer = (
-            getattr(self._handler, "answer_kp_question", None)
-            if self._handler is not None
-            else None
-        )
-        self._kp_questions = kp_questions.KPQuestionService(
-            kp_questions.KPQuestionDependencies(
-                registry=self._reg,
-                parse_game_key=_parse_game_key,
-                answer_question=kp_answerer if callable(kp_answerer) else None,
-            )
-        )
-        self._generated_images = generated_images.GeneratedImageService(
-            generated_images.GeneratedImageDependencies(
-                imagegen=imagegen_service,
-                get_instance=self.get_game_instance,
-                save_instance=self._reg.save,
-                update_map_background=self.update_map_background,
-                avatar_file=lambda asset_id: self.avatar_file(asset_id),
-                llm_client=self._llm_client,
-            )
-        )
-        self._game_lifecycle = game_lifecycle.GameLifecycleService(
-            game_lifecycle.GameLifecycleDependencies(
-                registry=self._reg,
-                handler=self._handler,
-                rulesets=self._ruleset_registry,
-                lorebook=self._lore,
-                worlds_dir=self._worlds_dir,
-                rules_dir=self._rules_dir,
-                parse_game_key=_parse_game_key,
-                llm_configuration_error=self._llm_configuration_error,
-                load_rule_by_id=self._load_rule_by_id,
-                resolve_adventure_binding=lambda adventure_id, runtime, world_id, language, source_kind="", source_id="": adventures.resolve_binding_for_runtime(
-                    self._adventure_dependencies,
-                    adventure_id,
-                    runtime,
-                    world_id,
-                    language,
-                    source_kind=source_kind,
-                    source_id=source_id,
-                ),
-                # FIX-04 §6.5：v2 冒险的创建事务步骤（进度 + 原子世界种子）。
-                initialize_adventure_run=lambda instance: adventure_runtime.initialize_adventure_run(
-                    self._adventure_runtime_dependencies, instance,
-                ),
                 resolve_default_scene_image=self.resolve_default_scene_image,
                 list_default_scene_images=self._scene_images.default_candidates,
                 materialize_scene_image=self.materialize_scene_image,
-                validate_map_background=self.validate_map_background_selection,
+                validate_map_background_selection=self.validate_map_background_selection,
+                voice_profile_exists=lambda voice: voice_profile_exists(self._speech, voice),
+                character_card_dependencies=self._character_card_dependencies,
+                adventure_runtime_dependencies=self._adventure_runtime_dependencies,
+                adventure_dependencies=self._adventure_dependencies,
+                plugin_content_dependencies=self._plugin_content_dependencies,
+                sync_plugin_adventure_sources=self._sync_plugin_adventure_sources,
+                bind_carried_game=lambda candidate: self._game_lorebooks.bind_carried_game(candidate),
+                prepare_adventure_draft=lambda draft: self.review_adventure_script(draft),
+                refresh_game_lorebook_index=self._refresh_game_lorebook_index,
+                drain_economy_outbox=self._drain_economy_outbox,
+                resolve_broadcast=lambda: self._write_broadcast(None),
+                resolve_pending_dice=self.resolve_pending_dice_for_game,
+                roll_for_game=self.roll_for_game,
+                resolve_luck_decision=self.resolve_luck_decision,
+                decline_pending_luck=self.decline_pending_luck,
+                economy_auto_reward_settings=self.economy_auto_reward_settings,
+                resolve_reward=self.resolve_reward_as_gm,
+                settle_adventure_completion=self._settle_adventure_completion_for,
                 create_player=lambda *args, **kwargs: self.create_player(*args, **kwargs),
                 cleanup_orphan_game_templates=self.cleanup_orphan_game_templates,
-                refresh_lorebook_index=self._refresh_game_lorebook_index,
-                project_rule_id=lambda instance: game_queries.projected_rule_id(
-                    self._game_query_dependencies,
-                    instance,
+                get_adventure_dependencies=lambda: self._adventure_dependencies,
+                get_adventure_runtime_dependencies=(
+                    lambda: self._adventure_runtime_dependencies
                 ),
-                clean_public_narration=game_queries.clean_public_narration,
-                get_game_defaults=lambda: validate_preferences((getattr(self, '_config_state', {}) or {}).get('game_defaults', {})),
-                resume_after_creation=lambda instance: turns.resume_after_creation(
-                    self._turn_dependencies,
-                    "|".join(instance.game_key),
+                get_character_card_dependencies=(
+                    lambda: self._character_card_dependencies
                 ),
-                # issue #700：开局勾选 catalog 模块声明书时按需物化（组合根接线）。
-                materialize_module_book=lambda source_kind, source_id, book_id: plugins.materialize_module_book_binding(
-                    self._plugin_content_dependencies,
-                    source_kind,
-                    source_id,
-                    book_id,
+                get_character_dependencies=lambda: self._character_dependencies,
+                get_plugin_host=lambda: self._plugins,
+                get_turn_dependencies=lambda: self._turn_dependencies,
+                get_ruleset_gameplay_dependencies=(
+                    lambda: self._ruleset_gameplay_dependencies
                 ),
             )
         )
-        if self._plugins and self._handler and hasattr(self._handler, "set_plugin_host"):
-            self._handler.set_plugin_host(self._plugins)
+        self._game_domain = game_domain
+        self._ai_seat_runtime = game_domain.ai_seat_runtime
+        self._ai_seats = game_domain.ai_seats
+        self._check_decisions = game_domain.check_decisions
+        self._game_preferences = game_domain.game_preferences
+        self.resource_recovery = game_domain.resource_recovery
+        self.run_story = game_domain.run_story
+        self._check_modes = game_domain.check_modes
+        self._game_query_dependencies = game_domain.game_query_dependencies
+        self._tactical_scene_read_dependencies = game_domain.tactical_scene_read_dependencies
+        self._tactical_scene_ops_dependencies = game_domain.tactical_scene_ops_dependencies
+        self._foundry_import_dependencies = game_domain.foundry_import_dependencies
+        self._character_dependencies = game_domain.character_dependencies
+        self._storytelling = game_domain.storytelling
+        self._ruleset_advancement_dependencies = game_domain.ruleset_advancement_dependencies
+        self._live_advancement_dependencies = game_domain.live_advancement_dependencies
+        self._ruleset_rest_dependencies = game_domain.ruleset_rest_dependencies
+        self._live_ruleset_rest_dependencies = game_domain.live_ruleset_rest_dependencies
+        self._live_ruleset_ritual_dependencies = game_domain.live_ruleset_ritual_dependencies
+        self._memory_service = game_domain.memory_service
+        self._game_logs = game_domain.game_logs
+        self._game_packages = game_domain.game_packages
+        self._game_controls = game_domain.game_controls
+        self._manual_rolls = game_domain.manual_rolls
+        self._profile_games = game_domain.profile_games
+        self._check_reveals = game_domain.check_reveals
+        self._seat_tokens = game_domain.seat_tokens
+        self._game_master = game_domain.game_master
+        self._game_media = game_domain.game_media
+        self._kp_questions = game_domain.kp_questions
+        self.scene_context_provider = game_domain.scene_context_provider
+        self._ruleset_gameplay_dependencies = game_domain.ruleset_gameplay_dependencies
+        self._hosted_combat_scheduler = game_domain.hosted_combat_scheduler
+        self._turn_dependencies = game_domain.turn_dependencies
+        self._map_dependencies = game_domain.map_dependencies
+        self._game_lifecycle = game_domain.game_lifecycle
 
-        from src.runtime_diagnostics import assistant_runtime_log_context
-        from src.webui.services.assistant_content import AgentContentDependencies, AgentContentTools
-        from src.webui.services.assistant_agent import AgentDependencies, AgentRuntime
-        from src.webui.services.assistant_agent_application import AgentApplicationDependencies, application_tools
-        from src.webui.services.assistant_authoring import AuthoringDependencies, authoring_tools
-        from src.webui.services.content_recovery import ContentRecoveryDependencies, ContentRecoveryService
-        from src.webui.services.assistant_recovery_tools import recovery_tools
-        from src.webui.services.game_lorebooks import GameLorebookDependencies, GameLorebookService
-        from src.webui.services.assistant_game_lorebook_tools import game_lorebook_tools
-        from src.application_actions import ActionRegistry
-        from src.engine.participant_view import resolve_viewer
-        from src.webui.services.assistant_gameplay_tools import GameplayToolDependencies, gameplay_tools
-        from src.webui.services.assistant_world_tools import WorldToolDependencies, world_tools
-        from src.webui.services.assistant_plugin_tools import PluginActionDependencies, plugin_tools
-        from src.webui.services.assistant_library_tools import LibraryToolCallbacks, build_library_actions
-        from src.webui.services.assistant_tactical_scene_tools import TacticalSceneToolDependencies, tactical_scene_tools
-        from src.webui.services.assistant_foundry_tools import FoundryToolDependencies, foundry_tools
-        self._game_lorebooks = GameLorebookService(GameLorebookDependencies(
-            store=self._lore, get_game=self.get_game_instance,
-            list_books=lambda: self.list_lorebooks(include_all=True), save_instance=self._reg.save,
-        ))
-        from src.webui.services.content_metadata_recovery import MetadataRecoveryDependencies, MetadataRecoveryService
-        world_snapshot = lambda identity: worlds.authoring_recovery_snapshot(self._world_dependencies, identity)
-        card_snapshot = lambda identity: character_cards.authoring_recovery_snapshot(self._character_card_dependencies, identity)
-        self._metadata_recovery = MetadataRecoveryService(MetadataRecoveryDependencies(
-            store=self._lore, world_snapshot=world_snapshot,
-            world_update=lambda identity, patch: self.update_world(identity, **{**world_snapshot(identity)['fields'], **patch}),
-            card_snapshot=card_snapshot, card_update=self.update_character_card,
-        ))
-        self._content_recovery = ContentRecoveryService(ContentRecoveryDependencies(
-            store=self._lore, list_games=self.list_games, get_game=self.get_game_instance,
-            world_definition=self.get_world_definition, save_entry=self.save_lorebook_entry,
-        ), metadata=self._metadata_recovery)
-        agent_content = AgentContentTools(AgentContentDependencies(
-            generate_text=self.generate_text, review_content=self.review_content_text,
-            commit_content=self.commit_content_text,
-        ))
-        agent_tools = application_tools(AgentApplicationDependencies(
-            catalogs={"worlds": self.list_worlds, "world_templates": self.list_world_templates,
-                "lorebooks": lambda: self.list_lorebooks(include_all=True), "adventures": self.list_adventures,
-                "characters": self.list_character_cards, "rules": self.list_rules, "games": self.list_games,
-                "plugins": self.list_plugins, "plugin_tools": self.list_plugin_tools},
-            get_game=self.get_game_instance, read_game=self.game_detail, create_game=self.create_game,
-            content=agent_content, set_player_control=self.set_player_control, submit_action=self.submit_action,
-            generate_rule=self.generate_rule, generate_image=self.generate_generated_image,
-            invoke_plugin_tool=self.invoke_plugin_tool, update_plugin=self.update_plugin_config,
-            runtime_logs=lambda: assistant_runtime_log_context(self._reg.save_dir.parent),
-            creator_projects=self._creator_projects,
-            worker_jobs=self._creator_worker_jobs,
-            run_creator_worker=self.run_creator_worker,
-            build_creator_project=self.build_creator_project,
-        ))
-        def agent_game_players(game_key, owner):
-            instance = self.get_game_instance(game_key)
-            if instance is None:
-                raise ValueError('Game does not exist')
-            viewer = resolve_viewer(instance, user_id=owner, owner_authenticated=True, player_preview=False)
-            if not viewer.is_gm:
-                raise PermissionError('GM access required')
-            return {'players': {uid: {} for uid in instance.players}}
-
-        agent_tools += authoring_tools(AuthoringDependencies(
-            list_worlds=self.list_worlds, update_world=self.update_world,
-            list_book_entries=self.list_lorebook_entries, save_book_entry=self.save_lorebook_entry,
-            list_cards=self.list_character_cards, update_card=self.update_character_card,
-            adventure_detail=self.adventure_detail, get_rule=self.get_rule_template,
-            write_entries_with_recovery=self._content_recovery.write_entries,
-            write_book_visibility_with_recovery=self._content_recovery.write_book_visibility,
-            preview_book_visibility_with_recovery=self._content_recovery.preview_book_visibility,
-            book_snapshot=self._lore.snapshot_lorebook,
-            book_visibility_receipt=self._content_recovery.read_book_visibility_receipt,
-            write_world_with_recovery=self._metadata_recovery.write_world,
-            write_card_with_recovery=self._metadata_recovery.write_card,
-            world_snapshot=world_snapshot, card_snapshot=card_snapshot,
-            game_players=agent_game_players,
-        ))
-        agent_tools += recovery_tools(self._content_recovery)
-        agent_tools += game_lorebook_tools(self._game_lorebooks)
-        agent_tools += gameplay_tools(GameplayToolDependencies(
-            get_game=self.get_game_instance,
-            viewer_for=lambda instance, owner: resolve_viewer(
-                instance, user_id=owner, owner_authenticated=True, player_preview=False),
-            adventure_projection=lambda instance, viewer: self.game_adventure_projection(
-                instance.game_key, viewer_is_gm=viewer.is_gm, viewer_uid=viewer.uid),
-            adventure_command=lambda instance, body, uid, gm: self.ruleset_submit_intent(
-                instance.game_key, uid, gm, body),
-            run_story=self.run_story, recovery=self.resource_recovery,
-            rest=self.ruleset_rest_submit_live,
-            rest_decide=self.ruleset_rest_decide,
-            room_preferences=self.game_preferences, set_room_preferences=self.update_game_preferences,
-            available_ruleset_actions=self.ruleset_available_actions,
-            submit_ruleset_intent=self.ruleset_submit_intent,
-            # G4-B：AI GM 的"要一次检定"与人类 GM 共用同一个引擎级服务；
-            # 合法词表由规则集回答，工具不内置属性/技能表。
-            create_manual_roll=self.create_manual_roll_request,
-            check_options=self._ruleset_check_options,
-        ))
-        agent_tools += world_tools(WorldToolDependencies(
-            get_game=self.get_game_instance,
-            viewer_for=lambda instance, owner: resolve_viewer(
-                instance, user_id=owner, owner_authenticated=True, player_preview=False),
-            save_instance=self._reg.save,
-        ))
-        agent_tools += build_library_actions(LibraryToolCallbacks(
-            list_worlds=self.list_world_templates, clone_world=self.clone_world_from_template,
-            list_lorebooks=lambda: self.list_lorebooks(include_all=True),
-            read_lorebook=self._lore.get_lorebook,
-            list_lorebook_bindings=self.list_lorebook_bindings,
-            create_lorebook=self.create_lorebook, update_lorebook=self.update_lorebook,
-            export_lorebook=self.export_lorebook,
-            preview_lorebook_import=self.preview_lorebook_import,
-            commit_lorebook_plan=self.commit_lorebook_plan,
-            list_adventures=self.list_adventures, copy_adventure=self.copy_adventure,
-            adventure_detail=self.adventure_detail,
-        ))
-        agent_tools += tactical_scene_tools(TacticalSceneToolDependencies(
-            get_game=self.get_game_instance,
-            viewer_for=lambda instance, owner: resolve_viewer(
-                instance, user_id=owner, owner_authenticated=True, player_preview=False),
-            read_tactical_scene=lambda game_key, viewer, scene_id=None: self.tactical_scene_read(
-                game_key, viewer, scene_id),
-            apply_op=lambda game_key, viewer, op, expected_revision: self.tactical_scene_apply(
-                game_key, viewer, op, expected_revision=expected_revision),
-        ))
-        agent_tools += foundry_tools(FoundryToolDependencies(
-            get_game=self.get_game_instance,
-            viewer_for=lambda instance, owner: resolve_viewer(
-                instance, user_id=owner, owner_authenticated=True, player_preview=False),
-            preview=lambda game_key, viewer, scene, source_version: self.foundry_import_preview(
-                game_key, viewer, scene, source_version=source_version),
-            commit=lambda game_key, viewer, plan, **options: self.foundry_import_commit(
-                game_key, viewer, plan, **options),
-        ))
-        self.application_actions = ActionRegistry(agent_tools)
-        plugin_action_dependencies = PluginActionDependencies(
-            list_tools=self.list_plugin_tools, invoke=self.invoke_plugin_tool,
-        )
-        self.application_actions.register_source('plugins', lambda: plugin_tools(plugin_action_dependencies))
-        # 规则域：source → runtime 的归属在这里显式记账。runtime id 带冒号
-        # （core:dnd2024），而 source/domain 只允许 [a-z0-9_-]，所以名字由
-        # 规范化生成、归属查表，绝不从 domain 反解 runtime。
-        from src.webui.services.assistant_ruleset_tools import (
-            RulesetToolDependencies, ruleset_domain, ruleset_source_name,
-        )
-        ruleset_tool_dependencies = RulesetToolDependencies(
-            get_game=self.get_game_instance,
-            viewer_for=lambda instance, owner: resolve_viewer(
-                instance, user_id=owner, owner_authenticated=True, player_preview=False),
-            submit_ruleset_intent=self.ruleset_submit_intent,
-            condition_catalog=self._ruleset_condition_catalog,
-        )
-        self._ruleset_agent_sources: dict[str, str] = {}
-        self._ruleset_agent_domains: dict[str, str] = {}
-        for runtime_id in self._agent_ruleset_runtime_ids():
-            source_name = ruleset_source_name(runtime_id)
-            self._ruleset_agent_sources[source_name] = runtime_id
-            self._ruleset_agent_domains[runtime_id] = ruleset_domain(runtime_id)
-            self.application_actions.register_source(
-                source_name,
-                lambda runtime_id=runtime_id: self._ruleset_agent_tools(
-                    ruleset_tool_dependencies, runtime_id),
+        agent_bundle = assemble_assistant_agent(
+            AssistantAgentAssemblyDependencies(
+                data_dir=data_dir,
+                lorebook=self._lore,
+                save_instance=self._reg.save,
+                get_llm_client=lambda: self._llm_client,
+                llm_configuration_error=self._llm_configuration_error,
+                get_game_instance=self.get_game_instance,
+                game_detail=self.game_detail,
+                create_game=self.create_game,
+                set_player_control=self.set_player_control,
+                submit_action=self.submit_action,
+                generate_text=self.generate_text,
+                review_content_text=self.review_content_text,
+                commit_content_text=self.commit_content_text,
+                generate_rule=self.generate_rule,
+                generate_generated_image=self.generate_generated_image,
+                list_worlds=self.list_worlds,
+                list_world_templates=self.list_world_templates,
+                clone_world_from_template=self.clone_world_from_template,
+                update_world=self.update_world,
+                list_lorebooks=self.list_lorebooks,
+                list_lorebook_bindings=self.list_lorebook_bindings,
+                create_lorebook=self.create_lorebook,
+                update_lorebook=self.update_lorebook,
+                export_lorebook=self.export_lorebook,
+                preview_lorebook_import=self.preview_lorebook_import,
+                commit_lorebook_plan=self.commit_lorebook_plan,
+                list_lorebook_entries=self.list_lorebook_entries,
+                save_lorebook_entry=self.save_lorebook_entry,
+                list_adventures=self.list_adventures,
+                copy_adventure=self.copy_adventure,
+                adventure_detail=self.adventure_detail,
+                list_character_cards=self.list_character_cards,
+                update_character_card=self.update_character_card,
+                list_rules=self.list_rules,
+                get_rule_template=self.get_rule_template,
+                list_games=self.list_games,
+                list_plugins=self.list_plugins,
+                list_plugin_tools=self.list_plugin_tools,
+                invoke_plugin_tool=self.invoke_plugin_tool,
+                update_plugin_config=self.update_plugin_config,
+                creator_projects=self._creator_projects,
+                creator_worker_jobs=self._creator_worker_jobs,
+                run_creator_worker=self.run_creator_worker,
+                build_creator_project=self.build_creator_project,
+                content_recovery=self._content_recovery,
+                metadata_recovery=self._metadata_recovery,
+                game_lorebooks=self._game_lorebooks,
+                world_snapshot=lambda identity: worlds.authoring_recovery_snapshot(
+                    self._world_dependencies, identity,
+                ),
+                card_snapshot=lambda identity: character_cards.authoring_recovery_snapshot(
+                    self._character_card_dependencies, identity,
+                ),
+                game_adventure_projection=self.game_adventure_projection,
+                ruleset_submit_intent=self.ruleset_submit_intent,
+                run_story=self.run_story,
+                resource_recovery=self.resource_recovery,
+                ruleset_rest_submit_live=self.ruleset_rest_submit_live,
+                ruleset_rest_decide=self.ruleset_rest_decide,
+                game_preferences=self.game_preferences,
+                update_game_preferences=self.update_game_preferences,
+                ruleset_available_actions=self.ruleset_available_actions,
+                create_manual_roll_request=self.create_manual_roll_request,
+                ruleset_check_options=self._ruleset_check_options,
+                tactical_scene_read=self.tactical_scene_read,
+                tactical_scene_apply=self.tactical_scene_apply,
+                foundry_import_preview=self.foundry_import_preview,
+                foundry_import_commit=self.foundry_import_commit,
+                ruleset_condition_catalog=self._ruleset_condition_catalog,
+                agent_ruleset_runtime_ids=self._agent_ruleset_runtime_ids,
+                ruleset_agent_tools=self._ruleset_agent_tools,
+                visible_ruleset_domains=self._visible_ruleset_domains,
+                max_tokens=assistant_agent_max_tokens,
+                task_max_tokens=assistant_agent_task_max_tokens,
             )
-        self._assistant_agent = AgentRuntime(AgentDependencies(
-            llm_client=lambda: self._llm_client, configuration_error=self._llm_configuration_error,
-            tools=(), registry=self.application_actions, storage_dir=self._reg.save_dir.parent / "assistant_agent",
-            answer=assistant.offline_answer, knowledge=assistant.agent_knowledge,
-            review_content=agent_content.review, max_tokens=assistant_agent_max_tokens,
-            task_max_tokens=assistant_agent_task_max_tokens,
-            creator_projects=self._creator_projects,
-            ruleset_scope=self._visible_ruleset_domains,
-        ))
+        )
+        self.application_actions = agent_bundle.application_actions
+        self._ruleset_agent_sources = agent_bundle.ruleset_agent_sources
+        self._ruleset_agent_domains = agent_bundle.ruleset_agent_domains
+        self._assistant_agent = agent_bundle.assistant_agent
 
     def register_application_actions(self, actions):
         """Owning modules extend the live action directory without Agent changes."""
@@ -1426,26 +734,6 @@ class WebAPI:
             require_content_pack=False,
         )
 
-    def _creator_package_checker(self, payload: bytes) -> list[str]:
-        """Creator 构建/验证回调：对 .dfplugin 字节跑与安装同源的深度校验。"""
-
-        errors: list[str] = []
-
-        def collect(directory: Any, manifest: dict[str, Any]) -> None:
-            try:
-                self.validate_module_package(directory, manifest)
-            except ValueError as exc:
-                errors.append(str(exc))
-
-        if getattr(self, "_plugins", None) is None:
-            # 测试构造未接宿主：没有可用的深度校验器，不阻塞构建。
-            return errors
-        try:
-            self._plugins.validate_package(payload, collect)
-        except ValueError as exc:
-            errors.append(str(exc))
-        return errors
-
     def guard_module_mutation(self, plugin_id: str, action: str) -> None:
         """Package-mutation hook shared by every install/uninstall path."""
 
@@ -1603,12 +891,6 @@ class WebAPI:
     def prebuilt_plugin_ui_descriptor(self, plugin_id: str) -> dict[str, Any]:
         return plugins.prebuilt_ui_descriptor(
             plugins.PluginHostDependencies(plugin_host=self._plugins), plugin_id,
-        )
-
-    def prebuilt_plugin_ui_asset_path(self, plugin_id: str, relative_path: str):
-        return plugins.prebuilt_ui_asset_path(
-            plugins.PluginHostDependencies(plugin_host=self._plugins),
-            plugin_id, relative_path,
         )
 
     def project_plugin_ui(
@@ -2357,19 +1639,10 @@ class WebAPI:
     def _load_runtime_for_game(self, inst):
         return rule_loading.load_runtime_for_game(inst, self._load_rule_for_game, self._ruleset_registry)
 
-    def _adventure_runtime_adapter(self, instance: Any, hook: str) -> Any:
-        return rule_loading.adventure_runtime_adapter(self._load_runtime_for_game, instance, hook)
-
     def _queue_adventure_reward_intents(
         self, instance: Any, intents: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
         return adventure_rewards.queue_adventure_reward_intents(instance, intents)
-
-    def _project_game_rule_id(self, instance) -> str:
-        return game_queries.projected_rule_id(
-            self._game_query_dependencies,
-            instance,
-        )
 
     def _load_rule_by_id(self, rule_id: str, language: str = "") -> RuleSystem | None:
         return rule_loading.load_rule_by_id(self._rules_dir, self._plugins, rule_id, language)
@@ -3639,73 +2912,6 @@ class WebAPI:
 
     def delete_standing_portrait(self, asset_id: str) -> dict[str, Any]:
         return self._standing_portraits.delete(asset_id)
-
-    def _standing_portrait_is_referenced(self, asset_id: str) -> bool:
-        """Refuse asset deletion while any persisted/live character uses it."""
-
-        def contains(value: Any) -> bool:
-            if isinstance(value, dict):
-                if (
-                    value.get("kind") == "upload"
-                    and str(value.get("asset_id") or "") == asset_id
-                ):
-                    return True
-                return any(contains(item) for item in value.values())
-            if isinstance(value, list):
-                return any(contains(item) for item in value)
-            return False
-
-        registered_dirs = set()
-        try:
-            for instance in self._reg.list_all():
-                registered_dirs.add(self._reg.save_package_state_path(instance.game_key).parent)
-                # The whole aggregate, not only players / npcs: round snapshots
-                # keep deep copies of NPCs that a rollback restores.  The save
-                # encodes only the recent log, but every loaded round can still
-                # be swiped, so the full in-memory log is scanned too.
-                if contains(instance.to_dict()) or contains(list(instance.log)):
-                    return True
-            if self._unregistered_save_mentions(asset_id, registered_dirs):
-                return True
-            cards = character_cards._read_cards(self._character_card_dependencies, strict=True)
-        except Exception:
-            # A failed reference scan must not make a referenced asset deletable.
-            logger.exception("立绘引用扫描失败，拒绝删除: %s", asset_id)
-            return True
-        return contains(cards)
-
-    def _unregistered_save_mentions(self, asset_id: str, registered_dirs: set[Path]) -> bool:
-        """True when a save the registry did not load may reference ``asset_id``.
-
-        Startup recovery registers every loadable save, so what remains here is
-        a save that failed to load (corrupt, or written by a newer runtime).
-        Its schema cannot be trusted, so match the raw text: asset ids are
-        random hex, and a false match only keeps an asset that could be deleted.
-        Unreadable files raise and the caller refuses the deletion.
-        """
-
-        save_dir = self._reg.save_dir
-        if not save_dir.exists():
-            return False
-        for entry in save_dir.iterdir():
-            if not entry.is_dir() or entry in registered_dirs:
-                continue
-            for name in ("state.json", "state.backup.json", "chatlog.jsonl"):
-                state = entry / name
-                if state.is_file() and asset_id in state.read_text(encoding="utf-8", errors="replace"):
-                    return True
-        return False
-
-    def _voice_profile_exists(self, voice_id: str) -> bool:
-        """True when the personal voice profile still exists (GAL P8)."""
-
-        speech_service = getattr(self, "_speech", None)
-        if speech_service is None:
-            return True  # 无法校验时不省略：合成端仍会 fail closed 报错。
-        return any(
-            str(item.get("id") or "") == voice_id
-            for item in speech_service.editable_voice_profiles()
-        )
 
     def image_generation_status(self) -> dict[str, Any]:
         return self._generated_images.public_config()

@@ -355,3 +355,143 @@ def test_a_save_outcome_may_apply_a_condition_not_just_damage() -> None:
     assert [row["condition"] for row in conditions] == ["grappled"]
     assert conditions[0]["escape_dc"] == 12
     assert len(_hits(batch["events"])) == 1
+
+
+# ---------------------------------------------------------------------------
+# S0-MM8e：区域动作打多个目标
+# ---------------------------------------------------------------------------
+
+def _area_enemy(action: dict) -> dict:
+    enemy = _enemy(action)
+    # 十拿九稳的先行：多一个玩家会改变先攻顺序，而这条测的不是先攻。
+    enemy["initiative_modifier"] = 30
+    return enemy
+
+
+def _two_players() -> tuple[Dnd2024CombatEngine, GameInstance]:
+    runtime = Dnd2024Runtime()
+    instance = GameInstance(
+        game_key=("test", "dnd2024-save-actions-area", "bot"),
+        rule_id="dnd2024_srd", gm_uid="gm", language="en",
+    )
+    first = _character(runtime, "curious_arcanist", "Mira")
+    second = _character(runtime, "curious_arcanist", "Pia")
+    instance.players["gm"] = {"character_name": "Mira", "character_sheet": first}
+    instance.players["p2"] = {"character_name": "Pia", "character_sheet": second}
+    assert instance.bind_ruleset_runtime(first["rule_binding"])
+    return Dnd2024CombatEngine(runtime.load_bundle("en"), EncounterAccess.sandbox()), instance
+
+
+def _breath_with_area(area: dict, dc: int = 1) -> dict:
+    return {
+        "id": "save-0", "name": "Breath", "kind": "save_action",
+        "ability": "dex", "dc": dc,
+        "on_fail": [{"damage": [{"dice": "2d6", "type": "fire"}]}],
+        "on_success": [{"damage": [{"dice": "2d6", "type": "fire", "half": True}]}],
+        "area": area,
+    }
+
+
+def _breathe_at(engine, instance, targets: list[str], *, rolls: list[int]) -> dict:
+    intent = {
+        "intent_id": "breath-area", "type": "save_action",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "enemy:wyrmling-1",
+        "action_id": "save-0", "target_ids": targets,
+    }
+    return engine.resolve_intent(instance, intent, SequenceRng(rolls))
+
+
+def test_an_area_save_action_resolves_every_named_target() -> None:
+    """一次吐息，两个目标：各掷一次豁免、各吃**自己那份**结果。
+
+    一成功一失败是关键：两个都掷同一个数的话，把分支读成"最后一个 check"也
+    照样全绿。这里第一个成功（吃半伤）、第二个失败（吃满），再按各自扣血核对。
+    """
+
+    engine, instance = _two_players()
+    # DC 15：掷 1 必败、掷 20 必成，两个人拿到的分支不同。
+    _start(engine, instance, _area_enemy(
+        _breath_with_area({"shape": "cone", "size_ft": 15}, dc=15),
+    ))
+    resolved = _breathe_at(engine, instance, ["player:gm", "player:p2"], rolls=[20, 1])
+    assert resolved["ok"] is True, resolved
+    events = resolved["event_batch"]["events"]
+
+    checks = [row for row in _of_type(events, "check.resolved") if row["kind"] == "saving_throw"]
+    assert [row["actor_id"] for row in checks] == ["player:gm", "player:p2"]
+    assert [row["success"] for row in checks] == [True, False]
+    assert len(_of_type(events, "dnd2024.action.spent")) == 1
+    lost = {
+        actor: sum(
+            int(row["amount"]) for row in _of_type(events, "resource.changed")
+            if row.get("resource") == "hp" and row.get("target_id") == actor
+        )
+        for actor in ("player:gm", "player:p2")
+    }
+    # 各自独立掷 2d6：两个人都在掉血，且失败那侧吃的比成功那侧多——同一个数
+    # 被抄两遍的话这两条不会同时成立。
+    assert lost["player:gm"] > 0 and lost["player:p2"] > 0, lost
+    assert lost["player:p2"] > lost["player:gm"], lost
+
+
+def test_a_single_target_action_refuses_a_second_target() -> None:
+    """没有区域声明就只能打一个：多给一个必须被拒，不能默默多打。"""
+
+    engine, instance = _two_players()
+    _start(engine, instance, _area_enemy({
+        "id": "save-0", "name": "Bite", "kind": "save_action",
+        "ability": "dex", "dc": 1,
+        "on_fail": [{"damage": [{"dice": "2d6", "type": "fire"}]}],
+    }))
+
+    resolved = _breathe_at(engine, instance, ["player:gm", "player:p2"], rolls=[1, 1])
+
+    assert resolved["ok"] is False
+    assert "declares no area" in resolved["error"]
+
+
+def test_naming_the_same_target_twice_is_refused() -> None:
+    engine, instance = _two_players()
+    _start(engine, instance, _area_enemy(
+        _breath_with_area({"shape": "line", "size_ft": 30, "width_ft": 5}),
+    ))
+
+    resolved = _breathe_at(engine, instance, ["player:gm", "player:gm"], rolls=[1, 1])
+
+    assert resolved["ok"] is False
+    assert "duplicated" in resolved["error"]
+
+
+def test_both_target_spellings_at_once_are_refused() -> None:
+    """``target_id`` 与 ``target_ids`` 同时出现时，"打谁"有两个答案。"""
+
+    engine, instance = _two_players()
+    _start(engine, instance, _area_enemy(_breath_with_area({"shape": "cone", "size_ft": 15})))
+    intent = {
+        "intent_id": "breath-both", "type": "save_action",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "enemy:wyrmling-1",
+        "action_id": "save-0", "target_id": "player:gm", "target_ids": ["player:p2"],
+    }
+
+    resolved = engine.resolve_intent(instance, intent, SequenceRng([1, 1]))
+
+    assert resolved["ok"] is False
+    assert "not both" in resolved["error"]
+
+
+def test_the_area_is_projected_as_an_action_the_client_can_offer() -> None:
+    """敌人动作的可用性投影只有 GM 视角能看到；界面靠它才知道能一次点名多个。"""
+
+    engine, instance = _two_players()
+    _start(engine, instance, _area_enemy(_breath_with_area({"shape": "cone", "size_ft": 15})))
+
+    options = engine.available_intents(instance, "gm")
+    breath = next(
+        row for row in options
+        if row.get("type") == "save_action" and row.get("action_id") == "save-0"
+    )
+
+    assert breath["area"] == {"shape": "cone", "size_ft": 15}
+    assert breath["max_targets"] == 20

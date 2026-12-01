@@ -274,6 +274,25 @@ describe('SceneEditor inspector and layers', () => {
     expect(wrapper.get('[data-testid="editor-inspector"]').text()).toContain('Nothing selected')
   })
 
+  it('collapses a continuous slider sweep into a single undo entry', async () => {
+    const { wrapper } = await mountEditor()
+    expect(wrapper.get('[data-testid="editor-undo"]').attributes('disabled')).toBeDefined()
+    const alpha = wrapper.get('[data-testid="editor-grid-alpha"]')
+    expect((alpha.element as HTMLInputElement).value).toBe('0.2')
+
+    for (const value of ['0.4', '0.6', '0.8', '1']) {
+      ;(alpha.element as HTMLInputElement).value = value
+      await alpha.trigger('input')
+    }
+    await alpha.trigger('change')
+    expect(wrapper.get('[data-testid="editor-status"]').text()).toBe('Unsaved changes')
+
+    // Exactly one snapshot was pushed: one undo restores the pre-drag value.
+    await wrapper.get('[data-testid="editor-undo"]').trigger('click')
+    expect((wrapper.get('[data-testid="editor-grid-alpha"]').element as HTMLInputElement).value).toBe('0.2')
+    expect(wrapper.get('[data-testid="editor-undo"]').attributes('disabled')).toBeDefined()
+  })
+
   it('reorders layers and multi-selects with shift', async () => {
     const { wrapper, svg } = await mountEditor()
     await wrapper.get('[data-testid="editor-tool-token"]').trigger('click')

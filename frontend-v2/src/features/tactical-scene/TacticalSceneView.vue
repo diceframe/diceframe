@@ -5,9 +5,16 @@ import { MapOutline, RefreshOutline } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
 import { api, errorMessage, hasAccessToken } from '@/api/client'
 import type { GamesResponse, GameSummary } from '@/api/types'
-import { fetchTacticalScenes, type TacticalSceneProjection, type TacticalSceneTokenDocument, type TacticalSceneWriteResponse } from '@/api/tacticalScene'
+import {
+  convertMapBackgroundToTacticalScene,
+  fetchTacticalScenes,
+  type TacticalSceneProjection,
+  type TacticalSceneTokenDocument,
+  type TacticalSceneWriteResponse,
+} from '@/api/tacticalScene'
 import { readCurrentGame, rememberCurrentGame, queryString } from '@/stores/gameContext'
 import { useLocale } from '@/composables/useLocale'
+import { useToast } from '@/composables/useToast'
 import { tacticalSceneCopy, tacticalImportCopy, tacticalEditorCopy, tacticalPortableCopy } from './copy'
 import Board from './Board.vue'
 import ImportWizard from './ImportWizard.vue'
@@ -22,6 +29,11 @@ import './tactical-scene.css'
 
 const route = useRoute(), router = useRouter()
 const { locale } = useLocale()
+// Resolve the toast bridge synchronously at setup; calling useToast() after an
+// await can run outside the component's injection scope. Isolated tests mount
+// this view without the Naive provider, so absence is tolerated.
+let toast: ReturnType<typeof useToast> | null = null
+try { toast = useToast() } catch { toast = null }
 const copy = computed(() => tacticalSceneCopy(locale.value))
 const importCopy = computed(() => tacticalImportCopy(locale.value))
 const portableCopy = computed(() => tacticalPortableCopy(locale.value))
@@ -29,6 +41,7 @@ const editorCopy = computed(() => tacticalEditorCopy(locale.value))
 const showImport = ref(false)
 const showPortableImport = ref(false)
 const showCreate = ref(false)
+const convertingMapBg = ref(false)
 const editingSceneId = ref('')
 const games = ref<GameSummary[]>([])
 const gameKey = ref('')
@@ -90,6 +103,18 @@ const isGm = computed(() => {
 
 function sceneName(scene: TacticalSceneProjection): string {
   return scene.display_name || scene.canonical_id
+}
+
+function sceneMeta(scene: TacticalSceneProjection): string {
+  const parts: string[] = []
+  const d = scene.dimensions
+  const cell = scene.grid.size
+  if (d.width > 0 && d.height > 0 && cell > 0) {
+    parts.push(`${Math.round(d.width / cell)}×${Math.round(d.height / cell)}`)
+  }
+  const tokenCount = Object.keys(scene.placeables?.tokens || {}).length
+  if (tokenCount > 0) parts.push(`${tokenCount}T`)
+  return parts.join(' · ')
 }
 
 async function loadGames() {
@@ -176,12 +201,36 @@ function onEditorDeleted() {
   selectedSceneId.value = ''
   void loadScenes()
 }
+
+async function createFromMapBackground() {
+  const key = gameKey.value
+  if (!key || convertingMapBg.value) return
+  convertingMapBg.value = true
+  error.value = ''
+  try {
+    const result = await convertMapBackgroundToTacticalScene(key)
+    // The user may have switched games while the request was in flight.
+    if (key !== gameKey.value) return
+    const msg = result.created ? copy.value.fromMapBackgroundCreated : copy.value.fromMapBackgroundReused
+    toast?.success(msg)
+    await loadScenes()
+    if (key !== gameKey.value) return
+    if (result.scene_id) selectedSceneId.value = result.scene_id
+  } catch (cause) {
+    if (key !== gameKey.value) return
+    const msg = errorMessage(cause)
+    error.value = msg
+    toast?.error(msg)
+  } finally {
+    convertingMapBg.value = false
+  }
+}
 </script>
 
 <template>
   <main class="tactical-scene-page view" data-testid="tactical-scene-page">
     <header class="tactical-scene-header">
-      <div>
+      <div class="tactical-scene-heading">
         <span class="tactical-scene-kicker">{{ copy.kicker }}</span>
         <h1><NIcon :component="MapOutline" /> {{ copy.title }}</h1>
         <p>{{ copy.subtitle }}</p>
@@ -196,10 +245,18 @@ function onEditorDeleted() {
         <button
           v-if="gameKey && isGm"
           type="button"
-          class="tactical-scene-import-button"
+          class="tactical-scene-primary-button"
           data-testid="tactical-scene-create-open"
           @click="showCreate = true"
         >{{ editorCopy.newScene }}</button>
+        <button
+          v-if="gameKey && isGm"
+          type="button"
+          class="tactical-scene-import-button"
+          :disabled="convertingMapBg"
+          data-testid="tactical-scene-from-map-bg"
+          @click="createFromMapBackground"
+        >{{ convertingMapBg ? copy.fromMapBackgroundBusy : copy.fromMapBackground }}</button>
         <button
           v-if="gameKey"
           type="button"
@@ -230,7 +287,7 @@ function onEditorDeleted() {
         v-for="scene in scenes"
         :key="scene.canonical_id"
         class="tactical-scene-item"
-        :class="{ selected: scene.canonical_id === selectedSceneId }"
+        :class="{ selected: scene.canonical_id === selectedSceneId, active: scene.canonical_id === activeSceneRef }"
         data-testid="tactical-scene-item"
       >
         <button
@@ -239,7 +296,10 @@ function onEditorDeleted() {
           :aria-pressed="scene.canonical_id === selectedSceneId"
           @click="selectedSceneId = scene.canonical_id"
         >
-          <span class="tactical-scene-name">{{ sceneName(scene) }}</span>
+          <span class="tactical-scene-item-main">
+            <span class="tactical-scene-name">{{ sceneName(scene) }}</span>
+            <span v-if="sceneMeta(scene)" class="tactical-scene-item-meta">{{ sceneMeta(scene) }}</span>
+          </span>
           <span v-if="scene.canonical_id === activeSceneRef" class="tactical-scene-active-badge">{{ copy.activeScene }}</span>
         </button>
         <button
@@ -269,11 +329,12 @@ function onEditorDeleted() {
           <button type="button" @click="boardRetry()"><NIcon :component="RefreshOutline" /> {{ copy.retry }}</button>
         </p>
         <section v-else-if="boardLoading" class="tactical-scene-state" role="status">{{ copy.loadingBoard }}</section>
-        <div v-else-if="boardScene" class="tactical-board-layout">
+        <div v-else-if="boardScene" class="tactical-board-layout" :class="{ 'has-detail': Boolean(selectedToken) }">
           <Board
             :scene="boardScene"
             :game-key="gameKey"
             :selected-token-id="selectedTokenId"
+            :is-gm="isGm"
             @select-token="onSelectToken"
           />
           <TokenDetail

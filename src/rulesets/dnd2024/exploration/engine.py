@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
+from json import dumps
 from typing import Any
 
 from src.engine.modules import ruleset_runtime
@@ -150,13 +151,25 @@ class Dnd2024ExplorationEngine:
 
     @staticmethod
     def _state(instance: Any) -> dict[str, Any]:
-        state = ruleset_runtime.state(instance)
-        if not isinstance(state, dict):
+        # ``read_state`` already returns a detached copy.  ModuleStateError is a
+        # runtime-level fail-closed signal and must not be downgraded to an
+        # intent error: callers use intent errors as ordinary business refusals.
+        raw_state = ruleset_runtime.read_state(instance)
+        if not isinstance(raw_state, dict):
             raise ExplorationIntentError("ruleset_state must be an object")
+        schema_version = raw_state.get("state_schema_version")
+        if schema_version is not None and (
+            isinstance(schema_version, bool) or schema_version != 1
+        ):
+            raise ExplorationIntentError("unsupported D&D 2024 exploration state schema")
+        state = raw_state
         state.setdefault("state_schema_version", 1)
         state.setdefault("version", 0)
         state.setdefault("party", {"companions": {}})
-        state["party"].setdefault("companions", {})
+        if isinstance(state.get("party"), dict):
+            state["party"].setdefault("companions", {})
+        else:
+            state["party"] = {"companions": {}}
         state.setdefault("combat", {"status": "none"})
         return state
 
@@ -166,12 +179,17 @@ class Dnd2024ExplorationEngine:
         if kind == "player":
             if raw_id not in instance.players:
                 raise ExplorationIntentError("spellcasting actor does not exist")
-            return instance.get_character_sheet(raw_id).setdefault("ruleset_character", {})
-        party = ruleset_runtime.state(instance).get("party", {})
+            sheet = instance.get_character_sheet(raw_id)
+            if not isinstance(sheet, dict):
+                return {}
+            canonical = sheet.get("ruleset_character")
+            return canonical if isinstance(canonical, dict) else {}
+        party = ruleset_runtime.read_state(instance).get("party", {})
         companion = (party.get("companions", {}) or {}).get(raw_id)
         if not isinstance(companion, dict) or not companion.get("active", True):
             raise ExplorationIntentError("spellcasting target does not exist")
-        return companion["ruleset_character"]
+        canonical = companion.get("ruleset_character")
+        return canonical if isinstance(canonical, dict) else {}
 
     def _party_targets(self, instance: Any) -> list[dict[str, Any]]:
         targets = []
@@ -185,7 +203,7 @@ class Dnd2024ExplorationEngine:
                 "name": str(instance.players[uid].get("character_name") or uid),
             })
         for companion_id, companion in sorted(
-            (ruleset_runtime.state(instance).get("party", {}).get("companions", {}) or {}).items(),
+            (ruleset_runtime.read_state(instance).get("party", {}).get("companions", {}) or {}).items(),
         ):
             if not isinstance(companion, dict) or not companion.get("active", True):
                 continue
@@ -411,6 +429,14 @@ class Dnd2024ExplorationEngine:
             raise ExplorationIntentError("intent must be an object")
         if str(intent.get("type") or "") not in EXPLORATION_INTENT_TYPES:
             raise ExplorationIntentError("intent type is not supported")
+        try:
+            # Batch identity hashes the canonical JSON payload.  Validate that
+            # nothing non-serializable slipped in *before* any computation, so
+            # the caller gets a structured rejection instead of a leaked
+            # ``TypeError`` from ``stable_batch_id``.
+            dumps(intent, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        except (TypeError, ValueError):
+            raise ExplorationIntentError("intent must be JSON serializable") from None
         state = self._state(instance)
         expected = intent.get("expected_version")
         if isinstance(expected, bool) or not isinstance(expected, int):
@@ -646,6 +672,50 @@ class Dnd2024ExplorationEngine:
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
+        # Replay before validation: a genuine retry of an applied intent must
+        # return the original receipt (no RNG, no stale-version error), while
+        # a reused intent_id with any different content is a hard conflict.
+        # ``read_event_ledger`` is a pure read: a rejected intent or a read-only
+        # query must not materialize the ruleset_runtime slot (#971).
+        replay_id = (
+            str(intent.get("intent_id") or "").strip()
+            if isinstance(intent, dict) else ""
+        )
+        prior = next(
+            (item for item in ruleset_runtime.read_event_ledger(instance) if item.get("intent_id") == replay_id),
+            None,
+        ) if replay_id else None
+        if prior is not None:
+            replay_expected = intent.get("expected_version")
+            if isinstance(replay_expected, bool) or not isinstance(replay_expected, int):
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": "intent_id was already used for a different request",
+                }
+            try:
+                replay_batch_id = stable_batch_id(intent, replay_expected)
+            except (TypeError, ValueError):
+                # The ledger only ever stores JSON receipts, so an intent
+                # carrying a non-serializable value can never match one.
+                # Reject it structurally instead of leaking json's TypeError.
+                return {
+                    "ok": False,
+                    "code": "INVALID_INTENT",
+                    "error": "intent must be JSON serializable",
+                }
+            if str(prior.get("batch_id") or "") != replay_batch_id:
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": "intent_id was already used for a different request",
+                }
+            return {
+                "ok": True,
+                "events": deepcopy(prior.get("events") or []),
+                "event_batch": deepcopy(prior),
+                "replayed": True,
+            }
         try:
             self._validate(instance, intent)
         except ExplorationIntentError as exc:
@@ -670,7 +740,7 @@ class Dnd2024ExplorationEngine:
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
-                    intent_id, expected, events, "exploration.roll_treasure",
+                    intent, intent_id, expected, events, "exploration.roll_treasure",
                 ),
             }
         actor_id = _canonical_actor_id(intent["actor_id"])
@@ -685,7 +755,7 @@ class Dnd2024ExplorationEngine:
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
-                    intent_id, expected, events, "exploration.activate_item",
+                    intent, intent_id, expected, events, "exploration.activate_item",
                 ),
             }
         spell_ref = str(intent["spell_ref"])
@@ -736,7 +806,7 @@ class Dnd2024ExplorationEngine:
                 events.extend(revive_events(target_id, revive, max_hp))
             return {
                 "ok": True, "events": events,
-                "event_batch": self._batch(intent_id, expected, events),
+                "event_batch": self._batch(intent, intent_id, expected, events),
             }
         if effect is None:
             # 未自动化的 utility spell：合法施放、扣资源、事件交给叙事层（§32）。
@@ -745,7 +815,7 @@ class Dnd2024ExplorationEngine:
                 "spell_ref": spell_ref, "slot_level": slot_level,
                 "resolution": "narrative",
             })
-            return {"ok": True, "events": events, "event_batch": self._batch(intent_id, expected, events)}
+            return {"ok": True, "events": events, "event_batch": self._batch(intent, intent_id, expected, events)}
         for target_id in target_ids:
             target_canonical = self._canonical_of(instance, target_id)
             mode = str(effect["mode"])
@@ -789,18 +859,16 @@ class Dnd2024ExplorationEngine:
                             ),),
                         ),
                     ))
-        batch = self._batch(intent_id, expected, events)
+        batch = self._batch(intent, intent_id, expected, events)
         return {"ok": True, "events": events, "event_batch": batch}
 
     @staticmethod
     def _batch(
-        intent_id: str, expected: int, events: list[dict[str, Any]],
+        intent: dict[str, Any], intent_id: str, expected: int, events: list[dict[str, Any]],
         intent_type: str = "exploration.cast_spell",
     ) -> dict[str, Any]:
         return {
-            "batch_id": stable_batch_id(
-                {"intent_id": intent_id, "expected_version": expected}, expected,
-            ),
+            "batch_id": stable_batch_id(intent, expected),
             "intent_id": intent_id,
             "intent_type": intent_type,
             "expected_version": expected,
@@ -909,9 +977,13 @@ class Dnd2024ExplorationEngine:
     def apply_batch(self, instance: Any, batch: dict[str, Any]) -> dict[str, Any]:
         ruleset_runtime.require_writable(instance)
         ruleset_runtime.require_binding(instance, self.bundle.manifest.runtime_id)
+        # Writes own the materialization of default keys: use the normalized
+        # projection so an out-of-combat batch persists ``version``, ``party``
+        # and ``combat`` instead of leaving live state incomplete.
+        state = self._state(instance)
         snapshot = {
-            "version": int(ruleset_runtime.state(instance).get("version", 0) or 0),
-            "ruleset_state": deepcopy(ruleset_runtime.state(instance)),
+            "version": int(state.get("version", 0) or 0),
+            "ruleset_state": state,
             "characters": {
                 uid: deepcopy(instance.get_character_sheet(uid).get("ruleset_character", {}))
                 for uid in instance.players

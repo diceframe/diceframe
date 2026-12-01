@@ -53,6 +53,29 @@ def is_supported_damage_formula(formula: str) -> bool:
     return bool(_FLAT_DAMAGE_RE.fullmatch(text) or DICE_RE.fullmatch(text))
 
 
+def validate_damage_formula(formula: Any) -> None:
+    """One damage instance: a dice formula or a flat amount the AST can read.
+
+    公式层（``formula_node_from_dice_formula``）本来就接受固定值（"1 点穿刺"
+    这类 Tiny 野兽），校验层不该比它更严——否则目录里一半的 Animals 进不来。
+    It lives beside the evaluator it mirrors so stat-block attack validation and
+    save-action outcome validation cannot drift apart.
+    """
+
+    text = str(formula or "")
+    dice_match = DICE_RE.fullmatch(text)
+    if dice_match is not None:
+        dice_count = int(dice_match.group(1))
+        dice_sides = int(dice_match.group(2))
+        if not 1 <= dice_count <= 100 or not 2 <= dice_sides <= 1000:
+            raise CombatIntentError("enemy attack damage dice are invalid")
+        return
+    if not is_supported_damage_formula(text):
+        raise CombatIntentError("enemy attack damage is invalid")
+    if not 1 <= int(text) <= 1000:
+        raise CombatIntentError("enemy attack flat damage is invalid")
+
+
 def formula_node_from_dice_formula(formula: str) -> dict[str, Any]:
     """把目录骰式 ``NdM`` / ``NdM+K`` / 固定值翻译成通用公式 AST。
 

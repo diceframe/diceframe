@@ -210,6 +210,8 @@
 ## Validation
 
 1. **行为等价**：固定 RNG 序列 + 固定剧本回合，在 zh-CN / en / ja / de / ru 五种 `game_locale` 下运行，比对归一化后的存档（资源、经济、战斗状态、`code_of` 结果）必须逐字段相同；只有 display 文本允许不同。
+   已落地：`tests/test_locale_equivalence.py` 同时覆盖 d20（`dnd5e`）与 d100（`freeform_coc`）。d20 用固定 RNG 走 `build_check_request` → `roll_check_request` → `resolve_check_request`；d100 脚本化骰值，确定性覆盖全部六档成功等级、困难/极难门槛降级与幸运抵扣。每次结算都通过 `src.engine.modules.checks.record` 写入 `modules.checks`，HP/幸运通过 `apply_resource_delta` 变更，再用 `GameInstance.from_dict` 读档往返。五种语言各用本语言的自然动作文本，比较：规范化存档逐字段相等（只剥离 check 的 `label` / `verdict` / `advantage_note` / `modifier_breakdown` / 渲染版 `attribute` 与 `check_id`，保留 `attribute_key` / `verdict_code` 等 canonical 字段），每条 check 全字段相等，每个 CheckRequest 的 canonical `intent` / `kind` / `skill` / `attribute` 相等，以及读档后的投影相等；反向断言五种语言的 `label` 两两不同、`verdict` 与 `label` 的组合两两不同。每次运行的 `run_<hex>` 标识不属于机制，比较前替换。
+   未覆盖：完整回合编排（LLM 检定规划器、prompt composer、叙事一致性校验）与真实 `Accept-Language` 请求轴。规则级 intent 别名目前只随 zh-CN / en / ja 发布，de/ru 没有文本意图词表，因此剧本动作在已安装词表下解析为稳定的 `generic`；harness 只比较该 canonical 结果与显式技能选择，不声称覆盖 de/ru 的文本意图识别。`check_verdict` 的显示目录也只有 zh-CN / en，ja/de/ru 的 `verdict` 文本按既有回退链落到英文（`label` 轴仍为五语）。
 2. **重算等价**：读档后 `check_verdict.code_of()` 对内置 d100 / d20 检定返回与原始结算相同的 code；含未知 verdict 的自定义 runtime 检定返回空、可选分支不启用、读档不失败。
 3. **混排**：同一 `check` 在五种 `game_locale` 下生成的 GM 约束文本，其 `Result` / `检定` / `判定` / `Ergebnis` 句式与 verdict 文本语言一致；断言模板不再把存盘 `verdict` 原样嵌入其它语言的句子。
 4. **错误契约**：同一错误在五种 `Accept-Language` 下返回同一 `error_code`，`error` 文本按语言变化；已迁移 service 不得丢失 code。

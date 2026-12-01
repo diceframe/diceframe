@@ -69,6 +69,8 @@
     "kreditpunkte"
   ],
   "combat_intent": [
+    "\\bgreif(?:e|st|t|en)\\b[^.!?]{0,30}?\\ban\\b",
+    "\\b(?:schlag(?:e|t|en)|schläg(?:st|t))\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))[^.!?]{0,30}?\\bzu\\b(?=[\\s,]*$|\\s*[.!?])",
     "\\bangriff\\w*\\b",
     "\\bangreifen\\b",
     "\\bgreife\\s+an\\b",
@@ -76,9 +78,9 @@
     "\\bkämpfen\\b",
     "\\bkämpfe\\b",
     "\\bkampf\\b",
-    "\\bschlagen\\b",
-    "\\bschlage\\b",
-    "\\bschlägt\\b",
+    "\\bschlagen\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))",
+    "\\bschlage\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))",
+    "\\bschlägt\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))",
     "\\bstechen\\b",
     "\\bsticht\\b",
     "\\bschießen\\b",
@@ -97,13 +99,15 @@
     "\\bparieren\\b"
   ],
   "combat_attack": [
+    "\\bgreif(?:e|st|t|en)\\b[^.!?]{0,30}?\\ban\\b",
+    "\\b(?:schlag(?:e|t|en)|schläg(?:st|t))\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))[^.!?]{0,30}?\\bzu\\b(?=[\\s,]*$|\\s*[.!?])",
     "\\bangreifen\\b",
     "\\bangriff\\b",
     "\\bgreife\\s+an\\b",
     "\\bgreift\\s+an\\b",
-    "\\bschlagen\\b",
-    "\\bschlage\\b",
-    "\\bschlägt\\b",
+    "\\bschlagen\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))",
+    "\\bschlage\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))",
+    "\\bschlägt\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))",
     "\\bstechen\\b",
     "\\bsticht\\b",
     "\\berstechen\\b",
@@ -134,9 +138,9 @@
     "\\bschießt\\b",
     "\\bfeuern\\b",
     "\\btöten\\b",
-    "\\bschlagen\\b",
-    "\\bschlage\\b",
-    "\\bschlägt\\b"
+    "\\bschlagen\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))",
+    "\\bschlage\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))",
+    "\\bschlägt\\b(?![^.!?]{0,20}\\bvor\\b(?=\\s*(?:[,;:]|$|[.!?])|\\s+zu\\b))"
   ],
   "negated_combat": [
     "\\b(?:niemand\\w*|nicht|kein(?:e|en|er|em)?|ohne)\\s+(?:\\w+\\s+)?(?:angreifen|angriff\\w*|kämpfen|kampf|schießen|schieße|schießt|feuern|töten)\\b",

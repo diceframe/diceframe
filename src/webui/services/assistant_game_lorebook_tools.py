@@ -1,6 +1,5 @@
 """Owner Agent tools over the GM game-content binding service."""
-from src.webui.services.assistant_agent import AgentTool
-from src.webui.services.assistant_agent_application import obj, string
+from src.webui.services.assistant_agent_contracts import AgentTool, obj, string
 
 
 def game_lorebook_tools(service):

@@ -206,6 +206,8 @@ def test_narrator_completion_settlement_keeps_one_writer_path() -> None:
         "src/webui/api.py",
         "src/webui/services/adventure_runtime.py",
         "src/webui/services/adventure_commands.py",
+        # Assembly only forwards the injected callback; it owns no writer path.
+        "src/webui/assembly/game_domain.py",
     }
     offenders: list[str] = []
     for path in _py_sources(ROOT / "src"):

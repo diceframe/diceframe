@@ -40,6 +40,7 @@ from .check_modes import (
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_RESOURCE
 from .obscurement import LAND_AID_RANGE_FT
 from .primitives import (
+    SAVE_ACTION_MAX_TARGETS,
     slot_available,
     CombatIntentError,
     actor_kind as _actor_kind,
@@ -127,6 +128,7 @@ class CombatAvailabilityMixin:
             self, instance: Any, combat: dict[str, Any], actor_id: str,
         ) -> dict[str, Any]: ...
         def initialize_state(self, instance: Any) -> dict[str, Any]: ...
+        def read_state(self, instance: Any) -> dict[str, Any]: ...
         spells: Dnd2024SpellCatalog
         @staticmethod
         def stand_up_cost(
@@ -273,7 +275,7 @@ class CombatAvailabilityMixin:
         return options
 
     def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         version = int(state["version"])
         gm_uid = str(getattr(instance, "gm_uid", "") or "")
@@ -469,6 +471,11 @@ class CombatAvailabilityMixin:
                         "action_id": action_id,
                         "targets": targets,
                     }
+                    if kind == "save_action" and declaration.get("area") is not None:
+                        # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，
+                        # 否则它只能照着"一次一个"去发意图。
+                        entry["area"] = dict(declaration["area"])
+                        entry["max_targets"] = SAVE_ACTION_MAX_TARGETS
                     pool = declaration.get("pool")
                     if isinstance(pool, dict):
                         # 面板要能渲染"从这几把里挑 N 次"，所以把池本身投影出去，
@@ -494,6 +501,24 @@ class CombatAvailabilityMixin:
                             for row in choices
                             if isinstance(row, dict) and str(row.get("label") or "")
                         ]
+                        # S0-MM8f：分支里若含一个已经用尽的动作（充能/日限），
+                        # 那个分支现在就是不可选的。不投影的话界面会把它列成
+                        # 可选，玩家选了之后才被结算层静默跳过。
+                        blocked = [
+                            str(row.get("label") or "")
+                            for row in choices
+                            if isinstance(row, dict)
+                            and any(
+                                str(part.get("action_id") or "")
+                                and not self._action_usage(
+                                    actor, str(part["action_id"]),
+                                )["available"]
+                                for part in row.get("parts") or []
+                                if isinstance(part, dict)
+                            )
+                        ]
+                        if blocked:
+                            entry["unavailable_choice_ids"] = blocked
                     actions.append(entry)
         spells = self._available_spells(
             instance, actor, economy, hit_spell_decision(combat, current),
@@ -666,7 +691,7 @@ class CombatAvailabilityMixin:
         one place instead of letting each caller re-read concentration.
         """
 
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         actor = self._actor_view(instance, combat, f"player:{actor_id}")
         return mark_find_sources(self, actor, skill_id, target_id)
@@ -989,7 +1014,7 @@ class CombatAvailabilityMixin:
         automatic intent here: the server never plays a human's character.
         """
 
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat = state["combat"]
         if combat.get("status") != "active":
             return None
@@ -1334,7 +1359,7 @@ class CombatAvailabilityMixin:
             # 失能者不能执行动作：校验层会拒绝，投影层就不该把入口摆出来。
             return []
         character = self._feature_character(actor)
-        state = self.initialize_state(instance)
+        state = self.read_state(instance)
         combat_state = state.get("combat") or {}
         if str(combat_state.get("status") or "") != "active":
             return []
