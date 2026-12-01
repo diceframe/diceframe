@@ -18,13 +18,13 @@ SRD 的 ``Shape-Shift`` 与 Wild Shape 是**同一个概念的两种所有者**�
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .primitives import CombatIntentError
 
 
 class CombatEnemyFormMixin:
-    if True:  # pragma: no cover - typing only
+    if TYPE_CHECKING:  # pragma: no cover - typing only
         _actor_view: Any
         _declared_action: Any
         _spend_action_resource: Any

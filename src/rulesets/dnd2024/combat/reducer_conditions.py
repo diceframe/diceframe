@@ -8,8 +8,8 @@ from typing import Any
 from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
 from src.rulesets.events import EventBatchError
 
-from . import spatial
 from .primitives import actor_kind as _actor_kind
+from .spatial import fits_board, footprint_for_size, is_grid
 from .reducer_common import (
     EventHandler,
     ReduceContext,
@@ -119,16 +119,21 @@ def _reduce_enemy_form_change(
             raise EventBatchError("form.changed needs a form payload")
         enemy["form"] = dict(payload)
     # 网格里体型决定占据格数。位置数据与区域投影是两条独立的事实，这里只改
-    # 位置那一侧的 footprint；越界要整批拒绝，不能把 token 夹到棋盘边上。
-    if spatial.is_grid(combat):
-        position = combat["positions"].get(actor_id)
-        if isinstance(position, dict) and payload is not None:
-            updated = {**position, "footprint": spatial.footprint_for_size(
-                str(payload.get("size") or ""),
-            )}
-            if not spatial.fits_board(combat["board"], updated):
+    # 位置那一侧的 footprint；变回真身时也要恢复 stat block 的原始体型，
+    # 越界要整批拒绝，不能把 token 夹到棋盘边上。
+    if is_grid(combat):
+        positions = combat.get("spatial_position")
+        position = positions.get(actor_id) if isinstance(positions, dict) else None
+        if isinstance(position, dict):
+            target_size = (
+                str(payload.get("size") or "")
+                if payload is not None
+                else str(enemy.get("size") or "")
+            )
+            updated = {**position, "footprint": footprint_for_size(target_size)}
+            if not fits_board(combat["board"], updated):
                 raise EventBatchError("the new form does not fit on the board")
-            combat["positions"][actor_id] = updated
+            positions[actor_id] = updated
 
 
 def _reduce_condition_applied(
