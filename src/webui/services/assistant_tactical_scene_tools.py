@@ -201,7 +201,10 @@ def tactical_scene_tools(dependencies: TacticalSceneToolDependencies) -> tuple[A
                 authorize=is_gm,
                 instructions=(
                     "GM only. Supply a full scene document with a unique canonical_id and "
-                    "the current expected_revision. Duplicate identity is rejected."
+                    "the current expected_revision. Duplicate identity is rejected. "
+                    "For AI battlemap authoring, you may generate a top-down battlemap via "
+                    "generate_image first, create the scene with walls/lights/tokens, and then "
+                    "bind it with tactical_scene_set_active."
                 ),
             ),
             ApplicationAction(

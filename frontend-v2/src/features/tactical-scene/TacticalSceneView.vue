@@ -7,6 +7,7 @@ import { api, errorMessage, hasAccessToken } from '@/api/client'
 import type { GamesResponse, GameSummary } from '@/api/types'
 import {
   convertMapBackgroundToTacticalScene,
+  createQuickBattleTacticalScene,
   fetchTacticalScenes,
   type TacticalSceneProjection,
   type TacticalSceneTokenDocument,
@@ -41,7 +42,10 @@ const showImport = ref(false)
 const showPortableImport = ref(false)
 const showCreate = ref(false)
 const convertingMapBg = ref(false)
+const quickBattleBusy = ref(false)
 const editingSceneId = ref('')
+const zh = computed(() => locale.value.startsWith('zh'))
+const boardMissingBackground = computed(() => Boolean(boardScene.value && !boardScene.value.background?.asset_id))
 const games = ref<GameSummary[]>([])
 const gameKey = ref('')
 const scenes = ref<TacticalSceneProjection[]>([])
@@ -224,6 +228,30 @@ async function createFromMapBackground() {
     convertingMapBg.value = false
   }
 }
+
+async function createQuickBattle() {
+  const key = gameKey.value
+  if (!key || quickBattleBusy.value) return
+  quickBattleBusy.value = true
+  error.value = ''
+  try {
+    const result = await createQuickBattleTacticalScene(key)
+    if (key !== gameKey.value) return
+    toast?.success(zh.value
+      ? `快速战场已创建并激活（自动放置 ${result.token_count} 枚棋子）`
+      : `Quick Battle scene ready (${result.token_count} tokens placed)`)
+    await loadScenes()
+    if (key !== gameKey.value) return
+    if (result.scene_id) selectedSceneId.value = result.scene_id
+  } catch (cause) {
+    if (key !== gameKey.value) return
+    const msg = errorMessage(cause)
+    error.value = msg
+    toast?.error(msg)
+  } finally {
+    quickBattleBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -245,6 +273,14 @@ async function createFromMapBackground() {
           v-if="gameKey && isGm"
           type="button"
           class="tactical-scene-primary-button"
+          :disabled="quickBattleBusy"
+          data-testid="tactical-quick-battle"
+          @click="createQuickBattle"
+        >⚡ {{ quickBattleBusy ? (zh ? '创建中…' : 'Creating…') : (zh ? '一键快速战场' : 'Quick Battle') }}</button>
+        <button
+          v-if="gameKey && isGm"
+          type="button"
+          class="tactical-scene-import-button"
           data-testid="tactical-scene-create-open"
           @click="showCreate = true"
         >{{ editorCopy.newScene }}</button>
@@ -257,7 +293,7 @@ async function createFromMapBackground() {
           @click="createFromMapBackground"
         >{{ convertingMapBg ? copy.fromMapBackgroundBusy : copy.fromMapBackground }}</button>
         <button
-          v-if="gameKey"
+          v-if="gameKey && isGm"
           type="button"
           class="tactical-scene-import-button"
           data-testid="tactical-import-open"
@@ -280,7 +316,14 @@ async function createFromMapBackground() {
     </p>
     <section v-if="loadingGames || loadingScenes" class="tactical-scene-state" role="status">{{ copy.loading }}</section>
     <section v-else-if="!games.length" class="tactical-scene-state">{{ copy.emptyGames }}</section>
-    <section v-else-if="!scenes.length" class="tactical-scene-state">{{ copy.emptyScenes }}</section>
+    <section v-else-if="!scenes.length" class="tactical-scene-state tactical-scene-empty-cta">
+      <p>{{ copy.emptyScenes }}</p>
+      <div v-if="isGm" class="tactical-empty-actions">
+        <button type="button" class="tactical-scene-primary-button" :disabled="quickBattleBusy" data-testid="tactical-empty-quick-battle" @click="createQuickBattle">
+          ⚡ {{ zh ? '一键生成快速战场（自动放置队伍与敌人棋子）' : 'Create Quick Battle (auto-place party & enemies)' }}
+        </button>
+      </div>
+    </section>
     <ul v-else class="tactical-scene-list">
       <li
         v-for="scene in scenes"
@@ -328,23 +371,35 @@ async function createFromMapBackground() {
           <button type="button" @click="boardRetry()"><NIcon :component="RefreshOutline" /> {{ copy.retry }}</button>
         </p>
         <section v-else-if="boardLoading" class="tactical-scene-state" role="status">{{ copy.loadingBoard }}</section>
-        <div v-else-if="boardScene" class="tactical-board-layout" :class="{ 'has-detail': Boolean(selectedToken) }">
-          <Board
-            :scene="boardScene"
-            :game-key="gameKey"
-            :selected-token-id="selectedTokenId"
-            :is-gm="isGm"
-            @select-token="onSelectToken"
-          />
-          <TokenDetail
-            v-if="selectedToken"
-            :token="selectedToken"
-            :is-gm="isGm"
-            :ownership="boardOwnership"
-            @bind="openBind"
-            @close="selectedTokenId = ''"
-          />
-        </div>
+        <template v-else-if="boardScene">
+          <div v-if="isGm && boardMissingBackground" class="tactical-missing-bg-guide" data-testid="tactical-missing-bg-guide" role="note">
+            <div class="tactical-missing-bg-copy">
+              <strong>{{ zh ? '当前场景还没有底图（网格画布模式）' : 'This scene has no background image yet' }}</strong>
+              <span>{{ zh ? '如果是从 FVTT 仅导入了 JSON，可直接复用本局地图底图、在场景编辑器上传底图，或在右下角 DF 助手中让 AI 生成俯视战术地图并自动布置墙体与光源。' : 'If imported as FVTT JSON without image files, reuse your game map background, upload an image in the editor, or ask DF Agent to generate a top-down battlemap.' }}</span>
+            </div>
+            <div class="tactical-missing-bg-actions">
+              <button type="button" class="tactical-scene-import-button" :disabled="convertingMapBg" @click="createFromMapBackground">{{ copy.fromMapBackground }}</button>
+              <button type="button" class="tactical-scene-import-button" @click="openEditor(selectedSceneId)">{{ zh ? '打开编辑器上传底图' : 'Upload in editor' }}</button>
+            </div>
+          </div>
+          <div class="tactical-board-layout" :class="{ 'has-detail': Boolean(selectedToken) }">
+            <Board
+              :scene="boardScene"
+              :game-key="gameKey"
+              :selected-token-id="selectedTokenId"
+              :is-gm="isGm"
+              @select-token="onSelectToken"
+            />
+            <TokenDetail
+              v-if="selectedToken"
+              :token="selectedToken"
+              :is-gm="isGm"
+              :ownership="boardOwnership"
+              @bind="openBind"
+              @close="selectedTokenId = ''"
+            />
+          </div>
+        </template>
       </template>
     </template>
 

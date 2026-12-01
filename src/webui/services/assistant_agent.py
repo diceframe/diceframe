@@ -729,7 +729,10 @@ class AgentRuntime:
                 loaded = {tool.name for tool in self.registry.values() if tool.domain == 'application'}
                 initial_grant = current_authorization(session.data, self.deps.clock())
                 active_domains = set((initial_grant or {}).get('domains', []))
-                page_domains = {'play': {'games', 'adventures', 'recovery'}, 'lorebook': {'lorebook'},
+                page_domains = {'play': {'games', 'adventures', 'recovery', 'tactical_scene'},
+                                'map': {'tactical_scene', 'games'}, 'maps': {'tactical_scene', 'games'},
+                                'tactical-scene': {'tactical_scene', 'games'},
+                                'lorebook': {'lorebook'},
                                 'worlds': {'worlds', 'lorebook'}, 'library': {'lorebook', 'worlds', 'adventures'},
                                 'settings': {'settings'}, 'plugins': {'plugins'}, 'creator': {'creator'}}
                 active_domains.update(page_domains.get(context.get('route'), set()))
