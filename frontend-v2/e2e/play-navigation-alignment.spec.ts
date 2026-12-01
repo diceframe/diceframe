@@ -50,8 +50,7 @@ for (const mode of ['dark', 'light']) test(`character and party toggles share th
   const characterClose = await appearance(character)
   await page.screenshot({ path: info.outputPath(`character-drawer-${mode}.png`) })
   await character.click()
-  await page.getByTestId('play-tools-toggle').click()
-  await page.getByTestId('play-tools-panel').getByRole('button', { name: '队伍', exact: true }).click()
+  await page.getByTestId('play-party-toggle').click()
   await expect(party).toBeVisible()
   await page.mouse.move(389, 800)
   expect(await appearance(party)).toEqual(characterClose)
@@ -79,57 +78,49 @@ test('desktop navigation keeps visible labels through intermediate widths', asyn
   }
 })
 
-for (const mode of ['dark', 'light']) test(`play edge controls share mirrored frames and retain their meaning on resize in ${mode} mode`, async ({ page }, info) => {
+for (const mode of ['dark', 'light']) test(`play top-bar doors stay reachable and retain their meaning on resize in ${mode} mode`, async ({ page }, info) => {
   await page.addInitScript(mode => localStorage.setItem('diceframe_mode_v2', mode), mode)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/#/play?game=web%7Ce2e-dnd2024%7Cweb_bot')
-  const left = page.getByTestId('play-character-toggle')
-  const right = page.locator('.ruleset-context-tools button:visible')
-  await expect(left).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
-  await expect(right.first()).toBeVisible()
-  const mirroredFrames = () => page.locator('[data-testid="play-character-toggle"], .ruleset-context-tools button:visible').evaluateAll(elements => elements.map(element => {
-    const style = getComputedStyle(element)
-    const isLeft = element.matches('.mobile-drawer-trigger-left')
-    const box = element.getBoundingClientRect()
-    return {
-      width: box.width, height: box.height, padding: style.padding,
-      background: style.backgroundColor, color: style.color, opacity: style.opacity,
-      borderTop: style.borderTop, borderBottom: style.borderBottom,
-      outerBorder: isLeft ? style.borderLeft : style.borderRight,
-      innerBorder: isLeft ? style.borderRight : style.borderLeft,
-      outerTopRadius: isLeft ? style.borderTopLeftRadius : style.borderTopRightRadius,
-      outerBottomRadius: isLeft ? style.borderBottomLeftRadius : style.borderBottomRightRadius,
-      innerTopRadius: isLeft ? style.borderTopRightRadius : style.borderTopLeftRadius,
-      innerBottomRadius: isLeft ? style.borderBottomRightRadius : style.borderBottomLeftRadius,
-      shadow: style.boxShadow, backdrop: style.backdropFilter,
-      iconSize: getComputedStyle(element.querySelector('.n-icon')!).fontSize,
-    }
-  }))
+  const character = page.getByTestId('play-character-toggle')
+  const scene = page.getByTestId('play-scene-toggle')
+  const party = page.getByTestId('play-party-toggle')
+  const help = page.getByTestId('play-help-toggle')
+  await expect(character).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
   for (const width of [320, 390, 740, 800]) {
     await page.setViewportSize({ width, height: 844 })
-    const bounds = (await left.boundingBox())!
-    const tools = await right.evaluateAll(elements => elements.map(element => {
-      const rect = element.getBoundingClientRect()
-      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
-    }))
-    expect(bounds.x).toBe(0)
-    expect(tools.length).toBeGreaterThanOrEqual(1)
-    expect(Math.abs(tools[0]!.y - bounds.y)).toBeLessThanOrEqual(1)
-    for (const tool of tools) {
-      expect(tool.height).toBe(bounds.height)
-      expect(tool.width).toBe(bounds.width)
-      expect(Math.abs(tool.x + tool.width - width)).toBeLessThanOrEqual(1)
+    const toolbar = (await page.locator('.play-toolbar').boundingBox())!
+    expect(toolbar.right).toBeLessThanOrEqual(width + 1)
+    for (const door of [character, scene, party, help]) {
+      await door.scrollIntoViewIfNeeded()
+      await expect(door).toBeInViewport()
     }
-    const frames = await mirroredFrames()
-    for (const frame of frames.slice(1)) expect(frames[0], `${width}px mirrored frame`).toEqual(frame)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
   }
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.screenshot({ path: info.outputPath('play-edge-controls.png') })
-  await left.click()
+  await page.screenshot({ path: info.outputPath('play-top-bar-controls.png') })
+  await character.click()
   const close = page.locator('.game-sidebar .sidebar-toggle')
   await expect(close).toHaveAttribute('aria-label', '关闭')
   await close.click()
-  await expect(left).toBeVisible()
+  await expect(character).toBeVisible()
+  await party.click()
+  const rail = page.getByTestId('play-party-rail')
+  await expect(rail).toBeVisible()
+  await expect(rail.locator('.party-rail__toggle')).toHaveAttribute('aria-label', '关闭')
+  await rail.locator('.party-rail__toggle').click()
+  await expect(rail).not.toBeVisible()
+  await scene.click()
+  const scenePanel = page.getByTestId('scene-panel')
+  await expect(scenePanel).toBeVisible()
+  await expect(scenePanel.getByTestId('scene-panel-open-large')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(scenePanel).toHaveCount(0)
+  await help.click()
+  const helpDialog = page.getByRole('dialog', { name: '游玩帮助' })
+  await expect(helpDialog).toBeVisible()
+  await helpDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(helpDialog).toHaveCount(0)
   if (info.project.name === 'desktop') {
     for (const width of [801, 980, 1280]) {
       await page.setViewportSize({ width, height: 900 })
