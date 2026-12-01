@@ -161,3 +161,37 @@ def test_a_payload_that_only_declares_code_still_counts(tmp_path: Path, error_co
         encoding="utf-8",
     )
     assert len(error_codes.undeclared_sites(path)) == 1
+
+def test_adjacent_f_strings_count_the_same_on_every_interpreter(tmp_path: Path, localization) -> None:
+    """计数必须与解释器版本无关，否则棘轮会变成假阳性发生器。
+
+    相邻 f-string 隐式拼接时，3.11 把每个部分都报成**首行**行号，3.12+ 按各自
+    行号上报。按行去重的旧口径因此在 CI（3.11）与开发者机器（3.12+）上给出不同
+    结果——同一份源码，一边绿一边红。这里钉住的是「两处待翻译文案就是两处」。
+    """
+    path = tmp_path / "sample.py"
+    path.write_text(
+        textwrap.dedent(
+            '''msgs.append(
+    f"升到 Lv.{level}，"
+    f"HP {old}→{new}，获得属性"
+)
+'''
+        ),
+        encoding="utf-8",
+    )
+    assert len(localization.cjk_literals(path)) == 2
+
+
+def test_counting_is_by_occurrence_not_by_line(tmp_path: Path, localization) -> None:
+    """一行两条文案是两处待翻译文本，按行去重会把它算成一处。"""
+    path = tmp_path / "sample.py"
+    path.write_text('LABELS = ("确定", "取消")\n', encoding="utf-8")
+    assert len(localization.cjk_literals(path)) == 2
+
+
+def test_baseline_declares_the_metric_it_was_measured_with() -> None:
+    """基线是棘轮的刻度，口径变了却没记下来，下一个人会以为是数字漂移。"""
+    data = json.loads((ROOT / "scripts" / "localization_baseline.json").read_text(encoding="utf-8"))
+    assert data["metric"] == "cjk-literal-occurrences"
+    assert data["total"] == sum(data["packages"].values())
