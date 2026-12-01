@@ -69,3 +69,39 @@ def test_loot_classification_is_language_neutral() -> None:
     # Rule-declared categories still win over nothing at all.
     assert classify_item("jade ring", {"jewelry_keywords": ["ring"]}) == "jewelry"
     assert classify_item("plain rock", {}) == ""
+
+
+def test_gm_resource_names_are_language_neutral() -> None:
+    """`_GM_RESOURCE_ALIASES` knew 生命值/hp but not Leben or здоровье (§2)."""
+
+    from src.compat.resource_names import currency_generic_aliases, resource_name_aliases
+
+    aliases = resource_name_aliases()
+    for spelling in ("生命值", "hp", "Leben", "здоровье", "体力"):
+        assert aliases.get(spelling.casefold()) == "hp", spelling
+    for spelling in ("金币", "gold", "Geld", "золото", "所持金"):
+        assert aliases.get(spelling.casefold()) == "currency", spelling
+    assert currency_generic_aliases()
+
+
+def test_narration_budget_uses_the_combat_trigger_resource() -> None:
+    """`round_llm` kept a private Chinese combat-word list after §6 migrated it."""
+
+    from src.engine.intent.lexicon import intent_matches
+
+    assert intent_matches("de", "combat_intent", "Ich greife den Goblin an")
+    assert intent_matches("ru", "combat_intent", "Я атакую гоблина")
+    assert intent_matches("ja", "combat_intent", "ゴブリンを攻撃する")
+    assert intent_matches("en", "combat_intent", "I attack the goblin")
+    assert intent_matches("zh-CN", "combat_intent", "我攻击哥布林")
+
+
+def test_generated_content_cleanup_covers_every_language() -> None:
+    """The post-filter only knew Chinese and English banned terms."""
+
+    from src.generation.creator import _banned_race_terms, _banned_skill_terms
+
+    for term in ("无敌", "instant kill", "無敵", "unbesiegbar", "бессмертный"):
+        assert term.lower() in _banned_skill_terms(), term
+    for term in ("半神", "demigod", "魔神", "halbgott", "полубог"):
+        assert term.lower() in _banned_race_terms(), term

@@ -1,0 +1,34 @@
+{
+  "hp": [
+    "生命值", "生命", "血量", "hp", "hit points", "health",
+    "trefferpunkte", "leben", "лечение", "здоровье", "очки здоровья",
+    "体力", "HP", "生命力"
+  ],
+  "currency": [
+    "金币", "金钱", "货币", "gold", "money", "currency",
+    "geld", "währung", "wahrung", "золото", "деньги", "валюта",
+    "金", "所持金"
+  ],
+  "luck": [
+    "幸运值", "幸运", "luck", "glück", "gluck", "удача", "везение", "幸運"
+  ],
+  "sanity": [
+    "理智值", "理智", "san", "sanity", "vernunft", "wahnsinn",
+    "рассудок", "психика", "正気度", "正気"
+  ],
+  "mana": [
+    "法力值", "法力", "mana", "magie", "мана", "マナ"
+  ],
+  "xp": [
+    "经验值", "经验", "xp", "experience", "erfahrung", "опыт", "経験値", "経験"
+  ],
+  "qi": [
+    "内力", "qi", "ki", "chi", "ци", "気"
+  ],
+  "humanity": [
+    "人性", "humanity", "menschlichkeit", "человечность", "人間性"
+  ],
+  "heat": [
+    "热度", "heat", "hitzegrad", "нагрев", "ヒート"
+  ]
+}

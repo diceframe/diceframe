@@ -69,6 +69,8 @@
     "kreditpunkte"
   ],
   "combat_intent": [
+    "\\bgreif(?:e|t|en)\\b[^.!?]{0,30}?\\ban\\b",
+    "\\bschlag(?:e|t|en)\\b[^.!?]{0,30}?\\bzu\\b",
     "\\bangriff\\w*\\b",
     "\\bangreifen\\b",
     "\\bgreife\\s+an\\b",
@@ -97,6 +99,8 @@
     "\\bparieren\\b"
   ],
   "combat_attack": [
+    "\\bgreif(?:e|t|en)\\b[^.!?]{0,30}?\\ban\\b",
+    "\\bschlag(?:e|t|en)\\b[^.!?]{0,30}?\\bzu\\b",
     "\\bangreifen\\b",
     "\\bangriff\\b",
     "\\bgreife\\s+an\\b",

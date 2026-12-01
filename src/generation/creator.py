@@ -8,24 +8,42 @@ import json
 import logging
 import re
 from dataclasses import asdict
+from functools import lru_cache
+from pathlib import Path
 from src.engine.character_utils import initial_special_stat_value, set_hp
 from src.engine.currency import CurrencySystemError, validate_currency_system
 from src.engine.language import DEFAULT_LANGUAGE, localized_field, localized_text, normalize_language
 
 logger = logging.getLogger("trpg")
 
+_BANNED_TERMS_PATH = Path(__file__).with_name("banned_terms.json")
+
 # P2-L：AI 生成后验清洗的禁用词/种族（中英双语）。英文名需 lower() 后查英文禁词，
 # 否则英文 "Invincible"/"Immortal" 等会绕过（prompt 双语禁了，后验只查中文是漏洞）。
-_BANNED_SKILL_TERMS = (
-    "无敌", "全能", "必杀", "秒杀", "绝对", "不死", "造物", "掌控",
-    "invincible", "omnipotent", "instant kill", "absolute", "immortal",
-    "creator", "god mode",
-)
-_BANNED_RACES = (
-    "半神", "古龙", "天使", "恶魔领主", "神", "魔神", "龙神", "不死族",
-    "demigod", "ancient dragon", "archangel", "demon lord", "god", "immortal",
-)
-_BANNED_RACES_LOWER = tuple(b.lower() for b in _BANNED_RACES)
+# 后验清洗的禁用词在 `banned_terms.json`（中/英/日/德/俄）。以前是写在代码里
+# 的中英两份元组：注释自己承认「prompt 双语禁了，后验只查中文是漏洞」，而
+# 日语/德语/俄语生成的内容同样绕过清洗（ADR-0015 §2）。
+
+
+@lru_cache(maxsize=1)
+def _banned_terms() -> dict[str, tuple[str, ...]]:
+    payload = json.loads(_BANNED_TERMS_PATH.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"{_BANNED_TERMS_PATH.name} must map buckets to term lists")
+    table: dict[str, tuple[str, ...]] = {}
+    for bucket, terms in payload.items():
+        if not isinstance(terms, list) or not terms:
+            raise ValueError(f"{_BANNED_TERMS_PATH.name}: {bucket!r} has no terms")
+        table[str(bucket)] = tuple(str(term) for term in terms if str(term).strip())
+    return table
+
+
+def _banned_skill_terms() -> tuple[str, ...]:
+    return _banned_terms().get("skill_terms", ())
+
+
+def _banned_race_terms() -> tuple[str, ...]:
+    return tuple(term.lower() for term in _banned_terms().get("races", ()))
 
 
 def apply_generated_visibility(entry: dict) -> None:
@@ -663,7 +681,6 @@ async def _call_json_with_repair(
 
 def _unique_world_id(world_id: str, worlds_dir) -> str:
     """同名世界已存在时加数字后缀，避免覆盖前一次生成的存档（P3-F）。"""
-    from pathlib import Path
     if not worlds_dir:
         return world_id
     from src.engine.world.contracts import MAX_CANONICAL_ID_CHARS
@@ -1222,7 +1239,7 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
 
     display_skills = [
         s for s in raw_skills
-        if not any(b.lower() in _skill_text(s).lower() for b in _BANNED_SKILL_TERMS)
+        if not any(b.lower() in _skill_text(s).lower() for b in _banned_skill_terms())
     ]
     data["skills"] = display_skills[:rule.max_skills if rule else 3]
 
@@ -1233,7 +1250,7 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
 
     # 种族清洗（P2-L：双语；英文名同样拦截）
     race = (data.get("race", "") or "").lower()
-    if any(b in race for b in _BANNED_RACES_LOWER):
+    if any(b in race for b in _banned_race_terms()):
         data["race"] = localized_text(language, {"en": "Human", "zh-CN": "人类", "ja": "人間", "de": "Mensch"})
 
     # 初始化 special_stats

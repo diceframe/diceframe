@@ -37,34 +37,15 @@ RecapGenerator = Callable[[Any], Awaitable[dict[str, Any]]]
 EconomyOutboxDrainer = Callable[[Any], Awaitable[bool]]
 logger = logging.getLogger("trpg")
 
-_GM_RESOURCE_ALIASES = {
-    "生命值": "hp",
-    "生命": "hp",
-    "血量": "hp",
-    "hp": "hp",
-    "金币": "currency",
-    "金钱": "currency",
-    "货币": "currency",
-    "gold": "currency",
-    "幸运值": "luck",
-    "幸运": "luck",
-    "luck": "luck",
-    "理智值": "sanity",
-    "理智": "sanity",
-    "san": "sanity",
-    "法力值": "mana",
-    "法力": "mana",
-    "mana": "mana",
-    "经验值": "xp",
-    "经验": "xp",
-    "xp": "xp",
-    "内力": "qi",
-    "人性": "humanity",
-    "热度": "heat",
-}
+# 资源名 → 资源 key 的显示名映射在 `src/compat/resource_names.py`（五语言）。
+# 以前它就在这个文件里，只有中英，于是德语 `Leben`、俄语 `здоровье` 匹配不上，
+# GM 的数值修正被静默丢弃（ADR-0015 §2）。规则自己的 resource_schema 仍然优先。
 
-# 泛化的“钱”称呼：始终解析为规则的展示单位，不做任何数值换算。
-_CURRENCY_GENERIC_ALIASES = ("金币", "金钱", "货币", "gold")
+
+def _currency_generic_aliases() -> tuple[str, ...]:
+    from src.compat.resource_names import currency_generic_aliases
+
+    return currency_generic_aliases()
 
 
 @dataclass(frozen=True)
@@ -79,7 +60,9 @@ class GameMasterDependencies:
 
 
 def _resource_aliases_for_rule(rule: RuleSystem | None) -> dict[str, str]:
-    aliases = dict(_GM_RESOURCE_ALIASES)
+    from src.compat.resource_names import resource_name_aliases
+
+    aliases = resource_name_aliases()
     if rule:
         for spec in rule.resource_schema:
             key = str(spec.get("key") or "").strip()
@@ -124,7 +107,7 @@ def _currency_aliases_for_rule(
             key = str(label or "").strip().lower()
             if key:
                 aliases.setdefault(key, unit)
-    for generic in _CURRENCY_GENERIC_ALIASES:
+    for generic in _currency_generic_aliases():
         aliases.setdefault(generic, spec.display)
     return spec, aliases
 
