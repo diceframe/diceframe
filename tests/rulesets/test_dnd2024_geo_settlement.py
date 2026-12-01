@@ -231,6 +231,35 @@ def test_a_successful_save_leaves_no_condition() -> None:
     assert not _of(events, "condition.applied", condition="poisoned")
 
 
+def test_a_settlement_condition_carries_its_repeat_save_snapshot() -> None:
+    """结算落下的条件必须能自己结束。
+
+    施法路径会给 `condition.applied` 写 `save_repeat = {ability, dc}`（DC 是
+    施放那一刻的快照，之后施法者换装备也不该变），`saving_throws` 就是按这个
+    键做重复豁免的。结算漏掉它，条件就只剩"专注结束"一条路。
+
+    目录里暂时没有区域法术用 `save_repeat`（`sleep` 还是 `saving_throw`），
+    所以这里直接给区域塞一份声明：白名单由 catalog 的用例管，这条只管发射点。
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+
+    zone = _zone(instance)
+    zone["settlements"] = [{
+        "at": "holder_turn_start", "subject": "all",
+        "effect": {
+            "save": "con", "condition": "poisoned", "duration": "target_turn_end",
+            "save_repeat": "con",
+        },
+    }]
+
+    events = _advance(engine, instance)  # 玩家结束回合 -> 敌人回合开始
+
+    applied = _of(events, "condition.applied", condition="poisoned")
+    assert applied[0]["save_repeat"] == {"ability": "con", "dc": zone["save_dc"]}
+
+
 def test_the_zone_settles_once_per_boundary() -> None:
     engine, instance = _combat()
     _cast(engine, instance, rolls=[])
@@ -359,21 +388,74 @@ def test_on_a_board_stepping_into_the_cube_settles() -> None:
     assert [event["actor_id"] for event in checks] == [PLAYER]
 
 
-# --- instantaneous areas that only carry a condition (sleep) --------------
+# --- instantaneous areas that also deal damage (fireball) -----------------
 
-SLEEP = "spell:sleep"
+FIREBALL = "spell:fireball"
+
+
+def _fireball(*, save_roll: int, d6: int = 6, resist_fire: bool = False):
+    """Cast fireball at the goblin and hand back (events, instance).
+
+    `fireball` is the only shipped settlement that is both instantaneous and
+    damaging, so it is the one spell that exercises `on_create` + damage.  The
+    dice order is the cast path's: the save first, then 8d6.
+    """
+
+    engine, instance = _combat(focus=FIREBALL)
+    if resist_fire:
+        enemies = ruleset_runtime.state(instance)["combat"]["enemies"]
+        enemies["goblin-1"]["resist_damage_types"] = ["fire"]
+    events = _cast(
+        engine, instance, rolls=[save_roll] + [d6] * 8,
+        spell_ref=FIREBALL, slot_level=3, targets=[ENEMY],
+    )
+    return events, instance
 
 
 def test_an_instantaneous_area_settles_once_and_leaves_no_zone() -> None:
-    """`sleep`：5 尺球，瞬时结算，不建区域。"""
+    """`fireball`：20 尺球，瞬时结算，不建区域。"""
 
-    engine, instance = _combat(focus=SLEEP)
-    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 0, ENEMY: 40}
+    events, instance = _fireball(save_roll=1)
 
-    events = _cast(engine, instance, rolls=[], spell_ref=SLEEP, slot_level=1,
-                   targets=[ENEMY])
-
-    applied = _of(events, "condition.applied", condition="incapacitated")
-    assert [event["target_id"] for event in applied] == [ENEMY]
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [ENEMY]
+    assert checks[0]["success"] is False
     assert not (ruleset_runtime.state(instance)["combat"].get("zones") or {}), \
         "瞬时区域不该留下实例"
+
+
+def test_a_failed_save_takes_the_full_fireball() -> None:
+    events, _ = _fireball(save_roll=1, d6=6)
+
+    damage = _of(events, "resource.changed", resource="hp")
+    assert [event["target_id"] for event in damage] == [ENEMY]
+    assert damage[0]["amount"] == 48, "8d6 全 6，失败豁免不减免"
+    assert damage[0]["rolls"] == [6] * 8
+
+
+def test_a_successful_save_takes_half_the_fireball() -> None:
+    """豁免成功是半伤，不是零伤。
+
+    这条曾经是绿的假象：`_settle_one` 在 `check["success"]` 时整段 `return`，
+    `_damage_events` 里的减半分支永远走不到，于是 `half_on_success: true` 的
+    法术在成功豁免时变成零伤害。
+    """
+
+    events, _ = _fireball(save_roll=20, d6=6)
+
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert checks[0]["success"] is True
+    damage = _of(events, "resource.changed", resource="hp")
+    assert [event["amount"] for event in damage] == [24]
+    assert not _of(events, "condition.applied"), "成功豁免不落任何条件"
+
+
+def test_resistance_halves_settlement_damage() -> None:
+    """结算伤害必须走 `_resist_damage`，与施法路径同一条裁决。"""
+
+    events, _ = _fireball(save_roll=1, d6=6, resist_fire=True)
+
+    damage = _of(events, "resource.changed", resource="hp")
+    assert [event["amount"] for event in damage] == [24]
+    assert damage[0]["resisted"] is True
+    assert damage[0]["resistance"] == "statblock:resist"

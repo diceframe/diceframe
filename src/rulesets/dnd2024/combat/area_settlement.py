@@ -144,18 +144,31 @@ def _settle_one(
         against_spell=True,
     )
     events: list[dict[str, Any]] = [check]
-    if check.get("success"):
-        return events
+    succeeded = bool(check.get("success"))
     for effect in effects:
-        events.extend(_damage_events(effect, actor_id, check, rng))
+        # 豁免只否定"条件"与"推动"。伤害不能跟着一起跳过：`half_on_success`
+        # 的法术在成功豁免时是半伤，跳过就等于零伤——`_damage_events` 里那条
+        # 减半分支曾经是永远走不到的死代码。
+        events.extend(_damage_events(
+            engine, instance, effect, target, actor_id, save, check, rng,
+        ))
+        if succeeded:
+            continue
         condition = str(effect.get("condition") or "")
         if condition:
-            events.append({
+            applied: dict[str, Any] = {
                 "type": "condition.applied", "target_id": actor_id,
                 "condition": condition,
                 "duration": str(effect.get("duration") or "target_turn_end"),
                 "source_actor_id": caster,
-            })
+            }
+            if effect.get("save_repeat") is not None:
+                # 与施法路径同一个快照形状（`saving_throws` 读 ability/dc）：
+                # 丢掉它，走结算落下的条件就永远不会自己结束。
+                applied["save_repeat"] = {
+                    "ability": str(effect["save_repeat"]), "dc": dc,
+                }
+            events.append(applied)
         events.extend(_push_events(effect, combat, actor_id, caster))
     return events
 
@@ -317,13 +330,19 @@ _DICE = re.compile(r"(\d+)d(\d+)")
 
 
 def _damage_events(
-    effect: dict[str, Any], actor_id: str, check: dict[str, Any], rng: Any,
+    engine: Any, instance: Any, effect: dict[str, Any], target: dict[str, Any],
+    actor_id: str, save_ability: str, check: dict[str, Any], rng: Any,
 ) -> list[dict[str, Any]]:
-    """Damage for one settlement, as the same `resource.changed` a spell emits.
+    """Damage for one settlement, adjudicated exactly as the cast path does it.
 
     Only a plain ``NdM`` formula is accepted.  Anything with modifiers belongs to
     the cast path, which owns `spell_formula_node`; accepting it here would be a
     second dice evaluator that drifts from the first.
+
+    The *order* is the cast path's order and matters: roll, then the save's half
+    (Evasion rewrites those two branches, it does not halve on its own), then
+    resistance once.  Skipping any of them would make a settlement a second
+    damage path whose numbers disagree with the same spell cast normally.
     """
 
     formula = str(effect.get("damage") or "")
@@ -335,16 +354,32 @@ def _damage_events(
     count, sides = int(match.group(1)), int(match.group(2))
     rolls = [int(rng.randint(1, sides)) for _ in range(count)]
     amount = sum(rolls)
+    damage_type = str(effect.get("damage_type") or "force")
     if check.get("success"):
-        amount = amount // 2 if effect.get("half_on_success") else 0
+        if not effect.get("half_on_success"):
+            amount = 0
+        elif engine._evasion_applies(target, save_ability):
+            # Evasion 改写的是"允许敏捷豁免半伤"的分支：成功 0、失败半伤，
+            # 之后抗性仍只应用一次。
+            amount = 0
+        else:
+            amount = amount // 2
+    amount, resistance = engine._resist_damage(target, amount, damage_type)
     if amount <= 0:
         return []
-    return [{
+    event: dict[str, Any] = {
         "type": "resource.changed", "resource": "hp", "target_id": actor_id,
         "delta": -amount, "amount": amount,
-        "damage_type": str(effect.get("damage_type") or "force"),
+        "damage_type": damage_type,
         "critical": False, "rolls": rolls,
-    }]
+    }
+    if resistance:
+        event["resisted"] = True
+        event["resistance"] = resistance
+    relentless = engine._relentless_rage_marker(instance, target)
+    if relentless:
+        event["relentless"] = relentless
+    return [event]
 
 
 def _push_events(

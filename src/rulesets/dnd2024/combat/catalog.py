@@ -448,7 +448,7 @@ class Dnd2024CombatCatalog:
     AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "effect", "save"})
     AREA_EFFECT_KEYS = frozenset({
         "save", "condition", "duration", "damage", "damage_type", "half_on_success",
-        "push_ft",
+        "push_ft", "save_repeat",
     })
 
     @classmethod
@@ -514,6 +514,13 @@ class Dnd2024CombatCatalog:
                 ) not in DAMAGE_TYPES:
                     raise CombatCatalogError(
                         f"combat area damage type is invalid: {spell_id}"
+                    )
+                repeat = rule_effect.get("save_repeat")
+                if repeat is not None and repeat not in SAVE_ABILITIES:
+                    # 结算会把它写成 `condition.applied.save_repeat`；拼错的能力名
+                    # 会让条件永远等一个不存在的豁免。
+                    raise CombatCatalogError(
+                        f"combat area repeat save is invalid: {spell_id}"
                     )
 
     @staticmethod
