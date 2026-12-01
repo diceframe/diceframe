@@ -54,6 +54,20 @@ purchase_balance
 
 检定成功等级不使用显示文本做身份。后端 `src/engine/check_verdict.py` 定义稳定 code，显示文本在 `src/localization/locales/engine/check_verdict.<语言>.yml`；前端对应键为 `verdict.<code>`。新增语言只需加资源文件，不得修改机制判断；缺失时回退英文。自定义规则 runtime 可选声明 `verdict_code`（或 `success` 布尔），否则核心只能靠已落盘骰值与精确历史标签识别，识别不了就不启用推骰、幸运抵扣等可选分支，不猜译文。见 [ADR-0015](../adr/0015-backend-localization-contract.md)。
 
+## 社区译文队列
+
+`frontend-v2/src/i18n/community-proposals.json` 存放**机器起草、未经核对**的 `apiErrors.<code>` 草稿（de / ja / ru）。
+这些字符串不在语言目录里，也没有登记来源指纹，因此对界面完全无效：`policy.ts` 只放行指纹匹配的社区键，未核对时继续显示英文。
+它的唯一用途是让志愿者按条核对，而不是让核心维护者代签。
+
+```bash
+cd frontend-v2
+npm run locales:queue          # 列出各语言缺哪些 API 错误键、哪些已有草稿，以及接受步骤
+```
+
+接受一批草稿的步骤是：逐条核对（必要时改写）→ 把值复制进 `src/i18n/messages/<locale>.ts` 的 `apiErrors` 块 →
+只对这些已核对的键运行 `npm run locales:review -- --locale <locale> --keys …`。核对记录只能由读得懂该语言的人登记，
+不得为了消除过时提示而批量重签。
 ## 贡献流程
 
 1. 修改 `frontend-v2/src/i18n/messages/<locale>.ts`，保留参数名、协议标签和持久化身份。
