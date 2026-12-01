@@ -112,7 +112,11 @@ class GamePackageService:
                 archive.writestr("state.json", json.dumps(state_data, ensure_ascii=False, indent=2))
                 for name, content in run_finale.package_files(state_data).items():
                     archive.writestr(name, content)
-                chatlog = save_path.with_name("chatlog.jsonl")
+                run_id = str(state_data.get("run_id") or "")
+                from src.engine import persistence
+                chatlog = persistence.resolve_chatlog_path(
+                    save_path, run_id, recovered_from_backup=(state_path != save_path)
+                )
                 if chatlog.exists():
                     archive.writestr("chatlog.jsonl", chatlog.read_bytes())
             except ModuleStateError as exc:
