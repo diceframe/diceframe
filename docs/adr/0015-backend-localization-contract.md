@@ -210,6 +210,7 @@
 ## Validation
 
 1. **行为等价**：固定 RNG 序列 + 固定剧本回合，在 zh-CN / en / ja / de / ru 五种 `game_locale` 下运行，比对归一化后的存档（资源、经济、战斗状态、`code_of` 结果）必须逐字段相同；只有 display 文本允许不同。
+   已落地：`tests/test_locale_equivalence.py` 跑真实结算路径（`build_check_request` → `roll_check_request` → `resolve_check_request` → `GameInstance.to_dict`），按 ADR 的 display-only 键表剥掉渲染文本后逐字段比较，并反向断言五种语言的 `label` 确实不同（否则该比较可能什么都没比）。每次运行的 `run_<hex>` 标识不属于机制，比较前替换。
 2. **重算等价**：读档后 `check_verdict.code_of()` 对内置 d100 / d20 检定返回与原始结算相同的 code；含未知 verdict 的自定义 runtime 检定返回空、可选分支不启用、读档不失败。
 3. **混排**：同一 `check` 在五种 `game_locale` 下生成的 GM 约束文本，其 `Result` / `检定` / `判定` / `Ergebnis` 句式与 verdict 文本语言一致；断言模板不再把存盘 `verdict` 原样嵌入其它语言的句子。
 4. **错误契约**：同一错误在五种 `Accept-Language` 下返回同一 `error_code`，`error` 文本按语言变化；已迁移 service 不得丢失 code。
