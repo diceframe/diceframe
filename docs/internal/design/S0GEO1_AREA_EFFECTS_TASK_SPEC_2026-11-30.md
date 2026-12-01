@@ -604,3 +604,90 @@ B 的实质是"承认区域是一类载荷，但不在这一片里改写结算�
 的"N 个键"已删掉（数字必然陈化，守卫比的是集合）。
 
 验证：`tests/rulesets/test_dnd2024_effect_items.py` 46 passed；ruff 干净；mypy 153 文件干净。
+
+### 8.13 C1：结算的效果项改用 v2 词汇（2026-12-01，`88d0a543`）
+
+`settlements[].effect` 原本是自成一套的词：`{save, condition, damage, damage_type,
+half_on_success, push_ft, save_repeat}` 挤在一个扁平 dict 里，只有 `area_settlement`
+读它，只有 `catalog.AREA_EFFECT_KEYS` 校验它。这是"一个效应落在谁身上"的第二种拼法，
+而代价在每一个后续特性上兑现：升环骰、强化、超魔、`condition.applied` 的渲染都挂在
+效果项上，区域要为每一项再写一条分支。
+
+落地成四项：
+
+| 改动 | 位置 |
+|---|---|
+| 结算声明 `effect_items`（列表），每项交给 `validate_effect_item` | `catalog._validate_area_effect` |
+| 只允许能真渲染的三个载荷：`damage` / `condition` / `push`，其余装载期拒绝 | 同上（`AREA_SETTLEMENT_PAYLOADS`） |
+| 删掉 `AREA_EFFECT_KEYS` 与扁平 dict 的读法；`rule_effects` 要求列表 | `catalog.py` / `area_settlement.py` |
+| 四条区域法术改写成 `effect_items` | `srd_combat_core.json` |
+
+两个形状上的决定：
+
+1. **豁免留在结算层，不下放到 item 的 `gate`**。一次结算只有一次掷骰，它回答的是
+   "这几件事一起过没过"，不是"这件事过没过"——`thunderwave` 的 8d8 与 10 尺推动共用它。
+2. **扁平 dict 用自己的报错拒绝，且排在校验 `save` 之前**。旧形状里只有 `condition` /
+   `damage` / `push_ft` 被真读过，其余字段是"声明了但没人读"；按一半字段静默结算是
+   v2 校验存在的理由要挡的那件事。报错先说形状，否则读的人会去改一个其实没问题的豁免属性。
+
+键名用 `effect_items` 而不是继续叫 `effect`：`bundle` 把该子树交给专属校验器
+（`manifest.delegated_subtrees`），因为 v2 的 `condition.code` 里有 `code` 这个在
+`_FORBIDDEN_EXECUTION_KEYS` 上的字面键。换个名字塞不进去不是绕过黑名单，是绕过它存在的
+理由。
+
+### 8.14 C2：结算伤害走同一条节点与增强链（2026-12-01）
+
+`_damage_events` 原来的本地 `NdM` 求值器（`re.compile(r"(\d+)d(\d+)")` + `randint`）
+删除，改为与施法路径同一套：
+
+| 步骤 | 调用 |
+|---|---|
+| 造树（骰面 + 升环 + 戏法随级） | `spell_damage.damage_node_for` |
+| Overchannel 取满 | `engine._maybe_overchannel(intent, node)` |
+| 掷骰 + Empowered 重掷最低骰 | `engine._damage_roll(node, plan, rng)` |
+| 豁免半伤 / Evasion / 抗性（一次） | `engine._evasion_applies` + `engine._resist_damage` |
+
+**为此必须让区域自己记住三个数**：`slot_level`（`zone.created` 里本来就有，但
+`_reduce_zone_created` 没落盘——事件里有、区域里没有，正是"下一回合结算时不知道自己
+几环放的"那类 bug）、`spell_level`、`upcast_damage`。三个都是**这次施放**的事实，
+随快照走；不在结算时回读目录，否则改一次目录会让旧区域换成新数字。`fireball` 顺带补上
+`upcast_damage: "1d6"`（SRD：3 环以上每环 +1d6），否则"升环骰接通"这条无数据可证。
+
+**途中改掉的三个问题**：
+
+1. **每人各掷一次伤害是错的**。原实现按目标循环掷骰，于是同一次爆炸里两个人挨的骰子
+   不同，而规则是"区域掷一次伤害，豁免决定全吃还是半吃"。现在一个结算声明掷一次，
+   按人只做豁免/减半/抗性（`_roll_damage` + `_damage_events` 拆开）。这同时修掉
+   "一个 Empowered 点数换多次重掷"。
+2. **Overchannel 在区域上原本整段被拒**（`validation_spells` 的
+   `mode not in {spell_attack, saving_throw, automatic_damage}` → "this spell does not
+   deal damage"）。区域的伤害在 settlement 里，所以既要求 `settlement_damage(effect)`
+   非空，也要求 `area_settles_at_cast(effect)`：之后才触发的区域掷的不是"这一次施放"
+   的那一掷，取满无从谈起。
+3. **Empowered 从"区域一律拒绝"里放出来，仅限瞬时区域**。结算拿不到计划时接受它就是
+   "扣了点、什么也没改"；瞬时区域跑在施放里面，`cast_area_events` 把 intent 与
+   plan 一并交给结算，所以它真会发生。Heightened / Careful 仍拒，理由与点数无关：
+   意图命名的是区域的锚点，不是圈里每一个生物。**注意**：装运数据里区域法术把豁免写在
+   settlement 上，`metamagic.plan` 更早就以"不强制豁免"拒了这两个选项，所以区域那一段
+   守的是"区域同时声明了顶层 `save`"这种合法写法；用例因此只断言"拒绝发生在扣点之前"。
+
+**声明过的限制**：之后才触发的结算拿不到 intent/plan（`SettlementCast` 为 `None`），
+所以那些触发掷的是plain骰子。装运数据里没有"持久 + 伤害"的区域，等有第一条时再决定是
+把超魔决定快照进区域、还是干脆拒绝（前者会让"付过的点"跟区域一起活过施放）。
+
+**RNG 顺序变了**：伤害先掷（一次），再逐人掷豁免，所以 `_fireball` 夹具的骰序从
+`[save] + [d6]*8` 改成 `[d6]*8 + [save]`。这不是"随手对齐"——顺序变了就要在夹具里写明，
+否则下一个人会以为事件流里少了一次掷骰。
+
+新增用例（`tests/rulesets/test_dnd2024_geo_settlement.py`）：
+
+- `test_an_upcast_fireball_rolls_the_extra_die`：4 环 = 9d6 / 54，盯"事件里有、区域里没有"；
+- `test_one_damage_roll_is_shared_by_everyone_in_the_area`：圈里两人读到同一组骰子，
+  失败 48、成功 24；
+- `tests/rulesets/test_dnd2024_metamagic.py` 两条改写：
+  `test_an_area_spell_honours_the_options_it_settles_with`（Empowered 只重掷一次、
+  重掷的是最低那颗）、`test_an_area_spell_refuses_the_options_that_need_a_named_target`
+  （拒绝发生在扣点之前）。
+
+验证：`test_dnd2024_geo_settlement.py` 20 passed、`test_dnd2024_effect_items.py` 44 passed、
+`test_dnd2024_metamagic.py` 30 passed；ruff 干净；mypy 153 文件干净。

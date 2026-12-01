@@ -18,12 +18,13 @@ Three things this module refuses to do:
 
 from __future__ import annotations
 
-import re
+from dataclasses import dataclass
 from typing import Any
 
 from . import spatial
 from .effect_items import duration_of
 from .obscurement import GRID_PROJECTION, THEATER_PROJECTION, zone_contains, zone_members
+from .spell_damage import damage_node_for
 
 #: Triggers that have a call site today.  ``enter`` and the caster-turn
 #: triggers are declared in the spec but rejected at load time until they have
@@ -33,6 +34,63 @@ SETTLEMENT_TRIGGERS = frozenset({
 })
 RESERVED_TRIGGERS = frozenset({"caster_turn_start"})
 SUBJECTS = frozenset({"all", "others", "designated", "chosen"})
+
+
+@dataclass(frozen=True)
+class SettlementCast:
+    """The cast-side facts a settlement cannot recover from the zone.
+
+    A zone keeps what the battlefield needs -- geometry, DC, settlements, slot
+    level -- but not the *intent*: "this cast paid for Empowered Spell" is a
+    decision of one casting, and a zone is a fact that outlives it.  The
+    on-create settlement still runs inside that casting, so it is handed the
+    intent and the metamagic plan instead of re-deriving a decision nobody
+    stored.  A settlement triggered later gets ``None`` and rolls plain dice;
+    that is a declared limit, not an oversight (see the spec's §8.13).
+    """
+
+    intent: dict[str, Any]
+    plan: Any
+
+
+@dataclass(frozen=True)
+class DamageBasis:
+    """What a settlement needs to roll damage exactly as the cast did.
+
+    The numbers below are snapshotted on the zone at cast time, because that is
+    when they were true: the slot spent, the spell's own level (how many levels
+    of upcast were bought), and the per-level dice.  Re-reading the catalog here
+    would make an old zone change its numbers when the ruleset is edited.
+    """
+
+    spell_level: int
+    slot_level: int
+    upcast_damage: Any
+    caster: dict[str, Any]
+    caster_id: str
+    intent: dict[str, Any]
+    plan: Any
+
+
+def _damage_basis(
+    engine: Any, instance: Any, combat: dict[str, Any], zone: dict[str, Any],
+    cast: SettlementCast | None,
+) -> DamageBasis:
+    spell_level = int(zone.get("spell_level") or 0)
+    slot_level = int(zone.get("slot_level") or 0)
+    caster_id = str(zone.get("caster_id") or "")
+    caster = engine._actor_view(instance, combat, caster_id) if caster_id else {}
+    return DamageBasis(
+        spell_level=spell_level,
+        slot_level=slot_level,
+        # 没有基础环阶就算不出"买了几级升环"；按 0 减会把升环骰多加一遍，
+        # 所以宁可当没升环。老快照缺这个键时也走这条。
+        upcast_damage=zone.get("upcast_damage") if spell_level > 0 else None,
+        caster=caster,
+        caster_id=caster_id,
+        intent=cast.intent if cast is not None else {},
+        plan=cast.plan if cast is not None else None,
+    )
 
 
 def zone_settlement_events(
@@ -62,15 +120,21 @@ def zone_settlement_events(
         for rule in rules:
             if not isinstance(rule, dict) or str(rule.get("at")) != trigger:
                 continue
-            for actor_id in _subjects(engine, combat, zone, rule, holder_id, trigger):
-                if _already_settled(zone, actor_id, round_index):
-                    # "A creature makes this save only once per turn": the same
-                    # zone cannot hit the same creature twice at one boundary,
-                    # even when two rules list the same trigger.
-                    continue
-                events.extend(
-                    _settle_one(engine, instance, combat, zone, rule, actor_id, rng),
+            settled = [
+                actor_id for actor_id in _subjects(
+                    engine, combat, zone, rule, holder_id, trigger,
                 )
+                # "A creature makes this save only once per turn": the same
+                # zone cannot hit the same creature twice at one boundary,
+                # even when two rules list the same trigger.
+                if not _already_settled(zone, actor_id, round_index)
+            ]
+            if not settled:
+                continue
+            events.extend(
+                _settle_rule(engine, instance, combat, zone, rule, settled, rng),
+            )
+            for actor_id in settled:
                 events.append({
                     "type": "dnd2024.zone.settled", "zone_id": zone_id,
                     "actor_id": actor_id, "round": round_index,
@@ -131,11 +195,32 @@ def rule_effects(rule: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
     return save, [item for item in items if isinstance(item, dict)]
 
 
-def _settle_one(
+@dataclass(frozen=True)
+class RolledDamage:
+    """One damage roll, before any creature's save has been applied to it."""
+
+    damage_type: str
+    half_on_success: bool
+    amount: int
+    rolls: list[int]
+    overchannel: bool = False
+
+
+def _settle_rule(
     engine: Any, instance: Any, combat: dict[str, Any], zone: dict[str, Any],
-    rule: dict[str, Any], actor_id: str, rng: Any,
+    rule: dict[str, Any], subjects: list[str], rng: Any,
+    cast: SettlementCast | None = None,
 ) -> list[dict[str, Any]]:
-    save, effects = rule_effects(rule)
+    """One settlement rule, against everyone it lands on at this moment.
+
+    The damage is rolled **once** for the whole rule and then applied to each
+    creature with its own save: an area spell rolls its dice once, and standing
+    in a fireball next to someone does not mean rolling your own 8d6.  Rolling
+    inside the per-creature loop would also let Empowered Spell reroll once per
+    target off a single paid point.
+    """
+
+    save, items = rule_effects(rule)
     if not save:
         raise ValueError("a settlement needs a save before it can be settled")
     dc = int(zone.get("save_dc") or 0)
@@ -143,40 +228,47 @@ def _settle_one(
         # A zone with no DC cannot answer "did they resist?"; refusing here is
         # better than silently saving with DC 0.
         raise ValueError(f"zone has no save DC: {zone.get('spell_ref') or '?'}")
-    target = engine._actor_view(instance, combat, actor_id)
+    if not subjects:
+        # 没人挨着就不掷骰：掷了会白推 rng 的数列，后面每一次掷骰都错位。
+        return []
+    basis = _damage_basis(engine, instance, combat, zone, cast)
+    events, rolled = _roll_damage(engine, items, basis, rng)
     caster = str(zone.get("caster_id") or "")
-    check = engine._saving_throw_check(
-        instance, combat, target, actor_id, save, dc, caster, [], rng,
-        against_spell=True,
-    )
-    events: list[dict[str, Any]] = [check]
-    succeeded = bool(check.get("success"))
-    for item in effects:
-        # 豁免只否定"条件"与"推动"。伤害不能跟着一起跳过：`half_on_success`
-        # 的法术在成功豁免时是半伤，跳过就等于零伤——`_damage_events` 里那条
-        # 减半分支曾经是永远走不到的死代码。
-        events.extend(_damage_events(
-            engine, instance, item, target, actor_id, save, check, rng,
-        ))
-        if succeeded:
-            continue
-        condition = item.get("condition")
-        code = str((condition or {}).get("code") or "") if isinstance(condition, dict) else ""
-        if code:
-            applied: dict[str, Any] = {
-                "type": "condition.applied", "target_id": actor_id,
-                "condition": code,
-                "duration": duration_of(item, "target_turn_end"),
-                "source_actor_id": caster,
-            }
-            upkeep = item.get("upkeep")
-            repeat = (upkeep or {}).get("repeat_save") if isinstance(upkeep, dict) else None
-            if repeat is not None:
-                # 与施法路径同一个快照形状（`saving_throws` 读 ability/dc）：
-                # 丢掉它，走结算落下的条件就永远不会自己结束。
-                applied["save_repeat"] = {"ability": str(repeat), "dc": dc}
-            events.append(applied)
-        events.extend(_push_events(item, combat, actor_id, caster))
+    for actor_id in subjects:
+        target = engine._actor_view(instance, combat, actor_id)
+        check = engine._saving_throw_check(
+            instance, combat, target, actor_id, save, dc, caster, [], rng,
+            against_spell=True,
+        )
+        events.append(check)
+        succeeded = bool(check.get("success"))
+        for index, item in enumerate(items):
+            applied = rolled.get(index)
+            if applied is not None:
+                # 豁免只否定"条件"与"推动"。伤害不能跟着一起跳过：
+                # `half_on_success` 的法术在成功豁免时是半伤，跳过就等于零伤。
+                events.extend(_damage_events(
+                    engine, instance, applied, target, actor_id, save, succeeded,
+                ))
+            if succeeded:
+                continue
+            condition = item.get("condition")
+            code = str((condition or {}).get("code") or "") if isinstance(condition, dict) else ""
+            if code:
+                applied_condition: dict[str, Any] = {
+                    "type": "condition.applied", "target_id": actor_id,
+                    "condition": code,
+                    "duration": duration_of(item, "target_turn_end"),
+                    "source_actor_id": caster,
+                }
+                upkeep = item.get("upkeep")
+                repeat = (upkeep or {}).get("repeat_save") if isinstance(upkeep, dict) else None
+                if repeat is not None:
+                    # 与施法路径同一个快照形状（`saving_throws` 读 ability/dc）：
+                    # 丢掉它，走结算落下的条件就永远不会自己结束。
+                    applied_condition["save_repeat"] = {"ability": str(repeat), "dc": dc}
+                events.append(applied_condition)
+            events.extend(_push_events(item, combat, actor_id, caster))
     return events
 
 
@@ -224,6 +316,7 @@ def entered_zone_events(
 def settle_area_on_create(
     engine: Any, instance: Any, combat: dict[str, Any], area: dict[str, Any], *,
     rng: Any, settlements: Any, chosen: Any = None,
+    cast: SettlementCast | None = None,
 ) -> list[dict[str, Any]]:
     """An instantaneous area: one settlement, at cast, and no instance.
 
@@ -231,6 +324,10 @@ def settle_area_on_create(
     origin_point / save_dc / caster_id), so membership goes through the same
     projection-aware path as a persistent zone.  Nothing is stored: there is no
     round to remember, because the area is gone by the next one.
+
+    ``cast`` carries the intent and metamagic plan of *this* casting.  They are
+    not stored on the area, so this is the only settlement that can honour a
+    point spent on Empowered Spell or Overchannel.
     """
 
     rules = [rule for rule in settlements or [] if isinstance(rule, dict)]
@@ -240,10 +337,12 @@ def settle_area_on_create(
     for rule in rules:
         if str(rule.get("at")) != "on_create":
             continue
-        for actor_id in _subjects(
+        subjects = _subjects(
             engine, combat, area, rule, "", "on_create", chosen,
-        ):
-            events.extend(_settle_one(engine, instance, combat, area, rule, actor_id, rng))
+        )
+        events.extend(
+            _settle_rule(engine, instance, combat, area, rule, subjects, rng, cast),
+        )
     return events
 
 
@@ -304,6 +403,13 @@ def cast_area_events(
     area["save_dc"] = int(engine._spell_save_dc(
         engine._actor_view(instance, combat, actor_id), spell or {},
     ) or 0)
+    # 结算要自己回答"几环放的、这法术每升一环多几颗骰"。三者都是**这次施放**
+    # 的事实，和几何一样跟着区域走：瞬时区域会被丢掉，持续区域会入库，
+    # 两条路都得带上，否则同一个法术走区域就退回不升环的骰子。
+    area["spell_ref"] = str(zone_kwargs.get("spell_ref") or "")
+    area["slot_level"] = int(zone_kwargs.get("slot_level") or 0)
+    area["spell_level"] = int((spell or {}).get("level") or 0)
+    area["upcast_damage"] = effect.get("upcast_damage")
     settlements = effect.get("settlements") or []
     if any(str(rule.get("at")) == "on_create"
            for rule in settlements if isinstance(rule, dict)):
@@ -312,6 +418,10 @@ def cast_area_events(
         return settle_area_on_create(
             engine, instance, combat, area, rng=rng, settlements=settlements,
             chosen=picked,
+            cast=SettlementCast(
+                intent=payload if isinstance(payload, dict) else {},
+                plan=zone_kwargs.get("plan"),
+            ),
         )
     return [engine._obscuring_zone_event(
         instance, combat, payload, effect, actor_id, spell=spell,
@@ -333,56 +443,81 @@ def apply_area_fields(payload: dict[str, Any], area: dict[str, Any]) -> None:
             payload[key] = area[key]
 
 
-_DICE = re.compile(r"(\d+)d(\d+)")
+def _roll_damage(
+    engine: Any, items: list[dict[str, Any]], basis: DamageBasis, rng: Any,
+) -> tuple[list[dict[str, Any]], dict[int, RolledDamage]]:
+    """The damage rolls for one settlement, taken once.
+
+    Same builder (``damage_node_for``: dice, upcast, cantrip scaling), same
+    roller (``_damage_roll``: Empowered Spell rerolls the lowest dice of *this*
+    node), same dice the cast path would have rolled for the same slot.  A
+    settlement that rolled its own dice would be a second damage path, and the
+    same spell would deal different numbers depending on whether it landed
+    through a cast or through a zone.
+    """
+
+    events: list[dict[str, Any]] = []
+    rolled: dict[int, RolledDamage] = {}
+    for index, item in enumerate(items):
+        payload = item.get("damage")
+        if not isinstance(payload, dict) or not payload.get("dice"):
+            continue
+        node = damage_node_for(
+            item, upcast_damage=basis.upcast_damage,
+            # `damage_node_for` reads exactly one field of the spell: its level.
+            spell={"level": basis.spell_level}, slot_level=basis.slot_level,
+            actor=basis.caster,
+        )
+        # Overchannel 把骰面取满，Empowered 重掷最低的几颗：两者都是"这一次
+        # 施放付过点数的决定"，所以只在还能看见那份 intent 的瞬时区域上生效。
+        overchannel = bool(basis.intent.get("overchannel"))
+        node = engine._maybe_overchannel(basis.intent, node)
+        damage, rolls, empowered = engine._damage_roll(node, basis.plan, rng)
+        if empowered:
+            events.append({
+                "type": "dnd2024.metamagic.rerolled",
+                "actor_id": basis.caster_id, **empowered,
+            })
+        rolled[index] = RolledDamage(
+            damage_type=str(payload.get("type") or "force"),
+            half_on_success=bool(payload.get("half_on_success")),
+            amount=damage, rolls=rolls, overchannel=overchannel,
+        )
+    return events, rolled
 
 
 def _damage_events(
-    engine: Any, instance: Any, item: dict[str, Any], target: dict[str, Any],
-    actor_id: str, save_ability: str, check: dict[str, Any], rng: Any,
+    engine: Any, instance: Any, applied: RolledDamage, target: dict[str, Any],
+    actor_id: str, save_ability: str, succeeded: bool,
 ) -> list[dict[str, Any]]:
-    """Damage for one settlement, adjudicated exactly as the cast path does it.
+    """One creature's share of a settled damage roll.
 
-    Only a plain ``NdM`` formula is accepted.  Anything with modifiers belongs to
-    the cast path, which owns `spell_formula_node`; accepting it here would be a
-    second dice evaluator that drifts from the first.
-
-    The *order* is the cast path's order and matters: roll, then the save's half
-    (Evasion rewrites those two branches, it does not halve on its own), then
-    resistance once.  Skipping any of them would make a settlement a second
-    damage path whose numbers disagree with the same spell cast normally.
+    The order is the cast path's order and matters: the roll is already fixed
+    (everyone in the area takes the same dice), then the save's half with
+    Evasion rewriting those two branches, then resistance once.
     """
 
-    payload = item.get("damage")
-    if not isinstance(payload, dict):
-        return []
-    formula = str(payload.get("dice") or "")
-    if not formula:
-        return []
-    match = _DICE.fullmatch(formula)
-    if match is None:
-        raise ValueError(f"settlement damage must be plain NdM, got {formula!r}")
-    count, sides = int(match.group(1)), int(match.group(2))
-    rolls = [int(rng.randint(1, sides)) for _ in range(count)]
-    amount = sum(rolls)
-    damage_type = str(payload.get("type") or "force")
-    if check.get("success"):
-        if not payload.get("half_on_success"):
-            amount = 0
+    damage = applied.amount
+    if succeeded:
+        if not applied.half_on_success:
+            damage = 0
         elif engine._evasion_applies(target, save_ability):
             # Evasion 改写的是"允许敏捷豁免半伤"的分支：成功 0、失败半伤，
             # 之后抗性仍只应用一次。
-            amount = 0
+            damage = 0
         else:
-            amount = amount // 2
-    amount, resistance = engine._resist_damage(target, amount, damage_type)
-    if amount <= 0:
+            damage = damage // 2
+    damage, resistance = engine._resist_damage(target, damage, applied.damage_type)
+    if damage <= 0:
         return []
     event: dict[str, Any] = {
         "type": "resource.changed", "resource": "hp", "target_id": actor_id,
-        "delta": -amount, "amount": amount,
-        "damage_type": damage_type,
-        "critical": False, "rolls": rolls,
+        "delta": -damage, "amount": damage,
+        "damage_type": applied.damage_type,
+        "critical": False, "rolls": applied.rolls,
     }
+    if applied.overchannel:
+        event["overchannel"] = True
     if resistance:
         event["resisted"] = True
         event["resistance"] = resistance

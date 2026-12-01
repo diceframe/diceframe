@@ -588,6 +588,12 @@ class CombatSpellResolutionMixin:
         }
         if area is not None:
             apply_area_fields(payload, area)
+        if effect["mode"] == "area":
+            # 落在区域上的结算要知道"几环放的、每升一环多几颗骰"。`slot_level`
+            # 已在上面；法术自己的环阶与升环骰只在区域模式下有意义，所以不写进
+            # 遮蔽区的事件里（那里的读者没有结算）。
+            payload["spell_level"] = int((spell or {}).get("level") or 0)
+            payload["upcast_damage"] = effect.get("upcast_damage")
         if spatial.is_grid(combat):
             # 二维棋盘上的原点取锚点所在的格；任意点放置要 targeting，留给后续片
             # （任务书 §6）。拿不到格就不写字段：区域在 grid 下会明确报错，

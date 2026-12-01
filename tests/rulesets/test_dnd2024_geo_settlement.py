@@ -21,6 +21,7 @@ from copy import deepcopy
 import pytest
 
 from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.combat.area_settlement import cast_area_events
 from src.rulesets.dnd2024.combat.reaction_spells import effective_armor_class  # noqa: F401
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
@@ -449,7 +450,8 @@ def _fireball(*, save_roll: int, d6: int = 6, resist_fire: bool = False):
 
     `fireball` is the only shipped settlement that is both instantaneous and
     damaging, so it is the one spell that exercises `on_create` + damage.  The
-    dice order is the cast path's: the save first, then 8d6.
+    dice order is the settlement's: the damage is rolled **once**, then the
+    save.
     """
 
     engine, instance = _combat(focus=FIREBALL)
@@ -457,7 +459,7 @@ def _fireball(*, save_roll: int, d6: int = 6, resist_fire: bool = False):
         enemies = ruleset_runtime.state(instance)["combat"]["enemies"]
         enemies["goblin-1"]["resist_damage_types"] = ["fire"]
     events = _cast(
-        engine, instance, rolls=[save_roll] + [d6] * 8,
+        engine, instance, rolls=[d6] * 8 + [save_roll],
         spell_ref=FIREBALL, slot_level=3, targets=[ENEMY],
     )
     return events, instance
@@ -510,3 +512,67 @@ def test_resistance_halves_settlement_damage() -> None:
     assert [event["amount"] for event in damage] == [24]
     assert damage[0]["resisted"] is True
     assert damage[0]["resistance"] == "statblock:resist"
+
+
+def test_an_upcast_fireball_rolls_the_extra_die() -> None:
+    """4 环火球是 9d6：升环骰来自施法路径那棵树，不是结算自己数出来的。
+
+    这条盯的是"事件里有、区域里没有"：`slot_level` / `spell_level` /
+    `upcast_damage` 三者任何一个没跟到结算，同一个法术就会在区域里退回
+    不升环的骰子——伤害不会报错，只会少一颗。
+
+    卡在 7 级法师上会先被法术书规则挡住（夹具只为 5 级准备），所以这里直接
+    走施放这一步：`cast_area_events` 拿到的三个数与真实施放是同一份，区域
+    记账的差别正是要证的东西。
+    """
+
+    engine, instance = _combat(focus=FIREBALL)
+    combat = ruleset_runtime.state(instance)["combat"]
+    settlements = [{
+        "at": "on_create", "subject": "all", "save": "dex",
+        "effect_items": [{
+            "damage": {"dice": "8d6", "type": "fire", "half_on_success": True},
+        }],
+    }]
+    effect = {
+        "mode": "area", "shape": "sphere", "size_ft": 20, "range": 150,
+        "upcast_damage": "1d6", "settlements": settlements,
+    }
+    events = cast_area_events(
+        engine, instance, combat, {"target_ids": [ENEMY]}, effect, PLAYER,
+        {"level": 3}, SequenceRng([6] * 9 + [1]),
+        target_ids=[ENEMY], spell_ref=FIREBALL, slot_level=4, plan=None,
+    )
+
+    damage = _of(events, "resource.changed", resource="hp")
+    assert damage[0]["rolls"] == [6] * 9, "8d6 + 1d6(升 1 环)"
+    assert damage[0]["amount"] == 54
+
+
+def test_one_damage_roll_is_shared_by_everyone_in_the_area() -> None:
+    """区域只掷一次伤害：同一次爆炸里两个人挨的是同一组骰子。
+
+    每个人各掷一次 8d6 会让"站在一起"变成"运气不同"，而豁免只该决定
+    "全吃还是半吃"。顺带守住 Empowered 只重掷一次——按人掷就会一个点数
+    换好几次重掷。
+    """
+
+    engine, instance = _combat(focus=FIREBALL)
+    # 把玩家放进圈里：球心在哥布林的 40，半径 20，45 也在里面。
+    ruleset_runtime.state(instance)["combat"]["positions"][PLAYER] = 45
+    events = _cast(
+        engine, instance,
+        # 8 颗伤害骰（全是 6），然后两个人各自的豁免：哥布林 1（失败）、
+        # 玩家 20（成功）。
+        rolls=[6] * 8 + [1, 20],
+        spell_ref=FIREBALL, slot_level=3, targets=[ENEMY],
+    )
+
+    damage = _of(events, "resource.changed", resource="hp")
+    assert [event["target_id"] for event in damage] == [ENEMY, PLAYER], \
+        "按 id 排序结算：敌人先，玩家后"
+    assert {tuple(event["rolls"]) for event in damage} == {(6,) * 8}, \
+        "两个人读到的是同一组骰子"
+    saves = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["success"] for event in saves] == [False, True]
+    assert [event["amount"] for event in damage] == [48, 24], "失败全吃、成功半吃"

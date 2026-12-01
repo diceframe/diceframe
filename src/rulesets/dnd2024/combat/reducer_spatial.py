@@ -156,6 +156,11 @@ def _reduce_zone_created(
         # 结算声明与它的 DC：区域自己就能回答"豁免几"，不必回头找施法者。
         "settlements": deepcopy(event.get("settlements") or []),
         "save_dc": int(event.get("save_dc", 0) or 0),
+        # 结算的骰：几环放的、法术自己的环阶、每升一环多几颗骰。这三个数在
+        # 施放时是真的，之后翻目录会把旧区域算成新规则，所以随区域快照。
+        "slot_level": int(event.get("slot_level", 0) or 0),
+        "spell_level": int(event.get("spell_level", 0) or 0),
+        "upcast_damage": event.get("upcast_damage"),
     }
     # 二维棋盘上的原点只在 grid 里出现；缺省不写键，避免给 theater 的
     # 区域添一个永远为 null 的字段（判断“有没有”只有一种答案）。

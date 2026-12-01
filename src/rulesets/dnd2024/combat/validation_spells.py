@@ -13,6 +13,7 @@ from ..spells.metamagic import MetamagicError
 from ..character.primitives import ability_modifier
 from .primitives import slot_available, CombatIntentError
 from .check_modes import owned_mark, vision_codes
+from .effect_items import area_settles_at_cast, settlement_damage
 from .triggered_spells import free_cast_resource, hit_spell_decision
 from . import spatial
 
@@ -65,14 +66,21 @@ class CombatValidationSpellsMixin:
         except MetamagicError as exc:
             raise CombatIntentError(str(exc)) from None
         if effect.get("mode") == "area":
-            # 区域结算自己掷豁免、自己掷骰，拿不到这次施放的超魔计划：Empowered
-            # 的重掷、Heightened 的劣势、Careful 的自动成功都不会发生。照旧接受
-            # 就是"扣了点、事件写 applied、实际什么也没改"，与上面 triggered_damage
-            # 那条同一个理由，所以直接拒绝。Transmuted 不受影响——它改写的是
-            # effect 的 damage_type，结算读的是同一个字段。
+            # 瞬时区域在施放里就地结算：`cast_area_events` 把这次施放的 intent
+            # 与超魔计划一起交给结算，所以 Empowered / Overchannel 真的会发生
+            # （结算用同一棵伤害树、同一个掷骰函数，而且只掷一次）。
+            # 之后才触发的区域不行：区域里存的是战场事实，不是"这次施放付了
+            # 哪些点"，重掷与取满都无从谈起——那种接受才是"扣了点、什么也没改"。
+            #
+            # Heightened / Careful 拒绝，理由与点数无关：施放意图命名的是区域的
+            # 锚点，不是圈里每一个生物。目录里的区域法术把豁免写在 settlement
+            # 上，`metamagic.plan` 更早就以"不强制豁免"拒了它们；这里守的是另一
+            # 种合法写法——区域同时声明了顶层 `save`。
+            settles_at_cast = area_settles_at_cast(effect)
             unsupported = [
                 option for option in (
-                    "empowered_spell", "heightened_spell", "careful_spell",
+                    ("heightened_spell", "careful_spell") if settles_at_cast
+                    else ("empowered_spell", "heightened_spell", "careful_spell")
                 ) if plan.has(option)
             ]
             if unsupported:
@@ -379,9 +387,16 @@ class CombatValidationSpellsMixin:
             # 列表归属来自官方目录的 `class_refs`；学派不是门槛。
             if OVERCHANNEL_SPELL_CLASS not in spell["class_refs"]:
                 raise CombatIntentError("overchannel only applies to Wizard spells")
-            if effect["mode"] not in {"spell_attack", "saving_throw", "automatic_damage"} \
-                    or not effect.get("damage"):
+            if effect["mode"] not in {
+                "spell_attack", "saving_throw", "automatic_damage", "area",
+            } or not (effect.get("damage") or settlement_damage(effect)):
                 raise CombatIntentError("this spell does not deal damage")
+            if effect["mode"] == "area" and not area_settles_at_cast(effect):
+                # 区域只在施放当下掷一次伤害；之后每一次触发掷的是同一个法术
+                # 实例的新一次伤害，而"取满"是那一次施放买的东西。
+                raise CombatIntentError(
+                    "overchannel cannot maximize a zone that settles after the cast"
+                )
             max_slot = int(self.features.feature_value(
                 character, OVERCHANNEL_FEATURE_ID, "maximum_slot_level", 0,
                 owner=OVERCHANNEL_OWNER,

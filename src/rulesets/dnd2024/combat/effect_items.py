@@ -502,6 +502,41 @@ def duration_of(item: dict[str, Any], default: str = "combat") -> str:
     return default
 
 
+def area_settles_at_cast(effect: dict[str, Any]) -> bool:
+    """Whether every settlement this area declares fires inside the cast itself.
+
+    Only ``on_create`` settles while the casting is still running -- and only
+    there does the intent exist, which is what Overchannel and the metamagic
+    plan are read from.  A zone that settles later is a battlefield fact: "this
+    casting paid a point for Empowered Spell" is a decision of one casting and
+    nobody stored it, so anything depending on it has to be refused up front
+    rather than accepted and quietly ignored.
+    """
+
+    triggers = [
+        str(rule.get("at")) for rule in effect.get("settlements") or ()
+        if isinstance(rule, dict)
+    ]
+    return bool(triggers) and all(trigger == "on_create" for trigger in triggers)
+
+
+def settlement_damage(effect: dict[str, Any]) -> dict[str, Any] | None:
+    """The damage payload an area's settlements declare, if any deals damage.
+
+    An area spell has no top-level ``damage``: the dice live in the settlement
+    that lands them.  Read it from there rather than from a field the mode
+    never fills.
+    """
+
+    for rule in effect.get("settlements") or ():
+        if not isinstance(rule, dict):
+            continue
+        for item in rule.get("effect_items") or ():
+            if isinstance(item, dict) and isinstance(item.get("damage"), dict):
+                return dict(item["damage"])
+    return None
+
+
 def gate_of(item: dict[str, Any]) -> dict[str, Any]:
     gate = item.get("gate")
     return gate if isinstance(gate, dict) else {}

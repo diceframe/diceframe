@@ -266,33 +266,62 @@ def test_careful_spell_makes_a_chosen_ally_succeed_automatically() -> None:
     assert save["rolls"] == []          # 自动成功不掷骰
 
 
-def test_an_area_spell_refuses_the_options_settlement_cannot_honour() -> None:
-    """区域结算拿不到这次施放的超魔计划，所以那三个选项必须拒绝而不是扣点。
+def test_an_area_spell_honours_the_options_it_settles_with() -> None:
+    """`fireball` 在施放里就地结算，所以 Empowered 真的会重掷。
 
-    接受它们的事件流是"扣了 sorcery points、写了 metamagic.applied、实际
-    没有任何重掷或劣势"——比拒绝更糟，因为它会让玩家以为点了却没生效。
+    这条曾经断言"区域一律拒绝超魔"，理由是结算拿不到这次施放的超魔计划。
+    现在计划真的送进了结算：拒绝一条能生效的选项，与接受一条不能生效的选项
+    一样糟——前者让玩家白买了法术，后者让他以为买了。
     """
 
     engine, instance = _sorcerer(
         level=10, known=("empowered_spell",), extra_spells=("spell:fireball",),
     )
-    for option in ("empowered_spell", "heightened_spell", "careful_spell"):
-        payload: dict = {"option_id": option}
-        if option == "empowered_spell":
-            payload["count"] = 1
-        else:
-            payload["target"] = "enemy:goblin-1"
+    result = _cast(engine, instance, {
+        "intent_id": "area-mm-empowered", "type": "cast_spell",
+        "spell_ref": "spell:fireball", "slot_level": 3,
+        "target_ids": ["enemy:goblin-1"],
+        "metamagic": [{"option_id": "empowered_spell", "count": 1}],
+        # 伤害骰先掷（区域只掷一次），重掷紧接着用同一个骰面，之后才是豁免。
+    }, rolls=[1] * 8 + [6] * 8 + [1] * 4)
+    assert result["ok"] is True, result.get("error")
+    events = result["event_batch"]["events"]
+    rerolled = [event for event in events if event["type"] == "dnd2024.metamagic.rerolled"]
+    assert len(rerolled) == 1, "一次施放只重掷一次，不管圈里有几个人"
+    assert rerolled[0]["after"] == [6], "重掷的是最低的那一颗，用的是同一个骰面"
+    damage = next(event for event in events if event.get("resource") == "hp")
+    assert damage["rolls"] == [6, 1, 1, 1, 1, 1, 1, 1]
+
+
+def test_an_area_spell_refuses_the_options_that_need_a_named_target() -> None:
+    """Heightened / Careful 在区域上一律拒绝，而且拒绝发生在扣点之前。
+
+    理由与点数无关：施放意图命名的是区域的锚点，不是圈里每一个生物，替玩家挑
+    "这一个劣势""这一个自动成功"是引擎在替他做决定。目录里的区域法术把豁免
+    写在 settlement 上，所以它们更早就被 `metamagic.plan` 以"不强制豁免"挡下；
+    这条盯的是那个共同结果——没扣点、没写 applied。
+    """
+
+    engine, instance = _sorcerer(
+        level=10, known=("heightened_spell", "careful_spell"),
+        extra_spells=("spell:fireball",),
+    )
+    sheet = instance.get_character_sheet("gm")["ruleset_character"]
+    before = int(sheet["resources"]["class"]["sorcery_points"]["current"])
+    for option in ("heightened_spell", "careful_spell"):
         result = _cast(engine, instance, {
             "intent_id": f"area-mm-{option}", "type": "cast_spell",
             "spell_ref": "spell:fireball", "slot_level": 3,
-            "target_ids": ["enemy:goblin-1"], "metamagic": [payload],
+            "target_ids": ["enemy:goblin-1"],
+            "metamagic": [{"option_id": option, "target": "enemy:goblin-1"}],
         }, rolls=[1] * 40)
-        if option != "empowered_spell":
-            # 未选择的选项本来就会被 metamagic.plan 拒掉，这里只关心区域那条。
-            assert result["ok"] is False
-            continue
-        assert result["ok"] is False, result.get("error")
-        assert "area spell" in result["error"], result["error"]
+        assert result["ok"] is False, option
+        assert option.split("_")[0] in result["error"], result["error"]
+    after = int(
+        instance.get_character_sheet("gm")["ruleset_character"]
+        ["resources"]["class"]["sorcery_points"]["current"]
+    )
+    assert after == before, "拒绝必须发生在扣点之前"
 
 
 def test_heightened_spell_gives_exactly_one_target_disadvantage() -> None:
