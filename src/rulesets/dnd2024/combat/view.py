@@ -33,6 +33,7 @@ from .primitives import (
     FEATURE_STATE_KEYS,
     CombatIntentError,
     UNARMED_STRIKE_REF,
+    action_available_in_form,
     actor_kind as _actor_kind,
     actor_side as _actor_side,
     canonical as _canonical,
@@ -44,19 +45,6 @@ from .primitives import (
 
 
 BENEFICIAL_MODES = frozenset({"healing", "buff", "stabilize", "temp_hp", "teleport", "revive"})
-
-
-def action_available_in_form(action: dict[str, Any], form: Any) -> bool:
-    """Whether an action's ``only_in_forms`` matches the actor's current form.
-
-    没声明就是任何形态都能用；当前不在任何形态（真身）时只匹配 `null`。
-    """
-
-    allowed = action.get("only_in_forms")
-    if not allowed:
-        return True
-    current = form.get("form_id") if isinstance(form, dict) else None
-    return str(current or "") in {str(item) for item in allowed}
 
 
 def _target_side(mode: str) -> str:

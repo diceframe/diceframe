@@ -169,10 +169,162 @@ def test_the_projection_reports_the_reach_and_the_cost() -> None:
     options = engine.available_intents(instance, "gm")
     entry = next(
         row for row in options
-        if row.get("type") == "grant_move" and row.get("action_id") == "move-0"
+        if row.get("type") == "move" and row.get("action_id") == "move-0"
     )
 
     assert entry["distance_ft"] == 30
     assert entry["cost_feet"] == 10
     assert entry["provokes"] is True
     assert entry["cost"] == "bonus_action"
+
+    # 投影发出的 type/action_id 必须可直接提交给引擎。
+    resolved = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "projected-leap",
+            "type": entry["type"],
+            "expected_version": entry["expected_version"],
+            "submitted_by": "gm",
+            "actor_id": entry["actor_id"],
+            "action_id": entry["action_id"],
+            "distance": -30,
+        },
+        SequenceRng([1]),
+    )
+    assert resolved["ok"] is True, resolved
+
+
+def test_a_form_limited_move_is_hidden_in_true_form_and_shown_after_shifting() -> None:
+    """真身下 Prowl 不应出现在投影里，变身为 Hybrid 后才出现。"""
+
+    engine, instance = _instance()
+    enemy = _enemy(_prowl())
+    enemy["actions"].append(_form())
+    _start(engine, instance, enemy)
+
+    before = engine.available_intents(instance, "gm")
+    assert not any(row.get("action_id") == "move-0" for row in before)
+
+    shift = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "shift-hybrid",
+            "type": "form.change",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": "gm",
+            "actor_id": "enemy:probe-1",
+            "action_id": "form-0",
+            "form_id": "tiger-humanoid-hybrid",
+        },
+        SequenceRng([1]),
+    )
+    assert shift["ok"] is True, shift
+    assert engine.apply_batch(instance, shift["event_batch"])["applied"] is True
+    # 模拟下回合刷新附赠动作池。
+    ruleset_runtime.state(instance)["combat"]["economy"]["bonus_action"] = 1
+
+    after = engine.available_intents(instance, "gm")
+    entry = next(
+        row for row in after
+        if row.get("type") == "move" and row.get("action_id") == "move-0"
+    )
+    assert entry["distance_ft"] == 40
+    assert entry["provokes"] is False
+
+
+def test_bonus_action_move_remains_projected_after_spending_main_action() -> None:
+    """主动作耗尽后，附赠动作位移仍必须出现在可用意图里。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_leap()))
+    ruleset_runtime.state(instance)["combat"]["economy"]["action"] = 0
+
+    options = engine.available_intents(instance, "gm")
+    assert any(
+        row.get("type") == "move" and row.get("action_id") == "move-0"
+        for row in options
+    )
+
+
+def test_non_provoking_granted_move_skips_oa_without_clearing_move_allowance() -> None:
+    """provokes=False 跳过借机攻击，但不能误清 economy 里已有的 move_allowance。"""
+
+    engine, instance = _instance()
+    enemy = _enemy(_prowl())
+    enemy["position"] = 5
+    _start(engine, instance, enemy)
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["positions"]["player:gm"] = 0
+    combat["enemies"]["probe-1"]["form"] = {"form_id": "tiger-humanoid-hybrid", "size": "large"}
+    combat["economy"]["move_allowance"] = {"amount": 15, "target_id": None}
+
+    resolved = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "prowl-away",
+            "type": "move",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": "gm",
+            "actor_id": "enemy:probe-1",
+            "action_id": "move-0",
+            "distance": 20,
+        },
+        SequenceRng([1]),
+    )
+    assert resolved["ok"] is True, resolved
+    assert resolved.get("pending_decision") is None
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    assert ruleset_runtime.state(instance)["combat"]["economy"].get("move_allowance") == {
+        "amount": 15,
+        "target_id": None,
+    }
+
+
+def test_provoking_leap_keeps_discounted_cost_across_opportunity_attack() -> None:
+    """贴脸触发借机攻击时，Leap 先扣附赠动作，且恢复移动后仍只扣 10 尺而非 30 尺。"""
+
+    engine, instance = _instance()
+    enemy = _enemy(_leap())
+    enemy["position"] = 5
+    _start(engine, instance, enemy)
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["positions"]["player:gm"] = 0
+    combat["economy"]["movement"] = 10
+
+    first = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "leap-oa",
+            "type": "move",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": "gm",
+            "actor_id": "enemy:probe-1",
+            "action_id": "move-0",
+            "distance": 30,
+        },
+        SequenceRng([1]),
+    )
+    assert first["ok"] is True, first
+    decision = first.get("pending_decision")
+    assert decision is not None and decision["kind"] == "opportunity_attack"
+    assert engine.apply_batch(instance, first["event_batch"])["applied"] is True
+    assert ruleset_runtime.state(instance)["combat"]["economy"]["bonus_action"] == 0
+
+    decline = engine.resolve_intent(
+        instance,
+        {
+            "intent_id": "decline-oa",
+            "type": "decision.resolve",
+            "expected_version": int(ruleset_runtime.state(instance)["version"]),
+            "submitted_by": "gm",
+            "decision_id": decision["decision_id"],
+            "option": "decline",
+        },
+        SequenceRng([1]),
+    )
+    assert decline["ok"] is True, decline
+    applied = engine.apply_batch(instance, decline["event_batch"])
+    assert applied["applied"] is True, applied
+    combat_after = ruleset_runtime.state(instance)["combat"]
+    assert combat_after["positions"]["enemy:probe-1"] == 35
+    assert combat_after["economy"]["movement"] == 0

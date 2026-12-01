@@ -1604,6 +1604,7 @@ def resolve_only_in_forms(actions: list[dict]) -> None:
         if not labels:
             continue
         resolved: list[str] = []
+        matched_all = True
         for label in labels:
             match = next(
                 (
@@ -1615,9 +1616,13 @@ def resolve_only_in_forms(actions: list[dict]) -> None:
             if match is None:
                 # 对不上就不写前置：宁可让动作"任何形态都能用"，也不要写一个
                 # 永远不成立的 id 让它彻底消失。
-                return
+                matched_all = False
+                break
             resolved.append(match)
-        action["only_in_forms"] = resolved
+        if matched_all:
+            action["only_in_forms"] = resolved
+        else:
+            action.pop("only_in_forms", None)
 
 
 def _form_id(label: str) -> str:

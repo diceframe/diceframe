@@ -925,28 +925,10 @@ class CombatResolutionMixin(
         # 三种一次性额度（暴击后移动 / Forceful Blow 的跟步 / 诡诈打击的撤步）
         # 形状相同：英尺预算 + 可选的"只能朝某个目标走"。它们共用一个键。
         covered = self._covered_by_move_allowance(combat, actor_id, distance, economy)
-        if grant is not None and grant.get("provokes") is False:
-            # "without provoking Opportunity Attacks" 是这一段位移自己的性质，
-            # 不写进 economy：额度留到下一次移动就是把原文读成了两段。
-            covered = True
+        # "without provoking Opportunity Attacks" 是这一段位移自己的性质，
+        # 不复用 covered，避免误把已有 move_allowance 清空。
+        skips_oa = disengaged or covered or (grant is not None and grant.get("provokes") is False)
         drag_id = str(intent.get("drag_target_id") or "")
-        if adjacent_hostiles and not disengaged and not covered:
-            decision = {
-                "decision_id": f"decision:{intent['intent_id']}",
-                "kind": "opportunity_attack",
-                "assigned_to": str(getattr(instance, "gm_uid", "") or ""),
-                "options": ["resolve", "decline"],
-                "threat_actor_ids": [item["actor_id"] for item in adjacent_hostiles],
-                "movement": {
-                    "actor_id": actor_id,
-                    **({"target_cell": target_cell} if grid else {"distance": distance}),
-                },
-            }
-            return decision, [
-                {"type": "dnd2024.decision.pending", **decision},
-                # 机会攻击的窗口不改变"走出 5 尺就松手"这条事实。
-                *self._grapple_release_events(combat, actor_id, distance, drag_id),
-            ]
         move_cost = distance if grid else abs(distance)
         if grant is not None:
             # "jumps up to 30 feet by spending 10 feet of movement"：几何照旧，
@@ -957,20 +939,40 @@ class CombatResolutionMixin(
         ):
             # 拖拽的每尺多耗 1 尺，价格记在抓人者这一条上。
             move_cost = abs(distance) * 2
-        events: list[dict[str, Any]] = []
+        grant_spend_events: list[dict[str, Any]] = []
         if grant is not None:
-            # 动作在移动之前就花掉了：走到一半被墙挡住，这不还给你。
-            events.append({
+            # 动作在移动之前就花掉了：触发借机或走到一半被挡住，都不退池。
+            grant_spend_events.append({
                 "type": "dnd2024.action.spent", "actor_id": actor_id,
                 "resource": self._spend_action_resource(
                     combat, str(grant.get("cost") or "action"),
                 ), "amount": 1,
             })
-            events.append({
+            grant_spend_events.append({
                 "type": "dnd2024.action.used", "actor_id": actor_id,
                 "action_id": str(grant.get("id") or ""),
                 "usage_limits": deepcopy(grant.get("usage_limits")),
             })
+        if adjacent_hostiles and not skips_oa:
+            decision = {
+                "decision_id": f"decision:{intent['intent_id']}",
+                "kind": "opportunity_attack",
+                "assigned_to": str(getattr(instance, "gm_uid", "") or ""),
+                "options": ["resolve", "decline"],
+                "threat_actor_ids": [item["actor_id"] for item in adjacent_hostiles],
+                "movement": {
+                    "actor_id": actor_id,
+                    "movement_cost": move_cost,
+                    **({"target_cell": target_cell} if grid else {"distance": distance}),
+                },
+            }
+            return decision, [
+                *grant_spend_events,
+                {"type": "dnd2024.decision.pending", **decision},
+                # 机会攻击的窗口不改变"走出 5 尺就松手"这条事实。
+                *self._grapple_release_events(combat, actor_id, distance, drag_id),
+            ]
+        events: list[dict[str, Any]] = [*grant_spend_events]
         events.append({
             "type": "dnd2024.position.changed", "actor_id": actor_id,
             "distance": 0 if grid else distance,
@@ -1891,20 +1893,29 @@ class CombatResolutionMixin(
                         "reason": "opportunity_attack",
                     }
                     events.extend(opportunity)
+        resumed_cost = movement.get("movement_cost")
         events.append({
             "type": "dnd2024.position.changed", "actor_id": movement["actor_id"],
             **(
                 {
                     "distance": 0,
-                    "movement_cost": spatial.move_cost_ft(
-                        combat, str(movement["actor_id"]), movement["target_cell"],
+                    "movement_cost": (
+                        int(resumed_cost)
+                        if resumed_cost is not None
+                        else spatial.move_cost_ft(
+                            combat, str(movement["actor_id"]), movement["target_cell"],
+                        )
                     ),
                     "target_cell": movement["target_cell"],
                 }
                 if "target_cell" in movement
                 else {
                     "distance": int(movement["distance"]),
-                    "movement_cost": abs(int(movement["distance"])),
+                    "movement_cost": (
+                        int(resumed_cost)
+                        if resumed_cost is not None
+                        else abs(int(movement["distance"]))
+                    ),
                 }
             ),
             "forced": False,

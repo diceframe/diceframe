@@ -1061,3 +1061,14 @@ def test_an_environment_limited_move_is_not_parsed() -> None:
         "desc": "While underwater, the seahorse moves up to half its Swim Speed "
                 "without provoking Opportunity Attacks.",
     }) is None
+
+
+def test_unresolved_only_in_forms_is_removed_without_blocking_later_actions() -> None:
+    actions = [
+        {"kind": "form_change", "forms": [{"id": "tiger-humanoid-hybrid", "size": "large"}]},
+        {"kind": "grant_move", "id": "move-0", "only_in_forms": ["unknown"]},
+        {"kind": "grant_move", "id": "move-1", "only_in_forms": ["hybrid"]},
+    ]
+    IMP.resolve_only_in_forms(actions)
+    assert "only_in_forms" not in actions[1]
+    assert actions[2]["only_in_forms"] == ["tiger-humanoid-hybrid"]
