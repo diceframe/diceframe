@@ -17,7 +17,7 @@ import {
 // replays the whole draft through tactical_scene_update with expected_revision.
 // Frozen contract: docs/internal/FVTT_COMPAT_WORKPLAN.md §6.8 / §10.3 F2.
 
-export type EditorTool = 'select' | 'pan' | 'token' | 'wall'
+export type EditorTool = 'select' | 'pan' | 'token' | 'wall' | 'light'
 
 export interface PlaceableRef {
   collection: TacticalSceneCollection
@@ -198,6 +198,16 @@ export function useSceneEditor(gameKey: Ref<string>, sceneId: Ref<string>) {
         else if (field === 'height' && number !== null) token.size.height = Math.max(0.25, number)
         else if (field === 'rotation' && number !== null) token.rotation = number
         else if (field === 'disposition' && number !== null) token.disposition = Math.round(number)
+        else if (field === 'alpha' && number !== null) token.alpha = Math.min(1, Math.max(0.05, number))
+        else if (field === 'name' && typeof value === 'string') {
+          const trimmed = value.trim()
+          if (trimmed) token.extensions = { ...token.extensions, name: trimmed }
+          else if (token.extensions && 'name' in token.extensions) {
+            const next = { ...token.extensions }
+            delete next.name
+            token.extensions = next
+          }
+        }
         else if (field === 'hidden' && typeof value === 'boolean') token.hidden = value
         else if (field === 'locked' && typeof value === 'boolean') token.locked = value
         return

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import type {
   TacticalSceneDocument,
   TacticalSceneTokenDocument,
@@ -8,21 +8,27 @@ import type {
 import { useLocale } from '@/composables/useLocale'
 import { tacticalSceneCopy } from './copy'
 import { samePlaceableRef, type EditorTool, type PlaceableRef } from './useSceneEditor'
+import { dispositionPalette, lightConePath, tokenInitials } from './boardVisuals'
+import { tokenDisplayName } from './tokenDisplay'
 import BoardBackground from './BoardBackground.vue'
 import BoardGrid from './BoardGrid.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   scene: TacticalSceneDocument
   gameKey?: string
   tool: EditorTool
   selection: PlaceableRef[]
-}>()
+  snapToGrid?: boolean
+}>(), {
+  snapToGrid: false,
+})
 
 const emit = defineEmits<{
   select: [ref: PlaceableRef, additive: boolean]
   'select-many': [refs: PlaceableRef[], additive: boolean]
   'clear-selection': []
   'place-token': [point: { x: number; y: number }]
+  'place-light': [point: { x: number; y: number }]
   'draw-wall': [endpoints: TacticalSceneWallEndpoints]
   'gesture-begin': []
   'gesture-move': [refs: PlaceableRef[], dx: number, dy: number]
@@ -30,14 +36,18 @@ const emit = defineEmits<{
   'gesture-rotate': [ref: PlaceableRef, rotation: number]
 }>()
 
-// Stored coordinates are canvas pixels; token size is in grid cells (the
-// adapter keeps FVTT width/height as cells, the read-only board multiplies by
-// the cell size). The editor follows the same convention.
+const uid = useId()
 const { locale } = useLocale()
 const copy = computed(() => tacticalSceneCopy(locale.value))
 const FALLBACK_CELL_SIZE = 100
 const cellSize = computed(() => (props.scene.grid.size > 0 ? props.scene.grid.size : FALLBACK_CELL_SIZE))
 
+const coreRect = computed(() => ({
+  x: props.scene.dimensions.offset_x,
+  y: props.scene.dimensions.offset_y,
+  width: props.scene.dimensions.width,
+  height: props.scene.dimensions.height,
+}))
 const sceneRect = computed(() => {
   const d = props.scene.dimensions
   const padX = d.width * d.padding
@@ -45,6 +55,23 @@ const sceneRect = computed(() => {
   return { x: d.offset_x - padX, y: d.offset_y - padY, width: d.width + padX * 2, height: d.height + padY * 2 }
 })
 const gridOrigin = computed(() => ({ x: props.scene.dimensions.offset_x, y: props.scene.dimensions.offset_y }))
+
+function snapPoint(pt: { x: number; y: number }, mode: 'corner' | 'center' = 'corner'): { x: number; y: number } {
+  if (!props.snapToGrid || props.scene.grid.type !== 'square' || !(props.scene.grid.size > 0)) return pt
+  const cell = props.scene.grid.size
+  const ox = gridOrigin.value.x
+  const oy = gridOrigin.value.y
+  if (mode === 'center') {
+    return {
+      x: ox + (Math.floor((pt.x - ox) / cell) + 0.5) * cell,
+      y: oy + (Math.floor((pt.y - oy) / cell) + 0.5) * cell,
+    }
+  }
+  return {
+    x: ox + Math.round((pt.x - ox) / cell) * cell,
+    y: oy + Math.round((pt.y - oy) / cell) * cell,
+  }
+}
 
 // ---- view state (same viewBox approach as Board.vue / MapGraph.vue) --------
 const MIN_ZOOM = 0.01
@@ -54,6 +81,7 @@ const centerX = ref(0)
 const centerY = ref(0)
 const svgEl = ref<SVGSVGElement | null>(null)
 const viewport = ref({ width: 0, height: 0 })
+const spacePressed = ref(false)
 
 function clampZoom(value: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, value))
@@ -72,6 +100,7 @@ const viewBox = computed(() => {
   const h = height / zoom.value
   return `${centerX.value - w / 2} ${centerY.value - h / 2} ${w} ${h}`
 })
+const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
 function fitView() {
   const r = sceneRect.value
@@ -129,6 +158,7 @@ type Drag =
   | { kind: 'marquee'; startX: number; startY: number; currentX: number; currentY: number; additive: boolean }
   | { kind: 'wall'; startX: number; startY: number; currentX: number; currentY: number }
   | { kind: 'token'; startX: number; startY: number; moved: boolean }
+  | { kind: 'light'; startX: number; startY: number; moved: boolean }
   | { kind: 'resize'; ref: PlaceableRef; started: boolean }
   | { kind: 'rotate'; ref: PlaceableRef; started: boolean }
 
@@ -139,6 +169,22 @@ const marquee = ref<{ x: number; y: number; width: number; height: number } | nu
 const wallPreview = ref<TacticalSceneWallEndpoints | null>(null)
 const DRAG_THRESHOLD_PX = 3
 const MIN_WALL_LENGTH = 2
+
+const wallPreviewLabel = computed(() => {
+  const p = wallPreview.value
+  if (!p) return null
+  const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0)
+  if (len < 6) return null
+  const cells = len / cellSize.value
+  const dist = props.scene.grid.distance > 0 ? cells * props.scene.grid.distance : cells
+  const rounded = dist >= 10 ? Math.round(dist) : Number(dist.toFixed(1))
+  const unit = props.scene.grid.distance > 0 && props.scene.grid.units ? ` ${props.scene.grid.units}` : ` ${copy.value.cellsUnit}`
+  return {
+    mx: (p.x0 + p.x1) / 2,
+    my: (p.y0 + p.y1) / 2,
+    text: `${rounded}${unit}`,
+  }
+})
 
 function pointerDistance(): number {
   const [a, b] = [...pointers.values()]
@@ -170,7 +216,7 @@ function tokenAt(ref: PlaceableRef): TacticalSceneTokenDocument | null {
 }
 
 function onItemPointerDown(ref: PlaceableRef, e: PointerEvent) {
-  if (props.tool !== 'select') return
+  if (props.tool !== 'select' || spacePressed.value) return
   e.stopPropagation()
   registerPointer(e)
   if (pointers.size > 1) return
@@ -199,16 +245,19 @@ function onPointerDown(e: PointerEvent) {
   registerPointer(e)
   if (pointers.size > 1) return
   const world = toWorld(e.clientX, e.clientY)
-  if (props.tool === 'pan') {
+  if (spacePressed.value || e.button === 1 || props.tool === 'pan') {
     drag = { kind: 'pan', lastX: e.clientX, lastY: e.clientY }
   } else if (props.tool === 'select') {
     drag = { kind: 'marquee', startX: world.x, startY: world.y, currentX: world.x, currentY: world.y, additive: e.shiftKey }
     marquee.value = { x: world.x, y: world.y, width: 0, height: 0 }
   } else if (props.tool === 'token') {
     drag = { kind: 'token', startX: e.clientX, startY: e.clientY, moved: false }
+  } else if (props.tool === 'light') {
+    drag = { kind: 'light', startX: e.clientX, startY: e.clientY, moved: false }
   } else if (props.tool === 'wall') {
-    drag = { kind: 'wall', startX: world.x, startY: world.y, currentX: world.x, currentY: world.y }
-    wallPreview.value = { x0: world.x, y0: world.y, x1: world.x, y1: world.y }
+    const start = snapPoint(world, 'corner')
+    drag = { kind: 'wall', startX: start.x, startY: start.y, currentX: start.x, currentY: start.y }
+    wallPreview.value = { x0: start.x, y0: start.y, x1: start.x, y1: start.y }
   }
 }
 
@@ -259,12 +308,13 @@ function onPointerMove(e: PointerEvent) {
     return
   }
   if (drag.kind === 'wall') {
-    drag.currentX = world.x
-    drag.currentY = world.y
-    wallPreview.value = { x0: drag.startX, y0: drag.startY, x1: world.x, y1: world.y }
+    const end = snapPoint(world, 'corner')
+    drag.currentX = end.x
+    drag.currentY = end.y
+    wallPreview.value = { x0: drag.startX, y0: drag.startY, x1: end.x, y1: end.y }
     return
   }
-  if (drag.kind === 'token') {
+  if (drag.kind === 'token' || drag.kind === 'light') {
     if (!drag.moved && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) >= DRAG_THRESHOLD_PX) {
       drag.moved = true
     }
@@ -359,42 +409,85 @@ function onPointerUp(e: PointerEvent) {
     return
   }
   if (current.kind === 'token' && !current.moved) {
-    emit('place-token', toWorld(e.clientX, e.clientY))
+    emit('place-token', snapPoint(toWorld(e.clientX, e.clientY), 'center'))
+    return
+  }
+  if (current.kind === 'light' && !current.moved) {
+    emit('place-light', snapPoint(toWorld(e.clientX, e.clientY), 'center'))
   }
 }
 
 // ---- rendered items --------------------------------------------------------
-const tokens = computed(() => Object.values(props.scene.placeables.tokens).map(token => ({
-  token,
-  width: Math.max(0, token.size.width) * cellSize.value,
-  height: Math.max(0, token.size.height) * cellSize.value,
-  url: token.texture?.source_path || '',
-  selected: isSelected({ collection: 'tokens', id: token.canonical_id }),
-})))
+const dimMaskId = computed(() => `ed-light-dim-${uid}`)
+const brightMaskId = computed(() => `ed-light-bright-${uid}`)
+const dimGradId = computed(() => `ed-light-dim-g-${uid}`)
+const brightGradId = computed(() => `ed-light-bright-g-${uid}`)
+const darknessMaskId = computed(() => `ed-darkness-mask-${uid}`)
+const darknessCutGradId = computed(() => `ed-darkness-cut-${uid}`)
+const glossGradId = computed(() => `ed-tok-gloss-${uid}`)
+
+const tokens = computed(() => Object.values(props.scene.placeables.tokens).map((token, index) => {
+  const width = Math.max(0, token.size.width) * cellSize.value
+  const height = Math.max(0, token.size.height) * cellSize.value
+  const cx = width / 2
+  const cy = height / 2
+  const radius = Math.min(width, height) * 0.43
+  const label = tokenDisplayName(token)
+  return {
+    token,
+    width,
+    height,
+    cx,
+    cy,
+    radius,
+    url: token.texture?.source_path || '',
+    palette: dispositionPalette(token.disposition),
+    label,
+    shortLabel: label.length > 16 ? `${label.slice(0, 15)}…` : label,
+    initials: tokenInitials(label),
+    clipId: `ed-tok-clip-${uid}-${index}`,
+    selected: isSelected({ collection: 'tokens', id: token.canonical_id }),
+  }
+}))
 
 const failed = ref(new Set<string>())
 function failedKey(id: string, url: string): string { return `${id}|${url}` }
 function onImageError(id: string, url: string) { failed.value.add(failedKey(id, url)) }
 
-function dispositionFill(disposition: number): string {
-  if (disposition === -1) return 'var(--df-danger-strong)'
-  if (disposition === 0) return 'var(--df-warning)'
-  if (disposition === 1) return 'var(--df-interactive-strong)'
-  if (disposition === -2) return '#b07fd8'
-  return 'var(--df-text-muted)'
-}
+const walls = computed(() => Object.values(props.scene.placeables.walls).map(wall => {
+  const { x0, y0, x1, y1 } = wall.endpoints
+  return {
+    wall,
+    mx: (x0 + x1) / 2,
+    my: (y0 + y1) / 2,
+    isDoor: wall.door > 0,
+    isSecret: wall.door === 2,
+    isOpen: wall.door > 0 && wall.door_state === 1,
+    isLocked: wall.door > 0 && wall.door_state === 2,
+    selected: isSelected({ collection: 'walls', id: wall.canonical_id }),
+  }
+}))
 
-const walls = computed(() => Object.values(props.scene.placeables.walls).map(wall => ({
-  wall,
-  selected: isSelected({ collection: 'walls', id: wall.canonical_id }),
-})))
+const lights = computed(() => Object.values(props.scene.placeables.lights).map((light, index) => {
+  const maxRadius = Math.max(light.radius.dim, light.radius.bright, 12)
+  const isCone = light.angle > 0 && light.angle < 360
+  return {
+    light,
+    color: light.color || '#ffd27f',
+    maxRadius,
+    hitRadius: Math.max(light.radius.dim, 16),
+    isCone,
+    coneClipId: `ed-light-cone-${uid}-${index}`,
+    conePath: isCone ? lightConePath(light.position.x, light.position.y, maxRadius * 1.05, light.rotation, light.angle) : '',
+    selected: isSelected({ collection: 'lights', id: light.canonical_id }),
+  }
+}))
 
-const lights = computed(() => Object.values(props.scene.placeables.lights).map(light => ({
-  light,
-  color: light.color || '#ffd27f',
-  hitRadius: Math.max(light.radius.dim, 12),
-  selected: isSelected({ collection: 'lights', id: light.canonical_id }),
-})))
+const darknessOpacity = computed(() => {
+  const env = props.scene.environment
+  if (!env || env.global_illumination) return 0
+  return Math.min(1, Math.max(0, env.darkness)) * 0.65
+})
 
 const notes = computed(() => Object.values(props.scene.placeables.notes).map(note => ({
   note,
@@ -417,6 +510,15 @@ const handleToken = computed(() => {
   }
 })
 
+function onKeyDown(e: KeyboardEvent) {
+  if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement | null)?.tagName || '')) {
+    spacePressed.value = true
+  }
+}
+function onKeyUp(e: KeyboardEvent) {
+  if (e.code === 'Space') spacePressed.value = false
+}
+
 watch(() => props.scene.canonical_id, () => { fitView() })
 
 onMounted(() => {
@@ -424,10 +526,14 @@ onMounted(() => {
   fitView()
   svgEl.value?.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('resize', measure)
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
 })
 onBeforeUnmount(() => {
   svgEl.value?.removeEventListener('wheel', onWheel)
   window.removeEventListener('resize', measure)
+  window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keyup', onKeyUp)
 })
 </script>
 
@@ -437,7 +543,7 @@ onBeforeUnmount(() => {
       ref="svgEl"
       :viewBox="viewBox"
       class="tactical-board-svg editor-board-svg"
-      :class="`editor-tool-${tool}`"
+      :class="[spacePressed ? 'editor-tool-pan' : `editor-tool-${tool}`]"
       role="application"
       :aria-label="`Scene editor canvas: ${scene.display_name || scene.canonical_id}`"
       preserveAspectRatio="xMidYMid meet"
@@ -447,33 +553,99 @@ onBeforeUnmount(() => {
       @pointerup="onPointerUp"
       @pointercancel="onPointerUp"
     >
-      <BoardBackground :background="scene.background" :rect="sceneRect" :game-key="gameKey" />
+      <defs>
+        <radialGradient :id="dimGradId" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+          <stop offset="50%" stop-color="#ffffff" stop-opacity="0.6" />
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+        </radialGradient>
+        <radialGradient :id="brightGradId" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="1" />
+          <stop offset="58%" stop-color="#ffffff" stop-opacity="0.8" />
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+        </radialGradient>
+        <mask :id="dimMaskId" maskContentUnits="objectBoundingBox">
+          <rect x="0" y="0" width="1" height="1" :fill="`url(#${dimGradId})`" />
+        </mask>
+        <mask :id="brightMaskId" maskContentUnits="objectBoundingBox">
+          <rect x="0" y="0" width="1" height="1" :fill="`url(#${brightGradId})`" />
+        </mask>
+        <radialGradient :id="darknessCutGradId" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#000000" stop-opacity="0.96" />
+          <stop offset="55%" stop-color="#000000" stop-opacity="0.7" />
+          <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+        </radialGradient>
+        <mask v-if="darknessOpacity > 0" :id="darknessMaskId">
+          <rect :x="sceneRect.x" :y="sceneRect.y" :width="sceneRect.width" :height="sceneRect.height" fill="#ffffff" />
+          <g v-for="item in lights.filter(l => !l.light.hidden)" :key="`ed-cut-${item.light.canonical_id}`" :clip-path="item.isCone ? `url(#${item.coneClipId})` : undefined">
+            <ellipse :cx="item.light.position.x" :cy="item.light.position.y" :rx="item.maxRadius" :ry="item.maxRadius" :fill="`url(#${darknessCutGradId})`" />
+          </g>
+        </mask>
+        <clipPath v-for="item in lights.filter(i => i.isCone)" :key="`ed-clip-${item.light.canonical_id}`" :id="item.coneClipId">
+          <path :d="item.conePath" />
+        </clipPath>
+        <radialGradient :id="glossGradId" cx="32%" cy="26%" r="70%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32" />
+          <stop offset="55%" stop-color="#ffffff" stop-opacity="0.04" />
+          <stop offset="100%" stop-color="#000000" stop-opacity="0.36" />
+        </radialGradient>
+        <clipPath v-for="item in tokens" :key="`ed-tok-clip-${item.token.canonical_id}`" :id="item.clipId">
+          <ellipse :cx="item.cx" :cy="item.cy" :rx="item.radius" :ry="item.radius" />
+        </clipPath>
+      </defs>
+
+      <BoardBackground :background="scene.background" :rect="sceneRect" :core-rect="coreRect" :game-key="gameKey" />
       <BoardGrid :grid="scene.grid" :rect="sceneRect" :origin="gridOrigin" />
 
-      <g data-testid="editor-lights">
+      <rect
+        v-if="darknessOpacity > 0 && sceneRect.width > 0 && sceneRect.height > 0"
+        :x="sceneRect.x"
+        :y="sceneRect.y"
+        :width="sceneRect.width"
+        :height="sceneRect.height"
+        class="board-darkness-overlay"
+        :opacity="darknessOpacity"
+        :mask="`url(#${darknessMaskId})`"
+        pointer-events="none"
+      />
+
+      <g data-testid="editor-lights" class="board-lights-glow-layer">
         <g
           v-for="item in lights"
           :key="item.light.canonical_id"
-          :opacity="item.light.hidden ? 0.45 : 1"
+          :opacity="item.light.hidden ? 0.42 : 1"
           data-testid="editor-light"
           :data-id="item.light.canonical_id"
           @pointerdown="onItemPointerDown({ collection: 'lights', id: item.light.canonical_id }, $event)"
         >
-          <circle
-            v-if="item.light.radius.dim > 0"
+          <g :clip-path="item.isCone ? `url(#${item.coneClipId})` : undefined">
+            <circle
+              v-if="item.light.radius.dim > 0"
+              :cx="item.light.position.x"
+              :cy="item.light.position.y"
+              :r="item.light.radius.dim"
+              :fill="item.color"
+              :opacity="0.18 * item.light.intensity"
+              :mask="`url(#${dimMaskId})`"
+            />
+            <circle
+              v-if="item.light.radius.bright > 0"
+              :cx="item.light.position.x"
+              :cy="item.light.position.y"
+              :r="item.light.radius.bright"
+              :fill="item.color"
+              :opacity="0.34 * item.light.intensity"
+              :mask="`url(#${brightMaskId})`"
+            />
+          </g>
+          <ellipse
             :cx="item.light.position.x"
             :cy="item.light.position.y"
-            :r="item.light.radius.dim"
+            :rx="8 / zoom"
+            :ry="8 / zoom"
             :fill="item.color"
-            :opacity="0.14 * item.light.intensity"
-          />
-          <circle
-            v-if="item.light.radius.bright > 0"
-            :cx="item.light.position.x"
-            :cy="item.light.position.y"
-            :r="item.light.radius.bright"
-            :fill="item.color"
-            :opacity="0.3 * item.light.intensity"
+            class="editor-light-anchor"
+            vector-effect="non-scaling-stroke"
           />
           <circle
             :cx="item.light.position.x"
@@ -505,9 +677,35 @@ onBeforeUnmount(() => {
             :y1="item.wall.endpoints.y0"
             :x2="item.wall.endpoints.x1"
             :y2="item.wall.endpoints.y1"
-            :class="['board-wall', { 'board-wall-door': item.wall.door > 0, 'editor-selected-line': item.selected }]"
+            :class="['board-wall-casing', { 'board-wall-open': item.isOpen }]"
             vector-effect="non-scaling-stroke"
           />
+          <line
+            :x1="item.wall.endpoints.x0"
+            :y1="item.wall.endpoints.y0"
+            :x2="item.wall.endpoints.x1"
+            :y2="item.wall.endpoints.y1"
+            :class="[
+              'board-wall',
+              {
+                'board-wall-door': item.isDoor,
+                'board-wall-secret': item.isSecret,
+                'board-wall-open': item.isOpen,
+                'board-wall-locked': item.isLocked,
+                'editor-selected-line': item.selected,
+              },
+            ]"
+            vector-effect="non-scaling-stroke"
+          />
+          <ellipse :cx="item.wall.endpoints.x0" :cy="item.wall.endpoints.y0" :rx="3.5 / zoom" :ry="3.5 / zoom" class="editor-wall-joint" />
+          <ellipse :cx="item.wall.endpoints.x1" :cy="item.wall.endpoints.y1" :rx="3.5 / zoom" :ry="3.5 / zoom" class="editor-wall-joint" />
+          <g v-if="item.isDoor" :transform="`translate(${item.mx},${item.my})`" class="board-door-badge" :class="{ 'is-open': item.isOpen, 'is-locked': item.isLocked, 'is-secret': item.isSecret }">
+            <rect x="-10" y="-10" width="20" height="20" rx="5" class="board-door-badge-bg" vector-effect="non-scaling-stroke" />
+            <path v-if="item.isLocked" d="M-3.5 0h7v5.5h-7zM-2 0v-2a2 2 0 0 1 4 0V0" class="board-door-badge-icon" fill="none" vector-effect="non-scaling-stroke" />
+            <path v-else-if="item.isSecret" d="M0 -4.5L4.5 0L0 4.5L-4.5 0Z" class="board-door-badge-icon" fill="none" vector-effect="non-scaling-stroke" />
+            <path v-else-if="item.isOpen" d="M-4 3.5V-4.5H3.5M-4 -4.5L2.5 2.5" class="board-door-badge-icon" fill="none" vector-effect="non-scaling-stroke" />
+            <path v-else d="M-3.5 -4.5h7v9h-7z" class="board-door-badge-icon" fill="none" vector-effect="non-scaling-stroke" />
+          </g>
         </g>
       </g>
 
@@ -520,8 +718,9 @@ onBeforeUnmount(() => {
           :data-id="item.note.canonical_id"
           @pointerdown="onItemPointerDown({ collection: 'notes', id: item.note.canonical_id }, $event)"
         >
-          <rect x="-12" y="-12" width="24" height="24" class="editor-note-marker" :class="{ 'editor-selected-ring': item.selected }" />
-          <text y="28" text-anchor="middle" class="editor-note-text">{{ item.note.text || item.note.canonical_id }}</text>
+          <path d="M0 0 C-10 -10 -12 -22 0 -28 C12 -22 10 -10 0 0 Z" class="editor-note-marker" :class="{ 'editor-selected-ring': item.selected }" vector-effect="non-scaling-stroke" />
+          <ellipse cx="0" cy="-16" rx="4" ry="4" class="board-note-pin-dot" />
+          <text y="16" text-anchor="middle" class="editor-note-text">{{ item.note.text || item.note.canonical_id }}</text>
         </g>
       </g>
 
@@ -535,24 +734,38 @@ onBeforeUnmount(() => {
           :data-id="item.token.canonical_id"
           @pointerdown="onItemPointerDown({ collection: 'tokens', id: item.token.canonical_id }, $event)"
         >
-          <g :transform="`rotate(${item.token.rotation} ${item.width / 2} ${item.height / 2})`">
+          <ellipse class="board-token-shadow" :cx="item.cx" :cy="item.cy + item.radius * 0.12" :rx="item.radius * 0.96" :ry="item.radius * 0.88" />
+          <g :transform="`rotate(${item.token.rotation} ${item.cx} ${item.cy})`">
+            <path
+              v-if="item.radius > 6"
+              class="board-token-facing"
+              :fill="item.palette.rim"
+              :d="`M${item.cx} ${(item.cy + item.radius + Math.max(4, item.radius * 0.22)).toFixed(1)}`
+                + `L${(item.cx - Math.max(4, item.radius * 0.16)).toFixed(1)} ${(item.cy + item.radius - 1).toFixed(1)}`
+                + `L${(item.cx + Math.max(4, item.radius * 0.16)).toFixed(1)} ${(item.cy + item.radius - 1).toFixed(1)}Z`"
+            />
             <image
               v-if="item.url && !failed.has(failedKey(item.token.canonical_id, item.url))"
               :href="item.url"
-              :width="item.width"
-              :height="item.height"
+              :x="item.cx - item.radius"
+              :y="item.cy - item.radius"
+              :width="item.radius * 2"
+              :height="item.radius * 2"
+              :clip-path="`url(#${item.clipId})`"
               preserveAspectRatio="xMidYMid slice"
               @error="onImageError(item.token.canonical_id, item.url)"
             />
             <circle
               v-else
-              :cx="item.width / 2"
-              :cy="item.height / 2"
-              :r="Math.min(item.width, item.height) * 0.42"
-              :fill="dispositionFill(item.token.disposition)"
+              :cx="item.cx"
+              :cy="item.cy"
+              :r="item.radius"
+              :fill="item.palette.core"
               class="board-token-fallback"
               vector-effect="non-scaling-stroke"
             />
+            <ellipse :cx="item.cx" :cy="item.cy" :rx="item.radius" :ry="item.radius" :fill="`url(#${glossGradId})`" pointer-events="none" />
+            <ellipse :cx="item.cx" :cy="item.cy" :rx="item.radius" :ry="item.radius" fill="none" :stroke="item.palette.rim" class="board-token-ring-outer" vector-effect="non-scaling-stroke" />
             <rect
               v-if="item.selected"
               :width="item.width"
@@ -560,6 +773,32 @@ onBeforeUnmount(() => {
               class="editor-selection-box"
               vector-effect="non-scaling-stroke"
             />
+          </g>
+          <text
+            v-if="!item.url || failed.has(failedKey(item.token.canonical_id, item.url))"
+            :x="item.cx"
+            :y="item.cy"
+            :font-size="Math.max(11, item.radius * 0.72)"
+            text-anchor="middle"
+            dominant-baseline="central"
+            class="board-token-initials"
+            pointer-events="none"
+          >{{ item.initials }}</text>
+          <g
+            v-if="item.label"
+            class="board-token-nameplate"
+            pointer-events="none"
+            :transform="`translate(${item.cx}, ${item.cy + item.radius + Math.max(13, item.radius * 0.34)})`"
+          >
+            <rect
+              :x="-Math.max(item.radius * 0.95, item.shortLabel.length * Math.max(5, item.radius * 0.16) + 12) / 2"
+              :y="-Math.max(8, item.radius * 0.22)"
+              :width="Math.max(item.radius * 0.95, item.shortLabel.length * Math.max(5, item.radius * 0.16) + 12)"
+              :height="Math.max(16, item.radius * 0.44)"
+              rx="5"
+              class="board-token-nameplate-bg"
+            />
+            <text text-anchor="middle" dominant-baseline="central" :font-size="Math.max(10, Math.min(18, item.radius * 0.29))" class="board-token-nameplate-text">{{ item.shortLabel }}</text>
           </g>
         </g>
       </g>
@@ -592,16 +831,21 @@ onBeforeUnmount(() => {
         />
       </g>
 
-      <line
-        v-if="wallPreview"
-        :x1="wallPreview.x0"
-        :y1="wallPreview.y0"
-        :x2="wallPreview.x1"
-        :y2="wallPreview.y1"
-        class="editor-wall-preview"
-        vector-effect="non-scaling-stroke"
-        data-testid="editor-wall-preview"
-      />
+      <g v-if="wallPreview">
+        <line
+          :x1="wallPreview.x0"
+          :y1="wallPreview.y0"
+          :x2="wallPreview.x1"
+          :y2="wallPreview.y1"
+          class="editor-wall-preview"
+          vector-effect="non-scaling-stroke"
+          data-testid="editor-wall-preview"
+        />
+        <g v-if="wallPreviewLabel" :transform="`translate(${wallPreviewLabel.mx},${wallPreviewLabel.my})`" pointer-events="none">
+          <rect :x="-34 / zoom" :y="-12 / zoom" :width="68 / zoom" :height="24 / zoom" :rx="12 / zoom" class="board-ruler-pill" vector-effect="non-scaling-stroke" />
+          <text text-anchor="middle" dominant-baseline="central" :font-size="11 / zoom" class="board-ruler-text">{{ wallPreviewLabel.text }}</text>
+        </g>
+      </g>
       <rect
         v-if="marquee"
         :x="marquee.x"
@@ -613,8 +857,9 @@ onBeforeUnmount(() => {
         data-testid="editor-marquee"
       />
     </svg>
-    <div class="editor-board-zoom">
+    <div class="editor-board-zoom tactical-board-controls-floating">
       <button type="button" :aria-label="copy.zoomOut" :title="copy.zoomOut" data-testid="editor-zoom-out" @click="zoomBy(0.8)">−</button>
+      <span class="tactical-board-zoom-readout">{{ zoomPercent }}</span>
       <button type="button" :aria-label="copy.zoomIn" :title="copy.zoomIn" data-testid="editor-zoom-in" @click="zoomBy(1.25)">+</button>
       <button type="button" :title="copy.resetView" data-testid="editor-reset-view" @click="fitView()">⤢</button>
     </div>
