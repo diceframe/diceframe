@@ -145,6 +145,11 @@ def _scope_conflict(recorded: Any, incoming: tuple[str, str]) -> bool:
     recorded_kind, recorded_project = str(recorded[0]), str(recorded[1] or '')
     incoming_kind, incoming_project = incoming
     if recorded_kind != incoming_kind:
+        # A session started on the project-less creator index has no bound
+        # project, so continuing it without a route context (global assistant)
+        # cannot leak another project's memory or approvals.
+        if recorded_kind == 'creator' and not recorded_project and incoming_kind == 'global':
+            return False
         return True
     if recorded_kind != 'creator':
         return False
