@@ -18,7 +18,6 @@ import type {
   CharacterClassResource,
   JsonObject,
   RulesetCombatAction,
-  RulesetCombatReactionFeature,
   RulesetCombatSpell,
   RulesetCombatTarget,
   RulesetCombatWeapon,
@@ -33,6 +32,8 @@ import ActionDock, { type DockTab } from './hud/ActionDock.vue'
 import ActionTile from './hud/ActionTile.vue'
 import Battlefield from './hud/Battlefield.vue'
 import UnarmedStrikeOptions from './UnarmedStrikeOptions.vue'
+import CombatDecisionBanner from './CombatDecisionBanner.vue'
+import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import MoveDock from './hud/MoveDock.vue'
 import { battleDistance, buildBattleTokens } from './hud/battleView'
 import { useGridCombat } from './hud/useGridCombat'
@@ -828,13 +829,35 @@ async function load(silent = false, rejection?: string): Promise<void> {
   }
 }
 
+const QUICK_MODE_KEY = 'df.dnd2024.combatQuickMode'
+const ROUTINE_INTENTS = new Set(['attack', 'move', 'end_turn', 'dash', 'dodge', 'disengage', 'help', 'hide', 'death_save'])
+const zh = computed(() => locale.value.startsWith('zh'))
+const quickMode = ref(false)
+try { quickMode.value = window.localStorage.getItem(QUICK_MODE_KEY) === '1' } catch { /* ignore */ }
+function toggleQuickMode(): void {
+  quickMode.value = !quickMode.value
+  try { window.localStorage.setItem(QUICK_MODE_KEY, quickMode.value ? '1' : '0') } catch { /* ignore */ }
+}
+
+function isRoutineIntent(payload: JsonObject): boolean {
+  const type = String(payload.type || '')
+  if (ROUTINE_INTENTS.has(type)) return true
+  if (type === 'cast_spell' && Number(payload.slot_level || 0) === 0) return true
+  return false
+}
+
 function stage(payload: JsonObject): void {
-  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  staged.value = {
+  const envelope: JsonObject = {
     ...payload,
     intent_id: intentId(),
     expected_version: gameplay.value?.state_version ?? 0,
   }
+  if (quickMode.value && isRoutineIntent(payload)) {
+    void submit(envelope)
+    return
+  }
+  returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  staged.value = envelope
   void nextTick(() => confirmCard.value?.focus())
 }
 
@@ -987,77 +1010,6 @@ function stageDeathSave(): void {
   })
 }
 
-const reactionSpellRef = ref('')
-const reactionSlot = ref(0)
-const reactionSpells = computed(() => pendingDecision.value?.kind === 'hit_reaction_spell'
-  ? (pendingDecision.value.spells as RulesetCombatSpell[] | undefined) || []
-  : [])
-const reactionFeatures = computed(() => pendingDecision.value?.kind === 'hit_reaction_spell'
-  ? (pendingDecision.value.features as RulesetCombatReactionFeature[] | undefined) || []
-  : [])
-const reactionSpell = computed(() => (
-  reactionSpells.value.find(item => item.spell_ref === reactionSpellRef.value) || reactionSpells.value[0] || null
-))
-watch(reactionSpell, spell => {
-  if (!spell) return
-  reactionSpellRef.value = spell.spell_ref
-  if (!spell.available_slot_levels.includes(reactionSlot.value)) reactionSlot.value = spell.available_slot_levels[0] ?? 0
-}, { immediate: true })
-
-const windowDecision = computed<JsonObject | null>(() => {
-  const decision = pendingDecision.value
-  const kind = String(decision?.kind || '')
-  return decision && (kind === 'check_window' || kind === 'damage_window')
-    ? decision as JsonObject
-    : null
-})
-const windowLabel = computed(() => (
-  String(windowDecision.value?.kind || '') === 'damage_window'
-    ? copy.value.damageWindow
-    : copy.value.checkWindow
-))
-const windowCode = computed(() => String(windowDecision.value?.window_code || ''))
-const windowAbility = computed(() => {
-  const code = windowCode.value
-  if (code === 'lucky_disadvantage') return copy.value.windowLucky
-  if (code === 'cutting_words_check') return copy.value.windowCuttingCheck
-  if (code === 'cutting_words_damage') return copy.value.windowCuttingDamage
-  if (code === 'dark_ones_own_luck') return copy.value.windowDool
-  return localizedTerm(code)
-})
-const windowHint = computed(() => {
-  const code = windowCode.value
-  if (code === 'lucky_disadvantage') return copy.value.windowHintLucky
-  if (code === 'cutting_words_check') return copy.value.windowHintCuttingCheck
-  if (code === 'cutting_words_damage') return copy.value.windowHintCuttingDamage
-  if (code === 'dark_ones_own_luck') return copy.value.windowHintDool
-  return ''
-})
-const windowOwner = computed(() => combat.value?.actors.find(
-  actor => actor.actor_id === String(windowDecision.value?.window_owner_id || ''),
-))
-const windowResource = computed(() => {
-  const rows = windowOwner.value?.class_resources
-  return Array.isArray(rows)
-    ? rows.find(row => row.id === String(windowDecision.value?.resource_id || '')) || null
-    : null
-})
-const windowCheck = computed(() => {
-  const check = windowDecision.value?.check
-  return check && typeof check === 'object' ? check as JsonObject : null
-})
-const windowDamage = computed(() => {
-  const damage = windowDecision.value?.damage_event
-  return damage && typeof damage === 'object' ? damage as JsonObject : null
-})
-const windowRolls = computed(() => {
-  const source = windowCheck.value?.rolls ?? windowDamage.value?.rolls
-  return Array.isArray(source) ? source : []
-})
-const windowDie = computed(() => Number(
-  windowDecision.value?.die_sides ?? windowDecision.value?.damage_sides ?? 0,
-))
-
 async function decide(decision: RulesetPendingDecision, option: string, extra: JsonObject = {}): Promise<void> {
   const gameKey = props.gameKey
   ++loadSequence
@@ -1197,6 +1149,15 @@ onMounted(() => {
             ? copy.storyMode
             : adventureActive ? copy.sandboxOutsideAdventure : copy.sandboxMode }}
         </span>
+        <button
+          type="button"
+          class="combat-quick-toggle"
+          :class="{ active: quickMode }"
+          data-testid="combat-quick-mode"
+          :aria-pressed="quickMode"
+          :title="zh ? '开启后普通攻击、戏法、移动与结束回合一键执行，高环法术与资源仍保留确认' : 'Execute routine attacks, cantrips, moves, and end-turn in one click while keeping confirmation for leveled spells'"
+          @click="toggleQuickMode"
+        >⚡ {{ zh ? (quickMode ? '极速出招：开' : '极速出招') : (quickMode ? 'Quick: ON' : 'Quick') }}</button>
         <button :disabled="busy" @click="load()">{{ copy.refresh }}</button>
       </div>
     </header>
@@ -1239,26 +1200,15 @@ onMounted(() => {
           @navigate="emit('navigate', $event)"
         />
 
-        <section
+        <CombatTreasurePanel
           v-if="treasureAction && treasureTables.length"
-          class="treasure-roll"
-          data-testid="gm-treasure-table"
-        >
-          <h3>{{ copy.treasureTable }}</h3>
-          <label>{{ copy.treasureTable }}
-            <select v-model="treasureTableRef" :disabled="busy">
-              <option v-for="table in treasureTables" :key="table.table_ref" :value="table.table_ref">
-                {{ table.name }}
-              </option>
-            </select>
-          </label>
-          <button class="combat-primary" :disabled="busy || !treasureTableRef" @click="rollTreasure">
-            {{ copy.rollTreasure }}
-          </button>
-          <p v-if="treasureResult" class="treasure-result" role="status">
-            <strong>{{ copy.treasureResultTitle }}</strong> {{ treasureResult }}
-          </p>
-        </section>
+          v-model="treasureTableRef"
+          :tables="treasureTables"
+          :result="treasureResult"
+          :busy="busy"
+          :labels="{ title: copy.treasureTable, roll: copy.rollTreasure, resultTitle: copy.treasureResultTitle }"
+          @roll="rollTreasure"
+        />
       </template>
 
       <template v-else>
@@ -1294,69 +1244,18 @@ onMounted(() => {
           <p v-if="!grid.isGrid" class="battlefield-hint">{{ copy.chooseDestination }}</p>
         </section>
 
-        <section v-if="pendingDecision" class="decision-card" aria-live="assertive">
-          <strong>{{ windowDecision ? `${windowLabel} · ${windowAbility}` : pendingDecision.kind === 'melee_hit_spell' ? spellText.hit : pendingDecision.kind === 'hit_reaction_spell' ? spellText.hitReaction : `${copy.reaction} · ${localizedTerm(pendingDecision.kind)}` }}</strong>
-          <p v-if="pendingDecision.kind === 'melee_hit_spell'">{{ spellText.hitHint }}</p>
-          <template v-if="windowDecision">
-            <p>{{ windowHint }}</p>
-            <dl class="window-facts">
-              <div v-if="windowRolls.length">
-                <dt>{{ copy.windowRolls }}</dt>
-                <dd>{{ windowRolls.join(' / ') }}</dd>
-              </div>
-              <div v-if="windowCheck">
-                <dt>{{ copy.windowTotal }}</dt>
-                <dd>{{ windowCheck.natural }} → {{ windowCheck.total }} vs {{ windowCheck.target }}</dd>
-              </div>
-              <div v-if="windowDamage">
-                <dt>{{ copy.windowDamage }}</dt>
-                <dd>{{ windowDamage.amount }}（{{ windowDamage.damage_type }}）</dd>
-              </div>
-              <div v-if="windowResource">
-                <dt>{{ copy.windowResource }}</dt>
-                <dd>{{ windowResource.name }} {{ windowResource.current }} / {{ windowResource.maximum }}</dd>
-              </div>
-              <div v-if="windowDie">
-                <dt>{{ copy.windowDie }}</dt>
-                <dd>d{{ windowDie }}</dd>
-              </div>
-            </dl>
-            <div>
-              <button v-if="pendingDecision.options.includes('spend')" class="combat-primary" :disabled="busy" @click="decide(pendingDecision, 'spend')">{{ copy.windowSpend }}</button>
-              <button v-if="pendingDecision.options.includes('decline')" :disabled="busy" @click="decide(pendingDecision, 'decline')">{{ copy.windowDecline }}</button>
-            </div>
-          </template>
-          <template v-else-if="pendingDecision.kind === 'hit_reaction_spell'">
-            <p>{{ spellText.hitReactionHint(targetName(String(pendingDecision.attacker_id || '')), Number(pendingDecision.attack_total), Number(pendingDecision.armor_class)) }}</p>
-            <label v-if="reactionSpells.length > 1">{{ copy.spell }}
-              <select v-model="reactionSpellRef">
-                <option v-for="spell in reactionSpells" :key="spell.spell_ref" :value="spell.spell_ref">{{ spell.name }}</option>
-              </select>
-            </label>
-            <label v-if="reactionSpell && reactionSpell.available_slot_levels.length > 1">{{ copy.slot }}
-              <select v-model.number="reactionSlot">
-                <option v-for="slot in reactionSpell.available_slot_levels" :key="slot" :value="slot">{{ slot === 0 ? spellText.featFree : `${slot}` }}</option>
-              </select>
-            </label>
-            <div>
-              <button v-if="reactionSpell" class="combat-primary" :disabled="busy" @click="decide(pendingDecision, 'cast', { spell_ref: reactionSpell.spell_ref, slot_level: reactionSlot })">
-                {{ spellText.castReaction(reactionSpell.name, Number(reactionSpell.armor_class_bonus || 0), Number(pendingDecision.attack_total) < Number(pendingDecision.armor_class) + Number(reactionSpell.armor_class_bonus || 0)) }}
-              </button>
-              <button
-                v-for="feature in reactionFeatures"
-                :key="feature.feature_id"
-                :disabled="busy"
-                @click="decide(pendingDecision, 'feature', { feature_id: feature.feature_id })"
-              >{{ spellText.useReactionFeature(feature.name, Number(feature.damage_multiplier)) }}</button>
-              <button :disabled="busy" @click="decide(pendingDecision, 'decline')">{{ spellText.declineReaction }}</button>
-            </div>
-          </template>
-          <div v-else>
-            <button v-if="pendingDecision.options.includes('counter')" class="combat-primary" :disabled="busy" @click="decide(pendingDecision, 'counter')">{{ copy.counter }}</button>
-            <button v-if="pendingDecision.options.includes('resolve')" class="combat-primary" :disabled="busy" @click="decide(pendingDecision, 'resolve')">{{ copy.resolve }}</button>
-            <button :disabled="busy" @click="decide(pendingDecision, 'decline')">{{ pendingDecision.kind === 'melee_hit_spell' ? spellText.decline : copy.decline }}</button>
-          </div>
-        </section>
+        <CombatDecisionBanner
+          v-if="pendingDecision"
+          :decision="pendingDecision"
+          :actors="combat.actors"
+          :busy="busy"
+          :zh="zh"
+          :copy="copy"
+          :spell-text="spellText"
+          :localized-term="localizedTerm"
+          :target-name="targetName"
+          @decide="(option, extra) => decide(pendingDecision!, option, extra)"
+        />
 
         <ActionDock
           v-if="isOwnTurn && hasTurnActions && (!pendingDecision || pendingDecision.kind === 'melee_hit_spell')"
@@ -1390,6 +1289,33 @@ onMounted(() => {
             </label>
 
             <div v-if="dockMode === 'attack' && attackAction" class="mode-panel" data-mode="attack">
+              <div v-if="attackAction.weapons && attackAction.weapons.length > 1" class="quick-card-row" data-testid="combat-weapon-cards">
+                <button
+                  v-for="weaponItem in attackAction.weapons"
+                  :key="`card-${weaponItem.weapon_ref || weaponItem.id}`"
+                  type="button"
+                  class="quick-card"
+                  :class="{ active: selectedWeaponId === (weaponItem.weapon_ref || weaponItem.id) }"
+                  :disabled="!weaponRangeState(weaponItem, selectedTargetId).usable"
+                  @click="selectedWeaponId = weaponItem.weapon_ref || weaponItem.id"
+                >
+                  <strong>{{ weaponItem.name || weaponItem.id }}</strong>
+                  <small>{{ weaponItem.damage }} {{ localizedTerm(weaponItem.damage_type) }}</small>
+                </button>
+              </div>
+              <div v-if="attackAction.targets && attackAction.targets.length > 1" class="quick-card-row" data-testid="combat-target-chips">
+                <button
+                  v-for="targetItem in attackAction.targets"
+                  :key="`chip-${targetItem.actor_id}`"
+                  type="button"
+                  class="quick-card"
+                  :class="{ active: selectedTargetId === targetItem.actor_id }"
+                  @click="selectedTargetId = targetItem.actor_id"
+                >
+                  <strong>{{ targetItem.name }}</strong>
+                  <small>{{ targetItem.hp }}/{{ targetItem.max_hp }} HP</small>
+                </button>
+              </div>
               <label>{{ copy.weapon }}
                 <select v-model="selectedWeaponId">
                   <option
@@ -1483,6 +1409,19 @@ onMounted(() => {
 
             <div v-if="dockMode === 'spell'" class="mode-panel" data-mode="spell" data-testid="combat-spell-card">
               <template v-if="spellAction && spellChoices.length">
+                <div v-if="spellChoices.length > 1" class="quick-card-row" data-testid="combat-spell-cards">
+                  <button
+                    v-for="spellItem in spellChoices"
+                    :key="`scard-${spellItem.spell_ref}`"
+                    type="button"
+                    class="quick-card"
+                    :class="{ active: selectedSpellRef === spellItem.spell_ref }"
+                    @click="selectedSpellRef = spellItem.spell_ref"
+                  >
+                    <strong>{{ spellItem.name }}</strong>
+                    <small>{{ spellItem.level ? `Lv ${spellItem.level}` : (zh ? '戏法' : 'Cantrip') }}</small>
+                  </button>
+                </div>
                 <label>{{ copy.spell }}
                   <select v-model="selectedSpellRef">
                     <option v-for="spellItem in spellChoices" :key="spellItem.spell_ref" :value="spellItem.spell_ref">
@@ -1733,7 +1672,15 @@ onMounted(() => {
 .combat-rules-note summary { width: max-content; cursor: pointer; color: #d7b873; }
 .combat-rules-note p { margin: 7px 0 0; line-height: 1.5; }
 .combat-error { margin: 0; padding: 9px 11px; border: 1px solid #b85151; border-radius: 9px; background: rgb(115 28 28 / 25%); color: #ffd6d6; }
-.combat-header-tools { display: flex; align-items: center; gap: 9px; }
+.combat-header-tools { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.combat-quick-toggle { min-height: 34px; padding: 0 11px; border: 1px solid #5a6c7a; border-radius: 999px; background: rgb(18 28 38 / 80%); color: #c7d5de; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.combat-quick-toggle.active { border-color: #e4b75e; background: rgb(118 82 24 / 55%); color: #fff0c7; }
+.quick-card-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-card { display: grid; gap: 2px; min-height: 40px; padding: 5px 10px; border: 1px solid rgb(120 150 175 / 38%); border-radius: 9px; background: rgb(15 24 35 / 88%); color: #e8eef2; text-align: left; cursor: pointer; }
+.quick-card strong { font-size: 12px; }
+.quick-card small { color: #a7b8c5; font-size: 11px; }
+.quick-card.active { border-color: #e4b75e; background: rgb(96 68 22 / 60%); color: #fff4d2; }
+.quick-card:disabled { opacity: .45; cursor: not-allowed; }
 .combat-mode-badge { padding: 3px 9px; border: 1px solid #6d5a35; border-radius: 999px; color: #f0d79c; background: rgb(64 46 20 / 55%); font-size: 11px; letter-spacing: .04em; white-space: nowrap; }
 .combat-mode-badge.sandbox { border-color: #46626f; color: #bcd8e6; background: rgb(20 44 56 / 55%); }
 .combat-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
