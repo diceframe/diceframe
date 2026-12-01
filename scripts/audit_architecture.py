@@ -85,16 +85,35 @@ SAME_DOMAIN_SERVICE_PAIRS: frozenset[tuple[str, str]] = frozenset({
 })
 
 #: Shrink-only baseline for cross-service dependencies outside same-domain clusters.
-#: Must only shrink, never grow.
+#: Must only shrink, never grow. #974 removed the three ``*_recovery``/``ui_actions``
+#: -> ``assistant_agent`` edges; the remaining entries are the exact observed set
+#: (the alias expansion in ``_imports`` also surfaced previously hidden, real edges).
 SERVICE_DEPENDENCY_ALLOWLIST: frozenset[tuple[str, str]] = frozenset({
-    ("src.webui.services.content_metadata_recovery", "src.webui.services.assistant_agent"),
-    ("src.webui.services.content_recovery", "src.webui.services.assistant_agent"),
-    ("src.webui.services.ui_actions", "src.webui.services.assistant_agent"),
-    ("src.webui.services.tavern", "src.webui.services.character_cards"),
-    ("src.webui.services.plugins", "src.webui.services.content_pack_export"),
-    ("src.webui.services.ruleset_gameplay", "src.webui.services.tactical_scene_ops"),
+    ("src.webui.services.characters", "src.webui.services.ruleset_characters"),
+    ("src.webui.services.content_text_review", "src.webui.services.adventure_script_import"),
+    ("src.webui.services.content_text_review", "src.webui.services.adventures"),
+    ("src.webui.services.content_text_review", "src.webui.services.character_cards"),
+    ("src.webui.services.content_text_review", "src.webui.services.lorebooks"),
+    ("src.webui.services.content_text_review", "src.webui.services.worlds"),
+    ("src.webui.services.game_lifecycle", "src.webui.services.game_creation_phases"),
+    ("src.webui.services.game_lifecycle", "src.webui.services.game_seed_lifecycle"),
+    ("src.webui.services.game_lifecycle", "src.webui.services.ruleset_characters"),
+    ("src.webui.services.game_queries", "src.webui.services.combat_extension"),
     ("src.webui.services.game_queries", "src.webui.services.rest_activity"),
+    ("src.webui.services.game_seed_lifecycle", "src.webui.services.game_creation_phases"),
+    ("src.webui.services.game_seed_lifecycle", "src.webui.services.ruleset_characters"),
+    ("src.webui.services.module_forks", "src.webui.services.adventures"),
+    ("src.webui.services.module_forks", "src.webui.services.character_cards"),
+    ("src.webui.services.module_forks", "src.webui.services.lorebooks"),
+    ("src.webui.services.module_forks", "src.webui.services.worlds"),
+    ("src.webui.services.module_resources", "src.webui.services.adventures"),
+    ("src.webui.services.module_resources", "src.webui.services.lorebooks"),
+    ("src.webui.services.plugins", "src.webui.services.content_pack_export"),
+    ("src.webui.services.ruleset_gameplay", "src.webui.services.adventure_commands"),
+    ("src.webui.services.ruleset_gameplay", "src.webui.services.hosted_combat"),
+    ("src.webui.services.ruleset_gameplay", "src.webui.services.tactical_scene_ops"),
     ("src.webui.services.run_story", "src.webui.services.story_adventure"),
+    ("src.webui.services.tavern", "src.webui.services.character_cards"),
 })
 
 #: Shrink-only baseline for legacy import cycles, stored as canonical strongly connected
@@ -110,15 +129,46 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.commands.game_handler",
         "src.commands.round_processor",
     }),
-    # engine: GameInstance <-> GameRegistry (2 modules)
+    # engine: GameInstance <-> registry <-> luck/persistence (4 modules)
     frozenset({
         "src.engine.game_instance",
         "src.engine.game_registry",
+        "src.engine.luck_resolver",
+        "src.engine.persistence",
     }),
-    # plugin_host: package <-> host (2 modules)
+    # plugin_host: package + host responsibilities (7 modules)
     frozenset({
         "src.plugin_host",
+        "src.plugin_host.auth",
+        "src.plugin_host.capabilities",
         "src.plugin_host.host",
+        "src.plugin_host.installer",
+        "src.plugin_host.storage",
+        "src.plugin_host.supervisor",
+    }),
+    # adventures/engine: gate progress <-> module state <-> sanity (16 modules)
+    frozenset({
+        "src.adventures.gates",
+        "src.adventures.graph_v2",
+        "src.adventures.progress",
+        "src.engine.check_decisions",
+        "src.engine.modules",
+        "src.engine.modules.combat_extension_state",
+        "src.engine.modules.legacy_combat",
+        "src.engine.modules.profile_progression",
+        "src.engine.modules.resource_recovery",
+        "src.engine.modules.run_finale",
+        "src.engine.modules.skill_growth",
+        "src.engine.modules.storytelling",
+        "src.engine.progression",
+        "src.engine.story",
+        "src.engine.world_state",
+        "src.rulesets.sanity",
+    }),
+    # compat <-> engine: verdict label projection (2 modules)
+    frozenset({
+        "src.compat.verdict_labels",
+        "src.engine.check_verdict",
     }),
     # dnd2024: package <-> finale <-> runtime (3 modules)
     frozenset({
@@ -148,7 +198,7 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.features.validation",
         "src.rulesets.dnd2024.spells.font_of_magic",
     }),
-    # dnd2024: combat engine cluster (24 modules)
+    # dnd2024: combat engine cluster (26 modules)
     frozenset({
         "src.rulesets.dnd2024.combat",
         "src.rulesets.dnd2024.combat.attack_resolution",
@@ -164,6 +214,8 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.combat.obscurement",
         "src.rulesets.dnd2024.combat.reaction_spells",
         "src.rulesets.dnd2024.combat.reducer",
+        "src.rulesets.dnd2024.combat.reducer_spatial",
+        "src.rulesets.dnd2024.combat.reducer_turn",
         "src.rulesets.dnd2024.combat.resolution",
         "src.rulesets.dnd2024.combat.saving_throws",
         "src.rulesets.dnd2024.combat.spell_resolution",
@@ -181,23 +233,14 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.items.activation",
         "src.rulesets.dnd2024.items.charges",
     }),
-    # webui: api <-> assistant agent / content recovery services (15 modules)
+    # webui: package <-> api <-> assistant/agent (4 modules)
+    # #974 severed the content recovery / ui_actions edges and dissolved the old
+    # 15-module SCC; this is the remaining, smaller cycle.
     frozenset({
         "src.webui",
         "src.webui.api",
         "src.webui.services.assistant",
         "src.webui.services.assistant_agent",
-        "src.webui.services.assistant_agent_application",
-        "src.webui.services.assistant_agent_knowledge",
-        "src.webui.services.assistant_authoring",
-        "src.webui.services.assistant_game_lorebook_tools",
-        "src.webui.services.assistant_gameplay_tools",
-        "src.webui.services.assistant_library_tools",
-        "src.webui.services.assistant_recovery_tools",
-        "src.webui.services.assistant_world_tools",
-        "src.webui.services.content_metadata_recovery",
-        "src.webui.services.content_recovery",
-        "src.webui.services.ui_actions",
     }),
     # webui routes: assistant <-> assistant_agent (2 modules)
     frozenset({
@@ -276,8 +319,10 @@ def _imports(path: Path, module: str, modules: set[str]) -> set[str]:
         elif isinstance(node, ast.ImportFrom):
             base = _resolve_import(module, is_package, node)
             names.append(base)
-            if not node.module:
-                names.extend(f"{base}.{alias.name}" for alias in node.names)
+            # ``from pkg import submodule`` binds ``pkg.submodule`` even when the
+            # ``pkg`` part is present, so the alias must be resolved to its module
+            # target too (otherwise sibling-service edges and import cycles hide).
+            names.extend(f"{base}.{alias.name}" for alias in node.names)
         for name in names:
             target = _known_target(name, modules)
             if target and target != module:

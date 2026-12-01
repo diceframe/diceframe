@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 from typing import NamedTuple
 
@@ -55,36 +54,58 @@ BINARY_ENDPOINTS = {
 }
 
 
-ROUTE_RE = re.compile(
-    r"\b\w+\.router\.add_(?P<method>get|post|put|delete)\((?P<args>.+)\)|"
-    r"\b\w+\.router\.add_route\((?P<route_args>.+)\)",
-)
+ROUTE_METHODS = frozenset({"get", "post", "put", "delete", "patch"})
+
+
+def _route_registration(node: ast.Call) -> tuple[str | ast.expr, ast.expr, ast.expr] | None:
+    """Return ``(method, path_expr, handler_expr)`` for a router registration call.
+
+    Matches ``<app>.router.add_<verb>(...)`` and ``<app>.router.add_route(...)``.
+    The method is a literal string for ``add_<verb>`` and the first argument
+    expression for ``add_route``. Parsing the AST rather than a per-line regex
+    keeps registrations that are formatted across several lines in scope.
+    """
+    func = node.func
+    if not isinstance(func, ast.Attribute) or not isinstance(func.value, ast.Attribute):
+        return None
+    if func.value.attr != "router":
+        return None
+    if func.attr == "add_route":
+        if len(node.args) < 3:
+            return None
+        return node.args[0], node.args[1], node.args[2]
+    verb = func.attr.removeprefix("add_")
+    if not func.attr.startswith("add_") or verb not in ROUTE_METHODS:
+        return None
+    if len(node.args) < 2:
+        return None
+    return verb.upper(), node.args[0], node.args[1]
 
 
 def parse_routes_with_lines(source: str) -> list[tuple[str, str, str, int]]:
     """Parse route registrations, keeping the 1-based source line of each."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
     routes: list[tuple[str, str, str, int]] = []
-    for lineno, raw_line in enumerate(source.splitlines(), start=1):
-        line = raw_line.strip()
-        match = ROUTE_RE.search(line)
-        if not match:
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
             continue
+        registration = _route_registration(node)
+        if registration is None:
+            continue
+        method_node, path_node, handler_node = registration
         try:
-            if match.group("route_args"):
-                expr = ast.parse(f"f({match.group('route_args')})", mode="eval").body
-                args = expr.args
-                method = ast.literal_eval(args[0]).upper()
-                path = ast.literal_eval(args[1])
-                handler = args[2].id if hasattr(args[2], "id") else ast.unparse(args[2])
-            else:
-                expr = ast.parse(f"f({match.group('args')})", mode="eval").body
-                args = expr.args
-                method = match.group("method").upper()
-                path = ast.literal_eval(args[0])
-                handler = args[1].id if hasattr(args[1], "id") else ast.unparse(args[1])
-            routes.append((method, path, handler, lineno))
-        except Exception:
+            method = method_node if isinstance(method_node, str) else ast.literal_eval(method_node)
+            path = ast.literal_eval(path_node)
+        except (SyntaxError, TypeError, ValueError):
             continue
+        if not isinstance(method, str) or not isinstance(path, str):
+            continue
+        handler = handler_node.id if isinstance(handler_node, ast.Name) else ast.unparse(handler_node)
+        routes.append((method.upper(), path, handler, node.lineno))
+    routes.sort(key=lambda route: (route[3], route[1], route[0]))
     return routes
 
 

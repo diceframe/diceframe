@@ -205,6 +205,28 @@ def test_service_dependency_guard_allows_same_domain_assistant_splits() -> None:
     assert audit_architecture.service_dependency_errors(graph, frozenset()) == []
 
 
+def test_imports_expands_submodule_from_non_empty_package_module(tmp_path: Path) -> None:
+    """``from src.webui.services import beta`` must yield the sibling-service edge."""
+    alpha = _write(
+        tmp_path,
+        "src/webui/services/alpha.py",
+        "from src.webui.services import beta\n",
+    )
+    _write(tmp_path, "src/webui/services/beta.py", "")
+    modules = {"src.webui.services", "src.webui.services.alpha", "src.webui.services.beta"}
+    imports = audit_architecture._imports(alpha, "src.webui.services.alpha", modules)
+    assert imports == {"src.webui.services", "src.webui.services.beta"}
+
+
+def test_imports_expands_submodule_from_relative_package_import(tmp_path: Path) -> None:
+    """``from . import beta`` keeps working for the package-relative form."""
+    alpha = _write(tmp_path, "src/webui/services/alpha.py", "from . import beta\n")
+    _write(tmp_path, "src/webui/services/beta.py", "")
+    modules = {"src.webui.services", "src.webui.services.alpha", "src.webui.services.beta"}
+    imports = audit_architecture._imports(alpha, "src.webui.services.alpha", modules)
+    assert imports == {"src.webui.services", "src.webui.services.beta"}
+
+
 # ------------------------------------------------------------ synthetic: API handlers
 
 
@@ -292,6 +314,45 @@ def test_api_audit_follows_explicit_imports_only_into_audited_sources(tmp_path: 
         )
     }
     assert results == {"/api/item": "ok", "/api/other": "review"}
+
+
+def test_api_audit_parses_multiline_route_registrations(tmp_path: Path) -> None:
+    """Routes formatted across several lines must still be parsed and classified."""
+    routes = _write(
+        tmp_path,
+        "routes/multiline.py",
+        "def register(app):\n"
+        "    async def read_ok(request):\n"
+        '        return {"ok": True}\n'
+        "    async def read_raw(request):\n"
+        "        return request.rel_url\n"
+        "    app.router.add_get(\n"
+        '        "/api/good",\n'
+        "        read_ok,\n"
+        "    )\n"
+        "    app.router.add_patch(\n"
+        '        "/api/bad",\n'
+        "        read_raw,\n"
+        "    )\n"
+        "    app.router.add_route(\n"
+        '        "DELETE",\n'
+        '        "/api/delete",\n'
+        "        read_ok,\n"
+        "    )\n",
+    )
+    parsed = audit_api_contracts.parse_routes_with_lines(routes.read_text(encoding="utf-8"))
+    assert [(method, path, handler) for method, path, handler, _ in parsed] == [
+        ("GET", "/api/good", "read_ok"),
+        ("PATCH", "/api/bad", "read_raw"),
+        ("DELETE", "/api/delete", "read_ok"),
+    ]
+    results = {
+        route: marker
+        for marker, _method, route, _handler in audit_api_contracts.audit_sources(
+            [routes], tmp_path
+        )
+    }
+    assert results == {"/api/good": "ok", "/api/bad": "review", "/api/delete": "ok"}
 
 
 def test_api_audit_unknown_handler_fails_closed(tmp_path: Path) -> None:
