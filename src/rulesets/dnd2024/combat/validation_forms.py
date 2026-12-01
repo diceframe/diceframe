@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 from ..forms import FormState, FormStateError, bootstrap_known_forms, mode_for, restrictions
-from .obscurement import LAND_AID_RANGE_FT, SANCTUARY_MOVE_LIMIT_FT, SANCTUARY_RANGE_FT, sanctuary_zone_id
+from .obscurement import LAND_AID_RANGE_FT
 from .primitives import CombatIntentError, actor_kind as _actor_kind, canonical as _canonical
 
 def _cr_value(label: str) -> float:
@@ -191,36 +191,14 @@ class CombatValidationFormsMixin:
             raise CombatIntentError(f"origin must be within {limit} feet of you")
         return origin
 
-    def _validate_sanctuary_move(
-        self, combat: dict[str, Any], actor_id: str, intent: dict[str, Any],
-        economy: dict[str, Any],
-    ) -> None:
-        """Moving the Cube costs a Bonus Action, covers at most 60 feet, and only your own."""
-
-        if int(economy.get("bonus_action", 0) or 0) < 1:
-            raise CombatIntentError("the bonus action has already been spent")
-        # 区域 id 由服务端按施法者派生。reducer 会给每个法术区域用 caster 回填
-        # owner_id，所以"是我放的"不等于"是我的 Sanctuary"：只认 Sanctuary 本身。
-        zone = (combat.get("zones") or {}).get(sanctuary_zone_id(actor_id))
-        if (
-            not isinstance(zone, dict)
-            or str(zone.get("kind") or "") != "sanctuary"
-            or str(zone.get("owner_id") or "") != actor_id
-        ):
-            raise CombatIntentError("that sanctuary is not yours")
-        origin = self._origin_position(intent, combat, actor_id, SANCTUARY_RANGE_FT)
-        if abs(origin - int(zone.get("origin", 0) or 0)) > SANCTUARY_MOVE_LIMIT_FT:
-            raise CombatIntentError(
-                f"the sanctuary can move at most {SANCTUARY_MOVE_LIMIT_FT} feet"
-            )
-
     def _validate_land_feature(
         self, instance: Any, intent: dict[str, Any], state: dict[str, Any],
     ) -> None:
-        """Circle of the Land 的主动能力：谁能不能用、够不够付、点在哪。
+        """Circle of the Land 的主动能力（Land's Aid）：谁能不能用、够不够付、点在哪。
 
-        一维投影下"点"就是坐标线上的一个位置：客户端给的 origin 必须落在
-        60/120 尺之内，超出即拒绝，不做静默截断。
+        Nature's Sanctuary 已迁到 ``class_capability`` 通道；这里只服务
+        ``land_aid`` 意图。一维投影下"点"就是坐标线上的一个位置：客户端给的
+        origin 必须落在 60 尺之内，超出即拒绝，不做静默截断。
         """
 
         actor_id = str(intent.get("actor_id") or "")
@@ -228,26 +206,17 @@ class CombatValidationFormsMixin:
         if kind != "player":
             raise CombatIntentError("only a player can use a land feature")
         character = _canonical(instance.get_character_sheet(raw_id))
-        intent_type = str(intent.get("type"))
-        feature_id = "natures_sanctuary" if intent_type == "nature_sanctuary" else "lands_aid"
+        feature_id = "lands_aid"
         if not self.features.has_feature(character, feature_id):
             raise CombatIntentError(f"{feature_id} is not granted to this character")
         combat = state.get("combat") or {}
         economy = combat.get("economy") or {}
-        mode = str(intent.get("mode") or "create")
-        if feature_id == "natures_sanctuary" and mode == "move":
-            self._validate_sanctuary_move(combat, actor_id, intent, economy)
-            return
         if int(economy.get("action", 0) or 0) < 1:
             raise CombatIntentError("the action has already been spent")
         uses = self._class_resource_state(character, "wild_shape")
         if uses["current"] < 1:
             raise CombatIntentError("no Wild Shape uses left")
-        limit = LAND_AID_RANGE_FT if feature_id == "lands_aid" else SANCTUARY_RANGE_FT
-        origin = self._origin_position(intent, combat, actor_id, limit)
-        if feature_id == "natures_sanctuary":
-            # 区域 id 由服务端派生；新建只替换自己的那一个 Cube。
-            return
+        origin = self._origin_position(intent, combat, actor_id, LAND_AID_RANGE_FT)
         raw_targets = intent.get("damage_targets") or []
         if not isinstance(raw_targets, list):
             raise CombatIntentError("damage_targets must be a list")
