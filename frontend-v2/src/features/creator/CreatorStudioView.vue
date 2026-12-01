@@ -285,6 +285,71 @@ async function deleteFile(path: string) {
   finally { projectAction.value = '' }
 }
 
+const createMenuOpen = ref(false)
+function sanitizeFileSlug(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+}
+async function quickCreateFile(kind: 'manuscript' | 'npc' | 'location' | 'encounter' | 'item') {
+  createMenuOpen.value = false
+  if (!project.value || projectAction.value) return
+  const defaultTitle = {
+    manuscript: zh.value ? '新章节' : 'new-chapter',
+    npc: zh.value ? '新角色' : 'new-npc',
+    location: zh.value ? '新地点' : 'new-location',
+    encounter: zh.value ? '新遭遇' : 'new-encounter',
+    item: zh.value ? '新物品' : 'new-item',
+  }[kind]
+  const rawName = window.prompt(
+    zh.value ? `输入名称（将自动生成文件路径）：` : `Enter name:`,
+    defaultTitle,
+  )
+  if (!rawName || !rawName.trim()) return
+  const title = rawName.trim()
+  const slug = sanitizeFileSlug(title) || `${kind}-${Date.now().toString(36).slice(-4)}`
+  let path = ''
+  let content = ''
+  if (kind === 'manuscript') {
+    const existing = Object.keys(project.value.files).filter(p => p.startsWith('manuscript/')).length
+    const prefix = String(existing + 1).padStart(2, '0')
+    path = `manuscript/${prefix}-${slug}.md`
+    content = `# ${title}\n\n## 第一节\n\n### 场景 1\n\n在这里开始写作。\n`
+  } else {
+    const folder = { npc: 'npcs', location: 'locations', encounter: 'encounters', item: 'items' }[kind]
+    path = `content/${folder}/${slug}.json`
+    content = JSON.stringify({ kind, id: slug, name: title, description: '' }, null, 2) + '\n'
+  }
+  await saveFileContent(path, content)
+  selectPath(path)
+}
+
+async function renameFile(oldPath: string) {
+  if (!project.value || projectAction.value || oldPath === 'plugin.json') return
+  const nextRaw = window.prompt(zh.value ? '输入新的文件路径：' : 'Enter new file path:', oldPath)
+  const nextPath = (nextRaw || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  if (!nextPath || nextPath === oldPath) return
+  if (project.value.files[nextPath] !== undefined) {
+    error.value = zh.value ? `目标文件已存在：${nextPath}` : `Target file already exists: ${nextPath}`
+    return
+  }
+  const content = project.value.files[oldPath] ?? ''
+  projectAction.value = 'save'
+  try {
+    const r = await creatorApi.update(project.value.id, {
+      expected_revision: project.value.revision,
+      files: { [nextPath]: content },
+      remove: [oldPath],
+    })
+    project.value = r.project
+    if (oldPath.startsWith('manuscript/') || nextPath.startsWith('manuscript/')) {
+      manuscriptDiff.value = {}
+      void loadCompile()
+    }
+    selectPath(nextPath)
+    notice.value = zh.value ? `已重命名为 ${nextPath}` : `Renamed to ${nextPath}`
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
+}
+
 async function deleteProject() {
   if (!project.value || !window.confirm(copy.value.projectDeleteConfirm)) return
   projectAction.value = 'delete'
@@ -496,14 +561,32 @@ watch(projectId, load)
     <div v-else-if="project" class="wb-body" :class="{ 'nav-open': navOpen, 'ai-collapsed': aiCollapsed }">
       <div v-if="navOpen" class="wb-backdrop" @click="navOpen = false"></div>
       <aside class="wb-nav" :aria-label="zh ? '目录' : 'Navigation'">
-        <div class="wb-nav-head"><strong>{{ zh ? '目录' : 'Contents' }}</strong></div>
+        <div class="wb-nav-head">
+          <strong>{{ zh ? '目录' : 'Contents' }}</strong>
+          <div class="wb-nav-create-wrap">
+            <button type="button" class="wb-nav-add" data-testid="wb-new-manuscript" :title="zh ? '新建手稿' : 'New manuscript'" @click="quickCreateFile('manuscript')">+ {{ zh ? '稿件' : 'Doc' }}</button>
+            <button type="button" class="wb-nav-add" data-testid="wb-new-asset-toggle" :title="zh ? '新建资产' : 'New asset'" @click="createMenuOpen = !createMenuOpen">+ {{ zh ? '资产' : 'Asset' }}</button>
+            <div v-if="createMenuOpen" class="wb-nav-create-menu" data-testid="wb-new-asset-menu">
+              <button type="button" data-create="npc" @click="quickCreateFile('npc')">{{ zh ? '+ 新建 NPC' : '+ New NPC' }}</button>
+              <button type="button" data-create="location" @click="quickCreateFile('location')">{{ zh ? '+ 新建地点' : '+ New location' }}</button>
+              <button type="button" data-create="encounter" @click="quickCreateFile('encounter')">{{ zh ? '+ 新建遭遇' : '+ New encounter' }}</button>
+              <button type="button" data-create="item" @click="quickCreateFile('item')">{{ zh ? '+ 新建物品' : '+ New item' }}</button>
+            </div>
+          </div>
+        </div>
         <input v-model="navSearch" class="wb-search" type="search" :placeholder="zh ? '搜索稿件或文件…' : 'Search…'" :aria-label="zh ? '搜索目录' : 'Search navigation'">
         <div class="wb-tree">
           <button type="button" :class="['wb-row', { active: selection?.view === 'overview' }]" @click="selectItem({ id: 'overview', label: zh ? '总览' : 'Overview', view: 'overview' })">▦ {{ zh ? '总览' : 'Overview' }}</button>
           <template v-for="group in filteredGroups" :key="group.id">
             <button type="button" class="wb-group" :aria-expanded="isGroupOpen(group.id)" @click="toggleGroup(group.id)"><span class="wb-chev" :class="{ closed: !isGroupOpen(group.id) }">⌄</span>{{ group.label }}<span class="wb-count">{{ group.items.length }}</span></button>
             <template v-if="isGroupOpen(group.id)">
-              <button v-for="item in group.items" :key="item.id" type="button" :class="['wb-row', { active: selection?.id === item.id }]" @click="selectItem(item)">{{ item.label }}</button>
+              <div v-for="item in group.items" :key="item.id" class="wb-row-wrap">
+                <button type="button" :class="['wb-row', { active: selection?.id === item.id }]" @click="selectItem(item)">{{ item.label }}</button>
+                <div v-if="item.path && item.path !== 'plugin.json'" class="wb-row-ops">
+                  <button type="button" class="wb-row-op" data-testid="wb-rename-file" :title="zh ? '重命名' : 'Rename'" @click.stop="renameFile(item.path)">✎</button>
+                  <button type="button" class="wb-row-op danger" data-testid="wb-delete-file" :title="zh ? '删除' : 'Delete'" @click.stop="deleteFile(item.path)">×</button>
+                </div>
+              </div>
             </template>
           </template>
         </div>
@@ -594,8 +677,21 @@ watch(projectId, load)
 .wb-loading { padding: 2rem; }
 .wb-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .wb-nav { flex: none; width: 232px; display: flex; flex-direction: column; border-right: 1px solid var(--df-border-soft); background: var(--df-surface-1); min-height: 0; }
-.wb-nav-head { padding: 10px 12px 6px; }
+.wb-nav-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 10px 6px 12px; position: relative; }
 .wb-nav-head strong { font-size: 12px; font-weight: 600; color: var(--df-text-muted); }
+.wb-nav-create-wrap { display: flex; align-items: center; gap: 4px; position: relative; }
+.wb-nav-add { padding: 2px 7px; border: 1px solid var(--df-border-soft); border-radius: 6px; background: var(--df-surface-2); color: var(--df-text-secondary); font: inherit; font-size: 11px; cursor: pointer; }
+.wb-nav-add:hover { border-color: var(--df-interactive); color: var(--df-text); }
+.wb-nav-create-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 50; min-width: 128px; padding: 4px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-1); box-shadow: 0 8px 24px rgba(0,0,0,.22); display: grid; gap: 2px; }
+.wb-nav-create-menu button { padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--df-text-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.wb-nav-create-menu button:hover { background: var(--df-surface-2); color: var(--df-text); }
+.wb-row-wrap { position: relative; display: flex; align-items: center; }
+.wb-row-wrap .wb-row { padding-right: 44px; }
+.wb-row-ops { position: absolute; right: 4px; display: none; align-items: center; gap: 2px; }
+.wb-row-wrap:hover .wb-row-ops, .wb-row-wrap:focus-within .wb-row-ops { display: inline-flex; }
+.wb-row-op { width: 20px; height: 20px; display: inline-grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--df-text-muted); font-size: 12px; cursor: pointer; }
+.wb-row-op:hover { background: var(--df-surface-2); color: var(--df-text); }
+.wb-row-op.danger:hover { color: var(--df-danger-strong); }
 .wb-search { margin: 0 10px 8px; height: 32px; padding: 0 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); color: var(--df-text); font: inherit; font-size: 12px; width: calc(100% - 20px); box-sizing: border-box; }
 .wb-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; }
 .wb-row { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--df-text-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
