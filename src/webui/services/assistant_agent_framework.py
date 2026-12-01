@@ -24,6 +24,7 @@ from src.assistant_agent_limits import DEFAULT_TASK_MAX_TOKENS
 from src.localization.messages import t
 from src.webui.services.assistant_creator_reads import FILE_TOOL, READ_TOOLS, preserve_source_observations
 
+logger = logging.getLogger('trpg')
 usage_logger = logging.getLogger('trpg.llm_usage')
 
 
@@ -77,12 +78,34 @@ HISTORY_OLDER_CHARS = 1200
 # 必须明显高于实际 payload：超过上限会退化成 truncated preview，把对话和工程卡
 # 一起丢掉。能力目录随工具增加而变长，12K 曾因新增三个 creator 工具被击穿。
 HISTORY_FIRST_CHARS = 16000
-# 总量上限按可严格执行的口径设定：首条（结构化压缩后 ≤16K）+ 最近窗口
-# （每条压缩后 ≤4K × 6）+ 中间回收余量；所有消息经压缩后均有单条上限，
-# 因此该总量可被真正执行（review 第二轮 P1-2）。
-HISTORY_TOTAL_CHARS = 60000
+# 总量上限。实测一轮 Creator 任务把历史顶到 58,811 chars，稳态每轮请求约
+# 28.5k input token，12 次请求就吃掉整个 256k 任务预算。降到现在这个量级
+# 靠的不是“丢得更多”，而是淘汰顺序：先舍可重读的工具观察，最后才动对话。
+# 单条帽（HISTORY_RECENT_CHARS）不能再降：能力索引 / describe 观察约 4K，
+# 压到 2.4K 会把分页目录尾部的条目截掉，检索链路直接断掉。
+HISTORY_TOTAL_CHARS = 40000
 # 观察结果进入历史的单条上限：模型不需要完整原文也能继续工作。
 OBSERVATION_CHARS = 6000
+
+# —— 折叠（模型写的滚动摘要）——
+# 有界化到极限时仍会丢掉整条消息，那部分对话就彻底消失了。所以在真的开始
+# 丢弃之前，先把“即将被丢的内容”折叠成一段摘要，随 payload 带到后续请求。
+# 折叠本身是一次请求，因此必须节流、受预算约束，且失败只能降级。
+FOLD_MIN_INTERVAL = 3        # 两次折叠之间至少间隔的规划请求数
+FOLD_INPUT_CHARS = 10000     # 折叠输入上限（被丢弃内容拼起来后截断）
+FOLD_OUTPUT_CHARS = 1200     # 折叠输出上限：摘要本身不进无界增长
+FOLD_BUDGET_SHARE = 0.25     # 任务预算剩余不足这个比例时不再折叠
+FOLD_PROMPT = (
+    "You are compacting an agent transcript for itself. Rewrite it as a short factual brief "
+    "that the agent can rely on after the originals are gone.\n"
+    "Rules:\n"
+    "- Keep every identifier, path, revision, hash, offset, count, approval id and file name "
+    "exactly as written. Never paraphrase or invent them.\n"
+    "- Keep what the user asked for, what was already done, and what is still pending.\n"
+    "- Drop prose, greetings and duplicated tool output detail.\n"
+    "- Do not add new instructions, permissions or tool names.\n"
+    "- Answer with the brief only, in the same language as the transcript."
+)
 
 
 # 可解析 JSON 的字符串不做「合法即整保」：那会让 40K 总量彻底失效
@@ -210,19 +233,142 @@ def _latest_user_request(dumped: list) -> str:
     return ''
 
 
-def _bound_history(history: list) -> list:
-    """三段固定 + 预算回收：第 0 条任务消息、最近窗口、按预算回收的中间历史。
+def _message_cost(message: Any) -> int:
+    return len(json.dumps(message, ensure_ascii=False))
+
+
+def _omit_observation_source(message: dict, seen_ranges: set[tuple]) -> tuple[dict, bool]:
+    """把可重读的工具观察降为定位器，取代丢弃整条消息。
+
+    工程文件的源文本存在磁盘上，模型拿着 path/revision/offset 再读一次就能
+    拿到，比把它留在历史里每轮重发便宜得多。丢弃的是正文，锚点全留。
+    """
+    omitted = preserve_source_observations(message, seen_ranges, omit_source=True)
+    return omitted, _message_cost(omitted) < _message_cost(message)
+
+
+def _compact_observation(message: dict) -> tuple[dict, bool]:
+    """非可重读的工具返回：保留身份/状态/引用键，丢掉正文体积。"""
+    parts = []
+    changed = False
+    for part in message.get('parts', []):
+        content = part.get('content')
+        if part.get('part_kind') == 'tool-return' and isinstance(content, (dict, list)):
+            compacted = _walk_bound(content, HISTORY_OLDER_CHARS)
+            if _message_cost(compacted) < _message_cost(content):
+                part = {**part, 'content': compacted}
+                changed = True
+        parts.append(part)
+    return ({**message, 'parts': parts}, True) if changed else (message, False)
+
+
+def _fit_middle(middle: list, budget: int, seen_ranges: set[tuple]) -> tuple[list, int]:
+    """按代价从低到高回收中间历史，直到装下预算。
+
+    三级降级，每级只在上一级用尽后才继续：
+    1. 可重读观察→定位器（源在磁盘上，重读比保留便宜且精确）；
+    2. 其余工具返回→白名单键（身份与状态留着，正文丢掉）；
+    3. 整条消息移除（只有对话与首条任务消息能走到这里）。
+    这样体量优先出自“可恢复的信息”，而不是先砍掉对话。
+    """
+    middle = list(middle)
+    total = sum(_message_cost(message) for message in middle)
+    if total <= budget:
+        return middle, 0
+
+    # 1) 可重读观察。从旧到新；旧的比新的更可能已用完。
+    for index, message in enumerate(middle):
+        if total <= budget:
+            return middle, 0
+        shrunk, changed = _omit_observation_source(message, seen_ranges)
+        if changed:
+            total -= _message_cost(message) - _message_cost(shrunk)
+            middle[index] = shrunk
+    if total <= budget:
+        return middle, 0
+
+    # 2) 其余工具返回的结构化压缩。
+    for index, message in enumerate(middle):
+        if total <= budget:
+            return middle, 0
+        shrunk, changed = _compact_observation(message)
+        if changed:
+            total -= _message_cost(message) - _message_cost(shrunk)
+            middle[index] = shrunk
+    if total <= budget:
+        return middle, 0
+
+    # 3) 最后才丢整条，仍从最旧的开始。
+    keep_from = 0
+    while keep_from < len(middle) and total > budget:
+        total -= _message_cost(middle[keep_from])
+        keep_from += 1
+    return middle[keep_from:], keep_from
+
+
+def _fold_view(value: Any, limit: int = 200) -> Any:
+    """折叠输入的观察缩略：结构键原样，正文不进去。
+
+    工程文件正文可重读，把它塞进摘要请求既贵又会诱使模型去概括源码，
+    而模型真正需要的是“读过哪些范围”这个事实。
+    """
+    if isinstance(value, dict) and isinstance(value.get('content'), str):
+        value = {key: item for key, item in value.items() if key != 'content'}
+    return _walk_bound(value, limit)
+
+
+def _fold_source(dropped: list, previous: str, limit: int = FOLD_INPUT_CHARS) -> str:
+    """把即将被丢弃的消息拼成折叠输入；旧的优先，超出限制就截断尾部。
+
+    只有纯工具往返、没有一句对话时不折叠：摘要存在的意义是保住叙述，
+    而工具调用本身不带叙述，为它付一次请求不划算。
+    """
+    lines: list[str] = []
+    narrative = False
+    for message in dropped:
+        for part in message.get('parts', []):
+            kind = part.get('part_kind')
+            if kind == 'user-prompt':
+                content = str(part.get('content') or '').strip()
+                if content:
+                    lines.append(f'user: {content}')
+                    narrative = True
+            elif kind == 'text':
+                content = str(part.get('content') or '').strip()
+                if content:
+                    lines.append(f'assistant: {content}')
+                    narrative = True
+            elif kind == 'tool-call':
+                lines.append(f"call {part.get('tool_name')}: "
+                             f"{json.dumps(part.get('args') or {}, ensure_ascii=False)[:200]}")
+            elif kind == 'tool-return':
+                lines.append(f"result {part.get('tool_name')}: "
+                             f"{json.dumps(_fold_view(part.get('content')), ensure_ascii=False)[:400]}")
+    if not narrative:
+        return ''
+    chunk = '\n'.join(lines)[:limit]
+    if not chunk:
+        return ''
+    if previous:
+        return f'Previous brief:\n{previous}\n\nNew transcript to fold in:\n{chunk}'
+    return f'Transcript to fold in:\n{chunk}'
+
+
+def _bound_plan(history: list) -> tuple[list, list[int]]:
+    """三段固定 + 分级回收，返回有界历史及被整条丢弃的原始下标。
 
     第 0 条（任务目标 / 初始 payload）与最近窗口无条件保留——先单独提取
     固定，再从尾部向前在剩余预算内回收更早的历史，最后按原始顺序拼接。
     反向循环遇顶 break 绝不会影响这两段（review 第二轮 P1-1：旧实现的正向
     break 根本走不到 index 0，保护形同虚设）。超大的第 0 条走结构化压缩
-    而非任意截断；被舍弃的中间消息直接移除，不插合成条目（会破坏
-    pydantic-ai 的消息形状契约）。
-    """
+    而非任意截断；中间历史按 ``_fit_middle`` 的三级降级回收，不插合成条目
+    （会破坏 pydantic-ai 的消息形状契约）。
 
+    丢弃下标是给折叠用的：只有整条消失的消息才需要模型摘要，第 1/2 级的
+    降级已经保留了可恢复的锚点。
+    """
     if not history:
-        return []
+        return [], []
     total = len(history)
     recent_start = max(1, total - HISTORY_RECENT_MESSAGES)
 
@@ -233,41 +379,36 @@ def _bound_history(history: list) -> list:
 
     # 1) 第 0 条任务消息：结构化压缩到固定预算（身份 / 目录索引保留）。
     first = _walk_bound(history[0], HISTORY_FIRST_CHARS)
-    first_cost = len(json.dumps(first, ensure_ascii=False))
+    first_cost = _message_cost(first)
     if first_cost > HISTORY_FIRST_CHARS:
         # 结构保留的深度收缩：内容键与白名单键按更小的帽压缩，消息的
         # kind / parts 形状原样保留（review 第三轮 P1-2：truncated 包装
         # 会丢掉任务结构，伪装成别的消息继续跑）。
         first = _walk_bound(history[0], 600)
-        first_cost = len(json.dumps(first, ensure_ascii=False))
+        first_cost = _message_cost(first)
         if first_cost > HISTORY_FIRST_CHARS:
             first = _walk_bound(history[0], 200)
+            first_cost = _message_cost(first)
 
     # 2) 最近窗口无条件保留。
     recent: list = []
     for index in range(total - 1, recent_start - 1, -1):
         recent.append(bound_at(index, HISTORY_RECENT_CHARS))
     recent.reverse()
-    recent_cost = sum(len(json.dumps(message, ensure_ascii=False)) for message in recent)
+    recent_cost = sum(_message_cost(message) for message in recent)
 
-    # 3) 中间历史从新到旧回收，直到把剩余预算用完。
-    middle: list = []
-    middle_cost = 0
+    # 3) 中间历史：先按单条帽压，再按分级回收装进剩余预算。
+    middle = [bound_at(index, HISTORY_OLDER_CHARS)
+              for index in range(1, recent_start)]
     budget = max(0, HISTORY_TOTAL_CHARS - first_cost - recent_cost)
-    for index in range(recent_start - 1, 0, -1):
-        message = bound_at(index, HISTORY_OLDER_CHARS)
-        cost = len(json.dumps(message, ensure_ascii=False))
-        if middle_cost + cost > budget:
-            # If an older source page no longer fits, keep its ref/offsets when
-            # possible instead of leaving a clipped string labelled as exact.
-            message = preserve_source_observations(message, seen_ranges, omit_source=True)
-            cost = len(json.dumps(message, ensure_ascii=False))
-            if middle_cost + cost > budget:
-                break
-        middle.append(message)
-        middle_cost += cost
-    middle.reverse()
-    return [first, *middle, *recent]
+    middle, dropped_count = _fit_middle(middle, budget, seen_ranges)
+    # 中间段在 history 中的下标是 1..recent_start-1，丢弃发生在其最旧一端。
+    return [first, *middle, *recent], list(range(1, 1 + dropped_count))
+
+
+def _bound_history(history: list) -> list:
+    """有界历史（见 ``_bound_plan``）。"""
+    return _bound_plan(history)[0]
 
 
 class DiceFrameModel(Model):
@@ -283,6 +424,9 @@ class DiceFrameModel(Model):
         self.task_max_tokens = task_max_tokens
         # Only reported usage counts. Missing usage isn't a zero-cost guarantee.
         self.task_used = 0
+        # 折叠出来的滚动摘要：被淘汰的对话以叙述形式继续随 payload 带下去。
+        self.folded_history = ''
+        self._requests_since_fold = FOLD_MIN_INTERVAL
 
     @property
     def model_name(self) -> str:
@@ -309,6 +453,40 @@ class DiceFrameModel(Model):
         await self.emit('usage', usage)
         return usage
 
+    async def _maybe_fold(self, dumped: list, dropped: list[int]) -> None:
+        """把即将被丢弃的对话折叠成摘要，下次请求起随 payload 带下去。
+
+        - 只在“确实要丢东西”时触发，不按体积猜；
+        - 节流与预算约束避免摘要本身吃预算；
+        - 任何失败只记日志：折叠是优化，不是正确性依赖。
+        """
+        if not dropped:
+            self._requests_since_fold += 1
+            return
+        if self._requests_since_fold < FOLD_MIN_INTERVAL:
+            self._requests_since_fold += 1
+            return
+        if self.task_max_tokens - self.task_used < self.task_max_tokens * FOLD_BUDGET_SHARE:
+            return
+        source = _fold_source([dumped[index] for index in dropped], self.folded_history)
+        if not source:
+            return
+        try:
+            response = await self.client.call_tools(
+                FOLD_PROMPT, source, tools=[], max_tokens=min(self.max_tokens, 2048),
+                force_tool_choice=False)
+        except Exception as exc:  # noqa: BLE001 - 折叠失败不得影响本轮任务
+            logger.warning('history fold failed, keeping unmapped transcript: %s', type(exc).__name__)
+            # 已经发出去的尝试同样受节流约束，否则故障供应商会被每轮重试一次。
+            self._requests_since_fold = 0
+            return
+        # 折叠的 token 同样计入任务预算：它也是真实花费。
+        await self._record_usage(response)
+        text = str(getattr(response, 'content', '') or '').strip()
+        if text:
+            self.folded_history = text[:FOLD_OUTPUT_CHARS]
+        self._requests_since_fold = 0
+
     async def request(self, messages, model_settings, model_request_parameters):
         if self.task_used >= self.task_max_tokens:
             raise self._budget_exceeded()
@@ -322,7 +500,9 @@ class DiceFrameModel(Model):
         # Keep the correlated tool observations and retry prompts, bounded:
         # provider failover stays in LLMClient, context size stays in here.
         dumped = ModelMessagesTypeAdapter.dump_python(messages, mode="json", exclude_none=True)
-        history = _bound_history(dumped)
+        history, dropped = _bound_plan(dumped)
+        # 真的开始丢弃历史时才折叠（见 FOLD_* 常量）。
+        await self._maybe_fold(dumped, dropped)
         instructions = "\n\n".join(part.content for message in messages
             for part in message.parts if part.part_kind == "system-prompt")
         if parameters.instruction_parts:
@@ -336,7 +516,8 @@ class DiceFrameModel(Model):
         # 用户指令重新钉在每次请求的末尾，随历史增长始终可见。
         latest = _latest_user_request(dumped)
         user_message = json.dumps({'agent_history': history, **(
-            {'latest_user_request': latest} if latest else {})}, ensure_ascii=False)
+            {'latest_user_request': latest} if latest else {}), **(
+            {'folded_history': self.folded_history} if self.folded_history else {})}, ensure_ascii=False)
         if usage_logger.isEnabledFor(logging.INFO):
             project_observations = [part.get('content') for message in history for part in message.get('parts', [])
                                     if part.get('part_kind') == 'tool-return'
@@ -349,6 +530,7 @@ class DiceFrameModel(Model):
                 # instructions_chars 只有 5390），看起来像“历史吃掉了预算”。
                 'schema_chars': len(json.dumps(schemas, ensure_ascii=False)),
                 'tool_count': len(schemas),
+                'folded_chars': len(self.folded_history),
                 'creator_observations': len(project_observations),
                 'creator_observation_chars': sum(len(part) if isinstance(part, str)
                     else len(json.dumps(part, ensure_ascii=False)) for part in project_observations),
