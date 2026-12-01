@@ -679,24 +679,67 @@ _HALF_CELL = 0.5
 _AREA_EPSILON = 1e-9
 
 
+#: How a zone's origin is derived from the anchor token.
+#:
+#: ``intersection`` is the 2024 DMG convention for an area laid on a grid: the
+#: origin sits on a grid intersection, and coverage is then judged per cell.  It
+#: is what the current cast path uses because a cast has no placement intent --
+#: the caster names a target, and the target's cell supplies the origin.
+#:
+#: ``centre`` keeps the token's footprint centre, which can be the middle of a
+#: cell or any point inside the footprint.  It exists so that "where the area is
+#: centred" is a decision the caller can make rather than a fact baked into the
+#: geometry: the coverage rule accepts any float origin (a 20-foot sphere takes
+#: 52 cells around an intersection, 45 around a cell centre), and once a
+#: targeting intent lets a player place an area freely, that is the path it
+#: takes.  The board is not a constraint on where an area may be; it only says
+#: which cells an area of a given shape at a given point covers.
+ORIGIN_INTERSECTION = "intersection"
+ORIGIN_CENTRE = "centre"
+ORIGIN_SNAPS = frozenset({ORIGIN_INTERSECTION, ORIGIN_CENTRE})
+
+
 def anchor_intersection(position: Mapping[str, Any]) -> dict[str, float]:
     """The grid intersection a token's origin falls on, in cells.
 
-    The 2024 DMG puts an area's origin on an intersection, not in the middle of
-    a cell, and the origin decides how many cells the area covers: a 20-foot
-    sphere around an intersection takes 52 cells, the same sphere centred on a
-    cell takes 45.  This is the only place that converts, so every caller gets
-    the same convention.
-
-    A one-cell or odd-sided footprint has its centre on an intersection and the
-    rounding changes nothing.  An even-sided one (a large creature on a 2×2
-    footprint) sits on an intersection itself, and its centre lands in the
-    middle of that block; flooring picks the corner the token is anchored at
-    instead of inventing a point half a cell from every cell it occupies.
+    This is the ``intersection`` snap of :func:`anchor_centre`: the footprint
+    centre, floored to the grid.  A one-cell or odd-sided footprint already has
+    its centre on an intersection, so the rounding changes nothing; an
+    even-sided one (a large creature on a 2×2 footprint) sits on an
+    intersection itself and its centre lands in the middle of that block, where
+    flooring picks the corner the token is anchored at.
     """
 
     x, y = _anchor(position)
     return {"x": float(math.floor(x)), "y": float(math.floor(y))}
+
+
+def anchor_centre(position: Mapping[str, Any]) -> dict[str, float]:
+    """A token's footprint centre, in cells, as a float point.
+
+    Not snapped: on a one-cell footprint this is the middle of the cell
+    (``x + 0.5``), which is a legal origin for an area -- just not the one the
+    grid convention picks when an area is laid on the grid.
+    """
+
+    x, y = _anchor(position)
+    return {"x": x, "y": y}
+
+
+def snap_origin(point: Mapping[str, Any], snap: str) -> dict[str, float]:
+    """Apply one origin convention to an arbitrary point, in cells.
+
+    Only the origin is affected; the area geometry never learns which convention
+    produced it.
+    """
+
+    if snap not in ORIGIN_SNAPS:
+        raise SpatialError("INVALID_ORIGIN_SNAP", f"unknown origin snap: {snap}")
+    x = float(point.get("x", 0) or 0)
+    y = float(point.get("y", 0) or 0)
+    if snap == ORIGIN_INTERSECTION:
+        return {"x": float(math.floor(x)), "y": float(math.floor(y))}
+    return {"x": x, "y": y}
 
 
 def area_covered_cells(
@@ -704,8 +747,11 @@ def area_covered_cells(
 ) -> set[tuple[int, int]]:
     """Every cell covered by at least half, per the 2024 grid rule.
 
-    The area is ``{shape, size_ft, origin_point}`` where ``origin_point`` is a
-    grid intersection in cell coordinates.  ``cube`` is centred on the origin,
+    The area is ``{shape, size_ft, origin_point}`` where ``origin_point`` is any
+    point in cell coordinates -- an intersection, a cell centre, or an arbitrary
+    float.  Where it came from is the caller's business: the grid convention
+    snaps it to an intersection (:data:`ORIGIN_INTERSECTION`), and a free
+    placement would not snap at all.  ``cube`` is centred on the origin,
     matching what theater combat already assumes (``± size/2``); the cube's face
     orientation is not modelled yet -- that needs the direction field the
     reserved shapes bring.
@@ -835,17 +881,22 @@ def _circle_integral(a: float, b: float, radius: float) -> float:
 
 
 def zone_origin_point(
-    combat: Mapping[str, Any], actor_id: str,
+    combat: Mapping[str, Any], actor_id: str, *, snap: str = ORIGIN_INTERSECTION,
 ) -> dict[str, float] | None:
-    """The grid intersection an actor's zone is placed on, or ``None`` if it has no cell.
+    """The point an actor's zone is placed on, or ``None`` if it has no cell.
 
-    Zone creation needs a point on the board.  Placement is still "where the
-    anchor stands" -- arbitrary placement needs a targeting intent, which is a
-    later slice; returning ``None`` keeps that limitation explicit instead of
-    inventing coordinates.
+    ``snap`` decides which origin convention applies and nothing else: the
+    default is the 2024 DMG grid convention (``intersection``), because a cast
+    names a target rather than a point, and the target's cell is all the
+    placement information there is.  ``centre`` returns the footprint centre
+    unsnapped, which is what a free placement would hand to the geometry once a
+    targeting intent exists.
+
+    Returning ``None`` is not a placement decision -- it means the board does
+    not know where this actor is, and the caller decides what that costs.
     """
 
     try:
-        return anchor_intersection(position_of(combat, str(actor_id)))
+        return snap_origin(anchor_centre(position_of(combat, str(actor_id))), snap)
     except SpatialError:
         return None

@@ -367,4 +367,17 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
 
 **实测**（5 尺格、源点取格交点）：10 尺 12 格、15 尺 32 格、20 尺 52 格、30 尺 112 格、5 尺 4 格；同一球若放在格心分别是 9 / 25 / 45 / 109 / 1 格，这条差异现在有用例钉住。
 
-**未改、留作记录**：立方仍居中（`± size/2`），与 theater 一致；锥与线仍抛 `AREA_SHAPE_UNSUPPORTED`；`zone.moved` 只改 `origin`、不动 `origin_point`，步 4 的可移动区域在 grid 下要一并处理。
+#### 原点是"约定"，不是"几何约束"（2026-12-01 复核后修正）
+
+初版把"放在格交点"写成了几何层的规则，这是过头的读法，已按分层重做：
+
+- **网格约定**：2024 DMG 说"**把区域摊在格上时**，原点取格交点"。它约束的是"摊在格上"这一种放置方式，不是"任何区域都必须落在交点"。
+- **几何层**：`area_covered_cells` 本来就不关心原点从哪来，任意浮点都算（`{4.75, 6.2}` 这样的点也接受）。它只回答"某形状在某点覆盖了哪些格"。
+- **谁决定放哪**：调用方。`zone_origin_point(combat, actor, snap=...)` 现在是显式参数：
+  - `ORIGIN_INTERSECTION`（默认）：格交点，**当前施放路径**用它，因为一次施放的意图里只有"对谁"、没有"放在哪"，目标的格就是全部放置信息；
+  - `ORIGIN_CENTRE`：脚长中心不取整（`x + 0.5`），是自由放置接上 targeting 意图后要走的路径；
+  - 任意点：`snap_origin(point, ORIGIN_CENTRE)` 原样返回，等价于"不吸附"。
+
+`anchor_point`（格心，无取整）与 `anchor_intersection`（取交点）都保留，外加 `snap_origin` 收口；三条路径共用同一个 `_anchor`。未知的 snap 抛 `INVALID_ORIGIN_SNAP`。
+
+**未改、留作记录**：立方仍居中（`± size/2`），与 theater 一致；锥与线仍抛 `AREA_SHAPE_UNSUPPORTED`；`zone.moved` 只改 `origin`、不动 `origin_point`，步 4 的可移动区域在 grid 下要一并处理；targeting 意图（任意点放置）仍未实现，本片只是不再把"只能放交点"写成规则。

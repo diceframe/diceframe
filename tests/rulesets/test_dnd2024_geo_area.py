@@ -183,6 +183,55 @@ def test_an_actor_zone_origin_lands_on_the_intersection_not_the_cell_centre() ->
     }
 
 
+def test_the_origin_snap_is_a_choice_not_a_rule_of_the_geometry() -> None:
+    """网格约定把原点放交点；放中心同样合法，几何两种都算得对。
+
+    这条钉住的是分层：``area_covered_cells`` 收任意浮点原点，"放哪"由调用方
+    决定。某天有了 targeting 意图，施法者可以自己选点，不需要改几何。
+    """
+
+    combat = {"spatial_position": {ENEMY: {"x": 5, "y": 5, "footprint": {"w": 1, "h": 1}}}}
+    board = spatial.normalize_board(BOARD)
+
+    on_intersection = spatial.zone_origin_point(
+        combat, ENEMY, snap=spatial.ORIGIN_INTERSECTION,
+    )
+    on_centre = spatial.zone_origin_point(combat, ENEMY, snap=spatial.ORIGIN_CENTRE)
+
+    assert on_intersection == {"x": 5.0, "y": 5.0}
+    assert on_centre == {"x": 5.5, "y": 5.5}
+    assert len(spatial.area_covered_cells(
+        board, {"shape": "sphere", "size_ft": 20, "origin_point": on_intersection},
+    )) == 52
+    assert len(spatial.area_covered_cells(
+        board, {"shape": "sphere", "size_ft": 20, "origin_point": on_centre},
+    )) == 45
+
+
+def test_an_arbitrary_point_is_a_legal_origin() -> None:
+    """不在格上、也不在格心的点，几何照样接受（自由放置的最终形态）。"""
+
+    board = spatial.normalize_board(BOARD)
+    area = {"shape": "sphere", "size_ft": 20, "origin_point": {"x": 4.75, "y": 6.2}}
+
+    cells = spatial.area_covered_cells(board, area)
+
+    assert cells
+    assert (4, 6) in cells
+    assert spatial.snap_origin({"x": 4.75, "y": 6.2}, spatial.ORIGIN_CENTRE) == {
+        "x": 4.75, "y": 6.2,
+    }
+    assert spatial.snap_origin({"x": 4.75, "y": 6.2}, spatial.ORIGIN_INTERSECTION) == {
+        "x": 4.0, "y": 6.0,
+    }
+
+
+def test_an_unknown_origin_snap_is_refused() -> None:
+    with pytest.raises(spatial.SpatialError) as caught:
+        spatial.snap_origin({"x": 5, "y": 5}, "cell-centre-ish")
+    assert caught.value.code == "INVALID_ORIGIN_SNAP"
+
+
 def test_a_large_creature_anchors_its_zone_on_a_corner_of_its_footprint() -> None:
     """2×2 生物的格心 (6.0, 6.0) 已是格交点；取整不该把它再挪半格。"""
 

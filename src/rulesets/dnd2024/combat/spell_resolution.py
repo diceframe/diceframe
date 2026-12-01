@@ -573,10 +573,15 @@ class CombatSpellResolutionMixin:
             ).rounds or 10,
         }
         if spatial.is_grid(combat):
-            # 原点取锚点所在格交点；任意点放置要 targeting，留给后续片（任务书 §6）。
+            # 一次施放的意图里没有"放在哪"，只有"对谁"：所以原点取锚点所在格的
+            # 格交点，这是 2024 DMG 把区域摊在网格上时的位置口径。自由放置要
+            # targeting 意图，留给后续片——那时传 ORIGIN_CENTRE 或直接给点即可，
+            # 几何本身不假设原点在交点。
             # 拿不到格就拒绝：不写 projection 会让 reducer 填 theater_1d，区域随后
             # 退回去读棋盘上没用过的一维 ``positions``——正是本切片要修的缺陷。
-            point = spatial.zone_origin_point(combat, anchor_id)
+            point = spatial.zone_origin_point(
+                combat, anchor_id, snap=spatial.ORIGIN_INTERSECTION,
+            )
             if point is None:
                 raise CombatIntentError("MISSING_AREA_ORIGIN: grid area anchor has no cell")
             payload["projection"] = "grid_2d"
