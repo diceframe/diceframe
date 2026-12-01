@@ -107,6 +107,14 @@ def _settlement_source(
 
     ``concentration_owner`` 取区域自己的专注标记：区域把专注记在区域上，
     结算的每一项都不重复写，所以"这个法术要专注"这件事只有这里知道。
+
+    但 `lifetime.ends_on` 在结算里必须拒绝。它问的是"什么事件会让**这条状态**
+    结束"，而 `spell_resolution` 读它的方式是"结束那个人的整段专注"——区域
+    一旦真的写上 `ends_on`，圈里任何一个人踩中触发条件都会把施法者的专注一次
+    拔掉，连带清空同一专注下的其他状态。装运数据里没有这样的区域（唯一的
+    `ends_on` 用法是 `invisibility`，它是 buff 不是区域），所以现在拒绝的是
+    "一旦有人这么写"的未来，而不是已经在跑的东西：真要做，得先决定区域状态
+    到期该不该替施法者断专注，那是设计问题，不是接线问题。
     """
 
     spell_ref = str(zone.get("spell_ref") or "")
@@ -115,6 +123,12 @@ def _settlement_source(
         # 会让来源字段全是空的。非法术区域（地形、特性）要自己的来源形状，
         # 那是另一个决定，不是这里顺手填一个空串。
         raise ValueError("a settlement needs the spell that made its zone")
+    lifetime = item.get("lifetime")
+    if isinstance(lifetime, dict) and "ends_on" in lifetime:
+        raise ValueError(
+            "a settlement cannot declare ends_on: expiring it would end the"
+            " caster's whole concentration, not just this condition"
+        )
     slot_level = int(zone.get("slot_level") or 0)
     spell_level = int(zone.get("spell_level") or 0)
     caster = str(zone.get("caster_id") or "")

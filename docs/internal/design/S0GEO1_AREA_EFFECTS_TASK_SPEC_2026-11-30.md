@@ -691,3 +691,71 @@ half_on_success, push_ft, save_repeat}` 挤在一个扁平 dict 里，只有 `ar
 
 验证：`test_dnd2024_geo_settlement.py` 20 passed、`test_dnd2024_effect_items.py` 44 passed、
 `test_dnd2024_metamagic.py` 30 passed；ruff 干净；mypy 153 文件干净。
+
+### 8.15 C3：结算落下的状态走同一个渲染器（2026-12-01，`8def62ac`）
+
+`_settle_one` 自己拼 `condition.applied`：五个键 + `source_actor_id` + 一份
+`save_repeat`。那是 **rider** 的形状，不是法术落地的形状。于是同一条 `poisoned`
+"由法术落下"和"由区域落下"在存档里是两种事件，而区域那版缺 `dispel_magic` 读的两把
+钥匙——解除魔法对区域落下的状态无效，且看不出是缺字段。
+
+改成 `render_effect` + `EffectSource`，与施法路径同一份：
+
+| 键 | 来源 |
+|---|---|
+| `source_spell_ref` / `source_spell_level` | 区域快照（`zone.spell_ref` / `slot_level`，无槽时退回法术自身环阶） |
+| `concentration_owner` | **区域的**专注标记（`EffectSource.concentration_owner` 新增字段） |
+| `duration` | item 自己的 `lifetime`，不是法术持续时长 |
+| `save_repeat` | item 的 `upkeep.repeat_save` + 区域 DC |
+| push | 同一个渲染器，`source_rider: "push"` + `away_from`/`feet`/`distance` |
+
+**`EffectSource.concentration_owner` 是一个新字段**，不是第二套写法：item 级的
+`upkeep.concentration` 仍是默认（"这个法术要专注"），区域把专注记在**区域**上、结算的
+每一项都不重复写，所以只能由发射点声明。二者落到同一个键
+（`source.concentration_owner or (actor if upkeep.concentration else "")`）。
+
+**没有 `spell_ref` 的区域直接拒绝**，不按 rider 形状静默落地：非法术区域（地形、特性）
+需要自己的来源形状，那是另一个决定，不是这里填个空串。
+
+**键序由本发射点声明**：`ORDER_SPELL`。基线用例
+`test_a_settlement_condition_uses_the_cast_order` 用 `list(event)` 断言——dict 相等
+对键序重排无声通过，这正是 S0-EFFECT1 丢掉旧顺序的方式。
+
+`_push_events` 删除，棋盘拒绝移进 `_push_direction`，行为不变。
+
+**接上 `concentration_owner` 之后必须显式拒绝 `lifetime.ends_on`**。`spell_resolution`
+读 `ends_on` 的方式是"结束那个人的整段专注"，于是区域一旦写上它，圈里**任何一个人**
+踩中触发条件都会把施法者的专注一次拔掉，连带清掉同一专注下的其他状态。装运数据里没有
+这样的区域（唯一的 `ends_on` 用法是 `invisibility`，它是 buff），所以这条拒绝挡的是
+"一旦有人这么写"：真要支持，得先决定"区域里某个人的状态到期该不该替施法者断专注"，
+那是设计问题，不是接线问题。用例 `test_a_settlement_refuses_ends_on`。
+
+### 8.16 C4：超魔分两条拒绝路径，各自说出真实理由（2026-12-01，`207a6b53`）
+
+C2 之后区域那一段报的 `metamagic cannot modify an area spell` 对 Heightened/Careful
+已经不成立——结算**看得见**计划，Empowered 就是靠这一点放行的。留着旧文案，下一个人会去
+查一个不存在的接线缺口。
+
+拆成两条事实：
+
+1. **不在施放里结算的区域**（之后才触发）：Empowered / Heightened / Careful 全拒，
+   理由是区域里存的是战场事实，不是"这次施放付了哪些点"。
+2. **在施放里结算、但选项要点名生物**：Heightened / Careful 仍拒，文案
+   `metamagic cannot pick a creature inside an area`。理由既不是点数也不是计划：意图
+   命名的是区域锚点，圈里有谁是结算算出来的；替玩家挑"这一个劣势"是引擎在替他做决定，
+   而且玩家**没有可以照办的说法**——不是能力缺口，是不可表达的指令。
+
+放行它们的前提是意图能指名区域内的生物，那是 targeting 的问题，不是超魔的。
+
+### 8.17 C 段验证口径
+
+| 轮次 | 范围 | 结果 |
+|---|---|---|
+| C2 | `-k "zone or settlement or spell or metamagic or area or effect_item"` | 418 passed |
+| C3 | 上式再加 `key_order or condition` | 597 passed |
+| C4 | `test_dnd2024_metamagic.py -k "area or named_target"` | 3 passed |
+| C5 | `tests/rulesets` + `tests/architecture` 全量 | 见 §8.18 |
+| 静态 | `ruff check src/`、`python -m mypy` | 干净 / 153 文件 |
+
+venv 已对齐上游 3.11.15（CPython），xdist 3.8.0 + pytest-split 0.11.0 就位，切片一律
+`-n 6 --dist loadfile`，`--basetemp` 用从未创建过的新目录名。

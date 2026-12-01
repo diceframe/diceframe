@@ -347,6 +347,30 @@ def test_a_settlement_on_a_board_refuses_to_push() -> None:
         _advance(engine, instance)
 
 
+def test_a_settlement_refuses_ends_on() -> None:
+    """`ends_on` 在区域里会断施法者的整段专注，所以拒绝而不是照写。
+
+    `spell_resolution` 读 `ends_on` 的方式是"结束那个人的专注"，于是圈里任何一个
+    人踩中触发条件都会把施法者的专注一次拔掉，连带清掉同一专注下的其他状态。
+    装运数据里没有这样的区域，这里拒绝的是"一旦有人这么写"——要先决定区域状态
+    到期该不该替施法者断专注，那是个设计问题。
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    zone = _zone(instance)
+    zone["settlements"] = [{
+        "at": "holder_turn_start", "subject": "all", "save": "con",
+        "effect_items": [{
+            "condition": {"code": "poisoned"},
+            "lifetime": {"duration": "target_turn_end", "ends_on": ["damage_dealt"]},
+        }],
+    }]
+
+    with pytest.raises(ValueError, match="ends_on"):
+        _advance(engine, instance)
+
+
 def test_the_zone_settles_once_per_boundary() -> None:
     engine, instance = _combat()
     _cast(engine, instance, rolls=[])
