@@ -117,6 +117,11 @@ class CombatHitResolutionMixin:
             self, instance: Any, combat: dict[str, Any], attacker_id: str,
             target: dict[str, Any], damage_event: dict[str, Any], rng: Any,
         ) -> list[dict[str, Any]]: ...
+        def _committed_punch_and_grab_events(
+            self, instance: Any, combat: dict[str, Any], attacker_id: str,
+            target: dict[str, Any], damage_event: dict[str, Any],
+            total_damage: int, rng: Any,
+        ) -> list[dict[str, Any]]: ...
         def _multiattack_mark_events(
             self, actor: dict[str, Any], target: dict[str, Any],
         ) -> list[dict[str, Any]]: ...
@@ -307,6 +312,7 @@ class CombatHitResolutionMixin:
         granted_by: str = "",
         horde_breaker: bool = False,
         die_floor: int = 0,
+        punch_and_grab: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Damage construction and commit for an already-hit attack.
 
@@ -422,6 +428,11 @@ class CombatHitResolutionMixin:
         if resistance:
             damage_event["resisted"] = True
             damage_event["resistance"] = resistance
+        if punch_and_grab:
+            # Held like ``hit_riders``: the save and the grapple land only if
+            # this hit actually commits.  Damage / reaction windows carry the
+            # marker inside their decision, so it is never silently dropped.
+            damage_event["punch_and_grab"] = dict(punch_and_grab)
         relentless = self._relentless_rage_marker(instance, target)
         if relentless:
             damage_event["relentless"] = relentless
@@ -897,6 +908,9 @@ class CombatHitResolutionMixin:
         events.extend(self._hit_condition_events(
             instance, combat, attacker_id, target, damage_event, rng,
         ))
+        events.extend(self._committed_punch_and_grab_events(
+            instance, combat, attacker_id, target, damage_event, total_damage, rng,
+        ))
         # Keep the existing settlement boundary: direct attacks and the
         # separate hit-spell finisher settle final-hit subscribers. A standalone
         # damage-window finisher settles only its existing damage consequences.
@@ -1226,6 +1240,8 @@ class CombatHitResolutionMixin:
         # 它们是独立事件，不能混进主伤害的线上形状。
         event.pop("extra_damage_parts", None)
         event.pop("statblock_riders", None)
+        # Punch and Grab is settled by the commit hook, not by the wire event.
+        event.pop("punch_and_grab", None)
         # 命中触发的声明只给决策路径用：待定的命中法术决策在创建时留了一份
         # 伤害事件的副本，这里从线上形状里摘掉，客户端不会看到一个它用不上的键。
         event.pop(HELD_HIT_KEY, None)

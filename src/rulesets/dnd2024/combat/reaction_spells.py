@@ -197,16 +197,26 @@ class CombatReactionSpellsMixin:
             return []
         if not self._reaction_eligible(combat, defender):
             return []
-        bonus = int(defender.get("proficiency_bonus", 0) or 0)
-        if bonus <= 0:
-            return []
-        return [
-            {"kind": "parry", "reaction_id": str(row.get("id") or ""), "bonus": bonus}
-            for row in defender.get("reactions") or []
-            if isinstance(row, dict)
-            and str(row.get("kind") or "") == "ac_bonus"
-            and str(row.get("bonus") or "") == "proficiency"
-        ]
+        proficiency = int(defender.get("proficiency_bonus", 0) or 0)
+        choices: list[dict[str, Any]] = []
+        for row in defender.get("reactions") or []:
+            if not isinstance(row, dict) or str(row.get("kind") or "") != "ac_bonus":
+                continue
+            declared = row.get("bonus")
+            # 印刷值是固定数字时照原文用；写 ``proficiency`` 才去读 PB。
+            # SRD 里七只 Parry 的数字恰好都等于 PB，但规则该按原文走。
+            if isinstance(declared, int) and not isinstance(declared, bool):
+                bonus = declared
+            elif declared == "proficiency":
+                bonus = proficiency
+            else:
+                continue
+            if bonus <= 0:
+                continue
+            choices.append({
+                "kind": "parry", "reaction_id": str(row.get("id") or ""), "bonus": bonus,
+            })
+        return choices
 
     def _reaction_feature_choices(
         self, combat: dict[str, Any], defender: dict[str, Any],
@@ -530,6 +540,10 @@ class CombatReactionSpellsMixin:
             )
             events.extend(tail_events)
             total = int(damage_event.get("amount", 0) or 0) + tail_damage
+            events.extend(self._committed_punch_and_grab_events(
+                instance, combat, str(decision["attacker_id"]), defender,
+                damage_event, total, rng,
+            ))
             events.extend(self._concentration_events(instance, combat, defender, total, rng))
             events.extend(self._enemy_zero_hp_feature_events(
                 instance, combat, str(decision["attacker_id"]), defender, total,
@@ -607,6 +621,10 @@ class CombatReactionSpellsMixin:
             )
             events.extend(tail_events)
             total = amount + tail_damage
+            events.extend(self._committed_punch_and_grab_events(
+                instance, combat, str(decision["attacker_id"]), defender,
+                damage_event, total, rng,
+            ))
             events.extend(self._concentration_events(instance, combat, defender, total, rng))
             events.extend(self._enemy_zero_hp_feature_events(
                 instance, combat, str(decision["attacker_id"]), defender, total,
@@ -680,6 +698,10 @@ class CombatReactionSpellsMixin:
         )
         events.extend(tail_events)
         total = int(damage_event["amount"]) + tail_damage
+        events.extend(self._committed_punch_and_grab_events(
+            instance, combat, str(decision["attacker_id"]), defender,
+            damage_event, total, rng,
+        ))
         events.extend(self._concentration_events(instance, combat, defender, total, rng))
         events.extend(self._enemy_zero_hp_feature_events(
             instance, combat, str(decision["attacker_id"]), defender, total,
@@ -1015,6 +1037,8 @@ class CombatReactionSpellsMixin:
         counterattack = self._attack_events(
             instance, combat, attack_intent, rng,
             actor_view=counter_actor, target_view=counter_target,
+            # Retaliation is a reaction attack, not the Attack action.
+            from_attack_action=False,
         )
         cost_index = next(
             index for index, event in enumerate(counterattack)

@@ -22,7 +22,7 @@
 | 职业特性 | deterministic 目录仅 6 个（monk 5 + paladin 1）；progression 表 134 个唯一 id 中 131 个为幽灵（含 15 个结构占位：子职选择 / ASI / epic boon） | **约 116 个具体特性** | 升级提示有 id、面板无内容、无结算 |
 | 子职 | `srd_subclasses.json` 含 12 个 SRD 代表子职（结构 + `feature_ids_by_level`），但特性 id 全为幽灵 | 12 个 SRD 子职的全部特性（PHB 全量 48 子职另计 36） | 选择系统已有，内容缺 |
 | 法术 | `srd_spells.json` 339 条**元数据**（等级/学派/施法时间/射程/专注），但战斗效果仅 `srd_combat_core.json` 的 `spell_effects` 31 条 | **约 308 个法术无机械效果** | 元数据可展示、可选学，战斗结算缺效果 |
-| 专长 | `content/feats/` 6 文件（4 个专长）+ advancement 13 条声明；仅 Magic Initiate / Skilled 机械闭环 | **59 个尚无任何形式覆盖**（形式覆盖 17；机械闭环仅 2） | PHB2024 共 76：起源 10 + 战斗风格 10 + 通用 44 + 传奇恩惠 12 |
+| 专长 | `content/feats/` **21 文件**（18 个专长，含 ASI）+ advancement 声明；7 个 `deterministic` | 机械闭环 **8**（四战斗风格、Savage Attacker、Skilled、Dual Wielder、Grappler）；T1–T3 仅剩 Lucky / Alert。详见 `design/FEAT_TRACK_PROGRESS_2026-12-01.md` | PHB2024 共 76：起源 10 + 战斗风格 10 + 通用 44 + 传奇恩惠 12 |
 | 背景 | `backgrounds/` 4 个 | 约 12 个 | PHB2024 16 |
 | 种族 | `species/` 9 个 | 1 个（Aasimar） | 基本齐 |
 | 物品 | 三套系统并存：规则集 item bundle 50 文件（身份/AC 字段）+ 战斗目录武器档案 15 条（战斗参数）+ content-pack 叙事 item（source-aware）；AC 公式与装备资格已闭环 | 武器 15/38、护甲 6/14；武器词条 versatile/reach/loading/two-handed/ammunition 未建模；精通词条与护甲受训门控未建模；弹药/医疗包无消耗追踪、货币仅单 GP | 魔法物品为零：DMG2024 约 348 条（9 类），attunement/charges/激活/随机宝物表全缺 |
@@ -154,7 +154,19 @@
 - **装备运行时生成/形态切换**：Soulknife 心灵刃、Armorer 模式；这是真正的新原语，必须明确装备 canonical identity、持续期与回收，不用投影假装备；
 - 传送/换位（暗影武僧等）优先复用 P6 位移原语。
 
-##### 专长侧需求与验证载体（2026-10-29 核查）
+##### 专长侧需求与验证载体（2026-10-29 核查；2026-12-01 进度更新）
+
+> **进度台账**：`design/FEAT_TRACK_PROGRESS_2026-12-01.md` 按专长逐条记录声明、
+> 参数、引擎行为与 PR。本节保留的是"需求与验证载体"的原始分析；数字以台账为准。
+
+2026-12-01 的实际状态（取代下文 10-29 的"机械闭环仅 2"）：
+
+- **7 个 `deterministic`**：archery、defense、great_weapon_fighting、two_weapon_fighting、
+  savage_attacker、skilled、grappler；
+- **3 处清单滞留**（有读者但 `automation_level` 仍写 guided）：ability_score_improvement
+  （进阶层）、dual_wielder（#935）、magic_initiate ×3（建卡期）；
+- **真实未实现**：lucky（点数池部分已有）、alert（先攻熟练无消费者）、7 个 epic boon（T4，搁置）。
+
 
 专长与子职同构，但选择系统更完整：创建期起源专长（background/species 赠送）与升级期 advancement feat（4/8/12/16/19 级门控、可重复性、ASI 属性选择）均已有链路。PHB2024 客观清单为 **76 个专长**：起源 10、战斗风格 10、通用 44、传奇恩惠 12；不得沿用"约 50"的旧估算。
 

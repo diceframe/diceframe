@@ -52,7 +52,7 @@
 | GAP-37 | `spider_climb` 只有速度事实，移动不读它 | `_with_climb_speed` 只写 `speeds.climb`；移动预算仍只读 `speeds.walk`，没有「攀爬不额外消耗」的判定 | 攀爬在战斗里仍按步行速度结算，等于没说 | 阶段三（3D/网格移动） | 未开工 |
 | GAP-38 | 没有「起身」 | 引擎没有 stand-up；`prone` 只能等 `combat` 时限 | 被击倒的角色在整场战斗里无法站起来 | **S0-MM3e**（按 2024：花一半速度、不是动作；`stand_up` 意图 + `prone.stand_up` 声明） | 已修 |
 | GAP-39 | 擒抱无法挣脱 | `escape_dc` 只被写入、无消费者 | 玩家被擒抱后没有反制手段 | **S0-MM3e**（`escape` 意图；DC 读实例、允许的检定与成本读注册表） | 已修 |
-| GAP-40 | 存档型动作没有射程与目标上限 | 契约只有 `ability` / `dc` / 两个分支；Satyr 的 90 尺、Constrictor 的 5 尺 Medium 都无法表达 | 任何距离都能吃吐息，目标数量也不受限 | 区域与射程原语（未立项） | 未开工 |
+| GAP-40 | 存档型动作没有射程与目标上限 | **2026-11-30 部分修（S0-MM8e）**：`target_ids` 已支持多目标（每个目标各掷各吃，`action.spent` 只一条），动作可声明 `area: {shape, size_ft, width_ft?, height_ft?}` 并进 actor view。**仍未修**：射程/几何判定——位置模型是一维整数，锥形里"谁在里面"算不出来，所以 `area` 只是事实，谁在区域里由调用方点名；动作仍不校验距离 | 一条 15 尺锥形吐息可以点名它够不着的人（与改动前一样），但至少能一次点名多个且各自结算 | 剩余部分：三维/网格移动（阶段三） | 部分（2026-11-30） |
 | GAP-42 | 玩家申报骰面（实体骰）没有通道 | 战斗里每个 d20 都来自服务端 rng；`src/engine/dice.py::parse_player_roll` 只服务老通用引擎的聊天掷骰，不绑定任何 `check.resolved` | 桌上掷实体骰的玩家无法把自己的点数交给引擎，只能由服务端重掷 | 需先定信任模型（谁能申报、如何审计、GM 可否覆盖），未立项 | 未开工 |
 | GAP-41 | rider 的生物类型前提无法表达 | Ghoul 的麻痹写明「非亡灵非精灵」；`parse_riders` 见到这类前提整条不导入 | 这类 rider 在目录里缺席（宁可缺席也不对所有目标生效） | S0-MM4 | 未开工 |
 | GAP-46 | 重新规范化角色卡会把职业资源的当日消耗重置为满 | `runtime.normalize_character_submission()` 重建后调 `_sync_class_resources()` → `_sync_specs`，对"不存在的池"直接 `current = maximum`；`ruleset_characters.py:185/457` 会走这条路径 | 任何"每长休一次"的资源（自然恢复的免费面、诗人的激励、幸运点…）都能靠重新导入角色卡刷新，绕开日计数 | 与"资源首次创建即满"的迁移策略一起定，未立项 | 未开工 |
@@ -79,6 +79,7 @@
 
 
 | GAP-58 | 巨武器战斗的伤害骰作用域无法选择 | `great_weapon_fighting` 只声明 `two_handed_melee_damage_die_minimum`；`combat/hit_resolution.py::_hit_settlement_events` 只对主骰取下限，附伤分别走 `hit_riders` / `extra_damage_parts` / `statblock_riders` 与独立的法术伤害事件（至圣斩），不在同一 AST | 网团常见的「所有附伤都吃 GWF」房规无法表达；若只在主骰路径加，会得到"hex/偷袭吃了、hit rider 与至圣斩没吃"的半成品，比不支持更难发现 | 专长域 L2（前置：把攻击附伤统一到一个 settlement 上下文，scope 才可安全扩成 `attack_dice`） | 未开工（本期按贤者谏言只落武器骰） |
+| GAP-63 | 掷完先攻、首回合开始之前没有可停留的阶段 | `combat/resolution.py::_start_combat` 一个批次同时产出 `dnd2024.combat.started`（含 `initiative` / `turn_index` / `economy`）与 `_initiative_opening_events`；`combat.started` 里没有 `phase` 字段 | Alert 的「与自愿盟友交换先攻」无从落点；任何"先攻已定、回合未开始"的调整（含未来可能的先攻重掷）都同样无处安放 | 未定：需要把 `combat.start` 拆出 `phase: "initiative"` 或新的 `combat.begin` 意图，并逐处复核 `combat.started` 的读者（视图 / availability / 前端）；另需 AI 座位能自行决策（今天是 GM 代决） | 未开工（现状记在 `ALERT_TASK_SPEC_2026-12-01.md` §2.2） |
 
 > 编号说明：专长域的 `GAP-50`~`57` 记在 `FD1`/`FD6` 文档对应的工作树里，与本文件已有的 50 号段并行占用；本文件从 58 起编，合并时按内容去重，不按号段拼接。
 

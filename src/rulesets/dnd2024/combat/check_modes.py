@@ -6,6 +6,7 @@ from typing import Any
 
 from src.engine.modules.check_modes import scoped
 
+from ..features.feat_parameters import grapple_attack_advantage
 from .obscurement import SENSE_KINDS
 
 
@@ -432,6 +433,20 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
     # Precise Hunter 也走这里：它回答的是"这一掷对谁有优势"，定义在攻击方
     # 自己持有的法术实例上，所以对武器攻击和法术攻击都成立。
     sources.extend(mark_attack_sources(engine, actor, target))
+    # Grappler 的 Attack Advantage：优势来自"这个目标被我抓着"，而这是我
+    # 与目标之间的事实，不是某一边身上的条件——所以读账本，不挂条件。
+    target_id_held = str(target.get("actor_id") or "")
+    held_by = str(
+        (combat.get("grapples") or {}).get(target_id_held, {}).get("by") or ""
+    )
+    if (
+        held_by
+        and held_by == str(actor.get("actor_id") or "")
+        and grapple_attack_advantage(
+            engine.features.feat_definitions, engine._feature_character(actor),
+        )
+    ):
+        sources.append({"code": "grappler", "mode": "advantage"})
     if use_grant and actor["kind"] == "player":
         grant = scoped(instance, actor["actor_id"].removeprefix("player:"), context_id(engine, instance)).get("grant")
         if grant:
@@ -480,10 +495,8 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                     continue
                 profile = engine._declared_attack(actor, intent)
                 distance = engine._distance(combat, actor_id, target["actor_id"])
-                normal = int(profile.get("thrown_range") or profile["range"])
-                maximum = int(profile.get("long_range") or profile.get("thrown_range") or profile["range"])
                 result["previews"].append({"weapon_ref": weapon["weapon_ref"], "target_id": target["actor_id"],
                     "label": f"{weapon.get('name') or weapon['weapon_ref']} → {target.get('name') or target['actor_id']}",
                     **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]),
-                                  normal < distance <= maximum, combat=combat)})
+                                  engine.attack_range_disadvantage(profile, distance), combat=combat)})
     return result

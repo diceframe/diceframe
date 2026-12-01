@@ -115,6 +115,30 @@ PARAMETERS: Mapping[str, ParameterSpec] = {
         minimum=1,
         maximum=3,
     ),
+    # SRD 5.2.1 p87 Grappler, three switches.  Each value names *what* the
+    # benefit does; combat only asks whether the character has it, so two
+    # copies cannot stack.
+    "grapple_with_unarmed_damage": ParameterSpec(
+        "str",
+        stage="combat",
+        reader=("rulesets/dnd2024/features/feat_parameters.py",
+                "grapple_with_unarmed_damage"),
+        allowed=("punch_and_grab",),
+    ),
+    "grapple_attack_advantage": ParameterSpec(
+        "str",
+        stage="combat",
+        reader=("rulesets/dnd2024/features/feat_parameters.py",
+                "grapple_attack_advantage"),
+        allowed=("against_held",),
+    ),
+    "grapple_drag_free": ParameterSpec(
+        "str",
+        stage="combat",
+        reader=("rulesets/dnd2024/features/feat_parameters.py",
+                "grapple_drag_free"),
+        allowed=("same_size_or_smaller",),
+    ),
     "initiative_proficiency_bonus": ParameterSpec(
         "str",
         stage="derivation",

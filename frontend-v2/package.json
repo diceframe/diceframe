@@ -19,7 +19,8 @@
     "test:e2e:visual": "python ../scripts/run_e2e.py e2e/final-polish.spec.ts e2e/plugin-layout.spec.ts",
     "test:e2e:mobile": "python ../scripts/run_e2e.py --project=mobile",
     "locales:check": "node scripts/locales.mjs check",
-    "locales:review": "node scripts/locales.mjs review"
+    "locales:review": "node scripts/locales.mjs review",
+    "locales:queue": "node scripts/community-queue.mjs"
   },
   "dependencies": {
     "@vicons/ionicons5": "0.13.0",

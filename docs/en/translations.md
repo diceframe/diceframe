@@ -50,6 +50,20 @@ Set a community language to `paused` when its continued maintenance or correctne
 
 The source fingerprint mechanism covers the central frontend catalog, including nested API errors. Shared backend text/field helpers and content overlays honor paused status and fall back to English. Other feature-local/backend translations are not automatically checked for semantic staleness; a pause is the explicit fallback control for a discontinued catalog. This is a deliberate display policy, not a promise of complete translated rule content.
 
+## Community translation queue
+
+`frontend-v2/src/i18n/community-proposals.json` holds **machine-drafted, unreviewed** `apiErrors.<code>` proposals for de / ja / ru.
+They are not in any locale catalog and no source fingerprint is recorded for them, so they have no effect on the UI:
+`policy.ts` only lets a community string override English once its English source fingerprint has been reviewed. The file exists
+so a volunteer can check entries one by one, not so the core maintainer can sign on their behalf.
+
+```bash
+cd frontend-v2
+npm run locales:queue          # which API error keys each locale still lacks, and which have a draft
+```
+
+To accept a batch: review (and rewrite if needed) each line, copy the accepted values into the `apiErrors` block of
+`src/i18n/messages/<locale>.ts`, then record the review for exactly those keys with `npm run locales:review`.
 ## Contributor workflow
 
 1. Modify the relevant `frontend-v2/src/i18n/messages/<locale>.ts` strings. Preserve parameter names, protocol tags and canonical identities.

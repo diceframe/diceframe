@@ -1828,6 +1828,9 @@ class CombatResolutionMixin(
                     # 这个事实作为参数进结算链，不写成可被客户端申报的意图键。
                     opportunity = self._attack_events(
                         instance, combat, attack_intent, rng, opportunity=True,
+                        # An Opportunity Attack happens on someone else's turn
+                        # and is a reaction, not the Attack action.
+                        from_attack_action=False,
                     )
                     # 借机攻击花的是反应而不是攻击动作：替换支付事件本身，
                     # 而不是列表头部——法术提前终止事件（若有）排在支付之前，

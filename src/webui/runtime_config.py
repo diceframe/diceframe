@@ -27,7 +27,7 @@ from src.ai_providers import (
 from src.generation_limits import DEFAULT_TEXT_GEN_MAX_TOKENS
 from src.migrations.config import (
     DEFAULT_NARRATIVE_MAX_TOKENS,
-    GENERATION_DEFAULTS_VERSION,
+    CONFIG_DEFAULTS_VERSION,
     migrate_generation_defaults,
 )
 from src.llm.generation_options import validate_generation_options, validate_recent_rounds
@@ -48,7 +48,7 @@ from src.web_transport.listeners import (
 from src.webui.access_password import mask_access_password, normalize_access_password
 from src.webui.cors import normalize_cors_origins, parse_cors_origins
 from src.webui.services import legal as legal_svc
-from src.assistant_agent_limits import DEFAULT_TASK_MAX_TOKENS
+from src.assistant_agent_limits import DEFAULT_ASSISTANT_AGENT_MAX_TOKENS, DEFAULT_TASK_MAX_TOKENS
 
 
 _SECRET_KEYS = frozenset(
@@ -256,7 +256,7 @@ class ConfigStore:
             "check_model_enabled": bool(saved.get("check_model_enabled", False)),
             "check_provider_ref": str(saved.get("check_provider_ref", "")),
             "check_model": str(saved.get("check_model", "")),
-            "generation_defaults_version": GENERATION_DEFAULTS_VERSION,
+            "generation_defaults_version": CONFIG_DEFAULTS_VERSION,
             "model": model,
             "web_port": port,
             "web_cors_origins": normalize_cors_origins(cors_config_value),
@@ -364,7 +364,7 @@ class ConfigStore:
             ),
             "assistant_agent_max_tokens": int(
                 env.get("TRPG_ASSISTANT_AGENT_MAX_TOKENS")
-                or saved.get("assistant_agent_max_tokens", 4096)
+                or saved.get("assistant_agent_max_tokens", DEFAULT_ASSISTANT_AGENT_MAX_TOKENS)
             ),
             "assistant_agent_task_max_tokens": int(
                 saved.get("assistant_agent_task_max_tokens", DEFAULT_TASK_MAX_TOKENS)

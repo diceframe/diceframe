@@ -63,7 +63,7 @@ routine 授权有效 4 小时，task 授权有效 1 小时；两者都有 `remai
 
 ## Token、步骤与运行状态
 
-模型每次请求使用独立 `assistant_agent_max_tokens`（默认 4096）；整次任务使用 `assistant_agent_task_max_tokens`（默认 256000，可设 16000..2000000），两者独立保存与热更新。通过 `AgentContentTools` 生成内容草稿时，使用独立的 `text_gen_max_tokens`（默认 16384），不受 Agent 单次回复上限或整项任务预算替代或合并。任务累计 provider 报告的输入与输出总量，工具往返会重复计算上下文；不再用回复上限乘步骤推导总预算。普通任务默认最多 24 次请求/工具调用，显式授权的更大步骤额度可放宽至 64；写入授权余量独立校验。provider 返回后检查使用量，超出 token 预算时不派发该响应的工具，因此这不是费用、余额或 provider 账单硬上限。领域工具的子调用预算仍由各自 owning service 管理。
+模型每次请求使用独立 `assistant_agent_max_tokens`（默认 8192）；整次任务使用 `assistant_agent_task_max_tokens`（默认 256000，可设 16000..2000000），两者独立保存与热更新。通过 `AgentContentTools` 生成内容草稿时，使用独立的 `text_gen_max_tokens`（默认 16384），不受 Agent 单次回复上限或整项任务预算替代或合并。任务累计 provider 报告的输入与输出总量，工具往返会重复计算上下文；不再用回复上限乘步骤推导总预算。普通任务默认最多 24 次请求/工具调用，显式授权的更大步骤额度可放宽至 64；写入授权余量独立校验。provider 返回后检查使用量，超出 token 预算时不派发该响应的工具，因此这不是费用、余额或 provider 账单硬上限。领域工具的子调用预算仍由各自 owning service 管理。
 
 配置 `generation_defaults_version` 升至 7 时，对 `text_gen_max_tokens` 执行一次性迁移：所有低于 16384 的旧值（包括用户自定义的低值）提升到 16384，已达到或超过 16384 的值保留。迁移完成后，用户仍可手动降低该值；后续加载不会再次重置。其它生成预算字段不受这次迁移影响。显式 `TRPG_TEXT_GEN_MAX_TOKENS` 环境覆盖继续优先，沿用现有配置保存语义，不属于这次自动提额范围。
 

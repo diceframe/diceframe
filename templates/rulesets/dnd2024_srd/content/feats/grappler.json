@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "feat",
   "id": "grappler",
-  "automation_level": "guided",
+  "automation_level": "deterministic",
   "category": "general",
   "minimum_level": 4,
   "repeatable": false,
@@ -24,5 +24,10 @@
     "pattern": "1",
     "maximum": 20
   },
-  "source_ref": "srd-5.2.1:p87:grappler"
+  "source_ref": "srd-5.2.1:p87:grappler",
+  "parameters": {
+    "grapple_with_unarmed_damage": "punch_and_grab",
+    "grapple_attack_advantage": "against_held",
+    "grapple_drag_free": "same_size_or_smaller"
+  }
 }

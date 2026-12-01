@@ -39,6 +39,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rake-0",
@@ -90,6 +91,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -149,6 +151,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -202,6 +205,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -260,6 +264,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "scratch-0",
@@ -312,6 +317,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "club-0",
@@ -367,6 +373,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "claw-0",
@@ -425,6 +432,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "ram-0",
@@ -478,6 +486,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "talons-0",
@@ -534,6 +543,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -591,6 +601,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -644,6 +655,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [],
       "actions": [],
       "traits": []
@@ -687,6 +699,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "ram-0",
@@ -740,6 +753,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "talons-0",
@@ -798,6 +812,10 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "charmed",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "bite-0",
@@ -852,6 +870,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -911,6 +930,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -965,6 +985,11 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "charmed",
+        "frightened",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "vile-slime-0",
@@ -1018,6 +1043,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -1081,6 +1107,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "tentacles-0",
@@ -1141,6 +1168,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "talons-0",
@@ -1198,6 +1226,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -1257,6 +1286,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -1310,6 +1340,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "beak-0",
@@ -1362,6 +1393,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "sting-0",
@@ -1420,6 +1452,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [],
       "actions": [],
       "traits": [
@@ -1462,6 +1495,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [],
       "actions": [],
       "traits": []
@@ -1503,6 +1537,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -1564,6 +1599,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "beak-0",
@@ -1625,6 +1661,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -1677,6 +1714,15 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "charmed",
+        "deafened",
+        "exhaustion",
+        "frightened",
+        "paralyzed",
+        "petrified",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "slam-0",
@@ -1750,6 +1796,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -1782,6 +1829,11 @@
               ]
             }
           ],
+          "area": {
+            "shape": "line",
+            "size_ft": 20,
+            "width_ft": 5
+          },
           "on_success": [
             {
               "damage": [
@@ -1839,6 +1891,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -1868,7 +1921,8 @@
           "riders": [
             {
               "kind": "prone",
-              "max_target_size": "large"
+              "max_target_size": "large",
+              "duration": "until_stand"
             }
           ]
         }
@@ -1932,6 +1986,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "grab-0",
@@ -1963,8 +2018,12 @@
               "type": "bludgeoning"
             }
           ],
-          "range": 20,
-          "long_range": 60
+          "range": 10,
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
         }
       ],
       "actions": [],
@@ -2015,6 +2074,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -2047,6 +2107,11 @@
               ]
             }
           ],
+          "area": {
+            "shape": "line",
+            "size_ft": 20,
+            "width_ft": 5
+          },
           "on_success": [
             {
               "damage": [
@@ -2104,6 +2169,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -2169,6 +2235,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -2185,7 +2252,8 @@
           "riders": [
             {
               "kind": "prone",
-              "max_target_size": "large"
+              "max_target_size": "large",
+              "duration": "until_stand"
             }
           ]
         }
@@ -2237,6 +2305,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "thorn-burst-0",
@@ -2308,6 +2377,11 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "charmed",
+        "exhaustion",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "bite-0",
@@ -2392,6 +2466,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -2460,6 +2535,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -2516,6 +2592,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "tentacles-0",
@@ -2583,6 +2660,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -2644,6 +2722,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -2716,6 +2795,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "gouge-0",
@@ -2784,6 +2864,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "scimitar-0",
@@ -2814,7 +2895,7 @@
       ],
       "actions": [
         {
-          "id": "multiattack",
+          "id": "multiattack-0",
           "name": "Multiattack",
           "kind": "multiattack",
           "pool": {
@@ -2863,6 +2944,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "claw-0",
@@ -2916,6 +2998,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -2990,6 +3073,9 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "sting-0",
@@ -3053,6 +3139,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -3112,6 +3199,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "dagger-0",
@@ -3124,7 +3212,11 @@
             }
           ],
           "range": 5,
-          "long_range": 60
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
         }
       ],
       "actions": [],
@@ -3169,6 +3261,9 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "rend-0",
@@ -3236,6 +3331,17 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "charmed",
+        "exhaustion",
+        "grappled",
+        "paralyzed",
+        "petrified",
+        "poisoned",
+        "prone",
+        "restrained",
+        "unconscious"
+      ],
       "attacks": [
         {
           "id": "life-drain-0",
@@ -3296,6 +3402,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -3364,6 +3471,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "hand-crossbow-0",
@@ -3438,6 +3546,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bites-0",
@@ -3497,6 +3606,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -3513,7 +3623,8 @@
           "riders": [
             {
               "kind": "prone",
-              "max_target_size": "large"
+              "max_target_size": "large",
+              "duration": "until_stand"
             }
           ]
         }
@@ -3557,6 +3668,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "fist-0",
@@ -3636,6 +3748,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -3699,6 +3812,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "petrifying-bite-0",
@@ -3754,6 +3868,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -3816,6 +3931,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "crush-0",
@@ -3874,6 +3990,10 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "claw-0",
@@ -3931,6 +4051,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "ram-0",
@@ -3943,7 +4064,14 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
         }
       ],
       "actions": [],
@@ -3982,6 +4110,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "ram-0",
@@ -4037,6 +4166,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "sting-0",
@@ -4097,6 +4227,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bone-bow-0",
@@ -4165,6 +4296,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "pseudopod-0",
@@ -4224,6 +4356,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "longbow-0",
@@ -4303,6 +4436,10 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "claw-0",
@@ -4339,6 +4476,10 @@
               ]
             }
           ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
           "on_success": [
             {
               "damage": [
@@ -4399,6 +4540,10 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "claw-0",
@@ -4435,6 +4580,10 @@
               ]
             }
           ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
           "on_success": [
             {
               "damage": [
@@ -4491,6 +4640,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "touch-0",
@@ -4546,6 +4696,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -4605,6 +4756,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -4660,6 +4812,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "claw-0",
@@ -4728,6 +4881,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "hooves-0",
@@ -4807,6 +4961,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "longbow-0",
@@ -4837,7 +4992,7 @@
       ],
       "actions": [
         {
-          "id": "multiattack",
+          "id": "multiattack-0",
           "name": "Multiattack",
           "kind": "multiattack",
           "pool": {
@@ -4887,6 +5042,17 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "frightened",
+        "grappled",
+        "paralyzed",
+        "petrified",
+        "poisoned",
+        "prone",
+        "restrained",
+        "unconscious"
+      ],
       "attacks": [
         {
           "id": "draining-swipe-0",
@@ -4944,6 +5110,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bites-0",
@@ -5000,6 +5167,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "heavy-crossbow-0",
@@ -5069,6 +5237,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -5121,6 +5290,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "hooves-0",
@@ -5133,7 +5303,14 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
         }
       ],
       "actions": [],
@@ -5173,6 +5350,10 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "hooves-0",
@@ -5229,6 +5410,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -5285,6 +5467,15 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "charmed",
+        "deafened",
+        "exhaustion",
+        "frightened",
+        "paralyzed",
+        "petrified",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "slash-0",
@@ -5335,6 +5526,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "beak-0",
@@ -5393,6 +5585,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -5443,6 +5636,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "gore-0",
@@ -5455,7 +5649,14 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "medium",
+              "duration": "until_stand"
+            }
+          ]
         }
       ],
       "actions": [],
@@ -5499,6 +5700,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -5567,6 +5769,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "hooves-0",
@@ -5621,6 +5824,9 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "rend-0",
@@ -5675,6 +5881,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "ram-0",
@@ -5687,7 +5894,14 @@
             }
           ],
           "range": 5,
-          "long_range": 5
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
         }
       ],
       "actions": [],
@@ -5730,6 +5944,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -5783,6 +5998,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -5836,6 +6052,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -5899,6 +6116,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -5965,6 +6183,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -6032,6 +6251,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "talons-0",
@@ -6091,6 +6311,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -6152,6 +6373,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -6217,6 +6439,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "scimitar-0",
@@ -6287,6 +6510,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bone-cudgel-0",
@@ -6347,6 +6571,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -6402,6 +6627,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "mace-0",
@@ -6479,6 +6705,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -6546,6 +6773,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -6600,6 +6828,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "hooves-0",
@@ -6654,6 +6883,10 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "shortbow-0",
@@ -6725,6 +6958,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "enchanting-bow-0",
@@ -6802,6 +7036,10 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "claw-0",
@@ -6838,6 +7076,10 @@
               ]
             }
           ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
           "on_success": [
             {
               "damage": [
@@ -6893,6 +7135,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bites-0",
@@ -6946,6 +7189,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bites-0",
@@ -6999,6 +7243,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "beaks-0",
@@ -7051,6 +7296,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rotting-touch-0",
@@ -7116,6 +7362,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -7132,7 +7379,8 @@
           "riders": [
             {
               "kind": "prone",
-              "max_target_size": "medium"
+              "max_target_size": "medium",
+              "duration": "until_stand"
             }
           ]
         }
@@ -7182,6 +7430,10 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "slam-0",
@@ -7234,6 +7486,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "light-crossbow-0",
@@ -7300,6 +7553,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "beak-0",
@@ -7358,6 +7612,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -7415,6 +7670,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "ritual-sickle-0",
@@ -7469,6 +7725,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -7532,6 +7789,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "claw-0",
@@ -7600,6 +7858,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -7661,6 +7920,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -7718,6 +7978,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "dagger-0",
@@ -7730,7 +7991,11 @@
             }
           ],
           "range": 5,
-          "long_range": 60
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
         }
       ],
       "actions": [],
@@ -7772,6 +8037,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "spear-0",
@@ -7784,7 +8050,11 @@
             }
           ],
           "range": 5,
-          "long_range": 60
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
         }
       ],
       "actions": [],
@@ -7827,6 +8097,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "dagger-0",
@@ -7839,7 +8110,11 @@
             }
           ],
           "range": 5,
-          "long_range": 60
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
         }
       ],
       "actions": [],
@@ -7885,6 +8160,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -7901,7 +8177,8 @@
           "riders": [
             {
               "kind": "prone",
-              "max_target_size": "medium"
+              "max_target_size": "medium",
+              "duration": "until_stand"
             }
           ]
         }
@@ -7945,6 +8222,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "ocean-spear-0",
@@ -7961,7 +8239,11 @@
             }
           ],
           "range": 5,
-          "long_range": 60
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
         }
       ],
       "actions": [],
@@ -8005,6 +8287,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "hooves-0",
@@ -8061,6 +8344,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rapier-0",
@@ -8082,7 +8366,7 @@
         {
           "id": "parry",
           "kind": "ac_bonus",
-          "bonus": "proficiency"
+          "bonus": 2
         }
       ]
     },
@@ -8120,6 +8404,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "hooves-0",
@@ -8173,6 +8458,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "proboscis-0",
@@ -8226,6 +8512,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -8282,6 +8569,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "spear-0",
@@ -8294,7 +8582,11 @@
             }
           ],
           "range": 5,
-          "long_range": 60
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
         }
       ],
       "actions": [],
@@ -8338,6 +8630,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "slam-0",
@@ -8397,6 +8690,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "pistol-0",
@@ -8427,7 +8721,7 @@
       ],
       "actions": [
         {
-          "id": "multiattack",
+          "id": "multiattack-0",
           "name": "Multiattack",
           "kind": "multiattack",
           "pool": {
@@ -8444,7 +8738,7 @@
         {
           "id": "parry",
           "kind": "ac_bonus",
-          "bonus": "proficiency"
+          "bonus": 2
         }
       ]
     },
@@ -8493,6 +8787,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -8529,6 +8824,11 @@
               ]
             }
           ],
+          "area": {
+            "shape": "line",
+            "size_ft": 15,
+            "width_ft": 5
+          },
           "on_success": [
             {
               "damage": [
@@ -8602,6 +8902,11 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "petrified",
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "claw-0",
@@ -8633,6 +8938,80 @@
           "id": "flyby"
         }
       ]
+    },
+    {
+      "id": "giant-elk",
+      "name": "Giant Elk",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_giant-elk",
+      "creature_type": "celestial",
+      "subtype": "",
+      "size": "huge",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 14,
+      "hp": 42,
+      "hit_dice": "5d12+10",
+      "speeds": {
+        "walk": 60
+      },
+      "abilities": {
+        "str": 19,
+        "dex": 18,
+        "con": 14,
+        "int": 7,
+        "wis": 14,
+        "cha": 10
+      },
+      "saving_throws": {
+        "str": 6,
+        "dex": 6
+      },
+      "skills": {
+        "perception": 4
+      },
+      "passive_perception": 14,
+      "languages": [
+        "language:celestial",
+        "language:common",
+        "language:elvish",
+        "language:sylvan"
+      ],
+      "senses": {
+        "darkvision": 90
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "ram-0",
+          "name": "Ram",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d6+4",
+              "type": "bludgeoning"
+            },
+            {
+              "dice": "2d4",
+              "type": "radiant"
+            }
+          ],
+          "range": 10,
+          "long_range": 10,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "huge",
+              "duration": "until_stand"
+            }
+          ]
+        }
+      ],
+      "actions": [],
+      "traits": []
     },
     {
       "id": "green-dragon-wyrmling",
@@ -8679,6 +9058,9 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "poisoned"
+      ],
       "attacks": [
         {
           "id": "rend-0",
@@ -8709,7 +9091,7 @@
           }
         },
         {
-          "id": "save-1",
+          "id": "save-0",
           "name": "Poison Breath",
           "kind": "save_action",
           "ability": "con",
@@ -8724,6 +9106,10 @@
               ]
             }
           ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
           "on_success": [
             {
               "damage": [
@@ -8785,6 +9171,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "beak-0",
@@ -8876,6 +9263,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -8948,6 +9336,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -8969,6 +9358,196 @@
           "id": "water_breathing"
         }
       ]
+    },
+    {
+      "id": "merrow",
+      "name": "Merrow",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_merrow",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "large",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 45,
+      "hit_dice": "6d10+12",
+      "speeds": {
+        "walk": 10,
+        "swim": 40
+      },
+      "abilities": {
+        "str": 18,
+        "dex": 15,
+        "con": 15,
+        "int": 8,
+        "wis": 10,
+        "cha": 9
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [
+        "language:abyssal",
+        "language:primordial"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "1d4+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "condition",
+              "condition": "poisoned",
+              "duration": "attacker_next_turn_end"
+            }
+          ]
+        },
+        {
+          "id": "claw-0",
+          "name": "Claw",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d4+4",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        },
+        {
+          "id": "harpoon-0",
+          "name": "Harpoon",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d6+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "bite-0",
+              "claw-0",
+              "harpoon-0"
+            ],
+            "count": 2
+          }
+        }
+      ],
+      "traits": [
+        {
+          "id": "amphibious"
+        }
+      ]
+    },
+    {
+      "id": "minotaur-skeleton",
+      "name": "Minotaur Skeleton",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_minotaur-skeleton",
+      "creature_type": "undead",
+      "subtype": "",
+      "size": "large",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 12,
+      "hp": 45,
+      "hit_dice": "6d10+12",
+      "speeds": {
+        "walk": 40
+      },
+      "abilities": {
+        "str": 18,
+        "dex": 11,
+        "con": 15,
+        "int": 6,
+        "wis": 8,
+        "cha": 5
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 9,
+      "languages": [
+        "language:abyssal"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "exhaustion",
+        "poisoned"
+      ],
+      "attacks": [
+        {
+          "id": "gore-0",
+          "name": "Gore",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d6+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
+        },
+        {
+          "id": "slam-0",
+          "name": "Slam",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d10+4",
+              "type": "bludgeoning"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [],
+      "traits": []
     },
     {
       "id": "ogre",
@@ -9007,6 +9586,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "greatclub-0",
@@ -9032,7 +9612,11 @@
             }
           ],
           "range": 5,
-          "long_range": 120
+          "long_range": 120,
+          "ranged": {
+            "range": 30,
+            "long_range": 120
+          }
         }
       ],
       "actions": [],
@@ -9083,6 +9667,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "hooves-0",
@@ -9143,6 +9728,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -9169,6 +9755,64 @@
           }
         }
       ],
+      "traits": []
+    },
+    {
+      "id": "rhinoceros",
+      "name": "Rhinoceros",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_rhinoceros",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "large",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 45,
+      "hit_dice": "6d10+12",
+      "speeds": {
+        "walk": 40
+      },
+      "abilities": {
+        "str": 21,
+        "dex": 8,
+        "con": 15,
+        "int": 2,
+        "wis": 12,
+        "cha": 6
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 11,
+      "languages": [],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "gore-0",
+          "name": "Gore",
+          "attack_bonus": 7,
+          "damage": [
+            {
+              "dice": "2d8+5",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
+        }
+      ],
+      "actions": [],
       "traits": []
     },
     {
@@ -9205,6 +9849,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "tail-0",
@@ -9221,7 +9866,8 @@
           "riders": [
             {
               "kind": "prone",
-              "max_target_size": "huge"
+              "max_target_size": "huge",
+              "duration": "until_stand"
             }
           ]
         }
@@ -9238,6 +9884,108 @@
         }
       ],
       "traits": []
+    },
+    {
+      "id": "bearded-devil",
+      "name": "Bearded Devil",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_bearded-devil",
+      "creature_type": "fiend",
+      "subtype": "",
+      "size": "medium",
+      "cr": "3",
+      "xp": 700,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 58,
+      "hit_dice": "9d8+18",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 16,
+        "dex": 15,
+        "con": 15,
+        "int": 9,
+        "wis": 11,
+        "cha": 14
+      },
+      "saving_throws": {
+        "str": 5,
+        "con": 4,
+        "cha": 4
+      },
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [
+        "language:infernal"
+      ],
+      "senses": {
+        "darkvision": 120
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "frightened",
+        "poisoned"
+      ],
+      "attacks": [
+        {
+          "id": "beard-0",
+          "name": "Beard",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d8+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "condition",
+              "condition": "poisoned",
+              "duration": "attacker_next_turn_start"
+            }
+          ]
+        },
+        {
+          "id": "infernal-glaive-0",
+          "name": "Infernal Glaive",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d10+3",
+              "type": "slashing"
+            }
+          ],
+          "range": 10,
+          "long_range": 10
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "combo": [
+            {
+              "attack_id": "beard-0",
+              "count": 1
+            },
+            {
+              "attack_id": "infernal-glaive-0",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "traits": [
+        {
+          "id": "magic_resistance"
+        }
+      ]
     },
     {
       "id": "blue-dragon-wyrmling",
@@ -9284,6 +10032,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -9320,6 +10069,11 @@
               ]
             }
           ],
+          "area": {
+            "shape": "line",
+            "size_ft": 30,
+            "width_ft": 5
+          },
           "on_success": [
             {
               "damage": [
@@ -9345,6 +10099,99 @@
             "attack_id": "rend-0",
             "count": 2
           }
+        }
+      ],
+      "traits": []
+    },
+    {
+      "id": "giant-scorpion",
+      "name": "Giant Scorpion",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_giant-scorpion",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "large",
+      "cr": "3",
+      "xp": 700,
+      "proficiency_bonus": 2,
+      "armor_class": 15,
+      "hp": 52,
+      "hit_dice": "7d10+14",
+      "speeds": {
+        "walk": 40
+      },
+      "abilities": {
+        "str": 16,
+        "dex": 13,
+        "con": 15,
+        "int": 1,
+        "wis": 9,
+        "cha": 3
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 9,
+      "languages": [],
+      "senses": {
+        "blindsight": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "claw-0",
+          "name": "Claw",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d6+3",
+              "type": "bludgeoning"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "grapple",
+              "escape_dc": 13,
+              "max_target_size": "large"
+            }
+          ]
+        },
+        {
+          "id": "sting-0",
+          "name": "Sting",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d8+3",
+              "type": "piercing"
+            },
+            {
+              "dice": "2d10",
+              "type": "poison"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "combo": [
+            {
+              "attack_id": "claw-0",
+              "count": 2
+            },
+            {
+              "attack_id": "sting-0",
+              "count": 1
+            }
+          ]
         }
       ],
       "traits": []
@@ -9387,6 +10234,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -9423,6 +10271,10 @@
               ]
             }
           ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
           "on_success": [
             {
               "damage": [
@@ -9494,6 +10346,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "greatsword-0",
@@ -9532,7 +10385,7 @@
       ],
       "actions": [
         {
-          "id": "multiattack",
+          "id": "multiattack-0",
           "name": "Multiattack",
           "kind": "multiattack",
           "pool": {
@@ -9549,7 +10402,7 @@
         {
           "id": "parry",
           "kind": "ac_bonus",
-          "bonus": "proficiency"
+          "bonus": 2
         }
       ]
     },
@@ -9590,6 +10443,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -9620,7 +10474,7 @@
       ],
       "actions": [
         {
-          "id": "multiattack",
+          "id": "multiattack-0",
           "name": "Multiattack",
           "kind": "multiattack",
           "pool": {
@@ -9671,6 +10525,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -9736,6 +10591,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "greatsword-0",
@@ -9766,7 +10622,7 @@
       ],
       "actions": [
         {
-          "id": "multiattack",
+          "id": "multiattack-0",
           "name": "Multiattack",
           "kind": "multiattack",
           "choice": [
@@ -9796,7 +10652,7 @@
         {
           "id": "parry",
           "kind": "ac_bonus",
-          "bonus": "proficiency"
+          "bonus": 2
         }
       ]
     },
@@ -9838,6 +10694,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -9854,7 +10711,8 @@
           "riders": [
             {
               "kind": "prone",
-              "max_target_size": "large"
+              "max_target_size": "large",
+              "duration": "until_stand"
             }
           ]
         }
@@ -9876,6 +10734,10 @@
               ]
             }
           ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
           "on_success": [
             {
               "damage": [
@@ -9935,6 +10797,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "bite-0",
@@ -10004,6 +10867,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "javelin-0",
@@ -10016,7 +10880,11 @@
             }
           ],
           "range": 5,
-          "long_range": 120
+          "long_range": 120,
+          "ranged": {
+            "range": 30,
+            "long_range": 120
+          }
         },
         {
           "id": "longsword-0",
@@ -10034,7 +10902,7 @@
       ],
       "actions": [
         {
-          "id": "multiattack",
+          "id": "multiattack-0",
           "name": "Multiattack",
           "kind": "multiattack",
           "pool": {
@@ -10093,6 +10961,7 @@
       "resist_damage_types": [],
       "immune_damage_types": [],
       "vulnerable_damage_types": [],
+      "condition_immunities": [],
       "attacks": [
         {
           "id": "rend-0",
@@ -10129,6 +10998,10 @@
               ]
             }
           ],
+          "area": {
+            "shape": "cone",
+            "size_ft": 15
+          },
           "on_success": [
             {
               "damage": [
@@ -10158,6 +11031,449 @@
         }
       ],
       "traits": []
+    },
+    {
+      "id": "tough-boss",
+      "name": "Tough Boss",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_tough-boss",
+      "creature_type": "humanoid",
+      "subtype": "",
+      "size": "small",
+      "cr": "4",
+      "xp": 1100,
+      "proficiency_bonus": 2,
+      "armor_class": 16,
+      "hp": 82,
+      "hit_dice": "11d8+33",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 17,
+        "dex": 14,
+        "con": 16,
+        "int": 11,
+        "wis": 10,
+        "cha": 11
+      },
+      "saving_throws": {
+        "str": 5,
+        "con": 5,
+        "cha": 2
+      },
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "heavy-crossbow-0",
+          "name": "Heavy Crossbow",
+          "attack_bonus": 4,
+          "damage": [
+            {
+              "dice": "2d10+2",
+              "type": "piercing"
+            }
+          ],
+          "range": 100,
+          "long_range": 400
+        },
+        {
+          "id": "warhammer-0",
+          "name": "Warhammer",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d8+3",
+              "type": "bludgeoning"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "warhammer-0",
+              "heavy-crossbow-0"
+            ],
+            "count": 2
+          }
+        }
+      ],
+      "traits": [
+        {
+          "id": "pack_tactics"
+        }
+      ]
+    },
+    {
+      "id": "giant-shark",
+      "name": "Giant Shark",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_giant-shark",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "huge",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 13,
+      "hp": 92,
+      "hit_dice": "8d12+40",
+      "speeds": {
+        "walk": 5,
+        "swim": 60
+      },
+      "abilities": {
+        "str": 23,
+        "dex": 11,
+        "con": 21,
+        "int": 1,
+        "wis": 10,
+        "cha": 5
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 3
+      },
+      "passive_perception": 13,
+      "languages": [],
+      "senses": {
+        "blindsight": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 9,
+          "damage": [
+            {
+              "dice": "3d10+6",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "repeat": {
+            "attack_id": "bite-0",
+            "count": 2
+          }
+        }
+      ],
+      "traits": [
+        {
+          "id": "water_breathing"
+        }
+      ]
+    },
+    {
+      "id": "gladiator",
+      "name": "Gladiator",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_gladiator",
+      "creature_type": "humanoid",
+      "subtype": "",
+      "size": "small",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 16,
+      "hp": 112,
+      "hit_dice": "15d8+45",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 18,
+        "dex": 15,
+        "con": 16,
+        "int": 10,
+        "wis": 12,
+        "cha": 15
+      },
+      "saving_throws": {
+        "str": 7,
+        "dex": 5,
+        "con": 6,
+        "wis": 4
+      },
+      "skills": {
+        "athletics": 10,
+        "performance": 5
+      },
+      "passive_perception": 11,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "spear-0",
+          "name": "Spear",
+          "attack_bonus": 7,
+          "damage": [
+            {
+              "dice": "2d6+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "choice": [
+            {
+              "label": "attacks_only",
+              "parts": [
+                {
+                  "attack_id": "spear-0",
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "label": "replace_with_action",
+              "parts": [
+                {
+                  "attack_id": "spear-0",
+                  "count": 2
+                },
+                {
+                  "action_id": "save-0",
+                  "count": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "save-0",
+          "name": "Shield Bash",
+          "kind": "save_action",
+          "ability": "str",
+          "dc": 15,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "2d4+4",
+                  "type": "bludgeoning"
+                }
+              ]
+            },
+            {
+              "condition": "prone",
+              "duration": "until_stand",
+              "max_target_size": "medium"
+            }
+          ]
+        }
+      ],
+      "traits": [],
+      "reactions": [
+        {
+          "id": "parry",
+          "kind": "ac_bonus",
+          "bonus": 3
+        }
+      ]
+    },
+    {
+      "id": "hill-giant",
+      "name": "Hill Giant",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_hill-giant",
+      "creature_type": "giant",
+      "subtype": "",
+      "size": "huge",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 13,
+      "hp": 105,
+      "hit_dice": "10d12+40",
+      "speeds": {
+        "walk": 40
+      },
+      "abilities": {
+        "str": 21,
+        "dex": 8,
+        "con": 19,
+        "int": 5,
+        "wis": 9,
+        "cha": 6
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 2
+      },
+      "passive_perception": 12,
+      "languages": [
+        "language:giant"
+      ],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "trash-lob-0",
+          "name": "Trash Lob",
+          "attack_bonus": 8,
+          "damage": [
+            {
+              "dice": "2d10+5",
+              "type": "bludgeoning"
+            }
+          ],
+          "range": 60,
+          "long_range": 240,
+          "riders": [
+            {
+              "kind": "condition",
+              "condition": "poisoned",
+              "duration": "target_turn_end"
+            }
+          ]
+        },
+        {
+          "id": "tree-club-0",
+          "name": "Tree Club",
+          "attack_bonus": 8,
+          "damage": [
+            {
+              "dice": "3d8+5",
+              "type": "bludgeoning"
+            }
+          ],
+          "range": 10,
+          "long_range": 10,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "large",
+              "duration": "until_stand"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "tree-club-0",
+              "trash-lob-0"
+            ],
+            "count": 2
+          }
+        }
+      ],
+      "traits": []
+    },
+    {
+      "id": "triceratops",
+      "name": "Triceratops",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_triceratops",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "huge",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 14,
+      "hp": 114,
+      "hit_dice": "12d12+36",
+      "speeds": {
+        "walk": 50
+      },
+      "abilities": {
+        "str": 22,
+        "dex": 9,
+        "con": 17,
+        "int": 2,
+        "wis": 11,
+        "cha": 5
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "gore-0",
+          "name": "Gore",
+          "attack_bonus": 9,
+          "damage": [
+            {
+              "dice": "2d12+6",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "duration": "until_stand"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "repeat": {
+            "attack_id": "gore-0",
+            "count": 2
+          }
+        }
+      ],
+      "traits": []
     }
   ],
   "incomplete": {
@@ -10167,12 +11483,8 @@
     "blink-dog": [
       "Teleport (Recharge 4-6) (Bonus Action)"
     ],
-    "blood-hawk": [
-      "Beak (rider)"
-    ],
     "boar": [
-      "Bloodied Fury",
-      "Gore (rider)"
+      "Bloodied Fury"
     ],
     "brass-dragon-wyrmling": [
       "Sleep Breath"
@@ -10185,10 +11497,13 @@
       "Jumper"
     ],
     "cockatrice": [
-      "Petrifying Bite (rider)"
+      "Petrifying Bite (condition without a stated duration)"
     ],
     "commoner": [
       "Training"
+    ],
+    "constrictor-snake": [
+      "Constrict (rider)"
     ],
     "copper-dragon-wyrmling": [
       "Slowing Breath"
@@ -10197,11 +11512,10 @@
       "Hold Breath"
     ],
     "darkmantle": [
-      "Crush (rider)",
       "Darkness Aura"
     ],
     "death-dog": [
-      "Bite (rider)"
+      "Bite (condition without a stated duration)"
     ],
     "deer": [
       "Agile"
@@ -10220,9 +11534,6 @@
       "Death Burst",
       "Sleep"
     ],
-    "elk": [
-      "Ram (rider)"
-    ],
     "frog": [
       "Standing Leap"
     ],
@@ -10235,9 +11546,6 @@
     "giant-frog": [
       "Standing Leap",
       "Swallow"
-    ],
-    "giant-goat": [
-      "Ram (rider)"
     ],
     "giant-hyena": [
       "Rampage (Bonus Action)"
@@ -10306,11 +11614,7 @@
     ],
     "magmin": [
       "Death Burst",
-      "Ignited Illumination (Bonus Action)",
-      "Touch (rider)"
-    ],
-    "merfolk-skirmisher": [
-      "Ocean Spear (rider)"
+      "Ignited Illumination (Bonus Action)"
     ],
     "mule": [
       "Beast of Burden"
@@ -10357,9 +11661,6 @@
       "Limited Amphibiousness",
       "Shark Telepathy"
     ],
-    "satyr": [
-      "Hooves (rider)"
-    ],
     "seahorse": [
       "Bubble Dash"
     ],
@@ -10372,7 +11673,6 @@
     ],
     "specter": [
       "Incorporeal Movement",
-      "Life Drain (rider)",
       "Sunlight Sensitivity"
     ],
     "sphinx-of-wonder": [
@@ -10418,17 +11718,17 @@
       "Regeneration",
       "Troll Spawn"
     ],
-    "warhorse": [
-      "Hooves (rider)"
-    ],
     "warhorse-skeleton": [
-      "Hooves (rider)"
+      "Hooves (condition without a stated duration)"
     ],
     "zombie": [
       "Undead Fortitude"
     ]
   },
   "skipped": {
+    "air-elemental": [
+      "Air Form"
+    ],
     "allosaurus": [
       "Claws (rider)"
     ],
@@ -10442,17 +11742,19 @@
       "Fire Aura",
       "Illumination"
     ],
+    "barbed-devil": [
+      "Barbed Hide",
+      "Diabolical Restoration"
+    ],
     "basilisk": [
       "Petrifying Gaze (Recharge 4-6) (Bonus Action)"
-    ],
-    "bearded-devil": [
-      "Infernal Glaive (rider)"
     ],
     "berserker": [
       "Bloodied Frenzy"
     ],
     "black-pudding": [
-      "Corrosive Form"
+      "Corrosive Form",
+      "Parry (Reaction)"
     ],
     "bronze-dragon-wyrmling": [
       "Repulsion Breath"
@@ -10461,6 +11763,10 @@
       "Abduct",
       "Morningstar (rider)",
       "Quick Grapple (Bonus Action)"
+    ],
+    "bulette": [
+      "Deadly Leap (area)",
+      "Leap (Bonus Action)"
     ],
     "centaur-trooper": [
       "Trampling Charge (Bonus Action)"
@@ -10471,7 +11777,7 @@
       "Sense Magic"
     ],
     "couatl": [
-      "Bite (rider)",
+      "Constrict (rider)",
       "Divine Aid (Bonus Action)",
       "Shielded Mind",
       "Spellcasting"
@@ -10489,8 +11795,12 @@
     "druid": [
       "Spellcasting"
     ],
+    "earth-elemental": [
+      "Earth Glide",
+      "Siege Monster"
+    ],
     "elephant": [
-      "Gore (rider)",
+      "Gore (condition without a stated duration)",
       "Trample (Bonus Action)"
     ],
     "ettercap": [
@@ -10500,6 +11810,18 @@
     ],
     "ettin": [
       "Morningstar (rider)"
+    ],
+    "fire-elemental": [
+      "Fire Aura",
+      "Fire Form",
+      "Illumination",
+      "Water Susceptibility"
+    ],
+    "flesh-golem": [
+      "Aversion to Fire",
+      "Berserk",
+      "Immutable Form",
+      "Lightning Absorption"
     ],
     "gelatinous-cube": [
       "Engulf",
@@ -10516,17 +11838,13 @@
       "Possession"
     ],
     "giant-boar": [
-      "Bloodied Fury",
-      "Gore (rider)"
+      "Bloodied Fury"
     ],
     "giant-constrictor-snake": [
-      "Multiattack"
+      "Constrict (rider)"
     ],
-    "giant-elk": [
-      "Ram (rider)"
-    ],
-    "giant-scorpion": [
-      "Multiattack"
+    "giant-crocodile": [
+      "Hold Breath"
     ],
     "gibbering-mouther": [
       "Aberrant Ground",
@@ -10535,9 +11853,19 @@
     "gold-dragon-wyrmling": [
       "Weakening Breath"
     ],
+    "gorgon": [
+      "Gore (condition without a stated duration)",
+      "Petrifying Breath",
+      "Trample (Bonus Action)"
+    ],
     "green-hag": [
       "Mimicry",
       "Spellcasting"
+    ],
+    "half-dragon": [
+      "Draconic Origin",
+      "Dragon's Breath",
+      "Leap (Bonus Action)"
     ],
     "hippopotamus": [
       "Hold Breath"
@@ -10555,14 +11883,9 @@
       "Hold Breath"
     ],
     "lamia": [
+      "Corrupting Touch (rider)",
       "Leap (Bonus Action)",
-      "Multiattack",
       "Spellcasting"
-    ],
-    "merrow": [
-      "Bite (rider)",
-      "Harpoon (rider)",
-      "Multiattack"
     ],
     "mimic": [
       "Adhesive (Object Form Only)",
@@ -10570,16 +11893,17 @@
       "Shape-Shift (Bonus Action)"
     ],
     "minotaur-of-baphomet": [
-      "Gore (Recharge)",
-      "Gore (rider)"
-    ],
-    "minotaur-skeleton": [
-      "Gore (rider)"
+      "Gore (Recharge)"
     ],
     "mummy": [
       "Dreadful Glare",
-      "Multiattack",
-      "Rotting Fist (rider)"
+      "Multiattack"
+    ],
+    "night-hag": [
+      "Nightmare Haunting",
+      "Shape-Shift (Bonus Action)",
+      "Soul Bag",
+      "Spellcasting"
     ],
     "nightmare": [
       "Confer Fire Resistance",
@@ -10591,6 +11915,9 @@
     ],
     "ogre-zombie": [
       "Undead Fortitude"
+    ],
+    "otyugh": [
+      "Bite (condition without a stated duration)"
     ],
     "phase-spider": [
       "Ethereal Jaunt (Bonus Action)",
@@ -10604,16 +11931,27 @@
       "Divine Aid (Bonus Action)",
       "Spellcasting"
     ],
-    "rhinoceros": [
-      "Gore (rider)"
+    "roper": [
+      "Multiattack",
+      "Reel",
+      "Tentacle"
     ],
     "saber-toothed-tiger": [
       "Nimble Escape (Bonus Action)",
       "Running Leap"
     ],
+    "salamander": [
+      "Constrict",
+      "Fire Aura",
+      "Multiattack"
+    ],
     "sea-hag": [
       "Illusory Appearance",
       "Vile Appearance"
+    ],
+    "shambling-mound": [
+      "Engulf (rider)",
+      "Lightning Absorption"
     ],
     "silver-dragon-wyrmling": [
       "Paralyzing Breath"
@@ -10630,34 +11968,48 @@
     "swarm-of-venomous-snakes": [
       "Swarm"
     ],
-    "tough-boss": [
-      "Warhammer (rider)"
+    "troll": [
+      "Charge (Bonus Action)",
+      "Loathsome Limbs (4/Day)",
+      "Regeneration"
+    ],
+    "unicorn": [
+      "Charging Horn (Legendary Action)",
+      "Legendary Resistance (3/Day)",
+      "Shimmering Shield (Legendary Action)",
+      "Spellcasting",
+      "Unicorn's Blessing (Bonus Action)"
     ],
     "vampire-familiar": [
       "Deathless Agility (Bonus Action)",
-      "Umbral Dagger (rider)",
+      "Umbral Dagger (condition without a stated duration)",
       "Vampiric Connection"
     ],
-    "wereboar": [
-      "Gore (rider)",
+    "vampire-spawn": [
+      "Bite",
+      "Deathless Agility (Bonus Action)",
       "Multiattack",
-      "Shape-Shift (Bonus Action)",
-      "Tusk (rider)"
+      "Vampire Weakness"
+    ],
+    "water-elemental": [
+      "Freeze",
+      "Water Form",
+      "Whelm"
+    ],
+    "werebear": [
+      "Shape-Shift (Bonus Action)"
+    ],
+    "wereboar": [
+      "Shape-Shift (Bonus Action)"
     ],
     "wererat": [
-      "Bite  (rider)",
-      "Multiattack",
       "Shape-Shift (Bonus Action)"
     ],
     "weretiger": [
-      "Bite (rider)",
-      "Multiattack",
       "Prowl (Tiger or Hybrid Form Only) (Bonus Action)",
       "Shape-Shift (Bonus Action)"
     ],
     "werewolf": [
-      "Bite (rider)",
-      "Multiattack",
       "Shape-Shift (Bonus Action)"
     ],
     "white-dragon-wyrmling": [
@@ -10673,6 +12025,16 @@
       "Illumination",
       "Incorporeal Movement",
       "Vanish (Bonus Action)"
+    ],
+    "wraith": [
+      "Create Specter",
+      "Incorporeal Movement",
+      "Sunlight Sensitivity"
+    ],
+    "xorn": [
+      "Charge (Bonus Action)",
+      "Earth Glide",
+      "Treasure Sense"
     ]
   }
 }

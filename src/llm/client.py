@@ -26,6 +26,10 @@ BASE_DELAY = 2.0         # 基础重试间隔（秒）
 LENGTH_RETRY_FACTOR = 2    # finish_reason=length 时重试放大 max_tokens 的倍数
 LENGTH_RETRY_MAX_MULT = 4  # 最大放大到原始 max_tokens 的多少倍
 
+# 截断升档只留一条文案：本地化棘轮（ADR-0015 §8）不允许 src/llm 新增用户可见
+# CJK 字面量，阶段名沿用已有的机器名（native / native_truncation_retry / json_*）。
+_TRUNCATION_RETRY_LOG = "%s 输出截断，提高 max_tokens 重试 (%s): %d -> %d"
+
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
@@ -226,9 +230,11 @@ class LLMClient:
         由上层决定是否进入离线兼容路径。
 
         思考模式模型常拒绝强制 tool_choice 但接受 tool_choice=auto：此类供应商
-        先用 auto 重试原生调用，仍失败才走 JSON 回退；JSON 回退截断时按
-        length_retry_budgets 放大 max_tokens 重试。显式 ``force_tool_choice=False``
-        时始终请求原生 auto；该选择本身不会把供应商记为不支持强制调用。
+        先用 auto 重试原生调用，仍失败才走 JSON 回退。输出截断时按
+        length_retry_budgets 放大 max_tokens 重试，且原生阶段与 JSON 回退共用
+        同一序列：已被证明截断的档位不再重发。
+        显式 ``force_tool_choice=False`` 时始终请求原生 auto；该选择本身不会把
+        供应商记为不支持强制调用。
         """
         primary = self.providers[self.default]
         ordered = [primary] + [
@@ -251,43 +257,67 @@ class LLMClient:
         for provider in ordered:
             ledger.provider, ledger.model = provider.provider_name, provider.model_name
             ledger.stage = 'native'
+            budgets = length_retry_budgets(max_tokens)
+            # 截断是输出预算问题，不是工具调用模式问题：同一档位重发必然再次截断，
+            # 而每一次重发都把整包输入再算一遍。思考模式模型在 4096 下很容易被
+            # reasoning 占满（实测 4095/4096），一次逻辑步骤能因此烧掉三次请求。
+            # 阶梯本身已由 length_retry_budgets 限定上限，无需额外计数。
+            proven_truncated = 0
             forced = force_tool_choice and provider.provider_name not in self._native_tool_unsupported
             if not force_tool_choice or forced or provider.provider_name in self._native_tool_auto:
-                try:
-                    native_result = await self._call_tools_one(
-                        provider,
-                        system_prompt,
-                        user_message,
-                        tools,
-                        temperature,
-                        max_tokens,
-                        force_tool_choice=forced,
-                    )
-                    if force_tool_choice and not native_result.tool_calls:
-                        raise ValueError("供应商未返回必需的工具调用")
-                    return native_result
-                except Exception as exc:
-                    reason = record_failure(exc)
-                    if forced and "does not support this tool_choice" in str(exc):
-                        self._native_tool_unsupported.add(provider.provider_name)
-                        ledger.stage = 'native_auto'
-                        try:
-                            result = await self._call_tools_one(
-                                provider,
-                                system_prompt,
-                                user_message,
-                                tools,
-                                temperature,
-                                max_tokens,
-                                force_tool_choice=False,
+                reason = 'unknown'
+                for index, budget in enumerate(budgets):
+                    ledger.stage = 'native' if index == 0 else 'native_truncation_retry'
+                    try:
+                        native_result = await self._call_tools_one(
+                            provider,
+                            system_prompt,
+                            user_message,
+                            tools,
+                            temperature,
+                            budget,
+                            force_tool_choice=forced,
+                        )
+                        if force_tool_choice and not native_result.tool_calls:
+                            raise ValueError("供应商未返回必需的工具调用")
+                        return native_result
+                    except OutputTruncatedError as exc:
+                        proven_truncated = index + 1
+                        reason = record_failure(exc)
+                        if index + 1 < len(budgets):
+                            logger.warning(
+                                _TRUNCATION_RETRY_LOG,
+                                ledger.stage, provider.provider_name, budget, budgets[index + 1],
                             )
-                            if not result.tool_calls:
-                                raise ValueError("供应商未返回必需的工具调用")
-                            self._native_tool_auto.add(provider.provider_name)
-                            return result
-                        except Exception as auto_exc:
-                            reason = record_failure(auto_exc)
-                    logger.warning("模型原生工具调用失败，尝试 JSON 回退 (%s): %s", provider.provider_name, reason)
+                            await asyncio.sleep(BASE_DELAY * 0.5)
+                            continue
+                        break
+                    except Exception as exc:
+                        reason = record_failure(exc)
+                        if forced and "does not support this tool_choice" in str(exc):
+                            self._native_tool_unsupported.add(provider.provider_name)
+                            ledger.stage = 'native_auto'
+                            try:
+                                result = await self._call_tools_one(
+                                    provider,
+                                    system_prompt,
+                                    user_message,
+                                    tools,
+                                    temperature,
+                                    budget,
+                                    force_tool_choice=False,
+                                )
+                                if not result.tool_calls:
+                                    raise ValueError("供应商未返回必需的工具调用")
+                                self._native_tool_auto.add(provider.provider_name)
+                                return result
+                            except OutputTruncatedError as auto_exc:
+                                proven_truncated = index + 1
+                                reason = record_failure(auto_exc)
+                            except Exception as auto_exc:
+                                reason = record_failure(auto_exc)
+                        break
+                logger.warning("模型原生工具调用失败，尝试 JSON 回退 (%s): %s", provider.provider_name, reason)
             try:
                 tool_names = [
                     str(tool.get("function", {}).get("name") or "tool")
@@ -311,9 +341,10 @@ class LLMClient:
                     + "Required tool schema: "
                     + json.dumps(tools, ensure_ascii=False, separators=(",", ":"))
                 )
-                budgets = length_retry_budgets(max_tokens)
+                # 跳过原生阶段已证明装不下输出的档位，不再重复必然截断的请求。
+                fallback_budgets = budgets[proven_truncated:] or budgets[-1:]
                 response = None
-                for attempt, budget in enumerate(budgets, 1):
+                for attempt, budget in enumerate(fallback_budgets, 1):
                     ledger.stage = 'json_fallback' if attempt == 1 else 'json_truncation_retry'
                     try:
                         response = await self._call_one(
@@ -326,11 +357,11 @@ class LLMClient:
                         )
                         break
                     except OutputTruncatedError:
-                        if attempt >= len(budgets):
+                        if attempt >= len(fallback_budgets):
                             raise
                         logger.warning(
-                            "JSON 回退输出截断，提高 max_tokens 重试 (%s): %d -> %d",
-                            provider.provider_name, budget, budgets[attempt],
+                            _TRUNCATION_RETRY_LOG,
+                            ledger.stage, provider.provider_name, budget, fallback_budgets[attempt],
                         )
                         await asyncio.sleep(BASE_DELAY * 0.5)
                 calls = _parse_json_tool_calls(response.content, allow_legacy=force_tool_choice)

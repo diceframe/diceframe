@@ -22,6 +22,7 @@ load_project_env(Path(__file__).resolve().with_name(".env"))
 from src.ai_providers import is_llm_config_ready
 from src.common_factory import TRPGSubsystems, create_trpg_subsystems
 from src.migrations.config import (
+    CONFIG_DEFAULTS_VERSION,
     DEFAULT_NARRATIVE_MAX_TOKENS,
     migrate_generation_defaults as _migrate_generation_defaults,
 )

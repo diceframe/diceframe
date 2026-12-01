@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from src.assistant_agent_limits import DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
 from src.llm.client import LLMToolResponse
 
 pytest_plugins = ["tests.webapi_harness"]
@@ -163,8 +164,11 @@ async def test_agent_adventure_markers_reach_actual_private_projection(content_a
     async def emit(event, value):
         events.append((event, deepcopy(value)))
     await api.assistant_agent_run("alice", [{"role": "user", "content": "Write an adventure"}], "en", {}, "", emit)
-    assert api._assistant_agent.deps.max_tokens == 4096
+    # 未显式配置时，Agent 回复上限用共享默认值；内容草稿仍走 owning service
+    # 自己的预算，两者不得相互替代。
+    assert api._assistant_agent.deps.max_tokens == DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
     assert llm.calls[-1]["kwargs"]["max_tokens"] == 16384
+    assert llm.calls[-1]["kwargs"]["max_tokens"] != api._assistant_agent.deps.max_tokens
     draft = next(v for e, v in events if e == "draft")
     draft_id_for_save[0] = draft["draft_id"]
     assert not draft["review"]["blockers"]

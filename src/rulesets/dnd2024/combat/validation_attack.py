@@ -576,11 +576,14 @@ class CombatValidationAttackMixin:
         if not parts:
             raise CombatIntentError("multiattack resolves to no attack")
         distance = self._distance(combat, str(actor["actor_id"]), target_id)
-        for attack, _count in parts:
-            long_range = int(attack.get("long_range") or attack.get("range", 5))
+        for kind, payload, _count in parts:
+            if kind != "attack":
+                # 存档型动作没有射程字段（GAP-40 的剩余项），这里不假装能判。
+                continue
+            long_range = int(payload.get("long_range") or payload.get("range", 5))
             if distance > long_range:
                 raise CombatIntentError(
-                    f"target is out of range for {attack.get('id')} "
+                    f"target is out of range for {payload.get('id')} "
                     f"({distance} > {long_range} feet)"
                 )
 

@@ -21,8 +21,10 @@ from src.rulesets.dnd2024.combat.resolution import (
     _proficiency_bonus_for_cr,
     _statblock_derived_checks,
 )
+from src.rulesets.dnd2024.combat.primitives import CombatIntentError
 from src.rulesets.dnd2024.combat.validation import validate_enemy_profiles
 from src.rulesets.dnd2024.monsters import MonsterCatalog, MonsterCatalogError
+from src.rulesets.dnd2024.monsters.catalog import proficiency_bonus_for_cr
 from src.rulesets.dnd2024.monsters.catalog import cr_value
 
 CATALOG = Path(
@@ -51,15 +53,18 @@ def _entry(catalog: MonsterCatalog, monster_id: str) -> dict:
 # ---------------------------------------------------------------------------
 
 def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
-    """CR 0–1 across all types, then S0-MM4's CR 2–4 without a single gap."""
+    """CR 0–1 across all types, then CR 2+ without a single gap."""
 
     entries = list(catalog.all())
-    # 135 只 CR 0–1（S0-MM2 的全部）+ 22 只 CR 2–4（S0-MM4/MM5/MM6 只收完整的）。
-    assert len(entries) == 157
+    # 135 只 CR 0–1（S0-MM2 的全部）+ 30 只 CR 2–4（S0-MM4/MM5/MM6/MM8a/MM8d/MM8f）
+    # + 3 只 CR 5（S0-MM7/MM8a/MM8f）。只收零缺口的条目。
+    assert len(entries) == 168
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
-    assert high and all(float(cr_value(entry["cr"])) <= 4 for entry in high)
+    assert high and all(float(cr_value(entry["cr"])) <= 5 for entry in high)
+    five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
+    assert five == {"giant-shark", "gladiator", "hill-giant", "triceratops"}, five
     kinds = {entry["creature_type"] for entry in entries}
     assert {"beast", "humanoid", "undead", "fiend", "dragon"} <= kinds
 
@@ -130,6 +135,112 @@ def test_the_catalog_is_not_beast_only(catalog) -> None:
     assert len(everything) == 135
     assert len(beasts) == 70
     assert len(everything) > len(beasts)
+
+
+def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
+    """CR 5 进库 3 只，且这三只的能力在引擎里都有消费者。
+
+    S0-MM7 的口径是"CR 5 里不施法、不靠传奇/巢穴动作"的那部分：施法要等法术线，
+    传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
+    """
+
+    assert len(catalog.find(cr_max="5")) == 168
+    assert len(catalog.find(cr_max="4")) == 164
+    by_id = {entry["id"]: entry for entry in catalog.all()}
+    for monster_id in ("giant-shark", "hill-giant", "triceratops"):
+        entry = by_id[monster_id]
+        assert entry["cr"] == "5"
+        assert entry["actions"], "CR 5 的招牌必须是能被展开的多段动作"
+        assert not entry.get("reactions")
+    # Gladiator 是 S0-MM8f 解开的：它的 Multiattack 要一个 action part，另外还
+    # 带 Parry（S0-MM6 已支持）。
+    assert by_id["gladiator"]["cr"] == "5"
+    assert by_id["gladiator"]["reactions"] == [
+        {"id": "parry", "kind": "ac_bonus", "bonus": 3},
+    ]
+    # Otyugh 不在里面：它的 Tentacle Slam 把 Stunned 丢了（S0-MM8 的判定修复
+    # 抓到的），收进来就是"招牌是空气"。它在 skipped 里，理由写着。
+    assert "otyugh" not in by_id
+    # 只剩 Bite 那条：Tentacle Slam 的 Stunned 在 S0-MM8a 之后能真正落地了。
+    assert catalog.skipped()["otyugh"] == [
+        "Bite (condition without a stated duration)",
+    ]
+
+    def _shape(row: dict) -> str:
+        return next(key for key in ("repeat", "combo", "choice", "pool") if key in row)
+
+    # Giant Shark 的 Multiattack 是纯 repeat（两击同一攻击）。
+    shark = [row for row in by_id["giant-shark"]["actions"] if row["kind"] == "multiattack"]
+    assert shark and _shape(shark[0]) == "repeat"
+    # Gladiator 的 "replace one attack with a use of Shield Bash" 是两个分支：
+    # 不替换 / 少一次攻击 + 一个 action part（S0-MM8f）。
+    gladiator = [
+        row for row in by_id["gladiator"]["actions"] if row["kind"] == "multiattack"
+    ]
+    assert gladiator and _shape(gladiator[0]) == "choice"
+    branches = {row["label"]: row["parts"] for row in gladiator[0]["choice"]}
+    assert branches["attacks_only"] == [{"attack_id": "spear-0", "count": 3}]
+    assert branches["replace_with_action"][-1] == {"action_id": "save-0", "count": 1}
+    # Hill Giant 的 "Tree Club or Trash Lob in any combination" 走池（S0-MM5）。
+    giant = [row for row in by_id["hill-giant"]["actions"] if row["kind"] == "multiattack"]
+    assert giant and _shape(giant[0]) == "pool"
+    # 有施法动作的一律还没进库：Spellcasting 是 S0-MM7 记为"等法术线"的缺口。
+    skipped = catalog.skipped()
+    assert any("Spellcasting" in reasons for reasons in skipped.values())
+    assert "cultist-fanatic" in skipped and "priest" in skipped
+
+
+def test_s0mm8a_a_knockdown_ends_by_standing_up(catalog) -> None:
+    """SRD 里成篇的 "has the Prone condition." 不是漏写期限。
+
+    规则只给 Prone 一种结束方式：花一半速度站起来（S0-MM3e 的 ``stand_up``）。
+    导入器写成 ``until_stand``，于是 Wolf / Hill Giant / Triceratops / T-Rex
+    这些"被击倒"的怪终于能进目录，而不是等 ``combat`` 超时。
+    """
+
+    by_id = {entry["id"]: entry for entry in catalog.all()}
+    for monster_id, _ in (
+        ("wolf", "bite-0"), ("hill-giant", None), ("triceratops", "gore-0"),
+    ):
+        entry = by_id[monster_id]
+        prone = [
+            rider for row in entry["attacks"] for rider in (row.get("riders") or [])
+            if rider.get("kind") == "prone"
+        ]
+        assert prone, monster_id
+        assert all(rider["duration"] == "until_stand" for rider in prone), monster_id
+
+
+def test_s0mm8b_the_defence_column_is_carried_through(catalog) -> None:
+    """条件免疫是 stat block 的防御栏，引擎按目标查它；此前目录里一条都没有。
+
+    ``_statblock_immunity_events`` 早就按 ``enemy["condition_immunities"]``
+    把 ``condition.applied`` 改成 ``condition.blocked``，但导入器整栏没读，
+    于是 Ghoul 能被毒、Skeleton 能被魅惑。
+    """
+
+    immune = {
+        entry["id"]: entry["condition_immunities"]
+        for entry in catalog.all() if entry.get("condition_immunities")
+    }
+    assert len(immune) == 21
+    assert immune["ghoul"] == ["charmed", "exhaustion", "poisoned"]
+    # 收的只能是 15 个标准条件码；"cannot be surprised" 这类不是条件。
+    canonical = {
+        "blinded", "charmed", "deafened", "exhaustion", "frightened", "grappled",
+        "incapacitated", "invisible", "paralyzed", "petrified", "poisoned",
+        "prone", "restrained", "stunned", "unconscious",
+    }
+    for entry_id, codes in immune.items():
+        assert set(codes) <= canonical, entry_id
+        assert len(codes) == len(set(codes)), entry_id
+
+
+def test_s0mm8b_a_creature_without_the_column_carries_an_empty_list(catalog) -> None:
+    """没有免疫的条目给空表而不是缺键：消费者不用写 ``or ()`` 两遍。"""
+
+    wolf = next(entry for entry in catalog.all() if entry["id"] == "wolf")
+    assert wolf["condition_immunities"] == []
 
 
 def test_known_form_filters_use_cr_and_fly(catalog) -> None:
@@ -372,3 +483,28 @@ def test_an_ability_check_rejects_a_non_canonical_ability() -> None:
     }, rng([11]))
     assert result["ok"] is False
     assert "canonical ability" in result["error"]
+
+
+def test_a_malformed_ranged_form_is_refused() -> None:
+    """``ranged`` 要么两档俱全且有序，要么不写；半个形状比没有更危险。"""
+
+    base = {
+        "id": "probe", "name": "Probe", "hp": 10, "armor_class": 12, "cr": "1",
+        "xp": 200, "abilities": {"str": 10, "dex": 10, "con": 10, "int": 10,
+                                 "wis": 10, "cha": 10},
+    }
+    attack = {
+        "id": "spear-0", "name": "Spear", "attack_bonus": 4,
+        "damage": [{"dice": "1d6+2", "type": "piercing"}],
+        "range": 5, "long_range": 60,
+    }
+    for bad in (
+        {"range": 20},
+        {"range": 60, "long_range": 20},
+        {"range": 0, "long_range": 60},
+    ):
+        with pytest.raises(CombatIntentError):
+            validate_enemy_profiles([{**base, "attacks": [{**attack, "ranged": bad}]}])
+    validate_enemy_profiles([
+        {**base, "attacks": [{**attack, "ranged": {"range": 20, "long_range": 60}}]},
+    ])
