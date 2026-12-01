@@ -986,3 +986,29 @@ def test_campaign_intent_replay_is_idempotent() -> None:
     assert replay["replayed"] is True
     assert reapplied["duplicate"] is True
     assert ruleset_runtime.state(instance)["version"] == 1
+
+
+def test_campaign_reused_intent_id_with_different_request_is_rejected() -> None:
+    runtime, instance = _instance()
+    defaults = runtime.gameplay_view(instance, "gm", True)["campaign"][
+        "session_zero_defaults"
+    ]
+    intent = {
+        "intent_id": "session-conflict", "type": "session_zero.propose",
+        "expected_version": 0, "submitted_by": "gm", "agreement": defaults,
+    }
+    resolved = runtime.resolve_intent(instance, intent, random.Random(1))
+    runtime.apply_event_batch(instance, resolved["event_batch"])
+    ledger_before = list(ruleset_runtime.event_ledger(instance))
+    for change in (
+        {"expected_version": 1},
+        {"type": "session_zero.lock"},
+        {"submitted_by": "ally"},
+        {"agreement": {**defaults, "changed": True}},
+    ):
+        rejected = runtime.resolve_intent(
+            instance, {**intent, **change}, random.Random(3),
+        )
+        assert rejected["ok"] is False
+        assert rejected["code"] == "INTENT_ID_CONFLICT"
+    assert list(ruleset_runtime.event_ledger(instance)) == ledger_before

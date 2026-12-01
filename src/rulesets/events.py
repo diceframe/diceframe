@@ -51,6 +51,31 @@ def validate_batch(batch: dict[str, Any]) -> None:
             raise EventBatchError("event type is invalid")
 
 
+def _canonical_json(val: Any) -> str:
+    return dumps(val, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _require_same_batch(existing: dict[str, Any], batch: dict[str, Any]) -> None:
+    """Reject a replayed batch_id whose recorded contents differ.
+
+    Only fields present on the recorded (possibly legacy) entry are compared;
+    missing optional fields are never fabricated. ``intent_type`` is compared
+    only when both sides carry it.
+    """
+
+    if str(existing.get("intent_id") or "") != str(batch["intent_id"]):
+        raise EventBatchError("batch_id conflicts with an existing intent")
+    for key in ("expected_version", "result_version", "events"):
+        if key in existing and _canonical_json(existing[key]) != _canonical_json(batch[key]):
+            raise EventBatchError(f"batch_id conflicts with recorded {key}")
+    if (
+        existing.get("intent_type") is not None
+        and batch.get("intent_type") is not None
+        and str(existing["intent_type"]) != str(batch["intent_type"])
+    ):
+        raise EventBatchError("batch_id conflicts with recorded intent_type")
+
+
 def apply_event_batch(
     snapshot: dict[str, Any],
     ledger: list[dict[str, Any]],
@@ -71,9 +96,11 @@ def apply_event_batch(
         None,
     )
     if existing is not None:
-        if str(existing.get("intent_id") or "") != str(batch["intent_id"]):
-            raise EventBatchError("batch_id conflicts with an existing intent")
+        _require_same_batch(existing, batch)
         return deepcopy(snapshot), deepcopy(ledger), True
+    intent_id = str(batch["intent_id"])
+    if any(str(item.get("intent_id") or "") == intent_id for item in ledger):
+        raise EventBatchError("intent_id was already used for a different batch")
     current_version = snapshot.get("version", 0)
     if current_version != batch["expected_version"]:
         raise EventBatchError(

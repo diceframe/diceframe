@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
+from json import dumps
 from typing import Any
 
 from src.engine.modules import ruleset_runtime
@@ -428,6 +429,14 @@ class Dnd2024ExplorationEngine:
             raise ExplorationIntentError("intent must be an object")
         if str(intent.get("type") or "") not in EXPLORATION_INTENT_TYPES:
             raise ExplorationIntentError("intent type is not supported")
+        try:
+            # Batch identity hashes the canonical JSON payload.  Validate that
+            # nothing non-serializable slipped in *before* any computation, so
+            # the caller gets a structured rejection instead of a leaked
+            # ``TypeError`` from ``stable_batch_id``.
+            dumps(intent, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        except (TypeError, ValueError):
+            raise ExplorationIntentError("intent must be JSON serializable") from None
         state = self._state(instance)
         expected = intent.get("expected_version")
         if isinstance(expected, bool) or not isinstance(expected, int):
@@ -663,6 +672,50 @@ class Dnd2024ExplorationEngine:
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
+        # Replay before validation: a genuine retry of an applied intent must
+        # return the original receipt (no RNG, no stale-version error), while
+        # a reused intent_id with any different content is a hard conflict.
+        # ``read_event_ledger`` is a pure read: a rejected intent or a read-only
+        # query must not materialize the ruleset_runtime slot (#971).
+        replay_id = (
+            str(intent.get("intent_id") or "").strip()
+            if isinstance(intent, dict) else ""
+        )
+        prior = next(
+            (item for item in ruleset_runtime.read_event_ledger(instance) if item.get("intent_id") == replay_id),
+            None,
+        ) if replay_id else None
+        if prior is not None:
+            replay_expected = intent.get("expected_version")
+            if isinstance(replay_expected, bool) or not isinstance(replay_expected, int):
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": "intent_id was already used for a different request",
+                }
+            try:
+                replay_batch_id = stable_batch_id(intent, replay_expected)
+            except (TypeError, ValueError):
+                # The ledger only ever stores JSON receipts, so an intent
+                # carrying a non-serializable value can never match one.
+                # Reject it structurally instead of leaking json's TypeError.
+                return {
+                    "ok": False,
+                    "code": "INVALID_INTENT",
+                    "error": "intent must be JSON serializable",
+                }
+            if str(prior.get("batch_id") or "") != replay_batch_id:
+                return {
+                    "ok": False,
+                    "code": "INTENT_ID_CONFLICT",
+                    "error": "intent_id was already used for a different request",
+                }
+            return {
+                "ok": True,
+                "events": deepcopy(prior.get("events") or []),
+                "event_batch": deepcopy(prior),
+                "replayed": True,
+            }
         try:
             self._validate(instance, intent)
         except ExplorationIntentError as exc:
@@ -687,7 +740,7 @@ class Dnd2024ExplorationEngine:
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
-                    intent_id, expected, events, "exploration.roll_treasure",
+                    intent, intent_id, expected, events, "exploration.roll_treasure",
                 ),
             }
         actor_id = _canonical_actor_id(intent["actor_id"])
@@ -702,7 +755,7 @@ class Dnd2024ExplorationEngine:
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
-                    intent_id, expected, events, "exploration.activate_item",
+                    intent, intent_id, expected, events, "exploration.activate_item",
                 ),
             }
         spell_ref = str(intent["spell_ref"])
@@ -753,7 +806,7 @@ class Dnd2024ExplorationEngine:
                 events.extend(revive_events(target_id, revive, max_hp))
             return {
                 "ok": True, "events": events,
-                "event_batch": self._batch(intent_id, expected, events),
+                "event_batch": self._batch(intent, intent_id, expected, events),
             }
         if effect is None:
             # 未自动化的 utility spell：合法施放、扣资源、事件交给叙事层（§32）。
@@ -762,7 +815,7 @@ class Dnd2024ExplorationEngine:
                 "spell_ref": spell_ref, "slot_level": slot_level,
                 "resolution": "narrative",
             })
-            return {"ok": True, "events": events, "event_batch": self._batch(intent_id, expected, events)}
+            return {"ok": True, "events": events, "event_batch": self._batch(intent, intent_id, expected, events)}
         for target_id in target_ids:
             target_canonical = self._canonical_of(instance, target_id)
             mode = str(effect["mode"])
@@ -806,18 +859,16 @@ class Dnd2024ExplorationEngine:
                             ),),
                         ),
                     ))
-        batch = self._batch(intent_id, expected, events)
+        batch = self._batch(intent, intent_id, expected, events)
         return {"ok": True, "events": events, "event_batch": batch}
 
     @staticmethod
     def _batch(
-        intent_id: str, expected: int, events: list[dict[str, Any]],
+        intent: dict[str, Any], intent_id: str, expected: int, events: list[dict[str, Any]],
         intent_type: str = "exploration.cast_spell",
     ) -> dict[str, Any]:
         return {
-            "batch_id": stable_batch_id(
-                {"intent_id": intent_id, "expected_version": expected}, expected,
-            ),
+            "batch_id": stable_batch_id(intent, expected),
             "intent_id": intent_id,
             "intent_type": intent_type,
             "expected_version": expected,
