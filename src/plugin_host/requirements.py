@@ -217,3 +217,177 @@ def parse_ruleset_runtime_declaration(manifest: Mapping[str, Any]) -> dict[str, 
         "capabilities": dict(capabilities),
         "timeout_seconds": float(timeout),
     }
+
+
+def find_dependency_cycles(graph: Mapping[str, list[str]]) -> set[str]:
+    """Return every node participating in a directed dependency cycle."""
+
+    visiting: set[str] = set()
+    visited: set[str] = set()
+    cyclic: set[str] = set()
+
+    def walk(node: str, trail: tuple[str, ...] = ()) -> None:
+        if node in visiting:
+            cyclic.update(trail[trail.index(node):])
+            return
+        if node in visited:
+            return
+        visiting.add(node)
+        for dependency in graph.get(node, []):
+            if dependency in graph:
+                walk(dependency, (*trail, node))
+        visiting.remove(node)
+        visited.add(node)
+
+    for node in graph:
+        walk(node)
+    return cyclic
+
+
+def topological_order(graph: Mapping[str, list[str]]) -> list[str]:
+    """Return a deterministic Kahn order (dependencies first) or [] if cyclic."""
+
+    indegree = {node: 0 for node in graph}
+    for node, dependencies in graph.items():
+        for dependency_id in dependencies:
+            if dependency_id in indegree:
+                indegree[node] += 1
+    ready = sorted(node for node, degree in indegree.items() if degree == 0)
+    order: list[str] = []
+    while ready:
+        current = ready.pop(0)
+        order.append(current)
+        for dependent, dependencies in graph.items():
+            if current in dependencies:
+                indegree[dependent] -= 1
+                if indegree[dependent] == 0:
+                    ready.append(dependent)
+                    ready.sort()
+    return order if len(order) == len(graph) else []
+
+
+def validate_discovered_dependencies(plugins: Mapping[str, Any]) -> None:
+    """Fail closed on missing, incompatible, or cyclic hard package edges."""
+
+    graph: dict[str, list[str]] = {}
+    for plugin_id, runtime in plugins.items():
+        try:
+            requirements = parse_plugin_requirements(runtime.manifest)
+        except ValueError as exc:
+            runtime.status, runtime.error = "failed", str(exc)
+            graph[plugin_id] = []
+            continue
+        graph[plugin_id] = [item["id"] for item in requirements]
+
+    for plugin_id in find_dependency_cycles(graph):
+        cycle_runtime = plugins.get(plugin_id)
+        if cycle_runtime is not None:
+            cycle_runtime.status, cycle_runtime.error = "failed", "plugin dependency cycle detected"
+
+    for plugin_id, runtime in plugins.items():
+        if runtime.status == "failed":
+            continue
+        try:
+            requirements = parse_plugin_requirements(runtime.manifest)
+        except ValueError as exc:
+            runtime.status, runtime.error = "failed", str(exc)
+            continue
+        for requirement in requirements:
+            dependency_id = requirement["id"]
+            dependency = plugins.get(dependency_id)
+            if dependency is None:
+                runtime.status, runtime.error = "failed", f"missing plugin dependency: {dependency_id}"
+                break
+            if dependency.status == "failed":
+                runtime.status, runtime.error = "failed", f"plugin dependency unavailable: {dependency_id}"
+                break
+            if not plugin_version_satisfies(
+                requirement["minimum_version"], str(dependency.manifest.get("version") or ""),
+            ):
+                runtime.status, runtime.error = "failed", (
+                    f"plugin dependency version mismatch: {dependency_id}"
+                )
+                break
+
+
+def validate_manifest_requirements(
+    manifest: Mapping[str, Any],
+    plugins: Mapping[str, Any],
+) -> None:
+    """Preflight a candidate package before staging or directory mutation."""
+
+    for requirement in parse_plugin_requirements(manifest):
+        dependency_id = requirement["id"]
+        if dependency_id == str(manifest.get("id") or ""):
+            raise ValueError("plugin dependency cycle detected")
+        dependency = plugins.get(dependency_id)
+        if dependency is None or dependency.status == "failed":
+            raise ValueError(f"missing plugin dependency: {dependency_id}")
+        if not plugin_version_satisfies(
+            requirement["minimum_version"], str(dependency.manifest.get("version") or ""),
+        ):
+            raise ValueError(f"plugin dependency version mismatch: {dependency_id}")
+
+
+def dependents_requiring(
+    plugin_id: str,
+    plugins: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Return installed packages that would be broken by removing ``plugin_id``."""
+
+    result: list[dict[str, Any]] = []
+    for dependent_id in sorted(plugins):
+        if dependent_id == plugin_id:
+            continue
+        runtime = plugins[dependent_id]
+        try:
+            requirements = parse_plugin_requirements(runtime.manifest)
+        except ValueError:
+            # The dependent is already invalid; it still must not make a
+            # destructive operation appear safe.  Keep the reason visible.
+            result.append({"id": dependent_id, "minimum_version": "", "invalid": True})
+            continue
+        for requirement in requirements:
+            if requirement["id"] == plugin_id:
+                result.append({
+                    "id": dependent_id,
+                    "minimum_version": requirement["minimum_version"],
+                })
+    return result
+
+
+def validate_plugin_replacement(
+    plugin_id: str,
+    manifest: Mapping[str, Any],
+    plugins: Mapping[str, Any],
+) -> None:
+    """Reject a candidate version that would invalidate installed dependents."""
+
+    candidate_version = str(manifest.get("version") or "")
+    for dependent in dependents_requiring(plugin_id, plugins):
+        minimum = str(dependent.get("minimum_version") or "")
+        if dependent.get("invalid") or not plugin_version_satisfies(minimum, candidate_version):
+            raise ValueError(
+                f"plugin update would break dependency: {dependent['id']} requires "
+                f"{plugin_id}>={minimum or '?'}"
+            )
+
+
+def build_dependency_plan(plugins: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Expose the installed package DAG and exact unsatisfied blockers."""
+
+    manifests = {
+        plugin_id: runtime.manifest
+        for plugin_id, runtime in plugins.items()
+    }
+    rows = dependency_rows(manifests)
+    reverse: dict[str, list[str]] = {plugin_id: [] for plugin_id in manifests}
+    for row in rows:
+        for dependency in row["dependencies"]:
+            dependency_id = dependency["id"]
+            if dependency_id in reverse:
+                reverse[dependency_id].append(row["id"])
+    for row in rows:
+        row["dependents"] = sorted(reverse.get(row["id"], []))
+        row["status"] = plugins[row["id"]].status
+    return rows

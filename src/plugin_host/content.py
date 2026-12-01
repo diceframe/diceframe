@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -14,6 +16,8 @@ from src.content.rule_locale import materialize_rule
 from src.content.worlds import materialize_world
 from src.rules.rule_system import RuleSystem
 
+from .document_reader import DocumentReadError, read_document
+from .manifest_validation import ensure_inside
 from .registry import ContributionRegistry
 from src.localization.messages import t
 
@@ -566,3 +570,146 @@ class PluginContentCatalog:
             target.relative_to(root)
         except ValueError as exc:
             raise ValueError(t("plugin_host.content.asset_path_outside")) from exc
+
+    def prebuilt_ui_asset_path(self, runtime: Any, relative_path: str) -> Path:
+        """Resolve only an active plugin's explicitly declared U02 UI files."""
+
+        if runtime.status not in {"active", "running"} or not runtime.prebuilt_ui:
+            raise KeyError("插件未提供可用的预构建 UI")
+        normalized = str(relative_path or "").replace("\\", "/").strip("/")
+        allowed = {
+            runtime.prebuilt_ui["entrypoint"],
+            *runtime.prebuilt_ui.get("assets", []),
+        }
+        if normalized not in allowed:
+            raise ValueError("UI 资源未在 prebuilt_ui 中声明")
+        target = (runtime.directory / normalized).resolve()
+        ensure_inside(runtime.directory, target)
+        if target.is_symlink() or not target.is_file():
+            raise KeyError("UI 资源不存在")
+        return target
+
+    def prebuilt_ui_descriptor(self, plugin_id: str, runtime: Any) -> dict[str, Any]:
+        if runtime.status not in {"active", "running"} or not runtime.prebuilt_ui:
+            raise KeyError("插件未提供可用的预构建 UI")
+        return {
+            "plugin_id": plugin_id,
+            "entrypoint": runtime.prebuilt_ui["entrypoint"],
+            "assets": list(runtime.prebuilt_ui.get("assets", [])),
+        }
+
+    def read_docs(self, runtime: Any) -> dict[str, Any]:
+        """读取插件 README/说明文档内容（manifest docs 指向的 .md/.pdf 文件）。
+
+        只允许读取插件目录内的文件，拒绝路径越界。
+        """
+        docs_rel = str(runtime.manifest.get("docs") or "").strip()
+        if not docs_rel:
+            return {"ok": False, "error": t("plugin_host.host.docs_not_provided"), "found": False}
+        kind = "pdf" if docs_rel.lower().endswith(".pdf") else "markdown"
+        try:
+            content = read_document(runtime.directory, docs_rel, kind=kind)
+        except DocumentReadError as exc:
+            return {"ok": False, "error": str(exc), "found": False}
+        if isinstance(content, bytes):
+            return {
+                "ok": True, "found": True, "name": docs_rel,
+                "kind": kind, "encoding": "base64",
+                "content": base64.b64encode(content).decode("ascii"),
+            }
+        return {"ok": True, "found": True, "name": docs_rel, "kind": kind, "content": content}
+
+    def list_rulebooks(self, plugin_id: str, runtime: Any, *, viewer_is_gm: bool = False) -> dict[str, Any]:
+        """Project declared rulebook metadata without exposing GM entries."""
+
+        books = []
+        for entry in runtime.rulebooks:
+            if entry["audience"] == "gm" and not viewer_is_gm:
+                continue
+            books.append({key: value for key, value in entry.items() if key != "path"})
+        return {"ok": True, "plugin_id": plugin_id, "rulebooks": books}
+
+    def read_rulebook(
+        self, plugin_id: str, runtime: Any, book_id: str, *, viewer_is_gm: bool = False,
+    ) -> dict[str, Any]:
+        """Read one declared Markdown/PDF rulebook through D01 bounds."""
+
+        entry = next((item for item in runtime.rulebooks if item["id"] == str(book_id or "")), None)
+        if entry is None:
+            return {"ok": False, "error": "规则书不存在", "found": False}
+        if entry["audience"] == "gm" and not viewer_is_gm:
+            return {"ok": False, "error": "规则书需要 GM 权限", "found": False}
+        if entry.get("kind") == "external":
+            return {
+                "ok": True,
+                "found": True,
+                "external": True,
+                "plugin_id": plugin_id,
+                "book": {key: value for key, value in entry.items() if key != "path"},
+                "url": entry["url"],
+                "encoding": "external",
+                "content": None,
+                "offline_hint": "该规则书由外部地址提供，离线时不可读取",
+            }
+        try:
+            content = read_document(runtime.directory, entry["path"], kind=entry["kind"])
+        except DocumentReadError as exc:
+            return {"ok": False, "error": str(exc), "found": False}
+        if isinstance(content, bytes):
+            content_value: str = base64.b64encode(content).decode("ascii")
+            encoding = "base64"
+        else:
+            content_value = content
+            encoding = "utf-8"
+        return {
+            "ok": True,
+            "found": True,
+            "plugin_id": plugin_id,
+            "book": {key: value for key, value in entry.items() if key != "path"},
+            "encoding": encoding,
+            "content": content_value,
+        }
+
+    def sync_lorebooks(self, plugins: Mapping[str, Any], lorebook_store: Any) -> int:
+        """把已启用插件的世界模板 starter_lorebook 同步到世界书库（幂等）。
+
+        插件启用后或建插件世界游戏前调用，使世界书无需先开一把游戏即可出现。
+        条目 id 用 ``{world}_plugin_{plugin_id}_{entry_id}`` 标记，便于卸载时
+        精确清理；已存在的条目跳过，可安全反复调用。
+        """
+        if not lorebook_store:
+            return 0
+        total = 0
+        for item in self.registry.list("world_template"):
+            plugin_id = str(item.plugin_id or "")
+            runtime = plugins.get(plugin_id)
+            if not runtime or not runtime.config.get("enabled"):
+                continue
+            try:
+                data = json.loads(item.path.read_text(encoding="utf-8"))
+            except (OSError, ValueError, TypeError) as exc:
+                raise ValueError(t("plugin_host.host.world_template_read_failed", path=item.path, exc=exc)) from exc
+            if not isinstance(data, dict) or not data.get("world_id"):
+                raise ValueError(t("plugin_host.host.world_template_missing_world_id", path=item.path))
+            world_id = str(data["world_id"])
+            if not lorebook_store.get_world(world_id):
+                lorebook_store.create_world(
+                    world_id,
+                    data.get("world_name", world_id),
+                    description=data.get("description", ""),
+                    language=data.get("language", "zh-CN"),
+                )
+            for raw in data.get("starter_lorebook", []):
+                if not isinstance(raw, dict) or not raw.get("id"):
+                    continue
+                entry_id = f"{safe_id_part(world_id)}_plugin_{safe_id_part(plugin_id)}_{safe_id_part(str(raw['id']))}"
+                if lorebook_store.get_entry(entry_id):
+                    continue
+                entry = dict(raw)
+                self._expose_packaged_portrait(entry, plugin_id)
+                entry["id"] = entry_id
+                entry["world_id"] = world_id
+                entry["source_plugin"] = plugin_id
+                lorebook_store.add_entry(entry)
+                total += 1
+        return total
