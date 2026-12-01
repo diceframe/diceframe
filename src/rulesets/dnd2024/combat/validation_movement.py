@@ -25,6 +25,27 @@ class CombatValidationMovementMixin:
         _declared_action: Any
         catalog: Any
 
+    def _validate_move_grant(
+        self, intent: dict[str, Any], actor: dict[str, Any],
+        economy: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """S0-MM9C：这次移动是不是由 stat block 的一个动作买单。
+
+        返回动作声明；没有 `action_id` 时返回 None（普通移动）。池在这里验，因为
+        动作在结算的第一步就被扣掉——走到一半被墙挡住也不退。
+        """
+
+        action_id = str(intent.get("action_id") or "")
+        if not action_id:
+            return None
+        action = self._declared_action(actor, intent)
+        if action is None or str(action.get("kind") or "") != "grant_move":
+            raise CombatIntentError("move action profile is not available to the actor")
+        cost = str(action.get("cost") or "action")
+        if int(economy.get(cost, 0) or 0) < 1:
+            raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
+        return action
+
     def _validate_form_change_intent(
         self, combat: dict[str, Any], intent: dict[str, Any],
         actor: dict[str, Any],

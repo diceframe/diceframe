@@ -33,6 +33,7 @@ from .primitives import (
     FEATURE_STATE_KEYS,
     CombatIntentError,
     UNARMED_STRIKE_REF,
+    action_available_in_form,
     actor_kind as _actor_kind,
     actor_side as _actor_side,
     canonical as _canonical,
@@ -965,13 +966,15 @@ class CombatViewMixin:
         """
 
         action_id = str(intent.get("action_id") or "")
-        return next(
-            (
-                deepcopy(action) for action in actor.get("actions") or []
-                if isinstance(action, dict) and str(action.get("id") or "") == action_id
-            ),
-            None,
-        )
+        for action in actor.get("actions") or []:
+            if not isinstance(action, dict) or str(action.get("id") or "") != action_id:
+                continue
+            if not action_available_in_form(action, actor.get("form")):
+                # 形态前置在**唯一**的解析点生效：投影与校验都从这里读，
+                # 所以"界面不该显示"和"引擎会拒绝"不可能分叉。
+                return None
+            return deepcopy(action)
+        return None
 
     def _multiattack_parts(
         self, actor: dict[str, Any], action: dict[str, Any], intent: dict[str, Any],

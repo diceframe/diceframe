@@ -29,6 +29,10 @@ from scripts.architecture_fitness import DependencyDebt
 #: actor kind (``player`` / ``enemy`` / ``companion``) are not recorded: that is the
 #: engine telling a player from an enemy, not a rule written for one feature.
 #:
+#: Registered with the purchased move (S0-MM9C, 2026-12-01): a move intent may now
+#: name the stat-block action paying for it, so `action_id` is read where the move
+#: is validated and where it is settled.
+#:
 #: Registered with the enemy shape change (S0-MM9B, 2026-12-01): one new intent
 #: verb, because an enemy's form is combat state with a different owner than Wild
 #: Shape's character-level form.  It reads ``actor_id`` and ``form_id``; the intent
@@ -119,6 +123,7 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/divine_actions.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/enemy_forms.py", "intent_switch", "actor_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/enemy_forms.py", "intent_switch", "form_id"),
+    DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "action_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/divine_actions.py", "intent_switch", "target_ids"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "feature_literal", "feature_value:relentless_hunter"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "action"),
@@ -378,6 +383,7 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "target_ids"),
+    DependencyDebt("src/rulesets/dnd2024/combat/validation_movement.py", "intent_switch", "action_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_movement.py", "intent_switch", "form_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "teleport_distance"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "temporary_encounter"),

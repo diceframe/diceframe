@@ -11493,6 +11493,141 @@
       "traits": []
     },
     {
+      "id": "weretiger",
+      "name": "Weretiger",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_weretiger",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "small",
+      "cr": "4",
+      "xp": 1100,
+      "proficiency_bonus": 2,
+      "armor_class": 12,
+      "hp": 120,
+      "hit_dice": "16d8+48",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 17,
+        "dex": 15,
+        "con": 16,
+        "int": 10,
+        "wis": 13,
+        "cha": 11
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 5,
+        "stealth": 4
+      },
+      "passive_perception": 15,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d8+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        },
+        {
+          "id": "longbow-0",
+          "name": "Longbow",
+          "attack_bonus": 4,
+          "damage": [
+            {
+              "dice": "2d8+2",
+              "type": "piercing"
+            }
+          ],
+          "range": 150,
+          "long_range": 600
+        },
+        {
+          "id": "scratch-0",
+          "name": "Scratch",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d6+3",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "scratch-0",
+              "longbow-0",
+              "bite-0"
+            ],
+            "count": 2,
+            "at_most": [
+              {
+                "attack_id": "bite-0",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "id": "move-0",
+          "name": "Prowl (Tiger or Hybrid Form Only)",
+          "kind": "grant_move",
+          "cost": "bonus_action",
+          "distance": {
+            "kind": "speed",
+            "multiplier": 1
+          },
+          "provokes": false,
+          "only_in_forms": [
+            "tiger",
+            "tiger-humanoid-hybrid"
+          ]
+        },
+        {
+          "id": "form-0",
+          "name": "Shape-Shift",
+          "kind": "form_change",
+          "cost": "bonus_action",
+          "forms": [
+            {
+              "id": "tiger-humanoid-hybrid",
+              "size": "large"
+            },
+            {
+              "id": "tiger",
+              "size": "large"
+            }
+          ]
+        }
+      ],
+      "traits": []
+    },
+    {
       "id": "giant-shark",
       "name": "Giant Shark",
       "source_ref": "srd-5.2.1:creatures:srd-2024_giant-shark",
@@ -12262,8 +12397,7 @@
       "Quick Grapple (Bonus Action: save)"
     ],
     "bulette": [
-      "Deadly Leap (area)",
-      "Leap (Bonus Action: movement)"
+      "Deadly Leap (area)"
     ],
     "centaur-trooper": [
       "Trampling Charge (Bonus Action: movement)"
@@ -12361,8 +12495,7 @@
     ],
     "half-dragon": [
       "Draconic Origin",
-      "Dragon's Breath",
-      "Leap (Bonus Action: movement)"
+      "Dragon's Breath"
     ],
     "hippopotamus": [
       "Hold Breath"
@@ -12380,7 +12513,6 @@
     ],
     "lamia": [
       "Corrupting Touch (rider)",
-      "Leap (Bonus Action: movement)",
       "Spellcasting"
     ],
     "mimic": [
@@ -12465,7 +12597,6 @@
       "Swarm"
     ],
     "troll": [
-      "Charge (Bonus Action: movement)",
       "Loathsome Limbs (4/Day)",
       "Regeneration"
     ],
@@ -12492,9 +12623,6 @@
       "Water Form",
       "Whelm"
     ],
-    "weretiger": [
-      "Prowl (Tiger or Hybrid Form Only) (Bonus Action: movement)"
-    ],
     "white-dragon-wyrmling": [
       "Ice Walk"
     ],
@@ -12515,7 +12643,6 @@
       "Sunlight Sensitivity"
     ],
     "xorn": [
-      "Charge (Bonus Action: movement)",
       "Earth Glide",
       "Treasure Sense"
     ]
