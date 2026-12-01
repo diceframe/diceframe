@@ -166,6 +166,25 @@ def fits_board(board: Mapping[str, Any], position: Mapping[str, Any]) -> bool:
     )
 
 
+#: 体型占几格。2024 规则里 Tiny/Small/Medium 都是一个 5 尺格，Large 2×2，
+#: Huge 3×3，Gargantuan 4×4。这是 token 的几何事实，与区域形状（谁在锥形里）
+#: 是两条独立的数据：区域投影读的是"哪些格被覆盖"，不读体型。
+_SIZE_FOOTPRINT = {
+    "tiny": 1, "small": 1, "medium": 1,
+    "large": 2, "huge": 3, "gargantuan": 4,
+}
+
+
+def footprint_for_size(size: str) -> dict[str, int]:
+    """The grid footprint a creature of this size occupies.
+
+    未知体型按 1 格处理：读不出体型不该让一只怪凭空变成 4×4 的巨人。
+    """
+
+    side = _SIZE_FOOTPRINT.get(str(size or "").strip().lower(), 1)
+    return {"w": side, "h": side}
+
+
 def occupied_cells(position: Mapping[str, Any]) -> set[tuple[int, int]]:
     footprint = position.get("footprint") or {}
     width = int(footprint.get("w", 1) or 1)

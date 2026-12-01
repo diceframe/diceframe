@@ -936,3 +936,62 @@ def test_the_bonus_action_verdict_is_shared_by_mapping_and_the_ledger() -> None:
 
     assert IMP.bonus_action_maps_to_save(moving) is False
     assert IMP.bonus_action_maps_to_save(plain) is True
+
+
+# ---------------------------------------------------------------------------
+# S0-MM9B：Shape-Shift 是一个 form_change 动作
+# ---------------------------------------------------------------------------
+
+def test_a_shape_shift_becomes_a_form_change_with_its_sizes() -> None:
+    """"a Large wolf-humanoid hybrid or a Medium wolf" 是两个形态、两个尺寸。"""
+
+    parsed = IMP.parse_shape_shift({
+        "name": "Shape-Shift",
+        "desc": "The werewolf shape-shifts into a Large wolf-humanoid hybrid or a "
+                "Medium wolf, or it returns to its true humanoid form. Its game "
+                "statistics, other than its size, are the same in each form.",
+    }, "medium")
+
+    assert parsed["kind"] == "form_change"
+    assert parsed["cost"] == "bonus_action"
+    assert [(form["id"], form["size"]) for form in parsed["forms"]] == [
+        ("wolf-humanoid-hybrid", "large"),
+        ("wolf", "medium"),
+    ]
+
+
+def test_a_shape_shift_that_names_speeds_carries_them() -> None:
+    """Imp 的三种形态各自写了速度：那是数据事实，必须带进声明。"""
+
+    parsed = IMP.parse_shape_shift({
+        "name": "Shape-Shift",
+        "desc": "The imp shape-shifts to resemble a rat (Speed 20 ft.), a raven "
+                "(20 ft., Fly 60 ft.), or a spider (20 ft., Climb 20 ft.), or it "
+                "returns to its true form.",
+    }, "small")
+
+    assert parsed["forms"][1]["speeds"] == {"walk": 20, "fly": 60}
+    assert parsed["forms"][2]["speeds"] == {"walk": 20, "climb": 20}
+
+
+def test_a_shape_shift_between_two_sizes_of_one_form_is_a_gap() -> None:
+    """Succubus 的 "a Medium or Small Humanoid" 是"任选尺寸的人形"，不是两个形态。"""
+
+    assert IMP.parse_shape_shift({
+        "name": "Shape-Shift",
+        "desc": "The succubus shape-shifts to resemble a Medium or Small Humanoid "
+                "or back into its true form.",
+    }, "medium") is None
+
+
+def test_a_parsed_shape_shift_leaves_the_ledger() -> None:
+    record = _record(actions=[{
+        "name": "Shape-Shift", "action_type": "BONUS_ACTION",
+        "desc": "The probe shape-shifts into a Large bear-humanoid hybrid or a Large "
+                "bear, or it returns to its true humanoid form.",
+    }])
+
+    actions = IMP.map_actions(record["actions"], [], "medium")
+
+    assert [row["kind"] for row in actions] == ["form_change"]
+    assert IMP.unmapped(record) == []

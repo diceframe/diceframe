@@ -29,6 +29,11 @@ from scripts.architecture_fitness import DependencyDebt
 #: actor kind (``player`` / ``enemy`` / ``companion``) are not recorded: that is the
 #: engine telling a player from an enemy, not a rule written for one feature.
 #:
+#: Registered with the enemy shape change (S0-MM9B, 2026-12-01): one new intent
+#: verb, because an enemy's form is combat state with a different owner than Wild
+#: Shape's character-level form.  It reads ``actor_id`` and ``form_id``; the intent
+#: validation reads ``form_id`` as well.
+#:
 #: Registered with #871 (S0-F17, 2026-11-26): the Cunning Strike executor dispatches on
 #: the hit-condition row's kind.  It leaves when hit conditions become declarations
 #: on the ATTACK_DECLARATIONS table (GAP-48, the panel work #871 lists as its
@@ -112,6 +117,8 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/divine_actions.py", "intent_switch", "sear_undead"),
     DependencyDebt("src/rulesets/dnd2024/combat/divine_actions.py", "intent_switch", "spark_mode"),
     DependencyDebt("src/rulesets/dnd2024/combat/divine_actions.py", "intent_switch", "target_id"),
+    DependencyDebt("src/rulesets/dnd2024/combat/enemy_forms.py", "intent_switch", "actor_id"),
+    DependencyDebt("src/rulesets/dnd2024/combat/enemy_forms.py", "intent_switch", "form_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/divine_actions.py", "intent_switch", "target_ids"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "feature_literal", "feature_value:relentless_hunter"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "action"),
@@ -371,6 +378,7 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "target_ids"),
+    DependencyDebt("src/rulesets/dnd2024/combat/validation_movement.py", "intent_switch", "form_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "teleport_distance"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "temporary_encounter"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "text"),
@@ -412,6 +420,7 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "encounter.unready",
     "end_turn",
     "escape",
+    "form.change",
     "gm_condition",
     "hide",
     "land_aid",

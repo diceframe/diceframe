@@ -459,7 +459,9 @@ class CombatAvailabilityMixin:
                         continue
                     kind = str(declaration.get("kind") or "")
                     action_id = str(declaration.get("id") or "")
-                    if not action_id or kind not in {"multiattack", "save_action"}:
+                    if not action_id or kind not in {
+                        "multiattack", "save_action", "form_change",
+                    }:
                         continue
                     if kind == "save_action" and not self._action_usage(actor, action_id)["available"]:
                         continue
@@ -473,7 +475,7 @@ class CombatAvailabilityMixin:
                     ):
                         continue
                     entry: dict[str, Any] = {
-                        "type": kind,
+                        "type": "form.change" if kind == "form_change" else kind,
                         "label": str(declaration.get("name") or action_id),
                         "actor_id": current,
                         "expected_version": version,
@@ -481,6 +483,24 @@ class CombatAvailabilityMixin:
                         "targets": targets,
                         **({"cost": action_cost} if action_cost != "action" else {}),
                     }
+                    if kind == "form_change":
+                        # 形态切换没有目标，只有"变成什么"：投影出可选形态与当前
+                        # 形态，界面不该自己去比对 id。
+                        entry["forms"] = [
+                            {
+                                "id": str(row.get("id") or ""),
+                                "size": str(row.get("size") or ""),
+                                **({"speeds": dict(row["speeds"])} if row.get("speeds") else {}),
+                            }
+                            for row in declaration.get("forms") or []
+                            if isinstance(row, dict)
+                        ]
+                        active_form = actor.get("form")
+                        entry["current_form"] = (
+                            str(active_form.get("form_id") or "")
+                            if isinstance(active_form, dict) else ""
+                        )
+                        entry["targets"] = []
                     if kind == "save_action" and declaration.get("area") is not None:
                         # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，
                         # 否则它只能照着"一次一个"去发意图。

@@ -9816,6 +9816,127 @@
       "traits": []
     },
     {
+      "id": "wererat",
+      "name": "Wererat",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_wererat",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "small",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 13,
+      "hp": 60,
+      "hit_dice": "11d8+11",
+      "speeds": {
+        "walk": 30,
+        "climb": 30
+      },
+      "abilities": {
+        "str": 10,
+        "dex": 16,
+        "con": 12,
+        "int": 11,
+        "wis": 10,
+        "cha": 8
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 4,
+        "stealth": 5
+      },
+      "passive_perception": 14,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite--0",
+          "name": "Bite ",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d4+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        },
+        {
+          "id": "hand-crossbow-0",
+          "name": "Hand Crossbow",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d6+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 30,
+          "long_range": 120
+        },
+        {
+          "id": "scratch-0",
+          "name": "Scratch",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "1d6+3",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "scratch-0",
+              "hand-crossbow-0",
+              "bite--0"
+            ],
+            "count": 2,
+            "at_most": [
+              {
+                "attack_id": "bite--0",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "id": "form-0",
+          "name": "Shape-Shift",
+          "kind": "form_change",
+          "cost": "bonus_action",
+          "forms": [
+            {
+              "id": "rat-humanoid-hybrid",
+              "size": "medium"
+            },
+            {
+              "id": "rat",
+              "size": "small"
+            }
+          ]
+        }
+      ],
+      "traits": []
+    },
+    {
       "id": "ankylosaurus",
       "name": "Ankylosaurus",
       "source_ref": "srd-5.2.1:creatures:srd-2024_ankylosaurus",
@@ -10657,6 +10778,130 @@
       ]
     },
     {
+      "id": "werewolf",
+      "name": "Werewolf",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_werewolf",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "small",
+      "cr": "3",
+      "xp": 700,
+      "proficiency_bonus": 2,
+      "armor_class": 15,
+      "hp": 71,
+      "hit_dice": "11d8+22",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 16,
+        "dex": 14,
+        "con": 14,
+        "int": 10,
+        "wis": 11,
+        "cha": 10
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 4,
+        "stealth": 4
+      },
+      "passive_perception": 14,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d8+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        },
+        {
+          "id": "longbow-0",
+          "name": "Longbow",
+          "attack_bonus": 4,
+          "damage": [
+            {
+              "dice": "2d8+2",
+              "type": "piercing"
+            }
+          ],
+          "range": 150,
+          "long_range": 600
+        },
+        {
+          "id": "scratch-0",
+          "name": "Scratch",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d6+3",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "scratch-0",
+              "longbow-0",
+              "bite-0"
+            ],
+            "count": 2,
+            "at_most": [
+              {
+                "attack_id": "bite-0",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "id": "form-0",
+          "name": "Shape-Shift",
+          "kind": "form_change",
+          "cost": "bonus_action",
+          "forms": [
+            {
+              "id": "wolf-humanoid-hybrid",
+              "size": "large"
+            },
+            {
+              "id": "wolf",
+              "size": "medium"
+            }
+          ]
+        }
+      ],
+      "traits": [
+        {
+          "id": "pack_tactics"
+        }
+      ]
+    },
+    {
       "id": "winter-wolf",
       "name": "Winter Wolf",
       "source_ref": "srd-5.2.1:creatures:srd-2024_winter-wolf",
@@ -11120,6 +11365,134 @@
       ]
     },
     {
+      "id": "wereboar",
+      "name": "Wereboar",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_wereboar",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "small",
+      "cr": "4",
+      "xp": 1100,
+      "proficiency_bonus": 2,
+      "armor_class": 15,
+      "hp": 97,
+      "hit_dice": "15d8+30",
+      "speeds": {
+        "walk": 30
+      },
+      "abilities": {
+        "str": 17,
+        "dex": 10,
+        "con": 15,
+        "int": 10,
+        "wis": 11,
+        "cha": 8
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 2
+      },
+      "passive_perception": 12,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {},
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "gore-0",
+          "name": "Gore",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d8+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        },
+        {
+          "id": "javelin-0",
+          "name": "Javelin",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "3d6+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 120,
+          "ranged": {
+            "range": 30,
+            "long_range": 120
+          }
+        },
+        {
+          "id": "tusk-0",
+          "name": "Tusk",
+          "attack_bonus": 5,
+          "damage": [
+            {
+              "dice": "2d6+3",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "medium",
+              "duration": "until_stand"
+            }
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "javelin-0",
+              "tusk-0",
+              "gore-0"
+            ],
+            "count": 2,
+            "at_most": [
+              {
+                "attack_id": "gore-0",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "id": "form-0",
+          "name": "Shape-Shift",
+          "kind": "form_change",
+          "cost": "bonus_action",
+          "forms": [
+            {
+              "id": "boar-humanoid-hybrid",
+              "size": "medium"
+            },
+            {
+              "id": "boar",
+              "size": "small"
+            }
+          ]
+        }
+      ],
+      "traits": []
+    },
+    {
       "id": "giant-shark",
       "name": "Giant Shark",
       "source_ref": "srd-5.2.1:creatures:srd-2024_giant-shark",
@@ -11471,6 +11844,130 @@
             "attack_id": "gore-0",
             "count": 2
           }
+        }
+      ],
+      "traits": []
+    },
+    {
+      "id": "werebear",
+      "name": "Werebear",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_werebear",
+      "creature_type": "monstrosity",
+      "subtype": "",
+      "size": "small",
+      "cr": "5",
+      "xp": 1800,
+      "proficiency_bonus": 3,
+      "armor_class": 15,
+      "hp": 135,
+      "hit_dice": "18d8+54",
+      "speeds": {
+        "walk": 30,
+        "climb": 30
+      },
+      "abilities": {
+        "str": 19,
+        "dex": 10,
+        "con": 17,
+        "int": 11,
+        "wis": 12,
+        "cha": 12
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 7
+      },
+      "passive_perception": 17,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {
+        "darkvision": 60
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 7,
+          "damage": [
+            {
+              "dice": "2d12+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        },
+        {
+          "id": "handaxe-0",
+          "name": "Handaxe",
+          "attack_bonus": 7,
+          "damage": [
+            {
+              "dice": "3d6+4",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 60,
+          "ranged": {
+            "range": 20,
+            "long_range": 60
+          }
+        },
+        {
+          "id": "rend-0",
+          "name": "Rend",
+          "attack_bonus": 7,
+          "damage": [
+            {
+              "dice": "2d8+4",
+              "type": "slashing"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "pool": {
+            "attacks": [
+              "handaxe-0",
+              "rend-0",
+              "bite-0"
+            ],
+            "count": 2,
+            "at_most": [
+              {
+                "attack_id": "bite-0",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "id": "form-0",
+          "name": "Shape-Shift",
+          "kind": "form_change",
+          "cost": "bonus_action",
+          "forms": [
+            {
+              "id": "bear-humanoid-hybrid-form",
+              "size": "large"
+            },
+            {
+              "id": "bear",
+              "size": "large"
+            }
+          ]
         }
       ],
       "traits": []
@@ -11995,21 +12492,8 @@
       "Water Form",
       "Whelm"
     ],
-    "werebear": [
-      "Shape-Shift (Bonus Action: form)"
-    ],
-    "wereboar": [
-      "Shape-Shift (Bonus Action: form)"
-    ],
-    "wererat": [
-      "Shape-Shift (Bonus Action: form)"
-    ],
     "weretiger": [
-      "Prowl (Tiger or Hybrid Form Only) (Bonus Action: movement)",
-      "Shape-Shift (Bonus Action: form)"
-    ],
-    "werewolf": [
-      "Shape-Shift (Bonus Action: form)"
+      "Prowl (Tiger or Hybrid Form Only) (Bonus Action: movement)"
     ],
     "white-dragon-wyrmling": [
       "Ice Walk"

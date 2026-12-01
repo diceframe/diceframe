@@ -9,6 +9,7 @@ from src.rulesets.dnd2024.spells.feat_spells import concentration_holder
 from src.rulesets.events import EventBatchError
 
 from .primitives import actor_kind as _actor_kind
+from .spatial import fits_board, footprint_for_size, is_grid
 from .reducer_common import (
     EventHandler,
     ReduceContext,
@@ -90,6 +91,49 @@ def _reduce_form_change(
         raise EventBatchError("form.assumed needs a form payload")
     forms["active"] = dict(payload)
     character["forms"] = forms
+
+
+def _reduce_enemy_form_change(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    """S0-MM9B：敌人的形态是**战斗内**状态。
+
+    与 ``_reduce_form_change``（Wild Shape）形成对照：那条写角色卡、跨存档；
+    这条写 ``combat["enemies"][id]["form"]``，下一次 ``combat.start`` 重建时消失。
+    两者形状相同、容器不同——容器跟着所有者走，不是两套机制。
+    """
+
+    combat = snapshot["ruleset_state"]["combat"]
+    actor_id = str(event["actor_id"])
+    kind, raw_id = _actor_kind(actor_id)
+    if kind != "enemy":
+        raise EventBatchError("only an enemy can change form this way")
+    enemy = (combat.get("enemies") or {}).get(raw_id)
+    if not isinstance(enemy, dict):
+        raise EventBatchError("enemy actor does not exist")
+    payload = event.get("form")
+    if payload is None:
+        enemy.pop("form", None)
+    else:
+        if not isinstance(payload, dict) or not payload.get("form_id"):
+            raise EventBatchError("form.changed needs a form payload")
+        enemy["form"] = dict(payload)
+    # 网格里体型决定占据格数。位置数据与区域投影是两条独立的事实，这里只改
+    # 位置那一侧的 footprint；变回真身时也要恢复 stat block 的原始体型，
+    # 越界要整批拒绝，不能把 token 夹到棋盘边上。
+    if is_grid(combat):
+        positions = combat.get("spatial_position")
+        position = positions.get(actor_id) if isinstance(positions, dict) else None
+        if isinstance(position, dict):
+            target_size = (
+                str(payload.get("size") or "")
+                if payload is not None
+                else str(enemy.get("size") or "")
+            )
+            updated = {**position, "footprint": footprint_for_size(target_size)}
+            if not fits_board(combat["board"], updated):
+                raise EventBatchError("the new form does not fit on the board")
+            positions[actor_id] = updated
 
 
 def _reduce_condition_applied(
@@ -207,6 +251,7 @@ CONDITION_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.long_effect.applied": _reduce_long_effect,
     "dnd2024.long_effect.ended": _reduce_long_effect,
     "dnd2024.form.assumed": _reduce_form_change,
+    "dnd2024.form.changed": _reduce_enemy_form_change,
     "dnd2024.form.reverted": _reduce_form_change,
     "condition.applied": _reduce_condition_applied,
     "condition.removed": _reduce_condition_removed,
