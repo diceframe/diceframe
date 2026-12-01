@@ -5,7 +5,7 @@ from __future__ import annotations
 from src.engine.modules import adventure_runtime_state, economy_state, game_config
 from src.adventures.outcomes import OutcomeError
 from src.adventures.progress import ChoiceRequired, ProgressError
-from src.assistant_agent_limits import DEFAULT_TASK_MAX_TOKENS
+from src.assistant_agent_limits import DEFAULT_ASSISTANT_AGENT_MAX_TOKENS, DEFAULT_TASK_MAX_TOKENS
 from src.generation_limits import DEFAULT_TEXT_GEN_MAX_TOKENS
 
 import asyncio
@@ -200,7 +200,7 @@ class WebAPI:
                  content_mirrors: Any | None = None,
                  config_state: dict | None = None,
                  save_config: Callable[[], None] | None = None,
-                 assistant_agent_max_tokens: int = 4096,
+                 assistant_agent_max_tokens: int = DEFAULT_ASSISTANT_AGENT_MAX_TOKENS,
                  assistant_agent_task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS,
                  creator_sandbox_backend: Callable | None = None):
         self._reg = registry

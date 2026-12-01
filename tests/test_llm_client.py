@@ -591,11 +591,15 @@ _DICE_TOOL = {
     ("anthropic", {"stop_reason": "max_tokens", "content": [
         {"type": "tool_use", "name": "dice_checks", "input": {"checks": []}},
     ]}),
-    ("openai", {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [
-        {"function": {"name": "dice_checks", "arguments": '{"checks":[]}'}}, {},
-    ]}}]}),
-], ids=["truncated-chat", "truncated-anthropic", "malformed-sibling"])
-async def test_incomplete_native_batch_cannot_become_a_no_check_decision(monkeypatch, api_format, native_payload):
+], ids=["truncated-chat", "truncated-anthropic"])
+async def test_truncated_native_batch_is_retried_natively_with_larger_budget(
+    monkeypatch, api_format, native_payload,
+):
+    """输出截断是预算问题，不是工具调用模式问题：下一轮仍走原生并提高预算。
+
+    截断批次里的空 checks 绝不能成为决定；只有装得下的那一轮返回的完整批次
+    才被接受。同一档位重发必然再次截断，只会把整包输入再算一遍。
+    """
     class NativeResponse(_FakeResponse):
         async def json(self):
             usage = {"total_tokens": 7} if api_format == "openai" else {"input_tokens": 4, "output_tokens": 3}
@@ -603,26 +607,142 @@ async def test_incomplete_native_batch_cannot_become_a_no_check_decision(monkeyp
 
     retried = {"checks": [{"player": "p1", "target": 12}]}
 
-    class FallbackResponse(_FakeResponse):
+    class CompleteResponse(_FakeResponse):
+        """提高预算后装得下了：同一原生工具调用模式下返回完整批次。"""
         async def json(self):
             if api_format == "anthropic":
                 # usage ledger 语义：分项不全的 attempt 总量按未知处理、不猜数，
-                # 这里给出完整分项使聚合总额可断言（原生 7 + 回退 2）。
-                return {"content": [{"type": "text", "text": json.dumps(retried)}],
+                # 这里给出完整分项使聚合总额可断言（原生 7 + 重试 2）。
+                return {"stop_reason": "tool_use",
+                        "content": [{"type": "tool_use", "name": "dice_checks", "input": retried}],
                         "usage": {"input_tokens": 0, "output_tokens": 2}}
-            return {"choices": [{"message": {"content": json.dumps(retried)}}], "usage": {"total_tokens": 2}}
+            return {"choices": [{"finish_reason": "tool_calls", "message": {"content": None, "tool_calls": [
+                {"id": "call-1", "type": "function",
+                 "function": {"name": "dice_checks", "arguments": json.dumps(retried)}}]}}],
+                    "usage": {"total_tokens": 2}}
 
     provider = ProviderConfig("provider", "https://example.invalid", "test", "model", api_format=api_format)
+    client = LLMClient([provider], "provider")
+    session = _SequentialSession([NativeResponse(), CompleteResponse()])
+    async def fake_session():
+        return session
+    monkeypatch.setattr(client, "_get_session", fake_session)
+    monkeypatch.setattr("src.llm.client.BASE_DELAY", 0.0)
+    result = await client.call_tools("system", "actions", tools=[_DICE_TOOL])
+    assert result.tool_calls == [{"name": "dice_checks", "arguments": retried}]
+    assert result.total_tokens == 9
+    assert result.attempted_requests == 2
+    # 恢复仍在原生工具调用模式下完成，没有退到把 schema 塞进提示词的 JSON 回退。
+    assert result.native_tools is True
+    assert [call["json"]["max_tokens"] for call in session.calls] == [4096, 8192]
+
+
+@pytest.mark.asyncio
+async def test_truncated_native_retry_that_still_fails_degrades_to_json_fallback(monkeypatch):
+    """提高预算的原生重试仍不可用时，不得丢掉决定：继续走 JSON 回退重问一次。
+
+    重试因“模式”而非“截断”失败时，同一预算在另一种请求形状下仍可能成功，
+    所以允许重复档位；但截断过的档位不得再重复。
+    """
+    retried = {"checks": [{"player": "p1", "target": 12}]}
+
+    class Payload(_FakeResponse):
+        def __init__(self, data):
+            self._data = data
+
+        async def json(self):
+            return self._data
+
+    provider = ProviderConfig("provider", "https://example.invalid", "test", "model", api_format="anthropic")
+    client = LLMClient([provider], "provider")
+    session = _SequentialSession([
+        # 1) 原生 4096：思考烧完预算，截断批次里的空 checks 不能被承受。
+        Payload({"stop_reason": "max_tokens", "content": [
+            {"type": "tool_use", "name": "dice_checks", "input": {"checks": []}}],
+            "usage": {"input_tokens": 4, "output_tokens": 3}}),
+        # 2) 原生 8192：装得下了，但该供应商不给原生 tool_use 块。
+        Payload({"stop_reason": "end_turn",
+                 "content": [{"type": "text", "text": json.dumps(retried)}],
+                 "usage": {"input_tokens": 1, "output_tokens": 2}}),
+        # 3) JSON 回退：从下一个未截断档位起算。
+        Payload({"stop_reason": "end_turn",
+                 "content": [{"type": "text", "text": json.dumps(
+                     {"tool_calls": [{"name": "dice_checks", "arguments": retried}]})}],
+                 "usage": {"input_tokens": 1, "output_tokens": 2}}),
+    ])
+
+    async def fake_session():
+        return session
+    monkeypatch.setattr(client, "_get_session", fake_session)
+    monkeypatch.setattr("src.llm.client.BASE_DELAY", 0.0)
+    result = await client.call_tools("system", "actions", tools=[_DICE_TOOL])
+    assert result.tool_calls == [{"name": "dice_checks", "arguments": retried}]
+    assert result.native_tools is False
+    assert [call["json"]["max_tokens"] for call in session.calls] == [4096, 8192, 8192]
+
+
+@pytest.mark.asyncio
+async def test_malformed_native_batch_cannot_become_a_no_check_decision(monkeypatch):
+    """非截断的原生失败（畸形工具调用）仍应回退到严格 JSON 模式重新判定。"""
+    native_payload = {"choices": [{"finish_reason": "tool_calls", "message": {"tool_calls": [
+        {"function": {"name": "dice_checks", "arguments": '{"checks":[]}'}}, {},
+    ]}}]}
+
+    class NativeResponse(_FakeResponse):
+        async def json(self):
+            return {**native_payload, "usage": {"total_tokens": 7}}
+
+    retried = {"checks": [{"player": "p1", "target": 12}]}
+
+    class FallbackResponse(_FakeResponse):
+        async def json(self):
+            return {"choices": [{"message": {"content": json.dumps(retried)}}], "usage": {"total_tokens": 2}}
+
+    provider = ProviderConfig("provider", "https://example.invalid", "test", "model", api_format="openai")
     client = LLMClient([provider], "provider")
     session = _SequentialSession([NativeResponse(), FallbackResponse()])
     async def fake_session():
         return session
     monkeypatch.setattr(client, "_get_session", fake_session)
+    monkeypatch.setattr("src.llm.client.BASE_DELAY", 0.0)
     result = await client.call_tools("system", "actions", tools=[_DICE_TOOL])
     assert result.tool_calls == [{"name": "dice_checks", "arguments": retried}]
     assert result.total_tokens == 9
     assert result.attempted_requests == 2
     assert result.native_tools is False
+
+
+@pytest.mark.asyncio
+async def test_json_fallback_skips_budgets_proven_to_truncate(monkeypatch):
+    """原生阶段已截断过的档位不得在 JSON 回退里重发。"""
+    truncated = {"choices": [{"finish_reason": "length", "message": {"tool_calls": [
+        {"function": {"name": "dice_checks", "arguments": '{"checks":[]}'}},
+    ]}}]}
+
+    class TruncatedResponse(_FakeResponse):
+        async def json(self):
+            return {**truncated, "usage": {"total_tokens": 7}}
+
+    retried = {"checks": [{"player": "p1", "target": 12}]}
+
+    class FallbackResponse(_FakeResponse):
+        async def json(self):
+            return {"choices": [{"message": {"content": json.dumps(retried)}}], "usage": {"total_tokens": 2}}
+
+    provider = ProviderConfig("provider", "https://example.invalid", "test", "model", api_format="openai")
+    client = LLMClient([provider], "provider")
+    session = _SequentialSession(
+        [TruncatedResponse(), TruncatedResponse(), FallbackResponse()])
+    async def fake_session():
+        return session
+    monkeypatch.setattr(client, "_get_session", fake_session)
+    monkeypatch.setattr("src.llm.client.BASE_DELAY", 0.0)
+    result = await client.call_tools("system", "actions", tools=[_DICE_TOOL], max_tokens=512)
+    assert result.tool_calls == [{"name": "dice_checks", "arguments": retried}]
+    assert result.native_tools is False
+    # 512/1024 已被原生证明装不下，回退只接上剩下的 2048，不回头重发。
+    assert [call["json"]["max_tokens"] for call in session.calls] == [512, 1024, 2048]
+    assert "tools" not in session.calls[-1]["json"]
 
 
 @pytest.mark.asyncio

@@ -120,9 +120,11 @@ levels are collapsed or rejected by the provider).
 ## DF Agent budget
 
 **The DF Agent area on the General page** contains visibility, launcher-position recovery and its independent
-per-request output budget (`assistant_agent_max_tokens`, default 4096). This is
+per-request output budget (`assistant_agent_max_tokens`, default 8192). This is
 not a total task spending limit. Generation tools retain their own output budgets.
-Provider context and account limits still apply.
+Provider context and account limits still apply. Reasoning models share this one
+cap between thinking and final text; too small a cap makes every tool round-trip
+re-send the whole input after truncation.
 
 ## What the model controls
 

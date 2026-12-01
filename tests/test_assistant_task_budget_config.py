@@ -2,7 +2,12 @@ import json
 
 import pytest
 
-from src.assistant_agent_limits import DEFAULT_TASK_MAX_TOKENS, MIN_TASK_MAX_TOKENS, MAX_TASK_MAX_TOKENS
+from src.assistant_agent_limits import (
+    DEFAULT_ASSISTANT_AGENT_MAX_TOKENS,
+    DEFAULT_TASK_MAX_TOKENS,
+    MAX_TASK_MAX_TOKENS,
+    MIN_TASK_MAX_TOKENS,
+)
 from src.webui.config_update import prepare_config_update
 from src.webui.runtime_config import ConfigStore, RuntimePaths
 from src.webui.services.assistant_agent import validate_arguments
@@ -19,7 +24,8 @@ def test_task_budget_defaults_without_rewriting_reply_budget(tmp_path):
     store, paths = _store(tmp_path)
     runtime = store.load()
     assert runtime.state["assistant_agent_task_max_tokens"] == DEFAULT_TASK_MAX_TOKENS
-    assert runtime.state["assistant_agent_max_tokens"] == 4096
+    # 回复上限的默认值住在 agent limits 模块，不在 runtime config 里重复一份魔数。
+    assert runtime.state["assistant_agent_max_tokens"] == DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
     paths.data_dir.mkdir(parents=True, exist_ok=True)
     paths.config_file.write_text(json.dumps({
         "assistant_agent_max_tokens": 8192,

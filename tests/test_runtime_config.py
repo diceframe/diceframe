@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from src.ai_providers import provider_secret_key
+from src.assistant_agent_limits import DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
 from src.webui.runtime_config import ConfigStore, RuntimePaths
 
 
@@ -20,16 +21,16 @@ def test_agent_token_budget_is_independent_and_roundtrips(tmp_path):
     store, _ = _store(tmp_path)
     initial = store.load()
     assert initial.state["text_gen_max_tokens"] == 16384
-    assert initial.state["assistant_agent_max_tokens"] == 4096
+    assert initial.state["assistant_agent_max_tokens"] == DEFAULT_ASSISTANT_AGENT_MAX_TOKENS
     prepared = prepare_config_update(initial.state, {
-        "text_gen_max_tokens": 2048, "assistant_agent_max_tokens": 8192,
+        "text_gen_max_tokens": 2048, "assistant_agent_max_tokens": 12288,
     })
     assert not prepared.error
     store.save(prepared.state)
     restored = store.load()
     assert restored.state["text_gen_max_tokens"] == 2048
-    assert restored.state["assistant_agent_max_tokens"] == 8192
-    assert store.public_view(restored)["assistant_agent_max_tokens"] == 8192
+    assert restored.state["assistant_agent_max_tokens"] == 12288
+    assert store.public_view(restored)["assistant_agent_max_tokens"] == 12288
 
 
 def test_legacy_text_budget_migrates_once_and_remains_editable(tmp_path):

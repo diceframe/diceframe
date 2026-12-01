@@ -344,6 +344,11 @@ class DiceFrameModel(Model):
             usage_logger.info('agent_request_history %s', json.dumps({
                 'run_id': usage_run_id.get(), 'history_chars': len(user_message),
                 'instructions_chars': len(instructions),
+                # 工具 schema 与指令同轮发送，但不属于 instructions：不记它就会
+                # 把固定开销低估数倍（实测 31 个工具 = 19982 chars，而
+                # instructions_chars 只有 5390），看起来像“历史吃掉了预算”。
+                'schema_chars': len(json.dumps(schemas, ensure_ascii=False)),
+                'tool_count': len(schemas),
                 'creator_observations': len(project_observations),
                 'creator_observation_chars': sum(len(part) if isinstance(part, str)
                     else len(json.dumps(part, ensure_ascii=False)) for part in project_observations),

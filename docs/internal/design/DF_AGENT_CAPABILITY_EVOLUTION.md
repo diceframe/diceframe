@@ -44,7 +44,7 @@ Agent 初始只接收必要的基础动作；其它能力由搜索命中或 desc
 
 ## 运行预算与任务边界
 
-provider 返回的 `total_tokens` 在每次请求完成后检查，runtime 对各次响应求和。`assistant_agent_task_max_tokens`（默认 256000）与单次回复 `assistant_agent_max_tokens`（默认 4096）独立；默认最多 24 次请求/工具迭代，显式授权可放宽至 64。任务预算不再由 `max_tokens * steps` 推导，也不是费用、余额或 provider 账单的硬上限；请求、工具调用和每领域子调用仍由 framework 或 owning service 的预算控制。
+provider 返回的 `total_tokens` 在每次请求完成后检查，runtime 对各次响应求和。`assistant_agent_task_max_tokens`（默认 256000）与单次回复 `assistant_agent_max_tokens`（默认 8192）独立；默认最多 24 次请求/工具迭代，显式授权可放宽至 64。任务预算不再由 `max_tokens * steps` 推导，也不是费用、余额或 provider 账单的硬上限；请求、工具调用和每领域子调用仍由 framework 或 owning service 的预算控制。
 
 当前 session 持久化草稿、审批计划、任务和 receipt，可处理重复确认、客户端断开和结果待核实；它不是持久化工作流自动恢复系统。取消只阻止尚未派发的步骤；已提交写入保持 receipt，未知结果进入 `recovery_required`，不得生成新 ID 盲目重试。没有跨模块通用事务或万能 undo。
 

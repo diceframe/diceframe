@@ -48,7 +48,7 @@ from src.web_transport.listeners import (
 from src.webui.access_password import mask_access_password, normalize_access_password
 from src.webui.cors import normalize_cors_origins, parse_cors_origins
 from src.webui.services import legal as legal_svc
-from src.assistant_agent_limits import DEFAULT_TASK_MAX_TOKENS
+from src.assistant_agent_limits import DEFAULT_ASSISTANT_AGENT_MAX_TOKENS, DEFAULT_TASK_MAX_TOKENS
 
 
 _SECRET_KEYS = frozenset(
@@ -364,7 +364,7 @@ class ConfigStore:
             ),
             "assistant_agent_max_tokens": int(
                 env.get("TRPG_ASSISTANT_AGENT_MAX_TOKENS")
-                or saved.get("assistant_agent_max_tokens", 4096)
+                or saved.get("assistant_agent_max_tokens", DEFAULT_ASSISTANT_AGENT_MAX_TOKENS)
             ),
             "assistant_agent_task_max_tokens": int(
                 saved.get("assistant_agent_task_max_tokens", DEFAULT_TASK_MAX_TOKENS)
