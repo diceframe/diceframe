@@ -344,6 +344,10 @@ class CombatMartialActionsMixin:
         }]
         if success:
             return events
+        if int(target.get("hp", 1) or 0) <= 0:
+            # 伤害先把目标打倒时，条件不再施加：一个倒下的生物不能被擒抱，
+            # 而 Punch and Grab 正是"先伤害后豁免"。
+            return events
         if option == "grapple":
             events.extend([
                 {

@@ -62,6 +62,7 @@ from .obscurement import (
     OBSCUREMENT_LEVELS,
 )
 from .effect_items import SAVE_ACTION_ROW_FIELDS
+from ..features.feat_parameters import grapple_drag_free
 from .primitives import (
     validate_multiattack_pool,
     validate_reactions,
@@ -90,6 +91,7 @@ from .primitives import (
     canonical as _canonical,
     rider_attack_kind,
     world_minutes,
+    size_at_most,
     size_at_most_step,
 )
 from .check_modes import condition_flags, effective_speed, marked_target_id, owned_mark, vision_codes
@@ -1378,6 +1380,15 @@ class CombatValidationMixin(
         """
 
         target = self._actor_view(instance, combat, drag_id)
+        if grapple_drag_free(
+            self.features.feat_definitions, self._feature_character(actor),
+        ):
+            # Grappler 的 Fast Wrestler：目标"你的体型或更小"时免加价。
+            # 它比规则自带的例外更宽，但价格只在这一处算。
+            if size_at_most(
+                str(target.get("size") or ""), str(actor.get("size") or ""),
+            ):
+                return False
         target_size = str(target.get("size") or "")
         if target_size == "tiny":
             return False

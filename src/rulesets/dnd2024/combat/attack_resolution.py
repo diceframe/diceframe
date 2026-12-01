@@ -20,6 +20,10 @@ from .primitives import (
     two_handed_weapon_refs,
 )
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
+from src.rulesets.dnd2024.features.feat_parameters import (
+    grapple_attack_advantage,
+    grapple_with_unarmed_damage,
+)
 from src.rulesets.dnd2024.features.attack_declarations import (
     BRUTAL_STRIKE, LIGHT_EXTRA_ATTACK, SACRED_WEAPON, declaration_value,
 light_extra_attack_source,
@@ -548,6 +552,13 @@ class CombatAttackResolutionMixin:
         )
         return floor if two_handed else 0
 
+    def _punch_and_grab(self, actor: dict[str, Any]) -> bool:
+        """Whether this character has Grappler's Punch and Grab."""
+
+        return bool(grapple_with_unarmed_damage(
+            self.features.feat_definitions, self._feature_character(actor),
+        ))
+
     def _attack_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
         *, spend_attack_action: bool = True,
@@ -853,6 +864,31 @@ class CombatAttackResolutionMixin:
             if bool(weapon.get("unarmed")) and option in {"grapple", "shove"}:
                 # 三个选项共用一次攻击检定；Grapple / Shove 不造成伤害，
                 # 命中只是让目标开始豁免。
+                if option == "grapple" and self._punch_and_grab(actor):
+                    # Grappler 的 Punch and Grab：同一次命中既造成伤害，也
+                    # 触发擒抱。伤害先落地，豁免后掷——不是两次命中。
+                    damage_events = self._hit_settlement_events(
+                        instance, combat, actor, target, weapon, check_event, intent, rng,
+                        ability=ability, modifier=modifier,
+                        damage_formula=damage_formula, damage_type=damage_type,
+                        crit_on_hit=crit_on_hit, granted_by=granted_by,
+                        horde_breaker=horde_breaker,
+                        die_floor=int(settlement["die_floor"]),
+                    )
+                    events.extend(damage_events)
+                    if any(
+                        event.get("type") == "dnd2024.decision.pending"
+                        for event in damage_events
+                    ):
+                        # 命中还没定（Parry / 护盾 / 伤害窗）：伤害尚未落地，
+                        # 擒抱更不能先决定——否则被打断的攻击也会抓住人。
+                        return events
+                    if any(
+                        event.get("type") == "dnd2024.combat.ended"
+                        for event in damage_events
+                    ):
+                        # 这一击把目标打倒：没有被擒抱的倒下生物。
+                        return events
                 events.extend(self._unarmed_option_events(
                     instance, combat, actor, target, weapon, check_event, intent, rng,
                     option=option,
