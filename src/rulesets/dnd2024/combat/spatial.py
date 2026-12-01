@@ -704,19 +704,18 @@ def guard_automatic_intent(
 
 # --- areas of effect -------------------------------------------------------
 #
-# 本步只实现轴对齐的四种形状。锥与线需要「旋转多边形 ∩ 格」（S0-GEO1 D2），
+# 本步只实现轴对齐的四种形状。锥与线需要「旋转多边形 ∩ 单位」（S0-GEO1 D2），
 # 留到步 3：现在没有任何一条已实现的区域法术用到它们，先造只会得到没人跑的
 # 分支，而且很容易让「任意角」悄悄退化成 8 方向查表。
 #
-# 2024 DMG：源点取格交点，某格被覆盖 ≥ 半格即整格受影响。所以判定不是点到点
-# 距离，而是「格与形状的交面积」。格心法看起来更简单，但它与规则差得远（20 尺
-# 球：Chebyshev 81 格、格心欧氏 49 格、半格覆盖 45 格）。
+# S0-GEO2 D4/D5：被影响的是**单位**，不是格。问的是「形状与这个 token 的底座
+# 有没有正面积相交」，没有覆盖率门槛，也没有格枚举。格只是底座的度量单位
+# （footprint 以格计），不是被判断的对象。
 
 AREA_SHAPES_IMPLEMENTED = frozenset({"sphere", "cube", "cylinder", "emanation"})
 AREA_SHAPES_RESERVED = frozenset({"cone", "line"})
-_HALF_CELL = 0.5
-#: 恰好落在一半的格按「≥」计入；浮点求交的误差可能把它推到另一侧。
-_AREA_EPSILON = 1e-9
+#: 只挡「零面积相切」，不是阈值：0.01 ft² 的擦碰照样算命中（D5）。
+_AREA_TOUCH_EPSILON_FT2 = 1e-6
 
 
 def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
@@ -726,16 +725,21 @@ def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
     return {"x": x, "y": y}
 
 
-def area_covered_cells(
+def area_intersects_position(
     board: Mapping[str, Any], area: Mapping[str, Any],
-) -> set[tuple[int, int]]:
-    """Every cell covered by at least half, per the 2024 grid rule.
+    position: Mapping[str, Any],
+) -> bool:
+    """Whether the area overlaps this token's footprint with positive area.
 
-    The area is ``{shape, size_ft, origin_point}`` where ``origin_point`` is a
-    grid intersection in cell coordinates.  ``cube`` is centred on the origin,
-    matching what theater combat already assumes (``± size/2``); the cube's face
-    orientation is not modelled yet -- that needs the direction field the
-    reserved shapes bring.
+    The judged object is the unit (S0-GEO2 D4): a 3x3 creature is one 15x15 ft
+    rectangle, not nine separate "is this cell covered" questions.  Any positive
+    overlap counts (D5) -- ``_AREA_TOUCH_EPSILON_FT2`` only keeps a template that
+    merely touches the footprint edge out; it is not a coverage threshold.
+
+    ``origin_point`` may be any point, not necessarily a grid intersection:
+    where the template was put is input, not a rule (D8).  ``cube`` is still
+    centred on that point -- 2024 PHB puts a cube's origin on one of its faces,
+    which needs the direction field the reserved shapes bring.
     """
 
     shape = str(area.get("shape") or "sphere")
@@ -756,50 +760,43 @@ def area_covered_cells(
         raise SpatialError("MISSING_AREA_ORIGIN", "grid area needs origin_point")
     ox = float(raw_origin.get("x", 0) or 0) * cell
     oy = float(raw_origin.get("y", 0) or 0) * cell
+    x0, y0, x1, y1 = _footprint_rect(position, cell)
     if shape == "cube":
         half = size / 2.0
-        return _box_cells(ox - half, oy - half, ox + half, oy + half, cell)
-    # sphere / cylinder / emanation: a disc.  Height is stored, not judged
-    # (S0-GEO1 D3 -- the board has no levels yet).
-    return _disc_cells(ox, oy, float(size), cell)
+        shared = _rect_rect_area(
+            ox - half, oy - half, ox + half, oy + half, x0, y0, x1, y1,
+        )
+    else:
+        # sphere / cylinder / emanation: a disc.  Height is stored, not judged
+        # (S0-GEO1 D3 -- the board has no levels yet).
+        shared = _circle_rect_area(ox, oy, float(size), x0, y0, x1, y1)
+    return shared > _AREA_TOUCH_EPSILON_FT2
 
 
-def area_contains_position(
-    board: Mapping[str, Any], area: Mapping[str, Any],
-    position: Mapping[str, Any],
-) -> bool:
-    """Whether any cell this token occupies is in the area."""
+def _footprint_rect(
+    position: Mapping[str, Any], cell: int,
+) -> tuple[float, float, float, float]:
+    """The token's footprint in feet, as ``x0, y0, x1, y1``."""
 
-    return bool(occupied_cells(position) & area_covered_cells(board, area))
-
-
-def _box_cells(
-    x0: float, y0: float, x1: float, y1: float, cell: int,
-) -> set[tuple[int, int]]:
-    need = _HALF_CELL * cell * cell - _AREA_EPSILON
-    cells: set[tuple[int, int]] = set()
-    for i in range(math.floor(x0 / cell), math.floor(x1 / cell) + 1):
-        for j in range(math.floor(y0 / cell), math.floor(y1 / cell) + 1):
-            width = max(0.0, min(x1, (i + 1) * cell) - max(x0, i * cell))
-            height = max(0.0, min(y1, (j + 1) * cell) - max(y0, j * cell))
-            if width * height >= need:
-                cells.add((i, j))
-    return cells
+    footprint = position.get("footprint") or {}
+    width = int(footprint.get("w", 1) or 1)
+    height = int(footprint.get("h", 1) or 1)
+    x = int(position.get("x", 0) or 0)
+    y = int(position.get("y", 0) or 0)
+    return (x * cell, y * cell, (x + width) * cell, (y + height) * cell)
 
 
-def _disc_cells(
-    cx: float, cy: float, radius: float, cell: int,
-) -> set[tuple[int, int]]:
-    need = _HALF_CELL * cell * cell - _AREA_EPSILON
-    cells: set[tuple[int, int]] = set()
-    for i in range(math.floor((cx - radius) / cell), math.floor((cx + radius) / cell) + 1):
-        for j in range(math.floor((cy - radius) / cell), math.floor((cy + radius) / cell) + 1):
-            covered = _circle_rect_area(
-                cx, cy, radius, i * cell, j * cell, (i + 1) * cell, (j + 1) * cell,
-            )
-            if covered >= need:
-                cells.add((i, j))
-    return cells
+def _rect_rect_area(
+    ax0: float, ay0: float, ax1: float, ay1: float,
+    bx0: float, by0: float, bx1: float, by1: float,
+) -> float:
+    """Area shared by two axis-aligned rectangles; ``0.0`` when they miss."""
+
+    width = min(ax1, bx1) - max(ax0, bx0)
+    height = min(ay1, by1) - max(ay0, by0)
+    if width <= 0.0 or height <= 0.0:
+        return 0.0
+    return width * height
 
 
 def _circle_rect_area(

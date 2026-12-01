@@ -22,6 +22,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from . import spatial
+from .primitives import actor_kind, actor_side
 
 #: Ordered, least to most obscuring.
 OBSCUREMENT_LEVELS = ("none", "lightly", "heavily")
@@ -131,7 +132,8 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
 
     ``theater_1d`` keeps the pre-grid model untouched: an origin on a line plus
     a reach.  ``grid_2d`` asks the board instead, so a fog cloud on a tactical
-    map is judged by cells rather than by a coordinate the map never used.
+    map is judged by the token's footprint rather than by a coordinate the map
+    never used.
     """
 
     if zone_projection(zone) == GRID_PROJECTION:
@@ -150,7 +152,7 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
             "size_ft": zone_size_ft(zone),
             "origin_point": zone.get("origin_point"),
         }
-        return spatial.area_contains_position(board, area, position)
+        return spatial.area_intersects_position(board, area, position)
     position = int((combat.get("positions") or {}).get(str(actor_id), 0) or 0)
     origin = int(zone.get("origin", 0) or 0)
     return abs(position - origin) <= _theater_reach_ft(zone)
@@ -177,6 +179,44 @@ def zone_members(
         if zone_contains(combat, zone, actor_id):
             members.append(actor_id)
     return members
+
+
+def zone_applies_to(
+    combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: str, *,
+    side: str | None = None,
+) -> bool:
+    """Whether the zone actually bears on this actor, not merely contains it.
+
+    Geometry answers "is it inside"; a zone declared for allies only does not
+    affect an enemy standing in it.  When the caller does not know the actor's
+    side it comes from ``actor_side``, the single kind → side entry point --
+    not from a fourth local ``startswith`` chain.
+    """
+
+    if not zone_contains(combat, zone, actor_id):
+        return False
+    if str(zone.get("beneficiaries") or "all") != "allies":
+        return True
+    if side is None:
+        side = actor_side(actor_kind(str(actor_id))[0])
+    return side == "party"
+
+
+def affecting_zones(
+    combat: Mapping[str, Any], actor_id: str, *, side: str | None = None,
+) -> list[str]:
+    """The zones that bear on this actor right now, in id order.
+
+    This is what "highlight the affected units" needs: the unit-level area
+    judgement already decided *who* is affected, so the projection only has to
+    name the zones instead of re-deriving membership.
+    """
+
+    return [
+        str(zone_id)
+        for zone_id, zone in sorted((combat.get("zones") or {}).items())
+        if isinstance(zone, dict) and zone_applies_to(combat, zone, actor_id, side=side)
+    ]
 
 
 def zone_row(zone_id: str, zone: dict) -> dict:
