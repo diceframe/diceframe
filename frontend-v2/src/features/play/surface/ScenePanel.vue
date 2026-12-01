@@ -58,6 +58,17 @@ function openTactical(event: MouseEvent): void {
   void router.push(tacticalTo.value)
 }
 
+watch(() => props.gameKey, () => {
+  selected.value = 'locations'
+  scenes.value = []
+  activeSceneRef.value = null
+  scenesError.value = ''
+  scenesLoaded.value = false
+  galleryItems.value = []
+  galleryError.value = ''
+  galleryLoaded.value = false
+})
+
 watch(selected, async (tab) => {
   if (tab === 'tactical' && !scenesLoaded.value && !scenesLoading.value) {
     scenesLoading.value = true
