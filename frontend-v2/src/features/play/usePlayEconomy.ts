@@ -3,6 +3,7 @@ import { api } from '@/api/client'
 import type { GameDetail, PendingPayment, Player, RuleMeta } from '@/api/types'
 import { isEconomyProposalActionable, isNonBlockingPersonalPurchase, nextEconomyProposal } from '@/features/play/economyPrompts'
 import type { PlaySessionLifecycle } from '@/features/play/usePlaySessionLifecycle'
+import { isAbortError } from '@/utils/abort'
 import type { CurrencySystem } from '@/utils/currency'
 import { currencyEditableUnitLabel } from '@/utils/currency'
 import { currencyLabel } from '@/utils/ruleSchema'
@@ -128,6 +129,7 @@ export function usePlayEconomy(options: PlayEconomyOptions) {
           body: JSON.stringify(composerSelfCheckout.value
             ? { ...payload, source: 'player_self' }
             : payload),
+          signal: snap.signal,
         })
         if (!snap.isCurrent()) return
         showPaymentComposer.value = false
@@ -135,7 +137,7 @@ export function usePlayEconomy(options: PlayEconomyOptions) {
         if (!snap.isCurrent()) return
         toast.success(t('paymentProposalCreated'))
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       } finally {
         if (snap.isCurrent()) paymentBusy.value = false
@@ -181,7 +183,7 @@ export function usePlayEconomy(options: PlayEconomyOptions) {
       try {
         const result = await api<{ committed?: boolean; awaiting_uids?: string[] }>(
           `/games/${encodeURIComponent(snap.gameKey)}/payments/${encodeURIComponent(p.id!)}`,
-          { method: 'POST', body: JSON.stringify({ accepted }) },
+          { method: 'POST', body: JSON.stringify({ accepted }), signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         const resolvedId = String(p.id || p.payment_id || '')
@@ -199,7 +201,7 @@ export function usePlayEconomy(options: PlayEconomyOptions) {
             ? (p.kind === 'reward' ? t('economyRewardApproved') : t('paid'))
             : (p.kind === 'reward' ? t('economyRewardRejected') : t('paymentRejected')))
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
         // 刷新 detail：若后端已自动取消该支付（如金币不足），pending 消失后 watch 不再重弹
         pendingPay.value = null

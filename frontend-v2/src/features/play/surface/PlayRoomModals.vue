@@ -58,7 +58,7 @@ function onAwayPolicyChange(event: Event) {
       <header><h2>{{ t('sharedCharacterLibrary') }}</h2><button @click="emit('close-cards')">×</button></header>
       <p v-if="adoptLocked" class="muted adopt-locked-hint">{{ t('adoptRequiresGmHint') }}</p>
       <p v-else>{{ t('replaceCharacterHint') }}</p>
-      <button v-for="c in cards" :key="c.character_name" class="card-choice" :disabled="adoptLocked" @click="emit('select-card', c)">
+      <button v-for="c in cards" :key="c.card_id || c.id || c.character_name" class="card-choice" :disabled="adoptLocked" @click="emit('select-card', c)">
         <strong>{{ c.character_name }}</strong><span>{{ characterCardRuleName(c, t('unboundRule')) }} · {{ c.race }} · {{ c.class }}</span>
       </button>
       <p v-if="!cards.length" class="muted">{{ t('emptyCharacterLibrary') }}</p>

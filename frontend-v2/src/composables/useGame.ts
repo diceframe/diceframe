@@ -53,13 +53,37 @@ export function useGame(){
   const actorId = computed(() => userId.value || (isGm.value ? detail.value?.gm_uid || '' : ''))
   const player = computed(()=>players.value.find(p=>p.user_id===actorId.value) || players.value[0])
 
+  /**
+   * Drops every room-scoped projection when the key changes. Keeping the old
+   * detail/roster/log/map visible during the new room's first refresh made a
+   * switched table render (and act on) the previous room for a few frames.
+   * The live connection is closed synchronously here too, so a late SSE frame
+   * from the old room cannot land in the new one.
+   */
+  function resetRoomState() {
+    stopLiveUpdates()
+    detail.value = null
+    players.value = []
+    log.value = []
+    checkReveals.value = {}
+    diceRevealMode.value = 'auto'
+    privateMessages.value = []
+    tableTalk.value = []
+    revokeMapBackgroundAsset(map.value)
+    map.value = { locations: [] }
+    lore.value = {}
+    loreEntries.value = []
+    liveNarration.value = ''
+    liveStory.value = null
+    accessClosed.value = false
+    eventCursor = ''
+    for (const key of Object.keys(signatures)) signatures[key] = ''
+  }
+
   function rememberGame(key: string) {
     if (currentGame.value !== key) {
       refreshEpoch++
-      eventCursor = ''
-      accessClosed.value = false
-      liveNarration.value = ''
-      liveStory.value = null
+      resetRoomState()
     }
     currentGame.value = key
     rememberCurrentGame(key, detail.value?.world_name || '')
@@ -305,7 +329,9 @@ export function useGame(){
         scheduleSilentRefresh()
       }
       next.addEventListener('revoked', (ev: MessageEvent) => {
-        if (source !== next) return
+        // A kept-alive/old connection can outlive its room by a few ticks while
+        // the new ticket resolves; never let its revocation close the new room.
+        if (source !== next || version !== connectVersion || gameKey !== currentGame.value) return
         let payload: { error_code?: string } | null = null
         try { payload = JSON.parse(ev.data) } catch { payload = null }
         // Other revocations reconnect as usual: the next ticket request is
@@ -313,7 +339,9 @@ export function useGame(){
         if (payload?.error_code === 'PLAYER_ACCESS_CLOSED') closeForPlayerAccess()
       })
       source.onerror=()=>{
-        if(source!==next)return
+        // Same stale-connection guard as onmessage/revoked: an old stream must
+        // not start polling or a reconnect timer for the room we moved to.
+        if(source!==next || version !== connectVersion || gameKey !== currentGame.value)return
         source?.close(); source=null
         if(!pollTimer)pollTimer=window.setInterval(() => void refresh(true),30000)
         if(!reconnectTimer)reconnectTimer=window.setTimeout(()=>{reconnectTimer=undefined;void connect()},5000)
@@ -330,28 +358,28 @@ export function useGame(){
   }
   async function selectGame(key:string){rememberGame(key);await refresh();await connect()}
   if(currentGame.value) rememberCurrentGame(currentGame.value, detail.value?.world_name || '')
-  watch(() => route.query.game, async (value) => {
+  // Route changes only publish the new identity here. The owning view
+  // (PlayView → loadPlayContext) is the single orchestrator of refresh +
+  // connect, so switching a room no longer fires two concurrent REST/SSE
+  // rounds from this watcher and the view watch at the same time.
+  watch(() => route.query.game, (value) => {
     const next = queryString(value)
     if(next && next !== currentGame.value){
       rememberGame(next)
-      await refresh()
-      await connect()
     } else if(!currentGame.value && readCurrentGame()) {
       rememberGame(readCurrentGame())
     }
   })
-  watch(() => route.query.user, async () => {
+  watch(() => route.query.user, () => {
     const nextUser = routeUser()
     if (nextUser === userId.value) return
     userId.value = nextUser
     eventCursor = ''
     accessClosed.value = false
-    await refresh(true)
-    await connect()
   })
   // 新回合写入 log 时清掉流式气泡。第一页满员后长度不再增长（旧条目被挤到下一页），
   // 须按最新条目的 round 判断，否则“GM 思考中”在正式输出落地后残留。
   watch(() => log.value[log.value.length - 1]?.round, (next, prev) => { if (next !== prev) { liveNarration.value = ''; liveStory.value = null } })
   onBeforeUnmount(()=>{connectVersion++;refreshEpoch++;refreshAfterCurrent=false;source?.close();unsubscribePeerEvents?.();revokeMapBackgroundAsset(map.value);clearRefreshTimer();if(pollTimer)clearInterval(pollTimer);if(reconnectTimer)clearTimeout(reconnectTimer)})
-  return {currentGame,userId,actorId,detail,players,player,log,privateMessages,tableTalk,map,lore,loreEntries,loading,error,accessClosed,isGm,refresh,connect,retryAccess,selectGame,liveNarration,liveStory,rulesetStateSignal,checkReveals,diceRevealMode}
+  return {currentGame,userId,actorId,detail,players,player,log,privateMessages,tableTalk,map,lore,loreEntries,loading,error,accessClosed,isGm,refresh,connect,disconnect: stopLiveUpdates,retryAccess,selectGame,liveNarration,liveStory,rulesetStateSignal,checkReveals,diceRevealMode}
 }

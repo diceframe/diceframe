@@ -33,6 +33,9 @@ function portraitLookupKey(actorId: string, name: string): string[] {
 export function useCombatPortraits(gameKeyRef: Ref<string>) {
   const combatPortraits = ref<Record<string, CharacterPortrait | null>>({})
   const portraitLoadedFor = ref('')
+  // Monotonic generation: switches (including A -> B -> A) and reset() must
+  // discard a response that started earlier, not just compare game keys.
+  let requestSeq = 0
 
   function portraitForActor(actor: RulesetCombatTarget): CharacterPortrait | null {
     for (const key of portraitLookupKey(actor.actor_id, actor.name)) {
@@ -43,6 +46,7 @@ export function useCombatPortraits(gameKeyRef: Ref<string>) {
   }
 
   function reset(): void {
+    requestSeq += 1
     combatPortraits.value = {}
     portraitLoadedFor.value = ''
   }
@@ -50,10 +54,11 @@ export function useCombatPortraits(gameKeyRef: Ref<string>) {
   async function loadCombatPortraits(): Promise<void> {
     const gameKey = gameKeyRef.value
     if (!gameKey || portraitLoadedFor.value === gameKey) return
+    const seq = ++requestSeq
     portraitLoadedFor.value = gameKey
     try {
       const response = await api<GameCharactersResponse>(`/games/${encodeURIComponent(gameKey)}/characters`)
-      if (gameKeyRef.value !== gameKey) return
+      if (seq !== requestSeq || gameKeyRef.value !== gameKey) return
       const map: Record<string, CharacterPortrait | null> = {}
       for (const player of response.players || []) {
         const portrait = player.character_sheet?.portrait
@@ -72,7 +77,7 @@ export function useCombatPortraits(gameKeyRef: Ref<string>) {
       combatPortraits.value = map
     } catch {
       // 头像只是装饰：拉不到就保持首字母块，并允许下次重试。
-      if (gameKeyRef.value === gameKey) portraitLoadedFor.value = ''
+      if (seq === requestSeq && gameKeyRef.value === gameKey) portraitLoadedFor.value = ''
     }
   }
 

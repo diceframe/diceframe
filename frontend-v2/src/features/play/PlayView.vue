@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
 import { ChevronBack, ChevronForward, KeyOutline, PlayForwardOutline, ShareOutline, StatsChartOutline, TerminalOutline } from '@vicons/ionicons5'
 import { useRoute, useRouter } from 'vue-router'
@@ -100,6 +100,18 @@ const session = usePlaySessionLifecycle({
   reportError: message => toast.error(message),
 })
 const { ruleMeta, health, unresolvedHealthCount, preview, delegate, toggleDelegate, loadPlayContext, resolveHealth } = session
+
+// A kept-alive PlayView can receive a new room/viewer while it is hidden.
+// Defer those reloads until onActivated so a deactivated table never fetches
+// or reconnects; when active, loadPlayContext is the single orchestrator of
+// refresh + connect for both room and viewer switches.
+let suspended = false
+let deactivatedOnce = false
+function requestLoadPlayContext() {
+  // While suspended, onActivated performs exactly one reload from scratch.
+  if (!game.currentGame.value || suspended) return
+  void loadPlayContext()
+}
 
 const help = ref(false)
 const showKpQuestion = ref(false)
@@ -619,12 +631,25 @@ session.onSessionChange(() => {
 
 // KeepAlive retains the story and drafts; temporary drawers belong to this visit.
 onDeactivated(() => {
+  deactivatedOnce = true
+  suspended = true
   railCollapsed.value = true
   mobilePanel.value = ''
   sidebarOpen.value = false
+  // Stop SSE/polling and abort in-flight session requests for a hidden table.
+  session.pause()
+  game.disconnect()
+})
+onActivated(() => {
+  // onActivated also fires on the first mount, after onMounted; only resume
+  // when this instance really came back from a deactivated state.
+  if (!deactivatedOnce) return
+  deactivatedOnce = false
+  suspended = false
+  requestLoadPlayContext()
 })
 onMounted(() => {
-  loadPlayContext()
+  requestLoadPlayContext()
   ensureSettingsLoaded()
   window.addEventListener('keydown', onPlayKeydown)
 })
@@ -645,9 +670,17 @@ watch(
   },
   { immediate: true },
 )
-watch(() => game.currentGame.value, (next, prev) => {
-  if (next && next !== prev) loadPlayContext()
-})
+// Room OR same-room viewer (GM ↔ player preview) changes reload the session
+// context. This is the only caller of refresh + connect for a switch: useGame's
+// route watchers now publish identity without issuing their own parallel round.
+watch(
+  [() => game.currentGame.value, () => game.userId.value],
+  ([nextGame, nextViewer], [prevGame, prevViewer]) => {
+    if (nextGame === prevGame && nextViewer === prevViewer) return
+    if (!nextGame) return
+    requestLoadPlayContext()
+  },
+)
 watch(() => game.rulesetStateSignal.value, () => {
   if (hasAuthoritativeCombat.value) rulesetRefreshKey.value += 1
 })

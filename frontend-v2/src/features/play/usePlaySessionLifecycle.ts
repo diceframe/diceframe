@@ -10,6 +10,7 @@ import type {
 } from '@/api/types'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { queryString } from '@/stores/gameContext'
+import { isAbortError } from '@/utils/abort'
 import { isStoredPlayerMember } from '@/utils/joinIdentity'
 import { readSeatToken, storeSeatToken } from '@/utils/seatToken'
 
@@ -150,6 +151,16 @@ export function usePlaySessionLifecycle(options: PlaySessionLifecycleOptions) {
     return () => { sessionChangeListeners.delete(listener) }
   }
 
+  /**
+   * Suspends the session while a kept-alive PlayView is hidden: abort in-flight
+   * requests without invalidating the current session identity, so reactivation
+   * can refresh in place. Every catch downstream must ignore AbortError.
+   */
+  function pause() {
+    controller.abort()
+    controller = new AbortController()
+  }
+
   function syncPlayRoute() {
     if (route.name === 'play' && game.currentGame.value && !route.query.game) {
       router.replace({ name: 'play', query: { ...route.query, game: game.currentGame.value } })
@@ -175,13 +186,13 @@ export function usePlaySessionLifecycle(options: PlaySessionLifecycleOptions) {
     try {
       const r = await retryOnRateLimit(() => api<{ seat_token: string }>(
         `/games/${encodeURIComponent(gk)}/seat-token/claim`,
-        { method: 'POST', body: '{}' },
+        { method: 'POST', body: '{}', signal: session.signal },
       ))
       if (!session.isCurrent()) return false
       storeSeatToken(gk, r.seat_token)
       return true
-    } catch {
-      if (!session.isCurrent()) return false
+    } catch (e: unknown) {
+      if (isAbortError(e) || !session.isCurrent()) return false
       localStorage.removeItem('trpg_play_user_' + gk)
       router.replace({ name: 'join', query: { game: gk, share: '1', notice: 'seat' } })
       return false
@@ -211,7 +222,10 @@ export function usePlaySessionLifecycle(options: PlaySessionLifecycleOptions) {
       const storedUid = localStorage.getItem('trpg_play_user_' + initialGameKey) || ''
       if (storedUid) {
         try {
-          const d = await api<GameDetail>(`/games/${encodeURIComponent(initialGameKey)}`)
+          const d = await api<GameDetail>(
+            `/games/${encodeURIComponent(initialGameKey)}`,
+            { signal: session.signal },
+          )
           if (!isActiveLoad()) return
           if (isStoredPlayerMember(d, storedUid)) {
             memberValidated = true
@@ -226,8 +240,8 @@ export function usePlaySessionLifecycle(options: PlaySessionLifecycleOptions) {
             contextLoadSeq += 1
             // Re-pin loadSeq after intentional same-game identity restoration.
           }
-        } catch {
-          if (!isActiveLoad()) return
+        } catch (e: unknown) {
+          if (isAbortError(e) || !isActiveLoad()) return
           // Keep the existing page if the identity check is temporarily unavailable.
         }
       }
@@ -241,15 +255,18 @@ export function usePlaySessionLifecycle(options: PlaySessionLifecycleOptions) {
     const linkUid = queryString(route.query.user)
     if (linkUid && !hasAccessToken() && !memberValidated) {
       try {
-        const d = await api<GameDetail>(`/games/${encodeURIComponent(session.gameKey)}`)
+        const d = await api<GameDetail>(
+          `/games/${encodeURIComponent(session.gameKey)}`,
+          { signal: session.signal },
+        )
         if (!stillActive()) return
         if (!isStoredPlayerMember(d, linkUid)) {
           localStorage.removeItem('trpg_play_user_' + session.gameKey)
           router.replace({ name: 'join', query: { game: session.gameKey, share: '1' } })
           return
         }
-      } catch {
-        if (!stillActive()) return
+      } catch (e: unknown) {
+        if (isAbortError(e) || !stillActive()) return
         // 校验请求本身失败（网络抖动/后端重启）：保持旧行为留在本页，下次刷新重试。
       }
     }
@@ -261,10 +278,10 @@ export function usePlaySessionLifecycle(options: PlaySessionLifecycleOptions) {
       try {
         await retryOnRateLimit(() => api(
           `/games/${encodeURIComponent(session.gameKey)}/claim-gm`,
-          { method: 'POST', body: '{}' },
+          { method: 'POST', body: '{}', signal: session.signal },
         ))
       } catch (e: unknown) {
-        if (!stillActive()) return
+        if (isAbortError(e) || !stillActive()) return
         if (!isNotFoundError(e)) game.error.value = formatError(e)
       }
     }
@@ -276,11 +293,20 @@ export function usePlaySessionLifecycle(options: PlaySessionLifecycleOptions) {
 
     try {
       const healthRequest: Promise<HealthResponse> = game.isGm.value
-        ? api<HealthResponse>(`/games/${encodeURIComponent(session.gameKey)}/health?include_resolved=true`)
+        ? api<HealthResponse>(
+          `/games/${encodeURIComponent(session.gameKey)}/health?include_resolved=true`,
+          { signal: session.signal },
+        )
         : Promise.resolve({ events: [] })
       const [chars, context, h] = await Promise.all([
-        api<CharacterListResponse>(`/games/${encodeURIComponent(session.gameKey)}/characters`),
-        api<PlayerContextResponse>(`/games/${encodeURIComponent(session.gameKey)}/player-context`).catch(() => ({ preview: false })),
+        api<CharacterListResponse>(
+          `/games/${encodeURIComponent(session.gameKey)}/characters`,
+          { signal: session.signal },
+        ),
+        api<PlayerContextResponse>(
+          `/games/${encodeURIComponent(session.gameKey)}/player-context`,
+          { signal: session.signal },
+        ).catch(() => ({ preview: false })),
         healthRequest,
       ])
       if (!stillActive()) return
@@ -295,21 +321,31 @@ export function usePlaySessionLifecycle(options: PlaySessionLifecycleOptions) {
       preview.value = !!context.preview
       delegate.value = route.query.delegate === '1'
     } catch (e: unknown) {
-      if (!stillActive()) return
+      if (isAbortError(e) || !stillActive()) return
       reportError(formatError(e))
     }
   }
 
   async function resolveHealth(id: string, action: string): Promise<void> {
     await runExclusive(`health:${id}:${action}`, async (session) => {
-      await api(
-        `/games/${encodeURIComponent(session.gameKey)}/health/${encodeURIComponent(id)}/${action}`,
-        { method: 'POST', body: '{}' },
-      )
-      if (!session.isCurrent()) return
-      const nextHealth = await api<HealthResponse>(`/games/${encodeURIComponent(session.gameKey)}/health`)
-      if (!session.isCurrent()) return
-      health.value = nextHealth
+      try {
+        await api(
+          `/games/${encodeURIComponent(session.gameKey)}/health/${encodeURIComponent(id)}/${action}`,
+          { method: 'POST', body: '{}', signal: session.signal },
+        )
+        if (!session.isCurrent()) return
+        // Same projection as loadPlayContext: resolved entries stay visible to
+        // the GM after a decision instead of disappearing from the panel.
+        const nextHealth = await api<HealthResponse>(
+          `/games/${encodeURIComponent(session.gameKey)}/health?include_resolved=true`,
+          { signal: session.signal },
+        )
+        if (!session.isCurrent()) return
+        health.value = nextHealth
+      } catch (error: unknown) {
+        if (isAbortError(error) || !session.isCurrent()) return
+        reportError(formatError(error))
+      }
     })
   }
 
@@ -342,6 +378,7 @@ export function usePlaySessionLifecycle(options: PlaySessionLifecycleOptions) {
     capture,
     isActionBusy,
     runExclusive,
+    pause,
     onSessionChange,
     syncPlayRoute,
     toggleDelegate,

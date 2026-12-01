@@ -10,6 +10,7 @@ import type {
   RuleMeta,
 } from '@/api/types'
 import type { PlaySessionLifecycle } from '@/features/play/usePlaySessionLifecycle'
+import { isAbortError } from '@/utils/abort'
 import { cardAdoptionLocked, characterCardNeedsConversion } from '@/utils/characterCards'
 
 export interface PlaySeatActionsOptions {
@@ -101,6 +102,7 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
     inviteSeatToken.value = ''
     hostingUid.value = ''
     showPortraitEditor.value = false
+    portraitDraft.value = null
     portraitBusy.value = false
     controlLinkBusyUid.value = ''
   })
@@ -123,6 +125,7 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
         await api(`/games/${encodeURIComponent(snap.gameKey)}/character/${encodeURIComponent(targetActor)}${suffix}`, {
           method: rulesAware ? 'PATCH' : 'PUT',
           body: JSON.stringify({ portrait: portraitDraft.value ? { ...portraitDraft.value } : null }),
+          signal: snap.signal,
         })
         if (!snap.isCurrent()) return
         await refreshGame(true)
@@ -130,7 +133,7 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
         showPortraitEditor.value = false
         toast.success(t('avatarSaved'))
       } catch (error: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(error) || !snap.isCurrent()) return
         toast.error(formatError(error))
       } finally {
         if (snap.isCurrent()) portraitBusy.value = false
@@ -151,12 +154,15 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
   async function openCards() {
     await session.runExclusive('cards:load', async (snap) => {
       try {
-        const r = await api<CharacterCardsResponse>(`/games/${encodeURIComponent(snap.gameKey)}/character-cards`)
+        const r = await api<CharacterCardsResponse>(
+          `/games/${encodeURIComponent(snap.gameKey)}/character-cards`,
+          { signal: snap.signal },
+        )
         if (!snap.isCurrent()) return
         cards.value = r.cards || []
         showCards.value = true
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       }
     })
@@ -185,12 +191,13 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
         await api(`/games/${encodeURIComponent(snap.gameKey)}/character/${encodeURIComponent(targetActor)}/adopt-card`, {
           method: 'POST',
           body: JSON.stringify({ card_id: String(card.card_id || card.id || '') }),
+          signal: snap.signal,
         })
         if (!snap.isCurrent()) return
         showCards.value = false
         await refreshGame()
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(apiErrorMessage(e))
       }
     })
@@ -203,18 +210,22 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
         await api(`/games/${encodeURIComponent(snap.gameKey)}/character/${encodeURIComponent(targetActor)}`, {
           method: 'PUT',
           body: JSON.stringify({ attributes: attrs }),
+          signal: snap.signal,
         })
         if (!snap.isCurrent()) return
         toast.success(t('attributePointsAllocated'))
         await refreshGame()
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       }
     })
   }
 
   async function kick(uid: string) {
+    // Pin the session before the dialog: a yes after a room switch must not
+    // remove the same seat id from the room the GM just entered.
+    const snap = session.capture()
     const ok = await confirm({
       title: t('kickPlayerTitle'),
       content: t('kickPlayerContent'),
@@ -222,15 +233,18 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
       negativeText: t('cancel'),
       type: 'error',
     })
-    if (!ok) return
-    await session.runExclusive(`seat:kick:${uid}`, async (snap) => {
+    if (!ok || !snap.isCurrent()) return
+    await session.runExclusive(`seat:kick:${uid}`, async (current) => {
       try {
-        await api(`/games/${encodeURIComponent(snap.gameKey)}/character/${encodeURIComponent(uid)}`, { method: 'DELETE' })
-        if (!snap.isCurrent()) return
+        await api(
+          `/games/${encodeURIComponent(current.gameKey)}/character/${encodeURIComponent(uid)}`,
+          { method: 'DELETE', signal: current.signal },
+        )
+        if (!current.isCurrent()) return
         toast.success(t('kicked'))
         await refreshGame()
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !current.isCurrent()) return
         toast.error(formatError(e))
       }
     })
@@ -244,14 +258,14 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
       try {
         const r = await api<{ ok?: boolean; error?: string; character_name?: string }>(
           `/games/${encodeURIComponent(snap.gameKey)}/players/${encodeURIComponent(uid)}/away`,
-          { method: 'POST', body: JSON.stringify({ away }) },
+          { method: 'POST', body: JSON.stringify({ away }), signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         if (r.error || r.ok === false) throw new Error(r.error || t('statusSwitchFailed'))
         toast.success(t('playerAwayChanged', { name: r.character_name || uid, state: away ? t('away') : t('returned') }))
         await refreshGame()
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       } finally {
         if (snap.isCurrent()) hostingUid.value = ''
@@ -267,14 +281,14 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
       try {
         const r = await api<{ ok?: boolean; error?: string }>(
           `/games/${encodeURIComponent(snap.gameKey)}/players/${encodeURIComponent(uid)}/control`,
-          { method: 'POST', body: JSON.stringify({ mode }) },
+          { method: 'POST', body: JSON.stringify({ mode }), signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         if (r.error || r.ok === false) throw new Error(r.error || t('statusSwitchFailed'))
         toast.success(mode === 'ai' ? t('controlNowAi') : t('controlNowHuman'))
         await refreshGame()
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       } finally {
         if (snap.isCurrent()) hostingUid.value = ''
@@ -282,10 +296,16 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
     })
   }
 
-  async function issueTakeoverToken(gameKey: string, uid: string, rotate: boolean, check = ''): Promise<string> {
+  async function issueTakeoverToken(
+    gameKey: string,
+    uid: string,
+    rotate: boolean,
+    check = '',
+    signal?: AbortSignal,
+  ): Promise<string> {
     const r = await api<{ seat_token: string }>(
       `/games/${encodeURIComponent(gameKey)}/players/${encodeURIComponent(uid)}/seat-token`,
-      { method: 'POST', body: JSON.stringify(check ? { rotate, check } : { rotate }) },
+      { method: 'POST', body: JSON.stringify(check ? { rotate, check } : { rotate }), signal },
     )
     return r.seat_token
   }
@@ -307,10 +327,10 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
     const cached = takeoverTokens.get(cacheKey) || ''
     let token = ''
     try {
-      token = await issueTakeoverToken(snap.gameKey, uid, false, cached)
+      token = await issueTakeoverToken(snap.gameKey, uid, false, cached, snap.signal)
       if (!snap.isCurrent()) return
     } catch (e: unknown) {
-      if (!snap.isCurrent()) return
+      if (isAbortError(e) || !snap.isCurrent()) return
       if ((e as { code?: string })?.code !== 'SEAT_TOKEN_EXISTS') {
         toast.error(formatError(e))
         return
@@ -326,10 +346,10 @@ export function usePlaySeatActions(options: PlaySeatActionsOptions) {
       })
       if (!ok || !snap.isCurrent()) return
       try {
-        token = await issueTakeoverToken(snap.gameKey, uid, true)
+        token = await issueTakeoverToken(snap.gameKey, uid, true, '', snap.signal)
         if (!snap.isCurrent()) return
       } catch (rotateError: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(rotateError) || !snap.isCurrent()) return
         toast.error(formatError(rotateError))
         return
       }

@@ -19,6 +19,7 @@ import type {
 import { ruleSceneUrl } from '@/composables/useBackgroundImages'
 import { buildRewardPolicySave } from '@/features/play/economyPrompts'
 import type { PlaySessionLifecycle } from '@/features/play/usePlaySessionLifecycle'
+import { isAbortError } from '@/utils/abort'
 import { copyToClipboard } from '@/utils/clipboard'
 import { contentLanguageOf, filterByContentLanguage } from '@/utils/contentLanguage'
 import { currencyAmountToInputText, type CurrencySystem } from '@/utils/currency'
@@ -157,7 +158,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
           : { use_default: true }
         const result = await api<{ ok?: boolean; error?: string }>(
           `/games/${encodeURIComponent(snap.gameKey)}/scene-image`,
-          { method: 'POST', body: JSON.stringify(payload) },
+          { method: 'POST', body: JSON.stringify(payload), signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         if (result.ok === false || result.error) throw new Error(result.error || t('operationFailed'))
@@ -167,7 +168,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         closeSceneImageEditor()
         toast.success(t('sceneImageSaved'))
       } catch (error: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(error) || !snap.isCurrent()) return
         toast.error(formatError(error))
       } finally {
         if (snap.isCurrent()) sceneImageBusy.value = false
@@ -178,6 +179,9 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
   async function onLuckDecision(check: CheckResult, spend: boolean) {
     const checkId = String(check.check_id || '')
     if (!checkId || luckBusyId.value) return
+    // Pin the session before opening the dialog: a confirmation that outlives
+    // a room switch must not decide the luck check of the new room.
+    const snap = session.capture()
     const accepted = await confirm({
       title: spend ? t('luckSpendConfirmTitle') : t('luckDeclineConfirmTitle'),
       content: spend
@@ -186,25 +190,25 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
       positiveText: spend ? t('spendLuckForSuccess', { cost: check.luck_cost || 0 }) : t('keepFailure'),
       type: spend ? 'warning' : 'info',
     })
-    if (!accepted) return
-    await session.runExclusive(`luck:${checkId}`, async (snap) => {
+    if (!accepted || !snap.isCurrent()) return
+    await session.runExclusive(`luck:${checkId}`, async (current) => {
       luckBusyId.value = checkId
       const resolvingRound = pendingCheckDecisionsCount.value === 1
       if (resolvingRound) gmThinking.value = true
       try {
         const result = await api<LuckDecisionResponse>(
-          `/games/${encodeURIComponent(snap.gameKey)}/checks/${encodeURIComponent(checkId)}/luck`,
-          { method: 'POST', body: JSON.stringify({ spend }) },
+          `/games/${encodeURIComponent(current.gameKey)}/checks/${encodeURIComponent(checkId)}/luck`,
+          { method: 'POST', body: JSON.stringify({ spend }), signal: current.signal },
         )
-        if (!snap.isCurrent()) return
+        if (!current.isCurrent()) return
         if (result.ok === false || result.error) throw new Error(result.error || t('operationFailed'))
         toast.success(t('luckDecisionSaved'))
         await refreshGame()
       } catch (error: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(error) || !current.isCurrent()) return
         toast.error(formatError(error))
       } finally {
-        if (snap.isCurrent()) {
+        if (current.isCurrent()) {
           luckBusyId.value = ''
           if (resolvingRound) gmThinking.value = false
         }
@@ -219,7 +223,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
       try {
         const r = await api<CommandResponse>(
           `/games/${encodeURIComponent(snap.gameKey)}/${path}`,
-          { method: 'POST', body: JSON.stringify(body) },
+          { method: 'POST', body: JSON.stringify(body), signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         if (r.error) { toast.error(r.error); return }
@@ -229,7 +233,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         else toast.success(t('operationDone'))
         await refreshGame()
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
         // 判定失败时后端可能已回滚到行动阶段，立即刷新让"生成中"横幅消失。
         await refreshGame()
@@ -241,13 +245,16 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
 
   async function onForceAdvance() {
     const failure = continueAsFailure.value
+    // Pin the session before the dialog: confirming after a room switch must
+    // not force-advance the newly opened room.
+    const snap = session.capture()
     const accepted = await confirm({
       title: t(failure ? 'gmContinueAsFailureConfirmTitle' : 'gmForceAdvanceConfirmTitle'),
       content: t(failure ? 'gmContinueAsFailureConfirm' : 'gmForceAdvanceConfirm'),
       positiveText: t(failure ? 'gmContinueAsFailure' : 'gmForceAdvance'),
       type: 'warning',
     })
-    if (!accepted) return
+    if (!accepted || !snap.isCurrent()) return
     await command('advance', { force: true })
   }
 
@@ -258,14 +265,14 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
       try {
         const result = await api<{ ok?: boolean; error?: string }>(
           `/games/${encodeURIComponent(snap.gameKey)}/story-recap`,
-          { method: 'POST', body: '{}' },
+          { method: 'POST', body: '{}', signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         if (result.ok === false || result.error) throw new Error(result.error || t('operationFailed'))
         toast.success(t('storyRecapGenerated'))
         await refreshGame()
       } catch (error: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(error) || !snap.isCurrent()) return
         toast.error(formatError(error))
       } finally {
         if (snap.isCurrent()) storyRecapBusy.value = false
@@ -300,7 +307,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         toast.success(t('imageGenerated'))
         if (result.prompt_budget?.adjusted) toast.warning(t('imagePromptAdjusted'))
       } catch (error: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(error) || !snap.isCurrent()) return
         toast.error(formatError(error))
       } finally {
         if (snap.isCurrent()) currentRoundImageBusy.value = false
@@ -320,7 +327,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
       try {
         const result = await api<{ ok?: boolean; error?: string }>(
           `/games/${encodeURIComponent(snap.gameKey)}/settings/story-mode`,
-          { method: 'POST', body: JSON.stringify({ mode: payload.mode }) },
+          { method: 'POST', body: JSON.stringify({ mode: payload.mode }), signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         if (result.ok === false || result.error) throw new Error(result.error || t('operationFailed'))
@@ -328,7 +335,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         if (!snap.isCurrent()) return
         toast.success(t('storyModeSaved'))
       } catch (cause: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(cause) || !snap.isCurrent()) return
         toast.error(formatError(cause))
       }
     })
@@ -343,7 +350,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
       try {
         const result = await api<{ ok?: boolean; error?: string }>(
           `/games/${encodeURIComponent(snap.gameKey)}/advancement/control`,
-          { method: 'POST', body: JSON.stringify(payload) },
+          { method: 'POST', body: JSON.stringify(payload), signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         if (result.ok === false || result.error) throw new Error(result.error || t('operationFailed'))
@@ -351,13 +358,16 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         if (!snap.isCurrent()) return
         toast.success(t('advancementSaved'))
       } catch (cause: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(cause) || !snap.isCurrent()) return
         toast.error(formatError(cause))
       }
     })
   }
 
   async function onAccess() {
+    // Pin the session before the dialog: opening/closing access after a room
+    // switch must target the room the GM opened the dialog for.
+    const snap = session.capture()
     const opening = detail.value?.player_access_open === false
     // Reopening a room without a password (e.g. right after an import dropped
     // it) lets anyone holding the link in: make that an explicit choice.
@@ -369,8 +379,9 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         negativeText: t('cancel'),
         type: 'warning',
       })
-      if (!ok) return
+      if (!ok || !snap.isCurrent()) return
     }
+    if (!snap.isCurrent()) return
     await command('player-access', { open: opening })
   }
 
@@ -401,7 +412,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         if (rewardSave) {
           const rpR = await api<{ ok?: boolean; error?: string }>(
             `/games/${encodeURIComponent(snap.gameKey)}/settings/reward-policy`,
-            { method: 'POST', body: JSON.stringify(rewardSave) },
+            { method: 'POST', body: JSON.stringify(rewardSave), signal: snap.signal },
           )
           if (!snap.isCurrent()) return
           if (rpR.error || rpR.ok === false) throw new Error(rpR.error || t('settingFailed'))
@@ -411,7 +422,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         if (awayPolicyTouched.value) {
           const apR = await api<{ ok?: boolean; error?: string }>(
             `/games/${encodeURIComponent(snap.gameKey)}/settings/away-control-policy`,
-            { method: 'POST', body: JSON.stringify({ away_control_policy: awayPolicyInput.value }) },
+            { method: 'POST', body: JSON.stringify({ away_control_policy: awayPolicyInput.value }), signal: snap.signal },
           )
           if (!snap.isCurrent()) return
           if (apR.error || apR.ok === false) throw new Error(apR.error || t('settingFailed'))
@@ -420,7 +431,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         showGameSettings.value = false
         await refreshGame()
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       }
     })
@@ -431,7 +442,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
       try {
         const r = await api<BotBindTokenResponse & { ok?: boolean; error?: string }>(
           `/games/${encodeURIComponent(snap.gameKey)}/bot-bind-token`,
-          { method: 'POST', body: JSON.stringify({ rotate: true }) },
+          { method: 'POST', body: JSON.stringify({ rotate: true }), signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         if (r?.ok === false || !r?.bind_token) throw new Error(r?.error || t('botBindFailed'))
@@ -439,7 +450,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         if (!snap.isCurrent()) return
         toast.success(t('botBindCopied'))
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       }
     })
@@ -449,8 +460,8 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
     await session.runExclusive('world-switch:load', async (snap) => {
       try {
         const [templateData, worldData] = await Promise.all([
-          api<WorldTemplatesResponse>('/world-templates'),
-          api<WorldListResponse>('/worlds'),
+          api<WorldTemplatesResponse>('/world-templates', { signal: snap.signal }),
+          api<WorldListResponse>('/worlds', { signal: snap.signal }),
         ])
         if (!snap.isCurrent()) return
         const gameLanguage = contentLanguageOf({ language: detail.value?.language || locale.value })
@@ -486,7 +497,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         worldCandidates.value = candidates
         showWorldSwitch.value = true
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       }
     })
@@ -497,7 +508,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
       try {
         const r = await api<{ ok?: boolean; error?: string; world_display_name?: string }>(
           `/games/${encodeURIComponent(snap.gameKey)}/switch-world`,
-          { method: 'POST', body: JSON.stringify({ world_id: worldId }) },
+          { method: 'POST', body: JSON.stringify({ world_id: worldId }), signal: snap.signal },
         )
         if (!snap.isCurrent()) return
         if (r.error || r.ok === false) throw new Error(r.error || t('switchFailed'))
@@ -505,13 +516,16 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         toast.success(t('switchedWorld', { name: r.world_display_name || worldId }))
         await reloadPlayContext()
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       }
     })
   }
 
   async function lifecycle(action: string) {
+    // Destructive: pin the session before the dialog so a late confirm cannot
+    // reset/restart whichever room happens to be open afterwards.
+    const snap = session.capture()
     const ok = await confirm({
       title: action === 'reset' ? t('resetCurrentProgress') : t('restartCurrentGame'),
       content: action === 'reset' ? t('resetCurrentContent') : t('restartCurrentContent'),
@@ -519,14 +533,17 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
       negativeText: t('cancel'),
       type: 'warning',
     })
-    if (!ok) return
+    if (!ok || !snap.isCurrent()) return
     await command(action)
   }
 
   async function exportSave() {
     await session.runExclusive('save:export', async (snap) => {
       try {
-        const response = await apiBlob(`/games/${encodeURIComponent(snap.gameKey)}/export`)
+        const response = await apiBlob(
+          `/games/${encodeURIComponent(snap.gameKey)}/export`,
+          { signal: snap.signal },
+        )
         if (!snap.isCurrent()) return
         const blob = await response.blob()
         if (!snap.isCurrent()) return
@@ -538,7 +555,7 @@ export function usePlayTableActions(options: PlayTableActionsOptions) {
         URL.revokeObjectURL(url)
         toast.success(t('saveExported'))
       } catch (e: unknown) {
-        if (!snap.isCurrent()) return
+        if (isAbortError(e) || !snap.isCurrent()) return
         toast.error(formatError(e))
       }
     })
