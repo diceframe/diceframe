@@ -12,6 +12,7 @@ import ActionCheckOptions from '@/features/play/ActionCheckOptions.vue'
 import { useActionSkill } from '@/features/play/useActionSkill'
 import { useQuickActionVisibility } from '@/features/play/preferences/useQuickActionVisibility'
 import { gamePreferencesCopy } from '@/features/game-preferences/copy'
+import { composerDetailsLabel } from '@/features/play/surface/copy'
 import {
   actionRecoveryMessage,
   actionRecoveryConfirmedMessage,
@@ -241,7 +242,7 @@ onUnmounted(() => {
       <div class="composer-title-row">
         <strong>{{ t('composerTitle') }}</strong>
         <details v-if="hint" class="composer-guidance">
-          <summary>{{ locale === 'zh-CN' ? '行动说明' : 'Action details' }}</summary>
+          <summary>{{ composerDetailsLabel(locale) }}</summary>
           <p>{{ hint }}</p>
         </details>
       </div>

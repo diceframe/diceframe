@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { useScheduledPoll } from '@/composables/usePollScheduler'
 import { cancelManualRollRequest, createManualRollRequest, fetchManualRollRequests, resolveManualRollRequest } from './api'
 import type { ManualRollComparison, ManualRollPurpose, ManualRollRequest, ManualRollVisibility } from './types'
 
@@ -19,7 +20,6 @@ export function isVisibleToActor(request: ManualRollRequest, actorId: string, is
 export function useManualRolls(gameKey: Ref<string>, runId: Ref<string>, actorId: Ref<string>, isGm: Ref<boolean>, activity: Ref<string | undefined>) {
   const requests = ref<ManualRollRequest[]>([])
   const loading = ref(false), error = ref(''), dismissed = ref(new Set<string>()), activeRequestId = ref('')
-  let timer: number | undefined
   let revision = 0
   const visibleRequests = computed(() => requests.value.filter(item => isVisibleToActor(item, actorId.value, isGm.value)))
   const pendingForActor = computed(() => visibleRequests.value.filter(item => canRollRequest(item, actorId.value, isGm.value)))
@@ -56,7 +56,8 @@ export function useManualRolls(gameKey: Ref<string>, runId: Ref<string>, actorId
   async function cancel(request: ManualRollRequest) { await cancelManualRollRequest(gameKey.value, request.id, { run_id: runId.value }); await refresh() }
   watch([gameKey, runId, actorId], reset)
   watch(activity, () => void refresh())
-  watch([gameKey, runId, actorId], () => { if (timer) clearInterval(timer); if (gameKey.value && runId.value && actorId.value) { void refresh(); timer = window.setInterval(() => void refresh(), 5000) } }, { immediate: true })
-  onBeforeUnmount(() => { revision++; if (timer) clearInterval(timer) })
+  useScheduledPoll(() => void refresh(), 5000)
+  watch([gameKey, runId, actorId], () => { if (gameKey.value && runId.value && actorId.value) void refresh() }, { immediate: true })
+  onBeforeUnmount(() => { revision++ })
   return { requests, visibleRequests, pendingForActor, activeRequest, loading, error, refresh, dismiss, reopen, create, roll, cancel }
 }

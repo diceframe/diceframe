@@ -5,6 +5,7 @@ import { ChatbubbleEllipsesOutline, ShieldOutline } from '@vicons/ionicons5'
 import type { RulesetGameplayView } from '@/api/types'
 import { submitRulesetIntent } from '@/api/rulesets'
 import { useLocale } from '@/composables/useLocale'
+import { combatComposerCopy } from '@/features/play/surface/copy'
 
 const props = defineProps<{
   gameKey: string
@@ -12,10 +13,10 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ refresh: []; openCombat: [] }>()
 const { locale } = useLocale()
+const copy = computed(() => combatComposerCopy(locale.value))
 const text = ref('')
 const busy = ref(false)
 const notice = ref('')
-const zh = computed(() => locale.value.startsWith('zh'))
 
 async function submit(): Promise<void> {
   const message = text.value.trim()
@@ -30,7 +31,7 @@ async function submit(): Promise<void> {
       text: message,
     })
     text.value = ''
-    notice.value = zh.value ? '战斗发言已发送；不会消耗动作或推进回合。' : 'Sent without spending an action or advancing the turn.'
+    notice.value = copy.value.sent
     emit('refresh')
   } catch (error: unknown) {
     notice.value = error instanceof Error ? error.message : String(error)
@@ -43,10 +44,10 @@ async function submit(): Promise<void> {
 <template>
   <section class="combat-message-composer">
     <header>
-      <div><NIcon :component="ChatbubbleEllipsesOutline" /><strong>{{ zh ? '战斗交流' : 'Combat communication' }}</strong></div>
+      <div><NIcon :component="ChatbubbleEllipsesOutline" /><strong>{{ copy.title }}</strong></div>
       <slot name="tools" />
     </header>
-    <p>{{ zh ? '这里可以说话或回复队友，不会触发检定；机械行动请打开战斗工具。' : 'Talk to the party here without triggering checks. Use the combat tool for mechanical actions.' }}</p>
+    <p>{{ copy.hint }}</p>
     <!-- 宿主级提示条（如房主预览模式）；贴在输入行上方。 -->
     <slot name="before-input" />
     <div class="combat-message-row">
@@ -54,11 +55,11 @@ async function submit(): Promise<void> {
         v-model="text"
         maxlength="500"
         :disabled="busy"
-        :placeholder="zh ? '例如：我来挡住它，你先后退！' : 'For example: I will hold it off—fall back!'"
+        :placeholder="copy.placeholder"
         @keydown.ctrl.enter.prevent="submit"
       />
-      <button class="combat-tool-button" type="button" :disabled="busy" :title="zh ? '打开战斗工具' : 'Open combat tool'" @click="emit('openCombat')"><NIcon :component="ShieldOutline" /><span>{{ zh ? '战斗工具' : 'Combat' }}</span></button>
-      <button type="button" class="primary" :disabled="busy || !text.trim()" @click="submit">{{ busy ? (zh ? '发送中…' : 'Sending…') : (zh ? '发送发言' : 'Send') }}</button>
+      <button class="combat-tool-button" type="button" :disabled="busy" :title="copy.toolTitle" @click="emit('openCombat')"><NIcon :component="ShieldOutline" /><span>{{ copy.tool }}</span></button>
+      <button type="button" class="primary" :disabled="busy || !text.trim()" @click="submit">{{ busy ? copy.sending : copy.send }}</button>
     </div>
     <small v-if="notice">{{ notice }}</small>
   </section>

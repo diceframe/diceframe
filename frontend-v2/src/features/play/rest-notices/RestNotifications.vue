@@ -2,22 +2,14 @@
 import { computed, toRef } from 'vue'
 import Modal from '@/components/ui/Modal.vue'
 import { useLocale } from '@/composables/useLocale'
+import { restKindText, restNoticesCopy, restSeparator, restStatusText } from './copy'
 import type { RestActivity } from '@/api/types'
 import { useRestNotices } from './useRestNotices'
 
 const props = defineProps<{ gameKey: string; runId: string; actorId: string; activity: RestActivity[] }>()
 const emit = defineEmits<{ 'open-rest': [kind: RestActivity['kind']] }>()
 const { locale } = useLocale()
-const zh = computed(() => locale.value.startsWith('zh'))
-const copy = computed(() => zh.value ? {
-  title: '休息动态', open: '休息动态', enabled: '显示休息提醒（仅自己）',
-  empty: '暂无休息动态', view: '查看', mute: '不再提醒', close: '关闭通知',
-  more: (count: number) => `还有 ${count} 条`, team: '队伍',
-} : {
-  title: 'Rest activity', open: 'Rest activity', enabled: 'Show rest reminders (only me)',
-  empty: 'No rest activity yet', view: 'View', mute: 'Mute reminders', close: 'Dismiss notification',
-  more: (count: number) => `${count} more`, team: 'Party',
-})
+const copy = computed(() => restNoticesCopy(locale.value))
 const state = useRestNotices(toRef(props, 'gameKey'), toRef(props, 'runId'), toRef(props, 'actorId'), toRef(props, 'activity'))
 const { enabled, unread, toast, dialogOpen } = state
 
@@ -28,21 +20,15 @@ const actors = computed(() => {
 })
 
 function kindText(kind: RestActivity['kind']) {
-  const names = zh.value
-    ? { overnight: '过夜休息', therapy: '治疗', short: '短休息', long: '长休息' }
-    : { overnight: 'overnight rest', therapy: 'therapy', short: 'short rest', long: 'long rest' }
-  return names[kind]
+  return restKindText(locale.value, kind)
 }
 
 function statusText(status: RestActivity['status']) {
-  const names = zh.value
-    ? { requested: '申请', settled: '结算完成', rejected: '申请已结束', error: '申请出错' }
-    : { requested: 'requested', settled: 'settled', rejected: 'ended', error: 'error' }
-  return names[status]
+  return restStatusText(locale.value, status)
 }
 
 function actorText(row: RestActivity) {
-  return row.actors.map(actor => actor.name || actor.uid).join(zh.value ? '、' : ', ')
+  return row.actors.map(actor => actor.name || actor.uid).join(restSeparator(locale.value))
 }
 
 function activityText(row: RestActivity) {
@@ -60,7 +46,7 @@ function view(kind: RestActivity['kind']) {
   <section class="rest-notices" :aria-label="copy.title">
     <button type="button" class="rest-notices-open" data-testid="rest-notices-open" @click="state.openHistory">
       <span>{{ copy.open }}</span>
-      <span v-if="actors.length" class="rest-notices-actors">{{ actors.join(zh ? '、' : ', ') }}</span>
+      <span v-if="actors.length" class="rest-notices-actors">{{ actors.join(restSeparator(locale)) }}</span>
       <span v-else class="rest-notices-actors">{{ copy.team }}</span>
       <span v-if="unread" class="rest-notices-badge" aria-label="unread">{{ unread }}</span>
     </button>

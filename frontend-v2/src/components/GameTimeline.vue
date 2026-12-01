@@ -105,6 +105,17 @@ function emitLuck(check: CheckResult, spend: boolean) { emit('luck', check, spen
 
 const visibleLog = computed(() => props.log.slice(-visibleRoundCount.value))
 const hiddenRoundCount = computed(() => Math.max(0, props.log.length - visibleLog.value.length))
+// 条目对象在日志未变时保持引用稳定；按条目缓存 GM 解析，避免每次渲染重解析全部可见回合。
+const gmParseCache = new WeakMap<object, { lore: unknown; parsed: ReturnType<typeof parseGMText> }>()
+function gmOf(entry: LogEntry): ReturnType<typeof parseGMText> | null {
+  if (!entry.gm_response) return null
+  const hit = gmParseCache.get(entry)
+  if (hit && hit.lore === props.lore) return hit.parsed
+  const parsed = parseGMText(String(entry.gm_response), props.lore)
+  gmParseCache.set(entry, { lore: props.lore, parsed })
+  return parsed
+}
+const liveSignature = computed(() => (props.live || []).map(action => `${action.user_id}:${String(action.text || '')}:${action.dice_pending ? 1 : 0}`).join('|'))
 function manualRollsForRound(round: number): ManualRollTimelineEntry[] {
   return (props.manualRolls || []).filter(item => Number(item.round_number || 0) === round)
 }
@@ -137,7 +148,7 @@ function manualRollResultText(result: ManualRollTimelineEntry['results'][string]
 const rounds = computed(() => visibleLog.value.map((entry, index) => {
   const sw = entry.swipes || []
   const cur = Number(entry.current_swipe) || 0
-  return { entry, round: Number(entry.round || props.log.length - visibleLog.value.length + index), gm: entry.gm_response ? parseGMText(String(entry.gm_response), props.lore) : null, story: isStorySequence(entry.story) ? entry.story : null, swipes: sw, swipeCur: cur, swipeCount: sw.length }
+  return { entry, round: Number(entry.round || props.log.length - visibleLog.value.length + index), gm: gmOf(entry), story: isStorySequence(entry.story) ? entry.story : null, swipes: sw, swipeCur: cur, swipeCount: sw.length }
 }))
 const standaloneManualRolls = computed(() => {
   const roundsInLog = new Set(rounds.value.map(item => item.round))
@@ -203,7 +214,7 @@ watch(() => props.gameKey, () => {
   awayFromBottom.value = false
   void initializeTts()
 }, { immediate: true })
-watch(() => [props.gameKey, props.log.length, JSON.stringify(props.live), props.processing, props.liveNarration, recapSignature.value], async () => {
+watch(() => [props.gameKey, props.log.length, liveSignature.value, props.processing, props.liveNarration, recapSignature.value], async () => {
   const wasNearBottom = isNearBottom()
   await nextTick()
   if (!initialized.value) {
@@ -226,17 +237,19 @@ function autoSpeakEnabled(): boolean {
 }
 // 新 GM 叙事到达时若开启自动朗读，则朗读该段。仅在有新内容且用户开启时触发。
 const lastAutoSpoken = ref('')
-watch(() => rounds.value, async (latest) => {
+const latestGmSignature = computed(() => {
+  const newest = rounds.value[rounds.value.length - 1]
+  return newest?.gm ? `${newest.round}:${newest.gm.paragraphs.join(' ')}` : ''
+})
+watch(latestGmSignature, async (sig) => {
   await initializeTts()
-  if (!autoSpeakEnabled() || !ttsSupported()) return
-  const newest = latest[latest.length - 1]
-  if (!newest?.gm) return
-  const text = newest.gm.paragraphs.join(' ')
-  const sig = newest.round + ':' + text
+  if (!autoSpeakEnabled() || !ttsSupported() || !sig) return
   if (sig === lastAutoSpoken.value) return
   lastAutoSpoken.value = sig
-  ttsToggle(text, `gm:${newest.round}`, { lang: ttsVoiceLang.value, gameKey: props.gameKey, role: 'gm' })
-}, { deep: true })
+  const newest = rounds.value[rounds.value.length - 1]
+  if (!newest?.gm) return
+  ttsToggle(newest.gm.paragraphs.join(' '), `gm:${newest.round}`, { lang: ttsVoiceLang.value, gameKey: props.gameKey, role: 'gm' })
+})
 
 </script>
 
@@ -249,7 +262,7 @@ watch(() => rounds.value, async (latest) => {
       </div>
       <template v-for="item in rounds" :key="item.round">
         <div class="round-divider" v-if="item.round">{{ t('roundDivider', { round: item.round }) }}</div>
-        <div v-for="a in actions(item.entry)" :key="a.uid + a.text" class="message player message-with-avatar" :style="{ '--speaker-color': playerColor(a.uid) }">
+        <div v-for="(a, ai) in actions(item.entry)" :key="`${item.round}-${ai}-${a.uid}`" class="message player message-with-avatar" :style="{ '--speaker-color': playerColor(a.uid) }">
           <PortraitImage :portrait="portrait(a.uid)" :rule-id="ruleId" :seed="a.uid" :name="name(a.uid)" :size="48" />
           <div class="message-copy">
             <strong class="message-speaker"><span class="message-speaker-name">{{ name(a.uid) }}</span><HonorBadgePin v-if="honorPinFor(a.uid)" :size="16" :instance-id="`msg-${item.round}`" /><button

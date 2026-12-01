@@ -6,6 +6,7 @@ import { playerColor } from '@/utils/play'
 import { useLocale } from '@/composables/useLocale'
 import PortraitImage from '@/components/PortraitImage.vue'
 import PartyMemberMenu from './PartyMemberMenu.vue'
+import { partyRailCopy } from './copy'
 
 const props = defineProps<{
   detail: GameDetail
@@ -35,9 +36,7 @@ function actionLabel(player: Player): string {
   return action?.dice_pending ? t('needsRoll') : action ? t('acted') : t('waitingAction')
 }
 
-const localCopy = computed(() => locale.value === 'zh-CN'
-  ? { table: '桌面信息', party: '队伍', members: '队伍成员', recap: '规则提示', inviteHelp: '邀请说明', round: '回合', human: '玩家', ai: 'AI 队友', unclaimed: '待认领', generic: '通用规则', genericHint: '规则由当前游戏服务提供。' }
-  : { table: 'Table information', party: 'Party', members: 'Party members', recap: 'Rules recap', inviteHelp: 'Invitation details', round: 'Round', human: 'Player', ai: 'AI companion', unclaimed: 'Unclaimed', generic: 'Generic rules', genericHint: 'Rules are provided by the current game service.' })
+const localCopy = computed(() => partyRailCopy(locale.value))
 
 function controlLabel(player: Player): string {
   if (player.control?.mode === 'ai') return localCopy.value.ai
