@@ -166,6 +166,10 @@ class EffectSource:
     duration_text: str = ""
     save_dc: int | None = None
     resist_types: tuple[str, ...] = ()
+    #: 谁在维护这条效应。平时由 item 的 `upkeep.concentration` 推出来（"这个
+    #: 法术要专注"），但**区域**是例外：专注写在区域上，不在结算的每一项上，
+    #: 所以区域结算自己声明维护者。留空表示"没有维护者"，与"忘了填"无关。
+    concentration_owner: str = ""
     # --- 特性声明 ---
     feature_id: str = ""
     channel_effect: str = ""
@@ -1195,7 +1199,12 @@ def _condition_applied(
             "condition": code,
             "duration": source.duration_text,
             "source_actor_id": source_actor_id,
-            "concentration_owner": source_actor_id if upkeep.get("concentration") else "",
+            # 维护者优先取来源声明的（区域把专注写在区域上），否则看 item 的
+            # `upkeep`：同一个键，两种填法，不新增第二个字段名。
+            "concentration_owner": (
+                source.concentration_owner
+                or (source_actor_id if upkeep.get("concentration") else "")
+            ),
             # 服务端来源快照：解除魔法只认这两个键，客户端不可声明。
             "source_spell_ref": source.ref,
             "source_spell_level": int(source.level),

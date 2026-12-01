@@ -265,6 +265,88 @@ def test_a_settlement_condition_carries_its_repeat_save_snapshot() -> None:
     assert applied[0]["save_repeat"] == {"ability": "con", "dc": zone["save_dc"]}
 
 
+def test_a_settlement_condition_names_the_spell_that_made_it() -> None:
+    """结算落下的状态要有**来源法术**，否则 `dispel_magic` 找不到它。
+
+    施放路径给 `condition.applied` 写 `source_spell_ref` / `source_spell_level`
+    这两把钥匙；结算以前只写 `source_actor_id`，于是同一条状态由法术落下和由
+    区域落下时，能不能被解除魔法清掉是两回事。区域是法术造成的战场事实，
+    不是它自己的裁决，所以这两把钥匙必须有。
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    zone = _zone(instance)
+
+    events = _advance(engine, instance)
+
+    applied = _of(events, "condition.applied", condition="poisoned")
+    assert applied[0]["source_spell_ref"] == "spell:stinking_cloud"
+    assert applied[0]["source_spell_level"] == zone["slot_level"] == 3
+
+
+def test_a_concentration_condition_end_is_written_where_the_reducer_reads_it() -> None:
+    """专注写 `concentration_owner`，不是布尔。
+
+    `_remove_concentration_conditions` 按 `concentration_owner == <断专注的人>`
+    清状态。写成 `concentration_ended: true` 之类的布尔，那条状态就只会在
+    目标自己回合结束时消失——专注断了它还留着，等于专注这件事对区域无效。
+
+    区域把专注记在**区域**上（结算的每一项都不重复写），所以维护者只能由
+    区域结算自己填进事件。
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    zone = _zone(instance)
+    assert zone["concentration"] is True
+
+    events = _advance(engine, instance)
+
+    applied = _of(events, "condition.applied", condition="poisoned")
+    assert applied[0]["concentration_owner"] == PLAYER
+
+
+def test_a_settlement_pushes_through_the_shared_renderer() -> None:
+    """推挤也走同一个渲染器：`away_from` 与 `feet` 是几何输入，`distance` 是旧字段。
+
+    结算自己拼过一份推挤事件（少 `source_rider`），于是"区域的推挤"和
+    "施法的推挤"在下游看起来是两种事件。改成渲染器后同一份载荷只有一个形状。
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    zone = _zone(instance)
+    zone["settlements"] = [{
+        "at": "holder_turn_start", "subject": "all", "save": "con",
+        "effect_items": [{"push": {"feet": 10}}],
+    }]
+
+    events = _advance(engine, instance)
+
+    moved = _of(events, "dnd2024.position.changed")
+    assert len(moved) == 1, events
+    # 敌人在 40、玩家在 0：一维上"远离施法者"是 +10。
+    assert moved[0]["feet"] == 10 and moved[0]["distance"] == 10
+    assert moved[0]["away_from"] == PLAYER
+    assert moved[0]["source_rider"] == "push"
+
+
+def test_a_settlement_on_a_board_refuses_to_push() -> None:
+    """棋盘上的推挤需要目的格，还没有；拒绝比沿一条棋盘从未用过的坐标推好。"""
+
+    engine, instance = _combat(grid=True)
+    _cast(engine, instance, rolls=[])
+    zone = _zone(instance)
+    zone["settlements"] = [{
+        "at": "holder_turn_start", "subject": "all", "save": "con",
+        "effect_items": [{"push": {"feet": 10}}],
+    }]
+
+    with pytest.raises(ValueError, match="target cell"):
+        _advance(engine, instance)
+
+
 def test_the_zone_settles_once_per_boundary() -> None:
     engine, instance = _combat()
     _cast(engine, instance, rolls=[])

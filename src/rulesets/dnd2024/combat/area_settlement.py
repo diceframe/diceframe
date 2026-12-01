@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import spatial
-from .effect_items import duration_of
+from .effect_items import ORDER_SPELL, EffectSource, duration_of, render_effect
 from .obscurement import GRID_PROJECTION, THEATER_PROJECTION, zone_contains, zone_members
 from .spell_damage import damage_node_for
 
@@ -91,6 +91,62 @@ def _damage_basis(
         intent=cast.intent if cast is not None else {},
         plan=cast.plan if cast is not None else None,
     )
+
+
+def _settlement_source(
+    zone: dict[str, Any], item: dict[str, Any], dc: int,
+) -> EffectSource:
+    """这次施放的名义：解除魔法、专注、重复豁免都认这组键。
+
+    结算落下的是一个**法术**的效应，不是区域自己的裁决，所以键集与施放路径
+    相同（`ORDER_SPELL`）。只写 `source_actor_id` 的旧形状里，`dispel_magic`
+    找不到这条状态由哪个法术产生，专注断了也没人清得掉它。
+
+    期限取自 item 自己声明的 `lifetime`，不取法术的持续时长：区域里落下的
+    条件说的是"这个人被毒到他的回合结束"，不是"这个法术持续多久"。
+
+    ``concentration_owner`` 取区域自己的专注标记：区域把专注记在区域上，
+    结算的每一项都不重复写，所以"这个法术要专注"这件事只有这里知道。
+    """
+
+    spell_ref = str(zone.get("spell_ref") or "")
+    if not spell_ref:
+        # 没有来源法术就答不出"由谁产生、专注归谁"；按 rider 形状静默落地
+        # 会让来源字段全是空的。非法术区域（地形、特性）要自己的来源形状，
+        # 那是另一个决定，不是这里顺手填一个空串。
+        raise ValueError("a settlement needs the spell that made its zone")
+    slot_level = int(zone.get("slot_level") or 0)
+    spell_level = int(zone.get("spell_level") or 0)
+    caster = str(zone.get("caster_id") or "")
+    return EffectSource(
+        ref=spell_ref,
+        order=ORDER_SPELL,
+        # 无槽施放（戏法/免槽）记法术自身环阶，与施法侧同一条规则：写 0 会让
+        # 解除魔法把戏法当成"0 环"。
+        level=slot_level if slot_level > 0 else spell_level,
+        duration_text=duration_of(item, "target_turn_end"),
+        save_dc=dc,
+        concentration_owner=caster if zone.get("concentration") else "",
+    )
+
+
+def _push_direction(
+    combat: dict[str, Any], item: dict[str, Any], actor_id: str, caster: str,
+) -> int:
+    """推挤方向：一维上"远离施法者"。
+
+    棋盘上需要一个目的**格**（向量加碰撞），强制移动路径还没有它，所以拒绝
+    而不是沿一条棋盘从未用过的坐标推——与区域成员判定同一条规矩。
+    """
+
+    if not isinstance(item.get("push"), dict):
+        return 1
+    if spatial.is_grid(combat):
+        raise ValueError("push on a grid needs a target cell, which is not built yet")
+    positions = combat.get("positions") or {}
+    target_position = int(positions.get(actor_id, 0) or 0)
+    caster_position = int(positions.get(caster, 0) or 0)
+    return 1 if target_position >= caster_position else -1
 
 
 def zone_settlement_events(
@@ -252,23 +308,14 @@ def _settle_rule(
                 ))
             if succeeded:
                 continue
-            condition = item.get("condition")
-            code = str((condition or {}).get("code") or "") if isinstance(condition, dict) else ""
-            if code:
-                applied_condition: dict[str, Any] = {
-                    "type": "condition.applied", "target_id": actor_id,
-                    "condition": code,
-                    "duration": duration_of(item, "target_turn_end"),
-                    "source_actor_id": caster,
-                }
-                upkeep = item.get("upkeep")
-                repeat = (upkeep or {}).get("repeat_save") if isinstance(upkeep, dict) else None
-                if repeat is not None:
-                    # 与施法路径同一个快照形状（`saving_throws` 读 ability/dc）：
-                    # 丢掉它，走结算落下的条件就永远不会自己结束。
-                    applied_condition["save_repeat"] = {"ability": str(repeat), "dc": dc}
-                events.append(applied_condition)
-            events.extend(_push_events(item, combat, actor_id, caster))
+            # 条件与推挤走同一个渲染器，与施法路径逐键相同：来源快照、键序、
+            # 维护者都由这里声明，结算不再自己拼一份"区域版"的事件。
+            # 推挤排在条件之前，是渲染器的顺序（施法侧也是这个顺序）。
+            events.extend(render_effect(
+                item, target_id=actor_id, source_actor_id=caster,
+                source=_settlement_source(zone, item, dc),
+                direction=_push_direction(combat, item, actor_id, caster),
+            ))
     return events
 
 
@@ -526,32 +573,3 @@ def _damage_events(
         event["relentless"] = relentless
     return [event]
 
-
-def _push_events(
-    item: dict[str, Any], combat: dict[str, Any], actor_id: str, caster: str,
-) -> list[dict[str, Any]]:
-    """A forced move away from the caster, in the one-dimensional projection.
-
-    On a board this needs a destination *cell* (vector maths plus collision),
-    which the forced-move path does not have yet, so it refuses rather than
-    pushing along a coordinate the board never used -- the same rule the zone
-    membership follows.
-    """
-
-    push = item.get("push")
-    if not isinstance(push, dict):
-        return []
-    feet = int(push.get("feet") or 0)
-    if feet <= 0:
-        return []
-    if spatial.is_grid(combat):
-        raise ValueError("push on a grid needs a target cell, which is not built yet")
-    positions = combat.get("positions") or {}
-    target_position = int(positions.get(actor_id, 0) or 0)
-    caster_position = int(positions.get(caster, 0) or 0)
-    direction = 1 if target_position >= caster_position else -1
-    return [{
-        "type": "dnd2024.position.changed", "actor_id": actor_id,
-        "feet": feet, "away_from": caster,
-        "distance": direction * feet, "forced": True,
-    }]
