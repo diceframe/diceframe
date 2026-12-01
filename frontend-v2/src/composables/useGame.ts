@@ -55,8 +55,11 @@ export function useGame(){
 
   function rememberGame(key: string) {
     if (currentGame.value !== key) {
+      refreshEpoch++
       eventCursor = ''
       accessClosed.value = false
+      liveNarration.value = ''
+      liveStory.value = null
     }
     currentGame.value = key
     rememberCurrentGame(key, detail.value?.world_name || '')
@@ -253,8 +256,14 @@ export function useGame(){
     if(!gameKey || accessClosed.value)return
     const peerGame = activePeerGameClient()
     if (peerGame?.gameKey === gameKey) {
-      unsubscribePeerEvents = peerGame.subscribe(scheduleSilentRefresh)
-      pollTimer=window.setInterval(() => void refresh(true),30000)
+      unsubscribePeerEvents = peerGame.subscribe(() => {
+        if (version !== connectVersion || currentGame.value !== gameKey) return
+        scheduleSilentRefresh()
+      })
+      pollTimer=window.setInterval(() => {
+        if (version !== connectVersion || currentGame.value !== gameKey) return
+        void refresh(true)
+      },30000)
       return
     }
     // shortcut: Quick Tunnels lack SSE; poll until the endpoint supports streaming.
@@ -273,6 +282,7 @@ export function useGame(){
         if(pollTimer){clearInterval(pollTimer);pollTimer=undefined}
       }
       source.onmessage=(ev:MessageEvent)=>{
+        if(source!==next || version!==connectVersion || gameKey!==currentGame.value)return
         if(pollTimer){clearInterval(pollTimer);pollTimer=undefined}
         eventCursor=updatedGameSseCursor(eventCursor, ev.lastEventId)
         let payload:GameSsePayload|null=null
