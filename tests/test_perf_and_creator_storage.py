@@ -17,7 +17,9 @@ from src.creator import projects as projects_module
 from src.creator.projects import CreatorProjectStore
 from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
-from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
+from src.rulesets.events import (
+    EventBatchError, _IndexedLedger, apply_event_batch, stable_batch_id,
+)
 
 
 def _make_batch(version: int, *, intent_suffix: str = "", amount: int = 1) -> dict[str, Any]:
@@ -160,6 +162,124 @@ def test_ledger_index_stays_consistent_after_round_rollback_and_clear() -> None:
     assert dup_zero is False
     assert snap_zero == {"version": 1, "counter": 2}
     assert len(ledger_zero) == 1
+
+
+def test_intent_conflict_lookup_is_o1_on_large_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#966's intent conflict check must hit the index, never rescan the ledger."""
+    size = 4000
+    entries = [
+        {
+            "batch_id": f"batch_{idx:032x}",
+            "intent_id": f"intent-{idx}",
+            "expected_version": idx,
+            "result_version": idx + 1,
+            "events": [],
+        }
+        for idx in range(size)
+    ]
+    ledger = _IndexedLedger(entries)
+    # Warm both indexes, then forbid any rebuild: a rebuild is the O(N) scan
+    # that PERF-01 exists to remove.
+    assert ledger.find_batch(entries[0]["batch_id"]) is entries[0]
+    assert ledger._intent_index is not None
+    assert ledger.find_by_intent_id(f"intent-{size - 1}") is entries[-1]
+    assert ledger.has_intent_id(f"intent-{size - 1}") is True
+    assert ledger.has_intent_id("intent-missing") is False
+
+    def _no_rebuild(*_args: Any, **_kwargs: Any) -> dict[str, int]:
+        raise AssertionError("intent_id conflict check rebuilt the O(N) index")
+
+    monkeypatch.setattr(_IndexedLedger, "_build_index", _no_rebuild)
+
+    snapshot = {"version": size, "counter": 0}
+    conflicting = {
+        "batch_id": "batch_" + "f" * 32,
+        "intent_id": f"intent-{size - 1}",
+        "expected_version": size,
+        "result_version": size + 1,
+        "events": [{"type": "counter.added", "amount": 1}],
+    }
+    with pytest.raises(EventBatchError, match="intent_id was already used"):
+        apply_event_batch(snapshot, ledger, conflicting, _counter_reducer)
+
+    # Exact reference-scan equivalence for a plain list ledger (#966 semantics).
+    with pytest.raises(EventBatchError, match="intent_id was already used"):
+        apply_event_batch(snapshot, list(entries), conflicting, _counter_reducer)
+
+    # A genuinely new intent still applies, and the clone carries the indexes.
+    fresh = {
+        "batch_id": "batch_" + "e" * 32,
+        "intent_id": "intent-fresh",
+        "expected_version": size,
+        "result_version": size + 1,
+        "events": [{"type": "counter.added", "amount": 7}],
+    }
+    updated, next_ledger, duplicate = apply_event_batch(
+        snapshot, ledger, fresh, _counter_reducer,
+    )
+    assert duplicate is False
+    assert updated == {"version": size + 1, "counter": 7}
+    assert next_ledger.has_intent_id("intent-fresh")
+    assert len(ledger) == size  # input untouched
+
+
+def test_newest_entry_in_place_mutation_keeps_previous_snapshot_isolated() -> None:
+    """combat/engine.py appends derived events to the just-committed entry."""
+    snapshot0 = {"version": 0, "counter": 0}
+    snapshot1, ledger0, _ = apply_event_batch(
+        snapshot0, [], _make_batch(0, amount=1), _counter_reducer,
+    )
+    previous = deepcopy(list(ledger0))
+
+    _snapshot2, ledger1, _ = apply_event_batch(
+        snapshot1, ledger0, _make_batch(1, amount=2), _counter_reducer,
+    )
+    # The newest entry is a private deepcopy, so extending it in place cannot
+    # leak into the previous ledger snapshot.
+    ledger1[-1]["events"].append({"type": "derived", "amount": 0})
+
+    assert list(ledger0) == previous
+    assert all(event["type"] != "derived" for event in ledger0[-1]["events"])
+    assert ledger1[-1]["events"][-1] == {"type": "derived", "amount": 0}
+    # Committed historical entries are shared by contract and must stay
+    # immutable; isolation for them comes from never mutating them.
+    assert ledger1[0] is ledger0[0]
+    assert ledger1[-1] is not ledger0[-1]
+
+
+def test_intent_index_tracks_structural_mutations() -> None:
+    ledger = _IndexedLedger([
+        {"batch_id": "batch_a", "intent_id": "i0", "events": []},
+        {"batch_id": "batch_b", "intent_id": "i1", "events": []},
+    ])
+    assert ledger.find_by_intent_id("i1") is ledger[1]
+
+    ledger.append({"batch_id": "batch_c", "intent_id": "i2", "events": []})
+    assert ledger.has_intent_id("i2") is True
+
+    ledger[0] = {"batch_id": "batch_a", "intent_id": "i0-renamed", "events": []}
+    assert ledger.has_intent_id("i0") is False
+    assert ledger.has_intent_id("i0-renamed") is True
+
+    ledger.pop()
+    assert ledger.has_intent_id("i2") is False
+
+    ledger.extend([{"batch_id": "batch_d", "intent_id": "i3", "events": []}])
+    assert ledger.has_intent_id("i3") is True
+
+    del ledger[0]
+    assert ledger.has_intent_id("i0-renamed") is False
+
+    clone = ledger.copy()
+    assert clone.has_intent_id("i3") is True
+    copied = deepcopy(ledger)
+    assert copied.has_intent_id("i3") is True
+
+    ledger.clear()
+    assert ledger.has_intent_id("i3") is False
+    assert ledger._intent_index == {}
 
 
 # ---------------------------------------------------------------------------
@@ -395,6 +515,66 @@ def test_creator_failed_write_is_atomic_and_leaves_no_temp_files(
     projects_dir = tmp_path / "creator-projects.projects"
     leftover_tmps = [p.name for p in projects_dir.iterdir() if p.name.endswith(".tmp")]
     assert leftover_tmps == []
+
+
+def test_creator_atomic_replace_retries_transient_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows AV/indexers can briefly lock the temp file during os.replace."""
+    store = CreatorProjectStore(tmp_path / "creator-projects.json")
+    pid = store.create("alice", "Retry")["project"]["id"]
+    real_replace = os.replace
+    attempts: list[str] = []
+
+    def flaky_replace(src: Any, dst: Any) -> None:
+        attempts.append(str(dst))
+        if len(attempts) < projects_module._REPLACE_ATTEMPTS:
+            raise PermissionError("simulated antivirus/indexer share lock")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", flaky_replace)
+    updated = store.update("alice", pid, expected_revision=0, files={"README.md": "ok"})
+
+    assert len(attempts) == projects_module._REPLACE_ATTEMPTS
+    assert updated["project"]["files"]["README.md"] == "ok"
+    assert store.read("alice", pid)["project"]["files"]["README.md"] == "ok"
+
+
+def test_creator_atomic_replace_gives_up_after_retry_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = CreatorProjectStore(tmp_path / "creator-projects.json")
+    pid = store.create("alice", "Locked")["project"]["id"]
+    attempts: list[str] = []
+
+    def always_locked(_src: Any, dst: Any) -> None:
+        attempts.append(str(dst))
+        raise PermissionError("simulated persistent lock")
+
+    monkeypatch.setattr(os, "replace", always_locked)
+    with pytest.raises(PermissionError, match="persistent lock"):
+        store.update("alice", pid, expected_revision=0, files={"README.md": "nope"})
+
+    assert len(attempts) == projects_module._REPLACE_ATTEMPTS
+    projects_dir = tmp_path / "creator-projects.projects"
+    leftover_tmps = [p.name for p in projects_dir.iterdir() if p.name.endswith(".tmp")]
+    assert leftover_tmps == []
+
+
+def test_creator_list_corrupt_project_reports_read_only_failure(tmp_path: Path) -> None:
+    """A read-only listing must not claim it refused to keep writing."""
+    store = CreatorProjectStore(tmp_path / "creator-projects.json")
+    pid = store.create("alice", "Corrupt")["project"]["id"]
+    proj_file = tmp_path / "creator-projects.projects" / f"{pid}.json"
+    proj_file.write_text("{not-json", encoding="utf-8")
+
+    with pytest.raises(ValueError) as excinfo:
+        store.list("alice")
+
+    message = str(excinfo.value)
+    assert "无法读取" in message
+    assert "已拒绝继续写入" not in message
+    assert proj_file.exists()
 
 
 def test_creator_single_project_update_touches_only_target_file(

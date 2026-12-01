@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import threading
+import time
 import weakref
 import zipfile
 from collections import OrderedDict
@@ -41,6 +42,17 @@ PROJECT_RANGE_CHARS = 2800
 _PROJECT_PAGE_JSON_CHARS = 3500
 _SECRET_NAME_RE = re.compile(r"(^|/)(?:\.env(?:\.|$)|id_rsa|id_ed25519|secrets?\.json|credentials?\.json)$", re.I)
 _MANUSCRIPT_ONLY = "稿件工具只能写入 manuscript/ 下的 .md 文件"
+# One corrupt-store message per context: a write path may say it refuses to
+# keep writing, while a read-only listing must not imply it attempted a write.
+_CORRUPT_STORE = "Creator 工程存储损坏，已拒绝继续写入"
+_CORRUPT_STORE_READ_ONLY = "Creator 工程存储损坏，无法读取"
+_PROJECT_NAME_INVALID = "Creator 工程名称不能为空且不能超过 160 个字符"
+_REVISION_INVALID = "expected_revision 必须是非负整数"
+# Windows antivirus/indexers can hold a freshly written temp file briefly; a
+# few short retries absorb that transient PermissionError without hiding a
+# genuinely persistent failure.
+_REPLACE_ATTEMPTS = 4
+_REPLACE_RETRY_DELAY_SECONDS = 0.015
 
 
 def _now() -> str:
@@ -111,6 +123,18 @@ def _compile_cached(files: dict[str, str], locale: str) -> CompileResult:
 
 def _file_hash(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _replace_with_retry(source: Path, target: Path) -> None:
+    """``os.replace`` with a tiny backoff for transient Windows share locks."""
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt + 1 >= _REPLACE_ATTEMPTS:
+                raise
+            time.sleep(_REPLACE_RETRY_DELAY_SECONDS)
 
 
 def _apply_edits(text: str, edits: Any) -> str:
@@ -243,7 +267,7 @@ class CreatorProjectStore:
         )
         try:
             temp.write_text(encoded, encoding="utf-8")
-            os.replace(temp, target)
+            _replace_with_retry(temp, target)
         except BaseException:
             temp.unlink(missing_ok=True)
             raise
@@ -287,7 +311,7 @@ class CreatorProjectStore:
             try:
                 raw = json.loads(self.path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
-                raise ValueError("Creator 工程存储损坏，已拒绝继续写入") from exc
+                raise ValueError(_CORRUPT_STORE) from exc
             if (
                 not isinstance(raw, dict)
                 or type(raw.get("schema_version")) is not int
@@ -299,7 +323,7 @@ class CreatorProjectStore:
             for raw_id, project in raw["projects"].items():
                 pid = self._project_id(raw_id)
                 if not isinstance(project, dict):
-                    raise ValueError("Creator 工程存储损坏，已拒绝继续写入")
+                    raise ValueError(_CORRUPT_STORE)
                 validated.append((pid, project))
             self._projects_dir.mkdir(parents=True, exist_ok=True)
             for pid, project in validated:
@@ -311,16 +335,19 @@ class CreatorProjectStore:
                 backup = self.path.with_name(
                     f"{self.path.name}.legacy.{secrets.token_hex(4)}.bak"
                 )
-            os.replace(self.path, backup)
+            _replace_with_retry(self.path, backup)
 
-    def _read_project_file(self, project_id: str) -> dict[str, Any] | None:
+    def _read_project_file(
+        self, project_id: str, *, read_only: bool = False
+    ) -> dict[str, Any] | None:
         target = self._project_file(project_id)
         if not target.exists():
             return None
+        corrupt_message = _CORRUPT_STORE_READ_ONLY if read_only else _CORRUPT_STORE
         try:
             raw = json.loads(target.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise ValueError("Creator 工程存储损坏，已拒绝继续写入") from exc
+            raise ValueError(corrupt_message) from exc
         if (
             not isinstance(raw, dict)
             or type(raw.get("schema_version")) is not int
@@ -329,7 +356,7 @@ class CreatorProjectStore:
         ):
             raise ValueError("不支持的 Creator 工程存储版本")
         if raw.get("project_id") not in (None, project_id):
-            raise ValueError("Creator 工程存储损坏，已拒绝继续写入")
+            raise ValueError(corrupt_message)
         return raw["project"]
 
     def _load_owned_project(self, owner_id: str, project_id: str) -> tuple[str, dict[str, Any]]:
@@ -449,7 +476,9 @@ class CreatorProjectStore:
                         except OSError:
                             continue
                         locked_sig = (locked_st.st_ino, locked_st.st_mtime_ns, locked_st.st_size)
-                        project = self._read_project_file(pid)
+                        # list() is read-only: a corrupt file must report a read
+                        # failure, not imply that a write was attempted.
+                        project = self._read_project_file(pid, read_only=True)
                         if project is None:
                             continue
                         summary = self._build_summary(pid, project)
@@ -474,7 +503,7 @@ class CreatorProjectStore:
         owner = self._owner(owner_id)
         title = str(name or "").strip()
         if not title or len(title) > 160:
-            raise ValueError("Creator 工程名称不能为空且不能超过 160 个字符")
+            raise ValueError(_PROJECT_NAME_INVALID)
         normalized_source = {}
         if source is not None:
             if not isinstance(source, dict):
@@ -524,7 +553,7 @@ class CreatorProjectStore:
     @staticmethod
     def _require_revision(project: dict, expected_revision: int) -> int:
         if type(expected_revision) is not int or expected_revision < 0:
-            raise ValueError("expected_revision 必须是非负整数")
+            raise ValueError(_REVISION_INVALID)
         revision = int(project.get("revision", 0))
         if revision != expected_revision:
             raise ValueError("工程版本已变化，请重新读取后再修改")
@@ -724,7 +753,7 @@ class CreatorProjectStore:
         name: str | None = None,
     ) -> dict[str, Any]:
         if type(expected_revision) is not int or expected_revision < 0:
-            raise ValueError("expected_revision 必须是非负整数")
+            raise ValueError(_REVISION_INVALID)
         self._ensure_migrated()
         normalized_id = self._project_id(project_id)
         with self._project_lock(normalized_id):
@@ -742,7 +771,7 @@ class CreatorProjectStore:
             if name is not None:
                 title = str(name).strip()
                 if not title or len(title) > 160:
-                    raise ValueError("Creator 工程名称不能为空且不能超过 160 个字符")
+                    raise ValueError(_PROJECT_NAME_INVALID)
                 project["name"] = title
             # 合并后的最终集合必须整体重新校验：多次合法的小批次写入
             # 不能绕过总文件数 / 总大小上限（P2-01）。校验失败时在写入前抛出，
@@ -916,10 +945,11 @@ class CreatorProjectStore:
 
     def build(self, owner_id: str, project_id: str, *, expected_revision: int) -> dict[str, Any]:
         if type(expected_revision) is not int or expected_revision < 0:
-            raise ValueError("expected_revision 必须是非负整数")
+            raise ValueError(_REVISION_INVALID)
         checked = self.validate(owner_id, project_id)
-        if checked["revision"] != expected_revision:
-            raise ValueError("工程版本已变化，请重新读取后再构建")
+        # validate() already read the current revision: reuse the single CAS
+        # helper (strict int check included) instead of duplicating both errors.
+        self._require_revision({"revision": checked["revision"]}, expected_revision)
         if not checked["ok"]:
             return {**checked, "ok": False}
         package_check = checked.get("package_check")
@@ -941,8 +971,7 @@ class CreatorProjectStore:
         normalized_id = self._project_id(project_id)
         with self._project_lock(normalized_id):
             _, stored = self._load_owned_project(owner_id, normalized_id)
-            if int(stored.get("revision", 0)) != expected_revision:
-                raise ValueError("工程版本已变化，请重新读取后再构建")
+            self._require_revision(stored, expected_revision)
             receipts = stored.setdefault("build_receipts", [])
             previous = next((item for item in receipts if isinstance(item, dict) and item.get("receipt_id") == receipt_id), None)
             replayed = previous is not None
