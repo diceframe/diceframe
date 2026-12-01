@@ -214,7 +214,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "damage_targets"),
     DependencyDebt("src/rulesets/dnd2024/combat/saving_throws.py", "intent_switch", "dc"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "decision_id"),
-    DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "direction"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "distance"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "encounter_instance_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "encounter_preset_id"),
@@ -249,7 +248,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/saving_throws.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/attack_resolution.py", "intent_switch", "two_handed"),
-    DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "type"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "intent_switch", "via_fleet_step"),
     DependencyDebt("src/rulesets/dnd2024/combat/resolution.py", "kind_branch", "normal"),
     # GAP-43 D: re-key existing reads moved with support actions.
@@ -291,8 +289,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     # 两个模块，按文件登记时在新边界两侧各记一次（actor_id / condition / mode /
     # slot_level / spell_ref / target_id 等）。它们和其余 intent switch 一起在
     # GAP-43 C 退出。没有任何新 target，也没有新增豁免。
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "feature_branch", "lands_aid"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "feature_branch", "natures_sanctuary"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "feature_literal", "feature_value:brutal_strike"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "feature_literal", "feature_value:empowered_strikes"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "feature_literal", "feature_value:horde_breaker"),
@@ -346,7 +342,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "level"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "metamagic"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "mode"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "intent_switch", "mode"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "mounted_player_ids"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "open_hand_choice"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "open_hand_choice"),
@@ -382,7 +377,6 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "text"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "two_handed"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "type"),
-    DependencyDebt("src/rulesets/dnd2024/combat/validation_forms.py", "intent_switch", "type"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "unarmed_damage_type"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "via_fleet_step"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_attack.py", "intent_switch", "weapon_swap"),
