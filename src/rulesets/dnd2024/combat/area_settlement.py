@@ -18,6 +18,7 @@ Three things this module refuses to do:
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from . import spatial
@@ -130,6 +131,7 @@ def _settle_one(
     events: list[dict[str, Any]] = [check]
     if check.get("success"):
         return events
+    events.extend(_damage_events(effect, actor_id, check, rng))
     condition = str(effect.get("condition") or "")
     if condition:
         events.append({
@@ -292,3 +294,37 @@ def apply_area_fields(payload: dict[str, Any], area: dict[str, Any]) -> None:
     for key in ("origin_point", "origin"):
         if key in area:
             payload[key] = area[key]
+
+
+_DICE = re.compile(r"(\d+)d(\d+)")
+
+
+def _damage_events(
+    effect: dict[str, Any], actor_id: str, check: dict[str, Any], rng: Any,
+) -> list[dict[str, Any]]:
+    """Damage for one settlement, as the same `resource.changed` a spell emits.
+
+    Only a plain ``NdM`` formula is accepted.  Anything with modifiers belongs to
+    the cast path, which owns `spell_formula_node`; accepting it here would be a
+    second dice evaluator that drifts from the first.
+    """
+
+    formula = str(effect.get("damage") or "")
+    if not formula:
+        return []
+    match = _DICE.fullmatch(formula)
+    if match is None:
+        raise ValueError(f"settlement damage must be plain NdM, got {formula!r}")
+    count, sides = int(match.group(1)), int(match.group(2))
+    rolls = [int(rng.randint(1, sides)) for _ in range(count)]
+    amount = sum(rolls)
+    if check.get("success"):
+        amount = amount // 2 if effect.get("half_on_success") else 0
+    if amount <= 0:
+        return []
+    return [{
+        "type": "resource.changed", "resource": "hp", "target_id": actor_id,
+        "delta": -amount, "amount": amount,
+        "damage_type": str(effect.get("damage_type") or "force"),
+        "critical": False, "rolls": rolls,
+    }]

@@ -446,7 +446,9 @@ class Dnd2024CombatCatalog:
     #: 区域效果允许的形状：轴对齐四种。锥与线需要旋转求交（S0-GEO1 步 3）。
     AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation"})
     AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "effect"})
-    AREA_EFFECT_KEYS = frozenset({"save", "condition", "duration"})
+    AREA_EFFECT_KEYS = frozenset({
+        "save", "condition", "duration", "damage", "damage_type", "half_on_success",
+    })
 
     @classmethod
     def _validate_area_effect(cls, effect: dict[str, Any], spell_id: str) -> None:
@@ -484,8 +486,16 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(f"combat area effect is invalid: {spell_id}")
             if str(rule_effect.get("save") or "") not in SAVE_ABILITIES:
                 raise CombatCatalogError(f"combat area save is invalid: {spell_id}")
-            if not str(rule_effect.get("condition") or ""):
-                raise CombatCatalogError(f"combat area condition is invalid: {spell_id}")
+            if not str(rule_effect.get("condition") or "") and not str(
+                rule_effect.get("damage") or ""
+            ):
+                raise CombatCatalogError(
+                    f"combat area effect needs a condition or damage: {spell_id}"
+                )
+            if str(rule_effect.get("damage") or "") and str(
+                rule_effect.get("damage_type") or ""
+            ) not in DAMAGE_TYPES:
+                raise CombatCatalogError(f"combat area damage type is invalid: {spell_id}")
 
     @staticmethod
     def _validated_conditions(raw: Any) -> dict[str, dict[str, Any]]:

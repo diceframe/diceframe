@@ -50,6 +50,7 @@
   },
   "spell_effects": {
     "fog_cloud": {"mode": "obscuring_zone", "range": 120, "level": "heavily", "radius_ft": 20, "magical": false, "concentration": true, "duration_rounds": 10, "target_count": 1},
+    "fireball": {"mode": "area", "shape": "sphere", "size_ft": 20, "range": 150, "settlements": [{"at": "on_create", "subject": "all", "effect": {"save": "dex", "damage": "8d6", "damage_type": "fire", "half_on_success": true}}]},
     "grease": {"mode": "area", "shape": "cube", "size_ft": 10, "range": 60, "duration_rounds": 10, "settlements": [{"at": "enter", "subject": "all", "effect": {"save": "dex", "condition": "prone", "duration": "until_stand"}}, {"at": "holder_turn_end", "subject": "all", "effect": {"save": "dex", "condition": "prone", "duration": "until_stand"}}]},
     "stinking_cloud": {"mode": "area", "shape": "sphere", "size_ft": 20, "range": 120, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "holder_turn_start", "subject": "all", "effect": {"save": "con", "condition": "poisoned", "duration": "target_turn_end"}}]},
     "darkness": {"mode": "obscuring_zone", "range": 60, "level": "heavily", "radius_ft": 15, "magical": true, "concentration": true, "duration_rounds": 10, "target_count": 1},
