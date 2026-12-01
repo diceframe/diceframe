@@ -666,16 +666,18 @@ SAVE_ACTION_AREA_SHAPES = frozenset({
 })
 
 
-def save_action_target_ids(intent: Mapping[str, Any]) -> list[str]:
+def save_action_target_ids(payload: Mapping[str, Any]) -> list[str]:
     """A save-action intent's targets, in the order they were named.
 
     Two spellings, one reading: ``target_ids`` for an area action, and the
     legacy single ``target_id``.  Everything downstream reads this helper, so
-    "which targets does this hit" has exactly one answer.
+    "which targets does this hit" has exactly one answer.  The argument is the
+    submitted payload, not a per-action switch: this helper answers one
+    structural question and stays outside the intent-dispatch allowlist.
     """
 
-    raw = intent.get("target_ids")
-    single = str(intent.get("target_id") or "")
+    raw = payload.get("target_ids")
+    single = str(payload.get("target_id") or "")
     if raw is not None and single:
         # 两个键同时出现时"打谁"有两个答案。校验层已经拒绝，这里也拒绝：
         # 只靠一层守的优先级，换个入口就会被绕过。

@@ -9,6 +9,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/rulesets/import_srd_beasts.py"
 
 
@@ -804,3 +806,83 @@ def test_an_action_that_changes_the_target_last_is_still_imported() -> None:
 
     assert multi["combo"][-1] == {"action_id": "save-0", "count": 1}
     assert IMP.unmapped(record) == []
+
+
+def _area_action_record(desc: str, attacks: list[str]) -> dict:
+    rows = [
+        {"name": name, "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +5, reach 5 ft. 5 (1d6 + 2) Piercing damage."}
+        for name in attacks
+    ]
+    rows.append({
+        "name": "Breath", "action_type": "ACTION",
+        "desc": "Dexterity Saving Throw: DC 13, each creature in a 15-foot Cone. "
+                "Failure: 7 (2d6) Fire damage.",
+    })
+    rows.append({"name": "Multiattack", "action_type": "ACTION", "desc": desc})
+    return _record(actions=rows)
+
+
+@pytest.mark.parametrize(
+    ("desc", "attacks"),
+    [
+        (
+            "The probe makes three Spear attacks. It can replace one attack with "
+            "a use of Breath.",
+            ["Spear"],
+        ),
+        (
+            "The probe makes one Ram attack, one Bite attack, and one Claw attack. "
+            "It can replace the Claw attack with a use of Breath.",
+            ["Ram", "Bite", "Claw"],
+        ),
+    ],
+)
+def test_a_replace_with_an_area_action_is_left_unmapped(
+    desc: str, attacks: list[str],
+) -> None:
+    """区域动作当 part 时只有一个目标：替换分支也必须 fail-closed。"""
+
+    record = _area_action_record(desc, attacks)
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+
+    assert not [row for row in actions if row["kind"] == "multiattack"]
+    assert IMP.unmapped(record) == ["Multiattack (area action)"]
+
+
+def test_replace_any_attacks_with_an_action_is_left_unmapped() -> None:
+    """"replace any attacks" 没有可安全表达的次数，不能被静默当成两次。"""
+
+    record = _multiattack_record(
+        "The probe makes three Spear attacks. It can replace any attacks with a "
+        "use of Shield Bash.",
+        ["Spear"], action="Shield Bash",
+    )
+    actions = IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"]))
+
+    assert not [row for row in actions if row["kind"] == "multiattack"]
+    assert IMP.unmapped(record) == ["Multiattack"]
+
+
+def test_a_pool_substitute_that_replaces_any_attacks_is_left_unmapped() -> None:
+    """池里的 "replace any attacks" 同样无法精确表达，整条不解析。"""
+
+    record = _record(actions=[
+        {"name": name, "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +4, reach 5 ft. 5 (1d6 + 2) Piercing damage."}
+        for name in ("Scratch", "Longbow", "Bite")
+    ] + [{
+        "name": "Multiattack", "action_type": "ACTION",
+        "desc": "The probe makes two attacks, using Scratch or Longbow in any "
+                "combination. It can replace any attacks with a Bite attack.",
+    }])
+    attacks = IMP.map_attacks(record["actions"])
+
+    assert IMP.parse_multiattack(record["actions"][-1], attacks) is None
+
+
+@pytest.mark.parametrize("label", ["1/8", "1/4", "1/2"])
+def test_fractional_challenge_ratings_are_parsed_explicitly(label: str) -> None:
+    """``float("1/8")`` 会抛异常；分数 CR 必须显式解析，而不是靠异常兜底。"""
+
+    assert IMP.proficiency_bonus_for_cr({"challenge_rating": label}) == 2

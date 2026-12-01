@@ -489,7 +489,8 @@ def _parse_pool_combination(action: dict, attacks: list[dict]) -> dict | None:
     # 池里多一个选项，并限制它最多出现一次。换成**动作**（use of …）或施法时
     # 池只表达得了一半，整条不解析。
     substitute = re.search(
-        r"replace (?:one|two|any) attacks? with an? (?P<name>[A-Z][A-Za-z' -]*?) attack",
+        r"replace (?P<count>one|two|any) attacks? with an? "
+        r"(?P<name>[A-Z][A-Za-z' -]*?) attack",
         text,
     )
     if re.search(r"uses |use of|Spellcasting", text):
@@ -511,6 +512,10 @@ def _parse_pool_combination(action: dict, attacks: list[dict]) -> dict | None:
         "attacks": ids, "count": _WORD_COUNT[match.group("count").lower()],
     }
     if substitute is not None:
+        if substitute.group("count") != "one":
+            # "replace two/any attacks" 会同时改变总次数，池契约表达不了；
+            # 宁可整条不导入，也不把 "any" 静默当成一次。
+            return None
         extra = _resolve_attack_id(attacks, substitute.group("name"))
         if extra is None or extra in ids:
             return None
@@ -573,9 +578,6 @@ def _save_action_declaration(actions: list[dict], name: str) -> dict | None:
     return None
 
 
-def _resolve_save_action_id(actions: list[dict], name: str) -> str | None:
-    declaration = _save_action_declaration(actions, name)
-    return str(declaration.get("id") or "") if declaration is not None else None
 
 
 def _action_changes_the_target(declaration: dict) -> bool:
@@ -687,9 +689,12 @@ def _parse_action_part(
     text = str(action.get("desc") or "")
     named = _REPLACE_NAMED_RE.search(text)
     if named is not None:
-        action_id = _resolve_save_action_id(actions, named.group("name"))
-        if action_id is None:
+        declaration = _save_action_declaration(actions, named.group("name"))
+        if declaration is None or declaration.get("area") is not None:
+            # 引用不到的动作不能宣称落地；区域动作当 part 时只有一个目标，
+            # 打不出它的范围，同样整条不解析。
             return None
+        action_id = str(declaration.get("id") or "")
         base = _parse_attack_sequence(action, attacks)
         if base is None:
             return None
@@ -720,9 +725,15 @@ def _parse_action_part(
         }
     replaced = _REPLACE_ACTION_RE.search(text)
     if replaced is not None:
-        action_id = _resolve_save_action_id(actions, replaced.group("name"))
-        if action_id is None:
+        declaration = _save_action_declaration(actions, replaced.group("name"))
+        if declaration is None or declaration.get("area") is not None:
+            # 引用不到的动作不能宣称落地；区域动作当 part 时只有一个目标。
             return None
+        # "replace any attacks" 没有可安全表达的次数：不能把 any 静默当成
+        # 两次（那会凭空多扣一次攻击），宁可走 unmapped fail-closed。
+        if replaced.group("count") == "any":
+            return None
+        action_id = str(declaration.get("id") or "")
         base = _parse_attack_sequence(action, attacks)
         if base is None:
             return None
@@ -1311,15 +1322,31 @@ PROFICIENCY_BONUS_BY_CR: tuple[tuple[float, int], ...] = (
 )
 
 
+#: 挑战等级里的分数写法。``float("1/8")`` 会抛异常，不能靠它兜底：
+#: 那会把"读不懂"与"CR 1/8"，以及所有真正的坏数据，静默压成同一个 +2。
+_CR_FRACTIONS = {"1/8": 0.125, "1/4": 0.25, "1/2": 0.5}
+
+
+def _cr_number(value: object) -> float | None:
+    """Challenge rating as a number, fractions spelled out explicitly."""
+
+    text = str(value or "").strip()
+    if text in _CR_FRACTIONS:
+        return _CR_FRACTIONS[text]
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
 def proficiency_bonus_for_cr(record: dict) -> int:
     """The printed bonus when the feed gives one, otherwise the CR table."""
 
     printed = record.get("proficiency_bonus")
     if isinstance(printed, int) and not isinstance(printed, bool) and 1 <= printed <= 9:
         return printed
-    try:
-        value = float(str(record.get("challenge_rating") or 0))
-    except (TypeError, ValueError):
+    value = _cr_number(record.get("challenge_rating"))
+    if value is None:
         return 2
     for ceiling, bonus in PROFICIENCY_BONUS_BY_CR:
         if value <= ceiling:

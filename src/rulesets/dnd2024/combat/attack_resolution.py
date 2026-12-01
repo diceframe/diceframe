@@ -29,6 +29,39 @@ from .reaction_spells import effective_armor_class
 from .weapon_masteries import nick_active
 
 
+def _apply_damage_events(
+    events: list[dict[str, Any]], target_id: str, hp: int, temp_hp: int,
+) -> tuple[int, int]:
+    """Replay this batch's HP / temp-HP events for one target.
+
+    ``combat`` is a read-only snapshot until ``apply_batch``, so a Multiattack
+    that asks "is the target still standing" between two parts has to apply the
+    events it just produced itself.  Temp HP absorbs first, exactly like
+    ``reducer_health.apply_hp_change``: without that, a target with 10 HP and
+    20 temp HP would look defeated after the first 15-point hit and the rest of
+    the sequence would be dropped incorrectly.
+    """
+
+    for event in events:
+        if event.get("type") != "resource.changed":
+            continue
+        if str(event.get("target_id") or "") != str(target_id):
+            continue
+        resource = str(event.get("resource") or "hp")
+        if resource == "temp_hp":
+            temp_hp = max(temp_hp, int(event.get("amount", 0) or 0))
+            continue
+        if resource != "hp":
+            continue
+        delta = int(event.get("delta", 0) or 0)
+        if delta < 0 and temp_hp > 0 and not event.get("healing"):
+            absorbed = min(temp_hp, -delta)
+            temp_hp -= absorbed
+            delta += absorbed
+        hp = max(0, hp + delta)
+    return hp, temp_hp
+
+
 class CombatAttackResolutionMixin:
     """Attack resolution: the attack roll, its declaration state, and its outcome."""
 
@@ -421,9 +454,13 @@ class CombatAttackResolutionMixin:
     ) -> list[dict[str, Any]]:
         """One intent, N attacks, one action.
 
-        The action is bought once: the first attack opens the budget
-        (``attacks_per_action`` = total) and every following attack spends from
-        it, which is exactly how the Attack action's extra attacks are paid.
+        The action is bought once: the first part that does anything opens the
+        budget (``attacks_per_action`` = total) and every following attack
+        spends from it, which is exactly how the Attack action's extra attacks
+        are paid.  Because a save-action part may come first ("uses Roar, then
+        makes two Claw attacks"), that part buys the action when it is the
+        batch's first work; otherwise a batch that truncates before reaching its
+        first attack would get the action for free.
         Two things can end a Multiattack early, and both say so in the ledger
         rather than silently dropping the rest: the target being defeated, and a
         decision window opening (a Shield that must be answered before the next
@@ -441,11 +478,15 @@ class CombatAttackResolutionMixin:
         # 攻击上限只数攻击：动作型 part（S0-MM8f）不占攻击次数。
         total = sum(count for kind, _payload, count in parts if kind == "attack")
         target = self._actor_view(instance, combat, target_id)
-        remaining_hp = int(target["hp"])
+        # 目标在批次内可能被前面的 part 打倒：快照不会自己动，所以要在这里
+        # 按已产出的事件把 HP / 临时 HP 重放一遍。
+        target_hp = int(target["hp"])
+        target_temp_hp = int(target.get("temp_hp", 0) or 0)
         events: list[dict[str, Any]] = []
         # 每一击都在自己的局部 list 里计数，于是每击的攻击检定都会拿到
         # ``attack:<actor>:0``。整批里同名 id 会让重掷推导与前端对不上，
-        # 所以收集完按 (kind, actor) 重排一次序号。
+        # 所以收集完按 (kind, actor) 重排一次序号。动作型 part 的豁免检定也走
+        # 同一份序号，否则两段动作会各出一个 ``saving_throw:<actor>:0``。
         roll_seq: dict[tuple[str, str], int] = {}
         # Multiattack 在单次批次里连续结算多击：前几击落账的攻击标记（如
         # Hunter 的 Multiattack Defense）必须在同一批次的后续攻击里立即可见，
@@ -455,9 +496,12 @@ class CombatAttackResolutionMixin:
         # 同一个动作在一次连击里可能出现两次（"Antennae twice"），而账本要到
         # apply_batch 才落，所以本地记一份"这一批已经用了几次"。
         used_this_batch: dict[str, int] = {}
+        # 动作只买一次。首个 part 可能是动作型（"uses Roar, then makes two
+        # Claw attacks"），由它买单；之后的第一击不能再从经济里扣第二次。
+        action_paid = False
         for kind, payload, count in parts:
             if kind == "action":
-                if remaining_hp <= 0:
+                if target_hp <= 0:
                     # 目标已经倒下：和攻击一样收尾，而不是对着尸体再掷一次豁免
                     # （那会白烧日限、还会给尸体挂上条件）。
                     events.append({
@@ -467,17 +511,21 @@ class CombatAttackResolutionMixin:
                         "attacks_left": max(total - made, 0),
                     })
                     return events
+                if not action_paid:
+                    # 这一 part 是本批次做的第一件事，动作由它买断：即使它立刻
+                    # 把人打倒或挂起决策窗口，也已经精确花掉 1 次 Action。
+                    events.append(self._attack_cost_event(
+                        combat, actor, attacks_per_action=total,
+                    ))
+                    action_paid = True
                 part_events = self._multiattack_action_part_events(
                     instance, working_combat, payload, actor_id, target_id,
                     int(count), rng, used_this_batch,
                 )
+                self._stamp_check_roll_ids(part_events, roll_seq)
                 events.extend(part_events)
-                remaining_hp -= sum(
-                    -int(event.get("delta", 0) or 0)
-                    for event in part_events
-                    if event.get("type") == "resource.changed"
-                    and event.get("resource") == "hp"
-                    and event.get("target_id") == target_id
+                target_hp, target_temp_hp = _apply_damage_events(
+                    part_events, target_id, target_hp, target_temp_hp,
                 )
                 if any(
                     event.get("type") == "dnd2024.decision.pending"
@@ -490,10 +538,15 @@ class CombatAttackResolutionMixin:
                         "attacks_left": max(total - made, 0),
                     })
                     return events
+                if any(
+                    event.get("type") == "dnd2024.combat.ended"
+                    for event in part_events
+                ):
+                    return events
                 continue
             attack = payload
             for _ in range(count):
-                if remaining_hp <= 0:
+                if target_hp <= 0:
                     events.append({
                         "type": "dnd2024.multiattack.truncated",
                         "actor_id": actor_id, "action_id": str(action.get("id") or ""),
@@ -508,20 +561,24 @@ class CombatAttackResolutionMixin:
                     # 玩家武器的意图面，随 intent 复制会把上次攻击的选择带进
                     # 第二击。
                 }
+                # 动作型 part 已买单时，第一击不再支付，但仍从同一份额度里扣
+                # 下一次；其后的每一击照常记一笔 ``attack.spent``。
+                pays = not (action_paid and made == 0)
                 # 任一击被拒绝即整批拒绝：这里不吞异常，抛出的事件批次不会
                 # 落地，前几击也不落账（任务书 §2 的原子性要求）。
                 part_events = self._attack_events(
                     instance, working_combat, attempt, rng,
-                    attacks_in_action=total if made == 0 else 0,
+                    attacks_in_action=(
+                        total if made == 0 and not action_paid else 0
+                    ),
+                    spend_attack_action=pays,
                 )
+                if made == 0:
+                    action_paid = True
+                self._stamp_check_roll_ids(part_events, roll_seq)
                 for event in part_events:
                     event_type = event.get("type")
-                    if event_type == "check.resolved":
-                        key = (str(event.get("kind") or ""), str(event.get("actor_id") or ""))
-                        seq = roll_seq.get(key, 0)
-                        event["roll_id"] = f"{key[0]}:{key[1]}:{seq}"
-                        roll_seq[key] = seq + 1
-                    elif event_type == "dnd2024.attack_mark.set":
+                    if event_type == "dnd2024.attack_mark.set":
                         if working_combat is combat:
                             working_combat = {
                                 **combat,
@@ -552,12 +609,8 @@ class CombatAttackResolutionMixin:
                             per_actor.pop(str(event.get("target_id") or ""), None)
                 events.extend(part_events)
                 made += 1
-                remaining_hp -= sum(
-                    -int(event.get("delta", 0) or 0)
-                    for event in part_events
-                    if event.get("type") == "resource.changed"
-                    and event.get("resource") == "hp"
-                    and event.get("target_id") == target_id
+                target_hp, target_temp_hp = _apply_damage_events(
+                    part_events, target_id, target_hp, target_temp_hp,
                 )
                 if any(
                     event.get("type") == "dnd2024.decision.pending"
@@ -594,6 +647,9 @@ class CombatAttackResolutionMixin:
         produced: list[dict[str, Any]] = []
         action_id = str(action.get("id") or "")
         actor = self._actor_view(instance, combat, actor_id)
+        target = self._actor_view(instance, combat, target_id)
+        target_hp = int(target["hp"])
+        target_temp_hp = int(target.get("temp_hp", 0) or 0)
         raw_limits = action.get("usage_limits")
         limits: dict[str, Any] = raw_limits if isinstance(raw_limits, dict) else {}
         for _ in range(max(count, 1)):
@@ -607,6 +663,7 @@ class CombatAttackResolutionMixin:
                 })
                 break
             used_this_batch[action_id] = used_this_batch.get(action_id, 0) + 1
+            start = len(produced)
             produced.append({
                 "type": "dnd2024.action.used", "actor_id": actor_id,
                 "action_id": action_id,
@@ -615,6 +672,30 @@ class CombatAttackResolutionMixin:
             self._settle_save_action_for_target(
                 instance, combat, action, action_id, actor_id, target_id, produced, rng,
             )
+            resolved = produced[start:]
+            target_hp, target_temp_hp = _apply_damage_events(
+                resolved, target_id, target_hp, target_temp_hp,
+            )
+            if any(
+                event.get("type") == "dnd2024.decision.pending"
+                for event in resolved
+            ):
+                # 未决窗口不能在它答完之前继续掷豁免：剩余次数到此为止。
+                break
+            if any(
+                event.get("type") == "dnd2024.combat.ended"
+                for event in resolved
+            ):
+                break
+            if target_hp <= 0:
+                # count=2 的第一段已经打倒目标：第二段不再对着尸体掷豁免，
+                # 也不能再烧一次日限。
+                produced.append({
+                    "type": "dnd2024.multiattack.part_skipped",
+                    "actor_id": actor_id, "action_id": action_id,
+                    "reason": "target_defeated",
+                })
+                break
         return produced
 
     def _action_still_available(
@@ -637,6 +718,27 @@ class CombatAttackResolutionMixin:
         if "per_day" in limits:
             return already < int(limits["per_day"])
         return True
+
+    @staticmethod
+    def _stamp_check_roll_ids(
+        events: list[dict[str, Any]], roll_seq: dict[tuple[str, str], int],
+    ) -> None:
+        """Give every d20 roll in one part a batch-unique ``roll_id``.
+
+        A save action numbers its checks inside its own local list, so two
+        action parts (or one part with ``count=2`` when the checks are re-read)
+        would otherwise both produce ``saving_throw:<actor>:0``.  The sequence
+        is keyed by (kind, actor), which is enough to tell an attack roll from
+        a save in the same batch and keeps the ids deterministic.
+        """
+
+        for event in events:
+            if event.get("type") != "check.resolved":
+                continue
+            key = (str(event.get("kind") or ""), str(event.get("actor_id") or ""))
+            seq = roll_seq.get(key, 0)
+            event["roll_id"] = f"{key[0]}:{key[1]}:{seq}"
+            roll_seq[key] = seq + 1
 
     def _great_weapon_fighting_die_floor(
         self, actor: dict[str, Any], weapon: dict[str, Any], intent: dict[str, Any],

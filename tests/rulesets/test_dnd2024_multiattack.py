@@ -637,11 +637,12 @@ def test_a_parry_entry_that_declares_proficiency_still_reads_it() -> None:
 
 def _save_action_blob(action_id: str = "save-0", *, name: str = "Roar",
                       dc: int = 15, per_day: int | None = None,
-                      recharge: int | None = None) -> dict:
+                      recharge: int | None = None,
+                      damage: str = "2d6") -> dict:
     action: dict = {
         "id": action_id, "name": name, "kind": "save_action",
         "ability": "wis", "dc": dc,
-        "on_fail": [{"damage": [{"dice": "2d6", "type": "psychic"}]}],
+        "on_fail": [{"damage": [{"dice": damage, "type": "psychic"}]}],
     }
     if per_day is not None:
         action["usage_limits"] = {"per_day": per_day}
@@ -935,3 +936,80 @@ def test_a_condition_part_after_the_attacks_is_accepted() -> None:
     events = _multiattack(engine, instance, rolls=[15, 2, 15, 2, 1, 1])
 
     assert [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+
+
+def test_an_action_first_part_pays_the_action_before_it_defeats_the_target() -> None:
+    """动作型 part 排在第一位时，动作不能等第一击来买。
+
+    "uses Roar, then makes two Claw attacks"：Roar 一嗓子把人打倒（或挂起窗口）
+    后批次提前收尾，若动作还等着第一击的 ``attack.spent``，这一次动作就白嫖了。
+    """
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"action_id": "save-0", "count": 1},
+              {"attack_id": "claw-0", "count": 1},
+          ]},
+         _save_action_blob(damage="100d6")],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[1, *([6] * 100)])
+
+    # 恰好 1 次动作：由前置的 action part 买断，第一击不再重复支付。
+    assert len(_of_type(events, "dnd2024.attack.spent")) == 1
+    assert ruleset_runtime.state(instance)["combat"]["economy"]["action"] == 0
+    assert len([r for r in _of_type(events, "check.resolved") if r["kind"] == "attack"]) == 0
+    truncated = _of_type(events, "dnd2024.multiattack.truncated")
+    assert [(row["reason"], row["attacks_made"]) for row in truncated] == [
+        ("target_defeated", 0),
+    ]
+
+
+def test_a_twice_action_part_stops_once_the_first_use_defeats_the_target() -> None:
+    """``count=2`` 的第一段已经打倒目标：第二段不掷豁免、也不再烧日限。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"attack_id": "claw-0", "count": 1},
+              {"action_id": "save-0", "count": 2},
+          ]},
+         _save_action_blob(damage="100d6")],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 1, *([6] * 100)])
+
+    saves = [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+    assert len(saves) == 1
+    assert len(_of_type(events, "dnd2024.action.used")) == 1
+    skipped = _of_type(events, "dnd2024.multiattack.part_skipped")
+    assert [row["reason"] for row in skipped] == ["target_defeated"]
+    assert ruleset_runtime.state(instance)["combat"]["economy"]["action"] == 0
+
+
+def test_two_action_part_executions_get_unique_roll_ids() -> None:
+    """``count=2`` 两段都执行时，豁免检定不能各拿一个 ``:0``。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(
+        [_attack("claw-0", "Claw")],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [
+              {"attack_id": "claw-0", "count": 1},
+              {"action_id": "save-0", "count": 2},
+          ]},
+         _save_action_blob()],
+    ))
+
+    events = _multiattack(engine, instance, rolls=[15, 2, 1, 1, 1, 1, 1, 1])
+
+    saves = [r for r in _of_type(events, "check.resolved") if r["kind"] == "saving_throw"]
+    assert len(saves) == 2
+    roll_ids = [row["roll_id"] for row in saves]
+    assert len(roll_ids) == len(set(roll_ids)) == 2
+    assert len(_of_type(events, "dnd2024.action.used")) == 2
