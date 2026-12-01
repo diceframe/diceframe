@@ -48,6 +48,7 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 )
 from . import invocation_effects
 from . import spatial
+from .area_settlement import apply_area_fields, cast_area_events
 from ..spells.casting import free_cast_resource
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
@@ -545,7 +546,7 @@ class CombatSpellResolutionMixin:
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         effect: dict[str, Any], actor_id: str, spell_ref: str, slot_level: int,
         target_ids: list[str], spell: dict[str, Any] | None = None,
-        plan: Any = None,
+        plan: Any = None, area: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The zone a cast leaves behind: a fact on the battlefield, no targets.
 
@@ -585,6 +586,8 @@ class CombatSpellResolutionMixin:
                 effect, spell, slot_level, plan,
             ).rounds or 10,
         }
+        if area is not None:
+            apply_area_fields(payload, area)
         if spatial.is_grid(combat):
             # 二维棋盘上的原点取锚点所在的格；任意点放置要 targeting，留给后续片
             # （任务书 §6）。拿不到格就不写字段：区域在 grid 下会明确报错，
@@ -812,7 +815,13 @@ class CombatSpellResolutionMixin:
         if overchannel:
             cast_event["overchannel"] = True
         events.append(cast_event)
-        if str(effect["mode"]) in {"obscuring_zone", "area"}:
+        if str(effect["mode"]) == "area":
+            return cast_area_events(
+                self, instance, combat, intent, effect, actor_id, spell, rng,
+                spell_ref=spell_ref, slot_level=slot_level, target_ids=target_ids,
+                plan=metamagic_plan,
+            )
+        if str(effect["mode"]) == "obscuring_zone":
             # 区域法术没有目标结算：落一个区域事实就结束。区域从"目标所在的
             # 那一点"展开并在施放瞬间定死，之后不随生物移动。
             events.append(self._obscuring_zone_event(

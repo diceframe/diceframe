@@ -85,11 +85,11 @@
     "shield": {"mode": "reaction_defense", "trigger": "hit_by_attack", "armor_class_bonus": 5, "range": 5, "condition": "shield", "condition_duration": "actor_turn_start"},
     "charm_person": {"mode": "saving_throw", "save": "wis", "range": 30, "condition": "charmed", "condition_duration": "1_hour"},
     "color_spray": {"mode": "saving_throw", "save": "con", "range": 15, "condition": "blinded", "condition_duration": "caster_turn_end"},
-    "sleep": {"mode": "saving_throw", "save": "wis", "range": 60, "condition": "incapacitated", "condition_duration": "concentration", "concentration": true, "save_repeat": "wis"},
+    "sleep": {"mode": "area", "shape": "sphere", "size_ft": 5, "range": 60, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "chosen", "effect": {"save": "wis", "condition": "incapacitated", "duration": "concentration"}}]},
     "bless": {"mode": "buff", "range": 30, "target_count": 3, "condition": "blessed", "condition_duration": "concentration", "concentration": true},
     "shield_of_faith": {"mode": "buff", "range": 60, "target_count": 1, "condition": "shield_of_faith", "condition_duration": "concentration", "concentration": true},
     "hex": {"mode": "debuff", "range": 90, "target_count": 1, "condition": "hexed", "condition_duration": "concentration", "concentration": true},
-    "faerie_fire": {"mode": "saving_throw", "save": "dex", "range": 60, "condition": "faerie_fire", "condition_duration": "concentration", "concentration": true},
+    "faerie_fire": {"mode": "area", "shape": "cube", "size_ft": 20, "range": 60, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "all", "effect": {"save": "dex", "condition": "faerie_fire", "duration": "concentration"}}]},
     "heroism": {"mode": "buff", "range": 5, "target_count": 1, "condition": "heroism", "condition_duration": "concentration", "concentration": true},
     "hunter_s_mark": {
       "mode": "debuff",

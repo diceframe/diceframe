@@ -277,10 +277,10 @@ class CombatValidationSpellsMixin:
             required_count += upcast_targets
         has_duplicates = len(set(target_ids)) != len(target_ids)
         if effect.get("mode") == "area":
-            # 区域法术的受影响者是"区域内的生物"，由几何决定，不由客户端挑选；
-            # 客户端只给落点（`area_origin`）与朝向。要求它报 1..N 个目标，
-            # 正是三条已实现法术只打一个生物的原因。
-            target_ids = []
+            # 区域法术的受影响者由几何决定，所以不再要求 1..N 个目标；但
+            # `target_ids` 仍保留：`subject: chosen`（sleep 的 "of your choice"）
+            # 要的就是"区域内、且被选中"的那几个人。
+            pass
         elif not target_ids or len(target_ids) > required_count or (
             has_duplicates and not effect.get("repeat_targets")
         ):

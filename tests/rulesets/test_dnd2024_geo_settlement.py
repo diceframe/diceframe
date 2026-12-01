@@ -357,3 +357,35 @@ def test_on_a_board_stepping_into_the_cube_settles() -> None:
 
     checks = _of(events, "check.resolved", kind="saving_throw")
     assert [event["actor_id"] for event in checks] == [PLAYER]
+
+
+# --- instantaneous areas that only carry a condition (sleep) --------------
+
+SLEEP = "spell:sleep"
+
+
+def test_an_instantaneous_area_settles_once_and_leaves_no_zone() -> None:
+    """`sleep`：5 尺球，瞬时结算，不建区域。"""
+
+    engine, instance = _combat(focus=SLEEP)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 0, ENEMY: 40}
+
+    events = _cast(engine, instance, rolls=[], spell_ref=SLEEP, slot_level=1,
+                   targets=[ENEMY])
+
+    applied = _of(events, "condition.applied", condition="incapacitated")
+    assert [event["target_id"] for event in applied] == [ENEMY]
+    assert not (ruleset_runtime.state(instance)["combat"].get("zones") or {}), \
+        "瞬时区域不该留下实例"
+
+
+def test_choosing_nobody_affects_nobody() -> None:
+    """`of your choice`：区域里有谁不算数，被选中才算。"""
+
+    engine, instance = _combat(focus=SLEEP)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 0, ENEMY: 40}
+
+    events = _cast(engine, instance, rolls=[], spell_ref=SLEEP, slot_level=1,
+                   targets=[])
+
+    assert not _of(events, "condition.applied", condition="incapacitated")

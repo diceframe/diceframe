@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import spatial
-from .obscurement import zone_contains, zone_members
+from .obscurement import GRID_PROJECTION, THEATER_PROJECTION, zone_contains, zone_members
 
 #: Triggers that have a call site today.  ``enter`` and the caster-turn
 #: triggers are declared in the spec but rejected at load time until they have
@@ -30,7 +30,7 @@ SETTLEMENT_TRIGGERS = frozenset({
     "enter", "holder_turn_start", "holder_turn_end", "on_create",
 })
 RESERVED_TRIGGERS = frozenset({"caster_turn_start"})
-SUBJECTS = frozenset({"all", "others", "designated"})
+SUBJECTS = frozenset({"all", "others", "designated", "chosen"})
 
 
 def zone_settlement_events(
@@ -79,6 +79,7 @@ def zone_settlement_events(
 def _subjects(
     engine: Any, combat: dict[str, Any], zone: dict[str, Any],
     rule: dict[str, Any], holder_id: str, trigger: str,
+    chosen: Any = None,
 ) -> list[str]:
     members = zone_members(combat, zone)
     if trigger == "enter":
@@ -89,6 +90,11 @@ def _subjects(
     if subject == "others":
         caster = str(zone.get("caster_id") or "")
         members = [actor for actor in members if actor != caster]
+    elif subject == "chosen":
+        # "of your choice"：客户端报的就是被选中者，与区域成员求交——报一个
+        # 区域外的人不会因此被法术影响。
+        picked = {str(item) for item in chosen or []}
+        members = [actor for actor in members if actor in picked]
     elif subject == "designated":
         target = str(zone.get("target_id") or "")
         members = [actor for actor in members if actor == target]
@@ -178,7 +184,7 @@ def entered_zone_events(
 
 def settle_area_on_create(
     engine: Any, instance: Any, combat: dict[str, Any], area: dict[str, Any], *,
-    rng: Any, settlements: Any,
+    rng: Any, settlements: Any, chosen: Any = None,
 ) -> list[dict[str, Any]]:
     """An instantaneous area: one settlement, at cast, and no instance.
 
@@ -195,6 +201,93 @@ def settle_area_on_create(
     for rule in rules:
         if str(rule.get("at")) != "on_create":
             continue
-        for actor_id in _subjects(engine, combat, area, rule, "", "on_create"):
+        for actor_id in _subjects(
+            engine, combat, area, rule, "", "on_create", chosen,
+        ):
             events.extend(_settle_one(engine, instance, combat, area, rule, actor_id, rng))
     return events
+
+
+def area_from_intent(
+    engine: Any, combat: dict[str, Any], effect: dict[str, Any],
+    intent: dict[str, Any], actor_id: str, target_ids: list[str],
+) -> dict[str, Any]:
+    """A zone-shaped area built from a cast, so it can be settled or stored.
+
+    On a board the origin is a **grid intersection** taken from `area_origin`;
+    without one it falls back to the anchor's cell, which is the old behaviour
+    and is recorded as a limitation.  In theater the origin is the anchor's
+    one-dimensional position.
+    """
+
+    area: dict[str, Any] = {
+        "shape": str(effect.get("shape") or "sphere"),
+        "size_ft": int(effect.get("size_ft") or 0),
+        "length_ft": int(effect.get("length_ft") or 0),
+        "width_ft": int(effect.get("width_ft") or 0),
+        "origin_mode": str(effect.get("origin_mode") or "center"),
+        "direction_deg": intent.get("direction_deg", effect.get("direction_deg")),
+        # 由 cast_area_events 填：它拿得到 instance 与法术快照。
+        "save_dc": 0,
+        "caster_id": actor_id,
+        "projection": THEATER_PROJECTION,
+    }
+    if spatial.is_grid(combat):
+        raw = intent.get("area_origin")
+        if isinstance(raw, dict) and "x" in raw and "y" in raw:
+            area["origin_point"] = {"x": float(raw["x"]), "y": float(raw["y"])}
+        else:
+            anchor = target_ids[0] if target_ids else actor_id
+            point = spatial.zone_origin_point(combat, anchor)
+            if point is None:
+                raise spatial.SpatialError(
+                    "MISSING_AREA_ORIGIN",
+                    "a grid area needs area_origin or an anchor on the board",
+                )
+            area["origin_point"] = point
+        area["projection"] = GRID_PROJECTION
+    else:
+        anchor = target_ids[0] if target_ids else actor_id
+        area["origin"] = int((combat.get("positions") or {}).get(anchor, 0) or 0)
+    return area
+
+
+def cast_area_events(
+    engine: Any, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+    effect: dict[str, Any], actor_id: str, spell: dict[str, Any] | None, rng: Any,
+    **zone_kwargs: Any,
+) -> list[dict[str, Any]]:
+    """Either settle an instantaneous area once, or leave a zone behind."""
+
+    target_ids = [str(item) for item in intent.get("target_ids") or [] if str(item)]
+    area = area_from_intent(engine, combat, effect, intent, actor_id, target_ids)
+    area["save_dc"] = int(engine._spell_save_dc(
+        engine._actor_view(instance, combat, actor_id), spell or {},
+    ) or 0)
+    settlements = effect.get("settlements") or []
+    if any(str(rule.get("at")) == "on_create"
+           for rule in settlements if isinstance(rule, dict)):
+        # 瞬时区域：结算一次，不落盘。它不是"持续到下一回合"，而是这一瞬间
+        # 发生的事实，所以没有实例可存。
+        return settle_area_on_create(
+            engine, instance, combat, area, rng=rng, settlements=settlements,
+            chosen=target_ids,
+        )
+    return [engine._obscuring_zone_event(
+        instance, combat, intent, effect, actor_id, spell=spell, area=area,
+        **zone_kwargs,
+    )]
+
+
+def apply_area_fields(payload: dict[str, Any], area: dict[str, Any]) -> None:
+    """Copy the geometry a cast computed onto the `zone.created` payload."""
+
+    payload.update({
+        "shape": area["shape"], "size_ft": area["size_ft"],
+        "length_ft": area["length_ft"], "width_ft": area["width_ft"],
+        "origin_mode": area["origin_mode"], "direction_deg": area["direction_deg"],
+        "projection": area["projection"], "save_dc": area["save_dc"],
+    })
+    for key in ("origin_point", "origin"):
+        if key in area:
+            payload[key] = area[key]
