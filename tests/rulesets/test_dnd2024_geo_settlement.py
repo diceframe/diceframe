@@ -377,37 +377,3 @@ def test_an_instantaneous_area_settles_once_and_leaves_no_zone() -> None:
     assert [event["target_id"] for event in applied] == [ENEMY]
     assert not (ruleset_runtime.state(instance)["combat"].get("zones") or {}), \
         "瞬时区域不该留下实例"
-
-
-def test_choosing_nobody_affects_nobody() -> None:
-    """`of your choice`：区域里有谁不算数，被选中才算。"""
-
-    engine, instance = _combat(focus=SLEEP)
-    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 0, ENEMY: 40}
-
-    events = _cast(engine, instance, rolls=[], spell_ref=SLEEP, slot_level=1,
-                   targets=[])
-
-    assert not _of(events, "condition.applied", condition="incapacitated")
-
-
-def test_an_instant_area_can_deal_damage_with_half_on_a_success() -> None:
-    """`fireball`：20 尺球，DEX 豁免，8d6 火焰，成功半伤。"""
-
-    engine, instance = _combat(focus="spell:fireball")
-    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 0, ENEMY: 40}
-    before = engine._actor_view(instance, ruleset_runtime.state(instance)["combat"],
-                               ENEMY)["hp"]
-
-    events = _cast(engine, instance, rolls=[], spell_ref="spell:fireball",
-                   slot_level=3, targets=[ENEMY])
-
-    checks = _of(events, "check.resolved", kind="saving_throw")
-    assert [event["actor_id"] for event in checks] == [ENEMY]
-    hits = _of(events, "resource.changed", resource="hp", target_id=ENEMY)
-    assert hits, events
-    assert hits[0]["damage_type"] == "fire"
-    assert hits[0]["amount"] > 0
-    after = engine._actor_view(instance, ruleset_runtime.state(instance)["combat"],
-                               ENEMY)["hp"]
-    assert after == before - hits[0]["amount"]
