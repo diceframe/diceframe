@@ -1,6 +1,7 @@
 """Stage the existing rules authority ladder while model requests run unlocked."""
 from __future__ import annotations
 
+import asyncio
 import random
 import logging
 from collections.abc import Awaitable, Callable
@@ -16,6 +17,7 @@ from src.llm.combat_choice import HostedCombatChooser
 from src.llm.seat_policy import SeatRuntime
 from src.rulesets.automation import advance_automatic_intents_with_choice
 from src.rulesets.apply_result import classify_apply_result
+from src.rulesets.remote_adapter import RemoteRulesetRuntimeAdapter
 
 logger = logging.getLogger("trpg")
 
@@ -28,6 +30,19 @@ def _rejection(raw: Any, default_code: str, default_message: str) -> dict:
     return {"ok": False, "code": default_code, "error_code": default_code, "error": default_message}
 
 
+async def _next_automatic_intent(runtime: Any, instance: Any) -> dict | None:
+    """Read the next automatic intent from an isolated aggregate.
+
+    A remote runtime's RPC blocks the calling thread, so it must never run on
+    the event loop or while ``instance._lock`` is held.  The isolated staged
+    aggregate is the only instance it is ever given.
+    """
+
+    if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+        return await asyncio.to_thread(runtime.next_automatic_intent, instance)
+    return runtime.next_automatic_intent(instance)
+
+
 async def plan_and_commit(
     instance: Any, runtime: Any, seats: SeatRuntime, *,
     preflight: Callable[[], Awaitable[dict | None]], save: Callable[[Any], Awaitable[None]],
@@ -38,17 +53,20 @@ async def plan_and_commit(
     rng_factory: Callable[[], Any] | None = None,
     is_combat_active: Callable[[Any], bool] | None = None,
 ) -> dict:
+    """Plan the hosted combat ladder unlocked and commit under optimistic fencing."""
     async with instance._lock:
         error = await preflight()
         if error:
             return error
-        if resume_uid is not None:
-            pending = runtime.next_automatic_intent(instance)
-            if not pending or pending.get("actor_id") != f"player:{resume_uid}":
-                return {"ok": True, "resumed": False, "reason": "not_this_seat"}
         combat_was_active = bool(is_combat_active(instance)) if is_combat_active is not None else False
         transaction = StagedGameTransaction(instance)
     staged = transaction.staged
+    if resume_uid is not None:
+        # The ownership check is read-only and never needs the live lock: run it
+        # against the isolated staged aggregate (off-thread for remote runtimes).
+        pending = await _next_automatic_intent(runtime, staged)
+        if not pending or pending.get("actor_id") != f"player:{resume_uid}":
+            return {"ok": True, "resumed": False, "reason": "not_this_seat"}
     rng = rng_factory() if rng_factory is not None else random.SystemRandom()
     chooser = HostedCombatChooser(runtime, seats)
     initial, batch, applied = {}, None, {}
@@ -116,20 +134,23 @@ async def plan_and_commit(
         logger.warning("Hosted combat plan rejected before publication", exc_info=True)
         return {"ok": False, "code": "AUTOMATIC_TURN_FAILED", "error_code": "AUTOMATIC_TURN_FAILED", "error": "Combat plan rejected; refresh and retry"}
     # Do not hold any live authority, processing or state lock across model I/O.
-    async with instance.authoritative_write(administrative=initial_intent is not None) as entered:
+    # Gameplay writes are never administrative: ENDED/frozen saves must fail
+    # the run_writable() gate rather than being mutated by hosted combat.
+    async with instance.authoritative_write() as entered:
         if not entered:
             return {"ok": False, "code": "AUTOMATIC_PLAN_STALE", "error_code": "AUTOMATIC_PLAN_STALE", "error": "Game is being rewritten; retry later"}
         async with instance._lock:
             if (
                 instance.run_id != transaction.before.run_id
-                or not transaction.matches(instance)
                 or chooser.admission_check()
             ):
                 return {"ok": False, "code": "AUTOMATIC_PLAN_STALE", "error_code": "AUTOMATIC_PLAN_STALE", "error": "Game or AI configuration changed; refresh and retry"}
             error = await preflight()
             if error:
                 return error
-            transaction.publish(instance)
+            if not transaction.matches(instance):
+                return {"ok": False, "code": "AUTOMATIC_PLAN_STALE", "error_code": "AUTOMATIC_PLAN_STALE", "error": "Game or AI configuration changed; refresh and retry"}
+            transaction.publish(instance, verified=True)
             try:
                 await save(instance)
             except BaseException:

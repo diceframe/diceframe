@@ -1069,3 +1069,154 @@ async def test_automatic_resume_skips_commit_when_no_automatic_batches_produced(
     assert hosted["reason"] == "no_automatic_batches"
     assert _domain_snapshot(instance) == before
     save.assert_not_awaited()
+
+
+# --- 6. ENDED/frozen runs reject gameplay writes (High #1) ------------------
+
+
+@pytest.mark.asyncio
+async def test_ended_run_rejects_intent_and_resume_without_any_write():
+    runtime = _CrossOwnerInProcessRuntime(apply_mode="applied")
+    instance = _make_remote_instance(runtime_id=runtime.runtime_id)
+    ruleset_runtime.replace_state(instance, {
+        "version": 0, "combat": {"status": "active"}, "auto_pending": True,
+    })
+    instance.state = GameState.ENDED
+    before = _domain_snapshot(instance)
+    save = AsyncMock()
+    memory = AsyncMock()
+    broadcast = AsyncMock()
+    deps = _make_deps(
+        instance, runtime,
+        save_instance=save,
+        apply_memory_delta=memory,
+        resolve_broadcast=lambda: broadcast,
+    )
+    game_key = "|".join(instance.game_key)
+
+    submitted = await ruleset_gameplay.submit_intent(
+        deps, game_key, "alice", False,
+        {"type": "test.act", "intent_id": "ended-submit"},
+    )
+    assert submitted["ok"] is False
+    assert _domain_snapshot(instance) == before
+    assert not seat_activity.has_acted(instance, "alice")
+    save.assert_not_awaited()
+    memory.assert_not_awaited()
+    broadcast.assert_not_awaited()
+
+    resumed = await ruleset_gameplay.resume_authoritative_combat(
+        deps, game_key, "alice",
+    )
+    assert resumed["ok"] is False
+    assert resumed["resumed"] is False
+    assert _domain_snapshot(instance) == before
+    assert not seat_activity.has_acted(instance, "alice")
+    save.assert_not_awaited()
+    memory.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_frozen_finale_rejects_resume_automatic_ladder():
+    """A prepared finale job freezes gameplay writes even before GameState.ENDED."""
+
+    runtime = _CrossOwnerInProcessRuntime(apply_mode="applied")
+    instance = _make_remote_instance(runtime_id=runtime.runtime_id)
+    ruleset_runtime.replace_state(instance, {
+        "version": 0, "combat": {"status": "active"}, "auto_pending": True,
+    })
+    instance.modules["run_finale"] = {
+        "schema_version": 1,
+        "job": {
+            "id": "finale_job_1", "run_id": instance.run_id,
+            "status": "preparing", "revision": 0,
+        },
+        "archive": None,
+        "deliveries": {},
+    }
+    before = _domain_snapshot(instance)
+    save = AsyncMock()
+    deps = _make_deps(instance, runtime, save_instance=save)
+
+    resumed = await ruleset_gameplay.resume_authoritative_combat(
+        deps, "|".join(instance.game_key), "alice",
+    )
+    assert resumed["ok"] is False
+    assert resumed["resumed"] is False
+    assert _domain_snapshot(instance) == before
+    save.assert_not_awaited()
+
+
+# --- 7. Hosted remote runtime isolation (High #2) ---------------------------
+
+
+class _RemoteHostedRuntime(RemoteRulesetRuntimeAdapter):
+    """Remote adapter that also satisfies ``HostedIntentChoiceRuntime``."""
+
+    def hosted_intent_choices(self, instance: Any, seat_uid: str) -> list[dict[str, Any]]:
+        del instance, seat_uid
+        return []
+
+    def hosted_intent_context(self, instance: Any, seat_uid: str) -> dict[str, Any]:
+        del instance, seat_uid
+        return {}
+
+
+@pytest.mark.asyncio
+async def test_hosted_remote_resume_never_holds_lock_or_passes_live_instance():
+    instance = _make_remote_instance()
+    ruleset_runtime.replace_state(instance, {
+        "version": 0, "combat": {"status": "active"}, "auto_pending": True,
+    })
+    started, release, finished = Event(), Event(), Event()
+    seen_ops: list[str] = []
+    runtime = _RemoteHostedRuntime(
+        "external:tx", 1,
+        RulesetCapabilities(
+            authoritative_intents=True,
+            versioned_state=True,
+            automatic_intents=True,
+        ),
+        _blocking_remote_transport(
+            "next_automatic_intent", started, release, finished, seen_ops,
+        ),
+    )
+    original_dto = runtime._instance_dto
+    passed_instances: list[Any] = []
+
+    def spy_instance_dto(target: Any) -> dict[str, Any]:
+        passed_instances.append(target)
+        return original_dto(target)
+
+    runtime._instance_dto = spy_instance_dto  # type: ignore[method-assign]
+    save = AsyncMock()
+
+    async def _preflight() -> dict[str, Any] | None:
+        return None
+
+    task = asyncio.create_task(hosted_combat.plan_and_commit(
+        instance, runtime, SimpleNamespace(),  # type: ignore[arg-type]
+        preflight=_preflight,
+        save=save,
+        project_batch=lambda *_args: None,
+        resume_uid="alice",
+        rng_factory=lambda: random.Random(42),
+    ))
+    try:
+        await _wait_event(started)
+        # The remote RPC must run off the event loop and outside every live lock.
+        assert not instance._lock.locked()
+        assert not instance._authority_lock.locked()
+        assert not instance._process_lock.locked()
+    finally:
+        release.set()
+        await _wait_event(finished)
+
+    planned = await asyncio.wait_for(task, 5.0)
+    assert planned["ok"] is True
+    assert planned["resumed"] is True
+    assert planned["committed"] is True
+    assert "next_automatic_intent" in seen_ops
+    # The worker was only ever handed the isolated staged aggregate.
+    assert passed_instances and all(obj is not instance for obj in passed_instances)
+    save.assert_awaited_once()

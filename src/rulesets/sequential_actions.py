@@ -313,13 +313,13 @@ def execute_sequential_plan(
             code = str(applied.get("code") or applied.get("error_code") or "SEQUENTIAL_STEP_REJECTED")
             return _error(
                 code,
-                str(applied.get("error") or "规则运行时拒绝了顺序动作步骤结算"),
+                str(applied.get("error") or "the ruleset runtime rejected the sequential action step settlement"),
                 step_id=step_id,
             )
         if outcome != "applied":
             return _error(
                 "SEQUENTIAL_STEP_REJECTED",
-                str(applied.get("error") or "顺序动作步骤未推进状态"),
+                str(applied.get("error") or "the sequential action step did not advance state"),
                 step_id=step_id,
             )
         success = resolved.get("success")

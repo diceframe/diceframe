@@ -110,6 +110,26 @@ class AutomaticResumeOutcome:
     post_snapshot: Any = None
 
 
+@dataclass(frozen=True)
+class _PlannedIntent:
+    """Internal stage-2 result; never an interface payload on its own.
+
+    Planning used to expose a plain dict with a bare ``"error"`` key.  That
+    shape is indistinguishable from an HTTP error body, so the interface
+    ratchets counted every internal branch as an undeclared interface error.
+    A dataclass keeps the plan contract explicit without manufacturing those
+    response payloads.
+    """
+
+    kind: str
+    intent: dict[str, Any]
+    error: dict[str, Any] | None = None
+    result: dict[str, Any] | None = None
+    applied: bool = False
+    replayed: bool = False
+    memory_batches: tuple[dict[str, Any], ...] = ()
+
+
 async def execute_intent_transaction(
     instance: Any,
     runtime: Any,
@@ -146,19 +166,21 @@ async def execute_intent_transaction(
         staged = transaction.staged
 
         # Stage 2: unlocked isolated planning (never touches live instance).
-        def _plan_on_staged() -> dict[str, Any]:
+        def _plan_on_staged() -> _PlannedIntent:
             prepared = runtime.prepare_intent_submission(
                 deepcopy(raw_intent), effective_requester, requester_is_gm, staged,
             )
             if not isinstance(prepared, dict):
-                return {
-                    "kind": "error",
-                    "intent": raw_intent,
-                    "error": _error("INVALID_INTENT_SHAPE", "runtime returned invalid prepared intent"),
-                }
+                return _PlannedIntent(
+                    "error", raw_intent,
+                    error=_error(
+                        "INVALID_INTENT_SHAPE",
+                        "runtime returned invalid prepared intent",
+                    ),
+                )
             board_error = bind_grid_start(runtime, staged, prepared)
             if board_error:
-                return {"kind": "error", "intent": prepared, "error": board_error}
+                return _PlannedIntent("error", prepared, error=board_error)
 
             is_sequential = str(prepared.get("type") or "") == "sequential_action"
             marks_seat = (
@@ -170,57 +192,53 @@ async def execute_intent_transaction(
 
             if is_sequential:
                 if not isinstance(runtime, SequentialActionRuntime):
-                    return {
-                        "kind": "error",
-                        "intent": prepared,
-                        "error": _error(
+                    return _PlannedIntent(
+                        "error", prepared,
+                        error=_error(
                             "SEQUENTIAL_ACTION_UNAVAILABLE",
-                            "当前规则运行时没有提供顺序动作 authority",
+                            "the current ruleset runtime does not provide sequential action authority",
                         ),
-                    }
+                    )
                 sequential = execute_sequential_plan(
                     staged, runtime, prepared, effective_requester, requester_is_gm, rng,
                 )
                 if not isinstance(sequential, dict) or not sequential.get("ok"):
-                    return {
-                        "kind": "error",
-                        "intent": prepared,
-                        "error": _normalize_rejection(
+                    return _PlannedIntent(
+                        "error", prepared,
+                        error=_normalize_rejection(
                             sequential,
                             default_code="SEQUENTIAL_PLAN_REJECTED",
-                            default_message="规则运行时拒绝了顺序动作计划",
+                            default_message="the ruleset runtime rejected the sequential action plan",
                         ),
-                    }
+                    )
                 is_replayed = bool(sequential.get("replayed", False))
                 batches = [
                     item for item in (sequential.get("resolved_event_batches") or [])
                     if isinstance(item, dict)
                 ]
                 if is_replayed:
-                    return {
-                        "kind": "replayed",
-                        "intent": prepared,
-                        "result": {
+                    return _PlannedIntent(
+                        "replayed", prepared,
+                        result={
                             **sequential,
                             "applied": False,
                             "replayed": True,
                             "automatic_event_batches": [],
                             "automatic_results": [],
                         },
-                    }
+                    )
                 is_applied = bool(sequential.get("applied", bool(batches)))
                 if not is_applied:
-                    return {
-                        "kind": "noop",
-                        "intent": prepared,
-                        "result": {
+                    return _PlannedIntent(
+                        "noop", prepared,
+                        result={
                             **sequential,
                             "applied": False,
                             "replayed": False,
                             "automatic_event_batches": [],
                             "automatic_results": [],
                         },
-                    }
+                    )
                 applied_marker = {"ok": True, "applied": True}
                 for seq_batch in batches:
                     project_public_batch(runtime, staged, seq_batch, applied_marker)
@@ -231,60 +249,54 @@ async def execute_intent_transaction(
                     )
                 automatic_batches, automatic_results = automatic_segment(runtime, staged, rng)
                 session_stats.touch(staged)
-                return {
-                    "kind": "commit",
-                    "applied": True,
-                    "replayed": False,
-                    "intent": prepared,
-                    "result": {
+                return _PlannedIntent(
+                    "commit", prepared,
+                    result={
                         **sequential,
                         "automatic_event_batches": automatic_batches,
                         "automatic_results": automatic_results,
                     },
-                    "memory_batches": [*batches, *automatic_batches],
-                }
+                    applied=True,
+                    memory_batches=tuple([*batches, *automatic_batches]),
+                )
 
             resolved = runtime.resolve_intent(staged, prepared, rng)
             if not isinstance(resolved, dict) or not resolved.get("ok"):
-                return {
-                    "kind": "error",
-                    "intent": prepared,
-                    "error": _normalize_rejection(
+                return _PlannedIntent(
+                    "error", prepared,
+                    error=_normalize_rejection(
                         resolved,
                         default_code="INTENT_REJECTED",
                         default_message="intent was rejected",
                     ),
-                }
+                )
             batch = resolved.get("event_batch")
             if not isinstance(batch, dict):
-                return {
-                    "kind": "error",
-                    "intent": prepared,
-                    "error": _error(
+                return _PlannedIntent(
+                    "error", prepared,
+                    error=_error(
                         "INVALID_EVENT_BATCH",
                         t("webui.services.ruleset_gameplay.runtime_no_event_batch"),
                     ),
-                }
+                )
             before_apply = snapshot_domain_projection(staged)
             applied = runtime.apply_event_batch(staged, batch)
             outcome = classify_apply_result(
                 applied, state_changed=snapshot_domain_projection(staged) != before_apply,
             )
             if outcome == "rejected":
-                return {
-                    "kind": "error",
-                    "intent": prepared,
-                    "error": _normalize_rejection(
+                return _PlannedIntent(
+                    "error", prepared,
+                    error=_normalize_rejection(
                         applied,
                         default_code="INTENT_REJECTED",
                         default_message="event batch was rejected",
                     ),
-                }
+                )
             if outcome == "noop":
-                return {
-                    "kind": "noop",
-                    "intent": prepared,
-                    "result": {
+                return _PlannedIntent(
+                    "noop", prepared,
+                    result={
                         **applied,
                         "applied": False,
                         "replayed": False,
@@ -293,13 +305,12 @@ async def execute_intent_transaction(
                         "automatic_results": [],
                         "resolved_event_batches": [],
                     },
-                }
+                )
 
             if outcome == "replayed":
-                return {
-                    "kind": "replayed",
-                    "intent": prepared,
-                    "result": {
+                return _PlannedIntent(
+                    "replayed", prepared,
+                    result={
                         **applied,
                         "applied": False,
                         "replayed": True,
@@ -308,7 +319,7 @@ async def execute_intent_transaction(
                         "automatic_results": [],
                         "resolved_event_batches": [batch],
                     },
-                }
+                )
 
             project_public_batch(runtime, staged, batch, applied)
             if marks_seat:
@@ -324,12 +335,9 @@ async def execute_intent_transaction(
                 item for item in (resolved.get("resolved_event_batches") or [batch])
                 if isinstance(item, dict)
             ]
-            return {
-                "kind": "commit",
-                "applied": True,
-                "replayed": False,
-                "intent": prepared,
-                "result": {
+            return _PlannedIntent(
+                "commit", prepared,
+                result={
                     **applied,
                     "replayed": bool(
                         resolved.get("replayed", False) or applied.get("replayed", False)
@@ -339,8 +347,9 @@ async def execute_intent_transaction(
                     "automatic_results": automatic_results,
                     "resolved_event_batches": [batch, *automatic_batches],
                 },
-                "memory_batches": [*resolved_batches, *automatic_batches],
-            }
+                applied=True,
+                memory_batches=tuple([*resolved_batches, *automatic_batches]),
+            )
 
         try:
             if isinstance(runtime, RemoteRulesetRuntimeAdapter):
@@ -353,59 +362,61 @@ async def execute_intent_transaction(
                 intent=raw_intent, error=_error("INTENT_REJECTED", str(exc)),
             )
 
-        if plan["kind"] == "error":
+        if plan.kind == "error":
             return IntentTransactionOutcome(
                 ok=False, committed=False, applied=False, replayed=False,
-                intent=plan["intent"], error=plan["error"],
+                intent=plan.intent, error=plan.error,
             )
-        if plan["kind"] in {"noop", "replayed"}:
+        if plan.kind in {"noop", "replayed"}:
             return IntentTransactionOutcome(
                 ok=True,
                 committed=False,
                 applied=False,
-                replayed=(plan["kind"] == "replayed"),
-                intent=plan["intent"],
-                result=plan["result"],
+                replayed=(plan.kind == "replayed"),
+                intent=plan.intent,
+                result=plan.result,
                 combat_was_active=combat_was_active,
                 post_snapshot=transaction.before,
             )
 
         # Stage 3: atomic authority/state-fenced publish + durable save with BaseException rollback.
-        async with instance.authoritative_write(administrative=True) as entered:
+        # Gameplay writes are never administrative: the run lifecycle gate must
+        # reject ENDED/frozen saves instead of bypassing run_writable().
+        async with instance.authoritative_write() as entered:
             if not entered:
                 return IntentTransactionOutcome(
                     ok=False, committed=False, applied=False, replayed=False,
-                    intent=plan["intent"],
+                    intent=plan.intent,
                     error=_error("REWRITE_IN_PROGRESS", "historical rewrite is in progress"),
                 )
             async with instance._lock:
                 if instance.run_id != transaction.before.run_id:
                     return IntentTransactionOutcome(
                         ok=False, committed=False, applied=False, replayed=False,
-                        intent=plan["intent"],
+                        intent=plan.intent,
                         error=_error("STALE_RUN", t("webui.services.ruleset_gameplay.game_replaced_refresh")),
                     )
                 preflight_error = await preflight()
                 if preflight_error:
                     return IntentTransactionOutcome(
                         ok=False, committed=False, applied=False, replayed=False,
-                        intent=plan["intent"], error=preflight_error,
+                        intent=plan.intent, error=preflight_error,
                     )
                 if not transaction.matches(instance):
                     return IntentTransactionOutcome(
                         ok=False, committed=False, applied=False, replayed=False,
-                        intent=plan["intent"],
+                        intent=plan.intent,
                         error=_error("GAME_CHANGED", t("webui.services.ruleset_gameplay.game_replaced_refresh")),
                     )
                 try:
-                    transaction.publish(instance)
+                    transaction.publish(instance, verified=True)
                     await save_instance(instance)
                 except BaseException as exc:
                     transaction.rollback(instance)
                     if isinstance(exc, (ValueError, KeyError, TypeError)):
                         return IntentTransactionOutcome(
                             ok=False, committed=False, applied=False, replayed=False,
-                            intent=plan["intent"],
+                            intent=plan.intent,
                             error=_error("INTENT_REJECTED", str(exc)),
                         )
                     raise
@@ -418,11 +429,11 @@ async def execute_intent_transaction(
         return IntentTransactionOutcome(
             ok=True,
             committed=True,
-            applied=bool(plan["applied"]),
-            replayed=bool(plan["replayed"]),
-            intent=plan["intent"],
-            result=plan["result"],
-            memory_batches=tuple(plan["memory_batches"]),
+            applied=bool(plan.applied),
+            replayed=bool(plan.replayed),
+            intent=plan.intent,
+            result=plan.result,
+            memory_batches=plan.memory_batches,
             combat_was_active=combat_was_active,
             post_snapshot=post_snapshot,
         )
@@ -440,8 +451,45 @@ async def execute_automatic_resume_transaction(
     save_instance: Callable[[Any], Awaitable[None]],
     rng_factory: Callable[[], Any],
 ) -> AutomaticResumeOutcome:
-    """Plan and atomically commit a non-hosted automatic combat turn ladder."""
+    """Plan and atomically commit a non-hosted automatic combat turn ladder.
 
+    Planning is serialized per instance through the same plan lock as the
+    hosted path, so two resume/automatic ladders cannot interleave their staged
+    snapshots.
+    """
+
+    async def _run() -> AutomaticResumeOutcome:
+        return await _execute_automatic_resume_transaction(
+            instance,
+            runtime,
+            game_key=game_key,
+            seat_uid=seat_uid,
+            expected_actor_id=expected_actor_id,
+            preflight=preflight,
+            automatic_segment=automatic_segment,
+            save_instance=save_instance,
+            rng_factory=rng_factory,
+        )
+
+    plan_lock = _plan_lock_for(instance)
+    if plan_lock is None:
+        return await _run()
+    async with plan_lock:
+        return await _run()
+
+
+async def _execute_automatic_resume_transaction(
+    instance: Any,
+    runtime: Any,
+    *,
+    game_key: str,
+    seat_uid: str,
+    expected_actor_id: str,
+    preflight: Callable[[], Awaitable[dict[str, Any] | None]],
+    automatic_segment: Callable[[Any, Any, Any], tuple[list[dict[str, Any]], list[dict[str, Any]]]],
+    save_instance: Callable[[Any], Awaitable[None]],
+    rng_factory: Callable[[], Any],
+) -> AutomaticResumeOutcome:
     async with instance._lock:
         preflight_error = await preflight()
         if preflight_error:
@@ -480,7 +528,7 @@ async def execute_automatic_resume_transaction(
             plan = _plan_resume()
     except (ValueError, KeyError, TypeError) as exc:
         logger.warning(
-            "控制权变更后的权威回合推进失败，已回滚: game=%s uid=%s",
+            "Authoritative turn advance after a control change failed and was rolled back: game=%s uid=%s",
             game_key, seat_uid, exc_info=True,
         )
         return AutomaticResumeOutcome(
@@ -495,7 +543,9 @@ async def execute_automatic_resume_transaction(
     if plan["kind"] == "skip":
         return AutomaticResumeOutcome(ok=True, resumed=False, reason=plan["reason"])
 
-    async with instance.authoritative_write(administrative=True) as entered:
+    # Gameplay writes are never administrative: ENDED/frozen saves must fail
+    # the run_writable() gate instead of being mutated by an automatic ladder.
+    async with instance.authoritative_write() as entered:
         if not entered:
             return AutomaticResumeOutcome(
                 ok=False, resumed=False,
@@ -531,13 +581,13 @@ async def execute_automatic_resume_transaction(
                     },
                 )
             try:
-                transaction.publish(instance)
+                transaction.publish(instance, verified=True)
                 await save_instance(instance)
             except BaseException as exc:
                 transaction.rollback(instance)
                 if isinstance(exc, (ValueError, KeyError, TypeError)):
                     logger.warning(
-                        "控制权变更后的权威回合推进失败，已回滚: game=%s uid=%s",
+                        "Authoritative turn advance after a control change failed and was rolled back: game=%s uid=%s",
                         game_key, seat_uid, exc_info=True,
                     )
                     return AutomaticResumeOutcome(

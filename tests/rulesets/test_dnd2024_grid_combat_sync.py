@@ -411,30 +411,6 @@ def test_leaving_combat_does_not_overwrite_a_changed_scene(sheet) -> None:
     assert _token(instance, "token_goblin")["position"]["x"] == 800.0
 
 
-def test_locked_writeback_hook_never_reacquires_the_instance_lock(sheet) -> None:
-    """The submit path already holds the lock; the hook must run inside it."""
-
-    engine, instance = _scene_and_combat(sheet)
-    _move_ok(engine, instance, {"x": 4, "y": 1})
-    _end_combat(engine, instance)
-    dependencies = SimpleNamespace(save_instance=_noop_save)
-    result: dict = {}
-
-    async def _run() -> None:
-        async with instance._lock:
-            await asyncio.wait_for(
-                ruleset_gameplay._sync_scene_after_combat_end_locked(
-                    dependencies, instance,
-                    {"type": "combat.end", "submitted_by": "gm"}, result, False,
-                ),
-                timeout=5,
-            )
-
-    asyncio.run(_run())
-    assert result["scene_sync"]["ok"] is True, result
-    assert _token(instance, "token_hero")["position"]["x"] == 400.0
-
-
 def test_write_back_is_a_noop_outside_grid_combat(sheet) -> None:
     engine, instance, _ = _start(sheet, board=False)
     _end_combat(engine, instance)
@@ -480,18 +456,26 @@ def _gameplay_dependencies(instance, broadcast=None):
     )
 
 
-def _sync_locked(instance, intent, requester_is_gm, *, combat_was_active=True):
-    dependencies = SimpleNamespace(save_instance=_noop_save)
+def _sync_after_combat_end(instance, intent, requester_is_gm, *, combat_was_active=True):
+    """Run the public post-combat write-back and return its broadcast, if any."""
+
+    recorder = _BroadcastRecorder()
+    dependencies = SimpleNamespace(
+        save_instance=_noop_save,
+        get_instance=lambda _key: instance,
+        resolve_broadcast=lambda: recorder,
+    )
     result: dict = {}
 
-    async def _run() -> dict | None:
-        async with instance._lock:
-            return await ruleset_gameplay._sync_scene_after_combat_end_locked(
-                dependencies, instance, intent, result, requester_is_gm,
-                combat_was_active=combat_was_active,
-            )
+    async def _run() -> list[dict]:
+        await ruleset_gameplay._sync_scene_after_combat_end(
+            dependencies, instance, intent, result, requester_is_gm,
+            combat_was_active=combat_was_active,
+        )
+        return recorder.calls
 
-    return result, asyncio.run(_run())
+    calls = asyncio.run(_run())
+    return result, (calls[0] if calls else None)
 
 
 class _BroadcastRecorder:
@@ -551,7 +535,7 @@ def test_automatic_victory_writes_back_without_a_gm_author(sheet) -> None:
     _move_ok(engine, instance, {"x": 4, "y": 1})
     _victory(engine, instance)
 
-    result, event = _sync_locked(instance, {"type": "end_turn"}, False)
+    result, event = _sync_after_combat_end(instance, {"type": "end_turn"}, False)
 
     assert result["scene_sync"]["ok"] is True, result
     assert event is not None
@@ -567,7 +551,7 @@ def test_party_defeated_auto_end_writes_back(sheet) -> None:
     assert applied["applied"] is True
     assert _combat(instance)["status"] == "ended"
 
-    result, _ = _sync_locked(instance, {"type": "end_turn"}, True)
+    result, _ = _sync_after_combat_end(instance, {"type": "end_turn"}, True)
 
     assert result["scene_sync"]["ok"] is True, result
     assert _token(instance, "token_hero")["position"]["x"] == 400.0
@@ -585,7 +569,7 @@ def test_victory_does_not_overwrite_a_scene_changed_during_combat(sheet) -> None
         "collection": "tokens", "placeable_id": "token_goblin", "placeable": moved,
     }, expected_revision=current)
 
-    result, event = _sync_locked(instance, {"type": "end_turn"}, True)
+    result, event = _sync_after_combat_end(instance, {"type": "end_turn"}, True)
 
     assert result["scene_sync"]["ok"] is False
     assert result["scene_sync"]["code"] == "tactical_scene_stale_revision"
@@ -602,7 +586,7 @@ def test_theater_victory_never_writes_back(sheet) -> None:
     assert applied["applied"] is True
     assert _combat(instance)["status"] == "ended"
 
-    result, event = _sync_locked(instance, {"type": "end_turn"}, True)
+    result, event = _sync_after_combat_end(instance, {"type": "end_turn"}, True)
 
     assert "scene_sync" not in result
     assert event is None
@@ -614,7 +598,7 @@ def test_legacy_grid_combat_without_a_scene_revision_fails_closed(sheet) -> None
     _victory(engine, instance)
     _combat(instance)["board"].pop("scene_revision")
 
-    result, event = _sync_locked(instance, {"type": "end_turn"}, True)
+    result, event = _sync_after_combat_end(instance, {"type": "end_turn"}, True)
 
     assert result["scene_sync"]["ok"] is False
     assert result["scene_sync"]["code"] == "tactical_scene_revision_unknown"

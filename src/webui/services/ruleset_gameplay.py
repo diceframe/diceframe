@@ -911,42 +911,6 @@ async def _sync_scene_after_combat_end(
         result["scene_sync"] = sync
 
 
-async def _sync_scene_after_combat_end_locked(
-    dependencies: RulesetGameplayDependencies,
-    instance: Any,
-    intent: dict[str, Any],
-    result: dict[str, Any],
-    requester_is_gm: bool,
-    *,
-    combat_was_active: bool = False,
-) -> dict[str, Any] | None:
-    """Normal path: the caller holds ``instance._lock``; never re-acquire it.
-
-    Returns the broadcast snapshot to emit once the caller releases the lock.
-    """
-
-    if not _scene_sync_needed(instance, intent, combat_was_active):
-        return None
-    try:
-        plan = _scene_write_plan(
-            instance,
-            _scene_sync_author(instance, intent, requester_is_gm, combat_was_active),
-        )
-        if plan is None:
-            return None
-        sync = (
-            plan["error"] if "error" in plan
-            else await _apply_scene_write_plan(
-                instance, plan, dependencies.save_instance,
-            )
-        )
-    except Exception:
-        logger.exception("Scene write-back after combat end failed")
-        sync = {"ok": False, "code": "scene_writeback_failed"}
-    result["scene_sync"] = sync
-    return _scene_write_event(instance, sync)
-
-
 async def submit_intent(
     dependencies: RulesetGameplayDependencies,
     game_key: str,
@@ -1145,20 +1109,29 @@ async def resume_authoritative_combat(
         }
 
     async def resume_preflight() -> dict[str, Any] | None:
-        if dependencies.get_instance(instance.game_key) is not instance:
+        current = dependencies.get_instance(instance.game_key)
+        if current is None or current is not instance:
             return _error("GAME_CHANGED", t("webui.services.ruleset_gameplay.game_replaced_refresh"))
-        code = check_not_judging(instance, GateRequest(actor_uid=seat_uid, source=SOURCE_INTENT))
+        code = check_not_judging(current, GateRequest(actor_uid=seat_uid, source=SOURCE_INTENT))
         if code:
             return _error(code, t("webui.services.ruleset_gameplay.round_processing_retry_later"))
-        if ruleset_runtime.bound_runtime_id(instance) != runtime.runtime_id:
+        if ruleset_runtime.bound_runtime_id(current) != runtime.runtime_id:
             return _error(
                 "RULESET_BINDING_MISMATCH",
                 t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),
             )
-        progression.require_writable(instance)
-        session_stats.require_writable(instance)
-        ruleset_runtime.require_writable(instance)
-        return await _ensure_compatible_adventure_binding(dependencies, runtime, instance)
+        progression.require_writable(current)
+        session_stats.require_writable(current)
+        ruleset_runtime.require_writable(current)
+        # The automatic ladder is a gameplay write.  It must respect the same
+        # ENDED/frozen-run gate as authoritative_write(administrative=False),
+        # rather than relying on the commit gate alone (or bypassing it).
+        if not current.run_writable():
+            return _error(
+                "run_not_writable",
+                t("webui.services.ruleset_gameplay.run_not_writable"),
+            )
+        return await _ensure_compatible_adventure_binding(dependencies, runtime, current)
 
     if dependencies.seat_runtime is not None and isinstance(runtime, HostedIntentChoiceRuntime):
         planned = await hosted_combat.plan_and_commit(

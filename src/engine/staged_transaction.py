@@ -17,7 +17,13 @@ def snapshot_domain_projection(instance: Any) -> dict:
     excluding ``room_access`` because ``replace_persisted_state`` preserves the
     live ``room_access`` slot independently of staged commits.
     """
-    result = deepcopy(instance.to_dict())
+    result = instance.to_dict()
+    # ``to_dict`` is a shallow projection: its nested values still reference the
+    # live aggregate.  Copy every field except the two rebuilt below so the full
+    # log and raw module slots are never deep-copied twice.
+    for name, value in list(result.items()):
+        if name not in {"log", "modules"}:
+            result[name] = deepcopy(value)
     result["log"] = deepcopy(instance.log)
     modules = deepcopy(instance.modules)
     modules.pop(room_access.MODULE_NAME, None)
@@ -80,8 +86,14 @@ class StagedGameTransaction:
     def has_changes(self) -> bool:
         return _projection(self.staged) != self._expected
 
-    def publish(self, instance: Any) -> None:
-        if not self.matches(instance):
+    def publish(self, instance: Any, *, verified: bool = False) -> None:
+        """Publish the staged aggregate after the caller fenced the live state.
+
+        ``verified=True`` lets a commit path that already ran ``matches`` inside
+        the authority/state gate skip the second full projection diff; callers
+        that have not fenced the instance must leave it false.
+        """
+        if not verified and not self.matches(instance):
             raise ValueError("game changed during transaction planning")
         instance.replace_persisted_state_from(self.staged)
 
