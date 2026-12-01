@@ -7,7 +7,6 @@ uncertain instead of being blindly repeated after a restart.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import inspect
 import json
 import logging
@@ -19,13 +18,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from src.application_actions import (
-    ActionRegistry, ApplicationAction as AgentTool, visible_domain,
-)
+from src.application_actions import ActionRegistry, visible_domain
 from src.application_action_execution import ActionExecutionContext, ActionExecutionStopped
 from src.assistant_agent_limits import DEFAULT_RUN_STEPS, DEFAULT_TASK_MAX_TOKENS
 from src.tool_arguments import validate_arguments
-from src.runtime_diagnostics import redact_runtime_log_text
+from src.webui.services.assistant_agent_contracts import AgentTool, _digest, safe_data
 from src.webui.services.assistant_authorization import current_authorization, make_authorization, permits
 from src.webui.services.assistant_action_plans import prepare_action, signed_plan, stored_assessment
 from src.webui.services.assistant_creator_reads import (
@@ -35,10 +32,6 @@ from src.webui.services.assistant_creator_reads import (
 
 usage_logger = logging.getLogger('trpg.llm_usage')
 logger = logging.getLogger("trpg")
-
-
-def _digest(value: Any) -> str:
-    return "sha256:" + hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
 def _bounded_conversation(messages: list, *, recent: int = 2, recent_chars: int = 6000,
@@ -281,25 +274,6 @@ def _bounded_observation(result: Any, *, limit: int = 12000) -> str:
                 return text
     keys = list(shrunk) if isinstance(shrunk, dict) else []
     return json.dumps({"truncated": True, "keys": keys}, ensure_ascii=False)[:limit]
-
-
-def safe_data(value: Any) -> Any:
-    """Exclude credential fields from observations, task cards and receipts."""
-    public_budget_fields = {'max_tokens', 'total_tokens', 'input_tokens', 'output_tokens',
-                            'used_tokens', 'token_budget', 'known_input_tokens',
-                            'known_output_tokens', 'known_reasoning_tokens',
-                            'narrative_max_tokens', 'character_gen_max_tokens', 'summary_max_tokens',
-                            'brief_max_tokens', 'analysis_max_tokens', 'text_gen_max_tokens',
-                            'assistant_agent_max_tokens', 'assistant_agent_task_max_tokens'}
-    if isinstance(value, dict):
-        return {str(k): safe_data(v) for k, v in value.items()
-                if (str(k) in public_budget_fields and type(v) in {int, float})
-                or not re.search(r"password|api.?key|token|credential|authorization|secret_key", str(k), re.I)}
-    if isinstance(value, list):
-        return [safe_data(v) for v in value]
-    if isinstance(value, str):
-        return redact_runtime_log_text(value)
-    return value
 
 
 @dataclass(frozen=True)

@@ -19,7 +19,7 @@ from src.ai_providers import PROVIDER_REF_KEYS, UNSUPPORTED_AI_CONFIG_KEYS
 from src.assistant_agent_limits import MIN_TASK_MAX_TOKENS, MAX_TASK_MAX_TOKENS
 from src.application_actions import ApplicationAction
 from src.webui.config_update import CONFIG_KEYS, prepare_config_update
-from src.webui.services.assistant_agent import AgentTool
+from src.webui.services.assistant_agent_contracts import AgentTool
 
 
 _SECRET_RE = re.compile(r"password|api.?key|token|credential|authorization|secret", re.I)
