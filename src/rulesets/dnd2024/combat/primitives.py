@@ -431,6 +431,10 @@ CONDITION_CODES = frozenset({
 })
 # S0-MM3b：Multiattack 是一次动作里的若干次攻击。上限 6 不是规则数字，而是
 # 契约的健全性边界：SRD 里最多 5 击，超过它的数据只可能是解析错了。
+#: 一个动作声称自己花哪个池（S0-MM9A）。SRD 把一批 stat block 动作印在附赠动作位，
+#: 成本是数据事实：引擎按声明扣钱，不按动作名字猜。反应有独立机制，不在这个闭集里。
+ACTION_COSTS = frozenset({"action", "bonus_action"})
+
 MULTIATTACK_MAX_ATTACKS = 6
 MULTIATTACK_KINDS = frozenset({"multiattack"})
 # 生物内别名解析：只在"这只生物自己的攻击表"里按 id → 别名 → 名称找。

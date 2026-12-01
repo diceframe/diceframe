@@ -463,6 +463,15 @@ class CombatAvailabilityMixin:
                         continue
                     if kind == "save_action" and not self._action_usage(actor, action_id)["available"]:
                         continue
+                    # S0-MM9A：成本是声明的一部分，附赠动作耗尽后这条动作就不
+                    # 该出现在可选列表里——和 usage 的门禁同一个道理：不能选中
+                    # 之后才被拒。
+                    action_cost = str(declaration.get("cost") or "action")
+                    if (
+                        action_cost == "bonus_action"
+                        and int(economy.get("bonus_action", 0) or 0) < 1
+                    ):
+                        continue
                     entry: dict[str, Any] = {
                         "type": kind,
                         "label": str(declaration.get("name") or action_id),
@@ -470,6 +479,7 @@ class CombatAvailabilityMixin:
                         "expected_version": version,
                         "action_id": action_id,
                         "targets": targets,
+                        **({"cost": action_cost} if action_cost != "action" else {}),
                     }
                     if kind == "save_action" and declaration.get("area") is not None:
                         # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，

@@ -121,15 +121,16 @@ def _record(**overrides) -> dict:
     return record
 
 
-def test_a_bonus_action_is_a_gap_because_nothing_consumes_it() -> None:
-    """`map_actions` 只处理 ACTION；Bonus/Reaction 动作整条丢掉，必须记账。"""
+def test_a_bonus_action_of_an_unmapped_shape_is_a_gap_with_a_reason() -> None:
+    """能解析成存档动作的附赠动作已经落地（S0-MM9A）；其余形状要写明是哪一类，
+    账本才看得出下一片该做哪件事。"""
 
     record = _record(actions=[{
-        "name": "Trample", "action_type": "BONUS_ACTION",
-        "desc": "Dexterity Saving Throw: DC 16. Failure: 17 (2d10 + 6) Bludgeoning damage.",
+        "name": "Nimble Escape", "action_type": "BONUS_ACTION",
+        "desc": "The goblin takes the Disengage or Hide action.",
     }])
 
-    assert IMP.unmapped(record) == ["Trample (Bonus Action)"]
+    assert IMP.unmapped(record) == ["Nimble Escape (Bonus Action: conversion)"]
 
 
 def test_a_recharge_attack_keeps_its_damage_but_loses_its_limit() -> None:
@@ -886,3 +887,52 @@ def test_fractional_challenge_ratings_are_parsed_explicitly(label: str) -> None:
     """``float("1/8")`` 会抛异常；分数 CR 必须显式解析，而不是靠异常兜底。"""
 
     assert IMP.proficiency_bonus_for_cr({"challenge_rating": label}) == 2
+
+# ---------------------------------------------------------------------------
+# S0-MM9A：附赠动作的成本是声明，不是猜测
+# ---------------------------------------------------------------------------
+
+def test_a_plain_bonus_action_save_carries_its_cost() -> None:
+    """同一份豁免形状、花另一个池：成本写进声明，不另立 kind。"""
+
+    record = _record(actions=[{
+        "name": "Petrifying Gaze", "action_type": "BONUS_ACTION",
+        "desc": "Constitution Saving Throw: DC 12, one creature within 30 feet. "
+                "Failure: 7 (2d6) Poison damage.",
+    }])
+
+    action = IMP.map_actions(record["actions"], [])[0]
+
+    assert action["kind"] == "save_action"
+    assert action["cost"] == "bonus_action"
+
+
+def test_a_bonus_action_that_also_moves_is_left_a_gap() -> None:
+    """Trampling Charge 一半是位移、目标集合是"路上进过谁"：只取后半段等于吞掉一半原文。"""
+
+    record = _record(actions=[
+        {"name": "Pike", "action_type": "ACTION",
+         "desc": "Melee Attack Roll: +6, reach 10 ft. 9 (1d10 + 4) Piercing damage."},
+        {"name": "Trampling Charge", "action_type": "BONUS_ACTION",
+         "desc": "The centaur moves up to its Speed without provoking Opportunity "
+                 "Attacks. Each creature whose space the centaur enters is targeted "
+                 "once by the following effect. Strength Saving Throw: DC 14. "
+                 "Failure: 7 (1d6 + 4) Bludgeoning damage."},
+    ])
+
+    assert IMP.map_actions(record["actions"], IMP.map_attacks(record["actions"])) == []
+    assert IMP.unmapped(record) == ["Trampling Charge (Bonus Action: movement)"]
+
+
+def test_the_bonus_action_verdict_is_shared_by_mapping_and_the_ledger() -> None:
+    """两处各判一遍必然分叉：第一版就是这样让半人马带着半条原文进了库。"""
+
+    moving = {"name": "Charge", "action_type": "BONUS_ACTION",
+              "desc": "The troll moves up to half its Speed straight toward an enemy. "
+                      "Strength Saving Throw: DC 13. Failure: 5 (1d6 + 2) damage."}
+    plain = {"name": "Gaze", "action_type": "BONUS_ACTION",
+             "desc": "Wisdom Saving Throw: DC 12, one creature within 30 feet. "
+                     "Failure: 7 (2d6) Psychic damage."}
+
+    assert IMP.bonus_action_maps_to_save(moving) is False
+    assert IMP.bonus_action_maps_to_save(plain) is True

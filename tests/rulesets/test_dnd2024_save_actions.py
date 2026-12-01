@@ -495,3 +495,77 @@ def test_the_area_is_projected_as_an_action_the_client_can_offer() -> None:
 
     assert breath["area"] == {"shape": "cone", "size_ft": 15}
     assert breath["max_targets"] == 20
+
+
+# ---------------------------------------------------------------------------
+# S0-MM9A：动作可以声明自己花附赠动作
+# ---------------------------------------------------------------------------
+
+def _bonus_action(**overrides) -> dict:
+    action = _action(**overrides)
+    action["cost"] = "bonus_action"
+    return action
+
+
+def test_a_bonus_action_save_spends_the_bonus_action_pool() -> None:
+    """成本是声明的事实：它扣附赠动作，不动动作池。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_bonus_action()))
+
+    batch = _breathe(engine, instance, rolls=[20, 3])
+
+    spent = _of_type(batch["events"], "dnd2024.action.spent")
+    assert [event["resource"] for event in spent] == ["bonus_action"]
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    assert economy["bonus_action"] == 0
+    assert economy["action"] == 1, "动作池不该被动过"
+
+
+def test_a_bonus_action_save_leaves_the_action_for_a_second_action() -> None:
+    """附赠动作花掉之后，这只怪同一回合仍然可以做一次普通动作。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_bonus_action()))
+
+    _breathe(engine, instance, rolls=[20, 3], intent_id="breath-1")
+
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    assert economy["action"] == 1
+    assert economy["bonus_action"] == 0
+
+
+def test_a_spent_bonus_action_refuses_the_save_action() -> None:
+    """附赠动作已经花掉时，这条动作不可用——文案说的是 bonus action。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_bonus_action()))
+    state = ruleset_runtime.state(instance)["combat"]
+    state["economy"]["bonus_action"] = 0
+
+    resolved = _breathe(engine, instance, rolls=[20, 3], expect_ok=False)
+
+    assert resolved["ok"] is False
+    assert "bonus action" in resolved["error"]
+
+
+def test_the_projection_drops_a_bonus_action_once_it_is_spent() -> None:
+    """投影里不该出现一条选中之后必然被拒的动作。"""
+
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_bonus_action()))
+    options = engine.available_intents(instance, "gm")
+    breath = [
+        row for row in options
+        if row.get("type") == "save_action" and row.get("action_id") == "save-0"
+    ]
+    assert breath and breath[0]["cost"] == "bonus_action"
+
+    state = ruleset_runtime.state(instance)["combat"]
+    state["economy"]["bonus_action"] = 0
+    options = engine.available_intents(instance, "gm")
+
+    assert not [
+        row for row in options
+        if row.get("type") == "save_action" and row.get("action_id") == "save-0"
+    ]

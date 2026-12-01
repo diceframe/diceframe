@@ -227,7 +227,9 @@ class CombatSavingThrowsMixin:
         events: list[dict[str, Any]] = [
             {
                 "type": "dnd2024.action.spent", "actor_id": actor_id,
-                "resource": self._spend_action_resource(combat), "amount": 1,
+                "resource": self._spend_action_resource(
+                    combat, str(action.get("cost") or "action"),
+                ), "amount": 1,
             },
             {
                 "type": "dnd2024.action.used", "actor_id": actor_id,
@@ -285,15 +287,21 @@ class CombatSavingThrowsMixin:
                 ))
 
     @staticmethod
-    def _spend_action_resource(combat: dict[str, Any]) -> str:
+    def _spend_action_resource(combat: dict[str, Any], cost: str = "action") -> str:
         """Which economy pool pays for a non-magical action.
 
         Action Surge grants a separate ``surge_action`` pool precisely so the
         Magic action can never spend it: spell costs only read ``action`` /
         ``bonus_action``.  A non-magical action therefore spends the surge pool
         first, keeping the ordinary action free for a later Magic action.
+
+        S0-MM9A：动作可以声明自己花附赠动作（``cost: "bonus_action"``）。
+        那是一个独立的池，没有 surge 的说法——Action Surge 给的是"多一个
+        动作"，不是"多一个附赠动作"。
         """
 
+        if cost == "bonus_action":
+            return "bonus_action"
         economy = combat.get("economy", {}) or {}
         if int(economy.get("surge_action", 0) or 0) > 0:
             return "surge_action"
