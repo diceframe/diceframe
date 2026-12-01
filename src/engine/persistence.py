@@ -60,6 +60,53 @@ def _chatlog_path(sp: Path) -> Path:
     return sp.with_name("chatlog.jsonl")
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` through a temp file + atomic replace."""
+
+    tmp = path.with_name(f"{path.name}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Write ``data`` to ``path`` through a temp file + atomic replace."""
+
+    tmp = path.with_name(f"{path.name}.tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def _chatlog_entry_count(path: Path) -> int | None:
+    """Count non-empty lines, or ``None`` when the file cannot be read."""
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return sum(1 for line in text.splitlines() if line.strip())
+
+
+def _unlink_pending(pending: Path) -> None:
+    """Remove a promoted pending file without silently leaving it behind.
+
+    A leftover pending file would be re-promoted on the next save/load and
+    could overwrite history that has already advanced. Retry briefly on the
+    Windows sharing violation (``PermissionError``); any other failure, or a
+    persistent lock, must propagate so the caller fails closed.
+    """
+
+    for attempt in range(3):
+        try:
+            pending.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if attempt == 2:
+                raise
+            time.sleep(0.02)
+
+
 def resolve_chatlog_path(
     sp: Path,
     run_id: str | None = None,
@@ -78,41 +125,47 @@ def resolve_chatlog_path(
         backup_chatlog = sp.with_name("chatlog.backup.jsonl")
         if backup_chatlog.exists():
             return backup_chatlog
-        # When recovering from backup, never fall back to chatlog.jsonl if state.json
-        # names a different run!
+        # We only got here because state.json is unusable. Never fall back to
+        # chatlog.jsonl unless the damaged state still names this same run:
+        # otherwise the file may belong to a newer run.
         state_file = sp.with_name("state.json")
-        if state_file.exists():
-            try:
-                state_data = json.loads(state_file.read_text(encoding="utf-8"))
-                state_run_id = str(state_data.get("run_id") or "")
-                if run_id and state_run_id and state_run_id != run_id:
-                    return backup_chatlog
-            except (OSError, ValueError, json.JSONDecodeError):
-                pass
+        try:
+            state_data = json.loads(state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError, json.JSONDecodeError):
+            # Fail closed: no trustworthy run association.
+            return backup_chatlog
+        state_run_id = str(state_data.get("run_id") or "")
+        if run_id and state_run_id and state_run_id != run_id:
+            return backup_chatlog
+        return _chatlog_path(sp)
     return _chatlog_path(sp)
 
 
 def _promote_pending_chatlog(sp: Path, run_id: str) -> None:
-    """Roll forward an interrupted run switch for the run named by state.json."""
+    """Roll forward an interrupted run switch for the run named by state.json.
+
+    The pending file is a snapshot of the new run's complete history. It must
+    never roll a chatlog backwards: if this run's per-run chatlog already holds
+    more entries (a previous unlink failed and later saves appended), the
+    leftover pending generation is stale and is dropped instead of promoted.
+    """
     if not run_id:
         return
     pending = _pending_chatlog_path(sp, run_id)
     if pending is None or not pending.exists():
         return
-    content = pending.read_bytes()
     per_run = _run_chatlog_path(sp, run_id)
+    pending_count = _chatlog_entry_count(pending)
+    if per_run is not None and pending_count is not None:
+        per_run_count = _chatlog_entry_count(per_run)
+        if per_run_count is not None and per_run_count > pending_count:
+            _unlink_pending(pending)
+            return
+    content = pending.read_bytes()
     if per_run is not None:
-        tmp_run = per_run.with_name(f"{per_run.name}.tmp")
-        tmp_run.write_bytes(content)
-        tmp_run.replace(per_run)
-    canonical = _chatlog_path(sp)
-    tmp_canonical = canonical.with_name("chatlog.tmp.jsonl")
-    tmp_canonical.write_bytes(content)
-    tmp_canonical.replace(canonical)
-    try:
-        pending.unlink()
-    except OSError:
-        pass
+        _atomic_write_bytes(per_run, content)
+    _atomic_write_bytes(_chatlog_path(sp), content)
+    _unlink_pending(pending)
 
 
 def _discard_stale_pending_chatlogs(sp: Path, *, keep: Path | None = None) -> None:
@@ -121,7 +174,7 @@ def _discard_stale_pending_chatlogs(sp: Path, *, keep: Path | None = None) -> No
             try:
                 stale.unlink()
             except OSError:
-                logger.warning("无法清理过期的待提交聊天日志: %s", stale)
+                logger.warning("Failed to clean up stale pending chatlog: %s", stale)
 
 
 def _referenced_run_ids(sp: Path) -> set[str]:
@@ -202,7 +255,7 @@ async def save(registry: GameRegistry, instance: GameInstance) -> None:
                 try:
                     old_chatlog_bytes = old_source.read_bytes()
                 except OSError:
-                    logger.warning("未能读取旧 run 聊天日志: %s", old_source)
+                    logger.warning("Failed to read old run chatlog: %s", old_source)
                     old_chatlog_bytes = None
             else:
                 old_chatlog_bytes = b""
@@ -210,11 +263,9 @@ async def save(registry: GameRegistry, instance: GameInstance) -> None:
             old_per_run = _run_chatlog_path(sp, persisted_run_id)
             if old_per_run is not None and not old_per_run.exists() and old_chatlog_bytes is not None:
                 try:
-                    tmp_old = old_per_run.with_name(f"{old_per_run.name}.tmp")
-                    tmp_old.write_bytes(old_chatlog_bytes)
-                    tmp_old.replace(old_per_run)
+                    _atomic_write_bytes(old_per_run, old_chatlog_bytes)
                 except OSError:
-                    logger.warning("未能为旧 run 保存独立聊天日志: %s", old_per_run)
+                    logger.warning("Failed to persist per-run chatlog for the old run: %s", old_per_run)
 
         # Run switch commit protocol: state.json is the single commit point.
         # 1. write the new run's full history to a run-tagged pending file
@@ -225,11 +276,12 @@ async def save(registry: GameRegistry, instance: GameInstance) -> None:
         #    run's chatlog.jsonl is never read as the new run's history.
         pending = _pending_chatlog_path(sp, instance.run_id)
         if pending is not None:
-            _discard_stale_pending_chatlogs(sp, keep=pending)
             entries = list(instance.log)
             persisted_count = len(entries)
             lines = "\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries)
-            pending.write_text(lines + ("\n" if lines else ""), encoding="utf-8")
+            # Atomic write: a torn pending file must never become the source of
+            # truth if state.json is committed next.
+            _atomic_write_text(pending, lines + ("\n" if lines else ""))
     else:
         _append_chatlog(registry, instance)
 
@@ -248,7 +300,7 @@ async def save(registry: GameRegistry, instance: GameInstance) -> None:
                 backup_chat_tmp.write_bytes(old_chatlog_bytes)
                 backup_chat_tmp.replace(sp.with_name("chatlog.backup.jsonl"))
             except OSError:
-                logger.warning("未能备份旧聊天日志: %s", sp.with_name("chatlog.backup.jsonl"))
+                logger.warning("Failed to back up old chatlog: %s", sp.with_name("chatlog.backup.jsonl"))
 
     tmp.replace(sp)
 
@@ -257,6 +309,10 @@ async def save(registry: GameRegistry, instance: GameInstance) -> None:
         instance.last_saved_log_count = persisted_count
         _promote_pending_chatlog(sp, instance.run_id)
 
+    # Cleanup only after state.json is committed. Discarding another run's
+    # pending file earlier would destroy the only copy of its history if the
+    # commit below never lands.
+    _discard_stale_pending_chatlogs(sp, keep=pending)
     _cleanup_unreferenced_chatlogs(sp)
 
 
@@ -276,9 +332,12 @@ def _append_chatlog(registry: GameRegistry, instance: GameInstance) -> None:
 
     if per_run is not None and not per_run.exists() and chatlog.exists():
         try:
-            per_run.write_bytes(chatlog.read_bytes())
+            # Atomic: an interrupted copy must not leave a truncated per-run
+            # file that resolve_chatlog_path would then prefer over a complete
+            # chatlog.jsonl.
+            _atomic_write_bytes(per_run, chatlog.read_bytes())
         except OSError:
-            logger.warning("未能为 run_id 建立独立历史聊天日志: %s", per_run)
+            logger.warning("Failed to create per-run chatlog: %s", per_run)
 
     if instance.last_saved_log_count > len(instance.log):
         # log 缩短（rollback 弹出了末尾条目）：截断 chatlog 到当前长度，丢弃死条目
@@ -302,7 +361,18 @@ def _append_chatlog(registry: GameRegistry, instance: GameInstance) -> None:
             with open(per_run, "a", encoding="utf-8") as fh:
                 fh.write(lines)
         except OSError:
-            logger.warning("未能追加写入独立历史聊天日志: %s", per_run)
+            # Never let a lagging per-run copy shadow the complete
+            # chatlog.jsonl: rebuild it atomically, or remove it entirely if
+            # that is impossible.
+            logger.warning("Failed to append to per-run chatlog; rebuilding it: %s", per_run)
+            try:
+                _atomic_write_bytes(per_run, chatlog.read_bytes())
+            except OSError:
+                logger.warning("Failed to rebuild per-run chatlog; removing stale copy: %s", per_run)
+                try:
+                    per_run.unlink()
+                except OSError:
+                    logger.warning("Failed to remove stale per-run chatlog: %s", per_run)
     instance.mark_log_persisted()
 
 
@@ -355,7 +425,7 @@ async def load(registry: GameRegistry, game_key: tuple) -> GameInstance | None:
     try:
         _promote_pending_chatlog(sp, str(data.get("run_id") or ""))
     except OSError:
-        logger.exception("提交待定聊天日志失败: %s", sp)
+        logger.exception("Failed to promote pending chatlog: %s", sp)
     instance = GameInstance.from_dict(normalize_save_payload(data))
     if recovered_from_backup:
         record_health_event(
@@ -465,12 +535,16 @@ def _restore_chatlog(
                     logger.warning("chatlog.jsonl 含无效行，已跳过: %s", chatlog)
         except OSError:
             logger.exception("读取 chatlog.jsonl 失败: %s", chatlog)
-    if not core_log:
-        history = []
-    elif not history and core_log:
-        # 老存档自动迁移：把核心态里的 log 写入 chatlog.jsonl
-        _append_chatlog(registry, instance)
-        history = list(core_log)
+    if not history and core_log:
+        if recovered_from_backup:
+            # A backup state may sit next to a newer run's chatlog.jsonl.
+            # Keep its core window in memory but never migrate it into a file
+            # that may belong to another run; the next save writes its own.
+            history = list(core_log)
+        else:
+            # 老存档自动迁移：把核心态里的 log 写入 chatlog.jsonl
+            _append_chatlog(registry, instance)
+            history = list(core_log)
     elif core_log and history:
         # 以 core_log[0] 为锚点对齐：chatlog 中锚点之前的更早历史保留，之后用 core_log
         # 替换。这丢弃了 chatlog 末尾因 rollback 残留的死条目、因 swipe 残留的旧版本。
@@ -729,7 +803,7 @@ async def import_save_zip(
         imported_run_id = str(state_json.get("run_id") or "")
         per_run = _run_chatlog_path(sp, imported_run_id)
         if per_run is not None:
-            per_run.write_bytes(chatlog_data)
+            _atomic_write_bytes(per_run, chatlog_data)
     # 立即加载并注册进内存，否则 list_games（只遍历内存）看不到导入的对局
     await load(registry, new_key)
     logger.info("已导入存档为新对局: %s", sp.parent.name)

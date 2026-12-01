@@ -369,3 +369,154 @@ async def test_unpromoted_run_switch_preserves_unpromoted_history_in_backup(tmp_
     assert [e["content"] for e in restored.log] == [f"run_B-{i + 1}" for i in range(150)]
     assert "old-1" not in [e["content"] for e in restored.log]
 
+
+# --- Verifier follow-up: unlink, cleanup ordering, legacy restore, backup ---
+
+
+@pytest.mark.asyncio
+async def test_pending_unlink_failure_fails_closed(tmp_path, monkeypatch):
+    """A locked pending file must fail save(), never be silently left behind."""
+    reg, inst = await seeded(tmp_path, old_n=5)
+    reg.register(inst)
+    switch_run(inst, 3)
+
+    real_unlink = Path.unlink
+
+    def unlink(self, *a, **k):
+        if self.name.endswith(".pending.jsonl"):
+            raise PermissionError("file is locked")
+        return real_unlink(self, *a, **k)
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "unlink", unlink)
+        with pytest.raises(PermissionError):
+            await reg.save(inst)
+
+    # History is committed but the caller is told the save failed; the stale
+    # pending file is still there for the next (successful) attempt to consume.
+    assert list(game_dir(tmp_path).glob("*.pending.jsonl"))
+    assert chat_lines(tmp_path) == ["new-1", "new-2", "new-3"]
+
+
+@pytest.mark.asyncio
+async def test_stale_pending_never_rolls_back_advanced_history(tmp_path):
+    """A leftover pending generation must not truncate history that advanced."""
+    reg, inst = await seeded(tmp_path, old_n=5)
+    switch_run(inst, 3)
+    await reg.save(inst)  # clean run_new: canonical and per-run hold 3 entries
+
+    sp = game_dir(tmp_path) / "state.json"
+    run_id = inst.run_id
+    pending = persistence._pending_chatlog_path(sp, run_id)
+    per_run = persistence._run_chatlog_path(sp, run_id)
+    assert pending is not None and per_run is not None
+
+    # Reproduce what a silently swallowed unlink left behind: the initial
+    # 3-entry pending snapshot beside a run that later grew to 50 entries.
+    initial = "\n".join(
+        json.dumps(entry, ensure_ascii=False) for entry in entries("new", 3)
+    ) + "\n"
+    advanced = "\n".join(
+        json.dumps(entry, ensure_ascii=False) for entry in entries("new", 50)
+    ) + "\n"
+    pending.write_text(initial, encoding="utf-8")
+    (game_dir(tmp_path) / "chatlog.jsonl").write_text(advanced, encoding="utf-8")
+    per_run.write_text(advanced, encoding="utf-8")
+    inst.log = entries("new", 50)
+    inst.last_saved_log_count = 50
+
+    await reg.save(inst)
+
+    assert chat_lines(tmp_path) == [f"new-{i + 1}" for i in range(50)]
+    assert not pending.exists()
+
+
+@pytest.mark.asyncio
+async def test_run_switch_crash_before_state_commit_keeps_previous_pending(tmp_path, monkeypatch):
+    """Switching run_B -> run_C and failing before state.json replaces must not
+    delete run_B's only pending history copy."""
+    reg, inst = await seeded(tmp_path, old_n=5)
+
+    inst.run_id = "run_B"
+    inst.log = entries("run_B", 150)
+    with monkeypatch.context() as m:
+        crash_on(m, replace_to="chatlog.jsonl")
+        with pytest.raises(Crash):
+            await reg.save(inst)
+
+    sp = game_dir(tmp_path) / "state.json"
+    pending_b = persistence._pending_chatlog_path(sp, "run_B")
+    assert pending_b is not None and pending_b.exists()
+    assert json.loads(sp.read_text("utf-8"))["run_id"] == "run_B"
+
+    # Switch to run_C; the atomic state.json replace fails (disk full).
+    inst.run_id = "run_C"
+    inst.log = entries("run_C", 2)
+    with monkeypatch.context() as m:
+        crash_on(m, replace_to="state.json", error=OSError)
+        with pytest.raises(OSError):
+            await reg.save(inst)
+
+    assert pending_b.exists()  # cleanup must wait for the commit
+    assert json.loads(sp.read_text("utf-8"))["run_id"] == "run_B"
+    restored = await reload(tmp_path)
+    assert restored.run_id == "run_B"
+    assert [e["content"] for e in restored.log] == [f"run_B-{i + 1}" for i in range(150)]
+
+
+@pytest.mark.asyncio
+async def test_legacy_empty_core_log_restores_full_chatlog(tmp_path):
+    """A legacy/imported save may keep ``log == []`` in state.json while the
+    complete history lives in chatlog.jsonl; that history must not be erased."""
+    d = game_dir(tmp_path)
+    d.mkdir(parents=True)
+    state = {
+        "game_key": list(KEY),
+        "world_id": "w1", "world_name": "W", "state": "paused",
+        "players": {}, "npcs": {}, "round_number": 3,
+        "log": [], "summary": {}, "key_facts": [],
+    }
+    (d / "state.json").write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    (d / "chatlog.jsonl").write_text(
+        "\n".join(
+            json.dumps({"round": i + 1, "content": f"legacy-{i + 1}"}, ensure_ascii=False)
+            for i in range(3)
+        ) + "\n",
+        encoding="utf-8",
+    )
+
+    restored = await reload(tmp_path)
+
+    assert [e["content"] for e in restored.log] == ["legacy-1", "legacy-2", "legacy-3"]
+
+
+@pytest.mark.asyncio
+async def test_backup_recovery_with_corrupt_state_never_reads_newer_run_chatlog(tmp_path):
+    """recovered_from_backup + unparsable state.json must fail closed instead of
+    reading chatlog.jsonl, which may belong to a newer run."""
+    d = game_dir(tmp_path)
+    d.mkdir(parents=True)
+    backup_state = {
+        "game_key": list(KEY),
+        "run_id": "run_old",
+        "world_id": "w1", "world_name": "W", "state": "paused",
+        "players": {}, "npcs": {}, "round_number": 3,
+        "log": entries("old", 3), "summary": {}, "key_facts": [],
+    }
+    (d / "state.backup.json").write_text(
+        json.dumps(backup_state, ensure_ascii=False), encoding="utf-8"
+    )
+    (d / "state.json").write_text("{corrupt", encoding="utf-8")
+    (d / "chatlog.jsonl").write_text(
+        "\n".join(json.dumps(e, ensure_ascii=False) for e in entries("new", 5)) + "\n",
+        encoding="utf-8",
+    )
+    # No chatlog.backup.jsonl and no per-run file for run_old.
+
+    restored = await reload(tmp_path)
+
+    assert restored.run_id == "run_old"
+    assert [e["content"] for e in restored.log] == ["old-1", "old-2", "old-3"]
+    # The newer run's chatlog was never read as (or written into) this history.
+    assert chat_lines(tmp_path) == [f"new-{i + 1}" for i in range(5)]
+
