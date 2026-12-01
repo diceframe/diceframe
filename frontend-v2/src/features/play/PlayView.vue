@@ -841,6 +841,7 @@ function onPlayKeydown(event: KeyboardEvent) {
       <KpQuestionDialog
         v-if="showKpQuestion && canAskKp"
         :game-key="game.currentGame.value"
+        :gm-title="game.detail.value?.gm_title || 'GM'"
         @close="showKpQuestion = false"
         @shared="game.refresh(true)"
       />
@@ -1017,7 +1018,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         <div v-if="tableNotice" class="table-notice notice">{{ tableNotice }}</div>
         <p v-if="tokenBudgetHint" class="token-budget-hint" aria-live="polite">{{ tokenBudgetHint }}</p>
 
-        <TableTalkFeed :exchanges="game.tableTalk.value" />
+        <TableTalkFeed :exchanges="game.tableTalk.value" :gm-title="game.detail.value?.gm_title || 'GM'" />
 
         <RunFinalePanel v-if="runReadOnly"
           :game-key="game.currentGame.value" :revision="`${game.detail.value.run_lifecycle?.status}:${game.detail.value.run_lifecycle?.id}:${game.detail.value.run_lifecycle?.revision || 0}`" :lifecycle-status="game.detail.value.run_lifecycle?.status" :is-gm="false" />

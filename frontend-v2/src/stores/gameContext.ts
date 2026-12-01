@@ -16,6 +16,10 @@ export function readCurrentGame(): string {
   return localStorage.getItem(CURRENT_GAME_KEY) || localStorage.getItem(LEGACY_CURRENT_GAME_KEY) || ''
 }
 
+export function readCurrentGameName(): string {
+  return localStorage.getItem(LEGACY_CURRENT_GAME_NAME_KEY) || ''
+}
+
 export function rememberCurrentGame(gameKey: string, worldName = '') {
   if (!gameKey) return
   localStorage.setItem(CURRENT_GAME_KEY, gameKey)

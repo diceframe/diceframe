@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { MapOutline, RefreshOutline } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
+import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
 import { api, errorMessage, hasAccessToken } from '@/api/client'
 import type { GamesResponse, GameSummary } from '@/api/types'
 import {
@@ -229,34 +230,33 @@ async function createFromMapBackground() {
 
 <template>
   <main class="tactical-scene-page view" data-testid="tactical-scene-page">
-    <header class="tactical-scene-header">
-      <div class="tactical-scene-heading">
-        <span class="tactical-scene-kicker">{{ copy.kicker }}</span>
-        <h1><NIcon :component="MapOutline" /> {{ copy.title }}</h1>
-        <p>{{ copy.subtitle }}</p>
-      </div>
-      <div class="tactical-scene-actions">
-        <label v-if="games.length" class="tactical-scene-game-picker">
-          <span>{{ copy.chooseGame }}</span>
-          <select :value="gameKey" @change="selectGame(($event.target as HTMLSelectElement).value)">
-            <option v-for="game in games" :key="game.game_key" :value="game.game_key">{{ game.world_name || game.game_key }}</option>
-          </select>
-        </label>
-        <button
-          v-if="gameKey && isGm"
-          type="button"
-          class="tactical-scene-primary-button"
-          data-testid="tactical-scene-create-open"
-          @click="showCreate = true"
-        >{{ editorCopy.newScene }}</button>
-        <button
-          v-if="gameKey && isGm"
-          type="button"
-          class="tactical-scene-import-button"
-          :disabled="convertingMapBg"
-          data-testid="tactical-scene-from-map-bg"
-          @click="createFromMapBackground"
-        >{{ convertingMapBg ? copy.fromMapBackgroundBusy : copy.fromMapBackground }}</button>
+    <ContentPageHeader compact class="tactical-scene-header" :kicker="copy.kicker" :title="copy.title" :description="copy.subtitle">
+      <template #leading>
+        <NIcon :component="MapOutline" size="22" />
+      </template>
+      <template #actions>
+        <div class="tactical-scene-actions">
+          <label v-if="games.length" class="tactical-scene-game-picker">
+            <span>{{ copy.chooseGame }}</span>
+            <select :value="gameKey" @change="selectGame(($event.target as HTMLSelectElement).value)">
+              <option v-for="game in games" :key="game.game_key" :value="game.game_key">{{ game.world_name || game.game_key }}</option>
+            </select>
+          </label>
+          <button
+            v-if="gameKey && isGm"
+            type="button"
+            class="tactical-scene-primary-button"
+            data-testid="tactical-scene-create-open"
+            @click="showCreate = true"
+          >{{ editorCopy.newScene }}</button>
+          <button
+            v-if="gameKey && isGm"
+            type="button"
+            class="tactical-scene-import-button"
+            :disabled="convertingMapBg"
+            data-testid="tactical-scene-from-map-bg"
+            @click="createFromMapBackground"
+          >{{ convertingMapBg ? copy.fromMapBackgroundBusy : copy.fromMapBackground }}</button>
         <button
           v-if="gameKey"
           type="button"
@@ -273,7 +273,8 @@ async function createFromMapBackground() {
         >{{ portableCopy.open }}</button>
         <RouterLink class="tactical-scene-back-link" :to="{ name: 'play', query: gameKey ? { game: gameKey } : undefined }">{{ copy.backToPlay }}</RouterLink>
       </div>
-    </header>
+      </template>
+    </ContentPageHeader>
 
     <p v-if="error" class="tactical-scene-error" role="alert">
       {{ error }}
