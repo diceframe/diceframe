@@ -3719,8 +3719,13 @@ and position helpers. Its three own rule surfaces are sibling mixins:
 `combat/availability.py` answers what an actor may do now, including forms, item
 activations, and what an automatic actor picks; `combat/conditions.py` owns condition
 projection, immunity, and expiry; `combat/environment.py` owns cover, obscurement, and aura
-projection. All three are `__slots__ = ()` mixins that hold no instance state of their own;
-engine fields such as the cover recursion depth `_cover_depth` still belong to the engine.
+projection. All three are `__slots__ = ()` mixins that hold no instance state of their own.
+Cover, obscurement, and auras are computed by stateless pure spatial queries
+(`query_cover_record`, `query_obscurement_row`, `query_effective_obscurement`, and aura
+projection); projection first takes the mechanical `_base_actor_view` snapshot, which excludes
+cover, obscurement, and lore, then runs the query once and writes the result. No
+`cover -> actor_view -> cover` callback cycle exists, so no recursion-depth engine field
+such as the former `_cover_depth` is needed.
 
 Attack add-ons register in `features/attack_declarations.py`. New intents select IDs in
 `attack_declarations`: `sacred_weapon`, `light_extra_attack`, `brutal_strike`,
