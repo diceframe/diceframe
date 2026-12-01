@@ -4,9 +4,11 @@ import { NButton } from 'naive-ui'
 import { computeContentOverview } from '../contentOverview'
 import { manuscriptPaths, parseSections } from '../manuscript/structure'
 import { renderSafeMarkdown } from '@/utils/markdown'
+import { api } from '@/api/client'
 import type { CreatorAdventureStructure } from '@/api/creator'
 import type { NavView } from './nav'
 import type { SchemaDescriptor } from './schema'
+import { appendArrayItem, applyField, cloneJson, getArray, getPath, setArrayItem, setPath } from './schema'
 import { descriptorFromValue } from './derive'
 import SchemaForm from './SchemaForm.vue'
 
@@ -28,6 +30,7 @@ const emit = defineEmits<{
   source: [path: string]
   form: []
   'create-sub': [kind: 'rule' | 'gameplay' | 'toolkit']
+  'import-files': [files: Record<string, string>]
 }>()
 
 const overview = computed(() => computeContentOverview(props.files, props.kind, props.zh))
@@ -143,20 +146,153 @@ watch([() => props.path, () => props.view], () => {
     scenesValid.value = false
   }
 }, { immediate: true })
-const scenesDescriptor = computed<SchemaDescriptor>(() => ({
-  fields: [{ path: 'name', label: props.zh ? '冒险名称' : 'Adventure name', type: 'text' }],
-  lists: [{
-    path: 'nodes', label: props.zh ? '场景节点' : 'Scene nodes',
-    keyOf: (item, index) => String(item.id ?? index),
-    blank: () => ({ id: `scene_${Math.random().toString(36).slice(2, 8)}`, type: 'scene', name: '', description: '', transitions: [] }),
-    fields: [
-      { path: 'name', label: props.zh ? '名称' : 'Name', type: 'text' },
-      { path: 'description', label: props.zh ? '描述' : 'Description', type: 'text' },
-    ],
-  }],
-}))
+const sceneNodes = computed(() => getArray(scenesState.value, 'nodes'))
+function sceneId(index: number): string { return String(sceneNodes.value[index]?.id ?? `scene-${index}`) }
+function sceneValue(index: number, key: string): string {
+  const value = getPath(sceneNodes.value[index] || {}, key)
+  return value === undefined || value === null ? '' : String(value)
+}
+function setSceneValue(index: number, key: string, value: unknown) {
+  const row = cloneJson(sceneNodes.value[index] || {})
+  setPath(row, key, value)
+  scenesState.value = setArrayItem(scenesState.value, 'nodes', index, row)
+}
+function sceneTypes(index: number): string[] {
+  const base = ['scene', 'encounter', 'npc']
+  const current = sceneValue(index, 'type')
+  return current && !base.includes(current) ? [current, ...base] : base
+}
+function sceneTargets(index: number): string[] {
+  const transitions = sceneNodes.value[index]?.transitions
+  return Array.isArray(transitions)
+    ? transitions.map(item => (item && typeof item === 'object' ? String((item as Record<string, unknown>).to ?? '') : '')).filter(Boolean)
+    : []
+}
+function setSceneTargets(index: number, ids: string[]) {
+  const row = cloneJson(sceneNodes.value[index] || {})
+  const existing = Array.isArray(row.transitions) ? (row.transitions as Record<string, unknown>[]) : []
+  const byTarget = new Map(existing.filter(item => item && typeof item === 'object').map(item => [String(item.to ?? ''), item]))
+  row.transitions = ids.map(to => byTarget.get(to) || { to })
+  scenesState.value = setArrayItem(scenesState.value, 'nodes', index, row)
+}
+function onSceneTargets(index: number, ev: Event) {
+  const el = ev.target as HTMLSelectElement
+  setSceneTargets(index, Array.from(el.selectedOptions).map(option => option.value))
+}
+const sceneStartIds = computed(() => {
+  const value = getPath(scenesState.value, 'start_node_ids')
+  return Array.isArray(value) ? value.map(String) : []
+})
+function isStartScene(index: number): boolean { return sceneStartIds.value.includes(sceneId(index)) }
+function toggleStartScene(index: number, on: boolean) {
+  const id = sceneId(index)
+  const next = on ? [...sceneStartIds.value, id] : sceneStartIds.value.filter(item => item !== id)
+  scenesState.value = applyField(scenesState.value, 'start_node_ids', next)
+}
+function addSceneNode() {
+  const id = `scene_${Date.now().toString(36).slice(-4)}`
+  scenesState.value = appendArrayItem(scenesState.value, 'nodes', { id, type: 'scene', name: '', description: '', transitions: [] })
+}
+function removeSceneNode(index: number) {
+  const removed = sceneId(index)
+  const next = cloneJson(scenesState.value) as Record<string, unknown>
+  const nodes = getArray(next, 'nodes')
+  nodes.splice(index, 1)
+  for (const row of nodes) {
+    if (Array.isArray(row.transitions)) {
+      row.transitions = row.transitions.filter(item => !(item && typeof item === 'object' && String((item as Record<string, unknown>).to ?? '') === removed))
+    }
+  }
+  const starts = getPath(next, 'start_node_ids')
+  if (Array.isArray(starts)) setPath(next, 'start_node_ids', starts.map(String).filter(id => id !== removed))
+  scenesState.value = next
+}
+function setScenesName(value: string) { scenesState.value = applyField(scenesState.value, 'name', value) }
 function saveScenes() {
   if (props.path) emit('save', props.path, JSON.stringify(scenesState.value, null, 2))
+}
+
+// ── Import a local lorebook (lorebook_v3 export → content/lorebooks/) ──
+const bookPickerOpen = ref(false)
+const localBooks = ref<Array<{ id: string; name: string }>>([])
+const importBookId = ref('')
+const importing = ref(false)
+const importError = ref('')
+async function toggleBookPicker() {
+  bookPickerOpen.value = !bookPickerOpen.value
+  if (!bookPickerOpen.value || localBooks.value.length) return
+  try {
+    const result = await api<{ books?: Array<{ id?: string; name?: string }> }>('/lorebooks')
+    localBooks.value = (result.books || [])
+      .filter(book => book.id)
+      .map(book => ({ id: String(book.id), name: String(book.name || book.id) }))
+    importBookId.value = localBooks.value[0]?.id || ''
+  } catch (e) {
+    importError.value = String(e)
+  }
+}
+async function importBook() {
+  if (!importBookId.value || importing.value) return
+  importing.value = true
+  importError.value = ''
+  try {
+    const document = await api<Record<string, unknown>>(`/lorebooks/${encodeURIComponent(importBookId.value)}/export`)
+    emit('import-files', {
+      [`content/lorebooks/${importBookId.value}.json`]: JSON.stringify(document, null, 2),
+    })
+    bookPickerOpen.value = false
+  } catch (e) {
+    importError.value = String(e)
+  } finally {
+    importing.value = false
+  }
+}
+const assetGroups = computed(() => {
+  const paths = Object.keys(props.files)
+  const entityRe = /(^|\/)content\/(?!rules\/|lorebooks\/)[^/]+\/[^/]+\.json$/
+  const loreRe = /(^|\/)content\/lorebooks\/[^/]+\.json$/
+  const ruleRe = /(^|\/)content\/rules\/[^/]+\.json$/
+  const pick = (re: RegExp) => paths.filter(path => re.test(path)).sort()
+  const label = (path: string) => {
+    const parts = path.split('/')
+    const name = (parts.pop() || '').replace(/\.json$/i, '')
+    return `${parts.pop() || ''} / ${name}`
+  }
+  return [
+    { id: 'entities', label: props.zh ? '角色 / 地点 / 遭遇 / 物品' : 'NPCs / places / encounters / items', items: pick(entityRe).map(path => ({ path, label: label(path) })) },
+    { id: 'lorebooks', label: props.zh ? '世界书' : 'World books', items: pick(loreRe).map(path => ({ path, label: label(path) })) },
+    { id: 'rules', label: props.zh ? '规则' : 'Rules', items: pick(ruleRe).map(path => ({ path, label: label(path) })) },
+    { id: 'docs', label: props.zh ? '文档' : 'Docs', items: paths.filter(path => path.startsWith('docs/') && path.endsWith('.md')).sort().map(path => ({ path, label: path.replace(/^docs\//, '') })) },
+  ]
+})
+
+// ── Markdown doc (README / design notes) ────────────────────
+const docEditing = ref(false)
+const docDraft = ref('')
+watch([() => props.path, () => props.view], () => {
+  if (props.view !== 'doc') return
+  docEditing.value = false
+  docDraft.value = props.path ? (props.files[props.path] || '') : ''
+}, { immediate: true })
+function startDocEdit() { docDraft.value = props.path ? (props.files[props.path] || '') : ''; docEditing.value = true }
+function saveDoc() { if (props.path) emit('save', props.path, docDraft.value) }
+
+// ── Generic JSON form (pack manifest, locales, other adventure JSON) ──
+const jsonState = ref<Record<string, unknown>>({})
+const jsonValid = ref(true)
+watch([() => props.path, () => props.view], () => {
+  if (props.view !== 'jsonform') return
+  try {
+    jsonState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
+    jsonValid.value = true
+  } catch {
+    jsonState.value = {}
+    jsonValid.value = false
+  }
+}, { immediate: true })
+const jsonDescriptor = computed<SchemaDescriptor>(() => descriptorFromValue(jsonState.value, { zh: props.zh }))
+function saveJson() {
+  if (props.path) emit('save', props.path, JSON.stringify(jsonState.value, null, 2))
 }
 
 // ── Manifest (plugin.json) ──────────────────────────────────
@@ -174,9 +310,29 @@ watch([() => props.path, () => props.view], () => {
 }, { immediate: true })
 const manifestDescriptor = computed<SchemaDescriptor>(() => ({
   fields: [
+    { path: 'id', label: props.zh ? '标识' : 'ID', type: 'readonly', placeholder: 'pack-id' },
     { path: 'name', label: props.zh ? '名称' : 'Name', type: 'text' },
+    {
+      path: 'kind', label: props.zh ? '类型' : 'Kind', type: 'select',
+      options: [
+        { value: 'adventure', label: props.zh ? '冒险' : 'Adventure' },
+        { value: 'rule', label: props.zh ? '规则' : 'Rule' },
+        { value: 'gameplay', label: props.zh ? '玩法' : 'Gameplay' },
+        { value: 'toolkit', label: props.zh ? '工具' : 'Toolkit' },
+      ],
+    },
     { path: 'version', label: props.zh ? '版本' : 'Version', type: 'text', placeholder: '0.1.0' },
-    { path: 'description', label: props.zh ? '描述' : 'Description', type: 'text' },
+    {
+      path: 'default_locale', label: props.zh ? '默认语言' : 'Default locale', type: 'select',
+      options: [
+        { value: 'zh-CN', label: '简体中文' },
+        { value: 'en', label: 'English' },
+        { value: 'ja', label: '日本語' },
+      ],
+    },
+    { path: 'description', label: props.zh ? '描述' : 'Description', type: 'textarea' },
+    { path: 'capabilities', label: props.zh ? '能力' : 'Capabilities', type: 'tags', placeholder: 'tool.roll_dice' },
+    { path: 'permissions', label: props.zh ? '权限' : 'Permissions', type: 'tags', placeholder: 'process.spawn' },
   ],
   lists: [{
     path: 'rulebooks', label: props.zh ? '资料册（声明）' : 'Rulebooks (declared)',
@@ -319,16 +475,75 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
     </div></div>
   </div>
 
-  <!-- Scenes (adventure graph) -->
+  <!-- Scenes (adventure graph nodes) -->
   <div v-else-if="view === 'scenes'" class="cw-body">
     <div class="cw-head"><strong>{{ zh ? '场景编辑' : 'Scenes' }}</strong><span class="cw-meta">{{ path }}</span><span class="cw-spacer"></span>
       <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
       <NButton v-if="scenesValid" size="small" type="primary" :loading="busy" @click="saveScenes">{{ zh ? '保存' : 'Save' }}</NButton>
     </div>
     <div class="cw-scroll"><div class="cw-wrap">
-      <SchemaForm v-if="scenesValid" :model-value="scenesState" :descriptor="scenesDescriptor" :zh="zh" @update:model-value="scenesState = $event" />
+      <template v-if="scenesValid">
+        <label class="cw-field"><span class="cw-label">{{ zh ? '冒险名称' : 'Adventure name' }}</span>
+          <input class="cw-input" :value="scenesState.name == null ? '' : String(scenesState.name)" @input="setScenesName(($event.target as HTMLInputElement).value)">
+        </label>
+        <div v-for="(node, index) in sceneNodes" :key="sceneId(index)" class="cw-card">
+          <div class="cw-cardhead">
+            <strong>{{ sceneValue(index, 'name') || sceneId(index) }}</strong>
+            <span class="cw-tag plain">{{ sceneId(index) }}</span>
+            <span class="cw-spacer"></span>
+            <label class="cw-inline"><input type="checkbox" :checked="isStartScene(index)" @change="toggleStartScene(index, ($event.target as HTMLInputElement).checked)"> {{ zh ? '起始' : 'Start' }}</label>
+            <button type="button" class="cw-link danger" @click="removeSceneNode(index)">{{ zh ? '删除' : 'Delete' }}</button>
+          </div>
+          <div class="cw-grid2">
+            <label class="cw-field"><span class="cw-label">{{ zh ? '名称' : 'Name' }}</span>
+              <input class="cw-input" :value="sceneValue(index, 'name')" @input="setSceneValue(index, 'name', ($event.target as HTMLInputElement).value)">
+            </label>
+            <label class="cw-field"><span class="cw-label">{{ zh ? '类型' : 'Type' }}</span>
+              <select class="cw-input" :value="sceneValue(index, 'type')" @change="setSceneValue(index, 'type', ($event.target as HTMLSelectElement).value)">
+                <option v-for="type in sceneTypes(index)" :key="type" :value="type">{{ type }}</option>
+              </select>
+            </label>
+          </div>
+          <label class="cw-field"><span class="cw-label">{{ zh ? '描述' : 'Description' }}</span>
+            <textarea class="cw-input cw-textarea" rows="2" :value="sceneValue(index, 'description')" @input="setSceneValue(index, 'description', ($event.target as HTMLTextAreaElement).value)"></textarea>
+          </label>
+          <label class="cw-field"><span class="cw-label">{{ zh ? '可前往（多选）' : 'Goes to (multi)' }}</span>
+            <select multiple class="cw-input cw-multiselect" :value="sceneTargets(index)" @change="onSceneTargets(index, $event)">
+              <option v-for="id in sceneNodes.map((_, i) => sceneId(i)).filter(id => id !== sceneId(index))" :key="id" :value="id">{{ id }}</option>
+            </select>
+          </label>
+        </div>
+        <button type="button" class="cw-add" @click="addSceneNode">＋ {{ zh ? '添加场景' : 'Add scene' }}</button>
+        <div class="cw-hint">💡 {{ zh ? '转移以外的字段（条件、效果等）会原样保留；复杂结构用「编辑源码」。' : 'Fields beyond transitions (conditions, effects) are preserved; use Edit source for complex structure.' }}</div>
+      </template>
       <p v-else class="cw-empty">{{ zh ? 'adventure.json 不是合法 JSON。' : 'adventure.json is not valid JSON.' }}</p>
-      <div class="cw-hint">💡 {{ zh ? '名称/描述可直接改；转移、类型等高级字段保留，用「编辑源码」修改。' : 'Edit name/description here; transitions and types stay intact — use Edit source for those.' }}</div>
+    </div></div>
+  </div>
+
+  <!-- Assets overview -->
+  <div v-else-if="view === 'assets'" class="cw-body">
+    <div class="cw-head"><strong>{{ zh ? '资产' : 'Assets' }}</strong><span class="cw-meta">{{ zh ? '都在这个包里' : 'Everything in this pack' }}</span></div>
+    <div class="cw-scroll"><div class="cw-wrap">
+      <div v-for="group in assetGroups" :key="group.id" class="cw-card">
+        <div class="cw-cardhead"><strong>{{ group.label }}</strong><span class="cw-meta">{{ group.items.length }}</span>
+          <template v-if="group.id === 'lorebooks'">
+            <span class="cw-spacer"></span>
+            <button type="button" class="cw-btn" @click="toggleBookPicker">{{ zh ? '从本机导入' : 'Import local' }}</button>
+          </template>
+        </div>
+        <div v-if="group.id === 'lorebooks' && bookPickerOpen" class="cw-import">
+          <select v-model="importBookId" class="cw-input">
+            <option v-for="book in localBooks" :key="book.id" :value="book.id">{{ book.name }}</option>
+          </select>
+          <button type="button" class="cw-btn primary" :disabled="importing || !importBookId" @click="importBook">{{ importing ? (zh ? '导入中…' : 'Importing…') : (zh ? '导入' : 'Import') }}</button>
+        </div>
+        <p v-if="group.id === 'lorebooks' && importError" class="cw-empty">{{ importError }}</p>
+        <div class="cw-assets">
+          <button v-for="item in group.items" :key="item.path" type="button" class="cw-asset" @click="emit('select', item.path)">{{ item.label }}</button>
+          <span v-if="!group.items.length" class="cw-empty">{{ zh ? '还没有。' : 'None yet.' }}</span>
+        </div>
+      </div>
+      <div class="cw-hint">💡 {{ zh ? '点资产直接打开表单；本机的世界/资料册在首页「本机内容与游玩」。' : 'Click an asset to edit it; local worlds/lorebooks live under Local content on the home page.' }}</div>
     </div></div>
   </div>
 
@@ -341,7 +556,20 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
     <div class="cw-scroll"><div class="cw-wrap">
       <SchemaForm v-if="manifestValid" :model-value="manifestState" :descriptor="manifestDescriptor" :zh="zh" @update:model-value="manifestState = $event" />
       <p v-else class="cw-empty">{{ zh ? 'plugin.json 不是合法 JSON。' : 'plugin.json is not valid JSON.' }}</p>
-      <div class="cw-hint">💡 {{ zh ? '这里只改名称/版本/描述；id、类型、权限等由「编辑源码」处理。' : 'Only name/version/description here; id, type, permissions are under Edit source.' }}</div>
+      <div class="cw-hint">💡 {{ zh ? '标识只读；名称/类型/语言/能力/权限可在这里改，预检会校验。' : 'ID is read-only; edit name/kind/locale/capabilities/permissions here — validation checks them.' }}</div>
+    </div></div>
+  </div>
+
+  <!-- Generic JSON form -->
+  <div v-else-if="view === 'jsonform'" class="cw-body">
+    <div class="cw-head"><strong>{{ path ? path.split('/').pop() : '—' }}</strong><span class="cw-meta">{{ path }}</span><span class="cw-spacer"></span>
+      <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <NButton v-if="jsonValid" size="small" type="primary" :loading="busy" @click="saveJson">{{ zh ? '保存' : 'Save' }}</NButton>
+    </div>
+    <div class="cw-scroll"><div class="cw-wrap">
+      <SchemaForm v-if="jsonValid" :model-value="jsonState" :descriptor="jsonDescriptor" :zh="zh" @update:model-value="jsonState = $event" />
+      <p v-else class="cw-empty">{{ zh ? '文件不是合法 JSON。' : 'File is not valid JSON.' }}</p>
+      <div class="cw-hint">💡 {{ zh ? '表单按现有字段自动生成；没显示的字段会原样保留，复杂结构用「编辑源码」。' : 'The form is derived from existing fields; hidden fields are preserved. Use Edit source for complex structure.' }}</div>
     </div></div>
   </div>
 
@@ -358,10 +586,16 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
     </div></div>
   </div>
 
-  <!-- Gameplay design doc -->
-  <div v-else-if="view === 'gameplay'" class="cw-body">
-    <div class="cw-head"><strong>{{ path }}</strong><span class="cw-spacer"></span><button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button></div>
-    <div class="cw-scroll"><div class="cw-wrap"><div class="cw-prose safe-markdown" v-html="renderMd(path ? (files[path] || '') : '')"></div></div></div>
+  <!-- Markdown doc (README / design notes) -->
+  <div v-else-if="view === 'doc'" class="cw-body">
+    <div class="cw-head"><strong>{{ path ? path.split('/').pop() : '—' }}</strong><span class="cw-meta">{{ path }}</span><span class="cw-spacer"></span>
+      <button v-if="!docEditing" type="button" class="cw-btn" @click="startDocEdit">{{ zh ? '编辑' : 'Edit' }}</button>
+      <button v-else type="button" class="cw-btn" @click="docEditing = false">{{ zh ? '预览' : 'Preview' }}</button>
+      <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <NButton v-if="docEditing" size="small" type="primary" :loading="busy" @click="saveDoc">{{ zh ? '保存' : 'Save' }}</NButton>
+    </div>
+    <textarea v-if="docEditing" v-model="docDraft" class="cw-codeedit" spellcheck="false" :aria-label="zh ? 'Markdown 编辑器' : 'Markdown editor'"></textarea>
+    <div v-else class="cw-scroll"><div class="cw-wrap"><div class="cw-prose cw-docpreview safe-markdown" v-html="renderMd(path ? (files[path] || '') : '')"></div></div></div>
   </div>
 
   <!-- Gameplay contract checklist -->
@@ -484,4 +718,17 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
 .cw-codeedit { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; border: 0; background: var(--df-surface-1); color: var(--df-text); font-family: ui-monospace, Consolas, monospace; font-size: 12px; line-height: 1.7; padding: 14px; resize: none; }
 .cw-prose { font-size: 13px; line-height: 1.85; }
 .cw-empty { color: var(--df-text-muted); font-size: 12px; }
+.cw-field { display: grid; gap: 4px; }
+.cw-label { font-size: 11px; color: var(--df-text-muted); }
+.cw-input { height: 32px; padding: 0 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); color: var(--df-text); font: inherit; font-size: 13px; }
+.cw-textarea { height: auto; min-height: 56px; padding: 8px 10px; line-height: 1.5; resize: vertical; }
+.cw-multiselect { height: auto; min-height: 72px; padding: 4px; }
+.cw-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--df-text-secondary); }
+.cw-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cw-add { justify-self: start; padding: 5px 12px; border: 1px dashed color-mix(in srgb, var(--df-interactive) 55%, var(--df-border-soft)); border-radius: 8px; background: transparent; color: var(--df-interactive-strong); font: inherit; font-size: 12px; cursor: pointer; }
+.cw-assets { display: flex; flex-wrap: wrap; gap: 6px; }
+.cw-asset { padding: 4px 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); color: var(--df-text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+.cw-asset:hover { border-color: var(--df-interactive); color: var(--df-text); }
+.cw-import { display: flex; gap: 6px; align-items: center; }
+@media (max-width: 560px) { .cw-grid2 { grid-template-columns: 1fr; } }
 </style>

@@ -90,6 +90,7 @@ from .primitives import (
     canonical as _canonical,
     rider_attack_kind,
     world_minutes,
+    size_at_most_step,
 )
 from .check_modes import condition_flags, effective_speed, marked_target_id, owned_mark, vision_codes
 from .hands import apply_swap
@@ -1238,7 +1239,15 @@ class CombatValidationMixin(
                 distance = intent.get("distance")
                 if isinstance(distance, bool) or not isinstance(distance, int) or distance == 0:
                     raise CombatIntentError("movement distance must be a non-zero integer")
-                if abs(distance) > int(economy.get("movement", 0) or 0):
+                # Grappled 的第三条（Movable）：抓人者移动时可以拖着它走，
+                # 但每尺多耗 1 尺——除非它 Tiny 或我比它更大。
+                drag_id = str(intent.get("drag_target_id") or "")
+                price = abs(distance)
+                if drag_id:
+                    self._validate_drag(instance, combat, actor, drag_id)
+                    if self._drag_costs_extra(instance, combat, actor, drag_id):
+                        price = abs(distance) * 2
+                if price > int(economy.get("movement", 0) or 0):
                     raise CombatIntentError("movement exceeds the remaining speed")
                 for source_id in self._restriction_sources(conditions, "cannot_approach_source"):
                     before = self._distance(combat, actor["actor_id"], source_id)
@@ -1349,6 +1358,34 @@ class CombatValidationMixin(
                 )
             return
         raise CombatIntentError(f"unknown capability payload: {kind}")
+    def _validate_drag(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], drag_id: str,
+    ) -> None:
+        """Only the creature holding it may drag a Grappled target."""
+
+        record = (combat.get("grapples") or {}).get(drag_id)
+        if not isinstance(record, dict) or str(record.get("by") or "") != str(actor["actor_id"]):
+            raise CombatIntentError("you can only drag a creature you are grappling")
+
+    def _drag_costs_extra(
+        self, instance: Any, combat: dict[str, Any], actor: dict[str, Any], drag_id: str,
+    ) -> bool:
+        """Whether dragging this creature costs the extra foot per foot.
+
+        SRD: every foot costs 1 extra unless the Grappled creature is Tiny or
+        the grappler's size is larger.  Unknown sizes take the price (fail
+        closed -- free dragging is the exception, not the default).
+        """
+
+        target = self._actor_view(instance, combat, drag_id)
+        target_size = str(target.get("size") or "")
+        if target_size == "tiny":
+            return False
+        actor_size = str(actor.get("size") or "")
+        if actor_size not in SIZE_CODES or target_size not in SIZE_CODES:
+            # 尺寸未知按"要加价"处理：免加价是例外，不是默认。
+            return True
+        return SIZE_CODES.index(actor_size) <= SIZE_CODES.index(target_size)
 
     def _validate_class_capability(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],

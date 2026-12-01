@@ -100,7 +100,8 @@ function onRowTagBlur(list: ListFieldDef, index: number, field: FieldDef, ev: Fo
     <div v-if="descriptor.fields.length" class="schema-fields">
       <label v-for="field in descriptor.fields" :key="field.path" class="schema-field">
         <span class="schema-label">{{ field.label }}</span>
-        <textarea v-if="field.type === 'textarea'" class="schema-control schema-textarea" rows="3" :value="fieldValue(field)" :placeholder="field.placeholder" @input="onField(field, ($event.target as HTMLTextAreaElement).value)" />
+        <input v-if="field.type === 'readonly'" class="schema-control schema-readonly" :value="fieldValue(field)" disabled>
+        <textarea v-else-if="field.type === 'textarea'" class="schema-control schema-textarea" rows="3" :value="fieldValue(field)" :placeholder="field.placeholder" @input="onField(field, ($event.target as HTMLTextAreaElement).value)" />
         <div v-else-if="field.type === 'tags'" class="schema-tags">
           <span v-for="(tag, i) in tagValues(field)" :key="tag + i" class="schema-tag">{{ tag }}<button type="button" class="schema-tag-x" :aria-label="zh ? '移除' : 'Remove'" @click="removeTag(field, i)">×</button></span>
           <input class="schema-taginput" :placeholder="field.placeholder || (zh ? '输入后回车添加' : 'Type and press Enter')" @keydown="onTagKey(field, $event)" @blur="onTagBlur(field, $event)">
@@ -135,7 +136,8 @@ function onRowTagBlur(list: ListFieldDef, index: number, field: FieldDef, ev: Fo
         <tbody>
           <tr v-for="(row, index) in listRows(list)" :key="list.keyOf(row, index)">
             <td v-for="field in list.fields" :key="field.path">
-              <textarea v-if="field.type === 'textarea'" class="schema-cell schema-cell-area" rows="2" :value="rowValue(list, index, field)" :placeholder="field.placeholder" @input="onRowField(list, index, field, ($event.target as HTMLTextAreaElement).value)" />
+              <input v-if="field.type === 'readonly'" class="schema-cell schema-readonly" :value="rowValue(list, index, field)" disabled>
+              <textarea v-else-if="field.type === 'textarea'" class="schema-cell schema-cell-area" rows="2" :value="rowValue(list, index, field)" :placeholder="field.placeholder" @input="onRowField(list, index, field, ($event.target as HTMLTextAreaElement).value)" />
               <div v-else-if="field.type === 'tags'" class="schema-tags schema-tags-cell">
                 <span v-for="(tag, ti) in rowTagValues(list, index, field)" :key="tag + ti" class="schema-tag">{{ tag }}<button type="button" class="schema-tag-x" :aria-label="zh ? '移除' : 'Remove'" @click="removeRowTag(list, index, field, ti)">×</button></span>
                 <input class="schema-taginput" :placeholder="field.placeholder || (zh ? '回车添加' : 'Enter to add')" @keydown="onRowTagKey(list, index, field, $event)" @blur="onRowTagBlur(list, index, field, $event)">
@@ -168,6 +170,7 @@ function onRowTagBlur(list: ListFieldDef, index: number, field: FieldDef, ev: Fo
 .schema-label { font-size: 11px; color: var(--df-text-muted); }
 .schema-control { height: 32px; padding: 0 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); color: var(--df-text); font: inherit; font-size: 13px; }
 .schema-textarea { height: auto; min-height: 72px; padding: 8px 10px; line-height: 1.6; resize: vertical; }
+.schema-readonly { color: var(--df-text-muted); background: var(--df-surface-1); cursor: default; }
 .schema-tags { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-height: 32px; padding: 4px 6px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); }
 .schema-tag { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--df-interactive) 14%, var(--df-surface-1)); color: var(--df-text); font-size: 12px; }
 .schema-tag-x { width: 16px; height: 16px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--df-text-muted); cursor: pointer; font-size: 12px; line-height: 1; }

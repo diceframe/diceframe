@@ -1,0 +1,67 @@
+"""Shared context and snapshot helpers for D&D 2024 combat event reducers."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from src.rulesets.events import EventBatchError
+
+
+@dataclass(frozen=True, slots=True)
+class ReduceContext:
+    """Explicit dependencies needed by combat event reducer handlers."""
+
+    bundle: Any
+    conditions_of: Callable[[dict[str, Any], dict[str, Any], str], dict[str, Any]]
+    expire_conditions: Callable[[dict[str, Any], dict[str, Any], str, str], None]
+    remove_concentration_conditions: Callable[[dict[str, Any], dict[str, Any], str], None]
+
+
+EventHandler = Callable[[dict[str, Any], dict[str, Any], ReduceContext], None]
+
+
+def companion_character(snapshot: dict[str, Any], companion_id: str) -> dict[str, Any]:
+    """从 detached snapshot 读取 companion 的权威 canonical 角色。"""
+
+    companions = (
+        snapshot["ruleset_state"].setdefault("party", {}).setdefault("companions", {})
+    )
+    companion = companions.get(companion_id)
+    if not isinstance(companion, dict) or not isinstance(
+        companion.get("ruleset_character"), dict,
+    ):
+        raise EventBatchError("companion canonical character is missing")
+    return companion["ruleset_character"]
+
+
+def canonical_actor_character(
+    snapshot: dict[str, Any], kind: str, raw_id: str,
+) -> dict[str, Any]:
+    """Read the canonical character dict for a player or companion actor."""
+
+    if kind == "player":
+        return snapshot["characters"][raw_id]
+    return companion_character(snapshot, raw_id)
+
+
+def release_grapples_of(
+    snapshot: dict[str, Any],
+    combat: dict[str, Any],
+    grappler_id: str,
+    conditions_of: Callable[[dict[str, Any], dict[str, Any], str], dict[str, Any]],
+) -> None:
+    """Drop every grapple held by an actor who just went down.
+
+    Movable is "the grappler moves, and the creature comes along" -- with
+    no grappler there is no rule, so the target loses ``grappled`` and the
+    ledger entry with it.
+    """
+
+    ledger = combat.get("grapples") or {}
+    for target_id, record in list(ledger.items()):
+        if str((record or {}).get("by") or "") != grappler_id:
+            continue
+        conditions_of(snapshot, combat, str(target_id)).pop("grappled", None)
+        ledger.pop(target_id, None)

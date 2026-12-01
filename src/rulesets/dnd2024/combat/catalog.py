@@ -629,6 +629,9 @@ class Dnd2024CombatCatalog:
                     )
                 if set(declaration) - {
                     "side", "mode", "negated_by", "consume_on", "within_ft", "beyond_ft",
+                    # Grappled 的"对非擒抱者才有劣势"：它在读取时要看条件实例上
+                    # 的 source_actor_id，所以只能是声明字段，不能由 combat 猜。
+                    "unless_target_grappler",
                 }:
                     raise CombatCatalogError(
                         f"combat condition attack mode has unknown fields: {condition_id}"

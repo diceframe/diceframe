@@ -163,6 +163,8 @@ from src.commands.check_planner_context import (
     _context_match_text,
     _item_context,
     _match_actor,
+    _match_opponent,
+    _match_player,
     _npc_context,
     _planner_context,
     _positive_inventory_quantity,
@@ -170,48 +172,6 @@ from src.commands.check_planner_context import (
     _recent_purchases,
     _skill_rows,
 )
-
-def _match_player(instance: GameInstance, value: object) -> str:
-    query = str(value or "").strip().casefold()
-    if not query:
-        return ""
-    for uid, player in instance.players.items():
-        if query in {uid.casefold(), str(player.get("character_name") or "").strip().casefold()}:
-            return uid
-    return ""
-
-
-def _match_opponent(instance: GameInstance, value: object) -> str:
-    query = str(value or "").strip().casefold()
-    if not query:
-        return ""
-    player = _match_player(instance, query)
-    if player:
-        return player
-    for npc_id, npc in instance.npcs.items():
-        names = {
-            str(npc_id).strip().casefold(),
-            str(npc.get("name") or "").strip().casefold(),
-            str(npc.get("character_name") or "").strip().casefold(),
-        }
-        if query in names:
-            return f"npc:{npc_id}"
-    # 模型常把“考古学系主任”简称为“系主任”。仅在唯一匹配时接受双向包含，
-    # 避免同场景有多个主任/守卫时猜错目标。
-    if len(query) >= 2:
-        partial_matches: set[str] = set()
-        for npc_id, npc in instance.npcs.items():
-            names = {
-                str(npc_id).strip().casefold(),
-                str(npc.get("name") or "").strip().casefold(),
-                str(npc.get("character_name") or "").strip().casefold(),
-            }
-            if any(name and (query in name or name in query) for name in names):
-                partial_matches.add(str(npc_id))
-        if len(partial_matches) == 1:
-            return f"npc:{next(iter(partial_matches))}"
-    return ""
-
 
 def _attribute_key(rule: RuleSystem | None, value: object) -> str:
     query = str(value or "").strip().casefold()

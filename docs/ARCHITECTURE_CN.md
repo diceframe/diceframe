@@ -3645,7 +3645,10 @@ validate → resolve → events → reducer
 `combat/availability.py` 回答“这个 actor 现在能做什么”——意图、形态、物品激活，
 以及自动行动替谁选什么；`combat/conditions.py` 负责状态的投影、免疫与到期；
 `combat/environment.py` 负责掩护、遮蔽与灵光投影。三者都是 `__slots__ = ()` 的 mixin，
-不持有自己的实例状态；引擎字段（例如掩护递归深度 `_cover_depth`）仍属于引擎。
+不持有自己的实例状态；掩护、遮蔽与灵光由无状态纯空间查询（`query_cover_record`、
+`query_obscurement_row`、`query_effective_obscurement`、灵光投影）计算。投影先取不含
+掩护/遮蔽/资料的 `_base_actor_view` 机械快照，再对其做一次纯查询并写入结果，因此不存在
+`cover -> actor_view -> cover` 回调环，也不需要递归深度之类的引擎字段（如旧 `_cover_depth`）。
 
 攻击附加选项在 `features/attack_declarations.py` 注册。新意图使用
 `attack_declarations` ID 数组，可选 `sacred_weapon`、`light_extra_attack`、

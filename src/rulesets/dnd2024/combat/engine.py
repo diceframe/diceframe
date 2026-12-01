@@ -99,8 +99,7 @@ def _death_attunement_events(
 @dataclass(slots=True)
 class Dnd2024CombatEngine(
     # The three mixins below carry the engine's own availability, condition, and
-    # environment rules; they must stay ahead of the sibling mixins so that
-    # ``super(CombatAvailabilityMixin, self)`` still reaches CombatViewMixin.
+    # environment rules alongside the sibling stage mixins.
     CombatAvailabilityMixin, CombatConditionsMixin, CombatEnvironmentMixin,
     CombatValidationMixin, CombatResolutionMixin,
     CombatSpellResolutionMixin, CombatHitResolutionMixin,
@@ -127,10 +126,6 @@ class Dnd2024CombatEngine(
     # 避免引擎自己猜测 bundle 目录。
     locale_loader: Any | None = None
     supported_locales: tuple[str, ...] = ()
-    # 掩护等级查询的调用深度（同步方法内使用）：灵光投影内部重建 actor
-    # 视图时视图不再嵌套查询掩护，环在此断开。0 = 不在掩护计算中。
-    # 读写方是 environment mixin 的 ``cover_level``；字段属于引擎。
-    _cover_depth: int = 0
     catalog: Dnd2024CombatCatalog = field(init=False)
     spells: Dnd2024SpellCatalog = field(init=False)
     features: Dnd2024ClassFeatureResolver = field(init=False)

@@ -83,13 +83,17 @@ class CombatViewMixin:
             if isinstance(companion, dict) and companion.get("active", True)
         }
 
-    def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]:
+    def _build_base_actor_view(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Build an actor's mechanical view without spatial cover/obscurement queries.
+
+        Environment queries (auras, cover, visibility) read this base view
+        directly, breaking the ``_actor_view -> cover_level -> _actor_view``
+        cycle structurally without an instance recursion counter.
+        """
+
         kind, raw_id = _actor_kind(actor_id)
-        # S0-C2A 投影：任何 actor 视图都能读到自己的当前掩护等级（声明与
-        # 灵光取最好），消费方不必再各自查询。掩护计算内部（depth>0）重建
-        # 的视图不再嵌套查询，环在 cover_level 处断开。
-        cover = ("none" if getattr(self, "_cover_depth", 0) > 0
-                 else self.cover_level(instance, combat, actor_id))
         if kind == "player":
             if raw_id not in instance.players:
                 raise CombatIntentError("player actor does not exist")
@@ -99,13 +103,7 @@ class CombatViewMixin:
                 self._player_view(raw_id, character, world_minutes(instance)),
             )
             view = self._shaped_view(view, character)
-            view["cover"] = cover
-            view["obscurement"] = self.obscurement_row(combat, actor_id)
-            view["ward_resistance_type"] = self._ward_resistance_type(
-                combat, actor_id, character,
-            )
-            self._attach_hunter_lore(instance, combat, actor_id, view)
-            return view
+            return view, character
         if kind == "companion":
             # Companion 是"己方角色"：复用 player canonical 视图结构与装备/法术
             # 目录，不走 enemy attack profile。
@@ -114,13 +112,7 @@ class CombatViewMixin:
             view["actor_id"] = _companion_actor(raw_id)
             view["kind"] = "companion"
             view = self._with_hands(combat, view)
-            view["cover"] = cover
-            view["obscurement"] = self.obscurement_row(combat, actor_id)
-            view["ward_resistance_type"] = self._ward_resistance_type(
-                combat, actor_id, character,
-            )
-            self._attach_hunter_lore(instance, combat, view["actor_id"], view)
-            return view
+            return view, character
         if kind == "enemy":
             enemy = combat.get("enemies", {}).get(raw_id)
             if not isinstance(enemy, dict):
@@ -175,13 +167,44 @@ class CombatViewMixin:
                 "subtype": str(enemy.get("subtype") or ""),
                 "hit_dice": str(enemy.get("hit_dice") or ""),
                 "passive_perception": int(enemy.get("passive_perception") or 0),
-                # S0-C2A 投影：敌人同样有掩护等级。
-                "cover": cover,
-                # S0-C2B 投影：敌人的遮蔽等级同样要能被读回（掩护已在此分支
-                # 投影，遮蔽与它并列，GM 声明才不会只对己方可见）。
-                "obscurement": self.obscurement_row(combat, actor_id),
-            }
+            }, None
         raise CombatIntentError("actor_id is invalid")
+
+    def _base_actor_view(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+    ) -> dict[str, Any]:
+        """Mechanical actor snapshot without cover/obscurement/lore enrichment."""
+
+        view, _character = self._build_base_actor_view(instance, combat, actor_id)
+        return view
+
+    def _party_base_views(
+        self, instance: Any, combat: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Base actor views for every player and active companion in party order."""
+
+        views = [
+            self._base_actor_view(instance, combat, _player_actor(uid))
+            for uid in instance.players
+        ]
+        views.extend(
+            self._base_actor_view(instance, combat, _companion_actor(companion_id))
+            for companion_id in sorted(self._active_companions(instance))
+        )
+        return views
+
+    def _actor_view(self, instance: Any, combat: dict[str, Any], actor_id: str) -> dict[str, Any]:
+        view, character = self._build_base_actor_view(instance, combat, actor_id)
+        # S0-C2A / S0-C2B 投影：掩护与遮蔽由纯空间查询算得，不再经 _actor_view 回调成环。
+        view["cover"] = self.cover_level(instance, combat, actor_id)
+        view["obscurement"] = self.obscurement_row(combat, actor_id)
+        if character is not None:
+            resolved_actor_id = str(view["actor_id"])
+            view["ward_resistance_type"] = self._ward_resistance_type(
+                combat, actor_id, character,
+            )
+            self._attach_hunter_lore(instance, combat, resolved_actor_id, view)
+        return view
 
     def _actor_view_from_data(
         self, instance: Any, enemies: dict[str, dict[str, Any]], actor_id: str,
@@ -230,7 +253,7 @@ class CombatViewMixin:
         if not target_id:
             return
         try:
-            target = self._actor_view(instance, combat, target_id)
+            target = self._base_actor_view(instance, combat, target_id)
         except CombatIntentError:
             return
         if str(target.get("kind") or "") != "enemy":
@@ -1075,11 +1098,11 @@ class CombatViewMixin:
             "long_effects": deepcopy(actor.get("long_effects") or {}),
         }
 
-    def _available_class_capabilities(
+    def _feature_combat_capabilities(
         self, actor: dict[str, Any], economy: dict[str, Any],
         *, include_unavailable: bool = False,
     ) -> tuple[CombatCapabilityView, ...]:
-        """Feature-provided combat capabilities for this actor, in catalog order."""
+        """Raw feature-provided combat capabilities for this actor, in catalog order."""
 
         if actor.get("kind") not in {"player", "companion"}:
             return ()

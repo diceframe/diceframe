@@ -1,0 +1,8 @@
+# Messages returned by src/webui/services/creator_playtest.py.
+"zh-CN":
+  install_failed: "安装内容包失败：%{detail}"
+  enable_failed: "启用内容包失败：%{detail}"
+  no_adventure: "这个内容包没有可试玩的冒险"
+  unsupported: "该规则没有快速建角预设，请用创建向导试玩"
+  game_name: "试玩 · %{name}"
+  starter_name: "试玩角色"

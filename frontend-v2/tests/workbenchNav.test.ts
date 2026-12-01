@@ -27,10 +27,10 @@ describe('workbench nav', () => {
     expect(groups.some(group => group.id === 'source')).toBe(true)
   })
 
-  it('gameplay project exposes design docs and contract', () => {
+  it('gameplay project exposes editable design docs and contract', () => {
     const files = { 'plugin.json': '{}', 'docs/gameplay-design.md': '# design' }
     const groups = buildNav(files, 'gameplay', true)
-    expect(groups.some(group => group.items.some(item => item.view === 'gameplay'))).toBe(true)
+    expect(groups.some(group => group.items.some(item => item.view === 'doc'))).toBe(true)
     expect(groups.some(group => group.items.some(item => item.view === 'contract'))).toBe(true)
   })
 
@@ -59,11 +59,13 @@ describe('workbench nav', () => {
     expect(story.items.find(item => item.path === 'adventures/pack/adventure.json')!.view).toBe('scenes')
   })
 
-  it('plugin.json opens the manifest form view', () => {
+  it('plugin.json opens the manifest form, README opens the doc editor', () => {
     const groups = buildNav({ 'plugin.json': '{}', 'README.md': '#r' }, 'adventure', true)
     const project = groups.find(group => group.id === 'project')!
     expect(project.items.find(item => item.path === 'plugin.json')!.view).toBe('manifest')
-    expect(project.items.find(item => item.path === 'README.md')!.view).toBe('source')
+    const readme = project.items.find(item => item.path === 'README.md')!
+    expect(readme.view).toBe('doc')
+    expect(readme.label).toBe('说明文档')
   })
 
   it('any content/<type> entity gets the form: items and monsters too', () => {
@@ -76,8 +78,8 @@ describe('workbench nav', () => {
     const story = buildNav(files, 'adventure', true).find(group => group.id === 'story')!
     expect(story.items.find(item => item.path === 'content/items/sword.json')!.view).toBe('entity')
     expect(story.items.find(item => item.path === 'adventures/p/content/monsters/goblin.json')!.view).toBe('entity')
-    // rules files are not the generic entity view (they fall back to source here)
-    expect(story.items.find(item => item.path === 'adventures/p/content/rules/extra.json')?.view).toBe('source')
+    // rules files are not the generic entity view; they fall back to the derived JSON form
+    expect(story.items.find(item => item.path === 'adventures/p/content/rules/extra.json')?.view).toBe('jsonform')
   })
 
   it('pack world books (content/lorebooks/*.json) get the lorebook view', () => {
@@ -86,10 +88,27 @@ describe('workbench nav', () => {
     expect(lore.items.map(item => item.view)).toEqual(['lorebook', 'lorebook'])
   })
 
-  it('markdown docs appear as a readable group for non-gameplay kinds', () => {
+  it('markdown docs appear as an editable doc group for non-gameplay kinds', () => {
     const groups = buildNav({ 'plugin.json': '{}', 'docs/gameplay-design.md': '# x' }, 'adventure', true)
     const docs = groups.find(group => group.id === 'docs')!
     expect(docs.items[0].path).toBe('docs/gameplay-design.md')
-    expect(docs.items[0].view).toBe('gameplay')
+    expect(docs.items[0].view).toBe('doc')
+  })
+
+  it('pack manifest, other adventure JSON and locale overrides get the derived JSON form', () => {
+    const files = {
+      'plugin.json': '{}',
+      'adventures/pack/manifest.json': '{}',
+      'adventures/pack/events/fire.json': '{}',
+      'adventures/pack/locales/zh-CN/guide.json': '{}',
+    }
+    const groups = buildNav(files, 'adventure', true)
+    const story = groups.find(group => group.id === 'story')!
+    expect(story.items.find(item => item.path === 'adventures/pack/manifest.json')!.view).toBe('jsonform')
+    expect(story.items.find(item => item.path === 'adventures/pack/manifest.json')!.label).toBe('打包清单')
+    expect(story.items.find(item => item.path === 'adventures/pack/events/fire.json')!.view).toBe('jsonform')
+    const locales = groups.find(group => group.id === 'locales')!
+    expect(locales.items[0].view).toBe('jsonform')
+    expect(locales.items[0].label).toBe('zh-CN/guide')
   })
 })

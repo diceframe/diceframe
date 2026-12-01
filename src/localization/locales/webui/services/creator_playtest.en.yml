@@ -1,0 +1,8 @@
+# Messages returned by src/webui/services/creator_playtest.py.
+en:
+  install_failed: "Could not install the pack: %{detail}"
+  enable_failed: "Could not enable the pack: %{detail}"
+  no_adventure: "This pack has no adventure to playtest"
+  unsupported: "This rule has no quick character preset; use the create wizard"
+  game_name: "Playtest · %{name}"
+  starter_name: "Playtest character"

@@ -3,8 +3,8 @@
 // center work surface dispatches on the selected item's view kind.
 
 export type NavView =
-  | 'overview' | 'manuscript' | 'structure' | 'source'
-  | 'entity' | 'scenes' | 'lorebook' | 'manifest' | 'rule' | 'mechanisms' | 'gameplay' | 'contract' | 'toolkit' | 'perms'
+  | 'overview' | 'manuscript' | 'structure' | 'source' | 'doc' | 'jsonform'
+  | 'entity' | 'scenes' | 'lorebook' | 'manifest' | 'rule' | 'mechanisms' | 'assets' | 'contract' | 'toolkit' | 'perms'
 
 export interface NavItem {
   id: string
@@ -20,9 +20,31 @@ export interface NavGroup {
 }
 
 const PROJECT_FILES = ['plugin.json', 'config.schema.json', 'README.md', 'manifest.json']
+const LOCALE_FILE_RE = /(^|\/)locales\/[^/]+\/[^/]+\.json$/
 
 function isProjectFile(path: string): boolean {
   return PROJECT_FILES.includes(path)
+}
+
+const PROJECT_LABELS: Record<string, [string, string]> = {
+  'plugin.json': ['工程信息', 'Project info'],
+  'README.md': ['说明文档', 'Readme'],
+  'config.schema.json': ['配置结构', 'Config schema'],
+  'manifest.json': ['清单', 'Manifest'],
+}
+
+// Every project file gets a friendly surface: manifests/JSON open a form, prose
+// opens a Markdown editor, and only genuinely code-like files stay as source.
+function projectView(path: string): NavView {
+  if (path === 'plugin.json') return 'manifest'
+  if (path.toLowerCase().endsWith('.md')) return 'doc'
+  if (path.toLowerCase().endsWith('.json')) return 'jsonform'
+  return 'source'
+}
+
+function projectLabel(path: string, zh: boolean): string {
+  const pair = PROJECT_LABELS[path]
+  return pair ? (zh ? pair[0] : pair[1]) : path
 }
 
 function manuscriptFiles(files: Record<string, string>): string[] {
@@ -49,7 +71,7 @@ export function buildNav(files: Record<string, string>, kind: string, zh: boolea
   const projectGroup: NavGroup = {
     id: 'project', label: L('工程', 'Project'),
     items: Object.keys(files).filter(isProjectFile).sort()
-      .map(path => ({ id: `src:${path}`, label: path, view: (path === 'plugin.json' ? 'manifest' : 'source') as NavView, path })),
+      .map(path => ({ id: `src:${path}`, label: projectLabel(path, zh), view: projectView(path), path })),
   }
 
   if (kind === 'rule') {
@@ -66,7 +88,7 @@ export function buildNav(files: Record<string, string>, kind: string, zh: boolea
     const docs = under(files, 'docs/', '.md')
     groups.push({
       id: 'design', label: L('设计', 'Design'),
-      items: docs.map(path => ({ id: `doc:${path}`, label: stem(path), view: 'gameplay' as NavView, path })),
+      items: docs.map(path => ({ id: `doc:${path}`, label: stem(path), view: 'doc' as NavView, path })),
     })
     groups.push({ id: 'impl', label: L('实现', 'Implementation'), items: [{ id: 'contract', label: L('Provider 契约清单', 'Provider checklist'), view: 'contract' }] })
   } else if (kind === 'toolkit') {
@@ -88,10 +110,7 @@ export function buildNav(files: Record<string, string>, kind: string, zh: boolea
       .filter(path => ENTITY_RE.test(path))
       .sort()
       .map(path => ({ id: `ent:${path}`, label: stem(path), view: 'entity' as NavView, path }))
-    const otherStory = under(files, 'adventures/')
-      .filter(path => path.endsWith('.json') && !path.endsWith('manifest.json') && !path.endsWith('adventure.json') && !ENTITY_RE.test(path))
-      .map(path => ({ id: `src:${path}`, label: stem(path), view: 'source' as NavView, path }))
-    const storyItems = [...entityItems, ...otherStory]
+    const storyItems = [...entityItems]
     // Ship-with-pack world books: content/lorebooks/*.json (lorebook-v3), root or nested.
     const LOREBOOK_RE = /(^|\/)content\/lorebooks\/[^/]+\.json$/
     const lorebookItems = Object.keys(files)
@@ -100,6 +119,17 @@ export function buildNav(files: Record<string, string>, kind: string, zh: boolea
       .map(path => ({ id: `lore:${path}`, label: stem(path), view: 'lorebook' as NavView, path }))
     if (lorebookItems.length) {
       groups.push({ id: 'lorebooks', label: L('世界书', 'World books'), items: lorebookItems })
+    }
+    // Other adventure JSON (pack manifest, events, …) gets a derived form instead
+    // of raw source; locale overrides get their own group below.
+    const manifestJson = (path: string) => path.split('/').pop()?.toLowerCase() === 'manifest.json'
+    for (const path of under(files, 'adventures/').filter(path => path.toLowerCase().endsWith('.json') && !path.endsWith('adventure.json') && !ENTITY_RE.test(path) && !LOREBOOK_RE.test(path) && !LOCALE_FILE_RE.test(path)).sort()) {
+      storyItems.push({
+        id: `src:${path}`,
+        label: manifestJson(path) ? L('打包清单', 'Pack manifest') : stem(path),
+        view: 'jsonform' as NavView,
+        path,
+      })
     }
     // Without a manuscript, the adventure graph itself is the story source.
     if (!ms.length) {
@@ -114,15 +144,27 @@ export function buildNav(files: Record<string, string>, kind: string, zh: boolea
     }
   }
 
+  // Locale overrides live next to the content they translate; a table beats raw JSON.
+  const localeItems = Object.keys(files)
+    .filter(path => LOCALE_FILE_RE.test(path))
+    .sort()
+    .map(path => ({
+      id: `loc:${path}`,
+      label: path.split('/').slice(-2).join('/').replace(/\.json$/i, ''),
+      view: 'jsonform' as NavView,
+      path,
+    }))
+  if (localeItems.length) groups.push({ id: 'locales', label: L('本地化', 'Locales'), items: localeItems })
+
   if (projectGroup.items.length) groups.push(projectGroup)
-  // Markdown docs (e.g. gameplay design added in place) get a readable group
+  // Markdown docs (e.g. gameplay design added in place) get an editable group
   // for kinds that don't already surface a design group.
   if (kind !== 'gameplay') {
     const docs = under(files, 'docs/', '.md')
     if (docs.length) {
       groups.splice(groups.length - (projectGroup.items.length ? 1 : 0), 0, {
         id: 'docs', label: L('文档', 'Docs'),
-        items: docs.map(path => ({ id: `src:${path}`, label: stem(path), view: 'gameplay' as NavView, path })),
+        items: docs.map(path => ({ id: `src:${path}`, label: stem(path), view: 'doc' as NavView, path })),
       })
     }
   }

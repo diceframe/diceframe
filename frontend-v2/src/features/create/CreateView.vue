@@ -77,16 +77,25 @@ function canonicalLaunchSource(query: Record<string, unknown>): string {
 }
 const capturedLaunchSource = canonicalLaunchSource(route.query)
 const capturedLaunchSeed = typeof route.query.seed === 'string' ? route.query.seed.trim() : ''
-const returnTo = computed(() => route.query.return_to === 'library' ? 'library' : 'overview')
-const returnLabel = computed(() => returnTo.value === 'library'
-  ? gameDefault('返回内容库', 'Back to Content Library', 'Zur Inhaltsbibliothek', 'コンテンツライブラリに戻る', 'Вернуться в библиотеку контента')
-  : gameDefault('返回我的游戏', 'Back to My Games', 'Zu Meine Spiele', 'マイゲームに戻る', 'Вернуться в мои игры'))
+const returnToStudio = computed(() => route.query.return_to === 'studio' && typeof route.query.studio === 'string' && route.query.studio.trim())
+const returnTo = computed(() => returnToStudio.value ? 'creator-studio' : route.query.return_to === 'library' ? 'library' : 'overview')
+const returnLabel = computed(() => returnToStudio.value
+  ? gameDefault('返回创作工坊', 'Back to Creator Studio', 'Zurück zur Kreativwerkstatt', 'クリエイターに戻る', 'Вернуться в мастерскую')
+  : returnTo.value === 'library'
+    ? gameDefault('返回内容库', 'Back to Content Library', 'Zur Inhaltsbibliothek', 'コンテンツライブラリに戻る', 'Вернуться в библиотеку контента')
+    : gameDefault('返回我的游戏', 'Back to My Games', 'Zu Meine Spiele', 'マイゲームに戻る', 'Вернуться в мои игры'))
 const draftSource = computed(() => {
   return { source: capturedLaunchSource, seed: capturedLaunchSeed }
 })
 const draftReady = ref(false)
 const restoringDraft = ref(false)
-function navigateBack(): void { void router.push({ name: returnTo.value }) }
+function navigateBack(): void {
+  if (returnToStudio.value) {
+    void router.push({ name: 'creator-studio', params: { projectId: returnToStudio.value } })
+    return
+  }
+  void router.push({ name: returnTo.value })
+}
 function sessionToken(): string | null {
   try {
     if (typeof localStorage === 'undefined') return null

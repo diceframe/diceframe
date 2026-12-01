@@ -93,6 +93,10 @@ class CombatAvailabilityMixin:
         def _distance(self, combat: dict[str, Any], first: str, second: str) -> int: ...
         @staticmethod
         def _feature_character(actor: dict[str, Any]) -> dict[str, Any]: ...
+        def _feature_combat_capabilities(
+            self, actor: dict[str, Any], economy: dict[str, Any],
+            *, include_unavailable: bool = False,
+        ) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
         def _feature_used_this_turn(
             combat: dict[str, Any], actor_id: str, feature_id: str,
@@ -141,12 +145,7 @@ class CombatAvailabilityMixin:
         re-entered while raging, and Sustain Rage is meaningless outside it.
         """
 
-        # Two-argument super(): the engine class is rebuilt by
-        # @dataclass(slots=True), and the base implementation lives in
-        # CombatViewMixin, which this mixin must precede in the MRO.
-        # mypy only sees this mixin's own bases, not the engine MRO that puts
-        # CombatViewMixin behind it, so the cooperative call needs a waiver.
-        views = super(CombatAvailabilityMixin, self)._available_class_capabilities(  # type: ignore[misc]
+        views = self._feature_combat_capabilities(
             actor, economy, include_unavailable=include_unavailable,
         )
         if not views:
