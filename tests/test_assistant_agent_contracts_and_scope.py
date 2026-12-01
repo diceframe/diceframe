@@ -240,3 +240,41 @@ def test_bound_history_preserves_first_and_recent_messages_within_budget() -> No
     assert bounded[0]["parts"][0]["content"] == "initial task"
     assert bounded[-1]["parts"][0]["content"].startswith("step-79-")
     assert len(bounded) < len(history)
+
+
+def test_assistant_agent_memory_is_pure_leaf_and_reexported() -> None:
+    from src.webui.services import assistant_agent_memory
+
+    imports = _imported_modules(SERVICES_DIR / "assistant_agent_memory.py")
+    assert not any(mod.startswith("src.") for mod in imports), (
+        f"assistant_agent_memory must stay a pure leaf module, got: {sorted(imports)}"
+    )
+    for name in (
+        "MEMORY_LIMIT",
+        "MEMORY_RECENT",
+        "MEMORY_BOOTSTRAP",
+        "_bounded_conversation",
+        "_bounded_observation",
+        "_creator_project_card",
+        "_memory_turn",
+        "_merge_memory",
+        "_scope_conflict",
+        "_session_scope",
+    ):
+        assert getattr(assistant_agent, name) is getattr(assistant_agent_memory, name)
+    assert callable(assistant_agent._memory_conversation)
+
+
+def test_assistant_routes_and_services_participate_in_zero_import_cycles() -> None:
+    import scripts.audit_architecture as aa
+
+    paths = sorted((aa.ROOT / "src").rglob("*.py"))
+    modules = {aa._module_name(p) for p in paths}
+    graph = {aa._module_name(p): aa._imports(p, aa._module_name(p), modules) for p in paths}
+    assistant_cycles = [
+        sorted(cycle)
+        for cycle in aa.import_cycles(graph)
+        if any("assistant" in mod for mod in cycle)
+    ]
+    assert assistant_cycles == [], f"Assistant modules must not be in any import cycle: {assistant_cycles}"
+

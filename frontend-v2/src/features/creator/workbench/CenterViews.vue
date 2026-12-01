@@ -22,6 +22,7 @@ const props = defineProps<{
   busy?: boolean
   structure?: CreatorAdventureStructure[]
   hasStructuredForm?: boolean
+  refreshToken?: number
 }>()
 const emit = defineEmits<{
   save: [path: string, content: string]
@@ -38,7 +39,6 @@ const overview = computed(() => computeContentOverview(props.files, props.kind, 
 // ── Source editor ───────────────────────────────────────────
 const advanced = ref(false)
 const draft = ref('')
-watch(() => props.path, () => { advanced.value = false; draft.value = props.path ? (props.files[props.path] || '') : '' }, { immediate: true })
 function startAdvanced() { draft.value = props.path ? (props.files[props.path] || '') : ''; advanced.value = true }
 function saveSource() { if (props.path) emit('save', props.path, draft.value) }
 
@@ -68,16 +68,6 @@ const structure = computed(() => {
 // ── Rule form (editable, schema-driven) ─────────────────────
 const ruleState = ref<Record<string, unknown>>({})
 const ruleValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'rule') return
-  try {
-    ruleState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    ruleValid.value = true
-  } catch {
-    ruleState.value = {}
-    ruleValid.value = false
-  }
-}, { immediate: true })
 const ruleDescriptor = computed<SchemaDescriptor>(() => ({
   fields: [
     { path: 'dice_system', label: props.zh ? '骰制' : 'Dice system', type: 'text', placeholder: 'd20' },
@@ -118,16 +108,6 @@ function saveRule() {
 // ── Entity form (npc / location / encounter) ────────────────
 const entityState = ref<Record<string, unknown>>({})
 const entityValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'entity') return
-  try {
-    entityState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    entityValid.value = true
-  } catch {
-    entityState.value = {}
-    entityValid.value = false
-  }
-}, { immediate: true })
 const entityDescriptor = computed<SchemaDescriptor>(() => descriptorFromValue(entityState.value, { zh: props.zh }))
 function saveEntity() {
   if (props.path) emit('save', props.path, JSON.stringify(entityState.value, null, 2))
@@ -136,16 +116,6 @@ function saveEntity() {
 // ── Scenes (adventure graph nodes) ──────────────────────────
 const scenesState = ref<Record<string, unknown>>({})
 const scenesValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'scenes') return
-  try {
-    scenesState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    scenesValid.value = true
-  } catch {
-    scenesState.value = {}
-    scenesValid.value = false
-  }
-}, { immediate: true })
 const sceneNodes = computed(() => getArray(scenesState.value, 'nodes'))
 function sceneId(index: number): string { return String(sceneNodes.value[index]?.id ?? `scene-${index}`) }
 function sceneValue(index: number, key: string): string {
@@ -269,27 +239,12 @@ const assetGroups = computed(() => {
 // ── Markdown doc (README / design notes) ────────────────────
 const docEditing = ref(false)
 const docDraft = ref('')
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'doc') return
-  docEditing.value = false
-  docDraft.value = props.path ? (props.files[props.path] || '') : ''
-}, { immediate: true })
 function startDocEdit() { docDraft.value = props.path ? (props.files[props.path] || '') : ''; docEditing.value = true }
 function saveDoc() { if (props.path) emit('save', props.path, docDraft.value) }
 
 // ── Generic JSON form (pack manifest, locales, other adventure JSON) ──
 const jsonState = ref<Record<string, unknown>>({})
 const jsonValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'jsonform') return
-  try {
-    jsonState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    jsonValid.value = true
-  } catch {
-    jsonState.value = {}
-    jsonValid.value = false
-  }
-}, { immediate: true })
 const jsonDescriptor = computed<SchemaDescriptor>(() => descriptorFromValue(jsonState.value, { zh: props.zh }))
 function saveJson() {
   if (props.path) emit('save', props.path, JSON.stringify(jsonState.value, null, 2))
@@ -298,16 +253,6 @@ function saveJson() {
 // ── Manifest (plugin.json) ──────────────────────────────────
 const manifestState = ref<Record<string, unknown>>({})
 const manifestValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'manifest') return
-  try {
-    manifestState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    manifestValid.value = true
-  } catch {
-    manifestState.value = {}
-    manifestValid.value = false
-  }
-}, { immediate: true })
 const manifestDescriptor = computed<SchemaDescriptor>(() => ({
   fields: [
     { path: 'id', label: props.zh ? '标识' : 'ID', type: 'readonly', placeholder: 'pack-id' },
@@ -353,16 +298,6 @@ function saveManifest() {
 // ── World book (lorebook-v3) ────────────────────────────────
 const lorebookState = ref<Record<string, unknown>>({})
 const lorebookValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'lorebook') return
-  try {
-    lorebookState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    lorebookValid.value = true
-  } catch {
-    lorebookState.value = {}
-    lorebookValid.value = false
-  }
-}, { immediate: true })
 const lorebookDescriptor = computed<SchemaDescriptor>(() => ({
   fields: [{ path: 'data.lorebook.name', label: props.zh ? '书名' : 'Book name', type: 'text' }],
   lists: [{
@@ -420,9 +355,94 @@ function runTool() {
 }
 
 function renderMd(text: string): string { return renderSafeMarkdown(text) }
+
+// ── Unified file synchronization & external-update guard ─────
+const loadedFileText = ref('')
+const loadedJsonCanonical = ref('')
+const externalUpdatePending = ref(false)
+
+function parseJsonInto(raw: string, stateRef: typeof ruleState, validRef: typeof ruleValid) {
+  try {
+    const parsed = JSON.parse(raw || '{}')
+    stateRef.value = parsed
+    validRef.value = true
+    loadedJsonCanonical.value = JSON.stringify(parsed)
+  } catch {
+    stateRef.value = {}
+    validRef.value = false
+    loadedJsonCanonical.value = ''
+  }
+}
+
+function syncActiveViewFromFiles(resetMode: boolean) {
+  const raw = props.path ? (props.files[props.path] || '') : ''
+  loadedFileText.value = raw
+  loadedJsonCanonical.value = ''
+  externalUpdatePending.value = false
+  if (props.view === 'source') {
+    if (resetMode) advanced.value = false
+    draft.value = raw
+  } else if (props.view === 'doc') {
+    if (resetMode) docEditing.value = false
+    docDraft.value = raw
+  } else if (props.view === 'rule') {
+    parseJsonInto(raw, ruleState, ruleValid)
+  } else if (props.view === 'entity') {
+    parseJsonInto(raw, entityState, entityValid)
+  } else if (props.view === 'scenes') {
+    parseJsonInto(raw, scenesState, scenesValid)
+  } else if (props.view === 'jsonform') {
+    parseJsonInto(raw, jsonState, jsonValid)
+  } else if (props.view === 'manifest') {
+    parseJsonInto(raw, manifestState, manifestValid)
+  } else if (props.view === 'lorebook') {
+    parseJsonInto(raw, lorebookState, lorebookValid)
+  }
+}
+
+function isActiveViewDirty(): boolean {
+  if (props.view === 'source') return advanced.value && draft.value !== loadedFileText.value
+  if (props.view === 'doc') return docEditing.value && docDraft.value !== loadedFileText.value
+  if (props.view === 'rule') return ruleValid.value && JSON.stringify(ruleState.value) !== loadedJsonCanonical.value
+  if (props.view === 'entity') return entityValid.value && JSON.stringify(entityState.value) !== loadedJsonCanonical.value
+  if (props.view === 'scenes') return scenesValid.value && JSON.stringify(scenesState.value) !== loadedJsonCanonical.value
+  if (props.view === 'jsonform') return jsonValid.value && JSON.stringify(jsonState.value) !== loadedJsonCanonical.value
+  if (props.view === 'manifest') return manifestValid.value && JSON.stringify(manifestState.value) !== loadedJsonCanonical.value
+  if (props.view === 'lorebook') return lorebookValid.value && JSON.stringify(lorebookState.value) !== loadedJsonCanonical.value
+  return false
+}
+
+watch([() => props.path, () => props.view], () => {
+  syncActiveViewFromFiles(true)
+}, { immediate: true })
+
+watch(
+  [() => props.revision, () => (props.path ? props.files[props.path] : undefined)],
+  () => {
+    if (!props.path) return
+    const nextRaw = props.files[props.path] || ''
+    if (nextRaw === loadedFileText.value) return
+    if (isActiveViewDirty()) externalUpdatePending.value = true
+    else syncActiveViewFromFiles(false)
+  },
+)
+
+watch(() => props.refreshToken, () => {
+  if (props.path) syncActiveViewFromFiles(false)
+})
 </script>
 
 <template>
+  <div v-if="externalUpdatePending" class="cw-external-update" role="status" data-testid="center-external-update">
+    <span>{{ zh ? `当前文件已在后台更新（r${revision}），是否用最新内容刷新预览？` : `Current file updated to r${revision}. Refresh preview with latest content?` }}</span>
+    <button type="button" class="cw-btn primary" data-testid="center-reload-latest" @click="syncActiveViewFromFiles(false)">
+      {{ zh ? '刷新预览' : 'Refresh preview' }}
+    </button>
+    <button type="button" class="cw-btn" @click="externalUpdatePending = false">
+      {{ zh ? '保留当前编辑' : 'Keep my edits' }}
+    </button>
+  </div>
+
   <!-- Overview -->
   <div v-if="view === 'overview'" class="cw-body">
     <div class="cw-head"><strong>{{ zh ? '内容总览' : 'Overview' }}</strong><span class="cw-meta">r{{ revision }}</span></div>
@@ -730,5 +750,7 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
 .cw-asset { padding: 4px 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); color: var(--df-text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
 .cw-asset:hover { border-color: var(--df-interactive); color: var(--df-text); }
 .cw-import { display: flex; gap: 6px; align-items: center; }
+.cw-external-update { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid color-mix(in srgb, var(--df-interactive) 35%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-1)); font-size: 12px; color: var(--df-text); }
+.cw-external-update span { flex: 1; min-width: 180px; }
 @media (max-width: 560px) { .cw-grid2 { grid-template-columns: 1fr; } }
 </style>
