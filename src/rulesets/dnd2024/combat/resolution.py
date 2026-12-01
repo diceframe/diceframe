@@ -87,6 +87,7 @@ from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION, effective_armor_class
 from .attack_resolution import CombatAttackResolutionMixin
 from .attack_riders import CombatAttackRidersMixin
+from .enemy_forms import CombatEnemyFormMixin
 from .saving_throws import CombatSavingThrowsMixin
 from .triggered_spells import HIT_SPELL_DECISION
 # Indomitable Might is a passive declaration on the character, but the check
@@ -202,6 +203,7 @@ def _with_climb_speed(
 
 class CombatResolutionMixin(
     CombatAttackResolutionMixin, CombatAttackRidersMixin, CombatSavingThrowsMixin,
+    CombatEnemyFormMixin,
 ):
     """Turn validated intents and server RNG into immutable event batches.
 

@@ -1035,7 +1035,9 @@ def parse_save_action(action: dict) -> dict | None:
     return action_row
 
 
-def map_actions(actions: list[dict], attacks: list[dict]) -> list[dict]:
+def map_actions(
+    actions: list[dict], attacks: list[dict], record_size: str = "",
+) -> list[dict]:
     """The stat block's ``actions[]``: Multiattack and save-based actions.
 
     两遍：先把豁免型动作编好号，再解析 Multiattack——后者可以引用同一档案里
@@ -1044,6 +1046,7 @@ def map_actions(actions: list[dict], attacks: list[dict]) -> list[dict]:
 
     by_index: dict[int, dict] = {}
     save_actions: list[dict] = []
+    form_actions: list[dict] = []
     for index, action in enumerate(actions):
         action_type = str(action.get("action_type") or "ACTION")
         # S0-MM9A：`BONUS_ACTION` 里凡是能解析成"一次豁免 + 结果行"的，就是
@@ -1052,6 +1055,15 @@ def map_actions(actions: list[dict], attacks: list[dict]) -> list[dict]:
             continue
         if str(action.get("name") or "").strip().lower() == "multiattack":
             continue
+        if action_type == "BONUS_ACTION":
+            # 形态优先：Shape-Shift 的正文里没有豁免，不会被误判成存档动作，
+            # 但把顺序写死能让"两种都像"的情况有唯一答案。
+            form_action = parse_shape_shift(action, str(record_size or ""))
+            if form_action is not None:
+                form_action["id"] = f"form-{len(form_actions)}"
+                form_actions.append(form_action)
+                by_index[index] = form_action
+                continue
         parsed = parse_save_action(action)
         if parsed is None:
             continue
@@ -1378,6 +1390,133 @@ _SAVE_TARGET_PRECONDITION_RE = re.compile(
 )
 
 
+#: "shape-shifts into a Large wolf-humanoid hybrid or a Medium wolf" /
+#: "shape-shifts to resemble a rat (Speed 20 ft.), a raven (…)". 两种写法都只给
+#: 形态名；尺寸有时写、有时不写，速度更少。没写的就继承 stat block——原文说的是
+#: "statistics are the same"，那不是猜测。
+_SHAPE_ITEM_RE = re.compile(
+    r"^\s*(?:a |an )?(?:(?P<size>tiny|small|medium|large|huge|gargantuan)\s+)?"
+    r"(?P<name>[a-z][a-z -]*?)\s*(?:\((?P<extra>[^)]*)\))?\s*$",
+    re.IGNORECASE,
+)
+_SHAPE_SIZE_WORDS = frozenset({
+    "tiny", "small", "medium", "large", "huge", "gargantuan",
+    "humanoid", "object", "form", "creature", "true",
+})
+#: "Speed 20 ft." / "Fly 60 ft." / "20 ft., Climb 20 ft." —— 只有括注里写了才覆盖。
+_SHAPE_SPEED_RE = re.compile(
+    r"(?:(?P<kind>fly|swim|climb|burrow)\s+)?(?:speed\s+)?(?P<feet>\d+)\s*(?:ft|feet)",
+    re.IGNORECASE,
+)
+
+
+def _shape_form_items(text: str) -> list[str]:
+    """The comma/or list after "shape-shifts" — the forms, as written."""
+
+    lowered = text.lower()
+    marker = lowered.find("shape-shift")
+    if marker < 0:
+        return []
+    tail = text[marker:]
+    # 去掉引导语，留下形态列表本身。
+    for lead in ("shape-shifts into", "shape-shifts to resemble", "shape-shifts to", "shape-shift into"):
+        index = tail.lower().find(lead)
+        if index >= 0:
+            tail = tail[index + len(lead):]
+            break
+    # "or it returns to its true form" 之后不是形态；句子结束也不是。
+    stop = tail.lower().find("or it returns")
+    if stop >= 0:
+        tail = tail[:stop]
+    sentence = tail.find(". ")
+    if sentence >= 0:
+        tail = tail[:sentence]
+    # 只在括号外切分：`a raven (20 ft., Fly 60 ft.)` 里的逗号属于同一形态。
+    parts: list[str] = []
+    current = ""
+    depth = 0
+    index = 0
+    while index < len(tail):
+        char = tail[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth = max(0, depth - 1)
+        if depth == 0 and tail[index:index + 2] == ", ":
+            parts.append(current)
+            current = ""
+            index += 2
+            if tail[index:index + 3].lower() == "or ":
+                index += 3
+            continue
+        if depth == 0 and tail[index:index + 4].lower() == " or ":
+            parts.append(current)
+            current = ""
+            index += 4
+            continue
+        current += char
+        index += 1
+    parts.append(current)
+    return [item for item in (part.strip(" .") for part in parts) if item]
+
+
+def parse_shape_shift(action: dict, own_size: str = "") -> dict | None:
+    """``Shape-Shift`` 作为一个 ``form_change`` 动作。
+
+    尺寸没写就继承 stat block 的尺寸（原文："statistics are the same"）；显式
+    写了就照写。速度只在括注里写了才覆盖。解析不出两个形态就整条不解析——一个
+    "只能变一半"的形态表会让这只怪在错误的形态里打架。
+    """
+
+    text = str(action.get("desc") or "")
+    forms: list[dict] = []
+    for item in _shape_form_items(text):
+        match = _SHAPE_ITEM_RE.match(item)
+        if match is None:
+            continue
+        name = re.sub(r"[^a-z0-9]+", "-", match.group("name").strip().lower()).strip("-")
+        # 读不出一个像样的形态名就整条放弃：Succubus 的原文是"Medium 或 Small
+        # Humanoid"，那是"任选尺寸的人形"而不是两个形态，硬切只会切出垃圾。
+        if (
+            len(name) < 3
+            or name in _SHAPE_SIZE_WORDS
+            or any(word in name for word in ("except", "its", "back", "true", "statistics"))
+        ):
+            return None
+        form: dict = {
+            "id": name[:32],
+            "size": (match.group("size") or own_size or "").lower(),
+        }
+        extra = match.group("extra") or ""
+        speeds = {
+            ("walk" if (m.group("kind") or "").lower() in {"", "speed"} else m.group("kind").lower()):
+            int(m.group("feet"))
+            for m in _SHAPE_SPEED_RE.finditer(extra)
+        }
+        if speeds:
+            form["speeds"] = speeds
+        if not form["size"]:
+            # 连自己的尺寸都读不出来：不猜，整条不解析。
+            return None
+        forms.append(form)
+    deduped: list[dict] = []
+    seen: set[str] = set()
+    for form in forms:
+        if form["id"] in seen:
+            continue
+        seen.add(form["id"])
+        deduped.append(form)
+    if len(deduped) < 2:
+        return None
+    return {
+        "id": "form-0",
+        "name": str(action.get("name") or "Shape-Shift"),
+        "kind": "form_change",
+        "cost": "bonus_action",
+        "forms": deduped[:3],
+    }
+
+
 def bonus_action_maps_to_save(action: dict) -> bool:
     """Whether a ``BONUS_ACTION`` maps as a plain save action.
 
@@ -1415,6 +1554,7 @@ def _bonus_action_shape(desc: str) -> str:
 
 
 def unmapped(record: dict) -> list[str]:
+    size = str(record.get("size") or "")
     """这个条目里**真的**被丢掉了的动作/特质名。
 
     S0-MM7 之前这里是"再解析一遍 prose"，与 ``map_*`` 是两份实现，于是出现了
@@ -1433,7 +1573,7 @@ def unmapped(record: dict) -> list[str]:
     actions = record.get("actions") or []
     attacks = map_attacks(actions)
     mapped = {str(attack.get("name") or ""): attack for attack in attacks}
-    mapped_actions = map_actions(actions, attacks)
+    mapped_actions = map_actions(actions, attacks, str(record.get("size") or ""))
     dropped: list[str] = []
     for action in actions:
         name = str(action.get("name") or "")
@@ -1449,6 +1589,8 @@ def unmapped(record: dict) -> list[str]:
                 # S0-MM9A：能解析成存档动作的已经在 map_actions 里落地，走到这里
                 # 的都是别的形状。把"别的形状"分成可读的几类，账本才看得出下一步
                 # 该做哪一片（MM9B 形态 / MM9C 位移 / 施法 / 预算转换）。
+                if parse_shape_shift(action, size) is not None:
+                    continue
                 if not bonus_action_maps_to_save(action):
                     dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")
                 continue

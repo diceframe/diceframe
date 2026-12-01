@@ -347,6 +347,8 @@ class Dnd2024CombatEngine(
             events.extend(self._multiattack_events(instance, combat, intent, rng))
         elif intent_type == "save_action":
             events.extend(self._save_action_events(instance, combat, intent, rng))
+        elif intent_type == "form.change":
+            events.extend(self._form_change_events(instance, combat, intent))
         elif intent_type == "escape":
             events.extend(
                 self._escape_events(combat, intent, self._actor_view(instance, combat, actor_id), rng)

@@ -105,6 +105,7 @@ from .validation_spells import CombatValidationSpellsMixin
 from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
+from .validation_forms_enemy import validate_form_change
 from .validation_multiattack import validate_multiattack_action, validate_save_action
 
 
@@ -633,6 +634,9 @@ def _validate_enemy_actions(
         if kind == "save_action":
             validate_save_action(action, f"{label} {action_id}")
             continue
+        if kind == "form_change":
+            validate_form_change(action, f"{label} {action_id}")
+            continue
         raise CombatIntentError(f"{label} action kind is not supported")
 
 
@@ -1023,9 +1027,9 @@ class CombatValidationMixin(
         conditions = self._effective_conditions(instance, combat, actor)
         flags = condition_flags(self.catalog.conditions, conditions)
         if flags["incapacitated"] and intent_type in {
-            "attack", "multiattack", "save_action", "escape", "stand_up",
-            "cast_spell", "activate_item", "class_capability", "dash", "dodge",
-            "disengage", "hide", "stabilize", "land_aid",
+            "attack", "multiattack", "save_action", "form.change", "escape",
+            "stand_up", "cast_spell", "activate_item", "class_capability",
+            "dash", "dodge", "disengage", "hide", "stabilize", "land_aid",
         }:
             raise CombatIntentError("an incapacitated actor cannot take actions")
         if flags["speed_zero"] and intent_type == "move":
@@ -1035,13 +1039,13 @@ class CombatValidationMixin(
             intent, intent_type, actor, economy, conditions,
         )
         if intent_type in {
-            "attack", "multiattack", "save_action", "dash", "dodge", "disengage",
-            "hide", "stabilize",
+            "attack", "multiattack", "save_action", "form.change", "dash", "dodge",
+            "disengage", "hide", "stabilize",
         }:
             # S0-MM9A：存档型动作可以声明自己花附赠动作。那种动作不占动作池，
             # 也不吃 Action Surge——Surge 给的是"多一个动作"。
             required = "action"
-            if intent_type == "save_action":
+            if intent_type in {"save_action", "form.change"}:
                 declared = self._declared_action(actor, intent)
                 if (
                     isinstance(declared, dict)
@@ -1136,6 +1140,8 @@ class CombatValidationMixin(
             self._validate_multiattack(instance, combat, intent, actor)
         if intent_type == "save_action":
             self._validate_save_action_intent(instance, combat, intent, actor)
+        if intent_type == "form.change":
+            self._validate_form_change_intent(combat, intent, actor)
         if intent_type == "escape":
             self._validate_escape(intent, actor, economy)
         if intent_type == "stand_up":
