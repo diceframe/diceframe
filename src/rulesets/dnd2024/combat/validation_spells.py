@@ -64,6 +64,22 @@ class CombatValidationSpellsMixin:
             )
         except MetamagicError as exc:
             raise CombatIntentError(str(exc)) from None
+        if effect.get("mode") == "area":
+            # 区域结算自己掷豁免、自己掷骰，拿不到这次施放的超魔计划：Empowered
+            # 的重掷、Heightened 的劣势、Careful 的自动成功都不会发生。照旧接受
+            # 就是"扣了点、事件写 applied、实际什么也没改"，与上面 triggered_damage
+            # 那条同一个理由，所以直接拒绝。Transmuted 不受影响——它改写的是
+            # effect 的 damage_type，结算读的是同一个字段。
+            unsupported = [
+                option for option in (
+                    "empowered_spell", "heightened_spell", "careful_spell",
+                ) if plan.has(option)
+            ]
+            if unsupported:
+                raise CombatIntentError(
+                    "metamagic cannot modify an area spell: "
+                    + ", ".join(unsupported)
+                )
         if plan.has("careful_spell"):
             # 原文：最多等于魅力调整值（至少 1 个）的生物，且必须是本法术的
             # 目标之一——否则 1 点就能让任意多个生物免疫。

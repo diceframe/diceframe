@@ -266,6 +266,35 @@ def test_careful_spell_makes_a_chosen_ally_succeed_automatically() -> None:
     assert save["rolls"] == []          # 自动成功不掷骰
 
 
+def test_an_area_spell_refuses_the_options_settlement_cannot_honour() -> None:
+    """区域结算拿不到这次施放的超魔计划，所以那三个选项必须拒绝而不是扣点。
+
+    接受它们的事件流是"扣了 sorcery points、写了 metamagic.applied、实际
+    没有任何重掷或劣势"——比拒绝更糟，因为它会让玩家以为点了却没生效。
+    """
+
+    engine, instance = _sorcerer(
+        level=10, known=("empowered_spell",), extra_spells=("spell:fireball",),
+    )
+    for option in ("empowered_spell", "heightened_spell", "careful_spell"):
+        payload: dict = {"option_id": option}
+        if option == "empowered_spell":
+            payload["count"] = 1
+        else:
+            payload["target"] = "enemy:goblin-1"
+        result = _cast(engine, instance, {
+            "intent_id": f"area-mm-{option}", "type": "cast_spell",
+            "spell_ref": "spell:fireball", "slot_level": 3,
+            "target_ids": ["enemy:goblin-1"], "metamagic": [payload],
+        }, rolls=[1] * 40)
+        if option != "empowered_spell":
+            # 未选择的选项本来就会被 metamagic.plan 拒掉，这里只关心区域那条。
+            assert result["ok"] is False
+            continue
+        assert result["ok"] is False, result.get("error")
+        assert "area spell" in result["error"], result["error"]
+
+
 def test_heightened_spell_gives_exactly_one_target_disadvantage() -> None:
     engine, instance = _sorcerer(level=10, points=10, known=("heightened_spell",))
     ref, level = _saving_throw_spell(engine, instance)
