@@ -20,10 +20,8 @@ SIZE_BASELINE: dict[str, int] = {
     "frontend-v2/src/features/lorebook/LorebookView.vue": 1778,
     "frontend-v2/src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue": 1820,
     "src/engine/economy.py": 1639,
-    "src/plugin_host/host.py": 2127,
     "src/rulesets/dnd2024/combat/check_windows.py": 1854,
-    "src/rulesets/dnd2024/combat/resolution.py": 1919,
-    "src/rulesets/dnd2024/combat/reducer.py": 1516,
+    "src/rulesets/dnd2024/combat/resolution.py": 1862,
     "src/rulesets/dnd2024/combat/validation.py": 1725,
     "src/rulesets/dnd2024/features/resolver.py": 1958,
     # Crossed 1500 when the feat chain (#902 + #922) merged; extraction is tracked.
