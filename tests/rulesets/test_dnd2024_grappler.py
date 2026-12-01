@@ -10,12 +10,15 @@ from __future__ import annotations
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
-from dnd2024_monk_common import SequenceRng, goblin, monk_instance
+from dnd2024_monk_common import SequenceRng, advance, goblin, monk_instance
 
 LOCALE = "en"
 
 
-def _sheet(runtime: Dnd2024Runtime, *, grappler: bool, equipment: list[str] | None = None) -> dict:
+def _sheet(
+    runtime: Dnd2024Runtime, *, grappler: bool,
+    equipment: list[str] | None = None, level: int = 1,
+) -> dict:
     choices = runtime.builder_choices(None, {"locale": LOCALE})
     preset = next(
         item for item in choices["quick_presets"] if item["id"] == "stalwart_guardian"
@@ -23,6 +26,8 @@ def _sheet(runtime: Dnd2024Runtime, *, grappler: bool, equipment: list[str] | No
     sheet = runtime.finalize_character(
         None, {**preset["draft"], "locale": LOCALE, "name": "Grip"},
     )
+    if level > 1:
+        sheet = advance(runtime, sheet, level)
     sheet["ruleset_character"]["equipment"]["item_refs"] = [
         f"item:{item}" for item in (equipment or [])
     ]
@@ -33,26 +38,54 @@ def _sheet(runtime: Dnd2024Runtime, *, grappler: bool, equipment: list[str] | No
     return sheet
 
 
-def _start(runtime: Dnd2024Runtime, sheet: dict):
+def _start(
+    runtime: Dnd2024Runtime, sheet: dict, *,
+    enemies: list[dict] | None = None, rolls: list[int] | None = None,
+):
     engine, instance = monk_instance(runtime, sheet, uid="gm")
     resolved = engine.resolve_intent(instance, {
         "intent_id": "start", "type": "combat.start", "expected_version": 0,
-        "submitted_by": "gm", "enemies": [goblin(hp=100)],
-    }, SequenceRng([20, 1]))
+        "submitted_by": "gm", "enemies": enemies or [goblin(hp=100)],
+    }, SequenceRng(list(rolls or [20, 1])))
     assert resolved["ok"], resolved
     engine.apply_batch(instance, resolved["event_batch"])
     return engine, instance
 
 
-def _attack(engine, instance, *, rolls, **extra):
+def _goblin(index: int, *, hp: int = 40, parry: bool = False) -> dict:
+    row = goblin(hp=hp)
+    row["id"] = f"goblin-{index}"
+    if parry:
+        row["proficiency_bonus"] = 2
+        row["reactions"] = [
+            {"id": "parry", "kind": "ac_bonus", "bonus": "proficiency"},
+        ]
+    return row
+
+
+def _attack(engine, instance, *, rolls, target_id="enemy:goblin-1", **extra):
     payload = {
         "intent_id": f"attack:{id(rolls)}", "type": "attack",
         "submitted_by": "gm", "actor_id": "player:gm",
-        "target_id": "enemy:goblin-1", "weapon_ref": "unarmed_strike",
+        "target_id": target_id, "weapon_ref": "unarmed_strike",
         "expected_version": ruleset_runtime.state(instance)["version"],
     }
     payload.update(extra)
     return engine.resolve_intent(instance, payload, SequenceRng(list(rolls)))
+
+
+def _conditions(events: list[dict]) -> list[str]:
+    return [
+        str(event.get("condition")) for event in events
+        if event["type"] == "condition.applied"
+    ]
+
+
+def _hp_changes(events: list[dict]) -> list[dict]:
+    return [
+        event for event in events
+        if event["type"] == "resource.changed" and event.get("resource") == "hp"
+    ]
 
 
 def _move(engine, instance, *, distance: int, **extra):
@@ -273,4 +306,196 @@ def test_a_watch_window_that_turns_the_miss_into_a_hit_still_grapples() -> None:
     ]
     assert "grappled" in applied
     assert any(event["type"] == "dnd2024.grapple.started" for event in events)
+
+
+# --------------------------------------------------------------------------
+# Punch and Grab is limited to the Attack action, once per turn
+
+
+def test_an_opportunity_attack_does_not_trigger_punch_and_grab() -> None:
+    """SRD 5.2.1 p87: the benefit belongs to an Unarmed Strike made as part
+    of the Attack action.  An Opportunity Attack is a reaction, so it still
+    resolves the Grapple option but never deals the extra damage."""
+
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, grappler=True))
+    combat = ruleset_runtime.state(instance)["combat"]
+    intent = {
+        "intent_id": "opportunity", "actor_id": "player:gm",
+        "target_id": "enemy:goblin-1", "weapon_ref": "unarmed_strike",
+        "unarmed_option": "grapple",
+    }
+
+    events = engine._attack_events(
+        instance, combat, intent, SequenceRng([15, 1]), opportunity=True,
+    )
+
+    assert _hp_changes(events) == []
+    assert "grappled" in _conditions(events)
+    assert not any(
+        event["type"] == "dnd2024.feature.used"
+        and event.get("feature_id") == "punch_and_grab"
+        for event in events
+    )
+
+
+def test_a_martial_arts_bonus_strike_does_not_trigger_punch_and_grab() -> None:
+    """Martial Arts / Flurry of Blows spend a Bonus Action, not the Attack
+    action, so the granted Unarmed Strike never gets the damage+grapple."""
+
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(runtime, _sheet(runtime, grappler=True))
+    combat = ruleset_runtime.state(instance)["combat"]
+    intent = {
+        "intent_id": "flurry", "actor_id": "player:gm",
+        "target_id": "enemy:goblin-1", "weapon_ref": "unarmed_strike",
+        "unarmed_option": "grapple",
+    }
+
+    events = engine._attack_events(
+        instance, combat, intent, SequenceRng([15, 1]),
+        spend_attack_action=False, granted_by="flurry_of_blows",
+    )
+
+    assert _hp_changes(events) == []
+    assert "grappled" in _conditions(events)
+    assert not any(
+        event["type"] == "dnd2024.feature.used"
+        and event.get("feature_id") == "punch_and_grab"
+        for event in events
+    )
+
+
+def test_extra_attack_does_not_reuse_punch_and_grab_in_the_same_turn() -> None:
+    """Extra Attack gives a second Unarmed Strike, not a second Punch and
+    Grab: the first use spends the once-per-turn budget, so the second hit
+    falls back to the plain Grapple option (no damage)."""
+
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(
+        runtime, _sheet(runtime, grappler=True, level=5),
+    )
+
+    first = _attack(
+        engine, instance, rolls=(15, 1),
+        unarmed_option="grapple", intent_id="first-strike",
+    )
+    assert first["ok"] is True, first.get("error")
+    first_events = first["event_batch"]["events"]
+    assert _hp_changes(first_events)
+    assert any(
+        event["type"] == "dnd2024.feature.used"
+        and event.get("feature_id") == "punch_and_grab"
+        for event in first_events
+    )
+    assert engine.apply_batch(instance, first["event_batch"])["applied"] is True
+
+    second = _attack(
+        engine, instance, rolls=(15, 1),
+        unarmed_option="grapple", intent_id="second-strike",
+    )
+    assert second["ok"] is True, second.get("error")
+    second_events = second["event_batch"]["events"]
+    assert _hp_changes(second_events) == []
+    assert not any(
+        event["type"] == "dnd2024.feature.used"
+        and event.get("feature_id") == "punch_and_grab"
+        for event in second_events
+    )
+    assert "grappled" in _conditions(second_events)
+
+
+# --------------------------------------------------------------------------
+# A defeated target is not grappled, even with other enemies alive
+
+
+def test_a_defeated_enemy_is_not_grappled_when_others_remain() -> None:
+    """The target is still at pre-damage HP in the resolution snapshot, so the
+    check must use the damage events.  With a second enemy alive the fight
+    continues; the corpse must not roll a save or gain ``grappled``."""
+
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(
+        runtime, _sheet(runtime, grappler=True),
+        enemies=[_goblin(1, hp=1), _goblin(2, hp=40)],
+        rolls=[20, 1, 1],
+    )
+
+    result = _attack(
+        engine, instance, rolls=(15, 1),
+        unarmed_option="grapple", target_id="enemy:goblin-1",
+    )
+
+    assert result["ok"] is True, result.get("error")
+    events = result["event_batch"]["events"]
+    assert _hp_changes(events)
+    assert not any(
+        event["type"] == "check.resolved"
+        and event.get("kind") == "unarmed_save"
+        for event in events
+    )
+    assert "grappled" not in _conditions(events)
+    assert not any(
+        event["type"] == "dnd2024.grapple.started" for event in events
+    )
+    assert not any(
+        event["type"] == "dnd2024.combat.ended" for event in events
+    )
+
+
+# --------------------------------------------------------------------------
+# Decision windows defer Punch and Grab until the hit actually commits
+
+
+def test_a_reaction_window_defers_punch_and_grab_until_the_hit_commits() -> None:
+    """A Parry window leaves the hit undecided.  The grapple must not land in
+    the opening batch; once the reaction is declined the damage commits and
+    Punch and Grab resumes -- including its save roll."""
+
+    runtime = Dnd2024Runtime()
+    engine, instance = _start(
+        runtime, _sheet(runtime, grappler=True),
+        enemies=[_goblin(1, hp=100, parry=True)],
+        rolls=[20, 1],
+    )
+
+    opening = _attack(engine, instance, rolls=(15,), unarmed_option="grapple")
+    assert opening["ok"] is True, opening.get("error")
+    opening_events = opening["event_batch"]["events"]
+    assert any(
+        event["type"] == "dnd2024.decision.pending" for event in opening_events
+    )
+    assert "grappled" not in _conditions(opening_events)
+    assert not any(
+        event["type"] == "check.resolved"
+        and event.get("kind") == "unarmed_save"
+        for event in opening_events
+    )
+    assert engine.apply_batch(instance, opening["event_batch"])["applied"] is True
+
+    combat = ruleset_runtime.state(instance)["combat"]
+    decision = next(
+        row for row in combat["pending_decisions"]
+        if row.get("kind") == "hit_reaction_spell"
+    )
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "decline-parry", "type": "decision.resolve",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "submitted_by": decision["assigned_to"],
+        "decision_id": decision["decision_id"], "option": "decline",
+    }, SequenceRng([1]))
+
+    assert resolved["ok"] is True, resolved.get("error")
+    events = resolved["event_batch"]["events"]
+    assert "grappled" in _conditions(events)
+    assert any(
+        event["type"] == "check.resolved"
+        and event.get("kind") == "unarmed_save"
+        for event in events
+    )
+    assert any(
+        event["type"] == "dnd2024.feature.used"
+        and event.get("feature_id") == "punch_and_grab"
+        for event in events
+    )
 

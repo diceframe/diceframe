@@ -21,7 +21,6 @@ from .primitives import (
 )
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
 from src.rulesets.dnd2024.features.feat_parameters import (
-    grapple_attack_advantage,
     grapple_with_unarmed_damage,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
@@ -463,6 +462,8 @@ class CombatAttackResolutionMixin:
                 part_events = self._attack_events(
                     instance, working_combat, attempt, rng,
                     attacks_in_action=total if made == 0 else 0,
+                    # Multiattack is its own action, not the Attack action.
+                    from_attack_action=False,
                 )
                 for event in part_events:
                     event_type = event.get("type")
@@ -559,6 +560,66 @@ class CombatAttackResolutionMixin:
             self.features.feat_definitions, self._feature_character(actor),
         ))
 
+    #: Feature ledger id for Punch and Grab's once-per-turn budget.
+    PUNCH_AND_GRAB = "punch_and_grab"
+
+    def _punch_and_grab_ready(
+        self, combat: dict[str, Any], actor: dict[str, Any],
+        from_attack_action: bool,
+    ) -> bool:
+        """Whether Punch and Grab may modify this Unarmed Strike.
+
+        SRD 5.2.1 p87: the benefit applies only to an Unarmed Strike made *as
+        part of the Attack action*, and only once per turn.  Keeping both facts
+        here means the straight-through path and the check-window finisher
+        cannot disagree about either one.
+        """
+
+        return bool(
+            from_attack_action
+            and self._punch_and_grab(actor)
+            and not self._feature_used_this_turn(
+                combat, str(actor["actor_id"]), self.PUNCH_AND_GRAB,
+            )
+        )
+
+    def _settle_unarmed_window_hit(
+        self,
+        instance: Any,
+        combat: dict[str, Any],
+        actor: dict[str, Any],
+        target: dict[str, Any],
+        weapon: dict[str, Any],
+        check: dict[str, Any],
+        intent: dict[str, Any],
+        rng: Any,
+        *,
+        option: str,
+        from_attack_action: bool,
+        settle_kwargs: dict[str, Any],
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Settle an unarmed grapple/shove hit resolved via check windows."""
+
+        if option == "grapple" and self._punch_and_grab_ready(
+            combat, actor, from_attack_action,
+        ):
+            damage_events = self._hit_settlement_events(
+                instance, combat, actor, target, weapon, check, intent, rng,
+                punch_and_grab=self._punch_and_grab_marker(intent),
+                **settle_kwargs,
+            )
+            stopped = any(
+                event.get("type") in {
+                    "dnd2024.decision.pending", "dnd2024.combat.ended",
+                }
+                for event in damage_events
+            )
+            return damage_events, stopped
+        return self._unarmed_option_events(
+            instance, combat, actor, target, weapon, check, intent, rng,
+            option=option,
+        ), False
+
     def _attack_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
         *, spend_attack_action: bool = True,
@@ -568,7 +629,16 @@ class CombatAttackResolutionMixin:
         granted_by: str = "",
         attacks_in_action: int = 0,
         opportunity: bool = False,
+        from_attack_action: bool | None = None,
     ) -> list[dict[str, Any]]:
+        if from_attack_action is None:
+            # Only a real Attack action qualifies for Punch and Grab.  Internal
+            # attack paths (Opportunity Attacks, Martial Arts / Flurry of
+            # Blows, Retaliation) are reactions or bonus-action grants, never
+            # the Attack action, and they say so through these parameters.
+            from_attack_action = bool(
+                spend_attack_action and not opportunity and not granted_by
+            )
         actor_id = str(intent["actor_id"])
         target_id = str(intent["target_id"])
         actor = (
@@ -827,6 +897,9 @@ class CombatAttackResolutionMixin:
             "crit_on_hit": crit_on_hit, "rage_sustain": rage_sustain,
             "exclude_bards": [], "spent_reactions": [],
             "remaining_windows": [], "intent": deepcopy(intent),
+            # 攻击检定的窗口收尾与直通路径共用这一份事实：Punch and Grab 只属于
+            # Attack action。
+            "from_attack_action": bool(from_attack_action),
             # 一次算好，直通与窗口结清两条路径都读同一份，避免第二个判定点。
             "die_floor": self._great_weapon_fighting_die_floor(actor, weapon, intent),
         }
@@ -864,9 +937,13 @@ class CombatAttackResolutionMixin:
             if bool(weapon.get("unarmed")) and option in {"grapple", "shove"}:
                 # 三个选项共用一次攻击检定；Grapple / Shove 不造成伤害，
                 # 命中只是让目标开始豁免。
-                if option == "grapple" and self._punch_and_grab(actor):
+                if option == "grapple" and self._punch_and_grab_ready(
+                    combat, actor, from_attack_action,
+                ):
                     # Grappler 的 Punch and Grab：同一次命中既造成伤害，也
                     # 触发擒抱。伤害先落地，豁免后掷——不是两次命中。
+                    # 标记随伤害事件走：伤害/反应窗口会把它带进决策，提交钩子
+                    # 再按伤后 HP 决定是否掷豁免、施加擒抱。
                     damage_events = self._hit_settlement_events(
                         instance, combat, actor, target, weapon, check_event, intent, rng,
                         ability=ability, modifier=modifier,
@@ -874,25 +951,24 @@ class CombatAttackResolutionMixin:
                         crit_on_hit=crit_on_hit, granted_by=granted_by,
                         horde_breaker=horde_breaker,
                         die_floor=int(settlement["die_floor"]),
+                        punch_and_grab=self._punch_and_grab_marker(intent),
                     )
                     events.extend(damage_events)
                     if any(
-                        event.get("type") == "dnd2024.decision.pending"
+                        event.get("type") in {
+                            "dnd2024.decision.pending", "dnd2024.combat.ended",
+                        }
                         for event in damage_events
                     ):
-                        # 命中还没定（Parry / 护盾 / 伤害窗）：伤害尚未落地，
-                        # 擒抱更不能先决定——否则被打断的攻击也会抓住人。
+                        # 挂起时伤害尚未落地，擒抱不能先决定；战斗已结束时没有
+                        # 可擒抱的目标。两种情况都由提交钩子（或它的缺席）收尾，
+                        # 这里不再消费攻击条件。
                         return events
-                    if any(
-                        event.get("type") == "dnd2024.combat.ended"
-                        for event in damage_events
-                    ):
-                        # 这一击把目标打倒：没有被擒抱的倒下生物。
-                        return events
-                events.extend(self._unarmed_option_events(
-                    instance, combat, actor, target, weapon, check_event, intent, rng,
-                    option=option,
-                ))
+                else:
+                    events.extend(self._unarmed_option_events(
+                        instance, combat, actor, target, weapon, check_event, intent, rng,
+                        option=option,
+                    ))
             else:
                 events.extend(self._hit_settlement_events(
                     instance, combat, actor, target, weapon, check_event, intent, rng,

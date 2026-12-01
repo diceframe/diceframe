@@ -76,6 +76,9 @@ def weapon_damage_rerolls_per_turn(
 
 
 __all__ = [
+    "grapple_attack_advantage",
+    "grapple_drag_free",
+    "grapple_with_unarmed_damage",
     "two_handed_melee_damage_die_minimum",
     "weapon_damage_rerolls_per_turn",
 ]

@@ -312,6 +312,9 @@ class Dnd2024CombatEngine(
                 # 出手"这条事实买断，校验层已经证明过。
                 spend_attack_action=not bool(second_target_of),
                 horde_breaker=bool(second_target_of),
+                # 这条路径是本回合申报的 Attack action（Horde Breaker 的追加
+                # 攻击也是这次动作的一部分），Punch and Grab 只在这里可用。
+                from_attack_action=True,
             ))
         elif intent_type == "multiattack":
             events.extend(self._multiattack_events(instance, combat, intent, rng))

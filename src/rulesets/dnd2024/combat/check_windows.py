@@ -1614,18 +1614,17 @@ class CombatCheckWindowsMixin:
                 "die_floor": int(settlement.get("die_floor") or 0),
             }
             if bool(settlement_weapon.get("unarmed")) and option in {"grapple", "shove"}:
-                # 窗口把未命中改判成命中时，徒手打击的选项必须跟着走：
-                # 否则激励骰救回的攻击只剩伤害，擒抱/推撞静默丢失。
-                if option == "grapple" and self._punch_and_grab(actor):
-                    events.extend(self._hit_settlement_events(
-                        instance, combat, actor, target,
-                        settlement_weapon, check, settlement_intent, rng,
-                        **settle_kwargs,
-                    ))
-                events.extend(self._unarmed_option_events(
-                    instance, combat, actor, target, settlement_weapon, check,
-                    settlement_intent, rng, option=option,
-                ))
+                # 窗口把未命中改判成命中时，徒手打击的选项必须跟着走。
+                unarmed_events, stopped = self._settle_unarmed_window_hit(
+                    instance, combat, actor, target,
+                    settlement_weapon, check, settlement_intent, rng,
+                    option=option,
+                    from_attack_action=bool(settlement.get("from_attack_action")),
+                    settle_kwargs=settle_kwargs,
+                )
+                events.extend(unarmed_events)
+                if stopped:
+                    return events
             else:
                 events.extend(self._hit_settlement_events(
                     instance, combat, actor, target,

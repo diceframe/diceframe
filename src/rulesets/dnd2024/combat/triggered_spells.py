@@ -147,6 +147,10 @@ class CombatTriggeredSpellsMixin:
         events.extend(self._hit_condition_events(
             instance, combat, attacker_id, target, decision["damage_event"], rng,
         ))
+        events.extend(self._committed_punch_and_grab_events(
+            instance, combat, attacker_id, target,
+            decision["damage_event"], total, rng,
+        ))
         events.extend(self._held_attack_hit_events(
             instance, combat, attacker_id, target, decision["damage_event"], rng,
         ))
