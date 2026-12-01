@@ -430,3 +430,77 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
 4. **三条法术的数据**：`faerie_fire`（立方 20、全体）、`sleep`（球 5、chosen）、`thunderwave`（贴面立方 15、伤害 + 推）。
 
 **教训记录**：这一片我先写了接线再发现棘轮，只能回滚到可编译状态。顺序应当是"先决定落点，再决定放在哪一层"——与 §8.2 的象限积分同类：都是先动手后验证。
+
+### 8.9 步 3 收尾时的事实盘点（2026-11-30，全部逐行核对代码，不引用记忆）
+
+步 3 的三个子步做完、`thunderwave`/`sleep` 回退之后，现状与原先的说法有多处不符。下面每条都标了依据，凡没有依据的一律不写。
+
+#### A. 结算伤害是一条独立的、未经裁决的伤害通道
+
+旧说法是"结算少了强化链"。核对后这是**一条通道缺了整条裁决链**，不是少一个环节。
+
+| # | 事实 | 依据 |
+|---|---|---|
+| A1 | **成功豁免的目标吃不到半伤**。`_settle_one` 在 `check["success"]` 时直接 `return events`，`_damage_events` 里的 `if check.get("success"): amount //= 2` 是**死代码**。`fireball` 的 `half_on_success: true` 因此完全无效——成功豁免 = 零伤害，而不是半伤。 | `area_settlement.py:147-150`、`:338-339` |
+| A2 | **结算伤害不走 `_resist_damage`**。全仓 15 处伤害发射点里，`hit_resolution`（4）、`spell_resolution`（3）、`divine_actions`（2）、`attack_riders`、`reaction_spells`、`resolution`（2）都调了，`area_settlement` 没调。所以抗性 / 免疫 / 易伤 / statblock 三档 / Fiendish Resilience / Nature's Ward 全部不生效，事件也不带 `resisted` / `resistance`。 | `grep -c "_resist_damage(" src/rulesets/dnd2024/combat/*.py` = 15；`area_settlement.py:319-347` |
+| A3 | **结算伤害自建骰子求值**：只认 `\d+d\d+`，不认 `spell_formula_node`（升环、施法属性加成），不调 `_damage_roll`（Empowered 重掷）、`_maybe_overchannel`（Overchannel 取满）、`_relentless_rage_marker`。模块 docstring 说"不在 reducer 里掷骰，避免第二个骰子求值器"——但它在**自己这里**造了第二个。 | `area_settlement.py:316-347` |
+| A4 | **Empowered Spell 在区域法术上会扣点、报"已应用"、然后什么都不做**。`_metamagic_events` 在 `spell_resolution.py:715`，area 分支在 `:771`——扣点与 `metamagic.applied` 都发生在分流之前，而重掷在 `_damage_roll` 里，area 路径根本不进。Transmuted Spell 是唯一真生效的（它改写 `effect["damage_type"]`，`_damage_events` 恰好读同一字段）。 | `spell_resolution.py:677-691`、`:715`、`:771-777` |
+| A5 | **Overchannel 在区域法术上是硬拒绝**，不是静默失效：校验层要求 `effect["mode"] in {spell_attack, saving_throw, automatic_damage}` 且顶层有 `damage`，area 模式两条都不满足。这解释了步 3 的 11 条红灯里的 `INVALID_INTENT: this spell does not deal damage`。 | `validation_spells.py:366-369` |
+
+A1 / A2 是**真缺陷**（规则算错），A3 / A4 是**通道重复**，A5 是**已知的拒绝**（fail closed，可以接受但必须记）。
+
+#### B. 表达力缺口，且与本次改动无关
+
+| # | 事实 | 依据 |
+|---|---|---|
+| B1 | **"第二次豁免失败 → 昏迷"两种模式都表达不了**。`sleep` 现在 `save_repeat: wis` + `condition: incapacitated`；`_save_repeat_events` 只在**成功**时发 `condition.removed`，**失败什么都不做**。所以"成功即醒"有，"再来一次失败就昏迷"从来没有过。旧模式同样做不到——之前的说法（"旧模式能表达"）是错的。 | `saving_throws.py:554`、`:592-597` |
+| B2 | `sleep` 的 RAW 是"第二次失败 → Unconscious"，引擎没有 `unconscious` 这个可结算条件，也没有"失败累计"的计数器。要做得先有这两样之一。 | SRD `sleep`；`conditions` 注册表 |
+
+#### C. 结算丢字段（本次改动造成）
+
+| # | 事实 | 依据 |
+|---|---|---|
+| C1 | 结算发的 `condition.applied` 不带 `save_repeat` 快照，而施法路径**会带**（写入 `{"ability", "dc"}`，`saving_throws.py:398/412` 读的就是这个键）。后果是**不可表达**而不是静默丢失：`AREA_EFFECT_KEYS` 白名单里没有 `save_repeat`，所以带它的结算声明在装载期就被拒。两条都得补——白名单与发射点。补完之后仍然没有消费方（目录里没有区域法术用它），是 `sleep` 的前置件。 | `area_settlement.py:153-158` vs `spell_resolution.py:1381-1385`；`catalog.py:363-366` |
+
+#### D. 已实现但零消费方
+
+| # | 事实 | 依据 |
+|---|---|---|
+| D1 | **锥 / 线几何没有任何法术消费**。目录里 4 个 area 法术全是 `sphere` 或 `cube`（`fireball`/`stinking_cloud` 球，`grease`/`faerie_fire` 立方）。`cone`/`line` 只有 13 条几何用例。 | 目录普查：51 个 `spell_effects`，4 个 `mode: area` |
+| D2 | **`subject: "chosen"` 没有任何法术消费**。4 个法术全是 `subject: "all"`。该分支只被测试覆盖。 | 同上 |
+| D3 | **`on_create` 结算路径零用例**。`settle_area_on_create` 只由 `cast_area_events` 调用；`on_create` 法术只有 `fireball` 与 `faerie_fire`，两者都没有区域结算用例（`faerie_fire` 在测试里出现，但全是 `condition_effects.faerie_fire` 那条攻击加成，不是这个法术）。 | `grep -rn "settle_area_on_create\|cast_area_events" src/ tests/` |
+| D4 | **`test_an_instantaneous_area_settles_once_and_leaves_no_zone` 名不副实**。它用 `sleep` 证明"瞬时区域不落盘"，但 `sleep` 已回退成 `saving_throw`，这条用例现在走旧路径也能过。名字与 docstring 声称的语义已无对应用例。 | `tests/rulesets/test_dnd2024_geo_settlement.py:367-378`；`sleep` 目录定义 `mode: saving_throw` |
+
+D4 是最危险的一条：它不是"少了个测试"，是**一个看起来在守护 area 语义的测试，实际守护的是旧语义**。绿色因此是假的。
+
+#### E. 交付状态
+
+| # | 事实 |
+|---|---|
+| E1 | 13 个本地提交未推送；`origin/main` 已含 #951（MERGED 2026-11-30T16:00:57Z），分支需先 fetch + rebase。 |
+| E2 | `spell_resolution.py` = 1498 行 / 棘轮 1500。任何往它加行的改动都必须先抽。 |
+| E3 | `thunderwave` / `sleep` 回退为单目标。这是**回退不是回归**：它们从未在多目标语义下正确工作过。 |
+
+#### 处理顺序（按"能独立验证"排）
+
+1. **A1 + A2**：结算伤害补半伤与裁决。都在 `area_settlement.py` 内，不碰 `spell_resolution`，可独立验证（火球对火抗目标、成功豁免半伤两条用例）。
+2. **C1**：结算 `condition.applied` 带 `save_repeat`；给 `AREA_EFFECT_KEYS` 加 `save_repeat` 并在调度处传入 `dc`。
+3. **A3 + A4**：让结算伤害复用施法路径的骰子与强化。**前置是 E2**——要么先把 formula 求值抽成 `area_settlement` 能调的公共函数，要么把 `_damage_roll` 一族搬到独立模块。A4 至少要变成"明确拒绝"，不能继续"扣点却无效"。
+4. **D4**：把那条用例改成真的用 `fireball`（`on_create` + 伤害 + 不落盘），名字才配得上。
+5. **B1/B2**：`sleep` 的二次失败 → Unconscious 需要先有可结算的 `unconscious` 与失败计数器，属独立切片，不混进转换。
+6. **E1**：以上落地后再 rebase 推送。
+
+### 8.10 按 §8.9 清单落地的第一批（2026-12-01）
+
+只做 §8.9 里"能独立验证"的前三条中**不涉及骰式抽离**的部分。
+
+| 项 | 改动 | 用例 |
+|---|---|---|
+| A1 半伤 | `_settle_one` 不再在 `check["success"]` 时整段 return；豁免只否定条件与推动，伤害照走，`half_on_success` 在 `_damage_events` 里生效 | `test_a_successful_save_takes_half_the_fireball`（成功豁免 8d6 → 24，不是 0） |
+| A2 裁决 | `_damage_events` 改为调 `engine._resist_damage`，并补 `resisted` / `resistance` / `relentless` 三个字段；Evasion 接管"成功 0 / 失败半伤"两条分支，与施法路径同序（掷骰 → 豁免修正 → 抗性） | `test_resistance_halves_settlement_damage` |
+| A4 超魔 | `_validate_metamagic` 增加区域分支：`empowered_spell` / `heightened_spell` / `careful_spell` 直接拒绝（与既有 `triggered_damage` 同一条理由）；Transmuted 仍允许，因为它改写的是结算会读的那个字段 | `test_an_area_spell_refuses_the_options_settlement_cannot_honour` |
+| C1 重复豁免 | `condition.applied` 补 `save_repeat = {ability, dc}`；`AREA_EFFECT_KEYS` 加入 `save_repeat` 并在装载期校验能力名 | `test_a_settlement_condition_carries_its_repeat_save_snapshot` |
+| D4 假绿用例 | `test_an_instantaneous_area_settles_once_and_leaves_no_zone` 改用 `fireball`（唯一的"瞬时 + 伤害"结算），名字与语义重新对应 | 同上文件 |
+| C1 收尾 | 目录里还没有区域法术用 `save_repeat`，它是 `sleep` 的前置件；不装作已有消费方 | —— |
+
+**仍未做**：A3（结算伤害的骰式与强化链，需要先把 `spell_formula_node` / `_damage_roll` 抽成结算能调的公共入口，否则 `spell_resolution` 会顶破棘轮）、B1/B2（`sleep` 的二次失败 → Unconscious，缺可结算的 `unconscious` 与失败累计）、E1（rebase 推送）。
