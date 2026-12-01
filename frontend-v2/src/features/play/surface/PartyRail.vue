@@ -55,17 +55,6 @@ function playerResources(player: Player) {
 function displayRuleName() {
   return props.ruleMeta?.rule_name || props.detail.rule_id || localCopy.value.generic
 }
-
-function stateLabel(state?: string) {
-  const labels: Record<string, string> = {
-    paused: t('statePaused'),
-    waiting: t('stateWaiting'),
-    ended: t('stateEnded'),
-    active_action: t('stateActiveAction'),
-    active_judgment: t('stateActiveJudgment'),
-  }
-  return (state && labels[state]) || state || t('stateUnknown')
-}
 </script>
 
 <template>
@@ -79,10 +68,6 @@ function stateLabel(state?: string) {
         <h2>{{ localCopy.party }}</h2>
         <span class="party-rail__count">{{ players.length }}</span>
       </div>
-      <dl class="party-rail__facts">
-        <div><dt>{{ localCopy.round }}</dt><dd>{{ detail.round_number || 0 }}</dd></div>
-        <div><dt>{{ t('status') }}</dt><dd>{{ stateLabel(detail.state) }}</dd></div>
-      </dl>
     </section>
 
     <section class="party-rail__section">
@@ -138,7 +123,6 @@ function stateLabel(state?: string) {
 <style scoped>
 .party-rail { display: grid; align-content: start; gap: 10px; min-width: 0; height: 100%; padding: 10px; overflow: auto; border-left: 1px solid var(--df-border-soft); background: linear-gradient(180deg, color-mix(in srgb, var(--df-surface-2) 82%, transparent), var(--df-surface-1)); }
 .party-rail__toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
-.party-rail__toolbar .party-rail__gm-toggle { flex: 1 1 auto; min-width: 0; justify-content: space-between; }
 .party-rail.party-rail--collapsed { align-content: start; padding-inline: 6px; }
 .party-rail.party-rail--collapsed > :not(.party-rail__toolbar) { display: none; }
 .party-rail.party-rail--collapsed .party-rail__toolbar { justify-content: center; align-items: center; }
@@ -151,10 +135,6 @@ function stateLabel(state?: string) {
 .party-rail h3 { font-size: 13px; }
 .party-rail__count { display: grid; min-width: 24px; height: 24px; place-items: center; border-radius: 999px; background: var(--df-interactive); color: var(--df-on-accent); font-size: 12px; font-weight: 700; }
 .party-rail__recap .party-rail__rule { color: var(--df-accent-strong); }
-.party-rail__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 12px 0 0; }
-.party-rail__facts div { min-width: 0; padding-top: 7px; border-top: 1px solid var(--df-border-soft); }
-.party-rail__facts dt { color: var(--df-text-muted); font-size: 10px; }
-.party-rail__facts dd { margin: 3px 0 0; overflow: hidden; color: var(--df-text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .party-rail__section-head { margin-bottom: 8px; }
 .party-rail__section-head > span { color: var(--df-text-muted); font-size: 11px; }
 .party-rail__members { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }

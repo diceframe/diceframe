@@ -3,7 +3,7 @@ import { computed, getCurrentInstance } from 'vue'
 import type { Router } from 'vue-router'
 import { NIcon } from 'naive-ui'
 import { ChevronBack, ChevronForward } from '@vicons/ionicons5'
-import { Activity, Eye, MapIcon, ScrollText } from 'lucide-vue-next'
+import { Eye, MapIcon, ScrollText } from 'lucide-vue-next'
 import type { GameDetail, MapData, Player, PrivateMessage, RuleMeta } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import CharacterPanel from './CharacterPanel.vue'
@@ -57,17 +57,6 @@ function fmtDecision(d: Decision | string) {
   const text = d.title || d.summary || d.description
   if (text) return (d.round_number ? `${t('roundLabel', { round: d.round_number })} · ` : '') + text
   return JSON.stringify(d)
-}
-function stateLabel(state?: string) {
-  const labels: Record<string, string> = {
-    active_action: t('actionPhase'),
-    active_judgment: t('gmThinking'),
-    paused: t('statePaused'),
-    waiting: t('stateWaiting'),
-    created: t('stateCreating'),
-    ended: t('stateEnded'),
-  }
-  return (state && labels[state]) || state || t('stateUnknown')
 }
 function perceptionText(m: PrivateMessage | string) {
   return typeof m === 'string' ? m : m.text || ''
@@ -136,18 +125,6 @@ function perceptionKey(m: PrivateMessage | string, i: number) {
     </details>
 
     <slot name="after-perception" />
-
-    <details class="panel sidebar-disclosure">
-      <summary><SidebarRowIcon :icon="Activity" /><strong>{{ t('statusInfo') }}</strong><span>{{ stateLabel(detail.state) }}</span></summary>
-      <div class="sidebar-disclosure-body">
-      <div class="chips"><span>{{ detail.solo_mode ? t('solo') : t('multiplayer') }}</span><span>{{ stateLabel(detail.state) }}</span></div>
-      <details><summary>{{ t('coordination') }}</summary>
-        <p>{{ t('readyProgress', { ready: detail.multiplayer?.ready_count || 0, total: detail.multiplayer?.active_count ?? detail.multiplayer?.player_count ?? 0 }) }}</p>
-        <p>{{ t('waitingList', { names: detail.multiplayer?.waiting_players?.map((p: Player) => p.character_name).join(t('listSeparator')) || t('none') }) }}</p>
-        <p v-if="detail.multiplayer?.away_players?.length">{{ t('awayList', { names: detail.multiplayer.away_players.map((p: Player) => p.character_name).join(t('listSeparator')) }) }}</p>
-      </details>
-      </div>
-    </details>
   </aside>
 </template>
 

@@ -12,22 +12,17 @@ export function sceneLabel(locale: Locale): string {
   return labels[locale] || labels.en
 }
 
-const tools: Record<Locale, string> = {
-  'zh-CN': '游戏工具', en: 'Game tools', de: 'Spielwerkzeuge', ja: 'ゲームツール', ru: 'Инструменты игры',
-}
-export function gameToolsLabel(locale: Locale): string { return tools[locale] || tools.en }
-
 const partyRailEn = {
-  table: 'Table information', party: 'Party', members: 'Party members', recap: 'Rules recap', inviteHelp: 'Invitation details', round: 'Round',
+  table: 'Table information', party: 'Party', members: 'Party members', recap: 'Rules recap', inviteHelp: 'Invitation details',
   human: 'Player', ai: 'AI companion', unclaimed: 'Unclaimed', generic: 'Generic rules', genericHint: 'Rules are provided by the current game service.',
 }
 type PartyRailCopy = typeof partyRailEn
 const partyRailCopies: Record<Locale, PartyRailCopy> = {
   en: partyRailEn,
-  'zh-CN': { table: '桌面信息', party: '队伍', members: '队伍成员', recap: '规则提示', inviteHelp: '邀请说明', round: '回合', human: '玩家', ai: 'AI 队友', unclaimed: '待认领', generic: '通用规则', genericHint: '规则由当前游戏服务提供。' },
-  ja: { table: 'テーブル情報', party: 'パーティ', members: 'パーティメンバー', recap: 'ルール概要', inviteHelp: '招待の説明', round: 'ラウンド', human: 'プレイヤー', ai: 'AI 仲間', unclaimed: '未割り当て', generic: '汎用ルール', genericHint: 'ルールは現在のゲームサービスが提供します。' },
-  de: { table: 'Tischinformationen', party: 'Gruppe', members: 'Gruppenmitglieder', recap: 'Regelübersicht', inviteHelp: 'Einladungsdetails', round: 'Runde', human: 'Spieler', ai: 'KI-Begleiter', unclaimed: 'Unbeansprucht', generic: 'Allgemeine Regeln', genericHint: 'Regeln werden vom aktuellen Spieldienst bereitgestellt.' },
-  ru: { table: 'Информация о столе', party: 'Группа', members: 'Участники группы', recap: 'Сводка правил', inviteHelp: 'О приглашении', round: 'Раунд', human: 'Игрок', ai: 'ИИ-напарник', unclaimed: 'Не занято', generic: 'Общие правила', genericHint: 'Правила предоставляет текущий игровой сервис.' },
+  'zh-CN': { table: '桌面信息', party: '队伍', members: '队伍成员', recap: '规则提示', inviteHelp: '邀请说明', human: '玩家', ai: 'AI 队友', unclaimed: '待认领', generic: '通用规则', genericHint: '规则由当前游戏服务提供。' },
+  ja: { table: 'テーブル情報', party: 'パーティ', members: 'パーティメンバー', recap: 'ルール概要', inviteHelp: '招待の説明', human: 'プレイヤー', ai: 'AI 仲間', unclaimed: '未割り当て', generic: '汎用ルール', genericHint: 'ルールは現在のゲームサービスが提供します。' },
+  de: { table: 'Tischinformationen', party: 'Gruppe', members: 'Gruppenmitglieder', recap: 'Regelübersicht', inviteHelp: 'Einladungsdetails', human: 'Spieler', ai: 'KI-Begleiter', unclaimed: 'Unbeansprucht', generic: 'Allgemeine Regeln', genericHint: 'Regeln werden vom aktuellen Spieldienst bereitgestellt.' },
+  ru: { table: 'Информация о столе', party: 'Группа', members: 'Участники группы', recap: 'Сводка правил', inviteHelp: 'О приглашении', human: 'Игрок', ai: 'ИИ-напарник', unclaimed: 'Не занято', generic: 'Общие правила', genericHint: 'Правила предоставляет текущий игровой сервис.' },
 }
 export function partyRailCopy(locale: Locale): PartyRailCopy { return partyRailCopies[locale] || partyRailEn }
 

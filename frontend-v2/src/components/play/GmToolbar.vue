@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
 import {
   PlayForwardOutline, ArrowUndoOutline, ShareOutline, BugOutline,
-  PersonOutline, BookOutline, PeopleOutline, LockOpenOutline, LockClosedOutline,
+  BookOutline, PeopleOutline, LockOpenOutline, LockClosedOutline,
   SettingsOutline, PlaySkipForwardOutline, DownloadOutline, RefreshOutline,
   TrashOutline, SendOutline, ImageOutline, MapOutline,
   ReaderOutline,
@@ -21,7 +21,7 @@ import RunStoryPanel from '@/features/play/run-story/RunStoryPanel.vue'
 import RunFinalePanel from '@/features/play/run-story/RunFinalePanel.vue'
 import { pendingPostChecks } from '@/features/play/check-decisions/projection'
 
-const props = defineProps<{ detail: GameDetail; players: Player[]; isGm: boolean; recapBusy?: boolean; manualImageEnabled?: boolean; manualImageBusy?: boolean; pendingCount?: number; needsAttention?: boolean; gameKey?: string; log?: LogEntry[]; ruleId?: string }>()
+const props = defineProps<{ detail: GameDetail; players: Player[]; isGm: boolean; recapBusy?: boolean; manualImageEnabled?: boolean; manualImageBusy?: boolean; needsAttention?: boolean; gameKey?: string; log?: LogEntry[]; ruleId?: string }>()
 // 强制推进 = 中止在飞生成并重新处理本回合；只有本轮真的在判定/生成时才有意义
 // （平时点它等同于「推进」，所以平时禁用，避免两个按钮行为重复）。
 const forceAdvanceAvailable = computed(() => props.detail?.state === 'active_judgment')
@@ -45,7 +45,6 @@ const emit = defineEmits<{
   export: []
   reset: []
   restart: []
-  cards: []
   'world-switch': []
   'lorebooks': []
   'game-settings': []
@@ -62,7 +61,7 @@ const percText = ref('')
 const xpAwards = reactive<Record<string, number>>({})
 const workspace = ref<InstanceType<typeof GmWorkspace> | null>(null)
 const preferencesRevision = ref(0)
-defineExpose({ openSection: (section: 'todo' | 'party' | 'scene' | 'rules' | 'settings') => workspace.value?.select(section) })
+defineExpose({ openSection: (section: 'advance' | 'party' | 'settings') => workspace.value?.select(section) })
 const { t, locale } = useLocale()
 const gameLorebookText = computed(() => gameLorebookCopy(locale.value))
 
@@ -146,8 +145,8 @@ function awardXp(userId: string) {
 
 <template>
   <section v-if="isGm" class="gm-toolbar panel">
-    <GmWorkspace ref="workspace" :round="detail.round_number || 0" :pending-count="pendingCount" :needs-attention="needsAttention">
-      <template #todo>
+    <GmWorkspace ref="workspace" :needs-attention="needsAttention">
+      <template #advance>
         <div class="gm-group gm-flow-group">
           <h4>{{ t('flow') }}</h4>
           <button @click="emit('advance')"><NIcon :component="PlayForwardOutline" size="14" /> {{ t('advance') }}</button>
@@ -161,14 +160,22 @@ function awardXp(userId: string) {
           <button @click="emit('payment')"><NIcon :component="CashOutline" size="14" /> {{ t('createPaymentProposal') }}</button>
           <button :disabled="recapBusy" @click="emit('recap')"><NIcon :component="ReaderOutline" size="14" /> {{ recapBusy ? t('storyRecapGenerating') : t('storyRecapGenerate') }}</button>
         </div>
-        <slot name="todo" />
+        <slot name="advance" />
+        <RunStoryPanel v-if="gameKey" :game-key="gameKey" :revision="`${detail.round_number || 0}:${detail.gm_workspace_revision || ''}:${detail.run_lifecycle?.status}`" @changed="emit('refresh')" />
+        <RunFinalePanel v-if="gameKey" :game-key="gameKey" :revision="`${detail.round_number || 0}:${detail.gm_workspace_revision || ''}:${detail.run_lifecycle?.status}`" :is-gm="isGm" @changed="emit('refresh')" />
+        <div class="gm-group gm-scene-group">
+          <button v-if="manualImageEnabled" :disabled="manualImageBusy" @click="emit('generate-current-round')"><NIcon :component="ImageOutline" size="14" /> {{ manualImageBusy ? t('generatingImage') : t('generateRoundImage') }}</button>
+          <button @click="emit('scene-image')"><NIcon :component="ImageOutline" size="14" /> {{ t('sceneImageManage') }}</button>
+          <button @click="emit('map-background')"><NIcon :component="MapOutline" size="14" /> {{ t('mapBackgroundManage') }}</button>
+          <button @click="emit('world-switch')"><NIcon :component="BookOutline" size="14" /> {{ t('switchLorebook') }}</button>
+          <button data-testid="gm-game-lorebooks" @click="emit('lorebooks')"><NIcon :component="BookOutline" size="14" /> {{ gameLorebookText.title }}</button>
+        </div>
       </template>
-      <template #party>
+      <template #party="{ active }">
         <details class="perc gm-perc gm-console-section" open><summary>{{ t('players') }}</summary>
           <div class="gm-console-section-actions">
             <button @click="emit('invite')"><NIcon :component="ShareOutline" size="14" /> {{ t('inviteLink') }}</button>
             <button @click="emit('bot-bind')" :title="t('botBindCopied')"><NIcon :component="BugOutline" size="14" /> {{ t('botBind') }}</button>
-            <button @click="emit('cards')"><NIcon :component="PersonOutline" size="14" /> {{ t('characterPerspective') }}</button>
           </div>
         </details>
         <details class="perc gm-perc gm-console-section" open><summary>{{ t('perceptionPrivate') }}</summary>
@@ -179,21 +186,9 @@ function awardXp(userId: string) {
           </div>
         </details>
 
-        <slot name="party" />
+        <slot name="party" :active="active" />
       </template>
-      <template #scene>
-        <RunStoryPanel v-if="gameKey" :game-key="gameKey" :revision="`${detail.round_number || 0}:${detail.gm_workspace_revision || ''}:${detail.run_lifecycle?.status}`" @changed="emit('refresh')" />
-        <RunFinalePanel v-if="gameKey" :game-key="gameKey" :revision="`${detail.round_number || 0}:${detail.gm_workspace_revision || ''}:${detail.run_lifecycle?.status}`" :is-gm="isGm" @changed="emit('refresh')" />
-        <div class="gm-group gm-scene-group">
-          <button v-if="manualImageEnabled" :disabled="manualImageBusy" @click="emit('generate-current-round')"><NIcon :component="ImageOutline" size="14" /> {{ manualImageBusy ? t('generatingImage') : t('generateRoundImage') }}</button>
-          <button @click="emit('scene-image')"><NIcon :component="ImageOutline" size="14" /> {{ t('sceneImageManage') }}</button>
-          <button @click="emit('map-background')"><NIcon :component="MapOutline" size="14" /> {{ t('mapBackgroundManage') }}</button>
-          <button @click="emit('world-switch')"><NIcon :component="BookOutline" size="14" /> {{ t('switchLorebook') }}</button>
-          <button data-testid="gm-game-lorebooks" @click="emit('lorebooks')"><NIcon :component="BookOutline" size="14" /> {{ gameLorebookText.title }}</button>
-        </div>
-        <slot name="scene" />
-      </template>
-      <template #rules>
+      <template #settings>
         <GameSessionPreferences v-if="gameKey" :game-key="gameKey" :revision="preferencesRevision" @changed="emit('refresh')" />
         <details v-if="detail.ruleset_runtime?.id === 'core:dnd2024' && detail.advancement" class="perc gm-perc gm-console-section gm-advancement-section" open>
           <summary>{{ t('advancementPolicy') }}</summary>
@@ -232,9 +227,8 @@ function awardXp(userId: string) {
           </div>
         </details>
 
-        <slot name="rules" />
-      </template>
-      <template #settings>
+        <slot name="settings" />
+
         <GameSessionPreferences v-if="gameKey" section="actions" :game-key="gameKey" :revision="preferencesRevision" @changed="emit('refresh')" />
         <GameDefaultActions v-if="gameKey" :game-key="gameKey" @changed="preferencesRevision++; emit('refresh')" />
         <button @click="emit('game-settings')"><NIcon :component="SettingsOutline" size="14" /> {{ t('gameSettings') }}</button>

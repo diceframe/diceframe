@@ -128,6 +128,37 @@ describe('AI seat configuration and recovery', () => {
     human.unmount()
   })
 
+  it('pauses hidden-pane polling but keeps the attention badge and refreshes on detail signals', async () => {
+    vi.useFakeTimers()
+    apiMock.call.mockResolvedValue(structuredClone(data))
+    const wrapper = mount(AISeatsPanel, { global: { plugins: [i18n], stubs: { Teleport: true } }, props: {
+      gameKey: 'web|room|bot', runId: 'run', isGm: true, active: false, round: 2, refreshSignal: '2:rev-1',
+      players: [{ user_id: 'a', character_name: 'A', control: { mode: 'ai', revision: 1 } }],
+    } })
+    await flushPromises()
+    // The initial read still happens while hidden so the GM badge is accurate.
+    expect(apiMock.call).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('attention')?.at(-1)).toEqual([1])
+
+    await vi.advanceTimersByTimeAsync(8000)
+    await flushPromises()
+    expect(apiMock.call).toHaveBeenCalledTimes(1)
+
+    // A detail revision refreshes the outcomes even though the pane is hidden.
+    await wrapper.setProps({ refreshSignal: '2:rev-2' })
+    await flushPromises()
+    expect(apiMock.call).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('attention')?.at(-1)).toEqual([1])
+
+    // Hiding the pane must never emit a zero count and wipe the GM badge.
+    await wrapper.setProps({ active: true })
+    await flushPromises()
+    await wrapper.setProps({ active: false })
+    await flushPromises()
+    expect(wrapper.emitted('attention')?.at(-1)).toEqual([1])
+    wrapper.unmount()
+  })
+
   it('clears attention when switching games or unmounting', async () => {
     const attention = vi.fn()
     apiMock.call.mockResolvedValue(structuredClone(data))
