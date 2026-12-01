@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
 from src.commands.resource_triggers import check_resource_triggers
+from src.compat.resource_names import normalize_spelling
 from src.engine import progression
 from src.engine.character_utils import (
     apply_resource_delta,
@@ -62,20 +63,26 @@ class GameMasterDependencies:
 def _resource_aliases_for_rule(rule: RuleSystem | None) -> dict[str, str]:
     from src.compat.resource_names import resource_name_aliases
 
-    aliases = resource_name_aliases()
+    # The command itself is compacted (`hit points` arrives as `hitpoints`),
+    # so the spellings must be compacted the same way before they can match.
+    aliases: dict[str, str] = {}
+    for spelling, resource_key in resource_name_aliases().items():
+        normalized = normalize_spelling(spelling)
+        if normalized:
+            aliases[normalized] = resource_key
     if rule:
         for spec in rule.resource_schema:
             key = str(spec.get("key") or "").strip()
             if not key:
                 continue
             for alias in spec.get("aliases") or []:
-                normalized = str(alias).strip().lower()
+                normalized = normalize_spelling(alias)
                 if normalized:
                     aliases[normalized] = key
-            label = str(spec.get("label") or "").strip()
+            label = normalize_spelling(spec.get("label"))
             if label:
-                aliases[label.lower()] = key
-            aliases[key.lower()] = key
+                aliases[label] = key
+            aliases[normalize_spelling(key)] = key
     return aliases
 
 
@@ -104,11 +111,13 @@ def _currency_aliases_for_rule(
     aliases: dict[str, CurrencyUnit] = {}
     for unit in spec.units:
         for label in (unit.name, unit.symbol, unit.id):
-            key = str(label or "").strip().lower()
+            key = normalize_spelling(label)
             if key:
                 aliases.setdefault(key, unit)
     for generic in _currency_generic_aliases():
-        aliases.setdefault(generic, spec.display)
+        normalized = normalize_spelling(generic)
+        if normalized:
+            aliases.setdefault(normalized, spec.display)
     return spec, aliases
 
 
@@ -135,7 +144,7 @@ def _parse_currency_delta(
 def _parse_gm_resource_change(
     instance: Any, command: str, rule: RuleSystem | None, runtime: Any | None = None,
 ) -> dict[str, Any] | None:
-    compact = re.sub(r"\s+", "", command).lower()
+    compact = normalize_spelling(command)
     resource_aliases = _resource_aliases_for_rule(rule)
     aliases = sorted(resource_aliases, key=len, reverse=True)
     resource_group = "|".join(re.escape(alias) for alias in aliases)
@@ -291,9 +300,15 @@ def _resolve_gm_command_target(
         if wrapped:
             target = wrapped.group(1).strip("的")
             break
+    # The command is casefolded before parsing, so character names compare the
+    # same way (a GM typing `alice hit points -5` still targets `Alice`).
+    target = target.casefold()
     for user_id, player in instance.players.items():
         name = str(player.get("character_name") or "")
-        if target in {str(user_id), re.sub(r"\s+", "", name)}:
+        if target in {
+            str(user_id).casefold(),
+            re.sub(r"\s+", "", name).casefold(),
+        }:
             return str(user_id), ""
     generic_targets = {
         "用户", "玩家", "冒险者", "角色", "当前玩家", "当前角色",

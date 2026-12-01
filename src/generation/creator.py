@@ -34,16 +34,57 @@ def _banned_terms() -> dict[str, tuple[str, ...]]:
     for bucket, terms in payload.items():
         if not isinstance(terms, list) or not terms:
             raise ValueError(f"{_BANNED_TERMS_PATH.name}: {bucket!r} has no terms")
-        table[str(bucket)] = tuple(str(term) for term in terms if str(term).strip())
+        table[str(bucket)] = tuple(
+            text for text in (str(term).strip() for term in terms) if text
+        )
     return table
 
 
 def _banned_skill_terms() -> tuple[str, ...]:
-    return _banned_terms().get("skill_terms", ())
+    return tuple(term.casefold() for term in _banned_terms().get("skill_terms", ()))
 
 
 def _banned_race_terms() -> tuple[str, ...]:
-    return tuple(term.lower() for term in _banned_terms().get("races", ()))
+    """Every banned race spelling, casefolded, including the word-boundary bucket."""
+
+    return tuple(
+        term.casefold()
+        for bucket in ("races", "race_word_terms")
+        for term in _banned_terms().get(bucket, ())
+    )
+
+
+def _race_is_banned(race: object) -> bool:
+    """True when a generated race name matches a banned spelling.
+
+    Most terms are matched as substrings so inflection and compounding in
+    German/Japanese/Chinese still work. ``race_word_terms`` opt into a word
+    boundary instead: Russian «бог» (god) is a substring of «богатырь» (a
+    mortal hero), and a bare substring match would replace a legitimate race
+    with the human fallback.
+    """
+
+    text = str(race or "").casefold()
+    word_terms = {
+        term.casefold() for term in _banned_terms().get("race_word_terms", ())
+    }
+    for term in _banned_race_terms():
+        if term in word_terms:
+            if re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text):
+                return True
+        elif term in text:
+            return True
+    return False
+
+
+def _sanitize_race(race: object, language: str) -> str:
+    """Replace a banned generated race with the locale's human fallback."""
+
+    text = str(race or "")
+    if _race_is_banned(text):
+        human = {"en": "Human", "zh-CN": "人类", "ja": "人間", "de": "Mensch", "ru": "Человек"}
+        return localized_text(language, human)
+    return text
 
 
 def apply_generated_visibility(entry: dict) -> None:
@@ -1239,7 +1280,10 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
 
     display_skills = [
         s for s in raw_skills
-        if not any(b.lower() in _skill_text(s).lower() for b in _banned_skill_terms())
+        if not any(
+            b in str(_skill_text(s)).casefold()
+            for b in _banned_skill_terms()
+        )
     ]
     data["skills"] = display_skills[:rule.max_skills if rule else 3]
 
@@ -1248,10 +1292,9 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
         if eq.get("quality") not in ("common",):
             eq["quality"] = "common"
 
-    # 种族清洗（P2-L：双语；英文名同样拦截）
-    race = (data.get("race", "") or "").lower()
-    if any(b in race for b in _banned_race_terms()):
-        data["race"] = localized_text(language, {"en": "Human", "zh-CN": "人类", "ja": "人間", "de": "Mensch"})
+    # 种族清洗（P2-L：五语言；英文/德文/俄文名同样拦截）
+    if "race" in data:
+        data["race"] = _sanitize_race(data.get("race"), language)
 
     # 初始化 special_stats
     if rule:

@@ -15,6 +15,7 @@ rule's own `resource_schema` aliases and labels on top of this table.
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -36,6 +37,19 @@ def _aliases() -> dict[str, str]:
             if text:
                 table[text.casefold()] = resource_key
     return table
+
+
+def normalize_spelling(text: object) -> str:
+    """Canonical form used when matching a spelling against a GM command.
+
+    `_parse_gm_resource_change` compacts the whole command (every whitespace
+    character removed) before matching, so an alias that itself contains a
+    space ("hit points", "очки здоровья") could never match. Both sides have
+    to go through the same transformation; casefolding also makes ``ß``
+    compare as ``ss``.
+    """
+
+    return re.sub(r"\s+", "", str(text or "")).casefold()
 
 
 def resource_name_aliases() -> dict[str, str]:
