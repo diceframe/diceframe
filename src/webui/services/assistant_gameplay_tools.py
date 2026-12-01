@@ -17,8 +17,7 @@ from src.engine.modules import adventure_runtime_state, progression_state
 from src.webui.ruleset_rest_projection import public_rest_session
 from src.webui.errors import error_payload
 from src.webui.services._common import is_game_gm
-from src.webui.services.assistant_agent import AgentTool, _digest
-from src.webui.services.assistant_agent_application import obj, string
+from src.webui.services.assistant_agent_contracts import AgentTool, _digest, obj, string
 
 #: 本模块文案的 catalog 前缀；键在 services/assistant_gameplay_tools.<lang>.yml。
 NS = "webui.services.assistant_gameplay_tools."

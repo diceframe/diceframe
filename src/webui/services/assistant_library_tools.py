@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.application_actions import ApplicationAction
-from src.webui.services.assistant_agent import AgentTool
+from src.webui.services.assistant_agent_contracts import AgentTool
 
 
 @dataclass(frozen=True)
