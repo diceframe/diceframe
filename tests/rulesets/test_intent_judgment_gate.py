@@ -273,7 +273,10 @@ async def test_membership_and_gm_authorization_precede_phase(web_api, operation,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", [state for state in GameState if state != GameState.ACTIVE_JUDGMENT])
+@pytest.mark.parametrize(
+    "state",
+    [state for state in GameState if state not in {GameState.ACTIVE_JUDGMENT, GameState.ENDED}],
+)
 async def test_other_phases_still_accept_structured_milestones(web_api, state):
     _api, _lorebook, registry, _llm, _worlds = web_api
     instance, _runtime, gameplay, body = _game(registry)
@@ -282,6 +285,19 @@ async def test_other_phases_still_accept_structured_milestones(web_api, state):
     assert result["ok"] is True, result
     assert instance.round_number == 4
     assert [entry["round"] for entry in instance.log] == [4]
+
+
+@pytest.mark.asyncio
+async def test_ended_phase_rejects_structured_milestones(web_api):
+    _api, _lorebook, registry, _llm, _worlds = web_api
+    instance, _runtime, gameplay, body = _game(registry)
+    instance.state = GameState.ENDED
+    before = deepcopy(instance.to_dict())
+    result = await gameplay.ruleset_submit_intent("|".join(instance.game_key), "gm", True, body)
+    assert result["ok"] is False
+    assert result["code"] == "run_not_writable"
+    assert result["error_code"] == "run_not_writable"
+    assert instance.to_dict() == before
 
 
 @pytest.mark.asyncio

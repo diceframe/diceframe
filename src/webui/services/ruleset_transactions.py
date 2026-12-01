@@ -384,6 +384,12 @@ async def execute_intent_transaction(
         # reject ENDED/frozen saves instead of bypassing run_writable().
         async with instance.authoritative_write() as entered:
             if not entered:
+                if not instance.run_writable():
+                    return IntentTransactionOutcome(
+                        ok=False, committed=False, applied=False, replayed=False,
+                        intent=plan.intent,
+                        error=_error("run_not_writable", t("webui.services.ruleset_gameplay.run_not_writable")),
+                    )
                 return IntentTransactionOutcome(
                     ok=False, committed=False, applied=False, replayed=False,
                     intent=plan.intent,
@@ -547,6 +553,14 @@ async def _execute_automatic_resume_transaction(
     # the run_writable() gate instead of being mutated by an automatic ladder.
     async with instance.authoritative_write() as entered:
         if not entered:
+            if not instance.run_writable():
+                return AutomaticResumeOutcome(
+                    ok=False, resumed=False,
+                    error={
+                        **_error("run_not_writable", t("webui.services.ruleset_gameplay.run_not_writable")),
+                        "handled": True, "resumed": False,
+                    },
+                )
             return AutomaticResumeOutcome(
                 ok=False, resumed=False,
                 error={

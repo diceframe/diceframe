@@ -963,21 +963,27 @@ async def submit_intent(
     is_sequential_action = str(raw_intent.get("type") or "") == "sequential_action"
 
     async def preflight() -> dict[str, Any] | None:
-        if dependencies.get_instance(instance.game_key) is not instance:
+        current = dependencies.get_instance(instance.game_key)
+        if current is None or current is not instance:
             return _error("GAME_CHANGED", t("webui.services.ruleset_gameplay.game_replaced_refresh"))
-        admission = _intent_write_error(instance, requester_id, requester_is_gm)
+        admission = _intent_write_error(current, requester_id, requester_is_gm)
         if admission:
             return admission
-        if ruleset_runtime.bound_runtime_id(instance) != runtime.runtime_id:
+        if ruleset_runtime.bound_runtime_id(current) != runtime.runtime_id:
             return _error(
                 "RULESET_BINDING_MISMATCH",
                 t("webui.services.ruleset_gameplay.save_not_bound_to_runtime"),
             )
-        progression.require_writable(instance)
-        session_stats.require_writable(instance)
-        ruleset_runtime.require_writable(instance)
-        module_hooks.run(module_hooks.SEAT_PREFLIGHT, instance)
-        return await _ensure_compatible_adventure_binding(dependencies, runtime, instance)
+        progression.require_writable(current)
+        session_stats.require_writable(current)
+        ruleset_runtime.require_writable(current)
+        if not current.run_writable():
+            return _error(
+                "run_not_writable",
+                t("webui.services.ruleset_gameplay.run_not_writable"),
+            )
+        module_hooks.run(module_hooks.SEAT_PREFLIGHT, current)
+        return await _ensure_compatible_adventure_binding(dependencies, runtime, current)
 
     if dependencies.seat_runtime is not None and isinstance(runtime, HostedIntentChoiceRuntime) and not is_sequential_action:
         def _prepare_hosted_initial(staged: Any, draft: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
