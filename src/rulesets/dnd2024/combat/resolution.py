@@ -34,9 +34,7 @@ from ..items.charges import (
 )
 from ..spells.font_of_magic import declaring_class_level
 from .area_settlement import entered_zone_events, zone_settlement_events
-from .obscurement import (
-    SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members,
-)
+from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members
 from . import spatial
 from .validation_conversion import authorize_convert_declaration, convert_spend_events
 from .action_adapter import (
@@ -986,13 +984,11 @@ class CombatResolutionMixin(
             **({"target_cell": target_cell} if grid else {}),
             **({"move_allowance": True} if covered else {}),
         })
-        # 走进去就结算：前提是"位置已经到那儿"，所以排在移动事件之后。
-        events.extend(
-            entered_zone_events(
-                self, instance, combat, actor_id, distance=distance,
-                target_cell=target_cell, rng=rng,
-            )
-        )
+        # 走进去就结算：位置已经到那儿，所以排在移动事件之后。
+        events.extend(entered_zone_events(
+            self, instance, combat, actor_id, distance=distance,
+            target_cell=target_cell, rng=rng,
+        ))
         # Movable：抓人者可以拖着它一起走。跟随时位置事件与抓人者同向同距，
         # 但它自己不花移动力（价格已经算在抓人者身上）。
         if drag_id:
@@ -1599,11 +1595,10 @@ class CombatResolutionMixin(
             # tick 里被豁免掉，选定移除就不再产生第二条事件。
             ender = self._actor_view(instance, combat, previous_actor)
             events.extend(self._self_restoration_removal_events(ender, intent, events))
-            # 区域在「持有者回合结束」结算：与重复豁免同一时刻，排在其后，
-            # 这样"这一回合刚被豁免掉的条件"不会被区域又加回来。
+            # 回合末结算排在重复豁免之后：刚被豁免掉的条件不会被区域加回来。
             events.extend(zone_settlement_events(
-                self, instance, combat, "holder_turn_end",
-                rng=rng, holder_id=str(previous_actor),
+                self, instance, combat, "holder_turn_end", rng=rng,
+                holder_id=str(previous_actor),
             ))
         next_index = previous_index
         wraps = 0
@@ -1672,11 +1667,10 @@ class CombatResolutionMixin(
             *self._turn_start_heroic_events(actor),
             *self._turn_start_recharge_events(actor, rng),
             *self._turn_start_aura_damage_events(instance, combat, actor),
-            # 区域在「谁的回合开始」结算：这里排在光环伤害之后，因为它是
-            # 由场上区域发起的，不是由这个生物自己的特性发起的。
+            # 区域的结算排在光环之后：它由场上区域发起，不是这个生物的特性。
             *zone_settlement_events(
-                self, instance, combat, "holder_turn_start",
-                rng=rng, holder_id=str(actor["actor_id"]),
+                self, instance, combat, "holder_turn_start", rng=rng,
+                holder_id=str(actor["actor_id"]),
             ),
         ]
 
