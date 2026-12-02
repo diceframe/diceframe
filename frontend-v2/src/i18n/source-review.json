@@ -2932,7 +2932,10 @@
       "honorsCampaignClaimAll": "80d92ebfd02278b8",
       "honorsCampaignStarGo": "d75c2cb6ee14f6f2",
       "combatExtNotReadyHint": "e1720d2634028372",
-      "advancedCharacterCenter": "303ea390958f84b0"
+      "advancedCharacterCenter": "303ea390958f84b0",
+      "sheetProposalFullDiff": "ad8d17999b21351f",
+      "sheetProposalBefore": "1788737137ec6d9e",
+      "sheetProposalAfter": "d7b3e01ac0e72549"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3127,7 +3130,10 @@
       "honorsCampaignClaimAll": "80d92ebfd02278b8",
       "honorsCampaignStarGo": "d75c2cb6ee14f6f2",
       "combatExtNotReadyHint": "e1720d2634028372",
-      "advancedCharacterCenter": "303ea390958f84b0"
+      "advancedCharacterCenter": "303ea390958f84b0",
+      "sheetProposalFullDiff": "ad8d17999b21351f",
+      "sheetProposalBefore": "1788737137ec6d9e",
+      "sheetProposalAfter": "d7b3e01ac0e72549"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3322,7 +3328,10 @@
       "honorsCampaignClaimAll": "80d92ebfd02278b8",
       "honorsCampaignStarGo": "d75c2cb6ee14f6f2",
       "combatExtNotReadyHint": "e1720d2634028372",
-      "advancedCharacterCenter": "303ea390958f84b0"
+      "advancedCharacterCenter": "303ea390958f84b0",
+      "sheetProposalFullDiff": "ad8d17999b21351f",
+      "sheetProposalBefore": "1788737137ec6d9e",
+      "sheetProposalAfter": "d7b3e01ac0e72549"
     }
   }
 }

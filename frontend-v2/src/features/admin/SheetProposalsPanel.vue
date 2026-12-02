@@ -36,6 +36,24 @@ function fieldLabel(field: string): string {
   return key ? t(key) : field
 }
 
+/** Lossless view of the fields already visible to this reviewer (no extra query). */
+function fullDiff(proposal: SheetChangeProposal): { before: Record<string, unknown>; after: Record<string, unknown> } {
+  const before = proposal.before || {}
+  const changes = proposal.changes || {}
+  const pick = (source: Record<string, unknown>) => (
+    Object.fromEntries(proposal.fields.map(field => [field, source[field]]))
+  )
+  return { before: pick(before), after: pick(changes) }
+}
+
+function fullValue(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2) ?? String(value)
+  } catch {
+    return String(value)
+  }
+}
+
 function formatValue(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—'
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value)
@@ -99,6 +117,19 @@ function diffRows(proposal: SheetChangeProposal): Array<{ field: string; label: 
           </li>
         </ul>
         <blockquote v-if="prop.reason" class="proposal-reason">{{ prop.reason }}</blockquote>
+        <details class="proposal-full-diff" data-testid="sheet-proposal-full">
+          <summary>{{ t('sheetProposalFullDiff') }}</summary>
+          <div class="proposal-full-cols">
+            <div>
+              <small>{{ t('sheetProposalBefore') }}</small>
+              <pre>{{ fullValue(fullDiff(prop).before) }}</pre>
+            </div>
+            <div>
+              <small>{{ t('sheetProposalAfter') }}</small>
+              <pre>{{ fullValue(fullDiff(prop).after) }}</pre>
+            </div>
+          </div>
+        </details>
         <div v-if="canApprove && prop.status === 'pending'" class="actions">
           <button type="button" class="primary proposal-action-btn" :disabled="busy" @click="emit('resolve', prop.id, 'approve')"><Check :size="14" aria-hidden="true" /><span>{{ t('ok') }}</span></button>
           <button type="button" class="danger proposal-action-btn" :disabled="busy" @click="emit('resolve', prop.id, 'reject')"><X :size="14" aria-hidden="true" /><span>{{ t('cancel') }}</span></button>
@@ -117,6 +148,10 @@ function diffRows(proposal: SheetChangeProposal): Array<{ field: string; label: 
 .proposal-card {
   border-left: 3px solid var(--df-warning);
 }
+.proposal-full-diff { font-size: .76rem; color: var(--df-text-secondary); }
+.proposal-full-diff summary { cursor: pointer; color: var(--df-accent-strong); }
+.proposal-full-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.proposal-full-cols pre { margin: 2px 0 0; max-height: 220px; padding: 8px; overflow: auto; border: 1px solid var(--df-border-soft); border-radius: 7px; background: var(--df-surface-1); font-size: .72rem; white-space: pre-wrap; word-break: break-word; }
 .proposal-card.status-approved {
   border-left-color: var(--df-success);
 }
