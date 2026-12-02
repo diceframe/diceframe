@@ -45,6 +45,10 @@ const wallLoading = ref(false)
 const catalog = ref<HonorsBadgeDefinition[]>([])
 const active = ref<HonorsActiveCredential | null>(null)
 const redeemUrl = ref('https://diceframe.com/redeem')
+const honorsWallUrl = computed(() => {
+  const base = redeemUrl.value.replace(/\/redeem\/?$/, '')
+  return locale.value === 'zh-CN' ? `${base}/honors` : `${base}/en/honors`
+})
 const remoteConfigured = ref(false)
 const tokenInput = ref('')
 const tokenEditorOpen = ref(false)
@@ -428,6 +432,18 @@ onMounted(async () => {
           </div>
           <div class="head-actions">
             <NButton
+              tag="a"
+              :href="honorsWallUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="small"
+              quaternary
+              data-testid="honors-cabinet-website-wall-link"
+            >
+              <template #icon><NIcon :component="OpenOutline" /></template>
+              {{ t('honorsOpenWebsiteWall') }}
+            </NButton>
+            <NButton
               v-if="active?.token"
               size="small"
               quaternary
@@ -459,12 +475,13 @@ onMounted(async () => {
           </div>
         </header>
 
-        <!-- 活动提示条：仅当仍有未领取且未关闭的活动时占一行 -->
+        <!-- 活动横幅：仅当仍有未领取且未关闭的活动时展示 -->
         <HonorsCampaignTip
           :campaigns="wallData?.campaigns ?? []"
           :owned-badge-ids="ownedSet"
           :redeem-url="redeemUrl"
           :badge-name="badgeNameById"
+          :catalog="catalog"
         />
 
         <!-- 已点亮铭牌 -->
@@ -642,6 +659,18 @@ onMounted(async () => {
             </p>
           </div>
           <div class="head-actions">
+            <NButton
+              tag="a"
+              :href="honorsWallUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              size="small"
+              quaternary
+              data-testid="honors-wall-website-link"
+            >
+              <template #icon><NIcon :component="OpenOutline" /></template>
+              {{ t('honorsOpenWebsiteWall') }}
+            </NButton>
             <NButton
               v-if="active"
               size="small"
