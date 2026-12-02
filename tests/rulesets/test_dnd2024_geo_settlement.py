@@ -875,3 +875,33 @@ def test_a_face_cube_needs_a_direction_on_a_board() -> None:
 
     assert result["ok"] is False, result
     assert "direction_deg" in result["error"], result["error"]
+
+
+def test_the_panel_can_see_how_an_area_spell_is_shaped() -> None:
+    """区域法术的几何要投影给面板：不说，面板就只能猜「选个目标」。
+
+    这条守的是跨层契约：`shape` / `origin_mode` / `size_ft` 不在法术行里，
+    前端无法知道雷鸣波是「从你身上展开的立方」，于是发 `target_id`，
+    服务端按贴面立方的规矩拒绝——一条只在真机才现形的断线。
+    """
+
+    engine, instance = _combat(focus=THUNDERWAVE)
+    action = next(
+        row for row in engine.available_intents(instance, "gm")
+        if row["type"] == "cast_spell"
+    )
+    row = next(item for item in action["spells"] if item["spell_ref"] == THUNDERWAVE)
+
+    assert row["mode"] == "area"
+    assert row["shape"] == "cube"
+    assert row["origin_mode"] == "face"
+    assert row["size_ft"] == 15
+
+    # 球形的区域法术不该带贴面标记：默认居中，朝向由施放者决定而不是法术自带。
+    engine, instance = _combat(focus=FIREBALL)
+    action = next(
+        row for row in engine.available_intents(instance, "gm")
+        if row["type"] == "cast_spell"
+    )
+    fireball = next(item for item in action["spells"] if item["spell_ref"] == FIREBALL)
+    assert (fireball["shape"], fireball["origin_mode"]) == ("sphere", "center")
