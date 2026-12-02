@@ -102,12 +102,13 @@ let pendingPluginStyleKey = ''
 let pluginStyleGeneration = 0
 const pluginStyleAborters = new Set<AbortController>()
 let pluginContextGeneration = 0
+let pluginThemeRequestGeneration = 0
 let pluginThemeListRevision = 0
 let pluginThemeSafeMode = readThemeSafeMode()
 let pluginThemeSuspended = pluginThemeSafeMode
 const themeRevision = ref(0)
 const V3_TOKEN_NAME_PATTERN = /^--[a-zA-Z0-9][\w-]*$/
-const CSS_URL_PATTERN = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g
+const CSS_URL_PATTERN = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi
 const MAX_THEME_ASSET_REFS = 32
 const MAX_THEME_ASSET_BYTES = 16 * 1024 * 1024
 
@@ -383,9 +384,10 @@ export function useTheme() {
 
   async function loadPluginThemes() {
     const context = pluginContextGeneration
+    const request = ++pluginThemeRequestGeneration
     const response = await api<PluginThemesResponse>('/plugins/themes')
-    // A public/suspended context, or a newer request, must not inject a late directory.
-    if (context !== pluginContextGeneration) return
+    // A public/suspended context or a newer directory request must win.
+    if (context !== pluginContextGeneration || request !== pluginThemeRequestGeneration) return
     pluginThemeListRevision += 1
     pluginThemes.value = (response.themes || []).filter(theme => theme.schema_version === 2 || theme.schema_version === 3)
     if (pluginThemeSuspended) return

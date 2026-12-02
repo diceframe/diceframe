@@ -375,6 +375,64 @@ describe('useTheme v2/v3', () => {
     expect(mocks.apiBlob).toHaveBeenCalledTimes(2)
   })
 
+  it('resolves uppercase URL() references through the same allowlist', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'hud-theme',
+        name: 'HUD',
+        plugin_id: 'hud-pack',
+        revision: 'r1',
+        styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+        assets: [
+          '/plugins/assets/hud-pack/theme/hud.css',
+          '/plugins/assets/hud-pack/theme/grid.svg',
+        ],
+      }],
+    })
+    mocks.apiBlob.mockImplementation(async (path: string) => (
+      blobResponse(path.endsWith('.css') ? 'A{background:URL("./grid.svg")}' : 'asset')
+    ))
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+
+    expect(mocks.apiBlob).toHaveBeenCalledWith('/plugins/assets/hud-pack/theme/grid.svg', expect.anything())
+    expect(themeStyles()[0].textContent).toContain('blob:')
+    expect(themeStyles()[0].textContent).not.toContain('./grid.svg')
+  })
+
+  it('ignores an older directory response that resolves after a newer one', async () => {
+    const first = deferred<{ ok: boolean; themes: unknown[] }>()
+    const second = deferred<{ ok: boolean; themes: unknown[] }>()
+    mocks.api
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    const older = theme.loadPluginThemes()
+    const newer = theme.loadPluginThemes()
+
+    second.resolve({
+      ok: true,
+      themes: [{ schema_version: 2, id: 'new-theme', name: 'New', plugin_id: 'p2', tokens: { base: {} } }],
+    })
+    await newer
+    first.resolve({
+      ok: true,
+      themes: [{ schema_version: 2, id: 'old-theme', name: 'Old', plugin_id: 'p1', tokens: { base: {} } }],
+    })
+    await older
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(theme.pluginThemes.value.map(item => item.id)).toEqual(['new-theme'])
+  })
+
   it('keeps the built-in theme and reports a diagnostic when a v3 stylesheet fails', async () => {
     mocks.api.mockResolvedValue({
       ok: true,
