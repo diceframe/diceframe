@@ -132,7 +132,7 @@ def _turn_to_grid(engine, instance) -> None:
     }
 
 
-def _advance(engine, instance) -> dict:
+def _advance(engine, instance, rolls=()) -> dict:
     combat = ruleset_runtime.state(instance)["combat"]
     actor = str(combat["initiative"][int(combat["turn_index"])])
     intent = {
@@ -140,7 +140,7 @@ def _advance(engine, instance) -> dict:
         "type": "end_turn", "submitted_by": "gm", "actor_id": actor,
         "expected_version": ruleset_runtime.state(instance)["version"],
     }
-    result = engine.resolve_intent(instance, intent, SequenceRng([]))
+    result = engine.resolve_intent(instance, intent, SequenceRng(list(rolls)))
     assert result["ok"], result
     assert engine.apply_batch(instance, result["event_batch"])["applied"]
     return result["event_batch"]["events"]
@@ -637,7 +637,11 @@ def test_an_upcast_fireball_rolls_the_extra_die() -> None:
     settlements = [{
         "at": "on_create", "subject": "all", "save": "dex",
         "effect_items": [{
-            "damage": {"dice": "8d6", "type": "fire", "half_on_success": True},
+            # 与装运数据同形：火球是共享掷骰，所以骰子先掷一次、再逐人豁免。
+            "damage": {
+                "dice": "8d6", "type": "fire", "half_on_success": True,
+                "shared_roll": True,
+            },
         }],
     }]
     effect = {
@@ -655,12 +659,12 @@ def test_an_upcast_fireball_rolls_the_extra_die() -> None:
     assert damage[0]["amount"] == 54
 
 
-def test_one_damage_roll_is_shared_by_everyone_in_the_area() -> None:
-    """区域只掷一次伤害：同一次爆炸里两个人挨的是同一组骰子。
+def test_shared_roll_takes_the_dice_once_for_everyone_in_the_area() -> None:
+    """`shared_roll: true` 的伤害：同一次爆炸里两个人读到同一组骰子。
 
-    每个人各掷一次 8d6 会让"站在一起"变成"运气不同"，而豁免只该决定
-    "全吃还是半吃"。顺带守住 Empowered 只重掷一次——按人掷就会一个点数
-    换好几次重掷。
+    这是 `fireball`（"each creature … takes 8d6"）那一支，由**载荷**声明
+    （`S0SP_EFFECT_ALIGNMENT_CONTRACT` §3），不是区域的固有属性。豁免仍然
+    逐目标：共享的只是伤害骰，所以两个人在同一组 8d6 上各自决定全吃还是半吃。
     """
 
     engine, instance = _combat(focus=FIREBALL)
@@ -682,3 +686,34 @@ def test_one_damage_roll_is_shared_by_everyone_in_the_area() -> None:
     saves = _of(events, "check.resolved", kind="saving_throw")
     assert [event["success"] for event in saves] == [False, True]
     assert [event["amount"] for event in damage] == [48, 24], "失败全吃、成功半吃"
+
+
+def test_absent_shared_roll_each_creature_rolls_its_own() -> None:
+    """缺省是**每个目标各掷**：没写 `shared_roll` 就不是共享。
+
+    契约把缺省定成 false（`magic_missile` 的每一发、每次单独应用都是各掷），
+    共享要显式声明。所以同一条结算落在两个人身上时，两组骰子必须不同——
+    把"共享"当成区域默认，等于替内容作者做了他没写过的决定。
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    # 球心在哥布林的 40，半径 20：把玩家放进 45，两个人都被结算。
+    ruleset_runtime.state(instance)["combat"]["positions"][PLAYER] = 45
+    zone = _zone(instance)
+    zone["settlements"] = [{
+        "at": "holder_turn_start", "subject": "all", "save": "con",
+        "effect_items": [{"damage": {"dice": "2d6", "type": "poison"}}],
+    }]
+
+    events = _advance(engine, instance, rolls=[
+        # 每个结算对象"先豁免、再掷自己的伤害"：两人都失败，但骰子不同。
+        1, 2, 3,
+        1, 5, 5,
+    ])
+
+    damage = _of(events, "resource.changed", resource="hp")
+    assert [event["target_id"] for event in damage] == [ENEMY, PLAYER]
+    assert [event["rolls"] for event in damage] == [[2, 3], [5, 5]], \
+        "缺省各掷：两个人各读自己那一组"
+    assert [event["amount"] for event in damage] == [5, 10]

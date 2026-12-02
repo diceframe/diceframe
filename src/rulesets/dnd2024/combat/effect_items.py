@@ -39,7 +39,14 @@ from .spatial import AREA_GEOMETRY_KEYS
 # 闭集
 # ---------------------------------------------------------------------------
 
-DAMAGE_FIELDS = frozenset({"dice", "type", "type_choice", "half_on_success", "parts"})
+#: ``shared_roll`` 回答"同一句话里的这组伤害骰，对被点名的多个目标算一组还是各算
+#: 一组"（`S0SP_EFFECT_ALIGNMENT_CONTRACT` §3）。**缺省 false＝每个目标各掷**：
+#: `magic_missile` 的每一发、每次单独应用都是各掷；`fireball` 的"each creature
+#: takes 8d6"才是共享。它放在 payload 而不是应用点，因为这是规则事实——放应用点
+#: 会让同一份内容在不同调用方行为不同，而内容作者无从表达。
+DAMAGE_FIELDS = frozenset({
+    "dice", "type", "type_choice", "half_on_success", "parts", "shared_roll",
+})
 HEAL_FIELDS = frozenset({"dice", "add_ability"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
 EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
@@ -390,6 +397,13 @@ def _check_payload(key: str, value: Any, label: str) -> None:
     if key in {"damage", "extra_damage"}:
         if not str(value.get("dice") or ""):
             raise CombatIntentError(f"{label} effect item {key} needs dice")
+        shared = value.get("shared_roll")
+        if shared is not None and not isinstance(shared, bool):
+            # `"true"` / `1` 都算"写错了"：读的一方要么按布尔分支走，要么按
+            # 存在性判断，两种猜法会给出相反的行为。
+            raise CombatIntentError(
+                f"{label} effect item {key} shared_roll must be a boolean"
+            )
         choice = value.get("type_choice")
         if choice is not None and (
             not isinstance(choice, list) or not choice or "type" in value
@@ -544,6 +558,20 @@ def settlement_damage(effect: dict[str, Any]) -> dict[str, Any] | None:
 def gate_of(item: dict[str, Any]) -> dict[str, Any]:
     gate = item.get("gate")
     return gate if isinstance(gate, dict) else {}
+
+
+def damage_is_shared(item: dict[str, Any]) -> bool:
+    """这条伤害对被点名的多个目标算一组骰，还是各算一组。
+
+    **缺省 false**（每个目标各掷），只有显式写 ``shared_roll`` 才是共享
+    （`S0SP_EFFECT_ALIGNMENT_CONTRACT` §3）。调用方据此决定"掷一次缓存"还是
+    "每个目标各掷一次"；豁免永远逐目标，共享的只是伤害骰。
+    """
+
+    damage = item.get("damage")
+    if not isinstance(damage, dict):
+        return False
+    return damage.get("shared_roll") is True
 
 
 def _sub_object(item: dict[str, Any], key: str) -> dict[str, Any]:

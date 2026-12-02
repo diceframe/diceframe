@@ -655,10 +655,12 @@ half_on_success, push_ft, save_repeat}` 挤在一个扁平 dict 里，只有 `ar
 
 **途中改掉的三个问题**：
 
-1. **每人各掷一次伤害是错的**。原实现按目标循环掷骰，于是同一次爆炸里两个人挨的骰子
-   不同，而规则是"区域掷一次伤害，豁免决定全吃还是半吃"。现在一个结算声明掷一次，
-   按人只做豁免/减半/抗性（`_roll_damage` + `_damage_events` 拆开）。这同时修掉
-   "一个 Empowered 点数换多次重掷"。
+1. ~~**每人各掷一次伤害是错的**~~ → **这条初版写错了，见 §8.19**。原实现按目标循环掷骰**本身
+   符合缺省语义**（每个目标各掷），错的是它没有区分——`fireball` 要的是共享掷骰，
+   而"共享"必须由载荷声明（`S0SP_EFFECT_ALIGNMENT_CONTRACT` §3 的 `shared_roll`，
+   缺省 false），不是区域自带的属性。C2 当时把结算写成"无条件只掷一次"，等于替内容
+   作者做了决定；C5 已按契约改成看 `shared_roll`。"一个 Empowered 点数换多次重掷"
+   这个问题是真的，靠 `_EmpoweredSpent` 在一次施放里只放行一次来修。
 2. **Overchannel 在区域上原本整段被拒**（`validation_spells` 的
    `mode not in {spell_attack, saving_throw, automatic_damage}` → "this spell does not
    deal damage"）。区域的伤害在 settlement 里，所以既要求 `settlement_damage(effect)`
@@ -778,3 +780,46 @@ venv 已对齐上游 3.11.15（CPython），xdist 3.8.0 + pytest-split 0.11.0 �
 **口径提醒**：判定"有没有新增失败"要拿 base 提交跑同一批文件对照。这 4 条在
 2026-11-28 基线上就以同样的形态存在（当时记为 11 failed / 3 errors，多出来的 docker
 launcher 6 条这次被 skip 掉了）。
+
+### 8.19 `shared_roll`：两种掷法都在词汇里（2026-12-02，纠正 §8.14 第 1 条）
+
+**§8.14 第 1 条是错的**，这里更正，不改写历史。
+
+`S0SP_EFFECT_ALIGNMENT_CONTRACT_2026-11-28.md` §3 早就定了这件事：
+
+| 语义 | 例子 | 掷几次 |
+|---|---|---|
+| **独立**（缺省） | `magic_missile` 的每一发、每次单独应用 | 每个目标各掷一组 |
+| **共享** | `fireball`（"each creature … takes 8d6"） | 全场只掷一组 |
+
+规则：`shared_roll` **缺省 false**；`true` 时"同一次来源结算对多个目标"只掷一次；
+**豁免永远逐目标**；`half_on_success` 的"半"从共享那组骰算；只管"同一次应用对多个
+目标"，多发光束/多发飞弹是多次应用，不在它管的范围。放置位置是 `damage` 载荷而不是
+应用点，因为这是规则事实——放应用点会让同一份内容在不同调用方行为不同，内容作者无从表达。
+该文档 §8 自己记着"`DAMAGE_FIELDS` 没有 `shared_roll`，§3 仍是待扩"，也就是**语义定过、
+字段没进词汇**。
+
+C2 的初版把结算写成"一个结算声明掷一次"并把它当成区域的固有属性，还写死进用例
+（`test_one_damage_roll_is_shared_by_everyone_in_the_area`）。那句注释"按人掷会让站在一起
+变成运气不同"是把**共享那一支的规则**当成了全部：`magic_missile` 的每一发本来就各掷。
+现在改回契约：
+
+| 改动 | 位置 |
+|---|---|
+| `DAMAGE_FIELDS` 加 `shared_roll`，只接受布尔 | `effect_items.py` |
+| `damage_is_shared(item)`：缺省 false，显式 true 才共享 | 同上 |
+| 结算按 `shared_roll` 决定"循环前掷一次缓存"还是"每个目标各掷一次" | `area_settlement._roll_shared` / `_roll_one` |
+| Empowered 在一次施放里只放行一次（`_EmpoweredSpent` 贯穿所有掷骰） | 同上 |
+| `fireball` 声明 `shared_roll: true` | `srd_combat_core.json` |
+
+**RNG 顺序因此有两种**：共享的伤害先掷（一次），然后逐人豁免；各掷的是"每个人先豁免、
+再掷自己那组"。用例把两种都钉住：
+
+- `test_shared_roll_takes_the_dice_once_for_everyone_in_the_area`（火球，两人同一组 8d6）；
+- `test_absent_shared_roll_each_creature_rolls_its_own`（不声明 → `[[2,3],[5,5]]`）；
+- `test_shared_roll_is_a_damage_payload_field_that_defaults_to_false` /
+  `test_shared_roll_must_be_a_boolean`（词汇层）。
+
+**仍未接的一处**：施法路径的 `saving_throw` 分支仍在逐目标循环里掷骰，即只实现缺省那一支，
+且不读 `shared_roll`。装运数据里没有"非区域、多目标、共享伤害"的法术，所以现在读不到；
+真要写，得先把那次掷骰提到循环外——那是下一次改动，不是这次的静默假设。

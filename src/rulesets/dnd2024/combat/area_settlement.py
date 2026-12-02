@@ -22,7 +22,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import spatial
-from .effect_items import ORDER_SPELL, EffectSource, duration_of, render_effect
+from .effect_items import (
+    ORDER_SPELL,
+    EffectSource,
+    damage_is_shared,
+    duration_of,
+    render_effect,
+)
 from .obscurement import GRID_PROJECTION, THEATER_PROJECTION, zone_contains, zone_members
 from .spell_damage import damage_node_for
 
@@ -283,11 +289,20 @@ def _settle_rule(
 ) -> list[dict[str, Any]]:
     """One settlement rule, against everyone it lands on at this moment.
 
-    The damage is rolled **once** for the whole rule and then applied to each
-    creature with its own save: an area spell rolls its dice once, and standing
-    in a fireball next to someone does not mean rolling your own 8d6.  Rolling
-    inside the per-creature loop would also let Empowered Spell reroll once per
-    target off a single paid point.
+    **How many times the dice are rolled is the item's statement, not ours.**
+    `damage.shared_roll: true` means "each creature takes 8d6" (fireball): one
+    roll, every target reads the same dice. Absent it -- the default, per
+    `S0SP_EFFECT_ALIGNMENT_CONTRACT` §3 -- each target gets its own roll, which
+    is what `magic_missile`'s darts and every separate application do. The
+    contract puts this in the payload precisely so that content decides it and
+    two callers cannot disagree.
+
+    What is never shared is the save: every creature rolls its own, and the
+    halving (or Evasion) applies to its own result.
+
+    Empowered Spell stays a decision of *one casting*: `empowered_spent` is
+    threaded through every roll in this rule, so a paid point rerolls once no
+    matter how many targets are hit.
     """
 
     save, items = rule_effects(rule)
@@ -302,7 +317,10 @@ def _settle_rule(
         # 没人挨着就不掷骰：掷了会白推 rng 的数列，后面每一次掷骰都错位。
         return []
     basis = _damage_basis(engine, instance, combat, zone, cast)
-    events, rolled = _roll_damage(engine, items, basis, rng)
+    events: list[dict[str, Any]] = []
+    spent = _EmpoweredSpent()
+    # 共享的那些先掷一次：它们与"谁在里面"无关，只与这次施放有关。
+    shared = _roll_shared(engine, items, basis, rng, events, spent)
     caster = str(zone.get("caster_id") or "")
     for actor_id in subjects:
         target = engine._actor_view(instance, combat, actor_id)
@@ -313,7 +331,11 @@ def _settle_rule(
         events.append(check)
         succeeded = bool(check.get("success"))
         for index, item in enumerate(items):
-            applied = rolled.get(index)
+            applied = shared.get(index)
+            if applied is None and _is_damage(item):
+                # 缺省语义：这个目标自己掷一组。掷在循环里是对的——它本来就
+                # 是"这一次应用对这个目标"的事实。
+                applied = _roll_one(engine, item, basis, rng, events, spent)
             if applied is not None:
                 # 豁免只否定"条件"与"推动"。伤害不能跟着一起跳过：
                 # `half_on_success` 的法术在成功豁免时是半伤，跳过就等于零伤。
@@ -504,10 +526,28 @@ def apply_area_fields(payload: dict[str, Any], area: dict[str, Any]) -> None:
             payload[key] = area[key]
 
 
-def _roll_damage(
-    engine: Any, items: list[dict[str, Any]], basis: DamageBasis, rng: Any,
-) -> tuple[list[dict[str, Any]], dict[int, RolledDamage]]:
-    """The damage rolls for one settlement, taken once.
+@dataclass
+class _EmpoweredSpent:
+    """One Empowered point buys one reroll per casting, not one per target.
+
+    The cast path threads the same flag through its per-target loop; a
+    settlement that re-rolled inside the loop would let a single paid point buy
+    a reroll for every creature in the area.
+    """
+
+    spent: bool = False
+
+
+def _is_damage(item: dict[str, Any]) -> bool:
+    damage = item.get("damage")
+    return isinstance(damage, dict) and bool(damage.get("dice"))
+
+
+def _roll_damage_node(
+    engine: Any, item: dict[str, Any], basis: DamageBasis, rng: Any,
+    events: list[dict[str, Any]], spent: _EmpoweredSpent,
+) -> RolledDamage:
+    """One damage roll for one item, through the cast path's own machinery.
 
     Same builder (``damage_node_for``: dice, upcast, cantrip scaling), same
     roller (``_damage_roll``: Empowered Spell rerolls the lowest dice of *this*
@@ -517,34 +557,54 @@ def _roll_damage(
     through a cast or through a zone.
     """
 
-    events: list[dict[str, Any]] = []
+    payload = item.get("damage") or {}
+    node = damage_node_for(
+        item, upcast_damage=basis.upcast_damage,
+        # `damage_node_for` reads exactly one field of the spell: its level.
+        spell={"level": basis.spell_level}, slot_level=basis.slot_level,
+        actor=basis.caster,
+    )
+    # Overchannel 把骰面取满，Empowered 重掷最低的几颗：两者都是"这一次施放
+    # 付过点数的决定"，所以只在还能看见那份 intent 的瞬时区域上生效。
+    overchannel = bool(basis.intent.get("overchannel"))
+    node = engine._maybe_overchannel(basis.intent, node)
+    damage, rolls, empowered = engine._damage_roll(
+        node, basis.plan, rng, allow_metamagic=not spent.spent,
+    )
+    spent.spent = spent.spent or bool(empowered)
+    if empowered:
+        events.append({
+            "type": "dnd2024.metamagic.rerolled",
+            "actor_id": basis.caster_id, **empowered,
+        })
+    return RolledDamage(
+        damage_type=str(payload.get("type") or "force"),
+        half_on_success=bool(payload.get("half_on_success")),
+        amount=damage, rolls=rolls, overchannel=overchannel,
+    )
+
+
+def _roll_shared(
+    engine: Any, items: list[dict[str, Any]], basis: DamageBasis, rng: Any,
+    events: list[dict[str, Any]], spent: _EmpoweredSpent,
+) -> dict[int, RolledDamage]:
+    """Rolls for every item that declares ``shared_roll``, taken once per rule."""
+
     rolled: dict[int, RolledDamage] = {}
     for index, item in enumerate(items):
-        payload = item.get("damage")
-        if not isinstance(payload, dict) or not payload.get("dice"):
-            continue
-        node = damage_node_for(
-            item, upcast_damage=basis.upcast_damage,
-            # `damage_node_for` reads exactly one field of the spell: its level.
-            spell={"level": basis.spell_level}, slot_level=basis.slot_level,
-            actor=basis.caster,
-        )
-        # Overchannel 把骰面取满，Empowered 重掷最低的几颗：两者都是"这一次
-        # 施放付过点数的决定"，所以只在还能看见那份 intent 的瞬时区域上生效。
-        overchannel = bool(basis.intent.get("overchannel"))
-        node = engine._maybe_overchannel(basis.intent, node)
-        damage, rolls, empowered = engine._damage_roll(node, basis.plan, rng)
-        if empowered:
-            events.append({
-                "type": "dnd2024.metamagic.rerolled",
-                "actor_id": basis.caster_id, **empowered,
-            })
-        rolled[index] = RolledDamage(
-            damage_type=str(payload.get("type") or "force"),
-            half_on_success=bool(payload.get("half_on_success")),
-            amount=damage, rolls=rolls, overchannel=overchannel,
-        )
-    return events, rolled
+        if _is_damage(item) and damage_is_shared(item):
+            rolled[index] = _roll_damage_node(engine, item, basis, rng, events, spent)
+    return rolled
+
+
+def _roll_one(
+    engine: Any, item: dict[str, Any], basis: DamageBasis, rng: Any,
+    events: list[dict[str, Any]], spent: _EmpoweredSpent,
+) -> RolledDamage:
+    """A roll that belongs to one target (the default when ``shared_roll`` is
+    absent): this creature's own dice, taken at the moment it is settled."""
+
+    return _roll_damage_node(engine, item, basis, rng, events, spent)
 
 
 def _damage_events(
@@ -554,7 +614,8 @@ def _damage_events(
     """One creature's share of a settled damage roll.
 
     The order is the cast path's order and matters: the roll is already fixed
-    (everyone in the area takes the same dice), then the save's half with
+    (whether it was shared with everyone else in the area or rolled for this
+    creature alone, the dice never change here), then the save's half with
     Evasion rewriting those two branches, then resistance once.
     """
 

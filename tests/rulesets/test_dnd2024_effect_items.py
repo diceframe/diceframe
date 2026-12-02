@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from src.rulesets.dnd2024.combat.effect_items import (
+    DAMAGE_FIELDS,
     EFFECT_FIELDS_V2,
     LIFETIME_EXPIRING,
     LIFETIME_INSTANT,
@@ -29,6 +30,7 @@ from src.rulesets.dnd2024.combat.effect_items import (
     ORDER_WARDING,
     SPELL_EFFECT_KEYS,
     EffectSource,
+    damage_is_shared,
     duration_of,
     lifetime_of,
     normalize_effect_item,
@@ -433,6 +435,8 @@ def test_an_area_spell_normalises_into_one_area_item() -> None:
                 "effect_items": [{
                     "damage": {
                         "dice": "8d6", "type": "fire", "half_on_success": True,
+                        # "each creature … takes 8d6"：一组骰，圈里共用。
+                        "shared_roll": True,
                     },
                 }],
             }],
@@ -619,6 +623,33 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
 def test_duration_of_falls_back_like_before() -> None:
     assert duration_of({"condition": {"code": "prone"}}) == "combat"
     assert duration_of({"lifetime": {"duration": "1_minute"}}) == "1_minute"
+
+
+def test_shared_roll_is_a_damage_payload_field_that_defaults_to_false() -> None:
+    """两种掷法都在词汇里，缺省是"每个目标各掷"。
+
+    `S0SP_EFFECT_ALIGNMENT_CONTRACT` §3：`magic_missile` 的每一发各掷，
+    `fireball` 的 "each creature takes 8d6" 才共享。缺省必须是 false——共享是
+    内容要显式声明的规则事实，不是区域自带的属性。
+    """
+
+    assert "shared_roll" in DAMAGE_FIELDS
+    assert damage_is_shared({"damage": {"dice": "8d6", "type": "fire"}}) is False
+    assert damage_is_shared(
+        {"damage": {"dice": "8d6", "type": "fire", "shared_roll": True}}
+    ) is True
+    # 不是伤害载荷的 item 谈不上共享。
+    assert damage_is_shared({"condition": {"code": "prone"}}) is False
+
+
+def test_shared_roll_must_be_a_boolean() -> None:
+    """`"true"` / `1` 都算写错：两种猜法会给出相反的行为。"""
+
+    for bad in ("true", 1, [True]):
+        with pytest.raises(CombatIntentError):
+            validate_effect_item(
+                {"damage": {"dice": "8d6", "shared_roll": bad}}, "spell test",
+            )
 
 
 def test_an_open_ended_effect_writes_no_duration() -> None:
