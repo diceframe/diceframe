@@ -401,6 +401,7 @@ function submitLevelUp(attrs: Record<string, number>) {
   font-size: 0.78rem;
   line-height: 1;
   font-weight: 700;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
   letter-spacing: .04em;
   white-space: nowrap;
 }
@@ -503,6 +504,7 @@ function submitLevelUp(attrs: Record<string, number>) {
   color: var(--df-warning);
   font-size: 0.82rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 .character-vitals { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
 .stat-row {
