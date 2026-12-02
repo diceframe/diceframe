@@ -2914,7 +2914,14 @@
       "kpQuestionPartyBoundary": "1506defbf2c6abb9",
       "kpQuestionBoundary": "9e7dc4c96d45cfb7",
       "tableTalkGm": "1c724c5b7c9b2fb9",
-      "headerAllTablesLobby": "7ea85e03d0499972"
+      "headerAllTablesLobby": "7ea85e03d0499972",
+      "verdict.critical_failure": "613dc5262e9dec5a",
+      "verdict.failure": "7ec022e0389b29f1",
+      "verdict.success": "92a0d19a28995530",
+      "verdict.regular_success": "3d03483da4ec5d40",
+      "verdict.hard_success": "312349b52813939f",
+      "verdict.extreme_success": "debb8600738c5c80",
+      "verdict.critical_success": "894fa370ee05968b"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3091,7 +3098,14 @@
       "kpQuestionPartyBoundary": "1506defbf2c6abb9",
       "kpQuestionBoundary": "9e7dc4c96d45cfb7",
       "tableTalkGm": "1c724c5b7c9b2fb9",
-      "headerAllTablesLobby": "7ea85e03d0499972"
+      "headerAllTablesLobby": "7ea85e03d0499972",
+      "verdict.critical_failure": "613dc5262e9dec5a",
+      "verdict.failure": "7ec022e0389b29f1",
+      "verdict.success": "92a0d19a28995530",
+      "verdict.regular_success": "3d03483da4ec5d40",
+      "verdict.hard_success": "312349b52813939f",
+      "verdict.extreme_success": "debb8600738c5c80",
+      "verdict.critical_success": "894fa370ee05968b"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3268,7 +3282,14 @@
       "kpQuestionPartyBoundary": "1506defbf2c6abb9",
       "kpQuestionBoundary": "9e7dc4c96d45cfb7",
       "tableTalkGm": "1c724c5b7c9b2fb9",
-      "headerAllTablesLobby": "7ea85e03d0499972"
+      "headerAllTablesLobby": "7ea85e03d0499972",
+      "verdict.critical_failure": "613dc5262e9dec5a",
+      "verdict.failure": "7ec022e0389b29f1",
+      "verdict.success": "92a0d19a28995530",
+      "verdict.regular_success": "3d03483da4ec5d40",
+      "verdict.hard_success": "312349b52813939f",
+      "verdict.extreme_success": "debb8600738c5c80",
+      "verdict.critical_success": "894fa370ee05968b"
     }
   }
 }
