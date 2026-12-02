@@ -136,6 +136,18 @@ def _last_public_recap(instance: Any, *, max_chars: int = 120) -> str:
     return ""
 
 
+def _public_play_mode(instance: Any) -> str:
+    """Play mode for public projections; degrade instead of breaking the list.
+
+    A single legacy/unsupported module state (or a corrupt slot on an old save)
+    must not take the whole archive or detail response down with it.
+    """
+    try:
+        return str(adventure_runtime_state.play_mode(instance) or "free")
+    except Exception:
+        return "free"
+
+
 def list_games(dependencies: GameQueryDependencies) -> dict[str, Any]:
     active = []
     for instance in dependencies.list_instances():
@@ -156,7 +168,7 @@ def list_games(dependencies: GameQueryDependencies) -> dict[str, Any]:
             "max_players": max(1, int(room_access.max_players(instance) or 6)),
             "party_preview": _party_preview(instance),
             "last_recap": _last_public_recap(instance),
-            "play_mode": str(adventure_runtime_state.play_mode(instance) or "free"),
+            "play_mode": _public_play_mode(instance),
             "combat_active": module_hooks.combat_view(instance)["combat_active"],
             "scene": module_hooks.narrative_view(instance)["scene"],
             "total_llm_calls": session_stats.total_llm_calls(instance),
@@ -362,7 +374,7 @@ def game_detail(
         "adventure_binding": dict(
             getattr(instance, "adventure_binding", {}) or {}
         ),
-        "play_mode": str(adventure_runtime_state.play_mode(instance) or "free"),
+        "play_mode": _public_play_mode(instance),
         "game_profile": routing_descriptor(instance),
         "manual_rolls": _public_manual_rolls(instance, viewer_uid),
     }

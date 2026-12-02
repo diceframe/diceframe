@@ -489,7 +489,9 @@ def test_legacy_character_card_remains_readable_as_unbound(web_api):
     result = api.list_character_cards()
 
     assert result["total"] == 1
-    assert result["cards"][0] == legacy_card
+    card = dict(result["cards"][0])
+    card.pop("card_preview", None)  # additive read-only projection, not part of the stored card
+    assert card == legacy_card
     assert "rule_id" not in result["cards"][0]
 
 

@@ -544,8 +544,9 @@ describe('combat actions entry near the action composer', () => {
     expect(wrapper.get('.combat-ext').text()).toContain('12 / 12')
     expect(wrapper.find('.combat-ext-scheduler-head button').exists()).toBe(false)
     expect(wrapper.get('.combat-ext').text()).not.toContain('行动实体')
-    // 目标选择器有且只有行动本身那一个（GM 会多出 actor selector）。
-    expect(wrapper.findAll('.combat-ext-action select')).toHaveLength(1)
+    // 目标选择改为按钮排（没有下拉），玩家也没有 actor selector。
+    expect(wrapper.findAll('.combat-ext-action select')).toHaveLength(0)
+    expect(wrapper.findAll('.combat-target-pill').length).toBeGreaterThan(0)
     wrapper.unmount()
   })
 
@@ -559,8 +560,8 @@ describe('combat actions entry near the action composer', () => {
     expect(wrapper.get('.combat-ext').text()).toContain('行动实体')
     const advance = wrapper.get('.combat-ext-scheduler-head button')
     expect(advance.text()).toBe('推进时间')
-    // actor selector + 行动目标 selector
-    expect(wrapper.findAll('.combat-ext-action select')).toHaveLength(2)
+    // 只剩 GM 的 actor selector；目标选择是按钮排。
+    expect(wrapper.findAll('.combat-ext-action select')).toHaveLength(1)
 
     await advance.trigger('click')
     await flushPromises()
