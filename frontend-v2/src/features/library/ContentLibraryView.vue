@@ -3,7 +3,8 @@ import { narrativeRuntimeId, adventureRequirementLabel } from '@/features/advent
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { NIcon } from 'naive-ui'
-import { ArrowForwardOutline, BookOutline, CompassOutline, ExtensionPuzzleOutline, MapOutline, SearchOutline } from '@vicons/ionicons5'
+import { ArrowForwardOutline, SearchOutline } from '@vicons/ionicons5'
+import GameGlyph, { type GameGlyphName } from '@/components/icons/GameGlyph.vue'
 import { api, errorMessage } from '@/api/client'
 import type { AdventureSummary, AdventuresResponse, RuleSummary, RulesResponse, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
 import { moduleApi, type ModuleSummary } from '@/api/modules'
@@ -23,11 +24,11 @@ const { locale, t } = useLocale()
 const copy = computed(() => contentHubCopy(locale.value))
 // W6 分区页签：把原本 sr-only 的类型筛选变成可见页签条（拍板 ①）。
 const LIBRARY_TABS = computed(() => [
-  { value: 'all' as ContentFilter, label: copy.value.contentAll },
-  { value: 'adventure' as ContentFilter, label: copy.value.adventuresFilter },
-  { value: 'world' as ContentFilter, label: copy.value.worldsFilter },
-  { value: 'lorebook' as ContentFilter, label: copy.value.lorebooksFilter },
-  { value: 'source' as ContentFilter, label: copy.value.sourcesFilter },
+  { value: 'all' as ContentFilter, label: copy.value.contentAll, glyph: 'sparkle' as GameGlyphName, count: filteredWorlds.value.length + filteredLorebooks.value.length + filteredAdventures.value.length + filteredModules.value.length },
+  { value: 'adventure' as ContentFilter, label: copy.value.adventuresFilter, glyph: 'scroll' as GameGlyphName, count: filteredAdventures.value.length },
+  { value: 'world' as ContentFilter, label: copy.value.worldsFilter, glyph: 'compass' as GameGlyphName, count: filteredWorlds.value.length },
+  { value: 'lorebook' as ContentFilter, label: copy.value.lorebooksFilter, glyph: 'cards' as GameGlyphName, count: filteredLorebooks.value.length },
+  { value: 'source' as ContentFilter, label: copy.value.sourcesFilter, glyph: 'backpack' as GameGlyphName, count: filteredModules.value.length },
 ])
 const adventures = ref<AdventureSummary[]>([])
 const worlds = ref<WorldSummary[]>([])
@@ -195,10 +196,10 @@ function moduleCount(item: ModuleSummary): number {
     </header>
 
     <nav class="library-creation-tools" :aria-label="copy.openStudio">
-      <RouterLink :to="{ name: 'adventures' }"><NIcon :component="MapOutline" />{{ copy.adventureWorkbench }}</RouterLink>
-      <RouterLink :to="{ name: 'adventures', query: { intent: 'script-import' } }"><NIcon :component="BookOutline" />{{ copy.importScript }}</RouterLink>
-      <RouterLink :to="{ name: 'modules' }"><NIcon :component="ExtensionPuzzleOutline" />{{ copy.manageSources }}</RouterLink>
-      <RouterLink :to="{ name: 'worlds' }"><NIcon :component="CompassOutline" />{{ copy.worldsSection }}</RouterLink>
+      <RouterLink :to="{ name: 'adventures' }"><GameGlyph name="map-pin" :size="15" />{{ copy.adventureWorkbench }}</RouterLink>
+      <RouterLink :to="{ name: 'adventures', query: { intent: 'script-import' } }"><GameGlyph name="scroll" :size="15" />{{ copy.importScript }}</RouterLink>
+      <RouterLink :to="{ name: 'modules' }"><GameGlyph name="backpack" :size="15" />{{ copy.manageSources }}</RouterLink>
+      <RouterLink :to="{ name: 'worlds' }"><GameGlyph name="compass" :size="15" />{{ copy.worldsSection }}</RouterLink>
     </nav>
 
     <form class="library-filters" @submit.prevent>
@@ -222,37 +223,39 @@ function moduleCount(item: ModuleSummary): number {
         :data-testid="`library-tab-${tab.value}`"
         @click="contentFilter = tab.value"
       >
-        {{ tab.label }}
+        <GameGlyph :name="tab.glyph" :size="14" />
+        <span>{{ tab.label }}</span>
+        <small v-if="tab.count" class="library-tab-count">{{ tab.count }}</small>
       </button>
     </div>
 
     <div v-if="error" class="content-state content-state-error" role="alert"><p>{{ error }}</p><button type="button" class="content-button" data-testid="library-retry" @click="load">{{ copy.refresh }}</button></div>
     <div v-else-if="loading" class="content-state" role="status"><p>{{ copy.loading }}</p></div>
-    <div v-else-if="!visibleAdventures.length && !visibleWorlds.length && !visibleLorebooks.length && !visibleModules.length" class="content-state" data-testid="library-empty"><NIcon :component="BookOutline" /><h2>{{ hasFilters ? copy.noMatches : copy.empty }}</h2><button v-if="hasFilters" type="button" class="content-button" data-testid="library-clear" @click="clearFilters">{{ copy.clearFilters }}</button><RouterLink v-else class="content-button" :to="{ name: 'creator' }">{{ copy.openStudio }}</RouterLink></div>
+    <div v-else-if="!visibleAdventures.length && !visibleWorlds.length && !visibleLorebooks.length && !visibleModules.length" class="content-state df-empty-state" data-testid="library-empty"><span class="df-glyph-badge df-empty-state-icon"><GameGlyph name="scroll" :size="24" /></span><h2>{{ hasFilters ? copy.noMatches : copy.empty }}</h2><button v-if="hasFilters" type="button" class="content-button" data-testid="library-clear" @click="clearFilters">{{ copy.clearFilters }}</button><RouterLink v-else class="content-button" :to="{ name: 'creator' }">{{ copy.openStudio }}</RouterLink></div>
 
     <template v-if="!loading && (Boolean(error) || visibleAdventures.length || visibleWorlds.length || visibleLorebooks.length || visibleModules.length)">
       <section v-if="visibleWorlds.length || contentFilter === 'world'" class="hub-section" data-testid="library-worlds">
-        <header class="hub-section-heading"><div><h2>{{ copy.worldsSection }} <small v-if="visibleWorlds.length">({{ visibleWorlds.length }})</small></h2><p>{{ copy.worldsHint }}</p></div><RouterLink class="content-button" :to="{ name: 'worlds' }">{{ copy.open }}</RouterLink></header>
+        <header class="hub-section-heading"><div><h2 class="hub-section-title"><GameGlyph name="compass" :size="18" /><span>{{ copy.worldsSection }}</span> <small v-if="visibleWorlds.length">({{ visibleWorlds.length }})</small></h2><p>{{ copy.worldsHint }}</p></div><RouterLink class="content-button" :to="{ name: 'worlds' }">{{ copy.open }}</RouterLink></header>
         <div v-if="!visibleWorlds.length" class="hub-empty">{{ copy.noWorlds }}</div>
-        <div v-else class="hub-card-grid" data-testid="library-world-grid"><article v-for="world in previewSlice(visibleWorlds)" :key="worldId(world)" class="hub-card hub-world-card" data-testid="library-world"><div class="hub-card-content"><span class="hub-card-icon"><NIcon :component="CompassOutline" /></span><div><h3>{{ worldName(world) }}</h3><p>{{ world.description || copy.worldsHint }}</p><small>{{ world.entry_count || 0 }} {{ locale.startsWith('zh') ? '条资料' : 'entries' }}</small></div></div><div class="hub-card-actions"><RouterLink class="content-button content-button-primary" :to="{ name: 'create', query: { world: worldId(world), return_to: 'library' } }">{{ copy.useWorld }}</RouterLink><RouterLink class="content-button" :to="{ name: 'lorebook', query: { world: worldId(world) } }">{{ copy.manageBooks }}</RouterLink><RouterLink v-if="worldCanEdit(world)" class="content-button" :to="{ name: 'worlds', query: { world: worldId(world), edit: '1' } }">{{ copy.editWorld }}</RouterLink></div></article></div>
+        <div v-else class="hub-card-grid" data-testid="library-world-grid"><article v-for="world in previewSlice(visibleWorlds)" :key="worldId(world)" class="hub-card hub-world-card df-ornate-card" data-testid="library-world"><div class="hub-card-content"><span class="hub-card-icon df-glyph-badge"><GameGlyph name="compass" :size="18" /></span><div><h3>{{ worldName(world) }}</h3><p>{{ world.description || copy.worldsHint }}</p><small>{{ world.entry_count || 0 }} {{ locale.startsWith('zh') ? '条资料' : 'entries' }}</small></div></div><div class="hub-card-actions"><RouterLink class="content-button content-button-primary" :to="{ name: 'create', query: { world: worldId(world), return_to: 'library' } }">{{ copy.useWorld }}</RouterLink><RouterLink class="content-button" :to="{ name: 'lorebook', query: { world: worldId(world) } }">{{ copy.manageBooks }}</RouterLink><RouterLink v-if="worldCanEdit(world)" class="content-button" :to="{ name: 'worlds', query: { world: worldId(world), edit: '1' } }">{{ copy.editWorld }}</RouterLink></div></article></div>
       </section>
 
       <section v-if="visibleLorebooks.length || contentFilter === 'lorebook'" class="hub-section" data-testid="library-lorebooks">
-        <header class="hub-section-heading"><div><h2>{{ copy.lorebooksSection }} <small v-if="visibleLorebooks.length">({{ visibleLorebooks.length }})</small></h2><p>{{ copy.lorebooksHint }}</p></div><RouterLink class="content-button" :to="{ name: 'lorebook' }">{{ copy.open }}</RouterLink></header>
+        <header class="hub-section-heading"><div><h2 class="hub-section-title"><GameGlyph name="cards" :size="18" /><span>{{ copy.lorebooksSection }}</span> <small v-if="visibleLorebooks.length">({{ visibleLorebooks.length }})</small></h2><p>{{ copy.lorebooksHint }}</p></div><RouterLink class="content-button" :to="{ name: 'lorebook' }">{{ copy.open }}</RouterLink></header>
         <div v-if="!visibleLorebooks.length" class="hub-empty">{{ copy.noLorebooks }}</div>
-        <div v-else class="hub-card-grid"><article v-for="card in lorebookCards" :key="card.book.id" class="hub-card lorebook-card" data-testid="library-lorebook"><span class="hub-card-icon"><NIcon :component="BookOutline" /></span><div><span class="library-book-kind">{{ card.kind }}</span><h3>{{ card.title }}</h3><small v-if="card.worldNames.length" class="library-book-worlds">{{ copy.boundWorlds }}{{ card.worldNames.join(' · ') }}</small><p>{{ card.book.description || copy.lorebooksHint }}</p><small>{{ card.book.entry_count || 0 }} {{ locale.startsWith('zh') ? '条资料' : 'entries' }}</small></div><div class="hub-card-actions"><RouterLink class="content-button content-button-primary" :to="lorebookOpenTarget(card.book)" :data-book-id="card.book.id">{{ copy.open }}</RouterLink></div></article></div>
+        <div v-else class="hub-card-grid"><article v-for="card in lorebookCards" :key="card.book.id" class="hub-card lorebook-card df-ornate-card" data-testid="library-lorebook"><span class="hub-card-icon df-glyph-badge tone-interactive"><GameGlyph name="scroll" :size="18" /></span><div><span class="library-book-kind">{{ card.kind }}</span><h3>{{ card.title }}</h3><small v-if="card.worldNames.length" class="library-book-worlds">{{ copy.boundWorlds }}{{ card.worldNames.join(' · ') }}</small><p>{{ card.book.description || copy.lorebooksHint }}</p><small>{{ card.book.entry_count || 0 }} {{ locale.startsWith('zh') ? '条资料' : 'entries' }}</small></div><div class="hub-card-actions"><RouterLink class="content-button content-button-primary" :to="lorebookOpenTarget(card.book)" :data-book-id="card.book.id">{{ copy.open }}</RouterLink></div></article></div>
       </section>
 
       <section v-if="visibleAdventures.length || contentFilter === 'adventure'" class="hub-section" data-testid="library-adventures">
-        <header class="hub-section-heading"><div><h2>{{ copy.adventuresSection }} <small v-if="visibleAdventures.length">({{ visibleAdventures.length }})</small></h2><p>{{ copy.adventuresHint }}</p></div><RouterLink class="content-button" :to="{ name: 'adventures' }">{{ copy.manageAdventures }}</RouterLink></header>
+        <header class="hub-section-heading"><div><h2 class="hub-section-title"><GameGlyph name="scroll" :size="18" /><span>{{ copy.adventuresSection }}</span> <small v-if="visibleAdventures.length">({{ visibleAdventures.length }})</small></h2><p>{{ copy.adventuresHint }}</p></div><RouterLink class="content-button" :to="{ name: 'adventures' }">{{ copy.manageAdventures }}</RouterLink></header>
         <div v-if="!visibleAdventures.length" class="hub-empty">{{ copy.noAdventures }}</div>
-        <div v-else class="library-grid"><article v-for="item in previewSlice(visibleAdventures)" :key="adventureKey(item)" class="library-adventure-card" data-testid="library-adventure"><div class="library-card-cover"><img :src="'/v2-assets/ui/campaign-moonlit-ruins.jpg'" alt=""><div class="library-card-top"><span class="library-card-emblem" aria-hidden="true"><NIcon :component="BookOutline" /></span><span class="content-badge">{{ sourceLabel(item) }}</span></div></div><div class="library-card-story"><h2>{{ item.name }}</h2><p>{{ item.summary || copy.adventuresHint }}</p></div><dl class="library-card-facts"><div><dt>{{ copy.ruleset }}</dt><dd>{{ ruleLabel(item) }}</dd></div><div><dt>{{ copy.worldPolicy }}</dt><dd>{{ worldLabel(item) }}</dd></div></dl><div class="library-card-footer"><span>{{ copy.version }} {{ item.version }}</span><span v-if="sourceKind(item) === 'plugin'" class="library-package-id">{{ item.source_id }}</span></div><div class="library-card-actions"><RouterLink v-if="launchTarget(item)" class="content-button content-button-primary" :to="launchTarget(item)!" data-testid="library-start">{{ copy.startAdventure }} <NIcon :component="ArrowForwardOutline" /></RouterLink><span v-else class="library-unavailable">{{ copy.notPlayable }}<small>{{ incompatibilityHint(item) }}</small></span><button type="button" class="content-button" data-testid="library-details" @click="detail = item">{{ copy.open }}</button></div></article></div>
+        <div v-else class="library-grid"><article v-for="item in previewSlice(visibleAdventures)" :key="adventureKey(item)" class="library-adventure-card df-ornate-card" data-testid="library-adventure"><div class="library-card-cover"><img :src="'/v2-assets/ui/campaign-moonlit-ruins.jpg'" alt=""><div class="library-card-top"><span class="library-card-emblem" aria-hidden="true"><GameGlyph name="scroll" :size="16" /></span><span class="content-badge">{{ sourceLabel(item) }}</span></div></div><div class="library-card-story"><h2>{{ item.name }}</h2><p>{{ item.summary || copy.adventuresHint }}</p></div><dl class="library-card-facts"><div><dt>{{ copy.ruleset }}</dt><dd>{{ ruleLabel(item) }}</dd></div><div><dt>{{ copy.worldPolicy }}</dt><dd>{{ worldLabel(item) }}</dd></div></dl><div class="library-card-footer"><span>{{ copy.version }} {{ item.version }}</span><span v-if="sourceKind(item) === 'plugin'" class="library-package-id">{{ item.source_id }}</span></div><div class="library-card-actions"><RouterLink v-if="launchTarget(item)" class="content-button content-button-primary" :to="launchTarget(item)!" data-testid="library-start">{{ copy.startAdventure }} <NIcon :component="ArrowForwardOutline" /></RouterLink><span v-else class="library-unavailable">{{ copy.notPlayable }}<small>{{ incompatibilityHint(item) }}</small></span><button type="button" class="content-button" data-testid="library-details" @click="detail = item">{{ copy.open }}</button></div></article></div>
       </section>
 
       <section v-if="visibleModules.length || contentFilter === 'source'" class="hub-section" data-testid="library-sources">
-        <header class="hub-section-heading"><div><h2>{{ copy.sourcesSection }} <small v-if="visibleModules.length">({{ visibleModules.length }})</small></h2><p>{{ copy.sourcesHint }}</p></div><RouterLink class="content-button" :to="{ name: 'modules' }">{{ copy.open }}</RouterLink></header>
+        <header class="hub-section-heading"><div><h2 class="hub-section-title"><GameGlyph name="backpack" :size="18" /><span>{{ copy.sourcesSection }}</span> <small v-if="visibleModules.length">({{ visibleModules.length }})</small></h2><p>{{ copy.sourcesHint }}</p></div><RouterLink class="content-button" :to="{ name: 'modules' }">{{ copy.open }}</RouterLink></header>
         <div v-if="!visibleModules.length" class="hub-empty">{{ copy.noSources }}</div>
-        <div v-else class="hub-card-grid"><article v-for="item in previewSlice(visibleModules)" :key="item.id" class="hub-card source-card" data-testid="library-source"><span class="hub-card-icon"><NIcon :component="ExtensionPuzzleOutline" /></span><div><h3>{{ item.name }}</h3><p>{{ item.content_profile === 'adventure-module' ? copy.adventureModule : copy.contentPack }}</p><small>{{ moduleCount(item) }} items · {{ moduleStatus(item) }}</small></div><div class="hub-card-actions"><RouterLink class="content-button content-button-primary" :to="{ name: 'module-detail', params: { moduleId: item.id } }">{{ copy.open }}</RouterLink></div></article></div>
+        <div v-else class="hub-card-grid"><article v-for="item in previewSlice(visibleModules)" :key="item.id" class="hub-card source-card df-ornate-card" data-testid="library-source"><span class="hub-card-icon df-glyph-badge tone-warning"><GameGlyph name="backpack" :size="18" /></span><div><h3>{{ item.name }}</h3><p>{{ item.content_profile === 'adventure-module' ? copy.adventureModule : copy.contentPack }}</p><small>{{ moduleCount(item) }} items · {{ moduleStatus(item) }}</small></div><div class="hub-card-actions"><RouterLink class="content-button content-button-primary" :to="{ name: 'module-detail', params: { moduleId: item.id } }">{{ copy.open }}</RouterLink></div></article></div>
       </section>
     </template>
 

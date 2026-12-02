@@ -1529,3 +1529,118 @@
     padding-bottom: 14px !important;
   }
 }
+
+/* Create Adventure visual world gallery & glyph choice cards */
+.create-icon-choice {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 11px;
+  text-align: left;
+}
+
+.create-icon-choice-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.create-mode-cards button .df-glyph-badge {
+  margin-bottom: 4px;
+}
+
+.create-world-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.create-world-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 112px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--df-border-soft);
+  border-radius: var(--df-radius-md, 10px);
+  background: var(--df-surface-2);
+  color: var(--df-text);
+  text-align: left;
+  cursor: pointer;
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+.create-world-tile:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--df-accent) 56%, var(--df-border-soft));
+  box-shadow: var(--df-shadow);
+}
+
+.create-world-tile.active {
+  border-color: var(--df-accent-strong);
+  box-shadow: 0 0 0 1px var(--df-accent), var(--df-shadow);
+}
+
+.create-world-tile-art {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-size: cover;
+  filter: saturate(.9) brightness(.78);
+  transition: transform .35s ease, filter .25s ease;
+}
+
+.create-world-tile:hover .create-world-tile-art,
+.create-world-tile.active .create-world-tile-art {
+  transform: scale(1.04);
+  filter: saturate(1) brightness(.88);
+}
+
+.create-world-tile-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 14, 20, .14) 0%, rgba(10, 14, 20, .72) 64%, rgba(10, 14, 20, .94) 100%);
+}
+
+.create-world-tile-copy {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 2px;
+  padding: 10px 11px;
+}
+
+.create-world-tile-copy strong {
+  font-family: var(--df-font-title);
+  font-size: 13px;
+  color: #f6f2e8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.create-world-tile-copy small {
+  font-size: 11px;
+  color: rgba(236, 232, 222, .78);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (max-width: 720px) {
+  .create-world-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .create-world-gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -123,3 +123,69 @@ def dedupe_cards(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
             order.append(signature)
         seen[signature] = card
     return [seen[signature] for signature in order]
+
+
+def project_card_preview(card: dict[str, Any]) -> dict[str, Any]:
+    """Build a lightweight read-only display summary for card gallery views.
+
+    Strictly derives from fields already present on the card without hardcoding
+    any specific ruleset name or inventing missing mechanical values.
+    """
+    if not isinstance(card, dict):
+        return {"level": None, "subtitle": "", "highlights": [], "tagline": ""}
+
+    level: int | None = None
+    ruleset_char = card.get("ruleset_character")
+    if isinstance(ruleset_char, dict):
+        prog = ruleset_char.get("progression")
+        if isinstance(prog, dict) and isinstance(prog.get("level"), (int, float)):
+            level = int(prog["level"])
+    if level is None and isinstance(card.get("level"), (int, float)):
+        level = int(card["level"])
+    if level is not None and level <= 0:
+        level = None
+
+    identity = card.get("identity") if isinstance(card.get("identity"), dict) else {}
+    parts: list[str] = []
+    for raw in (card.get("race"), card.get("class")):
+        text = str(raw or "").strip()
+        if text and text not in parts:
+            parts.append(text)
+    if not parts and identity:
+        for key, val in identity.items():
+            if key == "background":
+                continue
+            text = str(val or "").strip()
+            if text and text not in parts:
+                parts.append(text)
+            if len(parts) >= 2:
+                break
+    subtitle = " · ".join(parts)
+
+    highlights: list[dict[str, Any]] = []
+    if isinstance(ruleset_char, dict):
+        derived = ruleset_char.get("derived")
+        if isinstance(derived, dict) and isinstance(derived.get("armor_class"), (int, float)):
+            highlights.append({"key": "ac", "value": int(derived["armor_class"])})
+    raw_attrs = card.get("attributes")
+    if isinstance(raw_attrs, dict):
+        numeric_attrs: list[tuple[str, int | float]] = []
+        for attr_key, attr_val in raw_attrs.items():
+            if isinstance(attr_val, bool):
+                continue
+            if isinstance(attr_val, (int, float)):
+                numeric_attrs.append((str(attr_key), int(attr_val) if float(attr_val).is_integer() else round(float(attr_val), 1)))
+        numeric_attrs.sort(key=lambda item: item[1], reverse=True)
+        for attr_key, attr_val in numeric_attrs[: max(0, 3 - len(highlights))]:
+            highlights.append({"key": attr_key, "value": attr_val})
+
+    raw_bg = str(card.get("background") or identity.get("background") or "").strip()
+    collapsed_bg = " ".join(raw_bg.split())
+    tagline = collapsed_bg if len(collapsed_bg) <= 84 else f"{collapsed_bg[:83].rstrip()}…"
+
+    return {
+        "level": level,
+        "subtitle": subtitle,
+        "highlights": highlights,
+        "tagline": tagline,
+    }

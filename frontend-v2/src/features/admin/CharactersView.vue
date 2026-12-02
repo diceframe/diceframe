@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { Download, LayoutGrid, List, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import GameGlyph from '@/components/icons/GameGlyph.vue'
 import { api, apiBlob, ApiError, hasAccessToken } from '@/api/client'
 import { sheetProposalsApi, type SheetChangeProposal } from '@/api/sheetProposals'
 import {
@@ -1029,10 +1031,10 @@ async function onWizardChainCancel() {
               <option v-for="rule in ruleOptions" :key="rule.rule_id" :value="rule.rule_id">{{ ruleNameOf(rule) }}</option>
             </select>
           </label>
-          <button data-testid="new-character-card" class="primary" :disabled="!canCreateCard" @click="showWizard = true">+ {{ t('newCharacterCard') }}</button>
+          <button data-testid="new-character-card" class="primary char-icon-btn" :disabled="!canCreateCard" @click="showWizard = true"><Plus :size="15" aria-hidden="true" /><span>{{ t('newCharacterCard') }}</span></button>
           <span v-if="!currentLoading && !libraryRuleSchemaLoading && !canCreateCard" class="form-hint">{{ journeyCopy.creationUnavailable }}</span>
           </template>
-          <button @click="load">{{ t('refresh') }}</button>
+          <button class="char-icon-btn" @click="load"><RefreshCw :size="14" aria-hidden="true" /><span>{{ t('refresh') }}</span></button>
         </div>
       </template>
     </ContentPageHeader>
@@ -1041,15 +1043,21 @@ async function onWizardChainCancel() {
 
     <nav class="character-collection-tabs" role="tablist" :aria-label="journeyCopy.collectionsLabel">
       <button id="character-library-tab" type="button" role="tab" aria-controls="character-library-panel" :aria-selected="activePane === 'library'" :class="{ active: activePane === 'library' }" @click="activePane = 'library'">
-        {{ journeyCopy.libraryTab }}
+        <GameGlyph name="cards" :size="15" />
+        <span>{{ journeyCopy.libraryTab }}</span>
+        <small v-if="data?.cards?.length" class="char-tab-count">{{ data.cards.length }}</small>
       </button>
       <button id="character-current-tab" type="button" role="tab" aria-controls="character-current-panel" :aria-selected="activePane === 'current'" :class="{ active: activePane === 'current' }" @click="activePane = 'current'">
-        {{ journeyCopy.currentTab }}
+        <GameGlyph name="party" :size="15" />
+        <span>{{ journeyCopy.currentTab }}</span>
+        <small v-if="data?.players?.length" class="char-tab-count">{{ data.players.length }}</small>
+        <small v-if="sheetProposals.some(p => p.status === 'pending')" class="char-tab-dot" aria-hidden="true" />
       </button>
     </nav>
 
     <section v-show="activePane === 'current'" id="character-current-panel" class="character-section current-character-section" role="tabpanel" aria-labelledby="character-current-tab">
-      <div v-if="!game" data-testid="characters-current-guide" class="character-current-guide">
+      <div v-if="!game" data-testid="characters-current-guide" class="character-current-guide df-empty-state">
+        <span class="df-glyph-badge df-empty-state-icon"><GameGlyph name="compass" :size="24" /></span>
         <h2>{{ journeyCopy.chooseSave }}</h2>
         <p class="muted">{{ journeyCopy.chooseSaveHint }}</p>
         <RouterLink class="content-button" :to="{ name: 'overview' }">{{ journeyCopy.backToSaves }}</RouterLink>
@@ -1058,7 +1066,7 @@ async function onWizardChainCancel() {
       <p v-if="currentLoading" role="status">{{ journeyCopy.loading }}</p>
       <template v-if="game">
       <div class="character-game-context">
-        <span class="muted">{{ t('currentSave') }}: <strong>{{ game }}</strong></span>
+        <span class="muted"><GameGlyph name="scroll" :size="14" /> {{ t('currentSave') }}: <strong>{{ game }}</strong></span>
         <div class="actions">
           <RouterLink class="content-button" data-testid="characters-dnd5e-import" :to="{ path: '/dnd5e-import', query: { game } }">{{ journeyCopy.importDnd5e }}</RouterLink>
           <RouterLink class="content-button" :to="{ name: 'play', query: playQuery }">{{ journeyCopy.returnToPlay }}</RouterLink>
@@ -1066,39 +1074,42 @@ async function onWizardChainCancel() {
       </div>
       <header class="character-section-head"><h2>{{ t('currentGameCharacters') }}</h2><span>{{ data?.players?.length || 0 }}</span></header>
       <div class="current-character-grid">
-      <article v-for="p in data?.players || []" :key="p.user_id" class="char-card current-character-card">
+      <article v-for="p in data?.players || []" :key="p.user_id" class="char-card current-character-card df-ornate-card">
         <div class="current-character-identity">
-          <button type="button" class="portrait-edit-button" :title="t('clickToChangeAvatar')" @click="openPlayerEditor(p)">
-            <PortraitImage :portrait="p.character_sheet?.portrait" :rule-id="ruleId" :seed="p.user_id" :name="p.character_name" :size="96" />
-            <span>{{ t('clickToChangeAvatar') }}</span>
-          </button>
+          <div class="char-portrait-wrap">
+            <button type="button" class="portrait-edit-button" :title="t('clickToChangeAvatar')" @click="openPlayerEditor(p)">
+              <PortraitImage :portrait="p.character_sheet?.portrait" :rule-id="ruleId" :seed="p.user_id" :name="p.character_name" :size="96" />
+              <span>{{ t('clickToChangeAvatar') }}</span>
+            </button>
+            <span class="char-card-level-seal">Lv.{{ p.character_sheet?.level || 1 }}</span>
+          </div>
           <div class="current-character-copy">
-            <div class="character-name-line"><h2>{{ p.character_name }}</h2><span class="badge badge-active">{{ t('playerSlot') }}</span></div>
+            <div class="character-name-line" :title="p.user_id"><h2>{{ p.character_name }}</h2><span class="badge badge-active">{{ t('playerSlot') }}</span></div>
             <div class="character-identity-chips">
-              <span>{{ p.user_id }}</span>
-              <span>{{ t('level') }} {{ p.character_sheet?.level || 1 }}</span>
               <span v-if="p.character_sheet?.race">{{ p.character_sheet.race }}</span>
               <span v-if="p.character_sheet?.class">{{ p.character_sheet.class }}</span>
+              <span v-if="!p.character_sheet?.race && !p.character_sheet?.class">{{ t('level') }} {{ p.character_sheet?.level || 1 }}</span>
             </div>
-            <div class="character-resource-line">
-              <span>HP</span>
+            <div class="character-resource-line" :class="hpPercent(p) <= 25 ? 'is-critical' : hpPercent(p) <= 55 ? 'is-warn' : 'is-healthy'">
+              <span class="char-res-label"><GameGlyph name="heart" :size="12" /> HP</span>
               <div class="character-resource-track"><i :style="{ width: `${hpPercent(p)}%` }" /></div>
               <strong>{{ p.character_sheet?.hp }}/{{ p.character_sheet?.max_hp }}</strong>
             </div>
             <p v-if="levelUpPoints(p) > 0" class="warn character-level-notice">
-              {{ t('pointsToAllocate', { points: levelUpPoints(p) }) }}
+              <GameGlyph name="crown" :size="13" />
+              <span>{{ t('pointsToAllocate', { points: levelUpPoints(p) }) }}</span>
             </p>
             <p v-if="isProfessionalGame() && liveAdvancementRow(p.user_id)" class="muted character-level-notice">
-              <template v-if="liveAdvancementRow(p.user_id)?.entitled">{{ t('advancementGranted', { level: liveAdvancementRow(p.user_id)?.target_level || 0 }) }}</template>
+              <template v-if="liveAdvancementRow(p.user_id)?.entitled"><GameGlyph name="crown" :size="13" /><span>{{ t('advancementGranted', { level: liveAdvancementRow(p.user_id)?.target_level || 0 }) }}</span></template>
               <template v-else-if="data?.advancement?.mode === 'xp'">XP {{ liveAdvancementRow(p.user_id)?.xp || 0 }} / {{ liveAdvancementRow(p.user_id)?.next_level_xp || 0 }}</template>
               <template v-else>{{ t('advancementWaiting') }}</template>
             </p>
           </div>
         </div>
         <div class="actions current-character-actions">
-          <button class="primary" @click="openPlayerEditor(p)">{{ isProfessionalGame() ? (String(locale).startsWith('zh') ? '高级角色中心' : 'Character center') : t('edit') }}</button>
-          <button v-if="isProfessionalGame() && p.character_sheet && professionalLevel(p.character_sheet) < 20 && liveAdvancementRow(p.user_id)?.entitled" class="primary" @click="advancementPlayer = p">{{ String(locale).startsWith('zh') ? '职业升级' : 'Class advancement' }}</button>
-          <button v-if="!isProfessionalGame() && levelUpPoints(p) > 0" class="primary" @click="openLevelUp(p)">{{ t('allocateAttributePointsWithCount', { points: levelUpPoints(p) }) }}</button>
+          <button class="primary char-icon-btn" @click="openPlayerEditor(p)"><GameGlyph name="scroll" :size="14" /><span>{{ isProfessionalGame() ? t('advancedCharacterCenter') : t('edit') }}</span></button>
+          <button v-if="isProfessionalGame() && p.character_sheet && professionalLevel(p.character_sheet) < 20 && liveAdvancementRow(p.user_id)?.entitled" class="primary char-icon-btn" @click="advancementPlayer = p"><GameGlyph name="crown" :size="14" /><span>{{ t('advancementPolicy') }}</span></button>
+          <button v-if="!isProfessionalGame() && levelUpPoints(p) > 0" class="primary char-icon-btn" @click="openLevelUp(p)"><GameGlyph name="crown" :size="14" /><span>{{ t('allocateAttributePointsWithCount', { points: levelUpPoints(p) }) }}</span></button>
           <button @click="saveToCard(p)">{{ t('saveToSharedLibrary') }}</button>
           <button @click="savePlayerToLocalVault(p)">{{ t('saveDraftToLocalVault') }}</button>
           <button class="danger" @click="deleteCharacter(p)">{{ t('remove') }}</button>
@@ -1118,14 +1129,14 @@ async function onWizardChainCancel() {
     <section v-if="activePane === 'current' && Boolean(game) && Boolean(data?.npcs?.length)" class="character-section npc-section">
       <header class="character-section-head"><h2>{{ t('currentGameNpcs') }}</h2><span>{{ data?.npcs?.length || 0 }}</span></header>
       <div class="npc-strip">
-        <article v-for="n in data?.npcs || []" :key="npcKey(n)" class="char-card npc-mini-card">
+        <article v-for="n in data?.npcs || []" :key="npcKey(n)" class="char-card npc-mini-card" :class="{ 'is-core': n.tier === 'core' }">
           <button type="button" class="portrait-edit-button" :title="t('clickToChangeAvatar')" @click="openNpcPortrait(n)">
             <PortraitImage v-if="n.portrait" :portrait="n.portrait" :rule-id="ruleId" :seed="npcKey(n)" :name="String(n.character_name || n.name || '')" :size="54" />
-            <span v-else class="portrait-image npc-portrait-empty" aria-hidden="true">＋</span>
+            <span v-else class="portrait-image npc-portrait-empty" aria-hidden="true"><GameGlyph name="silhouette" :size="22" /></span>
             <span>{{ t('clickToChangeAvatar') }}</span>
           </button>
           <div>
-            <h2>{{ n.character_name || n.name || t('unnamed') }}<small v-if="n.tier === 'core'" class="badge">{{ t('core') }}</small></h2>
+            <h2>{{ n.character_name || n.name || t('unnamed') }}<small v-if="n.tier === 'core'" class="badge npc-core-badge"><GameGlyph name="crown" :size="11" />{{ t('core') }}</small></h2>
             <p class="muted">{{ npcSummary(n) }}</p>
           </div>
         </article>
@@ -1172,69 +1183,100 @@ async function onWizardChainCancel() {
       <div class="character-library-toolbar">
         <input v-model="characterSearch" type="search" :placeholder="t('characterLibrarySearch')">
         <select v-model="characterSort"><option value="name">{{ t('characterSortName') }}</option><option value="rule">{{ t('characterSortRule') }}</option></select>
-        <div class="character-view-switch"><button type="button" :aria-label="journeyCopy.gridView" :class="{ active: libraryView === 'grid' }" @click="libraryView = 'grid'">▦</button><button type="button" :aria-label="journeyCopy.listView" :class="{ active: libraryView === 'list' }" @click="libraryView = 'list'">☷</button></div>
-        <div class="actions character-import-actions"><template v-if="selectedCardIds.size"><button :disabled="busy" @click="exportSelected">{{ t('exportSelected') }}</button><button class="danger" :disabled="busy" @click="deleteSelectedCards">{{ t('deleteSelectedCards') }}</button></template><button class="primary" :disabled="busy" @click="diceframeInput?.click()">{{ t('importDiceframeCard') }}</button><button :disabled="busy" @click="openTavernImport">{{ t('importTavernCard') }}</button><RouterLink class="content-button" data-testid="library-dnd5e-import" :to="{ path: '/dnd5e-import', query: game ? { game } : undefined }">{{ journeyCopy.importDnd5e }}</RouterLink></div>
+        <div class="character-view-switch">
+          <button type="button" :aria-label="journeyCopy.gridView" :class="{ active: libraryView === 'grid' }" @click="libraryView = 'grid'"><LayoutGrid :size="15" aria-hidden="true" /></button>
+          <button type="button" :aria-label="journeyCopy.listView" :class="{ active: libraryView === 'list' }" @click="libraryView = 'list'"><List :size="15" aria-hidden="true" /></button>
+        </div>
+        <div class="actions character-import-actions"><template v-if="selectedCardIds.size"><button class="char-icon-btn" :disabled="busy" @click="exportSelected"><Download :size="14" aria-hidden="true" /><span>{{ t('exportSelected') }}</span></button><button class="danger char-icon-btn" :disabled="busy" @click="deleteSelectedCards"><Trash2 :size="14" aria-hidden="true" /><span>{{ t('deleteSelectedCards') }}</span></button></template><button class="primary" :disabled="busy" @click="diceframeInput?.click()">{{ t('importDiceframeCard') }}</button><button :disabled="busy" @click="openTavernImport">{{ t('importTavernCard') }}</button><RouterLink class="content-button" data-testid="library-dnd5e-import" :to="{ path: '/dnd5e-import', query: game ? { game } : undefined }">{{ journeyCopy.importDnd5e }}</RouterLink></div>
       </div>
     <div class="card-grid character-library-grid" :class="`view-${libraryView}`">
-      <article v-for="c in filteredCards" :key="c.card_id || c.id" class="char-card library-character-card">
+      <article v-for="c in filteredCards" :key="c.card_id || c.id" class="char-card library-character-card df-ornate-card" :class="{ 'is-selected': selectedCardIds.has(cardId(c)) }">
         <div class="character-card-summary">
           <input type="checkbox" :checked="selectedCardIds.has(cardId(c))" @change="toggleCardSelect(cardId(c))" class="card-select" :title="t('selectCard')">
-          <button type="button" class="portrait-edit-button" :title="t('clickToChangeAvatar')" @click="openCardEditor(c)">
-            <PortraitImage :portrait="c.portrait" :rule-id="c.rule_id" :seed="cardId(c) || c.character_name" :name="c.character_name" :size="64" />
-            <span>{{ t('clickToChangeAvatar') }}</span>
-          </button>
-          <div>
-          <h2>{{ c.character_name }}</h2>
-          <p class="muted card-rule"><span class="badge" :title="cardRuleLabel(c)">{{ cardRuleLabel(c) }}</span></p>
-          <p class="muted card-identity">{{ c.race }} · {{ c.class }}<span v-if="c.source"> · {{ t('source') }} {{ c.source }}</span></p>
-          <p v-if="c.background" class="muted card-bg" :title="String(c.background)">{{ String(c.background).slice(0, 80) }}</p>
+          <div class="char-portrait-wrap">
+            <button type="button" class="portrait-edit-button" :title="t('clickToChangeAvatar')" @click="openCardEditor(c)">
+              <PortraitImage :portrait="c.portrait" :rule-id="c.rule_id" :seed="cardId(c) || c.character_name" :name="c.character_name" :size="68" />
+              <span>{{ t('clickToChangeAvatar') }}</span>
+            </button>
+            <span v-if="c.card_preview?.level" class="char-card-level-seal">Lv.{{ c.card_preview.level }}</span>
+          </div>
+          <div class="library-card-copy">
+            <h2>{{ c.character_name }}</h2>
+            <p class="muted card-rule"><span class="badge" :title="cardRuleLabel(c)">{{ cardRuleLabel(c) }}</span></p>
+            <p class="muted card-identity">{{ c.card_preview?.subtitle || [c.race, c.class].filter(Boolean).join(' · ') }}<span v-if="c.source"> · {{ t('source') }} {{ c.source }}</span></p>
+            <div v-if="c.card_preview?.highlights?.length" class="library-card-highlights">
+              <span v-for="hl in c.card_preview.highlights" :key="hl.key" class="library-highlight-chip"><small>{{ hl.key.toUpperCase() }}</small> <b>{{ hl.value }}</b></span>
+            </div>
+            <p v-if="c.card_preview?.tagline || c.background" class="muted card-bg" :title="String(c.background || '')">{{ c.card_preview?.tagline || String(c.background).slice(0, 80) }}</p>
           </div>
         </div>
-        <div class="actions">
-          <button v-if="isProfessionalCard(c) && professionalLevel(c) < 20" class="primary" @click="advancementCard = c">{{ String(locale).startsWith('zh') ? '职业升级' : 'Level up' }}</button>
-          <button @click="openCardEditor(c)">{{ isProfessionalCard(c) ? (String(locale).startsWith('zh') ? '高级角色中心' : 'Character center') : t('editCard') }}</button>
-          <button @click="exportSingleCard(c)">{{ t('export') }}</button>
-          <button class="danger" @click="deleteCard(c)">{{ t('delete') }}</button>
+        <div class="actions library-card-actions">
+          <button v-if="isProfessionalCard(c) && professionalLevel(c) < 20" class="primary char-icon-btn" @click="advancementCard = c"><GameGlyph name="crown" :size="13" /><span>{{ t('advancementPolicy') }}</span></button>
+          <button class="char-icon-btn" @click="openCardEditor(c)"><GameGlyph name="scroll" :size="13" /><span>{{ isProfessionalCard(c) ? t('advancedCharacterCenter') : t('editCard') }}</span></button>
+          <button class="char-icon-btn" @click="exportSingleCard(c)"><Download :size="13" aria-hidden="true" /><span>{{ t('export') }}</span></button>
+          <button class="danger char-icon-btn" @click="deleteCard(c)"><Trash2 :size="13" aria-hidden="true" /><span>{{ t('delete') }}</span></button>
         </div>
       </article>
       <p v-if="libraryLoading" role="status">{{ journeyCopy.loading }}</p>
-      <p v-if="!libraryLoading && !libraryError && !filteredCards.length" class="muted">{{ data?.cards?.length ? t('characterLibraryNoMatches') : t('noSharedCards') }}</p>
+      <div v-if="!libraryLoading && !libraryError && !filteredCards.length" class="df-empty-state library-empty-state muted">
+        <span class="df-glyph-badge df-empty-state-icon"><GameGlyph name="cards" :size="24" /></span>
+        <p>{{ data?.cards?.length ? t('characterLibraryNoMatches') : t('noSharedCards') }}</p>
+      </div>
     </div>
     </section>
 
     <Modal v-if="edit" :title="t('editCharacter')" @close="closeEdit">
+      <div class="char-edit-hero">
+        <PortraitImage :portrait="edit.portrait" :rule-id="ruleId" :seed="edit.user_id" :name="edit.character_name" :size="52" />
+        <div class="char-edit-hero-copy">
+          <strong>{{ edit.character_name || t('unnamed') }}</strong>
+          <small>Lv.{{ edit.level }} · HP {{ edit.hp.current }}/{{ edit.hp.max }}</small>
+        </div>
+      </div>
       <p v-if="characterSaveError" class="error-banner" role="alert">{{ characterSaveError }}</p>
       <div v-if="pendingProposalUpdates" class="sheet-proposal-callout" data-testid="sheet-proposal-callout">
         <p>{{ t('sheetProposalPrompt') }}</p>
         <input v-model="proposalReason" :placeholder="t('sheetProposalReasonPlaceholder')">
         <button type="button" class="primary" :disabled="busy" @click="submitSheetChangeProposal">{{ t('sheetProposalSubmitAction') }}</button>
       </div>
-      <label>{{ t('characterName') }}<input v-model="edit.character_name"></label>
-      <PortraitPicker v-model="edit.portrait" :rule-id="ruleId" :seed="edit.user_id" :name="edit.character_name" />
-      <VoicePicker v-model="edit.voice_profile" compact />
-      <label v-for="f in edit.fields" :key="f.key">{{ identityLabel(f) }}<input v-model="edit.identityValues[f.key]"></label>
-      <label>{{ t('level') }}<input type="number" v-model.number="edit.level"></label>
-      <label>HP / {{ t('maxHp') }}
-        <div class="row">
-          <input type="number" v-model.number="edit.hp.current" placeholder="HP">
-          <input type="number" v-model.number="edit.hp.max" :placeholder="t('maxHp')">
+      <section class="char-edit-section">
+        <h4 class="char-edit-section-title"><GameGlyph name="silhouette" :size="14" /><span>{{ t('identityStep') }}</span></h4>
+        <label>{{ t('characterName') }}<input v-model="edit.character_name"></label>
+        <PortraitPicker v-model="edit.portrait" :rule-id="ruleId" :seed="edit.user_id" :name="edit.character_name" />
+        <VoicePicker v-model="edit.voice_profile" compact />
+        <label v-for="f in edit.fields" :key="f.key">{{ identityLabel(f) }}<input v-model="edit.identityValues[f.key]"></label>
+      </section>
+      <section class="char-edit-section">
+        <h4 class="char-edit-section-title"><GameGlyph name="d20" :size="14" /><span>{{ t('attributes') }}</span></h4>
+        <label>{{ t('level') }}<input type="number" v-model.number="edit.level"></label>
+        <label>HP / {{ t('maxHp') }}
+          <div class="row">
+            <input type="number" v-model.number="edit.hp.current" placeholder="HP">
+            <input type="number" v-model.number="edit.hp.max" :placeholder="t('maxHp')">
+          </div>
+        </label>
+        <p v-if="autoHp" class="form-hint">{{ t('ruleSuggestedHp') }}: <strong>{{ autoHpValue }}</strong>{{ t('manualHpStillAllowed') }}</p>
+        <label>{{ currencyEditableUnitLabel(ruleMeta.currency_system || null, currencyLabel(ruleMeta)) }}<input type="text" inputmode="decimal" v-model="edit.goldText" :step="currencyInputStep(ruleMeta.currency_system || null)"></label>
+        <label>{{ t('attributes') }} <span class="attr-points">{{ t('pointsRemaining', { points: attrPoints }) }}</span></label>
+        <div class="attr-sliders">
+          <div v-for="a in editRuleAttrs" :key="a.key" class="attr-row">
+            <span class="attr-name">{{ attrDisplayName(a) }}</span>
+            <input type="range" :min="a.min" :max="a.max * 2" v-model.number="edit.attributes[a.key]">
+            <input type="number" class="attr-val" :min="a.min" v-model.number="edit.attributes[a.key]">
+          </div>
         </div>
-      </label>
-      <p v-if="autoHp" class="form-hint">{{ t('ruleSuggestedHp') }}: <strong>{{ autoHpValue }}</strong>{{ t('manualHpStillAllowed') }}</p>
-      <label>{{ currencyEditableUnitLabel(ruleMeta.currency_system || null, currencyLabel(ruleMeta)) }}<input type="text" inputmode="decimal" v-model="edit.goldText" :step="currencyInputStep(ruleMeta.currency_system || null)"></label>
-      <label>{{ t('attributes') }} <span class="attr-points">{{ t('pointsRemaining', { points: attrPoints }) }}</span></label>
-      <div class="attr-sliders">
-        <div v-for="a in editRuleAttrs" :key="a.key" class="attr-row">
-          <span class="attr-name">{{ attrDisplayName(a) }}</span>
-          <input type="range" :min="a.min" :max="a.max * 2" v-model.number="edit.attributes[a.key]">
-          <input type="number" class="attr-val" :min="a.min" v-model.number="edit.attributes[a.key]">
-        </div>
-      </div>
-      <label>{{ t('skills') }}</label>
-      <SkillEditor v-model="edit.skills" :pool="skillPool" :meta="ruleMeta" :attributes="edit.attributes" />
-      <label>{{ t('backgroundStory') }}<textarea rows="3" v-model="edit.background"></textarea></label>
-      <ItemEditor v-model:equipment="edit.equipment" v-model:inventory="edit.inventory" :damage-dice-enabled="damageDiceEnabled" />
-      <label>{{ t('keyItemsLineHelp') }}<textarea rows="3" v-model="edit.keyText"></textarea></label>
+      </section>
+      <section class="char-edit-section">
+        <h4 class="char-edit-section-title"><GameGlyph name="sparkle" :size="14" /><span>{{ t('skillsBackgroundStep') }}</span></h4>
+        <label>{{ t('skills') }}</label>
+        <SkillEditor v-model="edit.skills" :pool="skillPool" :meta="ruleMeta" :attributes="edit.attributes" />
+        <label>{{ t('backgroundStory') }}<textarea rows="3" v-model="edit.background"></textarea></label>
+      </section>
+      <section class="char-edit-section">
+        <h4 class="char-edit-section-title"><GameGlyph name="backpack" :size="14" /><span>{{ t('equipmentAndInventory') }}</span></h4>
+        <ItemEditor v-model:equipment="edit.equipment" v-model:inventory="edit.inventory" :damage-dice-enabled="damageDiceEnabled" />
+        <label>{{ t('keyItemsLineHelp') }}<textarea rows="3" v-model="edit.keyText"></textarea></label>
+      </section>
       <template #actions>
         <button @click="closeEdit">{{ t('cancel') }}</button>
         <button class="primary" :disabled="busy" @click="saveCharacter">{{ t('saveAction') }}</button>

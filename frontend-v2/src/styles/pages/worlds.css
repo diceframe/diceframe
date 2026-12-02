@@ -407,3 +407,16 @@
     padding-bottom: 14px !important;
   }
 }
+
+.world-card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.world-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

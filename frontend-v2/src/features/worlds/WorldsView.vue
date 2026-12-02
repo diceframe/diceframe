@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { Copy, Edit3, Eye, Image as ImageIcon } from 'lucide-vue-next'
+import GameGlyph from '@/components/icons/GameGlyph.vue'
 import { api, errorMessage } from '@/api/client'
 import type { AdventuresResponse, GmStyle, SceneImageRef, WorldCloneResponse, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
 import { pickSceneImageReference, resolveSceneImageUrl, revokeSceneImageUrl, SCENE_IMAGE_ACCEPT, uploadSceneImage } from '@/api/sceneImages'
@@ -416,7 +418,7 @@ function coverStyle(card: GalleryCard): Record<string, string> {
       </label>
     </div>
     <div class="worlds-grid">
-      <article v-for="card in pagedCards" :key="card.id" class="world-card" :data-world-id="card.id">
+      <article v-for="card in pagedCards" :key="card.id" class="world-card df-ornate-card" :data-world-id="card.id">
         <div class="world-card-cover" :style="coverStyle(card)" />
         <div class="world-card-badges">
           <span class="world-card-badge" :class="`world-card-badge-${card.source}`">{{ sourceLabel(card) }}</span>
@@ -427,19 +429,20 @@ function coverStyle(card: GalleryCard): Record<string, string> {
           <span class="world-card-purpose">{{ copy.purpose }}</span>
           <p v-if="card.description" class="world-card-desc">{{ card.description }}</p>
           <p class="world-card-meta">
-            {{ languageLabel(card) }} · {{ copy.materialCount.replace('{count}', String(card.lorebookCount)) }}
+            <GameGlyph name="scroll" :size="12" />
+            <span>{{ languageLabel(card) }} · {{ copy.materialCount.replace('{count}', String(card.lorebookCount)) }}</span>
           </p>
           <p class="world-card-material-hint">{{ copy.materialHint }}</p>
           <div class="world-card-actions">
-            <button class="primary" :disabled="busy" @click="useForGame(card)">{{ t('worldsActionUse') }}</button>
-            <button class="world-card-lorebook" data-testid="world-edit-lore" :disabled="busy" @click="editMaterials(card)">{{ copy.editMaterials }}</button>
-            <button v-if="card.source === 'user'" data-testid="world-edit" @click="openMetadataEditor(card)">{{ t('worldsActionEdit') }}</button>
-            <button @click="openPreview(card)">{{ t('worldsActionPreview') }}</button>
-            <button class="world-card-clone" :disabled="busy || card.source === 'user'" @click="cloneWorld(card)">
-              {{ t('worldsActionClone') }}
+            <button class="primary world-action-btn" :disabled="busy" @click="useForGame(card)"><GameGlyph name="compass" :size="14" /><span>{{ t('worldsActionUse') }}</span></button>
+            <button class="world-card-lorebook world-action-btn" data-testid="world-edit-lore" :disabled="busy" @click="editMaterials(card)"><GameGlyph name="scroll" :size="14" /><span>{{ copy.editMaterials }}</span></button>
+            <button v-if="card.source === 'user'" class="world-action-btn" data-testid="world-edit" @click="openMetadataEditor(card)"><Edit3 :size="13" aria-hidden="true" /><span>{{ t('worldsActionEdit') }}</span></button>
+            <button class="world-action-btn" @click="openPreview(card)"><Eye :size="13" aria-hidden="true" /><span>{{ t('worldsActionPreview') }}</span></button>
+            <button class="world-card-clone world-action-btn" :disabled="busy || card.source === 'user'" @click="cloneWorld(card)">
+              <Copy :size="13" aria-hidden="true" /><span>{{ t('worldsActionClone') }}</span>
             </button>
-            <button v-if="card.source === 'user'" :disabled="busy" @click="changeCover(card)">
-              {{ t('worldsActionChangeCover') }}
+            <button v-if="card.source === 'user'" class="world-action-btn" :disabled="busy" @click="changeCover(card)">
+              <ImageIcon :size="13" aria-hidden="true" /><span>{{ t('worldsActionChangeCover') }}</span>
             </button>
           </div>
         </div>

@@ -1745,10 +1745,34 @@ body.light .play-main {
 }
 
 .game-sidebar {
+  position: relative;
+  isolation: isolate;
   padding: 10px;
   border-right-color: color-mix(in srgb, var(--df-accent) 27%, var(--df-border-soft));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--df-canvas) 15%, transparent), var(--df-surface-1) 280px),
-    var(--df-bg-ruins-image) center top / 100% auto no-repeat;
+  background: var(--df-surface-1);
+}
+
+.game-sidebar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 228px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--df-canvas) 22%, transparent) 0%, color-mix(in srgb, var(--df-surface-1) 42%, transparent) 55%, var(--df-surface-1) 100%),
+    var(--df-bg-ruins-image) center 26% / cover no-repeat;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .92) 0%, rgba(0, 0, 0, .58) 62%, transparent 100%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, .92) 0%, rgba(0, 0, 0, .58) 62%, transparent 100%);
+}
+
+.game-sidebar > * {
+  position: relative;
+  z-index: 1;
+}
+
+.game-sidebar.collapsed::before {
+  display: none;
 }
 
 .game-sidebar.collapsed {
@@ -2204,8 +2228,14 @@ body.light .play-toolbar button, body.light .play-back, body.light .quick-action
 body.light .game-sidebar {
   border-color: var(--df-border-soft);
   color: var(--df-text);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--df-canvas) 18%, transparent), var(--df-surface-1) 280px),
-    var(--df-bg-ruins-image) center top / 100% auto no-repeat;
+  background: var(--df-surface-1);
+}
+
+body.light .game-sidebar::before {
+  opacity: .52;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--df-surface-1) 26%, transparent) 0%, color-mix(in srgb, var(--df-surface-1) 66%, transparent) 60%, var(--df-surface-1) 100%),
+    var(--df-bg-ruins-image) center 26% / cover no-repeat;
 }
 
 body.light .play-control-rail {
@@ -3268,28 +3298,30 @@ body.light .thinking-message {
 
 .play-page-immersive .game-sidebar .character {
   padding: 10px;
-  border: 1px solid var(--df-border-soft);
-  border-radius: 10px;
-  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--df-surface-1) 92%, transparent) 160px);
+  border: 1px solid color-mix(in srgb, var(--df-accent) 24%, var(--df-border-soft));
+  border-radius: 12px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--df-canvas) 14%, transparent), color-mix(in srgb, var(--df-surface-1) 94%, transparent) 168px);
 }
 
 .play-page-immersive .game-sidebar .character-profile .portrait-image {
-  width: 68px !important;
-  height: 84px !important;
-  border-radius: 7px;
+  width: 72px !important;
+  height: 92px !important;
+  border-radius: 10px;
 }
 
 .play-page-immersive .game-sidebar .portrait-edit-button {
-  width: 68px;
+  width: 72px;
+  height: 92px;
+  border-radius: 10px;
 }
 
 .play-page-immersive .character-title h3 {
-  font-size: 20px;
-  letter-spacing: .04em;
+  font-size: 19px;
+  letter-spacing: .03em;
 }
 
 .play-page-immersive .game-sidebar .character-profile {
-  padding: 48px 0 10px;
+  padding: 18px 0 12px;
   border: 0;
   border-bottom: 1px solid var(--df-border-soft);
   border-radius: 0;
@@ -3301,29 +3333,28 @@ body.light .thinking-message {
 }
 
 .play-page-immersive .character-attributes {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
 .play-page-immersive .game-sidebar .character-attributes > span {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
-  padding: 7px 8px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 7px 6px;
   white-space: normal;
-  text-align: start;
+  text-align: center;
 }
 
 .play-page-immersive .character-attributes small {
-  font-size: 12px;
-  color: var(--df-text-secondary);
+  font-size: 11px;
+  color: var(--df-text-muted);
 }
 
 .play-page-immersive .character-attributes strong {
   font-size: 15px;
   font-variant-numeric: tabular-nums;
-  color: var(--df-text);
+  color: var(--df-accent-strong);
 }
 
 .play-page-immersive .character-detail-block summary {

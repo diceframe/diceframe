@@ -63,6 +63,76 @@ def projected_rule_id(
     return rule_id or "freeform_fantasy"
 
 
+def _projected_rule_name(
+    dependencies: GameQueryDependencies,
+    instance: Any,
+) -> str:
+    """Resolve the localized display name declared by the active rule template."""
+    try:
+        rule = dependencies.load_rule_for_game(instance)
+    except Exception:
+        rule = None
+    template = getattr(rule, "template", None) if rule is not None else None
+    if not isinstance(template, dict):
+        return ""
+    lang = normalize_language(getattr(instance, "language", DEFAULT_LANGUAGE))
+    if lang.lower().startswith("zh"):
+        raw = template.get("rule_name") or template.get("name") or template.get("rule_name_en")
+    else:
+        raw = template.get("rule_name_en") or template.get("rule_name") or template.get("name")
+    return str(raw or "").strip()[:64]
+
+
+def _party_preview(instance: Any, *, limit: int = 4) -> list[dict[str, Any]]:
+    """Compact public roster preview for homepage archive cards (no private state)."""
+    players = getattr(instance, "players", None)
+    if not isinstance(players, dict):
+        return []
+    preview: list[dict[str, Any]] = []
+    for uid, raw_player in list(players.items())[:limit]:
+        player = raw_player if isinstance(raw_player, dict) else {}
+        sheet = player.get("character_sheet")
+        sheet_dict = sheet if isinstance(sheet, dict) else {}
+        name = str(
+            player.get("character_name")
+            or sheet_dict.get("character_name")
+            or uid
+        ).strip()
+        portrait = sheet_dict.get("portrait")
+        level_val: int | None = None
+        ruleset_char = sheet_dict.get("ruleset_character")
+        if isinstance(ruleset_char, dict):
+            prog = ruleset_char.get("progression")
+            if isinstance(prog, dict) and isinstance(prog.get("level"), (int, float)):
+                level_val = int(prog["level"])
+        if level_val is None and isinstance(sheet_dict.get("level"), (int, float)):
+            level_val = int(sheet_dict["level"])
+        item: dict[str, Any] = {
+            "user_id": str(uid),
+            "character_name": name,
+            "portrait": dict(portrait) if isinstance(portrait, dict) and portrait else None,
+        }
+        if level_val is not None and level_val > 0:
+            item["level"] = level_val
+        preview.append(item)
+    return preview
+
+
+def _last_public_recap(instance: Any, *, max_chars: int = 120) -> str:
+    """Return a short single-line excerpt of the latest public narration."""
+    log = getattr(instance, "log", None)
+    if not isinstance(log, list):
+        return ""
+    for entry in reversed(log):
+        if not isinstance(entry, dict):
+            continue
+        cleaned = clean_public_narration(entry.get("gm_response", ""))
+        collapsed = " ".join(cleaned.split())
+        if collapsed:
+            return collapsed if len(collapsed) <= max_chars else f"{collapsed[: max_chars - 1].rstrip()}…"
+    return ""
+
+
 def list_games(dependencies: GameQueryDependencies) -> dict[str, Any]:
     active = []
     for instance in dependencies.list_instances():
@@ -72,6 +142,7 @@ def list_games(dependencies: GameQueryDependencies) -> dict[str, Any]:
             "world_id": instance.world_id,
             "world_name": instance.world_name,
             "rule_id": projected_rule_id(dependencies, instance),
+            "rule_name": _projected_rule_name(dependencies, instance),
             "gm_title": projected_gm_title(dependencies, instance),
             "scene_image": dict(module_hooks.read_value(instance, module_hooks.SCENE_IMAGE) or {}),
             "map_background": dict(module_hooks.read_value(instance, module_hooks.MAP_BACKGROUND) or {}),
@@ -80,6 +151,9 @@ def list_games(dependencies: GameQueryDependencies) -> dict[str, Any]:
             "round_number": progression_state.round_value(instance),
             "player_count": len(instance.players),
             "max_players": max(1, int(room_access.max_players(instance) or 6)),
+            "party_preview": _party_preview(instance),
+            "last_recap": _last_public_recap(instance),
+            "play_mode": str(adventure_runtime_state.play_mode(instance) or "free"),
             "combat_active": module_hooks.combat_view(instance)["combat_active"],
             "scene": module_hooks.narrative_view(instance)["scene"],
             "total_llm_calls": session_stats.total_llm_calls(instance),

@@ -9,7 +9,6 @@ import { useLocale } from '@/composables/useLocale'
 import { clearCurrentGame, rememberCurrentGame } from '@/stores/gameContext'
 import { NIcon } from 'naive-ui'
 import {
-  BookOutline, HourglassOutline, PeopleOutline, DiceOutline, TrophyOutline,
   CompassOutline, EnterOutline, RefreshOutline, DownloadOutline, TrashOutline,
   LinkOutline, ImageOutline, HelpCircleOutline,
   SearchOutline, GridOutline, ListOutline,
@@ -23,6 +22,8 @@ import { readOverviewGamesCache, writeOverviewGamesCache } from './overviewCache
 import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
+import GameGlyph, { type GameGlyphName } from '@/components/icons/GameGlyph.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
 import GameSceneImageDialog from '@/components/common/GameSceneImageDialog.vue'
 import GettingStartedCard from '@/features/onboarding/GettingStartedCard.vue'
 import { gettingStartedCopy } from '@/features/onboarding/copy'
@@ -85,12 +86,18 @@ const playerCount = computed(() => games.value.reduce((sum, g) => sum + Number(g
 const roundCount = computed(() => games.value.reduce((sum, g) => sum + Number(g.round_number || 0), 0))
 const latestScene = computed(() => sortedGames.value.find(g => g.scene)?.scene || t('noScene'))
 const statItems = computed(() => [
-  { key: 'saves', value: games.value.length, label: t('totalSaves'), icon: BookOutline },
-  { key: 'active', value: activeGames.value, label: t('activeGames'), icon: HourglassOutline },
-  { key: 'players', value: playerCount.value, label: t('playerSlots'), icon: PeopleOutline },
-  { key: 'rounds', value: roundCount.value, label: t('totalRounds'), icon: DiceOutline },
-  { key: 'scene', value: latestScene.value, label: t('latestScene'), icon: TrophyOutline, wide: true },
+  { key: 'saves', value: games.value.length, label: t('totalSaves'), glyph: 'scroll' as GameGlyphName },
+  { key: 'active', value: activeGames.value, label: t('activeGames'), glyph: 'hourglass' as GameGlyphName },
+  { key: 'players', value: playerCount.value, label: t('playerSlots'), glyph: 'party' as GameGlyphName },
+  { key: 'rounds', value: roundCount.value, label: t('totalRounds'), glyph: 'd20' as GameGlyphName },
+  { key: 'scene', value: latestScene.value, label: t('latestScene'), glyph: 'map-pin' as GameGlyphName, wide: true },
 ])
+
+function gameGlyph(g: GameSummary): GameGlyphName {
+  if (g.combat_active) return 'sword'
+  if (g.play_mode === 'adventure') return 'scroll'
+  return 'compass'
+}
 
 async function load() {
   const generation = ++loadGeneration
@@ -440,7 +447,7 @@ onBeforeUnmount(deactivateOverview)
       @dismiss="dismissGuide"
     />
 
-    <Card v-if="featuredGame" as="section" class="overview-featured" data-testid="overview-featured">
+    <Card v-if="featuredGame" as="section" class="overview-featured df-ornate-card" data-testid="overview-featured">
       <div class="overview-featured-art" :style="gameSceneStyle(featuredGame)" aria-hidden="true">
         <!-- The featured cover is already cached when returning from another
              route; synchronous decode prevents a one-frame blank/old fallback
@@ -448,14 +455,33 @@ onBeforeUnmount(deactivateOverview)
         <img :src="gameSceneUrl(featuredGame)" alt="" fetchpriority="high" decoding="sync">
       </div>
       <div class="overview-featured-copy">
-        <span class="section-kicker">{{ t('recentAdventures') }}</span>
+        <div class="overview-featured-badges">
+          <span class="section-kicker"><GameGlyph :name="gameGlyph(featuredGame)" :size="13" />{{ t('recentAdventures') }}</span>
+          <span v-if="featuredGame.rule_name" class="overview-rule-pill">{{ featuredGame.rule_name }}</span>
+        </div>
         <h2>{{ featuredGame.world_name || featuredGame.game_key }}</h2>
         <div class="overview-featured-details">
-          <p>{{ featuredGame.scene || t('notStarted') }}</p>
+          <p v-if="featuredGame.last_recap" class="overview-featured-recap">{{ featuredGame.last_recap }}</p>
+          <p v-else>{{ featuredGame.scene || t('notStarted') }}</p>
           <div class="overview-featured-facts">
-            <span>{{ t('roundPrefix') }}{{ featuredGame.round_number || 0 }}{{ t('roundSuffix') }}</span>
-            <span>{{ t('players') }} {{ featuredGame.player_count || 0 }}/{{ featuredGame.max_players || 0 }}</span>
-            <span>{{ stateLabel(featuredGame.state) }}</span>
+            <div v-if="featuredGame.party_preview?.length" class="overview-party-stack">
+              <div class="overview-party-avatars">
+                <PortraitImage
+                  v-for="member in featuredGame.party_preview"
+                  :key="member.user_id"
+                  :portrait="member.portrait"
+                  :rule-id="String(featuredGame.rule_id || '')"
+                  :seed="member.user_id"
+                  :name="member.character_name"
+                  :size="26"
+                />
+              </div>
+              <span class="overview-party-names">{{ featuredGame.party_preview.map(m => m.character_name).join(' · ') }}</span>
+            </div>
+            <span v-if="featuredGame.scene" class="overview-fact-pill"><GameGlyph name="map-pin" :size="13" />{{ featuredGame.scene }}</span>
+            <span class="overview-fact-pill"><GameGlyph name="d20" :size="13" />{{ t('roundPrefix') }}{{ featuredGame.round_number || 0 }}{{ t('roundSuffix') }}</span>
+            <span class="overview-fact-pill"><GameGlyph name="party" :size="13" />{{ t('players') }} {{ featuredGame.player_count || 0 }}/{{ featuredGame.max_players || 0 }}</span>
+            <span class="overview-fact-pill">{{ stateLabel(featuredGame.state) }}</span>
           </div>
           <Button variant="primary" size="lg" class="overview-featured-enter" @click="play(featuredGame.game_key)"><span>{{ t('enter') }}</span><NIcon :component="EnterOutline" /></Button>
         </div>
@@ -466,7 +492,7 @@ onBeforeUnmount(deactivateOverview)
       <summary>{{ t('archiveStats') }}</summary>
     <section class="overview-stats" :aria-label="t('archiveStats')">
       <article v-for="item in statItems" :key="item.key" :class="{ wide: item.wide }">
-        <NIcon :component="item.icon" />
+        <span class="df-glyph-badge is-sm"><GameGlyph :name="item.glyph" :size="16" /></span>
         <div><strong>{{ item.value }}</strong><span>{{ item.label }}</span></div>
       </article>
     </section>
@@ -520,7 +546,10 @@ onBeforeUnmount(deactivateOverview)
             <img :src="gameSceneUrl(g)" alt="" loading="lazy" decoding="async">
           </div>
           <div class="game-card-cover">
-            <span class="cover-sigil"><NIcon :component="CompassOutline" /></span>
+            <span v-if="!selectionMode" class="game-card-rule-pill" :title="g.rule_name || g.rule_id || ''">
+              <GameGlyph :name="gameGlyph(g)" :size="13" />
+              <span>{{ g.rule_name || g.rule_id }}</span>
+            </span>
             <label v-if="selectionMode" class="game-select compact">
               <input type="checkbox" :value="g.game_key" v-model="selected" :aria-label="t('chooseSave')">
               <span>{{ t('choose') }}</span>
@@ -530,16 +559,25 @@ onBeforeUnmount(deactivateOverview)
               <small v-if="g.solo_mode" class="badge badge-active">{{ t('solo') }}</small>
               <small v-else class="badge">{{ t('multiplayer') }}</small>
             </div>
+            <div v-if="g.party_preview?.length" class="game-card-party-strip">
+              <PortraitImage
+                v-for="member in g.party_preview.slice(0, 4)"
+                :key="member.user_id"
+                :portrait="member.portrait"
+                :rule-id="String(g.rule_id || '')"
+                :seed="member.user_id"
+                :name="member.character_name"
+                :size="24"
+              />
+            </div>
           </div>
           <div class="game-card-body">
             <h2 :title="g.world_name || g.game_key">{{ g.world_name || g.game_key }}</h2>
-            <p class="scene-line">{{ g.scene || t('notStarted') }}</p>
+            <p class="scene-line"><GameGlyph name="map-pin" :size="13" /><span>{{ g.scene || t('notStarted') }}</span></p>
             <div class="game-card-meta">
-              <span>{{ t('roundPrefix') }}{{ g.round_number || 0 }}{{ t('roundSuffix') }}</span>
-              <span>{{ t('players') }} {{ g.player_count || 0 }}/{{ g.max_players || 0 }}</span>
-              <span>LLM {{ g.total_llm_calls || 0 }}</span>
+              <span><GameGlyph name="d20" :size="12" />{{ t('roundPrefix') }}{{ g.round_number || 0 }}{{ t('roundSuffix') }}</span>
+              <span><GameGlyph name="party" :size="12" />{{ t('players') }} {{ g.player_count || 0 }}/{{ g.max_players || 0 }}</span>
             </div>
-            <p class="muted meta">{{ t('token') }} {{ g.total_tokens || 0 }}<span v-if="g.seed_code"> · {{ t('seed') }} <code>{{ g.seed_code }}</code></span></p>
             <div class="game-card-actions">
               <Button variant="primary" size="lg" class="game-card-enter" @click="play(g.game_key)"><span>{{ t('enter') }}</span><NIcon :component="EnterOutline" /></Button>
                 <details class="overview-game-tools" @toggle="onToolsToggle"><summary>{{ overviewCopy.actions }}</summary><div class="game-card-tools">
@@ -548,6 +586,10 @@ onBeforeUnmount(deactivateOverview)
                 <button @click="closeTools(true); restartGame(g.game_key)" :disabled="busy"><NIcon :component="RefreshOutline" />{{ t('restart') }}</button>
                 <button @click="closeTools(true); resetGame(g.game_key)" :disabled="busy"><NIcon :component="CompassOutline" />{{ t('reset') }}</button>
                 <button class="danger" @click="closeTools(true); remove(g.game_key)" :disabled="busy"><NIcon :component="TrashOutline" />{{ t('delete') }}</button>
+                <div class="game-card-tech-meta">
+                  <span>LLM {{ g.total_llm_calls || 0 }} · {{ t('token') }} {{ g.total_tokens || 0 }}</span>
+                  <span v-if="g.seed_code">{{ t('seed') }} <code>{{ g.seed_code }}</code></span>
+                </div>
                 </div></details>
             </div>
           </div>
@@ -556,7 +598,8 @@ onBeforeUnmount(deactivateOverview)
       <section v-else class="empty-panel overview-filter-empty"><h2>{{ locale === 'zh-CN' ? '没有匹配的存档' : 'No matching saves' }}</h2><button type="button" @click="libraryQuery = ''">{{ locale === 'zh-CN' ? '清除搜索' : 'Clear search' }}</button></section>
     </section>
 
-    <section v-else-if="!loading && !error" class="empty-panel" data-testid="overview-empty">
+    <section v-else-if="!loading && !error" class="empty-panel df-empty-state" data-testid="overview-empty">
+      <span class="df-glyph-badge df-empty-state-icon"><GameGlyph name="compass" :size="26" /></span>
       <h2>{{ t('emptyTitle') }}</h2>
       <p class="muted">{{ t('emptySubtitle') }}</p>
       <button class="primary" @click="play('')">{{ t('createAdventure') }}</button>

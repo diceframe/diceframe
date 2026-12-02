@@ -751,3 +751,49 @@
     font-size: 1.6rem;
   }
 }
+
+/* Content Library TRPG badge & hover polish */
+.content-library .library-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.content-library .library-tab-count {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--df-surface-3);
+  color: var(--df-text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.content-library .hub-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.content-library .hub-card {
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+.content-library .hub-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--df-accent) 46%, var(--df-border-soft));
+  box-shadow: var(--df-shadow);
+}
+
+.content-library .hub-card h3 {
+  font-family: var(--df-font-title);
+}
+
+.content-library .library-adventure-card {
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+.content-library .library-adventure-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--df-accent) 52%, var(--df-border-soft));
+  box-shadow: var(--df-shadow);
+}

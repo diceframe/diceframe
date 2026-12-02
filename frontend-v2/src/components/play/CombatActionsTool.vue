@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NIcon } from 'naive-ui'
-import { FlashOutline } from '@vicons/ionicons5'
+import GameGlyph from '@/components/icons/GameGlyph.vue'
 import type { GameDetail } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import Modal from '@/components/ui/Modal.vue'
@@ -32,7 +31,7 @@ function open() {
       :title="t('combatExtActionEntry')"
       :aria-label="t('combatExtActionEntry')"
       @click="open"
-    ><NIcon :component="FlashOutline" /><span>{{ t('combatExtActionEntry') }}</span></button>
+    ><GameGlyph name="sword" :size="15" /><span>{{ t('combatExtActionEntry') }}</span></button>
     <Modal v-if="show" :title="t('combatExtActionEntry')" @close="show = false">
       <CombatExtensionPanel
         :detail="detail"
@@ -47,6 +46,9 @@ function open() {
 
 <style scoped>
 .combat-extension-tool-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   white-space: nowrap;
 }
 </style>

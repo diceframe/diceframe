@@ -3289,3 +3289,140 @@ body.light input, body.light textarea, body.light select {
     flex: 1;
   }
 }
+
+/* Shared TRPG tabletop craft primitives — consume --df-* tokens only so all skins & light mode stay cohesive. */
+.df-glyph-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--df-radius-md, 8px);
+  border: 1px solid color-mix(in srgb, var(--df-accent) 34%, var(--df-border-soft));
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--df-accent) 18%, transparent),
+    color-mix(in srgb, var(--df-surface-2) 78%, transparent)
+  );
+  color: var(--df-accent-strong);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent);
+}
+
+.df-glyph-badge.is-sm {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+
+.df-glyph-badge.is-lg {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+}
+
+.df-glyph-badge.tone-interactive {
+  border-color: color-mix(in srgb, var(--df-interactive) 42%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-interactive) 15%, var(--df-surface-2));
+  color: var(--df-interactive-strong);
+}
+
+.df-glyph-badge.tone-success {
+  border-color: color-mix(in srgb, var(--df-success) 42%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-success) 15%, var(--df-surface-2));
+  color: var(--df-success-strong);
+}
+
+.df-glyph-badge.tone-danger {
+  border-color: color-mix(in srgb, var(--df-danger) 46%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-danger) 16%, var(--df-surface-2));
+  color: var(--df-danger-strong);
+}
+
+.df-glyph-badge.tone-warning {
+  border-color: color-mix(in srgb, var(--df-warning) 46%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-warning) 16%, var(--df-surface-2));
+  color: var(--df-warning);
+}
+
+.df-ornate-card {
+  position: relative;
+}
+
+.df-ornate-card::before,
+.df-ornate-card::after {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  opacity: .58;
+  transition: opacity .18s ease;
+}
+
+.df-ornate-card::before {
+  top: 6px;
+  left: 6px;
+  border-top: 1.5px solid var(--df-accent);
+  border-left: 1.5px solid var(--df-accent);
+  border-top-left-radius: 3px;
+}
+
+.df-ornate-card::after {
+  right: 6px;
+  bottom: 6px;
+  border-right: 1.5px solid var(--df-accent);
+  border-bottom: 1.5px solid var(--df-accent);
+  border-bottom-right-radius: 3px;
+}
+
+.df-ornate-card:hover::before,
+.df-ornate-card:hover::after {
+  opacity: .92;
+}
+
+.df-empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px 20px;
+  text-align: center;
+  border: 1px dashed color-mix(in srgb, var(--df-accent) 34%, var(--df-border-soft));
+  border-radius: var(--df-radius-lg, 12px);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--df-surface-2) 66%, transparent),
+    color-mix(in srgb, var(--df-surface-1) 88%, transparent)
+  );
+}
+
+.df-empty-state-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+}
+
+.df-empty-state h3,
+.df-empty-state h2 {
+  margin: 0;
+  font-family: var(--df-font-title);
+  color: var(--df-text);
+}
+
+.df-empty-state p {
+  margin: 0;
+  max-width: 46ch;
+  color: var(--df-text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+@keyframes dfDiceSpin {
+  0% { transform: rotate(0deg) scale(1); }
+  45% { transform: rotate(210deg) scale(1.16); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+.df-dice-spinning {
+  animation: dfDiceSpin .42s cubic-bezier(.22, 1, .36, 1);
+}

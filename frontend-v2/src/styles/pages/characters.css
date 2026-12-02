@@ -1111,3 +1111,190 @@
     padding-bottom: 14px !important;
   }
 }
+
+/* Character Roster, Collectible Card Vault & Layered Edit Modal polish */
+.char-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.character-collection-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.char-tab-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--df-surface-3);
+  color: var(--df-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.char-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--df-warning);
+}
+
+.char-portrait-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.char-card-level-seal {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  z-index: 3;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--df-accent-strong), var(--df-accent));
+  color: var(--df-on-accent);
+  font-size: 10px;
+  font-weight: 800;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .42);
+}
+
+.character-resource-line .char-res-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.character-resource-line.is-healthy .character-resource-track i {
+  background: linear-gradient(90deg, var(--df-success), var(--df-success-strong));
+}
+
+.character-resource-line.is-warn .character-resource-track i {
+  background: linear-gradient(90deg, var(--df-warning), var(--df-accent-strong));
+}
+
+.character-resource-line.is-critical .character-resource-track i {
+  background: linear-gradient(90deg, var(--df-danger), var(--df-danger-strong));
+}
+
+.character-level-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.library-character-card {
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+.library-character-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--df-accent) 52%, var(--df-border-soft));
+  box-shadow: var(--df-shadow);
+}
+
+.library-character-card.is-selected {
+  border-color: var(--df-accent-strong);
+  box-shadow: 0 0 0 1px var(--df-accent), var(--df-shadow);
+}
+
+.library-card-copy h2 {
+  font-family: var(--df-font-title);
+}
+
+.library-card-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.library-highlight-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--df-border-soft);
+  background: var(--df-surface-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.library-highlight-chip small {
+  color: var(--df-text-muted);
+  font-size: 10px;
+}
+
+.library-highlight-chip b {
+  color: var(--df-accent-strong);
+}
+
+.library-empty-state {
+  grid-column: 1 / -1;
+}
+
+.npc-mini-card.is-core {
+  border-color: color-mix(in srgb, var(--df-accent) 48%, var(--df-border-soft));
+}
+
+.npc-core-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+}
+
+.char-edit-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid color-mix(in srgb, var(--df-accent) 36%, var(--df-border-soft));
+  border-radius: var(--df-radius-md, 10px);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--df-accent) 12%, var(--df-surface-2)), var(--df-surface-1));
+}
+
+.char-edit-hero-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.char-edit-hero-copy strong {
+  font-family: var(--df-font-title);
+  font-size: 1.05rem;
+  color: var(--df-accent-strong);
+}
+
+.char-edit-hero-copy small {
+  color: var(--df-text-muted);
+  font-size: 12px;
+}
+
+.char-edit-section {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--df-border-soft);
+  border-radius: var(--df-radius-md, 10px);
+  background: color-mix(in srgb, var(--df-surface-2) 64%, var(--df-surface-1));
+}
+
+.char-edit-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--df-border-soft);
+  color: var(--df-accent-strong);
+  font-size: 0.85rem;
+  letter-spacing: .04em;
+}

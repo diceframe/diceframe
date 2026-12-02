@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { RotateCcw } from 'lucide-vue-next'
+import GameGlyph from '@/components/icons/GameGlyph.vue'
 import { api, errorMessage } from '@/api/client'
 import type { CharacterSheet, CharacterSkill, CharacterItem, CharacterPortrait, GeneratedCharacterResponse, RuleMeta, SkillSpec } from '@/api/types'
 import { useToast } from '@/composables/useToast'
@@ -327,15 +329,16 @@ function finish() {
         :class="['wizard-step', { active: step === n, done: step > n }]"
         @click="jumpStep(n)"
       >
-        {{ n === 1 ? t('identityStep') : n === 2 ? t('attributes') : n === 3 ? t('skillsBackgroundStep') : t('equipment') }}
+        <GameGlyph :name="n === 1 ? 'silhouette' : n === 2 ? 'd20' : n === 3 ? 'sparkle' : 'backpack'" :size="14" />
+        <span>{{ n === 1 ? t('identityStep') : n === 2 ? t('attributes') : n === 3 ? t('skillsBackgroundStep') : t('equipment') }}</span>
       </button>
     </div>
 
     <div v-if="step === 1" class="wizard-pane">
-      <div class="ai-block ai-block-featured">
-        <strong>{{ t('aiGenerateCharacter') }}</strong>
+      <div class="ai-block ai-block-featured df-ornate-card">
+        <strong class="wizard-ai-heading"><GameGlyph name="sparkle" :size="15" /><span>{{ t('aiGenerateCharacter') }}</span></strong>
         <textarea v-model="aiPrompt" rows="2" :placeholder="t('aiCharacterPromptPlaceholder')"></textarea>
-        <button type="button" class="primary" :disabled="generating" @click="generateByAI">{{ generating ? t('generatingEllipsis') : t('aiGenerate') }}</button>
+        <button type="button" class="primary wizard-icon-btn" :disabled="generating" @click="generateByAI"><GameGlyph name="sparkle" :size="14" /><span>{{ generating ? t('generatingEllipsis') : t('aiGenerate') }}</span></button>
       </div>
       <label>{{ t('characterName') }}<input v-model="characterName" :placeholder="t('nameCharacterPlaceholder')"></label>
       <PortraitPicker v-model="portrait" :rule-id="ruleId" :seed="characterName" :name="characterName" />
@@ -347,23 +350,24 @@ function finish() {
       <p v-if="attrHint" class="form-hint">{{ attrHint }}</p>
       <p v-if="diceHint" class="form-hint">{{ diceHint }}</p>
       <p class="attr-points" :class="{ over: overLimit }">
-        {{ t('attrTotalRemaining', { sum: attrSum, total: attrTotal, remaining: attrPoints }) }}
+        <GameGlyph name="d20" :size="15" />
+        <span>{{ t('attrTotalRemaining', { sum: attrSum, total: attrTotal, remaining: attrPoints }) }}</span>
         <span v-if="overLimit" class="warn">{{ t('overLimit') }}</span>
       </p>
       <div class="attr-actions">
-        <button type="button" class="primary" data-testid="wizard-roll-attrs" @click="rollAllAttrs">{{ hasRollFormulas ? t('wizardRollByRule') : t('wizardRandomAttrs') }}</button>
-        <button type="button" @click="fillSuggested">{{ t('fillSuggestedValues') }}</button>
-        <button type="button" @click="resetAttrs">{{ t('reset') }}</button>
+        <button type="button" class="primary wizard-icon-btn" data-testid="wizard-roll-attrs" @click="rollAllAttrs"><GameGlyph name="d20" :size="15" /><span>{{ hasRollFormulas ? t('wizardRollByRule') : t('wizardRandomAttrs') }}</span></button>
+        <button type="button" class="wizard-icon-btn" @click="fillSuggested"><GameGlyph name="sparkle" :size="14" /><span>{{ t('fillSuggestedValues') }}</span></button>
+        <button type="button" class="wizard-icon-btn" @click="resetAttrs"><RotateCcw :size="13" aria-hidden="true" /><span>{{ t('reset') }}</span></button>
       </div>
       <div class="attr-sliders">
         <div v-for="a in ruleAttrs" :key="a.key" class="attr-row">
           <span class="attr-name">{{ attrDisplayName(a) }}</span>
           <input type="range" :min="a.min" :max="a.max" v-model.number="attrs[a.key]">
           <input type="number" class="attr-val" :min="a.min" v-model.number="attrs[a.key]">
-          <button v-if="(a as Record<string, unknown>).roll" type="button" class="attr-roll-btn" :title="String((a as Record<string, unknown>).roll)" @click="rollSingleAttr(a)">🎲</button>
+          <button v-if="(a as Record<string, unknown>).roll" type="button" class="attr-roll-btn" :title="String((a as Record<string, unknown>).roll)" @click="rollSingleAttr(a)"><GameGlyph name="d20" :size="15" /></button>
         </div>
       </div>
-      <p v-if="autoHp && autoHpValue" class="form-hint">{{ t('ruleSuggestedHp') }}: <strong>{{ autoHpValue }}</strong></p>
+      <p v-if="autoHp && autoHpValue" class="form-hint wizard-hp-hint"><GameGlyph name="heart" :size="14" /><span>{{ t('ruleSuggestedHp') }}: <strong>{{ autoHpValue }}</strong></span></p>
     </div>
 
     <div v-else-if="step === 3" class="wizard-pane">
@@ -382,8 +386,8 @@ function finish() {
     <div v-else-if="step === 4" class="wizard-pane">
       <p class="form-hint">{{ t('itemsStepHint') }}</p>
       <ItemEditor v-model:equipment="equipment" v-model:inventory="inventory" :damage-dice-enabled="damageDiceEnabled" />
-      <aside class="wizard-review-card" data-testid="wizard-review-card">
-        <strong>{{ t('wizardSummaryTitle') }}</strong>
+      <aside class="wizard-review-card df-ornate-card" data-testid="wizard-review-card">
+        <strong class="wizard-review-head"><GameGlyph name="scroll" :size="15" /><span>{{ t('wizardSummaryTitle') }}</span></strong>
         <p>{{ characterName || '—' }}<span v-if="autoHp && autoHpValue"> · HP {{ autoHpValue }}</span> · {{ t('skills') }} {{ skills.filter(s => s.name?.trim()).length }}</p>
         <div class="wizard-review-attrs">
           <span v-for="a in ruleAttrs" :key="a.key">{{ attrDisplayName(a) }} <b>{{ attrs[a.key] ?? a.min }}</b></span>
@@ -400,3 +404,32 @@ function finish() {
   </section>
   </div>
 </template>
+
+<style scoped>
+.wizard-step,
+.wizard-icon-btn,
+.wizard-ai-heading,
+.wizard-review-head,
+.wizard-hp-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.wizard-ai-heading,
+.wizard-review-head,
+.wizard-hp-hint {
+  justify-content: flex-start;
+}
+.attr-points {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.attr-roll-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--df-accent-strong);
+}
+</style>
