@@ -43,10 +43,10 @@ class LocalKokoroService:
             status = self.manager.verify_installed(MODEL_ID)
             if not status["runtime_available"]:
                 raise LocalTtsModelError(
-                    _t("tts.messages.local_runtime_install_advice", detail=status["runtime_detail"], hint=status["runtime_install_hint"])
+                    _t("tts.service.local_runtime_install_advice", detail=status["runtime_detail"], hint=status["runtime_install_hint"])
                 )
             if not status["installed"]:
-                raise LocalTtsModelError(_t("tts.messages.local_model_not_downloaded"))
+                raise LocalTtsModelError(_t("tts.service.local_model_not_downloaded"))
 
             self.stop_sync()
             port = _find_free_loopback_port()
@@ -78,12 +78,12 @@ class LocalKokoroService:
                         except OSError:
                             stderr = ""
                     self.stop_sync()
-                    raise LocalTtsModelError(_t("tts.messages.local_worker_failed", detail=stderr or _t("tts.messages.local_worker_exited")))
+                    raise LocalTtsModelError(_t("tts.service.local_worker_failed", detail=stderr or _t("tts.service.local_worker_exited")))
                 if await self._check_health(port):
                     return f"http://127.0.0.1:{port}"
                 await asyncio.sleep(0.25)
             self.stop_sync()
-            raise LocalTtsModelError(_t("tts.messages.local_worker_timeout"))
+            raise LocalTtsModelError(_t("tts.service.local_worker_timeout"))
 
     async def _check_health(self, port: int) -> bool:
         timeout = aiohttp.ClientTimeout(total=2.0)
@@ -113,16 +113,16 @@ class LocalKokoroService:
                 ) as resp:
                     if resp.status >= 400:
                         detail = (await resp.text())[:500]
-                        raise LocalTtsModelError(_t("tts.messages.local_synth_failed", status=resp.status, detail=detail))
+                        raise LocalTtsModelError(_t("tts.service.local_synth_failed", status=resp.status, detail=detail))
                     body = await resp.read()
                     if not body:
-                        raise LocalTtsModelError(_t("tts.messages.local_empty_audio"))
+                        raise LocalTtsModelError(_t("tts.service.local_empty_audio"))
                     return body, "audio/wav"
         except LocalTtsModelError:
             raise
         except (aiohttp.ClientError, TimeoutError, OSError) as exc:
             self.stop_sync()
-            raise LocalTtsModelError(_t("tts.messages.local_connect_failed", detail=str(exc))) from exc
+            raise LocalTtsModelError(_t("tts.service.local_connect_failed", detail=str(exc))) from exc
 
     def stop_sync(self) -> None:
         proc = self._proc

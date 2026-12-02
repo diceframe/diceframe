@@ -102,7 +102,7 @@ def check_local_tts_runtime() -> LocalTtsRuntimeInfo:
         return LocalTtsRuntimeInfo(available=True, detail="sherpa-onnx ready")
     return LocalTtsRuntimeInfo(
         available=False,
-        detail=_t("tts.messages.local_runtime_missing"),
+        detail=_t("tts.service.local_runtime_missing"),
     )
 
 
@@ -116,9 +116,9 @@ def parse_kokoro_speaker_id(raw_voice: str) -> int:
     try:
         sid = int(text)
     except ValueError as exc:
-        raise LocalTtsModelError(_t("tts.messages.local_invalid_speaker", voice=raw_voice)) from exc
+        raise LocalTtsModelError(_t("tts.service.local_invalid_speaker", voice=raw_voice)) from exc
     if not 0 <= sid < SPEAKER_COUNT:
-        raise LocalTtsModelError(_t("tts.messages.local_speaker_range", max=SPEAKER_COUNT - 1))
+        raise LocalTtsModelError(_t("tts.service.local_speaker_range", max=SPEAKER_COUNT - 1))
     return sid
 
 
@@ -127,7 +127,7 @@ def kokoro_voice_catalog() -> list[dict[str, Any]]:
     return [
         {
             "id": f"kokoro:{sid}",
-            "name": _t(f"tts.messages.kokoro_{sid}"),
+            "name": _t(f"tts.service.kokoro_{sid}"),
             "engine": "local-kokoro",
             "voice_id": f"kokoro:{sid}",
             "language": lang,
@@ -156,7 +156,7 @@ class LocalKokoroModelManager:
     def model_dir(self, model_id: str = MODEL_ID) -> Path:
         clean = str(model_id or MODEL_ID).strip()
         if clean != MODEL_ID:
-            raise LocalTtsModelError(_t("tts.messages.local_unsupported_model", model=clean))
+            raise LocalTtsModelError(_t("tts.service.local_unsupported_model", model=clean))
         return (self.models_dir / clean).resolve()
 
     def _read_meta(self, directory: Path) -> dict[str, Any]:
@@ -188,7 +188,7 @@ class LocalKokoroModelManager:
         runtime = check_local_tts_runtime()
         return {
             "model_id": MODEL_ID,
-            "label": _t("tts.messages.local_label"),
+            "label": _t("tts.service.local_label"),
             "license": MODEL_LICENSE,
             "installed": installed,
             "ready": installed and runtime.available,
@@ -211,7 +211,7 @@ class LocalKokoroModelManager:
 
     async def install(self, *, sources: tuple[str, ...] = MODEL_SOURCES) -> dict[str, Any]:
         if self._installing:
-            raise LocalTtsModelError(_t("tts.messages.local_installing"))
+            raise LocalTtsModelError(_t("tts.service.local_installing"))
         self._installing = True
         self._phase = "downloading"
         self._progress = 0.0
@@ -250,7 +250,7 @@ class LocalKokoroModelManager:
                 except Exception as exc:
                     last_error = exc
                     continue
-            raise LocalTtsModelError(_t("tts.messages.local_download_failed", detail=str(last_error)))
+            raise LocalTtsModelError(_t("tts.service.local_download_failed", detail=str(last_error)))
         except Exception as exc:
             self._error = str(exc)
             self._phase = "failed"
@@ -280,7 +280,7 @@ class LocalKokoroModelManager:
                 async with session.get(url, proxy=self.proxy_url, allow_redirects=True) as resp:
                     if resp.status >= 400:
                         raise LocalTtsModelError(
-                            _t("tts.messages.local_download_http", status=resp.status, file=rel, source=base_url)
+                            _t("tts.service.local_download_http", status=resp.status, file=rel, source=base_url)
                         )
                     with dest.open("wb") as handle:
                         async for chunk in resp.content.iter_chunked(128 * 1024):
@@ -290,7 +290,7 @@ class LocalKokoroModelManager:
                             sha256.update(chunk)
                             written += len(chunk)
                 if written <= 0:
-                    raise LocalTtsModelError(_t("tts.messages.local_download_empty", file=rel))
+                    raise LocalTtsModelError(_t("tts.service.local_download_empty", file=rel))
                 recorded[rel] = {"size": written, "sha256": sha256.hexdigest()}
                 self._progress = (idx + 1) / total_files
         return recorded
@@ -312,7 +312,7 @@ class LocalKokoroModelManager:
 
     def uninstall(self, *, active_provider: str = "") -> dict[str, Any]:
         if active_provider == "local-kokoro":
-            raise LocalTtsModelError(_t("tts.messages.local_uninstall_active"))
+            raise LocalTtsModelError(_t("tts.service.local_uninstall_active"))
         target_dir = self.model_dir(MODEL_ID)
         if target_dir.exists():
             shutil.rmtree(target_dir)

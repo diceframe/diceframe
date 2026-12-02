@@ -215,7 +215,7 @@ class WebAPI:
         self._asr = asr_service
         self._imagegen = imagegen_service
 
-        data_dir = self._reg.save_dir.parent
+        self.data_dir = data_dir = self._reg.save_dir.parent
 
         platform = assemble_platform_domain(
             PlatformDomainDependencies(

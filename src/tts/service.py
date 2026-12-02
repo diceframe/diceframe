@@ -134,12 +134,12 @@ class SpeechService:
         language = str(request.language or "zh-CN").strip()
         if is_archetype_ref(requested_voice):
             if requested_voice not in ARCHETYPE_REF_MAP:
-                raise SpeechServiceError(_t("tts.messages.unknown_archetype", voice=requested_voice))
+                raise SpeechServiceError(_t("tts.service.unknown_archetype", voice=requested_voice))
             mapped = resolve_archetype_voice(self.provider_id, requested_voice, language=language)
             if mapped:
                 requested_voice = mapped
             elif self.provider_id == "gpt-sovits":
-                raise SpeechServiceError(_t("tts.messages.gpt_sovits_profile_required"))
+                raise SpeechServiceError(_t("tts.service.gpt_sovits_profile_required"))
         normalized = SpeechRequest(
             text=clean_text,
             voice=requested_voice,

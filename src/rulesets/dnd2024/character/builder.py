@@ -64,11 +64,11 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                     result["granted_feat"] = feat_name
                 if skill_names or feat_name:
                     extras: list[str] = []
-                    joiner = _t("rulesets.dnd2024.builder.joiner", self.bundle.locale)
+                    joiner = _t("rulesets.dnd2024.character.builder.joiner", self.bundle.locale)
                     if skill_names:
-                        extras.append(_t("rulesets.dnd2024.builder.skills_prefix", self.bundle.locale) + joiner.join(skill_names))
+                        extras.append(_t("rulesets.dnd2024.character.builder.skills_prefix", self.bundle.locale) + joiner.join(skill_names))
                     if feat_name:
-                        extras.append(_t("rulesets.dnd2024.builder.feat_prefix", self.bundle.locale) + feat_name)
+                        extras.append(_t("rulesets.dnd2024.character.builder.feat_prefix", self.bundle.locale) + feat_name)
                     base_summary = str(result.get("summary") or "").strip()
                     result["summary"] = (f"{base_summary} · " if base_summary else "") + " · ".join(extras)
             if kind == "equipment_package":

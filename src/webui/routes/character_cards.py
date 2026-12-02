@@ -20,8 +20,7 @@ def _passport_store(request: web.Request) -> PlayerPassportStore:
     if isinstance(store, PlayerPassportStore):
         return store
     api = _get_api(request)
-    cards_path = getattr(getattr(api, "_character_cards", None), "cards_path", None)
-    base_dir = Path(cards_path).parent if cards_path else Path("data")
+    base_dir = Path(getattr(api, "data_dir", None) or "data")
     store = PlayerPassportStore(base_dir / "player_passports.json")
     request.app["player_passport_store"] = store
     return store

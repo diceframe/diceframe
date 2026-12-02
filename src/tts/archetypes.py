@@ -191,8 +191,8 @@ _SPACES = re.compile(r"\s+")
 
 
 def _hint_tokens(key: str) -> tuple[str, ...]:
-    zh_raw = _t(f"tts.messages.{key}", "zh-CN")
-    en_raw = _t(f"tts.messages.{key}", "en")
+    zh_raw = _t(f"tts.service.{key}", "zh-CN")
+    en_raw = _t(f"tts.service.{key}", "en")
     return tuple(
         token.strip().lower()
         for raw in (zh_raw, en_raw)
@@ -221,7 +221,7 @@ def list_archetypes() -> list[dict[str, Any]]:
 
 
 def preview_sample_text(language: str = "zh-CN") -> str:
-    return _t("tts.messages.preview_sample", language or "zh-CN")
+    return _t("tts.service.preview_sample", language or "zh-CN")
 
 
 def resolve_archetype_voice(

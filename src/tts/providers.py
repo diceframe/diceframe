@@ -168,18 +168,18 @@ def _format_edge_tts_error(exc: Exception, edge_tts_module: Any) -> str:
     message = str(exc)
     is_403 = status == 403 or "403," in message or "HTTP 403" in message
     if not is_403:
-        return _t("tts.messages.edge_generic_error", message=message)
+        return _t("tts.service.edge_generic_error", message=message)
     version = str(getattr(edge_tts_module, "__version__", "") or "").strip()
     constants = getattr(edge_tts_module, "constants", None)
     gec_version = str(getattr(constants, "SEC_MS_GEC_VERSION", "") or "").strip()
     if gec_version.startswith("1-"):
         ver_note = (
-            _t("tts.messages.edge_403_outdated_ver", version=version, gec=gec_version)
-            if version else _t("tts.messages.edge_403_outdated_gec", gec=gec_version)
+            _t("tts.service.edge_403_outdated_ver", version=version, gec=gec_version)
+            if version else _t("tts.service.edge_403_outdated_gec", gec=gec_version)
         )
-        return _t("tts.messages.edge_403_outdated", note=ver_note)
-    ver_note = _t("tts.messages.edge_403_ver_note", version=version) if version else ""
-    return _t("tts.messages.edge_403_generic", note=ver_note)
+        return _t("tts.service.edge_403_outdated", note=ver_note)
+    ver_note = _t("tts.service.edge_403_ver_note", version=version) if version else ""
+    return _t("tts.service.edge_403_generic", note=ver_note)
 
 
 async def _collect_edge_audio(communicate: Any) -> bytes:

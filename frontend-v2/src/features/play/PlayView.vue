@@ -1467,36 +1467,15 @@ function onPlayKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.purchase-quote-panel {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--df-border-soft);
-  border-radius: var(--df-radius-md);
-  background: color-mix(in srgb, var(--df-surface-1) 92%, transparent);
-}
+.purchase-quote-panel { display: grid; gap: 6px; margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: color-mix(in srgb, var(--df-surface-1) 92%, transparent); }
 .purchase-quote-title { margin: 0; font-weight: 600; }
 .purchase-quote-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .purchase-quote-body { min-width: 0; }
 .purchase-quote-action { flex-shrink: 0; }
 /* 房主预览提示条：贴在行动输入框上方，替代原先藏在顶部工具栏的入口 */
-.host-preview-notice {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  margin: 0 0 8px; padding: 8px 12px; border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--df-warning, #d9a441) 55%, transparent);
-  background: color-mix(in srgb, var(--df-warning, #d9a441) 12%, transparent);
-  font-size: 13px; line-height: 1.5;
-}
-.host-preview-notice.is-delegating {
-  border-color: color-mix(in srgb, var(--df-interactive, #6fa8dc) 55%, transparent);
-  background: color-mix(in srgb, var(--df-interactive, #6fa8dc) 12%, transparent);
-}
+.host-preview-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--df-warning, #d9a441) 55%, transparent); background: color-mix(in srgb, var(--df-warning, #d9a441) 12%, transparent); font-size: 13px; line-height: 1.5; }
+.host-preview-notice.is-delegating { border-color: color-mix(in srgb, var(--df-interactive, #6fa8dc) 55%, transparent); background: color-mix(in srgb, var(--df-interactive, #6fa8dc) 12%, transparent); }
 .host-preview-copy { min-width: 0; }
-.host-preview-toggle {
-  flex-shrink: 0; padding: 4px 12px; border-radius: 6px; cursor: pointer;
-  border: 1px solid var(--df-interactive, #6fa8dc);
-  background: var(--df-interactive, #6fa8dc); color: #0d1520; font-weight: 600;
-}
+.host-preview-toggle { flex-shrink: 0; padding: 4px 12px; border-radius: 6px; cursor: pointer; border: 1px solid var(--df-interactive, #6fa8dc); background: var(--df-interactive, #6fa8dc); color: #0d1520; font-weight: 600; }
 .host-preview-toggle:hover { filter: brightness(1.08); }
 </style>

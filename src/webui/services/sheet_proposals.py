@@ -14,8 +14,8 @@ import time
 import uuid
 from typing import Any, Awaitable, Callable
 
-from src.localization.messages import t as _t
 from src.webui.character_sheet_authority import EDITABLE_SHEET_FIELDS
+from src.webui.errors import error_payload
 
 
 MAX_PROPOSALS_PER_GAME = 100
@@ -59,16 +59,16 @@ def create_sheet_proposal(
     persist_callback: Callable[[Any], None] | None = None,
 ) -> dict[str, Any]:
     if user_id not in getattr(inst, "players", {}):
-        return {"ok": False, "error_code": "CHARACTER_NOT_FOUND", "error": _t("webui.services.sheet_proposals.character_not_found")}
+        return error_payload("webui.services.sheet_proposals.character_not_found", code="character_not_found")
     if not isinstance(updates, dict) or not updates:
-        return {"ok": False, "error_code": "EMPTY_PROPOSAL", "error": _t("webui.services.sheet_proposals.empty_proposal")}
+        return error_payload("webui.services.sheet_proposals.empty_proposal", code="empty_proposal")
 
     filtered: dict[str, Any] = {}
     for key, value in updates.items():
         if key in EDITABLE_SHEET_FIELDS:
             filtered[key] = copy.deepcopy(value)
     if not filtered:
-        return {"ok": False, "error_code": "NO_EDITABLE_FIELDS", "error": _t("webui.services.sheet_proposals.no_editable_fields")}
+        return error_payload("webui.services.sheet_proposals.no_editable_fields", code="no_editable_fields")
 
     sheet = inst.get_character_sheet(user_id) or {}
     before = {key: copy.deepcopy(sheet.get(key)) for key in filtered}
@@ -110,13 +110,13 @@ async def resolve_sheet_proposal(
 ) -> dict[str, Any]:
     clean_decision = str(decision or "").strip().lower()
     if clean_decision not in {"approve", "reject"}:
-        return {"ok": False, "error_code": "INVALID_DECISION", "error": _t("webui.services.sheet_proposals.invalid_decision")}
+        return error_payload("webui.services.sheet_proposals.invalid_decision", code="invalid_decision")
     store = _proposal_store(inst)
     proposal = next((row for row in store if str(row.get("id") or "") == str(proposal_id or "")), None)
     if proposal is None:
-        return {"ok": False, "error_code": "PROPOSAL_NOT_FOUND", "error": _t("webui.services.sheet_proposals.proposal_not_found")}
+        return error_payload("webui.services.sheet_proposals.proposal_not_found", code="proposal_not_found")
     if proposal.get("status") != "pending":
-        return {"ok": False, "error_code": "PROPOSAL_ALREADY_RESOLVED", "error": _t("webui.services.sheet_proposals.proposal_already_resolved")}
+        return error_payload("webui.services.sheet_proposals.proposal_already_resolved", code="proposal_already_resolved")
 
     clean_note = str(note or "").strip()[:MAX_REASON_CHARS]
     if clean_decision == "approve":

@@ -90,7 +90,7 @@ async def test_sheet_change_proposal_lifecycle():
         apply_update=apply_update,
     )
     assert dup["ok"] is False
-    assert dup["error_code"] == "PROPOSAL_ALREADY_RESOLVED"
+    assert dup["error_code"] == "proposal_already_resolved"
 
 
 @pytest.mark.asyncio
