@@ -5776,7 +5776,9 @@
               "escape_dc": 12
             }
           ],
-          "max_target_size": "medium"
+          "max_target_size": "medium",
+          "range_ft": 5,
+          "requires_sight": true
         }
       ],
       "traits": []
@@ -9102,7 +9104,9 @@
               "escape_dc": 14
             }
           ],
-          "max_target_size": "large"
+          "max_target_size": "large",
+          "range_ft": 10,
+          "requires_sight": true
         },
         {
           "id": "multiattack-0",

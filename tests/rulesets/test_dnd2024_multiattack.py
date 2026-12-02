@@ -1013,3 +1013,51 @@ def test_two_action_part_executions_get_unique_roll_ids() -> None:
     roll_ids = [row["roll_id"] for row in saves]
     assert len(roll_ids) == len(set(roll_ids)) == 2
     assert len(_of_type(events, "dnd2024.action.used")) == 2
+
+
+def test_multiattack_save_part_enforces_the_declared_range() -> None:
+    engine, instance = _instance()
+    constrict = _save_action_blob()
+    constrict["range_ft"] = 5
+    _start(engine, instance, _enemy(
+        [_attack("bite-0", "Bite", range_ft=100, long_range=100)],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [{"attack_id": "bite-0", "count": 1},
+                    {"action_id": "save-0", "count": 1}]},
+         constrict],
+    ))
+    ruleset_runtime.state(instance)["combat"]["positions"]["enemy:beast-1"] = 20
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "multi-range", "type": "multiattack",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "enemy:beast-1",
+        "target_id": "player:gm", "action_id": "multiattack-0",
+    }, SequenceRng([]))
+
+    assert resolved["ok"] is False
+    assert "out of range" in resolved["error"]
+
+
+def test_multiattack_save_part_enforces_the_declared_sight_gate() -> None:
+    engine, instance = _instance()
+    constrict = _save_action_blob()
+    constrict["requires_sight"] = True
+    _start(engine, instance, _enemy(
+        [_attack("bite-0", "Bite", range_ft=100, long_range=100)],
+        [{"id": "multiattack-0", "name": "Multiattack", "kind": "multiattack",
+          "combo": [{"attack_id": "bite-0", "count": 1},
+                    {"action_id": "save-0", "count": 1}]},
+         constrict],
+    ))
+    instance.get_character_sheet("gm")["ruleset_character"]["conditions"] = {"invisible": {"source": "test"}}
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "multi-sight", "type": "multiattack",
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "submitted_by": "gm", "actor_id": "enemy:beast-1",
+        "target_id": "player:gm", "action_id": "multiattack-0",
+    }, SequenceRng([]))
+
+    assert resolved["ok"] is False
+    assert "not visible" in resolved["error"]

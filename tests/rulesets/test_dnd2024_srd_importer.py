@@ -1179,6 +1179,9 @@ def test_a_failed_save_that_grapples_keeps_both_rows() -> None:
     ]
     # 目标体型门在动作级："one Medium or smaller creature"。
     assert parsed["max_target_size"] == "medium"
+    # 选谁的空间前提同样印在目标句里："can see within 5 feet"。
+    assert parsed["range_ft"] == 5
+    assert parsed["requires_sight"] is True
 
 
 def test_a_plain_save_action_gets_no_size_gate() -> None:
@@ -1189,6 +1192,8 @@ def test_a_plain_save_action_gets_no_size_gate() -> None:
     })
 
     assert "max_target_size" not in parsed
+    assert "range_ft" not in parsed
+    assert "requires_sight" not in parsed
     assert len(parsed["on_fail"]) == 1
 
 

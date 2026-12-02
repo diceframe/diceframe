@@ -569,3 +569,61 @@ def test_the_projection_drops_a_bonus_action_once_it_is_spent() -> None:
         row for row in options
         if row.get("type") == "save_action" and row.get("action_id") == "save-0"
     ]
+
+
+# S0-MM10B 空间前提：目标句明确写了距离 / 可见性才校验 -------------------------
+
+def _set_enemy_position(instance, position: int) -> None:
+    ruleset_runtime.state(instance)["combat"]["positions"]["enemy:wyrmling-1"] = position
+
+
+def test_a_declared_range_is_enforced_for_a_standalone_save_action() -> None:
+    engine, instance = _instance()
+    action = _action(ability="str")
+    action["range_ft"] = 5
+    _start(engine, instance, _enemy(action))
+    before = _player_hp(instance)
+
+    refused = _breathe(engine, instance, rolls=[10], expect_ok=False)
+
+    assert refused["ok"] is False
+    assert "out of range" in refused["error"]
+    # 非法动作不扣资源、不掷骰、不写事件。
+    assert ruleset_runtime.state(instance)["combat"]["economy"]["action"] == 1
+    assert _player_hp(instance) == before
+
+
+def test_a_target_within_the_declared_range_still_resolves() -> None:
+    engine, instance = _instance()
+    action = _action(ability="str")
+    action["range_ft"] = 5
+    _start(engine, instance, _enemy(action))
+    _set_enemy_position(instance, 5)
+    before = _player_hp(instance)
+
+    _breathe(engine, instance, rolls=[1, 3, 3, 3, 3])
+
+    assert _player_hp(instance) < before
+
+
+def test_requires_sight_uses_the_authoritative_visibility_resolution() -> None:
+    engine, instance = _instance()
+    action = _action(ability="str")
+    action["requires_sight"] = True
+    _start(engine, instance, _enemy(action))
+    instance.get_character_sheet("gm")["ruleset_character"]["conditions"] = {"invisible": {"source": "test"}}
+
+    refused = _breathe(engine, instance, rolls=[10], expect_ok=False)
+
+    assert refused["ok"] is False
+    assert "not visible" in refused["error"]
+
+
+def test_legacy_save_actions_without_space_declarations_keep_working() -> None:
+    engine, instance = _instance()
+    _start(engine, instance, _enemy(_action(ability="str")))
+    before = _player_hp(instance)
+
+    _breathe(engine, instance, rolls=[1, 3, 3, 3, 3])
+
+    assert _player_hp(instance) < before

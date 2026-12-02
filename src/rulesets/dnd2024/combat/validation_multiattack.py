@@ -179,6 +179,9 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
         # **选谁**，与结果行里的同名键（约束"谁吃到这个效果"）不是一回事，
         # 所以两个位置都要能声明。
         "max_target_size",
+        # 同一句里印着的距离与可见性前提（"the snake can see within 5 feet"）。
+        # 只有明确声明时才校验；旧数据不补字段。
+        "range_ft", "requires_sight",
     }
     if set(action) - allowed:
         raise CombatIntentError(f"{label} save action has unknown field(s)")
@@ -200,6 +203,14 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
         # 契约通过、每次判定都失败，把数据错误变成一条永远不生效的动作。
         if not isinstance(max_size, str) or max_size not in SIZE_CODES:
             raise CombatIntentError(f"{label} save action max_target_size is invalid")
+    range_ft = action.get("range_ft")
+    if range_ft is not None and (
+        isinstance(range_ft, bool) or not isinstance(range_ft, int) or not 0 <= range_ft <= 600
+    ):
+        raise CombatIntentError(f"{label} save action range_ft is invalid")
+    requires_sight = action.get("requires_sight")
+    if requires_sight is not None and not isinstance(requires_sight, bool):
+        raise CombatIntentError(f"{label} save action requires_sight is invalid")
     for key in ("on_fail", "on_success"):
         if key not in action:
             continue

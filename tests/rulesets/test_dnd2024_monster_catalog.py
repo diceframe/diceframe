@@ -511,3 +511,17 @@ def test_a_malformed_ranged_form_is_refused() -> None:
     validate_enemy_profiles([
         {**base, "attacks": [{**attack, "ranged": {"range": 20, "long_range": 60}}]},
     ])
+
+
+def test_constrictors_declare_printed_range_and_sight(payload: dict) -> None:
+    """S0-MM10B：目标句里的 "can see within N feet" 是选谁的前提，不是推测。"""
+
+    rows = {
+        entry["name"]: entry for entry in payload["entries"]
+        if entry["name"] in {"Constrictor Snake", "Giant Constrictor Snake"}
+    }
+    expected = {"Constrictor Snake": 5, "Giant Constrictor Snake": 10}
+    for name, range_ft in expected.items():
+        constrict = next(action for action in rows[name]["actions"] if action["name"] == "Constrict")
+        assert constrict["range_ft"] == range_ft
+        assert constrict["requires_sight"] is True

@@ -579,13 +579,17 @@ class CombatValidationAttackMixin:
         distance = self._distance(combat, str(actor["actor_id"]), target_id)
         for kind, payload, _count in parts:
             if kind != "attack":
-                # 存档型动作没有射程字段（GAP-40 的剩余项），这里不假装能判。
-                # S0-MM10B：但它的**体型门**必须在这里也判一次——Multiattack 是
-                # 另一条入口，只在校验独立 save_action 时判，巨蛇就能把 Huge 生物
-                # 缠住（目录里 giant constrictor 的 Multiattack 正是 Bite + Constrict）。
+                # 存档型动作的选谁前提：体型、以及印在目标句里的距离/可见性。
+                # Multiattack 是另一条入口，只在校验独立 save_action 时判，
+                # 巨蛇就能把界外或看不见的生物缠住（S0-MM10B）。
                 size_error = save_action_target_size_error(payload, target, str(target_id))
                 if size_error:
                     raise CombatIntentError(f"{size_error} in this Multiattack")
+                space_error = self._save_action_space_error(
+                    instance, combat, payload, actor, target, str(target_id),
+                )
+                if space_error:
+                    raise CombatIntentError(f"{space_error} in this Multiattack")
                 continue
             long_range = int(payload.get("long_range") or payload.get("range", 5))
             if distance > long_range:

@@ -153,6 +153,38 @@ class CombatValidationMovementMixin:
             if size_error:
                 # S0-MM10B："one Medium or smaller creature"。
                 raise CombatIntentError(size_error)
+            space_error = self._save_action_space_error(
+                instance, combat, action, actor, target, target_id,
+            )
+            if space_error:
+                raise CombatIntentError(space_error)
+
+    def _save_action_space_error(
+        self, instance: Any, combat: dict[str, Any], action: dict[str, Any],
+        actor: dict[str, Any], target: dict[str, Any], target_id: str,
+    ) -> str | None:
+        """Optional range/visibility gate declared by a save action.
+
+        Only actions that print a ``range_ft`` / ``requires_sight`` prerequisite
+        are checked, so legacy and plugin stat blocks keep their old behavior.
+        Distance comes from the engine's position model; sight reuses the same
+        authoritative invisible/negation resolution as spell targeting.
+        """
+        range_ft = action.get("range_ft")
+        if isinstance(range_ft, int) and not isinstance(range_ft, bool):
+            distance = self._distance(
+                combat, str(actor["actor_id"]), str(target["actor_id"]),
+            )
+            if distance > range_ft:
+                return (
+                    f"save action target {target_id} is out of range "
+                    f"({distance} > {range_ft} feet)"
+                )
+        if action.get("requires_sight") is True and not self._spell_target_visible(
+            instance, combat, actor, target,
+        ):
+            return f"save action target {target_id} is not visible"
+        return None
 
     @staticmethod
     def _action_usage(actor: dict[str, Any], action_id: str) -> dict[str, Any]:

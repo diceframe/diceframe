@@ -914,6 +914,12 @@ _SAVE_TARGET_SIZE_RE = re.compile(
     r"\bone (?P<size>Tiny|Small|Medium|Large|Huge|Gargantuan) or smaller creature",
     re.IGNORECASE,
 )
+#: S0-MM10B 的空间补充：目标句里的 "within N feet" 与 "can see" 是选谁的前提。
+#: 只在明确印着时记录；没写的动作保持无空间声明，行为与旧数据一致（GAP-40）。
+_SAVE_TARGET_RANGE_RE = re.compile(
+    r"\bwithin (?P<range>\d+) feet", re.IGNORECASE,
+)
+_SAVE_TARGET_SIGHT_RE = re.compile(r"\bcan see\b", re.IGNORECASE)
 _SAVE_ROLL_RE = re.compile(
     r"(?P<flat>\d+)?\s*\((?P<count>\d+)d(?P<sides>\d+)(?:\s*\+\s*(?P<bonus>\d+))?\)\s*"
     r"(?P<type>Bludgeoning|Piercing|Slashing|Fire|Cold|Acid|Poison|Necrotic|"
@@ -1008,9 +1014,15 @@ def parse_save_action(action: dict) -> dict | None:
     if area is not None:
         action_row["area"] = area
     head_end = text.find("Failure:") if "Failure:" in text else len(text)
-    sized = _SAVE_TARGET_SIZE_RE.search(text[head.start():head_end])
+    target_sentence = text[head.start():head_end]
+    sized = _SAVE_TARGET_SIZE_RE.search(target_sentence)
     if sized is not None:
         action_row["max_target_size"] = sized.group("size").lower()
+    ranged = _SAVE_TARGET_RANGE_RE.search(target_sentence)
+    if ranged is not None:
+        action_row["range_ft"] = int(ranged.group("range"))
+    if _SAVE_TARGET_SIGHT_RE.search(target_sentence):
+        action_row["requires_sight"] = True
     # 失败句里若还施加了条件，它必须真的进结果行——只记进缺口账本不算落地。
     extra_rows = _save_action_condition_rows(text)
     if extra_rows:
