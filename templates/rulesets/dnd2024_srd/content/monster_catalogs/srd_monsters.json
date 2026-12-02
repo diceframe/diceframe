@@ -2905,6 +2905,16 @@
             ],
             "count": 2
           }
+        },
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
         }
       ],
       "traits": []
@@ -3508,7 +3518,19 @@
           "long_range": 5
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Cunning Action",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "dash",
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -3629,7 +3651,18 @@
           ]
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -6468,7 +6501,18 @@
           "long_range": 320
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -6587,7 +6631,18 @@
           "long_range": 5
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -7998,7 +8053,18 @@
           }
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -12203,14 +12269,7 @@
       "Rampage (Bonus Action: movement)"
     ],
     "goblin-boss": [
-      "Nimble Escape (Bonus Action: conversion)",
       "Redirect Attack (Reaction)"
-    ],
-    "goblin-minion": [
-      "Nimble Escape (Bonus Action: conversion)"
-    ],
-    "goblin-warrior": [
-      "Nimble Escape (Bonus Action: conversion)"
     ],
     "gray-ooze": [
       "Corrosive Form"
@@ -12254,9 +12313,6 @@
     "octopus": [
       "Compression",
       "Ink Cloud (Reaction)"
-    ],
-    "panther": [
-      "Nimble Escape (Bonus Action: conversion)"
     ],
     "pirate": [
       "Enthralling Panache",
@@ -12317,9 +12373,6 @@
       "Heart Sight",
       "Invisibility"
     ],
-    "spy": [
-      "Cunning Action (Bonus Action: other)"
-    ],
     "steam-mephit": [
       "Blurred Form",
       "Death Burst"
@@ -12342,9 +12395,6 @@
     "swarm-of-ravens": [
       "Cacophony",
       "Swarm"
-    ],
-    "tiger": [
-      "Nimble Escape (Bonus Action: conversion)"
     ],
     "troll-limb": [
       "Regeneration",
@@ -12565,7 +12615,6 @@
       "Tentacle"
     ],
     "saber-toothed-tiger": [
-      "Nimble Escape (Bonus Action: conversion)",
       "Running Leap"
     ],
     "salamander": [
@@ -12608,13 +12657,11 @@
       "Unicorn's Blessing (Bonus Action: spell)"
     ],
     "vampire-familiar": [
-      "Deathless Agility (Bonus Action: conversion)",
       "Umbral Dagger (condition without a stated duration)",
       "Vampiric Connection"
     ],
     "vampire-spawn": [
       "Bite",
-      "Deathless Agility (Bonus Action: conversion)",
       "Multiattack",
       "Vampire Weakness"
     ],
