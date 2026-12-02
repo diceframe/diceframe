@@ -213,6 +213,8 @@ function latest(behavior: ScrollBehavior = 'smooth') {
   awayFromBottom.value = false
 }
 function onScroll() { updateScrollState() }
+const lastAutoSpoken = ref('')
+const speakerVoiceCache = new Map<string, string>()
 watch(() => props.gameKey, () => {
   visibleRoundCount.value = INITIAL_VISIBLE_ROUNDS
   initialized.value = false
@@ -245,7 +247,6 @@ function autoSpeakEnabled(): boolean {
   try { return localStorage.getItem(autoSpeakKey) === '1' } catch { return false }
 }
 // 新 GM 叙事到达时若开启自动朗读，则朗读该段。仅在有新内容且用户开启时触发。
-const lastAutoSpoken = ref('')
 const latestGmSignature = computed(() => {
   const newest = rounds.value[rounds.value.length - 1]
   if (!newest) return ''
@@ -267,8 +268,6 @@ function playerVoice(uid: string): string | undefined {
   const voice = String(sheet?.voice_profile || '').trim()
   return voice || undefined
 }
-
-const speakerVoiceCache = new Map<string, string>()
 
 function resolveSegmentVoice(segment: StorySequence['segments'][number]): string | undefined {
   if (segment.kind === 'narration') return undefined

@@ -142,8 +142,8 @@ async def api_ruleset_builder_roll_abilities(request: web.Request) -> web.Respon
         return web.json_response(
             {
                 "ok": False,
-                "code": "ABILITY_ROLL_UNSUPPORTED",
-                "error_code": "ABILITY_ROLL_UNSUPPORTED",
+                "code": "ability_roll_unsupported",
+                "error_code": "ability_roll_unsupported",
                 "error": f"Rule {rule_id} does not support 4d6kh3 ability rolling",
             },
             status=422,
