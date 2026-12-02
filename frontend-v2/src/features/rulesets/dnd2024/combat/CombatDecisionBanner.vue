@@ -55,40 +55,84 @@ watch(reactionSpell, spell => {
   }
 }, { immediate: true })
 
-const outcomeSummary = computed<{ tone: 'blocks' | 'warn'; text: string } | null>(() => {
-  if (props.decision.kind !== 'hit_reaction_spell' || !reactionSpell.value) return null
-  const preview = (props.decision as unknown as {
-    outcome_preview?: {
-      attack_total?: number
-      armor_class?: number
-      critical?: boolean
-      spells?: Array<{ spell_ref?: string; new_ac?: number; blocks_hit?: boolean }>
-    }
-  }).outcome_preview
-  const attackTotal = Number(preview?.attack_total ?? props.decision.attack_total ?? 0)
-  const baseAc = Number(preview?.armor_class ?? props.decision.armor_class ?? 0)
-  const critical = Boolean(preview?.critical ?? (props.decision as JsonObject).critical)
-  const spellRow = preview?.spells?.find(s => s.spell_ref === reactionSpell.value?.spell_ref)
+interface OutcomePreviewShape {
+  attack_total?: number
+  armor_class?: number
+  critical?: boolean
+  damage_amount?: number
+  spells?: Array<{ spell_ref?: string; new_ac?: number; blocks_hit?: boolean }>
+  features?: Array<{
+    feature_id?: string
+    effect_kind?: string
+    damage_multiplier?: number
+    reduced_damage?: number
+    reduction_dice?: string
+  }>
+}
+
+const outcomePreview = computed<OutcomePreviewShape | undefined>(
+  () => (props.decision as unknown as { outcome_preview?: OutcomePreviewShape }).outcome_preview,
+)
+
+const reactionSpellBlocksHit = computed(() => {
+  if (props.decision.kind !== 'hit_reaction_spell' || !reactionSpell.value) return false
+  const attackTotal = Number(outcomePreview.value?.attack_total ?? props.decision.attack_total ?? 0)
+  const baseAc = Number(outcomePreview.value?.armor_class ?? props.decision.armor_class ?? 0)
+  const critical = Boolean(outcomePreview.value?.critical ?? (props.decision as JsonObject).critical)
+  const spellRow = outcomePreview.value?.spells?.find(s => s.spell_ref === reactionSpell.value?.spell_ref)
   const newAc = Number(spellRow?.new_ac ?? (baseAc + Number(reactionSpell.value.armor_class_bonus || 0)))
-  const blocks = spellRow?.blocks_hit ?? (!critical && attackTotal < newAc)
-  if (props.zh) {
+  return spellRow?.blocks_hit ?? (!critical && attackTotal < newAc)
+})
+
+const outcomeSummary = computed<{ tone: 'blocks' | 'warn'; text: string } | null>(() => {
+  if (props.decision.kind !== 'hit_reaction_spell') return null
+  if (reactionSpell.value) {
+    const attackTotal = Number(outcomePreview.value?.attack_total ?? props.decision.attack_total ?? 0)
+    const baseAc = Number(outcomePreview.value?.armor_class ?? props.decision.armor_class ?? 0)
+    const critical = Boolean(outcomePreview.value?.critical ?? (props.decision as JsonObject).critical)
+    const spellRow = outcomePreview.value?.spells?.find(s => s.spell_ref === reactionSpell.value?.spell_ref)
+    const newAc = Number(spellRow?.new_ac ?? (baseAc + Number(reactionSpell.value.armor_class_bonus || 0)))
+    const blocks = reactionSpellBlocksHit.value
+    if (props.zh) {
+      return {
+        tone: blocks ? 'blocks' : 'warn',
+        text: blocks
+          ? `✓ ${reactionSpell.value.name}：AC ${baseAc} → ${newAc}，可挡下本次 ${attackTotal} 命中`
+          : critical
+            ? `⚠ 重击必中：AC ${baseAc} → ${newAc} 无法挡下本次重击`
+            : `⚠ ${reactionSpell.value.name}：AC ${baseAc} → ${newAc}，仍无法挡下本次 ${attackTotal} 命中`,
+      }
+    }
     return {
       tone: blocks ? 'blocks' : 'warn',
       text: blocks
-        ? `✓ ${reactionSpell.value.name}：AC ${baseAc} → ${newAc}，可挡下本次 ${attackTotal} 命中`
+        ? `✓ ${reactionSpell.value.name}: AC ${baseAc} → ${newAc} (blocks hit ${attackTotal})`
         : critical
-          ? `⚠ 重击必中：AC ${baseAc} → ${newAc} 无法挡下本次重击`
-          : `⚠ ${reactionSpell.value.name}：AC ${baseAc} → ${newAc}，仍无法挡下本次 ${attackTotal} 命中`,
+          ? `⚠ Critical hit: AC ${baseAc} → ${newAc} cannot block a critical`
+          : `⚠ ${reactionSpell.value.name}: AC ${baseAc} → ${newAc} (still hit by ${attackTotal})`,
     }
   }
-  return {
-    tone: blocks ? 'blocks' : 'warn',
-    text: blocks
-      ? `✓ ${reactionSpell.value.name}: AC ${baseAc} → ${newAc} (blocks hit ${attackTotal})`
-      : critical
-        ? `⚠ Critical hit: AC ${baseAc} → ${newAc} cannot block a critical`
-        : `⚠ ${reactionSpell.value.name}: AC ${baseAc} → ${newAc} (still hit by ${attackTotal})`,
+  const primaryFeature = reactionFeatures.value[0]
+  if (!primaryFeature) return null
+  const previewFeature = outcomePreview.value?.features?.find(f => f.feature_id === primaryFeature.feature_id)
+  const damageAmount = Number(outcomePreview.value?.damage_amount ?? 0)
+  if (previewFeature && typeof previewFeature.reduced_damage === 'number') {
+    return {
+      tone: 'blocks',
+      text: props.zh
+        ? `✓ ${primaryFeature.name}：本次伤害 ${damageAmount} → ${previewFeature.reduced_damage}`
+        : `✓ ${primaryFeature.name}: damage ${damageAmount} → ${previewFeature.reduced_damage}`,
+    }
   }
+  if (previewFeature?.reduction_dice) {
+    return {
+      tone: 'blocks',
+      text: props.zh
+        ? `✓ ${primaryFeature.name}：可掷 ${previewFeature.reduction_dice} 减免本次伤害`
+        : `✓ ${primaryFeature.name}: roll ${previewFeature.reduction_dice} to reduce damage`,
+    }
+  }
+  return null
 })
 
 const windowDecision = computed<JsonObject | null>(() => {
@@ -162,7 +206,7 @@ const windowDie = computed(() => Number(
         </div>
         <div v-if="windowDamage">
           <dt>{{ copy.windowDamage }}</dt>
-          <dd>{{ windowDamage.amount }}（{{ windowDamage.damage_type }}）</dd>
+          <dd>{{ windowDamage.amount }} · {{ localizedTerm(windowDamage.damage_type) }}</dd>
         </div>
         <div v-if="windowResource">
           <dt>{{ copy.windowResource }}</dt>
@@ -198,7 +242,7 @@ const windowDie = computed(() => Number(
       </label>
       <div>
         <button v-if="reactionSpell" class="combat-primary" :disabled="busy" @click="emit('decide', 'cast', { spell_ref: reactionSpell.spell_ref, slot_level: reactionSlot })">
-          {{ spellText.castReaction(reactionSpell.name, Number(reactionSpell.armor_class_bonus || 0), Number(decision.attack_total) < Number(decision.armor_class) + Number(reactionSpell.armor_class_bonus || 0)) }}
+          {{ spellText.castReaction(reactionSpell.name, Number(reactionSpell.armor_class_bonus || 0), reactionSpellBlocksHit) }}
         </button>
         <button
           v-for="feature in reactionFeatures"
@@ -218,6 +262,24 @@ const windowDie = computed(() => Number(
 </template>
 
 <style scoped>
+.decision-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #c2974a;
+  border-radius: 12px;
+  background: #322716;
+}
+.decision-card div { display: flex; gap: 7px; flex-wrap: wrap; }
+.decision-card .window-facts { display: grid; gap: 4px; margin: 4px 0; }
+.decision-card .window-facts div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; justify-content: start; }
+.decision-card .window-facts dt { color: #d8c39a; font-size: 11px; }
+.decision-card .window-facts dd { margin: 0; font-size: 12px; }
+button, select { min-height: 44px; font: inherit; }
+.combat-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-color: #c59443; background: #a56f24; color: white; }
 .reaction-outcome-pill {
   margin: 0;
   padding: 7px 10px;
@@ -234,5 +296,8 @@ const windowDie = computed(() => Number(
   border: 1px solid #c99244;
   background: rgb(186 128 40 / 22%);
   color: #fce2b6;
+}
+@media (max-width: 700px) {
+  .decision-card { align-items: stretch; flex-direction: column; }
 }
 </style>

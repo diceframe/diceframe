@@ -423,14 +423,20 @@ class CombatReactionSpellsMixin:
             }
             for s in spells
         ]
-        feature_previews = [
-            {
+        feature_previews: list[dict[str, Any]] = []
+        for f in features:
+            preview_item: dict[str, Any] = {
                 "feature_id": str(f.get("feature_id") or ""),
-                "reduced_damage": int(damage_amount * float(f.get("damage_multiplier", 1.0) or 1.0))
-                if f.get("damage_multiplier") is not None else damage_amount,
+                "effect_kind": str(f.get("effect_kind") or "damage_multiplier"),
             }
-            for f in features
-        ]
+            mult = f.get("damage_multiplier")
+            if mult is not None:
+                mult_val = float(mult)
+                preview_item["damage_multiplier"] = mult_val
+                preview_item["reduced_damage"] = int(damage_amount * mult_val)
+            elif f.get("reduction_dice"):
+                preview_item["reduction_dice"] = str(f.get("reduction_dice"))
+            feature_previews.append(preview_item)
         return {
             "decision_id": f"hit-reaction:{source}:{defender['actor_id']}",
             "kind": HIT_REACTION_DECISION,

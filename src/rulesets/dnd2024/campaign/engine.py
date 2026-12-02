@@ -525,7 +525,7 @@ class Dnd2024CampaignEngine:
             proposal["proposal_id"] = f"proposal:{sha256(intent_id.encode()).hexdigest()[:20]}"
             proposal["proposed_by"] = submitted_by
             events.append({"type": "dnd2024.campaign.proposal_created", **proposal})
-            if bool(intent.get("auto_confirm")):
+            if intent.get("auto_confirm") is True:
                 events.append({
                     "type": "dnd2024.campaign.proposal_resolved",
                     "proposal_id": proposal["proposal_id"],
@@ -820,6 +820,8 @@ class Dnd2024CampaignEngine:
         elif intent_type == "campaign.propose":
             if session.get("status") != "locked":
                 raise CampaignIntentError("Session 0 must be locked before campaign records")
+            if "auto_confirm" in intent and not isinstance(intent.get("auto_confirm"), bool):
+                raise CampaignIntentError("auto_confirm must be a boolean")
             self._normalize_proposal(intent)
         elif intent_type == "campaign.proposal.resolve":
             proposal = state["campaign"]["proposals"].get(str(intent.get("proposal_id") or ""))

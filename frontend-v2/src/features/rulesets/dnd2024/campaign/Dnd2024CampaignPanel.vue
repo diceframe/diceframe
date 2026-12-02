@@ -442,7 +442,7 @@ onMounted(() => { void load() })
       <p v-else class="muted">{{ copy.sessionIntro }}</p>
       </div>
 
-      <div v-show="activeTab === 'rules' || session.status !== 'locked'" class="campaign-tab-pane" data-campaign-pane="rules">
+      <div v-show="activeTab === 'rules' || (activeTab === 'progress' && session.status !== 'locked')" class="campaign-tab-pane" data-campaign-pane="rules">
       <details :open="session.status !== 'locked' && !quickStartAction || activeTab === 'rules'" class="campaign-card session-card">
         <summary><strong>{{ session.status === 'locked' ? copy.sessionZero : copy.manualSetup }}</strong><span>{{ session.status === 'locked' ? copy.locked : copy.pending }} · {{ copy.revision }} {{ session.revision }}</span></summary>
         <p class="muted">{{ copy.sessionIntro }}</p>

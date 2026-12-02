@@ -840,9 +840,13 @@ function toggleQuickMode(): void {
 }
 
 function isRoutineIntent(payload: JsonObject): boolean {
+  if (payload.spend_luck || payload.overchannel) return false
+  if (Array.isArray(payload.attack_declarations) && payload.attack_declarations.length > 0) return false
   const type = String(payload.type || '')
   if (ROUTINE_INTENTS.has(type)) return true
-  if (type === 'cast_spell' && Number(payload.slot_level || 0) === 0) return true
+  if (type === 'cast_spell') {
+    return selectedSpell.value?.level === 0 && Number(payload.slot_level || 0) === 0
+  }
   return false
 }
 
@@ -1664,7 +1668,7 @@ onMounted(() => {
 
 <style scoped>
 .dnd-combat { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: 14px; margin: 14px 0; padding: 16px; border: 1px solid #806339; border-radius: 16px; background: linear-gradient(145deg, rgb(23 20 19 / 96%), rgb(19 27 35 / 96%)); color: #f2eadc; box-shadow: 0 18px 48px rgb(0 0 0 / 24%); }
-.combat-header, .decision-card, .confirm-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.combat-header, .confirm-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .combat-header h2 { margin: 2px 0 0; font: 700 clamp(19px, 2vw, 25px)/1.2 Georgia, serif; }
 .eyebrow { margin: 0; color: #d7b873; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .preset-description, .combat-state { margin: 0; color: #bcb5aa; font-size: 13px; }
@@ -1732,13 +1736,8 @@ button, select, input { min-height: 44px; font: inherit; }
 .dock-actions .dock-confirm { margin: 0; }
 .dock-finish { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid rgb(120 150 175 / 22%); }
 .end-turn-ready { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; padding: 8px 9px; border: 1px solid #b88b3e; border-radius: 8px; background: rgb(197 148 67 / 14%); color: #f2d28f; font-size: 12px; font-weight: 700; }
-.decision-card, .confirm-card { padding: 12px; border: 1px solid #c2974a; border-radius: 12px; background: #322716; }
-.decision-card div, .confirm-card div { display: flex; gap: 7px; flex-wrap: wrap; }
-.decision-card .window-facts { display: grid; gap: 4px; margin: 4px 0; }
-.decision-card .window-facts div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; justify-content: start; }
-.decision-card .window-facts dt { color: #d8c39a; font-size: 11px; }
-.decision-card .window-facts dd { margin: 0; font-size: 12px; }
-.confirm-card { position: sticky; bottom: 12px; z-index: 2; box-shadow: 0 12px 36px rgb(0 0 0 / 45%); }
+.confirm-card { padding: 12px; border: 1px solid #c2974a; border-radius: 12px; background: #322716; position: sticky; bottom: 12px; z-index: 2; box-shadow: 0 12px 36px rgb(0 0 0 / 45%); }
+.confirm-card div { display: flex; gap: 7px; flex-wrap: wrap; }
 .confirm-card code { color: #efd195; }
 .combat-primary { border-color: #c59443; background: #a56f24; color: white; }
 .resolution-log h3 { margin: 0 0 7px; }
@@ -1750,15 +1749,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, .confirm-card:f
 :global(body.light .dnd-combat .resolution-log li) { background: #e8eef0; color: #27383e; }
 :global(body.light .dnd-combat .combat-mode-badge) { border-color: #ad8a4b; background: #f6ecd6; color: #4b3a1c; }
 :global(body.light .dnd-combat .combat-mode-badge.sandbox) { border-color: #8ba7b5; background: #eaf3f7; color: #26414d; }
-.treasure-roll { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #4c5560; border-radius: 10px; background: #1b242b; }
-.treasure-roll h3 { width: 100%; margin: 0; font-size: 14px; }
-.treasure-roll label { display: flex; flex-direction: column; gap: 4px; color: #bcb5aa; font-size: 12px; }
-.treasure-result { width: 100%; margin: 0; color: #e4d3a8; font-size: 12px; }
-:global(body.light .dnd-combat .treasure-roll) { border-color: #c2ad8d; background: #fff7e8; }
-:global(body.light .dnd-combat .treasure-result) { color: #5f4a22; }
 @media (max-width: 700px) {
   .dnd-combat { gap: 10px; margin-inline: 0; padding: 10px; border-radius: 12px; }
-  .combat-header, .decision-card, .confirm-card { align-items: stretch; flex-direction: column; }
+  .combat-header, .confirm-card { align-items: stretch; flex-direction: column; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; transition: none !important; } }
 </style>

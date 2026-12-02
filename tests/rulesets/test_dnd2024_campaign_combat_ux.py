@@ -99,7 +99,11 @@ def test_hit_reaction_decision_projects_outcome_preview() -> None:
             }]
 
         def _reaction_feature_choices(self, _combat, _defender, _attacker, _dmg, _next, *, ranged=False):
-            return [{"feature_id": "uncanny_dodge", "name": "直觉闪避", "damage_multiplier": 0.5}]
+            return [
+                {"feature_id": "uncanny_dodge", "name": "直觉闪避", "damage_multiplier": 0.5},
+                {"feature_id": "ward_zero", "name": "免疫护盾", "damage_multiplier": 0.0},
+                {"feature_id": "deflect_attacks", "name": "拨挡攻击", "effect_kind": "damage_reduction", "reduction_dice": "1d10+5"},
+            ]
 
         def _enemy_reaction_choices(self, _combat, _defender, *, ranged=False):
             return []
@@ -120,4 +124,8 @@ def test_hit_reaction_decision_projects_outcome_preview() -> None:
     assert preview["attack_total"] == 16
     assert preview["armor_class"] == 13
     assert preview["spells"] == [{"spell_ref": "spell:shield", "new_ac": 18, "blocks_hit": True}]
-    assert preview["features"] == [{"feature_id": "uncanny_dodge", "reduced_damage": 5}]
+    assert preview["features"] == [
+        {"feature_id": "uncanny_dodge", "effect_kind": "damage_multiplier", "damage_multiplier": 0.5, "reduced_damage": 5},
+        {"feature_id": "ward_zero", "effect_kind": "damage_multiplier", "damage_multiplier": 0.0, "reduced_damage": 0},
+        {"feature_id": "deflect_attacks", "effect_kind": "damage_reduction", "reduction_dice": "1d10+5"},
+    ]
