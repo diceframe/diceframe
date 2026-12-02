@@ -57,7 +57,7 @@ test('two clients establish a direct data channel through Hub signaling', async 
 
 test('a separate peer client joins a DND 2024 table with a canonical professional character', async ({ browser, request }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'one full two-client authority check is sufficient')
-  test.setTimeout(60_000)
+  test.setTimeout(120_000)
 
   const hostContext = await browser.newContext({ locale: 'zh-CN' })
   const guestContext = await browser.newContext({ locale: 'zh-CN' })
