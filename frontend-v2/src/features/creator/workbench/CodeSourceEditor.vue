@@ -84,7 +84,34 @@ function onKeydown(event: KeyboardEvent) {
     const el = textareaEl.value
     const start = el.selectionStart
     const end = el.selectionEnd
-    const next = props.modelValue.slice(0, start) + '  ' + props.modelValue.slice(end)
+    const value = props.modelValue
+    if (event.shiftKey) {
+      const lineStart = value.lastIndexOf('\n', Math.max(0, start - 1)) + 1
+      const segment = value.slice(lineStart, end)
+      let removedBeforeStart = 0
+      const lines = segment.split('\n').map((line, idx) => {
+        if (line.startsWith('  ')) {
+          if (idx === 0) removedBeforeStart = Math.min(2, start - lineStart)
+          return line.slice(2)
+        }
+        if (line.startsWith('\t') || line.startsWith(' ')) {
+          if (idx === 0) removedBeforeStart = Math.min(1, start - lineStart)
+          return line.slice(1)
+        }
+        return line
+      })
+      const replaced = lines.join('\n')
+      const totalRemoved = segment.length - replaced.length
+      if (totalRemoved > 0) {
+        emit('update:modelValue', value.slice(0, lineStart) + replaced + value.slice(end))
+        requestAnimationFrame(() => {
+          el.selectionStart = Math.max(lineStart, start - removedBeforeStart)
+          el.selectionEnd = Math.max(el.selectionStart, end - totalRemoved)
+        })
+      }
+      return
+    }
+    const next = value.slice(0, start) + '  ' + value.slice(end)
     emit('update:modelValue', next)
     requestAnimationFrame(() => {
       el.selectionStart = el.selectionEnd = start + 2
@@ -212,17 +239,23 @@ function formatJson() {
 .code-gutter {
   flex: none;
   width: 44px;
+  box-sizing: border-box;
   overflow: hidden;
-  padding: 14px 6px 14px 0;
+  padding: 14px 6px 32px 0;
   border-right: 1px solid var(--df-border-soft);
   background: var(--df-surface-2);
   color: var(--df-text-muted);
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 20px;
   text-align: right;
   user-select: none;
   font-variant-numeric: tabular-nums;
+}
+
+.code-line-no {
+  height: 20px;
+  line-height: 20px;
 }
 
 .code-line-no.is-error-line {
@@ -241,7 +274,7 @@ function formatJson() {
   color: var(--df-text);
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 20px;
   padding: 14px;
   resize: none;
   white-space: pre;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton } from 'naive-ui'
 import { useLocale } from '@/composables/useLocale'
@@ -71,19 +71,44 @@ const filteredGroups = computed(() => {
     .filter(group => group.items.length)
 })
 
+const manuscriptRef = ref<{ isDirty?: boolean; confirmDiscard: () => boolean } | null>(null)
+const centerRef = ref<{ hasUnsavedChanges?: boolean; confirmDiscard: () => boolean } | null>(null)
+const createMenuWrapEl = ref<HTMLElement | null>(null)
+
+function confirmLeaveCurrentEditor(nextView?: string): boolean {
+  const currentView = selection.value?.view
+  if (currentView === 'manuscript') {
+    if (nextView === 'manuscript') return true
+    return manuscriptRef.value ? manuscriptRef.value.confirmDiscard() : true
+  }
+  return centerRef.value ? centerRef.value.confirmDiscard() : true
+}
+
 function selectItem(item: NavItem) {
+  if (selection.value?.id === item.id && selection.value?.path === item.path) {
+    navOpen.value = false
+    return
+  }
+  if (!confirmLeaveCurrentEditor(item.view)) return
   selection.value = item
   navOpen.value = false
 }
-function selectPath(path: string) {
+function selectPath(path: string, opts?: { force?: boolean }) {
+  if (selection.value?.path === path) return
   for (const group of navGroups.value) {
     const found = group.items.find(item => item.path === path)
-    if (found) { selection.value = found; return }
+    if (found) {
+      if (!opts?.force && !confirmLeaveCurrentEditor(found.view)) return
+      selection.value = found
+      return
+    }
   }
+  if (!opts?.force && !confirmLeaveCurrentEditor('source')) return
   selection.value = { id: `src:${path}`, label: path, view: 'source', path }
 }
 // Always open the raw source for a path, even when a structured form also maps it.
 function openSource(path: string) {
+  if (!confirmLeaveCurrentEditor('source')) return
   selection.value = { id: `src:${path}`, label: path, view: 'source', path }
 }
 // In source view, offer a way back when this path also has a structured form.
@@ -123,10 +148,12 @@ function firstItemByView(views: Array<string>): NavItem | null {
 function goPhase(key: string) {
   if (key === 'pack') { void runValidate(); return }
   if (key === 'assets') {
+    if (!confirmLeaveCurrentEditor('assets')) return
     selection.value = { id: 'assets', label: zh.value ? '资产' : 'Assets', view: 'assets' }
     return
   }
   if (key === 'mechanisms') {
+    if (!confirmLeaveCurrentEditor('mechanisms')) return
     selection.value = { id: 'mechanisms', label: zh.value ? '机制' : 'Mechanics', view: 'mechanisms' }
     return
   }
@@ -134,7 +161,11 @@ function goPhase(key: string) {
     : key === 'structure' ? ['structure', 'scenes']
       : ['rule']
   const target = firstItemByView(views)
-  if (target) { selection.value = target; return }
+  if (target) {
+    if (!confirmLeaveCurrentEditor(target.view)) return
+    selection.value = target
+    return
+  }
   notice.value = key === 'mechanisms'
     ? (zh.value ? '机制默认用现成规则（可玩）；要自定义规则请新建「规则」工程。' : 'Uses built-in rules by default; create a Rule project to customize.')
     : (zh.value ? '还没有内容，先写正文。' : 'Nothing yet — write first.')
@@ -260,16 +291,22 @@ async function runPublish() {
 }
 
 // ── Project actions ─────────────────────────────────────────
-async function saveFileContent(path: string, content: string) {
-  if (!project.value || projectAction.value) return
+async function saveFileContent(path: string, content: string): Promise<boolean> {
+  if (!project.value || projectAction.value) return false
   projectAction.value = 'save'
+  error.value = ''
   try {
     const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, files: { [path]: content } })
     project.value = r.project
     if (path.startsWith('manuscript/')) { manuscriptDiff.value = {}; void loadCompile() }
     notice.value = zh.value ? '已保存' : 'Saved'
-  } catch (e) { error.value = String(e) }
-  finally { projectAction.value = '' }
+    return true
+  } catch (e) {
+    error.value = String(e)
+    return false
+  } finally {
+    projectAction.value = ''
+  }
 }
 
 async function deleteFile(path: string) {
@@ -286,6 +323,15 @@ async function deleteFile(path: string) {
 }
 
 const createMenuOpen = ref(false)
+function onDocumentClick(event: MouseEvent) {
+  if (!createMenuOpen.value) return
+  const target = event.target as Node | null
+  if (target && createMenuWrapEl.value?.contains(target)) return
+  createMenuOpen.value = false
+}
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && createMenuOpen.value) createMenuOpen.value = false
+}
 function sanitizeFileSlug(raw: string): string {
   return raw.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
 }
@@ -309,17 +355,26 @@ async function quickCreateFile(kind: 'manuscript' | 'npc' | 'location' | 'encoun
   let path = ''
   let content = ''
   if (kind === 'manuscript') {
-    const existing = Object.keys(project.value.files).filter(p => p.startsWith('manuscript/')).length
-    const prefix = String(existing + 1).padStart(2, '0')
-    path = `manuscript/${prefix}-${slug}.md`
-    content = `# ${title}\n\n## 第一节\n\n### 场景 1\n\n在这里开始写作。\n`
+    let seq = Object.keys(project.value.files).filter(p => p.startsWith('manuscript/')).length + 1
+    path = `manuscript/${String(seq).padStart(2, '0')}-${slug}.md`
+    while (project.value.files[path] !== undefined) {
+      seq += 1
+      path = `manuscript/${String(seq).padStart(2, '0')}-${slug}.md`
+    }
+    content = zh.value
+      ? `# ${title}\n\n## 第一节\n\n### 场景 1\n\n在这里开始写作。\n`
+      : `# ${title}\n\n## Section 1\n\n### Scene 1\n\nStart writing here.\n`
   } else {
     const folder = { npc: 'npcs', location: 'locations', encounter: 'encounters', item: 'items' }[kind]
     path = `content/${folder}/${slug}.json`
+    if (project.value.files[path] !== undefined) {
+      error.value = zh.value ? `目标文件已存在：${path}` : `Target file already exists: ${path}`
+      return
+    }
     content = JSON.stringify({ kind, id: slug, name: title, description: '' }, null, 2) + '\n'
   }
-  await saveFileContent(path, content)
-  selectPath(path)
+  const ok = await saveFileContent(path, content)
+  if (ok) selectPath(path, { force: true })
 }
 
 async function renameFile(oldPath: string) {
@@ -344,7 +399,7 @@ async function renameFile(oldPath: string) {
       manuscriptDiff.value = {}
       void loadCompile()
     }
-    selectPath(nextPath)
+    selectPath(nextPath, { force: true })
     notice.value = zh.value ? `已重命名为 ${nextPath}` : `Renamed to ${nextPath}`
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
@@ -499,7 +554,15 @@ async function load() {
   finally { loading.value = false }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  document.addEventListener('click', onDocumentClick)
+  document.addEventListener('keydown', onDocumentKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick)
+  document.removeEventListener('keydown', onDocumentKeydown)
+})
 watch(projectId, load)
 </script>
 
@@ -563,7 +626,7 @@ watch(projectId, load)
       <aside class="wb-nav" :aria-label="zh ? '目录' : 'Navigation'">
         <div class="wb-nav-head">
           <strong>{{ zh ? '目录' : 'Contents' }}</strong>
-          <div class="wb-nav-create-wrap">
+          <div ref="createMenuWrapEl" class="wb-nav-create-wrap">
             <button type="button" class="wb-nav-add" data-testid="wb-new-manuscript" :title="zh ? '新建手稿' : 'New manuscript'" @click="quickCreateFile('manuscript')">+ {{ zh ? '稿件' : 'Doc' }}</button>
             <button type="button" class="wb-nav-add" data-testid="wb-new-asset-toggle" :title="zh ? '新建资产' : 'New asset'" @click="createMenuOpen = !createMenuOpen">+ {{ zh ? '资产' : 'Asset' }}</button>
             <div v-if="createMenuOpen" class="wb-nav-create-menu" data-testid="wb-new-asset-menu">
@@ -595,14 +658,16 @@ watch(projectId, load)
       <main class="wb-center">
         <ManuscriptWorkspace
           v-if="selection?.view === 'manuscript' && hasManuscript"
+          ref="manuscriptRef"
           :files="project.files" :revision="project.revision" :busy="projectAction === 'save'"
           :diffs="manuscriptDiff" :references="manuscriptReferences" :undo-to="manuscriptUndoTo"
           hide-tree :active-path="selection.path"
           @save="saveFileContent" @delete="deleteFile" @undo="undoManuscriptRun" @dismiss-diff="manuscriptDiff = {}"
-          @update:active-path="selectPath"
+          @update:active-path="selectPath($event, { force: true })"
         />
         <CenterViews
           v-else
+          ref="centerRef"
           :files="project.files" :kind="projectKind" :zh="zh" :view="selection?.view || 'overview'"
           :path="selection?.path" :revision="project.revision" :busy="projectAction === 'save'"
           :structure="adventureStructure"

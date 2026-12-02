@@ -79,6 +79,44 @@ describe('PR-4 Creator manual editor upgrade', () => {
     // Ctrl+S emits save
     await wrapper.get('textarea.cw-codeedit').trigger('keydown', { key: 's', ctrlKey: true })
     expect(wrapper.emitted('save')).toBeTruthy()
+
+    // Shift+Tab unindents leading spaces instead of inserting spaces
+    await wrapper.setProps({ modelValue: '  "a": 1' })
+    const ta = wrapper.get('textarea.cw-codeedit').element as HTMLTextAreaElement
+    ta.selectionStart = 2
+    ta.selectionEnd = 2
+    await wrapper.get('textarea.cw-codeedit').trigger('keydown', { key: 'Tab', shiftKey: true })
+    const unindented = wrapper.emitted('update:modelValue')!
+    expect(unindented[unindented.length - 1][0]).toBe('"a": 1')
+  })
+
+  it('keeps draft in edit mode when save fails and localizes DSL snippets for English', async () => {
+    i18n.global.locale.value = 'en'
+    const wrapper = mount(ManuscriptWorkspace, {
+      props: {
+        files: { 'manuscript/01-start.md': '# Opening\n' },
+        revision: 1,
+        busy: false,
+        hideTree: true,
+        activePath: 'manuscript/01-start.md',
+      },
+      global: { plugins: [i18n] },
+    })
+    const splitBtn = wrapper.findAll('[data-testid="ms-mode-toggle"] button').find(b => b.text() === 'Split')!
+    await splitBtn.trigger('click')
+    await wrapper.get('[data-dsl="chapter"]').trigger('click')
+    const edited = (wrapper.get('textarea.ms-editor').element as HTMLTextAreaElement).value
+    expect(edited).toContain('## New Chapter')
+    expect(edited).not.toContain('新章节')
+
+    // Click Save -> simulate busy true -> false without files updating (save error)
+    const saveBtn = wrapper.findAll('button.ms-action.primary')[0]
+    await saveBtn.trigger('click')
+    await wrapper.setProps({ busy: true })
+    await wrapper.setProps({ busy: false })
+    // Still in edit mode with user's draft intact
+    expect(wrapper.find('textarea.ms-editor').exists()).toBe(true)
+    expect((wrapper.get('textarea.ms-editor').element as HTMLTextAreaElement).value).toBe(edited)
   })
 
   it('supports quick-create manuscript, quick-create asset, and file rename from the directory tree', async () => {
@@ -136,6 +174,14 @@ describe('PR-4 Creator manual editor upgrade', () => {
     await wrapper.get('[data-create="npc"]').trigger('click')
     await flushPromises()
     expect(Object.keys(updateSpy.mock.calls[1][1].files || {})[0]).toBe('content/npcs/blacksmith.json')
+
+    // Duplicate NPC name must not overwrite existing file
+    vi.spyOn(window, 'prompt').mockReturnValueOnce('guide')
+    await wrapper.get('[data-testid="wb-new-asset-toggle"]').trigger('click')
+    await wrapper.get('[data-create="npc"]').trigger('click')
+    await flushPromises()
+    expect(updateSpy).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('.wb-error').text()).toContain('content/npcs/guide.json')
 
     // Rename file via tree row button
     vi.spyOn(window, 'prompt').mockReturnValueOnce('content/npcs/elder.json')

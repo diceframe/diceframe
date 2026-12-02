@@ -38,27 +38,56 @@ const editing = computed({
   set: (val: boolean) => { viewMode.value = val ? 'split' : 'read' },
 })
 const draft = ref('')
+const pendingExitRead = ref(false)
+const pendingSavedContent = ref<string | null>(null)
 const editorEl = ref<HTMLTextAreaElement | null>(null)
 const documentEl = ref<HTMLElement | null>(null)
 
 const selectedText = computed(() => props.files[selectedPath.value] || '')
 const isDirty = computed(() => viewMode.value !== 'read' && Boolean(selectedPath.value) && draft.value !== selectedText.value)
 
+function confirmDiscard(): boolean {
+  if (!isDirty.value) return true
+  return window.confirm(zh.value ? '当前稿件有未保存修改，确定放弃并离开？' : 'Discard unsaved manuscript changes?')
+}
+
 watch(paths, next => {
   if (!next.includes(selectedPath.value)) selectedPath.value = next[0] || ''
 }, { immediate: true })
 
 watch(selectedPath, () => {
+  pendingExitRead.value = false
+  pendingSavedContent.value = null
   viewMode.value = 'read'
   draft.value = selectedText.value
 })
 watch(() => props.activePath, path => {
   if (!path || !paths.value.includes(path) || path === selectedPath.value) return
-  if (isDirty.value && !window.confirm(zh.value ? '当前稿件有未保存修改，确定切换并放弃？' : 'Discard unsaved manuscript changes?')) return
+  if (!confirmDiscard()) {
+    emit('update:activePath', selectedPath.value)
+    return
+  }
   selectedPath.value = path
 })
 watch(selectedText, next => {
+  if (pendingExitRead.value && pendingSavedContent.value !== null && next === pendingSavedContent.value) {
+    pendingExitRead.value = false
+    pendingSavedContent.value = null
+    draft.value = next
+    viewMode.value = 'read'
+    return
+  }
   if (viewMode.value === 'read') draft.value = next
+})
+watch(() => props.busy, (busy, prevBusy) => {
+  if (prevBusy && !busy && pendingExitRead.value) {
+    if (pendingSavedContent.value !== null && selectedText.value === pendingSavedContent.value) {
+      viewMode.value = 'read'
+      draft.value = selectedText.value
+    }
+    pendingExitRead.value = false
+    pendingSavedContent.value = null
+  }
 })
 
 const diffEntries = computed(() => Object.values(props.diffs || {})
@@ -133,8 +162,15 @@ function startEditing() {
 
 function save(keepEditing = false) {
   if (!selectedPath.value || props.busy) return
+  if (!keepEditing && draft.value === selectedText.value) {
+    pendingExitRead.value = false
+    pendingSavedContent.value = null
+    viewMode.value = 'read'
+    return
+  }
+  pendingExitRead.value = !keepEditing
+  pendingSavedContent.value = !keepEditing ? draft.value : null
   emit('save', selectedPath.value, draft.value)
-  if (!keepEditing) viewMode.value = 'read'
 }
 
 function onEditorKeydown(event: KeyboardEvent) {
@@ -145,12 +181,18 @@ function onEditorKeydown(event: KeyboardEvent) {
 }
 
 const dslSnippets = computed(() => [
-  { id: 'chapter', label: zh.value ? '+ 章节' : '+ Chapter', snippet: '\n## 新章节\n\n' },
-  { id: 'scene', label: zh.value ? '+ 场景' : '+ Scene', snippet: '\n### 新场景\n\n' },
-  { id: 'npc', label: '@npc', snippet: '@npc:角色ID' },
-  { id: 'location', label: '@location', snippet: '@location:地点ID' },
-  { id: 'choice', label: zh.value ? '+ 分支' : '+ Choice', snippet: '\n- [选项描述] -> 目标场景\n' },
-  { id: 'check', label: zh.value ? '+ 检定' : '+ Check', snippet: '\n> 检定：感知 DC 12（成功：发现线索；失败：惊动守卫）\n' },
+  { id: 'chapter', label: zh.value ? '+ 章节' : '+ Chapter', snippet: zh.value ? '\n## 新章节\n\n' : '\n## New Chapter\n\n' },
+  { id: 'scene', label: zh.value ? '+ 场景' : '+ Scene', snippet: zh.value ? '\n### 新场景\n\n' : '\n### New Scene\n\n' },
+  { id: 'npc', label: '@npc', snippet: zh.value ? '@npc:角色ID' : '@npc:npc_id' },
+  { id: 'location', label: '@location', snippet: zh.value ? '@location:地点ID' : '@location:location_id' },
+  { id: 'choice', label: zh.value ? '+ 分支' : '+ Choice', snippet: zh.value ? '\n- [选项描述] -> 目标场景\n' : '\n- [Choice text] -> target_scene\n' },
+  {
+    id: 'check',
+    label: zh.value ? '+ 检定' : '+ Check',
+    snippet: zh.value
+      ? '\n> 检定：感知 DC 12（成功：发现线索；失败：惊动守卫）\n'
+      : '\n> Check: Perception DC 12 (Success: find clue; Failure: alert guard)\n',
+  },
 ])
 
 function insertSnippet(snippet: string) {
@@ -188,6 +230,8 @@ function remove(path: string) {
   if (!window.confirm(zh.value ? `确定删除稿件 ${path}？` : `Delete ${path}?`)) return
   emit('delete', path)
 }
+
+defineExpose({ isDirty, confirmDiscard })
 </script>
 
 <template>

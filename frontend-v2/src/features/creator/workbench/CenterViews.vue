@@ -42,6 +42,11 @@ const draft = ref('')
 const sourceDirty = computed(() => advanced.value && Boolean(props.path) && draft.value !== (props.path ? (props.files[props.path] || '') : ''))
 watch(() => props.path, () => { advanced.value = false; draft.value = props.path ? (props.files[props.path] || '') : '' }, { immediate: true })
 function startAdvanced() { draft.value = props.path ? (props.files[props.path] || '') : ''; advanced.value = true }
+function stopAdvanced() {
+  if (sourceDirty.value && !window.confirm(props.zh ? '当前源码有未保存修改，确定放弃并切换为只读？' : 'Discard unsaved source changes?')) return
+  advanced.value = false
+  draft.value = props.path ? (props.files[props.path] || '') : ''
+}
 function saveSource() { if (props.path) emit('save', props.path, draft.value) }
 
 // ── Adventure structure: prefer the compiled graph, fall back to headings ──
@@ -271,12 +276,23 @@ const assetGroups = computed(() => {
 // ── Markdown doc (README / design notes) ────────────────────
 const docEditing = ref(false)
 const docDraft = ref('')
+const docDirty = computed(() => docEditing.value && Boolean(props.path) && docDraft.value !== (props.path ? (props.files[props.path] || '') : ''))
+const hasUnsavedChanges = computed(() => sourceDirty.value || docDirty.value)
+function confirmDiscard(): boolean {
+  if (!hasUnsavedChanges.value) return true
+  return window.confirm(props.zh ? '当前编辑器有未保存修改，确定放弃并离开？' : 'Discard unsaved editor changes?')
+}
 watch([() => props.path, () => props.view], () => {
   if (props.view !== 'doc') return
   docEditing.value = false
   docDraft.value = props.path ? (props.files[props.path] || '') : ''
 }, { immediate: true })
 function startDocEdit() { docDraft.value = props.path ? (props.files[props.path] || '') : ''; docEditing.value = true }
+function stopDocEdit() {
+  if (docDirty.value && !window.confirm(props.zh ? '当前文档有未保存修改，确定放弃并返回预览？' : 'Discard unsaved document changes?')) return
+  docEditing.value = false
+  docDraft.value = props.path ? (props.files[props.path] || '') : ''
+}
 function saveDoc() { if (props.path) emit('save', props.path, docDraft.value) }
 
 // ── Generic JSON form (pack manifest, locales, other adventure JSON) ──
@@ -422,6 +438,8 @@ function runTool() {
 }
 
 function renderMd(text: string): string { return renderSafeMarkdown(text) }
+
+defineExpose({ hasUnsavedChanges, confirmDiscard })
 </script>
 
 <template>
@@ -590,10 +608,12 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
 
   <!-- Markdown doc (README / design notes) -->
   <div v-else-if="view === 'doc'" class="cw-body">
-    <div class="cw-head"><strong>{{ path ? path.split('/').pop() : '—' }}</strong><span class="cw-meta">{{ path }}</span><span class="cw-spacer"></span>
+    <div class="cw-head"><strong>{{ path ? path.split('/').pop() : '—' }}</strong><span class="cw-meta">{{ path }}</span>
+      <span v-if="docDirty" class="cw-dirty" data-testid="doc-dirty-dot">● {{ zh ? '未保存' : 'Unsaved' }}</span>
+      <span class="cw-spacer"></span>
       <button v-if="!docEditing" type="button" class="cw-btn" @click="startDocEdit">{{ zh ? '编辑' : 'Edit' }}</button>
-      <button v-else type="button" class="cw-btn" @click="docEditing = false">{{ zh ? '预览' : 'Preview' }}</button>
-      <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <button v-else type="button" class="cw-btn" @click="stopDocEdit">{{ zh ? '预览' : 'Preview' }}</button>
+      <button v-if="path" type="button" class="cw-btn" @click="confirmDiscard() && emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
       <NButton v-if="docEditing" size="small" type="primary" :loading="busy" @click="saveDoc">{{ zh ? '保存' : 'Save' }}</NButton>
     </div>
     <CodeSourceEditor
@@ -674,8 +694,8 @@ function renderMd(text: string): string { return renderSafeMarkdown(text) }
     <div class="cw-head"><strong>{{ path || '—' }}</strong>
       <span v-if="sourceDirty" class="cw-dirty" data-testid="source-dirty-dot">● {{ zh ? '未保存' : 'Unsaved' }}</span>
       <span class="cw-spacer"></span>
-      <button v-if="hasStructuredForm" type="button" class="cw-btn" @click="emit('form')">{{ zh ? '返回表格' : 'Back to form' }}</button>
-      <button type="button" class="cw-btn" :class="{ primary: advanced }" @click="advanced ? advanced = false : startAdvanced()">{{ advanced ? (zh ? '只读' : 'Read-only') : (zh ? '高级编辑' : 'Advanced') }}</button>
+      <button v-if="hasStructuredForm" type="button" class="cw-btn" @click="confirmDiscard() && emit('form')">{{ zh ? '返回表格' : 'Back to form' }}</button>
+      <button type="button" class="cw-btn" :class="{ primary: advanced }" @click="advanced ? stopAdvanced() : startAdvanced()">{{ advanced ? (zh ? '只读' : 'Read-only') : (zh ? '高级编辑' : 'Advanced') }}</button>
       <NButton v-if="advanced" size="small" type="primary" :loading="busy" @click="saveSource">{{ zh ? '保存' : 'Save' }}</NButton>
       <button v-if="path" type="button" class="cw-link danger" @click="emit('remove', path)">{{ zh ? '删除' : 'Delete' }}</button>
     </div>
