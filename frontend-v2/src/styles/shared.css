@@ -419,7 +419,7 @@ label:has(> input[type=checkbox])>input, label:has(> input[type=radio])>input {
   margin: 8px 0;
 }
 
-.chips span, .panel header span {
+.chips > span, .panel header > span {
   padding: 4px 7px;
   border: 1px solid var(--df-border-soft);
   background: var(--df-surface-3);
@@ -3091,7 +3091,7 @@ body.light .hud-stat {
   background: var(--df-control-bg);
 }
 
-body.light .chips span, body.light .panel header span, body.light .notice, body.light .state-card {
+body.light .chips > span, body.light .panel header > span, body.light .notice, body.light .state-card {
   border-color: var(--df-border-soft);
   color: var(--df-text-secondary);
   background: color-mix(in srgb, var(--df-surface-2) 72%, transparent);
@@ -3298,6 +3298,10 @@ body.light input, body.light textarea, body.light select {
   flex: none;
   width: 34px;
   height: 34px;
+  margin: 0;
+  padding: 0;
+  line-height: 1;
+  font-style: normal;
   border-radius: var(--df-radius-md, 8px);
   border: 1px solid color-mix(in srgb, var(--df-accent) 34%, var(--df-border-soft));
   background: linear-gradient(
@@ -3310,8 +3314,8 @@ body.light input, body.light textarea, body.light select {
 }
 
 .df-glyph-badge.is-sm {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 7px;
 }
 
@@ -3346,39 +3350,7 @@ body.light input, body.light textarea, body.light select {
 }
 
 .df-ornate-card {
-  position: relative;
-}
-
-.df-ornate-card::before,
-.df-ornate-card::after {
-  content: "";
-  position: absolute;
-  width: 9px;
-  height: 9px;
-  pointer-events: none;
-  opacity: .58;
-  transition: opacity .18s ease;
-}
-
-.df-ornate-card::before {
-  top: 6px;
-  left: 6px;
-  border-top: 1.5px solid var(--df-accent);
-  border-left: 1.5px solid var(--df-accent);
-  border-top-left-radius: 3px;
-}
-
-.df-ornate-card::after {
-  right: 6px;
-  bottom: 6px;
-  border-right: 1.5px solid var(--df-accent);
-  border-bottom: 1.5px solid var(--df-accent);
-  border-bottom-right-radius: 3px;
-}
-
-.df-ornate-card:hover::before,
-.df-ornate-card:hover::after {
-  opacity: .92;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--df-accent) 26%, transparent);
 }
 
 .df-empty-state {

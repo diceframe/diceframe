@@ -1057,7 +1057,7 @@ async function onWizardChainCancel() {
 
     <section v-show="activePane === 'current'" id="character-current-panel" class="character-section current-character-section" role="tabpanel" aria-labelledby="character-current-tab">
       <div v-if="!game" data-testid="characters-current-guide" class="character-current-guide df-empty-state">
-        <span class="df-glyph-badge df-empty-state-icon"><GameGlyph name="compass" :size="24" /></span>
+        <i class="df-glyph-badge df-empty-state-icon"><GameGlyph name="compass" :size="24" /></i>
         <h2>{{ journeyCopy.chooseSave }}</h2>
         <p class="muted">{{ journeyCopy.chooseSaveHint }}</p>
         <RouterLink class="content-button" :to="{ name: 'overview' }">{{ journeyCopy.backToSaves }}</RouterLink>
@@ -1219,7 +1219,7 @@ async function onWizardChainCancel() {
       </article>
       <p v-if="libraryLoading" role="status">{{ journeyCopy.loading }}</p>
       <div v-if="!libraryLoading && !libraryError && !filteredCards.length" class="df-empty-state library-empty-state muted">
-        <span class="df-glyph-badge df-empty-state-icon"><GameGlyph name="cards" :size="24" /></span>
+        <i class="df-glyph-badge df-empty-state-icon"><GameGlyph name="cards" :size="24" /></i>
         <p>{{ data?.cards?.length ? t('characterLibraryNoMatches') : t('noSharedCards') }}</p>
       </div>
     </div>

@@ -148,7 +148,7 @@ async function clearPlayerPassport() {
 <template>
   <details class="local-vault-panel df-ornate-card" data-testid="local-vault-panel">
     <summary class="local-vault-summary">
-      <span class="df-glyph-badge is-sm"><GameGlyph name="passport" :size="15" /></span>
+      <i class="df-glyph-badge is-sm"><GameGlyph name="passport" :size="15" /></i>
       <span class="local-vault-title">{{ t('localCardVaultTitle', { count: props.cards.length }) }}</span>
       <span v-if="activePassport" class="local-vault-status-dot">{{ activePassport.scope }}</span>
     </summary>
@@ -181,7 +181,7 @@ async function clearPlayerPassport() {
       <div v-if="props.cards.length" class="current-character-grid">
         <article v-for="vc in props.cards" :key="vc.id" class="char-card local-vault-card">
           <div class="character-name-line">
-            <span class="df-glyph-badge is-sm"><GameGlyph name="cards" :size="14" /></span>
+            <i class="df-glyph-badge is-sm"><GameGlyph name="cards" :size="14" /></i>
             <strong>{{ vc.character_name }}</strong>
             <span class="badge">{{ t('localCardVaultTag') }}</span>
           </div>

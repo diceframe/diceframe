@@ -451,7 +451,7 @@
   gap: 6px;
 }
 
-.game-card-meta span {
+.game-card-meta > span {
   min-width: 0;
   padding: 5px 7px;
   border: 1px solid var(--df-border-soft);
@@ -513,34 +513,34 @@
 .overview-page .overview-featured-copy {
   position: relative;
   z-index: 1;
-  width: min(45%, 620px);
+  width: min(68%, 740px);
   min-height: 235px;
-  margin-left: auto;
+  margin-left: 0;
   display: flex;
   min-width: 0;
   flex-direction: column;
   justify-content: center;
   gap: 10px;
-  padding: 24px clamp(26px, 4vw, 64px) 24px clamp(26px, 3.8vw, 58px);
-  text-align: right;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--df-surface-1) 0%, transparent), color-mix(in srgb, var(--df-surface-1) 82%, transparent) 22%, color-mix(in srgb, var(--df-surface-1) 98%, transparent) 100%);
+  padding: 24px clamp(24px, 3.6vw, 48px);
+  text-align: left;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--df-surface-1) 96%, transparent) 0%, color-mix(in srgb, var(--df-surface-1) 82%, transparent) 64%, color-mix(in srgb, var(--df-surface-1) 0%, transparent) 100%);
 }
 
 .overview-page .overview-featured-copy h2,
 .overview-page .overview-featured-copy p { margin: 0; }
-.overview-page .overview-featured-copy h2 { color: var(--df-accent-strong); font: 800 clamp(24px, 3vw, 34px)/1.1 var(--df-font-title); overflow-wrap: anywhere; }
+.overview-page .overview-featured-copy h2 { color: var(--df-accent-strong); font: 800 clamp(24px, 2.8vw, 32px)/1.18 var(--df-font-title); overflow-wrap: anywhere; }
 .overview-page .overview-featured-details {
   display: flex;
-  width: min(100%, 370px);
+  width: 100%;
   min-width: 0;
   flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
-  align-self: flex-end;
+  align-items: flex-start;
+  gap: 11px;
+  align-self: flex-start;
   padding: 0;
 }
-.overview-page .overview-featured-copy p { color: var(--df-text-secondary); line-height: 1.6; }
-.overview-page .overview-featured-facts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 14px; color: var(--df-text-muted); font-size: 12px; }
+.overview-page .overview-featured-copy p { color: var(--df-text-secondary); line-height: 1.6; max-width: 60ch; }
+.overview-page .overview-featured-facts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px 14px; color: var(--df-text-secondary); font-size: 12px; }
 .overview-page .overview-featured-enter,
 .overview-page .game-card-enter {
   position: relative;
@@ -568,11 +568,15 @@
   transition: transform .14s ease, filter .14s ease, border-color .14s ease, box-shadow .14s ease;
 }
 .overview-page .overview-featured-enter {
-  align-self: stretch;
-  width: 100%;
-  min-width: 0;
-  min-height: 49px;
+  align-self: flex-start;
+  width: auto;
+  min-width: 184px;
+  min-height: 44px;
   margin-top: 4px;
+  border-color: color-mix(in srgb, var(--df-accent-strong) 55%, var(--df-accent));
+  background: linear-gradient(180deg, var(--df-accent-strong), var(--df-accent));
+  color: var(--df-on-accent);
+  font-weight: 700;
 }
 .overview-page .overview-featured-enter .n-icon,
 .overview-page .game-card-enter .n-icon {
@@ -777,7 +781,7 @@
 }
 
 @media (max-width: 1000px) {
-  .overview-page .overview-featured-copy { width: min(64%, 620px); }
+  .overview-page .overview-featured-copy { width: min(78%, 640px); }
   .overview-page .game-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .overview-page .library-heading-actions:not(.is-selection-mode) { flex-wrap: wrap; }
 }
@@ -817,7 +821,7 @@
   .overview-page .overview-featured-copy h2 { font-size: 23px; line-height: 1.35; }
   .overview-page .overview-featured-details { flex: 1; width: 100%; align-self: stretch; }
   .overview-page .overview-featured-facts { justify-content: flex-start; gap: 6px; }
-  .overview-page .overview-featured-facts span { padding: 5px 7px; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-sm); background: color-mix(in srgb, var(--df-control-bg) 72%, transparent); font-size: 11px; }
+  .overview-page .overview-featured-facts > span { padding: 5px 7px; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-sm); background: color-mix(in srgb, var(--df-control-bg) 72%, transparent); font-size: 11px; }
   .overview-page .overview-featured-enter { margin-top: auto; }
 
   .adventure-library {
@@ -957,14 +961,12 @@
 
 @media (min-width: 801px) {
   .overview-page .overview-featured {
-    height: clamp(244px, 18.3vw, 306px);
+    height: auto;
     min-height: clamp(244px, 18.3vw, 306px);
-    grid-template-columns: minmax(0, 1.93fr) minmax(360px, 1fr);
   }
 
   .overview-page .overview-featured-copy {
-    height: 100%;
-    min-height: 0;
+    min-height: clamp(244px, 18.3vw, 306px);
   }
 
   .overview-page .game-card {
@@ -1047,14 +1049,14 @@
 
   .overview-page .overview-featured-enter,
   .overview-page .game-card-enter {
-    min-height: 49px;
-    font-size: 16px;
+    min-height: 46px;
+    font-size: 15px;
   }
 
   .overview-page .overview-featured-enter {
-    align-self: stretch;
-    width: 100%;
-    min-width: 0;
+    align-self: flex-start;
+    width: auto;
+    min-width: 184px;
   }
 
   .overview-page .game-card-body .game-card-meta {
@@ -1120,8 +1122,8 @@
 
   .overview-page .overview-featured-enter,
   .overview-page .game-card-enter {
-    min-height: 49px;
-    font-size: 16px;
+    min-height: 46px;
+    font-size: 15px;
   }
 
   .overview-page .overview-featured-enter {
@@ -1197,21 +1199,38 @@
 }
 
 .overview-party-avatars,
-.game-card-party-strip {
+.game-card-party-inline {
   display: inline-flex;
   align-items: center;
 }
 
 .overview-party-avatars > :not(:first-child),
-.game-card-party-strip > :not(:first-child) {
-  margin-left: -7px;
+.game-card-party-inline > :not(:first-child) {
+  margin-left: -6px;
 }
 
 .overview-party-avatars .portrait-image,
-.game-card-party-strip .portrait-image {
+.game-card-party-inline .portrait-image {
   border-radius: 999px;
   border: 1.5px solid var(--df-surface-1);
   box-shadow: 0 2px 6px rgba(0, 0, 0, .42);
+}
+
+.overview-party-avatars .portrait-image.portrait-empty,
+.game-card-party-inline .portrait-image.portrait-empty {
+  background: var(--df-surface-3);
+  border-color: color-mix(in srgb, var(--df-accent) 44%, var(--df-border-soft));
+  color: var(--df-accent-strong);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.game-card-meta {
+  align-items: center;
+}
+
+.game-card-party-inline {
+  margin-right: 2px;
 }
 
 .overview-party-names {
@@ -1250,12 +1269,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.game-card-party-strip {
-  position: absolute;
-  bottom: 10px;
-  left: 14px;
 }
 
 .game-card-body .scene-line {

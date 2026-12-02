@@ -1049,14 +1049,14 @@ async function create() {
                   <span class="create-field-title">{{ gameDefault('玩法模式', 'Play mode', 'Spielmodus', '遊び方', 'Режим игры') }}</span>
                   <div class="narrative-perspective-cards">
                     <button type="button" class="create-icon-choice" :class="{ active: playMode === 'free' }" :aria-pressed="playMode === 'free'" @click="choosePlayMode('free')">
-                      <span class="df-glyph-badge is-sm"><GameGlyph name="compass" :size="16" /></span>
+                      <i class="df-glyph-badge is-sm"><GameGlyph name="compass" :size="16" /></i>
                       <span class="create-icon-choice-copy">
                         <strong>{{ gameDefault('自由冒险', 'Free adventure', 'Freies Abenteuer', '自由な冒険', 'Свободное приключение') }}</strong>
                         <small>{{ gameDefault('选择世界，由 GM 自由推进故事。', 'Choose a world and let the GM guide the story.', 'Wähle eine Welt; der GM führt die Geschichte.', '世界を選び、GM が物語を進めます。', 'Выберите мир; мастер ведёт историю.') }}</small>
                       </span>
                     </button>
                     <button type="button" class="create-icon-choice" :class="{ active: playMode === 'adventure' }" :aria-pressed="playMode === 'adventure'" @click="choosePlayMode('adventure')">
-                      <span class="df-glyph-badge is-sm tone-interactive"><GameGlyph name="scroll" :size="16" /></span>
+                      <i class="df-glyph-badge is-sm tone-interactive"><GameGlyph name="scroll" :size="16" /></i>
                       <span class="create-icon-choice-copy">
                         <strong>{{ gameDefault('模组冒险', 'Adventure module', 'Abenteuermodul', '冒険モジュール', 'Модуль приключения') }}</strong>
                         <small>{{ gameDefault('选择模组，按预设剧情与场景游玩。', 'Choose a module with prepared scenes and story.', 'Wähle ein Modul mit vorbereiteten Szenen.', 'モジュールの物語と場面に沿って遊びます。', 'Играйте по подготовленным сценам модуля.') }}</small>
@@ -1083,9 +1083,9 @@ async function create() {
             <div v-if="playMode !== 'adventure'" class="create-world-source">
               <span class="create-field-title">{{ gameDefault('世界来源', 'World source', 'Weltquelle', '世界の作成方法', 'Источник мира') }}</span>
               <div class="create-mode-cards create-mode-segmented">
-              <button type="button" :class="{ active: mode === 'template' }" :aria-pressed="mode === 'template'" @click="mode = 'template'"><span class="df-glyph-badge is-sm"><GameGlyph name="compass" :size="16" /></span><strong>{{ t('modeTemplate') }}</strong><small>{{ gameDefault('使用已有世界与规则。', 'Use an existing world and ruleset.', 'Verwende eine vorhandene Welt und Regeln.', '既存の世界とルールを使う。', 'Использовать готовый мир и правила.') }}</small></button>
-              <button type="button" :class="{ active: mode === 'custom' }" :aria-pressed="mode === 'custom'" @click="mode = 'custom'"><span class="df-glyph-badge is-sm tone-interactive"><GameGlyph name="quill" :size="16" /></span><strong>{{ t('modeCustom') }}</strong><small>{{ gameDefault('从自己的世界背景开始。', 'Start from your own world background.', 'Beginne mit deinem eigenen Welthintergrund.', '自分の世界設定から始める。', 'Начать с собственного фона мира.') }}</small></button>
-              <button type="button" :class="{ active: mode === 'ai' }" :aria-pressed="mode === 'ai'" @click="mode = 'ai'"><span class="df-glyph-badge is-sm tone-warning"><GameGlyph name="sparkle" :size="16" /></span><strong>{{ t('modeAi') }}</strong><small>{{ gameDefault('让 AI 生成世界草案。', 'Draft a world with AI.', 'Erstelle einen Weltentwurf mit KI.', 'AI に世界のたたき台を作ってもらう。', 'Создать черновик мира с помощью ИИ.') }}</small></button>
+              <button type="button" :class="{ active: mode === 'template' }" :aria-pressed="mode === 'template'" @click="mode = 'template'"><i class="df-glyph-badge is-sm"><GameGlyph name="compass" :size="16" /></i><strong>{{ t('modeTemplate') }}</strong><small>{{ gameDefault('使用已有世界与规则。', 'Use an existing world and ruleset.', 'Verwende eine vorhandene Welt und Regeln.', '既存の世界とルールを使う。', 'Использовать готовый мир и правила.') }}</small></button>
+              <button type="button" :class="{ active: mode === 'custom' }" :aria-pressed="mode === 'custom'" @click="mode = 'custom'"><i class="df-glyph-badge is-sm tone-interactive"><GameGlyph name="quill" :size="16" /></i><strong>{{ t('modeCustom') }}</strong><small>{{ gameDefault('从自己的世界背景开始。', 'Start from your own world background.', 'Beginne mit deinem eigenen Welthintergrund.', '自分の世界設定から始める。', 'Начать с собственного фона мира.') }}</small></button>
+              <button type="button" :class="{ active: mode === 'ai' }" :aria-pressed="mode === 'ai'" @click="mode = 'ai'"><i class="df-glyph-badge is-sm tone-warning"><GameGlyph name="sparkle" :size="16" /></i><strong>{{ t('modeAi') }}</strong><small>{{ gameDefault('让 AI 生成世界草案。', 'Draft a world with AI.', 'Erstelle einen Weltentwurf mit KI.', 'AI に世界のたたき台を作ってもらう。', 'Создать черновик мира с помощью ИИ.') }}</small></button>
             </div>
             </div>
             <div class="create-config-surface">

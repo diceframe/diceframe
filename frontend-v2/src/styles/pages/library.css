@@ -370,13 +370,17 @@
 
 .content-library .library-creation-tools {
   margin: 0 0 1rem;
-  padding: .65rem .8rem;
+  padding: .65rem .9rem;
+  gap: .55rem 1.15rem;
   border: 1px solid var(--df-border-soft);
   border-radius: 12px;
   align-items: center;
 }
 
 .content-library .library-creation-tools a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--df-text-muted);
   font-size: .88rem;
   text-decoration: none;

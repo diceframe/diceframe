@@ -205,7 +205,7 @@ async function runAction(actionId: string) {
 <template>
   <section v-if="ext" class="gm-group combat-ext combat-console panel">
     <header class="combat-console-head">
-      <h4><span class="df-glyph-badge is-sm tone-danger"><GameGlyph name="sword" :size="14" /></span><span>{{ t('combatExtTitle') }}</span></h4>
+      <h4><i class="df-glyph-badge is-sm tone-danger"><GameGlyph name="sword" :size="14" /></i>{{ t('combatExtTitle') }}</h4>
       <small v-if="!inActionPhase" class="combat-ext-phase-hint">{{ t('combatExtActionPhaseOnly') }}</small>
     </header>
 
@@ -348,13 +348,20 @@ async function runAction(actionId: string) {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--df-border-soft);
 }
 .combat-console-head h4 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
+  padding: 0;
+  border: 0;
   font-family: var(--df-font-title);
+  font-size: 13px;
+  letter-spacing: .03em;
+  text-transform: none;
 }
 .combat-ext-phase-hint {
   color: var(--df-warning, #d39b4d);

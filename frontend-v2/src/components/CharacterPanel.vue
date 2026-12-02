@@ -190,10 +190,11 @@ function skillTitle(s: string | CharacterSkill): string {
 
 const levelUpPoints = computed(() => Number(cs.value.level_up_points || 0))
 const statusLabel = computed(() => {
-  const s = String(cs.value.status || '')
+  const s = String(cs.value.status || '').trim().toLowerCase()
+  if (!s || s === 'active' || s === 'normal' || s === 'alive') return ''
   if (s === 'downed') return t('statusDowned')
   if (s === 'stable') return t('statusStable')
-  return s
+  return String(cs.value.status || '')
 })
 const deathSaves = computed<{ success: number; failure: number } | null>(() => {
   const ds = cs.value.death_saves
@@ -222,8 +223,8 @@ function submitLevelUp(attrs: Record<string, number>) {
 <template>
   <section class="panel character" v-if="player">
     <header class="character-panel-head">
-      <h2 class="character-status-pill"><GameGlyph name="d20" :size="13" /><span>{{ t('characterStatus') }}</span></h2>
-      <span v-if="goldText" class="gold character-gold-pill"><GameGlyph name="coin" :size="13" /><span>{{ goldText }}</span></span>
+      <h2 class="character-status-pill"><GameGlyph name="d20" :size="13" />{{ t('characterStatus') }}</h2>
+      <div v-if="goldText" class="gold character-gold-pill"><GameGlyph name="coin" :size="13" />{{ goldText }}</div>
     </header>
     <div class="character-profile">
       <div class="character-portrait-shell">
@@ -238,19 +239,19 @@ function submitLevelUp(attrs: Record<string, number>) {
       <div class="character-title">
         <h3>{{ player.character_name }}</h3>
         <p v-if="characterSubtitle" class="character-subtitle">{{ characterSubtitle }}</p>
-        <div v-if="cs.deceased || cs.status" class="character-status-tags">
+        <div v-if="cs.deceased || statusLabel" class="character-status-tags">
           <span v-if="cs.deceased" class="tag tag-deceased">{{ t('unavailable') }}</span>
-          <span v-if="cs.status" class="tag tag-warn">{{ statusLabel }}</span>
+          <span v-if="statusLabel" class="tag tag-warn">{{ statusLabel }}</span>
         </div>
       </div>
     </div>
     <div class="character-vitals">
       <div v-if="hasHp" class="stat-row stat-hp-card" :class="hpToneClass">
-        <div class="hp stat-hp">
+        <div class="hp">
           <span class="stat-label"><GameGlyph name="heart" :size="13" /> HP</span>
           <strong>{{ hp.max > 0 ? `${hp.current} / ${hp.max}` : hp.current }}</strong>
         </div>
-        <div v-if="hp.max > 0" class="hpbar stat-hp"><i :style="{ width: hpPct + '%' }" /></div>
+        <div v-if="hp.max > 0" class="hpbar"><i :style="{ width: hpPct + '%' }" /></div>
       </div>
       <div v-if="deathSaves && cs.status === 'downed'" class="stat-row">
         <div class="stat-head"><span class="stat-label"><GameGlyph name="hourglass" :size="13" /> {{ t('deathSaves') }}</span><strong>{{ deathSaves.success }}✓ / {{ deathSaves.failure }}✗</strong></div>
@@ -285,8 +286,8 @@ function submitLevelUp(attrs: Record<string, number>) {
     </div>
     <button v-if="showAdvancedCenter" type="button" class="character-center-trigger" @click="emit('open-character-center')"><GameGlyph name="scroll" :size="15" /><span>{{ t('advancedCharacterCenter') }}</span></button>
     <details class="character-detail-block"><summary><SidebarRowIcon :icon="Zap" /><span>{{ t('skills') }}</span><small v-if="(cs.skills || []).length" class="detail-count-badge">{{ (cs.skills || []).length }}</small></summary>
-      <div class="chips">
-        <span v-for="(s, i) in cs.skills || []" :key="'s' + i" :title="skillTitle(s) || undefined">{{ label(s) }}<template v-if="typeof s === 'object' && s.value !== undefined"> {{ s.value }}</template></span>
+      <div class="chips skill-chips">
+        <span v-for="(s, i) in cs.skills || []" :key="'s' + i" class="skill-chip" :title="skillTitle(s) || undefined">{{ label(s) }}<b v-if="typeof s === 'object' && s.value !== undefined" class="skill-val">{{ s.value }}</b></span>
       </div>
       <button v-if="(cs.skills || []).length" type="button" class="item-view-all" @click="showSkillsModal = true">{{ t('viewAllDetails') }}</button>
     </details>
@@ -383,8 +384,8 @@ function submitLevelUp(attrs: Record<string, number>) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 26px;
+  gap: 6px;
+  min-height: 28px;
 }
 .character-status-pill {
   margin: 0;
@@ -394,13 +395,13 @@ function submitLevelUp(attrs: Record<string, number>) {
   padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--df-accent) 34%, var(--df-border-soft));
-  background: color-mix(in srgb, var(--df-surface-1) 72%, transparent);
+  background: color-mix(in srgb, var(--df-canvas) 54%, transparent);
   backdrop-filter: blur(6px);
   color: var(--df-accent-strong);
   font-size: 0.72rem;
   font-weight: 700;
-  letter-spacing: .06em;
-  text-transform: uppercase;
+  letter-spacing: .04em;
+  white-space: nowrap;
 }
 .character-gold-pill {
   display: inline-flex;
@@ -409,10 +410,10 @@ function submitLevelUp(attrs: Record<string, number>) {
   padding: 3px 9px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--df-warning) 38%, var(--df-border-soft));
-  background: color-mix(in srgb, var(--df-surface-1) 72%, transparent);
+  background: color-mix(in srgb, var(--df-canvas) 54%, transparent);
   backdrop-filter: blur(6px);
   color: var(--df-warning);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -452,10 +453,21 @@ function submitLevelUp(attrs: Record<string, number>) {
   right: -6px;
   bottom: -6px;
   z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
   padding: 2px;
   border-radius: 999px;
   background: var(--df-surface-1, #0c1724);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, var(--df-accent) 45%, transparent);
+}
+.character-honor-pin :deep(.honor-badge-pin) {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
 }
 .portrait-edit-button {
   position: relative;
@@ -534,9 +546,22 @@ function submitLevelUp(attrs: Record<string, number>) {
 .attribute-value, .special-stat-value { display: block; margin-top: 2px; font-size: 1rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .character-detail-block { border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md, 9px); background: color-mix(in srgb, var(--df-surface-2, var(--df-surface-1)) 88%, transparent); }
 .character-detail-block > summary { display: flex; align-items: center; gap: 7px; padding: 8px 10px; color: var(--df-text); cursor: pointer; font-size: .8rem; font-weight: 700; list-style: none; }
+.character-detail-block > summary > span { margin-right: auto; }
 .character-detail-block > summary::-webkit-details-marker { display: none; }
-.detail-count-badge { margin-left: auto; padding: 1px 7px; border-radius: 999px; background: var(--df-surface-3); color: var(--df-text-secondary); font-size: .68rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.character-detail-block > .chips, .character-detail-block > .item-groups { padding: 0 10px 9px; }
+.detail-count-badge { padding: 1px 7px; border-radius: 999px; background: var(--df-surface-3); color: var(--df-text-secondary); font-size: .68rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.character-detail-block > .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0 10px 10px;
+}
+.character-detail-block > .item-groups { padding: 0 10px 10px; }
+.skill-val {
+  color: var(--df-accent-strong);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 .item-groups { display: grid; gap: 8px; }
 .item-group { display: grid; gap: 5px; }
 .item-label { color: var(--df-text-muted); font-size: .69rem; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; }
@@ -560,8 +585,28 @@ function submitLevelUp(attrs: Record<string, number>) {
 }
 .item-more-count { color: var(--df-text-muted); font-size: .72rem; align-self: center; }
 .item-empty { margin: 0; color: var(--df-text-muted); font-size: .78rem; }
-.item-view-all { width: fit-content; padding: 3px 0; border: 0; background: transparent; color: var(--df-accent-strong, var(--df-accent)); font-size: .75rem; cursor: pointer; }
-.item-view-all:hover { text-decoration: underline; }
+.item-view-all {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 0;
+  margin: 0 10px 10px;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--df-accent) 28%, var(--df-border-soft));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--df-accent) 10%, transparent);
+  color: var(--df-accent-strong, var(--df-accent));
+  font-size: .74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.item-view-all:hover {
+  border-color: var(--df-accent);
+  background: color-mix(in srgb, var(--df-accent) 18%, transparent);
+}
+.item-groups .item-view-all {
+  margin: 2px 0 0;
+}
 .level-up-notice{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--df-warning) 50%,var(--df-border-soft));border-radius:var(--df-radius-md);background:color-mix(in srgb,var(--df-warning) 12%,var(--df-surface-2))}
 .level-up-copy{display:inline-flex;align-items:center;gap:6px;color:var(--df-warning);font-size:12px;font-weight:600;line-height:1.3}
 .level-up-notice button{padding:3px 10px;font-size:12px;white-space:nowrap}

@@ -447,7 +447,7 @@ onBeforeUnmount(deactivateOverview)
       @dismiss="dismissGuide"
     />
 
-    <Card v-if="featuredGame" as="section" class="overview-featured df-ornate-card" data-testid="overview-featured">
+    <Card v-if="featuredGame" as="section" class="overview-featured" data-testid="overview-featured">
       <div class="overview-featured-art" :style="gameSceneStyle(featuredGame)" aria-hidden="true">
         <!-- The featured cover is already cached when returning from another
              route; synchronous decode prevents a one-frame blank/old fallback
@@ -492,7 +492,7 @@ onBeforeUnmount(deactivateOverview)
       <summary>{{ t('archiveStats') }}</summary>
     <section class="overview-stats" :aria-label="t('archiveStats')">
       <article v-for="item in statItems" :key="item.key" :class="{ wide: item.wide }">
-        <span class="df-glyph-badge is-sm"><GameGlyph :name="item.glyph" :size="16" /></span>
+        <i class="df-glyph-badge is-sm"><GameGlyph :name="item.glyph" :size="16" /></i>
         <div><strong>{{ item.value }}</strong><span>{{ item.label }}</span></div>
       </article>
     </section>
@@ -559,22 +559,22 @@ onBeforeUnmount(deactivateOverview)
               <small v-if="g.solo_mode" class="badge badge-active">{{ t('solo') }}</small>
               <small v-else class="badge">{{ t('multiplayer') }}</small>
             </div>
-            <div v-if="g.party_preview?.length" class="game-card-party-strip">
-              <PortraitImage
-                v-for="member in g.party_preview.slice(0, 4)"
-                :key="member.user_id"
-                :portrait="member.portrait"
-                :rule-id="String(g.rule_id || '')"
-                :seed="member.user_id"
-                :name="member.character_name"
-                :size="24"
-              />
-            </div>
           </div>
           <div class="game-card-body">
             <h2 :title="g.world_name || g.game_key">{{ g.world_name || g.game_key }}</h2>
             <p class="scene-line"><GameGlyph name="map-pin" :size="13" /><span>{{ g.scene || t('notStarted') }}</span></p>
             <div class="game-card-meta">
+              <div v-if="g.party_preview?.length" class="game-card-party-inline">
+                <PortraitImage
+                  v-for="member in g.party_preview.slice(0, 4)"
+                  :key="member.user_id"
+                  :portrait="member.portrait"
+                  :rule-id="String(g.rule_id || '')"
+                  :seed="member.user_id"
+                  :name="member.character_name"
+                  :size="22"
+                />
+              </div>
               <span><GameGlyph name="d20" :size="12" />{{ t('roundPrefix') }}{{ g.round_number || 0 }}{{ t('roundSuffix') }}</span>
               <span><GameGlyph name="party" :size="12" />{{ t('players') }} {{ g.player_count || 0 }}/{{ g.max_players || 0 }}</span>
             </div>
@@ -599,7 +599,7 @@ onBeforeUnmount(deactivateOverview)
     </section>
 
     <section v-else-if="!loading && !error" class="empty-panel df-empty-state" data-testid="overview-empty">
-      <span class="df-glyph-badge df-empty-state-icon"><GameGlyph name="compass" :size="26" /></span>
+      <i class="df-glyph-badge df-empty-state-icon"><GameGlyph name="compass" :size="26" /></i>
       <h2>{{ t('emptyTitle') }}</h2>
       <p class="muted">{{ t('emptySubtitle') }}</p>
       <button class="primary" @click="play('')">{{ t('createAdventure') }}</button>
