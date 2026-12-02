@@ -6,8 +6,12 @@ APP_NAME = "DiceFrame"
 __version__ = "3.4.0"
 DEFAULT_UPDATE_REPOSITORY = "diceframe/diceframe"
 # 服务器仍能正确服务的最低客户端（移动端 App）版本；出现不兼容契约变更时上调。
-# 经 /api/config 的 min_client_version 下发，客户端据此提示升级 App。
-MIN_CLIENT_VERSION = "0.7.0"
+# 经 /api/config 的 min_client_version 下发。注意它不只是提示：移动端
+# （diceframe-mobile `src/lib/version-compat.ts`）在登录 / 切换服务器 / 分享链接加入
+# 三个连接入口把它当作硬阻断，命中即中止操作。所以上调必须同时满足两个条件：
+# 服务端确实不再兼容旧 App（丢弃或改语义了旧 App 仍要读的字段），且对应 App 正式版
+# 已经发到 Releases（App 内「检查更新」只推正式版，否则用户没有升级路径）。
+MIN_CLIENT_VERSION = "0.6.0"
 
 
 def version_below(minimum: str, current: str) -> bool:
