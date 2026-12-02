@@ -673,27 +673,23 @@ def _project_action_visual_hints(decl: CombatActionDecl) -> tuple[str, str]:
         category = "attack"
     elif "barrier" in effect_kinds:
         category = "shield"
-    elif "resource_change" in effect_kinds:
-        category = "heal"
-    elif "remove_status" in effect_kinds:
-        category = "cleanse"
-    elif "apply_status" in effect_kinds or "modify_stat" in effect_kinds:
-        category = "buff"
     elif "advance_scheduler" in effect_kinds:
         category = "tempo"
+    # resource_change / apply_status / modify_stat / remove_status do NOT imply a
+    # tone by themselves: a resource can be drained, a status can be a debuff and
+    # a status can be removed from an enemy. Without an explicit declarable
+    # signal, stay neutral instead of guessing heal/buff/cleanse.
 
     target_hint = "any"
     if target_policies:
+        # Only a consistent declared policy is a fact; a mixed set stays "any"
+        # rather than letting "some ally" win and mislabel an enemy action.
         if all(policy == "self" for policy in target_policies):
             target_hint = "self"
-        elif any(policy in {"ally", "allies", "friendly"} for policy in target_policies):
+        elif all(policy in {"ally", "allies", "friendly"} for policy in target_policies):
             target_hint = "ally"
-        elif any(policy in {"enemy", "enemies", "hostile", "opponent"} for policy in target_policies):
+        elif all(policy in {"enemy", "enemies", "hostile", "opponent"} for policy in target_policies):
             target_hint = "enemy"
-    elif category == "attack":
-        target_hint = "enemy"
-    elif category in {"shield", "heal", "buff", "cleanse"}:
-        target_hint = "ally"
 
     return category, target_hint
 

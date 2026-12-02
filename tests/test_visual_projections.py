@@ -71,9 +71,38 @@ def test_combat_action_visual_hints_derive_from_canonical_effects() -> None:
         costs=(ResourceCost(resource="mp", amount={"op": "constant", "value": 2}),),
         effects=(EffectSpec(kind="resource_change", resource="hp", amount={"op": "constant", "value": 5}, target_policy="ally"),),
     )
-    assert _project_action_visual_hints(attack_decl) == ("attack", "enemy")
+    assert _project_action_visual_hints(attack_decl) == ("attack", "any")
+    enemy_attack_decl = CombatActionDecl(
+        action_id="hex",
+        kind="attack",
+        name="Hex",
+        costs=(),
+        effects=(EffectSpec(kind="damage", amount={"op": "constant", "value": 4}, target_policy="enemy"),),
+    )
+    assert _project_action_visual_hints(enemy_attack_decl) == ("attack", "enemy")
     assert _project_action_visual_hints(shield_decl) == ("shield", "self")
-    assert _project_action_visual_hints(heal_decl) == ("heal", "ally")
+    # resource_change does not prove "heal"; the declared kind is reported as-is.
+    assert _project_action_visual_hints(heal_decl) == ("consumable", "ally")
+
+    drain_decl = CombatActionDecl(
+        action_id="drain",
+        kind="ability",
+        name="Drain",
+        costs=(),
+        effects=(EffectSpec(kind="resource_change", resource="hp", amount={"op": "constant", "value": -5}),),
+    )
+    mixed_decl = CombatActionDecl(
+        action_id="aura",
+        kind="ability",
+        name="Aura",
+        costs=(),
+        effects=(
+            EffectSpec(kind="resource_change", resource="hp", amount={"op": "constant", "value": 3}, target_policy="ally"),
+            EffectSpec(kind="resource_change", resource="hp", amount={"op": "constant", "value": -3}, target_policy="enemy"),
+        ),
+    )
+    assert _project_action_visual_hints(drain_decl) == ("ability", "any")
+    assert _project_action_visual_hints(mixed_decl) == ("ability", "any")
 
 
 def test_list_games_projects_rule_name_party_preview_and_last_recap() -> None:
