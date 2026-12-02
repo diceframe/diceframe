@@ -1,0 +1,199 @@
+/* Comic Ink — v3 full-stylesheet sample theme.
+   Manga panel look: bold ink outlines, offset shadows, halftone dots, speed lines. */
+
+:root {
+  color-scheme: dark;
+  --ci-ink: var(--df-border);
+}
+
+body {
+  background-image:
+    radial-gradient(circle at 50% -12%, color-mix(in srgb, var(--df-accent) 14%, transparent), transparent 46%),
+    linear-gradient(180deg, var(--df-canvas-glow), var(--df-canvas) 72%),
+    url("./halftone.svg");
+  background-size: auto, auto, 12px 12px;
+}
+
+/* Speed-line sunburst behind the header area. */
+body::before {
+  background-image: repeating-conic-gradient(from 0deg at 50% -20%,
+    color-mix(in srgb, var(--df-interactive) 10%, transparent) 0deg 2deg,
+    transparent 2deg 9deg);
+  opacity: .5;
+}
+
+body.light::before {
+  opacity: .35;
+}
+
+/* ---------- Shell ---------- */
+
+.app-header {
+  border-bottom: 3px solid var(--ci-ink);
+  background: var(--df-surface-1);
+}
+
+.app-header::after {
+  height: 4px;
+  background: repeating-linear-gradient(90deg,
+    var(--df-accent) 0 14px,
+    var(--df-interactive) 14px 28px,
+    var(--df-warning) 28px 42px);
+  opacity: .9;
+}
+
+.game-sidebar,
+.play-control-rail,
+.play-drawer {
+  border-right: 3px solid var(--ci-ink);
+  background: var(--df-surface-1);
+}
+
+/* ---------- Panels & cards ---------- */
+
+.panel,
+.settings-pane,
+.card-choice,
+.background-option-card,
+.overview-stats article,
+.hud-stat {
+  position: relative;
+  border: 3px solid var(--ci-ink) !important;
+  border-radius: 12px !important;
+  background-color: var(--df-surface-1);
+  box-shadow: 5px 5px 0 var(--ci-ink);
+}
+
+.panel,
+.settings-pane,
+.card-choice,
+.background-option-card {
+  background-image: url("./halftone.svg");
+  background-size: 12px 12px;
+}
+
+.panel h2,
+.panel h3,
+.settings-pane h3,
+.settings-pane h4 {
+  font-family: var(--df-font-title);
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+
+.panel h2::before,
+.panel h3::before {
+  content: '';
+  display: inline-block;
+  width: .7rem;
+  height: .7rem;
+  margin-right: .5rem;
+  vertical-align: -.05em;
+  background: var(--df-accent);
+  border: 2px solid var(--ci-ink);
+  border-radius: 50%;
+  box-shadow: 2px 2px 0 var(--ci-ink);
+}
+
+.card-choice:hover,
+.background-option-card:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 6px 6px 0 var(--ci-ink);
+}
+
+.card-choice.active,
+.background-option-card.active {
+  border-color: var(--df-accent) !important;
+  box-shadow: 6px 6px 0 var(--df-accent);
+}
+
+/* ---------- Controls ---------- */
+
+button:not([data-df-ui]) {
+  border: 3px solid var(--ci-ink);
+  border-radius: 999px;
+  font-family: var(--df-font-title);
+  font-weight: 700;
+  box-shadow: 3px 3px 0 var(--ci-ink);
+}
+
+button:not([data-df-ui]):hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--ci-ink);
+}
+
+button:not([data-df-ui]):active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ci-ink);
+}
+
+button.primary {
+  background: var(--df-accent);
+  color: var(--df-on-accent);
+  border-color: var(--ci-ink) !important;
+}
+
+button.primary:hover {
+  background: var(--df-accent-strong);
+}
+
+input:not([data-df-ui]),
+textarea:not([data-df-ui]),
+select:not([data-df-ui]),
+.n-input,
+.n-base-selection {
+  border: 3px solid var(--ci-ink) !important;
+  border-radius: 10px !important;
+  background: var(--df-control-bg);
+}
+
+.tag-badge,
+.badge-active,
+.mode-tabs button,
+.overview-guide-launcher {
+  border: 2px solid var(--ci-ink) !important;
+  border-radius: 999px !important;
+  font-weight: 700;
+}
+
+/* ---------- Telemetry accents ---------- */
+
+.hud-stat strong,
+.character .gold,
+.panel h2,
+.panel h3 {
+  color: var(--df-accent-strong);
+}
+
+.overview-featured {
+  border: 3px solid var(--ci-ink) !important;
+  border-radius: 14px !important;
+  box-shadow: 7px 7px 0 var(--ci-ink);
+}
+
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--df-control-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid var(--df-control-bg);
+  border-radius: 999px;
+  background: var(--df-accent);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--df-accent-strong);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button:not([data-df-ui]),
+  .card-choice,
+  .background-option-card {
+    transition: transform .12s ease, box-shadow .12s ease, background-color .12s ease;
+  }
+}

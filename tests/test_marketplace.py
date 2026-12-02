@@ -132,6 +132,38 @@ async def test_marketplace_listing_status_is_enforced_before_release_resolution(
         ))
 
 
+def test_full_style_theme_uses_notify_update_policy():
+    item = _market_item(
+        update_policy="",
+        manifest={
+            "id": "demo-pack",
+            "name": "Theme",
+            "version": "1.2.0",
+            "plugin_type": "theme",
+            "permissions": ["theme.tokens", "theme.style"],
+        },
+    )
+
+    assert item["update_policy"] == "notify"
+
+
+@pytest.mark.asyncio
+async def test_release_requiring_newer_app_is_rejected():
+    mirrors = FakeMirrors(b"snapshot", manifest={
+        "schema_version": 1,
+        "id": "demo-pack",
+        "name": "Demo",
+        "version": "1.2.0",
+        "plugin_type": "content-pack",
+        "permissions": ["content.read"],
+        "min_app_version": "999.0.0",
+    })
+    marketplace = PluginMarketplace(mirrors)
+
+    with pytest.raises(ValueError, match="DiceFrame"):
+        await marketplace.resolve_release(_market_item())
+
+
 def test_bundled_plugin_is_visible_but_not_installable():
     item = _market_item(distribution="bundled", trust_level="official")
 

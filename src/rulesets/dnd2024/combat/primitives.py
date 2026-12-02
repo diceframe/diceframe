@@ -51,6 +51,27 @@ def size_at_most(size: str, limit: str) -> bool:
     return SIZE_CODES.index(size) <= SIZE_CODES.index(limit)
 
 
+def save_action_target_size_error(
+    action: Mapping[str, Any], target: Mapping[str, Any], target_id: str,
+) -> str:
+    """Return why ``target`` violates the action's ``max_target_size``.
+
+    Empty string means the target is allowed.  Unknown sizes fail closed, but
+    report themselves separately from "too large" so the log names the real
+    cause.  Both the standalone save-action entry and the Multiattack entry use
+    this, so the two never drift apart.
+    """
+    declared = action.get("max_target_size")
+    if declared is None:
+        return ""
+    size = str(target.get("size") or "")
+    if size_at_most(size, str(declared)):
+        return ""
+    if size not in SIZE_CODES:
+        return f"save action target {target_id} has no known size"
+    return f"save action target {target_id} is too large for this action"
+
+
 def slot_available(economy: Mapping[str, Any] | None, slot: str) -> bool:
     """Whether the actor still holds the named action-economy slot.
 

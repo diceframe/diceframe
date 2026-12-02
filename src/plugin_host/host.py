@@ -52,7 +52,7 @@ from .marketplace import PluginMarketplace
 from .mirrors import MirrorManager
 from .models import PluginRuntime
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
-from .policy import PERMISSION_DETAILS, effective_plugin_permissions
+from .policy import PERMISSION_DETAILS, PERMISSION_MESSAGE_KEYS, effective_plugin_permissions
 from .registry import ContributionRegistry
 from .requirements import (
     build_dependency_plan,
@@ -790,10 +790,12 @@ class PluginHost(
         return effective_plugin_permissions(runtime.manifest, runtime.schema)
 
     def _plugin_permission_details(self, runtime: PluginRuntime) -> list[dict[str, str]]:
-        return [
-            {"id": permission, "description": PERMISSION_DETAILS.get(permission, permission)}
-            for permission in self._plugin_permissions(runtime)
-        ]
+        details = []
+        for permission in self._plugin_permissions(runtime):
+            message_key = PERMISSION_MESSAGE_KEYS.get(permission)
+            description = t(message_key) if message_key else PERMISSION_DETAILS.get(permission, permission)
+            details.append({"id": permission, "description": description})
+        return details
 
     def _require(self, plugin_id: str) -> PluginRuntime:
         if plugin_id not in self.plugins:

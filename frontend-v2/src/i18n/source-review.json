@@ -2935,7 +2935,9 @@
       "advancedCharacterCenter": "303ea390958f84b0",
       "sheetProposalFullDiff": "ad8d17999b21351f",
       "sheetProposalBefore": "1788737137ec6d9e",
-      "sheetProposalAfter": "d7b3e01ac0e72549"
+      "sheetProposalAfter": "d7b3e01ac0e72549",
+      "pluginThemeLoadFailed": "0d86b650b87bc3ef",
+      "pluginRiskFullTheme": "2e47f02be7f4671e"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3133,7 +3135,9 @@
       "advancedCharacterCenter": "303ea390958f84b0",
       "sheetProposalFullDiff": "ad8d17999b21351f",
       "sheetProposalBefore": "1788737137ec6d9e",
-      "sheetProposalAfter": "d7b3e01ac0e72549"
+      "sheetProposalAfter": "d7b3e01ac0e72549",
+      "pluginThemeLoadFailed": "0d86b650b87bc3ef",
+      "pluginRiskFullTheme": "2e47f02be7f4671e"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3331,7 +3335,9 @@
       "advancedCharacterCenter": "303ea390958f84b0",
       "sheetProposalFullDiff": "ad8d17999b21351f",
       "sheetProposalBefore": "1788737137ec6d9e",
-      "sheetProposalAfter": "d7b3e01ac0e72549"
+      "sheetProposalAfter": "d7b3e01ac0e72549",
+      "pluginThemeLoadFailed": "0d86b650b87bc3ef",
+      "pluginRiskFullTheme": "2e47f02be7f4671e"
     }
   }
 }

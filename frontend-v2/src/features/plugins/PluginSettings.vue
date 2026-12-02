@@ -34,7 +34,7 @@ const { t } = useLocale()
 const settingsStore = useSettingsStore()
 const {
   skin, builtinSkins, applySkin,
-  pluginThemes, pluginThemeId, loadPluginThemes, applyPluginTheme, clearPluginTheme,
+  pluginThemes, pluginThemeId, pluginThemeError, loadPluginThemes, applyPluginTheme, clearPluginTheme,
 } = useTheme()
 const busy = ref('')
 const surfaceError = ref('')
@@ -296,6 +296,7 @@ onMounted(async () => {
         :builtin-skins="builtinSkins"
         :skin="skin"
         :plugin-theme-id="pluginThemeId"
+        :plugin-theme-error="pluginThemeError"
         :plugin-themes="pluginThemes"
         :theme-options="themeOptions"
         :skin-name-keys="skinNameKeys"

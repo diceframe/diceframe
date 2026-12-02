@@ -56,10 +56,10 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     """CR 0–1 across all types, then CR 2+ without a single gap."""
 
     entries = list(catalog.all())
-    # 135 只 CR 0–1（S0-MM2 的全部）+ 35 只 CR 2–4
-    # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10C）+ 5 只 CR 5（S0-MM7/MM8a/MM8f）。
+    # 135 只 CR 0–1（S0-MM2 的全部）+ 36 只 CR 2–4
+    # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10B/MM10C）+ 5 只 CR 5（S0-MM7/MM8a/MM8f）。
     # 只收零缺口的条目。
-    assert len(entries) == 175
+    assert len(entries) == 176
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
@@ -147,8 +147,8 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
     """
 
-    assert len(catalog.find(cr_max="5")) == 175
-    assert len(catalog.find(cr_max="4")) == 170
+    assert len(catalog.find(cr_max="5")) == 176
+    assert len(catalog.find(cr_max="4")) == 171
     by_id = {entry["id"]: entry for entry in catalog.all()}
     for monster_id in ("giant-shark", "hill-giant", "triceratops"):
         entry = by_id[monster_id]
@@ -511,3 +511,17 @@ def test_a_malformed_ranged_form_is_refused() -> None:
     validate_enemy_profiles([
         {**base, "attacks": [{**attack, "ranged": {"range": 20, "long_range": 60}}]},
     ])
+
+
+def test_constrictors_declare_printed_range_and_sight(payload: dict) -> None:
+    """S0-MM10B：目标句里的 "can see within N feet" 是选谁的前提，不是推测。"""
+
+    rows = {
+        entry["name"]: entry for entry in payload["entries"]
+        if entry["name"] in {"Constrictor Snake", "Giant Constrictor Snake"}
+    }
+    expected = {"Constrictor Snake": 5, "Giant Constrictor Snake": 10}
+    for name, range_ft in expected.items():
+        constrict = next(action for action in rows[name]["actions"] if action["name"] == "Constrict")
+        assert constrict["range_ft"] == range_ft
+        assert constrict["requires_sight"] is True

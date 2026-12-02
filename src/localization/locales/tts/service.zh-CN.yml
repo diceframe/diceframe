@@ -17,6 +17,7 @@ zh-CN:
   local_runtime_missing: "未安装可选离线语音运行时 sherpa-onnx（为控制安装包体积，默认不内置）"
   local_runtime_install_advice: "%{detail}。请运行 `%{hint}` 安装后重试，或改用免费的 Edge 在线语音 / 云端语音。"
   local_model_not_downloaded: "离线 Kokoro 语音模型尚未下载，请先在设置页点击「下载离线语音模型」"
+  local_model_integrity_failed: "离线 Kokoro 语音模型文件未通过完整性校验（%{files}），请在设置页重新下载模型"
   local_worker_failed: "离线语音引擎启动失败：%{detail}"
   local_worker_exited: "子进程异常退出"
   local_worker_timeout: "离线语音引擎启动超时，请检查 CPU 占用或重试"
