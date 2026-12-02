@@ -149,6 +149,7 @@ def _advance(engine, instance, rolls=()) -> dict:
 def _cast(
     engine, instance, *, rolls: list[int], spell_ref: str = FOCUS,
     slot_level: int = 3, targets: list[str] | None = None,
+    **extra: object,
 ) -> list[dict]:
     intent = {
         "intent_id": f"cast:{ruleset_runtime.state(instance)['version']}",
@@ -158,6 +159,7 @@ def _cast(
         "spell_ref": spell_ref, "slot_level": slot_level,
         "target_ids": list(targets) if targets is not None else [ENEMY],
         "expected_version": ruleset_runtime.state(instance)["version"],
+        **extra,
     }
     result = engine.resolve_intent(instance, intent, SequenceRng(list(rolls)))
     assert result["ok"], result
@@ -332,19 +334,35 @@ def test_a_settlement_pushes_through_the_shared_renderer() -> None:
     assert moved[0]["source_rider"] == "push"
 
 
-def test_a_settlement_on_a_board_refuses_to_push() -> None:
-    """棋盘上的推挤需要目的格，还没有；拒绝比沿一条棋盘从未用过的坐标推好。"""
+def test_a_settlement_push_lands_on_a_computed_cell() -> None:
+    """棋盘上的推挤不需要施放时先算格：`forced_target_cell` 按"离源 N 尺"推。
+
+    早先这里拒绝过（"push on a grid needs a target cell"），但目的格早就有：
+    逐格前进、遇墙或占位即停。区域推挤沿用的就是普通推挤的这条路径。
+    """
 
     engine, instance = _combat(grid=True)
+    combat = ruleset_runtime.state(instance)["combat"]
+    # 敌人挪到施法者东侧一格（(1,1) → (2,1)），区域也就锚在这里；推 10 尺＝两格。
+    combat["spatial_position"][ENEMY] = {
+        "x": 2, "y": 1, "footprint": {"w": 1, "h": 1},
+    }
     _cast(engine, instance, rolls=[])
     zone = _zone(instance)
     zone["settlements"] = [{
-        "at": "holder_turn_start", "subject": "all", "save": "con",
+        # "others"：施法者不推自己。用 "all" 会让玩家也被推，而"离自己多远"
+        # 没有方向，正好撞上 `GRID_FORCED_NO_DIRECTION`。
+        "at": "holder_turn_start", "subject": "others", "save": "con",
         "effect_items": [{"push": {"feet": 10}}],
     }]
 
-    with pytest.raises(ValueError, match="target cell"):
-        _advance(engine, instance)
+    events = _advance(engine, instance)
+
+    moved = _of(events, "dnd2024.position.changed")
+    assert len(moved) == 1, events
+    assert moved[0]["feet"] == 10 and moved[0]["away_from"] == PLAYER
+    after = ruleset_runtime.state(instance)["combat"]["spatial_position"][ENEMY]
+    assert (after["x"], after["y"]) == (4, 1), "10 尺＝两格，朝远离施法者的一侧"
 
 
 def test_a_settlement_refuses_ends_on() -> None:
@@ -717,3 +735,143 @@ def test_absent_shared_roll_each_creature_rolls_its_own() -> None:
     assert [event["rolls"] for event in damage] == [[2, 3], [5, 5]], \
         "缺省各掷：两个人各读自己那一组"
     assert [event["amount"] for event in damage] == [5, 10]
+
+
+# --- a cube that originates from you (thunderwave) -------------------------
+
+THUNDERWAVE = "spell:thunderwave"
+
+
+def _thunderwave(*, save_roll: int, d8: int = 6, slot_level: int = 1,
+                 distance: int = 10, extra: dict | None = None):
+    """Cast thunderwave and hand back (events, instance).
+
+    Its cube starts on the caster's own face and reaches 15 ft away, so the
+    settlement is anchored on the caster -- the intent names no target at all
+    (validation refuses targets: they would move the cube onto someone else).
+    The dice order is the settlement's: one shared 2d8 roll, then each save.
+    """
+
+    engine, instance = _combat(focus=THUNDERWAVE)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {
+        PLAYER: 0, ENEMY: distance,
+    }
+    events = _cast(
+        engine, instance,
+        rolls=[d8] * (2 + (slot_level - 1)) + [save_roll],
+        spell_ref=THUNDERWAVE, slot_level=slot_level, targets=[],
+        **(extra or {}),
+    )
+    return events, instance
+
+
+def test_thunderwave_damages_and_pushes_away_from_the_caster() -> None:
+    """一次 CON 豁免决定两件事：2d8 雷电，以及被推离施法者 10 尺。
+
+    这条是"一豁免两效果"的端到端：伤害与推动写在同一份结算里，共用同一次
+    豁免结果。成功豁免只半伤、不推动——推动挂在失败分支上。
+    """
+
+    events, instance = _thunderwave(save_roll=1)
+
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [ENEMY]
+    assert checks[0]["success"] is False
+    damage = _of(events, "resource.changed", resource="hp")
+    assert [(event["target_id"], event["amount"]) for event in damage] == [(ENEMY, 12)]
+    assert damage[0]["damage_type"] == "thunder"
+    moved = _of(events, "dnd2024.position.changed")
+    assert [(event["actor_id"], event["distance"]) for event in moved] == [(ENEMY, 10)], \
+        "一维上远离施法者是 +10，并且有 source_rider"
+    assert moved[0]["source_rider"] == "push"
+    # 施法者在自己的立方里，但不该挨自己的法术。
+    assert PLAYER not in [event["target_id"] for event in damage]
+
+
+def test_thunderwave_half_damage_on_a_success_and_no_push() -> None:
+    """成功豁免：半伤，且**不被推动**（原文的推动只在失败分支）。"""
+
+    events, _ = _thunderwave(save_roll=20)
+
+    damage = _of(events, "resource.changed", resource="hp")
+    assert [(event["target_id"], event["amount"]) for event in damage] == [(ENEMY, 6)]
+    assert not _of(events, "dnd2024.position.changed")
+
+
+def test_an_upcast_thunderwave_adds_a_d8() -> None:
+    """2 环雷鸣波是 3d8：升环骰来自施法路径那棵树，不是结算自己数出来的。"""
+
+    events, _ = _thunderwave(save_roll=1, d8=6, slot_level=2)
+
+    damage = _of(events, "resource.changed", resource="hp")
+    assert damage[0]["rolls"] == [6, 6, 6]
+    assert damage[0]["amount"] == 18
+
+
+def test_a_self_originated_cube_takes_no_targets() -> None:
+    """报目标进来会把立方挪到别人脚下，所以在意图层拒绝。"""
+
+    engine, instance = _combat(focus=THUNDERWAVE)
+    result = engine.resolve_intent(instance, {
+        "intent_id": "tw-targeted", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": PLAYER, "spell_ref": THUNDERWAVE, "slot_level": 1,
+        "target_ids": [ENEMY],
+        "expected_version": ruleset_runtime.state(instance)["version"],
+    }, SequenceRng([6, 6, 1]))
+
+    assert result["ok"] is False, result
+    assert "takes no targets" in result["error"], result["error"]
+
+
+# --- the same cube on a board ----------------------------------------------
+
+def _thunderwave_on_board(*, enemy_cell: dict[str, int], direction: int | None = 0):
+    engine, instance = _combat(grid=True, focus=THUNDERWAVE)
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["spatial_position"][ENEMY] = {
+        "x": enemy_cell["x"], "y": enemy_cell["y"],
+        "footprint": {"w": 1, "h": 1},
+    }
+    intent = {
+        "intent_id": "tw-grid", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": PLAYER, "spell_ref": THUNDERWAVE, "slot_level": 1,
+        "target_ids": [], **({"direction_deg": direction} if direction is not None else {}),
+        "expected_version": ruleset_runtime.state(instance)["version"],
+    }
+    return engine, instance, intent
+
+
+def test_a_face_cube_covers_only_the_side_it_points_at() -> None:
+    """施法者在 (1,1)，立方朝东（0°）：东边的敌人挨打，西边的不挨。"""
+
+    engine, instance, intent = _thunderwave_on_board(
+        enemy_cell={"x": 2, "y": 1}, direction=0,
+    )
+    result = engine.resolve_intent(instance, intent, SequenceRng([6, 6, 1]))
+    assert result["ok"], result
+    assert engine.apply_batch(instance, result["event_batch"])["applied"]
+    damage = _of(result["event_batch"]["events"], "resource.changed", resource="hp")
+    assert [event["target_id"] for event in damage] == [ENEMY]
+    moved = ruleset_runtime.state(instance)["combat"]["spatial_position"][ENEMY]
+    assert (moved["x"], moved["y"]) == (4, 1), "推 10 尺＝两格，朝东"
+
+    engine, instance, intent = _thunderwave_on_board(
+        enemy_cell={"x": 0, "y": 1}, direction=0,
+    )
+    result = engine.resolve_intent(instance, intent, SequenceRng([6, 6, 1]))
+    assert result["ok"], result
+    events = result["event_batch"]["events"]
+    assert not _of(events, "resource.changed", resource="hp"), \
+        "施法者身后不在贴面立方里"
+
+
+def test_a_face_cube_needs_a_direction_on_a_board() -> None:
+    """棋盘上不知道朝哪边，立方覆盖不了任何一格——在扣槽之前就说清。"""
+
+    engine, instance, intent = _thunderwave_on_board(
+        enemy_cell={"x": 2, "y": 1}, direction=None,
+    )
+    result = engine.resolve_intent(instance, intent, SequenceRng([6, 6, 1]))
+
+    assert result["ok"] is False, result
+    assert "direction_deg" in result["error"], result["error"]

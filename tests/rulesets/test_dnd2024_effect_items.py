@@ -18,6 +18,7 @@ import pytest
 from src.rulesets.dnd2024.combat.effect_items import (
     DAMAGE_FIELDS,
     EFFECT_FIELDS_V2,
+    EFFECT_PAYLOADS,
     LIFETIME_EXPIRING,
     LIFETIME_INSTANT,
     LIFETIME_MAINTAINED,
@@ -340,11 +341,22 @@ def test_mastery_kinds_that_change_settlement_are_not_payloads() -> None:
 
 
 def test_the_shipped_spell_effects_only_use_declared_keys() -> None:
-    """新增一个没登记的键 = fail closed，而不是悄悄丢掉。"""
+    """新增一个没登记的键 = fail closed，而不是悄悄丢掉。
+
+    "用到了"要算上**结算里的效果项**：`settlements[].effect_items[]` 是同一套
+    v2 item，`thunderwave` 的 10 尺推动就写在那里。只数顶层键会让 `push` 变成
+    "声明了没人用"，而它其实有人读——把守卫读窄不等于守卫更严。
+    """
 
     used: set[str] = set()
     for effect in EFFECTS.values():
         used |= set(effect)
+        for rule in effect.get("settlements") or ():
+            if not isinstance(rule, dict):
+                continue
+            for item in rule.get("effect_items") or ():
+                if isinstance(item, dict):
+                    used |= set(item) & EFFECT_PAYLOADS
     assert used == set(SPELL_EFFECT_KEYS), (
         f"unplaced: {sorted(used - SPELL_EFFECT_KEYS)}, "
         f"declared-but-unused: {sorted(SPELL_EFFECT_KEYS - used)}"
@@ -400,6 +412,7 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "target_scope": "scope",
         "level": "zone", "radius_ft": "zone", "magical": "zone",
         "shape": "area", "size_ft": "area", "settlements": "area",
+        "origin_mode": "area",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
         "duration_rounds": "lifetime",
@@ -478,10 +491,17 @@ def test_an_area_item_rejects_geometry_it_does_not_know() -> None:
 
 
 def test_a_demanding_spell_keeps_its_meaning() -> None:
-    """挑几条最难的：推挤、条件移除、7 键标记、遮蔽等级。"""
+    """挑几条最难的：结算里的推挤、条件移除、7 键标记、遮蔽等级。"""
 
+    # 推挤写在结算的效果项里（区域一次豁免、两件事），所以看的是 area 载荷
+    # 里的 `settlements`，而不是顶层 item——顶层 push 的拼法已经不再有数据用。
     _, items = normalize_spell_effect(EFFECTS["thunderwave"])
-    assert any(item.get("push") == {"feet": 10} for item in items)
+    area = next(item["area"] for item in items if "area" in item)
+    assert area["settlements"][0]["effect_items"] == [
+        {"damage": {"dice": "2d8", "type": "thunder",
+                    "half_on_success": True, "shared_roll": True}},
+        {"push": {"feet": 10}},
+    ]
 
     _, items = normalize_spell_effect(EFFECTS["protection_from_poison"])
     assert any(item.get("remove_condition") == ["poisoned"] for item in items)

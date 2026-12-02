@@ -48,6 +48,7 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 )
 from . import invocation_effects
 from . import spatial
+from . import spell_overchannel
 from .area_settlement import apply_area_fields, cast_area_events
 from ..spells.casting import free_cast_resource
 from .cover import cover_axis
@@ -822,11 +823,19 @@ class CombatSpellResolutionMixin:
             cast_event["overchannel"] = True
         events.append(cast_event)
         if str(effect["mode"]) == "area":
-            return cast_area_events(
+            events.extend(cast_area_events(
                 self, instance, combat, intent, effect, actor_id, spell, rng,
                 target_ids=target_ids, spell_ref=spell_ref, slot_level=slot_level,
                 plan=metamagic_plan,
-            )
+            ))
+            # 区域分支在这里就 return，走不到下面那段收尾：Overchannel 的记账
+            # 必须自己带上，否则"取满生效、使用次数没涨、自伤没掷"。
+            if overchannel:
+                events.extend(spell_overchannel.cost_events(
+                    self, instance, combat, actor, actor_id, spell_ref,
+                    slot_level, rng,
+                ))
+            return events
         if str(effect["mode"]) == "obscuring_zone":
             # 区域法术没有目标结算：落一个区域事实就结束。区域从"目标所在的
             # 那一点"展开并在施放瞬间定死，之后不随生物移动。
@@ -1498,49 +1507,10 @@ class CombatSpellResolutionMixin:
         # 使用计数与自伤都落在法术效果之后、胜利判定之前：计数是这次施法的
         # 一部分，自伤是"施法后立即"的代价，二者都不该被战斗结束顺序吞掉。
         if overchannel:
-            character = self._feature_character(actor)
-            before = feature_usage_count(
-                character, OVERCHANNEL_OWNER, OVERCHANNEL_FEATURE_ID,
-                USAGE_SCOPE_LONG_REST,
-            )
-            use_index = before + 1
-            events.append({
-                "type": "dnd2024.feature_usage.changed",
-                "actor_id": actor_id,
-                "owner": OVERCHANNEL_OWNER,
-                "feature_id": OVERCHANNEL_FEATURE_ID,
-                "scope": USAGE_SCOPE_LONG_REST,
-                "spell_ref": spell_ref,
-                "slot_level": slot_level,
-                "before_count": before,
-                "after_count": use_index,
-                "use_index": use_index,
-            })
-            if use_index >= 2:
-                # 第 N 次（N ≥ 2）：每环阶掷 N 个 d12 黯蚀。声明式基数 2 加上
-                # "每再用一次 +1d12"，与 SRD 原文的递增表述一一对应。
-                base = int(self.features.feature_value(
-                    character, OVERCHANNEL_FEATURE_ID, "initial_self_damage_dice", 2,
-                    owner=OVERCHANNEL_OWNER,
-                ) or 0)
-                sides = int(self.features.feature_value(
-                    character, OVERCHANNEL_FEATURE_ID, "self_damage_die", 12,
-                    owner=OVERCHANNEL_OWNER,
-                ) or 0)
-                per_level = base + (use_index - 2)
-                cost_node = formula_node_from_dice_formula(
-                    f"{per_level * slot_level}d{sides}"
-                )
-                cost, cost_rolls = roll_damage_node(cost_node, rng)
-                # 无视抗性与免疫：不走 _resist_damage；临时 HP 仍由 reducer 先吸收。
-                events.append({
-                    "type": "resource.changed", "resource": "hp", "target_id": actor_id,
-                    "delta": -cost, "amount": cost, "damage_type": "necrotic",
-                    "overchannel": True, "overchannel_cost": True,
-                    "ignore_resistance": True, "ignore_immunity": True,
-                    "rolls": cost_rolls,
-                })
-                events.extend(self._concentration_events(instance, combat, actor, cost, rng))
+            events.extend(spell_overchannel.cost_events(
+                self, instance, combat, actor, actor_id, spell_ref,
+                slot_level, rng,
+            ))
         # 提升的祝福打击落在本次施法末：临时 HP 不是"命中后的效果"，它与
         # 目标是否真的掉血无关，所以不挂在任何单个目标的结算链上。
         events.extend(self._cantrip_temp_hp_events(actor, actor_id, spell, effect, intent))

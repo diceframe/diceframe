@@ -78,7 +78,7 @@
     "dispel_magic": {"mode": "dispel", "range": 120, "target_count": 1},
     "revivify": {"mode": "revive", "range": 5},
     "magic_missile": {"mode": "automatic_damage", "damage": "3d4+3", "upcast_damage": "1d4+1", "damage_type": "force", "range": 120},
-    "thunderwave": {"mode": "saving_throw", "save": "con", "damage": "2d8", "damage_type": "thunder", "range": 15, "half_on_success": true, "push": 10},
+    "thunderwave": {"mode": "area", "shape": "cube", "size_ft": 15, "origin_mode": "face", "range": 15, "upcast_damage": "1d8", "settlements": [{"at": "on_create", "subject": "others", "save": "con", "effect_items": [{"damage": {"dice": "2d8", "type": "thunder", "half_on_success": true, "shared_roll": true}}, {"push": {"feet": 10}}]}]},
     "burning_hands": {"mode": "saving_throw", "save": "dex", "damage": "3d6", "upcast_damage": "1d6", "damage_type": "fire", "range": 15, "half_on_success": true},
     "guiding_bolt": {"mode": "spell_attack", "damage": "4d6", "upcast_damage": "1d6", "damage_type": "radiant", "range": 120, "condition": "next_attack_advantage", "condition_duration": "after_next_attack"},
     "chromatic_orb": {"mode": "spell_attack", "damage": "3d8", "upcast_damage": "1d8", "damage_type_choice": ["acid", "cold", "fire", "lightning", "poison", "thunder"], "range": 90},

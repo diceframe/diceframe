@@ -823,3 +823,50 @@ C2 的初版把结算写成"一个结算声明掷一次"并把它当成区域的
 **仍未接的一处**：施法路径的 `saving_throw` 分支仍在逐目标循环里掷骰，即只实现缺省那一支，
 且不读 `shared_roll`。装运数据里没有"非区域、多目标、共享伤害"的法术，所以现在读不到；
 真要写，得先把那次掷骰提到循环外——那是下一次改动，不是这次的静默假设。
+
+### 8.20 rebase 到 #1003，以及雷鸣波转成区域（2026-12-02）
+
+**rebase**：28 个提交重放到 `0006ab80`（#1003），落后 0。只有一处冲突——
+`resolution.py` 的移动事件收尾：main 侧给事件加了 `move_allowance`，本分支在同一个
+`append` 之后接 `entered_zone_events`。取 main 的字典内容 + 保留本分支的后续调用。
+rebase 后 `ruff` / `mypy`（155 文件，main 新增 2 个）干净，受影响切片 191 passed。
+
+**雷鸣波**：当初回退的两个理由之一（"伤害进结算就绕过 Overchannel/超魔链"）已被 C2 消掉，
+所以重做，这次是区域：
+
+```json
+"thunderwave": {"mode": "area", "shape": "cube", "size_ft": 15,
+  "origin_mode": "face", "range": 15, "upcast_damage": "1d8",
+  "settlements": [{"at": "on_create", "subject": "others", "save": "con",
+    "effect_items": [
+      {"damage": {"dice": "2d8", "type": "thunder",
+                  "half_on_success": true, "shared_roll": true}},
+      {"push": {"feet": 10}}]}]}
+```
+
+`upcast_damage` 是补的：2024 原文每高 1 环 +1d8，之前的数据里没有，等于"升环骰接通"
+这条无数据可证。
+
+**途中修掉的四个真问题**（都不在原计划里）：
+
+1. **Overchannel 在区域上不记账**。区域分支在 `_spell_events` 的收尾之前 `return`，
+   于是"使用次数没涨、自伤没掷、专注检定没发"，而取满照旧生效——正是"接受但不记账"。
+   把那段收尾抽成 `_overchannel_cost_events`，两个调用点都用它。
+2. **`_push_direction` 在棋盘上拒绝**，说"需要目的格"。目的格早就有
+   （`spatial.forced_target_cell`：离源 N 尺、逐步前进、遇墙或占位即停）。那条拒绝挡的是
+   一个不存在的问题，删掉；一维才需要方向，棋盘读 `feet` + `away_from`。
+3. **贴面立方的锚点跟着 `target_ids[0]` 走**，多传一个目标就把波浪挪到别人脚下。
+   现在 `origin_mode: face` 一律以施法者为源（`_anchor_actor`），意图层另外拒绝
+   "带目标的贴面立方"；棋盘上缺 `direction_deg` 在扣槽前就报。
+4. **一维立方一律按 `size // 2` 取到达距离**，贴面立方因此只够 7 尺。贴面立方的源在面上，
+   应取整条边（`origin_mode: face` → `size`）。居中立方（`grease`）不变。
+
+**词汇**：`SPELL_PAYLOAD_FIELDS` 增加 `origin_mode`（`direction_deg` / `length_ft` /
+`width_ft` 暂不加——装运数据里还没有锥/线，登记了就是"声明了没人用"，全集守卫会报）。
+「每种键都要有归宿」那条守卫改为也统计 `settlements[].effect_items[]`：那里的 `push`
+是真正的读者，只数顶层会让它变成"声明了没人用"。
+
+**用例**：新增 8 条（`test_dnd2024_geo_settlement.py`）——伤害+推挤、成功半伤且不推、
+升环 +1d8、拒绝带目标、棋盘只覆盖朝向一侧、棋盘写明方向、棋盘推挤落格。改写 10 条
+既有用例：它们原先把雷鸣波当单目标法术用（传目标、豁免先掷），现在改成"无目标施放 +
+受术者在立方内 + 先掷伤害后掷豁免"。

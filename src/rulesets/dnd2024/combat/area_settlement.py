@@ -32,14 +32,14 @@ from .effect_items import (
 from .obscurement import GRID_PROJECTION, THEATER_PROJECTION, zone_contains, zone_members
 from .spell_damage import damage_node_for
 
-#: Triggers that have a call site today.  ``enter`` and the caster-turn
-#: triggers are declared in the spec but rejected at load time until they have
-#: one -- a trigger nobody evaluates is damage that silently never lands.
-SETTLEMENT_TRIGGERS = frozenset({
-    "enter", "holder_turn_start", "holder_turn_end", "on_create",
-})
-RESERVED_TRIGGERS = frozenset({"caster_turn_start"})
-SUBJECTS = frozenset({"all", "others", "designated", "chosen"})
+#: 词汇在 `settlement_declarations`：目录装载只需要认得这些名字，不该因此
+#: 依赖整个结算引擎（那会把目录的小循环并进战斗主循环）。这里再导出一次，
+#: 是为了让读结算的人不必跳两个文件。
+from .settlement_declarations import (  # noqa: E402
+    RESERVED_TRIGGERS,
+    SETTLEMENT_TRIGGERS,
+    SUBJECTS,
+)
 
 
 @dataclass(frozen=True)
@@ -153,16 +153,17 @@ def _settlement_source(
 def _push_direction(
     combat: dict[str, Any], item: dict[str, Any], actor_id: str, caster: str,
 ) -> int:
-    """推挤方向：一维上"远离施法者"。
+    """一维推挤的符号（+1 远离 / -1 靠近）。
 
-    棋盘上需要一个目的**格**（向量加碰撞），强制移动路径还没有它，所以拒绝
-    而不是沿一条棋盘从未用过的坐标推——与区域成员判定同一条规矩。
+    只在 theater 有意义：棋盘的强制移动读的是 ``feet`` + ``away_from``，
+    目的格由 `spatial.forced_target_cell` 算（"离源 N 尺"，逐步推进、遇墙或
+    占位即停），这里那个有符号的 ``distance`` 根本不参与。所以棋盘上返回 1
+    即可——早先这里会抛"push on a grid needs a target cell"，但目的格早就
+    有了，那条拒绝挡的是一个不存在的问题。
     """
 
-    if not isinstance(item.get("push"), dict):
+    if not isinstance(item.get("push"), dict) or spatial.is_grid(combat):
         return 1
-    if spatial.is_grid(combat):
-        raise ValueError("push on a grid needs a target cell, which is not built yet")
     positions = combat.get("positions") or {}
     target_position = int(positions.get(actor_id, 0) or 0)
     caster_position = int(positions.get(caster, 0) or 0)
@@ -459,8 +460,9 @@ def area_from_intent(
         if point is not None:
             area["origin_point"] = point
         else:
-            anchor = target_ids[0] if target_ids else actor_id
-            point = spatial.zone_origin_point(combat, anchor)
+            point = spatial.zone_origin_point(
+                combat, _anchor_actor(actor_id, target_ids, area),
+            )
             if point is None:
                 raise spatial.SpatialError(
                     "MISSING_AREA_ORIGIN",
@@ -469,9 +471,24 @@ def area_from_intent(
             area["origin_point"] = point
         area["projection"] = GRID_PROJECTION
     else:
-        anchor = target_ids[0] if target_ids else actor_id
+        anchor = _anchor_actor(actor_id, target_ids, area)
         area["origin"] = int((combat.get("positions") or {}).get(anchor, 0) or 0)
     return area
+
+
+def _anchor_actor(actor_id: str, picked: list[str], area: dict[str, Any]) -> str:
+    """这块区域以谁的位置为原点。
+
+    贴面立方（``origin_mode: face``，"originating from you"）的源点就在施法者
+    身上——这不是"忽略调用方"，而是这个形状的定义：源在面上，面在你自己身上。
+    意图层还会拒绝带目标的贴面立方（`validation_spells`），这里守的是另一条
+    路径：直接调 `_spell_events` 的内部调用方，不该因为多传了一个目标就把波浪
+    挪到别人脚下。
+    """
+
+    if str(area.get("origin_mode") or "center") == "face":
+        return actor_id
+    return picked[0] if picked else actor_id
 
 
 def cast_area_events(

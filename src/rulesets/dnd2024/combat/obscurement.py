@@ -121,10 +121,27 @@ def zone_projection(zone: Mapping[str, Any]) -> str:
 
 
 def _theater_reach_ft(zone: Mapping[str, Any]) -> int:
-    """The one-dimensional reach: a cube's size is its edge, others are radii."""
+    """The one-dimensional reach.
+
+    A cube centred on a point reaches half its edge in every direction; a cube
+    whose origin is on a **face** (``origin_mode: face``, i.e. "originating from
+    you", which is thunderwave) starts at that face and reaches its full edge
+    away from it. Reading ``size // 2`` for both would silently halve the spell:
+    a 15-ft cube would only reach 7 ft, missing the creature at 10 ft that the
+    rules say is inside.
+
+    One dimension still cannot say "only in front", so this is a reach, not a
+    direction: everyone within it is inside, on either side of the caster. That
+    is the same projection limit `sphere` already has, and it is recorded rather
+    than papered over.
+    """
 
     size = zone_size_ft(zone)
-    return size // 2 if zone_shape(zone) == "cube" else size
+    if zone_shape(zone) != "cube":
+        return size
+    if str(zone.get("origin_mode") or "center") == "face":
+        return size
+    return size // 2
 
 
 def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: str) -> bool:

@@ -853,8 +853,11 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "mark_retarget_range", "mark_find_skills",
     "target_scope",
     "level", "radius_ft", "magical",
-    # 区域法术：形状、尺寸与逐次结算。三者一起进 `area` 载荷，见 `AREA_FIELDS`。
-    "shape", "size_ft", "settlements",
+    # 区域法术：几何与逐次结算。几何键只登记**目前有数据写**的那些——
+    # `direction_deg` / `length_ft` / `width_ft` 是锥与线的字段，装运数据里
+    # 还没有一条锥形/线形区域，登记了就是"声明了没人用"，`effect_items`
+    # 的全集守卫会当场报出来。等第一条锥形法术进来时再加。
+    "shape", "size_ft", "settlements", "origin_mode",
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，

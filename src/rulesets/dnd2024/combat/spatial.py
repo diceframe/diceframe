@@ -924,7 +924,9 @@ def _direction_radians(area: Mapping[str, Any]) -> float:
     raw = area.get("direction_deg")
     if raw is None:
         raise SpatialError(
-            "MISSING_AREA_DIRECTION", "cone and line areas need direction_deg",
+            "MISSING_AREA_DIRECTION",
+            # 贴面立方也要方向：源点在面上，立方朝哪边展开只有意图知道。
+            "cone, line and face-origin cube areas need direction_deg",
         )
     return math.radians(float(raw))
 

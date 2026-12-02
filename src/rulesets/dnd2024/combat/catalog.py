@@ -464,7 +464,9 @@ class Dnd2024CombatCatalog:
         like support in the content and silently does nothing at the table.
         """
 
-        from .area_settlement import RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS
+        from .settlement_declarations import (
+            RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS,
+        )
 
         # 区域法术在施放路径上**不经过** `normalize_spell_effect`（area 分支在归一
         # 之前就 return），所以"未登记的键一律拒绝"这条纪律只能在这里守。不守的

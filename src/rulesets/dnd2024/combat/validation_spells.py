@@ -320,7 +320,29 @@ class CombatValidationSpellsMixin:
             # 区域法术的受影响者由几何决定，所以不再要求 1..N 个目标；但
             # `target_ids` 仍保留：`subject: chosen`（sleep 的 "of your choice"）
             # 要的就是"区域内、且被选中"的那几个人。
-            pass
+            if str(effect.get("origin_mode") or "center") == "face" and target_ids:
+                # 贴面立方的源点就在施法者身上（"originating from you"）。报几个
+                # 目标进来，`area_from_intent` 会拿第一个当锚点，把立方挪到别人
+                # 脚下——同一个法术在两种写法下覆盖不同的人。所以在意图层就拒绝，
+                # 而不是在几何层悄悄改回施法者。
+                raise CombatIntentError(
+                    "a cube that originates from you takes no targets:"
+                    " it is anchored on the caster"
+                )
+            # 放置与朝向都问 `spatial`，不在这里读 intent 的键：几何问题只有
+            # 一个答案，而且"意图里哪些字段是几何"也该由它回答。
+            _point, direction = spatial.area_placement(intent)
+            if (
+                str(effect.get("origin_mode") or "center") == "face"
+                and direction is None
+                and spatial.is_grid(combat)
+            ):
+                # 棋盘上不知道朝哪边，立方就覆盖不了任何一格。几何层会抛
+                # MISSING_AREA_DIRECTION，但那是施放之后的内部错误；在这里拒绝
+                # 才能在扣槽之前说清"缺什么"。
+                raise CombatIntentError(
+                    "a cube that originates from you needs direction_deg on a board"
+                )
         elif not target_ids or len(target_ids) > required_count or (
             has_duplicates and not effect.get("repeat_targets")
         ):
