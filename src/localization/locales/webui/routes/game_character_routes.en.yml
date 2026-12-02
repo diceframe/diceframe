@@ -2,5 +2,12 @@
 "en":
   body_not_object: "The request body must be an object"
   card_unavailable: "This character card is not available"
+  forbidden_delete_character: "You cannot delete another person's character"
+  forbidden_edit_character: "You cannot edit another person's character sheet"
+  forbidden_view_character_card: "You cannot view another person's character sheet"
+  forbidden_view_rest_options: "You cannot view another person's rest options"
+  forbidden_view_ritual_options: "You cannot view another person's ritual options"
+  game_not_found: "Game not found"
+  npc_avatar_gm_only: "Only the GM can change an NPC's portrait"
   npc_portrait_gm_only: "Only the GM can change an NPC's standing portrait"
   npc_voice_gm_only: "Only the GM can change an NPC's voice"

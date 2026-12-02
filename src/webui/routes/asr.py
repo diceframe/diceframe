@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import web
 
 from src.asr import AsrServiceError
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.localization.messages import t
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
+    logger.warning("ASR route rejected %s: %s", key, exc)
+    return web.json_response(error_payload(key, code=code), status=status)
 
 
 async def api_game_transcription(request: web.Request) -> web.Response:
@@ -24,7 +34,13 @@ async def api_test_transcription(request: web.Request) -> web.Response:
 async def api_assistant_transcription(request: web.Request) -> web.Response:
     """Transcribe DF Agent voice input with the configured ASR provider (owner only)."""
     if not request.get("owner_authenticated", False) or not request.get("user_id"):
-        return web.json_response({"ok": False, "error": "Owner authentication required", "error_code": "owner_authentication_required"}, status=401)
+        return web.json_response(
+            error_payload(
+                "webui.routes.asr.owner_authentication_required",
+                code="owner_authentication_required",
+            ),
+            status=401,
+        )
     return await _transcribe(request)
 
 
@@ -55,11 +71,19 @@ async def _transcribe(request: web.Request, game_key: str = "") -> web.Response:
         else:
             result = await api.test_transcription(audio, content_type, language)
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "asr_transcription_not_found"}, status=404)
+        return _failure(
+            "webui.routes.asr.asr_transcription_not_found", exc,
+            code="asr_transcription_not_found", status=404,
+        )
     except PermissionError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "asr_forbidden"}, status=403)
+        return _failure(
+            "webui.routes.asr.asr_forbidden", exc, code="asr_forbidden", status=403,
+        )
     except (AsrServiceError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_asr_request"}, status=400)
+        return _failure(
+            "webui.routes.asr.invalid_asr_request", exc,
+            code="invalid_asr_request", status=400,
+        )
     return web.json_response(result)
 
 

@@ -1,0 +1,5 @@
+# src/webui/routes/game_profiles.py 返回给请求方的提示。
+"en":
+  invalid_game_profile: "The game profile request is invalid"
+  game_member_required: "You must join this game first"
+  game_profile_action_failed: "The profile action failed; the previous state was restored"

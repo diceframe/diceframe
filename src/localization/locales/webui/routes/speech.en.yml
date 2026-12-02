@@ -6,3 +6,7 @@
   profiles_admin_only: "Only an administrator can manage personal voices"
   profiles_not_on_share_page: "Personal voices cannot be managed on the player share page"
   speed_not_number: "speed must be a number"
+  speech_profile_not_found: "The personal voice profile was not found"
+  invalid_speech_request: "The speech request is invalid"
+  speech_forbidden: "Only content in this game's public timeline can be read aloud"
+  owner_authentication_required: "Owner authentication is required"

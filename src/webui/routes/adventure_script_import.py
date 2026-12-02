@@ -5,13 +5,29 @@ from __future__ import annotations
 import json
 import asyncio
 from contextlib import suppress
+import logging
 
 from aiohttp import web
 
 from src.adventures.script_import import MAX_SCRIPT_BYTES
 from src.adventures.external_import import source_limit
+from src.localization.messages import t
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(exc: BaseException) -> web.Response:
+    logger.warning("adventure script request rejected: %s", exc)
+    return web.json_response(
+        error_payload(
+            "webui.routes.adventure_script_import.adventure_script_invalid",
+            code="adventure_script_invalid",
+        ),
+        status=400,
+    )
 
 
 def _owner_guard(request: web.Request) -> web.Response | None:
@@ -49,7 +65,7 @@ async def preview(request: web.Request) -> web.Response:
         draft = await asyncio.to_thread(api.prepare_adventure_script_source, bytes(payload), filename, language)
         result = api.review_adventure_script(draft)
     except ValueError as exc:
-        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'adventure_script_invalid'}, status=400)
+        return _failure(exc)
     return web.json_response(result)
 
 
@@ -81,7 +97,7 @@ async def organize_ai(request: web.Request) -> web.StreamResponse:
         if len(body.get('instructions', '')) > 2000:
             raise ValueError('AI instructions exceed 2000 characters')
     except (ValueError, TypeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'adventure_script_invalid'}, status=400)
+        return _failure(exc)
     response = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
     await response.prepare(request)
     progress: asyncio.Queue = asyncio.Queue()
@@ -114,9 +130,14 @@ async def organize_ai(request: web.Request) -> web.StreamResponse:
     except asyncio.CancelledError:
         raise
     except Exception as exc:
+        logger.warning("adventure script AI organization failed: %s", exc)
         if request.transport is not None and not request.transport.is_closing():
             with suppress(ConnectionResetError, BrokenPipeError):
-                await write({'type': 'error', 'error': str(exc), 'error_code': 'adventure_script_invalid'})
+                await write({
+                    'type': 'error',
+                    'error': t('webui.routes.adventure_script_import.adventure_script_invalid'),
+                    'error_code': 'adventure_script_invalid',
+                })
     finally:
         if not task.done():
             task.cancel()
@@ -140,7 +161,7 @@ async def _review_or_commit(request: web.Request, *, publish: bool) -> web.Respo
         api = _get_api(request)
         result = api.commit_adventure_script(body) if publish else api.review_adventure_script(body)
     except (ValueError, TypeError) as exc:
-        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'adventure_script_invalid'}, status=400)
+        return _failure(exc)
     return web.json_response(result, status=201 if publish else 200)
 
 

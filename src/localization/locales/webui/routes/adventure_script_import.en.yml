@@ -1,0 +1,3 @@
+# src/webui/routes/adventure_script_import.py 返回给请求方的提示。
+"en":
+  adventure_script_invalid: "The adventure script draft is invalid"

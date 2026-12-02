@@ -1,0 +1,5 @@
+# src/webui/routes/game_profiles.py 返回给请求方的提示。
+"zh-CN":
+  invalid_game_profile: "角色档案请求无效"
+  game_member_required: "需要先加入本局游戏"
+  game_profile_action_failed: "角色档案操作失败，已恢复原状态"

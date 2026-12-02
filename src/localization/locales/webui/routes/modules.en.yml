@@ -10,3 +10,5 @@
   package_too_large: "A module package cannot exceed 20 MB"
   preview_dfplugin_only: "Local preview accepts .dfplugin files only"
   preview_multipart_required: "Previewing a module requires multipart/form-data"
+  invalid_module_request: "The module request is invalid"
+  install_rejected: "Module installation was rejected; only content-pack modules are accepted"

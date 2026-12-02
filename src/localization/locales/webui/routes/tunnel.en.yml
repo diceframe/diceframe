@@ -4,3 +4,4 @@
   body_must_be_json: "The request body must be JSON"
   plugin_token_invalid: "Invalid plugin token"
   tunnel_publish_permission_missing: "The plugin lacks the tunnel.publish permission"
+  invalid_tunnel_request: "The tunnel request is invalid"

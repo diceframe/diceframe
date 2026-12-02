@@ -1,0 +1,8 @@
+# src/webui/map_presets.py 返回给请求方的内置地图预设文案。
+"zh-CN":
+  fantasy_name: "奇幻地域图"
+  fantasy_description: "适合中世纪、异世界与传统奇幻冒险的地域底图。"
+  occult_name: "调查城镇图"
+  occult_description: "适合克苏鲁、现代悬疑与都市怪谈的调查城镇底图。"
+  cyber_name: "赛博都市图"
+  cyber_description: "适合赛博朋克与近未来都市冒险的城市底图。"

@@ -8,6 +8,7 @@
   },
   "rule_name": "经典奇幻自由规则",
   "description": "以D&D为蓝本的剑与魔法轻量自由规则",
+  "map_preset": "fantasy",
   "attributes": [
     {
       "key": "str",

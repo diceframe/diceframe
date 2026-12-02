@@ -1,0 +1,6 @@
+# src/webui/routes/adventures.py 返回给请求方的提示。
+"en":
+  adventure_not_found: "Adventure not found"
+  adventure_request_rejected: "The adventure request was rejected"
+  adventure_import_multipart_required: "Adventure import requires multipart/form-data"
+  adventure_import_failed: "Adventure import failed"

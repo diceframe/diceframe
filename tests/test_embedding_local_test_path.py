@@ -98,7 +98,9 @@ async def test_failed_local_activation_leaves_existing_embedding_configuration_i
     })
 
     assert response.status == 422
-    assert _body(response)["error"] == "inference failed"
+    body = _body(response)
+    assert body["error_code"] == "local_model_unavailable"
+    assert body["error"]
     assert state == previous
 
 

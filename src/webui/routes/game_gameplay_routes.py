@@ -23,7 +23,9 @@ from src.webui.routes.game_route_common import (
     _narration_callbacks,
 )
 from src.localization.messages import t
-from src.webui.errors import declared_error_code
+from src.webui.errors import declared_error_code, error_payload
+
+_NS = "webui.routes.game_gameplay_routes"
 
 
 async def api_gm_command(request: web.Request) -> web.Response:
@@ -31,9 +33,9 @@ async def api_gm_command(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
+        return web.json_response(error_payload(f"{_NS}.game_not_found", code="game_not_found"), status=404)
     if request.get("user_id", "") != inst.gm_uid:
-        return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
+        return web.json_response(error_payload(f"{_NS}.gm_only", code="gm_only"), status=403)
     body = await request.json()
     command = str(body.get("command", "") or "")
     if len(command) > MAX_ACTION_CHARS:
@@ -98,7 +100,7 @@ async def api_action(request: web.Request) -> web.Response:
         "player_delegate", False
     ):
         return web.json_response(
-            {"error": "当前是房主预览模式，请先开启允许代操作", "error_code": "preview_mode_forbidden"}, status=403
+            error_payload(f"{_NS}.preview_mode_forbidden", code="preview_mode_forbidden"), status=403
         )
     on_delta, on_reset = _narration_callbacks(request, gk)
     try:
@@ -171,9 +173,8 @@ async def api_kp_question(request: web.Request) -> web.Response:
     ):
         return web.json_response(
             {
-                "ok": False,
+                **error_payload(f"{_NS}.preview_mode_forbidden", code="PREVIEW_MODE_FORBIDDEN"),
                 "code": "PREVIEW_MODE_FORBIDDEN",
-                "error": "当前是房主预览模式，请先开启允许代操作", "error_code": "PREVIEW_MODE_FORBIDDEN",
             },
             status=403,
         )
@@ -255,9 +256,8 @@ async def api_ruleset_submit_intent(request: web.Request) -> web.Response:
     ):
         return web.json_response(
             {
-                "ok": False,
+                **error_payload(f"{_NS}.preview_mode_forbidden", code="PREVIEW_MODE_FORBIDDEN"),
                 "code": "PREVIEW_MODE_FORBIDDEN",
-                "error": "当前是房主预览模式，请先开启允许代操作", "error_code": "PREVIEW_MODE_FORBIDDEN",
             },
             status=403,
         )
@@ -300,9 +300,8 @@ async def api_ruleset_resolve_decision(request: web.Request) -> web.Response:
     ):
         return web.json_response(
             {
-                "ok": False,
+                **error_payload(f"{_NS}.preview_mode_forbidden", code="PREVIEW_MODE_FORBIDDEN"),
                 "code": "PREVIEW_MODE_FORBIDDEN",
-                "error": "当前是房主预览模式，请先开启允许代操作", "error_code": "PREVIEW_MODE_FORBIDDEN",
             },
             status=403,
         )
@@ -326,7 +325,7 @@ async def api_luck_decision(request: web.Request) -> web.Response:
         "player_delegate", False
     ):
         return web.json_response(
-            {"ok": False, "error": "当前是房主预览模式，请先开启允许代操作", "error_code": "preview_mode_forbidden"}, status=403
+            error_payload(f"{_NS}.preview_mode_forbidden", code="preview_mode_forbidden"), status=403
         )
     try:
         body = await request.json()
@@ -403,7 +402,7 @@ async def api_payment_resolve(request: web.Request) -> web.Response:
     payment_id = request.match_info["payment_id"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"error": "游戏不存在", "error_code": "game_not_found"}, status=404)
+        return web.json_response(error_payload(f"{_NS}.game_not_found", code="game_not_found"), status=404)
     session_uid = request.get("user_id", "")
     body = await request.json()
     result = await api.resolve_payment(
@@ -434,7 +433,7 @@ async def api_payment_create(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
+        return web.json_response(error_payload(f"{_NS}.game_not_found", code="game_not_found"), status=404)
     try:
         body = await request.json()
     except Exception:
@@ -451,7 +450,7 @@ async def api_payment_create(request: web.Request) -> web.Response:
     if not is_gm:
         # 非 GM 只允许“玩家自助出价”：给自己买、来源固定 player_self。
         if source != "player_self" or payer_uid != actor_uid or recipient_uid != actor_uid:
-            return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
+            return web.json_response(error_payload(f"{_NS}.gm_only", code="gm_only"), status=403)
     elif source not in {"gm_manual", "player_self"}:
         source = "gm_manual"
     result = await api.create_payment_proposal(
@@ -497,14 +496,14 @@ async def api_combat_action(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if inst is None:
-        return web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
+        return web.json_response(error_payload(f"{_NS}.game_not_found", code="game_not_found"), status=404)
     session_uid = str(request.get("user_id", "") or "")
     owner = bool(request.get("owner_authenticated", False))
     if not session_uid or (
         session_uid not in inst.players
         and not is_game_gm(inst, session_uid, owner)
     ):
-        return web.json_response({"ok": False, "error": "未加入本局", "error_code": "player_not_in_game"}, status=403)
+        return web.json_response(error_payload(f"{_NS}.player_not_in_game", code="player_not_in_game"), status=403)
     try:
         body = await request.json()
     except Exception:
@@ -532,11 +531,11 @@ async def api_combat_scheduler_advance(request: web.Request) -> web.Response:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if inst is None:
-        return web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
+        return web.json_response(error_payload(f"{_NS}.game_not_found", code="game_not_found"), status=404)
     session_uid = str(request.get("user_id", "") or "")
     owner = bool(request.get("owner_authenticated", False))
     if not is_game_gm(inst, session_uid, owner):
-        return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
+        return web.json_response(error_payload(f"{_NS}.gm_only", code="gm_only"), status=403)
     result = await api.combat_extension_scheduler_advance(gk)
     await _broadcast_combat_change(request, gk, result)
     code = declared_error_code(result)

@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 
 from aiohttp import web
 
 from src.web_transport.local_addresses import reachable_host_candidates
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.localization.messages import t
+
+logger = logging.getLogger("trpg")
 
 
 async def api_update_check(request: web.Request) -> web.Response:
@@ -32,7 +36,14 @@ async def api_export_runtime_logs(request: web.Request) -> web.Response:
     try:
         payload, _file_count = _get_api(request).export_runtime_logs()
     except FileNotFoundError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "system_resource_not_found"}, status=404)
+        logger.warning("runtime log export resource missing: %s", exc)
+        return web.json_response(
+            error_payload(
+                "webui.routes.system.system_resource_not_found",
+                code="system_resource_not_found",
+            ),
+            status=404,
+        )
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     filename = f"DiceFrame-runtime-logs-{timestamp}.zip"
     return web.Response(

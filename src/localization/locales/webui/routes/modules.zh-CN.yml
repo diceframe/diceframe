@@ -10,3 +10,5 @@
   package_too_large: "模组包不能超过 20 MB"
   preview_dfplugin_only: "本地预览只接受 .dfplugin 文件"
   preview_multipart_required: "模组预览需要 multipart/form-data"
+  invalid_module_request: "模组请求无效"
+  install_rejected: "模组安装被拒绝：只接受 content-pack 类型的内容包"

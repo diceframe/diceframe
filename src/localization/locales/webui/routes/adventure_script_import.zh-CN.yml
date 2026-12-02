@@ -1,0 +1,3 @@
+# src/webui/routes/adventure_script_import.py 返回给请求方的提示。
+"zh-CN":
+  adventure_script_invalid: "冒险剧本草稿无效"

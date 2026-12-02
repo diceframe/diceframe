@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import web
 
 from src.engine.language import normalize_language
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api
 from src.localization.messages import t
+
+logger = logging.getLogger("trpg")
 _MAX_MESSAGES = 20
 _MAX_MESSAGE_CHARS = 8000
 _MAX_TOTAL_CHARS = 24_000
@@ -49,7 +54,11 @@ async def api_assistant_chat(request: web.Request) -> web.StreamResponse:
         body = await request.json()
         messages, language = _validated_messages(body)
     except (ValueError, TypeError) as exc:
-        return web.json_response({"error": str(exc), "error_code": "invalid_assistant_request"}, status=400)
+        logger.warning("assistant chat request rejected: %s", exc)
+        return web.json_response(
+            error_payload("webui.routes.assistant.invalid_assistant_request", code="invalid_assistant_request"),
+            status=400,
+        )
     response = web.StreamResponse(headers={
         "Content-Type": "text/event-stream",
         "Cache-Control": "no-cache",

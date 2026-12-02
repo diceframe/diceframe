@@ -1,7 +1,15 @@
 # src/webui/routes/sse.py 返回给请求方的提示。
 "zh-CN":
+  action_not_joined: "未加入本局，无法提交行动"
   action_too_long: "行动文本过长（上限 %{max_action_chars} 字）"
+  bot_actor_invalid: "Bot 代表玩家无效"
+  character_deceased: "角色已死亡，无法提交行动"
   error_retry_later: "处理出错，请稍后重试"
   error_see_logs: "处理出错，请查看服务器日志"
+  game_not_found: "游戏不存在"
+  player_access_closed: "本局玩家入口已关闭"
+  room_password_changed: "房间密码已更改，请重新输入"
+  round_processing: "本轮正在推进剧情，请等待下一轮开始"
   seat_credential_invalid: "席位凭证无效或已失效，请向 GM 重新获取链接"
   seat_removed: "席位已被移除"
+  subscribe_not_joined: "未加入本局，无法订阅"

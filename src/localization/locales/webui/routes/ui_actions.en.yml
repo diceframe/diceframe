@@ -1,0 +1,5 @@
+# src/webui/routes/ui_actions.py 返回给请求方的提示。
+"en":
+  owner_authentication_required: "UI actions require owner authentication"
+  ui_action_forbidden: "You do not have permission to perform this UI action"
+  invalid_ui_action: "The UI action request is invalid"

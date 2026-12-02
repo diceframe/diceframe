@@ -101,7 +101,7 @@ async def ask(
             snapshot, actor_uid, question, visibility=visibility,
         )
     except Exception:
-        logger.exception("KP 桌外询问生成失败: game=%s actor=%s", game_key, actor_uid)
+        logger.exception("Table-talk question generation failed: game=%s actor=%s", game_key, actor_uid)
         return _result({
             "ok": False,
             "code": "LLM_REQUEST_FAILED", "error_code": "LLM_REQUEST_FAILED",
@@ -151,7 +151,7 @@ async def ask(
                     remove_table_talk_exchange(instance, exchange["id"])
                     raise
         except Exception:
-            logger.exception("公开桌边问答保存失败: game=%s actor=%s", game_key, actor_uid)
+            logger.exception("Public table-talk answer save failed: game=%s actor=%s", game_key, actor_uid)
             return _result({
                 "ok": False,
                 "code": "TABLE_TALK_SAVE_FAILED", "error_code": "TABLE_TALK_SAVE_FAILED",

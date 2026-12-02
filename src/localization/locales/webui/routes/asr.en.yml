@@ -2,3 +2,7 @@
 "en":
   asr_test_admin_only: "Only an administrator can test speech recognition"
   asr_test_not_on_share_page: "The speech recognition test is not available on the player share page"
+  asr_transcription_not_found: "The transcription target was not found"
+  asr_forbidden: "You are not allowed to use speech recognition here"
+  invalid_asr_request: "The speech recognition request is invalid"
+  owner_authentication_required: "Owner authentication is required"

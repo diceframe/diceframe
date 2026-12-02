@@ -1,3 +1,5 @@
 # src/webui/routes/game_lorebooks.py 返回给请求方的提示。
 "en":
   host_only: "Only the logged-in host can manage this game's lorebooks"
+  game_lorebooks_forbidden: "You are not allowed to read this game's lorebook selection"
+  invalid_game_lorebook_request: "The game lorebook request is invalid"

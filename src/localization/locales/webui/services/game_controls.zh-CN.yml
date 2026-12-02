@@ -1,8 +1,16 @@
 # src/webui/services/game_controls.py 返回给请求方的提示。
 "zh-CN":
+  away_change_busy: "正在推进剧情，请等待本轮结束后再切换暂离状态"
+  away_unknown_player: "无法切换该玩家状态"
+  control_change_busy: "正在推进剧情，请等待本轮结束后再切换托管状态"
   control_mode_invalid: "只能设为 AI 托管或交回真人"
+  control_rejected: "该角色无法切换托管状态"
+  game_not_found: "游戏不存在"
   game_restarted_refresh_and_retry: "对局已重开，请刷新后重试"
   gm_style_invalid: "GM 叙事风格设置无效"
+  health_event_not_found: "健康事件不存在"
+  player_not_found: "玩家不存在"
   rewriting_wait_and_retry: "GM 正在重写历史回合，请等待完成后重试"
   rule_needs_no_dice: "当前规则不需要掷骰"
   unknown_away_policy: "未知的暂离策略：%{policy}"
+  unknown_player: "玩家不存在"

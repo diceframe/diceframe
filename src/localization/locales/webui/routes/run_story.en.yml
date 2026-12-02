@@ -1,0 +1,7 @@
+# src/webui/routes/run_story.py 返回给请求方的提示。
+"en":
+  unsupported_run_state: "The story run does not support this operation in its current state"
+  run_story_forbidden: "You do not have permission to export this story run"
+  run_story_conflict: "The story run changed; reload and retry"
+  run_story_token_unconfirmed: "Confirm token consumption first"
+  run_story_failed: "Story generation failed; please try again"

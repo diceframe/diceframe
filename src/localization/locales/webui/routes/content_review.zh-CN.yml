@@ -1,0 +1,3 @@
+# src/webui/routes/content_review.py 返回给请求方的提示。
+"zh-CN":
+  invalid_content_review_request: "内容审阅请求无效"

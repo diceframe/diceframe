@@ -16,5 +16,6 @@
   operation_id_reused: "operation_id 已被其他角色操作使用，请重试"
   other_rest_pending: "队伍已经在准备另一种休息，请先完成或取消当前休息"
   rest_type_invalid: "休息类型必须是 short 或 long"
+  rest_decision_forbidden: "只有 %{gm_title} 能裁决队伍休息"
   rewriting_wait_and_retry: "GM 正在重写历史回合，请等待完成后重试"
   rule_missing: "规则不存在: %{rule_id}"

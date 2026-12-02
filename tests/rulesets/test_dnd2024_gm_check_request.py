@@ -150,7 +150,8 @@ def test_a_ruleset_without_the_hook_refuses_the_request():
     }))
 
     assert created["ok"] is False
-    assert "does not support" in created["error"]
+    assert created["error_code"] == "manual_roll_checks_unsupported"
+    assert created["error"]
 
 
 def test_a_check_cannot_choose_both_an_ability_and_a_skill():

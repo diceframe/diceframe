@@ -235,8 +235,10 @@ async def test_embedding_model_write_requires_owner(handler_name):
 
     # 未通过 owner 鉴权时必须 403，且不能继续触达模型存储（否则会是 422）
     response = await getattr(embedding_models, handler_name)(_model_write_request(owner=False))
+    body = json.loads(response.text)
     assert response.status == 403
-    assert json.loads(response.text)["error"] == "owner authentication required"
+    assert body["error_code"] == "owner_authentication_required"
+    assert body["error"]
 
 
 @pytest.mark.asyncio

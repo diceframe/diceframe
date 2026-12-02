@@ -16,7 +16,7 @@ logger = logging.getLogger("trpg")
 
 
 class ProgressionResolver:
-    """处理经验、升级、CoC 技能成长等规则相关成长逻辑。"""
+    """处理经验、升级与规则技能成长等规则相关成长逻辑。"""
 
     def __init__(self, rules_dir: Path, worlds_dir: Path):
         self.rules_dir = rules_dir
@@ -55,9 +55,15 @@ class ProgressionResolver:
         return None
 
     @staticmethod
-    def _level_hp_gain(rule: RuleSystem, character_sheet: dict) -> int:
-        """计算本级 HP 增量；D&D 5e 使用职业生命骰固定平均值。"""
-        if rule.mechanics != "dnd5e_core":
+    def _uses_class_hit_die(rule: RuleSystem) -> bool:
+        """Whether the rule declares class Hit Dice as its level HP source."""
+
+        return str(rule.template.get("level_hp_gain") or "") == "class_hit_die"
+
+    @classmethod
+    def _level_hp_gain(cls, rule: RuleSystem, character_sheet: dict) -> int:
+        """计算本级 HP 增量；声明职业生命骰的规则使用固定平均值。"""
+        if not cls._uses_class_hit_die(rule):
             return 5
         class_name = str(character_sheet.get("class") or "")
         hp_die = next(
@@ -100,7 +106,7 @@ class ProgressionResolver:
             try:
                 rule = self._active_rule(instance)
                 if rule:
-                    if rule.mechanics == "dnd5e_core":
+                    if self._uses_class_hit_die(rule):
                         new_hp = int(cs.get("max_hp", 0) or 0) + self._level_hp_gain(rule, cs)
                         set_hp(cs, new_hp, new_hp)
                     else:

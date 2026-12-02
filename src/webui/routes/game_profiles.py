@@ -1,9 +1,21 @@
 """Profiles own their public application contracts; no private API traversal."""
 
+import logging
+
 from aiohttp import web
 
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, require_content_owner
 from src.webui.viewer import viewer_for
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
+    logger.warning("game profile route rejected %s: %s", key, exc)
+    return web.json_response(
+        error_payload(f"webui.routes.game_profiles.{key}", code=code), status=status,
+    )
 
 
 async def catalog(request):
@@ -21,7 +33,9 @@ async def create(request):
         body = await request.json()
         return web.json_response(await _get_api(request).create_profile_game(body))
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_game_profile"}, status=400)
+        return _failure(
+            "invalid_game_profile", exc, code="invalid_game_profile", status=400,
+        )
 
 
 async def view(request):
@@ -31,7 +45,10 @@ async def view(request):
     viewer = viewer_for(request, instance)
     if not viewer.is_member:
         return web.json_response(
-            {"ok": False, "error": "GAME_MEMBER_REQUIRED", "error_code": "game_member_required"}, status=403
+            error_payload(
+                "webui.routes.game_profiles.game_member_required",
+                code="game_member_required",
+            ), status=403
         )
     try:
         return web.json_response(
@@ -40,7 +57,9 @@ async def view(request):
             )
         )
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_game_profile"}, status=400)
+        return _failure(
+            "invalid_game_profile", exc, code="invalid_game_profile", status=400,
+        )
 
 
 async def action(request):
@@ -50,7 +69,10 @@ async def action(request):
     viewer = viewer_for(request, instance)
     if not viewer.is_member:
         return web.json_response(
-            {"ok": False, "error": "GAME_MEMBER_REQUIRED", "error_code": "game_member_required"}, status=403
+            error_payload(
+                "webui.routes.game_profiles.game_member_required",
+                code="game_member_required",
+            ), status=403
         )
     try:
         if request.content_length and request.content_length > 16384:
@@ -61,14 +83,16 @@ async def action(request):
             )
         )
     except (ValueError, TypeError) as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_game_profile"}, status=400)
-    except Exception:
+        return _failure(
+            "invalid_game_profile", exc, code="invalid_game_profile", status=400,
+        )
+    except Exception as exc:
+        logger.warning("game profile action failed, state restored: %s", exc)
         return web.json_response(
-            {
-                "ok": False,
-                "error": "profile action failed; state restored",
-                "error_code": "game_profile_action_failed",
-            },
+            error_payload(
+                "webui.routes.game_profiles.game_profile_action_failed",
+                code="game_profile_action_failed",
+            ),
             status=500,
         )
 
