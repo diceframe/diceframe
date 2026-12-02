@@ -124,18 +124,20 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 34px;
+  gap: 5px;
+  height: 32px;
+  min-height: 32px;
   padding: 0 10px;
   border-color: color-mix(in srgb, var(--df-interactive) 36%, var(--df-border-soft));
   color: var(--df-interactive-strong);
   background: color-mix(in srgb, var(--df-interactive) 9%, var(--df-control-bg));
   font-size: 12px;
+  line-height: 1;
 }
 
 .ruleset-context-tools .n-icon {
   flex: 0 0 auto;
-  font-size: 16px;
+  font-size: 15px;
 }
 
 @media (max-width: 800px) {

@@ -8,7 +8,6 @@ import {
 import { useLocale } from '@/composables/useLocale'
 import { useCreatorAssistant } from '@/composables/useCreatorAssistant'
 import { useAssistantAttachments } from '@/composables/useAssistantAttachments'
-import { promptEnableAfterInstall } from '@/features/plugins/installEnable'
 import { useAssistantWorkspace } from '@/composables/useAssistantWorkspace'
 import { renderSafeMarkdown } from '@/utils/markdown'
 import AgentTaskCard from '@/components/assistant/AgentTaskCard.vue'
@@ -27,8 +26,9 @@ import { assistantAuthorizationCopy } from '@/features/assistant/authorizationCo
 import type { AssistantDraft, AssistantEventRecord } from '@/composables/useAssistant'
 import type { AgentTask } from '@/api/assistant'
 import { generatedImageUrl } from '@/api/generatedImages'
-import { creatorApi, type CreatorProject } from '@/api/creator'
-import SubmissionWizard from './SubmissionWizard.vue'
+import { extractAgentFileChange } from './agentFileEvents'
+import CreatorFilesPane from './CreatorFilesPane.vue'
+import CreatorPublishControls from './CreatorPublishControls.vue'
 
 // `expanded`: the window is maximized; `wide`: the window is wide enough for the side-by-side layout.
 const props = withDefaults(defineProps<{ expanded?: boolean; wide?: boolean; reviewRequest?: number; projectId?: string; projectName?: string; projectRevision?: number; projectKind?: string; initialPrompt?: string; showProjectActions?: boolean }>(), { expanded: false, wide: false, reviewRequest: 0, showProjectActions: true })
@@ -53,186 +53,40 @@ async function onAttachFile(ev: Event) {
 async function send(text: string, loc: string) {
   await _rawSend(text, loc, props.projectId ? `（当前工程：${props.projectId}）` : '')
 }
-// ── File panel ───────────────────────────────────────────────
+// ── Project files / publish state ────────────────────────────
 const filesOpen = ref(false)
-const projectData = ref<CreatorProject | null>(null)
-const selectedFile = ref('')
-const selectedContent = ref('')
-const advancedEdit = ref(false)
-const fileSearch = ref('')
-const editorGroup = ref<'overview' | 'content' | 'rules' | 'docs' | 'all'>('overview')
-const EDITOR_GROUPS = [
-  { id: 'overview' as const, test: (p: string) => ['plugin.json', 'config.schema.json', 'README.md', 'manifest.json'].includes(p) },
-  { id: 'content' as const, test: (p: string) => p.startsWith('content/') || p.startsWith('adventures/') },
-  { id: 'rules' as const, test: (p: string) => p.startsWith('rules/') || p.startsWith('content/rules/') },
-  { id: 'docs' as const, test: (p: string) => p.startsWith('docs/') },
-]
-const EDITOR_GROUP_KEYS = {
-  overview: 'creatorEditorGroupOverview', content: 'creatorEditorGroupContent',
-  rules: 'creatorEditorGroupRules', docs: 'creatorEditorGroupDocs', all: 'creatorEditorGroupAll',
-} as const
-const projectFiles = computed(() => Object.keys(projectData.value?.files || {}).sort())
-const groupFiles = computed(() => {
-  if (editorGroup.value === 'all') return projectFiles.value
-  const group = EDITOR_GROUPS.find(g => g.id === editorGroup.value)
-  return projectFiles.value.filter(p => group?.test(p))
-})
-const filteredFiles = computed(() => {
-  const needle = fileSearch.value.trim().toLowerCase()
-  return needle ? groupFiles.value.filter(p => p.toLowerCase().includes(needle)) : groupFiles.value
-})
-watch(editorGroup, () => { fileSearch.value = '' })
+const filesRevision = ref<number | undefined>(props.projectRevision)
+const filesStaleVersion = ref(0)
+watch(() => props.projectRevision, rev => { if (typeof rev === 'number') filesRevision.value = rev })
 
-async function loadProjectFiles() {
-  if (!props.projectId || projectData.value?.id === props.projectId) return
-  try {
-    const r = await creatorApi.read(props.projectId)
-    projectData.value = r.project
-  } catch { /* silent */ }
-}
-
-function selectFile(path: string) {
-  if (!projectData.value) return
-  selectedFile.value = path
-  selectedContent.value = projectData.value.files[path] || ''
-}
-
-async function saveFile() {
-  if (!projectData.value || !selectedFile.value) return
-  try {
-    const r = await creatorApi.update(projectData.value.id, {
-      expected_revision: projectData.value.revision,
-      files: { [selectedFile.value]: selectedContent.value },
-    })
-    projectData.value = r.project
-  } catch { /* silent */ }
-}
-
-async function deleteFile(path: string) {
-  if (!projectData.value) return
-  if (!window.confirm(locale.value === 'zh-CN' ? `删除 ${path}？` : `Delete ${path}?`)) return
-  try {
-    const r = await creatorApi.update(projectData.value.id, { expected_revision: projectData.value.revision, remove: [path] })
-    projectData.value = r.project
-    if (selectedFile.value === path) { selectedFile.value = ''; selectedContent.value = '' }
-  } catch { /* silent */ }
-}
-
-watch(filesOpen, open => { if (open) void loadProjectFiles() })
-
-// ── Publish panel ─────────────────────────────────────────────
-const publishOpen = ref(false)
-const publishBtnEl = ref<HTMLElement | null>(null)
-const publishPopoverStyle = ref<Record<string, string>>({})
-
-function updatePublishPopoverPosition() {
-  if (!publishBtnEl.value) {
-    // fallback to top-right corner
-    publishPopoverStyle.value = { top: '56px', right: '16px' }
-    return
-  }
-  const rect = publishBtnEl.value.getBoundingClientRect()
-  publishPopoverStyle.value = {
-    top: `${rect.bottom + 8}px`,
-    right: `${window.innerWidth - rect.right}px`,
-  }
-}
-
-function openPublishPopover() {
-  updatePublishPopoverPosition()
-  publishOpen.value = true
-}
-type PublishStep = 'idle' | 'running' | 'ok' | 'fail'
-const publishValidate = ref<PublishStep>('idle')
-const publishBuild = ref<PublishStep>('idle')
-const publishSubmit = ref<PublishStep>('idle')
-const publishErrors = ref<string[]>([])
-const builtFileName = ref('')
-
-// 安装到本机：构建产物走与市场安装相同的宿主通道，装进本机插件目录
-const installState = ref<'idle' | 'running' | 'ok' | 'fail'>('idle')
-const installMessage = ref('')
-async function runInstall() {
-  if (!props.projectId || installState.value === 'running') return
-  installState.value = 'running'; installMessage.value = ''
-  const rev = projectData.value?.revision ?? props.projectRevision ?? 0
-  try {
-    const r = await creatorApi.install(props.projectId, rev)
-    const installed = r.install || {}
-    if (r.ok && installed.ok !== false) {
-      installState.value = 'ok'
-      installMessage.value = locale.value === 'zh-CN'
-        ? `已安装${installed.id ? `：${installed.id}${installed.version ? ' v' + installed.version : ''}` : ''}，可在「内容 → 内容包」查看`
-        : `Installed${installed.id ? `: ${installed.id}${installed.version ? ' v' + installed.version : ''}` : ''} — see Content → Packages`
-      // 与市场安装同一惯例：装完询问是否立即启用（启用后内容包才进入来源）
-      await promptEnableAfterInstall(installed as Parameters<typeof promptEnableAfterInstall>[0])
-    } else {
-      installState.value = 'fail'
-      installMessage.value = installed.error || r.error || (r.errors || [])[0] || String(r)
-    }
-  } catch (e) {
-    installState.value = 'fail'
-    installMessage.value = String(e)
-  }
-  setTimeout(() => { installState.value = 'idle'; installMessage.value = '' }, 6000)
-}
-const submissionPluginId = ref('')
-const submissionVersion = ref('')
-
-async function runPublish() {
-  if (!props.projectId) return
-  openPublishPopover()
-  publishValidate.value = 'running'; publishBuild.value = 'idle'; publishSubmit.value = 'idle'; publishErrors.value = []
-  try {
-    const r = await creatorApi.validate(props.projectId)
-    const packageErrors = r.package_check && !r.package_check.ok
-      ? r.package_check.errors.map(item => `${locale.value === 'zh-CN' ? '安装前检查' : 'Pre-install check'}：${item}`)
-      : []
-    if (r.ok && !packageErrors.length) publishValidate.value = 'ok'
-    else { publishValidate.value = 'fail'; publishErrors.value = packageErrors.length ? packageErrors : (r.errors || []); return }
-  } catch (e) { publishValidate.value = 'fail'; publishErrors.value = [String(e)]; return }
-  publishBuild.value = 'running'
-  const rev = projectData.value?.revision ?? props.projectRevision ?? 0
-  try {
-    const response = await creatorApi.build(props.projectId, rev)
-    const blob = await response.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || props.projectId + '.dfplugin'
-    builtFileName.value = filename
-    a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url)
-    publishBuild.value = 'ok'
-  } catch (e) { publishBuild.value = 'fail'; publishErrors.value = [String(e)]; return }
-  publishSubmit.value = 'running'
-  try {
-    const r = await creatorApi.submission(props.projectId, rev)
-    if (r.ok) {
-      const sub = r.submission as Record<string, unknown> | null
-      submissionPluginId.value = String(sub?.plugin_id || props.projectId)
-      submissionVersion.value = String(sub?.release_tag || '1.0').replace(/^v/, '')
-      publishSubmit.value = 'ok'
-    } else { publishSubmit.value = 'fail'; publishErrors.value = [r.error || ''] }
-  } catch (e) { publishSubmit.value = 'fail'; publishErrors.value = [String(e)] }
-}
-
-// Emit files-changed when agent updates project files
+// Emit files-changed once per completed agent file-mutation tool event
 const draftList = computed(() => Object.values(drafts.value) as AssistantDraft[])
 const eventList = computed(() => messages.value.flatMap((message: { events?: AssistantEventRecord[] }) => message.events || []))
+const handledFileEvents = new WeakSet<AssistantEventRecord>()
+function seedHandledFileEvents(events: AssistantEventRecord[]) {
+  for (const event of events) handledFileEvents.add(event)
+}
+seedHandledFileEvents(eventList.value)
+watch(() => props.projectId, () => {
+  filesRevision.value = props.projectRevision
+  filesStaleVersion.value += 1
+  seedHandledFileEvents(eventList.value)
+})
 watch(eventList, (events: AssistantEventRecord[]) => {
+  const changedPaths = new Set<string>()
+  let sawMutation = false
   for (const event of events) {
-    if (event.event === 'tool_result' && event.payload.tool === 'creator_project_update' && event.payload.ok !== false) {
-      projectData.value = null // force reload file list on next open
-      const result = event.payload.result as Record<string, unknown> | undefined
-      // update 工具的结果是 { ok, project, changed }；changed 是显式改动
-      // 清单。历史形态（顶层 files / 嵌套 project.files）保留为回退，
-      // 确保 studio 的文件面板与内容总览在 agent 改动后立即刷新。
-      const project = result?.project as Record<string, unknown> | undefined
-      const resultFiles = (result?.files ?? project?.files) as Record<string, unknown> | undefined
-      const paths: string[] = Array.isArray(result?.changed)
-        ? (result!.changed as string[])
-        : Object.keys(resultFiles || {})
-      if (paths.length) emit('files-changed', paths)
-    }
+    if (handledFileEvents.has(event)) continue
+    const change = extractAgentFileChange(event)
+    if (!change) continue
+    handledFileEvents.add(event)
+    sawMutation = true
+    if (typeof change.revision === 'number') filesRevision.value = change.revision
+    for (const path of change.paths) changedPaths.add(path)
+  }
+  if (sawMutation) {
+    filesStaleVersion.value += 1
+    emit('files-changed', [...changedPaths])
   }
 }, { deep: true })
 const agentCopy = computed(() => assistantCopy(locale.value))
@@ -289,7 +143,10 @@ function newConversation() {
   historyOpen.value = false
 }
 async function openConversation(id: string) {
-  if (await conversationsApi.open(id)) historyOpen.value = !props.expanded ? false : historyOpen.value
+  if (await conversationsApi.open(id)) {
+    seedHandledFileEvents(eventList.value)
+    historyOpen.value = !props.expanded ? false : historyOpen.value
+  }
 }
 async function deleteConversation(id: string) {
   const item = conversations.value.find(entry => entry.id === id)
@@ -586,7 +443,7 @@ function continueBudgetedTask() { void send(locale.value.startsWith('zh') ? '继
 // Workspace tabs: 'tasks' | 'files'
 const workspaceTab = ref<'tasks' | 'files'>('tasks')
 watch(filesOpen, open => { if (open) { workspaceTab.value = 'files'; workspaceForcedOpen.value = true } })
-watch(workspaceTab, tab => { if (tab === 'files') void loadProjectFiles() })
+watch(workspaceTab, tab => { if (tab === 'files') filesStaleVersion.value += 1 })
 
 // Workspace resize
 const workspaceHeight = ref(0) // 0 = use CSS default
@@ -629,57 +486,12 @@ function toggleTaskWorkspace() {
       <button v-if="props.projectId && props.showProjectActions" type="button" :class="['creator-head-btn', { active: filesOpen }]" @click="filesOpen = !filesOpen">
         {{ locale === 'zh-CN' ? '文件' : 'Files' }}
       </button>
-      <div v-if="props.projectId && props.showProjectActions" class="creator-publish-wrap">
-        <button type="button" :class="['creator-head-btn', { active: installState !== 'idle' }]" :disabled="installState === 'running'"
-                :title="installMessage" @click="runInstall">
-          {{ installState === 'running' ? (locale === 'zh-CN' ? '安装中…' : 'Installing…')
-            : installState === 'ok' ? (locale === 'zh-CN' ? '已安装 ✓' : 'Installed ✓')
-            : installState === 'fail' ? (locale === 'zh-CN' ? '安装失败 ✗' : 'Install failed ✗')
-            : (locale === 'zh-CN' ? '安装到本机' : 'Install locally') }}
-        </button>
-        <button ref="publishBtnEl" type="button" :class="['creator-head-btn', 'creator-head-btn-primary', { active: publishOpen }]" @click="publishOpen ? publishOpen = false : runPublish()">
-          {{ locale === 'zh-CN' ? '发布' : 'Publish' }}
-        </button>
-      </div>
-      <!-- Publish popover teleported to body to escape backdrop-filter stacking context -->
-      <Teleport to="body">
-        <template v-if="publishOpen && props.showProjectActions">
-          <div class="creator-publish-backdrop" @click.self="publishOpen = false" />
-          <div class="creator-publish-popover" :style="publishPopoverStyle">
-          <strong>{{ locale === 'zh-CN' ? '发布工程' : 'Publish project' }}</strong>
-          <div class="creator-publish-steps">
-            <div class="creator-publish-step" :class="`is-${publishValidate}`">
-              <span class="creator-step-icon">{{ publishValidate === 'ok' ? '✓' : publishValidate === 'fail' ? '✗' : publishValidate === 'running' ? '…' : '①' }}</span>
-              <span>{{ locale === 'zh-CN' ? '预检' : 'Validate' }}</span>
-              <span v-if="publishValidate === 'ok'" class="creator-step-ok">{{ locale === 'zh-CN' ? '通过' : 'OK' }}</span>
-              <span v-if="publishValidate === 'fail'" class="creator-step-fail">{{ locale === 'zh-CN' ? '未通过' : 'Failed' }}</span>
-            </div>
-            <div class="creator-publish-step" :class="`is-${publishBuild}`">
-              <span class="creator-step-icon">{{ publishBuild === 'ok' ? '✓' : publishBuild === 'fail' ? '✗' : publishBuild === 'running' ? '…' : '②' }}</span>
-              <span>{{ locale === 'zh-CN' ? '构建内容包' : 'Build' }}</span>
-              <span v-if="publishBuild === 'ok'" class="creator-step-ok">{{ locale === 'zh-CN' ? '已下载' : 'Downloaded' }}</span>
-            </div>
-            <div class="creator-publish-step" :class="`is-${publishSubmit}`">
-              <span class="creator-step-icon">{{ publishSubmit === 'ok' ? '✓' : publishSubmit === 'fail' ? '✗' : publishSubmit === 'running' ? '…' : '③' }}</span>
-              <span>{{ locale === 'zh-CN' ? '准备投稿' : 'Submission' }}</span>
-              <span v-if="publishSubmit === 'ok'" class="creator-step-ok">{{ locale === 'zh-CN' ? '已生成' : 'Ready' }}</span>
-            </div>
-          </div>
-          <div v-if="publishSubmit === 'ok'" class="creator-submission-wizard">
-            <SubmissionWizard :plugin-id="submissionPluginId || props.projectId || ''" :version="submissionVersion || '1.0'" :file-name="builtFileName || ''" />
-          </div>
-          <div v-if="publishErrors.length" class="creator-publish-errors">
-            <p v-for="(e, i) in publishErrors" :key="i" class="error-text">{{ e }}</p>
-          </div>
-          <div class="creator-publish-footer">
-            <button v-if="publishValidate === 'fail' || publishBuild === 'fail' || publishSubmit === 'fail'" type="button" class="creator-retry-btn" @click="runPublish">
-              {{ locale === 'zh-CN' ? '重试' : 'Retry' }}
-            </button>
-            <NButton v-if="publishSubmit === 'ok'" size="small" secondary @click="publishOpen = false">{{ locale === 'zh-CN' ? '完成' : 'Done' }}</NButton>
-          </div>
-        </div>
-        </template>
-      </Teleport>
+      <CreatorPublishControls
+        v-if="props.projectId && props.showProjectActions"
+        :project-id="props.projectId"
+        :project-revision="filesRevision ?? props.projectRevision"
+        :locale="locale"
+      />
       <NButton
         size="small"
         quaternary
@@ -938,7 +750,7 @@ function toggleTaskWorkspace() {
             @click="workspaceTab = 'files'; filesOpen = true; if (workspaceIsCollapsed) toggleTaskWorkspace()"
           >
             {{ locale === 'zh-CN' ? '文件' : 'Files' }}
-            <span v-if="projectData" class="assistant-workspace-state">r{{ projectData.revision }}</span>
+            <span v-if="filesRevision !== undefined" class="assistant-workspace-state">r{{ filesRevision }}</span>
           </button>
         </div>
 
@@ -979,34 +791,13 @@ function toggleTaskWorkspace() {
         </div>
 
         <!-- Files pane -->
-        <div v-if="!workspaceIsCollapsed && workspaceTab === 'files' && props.projectId" class="assistant-workspace-body creator-files-body">
-          <div class="creator-files-toolbar">
-            <div class="creator-file-tabs">
-              <button v-for="g in ['overview', 'content', 'rules', 'docs', 'all'] as const" :key="g"
-                type="button" :class="{ active: editorGroup === g }" @click="editorGroup = g">
-                {{ t(EDITOR_GROUP_KEYS[g]) }}
-              </button>
-            </div>
-            <div class="creator-files-actions">
-              <button type="button" class="creator-adv-toggle" @click="advancedEdit = !advancedEdit">
-                {{ advancedEdit ? (locale === 'zh-CN' ? '只读' : 'Read-only') : (locale === 'zh-CN' ? '高级编辑' : 'Advanced') }}
-              </button>
-            </div>
-          </div>
-          <NInput v-model:value="fileSearch" size="small" clearable :placeholder="t('creatorFileSearchPlaceholder')" />
-          <div class="creator-file-list">
-            <div v-for="path in filteredFiles" :key="path" class="creator-file-row" :class="{ active: path === selectedFile }" @click="selectFile(path)">
-              <span class="creator-file-name">{{ path }}</span>
-              <button type="button" class="creator-file-del" @click.stop="deleteFile(path)">×</button>
-            </div>
-            <p v-if="!filteredFiles.length" class="muted" style="font-size:12px;padding:4px">{{ fileSearch ? t('creatorFileSearchEmpty') : t('creatorEditorGroupEmpty') }}</p>
-          </div>
-          <div v-if="selectedFile" class="creator-file-content">
-            <code style="font-size:11px;color:var(--df-text-muted)">{{ selectedFile }}</code>
-            <textarea v-model="selectedContent" class="creator-file-textarea" spellcheck="false" :readonly="!advancedEdit" />
-            <NButton v-if="advancedEdit" size="small" @click="saveFile">{{ locale === 'zh-CN' ? '保存' : 'Save' }}</NButton>
-          </div>
-        </div>
+        <CreatorFilesPane
+          v-if="!workspaceIsCollapsed && workspaceTab === 'files' && props.projectId"
+          :project-id="props.projectId"
+          :revision-hint="props.projectRevision"
+          :stale-version="filesStaleVersion"
+          @update:revision="filesRevision = $event"
+        />
       </section>
     </div>
     </div>
@@ -1345,10 +1136,6 @@ function toggleTaskWorkspace() {
 .assistant-workspace-badge { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; color: var(--df-on-accent); background: var(--df-danger-strong, #c94b55); font-size: 10px; font-weight: 800; }
 .assistant-workspace-body { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 15px; }
 
-/* Files tab inside workspace */
-.creator-files-body { gap: 8px; padding: 10px 12px; }
-.creator-files-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
-
 .assistant-tasks-empty {
   margin: 0;
   color: var(--df-text-muted);
@@ -1684,37 +1471,4 @@ function toggleTaskWorkspace() {
 /* ── Creator-specific additions ───────────────────────── */
 .creator-head-btn { padding: .2rem .6rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: transparent; color: var(--df-text-muted); font: .78rem/1 inherit; cursor: pointer; white-space: nowrap; }
 .creator-head-btn:hover, .creator-head-btn.active { border-color: var(--df-interactive); color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 10%, transparent); }
-.creator-head-btn-primary { border-color: color-mix(in srgb, var(--df-interactive) 50%, var(--df-border-soft)); color: var(--df-interactive-strong); }
-.creator-publish-wrap { position: relative; }
-.creator-publish-backdrop { position: fixed; inset: 0; z-index: 599; }
-.creator-publish-popover { position: fixed; z-index: 600; width: min(400px, calc(100vw - 2rem)); max-height: 70vh; overflow-y: auto; padding: .9rem; border: 1px solid color-mix(in srgb, var(--df-interactive) 40%, var(--df-border-soft)); border-radius: var(--df-radius-lg); background: var(--df-surface-1); box-shadow: 0 8px 32px rgba(0,0,0,.28); }
-.creator-publish-popover strong { display: block; font-size: .9rem; margin-bottom: .65rem; }
-.creator-publish-steps { display: grid; gap: .5rem; }
-.creator-publish-step { display: flex; align-items: center; gap: .5rem; font-size: .84rem; }
-.creator-step-icon { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--df-surface-2); font-size: .78rem; font-weight: 700; flex: 0 0 auto; }
-.is-ok .creator-step-icon { background: color-mix(in srgb, var(--df-success, #4caf50) 20%, var(--df-surface-2)); color: var(--df-success, #4caf50); }
-.is-fail .creator-step-icon { background: color-mix(in srgb, var(--df-danger) 20%, var(--df-surface-2)); color: var(--df-danger-strong); }
-.is-running .creator-step-icon { background: color-mix(in srgb, var(--df-interactive) 20%, var(--df-surface-2)); color: var(--df-interactive-strong); animation: creator-spin 1s linear infinite; }
-@keyframes creator-spin { to { transform: rotate(360deg); } }
-.creator-step-ok { margin-left: auto; color: var(--df-success, #4caf50); font-size: .76rem; font-weight: 700; }
-.creator-step-fail { margin-left: auto; color: var(--df-danger-strong); font-size: .76rem; font-weight: 700; }
-.creator-submission-wizard { margin-top: .65rem; padding-top: .65rem; border-top: 1px solid var(--df-border-soft); }
-.creator-publish-errors p { margin: 0; font-size: .78rem; }
-.creator-publish-footer { display: flex; justify-content: flex-end; gap: .5rem; margin-top: .6rem; }
-.creator-retry-btn { padding: .25rem .6rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: transparent; color: var(--df-text-muted); font: .82rem/1 inherit; cursor: pointer; }
-.creator-adv-toggle { padding: .15rem .5rem; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-interactive-strong); font-size: .72rem; font-weight: 700; cursor: pointer; }
-.creator-file-tabs { display: flex; flex-wrap: wrap; gap: .25rem; }
-.creator-file-tabs button { padding: .2rem .55rem; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text-muted); font-size: .72rem; font-weight: 600; cursor: pointer; }
-.creator-file-tabs button.active { color: var(--df-text); border-color: var(--df-interactive); background: color-mix(in srgb, var(--df-interactive) 12%, var(--df-surface-2)); }
-.creator-file-list { display: grid; gap: .15rem; max-height: 120px; overflow-y: auto; }
-.creator-file-row { display: flex; align-items: center; border-radius: var(--df-radius-sm); cursor: pointer; }
-.creator-file-row:hover, .creator-file-row.active { background: var(--df-surface-2); }
-.creator-file-name { flex: 1; overflow: hidden; padding: .28rem .4rem; font-size: .76rem; color: var(--df-text-muted); text-overflow: ellipsis; white-space: nowrap; }
-.creator-file-row.active .creator-file-name, .creator-file-row:hover .creator-file-name { color: var(--df-text); }
-.creator-file-del { display: none; align-items: center; justify-content: center; width: 18px; height: 18px; border: 0; background: transparent; color: var(--df-text-muted); font-size: .82rem; cursor: pointer; border-radius: var(--df-radius-sm); margin-right: .2rem; flex: 0 0 auto; }
-.creator-file-row:hover .creator-file-del { display: inline-flex; }
-.creator-file-del:hover { color: var(--df-danger-strong); }
-.creator-file-content { display: flex; flex-direction: column; gap: .3rem; }
-.creator-file-textarea { min-height: 100px; width: 100%; box-sizing: border-box; resize: vertical; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-sm); padding: .45rem; color: var(--df-text); background: var(--df-surface-2); font: .76rem/1.5 ui-monospace, Consolas, monospace; }
-.creator-file-textarea[readonly] { opacity: .7; }
 </style>

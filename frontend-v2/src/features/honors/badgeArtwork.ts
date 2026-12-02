@@ -92,6 +92,16 @@ const PALETTES: Record<string, ThemePalette> = {
     metalDeep: '#6b4c26',
     plateBase: '#9f7a49',
   },
+  solaris: {
+    ringDark: '#0c142e',
+    ringMid: '#1d356e',
+    ringLight: '#3b64bf',
+    dotColor: '#fff2c2',
+    metalLight: '#fff7d6',
+    metalMid: '#ecc565',
+    metalDeep: '#8a621c',
+    plateBase: '#c79b3e',
+  },
 }
 
 export function resolveLocalizedText(
@@ -159,6 +169,8 @@ function shapePath(shape: string): string {
       return 'M150 14 L268 82 L268 218 L150 286 L32 218 L32 82 Z'
     case 'octagon':
       return 'M100 18 L200 18 L282 100 L282 200 L200 282 L100 282 L18 200 L18 100 Z'
+    case 'star':
+      return 'M150 12 L196 39 L248 52 L261 104 L288 150 L261 196 L248 248 L196 261 L150 288 L104 261 L52 248 L39 196 L12 150 L39 104 L52 52 L104 39 Z'
     case 'compass':
     case 'coin':
     default:
@@ -178,6 +190,8 @@ function shapeInnerPath(shape: string): string {
       return 'M150 26 L256 88 L256 212 L150 274 L44 212 L44 88 Z'
     case 'octagon':
       return 'M106 30 L194 30 L270 106 L270 194 L194 270 L106 270 L30 194 L30 106 Z'
+    case 'star':
+      return 'M150 24 L192 49 L239 61 L251 108 L276 150 L251 192 L239 239 L192 251 L150 276 L108 251 L61 239 L49 192 L24 150 L49 108 L61 61 L108 49 Z'
     case 'compass':
     case 'coin':
     default:
@@ -251,6 +265,17 @@ function shapeEmblemSvg(badgeId: string, shape: string, uid: string, palette: Th
         <path d="M150 93 V125" stroke="${palette.metalLight}" stroke-width="1.8" stroke-linecap="round"/>
         <polygon points="150,99 154,105 150,111 146,105" fill="${palette.metalLight}"/>
         <path d="M139 97 L131 93 L128 89 M161 97 L169 93 L172 89 M138 104 H129 M162 104 H171 M140 112 L132 117 L129 122 M160 112 L168 117 L171 122" stroke="url(#text-${uid})" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    `
+  }
+  if (badgeId === 'stargazer' || shape === 'star') {
+    return `
+      <g filter="url(#emboss-${uid})">
+        <polygon points="150,76 156.8,93.7 175.7,94.7 160.9,106.6 165.9,124.8 150,114.5 134.1,124.8 139.1,106.6 124.3,94.7 143.2,93.7" fill="url(#text-${uid})" fill-opacity="0.28" stroke="url(#text-${uid})" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M150 76 L150 103 L175.7 94.7 M150 103 L165.9 124.8 M150 103 L134.1 124.8 M150 103 L124.3 94.7" stroke="${palette.metalLight}" stroke-width="1.35" opacity="0.82"/>
+        <circle cx="150" cy="103" r="3.4" fill="${palette.metalLight}"/>
+        <path d="M126 78 L128 82 L132 84 L128 86 L126 90 L124 86 L120 84 L124 82 Z" fill="${palette.metalLight}" opacity="0.9"/>
+        <path d="M174 78 L175.5 81 L178.5 82.5 L175.5 84 L174 87 L172.5 84 L169.5 82.5 L172.5 81 Z" fill="${palette.metalLight}" opacity="0.82"/>
       </g>
     `
   }

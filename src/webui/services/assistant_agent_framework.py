@@ -413,7 +413,7 @@ def _bound_history(history: list) -> list:
 
 class DiceFrameModel(Model):
     def __init__(self, client, emit: Callable, language: str, max_tokens: int, max_steps: int,
-                 task_max_tokens: int):
+                 task_max_tokens: int, *, tool_domains: dict[str, str] | None = None):
         super().__init__()
         self.client = client
         self.emit = emit
@@ -422,6 +422,7 @@ class DiceFrameModel(Model):
         self.max_steps = max_steps
         self.response_correction = ""
         self.task_max_tokens = task_max_tokens
+        self.tool_domains = dict(tool_domains or {})
         # Only reported usage counts. Missing usage isn't a zero-cost guarantee.
         self.task_used = 0
         # 折叠出来的滚动摘要：被淘汰的对话以叙述形式继续随 payload 带下去。
@@ -522,6 +523,19 @@ class DiceFrameModel(Model):
             project_observations = [part.get('content') for message in history for part in message.get('parts', [])
                                     if part.get('part_kind') == 'tool-return'
                                     and part.get('tool_name') in READ_TOOLS]
+            output_names = {tool.name for tool in parameters.output_tools}
+            schema_chars_by_domain: dict[str, int] = {}
+            tool_counts_by_domain: dict[str, int] = {}
+            for schema in schemas:
+                name = schema['function']['name']
+                if name in output_names:
+                    domain = 'output'
+                else:
+                    domain = self.tool_domains.get(name, 'discovery')
+                schema_chars_by_domain[domain] = (
+                    schema_chars_by_domain.get(domain, 0) + len(json.dumps(schema, ensure_ascii=False))
+                )
+                tool_counts_by_domain[domain] = tool_counts_by_domain.get(domain, 0) + 1
             usage_logger.info('agent_request_history %s', json.dumps({
                 'run_id': usage_run_id.get(), 'history_chars': len(user_message),
                 'instructions_chars': len(instructions),
@@ -529,7 +543,9 @@ class DiceFrameModel(Model):
                 # 把固定开销低估数倍（实测 31 个工具 = 19982 chars，而
                 # instructions_chars 只有 5390），看起来像“历史吃掉了预算”。
                 'schema_chars': len(json.dumps(schemas, ensure_ascii=False)),
+                'schema_chars_by_domain': schema_chars_by_domain,
                 'tool_count': len(schemas),
+                'tool_counts_by_domain': tool_counts_by_domain,
                 'folded_chars': len(self.folded_history),
                 'creator_observations': len(project_observations),
                 'creator_observation_chars': sum(len(part) if isinstance(part, str)
@@ -592,8 +608,10 @@ class DiceFrameModel(Model):
 
 async def execute_agent(client, tools, instructions: str, payload: dict, emit: Callable,
                         language: str, max_tokens: int, max_steps: int,
-                        *, task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS, run_id: str | None = None):
-    model = DiceFrameModel(client, emit, language, max_tokens, max_steps, task_max_tokens)
+                        *, task_max_tokens: int = DEFAULT_TASK_MAX_TOKENS, run_id: str | None = None,
+                        tool_domains: dict[str, str] | None = None):
+    model = DiceFrameModel(client, emit, language, max_tokens, max_steps, task_max_tokens,
+                           tool_domains=tool_domains)
     agent = Agent(model,
         output_type=[FinalAnswer, str, DeferredToolRequests], tools=tools,
         instructions=instructions, retries=3, name="DF Agent")
