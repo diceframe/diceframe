@@ -11,8 +11,7 @@ import { playContextQuery } from '@/navigation/appNavigation'
 
 const route = useRoute()
 const router = useRouter()
-const { locale, t } = useLocale()
-const zh = computed(() => locale.value.startsWith('zh'))
+const { t } = useLocale()
 
 const games = ref<GameSummary[]>([])
 const loadedOnce = ref(false)
@@ -42,7 +41,7 @@ const displayLabel = computed(() => {
   if (!selectedGameKey.value) return t('lobby')
   const fromList = activeGame.value?.world_name?.trim()
   if (fromList) return fromList
-  const cached = readCurrentGameName().trim()
+  const cached = readCurrentGameName(selectedGameKey.value).trim()
   if (cached) return cached
   return selectedGameKey.value
 })
@@ -62,7 +61,7 @@ const options = computed<DropdownOption[]>(() => {
   }
   items.push({
     key: 'action:overview',
-    label: zh.value ? '查看全部对局（大厅）' : 'All tables (Lobby)',
+    label: t('headerAllTablesLobby'),
   })
   return items
 })
@@ -152,5 +151,21 @@ function onSelect(key: string | number) {
 .header-table-caret {
   flex: none;
   opacity: .68;
+}
+
+@media (max-width: 1260px) {
+  .header-table-switcher {
+    max-width: 128px;
+    padding: 0 8px;
+  }
+}
+
+@media (max-width: 800px) {
+  .header-table-switcher {
+    max-width: 108px;
+  }
+  .header-table-name {
+    max-width: 58px;
+  }
 }
 </style>

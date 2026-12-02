@@ -2,13 +2,18 @@
 import { computed } from 'vue'
 import { useLocale } from '@/composables/useLocale'
 
-defineProps<{ kicker: string; title: string; description?: string; headingAriaLabel?: string; compact?: boolean }>()
+const props = defineProps<{
+  kicker: string
+  title: string
+  description?: string
+  headingAriaLabel?: string
+  compact?: boolean
+  alwaysShowKicker?: boolean
+}>()
 const { locale } = useLocale()
 // In English the kicker and title are both English and often repeat each other —
-// hide the kicker to avoid redundancy. In all other locales the kicker stays
-// (Chinese gets an English kicker + Chinese title; other locales get English
-// kicker + native title, which provides useful bilingual context).
-const showKicker = computed(() => locale.value !== 'en')
+// hide the kicker to avoid redundancy unless the caller carries a distinct category/meta label.
+const showKicker = computed(() => Boolean(props.alwaysShowKicker) || locale.value !== 'en')
 </script>
 
 <template>

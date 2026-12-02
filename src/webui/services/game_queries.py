@@ -128,7 +128,7 @@ def _combat_extension_projection(
 # the join page, nothing about who sits at the table or how the story goes.
 LOBBY_DETAIL_FIELDS = (
     "game_key", "player_access_open", "player_count", "max_players",
-    "has_room_password", "world_name", "scene", "rule_id", "gm_title", "solo_mode",
+    "has_room_password", "world_name", "scene", "rule_id", "solo_mode",
 )
 # Lobby fields that carry story text: behind a room password they are only for
 # visitors who already passed it (hold a valid room_token).

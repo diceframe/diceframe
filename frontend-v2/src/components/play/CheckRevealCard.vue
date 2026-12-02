@@ -109,7 +109,7 @@ const natBadge = computed(() => {
   if (!revealed.value) return ''
   const check = props.check
   if (typeof check.threshold === 'number') return ''
-  if (check.dice && !String(check.dice).toLowerCase().includes('d20')) return ''
+  if (!check.dice || !/^(?:1)?d20$/i.test(String(check.dice).trim())) return ''
   if (check.roll === 20) return 'NAT 20'
   if (check.roll === 1) return 'NAT 1'
   return ''
@@ -201,7 +201,7 @@ onUnmounted(() => { stopRevealAnimation(); if (trayTimer !== undefined) window.c
     <div class="check-reveal-head">
       <span class="check-die" :class="{ 'has-nat': Boolean(natBadge) }" aria-hidden="true">
         <span>{{ revealed ? displayScore : '✦' }}</span>
-        <em v-if="natBadge" class="check-die-nat">{{ natBadge }}</em>
+        <em v-if="natBadge" class="check-die-nat" :class="natBadge === 'NAT 1' ? 'is-nat-1' : 'is-nat-20'">{{ natBadge }}</em>
       </span>
       <div class="check-reveal-meta">
         <div class="check-title-line">
@@ -294,7 +294,7 @@ onUnmounted(() => { stopRevealAnimation(); if (trayTimer !== undefined) window.c
 .check-die-chip small{font-size:10px;font-weight:400}
 .check-die{position:relative;display:grid;place-items:center;width:44px;height:44px;border:1px solid color-mix(in srgb,var(--df-accent-strong) 34%,var(--df-border-soft));border-radius:11px;background:rgba(0,0,0,.22);font-size:19px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--df-accent-strong)}
 .check-die-nat{position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);padding:0 4px;border-radius:4px;background:var(--df-accent-strong);color:#17120a;font:800 8px/1.35 inherit;font-style:normal;letter-spacing:.04em;white-space:nowrap}
-.fumble .check-die-nat{background:var(--df-danger);color:#fff}
+.check-die-nat.is-nat-1,.fumble .check-die-nat{background:var(--df-danger);color:#fff}
 .rolling .check-die{animation:check-roll .72s cubic-bezier(.2,.8,.2,1) infinite}
 .check-verdict{display:inline-flex;align-items:center;padding:4px 10px;border:1px solid var(--df-border-soft);border-radius:999px;background:color-mix(in srgb,var(--df-surface-2) 70%,transparent);color:var(--df-text);font-size:12px;font-weight:700;white-space:nowrap}
 .success .check-verdict{color:var(--df-success);border-color:color-mix(in srgb,var(--df-success) 45%,transparent);background:color-mix(in srgb,var(--df-success) 13%,transparent)}

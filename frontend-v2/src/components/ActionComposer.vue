@@ -464,8 +464,8 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--df-danger) 16%, transparent);
 }
 
-@media (max-width: 800px) {
-  .quick-actions-toggle, .quick-actions button { min-height: 44px; }
+@media (pointer: coarse), (max-width: 800px) {
+  .composer-guidance summary, .quick-actions-toggle, .quick-actions button { min-height: 44px; }
 }
 
 @container action-composer (max-width: 260px) {

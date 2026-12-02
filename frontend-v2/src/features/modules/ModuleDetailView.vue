@@ -250,7 +250,7 @@ async function run(action: ModuleAction) {
       <!-- ── 顶栏 ── -->
       <div class="mod-header">
         <RouterLink :to="{ name: 'modules' }" class="mod-back-link">← {{ t('modulesBack') }}</RouterLink>
-        <ContentPageHeader compact :kicker="moduleCategoryLabel(module, copy)" :title="module.name">
+        <ContentPageHeader compact always-show-kicker :kicker="moduleCategoryLabel(module, copy)" :title="module.name">
           <template #meta>
             <p class="mod-header-meta">
               <span>v{{ module.version }}</span>

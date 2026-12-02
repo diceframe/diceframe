@@ -45,7 +45,7 @@ async function submit(): Promise<void> {
 
 <template>
   <Modal :title="t('kpQuestionTitle', { gm: hostTitle })" dialog-class="kp-question-dialog" @close="emit('close')">
-    <p class="kp-question-boundary">{{ t('kpQuestionBoundary') }}</p>
+    <p class="kp-question-boundary">{{ t('kpQuestionBoundary', { gm: hostTitle }) }}</p>
     <label class="kp-question-field">
       <span>{{ t('kpQuestionLabel') }}</span>
       <textarea
