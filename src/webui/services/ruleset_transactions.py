@@ -566,7 +566,7 @@ async def _execute_automatic_resume_transaction(
                 error={
                     "ok": False, "handled": True, "resumed": False,
                     "code": "REWRITE_IN_PROGRESS", "error_code": "REWRITE_IN_PROGRESS",
-                    "error": "historical rewrite is in progress",
+                    "error": t("webui.services.ruleset_transactions.rewrite_in_progress"),
                 },
             )
         async with instance._lock:

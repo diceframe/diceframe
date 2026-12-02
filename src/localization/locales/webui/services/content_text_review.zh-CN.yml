@@ -1,0 +1,4 @@
+# src/webui/services/content_text_review.py 返回给请求方的提示。
+"zh-CN":
+  receipt_not_persisted_after_saved: "资源已保存，但其回执无法持久化；请先检查已保存的库再重试"
+  receipt_not_persisted_completion: "内容已保存，但完成回执无法持久化"

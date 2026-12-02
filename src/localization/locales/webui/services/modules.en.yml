@@ -1,0 +1,3 @@
+# src/webui/services/modules.py 返回给请求方的提示。
+"en":
+  marketplace_not_wired: "The module marketplace is not connected"

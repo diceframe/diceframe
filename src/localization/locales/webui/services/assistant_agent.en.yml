@@ -1,0 +1,4 @@
+# src/webui/services/assistant_agent.py 返回给请求方的提示。
+"en":
+  project_not_accessible: "project not accessible"
+  execution_interrupted: "Execution interrupted; resume to reconcile owner receipts"

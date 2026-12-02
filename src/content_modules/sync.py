@@ -33,6 +33,7 @@ from src.content_modules.plan import (
 )
 from src.content_modules.refs import CONTENT_KIND_REGISTRY, ContentRefError
 from src.engine.world.contracts import canonical_id
+from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
 
@@ -247,7 +248,7 @@ def commit(
         if confirmed_digest != view["plan_digest"]:
             return {
                 "ok": False, "error_code": PLAN_STALE,
-                "error": "the server state changed since the preview; review the new plan",
+                "error": t("content_modules.sync.plan_stale"),
                 "preview": view,
             }
         resolved: dict[str, Decision | None] = {}
@@ -277,7 +278,7 @@ def commit(
                 failed = True
                 results.append({
                     "client_ref": plan.entries[0][0], "status": "error",
-                    "error_code": IMPORT_FAILED, "error": "the server could not import this item",
+                    "error_code": IMPORT_FAILED, "error": t("content_modules.sync.import_failed"),
                 })
                 for later in plans[index + 1:]:
                     results.extend(

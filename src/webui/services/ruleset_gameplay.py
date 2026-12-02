@@ -50,9 +50,12 @@ from src.rulesets.remote_adapter import RemoteRulesetRuntimeAdapter
 from src.llm.seat_policy import SeatRuntime
 from src.webui.services import adventure_commands, hosted_combat, ruleset_transactions
 from src.localization.messages import t
+from src.webui.errors import error_payload
 
 
 logger = logging.getLogger("trpg")
+
+_NS = "webui.services.ruleset_gameplay"
 
 
 def _RNG_UNSET() -> Any:  # pragma: no cover - identity sentinel, never called
@@ -1176,9 +1179,9 @@ async def resume_authoritative_combat(
     )
     if not resume_outcome.ok:
         return resume_outcome.error or {
-            "ok": False, "handled": True, "resumed": False,
-            "code": "AUTOMATIC_TURN_FAILED", "error_code": "AUTOMATIC_TURN_FAILED",
-            "error": "automatic turn failed",
+            **error_payload(f"{_NS}.automatic_turn_failed", code="AUTOMATIC_TURN_FAILED"),
+            "code": "AUTOMATIC_TURN_FAILED",
+            "handled": True, "resumed": False,
         }
     if not resume_outcome.resumed:
         return {

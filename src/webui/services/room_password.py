@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from src.engine.modules import room_access
+from src.webui.errors import error_payload
 
 logger = logging.getLogger("trpg")
 
@@ -63,7 +64,7 @@ async def verify_and_issue_room_token(
     """Return ``(response body, HTTP status)`` for a room password attempt."""
     stored = room_access.room_password_hash(instance)
     if not stored:
-        return {"ok": False, "error": "该游戏未设置房间密码", "error_code": "room_password_not_set"}, 400
+        return error_payload("webui.services.room_password.room_password_not_set", code="room_password_not_set"), 400
     # PBKDF2 is deliberately slow; keep it off the event loop. The thread
     # only sees the hash read here, never the live instance.
     matched = await asyncio.to_thread(room_access.verify_room_password_hash, password, stored)

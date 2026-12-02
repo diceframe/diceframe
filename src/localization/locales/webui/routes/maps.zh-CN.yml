@@ -2,3 +2,4 @@
 "zh-CN":
   background_gm_only: "仅 GM 可修改地图背景"
   background_missing: "地图背景不存在"
+  conversion_unconfirmed: "创建战术场景前请确认转换结果与网格"

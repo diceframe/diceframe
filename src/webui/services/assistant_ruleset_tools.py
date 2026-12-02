@@ -28,6 +28,7 @@ from typing import Any, Callable
 
 from src.application_actions import ApplicationAction
 from src.engine.modules import ruleset_runtime
+from src.localization.messages import t
 from src.webui.services._common import is_game_gm
 
 #: Cover levels a GM may declare, in ascending order (SRD 5.2.1).
@@ -225,7 +226,7 @@ def dnd2024_tools(
             return {
                 'ok': False,
                 'error_code': 'FORBIDDEN',
-                'error': 'Only the GM can declare cover',
+                'error': t("webui.services.assistant_ruleset_tools.cover_gm_only"),
             }
         # 兜底：目标或阶段不对时，把"现在能填什么"直接回给模型，而不是让它
         # 对着一条校验错误猜 id 的写法。两条都在提交意图之前判，所以失败的
@@ -235,7 +236,7 @@ def dnd2024_tools(
             return {
                 'ok': False,
                 'error_code': 'COMBAT_NOT_ACTIVE',
-                'error': 'Cover can only be declared while combat is active',
+                'error': t("webui.services.assistant_ruleset_tools.cover_combat_inactive"),
             }
         targets = _targetable_actors(game)
         target_id = str(args['target_id'])
@@ -243,7 +244,10 @@ def dnd2024_tools(
             return {
                 'ok': False,
                 'error_code': 'UNKNOWN_TARGET',
-                'error': f'{target_id!r} is not a player or enemy in this game',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.target_not_participant",
+                    target=repr(target_id),
+                ),
                 'targets': targets,
             }
         # 版本由服务端现读：模型不必猜，guard 仍然锁住整个规则状态。
@@ -270,14 +274,14 @@ def dnd2024_tools(
             return {
                 'ok': False,
                 'error_code': 'FORBIDDEN',
-                'error': 'Only the game master can apply or remove conditions',
+                'error': t("webui.services.assistant_ruleset_tools.condition_gm_only"),
             }
         combat = _ruleset_state(game).get('combat') or {}
         if str(combat.get('status') or '') != 'active':
             return {
                 'ok': False,
                 'error_code': 'COMBAT_NOT_ACTIVE',
-                'error': 'Conditions are adjudicated during combat; start combat first',
+                'error': t("webui.services.assistant_ruleset_tools.condition_combat_inactive"),
             }
         targets = _targetable_actors(game)
         target_id = str(args['target_id'])
@@ -285,7 +289,10 @@ def dnd2024_tools(
             return {
                 'ok': False,
                 'error_code': 'UNKNOWN_TARGET',
-                'error': f'{target_id!r} is not a player or enemy in this game',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.target_not_participant",
+                    target=repr(target_id),
+                ),
                 'targets': targets,
             }
         action = str(args['action'])
@@ -297,7 +304,7 @@ def dnd2024_tools(
             return {
                 'ok': False,
                 'error_code': 'invalid_arguments',
-                'error': 'action must be apply or remove, and condition must not be empty',
+                'error': t("webui.services.assistant_ruleset_tools.condition_arguments_invalid"),
             }
         if action == 'apply':
             # 施加只认规则书状态；移除是清理动作，所以不查目录。
@@ -306,13 +313,16 @@ def dnd2024_tools(
                 return {
                     'ok': False,
                     'error_code': 'condition_catalog_unavailable',
-                    'error': 'This ruleset exposes no conditions the GM can hand out',
+                    'error': t("webui.services.assistant_ruleset_tools.condition_catalog_unavailable"),
                 }
             if condition not in {row['id'] for row in catalog}:
                 return {
                     'ok': False,
                     'error_code': 'unknown_condition',
-                    'error': f'{condition!r} is not a rulebook condition',
+                    'error': t(
+                        "webui.services.assistant_ruleset_tools.unknown_condition",
+                        condition=repr(condition),
+                    ),
                     'conditions': catalog,
                 }
         intent = {

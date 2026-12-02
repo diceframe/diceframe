@@ -20,3 +20,4 @@
   release_schema_missing: "The Release is missing the configuration schema: %{config_path}"
   release_schema_not_object: "The configuration schema in the Release must be an object"
   snapshot_download_failed: "Downloading the plugin repository snapshot failed"
+  artifact_hash_mismatch: "approved artifact hash mismatch"

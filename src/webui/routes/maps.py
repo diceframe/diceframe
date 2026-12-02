@@ -59,7 +59,7 @@ async def api_map_background_update(request: web.Request) -> web.Response:
     api = _get_api(request)
     detail = api.game_detail(game_key)
     if not detail:
-        return web.json_response({"error": "游戏不存在", "error_code": "game_not_found"}, status=404)
+        return web.json_response({"error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
     if request.get("user_id", "") != detail.get("gm_uid", ""):
         return web.json_response({"error": t("webui.routes.maps.background_gm_only"), "error_code": "route_maps_background_gm_only"}, status=403)
 
@@ -89,7 +89,7 @@ async def api_map_background_to_tactical_scene(request: web.Request) -> web.Resp
     if not isinstance(body, dict):
         return web.json_response(
             {"ok": False, "error_code": "map_background_unconfirmed",
-             "error": "Confirm the conversion and its grid before creating a tactical scene."},
+             "error": t("webui.routes.maps.conversion_unconfirmed")},
             status=400,
         )
     pool = request.app.get("connection_pool")

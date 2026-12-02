@@ -17,6 +17,8 @@ import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Sequence
 
+from src.localization.messages import t
+
 
 MAX_JOBS = 256
 MAX_IDEMPOTENCY_KEY = 160
@@ -169,7 +171,7 @@ class WorkerJobStore:
             raise WorkerJobError("worker job is leased by another runner")
         if status == "running" and expires <= now:
             row["status"] = "interrupted"
-            row["error"] = "worker lease expired; result is unconfirmed"
+            row["error"] = t("creator.worker_jobs.worker_lease_expired")
             status = "interrupted"
         if status not in {"queued", "failed", "timeout", "interrupted"}:
             raise WorkerJobError("worker job is not claimable")
@@ -222,7 +224,7 @@ class WorkerJobStore:
                     "status": "interrupted",
                     "lease_id": "",
                     "lease_expires_at": 0.0,
-                    "error": "worker lease expired; result is unconfirmed",
+                    "error": t("creator.worker_jobs.worker_lease_expired"),
                     "updated_at": current,
                 })
                 recovered.append(str(job_id))

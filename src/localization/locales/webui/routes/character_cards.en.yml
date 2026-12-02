@@ -1,0 +1,3 @@
+# src/webui/routes/character_cards.py 返回给请求方的提示。
+"en":
+  request_not_an_object: "request must be an object"

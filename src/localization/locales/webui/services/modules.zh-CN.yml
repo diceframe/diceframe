@@ -1,0 +1,3 @@
+# src/webui/services/modules.py 返回给请求方的提示。
+"zh-CN":
+  marketplace_not_wired: "模组市场尚未接入"

@@ -21,6 +21,7 @@ from typing import Any, Callable
 from src.application_actions import ActionRegistry, visible_domain
 from src.application_action_execution import ActionExecutionContext, ActionExecutionStopped
 from src.assistant_agent_limits import DEFAULT_RUN_STEPS, DEFAULT_TASK_MAX_TOKENS
+from src.localization.messages import t
 from src.tool_arguments import validate_arguments
 from src.webui.services.assistant_agent_contracts import AgentTool, _digest, safe_data
 from src.webui.services.assistant_authorization import current_authorization, make_authorization, permits
@@ -179,7 +180,7 @@ def _creator_project_card(store: Any, owner: str, project_id: str) -> dict | Non
         project = store.read(owner, project_id)["project"]
     except (KeyError, ValueError, PermissionError):
         return {
-            "error": "project not accessible",
+            "error": t("webui.services.assistant_agent.project_not_accessible"),
             "error_code": "creator_project_not_accessible",
             "project_id": project_id,
         }
@@ -1334,7 +1335,7 @@ class AgentRuntime:
                     result = {**deepcopy(plan.get('execution_state', {}).get('report') or {}),
                               'ok': False, 'status': 'interrupted',
                               'error_code': 'agent_execution_interrupted',
-                              'error': 'Execution interrupted; resume to reconcile owner receipts'}
+                              'error': t("webui.services.assistant_agent.execution_interrupted")}
                     response = {'ok': False, 'result': result}
                 else:
                     session.data["status"] = "recovery_required"

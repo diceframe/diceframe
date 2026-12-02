@@ -1,0 +1,7 @@
+# src/webui/routes/launcher.py 返回给请求方的提示。
+"zh-CN":
+  boot_id_mismatch: "boot_id 不匹配"
+  link_unavailable: "启动器握手不可用"
+  nonce_invalid: "nonce 无效"
+  request_invalid: "请求无效"
+  signature_invalid: "签名无效"

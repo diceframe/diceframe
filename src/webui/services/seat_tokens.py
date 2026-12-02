@@ -18,6 +18,9 @@ from typing import Any, Awaitable, Callable
 
 from src.engine.modules import room_access
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.seat_tokens"
 
 GameKey = tuple[str, ...]
 
@@ -52,7 +55,7 @@ class SeatTokenService:
         key = self.d.parse_game_key(game_key)
         inst = self.d.get_instance(key)
         if not inst:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found", "status": 404}
+            return {**error_payload(f"{_NS}.game_not_found", code="game_not_found"), "status": 404}
         uid = str(uid or "")
         # Credential delivery stays possible on a frozen or ended run: players
         # still need to reach their settled characters and the archive.
@@ -97,7 +100,7 @@ class SeatTokenService:
         key = self.d.parse_game_key(game_key)
         inst = self.d.get_instance(key)
         if not inst:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found", "status": 404}
+            return {**error_payload(f"{_NS}.game_not_found", code="game_not_found"), "status": 404}
         session_uid = str(session_uid or "")
         async with inst.authoritative_write(administrative=True) as entered:
             if not entered:

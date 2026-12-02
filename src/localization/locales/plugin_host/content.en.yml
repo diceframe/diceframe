@@ -14,3 +14,5 @@
   locale_target_mismatch: "The plugin locale target does not match the resource"
   locale_unknown_fields: "The plugin locale contains unknown top-level fields: %{fields}"
   world_template_not_object: "The plugin world template must be a JSON object: %{path}"
+  rulebook_missing: "The rulebook does not exist"
+  rulebook_gm_only: "The rulebook requires GM permission"

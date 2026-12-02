@@ -70,6 +70,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("trpg")
 
+_NS = "webui.services.turns"
+
 # 控制权拒绝真人提交时的对外文案；键与 player_control.SUBMISSION_BLOCK_CODES 一致。
 _SUBMISSION_BLOCK_MESSAGES = {
     "PLAYER_AI_CONTROLLED": "该角色当前由 AI 托管，真人无法提交行动（可先接管该角色）",
@@ -204,7 +206,7 @@ def _gate_rejection(instance: "GameInstance", actor_uid: str, code: str) -> Turn
         # Preserve the existing error-only membership response contract.
         # ADR-0015 §4 的 R4-a 例外：这个 error-only 响应由出口补码，
         # 抛出点不声明（tests/test_player_control_authority.py 保护它）。
-        return _result({"error": "未加入本局，请先通过邀请链接加入"}, 403)
+        return _result({"error": t(f"{_NS}.player_not_in_game")}, 403)
     if code in SUBMISSION_BLOCK_CODES:
         return _result({
             "ok": False,
@@ -218,7 +220,7 @@ def _gate_rejection(instance: "GameInstance", actor_uid: str, code: str) -> Turn
             "error": t("webui.services.turns.authoritative_combat_active"),
         }, 409)
     if code == ACTOR_DECEASED:
-        return _result({"error": "角色已死亡，无法提交行动", "error_code": code}, 403)
+        return _result({"error": t(f"{_NS}.actor_deceased"), "error_code": code}, 403)
     if code == ECONOMY_DECISION_PENDING:
         return _result(economy_decision_pending_payload(instance, actor_uid), 409)
     if code == RUN_CHANGED:
@@ -227,7 +229,7 @@ def _gate_rejection(instance: "GameInstance", actor_uid: str, code: str) -> Turn
         }, 409)
     if code == ROUND_PROCESSING:
         return _result({
-            "error": "本轮正在推进剧情，请等待下一轮开始", "phase": "processing", "error_code": code,
+            "error": t(f"{_NS}.round_processing"), "phase": "processing", "error_code": code,
         }, 409)
     if code == ADVENTURE_ENDED:
         return _result({
@@ -884,7 +886,7 @@ async def resume_after_control_change(
         dependencies.parse_game_key(game_key)
     )
     if not instance:
-        return _result({"ok": False, "resumed": False, "error": "游戏不存在", "error_code": "game_not_found"}, 404)
+        return _result({"ok": False, "resumed": False, "error": t(f"{_NS}.game_not_found"), "error_code": "game_not_found"}, 404)
 
     if not progression.accepts_narrative(instance):
         return _result({'ok': True, 'resumed': False, 'reason': 'profile_progression'})
@@ -969,7 +971,7 @@ async def submit_action(
         dependencies.parse_game_key(game_key)
     )
     if not instance:
-        return _result({"error": "游戏不存在，请刷新页面重新开始", "error_code": "game_not_found"}, 404)
+        return _result({"error": t(f"{_NS}.game_not_found_refresh"), "error_code": "game_not_found"}, 404)
     gameplay_registry = getattr(dependencies, "gameplay_registry", None)
     if gameplay_registry is not None:
         mode_id = str(adventure_runtime_state.play_mode(instance) or "free")
@@ -977,7 +979,7 @@ async def submit_action(
             return _result({
                 "ok": False,
                 "error_code": "UNSUPPORTED_GAMEPLAY",
-                "error": f"当前客户端/服务端未安装玩法扩展：{mode_id}",
+                "error": t(f"{_NS}.unsupported_gameplay", mode_id=mode_id),
                 "play_mode": mode_id,
             }, 409)
     rule = dependencies.load_rule_for_game(instance)
@@ -1065,7 +1067,7 @@ async def submit_action(
             and int(existing_action.get("revision_count", 1) or 1) >= 3
             and not (confirm and existing_pending_roll)
         ):
-            return _result({"error": "本轮行动已修改 3 次，请等待其他玩家或 GM 推进", "error_code": "action_revision_limit"}, 400)
+            return _result({"error": t(f"{_NS}.action_revision_limit"), "error_code": "action_revision_limit"}, 400)
 
         # Forward only nonempty tokens: existing callers and test adapters keep
         # their original call shape. Aggregate checks run after its state lock.
@@ -1200,7 +1202,7 @@ async def continue_after_decision(
         dependencies.parse_game_key(game_key)
     )
     if not instance:
-        return _result({"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}, 404)
+        return _result({"ok": False, "error": t(f"{_NS}.game_not_found"), "error_code": "game_not_found"}, 404)
     await _retry_external_economy_effects(dependencies, instance)
     if has_blocking_economy_decision(
         instance, auto_reward_gold_cap=_auto_reward_cap(dependencies, instance),
@@ -1240,7 +1242,7 @@ async def advance_round(
         dependencies.parse_game_key(game_key)
     )
     if not instance:
-        return _result({"error": "not found", "error_code": "game_not_found"}, 404)
+        return _result({"error": t(f"{_NS}.game_not_found"), "error_code": "game_not_found"}, 404)
     if actor_uid != instance.gm_uid:
         return _result({"ok": False, "error": t("webui.services.turns.advance_gm_only"), "error_code": "turns_advance_gm_only"}, 403)
     progression.require_writable(instance)

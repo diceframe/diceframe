@@ -13,6 +13,9 @@ from typing import Any, Awaitable, Callable
 
 from src.engine.modules import check_reveals, checks
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.check_reveals"
 
 GameKey = tuple[str, ...]
 
@@ -49,7 +52,7 @@ class CheckRevealService:
         key = self.d.parse_game_key(game_key)
         inst = self.d.get_instance(key)
         if not inst:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found", "status": 404}
+            return {**error_payload(f"{_NS}.game_not_found", code="game_not_found"), "status": 404}
         uid = str(uid or "")
         if not uid:
             return {

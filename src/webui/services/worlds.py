@@ -290,7 +290,7 @@ def update_world(
         return error_payload("webui.services.worlds.world_id_invalid", code="invalid_world_id")
     world = dependencies.lorebook.get_world(world_id)
     if not world:
-        return {"ok": False, "error": "世界不存在", "error_code": "world_not_found"}
+        return error_payload("webui.services.worlds.world_not_found", code="world_not_found")
     if not isinstance(name, str):
         return error_payload("webui.services.worlds.name_not_text")
     name = name.strip()
@@ -519,7 +519,7 @@ def update_world_gm_style(
     if not world_id:
         return error_payload("webui.services.worlds.world_id_missing", code="invalid_world_id")
     if dependencies.lorebook.get_world(world_id) is None:
-        return {"ok": False, "error": "世界不存在", "error_code": "world_not_found"}
+        return error_payload("webui.services.worlds.world_not_found", code="world_not_found")
     worlds_dir = dependencies.worlds_dir
     if not worlds_dir:
         return error_payload("webui.services.worlds.template_dir_unconfigured")
@@ -561,7 +561,7 @@ def set_user_world_scene_image(
     if not world_id:
         return error_payload("webui.services.worlds.world_id_missing", code="invalid_world_id")
     if dependencies.lorebook.get_world(world_id) is None:
-        return {"ok": False, "error": "世界不存在", "error_code": "world_not_found"}
+        return error_payload("webui.services.worlds.world_not_found", code="world_not_found")
     worlds_dir = dependencies.worlds_dir
     if not worlds_dir:
         return error_payload("webui.services.worlds.template_dir_unconfigured")
@@ -716,7 +716,7 @@ def get_world_definition(
         if data is not None:
             source = "user"
     if data is None:
-        return {"ok": False, "error": "世界不存在", "error_code": "world_not_found"}
+        return error_payload("webui.services.worlds.world_not_found", code="world_not_found")
 
     effective_language = str(
         data.get("active_locale") or data.get("language") or requested_language or DEFAULT_LANGUAGE,
@@ -804,7 +804,7 @@ def import_entries(
 
     world_id = str(world_id or "").strip()
     if dependencies.lorebook.get_world(world_id) is None:
-        return {"ok": False, "error": "世界不存在", "error_code": "world_not_found"}
+        return error_payload("webui.services.worlds.world_not_found", code="world_not_found")
     if not isinstance(entries, list) or not entries:
         return error_payload("webui.services.worlds.entries_required")
     if len(entries) > MAX_LOREBOOK_IMPORT_ENTRIES:
@@ -956,7 +956,7 @@ async def generate_lorebook_entries(dependencies: WorldDependencies, world_id: s
     target_book_id = str(book_id or dependencies.lorebook.primary_world_book_id(world_id))
     target_book = dependencies.lorebook.get_lorebook(target_book_id)
     if target_book is None:
-        return {"ok": False, "error": "lorebook target does not exist", "error_code": "lorebook_target_missing"}
+        return error_payload("webui.services.worlds.lorebook_target_missing", code="lorebook_target_missing")
     bindings = [
         binding for binding in dependencies.lorebook.list_bindings()
         if str(binding.get("book_id") or "") == target_book_id
@@ -989,7 +989,7 @@ async def generate_lorebook_entries(dependencies: WorldDependencies, world_id: s
                 allowed = True
                 break
         if not allowed:
-            return {"ok": False, "error": "lorebook target is outside the current world/game scope", "error_code": "lorebook_target_out_of_scope"}
+            return error_payload("webui.services.worlds.lorebook_target_out_of_scope", code="lorebook_target_out_of_scope")
 
     existing_entries = dependencies.lorebook.list_book_entries(target_book_id)
     raw_entries = await creator.generate_lorebook_entries(

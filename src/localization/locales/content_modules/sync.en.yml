@@ -1,0 +1,4 @@
+# src/content_modules/sync.py 返回给请求方的提示。
+"en":
+  plan_stale: "the server state changed since the preview; review the new plan"
+  import_failed: "the server could not import this item"

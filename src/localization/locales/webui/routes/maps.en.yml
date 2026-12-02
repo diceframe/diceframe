@@ -2,3 +2,4 @@
 "en":
   background_gm_only: "Only the GM can change the map background"
   background_missing: "The map background does not exist"
+  conversion_unconfirmed: "Confirm the conversion and its grid before creating a tactical scene."

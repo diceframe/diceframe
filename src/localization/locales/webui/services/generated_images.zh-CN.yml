@@ -3,6 +3,7 @@
   analyze_storyboard_gm_only: "仅 GM 可分析分镜"
   auto_storyboard_off: "自动分镜已关闭，当前按单图生成"
   description_required: "请填写画面描述"
+  game_not_found: "游戏不存在"
   game_or_image_service_unavailable: "游戏或图像服务不可用"
   game_restarted_image_not_saved: "本局已重开或重置，生成图片未写入新存档"
   generate_scene_gm_only: "仅 GM 可生成当前轮场景图"

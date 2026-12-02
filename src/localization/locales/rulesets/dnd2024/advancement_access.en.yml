@@ -1,0 +1,18 @@
+# src/rulesets/dnd2024/advancement_access.py 返回给请求方 / 写进对局的提示。
+"en":
+  mode_invalid: "Advancement mode must be milestone or xp"
+  authority_invalid: "Advancement authority must be ai_gm or gm"
+  character_missing: "The character does not exist"
+  max_level: "A level 20 character cannot advance further"
+  xp_reward_range: "The XP reward must be an integer from 1 to 1000000"
+  entitlement_missing: "This game has not granted this character an entitlement for this level"
+  no_eligible_characters: "No character can receive an advancement entitlement"
+  xp_mode_required: "This game is not in XP advancement mode"
+  xp_amount_invalid: "Enter a valid XP reward"
+  unknown_action: "Unknown advancement control action"
+  entitlement_granted: "%{name} gained an advancement entitlement."
+  xp_awarded: "%{name} gained %{amount} XP (%{total} total)."
+  entitlement_threshold: "%{name} reached the next level threshold and gained an advancement entitlement."
+  prompt_human_gm: "A human GM grants advancement in this game. Do not emit XP or MILESTONE tags."
+  prompt_xp: "This game uses XP advancement. Only after a concrete objective, quest, or encounter is completed, emit XP: <uid>: <positive integer> in the state tag section. Never award fixed XP per round or for ordinary conversation. The server grants one advancement entitlement at the threshold."
+  prompt_milestone: "This game uses milestone advancement. Only after the party completes a major chapter, primary objective, or equivalent milestone, emit MILESTONE: all or MILESTONE: <uid> in the state tag section. Never grant it repeatedly for ordinary scene progress."

@@ -1,0 +1,3 @@
+# src/webui/services/ruleset_transactions.py 返回给请求方的提示。
+"en":
+  rewrite_in_progress: "historical rewrite is in progress"

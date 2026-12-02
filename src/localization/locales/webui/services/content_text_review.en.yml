@@ -1,0 +1,4 @@
+# src/webui/services/content_text_review.py 返回给请求方的提示。
+"en":
+  receipt_not_persisted_after_saved: "Resource saved but its receipt could not be persisted; inspect the saved library before retrying"
+  receipt_not_persisted_completion: "Content saved; completion receipt could not be persisted"

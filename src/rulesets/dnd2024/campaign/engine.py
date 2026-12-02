@@ -10,6 +10,7 @@ from hashlib import sha256
 from typing import Any
 
 from src.engine.modules import ruleset_runtime
+from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.play.contracts import story_encounter_instance_id
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
@@ -462,7 +463,7 @@ class Dnd2024CampaignEngine:
                 return {
                     "ok": False,
                     "code": "INTENT_ID_CONFLICT",
-                    "error": "intent_id was already used for a different request",
+                    "error": t("rulesets.dnd2024.campaign.engine.intent_id_conflict"),
                 }
             return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
         validation = self.validate_intent(instance, intent)

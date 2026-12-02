@@ -705,7 +705,7 @@ class WebAPI:
 
     def preview_module_import(self, payload: bytes) -> dict[str, Any]:
         if self._plugins is None:
-            return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled"}
+            return error_payload("webui.api.plugin_host_disabled", code="plugin_host_disabled")
         # FIX-01 §3.3：预览与安装共用同一套深度校验（真实解压 + Adventure/catalog
         # 真装载），所以"预览显示 blocker"与"直接 API 安装被拒"结论一致。
         return self._plugins.validate_package(
@@ -1109,11 +1109,10 @@ class WebAPI:
         )
         if not result.get("ok") or self._plugins is None:
             if result.get("ok") and self._plugins is None:
-                return {
-                    "ok": False,
-                    "error": "插件宿主未启用，无法完成包预检",
-                    "error_code": "plugin_host_disabled",
-                }
+                return error_payload(
+                    "webui.api.plugin_host_disabled_package_precheck",
+                    code="plugin_host_disabled",
+                )
             return result
         payload = result["payload"]
         try:
@@ -2519,9 +2518,7 @@ class WebAPI:
             target_rule_id = str(getattr(target_rule, "rule_id", "") or "").strip()
             if source_rule_id and target_rule_id and source_rule_id != target_rule_id:
                 return {
-                    "ok": False,
-                    "error_code": "INCOMPATIBLE_RULESET_CHARACTER",
-                    "error": "角色卡规则与当前对局规则不兼容，请先复制或转换角色卡",
+                    **error_payload("webui.api.incompatible_ruleset_character", code="INCOMPATIBLE_RULESET_CHARACTER"),
                     "source_rule_id": source_rule_id,
                     "target_rule_id": target_rule_id,
                 }
@@ -2776,7 +2773,7 @@ class WebAPI:
     ) -> dict[str, Any]:
         instance = self.get_game_instance(game_key)
         if instance is None:
-            return {"ok": False, "error": "not found", "error_code": "game_not_found"}
+            return error_payload("webui.api.game_not_found", code="game_not_found")
         try:
             instance.configure_session(economy_reward_policy=policy)
         except ValueError as exc:
@@ -2789,7 +2786,7 @@ class WebAPI:
 
         instance = self.get_game_instance(game_key)
         if instance is None:
-            return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在", "error_code": "GAME_NOT_FOUND"}
+            return {"ok": False, "code": "GAME_NOT_FOUND", **error_payload("webui.api.game_not_found", code="GAME_NOT_FOUND")}
         async with instance.authoritative_write() as entered:
             if not entered:
                 return error_payload("webui.api.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")
@@ -2810,7 +2807,7 @@ class WebAPI:
 
         instance = self.get_game_instance(game_key)
         if instance is None:
-            return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在", "error_code": "GAME_NOT_FOUND"}
+            return {"ok": False, "code": "GAME_NOT_FOUND", **error_payload("webui.api.game_not_found", code="GAME_NOT_FOUND")}
         async with instance.authoritative_write() as entered:
             if not entered:
                 return error_payload("webui.api.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")

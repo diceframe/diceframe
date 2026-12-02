@@ -1,3 +1,5 @@
 # src/webui/services/run_story.py 返回给请求方的提示。
 "zh-CN":
+  carry_delivery_invalid: "携带交付标识无效"
+  carry_delivery_unsupported: "该传输方式无法创建携带对局"
   save_failed_run_retained: "保存失败，原对局状态已保留 / Save failed; original run retained"

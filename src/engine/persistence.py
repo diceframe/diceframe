@@ -708,7 +708,7 @@ async def import_save_zip(
     返回 game_key 为 list（由路由层用公开 | 分隔符字符串化）。
     """
     if len(payload) > game_instance.MAX_SAVE_PACKAGE_BYTES:
-        return {"ok": False, "error": "存档包不能超过 50 MB"}
+        return {"ok": False, "error": t("engine.persistence.save_package_too_large")}
     try:
         with zipfile.ZipFile(io.BytesIO(payload)) as zf:
             infos = zf.infolist()

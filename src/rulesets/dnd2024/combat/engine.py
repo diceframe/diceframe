@@ -18,6 +18,7 @@ from random import SystemRandom
 from typing import Any
 
 from src.engine.modules import ruleset_runtime
+from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import attuned_refs
 from src.rulesets.dnd2024.character.health_display import sync_health_display
@@ -212,7 +213,7 @@ class Dnd2024CombatEngine(
                 return {
                     "ok": False,
                     "code": "INTENT_ID_CONFLICT",
-                    "error": "intent_id was already used for a different request",
+                    "error": t("rulesets.dnd2024.combat.engine.intent_id_conflict"),
                 }
             return {"ok": True, "event_batch": deepcopy(prior), "replayed": True}
         validation = self.validate_intent(instance, intent)
@@ -602,14 +603,14 @@ class Dnd2024CombatEngine(
             # 战斗中途加入没有绑定 Token 的位置来源；不替它猜一个格子。
             return {
                 "ok": False,
-                "error": "grid combat cannot enroll a player without a bound token position",
+                "error": t("rulesets.dnd2024.combat.engine.grid_enrollment_requires_position"),
             }
         actor_id = _player_actor(str(user_id))
         order = list(combat.get("initiative") or [])
         if actor_id in order:
             return {"ok": True, "changed": False}
         if str(user_id) not in instance.players:
-            return {"ok": False, "error": "player does not exist"}
+            return {"ok": False, "error": t("rulesets.dnd2024.combat.engine.player_missing")}
         turn_index = int(combat.get("turn_index", 0) or 0)
         insert_index = max(0, min(len(order), turn_index + 1))
         canonical = _canonical(instance.get_character_sheet(str(user_id)))
@@ -662,7 +663,7 @@ class Dnd2024CombatEngine(
 
         state = self.initialize_state(instance)
         if str(user_id) not in instance.players:
-            return {"ok": False, "error": "player does not exist"}
+            return {"ok": False, "error": t("rulesets.dnd2024.combat.engine.player_missing")}
         actor_id = _player_actor(str(user_id))
         expected_version = int(state.get("version", 0) or 0)
         intent = {

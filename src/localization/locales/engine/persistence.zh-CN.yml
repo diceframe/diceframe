@@ -12,5 +12,6 @@
   cover_import_unsupported: "当前环境不支持导入冒险头图资产"
   map_background_import_unsupported: "当前环境不支持导入地图背景资产"
   member_too_large: "%{filename} 解压后过大"
+  save_package_too_large: "存档包不能超过 50 MB"
   state_missing_game_key: "state.json 缺少 game_key"
   state_not_json: "state.json 不是有效 JSON"

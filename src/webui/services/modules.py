@@ -42,6 +42,9 @@ from src.webui.services.module_validation import (
     parse_requires,
     validate_module_package,
 )
+from src.webui.errors import error_payload
+
+_NS = "webui.services.modules"
 
 _MODULE_CONTENT_KINDS = (
     "npc", "item", "spell", "class", "character_template", "world_template",
@@ -442,8 +445,8 @@ async def module_marketplace(
     lister = getattr(deps, "list_marketplace_plugins", None)
     if not callable(lister):
         return {
-            "ok": False, "error_code": "MODULE_MARKETPLACE_UNAVAILABLE",
-            "error": "marketplace is not wired", "modules": [],
+            **error_payload(f"{_NS}.marketplace_not_wired", code="MODULE_MARKETPLACE_UNAVAILABLE"),
+            "modules": [],
         }
     try:
         listing = await lister()

@@ -1,3 +1,5 @@
 # src/webui/services/run_story.py 返回给请求方的提示。
 "en":
+  carry_delivery_invalid: "Invalid carry delivery identity"
+  carry_delivery_unsupported: "This transport cannot create a carried game"
   save_failed_run_retained: "Save failed; original run retained"
