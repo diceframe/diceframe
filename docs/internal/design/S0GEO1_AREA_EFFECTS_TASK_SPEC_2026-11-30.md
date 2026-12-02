@@ -5,7 +5,7 @@
 | 切片编号 | S0-GEO1（独立于法术线，SP 系列的前置） |
 | 目标 | 建立"区域"这一层抽象：形状与成员判定、区域实例、投影、按触发时点结算 |
 | 上游依赖 | #909（FVTT 兼容 + 战术场景 M1–M3，**已合并** 2026-11-30T04:10）、ADR-0016（Accepted） |
-| 状态 | 设计稿（2026-11-30），未开工 |
+| 状态 | **实施中**（2026-12-02）：步 1 完成（已由 S0-GEO2 取代）、步 2/2b 完成、步 3 大部分、**步 4 未做**。逐条状态与依据见 §8.22 |
 
 ## 0. 决策记录
 
@@ -286,7 +286,7 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
 
 ## 4. 迁移路径（四步，每步独立可合并）
 
-### 步 1：把区域判定改成按模式分派（纯修缺陷）
+### 步 1：把区域判定改成按模式分派（纯修缺陷）——**已完成，已被 S0-GEO2 取代**
 
 - `zone_covers` → `Area.contains / contains_cell`，`projection` 缺省 `theater_1d`。
 - `zone_members` 签名从"传 1D 位置字典"改为"传 combat + 模式"，改掉 4 个消费者。
@@ -297,18 +297,21 @@ def covered_cells(area, board) -> set[tuple[int, int]]  # grid_2d：返回被覆
   3. 视图 `view.py` 的庇护区域在两种模式各一条用例；
   4. `cone` / `line` 在 grid 下请求覆盖时抛错，而不是返回空集合（空集合会被误读成“没人受影响”）。
 
-### 步 2：结算层 + 两条固定区域
+### 步 2：结算层 + 两条固定区域——**已完成**（见 §8.7）
 
 - `settlements` 声明、`trigger`/`subject`/`first_time_on_turn`；`grease`（enter/end → prone）、`stinking_cloud`（start → poisoned）。
 - 验收：两模式下各一条端到端；同一回合多次进入只结算一次；`optional`/`others` 各一条。
 
-### 步 3：瞬发 AoE + 修三条错账
+### 步 3：瞬发 AoE + 修三条错账——**大部分完成**（见 §8.22）
 
-- `on_create` 一次性结算，不落盘实例；`fireball`（sphere）、`shatter`（sphere，构造物劣势暂不做）。
+- `on_create` 一次性结算，不落盘实例；`fireball`（sphere）✅、`shatter`（sphere，构造物劣势暂不做）❌ ——
+  `shatter` 既不在法表也不在效果表，本条实际只落地了 `fireball`（另有三条由下面的"三条错账"补上）。
 - 修 `faerie_fire` / `sleep` / `thunderwave`：改为按区域取全体目标，`target_count` 不再参与这三个。
-- 验收：命中集合与豁免逐目标独立；墙后目标不结算（grid）；theater 下按区间取。
+- 验收：命中集合与豁免逐目标独立；theater 下按区间取。
+  - ~~墙后目标不结算（grid）~~：**已由 S0-GEO2 §6 取代**——障碍与掩体归 GAP-1，该片明确不碰，本片不再追。`wall_blocks` 只服务于移动/位移/传送。
+  - 本条原还点名 `shatter`，但它**不在法表、也不在效果表**里（见 §8.22）；要做得先补法术条目，不属于"转换"。
 
-### 步 4：可移动区域
+### 步 4：可移动区域——**未做**（见 §8.22）
 
 - `anchor: move_action` / `self_driven`，接 `zone.moved`；`flaming_sphere` 收尾。
 - 验收：移动消耗附赠动作、移动后不刷新时长、回合内移动只结算一次。
@@ -907,3 +910,31 @@ v2 效果项写进这个标志；升起后的昏迷也带它，否则醒来只�
 **仍缺**：摇醒动作（2026 及以后的动作面，见 §8.22 与交接清单）；精灵/免疫力竭
 自动成功（没有"免疫力竭"数据模型）；1 分钟上限对瞬时区域的条件是否到期由
 concentration 承担，本轮未单独验证。
+
+### 8.22 完成度盘点（2026-12-02，逐条对着代码核）
+
+本片横跨三周、被 S0-GEO2 取代过一次判定模型，§4 的"四步"与 §8.6 的"仍未做"都成了历史快照。
+下面按当前 `main`（`fdc8add6`）+ 本分支的实际状态重列一遍，每条给出依据文件，避免下一轮
+从记忆里推断。
+
+| 项 | 状态 | 依据 |
+|---|---|---|
+| 步 1 区域判定按模式分派 | ✅ 完成，**已被 S0-GEO2 取代** | `spatial.area_intersects_position` 取代了 `covered_cells`（#1004） |
+| 步 2 结算层 + 两条固定区域 | ✅ | `grease`（`enter` + `holder_turn_end`）、`stinking_cloud`（`holder_turn_start`），见 §8.7 |
+| 步 2b 进入检测 | ✅ | `area_settlement.entered_zone_events`，只结算移动者本人 |
+| 步 3 瞬发 AoE（不落盘实例） | ✅ | `on_create`：`fireball`、`sleep`、`thunderwave`、`faerie_fire` |
+| 步 3 三条错账（`target_count` 默认 1） | ✅ | 三条全部转区域，不再走单目标路径 |
+| 步 3 结算伤害（原 A3） | ✅ | `area_settlement._damage_events` + `spell_damage.damage_node_for`（C2） |
+| 步 3 锥 / 线几何 | ✅ 能力就位，**无数据** | `_rotated_shape` + `_polygon_rect_area`；无一条已发布法术使用 |
+| 步 3 验收"墙后目标不结算" | ❌ 由 GEO2 划出 | `wall_blocks` 只用于移动/位移/传送；GEO2 §6 把障碍与掩体归 GAP-1 |
+| 步 3 验收 `shatter` | ❌ 无法执行 | `shatter` 不在 `spells` 也不在 `spell_effects` 里；要做得先补法术条目 |
+| **步 4 可移动区域** | ❌ **未做** | 数据里 `"anchor"` 出现 0 次；`flaming_sphere`/`moonbeam` 无效果数据；`dnd2024.zone.moved` 只有 Nature's Sanctuary 在用 |
+| `caster_turn_start` 触发 | ❌ 刻意未做 | `settlement_declarations.RESERVED_TRIGGERS`，装载期拒绝（fail closed）；`moonbeam` 那类需要它 |
+
+**结论**：本片"区域"这层抽象已经成立且在用（6 条区域法术、3 种触发时点），但**步 4 整段没开始**，
+`caster_turn_start` 仍是保留词。二者都不是"差一点"，是独立的一片活：可移动区域要先定
+`anchor` 的声明形状（`move_action` / `self_driven`）与"移动后不刷新时长"的口径，`caster_turn_start`
+要先有第一条需要它的法术。
+
+**下游影响**：S0-GEO3（targeting/落点）只接步 3 的产物，与步 4 无耦合；GEO3 任务书 §4 已把
+"可移动区域"排除在外。谁先做这两片，取决于有没有法术需要它们——按本仓口径，等消费者。
