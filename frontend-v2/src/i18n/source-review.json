@@ -2906,7 +2906,15 @@
       "clueBoardEmpty": "2e320bd0b4fac6f0",
       "unsavedLeaveTitle": "6741b822c30aa0c6",
       "unsavedLeaveContent": "02d526a04e06f05c",
-      "leaveWithoutSaving": "2b7332c852626cb8"
+      "leaveWithoutSaving": "2b7332c852626cb8",
+      "kpQuestionAction": "c8c68523078622ce",
+      "kpQuestionTitle": "c8c68523078622ce",
+      "kpQuestionAsking": "d3dad8b022977df9",
+      "kpQuestionAnswer": "acf08431d4990fad",
+      "kpQuestionPartyBoundary": "1506defbf2c6abb9",
+      "kpQuestionBoundary": "9e7dc4c96d45cfb7",
+      "tableTalkGm": "1c724c5b7c9b2fb9",
+      "headerAllTablesLobby": "7ea85e03d0499972"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3075,7 +3083,15 @@
       "clueBoardEmpty": "2e320bd0b4fac6f0",
       "unsavedLeaveTitle": "6741b822c30aa0c6",
       "unsavedLeaveContent": "02d526a04e06f05c",
-      "leaveWithoutSaving": "2b7332c852626cb8"
+      "leaveWithoutSaving": "2b7332c852626cb8",
+      "kpQuestionAction": "c8c68523078622ce",
+      "kpQuestionTitle": "c8c68523078622ce",
+      "kpQuestionAsking": "d3dad8b022977df9",
+      "kpQuestionAnswer": "acf08431d4990fad",
+      "kpQuestionPartyBoundary": "1506defbf2c6abb9",
+      "kpQuestionBoundary": "9e7dc4c96d45cfb7",
+      "tableTalkGm": "1c724c5b7c9b2fb9",
+      "headerAllTablesLobby": "7ea85e03d0499972"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3244,7 +3260,15 @@
       "clueBoardEmpty": "2e320bd0b4fac6f0",
       "unsavedLeaveTitle": "6741b822c30aa0c6",
       "unsavedLeaveContent": "02d526a04e06f05c",
-      "leaveWithoutSaving": "2b7332c852626cb8"
+      "leaveWithoutSaving": "2b7332c852626cb8",
+      "kpQuestionAction": "c8c68523078622ce",
+      "kpQuestionTitle": "c8c68523078622ce",
+      "kpQuestionAsking": "d3dad8b022977df9",
+      "kpQuestionAnswer": "acf08431d4990fad",
+      "kpQuestionPartyBoundary": "1506defbf2c6abb9",
+      "kpQuestionBoundary": "9e7dc4c96d45cfb7",
+      "tableTalkGm": "1c724c5b7c9b2fb9",
+      "headerAllTablesLobby": "7ea85e03d0499972"
     }
   }
 }

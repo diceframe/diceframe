@@ -65,7 +65,15 @@ const claimableText = computed(() => {
 })
 
 const lineText = computed(() => `${title.value} · ${claimableText.value}`)
-const claimHref = computed(() => `${props.redeemUrl}?code=${encodeURIComponent(current.value?.code || '')}`)
+const isStarCampaign = computed(() => Boolean(current.value?.badge_ids.includes('stargazer')))
+const claimHref = computed(() => {
+  if (isStarCampaign.value) {
+    // Star campaigns unlock their public code on the website after visiting the GitHub repo;
+    // never pre-fill ?code= here or the website's Star unlock step would be bypassed.
+    return props.redeemUrl.replace(/\/redeem\/?$/, '/honors')
+  }
+  return `${props.redeemUrl}?code=${encodeURIComponent(current.value?.code || '')}`
+})
 
 function step(delta: number) {
   const total = visibleCampaigns.value.length

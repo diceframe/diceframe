@@ -15,7 +15,11 @@ from aiohttp import web
 from src.engine.language import normalize_language
 from src.llm.client import OutputTruncatedError, length_retry_budgets
 from src.runtime_diagnostics import assistant_runtime_log_context
-from src.webui import assistant_knowledge
+import src.webui.assistant_knowledge as assistant_knowledge
+from src.webui.services.assistant_agent_contracts import (
+    _LOG_QUERY_MARKERS,
+    wants_runtime_log_context as _wants_runtime_log_context,
+)
 
 logger = logging.getLogger("trpg")
 PROMPTS_DIR = Path(__file__).resolve().parents[3] / "prompts"
@@ -26,11 +30,6 @@ _MAX_PLUGIN_CONTEXT_ITEMS = 20
 _PLUGIN_QUERY_MARKERS = (
     "插件", "扩展", "工具", "主题", "内容包", "隧道",
     "plugin", "extension", "tool", "theme", "content pack", "tunnel",
-)
-_LOG_QUERY_MARKERS = (
-    "检查运行日志", "分析运行日志", "查看运行日志", "检查日志", "分析日志", "排查日志", "日志报错", "控制台报错",
-    "check runtime log", "analyze runtime log", "diagnose runtime log", "troubleshoot log",
-    "実行ログ",
 )
 
 
@@ -223,11 +222,6 @@ def _system_prompt(
                 f"<runtime-log-data>\n{runtime_logs}\n</runtime-log-data>"
             )
     return prompt
-
-
-def _wants_runtime_log_context(question: str) -> bool:
-    normalized = _clean_text(question, 8000).lower()
-    return any(marker in normalized for marker in _LOG_QUERY_MARKERS)
 
 
 def _build_user_message(messages: list[dict[str, Any]]) -> str:

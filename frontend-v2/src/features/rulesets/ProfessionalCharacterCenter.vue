@@ -16,6 +16,9 @@ import type {
   SpellPreparationOptions,
 } from '@/api/types'
 import PortraitPicker from '@/components/admin/PortraitPicker.vue'
+import CharacterHeroBanner from './character-center/CharacterHeroBanner.vue'
+import CharacterOverviewTab, { type SaveRow, type SkillRow } from './character-center/CharacterOverviewTab.vue'
+import CharacterSpellsTab from './character-center/CharacterSpellsTab.vue'
 import {
   decideLiveRest,
   fetchLiveCharacterRestOptions,
@@ -38,21 +41,23 @@ const props = withDefaults(defineProps<{
   initialFocus?: 'rest'
   /** GM 才能裁决队伍休息；缺省按玩家处理，绝不自行提权。 */
   isGm?: boolean
-}>(), { language: 'zh-CN', gameKey: '', userId: '', cardId: '', isGm: false })
+  gmTitle?: string
+}>(), { language: 'zh-CN', gameKey: '', userId: '', cardId: '', isGm: false, gmTitle: 'DM' })
 const emit = defineEmits<{
   saved: [character: CharacterSheet, reason?: 'profile' | 'rest']
   'rest-pending': []
   cancel: []
 }>()
 
-type Tab = 'overview' | 'profile' | 'build' | 'magic'
+type Tab = 'overview' | 'profile' | 'build' | 'rest' | 'spells'
 const activeTab = ref<Tab>('overview')
 const restCenter = ref<HTMLElement | null>(null)
 watch(() => props.initialFocus, focus => {
   if (focus !== 'rest' || props.target !== 'game') return
-  activeTab.value = 'magic'
+  activeTab.value = 'rest'
   void nextTick(() => restCenter.value?.scrollIntoView?.({ block: 'nearest' }))
 }, { immediate: true })
+const hostTitle = computed(() => props.gmTitle.trim() || 'DM')
 const busy = ref(false)
 const failure = ref('')
 const zh = computed(() => props.language.toLowerCase().startsWith('zh'))
@@ -350,10 +355,10 @@ async function loadRestOptions(): Promise<void> {
     restOptionsFailure.value = errorMessage(cause)
   }
 }
-// 只在真的打开这一页时才问服务端：两种休息现在都有声明（短休有恢复预算），
-// 但没人点"法术与资源"就一次请求都不该发。
+// 只在真的打开休整页时才问服务端：两种休息现在都有声明（短休有恢复预算），
+// 但没人点"休整与恢复"就一次请求都不该发。
 watch([activeTab, restType], ([tab]) => {
-  if (tab !== 'magic' || restOptionsLoaded.value) return
+  if (tab !== 'rest' || restOptionsLoaded.value) return
   void loadRestOptions()
 }, { immediate: true })
 
@@ -398,7 +403,7 @@ async function loadRitualOptions(): Promise<void> {
   }
 }
 watch(activeTab, tab => {
-  if (tab === 'magic') void loadRitualOptions()
+  if (tab === 'rest') void loadRitualOptions()
 }, { immediate: true })
 
 async function performRitual(row: RitualOption): Promise<void> {
@@ -462,9 +467,25 @@ const form = reactive<{
   profile: {},
 })
 
+const initialProfileSnapshot = ref('')
+function profileSnapshot(): string {
+  return JSON.stringify({
+    character_name: form.character_name,
+    portrait: form.portrait,
+    profile: form.profile,
+  })
+}
+const profileDirty = computed(() => Boolean(initialProfileSnapshot.value) && profileSnapshot() !== initialProfileSnapshot.value)
+
+const loadedSubjectKey = ref('')
+const subjectKey = computed(() => `${props.target}:${props.cardId}:${props.gameKey}:${props.userId}`)
+
 watch(
-  () => props.character,
-  character => {
+  () => [subjectKey.value, props.character] as const,
+  ([key, character]) => {
+    const switchedSubject = key !== loadedSubjectKey.value
+    if (!switchedSubject && profileDirty.value) return
+    loadedSubjectKey.value = key
     const nested = character.ruleset_character as JsonObject | undefined
     const nestedIdentity = (nested?.identity as JsonObject | undefined) || {}
     const profile = (nested?.profile as JsonObject | undefined) || {}
@@ -472,8 +493,9 @@ watch(
     form.portrait = character.portrait?.kind ? { ...character.portrait } : null
     form.profile = Object.fromEntries(
       ['pronouns', 'appearance', 'personality', 'backstory', 'ideals', 'bonds', 'flaws', 'notes']
-        .map(key => [key, String(profile[key] || '')]),
+        .map(k => [k, String(profile[k] || '')]),
     )
+    initialProfileSnapshot.value = profileSnapshot()
   },
   { immediate: true, deep: true },
 )
@@ -482,11 +504,45 @@ watch(
   ([active, rest]) => {
     if (active && (rest === 'short' || rest === 'long')) {
       restType.value = rest
-      activeTab.value = 'magic'
+      activeTab.value = 'rest'
     }
   },
   { immediate: true },
 )
+
+function restoreProfileSnapshot(): void {
+  try {
+    const saved = JSON.parse(initialProfileSnapshot.value) as { character_name: string; portrait: CharacterPortrait | null; profile: Record<string, string> }
+    form.character_name = saved.character_name
+    form.portrait = saved.portrait
+    form.profile = { ...saved.profile }
+  } catch { /* ignore */ }
+}
+
+function confirmDiscard(): boolean {
+  if (!profileDirty.value) return true
+  if (!window.confirm(text('人物资料有未保存的修改，确定关闭并放弃修改？', 'You have unsaved profile changes. Close without saving?'))) {
+    return false
+  }
+  restoreProfileSnapshot()
+  return true
+}
+
+function switchTab(next: Tab): void {
+  if (next === activeTab.value) return
+  if (activeTab.value === 'profile' && profileDirty.value) {
+    if (!window.confirm(text('人物资料有未保存的修改，确定离开并放弃修改？', 'You have unsaved profile changes. Leave without saving?'))) return
+    restoreProfileSnapshot()
+  }
+  activeTab.value = next
+}
+
+function handleCancel(): void {
+  if (!confirmDiscard()) return
+  emit('cancel')
+}
+
+defineExpose({ confirmDiscard })
 // 准备法术候选只在玩家真的切到长休时拉一次；短休不需要，也不必每次开卡都多打一次请求。
 watch(restType, value => {
   if (value !== 'long' || spellOptions.value || spellLoadError.value) return
@@ -568,6 +624,150 @@ const spellSlotRows = computed(() => {
   }))
 })
 
+const hasSpellcasting = computed(() => Boolean(
+  classMagic.value.ability
+  || spellSlotRows.value.length > 0
+  || spellRefs('cantrip_refs').length > 0
+  || spellRefs('prepared_spell_refs').length > 0
+  || featSpellRows.value.length > 0,
+))
+watch(hasSpellcasting, ok => {
+  if (!ok && activeTab.value === 'spells') activeTab.value = 'overview'
+})
+
+const ruleDisplayLabel = computed(() => {
+  const binding = (canonical.value.rule_binding as JsonObject | undefined) || {}
+  const version = String(binding.content_version || '').trim()
+  const runtimeId = String(binding.runtime_id || props.ruleId || '').trim()
+  if (runtimeId === 'core:dnd2024' || props.ruleId === 'dnd2024_srd') {
+    return version ? `5E 2024 · ${version}` : '5E 2024 SRD'
+  }
+  return runtimeId || props.ruleId
+})
+
+const abilityRows = computed(() => Object.entries(abilities.value).map(([key, score]) => ({
+  key,
+  label: abilityName(key),
+  score: Number(score || 10),
+  modifier: modifier(score),
+})))
+
+const proficiencyBonus = computed(() => Number(derived.value.proficiency_bonus || 0))
+const skillAbilityMap: Record<string, string> = {
+  acrobatics: 'dex', animal_handling: 'wis', arcana: 'int', athletics: 'str',
+  deception: 'cha', history: 'int', insight: 'wis', intimidation: 'cha',
+  investigation: 'int', medicine: 'wis', nature: 'int', perception: 'wis',
+  performance: 'cha', persuasion: 'cha', religion: 'int', sleight_of_hand: 'dex',
+  stealth: 'dex', survival: 'wis',
+}
+const saveRows = computed<SaveRow[]>(() => {
+  const profs = (canonical.value.proficiencies as JsonObject | undefined) || {}
+  const saveRefs = new Set(((profs.saving_throw_refs as string[] | undefined) || []).map(r => r.split(':').at(-1) || r))
+  const derivedSaves = (derived.value.saving_throws as Record<string, unknown> | undefined) || {}
+  return (['str', 'dex', 'con', 'int', 'wis', 'cha'] as const).map(key => {
+    const proficient = saveRefs.has(key)
+    const mod = Math.floor((Number(abilities.value[key] || 10) - 10) / 2)
+    const raw = typeof derivedSaves[key] === 'number'
+      ? Number(derivedSaves[key])
+      : mod + (proficient ? proficiencyBonus.value : 0)
+    const labelEntry = abilityLabels[key]
+    return {
+      key,
+      label: labelEntry ? text(labelEntry[0], labelEntry[1]) : key.toUpperCase(),
+      bonus: raw >= 0 ? `+${raw}` : String(raw),
+      proficient,
+    }
+  })
+})
+
+const skillRows = computed<SkillRow[]>(() => {
+  const profs = (canonical.value.proficiencies as JsonObject | undefined) || {}
+  const skillSet = new Set(((profs.skill_refs as string[] | undefined) || []).map(r => r.split(':').at(-1) || r))
+  const skillValues = (profs.skill_values as Record<string, unknown> | undefined) || {}
+  const skillParts = (profs.skill_parts as Record<string, JsonObject | undefined> | undefined) || {}
+  return Object.entries(skillAbilityMap).map(([key, ab]) => {
+    const part = skillParts[key]
+    const contribution = typeof part?.contribution === 'number' ? Number(part.contribution) : null
+    const pb = proficiencyBonus.value
+    const expertise = contribution !== null && pb > 0 && contribution >= pb * 2
+    const proficient = expertise || skillSet.has(key) || (contribution !== null && pb > 0 && contribution >= pb)
+    const mod = typeof part?.ability_modifier === 'number'
+      ? Number(part.ability_modifier)
+      : Math.floor((Number(abilities.value[ab] || 10) - 10) / 2)
+    const raw = typeof skillValues[key] === 'number'
+      ? Number(skillValues[key])
+      : contribution !== null
+        ? mod + contribution
+        : mod + (proficient ? pb : 0)
+    return {
+      key,
+      label: refName(key),
+      ability: String(part?.ability || ab).toUpperCase(),
+      bonus: raw >= 0 ? `+${raw}` : String(raw),
+      proficient,
+      expertise,
+    }
+  })
+})
+
+const initiativeLabel = computed(() => {
+  const raw = typeof derived.value.initiative === 'number'
+    ? Number(derived.value.initiative)
+    : Math.floor((Number(abilities.value.dex || 10) - 10) / 2)
+  return raw >= 0 ? `+${raw}` : String(raw)
+})
+
+const speedLabel = computed(() => {
+  const speeds = derived.value.speeds as JsonObject | undefined
+  const raw = typeof derived.value.speed === 'number'
+    ? Number(derived.value.speed)
+    : typeof speeds?.walk === 'number'
+      ? Number(speeds.walk)
+      : 30
+  return text(`${raw} 尺`, `${raw} ft`)
+})
+
+const passivePerceptionValue = computed(() => {
+  if (typeof derived.value.passive_perception === 'number') return Number(derived.value.passive_perception)
+  const perception = skillRows.value.find(s => s.key === 'perception')
+  return 10 + Number(perception?.bonus || 0)
+})
+
+const equipmentItems = computed<string[]>(() => {
+  const liveEquipment: unknown[] = Array.isArray(props.character.equipment) ? props.character.equipment : []
+  if (liveEquipment.length > 0) {
+    return liveEquipment
+      .map(item => {
+        if (typeof item === 'string') return item.trim()
+        if (!item || typeof item !== 'object') return ''
+        const rec = item as Record<string, unknown>
+        const named = String(rec.name || '').trim()
+        if (named) return named
+        return rec.item_ref ? refName(rec.item_ref) : ''
+      })
+      .filter(name => name && name !== '—')
+  }
+  const equipment = (canonical.value.equipment as JsonObject | undefined) || {}
+  const refs = (equipment.item_refs as string[] | undefined) || []
+  return refs.map(refName).filter(name => name && name !== '—')
+})
+
+function stepHitDie(die: string, max: number, delta: number): void {
+  const current = recoveryCount(restHitDice[die])
+  restHitDice[die] = Math.max(0, Math.min(max, current + delta))
+}
+
+function stepRecoverySlot(resourceId: string, level: number, max: number, delta: number): void {
+  if (!restRecoverySlots.value[resourceId]) restRecoverySlots.value[resourceId] = {}
+  const current = recoveryCount(restRecoverySlots.value[resourceId][level])
+  restRecoverySlots.value[resourceId][level] = Math.max(0, Math.min(max, current + delta))
+}
+
+function stepRecoveryPoints(resourceId: string, max: number, delta: number): void {
+  const current = recoveryCount(restRecoveryPoints.value[resourceId])
+  restRecoveryPoints.value[resourceId] = Math.max(0, Math.min(max, current + delta))
+}
+
 async function save(): Promise<void> {
   busy.value = true
   failure.value = ''
@@ -592,6 +792,7 @@ async function save(): Promise<void> {
       }
       throw new Error(response.error || text('保存失败', 'Save failed'))
     }
+    initialProfileSnapshot.value = profileSnapshot()
     emit('saved', response.character || response.card || props.character, 'profile')
   } catch (cause: unknown) {
     failure.value = errorMessage(cause)
@@ -693,44 +894,50 @@ async function completeRest(): Promise<void> {
 
 <template>
   <section class="professional-character-center">
-    <header class="center-hero">
-      <div>
-        <span>5E · 2024 · SRD</span>
-        <h2>{{ form.character_name || text('未命名冒险者', 'Unnamed adventurer') }}</h2>
-      </div>
-    </header>
+    <CharacterHeroBanner
+      :name="form.character_name"
+      :rule-label="ruleDisplayLabel"
+      :class-summary="classLevels.map(row => refName(row.class_ref)).join(' / ') || refName(props.character.class)"
+      :level="Number(build.level || props.character.level || 1)"
+      :hp="hp"
+      :max-hp="maxHp"
+      :armor-class="Number(derived.armor_class || 0) || '—'"
+      :initiative="initiativeLabel"
+      :speed="speedLabel"
+      :passive-perception="passivePerceptionValue"
+      :portrait="form.portrait"
+      :show-quick-rest="target === 'game' && activeTab !== 'rest'"
+      :zh="zh"
+      @go-rest="switchTab('rest')"
+    />
 
-    <nav class="center-tabs" :aria-label="text('角色资料分类', 'Character sections')">
-      <button :class="{ active: activeTab === 'overview' }" @click="activeTab = 'overview'">{{ text('基础信息', 'Basic information') }}</button>
-      <button :class="{ active: activeTab === 'profile' }" @click="activeTab = 'profile'">{{ text('人物资料', 'Profile') }}</button>
-      <button :class="{ active: activeTab === 'build' }" @click="activeTab = 'build'">{{ text('构筑与成长', 'Build & growth') }}</button>
-      <button :class="{ active: activeTab === 'magic' }" @click="activeTab = 'magic'">{{ text('法术与资源', 'Magic & resources') }}</button>
+    <nav class="center-tabs" :class="{ 'has-five-tabs': hasSpellcasting }" :aria-label="text('角色资料分类', 'Character sections')">
+      <button type="button" data-tab="overview" :class="{ active: activeTab === 'overview' }" @click="switchTab('overview')">{{ text('基础信息', 'Basic information') }}</button>
+      <button type="button" data-tab="profile" :class="{ active: activeTab === 'profile' }" @click="switchTab('profile')">
+        {{ text('人物资料', 'Profile') }}<span v-if="profileDirty" class="tab-dirty-dot" data-testid="profile-dirty-dot" aria-hidden="true">●</span>
+      </button>
+      <button type="button" data-tab="build" :class="{ active: activeTab === 'build' }" @click="switchTab('build')">{{ text('构筑与成长', 'Build & growth') }}</button>
+      <button type="button" data-tab="rest" :class="{ active: activeTab === 'rest' }" @click="switchTab('rest')">{{ text('休整与恢复', 'Rest & recovery') }}</button>
+      <button v-if="hasSpellcasting" type="button" data-tab="spells" :class="{ active: activeTab === 'spells' }" @click="switchTab('spells')">{{ text('法术', 'Spells') }}</button>
     </nav>
 
     <div class="center-scroll-region">
-      <div v-if="activeTab === 'overview'" class="center-panel overview-panel">
-      <div class="vital-grid">
-        <article><small>{{ text('等级', 'Level') }}</small><strong>{{ build.level || props.character.level || 1 }}</strong><span>{{ refName(classLevels[0]?.class_ref || props.character.class) }}</span></article>
-        <article><small>{{ text('生命值', 'Hit Points') }}</small><strong>{{ hp }}/{{ maxHp }}</strong><span>{{ text('归零会陷入濒死', 'At zero, you begin dying') }}</span></article>
-        <article><small>{{ text('护甲等级', 'Armor Class') }}</small><strong>{{ derived.armor_class || '—' }}</strong><span>{{ text('敌人通常要达到此数值才能命中', 'Enemies usually need this result to hit') }}</span></article>
-        <article><small>{{ text('熟练加值', 'Proficiency') }}</small><strong>+{{ derived.proficiency_bonus || 0 }}</strong><span>{{ text('你擅长的检定会加上它', 'Added to things you are trained in') }}</span></article>
-      </div>
-      <div class="ability-grid">
-        <article v-for="(score, key) in abilities" :key="String(key)">
-          <small>{{ abilityName(String(key)) }}</small><strong>{{ score }}</strong><span>{{ modifier(score) }}</span>
-        </article>
-      </div>
-      <section v-if="classFeatures.length" class="class-feature-section">
-        <div class="section-heading">
-          <h3>{{ text('职业能力', 'Class features') }}</h3>
-          <span>{{ text('来自当前职业与等级', 'From your current class and level') }}</span>
-        </div>
-        <article v-for="feature in classFeatures" :key="feature.id" class="class-feature-card">
-          <header><strong>{{ feature.name }}</strong><small v-if="featureValueText(feature)">{{ featureValueText(feature) }}</small></header>
-          <p v-if="feature.summary">{{ feature.summary }}</p>
-        </article>
-      </section>
-      </div>
+      <CharacterOverviewTab
+        v-if="activeTab === 'overview'"
+        :level="Number(build.level || props.character.level || 1)"
+        :class-label="refName(classLevels[0]?.class_ref || props.character.class)"
+        :hp="hp"
+        :max-hp="maxHp"
+        :armor-class="Number(derived.armor_class || 0) || '—'"
+        :proficiency-bonus="proficiencyBonus"
+        :abilities="abilityRows"
+        :saves="saveRows"
+        :skills="skillRows"
+        :equipment-items="equipmentItems"
+        :class-features="classFeatures"
+        :feature-value-text="featureValueText"
+        :zh="zh"
+      />
 
       <form v-else-if="activeTab === 'profile'" class="center-panel profile-panel" @submit.prevent="save">
       <p class="safe-edit-note">{{ text('以下都是叙事资料，可随时修改；不会重算属性、装备、生命值或法术。', 'Everything here is narrative profile data and never recalculates abilities, equipment, HP, or spells.') }}</p>
@@ -771,13 +978,20 @@ async function completeRest(): Promise<void> {
       <code>{{ (canonical.rule_binding as JsonObject)?.content_version || '—' }}</code>
       </div>
 
-      <div v-else class="center-panel read-only-panel magic-panel">
-      <p class="locked-note">{{ text('法术位和职业资源会在战斗、休息与升级时由规则引擎更新，不需要手工计算。', 'Spell slots and class resources are updated by combat, rest, and advancement rules.') }}</p>
-      <dl>
-        <div><dt>{{ text('施法关键属性', 'Spellcasting ability') }}</dt><dd>{{ abilityName(String(classMagic.ability || '')) }}</dd></div>
-        <div><dt>{{ text('法术攻击', 'Spell attack') }}</dt><dd>+{{ derived.spell_attack_bonus || 0 }}</dd></div>
-        <div><dt>{{ text('法术豁免 DC', 'Spell save DC') }}</dt><dd>{{ derived.spell_save_dc || '—' }}</dd></div>
-      </dl>
+      <CharacterSpellsTab
+        v-else-if="activeTab === 'spells' && hasSpellcasting"
+        :ability-label="classMagic.ability ? abilityName(String(classMagic.ability)) : '—'"
+        :spell-attack-bonus="Number(derived.spell_attack_bonus || 0)"
+        :spell-save-dc="Number(derived.spell_save_dc || 0) || '—'"
+        :spell-slot-rows="spellSlotRows"
+        :cantrips="spellRefs('cantrip_refs')"
+        :prepared-spells="spellRefs('prepared_spell_refs')"
+        :feat-spell-rows="featSpellRows"
+        :zh="zh"
+      />
+
+      <div v-else class="center-panel read-only-panel magic-panel rest-panel">
+      <p class="locked-note">{{ text('职业资源、生命骰与休整结果由规则引擎权威结算，不需要手工计算。', 'Class resources, Hit Dice, and rest recovery are resolved automatically by the rules engine.') }}</p>
       <section v-if="classResourceRows.length" class="resource-section class-resource-section">
         <div class="section-heading"><h3>{{ text('职业资源', 'Class resources') }}</h3><span>{{ text('当前 / 上限', 'Current / max') }}</span></div>
         <div class="spell-slot-grid">
@@ -787,17 +1001,6 @@ async function completeRest(): Promise<void> {
             <div class="slot-meter" aria-hidden="true"><i :style="{ width: `${resourcePercent(resource)}%` }"></i></div>
           </article>
         </div>
-      </section>
-      <section class="resource-section">
-        <div class="section-heading"><h3>{{ text('法术位', 'Spell slots') }}</h3><span>{{ text('当前 / 上限', 'Current / max') }}</span></div>
-        <div v-if="spellSlotRows.length" class="spell-slot-grid">
-          <article v-for="slot in spellSlotRows" :key="slot.level" class="spell-slot-card">
-            <small>{{ text(`${slot.level} 环`, `Level ${slot.level}`) }}</small>
-            <strong>{{ slot.current }} <span>/ {{ slot.maximum }}</span></strong>
-            <div class="slot-meter" aria-hidden="true"><i :style="{ width: `${slot.maximum ? Math.min(100, Math.max(0, slot.current / slot.maximum * 100)) : 0}%` }"></i></div>
-          </article>
-        </div>
-        <p v-else class="empty-resource">{{ text('当前没有可用法术位（戏法不消耗法术位）。', 'No spell slots at this level (cantrips do not use slots).') }}</p>
       </section>
       <section class="resource-section hit-dice-resource">
         <div class="section-heading"><h3>{{ text('生命骰', 'Hit Dice') }}</h3><span>{{ text('短休可用于恢复生命值', 'Used to recover HP during a short rest') }}</span></div>
@@ -810,19 +1013,10 @@ async function completeRest(): Promise<void> {
         </div>
         <p v-else class="empty-resource">{{ text('当前没有生命骰数据。', 'No Hit Dice data at this level.') }}</p>
       </section>
-      <h3>{{ text('戏法', 'Cantrips') }}</h3><div class="tag-list"><span v-for="spell in spellRefs('cantrip_refs')" :key="spell">{{ spell }}</span><i v-if="!spellRefs('cantrip_refs').length">{{ text('此职业当前没有职业戏法', 'No class cantrips at this level') }}</i></div>
-      <h3>{{ text('已准备法术', 'Prepared spells') }}</h3><div class="tag-list"><span v-for="spell in spellRefs('prepared_spell_refs')" :key="spell">{{ spell }}</span><i v-if="!spellRefs('prepared_spell_refs').length">{{ text('此职业当前没有准备法术', 'No prepared spells at this level') }}</i></div>
-      <template v-for="row in featSpellRows" :key="row.feat">
-        <h3>{{ text('起源专长法术', 'Origin feat spells') }} · {{ row.feat }}<small> · {{ text('施法属性', 'Spellcasting ability') }} {{ row.ability }}</small></h3>
-        <div class="tag-list">
-          <span v-for="spell in row.cantrips" :key="spell">{{ spell }} · {{ text('戏法', 'Cantrip') }}</span>
-          <span v-if="row.spell">{{ row.spell }} · {{ row.freeCastUsed ? text('免费施放已用（长休恢复）', 'Free cast used (Long Rest)') : text('可免费施放 1 次', '1 free cast ready') }}</span>
-        </div>
-      </template>
       <section v-if="target === 'game'" ref="restCenter" class="rest-center">
         <div><h3>{{ text('需要恢复？在这里完成休息', 'Need to recover? Complete a rest here') }}</h3><p>{{ text('你只选择休息类型和要花几颗生命骰；实际骰点、生命值、法术位和职业资源都由服务端计算。', 'Choose the rest type and how many Hit Dice to spend. The server rolls and updates HP, spell slots, and class resources.') }}</p></div>
         <div v-if="restSession?.active || restSession?.status === 'completed' || restSession?.status === 'rejected'" class="party-rest-status" role="status">
-          <strong>{{ restSession.status === 'completed' ? text('队伍休息已完成', 'Party rest completed') : restSession.status === 'rejected' ? text('DM 拒绝了这次休息', 'The GM rejected this rest') : restSession.status === 'awaiting_approval' ? text('全员已提交，等待 DM 裁决', 'Everyone is ready; waiting for the GM') : text(`队伍${restSession.rest === 'short' ? '短休' : '长休'}准备：${restSession.ready_count}/${restSession.active_count}`, `Party ${restSession.rest === 'short' ? 'short' : 'long'} rest: ${restSession.ready_count}/${restSession.active_count} ready`) }}</strong>
+          <strong>{{ restSession.status === 'completed' ? text('队伍休息已完成', 'Party rest completed') : restSession.status === 'rejected' ? text(`${hostTitle} 拒绝了这次休息`, `The ${hostTitle} rejected this rest`) : restSession.status === 'awaiting_approval' ? text(`全员已提交，等待 ${hostTitle} 裁决`, `Everyone is ready; waiting for the ${hostTitle}`) : text(`队伍${restSession.rest === 'short' ? '短休' : '长休'}准备：${restSession.ready_count}/${restSession.active_count}`, `Party ${restSession.rest === 'short' ? 'short' : 'long'} rest: ${restSession.ready_count}/${restSession.active_count} ready`) }}</strong>
           <span v-for="row in restSession.participants" :key="row.user_id" :class="row.status">{{ row.character_name }} · {{ row.status === 'submitted' ? text('已准备', 'Ready') : text('等待', 'Waiting') }}</span>
         </div>
         <div v-if="isGm && restAwaitingDecision" class="rest-decision" role="group" aria-label="rest decision">
@@ -837,7 +1031,14 @@ async function completeRest(): Promise<void> {
           <label class="rest-type-option" :class="{ selected: restType === 'long' }"><input v-model="restType" type="radio" value="long" :disabled="restSession?.active"> <span><b>{{ text('长休', 'Long Rest') }}</b><small>{{ text('回满生命值、生命骰、法术位与大部分资源', 'Restore HP, Hit Dice, spell slots, and most resources') }}</small></span></label>
         </div>
         <div v-if="restType === 'short' && hitDiceRows.length" class="hit-dice-grid">
-          <label v-for="row in hitDiceRows" :key="row.die"><span>{{ row.die }} · {{ text(`可用 ${row.available}`, `${row.available} available`) }}</span><input v-model.number="restHitDice[row.die]" type="number" min="0" :max="row.available"></label>
+          <label v-for="row in hitDiceRows" :key="row.die">
+            <span>{{ row.die }} · {{ text(`可用 ${row.available}`, `${row.available} available`) }}</span>
+            <div class="stepper-control">
+              <button type="button" class="stepper-btn" :data-testid="`hit-die-dec-${row.die}`" :disabled="recoveryCount(restHitDice[row.die]) <= 0" @click.prevent="stepHitDie(row.die, row.available, -1)">−</button>
+              <input v-model.number="restHitDice[row.die]" type="number" min="0" :max="row.available">
+              <button type="button" class="stepper-btn" :data-testid="`hit-die-inc-${row.die}`" :disabled="recoveryCount(restHitDice[row.die]) >= row.available" @click.prevent="stepHitDie(row.die, row.available, 1)">+</button>
+            </div>
+          </label>
         </div>
         <p v-if="restType === 'short'" class="server-roll-note">{{ text('不用自己填骰点：DiceFrame 会在服务端掷生命骰，刷新或重试也不会重复结算。', 'Do not enter roll results: DiceFrame rolls on the server, and retries cannot apply the rest twice.') }}</p>
         <fieldset v-if="restType === 'short' && restRecoveryRows.length" class="rest-recovery">
@@ -850,12 +1051,20 @@ async function completeRest(): Promise<void> {
             </div>
             <label v-if="item.mode === 'points'" class="rest-recovery-field">
               <span>{{ text('买回点数', 'Points to regain') }}</span>
-              <input v-model.number="restRecoveryPoints[item.resourceId]" type="number" min="0" step="1" :max="item.ceiling">
+              <div class="stepper-control">
+                <button type="button" class="stepper-btn" :disabled="recoveryCount(restRecoveryPoints[item.resourceId]) <= 0" @click.prevent="stepRecoveryPoints(item.resourceId, item.ceiling, -1)">−</button>
+                <input v-model.number="restRecoveryPoints[item.resourceId]" type="number" min="0" step="1" :max="item.ceiling">
+                <button type="button" class="stepper-btn" :disabled="recoveryCount(restRecoveryPoints[item.resourceId]) >= item.ceiling" @click.prevent="stepRecoveryPoints(item.resourceId, item.ceiling, 1)">+</button>
+              </div>
             </label>
             <template v-else>
               <label v-for="slot in item.slots" :key="slot.level" class="rest-recovery-field">
                 <span>{{ text(`${slot.level} 环（已用 ${slot.expended}）`, `Level ${slot.level} (${slot.expended} expended)`) }}</span>
-                <input v-model.number="restRecoverySlots[item.resourceId][slot.level]" type="number" min="0" step="1" :max="Math.min(slot.expended, item.budget)">
+                <div class="stepper-control">
+                  <button type="button" class="stepper-btn" :disabled="recoveryCount(restRecoverySlots[item.resourceId]?.[slot.level]) <= 0" @click.prevent="stepRecoverySlot(item.resourceId, slot.level, Math.min(slot.expended, item.budget), -1)">−</button>
+                  <input v-model.number="restRecoverySlots[item.resourceId][slot.level]" type="number" min="0" step="1" :max="Math.min(slot.expended, item.budget)">
+                  <button type="button" class="stepper-btn" :disabled="recoveryCount(restRecoverySlots[item.resourceId]?.[slot.level]) >= Math.min(slot.expended, item.budget)" @click.prevent="stepRecoverySlot(item.resourceId, slot.level, Math.min(slot.expended, item.budget), 1)">+</button>
+                </div>
               </label>
             </template>
             <p v-if="item.overPicked > 0" class="rest-options-error" role="alert">{{ text(`有一级买回得比已消耗还多 ${item.overPicked} 个。`, `${item.overPicked} more than were expended at some level.`) }}</p>
@@ -888,7 +1097,7 @@ async function completeRest(): Promise<void> {
 
         <fieldset v-if="restType === 'long' && restTerrainOptions.length" class="rest-terrain">
           <legend>{{ text('选择地形', 'Land terrain') }}</legend>
-          <p class="rest-options-help">{{ text('Circle of the Land 每次长休都要确认地形；确认同一个地形不产生变化。', 'Circle of the Land confirms a terrain on every long rest; repeating the same one changes nothing.') }}</p>
+          <p class="rest-options-help">{{ text('大地结社每次长休都要确认地形；确认同一个地形不产生变化。', 'Circle of the Land confirms a terrain on every long rest; repeating the same one changes nothing.') }}</p>
           <label v-for="option in restTerrainOptions" :key="option" class="rest-terrain-option" :class="{ selected: restTerrain === option }">
             <input v-model="restTerrain" type="radio" :value="option"> {{ option }}
           </label>
@@ -917,7 +1126,7 @@ async function completeRest(): Promise<void> {
         <div class="rest-actions">
           <label class="rest-confirm"><input v-model="restConfirmed" type="checkbox"><span>{{ text('我确认游戏内时间会随本次休息推进', 'I understand that in-game time advances during this rest') }}</span></label>
         </div>
-        <button type="button" class="primary rest-submit" :disabled="busy || ritualBusy || !restConfirmed || !preparedReady || !restChoicesReady || myRestStatus === 'submitted' || restSession?.status === 'resolving'" @click="completeRest">{{ busy ? text('结算中…', 'Resolving…') : restAwaitingDecision ? text('已提交，等待 DM 裁决', 'Submitted; waiting for the GM') : myRestStatus === 'submitted' ? text('已提交，等待队伍', 'Submitted, waiting for party') : restSession?.status === 'resolving' ? text('队伍结算中…', 'Resolving party rest…') : text('确认并结算休息', 'Confirm and resolve rest') }}</button>
+        <button type="button" class="primary rest-submit" :disabled="busy || ritualBusy || !restConfirmed || !preparedReady || !restChoicesReady || myRestStatus === 'submitted' || restSession?.status === 'resolving'" @click="completeRest">{{ busy ? text('结算中…', 'Resolving…') : restAwaitingDecision ? text(`已提交，等待 ${hostTitle} 裁决`, `Submitted; waiting for the ${hostTitle}`) : myRestStatus === 'submitted' ? text('已提交，等待队伍', 'Submitted, waiting for party') : restSession?.status === 'resolving' ? text('队伍结算中…', 'Resolving party rest…') : restType === 'short' ? text('确认短休 · +1 小时', 'Confirm Short Rest · +1h') : text('确认长休 · +8 小时', 'Confirm Long Rest · +8h') }}</button>
       </section>
       <section v-if="target === 'game' && (ritualRows.length || ritualFailure)" class="ritual-center">
         <div class="section-heading">
@@ -942,7 +1151,7 @@ async function completeRest(): Promise<void> {
       <p v-if="failure" class="center-error" role="alert">{{ failure }}</p>
     </div>
     <footer>
-      <button type="button" @click="emit('cancel')">{{ text('关闭', 'Close') }}</button>
+      <button type="button" @click="handleCancel">{{ text('关闭', 'Close') }}</button>
       <button v-if="activeTab === 'profile'" type="button" class="primary" :disabled="busy || !form.character_name.trim()" @click="save">{{ busy ? text('保存中…', 'Saving…') : text('保存人物资料', 'Save profile') }}</button>
     </footer>
   </section>
@@ -950,39 +1159,28 @@ async function completeRest(): Promise<void> {
 
 <style scoped>
 .professional-character-center { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 12px; width: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--df-text); }
-.center-hero { display: flex; justify-content: space-between; gap: 18px; padding: 4px 2px; }
-.center-hero span { color: var(--df-accent); font-size: 12px; letter-spacing: .14em; }
-.center-hero h2 { margin: 4px 0; font: 700 30px/1.15 Georgia, serif; }
-.center-hero p { max-width: 720px; margin: 0; color: var(--df-text-muted); }
-.center-hero > button { align-self: start; width: 44px; min-width: 44px; border-radius: 50%; font-size: 22px; }
 .center-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; z-index: 2; padding: 6px; border-radius: 14px; background: color-mix(in srgb, var(--df-surface-1) 92%, transparent); backdrop-filter: blur(12px); }
+.center-tabs.has-five-tabs { grid-template-columns: repeat(5, 1fr); }
+.tab-dirty-dot { margin-left: 4px; color: var(--df-warning, #e0a34a); font-size: 10px; }
+.stepper-control { display: inline-flex; align-items: center; gap: 4px; }
+.stepper-control input { width: 58px; text-align: center; }
+.stepper-btn { width: 32px; min-width: 32px; height: 32px; min-height: 32px; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); color: var(--df-text); font-weight: 700; cursor: pointer; }
+.stepper-btn:hover:not(:disabled) { border-color: var(--df-accent); color: var(--df-accent-strong); }
+.stepper-btn:disabled { opacity: .4; cursor: not-allowed; }
 .center-tabs button.active { border-color: var(--df-accent); background: color-mix(in srgb, var(--df-accent) 16%, transparent); color: var(--df-accent-strong); }
 .center-scroll-region { min-width: 0; min-height: 0; padding: 2px 8px 12px 2px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .center-panel { display: grid; gap: 16px; min-height: 320px; }
-.vital-grid, .ability-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.vital-grid article, .ability-grid article { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--df-border-soft); border-radius: 14px; background: color-mix(in srgb, var(--df-surface-1) 90%, var(--df-accent) 4%); }
-.vital-grid strong { font-size: 24px; }.ability-grid strong { font-size: 22px; }
-.vital-grid small, .ability-grid small, .vital-grid span { color: var(--df-text-muted); }
-.ability-grid { grid-template-columns: repeat(6, 1fr); }.ability-grid article { text-align: center; }
 .safe-edit-note, .locked-note { padding: 14px 16px; border-left: 4px solid var(--df-interactive); border-radius: 8px; background: color-mix(in srgb, var(--df-interactive) 11%, transparent); }
 .profile-panel label { display: grid; gap: 6px; min-width: 0; }.profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }.profile-grid .profile-wide { grid-column: 1 / -1; }
 .profile-panel input, .profile-panel textarea { width: 100%; min-width: 0; box-sizing: border-box; }.profile-panel textarea { min-height: 74px; resize: vertical; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .read-only-panel dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }.read-only-panel dl div { padding: 12px; border: 1px solid var(--df-border-soft); border-radius: 10px; }.read-only-panel dt { color: var(--df-text-muted); }.read-only-panel dd { margin: 4px 0 0; font-weight: 700; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }.tag-list span { max-width: 100%; padding: 5px 9px; border: 1px solid var(--df-border-soft); border-radius: 999px; overflow-wrap: anywhere; }.tag-list i { color: var(--df-text-muted); }
 .magic-panel { gap: 12px; }.magic-panel h3 { margin: 4px 0 0; }
-.class-feature-section { display: grid; gap: 10px; }
-.class-feature-section .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.class-feature-section .section-heading h3 { margin: 0; }
-.class-feature-section .section-heading span { color: var(--df-text-muted); font-size: 12px; }
-.class-feature-card { display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--df-border-soft); border-radius: 12px; background: color-mix(in srgb, var(--df-surface-1) 90%, var(--df-accent) 4%); }
-.class-feature-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.class-feature-card header small { color: var(--df-accent-strong); }
-.class-feature-card p { margin: 0; color: var(--df-text-muted); line-height: 1.5; }
 .class-resource-section .spell-slot-card strong { color: var(--df-accent-strong); }
 .resource-section { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--df-border-soft); border-radius: 12px; background: color-mix(in srgb, var(--df-surface-1) 92%, var(--df-accent) 4%); }.section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }.section-heading h3 { margin: 0; }.section-heading span { color: var(--df-text-muted); font-size: 12px; }.spell-slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }.spell-slot-card { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--df-border-soft); border-radius: 9px; background: color-mix(in srgb, var(--df-control-bg) 72%, transparent); }.spell-slot-card small { color: var(--df-text-muted); }.spell-slot-card strong { font-size: 20px; }.spell-slot-card strong span { color: var(--df-text-muted); font-size: 14px; font-weight: 400; }.slot-meter { height: 4px; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--df-text) 12%, transparent); }.slot-meter i { display: block; height: 100%; border-radius: inherit; background: var(--df-accent); }.empty-resource { margin: 0; color: var(--df-text-muted); }
 .rest-center { display: grid; gap: 10px; margin-top: 8px; padding: 13px; border: 1px solid color-mix(in srgb, var(--df-accent) 58%, var(--df-border-soft)); border-radius: 12px; background: color-mix(in srgb, var(--df-accent) 8%, transparent); }.rest-center h3, .rest-center p { margin: 0; }.rest-center p { color: var(--df-text-muted); }.rest-types { display: grid; grid-template-columns: repeat(2, minmax(0, 300px)); justify-content: start; gap: 8px; }.rest-type-option { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 8px; min-height: 52px; padding: 8px 10px; box-sizing: border-box; border: 1px solid var(--df-border-soft); border-radius: 8px; cursor: pointer; transition: border-color .16s ease, background-color .16s ease; }.rest-type-option:hover { border-color: var(--df-accent); }.rest-type-option.selected { border-color: var(--df-accent); background: color-mix(in srgb, var(--df-accent) 12%, transparent); }.rest-type-option input[type="radio"] { flex: 0 0 16px; width: 16px; height: 16px; min-width: 16px; margin: 2px 0 0; accent-color: var(--df-accent); cursor: pointer; }.rest-type-option span { display: grid; gap: 1px; min-width: 0; text-align: left; }.rest-type-option b { line-height: 1.35; }.rest-type-option small { color: var(--df-text-muted); line-height: 1.35; }.party-rest-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--df-accent) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--df-accent) 10%, transparent); }.party-rest-status strong { flex-basis: 100%; }.party-rest-status span { color: var(--df-text-muted); font-size: 12px; }.party-rest-status span.submitted { color: var(--df-accent-strong); }.hit-dice-grid { display: flex; flex-wrap: wrap; gap: 9px; }.hit-dice-grid label { display: grid; gap: 5px; }.hit-dice-grid input { width: 92px; max-width: 100%; }.server-roll-note { font-size: 12px; }.rest-actions { display: block; padding-top: 4px; }.rest-submit { justify-self: end; }.rest-confirm { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 9px; min-width: 0; }.rest-confirm input { width: 18px; height: 18px; margin: 1px 0 0; }.rest-confirm span { line-height: 1.45; }.rest-options-help { font-size: 12px; }.rest-options-error { margin: 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--df-danger) 16%, transparent); color: var(--df-danger-strong); font-size: 12px; }.rest-terrain, .rest-study { display: grid; gap: 7px; margin: 0; padding: 9px 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; }.rest-terrain legend, .rest-study legend { padding: 0 5px; color: var(--df-text-muted); font-size: 12px; }.rest-terrain-option { display: flex; align-items: center; gap: 7px; padding: 5px 7px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }.rest-terrain-option:hover { border-color: var(--df-accent); }.rest-terrain-option.selected { border-color: var(--df-accent); background: color-mix(in srgb, var(--df-accent) 10%, transparent); }.rest-terrain-option input { accent-color: var(--df-accent); cursor: pointer; }.rest-study-row { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); align-items: center; gap: 9px; }.rest-study-row span { color: var(--df-text-muted); font-size: 12px; }.rest-study-row select { min-width: 0; width: 100%; max-width: 320px; }.rest-decision { display: grid; gap: 8px; padding: 9px 10px; border: 1px dashed color-mix(in srgb, var(--df-accent) 55%, transparent); border-radius: 8px; }.rest-decision-actions { display: flex; flex-wrap: wrap; gap: 8px; }.rest-decision-actions button { min-height: 32px; }
 .center-error { margin: 12px 0 0; padding: 10px; border-radius: 8px; background: color-mix(in srgb, var(--df-danger) 16%, transparent); color: var(--df-danger-strong); }.professional-character-center footer { display: flex; flex: 0 0 auto; justify-content: flex-end; gap: 10px; margin: 0; padding: 12px 2px 2px; border-top: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
 .rest-preparation { display: grid; gap: 9px; padding: 10px; border: 1px solid var(--df-border-soft); border-radius: 10px; background: color-mix(in srgb, var(--df-control-bg) 72%, transparent); }.spell-pick-group { display: grid; gap: 6px; }.spell-pick-group h4 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 13px; }.spell-pick-group h4 small { color: var(--df-text-muted); font-weight: 400; }.spell-chip-grid { display: flex; flex-wrap: wrap; gap: 6px; }.spell-chip { padding: 5px 10px; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text); font-size: 12px; cursor: pointer; }.spell-chip:hover { border-color: var(--df-accent); }.spell-chip.selected { border-color: var(--df-accent); background: color-mix(in srgb, var(--df-accent) 18%, transparent); color: var(--df-accent-strong); }.spell-undo { justify-self: start; padding: 5px 10px; font-size: 12px; }
-@media (max-width: 720px) { .professional-character-center { width: 100%; gap: 9px; }.center-hero p { display: none; }.center-hero h2 { font-size: 22px; }.center-tabs { grid-template-columns: 1fr 1fr; }.center-scroll-region { padding-right: 3px; }.vital-grid { grid-template-columns: 1fr 1fr; }.ability-grid { grid-template-columns: repeat(3, 1fr); }.profile-grid, .read-only-panel dl { grid-template-columns: 1fr; }.profile-grid .profile-wide { grid-column: auto; }.rest-submit { width: 100%; }.professional-character-center footer button { min-height: 40px; } }
+@media (max-width: 720px) { .professional-character-center { width: 100%; gap: 9px; }.center-tabs, .center-tabs.has-five-tabs { grid-template-columns: 1fr 1fr; }.center-scroll-region { padding-right: 3px; }.profile-grid, .read-only-panel dl { grid-template-columns: 1fr; }.profile-grid .profile-wide { grid-column: auto; }.rest-submit { width: 100%; }.professional-character-center footer button { min-height: 40px; } }
 @media (max-width: 520px) { .rest-types { grid-template-columns: 1fr; } }
 </style>

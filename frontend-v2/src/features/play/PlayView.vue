@@ -124,7 +124,9 @@ const showScenePanel = ref(false)
 const showMapBackgroundEditor = ref(false)
 const showGameLorebooks = ref(false)
 const showCharacterCenter = ref(false)
+const characterCenterHostRef = ref<{ confirmDiscard?: () => boolean } | null>(null)
 const characterCenterFocus = ref<'rest'>()
+const closeCharacterCenter = () => { if (characterCenterHostRef.value?.confirmDiscard?.() !== false) showCharacterCenter.value = false }
 const showFreeRoll = ref(false)
 
 const checkModeTool = ref<{ open: () => void } | null>(null)
@@ -834,6 +836,7 @@ function onPlayKeydown(event: KeyboardEvent) {
       <KpQuestionDialog
         v-if="showKpQuestion && canAskKp"
         :game-key="game.currentGame.value"
+        :gm-title="game.detail.value?.gm_title || 'GM'"
         @close="showKpQuestion = false"
         @shared="game.refresh(true)"
       />
@@ -852,9 +855,10 @@ function onPlayKeydown(event: KeyboardEvent) {
         v-if="showCharacterCenter && game.player.value && hasRulesAwareCharacters"
         :title="t('advancedCharacterCenter')"
         dialog-class="professional-character-dialog"
-        @close="showCharacterCenter = false"
+        @close="closeCharacterCenter"
       >
         <RulesetCharacterCenterHost
+          ref="characterCenterHostRef"
           :runtime-id="String(game.detail.value.ruleset_runtime?.id || '')"
           :character="game.player.value.character_sheet || {}"
           target="game"
@@ -864,6 +868,7 @@ function onPlayKeydown(event: KeyboardEvent) {
           :user-id="actorId"
           :rest-session="game.detail.value.rest_session"
           :is-gm="game.isGm.value"
+          :gm-title="String((game.detail.value as Record<string, unknown>).gm_title || '')"
           :initial-focus="characterCenterFocus"
           @saved="onCharacterCenterSaved"
           @rest-pending="onCharacterCenterRestPending"
@@ -1065,7 +1070,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         <div v-if="tableNotice" class="table-notice notice">{{ tableNotice }}</div>
         <p v-if="tokenBudgetHint" class="token-budget-hint" aria-live="polite">{{ tokenBudgetHint }}</p>
 
-        <TableTalkFeed :exchanges="game.tableTalk.value" />
+        <TableTalkFeed :exchanges="game.tableTalk.value" :gm-title="game.detail.value?.gm_title || 'GM'" />
 
         <RunFinalePanel v-if="runReadOnly"
           :game-key="game.currentGame.value" :revision="`${game.detail.value.run_lifecycle?.status}:${game.detail.value.run_lifecycle?.id}:${game.detail.value.run_lifecycle?.revision || 0}`" :lifecycle-status="game.detail.value.run_lifecycle?.status" :is-gm="false" />

@@ -135,3 +135,87 @@ const values: Record<Locale, CreatorCopy> = {
 export function creatorCopy(locale: Locale): CreatorCopy {
   return values[locale] || values.en
 }
+
+export type CreatorSyncCopy = {
+  agentUpdatedSummary: (revision: number, paths: string[]) => string
+  viewAndRefreshPreview: string
+  refreshPreview: string
+  dismiss: string
+  manuscriptExternalUpdated: (revision: number) => string
+  loadLatest: string
+  keepDraft: string
+  centerExternalUpdated: (revision: number) => string
+  refreshPreviewShort: string
+  keepEdits: string
+}
+
+const syncValues: Record<Locale, CreatorSyncCopy> = {
+  'zh-CN': {
+    agentUpdatedSummary: (revision, paths) => `AI 助手已更新工程（r${revision}）${paths.length ? `：${paths.slice(0, 2).join('、')}${paths.length > 2 ? ` 等 ${paths.length} 个文件` : ''}` : ''}，目录已同步。`,
+    viewAndRefreshPreview: '查看并更新预览',
+    refreshPreview: '刷新当前预览',
+    dismiss: '知道了',
+    manuscriptExternalUpdated: (revision) => `此稿件已在后台更新（r${revision}），是否用最新内容更新编辑与预览？`,
+    loadLatest: '更新预览与内容',
+    keepDraft: '保留当前草稿',
+    centerExternalUpdated: (revision) => `当前文件已在后台更新（r${revision}），是否用最新内容刷新预览？`,
+    refreshPreviewShort: '刷新预览',
+    keepEdits: '保留当前编辑',
+  },
+  en: {
+    agentUpdatedSummary: (revision, paths) => `AI updated project (r${revision})${paths.length ? `: ${paths.slice(0, 2).join(', ')}${paths.length > 2 ? ` (+${paths.length - 2} more)` : ''}` : ''}. Directory synced.`,
+    viewAndRefreshPreview: 'View & refresh preview',
+    refreshPreview: 'Refresh preview',
+    dismiss: 'Dismiss',
+    manuscriptExternalUpdated: (revision) => `This manuscript updated to r${revision}. Load latest into editor & preview?`,
+    loadLatest: 'Load latest',
+    keepDraft: 'Keep draft',
+    centerExternalUpdated: (revision) => `Current file updated to r${revision}. Refresh preview with latest content?`,
+    refreshPreviewShort: 'Refresh preview',
+    keepEdits: 'Keep my edits',
+  },
+  ja: {
+    agentUpdatedSummary: (revision, paths) => `AI がプロジェクトを更新しました（r${revision}）${paths.length ? `：${paths.slice(0, 2).join('、')}${paths.length > 2 ? ` ほか ${paths.length - 2} 件` : ''}` : ''}。ディレクトリを同期しました。`,
+    viewAndRefreshPreview: '変更を表示して更新',
+    refreshPreview: 'プレビューを更新',
+    dismiss: '閉じる',
+    manuscriptExternalUpdated: (revision) => `この原稿はバックグラウンドで更新されました（r${revision}）。最新内容で編集とプレビューを更新しますか？`,
+    loadLatest: '最新を読み込む',
+    keepDraft: '下書きを保持',
+    centerExternalUpdated: (revision) => `現在のファイルがバックグラウンドで更新されました（r${revision}）。最新内容でプレビューを更新しますか？`,
+    refreshPreviewShort: 'プレビュー更新',
+    keepEdits: '編集を保持',
+  },
+  de: {
+    agentUpdatedSummary: (revision, paths) => `KI hat das Projekt aktualisiert (r${revision})${paths.length ? `: ${paths.slice(0, 2).join(', ')}${paths.length > 2 ? ` (+${paths.length - 2} weitere)` : ''}` : ''}. Verzeichnis synchronisiert.`,
+    viewAndRefreshPreview: 'Ansehen & Vorschau aktualisieren',
+    refreshPreview: 'Vorschau aktualisieren',
+    dismiss: 'Schließen',
+    manuscriptExternalUpdated: (revision) => `Dieses Manuskript wurde im Hintergrund aktualisiert (r${revision}). Neuesten Stand laden?`,
+    loadLatest: 'Neuesten Stand laden',
+    keepDraft: 'Entwurf behalten',
+    centerExternalUpdated: (revision) => `Aktuelle Datei wurde im Hintergrund aktualisiert (r${revision}). Vorschau aktualisieren?`,
+    refreshPreviewShort: 'Vorschau aktualisieren',
+    keepEdits: 'Änderungen behalten',
+  },
+  ru: {
+    agentUpdatedSummary: (revision, paths) => `ИИ обновил проект (r${revision})${paths.length ? `: ${paths.slice(0, 2).join(', ')}${paths.length > 2 ? ` (+ ещё ${paths.length - 2})` : ''}` : ''}. Каталог синхронизирован.`,
+    viewAndRefreshPreview: 'Открыть и обновить предпросмотр',
+    refreshPreview: 'Обновить предпросмотр',
+    dismiss: 'Понятно',
+    manuscriptExternalUpdated: (revision) => `Рукопись обновлена в фоне (r${revision}). Загрузить актуальную версию?`,
+    loadLatest: 'Загрузить актуальную',
+    keepDraft: 'Оставить черновик',
+    centerExternalUpdated: (revision) => `Текущий файл обновлён в фоне (r${revision}). Обновить предпросмотр?`,
+    refreshPreviewShort: 'Обновить предпросмотр',
+    keepEdits: 'Оставить мои правки',
+  },
+}
+
+export function creatorSyncCopy(locale: Locale): CreatorSyncCopy {
+  return syncValues[locale] || syncValues.en
+}
+
+export function creatorSyncCopyByZh(isZh: boolean): CreatorSyncCopy {
+  return isZh ? syncValues['zh-CN'] : syncValues.en
+}

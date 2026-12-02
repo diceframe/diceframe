@@ -151,7 +151,7 @@ describe('GridBoard camera zoom and move preview', () => {
     const tokens: BattleToken[] = [
       {
         id: 'player:a', name: 'Ayla', side: 'ally', hp: 18, maxHp: 20, hpRatio: 0.9, armorClass: 16,
-        conditions: ['blessed'], coord: { x: 1, y: 1 }, footprint: { w: 1, h: 1 },
+        conditions: ['blessed'], coord: { x: 1, y: 1 }, footprint: { w: 1, h: 1 }, zoneIds: [],
         isCurrent: true, isDefeated: false, isDying: false, isOwn: true,
       },
     ]
