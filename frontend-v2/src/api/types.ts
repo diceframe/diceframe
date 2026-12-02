@@ -1420,6 +1420,12 @@ export interface RulesetCombatTarget {
   spatial_position?: RulesetSpatialPosition | null
   /** Grid mode only: which module owns this token's coordinates (§6.10). */
   position_authority?: 'combat' | 'scene' | string
+  /**
+   * Zones that actually bear on this actor right now (S0-GEO2). Server-computed
+   * from the unit-level area judgement, so a client can highlight affected
+   * tokens without re-deriving membership from geometry.
+   */
+  zones?: string[]
   /** Server-projected death state; clients must not infer it from hp === 0. */
   is_dead?: boolean
   armor_class?: number

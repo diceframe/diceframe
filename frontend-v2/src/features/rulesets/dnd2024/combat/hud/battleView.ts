@@ -34,6 +34,13 @@ export interface BattleToken {
   portrait?: CharacterPortrait | null
   /** Grid footprint in cells; undefined for theater tokens. */
   footprint?: { w: number; h: number }
+  /**
+   * Zones that bear on this token right now (S0-GEO2). Empty for theater
+   * combat: the server only projects area membership on a board. A non-empty
+   * list is the "this unit is really affected" signal — not merely "inside the
+   * template", which the server already filtered out.
+   */
+  zoneIds: string[]
 }
 
 /** Which layout component draws a given server `position_mode`. */
@@ -82,6 +89,7 @@ export function buildBattleTokens(
       conditions: Object.keys(actor.conditions || {}),
       coord,
       footprint,
+      zoneIds: Array.isArray(actor.zones) ? actor.zones.map(String) : [],
       isCurrent: actor.actor_id === currentActorId,
       isDefeated: dead || (hp <= 0 && !down),
       isDying: down,
