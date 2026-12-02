@@ -18,6 +18,11 @@
 - 可以做大型重构、拆分、迁移和 breaking change；必须显式处理受影响的 contract。
 - 不要把翻译后的 display name 当作 canonical identity。
 - Locale 不得无意改变 mechanics。
+- **反硬编码与国际化红线（详见 [docs/ENGINEERING_RULES.md](docs/ENGINEERING_RULES.md) §10.5）**：
+  - 前端面向用户文案必须走 `vue-i18n`（`frontend-v2/src/i18n/messages/*.ts`）或所属特性既有 `copy.ts`，**禁止**在 `.vue` / `.ts` 新增内联 `zh ? '...' : '...'` 双语三元或写死中英字符串；改动 `en.ts` 与社区语言（`ja`/`de`/`ru`）后必须运行 `npm run locales:review` 同步 `source-review.json` 并通过 `npm run locales:check` 与 `python scripts/audit_frontend_hardcoding.py`。
+  - 后端面向用户的报错与提示优先走 `src/localization/messages.t(...)`（`src/localization/locales/**/*.yml`），不得增加 `python scripts/audit_localization.py` 棘轮计数，也不得在已本地化路径中硬编码英文兜底字符串。
+  - 通用引擎、通用 WebUI 服务与通用前端组件不得硬编码具体规则名（如 `D&D`/`CoC`/`5E · 2024 · SRD`）、具体主持人称呼（`DM`/`KP`）或具体规则私有运行时字段（如 `ruleset_runtime["combat"]["enemies"]`），必须通过规则元数据（如 `gm_title`）、`module_hooks` 或服务端权威投影声明式消费。
+  - 禁止硬编码猜测后端未声明字段（如不存在的 `expertise_refs` / `derived.skills`）或魔术假尺寸/假默认值；所有规则数值与资源元数据必须核实服务端真实生产路径。
 - compatibility 应留在明确边界，不要散回正常业务逻辑。
 - **应用 AI 配置只支持新格式**：共享服务商目录 `ai_providers`、独立凭据 `ai_provider_key_<id>` 与能力级 `*_provider_ref`。禁止新增或恢复旧直填地址、密钥、API 格式及旧 AI 环境配置回退；旧字段更新必须明确拒绝，不自动迁移、不猜测创建服务商。
 - 缺失或失效的服务商引用应使对应能力保持未配置或停用，不能启用残留旧值；删除服务商时同步清理引用与凭据。TTS `browser`、`edge-tts` 和 ASR `disabled` 无需引用，本地服务商允许空密钥；需要远端地址的 TTS（含 `gpt-sovits`）与 ASR 必须解析有效引用。
