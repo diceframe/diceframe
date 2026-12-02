@@ -8,6 +8,7 @@ import { api, errorMessage, hasAccessToken } from '@/api/client'
 import type { GamesResponse, GameSummary } from '@/api/types'
 import {
   convertMapBackgroundToTacticalScene,
+  createQuickBattleTacticalScene,
   fetchTacticalScenes,
   type TacticalSceneProjection,
   type TacticalSceneTokenDocument,
@@ -42,7 +43,9 @@ const showImport = ref(false)
 const showPortableImport = ref(false)
 const showCreate = ref(false)
 const convertingMapBg = ref(false)
+const quickBattleBusy = ref(false)
 const editingSceneId = ref('')
+const boardMissingBackground = computed(() => Boolean(boardScene.value && !boardScene.value.background?.asset_id))
 const games = ref<GameSummary[]>([])
 const gameKey = ref('')
 const scenes = ref<TacticalSceneProjection[]>([])
@@ -225,6 +228,28 @@ async function createFromMapBackground() {
     convertingMapBg.value = false
   }
 }
+
+async function createQuickBattle() {
+  const key = gameKey.value
+  if (!key || quickBattleBusy.value) return
+  quickBattleBusy.value = true
+  error.value = ''
+  try {
+    const result = await createQuickBattleTacticalScene(key)
+    if (key !== gameKey.value) return
+    toast?.success(copy.value.quickBattleReady(result.token_count))
+    await loadScenes()
+    if (key !== gameKey.value) return
+    if (result.scene_id) selectedSceneId.value = result.scene_id
+  } catch (cause) {
+    if (key !== gameKey.value) return
+    const msg = errorMessage(cause)
+    error.value = msg
+    toast?.error(msg)
+  } finally {
+    quickBattleBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -245,6 +270,14 @@ async function createFromMapBackground() {
             v-if="gameKey && isGm"
             type="button"
             class="tactical-scene-primary-button"
+            :disabled="quickBattleBusy"
+            data-testid="tactical-quick-battle"
+            @click="createQuickBattle"
+          >⚡ {{ quickBattleBusy ? copy.quickBattleBusy : copy.quickBattle }}</button>
+          <button
+            v-if="gameKey && isGm"
+            type="button"
+            class="tactical-scene-import-button"
             data-testid="tactical-scene-create-open"
             @click="showCreate = true"
           >{{ editorCopy.newScene }}</button>
@@ -257,7 +290,7 @@ async function createFromMapBackground() {
             @click="createFromMapBackground"
           >{{ convertingMapBg ? copy.fromMapBackgroundBusy : copy.fromMapBackground }}</button>
         <button
-          v-if="gameKey"
+          v-if="gameKey && isGm"
           type="button"
           class="tactical-scene-import-button"
           data-testid="tactical-import-open"
@@ -281,7 +314,14 @@ async function createFromMapBackground() {
     </p>
     <section v-if="loadingGames || loadingScenes" class="tactical-scene-state" role="status">{{ copy.loading }}</section>
     <section v-else-if="!games.length" class="tactical-scene-state">{{ copy.emptyGames }}</section>
-    <section v-else-if="!scenes.length" class="tactical-scene-state">{{ copy.emptyScenes }}</section>
+    <section v-else-if="!scenes.length" class="tactical-scene-state tactical-scene-empty-cta">
+      <p>{{ copy.emptyScenes }}</p>
+      <div v-if="isGm" class="tactical-empty-actions">
+        <button type="button" class="tactical-scene-primary-button" :disabled="quickBattleBusy" data-testid="tactical-empty-quick-battle" @click="createQuickBattle">
+          ⚡ {{ copy.quickBattleEmptyCta }}
+        </button>
+      </div>
+    </section>
     <ul v-else class="tactical-scene-list">
       <li
         v-for="scene in scenes"
@@ -329,23 +369,35 @@ async function createFromMapBackground() {
           <button type="button" @click="boardRetry()"><NIcon :component="RefreshOutline" /> {{ copy.retry }}</button>
         </p>
         <section v-else-if="boardLoading" class="tactical-scene-state" role="status">{{ copy.loadingBoard }}</section>
-        <div v-else-if="boardScene" class="tactical-board-layout" :class="{ 'has-detail': Boolean(selectedToken) }">
-          <Board
-            :scene="boardScene"
-            :game-key="gameKey"
-            :selected-token-id="selectedTokenId"
-            :is-gm="isGm"
-            @select-token="onSelectToken"
-          />
-          <TokenDetail
-            v-if="selectedToken"
-            :token="selectedToken"
-            :is-gm="isGm"
-            :ownership="boardOwnership"
-            @bind="openBind"
-            @close="selectedTokenId = ''"
-          />
-        </div>
+        <template v-else-if="boardScene">
+          <div v-if="isGm && boardMissingBackground" class="tactical-missing-bg-guide" data-testid="tactical-missing-bg-guide" role="note">
+            <div class="tactical-missing-bg-copy">
+              <strong>{{ copy.missingBgTitle }}</strong>
+              <span>{{ copy.missingBgHint }}</span>
+            </div>
+            <div class="tactical-missing-bg-actions">
+              <button type="button" class="tactical-scene-import-button" @click="openEditor(selectedSceneId)">{{ copy.missingBgUploadInEditor }}</button>
+              <button type="button" class="tactical-scene-import-button" :disabled="convertingMapBg" @click="createFromMapBackground">{{ copy.missingBgNewFromMap }}</button>
+            </div>
+          </div>
+          <div class="tactical-board-layout" :class="{ 'has-detail': Boolean(selectedToken) }">
+            <Board
+              :scene="boardScene"
+              :game-key="gameKey"
+              :selected-token-id="selectedTokenId"
+              :is-gm="isGm"
+              @select-token="onSelectToken"
+            />
+            <TokenDetail
+              v-if="selectedToken"
+              :token="selectedToken"
+              :is-gm="isGm"
+              :ownership="boardOwnership"
+              @bind="openBind"
+              @close="selectedTokenId = ''"
+            />
+          </div>
+        </template>
       </template>
     </template>
 

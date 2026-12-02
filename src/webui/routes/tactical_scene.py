@@ -9,7 +9,7 @@ from aiohttp import web
 
 from src.webui.errors import declared_error_code
 from src.webui.routes._common import _get_api
-from src.webui.services import portable_scene_import
+from src.webui.services import portable_scene_import, tactical_scene_ops
 from src.webui.services.tactical_scene_ops import TacticalSceneOpDependencies
 from src.webui.viewer import viewer_for
 
@@ -179,7 +179,28 @@ def _portable_scene_dependencies(api: Any) -> TacticalSceneOpDependencies:
     )
 
 
+async def api_tactical_scene_quick_battle(request: web.Request) -> web.Response:
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    viewer = viewer_for(request, api.get_game_instance(game_key))
+    body = await _json_body(request)
+    pool = request.app.get("connection_pool")
+    result = await tactical_scene_ops.create_quick_battle_scene(
+        _portable_scene_dependencies(api),
+        game_key,
+        viewer,
+        name=str(body.get("name") or ""),
+        resolve_background_file=getattr(api, "resolve_map_background_file", None),
+        broadcast=pool.broadcast if pool is not None else None,
+    )
+    return web.json_response(result, status=_status(result))
+
+
 def register_tactical_scene(app: web.Application) -> None:
+    app.router.add_post(
+        "/api/games/{game_key}/tactical-scenes/quick-battle",
+        api_tactical_scene_quick_battle,
+    )
     app.router.add_post(
         "/api/games/{game_key}/tactical-scenes/import", api_tactical_scene_import,
     )
