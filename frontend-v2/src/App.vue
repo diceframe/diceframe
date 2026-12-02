@@ -84,6 +84,11 @@ async function loadOwnerPluginThemes() {
   if (publicRoute.value || pluginThemesLoaded) return
   try {
     await loadPluginThemes()
+    if (publicRoute.value) {
+      // Navigation won the race with the directory response: keep the public surface host-owned.
+      suspendPluginTheme()
+      return
+    }
     pluginThemesLoaded = true
   } catch {
     pluginThemesLoaded = false

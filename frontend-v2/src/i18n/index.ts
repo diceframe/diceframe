@@ -4,6 +4,7 @@ import { ja } from './messages/ja'
 import { de } from './messages/de'
 import { ru } from './messages/ru'
 import { zhCN } from './messages/zh-CN'
+import { isThemeCopyKeyAllowed, isThemeCopyValueAllowed } from './themeCopy'
 
 import sourceReview from './source-review.json'
 import { catalogForLocale, effectiveUiLocale, KNOWN_LOCALES, LOCALE_POLICY, UI_LOCALES, type Locale, type MessageTree } from './policy'
@@ -122,11 +123,13 @@ function setMessagePath(root: MessageTree, key: string, value: string): boolean 
 /**
  * Merge a theme's copy overrides into vue-i18n messages. Takes a snapshot of
  * every affected locale so clearing or switching themes restores the source
- * messages instead of layering overrides on top of each other.
+ * messages instead of layering overrides on top of each other. All locales are
+ * validated and prepared first, then committed together.
  */
 export function applyThemeCopyOverrides(overrides: Record<string, Record<string, string>> | undefined): void {
   clearThemeCopyOverrides()
   if (!overrides || typeof overrides !== 'object') return
+  const pending: { locale: Locale; base: MessageTree; next: MessageTree }[] = []
   for (const [rawLocale, entries] of Object.entries(overrides)) {
     if (!entries || typeof entries !== 'object') continue
     const locale = rawLocale as Locale
@@ -135,10 +138,12 @@ export function applyThemeCopyOverrides(overrides: Record<string, Record<string,
     const next = cloneMessage(base)
     let changed = false
     for (const [key, text] of Object.entries(entries)) {
-      if (typeof text !== 'string') continue
-      if (setMessagePath(next, key, text)) changed = true
+      if (!isThemeCopyKeyAllowed(key) || !isThemeCopyValueAllowed(text)) continue
+      if (setMessagePath(next, key, text.trim())) changed = true
     }
-    if (!changed) continue
+    if (changed) pending.push({ locale, base, next })
+  }
+  for (const { locale, base, next } of pending) {
     themeCopySnapshots[locale] = base
     i18n.global.setLocaleMessage(locale, next)
   }

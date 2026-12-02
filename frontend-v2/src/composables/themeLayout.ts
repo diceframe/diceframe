@@ -6,15 +6,18 @@ export interface ThemeLayoutDirective {
 
 interface RegionSpec {
   parent: string
+  hide: boolean
+  order: boolean
 }
 
-/** Region ids are a host contract: unknown ids are ignored on both sides. */
+/** Region ids are a host contract: unknown ids and undeclared capabilities are ignored. */
 const THEME_LAYOUT_REGIONS: Record<string, RegionSpec> = {
-  'overview.hero': { parent: '.overview-main' },
-  'overview.guide': { parent: '.overview-main' },
-  'overview.featured': { parent: '.overview-main' },
-  'overview.stats': { parent: '.overview-main' },
-  'overview.library': { parent: '.overview-main' },
+  // Hero and library carry core entry points (new game, join, retry, saves).
+  'overview.hero': { parent: '.overview-main', hide: false, order: true },
+  'overview.guide': { parent: '.overview-main', hide: true, order: true },
+  'overview.featured': { parent: '.overview-main', hide: true, order: true },
+  'overview.stats': { parent: '.overview-main', hide: true, order: true },
+  'overview.library': { parent: '.overview-main', hide: false, order: true },
 }
 
 const ORDER_MIN = -100
@@ -27,8 +30,8 @@ export function buildThemeLayoutCss(directives: ThemeLayoutDirective[] | undefin
     const spec = THEME_LAYOUT_REGIONS[directive.region]
     if (!spec) continue
     const selector = `[data-df-theme-region="${directive.region}"]`
-    if (directive.hide === true) rules.push(`${selector}{display:none!important}`)
-    if (typeof directive.order === 'number' && Number.isInteger(directive.order)) {
+    if (spec.hide && directive.hide === true) rules.push(`${selector}{display:none!important}`)
+    if (spec.order && typeof directive.order === 'number' && Number.isInteger(directive.order)) {
       const order = Math.max(ORDER_MIN, Math.min(ORDER_MAX, directive.order))
       rules.push(`${selector}{order:${order}!important}`)
       flexParents.add(spec.parent)

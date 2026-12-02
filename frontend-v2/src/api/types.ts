@@ -2356,6 +2356,10 @@ export interface PluginTheme {
   }
   /** v3 only: same-origin plugin asset URLs for full stylesheets. */
   styles?: string[]
+  /** v3 only: assets declared by this theme's plugin; nothing else is fetchable. */
+  assets?: string[]
+  /** v3 only: server-side content/asset revision for cache busting. */
+  revision?: string
   /** v3 only: existing i18n keys overridden per locale. */
   copy?: Record<string, Record<string, string>>
   /** v3 only: whitelisted region visibility/order directives. */

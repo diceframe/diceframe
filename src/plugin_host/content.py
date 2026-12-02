@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import re
@@ -26,8 +27,8 @@ from src.localization.messages import t
 LATEST_THEME_SCHEMA_VERSION = 3
 SUPPORTED_THEME_SCHEMA_VERSIONS = frozenset({2, LATEST_THEME_SCHEMA_VERSION})
 MAX_THEME_STYLES = 8
+MAX_THEME_ASSETS = 64
 THEME_V3_TOKEN_NAME_PATTERN = re.compile(r"^--[a-zA-Z0-9][\w-]*$")
-THEME_EXTERNAL_URL_PATTERN = re.compile(r"url\(\s*['\"]?(?:https?:)?//", re.IGNORECASE)
 THEME_TOKEN_NAMES = frozenset({
     "--df-font-title",
     "--df-font-body",
@@ -196,6 +197,7 @@ class PluginContentCatalog:
 
     def list_themes(self) -> list[dict[str, Any]]:
         themes = []
+        seen_ids: set[str] = set()
         for item in self.registry.list("theme"):
             try:
                 data = json.loads(item.path.read_text(encoding="utf-8"))
@@ -209,7 +211,12 @@ class PluginContentCatalog:
                     )
                     continue
                 theme_id = str(data.get("id") or item.key).strip()
-                themes.append({
+                if theme_id in seen_ids:
+                    # Selection is stored by local id; a cross-plugin duplicate would mix packages.
+                    self.logger.warning("Ignoring duplicate plugin theme id: %s (%s)", theme_id, item.path)
+                    continue
+                seen_ids.add(theme_id)
+                theme = {
                     "id": theme_id,
                     "name": str(data.get("name") or item.title or theme_id),
                     "description": str(data.get("description") or item.description or ""),
@@ -220,7 +227,11 @@ class PluginContentCatalog:
                     "styles": self._theme_style_urls(item, data) if schema_version >= 3 else [],
                     "copy": sanitize_theme_copy(data) if schema_version >= 3 else {},
                     "layout": sanitize_theme_layout(data) if schema_version >= 3 else [],
-                })
+                }
+                if schema_version >= 3:
+                    theme["assets"] = self._theme_asset_urls(item)
+                    theme["revision"] = self._theme_revision(item, theme)
+                themes.append(theme)
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 self.logger.warning("插件主题读取失败: %s", item.path, exc_info=True)
         return themes
@@ -384,9 +395,9 @@ class PluginContentCatalog:
         if not value or len(value) > 300:
             return False
         lowered = value.lower()
-        if any(token in lowered for token in ("expression(", "javascript:", "</style", "@import")):
-            return False
-        if THEME_EXTERNAL_URL_PATTERN.search(value):
+        # Tokens are inline values, not a resource channel; asset URLs belong to
+        # the validated stylesheet contract.
+        if any(token in lowered for token in ("expression(", "javascript:", "</style", "@import", "url(", "\\")):
             return False
         return True
 
@@ -413,6 +424,31 @@ class PluginContentCatalog:
                 continue
             urls.append(f"/plugins/assets/{quote(item.plugin_id, safe='')}/{quote(normalized, safe='/')}")
         return urls
+
+    def _theme_asset_urls(self, item: Any) -> list[str]:
+        """Expose the theme's own declared assets; the frontend may not fetch others."""
+        urls = [
+            f"/plugins/assets/{quote(item.plugin_id, safe='')}/{quote(row.relative_path, safe='/')}"
+            for row in self.registry.list("theme_asset")
+            if row.plugin_id == item.plugin_id
+        ]
+        return sorted(urls)[:MAX_THEME_ASSETS]
+
+    def _theme_revision(self, item: Any, theme: dict[str, Any]) -> str:
+        """Cheap identity for cache busting: sanitized theme payload and asset metadata."""
+        digest = hashlib.sha256()
+        digest.update(json.dumps(theme, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+        for row in sorted(
+            (row for row in self.registry.list("theme_asset") if row.plugin_id == item.plugin_id),
+            key=lambda row: row.relative_path,
+        ):
+            try:
+                stat = row.path.stat()
+            except OSError:
+                continue
+            digest.update(row.relative_path.encode("utf-8"))
+            digest.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode("ascii"))
+        return digest.hexdigest()
 
     @staticmethod
     def _is_theme_value_valid(name: str, value: str) -> bool:

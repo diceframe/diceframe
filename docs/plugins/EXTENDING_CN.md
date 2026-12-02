@@ -76,9 +76,9 @@ python scripts/validate_content_module.py dist/plugins/plugin-id-1.0.0.dfplugin 
 1. `plugin_type: "theme"`，静态插件，不需要 entrypoint。`contributes.theme` 指向一个或多个主题 JSON；`contributes.themes` 是等价别名。
 2. `schema_version: 2` 只允许 `tokens`（base / dark / light 三组 `--df-*` 变量），值走颜色、圆角、长度白名单校验；旧主题保持兼容。
 3. `schema_version: 3` 是完整主题契约：manifest 必须声明 `theme.style` 权限，主题 JSON 可额外声明 `styles`（插件包内相对 `.css` 路径，最多 8 个、每个不超过 1 MB）。样式表只在用户选中该主题时注入，可覆盖应用内任意界面。
-4. 样式表引用的纹理、字体等资源用 `contributes.theme_assets` 的 glob 声明（如 `theme/*.svg`）。允许 `.css`、`.svg`、常见位图与字体格式，单文件不超过 2 MB；只有声明过的资源才能通过 `/api/plugins/assets/<plugin_id>/...` 同源访问。
-5. v3 还支持声明式扩展，不执行主题脚本：`copy` 按语言覆盖**已存在**的 i18n 文案（授权、隐私、安全、确认、删除等敏感键由宿主保留，不允许覆盖）；`layout` 只能对宿主白名单区块声明 `hide` 与 `order`（当前为总览页的 hero / guide / featured / stats / library），由宿主生成受限 CSS，不改写任意 DOM。非法声明在安装时失败关闭。
-6. 完整样式表与主应用同源，等价于可信代码：可发起外链请求、遮挡或伪装控件。主题能力不包含 JavaScript；发布到市场仍需按 artifact 哈希审核。
+4. 样式表引用的纹理、字体等资源必须用 `contributes.theme_assets` 的 glob 声明（如 `theme/*.svg`），且只能以相对路径引用同包已声明资源；`@import`、外链、`data:`、绝对路径、父目录跳出与反斜杠转义在安装时拒绝。允许 `.css`、`.svg`、常见位图与字体格式，单文件不超过 2 MB、单插件资源总量不超过 16 MB；只有声明过的资源才能通过 `/api/plugins/assets/<plugin_id>/...` 同源访问，SVG 需通过被动图形校验（禁脚本、事件属性、外部引用与活动嵌入）并以 CSP sandbox 返回。
+5. v3 还支持声明式扩展，不执行主题脚本：`copy` 只能覆盖宿主显式开放的总览装饰文案（当前为 `overviewTitle`、`overviewSubtitle`、`archiveStats`），必须是最多 300 字符的纯字符串，不接受插值、链接、复数或 HTML 语法；授权、隐私、安全、确认、删除、安装与费用等键始终由宿主保留。`layout` 只能对宿主白名单区块声明 `hide` 与 `order`：hero 与 library 承载新建、加入、重试与存档管理，只允许排序、不允许隐藏；guide / featured / stats 可隐藏可排序。非法声明在安装时失败关闭。
+6. 完整样式表与主应用同源，属于高信任能力：可能遮挡或伪装控件。宿主不会转发凭据或允许主题发起未声明资源请求；V3 更新采用 notify 策略而非自动更新。可用 `#/overview?df_theme=safe` 以免加载插件主题的方式启动并恢复。主题能力不包含 JavaScript；发布到市场仍需按 artifact 哈希审核。
 7. 样板见 `plugins/examples/tactical-hud-theme/`（战术 HUD）、`plugins/examples/pixel-quest-theme/`（像素风）、`plugins/examples/comic-ink-theme/`（漫画分镜）、`plugins/examples/synthwave-theme/`（合成波落日），均为 v3 完整样式表 + copy/layout；`plugins/examples/paper-theme/` 为 v2 变量主题。
 
 ## 提交前
