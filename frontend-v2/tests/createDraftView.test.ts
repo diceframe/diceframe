@@ -124,7 +124,7 @@ describe('CreateView draft restoration', () => {
     await flushPromises()
     expect(wrapper.find('.create-rail-summary').text()).toContain('多人')
     expect(wrapper.find('.create-rail-summary [data-testid="create-rail-party-count"]').text()).toBe('2')
-    expect(wrapper.find('.create-page-header__eyebrow').text()).toBe('NEW GAME')
+    expect(wrapper.find('.content-page-heading-kicker').text()).toBe('NEW GAME')
     wrapper.unmount()
   })
 

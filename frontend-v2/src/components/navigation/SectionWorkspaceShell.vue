@@ -6,7 +6,7 @@ import { GameControllerOutline } from '@vicons/ionicons5'
 import type { MessageKey } from '@/i18n'
 import { appNavGroups, isNavItemActive, navGroupItems, playContextQuery, type AppNavGroupId, type AppNavItemId } from '@/navigation/appNavigation'
 import { useLocale } from '@/composables/useLocale'
-import { readCurrentGame } from '@/stores/gameContext'
+import { readCurrentGame, readCurrentGameName } from '@/stores/gameContext'
 import { experienceCopy } from '@/navigation/experienceCopy'
 import { libraryCopy } from '@/features/library/copy'
 import { useSectionHeaderOffset } from './useSectionHeaderOffset'
@@ -26,6 +26,11 @@ const props = defineProps<{ groupId: AppNavGroupId }>()
 const group = computed(() => appNavGroups.find(candidate => candidate.id === props.groupId)!)
 const items = computed(() => navGroupItems(group.value))
 const currentGame = computed(() => String(route.query.game || readCurrentGame() || ''))
+const currentGameLabel = computed(() => {
+  if (!currentGame.value) return t('lobby')
+  const cachedName = readCurrentGameName().trim()
+  return cachedName ? `${t('currentTable')} ${cachedName}` : `${t('currentTable')} ${currentGame.value}`
+})
 const playTarget = computed(() => {
   const query = playContextQuery(route.query, currentGame.value)
   return query ? { name: 'play', query } : { name: 'overview' }
@@ -66,7 +71,7 @@ function hintKey(id: AppNavItemId): MessageKey {
       </nav>
 
       <footer class="content-workspace-session">
-        <span>{{ currentGame ? `${t('currentTable')} ${currentGame.slice(0, 8)}` : t('lobby') }}</span>
+        <span :title="currentGameLabel">{{ currentGameLabel }}</span>
         <RouterLink
           v-if="groupId !== 'management'"
           :to="playTarget"
