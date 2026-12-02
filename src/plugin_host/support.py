@@ -61,7 +61,11 @@ _CONTENT_CONTRIBUTIONS = {
     "map_icons": "map_icon",
     "map_backgrounds": "map_scene",
 }
-_THEME_CONTRIBUTIONS = {"theme": "theme", "themes": "theme"}
+_THEME_CONTRIBUTIONS = {
+    "theme": "theme",
+    "themes": "theme",
+    "theme_assets": "theme_asset",
+}
 _VOICE_CONTRIBUTIONS = {
     "voices": "voice_profile",
     "voice_assets": "voice_asset",
@@ -97,7 +101,7 @@ PLUGIN_TYPE_SUPPORT: dict[str, PluginTypeDescriptor] = {
     },
     "theme": {
         "level": "supported",
-        "summary": "可注册安全的主题颜色变量",
+        "summary": "可注册主题颜色变量、完整样式表与主题资源",
         "process_mode": PROCESS_MODE_STATIC,
         "inferred_permissions": ["theme.tokens"],
         "required_permission": None,

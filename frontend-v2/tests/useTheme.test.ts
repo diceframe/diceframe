@@ -2,19 +2,49 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
+  apiBlob: vi.fn(),
 }))
 
-vi.mock('../src/api/client', () => ({ api: mocks.api }))
+vi.mock('../src/api/client', () => ({
+  api: mocks.api,
+  apiBlob: mocks.apiBlob,
+}))
 
-describe('useTheme v2', () => {
+function blobResponse(text: string) {
+  return {
+    ok: true,
+    text: async () => text,
+    blob: async () => new Blob([text || 'x']),
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+function themeStyles(id?: string) {
+  return Array.from(document.head.querySelectorAll<HTMLStyleElement>(
+    id ? `style[data-df-plugin-theme="${id}"]` : 'style[data-df-plugin-theme]',
+  ))
+}
+
+describe('useTheme v2/v3', () => {
   beforeEach(() => {
     vi.resetModules()
     mocks.api.mockReset()
+    mocks.apiBlob.mockReset()
     localStorage.clear()
+    window.location.hash = ''
     document.documentElement.removeAttribute('data-mode')
     document.documentElement.removeAttribute('data-skin')
     document.documentElement.removeAttribute('style')
     document.body.className = ''
+    document.head.querySelectorAll('link[data-df-plugin-theme], style[data-df-plugin-theme], style[data-df-theme-layout]').forEach(node => node.remove())
+    Object.defineProperty(URL, 'createObjectURL', { value: vi.fn((blob: Blob) => `blob:df-${blob.size}`), configurable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
   })
 
   it('initializes the v2 mode and built-in skin attributes', async () => {
@@ -90,4 +120,343 @@ describe('useTheme v2', () => {
     expect(document.documentElement.style.getPropertyValue('--df-accent')).toBe('')
     expect(document.documentElement.style.getPropertyValue('--df-canvas')).toBe('')
   })
+
+  it('fetches v3 styles with auth, rewrites relative assets, and applies custom properties', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [
+        {
+          schema_version: 3,
+          id: 'hud-theme',
+          name: 'HUD',
+          plugin_id: 'hud-pack',
+          revision: 'r1',
+          tokens: { base: { '--hud-glow': '0 0 10px #35d0e8' } },
+          styles: [
+            'https://example.com/unsafe.css',
+            '/plugins/assets/hud-pack/theme/hud.css',
+          ],
+          assets: [
+            '/plugins/assets/hud-pack/theme/hud-grid.svg',
+            '/plugins/assets/hud-pack/theme/hud.css',
+          ],
+        },
+      ],
+    })
+    mocks.apiBlob.mockImplementation(async (path: string) => (
+      blobResponse(path.endsWith('.css') ? 'body{background:url("./hud-grid.svg")}' : 'asset')
+    ))
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+
+    expect(theme.pluginThemes.value.map(item => item.id)).toEqual(['hud-theme'])
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('0 0 10px #35d0e8')
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+    expect(mocks.apiBlob).toHaveBeenCalledWith('/plugins/assets/hud-pack/theme/hud.css', expect.anything())
+    expect(mocks.apiBlob).toHaveBeenCalledWith('/plugins/assets/hud-pack/theme/hud-grid.svg', expect.anything())
+    expect(themeStyles()[0].textContent).toContain('blob:df-')
+    expect(themeStyles()[0].textContent).not.toContain('https://example.com')
+
+    theme.apply('light')
+    await Promise.resolve()
+    expect(themeStyles()).toHaveLength(1)
+
+    theme.suspendPluginTheme()
+    expect(themeStyles()).toHaveLength(0)
+
+    theme.restorePluginTheme()
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+
+    theme.clearPluginTheme()
+    expect(themeStyles()).toHaveLength(0)
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
+  })
+
+  it('replaces undeclared, cross-package and external assets instead of fetching them', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'hud-theme',
+        name: 'HUD',
+        plugin_id: 'hud-pack',
+        revision: 'r1',
+        styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+        assets: ['/plugins/assets/hud-pack/theme/hud.css'],
+      }],
+    })
+    mocks.apiBlob.mockImplementation(async (path: string) => (
+      blobResponse(path.endsWith('.css')
+        ? 'a{background:url("./allowed.svg")}b{background:url("../other/x.svg")}'
+          + 'c{background:url("/plugins/assets/other-pack/theme/x.svg")}'
+          + 'd{background:url("https://evil.example/x.png")}'
+        : 'asset')
+    ))
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+
+    const calls = mocks.apiBlob.mock.calls.map(call => call[0])
+    expect(calls).toEqual(['/plugins/assets/hud-pack/theme/hud.css'])
+    const css = themeStyles()[0].textContent || ''
+    expect(css).toContain('url("about:blank")')
+    expect(css).not.toContain('other-pack')
+    expect(css).not.toContain('evil.example')
+  })
+
+  it('does not mount a partial stylesheet and cancels it when suspended', async () => {
+    const second = deferred<ReturnType<typeof blobResponse>>()
+    mocks.apiBlob
+      .mockImplementationOnce(async () => blobResponse('a{color:red}'))
+      .mockImplementationOnce(() => second.promise)
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'two-style',
+        name: 'Two',
+        plugin_id: 'two-pack',
+        revision: 'r1',
+        styles: ['/plugins/assets/two-pack/theme/a.css', '/plugins/assets/two-pack/theme/b.css'],
+        assets: [
+          '/plugins/assets/two-pack/theme/a.css',
+          '/plugins/assets/two-pack/theme/b.css',
+        ],
+      }],
+    })
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('two-style')
+    await vi.waitFor(() => expect(mocks.apiBlob).toHaveBeenCalledTimes(2))
+    expect(themeStyles()).toHaveLength(0)
+
+    theme.suspendPluginTheme()
+    second.resolve(blobResponse('b{color:blue}'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(themeStyles()).toHaveLength(0)
+  })
+
+  it('invalidates a pending v3 load when switching to a token-only v2 theme', async () => {
+    const pendingCss = deferred<ReturnType<typeof blobResponse>>()
+    mocks.apiBlob.mockImplementationOnce(() => pendingCss.promise)
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [
+        {
+          schema_version: 3,
+          id: 'hud-theme',
+          name: 'HUD',
+          plugin_id: 'hud-pack',
+          revision: 'r1',
+          styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+          assets: ['/plugins/assets/hud-pack/theme/hud.css'],
+        },
+        {
+          schema_version: 2,
+          id: 'v2-theme',
+          name: 'V2',
+          plugin_id: 'v2-pack',
+          tokens: { base: { '--df-accent': '#abcdef' } },
+        },
+      ],
+    })
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+    await Promise.resolve()
+    theme.applyPluginTheme('v2-theme')
+
+    pendingCss.resolve(blobResponse('body{color:red}'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(themeStyles('hud-theme')).toHaveLength(0)
+    expect(document.documentElement.style.getPropertyValue('--df-accent')).toBe('#abcdef')
+  })
+
+  it('clears styles and tokens when the selection becomes empty', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'hud-theme',
+        name: 'HUD',
+        plugin_id: 'hud-pack',
+        revision: 'r1',
+        styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+        assets: ['/plugins/assets/hud-pack/theme/hud.css'],
+        tokens: { base: { '--hud-glow': '1px' } },
+      }],
+    })
+    mocks.apiBlob.mockImplementation(async () => blobResponse('body{color:red}'))
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+
+    theme.applyPluginTheme(null)
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(themeStyles()).toHaveLength(0)
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
+  })
+
+  it('keeps the public-page gate closed until a trusted context restores it', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'hud-theme',
+        name: 'HUD',
+        plugin_id: 'hud-pack',
+        revision: 'r1',
+        styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+        assets: ['/plugins/assets/hud-pack/theme/hud.css'],
+        tokens: { base: { '--hud-glow': '1px' }, light: { '--hud-glow': '2px' } },
+      }],
+    })
+    mocks.apiBlob.mockImplementation(async () => blobResponse('body{color:red}'))
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+
+    theme.suspendPluginTheme()
+    theme.apply('light')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(themeStyles()).toHaveLength(0)
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
+
+    theme.restorePluginTheme()
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('2px')
+  })
+
+  it('refetches a theme when the server revision changes', async () => {
+    const themePayload = (revision: string) => ({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'hud-theme',
+        name: 'HUD',
+        plugin_id: 'hud-pack',
+        revision,
+        styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+        assets: ['/plugins/assets/hud-pack/theme/hud.css'],
+      }],
+    })
+    mocks.api.mockResolvedValue(themePayload('r1'))
+    mocks.apiBlob.mockImplementation(async () => blobResponse('body{color:red}'))
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+    expect(mocks.apiBlob).toHaveBeenCalledTimes(1)
+
+    mocks.api.mockResolvedValue(themePayload('r2'))
+    mocks.apiBlob.mockImplementation(async () => blobResponse('body{color:blue}'))
+    await theme.loadPluginThemes()
+    await vi.waitFor(() => expect(themeStyles()[0]?.textContent).toContain('blue'))
+    expect(mocks.apiBlob).toHaveBeenCalledTimes(2)
+  })
+
+  it('resolves uppercase URL() references through the same allowlist', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'hud-theme',
+        name: 'HUD',
+        plugin_id: 'hud-pack',
+        revision: 'r1',
+        styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+        assets: [
+          '/plugins/assets/hud-pack/theme/hud.css',
+          '/plugins/assets/hud-pack/theme/grid.svg',
+        ],
+      }],
+    })
+    mocks.apiBlob.mockImplementation(async (path: string) => (
+      blobResponse(path.endsWith('.css') ? 'A{background:URL("./grid.svg")}' : 'asset')
+    ))
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+
+    expect(mocks.apiBlob).toHaveBeenCalledWith('/plugins/assets/hud-pack/theme/grid.svg', expect.anything())
+    expect(themeStyles()[0].textContent).toContain('blob:')
+    expect(themeStyles()[0].textContent).not.toContain('./grid.svg')
+  })
+
+  it('ignores an older directory response that resolves after a newer one', async () => {
+    const first = deferred<{ ok: boolean; themes: unknown[] }>()
+    const second = deferred<{ ok: boolean; themes: unknown[] }>()
+    mocks.api
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    const older = theme.loadPluginThemes()
+    const newer = theme.loadPluginThemes()
+
+    second.resolve({
+      ok: true,
+      themes: [{ schema_version: 2, id: 'new-theme', name: 'New', plugin_id: 'p2', tokens: { base: {} } }],
+    })
+    await newer
+    first.resolve({
+      ok: true,
+      themes: [{ schema_version: 2, id: 'old-theme', name: 'Old', plugin_id: 'p1', tokens: { base: {} } }],
+    })
+    await older
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(theme.pluginThemes.value.map(item => item.id)).toEqual(['new-theme'])
+  })
+
+  it('keeps the built-in theme and reports a diagnostic when a v3 stylesheet fails', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'hud-theme',
+        name: 'HUD',
+        plugin_id: 'hud-pack',
+        revision: 'r1',
+        styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+        assets: ['/plugins/assets/hud-pack/theme/hud.css'],
+        tokens: { base: { '--hud-glow': '1px' } },
+      }],
+    })
+    mocks.apiBlob.mockRejectedValue(new Error('offline'))
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+    await vi.waitFor(() => expect(theme.pluginThemeError.value).toBe('pluginThemeLoadFailed'))
+
+    expect(themeStyles()).toHaveLength(0)
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
+  })
+
 })

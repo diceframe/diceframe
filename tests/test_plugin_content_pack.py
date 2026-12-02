@@ -1725,6 +1725,338 @@ async def test_theme_and_map_pack_contributions_are_queryable(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_v3_theme_serves_only_declared_stylesheets_and_assets(tmp_path):
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {
+                "theme": "theme/theme.json",
+                "theme_assets": ["theme/hud.css", "theme/grid.svg"],
+            },
+        },
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "hud.css").write_text("body{color:red}", encoding="utf-8")
+    (theme_dir / "extra.css").write_text("body{color:blue}", encoding="utf-8")
+    (theme_dir / "grid.svg").write_text("<svg/>", encoding="utf-8")
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        "tokens": {
+            "base": {
+                "--hud-glow": "0 0 12px #35d0e8",
+                "--df-canvas": "url(https://example.com/beacon.png)",
+                "--hud-grid": "url(./grid.svg)",
+                "--hud-set": "image-set(\"./grid.svg\" 1x)",
+            },
+        },
+        "styles": ["theme/hud.css"],
+        "copy": {
+            "zh-CN": {"overviewTitle": "战术总览"},
+            "en": {"overviewTitle": "Tactical Overview"},
+        },
+        "layout": [
+            {"region": "overview.guide", "hide": True},
+            {"region": "overview.stats", "order": 1},
+        ],
+    }), encoding="utf-8")
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+    await host.update_config("hud-theme", {"enabled": True})
+
+    theme = host.list_themes()[0]
+    assert theme["schema_version"] == 3
+    assert theme["tokens"]["base"] == {"--hud-glow": "0 0 12px #35d0e8"}
+    assert theme["styles"] == ["/plugins/assets/hud-theme/theme/hud.css"]
+    assert len(theme["revision"]) == 64
+    assert host.public_asset_path("hud-theme", "theme/hud.css") == (theme_dir / "hud.css").resolve()
+    with pytest.raises(KeyError):
+        host.public_asset_path("hud-theme", "theme/extra.css")
+
+
+def test_v3_theme_requires_style_permission(tmp_path):
+    from src.plugin_host.registry import ContributionRegistry
+
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={"contributes": {"theme": "theme/theme.json"}},
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "hud.css").write_text("body{}", encoding="utf-8")
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        "styles": ["theme/hud.css"],
+    }), encoding="utf-8")
+    manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError, match="theme.style"):
+        ContributionRegistry().register_static_plugin(manifest, plugins / "hud-theme")
+
+
+def test_v3_theme_requires_declared_theme_assets(tmp_path):
+    from src.plugin_host.registry import ContributionRegistry
+
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {"theme": "theme/theme.json", "theme_assets": ["theme/hud.css"]},
+        },
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "hud.css").write_text("body{}", encoding="utf-8")
+    (theme_dir / "extra.css").write_text("body{}", encoding="utf-8")
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        "styles": ["theme/hud.css", "theme/extra.css"],
+    }), encoding="utf-8")
+    manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError):
+        ContributionRegistry().register_static_plugin(manifest, plugins / "hud-theme")
+
+
+def test_v3_theme_rejects_unsafe_style_paths(tmp_path):
+    from src.plugin_host.registry import ContributionRegistry
+
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {"theme": "theme/theme.json"},
+        },
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        "styles": ["../escape.css"],
+    }), encoding="utf-8")
+    manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError):
+        ContributionRegistry().register_static_plugin(manifest, plugins / "hud-theme")
+
+
+def _write_v3_theme(
+    tmp_path,
+    *,
+    theme_extra: dict | None = None,
+    assets: dict[str, str] | None = None,
+    asset_globs: list[str] | None = None,
+    permissions: list[str] | None = None,
+    write_theme_json: bool = True,
+):
+    from src.plugin_host.registry import ContributionRegistry
+
+    plugins = tmp_path / "plugins"
+    manifests = {"permissions": permissions or ["theme.tokens", "theme.style"]}
+    if write_theme_json:
+        manifests["contributes"] = {
+            "theme": "theme/theme.json",
+            "theme_assets": asset_globs or ["theme/*.css", "theme/*.svg"],
+        }
+    else:
+        manifests["contributes"] = {"theme_assets": asset_globs or ["theme/*.css", "theme/*.svg"]}
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra=manifests,
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    for name, content in (assets or {}).items():
+        (theme_dir / name).write_text(content, encoding="utf-8")
+    if write_theme_json:
+        (theme_dir / "theme.json").write_text(json.dumps({
+            "schema_version": 3,
+            "id": "hud-theme",
+            "name": "HUD",
+            **(theme_extra or {}),
+        }), encoding="utf-8")
+    manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
+    return ContributionRegistry(), manifest, plugins / "hud-theme"
+
+
+@pytest.mark.parametrize("css", [
+    'body{background:url("https://evil.example/x.png")}',
+    'body{background:url("//evil.example/x.png")}',
+    'body{background:url(data:image/png;base64,AAAA)}',
+    '@import url("https://evil.example/x.css");',
+    'body{background:url("../outside.svg")}',
+    'body{background:url("/plugins/assets/other/theme/x.svg")}',
+    'body{background:url("./missing.svg")}',
+    'body{content:"\\2714"}',
+    'body{background:image-set("./missing.svg" 1x)}',
+])
+def test_v3_theme_stylesheet_rejects_uncontrolled_references(tmp_path, css):
+    registry, manifest, plugin_dir = _write_v3_theme(
+        tmp_path,
+        theme_extra={"styles": ["theme/hud.css"]},
+        assets={"hud.css": css, "grid.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>"},
+    )
+    with pytest.raises(ValueError):
+        registry.register_static_plugin(manifest, plugin_dir)
+
+
+def test_v3_theme_stylesheet_accepts_declared_same_package_assets(tmp_path):
+    registry, manifest, plugin_dir = _write_v3_theme(
+        tmp_path,
+        theme_extra={"styles": ["theme/hud.css"]},
+        assets={
+            "hud.css": 'body{background:url("./grid.svg")}',
+            "grid.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+        },
+    )
+    registry.register_static_plugin(manifest, plugin_dir)
+
+
+@pytest.mark.parametrize("svg", [
+    '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.example/x.png"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><use href="https://evil.example/x.svg#a"/></svg>',
+    '<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://evil.example/x.css)</style></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg"><a href="#x"><rect/></a></svg>',
+])
+def test_v3_theme_rejects_active_svg_assets(tmp_path, svg):
+    registry, manifest, plugin_dir = _write_v3_theme(
+        tmp_path,
+        assets={"bad.svg": svg},
+    )
+    with pytest.raises(ValueError, match="SVG"):
+        registry.register_static_plugin(manifest, plugin_dir)
+
+
+def test_v3_theme_accepts_passive_svg_assets(tmp_path):
+    registry, manifest, plugin_dir = _write_v3_theme(
+        tmp_path,
+        assets={
+            "grid.svg": (
+                '<svg xmlns="http://www.w3.org/2000/svg">'
+                '<defs><pattern id="p"><circle cx="1" cy="1" r="1"/></pattern></defs>'
+                '<rect width="8" height="8" fill="url(#p)"/>'
+                '<use href="#p"/>'
+                '</svg>'
+            ),
+        },
+    )
+    registry.register_static_plugin(manifest, plugin_dir)
+
+
+def test_theme_assets_require_style_permission(tmp_path):
+    registry, manifest, plugin_dir = _write_v3_theme(
+        tmp_path,
+        write_theme_json=False,
+        permissions=["theme.tokens"],
+        assets={"grid.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>'},
+    )
+    with pytest.raises(ValueError, match="theme.style"):
+        registry.register_static_plugin(manifest, plugin_dir)
+
+
+@pytest.mark.asyncio
+async def test_v3_theme_payload_exposes_declared_assets_and_revision(tmp_path):
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {"theme": "theme/theme.json", "theme_assets": ["theme/*.css", "theme/*.svg"]},
+        },
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "hud.css").write_text("body{color:red}", encoding="utf-8")
+    (theme_dir / "grid.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>", encoding="utf-8")
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "styles": ["theme/hud.css"],
+    }), encoding="utf-8")
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+    await host.update_config("hud-theme", {"enabled": True})
+
+    theme = host.list_themes()[0]
+    assert theme["assets"] == [
+        "/plugins/assets/hud-theme/theme/grid.svg",
+        "/plugins/assets/hud-theme/theme/hud.css",
+    ]
+    first_revision = theme["revision"]
+    assert len(first_revision) == 64
+
+    (theme_dir / "hud.css").write_text("body{color:blue}", encoding="utf-8")
+    assert host.list_themes()[0]["revision"] != first_revision
+
+
+def test_full_style_themes_require_notify_update_policy():
+    from src.plugin_host.policy import plugin_update_policy
+
+    assert plugin_update_policy({"plugin_type": "theme", "permissions": ["theme.tokens"]}) == "automatic"
+    assert plugin_update_policy({
+        "plugin_type": "theme",
+        "permissions": ["theme.tokens", "theme.style"],
+    }) == "notify"
+    assert plugin_update_policy({"plugin_type": "content-pack", "permissions": ["content.read"]}) == "automatic"
+
+
+@pytest.mark.asyncio
+async def test_bundled_v3_theme_samples_register_and_serve_assets(tmp_path):
+    import shutil
+
+    source = Path(__file__).resolve().parents[1] / "plugins" / "examples"
+    names = ("tactical-hud-theme",)
+    plugins = tmp_path / "plugins"
+    for name in names:
+        shutil.copytree(source / name, plugins / name)
+    host = PluginHost(plugins, tmp_path / "data")
+    assert all(item["status"] != "failed" for item in host.discover())
+    for name in names:
+        await host.update_config(name, {"enabled": True})
+
+    themes = {theme["id"]: theme for theme in host.list_themes()}
+    assert set(themes) == set(names)
+    for name in names:
+        theme = themes[name]
+        assert theme["schema_version"] == 3
+        assert theme["styles"]
+        assert theme["assets"]
+        assert len(theme["revision"]) == 64
+
+
+@pytest.mark.asyncio
 async def test_content_pack_maps_are_consumed_by_map_service(tmp_path):
     plugins = tmp_path / "plugins"
     write_plugin(

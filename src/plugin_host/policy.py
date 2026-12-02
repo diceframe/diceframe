@@ -26,6 +26,11 @@ PERMISSION_DETAILS = {
 }
 
 
+# Permission ids whose user-facing description lives in locales/plugin_host/host.<language>.yml.
+PERMISSION_MESSAGE_KEYS = {"theme.style": "plugin_host.host.permission_theme_style"}
+ALL_PERMISSIONS = frozenset(PERMISSION_DETAILS) | frozenset(PERMISSION_MESSAGE_KEYS)
+
+
 def has_entrypoint(manifest: dict[str, Any]) -> bool:
     command = manifest.get("entrypoint")
     return isinstance(command, list) and bool(command)
@@ -37,6 +42,18 @@ def plugin_risk_level(manifest: dict[str, Any]) -> str:
     if str(manifest.get("plugin_type") or "") in STATIC_PLUGIN_TYPES:
         return "declarative"
     return "unsupported-runtime"
+
+
+def plugin_uses_full_styles(manifest: dict[str, Any]) -> bool:
+    """V3 themes gain arbitrary CSS, assets, copy and layout: review-sensitive."""
+    return "theme.style" in effective_plugin_permissions(manifest)
+
+
+def plugin_update_policy(manifest: dict[str, Any]) -> str:
+    """Static V2 token themes may auto-update; full-style themes must notify."""
+    if plugin_risk_level(manifest) != "declarative":
+        return "notify"
+    return "notify" if plugin_uses_full_styles(manifest) else "automatic"
 
 
 def effective_plugin_permissions(manifest: dict[str, Any], schema: dict[str, Any] | None = None) -> list[str]:
