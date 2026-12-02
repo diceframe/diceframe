@@ -2,23 +2,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
+  apiBlob: vi.fn(),
 }))
 
 vi.mock('../src/api/client', () => ({
   api: mocks.api,
-  apiUrl: (path: string) => path,
+  apiBlob: mocks.apiBlob,
 }))
 
 describe('useTheme v2', () => {
   beforeEach(() => {
     vi.resetModules()
     mocks.api.mockReset()
+    mocks.apiBlob.mockReset()
     localStorage.clear()
     document.documentElement.removeAttribute('data-mode')
     document.documentElement.removeAttribute('data-skin')
     document.documentElement.removeAttribute('style')
     document.body.className = ''
-    document.head.querySelectorAll('link[data-df-plugin-theme]').forEach(link => link.remove())
+    document.head.querySelectorAll('link[data-df-plugin-theme], style[data-df-plugin-theme]').forEach(node => node.remove())
   })
 
   it('initializes the v2 mode and built-in skin attributes', async () => {
@@ -95,7 +97,7 @@ describe('useTheme v2', () => {
     expect(document.documentElement.style.getPropertyValue('--df-canvas')).toBe('')
   })
 
-  it('injects v3 stylesheets and applies unrestricted custom properties', async () => {
+  it('fetches v3 styles with auth, rewrites relative assets, and applies custom properties', async () => {
     mocks.api.mockResolvedValue({
       ok: true,
       themes: [
@@ -112,29 +114,40 @@ describe('useTheme v2', () => {
         },
       ],
     })
+    mocks.apiBlob.mockImplementation(async (path: string) => ({
+      ok: true,
+      text: async () => (path.endsWith('.css') ? 'body{background:url("./hud-grid.svg")}' : ''),
+      blob: async () => new Blob(['asset']),
+    }))
+    const createObjectUrl = vi.fn(() => 'blob:df-theme-asset')
+    Object.defineProperty(URL, 'createObjectURL', { value: createObjectUrl, configurable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
 
     const { useTheme } = await import('../src/composables/useTheme')
     const theme = useTheme()
     await theme.loadPluginThemes()
     theme.applyPluginTheme('hud-theme')
 
-    const links = () => Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[data-df-plugin-theme="hud-theme"]'))
+    const styles = () => Array.from(document.head.querySelectorAll<HTMLStyleElement>('style[data-df-plugin-theme="hud-theme"]'))
     expect(theme.pluginThemes.value.map(item => item.id)).toEqual(['hud-theme'])
     expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('0 0 10px #35d0e8')
-    expect(links()).toHaveLength(1)
-    expect(links()[0].getAttribute('href')).toBe('/plugins/assets/hud-pack/theme/hud.css')
+    await vi.waitFor(() => expect(styles()).toHaveLength(1))
+    expect(mocks.apiBlob).toHaveBeenCalledWith('/plugins/assets/hud-pack/theme/hud.css')
+    expect(mocks.apiBlob).toHaveBeenCalledWith('/plugins/assets/hud-pack/theme/hud-grid.svg')
+    expect(styles()[0].textContent).toContain('blob:df-theme-asset')
 
     theme.apply('light')
-    expect(links()).toHaveLength(1)
+    await Promise.resolve()
+    expect(styles()).toHaveLength(1)
 
     theme.suspendPluginTheme()
-    expect(links()).toHaveLength(0)
+    expect(styles()).toHaveLength(0)
 
     theme.restorePluginTheme()
-    expect(links()).toHaveLength(1)
+    await vi.waitFor(() => expect(styles()).toHaveLength(1))
 
     theme.clearPluginTheme()
-    expect(links()).toHaveLength(0)
+    expect(styles()).toHaveLength(0)
     expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
   })
 })

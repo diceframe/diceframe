@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { darkTheme, type GlobalTheme } from 'naive-ui'
-import { api, apiUrl } from '@/api/client'
+import { api, apiBlob } from '@/api/client'
 import type { PluginTheme, PluginThemesResponse } from '@/api/types'
 import { createThemeOverrides, readThemePalette } from '@/styles/theme'
 
@@ -80,10 +80,13 @@ const pluginThemeId = ref(
   typeof localStorage === 'undefined' ? '' : localStorage.getItem(PLUGIN_THEME_KEY) || '',
 )
 const appliedPluginVars = new Set<string>()
-const appliedPluginStyles: HTMLLinkElement[] = []
+const appliedPluginStyles: HTMLStyleElement[] = []
+const pluginStyleObjectUrls = new Set<string>()
 let appliedPluginStyleKey = ''
+let pluginStyleGeneration = 0
 const themeRevision = ref(0)
 const V3_TOKEN_NAME_PATTERN = /^--[a-zA-Z0-9][\w-]*$/
+const CSS_URL_PATTERN = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g
 
 function applyThemeAttributes() {
   if (typeof document === 'undefined') return
@@ -94,29 +97,97 @@ function applyThemeAttributes() {
 
 applyThemeAttributes()
 
+function releasePluginStyleUrls(urls: Iterable<string>) {
+  if (typeof URL.createObjectURL !== 'function') return
+  for (const url of urls) URL.revokeObjectURL(url)
+}
+
 function clearPluginStyles() {
-  for (const link of appliedPluginStyles) link.remove()
+  pluginStyleGeneration += 1
+  for (const style of appliedPluginStyles) style.remove()
   appliedPluginStyles.length = 0
+  releasePluginStyleUrls(pluginStyleObjectUrls)
+  pluginStyleObjectUrls.clear()
   appliedPluginStyleKey = ''
 }
 
-function applyPluginStyles(theme: PluginTheme | undefined) {
+function resolveThemeAssetPath(stylePath: string, reference: string): string {
+  const base = stylePath.slice(0, stylePath.lastIndexOf('/') + 1)
+  return new URL(reference, `http://df.local${base}`).pathname
+}
+
+async function inlineThemeAssetUrls(
+  css: string,
+  stylePath: string,
+  generation: number,
+  collected: Set<string>,
+): Promise<string> {
+  const replacements = new Map<string, string>()
+  for (const match of css.matchAll(CSS_URL_PATTERN)) {
+    const token = match[0]
+    const reference = match[2]
+    if (replacements.has(token) || /^(?:data:|blob:|https?:|\/\/)/i.test(reference)) continue
+    const assetPath = resolveThemeAssetPath(stylePath, reference)
+    if (!assetPath.startsWith('/plugins/assets/') || generation !== pluginStyleGeneration) continue
+    try {
+      const response = await apiBlob(assetPath)
+      if (!response.ok || typeof URL.createObjectURL !== 'function') continue
+      const objectUrl = URL.createObjectURL(await response.blob())
+      collected.add(objectUrl)
+      replacements.set(token, `url("${objectUrl}")`)
+    } catch {
+      // Keep the original reference; a missing optional asset must not blank the theme.
+    }
+  }
+  for (const [token, value] of replacements) css = css.split(token).join(value)
+  return css
+}
+
+async function applyPluginStyles(theme: PluginTheme | undefined) {
   if (typeof document === 'undefined') return
-  const hrefs = theme?.schema_version === 3 && Array.isArray(theme.styles)
-    ? theme.styles.filter((value): value is string => typeof value === 'string' && value.startsWith('/plugins/assets/')).slice(0, 8).map(apiUrl)
+  const paths = theme?.schema_version === 3 && Array.isArray(theme.styles)
+    ? theme.styles.filter((value): value is string => typeof value === 'string' && value.startsWith('/plugins/assets/')).slice(0, 8)
     : []
-  const key = hrefs.length ? `${theme?.id || ''}|${hrefs.join('\n')}` : ''
+  const key = paths.length ? `${theme?.id || ''}|${paths.join('\n')}` : ''
   if (key === appliedPluginStyleKey) return
   clearPluginStyles()
-  for (const href of hrefs) {
-    const link = document.createElement('link')
-    link.rel = 'stylesheet'
-    link.href = href
-    if (theme) link.dataset.dfPluginTheme = theme.id
-    document.head.appendChild(link)
-    appliedPluginStyles.push(link)
+  if (!paths.length || !theme) return
+  const generation = pluginStyleGeneration
+  const collected = new Set<string>()
+  const styles: HTMLStyleElement[] = []
+  const discard = () => {
+    for (const style of styles) style.remove()
+    releasePluginStyleUrls(collected)
   }
-  appliedPluginStyleKey = key
+  try {
+    for (const path of paths) {
+      if (generation !== pluginStyleGeneration) {
+        discard()
+        return
+      }
+      const response = await apiBlob(path)
+      if (!response.ok) continue
+      const css = await inlineThemeAssetUrls(await response.text(), path, generation, collected)
+      if (generation !== pluginStyleGeneration) {
+        discard()
+        return
+      }
+      const style = document.createElement('style')
+      style.dataset.dfPluginTheme = theme.id
+      style.textContent = css
+      document.head.appendChild(style)
+      styles.push(style)
+    }
+    if (generation !== pluginStyleGeneration) {
+      discard()
+      return
+    }
+    appliedPluginStyles.push(...styles)
+    for (const url of collected) pluginStyleObjectUrls.add(url)
+    appliedPluginStyleKey = key
+  } catch {
+    discard()
+  }
 }
 
 function clearPluginTokenVars() {
