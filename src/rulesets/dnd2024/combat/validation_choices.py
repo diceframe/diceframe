@@ -22,6 +22,7 @@ class CombatValidationChoicesMixin:
         ABILITY_CHECK_COSTS: Any
         _window_pool_available: Any
         _self_restoration_choice: Any
+        _declared_action: Any
         catalog: Any
 
     @staticmethod
@@ -56,9 +57,25 @@ class CombatValidationChoicesMixin:
         if intent_type == "move":
             return "move"
         if intent_type in {
-            "attack", "multiattack", "save_action", "dash", "dodge", "disengage",
+            "attack", "multiattack", "save_action", "form.change", "dash", "dodge", "disengage",
             "hide", "stabilize", "activate_item",
         }:
+            # S0-MM10A：仅当该动作类型确实由对应的声明授予且成本为 bonus_action 时，
+            # 才按附赠动作槽计入 Abjure Foes 的三选一限制，防止 attack 等动作带
+            # convert_action 的 action_id 绕过限制。
+            declared = self._declared_action(actor, intent)
+            if isinstance(declared, dict) and str(declared.get("cost") or "") == "bonus_action":
+                kind = str(declared.get("kind") or "")
+                if intent_type == "save_action" and kind == "save_action":
+                    return "bonus_action"
+                if intent_type == "form.change" and kind == "form_change":
+                    return "bonus_action"
+                if (
+                    intent_type in {"dash", "dodge", "disengage", "hide"}
+                    and kind == "convert_action"
+                    and intent_type in {str(v) for v in declared.get("grants") or []}
+                ):
+                    return "bonus_action"
             return "action"
         if intent_type == "cast_spell":
             spell = self.spells.get(str(intent.get("spell_ref") or ""))

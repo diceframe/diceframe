@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type {
   CharacterSheet,
   RestSessionStatus,
@@ -18,6 +18,7 @@ const props = withDefaults(defineProps<{
   restSession?: RestSessionStatus | null
   initialFocus?: 'rest'
   isGm?: boolean
+  gmTitle?: string
 }>(), {
   language: 'zh-CN',
   gameKey: '',
@@ -25,6 +26,7 @@ const props = withDefaults(defineProps<{
   cardId: '',
   restSession: null,
   isGm: false,
+  gmTitle: '',
 })
 const emit = defineEmits<{
   saved: [character: CharacterSheet, reason?: 'profile' | 'rest']
@@ -32,15 +34,21 @@ const emit = defineEmits<{
   cancel: []
 }>()
 const component = computed(() => resolveRulesetCharacterCenter(props.runtimeId))
+const innerRef = ref<{ confirmDiscard?: () => boolean } | null>(null)
 function onSaved(character: CharacterSheet, reason?: 'profile' | 'rest'): void {
   emit('saved', character, reason)
 }
+function confirmDiscard(): boolean {
+  return innerRef.value?.confirmDiscard ? innerRef.value.confirmDiscard() : true
+}
+defineExpose({ confirmDiscard })
 </script>
 
 <template>
   <component
     :is="component"
     v-if="component"
+    ref="innerRef"
     :character="character"
     :target="target"
     :rule-id="ruleId"
@@ -51,6 +59,7 @@ function onSaved(character: CharacterSheet, reason?: 'profile' | 'rest'): void {
     :rest-session="restSession"
     :initial-focus="initialFocus"
     :is-gm="isGm"
+    :gm-title="gmTitle || undefined"
     @saved="onSaved"
     @rest-pending="emit('rest-pending')"
     @cancel="emit('cancel')"

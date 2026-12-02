@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useLocale } from '@/composables/useLocale'
+import { creatorSyncCopy } from '../copy'
+import { creatorEditorCopy } from '../editorCopy'
 import { renderSafeMarkdown } from '@/utils/markdown'
 import type { ManuscriptDiff } from './diff'
 import { changedHunks } from './diff'
@@ -17,6 +19,7 @@ const props = defineProps<{
   undoTo?: number | null
   hideTree?: boolean
   activePath?: string
+  refreshToken?: number
 }>()
 const emit = defineEmits<{
   save: [path: string, content: string]
@@ -28,6 +31,8 @@ const emit = defineEmits<{
 
 const { locale } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
+const syncCopy = computed(() => creatorSyncCopy(locale.value))
+const editorCopy = computed(() => creatorEditorCopy(locale.value))
 
 const paths = computed(() => manuscriptPaths(props.files))
 const selectedPath = ref(paths.value[0] || '')
@@ -42,13 +47,15 @@ const pendingExitRead = ref(false)
 const pendingSavedContent = ref<string | null>(null)
 const editorEl = ref<HTMLTextAreaElement | null>(null)
 const documentEl = ref<HTMLElement | null>(null)
+const editBaseText = ref('')
+const externalUpdatePending = ref(false)
 
 const selectedText = computed(() => props.files[selectedPath.value] || '')
 const isDirty = computed(() => viewMode.value !== 'read' && Boolean(selectedPath.value) && draft.value !== selectedText.value)
 
 function confirmDiscard(): boolean {
   if (!isDirty.value) return true
-  return window.confirm(zh.value ? '当前稿件有未保存修改，确定放弃并离开？' : 'Discard unsaved manuscript changes?')
+  return window.confirm(editorCopy.value.discardManuscriptLeave)
 }
 
 watch(paths, next => {
@@ -60,6 +67,8 @@ watch(selectedPath, () => {
   pendingSavedContent.value = null
   viewMode.value = 'read'
   draft.value = selectedText.value
+  editBaseText.value = selectedText.value
+  externalUpdatePending.value = false
 })
 watch(() => props.activePath, path => {
   if (!path || !paths.value.includes(path) || path === selectedPath.value) return
@@ -141,17 +150,21 @@ const changedLines = computed(() => (activeDiff.value ? changedHunks(activeDiff.
 
 function select(path: string) {
   if (path === selectedPath.value) return
-  if (isDirty.value && !window.confirm(zh.value ? '当前稿件有未保存修改，确定切换并放弃？' : 'Discard unsaved manuscript changes?')) return
+  if (isDirty.value && !window.confirm(editorCopy.value.discardManuscriptSwitch)) return
   selectedPath.value = path
   emit('update:activePath', path)
 }
 
 function setMode(mode: ViewMode) {
   if (mode === 'read' && isDirty.value) {
-    if (!window.confirm(zh.value ? '放弃当前未保存的编辑并回到阅读模式？' : 'Discard unsaved changes and return to Read mode?')) return
+    if (!window.confirm(editorCopy.value.discardManuscriptReturnRead)) return
   }
   if (viewMode.value === 'read' && mode !== 'read') {
     draft.value = selectedText.value
+    editBaseText.value = selectedText.value
+    externalUpdatePending.value = false
+  } else if (mode === 'read') {
+    externalUpdatePending.value = false
   }
   viewMode.value = mode
 }
@@ -160,16 +173,42 @@ function startEditing() {
   setMode('split')
 }
 
+function reloadLatestIntoEditor() {
+  draft.value = selectedText.value
+  editBaseText.value = selectedText.value
+  externalUpdatePending.value = false
+}
+
+watch([selectedText, () => props.revision], ([nextText]) => {
+  if (!editing.value) return
+  if (nextText === editBaseText.value) return
+  if (draft.value === editBaseText.value || draft.value === nextText) {
+    draft.value = nextText
+    editBaseText.value = nextText
+    externalUpdatePending.value = false
+  } else {
+    externalUpdatePending.value = true
+  }
+})
+
+watch(() => props.refreshToken, () => {
+  if (editing.value) reloadLatestIntoEditor()
+})
+
 function save(keepEditing = false) {
   if (!selectedPath.value || props.busy) return
   if (!keepEditing && draft.value === selectedText.value) {
     pendingExitRead.value = false
     pendingSavedContent.value = null
+    editBaseText.value = draft.value
+    externalUpdatePending.value = false
     viewMode.value = 'read'
     return
   }
   pendingExitRead.value = !keepEditing
   pendingSavedContent.value = !keepEditing ? draft.value : null
+  editBaseText.value = draft.value
+  externalUpdatePending.value = false
   emit('save', selectedPath.value, draft.value)
 }
 
@@ -181,17 +220,15 @@ function onEditorKeydown(event: KeyboardEvent) {
 }
 
 const dslSnippets = computed(() => [
-  { id: 'chapter', label: zh.value ? '+ 章节' : '+ Chapter', snippet: zh.value ? '\n## 新章节\n\n' : '\n## New Chapter\n\n' },
-  { id: 'scene', label: zh.value ? '+ 场景' : '+ Scene', snippet: zh.value ? '\n### 新场景\n\n' : '\n### New Scene\n\n' },
-  { id: 'npc', label: '@npc', snippet: zh.value ? '@npc:角色ID' : '@npc:npc_id' },
-  { id: 'location', label: '@location', snippet: zh.value ? '@location:地点ID' : '@location:location_id' },
-  { id: 'choice', label: zh.value ? '+ 分支' : '+ Choice', snippet: zh.value ? '\n- [选项描述] -> 目标场景\n' : '\n- [Choice text] -> target_scene\n' },
+  { id: 'chapter', label: editorCopy.value.snippetChapterLabel, snippet: editorCopy.value.snippetChapterBody },
+  { id: 'scene', label: editorCopy.value.snippetSceneLabel, snippet: editorCopy.value.snippetSceneBody },
+  { id: 'npc', label: '@npc', snippet: editorCopy.value.snippetNpcBody },
+  { id: 'location', label: '@location', snippet: editorCopy.value.snippetLocationBody },
+  { id: 'choice', label: editorCopy.value.snippetChoiceLabel, snippet: editorCopy.value.snippetChoiceBody },
   {
     id: 'check',
-    label: zh.value ? '+ 检定' : '+ Check',
-    snippet: zh.value
-      ? '\n> 检定：感知 DC 12（成功：发现线索；失败：惊动守卫）\n'
-      : '\n> Check: Perception DC 12 (Success: find clue; Failure: alert guard)\n',
+    label: editorCopy.value.snippetCheckLabel,
+    snippet: editorCopy.value.snippetCheckBody,
   },
 ])
 
@@ -264,15 +301,15 @@ defineExpose({ isDirty, confirmDiscard })
     <div class="ms-reader">
       <header class="ms-reader-header">
         <code>{{ selectedPath || '—' }}</code>
-        <span v-if="isDirty" class="ms-dirty" data-testid="ms-dirty-dot">● {{ zh ? '未保存' : 'Unsaved' }}</span>
-        <span class="muted">{{ activeText.length }} {{ zh ? '字' : 'chars' }}</span>
+        <span v-if="isDirty" class="ms-dirty" data-testid="ms-dirty-dot">● {{ editorCopy.unsavedBadge }}</span>
+        <span class="muted">{{ activeText.length }} {{ editorCopy.charsUnit }}</span>
         <span v-if="activeDiff" class="ms-diff-badge">
           +{{ activeDiff.added }} −{{ activeDiff.removed }}
         </span>
         <div v-if="selectedPath" class="ms-mode-group" role="tablist" data-testid="ms-mode-toggle">
-          <button type="button" role="tab" :aria-selected="viewMode === 'write'" :class="['ms-mode-btn', { active: viewMode === 'write' }]" @click="setMode('write')">{{ zh ? '写作' : 'Write' }}</button>
-          <button type="button" role="tab" :aria-selected="viewMode === 'split'" :class="['ms-mode-btn', { active: viewMode === 'split' }]" @click="setMode('split')">{{ zh ? '分屏' : 'Split' }}</button>
-          <button type="button" role="tab" :aria-selected="viewMode === 'read'" :class="['ms-mode-btn', { active: viewMode === 'read' }]" @click="setMode('read')">{{ zh ? '阅读' : 'Read' }}</button>
+          <button type="button" role="tab" :aria-selected="viewMode === 'write'" :class="['ms-mode-btn', { active: viewMode === 'write' }]" @click="setMode('write')">{{ editorCopy.modeWrite }}</button>
+          <button type="button" role="tab" :aria-selected="viewMode === 'split'" :class="['ms-mode-btn', { active: viewMode === 'split' }]" @click="setMode('split')">{{ editorCopy.modeSplit }}</button>
+          <button type="button" role="tab" :aria-selected="viewMode === 'read'" :class="['ms-mode-btn', { active: viewMode === 'read' }]" @click="setMode('read')">{{ editorCopy.modeRead }}</button>
         </div>
         <button v-if="typeof undoTo === 'number' && !editing" type="button" class="ms-action undo"
           :title="zh ? `回到 r${undoTo}` : `Back to r${undoTo}`" :disabled="busy" @click="emit('undo')">
@@ -282,8 +319,8 @@ defineExpose({ isDirty, confirmDiscard })
           {{ zh ? '编辑' : 'Edit' }}
         </button>
         <template v-else-if="editing">
-          <button type="button" class="ms-action" @click="setMode('read')">{{ zh ? '取消' : 'Cancel' }}</button>
-          <button type="button" class="ms-action primary" :disabled="busy" :title="zh ? '保存 (Ctrl+S)' : 'Save (Ctrl+S)'" @click="save(false)">{{ zh ? '保存' : 'Save' }}</button>
+          <button type="button" class="ms-action" @click="setMode('read')">{{ editorCopy.cancelLabel }}</button>
+          <button type="button" class="ms-action primary" :disabled="busy" :title="editorCopy.saveShortcutTitle" @click="save(false)">{{ editorCopy.saveLabel }}</button>
         </template>
       </header>
 
@@ -296,11 +333,11 @@ defineExpose({ isDirty, confirmDiscard })
           :data-dsl="item.id"
           @click="insertSnippet(item.snippet)"
         >{{ item.label }}</button>
-        <span class="ms-shortcut-hint">Ctrl+S {{ zh ? '保存' : 'Save' }}</span>
+        <span class="ms-shortcut-hint">Ctrl+S {{ editorCopy.saveLabel }}</span>
       </div>
 
       <div v-if="outlineItems.length && selectedPath" class="ms-outline-bar" data-testid="ms-outline">
-        <span class="ms-outline-label">{{ zh ? '大纲' : 'Outline' }}</span>
+        <span class="ms-outline-label">{{ editorCopy.outlineLabel }}</span>
         <button
           v-for="(item, idx) in outlineItems"
           :key="`${item.start}-${idx}`"
@@ -335,6 +372,12 @@ defineExpose({ isDirty, confirmDiscard })
             <span class="ms-diff-text">{{ line.text }}</span>
           </div>
         </div>
+      </div>
+
+      <div v-if="editing && externalUpdatePending" class="ms-external-update" role="status" data-testid="manuscript-external-update">
+        <span>{{ syncCopy.manuscriptExternalUpdated(revision) }}</span>
+        <button type="button" class="ms-action primary" data-testid="manuscript-reload-latest" @click="reloadLatestIntoEditor">{{ syncCopy.loadLatest }}</button>
+        <button type="button" class="ms-action" @click="externalUpdatePending = false">{{ syncCopy.keepDraft }}</button>
       </div>
 
       <div v-if="editing" class="ms-editor-split" :class="{ 'is-write-only': viewMode === 'write' }">
@@ -400,6 +443,8 @@ defineExpose({ isDirty, confirmDiscard })
 .ms-reader-header code { font-size: .74rem; color: var(--df-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-reader-header .muted { font-size: .72rem; margin-left: auto; }
 .ms-action { padding: .22rem .6rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: transparent; color: var(--df-text-muted); font: .78rem/1 inherit; cursor: pointer; }
+.ms-external-update { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .45rem .9rem; border-bottom: 1px solid color-mix(in srgb, var(--df-interactive) 35%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-1)); font-size: .78rem; }
+.ms-external-update span { flex: 1; min-width: 180px; }
 .ms-action:hover { color: var(--df-text); border-color: var(--df-interactive); }
 .ms-action.primary { border-color: var(--df-interactive); color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 16%, var(--df-surface-2)); }
 .ms-action:disabled { opacity: .5; cursor: not-allowed; }

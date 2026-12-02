@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { NIcon } from 'naive-ui'
 import { BookOutline, ChatbubbleEllipsesOutline, DiceOutline, ShieldOutline } from '@vicons/ionicons5'
 import type { GameDetail, RulesetCombatAction } from '@/api/types'
@@ -6,7 +7,7 @@ import CombatActionsTool from '@/components/play/CombatActionsTool.vue'
 import { useLocale } from '@/composables/useLocale'
 import SequentialActionComposer from '@/features/play/SequentialActionComposer.vue'
 
-defineProps<{
+const props = defineProps<{
   visible: boolean
   menuLabel: string
   canFreeRoll: boolean
@@ -34,6 +35,7 @@ defineEmits<{
 }>()
 
 const { t } = useLocale()
+const gmTitle = computed(() => (props.detail?.gm_title || '').trim() || 'GM')
 </script>
 
 <template>
@@ -52,9 +54,9 @@ const { t } = useLocale()
       class="kp-question-tool-trigger"
       type="button"
       :title="t('kpQuestionHint')"
-      :aria-label="t('kpQuestionAction')"
+      :aria-label="t('kpQuestionAction', { gm: gmTitle })"
       @click="$emit('open-kp-question')"
-    ><NIcon :component="ChatbubbleEllipsesOutline" /><span>{{ t('kpQuestionAction') }}</span></button>
+    ><NIcon :component="ChatbubbleEllipsesOutline" /><span>{{ t('kpQuestionAction', { gm: gmTitle }) }}</span></button>
     <CombatActionsTool
       :detail="detail"
       :game-key="gameKey"

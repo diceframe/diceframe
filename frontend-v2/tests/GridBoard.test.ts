@@ -23,7 +23,7 @@ function token(id: string, x: number, y: number, extra: Partial<BattleToken> = {
   return {
     id, name: id, side: id.startsWith('enemy:') ? 'enemy' : 'ally',
     hp: 10, maxHp: 10, hpRatio: 1, conditions: [],
-    coord: { x, y }, footprint: { w: 1, h: 1 },
+    coord: { x, y }, footprint: { w: 1, h: 1 }, zoneIds: [],
     isCurrent: false, isDefeated: false, isDying: false, isOwn: false,
     ...extra,
   }
@@ -72,6 +72,21 @@ describe('GridBoard', () => {
     expect(wrapper.findAll('.grid-wall')).toHaveLength(1)
     expect(wrapper.findAll('.grid-token')).toHaveLength(2)
     expect(wrapper.get('[data-token="player:a"]').classes()).toContain('current')
+  })
+
+  it('rings only the tokens a zone really affects', () => {
+    const wrapper = mountBoard({
+      tokens: [
+        token('player:a', 0, 0, { isCurrent: true, isOwn: true, zoneIds: ['fog:1'] }),
+        token('enemy:b', 5, 5),
+      ],
+    })
+    const affected = wrapper.get('[data-token="player:a"]')
+    expect(affected.classes()).toContain('zone-affected')
+    expect(affected.find('.grid-token-zone-ring').exists()).toBe(true)
+    const untouched = wrapper.get('[data-token="enemy:b"]')
+    expect(untouched.classes()).not.toContain('zone-affected')
+    expect(untouched.find('.grid-token-zone-ring').exists()).toBe(false)
   })
 
   it('marks the targeted token and the selected cell', () => {

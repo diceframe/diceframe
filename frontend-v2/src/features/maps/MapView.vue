@@ -6,6 +6,7 @@ import { NIcon } from 'naive-ui'
 import { api, errorMessage, hasAccessToken } from '@/api/client'
 import type { GamesResponse, GameSummary, MapData } from '@/api/types'
 import MapWorkspace from '@/components/play/MapWorkspace.vue'
+import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
 import { revokeMapBackgroundAsset } from '@/api/mapBackgrounds'
 import { convertMapBackgroundToTacticalScene } from '@/api/tacticalScene'
 import { readCurrentGame, rememberCurrentGame, queryString } from '@/stores/gameContext'
@@ -126,36 +127,36 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="map-page view" data-testid="map-page">
-    <header class="map-page-header">
-      <div>
-        <span class="map-page-kicker">CAMPAIGN MAP</span>
-        <h1><NIcon :component="MapOutline" /> {{ copy.title }}</h1>
-        <p>{{ copy.readOnly }}</p>
-      </div>
-      <div class="map-page-actions">
-        <label v-if="games.length" class="map-game-picker">
-          <span>{{ copy.chooseGame }}</span>
-          <select :value="gameKey" @change="selectGame(($event.target as HTMLSelectElement).value)">
-            <option v-for="game in games" :key="game.game_key" :value="game.game_key">{{ game.world_name || game.game_key }}</option>
-          </select>
-        </label>
-        <button
-          v-if="isGm && map"
-          type="button"
-          class="map-convert-button"
-          :disabled="converting"
-          data-testid="map-convert-tactical"
-          @click="convertToTacticalScene"
-        >{{ converting ? copy.convertBusy : copy.convertAction }}</button>
-        <RouterLink
-          v-if="gameKey"
-          class="map-back-link"
-          data-testid="map-open-tactical-scene"
-          :to="{ path: '/tactical-scene', query: { game: gameKey } }"
-        >{{ copy.openTacticalScenes }}</RouterLink>
-        <RouterLink class="map-back-link" :to="{ name: 'play', query: gameKey ? { game: gameKey } : undefined }">{{ copy.backToPlay }}</RouterLink>
-      </div>
-    </header>
+    <ContentPageHeader compact class="map-page-header" kicker="CAMPAIGN MAP" :title="copy.title" :description="copy.readOnly">
+      <template #leading>
+        <NIcon :component="MapOutline" size="22" />
+      </template>
+      <template #actions>
+        <div class="map-page-actions">
+          <label v-if="games.length" class="map-game-picker">
+            <span>{{ copy.chooseGame }}</span>
+            <select :value="gameKey" @change="selectGame(($event.target as HTMLSelectElement).value)">
+              <option v-for="game in games" :key="game.game_key" :value="game.game_key">{{ game.world_name || game.game_key }}</option>
+            </select>
+          </label>
+          <button
+            v-if="isGm && map"
+            type="button"
+            class="map-convert-button"
+            :disabled="converting"
+            data-testid="map-convert-tactical"
+            @click="convertToTacticalScene"
+          >{{ converting ? copy.convertBusy : copy.convertAction }}</button>
+          <RouterLink
+            v-if="gameKey"
+            class="map-back-link"
+            data-testid="map-open-tactical-scene"
+            :to="{ path: '/tactical-scene', query: { game: gameKey } }"
+          >{{ copy.openTacticalScenes }}</RouterLink>
+          <RouterLink class="map-back-link" :to="{ name: 'play', query: gameKey ? { game: gameKey } : undefined }">{{ copy.backToPlay }}</RouterLink>
+        </div>
+      </template>
+    </ContentPageHeader>
 
     <p v-if="error" class="map-page-error" role="alert">{{ copy.error }} <button type="button" @click="gameKey ? loadMap() : loadGames()"><NIcon :component="RefreshOutline" /> {{ copy.retry }}</button></p>
     <section v-if="loadingGames || loadingMap" class="map-page-state" role="status">{{ copy.loading }}</section>

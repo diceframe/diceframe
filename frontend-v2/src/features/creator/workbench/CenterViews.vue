@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
+import { creatorSyncCopyByZh } from '../copy'
+import { creatorEditorCopyByZh } from '../editorCopy'
 import { computeContentOverview } from '../contentOverview'
 import { manuscriptPaths, parseSections } from '../manuscript/structure'
 import { renderSafeMarkdown } from '@/utils/markdown'
@@ -23,6 +25,7 @@ const props = defineProps<{
   busy?: boolean
   structure?: CreatorAdventureStructure[]
   hasStructuredForm?: boolean
+  refreshToken?: number
 }>()
 const emit = defineEmits<{
   save: [path: string, content: string]
@@ -34,16 +37,17 @@ const emit = defineEmits<{
   'import-files': [files: Record<string, string>]
 }>()
 
+const syncCopy = computed(() => creatorSyncCopyByZh(props.zh))
+const editorCopy = computed(() => creatorEditorCopyByZh(props.zh))
 const overview = computed(() => computeContentOverview(props.files, props.kind, props.zh))
 
 // ── Source editor ───────────────────────────────────────────
 const advanced = ref(false)
 const draft = ref('')
 const sourceDirty = computed(() => advanced.value && Boolean(props.path) && draft.value !== (props.path ? (props.files[props.path] || '') : ''))
-watch(() => props.path, () => { advanced.value = false; draft.value = props.path ? (props.files[props.path] || '') : '' }, { immediate: true })
 function startAdvanced() { draft.value = props.path ? (props.files[props.path] || '') : ''; advanced.value = true }
 function stopAdvanced() {
-  if (sourceDirty.value && !window.confirm(props.zh ? '当前源码有未保存修改，确定放弃并切换为只读？' : 'Discard unsaved source changes?')) return
+  if (sourceDirty.value && !window.confirm(editorCopy.value.discardSourceReadonly)) return
   advanced.value = false
   draft.value = props.path ? (props.files[props.path] || '') : ''
 }
@@ -75,16 +79,6 @@ const structure = computed(() => {
 // ── Rule form (editable, schema-driven) ─────────────────────
 const ruleState = ref<Record<string, unknown>>({})
 const ruleValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'rule') return
-  try {
-    ruleState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    ruleValid.value = true
-  } catch {
-    ruleState.value = {}
-    ruleValid.value = false
-  }
-}, { immediate: true })
 const ruleDescriptor = computed<SchemaDescriptor>(() => ({
   fields: [
     { path: 'dice_system', label: props.zh ? '骰制' : 'Dice system', type: 'text', placeholder: 'd20' },
@@ -125,16 +119,6 @@ function saveRule() {
 // ── Entity form (npc / location / encounter) ────────────────
 const entityState = ref<Record<string, unknown>>({})
 const entityValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'entity') return
-  try {
-    entityState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    entityValid.value = true
-  } catch {
-    entityState.value = {}
-    entityValid.value = false
-  }
-}, { immediate: true })
 const entityDescriptor = computed<SchemaDescriptor>(() => descriptorFromValue(entityState.value, { zh: props.zh }))
 function saveEntity() {
   if (props.path) emit('save', props.path, JSON.stringify(entityState.value, null, 2))
@@ -143,16 +127,6 @@ function saveEntity() {
 // ── Scenes (adventure graph nodes) ──────────────────────────
 const scenesState = ref<Record<string, unknown>>({})
 const scenesValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'scenes') return
-  try {
-    scenesState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    scenesValid.value = true
-  } catch {
-    scenesState.value = {}
-    scenesValid.value = false
-  }
-}, { immediate: true })
 const sceneNodes = computed(() => getArray(scenesState.value, 'nodes'))
 function sceneId(index: number): string { return String(sceneNodes.value[index]?.id ?? `scene-${index}`) }
 function sceneValue(index: number, key: string): string {
@@ -280,16 +254,11 @@ const docDirty = computed(() => docEditing.value && Boolean(props.path) && docDr
 const hasUnsavedChanges = computed(() => sourceDirty.value || docDirty.value)
 function confirmDiscard(): boolean {
   if (!hasUnsavedChanges.value) return true
-  return window.confirm(props.zh ? '当前编辑器有未保存修改，确定放弃并离开？' : 'Discard unsaved editor changes?')
+  return window.confirm(editorCopy.value.discardEditorLeave)
 }
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'doc') return
-  docEditing.value = false
-  docDraft.value = props.path ? (props.files[props.path] || '') : ''
-}, { immediate: true })
 function startDocEdit() { docDraft.value = props.path ? (props.files[props.path] || '') : ''; docEditing.value = true }
 function stopDocEdit() {
-  if (docDirty.value && !window.confirm(props.zh ? '当前文档有未保存修改，确定放弃并返回预览？' : 'Discard unsaved document changes?')) return
+  if (docDirty.value && !window.confirm(editorCopy.value.discardDocPreview)) return
   docEditing.value = false
   docDraft.value = props.path ? (props.files[props.path] || '') : ''
 }
@@ -298,16 +267,6 @@ function saveDoc() { if (props.path) emit('save', props.path, docDraft.value) }
 // ── Generic JSON form (pack manifest, locales, other adventure JSON) ──
 const jsonState = ref<Record<string, unknown>>({})
 const jsonValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'jsonform') return
-  try {
-    jsonState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    jsonValid.value = true
-  } catch {
-    jsonState.value = {}
-    jsonValid.value = false
-  }
-}, { immediate: true })
 const jsonDescriptor = computed<SchemaDescriptor>(() => descriptorFromValue(jsonState.value, { zh: props.zh }))
 function saveJson() {
   if (props.path) emit('save', props.path, JSON.stringify(jsonState.value, null, 2))
@@ -316,16 +275,6 @@ function saveJson() {
 // ── Manifest (plugin.json) ──────────────────────────────────
 const manifestState = ref<Record<string, unknown>>({})
 const manifestValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'manifest') return
-  try {
-    manifestState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    manifestValid.value = true
-  } catch {
-    manifestState.value = {}
-    manifestValid.value = false
-  }
-}, { immediate: true })
 const manifestDescriptor = computed<SchemaDescriptor>(() => ({
   fields: [
     { path: 'id', label: props.zh ? '标识' : 'ID', type: 'readonly', placeholder: 'pack-id' },
@@ -371,16 +320,6 @@ function saveManifest() {
 // ── World book (lorebook-v3) ────────────────────────────────
 const lorebookState = ref<Record<string, unknown>>({})
 const lorebookValid = ref(true)
-watch([() => props.path, () => props.view], () => {
-  if (props.view !== 'lorebook') return
-  try {
-    lorebookState.value = props.path ? JSON.parse(props.files[props.path] || '{}') : {}
-    lorebookValid.value = true
-  } catch {
-    lorebookState.value = {}
-    lorebookValid.value = false
-  }
-}, { immediate: true })
 const lorebookDescriptor = computed<SchemaDescriptor>(() => ({
   fields: [{ path: 'data.lorebook.name', label: props.zh ? '书名' : 'Book name', type: 'text' }],
   lists: [{
@@ -439,10 +378,118 @@ function runTool() {
 
 function renderMd(text: string): string { return renderSafeMarkdown(text) }
 
+// ── Unified file synchronization & external-update guard ─────
+const loadedFileText = ref('')
+const loadedJsonCanonical = ref('')
+const externalUpdatePending = ref(false)
+
+function parseJsonInto(raw: string, stateRef: typeof ruleState, validRef: typeof ruleValid) {
+  try {
+    const parsed = JSON.parse(raw || '{}')
+    stateRef.value = parsed
+    validRef.value = true
+    loadedJsonCanonical.value = JSON.stringify(parsed)
+  } catch {
+    stateRef.value = {}
+    validRef.value = false
+    loadedJsonCanonical.value = ''
+  }
+}
+
+function syncActiveViewFromFiles(resetMode: boolean) {
+  const raw = props.path ? (props.files[props.path] || '') : ''
+  loadedFileText.value = raw
+  loadedJsonCanonical.value = ''
+  externalUpdatePending.value = false
+  if (props.view === 'source') {
+    if (resetMode) advanced.value = false
+    draft.value = raw
+  } else if (props.view === 'doc') {
+    if (resetMode) docEditing.value = false
+    docDraft.value = raw
+  } else if (props.view === 'rule') {
+    parseJsonInto(raw, ruleState, ruleValid)
+  } else if (props.view === 'entity') {
+    parseJsonInto(raw, entityState, entityValid)
+  } else if (props.view === 'scenes') {
+    parseJsonInto(raw, scenesState, scenesValid)
+  } else if (props.view === 'jsonform') {
+    parseJsonInto(raw, jsonState, jsonValid)
+  } else if (props.view === 'manifest') {
+    parseJsonInto(raw, manifestState, manifestValid)
+  } else if (props.view === 'lorebook') {
+    parseJsonInto(raw, lorebookState, lorebookValid)
+  }
+}
+
+function isActiveViewDirty(): boolean {
+  if (props.view === 'source') return advanced.value && draft.value !== loadedFileText.value
+  if (props.view === 'doc') return docEditing.value && docDraft.value !== loadedFileText.value
+  if (props.view === 'rule') return ruleValid.value && JSON.stringify(ruleState.value) !== loadedJsonCanonical.value
+  if (props.view === 'entity') return entityValid.value && JSON.stringify(entityState.value) !== loadedJsonCanonical.value
+  if (props.view === 'scenes') return scenesValid.value && JSON.stringify(scenesState.value) !== loadedJsonCanonical.value
+  if (props.view === 'jsonform') return jsonValid.value && JSON.stringify(jsonState.value) !== loadedJsonCanonical.value
+  if (props.view === 'manifest') return manifestValid.value && JSON.stringify(manifestState.value) !== loadedJsonCanonical.value
+  if (props.view === 'lorebook') return lorebookValid.value && JSON.stringify(lorebookState.value) !== loadedJsonCanonical.value
+  return false
+}
+
+watch([() => props.path, () => props.view], () => {
+  syncActiveViewFromFiles(true)
+}, { immediate: true })
+
+function matchesActiveLocalDraft(nextRaw: string): boolean {
+  if (props.view === 'source') return draft.value === nextRaw
+  if (props.view === 'doc') return docDraft.value === nextRaw
+  let nextCanonical = ''
+  try {
+    const parsed = JSON.parse(nextRaw)
+    nextCanonical = JSON.stringify(parsed && typeof parsed === 'object' ? parsed : {})
+  } catch {
+    return false
+  }
+  if (props.view === 'rule') return ruleValid.value && JSON.stringify(ruleState.value) === nextCanonical
+  if (props.view === 'entity') return entityValid.value && JSON.stringify(entityState.value) === nextCanonical
+  if (props.view === 'scenes') return scenesValid.value && JSON.stringify(scenesState.value) === nextCanonical
+  if (props.view === 'jsonform') return jsonValid.value && JSON.stringify(jsonState.value) === nextCanonical
+  if (props.view === 'manifest') return manifestValid.value && JSON.stringify(manifestState.value) === nextCanonical
+  if (props.view === 'lorebook') return lorebookValid.value && JSON.stringify(lorebookState.value) === nextCanonical
+  return false
+}
+
+watch(
+  [() => props.revision, () => (props.path ? props.files[props.path] : undefined)],
+  () => {
+    if (!props.path) return
+    const nextRaw = props.files[props.path] || ''
+    if (nextRaw === loadedFileText.value) return
+    if (matchesActiveLocalDraft(nextRaw)) {
+      syncActiveViewFromFiles(false)
+      return
+    }
+    if (isActiveViewDirty()) externalUpdatePending.value = true
+    else syncActiveViewFromFiles(false)
+  },
+)
+
+watch(() => props.refreshToken, () => {
+  if (props.path) syncActiveViewFromFiles(false)
+})
+
 defineExpose({ hasUnsavedChanges, confirmDiscard })
 </script>
 
 <template>
+  <div v-if="externalUpdatePending" class="cw-external-update" role="status" data-testid="center-external-update">
+    <span>{{ syncCopy.centerExternalUpdated(revision) }}</span>
+    <button type="button" class="cw-btn primary" data-testid="center-reload-latest" @click="syncActiveViewFromFiles(false)">
+      {{ syncCopy.refreshPreviewShort }}
+    </button>
+    <button type="button" class="cw-btn" @click="externalUpdatePending = false">
+      {{ syncCopy.keepEdits }}
+    </button>
+  </div>
+
   <!-- Overview -->
   <div v-if="view === 'overview'" class="cw-body">
     <div class="cw-head"><strong>{{ zh ? '内容总览' : 'Overview' }}</strong><span class="cw-meta">r{{ revision }}</span></div>
@@ -609,7 +656,7 @@ defineExpose({ hasUnsavedChanges, confirmDiscard })
   <!-- Markdown doc (README / design notes) -->
   <div v-else-if="view === 'doc'" class="cw-body">
     <div class="cw-head"><strong>{{ path ? path.split('/').pop() : '—' }}</strong><span class="cw-meta">{{ path }}</span>
-      <span v-if="docDirty" class="cw-dirty" data-testid="doc-dirty-dot">● {{ zh ? '未保存' : 'Unsaved' }}</span>
+      <span v-if="docDirty" class="cw-dirty" data-testid="doc-dirty-dot">● {{ editorCopy.unsavedBadge }}</span>
       <span class="cw-spacer"></span>
       <button v-if="!docEditing" type="button" class="cw-btn" @click="startDocEdit">{{ zh ? '编辑' : 'Edit' }}</button>
       <button v-else type="button" class="cw-btn" @click="stopDocEdit">{{ zh ? '预览' : 'Preview' }}</button>
@@ -622,7 +669,7 @@ defineExpose({ hasUnsavedChanges, confirmDiscard })
       :path="path"
       :zh="zh"
       :busy="busy"
-      :label="zh ? 'Markdown 编辑器' : 'Markdown editor'"
+      :label="editorCopy.markdownEditorLabel"
       @save="saveDoc"
     />
     <div v-else class="cw-scroll"><div class="cw-wrap"><div class="cw-prose cw-docpreview safe-markdown" v-html="renderMd(path ? (files[path] || '') : '')"></div></div></div>
@@ -692,7 +739,7 @@ defineExpose({ hasUnsavedChanges, confirmDiscard })
   <!-- Source file -->
   <div v-else class="cw-body">
     <div class="cw-head"><strong>{{ path || '—' }}</strong>
-      <span v-if="sourceDirty" class="cw-dirty" data-testid="source-dirty-dot">● {{ zh ? '未保存' : 'Unsaved' }}</span>
+      <span v-if="sourceDirty" class="cw-dirty" data-testid="source-dirty-dot">● {{ editorCopy.unsavedBadge }}</span>
       <span class="cw-spacer"></span>
       <button v-if="hasStructuredForm" type="button" class="cw-btn" @click="confirmDiscard() && emit('form')">{{ zh ? '返回表格' : 'Back to form' }}</button>
       <button type="button" class="cw-btn" :class="{ primary: advanced }" @click="advanced ? stopAdvanced() : startAdvanced()">{{ advanced ? (zh ? '只读' : 'Read-only') : (zh ? '高级编辑' : 'Advanced') }}</button>
@@ -705,7 +752,7 @@ defineExpose({ hasUnsavedChanges, confirmDiscard })
       :path="path"
       :zh="zh"
       :busy="busy"
-      :label="zh ? '源文件编辑器' : 'Source editor'"
+      :label="editorCopy.sourceEditorLabel"
       @save="saveSource"
     />
     <div v-else class="cw-scroll"><pre class="cw-code">{{ path ? (files[path] || '') : '' }}</pre></div>
@@ -771,5 +818,7 @@ defineExpose({ hasUnsavedChanges, confirmDiscard })
 .cw-asset { padding: 4px 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); color: var(--df-text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
 .cw-asset:hover { border-color: var(--df-interactive); color: var(--df-text); }
 .cw-import { display: flex; gap: 6px; align-items: center; }
+.cw-external-update { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid color-mix(in srgb, var(--df-interactive) 35%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-1)); font-size: 12px; color: var(--df-text); }
+.cw-external-update span { flex: 1; min-width: 180px; }
 @media (max-width: 560px) { .cw-grid2 { grid-template-columns: 1fr; } }
 </style>

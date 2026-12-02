@@ -24,6 +24,9 @@ test('adventure opens beside Checks without resizing chat at narrow and wide wid
     await page.setViewportSize({ width, height: width === 320 ? 640 : 900 })
     const trigger = page.locator('.scene-trailing').getByTestId('adventure-panel-toggle')
     await expect(trigger).toBeVisible()
+    // Wait for initial play-context loading badge to clear so the narrow 320px
+    // topbar settles to its steady single-row height before measuring .timeline.
+    await expect(page.locator('.play-toolbar .busy')).toHaveCount(0)
     const before = await page.locator('.timeline').boundingBox()
     const header = page.locator('.scene-strip')
     expect(await header.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
@@ -110,6 +113,8 @@ test('owner and shared player both read the bound adventure projection', async (
   const playerPanel = playerPage.getByTestId('game-adventure-panel')
   await expect(gmPanel).toHaveCount(0)
   await expect(playerPanel).toHaveCount(0)
+  await expect(gmPage.locator('.play-toolbar .busy')).toHaveCount(0)
+  await expect(playerPage.locator('.play-toolbar .busy')).toHaveCount(0)
   const gmComposer = await gmPage.locator('.composer').boundingBox()
   const playerComposer = await playerPage.locator('.composer').boundingBox()
   await gmPage.locator('.scene-trailing').getByTestId('adventure-panel-toggle').click()

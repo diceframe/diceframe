@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { creatorEditorCopyByZh } from '../editorCopy'
 
 const props = defineProps<{
   modelValue: string
@@ -13,6 +14,8 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
   save: []
 }>()
+
+const editorCopy = computed(() => creatorEditorCopyByZh(props.zh))
 
 const textareaEl = ref<HTMLTextAreaElement | null>(null)
 const gutterEl = ref<HTMLElement | null>(null)
@@ -30,14 +33,14 @@ const jsonDiagnostic = computed<{ valid: boolean; message: string; line?: number
   if (!text.trim()) {
     return {
       valid: false,
-      message: props.zh ? 'JSON 内容为空' : 'JSON content is empty',
+      message: editorCopy.value.jsonEmpty,
       line: 1,
       column: 1,
     }
   }
   try {
     JSON.parse(text)
-    return { valid: true, message: props.zh ? 'JSON 语法有效' : 'Valid JSON' }
+    return { valid: true, message: editorCopy.value.jsonValid }
   } catch (err) {
     const raw = err instanceof Error ? err.message : String(err)
     let line: number | undefined
@@ -57,7 +60,7 @@ const jsonDiagnostic = computed<{ valid: boolean; message: string; line?: number
       }
     }
     const loc = line && column
-      ? (props.zh ? `第 ${line} 行第 ${column} 列：` : `Line ${line}, Col ${column}: `)
+      ? editorCopy.value.jsonLocationPrefix(line, column)
       : ''
     return { valid: false, message: `${loc}${raw}`, line, column }
   }
@@ -146,7 +149,7 @@ function formatJson() {
         data-testid="code-format-json"
         :disabled="!jsonDiagnostic?.valid"
         @click="formatJson"
-      >{{ zh ? '格式化 JSON' : 'Format JSON' }}</button>
+      >{{ editorCopy.formatJson }}</button>
     </div>
     <div class="code-editor-frame">
       <div ref="gutterEl" class="code-gutter" aria-hidden="true">

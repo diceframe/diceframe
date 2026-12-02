@@ -10,6 +10,7 @@ import { useToast } from '@/composables/useToast'
 import { useLocale, type Locale } from '@/composables/useLocale'
 import { i18n, SUPPORTED_LOCALES, localeChain, normalizeLocale } from '@/i18n'
 import CharacterWizard from '@/components/admin/CharacterWizard.vue'
+import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
 import AdventureLaunchSummary from '@/features/library/AdventureLaunchSummary.vue'
 import WorldLorebookSummary from '@/features/create/WorldLorebookSummary.vue'
 import { resolveLoreManageTarget } from '@/features/create/loreManageTarget'
@@ -992,10 +993,11 @@ async function create() {
 
 <template>
   <section class="view create-page reference-create-page" :style="sceneImageStyle(selectedSceneImageUrl)" :aria-busy="!catalogueReady">
-    <header class="create-page-header">
-      <button class="create-back" :aria-label="returnLabel" :title="returnLabel" @click="navigateBack">←</button>
-      <div><span class="create-page-header__eyebrow">NEW GAME</span><h1>{{ t('createTitle') }}</h1></div>
-    </header>
+    <ContentPageHeader compact class="create-page-header" kicker="NEW GAME" :title="t('createTitle')">
+      <template #leading>
+        <button class="create-back" :aria-label="returnLabel" :title="returnLabel" @click="navigateBack">←</button>
+      </template>
+    </ContentPageHeader>
 
     <div class="create-wizard-shell">
       <aside class="create-step-rail" :aria-label="t('createTitle')">

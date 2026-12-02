@@ -546,6 +546,21 @@ function toggleTaskWorkspace() {
             </div>
           </div>
         </article>
+
+        <div
+          v-if="task?.status === 'budget_reached' && !streaming"
+          class="assistant-budget-callout"
+          data-testid="assistant-budget-continue"
+          role="status"
+        >
+          <div class="assistant-budget-copy">
+            <strong>{{ assistantAuthorizationCopy(locale).taskStatus('budget_reached') }}</strong>
+            <span>{{ assistantAuthorizationCopy(locale).continueHint }}</span>
+          </div>
+          <NButton size="small" type="primary" :disabled="actionBusy" @click="continueBudgetedTask">
+            {{ assistantAuthorizationCopy(locale).continueTask }}
+          </NButton>
+        </div>
       </div>
 
       <section v-if="workspaceVisible" class="assistant-tasks" :class="{ 'assistant-workspace-collapsed': workspaceIsCollapsed }">
@@ -1166,6 +1181,35 @@ function toggleTaskWorkspace() {
   grid-column: 1 / -1;
   color: var(--df-text-muted);
   font-size: 10px;
+}
+
+.assistant-budget-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--df-warning, #e0a34a) 45%, var(--df-border-soft));
+  border-radius: var(--df-radius-md);
+  background: color-mix(in srgb, var(--df-warning, #e0a34a) 10%, var(--df-surface-2));
+}
+
+.assistant-budget-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.assistant-budget-copy strong {
+  color: var(--df-text);
+  font-size: 12px;
+}
+
+.assistant-budget-copy span {
+  color: var(--df-text-muted);
+  line-height: 1.4;
 }
 
 .sr-only {

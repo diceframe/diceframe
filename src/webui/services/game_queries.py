@@ -72,6 +72,7 @@ def list_games(dependencies: GameQueryDependencies) -> dict[str, Any]:
             "world_id": instance.world_id,
             "world_name": instance.world_name,
             "rule_id": projected_rule_id(dependencies, instance),
+            "gm_title": projected_gm_title(dependencies, instance),
             "scene_image": dict(module_hooks.read_value(instance, module_hooks.SCENE_IMAGE) or {}),
             "map_background": dict(module_hooks.read_value(instance, module_hooks.MAP_BACKGROUND) or {}),
             "group_name": instance.group_name,
@@ -156,6 +157,23 @@ def join_characters(characters: dict[str, Any]) -> dict[str, Any]:
     return projected
 
 
+def projected_gm_title(
+    dependencies: GameQueryDependencies,
+    instance: Any,
+) -> str:
+    """Resolve the display host title declared by the active rule (e.g. DM / KP / GM)."""
+    try:
+        rule = dependencies.load_rule_for_game(instance)
+    except Exception:
+        rule = None
+    template = getattr(rule, "template", None) if rule is not None else None
+    if isinstance(template, dict):
+        declared = str(template.get("gm_title") or "").strip()
+        if declared:
+            return declared[:24]
+    return "GM"
+
+
 def lobby_detail(detail: dict[str, Any]) -> dict[str, Any]:
     """Project a full detail down to the visitor lobby view (no identities)."""
 
@@ -193,6 +211,7 @@ def game_detail(
         "run_id": instance.run_id,
         "world_id": instance.world_id or "",
         "rule_id": projected_rule_id(dependencies, instance),
+        "gm_title": projected_gm_title(dependencies, instance),
         "scene_image": dict(module_hooks.read_value(instance, module_hooks.SCENE_IMAGE) or {}),
         "map_background": dict(module_hooks.read_value(instance, module_hooks.MAP_BACKGROUND) or {}),
         "world_name": instance.world_name,

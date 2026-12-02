@@ -22,6 +22,14 @@ export type CreatorProjectsResponse = {
   error?: string
 }
 
+export type CreatorDiagnostic = {
+  code: string
+  message: string
+  hint?: string
+  fix_action?: string
+  target_path?: string
+}
+
 export type CreatorManuscriptReference = { path: string; kind: string; id: string }
 
 export type CreatorStructureScene = {
@@ -63,7 +71,9 @@ export const creatorApi = {
     }),
   validate: (projectId: string) =>
     api<{ ok: boolean; errors?: string[]; revision?: number; digest?: string;
-      package_check?: { ok: boolean; errors: string[] } | null; installable?: boolean }>('/creator/projects/' + encodeURIComponent(projectId) + '/validate', {
+      package_check?: { ok: boolean; errors: string[] } | null;
+      diagnostics?: CreatorDiagnostic[];
+      installable?: boolean }>('/creator/projects/' + encodeURIComponent(projectId) + '/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',

@@ -54,9 +54,8 @@ const currentScopeLabel = computed(() => hasValidCurrentScope.value ? copy.value
 const grantDisabled = computed(() => props.busy || (scopeMode.value === 'current' && !hasValidCurrentScope.value))
 const creatorScope = computed(() => Boolean(currentScope.value.project_id))
 const needsAttention = computed(() => Boolean(
-  props.pendingApproval
-  || props.error
-  || ['approval_required', 'recovery_required', 'interrupted', 'failed', 'partial'].includes(props.task?.status || ''),
+  props.error
+  || ['recovery_required', 'interrupted', 'failed', 'partial'].includes(props.task?.status || ''),
 ))
 watch(needsAttention, value => {
   if (value) expanded.value = true

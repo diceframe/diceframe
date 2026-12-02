@@ -11,6 +11,7 @@ import { useLocale, type Locale } from '@/composables/useLocale'
 import type { MessageKey } from '@/i18n'
 import { CONTENT_LANGUAGE_OPTIONS, contentLanguageLabelKey, contentLanguageOf, filterByContentLanguage } from '@/utils/contentLanguage'
 import Modal from '@/components/ui/Modal.vue'
+import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
 import LorePerspectiveInspector from './LorePerspectiveInspector.vue'
 import LoreVisibilityBadge from './LoreVisibilityBadge.vue'
 import LoreImportDialog, { type LoreImportDecision } from './LoreImportDialog.vue'
@@ -1305,20 +1306,22 @@ async function removeBinding(bindingId: string) {
   <section class="view archive-page lorebook-page">
     <div class="lorebook-shell" :class="{ 'inspector-open': inspectorOpen }">
       <main class="lorebook-workspace">
-    <header class="view-title archive-hero" data-testid="lorebook-header">
-      <div>
-        <span class="section-kicker">WORLD LORE</span>
-        <h1>{{ copy.pageTitle }}</h1>
-        <p v-if="game">{{ t('currentSave') }}: {{ game }}</p>
-        <p v-else class="muted">{{ t('standaloneLorebookHint') }}</p>
-      </div>
-      <div class="lore-header-actions">
-        <a class="lore-world-gallery-link" href="#/worlds">{{ copy.backToWorlds }}</a>
-        <button v-if="bulkBookId" :disabled="busy" @click="openBookSettings">{{ copy.settingsTitle }}</button>
-        <button @click="toggleInspector">{{ t('loreInspectorToggle') }}</button>
-        <button @click="loadWorlds(true)">{{ t('refresh') }}</button>
-      </div>
-    </header>
+    <ContentPageHeader
+      compact
+      data-testid="lorebook-header"
+      kicker="WORLD LORE"
+      :title="copy.pageTitle"
+      :description="game ? `${t('currentSave')}: ${game}` : t('standaloneLorebookHint')"
+    >
+      <template #actions>
+        <div class="lore-header-actions">
+          <a class="lore-world-gallery-link" href="#/worlds">{{ copy.backToWorlds }}</a>
+          <button v-if="bulkBookId" :disabled="busy" @click="openBookSettings">{{ copy.settingsTitle }}</button>
+          <button @click="toggleInspector">{{ t('loreInspectorToggle') }}</button>
+          <button @click="loadWorlds(true)">{{ t('refresh') }}</button>
+        </div>
+      </template>
+    </ContentPageHeader>
 
     <p v-if="error" class="error-banner">{{ error }}</p>
 

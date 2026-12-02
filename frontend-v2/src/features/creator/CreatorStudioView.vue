@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton } from 'naive-ui'
 import { useLocale } from '@/composables/useLocale'
-import { creatorApi, type CreatorAdventureStructure, type CreatorManuscriptReference, type CreatorProject } from '@/api/creator'
+import { creatorApi, type CreatorAdventureStructure, type CreatorDiagnostic, type CreatorManuscriptReference, type CreatorProject } from '@/api/creator'
 import { moduleApi } from '@/api/modules'
 import { pluginApi } from '@/api/plugins'
 import { promptEnableAfterInstall } from '@/features/plugins/installEnable'
 import type { AgentTask } from '@/api/assistant'
-import { creatorCopy } from './copy'
+import { creatorCopy, creatorSyncCopy } from './copy'
+import { creatorEditorCopy } from './editorCopy'
 import { detectProjectKind } from './contentOverview'
 import CreatorAssistantPanel from './CreatorAssistantPanel.vue'
 import SubmissionWizard from './SubmissionWizard.vue'
@@ -24,6 +25,8 @@ const router = useRouter()
 const { locale, t } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
 const copy = computed(() => creatorCopy(locale.value))
+const syncCopy = computed(() => creatorSyncCopy(locale.value))
+const editorCopy = computed(() => creatorEditorCopy(locale.value))
 
 const projectId = computed(() => String(route.params.projectId || ''))
 const initialPrompt = computed(() => String(route.query.prompt || ''))
@@ -39,6 +42,8 @@ const projectKind = computed<string>(() => project.value?.files ? detectProjectK
 const kindLabel = computed(() => ({ adventure: zh.value ? '冒险' : 'Adventure', rule: zh.value ? '规则' : 'Rule', gameplay: zh.value ? '玩法' : 'Gameplay', toolkit: zh.value ? '工具' : 'Toolkit' }[projectKind.value] || projectKind.value))
 const hasManuscript = computed(() => Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
 const manuscriptDiff = ref<Record<string, ManuscriptDiff>>({})
+const pendingAgentUpdate = ref<{ revision: number; paths: string[] } | null>(null)
+const previewRefreshToken = ref(0)
 
 const agentTask = ref<AgentTask | null>(null)
 const run = computed(() => runProgress(agentTask.value, zh.value))
@@ -62,6 +67,126 @@ const openGroups = ref<Record<string, boolean>>({})
 const aiCollapsed = ref(false)
 const menuOpen = ref(false)
 const navOpen = ref(false)
+
+// ── Resizable workbench panes (persisted to localStorage) ──
+const DEFAULT_NAV_WIDTH = 232
+const DEFAULT_AI_WIDTH = 360
+const MIN_NAV_WIDTH = 180
+const MAX_NAV_WIDTH = 420
+const MIN_AI_WIDTH = 280
+const MAX_AI_WIDTH = 640
+const MIN_CENTER_WIDTH = 320
+const RAIL_WIDTH = 56
+const NAV_WIDTH_KEY = 'df.creator.navWidth'
+const AI_WIDTH_KEY = 'df.creator.aiWidth'
+
+function readStoredWidth(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = Number(window.localStorage.getItem(key))
+    if (Number.isFinite(raw) && raw >= min && raw <= max) return Math.round(raw)
+  } catch { /* ignore storage restrictions */ }
+  return fallback
+}
+function persistWidth(key: string, value: number) {
+  try { window.localStorage.setItem(key, String(Math.round(value))) } catch { /* ignore */ }
+}
+
+const bodyEl = ref<HTMLElement | null>(null)
+const assistantRef = ref<{ ask: (prompt: string) => void } | null>(null)
+const navWidth = ref(readStoredWidth(NAV_WIDTH_KEY, DEFAULT_NAV_WIDTH, MIN_NAV_WIDTH, MAX_NAV_WIDTH))
+const aiWidth = ref(readStoredWidth(AI_WIDTH_KEY, DEFAULT_AI_WIDTH, MIN_AI_WIDTH, MAX_AI_WIDTH))
+const draggingPane = ref<'nav' | 'ai' | null>(null)
+let activePointerCleanup: (() => void) | null = null
+
+function clampPaneWidths() {
+  const bodyWidth = bodyEl.value?.clientWidth ?? 0
+  if (bodyWidth <= 900) return
+  const available = Math.max(MIN_NAV_WIDTH + (aiCollapsed.value ? 44 : MIN_AI_WIDTH), bodyWidth - RAIL_WIDTH - MIN_CENTER_WIDTH - 10)
+  const rightTaken = aiCollapsed.value ? 44 : aiWidth.value
+  if (navWidth.value + rightTaken > available) {
+    if (!aiCollapsed.value) {
+      const nextAi = Math.max(MIN_AI_WIDTH, available - navWidth.value)
+      aiWidth.value = Math.min(MAX_AI_WIDTH, Math.round(nextAi))
+    }
+    const nextRight = aiCollapsed.value ? 44 : aiWidth.value
+    if (navWidth.value + nextRight > available) {
+      navWidth.value = Math.max(MIN_NAV_WIDTH, Math.min(MAX_NAV_WIDTH, Math.round(available - nextRight)))
+    }
+  }
+}
+
+function stepPaneWidth(pane: 'nav' | 'ai', delta: number) {
+  const bodyWidth = bodyEl.value?.clientWidth || window.innerWidth
+  if (pane === 'nav') {
+    const rightTaken = aiCollapsed.value ? 44 : aiWidth.value
+    const maxAllowed = Math.min(MAX_NAV_WIDTH, Math.max(MIN_NAV_WIDTH, bodyWidth - RAIL_WIDTH - rightTaken - MIN_CENTER_WIDTH))
+    navWidth.value = Math.round(Math.max(MIN_NAV_WIDTH, Math.min(maxAllowed, navWidth.value + delta)))
+    persistWidth(NAV_WIDTH_KEY, navWidth.value)
+  } else {
+    const maxAllowed = Math.min(MAX_AI_WIDTH, Math.max(MIN_AI_WIDTH, bodyWidth - RAIL_WIDTH - navWidth.value - MIN_CENTER_WIDTH))
+    aiWidth.value = Math.round(Math.max(MIN_AI_WIDTH, Math.min(maxAllowed, aiWidth.value - delta)))
+    persistWidth(AI_WIDTH_KEY, aiWidth.value)
+  }
+}
+
+function onSplitterKeydown(pane: 'nav' | 'ai', e: KeyboardEvent) {
+  if (e.key === 'ArrowLeft') { e.preventDefault(); stepPaneWidth(pane, -16) }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); stepPaneWidth(pane, 16) }
+  else if (e.key === 'Home') { e.preventDefault(); resetPaneWidth(pane) }
+}
+
+function startPaneResize(pane: 'nav' | 'ai', e: PointerEvent) {
+  e.preventDefault()
+  activePointerCleanup?.()
+  draggingPane.value = pane
+  const startX = e.clientX
+  const startNav = navWidth.value
+  const startAi = aiWidth.value
+  const bodyWidth = bodyEl.value?.clientWidth || window.innerWidth
+  const onMove = (ev: PointerEvent) => {
+    const dx = ev.clientX - startX
+    if (pane === 'nav') {
+      const rightTaken = aiCollapsed.value ? 44 : aiWidth.value
+      const maxAllowed = Math.min(MAX_NAV_WIDTH, Math.max(MIN_NAV_WIDTH, bodyWidth - RAIL_WIDTH - rightTaken - MIN_CENTER_WIDTH))
+      navWidth.value = Math.round(Math.max(MIN_NAV_WIDTH, Math.min(maxAllowed, startNav + dx)))
+    } else {
+      const maxAllowed = Math.min(MAX_AI_WIDTH, Math.max(MIN_AI_WIDTH, bodyWidth - RAIL_WIDTH - navWidth.value - MIN_CENTER_WIDTH))
+      aiWidth.value = Math.round(Math.max(MIN_AI_WIDTH, Math.min(maxAllowed, startAi - dx)))
+    }
+  }
+  const onUp = () => {
+    draggingPane.value = null
+    persistWidth(pane === 'nav' ? NAV_WIDTH_KEY : AI_WIDTH_KEY, pane === 'nav' ? navWidth.value : aiWidth.value)
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    window.removeEventListener('blur', onUp)
+    activePointerCleanup = null
+  }
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+  window.addEventListener('blur', onUp)
+  activePointerCleanup = onUp
+}
+function resetPaneWidth(pane: 'nav' | 'ai') {
+  if (pane === 'nav') {
+    navWidth.value = DEFAULT_NAV_WIDTH
+    persistWidth(NAV_WIDTH_KEY, DEFAULT_NAV_WIDTH)
+  } else {
+    aiWidth.value = DEFAULT_AI_WIDTH
+    persistWidth(AI_WIDTH_KEY, DEFAULT_AI_WIDTH)
+  }
+  clampPaneWidths()
+}
+onMounted(() => {
+  clampPaneWidths()
+  window.addEventListener('resize', clampPaneWidths)
+})
+onBeforeUnmount(() => {
+  activePointerCleanup?.()
+  window.removeEventListener('resize', clampPaneWidths)
+})
 
 const filteredGroups = computed(() => {
   const needle = navSearch.value.trim().toLowerCase()
@@ -132,12 +257,20 @@ const hasAdventureJson = computed(() => Object.keys(project.value?.files || {}).
 const hasRuleFile = computed(() => Object.keys(project.value?.files || {}).some(path => /(^|\/)content\/rules\//.test(path)))
 const hasAssetFile = computed(() => Object.keys(project.value?.files || {}).some(path => /(^|\/)content\//.test(path) || path.startsWith('docs/')))
 const lifecycle = computed(() => [
-  { key: 'write', label: zh.value ? '写作' : 'Write', state: hasManuscriptFiles.value || hasAdventureJson.value ? 'done' : 'todo' },
-  { key: 'structure', label: zh.value ? '结构' : 'Structure', state: hasManuscriptFiles.value || hasAdventureJson.value ? 'done' : 'todo' },
-  { key: 'mechanisms', label: zh.value ? '机制' : 'Mechanics', state: hasRuleFile.value ? 'done' : 'opt' },
-  { key: 'assets', label: zh.value ? '资产' : 'Assets', state: hasAssetFile.value ? 'done' : 'opt' },
-  { key: 'pack', label: zh.value ? '打包' : 'Package', state: projectStage.value !== 'draft' ? 'done' : 'todo' },
+  { key: 'write', icon: '✎', label: zh.value ? '写作' : 'Write', state: hasManuscriptFiles.value || hasAdventureJson.value ? 'done' : 'todo' },
+  { key: 'structure', icon: '☍', label: zh.value ? '结构' : 'Structure', state: hasManuscriptFiles.value || hasAdventureJson.value ? 'done' : 'todo' },
+  { key: 'mechanisms', icon: '⚙', label: zh.value ? '机制' : 'Mechanics', state: hasRuleFile.value ? 'done' : 'opt' },
+  { key: 'assets', icon: '◈', label: zh.value ? '资产' : 'Assets', state: hasAssetFile.value ? 'done' : 'opt' },
+  { key: 'pack', icon: '⬡', label: zh.value ? '打包' : 'Package', state: projectStage.value !== 'draft' ? 'done' : 'todo' },
 ])
+const activePhase = computed(() => {
+  const view = selection.value?.view || 'overview'
+  if (view === 'manuscript' || view === 'scenes') return 'write'
+  if (view === 'structure') return 'structure'
+  if (view === 'mechanisms' || view === 'rule') return 'mechanisms'
+  if (view === 'assets' || view === 'entity' || view === 'lorebook') return 'assets'
+  return ''
+})
 function firstItemByView(views: Array<string>): NavItem | null {
   for (const group of navGroups.value) {
     const found = group.items.find(item => views.includes(item.view))
@@ -241,31 +374,95 @@ const publishValidate = ref<PublishStep>('idle')
 const publishBuild = ref<PublishStep>('idle')
 const publishSubmit = ref<PublishStep>('idle')
 const publishErrors = ref<string[]>([])
+const publishDiagnostics = ref<CreatorDiagnostic[]>([])
+const displayedPublishDiagnostics = computed<CreatorDiagnostic[]>(() => (
+  publishDiagnostics.value.length
+    ? publishDiagnostics.value
+    : publishErrors.value.map(message => ({ code: 'validation_error', message }))
+))
+const validateDiagnostics = ref<CreatorDiagnostic[]>([])
 const builtFileName = ref('')
 const submissionPluginId = ref('')
 const submissionVersion = ref('')
 
+function deriveDiagnostics(
+  rawDiagnostics: CreatorDiagnostic[] | undefined,
+  messages: string[],
+): CreatorDiagnostic[] {
+  if (Array.isArray(rawDiagnostics) && rawDiagnostics.length) return rawDiagnostics
+  return messages.map(message => {
+    const missingSchema = /config\.schema\.json/i.test(message) && !project.value?.files['config.schema.json']
+    return missingSchema
+      ? {
+          code: 'plugin_config_schema_missing',
+          message,
+          fix_action: 'create_empty_config_schema',
+          target_path: 'config.schema.json',
+        }
+      : { code: 'validation_error', message }
+  })
+}
+
+async function applyDiagnosticFix(diag: CreatorDiagnostic) {
+  if (!project.value || projectAction.value) return
+  if (diag.fix_action === 'create_empty_config_schema') {
+    const targetPath = (diag.target_path || 'config.schema.json').trim() || 'config.schema.json'
+    const ok = await saveFileContent(targetPath, JSON.stringify({ type: 'object', properties: {} }, null, 2) + '\n')
+    if (!ok) return
+    validateDiagnostics.value = []
+    publishDiagnostics.value = []
+    error.value = ''
+    if (publishOpen.value) await runPublish()
+    else await runValidate()
+  }
+}
+
+async function sendDiagnosticsToAi(diagnostics: CreatorDiagnostic[]) {
+  if (!diagnostics.length) return
+  aiCollapsed.value = false
+  await nextTick()
+  const summary = diagnostics.map((d, idx) => `${idx + 1}. ${d.message}`).join('\n')
+  const prompt = zh.value
+    ? `当前工程打包/预检未通过，请帮我检查并修复以下问题：\n${summary}`
+    : `Project validation/packaging failed. Please inspect and fix the following issues:\n${summary}`
+  assistantRef.value?.ask(prompt)
+}
+
 async function runValidate() {
   if (!project.value) return
   notice.value = ''
+  error.value = ''
+  validateDiagnostics.value = []
   try {
     const r = await creatorApi.validate(project.value.id)
     const packageErrors = r.package_check && !r.package_check.ok ? r.package_check.errors : []
-    if (r.ok && !packageErrors.length) { projectStage.value = 'validated'; notice.value = zh.value ? '预检通过' : 'Validation passed' }
-    else { error.value = (packageErrors.length ? packageErrors : (r.errors || [])).join('；') }
+    if (r.ok && !packageErrors.length) {
+      projectStage.value = 'validated'
+      notice.value = zh.value ? '预检通过' : 'Validation passed'
+    } else {
+      const msgs = packageErrors.length ? packageErrors : (r.errors || [])
+      validateDiagnostics.value = deriveDiagnostics(r.diagnostics, msgs)
+      error.value = msgs.join('；')
+    }
   } catch (e) { error.value = String(e) }
 }
 
 async function runPublish() {
   if (!project.value) return
   publishOpen.value = true; menuOpen.value = false
-  publishValidate.value = 'running'; publishBuild.value = 'idle'; publishSubmit.value = 'idle'; publishErrors.value = []
+  publishValidate.value = 'running'; publishBuild.value = 'idle'; publishSubmit.value = 'idle'
+  publishErrors.value = []; publishDiagnostics.value = []
   try {
     const r = await creatorApi.validate(project.value.id)
     const packageErrors = r.package_check && !r.package_check.ok
       ? r.package_check.errors.map(item => `${zh.value ? '安装前检查' : 'Pre-install check'}：${item}`) : []
     if (r.ok && !packageErrors.length) { publishValidate.value = 'ok'; projectStage.value = 'validated' }
-    else { publishValidate.value = 'fail'; publishErrors.value = packageErrors.length ? packageErrors : (r.errors || []); return }
+    else {
+      publishValidate.value = 'fail'
+      publishErrors.value = packageErrors.length ? packageErrors : (r.errors || [])
+      publishDiagnostics.value = deriveDiagnostics(r.diagnostics, publishErrors.value)
+      return
+    }
   } catch (e) { publishValidate.value = 'fail'; publishErrors.value = [String(e)]; return }
   publishBuild.value = 'running'
   try {
@@ -339,14 +536,14 @@ async function quickCreateFile(kind: 'manuscript' | 'npc' | 'location' | 'encoun
   createMenuOpen.value = false
   if (!project.value || projectAction.value) return
   const defaultTitle = {
-    manuscript: zh.value ? '新章节' : 'new-chapter',
-    npc: zh.value ? '新角色' : 'new-npc',
-    location: zh.value ? '新地点' : 'new-location',
-    encounter: zh.value ? '新遭遇' : 'new-encounter',
-    item: zh.value ? '新物品' : 'new-item',
+    manuscript: editorCopy.value.defaultManuscriptTitle,
+    npc: editorCopy.value.defaultNpcTitle,
+    location: editorCopy.value.defaultLocationTitle,
+    encounter: editorCopy.value.defaultEncounterTitle,
+    item: editorCopy.value.defaultItemTitle,
   }[kind]
   const rawName = window.prompt(
-    zh.value ? `输入名称（将自动生成文件路径）：` : `Enter name:`,
+    editorCopy.value.promptNewFileName,
     defaultTitle,
   )
   if (!rawName || !rawName.trim()) return
@@ -361,14 +558,12 @@ async function quickCreateFile(kind: 'manuscript' | 'npc' | 'location' | 'encoun
       seq += 1
       path = `manuscript/${String(seq).padStart(2, '0')}-${slug}.md`
     }
-    content = zh.value
-      ? `# ${title}\n\n## 第一节\n\n### 场景 1\n\n在这里开始写作。\n`
-      : `# ${title}\n\n## Section 1\n\n### Scene 1\n\nStart writing here.\n`
+    content = editorCopy.value.manuscriptScaffold(title)
   } else {
     const folder = { npc: 'npcs', location: 'locations', encounter: 'encounters', item: 'items' }[kind]
     path = `content/${folder}/${slug}.json`
     if (project.value.files[path] !== undefined) {
-      error.value = zh.value ? `目标文件已存在：${path}` : `Target file already exists: ${path}`
+      error.value = editorCopy.value.targetFileExists(path)
       return
     }
     content = JSON.stringify({ kind, id: slug, name: title, description: '' }, null, 2) + '\n'
@@ -379,11 +574,11 @@ async function quickCreateFile(kind: 'manuscript' | 'npc' | 'location' | 'encoun
 
 async function renameFile(oldPath: string) {
   if (!project.value || projectAction.value || oldPath === 'plugin.json') return
-  const nextRaw = window.prompt(zh.value ? '输入新的文件路径：' : 'Enter new file path:', oldPath)
+  const nextRaw = window.prompt(editorCopy.value.promptRenamePath, oldPath)
   const nextPath = (nextRaw || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
   if (!nextPath || nextPath === oldPath) return
   if (project.value.files[nextPath] !== undefined) {
-    error.value = zh.value ? `目标文件已存在：${nextPath}` : `Target file already exists: ${nextPath}`
+    error.value = editorCopy.value.targetFileExists(nextPath)
     return
   }
   const content = project.value.files[oldPath] ?? ''
@@ -400,7 +595,7 @@ async function renameFile(oldPath: string) {
       void loadCompile()
     }
     selectPath(nextPath, { force: true })
-    notice.value = zh.value ? `已重命名为 ${nextPath}` : `Renamed to ${nextPath}`
+    notice.value = editorCopy.value.renamedNotice(nextPath)
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -528,8 +723,11 @@ async function reloadProject(changedPaths: string[] = []) {
     const r = await creatorApi.read(project.value.id)
     project.value = r.project
     void loadCompile()
+    const detectedChanged = changedPaths.length
+      ? changedPaths
+      : Object.keys({ ...previous, ...r.project.files }).filter(path => previous[path] !== r.project.files[path])
     const diffs: Record<string, ManuscriptDiff> = {}
-    for (const path of changedPaths) {
+    for (const path of detectedChanged) {
       if (!path.startsWith('manuscript/')) continue
       const after = r.project.files[path]
       if (after === undefined || after === previous[path]) continue
@@ -537,14 +735,31 @@ async function reloadProject(changedPaths: string[] = []) {
       diffs[path] = { path, lines, ...summarize(lines) }
     }
     manuscriptDiff.value = diffs
-    const changed = changedPaths.find(path => r.project.files[path])
-    if (changed) selectPath(changed)
+    if (detectedChanged.length || r.project.revision !== (pendingAgentUpdate.value?.revision ?? -1)) {
+      pendingAgentUpdate.value = { revision: r.project.revision, paths: detectedChanged }
+    }
   } catch { /* keep state */ }
+}
+
+function openAgentUpdatedPath() {
+  if (!project.value || !pendingAgentUpdate.value) return
+  const target = pendingAgentUpdate.value.paths.find(path => project.value?.files[path] !== undefined)
+  if (target) selectPath(target)
+  previewRefreshToken.value += 1
+  pendingAgentUpdate.value = null
+}
+
+function refreshActivePreview() {
+  previewRefreshToken.value += 1
+  void loadCompile()
+  pendingAgentUpdate.value = null
 }
 
 async function load() {
   if (!projectId.value) return
   loading.value = true; error.value = ''
+  pendingAgentUpdate.value = null
+  manuscriptDiff.value = {}
   try {
     const r = await creatorApi.read(projectId.value)
     project.value = r.project
@@ -589,8 +804,27 @@ watch(projectId, load)
             <div class="wb-step" :class="`is-${publishSubmit}`"><i>{{ publishSubmit === 'ok' ? '✓' : publishSubmit === 'fail' ? '✗' : publishSubmit === 'running' ? '…' : '③' }}</i>{{ t('creatorPublishSubmission') }}</div>
           </div>
           <SubmissionWizard v-if="publishSubmit === 'ok'" :plugin-id="submissionPluginId || project?.id || ''" :version="submissionVersion || '1.0'" :file-name="builtFileName || ''" />
-          <div v-if="publishErrors.length" class="wb-errors"><p v-for="(e, i) in publishErrors" :key="i" class="error-text">{{ e }}</p></div>
+          <div v-if="publishErrors.length" class="wb-errors">
+            <div v-for="(diag, i) in displayedPublishDiagnostics" :key="i" class="wb-diag-row">
+              <p class="error-text">{{ diag.message }}</p>
+              <button
+                v-if="diag.fix_action === 'create_empty_config_schema'"
+                type="button"
+                class="wb-diag-btn"
+                data-testid="wb-fix-config-schema"
+                :disabled="projectAction === 'save'"
+                @click="applyDiagnosticFix(diag)"
+              >{{ syncCopy.createMissingFile(diag.target_path || 'config.schema.json') }}</button>
+            </div>
+          </div>
           <div class="wb-pop-foot">
+            <button
+              v-if="publishErrors.length"
+              type="button"
+              class="wb-btn"
+              data-testid="wb-send-errors-ai"
+              @click="sendDiagnosticsToAi(displayedPublishDiagnostics)"
+            >{{ syncCopy.askAiToFix }}</button>
             <button v-if="publishValidate === 'fail' || publishBuild === 'fail' || publishSubmit === 'fail'" type="button" class="wb-btn" @click="runPublish">{{ zh ? '重试' : 'Retry' }}</button>
             <NButton v-if="publishSubmit === 'ok'" size="small" secondary @click="publishOpen = false">{{ t('creatorPublishDone') }}</NButton>
           </div>
@@ -606,34 +840,74 @@ watch(projectId, load)
       <button type="button" class="wb-icon wb-narrow" :title="zh ? 'AI 助手' : 'AI'" @click="aiCollapsed = !aiCollapsed">✦</button>
     </header>
 
-    <div v-if="project && !loading" class="wb-life" role="group" :aria-label="zh ? '创作流程' : 'Flow'">
-      <button v-for="phase in lifecycle" :key="phase.key" type="button" :class="['wb-life-chip', 'is-' + phase.state]" @click="goPhase(phase.key)">
-        <span class="wb-life-dot" aria-hidden="true"></span>{{ phase.label }}
-      </button>
-    </div>
-
     <div v-if="run.active" class="wb-progress" role="status" aria-live="polite">
       <span class="wb-progress-label">{{ run.label }}</span>
       <div class="wb-progress-track"><div class="wb-progress-fill" :class="{ paused: run.paused }" :style="{ width: `${run.percent}%` }"></div></div>
       <span v-if="run.meta" class="wb-progress-meta">{{ run.meta }}</span>
     </div>
-    <p v-if="error" class="error-text wb-error">{{ error }}</p>
+    <div v-if="error" class="wb-error-bar" role="alert">
+      <p class="error-text wb-error">{{ error }}</p>
+      <div v-if="validateDiagnostics.length" class="wb-error-actions">
+        <button
+          v-for="(diag, i) in validateDiagnostics.filter(d => d.fix_action === 'create_empty_config_schema')"
+          :key="`fix-${i}`"
+          type="button"
+          class="wb-diag-btn"
+          data-testid="wb-fix-config-schema"
+          :disabled="projectAction === 'save'"
+          @click="applyDiagnosticFix(diag)"
+        >{{ syncCopy.createMissingFile(diag.target_path || 'config.schema.json') }}</button>
+        <button
+          type="button"
+          class="wb-btn"
+          data-testid="wb-send-errors-ai"
+          @click="sendDiagnosticsToAi(validateDiagnostics)"
+        >{{ syncCopy.askAiToFix }}</button>
+      </div>
+    </div>
     <p v-else-if="notice" class="wb-notice" role="status">{{ notice }}</p>
+    <div v-if="pendingAgentUpdate" class="wb-agent-update" role="status" data-testid="creator-agent-update-banner">
+      <span>
+        {{ syncCopy.agentUpdatedSummary(pendingAgentUpdate.revision, pendingAgentUpdate.paths) }}
+      </span>
+      <button v-if="pendingAgentUpdate.paths.length" type="button" class="wb-btn wb-playtest" data-testid="creator-agent-view-changes" @click="openAgentUpdatedPath">
+        {{ syncCopy.viewAndRefreshPreview }}
+      </button>
+      <button type="button" class="wb-btn" data-testid="creator-agent-refresh-preview" @click="refreshActivePreview">
+        {{ syncCopy.refreshPreview }}
+      </button>
+      <button type="button" class="wb-btn" @click="pendingAgentUpdate = null">
+        {{ syncCopy.dismiss }}
+      </button>
+    </div>
     <div v-if="loading" class="wb-loading muted">{{ t('modulesLoading') }}</div>
 
-    <div v-else-if="project" class="wb-body" :class="{ 'nav-open': navOpen, 'ai-collapsed': aiCollapsed }">
+    <div v-else-if="project" ref="bodyEl" class="wb-body" :class="{ 'nav-open': navOpen, 'ai-collapsed': aiCollapsed, 'is-resizing': Boolean(draggingPane) }">
       <div v-if="navOpen" class="wb-backdrop" @click="navOpen = false"></div>
-      <aside class="wb-nav" :aria-label="zh ? '目录' : 'Navigation'">
+      <nav class="wb-life" role="group" :aria-label="syncCopy.creationFlowLabel">
+        <button
+          v-for="phase in lifecycle"
+          :key="phase.key"
+          type="button"
+          :class="['wb-life-chip', 'is-' + phase.state, { active: activePhase === phase.key }]"
+          :title="phase.label"
+          @click="goPhase(phase.key)"
+        >
+          <span class="wb-life-icon" aria-hidden="true">{{ phase.icon }}<span class="wb-life-dot"></span></span>
+          <span class="wb-life-label">{{ phase.label }}</span>
+        </button>
+      </nav>
+      <aside class="wb-nav" :style="{ width: `${navWidth}px` }" :aria-label="zh ? '目录' : 'Navigation'">
         <div class="wb-nav-head">
           <strong>{{ zh ? '目录' : 'Contents' }}</strong>
           <div ref="createMenuWrapEl" class="wb-nav-create-wrap">
-            <button type="button" class="wb-nav-add" data-testid="wb-new-manuscript" :title="zh ? '新建手稿' : 'New manuscript'" @click="quickCreateFile('manuscript')">+ {{ zh ? '稿件' : 'Doc' }}</button>
-            <button type="button" class="wb-nav-add" data-testid="wb-new-asset-toggle" :title="zh ? '新建资产' : 'New asset'" @click="createMenuOpen = !createMenuOpen">+ {{ zh ? '资产' : 'Asset' }}</button>
+            <button type="button" class="wb-nav-add" data-testid="wb-new-manuscript" :title="editorCopy.newManuscriptTitle" @click="quickCreateFile('manuscript')">+ {{ editorCopy.newManuscriptShort }}</button>
+            <button type="button" class="wb-nav-add" data-testid="wb-new-asset-toggle" :title="editorCopy.newAssetTitle" @click="createMenuOpen = !createMenuOpen">+ {{ editorCopy.newAssetShort }}</button>
             <div v-if="createMenuOpen" class="wb-nav-create-menu" data-testid="wb-new-asset-menu">
-              <button type="button" data-create="npc" @click="quickCreateFile('npc')">{{ zh ? '+ 新建 NPC' : '+ New NPC' }}</button>
-              <button type="button" data-create="location" @click="quickCreateFile('location')">{{ zh ? '+ 新建地点' : '+ New location' }}</button>
-              <button type="button" data-create="encounter" @click="quickCreateFile('encounter')">{{ zh ? '+ 新建遭遇' : '+ New encounter' }}</button>
-              <button type="button" data-create="item" @click="quickCreateFile('item')">{{ zh ? '+ 新建物品' : '+ New item' }}</button>
+              <button type="button" data-create="npc" @click="quickCreateFile('npc')">{{ editorCopy.newNpc }}</button>
+              <button type="button" data-create="location" @click="quickCreateFile('location')">{{ editorCopy.newLocation }}</button>
+              <button type="button" data-create="encounter" @click="quickCreateFile('encounter')">{{ editorCopy.newEncounter }}</button>
+              <button type="button" data-create="item" @click="quickCreateFile('item')">{{ editorCopy.newItem }}</button>
             </div>
           </div>
         </div>
@@ -646,14 +920,29 @@ watch(projectId, load)
               <div v-for="item in group.items" :key="item.id" class="wb-row-wrap">
                 <button type="button" :class="['wb-row', { active: selection?.id === item.id }]" @click="selectItem(item)">{{ item.label }}</button>
                 <div v-if="item.path && item.path !== 'plugin.json'" class="wb-row-ops">
-                  <button type="button" class="wb-row-op" data-testid="wb-rename-file" :title="zh ? '重命名' : 'Rename'" @click.stop="renameFile(item.path)">✎</button>
-                  <button type="button" class="wb-row-op danger" data-testid="wb-delete-file" :title="zh ? '删除' : 'Delete'" @click.stop="deleteFile(item.path)">×</button>
+                  <button type="button" class="wb-row-op" data-testid="wb-rename-file" :title="editorCopy.renameLabel" @click.stop="renameFile(item.path)">✎</button>
+                  <button type="button" class="wb-row-op danger" data-testid="wb-delete-file" :title="editorCopy.deleteLabel" @click.stop="deleteFile(item.path)">×</button>
                 </div>
               </div>
             </template>
           </template>
         </div>
       </aside>
+      <div
+        class="wb-splitter"
+        :class="{ active: draggingPane === 'nav' }"
+        data-testid="wb-splitter-nav"
+        role="separator"
+        tabindex="0"
+        aria-orientation="vertical"
+        :aria-valuemin="MIN_NAV_WIDTH"
+        :aria-valuemax="MAX_NAV_WIDTH"
+        :aria-valuenow="navWidth"
+        :title="syncCopy.resizeNavHint"
+        @pointerdown="startPaneResize('nav', $event)"
+        @dblclick="resetPaneWidth('nav')"
+        @keydown="onSplitterKeydown('nav', $event)"
+      />
 
       <main class="wb-center">
         <ManuscriptWorkspace
@@ -661,6 +950,7 @@ watch(projectId, load)
           ref="manuscriptRef"
           :files="project.files" :revision="project.revision" :busy="projectAction === 'save'"
           :diffs="manuscriptDiff" :references="manuscriptReferences" :undo-to="manuscriptUndoTo"
+          :refresh-token="previewRefreshToken"
           hide-tree :active-path="selection.path"
           @save="saveFileContent" @delete="deleteFile" @undo="undoManuscriptRun" @dismiss-diff="manuscriptDiff = {}"
           @update:active-path="selectPath($event, { force: true })"
@@ -670,13 +960,30 @@ watch(projectId, load)
           ref="centerRef"
           :files="project.files" :kind="projectKind" :zh="zh" :view="selection?.view || 'overview'"
           :path="selection?.path" :revision="project.revision" :busy="projectAction === 'save'"
-          :structure="adventureStructure"
+          :structure="adventureStructure" :refresh-token="previewRefreshToken"
           @save="saveFileContent" @remove="deleteFile" @select="selectPath" @source="openSource" @form="backToForm" @create-sub="createSub" @import-files="importFiles" :has-structured-form="!!structuredForPath"
         />
       </main>
 
-      <aside v-if="!aiCollapsed" class="wb-ai" :aria-label="zh ? 'AI 助手' : 'AI assistant'">
+      <div
+        v-if="!aiCollapsed"
+        class="wb-splitter"
+        :class="{ active: draggingPane === 'ai' }"
+        data-testid="wb-splitter-ai"
+        role="separator"
+        tabindex="0"
+        aria-orientation="vertical"
+        :aria-valuemin="MIN_AI_WIDTH"
+        :aria-valuemax="MAX_AI_WIDTH"
+        :aria-valuenow="aiWidth"
+        :title="syncCopy.resizeAiHint"
+        @pointerdown="startPaneResize('ai', $event)"
+        @dblclick="resetPaneWidth('ai')"
+        @keydown="onSplitterKeydown('ai', $event)"
+      />
+      <aside v-if="!aiCollapsed" class="wb-ai" :style="{ width: `${aiWidth}px` }" :aria-label="zh ? 'AI 助手' : 'AI assistant'">
         <CreatorAssistantPanel
+          ref="assistantRef"
           :project-id="project.id" :project-name="project.name" :project-revision="project.revision"
           :project-kind="projectKind" :show-project-actions="false" :expanded="false" :wide="false"
           :initial-prompt="initialPrompt"
@@ -719,17 +1026,26 @@ watch(projectId, load)
 .wb-step.is-ok i { background: var(--df-success, #4caf50); color: #fff; }
 .wb-step.is-fail i { background: var(--df-danger); color: #fff; }
 .wb-step.is-running i { background: var(--df-interactive); color: #fff; }
+.wb-errors { display: grid; gap: 6px; }
 .wb-errors p { margin: 0; font-size: 12px; }
-.wb-pop-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.wb-diag-row { display: grid; gap: 5px; }
+.wb-diag-btn { justify-self: start; padding: 4px 10px; border: 1px solid color-mix(in srgb, var(--df-interactive) 55%, var(--df-border-soft)); border-radius: 7px; background: color-mix(in srgb, var(--df-interactive) 12%, transparent); color: var(--df-interactive-strong); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.wb-diag-btn:hover { background: color-mix(in srgb, var(--df-interactive) 20%, transparent); }
+.wb-error-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; border-bottom: 1px solid color-mix(in srgb, var(--df-danger) 30%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-danger) 7%, var(--df-surface-1)); }
+.wb-error-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wb-pop-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .wb-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 200; width: 180px; padding: 6px; border: 1px solid var(--df-border-soft); border-radius: 10px; background: var(--df-surface-1); box-shadow: 0 8px 32px rgba(0,0,0,.2); display: grid; gap: 2px; }
 .wb-menu button { padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--df-text-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .wb-menu button:hover { background: var(--df-surface-2); color: var(--df-text); }
 .wb-menu button.danger { color: var(--df-danger-strong); }
 .wb-progress { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); font-size: 12px; color: var(--df-text-muted); }
-.wb-life { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
-.wb-life-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text-muted); font: inherit; font-size: 12px; cursor: pointer; }
-.wb-life-chip:hover { color: var(--df-text); border-color: var(--df-interactive); }
-.wb-life-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--df-border-soft); flex: none; }
+.wb-life { flex: none; width: 56px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border-right: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
+.wb-life-chip { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 46px; min-height: 46px; padding: 5px 2px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--df-text-muted); font: inherit; font-size: 10px; cursor: pointer; transition: color .14s ease, background .14s ease, border-color .14s ease; }
+.wb-life-chip:hover { color: var(--df-text); background: var(--df-surface-2); }
+.wb-life-chip.active { color: var(--df-interactive-strong); border-color: color-mix(in srgb, var(--df-interactive) 42%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 12%, transparent); font-weight: 700; }
+.wb-life-icon { position: relative; font-size: 15px; line-height: 1; }
+.wb-life-label { line-height: 1.1; white-space: nowrap; }
+.wb-life-dot { display: inline-block; position: absolute; top: -2px; right: -6px; width: 6px; height: 6px; border-radius: 50%; background: var(--df-border-soft); }
 .wb-life-chip.is-done .wb-life-dot { background: var(--df-success-strong, #2e7d32); }
 .wb-life-chip.is-opt .wb-life-dot { border: 1px dashed var(--df-text-muted); background: transparent; }
 .wb-life-chip.is-todo .wb-life-dot { background: var(--df-border-soft); }
@@ -737,11 +1053,16 @@ watch(projectId, load)
 .wb-progress-track { flex: 1; height: 4px; border-radius: 999px; background: var(--df-surface-2); overflow: hidden; }
 .wb-progress-fill { height: 100%; background: var(--df-interactive); transition: width .3s ease; }
 .wb-progress-fill.paused { background: var(--df-warning, #e0a34a); }
-.wb-error { padding: 6px 12px; margin: 0; }
+.wb-error { padding: 0; margin: 0; font-size: 12px; }
 .wb-notice { padding: 6px 12px; margin: 0; font-size: 12px; color: var(--df-success-strong, var(--df-interactive-strong)); }
+.wb-agent-update { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid color-mix(in srgb, var(--df-interactive) 35%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-1)); font-size: 12px; color: var(--df-text); }
+.wb-agent-update span { flex: 1; min-width: 180px; }
 .wb-loading { padding: 2rem; }
 .wb-body { flex: 1; min-height: 0; display: flex; position: relative; }
-.wb-nav { flex: none; width: 232px; display: flex; flex-direction: column; border-right: 1px solid var(--df-border-soft); background: var(--df-surface-1); min-height: 0; }
+.wb-body.is-resizing { user-select: none; cursor: col-resize; }
+.wb-nav { flex: none; width: 232px; display: flex; flex-direction: column; background: var(--df-surface-1); min-height: 0; }
+.wb-splitter { flex: none; width: 5px; cursor: col-resize; background: transparent; border-left: 1px solid var(--df-border-soft); position: relative; transition: background .12s ease; }
+.wb-splitter:hover, .wb-splitter.active { background: color-mix(in srgb, var(--df-interactive) 36%, transparent); border-left-color: var(--df-interactive); }
 .wb-nav-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 10px 6px 12px; position: relative; }
 .wb-nav-head strong { font-size: 12px; font-weight: 600; color: var(--df-text-muted); }
 .wb-nav-create-wrap { display: flex; align-items: center; gap: 4px; position: relative; }
@@ -767,7 +1088,7 @@ watch(projectId, load)
 .wb-chev.closed { transform: rotate(-90deg); }
 .wb-count { margin-left: auto; font-size: 11px; color: var(--df-text-muted); }
 .wb-center { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--df-canvas); }
-.wb-ai { flex: none; width: 340px; display: flex; flex-direction: column; border-left: 1px solid var(--df-border-soft); background: var(--df-surface-1); min-height: 0; }
+.wb-ai { flex: none; width: 360px; display: flex; flex-direction: column; background: var(--df-surface-1); min-height: 0; }
 .wb-ai-edge { flex: none; width: 44px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; border: 0; border-left: 1px solid var(--df-border-soft); background: var(--df-surface-1); color: var(--df-text-muted); cursor: pointer; }
 .wb-ai-edge:hover { color: var(--df-interactive-strong); }
 .wb-edge-label { writing-mode: vertical-rl; font-size: 11px; letter-spacing: .1em; }
@@ -775,9 +1096,14 @@ watch(projectId, load)
 @media (max-width: 900px) {
   .wb-stages { display: none; }
   .wb-narrow { display: inline-grid; }
-  .wb-nav { position: absolute; left: 0; top: 0; bottom: 0; z-index: 30; width: min(280px, 84%); transform: translateX(-105%); transition: transform .15s; box-shadow: 8px 0 24px rgba(0,0,0,.3); }
+  .wb-body { flex-direction: column; }
+  .wb-life { width: 100%; flex-direction: row; justify-content: flex-start; overflow-x: auto; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--df-border-soft); }
+  .wb-life-chip { width: auto; min-height: 30px; flex-direction: row; gap: 5px; padding: 4px 10px; font-size: 12px; }
+  .wb-life-dot { position: static; margin-left: 2px; }
+  .wb-splitter { display: none; }
+  .wb-nav { position: absolute; left: 0; top: 0; bottom: 0; z-index: 30; width: min(280px, 84%) !important; transform: translateX(-105%); transition: transform .15s; box-shadow: 8px 0 24px rgba(0,0,0,.3); }
   .wb-body.nav-open .wb-nav { transform: none; }
-  .wb-ai { position: absolute; right: 0; top: 0; bottom: 0; z-index: 30; width: min(340px, 92%); box-shadow: -8px 0 24px rgba(0,0,0,.3); }
+  .wb-ai { position: absolute; right: 0; top: 0; bottom: 0; z-index: 30; width: min(340px, 92%) !important; box-shadow: -8px 0 24px rgba(0,0,0,.3); }
   .wb-body.ai-collapsed .wb-ai { display: none; }
   .wb-ai-edge { display: none; }
   .wb-backdrop { display: block; position: absolute; inset: 0; z-index: 20; background: rgba(0,0,0,.4); }
