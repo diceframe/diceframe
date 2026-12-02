@@ -125,8 +125,29 @@ async def api_ruleset_builder_finalize(request: web.Request) -> web.Response:
 
 
 async def api_ruleset_builder_roll_abilities(request: web.Request) -> web.Response:
-    """Authoritative server-side 4d6 drop lowest (6 sets) for character builders."""
+    """Authoritative server-side ability roll (6x 4d6 drop lowest) for compatible rulesets."""
     import random
+
+    rule_id = str(request.match_info.get("rule_id") or "").strip()
+    api = _get_api(request)
+    detail = api.rule_detail(rule_id) if hasattr(api, "rule_detail") else None
+    if not detail:
+        return web.json_response(
+            {"ok": False, "code": "RULE_NOT_FOUND", "error_code": "RULE_NOT_FOUND", "error": f"Unknown rule: {rule_id}"},
+            status=404,
+        )
+    template = str(detail.get("template") or detail.get("rule_id") or rule_id).lower()
+    dice_system = str(detail.get("dice_system") or "").lower()
+    if "dnd" not in template and dice_system != "d20":
+        return web.json_response(
+            {
+                "ok": False,
+                "code": "ABILITY_ROLL_UNSUPPORTED",
+                "error_code": "ABILITY_ROLL_UNSUPPORTED",
+                "error": f"Rule {rule_id} does not support 4d6kh3 ability rolling",
+            },
+            status=422,
+        )
 
     rng = random.SystemRandom()
     rolls: list[dict[str, object]] = []
@@ -145,6 +166,7 @@ async def api_ruleset_builder_roll_abilities(request: web.Request) -> web.Respon
     values_sorted = sorted(values, reverse=True)
     return web.json_response({
         "ok": True,
+        "rule_id": rule_id,
         "formula": "4d6kh3",
         "rolls": rolls,
         "values": values_sorted,

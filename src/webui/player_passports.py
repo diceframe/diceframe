@@ -21,6 +21,7 @@ from typing import Any
 PASSPORT_HEADER = "X-Player-Passport"
 PASSPORT_TOKEN_PREFIX = "dfp_"
 PASSPORT_SCOPE_PREFIX = "passport:"
+MAX_PASSPORTS = 5000
 
 
 def hash_passport_token(token: str) -> str:
@@ -38,16 +39,28 @@ class PlayerPassportStore:
     def __init__(self, path: Path) -> None:
         self.path = Path(path).resolve()
         self._lock = threading.RLock()
+        self._cache: dict[str, dict[str, Any]] | None = None
+        self._cache_mtime_ns: int = -1
 
     def _load(self) -> dict[str, dict[str, Any]]:
         try:
+            stat = self.path.stat()
+            if self._cache is not None and stat.st_mtime_ns == self._cache_mtime_ns:
+                return dict(self._cache)
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            self._cache = {}
+            self._cache_mtime_ns = -1
             return {}
         if not isinstance(raw, dict):
+            self._cache = {}
+            self._cache_mtime_ns = stat.st_mtime_ns
             return {}
         items = raw.get("passports")
-        return items if isinstance(items, dict) else {}
+        parsed = items if isinstance(items, dict) else {}
+        self._cache = dict(parsed)
+        self._cache_mtime_ns = stat.st_mtime_ns
+        return dict(parsed)
 
     def _save(self, items: dict[str, dict[str, Any]]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -57,6 +70,11 @@ class PlayerPassportStore:
             encoding="utf-8",
         )
         tmp.replace(self.path)
+        try:
+            self._cache_mtime_ns = self.path.stat().st_mtime_ns
+        except OSError:
+            self._cache_mtime_ns = -1
+        self._cache = dict(items)
 
     def issue(self, label: str = "") -> dict[str, Any]:
         token = PASSPORT_TOKEN_PREFIX + secrets.token_hex(24)
@@ -72,6 +90,13 @@ class PlayerPassportStore:
         }
         with self._lock:
             items = self._load()
+            if len(items) >= MAX_PASSPORTS:
+                # 淘汰最老的记录以保持有界存储，防止公网刷爆磁盘。
+                oldest_key = min(
+                    items,
+                    key=lambda key: int((items.get(key) or {}).get("created_at") or 0),
+                )
+                items.pop(oldest_key, None)
             items[token_hash] = record
             self._save(items)
         return {

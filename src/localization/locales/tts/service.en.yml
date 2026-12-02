@@ -1,6 +1,12 @@
 en:
   preview_sample: "Hello, this is a short voice preview for your character."
   unknown_archetype: "Unknown voice archetype: %{voice}"
+  unknown_voice: "Unknown or unavailable voice: %{voice}"
+  local_runtime_ready: "sherpa-onnx ready"
+  local_disk_space_low: "Insufficient disk space; at least %{required_mb} MB free space is required to download the offline TTS model"
+  local_file_too_large: "Downloaded file %{file} exceeds the maximum allowed size"
+  local_hash_mismatch: "Integrity verification failed for %{file} (SHA-256 mismatch)"
+  local_uninstall_while_installing: "Offline TTS model installation is in progress; wait for it to finish before uninstalling"
   gpt_sovits_profile_required: "GPT-SoVITS requires a personal voice or an installed voice preset"
   edge_403_outdated: "Edge TTS failed (HTTP 403): %{note}. Microsoft updated its verification protocol. Upgrade edge-tts>=7.4.2,<8 and restart."
   edge_403_outdated_ver: "edge-tts==%{version} (protocol %{gec}) is outdated"

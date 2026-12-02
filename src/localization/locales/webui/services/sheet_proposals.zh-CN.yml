@@ -14,3 +14,6 @@ zh-CN:
   unauthorized_cards: "需要管理员权限或有效玩家通行码"
   forbidden_card_edit: "只能修改属于你自己的通行码角色卡"
   forbidden_card_delete: "只能删除属于你自己的通行码角色卡"
+  queue_full: "当前对局待审批的修改申请已达上限，请等待主持人处理后再提交"
+  passport_card_limit: "当前通行码保存的角色卡数量已达上限"
+  card_payload_too_large: "角色卡数据体积超出限制"

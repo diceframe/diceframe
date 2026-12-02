@@ -180,8 +180,9 @@ function retryAfterOf(data: unknown): number | undefined {
 }
 
 async function handleUnauthorized(response: Response): Promise<void> {
-  // /api/config is public config with sensitive fields masked; player share pages can also read without access_token.
-  if (response.status === 401 && !isPlayerShareLocation() && !location.hash.startsWith('#/login') && !response.url.includes('/api/config')) {
+  // /api/config is public config with sensitive fields masked; player share pages and passport verification handle 401 locally.
+  const isPassportCheck = response.url.includes('/api/player-passports/')
+  if (response.status === 401 && !isPlayerShareLocation() && !location.hash.startsWith('#/login') && !response.url.includes('/api/config') && !isPassportCheck) {
     location.href = `/#/login?redirect=${encodeURIComponent(location.pathname + location.hash)}`
     throw new ApiError(i18n.global.t('loginRequired'), 401)
   }

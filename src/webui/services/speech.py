@@ -90,16 +90,25 @@ def _plugin_voice_profiles(
     return list(host.list_voice_profiles())
 
 
-def _voice_profiles(dependencies: SpeechDependencies) -> list[dict[str, Any]]:
+def _voice_profiles(
+    dependencies: SpeechDependencies,
+    *,
+    include_personal: bool = True,
+) -> list[dict[str, Any]]:
+    personal = list(dependencies.backend.personal_voice_profiles()) if include_personal else []
     return [
-        *dependencies.backend.personal_voice_profiles(),
+        *personal,
         *_plugin_voice_profiles(dependencies),
     ]
 
 
-def list_voices(dependencies: SpeechDependencies) -> dict[str, Any]:
+def list_voices(
+    dependencies: SpeechDependencies,
+    *,
+    include_personal: bool = True,
+) -> dict[str, Any]:
     service = dependencies.backend
-    profiles = _voice_profiles(dependencies)
+    profiles = _voice_profiles(dependencies, include_personal=include_personal)
     voices = [VoiceProfile.from_mapping(item).public_dict() for item in profiles]
     known = {voice["id"] for voice in voices}
     if service.provider_id == "openai-compatible":
@@ -267,17 +276,42 @@ async def test_synthesis(
     )
 
 
+_ALLOWED_PREVIEW_LANGUAGES = frozenset({"zh-CN", "zh", "en", "en-US", "ja", "ja-JP", "de", "de-DE", "ru", "ru-RU"})
+
+
 async def preview_voice(
     dependencies: SpeechDependencies,
     voice: str = "",
     language: str = "zh-CN",
     speed: float = 1.0,
+    *,
+    include_personal: bool = True,
 ):
     """Synthesize a fixed server-owned short sample sentence for voice picking."""
-    sample = preview_sample_text(language)
+    clean_lang = str(language or "zh-CN").strip()
+    if clean_lang not in _ALLOWED_PREVIEW_LANGUAGES:
+        clean_lang = "zh-CN"
+    clean_speed = round(min(2.0, max(0.5, float(speed or 1.0))), 1)
+    clean_voice = str(voice or "").strip()
+    if clean_voice:
+        if clean_voice.startswith("personal:") and not include_personal:
+            raise PermissionError(t("webui.routes.speech.profiles_admin_only"))
+        catalog = list_voices(dependencies, include_personal=include_personal)
+        allowed_ids = {
+            str(item.get("id") or "")
+            for item in catalog.get("voices") or []
+            if isinstance(item, dict)
+        } | {
+            str(item.get("id") or "")
+            for item in catalog.get("archetypes") or []
+            if isinstance(item, dict)
+        }
+        if clean_voice not in allowed_ids:
+            raise ValueError(t("tts.service.unknown_voice", voice=clean_voice))
+    sample = preview_sample_text(clean_lang)
     return await dependencies.backend.synthesize(
-        SpeechRequest(text=sample, voice=voice, language=language, speed=speed),
-        _voice_profiles(dependencies),
+        SpeechRequest(text=sample, voice=clean_voice, language=clean_lang, speed=clean_speed),
+        _voice_profiles(dependencies, include_personal=include_personal),
     )
 
 
@@ -287,8 +321,8 @@ class WebSpeechService:
     def __init__(self, dependencies: SpeechDependencies) -> None:
         self._dependencies = dependencies
 
-    def list_voices(self) -> dict[str, Any]:
-        return list_voices(self._dependencies)
+    def list_voices(self, *, include_personal: bool = True) -> dict[str, Any]:
+        return list_voices(self._dependencies, include_personal=include_personal)
 
     def list_personal_profiles(self) -> dict[str, Any]:
         return list_personal_profiles(self._dependencies)
@@ -349,9 +383,15 @@ class WebSpeechService:
         voice: str = "",
         language: str = "zh-CN",
         speed: float = 1.0,
+        *,
+        include_personal: bool = True,
     ):
         return await preview_voice(
-            self._dependencies, voice, language, speed,
+            self._dependencies,
+            voice,
+            language,
+            speed,
+            include_personal=include_personal,
         )
 
     def local_tts_status(self) -> dict[str, Any]:

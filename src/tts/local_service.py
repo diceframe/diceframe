@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
+from collections import deque
+import os
+import secrets
 import socket
 import subprocess
 import sys
-from pathlib import Path
+import threading
+import weakref
 from typing import Any
 
 import aiohttp
@@ -26,6 +31,12 @@ def _find_free_loopback_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _stop_weak_service(ref: "weakref.ReferenceType[LocalKokoroService]") -> None:
+    svc = ref()
+    if svc is not None:
+        svc.stop_sync()
+
+
 class LocalKokoroService:
     """Lazy-starting loopback subprocess client for local Kokoro synthesis."""
 
@@ -33,13 +44,33 @@ class LocalKokoroService:
         self.manager = manager
         self._proc: subprocess.Popen[Any] | None = None
         self._port: int = 0
+        self._worker_token: str = ""
+        self._stderr_tail: deque[str] = deque(maxlen=40)
         self._lock = asyncio.Lock()
+        atexit.register(_stop_weak_service, weakref.ref(self))
 
-    async def ensure_running(self, *, timeout_seconds: float = 45.0) -> str:
+    @staticmethod
+    def _drain_stderr(stream: Any, tail: deque[str]) -> None:
+        try:
+            for raw_line in iter(stream.readline, b""):
+                if not raw_line:
+                    break
+                text = raw_line.decode("utf-8", errors="replace").strip()
+                if text:
+                    tail.append(text[-200:])
+        except OSError:
+            pass
+        finally:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+    async def ensure_running(self, *, timeout_seconds: float = 45.0) -> tuple[str, str]:
         async with self._lock:
             if self._proc is not None and self._proc.poll() is None and self._port > 0:
                 if await self._check_health(self._port):
-                    return f"http://127.0.0.1:{self._port}"
+                    return f"http://127.0.0.1:{self._port}", self._worker_token
             status = self.manager.verify_installed(MODEL_ID)
             if not status["runtime_available"]:
                 raise LocalTtsModelError(
@@ -50,6 +81,7 @@ class LocalKokoroService:
 
             self.stop_sync()
             port = _find_free_loopback_port()
+            worker_token = secrets.token_hex(24)
             model_dir = self.manager.model_dir(MODEL_ID)
             cmd = [
                 sys.executable,
@@ -62,25 +94,32 @@ class LocalKokoroService:
                 "--port",
                 str(port),
             ]
-            self._proc = subprocess.Popen(
-                cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-            )
+            env = {**os.environ, "DICEFRAME_TTS_WORKER_TOKEN": worker_token}
+            popen_kwargs: dict[str, Any] = {
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.PIPE,
+                "env": env,
+            }
+            if os.name == "nt":
+                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            self._stderr_tail.clear()
+            self._proc = subprocess.Popen(cmd, **popen_kwargs)
+            if self._proc.stderr is not None:
+                threading.Thread(
+                    target=self._drain_stderr,
+                    args=(self._proc.stderr, self._stderr_tail),
+                    daemon=True,
+                ).start()
             self._port = port
+            self._worker_token = worker_token
             deadline = asyncio.get_running_loop().time() + timeout_seconds
             while asyncio.get_running_loop().time() < deadline:
                 if self._proc.poll() is not None:
-                    stderr = ""
-                    if self._proc.stderr is not None:
-                        try:
-                            stderr = self._proc.stderr.read().decode("utf-8", errors="replace").strip()[-400:]
-                        except OSError:
-                            stderr = ""
+                    stderr = "\n".join(self._stderr_tail).strip()[-400:]
                     self.stop_sync()
                     raise LocalTtsModelError(_t("tts.service.local_worker_failed", detail=stderr or _t("tts.service.local_worker_exited")))
                 if await self._check_health(port):
-                    return f"http://127.0.0.1:{port}"
+                    return f"http://127.0.0.1:{port}", worker_token
                 await asyncio.sleep(0.25)
             self.stop_sync()
             raise LocalTtsModelError(_t("tts.service.local_worker_timeout"))
@@ -102,14 +141,16 @@ class LocalKokoroService:
         speed: float = 1.0,
         timeout_seconds: float = 60.0,
     ) -> tuple[bytes, str]:
-        base_url = await self.ensure_running()
+        base_url, worker_token = await self.ensure_running()
         sid = parse_kokoro_speaker_id(voice)
         timeout = aiohttp.ClientTimeout(total=max(10.0, float(timeout_seconds)))
+        headers = {"X-Worker-Token": worker_token} if worker_token else {}
         try:
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.post(
                     f"{base_url}/synthesize",
                     json={"text": text, "sid": sid, "speed": max(0.5, min(float(speed), 2.0))},
+                    headers=headers,
                 ) as resp:
                     if resp.status >= 400:
                         detail = (await resp.text())[:500]
@@ -121,13 +162,21 @@ class LocalKokoroService:
         except LocalTtsModelError:
             raise
         except (aiohttp.ClientError, TimeoutError, OSError) as exc:
-            self.stop_sync()
+            # 仅在持锁确认 worker 已退出或健康检查失败时才清理，不误杀正在服务其他请求的存活进程。
+            async with self._lock:
+                if self._proc is not None and (
+                    self._proc.poll() is not None
+                    or self._port <= 0
+                    or not await self._check_health(self._port)
+                ):
+                    self.stop_sync()
             raise LocalTtsModelError(_t("tts.service.local_connect_failed", detail=str(exc))) from exc
 
     def stop_sync(self) -> None:
         proc = self._proc
         self._proc = None
         self._port = 0
+        self._worker_token = ""
         if proc is None:
             return
         try:

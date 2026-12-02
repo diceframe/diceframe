@@ -1181,8 +1181,8 @@ class WebAPI:
             key: value for key, value in result.items() if key != "payload"
         } | {"install": installed}
 
-    def list_speech_voices(self) -> dict[str, Any]:
-        return self._web_speech.list_voices()
+    def list_speech_voices(self, *, include_personal: bool = True) -> dict[str, Any]:
+        return self._web_speech.list_voices(include_personal=include_personal)
 
     def list_personal_speech_profiles(self) -> dict[str, Any]:
         return self._web_speech.list_personal_profiles()
@@ -1235,9 +1235,11 @@ class WebAPI:
         voice: str = "",
         language: str = "zh-CN",
         speed: float = 1.0,
+        *,
+        include_personal: bool = True,
     ):
         return await self._web_speech.preview_voice(
-            voice, language, speed,
+            voice, language, speed, include_personal=include_personal,
         )
 
     def local_tts_status(self) -> dict[str, Any]:
@@ -1994,6 +1996,10 @@ class WebAPI:
         if self._hosted_combat_scheduler is not None:
             await self._hosted_combat_scheduler.close()
 
+    def close_speech(self) -> None:
+        if self._speech is not None and hasattr(self._speech, "close"):
+            self._speech.close()
+
     async def update_ai_seat_settings(self, game_key: str, body: Any, uid: str | None = None) -> dict[str, Any]:
         return await self._ai_seats.update(game_key, body, uid)
 
@@ -2174,14 +2180,30 @@ class WebAPI:
             self._character_card_dependencies, character,
         )
 
-    def update_character_card(self, card_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+    def update_character_card(
+        self,
+        card_id: str,
+        patch: dict[str, Any],
+        *,
+        expected_owner_scope: str | None = None,
+    ) -> dict[str, Any]:
         return character_cards.update_character_card(
-            self._character_card_dependencies, card_id, patch,
+            self._character_card_dependencies,
+            card_id,
+            patch,
+            expected_owner_scope=expected_owner_scope,
         )
 
-    def delete_character_card(self, card_id: str) -> dict[str, Any]:
+    def delete_character_card(
+        self,
+        card_id: str,
+        *,
+        expected_owner_scope: str | None = None,
+    ) -> dict[str, Any]:
         return character_cards.delete_character_card(
-            self._character_card_dependencies, card_id,
+            self._character_card_dependencies,
+            card_id,
+            expected_owner_scope=expected_owner_scope,
         )
 
     async def import_character_card(self, file_data: str = "", file_name: str = "card.json",

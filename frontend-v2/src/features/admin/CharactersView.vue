@@ -1,19 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, apiBlob, ApiError } from '@/api/client'
-import { playerPassportApi, sheetProposalsApi, type SheetChangeProposal } from '@/api/sheetProposals'
+import { api, apiBlob, ApiError, hasAccessToken } from '@/api/client'
+import { sheetProposalsApi, type SheetChangeProposal } from '@/api/sheetProposals'
 import {
-  deleteLocalCard,
-  exportLocalCardJson,
-  getStoredPlayerPassport,
-  importLocalCardJson,
   listLocalCards,
   saveLocalCard,
-  setStoredPlayerPassport,
   type LocalVaultCard,
-  type StoredPlayerPassport,
 } from '@/utils/localCardVault'
+import LocalCardVaultPanel from './LocalCardVaultPanel.vue'
+import SheetProposalsPanel from './SheetProposalsPanel.vue'
 import type { CharacterCard, CharacterCardsResponse, CharacterItem, CharacterListResponse, CharacterPortrait, CharacterSchemaResponse, CharacterSheet, CharacterSkill, JsonObject, Player, RuleMeta, RulesResponse, RuleSummary, SkillSpec, WorldListResponse, WorldSummary } from '@/api/types'
 import { readCurrentGame } from '@/stores/gameContext'
 import { importTavernCard } from '@/utils/characterImport'
@@ -136,9 +132,8 @@ const characterSaveError = ref('')
 const pendingProposalUpdates = ref<Record<string, unknown> | null>(null)
 const proposalReason = ref('')
 const sheetProposals = ref<SheetChangeProposal[]>([])
+const canApproveProposals = computed(() => !route.query.user && (hasAccessToken() || !route.query.share))
 const localVaultCards = ref<LocalVaultCard[]>(listLocalCards())
-const activePassport = ref<StoredPlayerPassport | null>(getStoredPlayerPassport())
-const passportImportInput = ref('')
 const busy = ref(false)
 const edit = ref<CharacterEditForm | null>(null)
 const editLevelUp = ref<LevelUpState | null>(null)
@@ -633,8 +628,15 @@ async function onImportTavern(e: Event) {
   } catch (err: unknown) { toast.error(errorMessage(err)) } finally { busy.value = false; input.value = '' }
 }
 
-function openEdit(p: import('@/api/types').Player) {
+function closeEdit() {
+  edit.value = null
   characterSaveError.value = ''
+  pendingProposalUpdates.value = null
+  proposalReason.value = ''
+}
+
+function openEdit(p: import('@/api/types').Player) {
+  closeEdit()
   const cs = p.character_sheet || {}
   const fields = identitySchema(ruleMeta.value).filter((f: IdentityField) => f.key !== 'background')
   const attrs: Record<string, number> = { ...(cs.attributes || {}) }
@@ -786,80 +788,13 @@ async function resolveSheetProposal(proposalId: string, decision: 'approve' | 'r
 
 function savePlayerToLocalVault(p: import('@/api/types').Player) {
   const cs = p.character_sheet || {}
-  saveLocalCard({ character_name: p.character_name, ...cs })
-  localVaultCards.value = listLocalCards()
-  toast.success(t('savedToLocalVault'))
-}
-
-function removeLocalVaultCard(id: string) {
-  deleteLocalCard(id)
-  localVaultCards.value = listLocalCards()
-  toast.success(t('removed'))
-}
-
-function downloadLocalVaultCard(card: LocalVaultCard) {
-  const blob = new Blob([exportLocalCardJson(card)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `${(card.character_name || 'character').replace(/[^\w\u4e00-\u9fa5-]+/g, '_')}.json`
-  link.click()
-  URL.revokeObjectURL(url)
-}
-
-async function importLocalVaultFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  if (!file) return
   try {
-    importLocalCardJson(await file.text())
+    saveLocalCard({ character_name: p.character_name, ...cs, ...currentRuleBinding() })
     localVaultCards.value = listLocalCards()
-    toast.success(t('localVaultImported'))
+    toast.success(t('savedToLocalVault'))
   } catch (cause: unknown) {
     toast.error(errorMessage(cause))
-  } finally {
-    input.value = ''
   }
-}
-
-async function createPlayerPassport() {
-  busy.value = true
-  try {
-    const res = await playerPassportApi.issue('Web Player')
-    setStoredPlayerPassport(res.passport)
-    activePassport.value = res.passport
-    toast.success(t('playerPassportIssued'))
-    await load()
-  } catch (cause: unknown) {
-    toast.error(errorMessage(cause))
-  } finally {
-    busy.value = false
-  }
-}
-
-async function importPlayerPassport() {
-  const token = passportImportInput.value.trim()
-  if (!token) return
-  busy.value = true
-  try {
-    const res = await playerPassportApi.verify(token)
-    const saved: StoredPlayerPassport = { token, ...res.passport }
-    setStoredPlayerPassport(saved)
-    activePassport.value = saved
-    passportImportInput.value = ''
-    toast.success(t('playerPassportApplied'))
-    await load()
-  } catch (cause: unknown) {
-    toast.error(errorMessage(cause))
-  } finally {
-    busy.value = false
-  }
-}
-
-function clearPlayerPassport() {
-  setStoredPlayerPassport(null)
-  activePassport.value = null
-  void load()
 }
 
 async function deleteCharacter(p: import('@/api/types').Player) {
@@ -1005,12 +940,14 @@ async function saveNpcPortrait() {
   const npc = editNpcPortrait.value
   if (!npc || !game.value) return
   busy.value = true
+  let portraitSaved = false
   try {
     const result = await api<{ ok?: boolean; error?: string }>(
       `/games/${encodeURIComponent(game.value)}/npc/${encodeURIComponent(npc.npcId)}/portrait`,
       { method: 'PUT', body: JSON.stringify({ portrait: npc.portrait ?? null }) },
     )
     if (!result.ok) throw new Error(result.error || t('saveFailed'))
+    portraitSaved = true
     const voiceResult = await api<{ ok?: boolean; error?: string }>(
       `/games/${encodeURIComponent(game.value)}/npc/${encodeURIComponent(npc.npcId)}/voice`,
       { method: 'PUT', body: JSON.stringify({ voice_profile: npc.voice_profile || null }) },
@@ -1019,7 +956,10 @@ async function saveNpcPortrait() {
     editNpcPortrait.value = null
     await load()
     toast.success(t('characterSaved'))
-  } catch (e: unknown) { error.value = errorMessage(e) } finally { busy.value = false }
+  } catch (e: unknown) {
+    if (portraitSaved) await load()
+    error.value = errorMessage(e)
+  } finally { busy.value = false }
 }
 
 async function onWizardSubmit(c: CharacterSheet, options?: { targetLevel?: number }) {
@@ -1161,26 +1101,12 @@ async function onWizardChainCancel() {
       </article>
       <p v-if="!currentLoading && !currentError && !data?.players?.length" class="muted">{{ t('noCharacters') }}</p>
       </div>
-      <div v-if="sheetProposals.length" class="sheet-proposals-section" data-testid="sheet-proposals-list">
-        <header class="character-section-head">
-          <h2>{{ t('sheetProposalsTitle') }}</h2>
-          <span>{{ sheetProposals.filter(p => p.status === 'pending').length }}</span>
-        </header>
-        <div class="current-character-grid">
-          <article v-for="prop in sheetProposals" :key="prop.id" class="char-card">
-            <div class="character-name-line">
-              <strong>{{ prop.character_name }}</strong>
-              <span class="badge">{{ prop.status === 'pending' ? t('sheetProposalPending') : prop.status === 'approved' ? t('sheetProposalApproved') : t('sheetProposalRejected') }}</span>
-            </div>
-            <p class="muted">{{ t('sheetProposalFields', { fields: prop.fields.join(', ') }) }}</p>
-            <p v-if="prop.reason">{{ prop.reason }}</p>
-            <div v-if="prop.status === 'pending'" class="actions">
-              <button type="button" class="primary" :disabled="busy" @click="resolveSheetProposal(prop.id, 'approve')">{{ t('ok') }}</button>
-              <button type="button" class="danger" :disabled="busy" @click="resolveSheetProposal(prop.id, 'reject')">{{ t('cancel') }}</button>
-            </div>
-          </article>
-        </div>
-      </div>
+      <SheetProposalsPanel
+        :proposals="sheetProposals"
+        :can-approve="canApproveProposals"
+        :busy="busy"
+        @resolve="resolveSheetProposal"
+      />
       </template>
     </section>
 
@@ -1202,44 +1128,16 @@ async function onWizardChainCancel() {
     </section>
 
     <section v-show="activePane === 'library'" id="character-library-panel" class="character-section shared-character-section" role="tabpanel" aria-labelledby="character-library-tab">
-      <details class="local-vault-panel" data-testid="local-vault-panel">
-        <summary>{{ t('localCardVaultTitle', { count: localVaultCards.length }) }}</summary>
-        <p class="muted">{{ t('localCardVaultHint') }}</p>
-        <div class="actions">
-          <label class="content-button">
-            {{ t('importLocalVaultJson') }}
-            <input type="file" accept=".json,application/json" hidden @change="importLocalVaultFile">
-          </label>
-          <button v-if="!activePassport" type="button" :disabled="busy" @click="createPlayerPassport">{{ t('issuePlayerPassport') }}</button>
-          <button v-else type="button" @click="clearPlayerPassport">{{ t('clearPlayerPassport') }}</button>
-        </div>
-        <div v-if="activePassport" class="passport-box">
-          <small>{{ t('playerPassportActive', { scope: activePassport.scope }) }}</small>
-          <code>{{ activePassport.token }}</code>
-        </div>
-        <div v-else class="passport-import-row">
-          <input v-model="passportImportInput" :placeholder="t('playerPassportPlaceholder')">
-          <button type="button" :disabled="busy || !passportImportInput.trim()" @click="importPlayerPassport">{{ t('applyPlayerPassport') }}</button>
-        </div>
-        <div v-if="localVaultCards.length" class="current-character-grid">
-          <article v-for="vc in localVaultCards" :key="vc.id" class="char-card">
-            <div class="character-name-line">
-              <strong>{{ vc.character_name }}</strong>
-              <span class="badge">{{ t('localCardVaultTag') }}</span>
-            </div>
-            <p class="muted">{{ vc.race }} {{ vc.class }}</p>
-            <div class="actions">
-              <button type="button" @click="downloadLocalVaultCard(vc)">{{ t('exportJson') }}</button>
-              <button type="button" class="danger" @click="removeLocalVaultCard(vc.id)">{{ t('remove') }}</button>
-            </div>
-          </article>
-        </div>
-      </details>
+      <input ref="tavernInput" type="file" accept=".json,application/json" @change="onImportTavern" hidden>
+      <input ref="diceframeInput" type="file" accept=".json,application/json" @change="onImportDiceframe" hidden>
+      <LocalCardVaultPanel
+        v-model:cards="localVaultCards"
+        :busy="busy"
+        @passport-changed="load"
+      />
       <header class="character-section-head shared-character-head">
         <div><h2>{{ t('sharedCharacterLibrary') }}</h2><span>{{ data?.cards?.length || 0 }}</span></div>
       </header>
-    <input ref="tavernInput" type="file" accept=".json,application/json" @change="onImportTavern" hidden>
-    <input ref="diceframeInput" type="file" accept=".json,application/json" @change="onImportDiceframe" hidden>
     <Modal v-if="tavernImportOpen" :title="t('importTavernCard')" @close="tavernImportOpen = false">
       <label>{{ t('tavernImportAs') }}</label>
       <div class="check-row">
@@ -1299,7 +1197,7 @@ async function onWizardChainCancel() {
     </div>
     </section>
 
-    <Modal v-if="edit" :title="t('editCharacter')" @close="edit = null; pendingProposalUpdates = null">
+    <Modal v-if="edit" :title="t('editCharacter')" @close="closeEdit">
       <p v-if="characterSaveError" class="error-banner" role="alert">{{ characterSaveError }}</p>
       <div v-if="pendingProposalUpdates" class="sheet-proposal-callout" data-testid="sheet-proposal-callout">
         <p>{{ t('sheetProposalPrompt') }}</p>
@@ -1333,7 +1231,7 @@ async function onWizardChainCancel() {
       <ItemEditor v-model:equipment="edit.equipment" v-model:inventory="edit.inventory" :damage-dice-enabled="damageDiceEnabled" />
       <label>{{ t('keyItemsLineHelp') }}<textarea rows="3" v-model="edit.keyText"></textarea></label>
       <template #actions>
-        <button @click="edit = null">{{ t('cancel') }}</button>
+        <button @click="closeEdit">{{ t('cancel') }}</button>
         <button class="primary" :disabled="busy" @click="saveCharacter">{{ t('saveAction') }}</button>
       </template>
     </Modal>

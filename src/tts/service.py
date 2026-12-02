@@ -191,6 +191,8 @@ class SpeechService:
         return self.local_kokoro_manager.verify_installed(KOKORO_MODEL_ID)
 
     async def install_local_tts(self) -> dict[str, Any]:
+        # 重装替换前先停掉本地 worker，避免 Windows 上占用 model.int8.onnx 导致 rename PermissionError。
+        self.local_kokoro_service.stop_sync()
         try:
             return await self.local_kokoro_manager.install()
         except LocalTtsModelError as exc:
@@ -202,6 +204,9 @@ class SpeechService:
             return self.local_kokoro_manager.uninstall(active_provider=self.provider_id)
         except LocalTtsModelError as exc:
             raise SpeechServiceError(str(exc)) from exc
+
+    def close(self) -> None:
+        self.local_kokoro_service.stop_sync()
 
     def cached_remote_voices(self) -> list[dict[str, Any]]:
         return list(self._remote_voices)

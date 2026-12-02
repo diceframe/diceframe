@@ -95,7 +95,10 @@ function pickRandom(): void {
   if (choice) emit('update:modelValue', choice.id)
 }
 
+let previewSeq = 0
+
 function stopPreview(): void {
+  previewSeq += 1
   if (previewAudio) {
     previewAudio.onended = null
     previewAudio.onerror = null
@@ -116,6 +119,7 @@ async function previewVoice(voiceId: string): Promise<void> {
     return
   }
   stopPreview()
+  const seq = previewSeq
   previewError.value = ''
   previewingId.value = voiceId
   const backendEnabled = Boolean(catalog.value?.backend_enabled && catalog.value?.provider !== 'browser')
@@ -124,7 +128,7 @@ async function previewVoice(voiceId: string): Promise<void> {
       lang: effectiveLanguage.value,
       voice: voiceId,
       onEnd: () => {
-        if (previewingId.value === voiceId) previewingId.value = ''
+        if (seq === previewSeq && previewingId.value === voiceId) previewingId.value = ''
       },
     })
     return
@@ -135,14 +139,19 @@ async function previewVoice(voiceId: string): Promise<void> {
       language: effectiveLanguage.value,
       speed: 1,
     })
-    if (previewingId.value !== voiceId) return
+    if (seq !== previewSeq || previewingId.value !== voiceId) return
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl)
+      previewUrl = ''
+    }
     previewUrl = URL.createObjectURL(blob)
     const audio = new Audio(previewUrl)
     previewAudio = audio
-    audio.onended = () => stopPreview()
-    audio.onerror = () => stopPreview()
+    audio.onended = () => { if (seq === previewSeq) stopPreview() }
+    audio.onerror = () => { if (seq === previewSeq) stopPreview() }
     await audio.play()
   } catch (cause: unknown) {
+    if (seq !== previewSeq) return
     previewError.value = cause instanceof Error ? cause.message : String(cause || t('voicePreviewFailed'))
     stopPreview()
   }

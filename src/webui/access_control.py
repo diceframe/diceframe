@@ -187,9 +187,11 @@ class WebAccessControl:
         if request.method == "GET" and request.path == "/api/config":
             return await handler(request)
         if request.method == "GET" and request.path == "/api/tts/voices":
-            return await handler(request)
+            if not access_password_configured or owner_authenticated or request.get("seat_token_uid") or request.headers.get("X-Player-Passport"):
+                return await handler(request)
         if request.method == "POST" and request.path == "/api/tts/preview":
-            return await handler(request)
+            if not access_password_configured or owner_authenticated or request.get("seat_token_uid"):
+                return await handler(request)
         if request.method == "POST" and request.path == "/api/player-passports":
             return await handler(request)
         if request.method == "GET" and request.path == "/api/player-passports/me":
@@ -651,7 +653,6 @@ class WebAccessControl:
             "generated-images",
             "character",
             "roll-requests",
-            "sheet-proposals",
         }:
             return "seat"
         if (

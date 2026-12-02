@@ -1,6 +1,12 @@
 zh-CN:
   preview_sample: "你好，这是当前角色的声音试听，祝你跑团愉快。"
   unknown_archetype: "未知的声线原型：%{voice}"
+  unknown_voice: "未知或不可用的音色：%{voice}"
+  local_runtime_ready: "sherpa-onnx 已就绪"
+  local_disk_space_low: "磁盘剩余空间不足，下载离线语音模型至少需要 %{required_mb} MB 可用空间"
+  local_file_too_large: "下载文件 %{file} 体积超出允许上限"
+  local_hash_mismatch: "下载文件 %{file} 完整性校验失败（SHA-256 不匹配）"
+  local_uninstall_while_installing: "离线语音模型正在安装中，请等待完成或取消后再卸载"
   gpt_sovits_profile_required: "GPT-SoVITS 必须选择个人音色或已安装的音色预设"
   edge_403_outdated: "Edge TTS 合成失败（HTTP 403）：%{note}，微软已升级校验协议。请执行 `pip install --upgrade \"edge-tts>=7.4.2,<8\"` 后重启服务。"
   edge_403_outdated_ver: "当前 edge-tts==%{version}（协议 %{gec}）已过期"

@@ -6,10 +6,12 @@ Runs only on ``127.0.0.1`` and is spawned on demand by ``LocalKokoroService``.
 from __future__ import annotations
 
 import argparse
+from array import array
+import hmac
 import io
 import json
 import os
-import struct
+import sys
 import threading
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,18 +53,29 @@ class _KokoroEngine:
             wav.setnchannels(1)
             wav.setsampwidth(2)
             wav.setframerate(sample_rate)
-            pcm = bytearray()
-            for sample in samples:
-                clamped = max(-1.0, min(1.0, float(sample)))
-                pcm.extend(struct.pack("<h", int(clamped * 32767.0)))
-            wav.writeframes(bytes(pcm))
+            pcm = array(
+                "h",
+                (
+                    int(max(-1.0, min(1.0, float(sample))) * 32767.0)
+                    for sample in samples
+                ),
+            )
+            if sys.byteorder != "little":
+                pcm.byteswap()
+            wav.writeframes(pcm.tobytes())
         return buf.getvalue()
 
 
-def _make_handler(engine: _KokoroEngine):
+def _make_handler(engine: _KokoroEngine, auth_token: str = ""):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
+
+        def _authorized(self) -> bool:
+            if not auth_token:
+                return True
+            provided = str(self.headers.get("X-Worker-Token") or "")
+            return bool(provided) and hmac.compare_digest(provided, auth_token)
 
         def _send_json(self, status: int, payload: dict[str, Any]) -> None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -83,6 +96,9 @@ def _make_handler(engine: _KokoroEngine):
             self._send_json(404, {"ok": False, "error": "not found"})
 
         def do_POST(self) -> None:  # noqa: N802
+            if not self._authorized():
+                self._send_json(401, {"ok": False, "error": "unauthorized"})
+                return
             if self.path == "/shutdown":
                 self._send_json(200, {"ok": True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -98,8 +114,13 @@ def _make_handler(engine: _KokoroEngine):
                 if not text:
                     self._send_json(400, {"ok": False, "error": "text required"})
                     return
-                sid = int(payload.get("sid") or 57)
-                speed = max(0.5, min(float(payload.get("speed") or 1.0), 2.0))
+                raw_sid = payload.get("sid")
+                sid = 57 if raw_sid is None else int(raw_sid)
+                if not 0 <= sid < engine.num_speakers:
+                    self._send_json(400, {"ok": False, "error": f"sid out of range: {sid}"})
+                    return
+                raw_speed = payload.get("speed")
+                speed = max(0.5, min(float(1.0 if raw_speed is None else raw_speed), 2.0))
                 wav_bytes = engine.synthesize_wav(text, sid=sid, speed=speed)
             except Exception as exc:
                 self._send_json(500, {"ok": False, "error": str(exc)})
@@ -120,8 +141,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--threads", type=int, default=max(1, min(4, (os.cpu_count() or 2))))
     args = parser.parse_args(argv)
+    auth_token = str(os.environ.get("DICEFRAME_TTS_WORKER_TOKEN") or "").strip()
     engine = _KokoroEngine(Path(args.model_dir), num_threads=args.threads)
-    server = ThreadingHTTPServer((args.host, args.port), _make_handler(engine))
+    server = ThreadingHTTPServer((args.host, args.port), _make_handler(engine, auth_token=auth_token))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

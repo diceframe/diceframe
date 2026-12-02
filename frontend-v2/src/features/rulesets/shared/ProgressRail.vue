@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { useLocale } from '@/composables/useLocale'
+
 const props = withDefaults(defineProps<{
   steps: string[]
   current: number
   maxClickable?: number
 }>(), { maxClickable: 0 })
 const emit = defineEmits<{ select: [step: number] }>()
+const { t } = useLocale()
 
 function canJump(stepNum: number): boolean {
   const limit = props.maxClickable > 0 ? props.maxClickable : props.current
@@ -13,7 +16,7 @@ function canJump(stepNum: number): boolean {
 </script>
 
 <template>
-  <ol class="ruleset-progress">
+  <ol class="ruleset-progress" :aria-label="t('createYourCharacter')">
     <li v-for="(label, index) in steps" :key="label" :class="{ active: current === index + 1, done: current > index + 1 }" :aria-current="current === index + 1 ? 'step' : undefined">
       <button
         type="button"

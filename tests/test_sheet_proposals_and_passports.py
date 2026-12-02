@@ -239,3 +239,86 @@ async def test_player_passport_isolates_owner_and_other_players_cards(tmp_path):
     )
     assert ok_del.status == 200
     assert shared_card["id"]
+
+    # 安全回归：玩家 A 提交与房主私卡同名同规则签名的卡，绝不能通过 dedupe_cards 覆写房主私卡，
+    # 且企图伪造 source_plugin / source="plugin" 污染全服卡库时必须被剥离。
+    attack_resp = await card_routes.api_character_card_save(
+        _CardRequest(
+            app,
+            headers={PASSPORT_HEADER: p_a["token"]},
+            body={
+                "id": owner_card["id"],
+                "character_name": "房主私卡",
+                "race": "人类",
+                "source": "plugin",
+                "source_plugin": "fake-plugin",
+            },
+        ),
+    )
+    assert attack_resp.status == 200
+    attack_card = json.loads(attack_resp.text)["card"]
+    assert attack_card["id"] != owner_card["id"]
+    assert attack_card["owner_scope"] == p_a["scope"]
+    assert not attack_card.get("source_plugin")
+    assert attack_card.get("source") != "plugin"
+
+    all_cards = api.list_character_cards()["cards"]
+    assert any(c["id"] == owner_card["id"] and not c.get("owner_scope") for c in all_cards)
+    # 玩家 B 仍然看不到玩家 A 伪造的“插件卡”
+    list_b_after = json.loads((await card_routes.api_character_cards(
+        _CardRequest(app, headers={PASSPORT_HEADER: p_b["token"]}),
+    )).text)
+    assert {c["character_name"] for c in list_b_after["cards"]} == {"公共预设"}
+
+
+@pytest.mark.asyncio
+async def test_sheet_proposal_concurrent_resolve_and_module_slot_persistence():
+    import asyncio
+    from src.engine.modules import sheet_proposals as sheet_proposals_mod
+
+    inst = _fake_instance()
+    inst.modules = {}
+    created = create_sheet_proposal(inst, user_id="p1", updates={"hp": 11}, reason="调整")
+    assert created["ok"] is True
+    assert len(inst.modules[sheet_proposals_mod.MODULE_NAME]["proposals"]) == 1
+
+    calls = 0
+
+    async def slow_apply(uid: str, changes: dict):
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.02)
+        inst._sheets[uid].update(changes)
+        return {"ok": True}
+
+    persisted_async = 0
+
+    async def async_persist(_inst):
+        nonlocal persisted_async
+        persisted_async += 1
+
+    r1, r2 = await asyncio.gather(
+        resolve_sheet_proposal(
+            inst,
+            proposal_id=created["proposal"]["id"],
+            decision="approve",
+            reviewer_uid="gm",
+            apply_update=slow_apply,
+            persist_callback=async_persist,
+        ),
+        resolve_sheet_proposal(
+            inst,
+            proposal_id=created["proposal"]["id"],
+            decision="approve",
+            reviewer_uid="gm",
+            apply_update=slow_apply,
+            persist_callback=async_persist,
+        ),
+    )
+    ok_results = [r for r in (r1, r2) if r.get("ok")]
+    err_results = [r for r in (r1, r2) if not r.get("ok")]
+    assert len(ok_results) == 1
+    assert len(err_results) == 1
+    assert err_results[0]["error_code"] == "proposal_already_resolved"
+    assert calls == 1
+    assert persisted_async == 1

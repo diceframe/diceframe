@@ -6,9 +6,11 @@
  */
 
 import type { CharacterSheet } from '@/api/types'
+import { i18n } from '@/i18n'
 
 const VAULT_STORAGE_KEY = 'diceframe_local_card_vault_v1'
 const PASSPORT_STORAGE_KEY = 'diceframe_player_passport_v1'
+const MAX_IMPORT_JSON_BYTES = 2 * 1024 * 1024
 
 export interface LocalVaultCard extends CharacterSheet {
   id: string
@@ -45,15 +47,23 @@ export function listLocalCards(): LocalVaultCard[] {
   }
 }
 
+function newLocalCardId(): string {
+  return `local_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+}
+
 function writeLocalCards(cards: LocalVaultCard[]): void {
   const storage = safeStorage()
   if (!storage) return
-  storage.setItem(VAULT_STORAGE_KEY, JSON.stringify(cards))
+  try {
+    storage.setItem(VAULT_STORAGE_KEY, JSON.stringify(cards))
+  } catch {
+    throw new Error(i18n.global.t('saveFailed'))
+  }
 }
 
 export function saveLocalCard(card: CharacterSheet, existingId = ''): LocalVaultCard {
   const cards = listLocalCards()
-  const id = existingId || String((card as Record<string, unknown>).id || '') || `local_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  const id = existingId || String((card as Record<string, unknown>).id || '') || newLocalCardId()
   const entry: LocalVaultCard = {
     ...card,
     id,
@@ -75,18 +85,29 @@ export function exportLocalCardJson(card: CharacterSheet): string {
 }
 
 export function importLocalCardJson(rawJson: string): LocalVaultCard {
+  if (rawJson.length > MAX_IMPORT_JSON_BYTES) {
+    throw new Error(i18n.global.t('importFailed'))
+  }
   const parsed = JSON.parse(rawJson)
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Invalid character card JSON')
+    throw new Error(i18n.global.t('importFailed'))
   }
-  const sheet = parsed as CharacterSheet
-  if (!String(sheet.character_name || (parsed as Record<string, unknown>).name || '').trim()) {
-    throw new Error('Character card is missing a name')
+  const clean = { ...(parsed as Record<string, unknown>) }
+  // 剥离服务端受信任元数据并分配全新本地 ID，防止导入文件静默覆盖既有本地卡。
+  delete clean.id
+  delete clean.card_id
+  delete clean.owner_scope
+  delete clean.source_plugin
+  delete clean.plugin_id
+  delete clean.plugin_content_id
+  const sheet = clean as CharacterSheet
+  if (!String(sheet.character_name || clean.name || '').trim()) {
+    throw new Error(i18n.global.t('importFailed'))
   }
-  if (!sheet.character_name && typeof (parsed as Record<string, unknown>).name === 'string') {
-    sheet.character_name = String((parsed as Record<string, unknown>).name)
+  if (!sheet.character_name && typeof clean.name === 'string') {
+    sheet.character_name = String(clean.name)
   }
-  return saveLocalCard(sheet)
+  return saveLocalCard(sheet, newLocalCardId())
 }
 
 export function getStoredPlayerPassport(): StoredPlayerPassport | null {
@@ -106,6 +127,10 @@ export function getStoredPlayerPassport(): StoredPlayerPassport | null {
 export function setStoredPlayerPassport(passport: StoredPlayerPassport | null): void {
   const storage = safeStorage()
   if (!storage) return
-  if (!passport) storage.removeItem(PASSPORT_STORAGE_KEY)
-  else storage.setItem(PASSPORT_STORAGE_KEY, JSON.stringify(passport))
+  try {
+    if (!passport) storage.removeItem(PASSPORT_STORAGE_KEY)
+    else storage.setItem(PASSPORT_STORAGE_KEY, JSON.stringify(passport))
+  } catch {
+    throw new Error(i18n.global.t('saveFailed'))
+  }
 }

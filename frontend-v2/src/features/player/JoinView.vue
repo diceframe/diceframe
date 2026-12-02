@@ -290,6 +290,31 @@ async function loadGameData() {
   } catch (e: unknown) { error.value = errorMessage(e) }
 }
 
+function saveDraftToLocalVault() {
+  try {
+    const saved = saveLocalCard({
+      character_name: form.value.character_name.trim() || t('unnamed'),
+      race: form.value.race,
+      class: form.value.class,
+      background: form.value.background,
+      attributes: { ...form.value.attributes },
+      skills: form.value.skills
+        .filter(s => s.name.trim())
+        .map(s => ({ name: s.name.trim(), value: Number(s.value) || 0, ...(s.effect ? { effect: s.effect } : {}) })),
+      portrait: form.value.portrait || undefined,
+      ...(form.value.voice_profile ? { voice_profile: form.value.voice_profile } : {}),
+      ...(ruleMeta.value.rule_id ? { rule_id: String(ruleMeta.value.rule_id) } : {}),
+      ...(ruleMeta.value.rule_name ? { rule_name: String(ruleMeta.value.rule_name) } : {}),
+    })
+    const nonLocal = cards.value.filter(card => card.source !== 'local_vault')
+    const localVaultCards = listLocalCards().map(card => ({ ...card, source: 'local_vault' })) as CharacterCard[]
+    cards.value = [...localVaultCards, ...nonLocal]
+    if (saved) toast.success(t('savedToLocalVault'))
+  } catch (cause: unknown) {
+    toast.error(errorMessage(cause))
+  }
+}
+
 function partyControlLabel(player: Player): string {
   if (player.control?.mode === 'ai') return 'AI 队友'
   if (player.control?.mode === 'unclaimed') return '待认领'
@@ -533,7 +558,7 @@ async function create() {
         </select>
       </label>
       <div class="local-vault-save-row">
-        <button type="button" class="secondary-btn" @click="saveLocalCard({ character_name: form.character_name.trim() || t('unnamed'), race: form.race, class: form.class, background: form.background, attributes: { ...form.attributes }, skills: form.skills.filter(s => s.name.trim()).map(s => ({ name: s.name.trim(), value: Number(s.value) || 0, ...(s.effect ? { effect: s.effect } : {}) })), portrait: form.portrait || undefined }); toast.success(t('savedToLocalVault'))">{{ t('saveDraftToLocalVault') }}</button>
+        <button type="button" class="secondary-btn" @click="saveDraftToLocalVault">{{ t('saveDraftToLocalVault') }}</button>
       </div>
 
       <section class="sheet-section">

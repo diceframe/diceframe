@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { NIcon } from 'naive-ui'
 import { CheckmarkCircleOutline, WarningOutline, InformationCircleOutline, ReaderOutline } from '@vicons/ionicons5'
 import type { CheckResult, LogEntry, ManualRollTimelineEntry, PublicAction, Player, StoryRecap, CheckRevealRecord, StorySequence } from '@/api/types'
@@ -11,7 +11,7 @@ import { useLocale } from '@/composables/useLocale'
 import PortraitImage from '@/components/PortraitImage.vue'
 import CheckRevealCard from '@/components/play/CheckRevealCard.vue'
 import SceneImageBlock from '@/components/play/SceneImageBlock.vue'
-import { autoCastSpeakerVoice, initializeTts, speakingKey, ttsSupported, ttsToggle, ttsToggleSequence, type SpeakSequenceItem } from '@/utils/tts'
+import { autoCastSpeakerVoice, initializeTts, speakingKey, ttsStop, ttsSupported, ttsToggle, ttsToggleSequence, type SpeakSequenceItem } from '@/utils/tts'
 import StorySequenceView from '@/features/play/story/StorySequence.vue'
 import { isStorySequence } from '@/features/play/story/story'
 import HonorBadgePin from '@/features/honors/HonorBadgePin.vue'
@@ -218,6 +218,8 @@ watch(() => props.gameKey, () => {
   initialized.value = false
   hasNew.value = false
   awayFromBottom.value = false
+  speakerVoiceCache.clear()
+  lastAutoSpoken.value = ''
   void initializeTts()
 }, { immediate: true })
 watch(() => [props.gameKey, props.log.length, liveSignature.value, props.processing, props.liveNarration, recapSignature.value], async (_next, prev) => {
@@ -246,7 +248,9 @@ function autoSpeakEnabled(): boolean {
 const lastAutoSpoken = ref('')
 const latestGmSignature = computed(() => {
   const newest = rounds.value[rounds.value.length - 1]
-  return newest?.gm ? `${newest.round}:${newest.gm.paragraphs.join(' ')}` : ''
+  if (!newest) return ''
+  if (newest.story?.segments.length) return `${newest.round}:story:${newest.story.segments.map(s => s.text).join('|')}`
+  return newest.gm ? `${newest.round}:${newest.gm.paragraphs.join(' ')}` : ''
 })
 watch(latestGmSignature, async (sig) => {
   await initializeTts()
@@ -254,8 +258,8 @@ watch(latestGmSignature, async (sig) => {
   if (sig === lastAutoSpoken.value) return
   lastAutoSpoken.value = sig
   const newest = rounds.value[rounds.value.length - 1]
-  if (!newest?.gm) return
-  ttsToggle(newest.gm.paragraphs.join(' '), `gm:${newest.round}`, { lang: ttsVoiceLang.value, gameKey: props.gameKey, role: 'gm' })
+  if (!newest || (!newest.gm && !newest.story?.segments.length)) return
+  toggleRoundSpeech(newest)
 })
 
 function playerVoice(uid: string): string | undefined {
@@ -318,6 +322,7 @@ function toggleRoundSpeech(item: { round: number; story?: StorySequence | null; 
   ttsToggle(item.gm?.paragraphs.join(' ') || '', key, { lang: ttsVoiceLang.value, gameKey: props.gameKey, role: 'gm' })
 }
 
+onBeforeUnmount(() => { ttsStop() })
 </script>
 
 <template>

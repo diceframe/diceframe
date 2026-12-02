@@ -10,8 +10,23 @@ from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.localization.messages import t
 
 
+def _can_see_personal_voices(request: web.Request) -> bool:
+    query = getattr(request, "query", {})
+    if query.get("user") or query.get("share"):
+        return False
+    if request.get(ACCESS_PASSWORD_CONFIGURED_KEY, False) and not request.get("owner_authenticated", False):
+        return False
+    return True
+
+
 async def api_speech_voices(request: web.Request) -> web.Response:
-    return web.json_response(_get_api(request).list_speech_voices())
+    api = _get_api(request)
+    include_personal = _can_see_personal_voices(request)
+    try:
+        payload = api.list_speech_voices(include_personal=include_personal)
+    except TypeError:
+        payload = api.list_speech_voices()
+    return web.json_response(payload)
 
 
 async def api_game_speech(request: web.Request) -> web.Response:
@@ -33,16 +48,25 @@ async def api_preview_speech(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": t("webui.routes.speech.body_must_be_json"), "error_code": "route_speech_body_must_be_json"}, status=400)
     if not isinstance(body, dict):
         return web.json_response({"ok": False, "error": t("webui.routes.speech.body_must_be_json_object"), "error_code": "route_speech_body_must_be_json_object"}, status=400)
-    voice = str(body.get("voice") or "")
-    language = str(body.get("language") or "zh-CN")
+    voice = str(body.get("voice") or "").strip()[:160]
+    language = str(body.get("language") or "zh-CN").strip()[:16]
     try:
-        speed = float(body.get("speed") or 1.0)
+        raw_speed = float(body.get("speed") if body.get("speed") is not None else 1.0)
     except (TypeError, ValueError):
         return web.json_response({"ok": False, "error": t("webui.routes.speech.speed_not_number"), "error_code": "route_speech_speed_not_number"}, status=400)
+    # 将语速限制并量化到 0.1 精度，防止随机浮点击穿磁盘缓存刷爆云端 TTS 额度。
+    speed = round(min(2.0, max(0.5, raw_speed)), 1)
+    include_personal = _can_see_personal_voices(request)
+    api = _get_api(request)
     try:
-        audio = await _get_api(request).preview_speech(voice, language, speed)
+        try:
+            audio = await api.preview_speech(voice, language, speed, include_personal=include_personal)
+        except TypeError:
+            audio = await api.preview_speech(voice, language, speed)
     except KeyError as exc:
         return web.json_response({"ok": False, "error": str(exc), "error_code": "speech_profile_not_found"}, status=404)
+    except PermissionError as exc:
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "speech_forbidden"}, status=403)
     except (SpeechServiceError, ValueError) as exc:
         return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_speech_request"}, status=400)
     return web.Response(

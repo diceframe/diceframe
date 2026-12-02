@@ -44,6 +44,9 @@ function safeStorage(): Storage | null {
 }
 
 function loadState(): void {
+  newClockTitle.value = ''
+  newClueText.value = ''
+  clueFilter.value = 'all'
   const storage = safeStorage()
   if (!storage || !props.gameKey) {
     clocks.value = []
@@ -52,8 +55,26 @@ function loadState(): void {
   }
   try {
     const raw = JSON.parse(storage.getItem(storageKey.value) || 'null') as Partial<TableNotesPayload> | null
-    clocks.value = Array.isArray(raw?.clocks) ? raw!.clocks : []
-    clues.value = Array.isArray(raw?.clues) ? raw!.clues : []
+    clocks.value = Array.isArray(raw?.clocks)
+      ? raw!.clocks
+          .filter((item): item is TableClock => Boolean(item) && typeof item === 'object' && typeof item.title === 'string')
+          .slice(0, 64)
+          .map(item => {
+            const segments = Math.max(2, Math.min(12, Math.floor(Number(item.segments) || 4)))
+            const filled = Math.max(0, Math.min(segments, Math.floor(Number(item.filled) || 0)))
+            return { id: String(item.id || `clk_${Math.random().toString(36).slice(2, 8)}`), title: item.title.slice(0, 120), filled, segments }
+          })
+      : []
+    clues.value = Array.isArray(raw?.clues)
+      ? raw!.clues
+          .filter((item): item is TableClue => Boolean(item) && typeof item === 'object' && typeof item.text === 'string')
+          .slice(0, 200)
+          .map(item => ({
+            id: String(item.id || `clue_${Math.random().toString(36).slice(2, 8)}`),
+            text: item.text.slice(0, 400),
+            status: item.status === 'verified' || item.status === 'misleading' ? item.status : 'open',
+          }))
+      : []
   } catch {
     clocks.value = []
     clues.value = []
@@ -63,7 +84,11 @@ function loadState(): void {
 function saveState(): void {
   const storage = safeStorage()
   if (!storage || !props.gameKey) return
-  storage.setItem(storageKey.value, JSON.stringify({ clocks: clocks.value, clues: clues.value }))
+  try {
+    storage.setItem(storageKey.value, JSON.stringify({ clocks: clocks.value, clues: clues.value }))
+  } catch {
+    // 浏览器隐私模式或配额不足时不抛出未捕获异常
+  }
 }
 
 watch(() => props.gameKey, loadState, { immediate: true })

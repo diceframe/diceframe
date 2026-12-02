@@ -256,20 +256,34 @@ watch(goldInput, (text) => {
   if (parsed !== null) gold.value = parsed
 })
 
-function canNext() {
-  if (step.value === 1) return characterName.value.trim().length > 0
-  if (step.value === 2) return !overLimit.value
-  if (step.value === 3) return !skillOverLimit.value && !goldInvalid.value
+function isStepValid(s: 1 | 2 | 3 | 4): boolean {
+  if (s === 1) return characterName.value.trim().length > 0
+  if (s === 2) return !overLimit.value
+  if (s === 3) return !skillOverLimit.value && !goldInvalid.value
   return true
+}
+function canNext() {
+  return isStepValid(step.value)
 }
 function jumpStep(target: 1 | 2 | 3 | 4) {
   if (target === step.value) return
-  if (target < step.value || canNext()) step.value = target
+  if (target < step.value) {
+    step.value = target
+    return
+  }
+  for (let s = step.value; s < target; s += 1) {
+    if (!isStepValid(s as 1 | 2 | 3 | 4)) return
+  }
+  step.value = target
 }
 function next() { if (canNext() && step.value < 4) step.value = (step.value + 1) as 1 | 2 | 3 | 4 }
 function prev() { if (step.value > 1) step.value = (step.value - 1) as 1 | 2 | 3 | 4 }
 
 function finish() {
+  if (!characterName.value.trim() || overLimit.value || skillOverLimit.value) {
+    toast.error(t('operationFailed'))
+    return
+  }
   const parsedGold = parseCurrencyInput(goldInput.value, currencySystem.value, { allowZero: true })
   if (parsedGold === null) { toast.error(t('invalidAmount')); return }
   gold.value = parsedGold

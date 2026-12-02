@@ -644,14 +644,16 @@ async def api_sheet_proposal_create(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.invalid_json"), "error_code": "invalid_json"}, status=400)
     updates = body.get("changes") if isinstance(body.get("changes"), dict) else body
     reason = str(body.get("reason") or "")
-    save_fn = getattr(api, "save_game_instance", None)
     result = create_sheet_proposal(
         inst,
         user_id=uid,
         updates=updates,
         reason=reason,
-        persist_callback=save_fn if callable(save_fn) else None,
     )
+    if result.get("ok"):
+        save_fn = getattr(api, "save_game_instance", None)
+        if callable(save_fn):
+            await save_fn(inst)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -690,6 +692,14 @@ async def api_sheet_proposal_resolve(request: web.Request) -> web.Response:
         apply_update=_apply_update,
         persist_callback=save_fn if callable(save_fn) else None,
     )
-    code = str(result.get("error_code") or "")
-    status = 200 if result.get("ok") else 404 if code == "PROPOSAL_NOT_FOUND" else 409 if code in {"PROPOSAL_ALREADY_RESOLVED", "REWRITE_IN_PROGRESS"} else 422
+    code = str(result.get("error_code") or "").upper()
+    status = (
+        200
+        if result.get("ok")
+        else 404
+        if code == "PROPOSAL_NOT_FOUND"
+        else 409
+        if code in {"PROPOSAL_ALREADY_RESOLVED", "REWRITE_IN_PROGRESS"}
+        else 422
+    )
     return web.json_response(result, status=status)

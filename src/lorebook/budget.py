@@ -31,14 +31,14 @@ def estimate_text_tokens(text: str) -> int:
 
 
 def estimate_entry_tokens(entry: dict[str, Any]) -> int:
-    title = str(entry.get("title") or "")
+    title = str(entry.get("name") or entry.get("title") or "")
     content = str(entry.get("content") or "")
     combined = f"{title}\n{content}" if title else content
     return max(1, estimate_text_tokens(combined))
 
 
 def estimate_entry_chars(entry: dict[str, Any]) -> int:
-    title = str(entry.get("title") or "")
+    title = str(entry.get("name") or entry.get("title") or "")
     content = str(entry.get("content") or "")
     return max(1, len(title) + len(content))
 

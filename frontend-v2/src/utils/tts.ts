@@ -271,12 +271,24 @@ function speakInBrowser(text: string, key: string, options: SpeakOptions): void 
   synth.speak(utterance)
 }
 
+let settleBrowserPlayback: (() => void) | null = null
+
 function speakInBrowserOnce(text: string, options: SpeakOptions, generation: number): Promise<void> {
   return new Promise(resolve => {
     if (!browserSupported() || generation !== playbackGeneration) {
       resolve()
       return
     }
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      if (settleBrowserPlayback === done) settleBrowserPlayback = null
+      resolve()
+    }
+    const prev = settleBrowserPlayback
+    settleBrowserPlayback = done
+    prev?.()
     const synth = window.speechSynthesis
     synth.cancel()
     const utterance = new SpeechSynthesisUtterance(stripHtml(text))
@@ -287,8 +299,8 @@ function speakInBrowserOnce(text: string, options: SpeakOptions, generation: num
     utterance.lang = voice?.lang || options.lang || 'zh-CN'
     utterance.rate = Math.min(5, Math.max(0.5, (options.rate ?? ttsRate()) * (archetypeHint?.rate ?? 1)))
     utterance.pitch = Math.min(2, Math.max(0.5, options.pitch ?? archetypeHint?.pitch ?? 1))
-    utterance.onend = () => resolve()
-    utterance.onerror = () => resolve()
+    utterance.onend = done
+    utterance.onerror = done
     synth.speak(utterance)
   })
 }
@@ -361,6 +373,9 @@ export function ttsSpeak(text: string, key: string, options: SpeakOptions = {}):
 export function ttsStop(): void {
   playbackGeneration += 1
   cleanupAudio()
+  const settleBrowser = settleBrowserPlayback
+  settleBrowserPlayback = null
+  settleBrowser?.()
   if (browserSupported()) window.speechSynthesis.cancel()
   speakingKey.value = ''
 }
@@ -392,7 +407,9 @@ async function speakSequenceWithServer(
       ? speechApi.synthesize(chunk.options.gameKey, req)
       : speechApi.assistantSynthesize(req)
   }
-  let nextPromise: Promise<Blob> | null = chunks.length ? fetchChunk(chunks[0]!) : null
+  let nextPromise: Promise<Blob> | null = chunks.length
+    ? fetchChunk(chunks[0]!).catch(() => new Blob())
+    : null
   try {
     for (let index = 0; index < chunks.length; index += 1) {
       if (generation !== playbackGeneration || speakingKey.value !== key) return

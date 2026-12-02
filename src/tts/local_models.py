@@ -11,7 +11,9 @@ import asyncio
 import hashlib
 import importlib.util
 import json
+import re
 import shutil
+import threading
 import time
 import uuid
 from dataclasses import dataclass
@@ -28,10 +30,15 @@ MODEL_ID = "kokoro-int8-multi-lang-v1_1"
 MODEL_LICENSE = "Apache-2.0"
 MODEL_REPO = "csukuangfj/kokoro-int8-multi-lang-v1_1"
 MODEL_SOURCES = (
-    "https://hf-mirror.com",
     "https://huggingface.co",
+    "https://hf-mirror.com",
 )
 MODEL_APPROX_BYTES = 183_000_000
+MAX_SINGLE_FILE_BYTES = 260 * 1024 * 1024
+MAX_TOTAL_DOWNLOAD_BYTES = 320 * 1024 * 1024
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$", re.IGNORECASE)
+_MANAGER_LOCKS_GUARD = threading.Lock()
+_MANAGER_LOCKS: dict[str, threading.RLock] = {}
 SAMPLE_RATE = 24000
 SPEAKER_COUNT = 103
 
@@ -99,7 +106,7 @@ class LocalTtsRuntimeInfo:
 def check_local_tts_runtime() -> LocalTtsRuntimeInfo:
     """Check whether optional ``sherpa_onnx`` runtime is installed without importing it."""
     if importlib.util.find_spec("sherpa_onnx") is not None:
-        return LocalTtsRuntimeInfo(available=True, detail="sherpa-onnx ready")
+        return LocalTtsRuntimeInfo(available=True, detail=_t("tts.service.local_runtime_ready"))
     return LocalTtsRuntimeInfo(
         available=False,
         detail=_t("tts.service.local_runtime_missing"),
@@ -209,15 +216,33 @@ class LocalKokoroModelManager:
             "error": self._error,
         }
 
+    def _dir_lock(self) -> threading.RLock:
+        key = str(self.models_dir)
+        with _MANAGER_LOCKS_GUARD:
+            lock = _MANAGER_LOCKS.get(key)
+            if lock is None:
+                lock = _MANAGER_LOCKS[key] = threading.RLock()
+            return lock
+
     async def install(self, *, sources: tuple[str, ...] = MODEL_SOURCES) -> dict[str, Any]:
-        if self._installing:
-            raise LocalTtsModelError(_t("tts.service.local_installing"))
-        self._installing = True
+        with self._dir_lock():
+            if self._installing:
+                raise LocalTtsModelError(_t("tts.service.local_installing"))
+            self._installing = True
         self._phase = "downloading"
         self._progress = 0.0
         self._error = ""
         target_dir = self.model_dir(MODEL_ID)
         self.models_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            free_bytes = shutil.disk_usage(self.models_dir).free
+            required_bytes = MODEL_APPROX_BYTES * 2
+            if free_bytes < required_bytes:
+                raise LocalTtsModelError(
+                    _t("tts.service.local_disk_space_low", required_mb=int(required_bytes // (1024 * 1024)))
+                )
+        except OSError:
+            pass
         staging = self.models_dir / f".staging-{MODEL_ID}-{uuid.uuid4().hex[:8]}"
         last_error: Exception | None = None
         wanted = (*REQUIRED_FILES, *ESPEAK_FILES)
@@ -243,7 +268,8 @@ class LocalKokoroModelManager:
                         encoding="utf-8",
                     )
                     self._phase = "verifying"
-                    self._atomic_replace(staging, target_dir)
+                    with self._dir_lock():
+                        self._atomic_replace(staging, target_dir)
                     self._progress = 1.0
                     self._phase = "installed"
                     return self.verify_installed(MODEL_ID)
@@ -256,7 +282,8 @@ class LocalKokoroModelManager:
             self._phase = "failed"
             raise
         finally:
-            self._installing = False
+            with self._dir_lock():
+                self._installing = False
             if staging.exists():
                 shutil.rmtree(staging, ignore_errors=True)
 
@@ -269,6 +296,7 @@ class LocalKokoroModelManager:
         timeout = aiohttp.ClientTimeout(total=600, connect=20)
         recorded: dict[str, dict[str, Any]] = {}
         total_files = max(1, len(files))
+        total_written = 0
         async with aiohttp.ClientSession(timeout=timeout) as session:
             for idx, rel in enumerate(files):
                 encoded_rel = "/".join(quote(part, safe="") for part in rel.split("/"))
@@ -282,16 +310,24 @@ class LocalKokoroModelManager:
                         raise LocalTtsModelError(
                             _t("tts.service.local_download_http", status=resp.status, file=rel, source=base_url)
                         )
+                    raw_etag = str(resp.headers.get("X-Linked-Etag") or resp.headers.get("ETag") or "").strip().strip('"').strip("W/").strip('"')
+                    expected_sha = raw_etag.lower() if _SHA256_HEX_RE.match(raw_etag) else ""
                     with dest.open("wb") as handle:
                         async for chunk in resp.content.iter_chunked(128 * 1024):
                             if not chunk:
                                 continue
+                            written += len(chunk)
+                            total_written += len(chunk)
+                            if written > MAX_SINGLE_FILE_BYTES or total_written > MAX_TOTAL_DOWNLOAD_BYTES:
+                                raise LocalTtsModelError(_t("tts.service.local_file_too_large", file=rel))
                             handle.write(chunk)
                             sha256.update(chunk)
-                            written += len(chunk)
                 if written <= 0:
                     raise LocalTtsModelError(_t("tts.service.local_download_empty", file=rel))
-                recorded[rel] = {"size": written, "sha256": sha256.hexdigest()}
+                actual_sha = sha256.hexdigest()
+                if expected_sha and actual_sha != expected_sha:
+                    raise LocalTtsModelError(_t("tts.service.local_hash_mismatch", file=rel))
+                recorded[rel] = {"size": written, "sha256": actual_sha}
                 self._progress = (idx + 1) / total_files
         return recorded
 
@@ -311,12 +347,15 @@ class LocalKokoroModelManager:
                 shutil.rmtree(backup, ignore_errors=True)
 
     def uninstall(self, *, active_provider: str = "") -> dict[str, Any]:
-        if active_provider == "local-kokoro":
-            raise LocalTtsModelError(_t("tts.service.local_uninstall_active"))
-        target_dir = self.model_dir(MODEL_ID)
-        if target_dir.exists():
-            shutil.rmtree(target_dir)
-        self._error = ""
-        self._phase = ""
-        self._progress = 0.0
-        return self.verify_installed(MODEL_ID)
+        with self._dir_lock():
+            if self._installing:
+                raise LocalTtsModelError(_t("tts.service.local_uninstall_while_installing"))
+            if active_provider == "local-kokoro":
+                raise LocalTtsModelError(_t("tts.service.local_uninstall_active"))
+            target_dir = self.model_dir(MODEL_ID)
+            if target_dir.exists():
+                shutil.rmtree(target_dir)
+            self._error = ""
+            self._phase = ""
+            self._progress = 0.0
+            return self.verify_installed(MODEL_ID)

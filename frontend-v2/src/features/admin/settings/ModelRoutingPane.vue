@@ -228,6 +228,7 @@ async function installLocalTtsModel() {
 
 async function uninstallLocalTtsModel() {
   if (localTtsBusy.value) return
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('ttsLocalUninstall'))) return
   localTtsBusy.value = 'uninstall'
   localTtsError.value = ''
   try {
@@ -538,10 +539,10 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
                   {{ localTtsStatus?.ready ? t('ttsLocalStatusReady') : localTtsStatus?.installed ? t('ttsLocalStatusNeedRuntime') : t('embeddingModelStatusNotInstalled') }}
                 </NTag>
               </div>
-              <p class="local-model-meta">
-                <span>{{ t('ttsLocalKokoroSizeHint', { size: formatBytes(localTtsStatus?.installed_bytes || localTtsStatus?.approx_bytes || 183000000) }) }}</span>
-                <span>{{ t('ttsLocalKokoroSpeakersHint', { count: localTtsStatus?.speakers || 103 }) }}</span>
-                <span>{{ localTtsStatus?.license || 'Apache-2.0' }}</span>
+              <p v-if="localTtsStatus" class="local-model-meta">
+                <span>{{ t('ttsLocalKokoroSizeHint', { size: formatBytes(localTtsStatus.installed_bytes || localTtsStatus.approx_bytes) }) }}</span>
+                <span>{{ t('ttsLocalKokoroSpeakersHint', { count: localTtsStatus.speakers }) }}</span>
+                <span>{{ localTtsStatus.license }}</span>
               </p>
               <p class="model-role-field-hint">{{ t('ttsLocalKokoroHint') }}</p>
               <p v-if="localTtsStatus && !localTtsStatus.runtime_available" class="embedding-index-pending">
@@ -565,7 +566,13 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
               <label v-if="ttsProvider !== 'edge-tts' && ttsProvider !== 'local-kokoro'"><span>{{ t('ttsAudioFormat') }}</span><select :value="store.config.tts_audio_format ?? 'mp3'" @change="setString('tts_audio_format', eventValue($event))"><option value="mp3">MP3</option><option value="wav">WAV</option><option value="opus">Opus</option><option value="flac">FLAC</option><option value="aac">AAC</option></select></label>
               <p v-else-if="ttsProvider === 'edge-tts'" class="model-role-field-hint">{{ t('ttsEdgeHint') }}</p>
               <div v-if="ttsProvider === 'openai-compatible' && store.config.tts_provider_ref" class="local-model-actions">
-                <NButton size="small" secondary :loading="refreshingCloudVoices" @click="refreshCloudTtsVoices">{{ t('ttsRefreshCloudVoices') }}</NButton>
+                <NButton
+                  size="small"
+                  secondary
+                  :loading="refreshingCloudVoices"
+                  :disabled="saving || store.isConfigDirty(['tts_provider', 'tts_provider_ref', 'tts_model'])"
+                  @click="refreshCloudTtsVoices"
+                >{{ t('ttsRefreshCloudVoices') }}</NButton>
                 <small v-if="cloudVoicesFeedback">{{ cloudVoicesFeedback }}</small>
               </div>
               <label><span>{{ t('ttsCacheSize') }}</span><NInputNumber :value="Number(store.config.tts_cache_mb ?? 256)" :min="16" :max="2048" :step="64" @update:value="setNumber('tts_cache_mb', $event)" /></label>

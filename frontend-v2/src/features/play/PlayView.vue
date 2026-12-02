@@ -150,10 +150,7 @@ const characterSidebarCollapsed = ref(false)
 const partyRailCollapsed = ref(false)
 const sidebarOpen = computed(() => !characterDocked.value && mobileDrawer.value === 'character')
 const gmToolsOpen = computed(() => characterDocked.value ? !railCollapsed.value : mobileDrawer.value === 'gm')
-const detailNpcs = computed<Array<Record<string, unknown>>>(() => {
-  const raw = (game.detail.value as Record<string, unknown> | null)?.npcs
-  return Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : []
-})
+const detailNpcs = computed<Array<Record<string, unknown>>>(() => game.npcs.value)
 const gmDrawer = ref<HTMLElement | null>(null)
 const { trapTab: trapDrawerTab } = usePlayDrawerFocus(gmToolsOpen, gmDrawer)
 

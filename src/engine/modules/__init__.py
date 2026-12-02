@@ -31,6 +31,7 @@ from src.engine.modules import (  # noqa: F401
     ruleset_runtime,
     tactical_scene,
     seat_activity,
+    sheet_proposals,
     world_reports,
     run_story,
     skill_growth,

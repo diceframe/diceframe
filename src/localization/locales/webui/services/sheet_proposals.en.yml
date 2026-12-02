@@ -14,3 +14,6 @@ en:
   unauthorized_cards: "Owner authentication or a valid player passport is required"
   forbidden_card_edit: "You may only edit cards belonging to your own passport"
   forbidden_card_delete: "You may only delete cards belonging to your own passport"
+  queue_full: "Too many pending sheet change proposals in this game; wait for review before submitting another"
+  passport_card_limit: "This player passport has reached the maximum number of saved character cards"
+  card_payload_too_large: "Character card payload exceeds size limit"

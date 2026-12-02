@@ -77,7 +77,7 @@ const preview = ref<JsonObject | null>(null)
 const selectedPreset = ref('')
 const spellSearch = ref('')
 const portrait = ref<CharacterPortrait | null>(props.initial?.portrait ? { ...props.initial.portrait } : null)
-const backgroundStory = ref(String(props.initial?.background || ''))
+const backgroundStory = ref(String((props.initial as Record<string, unknown> | undefined)?.backstory || ''))
 const voiceProfile = ref(String((props.initial as Record<string, unknown> | undefined)?.voice_profile || ''))
 const rolledPool = ref<RulesetAbilityRollRow[]>([])
 const rollingAbilities = ref(false)
@@ -771,6 +771,22 @@ async function next(): Promise<void> {
   if (step.value > maxStepReached.value) maxStepReached.value = step.value
 }
 
+async function jumpToStep(target: number): Promise<void> {
+  if (target === step.value || target > maxStepReached.value) return
+  error.value = ''
+  if (target === 4) {
+    if (!ruleChoicesReady.value) {
+      error.value = text(
+        `还差 ${incompleteRuleChoices.value.length} 项，请按上方清单补齐。`,
+        `${incompleteRuleChoices.value.length} required choice(s) remain. Complete the checklist above.`,
+      )
+      return
+    }
+    if (!await validateAndPreview()) return
+  }
+  step.value = target
+}
+
 async function finish(): Promise<void> {
   busy.value = true
   error.value = ''
@@ -784,7 +800,7 @@ async function finish(): Promise<void> {
     const finalized = { ...(result.character as CharacterSheet) } as Record<string, unknown>
     if (voiceProfile.value) finalized.voice_profile = voiceProfile.value
     if (portrait.value) finalized.portrait = { ...portrait.value }
-    if (backgroundStory.value.trim()) finalized.background = backgroundStory.value.trim()
+    if (backgroundStory.value.trim()) finalized.backstory = backgroundStory.value.trim()
     store.clear()
     emit('submit', finalized as CharacterSheet, { targetLevel: targetLevel.value })
   } catch (cause: unknown) {
@@ -842,7 +858,7 @@ onMounted(async () => {
     </main>
 
     <main v-else id="builder-mode-panel" class="guided-builder" role="tabpanel" :aria-labelledby="`builder-mode-${mode}`">
-      <ProgressRail :steps="steps" :current="step" :max-clickable="maxStepReached" @select="step = $event" />
+      <ProgressRail :steps="steps" :current="step" :max-clickable="maxStepReached" @select="jumpToStep($event)" />
 
       <section v-if="step === 1" class="builder-step">
         <div class="step-intro"><h3>{{ text('先确定你是谁、想怎样冒险', 'Choose who you are and how you adventure') }}</h3><p>{{ text('职业决定主要玩法；物种提供天生特质；背景记录成为冒险者之前的经历。', 'Class sets your core play, species grants innate traits, and background describes your formative life.') }}</p></div>
