@@ -205,6 +205,25 @@ A 是现行口径（格级 OR）的**超集**：只新增命中，不新增漏�
 |---|---|---|---|
 | 1 | 3.13 → 中途被换成 3.11 | 10 failed + 3 errors | 10+3 全部在 base 上复现（`Docker update requires cp311, running cp313`），环境基线 |
 | 2 | 重建中途 | 19 failed + 3 errors | **作废**：多出的 9 条 `KeyError: 'WEBP'` 是 worker 解释器在跑动中被换掉（worker 头写着 `Python 3.13.14`），串行复跑两边各 15 passed |
-| 3 | 3.11.15，跑前跑后指纹一致 | **2 failed + 12355 passed** | 有效 |
+| 3 | 3.11.15，跑前跑后指纹一致 | **2 failed + 12355 passed** | 有效（rebase 前） |
 
 教训：共享 venv 会被别的会话重建，**长跑前后必须 `ls -ld .venv/Lib` 记指纹**；判"有没有新增失败"必须拿 base 在同一解释器上跑同一批 node id，不能拿上一轮的数字当基线。
+
+### 9.6 rebase 到 `40fc652b` 之后的门禁
+
+冲突两个，都是真的：`GAP-63` 被 Alert 那条线占用（选项层改号 **GAP-64**，四处引用点同步改），`GridBoard.vue` 被另一条线改成了 `tokenItems` / `item.box` / portrait 结构（zone 环按新结构重写，没有把旧模板塞回去）。
+
+| 项 | 结果 |
+|---|---|
+| `pytest tests -n 4` | **2 failed, 12674 passed, 12 skipped**（57m36s）——失败集合与 9.5 完全相同；用例数 12355 → 12674，差额来自 rebase 带进的其它 PR |
+| `ruff check src/` | All checks passed |
+| `mypy` | 153 files, no issues |
+| `vitest run`（**全量 276 文件**） | **2055 passed**，4m31s |
+| `vue-tsc -b` | 只剩 `driver.js` 缺失（既有环境缺口，`package.json:29` 有声明、四个工作树的 `node_modules` 都没有；装上后该错误消失） |
+
+两件只在门禁里现形的事：
+
+1. **`BattleToken#zoneIds` 写成必填，漏了第三处手工夹具。** `vue-tsc` 报 `TacticalVisuals.test.ts` 缺 `zoneIds`；`vitest` 跑同一份代码是绿的（`undefined` 走 `v-if` 就是假）。**前端三道门禁一道都不能省**：runtime 绿不等于类型对。
+2. **`useTheme.test.ts` 的 15s 超时是负载敏感的。** 与后端全量并行时挂（10.4s vs 15s 上限），机器空下来单独跑就过。前端全量与后端全量不要同时跑。
+
+`driver.js` 的安装方式记一笔：**npm 走代理只认环境变量 `https_proxy`**，`--proxy=` 参数会失败（`npm error type: 'system'`）。
