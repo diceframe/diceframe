@@ -534,4 +534,26 @@ describe('HonorsPanel', () => {
     expect(back).toContain('DF-0042')
     expect(mask).toContain('M150%2012%20L196%2039')
   })
+
+  it('routes stargazer campaign tip to /honors without pre-filling ?code= so the website Star unlock step is preserved', async () => {
+    const starCampaign: HonorsPublicCampaign = {
+      slug: 'github_star',
+      badge_id: 'stargazer',
+      badge_ids: ['stargazer'],
+      code: 'DF-STAR-DICEFRAME',
+      title_zh: '点亮 Star 领点星人勋章',
+      title_en: 'Star on GitHub',
+      summary_zh: '',
+      summary_en: '',
+      expires_at: null,
+    }
+    honorsApiMocks.getHonorsState.mockResolvedValue(stateWith(null))
+    honorsApiMocks.getHonorsWall.mockResolvedValue(wallWith([starCampaign]))
+    const wrapper = mountPanel()
+    await flushPromises()
+    const tipLink = wrapper.find('.honors-campaign-tip a.tip-link')
+    expect(tipLink.exists()).toBe(true)
+    expect(tipLink.attributes('href')).toBe('https://diceframe.com/honors')
+    expect(tipLink.attributes('href')).not.toContain('DF-STAR-DICEFRAME')
+  })
 })
