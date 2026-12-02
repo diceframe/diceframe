@@ -1155,3 +1155,110 @@ def test_a_swarm_trait_does_not_swallow_an_unknown_trait_beside_it() -> None:
     ])
 
     assert [row["id"] for row in produced] == ["swarm"]
+
+
+# ---------------------------------------------------------------------------
+# S0-MM10B：存档动作的结果行携带条件
+# ---------------------------------------------------------------------------
+
+CONSTRICT = (
+    "Strength Saving Throw: DC 12, one Medium or smaller creature the snake can "
+    "see within 5 feet. Failure: 7 (3d4) Bludgeoning damage, and the target has "
+    "the Grappled condition (escape DC 12)."
+)
+
+
+def test_a_failed_save_that_grapples_keeps_both_rows() -> None:
+    """伤害与条件是两行，不是二选一；挣脱难度也要带过去。"""
+
+    parsed = IMP.parse_save_action({"name": "Constrict", "desc": CONSTRICT})
+
+    assert parsed["on_fail"] == [
+        {"damage": [{"dice": "3d4", "type": "bludgeoning"}]},
+        {"condition": "grappled", "escape_dc": 12},
+    ]
+    # 目标体型门在动作级："one Medium or smaller creature"。
+    assert parsed["max_target_size"] == "medium"
+
+
+def test_a_plain_save_action_gets_no_size_gate() -> None:
+    parsed = IMP.parse_save_action({
+        "name": "Fire Breath",
+        "desc": "Dexterity Saving Throw: DC 13, each creature in a 15-foot Cone. "
+                "Failure: 7 (2d6) Fire damage.",
+    })
+
+    assert "max_target_size" not in parsed
+    assert len(parsed["on_fail"]) == 1
+
+
+def test_a_tiered_failure_is_left_alone() -> None:
+    """Cockatrice：First Failure / Second Failure 是两阶段，压成一段就是丢规则。"""
+
+    assert IMP.parse_save_action({
+        "name": "Petrifying Bite",
+        "desc": "Melee Attack Roll: +3, reach 5 ft. 3 (1d4 + 1) Piercing damage. "
+                "If the target is a creature, it is subjected to the following effect. "
+                "Constitution Saving Throw: DC 11. First Failure The target has the "
+                "Restrained condition. The target repeats the save at the end of its "
+                "next turn if it is still Restrained. Second Failure The target has "
+                "the Petrified condition, instead of the Restrained condition, for 24 hours.",
+    }) is None
+
+
+def test_a_target_type_predicate_is_left_alone() -> None:
+    """Ghoul：只对"非亡灵或精灵"生效——没有类型谓词，整条不解析。"""
+
+    assert IMP._save_action_condition_rows(
+        "Failure: 4 (1d4 + 2) Slashing damage. If the target is a creature that "
+        "isn't an Undead or elf, it is subjected to the following effect. "
+        "Constitution Saving Throw: DC 10. Failure: The target has the Paralyzed "
+        "condition until the end of its next turn."
+    ) == []
+
+
+def test_an_escapable_condition_set_matches_the_shipped_registry() -> None:
+    """`ESCAPABLE_CONDITIONS` 是账本判定的一部分：它必须和目录里声明的 escape 一致。"""
+
+    import json
+    from pathlib import Path
+
+    path = Path("templates/rulesets/dnd2024_srd/content/combat_catalogs/srd_combat_core.json")
+    catalog = json.loads(path.read_text(encoding="utf-8"))
+    declared = {
+        name for name, row in (catalog.get("conditions") or {}).items()
+        if isinstance(row, dict) and isinstance(row.get("escape"), dict)
+    }
+
+    assert declared == set(IMP.ESCAPABLE_CONDITIONS)
+
+
+def test_a_repeated_save_is_left_alone() -> None:
+    assert IMP.parse_save_action({
+        "name": "Binding Strike",
+        "desc": "Strength Saving Throw: DC 13, one creature. Failure: 9 (2d8) "
+                "Bludgeoning damage, and the target has the Restrained condition. "
+                "The target repeats the save at the end of each of its turns.",
+    }) is None
+
+
+def test_an_attach_effect_is_left_alone() -> None:
+    """Stirge：附着是独立原语，不是条件——不能被读成一条 rider。"""
+
+    assert IMP.parse_riders(
+        "Melee Attack Roll: +5, reach 5 ft. 6 (1d6 + 3) Piercing damage, and the "
+        "stirge attaches to the target. While attached, the stirge can't make "
+        "Proboscis attacks."
+    ) == []
+
+
+def test_a_grappled_rider_with_escape_is_a_grapple_not_a_plain_condition() -> None:
+    """带挣脱难度的 grappled 必须写成 kind:"grapple"，否则 rider 契约会整批拒绝。"""
+
+    riders = IMP.parse_riders(
+        "Melee Attack Roll: +6, reach 10 ft. 12 (2d8 + 3) Piercing damage, and the "
+        "target has the Grappled condition (escape DC 13)."
+    )
+
+    assert riders and riders[0]["kind"] == "grapple"
+    assert riders[0]["escape_dc"] == 13

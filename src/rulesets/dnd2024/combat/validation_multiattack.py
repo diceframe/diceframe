@@ -18,6 +18,7 @@ from typing import Any
 from .action_adapter import validate_damage_formula
 from .effect_items import SAVE_ACTION_ROW_FIELDS
 from .primitives import (
+    SIZE_CODES,
     ACTION_COSTS,
     MAX_ATTACK_DAMAGE_PARTS,
     MULTIATTACK_MAX_ATTACKS,
@@ -174,6 +175,10 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
         # S0-MM9A：这个动作花哪个池。SRD 里一批 stat block 动作印在附赠动作位
         # （Petrifying Gaze、Trample），成本是数据事实，不该由引擎按名字猜。
         "cost",
+        # S0-MM10B：目标体型上限（"one Medium or smaller creature"）。它约束的是
+        # **选谁**，与结果行里的同名键（约束"谁吃到这个效果"）不是一回事，
+        # 所以两个位置都要能声明。
+        "max_target_size",
     }
     if set(action) - allowed:
         raise CombatIntentError(f"{label} save action has unknown field(s)")
@@ -189,6 +194,12 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
     area = action.get("area")
     if area is not None:
         _validate_save_action_area(area, f"{label} save action")
+    max_size = action.get("max_target_size")
+    if max_size is not None:
+        # 大小写不做宽容：运行时比较用的是闭集里的小写码，接受 "Medium" 只会让
+        # 契约通过、每次判定都失败，把数据错误变成一条永远不生效的动作。
+        if not isinstance(max_size, str) or max_size not in SIZE_CODES:
+            raise CombatIntentError(f"{label} save action max_target_size is invalid")
     for key in ("on_fail", "on_success"):
         if key not in action:
             continue

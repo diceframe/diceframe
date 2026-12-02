@@ -5770,8 +5770,13 @@
                   "type": "bludgeoning"
                 }
               ]
+            },
+            {
+              "condition": "grappled",
+              "escape_dc": 12
             }
-          ]
+          ],
+          "max_target_size": "medium"
         }
       ],
       "traits": []
@@ -9022,6 +9027,100 @@
           "id": "flyby"
         }
       ]
+    },
+    {
+      "id": "giant-constrictor-snake",
+      "name": "Giant Constrictor Snake",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_giant-constrictor-snake",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "huge",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 12,
+      "hp": 60,
+      "hit_dice": "8d12+8",
+      "speeds": {
+        "walk": 30,
+        "swim": 30
+      },
+      "abilities": {
+        "str": 19,
+        "dex": 14,
+        "con": 12,
+        "int": 1,
+        "wis": 10,
+        "cha": 3
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 2
+      },
+      "passive_perception": 12,
+      "languages": [],
+      "senses": {
+        "blindsight": 10
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d6+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 10,
+          "long_range": 10
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Constrict",
+          "kind": "save_action",
+          "ability": "str",
+          "dc": 14,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "2d8+4",
+                  "type": "bludgeoning"
+                }
+              ]
+            },
+            {
+              "condition": "grappled",
+              "escape_dc": 14
+            }
+          ],
+          "max_target_size": "large"
+        },
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "combo": [
+            {
+              "attack_id": "bite-0",
+              "count": 1
+            },
+            {
+              "action_id": "save-0",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "traits": []
     },
     {
       "id": "giant-elk",
@@ -12359,9 +12458,6 @@
     "commoner": [
       "Training"
     ],
-    "constrictor-snake": [
-      "Constrict (rider)"
-    ],
     "copper-dragon-wyrmling": [
       "Slowing Breath"
     ],
@@ -12667,9 +12763,6 @@
     "giant-boar": [
       "Bloodied Fury"
     ],
-    "giant-constrictor-snake": [
-      "Constrict (rider)"
-    ],
     "giant-crocodile": [
       "Hold Breath"
     ],
@@ -12773,7 +12866,6 @@
       "Vile Appearance"
     ],
     "shambling-mound": [
-      "Engulf (rider)",
       "Lightning Absorption"
     ],
     "silver-dragon-wyrmling": [
