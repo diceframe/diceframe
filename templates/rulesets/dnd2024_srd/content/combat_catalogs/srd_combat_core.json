@@ -86,7 +86,7 @@
     "shield": {"mode": "reaction_defense", "trigger": "hit_by_attack", "armor_class_bonus": 5, "range": 5, "condition": "shield", "condition_duration": "actor_turn_start"},
     "charm_person": {"mode": "saving_throw", "save": "wis", "range": 30, "condition": "charmed", "condition_duration": "1_hour"},
     "color_spray": {"mode": "saving_throw", "save": "con", "range": 15, "condition": "blinded", "condition_duration": "caster_turn_end"},
-    "sleep": {"mode": "saving_throw", "save": "wis", "range": 60, "condition": "incapacitated", "condition_duration": "concentration", "concentration": true, "save_repeat": "wis"},
+    "sleep": {"mode": "area", "shape": "sphere", "size_ft": 5, "range": 60, "concentration": true, "duration_rounds": 10, "settlements": [{"at": "on_create", "subject": "chosen", "save": "wis", "effect_items": [{"condition": {"code": "incapacitated"}, "lifetime": {"duration": "target_turn_end", "ends_on_damage": true}, "upkeep": {"repeat_save": "wis", "repeat_fail": [{"condition": {"code": "unconscious"}, "lifetime": {"duration": "concentration", "ends_on_damage": true}}]}}]}]},
     "bless": {"mode": "buff", "range": 30, "target_count": 3, "condition": "blessed", "condition_duration": "concentration", "concentration": true},
     "shield_of_faith": {"mode": "buff", "range": 60, "target_count": 1, "condition": "shield_of_faith", "condition_duration": "concentration", "concentration": true},
     "hex": {"mode": "debuff", "range": 90, "target_count": 1, "condition": "hexed", "condition_duration": "concentration", "concentration": true},

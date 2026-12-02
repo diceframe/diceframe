@@ -1482,19 +1482,6 @@ class CombatSpellResolutionMixin:
                 for rendered in events[rendered_from:]:
                     if isinstance(rendered, dict) and rendered.get("type") == "condition.applied":
                         stamp_expiry_tier(rendered, applied_duration)
-                # 失能打断专注：目标自己正在专注时，施加失能族要终止其专注，
-                # 由 reducer 级联移除该目标名下的专注 condition。
-                if (self.catalog.conditions.get(condition) or {}).get(
-                    "implies_incapacitated"
-                ) and any(
-                    isinstance(meta, dict)
-                    and str(meta.get("concentration_owner") or "") == str(target_id)
-                    for meta in (target.get("conditions") or {}).values()
-                ):
-                    events.append({
-                        "type": "dnd2024.concentration.ended", "actor_id": target_id,
-                        "reason": "incapacitated",
-                    })
             if succeeded and int(effect.get("push", 0) or 0):
                 direction = 1 if self._position(combat, target_id) >= self._position(combat, actor_id) else -1
                 for item in effect_items:

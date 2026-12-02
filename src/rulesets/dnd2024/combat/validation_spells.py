@@ -72,11 +72,15 @@ class CombatValidationSpellsMixin:
             # 之后才触发的区域不行：区域里存的是战场事实，不是"这次施放付了
             # 哪些点"，重掷与取满都无从谈起——那种接受才是"扣了点、什么也没改"。
             settles_at_cast = area_settles_at_cast(effect)
+            # Empowered 重掷的是**伤害骰**。没有伤害的区域（睡眠术：只有一次
+            # 豁免和几件状态）接受它等于"扣了点、什么也没改"——所以除了"在
+            # 施放里结算"，还要"确有害伤"。
+            rerolls_damage = settles_at_cast and settlement_damage(effect) is not None
             unsupported = [
                 option for option in (
-                    ("empowered_spell", "heightened_spell", "careful_spell")
-                    if not settles_at_cast
-                    else ("heightened_spell", "careful_spell")
+                    ("heightened_spell", "careful_spell")
+                    if rerolls_damage
+                    else ("empowered_spell", "heightened_spell", "careful_spell")
                 ) if plan.has(option)
             ]
             if unsupported:

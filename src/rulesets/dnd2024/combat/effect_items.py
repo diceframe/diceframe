@@ -110,9 +110,14 @@ GATE_FIELDS = frozenset({"save", "size_at_most", "creature_types"})
 #: 它与"缺失 `duration`"不同：缺失是"没声明"，渲染器会补 `"combat"` 这个
 #: 生命周期标记；`open_ended` 是明确的"不要写 `duration`"。
 LIFETIME_FIELDS = frozenset({
-    "tier", "duration", "ends_on", "rounds", "open_ended",
+    "tier", "duration", "ends_on", "rounds", "open_ended", "ends_on_damage",
 })
-UPKEEP_FIELDS = frozenset({"concentration", "repeat_save", "retarget_ft"})
+#: `repeat_fail`：重复豁免**失败**时落什么（升级链）。睡眠术用它：第一次失败
+#: 是失能，第二次失败改成昏迷。形状是效果项列表，与载荷同一套词汇——升级后的
+#: 状态要能带自己的来源、期限与渲染顺序，不能是一个裸状态码。
+UPKEEP_FIELDS = frozenset({
+    "concentration", "repeat_save", "retarget_ft", "repeat_fail",
+})
 SAVE_FIELDS = frozenset({"ability", "dc"})
 
 SCOPE_VALUES = frozenset({"target", "self", "area", "multi"})
@@ -214,6 +219,8 @@ ORDER_SPELL = (
     "type", "target_id", "condition", "duration", "source_actor_id",
     "concentration_owner", "source_spell_ref", "source_spell_level",
     "ends_on", "resist_damage_types", "save_repeat", "expires_after", "escape_dc",
+    # 两个 2026-12 新增的键排在最后：它们是新发射点的键，历史形状不受影响。
+    "ends_on_damage", "repeat_fail",
 )
 
 #: 应用点自己掷过豁免的那些来源（武器精通、`save_action` 结果行）：
@@ -476,6 +483,24 @@ def _check_dimension(key: str, value: Any, label: str) -> None:
         tier = value.get("tier")
         if tier is not None and tier not in LIFETIME_TIERS:
             raise CombatIntentError(f"{label} effect item lifetime.tier is invalid")
+        if "ends_on_damage" in value and not isinstance(value["ends_on_damage"], bool):
+            raise CombatIntentError(
+                f"{label} effect item lifetime.ends_on_damage must be a boolean"
+            )
+    if key == "upkeep" and "repeat_fail" in value:
+        # 升级链只在"重复豁免失败"那一刻发生；没有 `repeat_save` 就没有那一刻，
+        # 写了也永远不会触发——这与"声明了没人用"是同一种静默失效。
+        if not value.get("repeat_save"):
+            raise CombatIntentError(
+                f"{label} effect item upkeep.repeat_fail needs repeat_save"
+            )
+        items = value["repeat_fail"]
+        if not isinstance(items, list) or not items:
+            raise CombatIntentError(
+                f"{label} effect item upkeep.repeat_fail must be a non-empty list"
+            )
+        for item in items:
+            validate_effect_item(item, label)
 
 
 def validate_effect_item(item: Any, label: str) -> None:
@@ -1224,6 +1249,10 @@ def _condition_applied(
                 "ability": str(upkeep["repeat_save"]),
                 "dc": int(source.save_dc),
             }
+            if upkeep.get("repeat_fail"):
+                # 升级链随快照一起落地：重复豁免的消费者手上没有 spell，只有
+                # 这条 meta，所以它必须自足。
+                applied["repeat_fail"] = deepcopy(upkeep["repeat_fail"])
     else:
         applied = {
             "type": "condition.applied", "target_id": target_id,
@@ -1247,10 +1276,16 @@ def _condition_applied(
                 "ability": str(upkeep["repeat_save"]),
                 "dc": int(source.save_dc),
             }
+            if upkeep.get("repeat_fail"):
+                applied["repeat_fail"] = deepcopy(upkeep["repeat_fail"])
     # `ends_on` 与来源类型无关：法术写"save_success"，Hide 写
     # "attack_roll / spell_cast"——都是"什么会让它结束"。
     if "ends_on" in lifetime:
         applied["ends_on"] = deepcopy(lifetime["ends_on"])
+    if lifetime.get("ends_on_damage"):
+        # "受到伤害就结束"是这条实例自己的到期条件（Turn Undead 也用它）：
+        # reducer 在每次 HP 真下降时按这个标志清掉它，不结束专注。
+        applied["ends_on_damage"] = True
     for key, value in source.extra:
         applied[key] = deepcopy(value)
     if expires_after:

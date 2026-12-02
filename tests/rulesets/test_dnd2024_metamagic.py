@@ -962,3 +962,23 @@ def test_innate_sorcery_is_offered_as_a_capability_with_one_price_at_a_time() ->
     empty = offered()
     assert "innate_sorcery" not in empty
     assert "innate_sorcery_from_points" in empty
+
+
+def test_sleep_refuses_empowered_because_it_has_no_damage_to_reroll() -> None:
+    """没有伤害骰的区域不吃 Empowered：付点却没东西可重掷＝什么也没改。
+
+    睡眠术在施放里就地结算（`on_create`），所以"结算看得见这份计划"这一条是
+    满足的；它缺的是**伤害骰**。门槛因此不能只看"瞬时区域"，还要看
+    `settlement_damage` 非空。
+    """
+
+    engine, instance = _sorcerer(level=10, known=("empowered_spell",))
+    result = _cast(engine, instance, {
+        "intent_id": "sleep-empowered", "type": "cast_spell",
+        "spell_ref": "spell:sleep", "slot_level": 1,
+        "target_ids": ["enemy:goblin-1"],
+        "metamagic": [{"option_id": "empowered_spell", "count": 1}],
+    }, rolls=[1] * 4)
+
+    assert result["ok"] is False, result
+    assert "empowered_spell" in str(result["error"])

@@ -510,6 +510,10 @@ def cast_area_events(
     area["slot_level"] = int(zone_kwargs.get("slot_level") or 0)
     area["spell_level"] = int((spell or {}).get("level") or 0)
     area["upcast_damage"] = effect.get("upcast_damage")
+    # 专注写在区域上（持续时间型区域就是这么读的），瞬时区域没有区域可存，
+    # 所以这份快照要自己带上：不带的后果是条件拿到空的 `concentration_owner`，
+    # 断专注之后它还在——"看着像支持、实际不生效"。
+    area["concentration"] = bool(effect.get("concentration"))
     settlements = effect.get("settlements") or []
     if any(str(rule.get("at")) == "on_create"
            for rule in settlements if isinstance(rule, dict)):
