@@ -65,7 +65,7 @@ test('GM can add a book after starting and keeps other games and round state int
   // must leave the other game's selection exactly as it was.
   const otherBefore = await json(page, `/api/games/${encodeURIComponent(other)}/lorebooks`)
   try {
-    await page.getByTestId('gm-workspace').getByRole('tab', { name: '场景', exact: true }).click()
+    await page.getByTestId('gm-workspace').getByRole('tab', { name: '推进', exact: true }).click()
     await page.getByTestId('gm-game-lorebooks').click()
     const dialog = page.getByRole('dialog', { name: '本局资料册', exact: true })
     await dialog.getByRole('checkbox', { name: /本局新增调查资料/ }).check()
@@ -77,7 +77,7 @@ test('GM can add a book after starting and keeps other games and round state int
     await dialog.getByTestId('lorebook-confirm').click()
     await expect(dialog).toHaveCount(0)
     await page.reload()
-    await page.getByTestId('gm-workspace').getByRole('tab', { name: '场景', exact: true }).click()
+    await page.getByTestId('gm-workspace').getByRole('tab', { name: '推进', exact: true }).click()
     await page.getByTestId('gm-game-lorebooks').click()
     await expect(dialog.getByRole('checkbox', { name: /本局新增调查资料/ })).toBeChecked()
     await dialog.screenshot({ path: info.outputPath('game-lorebooks-selected.png'), scale: 'css' })

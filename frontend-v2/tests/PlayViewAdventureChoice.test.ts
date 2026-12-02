@@ -60,7 +60,7 @@ const STUBS = {
   Teleport: true, GameSidebar: true, KpQuestionDialog: true, MapBackgroundSettingsModal: true,
   RulesetPlayHost: true, DirectorProposalCard: true, GameTimeline: true, EconomyProposalCard: true,
   TableTalkFeed: true, GmToolbar: true, MultiplayerPanel: true, HealthPanel: true,
-  ManualRollsPanel: true, MapWorkspace: true, SceneGalleryModal: true, CurrentRoundImageModal: true,
+  ManualRollsPanel: true, MapWorkspace: true, CurrentRoundImageModal: true,
   PlayHelpCenter: true, InviteQrModal: true, GmChargeComposer: true, PortraitPicker: true,
   AdventureSceneImagePicker: true, RulesetCharacterCenterHost: true,
 }

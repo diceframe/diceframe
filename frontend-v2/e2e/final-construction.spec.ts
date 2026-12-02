@@ -49,29 +49,53 @@ for (const theme of ['dark', 'light']) {
   }
 }
 
-test('play tools remain reachable and keep the GM and character surfaces independent', async ({ page }) => {
+test('play top-bar doors remain reachable and keep the GM and character surfaces independent', async ({ page }) => {
   await page.goto(`/#/play?game=${encodeURIComponent(game)}`)
   await expect(page.getByTestId('timeline')).toBeVisible()
-  const tools = page.getByTestId('play-tools-toggle')
-  await tools.click()
-  const panel = page.getByTestId('play-tools-panel')
-  await expect(panel).toBeVisible()
-  for (const name of ['共享角色卡库', '场景画廊', '帮助', '刷新']) {
-    await expect(panel.getByRole('button', { name, exact: true })).toBeVisible()
-  }
-  const compact = page.viewportSize()!.width <= 800
-  for (const name of ['角色', '场景地图', '队伍']) {
-    await expect(panel.getByRole('button', { name, exact: true })).toHaveCount(compact ? 1 : 0)
-  }
-  await panel.getByRole('button', { name: '刷新', exact: true }).click()
-  await expect(tools).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByTestId('timeline')).toBeVisible()
-  await tools.click()
+  const character = page.getByTestId('play-character-toggle')
+  const scene = page.getByTestId('play-scene-toggle')
+  const party = page.getByTestId('play-party-toggle')
+  const help = page.getByTestId('play-help-toggle')
+  const gm = page.getByTestId('play-gm-toggle')
+  for (const door of [character, scene, party, gm, help]) await expect(door).toBeVisible()
+
+  // Scene is the single door for the map, tactical boards and the gallery.
+  await scene.click()
+  const scenePanel = page.getByTestId('scene-panel')
+  await expect(scenePanel).toBeVisible()
+  await expect(scenePanel.getByTestId('scene-tab-locations')).toHaveAttribute('aria-selected', 'true')
+  await expect(scenePanel.getByTestId('scene-panel-open-large')).toBeVisible()
+  await scenePanel.getByTestId('scene-tab-gallery').click()
+  await expect(scenePanel.getByTestId('scene-tab-gallery')).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Escape')
-  await expect(tools).toBeFocused()
-  await page.getByTestId('play-gm-toggle').click()
+  await expect(scenePanel).toHaveCount(0)
+  await expect(page.getByTestId('timeline')).toBeVisible()
+
+  // The party drawer owns the shared character library entry.
+  const rail = page.getByTestId('play-party-rail')
+  const openedParty = !(await rail.isVisible())
+  if (openedParty) await party.click()
+  await expect(rail).toBeVisible()
+  await expect(rail.getByTestId('play-character-library')).toBeVisible()
+  if (openedParty) {
+    // On narrow layouts the open drawer covers the top bar, so close it from
+    // inside before exercising the remaining doors.
+    await rail.locator('.party-rail__toggle').click()
+    await expect(rail).toBeHidden()
+  }
+
+  await help.click()
+  const helpDialog = page.getByRole('dialog', { name: '游玩帮助' })
+  await expect(helpDialog).toBeVisible()
+  await helpDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(helpDialog).toHaveCount(0)
+
+  await gm.click()
   await expect(page.getByTestId('gm-workspace')).toBeVisible()
-  await expect(page.getByTestId('play-tools-panel')).toHaveCount(0)
+  await expect(page.getByTestId('scene-panel')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(gm).toHaveAttribute('aria-expanded', 'false')
+  await expect(gm).toBeFocused()
 })
 
 test('management deep links and advanced disclosures preserve their original task controls', async ({ page }) => {

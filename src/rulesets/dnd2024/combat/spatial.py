@@ -166,6 +166,25 @@ def fits_board(board: Mapping[str, Any], position: Mapping[str, Any]) -> bool:
     )
 
 
+#: 体型占几格。2024 规则里 Tiny/Small/Medium 都是一个 5 尺格，Large 2×2，
+#: Huge 3×3，Gargantuan 4×4。这是 token 的几何事实，与区域形状（谁在锥形里）
+#: 是两条独立的数据：区域投影读的是"哪些格被覆盖"，不读体型。
+_SIZE_FOOTPRINT = {
+    "tiny": 1, "small": 1, "medium": 1,
+    "large": 2, "huge": 3, "gargantuan": 4,
+}
+
+
+def footprint_for_size(size: str) -> dict[str, int]:
+    """The grid footprint a creature of this size occupies.
+
+    未知体型按 1 格处理：读不出体型不该让一只怪凭空变成 4×4 的巨人。
+    """
+
+    side = _SIZE_FOOTPRINT.get(str(size or "").strip().lower(), 1)
+    return {"w": side, "h": side}
+
+
 def occupied_cells(position: Mapping[str, Any]) -> set[tuple[int, int]]:
     footprint = position.get("footprint") or {}
     width = int(footprint.get("w", 1) or 1)
@@ -291,6 +310,8 @@ def move_cost_ft(
 def check_move(
     combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
     *, budget_ft: int, approach_sources: Iterable[str] = (),
+    toward_targets: Iterable[str] | None = None,
+    charge_ft: int | None = None,
 ) -> int:
     """Validate one grid move and return its cost in feet.
 
@@ -322,10 +343,13 @@ def check_move(
     if wall_blocks(board, start, target):
         raise SpatialError("GRID_MOVE_BLOCKED_BY_WALL", "a wall blocks this move")
     cost = move_cost_ft(combat, actor_id, target)
-    if cost > max(0, int(budget_ft or 0)):
+    # S0-MM9C：一段位移可以"走 30 尺只扣 10 尺"。`charge_ft` 是实际扣费，
+    # 几何照旧按真实距离算（借机攻击、穿墙都用真实距离）。
+    charged = cost if charge_ft is None else int(charge_ft)
+    if charged > max(0, int(budget_ft or 0)):
         raise SpatialError(
             "GRID_MOVE_EXCEEDS_SPEED",
-            f"movement costs {cost} feet but only {budget_ft} remain",
+            f"movement costs {charged} feet but only {budget_ft} remain",
         )
     for source_id in approach_sources:
         source = str(source_id or "")
@@ -337,6 +361,22 @@ def check_move(
             raise SpatialError(
                 "GRID_MOVE_CANNOT_APPROACH",
                 "a frightened creature cannot move closer to the source of its fear",
+            )
+    if toward_targets is not None:
+        approached = False
+        for target_id in toward_targets:
+            tid = str(target_id or "")
+            if not tid or tid not in positions:
+                continue
+            before = distance_between(combat, actor_id, tid)
+            after = distance_ft(board, target, positions[tid])
+            if after < before:
+                approached = True
+                break
+        if not approached:
+            raise SpatialError(
+                "GRID_MOVE_MUST_APPROACH_TARGET",
+                "this move must bring the creature closer to a hostile target",
             )
     return cost
 

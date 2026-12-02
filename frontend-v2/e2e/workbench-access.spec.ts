@@ -10,7 +10,7 @@ test('workbench remains open after outside clicks and nested dialogs, and preser
   await toggle.click()
   const drawer = page.getByTestId('play-gm-drawer')
   const workspace = page.getByTestId('gm-workspace')
-  await workspace.getByRole('tab', { name: '设置', exact: true }).click()
+  await workspace.getByRole('tab', { name: '规则·设置', exact: true }).click()
   const command = workspace.locator('.gm-command-group input')
   await command.fill('keep this unfinished command')
   await page.mouse.click(4, 450)
@@ -37,10 +37,7 @@ test('room password can be set and explicitly removed beside the invite action',
   const detailUrl = `/api/games/${encodeURIComponent(GAME_KEY)}`
   await page.goto(`/#/play?game=${encodeURIComponent(GAME_KEY)}`)
   const party = page.getByTestId('play-party-rail')
-  if (info.project.name === 'mobile') {
-    await page.getByTestId('play-tools-toggle').click()
-    await page.getByTestId('play-tools-panel').getByRole('button', { name: '队伍', exact: true }).click()
-  }
+  if (info.project.name === 'mobile') await page.getByTestId('play-party-toggle').click()
   await expect(party.getByTestId('play-invite-player')).toBeVisible()
   const password = party.getByTestId('play-room-password')
   await expect(password).toBeVisible()

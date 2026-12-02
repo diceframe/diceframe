@@ -125,6 +125,17 @@ if adjacent_hostiles and not disengaged and not covered:
 - 网格里 `through` 允许穿过 Medium 生物，但对 Large 仍然阻塞；
 - 附赠动作已花时该动作不可用（MM9A 的门）。
 
+## 7.1 实现时的偏差（2026-12-01）
+
+- **`through` 没有进入契约。** 位置模型是一维整数或单个格子，没有"途经哪些格"，
+  所以"可以穿过 Medium 生物的空间"写进来只能是个不生效的字段。Centaur 的
+  Trampling Charge 因此整条不解析。
+- **Rampage / Bubble Dash 也不是"花资源换位移"**：前者是"造成伤害之后"的钩子，
+  后者是"While underwater"的环境限定。两者都被导入器显式拒绝，缺口理由保留。
+- **收益只有 1 只（Weretiger）**，不是 spec 预估的 2 只。它同时需要
+  `only_in_forms`（MM9B §9.1 留下的那条），本片一并做了：形态简称（`Hybrid`）
+  在导入期对齐到声明里的 `tiger-humanoid-hybrid`，运行期不做模糊匹配。
+
 ## 8. 不做
 
 - 触发式移动（Rampage：造成伤害后触发）——它不是"花资源换位移"，需要伤害后钩子；

@@ -33,6 +33,7 @@ from .primitives import (
     FEATURE_STATE_KEYS,
     CombatIntentError,
     UNARMED_STRIKE_REF,
+    action_available_in_form,
     actor_kind as _actor_kind,
     actor_side as _actor_side,
     canonical as _canonical,
@@ -117,7 +118,11 @@ class CombatViewMixin:
             enemy = combat.get("enemies", {}).get(raw_id)
             if not isinstance(enemy, dict):
                 raise CombatIntentError("enemy actor does not exist")
-            return {
+            # S0-MM9B：当前形态覆盖尺寸与速度。形态是这一场战斗里的状态，
+            # 与 Wild Shape 那种角色级变形不是一回事（见 enemy_forms.py）。
+            form = enemy.get("form")
+            form = form if isinstance(form, dict) else {}
+            view = {
                 "actor_id": actor_id, "kind": "enemy", "id": raw_id, "side": "enemy",
                 "hp": int(enemy.get("hp", 0) or 0),
                 "max_hp": int(enemy.get("max_hp", 0) or 0),
@@ -145,10 +150,12 @@ class CombatViewMixin:
                 "counterspell_dc": int(enemy.get("counterspell_dc", 0) or 0),
                 # S0-MM1：stat block 的事实必须能被读回。缺省一律"未知/空"，
                 # 不猜一个 medium 或 30 尺——消费方对未知 fail closed。
-                "size": str(enemy.get("size") or ""),
+                "size": str(form.get("size") or enemy.get("size") or ""),
                 "speeds": deepcopy(
-                    enemy.get("speeds")
-                    or {"walk": int(enemy.get("speed", 30) or 30)}
+                    {**(
+                        enemy.get("speeds")
+                        or {"walk": int(enemy.get("speed", 30) or 30)}
+                    ), **(form.get("speeds") or {})}
                 ),
                 "senses": deepcopy(enemy.get("senses") or {}),
                 "resist_damage_types": list(enemy.get("resist_damage_types") or []),
@@ -167,7 +174,13 @@ class CombatViewMixin:
                 "subtype": str(enemy.get("subtype") or ""),
                 "hit_dice": str(enemy.get("hit_dice") or ""),
                 "passive_perception": int(enemy.get("passive_perception") or 0),
-            }, None
+                **({"form": deepcopy(form)} if form else {}),
+            }
+            if form.get("speeds"):
+                # `speed` 是移动结算读的那一个值；形态改了步行速度就得同步，
+                # 否则视图说 20 尺、回合预算还是 30 尺。
+                view["speed"] = int(form["speeds"].get("walk") or view["speed"])
+            return view, None
         raise CombatIntentError("actor_id is invalid")
 
     def _base_actor_view(
@@ -953,13 +966,15 @@ class CombatViewMixin:
         """
 
         action_id = str(intent.get("action_id") or "")
-        return next(
-            (
-                deepcopy(action) for action in actor.get("actions") or []
-                if isinstance(action, dict) and str(action.get("id") or "") == action_id
-            ),
-            None,
-        )
+        for action in actor.get("actions") or []:
+            if not isinstance(action, dict) or str(action.get("id") or "") != action_id:
+                continue
+            if not action_available_in_form(action, actor.get("form")):
+                # 形态前置在**唯一**的解析点生效：投影与校验都从这里读，
+                # 所以"界面不该显示"和"引擎会拒绝"不可能分叉。
+                return None
+            return deepcopy(action)
+        return None
 
     def _multiattack_parts(
         self, actor: dict[str, Any], action: dict[str, Any], intent: dict[str, Any],

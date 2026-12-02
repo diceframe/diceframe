@@ -1,0 +1,31 @@
+{
+  "note": "ENGINEERING_RULES.md §10.5 ratchet: inline zh/isZh bilingual ternary occurrences per file in frontend-v2/src. Only decrease.",
+  "metric": "inline-zh-ternary-occurrences",
+  "files": {
+    "frontend-v2/src/api/types.ts": 3,
+    "frontend-v2/src/components/PlayHelpCenter.vue": 1,
+    "frontend-v2/src/components/assistant/AgentExecutionSummary.vue": 14,
+    "frontend-v2/src/components/play/CombatLiveBar.vue": 44,
+    "frontend-v2/src/features/admin/AdventuresView.vue": 16,
+    "frontend-v2/src/features/assistant/reactions.ts": 27,
+    "frontend-v2/src/features/creator/CreatorAssistantPanel.vue": 18,
+    "frontend-v2/src/features/creator/CreatorStudioView.vue": 47,
+    "frontend-v2/src/features/creator/CreatorView.vue": 18,
+    "frontend-v2/src/features/creator/contentOverview.ts": 12,
+    "frontend-v2/src/features/creator/manuscript/ManuscriptWorkspace.vue": 20,
+    "frontend-v2/src/features/creator/progress.ts": 6,
+    "frontend-v2/src/features/creator/workbench/CenterViews.vue": 131,
+    "frontend-v2/src/features/creator/workbench/SchemaForm.vue": 9,
+    "frontend-v2/src/features/creator/workbench/derive.ts": 2,
+    "frontend-v2/src/features/creator/workbench/nav.ts": 2,
+    "frontend-v2/src/features/play/dice/DiceTray.vue": 4,
+    "frontend-v2/src/features/play/manual-rolls/FreeRollModal.vue": 1,
+    "frontend-v2/src/features/play/manual-rolls/ManualRollsPanel.vue": 1,
+    "frontend-v2/src/features/rulesets/GenericCharacterBuilder.vue": 1,
+    "frontend-v2/src/features/rulesets/ProfessionalCharacterCenter.vue": 4,
+    "frontend-v2/src/features/rulesets/dnd2024/campaign/Dnd2024CampaignPanel.vue": 9,
+    "frontend-v2/src/features/rulesets/dnd2024/create/Dnd2024CharacterBuilder.vue": 6,
+    "frontend-v2/src/features/rulesets/dnd2024/progression/Dnd2024AdvancementPanel.vue": 1,
+    "frontend-v2/src/utils/ruleSchema.ts": 1
+  }
+}

@@ -25,6 +25,66 @@ class CombatValidationMovementMixin:
         _declared_action: Any
         catalog: Any
 
+    def _validate_move_grant(
+        self, intent: dict[str, Any], actor: dict[str, Any],
+        economy: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """S0-MM9C：这次移动是不是由 stat block 的一个动作买单。
+
+        返回动作声明；没有 `action_id` 时返回 None（普通移动）。池在这里验，因为
+        动作在结算的第一步就被扣掉——走到一半被墙挡住也不退。
+        """
+
+        action_id = str(intent.get("action_id") or "")
+        if not action_id:
+            return None
+        action = self._declared_action(actor, intent)
+        if action is None or str(action.get("kind") or "") != "grant_move":
+            raise CombatIntentError("move action profile is not available to the actor")
+        cost = str(action.get("cost") or "action")
+        if int(economy.get(cost, 0) or 0) < 1:
+            raise CombatIntentError(f"the {cost.replace('_', ' ')} has already been spent")
+        return action
+
+    def _validate_form_change_intent(
+        self, combat: dict[str, Any], intent: dict[str, Any],
+        actor: dict[str, Any],
+    ) -> None:
+        """S0-MM9B：把 ``form.change`` 收敛到一个声明过的形态，或回到真身。
+
+        ``form_id: null`` 表示"变回 stat block 的样子"，不是"缺字段"：两者必须
+        能区分，否则一个漏写的意图会被当成变形回去。
+        """
+
+        action = self._declared_action(actor, intent)
+        if action is None or str(action.get("kind") or "") != "form_change":
+            raise CombatIntentError("form profile is not available to the actor")
+        if set(intent) - {
+            "intent_id", "type", "expected_version", "submitted_by", "actor_id",
+            "action_id", "form_id",
+        }:
+            raise CombatIntentError("form change intent has unknown field(s)")
+        usage = self._action_usage(actor, str(action["id"]))
+        if not usage["available"]:
+            raise CombatIntentError("this action is not available yet")
+        if "form_id" not in intent:
+            raise CombatIntentError("form change needs form_id (or null for the true form)")
+        form_id = intent.get("form_id")
+        if form_id is None:
+            if not isinstance(actor.get("form"), dict):
+                # 已经是真身：再"变回去"不是一次合法动作，别白花一个附赠动作。
+                raise CombatIntentError("the creature is already in its true form")
+            return
+        declared = {
+            str(row.get("id") or "") for row in action.get("forms") or []
+            if isinstance(row, dict)
+        }
+        if not isinstance(form_id, str) or form_id not in declared:
+            raise CombatIntentError("form id is not declared by this action")
+        current = actor.get("form")
+        if isinstance(current, dict) and str(current.get("form_id") or "") == form_id:
+            raise CombatIntentError("the creature is already in that form")
+
     def _validate_save_action_intent(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         actor: dict[str, Any],

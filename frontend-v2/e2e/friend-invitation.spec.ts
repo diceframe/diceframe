@@ -118,10 +118,8 @@ test('the play invitation opens official multiplayer help while keeping the invi
   await page.goto(`/#/play?game=${encodeURIComponent('web|e2e-room|web_bot')}`)
   await expect(page.getByTestId('timeline')).toBeVisible({ timeout: PLAY_READY_TIMEOUT })
   const party = page.getByTestId('play-party-rail')
-  if (!await party.isVisible()) {
-    await page.getByTestId('play-tools-toggle').click()
-    await page.getByTestId('play-tools-panel').getByRole('button', { name: '队伍', exact: true }).click()
-  }
+  if (!await party.isVisible()) await page.getByTestId('play-party-toggle').click()
+  await expect(party).toBeVisible()
   await party.getByTestId('play-invite-player').click()
   const dialog = page.getByRole('dialog', { name: '邀请链接', exact: true })
   const help = dialog.getByTestId('invite-multiplayer-help')

@@ -152,6 +152,18 @@ Vampire: Tiny bat (Speed 5, Fly 30) / Medium mist (Speed 5, Fly ...)
   不清 `enemies`，这一条以 `combat.start` 为界，不以 `combat.end` 为界；
 - Mimic 的 `Adhesive (Object Form Only)` 变成可判定前置，缺口消失。
 
+## 9.1 实现时的偏差（2026-12-01）
+
+- **`limited_to_form` 没有随本片落地。** 唯一两个样本（Weretiger 的 `Prowl`、Mimic 的
+  `Adhesive`）各自还卡在别的缺口上，形态前置没有消费者，先做等于写一段没人调用的
+  判定。留在账本里，与它们各自的形状一起做。
+- **`speeds` 只投影到 `speed`（步行）。** 飞行/游泳/攀爬出现在 Imp/Quasit 的形态里，
+  已存进声明，但移动预算读的是 `speed` 这一个值；把 fly/swim 接进移动规则是另一件事。
+- **`gameplay_view` 的 actor 不带 `size`。** 尺寸只在 `_actor_view` 里；本片不动公开
+  视图的形状，避免顺手改前端契约。
+- **形态没有走 `class_capability`。** Wild Shape 在 main 上已经并入那条路径；敌人的
+  Shape-Shift 是 stat block 动作，与"哪个职业授予什么"无关，所以是独立意图。
+
 ## 10. 不做
 
 - Wild Shape 的任何改动（角色级通路不动，只在注释里点明两者相反）；

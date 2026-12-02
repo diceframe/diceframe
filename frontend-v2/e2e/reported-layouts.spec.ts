@@ -87,34 +87,29 @@ for (const solo of [false, true]) test(`an invited ${solo ? 'solo' : 'multiplaye
     await expect(message.locator('p')).not.toBeEmpty()
   }
   await expect(page.getByPlaceholder('用自然语言描述行动')).toBeVisible()
-  const tools = page.getByTestId('play-tools-toggle')
-  const exposed = await tools.evaluate(element => {
+  // Player top bar exposes the same single-door navigation without GM controls.
+  for (const id of ['play-character-toggle', 'play-scene-toggle', 'play-party-toggle', 'play-help-toggle']) {
+    await expect(page.getByTestId(id)).toBeVisible()
+  }
+  const sceneDoor = page.getByTestId('play-scene-toggle')
+  await sceneDoor.scrollIntoViewIfNeeded()
+  const exposed = await sceneDoor.evaluate(element => {
     const box = element.getBoundingClientRect()
-    return element.contains(document.elementFromPoint(box.right - 6, box.top + box.height / 2))
+    return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
   })
   expect(exposed).toBe(true)
   await expect(page.getByTestId('play-gm-toggle')).toHaveCount(0)
   await expect(page.getByTestId('play-gm-drawer')).toHaveCount(0)
-  await tools.click()
-  await expect(page.getByTestId('play-collaboration-toggle')).toHaveCount(0)
+  await sceneDoor.click()
+  const scenePanel = page.getByTestId('scene-panel')
+  await expect(scenePanel).toBeVisible()
+  await expect(page.locator('.composer')).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(scenePanel).toHaveCount(0)
   if (info.project.name === 'mobile') {
-    const styles = await page.locator('[data-testid="play-character-toggle"], .kp-question-tool-trigger').evaluateAll(elements => elements.map(element => {
-      const style = getComputedStyle(element)
-      const isLeft = element.matches('.mobile-drawer-trigger-left')
-      return {
-        color: style.borderTopColor, width: style.borderTopWidth, background: style.backgroundColor,
-        shadow: style.boxShadow, height: element.getBoundingClientRect().height,
-        innerBorder: isLeft ? style.borderRight : style.borderLeft,
-        outerBorder: isLeft ? style.borderLeft : style.borderRight,
-        innerTopRadius: isLeft ? style.borderTopRightRadius : style.borderTopLeftRadius,
-        innerBottomRadius: isLeft ? style.borderBottomRightRadius : style.borderBottomLeftRadius,
-        outerTopRadius: isLeft ? style.borderTopLeftRadius : style.borderTopRightRadius,
-        outerBottomRadius: isLeft ? style.borderBottomLeftRadius : style.borderBottomRightRadius,
-      }
-    }))
-    expect(styles).toHaveLength(2)
-    expect(styles[0]).toEqual(styles[1])
+    const toolbar = (await page.locator('.play-toolbar').boundingBox())!
+    expect(toolbar.x).toBeGreaterThanOrEqual(0)
+    expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(geometry.width + 1)
   }
   await page.screenshot({ path: info.outputPath(`invite-${solo ? 'solo' : 'multiplayer'}-${info.project.name}.png`) })
   await context.close()
