@@ -1,0 +1,221 @@
+/* Synthwave Drive — v3 full-stylesheet sample theme.
+   Sunset gradient + perspective neon grid + chrome headings + magenta/cyan glow. */
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-image:
+    linear-gradient(180deg,
+      color-mix(in srgb, var(--df-accent) 26%, var(--df-canvas-glow)) 0%,
+      color-mix(in srgb, var(--df-border) 30%, var(--df-canvas-glow)) 34%,
+      var(--df-canvas) 62%);
+  background-attachment: fixed;
+}
+
+/* Setting sun with horizontal scan stripes. */
+body::before {
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 6px, color-mix(in srgb, var(--df-canvas) 55%, transparent) 6px 8px),
+    radial-gradient(circle at 50% 34%,
+      var(--df-accent-strong) 0%,
+      var(--df-accent) 34%,
+      var(--df-border) 62%,
+      transparent 66%);
+  background-size: auto, min(60vw, 560px) min(60vw, 560px);
+  background-position: center, center 12%;
+  background-repeat: repeat, no-repeat;
+  opacity: .5;
+}
+
+/* Perspective neon floor. */
+body::after {
+  content: '';
+  position: fixed;
+  left: -25%;
+  right: -25%;
+  bottom: -6%;
+  height: 46%;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--df-interactive) 45%, transparent) 0 2px, transparent 2px 64px),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--df-border) 45%, transparent) 0 2px, transparent 2px 48px);
+  transform: perspective(320px) rotateX(58deg);
+  transform-origin: top center;
+  opacity: .35;
+  mask-image: linear-gradient(180deg, transparent, #000 30%);
+}
+
+body.light::before { opacity: .3; }
+body.light::after { opacity: .2; }
+
+/* ---------- Shell ---------- */
+
+.app-header {
+  border-bottom: 1px solid var(--df-border);
+  background: color-mix(in srgb, var(--df-canvas) 78%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.app-header::after {
+  background: linear-gradient(90deg, var(--df-border), var(--df-interactive), var(--df-accent));
+  opacity: .9;
+}
+
+.game-sidebar,
+.play-control-rail,
+.play-drawer {
+  border-right: 1px solid color-mix(in srgb, var(--df-border) 55%, transparent);
+  background: color-mix(in srgb, var(--df-surface-1) 82%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+/* ---------- Panels & cards ---------- */
+
+.panel,
+.settings-pane,
+.card-choice,
+.background-option-card,
+.overview-stats article,
+.hud-stat {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--df-border) 70%, transparent) !important;
+  border-radius: 6px !important;
+  background-color: color-mix(in srgb, var(--df-surface-1) 84%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--df-interactive) 18%, transparent),
+    0 0 22px color-mix(in srgb, var(--df-border) 26%, transparent),
+    inset 0 0 30px color-mix(in srgb, var(--df-interactive) 6%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.panel h2,
+.panel h3,
+.settings-pane h3,
+.settings-pane h4 {
+  font-family: var(--df-font-title);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  background-image: linear-gradient(180deg, #ffffff 0%, var(--df-interactive-strong) 42%, var(--df-border) 62%, var(--df-accent-strong) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+body.light .panel h2,
+body.light .panel h3,
+body.light .settings-pane h3,
+body.light .settings-pane h4 {
+  background-image: linear-gradient(180deg, var(--df-text) 0%, var(--df-interactive) 55%, var(--df-border) 100%);
+}
+
+.panel h2::before,
+.panel h3::before {
+  content: '';
+  display: inline-block;
+  width: .5rem;
+  height: .5rem;
+  margin-right: .5rem;
+  vertical-align: 0;
+  background: var(--df-interactive);
+  box-shadow: 0 0 12px var(--df-interactive);
+  transform: rotate(45deg);
+}
+
+.card-choice:hover,
+.background-option-card:hover {
+  border-color: var(--df-interactive) !important;
+  box-shadow: 0 0 26px color-mix(in srgb, var(--df-interactive) 40%, transparent);
+}
+
+.card-choice.active,
+.background-option-card.active {
+  border-color: var(--df-accent) !important;
+  box-shadow: 0 0 26px color-mix(in srgb, var(--df-accent) 45%, transparent);
+}
+
+/* ---------- Controls ---------- */
+
+button:not([data-df-ui]) {
+  border: 1px solid color-mix(in srgb, var(--df-interactive) 60%, transparent);
+  border-radius: 4px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  background: color-mix(in srgb, var(--df-surface-2) 80%, transparent);
+}
+
+button:not([data-df-ui]):hover {
+  border-color: var(--df-interactive);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--df-interactive) 40%, transparent);
+}
+
+button.primary {
+  background-image: linear-gradient(90deg, var(--df-border), var(--df-interactive));
+  border-color: var(--df-interactive-strong);
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
+  box-shadow: 0 0 20px color-mix(in srgb, var(--df-border) 45%, transparent);
+}
+
+button.primary:hover {
+  box-shadow: 0 0 30px color-mix(in srgb, var(--df-interactive) 55%, transparent);
+}
+
+input:not([data-df-ui]),
+textarea:not([data-df-ui]),
+select:not([data-df-ui]),
+.n-input,
+.n-base-selection {
+  border: 1px solid color-mix(in srgb, var(--df-interactive) 45%, transparent) !important;
+  border-radius: 4px !important;
+  background: color-mix(in srgb, var(--df-control-bg) 85%, transparent);
+}
+
+.tag-badge,
+.badge-active,
+.mode-tabs button {
+  border-radius: 4px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+/* ---------- Telemetry accents ---------- */
+
+.hud-stat strong,
+.character .gold {
+  color: var(--df-accent-strong);
+  text-shadow: 0 0 14px color-mix(in srgb, var(--df-accent) 55%, transparent);
+}
+
+.overview-featured {
+  border: 1px solid color-mix(in srgb, var(--df-border) 60%, transparent) !important;
+  box-shadow: 0 0 30px color-mix(in srgb, var(--df-border) 30%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--df-control-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 0;
+  background: linear-gradient(180deg, var(--df-border), var(--df-interactive));
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, var(--df-interactive-strong), var(--df-accent));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel,
+  .card-choice,
+  button:not([data-df-ui]) {
+    transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease;
+  }
+}

@@ -20,6 +20,7 @@ from src.rules.rule_system import RuleSystem
 from .document_reader import DocumentReadError, read_document
 from .manifest_validation import ensure_inside
 from .registry import ContributionRegistry
+from .theme_contract import sanitize_theme_copy, sanitize_theme_layout
 from src.localization.messages import t
 
 
@@ -224,6 +225,8 @@ class PluginContentCatalog:
                     "plugin_name": item.plugin_name,
                     "tokens": self._sanitize_theme_tokens(data, schema_version),
                     "styles": self._theme_style_urls(item, data) if schema_version >= 3 else [],
+                    "copy": sanitize_theme_copy(data) if schema_version >= 3 else {},
+                    "layout": sanitize_theme_layout(data) if schema_version >= 3 else [],
                 }
                 if schema_version >= 3:
                     theme["assets"] = self._theme_asset_urls(item)

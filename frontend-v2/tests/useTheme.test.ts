@@ -31,6 +31,10 @@ function themeStyles(id?: string) {
   ))
 }
 
+function layoutStyle() {
+  return document.head.querySelector<HTMLStyleElement>('style[data-df-theme-layout]')
+}
+
 describe('useTheme v2/v3', () => {
   beforeEach(() => {
     vi.resetModules()
@@ -283,33 +287,42 @@ describe('useTheme v2/v3', () => {
     expect(document.documentElement.style.getPropertyValue('--df-accent')).toBe('#abcdef')
   })
 
-  it('clears styles and tokens when the selection becomes empty', async () => {
+  it('clears styles, copy and layout when the selection becomes empty', async () => {
     mocks.api.mockResolvedValue({
       ok: true,
-      themes: [{
-        schema_version: 3,
-        id: 'hud-theme',
-        name: 'HUD',
-        plugin_id: 'hud-pack',
-        revision: 'r1',
-        styles: ['/plugins/assets/hud-pack/theme/hud.css'],
-        assets: ['/plugins/assets/hud-pack/theme/hud.css'],
-        tokens: { base: { '--hud-glow': '1px' } },
-      }],
+      themes: [
+        {
+          schema_version: 3,
+          id: 'hud-theme',
+          name: 'HUD',
+          plugin_id: 'hud-pack',
+          revision: 'r1',
+          styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+          assets: ['/plugins/assets/hud-pack/theme/hud.css'],
+          copy: { en: { overviewTitle: 'Tactical Overview' } },
+          layout: [{ region: 'overview.guide', hide: true }],
+        },
+      ],
     })
     mocks.apiBlob.mockImplementation(async () => blobResponse('body{color:red}'))
+    const { i18n } = await import('../src/i18n')
+    i18n.global.locale.value = 'en'
+    const baseline = i18n.global.t('overviewTitle')
 
     const { useTheme } = await import('../src/composables/useTheme')
     const theme = useTheme()
     await theme.loadPluginThemes()
     theme.applyPluginTheme('hud-theme')
     await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+    expect(i18n.global.t('overviewTitle')).toBe('Tactical Overview')
+    expect(layoutStyle()?.textContent).toContain('overview.guide')
 
     theme.applyPluginTheme(null)
     await new Promise(resolve => setTimeout(resolve, 0))
 
     expect(themeStyles()).toHaveLength(0)
-    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
+    expect(layoutStyle()).toBeNull()
+    expect(i18n.global.t('overviewTitle')).toBe(baseline)
   })
 
   it('keeps the public-page gate closed until a trusted context restores it', async () => {
@@ -324,6 +337,7 @@ describe('useTheme v2/v3', () => {
         styles: ['/plugins/assets/hud-pack/theme/hud.css'],
         assets: ['/plugins/assets/hud-pack/theme/hud.css'],
         tokens: { base: { '--hud-glow': '1px' }, light: { '--hud-glow': '2px' } },
+        copy: { en: { overviewTitle: 'Tactical Overview' } },
       }],
     })
     mocks.apiBlob.mockImplementation(async () => blobResponse('body{color:red}'))
@@ -343,6 +357,37 @@ describe('useTheme v2/v3', () => {
     theme.restorePluginTheme()
     await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
     expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('2px')
+  })
+
+  it('starts suspended in trusted safe mode until the user picks a theme', async () => {
+    window.location.hash = '#/overview?df_theme=safe'
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'hud-theme',
+        name: 'HUD',
+        plugin_id: 'hud-pack',
+        revision: 'r1',
+        tokens: { base: { '--hud-glow': '1px' } },
+        copy: { en: { overviewTitle: 'Tactical Overview' } },
+      }],
+    })
+    const { i18n } = await import('../src/i18n')
+    i18n.global.locale.value = 'en'
+    const baseline = i18n.global.t('overviewTitle')
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
+    expect(i18n.global.t('overviewTitle')).toBe(baseline)
+
+    theme.applyPluginTheme('hud-theme')
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('1px')
+    expect(i18n.global.t('overviewTitle')).toBe('Tactical Overview')
+
+    window.location.hash = '#/overview'
   })
 
   it('refetches a theme when the server revision changes', async () => {
@@ -445,10 +490,15 @@ describe('useTheme v2/v3', () => {
         styles: ['/plugins/assets/hud-pack/theme/hud.css'],
         assets: ['/plugins/assets/hud-pack/theme/hud.css'],
         tokens: { base: { '--hud-glow': '1px' } },
+        copy: { en: { overviewTitle: 'Tactical Overview' } },
+        layout: [{ region: 'overview.guide', hide: true }],
       }],
     })
     mocks.apiBlob.mockRejectedValue(new Error('offline'))
 
+    const { i18n } = await import('../src/i18n')
+    i18n.global.locale.value = 'en'
+    const baseline = i18n.global.t('overviewTitle')
     const { useTheme } = await import('../src/composables/useTheme')
     const theme = useTheme()
     await theme.loadPluginThemes()
@@ -456,7 +506,123 @@ describe('useTheme v2/v3', () => {
     await vi.waitFor(() => expect(theme.pluginThemeError.value).toBe('pluginThemeLoadFailed'))
 
     expect(themeStyles()).toHaveLength(0)
+    expect(layoutStyle()).toBeNull()
     expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
+    expect(i18n.global.t('overviewTitle')).toBe(baseline)
   })
 
+  it('applies declarative copy and whitelisted layout, then restores them', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [
+        {
+          schema_version: 3,
+          id: 'hud-theme',
+          name: 'HUD',
+          plugin_id: 'hud-pack',
+          revision: 'r1',
+          copy: { en: { overviewTitle: 'Tactical Overview', ok: 'Approve' } },
+          layout: [
+            { region: 'overview.guide', hide: true },
+            { region: 'overview.stats', order: 1 },
+            { region: 'play.sidebar', hide: true },
+          ],
+        },
+      ],
+    })
+    const { i18n } = await import('../src/i18n')
+    i18n.global.locale.value = 'en'
+    const baseline = i18n.global.t('overviewTitle')
+    const baselineOk = i18n.global.t('ok')
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+
+    expect(i18n.global.t('overviewTitle')).toBe('Tactical Overview')
+    expect(i18n.global.t('ok')).toBe(baselineOk)
+    const layout = layoutStyle()
+    expect(layout?.textContent).toContain('[data-df-theme-region="overview.guide"]{display:none!important}')
+    expect(layout?.textContent).toContain('[data-df-theme-region="overview.stats"]{order:1!important}')
+    expect(layout?.textContent).toContain('.overview-main{display:flex;flex-direction:column}')
+    expect(layout?.textContent).not.toContain('play.sidebar')
+
+    theme.clearPluginTheme()
+    expect(i18n.global.t('overviewTitle')).toBe(baseline)
+    expect(layoutStyle()).toBeNull()
+  })
+
+  it('never hides core overview regions even if a theme declares it', async () => {
+    const { buildThemeLayoutCss } = await import('../src/composables/themeLayout')
+
+    const css = buildThemeLayoutCss([
+      { region: 'overview.hero', hide: true },
+      { region: 'overview.library', hide: true },
+      { region: 'overview.guide', hide: true },
+      { region: 'overview.hero', order: 999 },
+    ])
+
+    expect(css).not.toContain('overview.hero"]{display:none')
+    expect(css).not.toContain('overview.library"]{display:none')
+    expect(css).toContain('overview.guide"]{display:none!important}')
+    expect(css).toContain('overview.hero"]{order:100!important}')
+  })
+  it('resolves uppercase URL() references through the same allowlist', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [{
+        schema_version: 3,
+        id: 'hud-theme',
+        name: 'HUD',
+        plugin_id: 'hud-pack',
+        revision: 'r1',
+        styles: ['/plugins/assets/hud-pack/theme/hud.css'],
+        assets: [
+          '/plugins/assets/hud-pack/theme/hud.css',
+          '/plugins/assets/hud-pack/theme/grid.svg',
+        ],
+      }],
+    })
+    mocks.apiBlob.mockImplementation(async (path: string) => (
+      blobResponse(path.endsWith('.css') ? 'A{background:URL("./grid.svg")}' : 'asset')
+    ))
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+    await vi.waitFor(() => expect(themeStyles()).toHaveLength(1))
+
+    expect(mocks.apiBlob).toHaveBeenCalledWith('/plugins/assets/hud-pack/theme/grid.svg', expect.anything())
+    expect(themeStyles()[0].textContent).toContain('blob:')
+    expect(themeStyles()[0].textContent).not.toContain('./grid.svg')
+  })
+
+  it('ignores an older directory response that resolves after a newer one', async () => {
+    const first = deferred<{ ok: boolean; themes: unknown[] }>()
+    const second = deferred<{ ok: boolean; themes: unknown[] }>()
+    mocks.api
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    const older = theme.loadPluginThemes()
+    const newer = theme.loadPluginThemes()
+
+    second.resolve({
+      ok: true,
+      themes: [{ schema_version: 2, id: 'new-theme', name: 'New', plugin_id: 'p2', tokens: { base: {} } }],
+    })
+    await newer
+    first.resolve({
+      ok: true,
+      themes: [{ schema_version: 2, id: 'old-theme', name: 'Old', plugin_id: 'p1', tokens: { base: {} } }],
+    })
+    await older
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(theme.pluginThemes.value.map(item => item.id)).toEqual(['new-theme'])
+  })
 })

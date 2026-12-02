@@ -69,5 +69,23 @@
       "--df-hover": "rgba(11, 127, 150, .08)"
     }
   },
-  "styles": ["theme/tactical-hud.css"]
+  "styles": ["theme/tactical-hud.css"],
+  "copy": {
+    "zh-CN": {
+      "overviewTitle": "战术总览",
+      "overviewSubtitle": "接管战役，校准备份，或启动新的战术回合。",
+      "archiveStats": "战术档案"
+    },
+    "en": {
+      "overviewTitle": "Tactical Overview",
+      "overviewSubtitle": "Take over a campaign, align your saves, or open a new tactical round.",
+      "archiveStats": "Tactical archive"
+    }
+  },
+  "layout": [
+    { "region": "overview.guide", "hide": true },
+    { "region": "overview.stats", "order": 1 },
+    { "region": "overview.featured", "order": 2 },
+    { "region": "overview.library", "order": 3 }
+  ]
 }

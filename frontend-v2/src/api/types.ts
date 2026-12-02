@@ -2336,6 +2336,12 @@ export interface PluginContribution {
   description?: string
 }
 
+export interface PluginThemeLayoutEntry {
+  region: string
+  hide?: boolean
+  order?: number
+}
+
 export interface PluginTheme {
   schema_version: 2 | 3
   id: string
@@ -2354,6 +2360,10 @@ export interface PluginTheme {
   assets?: string[]
   /** v3 only: server-side content/asset revision for cache busting. */
   revision?: string
+  /** v3 only: existing i18n keys overridden per locale. */
+  copy?: Record<string, Record<string, string>>
+  /** v3 only: whitelisted region visibility/order directives. */
+  layout?: PluginThemeLayoutEntry[]
 }
 
 export interface PluginThemesResponse {

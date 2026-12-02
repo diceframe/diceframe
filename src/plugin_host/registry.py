@@ -22,6 +22,7 @@ from .map_validation import (
 from .policy import effective_plugin_permissions
 from .support import plugin_type_descriptor
 from .theme_assets import theme_stylesheet_references, validate_theme_svg
+from .theme_contract import validate_theme_extensions
 from src.localization.messages import t
 
 _IMAGE_KINDS = frozenset({"portrait_asset", "scene_image_asset", "standing_portrait"}) | MAP_IMAGE_KINDS
@@ -121,6 +122,13 @@ def _validate_theme_declaration(
             raise ValueError(t("plugin_host.registry.theme_style_missing", path=normalized))
         if target.stat().st_size > _MAX_THEME_STYLE_BYTES:
             raise ValueError(t("plugin_host.registry.theme_style_too_large", path=normalized))
+    extension_error = validate_theme_extensions(data)
+    if extension_error:
+        raise ValueError(t(
+            "plugin_host.registry.theme_extension_invalid",
+            path=theme_path.relative_to(plugin_dir),
+            detail=extension_error,
+        ))
 
 
 def _validate_theme_assets_declared(

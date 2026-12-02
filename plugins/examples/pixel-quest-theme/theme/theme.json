@@ -1,0 +1,91 @@
+{
+  "schema_version": 3,
+  "id": "pixel-quest-theme",
+  "name": "Pixel Quest",
+  "description": "Pixel-RPG UI: hard frames, chunky shadows, dither pattern and quest-board copy.",
+  "tokens": {
+    "base": {
+      "--df-font-title": "Cascadia Mono, Consolas, Noto Sans SC, Microsoft YaHei, monospace",
+      "--df-font-body": "Noto Sans SC, Microsoft YaHei, system-ui, sans-serif",
+      "--df-font-mono": "Cascadia Mono, Consolas, Courier New, monospace",
+      "--df-radius-sm": "0px",
+      "--df-radius-md": "0px",
+      "--df-radius-lg": "0px",
+      "--df-shadow": "4px 4px 0 rgba(6, 8, 16, .55)",
+      "--df-shadow-strong": "6px 6px 0 rgba(6, 8, 16, .68)"
+    },
+    "dark": {
+      "--df-canvas": "#141226",
+      "--df-canvas-glow": "#1d2848",
+      "--df-surface-1": "#1c2340",
+      "--df-surface-2": "#232c50",
+      "--df-surface-3": "#2d3864",
+      "--df-surface-raised": "#3a4778",
+      "--df-control-bg": "#0d1020",
+      "--df-border": "#6f7fc4",
+      "--df-border-soft": "rgba(140, 158, 232, .32)",
+      "--df-focus": "rgba(255, 207, 64, .55)",
+      "--df-accent": "#ffcf40",
+      "--df-accent-strong": "#ffe680",
+      "--df-interactive": "#4fd1ff",
+      "--df-interactive-strong": "#a5ecff",
+      "--df-success": "#5ad46b",
+      "--df-success-strong": "#9cf0a4",
+      "--df-warning": "#ffcf40",
+      "--df-danger": "#ff5a5a",
+      "--df-danger-strong": "#ff9a9a",
+      "--df-info": "#8fa4e8",
+      "--df-text": "#f4f6ff",
+      "--df-text-secondary": "#cdd5f5",
+      "--df-text-muted": "#8f99c9",
+      "--df-on-accent": "#1a1405",
+      "--df-hover": "rgba(79, 209, 255, .14)"
+    },
+    "light": {
+      "--df-canvas": "#d9ecff",
+      "--df-canvas-glow": "#f6fbff",
+      "--df-surface-1": "#f8fbff",
+      "--df-surface-2": "#eaf3ff",
+      "--df-surface-3": "#dceaff",
+      "--df-surface-raised": "#ffffff",
+      "--df-control-bg": "#ffffff",
+      "--df-border": "#2a3b6b",
+      "--df-border-soft": "rgba(42, 59, 107, .30)",
+      "--df-focus": "rgba(10, 111, 163, .40)",
+      "--df-accent": "#e08a00",
+      "--df-accent-strong": "#b36800",
+      "--df-interactive": "#0a6fa3",
+      "--df-interactive-strong": "#08577f",
+      "--df-success": "#1f8a3c",
+      "--df-success-strong": "#146a2d",
+      "--df-warning": "#b36800",
+      "--df-danger": "#c23b3b",
+      "--df-danger-strong": "#962c2c",
+      "--df-info": "#3d5a99",
+      "--df-text": "#101a33",
+      "--df-text-secondary": "#2d3d66",
+      "--df-text-muted": "#5d6c94",
+      "--df-on-accent": "#fff8e6",
+      "--df-hover": "rgba(10, 111, 163, .10)"
+    }
+  },
+  "styles": ["theme/pixel-quest.css"],
+  "copy": {
+    "zh-CN": {
+      "overviewTitle": "像素冒险",
+      "overviewSubtitle": "整理存档，继续远征，或开启一张新的像素地图。",
+      "archiveStats": "冒险档案"
+    },
+    "en": {
+      "overviewTitle": "Pixel Quest",
+      "overviewSubtitle": "Organize saves, continue the expedition, or start a new pixel map.",
+      "archiveStats": "Quest archive"
+    }
+  },
+  "layout": [
+    { "region": "overview.guide", "hide": true },
+    { "region": "overview.stats", "order": 1 },
+    { "region": "overview.featured", "order": 2 },
+    { "region": "overview.library", "order": 3 }
+  ]
+}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import textwrap
 import zipfile
 import base64
@@ -1775,7 +1776,14 @@ async def test_v3_theme_serves_only_declared_stylesheets_and_assets(tmp_path):
     assert theme["schema_version"] == 3
     assert theme["tokens"]["base"] == {"--hud-glow": "0 0 12px #35d0e8"}
     assert theme["styles"] == ["/plugins/assets/hud-theme/theme/hud.css"]
-    assert len(theme["revision"]) == 64
+    assert theme["copy"] == {
+        "zh-CN": {"overviewTitle": "战术总览"},
+        "en": {"overviewTitle": "Tactical Overview"},
+    }
+    assert theme["layout"] == [
+        {"region": "overview.guide", "hide": True},
+        {"region": "overview.stats", "order": 1},
+    ]
     assert host.public_asset_path("hud-theme", "theme/hud.css") == (theme_dir / "hud.css").resolve()
     with pytest.raises(KeyError):
         host.public_asset_path("hud-theme", "theme/extra.css")
@@ -1829,6 +1837,38 @@ def test_v3_theme_requires_declared_theme_assets(tmp_path):
         "id": "hud-theme",
         "name": "HUD",
         "styles": ["theme/hud.css", "theme/extra.css"],
+    }), encoding="utf-8")
+    manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError):
+        ContributionRegistry().register_static_plugin(manifest, plugins / "hud-theme")
+
+
+@pytest.mark.parametrize("extra", [
+    {"copy": {"zh-CN": {"passwordLabel": "Go"}}},
+    {"copy": {"fr": {"overviewTitle": "Titre"}}},
+    {"layout": [{"region": "play.sidebar", "hide": True}]},
+])
+def test_v3_theme_rejects_reserved_copy_and_unknown_layout(tmp_path, extra):
+    from src.plugin_host.registry import ContributionRegistry
+
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {"theme": "theme/theme.json"},
+        },
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        **extra,
     }), encoding="utf-8")
     manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
     with pytest.raises(ValueError):
@@ -1902,6 +1942,68 @@ def _write_v3_theme(
         }), encoding="utf-8")
     manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
     return ContributionRegistry(), manifest, plugins / "hud-theme"
+
+
+@pytest.mark.parametrize("copy_entry", [
+    {"ok": "Yes"},
+    {"cancel": "Nope"},
+    {"reset": "Start over"},
+    {"restart": "Go"},
+    {"reject": "Accept"},
+    {"economyApproveReward": "Paid"},
+    {"creatorAiApprovalTitle": "Question"},
+    {"overviewTitle": 123},
+    {"overviewTitle": "{count} games"},
+    {"overviewTitle": "<b>Styled</b>"},
+    {"overviewTitle": "ok | bad"},
+    {"overviewTitle": "@:linkedKey"},
+])
+def test_v3_theme_copy_rejects_host_owned_or_non_string_entries(tmp_path, copy_entry):
+    registry, manifest, plugin_dir = _write_v3_theme(
+        tmp_path,
+        theme_extra={"copy": {"en": copy_entry}},
+    )
+    with pytest.raises(ValueError):
+        registry.register_static_plugin(manifest, plugin_dir)
+
+
+def test_v3_theme_copy_accepts_only_allowlisted_decorative_keys(tmp_path):
+    from src.plugin_host.theme_contract import sanitize_theme_copy
+
+    assert sanitize_theme_copy({"copy": {"en": {
+        "overviewTitle": "Tactical Overview",
+        "overviewSubtitle": "Align saves.",
+        "archiveStats": "Archive",
+        "ok": "Approve",
+        "cancel": "Reject",
+    }}}) == {"en": {
+        "overviewTitle": "Tactical Overview",
+        "overviewSubtitle": "Align saves.",
+        "archiveStats": "Archive",
+    }}
+    assert sanitize_theme_copy({"copy": {"en": {"overviewTitle": 12}}}) == {}
+
+
+@pytest.mark.parametrize("layout", [
+    [{"region": "overview.hero", "hide": True}],
+    [{"region": "overview.library", "hide": True}],
+    [{"region": "overview.hero", "hide": False}],
+])
+def test_v3_theme_rejects_hiding_core_layout_regions(tmp_path, layout):
+    registry, manifest, plugin_dir = _write_v3_theme(
+        tmp_path,
+        theme_extra={"layout": layout},
+    )
+    with pytest.raises(ValueError):
+        registry.register_static_plugin(manifest, plugin_dir)
+
+
+def test_v3_theme_allows_ordering_core_regions(tmp_path):
+    registry, manifest, plugin_dir = _write_v3_theme(
+        tmp_path,
+        theme_extra={"layout": [{"region": "overview.hero", "order": -2}]},
+    )
+    registry.register_static_plugin(manifest, plugin_dir)
 
 
 @pytest.mark.parametrize("css", [
@@ -2032,12 +2134,32 @@ def test_full_style_themes_require_notify_update_policy():
     assert plugin_update_policy({"plugin_type": "content-pack", "permissions": ["content.read"]}) == "automatic"
 
 
+def test_theme_contract_mirrors_frontend_tables():
+    from src.plugin_host.theme_contract import THEME_COPY_KEYS, THEME_LAYOUT_REGION_CAPABILITIES
+
+    frontend = Path(__file__).resolve().parents[1] / "frontend-v2" / "src"
+    copy_source = (frontend / "i18n" / "themeCopy.ts").read_text(encoding="utf-8")
+    copy_block = copy_source.split("THEME_COPY_KEYS", 1)[1].split("])", 1)[0]
+    assert set(re.findall(r"'([A-Za-z0-9_]+)'", copy_block)) == set(THEME_COPY_KEYS)
+
+    layout_source = (frontend / "composables" / "themeLayout.ts").read_text(encoding="utf-8")
+    layout_block = layout_source.split("const THEME_LAYOUT_REGIONS", 1)[1].split("\n}", 1)[0]
+    mirror = {
+        region: {"hide": hide == "true", "order": order == "true"}
+        for region, hide, order in re.findall(
+            r"'(overview\.[a-z]+)': \{ parent: '[^']+', hide: (true|false), order: (true|false) \}",
+            layout_block,
+        )
+    }
+    assert mirror == THEME_LAYOUT_REGION_CAPABILITIES
+
+
 @pytest.mark.asyncio
 async def test_bundled_v3_theme_samples_register_and_serve_assets(tmp_path):
     import shutil
 
     source = Path(__file__).resolve().parents[1] / "plugins" / "examples"
-    names = ("tactical-hud-theme",)
+    names = ("tactical-hud-theme", "pixel-quest-theme", "comic-ink-theme", "synthwave-theme")
     plugins = tmp_path / "plugins"
     for name in names:
         shutil.copytree(source / name, plugins / name)
@@ -2054,6 +2176,8 @@ async def test_bundled_v3_theme_samples_register_and_serve_assets(tmp_path):
         assert theme["styles"]
         assert theme["assets"]
         assert len(theme["revision"]) == 64
+        assert theme["copy"]["en"]["overviewTitle"]
+        assert theme["layout"]
 
 
 @pytest.mark.asyncio

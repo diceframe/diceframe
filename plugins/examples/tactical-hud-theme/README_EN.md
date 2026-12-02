@@ -9,6 +9,8 @@ This is the official sample of DiceFrame's **v3 full theme contract**. Unlike `p
 - `theme.tokens`: any custom property, used as the stylesheet's palette input.
 - `theme.style`: `.css` stylesheets inside the package that may override any app surface (panels, buttons, navigation, scrollbars, and more).
 - `theme_assets`: SVG, font, or bitmap resources referenced by the stylesheet and served same-origin from `/api/plugins/assets/<plugin_id>/...`.
+- `copy`: per-locale overrides for existing i18n keys (consent, security, confirmation, and destructive labels are host-owned).
+- `layout`: hide or reorder whitelisted host regions (`overview.guide`, `overview.stats`, `overview.featured`, `overview.library`, and so on) without injecting DOM.
 
 The theme applies while the user has it selected; switching or clearing the theme removes its stylesheets.
 

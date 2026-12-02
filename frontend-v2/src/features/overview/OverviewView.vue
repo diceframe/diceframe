@@ -405,6 +405,7 @@ onBeforeUnmount(deactivateOverview)
     <div class="overview-main">
         <ContentPageHeader
           class="overview-hero"
+          data-df-theme-region="overview.hero"
           kicker="GAME ARCHIVE"
           :title="t('overviewTitle')"
           :heading-aria-label="t('overviewTitle')"
@@ -434,13 +435,14 @@ onBeforeUnmount(deactivateOverview)
 
     <GettingStartedCard
       v-if="!guideDismissed && !loading && !error"
+      data-df-theme-region="overview.guide"
       ref="guideCard"
       :has-games="games.length > 0"
       @connect="peerModalOpen = true"
       @dismiss="dismissGuide"
     />
 
-    <Card v-if="featuredGame" as="section" class="overview-featured" data-testid="overview-featured">
+    <Card v-if="featuredGame" as="section" class="overview-featured" data-testid="overview-featured" data-df-theme-region="overview.featured">
       <div class="overview-featured-art" :style="gameSceneStyle(featuredGame)" aria-hidden="true">
         <!-- The featured cover is already cached when returning from another
              route; synchronous decode prevents a one-frame blank/old fallback
@@ -462,7 +464,7 @@ onBeforeUnmount(deactivateOverview)
       </div>
     </Card>
 
-    <details class="overview-stats-disclosure" open>
+    <details class="overview-stats-disclosure" data-df-theme-region="overview.stats" open>
       <summary>{{ t('archiveStats') }}</summary>
     <section class="overview-stats" :aria-label="t('archiveStats')">
       <article v-for="item in statItems" :key="item.key" :class="{ wide: item.wide }">
@@ -475,7 +477,7 @@ onBeforeUnmount(deactivateOverview)
     <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
     <section v-if="loading" class="empty-panel overview-loading" data-testid="overview-loading" role="status"><h2>{{ overviewCopy.loading }}</h2></section>
 
-    <section v-else-if="games.length" class="adventure-library">
+    <section v-else-if="games.length" class="adventure-library" data-df-theme-region="overview.library">
       <header class="library-heading">
         <div class="library-heading-copy"><span><i />{{ t('recentAdventures') }}</span><small>{{ games.length }} {{ t('totalSaves') }}</small></div>
         <div class="library-heading-actions" :class="{ 'is-selection-mode': selectionMode }">

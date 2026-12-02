@@ -9,6 +9,8 @@
 - `theme.tokens`：任意 `--*` 自定义属性，作为样式表的调色板输入。
 - `theme.style`：插件包内的 `.css` 样式表，可覆盖应用内任意界面样式（面板、按钮、导航、滚动条等）。
 - `theme_assets`：样式表引用的 SVG / 字体 / 位图资源，通过 `/api/plugins/assets/<plugin_id>/...` 同源下发。
+- `copy`：按语言覆盖已存在的 i18n 文案（不能覆盖授权、安全、确认与删除类文案）。
+- `layout`：在宿主白名单区块上声明隐藏与顺序（`overview.guide` / `overview.stats` / `overview.featured` / `overview.library` 等），不注入任意 DOM。
 
 主题在用户选中期间生效，切换到其它主题或清除主题时会移除样式表。
 

@@ -2,7 +2,9 @@ import { computed, ref } from 'vue'
 import { darkTheme, type GlobalTheme } from 'naive-ui'
 import { api, apiBlob } from '@/api/client'
 import type { PluginTheme, PluginThemesResponse } from '@/api/types'
+import { applyThemeCopyOverrides, clearThemeCopyOverrides } from '@/i18n'
 import { createThemeOverrides, readThemePalette } from '@/styles/theme'
+import { buildThemeLayoutCss } from './themeLayout'
 
 export type ThemeName = 'dark' | 'light'
 export type SkinName = 'midnight' | 'royal' | 'jade' | 'crimson'
@@ -99,6 +101,9 @@ const appliedPluginStyles: HTMLStyleElement[] = []
 const appliedPluginStyleUrls = new Set<string>()
 let appliedPluginStyleKey = ''
 let pendingPluginStyleKey = ''
+let appliedPluginCopyKey = ''
+let appliedPluginLayoutKey = ''
+let appliedPluginLayoutStyle: HTMLStyleElement | null = null
 let pluginStyleGeneration = 0
 const pluginStyleAborters = new Set<AbortController>()
 let pluginContextGeneration = 0
@@ -300,6 +305,8 @@ async function applyPluginStyles(theme: PluginTheme | undefined) {
     if (generation === pluginStyleGeneration) {
       // A failed stylesheet must not leave a half-themed surface behind.
       clearPluginTokenVars()
+      clearPluginCopy()
+      clearPluginLayout()
       appliedPluginStyleKey = 'none'
       pendingPluginStyleKey = ''
       pluginThemeError.value = 'pluginThemeLoadFailed'
@@ -308,6 +315,40 @@ async function applyPluginStyles(theme: PluginTheme | undefined) {
   } finally {
     pluginStyleAborters.delete(controller)
   }
+}
+
+function clearPluginCopy() {
+  if (!appliedPluginCopyKey) return
+  appliedPluginCopyKey = ''
+  clearThemeCopyOverrides()
+}
+
+function applyPluginCopy(theme: PluginTheme | undefined) {
+  const copy = theme?.schema_version === 3 ? theme.copy : undefined
+  const key = copy ? JSON.stringify(copy) : ''
+  if (key === appliedPluginCopyKey) return
+  appliedPluginCopyKey = key
+  applyThemeCopyOverrides(copy)
+}
+
+function clearPluginLayout() {
+  appliedPluginLayoutStyle?.remove()
+  appliedPluginLayoutStyle = null
+  appliedPluginLayoutKey = ''
+}
+
+function applyPluginLayout(theme: PluginTheme | undefined) {
+  if (typeof document === 'undefined') return
+  const css = theme?.schema_version === 3 ? buildThemeLayoutCss(theme.layout) : ''
+  if (css === appliedPluginLayoutKey) return
+  clearPluginLayout()
+  if (!css) return
+  const style = document.createElement('style')
+  style.dataset.dfThemeLayout = ''
+  style.textContent = css
+  document.head.appendChild(style)
+  appliedPluginLayoutStyle = style
+  appliedPluginLayoutKey = css
 }
 
 function clearPluginTokenVars() {
@@ -321,16 +362,22 @@ function clearPluginTokenVars() {
 function clearPluginVars() {
   clearPluginTokenVars()
   clearPluginStyles()
+  clearPluginCopy()
+  clearPluginLayout()
 }
 
 function applyPluginVars(theme: PluginTheme | undefined) {
   clearPluginTokenVars()
   if (pluginThemeSuspended) {
     clearPluginStyles()
+    clearPluginCopy()
+    clearPluginLayout()
     return
   }
   if ((theme?.schema_version !== 2 && theme?.schema_version !== 3) || typeof document === 'undefined') {
     clearPluginStyles()
+    clearPluginCopy()
+    clearPluginLayout()
     bumpThemeRevision()
     return
   }
@@ -350,6 +397,8 @@ function applyPluginVars(theme: PluginTheme | undefined) {
     }
   }
   void applyPluginStyles(theme)
+  applyPluginCopy(theme)
+  applyPluginLayout(theme)
   bumpThemeRevision()
 }
 
