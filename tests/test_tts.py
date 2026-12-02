@@ -43,10 +43,12 @@ class _FakeProvider:
     def __init__(self):
         self.calls = 0
         self.voices = []
+        self.requests = []
 
     async def synthesize(self, request, voice):
         self.calls += 1
         self.voices.append(voice)
+        self.requests.append(request)
         return ProviderAudio(body=f"audio:{request.text}".encode(), content_type="audio/mpeg")
 
 
@@ -309,6 +311,48 @@ async def test_edge_tts_provider_wraps_upstream_errors(monkeypatch):
         await _edge_provider().synthesize(SpeechRequest(text="测试"), None)
 
 
+@pytest.mark.asyncio
+async def test_edge_tts_provider_explains_outdated_protocol_403(monkeypatch):
+    import aiohttp
+    import edge_tts
+
+    class _ForbiddenCommunicate:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def stream(self):
+            raise aiohttp.ClientError("403, message='Invalid response status', Sec-MS-GEC-Version=1-143.0.3650.75")
+            yield {"type": "audio", "data": b""}  # pragma: no cover
+
+    monkeypatch.setattr(edge_tts, "Communicate", _ForbiddenCommunicate)
+    monkeypatch.setattr(edge_tts, "__version__", "7.2.8", raising=False)
+    monkeypatch.setattr(edge_tts.constants, "SEC_MS_GEC_VERSION", "1-143.0.3650.75", raising=False)
+
+    with pytest.raises(ProviderError, match="7.2.8.*已过期.*pip install --upgrade"):
+        await _edge_provider().synthesize(SpeechRequest(text="测试"), None)
+
+
+@pytest.mark.asyncio
+async def test_edge_tts_provider_explains_current_protocol_403(monkeypatch):
+    import aiohttp
+    import edge_tts
+
+    class _ForbiddenCommunicate:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def stream(self):
+            raise aiohttp.ClientError("403, message='Invalid response status'")
+            yield {"type": "audio", "data": b""}  # pragma: no cover
+
+    monkeypatch.setattr(edge_tts, "Communicate", _ForbiddenCommunicate)
+    monkeypatch.setattr(edge_tts, "__version__", "7.4.2", raising=False)
+    monkeypatch.setattr(edge_tts.constants, "SEC_MS_GEC_VERSION", "2-143.0.3650.75", raising=False)
+
+    with pytest.raises(ProviderError, match="系统时间偏差"):
+        await _edge_provider().synthesize(SpeechRequest(text="测试"), None)
+
+
 def test_edge_tts_needs_no_base_url_or_api_key(tmp_path):
     service = SpeechService(
         _config(tts_provider="edge-tts", tts_base_url="", tts_api_key=""),
@@ -370,3 +414,135 @@ def test_edge_tts_personal_voice_requires_voice_id(tmp_path):
 
     with pytest.raises(ValueError, match="voice ID"):
         service.save_voice_profile("", {"name": "缺 ID", "engine": "edge-tts"})
+
+
+@pytest.mark.asyncio
+async def test_speech_service_resolves_cross_engine_archetypes(tmp_path, monkeypatch):
+    from src.tts.archetypes import auto_cast_archetype, list_archetypes
+
+    edge_service = SpeechService(_config(tts_provider="edge-tts", tts_base_url=""), tmp_path / "cache-edge")
+    edge_provider = _FakeProvider()
+    monkeypatch.setattr(edge_service, "_provider", lambda: edge_provider)
+    await edge_service.synthesize(SpeechRequest(text="你好", voice="archetype:female_teen", language="zh-CN"))
+    assert edge_provider.requests[0].voice == "zh-CN-XiaoyiNeural"
+
+    openai_service = SpeechService(_config(tts_provider="openai-compatible"), tmp_path / "cache-oa")
+    oa_provider = _FakeProvider()
+    monkeypatch.setattr(openai_service, "_provider", lambda: oa_provider)
+    await openai_service.synthesize(SpeechRequest(text="Hello", voice="archetype:male_mature", language="en-US"))
+    assert oa_provider.requests[0].voice == "onyx"
+
+    with pytest.raises(SpeechServiceError, match="未知"):
+        await edge_service.synthesize(SpeechRequest(text="测试", voice="archetype:does_not_exist"))
+
+    assert len(list_archetypes()) == 10
+    first = auto_cast_archetype("酒馆老板")
+    second = auto_cast_archetype("酒馆老板")
+    assert first.ref == second.ref
+    assert first.ref.startswith("archetype:")
+    avoided = auto_cast_archetype("酒馆老板", used_refs={first.ref})
+    assert avoided.ref != first.ref
+
+
+@pytest.mark.asyncio
+async def test_web_speech_preview_uses_fixed_sample_text(tmp_path, monkeypatch):
+    service = SpeechService(_config(tts_provider="edge-tts", tts_base_url=""), tmp_path / "cache")
+    captured: list[SpeechRequest] = []
+
+    class _CaptureProvider:
+        async def synthesize(self, request, voice):
+            captured.append(request)
+            return ProviderAudio(body=b"sample-mp3", content_type="audio/mpeg")
+
+    monkeypatch.setattr(service, "_provider", lambda: _CaptureProvider())
+    web_speech = WebSpeechService(SpeechDependencies(
+        backend=service,
+        plugin_host=None,
+        get_instance=lambda _key: None,
+        parse_game_key=lambda raw: (raw,),
+    ))
+
+    audio = await web_speech.preview_voice("archetype:female_youth", language="zh-CN", speed=1.0)
+    assert audio.body == b"sample-mp3"
+    assert captured and "你好" in captured[0].text
+    assert web_speech.list_voices()["archetypes"]
+
+
+@pytest.mark.asyncio
+async def test_local_kokoro_config_catalog_and_archetype_resolution(tmp_path, monkeypatch):
+    from src.tts.local_models import ESPEAK_FILES, INSTALL_META, MODEL_ID, REQUIRED_FILES
+    from src.tts.providers import _normalize_remote_voice_payload
+
+    update = prepare_config_update({"tts_provider": "browser"}, {"tts_provider": "local-kokoro"})
+    assert update.error == ""
+    assert update.state["tts_provider"] == "local-kokoro"
+
+    service = SpeechService(
+        _config(tts_provider="local-kokoro", tts_base_url="", tts_api_key=""),
+        tmp_path / "cache",
+        models_dir=tmp_path / "tts-models",
+    )
+    assert service.backend_enabled is True
+    status = service.local_tts_status()
+    assert status["installed"] is False
+    assert status["speakers"] == 103
+
+    # 模拟已落盘完整模型文件后校验通过，且启用中不允许卸载（fail closed）
+    model_dir = tmp_path / "tts-models" / MODEL_ID
+    files_meta = {}
+    for rel in (*REQUIRED_FILES, *ESPEAK_FILES):
+        target = model_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"kokoro")
+        files_meta[rel] = {"size": 6, "sha256": "0" * 64}
+    (model_dir / INSTALL_META).write_text(
+        __import__("json").dumps({"total_bytes": 6 * len(files_meta), "files": files_meta}),
+        encoding="utf-8",
+    )
+    assert service.local_tts_status()["installed"] is True
+    with pytest.raises(SpeechServiceError, match="先切换"):
+        service.uninstall_local_tts()
+
+    provider = _FakeProvider()
+    monkeypatch.setattr(service, "_provider", lambda: provider)
+    await service.synthesize(SpeechRequest(text="测试离线语音", voice="archetype:female_teen", language="zh-CN"))
+    assert provider.requests[0].voice == "kokoro:38"
+
+    web_speech = WebSpeechService(SpeechDependencies(
+        backend=service,
+        plugin_host=None,
+        get_instance=lambda _key: None,
+        parse_game_key=lambda raw: (raw,),
+    ))
+    catalog = web_speech.list_voices()
+    assert any(item["id"] == "kokoro:57" for item in catalog["voices"])
+
+    # SiliconFlow 预设目录与动态音色解析
+    sf_service = SpeechService(
+        _config(tts_provider="openai-compatible", tts_base_url="https://api.siliconflow.cn/v1"),
+        tmp_path / "cache-sf",
+    )
+    sf_catalog = WebSpeechService(SpeechDependencies(
+        backend=sf_service,
+        plugin_host=None,
+        get_instance=lambda _key: None,
+        parse_game_key=lambda raw: (raw,),
+    )).list_voices()
+    assert any("CosyVoice2" in item["id"] for item in sf_catalog["voices"])
+
+    parsed = _normalize_remote_voice_payload({"result": [{"uri": "speech:demo:1", "customName": "测试音色"}]})
+    assert parsed == [{
+        "id": "speech:demo:1",
+        "name": "测试音色",
+        "engine": "openai-compatible",
+        "voice_id": "speech:demo:1",
+        "language": "",
+        "description": "",
+        "plugin_id": "",
+        "plugin_name": "",
+        "preview_url": "",
+        "license": "provider",
+        "source": "remote",
+    }]
+
+

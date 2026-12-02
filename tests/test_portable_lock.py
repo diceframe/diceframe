@@ -35,7 +35,7 @@ def test_edge_tts_lock_uses_sec_ms_gec_v2_compatible_release() -> None:
         assert pinned
         pinned_version = tuple(map(int, pinned.group(1).split(".")))
         assert pinned_version >= minimum_version
-        assert pinned_version >= (7, 3, 1)
+        assert pinned_version >= (7, 4, 2)
 
 
 def test_portable_lock_rejects_missing_direct_dependency(tmp_path: Path) -> None:

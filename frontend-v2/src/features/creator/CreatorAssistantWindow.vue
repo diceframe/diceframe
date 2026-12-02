@@ -89,7 +89,7 @@ function onWindowPointerDown(event: PointerEvent) {
       class="creator-window-panel"
       @close="emit('close')"
       @toggle-expanded="expanded = !expanded"
-      @files-changed="loadProjectFiles"
+      @files-changed="paths => { void loadProjectFiles(); emit('files-changed', paths) }"
     />
 
     <!-- Overview sidebar (expanded mode only) -->

@@ -814,7 +814,7 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
           v-for="item in tokenItems"
           :key="item.token.id"
           class="grid-token"
-          :class="{ current: item.token.isCurrent, targeted: item.token.id === targetId, defeated: item.token.isDefeated, dying: item.token.isDying, own: item.token.isOwn, enemy: item.token.side === 'enemy' }"
+          :class="{ current: item.token.isCurrent, targeted: item.token.id === targetId, defeated: item.token.isDefeated, dying: item.token.isDying, own: item.token.isOwn, enemy: item.token.side === 'enemy', 'zone-affected': item.token.zoneIds.length > 0 }"
           :style="{ '--token-hue': item.hue }"
           :data-token="item.token.id"
           role="button"
@@ -826,6 +826,13 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
           @keydown.enter="emit('selectToken', item.token.id)"
         >
           <title>{{ item.token.name }} · {{ labels.hp }} {{ item.token.hp }}/{{ item.token.maxHp }}</title>
+
+          <!-- S0-GEO2: 真实受区域影响的单位（服务器按单位级判定算好，不是"在模板内"） -->
+          <circle
+            v-if="item.token.zoneIds.length"
+            class="grid-token-zone-ring"
+            :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r + 7"
+          />
 
           <!-- Current turn aura + rotating ring -->
           <circle v-if="item.token.isCurrent" class="grid-token-current-aura" :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r + 6" />
@@ -958,8 +965,8 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
 <style scoped>
 .grid-board {
   position: relative;
-  border: 1px solid color-mix(in srgb, var(--df-border, #806b46) 62%, rgba(210, 178, 112, .24));
   border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--df-border, #806b46) 62%, rgba(210, 178, 112, .24));
   overflow: hidden;
   background: radial-gradient(circle at 50% 35%, #162230, #0a1017 78%);
   box-shadow: inset 0 0 64px rgba(0, 0, 0, .62), 0 14px 36px rgba(0, 0, 0, .42);
@@ -1328,4 +1335,6 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
   .grid-token, .grid-cell-reachable, .grid-token-hp { transition: none; }
   .grid-token-current-aura, .grid-floater { animation: none; }
 }
+/* S0-GEO2：真实受区域影响的单位（服务器按单位层判定算好）。 */
+.grid-token-zone-ring { fill: none; stroke: #8fd0ff; stroke-width: 2; opacity: .9; pointer-events: none; }
 </style>

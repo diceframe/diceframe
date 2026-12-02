@@ -2905,6 +2905,16 @@
             ],
             "count": 2
           }
+        },
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
         }
       ],
       "traits": []
@@ -3508,7 +3518,19 @@
           "long_range": 5
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Cunning Action",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "dash",
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -3564,6 +3586,9 @@
       ],
       "actions": [],
       "traits": [
+        {
+          "id": "swarm"
+        },
         {
           "id": "water_breathing"
         }
@@ -3629,7 +3654,18 @@
           ]
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -5130,6 +5166,9 @@
       "traits": [
         {
           "id": "spider_climb"
+        },
+        {
+          "id": "swarm"
         }
       ]
     },
@@ -6468,7 +6507,18 @@
           "long_range": 320
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -6587,7 +6637,18 @@
           "long_range": 5
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -7152,7 +7213,11 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
     },
     {
       "id": "swarm-of-rats",
@@ -7206,7 +7271,11 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
     },
     {
       "id": "swarm-of-ravens",
@@ -7260,7 +7329,11 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
     },
     {
       "id": "violet-fungus",
@@ -7998,7 +8071,18 @@
           }
         }
       ],
-      "actions": [],
+      "actions": [
+        {
+          "id": "convert-0",
+          "name": "Nimble Escape",
+          "kind": "convert_action",
+          "cost": "bonus_action",
+          "grants": [
+            "disengage",
+            "hide"
+          ]
+        }
+      ],
       "traits": []
     },
     {
@@ -9816,6 +9900,68 @@
       "traits": []
     },
     {
+      "id": "swarm-of-venomous-snakes",
+      "name": "Swarm of Venomous Snakes",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_swarm-of-venomous-snakes",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "medium",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 14,
+      "hp": 36,
+      "hit_dice": "8d8",
+      "speeds": {
+        "walk": 30,
+        "swim": 30
+      },
+      "abilities": {
+        "str": 8,
+        "dex": 18,
+        "con": 11,
+        "int": 1,
+        "wis": 10,
+        "cha": 3
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [],
+      "senses": {
+        "blindsight": 10
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bites-0",
+          "name": "Bites",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "1d8+4",
+              "type": "piercing"
+            },
+            {
+              "dice": "3d6",
+              "type": "poison"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [],
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
+    },
+    {
       "id": "wererat",
       "name": "Wererat",
       "source_ref": "srd-5.2.1:creatures:srd-2024_wererat",
@@ -10674,6 +10820,85 @@
         }
       ],
       "traits": []
+    },
+    {
+      "id": "swarm-of-crawling-claws",
+      "name": "Swarm of Crawling Claws",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_swarm-of-crawling-claws",
+      "creature_type": "undead",
+      "subtype": "",
+      "size": "medium",
+      "cr": "3",
+      "xp": 700,
+      "proficiency_bonus": 2,
+      "armor_class": 12,
+      "hp": 49,
+      "hit_dice": "11d8",
+      "speeds": {
+        "walk": 30,
+        "climb": 30
+      },
+      "abilities": {
+        "str": 14,
+        "dex": 14,
+        "con": 11,
+        "int": 5,
+        "wis": 10,
+        "cha": 4
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {
+        "blindsight": 30
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "charmed",
+        "exhaustion",
+        "frightened",
+        "grappled",
+        "incapacitated",
+        "paralyzed",
+        "petrified",
+        "poisoned",
+        "prone",
+        "restrained",
+        "stunned"
+      ],
+      "attacks": [
+        {
+          "id": "swarm-of-grasping-hands-0",
+          "name": "Swarm of Grasping Hands",
+          "attack_bonus": 4,
+          "damage": [
+            {
+              "dice": "4d8+2",
+              "type": "necrotic"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "medium",
+              "duration": "until_stand"
+            }
+          ]
+        }
+      ],
+      "actions": [],
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
     },
     {
       "id": "warrior-veteran",
@@ -12203,14 +12428,7 @@
       "Rampage (Bonus Action: movement)"
     ],
     "goblin-boss": [
-      "Nimble Escape (Bonus Action: conversion)",
       "Redirect Attack (Reaction)"
-    ],
-    "goblin-minion": [
-      "Nimble Escape (Bonus Action: conversion)"
-    ],
-    "goblin-warrior": [
-      "Nimble Escape (Bonus Action: conversion)"
     ],
     "gray-ooze": [
       "Corrosive Form"
@@ -12254,9 +12472,6 @@
     "octopus": [
       "Compression",
       "Ink Cloud (Reaction)"
-    ],
-    "panther": [
-      "Nimble Escape (Bonus Action: conversion)"
     ],
     "pirate": [
       "Enthralling Panache",
@@ -12317,9 +12532,6 @@
       "Heart Sight",
       "Invisibility"
     ],
-    "spy": [
-      "Cunning Action (Bonus Action: other)"
-    ],
     "steam-mephit": [
       "Blurred Form",
       "Death Burst"
@@ -12327,24 +12539,8 @@
     "stirge": [
       "Proboscis (rider)"
     ],
-    "swarm-of-bats": [
-      "Swarm"
-    ],
-    "swarm-of-insects": [
-      "Swarm"
-    ],
-    "swarm-of-piranhas": [
-      "Swarm"
-    ],
-    "swarm-of-rats": [
-      "Swarm"
-    ],
     "swarm-of-ravens": [
-      "Cacophony",
-      "Swarm"
-    ],
-    "tiger": [
-      "Nimble Escape (Bonus Action: conversion)"
+      "Cacophony"
     ],
     "troll-limb": [
       "Regeneration",
@@ -12565,7 +12761,6 @@
       "Tentacle"
     ],
     "saber-toothed-tiger": [
-      "Nimble Escape (Bonus Action: conversion)",
       "Running Leap"
     ],
     "salamander": [
@@ -12590,12 +12785,6 @@
       "Multiattack",
       "Shape-Shift (Bonus Action: form)"
     ],
-    "swarm-of-crawling-claws": [
-      "Swarm"
-    ],
-    "swarm-of-venomous-snakes": [
-      "Swarm"
-    ],
     "troll": [
       "Loathsome Limbs (4/Day)",
       "Regeneration"
@@ -12608,13 +12797,11 @@
       "Unicorn's Blessing (Bonus Action: spell)"
     ],
     "vampire-familiar": [
-      "Deathless Agility (Bonus Action: conversion)",
       "Umbral Dagger (condition without a stated duration)",
       "Vampiric Connection"
     ],
     "vampire-spawn": [
       "Bite",
-      "Deathless Agility (Bonus Action: conversion)",
       "Multiattack",
       "Vampire Weakness"
     ],

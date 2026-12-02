@@ -14,9 +14,12 @@ from urllib.parse import urlparse, urlunparse
 
 import aiohttp
 
+from src.localization.messages import t as _t
 from src.openai_endpoints import openai_endpoint_url
 
 from .contracts import SpeechRequest, VoiceProfile
+from .local_models import LocalTtsModelError
+from .local_service import LocalKokoroService
 
 
 MAX_UPSTREAM_AUDIO_BYTES = 20 * 1024 * 1024
@@ -154,10 +157,29 @@ class EdgeTtsProvider(SpeechProvider):
         except (asyncio.TimeoutError, TimeoutError) as exc:
             raise ProviderError(f"Edge TTS 合成超时（{self.timeout_seconds:.0f} 秒）") from exc
         except (edge_tts.exceptions.EdgeTTSException, aiohttp.ClientError, OSError) as exc:
-            raise ProviderError(f"Edge TTS 合成失败：{exc}") from exc
+            raise ProviderError(_format_edge_tts_error(exc, edge_tts)) from exc
         if not body:
             raise ProviderError("Edge TTS 返回了空音频")
         return ProviderAudio(body=body, content_type="audio/mpeg")
+
+
+def _format_edge_tts_error(exc: Exception, edge_tts_module: Any) -> str:
+    status = getattr(exc, "status", None)
+    message = str(exc)
+    is_403 = status == 403 or "403," in message or "HTTP 403" in message
+    if not is_403:
+        return _t("tts.service.edge_generic_error", message=message)
+    version = str(getattr(edge_tts_module, "__version__", "") or "").strip()
+    constants = getattr(edge_tts_module, "constants", None)
+    gec_version = str(getattr(constants, "SEC_MS_GEC_VERSION", "") or "").strip()
+    if gec_version.startswith("1-"):
+        ver_note = (
+            _t("tts.service.edge_403_outdated_ver", version=version, gec=gec_version)
+            if version else _t("tts.service.edge_403_outdated_gec", gec=gec_version)
+        )
+        return _t("tts.service.edge_403_outdated", note=ver_note)
+    ver_note = _t("tts.service.edge_403_ver_note", version=version) if version else ""
+    return _t("tts.service.edge_403_generic", note=ver_note)
 
 
 async def _collect_edge_audio(communicate: Any) -> bytes:
@@ -203,6 +225,129 @@ def _gpt_language(value: str) -> str:
     if text.startswith("ja") or text.startswith("jp"):
         return "ja"
     return "zh"
+
+
+class LocalKokoroProvider(SpeechProvider):
+    """On-demand offline Kokoro-82M-v1.1-zh provider via isolated loopback worker."""
+
+    provider_id = "local-kokoro"
+    DEFAULT_VOICE = "kokoro:57"
+
+    def __init__(self, *, local_service: LocalKokoroService, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._local_service = local_service
+
+    async def synthesize(self, request: SpeechRequest, voice: VoiceProfile | None) -> ProviderAudio:
+        voice_id = (voice.voice_id if voice else "") or request.voice or self.DEFAULT_VOICE
+        try:
+            body, content_type = await self._local_service.synthesize(
+                request.text,
+                voice=voice_id,
+                speed=request.speed,
+                timeout_seconds=self.timeout_seconds,
+            )
+        except LocalTtsModelError as exc:
+            raise ProviderError(str(exc)) from exc
+        return ProviderAudio(body=body, content_type=content_type)
+
+
+async def fetch_openai_compatible_voices(
+    *,
+    base_url: str,
+    api_key: str = "",
+    proxy_url: str = "",
+    timeout_seconds: float = 8.0,
+) -> list[dict[str, Any]]:
+    """Best-effort fetch of dynamic voice lists from OpenAI-compatible TTS providers.
+
+    Probes SiliconFlow's ``/audio/voice/list`` and generic ``/audio/voices``
+    endpoints and normalizes returned entries into DiceFrame voice dicts.
+    """
+    clean_base = str(base_url or "").strip()
+    if not clean_base:
+        return []
+    headers: dict[str, str] = {"Accept": "application/json"}
+    if api_key.strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+    endpoints = (
+        openai_endpoint_url(clean_base, "audio/voice/list"),
+        openai_endpoint_url(clean_base, "audio/voices"),
+    )
+    timeout = aiohttp.ClientTimeout(total=max(3.0, min(float(timeout_seconds), 20.0)))
+    proxy = proxy_url.strip() or None
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            for url in endpoints:
+                try:
+                    async with session.get(url, headers=headers, proxy=proxy) as resp:
+                        if resp.status >= 400:
+                            continue
+                        payload = await resp.json(content_type=None)
+                except (aiohttp.ClientError, TimeoutError, ValueError):
+                    continue
+                parsed = _normalize_remote_voice_payload(payload)
+                if parsed:
+                    return parsed
+    except (aiohttp.ClientError, TimeoutError, OSError):
+        return []
+    return []
+
+
+def _normalize_remote_voice_payload(payload: Any) -> list[dict[str, Any]]:
+    items: Any = None
+    if isinstance(payload, list):
+        items = payload
+    elif isinstance(payload, dict):
+        for key in ("result", "voices", "data", "items"):
+            if isinstance(payload.get(key), list):
+                items = payload[key]
+                break
+    if not isinstance(items, list):
+        return []
+    results: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in items:
+        if isinstance(item, str):
+            vid = item.strip()
+            name = vid
+            lang = ""
+            desc = ""
+        elif isinstance(item, dict):
+            vid = str(
+                item.get("uri")
+                or item.get("voice_id")
+                or item.get("id")
+                or item.get("voice")
+                or item.get("name")
+                or ""
+            ).strip()
+            name = str(
+                item.get("customName")
+                or item.get("display_name")
+                or item.get("name")
+                or vid
+            ).strip()
+            lang = str(item.get("language") or item.get("lang") or "").strip()
+            desc = str(item.get("description") or item.get("model") or "").strip()
+        else:
+            continue
+        if not vid or vid in seen:
+            continue
+        seen.add(vid)
+        results.append({
+            "id": vid,
+            "name": name or vid,
+            "engine": "openai-compatible",
+            "voice_id": vid,
+            "language": lang,
+            "description": desc,
+            "plugin_id": "",
+            "plugin_name": "",
+            "preview_url": "",
+            "license": "provider",
+            "source": "remote",
+        })
+    return results
 
 
 def _content_type_for_format(value: str) -> str:

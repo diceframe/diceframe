@@ -82,10 +82,10 @@ AI_SLOT_WAIT_SECONDS = 2.0
 MAX_TRACKED_BUCKETS = 2000
 
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-# 凭据兑换端点与登录共用限流桶：两者都能用于暴力猜测 owner 访问权。
-_LOGIN_PATHS = frozenset({"/api/login", "/api/pairing/claim"})
+# 凭据兑换端点与登录共用限流桶：两者都能用于暴力猜测 owner 访问权或刷通行码。
+_LOGIN_PATHS = frozenset({"/api/login", "/api/pairing/claim", "/api/player-passports"})
 _ROOM_PASSWORD_PATH = re.compile(r"^/api/games/([^/]+)/verify-room-password/?$")
-_BUILDER_PATH = re.compile(r"^/api/rules/[^/]+/builder/(?:choices|validate|derive|finalize)$")
+_BUILDER_PATH = re.compile(r"^/api/rules/[^/]+/builder/(?:choices|validate|derive|finalize|roll-abilities)$")
 _AI_EXACT_PATHS = frozenset({
     "/api/generate-world",
     "/api/generate-rule",
@@ -100,6 +100,7 @@ _AI_EXACT_PATHS = frozenset({
     "/api/assistant/speech",
     "/api/assistant/transcription",
     "/api/tts/test",
+    "/api/tts/preview",
 })
 _AI_GAME_SUFFIXES = (
     "/action",

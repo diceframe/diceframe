@@ -136,7 +136,7 @@ def normalize_position(raw: Any, board: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def normalize_positions(
-    raw: Any, board: Mapping[str, Any],
+    raw: Any, board: Mapping[str, Any], *, share: frozenset[str] = frozenset(),
 ) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, Mapping) or not raw:
         raise SpatialError(
@@ -149,7 +149,7 @@ def normalize_positions(
         if not actor:
             raise SpatialError("INVALID_POSITION", "spatial position actor id is empty")
         result[actor] = normalize_position(value, board)
-    _reject_overlaps(result, "GRID_START_OVERLAP")
+    _reject_overlaps(result, "GRID_START_OVERLAP", share)
     return result
 
 
@@ -167,8 +167,10 @@ def fits_board(board: Mapping[str, Any], position: Mapping[str, Any]) -> bool:
 
 
 #: 体型占几格。2024 规则里 Tiny/Small/Medium 都是一个 5 尺格，Large 2×2，
-#: Huge 3×3，Gargantuan 4×4。这是 token 的几何事实，与区域形状（谁在锥形里）
-#: 是两条独立的数据：区域投影读的是"哪些格被覆盖"，不读体型。
+#: Huge 3×3，Gargantuan 4×4。这是 token 的几何事实，也是区域判定的右操作数：
+#: "这只单位在不在区域内"问的是形状与**它自己的底座**有没有正面积相交
+#: （S0-GEO2 D4），所以这里算出来的 w/h 会一路走到 `area_intersects_position`。
+#: 在 S0-GEO2 之前，区域投影读的是"哪些格被覆盖"，与体型无关；现在有关了。
 _SIZE_FOOTPRINT = {
     "tiny": 1, "small": 1, "medium": 1,
     "large": 2, "huge": 3, "gargantuan": 4,
@@ -196,16 +198,26 @@ def occupied_cells(position: Mapping[str, Any]) -> set[tuple[int, int]]:
     }
 
 
-def _reject_overlaps(positions: Mapping[str, Mapping[str, Any]], code: str) -> None:
+def _reject_overlaps(
+    positions: Mapping[str, Mapping[str, Any]], code: str,
+    share: frozenset[str] = frozenset(),
+) -> None:
+    """Two tokens may only share a cell when one of them is a swarm.
+
+    开局的坐标同样是"占据"的一部分：群体和生物同格开局是合法的（它本来就能站在
+    别人身上），而 `combat.started` 的重放会走同一条检查，所以豁免必须在这里，
+    不能只在移动入口。
+    """
+
     claimed: dict[tuple[int, int], str] = {}
     for actor_id in sorted(positions):
         for cell in occupied_cells(positions[actor_id]):
             other = claimed.get(cell)
-            if other is not None:
+            if other is not None and actor_id not in share and other not in share:
                 raise SpatialError(
                     code, f"{other} and {actor_id} occupy the same cell {cell}",
                 )
-            claimed[cell] = actor_id
+            claimed.setdefault(cell, actor_id)
 
 
 def chebyshev(first: Mapping[str, Any], second: Mapping[str, Any]) -> int:
@@ -307,6 +319,48 @@ def move_cost_ft(
     return distance_ft(board, position_of(combat, actor_id), target)
 
 
+def _intent_swarm_ids(payload: Mapping[str, Any]) -> frozenset[str]:
+    """swarm 档案 id，从 `combat.start` 的意图里取（此时 combat 还不存在）。"""
+
+    found: set[str] = set()
+    for enemy in payload.get("enemies") or []:
+        if not isinstance(enemy, Mapping):
+            continue
+        traits = enemy.get("traits") or []
+        if not isinstance(traits, list):
+            continue
+        if _declares_swarm(traits):
+            found.add(f"enemy:{enemy.get('id')}")
+    return frozenset(found)
+
+
+def _declares_swarm(traits: Any) -> bool:
+    if not isinstance(traits, list):
+        return False
+    return any(
+        isinstance(row, Mapping) and str(row.get("id") or "") == "swarm"
+        for row in traits
+    )
+
+
+def swarm_actor_ids(combat: Mapping[str, Any]) -> frozenset[str]:
+    """Actors whose stat block declares the ``swarm`` trait.
+
+    这里重复了一遍 ``primitives.trait_ids`` 的判定，是**故意的**：spatial 是叶子
+    模块，整个文件不 import 任何战斗包内的东西（否则 move/占据与 reducer 会成环）。
+    重复的是三行谓词，不是规则。
+    """
+
+    enemies = combat.get("enemies") or {}
+    if not isinstance(enemies, Mapping):
+        return frozenset()
+    return frozenset(
+        f"enemy:{enemy_id}"
+        for enemy_id, enemy in enemies.items()
+        if isinstance(enemy, Mapping) and _declares_swarm(enemy.get("traits"))
+    )
+
+
 def check_move(
     combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
     *, budget_ft: int, approach_sources: Iterable[str] = (),
@@ -328,14 +382,21 @@ def check_move(
     if chebyshev(start, target) == 0:
         raise SpatialError("GRID_MOVE_NO_DISTANCE", "target cell is the current cell")
     positions = combat.get("spatial_position") or {}
+    # S0-MM10C：群体可以与他人共享格子，而且**双向**——它走进别人的格子、
+    # 别人走进它的格子都成立。原文是 "occupy another creature's space and vice
+    # versa"，所以两条都要放行，只放一条等于只读了一半。
+    sharing = swarm_actor_ids(combat)
+    mover_shares_space = str(actor_id) in sharing
     claimed: dict[tuple[int, int], str] = {}
     for other_id, other in positions.items():
         if str(other_id) == str(actor_id) or not isinstance(other, Mapping):
             continue
+        if str(other_id) in sharing:
+            continue
         for cell in occupied_cells(other):
             claimed[cell] = str(other_id)
     for cell in occupied_cells(target):
-        if cell in claimed:
+        if cell in claimed and not mover_shares_space:
             raise SpatialError(
                 "GRID_MOVE_CELL_OCCUPIED",
                 f"target cell {cell} is occupied by {claimed[cell]}",
@@ -413,7 +474,9 @@ def start_input(
     if "board" not in payload:
         raise SpatialError("INVALID_BOARD", "spatial_positions requires board")
     board = normalize_board(payload.get("board"))
-    positions = normalize_positions(payload.get("spatial_positions"), board)
+    positions = normalize_positions(
+        payload.get("spatial_positions"), board, share=_intent_swarm_ids(payload),
+    )
     return board, positions
 
 
@@ -453,7 +516,9 @@ def apply_started(combat: dict[str, Any], event: Mapping[str, Any]) -> None:
     """
 
     board = normalize_board(event.get("board"))
-    positions = normalize_positions(event.get("spatial_position"), board)
+    positions = normalize_positions(
+        event.get("spatial_position"), board, share=swarm_actor_ids(combat),
+    )
     initiative = [str(actor) for actor in combat.get("initiative") or []]
     missing = sorted(actor for actor in initiative if actor not in positions)
     if missing:
@@ -506,9 +571,15 @@ def _sign(value: int) -> int:
 def _occupied_by_other(
     combat: Mapping[str, Any], actor_id: str, candidate: Mapping[str, Any],
 ) -> bool:
+    sharing = swarm_actor_ids(combat)
+    if str(actor_id) in sharing:
+        # 群体走到哪都不被占格拦住：推挤、传送、寻路读的是同一条判定。
+        return False
     claimed: set[tuple[int, int]] = set()
     for other_id, other in (combat.get("spatial_position") or {}).items():
         if str(other_id) == str(actor_id) or not isinstance(other, Mapping):
+            continue
+        if str(other_id) in sharing:
             continue
         for cell in occupied_cells(other):
             claimed.add(cell)
@@ -704,19 +775,18 @@ def guard_automatic_intent(
 
 # --- areas of effect -------------------------------------------------------
 #
-# 本步只实现轴对齐的四种形状。锥与线需要「旋转多边形 ∩ 格」（S0-GEO1 D2），
+# 本步只实现轴对齐的四种形状。锥与线需要「旋转多边形 ∩ 单位」（S0-GEO1 D2），
 # 留到步 3：现在没有任何一条已实现的区域法术用到它们，先造只会得到没人跑的
 # 分支，而且很容易让「任意角」悄悄退化成 8 方向查表。
 #
-# 2024 DMG：源点取格交点，某格被覆盖 ≥ 半格即整格受影响。所以判定不是点到点
-# 距离，而是「格与形状的交面积」。格心法看起来更简单，但它与规则差得远（20 尺
-# 球：Chebyshev 81 格、格心欧氏 49 格、半格覆盖 45 格）。
+# S0-GEO2 D4/D5：被影响的是**单位**，不是格。问的是「形状与这个 token 的底座
+# 有没有正面积相交」，没有覆盖率门槛，也没有格枚举。格只是底座的度量单位
+# （footprint 以格计），不是被判断的对象。
 
 AREA_SHAPES_IMPLEMENTED = frozenset({"sphere", "cube", "cylinder", "emanation"})
 AREA_SHAPES_RESERVED = frozenset({"cone", "line"})
-_HALF_CELL = 0.5
-#: 恰好落在一半的格按「≥」计入；浮点求交的误差可能把它推到另一侧。
-_AREA_EPSILON = 1e-9
+#: 只挡「零面积相切」，不是阈值：0.01 ft² 的擦碰照样算命中（D5）。
+_AREA_TOUCH_EPSILON_FT2 = 1e-6
 
 
 def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
@@ -726,16 +796,21 @@ def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
     return {"x": x, "y": y}
 
 
-def area_covered_cells(
+def area_intersects_position(
     board: Mapping[str, Any], area: Mapping[str, Any],
-) -> set[tuple[int, int]]:
-    """Every cell covered by at least half, per the 2024 grid rule.
+    position: Mapping[str, Any],
+) -> bool:
+    """Whether the area overlaps this token's footprint with positive area.
 
-    The area is ``{shape, size_ft, origin_point}`` where ``origin_point`` is a
-    grid intersection in cell coordinates.  ``cube`` is centred on the origin,
-    matching what theater combat already assumes (``± size/2``); the cube's face
-    orientation is not modelled yet -- that needs the direction field the
-    reserved shapes bring.
+    The judged object is the unit (S0-GEO2 D4): a 3x3 creature is one 15x15 ft
+    rectangle, not nine separate "is this cell covered" questions.  Any positive
+    overlap counts (D5) -- ``_AREA_TOUCH_EPSILON_FT2`` only keeps a template that
+    merely touches the footprint edge out; it is not a coverage threshold.
+
+    ``origin_point`` may be any point, not necessarily a grid intersection:
+    where the template was put is input, not a rule (D8).  ``cube`` is still
+    centred on that point -- 2024 PHB puts a cube's origin on one of its faces,
+    which needs the direction field the reserved shapes bring.
     """
 
     shape = str(area.get("shape") or "sphere")
@@ -752,54 +827,62 @@ def area_covered_cells(
     if size <= 0:
         raise SpatialError("INVALID_AREA", "area size_ft must be positive")
     raw_origin = area.get("origin_point")
-    if not isinstance(raw_origin, Mapping):
+    if (
+        not isinstance(raw_origin, Mapping)
+        or raw_origin.get("x") is None
+        or raw_origin.get("y") is None
+    ):
         raise SpatialError("MISSING_AREA_ORIGIN", "grid area needs origin_point")
-    ox = float(raw_origin.get("x", 0) or 0) * cell
-    oy = float(raw_origin.get("y", 0) or 0) * cell
+    ox = float(raw_origin["x"]) * cell
+    oy = float(raw_origin["y"]) * cell
+    x0, y0, x1, y1 = _footprint_rect(position, cell)
     if shape == "cube":
         half = size / 2.0
-        return _box_cells(ox - half, oy - half, ox + half, oy + half, cell)
+        shared = _rect_rect_area(
+            ox - half, oy - half, ox + half, oy + half, x0, y0, x1, y1,
+        )
+        return shared > _AREA_TOUCH_EPSILON_FT2
+    if shape == "emanation" and isinstance(area.get("origin_footprint"), Mapping):
+        # D&D 2024 Emanation 从源生物底座边缘向外延伸 size_ft：若显式提供多格
+        # origin_footprint，按两底座矩形之间的最短欧氏距离严格小于 size_ft 判定。
+        ofp = area["origin_footprint"]
+        ow = max(1, int(ofp.get("w", 1) or 1)) * cell
+        oh = max(1, int(ofp.get("h", 1) or 1)) * cell
+        sx0, sy0 = ox - ow / 2.0, oy - oh / 2.0
+        sx1, sy1 = ox + ow / 2.0, oy + oh / 2.0
+        dx = max(0.0, max(sx0 - x1, x0 - sx1))
+        dy = max(0.0, max(sy0 - y1, y0 - sy1))
+        return math.hypot(dx, dy) < float(size) - 1e-9
     # sphere / cylinder / emanation: a disc.  Height is stored, not judged
     # (S0-GEO1 D3 -- the board has no levels yet).
-    return _disc_cells(ox, oy, float(size), cell)
+    shared = _circle_rect_area(ox, oy, float(size), x0, y0, x1, y1)
+    return shared > _AREA_TOUCH_EPSILON_FT2
 
 
-def area_contains_position(
-    board: Mapping[str, Any], area: Mapping[str, Any],
-    position: Mapping[str, Any],
-) -> bool:
-    """Whether any cell this token occupies is in the area."""
+def _footprint_rect(
+    position: Mapping[str, Any], cell: int,
+) -> tuple[float, float, float, float]:
+    """The token's footprint in feet, as ``x0, y0, x1, y1``."""
 
-    return bool(occupied_cells(position) & area_covered_cells(board, area))
-
-
-def _box_cells(
-    x0: float, y0: float, x1: float, y1: float, cell: int,
-) -> set[tuple[int, int]]:
-    need = _HALF_CELL * cell * cell - _AREA_EPSILON
-    cells: set[tuple[int, int]] = set()
-    for i in range(math.floor(x0 / cell), math.floor(x1 / cell) + 1):
-        for j in range(math.floor(y0 / cell), math.floor(y1 / cell) + 1):
-            width = max(0.0, min(x1, (i + 1) * cell) - max(x0, i * cell))
-            height = max(0.0, min(y1, (j + 1) * cell) - max(y0, j * cell))
-            if width * height >= need:
-                cells.add((i, j))
-    return cells
+    footprint = position.get("footprint") or {}
+    width = max(1, int(footprint.get("w", 1) or 1))
+    height = max(1, int(footprint.get("h", 1) or 1))
+    x = int(position.get("x", 0) or 0)
+    y = int(position.get("y", 0) or 0)
+    return (x * cell, y * cell, (x + width) * cell, (y + height) * cell)
 
 
-def _disc_cells(
-    cx: float, cy: float, radius: float, cell: int,
-) -> set[tuple[int, int]]:
-    need = _HALF_CELL * cell * cell - _AREA_EPSILON
-    cells: set[tuple[int, int]] = set()
-    for i in range(math.floor((cx - radius) / cell), math.floor((cx + radius) / cell) + 1):
-        for j in range(math.floor((cy - radius) / cell), math.floor((cy + radius) / cell) + 1):
-            covered = _circle_rect_area(
-                cx, cy, radius, i * cell, j * cell, (i + 1) * cell, (j + 1) * cell,
-            )
-            if covered >= need:
-                cells.add((i, j))
-    return cells
+def _rect_rect_area(
+    ax0: float, ay0: float, ax1: float, ay1: float,
+    bx0: float, by0: float, bx1: float, by1: float,
+) -> float:
+    """Area shared by two axis-aligned rectangles; ``0.0`` when they miss."""
+
+    width = min(ax1, bx1) - max(ax0, bx0)
+    height = min(ay1, by1) - max(ay0, by0)
+    if width <= 0.0 or height <= 0.0:
+        return 0.0
+    return width * height
 
 
 def _circle_rect_area(

@@ -347,6 +347,8 @@ class WebUIBootstrap:
             await api.close_assistant_agent()
         if api is not None and hasattr(api, "close_hosted_combat"):
             await api.close_hosted_combat()
+        if api is not None and hasattr(api, "close_speech"):
+            api.close_speech()
         if api is not None and hasattr(api, "close_plugin_ruleset_runtime_source"):
             api.close_plugin_ruleset_runtime_source()
         plugin_host = app.get("plugin_host")

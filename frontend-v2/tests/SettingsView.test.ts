@@ -31,7 +31,7 @@ vi.mock('../src/stores/useSettingsStore', () => ({ useSettingsStore: () => mocks
 vi.mock('../src/composables/useToast', () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }) }))
 vi.mock('../src/composables/useConfirm', () => ({ useConfirm: () => ({ confirm: mocks.confirm }) }))
 vi.mock('../src/composables/useLocale', () => ({ useLocale: () => ({ t: (key: string) => key, locale: ref('en') }) }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: { section: 'models' } }), useRouter: () => ({ push: vi.fn(), replace: mocks.replace }) }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: { section: 'models' } }), useRouter: () => ({ push: vi.fn(), replace: mocks.replace }), onBeforeRouteLeave: vi.fn() }))
 vi.mock('../src/composables/useUpdateCheck', () => ({ useUpdateCheck: () => ({ updateInfo: ref(null), updateChecking: ref(false), checkForUpdates: vi.fn() }) }))
 vi.mock('../src/composables/useUpdater', () => ({
   shouldAutoDownloadUpdate: vi.fn(() => false), updateStateForVersion: vi.fn(),

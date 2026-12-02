@@ -32,12 +32,13 @@ export function useGame(){
   const routeUser = () => queryString(route.query.user)
   const currentGame = ref(routeGame() || readCurrentGame())
   const userId = ref(routeUser())
-  const detail = ref<GameDetail|null>(null), players = ref<Player[]>([]), log = ref<LogEntry[]>([]), liveNarration = ref(''), liveStory = ref<StorySequence | null>(null)
+  const detail = ref<GameDetail|null>(null), players = ref<Player[]>([]), npcs = ref<Array<Record<string, unknown>>>([]), log = ref<LogEntry[]>([]), liveNarration = ref(''), liveStory = ref<StorySequence | null>(null)
   const rulesetStateSignal = ref(0)
   const privateMessages = ref<PrivateMessage[]>([]), tableTalk = ref<TableTalkExchange[]>([]), map = ref<MapData>({locations:[]}), lore = ref<LoreKeywords>({}), loreEntries = ref<LoreEntry[]>([]), loading=ref(false), error=ref('')
   const checkReveals = ref<Record<string, CheckRevealRecord>>({}), diceRevealMode = ref<'auto'|'click'>('auto')
   // The GM closed the player entrance: stop reconnecting/polling until the player retries.
   const accessClosed = ref(false)
+  const connectionState = ref<'connected' | 'reconnecting' | 'polling'>('connected')
   let source:EventSource|null=null
   let unsubscribePeerEvents:(()=>void)|null=null
   // 轮询走共享调度器，避免每个 useGame 实例各起一个 interval。
@@ -52,7 +53,7 @@ export function useGame(){
   let eventCursor=''
   useScheduledPoll(() => { void refresh(true) }, 30000, () => fallbackPoll.value)
   useScheduledPoll(() => { if (!activeRefreshes) void refresh(true) }, 2000, () => tunnelPoll.value)
-  const signatures:Record<string,string> = { detail:'', players:'', log:'', privateMessages:'', tableTalk:'', map:'', loreEntries:'', lore:'' }
+  const signatures:Record<string,string> = { detail:'', players:'', npcs:'', log:'', privateMessages:'', tableTalk:'', map:'', loreEntries:'', lore:'' }
   // 登录 owner 在无玩家覆盖时拥有 GM 视图；选择普通玩家预览不继承 owner 的 GM 控件。
   const isGm = computed(()=>!!detail.value && ((!userId.value && hasAccessToken()) || (!!userId.value && detail.value.gm_uid===userId.value)))
   const actorId = computed(() => userId.value || (isGm.value ? detail.value?.gm_uid || '' : ''))
@@ -69,6 +70,7 @@ export function useGame(){
     stopLiveUpdates()
     detail.value = null
     players.value = []
+    npcs.value = []
     log.value = []
     checkReveals.value = {}
     diceRevealMode.value = 'auto'
@@ -81,6 +83,7 @@ export function useGame(){
     liveNarration.value = ''
     liveStory.value = null
     accessClosed.value = false
+    connectionState.value = 'connected'
     eventCursor = ''
     for (const key of Object.keys(signatures)) signatures[key] = ''
   }
@@ -151,6 +154,7 @@ export function useGame(){
     currentGame.value = ''
     detail.value = null
     players.value = []
+    npcs.value = []
     log.value = []
     checkReveals.value = {}
     diceRevealMode.value = 'auto'
@@ -231,7 +235,11 @@ export function useGame(){
       ])
       if(!current())return false
       if (d) setIfChanged('detail', detail, d)
-      if (c) setIfChanged('players', players, c.players||[])
+      if (c) {
+        setIfChanged('players', players, c.players||[])
+        const rawNpcs = (c as CharacterListResponse & { npcs?: Array<Record<string, unknown>> }).npcs
+        setIfChanged('npcs', npcs, Array.isArray(rawNpcs) ? rawNpcs : [])
+      }
       if (l) {
         setIfChanged('log', log, l.log||[])
         // 展示层附加信息：揭示标记与揭示方式（自动/点击）。
@@ -318,11 +326,13 @@ export function useGame(){
         scheduleSilentRefresh()
       })
       fallbackPoll.value = true
+      connectionState.value = 'connected'
       return
     }
     // shortcut: Quick Tunnels lack SSE; poll until the endpoint supports streaming.
     if (window.location.hostname.endsWith('.trycloudflare.com')) {
       tunnelPoll.value = true
+      connectionState.value = 'polling'
       return
     }
     try{
@@ -333,11 +343,13 @@ export function useGame(){
         if(source!==next)return
         fallbackPoll.value=false
         tunnelPoll.value=false
+        connectionState.value='connected'
       }
       source.onmessage=(ev:MessageEvent)=>{
         if(source!==next || version!==connectVersion || gameKey!==currentGame.value)return
         fallbackPoll.value=false
         tunnelPoll.value=false
+        connectionState.value='connected'
         eventCursor=updatedGameSseCursor(eventCursor, ev.lastEventId)
         let payload:GameSsePayload|null=null
         try{payload=JSON.parse(ev.data)}catch{payload=null}
@@ -376,6 +388,7 @@ export function useGame(){
         if(source!==next || version !== connectVersion || gameKey !== currentGame.value)return
         source?.close(); source=null
         fallbackPoll.value=true
+        connectionState.value='reconnecting'
         if(!reconnectTimer)reconnectTimer=window.setTimeout(()=>{reconnectTimer=undefined;void connect()},5000)
       }
     }catch(e:unknown){
@@ -385,6 +398,7 @@ export function useGame(){
         return
       }
       fallbackPoll.value=true
+      connectionState.value='reconnecting'
       if(!reconnectTimer)reconnectTimer=window.setTimeout(()=>{reconnectTimer=undefined;void connect()},5000)
     }
   }
@@ -413,5 +427,5 @@ export function useGame(){
   // 须按最新条目的 round 判断，否则“GM 思考中”在正式输出落地后残留。
   watch(() => log.value[log.value.length - 1]?.round, (next, prev) => { if (next !== prev) { liveNarration.value = ''; liveStory.value = null } })
   onBeforeUnmount(()=>{connectVersion++;refreshEpoch++;refreshAfterCurrent=false;pendingRefresh=null;source?.close();unsubscribePeerEvents?.();revokeMapBackgroundAsset(map.value);clearRefreshTimer();fallbackPoll.value=false;tunnelPoll.value=false;if(reconnectTimer)clearTimeout(reconnectTimer)})
-  return {currentGame,userId,actorId,detail,players,player,log,privateMessages,tableTalk,map,lore,loreEntries,loading,error,accessClosed,isGm,refresh,connect,disconnect: stopLiveUpdates,retryAccess,selectGame,liveNarration,liveStory,rulesetStateSignal,checkReveals,diceRevealMode}
+  return {currentGame,userId,actorId,detail,players,npcs,player,log,privateMessages,tableTalk,map,lore,loreEntries,loading,error,accessClosed,connectionState,isGm,refresh,connect,disconnect: stopLiveUpdates,retryAccess,selectGame,liveNarration,liveStory,rulesetStateSignal,checkReveals,diceRevealMode}
 }

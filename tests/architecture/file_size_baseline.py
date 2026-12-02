@@ -16,9 +16,8 @@ from __future__ import annotations
 #: One entry per hotspot, ``path -> line count``.
 SIZE_BASELINE: dict[str, int] = {
     "frontend-v2/src/features/admin/SettingsView.vue": 2308,
-    "frontend-v2/src/features/creator/CreatorAssistantPanel.vue": 1740,
     "frontend-v2/src/features/lorebook/LorebookView.vue": 1778,
-    "frontend-v2/src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue": 1820,
+    "frontend-v2/src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue": 1770,
     "src/engine/economy.py": 1639,
     "src/rulesets/dnd2024/combat/check_windows.py": 1854,
     "src/rulesets/dnd2024/combat/resolution.py": 1862,

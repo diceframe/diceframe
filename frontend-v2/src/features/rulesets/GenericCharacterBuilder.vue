@@ -10,13 +10,16 @@
  * 单独写一个 Vue 组件——专门的建卡器（如 dnd2024）仍然优先，这里只是缺省实现。
  */
 import { computed, onMounted, ref } from 'vue'
-import type { CharacterSheet, JsonObject } from '@/api/types'
+import type { CharacterPortrait, CharacterSheet, JsonObject } from '@/api/types'
 import {
   fetchRulesetBuilderChoices,
   finalizeRulesetBuilderCharacter,
   validateRulesetBuilderDraft,
 } from '@/api/rulesets'
 import { api } from '@/api/client'
+import { useLocale } from '@/composables/useLocale'
+import PortraitPicker from '@/components/admin/PortraitPicker.vue'
+import VoicePicker from '@/components/common/VoicePicker.vue'
 
 const props = withDefaults(defineProps<{
   ruleId: string
@@ -45,11 +48,15 @@ interface Choices {
   start_level?: number
 }
 
+const { t } = useLocale()
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const choices = ref<Choices | null>(null)
 const name = ref('')
+const portrait = ref<CharacterPortrait | null>(props.initial?.portrait ? { ...props.initial.portrait } : null)
+const voiceProfile = ref(String((props.initial as Record<string, unknown> | undefined)?.voice_profile || ''))
+const backgroundStory = ref(String(props.initial?.background || ''))
 const attrs = ref<Record<string, number>>({})
 const classLevels = ref<Record<string, number>>({})
 const skills = ref<SkillSpec[]>([])
@@ -213,8 +220,11 @@ async function submit(): Promise<void> {
       return
     }
     const result = await finalizeRulesetBuilderCharacter(props.ruleId, payload, props.language)
-    const character = { ...(result.character as unknown as CharacterSheet) }
+    const character = { ...(result.character as unknown as CharacterSheet) } as Record<string, unknown>
     character.character_name = name.value.trim()
+    if (portrait.value) character.portrait = { ...portrait.value }
+    if (voiceProfile.value) character.voice_profile = voiceProfile.value
+    if (backgroundStory.value.trim()) character.background = backgroundStory.value.trim()
     emit('submit', character as CharacterSheet)
   } catch (cause) {
     error.value = String((cause as Error)?.message || cause)
@@ -266,6 +276,12 @@ onMounted(async () => {
       <label class="field">
         <span>{{ text('名字', 'Name') }}</span>
         <input v-model="name" type="text" maxlength="40" :placeholder="text('角色名', 'Character name')" />
+      </label>
+      <PortraitPicker v-model="portrait" :rule-id="ruleId" :seed="name" :name="name" />
+      <VoicePicker v-model="voiceProfile" :language="language" compact />
+      <label class="field">
+        <span>{{ t('backgroundStory') }}</span>
+        <textarea v-model="backgroundStory" rows="2" :placeholder="t('backgroundPlaceholder')" />
       </label>
 
       <section v-if="choices.attributes.length" class="block">

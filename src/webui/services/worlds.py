@@ -1115,7 +1115,7 @@ def _sync_user_template_lorebook(
         data["starter_lorebook"] = [
             _entry_to_template_entry(e) for e in entries if isinstance(e, dict)
         ]
-        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(path)
     except (OSError, ValueError):
@@ -1165,7 +1165,9 @@ def list_world_templates(
                 templates.append(_world_template_summary(data, f.stem))
                 seen.add(str(world_id))
             except Exception as exc:
-                raise ValueError(t("webui.services.worlds.template_read_failed_detail", file=f, exc=exc)) from exc
+                # 单文件损坏隔离：记录告警日志，避免单个坏模板拖垮整个世界列表。
+                logger.warning("读取世界模板失败，已跳过 %s: %s", f, exc)
+                continue
     for item in _plugin_world_templates(dependencies, language):
         if str(item.get("world_id") or "") not in seen:
             templates.append(item)

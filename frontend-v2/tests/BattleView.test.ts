@@ -24,6 +24,16 @@ describe('combat HUD battle view', () => {
     })
   })
 
+  it('carries the zones that really affect a token, and nothing else', () => {
+    const [inside, outside] = buildBattleTokens([
+      actor('player:a', 0, { zones: ['fog:1'] }),
+      actor('enemy:b', 5),
+    ], '', 'a')
+
+    expect(inside!.zoneIds).toEqual(['fog:1'])
+    expect(outside!.zoneIds).toEqual([])
+  })
+
   it('tells a downed party member apart from a defeated enemy or a dead ally', () => {
     const [dying, enemy, dead] = buildBattleTokens([
       actor('player:a', 0, { hp: 0, conditions: { unconscious: {}, death_saves: {} } }),

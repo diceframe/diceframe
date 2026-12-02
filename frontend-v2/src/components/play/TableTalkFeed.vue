@@ -3,8 +3,9 @@ import { computed, ref } from 'vue'
 import type { TableTalkExchange } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 
-const props = defineProps<{ exchanges: TableTalkExchange[] }>()
+const props = withDefaults(defineProps<{ exchanges: TableTalkExchange[]; gmTitle?: string }>(), { gmTitle: 'GM' })
 const { t } = useLocale()
+const hostTitle = computed(() => props.gmTitle.trim() || 'GM')
 const expanded = ref(false)
 const dismissedThrough = ref<string | null>(null)
 const latestExchangeId = computed(() => props.exchanges.at(-1)?.id ?? null)
@@ -46,7 +47,7 @@ function dismiss(): void {
         <strong>{{ exchange.actor_name }}</strong>
         <span>{{ exchange.question }}</span>
       </p>
-      <p class="table-talk-answer"><strong>{{ t('tableTalkGm') }}</strong><span>{{ exchange.answer }}</span></p>
+      <p class="table-talk-answer"><strong>{{ t('tableTalkGm', { gm: hostTitle }) }}</strong><span>{{ exchange.answer }}</span></p>
     </article>
   </section>
 </template>

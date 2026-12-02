@@ -24,6 +24,17 @@ _PUBLIC_BUDGET_FIELDS = frozenset({
 _CREDENTIAL_KEY_RE = re.compile(
     r"password|api.?key|token|credential|authorization|secret_key", re.I
 )
+_LOG_QUERY_MARKERS = (
+    "检查运行日志", "分析运行日志", "查看运行日志", "检查日志", "分析日志", "排查日志", "日志报错", "控制台报错",
+    "check runtime log", "analyze runtime log", "diagnose runtime log", "troubleshoot log",
+    "実行ログ",
+)
+
+
+def wants_runtime_log_context(question: Any) -> bool:
+    """True when the user explicitly asks to inspect or diagnose runtime logs."""
+    normalized = str(question or "").replace("\x00", "").strip()[:8000].lower()
+    return any(marker in normalized for marker in _LOG_QUERY_MARKERS)
 
 
 def obj(properties=None, required=()):
@@ -60,4 +71,4 @@ def safe_data(value: Any) -> Any:
     return value
 
 
-__all__ = ["AgentTool", "_digest", "obj", "safe_data", "string"]
+__all__ = ["AgentTool", "_LOG_QUERY_MARKERS", "_digest", "obj", "safe_data", "string", "wants_runtime_log_context"]

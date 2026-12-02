@@ -16,6 +16,11 @@ from src.webui.character_sheet_authority import (
     DELETE_REQUIRES_GM,
     FIELD_REQUIRES_GM,
 )
+from src.webui.services.sheet_proposals import (
+    create_sheet_proposal,
+    list_sheet_proposals,
+    resolve_sheet_proposal,
+)
 from src.webui.routes._common import (
     _get_api,
     _require_confirmed_request,
@@ -512,7 +517,7 @@ async def api_npc_voice_update(request: web.Request) -> web.Response:
     inst = api.get_game_instance(gk)
     if not inst:
         return web.json_response({"error": "游戏不存在", "error_code": "game_not_found"}, status=404)
-    if request.get("user_id", "") != inst.gm_uid:
+    if not is_game_gm(inst, str(request.get("user_id", "") or ""), bool(request.get("owner_authenticated", False))):
         return web.json_response({"error": t("webui.routes.game_character_routes.npc_voice_gm_only"), "error_code": "route_game_character_routes_npc_voice_gm_only"}, status=403)
     body = await request.json()
     result = await api.update_npc_voice(gk, npc_id, body.get("voice_profile"))
@@ -598,4 +603,103 @@ async def api_seat_token_claim(request: web.Request) -> web.Response:
         session_uid=str(request.get("session_user_id", request.get("user_id", "")) or ""),
     )
     status = int(result.pop("status", 200))
+    return web.json_response(result, status=status)
+
+
+async def api_sheet_proposals_list(request: web.Request) -> web.Response:
+    """List pending/resolved character sheet change proposals for the table."""
+    gk = request.match_info["game_key"]
+    api = _get_api(request)
+    inst = api.get_game_instance(gk)
+    if not inst:
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.game_not_found"), "error_code": "game_not_found"}, status=404)
+    viewer_uid = str(request.get("user_id", "") or "")
+    gm = _has_sheet_authority(request, inst)
+    if not gm and viewer_uid not in getattr(inst, "players", {}):
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.forbidden_view"), "error_code": "forbidden"}, status=403)
+    return web.json_response(list_sheet_proposals(inst, viewer_uid=viewer_uid, is_gm=gm))
+
+
+async def api_sheet_proposal_create(request: web.Request) -> web.Response:
+    """Submit a character sheet change proposal for GM review."""
+    gk = request.match_info["game_key"]
+    uid = request.match_info["user_id"]
+    api = _get_api(request)
+    inst = api.get_game_instance(gk)
+    if not inst:
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.game_not_found"), "error_code": "game_not_found"}, status=404)
+    session_uid = str(request.get("user_id", "") or "")
+    if not can_modify_character(
+        session_uid,
+        uid,
+        inst.gm_uid,
+        owner=bool(request.get("owner_authenticated", False)),
+    ):
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.forbidden_create"), "error_code": "forbidden_edit_character"}, status=403)
+    try:
+        body = await request.json()
+    except (ValueError, TypeError):
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.invalid_json"), "error_code": "invalid_json"}, status=400)
+    if not isinstance(body, dict):
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.invalid_json"), "error_code": "invalid_json"}, status=400)
+    updates = body.get("changes") if isinstance(body.get("changes"), dict) else body
+    reason = str(body.get("reason") or "")
+    result = create_sheet_proposal(
+        inst,
+        user_id=uid,
+        updates=updates,
+        reason=reason,
+    )
+    if result.get("ok"):
+        save_fn = getattr(api, "save_game_instance", None)
+        if callable(save_fn):
+            await save_fn(inst)
+    return web.json_response(result, status=200 if result.get("ok") else 422)
+
+
+async def api_sheet_proposal_resolve(request: web.Request) -> web.Response:
+    """GM-only: approve or reject a pending character sheet change proposal."""
+    denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    gk = request.match_info["game_key"]
+    proposal_id = request.match_info["proposal_id"]
+    api = _get_api(request)
+    inst = api.get_game_instance(gk)
+    if not inst:
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.game_not_found"), "error_code": "game_not_found"}, status=404)
+    if not _has_sheet_authority(request, inst):
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.gm_only_resolve"), "error_code": "gm_only"}, status=403)
+    try:
+        body = await request.json()
+    except (ValueError, TypeError):
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.invalid_json"), "error_code": "invalid_json"}, status=400)
+    if not isinstance(body, dict):
+        return web.json_response({"ok": False, "error": t("webui.services.sheet_proposals.invalid_json"), "error_code": "invalid_json"}, status=400)
+    decision = str(body.get("decision") or "")
+    note = str(body.get("note") or "")
+    save_fn = getattr(api, "save_game_instance", None)
+
+    async def _apply_update(target_uid: str, changes: dict):
+        return await api.update_character(gk, target_uid, changes, gm_authority=True)
+
+    result = await resolve_sheet_proposal(
+        inst,
+        proposal_id=proposal_id,
+        decision=decision,
+        reviewer_uid=str(request.get("user_id", "") or ""),
+        note=note,
+        apply_update=_apply_update,
+        persist_callback=save_fn if callable(save_fn) else None,
+    )
+    code = str(result.get("error_code") or "").upper()
+    status = (
+        200
+        if result.get("ok")
+        else 404
+        if code == "PROPOSAL_NOT_FOUND"
+        else 409
+        if code in {"PROPOSAL_ALREADY_RESOLVED", "REWRITE_IN_PROGRESS"}
+        else 422
+    )
     return web.json_response(result, status=status)

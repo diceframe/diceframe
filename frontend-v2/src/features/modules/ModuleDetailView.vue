@@ -13,6 +13,7 @@ import {
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale } from '@/composables/useLocale'
 import ModuleResourceBrowser from './resources/ModuleResourceBrowser.vue'
+import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
 import { contentKindLabel, formatModuleBlocker, missingRuntimeFromBlocker, moduleCategoryLabel, moduleCopy, moduleInventory } from './copy'
 import type { MessageKey } from '@/i18n'
 
@@ -249,33 +250,32 @@ async function run(action: ModuleAction) {
       <!-- ── 顶栏 ── -->
       <div class="mod-header">
         <RouterLink :to="{ name: 'modules' }" class="mod-back-link">← {{ t('modulesBack') }}</RouterLink>
-        <div class="mod-header-main">
-          <div class="mod-header-identity">
-            <p class="mod-header-eyebrow">{{ moduleCategoryLabel(module, copy) }}</p>
-            <h1 class="mod-header-title">{{ module.name }}</h1>
+        <ContentPageHeader compact always-show-kicker :kicker="moduleCategoryLabel(module, copy)" :title="module.name">
+          <template #meta>
             <p class="mod-header-meta">
               <span>v{{ module.version }}</span>
               <span :class="['mod-status-badge', isDisabled ? 'is-disabled' : 'is-enabled']">
                 {{ isDisabled ? t('modulesDisabledBadge') : t('modulesInstalledBadge') }}
               </span>
             </p>
-          </div>
-          <!-- 操作按钮 -->
-          <div class="mod-header-actions" data-testid="module-action-toolbar">
-            <button
-              v-for="item in actionButtons"
-              :key="item.action"
-              type="button"
-              class="mod-action-btn"
-              :class="item.variant"
-              :disabled="busy !== '' || Boolean(item.guard && !guardFor(item.guard).allowed)"
-              @click="run(item.action)"
-            >
-              <span v-if="busy === item.action" class="mod-action-busy">…</span>
-              {{ item.label }}
-            </button>
-          </div>
-        </div>
+          </template>
+          <template #actions>
+            <div class="mod-header-actions" data-testid="module-action-toolbar">
+              <button
+                v-for="item in actionButtons"
+                :key="item.action"
+                type="button"
+                class="mod-action-btn"
+                :class="item.variant"
+                :disabled="busy !== '' || Boolean(item.guard && !guardFor(item.guard).allowed)"
+                @click="run(item.action)"
+              >
+                <span v-if="busy === item.action" class="mod-action-busy">…</span>
+                {{ item.label }}
+              </button>
+            </div>
+          </template>
+        </ContentPageHeader>
         <p v-if="!guardFor('update').allowed || !guardFor('uninstall').allowed" class="mod-blocked-hint error-text">
           {{ t('modulesActionBlocked', { count: boundGames.length }) }}
         </p>

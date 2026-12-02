@@ -1152,6 +1152,11 @@ def _validated_voice_profile(value: Any) -> str | None:
         raise ValueError(t("webui.services.characters.personal_voice_id_invalid"))
     if text.startswith(_PLUGIN_VOICE_PREFIX) and len(text) <= len(_PLUGIN_VOICE_PREFIX):
         raise ValueError(t("webui.services.characters.plugin_voice_id_invalid"))
+    if text.startswith("archetype:"):
+        from src.tts.archetypes import ARCHETYPE_REF_MAP
+
+        if text not in ARCHETYPE_REF_MAP:
+            raise ValueError(t("webui.services.characters.voice_binding_invalid"))
     return text
 
 

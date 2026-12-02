@@ -234,23 +234,17 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.items.activation",
         "src.rulesets.dnd2024.items.charges",
     }),
-    # webui: package <-> api <-> domain assembly <-> assistant/agent (8 modules)
-    # #974 severed the content recovery / ui_actions edges; #975 extracted
-    # src.webui.assembly.* under src.webui (whose __init__ re-exports WebAPI).
+    # webui: package <-> api <-> domain assembly (5 modules)
+    # #974 severed content recovery / ui_actions edges; #975 extracted
+    # src.webui.assembly.* under src.webui (whose __init__ re-exports WebAPI);
+    # assistant/agent services and platform_domain left this SCC once
+    # services.assistant stopped importing via package root src.webui.
     frozenset({
         "src.webui",
         "src.webui.api",
         "src.webui.assembly",
         "src.webui.assembly.content_creator_domain",
         "src.webui.assembly.game_domain",
-        "src.webui.assembly.platform_domain",
-        "src.webui.services.assistant",
-        "src.webui.services.assistant_agent",
-    }),
-    # webui routes: assistant <-> assistant_agent (2 modules)
-    frozenset({
-        "src.webui.routes.assistant",
-        "src.webui.routes.assistant_agent",
     }),
 })
 

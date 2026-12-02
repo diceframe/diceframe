@@ -67,12 +67,36 @@ export function deriveRulesetBuilderCharacter(
   return postDraft(ruleId, 'derive', draft, language)
 }
 
+export interface RulesetAbilityRollRow {
+  dice: number[]
+  dropped: number
+  total: number
+}
+
+export interface RulesetAbilityRollResponse {
+  ok: boolean
+  formula: string
+  rolls: RulesetAbilityRollRow[]
+  values: number[]
+  total_sum: number
+}
+
 export function finalizeRulesetBuilderCharacter(
   ruleId: string,
   draft: JsonObject,
   language = '',
 ): Promise<RulesetBuilderCharacterResponse> {
   return postDraft(ruleId, 'finalize', draft, language)
+}
+
+export function rollRulesetBuilderAbilities(
+  ruleId: string,
+  language = '',
+): Promise<RulesetAbilityRollResponse> {
+  return api<RulesetAbilityRollResponse>(rulePath(ruleId, 'builder/roll-abilities', language), {
+    method: 'POST',
+    body: '{}',
+  })
 }
 
 export function fetchRulesetProgression(
