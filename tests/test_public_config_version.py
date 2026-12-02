@@ -1,9 +1,12 @@
 """验证 /api/config 公开视图携带服务器版本元数据。
 
 移动端客户端在登录前只能匿名探测 /api/config，靠其中的 server_version 与
-min_client_version 做“App 过旧 / 服务器过旧”双向兼容提示；字段缺失时
-客户端按版本未知放行（兼容旧服务器），因此这里只保证字段存在且取自
-src.version，不约束具体数值。
+min_client_version 做“App 过旧 / 服务器过旧”双向兼容判定，而两个结论在移动端
+都是连接入口（登录 / 切换服务器 / 分享链接加入）的硬阻断，不只是提示：
+- 只缺 min_client_version → 跳过“App 过旧”检查，兼容没声明下限的旧服务器；
+- server_version 缺失或解析不出 → 按“服务器过旧”阻断，而不是放行。
+
+因此这里只保证字段存在且取自 src.version；下限数值的发布节奏约束见 src/version.py。
 """
 
 from __future__ import annotations
