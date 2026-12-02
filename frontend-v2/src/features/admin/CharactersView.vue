@@ -135,6 +135,11 @@ const wizardChain = ref<{
   targetLevel: number
 } | null>(null)
 const professionalEdit = ref<ProfessionalEditTarget | null>(null)
+const professionalEditHostRef = ref<{ confirmDiscard?: () => boolean } | null>(null)
+function closeProfessionalEdit() {
+  if (professionalEditHostRef.value?.confirmDiscard && !professionalEditHostRef.value.confirmDiscard()) return
+  professionalEdit.value = null
+}
 const showWizard = ref(false)
 const characterSearch = ref('')
 const characterSort = ref<'name' | 'rule'>('name')
@@ -1169,8 +1174,9 @@ async function onWizardChainCancel() {
       @cancel="advancementPlayer = null"
     />
 
-    <Modal v-if="professionalEdit" dialog-class="professional-character-dialog" :title="String(locale).startsWith('zh') ? '高级角色中心' : 'Advanced character center'" @close="professionalEdit = null">
+    <Modal v-if="professionalEdit" dialog-class="professional-character-dialog" :title="t('advancedCharacterCenter')" @close="closeProfessionalEdit">
       <RulesetCharacterCenterHost
+        ref="professionalEditHostRef"
         :runtime-id="professionalEdit.runtimeId"
         :character="professionalEdit.character"
         :target="professionalEdit.target"
