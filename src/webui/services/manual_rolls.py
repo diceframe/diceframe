@@ -82,15 +82,15 @@ class ManualRollService:
         if uid != inst.gm_uid: return error_payload("webui.services.manual_rolls.gm_only", code="gm_only")
         if str(body.get("run_id") or "") != inst.run_id: return error_payload("webui.services.manual_rolls.run_changed", code="manual_rolls_run_changed")
         try: formula = parse_dice_expression(body.get("formula","d20")).formula
-        except ValueError as e: return error_payload("webui.services.manual_rolls.formula_invalid", code="manual_roll_request_invalid", detail=str(e))
+        except ValueError: return error_payload("webui.services.manual_rolls.formula_invalid", code="manual_roll_request_invalid")
         targets=[str(x).strip() for x in (body.get("target_uids") or []) if str(x).strip() in inst.players]
         if not targets: return error_payload("webui.services.manual_rolls.targets_required", code="manual_rolls_targets_required")
         purpose = self._purpose(body.get("purpose"))
         check = body.get("check")
         try:
             check = _validated_check(check) if check is not None else None
-        except ValueError as exc:
-            return error_payload("webui.services.manual_rolls.check_invalid", code="manual_roll_request_invalid", detail=str(exc))
+        except ValueError:
+            return error_payload("webui.services.manual_rolls.check_invalid", code="manual_roll_request_invalid")
         if check is not None and purpose != "check":
             return error_payload("webui.services.manual_rolls.purpose_mismatch", code="manual_roll_purpose_mismatch")
         if check is not None and self.d.resolve_check is None:
@@ -206,8 +206,8 @@ class ManualRollService:
             return error_payload("webui.services.manual_rolls.run_changed", code="manual_rolls_run_changed")
         try:
             formula = parse_dice_expression(body.get("formula", "d20")).formula
-        except ValueError as exc:
-            return error_payload("webui.services.manual_rolls.formula_invalid", detail=str(exc))
+        except ValueError:
+            return error_payload("webui.services.manual_rolls.formula_invalid")
         op = str(body.get("operation_id") or "").strip()
         if not op or len(op) > 128:
             return error_payload("webui.services.manual_rolls.operation_id_invalid", code="manual_rolls_operation_id_invalid")

@@ -16,7 +16,7 @@ from src.webui.routes._common import (
 logger = logging.getLogger("trpg")
 from src.webui.routes.game_route_common import _can_delete_save
 from src.localization.messages import t
-from src.webui.errors import error_payload
+from src.webui.errors import error_fields, error_payload
 
 _NS = "webui.routes.game_package_routes"
 
@@ -151,14 +151,14 @@ async def api_batch_delete_games(request: web.Request) -> web.Response:
         if not access.get("exists"):
             failed.append({
                 "key": raw,
-                **error_payload(f"{_NS}.game_or_save_dir_missing", code="game_not_found"),
+                **error_fields(f"{_NS}.game_or_save_dir_missing", code="game_not_found"),
             })
             continue
         gm_uid = str(access.get("gm_uid") or "")
         if not gm_uid:
             failed.append({
                 "key": raw,
-                **error_payload(f"{_NS}.save_missing_gm_identity", code="save_delete_unauthorized"),
+                **error_fields(f"{_NS}.save_missing_gm_identity", code="save_delete_unauthorized"),
             })
             continue
         if not _can_delete_save(request, session_uid, gm_uid):
@@ -199,9 +199,12 @@ async def api_delete_game(request: web.Request) -> web.Response:
         return web.json_response(error_payload(f"{_NS}.delete_game_gm_only", code="gm_only"), status=403)
     result = api.delete_game(request.match_info["game_key"])
     if not result.get("ok"):
+        error_code = str(result.get("error_code") or "")
         error = str(result.get("error") or t(f"{_NS}.delete_failed"))
-        status = 404 if error == "存档目录不存在" else 500
+        is_missing = error_code == "save_dir_not_found" or error == "存档目录不存在"
+        status = 404 if is_missing else 500
         return web.json_response(
-            {"error": error, "error_code": "save_delete_failed"}, status=status
+            {"error": error, "error_code": error_code or "save_delete_failed"},
+            status=status,
         )
     return web.json_response(result)

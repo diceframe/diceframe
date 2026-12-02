@@ -5,7 +5,7 @@
   adventure_init_failed_run_kept: "Adventure initialization failed; the original game is unchanged: %{exc}"
   book_bindings_not_list: "book_bindings must be a list"
   create_game_failed: "Creating the game failed; no half-finished save was left behind. Please try again."
-  delete_save_dir_failed: "Failed to delete the save directory: %{exc}"
+  delete_save_dir_failed: "Failed to delete the save directory; please try again"
   game_not_found: "Game not found"
   lorebook_binding_failed: "Binding the lorebook failed; no half-finished save was left behind."
   lorebook_store_unavailable: "The canonical lorebook store is unavailable"

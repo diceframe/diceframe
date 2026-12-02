@@ -23,6 +23,7 @@
   optimized_too_long: "The AI-optimized result exceeds %{output_limit} characters; please try again"
   optimized_unsupported_variables: "The AI-optimized result contains unsupported template variables"
   preview_prompt_gm_only: "Only the GM can preview the prompt"
+  preview_prompt_failed: "Failed to preview the scene prompt; please try again later"
   prompt_required: "Enter the prompt to optimize first"
   prompt_too_long: "The prompt to optimize cannot exceed 12000 characters"
   prompt_unsupported_variables: "The prompt contains unsupported template variables"

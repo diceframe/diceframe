@@ -139,8 +139,8 @@ async def generate(request: web.Request) -> web.StreamResponse:
         pass
     except asyncio.CancelledError:
         raise
-    except Exception as exc:
-        logger.warning("run-story generation failed: %s", exc)
+    except Exception:
+        logger.exception("run-story generation failed")
         if request.transport is not None and not request.transport.is_closing():
             with suppress(ConnectionResetError, BrokenPipeError):
                 await write({

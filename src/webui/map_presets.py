@@ -11,13 +11,16 @@ neutral fallback; concrete rule ids are never branched on here.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 from pathlib import Path
+import re
 from typing import Any
 
 from src.localization.messages import t
 
 _TEMPLATES_DIR = Path(__file__).resolve().parents[2] / "templates"
+_TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
 _PRESETS = {
     "fantasy": {"asset_id": "fantasy-region-v1"},
@@ -26,12 +29,16 @@ _PRESETS = {
 }
 
 
+@lru_cache(maxsize=64)
 def _read_template(kind: str, template_id: str) -> dict[str, Any]:
     template_id = str(template_id or "").strip()
-    if not template_id:
+    if kind not in {"rules", "worlds"} or not _TEMPLATE_ID_RE.match(template_id):
+        return {}
+    base_dir = (_TEMPLATES_DIR / kind).resolve()
+    path = (base_dir / f"{template_id}.json").resolve()
+    if not path.is_relative_to(base_dir):
         return {}
     try:
-        path = _TEMPLATES_DIR / kind / f"{template_id}.json"
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return {}
@@ -43,8 +50,18 @@ def _declared_preset(template: dict[str, Any]) -> str:
     return theme if theme in _PRESETS else ""
 
 
-def _rule_theme(rule_id: str) -> str:
-    return _declared_preset(_read_template("rules", rule_id))
+def _rule_theme(rule_id: str, *, _seen: frozenset[str] = frozenset()) -> str:
+    clean_id = str(rule_id or "").strip()
+    if not clean_id or clean_id in _seen:
+        return ""
+    template = _read_template("rules", clean_id)
+    theme = _declared_preset(template)
+    if theme:
+        return theme
+    parent = str(template.get("extends") or "").strip()
+    if parent:
+        return _rule_theme(parent, _seen=_seen | {clean_id})
+    return ""
 
 
 def _world_theme(world_id: str) -> str:

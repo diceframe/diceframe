@@ -2786,7 +2786,7 @@ class WebAPI:
 
         instance = self.get_game_instance(game_key)
         if instance is None:
-            return {"ok": False, "code": "GAME_NOT_FOUND", **error_payload("webui.api.game_not_found", code="GAME_NOT_FOUND")}
+            return {"code": "GAME_NOT_FOUND", **error_payload("webui.api.game_not_found", code="GAME_NOT_FOUND")}
         async with instance.authoritative_write() as entered:
             if not entered:
                 return error_payload("webui.api.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")
@@ -2807,7 +2807,7 @@ class WebAPI:
 
         instance = self.get_game_instance(game_key)
         if instance is None:
-            return {"ok": False, "code": "GAME_NOT_FOUND", **error_payload("webui.api.game_not_found", code="GAME_NOT_FOUND")}
+            return {"code": "GAME_NOT_FOUND", **error_payload("webui.api.game_not_found", code="GAME_NOT_FOUND")}
         async with instance.authoritative_write() as entered:
             if not entered:
                 return error_payload("webui.api.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")

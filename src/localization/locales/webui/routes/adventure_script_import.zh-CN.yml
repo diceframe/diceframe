@@ -1,3 +1,9 @@
 # src/webui/routes/adventure_script_import.py 返回给请求方的提示。
 "zh-CN":
   adventure_script_invalid: "冒险剧本草稿无效"
+  ai_draft_too_large: "AI 整理草稿体积过大"
+  token_consent_required: "开始 AI 整理前请先确认 Token 消耗"
+  draft_and_instructions_required: "AI 整理需要提供剧本草稿与文本指令"
+  instructions_too_long: "AI 指令不能超过 2000 个字符"
+  ai_organize_timeout: "AI 整理超时，请尝试分拆导入更小的章节"
+  ai_organize_failed: "AI 整理失败，请稍后重试"

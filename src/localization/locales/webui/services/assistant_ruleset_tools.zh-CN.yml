@@ -1,6 +1,6 @@
 # src/webui/services/assistant_ruleset_tools.py 返回给请求方的提示。
 "zh-CN":
-  cover_gm_only: "只有 GM 可以声明掩护"
+  cover_gm_only: "只有主持人可以声明掩护"
   cover_combat_inactive: "只有战斗进行中才能声明掩护"
   target_not_participant: "%{target} 不是本局中的玩家或敌人"
   condition_gm_only: "只有主持人可以施加或移除状态"

@@ -23,6 +23,7 @@
   optimized_too_long: "AI 优化结果超过 %{output_limit} 个字符，请重试"
   optimized_unsupported_variables: "AI 优化结果包含不支持的模板变量"
   preview_prompt_gm_only: "仅 GM 可预览提示词"
+  preview_prompt_failed: "预览画面提示词失败，请稍后重试"
   prompt_required: "请先填写需要优化的提示词"
   prompt_too_long: "待优化提示词不能超过 12000 个字符"
   prompt_unsupported_variables: "提示词包含不支持的模板变量"

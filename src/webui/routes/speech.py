@@ -160,16 +160,38 @@ async def _synthesize(request: web.Request, game_key: str = "") -> web.Response:
         else:
             audio = await api.test_speech(text, voice, language, speed)
     except KeyError as exc:
+        if game_key:
+            return _failure(
+                "webui.routes.speech.game_not_found", exc,
+                code="game_not_found", status=404,
+            )
         return _failure(
             "webui.routes.speech.speech_profile_not_found", exc,
             code="speech_profile_not_found", status=404,
         )
     except PermissionError as exc:
-        return _failure(
-            "webui.routes.speech.speech_forbidden", exc,
-            code="speech_forbidden", status=403,
+        logger.warning("speech request forbidden: %s", exc)
+        detail = str(exc).strip()
+        return web.json_response(
+            {
+                "ok": False,
+                "error": detail or t("webui.routes.speech.speech_forbidden"),
+                "error_code": "speech_forbidden",
+            },
+            status=403,
         )
-    except (SpeechServiceError, ValueError) as exc:
+    except SpeechServiceError as exc:
+        logger.warning("speech synthesis rejected: %s", exc)
+        detail = str(exc).strip()
+        return web.json_response(
+            {
+                "ok": False,
+                "error": detail or t("webui.routes.speech.invalid_speech_request"),
+                "error_code": "invalid_speech_request",
+            },
+            status=400,
+        )
+    except ValueError as exc:
         return _failure(
             "webui.routes.speech.invalid_speech_request", exc,
             code="invalid_speech_request", status=400,

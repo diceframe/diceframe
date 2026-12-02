@@ -56,9 +56,17 @@ class ProgressionResolver:
 
     @staticmethod
     def _uses_class_hit_die(rule: RuleSystem) -> bool:
-        """Whether the rule declares class Hit Dice as its level HP source."""
+        """Whether the rule uses class Hit Dice as its level HP source."""
 
-        return str(rule.template.get("level_hp_gain") or "") == "class_hit_die"
+        declared = rule.template.get("level_hp_gain")
+        if declared is not None and str(declared).strip():
+            return str(declared).strip() == "class_hit_die"
+        # Legacy custom/plugin rules predating ``level_hp_gain`` still declare
+        # ``hp_die`` on their class entries; preserve their level-up formula.
+        return any(
+            isinstance(item, dict) and item.get("hp_die") is not None
+            for item in (rule.classes or [])
+        )
 
     @classmethod
     def _level_hp_gain(cls, rule: RuleSystem, character_sheet: dict) -> int:

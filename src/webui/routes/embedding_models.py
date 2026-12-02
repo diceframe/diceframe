@@ -7,6 +7,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from aiohttp import web
 
+from src.localization.messages import t
 from src.webui.errors import error_payload
 from src.webui.routes._common import _require_confirmed_request
 from src.memory.local_embedding import LocalModelError, check_local_embedding_runtime
@@ -162,8 +163,9 @@ async def _run_rebuild(app: web.Application) -> None:
                     + (f"（{detail}）" if detail else "")
                 )
             return
-    except Exception as exc:
-        app["_embedding_backfill_error"] = f"索引重建失败：{exc}"
+    except Exception:
+        logger.exception("embedding backfill failed")
+        app["_embedding_backfill_error"] = t("webui.routes.embedding_models.rebuild_failed")
 
 
 async def api_embedding_rebuild(request: web.Request) -> web.Response:

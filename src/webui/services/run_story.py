@@ -211,9 +211,9 @@ class RunStoryService:
                 return {'ok': True, 'game_key': candidate_key, 'delivery_id': delivery_id}
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:
+            except Exception:
                 logger.exception('Character carry delivery failed; pending delivery can be retried')
-                return {'ok': False, 'error': str(exc), 'error_code': 'CARRY_DELIVERY_FAILED'}
+                return error_payload(f'{_NS}.carry_delivery_failed', code='CARRY_DELIVERY_FAILED')
 
     def export(self, key: str, viewer: Viewer, *, character: bool = False, target_uid: str = '') -> dict:
         instance = self.deps.get_instance(key)

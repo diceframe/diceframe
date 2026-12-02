@@ -180,7 +180,7 @@ def _creator_project_card(store: Any, owner: str, project_id: str) -> dict | Non
         project = store.read(owner, project_id)["project"]
     except (KeyError, ValueError, PermissionError):
         return {
-            "error": t("webui.services.assistant_agent.project_not_accessible"),
+            "error": "creator project is not accessible",
             "error_code": "creator_project_not_accessible",
             "project_id": project_id,
         }
@@ -1328,9 +1328,25 @@ class AgentRuntime:
                 response = {"ok": result.get("ok", True) is not False, "result": result}
                 if result.get("navigation"):
                     response["navigation"] = result["navigation"]
-            except (Exception, asyncio.CancelledError):
+            except asyncio.CancelledError:
+                if tool.resumable:
+                    logger.warning("resumable agent tool execution cancelled: %s", tool.name)
+                    result = {**deepcopy(plan.get('execution_state', {}).get('report') or {}),
+                              'ok': False, 'status': 'interrupted',
+                              'error_code': 'agent_execution_interrupted',
+                              'error': t("webui.services.assistant_agent.execution_interrupted")}
+                    response = {'ok': False, 'result': result}
+                else:
+                    session.data["status"] = "recovery_required"
+                    if session.data.get('task'):
+                        session.data['task']['status'] = 'recovery_required'
+                    plan["recovery_required"] = True
+                    self._write(session)
+                    raise
+            except Exception:
                 # Some adapters may write before failing. Retain the plan
                 # as uncertain, so a retry cannot duplicate that write.
+                logger.exception("agent tool execution failed: %s", tool.name)
                 if tool.resumable:
                     result = {**deepcopy(plan.get('execution_state', {}).get('report') or {}),
                               'ok': False, 'status': 'interrupted',

@@ -45,34 +45,57 @@ def _manifest_rule_labels(manifest: dict[str, Any]) -> list[str]:
     return normalized
 
 
+def _label_matches_rule(rule_id: str, label: str) -> bool:
+    canonical = rule_id.casefold()
+    if canonical == label:
+        return True
+    return canonical.startswith(f"{label}_") or canonical.startswith(f"{label}-")
+
+
+def _supports_quick_preset(host: Any, rule_id: str, language: str) -> bool:
+    choices_fn = getattr(host, "ruleset_builder_choices", None)
+    if not callable(choices_fn):
+        return True
+    try:
+        choices = choices_fn(rule_id, {}, language)
+    except Exception:  # noqa: BLE001 - treat probe failure as unsupported
+        return False
+    if not isinstance(choices, dict) or not choices.get("ok"):
+        return False
+    presets = (choices.get("choices") or {}).get("quick_presets") or []
+    return bool(presets)
+
+
 def _default_rule_id(
     host: Any, language: str, manifest: dict[str, Any],
 ) -> str:
-    """Prefer a listed default rule; never guess a concrete ruleset."""
+    """Prefer a listed rule that supports starter presets; never guess a concrete ruleset."""
 
     lister = getattr(host, "list_rules", None)
     rules: list[str] = []
     if callable(lister):
         try:
             listing = lister(language)
-        except Exception:  # noqa: BLE001 - a listing failure falls back below
+        except Exception:  # noqa: BLE001 - a listing failure returns empty below
             listing = {}
+        seen: set[str] = set()
         for item in (listing or {}).get("rules") or []:
             rule_id = str((item or {}).get("rule_id") or "").strip() if isinstance(item, dict) else ""
-            if rule_id:
+            if rule_id and rule_id not in seen:
+                seen.add(rule_id)
                 rules.append(rule_id)
     if not rules:
-        return "freeform_fantasy"
+        return ""
+    preferred: list[str] = []
     for label in _manifest_rule_labels(manifest):
         for rule_id in rules:
-            canonical = rule_id.casefold()
-            if (
-                canonical == label
-                or canonical.startswith(label)
-                or label.startswith(canonical)
-            ):
-                return rule_id
-    return rules[0]
+            if _label_matches_rule(rule_id, label) and rule_id not in preferred:
+                preferred.append(rule_id)
+    ordered = [*preferred, *(rule_id for rule_id in sorted(rules) if rule_id not in preferred)]
+    for candidate in ordered:
+        if _supports_quick_preset(host, candidate, language):
+            return candidate
+    return ordered[0]
 
 
 async def playtest(
@@ -123,6 +146,8 @@ async def playtest(
     resolved_rule = str(rule_id or "").strip() or _default_rule_id(
         host, resolved_language, manifest,
     )
+    if not resolved_rule:
+        return _fail("unsupported", "playtest_unsupported")
     starter = starter_character(host, resolved_rule, resolved_language)
     if not starter.get("ok"):
         return starter

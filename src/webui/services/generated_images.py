@@ -411,8 +411,9 @@ class GeneratedImageService:
         context = {"manual": True, "scene": _scene_text(instance), "panels": normalized, "storyboard": {"panels": normalized, "compressed_count": compressed}}
         try:
             composed, budget = backend.preview_prompt(str(prompt or "").strip(), "scene", context)
-        except Exception as exc:
-            return {"ok": False, "error": str(exc), "error_code": "generated_image_failed"}
+        except Exception:
+            logger.exception("preview scene prompt failed")
+            return error_payload("webui.services.generated_images.preview_prompt_failed", code="generated_image_failed")
         return {"ok": True, "prompt": composed, "prompt_budget": budget}
 
     async def optimize_prompt(

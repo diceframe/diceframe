@@ -87,17 +87,41 @@ async def organize_ai(request: web.Request) -> web.StreamResponse:
         raw = bytearray()
         async for chunk in request.content.iter_chunked(64 * 1024):
             if len(raw) + len(chunk) > MAX_SCRIPT_BYTES * 4:
-                raise ValueError('AI draft is too large')
+                return web.json_response(
+                    error_payload(
+                        "webui.routes.adventure_script_import.ai_draft_too_large",
+                        code="adventure_script_invalid",
+                    ),
+                    status=400,
+                )
             raw.extend(chunk)
         body = json.loads(raw)
-        if not isinstance(body, dict) or body.get('token_consent') is not True:
-            raise ValueError('Confirm token consumption before starting AI organization')
-        if not isinstance(body.get('draft'), dict) or not isinstance(body.get('instructions', ''), str):
-            raise ValueError('AI organization requires a draft and text instructions')
-        if len(body.get('instructions', '')) > 2000:
-            raise ValueError('AI instructions exceed 2000 characters')
     except (ValueError, TypeError) as exc:
         return _failure(exc)
+    if not isinstance(body, dict) or body.get('token_consent') is not True:
+        return web.json_response(
+            error_payload(
+                "webui.routes.adventure_script_import.token_consent_required",
+                code="adventure_script_invalid",
+            ),
+            status=400,
+        )
+    if not isinstance(body.get('draft'), dict) or not isinstance(body.get('instructions', ''), str):
+        return web.json_response(
+            error_payload(
+                "webui.routes.adventure_script_import.draft_and_instructions_required",
+                code="adventure_script_invalid",
+            ),
+            status=400,
+        )
+    if len(body.get('instructions', '')) > 2000:
+        return web.json_response(
+            error_payload(
+                "webui.routes.adventure_script_import.instructions_too_long",
+                code="adventure_script_invalid",
+            ),
+            status=400,
+        )
     response = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
     await response.prepare(request)
     progress: asyncio.Queue = asyncio.Queue()
@@ -129,14 +153,32 @@ async def organize_ai(request: web.Request) -> web.StreamResponse:
         pass
     except asyncio.CancelledError:
         raise
-    except Exception as exc:
-        logger.warning("adventure script AI organization failed: %s", exc)
+    except TimeoutError as exc:
+        logger.warning("adventure script AI organization timed out: %s", exc)
+        if request.transport is not None and not request.transport.is_closing():
+            with suppress(ConnectionResetError, BrokenPipeError):
+                await write({
+                    'type': 'error',
+                    'error': t('webui.routes.adventure_script_import.ai_organize_timeout'),
+                    'error_code': 'ai_organize_timeout',
+                })
+    except ValueError as exc:
+        logger.warning("adventure script AI organization rejected: %s", exc)
         if request.transport is not None and not request.transport.is_closing():
             with suppress(ConnectionResetError, BrokenPipeError):
                 await write({
                     'type': 'error',
                     'error': t('webui.routes.adventure_script_import.adventure_script_invalid'),
                     'error_code': 'adventure_script_invalid',
+                })
+    except Exception:
+        logger.exception("adventure script AI organization failed")
+        if request.transport is not None and not request.transport.is_closing():
+            with suppress(ConnectionResetError, BrokenPipeError):
+                await write({
+                    'type': 'error',
+                    'error': t('webui.routes.adventure_script_import.ai_organize_failed'),
+                    'error_code': 'ai_organize_failed',
                 })
     finally:
         if not task.done():

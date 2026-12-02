@@ -206,7 +206,8 @@ def _gate_rejection(instance: "GameInstance", actor_uid: str, code: str) -> Turn
         # Preserve the existing error-only membership response contract.
         # ADR-0015 §4 的 R4-a 例外：这个 error-only 响应由出口补码，
         # 抛出点不声明（tests/test_player_control_authority.py 保护它）。
-        return _result({"error": t(f"{_NS}.player_not_in_game")}, 403)
+        # 固定取 zh-CN 供冻结的 ERROR_CODE_MAP 命中补码，再由出口中间件按请求语言重写。
+        return _result({"error": t(f"{_NS}.player_not_in_game", "zh-CN")}, 403)
     if code in SUBMISSION_BLOCK_CODES:
         return _result({
             "ok": False,

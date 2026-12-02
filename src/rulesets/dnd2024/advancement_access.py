@@ -274,13 +274,11 @@ def apply_ai_rewards(instance: Any, data: dict[str, Any]) -> list[str]:
 
 def prompt_instruction(instance: Any, language: str) -> str:
     state = _state(instance)
-    english = str(language or "").strip().casefold().startswith("en")
-    language_tag = "en" if english else "zh-CN"
     if state["authority"] != "ai_gm":
-        return t("rulesets.dnd2024.advancement_access.prompt_human_gm", language_tag)
+        return t("rulesets.dnd2024.advancement_access.prompt_human_gm", language)
     if state["mode"] == "xp":
-        return t("rulesets.dnd2024.advancement_access.prompt_xp", language_tag)
-    return t("rulesets.dnd2024.advancement_access.prompt_milestone", language_tag)
+        return t("rulesets.dnd2024.advancement_access.prompt_xp", language)
+    return t("rulesets.dnd2024.advancement_access.prompt_milestone", language)
 
 
 def snapshot(instance: Any) -> dict[str, Any]:

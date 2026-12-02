@@ -297,9 +297,16 @@ async def api_plugin_content(request: web.Request) -> web.Response:
         )
         return web.json_response(result)
     except ValueError as exc:
-        return _failure(
-            "webui.routes.plugins.content_validation_failed", exc,
-            code="CONTENT_VALIDATION_FAILED", status=422,
+        logger.warning("plugin content validation failed: %s", exc)
+        detail = str(exc).strip()
+        return web.json_response(
+            {
+                "ok": False,
+                "code": "CONTENT_VALIDATION_FAILED",
+                "error_code": "CONTENT_VALIDATION_FAILED",
+                "error": detail or t("webui.routes.plugins.content_validation_failed"),
+            },
+            status=422,
         )
 
 async def api_plugin_content_import(request: web.Request) -> web.Response:

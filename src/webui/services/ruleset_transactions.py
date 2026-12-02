@@ -393,7 +393,7 @@ async def execute_intent_transaction(
                 return IntentTransactionOutcome(
                     ok=False, committed=False, applied=False, replayed=False,
                     intent=plan.intent,
-                    error=_error("REWRITE_IN_PROGRESS", "historical rewrite is in progress"),
+                    error=_error("REWRITE_IN_PROGRESS", t("webui.services.ruleset_transactions.rewrite_in_progress")),
                 )
             async with instance._lock:
                 if instance.run_id != transaction.before.run_id:

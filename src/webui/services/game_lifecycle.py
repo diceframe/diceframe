@@ -90,9 +90,12 @@ def delete_game(
                 logger.warning("删除游戏内容绑定失败: %s", binding.get("id"), exc_info=True)
     try:
         shutil.rmtree(save_dir)
-    except Exception as exc:
-        logger.warning("删除存档目录失败: %s", save_dir, exc_info=True)
-        return {"ok": False, "error": t("webui.services.game_lifecycle.delete_save_dir_failed", exc=exc), "error_code": "game_lifecycle_delete_save_dir_failed"}
+    except Exception:
+        logger.exception("删除存档目录失败: %s", save_dir)
+        return error_payload(
+            "webui.services.game_lifecycle.delete_save_dir_failed",
+            code="game_lifecycle_delete_save_dir_failed",
+        )
     dependencies.registry.remove(parsed_key)
     removed_templates = (
         dependencies.cleanup_orphan_game_templates(world_id) if world_id else 0

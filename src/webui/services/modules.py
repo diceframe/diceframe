@@ -22,6 +22,7 @@ lifecycle**。本模块只做三件事：
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -45,6 +46,7 @@ from src.webui.services.module_validation import (
 from src.webui.errors import error_payload
 
 _NS = "webui.services.modules"
+logger = logging.getLogger("trpg")
 
 _MODULE_CONTENT_KINDS = (
     "npc", "item", "spell", "class", "character_template", "world_template",
@@ -450,10 +452,11 @@ async def module_marketplace(
         }
     try:
         listing = await lister()
-    except Exception as exc:  # noqa: BLE001 - 市场故障不能变成 500
+    except Exception:  # noqa: BLE001 - 市场故障不能变成 500
+        logger.exception("module marketplace listing failed")
         return {
-            "ok": False, "error_code": "MODULE_MARKETPLACE_UNAVAILABLE",
-            "error": str(exc), "modules": [],
+            **error_payload(f"{_NS}.marketplace_unavailable", code="MODULE_MARKETPLACE_UNAVAILABLE"),
+            "modules": [],
         }
     if not listing.get("ok"):
         return {
