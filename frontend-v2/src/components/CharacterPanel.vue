@@ -384,7 +384,7 @@ function submitLevelUp(attrs: Record<string, number>) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   min-height: 28px;
 }
 .character-status-pill {
@@ -397,6 +397,7 @@ function submitLevelUp(attrs: Record<string, number>) {
   background: transparent;
   color: var(--df-accent-strong);
   font-size: 0.78rem;
+  line-height: 1;
   font-weight: 700;
   letter-spacing: .04em;
   white-space: nowrap;
@@ -412,9 +413,13 @@ function submitLevelUp(attrs: Record<string, number>) {
   backdrop-filter: blur(6px);
   color: var(--df-warning);
   font-size: 0.72rem;
+  line-height: 1;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.character-status-pill :deep(svg), .character-gold-pill :deep(svg) {
+  display: block;
 }
 .character-profile {
   display: grid;
