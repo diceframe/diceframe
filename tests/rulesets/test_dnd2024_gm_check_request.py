@@ -165,7 +165,8 @@ def test_a_check_cannot_choose_both_an_ability_and_a_skill():
     }))
 
     assert created["ok"] is False
-    assert "both" in created["error"]
+    assert created["error_code"] == "manual_roll_request_invalid"
+    assert "同时" in created["error"] or "both" in created["error"]
 
 
 def test_a_dnd_check_rejects_at_most_comparison():

@@ -13,6 +13,7 @@
   formula_invalid: "The dice formula could not be parsed"
   gm_only: "Only the GM can do this"
   check_invalid: "Invalid check parameters"
+  check_both_ability_and_skill: "A check cannot specify both an ability and a skill"
   purpose_mismatch: "A check block requires purpose=check"
   checks_unsupported: "This ruleset does not support ability checks"
   comparison_invalid: "Ability checks must use the at_least comparison"

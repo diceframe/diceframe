@@ -28,16 +28,16 @@ def _validated_check(value: object) -> dict[str, Any]:
     """One table-facing check: an ability or a skill, plus the DC the GM set."""
 
     if not isinstance(value, dict) or set(value) - {"ability", "skill", "dc"}:
-        raise ValueError("check must be an object with ability, skill and dc")
+        raise ValueError("check_invalid")
     ability = str(value.get("ability") or "").strip()
     skill = str(value.get("skill") or "").strip()
     if not ability and not skill:
-        raise ValueError("check needs an ability or a skill")
+        raise ValueError("check_invalid")
     if ability and skill:
-        raise ValueError("check cannot specify both an ability and a skill")
+        raise ValueError("check_both_ability_and_skill")
     dc = value.get("dc")
     if isinstance(dc, bool) or not isinstance(dc, int) or not 1 <= dc <= 100:
-        raise ValueError("check dc must be an integer from 1 to 100")
+        raise ValueError("check_invalid")
     return {"ability": ability, "skill": skill, "dc": int(dc)}
 
 def _now() -> str: return datetime.now(timezone.utc).isoformat()
@@ -89,7 +89,9 @@ class ManualRollService:
         check = body.get("check")
         try:
             check = _validated_check(check) if check is not None else None
-        except ValueError:
+        except ValueError as exc:
+            if str(exc) == "check_both_ability_and_skill":
+                return error_payload("webui.services.manual_rolls.check_both_ability_and_skill", code="manual_roll_request_invalid")
             return error_payload("webui.services.manual_rolls.check_invalid", code="manual_roll_request_invalid")
         if check is not None and purpose != "check":
             return error_payload("webui.services.manual_rolls.purpose_mismatch", code="manual_roll_purpose_mismatch")

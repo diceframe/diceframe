@@ -13,6 +13,7 @@
   formula_invalid: "骰子公式无法解析"
   gm_only: "仅 GM 可执行此操作"
   check_invalid: "检定参数无效"
+  check_both_ability_and_skill: "检定不能同时指定属性和技能"
   purpose_mismatch: "检定块只能用于 purpose=check 的请求"
   checks_unsupported: "当前规则不支持能力检定"
   comparison_invalid: "能力检定必须使用 at_least 比较方式"
