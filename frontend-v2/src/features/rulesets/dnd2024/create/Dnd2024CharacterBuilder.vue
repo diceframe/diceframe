@@ -1023,6 +1023,8 @@ label { display: grid; gap: 6px; color: var(--df-text-secondary); } input, selec
 .derived-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; }.derived-grid article { display: grid; gap: 3px; padding: 13px; border: 1px solid var(--df-border-soft); border-radius: 11px; text-align: center; }.derived-grid span { color: var(--df-text-muted); font-size: 11px; }.derived-grid b { font-size: 20px; }
 pre { max-height: 280px; overflow: auto; padding: 12px; background: var(--df-canvas); color: var(--df-text-secondary); font-size: 11px; }
 button { min-height: 44px; border: 1px solid var(--df-border-soft); border-radius: 9px; background: var(--df-surface-2); color: var(--df-text); padding: 8px 13px; cursor: pointer; } button.primary { border-color: var(--df-interactive); background: var(--df-interactive); color: var(--df-on-accent); } button:disabled { opacity: .48; cursor: not-allowed; }
+:deep(.voice-picker button) { height: auto; min-height: 44px; }
+:deep(.voice-picker .voice-chip) { grid-template-columns: minmax(0, 1fr) 44px; }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--df-interactive); outline-offset: 2px; }
 :global(body.light .ruleset-experience--dnd2024) { border-color: var(--df-border); background: radial-gradient(circle at 88% 0%, color-mix(in srgb, var(--df-accent) 10%, transparent), transparent 32%), var(--df-surface-1); color: var(--df-text); box-shadow: var(--df-shadow-strong); }
 :global(body.light .ruleset-experience--dnd2024 .dnd-builder-head), :global(body.light .ruleset-experience--dnd2024 .mode-tabs) { border-color: var(--df-border-soft); }

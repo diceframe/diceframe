@@ -270,4 +270,8 @@ onBeforeUnmount(stopPreview)
 .voice-advanced-list { font-size: .78rem; color: var(--df-text-muted); }
 .voice-advanced-list summary { cursor: pointer; user-select: none; margin-bottom: .45rem; }
 .voice-picker-error { margin: 0; font-size: .76rem; color: var(--df-danger-strong, #b91c1c); }
+@media (max-width: 760px) {
+  .voice-picker button { height: auto; min-height: 44px; }
+  .voice-chip { grid-template-columns: minmax(0, 1fr) 44px; }
+}
 </style>
