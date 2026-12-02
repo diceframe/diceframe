@@ -9,6 +9,7 @@ import { pluginApi } from '@/api/plugins'
 import { promptEnableAfterInstall } from '@/features/plugins/installEnable'
 import type { AgentTask } from '@/api/assistant'
 import { creatorCopy, creatorSyncCopy } from './copy'
+import { creatorEditorCopy } from './editorCopy'
 import { detectProjectKind } from './contentOverview'
 import CreatorAssistantPanel from './CreatorAssistantPanel.vue'
 import SubmissionWizard from './SubmissionWizard.vue'
@@ -25,6 +26,7 @@ const { locale, t } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
 const copy = computed(() => creatorCopy(locale.value))
 const syncCopy = computed(() => creatorSyncCopy(locale.value))
+const editorCopy = computed(() => creatorEditorCopy(locale.value))
 
 const projectId = computed(() => String(route.params.projectId || ''))
 const initialPrompt = computed(() => String(route.query.prompt || ''))
@@ -194,19 +196,44 @@ const filteredGroups = computed(() => {
     .filter(group => group.items.length)
 })
 
+const manuscriptRef = ref<{ isDirty?: boolean; confirmDiscard: () => boolean } | null>(null)
+const centerRef = ref<{ hasUnsavedChanges?: boolean; confirmDiscard: () => boolean } | null>(null)
+const createMenuWrapEl = ref<HTMLElement | null>(null)
+
+function confirmLeaveCurrentEditor(nextView?: string): boolean {
+  const currentView = selection.value?.view
+  if (currentView === 'manuscript') {
+    if (nextView === 'manuscript') return true
+    return manuscriptRef.value ? manuscriptRef.value.confirmDiscard() : true
+  }
+  return centerRef.value ? centerRef.value.confirmDiscard() : true
+}
+
 function selectItem(item: NavItem) {
+  if (selection.value?.id === item.id && selection.value?.path === item.path) {
+    navOpen.value = false
+    return
+  }
+  if (!confirmLeaveCurrentEditor(item.view)) return
   selection.value = item
   navOpen.value = false
 }
-function selectPath(path: string) {
+function selectPath(path: string, opts?: { force?: boolean }) {
+  if (selection.value?.path === path) return
   for (const group of navGroups.value) {
     const found = group.items.find(item => item.path === path)
-    if (found) { selection.value = found; return }
+    if (found) {
+      if (!opts?.force && !confirmLeaveCurrentEditor(found.view)) return
+      selection.value = found
+      return
+    }
   }
+  if (!opts?.force && !confirmLeaveCurrentEditor('source')) return
   selection.value = { id: `src:${path}`, label: path, view: 'source', path }
 }
 // Always open the raw source for a path, even when a structured form also maps it.
 function openSource(path: string) {
+  if (!confirmLeaveCurrentEditor('source')) return
   selection.value = { id: `src:${path}`, label: path, view: 'source', path }
 }
 // In source view, offer a way back when this path also has a structured form.
@@ -254,10 +281,12 @@ function firstItemByView(views: Array<string>): NavItem | null {
 function goPhase(key: string) {
   if (key === 'pack') { void runValidate(); return }
   if (key === 'assets') {
+    if (!confirmLeaveCurrentEditor('assets')) return
     selection.value = { id: 'assets', label: zh.value ? '资产' : 'Assets', view: 'assets' }
     return
   }
   if (key === 'mechanisms') {
+    if (!confirmLeaveCurrentEditor('mechanisms')) return
     selection.value = { id: 'mechanisms', label: zh.value ? '机制' : 'Mechanics', view: 'mechanisms' }
     return
   }
@@ -265,7 +294,11 @@ function goPhase(key: string) {
     : key === 'structure' ? ['structure', 'scenes']
       : ['rule']
   const target = firstItemByView(views)
-  if (target) { selection.value = target; return }
+  if (target) {
+    if (!confirmLeaveCurrentEditor(target.view)) return
+    selection.value = target
+    return
+  }
   notice.value = key === 'mechanisms'
     ? (zh.value ? '机制默认用现成规则（可玩）；要自定义规则请新建「规则」工程。' : 'Uses built-in rules by default; create a Rule project to customize.')
     : (zh.value ? '还没有内容，先写正文。' : 'Nothing yet — write first.')
@@ -458,14 +491,19 @@ async function runPublish() {
 async function saveFileContent(path: string, content: string): Promise<boolean> {
   if (!project.value || projectAction.value) return false
   projectAction.value = 'save'
+  error.value = ''
   try {
     const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, files: { [path]: content } })
     project.value = r.project
     if (path.startsWith('manuscript/')) { manuscriptDiff.value = {}; void loadCompile() }
     notice.value = zh.value ? '已保存' : 'Saved'
     return true
-  } catch (e) { error.value = String(e); return false }
-  finally { projectAction.value = '' }
+  } catch (e) {
+    error.value = String(e)
+    return false
+  } finally {
+    projectAction.value = ''
+  }
 }
 
 async function deleteFile(path: string) {
@@ -477,6 +515,87 @@ async function deleteFile(path: string) {
     project.value = r.project
     if (selection.value?.path === path) selection.value = defaultSelection(navGroups.value)
     if (path.startsWith('manuscript/')) { manuscriptDiff.value = {}; void loadCompile() }
+  } catch (e) { error.value = String(e) }
+  finally { projectAction.value = '' }
+}
+
+const createMenuOpen = ref(false)
+function onDocumentClick(event: MouseEvent) {
+  if (!createMenuOpen.value) return
+  const target = event.target as Node | null
+  if (target && createMenuWrapEl.value?.contains(target)) return
+  createMenuOpen.value = false
+}
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && createMenuOpen.value) createMenuOpen.value = false
+}
+function sanitizeFileSlug(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+}
+async function quickCreateFile(kind: 'manuscript' | 'npc' | 'location' | 'encounter' | 'item') {
+  createMenuOpen.value = false
+  if (!project.value || projectAction.value) return
+  const defaultTitle = {
+    manuscript: editorCopy.value.defaultManuscriptTitle,
+    npc: editorCopy.value.defaultNpcTitle,
+    location: editorCopy.value.defaultLocationTitle,
+    encounter: editorCopy.value.defaultEncounterTitle,
+    item: editorCopy.value.defaultItemTitle,
+  }[kind]
+  const rawName = window.prompt(
+    editorCopy.value.promptNewFileName,
+    defaultTitle,
+  )
+  if (!rawName || !rawName.trim()) return
+  const title = rawName.trim()
+  const slug = sanitizeFileSlug(title) || `${kind}-${Date.now().toString(36).slice(-4)}`
+  let path = ''
+  let content = ''
+  if (kind === 'manuscript') {
+    let seq = Object.keys(project.value.files).filter(p => p.startsWith('manuscript/')).length + 1
+    path = `manuscript/${String(seq).padStart(2, '0')}-${slug}.md`
+    while (project.value.files[path] !== undefined) {
+      seq += 1
+      path = `manuscript/${String(seq).padStart(2, '0')}-${slug}.md`
+    }
+    content = editorCopy.value.manuscriptScaffold(title)
+  } else {
+    const folder = { npc: 'npcs', location: 'locations', encounter: 'encounters', item: 'items' }[kind]
+    path = `content/${folder}/${slug}.json`
+    if (project.value.files[path] !== undefined) {
+      error.value = editorCopy.value.targetFileExists(path)
+      return
+    }
+    content = JSON.stringify({ kind, id: slug, name: title, description: '' }, null, 2) + '\n'
+  }
+  const ok = await saveFileContent(path, content)
+  if (ok) selectPath(path, { force: true })
+}
+
+async function renameFile(oldPath: string) {
+  if (!project.value || projectAction.value || oldPath === 'plugin.json') return
+  const nextRaw = window.prompt(editorCopy.value.promptRenamePath, oldPath)
+  const nextPath = (nextRaw || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  if (!nextPath || nextPath === oldPath) return
+  if (project.value.files[nextPath] !== undefined) {
+    error.value = editorCopy.value.targetFileExists(nextPath)
+    return
+  }
+  const content = project.value.files[oldPath] ?? ''
+  projectAction.value = 'save'
+  try {
+    const r = await creatorApi.update(project.value.id, {
+      expected_revision: project.value.revision,
+      files: { [nextPath]: content },
+      remove: [oldPath],
+    })
+    project.value = r.project
+    if (oldPath.startsWith('manuscript/') || nextPath.startsWith('manuscript/')) {
+      manuscriptDiff.value = {}
+      void loadCompile()
+    }
+    selectPath(nextPath, { force: true })
+    notice.value = editorCopy.value.renamedNotice(nextPath)
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -650,7 +769,15 @@ async function load() {
   finally { loading.value = false }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  document.addEventListener('click', onDocumentClick)
+  document.addEventListener('keydown', onDocumentKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocumentClick)
+  document.removeEventListener('keydown', onDocumentKeydown)
+})
 watch(projectId, load)
 </script>
 
@@ -771,14 +898,32 @@ watch(projectId, load)
         </button>
       </nav>
       <aside class="wb-nav" :style="{ width: `${navWidth}px` }" :aria-label="zh ? '目录' : 'Navigation'">
-        <div class="wb-nav-head"><strong>{{ zh ? '目录' : 'Contents' }}</strong></div>
+        <div class="wb-nav-head">
+          <strong>{{ zh ? '目录' : 'Contents' }}</strong>
+          <div ref="createMenuWrapEl" class="wb-nav-create-wrap">
+            <button type="button" class="wb-nav-add" data-testid="wb-new-manuscript" :title="editorCopy.newManuscriptTitle" @click="quickCreateFile('manuscript')">+ {{ editorCopy.newManuscriptShort }}</button>
+            <button type="button" class="wb-nav-add" data-testid="wb-new-asset-toggle" :title="editorCopy.newAssetTitle" @click="createMenuOpen = !createMenuOpen">+ {{ editorCopy.newAssetShort }}</button>
+            <div v-if="createMenuOpen" class="wb-nav-create-menu" data-testid="wb-new-asset-menu">
+              <button type="button" data-create="npc" @click="quickCreateFile('npc')">{{ editorCopy.newNpc }}</button>
+              <button type="button" data-create="location" @click="quickCreateFile('location')">{{ editorCopy.newLocation }}</button>
+              <button type="button" data-create="encounter" @click="quickCreateFile('encounter')">{{ editorCopy.newEncounter }}</button>
+              <button type="button" data-create="item" @click="quickCreateFile('item')">{{ editorCopy.newItem }}</button>
+            </div>
+          </div>
+        </div>
         <input v-model="navSearch" class="wb-search" type="search" :placeholder="zh ? '搜索稿件或文件…' : 'Search…'" :aria-label="zh ? '搜索目录' : 'Search navigation'">
         <div class="wb-tree">
           <button type="button" :class="['wb-row', { active: selection?.view === 'overview' }]" @click="selectItem({ id: 'overview', label: zh ? '总览' : 'Overview', view: 'overview' })">▦ {{ zh ? '总览' : 'Overview' }}</button>
           <template v-for="group in filteredGroups" :key="group.id">
             <button type="button" class="wb-group" :aria-expanded="isGroupOpen(group.id)" @click="toggleGroup(group.id)"><span class="wb-chev" :class="{ closed: !isGroupOpen(group.id) }">⌄</span>{{ group.label }}<span class="wb-count">{{ group.items.length }}</span></button>
             <template v-if="isGroupOpen(group.id)">
-              <button v-for="item in group.items" :key="item.id" type="button" :class="['wb-row', { active: selection?.id === item.id }]" @click="selectItem(item)">{{ item.label }}</button>
+              <div v-for="item in group.items" :key="item.id" class="wb-row-wrap">
+                <button type="button" :class="['wb-row', { active: selection?.id === item.id }]" @click="selectItem(item)">{{ item.label }}</button>
+                <div v-if="item.path && item.path !== 'plugin.json'" class="wb-row-ops">
+                  <button type="button" class="wb-row-op" data-testid="wb-rename-file" :title="editorCopy.renameLabel" @click.stop="renameFile(item.path)">✎</button>
+                  <button type="button" class="wb-row-op danger" data-testid="wb-delete-file" :title="editorCopy.deleteLabel" @click.stop="deleteFile(item.path)">×</button>
+                </div>
+              </div>
             </template>
           </template>
         </div>
@@ -802,15 +947,17 @@ watch(projectId, load)
       <main class="wb-center">
         <ManuscriptWorkspace
           v-if="selection?.view === 'manuscript' && hasManuscript"
+          ref="manuscriptRef"
           :files="project.files" :revision="project.revision" :busy="projectAction === 'save'"
           :diffs="manuscriptDiff" :references="manuscriptReferences" :undo-to="manuscriptUndoTo"
           :refresh-token="previewRefreshToken"
           hide-tree :active-path="selection.path"
           @save="saveFileContent" @delete="deleteFile" @undo="undoManuscriptRun" @dismiss-diff="manuscriptDiff = {}"
-          @update:active-path="selectPath"
+          @update:active-path="selectPath($event, { force: true })"
         />
         <CenterViews
           v-else
+          ref="centerRef"
           :files="project.files" :kind="projectKind" :zh="zh" :view="selection?.view || 'overview'"
           :path="selection?.path" :revision="project.revision" :busy="projectAction === 'save'"
           :structure="adventureStructure" :refresh-token="previewRefreshToken"
@@ -916,8 +1063,21 @@ watch(projectId, load)
 .wb-nav { flex: none; width: 232px; display: flex; flex-direction: column; background: var(--df-surface-1); min-height: 0; }
 .wb-splitter { flex: none; width: 5px; cursor: col-resize; background: transparent; border-left: 1px solid var(--df-border-soft); position: relative; transition: background .12s ease; }
 .wb-splitter:hover, .wb-splitter.active { background: color-mix(in srgb, var(--df-interactive) 36%, transparent); border-left-color: var(--df-interactive); }
-.wb-nav-head { padding: 10px 12px 6px; }
+.wb-nav-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 10px 6px 12px; position: relative; }
 .wb-nav-head strong { font-size: 12px; font-weight: 600; color: var(--df-text-muted); }
+.wb-nav-create-wrap { display: flex; align-items: center; gap: 4px; position: relative; }
+.wb-nav-add { padding: 2px 7px; border: 1px solid var(--df-border-soft); border-radius: 6px; background: var(--df-surface-2); color: var(--df-text-secondary); font: inherit; font-size: 11px; cursor: pointer; }
+.wb-nav-add:hover { border-color: var(--df-interactive); color: var(--df-text); }
+.wb-nav-create-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 50; min-width: 128px; padding: 4px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-1); box-shadow: 0 8px 24px rgba(0,0,0,.22); display: grid; gap: 2px; }
+.wb-nav-create-menu button { padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--df-text-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.wb-nav-create-menu button:hover { background: var(--df-surface-2); color: var(--df-text); }
+.wb-row-wrap { position: relative; display: flex; align-items: center; }
+.wb-row-wrap .wb-row { padding-right: 44px; }
+.wb-row-ops { position: absolute; right: 4px; display: none; align-items: center; gap: 2px; }
+.wb-row-wrap:hover .wb-row-ops, .wb-row-wrap:focus-within .wb-row-ops { display: inline-flex; }
+.wb-row-op { width: 20px; height: 20px; display: inline-grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--df-text-muted); font-size: 12px; cursor: pointer; }
+.wb-row-op:hover { background: var(--df-surface-2); color: var(--df-text); }
+.wb-row-op.danger:hover { color: var(--df-danger-strong); }
 .wb-search { margin: 0 10px 8px; height: 32px; padding: 0 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-2); color: var(--df-text); font: inherit; font-size: 12px; width: calc(100% - 20px); box-sizing: border-box; }
 .wb-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; }
 .wb-row { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--df-text-secondary); font: inherit; font-size: 12px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
