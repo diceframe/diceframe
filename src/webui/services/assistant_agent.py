@@ -52,6 +52,25 @@ usage_logger = logging.getLogger('trpg.llm_usage')
 logger = logging.getLogger("trpg")
 
 
+_CREATOR_CORE_APP_TOOLS = frozenset({
+    'navigate', 'read_catalog', 'read_content', 'draft_content',
+    'save_content', 'generate_image', 'diagnose_runtime',
+})
+
+
+def _initial_loaded_tools(registry_tools: Any, route: str | None, active_domains: set[str]) -> set[str]:
+    """Select default preloaded tool names for a route without bloating creator token budget."""
+    tools = list(registry_tools)
+    if route == 'creator':
+        loaded = {
+            tool.name for tool in tools
+            if tool.domain == 'application' and tool.name in _CREATOR_CORE_APP_TOOLS
+        }
+    else:
+        loaded = {tool.name for tool in tools if tool.domain == 'application'}
+    loaded.update(tool.name for tool in tools if tool.domain in active_domains)
+    loaded.update({'search_capabilities', 'describe_capability'})
+    return loaded
 def _memory_conversation(session_memory: list) -> tuple[list, dict | None]:
     """Delegate to ``assistant_agent_memory`` while honoring ``MEMORY_RECENT`` overrides."""
     return _memory_conversation_impl(session_memory, recent=MEMORY_RECENT)
@@ -467,7 +486,6 @@ class AgentRuntime:
                     for a in (session.data.get('attachments') or [])]
 
                 scope_domains = self._ruleset_scope(owner, context)
-                loaded = {tool.name for tool in self.registry.values() if tool.domain == 'application'}
                 initial_grant = current_authorization(session.data, self.deps.clock())
                 active_domains = set((initial_grant or {}).get('domains', []))
                 page_domains = {'play': {'games', 'adventures', 'recovery'}, 'lorebook': {'lorebook'},
@@ -476,8 +494,7 @@ class AgentRuntime:
                 active_domains.update(page_domains.get(context.get('route'), set()))
                 # 规则域来自"本会话看的对局属于哪条规则"，不来自页面或授权列表。
                 active_domains.update(scope_domains)
-                loaded.update(tool.name for tool in self.registry.values() if tool.domain in active_domains)
-                loaded.update({'search_capabilities', 'describe_capability'})
+                loaded = _initial_loaded_tools(self.registry.values(), context.get('route'), active_domains)
                 if session_attachments:
                     # 会话附件读取工具随附件存在即挂载，不经能力目录发现
                     # （模型会先查目录，目录里没有就会如实报告「不支持」）。

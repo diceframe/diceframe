@@ -471,6 +471,8 @@ function toggleTaskWorkspace() {
     if (!workspaceCollapsed.value) toggleWorkspace()
   } else toggleWorkspace()
 }
+
+defineExpose({ ask })
 </script>
 
 <template>
@@ -716,6 +718,21 @@ function toggleTaskWorkspace() {
             </div>
           </div>
         </article>
+
+        <div
+          v-if="task?.status === 'budget_reached' && !streaming"
+          class="assistant-budget-callout"
+          data-testid="assistant-budget-continue"
+          role="status"
+        >
+          <div class="assistant-budget-copy">
+            <strong>{{ assistantAuthorizationCopy(locale).taskStatus('budget_reached') }}</strong>
+            <span>{{ assistantAuthorizationCopy(locale).continueHint }}</span>
+          </div>
+          <NButton size="small" type="primary" :disabled="actionBusy" @click="continueBudgetedTask">
+            {{ assistantAuthorizationCopy(locale).continueTask }}
+          </NButton>
+        </div>
       </div>
 
       <section
@@ -1471,4 +1488,8 @@ function toggleTaskWorkspace() {
 /* ── Creator-specific additions ───────────────────────── */
 .creator-head-btn { padding: .2rem .6rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: transparent; color: var(--df-text-muted); font: .78rem/1 inherit; cursor: pointer; white-space: nowrap; }
 .creator-head-btn:hover, .creator-head-btn.active { border-color: var(--df-interactive); color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 10%, transparent); }
+.assistant-budget-callout { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--df-warning, #e0a34a) 45%, var(--df-border-soft)); border-radius: var(--df-radius-md); background: color-mix(in srgb, var(--df-warning, #e0a34a) 10%, var(--df-surface-2)); }
+.assistant-budget-copy { display: grid; gap: 2px; min-width: 0; font-size: 12px; }
+.assistant-budget-copy strong { color: var(--df-text); font-size: 12px; }
+.assistant-budget-copy span { color: var(--df-text-muted); line-height: 1.4; }
 </style>
