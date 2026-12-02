@@ -97,3 +97,56 @@ export const i18n = createI18n({
   missingWarn: false,
   fallbackWarn: false,
 })
+
+let themeCopySnapshots: Partial<Record<Locale, MessageTree>> = {}
+
+function cloneMessage(message: MessageTree): MessageTree {
+  return JSON.parse(JSON.stringify(message || {})) as MessageTree
+}
+
+/** Only existing string leaves can be overridden; themes cannot invent keys. */
+function setMessagePath(root: MessageTree, key: string, value: string): boolean {
+  const parts = key.split('.')
+  let node: MessageTree = root
+  for (const part of parts.slice(0, -1)) {
+    const next = node[part]
+    if (!next || typeof next !== 'object') return false
+    node = next
+  }
+  const leaf = parts[parts.length - 1]
+  if (typeof node[leaf] !== 'string') return false
+  node[leaf] = value
+  return true
+}
+
+/**
+ * Merge a theme's copy overrides into vue-i18n messages. Takes a snapshot of
+ * every affected locale so clearing or switching themes restores the source
+ * messages instead of layering overrides on top of each other.
+ */
+export function applyThemeCopyOverrides(overrides: Record<string, Record<string, string>> | undefined): void {
+  clearThemeCopyOverrides()
+  if (!overrides || typeof overrides !== 'object') return
+  for (const [rawLocale, entries] of Object.entries(overrides)) {
+    if (!entries || typeof entries !== 'object') continue
+    const locale = rawLocale as Locale
+    if (!SUPPORTED_LOCALES.includes(locale)) continue
+    const base = cloneMessage(i18n.global.getLocaleMessage(locale) as MessageTree)
+    const next = cloneMessage(base)
+    let changed = false
+    for (const [key, text] of Object.entries(entries)) {
+      if (typeof text !== 'string') continue
+      if (setMessagePath(next, key, text)) changed = true
+    }
+    if (!changed) continue
+    themeCopySnapshots[locale] = base
+    i18n.global.setLocaleMessage(locale, next)
+  }
+}
+
+export function clearThemeCopyOverrides(): void {
+  for (const [locale, message] of Object.entries(themeCopySnapshots)) {
+    i18n.global.setLocaleMessage(locale as Locale, message)
+  }
+  themeCopySnapshots = {}
+}

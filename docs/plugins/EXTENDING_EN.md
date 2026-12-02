@@ -77,8 +77,9 @@ Review each of these owners:
 2. `schema_version: 2` allows `tokens` only (base / dark / light groups of `--df-*` variables) with color, radius, and length validation. Existing themes stay compatible.
 3. `schema_version: 3` is the full theme contract: the manifest must declare the `theme.style` permission, and the theme JSON may additionally list `styles` (relative `.css` paths inside the package, at most 8 files, each no larger than 1 MB). Stylesheets are injected only while the user has the theme selected and may override any app surface.
 4. Assets referenced by the stylesheet (textures, fonts) must be declared with `contributes.theme_assets` globs such as `theme/*.svg`. Allowed formats are `.css`, `.svg`, common bitmaps, and fonts; each file must stay under 2 MB, and only declared assets are served same-origin under `/api/plugins/assets/<plugin_id>/...`.
-5. A full stylesheet shares the main app origin and is therefore trusted code: it can make outbound requests and overlay or disguise controls. The theme capability never includes JavaScript; marketplace distribution still requires artifact-hash review.
-6. See `plugins/examples/tactical-hud-theme/` (v3 full stylesheet) and `plugins/examples/paper-theme/` (v2 token theme).
+5. v3 also supports declarative extensions without running theme script: `copy` overrides **existing** i18n keys per locale (consent, privacy, security, confirmation, and destructive keys stay host-owned); `layout` may only declare `hide` and `order` for whitelisted host regions (currently overview hero / guide / featured / stats / library), which the host turns into constrained CSS rather than arbitrary DOM edits. Invalid declarations fail closed at install time.
+6. A full stylesheet shares the main app origin and is therefore trusted code: it can make outbound requests and overlay or disguise controls. The theme capability never includes JavaScript; marketplace distribution still requires artifact-hash review.
+7. See `plugins/examples/tactical-hud-theme/` (v3 full stylesheet + copy/layout) and `plugins/examples/paper-theme/` (v2 token theme).
 
 ## Before Submission
 

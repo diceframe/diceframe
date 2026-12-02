@@ -23,6 +23,7 @@
   resource_ref_duplicate: "插件资源 ID 重复：%{ref}"
   theme_asset_format_unsupported: "主题资源格式不受支持：%{path}"
   theme_asset_too_large: "主题资源超过 2 MB 上限：%{path}"
+  theme_extension_invalid: "主题声明无效（%{path}）：%{detail}"
   theme_style_invalid: "主题样式路径必须是插件内的相对 .css 路径：%{path}"
   theme_style_missing: "主题样式文件不存在：%{path}"
   theme_style_not_declared: "主题样式必须在 contributes.theme_assets 中声明：%{path}"

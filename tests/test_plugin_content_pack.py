@@ -1756,6 +1756,14 @@ async def test_v3_theme_serves_only_declared_stylesheets_and_assets(tmp_path):
             },
         },
         "styles": ["theme/hud.css"],
+        "copy": {
+            "zh-CN": {"overviewTitle": "战术总览"},
+            "en": {"overviewTitle": "Tactical Overview"},
+        },
+        "layout": [
+            {"region": "overview.guide", "hide": True},
+            {"region": "overview.stats", "order": 1},
+        ],
     }), encoding="utf-8")
     host = PluginHost(plugins, tmp_path / "data")
     host.discover()
@@ -1765,6 +1773,14 @@ async def test_v3_theme_serves_only_declared_stylesheets_and_assets(tmp_path):
     assert theme["schema_version"] == 3
     assert theme["tokens"]["base"] == {"--hud-glow": "0 0 12px #35d0e8"}
     assert theme["styles"] == ["/plugins/assets/hud-theme/theme/hud.css"]
+    assert theme["copy"] == {
+        "zh-CN": {"overviewTitle": "战术总览"},
+        "en": {"overviewTitle": "Tactical Overview"},
+    }
+    assert theme["layout"] == [
+        {"region": "overview.guide", "hide": True},
+        {"region": "overview.stats", "order": 1},
+    ]
     assert host.public_asset_path("hud-theme", "theme/hud.css") == (theme_dir / "hud.css").resolve()
     with pytest.raises(KeyError):
         host.public_asset_path("hud-theme", "theme/extra.css")
@@ -1818,6 +1834,38 @@ def test_v3_theme_requires_declared_theme_assets(tmp_path):
         "id": "hud-theme",
         "name": "HUD",
         "styles": ["theme/hud.css", "theme/extra.css"],
+    }), encoding="utf-8")
+    manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError):
+        ContributionRegistry().register_static_plugin(manifest, plugins / "hud-theme")
+
+
+@pytest.mark.parametrize("extra", [
+    {"copy": {"zh-CN": {"passwordLabel": "Go"}}},
+    {"copy": {"fr": {"overviewTitle": "Titre"}}},
+    {"layout": [{"region": "play.sidebar", "hide": True}]},
+])
+def test_v3_theme_rejects_reserved_copy_and_unknown_layout(tmp_path, extra):
+    from src.plugin_host.registry import ContributionRegistry
+
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {"theme": "theme/theme.json"},
+        },
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        **extra,
     }), encoding="utf-8")
     manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
     with pytest.raises(ValueError):

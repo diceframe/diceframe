@@ -77,8 +77,9 @@ python scripts/validate_content_module.py dist/plugins/plugin-id-1.0.0.dfplugin 
 2. `schema_version: 2` 只允许 `tokens`（base / dark / light 三组 `--df-*` 变量），值走颜色、圆角、长度白名单校验；旧主题保持兼容。
 3. `schema_version: 3` 是完整主题契约：manifest 必须声明 `theme.style` 权限，主题 JSON 可额外声明 `styles`（插件包内相对 `.css` 路径，最多 8 个、每个不超过 1 MB）。样式表只在用户选中该主题时注入，可覆盖应用内任意界面。
 4. 样式表引用的纹理、字体等资源用 `contributes.theme_assets` 的 glob 声明（如 `theme/*.svg`）。允许 `.css`、`.svg`、常见位图与字体格式，单文件不超过 2 MB；只有声明过的资源才能通过 `/api/plugins/assets/<plugin_id>/...` 同源访问。
-5. 完整样式表与主应用同源，等价于可信代码：可发起外链请求、遮挡或伪装控件。主题能力不包含 JavaScript；发布到市场仍需按 artifact 哈希审核。
-6. 样板见 `plugins/examples/tactical-hud-theme/`（v3 完整样式表）与 `plugins/examples/paper-theme/`（v2 变量主题）。
+5. v3 还支持声明式扩展，不执行主题脚本：`copy` 按语言覆盖**已存在**的 i18n 文案（授权、隐私、安全、确认、删除等敏感键由宿主保留，不允许覆盖）；`layout` 只能对宿主白名单区块声明 `hide` 与 `order`（当前为总览页的 hero / guide / featured / stats / library），由宿主生成受限 CSS，不改写任意 DOM。非法声明在安装时失败关闭。
+6. 完整样式表与主应用同源，等价于可信代码：可发起外链请求、遮挡或伪装控件。主题能力不包含 JavaScript；发布到市场仍需按 artifact 哈希审核。
+7. 样板见 `plugins/examples/tactical-hud-theme/`（v3 完整样式表 + copy/layout）与 `plugins/examples/paper-theme/`（v2 变量主题）。
 
 ## 提交前
 

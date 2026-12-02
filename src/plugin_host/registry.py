@@ -21,6 +21,7 @@ from .map_validation import (
 )
 from .policy import effective_plugin_permissions
 from .support import plugin_type_descriptor
+from .theme_contract import validate_theme_extensions
 from src.localization.messages import t
 
 _IMAGE_KINDS = frozenset({"portrait_asset", "scene_image_asset", "standing_portrait"}) | MAP_IMAGE_KINDS
@@ -82,7 +83,7 @@ class PluginContribution:
         }
 
 
-def _validate_theme_style_declaration(
+def _validate_theme_declaration(
     data: Mapping[str, Any],
     manifest: Mapping[str, Any],
     plugin_dir: Path,
@@ -118,6 +119,13 @@ def _validate_theme_style_declaration(
             raise ValueError(t("plugin_host.registry.theme_style_missing", path=normalized))
         if target.stat().st_size > _MAX_THEME_STYLE_BYTES:
             raise ValueError(t("plugin_host.registry.theme_style_too_large", path=normalized))
+    extension_error = validate_theme_extensions(data)
+    if extension_error:
+        raise ValueError(t(
+            "plugin_host.registry.theme_extension_invalid",
+            path=theme_path.relative_to(plugin_dir),
+            detail=extension_error,
+        ))
 
 
 def _validate_theme_assets_declared(
@@ -330,7 +338,7 @@ def _contribution_from_path(
         elif kind == "theme":
             key = str(data.get("id") or manifest.get("id") or path.stem)
             title = str(data.get("name") or manifest.get("name") or key)
-            _validate_theme_style_declaration(data, manifest, plugin_dir, path)
+            _validate_theme_declaration(data, manifest, plugin_dir, path)
         elif kind == "character_template":
             key = str(data.get("id") or data.get("card_id") or path.stem)
             title = str(data.get("character_name") or data.get("name") or key)

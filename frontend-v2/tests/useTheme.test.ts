@@ -20,7 +20,7 @@ describe('useTheme v2', () => {
     document.documentElement.removeAttribute('data-skin')
     document.documentElement.removeAttribute('style')
     document.body.className = ''
-    document.head.querySelectorAll('link[data-df-plugin-theme], style[data-df-plugin-theme]').forEach(node => node.remove())
+    document.head.querySelectorAll('link[data-df-plugin-theme], style[data-df-plugin-theme], style[data-df-theme-layout]').forEach(node => node.remove())
   })
 
   it('initializes the v2 mode and built-in skin attributes', async () => {
@@ -149,5 +149,44 @@ describe('useTheme v2', () => {
     theme.clearPluginTheme()
     expect(styles()).toHaveLength(0)
     expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
+  })
+
+  it('applies declarative copy and whitelisted layout, then restores them', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [
+        {
+          schema_version: 3,
+          id: 'hud-theme',
+          name: 'HUD',
+          plugin_id: 'hud-pack',
+          copy: { en: { overviewTitle: 'Tactical Overview' } },
+          layout: [
+            { region: 'overview.guide', hide: true },
+            { region: 'overview.stats', order: 1 },
+            { region: 'play.sidebar', hide: true },
+          ],
+        },
+      ],
+    })
+    const { i18n } = await import('../src/i18n')
+    i18n.global.locale.value = 'en'
+    const baseline = i18n.global.t('overviewTitle')
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+
+    expect(i18n.global.t('overviewTitle')).toBe('Tactical Overview')
+    const layout = () => document.head.querySelector<HTMLStyleElement>('style[data-df-theme-layout]')
+    expect(layout()?.textContent).toContain('[data-df-theme-region="overview.guide"]{display:none!important}')
+    expect(layout()?.textContent).toContain('[data-df-theme-region="overview.stats"]{order:1!important}')
+    expect(layout()?.textContent).toContain('.overview-main{display:flex;flex-direction:column}')
+    expect(layout()?.textContent).not.toContain('play.sidebar')
+
+    theme.clearPluginTheme()
+    expect(i18n.global.t('overviewTitle')).toBe(baseline)
+    expect(layout()).toBeNull()
   })
 })

@@ -23,6 +23,7 @@
   resource_ref_duplicate: "Duplicate plugin resource ID: %{ref}"
   theme_asset_format_unsupported: "Unsupported theme asset format: %{path}"
   theme_asset_too_large: "Theme asset exceeds the 2 MB limit: %{path}"
+  theme_extension_invalid: "Invalid theme declaration (%{path}): %{detail}"
   theme_style_invalid: "A theme stylesheet path must be a relative .css path inside the plugin: %{path}"
   theme_style_missing: "Theme stylesheet does not exist: %{path}"
   theme_style_not_declared: "A theme stylesheet must be declared in contributes.theme_assets: %{path}"

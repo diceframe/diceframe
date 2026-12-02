@@ -2,7 +2,9 @@ import { computed, ref } from 'vue'
 import { darkTheme, type GlobalTheme } from 'naive-ui'
 import { api, apiBlob } from '@/api/client'
 import type { PluginTheme, PluginThemesResponse } from '@/api/types'
+import { applyThemeCopyOverrides, clearThemeCopyOverrides } from '@/i18n'
 import { createThemeOverrides, readThemePalette } from '@/styles/theme'
+import { buildThemeLayoutCss } from './themeLayout'
 
 export type ThemeName = 'dark' | 'light'
 export type SkinName = 'midnight' | 'royal' | 'jade' | 'crimson'
@@ -83,6 +85,9 @@ const appliedPluginVars = new Set<string>()
 const appliedPluginStyles: HTMLStyleElement[] = []
 const pluginStyleObjectUrls = new Set<string>()
 let appliedPluginStyleKey = ''
+let appliedPluginCopyKey = ''
+let appliedPluginLayoutKey = ''
+let appliedPluginLayoutStyle: HTMLStyleElement | null = null
 let pluginStyleGeneration = 0
 const themeRevision = ref(0)
 const V3_TOKEN_NAME_PATTERN = /^--[a-zA-Z0-9][\w-]*$/
@@ -190,6 +195,40 @@ async function applyPluginStyles(theme: PluginTheme | undefined) {
   }
 }
 
+function clearPluginCopy() {
+  if (!appliedPluginCopyKey) return
+  appliedPluginCopyKey = ''
+  clearThemeCopyOverrides()
+}
+
+function applyPluginCopy(theme: PluginTheme | undefined) {
+  const copy = theme?.schema_version === 3 ? theme.copy : undefined
+  const key = copy ? JSON.stringify(copy) : ''
+  if (key === appliedPluginCopyKey) return
+  appliedPluginCopyKey = key
+  applyThemeCopyOverrides(copy)
+}
+
+function clearPluginLayout() {
+  appliedPluginLayoutStyle?.remove()
+  appliedPluginLayoutStyle = null
+  appliedPluginLayoutKey = ''
+}
+
+function applyPluginLayout(theme: PluginTheme | undefined) {
+  if (typeof document === 'undefined') return
+  const css = theme?.schema_version === 3 ? buildThemeLayoutCss(theme.layout) : ''
+  if (css === appliedPluginLayoutKey) return
+  clearPluginLayout()
+  if (!css) return
+  const style = document.createElement('style')
+  style.dataset.dfThemeLayout = ''
+  style.textContent = css
+  document.head.appendChild(style)
+  appliedPluginLayoutStyle = style
+  appliedPluginLayoutKey = css
+}
+
 function clearPluginTokenVars() {
   if (typeof document === 'undefined') return
   const style = document.documentElement.style
@@ -201,6 +240,8 @@ function clearPluginTokenVars() {
 function clearPluginVars() {
   clearPluginTokenVars()
   clearPluginStyles()
+  clearPluginCopy()
+  clearPluginLayout()
 }
 
 function applyPluginVars(theme: PluginTheme | undefined) {
@@ -221,6 +262,8 @@ function applyPluginVars(theme: PluginTheme | undefined) {
     }
   }
   applyPluginStyles(theme)
+  applyPluginCopy(theme)
+  applyPluginLayout(theme)
   themeRevision.value += 1
 }
 
