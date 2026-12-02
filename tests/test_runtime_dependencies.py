@@ -21,6 +21,7 @@ def test_startup_installs_requirements_when_pydantic_ai_is_missing(monkeypatch, 
 
     monkeypatch.setattr(ensure_runtime_deps, "REQUIREMENTS", requirements)
     monkeypatch.setattr(ensure_runtime_deps, "missing_imports", lambda: ["pydantic-ai-slim"])
+    monkeypatch.setattr(ensure_runtime_deps, "outdated_packages", lambda: [])
 
     def fake_run(command, **kwargs):
         calls.append((command, kwargs))
@@ -44,3 +45,35 @@ def test_startup_installs_requirements_when_pydantic_ai_is_missing(monkeypatch, 
             {"cwd": str(ensure_runtime_deps.ROOT)},
         )
     ]
+
+
+def test_outdated_edge_tts_triggers_requirements_upgrade(monkeypatch, tmp_path: Path) -> None:
+    requirements = tmp_path / "requirements.txt"
+    requirements.write_text("edge-tts>=7.4.2,<8\n", encoding="utf-8")
+    calls: list[list[str]] = []
+
+    monkeypatch.setattr(ensure_runtime_deps, "REQUIREMENTS", requirements)
+    monkeypatch.setattr(ensure_runtime_deps, "missing_imports", lambda: [])
+    monkeypatch.setattr(
+        ensure_runtime_deps.importlib.metadata,
+        "version",
+        lambda name: "7.2.8" if name == "edge-tts" else "99.0.0",
+    )
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        return type("Result", (), {"returncode": 0})()
+
+    monkeypatch.setattr(ensure_runtime_deps.subprocess, "run", fake_run)
+
+    assert ensure_runtime_deps.outdated_packages() == ["edge-tts（当前 7.2.8，需 >=7.4.2）"]
+    assert ensure_runtime_deps._ensure_base_dependencies() == 0
+    assert calls == [[
+        ensure_runtime_deps.sys.executable,
+        "-m",
+        "pip",
+        "install",
+        "--prefer-binary",
+        "-r",
+        str(requirements),
+    ]]

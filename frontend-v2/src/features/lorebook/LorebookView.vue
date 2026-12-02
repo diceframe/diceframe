@@ -941,8 +941,12 @@ async function deleteWorld() {
 
 function exportLore() {
   const bookId = activeBookId.value || `world:${currentWorldId.value}`
-  api<{ ok: boolean; [key: string]: unknown }>(`/lorebooks/${encodeURIComponent(bookId)}/export`).then(result => {
-    const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' })
+  api<{ ok?: boolean; format?: string; spec?: string; data?: unknown; native_backup?: unknown; [key: string]: unknown }>(`/lorebooks/${encodeURIComponent(bookId)}/export`).then(result => {
+    // 保留 lorebook_v3 标准外层 spec / data / native_backup，仅剥离 HTTP 响应信封字段 ok / format。
+    const payload = result && typeof result === 'object'
+      ? Object.fromEntries(Object.entries(result).filter(([k]) => k !== 'ok' && k !== 'format'))
+      : result
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a'); a.href = url; a.download = `lorebook_${bookId}.json`; a.click(); URL.revokeObjectURL(url)
     toast.success(t('exported'))

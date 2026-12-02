@@ -163,7 +163,7 @@ async function generatePortrait() {
     </div>
     <div class="image-generation-row">
       <input v-model="generationPrompt" :placeholder="t('avatarGenerationPrompt')" @keydown.enter.prevent="generatePortrait">
-      <button type="button" class="primary" :disabled="generating" @click="generatePortrait">{{ generating ? t('generatingEllipsis') : t('generateAvatar') }}</button>
+      <button type="button" class="portrait-generate-btn" :disabled="generating" @click="generatePortrait">{{ generating ? t('generatingEllipsis') : t('generateAvatar') }}</button>
     </div>
     <div class="portrait-options">
       <button

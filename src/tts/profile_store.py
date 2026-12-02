@@ -19,7 +19,7 @@ PROFILE_SCHEMA_VERSION = 1
 MAX_REFERENCE_AUDIO_BYTES = 10 * 1024 * 1024
 MAX_REFERENCE_DURATION_SECONDS = 120
 PROFILE_ID_RE = re.compile(r"^personal:[a-f0-9]{32}$")
-SUPPORTED_ENGINES = frozenset({"openai-compatible", "gpt-sovits", "edge-tts"})
+SUPPORTED_ENGINES = frozenset({"openai-compatible", "gpt-sovits", "edge-tts", "local-kokoro"})
 
 
 class VoiceProfileStore:

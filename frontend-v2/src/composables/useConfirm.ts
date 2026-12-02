@@ -14,11 +14,11 @@ export interface ConfirmOptions {
 }
 
 export function useConfirm() {
-  const api = getDialog()
   // 全局 composer：确认框也能在组件 setup 之外触发（例如安装完成后的全局
   // 「是否启用」询问），不依赖调用方处于某个组件的上下文。
   const t = (key: MessageKey, params?: Record<string, string | number>) => i18n.global.t(key, params || {})
   function confirm(opts: ConfirmOptions): Promise<boolean> {
+    const api = getDialog()
     return new Promise<boolean>((resolve) => {
       const danger = opts.type === 'error'
       const title = opts.title?.trim() || (danger ? t('confirmDangerTitle') : t('confirmTitle'))

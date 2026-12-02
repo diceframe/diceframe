@@ -477,6 +477,7 @@ def assemble_content_creator_domain(
         adventure_registry=adventure_source_registry,
         adventure_resolver=adventure_resolver,
         list_instances=deps.registry.list_all,
+        list_save_metadata=lambda: persistence.scan_save_metadata(deps.registry),
         load_rule_by_id=load_rule_by_id,
         ruleset_registry=ruleset_registry,
         default_runtime_requirement=default_adventure_runtime_requirement,

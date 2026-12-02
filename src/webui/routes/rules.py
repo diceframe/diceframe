@@ -124,6 +124,56 @@ async def api_ruleset_builder_finalize(request: web.Request) -> web.Response:
     return await _ruleset_builder_action(request, "finalize")
 
 
+async def api_ruleset_builder_roll_abilities(request: web.Request) -> web.Response:
+    """Authoritative server-side ability roll (6x 4d6 drop lowest) for compatible rulesets."""
+    import random
+
+    rule_id = str(request.match_info.get("rule_id") or "").strip()
+    api = _get_api(request)
+    detail = api.rule_detail(rule_id) if hasattr(api, "rule_detail") else None
+    if not detail:
+        return web.json_response(
+            {"ok": False, "code": "RULE_NOT_FOUND", "error_code": "RULE_NOT_FOUND", "error": f"Unknown rule: {rule_id}"},
+            status=404,
+        )
+    template = str(detail.get("template") or detail.get("rule_id") or rule_id).lower()
+    dice_system = str(detail.get("dice_system") or "").lower()
+    if "dnd" not in template and dice_system != "d20":
+        return web.json_response(
+            {
+                "ok": False,
+                "code": "ability_roll_unsupported",
+                "error_code": "ability_roll_unsupported",
+                "error": f"Rule {rule_id} does not support 4d6kh3 ability rolling",
+            },
+            status=422,
+        )
+
+    rng = random.SystemRandom()
+    rolls: list[dict[str, object]] = []
+    values: list[int] = []
+    for _ in range(6):
+        dice = [rng.randint(1, 6) for _ in range(4)]
+        lowest_idx = min(range(4), key=lambda idx: dice[idx])
+        dropped = dice[lowest_idx]
+        total = sum(dice) - dropped
+        rolls.append({
+            "dice": dice,
+            "dropped": dropped,
+            "total": total,
+        })
+        values.append(total)
+    values_sorted = sorted(values, reverse=True)
+    return web.json_response({
+        "ok": True,
+        "rule_id": rule_id,
+        "formula": "4d6kh3",
+        "rolls": rolls,
+        "values": values_sorted,
+        "total_sum": sum(values_sorted),
+    })
+
+
 async def api_ruleset_progression(request: web.Request) -> web.Response:
     try:
         start_level = int(request.query.get("start_level", "1"))
@@ -205,6 +255,7 @@ def register_rules(app: web.Application) -> None:
     app.router.add_post("/api/rules/{rule_id}/builder/validate", api_ruleset_builder_validate)
     app.router.add_post("/api/rules/{rule_id}/builder/derive", api_ruleset_builder_derive)
     app.router.add_post("/api/rules/{rule_id}/builder/finalize", api_ruleset_builder_finalize)
+    app.router.add_post("/api/rules/{rule_id}/builder/roll-abilities", api_ruleset_builder_roll_abilities)
     app.router.add_get("/api/rules/{rule_id}/progression", api_ruleset_progression)
     app.router.add_post("/api/rules/{rule_id}/advancement/preview", api_ruleset_advancement_preview)
     app.router.add_post("/api/rules/{rule_id}/advancement/apply", api_ruleset_advancement_apply)

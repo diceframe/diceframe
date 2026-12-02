@@ -2,14 +2,76 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
+from src.localization.messages import t as _t
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.access_control import PAIRED_DEVICE_ID_KEY
+from src.webui.player_passports import PASSPORT_HEADER, PlayerPassportStore, is_passport_scope
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
+from src.webui.character_card_projection import is_plugin_card
 from src.webui.errors import declared_error_code
+
+
+_UNTRUSTED_PASSPORT_CARD_FIELDS = (
+    "source_plugin",
+    "plugin_id",
+    "plugin_content_id",
+    "raw_sillytavern",
+    "provenance",
+    "source",
+)
+
+
+def _passport_store(request: web.Request) -> PlayerPassportStore:
+    store = request.app.get("player_passport_store")
+    if isinstance(store, PlayerPassportStore):
+        return store
+    api = _get_api(request)
+    base_dir = Path(getattr(api, "data_dir", None) or "data")
+    store = PlayerPassportStore(base_dir / "player_passports.json")
+    request.app["player_passport_store"] = store
+    return store
+
+
+def _resolve_passport(request: web.Request) -> dict[str, Any] | None:
+    token = request.headers.get(PASSPORT_HEADER, "")
+    if not token:
+        return None
+    return _passport_store(request).resolve(token)
+
+
+def _card_visible_to_passport(card: dict[str, Any], scope: str) -> bool:
+    card_scope = str(card.get("owner_scope") or "").strip()
+    if card_scope == scope:
+        return True
+    if card_scope == "shared":
+        return True
+    # 插件/公共预设卡对持通行码玩家只读可见；房主私卡不可见，且不信任可伪造的 source 字段。
+    return is_plugin_card(card) or bool(card.get("plugin_id"))
+
+
+async def api_player_passport_create(request: web.Request) -> web.Response:
+    label = ""
+    if request.can_read_body:
+        try:
+            body = await request.json()
+            if isinstance(body, dict):
+                label = str(body.get("label") or "")
+        except (ValueError, TypeError):
+            label = ""
+    issued = _passport_store(request).issue(label)
+    return web.json_response({"ok": True, "passport": issued})
+
+
+async def api_player_passport_me(request: web.Request) -> web.Response:
+    record = _resolve_passport(request)
+    if record is None:
+        return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.invalid_passport"), "error_code": "invalid_passport"}, status=401)
+    return web.json_response({"ok": True, "passport": record})
 
 
 def sees_full_card_library(request: web.Request) -> bool:
@@ -35,29 +97,84 @@ def sees_full_card_library(request: web.Request) -> bool:
 
 
 async def api_character_cards(request: web.Request) -> web.Response:
-    return web.json_response(_get_api(request).list_character_cards())
+    api = _get_api(request)
+    if sees_full_card_library(request):
+        return web.json_response(api.list_character_cards())
+    passport = _resolve_passport(request)
+    if passport is None:
+        return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.unauthorized_cards"), "error_code": "unauthorized"}, status=401)
+    scope = str(passport["scope"])
+    full = api.list_character_cards()
+    filtered = [card for card in full.get("cards", []) if isinstance(card, dict) and _card_visible_to_passport(card, scope)]
+    return web.json_response({"ok": True, "cards": filtered, "owner_scope": scope})
 
 
 async def api_game_character_cards(request: web.Request) -> web.Response:
     api = _get_api(request)
     if not api.game_detail(request.match_info["game_key"]):
-        return web.json_response({"error": "游戏不存在", "error_code": "game_not_found"}, status=404)
+        return web.json_response({"error": _t("webui.services.sheet_proposals.game_not_found"), "error_code": "game_not_found"}, status=404)
     if sees_full_card_library(request):
         return web.json_response(api.list_character_cards())
+    passport = _resolve_passport(request)
+    if passport is not None:
+        scope = str(passport["scope"])
+        full = api.list_character_cards()
+        filtered = [card for card in full.get("cards", []) if isinstance(card, dict) and _card_visible_to_passport(card, scope)]
+        return web.json_response({"ok": True, "cards": filtered, "owner_scope": scope})
     # Players and visitors only get cards meant for any table (plugin
     # content); characters saved from other games stay with the owner.
     return web.json_response(api.list_shareable_character_cards())
 
 
 async def api_character_card_save(request: web.Request) -> web.Response:
-    body = await request.json()
+    try:
+        body = await request.json()
+    except (ValueError, TypeError):
+        return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.invalid_json"), "error_code": "invalid_json"}, status=400)
+    if not isinstance(body, dict):
+        return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.invalid_json"), "error_code": "invalid_json"}, status=400)
+    if not sees_full_card_library(request):
+        passport = _resolve_passport(request)
+        if passport is None:
+            return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.unauthorized_cards"), "error_code": "unauthorized"}, status=401)
+        clean_body = {k: v for k, v in body.items() if k not in _UNTRUSTED_PASSPORT_CARD_FIELDS}
+        body = {**clean_body, "owner_scope": str(passport["scope"])}
     result = _get_api(request).save_character_card(body)
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
 async def api_character_card_update(request: web.Request) -> web.Response:
-    body = await request.json()
-    return web.json_response(_get_api(request).update_character_card(request.match_info["card_id"], body))
+    try:
+        body = await request.json()
+    except (ValueError, TypeError):
+        return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.invalid_json"), "error_code": "invalid_json"}, status=400)
+    if not isinstance(body, dict):
+        return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.invalid_json"), "error_code": "invalid_json"}, status=400)
+    card_id = request.match_info["card_id"]
+    api = _get_api(request)
+    expected_scope: str | None = None
+    if not sees_full_card_library(request):
+        passport = _resolve_passport(request)
+        if passport is None:
+            return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.unauthorized_cards"), "error_code": "unauthorized"}, status=401)
+        scope = str(passport["scope"])
+        target = next(
+            (
+                c for c in api.list_character_cards().get("cards", [])
+                if isinstance(c, dict) and c.get("id") == card_id and str(c.get("owner_scope") or "") == scope
+            ),
+            None,
+        )
+        if target is None:
+            return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.forbidden_card_edit"), "error_code": "forbidden_card_scope"}, status=403)
+        clean_body = {k: v for k, v in body.items() if k not in _UNTRUSTED_PASSPORT_CARD_FIELDS}
+        body = {**clean_body, "owner_scope": scope}
+        expected_scope = scope
+    try:
+        result = api.update_character_card(card_id, body, expected_owner_scope=expected_scope)
+    except TypeError:
+        result = api.update_character_card(card_id, body)
+    return web.json_response(result)
 
 
 async def api_character_card_profile_update(request: web.Request) -> web.Response:
@@ -142,7 +259,29 @@ async def api_character_card_delete(request: web.Request) -> web.Response:
     denied = _require_confirmed_request(request)
     if denied is not None:
         return denied
-    return web.json_response(_get_api(request).delete_character_card(request.match_info["card_id"]))
+    card_id = request.match_info["card_id"]
+    api = _get_api(request)
+    expected_scope: str | None = None
+    if not sees_full_card_library(request):
+        passport = _resolve_passport(request)
+        if passport is None:
+            return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.unauthorized_cards"), "error_code": "unauthorized"}, status=401)
+        scope = str(passport["scope"])
+        target = next(
+            (
+                c for c in api.list_character_cards().get("cards", [])
+                if isinstance(c, dict) and c.get("id") == card_id and str(c.get("owner_scope") or "") == scope
+            ),
+            None,
+        )
+        if target is None:
+            return web.json_response({"ok": False, "error": _t("webui.services.sheet_proposals.forbidden_card_delete"), "error_code": "forbidden_card_scope"}, status=403)
+        expected_scope = scope
+    try:
+        result = api.delete_character_card(card_id, expected_owner_scope=expected_scope)
+    except TypeError:
+        result = api.delete_character_card(card_id)
+    return web.json_response(result)
 
 
 def _as_bool(value: object, default: bool = True) -> bool:
@@ -214,6 +353,8 @@ async def api_character_card_export(request: web.Request) -> web.Response:
 
 
 def register_character_cards(app: web.Application) -> None:
+    app.router.add_post("/api/player-passports", api_player_passport_create)
+    app.router.add_get("/api/player-passports/me", api_player_passport_me)
     app.router.add_get("/api/character-cards", api_character_cards)
     app.router.add_get("/api/games/{game_key}/character-cards", api_game_character_cards)
     app.router.add_post("/api/character-cards", api_character_card_save)

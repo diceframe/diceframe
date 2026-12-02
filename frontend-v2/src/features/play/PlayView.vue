@@ -32,6 +32,7 @@ import PlayHelpCenter from '@/components/PlayHelpCenter.vue'
 import HealthPanel from '@/components/HealthPanel.vue'
 import Modal from '@/components/ui/Modal.vue'
 import GmToolbar from '@/components/play/GmToolbar.vue'
+import TableClocksAndClues from '@/components/play/TableClocksAndClues.vue'
 import PlayStageHeader from '@/features/play/surface/PlayStageHeader.vue'
 import ScenePanel from '@/features/play/surface/ScenePanel.vue'
 import { scenePanelCopy } from '@/features/play/surface/copy'
@@ -151,6 +152,7 @@ const characterSidebarCollapsed = ref(false)
 const partyRailCollapsed = ref(false)
 const sidebarOpen = computed(() => !characterDocked.value && mobileDrawer.value === 'character')
 const gmToolsOpen = computed(() => characterDocked.value ? !railCollapsed.value : mobileDrawer.value === 'gm')
+const detailNpcs = computed<Array<Record<string, unknown>>>(() => game.npcs?.value ?? [])
 const gmDrawer = ref<HTMLElement | null>(null)
 const { trapTab: trapDrawerTab } = usePlayDrawerFocus(gmToolsOpen, gmDrawer)
 
@@ -942,6 +944,16 @@ function onPlayKeydown(event: KeyboardEvent) {
           </template>
         </PlayStageHeader>
 
+        <div
+          v-if="game.connectionState?.value && game.connectionState.value !== 'connected' && !game.accessClosed.value"
+          class="table-notice notice connection-status-bar"
+          role="status"
+          data-testid="connection-status-bar"
+        >
+          <span>{{ game.connectionState.value === 'polling' ? t('connectionPollingHint') : t('connectionReconnectingHint') }}</span>
+          <button type="button" @click="game.connect()">{{ t('reconnectNow') }}</button>
+        </div>
+
         <AdventureChoiceCard
           v-if="pendingAdventureChoice && game.isGm.value"
           :choice="pendingAdventureChoice"
@@ -958,15 +970,6 @@ function onPlayKeydown(event: KeyboardEvent) {
           :is-gm="game.isGm.value"
           @open-campaign="openRulesetTool('campaign')"
           @open-combat="openRulesetTool('combat')"
-        />
-
-        <!-- 规则运行时自带的声明式面板：插件无法携带 Vue 组件，命刻/机会/冲突
-             步骤这类专属信息只能以节点形式下发，由统一渲染器呈现。 -->
-        <RulesetPanels
-          v-show="!boardActive"
-          :game-key="game.currentGame.value"
-          :panels="rulesetGameplay?.panels"
-          @refresh="refreshRulesetPanels"
         />
 
         <div class="play-stage-body" :class="{ 'board-mode': boardActive }">
@@ -1000,6 +1003,7 @@ function onPlayKeydown(event: KeyboardEvent) {
           :log="game.log.value"
           :live="game.detail.value.multiplayer?.submitted_actions || []"
           :players="game.players.value"
+          :npcs="detailNpcs"
           :round="game.detail.value.round_number || 0"
           :lore="game.lore.value"
           :game-key="game.currentGame.value"
@@ -1037,6 +1041,31 @@ function onPlayKeydown(event: KeyboardEvent) {
           @reject="resolvePay(false)"
           @confirm="resolvePay(true)"
         />
+
+        <section
+          v-if="purchaseQuotes.length && (game.isGm.value || purchaseQuotes.some(quote => quote.payer_uid === actorId))"
+          class="purchase-quote-panel"
+          data-testid="purchase-quote-panel"
+        >
+          <p class="purchase-quote-title">{{ t('purchaseQuoteTitle') }}</p>
+          <div
+            v-for="(quote, index) in purchaseQuotes"
+            :key="`${quote.payer_uid}:${quote.target}:${index}`"
+            class="purchase-quote-row"
+          >
+            <span class="purchase-quote-body">
+              {{ t('purchaseQuoteBody', { player: quotePlayerName(quote.payer_uid), item: quote.target, count: quote.quantity }) }}
+            </span>
+            <button
+              v-if="game.isGm.value || quote.payer_uid === actorId"
+              type="button"
+              class="purchase-quote-action"
+              @click="openQuoteComposer(quote)"
+            >
+              {{ game.isGm.value ? t('purchaseQuoteGmOpen') : t('purchaseQuoteSelfBid') }}
+            </button>
+          </div>
+        </section>
 
         <div v-if="tableNotice" class="table-notice notice">{{ tableNotice }}</div>
         <p v-if="tokenBudgetHint" class="token-budget-hint" aria-live="polite">{{ tokenBudgetHint }}</p>
@@ -1191,6 +1220,11 @@ function onPlayKeydown(event: KeyboardEvent) {
             :actor-id="actorId" :activity="game.detail.value.rest_activity || []"
             @open-rest="openRestNotice"
           />
+        <TableClocksAndClues
+          v-if="game.currentGame.value"
+          :game-key="game.currentGame.value"
+          :readonly="preview && !delegate"
+        />
         </template>
       </PartyRail>
 
@@ -1312,39 +1346,10 @@ function onPlayKeydown(event: KeyboardEvent) {
             <HealthPanel v-if="game.isGm.value" :health="health" :detail="game.detail.value" :is-gm="game.isGm.value" @resolve="resolveHealth" />
           </template>
         </GmToolbar>
-        <section
-          v-if="purchaseQuotes.length"
-          class="purchase-quote-panel"
-          data-testid="purchase-quote-panel"
-        >
-          <p class="purchase-quote-title">{{ t('purchaseQuoteTitle') }}</p>
-          <div
-            v-for="(quote, index) in purchaseQuotes"
-            :key="`${quote.payer_uid}:${quote.target}:${index}`"
-            class="purchase-quote-row"
-          >
-            <span class="purchase-quote-body">
-              {{ t('purchaseQuoteBody', { player: quotePlayerName(quote.payer_uid), item: quote.target, count: quote.quantity }) }}
-            </span>
-            <button
-              v-if="game.isGm.value || quote.payer_uid === actorId"
-              type="button"
-              class="purchase-quote-action"
-              @click="openQuoteComposer(quote)"
-            >
-              {{ game.isGm.value ? t('purchaseQuoteGmOpen') : t('purchaseQuoteSelfBid') }}
-            </button>
-          </div>
-        </section>
-
       </aside>
-      <div
-        v-if="!characterDocked && mobileDrawer === 'gm'"
-        class="play-drawer-backdrop"
-        aria-hidden="true"
-      />
       <button
-        v-else-if="!characterDocked && mobileDrawer"
+        v-if="!characterDocked && mobileDrawer"
+        type="button"
         class="play-drawer-backdrop"
         :aria-label="t('close')"
         @click="closeSidebar(); closeControls()"
@@ -1464,36 +1469,15 @@ function onPlayKeydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.purchase-quote-panel {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--df-border-soft);
-  border-radius: var(--df-radius-md);
-  background: color-mix(in srgb, var(--df-surface-1) 92%, transparent);
-}
+.purchase-quote-panel { display: grid; gap: 6px; margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: color-mix(in srgb, var(--df-surface-1) 92%, transparent); }
 .purchase-quote-title { margin: 0; font-weight: 600; }
 .purchase-quote-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .purchase-quote-body { min-width: 0; }
 .purchase-quote-action { flex-shrink: 0; }
 /* 房主预览提示条：贴在行动输入框上方，替代原先藏在顶部工具栏的入口 */
-.host-preview-notice {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  margin: 0 0 8px; padding: 8px 12px; border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--df-warning, #d9a441) 55%, transparent);
-  background: color-mix(in srgb, var(--df-warning, #d9a441) 12%, transparent);
-  font-size: 13px; line-height: 1.5;
-}
-.host-preview-notice.is-delegating {
-  border-color: color-mix(in srgb, var(--df-interactive, #6fa8dc) 55%, transparent);
-  background: color-mix(in srgb, var(--df-interactive, #6fa8dc) 12%, transparent);
-}
+.host-preview-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--df-warning, #d9a441) 55%, transparent); background: color-mix(in srgb, var(--df-warning, #d9a441) 12%, transparent); font-size: 13px; line-height: 1.5; }
+.host-preview-notice.is-delegating { border-color: color-mix(in srgb, var(--df-interactive, #6fa8dc) 55%, transparent); background: color-mix(in srgb, var(--df-interactive, #6fa8dc) 12%, transparent); }
 .host-preview-copy { min-width: 0; }
-.host-preview-toggle {
-  flex-shrink: 0; padding: 4px 12px; border-radius: 6px; cursor: pointer;
-  border: 1px solid var(--df-interactive, #6fa8dc);
-  background: var(--df-interactive, #6fa8dc); color: #0d1520; font-weight: 600;
-}
+.host-preview-toggle { flex-shrink: 0; padding: 4px 12px; border-radius: 6px; cursor: pointer; border: 1px solid var(--df-interactive, #6fa8dc); background: var(--df-interactive, #6fa8dc); color: #0d1520; font-weight: 600; }
 .host-preview-toggle:hover { filter: brightness(1.08); }
 </style>

@@ -7,6 +7,7 @@ import { api, errorMessage } from '@/api/client'
 import { accessTokenStorageKey } from '@/api/connection'
 import type { CharacterCard, CharacterCardsResponse, CharacterSheet, GameMutationResponse, GeneratedRuleResponse, GeneratedWorldResponse, GmStyle, RuleDetailResponse, RuleSummary, RuleTemplate, RulesResponse, SceneImageRef, StoryMode, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
 import { useToast } from '@/composables/useToast'
+import { useConfirm } from '@/composables/useConfirm'
 import { useLocale, type Locale } from '@/composables/useLocale'
 import { i18n, SUPPORTED_LOCALES, localeChain, normalizeLocale } from '@/i18n'
 import CharacterWizard from '@/components/admin/CharacterWizard.vue'
@@ -107,6 +108,7 @@ function sessionToken(): string | null {
 }
 const adventureManagerHref = computed(() => router.resolve({ name: 'adventures' }).href)
 const toast = useToast()
+const { confirm: confirmDialog } = useConfirm()
 const { locale, t } = useLocale()
 const settings = useSettingsStore()
 
@@ -980,7 +982,14 @@ async function create() {
     const r = await api<GameMutationResponse>('/games/create', { method: 'POST', body: JSON.stringify(lorePayload) })
     throwMutationError(r)
     if (!r.game_key) throw new Error(t('missingGameId'))
-    if (r.generated_password) window.alert(t('roomPasswordGenerated', { pwd: r.generated_password }))
+    if (r.generated_password) {
+      await confirmDialog({
+        title: t('roomPassword'),
+        content: t('roomPasswordGenerated', { pwd: r.generated_password }),
+        positiveText: t('ok'),
+        negativeText: t('close'),
+      })
+    }
     rememberCurrentGame(r.game_key, r.world_name || String(lorePayload.game_name || ''))
     clearCreateDraft(draftSource.value)
     await router.push({ name: 'play', query: { game: r.game_key } })
@@ -1002,10 +1011,18 @@ async function create() {
     <div class="create-wizard-shell">
       <aside class="create-step-rail" :aria-label="t('createTitle')">
         <div class="create-step-rail__sigil" aria-hidden="true">✦</div>
-        <div v-for="item in stepProgress" :key="item.number" :class="['create-step-rail__item', item.state, { 'last-step': item.number === 4 }]" :aria-current="item.state === 'current' ? 'step' : undefined">
+        <button
+          v-for="item in stepProgress"
+          :key="item.number"
+          type="button"
+          :class="['create-step-rail__item', item.state, { 'last-step': item.number === 4 }]"
+          :aria-current="item.state === 'current' ? 'step' : undefined"
+          :disabled="item.number > step"
+          @click="item.number < step && (step = item.number)"
+        >
           <span class="create-progress-marker">{{ item.state === 'complete' ? '✓' : item.number }}</span>
           <span><strong>{{ t(item.key) }}</strong><small>STEP 0{{ item.number }}</small></span>
-        </div>
+        </button>
         <section class="create-rail-summary" :aria-label="t('stepConfirm')">
           <div><span>{{ t('gameMode') }}</span><strong>{{ solo ? t('solo') : t('multiplayer') }}</strong></div>
           <div><span>{{ t('rule') }}</span><strong>{{ activeRuleSummary ? ruleNameOf(activeRuleSummary) : t('selectRule') }}</strong></div>
@@ -1122,7 +1139,7 @@ async function create() {
 
         <section v-else-if="step === 2" class="create-step-card create-game-settings-stage">
           <div class="create-config-surface">
-            <label :class="{ wide: seed.trim() }"><span>{{ t('gameMode') }}</span><select v-model.number="solo"><option :value="true">{{ t('solo') }}</option><option :value="false" :disabled="activeRule === GAL_RULE_ID">{{ t('multiplayer') }}</option></select></label>
+            <label :class="{ wide: seed.trim() }"><span>{{ t('gameMode') }}</span><select v-model="solo"><option :value="true">{{ t('solo') }}</option><option :value="false" :disabled="activeRule === GAL_RULE_ID">{{ t('multiplayer') }}</option></select></label>
             <template v-if="!seed.trim()">
               <label><span>{{ t('difficulty') }}</span><select v-model="difficulty"><option :value="DIFFICULTY_EASY">{{ t('easy') }}</option><option :value="DIFFICULTY_NORMAL">{{ t('normal') }}</option><option :value="DIFFICULTY_HARDCORE">{{ t('hardcore') }}</option></select></label>
             </template>
@@ -1217,8 +1234,10 @@ async function create() {
                   </label>
                 </div>
               </div>
-              <label class="wide"><span>{{ t('roomPassword') }}</span><input v-model="roomPassword" :placeholder="t('roomPasswordPlaceholder')"></label>
-              <label class="wide create-check"><input type="checkbox" v-model="openRoom"><span>{{ t('roomOpen') }}</span></label>
+              <template v-if="!solo">
+                <label class="wide"><span>{{ t('roomPassword') }}</span><input v-model="roomPassword" :placeholder="t('roomPasswordPlaceholder')"></label>
+                <label class="wide create-check"><input type="checkbox" v-model="openRoom"><span>{{ t('roomOpen') }}</span></label>
+              </template>
             </template>
             <AdventureSceneImagePicker v-model="sceneImageFile" class="wide" :default-url="defaultSceneImageUrl" />
             <details v-if="!seed.trim()" class="wide create-advanced-settings">

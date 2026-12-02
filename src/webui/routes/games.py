@@ -92,6 +92,9 @@ from src.webui.routes.game_character_routes import (
     api_player_create,
     api_seat_token_claim,
     api_seat_token_issue,
+    api_sheet_proposals_list,
+    api_sheet_proposal_create,
+    api_sheet_proposal_resolve,
 )
 from src.webui.routes.dnd5e_import import (
     api_dnd5e_character_commit,
@@ -256,6 +259,15 @@ def register_games(app: web.Application) -> None:
     app.router.add_get("/api/games/{game_key}/export", api_export_game)
     app.router.add_route(
         "PUT", "/api/games/{game_key}/character/{user_id}", api_char_update
+    )
+    app.router.add_get(
+        "/api/games/{game_key}/sheet-proposals", api_sheet_proposals_list
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/character/{user_id}/sheet-proposals", api_sheet_proposal_create
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/sheet-proposals/{proposal_id}/resolve", api_sheet_proposal_resolve
     )
     app.router.add_patch(
         "/api/games/{game_key}/character/{user_id}/profile",

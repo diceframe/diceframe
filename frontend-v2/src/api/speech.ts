@@ -10,6 +10,29 @@ import type {
 
 export const MAX_TTS_REFERENCE_BYTES = 10 * 1024 * 1024
 
+export interface LocalTtsModelStatus {
+  model_id: string
+  label: string
+  license: string
+  installed: boolean
+  ready: boolean
+  runtime_available: boolean
+  runtime_detail: string
+  runtime_install_hint: string
+  approx_bytes: number
+  installed_bytes: number
+  installed_at: string
+  source: string
+  missing: string[]
+  size_mismatch: string[]
+  speakers: number
+  sample_rate: number
+  installing: boolean
+  phase: string
+  progress: number
+  error: string
+}
+
 async function referenceFilePayload(file: File): Promise<{ file_data: string; file_name: string }> {
   if (file.size > MAX_TTS_REFERENCE_BYTES) throw new Error('tts-reference-too-large')
   if (file.type && !['audio/wav', 'audio/x-wav', 'audio/wave'].includes(file.type)) {
@@ -28,6 +51,10 @@ async function referenceFilePayload(file: File): Promise<{ file_data: string; fi
 export const speechApi = {
   publicConfig: () => api<AppConfig>('/config'),
   voices: () => api<TtsVoiceCatalog>('/tts/voices'),
+  refreshVoices: () => api<TtsVoiceCatalog & { fetched_count?: number }>('/tts/voices/refresh', { method: 'POST', body: '{}' }),
+  localStatus: () => api<{ ok: boolean; model: LocalTtsModelStatus }>('/tts/local/status'),
+  installLocalModel: () => api<{ ok: boolean; model: LocalTtsModelStatus }>('/tts/local/install', { method: 'POST', body: '{}' }),
+  uninstallLocalModel: () => api<{ ok: boolean; model: LocalTtsModelStatus }>('/tts/local/model', { method: 'DELETE' }),
   profiles: () => api<TtsPersonalVoiceProfilesResponse>('/tts/profiles'),
   saveProfile: async (
     profile: TtsPersonalVoiceProfileInput,
@@ -57,6 +84,13 @@ export const speechApi = {
   },
   test: async (request: TtsSpeechRequest): Promise<Blob> => {
     const response = await apiBlob('/tts/test', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    })
+    return response.blob()
+  },
+  preview: async (request: { voice?: string; language?: string; speed?: number }): Promise<Blob> => {
+    const response = await apiBlob('/tts/preview', {
       method: 'POST',
       body: JSON.stringify(request),
     })

@@ -60,6 +60,8 @@ class AdventureDependencies:
     # FIX-02 §4.1：唯一 resolver（来源互斥 + 明确来源 + 冲突 fail closed）。
     # 给出时优先于 registry/loader 两条旧路径。
     adventure_resolver: AdventureResolver | None = None
+    # 保护磁盘上已持久化（含暂停/已结束/未加载）的存档，避免误删或覆写绑定中的自定义冒险包。
+    list_save_metadata: Callable[[], list[dict[str, Any]]] | None = None
 
 
 def _user_adventure_root(
@@ -212,14 +214,44 @@ def _source_conflicts(
 def _bound_games(
     dependencies: AdventureDependencies,
     adventure_id: str,
+    *,
+    fail_closed: bool = False,
 ) -> list[str]:
-    return [
-        "|".join(instance.game_key)
-        for instance in dependencies.list_instances()
+    bound: list[str] = []
+    seen: set[str] = set()
+    for instance in dependencies.list_instances():
         if str(
             (getattr(instance, "adventure_binding", {}) or {}).get("adventure_id") or ""
-        ) == adventure_id
-    ]
+        ) != adventure_id:
+            continue
+        key = "|".join(instance.game_key)
+        if key not in seen:
+            seen.add(key)
+            bound.append(key)
+    scanner = getattr(dependencies, "list_save_metadata", None)
+    if callable(scanner):
+        try:
+            entries = scanner() or []
+        except Exception as exc:  # noqa: BLE001 - 列表读取容错，破坏性写删 fail closed
+            if fail_closed:
+                raise PermissionError(
+                    "unable to verify persisted save bindings; refusing destructive operation"
+                ) from exc
+            entries = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            if fail_closed and entry.get("metadata_readable") is False:
+                raise PermissionError(
+                    "a persisted save has unreadable metadata; refusing destructive operation"
+                )
+            if str(entry.get("adventure_id") or "") != adventure_id:
+                continue
+            key = str(entry.get("game_key") or "")
+            if key and key not in seen:
+                seen.add(key)
+                bound.append(key)
+    return bound
 
 
 def _is_builtin_bundle(
@@ -674,7 +706,7 @@ def update_adventure(
     current = _writable_user_package(
         dependencies, adventure_id, language,
     ).bundle
-    usages = _bound_games(dependencies, current.manifest.adventure_id)
+    usages = _bound_games(dependencies, current.manifest.adventure_id, fail_closed=True)
     if usages:
         raise PermissionError("adventure is bound to a save and cannot be edited")
     files = body.get("files")
@@ -712,7 +744,7 @@ def delete_adventure(
     # Ownership is validated before ``rmtree``; a plugin package must never be
     # deleted by an adventure-management call.
     bundle = _writable_user_package(dependencies, adventure_id).bundle
-    usages = _bound_games(dependencies, bundle.manifest.adventure_id)
+    usages = _bound_games(dependencies, bundle.manifest.adventure_id, fail_closed=True)
     if usages:
         raise PermissionError("adventure is bound to a save and cannot be deleted")
     shutil.rmtree(bundle.root)

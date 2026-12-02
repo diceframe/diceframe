@@ -78,14 +78,17 @@ const error = ref('')
 type MarketCategory = 'all' | 'adventure' | 'rules' | 'official' | string
 const activeCategory = ref<MarketCategory>('all')
 
-// 精选横幅：从 official/verified 里随机取一个，没有则从评分前5随机
+// 精选横幅：确定性挑选（避免响应式重算时随机闪烁），优先 official/verified 按评分与下载排序
 const featuredItem = computed(() => {
   const items = market.value
   if (!items.length) return null
-  const featured = items.filter(item => item.trust_level === 'official' || item.trust_level === 'verified')
-  if (featured.length) return featured[Math.floor(Math.random() * featured.length)]
-  const topRated = [...items].sort((a, b) => (b.stats?.rating_average || 0) - (a.stats?.rating_average || 0)).slice(0, 5)
-  return topRated[Math.floor(Math.random() * topRated.length)] || null
+  const score = (item: ModuleMarketplaceItem) => (item.stats?.rating_average || 0) * 1000 + (item.stats?.downloads_total || 0)
+  const featured = items
+    .filter(item => item.trust_level === 'official' || item.trust_level === 'verified')
+    .sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
+  if (featured.length) return featured[0]
+  const topRated = [...items].sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))
+  return topRated[0] || null
 })
 
 // 应用分类筛选后的列表
@@ -710,7 +713,7 @@ async function checkRecovery() {
       <p v-else-if="marketError" class="error-text">{{ marketError }}</p>
       <div v-else-if="!filteredMarket.length" class="empty-state">
         <p class="muted">{{ t('modulesFilteredEmpty') }}</p>
-        <button type="button" class="module-filter-reset" @click="marketKeyword = ''">{{ t('modulesFilterReset') }}</button>
+        <button type="button" class="module-filter-reset" @click="marketKeyword = ''; loadMarketplace()">{{ t('modulesFilterReset') }}</button>
       </div>
       <div v-else class="modules-search-grid" data-testid="modules-online">
         <ContentPackCard

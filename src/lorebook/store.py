@@ -873,6 +873,14 @@ class LorebookStore(LorebookOperationsMixin):
                 LorebookEntry.source_plugin == plugin_id,
             ).count()
 
+    def count_entries_by_book(self) -> dict[str, int]:
+        """用单次 SQL GROUP BY 统计各资料册的条目数，避免列表接口 N+1 查询。"""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT book_id, COUNT(*) FROM lorebook_entries GROUP BY book_id"
+            ).fetchall()
+            return {str(row[0]): int(row[1]) for row in rows if row[0]}
+
     def delete_entries_by_plugin(self, plugin_id: str) -> int:
         """删除该插件来源的全部世界书条目，返回删除条数。"""
         with self._lock:

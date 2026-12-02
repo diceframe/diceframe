@@ -50,7 +50,20 @@ vi.stubGlobal('localStorage', {
 })
 
 import { speechApi } from '../src/api/speech'
-import { chunkSpeechText, setTtsRate, speakingKey, stripHtml, ttsRate, ttsRuntimeConfig, ttsSpeak, ttsStop, ttsSupported, ttsToggle } from '../src/utils/tts'
+import {
+  autoCastSpeakerVoice,
+  chunkSpeechText,
+  setTtsRate,
+  speakingKey,
+  stripHtml,
+  ttsRate,
+  ttsRuntimeConfig,
+  ttsSpeak,
+  ttsSpeakSequence,
+  ttsStop,
+  ttsSupported,
+  ttsToggle,
+} from '../src/utils/tts'
 
 describe('tts utils', () => {
   beforeEach(() => {
@@ -187,5 +200,34 @@ describe('tts utils', () => {
       '',
       new File(['not-a-wave'], 'voice.mp3', { type: 'audio/mpeg' }),
     )).rejects.toThrow('tts-reference-invalid')
+  })
+
+  it('auto-casts deterministic archetype voices per speaker and avoids collisions', () => {
+    const first = autoCastSpeakerVoice('酒馆老板')
+    const again = autoCastSpeakerVoice('酒馆老板')
+    expect(first).toBe(again)
+    expect(first.startsWith('archetype:')).toBe(true)
+    const distinct = autoCastSpeakerVoice('酒馆老板', '', [first])
+    expect(distinct).not.toBe(first)
+  })
+
+  it('plays multi-speaker sequences with per-item voice profiles', async () => {
+    ttsRuntimeConfig.value = {
+      provider: 'edge-tts',
+      defaultVoice: 'zh-CN-XiaoxiaoNeural',
+      gmVoice: 'archetype:narrator',
+      playerVoice: '',
+    }
+    const synthesize = vi.spyOn(speechApi, 'synthesize').mockResolvedValue(new Blob(['audio'], { type: 'audio/mpeg' }))
+
+    ttsSpeakSequence([
+      { text: '酒馆的大门被推开。', voice: 'archetype:narrator', role: 'gm' },
+      { text: '来一杯麦酒！', voice: 'archetype:male_youth', role: 'player' },
+    ], 'round:1', { gameKey: 'web|room|bot', lang: 'zh-CN' })
+
+    await vi.waitFor(() => expect(synthesize).toHaveBeenCalledTimes(2))
+    expect(synthesize.mock.calls[0][1]).toMatchObject({ voice: 'archetype:narrator' })
+    expect(synthesize.mock.calls[1][1]).toMatchObject({ voice: 'archetype:male_youth' })
+    await vi.waitFor(() => expect(speakingKey.value).toBe(''))
   })
 })

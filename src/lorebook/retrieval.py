@@ -143,6 +143,7 @@ def build_lore_retrieval_query(
     *,
     viewer_is_gm: bool = True,
     viewer_uid: str = "",
+    scene: str | None = None,
     location: str | None = None,
     present_npcs: Sequence[str] | None = None,
 ) -> str:
@@ -151,7 +152,7 @@ def build_lore_retrieval_query(
     values = _lore_query_values(
         instance, actions_text,
         viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid,
-        location=location, present_npcs=present_npcs,
+        scene=scene, location=location, present_npcs=present_npcs,
     )
     sections: list[str] = []
     if values["action"]:
@@ -171,6 +172,7 @@ def build_lore_lexical_query(
     *,
     viewer_is_gm: bool = True,
     viewer_uid: str = "",
+    scene: str | None = None,
     location: str | None = None,
     present_npcs: Sequence[str] | None = None,
 ) -> str:
@@ -184,7 +186,7 @@ def build_lore_lexical_query(
     values = _lore_query_values(
         instance, actions_text,
         viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid,
-        location=location, present_npcs=present_npcs,
+        scene=scene, location=location, present_npcs=present_npcs,
     )
     lines = [values["action"], values["scene"], values["location"], *values["present_npcs"]]
     return "\n\n".join(line for line in lines if line)
@@ -196,15 +198,19 @@ def build_lore_retrieval_queries(
     *,
     viewer_is_gm: bool = True,
     viewer_uid: str = "",
+    anchors: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     """一次解析锚点，返回 ``{"lexical": ..., "semantic": ...}``（不重复 anchor 解析）。"""
 
-    anchors = lore_query_anchors(instance, viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid)
+    resolved_anchors = anchors if anchors is not None else lore_query_anchors(
+        instance, viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid,
+    )
     kwargs = {
         "viewer_is_gm": viewer_is_gm,
         "viewer_uid": str(viewer_uid or ""),
-        "location": anchors["location"],
-        "present_npcs": anchors["present_npcs"],
+        "scene": resolved_anchors["scene"],
+        "location": resolved_anchors["location"],
+        "present_npcs": resolved_anchors["present_npcs"],
     }
     return {
         "lexical": build_lore_lexical_query(instance, actions_text, **kwargs),
@@ -233,19 +239,23 @@ def _lore_query_values(
     *,
     viewer_is_gm: bool = True,
     viewer_uid: str = "",
+    scene: str | None = None,
     location: str | None = None,
     present_npcs: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """lexical / semantic 两种 query 共用的"值"解析（只解析一次）。"""
+    """lexical / semantic 两种 query 共用的"值"解析（仅在缺省时才解析锚点）。"""
 
-    anchors = lore_query_anchors(instance, viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid)
-    resolved_location = anchors["location"] if location is None else str(location or "").strip()
-    resolved_npcs = anchors["present_npcs"] if present_npcs is None else [
-        str(name).strip() for name in present_npcs if str(name).strip()
+    anchors: dict[str, Any] | None = None
+    if scene is None or location is None or present_npcs is None:
+        anchors = lore_query_anchors(instance, viewer_is_gm=viewer_is_gm, viewer_uid=viewer_uid)
+    resolved_scene = anchors["scene"] if (scene is None and anchors is not None) else str(scene or "").strip()
+    resolved_location = anchors["location"] if (location is None and anchors is not None) else str(location or "").strip()
+    resolved_npcs = anchors["present_npcs"] if (present_npcs is None and anchors is not None) else [
+        str(name).strip() for name in (present_npcs or ()) if str(name).strip()
     ]
     return {
         "action": str(actions_text or "").strip(),
-        "scene": anchors["scene"],
+        "scene": resolved_scene,
         "location": resolved_location,
         "present_npcs": resolved_npcs,
     }
@@ -389,6 +399,18 @@ class LoreRetriever:
         scope = (str(world_id or ""), str(language or DEFAULT_LANGUAGE), str(revision))
         if scope == self._scope:
             return
+        # If ensure_lore_context already built the multi-book index for the exact
+        # same (world_id, language) and its primary book revision matches, keep it
+        # instead of ping-ponging back to a single-world scope on every turn.
+        if (
+            self._scope is not None
+            and not self._legacy_world_mode
+            and self._scope[0] == scope[0]
+            and self._language == scope[1]
+            and "|books:" in self._scope[1]
+            and getattr(self, "_primary_world_revision", None) == str(revision)
+        ):
+            return
         if self._content_projection is not None:
             entries = self._content_projection.for_world_authoring(str(world_id))
         else:
@@ -405,6 +427,7 @@ class LoreRetriever:
         self._entries = list(entries)
         self._world_id, self._language = scope[0], scope[1]
         self._scope = scope
+        self._primary_world_revision = str(revision)
         self._legacy_world_mode = True
 
     def ensure_lore_context(self, instance: Any, *, viewer_is_gm: bool = True,
@@ -455,8 +478,25 @@ class LoreRetriever:
         if scope == self._scope:
             return
         entries: list[dict] = []
+        primary_book_id = (
+            self._store.primary_world_book_id(world_id)
+            if hasattr(self._store, "primary_world_book_id")
+            else ""
+        )
+        primary_revision = "0"
+        world_template = (
+            self._load_world_template(world_id, language)
+            if self._load_world_template is not None and primary_book_id
+            else None
+        )
         for ref in refs:
             book_entries = self._store.list_book_entries(ref.book_id)
+            if ref.book_id == primary_book_id:
+                primary_revision = str(ref.revision)
+                if world_template is not None:
+                    from src.content.worlds import localize_lorebook_entries
+
+                    book_entries = localize_lorebook_entries(book_entries, world_template)
             for entry in book_entries:
                 row = dict(entry)
                 row["_lorebook_id"] = ref.book_id
@@ -473,6 +513,7 @@ class LoreRetriever:
         self._matcher.build(entries)
         self._entries = entries
         self._world_id, self._language, self._scope = world_id, language, scope
+        self._primary_world_revision = primary_revision
         self._legacy_world_mode = False
 
     def invalidate_world(self, world_id: str) -> None:
@@ -538,6 +579,7 @@ class LoreRetriever:
         queries = build_lore_retrieval_queries(
             instance, actions_text,
             viewer_is_gm=viewer_is_gm, viewer_uid=str(viewer_uid or ""),
+            anchors=anchors,
         )
 
         timed_state = self._timed_state(instance, mutate_timers=mutate_timers)
@@ -627,13 +669,30 @@ class LoreRetriever:
 
     @classmethod
     def _merge_and_sort(cls, keyword_hits: list[dict], semantic_hits: list[dict]) -> list[dict]:
-        """按 canonical id 去重后统一稳定排序（keyword 命中已去重，语义只补新条目）。"""
+        """按 canonical id 去重后统一稳定排序。
 
-        scored = [
-            (entry, 0, 0.0) for entry in keyword_hits
-        ] + [
-            (entry, 1, float(entry.get("_semantic_score") or 0.0)) for entry in semantic_hits
-        ]
+        同时兼容单列表（已带 ``_semantic_only`` / ``_semantic_score`` 标注）
+        和双列表（keyword_hits + semantic_hits）两种调用方式。
+        """
+
+        seen: set[str] = set()
+        scored: list[tuple[dict, int, float]] = []
+        for entry in keyword_hits:
+            eid = str(entry.get("id") or "")
+            if eid and eid in seen:
+                continue
+            if eid:
+                seen.add(eid)
+            is_sem = bool(entry.get("_semantic_only"))
+            score = float(entry.get("_semantic_score") or 0.0) if is_sem else 0.0
+            scored.append((entry, 1 if is_sem else 0, score))
+        for entry in semantic_hits:
+            eid = str(entry.get("id") or "")
+            if eid and eid in seen:
+                continue
+            if eid:
+                seen.add(eid)
+            scored.append((entry, 1, float(entry.get("_semantic_score") or 0.0)))
         scored.sort(key=lambda item: cls._sort_key(item[0], source_rank=item[1], score=item[2]))
         return [entry for entry, _source, _score in scored]
 
@@ -990,42 +1049,46 @@ class LoreRetriever:
         if not stale:
             return fresh
 
-        texts = [lore_entry_embedding_text(entry) for entry in stale]
-        try:
-            vectors = await client.embed_batch(texts)
-        except Exception:
-            logger.warning("Lore entry embedding 失败，本轮跳过语义检索", exc_info=True)
-            return fresh
-        if not isinstance(vectors, list) or len(vectors) != len(stale):
-            logger.warning("Lore entry embedding 结果不可用，本轮跳过语义检索")
-            return fresh
-
-        rows: list[dict] = []
-        for entry, raw_vector in zip(stale, vectors):
-            entry_id = str(entry.get("id") or "")
-            values = normalize_vector(raw_vector)
-            if not entry_id or values is None:
-                if entry_id:
-                    logger.warning("Lore batch embedding 返回非法向量 (entry=%s)，跳过该条目", entry_id)
-                continue
-            if query_size and len(values) != query_size:
-                logger.warning(
-                    "Lore embedding 维度与 query 不一致 (entry=%s)，本轮跳过该条目", entry_id,
-                )
-                continue
-            fresh[entry_id] = values
-            rows.append({
-                "entry_id": entry_id,
-                "language": language,
-                "embedding_profile": profile,
-                "content_hash": lore_entry_content_hash(entry),
-                "embedding": values,
-            })
-        if rows:
+        # 分片批量计算并增量落库，避免大世界书单次超时丢弃全部向量。
+        batch_size = 24
+        for offset in range(0, len(stale), batch_size):
+            chunk = stale[offset : offset + batch_size]
+            texts = [lore_entry_embedding_text(entry) for entry in chunk]
             try:
-                store.save_embedding_cache(rows)
-            except Exception:  # 缓存写失败不该影响本轮召回
-                logger.warning("Lore embedding 缓存写入失败（本轮结果仍可用）", exc_info=True)
+                vectors = await client.embed_batch(texts)
+            except Exception:
+                logger.warning("Lore entry embedding 分片失败，保留已缓存向量", exc_info=True)
+                continue
+            if not isinstance(vectors, list) or len(vectors) != len(chunk):
+                logger.warning("Lore entry embedding 分片结果不可用，跳过该分片")
+                continue
+
+            rows: list[dict] = []
+            for entry, raw_vector in zip(chunk, vectors):
+                entry_id = str(entry.get("id") or "")
+                values = normalize_vector(raw_vector)
+                if not entry_id or values is None:
+                    if entry_id:
+                        logger.warning("Lore batch embedding 返回非法向量 (entry=%s)，跳过该条目", entry_id)
+                    continue
+                if query_size and len(values) != query_size:
+                    logger.warning(
+                        "Lore embedding 维度与 query 不一致 (entry=%s)，本轮跳过该条目", entry_id,
+                    )
+                    continue
+                fresh[entry_id] = values
+                rows.append({
+                    "entry_id": entry_id,
+                    "language": language,
+                    "embedding_profile": profile,
+                    "content_hash": lore_entry_content_hash(entry),
+                    "embedding": values,
+                })
+            if rows:
+                try:
+                    store.save_embedding_cache(rows)
+                except Exception:  # 缓存写失败不该影响本轮召回
+                    logger.warning("Lore embedding 缓存写入失败（本轮结果仍可用）", exc_info=True)
         return fresh
 
     @staticmethod

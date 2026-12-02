@@ -433,6 +433,9 @@ class ConfigController:
         elif new_api is not None and (model_runtime_changed or api_runtime_changed):
             self.attach_agent_actions(app, new_api)
 
+        if previous_api is not None and previous_api is not app.get("api") and hasattr(previous_api, "close_speech"):
+            previous_api.close_speech()
+
         if (
             model_runtime_changed
             and old_subsystems is not None

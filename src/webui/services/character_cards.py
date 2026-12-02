@@ -369,8 +369,12 @@ def save_character_card(
     matching never merges into an imported card.
     """
     character = strip_card_provenance(character)
-    if from_game:
+    owner_scope = str(character.get("owner_scope") or "").strip()
+    is_passport_scoped = owner_scope.startswith("passport:")
+    if from_game or is_passport_scoped:
         character = _strip_untrusted_card_fields(character)
+        if is_passport_scoped:
+            character = {**character, "owner_scope": owner_scope, "source": DEFAULT_CARD_SOURCE}
     source = str(character.get("source") or DEFAULT_CARD_SOURCE)
     # Game creation passes a player wrapper with mechanics nested under
     # ``character_sheet``. Convert that wrapper to the reusable card shape
@@ -385,14 +389,37 @@ def save_character_card(
             "error_code": str(getattr(exc, "code", "INVALID_RULESET_CHARACTER")),
             "error": str(exc),
         }
+    voice_profile = str(character.get("voice_profile") or "").strip()
     card = _to_character_card(candidate, source=source)
+    if owner_scope:
+        card["owner_scope"] = owner_scope
+    if voice_profile:
+        card["voice_profile"] = voice_profile
     if from_game:
         card = _strip_untrusted_card_fields(card)
         card["id"] = _new_card_id("card")
+    elif is_passport_scoped:
+        preserved_id = str(card.get("id") or "").strip()
+        card = _strip_untrusted_card_fields(card)
+        card["id"] = preserved_id or _new_card_id("card")
+        card["owner_scope"] = owner_scope
+        card["source"] = DEFAULT_CARD_SOURCE
+        if len(json.dumps(card, ensure_ascii=False).encode("utf-8")) > 256 * 1024:
+            return error_payload("webui.services.sheet_proposals.card_payload_too_large", code="card_payload_too_large")
     cards = _read_cards(dependencies)
+    if is_passport_scoped:
+        # 绝不允许非 owner 卡片与不同 owner_scope 复用同一 id，防止跨作用域碰撞。
+        if any(
+            existing.get("id") == card["id"]
+            and str(existing.get("owner_scope") or "") != owner_scope
+            for existing in cards
+        ):
+            card["id"] = _new_card_id("card")
     sig = card_signature(card)
 
     def replaceable(existing: dict[str, Any]) -> bool:
+        if str(existing.get("owner_scope") or "") != str(card.get("owner_scope") or ""):
+            return False
         return not (
             from_game and (is_shareable_card(existing) or has_card_provenance(existing))
         )
@@ -406,8 +433,10 @@ def save_character_card(
             return replaceable(existing)
         return mergeable(existing) and card_signature(existing) == sig
 
+    replacing_existing = False
     for existing in cards:
         if same_card(existing):
+            replacing_existing = True
             card["id"] = existing.get("id") or card["id"]
             for key in _PRESERVED_ON_REPLACE:
                 if key == CARD_PROVENANCE_KEY:
@@ -424,6 +453,10 @@ def save_character_card(
             if existing_source and source == DEFAULT_CARD_SOURCE:
                 card["source"] = existing_source
             break
+    if is_passport_scoped and not replacing_existing:
+        scoped_count = sum(1 for c in cards if str(c.get("owner_scope") or "") == owner_scope)
+        if scoped_count >= 64:
+            return error_payload("webui.services.sheet_proposals.passport_card_limit", code="passport_card_limit")
     cards = [c for c in cards if not same_card(c)]
     cards.append(card)
     cards = dedupe_cards(cards)
@@ -436,10 +469,14 @@ def update_character_card(
     dependencies: CharacterCardDependencies,
     card_id: str,
     patch: dict[str, Any],
+    *,
+    expected_owner_scope: str | None = None,
 ) -> dict[str, Any]:
     cards = dedupe_cards(_read_cards(dependencies))
     for idx, old in enumerate(cards):
         if old.get("id") != card_id:
+            continue
+        if expected_owner_scope is not None and str(old.get("owner_scope") or "") != expected_owner_scope:
             continue
         if (
             dependencies.is_ruleset_card is not None
@@ -451,10 +488,14 @@ def update_character_card(
                 "error": translate("webui.services.character_cards.professional_card_no_legacy_edit"),
             }
         updated = {**old}
-        for key in (
-            "character_name", "race", "class", "background", "gold", "source",
+        allowed_scalar: tuple[str, ...] = (
+            "character_name", "race", "class", "background", "gold",
             "rule_id", "rule_name", "rule_version", "mechanics", "language",
-        ):
+            "voice_profile",
+        )
+        if expected_owner_scope is None:
+            allowed_scalar = (*allowed_scalar, "source", "owner_scope")
+        for key in allowed_scalar:
             if key in patch:
                 updated[key] = patch[key]
         for key in (
@@ -468,6 +509,10 @@ def update_character_card(
                 updated.pop("portrait", None)
             elif isinstance(patch["portrait"], dict):
                 updated["portrait"] = patch["portrait"]
+        if expected_owner_scope is not None:
+            updated["owner_scope"] = expected_owner_scope
+            if len(json.dumps(updated, ensure_ascii=False).encode("utf-8")) > 256 * 1024:
+                return error_payload("webui.services.sheet_proposals.card_payload_too_large", code="card_payload_too_large")
         updated["schema_version"] = 2
         updated["id"] = card_id
         cards[idx] = updated
@@ -480,9 +525,17 @@ def update_character_card(
 def delete_character_card(
     dependencies: CharacterCardDependencies,
     card_id: str,
+    *,
+    expected_owner_scope: str | None = None,
 ) -> dict[str, Any]:
     cards = dedupe_cards(_read_cards(dependencies))
-    kept = [c for c in cards if c.get("id") != card_id]
+    if expected_owner_scope is not None:
+        kept = [
+            c for c in cards
+            if not (c.get("id") == card_id and str(c.get("owner_scope") or "") == expected_owner_scope)
+        ]
+    else:
+        kept = [c for c in cards if c.get("id") != card_id]
     if len(kept) == len(cards):
         return error_payload("webui.services.character_cards.card_missing_with_id", card_id=card_id)
     _write_cards(dependencies, kept)
