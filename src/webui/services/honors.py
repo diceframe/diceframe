@@ -280,6 +280,13 @@ def builtin_badge_catalog() -> list[dict[str, Any]]:
             theme="verdigris",
         ),
         _builtin_badge(
+            "stargazer",
+            category="community",
+            shape="star",
+            wall_mode="counter",
+            theme="solaris",
+        ),
+        _builtin_badge(
             "voyage_mark",
             category="milestone",
             shape="compass",

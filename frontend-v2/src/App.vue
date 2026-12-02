@@ -7,8 +7,7 @@ import {
 } from 'naive-ui'
 import { useTheme } from '@/composables/useTheme'
 import { initializeBackgroundImages } from '@/composables/useBackgroundImages'
-import { useLocale, type Locale } from '@/composables/useLocale'
-import { UI_LOCALES, uiLocaleLabel } from '@/i18n'
+import { useLocale } from '@/composables/useLocale'
 import { useUpdateCheck } from '@/composables/useUpdateCheck'
 import { useAnnouncements } from '@/composables/useAnnouncements'
 import ThemeToggle from '@/components/ThemeToggle.vue'
@@ -21,6 +20,8 @@ import StartupPrivacyChoice from '@/components/common/StartupPrivacyChoice.vue'
 import StartupUpdateCheck from '@/components/common/StartupUpdateCheck.vue'
 import AssistantShell from '@/components/assistant/AssistantShell.vue'
 import UpdateReadinessBanner from '@/features/admin/UpdateReadinessBanner.vue'
+import HeaderLocalePicker from '@/components/navigation/HeaderLocalePicker.vue'
+import HeaderTableSwitcher from '@/components/navigation/HeaderTableSwitcher.vue'
 import SectionWorkspaceShell from '@/components/navigation/SectionWorkspaceShell.vue'
 import { useAppTourAutoStart } from '@/features/onboarding/useAppTour'
 import { gameFromQuery, readCurrentGame } from '@/stores/gameContext'
@@ -37,7 +38,7 @@ import {
 
 const route = useRoute()
 const { naiveTheme, overrides, loadPluginThemes, suspendPluginTheme, restorePluginTheme } = useTheme()
-const { locale, setLocale, t } = useLocale()
+const { locale, t } = useLocale()
 const { updateAvailable } = useUpdateCheck()
 // naive-ui 无 ja locale；ja 界面回退英文组件语言，而非中文。de/ru 有内置 locale，直接使用。
 const naiveLocale = computed(() => {
@@ -71,17 +72,11 @@ const activeKey = computed(() => (route.name as string) ?? '')
 // navigation remains available on every management/content route, while the
 // two primary play surfaces keep the composition focused on the story.
 const focusShell = computed(() => activeKey.value === 'overview' || activeKey.value === 'play')
-const currentGameBadge = computed(() => selectedGameKey.value.slice(0, 8))
-const currentGameText = computed(() => currentGameBadge.value ? `${t('currentTable')} ${currentGameBadge.value}` : t('lobby'))
 const publicRoute = computed(() => isPublicRoute(route))
 const fullscreen = publicRoute
 const workspaceGroup = computed(() => navGroupForRoute(activeKey.value))
 function groupIsActive(groupId: AppNavGroupId) {
   return navGroupForRoute(activeKey.value) === groupId
-}
-
-function onLocaleChange(event: Event) {
-  setLocale((event.target as HTMLSelectElement).value as Locale)
 }
 
 let pluginThemesLoaded = false
@@ -237,18 +232,8 @@ watch(publicRoute, (isPublic) => {
                          这里再显式挡一次，避免任何公共入口拿到配对能力。 -->
                     <DevicePairingButton v-if="!publicRoute" @open="pairingOpen = true" />
                     <ThemeToggle />
-                    <label class="locale-select header-locale">
-                      <span>{{ t('language') }}</span>
-                      <select :value="locale" @change="onLocaleChange">
-                        <option v-for="code in UI_LOCALES" :key="code" :value="code">{{ uiLocaleLabel(code) }}</option>
-                      </select>
-                    </label>
-                    <div class="operator-chip" :title="currentGameText">
-                      <span class="operator-copy">
-                        <strong>{{ currentGameText }}</strong>
-                        <small><i />{{ t('online') }}</small>
-                      </span>
-                    </div>
+                    <HeaderLocalePicker />
+                    <HeaderTableSwitcher />
                   </div>
                 </div>
               </header>
