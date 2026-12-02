@@ -60,10 +60,62 @@ function cssValue(styles: CSSStyleDeclaration, name: string, fallback: string): 
   return styles.getPropertyValue(name).trim() || fallback
 }
 
+const resolvedColorCache = new Map<string, string>()
+let colorProbe: HTMLSpanElement | null = null
+const SRGB_COLOR_PATTERN = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)$/i
+const LEGACY_COLOR_PATTERN = /^(?:rgb|rgba|hsl|hsla)\(|^#[0-9a-f]{3,8}$/i
+
+/** Convert a resolved color to syntax Naive UI's seemly parser understands. */
+function toLegacyColor(resolved: string, fallback: string): string {
+  const srgb = resolved.trim().match(SRGB_COLOR_PATTERN)
+  if (srgb) {
+    const channel = (raw: string) => Math.round(Math.min(1, Math.max(0, Number(raw))) * 255)
+    const [r, g, b] = [channel(srgb[1]), channel(srgb[2]), channel(srgb[3])]
+    const alpha = srgb[4] === undefined ? 1 : Math.min(1, Math.max(0, Number(srgb[4])))
+    return alpha >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`
+  }
+  if (resolved === 'transparent' || LEGACY_COLOR_PATTERN.test(resolved)) return resolved
+  return fallback
+}
+
+/**
+ * Resolve any CSS color (including color-mix()) to a concrete computed color.
+ * Naive UI's seemly parser does not understand color-mix() and throws at
+ * runtime, so expressions must never reach the theme overrides verbatim.
+ */
+function resolveCssColor(value: string, fallback: string): string {
+  if (typeof document === 'undefined' || !document.body) return fallback
+  const cached = resolvedColorCache.get(value)
+  if (cached) return cached
+  if (!colorProbe) {
+    colorProbe = document.createElement('span')
+    colorProbe.setAttribute('aria-hidden', 'true')
+    colorProbe.style.position = 'absolute'
+    colorProbe.style.width = '0'
+    colorProbe.style.height = '0'
+    colorProbe.style.visibility = 'hidden'
+    colorProbe.style.pointerEvents = 'none'
+    document.body.appendChild(colorProbe)
+  }
+  colorProbe.style.color = ''
+  colorProbe.style.color = value
+  if (!colorProbe.style.color) return fallback
+  const normalized = toLegacyColor(getComputedStyle(colorProbe).color, fallback)
+  colorProbe.style.color = ''
+  if (resolvedColorCache.size > 512) resolvedColorCache.clear()
+  resolvedColorCache.set(value, normalized)
+  return normalized
+}
+
+function mix(base: string, percent: number, against: string): string {
+  return resolveCssColor(`color-mix(in srgb, ${base} ${percent}%, ${against})`, base)
+}
+
 function cssColor(styles: CSSStyleDeclaration, name: string, fallback: string): string {
   const value = cssValue(styles, name, fallback)
   if (typeof CSS === 'undefined' || typeof CSS.supports !== 'function') return fallback
-  return CSS.supports('color', value) ? value : fallback
+  if (!CSS.supports('color', value)) return fallback
+  return resolveCssColor(value, fallback)
 }
 
 export function readThemePalette(): ThemePalette {
@@ -147,66 +199,66 @@ export function createThemeOverrides(palette: ThemePalette): GlobalThemeOverride
       borderPressed: `1px solid ${palette.interactiveStrong}`,
       borderFocus: `1px solid ${palette.interactiveStrong}`,
       borderDisabled: `1px solid ${palette.borderSoft}`,
-      colorPrimary: `color-mix(in srgb, ${palette.interactive} 18%, ${palette.surfaceRaised})`,
-      colorHoverPrimary: `color-mix(in srgb, ${palette.interactive} 25%, ${palette.surfaceRaised})`,
-      colorPressedPrimary: `color-mix(in srgb, ${palette.interactive} 13%, ${palette.surface2})`,
-      colorFocusPrimary: `color-mix(in srgb, ${palette.interactive} 22%, ${palette.surfaceRaised})`,
-      colorDisabledPrimary: `color-mix(in srgb, ${palette.interactive} 10%, ${palette.surface2})`,
+      colorPrimary: `${mix(palette.interactive, 18, palette.surfaceRaised)}`,
+      colorHoverPrimary: `${mix(palette.interactive, 25, palette.surfaceRaised)}`,
+      colorPressedPrimary: `${mix(palette.interactive, 13, palette.surface2)}`,
+      colorFocusPrimary: `${mix(palette.interactive, 22, palette.surfaceRaised)}`,
+      colorDisabledPrimary: `${mix(palette.interactive, 10, palette.surface2)}`,
       textColorPrimary: palette.text,
       textColorHoverPrimary: palette.text,
       textColorPressedPrimary: palette.text,
       textColorFocusPrimary: palette.text,
-      textColorDisabledPrimary: `color-mix(in srgb, ${palette.text} 78%, transparent)`,
+      textColorDisabledPrimary: `${mix(palette.text, 78, 'transparent')}`,
       borderPrimary: `1px solid ${palette.interactive}`,
       borderHoverPrimary: `1px solid ${palette.interactiveStrong}`,
       borderPressedPrimary: `1px solid ${palette.interactiveStrong}`,
       borderFocusPrimary: `1px solid ${palette.interactiveStrong}`,
-      borderDisabledPrimary: `1px solid color-mix(in srgb, ${palette.interactive} 30%, ${palette.borderSoft})`,
-      colorSuccess: `color-mix(in srgb, ${palette.success} 18%, ${palette.surfaceRaised})`,
-      colorHoverSuccess: `color-mix(in srgb, ${palette.success} 25%, ${palette.surfaceRaised})`,
-      colorPressedSuccess: `color-mix(in srgb, ${palette.success} 13%, ${palette.surface2})`,
-      colorFocusSuccess: `color-mix(in srgb, ${palette.success} 22%, ${palette.surfaceRaised})`,
-      colorDisabledSuccess: `color-mix(in srgb, ${palette.success} 10%, ${palette.surface2})`,
+      borderDisabledPrimary: `1px solid ${mix(palette.interactive, 30, palette.borderSoft)}`,
+      colorSuccess: `${mix(palette.success, 18, palette.surfaceRaised)}`,
+      colorHoverSuccess: `${mix(palette.success, 25, palette.surfaceRaised)}`,
+      colorPressedSuccess: `${mix(palette.success, 13, palette.surface2)}`,
+      colorFocusSuccess: `${mix(palette.success, 22, palette.surfaceRaised)}`,
+      colorDisabledSuccess: `${mix(palette.success, 10, palette.surface2)}`,
       textColorSuccess: palette.text,
       textColorHoverSuccess: palette.text,
       textColorPressedSuccess: palette.text,
       textColorFocusSuccess: palette.text,
-      textColorDisabledSuccess: `color-mix(in srgb, ${palette.text} 78%, transparent)`,
-      borderSuccess: `1px solid color-mix(in srgb, ${palette.success} 62%, ${palette.borderSoft})`,
+      textColorDisabledSuccess: `${mix(palette.text, 78, 'transparent')}`,
+      borderSuccess: `1px solid ${mix(palette.success, 62, palette.borderSoft)}`,
       borderHoverSuccess: `1px solid ${palette.success}`,
       borderPressedSuccess: `1px solid ${palette.success}`,
       borderFocusSuccess: `1px solid ${palette.success}`,
-      borderDisabledSuccess: `1px solid color-mix(in srgb, ${palette.success} 30%, ${palette.borderSoft})`,
-      colorWarning: `color-mix(in srgb, ${palette.warning} 18%, ${palette.surfaceRaised})`,
-      colorHoverWarning: `color-mix(in srgb, ${palette.warning} 25%, ${palette.surfaceRaised})`,
-      colorPressedWarning: `color-mix(in srgb, ${palette.warning} 13%, ${palette.surface2})`,
-      colorFocusWarning: `color-mix(in srgb, ${palette.warning} 22%, ${palette.surfaceRaised})`,
-      colorDisabledWarning: `color-mix(in srgb, ${palette.warning} 10%, ${palette.surface2})`,
+      borderDisabledSuccess: `1px solid ${mix(palette.success, 30, palette.borderSoft)}`,
+      colorWarning: `${mix(palette.warning, 18, palette.surfaceRaised)}`,
+      colorHoverWarning: `${mix(palette.warning, 25, palette.surfaceRaised)}`,
+      colorPressedWarning: `${mix(palette.warning, 13, palette.surface2)}`,
+      colorFocusWarning: `${mix(palette.warning, 22, palette.surfaceRaised)}`,
+      colorDisabledWarning: `${mix(palette.warning, 10, palette.surface2)}`,
       textColorWarning: palette.text,
       textColorHoverWarning: palette.text,
       textColorPressedWarning: palette.text,
       textColorFocusWarning: palette.text,
-      textColorDisabledWarning: `color-mix(in srgb, ${palette.text} 78%, transparent)`,
-      borderWarning: `1px solid color-mix(in srgb, ${palette.warning} 58%, ${palette.borderSoft})`,
+      textColorDisabledWarning: `${mix(palette.text, 78, 'transparent')}`,
+      borderWarning: `1px solid ${mix(palette.warning, 58, palette.borderSoft)}`,
       borderHoverWarning: `1px solid ${palette.warning}`,
       borderPressedWarning: `1px solid ${palette.warning}`,
       borderFocusWarning: `1px solid ${palette.warning}`,
-      borderDisabledWarning: `1px solid color-mix(in srgb, ${palette.warning} 30%, ${palette.borderSoft})`,
-      colorError: `color-mix(in srgb, ${palette.danger} 18%, ${palette.surfaceRaised})`,
-      colorHoverError: `color-mix(in srgb, ${palette.danger} 25%, ${palette.surfaceRaised})`,
-      colorPressedError: `color-mix(in srgb, ${palette.danger} 13%, ${palette.surface2})`,
-      colorFocusError: `color-mix(in srgb, ${palette.danger} 22%, ${palette.surfaceRaised})`,
-      colorDisabledError: `color-mix(in srgb, ${palette.danger} 10%, ${palette.surface2})`,
+      borderDisabledWarning: `1px solid ${mix(palette.warning, 30, palette.borderSoft)}`,
+      colorError: `${mix(palette.danger, 18, palette.surfaceRaised)}`,
+      colorHoverError: `${mix(palette.danger, 25, palette.surfaceRaised)}`,
+      colorPressedError: `${mix(palette.danger, 13, palette.surface2)}`,
+      colorFocusError: `${mix(palette.danger, 22, palette.surfaceRaised)}`,
+      colorDisabledError: `${mix(palette.danger, 10, palette.surface2)}`,
       textColorError: palette.text,
       textColorHoverError: palette.text,
       textColorPressedError: palette.text,
       textColorFocusError: palette.text,
-      textColorDisabledError: `color-mix(in srgb, ${palette.text} 78%, transparent)`,
-      borderError: `1px solid color-mix(in srgb, ${palette.danger} 62%, ${palette.borderSoft})`,
+      textColorDisabledError: `${mix(palette.text, 78, 'transparent')}`,
+      borderError: `1px solid ${mix(palette.danger, 62, palette.borderSoft)}`,
       borderHoverError: `1px solid ${palette.danger}`,
       borderPressedError: `1px solid ${palette.danger}`,
       borderFocusError: `1px solid ${palette.danger}`,
-      borderDisabledError: `1px solid color-mix(in srgb, ${palette.danger} 30%, ${palette.borderSoft})`,
+      borderDisabledError: `1px solid ${mix(palette.danger, 30, palette.borderSoft)}`,
     },
     Card: {
       color: palette.surface1,

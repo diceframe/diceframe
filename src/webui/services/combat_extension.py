@@ -663,6 +663,37 @@ def scheduler_advance(
         "gauges": dict(result.state.gauges),
     }
 
+def _project_action_visual_hints(decl: CombatActionDecl) -> tuple[str, str]:
+    """Derive generic display category & target hint strictly from canonical specs."""
+    effect_kinds = [effect.kind for effect in decl.effects]
+    target_policies = [str(effect.target_policy or "").strip().lower() for effect in decl.effects if effect.target_policy]
+
+    category = decl.kind or "ability"
+    if "damage" in effect_kinds or decl.kind == "attack":
+        category = "attack"
+    elif "barrier" in effect_kinds:
+        category = "shield"
+    elif "advance_scheduler" in effect_kinds:
+        category = "tempo"
+    # resource_change / apply_status / modify_stat / remove_status do NOT imply a
+    # tone by themselves: a resource can be drained, a status can be a debuff and
+    # a status can be removed from an enemy. Without an explicit declarable
+    # signal, stay neutral instead of guessing heal/buff/cleanse.
+
+    target_hint = "any"
+    if target_policies:
+        # Only a consistent declared policy is a fact; a mixed set stays "any"
+        # rather than letting "some ally" win and mislabel an enemy action.
+        if all(policy == "self" for policy in target_policies):
+            target_hint = "self"
+        elif all(policy in {"ally", "allies", "friendly"} for policy in target_policies):
+            target_hint = "ally"
+        elif all(policy in {"enemy", "enemies", "hostile", "opponent"} for policy in target_policies):
+            target_hint = "enemy"
+
+    return category, target_hint
+
+
 def combat_extension_projection(
     instance: GameInstance,
     rule: Any,
@@ -698,11 +729,15 @@ def combat_extension_projection(
             # by _ensure_state; keep projection fail-closed if actor data is
             # also malformed.
             ready = []
-    actions = [
-        {
+    actions = []
+    for decl in config.actions:
+        category, target_hint = _project_action_visual_hints(decl)
+        actions.append({
             "id": decl.action_id,
             "kind": decl.kind,
             "name": decl.name,
+            "category": category,
+            "target_hint": target_hint,
             "costs": [
                 {"resource": cost.resource, "amount": deepcopy(dict(cost.amount))}
                 for cost in decl.costs
@@ -711,9 +746,15 @@ def combat_extension_projection(
                 {"consume_item": {"item": decl.consume_item.item, "qty": decl.consume_item.qty}}
                 if decl.consume_item is not None else {}
             ),
+        })
+    resource_meta = {
+        decl.resource_id: {
+            "source": decl.source,
+            "is_shield": decl.damage_priority == "before_hp",
+            "costable": bool(decl.costable),
         }
-        for decl in config.actions
-    ]
+        for decl in config.resources
+    }
     pools: dict[str, Any] = {}
     for entity_id, entity_pools in state.entities.items():
         uid = entity_id.removeprefix("player:")
@@ -743,6 +784,7 @@ def combat_extension_projection(
         "entity_names": entity_names,
         "actions": actions,
         "pools": pools,
+        "resource_meta": resource_meta,
     }
 
 

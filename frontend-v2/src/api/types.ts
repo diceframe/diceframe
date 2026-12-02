@@ -139,6 +139,18 @@ export interface CharacterClassResource {
   [key: string]: unknown
 }
 
+export interface CharacterCardPreviewHighlight {
+  key: string
+  value: string | number
+}
+
+export interface CharacterCardPreview {
+  level?: number | null
+  subtitle?: string
+  highlights?: CharacterCardPreviewHighlight[]
+  tagline?: string
+}
+
 export interface CharacterCard extends CharacterSheet {
   id?: string
   card_id?: string
@@ -156,6 +168,7 @@ export interface CharacterCard extends CharacterSheet {
   class?: string
   ruleset_runtime?: RulesetRuntimeMeta
   ruleset_revision?: number
+  card_preview?: CharacterCardPreview
 }
 
 export interface PlayerControl {
@@ -502,8 +515,17 @@ export interface GameDetail {
     scheduler?: { kind?: string; ready?: string[]; gauges?: Record<string, number>; participants?: string[] }
     entities?: string[]
     entity_names?: Record<string, string>
-    actions?: Array<{ id: string; kind: string; name: string; costs: Array<{ resource: string; amount: unknown }>; consume_item?: { item: string; qty: number } }>
+    actions?: Array<{
+      id: string
+      kind: string
+      name: string
+      category?: string
+      target_hint?: string
+      costs: Array<{ resource: string; amount: unknown }>
+      consume_item?: { item: string; qty: number }
+    }>
     pools?: Record<string, Record<string, { current: number; maximum: number | null }>>
+    resource_meta?: Record<string, { source: string; is_shield: boolean; costable: boolean }>
   }
   multiplayer?: Multiplayer
   quick_actions?: string[]
@@ -769,11 +791,19 @@ export interface LoreActivationPreviewResponse {
   trace?: LoreActivationTraceRow[]
 }
 
+export interface GamePartyPreview {
+  user_id: string
+  character_name: string
+  portrait?: CharacterPortrait | null
+  level?: number
+}
+
 export interface GameSummary {
   game_key: string
   world_name?: string
   world_id?: string
   rule_id?: string
+  rule_name?: string
   gm_title?: string
   scene_image?: SceneImageRef
   map_background?: MapBackgroundSelection
@@ -781,6 +811,9 @@ export interface GameSummary {
   state?: string
   language?: string
   solo_mode?: boolean
+  play_mode?: string
+  party_preview?: GamePartyPreview[]
+  last_recap?: string
   narrative_perspective?: 'auto' | 'immersive' | 'third_person' | string
   gm_style_override?: GmStyle | null
   gm_uid?: string

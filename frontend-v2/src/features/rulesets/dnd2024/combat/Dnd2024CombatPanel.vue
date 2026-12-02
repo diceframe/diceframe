@@ -1162,7 +1162,7 @@ onMounted(() => {
           :title="copy.quickModeHint"
           @click="toggleQuickMode"
         >⚡ {{ quickMode ? copy.quickModeOn : copy.quickModeOff }}</button>
-        <button :disabled="busy" @click="load()">{{ copy.refresh }}</button>
+        <button type="button" class="combat-refresh-btn" :disabled="busy" @click="load()">{{ copy.refresh }}</button>
       </div>
     </header>
 
@@ -1677,16 +1677,17 @@ onMounted(() => {
 .combat-rules-note p { margin: 7px 0 0; line-height: 1.5; }
 .combat-error { margin: 0; padding: 9px 11px; border: 1px solid #b85151; border-radius: 9px; background: rgb(115 28 28 / 25%); color: #ffd6d6; }
 .combat-header-tools { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
-.combat-quick-toggle { min-height: 34px; padding: 0 11px; border: 1px solid #5a6c7a; border-radius: 999px; background: rgb(18 28 38 / 80%); color: #c7d5de; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.combat-quick-toggle, .combat-refresh-btn { min-height: 34px; padding: 0 11px; border: 1px solid #5a6c7a; border-radius: 999px; background: rgb(18 28 38 / 80%); color: #c7d5de; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .combat-quick-toggle.active { border-color: #e4b75e; background: rgb(118 82 24 / 55%); color: #fff0c7; }
+.combat-refresh-btn:disabled { opacity: .5; cursor: not-allowed; }
 .quick-card-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .quick-card { display: grid; gap: 2px; min-height: 40px; padding: 5px 10px; border: 1px solid rgb(120 150 175 / 38%); border-radius: 9px; background: rgb(15 24 35 / 88%); color: #e8eef2; text-align: left; cursor: pointer; }
 .quick-card strong { font-size: 12px; }
 .quick-card small { color: #a7b8c5; font-size: 11px; }
 .quick-card.active { border-color: #e4b75e; background: rgb(96 68 22 / 60%); color: #fff4d2; }
 .quick-card:disabled { opacity: .45; cursor: not-allowed; }
-.combat-mode-badge { padding: 3px 9px; border: 1px solid #6d5a35; border-radius: 999px; color: #f0d79c; background: rgb(64 46 20 / 55%); font-size: 11px; letter-spacing: .04em; white-space: nowrap; }
-.combat-mode-badge.sandbox { border-color: #46626f; color: #bcd8e6; background: rgb(20 44 56 / 55%); }
+.combat-mode-badge { padding: 3px 8px; border: 0; border-radius: 6px; color: #f0d79c; background: rgb(64 46 20 / 38%); font-size: 11px; letter-spacing: .04em; white-space: nowrap; }
+.combat-mode-badge.sandbox { color: #bcd8e6; background: rgb(20 44 56 / 38%); }
 .combat-primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .turn-guide { margin: -4px 0 0; padding: 7px 10px; border-left: 3px solid #d2a855; color: #d9d1c4; background: rgb(80 58 23 / 24%); font-size: 12px; line-height: 1.5; }
 .battlefield { display: grid; gap: 6px; }

@@ -98,8 +98,9 @@ describe('CombatActionsTool entry', () => {
     await wrapper.get('[data-testid="combat-extension-tool"]').trigger('click')
     await flushPromises()
 
-    // 行动目标选择器仍然存在（这是玩家要用的），但没有 GM 的 actor selector。
-    expect(wrapper.findAll('.combat-ext-action select')).toHaveLength(1)
+    // 目标选择是按钮排（没有下拉），玩家也没有 GM 的 actor selector。
+    expect(wrapper.findAll('.combat-ext-action select')).toHaveLength(0)
+    expect(wrapper.findAll('.combat-target-pill').length).toBeGreaterThan(0)
     expect(wrapper.find('.combat-ext-scheduler-head button').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('行动实体')
     wrapper.unmount()
@@ -111,8 +112,8 @@ describe('CombatActionsTool entry', () => {
     await wrapper.get('[data-testid="combat-extension-tool"]').trigger('click')
     await flushPromises()
 
-    // actor selector + 每个行动的目标 selector
-    expect(wrapper.findAll('.combat-ext-action select')).toHaveLength(2)
+    // actor selector + 目标按钮排（目标已无下拉）
+    expect(wrapper.findAll('.combat-ext-action select')).toHaveLength(1)
     expect(wrapper.text()).toContain('行动实体')
     const advance = wrapper.get('.combat-ext-scheduler-head button')
     expect(advance.text()).toBe('推进时间')

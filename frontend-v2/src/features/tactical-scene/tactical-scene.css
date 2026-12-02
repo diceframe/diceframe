@@ -41,12 +41,12 @@
 
 .tactical-scene-actions {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.tactical-scene-game-picker { display: grid; gap: 3px; color: var(--df-text-muted); font-size: 11px; }
+.tactical-scene-game-picker { display: flex; align-items: center; gap: 6px; color: var(--df-text-muted); font-size: 11px; }
 .tactical-scene-game-picker select {
   min-width: 196px;
   height: 36px;
@@ -101,13 +101,14 @@
 }
 .tactical-scene-import-button:disabled { opacity: .55; cursor: default; }
 .tactical-scene-back-link {
-  border: 1px solid color-mix(in srgb, var(--df-interactive) 44%, var(--df-border-soft));
-  background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-2));
-  color: var(--df-interactive-strong);
+  border: 1px solid var(--df-border-soft);
+  background: transparent;
+  color: var(--df-text-muted);
 }
 .tactical-scene-back-link:hover {
-  border-color: var(--df-interactive);
-  background: color-mix(in srgb, var(--df-interactive) 18%, var(--df-surface-1));
+  border-color: var(--df-accent);
+  background: var(--df-surface-3);
+  color: var(--df-accent-strong);
 }
 
 .tactical-scene-error, .tactical-scene-state {

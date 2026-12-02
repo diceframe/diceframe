@@ -1745,10 +1745,34 @@ body.light .play-main {
 }
 
 .game-sidebar {
+  position: relative;
+  isolation: isolate;
   padding: 10px;
   border-right-color: color-mix(in srgb, var(--df-accent) 27%, var(--df-border-soft));
-  background: linear-gradient(180deg, color-mix(in srgb, var(--df-canvas) 15%, transparent), var(--df-surface-1) 280px),
-    var(--df-bg-ruins-image) center top / 100% auto no-repeat;
+  background: var(--df-surface-1);
+}
+
+.game-sidebar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 228px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--df-canvas) 22%, transparent) 0%, color-mix(in srgb, var(--df-surface-1) 42%, transparent) 55%, var(--df-surface-1) 100%),
+    var(--df-bg-ruins-image) center 26% / cover no-repeat;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, .92) 0%, rgba(0, 0, 0, .58) 62%, transparent 100%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, .92) 0%, rgba(0, 0, 0, .58) 62%, transparent 100%);
+}
+
+.game-sidebar > * {
+  position: relative;
+  z-index: 1;
+}
+
+.game-sidebar.collapsed::before {
+  display: none;
 }
 
 .game-sidebar.collapsed {
@@ -1756,7 +1780,9 @@ body.light .play-main {
 }
 
 .game-sidebar .character {
+  border: 0;
   border-bottom: 1px solid var(--df-border-soft);
+  border-radius: 0;
   background: transparent;
 }
 
@@ -1772,12 +1798,12 @@ body.light .play-main {
   margin-top: 13px;
 }
 
-.game-sidebar .chips {
+.game-sidebar .character-attributes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.game-sidebar .chips span {
+.game-sidebar .character-attributes > span {
   justify-content: center;
   overflow: hidden;
   text-align: center;
@@ -2149,7 +2175,7 @@ body.light .play-main {
     padding-inline: 9px;
   }
   .game-sidebar .character-profile {
-    padding-top: 62px;
+    padding-top: 10px;
   }
 }
 
@@ -2204,8 +2230,14 @@ body.light .play-toolbar button, body.light .play-back, body.light .quick-action
 body.light .game-sidebar {
   border-color: var(--df-border-soft);
   color: var(--df-text);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--df-canvas) 18%, transparent), var(--df-surface-1) 280px),
-    var(--df-bg-ruins-image) center top / 100% auto no-repeat;
+  background: var(--df-surface-1);
+}
+
+body.light .game-sidebar::before {
+  opacity: .52;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--df-surface-1) 26%, transparent) 0%, color-mix(in srgb, var(--df-surface-1) 66%, transparent) 60%, var(--df-surface-1) 100%),
+    var(--df-bg-ruins-image) center 26% / cover no-repeat;
 }
 
 body.light .play-control-rail {
@@ -2283,7 +2315,7 @@ body.light .thinking-message {
   grid-template-columns: 68px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding-top: 34px;
+  padding-top: 10px;
 }
 
 .game-sidebar .portrait-edit-button {
@@ -2297,33 +2329,27 @@ body.light .thinking-message {
 
 .character-vitals {
   display: grid;
-  gap: 5px;
-  margin-top: 10px;
-  padding: 8px;
-  border: 1px solid color-mix(in srgb, var(--df-interactive) 34%, var(--df-border-soft));
-  border-radius: var(--df-radius-md);
-  background: color-mix(in srgb, var(--df-surface-2) 82%, var(--df-surface-1));
+  gap: 7px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .character-vitals .hp, .character-vitals .stat-head {
-  color: var(--df-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .character-vitals .hp strong, .character-vitals .stat-head strong {
-  color: var(--df-text);
   font-variant-numeric: tabular-nums;
 }
 
 .character-vitals .hpbar {
   height: 6px;
-  margin: 2px 0 4px;
-  border-color: color-mix(in srgb, var(--df-border) 56%, var(--df-border-soft));
-  background: var(--df-control-bg);
-}
-
-.character-vitals > .hpbar i {
-  background: linear-gradient(90deg, var(--df-success), var(--df-success-strong));
+  margin: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--df-canvas) 62%, var(--df-border-soft));
 }
 
 .game-sidebar .character-attributes {
@@ -2341,7 +2367,7 @@ body.light .thinking-message {
 
 .character-detail-block {
   margin-top: 5px;
-  padding: 7px 8px;
+  padding: 0;
   border: 1px solid color-mix(in srgb, var(--df-border) 48%, var(--df-border-soft));
   border-radius: var(--df-radius-sm);
   background: color-mix(in srgb, var(--df-control-bg) 84%, var(--df-surface-1));
@@ -2438,7 +2464,7 @@ body.light .thinking-message {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 6px;
+  margin-top: 0;
 }
 
 .character-detail-block .item-group {
@@ -2486,21 +2512,30 @@ body.light .thinking-message {
 }
 
 .character-detail-block .item-view-all {
+  display: inline-flex;
+  align-items: center;
   align-self: flex-start;
-  margin-top: 2px;
+  width: fit-content;
+  min-height: 0;
+  margin: 0 10px 10px;
   padding: 4px 10px;
-  border: 1px solid var(--df-border-soft);
-  border-radius: var(--df-radius-sm, 8px);
-  background: transparent;
-  color: var(--df-interactive-strong);
+  border: 1px solid color-mix(in srgb, var(--df-accent) 30%, var(--df-border-soft));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--df-accent) 10%, transparent);
+  color: var(--df-accent-strong);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .character-detail-block .item-view-all:hover {
-  color: var(--df-interactive);
-  border-color: var(--df-interactive);
+  color: var(--df-accent-strong);
+  border-color: var(--df-accent);
+  background: color-mix(in srgb, var(--df-accent) 18%, transparent);
+}
+
+.character-detail-block .item-groups .item-view-all {
+  margin: 2px 0 0;
 }
 
 .item-modal-body {
@@ -3267,29 +3302,37 @@ body.light .thinking-message {
 }
 
 .play-page-immersive .game-sidebar .character {
-  padding: 10px;
-  border: 1px solid var(--df-border-soft);
-  border-radius: 10px;
-  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--df-surface-1) 92%, transparent) 160px);
+  padding: 2px 2px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--df-border-soft);
+  border-radius: 0;
+  background: transparent;
+}
+
+.play-page-immersive .game-sidebar .character > header.character-panel-head {
+  padding-left: 38px;
+  margin-bottom: 4px;
 }
 
 .play-page-immersive .game-sidebar .character-profile .portrait-image {
-  width: 68px !important;
-  height: 84px !important;
-  border-radius: 7px;
+  width: 72px !important;
+  height: 92px !important;
+  border-radius: 10px;
 }
 
 .play-page-immersive .game-sidebar .portrait-edit-button {
-  width: 68px;
+  width: 72px;
+  height: 92px;
+  border-radius: 10px;
 }
 
 .play-page-immersive .character-title h3 {
-  font-size: 20px;
-  letter-spacing: .04em;
+  font-size: 19px;
+  letter-spacing: .03em;
 }
 
 .play-page-immersive .game-sidebar .character-profile {
-  padding: 48px 0 10px;
+  padding: 10px 0 12px;
   border: 0;
   border-bottom: 1px solid var(--df-border-soft);
   border-radius: 0;
@@ -3301,29 +3344,28 @@ body.light .thinking-message {
 }
 
 .play-page-immersive .character-attributes {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
 .play-page-immersive .game-sidebar .character-attributes > span {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
-  padding: 7px 8px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 7px 6px;
   white-space: normal;
-  text-align: start;
+  text-align: center;
 }
 
 .play-page-immersive .character-attributes small {
-  font-size: 12px;
-  color: var(--df-text-secondary);
+  font-size: 11px;
+  color: var(--df-text-muted);
 }
 
 .play-page-immersive .character-attributes strong {
   font-size: 15px;
   font-variant-numeric: tabular-nums;
-  color: var(--df-text);
+  color: var(--df-accent-strong);
 }
 
 .play-page-immersive .character-detail-block summary {
@@ -3344,7 +3386,7 @@ body.light .thinking-message {
   justify-content: center;
   width: 1.1em;
   height: 1.1em;
-  margin-left: auto;
+  margin-left: 0;
   content: '›';
   color: var(--df-text-muted);
   line-height: 1;
@@ -3631,6 +3673,10 @@ button.mobile-drawer-trigger:hover {
 .play-page-immersive .play-control-rail details > summary::after, .play-page-immersive .game-sidebar details > summary::after {
   content: '›';
   color: var(--df-text-muted);
+}
+
+.play-page-immersive .game-sidebar details.character-detail-block > summary::after {
+  margin-left: 0;
 }
 
 .play-page-immersive .play-control-rail details[open] > summary::after, .play-page-immersive .game-sidebar details[open] > summary::after {

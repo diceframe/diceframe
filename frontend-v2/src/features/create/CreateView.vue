@@ -12,6 +12,7 @@ import { useLocale, type Locale } from '@/composables/useLocale'
 import { i18n, SUPPORTED_LOCALES, localeChain, normalizeLocale } from '@/i18n'
 import CharacterWizard from '@/components/admin/CharacterWizard.vue'
 import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
+import GameGlyph from '@/components/icons/GameGlyph.vue'
 import AdventureLaunchSummary from '@/features/library/AdventureLaunchSummary.vue'
 import WorldLorebookSummary from '@/features/create/WorldLorebookSummary.vue'
 import { resolveLoreManageTarget } from '@/features/create/loreManageTarget'
@@ -1015,6 +1016,7 @@ async function create() {
           v-for="item in stepProgress"
           :key="item.number"
           type="button"
+          data-df-ui="button"
           :class="['create-step-rail__item', item.state, { 'last-step': item.number === 4 }]"
           :aria-current="item.state === 'current' ? 'step' : undefined"
           :disabled="item.number > step"
@@ -1023,7 +1025,7 @@ async function create() {
           <span class="create-progress-marker">{{ item.state === 'complete' ? '✓' : item.number }}</span>
           <span><strong>{{ t(item.key) }}</strong><small>STEP 0{{ item.number }}</small></span>
         </button>
-        <section class="create-rail-summary" :aria-label="t('stepConfirm')">
+        <section class="create-rail-summary df-ornate-card" :aria-label="t('stepConfirm')">
           <div><span>{{ t('gameMode') }}</span><strong>{{ solo ? t('solo') : t('multiplayer') }}</strong></div>
           <div><span>{{ t('rule') }}</span><strong>{{ activeRuleSummary ? ruleNameOf(activeRuleSummary) : t('selectRule') }}</strong></div>
           <div><span>{{ t('charactersCount') }}</span><strong data-testid="create-rail-party-count">{{ characters.length }}</strong></div>
@@ -1047,13 +1049,19 @@ async function create() {
             <section v-if="showAdventurePackages" class="create-play-mode">
                   <span class="create-field-title">{{ gameDefault('玩法模式', 'Play mode', 'Spielmodus', '遊び方', 'Режим игры') }}</span>
                   <div class="narrative-perspective-cards">
-                    <button type="button" :class="{ active: playMode === 'free' }" :aria-pressed="playMode === 'free'" @click="choosePlayMode('free')">
-                      <strong>{{ gameDefault('自由冒险', 'Free adventure', 'Freies Abenteuer', '自由な冒険', 'Свободное приключение') }}</strong>
-                      <small>{{ gameDefault('选择世界，由 GM 自由推进故事。', 'Choose a world and let the GM guide the story.', 'Wähle eine Welt; der GM führt die Geschichte.', '世界を選び、GM が物語を進めます。', 'Выберите мир; мастер ведёт историю.') }}</small>
+                    <button type="button" class="create-icon-choice" :class="{ active: playMode === 'free' }" :aria-pressed="playMode === 'free'" @click="choosePlayMode('free')">
+                      <i class="df-glyph-badge is-sm"><GameGlyph name="compass" :size="16" /></i>
+                      <span class="create-icon-choice-copy">
+                        <strong>{{ gameDefault('自由冒险', 'Free adventure', 'Freies Abenteuer', '自由な冒険', 'Свободное приключение') }}</strong>
+                        <small>{{ gameDefault('选择世界，由 GM 自由推进故事。', 'Choose a world and let the GM guide the story.', 'Wähle eine Welt; der GM führt die Geschichte.', '世界を選び、GM が物語を進めます。', 'Выберите мир; мастер ведёт историю.') }}</small>
+                      </span>
                     </button>
-                    <button type="button" :class="{ active: playMode === 'adventure' }" :aria-pressed="playMode === 'adventure'" @click="choosePlayMode('adventure')">
-                      <strong>{{ gameDefault('模组冒险', 'Adventure module', 'Abenteuermodul', '冒険モジュール', 'Модуль приключения') }}</strong>
-                      <small>{{ gameDefault('选择模组，按预设剧情与场景游玩。', 'Choose a module with prepared scenes and story.', 'Wähle ein Modul mit vorbereiteten Szenen.', 'モジュールの物語と場面に沿って遊びます。', 'Играйте по подготовленным сценам модуля.') }}</small>
+                    <button type="button" class="create-icon-choice" :class="{ active: playMode === 'adventure' }" :aria-pressed="playMode === 'adventure'" @click="choosePlayMode('adventure')">
+                      <i class="df-glyph-badge is-sm tone-interactive"><GameGlyph name="scroll" :size="16" /></i>
+                      <span class="create-icon-choice-copy">
+                        <strong>{{ gameDefault('模组冒险', 'Adventure module', 'Abenteuermodul', '冒険モジュール', 'Модуль приключения') }}</strong>
+                        <small>{{ gameDefault('选择模组，按预设剧情与场景游玩。', 'Choose a module with prepared scenes and story.', 'Wähle ein Modul mit vorbereiteten Szenen.', 'モジュールの物語と場面に沿って遊びます。', 'Играйте по подготовленным сценам модуля.') }}</small>
+                      </span>
                     </button>
                   </div>
                   <div v-if="playMode === 'adventure'" class="create-adventure-select-row">
@@ -1076,9 +1084,9 @@ async function create() {
             <div v-if="playMode !== 'adventure'" class="create-world-source">
               <span class="create-field-title">{{ gameDefault('世界来源', 'World source', 'Weltquelle', '世界の作成方法', 'Источник мира') }}</span>
               <div class="create-mode-cards create-mode-segmented">
-              <button type="button" :class="{ active: mode === 'template' }" :aria-pressed="mode === 'template'" @click="mode = 'template'"><b>◇</b><strong>{{ t('modeTemplate') }}</strong><small>{{ gameDefault('使用已有世界与规则。', 'Use an existing world and ruleset.', 'Verwende eine vorhandene Welt und Regeln.', '既存の世界とルールを使う。', 'Использовать готовый мир и правила.') }}</small></button>
-              <button type="button" :class="{ active: mode === 'custom' }" :aria-pressed="mode === 'custom'" @click="mode = 'custom'"><b>✎</b><strong>{{ t('modeCustom') }}</strong><small>{{ gameDefault('从自己的世界背景开始。', 'Start from your own world background.', 'Beginne mit deinem eigenen Welthintergrund.', '自分の世界設定から始める。', 'Начать с собственного фона мира.') }}</small></button>
-              <button type="button" :class="{ active: mode === 'ai' }" :aria-pressed="mode === 'ai'" @click="mode = 'ai'"><b>✦</b><strong>{{ t('modeAi') }}</strong><small>{{ gameDefault('让 AI 生成世界草案。', 'Draft a world with AI.', 'Erstelle einen Weltentwurf mit KI.', 'AI に世界のたたき台を作ってもらう。', 'Создать черновик мира с помощью ИИ.') }}</small></button>
+              <button type="button" :class="{ active: mode === 'template' }" :aria-pressed="mode === 'template'" @click="mode = 'template'"><i class="df-glyph-badge is-sm"><GameGlyph name="compass" :size="16" /></i><strong>{{ t('modeTemplate') }}</strong><small>{{ gameDefault('使用已有世界与规则。', 'Use an existing world and ruleset.', 'Verwende eine vorhandene Welt und Regeln.', '既存の世界とルールを使う。', 'Использовать готовый мир и правила.') }}</small></button>
+              <button type="button" :class="{ active: mode === 'custom' }" :aria-pressed="mode === 'custom'" @click="mode = 'custom'"><i class="df-glyph-badge is-sm tone-interactive"><GameGlyph name="quill" :size="16" /></i><strong>{{ t('modeCustom') }}</strong><small>{{ gameDefault('从自己的世界背景开始。', 'Start from your own world background.', 'Beginne mit deinem eigenen Welthintergrund.', '自分の世界設定から始める。', 'Начать с собственного фона мира.') }}</small></button>
+              <button type="button" :class="{ active: mode === 'ai' }" :aria-pressed="mode === 'ai'" @click="mode = 'ai'"><i class="df-glyph-badge is-sm tone-warning"><GameGlyph name="sparkle" :size="16" /></i><strong>{{ t('modeAi') }}</strong><small>{{ gameDefault('让 AI 生成世界草案。', 'Draft a world with AI.', 'Erstelle einen Weltentwurf mit KI.', 'AI に世界のたたき台を作ってもらう。', 'Создать черновик мира с помощью ИИ.') }}</small></button>
             </div>
             </div>
             <div class="create-config-surface">
@@ -1088,8 +1096,30 @@ async function create() {
                   <b>{{ moduleWorldName }}</b>
                   <small>{{ gameDefault('这个内容包没有世界模板：开局会用模组自带的背景建立这一局的世界，资料册只带模组声明的那一本。', 'This content pack ships no world template: the world for this game is built from the module itself, with only the books the pack declares.', 'Dieses Inhaltspaket enthält keine Weltvorlage: Die Welt entsteht aus dem Modul selbst, mit nur den Büchern, die das Paket deklariert.') }}</small>
                 </label>
-                <label v-else><span>{{ t('worldTemplate') }}</span><select v-model="world"><option v-for="w in availableWorlds" :key="worldIdOf(w)" :value="worldIdOf(w)">{{ worldOptionLabel(w) }}</option></select></label>
-                <label><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
+                <template v-else>
+                  <label><span>{{ t('worldTemplate') }}</span><select v-model="world"><option v-for="w in availableWorlds" :key="worldIdOf(w)" :value="worldIdOf(w)">{{ worldOptionLabel(w) }}</option></select></label>
+                  <label><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
+                  <div v-if="availableWorlds.length" class="wide create-world-gallery" role="listbox" :aria-label="t('worldTemplate')">
+                    <button
+                      v-for="w in availableWorlds.slice(0, 6)"
+                      :key="worldIdOf(w)"
+                      type="button"
+                      data-df-ui="button"
+                      role="option"
+                      class="create-world-tile"
+                      :class="{ active: world === worldIdOf(w) }"
+                      :aria-selected="world === worldIdOf(w)"
+                      @click="world = worldIdOf(w)"
+                    >
+                      <span class="create-world-tile-art" :style="{ backgroundImage: `url(${ruleSceneUrl(w.default_rule || activeRule)})` }" aria-hidden="true" />
+                      <span class="create-world-tile-copy">
+                        <strong>{{ worldNameOf(w) }}</strong>
+                        <small v-if="w.description">{{ String(w.description).slice(0, 48) }}</small>
+                      </span>
+                    </button>
+                  </div>
+                </template>
+                <label v-if="moduleWorldApplies"><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
 
               </template>
               <template v-else-if="mode === 'custom'">

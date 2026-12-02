@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { Copy, Download, Eye, EyeOff, Trash2, Upload } from 'lucide-vue-next'
+import GameGlyph from '@/components/icons/GameGlyph.vue'
 import { playerPassportApi } from '@/api/sheetProposals'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale } from '@/composables/useLocale'
@@ -144,50 +146,135 @@ async function clearPlayerPassport() {
 </script>
 
 <template>
-  <details class="local-vault-panel" data-testid="local-vault-panel">
-    <summary>{{ t('localCardVaultTitle', { count: props.cards.length }) }}</summary>
-    <p class="muted">{{ t('localCardVaultHint') }}</p>
-    <div class="actions">
-      <label class="content-button">
-        {{ t('importLocalVaultJson') }}
-        <input data-testid="local-vault-file-input" type="file" accept=".json,application/json" hidden @change="importLocalVaultFile">
-      </label>
-      <button v-if="!activePassport" type="button" :disabled="busy || localBusy" @click="createPlayerPassport">{{ t('issuePlayerPassport') }}</button>
-      <button v-else type="button" :disabled="busy || localBusy" @click="clearPlayerPassport">{{ t('clearPlayerPassport') }}</button>
-    </div>
-    <div v-if="activePassport" class="passport-box">
-      <small>{{ t('playerPassportActive', { scope: activePassport.scope }) }}</small>
-      <div class="passport-token-row">
-        <code data-testid="passport-token-display">{{ maskedToken }}</code>
-        <button type="button" @click="revealPassport = !revealPassport">{{ revealPassport ? '🙈' : '👁' }}</button>
-        <button type="button" @click="copyPassportToken">{{ t('copyBotApiToken') }}</button>
+  <details class="local-vault-panel df-ornate-card" data-testid="local-vault-panel">
+    <summary class="local-vault-summary">
+      <i class="df-glyph-badge is-sm"><GameGlyph name="passport" :size="15" /></i>
+      <span class="local-vault-title">{{ t('localCardVaultTitle', { count: props.cards.length }) }}</span>
+      <span v-if="activePassport" class="local-vault-status-dot">{{ activePassport.scope }}</span>
+    </summary>
+    <div class="local-vault-body">
+      <p class="muted">{{ t('localCardVaultHint') }}</p>
+      <div class="actions">
+        <label class="content-button local-vault-icon-btn">
+          <Upload :size="14" aria-hidden="true" />
+          <span>{{ t('importLocalVaultJson') }}</span>
+          <input data-testid="local-vault-file-input" type="file" accept=".json,application/json" hidden @change="importLocalVaultFile">
+        </label>
+        <button v-if="!activePassport" type="button" class="local-vault-icon-btn" :disabled="busy || localBusy" @click="createPlayerPassport"><GameGlyph name="passport" :size="14" /><span>{{ t('issuePlayerPassport') }}</span></button>
+        <button v-else type="button" class="local-vault-icon-btn" :disabled="busy || localBusy" @click="clearPlayerPassport">{{ t('clearPlayerPassport') }}</button>
       </div>
-    </div>
-    <div v-else class="passport-import-row">
-      <input v-model="passportImportInput" :placeholder="t('playerPassportPlaceholder')">
-      <button type="button" :disabled="busy || localBusy || !passportImportInput.trim()" @click="importPlayerPassport">{{ t('applyPlayerPassport') }}</button>
-    </div>
-    <div v-if="props.cards.length" class="current-character-grid">
-      <article v-for="vc in props.cards" :key="vc.id" class="char-card">
-        <div class="character-name-line">
-          <strong>{{ vc.character_name }}</strong>
-          <span class="badge">{{ t('localCardVaultTag') }}</span>
+      <div v-if="activePassport" class="passport-box">
+        <small class="passport-active-label"><span class="passport-live-dot" aria-hidden="true" />{{ t('playerPassportActive', { scope: activePassport.scope }) }}</small>
+        <div class="passport-token-row">
+          <code data-testid="passport-token-display">{{ maskedToken }}</code>
+          <button type="button" class="local-vault-icon-btn" :aria-pressed="revealPassport" @click="revealPassport = !revealPassport">
+            <EyeOff v-if="revealPassport" :size="14" aria-hidden="true" />
+            <Eye v-else :size="14" aria-hidden="true" />
+          </button>
+          <button type="button" class="local-vault-icon-btn" @click="copyPassportToken"><Copy :size="14" aria-hidden="true" /><span>{{ t('copyBotApiToken') }}</span></button>
         </div>
-        <p class="muted">{{ vc.race }} {{ vc.class }}</p>
-        <div class="actions">
-          <button type="button" @click="downloadLocalVaultCard(vc)">{{ t('exportJson') }}</button>
-          <button type="button" class="danger" @click="removeLocalVaultCard(vc.id)">{{ t('remove') }}</button>
-        </div>
-      </article>
+      </div>
+      <div v-else class="passport-import-row">
+        <input v-model="passportImportInput" :placeholder="t('playerPassportPlaceholder')">
+        <button type="button" :disabled="busy || localBusy || !passportImportInput.trim()" @click="importPlayerPassport">{{ t('applyPlayerPassport') }}</button>
+      </div>
+      <div v-if="props.cards.length" class="current-character-grid">
+        <article v-for="vc in props.cards" :key="vc.id" class="char-card local-vault-card">
+          <div class="character-name-line">
+            <i class="df-glyph-badge is-sm"><GameGlyph name="cards" :size="14" /></i>
+            <strong>{{ vc.character_name }}</strong>
+            <span class="badge">{{ t('localCardVaultTag') }}</span>
+          </div>
+          <p v-if="vc.race || vc.class" class="muted">{{ [vc.race, vc.class].filter(Boolean).join(' · ') }}</p>
+          <div class="actions">
+            <button type="button" class="local-vault-icon-btn" @click="downloadLocalVaultCard(vc)"><Download :size="13" aria-hidden="true" /><span>{{ t('exportJson') }}</span></button>
+            <button type="button" class="danger local-vault-icon-btn" @click="removeLocalVaultCard(vc.id)"><Trash2 :size="13" aria-hidden="true" /><span>{{ t('remove') }}</span></button>
+          </div>
+        </article>
+      </div>
     </div>
   </details>
 </template>
 
 <style scoped>
+.local-vault-panel {
+  border: 1px solid var(--df-border-soft);
+  border-radius: var(--df-radius-lg, 12px);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--df-surface-2) 86%, transparent), var(--df-surface-1));
+  overflow: hidden;
+}
+.local-vault-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 700;
+}
+.local-vault-summary::-webkit-details-marker { display: none; }
+.local-vault-title { font-size: 0.92rem; color: var(--df-text); }
+.local-vault-status-dot {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--df-success) 45%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-success) 14%, transparent);
+  color: var(--df-success-strong);
+  font-size: 11px;
+  font-weight: 600;
+}
+.local-vault-body {
+  display: grid;
+  gap: 10px;
+  padding: 0 14px 14px;
+}
+.local-vault-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.passport-box {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--df-border-soft);
+  border-radius: var(--df-radius-md, 8px);
+  background: var(--df-control-bg);
+}
+.passport-active-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--df-success-strong);
+}
+.passport-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--df-success-strong);
+}
 .passport-token-row {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.45rem;
   flex-wrap: wrap;
+}
+.passport-import-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.passport-import-row input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.local-vault-card .character-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 </style>

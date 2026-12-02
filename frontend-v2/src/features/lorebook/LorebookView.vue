@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { Plus, RefreshCw, Settings, SlidersHorizontal } from 'lucide-vue-next'
+import GameGlyph from '@/components/icons/GameGlyph.vue'
 import { api, ApiError, errorMessage } from '@/api/client'
 import type { CharacterListResponse, GameSummary, GamesResponse, LorebookResponse, LoreEntry, LoreGenerateResponse, Player, WorldListResponse, WorldSummary } from '@/api/types'
 import { readCurrentGame } from '@/stores/gameContext'
@@ -1319,21 +1321,21 @@ async function removeBinding(bindingId: string) {
     >
       <template #actions>
         <div class="lore-header-actions">
-          <a class="lore-world-gallery-link" href="#/worlds">{{ copy.backToWorlds }}</a>
-          <button v-if="bulkBookId" :disabled="busy" @click="openBookSettings">{{ copy.settingsTitle }}</button>
-          <button @click="toggleInspector">{{ t('loreInspectorToggle') }}</button>
-          <button @click="loadWorlds(true)">{{ t('refresh') }}</button>
+          <a class="lore-world-gallery-link lore-icon-btn" href="#/worlds"><GameGlyph name="compass" :size="14" /><span>{{ copy.backToWorlds }}</span></a>
+          <button v-if="bulkBookId" class="lore-icon-btn" :disabled="busy" @click="openBookSettings"><Settings :size="14" aria-hidden="true" /><span>{{ copy.settingsTitle }}</span></button>
+          <button class="lore-icon-btn" @click="toggleInspector"><SlidersHorizontal :size="14" aria-hidden="true" /><span>{{ t('loreInspectorToggle') }}</span></button>
+          <button class="lore-icon-btn" @click="loadWorlds(true)"><RefreshCw :size="14" aria-hidden="true" /><span>{{ t('refresh') }}</span></button>
         </div>
       </template>
     </ContentPageHeader>
 
     <p v-if="error" class="error-banner">{{ error }}</p>
 
-    <details class="lore-context-switcher" open>
+    <details class="lore-context-switcher df-ornate-card" open>
       <summary data-testid="lore-context-crumbs" @click="onLoreContextSummaryClick">
-        <span>{{ copy.contextWorld }} <strong>{{ worldNameOf(currentWorld) || (currentBook ? copy.independentContext : copy.worldLabel) }}</strong></span>
+        <span class="lore-crumb-item"><GameGlyph name="compass" :size="14" />{{ copy.contextWorld }} <strong>{{ worldNameOf(currentWorld) || (currentBook ? copy.independentContext : copy.worldLabel) }}</strong></span>
         <span aria-hidden="true">/</span>
-        <span>{{ copy.contextBook }} <strong>{{ currentBook?.name || copy.bookLabel }}</strong></span>
+        <span class="lore-crumb-item"><GameGlyph name="scroll" :size="14" />{{ copy.contextBook }} <strong>{{ currentBook?.name || copy.bookLabel }}</strong></span>
         <small>{{ copy.contextEntry }} {{ selectedEntry?.name || entries.length }}</small>
       </summary>
     <div class="lore-context-bar" data-testid="lore-context">
@@ -1459,10 +1461,10 @@ async function removeBinding(bindingId: string) {
     </details>
 
     <div class="lore-tools">
-      <button class="primary success" :disabled="!currentBook" @click="openLore()">{{ t('addLoreEntry') }}</button>
+      <button class="primary success lore-icon-btn" :disabled="!currentBook" @click="openLore()"><Plus :size="15" aria-hidden="true" /><span>{{ t('addLoreEntry') }}</span></button>
       <input v-model="generatePrompt" :placeholder="t('generateLorePlaceholder')">
       <div class="lore-generation-actions">
-        <button @click="generateLore" :disabled="busy || !currentWorldId">{{ t('aiGenerate') }}</button>
+        <button class="lore-icon-btn" @click="generateLore" :disabled="busy || !currentWorldId"><GameGlyph name="sparkle" :size="14" /><span>{{ t('aiGenerate') }}</span></button>
         <button type="button" data-testid="content-recovery-open" @click="recoveryDialogOpen = true">{{ recovery.title }}</button>
       </div>
       <!-- Import / Export 是 Book 生命周期操作，唯一入口在左侧 Books 区。 -->
