@@ -7,6 +7,7 @@ import { useLocale } from '@/composables/useLocale'
 import SkillEditor from './SkillEditor.vue'
 import ItemEditor from './ItemEditor.vue'
 import PortraitPicker from './PortraitPicker.vue'
+import VoicePicker from '@/components/common/VoicePicker.vue'
 import {
   identitySchema, identityLabel, attrDisplayName, currencyLabel,
   isAutoHpRule, calcAutoHp, setIdentityUpdate, suggestedAttributes, skillPointCost, skillPointBudget, localizedField,
@@ -37,6 +38,7 @@ const step = ref<1 | 2 | 3 | 4>(1)
 
 const characterName = ref('')
 const portrait = ref<CharacterPortrait | null>()
+const voiceProfile = ref('')
 const identityValues = ref<Record<string, string>>({})
 const identityFields = computed<IdentityField[]>(() =>
   identitySchema(props.ruleMeta).filter(f => f.key !== 'background')
@@ -103,6 +105,7 @@ watch(
 function resetFields() {
   characterName.value = ''
   portrait.value = null
+  voiceProfile.value = ''
   identityValues.value = {}
   skills.value = []
   background.value = ''
@@ -121,6 +124,75 @@ function resetAttrs() {
   const a: Record<string, number> = {}
   for (const r of props.ruleAttrs) a[r.key] = r.min
   attrs.value = a
+}
+
+function evalDiceFormula(formula: string): number | null {
+  const clean = String(formula || '').replace(/\s+/g, '').toLowerCase()
+  if (!clean) return null
+  // 安全解析：支持 (2d6+6)*5、3d6*5、4d6kh3、2d6+6 等常见桌游公式，绝不使用 eval。
+  const multMatch = clean.match(/^\(([^()]+)\)\*(\d+)$/) || clean.match(/^([^*]+)\*(\d+)$/)
+  const multiplier = multMatch ? Number(multMatch[2]) : 1
+  const core = multMatch ? multMatch[1] : clean
+  const diceMatch = core.match(/^(\d+)d(\d+)(?:kh(\d+))?(?:([+-])(\d+))?$/)
+  if (!diceMatch) return null
+  const count = Math.min(20, Math.max(1, Number(diceMatch[1])))
+  const sides = Math.min(1000, Math.max(2, Number(diceMatch[2])))
+  const keepHigh = diceMatch[3] ? Math.min(count, Math.max(1, Number(diceMatch[3]))) : count
+  const sign = diceMatch[4] === '-' ? -1 : 1
+  const bonus = diceMatch[5] ? Number(diceMatch[5]) * sign : 0
+  const rolls = Array.from({ length: count }, () => Math.floor(Math.random() * sides) + 1)
+    .sort((a, b) => b - a)
+    .slice(0, keepHigh)
+  return (rolls.reduce((s, n) => s + n, 0) + bonus) * multiplier
+}
+
+const hasRollFormulas = computed(() => props.ruleAttrs.some(attr => Boolean((attr as Record<string, unknown>).roll)))
+
+function rollSingleAttr(attr: RuleAttr) {
+  const formula = String((attr as Record<string, unknown>).roll || '').trim()
+  const rolled = formula ? evalDiceFormula(formula) : null
+  if (rolled !== null) {
+    attrs.value[attr.key] = Math.min(attr.max, Math.max(attr.min, rolled))
+    return
+  }
+  const span = Math.max(1, attr.max - attr.min + 1)
+  attrs.value[attr.key] = attr.min + Math.floor(Math.random() * span)
+}
+
+function rollAllAttrs() {
+  if (hasRollFormulas.value) {
+    const nextAttrs: Record<string, number> = { ...attrs.value }
+    for (const a of props.ruleAttrs) {
+      const formula = String((a as Record<string, unknown>).roll || '').trim()
+      const rolled = formula ? evalDiceFormula(formula) : null
+      nextAttrs[a.key] = rolled !== null
+        ? Math.min(a.max, Math.max(a.min, rolled))
+        : (nextAttrs[a.key] ?? a.min)
+    }
+    attrs.value = nextAttrs
+    return
+  }
+  // 无掷骰公式时，在总点数预算内随机合法分配
+  const nextAttrs: Record<string, number> = {}
+  let remaining = props.attrTotal
+  for (const a of props.ruleAttrs) {
+    nextAttrs[a.key] = a.min
+    remaining -= a.min
+  }
+  const keys = props.ruleAttrs.map(a => a.key)
+  const maxMap = Object.fromEntries(props.ruleAttrs.map(a => [a.key, a.max]))
+  let guard = 0
+  while (remaining > 0 && keys.length && guard < 2000) {
+    guard += 1
+    const key = keys[Math.floor(Math.random() * keys.length)]
+    if (nextAttrs[key] < maxMap[key]) {
+      nextAttrs[key] += 1
+      remaining -= 1
+    } else if (keys.every(k => nextAttrs[k] >= maxMap[k])) {
+      break
+    }
+  }
+  attrs.value = nextAttrs
 }
 
 async function generateByAI() {
@@ -158,6 +230,7 @@ function applyCharacter(c: CharacterSheet) {
   const record = c as Record<string, unknown>
   if (c.character_name) characterName.value = c.character_name
   portrait.value = c.portrait ? { ...c.portrait } : undefined
+  voiceProfile.value = String(record.voice_profile || '')
   const fields = identitySchema(props.ruleMeta)
   for (const f of fields) {
     const v = c.identity?.[f.key] ?? (f.legacy_field ? record[f.legacy_field] : '') ?? ''
@@ -185,7 +258,13 @@ watch(goldInput, (text) => {
 
 function canNext() {
   if (step.value === 1) return characterName.value.trim().length > 0
+  if (step.value === 2) return !overLimit.value
+  if (step.value === 3) return !skillOverLimit.value && !goldInvalid.value
   return true
+}
+function jumpStep(target: 1 | 2 | 3 | 4) {
+  if (target === step.value) return
+  if (target < step.value || canNext()) step.value = target
 }
 function next() { if (canNext() && step.value < 4) step.value = (step.value + 1) as 1 | 2 | 3 | 4 }
 function prev() { if (step.value > 1) step.value = (step.value - 1) as 1 | 2 | 3 | 4 }
@@ -204,6 +283,7 @@ function finish() {
   const character: CharacterSubmit = {
     character_name: characterName.value.trim(),
     portrait: portrait.value ? { ...portrait.value } : null,
+    ...(voiceProfile.value ? { voice_profile: voiceProfile.value } : {}),
     identity,
     attributes: { ...attrs.value },
     skills: skills.value.filter(s => s.name?.trim()).map(skillToPayload),
@@ -226,21 +306,27 @@ function finish() {
   <div class="wizard">
     <section class="wizard-inner">
       <div class="wizard-steps">
-      <span v-for="n in 4" :key="n" :class="['wizard-step', { active: step === n, done: step > n }]">
+      <button
+        v-for="n in ([1, 2, 3, 4] as const)"
+        :key="n"
+        type="button"
+        :class="['wizard-step', { active: step === n, done: step > n }]"
+        @click="jumpStep(n)"
+      >
         {{ n === 1 ? t('identityStep') : n === 2 ? t('attributes') : n === 3 ? t('skillsBackgroundStep') : t('equipment') }}
-      </span>
+      </button>
     </div>
 
     <div v-if="step === 1" class="wizard-pane">
+      <div class="ai-block ai-block-featured">
+        <strong>{{ t('aiGenerateCharacter') }}</strong>
+        <textarea v-model="aiPrompt" rows="2" :placeholder="t('aiCharacterPromptPlaceholder')"></textarea>
+        <button type="button" class="primary" :disabled="generating" @click="generateByAI">{{ generating ? t('generatingEllipsis') : t('aiGenerate') }}</button>
+      </div>
       <label>{{ t('characterName') }}<input v-model="characterName" :placeholder="t('nameCharacterPlaceholder')"></label>
       <PortraitPicker v-model="portrait" :rule-id="ruleId" :seed="characterName" :name="characterName" />
+      <VoicePicker v-model="voiceProfile" :language="language" compact />
       <label v-for="f in identityFields" :key="f.key">{{ identityLabel(f) }}<input v-model="identityValues[f.key]"></label>
-
-      <details class="ai-block">
-        <summary>{{ t('aiGenerateCharacter') }}</summary>
-        <textarea v-model="aiPrompt" rows="3" :placeholder="t('aiCharacterPromptPlaceholder')"></textarea>
-        <button class="primary" :disabled="generating" @click="generateByAI">{{ generating ? t('generatingEllipsis') : t('aiGenerate') }}</button>
-      </details>
     </div>
 
     <div v-else-if="step === 2" class="wizard-pane">
@@ -251,14 +337,16 @@ function finish() {
         <span v-if="overLimit" class="warn">{{ t('overLimit') }}</span>
       </p>
       <div class="attr-actions">
-        <button @click="fillSuggested">{{ t('fillSuggestedValues') }}</button>
-        <button @click="resetAttrs">{{ t('reset') }}</button>
+        <button type="button" class="primary" data-testid="wizard-roll-attrs" @click="rollAllAttrs">{{ hasRollFormulas ? t('wizardRollByRule') : t('wizardRandomAttrs') }}</button>
+        <button type="button" @click="fillSuggested">{{ t('fillSuggestedValues') }}</button>
+        <button type="button" @click="resetAttrs">{{ t('reset') }}</button>
       </div>
       <div class="attr-sliders">
         <div v-for="a in ruleAttrs" :key="a.key" class="attr-row">
           <span class="attr-name">{{ attrDisplayName(a) }}</span>
           <input type="range" :min="a.min" :max="a.max" v-model.number="attrs[a.key]">
           <input type="number" class="attr-val" :min="a.min" v-model.number="attrs[a.key]">
+          <button v-if="(a as Record<string, unknown>).roll" type="button" class="attr-roll-btn" :title="String((a as Record<string, unknown>).roll)" @click="rollSingleAttr(a)">🎲</button>
         </div>
       </div>
       <p v-if="autoHp && autoHpValue" class="form-hint">{{ t('ruleSuggestedHp') }}: <strong>{{ autoHpValue }}</strong></p>
@@ -280,6 +368,13 @@ function finish() {
     <div v-else-if="step === 4" class="wizard-pane">
       <p class="form-hint">{{ t('itemsStepHint') }}</p>
       <ItemEditor v-model:equipment="equipment" v-model:inventory="inventory" :damage-dice-enabled="damageDiceEnabled" />
+      <aside class="wizard-review-card" data-testid="wizard-review-card">
+        <strong>{{ t('wizardSummaryTitle') }}</strong>
+        <p>{{ characterName || '—' }}<span v-if="autoHp && autoHpValue"> · HP {{ autoHpValue }}</span> · {{ t('skills') }} {{ skills.filter(s => s.name?.trim()).length }}</p>
+        <div class="wizard-review-attrs">
+          <span v-for="a in ruleAttrs" :key="a.key">{{ attrDisplayName(a) }} <b>{{ attrs[a.key] ?? a.min }}</b></span>
+        </div>
+      </aside>
     </div>
 
     <div class="wizard-actions">

@@ -1,0 +1,322 @@
+"""On-demand local Kokoro TTS model catalog, verification, download and removal.
+
+Weights (~175 MB) and the optional ``sherpa-onnx`` runtime are NEVER bundled
+into the repository, portable packages or base Docker images. They are
+downloaded into the runtime data directory only when an administrator opts in.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import importlib.util
+import json
+import shutil
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import aiohttp
+
+from src.localization.messages import t as _t
+
+
+MODEL_ID = "kokoro-int8-multi-lang-v1_1"
+MODEL_LICENSE = "Apache-2.0"
+MODEL_REPO = "csukuangfj/kokoro-int8-multi-lang-v1_1"
+MODEL_SOURCES = (
+    "https://hf-mirror.com",
+    "https://huggingface.co",
+)
+MODEL_APPROX_BYTES = 183_000_000
+SAMPLE_RATE = 24000
+SPEAKER_COUNT = 103
+
+REQUIRED_FILES = (
+    "model.int8.onnx",
+    "voices.bin",
+    "tokens.txt",
+    "lexicon-us-en.txt",
+    "lexicon-zh.txt",
+)
+
+ESPEAK_FILES = (
+    "espeak-ng-data/phondata",
+    "espeak-ng-data/phondata-manifest",
+    "espeak-ng-data/phonindex",
+    "espeak-ng-data/phontab",
+    "espeak-ng-data/intonations",
+    "espeak-ng-data/en_dict",
+    "espeak-ng-data/cmn_dict",
+    "espeak-ng-data/lang/gmw/en",
+    "espeak-ng-data/lang/gmw/en-US",
+    "espeak-ng-data/lang/sit/cmn",
+    "espeak-ng-data/lang/sit/cmn-Latn-pinyin",
+)
+
+INSTALL_META = "INSTALL.json"
+
+CURATED_KOKORO_VOICES: tuple[tuple[int, str, str], ...] = (
+    (57, "zh-CN", "female"),
+    (38, "zh-CN", "female"),
+    (19, "zh-CN", "female"),
+    (24, "zh-CN", "female"),
+    (46, "zh-CN", "female"),
+    (52, "zh-CN", "female"),
+    (7, "zh-CN", "female"),
+    (12, "zh-CN", "female"),
+    (28, "zh-CN", "female"),
+    (33, "zh-CN", "female"),
+    (41, "zh-CN", "female"),
+    (89, "zh-CN", "male"),
+    (76, "zh-CN", "male"),
+    (82, "zh-CN", "male"),
+    (62, "zh-CN", "male"),
+    (68, "zh-CN", "male"),
+    (73, "zh-CN", "male"),
+    (95, "zh-CN", "male"),
+    (102, "zh-CN", "male"),
+    (0, "en-US", "female"),
+    (1, "en-US", "female"),
+    (2, "en-GB", "female"),
+)
+
+
+class LocalTtsModelError(RuntimeError):
+    """Raised when local TTS model installation or verification fails."""
+
+
+@dataclass(frozen=True)
+class LocalTtsRuntimeInfo:
+    available: bool
+    detail: str
+    install_hint: str = "pip install sherpa-onnx"
+
+
+def check_local_tts_runtime() -> LocalTtsRuntimeInfo:
+    """Check whether optional ``sherpa_onnx`` runtime is installed without importing it."""
+    if importlib.util.find_spec("sherpa_onnx") is not None:
+        return LocalTtsRuntimeInfo(available=True, detail="sherpa-onnx ready")
+    return LocalTtsRuntimeInfo(
+        available=False,
+        detail=_t("tts.messages.local_runtime_missing"),
+    )
+
+
+def parse_kokoro_speaker_id(raw_voice: str) -> int:
+    """Parse ``kokoro:<sid>`` or numeric string into a valid speaker id (0..102)."""
+    text = str(raw_voice or "").strip()
+    if text.startswith("kokoro:"):
+        text = text.split(":", 1)[1].strip()
+    if not text:
+        return 57
+    try:
+        sid = int(text)
+    except ValueError as exc:
+        raise LocalTtsModelError(_t("tts.messages.local_invalid_speaker", voice=raw_voice)) from exc
+    if not 0 <= sid < SPEAKER_COUNT:
+        raise LocalTtsModelError(_t("tts.messages.local_speaker_range", max=SPEAKER_COUNT - 1))
+    return sid
+
+
+def kokoro_voice_catalog() -> list[dict[str, Any]]:
+    """Return curated voice entries for UI voice pickers."""
+    return [
+        {
+            "id": f"kokoro:{sid}",
+            "name": _t(f"tts.messages.kokoro_{sid}"),
+            "engine": "local-kokoro",
+            "voice_id": f"kokoro:{sid}",
+            "language": lang,
+            "description": f"Kokoro Speaker #{sid} ({gender})",
+            "plugin_id": "",
+            "plugin_name": "",
+            "preview_url": "",
+            "license": MODEL_LICENSE,
+            "source": "builtin",
+        }
+        for sid, lang, gender in CURATED_KOKORO_VOICES
+    ]
+
+
+class LocalKokoroModelManager:
+    """Manage on-demand download, verification and deletion of Kokoro weights."""
+
+    def __init__(self, models_dir: Path, *, proxy_url: str = "") -> None:
+        self.models_dir = Path(models_dir).resolve()
+        self.proxy_url = str(proxy_url or "").strip() or None
+        self._installing = False
+        self._phase = ""
+        self._progress = 0.0
+        self._error = ""
+
+    def model_dir(self, model_id: str = MODEL_ID) -> Path:
+        clean = str(model_id or MODEL_ID).strip()
+        if clean != MODEL_ID:
+            raise LocalTtsModelError(_t("tts.messages.local_unsupported_model", model=clean))
+        return (self.models_dir / clean).resolve()
+
+    def _read_meta(self, directory: Path) -> dict[str, Any]:
+        meta_path = directory / INSTALL_META
+        try:
+            data = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def verify_installed(self, model_id: str = MODEL_ID) -> dict[str, Any]:
+        directory = self.model_dir(model_id)
+        meta = self._read_meta(directory)
+        missing: list[str] = []
+        for rel in (*REQUIRED_FILES, *ESPEAK_FILES):
+            if not (directory / rel).is_file():
+                missing.append(rel)
+        size_mismatch: list[str] = []
+        recorded_files = meta.get("files") if isinstance(meta.get("files"), dict) else {}
+        for rel, expected in recorded_files.items():
+            target = directory / str(rel)
+            expected_size = int(expected.get("size") if isinstance(expected, dict) else expected or 0)
+            try:
+                if target.is_file() and expected_size > 0 and target.stat().st_size != expected_size:
+                    size_mismatch.append(str(rel))
+            except OSError:
+                size_mismatch.append(str(rel))
+        installed = not missing and not size_mismatch and bool(meta)
+        runtime = check_local_tts_runtime()
+        return {
+            "model_id": MODEL_ID,
+            "label": _t("tts.messages.local_label"),
+            "license": MODEL_LICENSE,
+            "installed": installed,
+            "ready": installed and runtime.available,
+            "runtime_available": runtime.available,
+            "runtime_detail": runtime.detail,
+            "runtime_install_hint": runtime.install_hint,
+            "approx_bytes": MODEL_APPROX_BYTES,
+            "installed_bytes": int(meta.get("total_bytes") or 0) if installed else 0,
+            "installed_at": str(meta.get("installed_at") or "") if installed else "",
+            "source": str(meta.get("source") or f"https://huggingface.co/{MODEL_REPO}"),
+            "missing": missing,
+            "size_mismatch": size_mismatch,
+            "speakers": SPEAKER_COUNT,
+            "sample_rate": SAMPLE_RATE,
+            "installing": self._installing,
+            "phase": self._phase,
+            "progress": round(self._progress, 3),
+            "error": self._error,
+        }
+
+    async def install(self, *, sources: tuple[str, ...] = MODEL_SOURCES) -> dict[str, Any]:
+        if self._installing:
+            raise LocalTtsModelError(_t("tts.messages.local_installing"))
+        self._installing = True
+        self._phase = "downloading"
+        self._progress = 0.0
+        self._error = ""
+        target_dir = self.model_dir(MODEL_ID)
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+        staging = self.models_dir / f".staging-{MODEL_ID}-{uuid.uuid4().hex[:8]}"
+        last_error: Exception | None = None
+        wanted = (*REQUIRED_FILES, *ESPEAK_FILES)
+        try:
+            for base_url in sources:
+                if staging.exists():
+                    shutil.rmtree(staging, ignore_errors=True)
+                staging.mkdir(parents=True, exist_ok=True)
+                try:
+                    files_meta = await self._download_from_source(base_url, wanted, staging)
+                    total_bytes = sum(int(item["size"]) for item in files_meta.values())
+                    meta = {
+                        "model_id": MODEL_ID,
+                        "repo": MODEL_REPO,
+                        "license": MODEL_LICENSE,
+                        "source": f"{base_url.rstrip('/')}/{MODEL_REPO}",
+                        "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "total_bytes": total_bytes,
+                        "files": files_meta,
+                    }
+                    (staging / INSTALL_META).write_text(
+                        json.dumps(meta, ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    self._phase = "verifying"
+                    self._atomic_replace(staging, target_dir)
+                    self._progress = 1.0
+                    self._phase = "installed"
+                    return self.verify_installed(MODEL_ID)
+                except Exception as exc:
+                    last_error = exc
+                    continue
+            raise LocalTtsModelError(_t("tts.messages.local_download_failed", detail=str(last_error)))
+        except Exception as exc:
+            self._error = str(exc)
+            self._phase = "failed"
+            raise
+        finally:
+            self._installing = False
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
+
+    async def _download_from_source(
+        self,
+        base_url: str,
+        files: tuple[str, ...],
+        staging: Path,
+    ) -> dict[str, dict[str, Any]]:
+        timeout = aiohttp.ClientTimeout(total=600, connect=20)
+        recorded: dict[str, dict[str, Any]] = {}
+        total_files = max(1, len(files))
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            for idx, rel in enumerate(files):
+                encoded_rel = "/".join(quote(part, safe="") for part in rel.split("/"))
+                url = f"{base_url.rstrip('/')}/{MODEL_REPO}/resolve/main/{encoded_rel}"
+                dest = staging / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                sha256 = hashlib.sha256()
+                written = 0
+                async with session.get(url, proxy=self.proxy_url, allow_redirects=True) as resp:
+                    if resp.status >= 400:
+                        raise LocalTtsModelError(
+                            _t("tts.messages.local_download_http", status=resp.status, file=rel, source=base_url)
+                        )
+                    with dest.open("wb") as handle:
+                        async for chunk in resp.content.iter_chunked(128 * 1024):
+                            if not chunk:
+                                continue
+                            handle.write(chunk)
+                            sha256.update(chunk)
+                            written += len(chunk)
+                if written <= 0:
+                    raise LocalTtsModelError(_t("tts.messages.local_download_empty", file=rel))
+                recorded[rel] = {"size": written, "sha256": sha256.hexdigest()}
+                self._progress = (idx + 1) / total_files
+        return recorded
+
+    def _atomic_replace(self, staging: Path, target_dir: Path) -> None:
+        backup: Path | None = None
+        if target_dir.exists():
+            backup = self.models_dir / f".backup-{MODEL_ID}-{uuid.uuid4().hex[:8]}"
+            target_dir.rename(backup)
+        try:
+            staging.rename(target_dir)
+        except Exception:
+            if backup is not None and backup.exists() and not target_dir.exists():
+                backup.rename(target_dir)
+            raise
+        else:
+            if backup is not None and backup.exists():
+                shutil.rmtree(backup, ignore_errors=True)
+
+    def uninstall(self, *, active_provider: str = "") -> dict[str, Any]:
+        if active_provider == "local-kokoro":
+            raise LocalTtsModelError(_t("tts.messages.local_uninstall_active"))
+        target_dir = self.model_dir(MODEL_ID)
+        if target_dir.exists():
+            shutil.rmtree(target_dir)
+        self._error = ""
+        self._phase = ""
+        self._progress = 0.0
+        return self.verify_installed(MODEL_ID)

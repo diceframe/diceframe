@@ -9,6 +9,7 @@ export {
   fetchRulesetProgression,
   fetchRulesetAvailableActions,
   finalizeRulesetBuilderCharacter,
+  rollRulesetBuilderAbilities,
   previewRulesetAdvancement,
   previewCharacterCardAdvancement,
   previewLiveCharacterAdvancement,

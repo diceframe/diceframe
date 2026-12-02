@@ -38,6 +38,8 @@ export function useGame(){
   const checkReveals = ref<Record<string, CheckRevealRecord>>({}), diceRevealMode = ref<'auto'|'click'>('auto')
   // The GM closed the player entrance: stop reconnecting/polling until the player retries.
   const accessClosed = ref(false)
+  const connectionState = ref<'connected' | 'reconnecting' | 'polling'>('connected')
+  const roundPhase = ref('')
   let source:EventSource|null=null
   let unsubscribePeerEvents:(()=>void)|null=null
   // 轮询走共享调度器，避免每个 useGame 实例各起一个 interval。
@@ -323,6 +325,7 @@ export function useGame(){
     // shortcut: Quick Tunnels lack SSE; poll until the endpoint supports streaming.
     if (window.location.hostname.endsWith('.trycloudflare.com')) {
       tunnelPoll.value = true
+      connectionState.value = 'polling'
       return
     }
     try{
@@ -333,18 +336,24 @@ export function useGame(){
         if(source!==next)return
         fallbackPoll.value=false
         tunnelPoll.value=false
+        connectionState.value='connected'
       }
       source.onmessage=(ev:MessageEvent)=>{
         if(source!==next || version!==connectVersion || gameKey!==currentGame.value)return
         fallbackPoll.value=false
         tunnelPoll.value=false
+        connectionState.value='connected'
         eventCursor=updatedGameSseCursor(eventCursor, ev.lastEventId)
         let payload:GameSsePayload|null=null
         try{payload=JSON.parse(ev.data)}catch{payload=null}
+        if (payload?.type === 'round_phase') {
+          roundPhase.value = String((payload as Record<string, unknown>).phase || '')
+          return
+        }
         const effect=gameSseEffect(payload)
         if(effect==='baseline')return
-        if(effect==='narration-delta'){liveNarration.value+=String(payload?.text||'');return}
-        if(effect==='narration-reset'){liveNarration.value='';liveStory.value=null;return}
+        if(effect==='narration-delta'){roundPhase.value='narrating'; liveNarration.value+=String(payload?.text||'');return}
+        if(effect==='narration-reset'){roundPhase.value=''; liveNarration.value='';liveStory.value=null;return}
         if(effect==='story-update'){
           const story = (payload as GameSsePayload & { story?: unknown }).story
           if (isStorySequence(story)) liveStory.value = story
@@ -376,6 +385,7 @@ export function useGame(){
         if(source!==next || version !== connectVersion || gameKey !== currentGame.value)return
         source?.close(); source=null
         fallbackPoll.value=true
+        connectionState.value='reconnecting'
         if(!reconnectTimer)reconnectTimer=window.setTimeout(()=>{reconnectTimer=undefined;void connect()},5000)
       }
     }catch(e:unknown){
@@ -385,6 +395,7 @@ export function useGame(){
         return
       }
       fallbackPoll.value=true
+      connectionState.value='reconnecting'
       if(!reconnectTimer)reconnectTimer=window.setTimeout(()=>{reconnectTimer=undefined;void connect()},5000)
     }
   }
@@ -411,7 +422,7 @@ export function useGame(){
   })
   // 新回合写入 log 时清掉流式气泡。第一页满员后长度不再增长（旧条目被挤到下一页），
   // 须按最新条目的 round 判断，否则“GM 思考中”在正式输出落地后残留。
-  watch(() => log.value[log.value.length - 1]?.round, (next, prev) => { if (next !== prev) { liveNarration.value = ''; liveStory.value = null } })
+  watch(() => log.value[log.value.length - 1]?.round, (next, prev) => { if (next !== prev) { roundPhase.value = ''; liveNarration.value = ''; liveStory.value = null } })
   onBeforeUnmount(()=>{connectVersion++;refreshEpoch++;refreshAfterCurrent=false;pendingRefresh=null;source?.close();unsubscribePeerEvents?.();revokeMapBackgroundAsset(map.value);clearRefreshTimer();fallbackPoll.value=false;tunnelPoll.value=false;if(reconnectTimer)clearTimeout(reconnectTimer)})
-  return {currentGame,userId,actorId,detail,players,player,log,privateMessages,tableTalk,map,lore,loreEntries,loading,error,accessClosed,isGm,refresh,connect,disconnect: stopLiveUpdates,retryAccess,selectGame,liveNarration,liveStory,rulesetStateSignal,checkReveals,diceRevealMode}
+  return {currentGame,userId,actorId,detail,players,player,log,privateMessages,tableTalk,map,lore,loreEntries,loading,error,accessClosed,connectionState,roundPhase,isGm,refresh,connect,disconnect: stopLiveUpdates,retryAccess,selectGame,liveNarration,liveStory,rulesetStateSignal,checkReveals,diceRevealMode}
 }

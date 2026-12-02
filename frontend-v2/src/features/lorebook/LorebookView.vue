@@ -940,8 +940,9 @@ async function deleteWorld() {
 
 function exportLore() {
   const bookId = activeBookId.value || `world:${currentWorldId.value}`
-  api<{ ok: boolean; [key: string]: unknown }>(`/lorebooks/${encodeURIComponent(bookId)}/export`).then(result => {
-    const blob = new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' })
+  api<{ ok: boolean; data?: unknown; [key: string]: unknown }>(`/lorebooks/${encodeURIComponent(bookId)}/export`).then(result => {
+    const payload = result && typeof result === 'object' && 'data' in result && result.data !== undefined ? result.data : result
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a'); a.href = url; a.download = `lorebook_${bookId}.json`; a.click(); URL.revokeObjectURL(url)
     toast.success(t('exported'))

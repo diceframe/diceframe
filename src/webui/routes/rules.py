@@ -124,6 +124,34 @@ async def api_ruleset_builder_finalize(request: web.Request) -> web.Response:
     return await _ruleset_builder_action(request, "finalize")
 
 
+async def api_ruleset_builder_roll_abilities(request: web.Request) -> web.Response:
+    """Authoritative server-side 4d6 drop lowest (6 sets) for character builders."""
+    import random
+
+    rng = random.SystemRandom()
+    rolls: list[dict[str, object]] = []
+    values: list[int] = []
+    for _ in range(6):
+        dice = [rng.randint(1, 6) for _ in range(4)]
+        lowest_idx = min(range(4), key=lambda idx: dice[idx])
+        dropped = dice[lowest_idx]
+        total = sum(dice) - dropped
+        rolls.append({
+            "dice": dice,
+            "dropped": dropped,
+            "total": total,
+        })
+        values.append(total)
+    values_sorted = sorted(values, reverse=True)
+    return web.json_response({
+        "ok": True,
+        "formula": "4d6kh3",
+        "rolls": rolls,
+        "values": values_sorted,
+        "total_sum": sum(values_sorted),
+    })
+
+
 async def api_ruleset_progression(request: web.Request) -> web.Response:
     try:
         start_level = int(request.query.get("start_level", "1"))
@@ -205,6 +233,7 @@ def register_rules(app: web.Application) -> None:
     app.router.add_post("/api/rules/{rule_id}/builder/validate", api_ruleset_builder_validate)
     app.router.add_post("/api/rules/{rule_id}/builder/derive", api_ruleset_builder_derive)
     app.router.add_post("/api/rules/{rule_id}/builder/finalize", api_ruleset_builder_finalize)
+    app.router.add_post("/api/rules/{rule_id}/builder/roll-abilities", api_ruleset_builder_roll_abilities)
     app.router.add_get("/api/rules/{rule_id}/progression", api_ruleset_progression)
     app.router.add_post("/api/rules/{rule_id}/advancement/preview", api_ruleset_advancement_preview)
     app.router.add_post("/api/rules/{rule_id}/advancement/apply", api_ruleset_advancement_apply)

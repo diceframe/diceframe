@@ -11,13 +11,13 @@ import { useLocale } from '@/composables/useLocale'
 import PortraitImage from '@/components/PortraitImage.vue'
 import CheckRevealCard from '@/components/play/CheckRevealCard.vue'
 import SceneImageBlock from '@/components/play/SceneImageBlock.vue'
-import { initializeTts, speakingKey, ttsSupported, ttsToggle } from '@/utils/tts'
+import { autoCastSpeakerVoice, initializeTts, speakingKey, ttsSupported, ttsToggle, ttsToggleSequence, type SpeakSequenceItem } from '@/utils/tts'
 import StorySequenceView from '@/features/play/story/StorySequence.vue'
 import { isStorySequence } from '@/features/play/story/story'
 import HonorBadgePin from '@/features/honors/HonorBadgePin.vue'
 import { useHonorsDisplay } from '@/features/honors/useHonorsDisplay'
 
-const props = defineProps<{ log: LogEntry[]; live: PublicAction[]; players: Player[]; round: number; lore?: LoreKeywords; gameKey?: string; ruleId?: string; processing?: boolean; isGm?: boolean; liveNarration?: string; liveStory?: StorySequence | null; pendingChecks?: CheckResult[]; revealChecks?: CheckResult[]; currentUserId?: string; luckBusyId?: string; revealBusyIds?: string[]; manualRolls?: ManualRollTimelineEntry[]; checkReveals?: Record<string, CheckRevealRecord>; diceRevealMode?: string; decisionReadonly?: boolean }>()
+const props = defineProps<{ log: LogEntry[]; live: PublicAction[]; players: Player[]; npcs?: Array<Record<string, unknown>>; round: number; lore?: LoreKeywords; gameKey?: string; ruleId?: string; processing?: boolean; isGm?: boolean; liveNarration?: string; liveStory?: StorySequence | null; pendingChecks?: CheckResult[]; revealChecks?: CheckResult[]; currentUserId?: string; luckBusyId?: string; revealBusyIds?: string[]; manualRolls?: ManualRollTimelineEntry[]; checkReveals?: Record<string, CheckRevealRecord>; diceRevealMode?: string; decisionReadonly?: boolean }>()
 const emit = defineEmits<{ refresh: []; luck: [check: CheckResult, spend: boolean]; reveal: [check: CheckResult] }>()
 const { activeCredential } = useHonorsDisplay()
 // The plaque belongs to whoever activated it on this installation (the host),
@@ -39,7 +39,8 @@ function canReveal(check: CheckResult): boolean {
 }
 
 const box = ref<HTMLElement | null>(null), hasNew = ref(false), awayFromBottom = ref(false)
-const swipeError = ref("")
+const swipeError = ref<{ round: number; message: string } | null>(null)
+const swipeBusyRound = ref<number | null>(null)
 const INITIAL_VISIBLE_ROUNDS = 20
 const ROUND_BATCH_SIZE = 20
 const visibleRoundCount = ref(INITIAL_VISIBLE_ROUNDS)
@@ -96,7 +97,6 @@ function recapRange(recap: StoryRecap): string {
     : t('storyRecapRange', { from, to })
 }
 function liveAct(a: PublicAction): Act { return toAct(a) }
-function storyText(story: StorySequence | null): string { return story?.segments.map(segment => segment.text).join(' ') || '' }
 function canDecideLuck(check: CheckResult): boolean {
   return !!props.isGm || (!!props.currentUserId && check.actor_uid === props.currentUserId)
 }
@@ -168,23 +168,29 @@ async function showEarlier() {
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error || t('branchOperationFailed')) }
 async function swipeTo(round: number, idx: number) {
-  if (!props.gameKey) return
+  if (!props.gameKey || swipeBusyRound.value !== null) return
+  swipeBusyRound.value = round
   try {
-    swipeError.value = ""
+    swipeError.value = null
     await api<unknown>(`/games/${encodeURIComponent(props.gameKey)}/swipe/${round}`, { method: 'POST', body: JSON.stringify({ swipe_index: idx }) })
     emit('refresh')
   } catch (error: unknown) {
-    swipeError.value = errorMessage(error)
+    swipeError.value = { round, message: errorMessage(error) }
+  } finally {
+    swipeBusyRound.value = null
   }
 }
 async function reroll(round: number) {
-  if (!props.gameKey) return
+  if (!props.gameKey || swipeBusyRound.value !== null) return
+  swipeBusyRound.value = round
   try {
-    swipeError.value = ""
+    swipeError.value = null
     await api<unknown>(`/games/${encodeURIComponent(props.gameKey)}/swipe/${round}`, { method: 'PUT', body: '{}' })
     emit('refresh')
   } catch (error: unknown) {
-    swipeError.value = errorMessage(error)
+    swipeError.value = { round, message: errorMessage(error) }
+  } finally {
+    swipeBusyRound.value = null
   }
 }
 const initialized = ref(false)
@@ -214,14 +220,15 @@ watch(() => props.gameKey, () => {
   awayFromBottom.value = false
   void initializeTts()
 }, { immediate: true })
-watch(() => [props.gameKey, props.log.length, liveSignature.value, props.processing, props.liveNarration, recapSignature.value], async () => {
+watch(() => [props.gameKey, props.log.length, liveSignature.value, props.processing, props.liveNarration, recapSignature.value], async (_next, prev) => {
   const wasNearBottom = isNearBottom()
+  const streamingDelta = Boolean(props.liveNarration && prev && props.liveNarration !== prev[4])
   await nextTick()
   if (!initialized.value) {
     latest('auto')
     initialized.value = true
   } else if (wasNearBottom) {
-    latest()
+    latest(streamingDelta ? 'auto' : 'smooth')
   } else {
     hasNew.value = true
     updateScrollState()
@@ -251,6 +258,66 @@ watch(latestGmSignature, async (sig) => {
   ttsToggle(newest.gm.paragraphs.join(' '), `gm:${newest.round}`, { lang: ttsVoiceLang.value, gameKey: props.gameKey, role: 'gm' })
 })
 
+function playerVoice(uid: string): string | undefined {
+  const sheet = props.players.find(p => p.user_id === uid)?.character_sheet as Record<string, unknown> | undefined
+  const voice = String(sheet?.voice_profile || '').trim()
+  return voice || undefined
+}
+
+const speakerVoiceCache = new Map<string, string>()
+
+function resolveSegmentVoice(segment: StorySequence['segments'][number]): string | undefined {
+  if (segment.kind === 'narration') return undefined
+  const speakerId = String(segment.speaker_id || '').trim()
+  const speakerName = String(segment.speaker_name || '').trim()
+  // 1) Check player characters first.
+  const matchedPlayer = props.players.find(p => (
+    (speakerId && (p.user_id === speakerId || `player:${p.user_id}` === speakerId))
+    || (speakerName && p.character_name === speakerName)
+  ))
+  if (matchedPlayer) {
+    const pv = playerVoice(matchedPlayer.user_id)
+    if (pv) return pv
+  }
+  // 2) Check NPC explicit voice bindings.
+  const npcs = props.npcs || []
+  const npcIdBare = speakerId.startsWith('npc:') ? speakerId.slice(4) : speakerId
+  const matchedNpc = npcs.find(npc => {
+    const id = String(npc.id || npc.npc_id || '').trim()
+    const npcName = String(npc.character_name || npc.name || '').trim()
+    return (npcIdBare && id === npcIdBare) || (speakerName && npcName === speakerName)
+  })
+  const explicitNpcVoice = String(matchedNpc?.voice_profile || '').trim()
+  if (explicitNpcVoice) return explicitNpcVoice
+  // 3) Deterministic auto-casting for uncast dialogue NPCs with scene collision avoidance.
+  const cacheKey = (speakerId || speakerName).toLowerCase()
+  if (!cacheKey) return undefined
+  const existing = speakerVoiceCache.get(cacheKey)
+  if (existing) return existing
+  const desc = [
+    matchedNpc?.description, matchedNpc?.gender, matchedNpc?.title, matchedNpc?.role,
+  ].filter(Boolean).join(' ')
+  const cast = autoCastSpeakerVoice(speakerName || speakerId, desc, speakerVoiceCache.values())
+  speakerVoiceCache.set(cacheKey, cast)
+  return cast
+}
+
+function toggleRoundSpeech(item: { round: number; story?: StorySequence | null; gm?: { paragraphs: string[] } | null }) {
+  const key = `gm:${item.round}`
+  if (item.story && item.story.segments.length) {
+    const sequence: SpeakSequenceItem[] = item.story.segments
+      .filter(seg => String(seg.text || '').trim())
+      .map(seg => ({
+        text: seg.text,
+        role: 'gm',
+        voice: resolveSegmentVoice(seg),
+      }))
+    ttsToggleSequence(sequence, key, { lang: ttsVoiceLang.value, gameKey: props.gameKey, role: 'gm' })
+    return
+  }
+  ttsToggle(item.gm?.paragraphs.join(' ') || '', key, { lang: ttsVoiceLang.value, gameKey: props.gameKey, role: 'gm' })
+}
+
 </script>
 
 <template>
@@ -271,7 +338,7 @@ watch(latestGmSignature, async (sig) => {
               class="tts-button"
               :class="{ active: speakingKey === 'act:' + a.uid + a.text }"
               :title="speakingKey === 'act:' + a.uid + a.text ? t('ttsStop') : t('ttsSpeak')"
-              @click="ttsToggle(a.text, 'act:' + a.uid + a.text, { lang: ttsVoiceLang, gameKey, role: 'player' })"
+              @click="ttsToggle(a.text, 'act:' + a.uid + a.text, { lang: ttsVoiceLang, gameKey, role: 'player', voice: playerVoice(a.uid) })"
             >{{ speakingKey === 'act:' + a.uid + a.text ? '⏸' : '🔊' }}</button></strong>
             <p>{{ a.text }}</p>
             <span v-if="a.dice" class="dice-tag">🎲 {{ a.dice.system }}={{ a.dice.value }}</span>
@@ -297,9 +364,9 @@ watch(latestGmSignature, async (sig) => {
             class="tts-button"
             :class="{ active: speakingKey === 'gm:' + item.round }"
             :title="speakingKey === 'gm:' + item.round ? t('ttsStop') : t('ttsSpeakGm')"
-            @click="ttsToggle(item.story ? storyText(item.story) : (item.gm?.paragraphs.join(' ') || ''), 'gm:' + item.round, { lang: ttsVoiceLang, gameKey, role: 'gm' })"
+            @click="toggleRoundSpeech(item)"
           >{{ speakingKey === 'gm:' + item.round ? '⏸' : '🔊' }}</button></strong>
-          <StorySequenceView v-if="item.story" :story="item.story" :lore="lore" :rule-id="ruleId" :game-key="gameKey" :round="item.round" :tts-language="ttsVoiceLang" />
+          <StorySequenceView v-if="item.story" :story="item.story" :lore="lore" :rule-id="ruleId" :game-key="gameKey" :round="item.round" :tts-language="ttsVoiceLang" :resolve-voice="resolveSegmentVoice" />
           <template v-else-if="item.gm">
             <p v-for="(p, i) in item.gm?.paragraphs" :key="'p' + i" class="chat-gm" v-html="p"></p>
           </template>
@@ -325,13 +392,13 @@ watch(latestGmSignature, async (sig) => {
           </div>
           <div v-if="item.swipeCount > 1 && isGm" class="swipe-bar">
             <div class="swipe-group">
-            <button @click="swipeTo(item.round, item.swipeCur - 1)" :disabled="item.swipeCur <= 0">←</button>
+            <button @click="swipeTo(item.round, item.swipeCur - 1)" :disabled="swipeBusyRound !== null || item.swipeCur <= 0">←</button>
             <span>{{ item.swipeCur + 1 }}/{{ item.swipeCount }}</span>
-            <button @click="swipeTo(item.round, item.swipeCur + 1)" :disabled="item.swipeCur >= item.swipeCount - 1">→</button>
+            <button @click="swipeTo(item.round, item.swipeCur + 1)" :disabled="swipeBusyRound !== null || item.swipeCur >= item.swipeCount - 1">→</button>
             </div>
-            <button v-if="item.swipeCount < 5" class="ghost" @click="reroll(item.round)">{{ t('regenerate') }}</button>
+            <button v-if="item.swipeCount < 5" class="ghost" :disabled="swipeBusyRound !== null" @click="reroll(item.round)">{{ swipeBusyRound === item.round ? t('generatingEllipsis') : t('regenerate') }}</button>
           </div>
-          <p v-if="swipeError && isGm" class="muted">{{ swipeError }}</p>
+          <p v-if="swipeError && swipeError.round === item.round && isGm" class="muted">{{ swipeError.message }}</p>
           </div>
         </div>
         <div v-if="systemChanges(item.entry).length" class="state-card-list system-change-list">

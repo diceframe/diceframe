@@ -60,6 +60,8 @@ class AdventureDependencies:
     # FIX-02 §4.1：唯一 resolver（来源互斥 + 明确来源 + 冲突 fail closed）。
     # 给出时优先于 registry/loader 两条旧路径。
     adventure_resolver: AdventureResolver | None = None
+    # 保护磁盘上已持久化（含暂停/已结束/未加载）的存档，避免误删或覆写绑定中的自定义冒险包。
+    list_save_metadata: Callable[[], list[dict[str, Any]]] | None = None
 
 
 def _user_adventure_root(
@@ -213,13 +215,33 @@ def _bound_games(
     dependencies: AdventureDependencies,
     adventure_id: str,
 ) -> list[str]:
-    return [
-        "|".join(instance.game_key)
-        for instance in dependencies.list_instances()
+    bound: list[str] = []
+    seen: set[str] = set()
+    for instance in dependencies.list_instances():
         if str(
             (getattr(instance, "adventure_binding", {}) or {}).get("adventure_id") or ""
-        ) == adventure_id
-    ]
+        ) != adventure_id:
+            continue
+        key = "|".join(instance.game_key)
+        if key not in seen:
+            seen.add(key)
+            bound.append(key)
+    scanner = getattr(dependencies, "list_save_metadata", None)
+    if callable(scanner):
+        try:
+            entries = scanner() or []
+        except Exception:  # noqa: BLE001 - 扫描失败不拖垮目录读取
+            entries = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            if str(entry.get("adventure_id") or "") != adventure_id:
+                continue
+            key = str(entry.get("game_key") or "")
+            if key and key not in seen:
+                seen.add(key)
+                bound.append(key)
+    return bound
 
 
 def _is_builtin_bundle(

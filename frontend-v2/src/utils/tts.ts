@@ -15,10 +15,83 @@ export interface SpeakOptions {
 }
 
 interface RuntimeTtsConfig {
-  provider: 'browser' | 'openai-compatible' | 'gpt-sovits' | 'edge-tts'
+  provider: 'browser' | 'openai-compatible' | 'gpt-sovits' | 'edge-tts' | 'local-kokoro'
   defaultVoice: string
   gmVoice: string
   playerVoice: string
+}
+
+export interface SpeakSequenceItem {
+  text: string
+  voice?: string
+  role?: 'gm' | 'player'
+}
+
+interface ArchetypeBrowserHint {
+  pitch: number
+  rate: number
+  tokens: string[]
+}
+
+const ARCHETYPE_BROWSER_HINTS: Record<string, ArchetypeBrowserHint> = {
+  'archetype:narrator': { pitch: 0.95, rate: 0.96, tokens: ['yunyang', '云扬', 'xiaoxiao', '晓晓'] },
+  'archetype:female_teen': { pitch: 1.35, rate: 1.06, tokens: ['xiaoyi', '晓伊', 'xiaoxiao', '晓晓', 'female', '女'] },
+  'archetype:female_youth': { pitch: 1.18, rate: 1.0, tokens: ['xiaoxiao', '晓晓', 'xiaoyi', '晓伊', 'female', '女'] },
+  'archetype:female_mature': { pitch: 1.02, rate: 0.95, tokens: ['huihui', '慧慧', 'hsiaochen', 'female', '女'] },
+  'archetype:female_elder': { pitch: 0.88, rate: 0.88, tokens: ['huihui', '慧慧', 'xiaoni', 'female', '女'] },
+  'archetype:male_teen': { pitch: 1.22, rate: 1.05, tokens: ['yunxia', '云夏', 'yunxi', '云希', 'male', '男'] },
+  'archetype:male_youth': { pitch: 1.04, rate: 1.0, tokens: ['yunxi', '云希', 'kangkang', '康康', 'male', '男'] },
+  'archetype:male_mature': { pitch: 0.85, rate: 0.95, tokens: ['yunjian', '云健', 'kangkang', '康康', 'male', '男'] },
+  'archetype:male_elder': { pitch: 0.72, rate: 0.86, tokens: ['yunyang', '云扬', 'yunjian', 'male', '男'] },
+  'archetype:mysterious': { pitch: 0.82, rate: 0.9, tokens: ['hiumaan', 'xiaoxiao', 'yunxi'] },
+}
+
+const CHARACTER_ARCHETYPE_POOL = [
+  'archetype:female_teen',
+  'archetype:female_youth',
+  'archetype:female_mature',
+  'archetype:female_elder',
+  'archetype:male_teen',
+  'archetype:male_youth',
+  'archetype:male_mature',
+  'archetype:male_elder',
+  'archetype:mysterious',
+] as const
+
+const FEMALE_HINT_RE = /女|少女|小姐|姐姐|妹妹|母亲|阿姨|奶奶|御姐|萝莉|魔女|公主|皇后|夫人|\bfemale\b|\bwoman\b|\bgirl\b|\blady\b/i
+const MALE_HINT_RE = /男|先生|少年|小伙|大叔|哥哥|弟弟|父亲|叔叔|爷爷|老头|王子|国王|\bmale\b|\bman\b|\bboy\b/i
+const ELDER_HINT_RE = /老年|老人|老者|老太|老妪|爷爷|奶奶|长老|\belder\b|\bold\b|\bsenior\b/i
+const TEEN_HINT_RE = /少年|少女|孩子|男孩|女孩|正太|萝莉|\bteen\b|\bchild\b|\byoung\b/i
+const MATURE_HINT_RE = /中年|大叔|大婶|御姐|夫人|\bmature\b|\bmiddle\b/i
+
+function stableHash(input: string): number {
+  let hash = 2166136261
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return hash >>> 0
+}
+
+export function autoCastSpeakerVoice(
+  speakerName: string,
+  description = '',
+  usedVoices: Iterable<string> = [],
+): string {
+  const combined = `${speakerName} ${description}`.trim()
+  const gender = FEMALE_HINT_RE.test(combined) ? 'female' : MALE_HINT_RE.test(combined) ? 'male' : ''
+  const age = ELDER_HINT_RE.test(combined) ? 'elder' : TEEN_HINT_RE.test(combined) ? 'teen' : MATURE_HINT_RE.test(combined) ? 'mature' : ''
+  let pool: string[] = [...CHARACTER_ARCHETYPE_POOL]
+  if (gender) pool = pool.filter(id => id.includes(`:${gender}_`))
+  if (age) {
+    const aged = pool.filter(id => id.endsWith(`_${age}`))
+    if (aged.length) pool = aged
+  }
+  const used = new Set(usedVoices)
+  const unused = pool.filter(id => !used.has(id))
+  const candidates = unused.length ? unused : pool
+  const normalized = speakerName.replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/g, '').toLowerCase()
+  return candidates[stableHash(normalized || 'npc') % candidates.length] || 'archetype:male_youth'
 }
 
 const RATE_STORAGE_KEY = 'trpg_tts_rate'
@@ -37,7 +110,12 @@ export async function initializeTts(force = false): Promise<void> {
   configPromise = speechApi.publicConfig().then((config: AppConfig) => {
     const provider = config.tts_provider
     ttsRuntimeConfig.value = {
-      provider: provider === 'openai-compatible' || provider === 'gpt-sovits' || provider === 'edge-tts' ? provider : 'browser',
+      provider: (
+        provider === 'openai-compatible'
+        || provider === 'gpt-sovits'
+        || provider === 'edge-tts'
+        || provider === 'local-kokoro'
+      ) ? provider : 'browser',
       defaultVoice: String(config.tts_default_voice || 'alloy'),
       gmVoice: String(config.tts_gm_voice || ''),
       playerVoice: String(config.tts_player_voice || ''),
@@ -84,9 +162,18 @@ export function ttsSupported(): boolean {
   return browserSupported() || ttsRuntimeConfig.value.provider !== 'browser'
 }
 
-function pickVoice(lang: string): SpeechSynthesisVoice | null {
+function pickVoice(lang: string, voiceHint = ''): SpeechSynthesisVoice | null {
   const normalized = lang.toLowerCase()
-  return voices.find(voice => voice.lang.toLowerCase().replace('_', '-').startsWith(normalized)) || null
+  const langMatched = voices.filter(voice => voice.lang.toLowerCase().replace('_', '-').startsWith(normalized.split('-')[0] || normalized))
+  const candidates = langMatched.length ? langMatched : voices
+  const archetypeHint = ARCHETYPE_BROWSER_HINTS[voiceHint]
+  if (archetypeHint) {
+    for (const token of archetypeHint.tokens) {
+      const hit = candidates.find(voice => voice.name.toLowerCase().includes(token.toLowerCase()))
+      if (hit) return hit
+    }
+  }
+  return voices.find(voice => voice.lang.toLowerCase().replace('_', '-').startsWith(normalized)) || candidates[0] || null
 }
 
 export const speakingKey = ref<string>('')
@@ -172,14 +259,38 @@ function speakInBrowser(text: string, key: string, options: SpeakOptions): void 
   synth.cancel()
   speakingKey.value = key
   const utterance = new SpeechSynthesisUtterance(stripHtml(text))
-  const voice = pickVoice(options.lang || 'zh-CN')
+  const targetVoice = voiceFor(options)
+  const archetypeHint = ARCHETYPE_BROWSER_HINTS[targetVoice]
+  const voice = pickVoice(options.lang || 'zh-CN', targetVoice)
   if (voice) utterance.voice = voice
   utterance.lang = voice?.lang || options.lang || 'zh-CN'
-  utterance.rate = options.rate ?? ttsRate()
-  utterance.pitch = options.pitch ?? 1
+  utterance.rate = Math.min(5, Math.max(0.5, (options.rate ?? ttsRate()) * (archetypeHint?.rate ?? 1)))
+  utterance.pitch = Math.min(2, Math.max(0.5, options.pitch ?? archetypeHint?.pitch ?? 1))
   utterance.onend = () => finishSpeaking(key, options)
   utterance.onerror = () => finishSpeaking(key, options)
   synth.speak(utterance)
+}
+
+function speakInBrowserOnce(text: string, options: SpeakOptions, generation: number): Promise<void> {
+  return new Promise(resolve => {
+    if (!browserSupported() || generation !== playbackGeneration) {
+      resolve()
+      return
+    }
+    const synth = window.speechSynthesis
+    synth.cancel()
+    const utterance = new SpeechSynthesisUtterance(stripHtml(text))
+    const targetVoice = voiceFor(options)
+    const archetypeHint = ARCHETYPE_BROWSER_HINTS[targetVoice]
+    const voice = pickVoice(options.lang || 'zh-CN', targetVoice)
+    if (voice) utterance.voice = voice
+    utterance.lang = voice?.lang || options.lang || 'zh-CN'
+    utterance.rate = Math.min(5, Math.max(0.5, (options.rate ?? ttsRate()) * (archetypeHint?.rate ?? 1)))
+    utterance.pitch = Math.min(2, Math.max(0.5, options.pitch ?? archetypeHint?.pitch ?? 1))
+    utterance.onend = () => resolve()
+    utterance.onerror = () => resolve()
+    synth.speak(utterance)
+  })
 }
 
 function finishSpeaking(key: string, options: SpeakOptions): void {
@@ -257,4 +368,102 @@ export function ttsStop(): void {
 export function ttsToggle(text: string, key: string, options: SpeakOptions = {}): void {
   if (speakingKey.value === key) ttsStop()
   else ttsSpeak(text, key, options)
+}
+
+interface SequenceChunk {
+  text: string
+  options: SpeakOptions
+}
+
+async function speakSequenceWithServer(
+  chunks: SequenceChunk[],
+  key: string,
+  baseOptions: SpeakOptions,
+  generation: number,
+): Promise<void> {
+  const fetchChunk = (chunk: SequenceChunk): Promise<Blob> => {
+    const req = {
+      text: chunk.text,
+      voice: voiceFor(chunk.options),
+      language: chunk.options.lang || 'zh-CN',
+      speed: chunk.options.rate ?? ttsRate(),
+    }
+    return chunk.options.gameKey
+      ? speechApi.synthesize(chunk.options.gameKey, req)
+      : speechApi.assistantSynthesize(req)
+  }
+  let nextPromise: Promise<Blob> | null = chunks.length ? fetchChunk(chunks[0]!) : null
+  try {
+    for (let index = 0; index < chunks.length; index += 1) {
+      if (generation !== playbackGeneration || speakingKey.value !== key) return
+      const currentPromise = nextPromise || fetchChunk(chunks[index]!)
+      // Prefetch the following speaker chunk while the current audio plays.
+      nextPromise = index + 1 < chunks.length
+        ? fetchChunk(chunks[index + 1]!).catch(() => new Blob())
+        : null
+      const blob = await currentPromise
+      if (generation !== playbackGeneration || speakingKey.value !== key) return
+      if (blob.size > 0) {
+        await playBlob(blob, generation)
+      } else if (browserSupported()) {
+        await speakInBrowserOnce(chunks[index]!.text, chunks[index]!.options, generation)
+      }
+    }
+    if (generation === playbackGeneration) finishSpeaking(key, baseOptions)
+  } catch {
+    cleanupAudio()
+    if (generation !== playbackGeneration) return
+    finishSpeaking(key, baseOptions)
+  }
+}
+
+async function speakSequenceInBrowser(
+  chunks: SequenceChunk[],
+  key: string,
+  baseOptions: SpeakOptions,
+  generation: number,
+): Promise<void> {
+  for (const chunk of chunks) {
+    if (generation !== playbackGeneration || speakingKey.value !== key) return
+    await speakInBrowserOnce(chunk.text, chunk.options, generation)
+  }
+  if (generation === playbackGeneration) finishSpeaking(key, baseOptions)
+}
+
+export function ttsSpeakSequence(
+  items: SpeakSequenceItem[],
+  key: string,
+  options: SpeakOptions = {},
+): void {
+  if (!ttsSupported()) return
+  const chunks: SequenceChunk[] = []
+  for (const item of items) {
+    const itemOptions: SpeakOptions = {
+      ...options,
+      role: item.role ?? options.role,
+      voice: item.voice || options.voice,
+    }
+    for (const part of chunkSpeechText(item.text)) {
+      chunks.push({ text: part, options: itemOptions })
+    }
+  }
+  if (!chunks.length) return
+  ttsStop()
+  speakingKey.value = key
+  const generation = playbackGeneration
+  const useServer = ttsRuntimeConfig.value.provider !== 'browser' && Boolean(options.gameKey || options.assistant)
+  if (useServer) {
+    void speakSequenceWithServer(chunks, key, options, generation)
+  } else {
+    void speakSequenceInBrowser(chunks, key, options, generation)
+  }
+}
+
+export function ttsToggleSequence(
+  items: SpeakSequenceItem[],
+  key: string,
+  options: SpeakOptions = {},
+): void {
+  if (speakingKey.value === key) ttsStop()
+  else ttsSpeakSequence(items, key, options)
 }

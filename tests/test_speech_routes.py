@@ -137,3 +137,36 @@ async def test_assistant_speech_requires_owner():
 
     assert response.status == 401
     assert api.calls == []
+
+
+class _PreviewApi(_FakeApi):
+    async def preview_speech(self, voice, language, speed):
+        self.calls.append(("preview", voice, language, speed))
+        return SpeechAudio(b"preview-audio", "audio/mpeg", "preview-key", cached=False)
+
+
+@pytest.mark.asyncio
+async def test_preview_speech_route_synthesizes_fixed_sample_without_owner():
+    api = _PreviewApi()
+    request = _Request(api, {"voice": "archetype:male_youth", "language": "zh-CN", "speed": 1.1})
+    request.query = {"user": "player"}
+
+    response = await speech.api_preview_speech(request)
+
+    assert response.status == 200
+    assert response.body == b"preview-audio"
+    assert api.calls == [("preview", "archetype:male_youth", "zh-CN", 1.1)]
+
+
+@pytest.mark.asyncio
+async def test_local_tts_admin_routes_block_share_page():
+    api = _FakeApi()
+    share_req = _Request(api)
+    share_req.query = {"user": "player"}
+
+    assert (await speech.api_local_tts_status(share_req)).status == 403
+    assert (await speech.api_local_tts_install(share_req)).status == 403
+    assert (await speech.api_local_tts_uninstall(share_req)).status == 403
+    assert (await speech.api_refresh_speech_voices(share_req)).status == 403
+
+

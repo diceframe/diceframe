@@ -25,6 +25,36 @@ async def api_test_speech(request: web.Request) -> web.Response:
     return await _synthesize(request)
 
 
+async def api_preview_speech(request: web.Request) -> web.Response:
+    """Preview a voice with a fixed server-chosen short sample sentence."""
+    try:
+        body = await request.json()
+    except (ValueError, TypeError):
+        return web.json_response({"ok": False, "error": t("webui.routes.speech.body_must_be_json"), "error_code": "route_speech_body_must_be_json"}, status=400)
+    if not isinstance(body, dict):
+        return web.json_response({"ok": False, "error": t("webui.routes.speech.body_must_be_json_object"), "error_code": "route_speech_body_must_be_json_object"}, status=400)
+    voice = str(body.get("voice") or "")
+    language = str(body.get("language") or "zh-CN")
+    try:
+        speed = float(body.get("speed") or 1.0)
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": t("webui.routes.speech.speed_not_number"), "error_code": "route_speech_speed_not_number"}, status=400)
+    try:
+        audio = await _get_api(request).preview_speech(voice, language, speed)
+    except KeyError as exc:
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "speech_profile_not_found"}, status=404)
+    except (SpeechServiceError, ValueError) as exc:
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_speech_request"}, status=400)
+    return web.Response(
+        body=audio.body,
+        content_type=audio.content_type,
+        headers={
+            "Cache-Control": "private, max-age=86400",
+            "X-DiceFrame-TTS-Cache": "hit" if audio.cached else "miss",
+        },
+    )
+
+
 async def api_assistant_speech(request: web.Request) -> web.Response:
     """Read DF Agent replies aloud with the configured TTS provider.
 
@@ -150,9 +180,56 @@ async def _synthesize(request: web.Request, game_key: str = "") -> web.Response:
     )
 
 
+async def api_local_tts_status(request: web.Request) -> web.Response:
+    denied = _require_tts_admin(request)
+    if denied is not None:
+        return denied
+    return web.json_response(_get_api(request).local_tts_status())
+
+
+async def api_local_tts_install(request: web.Request) -> web.Response:
+    denied = _require_tts_admin(request)
+    if denied is None:
+        denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    try:
+        result = await _get_api(request).install_local_tts()
+    except (SpeechServiceError, ValueError) as exc:
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "local_tts_install_failed"}, status=422)
+    return web.json_response(result)
+
+
+async def api_local_tts_uninstall(request: web.Request) -> web.Response:
+    denied = _require_tts_admin(request)
+    if denied is None:
+        denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    try:
+        result = _get_api(request).uninstall_local_tts()
+    except (SpeechServiceError, ValueError) as exc:
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "local_tts_uninstall_failed"}, status=422)
+    return web.json_response(result)
+
+
+async def api_refresh_speech_voices(request: web.Request) -> web.Response:
+    denied = _require_tts_admin(request)
+    if denied is None:
+        denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    return web.json_response(await _get_api(request).refresh_speech_voices())
+
+
 def register_speech(app: web.Application) -> None:
     app.router.add_get("/api/tts/voices", api_speech_voices)
+    app.router.add_post("/api/tts/voices/refresh", api_refresh_speech_voices)
+    app.router.add_get("/api/tts/local/status", api_local_tts_status)
+    app.router.add_post("/api/tts/local/install", api_local_tts_install)
+    app.router.add_delete("/api/tts/local/model", api_local_tts_uninstall)
     app.router.add_post("/api/tts/test", api_test_speech)
+    app.router.add_post("/api/tts/preview", api_preview_speech)
     app.router.add_post("/api/assistant/speech", api_assistant_speech)
     app.router.add_get("/api/tts/profiles", api_speech_profiles)
     app.router.add_post("/api/tts/profiles", api_speech_profile_create)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onMounted, ref, watch, type Component } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { NButton, NInput, NInputNumber, NSelect, NSwitch, NTag, NIcon, NSpin, NProgress, NModal, NCollapse, NCollapseItem } from 'naive-ui'
 import {
   ServerOutline, CubeOutline, CloudDownloadOutline,
@@ -504,6 +504,17 @@ const {
   },
 })
 
+onBeforeRouteLeave(async () => {
+  if (!modelRoutingDirty.value) return true
+  return confirm({
+    title: t('unsavedLeaveTitle'),
+    content: t('unsavedLeaveContent'),
+    positiveText: t('leaveWithoutSaving'),
+    negativeText: t('cancel'),
+    type: 'warning',
+  })
+})
+
 const testing = ref(false)
 const testResult = ref<TestResult | null>(null)
 const testKind = ref<'model' | 'embedding' | 'proxy' | ''>('')
@@ -602,7 +613,7 @@ const systemStatusItems = computed<SystemStatusItem[]>(() => {
   const embeddingReady = Boolean(c.embedding_enabled && c.embedding_model && providerReady(c.embedding_provider_ref))
   const ttsMode = String(c.tts_provider || 'browser')
   const asrMode = String(c.asr_provider || 'disabled')
-  const ttsBuiltIn = ttsMode === 'browser' || ttsMode === 'edge-tts'
+  const ttsBuiltIn = ttsMode === 'browser' || ttsMode === 'edge-tts' || ttsMode === 'local-kokoro'
   const ttsReady = Boolean(ttsBuiltIn || (c.tts_model && providerReady(c.tts_provider_ref)))
   const asrReady = Boolean(asrMode === 'disabled' || (c.asr_model && providerReady(c.asr_provider_ref)))
   const speechReady = ttsReady && asrReady
@@ -610,7 +621,7 @@ const systemStatusItems = computed<SystemStatusItem[]>(() => {
   const proxyEnabled = !!c.proxy_enabled
   const mainDetail = mainProvider ? `${mainProvider.name || mainProvider.id} · ${c.model || t('modelUnset')}` : t('modelRoutingUnassigned')
   const ttsDetail = ttsBuiltIn
-    ? (ttsMode === 'edge-tts' ? t('ttsProviderEdge') : t('ttsProviderBrowser'))
+    ? (ttsMode === 'edge-tts' ? t('ttsProviderEdge') : ttsMode === 'local-kokoro' ? t('ttsProviderLocalKokoro') : t('ttsProviderBrowser'))
     : (ttsProviderConfig ? `${ttsProviderConfig.name || ttsProviderConfig.id} · ${c.tts_model || t('modelUnset')}` : t('modelRoutingUnassigned'))
   const asrDetail = asrMode === 'disabled'
     ? t('asrProviderDisabled')
@@ -1272,7 +1283,7 @@ function redownloadUpdatePackage() {
                   <NIcon :component="VolumeHighOutline" />
                   <div>
                     <strong>{{ t('modelRoleTts') }}</strong>
-                    <small>{{ ttsProvider === 'browser' ? t('ttsProviderBrowser') : ttsProvider === 'edge-tts' ? t('ttsProviderEdge') : modelBindingSummary(store.config.tts_provider_ref, store.config.tts_model) }}</small>
+                    <small>{{ ttsProvider === 'browser' ? t('ttsProviderBrowser') : ttsProvider === 'edge-tts' ? t('ttsProviderEdge') : ttsProvider === 'local-kokoro' ? t('ttsProviderLocalKokoro') : modelBindingSummary(store.config.tts_provider_ref, store.config.tts_model) }}</small>
                   </div>
                   <NButton size="small" @click="section = 'models'">{{ t('modelRoutingOpen') }}</NButton>
                 </div>

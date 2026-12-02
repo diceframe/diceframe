@@ -5,8 +5,10 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,11 +21,21 @@ EMBEDDING_REQUIREMENTS = ROOT / "requirements-embedding.txt"
 # requirements 包名 -> import 名。Pillow 的 import 名是 PIL。
 RUNTIME_IMPORTS = {
     "aiohttp": "aiohttp",
+    "edge-tts": "edge_tts",
     "Pillow": "PIL",
     "peewee": "peewee",
     "pydantic-ai-slim": "pydantic_ai",
 }
+# 需要检查最低版本下限的关键依赖，避免旧版本（如 edge-tts 7.2.x）在已安装时跳过升级。
+MIN_PACKAGE_VERSIONS = {
+    "edge-tts": (7, 4, 2),
+}
 EMBEDDING_IMPORTS = ("numpy", "onnxruntime", "tokenizers")
+
+
+def _parse_version_tuple(raw: str) -> tuple[int, ...]:
+    parts = re.findall(r"\d+", str(raw or ""))
+    return tuple(int(part) for part in parts[:4]) if parts else ()
 
 
 def missing_imports() -> list[str]:
@@ -34,14 +46,33 @@ def missing_imports() -> list[str]:
     return missing
 
 
+def outdated_packages() -> list[str]:
+    outdated: list[str] = []
+    for package, minimum in MIN_PACKAGE_VERSIONS.items():
+        try:
+            installed = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            continue
+        parsed = _parse_version_tuple(installed)
+        if not parsed or parsed < minimum:
+            min_str = ".".join(str(part) for part in minimum)
+            outdated.append(f"{package}（当前 {installed}，需 >={min_str}）")
+    return outdated
+
+
 def _ensure_base_dependencies() -> int:
     missing = missing_imports()
-    if not missing:
+    outdated = outdated_packages()
+    if not missing and not outdated:
         return 0
     if not REQUIREMENTS.exists():
-        print(f"缺少运行依赖 {', '.join(missing)}，且找不到 {REQUIREMENTS}", file=sys.stderr)
+        detail = ", ".join(missing or outdated)
+        print(f"缺少或需升级运行依赖 {detail}，且找不到 {REQUIREMENTS}", file=sys.stderr)
         return 1
-    print("检测到缺少运行依赖：" + "、".join(missing))
+    if missing:
+        print("检测到缺少运行依赖：" + "、".join(missing))
+    if outdated:
+        print("检测到需要升级的运行依赖：" + "、".join(outdated))
     print("目标解释器：" + sys.executable)
     if sys.prefix == sys.base_prefix:
         # 系统解释器上装依赖是个坑：版本可能没有对应 wheel，pip 会去编译，

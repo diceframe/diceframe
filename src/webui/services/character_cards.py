@@ -385,7 +385,13 @@ def save_character_card(
             "error_code": str(getattr(exc, "code", "INVALID_RULESET_CHARACTER")),
             "error": str(exc),
         }
+    owner_scope = str(character.get("owner_scope") or "").strip()
+    voice_profile = str(character.get("voice_profile") or "").strip()
     card = _to_character_card(candidate, source=source)
+    if owner_scope:
+        card["owner_scope"] = owner_scope
+    if voice_profile:
+        card["voice_profile"] = voice_profile
     if from_game:
         card = _strip_untrusted_card_fields(card)
         card["id"] = _new_card_id("card")
@@ -393,6 +399,8 @@ def save_character_card(
     sig = card_signature(card)
 
     def replaceable(existing: dict[str, Any]) -> bool:
+        if str(existing.get("owner_scope") or "") != str(card.get("owner_scope") or ""):
+            return False
         return not (
             from_game and (is_shareable_card(existing) or has_card_provenance(existing))
         )
@@ -454,6 +462,7 @@ def update_character_card(
         for key in (
             "character_name", "race", "class", "background", "gold", "source",
             "rule_id", "rule_name", "rule_version", "mechanics", "language",
+            "owner_scope", "voice_profile",
         ):
             if key in patch:
                 updated[key] = patch[key]

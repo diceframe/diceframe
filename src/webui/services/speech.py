@@ -7,13 +7,39 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from src.tts import SpeechRequest, VoiceProfile
+from src.tts import (
+    SpeechRequest,
+    VoiceProfile,
+    kokoro_voice_catalog,
+    list_archetypes,
+    preview_sample_text,
+)
 from src.llm.parser import sanitize_narration
 from src.localization.messages import t
 
 _OPENAI_BUILTIN_VOICES = (
     "alloy", "ash", "ballad", "coral", "echo", "fable",
     "nova", "onyx", "sage", "shimmer", "verse",
+)
+
+# 常见 OpenAI 兼容国产语音服务商的推荐音色目录（用于拉取远端列表前的即选即用）
+_CLOUD_PRESET_VOICES: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
+    ("siliconflow", (
+        ("FunAudioLLM/CosyVoice2-0.5B:alex", "Alex · Male Steady (SiliconFlow)", "zh-CN"),
+        ("FunAudioLLM/CosyVoice2-0.5B:anna", "Anna · Female Steady (SiliconFlow)", "zh-CN"),
+        ("FunAudioLLM/CosyVoice2-0.5B:bella", "Bella · Young Girl (SiliconFlow)", "zh-CN"),
+        ("FunAudioLLM/CosyVoice2-0.5B:benjamin", "Benjamin · Deep Male (SiliconFlow)", "zh-CN"),
+        ("FunAudioLLM/CosyVoice2-0.5B:charles", "Charles · Warm Male (SiliconFlow)", "zh-CN"),
+        ("FunAudioLLM/CosyVoice2-0.5B:claire", "Claire · Gentle Female (SiliconFlow)", "zh-CN"),
+        ("FunAudioLLM/CosyVoice2-0.5B:david", "David · Bright Male (SiliconFlow)", "zh-CN"),
+        ("FunAudioLLM/CosyVoice2-0.5B:diana", "Diana · Bright Female (SiliconFlow)", "zh-CN"),
+    )),
+    ("dashscope", (
+        ("Cherry", "Cherry · Female Bright (Qwen-TTS)", "zh-CN"),
+        ("Ethan", "Ethan · Male Steady (Qwen-TTS)", "zh-CN"),
+        ("Chelsie", "Chelsie · Female Warm (Qwen-TTS)", "zh-CN"),
+        ("Serena", "Serena · Female Poised (Qwen-TTS)", "zh-CN"),
+    )),
 )
 
 _EDGE_TTS_BUILTIN_VOICES = (
@@ -23,16 +49,24 @@ _EDGE_TTS_BUILTIN_VOICES = (
     ("zh-CN-YunxiNeural", "云希（男声·阳光）"),
     ("zh-CN-YunxiaNeural", "云夏（男声·少年）"),
     ("zh-CN-YunyangNeural", "云扬（男声·播音）"),
-    ("zh-CN-liaoning-XiaobeiNeural", "晓北（东北话·女声）"),
-    ("zh-CN-shaanxi-XiaoniNeural", "晓妮（陕西话·女声）"),
-    ("zh-HK-HiuMaanNeural", "曉昐（粤语·女声）"),
-    ("zh-HK-WanLungNeural", "雲龍（粤语·男声）"),
-    ("zh-TW-HsiaoChenNeural", "曉臻（台湾腔·女声）"),
-    ("zh-TW-YunJheNeural", "雲哲（台湾腔·男声）"),
+    ("zh-CN-liaoning-XiaobeiNeural", "Xiaobei (zh-CN · Liaoning)"),
+    ("zh-CN-shaanxi-XiaoniNeural", "Xiaoni (zh-CN · Shaanxi)"),
+    ("zh-HK-HiuMaanNeural", "HiuMaan (zh-HK · Female)"),
+    ("zh-HK-WanLungNeural", "WanLung (zh-HK · Male)"),
+    ("zh-TW-HsiaoChenNeural", "HsiaoChen (zh-TW · Female)"),
+    ("zh-TW-YunJheNeural", "YunJhe (zh-TW · Male)"),
     ("ja-JP-NanamiNeural", "七海（日语·女声）"),
     ("ja-JP-KeitaNeural", "圭太（日语·男声）"),
     ("en-US-AriaNeural", "Aria（英语·女声）"),
+    ("en-US-JennyNeural", "Jenny (en-US · Female)"),
+    ("en-US-AnaNeural", "Ana (en-US · Young Girl)"),
+    ("en-US-EmmaMultilingualNeural", "Emma (Multilingual · Female)"),
     ("en-US-GuyNeural", "Guy（英语·男声）"),
+    ("en-US-AndrewNeural", "Andrew (en-US · Narrator)"),
+    ("en-US-BrianNeural", "Brian (en-US · Deep Male)"),
+    ("en-US-ChristopherNeural", "Christopher (en-US · Male)"),
+    ("en-GB-SoniaNeural", "Sonia (en-GB · Female)"),
+    ("en-GB-RyanNeural", "Ryan (en-GB · Male)"),
 )
 
 
@@ -69,6 +103,30 @@ def list_voices(dependencies: SpeechDependencies) -> dict[str, Any]:
     voices = [VoiceProfile.from_mapping(item).public_dict() for item in profiles]
     known = {voice["id"] for voice in voices}
     if service.provider_id == "openai-compatible":
+        for remote in (service.cached_remote_voices() if hasattr(service, "cached_remote_voices") else []):
+            vid = str(remote.get("id") or "")
+            if vid and vid not in known:
+                known.add(vid)
+                voices.append(remote)
+        endpoint_hint = f"{getattr(service, 'base_url', '')} {getattr(service, 'model', '')}".lower()
+        for keyword, presets in _CLOUD_PRESET_VOICES:
+            if keyword in endpoint_hint:
+                for voice_id, name, lang in presets:
+                    if voice_id not in known:
+                        known.add(voice_id)
+                        voices.append({
+                            "id": voice_id,
+                            "name": name,
+                            "engine": "openai-compatible",
+                            "voice_id": voice_id,
+                            "language": lang,
+                            "description": "",
+                            "plugin_id": "",
+                            "plugin_name": "",
+                            "preview_url": "",
+                            "license": "provider",
+                            "source": "preset",
+                        })
         for voice_id in _OPENAI_BUILTIN_VOICES:
             if voice_id not in known:
                 voices.append({
@@ -83,6 +141,11 @@ def list_voices(dependencies: SpeechDependencies) -> dict[str, Any]:
                     "preview_url": "",
                     "license": "provider",
                 })
+    elif service.provider_id == "local-kokoro":
+        for item in kokoro_voice_catalog():
+            if item["id"] not in known:
+                known.add(item["id"])
+                voices.append(item)
     elif service.provider_id == "edge-tts":
         for voice_id, name in _EDGE_TTS_BUILTIN_VOICES:
             if voice_id not in known:
@@ -98,7 +161,12 @@ def list_voices(dependencies: SpeechDependencies) -> dict[str, Any]:
                     "preview_url": "",
                     "license": "provider",
                 })
-    return {"ok": True, **service.public_config(), "voices": voices}
+    return {
+        "ok": True,
+        **service.public_config(),
+        "voices": voices,
+        "archetypes": list_archetypes(),
+    }
 
 
 def list_personal_profiles(dependencies: SpeechDependencies) -> dict[str, Any]:
@@ -199,6 +267,20 @@ async def test_synthesis(
     )
 
 
+async def preview_voice(
+    dependencies: SpeechDependencies,
+    voice: str = "",
+    language: str = "zh-CN",
+    speed: float = 1.0,
+):
+    """Synthesize a fixed server-owned short sample sentence for voice picking."""
+    sample = preview_sample_text(language)
+    return await dependencies.backend.synthesize(
+        SpeechRequest(text=sample, voice=voice, language=language, speed=speed),
+        _voice_profiles(dependencies),
+    )
+
+
 class WebSpeechService:
     """Voice catalogs and game-scoped synthesis over explicit dependencies."""
 
@@ -261,3 +343,30 @@ class WebSpeechService:
         return await test_synthesis(
             self._dependencies, text, voice, language, speed,
         )
+
+    async def preview_voice(
+        self,
+        voice: str = "",
+        language: str = "zh-CN",
+        speed: float = 1.0,
+    ):
+        return await preview_voice(
+            self._dependencies, voice, language, speed,
+        )
+
+    def local_tts_status(self) -> dict[str, Any]:
+        return {"ok": True, "model": self._dependencies.backend.local_tts_status()}
+
+    async def install_local_tts(self) -> dict[str, Any]:
+        status = await self._dependencies.backend.install_local_tts()
+        return {"ok": True, "model": status}
+
+    def uninstall_local_tts(self) -> dict[str, Any]:
+        status = self._dependencies.backend.uninstall_local_tts()
+        return {"ok": True, "model": status}
+
+    async def refresh_remote_voices(self) -> dict[str, Any]:
+        remote = await self._dependencies.backend.refresh_remote_voices()
+        catalog = list_voices(self._dependencies)
+        catalog["fetched_count"] = len(remote)
+        return catalog

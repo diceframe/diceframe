@@ -1230,6 +1230,28 @@ class WebAPI:
             text, voice, language, speed,
         )
 
+    async def preview_speech(
+        self,
+        voice: str = "",
+        language: str = "zh-CN",
+        speed: float = 1.0,
+    ):
+        return await self._web_speech.preview_voice(
+            voice, language, speed,
+        )
+
+    def local_tts_status(self) -> dict[str, Any]:
+        return self._web_speech.local_tts_status()
+
+    async def install_local_tts(self) -> dict[str, Any]:
+        return await self._web_speech.install_local_tts()
+
+    def uninstall_local_tts(self) -> dict[str, Any]:
+        return self._web_speech.uninstall_local_tts()
+
+    async def refresh_speech_voices(self) -> dict[str, Any]:
+        return await self._web_speech.refresh_remote_voices()
+
     async def transcribe_speech(
         self,
         game_key: str,

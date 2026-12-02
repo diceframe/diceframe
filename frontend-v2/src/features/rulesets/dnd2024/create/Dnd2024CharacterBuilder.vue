@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type {
+  CharacterPortrait,
   CharacterSheet,
   JsonObject,
   RulesetBuilderChoices,
@@ -15,13 +16,18 @@ import {
   deriveRulesetBuilderCharacter,
   fetchRulesetBuilderChoices,
   finalizeRulesetBuilderCharacter,
+  rollRulesetBuilderAbilities,
   validateRulesetBuilderDraft,
 } from '../api'
+import type { RulesetAbilityRollRow } from '@/api/rulesets'
 import type { Dnd2024Draft } from '../types'
 import type { RulesetInvocationChoice } from '@/api/types'
+import { useLocale } from '@/composables/useLocale'
 import { useDnd2024BuilderStore } from '../store'
 import ProgressRail from '../../shared/ProgressRail.vue'
 import ChoiceGrid from '../../shared/ChoiceGrid.vue'
+import PortraitPicker from '@/components/admin/PortraitPicker.vue'
+import VoicePicker from '@/components/common/VoicePicker.vue'
 
 const props = withDefaults(defineProps<{
   ruleId: string
@@ -57,17 +63,25 @@ const emptyChoices = (): RulesetBuilderChoices => ({
   quick_presets: [], class_spells: {}, recommended_class_spells: {},
 })
 
+const { t } = useLocale()
 const store = useDnd2024BuilderStore()
 const draft = computed(() => store.draft as Dnd2024Draft)
 const choices = ref<RulesetBuilderChoices>(emptyChoices())
 const mode = ref<BuilderMode>('quick')
 const step = ref(1)
+const maxStepReached = ref(1)
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const preview = ref<JsonObject | null>(null)
 const selectedPreset = ref('')
 const spellSearch = ref('')
+const portrait = ref<CharacterPortrait | null>(props.initial?.portrait ? { ...props.initial.portrait } : null)
+const backgroundStory = ref(String(props.initial?.background || ''))
+const voiceProfile = ref(String((props.initial as Record<string, unknown> | undefined)?.voice_profile || ''))
+const rolledPool = ref<RulesetAbilityRollRow[]>([])
+const rollingAbilities = ref(false)
+const STANDARD_ARRAY_VALUES = [15, 14, 13, 12, 10, 8] as const
 let choiceSequence = 0
 
 const zh = computed(() => String(props.language || '').toLowerCase().startsWith('zh'))
@@ -411,7 +425,72 @@ function optionLabel(id: string): string {
 
 function setRecommendedAbilities(): void {
   const recommended = choices.value.recommended_base_abilities
-  if (Object.keys(recommended).length) draft.value.base_abilities = { ...recommended }
+  if (Object.keys(recommended).length) {
+    draft.value.base_abilities = { ...recommended }
+  } else {
+    draft.value.base_abilities = { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }
+  }
+}
+
+function abilityModifierDisplay(total: number): string {
+  const mod = Math.floor((Number(total || 10) - 10) / 2)
+  return mod >= 0 ? `+${mod}` : String(mod)
+}
+
+function assignStandardArray(targetKey: (typeof ABILITIES)[number], rawValue: string | number): void {
+  const nextVal = Number(rawValue)
+  if (!Number.isFinite(nextVal)) return
+  const current = { ...draft.value.base_abilities }
+  const prevVal = Number(current[targetKey] || 0)
+  const holder = ABILITIES.find(key => key !== targetKey && Number(current[key]) === nextVal)
+  current[targetKey] = nextVal
+  if (holder && prevVal) current[holder] = prevVal
+  draft.value.base_abilities = current
+}
+
+function applyRolledValuesByClass(values: number[]): void {
+  const sorted = [...values].sort((a, b) => b - a)
+  const rec = choices.value.recommended_base_abilities || {}
+  const order = [...ABILITIES].sort((a, b) => Number(rec[b] || 0) - Number(rec[a] || 0))
+  const next: Record<string, number> = {}
+  order.forEach((key, idx) => {
+    next[key] = sorted[idx] ?? 10
+  })
+  draft.value.base_abilities = next
+}
+
+async function rollAbilityPool(): Promise<void> {
+  if (rollingAbilities.value) return
+  rollingAbilities.value = true
+  error.value = ''
+  try {
+    const res = await rollRulesetBuilderAbilities(props.ruleId, props.language)
+    rolledPool.value = res.rolls || []
+    if (res.values?.length === 6) applyRolledValuesByClass(res.values)
+  } catch (cause: unknown) {
+    error.value = String((cause as Error)?.message || cause)
+  } finally {
+    rollingAbilities.value = false
+  }
+}
+
+function swapAbilityScores(firstKey: (typeof ABILITIES)[number], rawSecond: string): void {
+  const secondKey = rawSecond as (typeof ABILITIES)[number]
+  if (!ABILITIES.includes(secondKey) || firstKey === secondKey) return
+  const current = { ...draft.value.base_abilities }
+  const temp = current[firstKey]
+  current[firstKey] = current[secondKey]
+  current[secondKey] = temp
+  draft.value.base_abilities = current
+}
+
+function spellDetailLine(spell: RulesetSpellChoice): string {
+  const parts: string[] = []
+  if (spell.casting_time) parts.push(spell.casting_time)
+  if (spell.range) parts.push(spell.range)
+  if (spell.duration) parts.push(spell.duration)
+  if (Array.isArray(spell.components) && spell.components.length) parts.push(spell.components.join('/'))
+  return parts.join(' · ')
 }
 
 function setRecommendedBonuses(): void {
@@ -689,6 +768,7 @@ async function next(): Promise<void> {
   }
   if (step.value === 3 && !await validateAndPreview()) return
   step.value = Math.min(4, step.value + 1)
+  if (step.value > maxStepReached.value) maxStepReached.value = step.value
 }
 
 async function finish(): Promise<void> {
@@ -701,8 +781,12 @@ async function finish(): Promise<void> {
       return
     }
     const result = await finalizeRulesetBuilderCharacter(props.ruleId, draft.value, props.language)
+    const finalized = { ...(result.character as CharacterSheet) } as Record<string, unknown>
+    if (voiceProfile.value) finalized.voice_profile = voiceProfile.value
+    if (portrait.value) finalized.portrait = { ...portrait.value }
+    if (backgroundStory.value.trim()) finalized.background = backgroundStory.value.trim()
     store.clear()
-    emit('submit', result.character as CharacterSheet, { targetLevel: targetLevel.value })
+    emit('submit', finalized as CharacterSheet, { targetLevel: targetLevel.value })
   } catch (cause: unknown) {
     error.value = String((cause as Error)?.message || cause)
   } finally { busy.value = false }
@@ -751,17 +835,21 @@ onMounted(async () => {
         </button>
       </div>
       <label class="name-field"><span>{{ text('角色名', 'Character name') }}</span><input v-model.trim="draft.name" maxlength="100" :placeholder="text('例如：阿岚', 'For example: Arden')"></label>
+      <VoicePicker v-model="voiceProfile" :language="language" compact />
       <label v-if="!initial" class="name-field start-level-field"><span>{{ text('起始等级', 'Starting level') }}</span><select v-model.number="targetLevel"><option v-for="level in startLevelOptions" :key="level" :value="level">{{ level }}</option></select><small v-if="targetLevel > 1" class="field-help">{{ text(`保存后会连续完成第 2 级到第 ${targetLevel} 级的升级选择。`, `After saving, you will choose levels 2 through ${targetLevel} in a row.`) }}</small></label>
       <p v-if="error" class="builder-error" role="alert">{{ error }}</p>
       <div class="quick-actions"><button @click="mode = 'guided'">{{ text('进入引导模式微调', 'Fine-tune in Guided mode') }}</button><button class="primary" :disabled="busy || !selectedPreset || !draft.name.trim()" @click="finish">{{ busy ? text('检查中…', 'Checking…') : text('完成并使用这个角色', 'Use this character') }}</button></div>
     </main>
 
     <main v-else id="builder-mode-panel" class="guided-builder" role="tabpanel" :aria-labelledby="`builder-mode-${mode}`">
-      <ProgressRail :steps="steps" :current="step" />
+      <ProgressRail :steps="steps" :current="step" :max-clickable="maxStepReached" @select="step = $event" />
 
       <section v-if="step === 1" class="builder-step">
         <div class="step-intro"><h3>{{ text('先确定你是谁、想怎样冒险', 'Choose who you are and how you adventure') }}</h3><p>{{ text('职业决定主要玩法；物种提供天生特质；背景记录成为冒险者之前的经历。', 'Class sets your core play, species grants innate traits, and background describes your formative life.') }}</p></div>
         <label class="name-field"><span>{{ text('角色名', 'Character name') }}</span><input v-model.trim="draft.name" maxlength="100"></label>
+        <PortraitPicker v-model="portrait" :rule-id="ruleId" :seed="draft.name" :name="draft.name" />
+        <VoicePicker v-model="voiceProfile" :language="language" compact />
+        <label class="name-field"><span>{{ t('backgroundStory') }}</span><textarea v-model="backgroundStory" rows="2" :placeholder="t('backgroundPlaceholder')" /></label>
         <label v-if="!initial" class="name-field start-level-field"><span>{{ text('起始等级', 'Starting level') }}</span><select v-model.number="targetLevel"><option v-for="level in startLevelOptions" :key="level" :value="level">{{ level }}</option></select><small v-if="targetLevel > 1" class="field-help">{{ text(`保存后会连续完成第 2 级到第 ${targetLevel} 级的升级选择。`, `After saving, you will choose levels 2 through ${targetLevel} in a row.`) }}</small></label>
         <fieldset><legend>{{ text('职业', 'Class') }}</legend><ChoiceGrid :model-value="draft.class_ref" :choices="choices.classes" :source-visible="sourceVisible" @update:model-value="selectClass" /></fieldset>
         <fieldset><legend>{{ text('物种', 'Species') }}</legend><ChoiceGrid :model-value="draft.species_ref" :choices="choices.species" :source-visible="sourceVisible" @update:model-value="selectSpecies" /></fieldset>
@@ -774,16 +862,56 @@ onMounted(async () => {
         <fieldset class="base-ability-block"><legend>{{ text('基础属性分配', 'Base ability scores') }}</legend>
           <p class="field-help">{{ text('这里决定 STR / DEX / CON / INT / WIS / CHA 的基础值。27 点购点可以在六项属性之间自由分配，单项范围 8–15。', 'This section sets your six base abilities. 27-point buy can be distributed across all six abilities, with each score ranging from 8 to 15.') }}</p>
           <div class="ability-methods"><label v-for="method in choices.ability_methods" :key="method.id"><input type="radio" v-model="draft.ability_method" :value="method.id" @change="method.id !== 'rolled' && setRecommendedAbilities()"> {{ abilityMethodLabel(method.id) }}</label></div>
-          <button v-if="draft.ability_method !== 'rolled'" type="button" class="use-class-recommendation" @click="setRecommendedAbilities">{{ text('使用职业推荐', 'Use class recommendation') }}</button>
+          <div class="bonus-editor">
+            <button v-if="draft.ability_method !== 'rolled'" type="button" class="use-class-recommendation" @click="setRecommendedAbilities">{{ text('使用职业推荐', 'Use class recommendation') }}</button>
+            <button v-if="draft.ability_method === 'rolled'" type="button" class="primary" :disabled="rollingAbilities" data-testid="roll-abilities-btn" @click="rollAbilityPool">{{ rollingAbilities ? t('builderRollingAbilities') : t('builderRoll4d6kh3') }}</button>
+            <button v-if="draft.ability_method === 'rolled' && rolledPool.length === 6" type="button" @click="applyRolledValuesByClass(rolledPool.map(r => r.total))">{{ t('builderAssignByClass') }}</button>
+          </div>
+          <div v-if="draft.ability_method === 'rolled' && rolledPool.length" class="rolled-pool-strip" data-testid="rolled-pool-strip">
+            <span v-for="(row, idx) in rolledPool" :key="idx" class="rolled-chip">
+              <strong>{{ row.total }}</strong>
+              <small>({{ row.dice.join('+') }} − {{ row.dropped }})</small>
+            </span>
+          </div>
           <p v-if="draft.ability_method === 'point_buy'" :class="['point-budget', { invalid: pointBuyRemaining !== 0 }]">{{ text(`购点已使用 ${pointBuySpent} / 27（剩余 ${pointBuyRemaining}）`, `Point buy: ${pointBuySpent} / 27 spent (${pointBuyRemaining} remaining)`) }}</p>
-          <div class="ability-grid"><label v-for="key in ABILITIES" :key="key"><span>{{ abilityName(key) }}</span><input type="number" v-model.number="draft.base_abilities[key]" :readonly="draft.ability_method === 'standard_array'" :min="draft.ability_method === 'point_buy' ? 8 : 3" :max="draft.ability_method === 'point_buy' ? 15 : draft.ability_method === 'rolled' ? 18 : 20"><small>+ {{ draft.background_ability_bonuses[key] || 0 }} = <b>{{ Number(draft.base_abilities[key] || 0) + Number(draft.background_ability_bonuses[key] || 0) }}</b></small></label></div>
+          <p v-if="draft.ability_method === 'standard_array'" class="field-help">{{ t('builderStandardArraySwapHint') }}</p>
+          <div class="ability-grid">
+            <label v-for="key in ABILITIES" :key="key">
+              <span>{{ abilityName(key) }}</span>
+              <select
+                v-if="draft.ability_method === 'standard_array'"
+                :value="Number(draft.base_abilities[key] || 10)"
+                :data-testid="`std-ability-${key}`"
+                @change="assignStandardArray(key, ($event.target as HTMLSelectElement).value)"
+              >
+                <option v-for="val in STANDARD_ARRAY_VALUES" :key="val" :value="val">{{ val }}</option>
+              </select>
+              <input
+                v-else
+                type="number"
+                v-model.number="draft.base_abilities[key]"
+                :min="draft.ability_method === 'point_buy' ? 8 : 3"
+                :max="draft.ability_method === 'point_buy' ? 15 : 18"
+              >
+              <select
+                v-if="draft.ability_method === 'rolled'"
+                class="ability-swap-select"
+                value=""
+                @change="swapAbilityScores(key, ($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''"
+              >
+                <option value="">{{ t('builderSwapWith') }}</option>
+                <option v-for="other in ABILITIES.filter(k => k !== key)" :key="other" :value="other">{{ abilityName(other) }} ({{ draft.base_abilities[other] ?? '—' }})</option>
+              </select>
+              <small>+ {{ draft.background_ability_bonuses[key] || 0 }} = <b>{{ Number(draft.base_abilities[key] || 0) + Number(draft.background_ability_bonuses[key] || 0) }}</b> ({{ abilityModifierDisplay(Number(draft.base_abilities[key] || 0) + Number(draft.background_ability_bonuses[key] || 0)) }})</small>
+            </label>
+          </div>
           <p v-if="recommendedPrimaryAbility" class="field-help">{{ text(`职业推荐：${abilityName(recommendedPrimaryAbility)}优先`, `Class recommendation: prioritize ${abilityName(recommendedPrimaryAbility)}`) }}</p>
         </fieldset>
         <fieldset class="background-bonus-block"><legend>{{ text('背景属性提升', 'Background ability bonuses') }}</legend>
           <p class="field-help">{{ text('背景提供额外的 +2/+1 或 +1/+1/+1。这些加值只能分配到当前背景允许的属性中，不影响你在上方基础属性分配中调整其他属性。', 'Your background grants +2/+1 or +1/+1/+1. These bonuses can only be assigned to the abilities allowed by that background and do not restrict the six base scores above.') }}</p>
           <p v-if="backgroundAllowedIds.length" class="field-help">{{ text(`当前背景可提升：${backgroundAllowedIds.map(abilityName).join(' / ')}`, `Allowed by this background: ${backgroundAllowedIds.map(abilityName).join(' / ')}`) }}</p>
           <div class="bonus-editor"><button type="button" @click="setRecommendedBonuses">{{ text('在背景允许属性中推荐 +2/+1', 'Recommended +2/+1') }}</button><button type="button" @click="setSplitBonuses">{{ text('平均 +1/+1/+1', 'Split +1/+1/+1') }}</button><code v-if="sourceVisible">srd-5.2.1:p21:adjust-ability-scores</code></div>
-          <div v-if="mode === 'expert'" class="expert-bonuses"><label v-for="refValue in choices.background_ability_refs" :key="refValue"><span>{{ abilityName(refValue.split(':')[1]) }}</span><select v-model.number="draft.background_ability_bonuses[refValue.split(':')[1]]"><option :value="0">+0</option><option :value="1">+1</option><option :value="2">+2</option></select></label></div>
+          <div v-if="choices.background_ability_refs.length" class="expert-bonuses"><label v-for="refValue in choices.background_ability_refs" :key="refValue"><span>{{ abilityName(refValue.split(':')[1]) }}</span><select v-model.number="draft.background_ability_bonuses[refValue.split(':')[1]]"><option :value="0">+0</option><option :value="1">+1</option><option :value="2">+2</option></select></label></div>
           <p class="field-help">{{ text('仅在当前背景允许的属性中分配。', 'Only distributed among abilities allowed by the selected background.') }}</p>
           <p v-if="primaryAbilityBlockedByBackground" class="field-help ability-conflict" role="note">{{ text(`⚠ 当前背景无法提升职业推荐主属性「${abilityName(recommendedPrimaryAbility)}」。`, `⚠ This background cannot increase your class's recommended primary ability (${abilityName(recommendedPrimaryAbility)}).`) }}{{ text('这是合法组合，只是协同较弱：你仍然可以在上方基础属性分配中提高该属性；如果希望背景加值也作用于它，可以选择允许提升该属性的背景。', 'This is a legal combination with weaker synergy: you can still raise it in the base ability scores above; pick a different background if you want the background bonus to apply to it.') }}</p>
         </fieldset>
@@ -809,10 +937,10 @@ onMounted(async () => {
         <fieldset v-for="feat in choices.feat_choices" :key="feat.feat_ref" class="feat-choices"><legend>{{ feat.name }} · {{ text('后续选择', 'Required choices') }}</legend><p>{{ feat.summary }}</p><div v-for="spec in feat.specs" :key="spec.id" class="feat-choice-group"><b>{{ spec.name }}</b><div class="check-grid"><label v-for="option in spec.options" :key="option.value" :class="{ unavailable: featChoiceDisabled(feat.feat_ref, spec.id, option.value, spec.count) }"><input :type="spec.count === 1 ? 'radio' : 'checkbox'" :name="`${feat.feat_ref}-${spec.id}`" :checked="(draft.feat_choice_answers[feat.feat_ref]?.[spec.id] || []).includes(option.value)" :disabled="featChoiceDisabled(feat.feat_ref, spec.id, option.value, spec.count)" @change="setFeatChoice(feat.feat_ref, spec.id, option.value, spec.count)"> {{ option.name }}</label></div><small>{{ text(`已选 ${(draft.feat_choice_answers[feat.feat_ref]?.[spec.id] || []).length}/${spec.count}`, `Selected ${(draft.feat_choice_answers[feat.feat_ref]?.[spec.id] || []).length}/${spec.count}`) }}</small></div><code v-if="sourceVisible">{{ feat.source_ref }}</code></fieldset>
         <fieldset v-if="classSpells" class="class-spells"><legend>{{ text('职业法术', 'Class spells') }}</legend>
           <div class="spell-toolbar"><p>{{ text('只列出该职业在当前等级可合法选择的法术。推荐组合可以直接使用，也可以逐项替换。', 'Only spells legal for this class and level are listed. Keep the recommended set or replace individual choices.') }}</p><button type="button" @click="setRecommendedSpells">{{ text('恢复推荐组合', 'Restore recommendations') }}</button></div>
-          <div v-if="classSpells.requirements.cantrip_count" class="spell-group"><b>{{ text(`戏法（${selectedSpellRefs('cantrip').length} / ${classSpells.requirements.cantrip_count}）`, `Cantrips (${selectedSpellRefs('cantrip').length} / ${classSpells.requirements.cantrip_count})`) }}</b><div class="spell-grid"><label v-for="spell in classSpells.cantrips" :key="spell.ref" :class="{ picked: selectedSpellRefs('cantrip').includes(spell.ref), unavailable: spellChoiceDisabled('cantrip', spell, classSpells.requirements.cantrip_count) }"><input type="checkbox" :checked="selectedSpellRefs('cantrip').includes(spell.ref)" :disabled="spellChoiceDisabled('cantrip', spell, classSpells.requirements.cantrip_count)" @change="toggleSpell('cantrip', spell, classSpells.requirements.cantrip_count)"><span><strong>{{ spell.name }}</strong><small>{{ spellMeta(spell) }}</small></span></label></div></div>
+          <div v-if="classSpells.requirements.cantrip_count" class="spell-group"><b>{{ text(`戏法（${selectedSpellRefs('cantrip').length} / ${classSpells.requirements.cantrip_count}）`, `Cantrips (${selectedSpellRefs('cantrip').length} / ${classSpells.requirements.cantrip_count})`) }}</b><div class="spell-grid"><label v-for="spell in classSpells.cantrips" :key="spell.ref" :class="{ picked: selectedSpellRefs('cantrip').includes(spell.ref), unavailable: spellChoiceDisabled('cantrip', spell, classSpells.requirements.cantrip_count) }"><input type="checkbox" :checked="selectedSpellRefs('cantrip').includes(spell.ref)" :disabled="spellChoiceDisabled('cantrip', spell, classSpells.requirements.cantrip_count)" @change="toggleSpell('cantrip', spell, classSpells.requirements.cantrip_count)"><span><strong>{{ spell.name }}</strong><small>{{ spellMeta(spell) }}</small><small v-if="spellDetailLine(spell)" class="spell-detail-line">{{ spellDetailLine(spell) }}</small></span></label></div></div>
           <label class="spell-search"><span>{{ text('搜索可选法术', 'Search eligible spells') }}</span><input v-model.trim="spellSearch" type="search" :placeholder="text('名称或学派', 'Name or school')"></label>
-          <div v-if="classSpells.requirements.spellbook_minimum" class="spell-group"><b>{{ text(`法术书（${selectedSpellRefs('spellbook').length} / ${classSpells.requirements.spellbook_minimum}）`, `Spellbook (${selectedSpellRefs('spellbook').length} / ${classSpells.requirements.spellbook_minimum})`) }}</b><div class="spell-grid"><label v-for="spell in visibleLeveledSpells" :key="`book-${spell.ref}`" :class="{ picked: selectedSpellRefs('spellbook').includes(spell.ref), unavailable: spellChoiceDisabled('spellbook', spell, classSpells.requirements.spellbook_minimum) }"><input type="checkbox" :checked="selectedSpellRefs('spellbook').includes(spell.ref)" :disabled="spellChoiceDisabled('spellbook', spell, classSpells.requirements.spellbook_minimum)" @change="toggleSpell('spellbook', spell, classSpells.requirements.spellbook_minimum)"><span><strong>{{ spell.name }}</strong><small>{{ spellMeta(spell) }}</small></span></label></div></div>
-          <div v-if="classSpells.requirements.prepared_spell_count" class="spell-group"><b>{{ text(`准备法术（${selectedSpellRefs('prepared_spell').length} / ${classSpells.requirements.prepared_spell_count}）`, `Prepared spells (${selectedSpellRefs('prepared_spell').length} / ${classSpells.requirements.prepared_spell_count})`) }}</b><p v-if="classSpells.requirements.spellbook_minimum">{{ text('法师只能从已经写入法术书的法术中准备。', 'A Wizard prepares only spells already recorded in the spellbook.') }}</p><div class="spell-grid"><label v-for="spell in visibleLeveledSpells" :key="`prepared-${spell.ref}`" :class="{ picked: selectedSpellRefs('prepared_spell').includes(spell.ref), unavailable: spellChoiceDisabled('prepared_spell', spell, classSpells.requirements.prepared_spell_count) }"><input type="checkbox" :disabled="spellChoiceDisabled('prepared_spell', spell, classSpells.requirements.prepared_spell_count)" :checked="selectedSpellRefs('prepared_spell').includes(spell.ref)" @change="toggleSpell('prepared_spell', spell, classSpells.requirements.prepared_spell_count)"><span><strong>{{ spell.name }}</strong><small>{{ spellMeta(spell) }}</small></span></label></div></div>
+          <div v-if="classSpells.requirements.spellbook_minimum" class="spell-group"><b>{{ text(`法术书（${selectedSpellRefs('spellbook').length} / ${classSpells.requirements.spellbook_minimum}）`, `Spellbook (${selectedSpellRefs('spellbook').length} / ${classSpells.requirements.spellbook_minimum})`) }}</b><div class="spell-grid"><label v-for="spell in visibleLeveledSpells" :key="`book-${spell.ref}`" :class="{ picked: selectedSpellRefs('spellbook').includes(spell.ref), unavailable: spellChoiceDisabled('spellbook', spell, classSpells.requirements.spellbook_minimum) }"><input type="checkbox" :checked="selectedSpellRefs('spellbook').includes(spell.ref)" :disabled="spellChoiceDisabled('spellbook', spell, classSpells.requirements.spellbook_minimum)" @change="toggleSpell('spellbook', spell, classSpells.requirements.spellbook_minimum)"><span><strong>{{ spell.name }}</strong><small>{{ spellMeta(spell) }}</small><small v-if="spellDetailLine(spell)" class="spell-detail-line">{{ spellDetailLine(spell) }}</small></span></label></div></div>
+          <div v-if="classSpells.requirements.prepared_spell_count" class="spell-group"><b>{{ text(`准备法术（${selectedSpellRefs('prepared_spell').length} / ${classSpells.requirements.prepared_spell_count}）`, `Prepared spells (${selectedSpellRefs('prepared_spell').length} / ${classSpells.requirements.prepared_spell_count})`) }}</b><p v-if="classSpells.requirements.spellbook_minimum">{{ text('法师只能从已经写入法术书的法术中准备。', 'A Wizard prepares only spells already recorded in the spellbook.') }}</p><div class="spell-grid"><label v-for="spell in visibleLeveledSpells" :key="`prepared-${spell.ref}`" :class="{ picked: selectedSpellRefs('prepared_spell').includes(spell.ref), unavailable: spellChoiceDisabled('prepared_spell', spell, classSpells.requirements.prepared_spell_count) }"><input type="checkbox" :disabled="spellChoiceDisabled('prepared_spell', spell, classSpells.requirements.prepared_spell_count)" :checked="selectedSpellRefs('prepared_spell').includes(spell.ref)" @change="toggleSpell('prepared_spell', spell, classSpells.requirements.prepared_spell_count)"><span><strong>{{ spell.name }}</strong><small>{{ spellMeta(spell) }}</small><small v-if="spellDetailLine(spell)" class="spell-detail-line">{{ spellDetailLine(spell) }}</small></span></label></div></div>
           <code v-if="sourceVisible">srd-5.2.1:p99:spell-lists</code>
         </fieldset>
         <fieldset><legend>{{ text('职业起始装备', 'Class starting equipment') }}</legend><ChoiceGrid v-model="draft.equipment_package_ref" :choices="choices.equipment_packages" compact :source-visible="sourceVisible" /></fieldset>
@@ -860,7 +988,14 @@ label { display: grid; gap: 6px; color: var(--df-text-secondary); } input, selec
 .field-help { color: var(--df-text-muted); font-size: 12px; line-height: 1.5; }
 .ability-methods, .check-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }.ability-methods label, .check-grid label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px; border-radius: 8px; background: var(--df-surface-2); }.ability-methods input, .check-grid input { width: 22px; height: 22px; min-height: 22px; }
 .check-grid label.unavailable { opacity: .5; cursor: not-allowed; }
-.ability-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; }.ability-grid label { padding: 12px; border: 1px solid var(--df-border-soft); border-radius: 12px; text-align: center; }.ability-grid input { width: 100%; font-size: 19px; text-align: center; }.ability-grid small { color: var(--df-text-muted); }
+.ability-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 9px; }.ability-grid label { padding: 12px; border: 1px solid var(--df-border-soft); border-radius: 12px; text-align: center; }.ability-grid input, .ability-grid select { width: 100%; font-size: 18px; text-align: center; }.ability-grid small { color: var(--df-text-muted); }
+.ability-swap-select { margin-top: 4px; font-size: 12px !important; min-height: 30px !important; padding: 2px 4px !important; }
+.rolled-pool-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+.rolled-chip { display: inline-flex; align-items: baseline; gap: 5px; padding: 6px 10px; border: 1px solid var(--df-border-soft); border-radius: 9px; background: var(--df-surface-2); font-size: 13px; }
+.rolled-chip strong { color: var(--df-accent-strong); font-size: 16px; }
+.rolled-chip small { color: var(--df-text-muted); font-size: 11px; }
+.spell-detail-line { font-size: 11px; opacity: .88; }
+.name-field textarea { width: 100%; min-height: 64px; border: 1px solid var(--df-border-soft); border-radius: 9px; background: var(--df-control-bg); color: var(--df-text); padding: 8px 10px; font: inherit; }
 .bonus-editor { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--df-text-muted); }
 .completion-panel { display: grid; gap: 12px; padding: 14px; border: 1px solid color-mix(in srgb, var(--df-accent) 42%, var(--df-border-soft)); border-radius: 14px; background: color-mix(in srgb, var(--df-accent) 8%, var(--df-surface-2)); }
 .completion-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }.completion-head div { display: grid; gap: 4px; }.completion-head span { color: var(--df-text-muted); font-size: 12px; }

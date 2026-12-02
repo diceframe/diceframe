@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from src.localization.messages import t as _t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.features import (
     Dnd2024ClassFeatureResolver,
@@ -51,6 +52,25 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                 "automation_level": entity["automation_level"],
                 "source_ref": entity["source_ref"],
             }
+            if kind == "background":
+                skill_names = [
+                    str((self.bundle.get("skill", _ref_id(str(ref), "skill")) or {}).get("name") or _ref_id(str(ref), "skill"))
+                    for ref in (entity.get("skill_refs") or [])
+                ]
+                feat_ref = str(entity.get("feat_ref") or "")
+                feat_name = str((self.bundle.get("feat", _ref_id(feat_ref, "feat")) or {}).get("name") or "") if feat_ref else ""
+                result["granted_skills"] = skill_names
+                if feat_name:
+                    result["granted_feat"] = feat_name
+                if skill_names or feat_name:
+                    extras: list[str] = []
+                    joiner = _t("rulesets.dnd2024.builder.joiner", self.bundle.locale)
+                    if skill_names:
+                        extras.append(_t("rulesets.dnd2024.builder.skills_prefix", self.bundle.locale) + joiner.join(skill_names))
+                    if feat_name:
+                        extras.append(_t("rulesets.dnd2024.builder.feat_prefix", self.bundle.locale) + feat_name)
+                    base_summary = str(result.get("summary") or "").strip()
+                    result["summary"] = (f"{base_summary} · " if base_summary else "") + " · ".join(extras)
             if kind == "equipment_package":
                 grants = entity.get("item_grants") or []
                 details: list[dict[str, Any]] = []

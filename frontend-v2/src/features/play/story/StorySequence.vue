@@ -17,11 +17,18 @@ const props = defineProps<{
   gameKey?: string
   round?: number
   ttsLanguage?: string
+  resolveVoice?: (segment: StorySequence['segments'][number]) => string | undefined
 }>()
 const { t } = useLocale()
 const groups = computed(() => groupStorySegments(props.story))
-function speech(text: string, id: string): void {
-  ttsToggle(text, `story:${props.round || 0}:${id}`, { lang: props.ttsLanguage, gameKey: props.gameKey, role: 'gm' })
+function speech(segment: StorySequence['segments'][number]): void {
+  const voice = props.resolveVoice?.(segment) || undefined
+  ttsToggle(segment.text, `story:${props.round || 0}:${segment.id}`, {
+    lang: props.ttsLanguage,
+    gameKey: props.gameKey,
+    role: 'gm',
+    voice,
+  })
 }
 function fallback(segment: StorySequence['segments'][number]) {
   return speakerFallback(segment.speaker_id, segment.speaker_name)
@@ -50,7 +57,7 @@ function fallback(segment: StorySequence['segments'][number]) {
         </header>
         <p v-for="segment in group.segments" :key="segment.id" class="story-dialogue-bubble" :class="{ 'with-speech': ttsSupported() }">
           <span class="story-dialogue-text" v-html="highlightKeywords(segment.text, lore)" />
-          <button v-if="ttsSupported()" type="button" class="story-speech-button" :aria-label="t('ttsSpeakGm')" :title="t('ttsSpeakGm')" @click="speech(segment.text, segment.id)"><NIcon :component="VolumeHighOutline" :size="16" /></button>
+          <button v-if="ttsSupported()" type="button" class="story-speech-button" :aria-label="t('ttsSpeakGm')" :title="t('ttsSpeakGm')" @click="speech(segment)"><NIcon :component="VolumeHighOutline" :size="16" /></button>
         </p>
       </article>
     </template>

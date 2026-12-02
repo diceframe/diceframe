@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from src.localization.messages import t as _t
+from .archetypes import ARCHETYPE_REF_MAP, is_archetype_ref, resolve_archetype_voice
 from .contracts import (
     SUPPORTED_AUDIO_FORMATS,
     SUPPORTED_PROVIDER_IDS,
@@ -19,7 +21,17 @@ from .contracts import (
     SpeechRequest,
     VoiceProfile,
 )
-from .providers import EdgeTtsProvider, GptSovitsProvider, OpenAICompatibleProvider, ProviderError, SpeechProvider
+from .local_models import LocalKokoroModelManager, LocalTtsModelError, MODEL_ID as KOKORO_MODEL_ID
+from .local_service import LocalKokoroService
+from .providers import (
+    EdgeTtsProvider,
+    GptSovitsProvider,
+    LocalKokoroProvider,
+    OpenAICompatibleProvider,
+    ProviderError,
+    SpeechProvider,
+    fetch_openai_compatible_voices,
+)
 from .profile_store import VoiceProfileStore
 
 
@@ -40,6 +52,7 @@ class SpeechService:
         *,
         proxy_url: str = "",
         profiles_dir: Path | None = None,
+        models_dir: Path | None = None,
     ) -> None:
         self.provider_id = str(config.get("tts_provider") or "browser").strip()
         self.base_url = str(config.get("tts_base_url") or "").strip()
@@ -55,6 +68,13 @@ class SpeechService:
         self.cache_dir = cache_dir.resolve()
         self.profile_store = VoiceProfileStore(profiles_dir or (self.cache_dir.parent / "tts-profiles"))
         self.proxy_url = "" if _is_local_endpoint(self.base_url) else proxy_url
+        self._raw_proxy_url = str(proxy_url or "").strip()
+        self.local_kokoro_manager = LocalKokoroModelManager(
+            models_dir or (self.cache_dir.parent / "models" / "tts"),
+            proxy_url=self._raw_proxy_url,
+        )
+        self.local_kokoro_service = LocalKokoroService(self.local_kokoro_manager)
+        self._remote_voices: list[dict[str, Any]] = []
         self._locks: dict[str, asyncio.Lock] = {}
         self._validate_config()
 
@@ -110,10 +130,20 @@ class SpeechService:
             raise SpeechServiceError("朗读文本不能为空")
         if len(clean_text) > MAX_SPEECH_TEXT_CHARS:
             raise SpeechServiceError(f"单段朗读不能超过 {MAX_SPEECH_TEXT_CHARS} 个字符")
+        requested_voice = str(request.voice or self.default_voice).strip()
+        language = str(request.language or "zh-CN").strip()
+        if is_archetype_ref(requested_voice):
+            if requested_voice not in ARCHETYPE_REF_MAP:
+                raise SpeechServiceError(_t("tts.messages.unknown_archetype", voice=requested_voice))
+            mapped = resolve_archetype_voice(self.provider_id, requested_voice, language=language)
+            if mapped:
+                requested_voice = mapped
+            elif self.provider_id == "gpt-sovits":
+                raise SpeechServiceError(_t("tts.messages.gpt_sovits_profile_required"))
         normalized = SpeechRequest(
             text=clean_text,
-            voice=str(request.voice or self.default_voice).strip(),
-            language=str(request.language or "zh-CN").strip(),
+            voice=requested_voice,
+            language=language,
             speed=max(0.5, min(float(request.speed), 5.0)),
         )
         profile = self._resolve_voice(normalized.voice, voice_profiles or [])
@@ -153,7 +183,41 @@ class SpeechService:
             return GptSovitsProvider(**kwargs)
         if self.provider_id == "edge-tts":
             return EdgeTtsProvider(**kwargs)
+        if self.provider_id == "local-kokoro":
+            return LocalKokoroProvider(local_service=self.local_kokoro_service, **kwargs)
         raise SpeechServiceError(f"不支持的 TTS provider：{self.provider_id}")
+
+    def local_tts_status(self) -> dict[str, Any]:
+        return self.local_kokoro_manager.verify_installed(KOKORO_MODEL_ID)
+
+    async def install_local_tts(self) -> dict[str, Any]:
+        try:
+            return await self.local_kokoro_manager.install()
+        except LocalTtsModelError as exc:
+            raise SpeechServiceError(str(exc)) from exc
+
+    def uninstall_local_tts(self) -> dict[str, Any]:
+        self.local_kokoro_service.stop_sync()
+        try:
+            return self.local_kokoro_manager.uninstall(active_provider=self.provider_id)
+        except LocalTtsModelError as exc:
+            raise SpeechServiceError(str(exc)) from exc
+
+    def cached_remote_voices(self) -> list[dict[str, Any]]:
+        return list(self._remote_voices)
+
+    async def refresh_remote_voices(self) -> list[dict[str, Any]]:
+        if self.provider_id != "openai-compatible" or not self.base_url:
+            self._remote_voices = []
+            return []
+        voices = await fetch_openai_compatible_voices(
+            base_url=self.base_url,
+            api_key=self.api_key,
+            proxy_url=self.proxy_url,
+            timeout_seconds=min(10.0, self.timeout_seconds),
+        )
+        self._remote_voices = voices
+        return list(voices)
 
     def _resolve_voice(self, voice_id: str, profiles: list[dict[str, Any]]) -> VoiceProfile | None:
         match = next((item for item in profiles if str(item.get("id") or "") == voice_id), None)
@@ -249,8 +313,8 @@ class SpeechService:
             raise ValueError(f"不支持的 TTS provider：{self.provider_id}")
         if self.audio_format not in SUPPORTED_AUDIO_FORMATS:
             raise ValueError(f"不支持的 TTS 音频格式：{self.audio_format}")
-        # edge-tts 由 provider 内置固定端点，无需 Base URL；其余后端引擎必须显式指定。
-        if self.backend_enabled and self.provider_id != "edge-tts":
+        # edge-tts 与 local-kokoro 无需外部 Base URL；其余后端引擎必须显式指定。
+        if self.backend_enabled and self.provider_id not in {"edge-tts", "local-kokoro"}:
             parsed = urlparse(self.base_url)
             if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
                 raise ValueError("TTS Base URL 必须是无内嵌凭据的 http(s) 地址")

@@ -186,6 +186,26 @@ class WebAccessControl:
 
         if request.method == "GET" and request.path == "/api/config":
             return await handler(request)
+        if request.method == "GET" and request.path == "/api/tts/voices":
+            return await handler(request)
+        if request.method == "POST" and request.path == "/api/tts/preview":
+            return await handler(request)
+        if request.method == "POST" and request.path == "/api/player-passports":
+            return await handler(request)
+        if request.method == "GET" and request.path == "/api/player-passports/me":
+            return await handler(request)
+        if (
+            request.headers.get("X-Player-Passport")
+            and (
+                request.path == "/api/character-cards"
+                or (
+                    request.path.startswith("/api/character-cards/")
+                    and request.path.count("/") == 3
+                    and request.method in {"PUT", "DELETE"}
+                )
+            )
+        ):
+            return await handler(request)
         if request.method == "GET" and request.path == "/api/announcements":
             return await handler(request)
         if request.method == "GET" and request.path.startswith("/api/legal/"):
@@ -395,7 +415,7 @@ class WebAccessControl:
             and (
                 (
                     parts[3] == "builder"
-                    and parts[4] in {"choices", "validate", "derive", "finalize"}
+                    and parts[4] in {"choices", "validate", "derive", "finalize", "roll-abilities"}
                 )
                 or (
                     parts[3] == "advancement"
@@ -616,6 +636,7 @@ class WebAccessControl:
             "map-background-asset",
             "generated-images",
             "roll-requests",
+            "sheet-proposals",
         }:
             return "seat"
         if request.method == "POST" and tail in {
@@ -630,6 +651,7 @@ class WebAccessControl:
             "generated-images",
             "character",
             "roll-requests",
+            "sheet-proposals",
         }:
             return "seat"
         if (

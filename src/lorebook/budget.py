@@ -14,16 +14,33 @@ overall 预算的数值**不在这里推导**：provider context-window 的唯�
 from __future__ import annotations
 from typing import Any, Callable
 
-# ``apply_token_budget`` 默认估算口径：4 字符 ≈ 1 token。
+# ``apply_token_budget`` 默认估算口径：
+# ASCII 约 4 字符 ≈ 1 token；非 ASCII（CJK 等）约 1 字符 ≈ 1.5 token。
 CHARS_PER_TOKEN = 4
+_TIER_PRIORITY = {"core": 0, "background": 1, "archived": 2}
+
+
+def estimate_text_tokens(text: str) -> int:
+    raw = str(text or "")
+    if not raw:
+        return 0
+    ascii_chars = sum(1 for ch in raw if ord(ch) < 128)
+    non_ascii_chars = len(raw) - ascii_chars
+    estimated = (ascii_chars / CHARS_PER_TOKEN) + (non_ascii_chars * 1.5)
+    return max(1, int(round(estimated)))
 
 
 def estimate_entry_tokens(entry: dict[str, Any]) -> int:
-    return max(1, len(str(entry.get("content", ""))) // CHARS_PER_TOKEN)
+    title = str(entry.get("title") or "")
+    content = str(entry.get("content") or "")
+    combined = f"{title}\n{content}" if title else content
+    return max(1, estimate_text_tokens(combined))
 
 
 def estimate_entry_chars(entry: dict[str, Any]) -> int:
-    return max(1, len(str(entry.get("content", ""))))
+    title = str(entry.get("title") or "")
+    content = str(entry.get("content") or "")
+    return max(1, len(title) + len(content))
 
 
 def max_entries_within_budget(
@@ -50,7 +67,17 @@ def max_entries_within_budget(
 
 
 def entry_sort_key(entry: dict[str, Any], *, recursive: bool = False, semantic_only: bool = False) -> tuple:
-    return (0 if entry.get("is_constant") else 1, 0 if entry.get("_direct_match") else 1, -int(entry.get("priority", 0) or 0), int(entry.get("order", 100) or 100), 1 if recursive else 0, 1 if semantic_only else 0, str(entry.get("id", "")))
+    tier_rank = _TIER_PRIORITY.get(str(entry.get("tier") or "background").strip().lower(), 1)
+    return (
+        0 if entry.get("is_constant") else 1,
+        0 if entry.get("_direct_match") else 1,
+        tier_rank,
+        -int(entry.get("priority", 0) or 0),
+        int(entry.get("order", 100) or 100),
+        1 if recursive else 0,
+        1 if semantic_only else 0,
+        str(entry.get("id", "")),
+    )
 
 
 def annotated_entry_sort_key(entry: dict[str, Any]) -> tuple:
@@ -69,7 +96,7 @@ def annotated_entry_sort_key(entry: dict[str, Any]) -> tuple:
 def apply_token_budget(entries: list[dict[str, Any]], budget: int | None, *, estimate: callable | None = None) -> tuple[list[dict[str, Any]], list[str]]:
     if budget is None or budget <= 0:
         return entries, []
-    estimate = estimate or (lambda row: max(1, len(str(row.get("content", ""))) // 4))
+    estimate = estimate or estimate_entry_tokens
     included, omitted, used = [], [], 0
     for entry in sorted(entries, key=annotated_entry_sort_key):
         cost = int(estimate(entry))

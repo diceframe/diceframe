@@ -2655,7 +2655,7 @@ export interface AppConfig {
   bot_token?: SecretField
   bot_token_source?: 'env' | 'generated'
   update_channel?: 'stable' | 'preview'
-  tts_provider?: 'browser' | 'openai-compatible' | 'gpt-sovits' | 'edge-tts'
+  tts_provider?: 'browser' | 'openai-compatible' | 'gpt-sovits' | 'edge-tts' | 'local-kokoro'
   tts_model?: string
   tts_audio_format?: 'mp3' | 'opus' | 'aac' | 'flac' | 'wav' | 'pcm'
   tts_default_voice?: string
@@ -2734,9 +2734,19 @@ export interface TtsPersonalVoiceProfilesResponse {
   total: number
 }
 
+export interface TtsVoiceArchetype {
+  id: string
+  archetype_id: string
+  gender: 'male' | 'female' | 'neutral' | string
+  age_group: string
+  browser_pitch: number
+  browser_rate: number
+  browser_tokens: string[]
+}
+
 export interface TtsVoiceCatalog {
   ok: boolean
-  provider: 'browser' | 'openai-compatible' | 'gpt-sovits' | 'edge-tts'
+  provider: 'browser' | 'openai-compatible' | 'gpt-sovits' | 'edge-tts' | 'local-kokoro'
   backend_enabled: boolean
   model?: string
   audio_format?: string
@@ -2745,6 +2755,7 @@ export interface TtsVoiceCatalog {
   player_voice?: string
   max_text_chars?: number
   voices: TtsVoiceProfile[]
+  archetypes?: TtsVoiceArchetype[]
 }
 
 export interface TtsSpeechRequest {

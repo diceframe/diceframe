@@ -879,7 +879,13 @@ async def _update_character_authority(
         key: value for key, value in dict(updates).items()
         if key in EDITABLE_SHEET_FIELDS or key in _special_stat_fields(dependencies, inst)
     }
-    if not gm_authority:
+    session_zero_free_edit = (
+        not gm_authority
+        and isinstance(getattr(inst, "config", None), dict)
+        and bool(inst.config.get("allow_player_sheet_edit", False))
+        and not bool(inst.has_seat_activity(user_id))
+    )
+    if not gm_authority and not session_zero_free_edit:
         denied = player_field_violations(
             inst.get_character_sheet(user_id), updates,
             rule_attrs=_get_rule_attrs_for_game(dependencies, inst),
@@ -1152,6 +1158,11 @@ def _validated_voice_profile(value: Any) -> str | None:
         raise ValueError(t("webui.services.characters.personal_voice_id_invalid"))
     if text.startswith(_PLUGIN_VOICE_PREFIX) and len(text) <= len(_PLUGIN_VOICE_PREFIX):
         raise ValueError(t("webui.services.characters.plugin_voice_id_invalid"))
+    if text.startswith("archetype:"):
+        from src.tts.archetypes import ARCHETYPE_REF_MAP
+
+        if text not in ARCHETYPE_REF_MAP:
+            raise ValueError(t("webui.services.characters.voice_binding_invalid"))
     return text
 
 

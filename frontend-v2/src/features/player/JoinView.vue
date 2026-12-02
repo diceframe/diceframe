@@ -10,6 +10,8 @@ import { attrDisplayName, suggestedAttributes, skillPointBudget, skillPointCost 
 import { useLocale, type Locale } from '@/composables/useLocale'
 import { UI_LOCALES, uiLocaleLabel } from '@/i18n'
 import { useConfirm } from '@/composables/useConfirm'
+import { useToast } from '@/composables/useToast'
+import { listLocalCards, saveLocalCard } from '@/utils/localCardVault'
 import { characterCardNeedsConversion, characterCardRuleName } from '@/utils/characterCards'
 import { joinSkillsPayload } from '@/features/player/joinSkills'
 import { activePeerGameClient } from '@/peer/game/bridge'
@@ -38,6 +40,7 @@ interface JoinForm {
 const route = useRoute(), router = useRouter()
 const { locale, setLocale, t } = useLocale()
 const { confirm } = useConfirm()
+const toast = useToast()
 const gameKey = computed(() => String(route.query.game || ''))
 // A pre-token takeover link named the seat by its public uid; it no longer
 // proves anything, so it only tells the player to ask for a new link.
@@ -277,7 +280,12 @@ async function loadGameData() {
     rulesetRuntime.value = c.ruleset_runtime || null
     attrTotal.value = Number(c.rule_attrs_total || ruleMeta.value.attribute_points || 0) || inferredAttrTotal.value
     form.value.attributes = suggestedAttributes(attrs.value, attrLimit.value)
-    cards.value = k.cards || []
+    const localVaultCards = listLocalCards().map(card => ({
+      ...card,
+      source: 'local_vault',
+    })) as CharacterCard[]
+    const serverCards = k.cards || []
+    cards.value = [...localVaultCards, ...serverCards]
     sheetReady.value = true
   } catch (e: unknown) { error.value = errorMessage(e) }
 }
@@ -521,9 +529,12 @@ async function create() {
       <label v-if="cards.length" class="sheet-field">{{ t('chooseFromSharedLibrary') }}
         <select @change="applyCard">
           <option value="">{{ t('newCharacterCard') }}</option>
-          <option v-for="(c, i) in cards" :key="c.character_name || i" :value="i">{{ c.character_name }} · {{ c.race }} {{ c.class }}</option>
+          <option v-for="(c, i) in cards" :key="(c as Record<string, unknown>).id as string || c.character_name || i" :value="i">{{ c.source === 'local_vault' ? `[${t('localCardVaultTag')}] ` : '' }}{{ c.character_name }} · {{ c.race }} {{ c.class }}</option>
         </select>
       </label>
+      <div class="local-vault-save-row">
+        <button type="button" class="secondary-btn" @click="saveLocalCard({ character_name: form.character_name.trim() || t('unnamed'), race: form.race, class: form.class, background: form.background, attributes: { ...form.attributes }, skills: form.skills.filter(s => s.name.trim()).map(s => ({ name: s.name.trim(), value: Number(s.value) || 0, ...(s.effect ? { effect: s.effect } : {}) })), portrait: form.portrait || undefined }); toast.success(t('savedToLocalVault'))">{{ t('saveDraftToLocalVault') }}</button>
+      </div>
 
       <section class="sheet-section">
         <h3>{{ t('identityStep') }}</h3>
@@ -754,7 +765,7 @@ async function create() {
   .join-progress li { display: grid; justify-items: center; gap: 4px; text-align: center; }
   .join-progress li span:last-child { max-width: 100%; font-size: 11px; }
 }
-@media (min-width: 561px) and (max-width: 760px) {
+@media (min-width: 561px) and (max-width: 900px) {
   .join-content-layout { display: block; width: calc(100% - 24px); }
   .join-party-preview { position: static; margin-top: 14px; }
 }
