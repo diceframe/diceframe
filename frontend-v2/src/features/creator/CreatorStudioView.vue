@@ -687,7 +687,7 @@ watch(projectId, load)
                 data-testid="wb-fix-config-schema"
                 :disabled="projectAction === 'save'"
                 @click="applyDiagnosticFix(diag)"
-              >{{ zh ? `一键补齐 ${diag.target_path || 'config.schema.json'}` : `Create ${diag.target_path || 'config.schema.json'}` }}</button>
+              >{{ syncCopy.createMissingFile(diag.target_path || 'config.schema.json') }}</button>
             </div>
           </div>
           <div class="wb-pop-foot">
@@ -697,7 +697,7 @@ watch(projectId, load)
               class="wb-btn"
               data-testid="wb-send-errors-ai"
               @click="sendDiagnosticsToAi(displayedPublishDiagnostics)"
-            >{{ zh ? '发给 AI 助手修复' : 'Ask AI to fix' }}</button>
+            >{{ syncCopy.askAiToFix }}</button>
             <button v-if="publishValidate === 'fail' || publishBuild === 'fail' || publishSubmit === 'fail'" type="button" class="wb-btn" @click="runPublish">{{ zh ? '重试' : 'Retry' }}</button>
             <NButton v-if="publishSubmit === 'ok'" size="small" secondary @click="publishOpen = false">{{ t('creatorPublishDone') }}</NButton>
           </div>
@@ -729,13 +729,13 @@ watch(projectId, load)
           data-testid="wb-fix-config-schema"
           :disabled="projectAction === 'save'"
           @click="applyDiagnosticFix(diag)"
-        >{{ zh ? `一键补齐 ${diag.target_path || 'config.schema.json'}` : `Create ${diag.target_path || 'config.schema.json'}` }}</button>
+        >{{ syncCopy.createMissingFile(diag.target_path || 'config.schema.json') }}</button>
         <button
           type="button"
           class="wb-btn"
           data-testid="wb-send-errors-ai"
           @click="sendDiagnosticsToAi(validateDiagnostics)"
-        >{{ zh ? '发给 AI 助手修复' : 'Ask AI to fix' }}</button>
+        >{{ syncCopy.askAiToFix }}</button>
       </div>
     </div>
     <p v-else-if="notice" class="wb-notice" role="status">{{ notice }}</p>
@@ -757,7 +757,7 @@ watch(projectId, load)
 
     <div v-else-if="project" ref="bodyEl" class="wb-body" :class="{ 'nav-open': navOpen, 'ai-collapsed': aiCollapsed, 'is-resizing': Boolean(draggingPane) }">
       <div v-if="navOpen" class="wb-backdrop" @click="navOpen = false"></div>
-      <nav class="wb-life" role="group" :aria-label="zh ? '创作流程' : 'Flow'">
+      <nav class="wb-life" role="group" :aria-label="syncCopy.creationFlowLabel">
         <button
           v-for="phase in lifecycle"
           :key="phase.key"
@@ -793,7 +793,7 @@ watch(projectId, load)
         :aria-valuemin="MIN_NAV_WIDTH"
         :aria-valuemax="MAX_NAV_WIDTH"
         :aria-valuenow="navWidth"
-        :title="zh ? '拖动调整目录宽度，双击重置' : 'Drag to resize navigation; double-click to reset'"
+        :title="syncCopy.resizeNavHint"
         @pointerdown="startPaneResize('nav', $event)"
         @dblclick="resetPaneWidth('nav')"
         @keydown="onSplitterKeydown('nav', $event)"
@@ -829,7 +829,7 @@ watch(projectId, load)
         :aria-valuemin="MIN_AI_WIDTH"
         :aria-valuemax="MAX_AI_WIDTH"
         :aria-valuenow="aiWidth"
-        :title="zh ? '拖动调整 AI 助手宽度，双击重置' : 'Drag to resize AI panel; double-click to reset'"
+        :title="syncCopy.resizeAiHint"
         @pointerdown="startPaneResize('ai', $event)"
         @dblclick="resetPaneWidth('ai')"
         @keydown="onSplitterKeydown('ai', $event)"

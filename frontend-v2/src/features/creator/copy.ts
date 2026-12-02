@@ -147,6 +147,11 @@ export type CreatorSyncCopy = {
   centerExternalUpdated: (revision: number) => string
   refreshPreviewShort: string
   keepEdits: string
+  createMissingFile: (path: string) => string
+  askAiToFix: string
+  creationFlowLabel: string
+  resizeNavHint: string
+  resizeAiHint: string
 }
 
 const syncValues: Record<Locale, CreatorSyncCopy> = {
@@ -161,6 +166,11 @@ const syncValues: Record<Locale, CreatorSyncCopy> = {
     centerExternalUpdated: (revision) => `当前文件已在后台更新（r${revision}），是否用最新内容刷新预览？`,
     refreshPreviewShort: '刷新预览',
     keepEdits: '保留当前编辑',
+    createMissingFile: (path) => `一键补齐 ${path}`,
+    askAiToFix: '发给 AI 助手修复',
+    creationFlowLabel: '创作流程',
+    resizeNavHint: '拖动调整目录宽度，双击重置',
+    resizeAiHint: '拖动调整 AI 助手宽度，双击重置',
   },
   en: {
     agentUpdatedSummary: (revision, paths) => `AI updated project (r${revision})${paths.length ? `: ${paths.slice(0, 2).join(', ')}${paths.length > 2 ? ` (+${paths.length - 2} more)` : ''}` : ''}. Directory synced.`,
@@ -173,6 +183,11 @@ const syncValues: Record<Locale, CreatorSyncCopy> = {
     centerExternalUpdated: (revision) => `Current file updated to r${revision}. Refresh preview with latest content?`,
     refreshPreviewShort: 'Refresh preview',
     keepEdits: 'Keep my edits',
+    createMissingFile: (path) => `Create ${path}`,
+    askAiToFix: 'Ask AI to fix',
+    creationFlowLabel: 'Flow',
+    resizeNavHint: 'Drag to resize navigation; double-click to reset',
+    resizeAiHint: 'Drag to resize AI panel; double-click to reset',
   },
   ja: {
     agentUpdatedSummary: (revision, paths) => `AI がプロジェクトを更新しました（r${revision}）${paths.length ? `：${paths.slice(0, 2).join('、')}${paths.length > 2 ? ` ほか ${paths.length - 2} 件` : ''}` : ''}。ディレクトリを同期しました。`,
@@ -185,6 +200,11 @@ const syncValues: Record<Locale, CreatorSyncCopy> = {
     centerExternalUpdated: (revision) => `現在のファイルがバックグラウンドで更新されました（r${revision}）。最新内容でプレビューを更新しますか？`,
     refreshPreviewShort: 'プレビュー更新',
     keepEdits: '編集を保持',
+    createMissingFile: (path) => `${path} を自動作成`,
+    askAiToFix: 'AI アシスタントに修正を依頼',
+    creationFlowLabel: '制作フロー',
+    resizeNavHint: 'ドラッグで目次の幅を調整、ダブルクリックでリセット',
+    resizeAiHint: 'ドラッグで AI パネルの幅を調整、ダブルクリックでリセット',
   },
   de: {
     agentUpdatedSummary: (revision, paths) => `KI hat das Projekt aktualisiert (r${revision})${paths.length ? `: ${paths.slice(0, 2).join(', ')}${paths.length > 2 ? ` (+${paths.length - 2} weitere)` : ''}` : ''}. Verzeichnis synchronisiert.`,
@@ -197,6 +217,11 @@ const syncValues: Record<Locale, CreatorSyncCopy> = {
     centerExternalUpdated: (revision) => `Aktuelle Datei wurde im Hintergrund aktualisiert (r${revision}). Vorschau aktualisieren?`,
     refreshPreviewShort: 'Vorschau aktualisieren',
     keepEdits: 'Änderungen behalten',
+    createMissingFile: (path) => `${path} erstellen`,
+    askAiToFix: 'KI um Korrektur bitten',
+    creationFlowLabel: 'Erstellungsablauf',
+    resizeNavHint: 'Ziehen zum Ändern der Verzeichnisbreite; Doppelklick zum Zurücksetzen',
+    resizeAiHint: 'Ziehen zum Ändern der KI-Breite; Doppelklick zum Zurücksetzen',
   },
   ru: {
     agentUpdatedSummary: (revision, paths) => `ИИ обновил проект (r${revision})${paths.length ? `: ${paths.slice(0, 2).join(', ')}${paths.length > 2 ? ` (+ ещё ${paths.length - 2})` : ''}` : ''}. Каталог синхронизирован.`,
@@ -209,6 +234,11 @@ const syncValues: Record<Locale, CreatorSyncCopy> = {
     centerExternalUpdated: (revision) => `Текущий файл обновлён в фоне (r${revision}). Обновить предпросмотр?`,
     refreshPreviewShort: 'Обновить предпросмотр',
     keepEdits: 'Оставить мои правки',
+    createMissingFile: (path) => `Создать ${path}`,
+    askAiToFix: 'Попросить ИИ исправить',
+    creationFlowLabel: 'Этапы создания',
+    resizeNavHint: 'Потяните, чтобы изменить ширину каталога; двойной клик для сброса',
+    resizeAiHint: 'Потяните, чтобы изменить ширину панели ИИ; двойной клик для сброса',
   },
 }
 
