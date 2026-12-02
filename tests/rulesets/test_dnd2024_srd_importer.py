@@ -126,11 +126,11 @@ def test_a_bonus_action_of_an_unmapped_shape_is_a_gap_with_a_reason() -> None:
     账本才看得出下一片该做哪件事。"""
 
     record = _record(actions=[{
-        "name": "Nimble Escape", "action_type": "BONUS_ACTION",
-        "desc": "The goblin takes the Disengage or Hide action.",
+        "name": "Shadow Stealth", "action_type": "BONUS_ACTION",
+        "desc": "While in Dim Light or darkness, the shadow takes the Hide action.",
     }])
 
-    assert IMP.unmapped(record) == ["Nimble Escape (Bonus Action: conversion)"]
+    assert IMP.unmapped(record) == ["Shadow Stealth (Bonus Action: conversion)"]
 
 
 def test_a_recharge_attack_keeps_its_damage_but_loses_its_limit() -> None:
@@ -1072,3 +1072,63 @@ def test_unresolved_only_in_forms_is_removed_without_blocking_later_actions() ->
     IMP.resolve_only_in_forms(actions)
     assert "only_in_forms" not in actions[1]
     assert actions[2]["only_in_forms"] == ["tiger-humanoid-hybrid"]
+
+
+# ---------------------------------------------------------------------------
+# S0-MM10A：附赠动作换标准动作
+# ---------------------------------------------------------------------------
+
+def test_a_take_the_action_bonus_is_a_cost_declaration() -> None:
+    parsed = IMP.parse_convert_action({
+        "name": "Nimble Escape",
+        "desc": "The goblin takes the Disengage or Hide action.",
+    })
+
+    assert parsed["kind"] == "convert_action"
+    assert parsed["cost"] == "bonus_action"
+    assert parsed["grants"] == ["disengage", "hide"]
+
+
+def test_a_three_way_conversion_keeps_every_verb() -> None:
+    parsed = IMP.parse_convert_action({
+        "name": "Cunning Action",
+        "desc": "The spy takes the Dash, Disengage, or Hide action.",
+    })
+
+    assert parsed["grants"] == ["dash", "disengage", "hide"]
+
+
+def test_a_conversion_with_a_light_precondition_is_left_alone() -> None:
+    """Shadow Stealth 的前提是"昏暗或黑暗"，我们没有光照状态。"""
+
+    assert IMP.parse_convert_action({
+        "name": "Shadow Stealth",
+        "desc": "While in Dim Light or darkness, the shadow takes the Hide action.",
+    }) is None
+
+
+def test_a_conversion_with_a_trailing_bonus_is_left_alone() -> None:
+    """"takes the Dash action, it gains +5 AC" —— 后半句是效果，不是成本声明。"""
+
+    assert IMP.parse_convert_action({
+        "name": "Ghostly Dash",
+        "desc": "When the wraith takes the Dash action, it gains +5 AC until the "
+                "end of its next turn.",
+    }) is None
+
+
+def test_two_take_action_sentences_are_not_merged() -> None:
+    """两句分开的转换不能被读成一句——那会把两个能力的成本混成一个。"""
+
+    assert IMP.parse_convert_action({
+        "name": "Double Trick",
+        "desc": "The rogue takes the Disengage action. It can also take the Hide action.",
+    }) is None
+
+
+def test_a_conversion_that_also_resolves_is_left_alone() -> None:
+    assert IMP.parse_convert_action({
+        "name": "Fancy Footwork",
+        "desc": "The duelist takes the Disengage action, and each creature within "
+                "5 feet takes 3 (1d6) Slashing damage.",
+    }) is None

@@ -35,6 +35,7 @@ from ..items.charges import (
 from ..spells.font_of_magic import declaring_class_level
 from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_members
 from . import spatial
+from .validation_conversion import authorize_convert_declaration, convert_spend_events
 from .action_adapter import (
     attack_damage_node,
     average_damage,
@@ -1283,6 +1284,26 @@ class CombatResolutionMixin(
             {"type": "dnd2024.wild_resurgence.used", "actor_id": actor_id,
              "direction": "use_to_slot", "turn_limited": False},
         ]
+
+    def _convert_declaration(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        actor_id: str, intent_type: str,
+    ) -> dict[str, Any] | None:
+        if not str(intent.get("action_id") or ""):
+            return None
+        actor = self._actor_view(instance, combat, actor_id)
+        return authorize_convert_declaration(
+            self._declared_action(actor, intent), intent.get("action_id"), intent_type,
+        )
+
+    @staticmethod
+    def _convert_spend_events(
+        combat: dict[str, Any], actor_id: str, declared: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        resource = CombatResolutionMixin._spend_action_resource(
+            combat, str(declared.get("cost") or "action"),
+        )
+        return convert_spend_events(actor_id, resource)
 
     @staticmethod
     def _basic_action_events(

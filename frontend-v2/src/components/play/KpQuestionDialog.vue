@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { api } from '@/api/client'
 import type { KpQuestionResponse } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import Modal from '@/components/ui/Modal.vue'
 
-const props = defineProps<{ gameKey: string }>()
+const props = withDefaults(defineProps<{ gameKey: string; gmTitle?: string }>(), { gmTitle: 'GM' })
 const emit = defineEmits<{ close: []; shared: [] }>()
 const { t } = useLocale()
+const hostTitle = computed(() => props.gmTitle.trim() || 'GM')
 
 const question = ref('')
 const answer = ref('')
@@ -43,8 +44,8 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <Modal :title="t('kpQuestionTitle')" dialog-class="kp-question-dialog" @close="emit('close')">
-    <p class="kp-question-boundary">{{ t('kpQuestionBoundary') }}</p>
+  <Modal :title="t('kpQuestionTitle', { gm: hostTitle })" dialog-class="kp-question-dialog" @close="emit('close')">
+    <p class="kp-question-boundary">{{ t('kpQuestionBoundary', { gm: hostTitle }) }}</p>
     <label class="kp-question-field">
       <span>{{ t('kpQuestionLabel') }}</span>
       <textarea
@@ -60,18 +61,18 @@ async function submit(): Promise<void> {
       <input v-model="shareWithParty" type="checkbox" :disabled="busy" />
       <span>
         <strong>{{ t('kpQuestionShare') }}</strong>
-        <small>{{ shareWithParty ? t('kpQuestionPartyBoundary') : t('kpQuestionPrivateBoundary') }}</small>
+        <small>{{ shareWithParty ? t('kpQuestionPartyBoundary', { gm: hostTitle }) : t('kpQuestionPrivateBoundary') }}</small>
       </span>
     </label>
     <div v-if="answer" class="kp-question-answer" aria-live="polite">
-      <strong>{{ t('kpQuestionAnswer') }}</strong>
+      <strong>{{ t('kpQuestionAnswer', { gm: hostTitle }) }}</strong>
       <p>{{ answer }}</p>
     </div>
     <p v-if="error" class="kp-question-error" role="alert">{{ error }}</p>
     <template #actions>
       <button type="button" :disabled="busy" @click="emit('close')">{{ t('close') }}</button>
       <button type="button" class="primary" :disabled="busy || !question.trim()" @click="submit">
-        {{ busy ? t('kpQuestionAsking') : t('kpQuestionSubmit') }}
+        {{ busy ? t('kpQuestionAsking', { gm: hostTitle }) : t('kpQuestionSubmit') }}
       </button>
     </template>
   </Modal>

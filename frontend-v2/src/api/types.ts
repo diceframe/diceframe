@@ -145,6 +145,7 @@ export interface CharacterCard extends CharacterSheet {
   source?: string
   schema_version?: number
   rule_id?: string
+  gm_title?: string
   rule_name?: string
   rule_version?: string
   mechanics?: string
@@ -478,6 +479,7 @@ export interface GameDetail {
   world_name?: string
   world_id?: string
   rule_id?: string
+  gm_title?: string
   scene_image?: SceneImageRef
   map_background?: MapBackgroundSelection
   gm_uid?: string
@@ -772,6 +774,7 @@ export interface GameSummary {
   world_name?: string
   world_id?: string
   rule_id?: string
+  gm_title?: string
   scene_image?: SceneImageRef
   map_background?: MapBackgroundSelection
   scene?: string
@@ -839,6 +842,7 @@ export interface GeneratedRuleResponse {
   ok?: boolean
   error?: string
   rule_id?: string
+  gm_title?: string
   rule_name?: string
   description?: string
   source_rule_id?: string
@@ -1025,6 +1029,7 @@ export interface PlayerContextResponse {
 
 export interface RuleMeta {
   rule_id?: string
+  gm_title?: string
   rule_name?: string
   rule_version?: string
   dice_system?: string
@@ -2164,6 +2169,7 @@ export interface RuleSpecialStat extends JsonObject {
 
 export interface RuleTemplate extends JsonObject {
   rule_id?: string
+  gm_title?: string
   rule_name?: string
   source_rule_id?: string
   scene_image?: SceneImageRef

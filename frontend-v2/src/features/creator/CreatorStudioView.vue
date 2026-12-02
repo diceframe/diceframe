@@ -8,7 +8,7 @@ import { moduleApi } from '@/api/modules'
 import { pluginApi } from '@/api/plugins'
 import { promptEnableAfterInstall } from '@/features/plugins/installEnable'
 import type { AgentTask } from '@/api/assistant'
-import { creatorCopy } from './copy'
+import { creatorCopy, creatorSyncCopy } from './copy'
 import { detectProjectKind } from './contentOverview'
 import CreatorAssistantPanel from './CreatorAssistantPanel.vue'
 import SubmissionWizard from './SubmissionWizard.vue'
@@ -24,6 +24,7 @@ const router = useRouter()
 const { locale, t } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
 const copy = computed(() => creatorCopy(locale.value))
+const syncCopy = computed(() => creatorSyncCopy(locale.value))
 
 const projectId = computed(() => String(route.params.projectId || ''))
 const initialPrompt = computed(() => String(route.query.prompt || ''))
@@ -39,6 +40,8 @@ const projectKind = computed<string>(() => project.value?.files ? detectProjectK
 const kindLabel = computed(() => ({ adventure: zh.value ? '冒险' : 'Adventure', rule: zh.value ? '规则' : 'Rule', gameplay: zh.value ? '玩法' : 'Gameplay', toolkit: zh.value ? '工具' : 'Toolkit' }[projectKind.value] || projectKind.value))
 const hasManuscript = computed(() => Object.keys(project.value?.files || {}).some(path => path.startsWith('manuscript/')))
 const manuscriptDiff = ref<Record<string, ManuscriptDiff>>({})
+const pendingAgentUpdate = ref<{ revision: number; paths: string[] } | null>(null)
+const previewRefreshToken = ref(0)
 
 const agentTask = ref<AgentTask | null>(null)
 const run = computed(() => runProgress(agentTask.value, zh.value))
@@ -601,8 +604,11 @@ async function reloadProject(changedPaths: string[] = []) {
     const r = await creatorApi.read(project.value.id)
     project.value = r.project
     void loadCompile()
+    const detectedChanged = changedPaths.length
+      ? changedPaths
+      : Object.keys({ ...previous, ...r.project.files }).filter(path => previous[path] !== r.project.files[path])
     const diffs: Record<string, ManuscriptDiff> = {}
-    for (const path of changedPaths) {
+    for (const path of detectedChanged) {
       if (!path.startsWith('manuscript/')) continue
       const after = r.project.files[path]
       if (after === undefined || after === previous[path]) continue
@@ -610,14 +616,31 @@ async function reloadProject(changedPaths: string[] = []) {
       diffs[path] = { path, lines, ...summarize(lines) }
     }
     manuscriptDiff.value = diffs
-    const changed = changedPaths.find(path => r.project.files[path])
-    if (changed) selectPath(changed)
+    if (detectedChanged.length || r.project.revision !== (pendingAgentUpdate.value?.revision ?? -1)) {
+      pendingAgentUpdate.value = { revision: r.project.revision, paths: detectedChanged }
+    }
   } catch { /* keep state */ }
+}
+
+function openAgentUpdatedPath() {
+  if (!project.value || !pendingAgentUpdate.value) return
+  const target = pendingAgentUpdate.value.paths.find(path => project.value?.files[path] !== undefined)
+  if (target) selectPath(target)
+  previewRefreshToken.value += 1
+  pendingAgentUpdate.value = null
+}
+
+function refreshActivePreview() {
+  previewRefreshToken.value += 1
+  void loadCompile()
+  pendingAgentUpdate.value = null
 }
 
 async function load() {
   if (!projectId.value) return
   loading.value = true; error.value = ''
+  pendingAgentUpdate.value = null
+  manuscriptDiff.value = {}
   try {
     const r = await creatorApi.read(projectId.value)
     project.value = r.project
@@ -716,6 +739,20 @@ watch(projectId, load)
       </div>
     </div>
     <p v-else-if="notice" class="wb-notice" role="status">{{ notice }}</p>
+    <div v-if="pendingAgentUpdate" class="wb-agent-update" role="status" data-testid="creator-agent-update-banner">
+      <span>
+        {{ syncCopy.agentUpdatedSummary(pendingAgentUpdate.revision, pendingAgentUpdate.paths) }}
+      </span>
+      <button v-if="pendingAgentUpdate.paths.length" type="button" class="wb-btn wb-playtest" data-testid="creator-agent-view-changes" @click="openAgentUpdatedPath">
+        {{ syncCopy.viewAndRefreshPreview }}
+      </button>
+      <button type="button" class="wb-btn" data-testid="creator-agent-refresh-preview" @click="refreshActivePreview">
+        {{ syncCopy.refreshPreview }}
+      </button>
+      <button type="button" class="wb-btn" @click="pendingAgentUpdate = null">
+        {{ syncCopy.dismiss }}
+      </button>
+    </div>
     <div v-if="loading" class="wb-loading muted">{{ t('modulesLoading') }}</div>
 
     <div v-else-if="project" ref="bodyEl" class="wb-body" :class="{ 'nav-open': navOpen, 'ai-collapsed': aiCollapsed, 'is-resizing': Boolean(draggingPane) }">
@@ -767,6 +804,7 @@ watch(projectId, load)
           v-if="selection?.view === 'manuscript' && hasManuscript"
           :files="project.files" :revision="project.revision" :busy="projectAction === 'save'"
           :diffs="manuscriptDiff" :references="manuscriptReferences" :undo-to="manuscriptUndoTo"
+          :refresh-token="previewRefreshToken"
           hide-tree :active-path="selection.path"
           @save="saveFileContent" @delete="deleteFile" @undo="undoManuscriptRun" @dismiss-diff="manuscriptDiff = {}"
           @update:active-path="selectPath"
@@ -775,7 +813,7 @@ watch(projectId, load)
           v-else
           :files="project.files" :kind="projectKind" :zh="zh" :view="selection?.view || 'overview'"
           :path="selection?.path" :revision="project.revision" :busy="projectAction === 'save'"
-          :structure="adventureStructure"
+          :structure="adventureStructure" :refresh-token="previewRefreshToken"
           @save="saveFileContent" @remove="deleteFile" @select="selectPath" @source="openSource" @form="backToForm" @create-sub="createSub" @import-files="importFiles" :has-structured-form="!!structuredForPath"
         />
       </main>
@@ -870,6 +908,8 @@ watch(projectId, load)
 .wb-progress-fill.paused { background: var(--df-warning, #e0a34a); }
 .wb-error { padding: 0; margin: 0; font-size: 12px; }
 .wb-notice { padding: 6px 12px; margin: 0; font-size: 12px; color: var(--df-success-strong, var(--df-interactive-strong)); }
+.wb-agent-update { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid color-mix(in srgb, var(--df-interactive) 35%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-1)); font-size: 12px; color: var(--df-text); }
+.wb-agent-update span { flex: 1; min-width: 180px; }
 .wb-loading { padding: 2rem; }
 .wb-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .wb-body.is-resizing { user-select: none; cursor: col-resize; }

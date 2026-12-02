@@ -483,8 +483,8 @@ describe('ProfessionalCharacterCenter', () => {
 
     await wrapper.get('.center-tabs button:nth-child(2)').trigger('click')
     expect((wrapper.findAll('textarea')[3].element as HTMLTextAreaElement).value).toContain('保护每一个')
-    await wrapper.get('.center-tabs button:nth-child(4)').trigger('click')
-    expect(wrapper.findAll('.spell-slot-card')).toHaveLength(3)
+    await wrapper.get('.center-tabs button[data-tab="spells"]').trigger('click')
+    expect(wrapper.findAll('.spell-slot-card')).toHaveLength(2)
     expect(wrapper.text()).toContain('1 环')
     expect(wrapper.text()).toContain('2 / 4')
     expect(wrapper.text()).not.toContain('slots_current')
@@ -507,7 +507,7 @@ describe('ProfessionalCharacterCenter', () => {
       props: { character: featCharacter, target: 'card', cardId: 'card-1', ruleId: 'dnd2024_srd', language: 'zh-CN' },
       global: { stubs: { PortraitPicker: true } },
     })
-    await wrapper.get('.center-tabs button:nth-child(4)').trigger('click')
+    await wrapper.get('.center-tabs button[data-tab="spells"]').trigger('click')
     expect(wrapper.text()).toContain('起源专长法术')
     expect(wrapper.text()).toContain('fire bolt')
     expect(wrapper.text()).toContain('chill touch')

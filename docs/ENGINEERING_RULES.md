@@ -408,6 +408,35 @@ Locale **MUST NOT**：
 
 如果未来 localization architecture 改变，这个 identity/mechanics 契约仍应保留，除非明确做 breaking content-model change。
 
+### 10.5 防硬编码与国际化红线（Anti-Hardcoding & Localization Guardrails）
+
+任何新增或修改的代码 **MUST** 遵守以下四条反硬编码红线，禁止以“先写死以后再抽”作为合入理由：
+
+1. **前端面向用户文案（禁止内联双语硬编码）**：
+   - 前端新增或修改用户可见文案 **MUST** 写入 `frontend-v2/src/i18n/messages/{zh-CN,en,ja,de,ru}.ts` 并通过 `t(...)` 消费；已独立管理文案表的特性目录（如 `copy.ts` / `*Copy.ts`）应统一收敛到该特性文案表，**MUST NOT** 在组件模板或逻辑中新增内联 `zh ? '...' : '...'`、`isZh ? ...` 或裸中文/英文字面量。
+   - 凡修改 `en.ts` 与社区语言（`ja` / `de` / `ru`）对应词条，**MUST** 运行 `npm run locales:review -- --locale <loc> --keys <k1,k2>` 更新 `frontend-v2/src/i18n/source-review.json` 指纹，并通过 `npm run locales:check` 验证；否则社区语言词条会在运行时因指纹过期被 `policy.ts` 静默丢弃并回退英文。
+   - 新增或修改前端组件后 **MUST** 运行 `python scripts/audit_frontend_hardcoding.py`，存量 `zh ? ...` 棘轮只许减少、不许增长，新增文件必须为 0。
+
+2. **后端面向用户文案（统一本地化目录）**：
+   - `src/` 下面向用户的错误消息、诊断说明、状态文案 **MUST** 优先使用 `src/localization/messages.t(...)` 与 `src/localization/locales/**/*.yml`，**MUST NOT** 增加 `python scripts/audit_localization.py` 的 CJK 棘轮计数，也 **MUST NOT** 在同一路径里把硬编码英文错误混入已本地化的中文提示。
+   - 内部异常（如 `FileNotFoundError`）**MUST NOT** 直接透出本机绝对路径或临时目录路径给前端，必须映射为结构化错误码与本地化提示。
+
+3. **规则、称呼与内容隔离（禁止具体实现硬编码渗入通用层）**：
+   - 通用引擎、通用 WebUI 服务（如 `tactical_scene_ops`、`game_queries`）与通用 UI 组件（如顶栏、游玩输入区、检定卡片、角色中心宿主）**MUST NOT** 硬编码具体规则名（如 `5E · 2024 · SRD`）、具体主持人称谓（`DM` / `KP`）或具体规则私有运行时状态路径（如 `ruleset_runtime["combat"]["enemies"]`）。
+   - 主持人称谓、规则名称、战斗实体投影等 **MUST** 通过规则元数据（如 `gm_title`）、`module_hooks` 或服务端权威投影声明式透出；模板文案使用 `{gm}` 等参数插值。
+
+4. **禁止硬编码猜测契约字段与魔术默认值**：
+   - 前端 **MUST NOT** 靠猜测发明后端未生产的字段名（例如误猜 `expertise_refs`、`derived.skills` 而忽略后端真实权威的 `skill_values` / `skill_parts` 或 live `character.equipment`）；新增消费字段前必须核对后端权威投影源码与测试。
+   - 涉及媒体尺寸、路径、配置项等外部事实时，**MUST** 从真实文件/元数据读取并校验安全相对路径，**MUST NOT** 用魔术常量（如写死 `1600×1200`）掩盖缺失或越界数据。
+
+**提交前必跑反硬编码检查清单**：
+
+```bash
+python scripts/audit_localization.py
+python scripts/audit_frontend_hardcoding.py
+cd frontend-v2 && npm run locales:check
+```
+
 ---
 
 ## 11. Server authority、Security 与 Privacy

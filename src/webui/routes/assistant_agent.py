@@ -9,8 +9,8 @@ import re
 from aiohttp import web
 
 from src.engine.language import normalize_language
+from src.webui.routes._assistant_validation import _validated_messages
 from src.webui.routes._common import _get_api, _require_confirmed_request
-from src.webui.routes.assistant import _validated_messages
 from src.webui.services.assistant_agent_application import ROUTES
 from src.webui.session import apply_session_cookie
 from src.localization.messages import t

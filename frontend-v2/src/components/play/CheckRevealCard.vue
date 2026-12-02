@@ -100,24 +100,56 @@ const statusLabel = computed(() => (status.value === 'unknown'
       failure: t('checkFailure'),
       unknown: '',
     }[status.value]))
-const math = computed(() => {
+const displayScore = computed(() => {
+  const check = props.check
+  if (typeof check.threshold !== 'number' && typeof check.total === 'number') return check.total
+  return check.roll
+})
+const natBadge = computed(() => {
+  if (!revealed.value) return ''
+  const check = props.check
+  if (typeof check.threshold === 'number') return ''
+  if (!check.dice || !/^(?:1)?d20$/i.test(String(check.dice).trim())) return ''
+  if (check.roll === 20) return 'NAT 20'
+  if (check.roll === 1) return 'NAT 1'
+  return ''
+})
+const mathParts = computed(() => {
   const check = props.check
   if (typeof check.threshold === 'number') {
-    const own = `${check.dice || 'd100'}=${check.roll} / ${check.threshold}`
     const opposed = check.opposed
-    if (!opposed || typeof opposed.opponent_roll !== 'number') return own
-    return `${own} · ${check.opponent_name || t('checkOpponent')} ${opposed.opponent_skill || ''} d100=${opposed.opponent_roll} / ${opposed.opponent_threshold ?? ''}`
+    return {
+      roll: `${check.dice || 'd100'}=${check.roll}`,
+      modifier: '',
+      total: '',
+      target: ` / ${check.threshold}`,
+      extra: opposed && typeof opposed.opponent_roll === 'number'
+        ? ` · ${check.opponent_name || t('checkOpponent')} ${opposed.opponent_skill || ''} d100=${opposed.opponent_roll} / ${opposed.opponent_threshold ?? ''}`
+        : '',
+    }
   }
   const modifier = Number(check.modifier || 0)
   const modifierText = modifier ? ` ${modifier > 0 ? '+' : '-'} ${Math.abs(modifier)}` : ''
   const total = typeof check.total === 'number' ? ` = ${check.total}` : ''
   if (typeof check.opponent_total === 'number') {
     const opponentModifier = Number(check.opponent_modifier || 0)
-    return `${check.dice || 'd20'}=${check.roll}${modifierText}${total} / ${check.opponent_name || t('checkOpponent')} d20=${check.opponent_roll} ${opponentModifier >= 0 ? '+' : '-'} ${Math.abs(opponentModifier)} = ${check.opponent_total}`
+    return {
+      roll: `${check.dice || 'd20'}=${check.roll}`,
+      modifier: modifierText,
+      total,
+      target: ` / ${check.opponent_name || t('checkOpponent')} d20=${check.opponent_roll} ${opponentModifier >= 0 ? '+' : '-'} ${Math.abs(opponentModifier)} = ${check.opponent_total}`,
+      extra: '',
+    }
   }
-  const dc = typeof check.dc === 'number' ? ` / DC ${check.dc}` : ''
-  return `${check.dice || 'd20'}=${check.roll}${modifierText}${total}${dc}`
+  return {
+    roll: `${check.dice || 'd20'}=${check.roll}`,
+    modifier: modifierText,
+    total,
+    target: typeof check.dc === 'number' ? ` / DC ${check.dc}` : '',
+    extra: '',
+  }
 })
+const math = computed(() => `${mathParts.value.roll}${mathParts.value.modifier}${mathParts.value.total}${mathParts.value.target}${mathParts.value.extra}`)
 const diceFaces = computed(() => {
   const rolls = props.check.rolls?.length ? props.check.rolls : [props.check.roll]
   return rolls.filter((value): value is number => typeof value === 'number').join(', ')
@@ -167,17 +199,25 @@ onUnmounted(() => { stopRevealAnimation(); if (trayTimer !== undefined) window.c
     :aria-label="t('checkCardLabel', { name: check.actor_name || check.actor_uid || '' })"
   >
     <div class="check-reveal-head">
-      <span class="check-die" aria-hidden="true">{{ revealed ? check.roll : '✦' }}</span>
-      <div>
-        <strong>{{ check.label || t('checkLabel') }} · {{ check.actor_name }}</strong>
-        <small>{{ check.dice || 'd20' }} · {{ check.attribute || check.skill || t('checkAttribute') }}</small>
-        <small v-if="modeBadge" class="check-mode-badge" :class="check.advantage_mode">{{ modeBadge }}</small>
+      <span class="check-die" :class="{ 'has-nat': Boolean(natBadge) }" aria-hidden="true">
+        <span>{{ revealed ? displayScore : '✦' }}</span>
+        <em v-if="natBadge" class="check-die-nat" :class="natBadge === 'NAT 1' ? 'is-nat-1' : 'is-nat-20'">{{ natBadge }}</em>
+      </span>
+      <div class="check-reveal-meta">
+        <div class="check-title-line">
+          <strong>{{ check.label || t('checkLabel') }} · {{ check.actor_name }}</strong>
+          <small v-if="modeBadge" class="check-mode-badge" :class="check.advantage_mode">{{ modeBadge }}</small>
+        </div>
+        <div class="check-sub-line">
+          <small>{{ check.dice || 'd20' }} · {{ check.attribute || check.skill || t('checkAttribute') }}</small>
+          <p v-if="revealed" class="check-math">
+            <span class="check-math-roll">{{ mathParts.roll }}</span><span v-if="mathParts.modifier" class="check-math-mod">{{ mathParts.modifier }}</span><span v-if="mathParts.total" class="check-math-total">{{ mathParts.total }}</span><span v-if="mathParts.target" class="check-math-target">{{ mathParts.target }}</span><span v-if="mathParts.extra" class="check-math-extra">{{ mathParts.extra }}</span>
+          </p>
+        </div>
       </div>
       <b class="check-verdict">{{ revealed ? statusLabel : (pendingClickReveal ? t('checkRevealPending') : t('diceRolling')) }}</b>
     </div>
-    <button v-if="revealed && !pendingDecision" class="tray-toggle" data-testid="dice-tray-toggle" type="button" :aria-expanded="showTray" @click="toggleTray">{{ showTray ? trayCopy.hide : trayCopy.show }}</button>
     <div v-show="showTray" class="tray-presentation"><DiceTray :check="check" :revealed="revealed" :rolling="!revealed && !pendingClickReveal" :animate-reveal="recentReveal" /></div>
-    <p v-if="revealed" class="check-math">{{ math }}</p>
     <div v-if="revealed" class="check-reveal-footer">
       <details>
         <summary>{{ t('checkDetails') }}</summary>
@@ -208,7 +248,10 @@ onUnmounted(() => { stopRevealAnimation(); if (trayTimer !== undefined) window.c
         <span v-if="plannerSources">{{ t('checkPlannerSources', { detail: plannerSources }) }}</span>
         <span v-if="check.assist?.length">{{ t('checkAssist', { players: check.assist.join(', ') }) }}</span>
       </details>
-      <span v-if="clickMode && reveal" class="dice-tag check-revealed-by">{{ t('checkRevealBy', { name: revealerName || reveal.by || '' }) }}</span>
+      <div class="check-footer-actions">
+        <span v-if="clickMode && reveal" class="dice-tag check-revealed-by">{{ t('checkRevealBy', { name: revealerName || reveal.by || '' }) }}</span>
+        <button v-if="!pendingDecision" class="tray-toggle" data-testid="dice-tray-toggle" type="button" :aria-expanded="showTray" @click="toggleTray">{{ showTray ? trayCopy.hide : trayCopy.show }}</button>
+      </div>
     </div>
     <div v-if="pendingClickReveal" class="check-reveal-actions">
       <button v-if="canReveal" class="dice-tag dice-tag-button" type="button" :disabled="busy" @click="emit('reveal', check)">{{ t('checkRevealAction') }}</button>
@@ -228,39 +271,52 @@ onUnmounted(() => { stopRevealAnimation(); if (trayTimer !== undefined) window.c
 </template>
 
 <style scoped>
-.check-reveal-card{position:relative;margin:7px auto;border-left:4px solid var(--df-danger);background:linear-gradient(135deg,rgba(45,37,25,.98),rgba(24,30,29,.96));overflow:hidden;transition:border-color .25s ease,box-shadow .25s ease}
+.check-reveal-card{position:relative;margin:7px auto;padding:10px 14px;border-left:3px solid var(--df-danger);border-radius:10px;background:linear-gradient(135deg,color-mix(in srgb,var(--df-surface-2) 94%,rgba(45,37,25,.9)),color-mix(in srgb,var(--df-surface-1) 96%,rgba(20,26,26,.96)));overflow:hidden;transition:border-color .25s ease,box-shadow .25s ease}
 :root[data-mode="light"] .check-reveal-card{background:linear-gradient(135deg,var(--df-surface-2),var(--df-surface-3))}
-:root[data-mode="light"] .check-die{background:rgba(0,0,0,.06)}
-.check-reveal-card.success{border-left-color:var(--df-success)}
+:root[data-mode="light"] .check-die{background:rgba(0,0,0,.05)}
+.check-reveal-card.success{border-left-color:var(--df-success);background:linear-gradient(135deg,color-mix(in srgb,var(--df-success) 7%,var(--df-surface-2)),color-mix(in srgb,var(--df-surface-1) 96%,rgba(20,26,26,.96)))}
+.check-reveal-card.failure{background:linear-gradient(135deg,color-mix(in srgb,var(--df-danger) 7%,var(--df-surface-2)),color-mix(in srgb,var(--df-surface-1) 96%,rgba(20,26,26,.96)))}
 .check-reveal-card.pending{border-left-color:var(--df-border-soft)}
-.tray-toggle{display:block;margin:6px 0 0 auto;padding:3px 9px;font-size:11px;color:var(--df-text-muted);background:transparent;border:1px solid var(--df-border-soft)}
-.check-reveal-card.critical{border-left-color:var(--df-accent-strong);box-shadow:0 0 24px rgba(216,173,82,.2)}
-.check-reveal-card.fumble{border-left-color:var(--df-danger);box-shadow:0 0 22px rgba(185,58,58,.18)}
-.check-reveal-head{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:10px}
-.check-reveal-head strong{display:block;color:var(--df-accent-strong)}
-.check-reveal-head small{display:block;margin-top:2px;color:var(--df-text-muted)}
-.check-reveal-head .check-mode-badge{display:inline-flex;width:fit-content;max-width:100%;margin-top:3px;padding:1px 7px;border:1px solid var(--df-border-soft);border-radius:8px;font-size:11px;font-weight:700}
+.check-reveal-card.critical{border-left-color:var(--df-accent-strong);box-shadow:0 0 22px rgba(216,173,82,.18)}
+.check-reveal-card.fumble{border-left-color:var(--df-danger);box-shadow:0 0 20px rgba(185,58,58,.16)}
+.check-reveal-head{display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:12px}
+.check-reveal-meta{min-width:0;display:grid;gap:4px}
+.check-title-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.check-reveal-head strong{display:block;color:var(--df-accent-strong);font-size:13.5px;line-height:1.25}
+.check-sub-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.check-reveal-head small{display:inline-block;color:var(--df-text-muted);font-size:12px}
+.check-reveal-head .check-mode-badge{display:inline-flex;width:fit-content;max-width:100%;padding:1px 7px;border:1px solid var(--df-border-soft);border-radius:999px;font-size:10.5px;font-weight:700}
 .check-mode-badge.advantage{color:var(--df-success);border-color:var(--df-success)}
 .check-mode-badge.disadvantage{color:var(--df-danger);border-color:var(--df-danger)}
 .check-dice-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .check-die-chip{display:inline-flex;align-items:baseline;gap:4px;min-width:30px;justify-content:center;padding:2px 8px;border:1px dashed var(--df-border-soft);border-radius:8px;color:var(--df-text-muted);font-variant-numeric:tabular-nums}
 .check-die-chip.taken{border-style:solid;border-color:var(--df-accent-strong);color:var(--df-accent-strong);font-weight:800}
 .check-die-chip small{font-size:10px;font-weight:400}
-.check-die{display:grid;place-items:center;width:42px;height:42px;border:1px solid var(--df-border-soft);border-radius:10px;background:rgba(0,0,0,.2);font-size:18px;font-weight:900;color:var(--df-accent-strong)}
+.check-die{position:relative;display:grid;place-items:center;width:44px;height:44px;border:1px solid color-mix(in srgb,var(--df-accent-strong) 34%,var(--df-border-soft));border-radius:11px;background:rgba(0,0,0,.22);font-size:19px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--df-accent-strong)}
+.check-die-nat{position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);padding:0 4px;border-radius:4px;background:var(--df-accent-strong);color:#17120a;font:800 8px/1.35 inherit;font-style:normal;letter-spacing:.04em;white-space:nowrap}
+.check-die-nat.is-nat-1,.fumble .check-die-nat{background:var(--df-danger);color:#fff}
 .rolling .check-die{animation:check-roll .72s cubic-bezier(.2,.8,.2,1) infinite}
-.check-verdict{color:var(--df-text);white-space:nowrap}
-.success .check-verdict{color:var(--df-success)}
-.failure .check-verdict,.fumble .check-verdict{color:var(--df-danger)}
-.critical .check-verdict{color:var(--df-accent-strong)}
-.check-math{margin:8px 0 2px;font-variant-numeric:tabular-nums}
-.check-reveal-footer{display:flex;align-items:flex-start;gap:12px;margin-top:10px;padding-top:8px;border-top:1px solid var(--df-border-soft)}
-details{min-width:0;flex:1;margin:0;color:var(--df-text-muted);font-size:12px;line-height:1.7;overflow-wrap:anywhere}
-details span{display:block;margin-top:5px}
+.check-verdict{display:inline-flex;align-items:center;padding:4px 10px;border:1px solid var(--df-border-soft);border-radius:999px;background:color-mix(in srgb,var(--df-surface-2) 70%,transparent);color:var(--df-text);font-size:12px;font-weight:700;white-space:nowrap}
+.success .check-verdict{color:var(--df-success);border-color:color-mix(in srgb,var(--df-success) 45%,transparent);background:color-mix(in srgb,var(--df-success) 13%,transparent)}
+.failure .check-verdict,.fumble .check-verdict{color:var(--df-danger);border-color:color-mix(in srgb,var(--df-danger) 45%,transparent);background:color-mix(in srgb,var(--df-danger) 13%,transparent)}
+.critical .check-verdict{color:var(--df-accent-strong);border-color:color-mix(in srgb,var(--df-accent-strong) 55%,transparent);background:color-mix(in srgb,var(--df-accent-strong) 16%,transparent)}
+.check-math{margin:0;display:inline-flex;flex-wrap:wrap;align-items:baseline;font-size:12px;font-variant-numeric:tabular-nums;color:var(--df-text-secondary)}
+.check-math-roll{padding:1px 6px;border-radius:6px;background:color-mix(in srgb,var(--df-surface-2) 85%,rgba(255,255,255,.04));border:1px solid var(--df-border-soft);color:var(--df-text);font-weight:600}
+.check-math-mod{color:var(--df-text-muted)}
+.check-math-total{color:var(--df-accent-strong);font-weight:700}
+.check-math-target{color:var(--df-text-muted)}
+.check-math-extra{color:var(--df-text-muted)}
+.tray-presentation{margin-top:8px}
+.check-reveal-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding-top:7px;border-top:1px solid color-mix(in srgb,var(--df-border-soft) 72%,transparent)}
+.check-footer-actions{display:inline-flex;align-items:center;gap:8px;flex:none}
+.tray-toggle{padding:3px 9px;border:1px solid var(--df-border-soft);border-radius:999px;font-size:11px;color:var(--df-text-muted);background:transparent;cursor:pointer;white-space:nowrap;transition:border-color .15s ease,color .15s ease}
+.tray-toggle:hover{border-color:var(--df-interactive);color:var(--df-text)}
+details{min-width:0;flex:1;margin:0;color:var(--df-text-muted);font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+details span{display:block;margin-top:4px}
 summary{cursor:pointer}
 .check-reveal-actions{display:flex;justify-content:center;margin:8px 0 0}
-.check-revealed-by{flex:0 1 auto;margin-top:0;max-width:45%;white-space:normal}
-@media(max-width:520px){.check-reveal-footer{flex-wrap:wrap;gap:4px 10px}.check-reveal-footer details{flex-basis:100%}.check-revealed-by{max-width:100%}}
+.check-revealed-by{flex:0 1 auto;margin-top:0;white-space:normal}
+@media(max-width:520px){.check-reveal-footer{flex-wrap:wrap;gap:6px 10px}.check-reveal-footer details{flex-basis:100%}.check-reveal-head{grid-template-columns:40px minmax(0,1fr)}.check-die{width:38px;height:38px;font-size:16px}.check-verdict{grid-column:2;justify-self:start}}
 @keyframes check-roll{0%{transform:rotate(0) scale(.9)}50%{transform:rotate(190deg) scale(1.08)}100%{transform:rotate(360deg) scale(.9)}}
-@media(max-width:520px){.check-reveal-head{grid-template-columns:38px minmax(0,1fr)}.check-die{width:36px;height:36px}.check-verdict{grid-column:2}.check-math{padding-left:0;margin-left:0}}
 @media(prefers-reduced-motion:reduce){.rolling .check-die{animation:none}}
 </style>
