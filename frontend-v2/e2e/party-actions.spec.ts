@@ -86,7 +86,7 @@ test('party rest opens the rest controls directly without applying a rest', asyn
   const writes: string[] = []
   page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/rest')) writes.push(request.url()) })
   await rail.getByTestId('party-rest').click()
-  const dialog = page.getByRole('dialog', { name: '高级角色中心', exact: true })
+  const dialog = page.getByRole('dialog', { name: '打开完整人物志', exact: true })
   await expect(dialog.locator('.rest-center')).toBeVisible()
   await expect(dialog.locator('.rest-confirm input')).not.toBeChecked()
   await expect(dialog.locator('.rest-submit')).toBeDisabled()

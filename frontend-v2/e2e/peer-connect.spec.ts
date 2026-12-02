@@ -98,7 +98,7 @@ test('a separate peer client joins a DND 2024 table with a canonical professiona
   await expect(guest.locator('[data-testid="dnd5e-campaign-tool"]:visible')).toBeVisible()
 
   // 专业角色的资料更新走独立 PATCH 语义；验证它也经由绑定身份的 P2P 白名单。
-  await guest.getByRole('button', { name: '高级角色中心' }).click()
+  await guest.getByRole('button', { name: '打开完整人物志' }).click()
   const characterCenter = guest.locator('.professional-character-center')
   await characterCenter.getByRole('button', { name: '人物资料' }).click()
   await characterCenter.getByLabel('仅供自己记录').fill('由双客户端直连保存')
