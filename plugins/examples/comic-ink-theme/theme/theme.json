@@ -1,0 +1,91 @@
+{
+  "schema_version": 3,
+  "id": "comic-ink-theme",
+  "name": "Comic Ink",
+  "description": "Manga/comic-panel UI: ink outlines, offset shadows, halftone dots and speed lines.",
+  "tokens": {
+    "base": {
+      "--df-font-title": "Baloo 2, Comic Sans MS, Trebuchet MS, Noto Sans SC, sans-serif",
+      "--df-font-body": "Trebuchet MS, Noto Sans SC, Microsoft YaHei, system-ui, sans-serif",
+      "--df-font-mono": "Cascadia Mono, Consolas, monospace",
+      "--df-radius-sm": "8px",
+      "--df-radius-md": "12px",
+      "--df-radius-lg": "16px",
+      "--df-shadow": "6px 6px 0 rgba(11, 13, 28, .85)",
+      "--df-shadow-strong": "8px 8px 0 rgba(11, 13, 28, .9)"
+    },
+    "dark": {
+      "--df-canvas": "#14162b",
+      "--df-canvas-glow": "#232a4d",
+      "--df-surface-1": "#1d2140",
+      "--df-surface-2": "#262b52",
+      "--df-surface-3": "#303668",
+      "--df-surface-raised": "#3b4280",
+      "--df-control-bg": "#101226",
+      "--df-border": "#0b0d1c",
+      "--df-border-soft": "rgba(255, 255, 255, .22)",
+      "--df-focus": "rgba(255, 209, 102, .55)",
+      "--df-accent": "#ff5d73",
+      "--df-accent-strong": "#ff8fa0",
+      "--df-interactive": "#35d0ba",
+      "--df-interactive-strong": "#7ff0dd",
+      "--df-success": "#7ed957",
+      "--df-success-strong": "#b0f08c",
+      "--df-warning": "#ffd166",
+      "--df-danger": "#ff5d73",
+      "--df-danger-strong": "#ff9aa8",
+      "--df-info": "#7aa2ff",
+      "--df-text": "#fdfdff",
+      "--df-text-secondary": "#d8dcf5",
+      "--df-text-muted": "#9aa1c9",
+      "--df-on-accent": "#1a0b10",
+      "--df-hover": "rgba(53, 208, 186, .14)"
+    },
+    "light": {
+      "--df-canvas": "#fff6ec",
+      "--df-canvas-glow": "#ffffff",
+      "--df-surface-1": "#fffdf7",
+      "--df-surface-2": "#ffefd9",
+      "--df-surface-3": "#ffe3c2",
+      "--df-surface-raised": "#ffffff",
+      "--df-control-bg": "#ffffff",
+      "--df-border": "#1a1a2e",
+      "--df-border-soft": "rgba(26, 26, 46, .25)",
+      "--df-focus": "rgba(15, 143, 128, .4)",
+      "--df-accent": "#e8465f",
+      "--df-accent-strong": "#c22a44",
+      "--df-interactive": "#0f8f80",
+      "--df-interactive-strong": "#0b6f64",
+      "--df-success": "#2f9e44",
+      "--df-success-strong": "#227a33",
+      "--df-warning": "#c98a00",
+      "--df-danger": "#d6336c",
+      "--df-danger-strong": "#a61e4d",
+      "--df-info": "#3b5bdb",
+      "--df-text": "#1a1a2e",
+      "--df-text-secondary": "#3c3c5c",
+      "--df-text-muted": "#6b6b8c",
+      "--df-on-accent": "#fff6ec",
+      "--df-hover": "rgba(15, 143, 128, .10)"
+    }
+  },
+  "styles": ["theme/comic-ink.css"],
+  "copy": {
+    "zh-CN": {
+      "overviewTitle": "漫画分镜",
+      "overviewSubtitle": "翻开下一格，继续你的连载冒险。",
+      "archiveStats": "分镜档案"
+    },
+    "en": {
+      "overviewTitle": "Comic Panels",
+      "overviewSubtitle": "Turn the page and continue your serialized adventure.",
+      "archiveStats": "Panel archive"
+    }
+  },
+  "layout": [
+    { "region": "overview.guide", "hide": true },
+    { "region": "overview.stats", "order": 1 },
+    { "region": "overview.featured", "order": 2 },
+    { "region": "overview.library", "order": 3 }
+  ]
+}

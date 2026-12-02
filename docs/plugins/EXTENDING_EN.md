@@ -79,7 +79,7 @@ Review each of these owners:
 4. Assets referenced by the stylesheet (textures, fonts) must be declared with `contributes.theme_assets` globs such as `theme/*.svg`. Allowed formats are `.css`, `.svg`, common bitmaps, and fonts; each file must stay under 2 MB, and only declared assets are served same-origin under `/api/plugins/assets/<plugin_id>/...`.
 5. v3 also supports declarative extensions without running theme script: `copy` overrides **existing** i18n keys per locale (consent, privacy, security, confirmation, and destructive keys stay host-owned); `layout` may only declare `hide` and `order` for whitelisted host regions (currently overview hero / guide / featured / stats / library), which the host turns into constrained CSS rather than arbitrary DOM edits. Invalid declarations fail closed at install time.
 6. A full stylesheet shares the main app origin and is therefore trusted code: it can make outbound requests and overlay or disguise controls. The theme capability never includes JavaScript; marketplace distribution still requires artifact-hash review.
-7. See `plugins/examples/tactical-hud-theme/` (v3 full stylesheet + copy/layout), `plugins/examples/pixel-quest-theme/` (pixel v3), and `plugins/examples/paper-theme/` (v2 token theme).
+7. See `plugins/examples/tactical-hud-theme/` (tactical HUD), `plugins/examples/pixel-quest-theme/` (pixel), `plugins/examples/comic-ink-theme/` (manga panels), and `plugins/examples/synthwave-theme/` (synthwave sunset), all v3 full stylesheet + copy/layout; `plugins/examples/paper-theme/` is the v2 token theme.
 
 ## Before Submission
 

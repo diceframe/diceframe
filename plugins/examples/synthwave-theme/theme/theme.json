@@ -1,0 +1,91 @@
+{
+  "schema_version": 3,
+  "id": "synthwave-theme",
+  "name": "Synthwave Drive",
+  "description": "Retrowave UI: sunset gradient, perspective neon grid, chrome headings and magenta-cyan glow.",
+  "tokens": {
+    "base": {
+      "--df-font-title": "Bahnschrift, DIN Alternate, Noto Sans SC, Microsoft YaHei, sans-serif",
+      "--df-font-body": "Noto Sans SC, Microsoft YaHei, system-ui, sans-serif",
+      "--df-font-mono": "Cascadia Mono, Consolas, monospace",
+      "--df-radius-sm": "2px",
+      "--df-radius-md": "4px",
+      "--df-radius-lg": "8px",
+      "--df-shadow": "0 0 24px rgba(255, 46, 151, .35)",
+      "--df-shadow-strong": "0 0 40px rgba(0, 229, 255, .4)"
+    },
+    "dark": {
+      "--df-canvas": "#12041f",
+      "--df-canvas-glow": "#2b0a4a",
+      "--df-surface-1": "#1b0836",
+      "--df-surface-2": "#240b47",
+      "--df-surface-3": "#2f1059",
+      "--df-surface-raised": "#3a1470",
+      "--df-control-bg": "#0d0318",
+      "--df-border": "#ff2e97",
+      "--df-border-soft": "rgba(255, 46, 151, .3)",
+      "--df-focus": "rgba(0, 229, 255, .5)",
+      "--df-accent": "#ff9e00",
+      "--df-accent-strong": "#ffd166",
+      "--df-interactive": "#00e5ff",
+      "--df-interactive-strong": "#7ff6ff",
+      "--df-success": "#39ff8e",
+      "--df-success-strong": "#8fffbe",
+      "--df-warning": "#ffd166",
+      "--df-danger": "#ff2e63",
+      "--df-danger-strong": "#ff7d9c",
+      "--df-info": "#b967ff",
+      "--df-text": "#f6f0ff",
+      "--df-text-secondary": "#d9c8ff",
+      "--df-text-muted": "#9a86c9",
+      "--df-on-accent": "#1a0530",
+      "--df-hover": "rgba(0, 229, 255, .12)"
+    },
+    "light": {
+      "--df-canvas": "#ffe9f4",
+      "--df-canvas-glow": "#ffffff",
+      "--df-surface-1": "#fff5fb",
+      "--df-surface-2": "#ffe9f4",
+      "--df-surface-3": "#ffdcef",
+      "--df-surface-raised": "#ffffff",
+      "--df-control-bg": "#ffffff",
+      "--df-border": "#b0308f",
+      "--df-border-soft": "rgba(176, 48, 143, .3)",
+      "--df-focus": "rgba(10, 127, 150, .4)",
+      "--df-accent": "#d1490f",
+      "--df-accent-strong": "#a83a0c",
+      "--df-interactive": "#0a7f96",
+      "--df-interactive-strong": "#086478",
+      "--df-success": "#1f8a55",
+      "--df-success-strong": "#146a41",
+      "--df-warning": "#b36800",
+      "--df-danger": "#c22a63",
+      "--df-danger-strong": "#96204c",
+      "--df-info": "#7a3bd1",
+      "--df-text": "#2a0a3a",
+      "--df-text-secondary": "#4a2a5c",
+      "--df-text-muted": "#7c5a90",
+      "--df-on-accent": "#fff5fb",
+      "--df-hover": "rgba(10, 127, 150, .10)"
+    }
+  },
+  "styles": ["theme/synthwave.css"],
+  "copy": {
+    "zh-CN": {
+      "overviewTitle": "落日飞驰",
+      "overviewSubtitle": "驶入霓虹地平线，继续你的夜航战役。",
+      "archiveStats": "夜航档案"
+    },
+    "en": {
+      "overviewTitle": "Sunset Drive",
+      "overviewSubtitle": "Cruise the neon horizon and continue your night-run campaign.",
+      "archiveStats": "Night-run archive"
+    }
+  },
+  "layout": [
+    { "region": "overview.guide", "hide": true },
+    { "region": "overview.stats", "order": 1 },
+    { "region": "overview.featured", "order": 2 },
+    { "region": "overview.library", "order": 3 }
+  ]
+}

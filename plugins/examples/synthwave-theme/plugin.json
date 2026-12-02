@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "synthwave-theme",
+  "name": "Synthwave Drive Theme",
+  "version": "0.1.0",
+  "description": "A synthwave/retrowave theme: sunset gradient, perspective neon grid, chrome headings and magenta-cyan glow.",
+  "plugin_type": "theme",
+  "config_schema": "config.schema.json",
+  "capabilities": ["theme.tokens", "theme.style"],
+  "permissions": ["plugin.config", "theme.tokens", "theme.style"],
+  "contributes": {
+    "theme": "theme/theme.json",
+    "theme_assets": ["theme/*.css"]
+  },
+  "docs": "README_CN.md"
+}
