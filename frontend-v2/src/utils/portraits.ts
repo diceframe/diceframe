@@ -72,5 +72,12 @@ export function resolveBuiltinPortrait(portrait?: CharacterPortrait | null, rule
 
 export function initials(name?: string): string {
   const value = String(name || '?').trim()
-  return Array.from(value).slice(0, 2).join('').toUpperCase() || '?'
+  const chars = Array.from(value)
+  if (!chars.length) return '?'
+  // CJK / full-width names: one glyph fills a round avatar; two would overflow
+  // and look off-center. Latin names keep the usual two-letter initials.
+  if (/[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF]/.test(chars[0])) {
+    return chars[0].toUpperCase()
+  }
+  return chars.slice(0, 2).join('').toUpperCase() || '?'
 }

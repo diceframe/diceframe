@@ -17,7 +17,7 @@ describe('PortraitImage', () => {
     const wrapper = mount(PortraitImage, {
       props: { name: '爱丽丝', size: 64 },
     })
-    expect(wrapper.text()).toBe('爱丽')
+    expect(wrapper.text()).toBe('爱')
     expect(wrapper.html()).not.toContain('avatars/')
   })
 
@@ -33,7 +33,7 @@ describe('PortraitImage', () => {
     const wrapper = mount(PortraitImage, {
       props: { name: '卡罗尔', size: 64, portrait: { kind: 'builtin', id: 'dnd5e:999' }, ruleId: 'dnd5e' },
     })
-    expect(wrapper.text()).toBe('卡罗')
+    expect(wrapper.text()).toBe('卡')
     expect(wrapper.html()).not.toContain('avatars/')
   })
 
