@@ -54,16 +54,18 @@ const isDirty = computed(() => advancedEdit.value && selectedFile.value !== '' &
 watch(editorGroup, () => { fileSearch.value = '' })
 
 async function loadProjectFiles(force = false) {
-  if (!props.projectId) return
-  if (!force && projectData.value?.id === props.projectId) return
+  const targetId = props.projectId
+  if (!targetId) return
+  if (!force && projectData.value?.id === targetId) return
   try {
-    const r = await creatorApi.read(props.projectId)
+    const r = await creatorApi.read(targetId)
+    if (props.projectId !== targetId) return
     projectData.value = r.project
     emit('update:revision', r.project.revision)
     if (selectedFile.value) {
       const nextText = r.project.files[selectedFile.value] ?? ''
-      if (isDirty.value && nextText !== loadedBaseline.value) {
-        externalUpdatePending.value = true
+      if (isDirty.value) {
+        if (nextText !== loadedBaseline.value) externalUpdatePending.value = true
       } else {
         selectedContent.value = nextText
         loadedBaseline.value = nextText

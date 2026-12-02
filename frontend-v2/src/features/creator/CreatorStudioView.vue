@@ -445,6 +445,8 @@ function refreshActivePreview() {
 async function load() {
   if (!projectId.value) return
   loading.value = true; error.value = ''
+  pendingAgentUpdate.value = null
+  manuscriptDiff.value = {}
   try {
     const r = await creatorApi.read(projectId.value)
     project.value = r.project

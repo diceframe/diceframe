@@ -416,12 +416,35 @@ watch([() => props.path, () => props.view], () => {
   syncActiveViewFromFiles(true)
 }, { immediate: true })
 
+function matchesActiveLocalDraft(nextRaw: string): boolean {
+  if (props.view === 'source') return draft.value === nextRaw
+  if (props.view === 'doc') return docDraft.value === nextRaw
+  let nextCanonical = ''
+  try {
+    const parsed = JSON.parse(nextRaw)
+    nextCanonical = JSON.stringify(parsed && typeof parsed === 'object' ? parsed : {})
+  } catch {
+    return false
+  }
+  if (props.view === 'rule') return ruleValid.value && JSON.stringify(ruleState.value) === nextCanonical
+  if (props.view === 'entity') return entityValid.value && JSON.stringify(entityState.value) === nextCanonical
+  if (props.view === 'scenes') return scenesValid.value && JSON.stringify(scenesState.value) === nextCanonical
+  if (props.view === 'jsonform') return jsonValid.value && JSON.stringify(jsonState.value) === nextCanonical
+  if (props.view === 'manifest') return manifestValid.value && JSON.stringify(manifestState.value) === nextCanonical
+  if (props.view === 'lorebook') return lorebookValid.value && JSON.stringify(lorebookState.value) === nextCanonical
+  return false
+}
+
 watch(
   [() => props.revision, () => (props.path ? props.files[props.path] : undefined)],
   () => {
     if (!props.path) return
     const nextRaw = props.files[props.path] || ''
     if (nextRaw === loadedFileText.value) return
+    if (matchesActiveLocalDraft(nextRaw)) {
+      syncActiveViewFromFiles(false)
+      return
+    }
     if (isActiveViewDirty()) externalUpdatePending.value = true
     else syncActiveViewFromFiles(false)
   },

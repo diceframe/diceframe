@@ -58,12 +58,20 @@ const filesOpen = ref(false)
 const filesRevision = ref<number | undefined>(props.projectRevision)
 const filesStaleVersion = ref(0)
 watch(() => props.projectRevision, rev => { if (typeof rev === 'number') filesRevision.value = rev })
-watch(() => props.projectId, () => { filesRevision.value = props.projectRevision; filesStaleVersion.value += 1 })
 
 // Emit files-changed once per completed agent file-mutation tool event
 const draftList = computed(() => Object.values(drafts.value) as AssistantDraft[])
 const eventList = computed(() => messages.value.flatMap((message: { events?: AssistantEventRecord[] }) => message.events || []))
 const handledFileEvents = new WeakSet<AssistantEventRecord>()
+function seedHandledFileEvents(events: AssistantEventRecord[]) {
+  for (const event of events) handledFileEvents.add(event)
+}
+seedHandledFileEvents(eventList.value)
+watch(() => props.projectId, () => {
+  filesRevision.value = props.projectRevision
+  filesStaleVersion.value += 1
+  seedHandledFileEvents(eventList.value)
+})
 watch(eventList, (events: AssistantEventRecord[]) => {
   const changedPaths = new Set<string>()
   let sawMutation = false
@@ -135,7 +143,10 @@ function newConversation() {
   historyOpen.value = false
 }
 async function openConversation(id: string) {
-  if (await conversationsApi.open(id)) historyOpen.value = !props.expanded ? false : historyOpen.value
+  if (await conversationsApi.open(id)) {
+    seedHandledFileEvents(eventList.value)
+    historyOpen.value = !props.expanded ? false : historyOpen.value
+  }
 }
 async function deleteConversation(id: string) {
   const item = conversations.value.find(entry => entry.id === id)

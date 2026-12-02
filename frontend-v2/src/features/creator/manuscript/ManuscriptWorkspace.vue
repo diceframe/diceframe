@@ -128,7 +128,7 @@ watch([selectedText, () => props.revision], ([nextText]) => {
 })
 
 watch(() => props.refreshToken, () => {
-  if (editing.value && externalUpdatePending.value) reloadLatestIntoEditor()
+  if (editing.value) reloadLatestIntoEditor()
 })
 
 function save() {

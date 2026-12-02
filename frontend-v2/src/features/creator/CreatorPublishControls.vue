@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { NButton } from 'naive-ui'
 import { creatorApi } from '@/api/creator'
 import { promptEnableAfterInstall } from '@/features/plugins/installEnable'
@@ -46,8 +46,18 @@ function openPublishPopover() {
   publishOpen.value = true
 }
 
+let installResetTimer: ReturnType<typeof setTimeout> | null = null
+function clearInstallResetTimer() {
+  if (installResetTimer !== null) {
+    clearTimeout(installResetTimer)
+    installResetTimer = null
+  }
+}
+onBeforeUnmount(clearInstallResetTimer)
+
 async function runInstall() {
   if (!props.projectId || installState.value === 'running') return
+  clearInstallResetTimer()
   installState.value = 'running'
   installMessage.value = ''
   const rev = props.projectRevision ?? 0
@@ -68,7 +78,8 @@ async function runInstall() {
     installState.value = 'fail'
     installMessage.value = String(e)
   }
-  setTimeout(() => {
+  installResetTimer = setTimeout(() => {
+    installResetTimer = null
     installState.value = 'idle'
     installMessage.value = ''
   }, 6000)
