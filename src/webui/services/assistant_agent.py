@@ -730,7 +730,7 @@ class AgentRuntime:
                 initial_grant = current_authorization(session.data, self.deps.clock())
                 active_domains = set((initial_grant or {}).get('domains', []))
                 page_domains = {'play': {'games', 'adventures', 'recovery', 'tactical_scene'},
-                                'map': {'tactical_scene', 'games'}, 'maps': {'tactical_scene', 'games'},
+                                'map': {'tactical_scene', 'games'},
                                 'tactical-scene': {'tactical_scene', 'games'},
                                 'lorebook': {'lorebook'},
                                 'worlds': {'worlds', 'lorebook'}, 'library': {'lorebook', 'worlds', 'adventures'},

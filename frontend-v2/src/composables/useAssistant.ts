@@ -131,7 +131,7 @@ export function readAssistantContext(): AssistantContext | undefined {
   try { route = decodeURIComponent(match[1] || '').trim() } catch { return undefined }
   if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(route)) return undefined
   const routeMap: Record<string, string> = { play: 'play', create: 'create', worlds: 'worlds', lorebook: 'lorebook', adventures: 'adventures' }
-  const allowedRoutes = new Set(['overview', 'create', 'play', 'characters', 'library', 'creator', 'map', 'lorebook', 'worlds', 'adventures', 'modules', 'memory', 'logs', 'rules', 'settings', 'plugins'])
+  const allowedRoutes = new Set(['overview', 'create', 'play', 'characters', 'library', 'creator', 'map', 'tactical-scene', 'lorebook', 'worlds', 'adventures', 'modules', 'memory', 'logs', 'rules', 'settings', 'plugins'])
   if (!allowedRoutes.has(route)) return undefined
   const context: AssistantContext = { route: routeMap[route] || route }; const params = new URLSearchParams(match[2] || '')
   const aliases: Record<string, keyof AssistantContext> = { game: 'game_key', game_key: 'game_key', world: 'world_id', world_id: 'world_id', adventure: 'adventure_id', adventure_id: 'adventure_id', book: 'book_id', book_id: 'book_id' }
@@ -141,7 +141,7 @@ export function readAssistantContext(): AssistantContext | undefined {
   return context
 }
 
-const NAV_ROUTES = new Set(['overview', 'create', 'play', 'characters', 'library', 'creator', 'map', 'lorebook', 'worlds', 'adventures', 'modules', 'memory', 'logs', 'rules', 'settings', 'plugins'])
+const NAV_ROUTES = new Set(['overview', 'create', 'play', 'characters', 'library', 'creator', 'map', 'tactical-scene', 'lorebook', 'worlds', 'adventures', 'modules', 'memory', 'logs', 'rules', 'settings', 'plugins'])
 const NAV_QUERY_KEYS = new Set(['game', 'section', 'world', 'book', 'adventure', 'intent'])
 function safeNavigation(value: unknown): AssistantNavigation | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null

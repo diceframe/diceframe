@@ -14,7 +14,7 @@ from src.runtime_diagnostics import redact_runtime_log_text
 from src.webui.services._common import is_game_gm
 from src.webui.services.assistant_agent_contracts import AgentTool, _digest, obj, safe_data, string
 
-ROUTES = ("overview", "create", "play", "characters", "library", "creator", "map", "lorebook",
+ROUTES = ("overview", "create", "play", "characters", "library", "creator", "map", "tactical-scene", "lorebook",
           "worlds", "adventures", "modules", "memory", "logs", "rules", "settings", "plugins")
 _MANUSCRIPT_PATH_HINT = "稿件必须写在工作区 manuscript/ 下的 .md 文件"
 

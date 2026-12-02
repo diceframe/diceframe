@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from pathlib import Path
 import re
 from typing import Any, Awaitable, Callable
 import uuid
 
 from src.engine import module_hooks
 from src.engine.module_state import ModuleStateError
-from src.engine.modules import media, ruleset_runtime, tactical_scene
+from src.engine.modules import media, tactical_scene
 from src.engine.participant_view import Viewer
 from src.tactical_scene.codec import decode_tactical_scene_document
 from src.tactical_scene.contract import TacticalSceneContractError
@@ -155,25 +156,55 @@ _QUICK_DEFAULT_GRID: dict[str, Any] = {
 }
 
 
+_DEFAULT_QUICK_DIMENSIONS: dict[str, int] = {"width": 1600, "height": 1200}
+ResolveBackgroundFile = Callable[[Any], Path | None]
+
+
 def _safe_token_id(prefix: str, raw: str, index: int) -> str:
     cleaned = _SAFE_TOKEN_ID_RE.sub("_", str(raw or "")).strip("_")[:48]
     return f"{prefix}.{cleaned or index}.{index}"
 
 
-def _optional_map_background(instance: Any) -> dict[str, str] | None:
+def _read_image_dimensions(path: Path | None) -> dict[str, int]:
+    if path is None:
+        return dict(_DEFAULT_QUICK_DIMENSIONS)
+    try:
+        from PIL import Image
+
+        with Image.open(path) as img:
+            w, h = img.size
+            if int(w) > 0 and int(h) > 0:
+                return {"width": int(w), "height": int(h)}
+    except Exception:
+        pass
+    return dict(_DEFAULT_QUICK_DIMENSIONS)
+
+
+def _optional_map_background(
+    instance: Any,
+    resolve_background_file: ResolveBackgroundFile | None = None,
+) -> tuple[dict[str, str] | None, dict[str, int]]:
     raw = media.map_background(instance)
     if not isinstance(raw, dict):
-        return None
+        return None, dict(_DEFAULT_QUICK_DIMENSIONS)
     kind = str(raw.get("kind") or "").strip()
     asset_id = str(raw.get("asset_id") or "").strip()
     if kind not in _QUICK_SOURCE_DIRS or not _ASSET_ID_RE.fullmatch(asset_id):
-        return None
-    return {
-        "asset_id": asset_id,
-        "digest": asset_id,
-        "source_path": f"{_QUICK_SOURCE_DIRS[kind]}/{asset_id}.webp",
-        "mime": "image/webp",
-    }
+        return None, dict(_DEFAULT_QUICK_DIMENSIONS)
+    bg_path: Path | None = None
+    if resolve_background_file is not None:
+        bg_path = resolve_background_file(raw)
+        if bg_path is None:
+            return None, dict(_DEFAULT_QUICK_DIMENSIONS)
+    return (
+        {
+            "asset_id": asset_id,
+            "digest": asset_id,
+            "source_path": f"{_QUICK_SOURCE_DIRS[kind]}/{asset_id}.webp",
+            "mime": "image/webp",
+        },
+        _read_image_dimensions(bg_path),
+    )
 
 
 def _build_quick_token(
@@ -209,6 +240,16 @@ def _build_quick_token(
     }
 
 
+def _is_alive_enemy(enemy: dict[str, Any]) -> bool:
+    raw_hp = enemy.get("hp")
+    if raw_hp is None:
+        return True
+    try:
+        return int(raw_hp) > 0
+    except (TypeError, ValueError):
+        return True
+
+
 def _collect_quick_tokens(instance: Any, game_key: str) -> dict[str, dict[str, Any]]:
     tokens: dict[str, dict[str, Any]] = {}
     players = getattr(instance, "players", None) or {}
@@ -227,21 +268,12 @@ def _collect_quick_tokens(instance: Any, game_key: str) -> dict[str, dict[str, A
         )
 
     enemies: list[tuple[str, str]] = []
-    rs_state = ruleset_runtime.state(instance)
-    combat = (rs_state or {}).get("combat") if isinstance(rs_state, dict) else None
-    if isinstance(combat, dict) and combat.get("status") == "active":
-        raw_enemies = combat.get("enemies")
-        if isinstance(raw_enemies, dict):
-            for eid, edata in raw_enemies.items():
-                if isinstance(edata, dict) and int(edata.get("hp", 1) or 0) > 0:
-                    enemies.append((str(eid), str(edata.get("name") or eid)))
-    if not enemies:
-        cview = module_hooks.combat_view(instance) or {}
-        for idx, enemy in enumerate(cview.get("enemies") or []):
-            if isinstance(enemy, dict):
-                eid = str(enemy.get("id") or enemy.get("name") or f"enemy-{idx + 1}")
-                ename = str(enemy.get("name") or eid)
-                enemies.append((eid, ename))
+    cview = module_hooks.combat_view(instance) or {}
+    for idx, enemy in enumerate(cview.get("enemies") or []):
+        if isinstance(enemy, dict) and _is_alive_enemy(enemy):
+            eid = str(enemy.get("id") or enemy.get("name") or f"enemy-{idx + 1}")
+            ename = str(enemy.get("name") or eid)
+            enemies.append((eid, ename))
 
     for idx, (eid, ename) in enumerate(enemies[:12]):
         tid = _safe_token_id("tok.e", eid, idx)
@@ -264,9 +296,10 @@ async def create_quick_battle_scene(
     viewer: Viewer,
     *,
     name: str = "",
+    resolve_background_file: ResolveBackgroundFile | None = None,
     broadcast: Broadcast | None = None,
 ) -> dict[str, Any]:
-    """Create a ready-to-play tactical scene with auto-bound party & enemy tokens and activate it."""
+    """Atomically create a ready-to-play tactical scene with auto-bound tokens and activate it."""
 
     if not viewer.is_gm:
         return _error("tactical_scene_forbidden")
@@ -279,44 +312,63 @@ async def create_quick_battle_scene(
     if not scene_title:
         narrative = module_hooks.narrative_view(instance) or {}
         scene_title = str(narrative.get("scene") or getattr(instance, "world_name", "") or "Quick Battle").strip()[:80]
-    background = _optional_map_background(instance)
-    tokens = _collect_quick_tokens(instance, game_key)
-    scene_doc: dict[str, Any] = {
-        "schema_version": 1,
-        "kind": "scene",
-        "canonical_id": scene_id,
-        "display_name": scene_title,
-        "background": background,
-        "dimensions": {"width": 1600, "height": 1200},
-        "grid": dict(_QUICK_DEFAULT_GRID),
-        "placeables": {"tokens": tokens},
-    }
 
-    expected = tactical_scene.revision(instance)
-    created = await apply_tactical_scene_op(
-        dependencies,
-        game_key,
-        viewer,
-        {"kind": "tactical_scene_create", "scene": scene_doc},
-        expected_revision=expected,
-        broadcast=broadcast,
-    )
-    if not created.get("ok"):
-        return created
+    async with instance.authoritative_write() as entered:
+        if not entered:
+            return _error("rewrite_in_progress")
+        if dependencies.get_instance(game_key) is not instance:
+            return _error("stale_run")
+        async with instance._lock:
+            try:
+                before = tactical_scene.snapshot(instance)
+                expected = tactical_scene.revision(instance)
+                background, dimensions = _optional_map_background(instance, resolve_background_file)
+            except ModuleStateError:
+                return _error("tactical_scene_invalid_payload")
 
-    activated = await apply_tactical_scene_op(
-        dependencies,
-        game_key,
-        viewer,
-        {"kind": "tactical_scene_set_active", "scene_id": scene_id},
-        expected_revision=int(created["revision"]),
-        broadcast=broadcast,
-    )
-    if not activated.get("ok"):
-        return activated
+            tokens = _collect_quick_tokens(instance, game_key)
+            scene_doc: dict[str, Any] = {
+                "schema_version": 1,
+                "kind": "scene",
+                "canonical_id": scene_id,
+                "display_name": scene_title,
+                "background": background,
+                "dimensions": dimensions,
+                "grid": dict(_QUICK_DEFAULT_GRID),
+                "placeables": {"tokens": tokens},
+            }
+            try:
+                created = tactical_scene.apply_op(
+                    instance,
+                    {"kind": "tactical_scene_create", "scene": scene_doc},
+                    expected_revision=expected,
+                )
+                summary = tactical_scene.apply_op(
+                    instance,
+                    {"kind": "tactical_scene_set_active", "scene_id": scene_id},
+                    expected_revision=int(created["revision"]),
+                )
+            except TacticalSceneOpError as exc:
+                tactical_scene.restore(instance, before)
+                return _error(exc.code)
+            try:
+                await dependencies.save_instance(instance)
+            except asyncio.CancelledError:
+                tactical_scene.restore(instance, before)
+                raise
+            except Exception:
+                tactical_scene.restore(instance, before)
+                return _error("save_failed")
+            try:
+                document = _changed_document(instance, scene_id)
+            except (ModuleStateError, TacticalSceneContractError):
+                document = None
 
+    await _broadcast_projection(broadcast, game_key, instance, summary, document)
     return {
-        **activated,
+        "ok": True,
+        **summary,
+        "scene": project_tactical_scene_gm(document) if document is not None else None,
         "scene_id": scene_id,
         "token_count": len(tokens),
         "has_background": background is not None,

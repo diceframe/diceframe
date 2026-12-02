@@ -44,7 +44,6 @@ const showCreate = ref(false)
 const convertingMapBg = ref(false)
 const quickBattleBusy = ref(false)
 const editingSceneId = ref('')
-const zh = computed(() => locale.value.startsWith('zh'))
 const boardMissingBackground = computed(() => Boolean(boardScene.value && !boardScene.value.background?.asset_id))
 const games = ref<GameSummary[]>([])
 const gameKey = ref('')
@@ -237,9 +236,7 @@ async function createQuickBattle() {
   try {
     const result = await createQuickBattleTacticalScene(key)
     if (key !== gameKey.value) return
-    toast?.success(zh.value
-      ? `快速战场已创建并激活（自动放置 ${result.token_count} 枚棋子）`
-      : `Quick Battle scene ready (${result.token_count} tokens placed)`)
+    toast?.success(copy.value.quickBattleReady(result.token_count))
     await loadScenes()
     if (key !== gameKey.value) return
     if (result.scene_id) selectedSceneId.value = result.scene_id
@@ -276,7 +273,7 @@ async function createQuickBattle() {
           :disabled="quickBattleBusy"
           data-testid="tactical-quick-battle"
           @click="createQuickBattle"
-        >⚡ {{ quickBattleBusy ? (zh ? '创建中…' : 'Creating…') : (zh ? '一键快速战场' : 'Quick Battle') }}</button>
+        >⚡ {{ quickBattleBusy ? copy.quickBattleBusy : copy.quickBattle }}</button>
         <button
           v-if="gameKey && isGm"
           type="button"
@@ -320,7 +317,7 @@ async function createQuickBattle() {
       <p>{{ copy.emptyScenes }}</p>
       <div v-if="isGm" class="tactical-empty-actions">
         <button type="button" class="tactical-scene-primary-button" :disabled="quickBattleBusy" data-testid="tactical-empty-quick-battle" @click="createQuickBattle">
-          ⚡ {{ zh ? '一键生成快速战场（自动放置队伍与敌人棋子）' : 'Create Quick Battle (auto-place party & enemies)' }}
+          ⚡ {{ copy.quickBattleEmptyCta }}
         </button>
       </div>
     </section>
@@ -374,12 +371,12 @@ async function createQuickBattle() {
         <template v-else-if="boardScene">
           <div v-if="isGm && boardMissingBackground" class="tactical-missing-bg-guide" data-testid="tactical-missing-bg-guide" role="note">
             <div class="tactical-missing-bg-copy">
-              <strong>{{ zh ? '当前场景还没有底图（网格画布模式）' : 'This scene has no background image yet' }}</strong>
-              <span>{{ zh ? '如果是从 FVTT 仅导入了 JSON，可直接复用本局地图底图、在场景编辑器上传底图，或在右下角 DF 助手中让 AI 生成俯视战术地图并自动布置墙体与光源。' : 'If imported as FVTT JSON without image files, reuse your game map background, upload an image in the editor, or ask DF Agent to generate a top-down battlemap.' }}</span>
+              <strong>{{ copy.missingBgTitle }}</strong>
+              <span>{{ copy.missingBgHint }}</span>
             </div>
             <div class="tactical-missing-bg-actions">
-              <button type="button" class="tactical-scene-import-button" :disabled="convertingMapBg" @click="createFromMapBackground">{{ copy.fromMapBackground }}</button>
-              <button type="button" class="tactical-scene-import-button" @click="openEditor(selectedSceneId)">{{ zh ? '打开编辑器上传底图' : 'Upload in editor' }}</button>
+              <button type="button" class="tactical-scene-import-button" @click="openEditor(selectedSceneId)">{{ copy.missingBgUploadInEditor }}</button>
+              <button type="button" class="tactical-scene-import-button" :disabled="convertingMapBg" @click="createFromMapBackground">{{ copy.missingBgNewFromMap }}</button>
             </div>
           </div>
           <div class="tactical-board-layout" :class="{ 'has-detail': Boolean(selectedToken) }">
