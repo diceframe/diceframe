@@ -1048,6 +1048,7 @@ def map_actions(
     save_actions: list[dict] = []
     form_actions: list[dict] = []
     move_actions: list[dict] = []
+    convert_actions: list[dict] = []
     for index, action in enumerate(actions):
         action_type = str(action.get("action_type") or "ACTION")
         # S0-MM9A：`BONUS_ACTION` 里凡是能解析成"一次豁免 + 结果行"的，就是
@@ -1064,6 +1065,13 @@ def map_actions(
                 form_action["id"] = f"form-{len(form_actions)}"
                 form_actions.append(form_action)
                 by_index[index] = form_action
+                continue
+        if action_type == "BONUS_ACTION":
+            convert_action = parse_convert_action(action)
+            if convert_action is not None:
+                convert_action["id"] = f"convert-{len(convert_actions)}"
+                convert_actions.append(convert_action)
+                by_index[index] = convert_action
                 continue
         if action_type == "BONUS_ACTION":
             move_action = parse_move_grant(action)
@@ -1536,6 +1544,47 @@ _SPEND_RE = re.compile(r"by spending (?P<feet>\d+) feet of movement", re.IGNOREC
 _ONLY_FORM_RE = re.compile(r"\((?P<forms>[A-Z][a-z]+(?: or [A-Z][a-z]+)*) Form Only\)", re.IGNORECASE)
 
 
+#: 整句锚定：只认"the X takes the … action."这一句，**没有别的从句**。
+#: 关键词黑名单挡不住 "When X takes the Dash action, it gains +5 AC" 这类句子——
+#: 它会先匹配上转换、再把后半句吞掉。整句匹配把这类风险从"能不能想到"变成
+#: "句子对不上就不解析"。
+_CONVERT_SENTENCE_RE = re.compile(
+    r"^(?:the [a-z' -]+?\s)?takes the "
+    r"(?P<verbs>(?:dash|dodge|disengage|hide)"
+    r"(?:(?:,\s*(?:or\s+)?|,?\s+and\s+|\s+or\s+)(?:dash|dodge|disengage|hide))*)"
+    r" action\.?$",
+    re.IGNORECASE,
+)
+_CONVERT_VERB_RE = re.compile(r"\b(dash|dodge|disengage|hide)\b", re.IGNORECASE)
+
+
+def parse_convert_action(action: dict) -> dict | None:
+    """"The goblin takes the Disengage or Hide action." —— 一个成本声明。
+
+    只认**整句**：正文必须就是这么一句。多一个从句（前提、附带效果、第二个动作）
+    就整条不解析——半条原文比没有更糟，这条规则在 Trampling Charge 上已经付过学费。
+    """
+
+    text = " ".join(str(action.get("desc") or "").split())
+    match = _CONVERT_SENTENCE_RE.fullmatch(text)
+    if match is None:
+        return None
+    verbs: list[str] = []
+    for verb in _CONVERT_VERB_RE.findall(match.group("verbs")):
+        normalized = verb.lower()
+        if normalized not in verbs:
+            verbs.append(normalized)
+    if not verbs:
+        return None
+    return {
+        "id": "convert-0",
+        "name": str(action.get("name") or "Convert"),
+        "kind": "convert_action",
+        "cost": "bonus_action",
+        "grants": verbs,
+    }
+
+
 def parse_move_grant(action: dict) -> dict | None:
     """``moves up to its Speed without provoking …`` 作为一个 ``grant_move``。
 
@@ -1704,6 +1753,8 @@ def unmapped(record: dict) -> list[str]:
                 if parse_shape_shift(action, size) is not None:
                     continue
                 if parse_move_grant(action) is not None:
+                    continue
+                if parse_convert_action(action) is not None:
                     continue
                 if not bonus_action_maps_to_save(action):
                     dropped.append(f"{name} (Bonus Action: {_bonus_action_shape(desc)})")

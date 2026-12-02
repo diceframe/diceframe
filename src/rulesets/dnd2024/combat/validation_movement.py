@@ -25,6 +25,26 @@ class CombatValidationMovementMixin:
         _declared_action: Any
         catalog: Any
 
+    def _validate_convert_intent(
+        self, intent: dict[str, Any], intent_type: str, actor: dict[str, Any],
+    ) -> None:
+        """S0-MM10A：这次 Dash / Disengage / Hide 由哪条能力买单。
+
+        没有 `action_id` 就是普通动作：什么都不用验。有的话，声明必须存在、必须是
+        `convert_action`，并且真的授予了这个动词——"能做哪几件事"只有声明一个答案。
+        """
+
+        if not str(intent.get("action_id") or ""):
+            return
+        declared = self._declared_action(actor, intent)
+        if declared is None or str(declared.get("kind") or "") != "convert_action":
+            raise CombatIntentError("this action profile is not available to the actor")
+        grants = {str(item) for item in declared.get("grants") or []}
+        if intent_type not in grants:
+            raise CombatIntentError(
+                f"this action does not grant the {intent_type} action"
+            )
+
     def _validate_move_grant(
         self, intent: dict[str, Any], actor: dict[str, Any],
         economy: dict[str, Any],

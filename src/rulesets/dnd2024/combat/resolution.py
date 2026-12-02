@@ -1284,6 +1284,43 @@ class CombatResolutionMixin(
              "direction": "use_to_slot", "turn_limited": False},
         ]
 
+    def _convert_declaration(
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        actor_id: str, intent_type: str,
+    ) -> dict[str, Any] | None:
+        """The stat-block action paying for a standard action, if any.
+
+        结算前**再验一次**授权：校验层已经拦过，但 `_hide_events` 的先例是
+        "结算前复核自己依赖的条件"，只靠一层守的规则换个入口就会被绕过。
+        """
+
+        if not str(intent.get("action_id") or ""):
+            return None
+        actor = self._actor_view(instance, combat, actor_id)
+        declared = self._declared_action(actor, intent)
+        if declared is None or str(declared.get("kind") or "") != "convert_action":
+            return None
+        grants = {str(item) for item in declared.get("grants") or []}
+        if intent_type not in grants:
+            raise CombatIntentError(
+                f"this action does not grant the {intent_type} action"
+            )
+        return declared
+
+    @staticmethod
+    def _convert_spend_events(
+        combat: dict[str, Any], actor_id: str, declared: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """The conversion's own cost. The verb itself is settled elsewhere."""
+
+        return [{
+            "type": "dnd2024.action.spent", "actor_id": actor_id,
+            "resource": CombatResolutionMixin._spend_action_resource(
+                combat, str(declared.get("cost") or "action"),
+            ),
+            "amount": 1,
+        }]
+
     @staticmethod
     def _basic_action_events(
         combat: dict[str, Any], intent_type: str, actor_id: str,

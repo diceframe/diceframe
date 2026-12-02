@@ -22,6 +22,7 @@ class CombatValidationChoicesMixin:
         ABILITY_CHECK_COSTS: Any
         _window_pool_available: Any
         _self_restoration_choice: Any
+        _declared_action: Any
         catalog: Any
 
     @staticmethod
@@ -59,6 +60,16 @@ class CombatValidationChoicesMixin:
             "attack", "multiattack", "save_action", "dash", "dodge", "disengage",
             "hide", "stabilize", "activate_item",
         }:
+            # S0-MM10A：一条声明可以把标准动作挪到附赠动作位上（Nimble Escape）。
+            # Abjure Foes 的 Frightened 限制按"花了哪个槽"判断，所以这里也要跟着
+            # 说真话，否则转换型动作会被当成普通动作误伤。
+            declared = self._declared_action(actor, intent)
+            if (
+                isinstance(declared, dict)
+                and str(declared.get("kind") or "") == "convert_action"
+                and str(declared.get("cost") or "") == "bonus_action"
+            ):
+                return "bonus_action"
             return "action"
         if intent_type == "cast_spell":
             spell = self.spells.get(str(intent.get("spell_ref") or ""))
