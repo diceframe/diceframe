@@ -344,7 +344,7 @@ function applyPluginVars(theme: PluginTheme | undefined) {
       if (typeof value !== 'string') continue
       const allowed = theme.schema_version === 3 ? V3_TOKEN_NAME_PATTERN.test(key) : PLUGIN_THEME_TOKEN_NAMES.has(key)
       if (!allowed) continue
-      if (theme.schema_version === 3 && /url\(|@import|expression\(|javascript:|\\/i.test(value)) continue
+      if (theme.schema_version === 3 && /url\(|image-set\(|@import|expression\(|javascript:|\\/i.test(value)) continue
       style.setProperty(key, value)
       appliedPluginVars.add(key)
     }
