@@ -670,9 +670,10 @@ const saveRows = computed<SaveRow[]>(() => {
     const raw = typeof derivedSaves[key] === 'number'
       ? Number(derivedSaves[key])
       : mod + (proficient ? proficiencyBonus.value : 0)
+    const labelEntry = abilityLabels[key]
     return {
       key,
-      label: abilityLabels[key] ? (zh.value ? abilityLabels[key][0] : abilityLabels[key][1]) : key.toUpperCase(),
+      label: labelEntry ? text(labelEntry[0], labelEntry[1]) : key.toUpperCase(),
       bonus: raw >= 0 ? `+${raw}` : String(raw),
       proficient,
     }
@@ -723,7 +724,7 @@ const speedLabel = computed(() => {
     : typeof speeds?.walk === 'number'
       ? Number(speeds.walk)
       : 30
-  return zh.value ? `${raw} 尺` : `${raw} ft`
+  return text(`${raw} 尺`, `${raw} ft`)
 })
 
 const passivePerceptionValue = computed(() => {
