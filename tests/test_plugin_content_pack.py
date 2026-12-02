@@ -1755,6 +1755,7 @@ async def test_v3_theme_serves_only_declared_stylesheets_and_assets(tmp_path):
                 "--hud-glow": "0 0 12px #35d0e8",
                 "--df-canvas": "url(https://example.com/beacon.png)",
                 "--hud-grid": "url(./grid.svg)",
+                "--hud-set": "image-set(\"./grid.svg\" 1x)",
             },
         },
         "styles": ["theme/hud.css"],

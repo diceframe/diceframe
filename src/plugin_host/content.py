@@ -397,7 +397,7 @@ class PluginContentCatalog:
         lowered = value.lower()
         # Tokens are inline values, not a resource channel; asset URLs belong to
         # the validated stylesheet contract.
-        if any(token in lowered for token in ("expression(", "javascript:", "</style", "@import", "url(", "\\")):
+        if any(token in lowered for token in ("expression(", "javascript:", "</style", "@import", "url(", "image-set(", "\\")):
             return False
         return True
 
