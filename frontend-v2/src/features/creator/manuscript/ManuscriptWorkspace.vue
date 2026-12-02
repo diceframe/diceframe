@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useLocale } from '@/composables/useLocale'
+import { creatorSyncCopy } from '../copy'
 import { renderSafeMarkdown } from '@/utils/markdown'
 import type { ManuscriptDiff } from './diff'
 import { changedHunks } from './diff'
@@ -17,6 +18,7 @@ const props = defineProps<{
   undoTo?: number | null
   hideTree?: boolean
   activePath?: string
+  refreshToken?: number
 }>()
 const emit = defineEmits<{
   save: [path: string, content: string]
@@ -28,17 +30,23 @@ const emit = defineEmits<{
 
 const { locale } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
+const syncCopy = computed(() => creatorSyncCopy(locale.value))
 
 const paths = computed(() => manuscriptPaths(props.files))
 const selectedPath = ref(paths.value[0] || '')
 const editing = ref(false)
 const draft = ref('')
+const editBaseText = ref('')
+const externalUpdatePending = ref(false)
 
 watch(paths, next => {
   if (!next.includes(selectedPath.value)) selectedPath.value = next[0] || ''
 }, { immediate: true })
 
-watch(selectedPath, () => { editing.value = false })
+watch(selectedPath, () => {
+  editing.value = false
+  externalUpdatePending.value = false
+})
 watch(() => props.activePath, path => {
   if (path && paths.value.includes(path)) selectedPath.value = path
 })
@@ -98,12 +106,38 @@ function select(path: string) {
 
 function startEditing() {
   draft.value = selectedText.value
+  editBaseText.value = selectedText.value
+  externalUpdatePending.value = false
   editing.value = true
 }
+
+function reloadLatestIntoEditor() {
+  draft.value = selectedText.value
+  editBaseText.value = selectedText.value
+  externalUpdatePending.value = false
+}
+
+watch([selectedText, () => props.revision], ([nextText]) => {
+  if (!editing.value) return
+  if (nextText === editBaseText.value) return
+  if (draft.value === editBaseText.value) {
+    draft.value = nextText
+    editBaseText.value = nextText
+    externalUpdatePending.value = false
+  } else {
+    externalUpdatePending.value = true
+  }
+})
+
+watch(() => props.refreshToken, () => {
+  if (editing.value) reloadLatestIntoEditor()
+})
 
 function save() {
   if (!selectedPath.value) return
   emit('save', selectedPath.value, draft.value)
+  editBaseText.value = draft.value
+  externalUpdatePending.value = false
   editing.value = false
 }
 
@@ -186,6 +220,12 @@ function remove(path: string) {
         </div>
       </div>
 
+      <div v-if="editing && externalUpdatePending" class="ms-external-update" role="status" data-testid="manuscript-external-update">
+        <span>{{ syncCopy.manuscriptExternalUpdated(revision) }}</span>
+        <button type="button" class="ms-action primary" data-testid="manuscript-reload-latest" @click="reloadLatestIntoEditor">{{ syncCopy.loadLatest }}</button>
+        <button type="button" class="ms-action" @click="externalUpdatePending = false">{{ syncCopy.keepDraft }}</button>
+      </div>
+
       <div v-if="editing" class="ms-editor-split">
         <textarea
           v-model="draft"
@@ -247,6 +287,8 @@ function remove(path: string) {
 .ms-reader-header code { font-size: .74rem; color: var(--df-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-reader-header .muted { font-size: .72rem; margin-left: auto; }
 .ms-action { padding: .22rem .6rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: transparent; color: var(--df-text-muted); font: .78rem/1 inherit; cursor: pointer; }
+.ms-external-update { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .45rem .9rem; border-bottom: 1px solid color-mix(in srgb, var(--df-interactive) 35%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-1)); font-size: .78rem; }
+.ms-external-update span { flex: 1; min-width: 180px; }
 .ms-action:hover { color: var(--df-text); border-color: var(--df-interactive); }
 .ms-action.primary { border-color: var(--df-interactive); color: var(--df-text); background: color-mix(in srgb, var(--df-interactive) 16%, var(--df-surface-2)); }
 .ms-action:disabled { opacity: .5; cursor: not-allowed; }
