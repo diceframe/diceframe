@@ -8,10 +8,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from .primitives import (
     SAVE_ACTION_MAX_TARGETS,
-    SIZE_CODES,
     CombatIntentError,
     save_action_target_ids,
-    size_at_most,
+    save_action_target_size_error,
     slot_available,
     stand_up_declaration,
 )
@@ -144,25 +143,16 @@ class CombatValidationMovementMixin:
             raise CombatIntentError(
                 "this save action affects a single target; it declares no area"
             )
-        declared_size = action.get("max_target_size")
         for target_id in target_ids:
             target = self._actor_view(instance, combat, target_id)
             if str(target.get("side") or "") == str(actor.get("side") or "") or target["hp"] <= 0:
                 raise CombatIntentError(
                     f"save action target {target_id} must be a living hostile actor"
                 )
-            if declared_size is not None and not size_at_most(
-                str(target.get("size") or ""), str(declared_size),
-            ):
-                # S0-MM10B："one Medium or smaller creature"。两种情况都拒绝，但
-                # 说法不同：把"不知道多大"报成"太大"会让读日志的人找错原因。
-                if str(target.get("size") or "") not in SIZE_CODES:
-                    raise CombatIntentError(
-                        f"save action target {target_id} has no known size"
-                    )
-                raise CombatIntentError(
-                    f"save action target {target_id} is too large for this action"
-                )
+            size_error = save_action_target_size_error(action, target, target_id)
+            if size_error:
+                # S0-MM10B："one Medium or smaller creature"。
+                raise CombatIntentError(size_error)
 
     @staticmethod
     def _action_usage(actor: dict[str, Any], action_id: str) -> dict[str, Any]:

@@ -17,7 +17,7 @@ from ..features.attack_declarations import (
 from .primitives import (
     CombatIntentError,
     rider_attack_kind,
-    size_at_most,
+    save_action_target_size_error,
     size_at_most_step,
     two_handed_weapon_refs,
     world_minutes,
@@ -583,11 +583,9 @@ class CombatValidationAttackMixin:
                 # S0-MM10B：但它的**体型门**必须在这里也判一次——Multiattack 是
                 # 另一条入口，只在校验独立 save_action 时判，巨蛇就能把 Huge 生物
                 # 缠住（目录里 giant constrictor 的 Multiattack 正是 Bite + Constrict）。
-                limit = str(payload.get("max_target_size") or "")
-                if limit and not size_at_most(str(target.get("size") or ""), limit):
-                    raise CombatIntentError(
-                        f"target is too large for {payload.get('id')} in this Multiattack"
-                    )
+                size_error = save_action_target_size_error(payload, target, str(target_id))
+                if size_error:
+                    raise CombatIntentError(f"{size_error} in this Multiattack")
                 continue
             long_range = int(payload.get("long_range") or payload.get("range", 5))
             if distance > long_range:
