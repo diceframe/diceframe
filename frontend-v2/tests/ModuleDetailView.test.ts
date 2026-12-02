@@ -142,7 +142,7 @@ describe('ModuleDetailView', () => {
     // Readable labels in the dl; the readable profile moved to the header eyebrow.
     expect(metadata).toContain('已启用')
     expect(metadata).toContain('开局时按需取用，启用时不导入')
-    expect(wrapper.get('.mod-header-eyebrow').text()).toBe('冒险内容包')
+    expect(wrapper.get('.content-page-heading-kicker').text()).toBe('冒险内容包')
     expect(wrapper.get('[data-testid="module-compatibility"]').text()).toContain('兼容')
     expect(wrapper.get('[data-testid="module-adventures"]').text()).toContain('plugin:castle-quest')
     const content = wrapper.get('[data-testid="module-content"]').text()
@@ -163,7 +163,7 @@ describe('ModuleDetailView', () => {
 
     expect(wrapper.text()).toContain('资源内容包')
     expect(wrapper.text()).toContain('不含固定剧情')
-    expect(wrapper.get('.mod-header-eyebrow').text()).toBe('资源内容包')
+    expect(wrapper.get('.content-page-heading-kicker').text()).toBe('资源内容包')
     expect(wrapper.find('[data-testid="module-adventures"]').exists()).toBe(false)
   })
 
@@ -172,7 +172,7 @@ describe('ModuleDetailView', () => {
 
     const { wrapper } = await mountView()
 
-    expect(wrapper.get('.mod-header-eyebrow').text()).toBe('资源内容包')
+    expect(wrapper.get('.content-page-heading-kicker').text()).toBe('资源内容包')
     expect(wrapper.get('[data-testid="module-adventures"]').text()).toContain('plugin:castle-quest')
     expect(wrapper.get('[data-testid="module-metadata"]').text()).toContain('启用时自动导入包里的内容')
   })
@@ -182,7 +182,7 @@ describe('ModuleDetailView', () => {
 
     const { wrapper } = await mountView()
 
-    expect(wrapper.get('.mod-header-eyebrow').text()).toContain('内容包')
+    expect(wrapper.get('.content-page-heading-kicker').text()).toContain('内容包')
     const metadata = wrapper.get('[data-testid="module-metadata"]').text()
     expect(metadata).toContain('paused')
     expect(metadata).toContain('streamed')

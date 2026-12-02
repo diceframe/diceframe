@@ -375,11 +375,20 @@ class Dnd2024CombatEngine(
             pending, movement_events = self._movement_events(instance, combat, intent)
             events.extend(movement_events)
         elif intent_type in {"dash", "dodge", "disengage"}:
-            events.extend(self._basic_action_events(combat, intent_type, str(intent["actor_id"])))
+            conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)
+            if conversion is not None:
+                events.extend(self._convert_spend_events(combat, actor_id, conversion))
+            events.extend(self._basic_action_events(
+                combat, intent_type, actor_id, spend_action=conversion is None,
+            ))
         elif intent_type == "hide":
+            conversion = self._convert_declaration(instance, combat, intent, actor_id, intent_type)
+            if conversion is not None:
+                events.extend(self._convert_spend_events(combat, actor_id, conversion))
             events.extend(self._hide_events(
-                instance, combat, str(intent["actor_id"]), rng,
+                instance, combat, actor_id, rng,
                 intent_id=str(intent.get("intent_id") or ""),
+                spend_action=conversion is None,
             ))
         elif intent_type == "land_aid":
             events.extend(self._land_aid_events(instance, combat, intent, rng))
@@ -824,6 +833,8 @@ class Dnd2024CombatEngine(
                     # 坐标 authority 只来自 combat state；场景侧 Token 由应用层
                     # 另出投影，前端不得自行合并两份坐标（workplan §6.10）。
                     **(spatial.actor_view(combat, str(target["actor_id"])) if grid else {}),
+                    # S0-GEO2：仅在棋盘模式下投影单位受影响区域列表，供前端高亮环直接消费。
+                    "zones": list(view.get("zones") or []) if grid else [],
                 })
         initiative = list(combat.get("initiative") or [])
         turn_index = int(combat.get("turn_index", 0) or 0)

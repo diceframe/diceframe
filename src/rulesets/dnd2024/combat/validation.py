@@ -106,6 +106,7 @@ from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
 from .validation_forms_enemy import validate_form_change
+from .validation_conversion import validate_convert_action
 from .validation_move_grant import move_grant_distance, validate_grant_move
 from .validation_multiattack import validate_multiattack_action, validate_save_action
 
@@ -560,7 +561,7 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
 
 
 def _validate_enemy_traits(enemy: dict[str, Any], label: str) -> None:
-    """S0-MM3d: eight closed trait ids, each with only its own parameters."""
+    """S0-MM3d: nine closed trait ids, each with only its own parameters."""
 
     raw = enemy.get("traits")
     if raw is None:
@@ -640,6 +641,9 @@ def _validate_enemy_actions(
             continue
         if kind == "grant_move":
             validate_grant_move(action, f"{label} {action_id}")
+            continue
+        if kind == "convert_action":
+            validate_convert_action(action, f"{label} {action_id}")
             continue
         raise CombatIntentError(f"{label} action kind is not supported")
 
@@ -1039,6 +1043,10 @@ class CombatValidationMixin(
         if flags["speed_zero"] and intent_type == "move":
             raise CombatIntentError("an actor with speed zero cannot move")
         economy = combat.get("economy") or {}
+        if intent_type in {"dash", "dodge", "disengage", "hide"}:
+            # 先验"这条能力到底授不授予这个动词"，再进入三选一与执行条件：
+            # 非法 action_id 优先报错，不混入 Abjure Foes 或遮蔽门槛提示。
+            self._validate_convert_intent(intent, intent_type, actor)
         self._validate_turn_choice(
             intent, intent_type, actor, economy, conditions,
         )
@@ -1046,14 +1054,28 @@ class CombatValidationMixin(
             "attack", "multiattack", "save_action", "form.change", "dash", "dodge",
             "disengage", "hide", "stabilize",
         }:
-            # S0-MM9A：存档型动作可以声明自己花附赠动作。那种动作不占动作池，
-            # 也不吃 Action Surge——Surge 给的是"多一个动作"。
+            # S0-MM9A / MM10A：按 intent_type 精确匹配声明的 kind 与 cost，
+            # 不允许跨类型错配把其他动作误判为附赠动作。
             required = "action"
-            if intent_type in {"save_action", "form.change"}:
+            expected_kind = (
+                "save_action"
+                if intent_type == "save_action"
+                else "form_change"
+                if intent_type == "form.change"
+                else "convert_action"
+                if intent_type in {"dash", "dodge", "disengage", "hide"}
+                else ""
+            )
+            if expected_kind:
                 declared = self._declared_action(actor, intent)
                 if (
                     isinstance(declared, dict)
+                    and str(declared.get("kind") or "") == expected_kind
                     and str(declared.get("cost") or "") == "bonus_action"
+                    and (
+                        expected_kind != "convert_action"
+                        or intent_type in {str(v) for v in declared.get("grants") or []}
+                    )
                 ):
                     required = "bonus_action"
             has_action = int(economy.get(required, 0) or 0) > 0 or (
@@ -1187,6 +1209,7 @@ class CombatValidationMixin(
             self._validate_save_action_intent(instance, combat, intent, actor)
         if intent_type == "form.change":
             self._validate_form_change_intent(combat, intent, actor)
+
         if intent_type == "escape":
             self._validate_escape(intent, actor, economy)
         if intent_type == "stand_up":

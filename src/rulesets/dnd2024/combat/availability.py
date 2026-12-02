@@ -466,6 +466,7 @@ class CombatAvailabilityMixin:
                 action_id = str(declaration.get("id") or "")
                 if not action_id or kind not in {
                     "multiattack", "save_action", "form_change", "grant_move",
+                    "convert_action",
                 }:
                     continue
                 if not action_available_in_form(declaration, actor.get("form")):
@@ -479,6 +480,26 @@ class CombatAvailabilityMixin:
                     if int(economy.get("bonus_action", 0) or 0) < 1:
                         continue
                 elif not has_action:
+                    continue
+                if kind == "convert_action":
+                    # S0-MM10A：一次能力授予几个动词就列几条，type 用客户端真能发的
+                    # 那个动词（不是 convert_action）。选中的永远是"哪一个动作"，
+                    # 成本写在 action_id 指向的声明里。
+                    for verb in declaration.get("grants") or []:
+                        converted: dict[str, Any] = {
+                            "type": str(verb),
+                            "label": str(declaration.get("name") or action_id),
+                            "actor_id": current,
+                            "expected_version": version,
+                            "action_id": action_id,
+                            **({"cost": action_cost} if action_cost != "action" else {}),
+                        }
+                        if str(verb) == "hide":
+                            # 转换不改变 Hide 的前提：没有遮蔽/掩护照样不可用。
+                            gate = self.hide_preconditions(instance, combat, current)
+                            converted["available"] = bool(gate["allowed"])
+                            converted["unavailable_reason"] = str(gate["reason"])
+                        actions.append(converted)
                     continue
                 entry_type = (
                     "form.change" if kind == "form_change"

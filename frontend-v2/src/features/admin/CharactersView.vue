@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, apiBlob } from '@/api/client'
+import { api, apiBlob, ApiError, hasAccessToken } from '@/api/client'
+import { sheetProposalsApi, type SheetChangeProposal } from '@/api/sheetProposals'
+import {
+  listLocalCards,
+  saveLocalCard,
+  type LocalVaultCard,
+} from '@/utils/localCardVault'
+import LocalCardVaultPanel from './LocalCardVaultPanel.vue'
+import SheetProposalsPanel from './SheetProposalsPanel.vue'
 import type { CharacterCard, CharacterCardsResponse, CharacterItem, CharacterListResponse, CharacterPortrait, CharacterSchemaResponse, CharacterSheet, CharacterSkill, JsonObject, Player, RuleMeta, RulesResponse, RuleSummary, SkillSpec, WorldListResponse, WorldSummary } from '@/api/types'
 import { readCurrentGame } from '@/stores/gameContext'
 import { importTavernCard } from '@/utils/characterImport'
@@ -15,6 +23,7 @@ import LevelUpDialog from '@/components/admin/LevelUpDialog.vue'
 import ItemEditor from '@/components/admin/ItemEditor.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import PortraitPicker from '@/components/admin/PortraitPicker.vue'
+import VoicePicker from '@/components/common/VoicePicker.vue'
 import RulesetAdvancementHost from '@/features/rulesets/RulesetAdvancementHost.vue'
 import RulesetExperienceHost from '@/features/rulesets/RulesetExperienceHost.vue'
 import RulesetCharacterCenterHost from '@/features/rulesets/RulesetCharacterCenterHost.vue'
@@ -48,9 +57,10 @@ interface CharacterEditForm {
   fields: IdentityField[]
   identityValues: Record<string, string>
   portrait?: CharacterPortrait | null
+  voice_profile?: string
 }
 interface LevelUpState { player: import('@/api/types').Player; levelUpPoints: number }
-interface NpcPortraitEdit { npcId: string; name: string; portrait?: CharacterPortrait | null }
+interface NpcPortraitEdit { npcId: string; name: string; portrait?: CharacterPortrait | null; voice_profile: string }
 interface CardEditForm {
   card_id: string
   character_name: string
@@ -98,6 +108,7 @@ interface UpdateCharacterPayload extends JsonObject {
   inventory?: CharacterItem[]
   key_items?: CharacterItem[]
   portrait?: CharacterPortrait | null
+  voice_profile?: string | null
 }
 
 const toast = useToast()
@@ -118,6 +129,11 @@ let loadSequence = 0
 const data = ref<CharacterData | null>(null)
 const error = ref('')
 const characterSaveError = ref('')
+const pendingProposalUpdates = ref<Record<string, unknown> | null>(null)
+const proposalReason = ref('')
+const sheetProposals = ref<SheetChangeProposal[]>([])
+const canApproveProposals = computed(() => !route.query.user && (hasAccessToken() || !route.query.share))
+const localVaultCards = ref<LocalVaultCard[]>(listLocalCards())
 const busy = ref(false)
 const edit = ref<CharacterEditForm | null>(null)
 const editLevelUp = ref<LevelUpState | null>(null)
@@ -135,6 +151,11 @@ const wizardChain = ref<{
   targetLevel: number
 } | null>(null)
 const professionalEdit = ref<ProfessionalEditTarget | null>(null)
+const professionalEditHostRef = ref<{ confirmDiscard?: () => boolean } | null>(null)
+function closeProfessionalEdit() {
+  if (professionalEditHostRef.value?.confirmDiscard && !professionalEditHostRef.value.confirmDiscard()) return
+  professionalEdit.value = null
+}
 const showWizard = ref(false)
 const characterSearch = ref('')
 const characterSort = ref<'name' | 'rule'>('name')
@@ -385,6 +406,16 @@ async function load() {
   libraryRuleAttrsTotal.value = 60
   libraryRuleDetail.value = null
 
+  if (requestedGame) {
+    void sheetProposalsApi.list(requestedGame).then(res => {
+      if (isCurrent()) sheetProposals.value = res.proposals || []
+    }).catch(() => {
+      if (isCurrent()) sheetProposals.value = []
+    })
+  } else {
+    sheetProposals.value = []
+  }
+  localVaultCards.value = listLocalCards()
   const cardsRequest = api<CharacterCardsResponse>('/character-cards')
   const rulesRequest = api<RulesResponse>('/rules')
   const gameRequest = requestedGame
@@ -602,8 +633,15 @@ async function onImportTavern(e: Event) {
   } catch (err: unknown) { toast.error(errorMessage(err)) } finally { busy.value = false; input.value = '' }
 }
 
-function openEdit(p: import('@/api/types').Player) {
+function closeEdit() {
+  edit.value = null
   characterSaveError.value = ''
+  pendingProposalUpdates.value = null
+  proposalReason.value = ''
+}
+
+function openEdit(p: import('@/api/types').Player) {
+  closeEdit()
   const cs = p.character_sheet || {}
   const fields = identitySchema(ruleMeta.value).filter((f: IdentityField) => f.key !== 'background')
   const attrs: Record<string, number> = { ...(cs.attributes || {}) }
@@ -625,6 +663,7 @@ function openEdit(p: import('@/api/types').Player) {
     fields,
     identityValues: Object.fromEntries(fields.map((f: IdentityField) => [f.key, getIdentityValue(cs, f)])),
     portrait: cs.portrait ? { ...cs.portrait } : undefined,
+    voice_profile: String((cs as Record<string, unknown>).voice_profile || ''),
   }
 }
 
@@ -662,6 +701,7 @@ async function saveCharacter() {
   characterSaveError.value = ''
   const cs = e.player.character_sheet || {}
   busy.value = true
+  let submittedUpdates: Record<string, unknown> | null = null
   try {
     const level = parseInt(String(e.level)) || 1
     const parsedGold = parseCurrencyInput(e.goldText, ruleMeta.value.currency_system || null, { allowZero: true })
@@ -682,6 +722,7 @@ async function saveCharacter() {
       max_hp: hpMax,
       resources: { hp: { current: hpCurrent, max: hpMax, min: 0 } },
       portrait: e.portrait ? { ...e.portrait } : null,
+      voice_profile: e.voice_profile ? e.voice_profile : null,
     }
     e.fields.forEach((f: IdentityField) => setIdentityUpdate(updates, f, e.identityValues[f.key]))
     updates.identity = updates.identity || {}
@@ -697,16 +738,68 @@ async function saveCharacter() {
     })
     updates.inventory = e.inventory.filter(it => String(it.name || '').trim()).map(it => ({ name: String(it.name).trim(), qty: Number(it.qty) || 1, effect: it.effect || '' }))
     updates.key_items = parseLines(e.keyText, p => p.length >= 3 ? { name: p[0], category: p[1] || 'key_item', note: p[2] } : p.length >= 2 ? { name: p[0], category: p[1] || 'key_item' } : { name: p[0] || '', category: 'key_item' })
+    submittedUpdates = { ...updates }
     const result = await api<{ ok?: boolean; error?: string }>(`/games/${encodeURIComponent(game.value)}/character/${encodeURIComponent(e.user_id)}`, { method: 'PUT', body: JSON.stringify(updates) })
     if (result?.ok === false) throw new Error(result.error || t('operationFailed'))
     edit.value = null
+    pendingProposalUpdates.value = null
+    proposalReason.value = ''
     await load()
     toast.success(t('characterSaved'))
   } catch (cause: unknown) {
     characterSaveError.value = errorMessage(cause)
+    if (cause instanceof ApiError && cause.code === 'FIELD_REQUIRES_GM' && submittedUpdates) {
+      pendingProposalUpdates.value = submittedUpdates
+    } else {
+      pendingProposalUpdates.value = null
+    }
     error.value = characterSaveError.value
     toast.error(characterSaveError.value)
   } finally { busy.value = false }
+}
+
+async function submitSheetChangeProposal() {
+  const e = edit.value
+  const changes = pendingProposalUpdates.value
+  if (!e || !changes || !game.value) return
+  busy.value = true
+  try {
+    await sheetProposalsApi.create(game.value, e.user_id, changes, proposalReason.value.trim())
+    pendingProposalUpdates.value = null
+    proposalReason.value = ''
+    edit.value = null
+    toast.success(t('sheetProposalSubmitted'))
+    await load()
+  } catch (cause: unknown) {
+    toast.error(errorMessage(cause))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function resolveSheetProposal(proposalId: string, decision: 'approve' | 'reject') {
+  if (!game.value || busy.value) return
+  busy.value = true
+  try {
+    await sheetProposalsApi.resolve(game.value, proposalId, decision)
+    toast.success(decision === 'approve' ? t('sheetProposalApproved') : t('sheetProposalRejected'))
+    await load()
+  } catch (cause: unknown) {
+    toast.error(errorMessage(cause))
+  } finally {
+    busy.value = false
+  }
+}
+
+function savePlayerToLocalVault(p: import('@/api/types').Player) {
+  const cs = p.character_sheet || {}
+  try {
+    saveLocalCard({ character_name: p.character_name, ...cs, ...currentRuleBinding() })
+    localVaultCards.value = listLocalCards()
+    toast.success(t('savedToLocalVault'))
+  } catch (cause: unknown) {
+    toast.error(errorMessage(cause))
+  }
 }
 
 async function deleteCharacter(p: import('@/api/types').Player) {
@@ -844,6 +937,7 @@ function openNpcPortrait(npc: CharacterCard) {
     npcId: npcKey(npc),
     name: String(npc.character_name || npc.name || t('unnamed')),
     portrait: npc.portrait ? { ...npc.portrait } : undefined,
+    voice_profile: String((npc as Record<string, unknown>).voice_profile || ''),
   }
 }
 
@@ -851,16 +945,26 @@ async function saveNpcPortrait() {
   const npc = editNpcPortrait.value
   if (!npc || !game.value) return
   busy.value = true
+  let portraitSaved = false
   try {
     const result = await api<{ ok?: boolean; error?: string }>(
       `/games/${encodeURIComponent(game.value)}/npc/${encodeURIComponent(npc.npcId)}/portrait`,
       { method: 'PUT', body: JSON.stringify({ portrait: npc.portrait ?? null }) },
     )
     if (!result.ok) throw new Error(result.error || t('saveFailed'))
+    portraitSaved = true
+    const voiceResult = await api<{ ok?: boolean; error?: string }>(
+      `/games/${encodeURIComponent(game.value)}/npc/${encodeURIComponent(npc.npcId)}/voice`,
+      { method: 'PUT', body: JSON.stringify({ voice_profile: npc.voice_profile || null }) },
+    )
+    if (!voiceResult.ok) throw new Error(voiceResult.error || t('saveFailed'))
     editNpcPortrait.value = null
     await load()
     toast.success(t('characterSaved'))
-  } catch (e: unknown) { error.value = errorMessage(e) } finally { busy.value = false }
+  } catch (e: unknown) {
+    if (portraitSaved) await load()
+    error.value = errorMessage(e)
+  } finally { busy.value = false }
 }
 
 async function onWizardSubmit(c: CharacterSheet, options?: { targetLevel?: number }) {
@@ -996,11 +1100,18 @@ async function onWizardChainCancel() {
           <button v-if="isProfessionalGame() && p.character_sheet && professionalLevel(p.character_sheet) < 20 && liveAdvancementRow(p.user_id)?.entitled" class="primary" @click="advancementPlayer = p">{{ String(locale).startsWith('zh') ? '职业升级' : 'Class advancement' }}</button>
           <button v-if="!isProfessionalGame() && levelUpPoints(p) > 0" class="primary" @click="openLevelUp(p)">{{ t('allocateAttributePointsWithCount', { points: levelUpPoints(p) }) }}</button>
           <button @click="saveToCard(p)">{{ t('saveToSharedLibrary') }}</button>
+          <button @click="savePlayerToLocalVault(p)">{{ t('saveDraftToLocalVault') }}</button>
           <button class="danger" @click="deleteCharacter(p)">{{ t('remove') }}</button>
         </div>
       </article>
       <p v-if="!currentLoading && !currentError && !data?.players?.length" class="muted">{{ t('noCharacters') }}</p>
       </div>
+      <SheetProposalsPanel
+        :proposals="sheetProposals"
+        :can-approve="canApproveProposals"
+        :busy="busy"
+        @resolve="resolveSheetProposal"
+      />
       </template>
     </section>
 
@@ -1022,11 +1133,16 @@ async function onWizardChainCancel() {
     </section>
 
     <section v-show="activePane === 'library'" id="character-library-panel" class="character-section shared-character-section" role="tabpanel" aria-labelledby="character-library-tab">
+      <input ref="tavernInput" type="file" accept=".json,application/json" @change="onImportTavern" hidden>
+      <input ref="diceframeInput" type="file" accept=".json,application/json" @change="onImportDiceframe" hidden>
+      <LocalCardVaultPanel
+        v-model:cards="localVaultCards"
+        :busy="busy"
+        @passport-changed="load"
+      />
       <header class="character-section-head shared-character-head">
         <div><h2>{{ t('sharedCharacterLibrary') }}</h2><span>{{ data?.cards?.length || 0 }}</span></div>
       </header>
-    <input ref="tavernInput" type="file" accept=".json,application/json" @change="onImportTavern" hidden>
-    <input ref="diceframeInput" type="file" accept=".json,application/json" @change="onImportDiceframe" hidden>
     <Modal v-if="tavernImportOpen" :title="t('importTavernCard')" @close="tavernImportOpen = false">
       <label>{{ t('tavernImportAs') }}</label>
       <div class="check-row">
@@ -1086,10 +1202,16 @@ async function onWizardChainCancel() {
     </div>
     </section>
 
-    <Modal v-if="edit" :title="t('editCharacter')" @close="edit = null">
+    <Modal v-if="edit" :title="t('editCharacter')" @close="closeEdit">
       <p v-if="characterSaveError" class="error-banner" role="alert">{{ characterSaveError }}</p>
+      <div v-if="pendingProposalUpdates" class="sheet-proposal-callout" data-testid="sheet-proposal-callout">
+        <p>{{ t('sheetProposalPrompt') }}</p>
+        <input v-model="proposalReason" :placeholder="t('sheetProposalReasonPlaceholder')">
+        <button type="button" class="primary" :disabled="busy" @click="submitSheetChangeProposal">{{ t('sheetProposalSubmitAction') }}</button>
+      </div>
       <label>{{ t('characterName') }}<input v-model="edit.character_name"></label>
       <PortraitPicker v-model="edit.portrait" :rule-id="ruleId" :seed="edit.user_id" :name="edit.character_name" />
+      <VoicePicker v-model="edit.voice_profile" compact />
       <label v-for="f in edit.fields" :key="f.key">{{ identityLabel(f) }}<input v-model="edit.identityValues[f.key]"></label>
       <label>{{ t('level') }}<input type="number" v-model.number="edit.level"></label>
       <label>HP / {{ t('maxHp') }}
@@ -1114,7 +1236,7 @@ async function onWizardChainCancel() {
       <ItemEditor v-model:equipment="edit.equipment" v-model:inventory="edit.inventory" :damage-dice-enabled="damageDiceEnabled" />
       <label>{{ t('keyItemsLineHelp') }}<textarea rows="3" v-model="edit.keyText"></textarea></label>
       <template #actions>
-        <button @click="edit = null">{{ t('cancel') }}</button>
+        <button @click="closeEdit">{{ t('cancel') }}</button>
         <button class="primary" :disabled="busy" @click="saveCharacter">{{ t('saveAction') }}</button>
       </template>
     </Modal>
@@ -1169,8 +1291,9 @@ async function onWizardChainCancel() {
       @cancel="advancementPlayer = null"
     />
 
-    <Modal v-if="professionalEdit" dialog-class="professional-character-dialog" :title="String(locale).startsWith('zh') ? '高级角色中心' : 'Advanced character center'" @close="professionalEdit = null">
+    <Modal v-if="professionalEdit" dialog-class="professional-character-dialog" :title="t('advancedCharacterCenter')" @close="closeProfessionalEdit">
       <RulesetCharacterCenterHost
+        ref="professionalEditHostRef"
         :runtime-id="professionalEdit.runtimeId"
         :character="professionalEdit.character"
         :target="professionalEdit.target"
@@ -1186,6 +1309,7 @@ async function onWizardChainCancel() {
 
     <Modal v-if="editNpcPortrait" :title="`${editNpcPortrait.name} · ${t('characterAvatar')}`" @close="editNpcPortrait = null">
       <PortraitPicker v-model="editNpcPortrait.portrait" :rule-id="ruleId" :seed="editNpcPortrait.npcId" :name="editNpcPortrait.name" />
+      <VoicePicker v-model="editNpcPortrait.voice_profile" compact />
       <template #actions>
         <button @click="editNpcPortrait = null">{{ t('cancel') }}</button>
         <button class="primary" :disabled="busy" @click="saveNpcPortrait">{{ t('saveAction') }}</button>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { NButton, NIcon, NInput, NInputNumber, NModal, NSwitch } from 'naive-ui'
+import { NButton, NIcon, NInput, NInputNumber, NModal, NSwitch, NTag } from 'naive-ui'
 import { AlertCircleOutline, CheckmarkCircleOutline, CubeOutline, ImageOutline, MicOutline, ServerOutline, SparklesOutline, VolumeHighOutline } from '@vicons/ionicons5'
 import { api, errorMessage } from '@/api/client'
+import { speechApi, type LocalTtsModelStatus } from '@/api/speech'
 import HelpButton from '@/components/common/HelpButton.vue'
 import TestResultCard from '@/components/admin/TestResultCard.vue'
 import TtsVoiceProfiles from '@/components/admin/TtsVoiceProfiles.vue'
@@ -183,11 +184,82 @@ function providerApiFormat(providerId: unknown): string {
 
 function setTtsProvider(value: string) {
   setString('tts_provider', value)
-  if (value === 'browser' || value === 'edge-tts') setString('tts_provider_ref', '')
+  if (value === 'browser' || value === 'edge-tts' || value === 'local-kokoro') setString('tts_provider_ref', '')
   const voice = String(store.config.tts_default_voice || '')
-  if (value === 'edge-tts' && !voice.endsWith('Neural')) setString('tts_default_voice', 'zh-CN-XiaoxiaoNeural')
-  else if (value === 'openai-compatible' && voice.endsWith('Neural')) setString('tts_default_voice', 'alloy')
+  if (value === 'edge-tts' && !voice.endsWith('Neural') && !voice.startsWith('archetype:')) setString('tts_default_voice', 'zh-CN-XiaoxiaoNeural')
+  else if (value === 'local-kokoro' && !voice.startsWith('kokoro:') && !voice.startsWith('archetype:')) setString('tts_default_voice', 'kokoro:57')
+  else if (value === 'openai-compatible' && (voice.endsWith('Neural') || voice.startsWith('kokoro:'))) setString('tts_default_voice', 'alloy')
 }
+
+const localTtsStatus = ref<LocalTtsModelStatus | null>(null)
+const localTtsBusy = ref<'loading' | 'install' | 'uninstall' | ''>('')
+const localTtsError = ref('')
+const refreshingCloudVoices = ref(false)
+const cloudVoicesFeedback = ref('')
+
+async function loadLocalTtsStatus() {
+  if (localTtsBusy.value === 'install' || localTtsBusy.value === 'uninstall') return
+  localTtsBusy.value = 'loading'
+  localTtsError.value = ''
+  try {
+    const res = await speechApi.localStatus()
+    localTtsStatus.value = res.model
+  } catch (error: unknown) {
+    localTtsError.value = errorMessage(error)
+  } finally {
+    if (localTtsBusy.value === 'loading') localTtsBusy.value = ''
+  }
+}
+
+async function installLocalTtsModel() {
+  if (localTtsBusy.value) return
+  localTtsBusy.value = 'install'
+  localTtsError.value = ''
+  try {
+    const res = await speechApi.installLocalModel()
+    localTtsStatus.value = res.model
+    emit('tts-voices-changed')
+  } catch (error: unknown) {
+    localTtsError.value = errorMessage(error)
+  } finally {
+    localTtsBusy.value = ''
+  }
+}
+
+async function uninstallLocalTtsModel() {
+  if (localTtsBusy.value) return
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('ttsLocalUninstall'))) return
+  localTtsBusy.value = 'uninstall'
+  localTtsError.value = ''
+  try {
+    const res = await speechApi.uninstallLocalModel()
+    localTtsStatus.value = res.model
+    emit('tts-voices-changed')
+  } catch (error: unknown) {
+    localTtsError.value = errorMessage(error)
+  } finally {
+    localTtsBusy.value = ''
+  }
+}
+
+async function refreshCloudTtsVoices() {
+  if (refreshingCloudVoices.value) return
+  refreshingCloudVoices.value = true
+  cloudVoicesFeedback.value = ''
+  try {
+    const res = await speechApi.refreshVoices()
+    cloudVoicesFeedback.value = t('ttsCloudVoicesRefreshed', { count: Number(res.fetched_count ?? res.voices?.length ?? 0) })
+    emit('tts-voices-changed')
+  } catch (error: unknown) {
+    cloudVoicesFeedback.value = errorMessage(error)
+  } finally {
+    refreshingCloudVoices.value = false
+  }
+}
+
+watch(ttsProvider, mode => {
+  if (mode === 'local-kokoro') void loadLocalTtsStatus()
+}, { immediate: true })
 
 function setAsrProvider(value: string) {
   setString('asr_provider', value)
@@ -459,11 +531,50 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
       <div class="model-primary-row">
         <article id="settings-tts-model" class="model-role-card">
             <header><NIcon :component="VolumeHighOutline" /><div><h4>{{ t('modelRoleTts') }}</h4><p>{{ t('modelRoleTtsHint') }}</p></div></header>
-            <label><span>{{ t('modelRoutingMode') }}</span><select :value="store.config.tts_provider || 'browser'" @change="setTtsProvider(eventValue($event))"><option value="browser">{{ t('ttsProviderBrowser') }}</option><option value="edge-tts">{{ t('ttsProviderEdge') }}</option><option value="openai-compatible">{{ t('ttsProviderOpenAI') }}</option><option value="gpt-sovits">GPT-SoVITS</option></select></label>
+            <label><span>{{ t('modelRoutingMode') }}</span><select :value="store.config.tts_provider || 'browser'" @change="setTtsProvider(eventValue($event))"><option value="browser">{{ t('ttsProviderBrowser') }}</option><option value="edge-tts">{{ t('ttsProviderEdge') }}</option><option value="local-kokoro">{{ t('ttsProviderLocalKokoro') }}</option><option value="openai-compatible">{{ t('ttsProviderOpenAI') }}</option><option value="gpt-sovits">GPT-SoVITS</option></select></label>
+            <div v-if="ttsProvider === 'local-kokoro'" class="local-model-card" data-testid="local-tts-model-card">
+              <div class="local-model-card-main">
+                <strong>{{ localTtsStatus?.label || t('ttsLocalKokoroTitle') }}</strong>
+                <NTag size="small" :type="localTtsStatus?.ready ? 'success' : localTtsStatus?.installed ? 'warning' : 'default'">
+                  {{ localTtsStatus?.ready ? t('ttsLocalStatusReady') : localTtsStatus?.installed ? t('ttsLocalStatusNeedRuntime') : t('embeddingModelStatusNotInstalled') }}
+                </NTag>
+              </div>
+              <p v-if="localTtsStatus" class="local-model-meta">
+                <span>{{ t('ttsLocalKokoroSizeHint', { size: formatBytes(localTtsStatus.installed_bytes || localTtsStatus.approx_bytes) }) }}</span>
+                <span>{{ t('ttsLocalKokoroSpeakersHint', { count: localTtsStatus.speakers }) }}</span>
+                <span>{{ localTtsStatus.license }}</span>
+              </p>
+              <p class="model-role-field-hint">{{ t('ttsLocalKokoroHint') }}</p>
+              <p v-if="localTtsStatus && !localTtsStatus.runtime_available" class="embedding-index-pending">
+                {{ localTtsStatus.runtime_detail }} · <code>{{ localTtsStatus.runtime_install_hint }}</code>
+              </p>
+              <p v-if="localTtsError" class="embedding-index-feedback is-error" role="alert">{{ localTtsError }}</p>
+              <div class="local-model-actions">
+                <NButton size="small" type="primary" :loading="localTtsBusy === 'install'" :disabled="!!localTtsBusy" @click="installLocalTtsModel">
+                  {{ localTtsStatus?.installed ? t('ttsLocalReinstall') : t('ttsLocalDownloadInstall') }}
+                </NButton>
+                <NButton v-if="localTtsStatus?.installed" size="small" secondary :loading="localTtsBusy === 'uninstall'" :disabled="!!localTtsBusy" @click="uninstallLocalTtsModel">
+                  {{ t('ttsLocalUninstall') }}
+                </NButton>
+                <NButton size="small" quaternary :loading="localTtsBusy === 'loading'" :disabled="!!localTtsBusy" @click="loadLocalTtsStatus">
+                  {{ t('refresh') }}
+                </NButton>
+              </div>
+            </div>
             <template v-if="ttsProvider === 'openai-compatible' || ttsProvider === 'gpt-sovits'"><label><span>{{ t('providerName') }}</span><select :value="store.config.tts_provider_ref || ''" @change="setRoleProvider('tts_provider_ref', 'tts_model', eventValue($event), 'tts')"><option value="">{{ t('modelRoutingChooseProvider') }}</option><option v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.name || provider.id }}</option></select></label><label><span>{{ t('model') }}</span><select :value="store.config.tts_model || ''" :disabled="!store.config.tts_provider_ref" @change="setString('tts_model', eventValue($event))"><option value="">{{ t('modelRoutingChooseModel') }}</option><option v-for="model in savedModels(String(store.config.tts_provider_ref || ''), 'tts')" :key="model" :value="model">{{ model }}</option></select></label></template>
             <template v-if="ttsProvider !== 'browser'">
-              <label v-if="ttsProvider !== 'edge-tts'"><span>{{ t('ttsAudioFormat') }}</span><select :value="store.config.tts_audio_format ?? 'mp3'" @change="setString('tts_audio_format', eventValue($event))"><option value="mp3">MP3</option><option value="wav">WAV</option><option value="opus">Opus</option><option value="flac">FLAC</option><option value="aac">AAC</option></select></label>
-              <p v-else class="model-role-field-hint">{{ t('ttsEdgeHint') }}</p>
+              <label v-if="ttsProvider !== 'edge-tts' && ttsProvider !== 'local-kokoro'"><span>{{ t('ttsAudioFormat') }}</span><select :value="store.config.tts_audio_format ?? 'mp3'" @change="setString('tts_audio_format', eventValue($event))"><option value="mp3">MP3</option><option value="wav">WAV</option><option value="opus">Opus</option><option value="flac">FLAC</option><option value="aac">AAC</option></select></label>
+              <p v-else-if="ttsProvider === 'edge-tts'" class="model-role-field-hint">{{ t('ttsEdgeHint') }}</p>
+              <div v-if="ttsProvider === 'openai-compatible' && store.config.tts_provider_ref" class="local-model-actions">
+                <NButton
+                  size="small"
+                  secondary
+                  :loading="refreshingCloudVoices"
+                  :disabled="saving || store.isConfigDirty(['tts_provider', 'tts_provider_ref', 'tts_model'])"
+                  @click="refreshCloudTtsVoices"
+                >{{ t('ttsRefreshCloudVoices') }}</NButton>
+                <small v-if="cloudVoicesFeedback">{{ cloudVoicesFeedback }}</small>
+              </div>
               <label><span>{{ t('ttsCacheSize') }}</span><NInputNumber :value="Number(store.config.tts_cache_mb ?? 256)" :min="16" :max="2048" :step="64" @update:value="setNumber('tts_cache_mb', $event)" /></label>
               <TtsVoiceProfiles :provider="ttsProvider" @changed="emit('tts-voices-changed')" />
               <div class="model-role-actions"><NButton :loading="ttsTesting" :disabled="saving" @click="emit('test-tts')">{{ t('ttsSaveAndTest') }}</NButton></div>

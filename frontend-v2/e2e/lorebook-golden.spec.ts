@@ -179,7 +179,7 @@ test.describe('Lorebook Golden (real chain)', () => {
     // 点击菜单外任意位置应自动收起下拉菜单。
     await bookMenu.locator('summary').click()
     await expect(bookMenu).toHaveAttribute('open')
-    await page.locator('.view-title h1').click()
+    await page.locator('.content-page-heading h1').click()
     await expect(bookMenu).not.toHaveAttribute('open')
 
     // ---- 5. 使用范围管理：新增一条 world 范围并移除 ------------------------

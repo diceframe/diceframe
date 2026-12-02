@@ -194,6 +194,23 @@ watch(
   },
 )
 
+const lastAppliedQuickAction = ref('')
+
+function applyQuickAction(actionText: string) {
+  const current = text.value.trim()
+  if (
+    !current
+    || current === lastAppliedQuickAction.value
+    || quickActions.value.some(item => item.text.trim() === current)
+  ) {
+    text.value = actionText
+  } else if (!current.includes(actionText)) {
+    text.value = `${text.value.trimEnd()}\n${actionText}`
+  }
+  lastAppliedQuickAction.value = actionText
+  textarea.value?.focus()
+}
+
 async function submit() {
   const action = text.value.trim()
   if (!action || locked.value) return
@@ -256,7 +273,7 @@ onUnmounted(() => {
       </div>
     </div>
     <div v-if="suggestionsVisible" class="quick-actions" :class="{ 'is-generated': detail.quick_actions?.length }" :aria-label="t('quickActions')">
-      <button v-for="(action, index) in quickActions" :key="index" type="button" :disabled="locked" @click="text = action.text">
+      <button v-for="(action, index) in quickActions" :key="index" type="button" :disabled="locked" @click="applyQuickAction(action.text)">
         <component :is="action.icon" :size="16" :stroke-width="1.5" aria-hidden="true" focusable="false" />
         <span class="quick-action-label">{{ action.text }}</span>
       </button>
@@ -282,7 +299,7 @@ onUnmounted(() => {
     <div class="composer-row" :class="{ 'has-dictation': micAvailable, 'has-skill': skills.length > 0 }">
       <div class="composer-input" data-testid="composer-input">
         <div class="composer-description">
-          <textarea ref="textarea" v-model="text" :disabled="locked" :placeholder="t('actionPlaceholder')" @keydown.ctrl.enter.prevent="submit()" />
+          <textarea ref="textarea" v-model="text" :disabled="locked" :placeholder="t('actionPlaceholder')" @keydown.ctrl.enter.prevent="submit()" @keydown.meta.enter.prevent="submit()" />
           <button
             v-if="micAvailable"
             type="button"
@@ -313,11 +330,11 @@ onUnmounted(() => {
 .composer .composer-title-row > strong { flex-shrink: 0; white-space: nowrap; }
 .composer-guidance { min-width: 0; color: var(--df-text-muted); font-size: 13px; }
 .composer-guidance[open] { flex-basis: 100%; }
-.composer-guidance summary { min-height: 44px; padding: 12px 4px; line-height: 20px; cursor: pointer; list-style-position: inside; }
+.composer-guidance summary { min-height: 30px; padding: 4px; line-height: 20px; cursor: pointer; list-style-position: inside; }
 .composer-guidance summary:focus-visible { outline: 2px solid var(--df-interactive); outline-offset: 2px; }
 .composer-guidance p { margin: 0 0 8px; line-height: 1.5; overflow-wrap: anywhere; }
 .composer-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
-.quick-actions-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 8px 12px; font-size: 13px; white-space: nowrap; color: var(--df-text-muted); border-color: var(--df-border-soft); background: var(--df-control-bg); }
+.quick-actions-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; min-height: 32px; padding: 0 10px; font-size: 12px; line-height: 1; white-space: nowrap; color: var(--df-text-muted); border-color: var(--df-border-soft); background: var(--df-control-bg); }
 .composer { container: action-composer / inline-size; }
 .composer .quick-actions {
   display: flex;
@@ -464,8 +481,8 @@ onUnmounted(() => {
   background: color-mix(in srgb, var(--df-danger) 16%, transparent);
 }
 
-@media (max-width: 800px) {
-  .quick-actions-toggle, .quick-actions button { min-height: 44px; }
+@media (pointer: coarse), (max-width: 800px) {
+  .composer-guidance summary, .quick-actions-toggle, .quick-actions button { min-height: 44px; }
 }
 
 @container action-composer (max-width: 260px) {

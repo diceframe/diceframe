@@ -324,8 +324,9 @@ def test_the_catalog_traits_all_load_and_are_known() -> None:
     for entry in [row for row in catalog.all() if float(cr_value(row["cr"])) <= 1]:
         for trait in entry.get("traits") or []:
             counts[trait["id"]] = counts.get(trait["id"], 0) + 1
-    # 八个闭集 id 里，CR 0-1 覆盖到七个（没有传奇生物在这一段）。
+    # 九个闭集 id 里，CR 0-1 覆盖到八个（没有传奇生物在这一段）。
     assert counts == {
         "pack_tactics": 14, "water_breathing": 7, "amphibious": 6,
         "magic_resistance": 6, "flyby": 6, "spider_climb": 6, "amorphous": 2,
+        "swarm": 5,
     }

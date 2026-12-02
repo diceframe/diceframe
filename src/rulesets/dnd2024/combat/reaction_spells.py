@@ -411,6 +411,32 @@ class CombatReactionSpellsMixin:
         kind, raw_id = actor_kind(defender["actor_id"])
         human = kind == "player" and not is_ai_controlled(instance, raw_id)
         source = str(intent.get("intent_id") or f"{attacker['actor_id']}:{combat.get('round', 0)}")
+        attack_total = int(check["total"])
+        armor_class = int(check["target"])
+        is_critical = bool(check["critical"])
+        damage_amount = int(damage_event.get("amount", 0) or 0)
+        spell_previews = [
+            {
+                "spell_ref": str(s.get("spell_ref") or ""),
+                "new_ac": armor_class + int(s.get("armor_class_bonus", 0) or 0),
+                "blocks_hit": (not is_critical) and (attack_total < armor_class + int(s.get("armor_class_bonus", 0) or 0)),
+            }
+            for s in spells
+        ]
+        feature_previews: list[dict[str, Any]] = []
+        for f in features:
+            preview_item: dict[str, Any] = {
+                "feature_id": str(f.get("feature_id") or ""),
+                "effect_kind": str(f.get("effect_kind") or "damage_multiplier"),
+            }
+            mult = f.get("damage_multiplier")
+            if mult is not None:
+                mult_val = float(mult)
+                preview_item["damage_multiplier"] = mult_val
+                preview_item["reduced_damage"] = int(damage_amount * mult_val)
+            elif f.get("reduction_dice"):
+                preview_item["reduction_dice"] = str(f.get("reduction_dice"))
+            feature_previews.append(preview_item)
         return {
             "decision_id": f"hit-reaction:{source}:{defender['actor_id']}",
             "kind": HIT_REACTION_DECISION,
@@ -421,10 +447,18 @@ class CombatReactionSpellsMixin:
                 *(["cast"] if spells else []), *(["feature"] if features else []),
                 *(["parry"] if parry else []), "decline",
             ],
-            "attack_total": int(check["total"]),
-            "armor_class": int(check["target"]),
-            "critical": bool(check["critical"]),
+            "attack_total": attack_total,
+            "armor_class": armor_class,
+            "critical": is_critical,
             "damage_event": deepcopy(damage_event),
+            "outcome_preview": {
+                "attack_total": attack_total,
+                "armor_class": armor_class,
+                "critical": is_critical,
+                "damage_amount": damage_amount,
+                "spells": spell_previews,
+                "features": feature_previews,
+            },
             # 拨挡的重定向要看原攻击是近战还是远程（5 尺 / 60 尺）。窗口建立
             # 时知道、结算时也必须拿到同一个答案，所以存在决策里。
             "attack_ranged": bool(ranged),

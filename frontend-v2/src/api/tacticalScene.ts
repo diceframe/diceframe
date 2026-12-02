@@ -727,6 +727,28 @@ export function previewPortableSceneImport(
 // GM-only explicit creation. `confirm: true` is always sent; a same-named local
 // scene additionally needs confirm_name_collision. expected_revision carries
 // the slot revision observed at preview so a concurrent change is refused.
+export interface TacticalSceneQuickBattleResponse {
+  ok: true
+  scene_id: string
+  revision: number
+  token_count: number
+  has_background: boolean
+  scene: TacticalSceneDocument | null
+}
+
+export function createQuickBattleTacticalScene(
+  gameKey: string,
+  name = '',
+): Promise<TacticalSceneQuickBattleResponse> {
+  return api<TacticalSceneQuickBattleResponse>(
+    `/games/${encodeURIComponent(gameKey)}/tactical-scenes/quick-battle`,
+    {
+      method: 'POST',
+      body: JSON.stringify(name.trim() ? { name: name.trim() } : {}),
+    },
+  )
+}
+
 export function importPortableScene(
   gameKey: string,
   definition: unknown,

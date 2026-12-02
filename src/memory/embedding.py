@@ -144,34 +144,50 @@ class EmbeddingClient:
             logger.exception("Embedding API 调用失败")
             return None
 
-    async def embed_batch(self, texts: List[str]) -> List[List[float]] | None:
-        """批量转换文本为向量。"""
-        texts = [self._truncate(t) for t in texts]
+    async def embed_batch(self, texts: List[str], *, chunk_size: int = 32) -> List[List[float]] | None:
+        """批量转换文本为向量（自动分片避免超过上游批量上限）。"""
+        if not texts:
+            return []
+        truncated = [self._truncate(t) for t in texts]
         url = self._build_url()
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        body = {
-            "model": self.model,
-            "input": texts,
-        }
         self.last_error = ""
+        step = max(1, int(chunk_size or 32))
+        results: List[List[float]] = []
 
         try:
             session = await self._get_session()
             request_kwargs = {"proxy": self.proxy_url} if self.proxy_url else {}
-            async with session.post(
-                url, json=body, headers=headers,
-                timeout=aiohttp.ClientTimeout(total=max(60.0, self.timeout_seconds)),
-                **request_kwargs,
-            ) as resp:
-                if resp.status != 200:
-                    error_text = (await resp.text()).strip()
-                    self.last_error = f"Embedding API HTTP {resp.status}: {error_text[:240]}"
-                    logger.warning("批量 embedding API 失败: %s", self.last_error)
-                    return None
-                data = await resp.json()
-                return [item["embedding"] for item in data["data"]]
+            for offset in range(0, len(truncated), step):
+                batch = truncated[offset : offset + step]
+                body = {
+                    "model": self.model,
+                    "input": batch,
+                }
+                async with session.post(
+                    url, json=body, headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=max(60.0, self.timeout_seconds)),
+                    **request_kwargs,
+                ) as resp:
+                    if resp.status != 200:
+                        error_text = (await resp.text()).strip()
+                        self.last_error = f"Embedding API HTTP {resp.status}: {error_text[:240]}"
+                        logger.warning("批量 embedding API 失败: %s", self.last_error)
+                        return None
+                    data = await resp.json()
+                    items = data.get("data") if isinstance(data, dict) else None
+                    if not isinstance(items, list) or len(items) != len(batch):
+                        self.last_error = "Embedding API response count mismatch"
+                        return None
+                    # OpenAI 规范允许响应乱序，按 index 还原顺序
+                    ordered = sorted(
+                        items,
+                        key=lambda item: int(item.get("index", 0)) if isinstance(item, dict) else 0,
+                    )
+                    results.extend(item["embedding"] for item in ordered)
+            return results
         except Exception as exc:
             self.last_error = f"Embedding API 请求失败：{exc}"
             logger.exception("批量 embedding 调用失败")

@@ -24,7 +24,7 @@ from src.rulesets.dnd2024.features.resources import (
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
 from .check_modes import marked_target_id, sense_declarations
-from .obscurement import zone_contains
+from .obscurement import affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
 from .primitives import (
     slot_available,
@@ -211,6 +211,9 @@ class CombatViewMixin:
         # S0-C2A / S0-C2B 投影：掩护与遮蔽由纯空间查询算得，不再经 _actor_view 回调成环。
         view["cover"] = self.cover_level(instance, combat, actor_id)
         view["obscurement"] = self.obscurement_row(combat, actor_id)
+        # S0-GEO2：谁受影响由单位级区域判定给出，视图只把它点出来（前端高亮用）。
+        # 不重新算几何，也不列"范围内的所有人"——那是 zone_contains，不是受影响。
+        view["zones"] = affecting_zones(combat, actor_id)
         if character is not None:
             resolved_actor_id = str(view["actor_id"])
             view["ward_resistance_type"] = self._ward_resistance_type(

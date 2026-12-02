@@ -1,13 +1,18 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { LOCALE_STORAGE_KEY, normalizeLocale, type Locale, type MessageKey } from '@/i18n'
+import { i18n, LOCALE_STORAGE_KEY, normalizeLocale, type Locale, type MessageKey } from '@/i18n'
 
 import { effectiveUiLocale } from '@/i18n/policy'
 
 export type { Locale }
 
 export function useLocale() {
-  const composer = useI18n<{ message: Record<MessageKey, string> }, Locale>({ useScope: 'global' })
+  let composer: ReturnType<typeof useI18n<{ message: Record<MessageKey, string> }, Locale>>
+  try {
+    composer = useI18n<{ message: Record<MessageKey, string> }, Locale>({ useScope: 'global' })
+  } catch {
+    composer = i18n.global as unknown as ReturnType<typeof useI18n<{ message: Record<MessageKey, string> }, Locale>>
+  }
 
   function setLocale(next: Locale) {
     composer.locale.value = effectiveUiLocale(normalizeLocale(next))

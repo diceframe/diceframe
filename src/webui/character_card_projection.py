@@ -114,7 +114,11 @@ def dedupe_cards(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "",
                     "",
                 )
-            signature = (*signature, str(card.get("source_plugin") or "").strip())
+            signature = (
+                *signature,
+                str(card.get("source_plugin") or "").strip(),
+                str(card.get("owner_scope") or "").strip(),
+            )
         if signature not in seen:
             order.append(signature)
         seen[signature] = card
