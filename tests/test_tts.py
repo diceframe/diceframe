@@ -470,7 +470,7 @@ async def test_web_speech_preview_uses_fixed_sample_text(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_local_kokoro_config_catalog_and_archetype_resolution(tmp_path, monkeypatch):
-    from src.tts.local_models import ESPEAK_FILES, INSTALL_META, MODEL_ID, REQUIRED_FILES
+    from src.tts.local_models import ESPEAK_FILES, INSTALL_META, MODEL_ID, PINNED_FILE_SHA256, REQUIRED_FILES
     from src.tts.providers import _normalize_remote_voice_payload
 
     update = prepare_config_update({"tts_provider": "browser"}, {"tts_provider": "local-kokoro"})
@@ -494,7 +494,7 @@ async def test_local_kokoro_config_catalog_and_archetype_resolution(tmp_path, mo
         target = model_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"kokoro")
-        files_meta[rel] = {"size": 6, "sha256": "0" * 64}
+        files_meta[rel] = {"size": 6, "sha256": PINNED_FILE_SHA256.get(rel, "0" * 64)}
     (model_dir / INSTALL_META).write_text(
         __import__("json").dumps({"total_bytes": 6 * len(files_meta), "files": files_meta}),
         encoding="utf-8",
