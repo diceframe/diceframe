@@ -74,4 +74,14 @@ function onSelect(key: string | number) {
 .header-locale-caret {
   opacity: .68;
 }
+
+@media (max-width: 480px) {
+  .header-locale-btn {
+    padding: 0 7px;
+    gap: 3px;
+  }
+  .header-locale-caret {
+    display: none;
+  }
+}
 </style>

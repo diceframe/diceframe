@@ -168,4 +168,17 @@ function onSelect(key: string | number) {
     max-width: 58px;
   }
 }
+
+@media (max-width: 480px) {
+  .header-table-switcher {
+    width: 32px;
+    max-width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+  .header-table-name,
+  .header-table-caret {
+    display: none;
+  }
+}
 </style>
