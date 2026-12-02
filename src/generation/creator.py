@@ -13,6 +13,7 @@ from pathlib import Path
 from src.engine.character_utils import initial_special_stat_value, set_hp
 from src.engine.currency import CurrencySystemError, validate_currency_system
 from src.engine.language import DEFAULT_LANGUAGE, localized_field, localized_text, normalize_language
+from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
 
@@ -811,7 +812,7 @@ async def generate_world(llm_client, prompt: str, rule_id: str = "freeform_fanta
         label="世界生成",
     )
     if not data:
-        return {"ok": False, "error": "AI 返回内容解析失败，请重试"}
+        return {"ok": False, "error": t("generation.creator.parse_failed")}
 
     world_id = _generated_world_id(data.get("world_name"), prompt)
     world_id = _unique_world_id(world_id, worlds_dir)

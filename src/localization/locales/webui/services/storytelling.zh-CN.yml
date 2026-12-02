@@ -2,6 +2,7 @@
 "zh-CN":
   busy_retry_later: "生成或重写进行中，请稍后重试"
   different_public_identities: "不同公开身份不能合并"
+  game_not_found: "游戏不存在"
   merge_temporary_only: "只能将临时人物合并到另一位已出场人物"
   mode_invalid: "故事模式必须是 prose 或 dialogue"
   rewriting_wait_and_retry: "GM 正在重写历史回合，请等待完成后重试"

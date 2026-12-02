@@ -1,0 +1,6 @@
+# src/webui/services/knowledge.py 返回给请求方的提示。
+"zh-CN":
+  game_not_found: "游戏不存在"
+  invalid_viewer: "视角无效"
+  player_not_in_game: "未加入本局"
+  world_not_found: "世界不存在"

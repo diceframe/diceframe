@@ -555,5 +555,71 @@ describe('HonorsPanel', () => {
     expect(tipLink.exists()).toBe(true)
     expect(tipLink.attributes('href')).toBe('https://diceframe.com/honors')
     expect(tipLink.attributes('href')).not.toContain('DF-STAR-DICEFRAME')
+    expect(wrapper.find('[data-testid="honors-campaign-code-box"]').exists()).toBe(false)
+    expect(wrapper.find('.honors-campaign-tip').text()).not.toContain('DF-STAR-DICEFRAME')
+  })
+
+  it('renders website-style campaign banner with summary, public code box, and copy feedback', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    honorsApiMocks.getHonorsWall.mockResolvedValue(wallWith([voyageCampaign]))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const banner = wrapper.find('[data-testid="honors-campaign-banner"]')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('全服活动开放中')
+    expect(banner.text()).toContain('长期开放')
+    expect(banner.text()).toContain('全服共庆新版本启航')
+    expect(banner.find('[data-testid="honors-campaign-code-box"]').text()).toContain('DF-CUXP-A87D-M9NY')
+
+    await banner.find('[data-testid="honors-campaign-copy-code"]').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('DF-CUXP-A87D-M9NY')
+    expect(banner.find('[data-testid="honors-campaign-copy-code"]').text()).toContain('已复制')
+  })
+
+  it('renders codeless self-claim campaigns without a code box and links directly to /redeem', async () => {
+    const selfClaimCampaign: HonorsPublicCampaign = {
+      slug: 'self_claim_pioneer',
+      badge_id: 'pioneer',
+      badge_ids: ['pioneer'],
+      code: '',
+      claim: true,
+      title_zh: '先驱者限时领取',
+      title_en: 'Pioneer Limited-Time Claim',
+      summary_zh: '完成人机验证即可直接领取。',
+      summary_en: 'Pass human check to claim.',
+      expires_at: 1798761599,
+    }
+    honorsApiMocks.getHonorsWall.mockResolvedValue(wallWith([selfClaimCampaign]))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="honors-campaign-code-box"]').exists()).toBe(false)
+    const link = wrapper.find('.honors-campaign-tip a.tip-link')
+    expect(link.attributes('href')).toBe('https://diceframe.com/redeem')
+  })
+
+  it('provides website honors wall links in both the cabinet and community wall headers', async () => {
+    honorsApiMocks.getHonorsState.mockResolvedValue(stateWith(holder(['pioneer'])))
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    const cabinetLink = wrapper.find('[data-testid="honors-cabinet-website-wall-link"]')
+    const wallLink = wrapper.find('[data-testid="honors-wall-website-link"]')
+    expect(cabinetLink.exists()).toBe(true)
+    expect(wallLink.exists()).toBe(true)
+    expect(cabinetLink.attributes('href')).toBe('https://diceframe.com/honors')
+    expect(wallLink.attributes('href')).toBe('https://diceframe.com/honors')
+    expect(cabinetLink.attributes('target')).toBe('_blank')
+
+    i18n.global.locale.value = 'en'
+    await flushPromises()
+    expect(cabinetLink.attributes('href')).toBe('https://diceframe.com/en/honors')
+    expect(wallLink.attributes('href')).toBe('https://diceframe.com/en/honors')
   })
 })

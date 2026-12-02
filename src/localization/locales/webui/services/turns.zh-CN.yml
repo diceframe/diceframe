@@ -1,10 +1,17 @@
 # src/webui/services/turns.py 返回给请求方的提示。
 "zh-CN":
   action_limit_reached: "本回合已达行动上限（%{max_actions_per_turn} 条）"
+  action_revision_limit: "本轮行动已修改 3 次，请等待其他玩家或 GM 推进"
+  actor_deceased: "角色已死亡，无法提交行动"
   advance_gm_only: "仅 GM 可推进"
   authoritative_combat_active: "当前处于权威战斗，请在专业战斗工具中选择合法动作"
   check_choice_pending: "检定已完成，请先处理检定选择再继续叙事"
   economy_proposal_pending: "请先处理待确认的经济提案，再继续本局叙事"
+  game_not_found: "游戏不存在"
+  game_not_found_refresh: "游戏不存在，请刷新页面重新开始"
   game_restarted_refresh_and_retry: "对局已重开，请刷新后重试"
+  player_not_in_game: "未加入本局，请先通过邀请链接加入"
   rewriting_wait_before_action: "GM 正在重写历史回合，请等待完成后再提交行动"
+  round_processing: "本轮正在推进剧情，请等待下一轮开始"
   story_ended: "故事已经抵达结局，不能再提交行动"
+  unsupported_gameplay: "当前客户端/服务端未安装玩法扩展：%{mode_id}"

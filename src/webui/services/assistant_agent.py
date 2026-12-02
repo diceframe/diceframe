@@ -21,6 +21,7 @@ from typing import Any, Callable
 from src.application_actions import ActionRegistry, visible_domain
 from src.application_action_execution import ActionExecutionContext, ActionExecutionStopped
 from src.assistant_agent_limits import DEFAULT_RUN_STEPS, DEFAULT_TASK_MAX_TOKENS
+from src.localization.messages import t
 from src.tool_arguments import validate_arguments
 from src.webui.services.assistant_agent_contracts import (
     AgentTool,
@@ -1091,14 +1092,30 @@ class AgentRuntime:
                 response = {"ok": result.get("ok", True) is not False, "result": result}
                 if result.get("navigation"):
                     response["navigation"] = result["navigation"]
-            except (Exception, asyncio.CancelledError):
+            except asyncio.CancelledError:
+                if tool.resumable:
+                    logger.warning("resumable agent tool execution cancelled: %s", tool.name)
+                    result = {**deepcopy(plan.get('execution_state', {}).get('report') or {}),
+                              'ok': False, 'status': 'interrupted',
+                              'error_code': 'agent_execution_interrupted',
+                              'error': t("webui.services.assistant_agent.execution_interrupted")}
+                    response = {'ok': False, 'result': result}
+                else:
+                    session.data["status"] = "recovery_required"
+                    if session.data.get('task'):
+                        session.data['task']['status'] = 'recovery_required'
+                    plan["recovery_required"] = True
+                    self._write(session)
+                    raise
+            except Exception:
                 # Some adapters may write before failing. Retain the plan
                 # as uncertain, so a retry cannot duplicate that write.
+                logger.exception("agent tool execution failed: %s", tool.name)
                 if tool.resumable:
                     result = {**deepcopy(plan.get('execution_state', {}).get('report') or {}),
                               'ok': False, 'status': 'interrupted',
                               'error_code': 'agent_execution_interrupted',
-                              'error': 'Execution interrupted; resume to reconcile owner receipts'}
+                              'error': t("webui.services.assistant_agent.execution_interrupted")}
                     response = {'ok': False, 'result': result}
                 else:
                     session.data["status"] = "recovery_required"

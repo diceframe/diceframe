@@ -17,6 +17,7 @@ from threading import RLock
 from typing import Any
 
 from src.content_modules.refs import ContentDraft, build_commit_plan, commit_plan_digest, parse_content_ref
+from src.localization.messages import t
 from src.engine.language import normalize_language
 from src.engine.world.contracts import canonical_id
 from src.webui.services import adventure_script_import, adventures, character_cards, lorebooks, worlds
@@ -234,7 +235,7 @@ class ContentTextReview:
                             "partial": True,
                             "recovery_required": True,
                             "results": results,
-                            "error": "Resource saved but its receipt could not be persisted; inspect the saved library before retrying",
+                            "error": t("webui.services.content_text_review.receipt_not_persisted_after_saved"),
                             "error_code": "receipt_not_persisted",
                         }
                     results.append({
@@ -255,7 +256,7 @@ class ContentTextReview:
                     "partial": True,
                     "recovery_required": True,
                     "results": results,
-                    "error": "Content saved; completion receipt could not be persisted",
+                    "error": t("webui.services.content_text_review.receipt_not_persisted_completion"),
                     "error_code": "receipt_not_persisted",
                 }
             return response

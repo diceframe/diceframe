@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from src.localization.messages import t
 from src.content_modules.adapters.character_card_v3 import CardV3FormatError, read_card_v3, write_card_v3
 from src.content_modules.plan import (
     PLAN_STALE,
@@ -505,7 +506,7 @@ def commit_card_import(
 
     decisions = body.get("decisions") or {}
     if not isinstance(decisions, dict):
-        return {"ok": False, "error_code": "DECISIONS_INVALID", "error": "decisions must be an object"}
+        return {"ok": False, "error_code": "DECISIONS_INVALID", "error": t("webui.services.character_card_import.decisions_invalid")}
     with dependencies.lock():
         try:
             plan = plan_card_import(dependencies, body)
@@ -514,7 +515,7 @@ def commit_card_import(
         if str(body.get("plan_digest") or "") != plan.digest():
             return {
                 "ok": False, "error_code": PLAN_STALE,
-                "error": "the server state changed since the preview; review the new plan",
+                "error": t("webui.services.character_card_import.plan_stale"),
                 "preview": plan.view(),
             }
         try:

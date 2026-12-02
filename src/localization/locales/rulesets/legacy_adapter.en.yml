@@ -1,0 +1,3 @@
+# src/rulesets/legacy_adapter.py 返回给请求方的提示。
+"en":
+  legacy_pipeline_required: "This rule uses the legacy free-form round pipeline."

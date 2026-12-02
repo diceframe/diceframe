@@ -8,6 +8,7 @@
   },
   "rule_name": "武侠仙侠自由规则",
   "description": "架空武侠仙侠世界的轻量自由规则",
+  "map_preset": "fantasy",
   "attributes": [
     {
       "key": "str",

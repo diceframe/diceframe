@@ -636,9 +636,9 @@ class PluginContentCatalog:
 
         entry = next((item for item in runtime.rulebooks if item["id"] == str(book_id or "")), None)
         if entry is None:
-            return {"ok": False, "error": "规则书不存在", "found": False}
+            return {"ok": False, "error": t("plugin_host.content.rulebook_missing"), "found": False}
         if entry["audience"] == "gm" and not viewer_is_gm:
-            return {"ok": False, "error": "规则书需要 GM 权限", "found": False}
+            return {"ok": False, "error": t("plugin_host.content.rulebook_gm_only"), "found": False}
         if entry.get("kind") == "external":
             return {
                 "ok": True,

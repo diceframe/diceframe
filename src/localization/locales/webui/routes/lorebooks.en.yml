@@ -7,3 +7,4 @@
   import_payload_must_be_object: "payload must be an object"
   invalid_scope_kind: "invalid scope_kind"
   plan_fields_need_preview: "source, external_id and decision need a previewed plan_digest"
+  request_failed: "Request failed"

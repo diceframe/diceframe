@@ -8,6 +8,7 @@
   "starter_scene": "Night has fallen, and the hearth fire is blazing in the Crossroads Inn. The innkeeper is wiping the counter; a few travelers are scattered at different tables. The wind chime by the door rings as you push it open.",
   "suggested_difficulty": "Easy",
   "default_rule": "tavern_free",
+  "map_preset": "fantasy",
   "starter_lorebook": [
     {
       "id": "loc_crossroads_inn",

@@ -10,6 +10,7 @@ from src.webui.routes._common import (
     _get_api,
 )
 from src.webui.services._common import is_game_gm
+from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
 
@@ -81,13 +82,13 @@ def _gm_only_inst(request: web.Request, gk: str):
     api = _get_api(request)
     inst = api.get_game_instance(gk)
     if not inst:
-        return None, web.json_response({"ok": False, "error": "not found", "error_code": "game_not_found"}, status=404)
+        return None, web.json_response({"ok": False, "error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
     if not is_game_gm(
         inst,
         request.get("user_id", ""),
         bool(request.get("owner_authenticated", False)),
     ):
-        return None, web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
+        return None, web.json_response({"ok": False, "error": t("webui.errors.gm_only"), "error_code": "gm_only"}, status=403)
     return inst, None
 
 

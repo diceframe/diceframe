@@ -6,3 +6,8 @@
   profiles_admin_only: "仅管理员可以管理个人音色"
   profiles_not_on_share_page: "玩家分享页不可管理个人音色"
   speed_not_number: "speed 必须是数字"
+  speech_profile_not_found: "个人音色不存在"
+  game_not_found: "游戏不存在"
+  invalid_speech_request: "语音合成请求无效"
+  speech_forbidden: "只能朗读本局公开时间线中的内容"
+  owner_authentication_required: "需要所有者身份验证"

@@ -14,3 +14,5 @@
   locale_target_mismatch: "插件 locale target 与资源不匹配"
   locale_unknown_fields: "插件 locale 含未知顶层字段: %{fields}"
   world_template_not_object: "插件世界模板必须是 JSON 对象：%{path}"
+  rulebook_missing: "规则书不存在"
+  rulebook_gm_only: "规则书需要 GM 权限"

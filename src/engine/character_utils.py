@@ -814,8 +814,15 @@ def make_default_character(
     except Exception:
         logger.exception("计算默认角色 HP 失败: %s", rule_path)
 
-    if rule_id == "freeform_coc":
-        gold = 0
+    if rule is not None:
+        # A rule that declares a canonical starting amount owns it; rules
+        # without one keep the generic starter gold.
+        starting_currency = rule.template.get("starting_currency")
+        if starting_currency is not None:
+            try:
+                gold = max(0, int(starting_currency))
+            except (TypeError, ValueError):
+                logger.warning("invalid rule starting_currency: %r", starting_currency)
 
     default_race = localized_text(language, {
         "zh-CN": "人类", "en": "Human", "ja": "人間", "de": "Mensch", "ru": "Человек",

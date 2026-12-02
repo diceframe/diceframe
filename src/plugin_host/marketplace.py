@@ -275,7 +275,8 @@ class PluginMarketplace:
             if expected_hash and artifact_hash != expected_hash:
                 return {
                     "ok": False,
-                    "error": "approved artifact hash mismatch",
+                    "error": t("plugin_host.marketplace.artifact_hash_mismatch"),
+                    "error_code": "marketplace_artifact_hash_mismatch",
                     "plugin": item,
                     "source": source,
                     "artifact_hash": artifact_hash,

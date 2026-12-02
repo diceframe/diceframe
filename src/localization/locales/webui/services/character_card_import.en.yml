@@ -1,0 +1,4 @@
+# src/webui/services/character_card_import.py 返回给请求方的提示。
+"en":
+  decisions_invalid: "decisions must be an object"
+  plan_stale: "the server state changed since the preview; review the new plan"

@@ -2,3 +2,4 @@
 "zh-CN":
   admin_session_required: "需要管理员会话"
   transport_not_ready: "传输层未就绪"
+  system_resource_not_found: "请求的系统资源不存在"

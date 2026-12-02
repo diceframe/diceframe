@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import web
 
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
+    logger.warning("UI action route rejected %s: %s", key, exc)
+    return web.json_response(
+        error_payload(f"webui.routes.ui_actions.{key}", code=code), status=status,
+    )
 
 
 async def api_ui_action(request: web.Request) -> web.Response:
@@ -13,11 +25,10 @@ async def api_ui_action(request: web.Request) -> web.Response:
         return denied
     if not request.get("owner_authenticated") or not request.get("user_id"):
         return web.json_response(
-            {
-                "ok": False,
-                "error": "UI action requires owner authentication",
-                "error_code": "owner_authentication_required",
-            },
+            error_payload(
+                "webui.routes.ui_actions.owner_authentication_required",
+                code="owner_authentication_required",
+            ),
             status=401,
         )
     try:
@@ -30,9 +41,11 @@ async def api_ui_action(request: web.Request) -> web.Response:
             body,
         )
     except PermissionError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "ui_action_forbidden"}, status=403)
+        return _failure(
+            "ui_action_forbidden", exc, code="ui_action_forbidden", status=403,
+        )
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_ui_action"}, status=400)
+        return _failure("invalid_ui_action", exc, code="invalid_ui_action", status=400)
     return web.json_response(result)
 
 

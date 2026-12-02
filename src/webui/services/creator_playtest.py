@@ -21,6 +21,83 @@ def _fail(key: str, code: str, **params: object) -> dict[str, Any]:
     return error_payload(f"webui.services.creator_playtest.{key}", code=code, **params)
 
 
+def _manifest_rule_labels(manifest: dict[str, Any]) -> list[str]:
+    """Rule family labels the project declares, in author preference order."""
+
+    labels: list[str] = []
+    raw = manifest.get("compatible_rulesets")
+    if isinstance(raw, list):
+        labels.extend(str(item) for item in raw if isinstance(item, str))
+    requires = manifest.get("requires")
+    requested = requires.get("rulesets") if isinstance(requires, dict) else None
+    if isinstance(requested, list):
+        for item in requested:
+            value = item.get("id") if isinstance(item, dict) else item
+            if isinstance(value, str):
+                labels.append(value)
+    normalized: list[str] = []
+    for label in labels:
+        text = label.strip().casefold()
+        if text.startswith("core:"):
+            text = text[len("core:"):]
+        if text and text not in normalized:
+            normalized.append(text)
+    return normalized
+
+
+def _label_matches_rule(rule_id: str, label: str) -> bool:
+    canonical = rule_id.casefold()
+    if canonical == label:
+        return True
+    return canonical.startswith(f"{label}_") or canonical.startswith(f"{label}-")
+
+
+def _supports_quick_preset(host: Any, rule_id: str, language: str) -> bool:
+    choices_fn = getattr(host, "ruleset_builder_choices", None)
+    if not callable(choices_fn):
+        return True
+    try:
+        choices = choices_fn(rule_id, {}, language)
+    except Exception:  # noqa: BLE001 - treat probe failure as unsupported
+        return False
+    if not isinstance(choices, dict) or not choices.get("ok"):
+        return False
+    presets = (choices.get("choices") or {}).get("quick_presets") or []
+    return bool(presets)
+
+
+def _default_rule_id(
+    host: Any, language: str, manifest: dict[str, Any],
+) -> str:
+    """Prefer a listed rule that supports starter presets; never guess a concrete ruleset."""
+
+    lister = getattr(host, "list_rules", None)
+    rules: list[str] = []
+    if callable(lister):
+        try:
+            listing = lister(language)
+        except Exception:  # noqa: BLE001 - a listing failure returns empty below
+            listing = {}
+        seen: set[str] = set()
+        for item in (listing or {}).get("rules") or []:
+            rule_id = str((item or {}).get("rule_id") or "").strip() if isinstance(item, dict) else ""
+            if rule_id and rule_id not in seen:
+                seen.add(rule_id)
+                rules.append(rule_id)
+    if not rules:
+        return ""
+    preferred: list[str] = []
+    for label in _manifest_rule_labels(manifest):
+        for rule_id in rules:
+            if _label_matches_rule(rule_id, label) and rule_id not in preferred:
+                preferred.append(rule_id)
+    ordered = [*preferred, *(rule_id for rule_id in sorted(rules) if rule_id not in preferred)]
+    for candidate in ordered:
+        if _supports_quick_preset(host, candidate, language):
+            return candidate
+    return ordered[0]
+
+
 async def playtest(
     host: Any,
     owner_id: str,
@@ -56,15 +133,21 @@ async def playtest(
     adventure = adventures[0]
     adventure_id = str(adventure.get("adventure_id") or "")
     resolved_language = str(language or "").strip()
-    if not resolved_language:
-        try:
-            project = host.read_creator_project(owner_id, project_id).get("project") or {}
-            manifest = json.loads((project.get("files") or {}).get("plugin.json") or "{}")
-            resolved_language = str(manifest.get("default_locale") or "")
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-            resolved_language = ""
+    manifest: dict[str, Any] = {}
+    try:
+        project = host.read_creator_project(owner_id, project_id).get("project") or {}
+        raw_manifest = (project.get("files") or {}).get("plugin.json") or "{}"
+        parsed_manifest = json.loads(raw_manifest)
+        manifest = parsed_manifest if isinstance(parsed_manifest, dict) else {}
+        resolved_language = resolved_language or str(manifest.get("default_locale") or "")
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+        pass
     resolved_language = resolved_language or "zh-CN"
-    resolved_rule = str(rule_id or "").strip() or "dnd2024_srd"
+    resolved_rule = str(rule_id or "").strip() or _default_rule_id(
+        host, resolved_language, manifest,
+    )
+    if not resolved_rule:
+        return _fail("unsupported", "playtest_unsupported")
     starter = starter_character(host, resolved_rule, resolved_language)
     if not starter.get("ok"):
         return starter

@@ -1,0 +1,3 @@
+# src/webui/cors.py 返回给请求方的提示。
+"zh-CN":
+  origin_not_allowed: "CORS 来源不被允许"

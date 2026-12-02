@@ -1,0 +1,10 @@
+# src/webui/services/assistant_ruleset_tools.py 返回给请求方的提示。
+"en":
+  cover_gm_only: "Only the GM can declare cover"
+  cover_combat_inactive: "Cover can only be declared while combat is active"
+  target_not_participant: "%{target} is not a player or enemy in this game"
+  condition_gm_only: "Only the game master can apply or remove conditions"
+  condition_combat_inactive: "Conditions are adjudicated during combat; start combat first"
+  condition_arguments_invalid: "action must be apply or remove, and condition must not be empty"
+  condition_catalog_unavailable: "This ruleset exposes no conditions the GM can hand out"
+  unknown_condition: "%{condition} is not a rulebook condition"

@@ -7,3 +7,4 @@
   message_role_invalid: "Invalid message role"
   messages_count: "messages must contain 1 to 20 messages"
   unauthorized: "Unauthorized"
+  invalid_assistant_request: "The assistant request is invalid"

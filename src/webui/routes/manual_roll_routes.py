@@ -13,7 +13,7 @@ async def api_manual_roll_list(request):
     api=_get_api(request); inst=api.get_game_instance(request.match_info["game_key"])
     uid=str(request.get("user_id") or (inst.gm_uid if inst and request.get("owner_authenticated") else ""))
     items=api.manual_roll_requests(request.match_info["game_key"],uid)
-    if items is None: return web.json_response({"ok":False,"error":"游戏不存在", "error_code": "game_not_found"},status=404)
+    if items is None: return web.json_response({"ok":False,"error":t("webui.errors.game_not_found"), "error_code": "game_not_found"},status=404)
     return web.json_response({"ok":True,"run_id":inst.run_id,"requests":items})
 async def api_manual_roll_create(request):
     api=_get_api(request); _,err=_gm_only_inst(request,request.match_info["game_key"])

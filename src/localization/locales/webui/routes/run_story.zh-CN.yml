@@ -1,0 +1,7 @@
+# src/webui/routes/run_story.py 返回给请求方的提示。
+"zh-CN":
+  unsupported_run_state: "当前剧情运行状态不支持该操作"
+  run_story_forbidden: "无权导出该剧情运行"
+  run_story_conflict: "剧情运行状态已变化，请刷新后重试"
+  run_story_token_unconfirmed: "请先确认消耗 Token"
+  run_story_failed: "剧情生成失败，请重试"

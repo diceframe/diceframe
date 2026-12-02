@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.content_modules import sync
+from src.localization.messages import t
 from src.content_modules.adapters.compendium import CompendiumSyncImporter
 from src.content_modules.plan import declared_source_ref
 
@@ -95,10 +96,10 @@ def commit_import(
 ) -> dict[str, Any]:
     decisions = body.get("decisions") or {}
     if not isinstance(decisions, dict):
-        return {"ok": False, "error_code": sync.REQUEST_INVALID, "error": "decisions must be an object"}
+        return {"ok": False, "error_code": sync.REQUEST_INVALID, "error": t("webui.services.content_sync.decisions_invalid")}
     digest = body.get("plan_digest")
     if not isinstance(digest, str) or not digest:
-        return {"ok": False, "error_code": "PLAN_DIGEST_REQUIRED", "error": "commit needs the previewed plan_digest"}
+        return {"ok": False, "error_code": "PLAN_DIGEST_REQUIRED", "error": t("webui.services.content_sync.plan_digest_required")}
     try:
         source, items = parse_import_request(body)
         return sync.commit(

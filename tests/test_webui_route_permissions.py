@@ -296,7 +296,8 @@ async def test_non_owner_session_cannot_convert_foreign_solo_save(tmp_path):
     response = await games.api_set_solo_mode(req)
 
     assert response.status == 403
-    assert response_json(response) == {"ok": False, "error": "GM only", "error_code": "gm_only"}
+    body = response_json(response)
+    assert body["ok"] is False and body["error_code"] == "gm_only" and body["error"]
     assert api.calls == []
 
 
@@ -589,7 +590,8 @@ async def test_gm_only_gameplay_routes_reject_non_gm(tmp_path, handler):
     response = await handler(req)
 
     assert response.status == 403
-    assert response_json(response) == {"ok": False, "error": "GM only", "error_code": "gm_only"}
+    body = response_json(response)
+    assert body["ok"] is False and body["error_code"] == "gm_only" and body["error"]
     assert api.calls == []
 
 

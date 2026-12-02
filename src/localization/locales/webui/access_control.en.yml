@@ -1,6 +1,7 @@
 # src/webui/access_control.py 返回给请求方的提示。
 "en":
   access_password_changed: "The access password was changed; log in again"
+  bot_actor_invalid: "The Bot does not represent a valid player"
   bot_binding_read_only: "This game's Bot binding only allows reading and read-only questions"
   bot_permission_surface_invalid: "This game's Bot permission surface is invalid; the request was refused"
   bot_token_rotated: "The Bot API token was changed; update the Bot configuration"

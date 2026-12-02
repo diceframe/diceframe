@@ -1,0 +1,9 @@
+# src/webui/routes/adventure_script_import.py 返回给请求方的提示。
+"en":
+  adventure_script_invalid: "The adventure script draft is invalid"
+  ai_draft_too_large: "AI draft is too large"
+  token_consent_required: "Confirm token consumption before starting AI organization"
+  draft_and_instructions_required: "AI organization requires a draft and text instructions"
+  instructions_too_long: "AI instructions exceed 2000 characters"
+  ai_organize_timeout: "AI organization timed out. Try importing a smaller section."
+  ai_organize_failed: "AI organization failed; please try again later"

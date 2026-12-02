@@ -1,0 +1,9 @@
+# src/webui/services/hosted_combat.py 返回给请求方的提示。
+"en":
+  invalid_event_batch: "Invalid event batch"
+  invalid_prepared_intent: "Invalid prepared intent"
+  intent_rejected: "Intent rejected"
+  event_batch_rejected: "Event batch rejected"
+  automatic_turn_failed: "Combat plan rejected; refresh and retry"
+  rewrite_in_progress: "Game is being rewritten; retry later"
+  plan_stale: "Game or AI configuration changed; refresh and retry"

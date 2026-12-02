@@ -1,6 +1,7 @@
 # src/webui/access_control.py 返回给请求方的提示。
 "zh-CN":
   access_password_changed: "访问密码已更改，请重新登录"
+  bot_actor_invalid: "Bot 代表玩家无效"
   bot_binding_read_only: "该对局的 Bot 绑定仅允许读取和只读提问"
   bot_permission_surface_invalid: "该对局的 Bot 权限面无效，已拒绝请求"
   bot_token_rotated: "Bot API Token 已更换，请更新 Bot 配置"

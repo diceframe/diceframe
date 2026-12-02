@@ -16,8 +16,11 @@ from typing import Any, Awaitable, Callable, Protocol
 from src.engine.module_state import ModuleStateError
 from src.engine.modules import media, room_access, run_finale
 from src.localization.messages import t
+from src.webui.errors import error_payload
 
 logger = logging.getLogger("trpg")
+
+_NS = "webui.services.game_packages"
 
 GameKey = tuple[str, str, str]
 AssetImporter = Callable[[bytes], dict[str, Any]]
@@ -86,10 +89,10 @@ class GamePackageService:
         parsed, save_path = self._save_path(game_key)
         instance = self._dependencies.get_instance(parsed)
         if instance is None:
-            return {"ok": False, "error": "not found", "error_code": "game_not_found", "status": 404}
+            return {**error_payload(f"{_NS}.game_not_found", code="game_not_found"), "status": 404}
         state_path = save_path if save_path.exists() else save_path.with_name("state.backup.json")
         if not state_path.exists():
-            return {"ok": False, "error": "存档文件不存在", "error_code": "save_package_missing", "status": 404}
+            return {**error_payload(f"{_NS}.save_package_missing", code="save_package_missing"), "status": 404}
 
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:

@@ -1,0 +1,5 @@
+# src/webui/routes/ui_actions.py 返回给请求方的提示。
+"zh-CN":
+  owner_authentication_required: "UI 操作需要所有者身份验证"
+  ui_action_forbidden: "无权执行该 UI 操作"
+  invalid_ui_action: "UI 操作请求无效"

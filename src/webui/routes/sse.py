@@ -22,6 +22,9 @@ from src.webui.services.turns import economy_decision_pending_payload
 from src.webui.access_control import ACCESS_CONTROL_KEY, BOT_GRANT_KEY
 from src.webui.sse_ticket import SSE_GRANT_KEY, BotGrant, OwnerGrant, SseGrant
 from src.localization.messages import t
+from src.webui.errors import error_fields, error_payload
+
+_NS = "webui.routes.sse"
 
 logger = logging.getLogger("trpg")
 
@@ -37,9 +40,9 @@ async def api_sse_ticket(request: web.Request) -> web.Response:
     api = _get_api(request)
     inst = api.get_game_instance(game_key)
     if not inst:
-        return web.json_response({"error": "not found", "error_code": "game_not_found"}, status=404)
+        return web.json_response(error_payload(f"{_NS}.game_not_found", code="game_not_found"), status=404)
     if not user_id or user_id not in inst.players:
-        return web.json_response({"error": "未加入本局，无法订阅", "error_code": "player_not_in_game"}, status=403)
+        return web.json_response(error_payload(f"{_NS}.subscribe_not_joined", code="player_not_in_game"), status=403)
     ticket, expires_in = request.app["sse_tickets"].issue(
         game_key, user_id, _ticket_grant(request, inst, user_id),
     )
@@ -51,7 +54,7 @@ async def sse_stream(request: web.Request) -> web.StreamResponse:
     gk = request.match_info["game_key"]
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"error": "not found", "error_code": "game_not_found"}, status=404)
+        return web.json_response(error_payload(f"{_NS}.game_not_found", code="game_not_found"), status=404)
 
     response = web.StreamResponse()
     response.headers["Content-Type"] = "text/event-stream"
@@ -94,12 +97,12 @@ async def sse_stream_action(request: web.Request) -> web.StreamResponse:
 
     inst = api.get_game_instance(gk)
     if not inst:
-        return web.json_response({"error": "not found", "error_code": "game_not_found"}, status=404)
+        return web.json_response(error_payload(f"{_NS}.game_not_found", code="game_not_found"), status=404)
     user_id = request.get("user_id", "")
     if not user_id or user_id not in inst.players:
-        return web.json_response({"error": "未加入本局，无法提交行动", "error_code": "player_not_in_game"}, status=403)
+        return web.json_response(error_payload(f"{_NS}.action_not_joined", code="player_not_in_game"), status=403)
     if inst.is_dead(user_id):
-        return web.json_response({"error": "角色已死亡，无法提交行动", "error_code": "character_deceased"}, status=403)
+        return web.json_response(error_payload(f"{_NS}.character_deceased", code="character_deceased"), status=403)
     await api.drain_economy_outbox(gk)
     if has_blocking_economy_decision(inst):
         return web.json_response(
@@ -107,7 +110,7 @@ async def sse_stream_action(request: web.Request) -> web.StreamResponse:
             status=409,
         )
     if inst.state == GameState.ACTIVE_JUDGMENT:
-        return web.json_response({"error": "本轮正在推进剧情，请等待下一轮开始", "error_code": "round_processing"}, status=409)
+        return web.json_response(error_payload(f"{_NS}.round_processing", code="round_processing"), status=409)
 
     response = web.StreamResponse()
     response.headers["Content-Type"] = "text/event-stream"
@@ -189,7 +192,7 @@ async def sse_play(request: web.Request) -> web.StreamResponse:
     if not inst:
         raise web.HTTPNotFound()
     if not user_id or user_id not in inst.players:
-        return web.json_response({"error": "未加入本局，无法订阅", "error_code": "player_not_in_game"}, status=403)
+        return web.json_response(error_payload(f"{_NS}.subscribe_not_joined", code="player_not_in_game"), status=403)
 
     # Credentials are checked once, when the stream opens; re-check what it was
     # granted under every tick so rotation, removal, a room password change or
@@ -443,11 +446,14 @@ def _revocation(
         access = request.get(ACCESS_CONTROL_KEY)
         return access.owner_revocation(request.app, grant) if access is not None else None
     if not room_access.player_access_open(inst):
-        return {"error_code": "PLAYER_ACCESS_CLOSED", "error": "本局玩家入口已关闭"}
+        return error_fields(f"{_NS}.player_access_closed", code="PLAYER_ACCESS_CLOSED")
     if grant.seat_credential and room_access.seat_credential_hash(inst, user_id) != grant.seat_credential:
         return {"error_code": "SEAT_TOKEN_INVALID", "error": t("webui.routes.sse.seat_credential_invalid")}
     if _room_password_marker(inst) != grant.room_password_hash:
-        return {"error_code": "ROOM_TOKEN_INVALID", "error": "房间密码已更改，请重新输入", "needs_room_password": True}
+        return {
+            **error_payload(f"{_NS}.room_password_changed", code="ROOM_TOKEN_INVALID"),
+            "needs_room_password": True,
+        }
     return None
 
 
@@ -459,9 +465,9 @@ def _bot_revocation(request: web.Request, inst, actor: str, grant: BotGrant) -> 
         if revoked is not None:
             return revoked
     if actor not in inst.players:
-        return {"error_code": "BOT_ACTOR_INVALID", "error": "Bot 代表玩家无效"}
+        return error_fields(f"{_NS}.bot_actor_invalid", code="BOT_ACTOR_INVALID")
     if not room_access.player_access_open(inst) and actor != inst.gm_uid:
-        return {"error_code": "PLAYER_ACCESS_CLOSED", "error": "本局玩家入口已关闭"}
+        return error_fields(f"{_NS}.player_access_closed", code="PLAYER_ACCESS_CLOSED")
     return None
 
 

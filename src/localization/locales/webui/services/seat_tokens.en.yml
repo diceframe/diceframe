@@ -1,5 +1,6 @@
 # src/webui/services/seat_tokens.py 返回给请求方的提示。
 "en":
+  game_not_found: "Game not found"
   game_restarted_refresh_and_retry: "The game was restarted; refresh and try again"
   gm_seat_not_shareable: "The GM seat cannot be taken over through a share link"
   gm_seat_requires_host_login: "The GM seat requires the host to be logged in"

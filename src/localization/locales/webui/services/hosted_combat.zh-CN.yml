@@ -1,0 +1,9 @@
+# src/webui/services/hosted_combat.py 返回给请求方的提示。
+"zh-CN":
+  invalid_event_batch: "无效的事件批次"
+  invalid_prepared_intent: "预备意图无效"
+  intent_rejected: "意图被拒绝"
+  event_batch_rejected: "事件批次被拒绝"
+  automatic_turn_failed: "战斗计划被拒绝；请刷新后重试"
+  rewrite_in_progress: "游戏正在重写；请稍后重试"
+  plan_stale: "游戏或 AI 配置已更改；请刷新后重试"

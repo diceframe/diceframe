@@ -1,0 +1,4 @@
+# src/webui/services/game_queries.py 返回给请求方的提示。
+"zh-CN":
+  game_not_found: "游戏不存在"
+  player_not_found: "玩家不存在"

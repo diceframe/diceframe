@@ -25,6 +25,9 @@ from src.engine.player_control import (
 )
 from src.rules.rule_system import RuleSystem
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.game_controls"
 
 logger = logging.getLogger("trpg")
 
@@ -89,9 +92,9 @@ class GameControlService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         if user_id not in instance.players:
-            return {"ok": False, "error": "玩家不存在", "error_code": "player_not_found"}
+            return error_payload(f"{_NS}.player_not_found", code="player_not_found")
         # 暂离是否把角色交给服务器 AI，由房间设置决定；默认 pause 保持旧行为。
         # 安全边界复核、在场状态与控制权转换由聚合在**一个** transaction 内完成，
         # 因此外部永远观察不到「已暂离但仍由真人控制」这种没人负责的中间态。
@@ -99,13 +102,12 @@ class GameControlService:
             user_id, away, policy=away_control_policy(instance),
         )
         if code:
-            return {
-                "ok": False,
-                "error_code": code,
-                "error": {
-                    "UNKNOWN_PLAYER": "无法切换该玩家状态",
-                }.get(code, "正在推进剧情，请等待本轮结束后再切换暂离状态"),
-            }
+            message = (
+                t(f"{_NS}.away_unknown_player")
+                if code == "UNKNOWN_PLAYER"
+                else t(f"{_NS}.away_change_busy")
+            )
+            return {"ok": False, "error_code": code, "error": message}
         await self._dependencies.save_instance(instance)
         result = {
             "ok": True,
@@ -141,9 +143,9 @@ class GameControlService:
 
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         if user_id not in instance.players:
-            return {"ok": False, "error": "玩家不存在", "error_code": "player_not_found"}
+            return error_payload(f"{_NS}.player_not_found", code="player_not_found")
         if mode not in ("ai", "human"):
             return {
                 "ok": False,
@@ -152,14 +154,13 @@ class GameControlService:
             }
         code = await instance.apply_player_control_change(user_id, mode)
         if code:
-            return {
-                "ok": False,
-                "error_code": code,
-                "error": {
-                    "UNKNOWN_PLAYER": "玩家不存在",
-                    "CONTROL_REJECTED": "该角色无法切换托管状态",
-                }.get(code, "正在推进剧情，请等待本轮结束后再切换托管状态"),
-            }
+            if code == "UNKNOWN_PLAYER":
+                message = t(f"{_NS}.unknown_player")
+            elif code == "CONTROL_REJECTED":
+                message = t(f"{_NS}.control_rejected")
+            else:
+                message = t(f"{_NS}.control_change_busy")
+            return {"ok": False, "error_code": code, "error": message}
         await self._dependencies.save_instance(instance)
         result = {
             "ok": True,
@@ -182,7 +183,7 @@ class GameControlService:
 
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         try:
             value = set_away_control_policy(instance, policy)
         except PlayerControlError:
@@ -199,7 +200,7 @@ class GameControlService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         instance.set_player_access(open_access)
         await self._dependencies.save_instance(instance)
         return {
@@ -233,7 +234,7 @@ class GameControlService:
     def roll_for_game(self, game_key: str) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         rule = self._dependencies.load_rule(instance)
         dice_system = str(rule.dice_system if rule else "d20").lower()
         if dice_system == "none":
@@ -263,7 +264,7 @@ class GameControlService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         async with instance.authoritative_write() as write_entered:
             if not write_entered:
                 return {
@@ -312,9 +313,8 @@ class GameControlService:
         instance = self._instance(game_key)
         if not instance:
             return {
-                "ok": False,
+                **error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"),
                 "code": "GAME_NOT_FOUND",
-                "error": "游戏不存在", "error_code": "GAME_NOT_FOUND",
             }
         async with instance.authoritative_write() as entered:
             if not entered:
@@ -339,9 +339,8 @@ class GameControlService:
         instance = self._instance(game_key)
         if not instance:
             return {
-                "ok": False,
+                **error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"),
                 "code": "GAME_NOT_FOUND",
-                "error": "游戏不存在", "error_code": "GAME_NOT_FOUND",
             }
         async with instance.authoritative_write() as entered:
             if not entered:
@@ -367,7 +366,7 @@ class GameControlService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         instance.set_solo_mode(solo)
         await self._dependencies.save_instance(instance)
         return {
@@ -381,7 +380,7 @@ class GameControlService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         try:
             instance.set_narrative_perspective(perspective)
         except ValueError as exc:
@@ -396,7 +395,7 @@ class GameControlService:
         """当前对局 GM 叙事风格覆盖：None=恢复跟随世界，dict=显式覆盖。"""
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         if raw is not None and not isinstance(raw, dict):
             return {"ok": False, "error": t("webui.services.game_controls.gm_style_invalid"), "error_code": "game_controls_gm_style_invalid"}
         try:
@@ -419,11 +418,11 @@ class GameControlService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "game not found", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         if not mark_health_event(
             instance, event_id, resolved=resolved, ignored=ignored,
         ):
-            return {"ok": False, "error": "health event not found", "error_code": "health_event_not_found"}
+            return error_payload(f"{_NS}.health_event_not_found", code="health_event_not_found")
         await self._dependencies.save_instance(instance)
         return {
             "ok": True,

@@ -1,0 +1,3 @@
+# src/generation/creator.py 返回给请求方的提示。
+"en":
+  parse_failed: "Failed to parse the AI response; try again"

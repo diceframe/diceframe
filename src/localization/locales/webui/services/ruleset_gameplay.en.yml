@@ -1,5 +1,6 @@
 # src/webui/services/ruleset_gameplay.py 返回给请求方的提示。
 "en":
+  automatic_turn_failed: "Automatic turn failed"
   combat_in_progress: "Combat is in progress; a temporary encounter cannot be generated"
   encounter_already_matched: "The current hostile situation already matches a valid encounter; no temporary encounter is needed"
   game_replaced_refresh: "The game was replaced; please refresh"

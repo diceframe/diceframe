@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import web
 
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api
 from src.localization.messages import t
+
+logger = logging.getLogger("trpg")
 
 
 async def api_tunnel_publish(request: web.Request) -> web.Response:
@@ -26,7 +31,14 @@ async def api_tunnel_publish(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).publish_tunnel_url(plugin_id, str(body.get("url") or ""))
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_tunnel_request"}, status=400)
+        logger.warning("tunnel publish request rejected: %s", exc)
+        return web.json_response(
+            error_payload(
+                "webui.routes.tunnel.invalid_tunnel_request",
+                code="invalid_tunnel_request",
+            ),
+            status=400,
+        )
     return web.json_response(result, status=200)
 
 

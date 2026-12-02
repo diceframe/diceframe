@@ -20,12 +20,15 @@ from src.engine.visibility_rules import manual_roll_visible_to, proposal_visible
 from src.llm.parser import sanitize_narration
 from src.rulesets.contracts import GameDetailProjectionRuntime
 from src.rulesets.registry import RulesetRuntimeRegistry
+from src.webui.errors import error_payload
 from src.webui.services._common import _GAME_KEY_SEP
 from src.webui.services.rest_activity import rest_activity
 from src.webui.ruleset_rest_projection import public_rest_session
 from src.game_profiles.projection import routing_descriptor
 
 logger = logging.getLogger("trpg")
+
+_NS = "webui.services.game_queries"
 
 
 @dataclass(frozen=True)
@@ -505,7 +508,7 @@ def multiplayer_status(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     return {"ok": True, **instance.multiplayer_status()}
 
 
@@ -528,7 +531,7 @@ def private_log(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     return {"ok": True, "messages": _private_log_messages(instance)[-50:]}
 
 
@@ -539,9 +542,9 @@ def private_log_for_user(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     if user_id not in instance.players:
-        return {"ok": False, "error": "玩家不存在", "error_code": "player_not_found"}
+        return error_payload(f"{_NS}.player_not_found", code="player_not_found")
     return {
         "ok": True,
         "messages": _private_log_messages(instance, user_id)[-50:],
@@ -556,7 +559,7 @@ def table_talk(
 
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     exchanges = [
         dict(item)
         for item in module_hooks.read(instance, module_hooks.TABLE_TALK)
@@ -602,5 +605,5 @@ def game_health(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "game not found", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     return health_payload(instance, include_resolved)

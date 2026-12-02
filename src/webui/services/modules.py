@@ -22,6 +22,7 @@ lifecycle**。本模块只做三件事：
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -42,6 +43,10 @@ from src.webui.services.module_validation import (
     parse_requires,
     validate_module_package,
 )
+from src.webui.errors import error_payload
+
+_NS = "webui.services.modules"
+logger = logging.getLogger("trpg")
 
 _MODULE_CONTENT_KINDS = (
     "npc", "item", "spell", "class", "character_template", "world_template",
@@ -50,13 +55,26 @@ _MARKETPLACE_CONTENT_PROFILES = frozenset({"adventure-module", "content-pack"})
 # 封面只从已安装包的目录里读盘，永远不出站：路径必须落在包内 assets/ 下，
 # 且只接受图片后缀。未声明或文件缺失时按「没有封面」处理，前端用占位。
 _MODULE_COVER_SUFFIXES = (".webp", ".png", ".jpg", ".jpeg")
-_RULESET_FILTER_ALIASES = {
-    # Generic module code matches the registry's stable short id, without
-    # importing or hard-coding a concrete ruleset runtime identifier.
-    "dnd2024": "dnd2024",
-    "coc": "coc7",
-    "freeform": "freeform",
-}
+
+
+def _ruleset_filter_matches(
+    ruleset_filter: str, targets: list[str], target_ids: set[str],
+) -> bool:
+    """Match a UI family label against declared stable rule/runtime ids.
+
+    A filter is a family prefix (for example a short family label matching a
+    versioned target id) or an exact id. No concrete ruleset name is baked
+    into the catalogue; the target ids come from the module manifest itself.
+    """
+
+    if not ruleset_filter:
+        return True
+    if ruleset_filter in targets or ruleset_filter in target_ids:
+        return True
+    return any(
+        target_id == ruleset_filter or target_id.startswith(ruleset_filter)
+        for target_id in target_ids
+    )
 
 
 @dataclass(frozen=True)
@@ -429,15 +447,16 @@ async def module_marketplace(
     lister = getattr(deps, "list_marketplace_plugins", None)
     if not callable(lister):
         return {
-            "ok": False, "error_code": "MODULE_MARKETPLACE_UNAVAILABLE",
-            "error": "marketplace is not wired", "modules": [],
+            **error_payload(f"{_NS}.marketplace_not_wired", code="MODULE_MARKETPLACE_UNAVAILABLE"),
+            "modules": [],
         }
     try:
         listing = await lister()
-    except Exception as exc:  # noqa: BLE001 - 市场故障不能变成 500
+    except Exception:  # noqa: BLE001 - 市场故障不能变成 500
+        logger.exception("module marketplace listing failed")
         return {
-            "ok": False, "error_code": "MODULE_MARKETPLACE_UNAVAILABLE",
-            "error": str(exc), "modules": [],
+            **error_payload(f"{_NS}.marketplace_unavailable", code="MODULE_MARKETPLACE_UNAVAILABLE"),
+            "modules": [],
         }
     if not listing.get("ok"):
         return {
@@ -448,8 +467,6 @@ async def module_marketplace(
     ruleset_filter = str(ruleset or "").strip().lower()
     if ruleset_filter in {"", "all"}:
         ruleset_filter = ""
-    else:
-        ruleset_filter = _RULESET_FILTER_ALIASES.get(ruleset_filter, ruleset_filter)
     modules: list[dict[str, Any]] = []
     for item in listing.get("plugins") or []:
         if str(item.get("plugin_type") or "") != MODULE_PLUGIN_TYPE:
@@ -468,8 +485,7 @@ async def module_marketplace(
             ruleset_filter
             and declared
             and not agnostic
-            and ruleset_filter not in targets
-            and ruleset_filter not in target_ids
+            and not _ruleset_filter_matches(ruleset_filter, targets, target_ids)
         ):
             continue
         if needle and needle not in _market_search_text(item):

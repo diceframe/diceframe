@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable
 from contextlib import suppress
 from typing import Any
@@ -12,6 +13,22 @@ from aiohttp import web
 from src.hub_client import HubConnectionUnavailable, HubHTTPError
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.localization.messages import t
+
+logger = logging.getLogger("trpg")
+
+
+def _hub_unavailable_response(exc: Exception, **extra: Any) -> web.Response:
+    """Log an upstream Hub failure and return a localized 502 without leaking internals."""
+    logger.warning("Hub route error: %s", exc)
+    return web.json_response(
+        {
+            "ok": False,
+            **extra,
+            "error": t("webui.routes.hub.hub_unreachable"),
+            "error_code": "hub_connection_unavailable",
+        },
+        status=502,
+    )
 
 
 class _ClientDisconnected(RuntimeError):
@@ -59,13 +76,7 @@ async def api_hub_preferences_update(request: web.Request) -> web.Response:
             language=language,
         )
     except Exception as exc:
-        return web.json_response({
-                "ok": False,
-                "error": str(exc),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+        return _hub_unavailable_response(exc)
     return web.json_response(result)
 
 
@@ -73,13 +84,7 @@ async def api_hub_identity_delete(request: web.Request) -> web.Response:
     try:
         result = await _get_api(request).delete_hub_identity()
     except Exception as exc:
-        return web.json_response({
-                "ok": False,
-                "error": str(exc),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+        return _hub_unavailable_response(exc)
     return web.json_response(result)
 
 
@@ -102,23 +107,10 @@ async def api_hub_rendezvous_room_create(request: web.Request) -> web.Response:
         result = await _get_api(request).create_rendezvous_room(peer_count)
     except HubHTTPError as exc:
         return _hub_error_response(exc)
-    except HubConnectionUnavailable:
-        return web.json_response(
-            {
-                "ok": False,
-                "error": t("webui.routes.hub.hub_unreachable"),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+    except HubConnectionUnavailable as exc:
+        return _hub_unavailable_response(exc)
     except Exception as exc:
-        return web.json_response({
-                "ok": False,
-                "error": str(exc),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+        return _hub_unavailable_response(exc)
     return web.json_response(result, status=201)
 
 
@@ -128,13 +120,7 @@ async def api_hub_rendezvous_config(request: web.Request) -> web.Response:
     except HubHTTPError as exc:
         return _hub_error_response(exc)
     except Exception as exc:
-        return web.json_response({
-                "ok": False,
-                "error": str(exc),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+        return _hub_unavailable_response(exc)
     return web.json_response(result)
 
 
@@ -147,13 +133,7 @@ async def api_hub_plugin_detail(request: web.Request) -> web.Response:
     except _ClientDisconnected:
         return web.Response(status=499)
     except Exception as exc:
-        return web.json_response({
-                "ok": False,
-                "error": str(exc),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+        return _hub_unavailable_response(exc)
     return web.json_response(result)
 
 
@@ -181,16 +161,7 @@ async def api_hub_plugin_readme(request: web.Request) -> web.Response:
             status=504,
         )
     except Exception as exc:
-        return web.json_response(
-            {
-                "ok": False,
-                "html": "",
-                "markdown": "",
-                "error": str(exc),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+        return _hub_unavailable_response(exc, html="", markdown="")
     return web.json_response(result)
 
 
@@ -203,13 +174,7 @@ async def api_hub_plugin_ratings(request: web.Request) -> web.Response:
     except _ClientDisconnected:
         return web.Response(status=499)
     except Exception as exc:
-        return web.json_response({
-                "ok": False,
-                "error": str(exc),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+        return _hub_unavailable_response(exc)
     return web.json_response(result)
 
 
@@ -221,13 +186,7 @@ async def api_hub_plugin_like(request: web.Request) -> web.Response:
     except HubHTTPError as exc:
         return _hub_error_response(exc)
     except Exception as exc:
-        return web.json_response({
-                "ok": False,
-                "error": str(exc),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+        return _hub_unavailable_response(exc)
     return web.json_response(result)
 
 
@@ -251,13 +210,7 @@ async def api_hub_plugin_rating(request: web.Request) -> web.Response:
     except HubHTTPError as exc:
         return _hub_error_response(exc)
     except Exception as exc:
-        return web.json_response({
-                "ok": False,
-                "error": str(exc),
-                "error_code": "hub_connection_unavailable",
-            },
-            status=502,
-        )
+        return _hub_unavailable_response(exc)
     return web.json_response(result)
 
 

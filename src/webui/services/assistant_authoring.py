@@ -158,7 +158,7 @@ def authoring_tools(deps: AuthoringDependencies) -> tuple[AgentTool, ...]:
                     "ok": False,
                     "partial": len(results) > 1,
                     "results": results,
-                    "error": "Some entries could not be saved; inspect results before planning again",
+                    "error": t("webui.services.assistant_authoring.book_entries_partially_saved"),
                     "error_code": "book_entries_partially_saved",
                 }
         return {"ok": True, "results": results, "navigation": {"route": "lorebook", "query": {"book": args["book_id"]}}}
@@ -233,7 +233,7 @@ def authoring_tools(deps: AuthoringDependencies) -> tuple[AgentTool, ...]:
                     "ok": False,
                     "partial": len(results) > 1,
                     "results": results,
-                    "error": "Some entries could not be saved; inspect results before planning again",
+                    "error": t("webui.services.assistant_authoring.book_entries_partially_saved"),
                     "error_code": "book_entries_partially_saved",
                 }
         return {"ok": True, "results": results,

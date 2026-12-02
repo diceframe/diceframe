@@ -1,0 +1,4 @@
+# src/webui/services/assistant_agent.py 返回给请求方的提示。
+"zh-CN":
+  project_not_accessible: "无法访问工程"
+  execution_interrupted: "执行已中断；请恢复以核对所有者回执"

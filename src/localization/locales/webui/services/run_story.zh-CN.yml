@@ -1,3 +1,6 @@
 # src/webui/services/run_story.py 返回给请求方的提示。
 "zh-CN":
-  save_failed_run_retained: "保存失败，原对局状态已保留 / Save failed; original run retained"
+  carry_delivery_invalid: "继承交付标识无效"
+  carry_delivery_unsupported: "该传输方式无法创建继承对局"
+  carry_delivery_failed: "角色继承交付失败，可稍后重试"
+  save_failed_run_retained: "保存失败，原对局状态已保留"

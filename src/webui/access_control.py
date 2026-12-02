@@ -27,13 +27,18 @@ SEAT_TOKEN_HEADER = "X-Seat-Token"
 # access logs. (SSE needs no room token; it authenticates with a ticket.)
 ROOM_TOKEN_HEADER = "X-Room-Token"
 
-#: A share request to a game whose player entrance the GM closed. Clients key
-#: on ``error_code``; ``error`` stays for older clients.
-PLAYER_ACCESS_CLOSED_BODY = {
-    "ok": False,
-    "error_code": "PLAYER_ACCESS_CLOSED",
-    "error": "本局玩家入口已关闭",
-}
+def player_access_closed_body() -> dict:
+    """A share request to a game whose player entrance the GM closed.
+
+    Clients key on ``error_code``; ``error`` stays for older clients. Built per
+    call so the text follows the request language.
+    """
+
+    return {
+        "ok": False,
+        "error_code": "PLAYER_ACCESS_CLOSED",
+        "error": t("webui.errors.player_access_closed"),
+    }
 
 #: Id of the paired device whose token authenticated the request ('' for the
 #: access password or no owner credential). Audit only, never authorization.
@@ -144,7 +149,7 @@ class WebAccessControl:
                 return web.json_response(
                     {
                         "ok": False,
-                        "error": "需要房间密码",
+                        "error": t("webui.errors.room_password_required"),
                         "needs_room_password": True,
                     },
                     status=403,
@@ -158,7 +163,7 @@ class WebAccessControl:
         if share_uid and (request.query.get("user") or request.get("seat_token_uid")):
             if not owner_authenticated and self.player_access_is_closed(request):
                 return web.json_response(
-                    PLAYER_ACCESS_CLOSED_BODY,
+                    player_access_closed_body(),
                     status=403,
                 )
             if not owner_authenticated and self.share_uid_is_gm_seat(request, share_uid):
@@ -230,7 +235,7 @@ class WebAccessControl:
                 if share_active:
                     if self.player_access_is_closed(request):
                         return web.json_response(
-                            PLAYER_ACCESS_CLOSED_BODY,
+                            player_access_closed_body(),
                             status=403,
                         )
                     if self.share_uid_is_gm_seat(request, share_uid):
@@ -283,7 +288,7 @@ class WebAccessControl:
             if request.path in _BOT_PUBLIC_ENDPOINTS:
                 return await handler(request)
             return web.json_response(
-                {"ok": False, "error": "Bot 代表玩家无效"},
+                {"ok": False, "error": t("webui.access_control.bot_actor_invalid")},
                 status=403,
             )
         detail = api.game_detail(game_key) if api else None
@@ -291,7 +296,7 @@ class WebAccessControl:
             return web.json_response(
                 {
                     "ok": False,
-                    "error": "游戏不存在", "error_code": "GAME_NOT_FOUND",
+                    "error": t("webui.errors.game_not_found"), "error_code": "GAME_NOT_FOUND",
                     "code": "GAME_NOT_FOUND",
                 },
                 status=404,
@@ -301,7 +306,7 @@ class WebAccessControl:
             return web.json_response(
                 {
                     "ok": False,
-                    "error": "Bot 代表玩家无效",
+                    "error": t("webui.access_control.bot_actor_invalid"),
                     "code": "BOT_ACTOR_INVALID", "error_code": "BOT_ACTOR_INVALID",
                 },
                 status=403,
@@ -310,7 +315,7 @@ class WebAccessControl:
             "gm_uid"
         ):
             return web.json_response(
-                PLAYER_ACCESS_CLOSED_BODY,
+                player_access_closed_body(),
                 status=403,
             )
         surface = (
