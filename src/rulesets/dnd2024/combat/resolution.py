@@ -35,6 +35,7 @@ from ..items.charges import (
 from ..spells.font_of_magic import declaring_class_level
 from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_members
 from . import spatial
+from .validation_conversion import authorize_convert_declaration, convert_spend_events
 from .action_adapter import (
     attack_damage_node,
     average_damage,
@@ -1288,40 +1289,21 @@ class CombatResolutionMixin(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         actor_id: str, intent_type: str,
     ) -> dict[str, Any] | None:
-        """The stat-block action paying for a standard action, if any.
-
-        结算前**再验一次**授权：校验层已经拦过，但 `_hide_events` 的先例是
-        "结算前复核自己依赖的条件"，只靠一层守的规则换个入口就会被绕过。
-        """
-
         if not str(intent.get("action_id") or ""):
             return None
         actor = self._actor_view(instance, combat, actor_id)
-        declared = self._declared_action(actor, intent)
-        if declared is None or str(declared.get("kind") or "") != "convert_action":
-            raise CombatIntentError(
-                f"action_id {intent.get('action_id')!r} is not a convert_action"
-            )
-        grants = {str(item) for item in declared.get("grants") or []}
-        if intent_type not in grants:
-            raise CombatIntentError(
-                f"this action does not grant the {intent_type} action"
-            )
-        return declared
+        return authorize_convert_declaration(
+            self._declared_action(actor, intent), intent.get("action_id"), intent_type,
+        )
 
     @staticmethod
     def _convert_spend_events(
         combat: dict[str, Any], actor_id: str, declared: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """The conversion's own cost. The verb itself is settled elsewhere."""
-
-        return [{
-            "type": "dnd2024.action.spent", "actor_id": actor_id,
-            "resource": CombatResolutionMixin._spend_action_resource(
-                combat, str(declared.get("cost") or "action"),
-            ),
-            "amount": 1,
-        }]
+        resource = CombatResolutionMixin._spend_action_resource(
+            combat, str(declared.get("cost") or "action"),
+        )
+        return convert_spend_events(actor_id, resource)
 
     @staticmethod
     def _basic_action_events(

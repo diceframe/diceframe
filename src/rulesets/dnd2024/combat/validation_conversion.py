@@ -39,4 +39,39 @@ def validate_convert_action(action: dict[str, Any], label: str) -> None:
         seen.add(verb)
 
 
-__all__ = ["CONVERTIBLE_ACTIONS", "validate_convert_action"]
+def authorize_convert_declaration(
+    declared: dict[str, Any] | None,
+    action_id: Any,
+    intent_type: str,
+) -> dict[str, Any]:
+    """Re-verify convert_action authorization right before event settlement."""
+
+    if declared is None or str(declared.get("kind") or "") != "convert_action":
+        raise CombatIntentError(
+            f"action_id {action_id!r} is not a convert_action"
+        )
+    grants = {str(item) for item in declared.get("grants") or []}
+    if intent_type not in grants:
+        raise CombatIntentError(
+            f"this action does not grant the {intent_type} action"
+        )
+    return declared
+
+
+def convert_spend_events(actor_id: str, resource: str) -> list[dict[str, Any]]:
+    """Build the spend event for a convert_action cost pool."""
+
+    return [{
+        "type": "dnd2024.action.spent",
+        "actor_id": actor_id,
+        "resource": resource,
+        "amount": 1,
+    }]
+
+
+__all__ = [
+    "CONVERTIBLE_ACTIONS",
+    "authorize_convert_declaration",
+    "convert_spend_events",
+    "validate_convert_action",
+]
