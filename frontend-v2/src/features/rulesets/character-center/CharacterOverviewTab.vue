@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { CharacterClassFeature } from '@/api/types'
+import { characterCenterCopy } from './copy'
 
 export interface SaveRow {
   key: string
@@ -17,7 +19,7 @@ export interface SkillRow {
   expertise: boolean
 }
 
-defineProps<{
+const props = defineProps<{
   level: number
   classLabel: string
   hp: number
@@ -32,15 +34,17 @@ defineProps<{
   featureValueText: (feature: CharacterClassFeature) => string
   zh: boolean
 }>()
+
+const copy = computed(() => characterCenterCopy(props.zh))
 </script>
 
 <template>
   <div class="center-panel overview-panel">
     <div class="vital-grid">
-      <article><small>{{ zh ? '等级' : 'Level' }}</small><strong>{{ level }}</strong><span>{{ classLabel }}</span></article>
-      <article><small>{{ zh ? '生命值' : 'Hit Points' }}</small><strong>{{ hp }}/{{ maxHp }}</strong><span>{{ zh ? '归零会陷入濒死' : 'At zero, you begin dying' }}</span></article>
-      <article><small>{{ zh ? '护甲等级' : 'Armor Class' }}</small><strong>{{ armorClass }}</strong><span>{{ zh ? '敌人通常要达到此数值才能命中' : 'Enemies usually need this result to hit' }}</span></article>
-      <article><small>{{ zh ? '熟练加值' : 'Proficiency' }}</small><strong>+{{ proficiencyBonus }}</strong><span>{{ zh ? '你擅长的检定会加上它' : 'Added to things you are trained in' }}</span></article>
+      <article><small>{{ copy.level }}</small><strong>{{ level }}</strong><span>{{ classLabel }}</span></article>
+      <article><small>{{ copy.hp }}</small><strong>{{ hp }}/{{ maxHp }}</strong><span>{{ copy.hpHint }}</span></article>
+      <article><small>{{ copy.ac }}</small><strong>{{ armorClass }}</strong><span>{{ copy.acHint }}</span></article>
+      <article><small>{{ copy.proficiency }}</small><strong>+{{ proficiencyBonus }}</strong><span>{{ copy.proficiencyHint }}</span></article>
     </div>
 
     <div class="ability-grid">
@@ -51,8 +55,8 @@ defineProps<{
 
     <section v-if="saves.length" class="overview-block" data-testid="char-saves-grid">
       <div class="section-heading">
-        <h3>{{ zh ? '六维豁免' : 'Saving throws' }}</h3>
-        <span>{{ zh ? '● 表示具备豁免熟练' : '● indicates proficiency' }}</span>
+        <h3>{{ copy.savingThrows }}</h3>
+        <span>{{ copy.savingThrowsHint }}</span>
       </div>
       <div class="saves-grid">
         <div v-for="save in saves" :key="save.key" class="save-chip" :class="{ proficient: save.proficient }">
@@ -65,8 +69,8 @@ defineProps<{
 
     <section v-if="skills.length" class="overview-block" data-testid="char-skills-list">
       <div class="section-heading">
-        <h3>{{ zh ? '技能与熟练' : 'Skills & proficiencies' }}</h3>
-        <span>{{ zh ? '★ 专精 · ● 熟练' : '★ Expertise · ● Proficient' }}</span>
+        <h3>{{ copy.skillsTitle }}</h3>
+        <span>{{ copy.skillsHint }}</span>
       </div>
       <div class="skills-grid">
         <div
@@ -85,7 +89,7 @@ defineProps<{
 
     <section v-if="equipmentItems.length" class="overview-block" data-testid="char-equipment-list">
       <div class="section-heading">
-        <h3>{{ zh ? '当前装备' : 'Equipped gear' }}</h3>
+        <h3>{{ copy.equippedGear }}</h3>
         <span>{{ equipmentItems.length }}</span>
       </div>
       <div class="tag-list">
@@ -95,8 +99,8 @@ defineProps<{
 
     <section v-if="classFeatures.length" class="class-feature-section">
       <div class="section-heading">
-        <h3>{{ zh ? '职业能力' : 'Class features' }}</h3>
-        <span>{{ zh ? '来自当前职业与等级' : 'From your current class and level' }}</span>
+        <h3>{{ copy.classFeatures }}</h3>
+        <span>{{ copy.classFeaturesHint }}</span>
       </div>
       <article v-for="feature in classFeatures" :key="feature.id" class="class-feature-card">
         <header><strong>{{ feature.name }}</strong><small v-if="featureValueText(feature)">{{ featureValueText(feature) }}</small></header>

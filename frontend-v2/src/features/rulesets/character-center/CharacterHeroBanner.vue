@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { CharacterPortrait } from '@/api/types'
 import PortraitImage from '@/components/PortraitImage.vue'
+import { characterCenterCopy } from './copy'
 
 const props = defineProps<{
   name: string
@@ -23,6 +24,8 @@ const emit = defineEmits<{
   'go-rest': []
 }>()
 
+const copy = computed(() => characterCenterCopy(props.zh))
+
 const hpPercent = computed(() => {
   if (props.maxHp <= 0) return 0
   return Math.min(100, Math.max(0, Math.round((props.hp / props.maxHp) * 100)))
@@ -38,12 +41,12 @@ const hpTone = computed(() => {
 <template>
   <header class="center-hero" data-testid="character-hero">
     <div class="hero-identity">
-      <div class="hero-avatar" aria-hidden="true">
+      <div class="hero-avatar">
         <PortraitImage :portrait="portrait" :name="name" :size="56" />
       </div>
       <div class="hero-copy">
         <span class="hero-rule">{{ ruleLabel }}</span>
-        <h2>{{ name || (zh ? '未命名冒险者' : 'Unnamed adventurer') }}</h2>
+        <h2>{{ name || copy.unnamed }}</h2>
         <p class="hero-sub">Lv.{{ level }} · {{ classSummary }}</p>
         <div class="hero-hp-bar" :title="`${hp} / ${maxHp} HP`">
           <div class="hero-hp-track">
@@ -57,9 +60,9 @@ const hpTone = computed(() => {
     <div class="hero-right">
       <div class="hero-quick-stats">
         <span class="hero-pill"><small>AC</small><b>{{ armorClass }}</b></span>
-        <span class="hero-pill"><small>{{ zh ? '先攻' : 'INIT' }}</small><b>{{ initiative }}</b></span>
-        <span class="hero-pill"><small>{{ zh ? '速度' : 'SPD' }}</small><b>{{ speed }}</b></span>
-        <span class="hero-pill"><small>{{ zh ? '被动察觉' : 'PP' }}</small><b>{{ passivePerception }}</b></span>
+        <span class="hero-pill"><small>{{ copy.init }}</small><b>{{ initiative }}</b></span>
+        <span class="hero-pill"><small>{{ copy.speed }}</small><b>{{ speed }}</b></span>
+        <span class="hero-pill"><small>{{ copy.passivePerception }}</small><b>{{ passivePerception }}</b></span>
       </div>
       <button
         v-if="showQuickRest"
@@ -67,7 +70,7 @@ const hpTone = computed(() => {
         class="hero-rest-btn"
         data-testid="hero-go-rest"
         @click="emit('go-rest')"
-      >{{ zh ? '去休整 / 恢复' : 'Rest & Recover' }}</button>
+      >{{ copy.goRest }}</button>
     </div>
   </header>
 </template>

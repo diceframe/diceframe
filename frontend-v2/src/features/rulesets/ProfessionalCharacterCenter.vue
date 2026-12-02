@@ -477,9 +477,15 @@ function profileSnapshot(): string {
 }
 const profileDirty = computed(() => Boolean(initialProfileSnapshot.value) && profileSnapshot() !== initialProfileSnapshot.value)
 
+const loadedSubjectKey = ref('')
+const subjectKey = computed(() => `${props.target}:${props.cardId}:${props.gameKey}:${props.userId}`)
+
 watch(
-  () => props.character,
-  character => {
+  () => [subjectKey.value, props.character] as const,
+  ([key, character]) => {
+    const switchedSubject = key !== loadedSubjectKey.value
+    if (!switchedSubject && profileDirty.value) return
+    loadedSubjectKey.value = key
     const nested = character.ruleset_character as JsonObject | undefined
     const nestedIdentity = (nested?.identity as JsonObject | undefined) || {}
     const profile = (nested?.profile as JsonObject | undefined) || {}
@@ -487,7 +493,7 @@ watch(
     form.portrait = character.portrait?.kind ? { ...character.portrait } : null
     form.profile = Object.fromEntries(
       ['pronouns', 'appearance', 'personality', 'backstory', 'ideals', 'bonds', 'flaws', 'notes']
-        .map(key => [key, String(profile[key] || '')]),
+        .map(k => [k, String(profile[k] || '')]),
     )
     initialProfileSnapshot.value = profileSnapshot()
   },
@@ -504,27 +510,39 @@ watch(
   { immediate: true },
 )
 
+function restoreProfileSnapshot(): void {
+  try {
+    const saved = JSON.parse(initialProfileSnapshot.value) as { character_name: string; portrait: CharacterPortrait | null; profile: Record<string, string> }
+    form.character_name = saved.character_name
+    form.portrait = saved.portrait
+    form.profile = { ...saved.profile }
+  } catch { /* ignore */ }
+}
+
+function confirmDiscard(): boolean {
+  if (!profileDirty.value) return true
+  if (!window.confirm(text('人物资料有未保存的修改，确定关闭并放弃修改？', 'You have unsaved profile changes. Close without saving?'))) {
+    return false
+  }
+  restoreProfileSnapshot()
+  return true
+}
+
 function switchTab(next: Tab): void {
   if (next === activeTab.value) return
   if (activeTab.value === 'profile' && profileDirty.value) {
     if (!window.confirm(text('人物资料有未保存的修改，确定离开并放弃修改？', 'You have unsaved profile changes. Leave without saving?'))) return
-    // Restore original snapshot when discarding
-    try {
-      const saved = JSON.parse(initialProfileSnapshot.value) as { character_name: string; portrait: CharacterPortrait | null; profile: Record<string, string> }
-      form.character_name = saved.character_name
-      form.portrait = saved.portrait
-      form.profile = { ...saved.profile }
-    } catch { /* ignore */ }
+    restoreProfileSnapshot()
   }
   activeTab.value = next
 }
 
 function handleCancel(): void {
-  if (activeTab.value === 'profile' && profileDirty.value) {
-    if (!window.confirm(text('人物资料有未保存的修改，确定关闭并放弃修改？', 'You have unsaved profile changes. Close without saving?'))) return
-  }
+  if (!confirmDiscard()) return
   emit('cancel')
 }
+
+defineExpose({ confirmDiscard })
 // 准备法术候选只在玩家真的切到长休时拉一次；短休不需要，也不必每次开卡都多打一次请求。
 watch(restType, value => {
   if (value !== 'long' || spellOptions.value || spellLoadError.value) return
@@ -613,6 +631,9 @@ const hasSpellcasting = computed(() => Boolean(
   || spellRefs('prepared_spell_refs').length > 0
   || featSpellRows.value.length > 0,
 ))
+watch(hasSpellcasting, ok => {
+  if (!ok && activeTab.value === 'spells') activeTab.value = 'overview'
+})
 
 const ruleDisplayLabel = computed(() => {
   const binding = (canonical.value.rule_binding as JsonObject | undefined) || {}
@@ -661,19 +682,26 @@ const saveRows = computed<SaveRow[]>(() => {
 const skillRows = computed<SkillRow[]>(() => {
   const profs = (canonical.value.proficiencies as JsonObject | undefined) || {}
   const skillSet = new Set(((profs.skill_refs as string[] | undefined) || []).map(r => r.split(':').at(-1) || r))
-  const expertiseSet = new Set(((profs.expertise_refs as string[] | undefined) || []).map(r => r.split(':').at(-1) || r))
-  const derivedSkills = (derived.value.skills as Record<string, unknown> | undefined) || {}
+  const skillValues = (profs.skill_values as Record<string, unknown> | undefined) || {}
+  const skillParts = (profs.skill_parts as Record<string, JsonObject | undefined> | undefined) || {}
   return Object.entries(skillAbilityMap).map(([key, ab]) => {
-    const expertise = expertiseSet.has(key)
-    const proficient = expertise || skillSet.has(key)
-    const mod = Math.floor((Number(abilities.value[ab] || 10) - 10) / 2)
-    const raw = typeof derivedSkills[key] === 'number'
-      ? Number(derivedSkills[key])
-      : mod + (expertise ? proficiencyBonus.value * 2 : proficient ? proficiencyBonus.value : 0)
+    const part = skillParts[key]
+    const contribution = typeof part?.contribution === 'number' ? Number(part.contribution) : null
+    const pb = proficiencyBonus.value
+    const expertise = contribution !== null && pb > 0 && contribution >= pb * 2
+    const proficient = expertise || skillSet.has(key) || (contribution !== null && pb > 0 && contribution >= pb)
+    const mod = typeof part?.ability_modifier === 'number'
+      ? Number(part.ability_modifier)
+      : Math.floor((Number(abilities.value[ab] || 10) - 10) / 2)
+    const raw = typeof skillValues[key] === 'number'
+      ? Number(skillValues[key])
+      : contribution !== null
+        ? mod + contribution
+        : mod + (proficient ? pb : 0)
     return {
       key,
       label: refName(key),
-      ability: ab.toUpperCase(),
+      ability: String(part?.ability || ab).toUpperCase(),
       bonus: raw >= 0 ? `+${raw}` : String(raw),
       proficient,
       expertise,
@@ -689,7 +717,12 @@ const initiativeLabel = computed(() => {
 })
 
 const speedLabel = computed(() => {
-  const raw = Number(derived.value.speed || (derived.value.speeds as JsonObject | undefined)?.walk || 30)
+  const speeds = derived.value.speeds as JsonObject | undefined
+  const raw = typeof derived.value.speed === 'number'
+    ? Number(derived.value.speed)
+    : typeof speeds?.walk === 'number'
+      ? Number(speeds.walk)
+      : 30
   return zh.value ? `${raw} 尺` : `${raw} ft`
 })
 
@@ -700,6 +733,19 @@ const passivePerceptionValue = computed(() => {
 })
 
 const equipmentItems = computed<string[]>(() => {
+  const liveEquipment: unknown[] = Array.isArray(props.character.equipment) ? props.character.equipment : []
+  if (liveEquipment.length > 0) {
+    return liveEquipment
+      .map(item => {
+        if (typeof item === 'string') return item.trim()
+        if (!item || typeof item !== 'object') return ''
+        const rec = item as Record<string, unknown>
+        const named = String(rec.name || '').trim()
+        if (named) return named
+        return rec.item_ref ? refName(rec.item_ref) : ''
+      })
+      .filter(name => name && name !== '—')
+  }
   const equipment = (canonical.value.equipment as JsonObject | undefined) || {}
   const refs = (equipment.item_refs as string[] | undefined) || []
   return refs.map(refName).filter(name => name && name !== '—')
@@ -1112,11 +1158,6 @@ async function completeRest(): Promise<void> {
 
 <style scoped>
 .professional-character-center { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 12px; width: 100%; min-width: 0; min-height: 0; overflow: hidden; color: var(--df-text); }
-.center-hero { display: flex; justify-content: space-between; gap: 18px; padding: 4px 2px; }
-.center-hero span { color: var(--df-accent); font-size: 12px; letter-spacing: .14em; }
-.center-hero h2 { margin: 4px 0; font: 700 30px/1.15 Georgia, serif; }
-.center-hero p { max-width: 720px; margin: 0; color: var(--df-text-muted); }
-.center-hero > button { align-self: start; width: 44px; min-width: 44px; border-radius: 50%; font-size: 22px; }
 .center-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; z-index: 2; padding: 6px; border-radius: 14px; background: color-mix(in srgb, var(--df-surface-1) 92%, transparent); backdrop-filter: blur(12px); }
 .center-tabs.has-five-tabs { grid-template-columns: repeat(5, 1fr); }
 .tab-dirty-dot { margin-left: 4px; color: var(--df-warning, #e0a34a); font-size: 10px; }
@@ -1128,30 +1169,17 @@ async function completeRest(): Promise<void> {
 .center-tabs button.active { border-color: var(--df-accent); background: color-mix(in srgb, var(--df-accent) 16%, transparent); color: var(--df-accent-strong); }
 .center-scroll-region { min-width: 0; min-height: 0; padding: 2px 8px 12px 2px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .center-panel { display: grid; gap: 16px; min-height: 320px; }
-.vital-grid, .ability-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.vital-grid article, .ability-grid article { display: grid; gap: 4px; padding: 14px; border: 1px solid var(--df-border-soft); border-radius: 14px; background: color-mix(in srgb, var(--df-surface-1) 90%, var(--df-accent) 4%); }
-.vital-grid strong { font-size: 24px; }.ability-grid strong { font-size: 22px; }
-.vital-grid small, .ability-grid small, .vital-grid span { color: var(--df-text-muted); }
-.ability-grid { grid-template-columns: repeat(6, 1fr); }.ability-grid article { text-align: center; }
 .safe-edit-note, .locked-note { padding: 14px 16px; border-left: 4px solid var(--df-interactive); border-radius: 8px; background: color-mix(in srgb, var(--df-interactive) 11%, transparent); }
 .profile-panel label { display: grid; gap: 6px; min-width: 0; }.profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }.profile-grid .profile-wide { grid-column: 1 / -1; }
 .profile-panel input, .profile-panel textarea { width: 100%; min-width: 0; box-sizing: border-box; }.profile-panel textarea { min-height: 74px; resize: vertical; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .read-only-panel dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }.read-only-panel dl div { padding: 12px; border: 1px solid var(--df-border-soft); border-radius: 10px; }.read-only-panel dt { color: var(--df-text-muted); }.read-only-panel dd { margin: 4px 0 0; font-weight: 700; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }.tag-list span { max-width: 100%; padding: 5px 9px; border: 1px solid var(--df-border-soft); border-radius: 999px; overflow-wrap: anywhere; }.tag-list i { color: var(--df-text-muted); }
 .magic-panel { gap: 12px; }.magic-panel h3 { margin: 4px 0 0; }
-.class-feature-section { display: grid; gap: 10px; }
-.class-feature-section .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.class-feature-section .section-heading h3 { margin: 0; }
-.class-feature-section .section-heading span { color: var(--df-text-muted); font-size: 12px; }
-.class-feature-card { display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--df-border-soft); border-radius: 12px; background: color-mix(in srgb, var(--df-surface-1) 90%, var(--df-accent) 4%); }
-.class-feature-card header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.class-feature-card header small { color: var(--df-accent-strong); }
-.class-feature-card p { margin: 0; color: var(--df-text-muted); line-height: 1.5; }
 .class-resource-section .spell-slot-card strong { color: var(--df-accent-strong); }
 .resource-section { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--df-border-soft); border-radius: 12px; background: color-mix(in srgb, var(--df-surface-1) 92%, var(--df-accent) 4%); }.section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }.section-heading h3 { margin: 0; }.section-heading span { color: var(--df-text-muted); font-size: 12px; }.spell-slot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }.spell-slot-card { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--df-border-soft); border-radius: 9px; background: color-mix(in srgb, var(--df-control-bg) 72%, transparent); }.spell-slot-card small { color: var(--df-text-muted); }.spell-slot-card strong { font-size: 20px; }.spell-slot-card strong span { color: var(--df-text-muted); font-size: 14px; font-weight: 400; }.slot-meter { height: 4px; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--df-text) 12%, transparent); }.slot-meter i { display: block; height: 100%; border-radius: inherit; background: var(--df-accent); }.empty-resource { margin: 0; color: var(--df-text-muted); }
 .rest-center { display: grid; gap: 10px; margin-top: 8px; padding: 13px; border: 1px solid color-mix(in srgb, var(--df-accent) 58%, var(--df-border-soft)); border-radius: 12px; background: color-mix(in srgb, var(--df-accent) 8%, transparent); }.rest-center h3, .rest-center p { margin: 0; }.rest-center p { color: var(--df-text-muted); }.rest-types { display: grid; grid-template-columns: repeat(2, minmax(0, 300px)); justify-content: start; gap: 8px; }.rest-type-option { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 8px; min-height: 52px; padding: 8px 10px; box-sizing: border-box; border: 1px solid var(--df-border-soft); border-radius: 8px; cursor: pointer; transition: border-color .16s ease, background-color .16s ease; }.rest-type-option:hover { border-color: var(--df-accent); }.rest-type-option.selected { border-color: var(--df-accent); background: color-mix(in srgb, var(--df-accent) 12%, transparent); }.rest-type-option input[type="radio"] { flex: 0 0 16px; width: 16px; height: 16px; min-width: 16px; margin: 2px 0 0; accent-color: var(--df-accent); cursor: pointer; }.rest-type-option span { display: grid; gap: 1px; min-width: 0; text-align: left; }.rest-type-option b { line-height: 1.35; }.rest-type-option small { color: var(--df-text-muted); line-height: 1.35; }.party-rest-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--df-accent) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--df-accent) 10%, transparent); }.party-rest-status strong { flex-basis: 100%; }.party-rest-status span { color: var(--df-text-muted); font-size: 12px; }.party-rest-status span.submitted { color: var(--df-accent-strong); }.hit-dice-grid { display: flex; flex-wrap: wrap; gap: 9px; }.hit-dice-grid label { display: grid; gap: 5px; }.hit-dice-grid input { width: 92px; max-width: 100%; }.server-roll-note { font-size: 12px; }.rest-actions { display: block; padding-top: 4px; }.rest-submit { justify-self: end; }.rest-confirm { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 9px; min-width: 0; }.rest-confirm input { width: 18px; height: 18px; margin: 1px 0 0; }.rest-confirm span { line-height: 1.45; }.rest-options-help { font-size: 12px; }.rest-options-error { margin: 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--df-danger) 16%, transparent); color: var(--df-danger-strong); font-size: 12px; }.rest-terrain, .rest-study { display: grid; gap: 7px; margin: 0; padding: 9px 10px; border: 1px solid var(--df-border-soft); border-radius: 8px; }.rest-terrain legend, .rest-study legend { padding: 0 5px; color: var(--df-text-muted); font-size: 12px; }.rest-terrain-option { display: flex; align-items: center; gap: 7px; padding: 5px 7px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }.rest-terrain-option:hover { border-color: var(--df-accent); }.rest-terrain-option.selected { border-color: var(--df-accent); background: color-mix(in srgb, var(--df-accent) 10%, transparent); }.rest-terrain-option input { accent-color: var(--df-accent); cursor: pointer; }.rest-study-row { display: grid; grid-template-columns: minmax(0, 130px) minmax(0, 1fr); align-items: center; gap: 9px; }.rest-study-row span { color: var(--df-text-muted); font-size: 12px; }.rest-study-row select { min-width: 0; width: 100%; max-width: 320px; }.rest-decision { display: grid; gap: 8px; padding: 9px 10px; border: 1px dashed color-mix(in srgb, var(--df-accent) 55%, transparent); border-radius: 8px; }.rest-decision-actions { display: flex; flex-wrap: wrap; gap: 8px; }.rest-decision-actions button { min-height: 32px; }
 .center-error { margin: 12px 0 0; padding: 10px; border-radius: 8px; background: color-mix(in srgb, var(--df-danger) 16%, transparent); color: var(--df-danger-strong); }.professional-character-center footer { display: flex; flex: 0 0 auto; justify-content: flex-end; gap: 10px; margin: 0; padding: 12px 2px 2px; border-top: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
 .rest-preparation { display: grid; gap: 9px; padding: 10px; border: 1px solid var(--df-border-soft); border-radius: 10px; background: color-mix(in srgb, var(--df-control-bg) 72%, transparent); }.spell-pick-group { display: grid; gap: 6px; }.spell-pick-group h4 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 13px; }.spell-pick-group h4 small { color: var(--df-text-muted); font-weight: 400; }.spell-chip-grid { display: flex; flex-wrap: wrap; gap: 6px; }.spell-chip { padding: 5px 10px; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text); font-size: 12px; cursor: pointer; }.spell-chip:hover { border-color: var(--df-accent); }.spell-chip.selected { border-color: var(--df-accent); background: color-mix(in srgb, var(--df-accent) 18%, transparent); color: var(--df-accent-strong); }.spell-undo { justify-self: start; padding: 5px 10px; font-size: 12px; }
-@media (max-width: 720px) { .professional-character-center { width: 100%; gap: 9px; }.center-hero p { display: none; }.center-hero h2 { font-size: 22px; }.center-tabs { grid-template-columns: 1fr 1fr; }.center-scroll-region { padding-right: 3px; }.vital-grid { grid-template-columns: 1fr 1fr; }.ability-grid { grid-template-columns: repeat(3, 1fr); }.profile-grid, .read-only-panel dl { grid-template-columns: 1fr; }.profile-grid .profile-wide { grid-column: auto; }.rest-submit { width: 100%; }.professional-character-center footer button { min-height: 40px; } }
+@media (max-width: 720px) { .professional-character-center { width: 100%; gap: 9px; }.center-tabs, .center-tabs.has-five-tabs { grid-template-columns: 1fr 1fr; }.center-scroll-region { padding-right: 3px; }.profile-grid, .read-only-panel dl { grid-template-columns: 1fr; }.profile-grid .profile-wide { grid-column: auto; }.rest-submit { width: 100%; }.professional-character-center footer button { min-height: 40px; } }
 @media (max-width: 520px) { .rest-types { grid-template-columns: 1fr; } }
 </style>

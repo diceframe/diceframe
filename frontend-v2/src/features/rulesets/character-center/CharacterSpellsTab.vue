@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { characterCenterCopy } from './copy'
+
 export interface SpellSlotRow {
   level: string
   current: number
@@ -13,7 +16,7 @@ export interface FeatSpellRow {
   freeCastUsed: boolean
 }
 
-defineProps<{
+const props = defineProps<{
   abilityLabel: string
   spellAttackBonus: number
   spellSaveDc: string | number
@@ -23,26 +26,31 @@ defineProps<{
   featSpellRows: FeatSpellRow[]
   zh: boolean
 }>()
+
+const copy = computed(() => characterCenterCopy(props.zh))
+const formattedAttackBonus = computed(() => (
+  props.spellAttackBonus >= 0 ? `+${props.spellAttackBonus}` : String(props.spellAttackBonus)
+))
 </script>
 
 <template>
   <div class="center-panel read-only-panel spells-panel" data-testid="character-spells-tab">
-    <p class="locked-note">{{ zh ? '法术位会在战斗、休息与升级时由规则引擎更新，不需要手工计算。' : 'Spell slots are updated automatically by combat, rest, and advancement rules.' }}</p>
+    <p class="locked-note">{{ copy.spellsLockedNote }}</p>
 
     <dl v-if="abilityLabel && abilityLabel !== '—'">
-      <div><dt>{{ zh ? '施法关键属性' : 'Spellcasting ability' }}</dt><dd>{{ abilityLabel }}</dd></div>
-      <div><dt>{{ zh ? '法术攻击' : 'Spell attack' }}</dt><dd>+{{ spellAttackBonus }}</dd></div>
-      <div><dt>{{ zh ? '法术豁免 DC' : 'Spell save DC' }}</dt><dd>{{ spellSaveDc }}</dd></div>
+      <div><dt>{{ copy.spellAbility }}</dt><dd>{{ abilityLabel }}</dd></div>
+      <div><dt>{{ copy.spellAttack }}</dt><dd>{{ formattedAttackBonus }}</dd></div>
+      <div><dt>{{ copy.spellSaveDc }}</dt><dd>{{ spellSaveDc }}</dd></div>
     </dl>
 
     <section v-if="spellSlotRows.length" class="resource-section">
       <div class="section-heading">
-        <h3>{{ zh ? '法术位' : 'Spell slots' }}</h3>
-        <span>{{ zh ? '当前 / 上限' : 'Current / max' }}</span>
+        <h3>{{ copy.spellSlots }}</h3>
+        <span>{{ copy.currentMax }}</span>
       </div>
       <div class="spell-slot-grid">
         <article v-for="slot in spellSlotRows" :key="slot.level" class="spell-slot-card">
-          <small>{{ zh ? `${slot.level} 环` : `Level ${slot.level}` }}</small>
+          <small>{{ copy.slotLevel(slot.level) }}</small>
           <strong>{{ slot.current }} <span>/ {{ slot.maximum }}</span></strong>
           <div class="slot-meter" aria-hidden="true"><i :style="{ width: `${slot.maximum ? Math.min(100, Math.max(0, slot.current / slot.maximum * 100)) : 0}%` }"></i></div>
         </article>
@@ -50,20 +58,20 @@ defineProps<{
     </section>
 
     <template v-if="cantrips.length">
-      <h3>{{ zh ? '戏法' : 'Cantrips' }}</h3>
+      <h3>{{ copy.cantrips }}</h3>
       <div class="tag-list"><span v-for="spell in cantrips" :key="spell">{{ spell }}</span></div>
     </template>
 
     <template v-if="preparedSpells.length">
-      <h3>{{ zh ? '已准备法术' : 'Prepared spells' }}</h3>
+      <h3>{{ copy.preparedSpells }}</h3>
       <div class="tag-list"><span v-for="spell in preparedSpells" :key="spell">{{ spell }}</span></div>
     </template>
 
     <template v-for="row in featSpellRows" :key="row.feat">
-      <h3>{{ zh ? '起源专长法术' : 'Origin feat spells' }} · {{ row.feat }}<small> · {{ zh ? '施法属性' : 'Spellcasting ability' }} {{ row.ability }}</small></h3>
+      <h3>{{ copy.originFeatSpells }} · {{ row.feat }}<small> · {{ copy.spellAbilityShort }} {{ row.ability }}</small></h3>
       <div class="tag-list">
-        <span v-for="spell in row.cantrips" :key="spell">{{ spell }} · {{ zh ? '戏法' : 'Cantrip' }}</span>
-        <span v-if="row.spell">{{ row.spell }} · {{ row.freeCastUsed ? (zh ? '免费施放已用（长休恢复）' : 'Free cast used (Long Rest)') : (zh ? '可免费施放 1 次' : '1 free cast ready') }}</span>
+        <span v-for="spell in row.cantrips" :key="spell">{{ spell }} · {{ copy.cantripTag }}</span>
+        <span v-if="row.spell">{{ row.spell }} · {{ row.freeCastUsed ? copy.freeCastUsed : copy.freeCastReady }}</span>
       </div>
     </template>
   </div>

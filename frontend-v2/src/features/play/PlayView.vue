@@ -123,7 +123,9 @@ const showScenePanel = ref(false)
 const showMapBackgroundEditor = ref(false)
 const showGameLorebooks = ref(false)
 const showCharacterCenter = ref(false)
+const characterCenterHostRef = ref<{ confirmDiscard?: () => boolean } | null>(null)
 const characterCenterFocus = ref<'rest'>()
+const closeCharacterCenter = () => { if (characterCenterHostRef.value?.confirmDiscard?.() !== false) showCharacterCenter.value = false }
 const showFreeRoll = ref(false)
 
 const checkModeTool = ref<{ open: () => void } | null>(null)
@@ -850,9 +852,10 @@ function onPlayKeydown(event: KeyboardEvent) {
         v-if="showCharacterCenter && game.player.value && hasRulesAwareCharacters"
         :title="t('advancedCharacterCenter')"
         dialog-class="professional-character-dialog"
-        @close="showCharacterCenter = false"
+        @close="closeCharacterCenter"
       >
         <RulesetCharacterCenterHost
+          ref="characterCenterHostRef"
           :runtime-id="String(game.detail.value.ruleset_runtime?.id || '')"
           :character="game.player.value.character_sheet || {}"
           target="game"
@@ -862,6 +865,7 @@ function onPlayKeydown(event: KeyboardEvent) {
           :user-id="actorId"
           :rest-session="game.detail.value.rest_session"
           :is-gm="game.isGm.value"
+          :gm-title="String((game.detail.value as Record<string, unknown>).gm_title || '')"
           :initial-focus="characterCenterFocus"
           @saved="onCharacterCenterSaved"
           @rest-pending="onCharacterCenterRestPending"
