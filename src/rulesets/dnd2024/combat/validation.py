@@ -1043,29 +1043,39 @@ class CombatValidationMixin(
         if flags["speed_zero"] and intent_type == "move":
             raise CombatIntentError("an actor with speed zero cannot move")
         economy = combat.get("economy") or {}
+        if intent_type in {"dash", "dodge", "disengage", "hide"}:
+            # 先验"这条能力到底授不授予这个动词"，再进入三选一与执行条件：
+            # 非法 action_id 优先报错，不混入 Abjure Foes 或遮蔽门槛提示。
+            self._validate_convert_intent(intent, intent_type, actor)
         self._validate_turn_choice(
             intent, intent_type, actor, economy, conditions,
         )
-        if intent_type in {"dash", "dodge", "disengage", "hide"}:
-            # 先验"这条能力到底授不授予这个动词"，再谈执行条件：否则 Hide 的
-            # 遮蔽门槛会抢在"你根本没这个能力"前面报错，读起来像另一回事。
-            self._validate_convert_intent(intent, intent_type, actor)
         if intent_type in {
             "attack", "multiattack", "save_action", "form.change", "dash", "dodge",
             "disengage", "hide", "stabilize",
         }:
-            # S0-MM9A：存档型动作可以声明自己花附赠动作。那种动作不占动作池，
-            # 也不吃 Action Surge——Surge 给的是"多一个动作"。
+            # S0-MM9A / MM10A：按 intent_type 精确匹配声明的 kind 与 cost，
+            # 不允许跨类型错配把其他动作误判为附赠动作。
             required = "action"
-            if intent_type in {"save_action", "form.change", "dash", "dodge",
-                               "disengage", "hide"}:
+            expected_kind = (
+                "save_action"
+                if intent_type == "save_action"
+                else "form_change"
+                if intent_type == "form.change"
+                else "convert_action"
+                if intent_type in {"dash", "dodge", "disengage", "hide"}
+                else ""
+            )
+            if expected_kind:
                 declared = self._declared_action(actor, intent)
                 if (
                     isinstance(declared, dict)
-                    and str(declared.get("kind") or "") in {
-                        "save_action", "form_change", "convert_action",
-                    }
+                    and str(declared.get("kind") or "") == expected_kind
                     and str(declared.get("cost") or "") == "bonus_action"
+                    and (
+                        expected_kind != "convert_action"
+                        or intent_type in {str(v) for v in declared.get("grants") or []}
+                    )
                 ):
                     required = "bonus_action"
             has_action = int(economy.get(required, 0) or 0) > 0 or (

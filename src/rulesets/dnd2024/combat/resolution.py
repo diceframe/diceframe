@@ -1299,7 +1299,9 @@ class CombatResolutionMixin(
         actor = self._actor_view(instance, combat, actor_id)
         declared = self._declared_action(actor, intent)
         if declared is None or str(declared.get("kind") or "") != "convert_action":
-            return None
+            raise CombatIntentError(
+                f"action_id {intent.get('action_id')!r} is not a convert_action"
+            )
         grants = {str(item) for item in declared.get("grants") or []}
         if intent_type not in grants:
             raise CombatIntentError(

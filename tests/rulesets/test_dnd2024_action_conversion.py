@@ -223,6 +223,35 @@ def test_the_conversion_counts_as_the_bonus_action_choice() -> None:
 
     assert choice == "bonus_action"
     assert plain == "action"
+    # 安全回归：attack 等非转换动作即使携带 convert-0 的 action_id，也必须仍计为 action，
+    # 不得绕过 Abjure Foes 的回合三选一限制。
+    assert engine._intent_choice(
+        {"type": "attack", "action_id": "convert-0"}, "attack", actor,
+    ) == "action"
+    assert engine._intent_choice(
+        {"type": "dash", "action_id": "convert-0"}, "dash", actor,
+    ) == "action"
+
+
+def test_enemy_hide_via_conversion_uses_party_wisdom_dc() -> None:
+    """怪物使用附赠动作 Hide 时，DC 应对抗对立阵营（玩家队伍）而非己方怪物感知。"""
+
+    engine, instance = _instance()
+    enemy = _enemy(_nimble())
+    enemy["saving_throws"] = {"wis": 9}
+    _start(engine, instance, enemy)
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["obscurement"] = {"enemy:probe-1": {"level": "heavily", "source": "gm"}}
+
+    party_wis = int(
+        (engine._actor_view(instance, combat, "player:gm")["saving_throws"] or {}).get("wis", 0) or 0
+    )
+    events = engine._hide_events(
+        instance, combat, "enemy:probe-1", rng=SequenceRng([15]), spend_action=False,
+    )
+    check = next(ev for ev in events if ev.get("type") == "check.resolved" and ev.get("kind") == "hide")
+    assert check["target"] == 10 + party_wis
+    assert check["target"] != 10 + 9
 
 
 def test_the_shipped_catalog_carries_the_conversion_and_not_the_refused_one() -> None:
@@ -235,7 +264,7 @@ def test_the_shipped_catalog_carries_the_conversion_and_not_the_refused_one() ->
     import json
     from pathlib import Path
 
-    path = Path("templates/rulesets/dnd2024_srd/content/monster_catalogs/srd_monsters.json")
+    path = Path(__file__).resolve().parents[2] / "templates/rulesets/dnd2024_srd/content/monster_catalogs/srd_monsters.json"
     catalog = json.loads(path.read_text(encoding="utf-8"))
     by_id = {row["id"]: row for row in catalog["entries"]}
 

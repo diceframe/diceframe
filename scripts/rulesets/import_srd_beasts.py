@@ -1551,7 +1551,7 @@ _ONLY_FORM_RE = re.compile(r"\((?P<forms>[A-Z][a-z]+(?: or [A-Z][a-z]+)*) Form O
 _CONVERT_SENTENCE_RE = re.compile(
     r"^(?:the [a-z' -]+?\s)?takes the "
     r"(?P<verbs>(?:dash|dodge|disengage|hide)"
-    r"(?:(?:,\s*(?:or\s+)?|,?\s+and\s+|\s+or\s+)(?:dash|dodge|disengage|hide))*)"
+    r"(?:(?:,\s*(?:or\s+)?|\s+or\s+)(?:dash|dodge|disengage|hide))*)"
     r" action\.?$",
     re.IGNORECASE,
 )
@@ -1561,10 +1561,13 @@ _CONVERT_VERB_RE = re.compile(r"\b(dash|dodge|disengage|hide)\b", re.IGNORECASE)
 def parse_convert_action(action: dict) -> dict | None:
     """"The goblin takes the Disengage or Hide action." —— 一个成本声明。
 
-    只认**整句**：正文必须就是这么一句。多一个从句（前提、附带效果、第二个动作）
-    就整条不解析——半条原文比没有更糟，这条规则在 Trampling Charge 上已经付过学费。
+    只认**整句**：正文必须就是这么一句。多一个从句（前提、附带效果、第二个动作、
+    次数/充能/形态限制）就整条不解析——半条原文比没有更糟，这条规则在 Trampling Charge
+    上已经付过学费。
     """
 
+    if action.get("usage_limits") or _ONLY_FORM_RE.search(str(action.get("name") or "")):
+        return None
     text = " ".join(str(action.get("desc") or "").split())
     match = _CONVERT_SENTENCE_RE.fullmatch(text)
     if match is None:

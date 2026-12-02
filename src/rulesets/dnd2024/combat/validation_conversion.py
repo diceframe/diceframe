@@ -26,8 +26,10 @@ def validate_convert_action(action: dict[str, Any], label: str) -> None:
     if cost is not None and cost not in ACTION_COSTS:
         raise CombatIntentError(f"{label} convert action cost is invalid")
     grants = action.get("grants")
-    if not isinstance(grants, list) or not 1 <= len(grants) <= 3:
-        raise CombatIntentError(f"{label} convert action must grant 1 to 3 actions")
+    if not isinstance(grants, list) or not 1 <= len(grants) <= len(CONVERTIBLE_ACTIONS):
+        raise CombatIntentError(
+            f"{label} convert action must grant 1 to {len(CONVERTIBLE_ACTIONS)} actions"
+        )
     seen: set[str] = set()
     for verb in grants:
         if not isinstance(verb, str) or verb not in CONVERTIBLE_ACTIONS:
