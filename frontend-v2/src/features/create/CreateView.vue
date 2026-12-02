@@ -1011,11 +1011,12 @@ async function create() {
 
     <div class="create-wizard-shell">
       <aside class="create-step-rail" :aria-label="t('createTitle')">
-        <div class="create-step-rail__sigil" aria-hidden="true"><GameGlyph name="d20" :size="22" /></div>
+        <div class="create-step-rail__sigil" aria-hidden="true">✦</div>
         <button
           v-for="item in stepProgress"
           :key="item.number"
           type="button"
+          data-df-ui="button"
           :class="['create-step-rail__item', item.state, { 'last-step': item.number === 4 }]"
           :aria-current="item.state === 'current' ? 'step' : undefined"
           :disabled="item.number > step"
@@ -1103,6 +1104,7 @@ async function create() {
                       v-for="w in availableWorlds.slice(0, 6)"
                       :key="worldIdOf(w)"
                       type="button"
+                      data-df-ui="button"
                       role="option"
                       class="create-world-tile"
                       :class="{ active: world === worldIdOf(w) }"

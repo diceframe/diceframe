@@ -78,7 +78,6 @@
 .create-step-rail {
   display: flex;
   flex-direction: column;
-  @undefined;
   padding: 28px 18px;
   border-right: 1px solid var(--df-border-soft);
   background: color-mix(in srgb, var(--df-surface-2) 58%, transparent);
@@ -103,8 +102,16 @@
   gap: 12px;
   min-height: 84px;
   padding: 12px 0;
+  border: 0;
+  background: transparent;
   border-radius: var(--df-radius-sm);
   color: var(--df-text-muted);
+  cursor: pointer;
+  text-align: left;
+}
+
+.create-step-rail__item:disabled {
+  cursor: default;
 }
 
 .create-step-rail__item > span:last-child {

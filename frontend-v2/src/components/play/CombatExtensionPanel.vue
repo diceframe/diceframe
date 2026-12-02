@@ -207,6 +207,7 @@ async function runAction(actionId: string) {
     <header class="combat-console-head">
       <h4><i class="df-glyph-badge is-sm tone-danger"><GameGlyph name="sword" :size="14" /></i>{{ t('combatExtTitle') }}</h4>
       <small v-if="!inActionPhase" class="combat-ext-phase-hint">{{ t('combatExtActionPhaseOnly') }}</small>
+      <small v-else-if="schedulerInitialized && !selectedActorReady" class="combat-ext-phase-hint">{{ t('combatExtNotReadyHint') }}</small>
     </header>
 
     <!-- 1. Turn & Scheduler Track -->
@@ -257,16 +258,6 @@ async function runAction(actionId: string) {
       <div class="combat-ext-action combat-target-stage">
         <div class="combat-target-head">
           <span class="cee-label">{{ t('combatExtSelectTarget') }}</span>
-          <select v-model="selectedTarget" class="combat-target-select" :aria-label="t('combatExtSelectTarget')" :disabled="busy || !inActionPhase">
-            <option value="" disabled>{{ t('combatExtSelectTarget') }}</option>
-            <option value="self">{{ t('combatExtSelf') }}</option>
-            <optgroup v-if="groupedEntities.players.length" :label="t('combatExtPlayers')">
-              <option v-for="entity in groupedEntities.players" :key="entity" :value="entity">{{ entityLabel(entity) }}</option>
-            </optgroup>
-            <optgroup v-if="groupedEntities.others.length" :label="t('combatExtOthers')">
-              <option v-for="entity in groupedEntities.others" :key="entity" :value="entity">{{ entityLabel(entity) }}</option>
-            </optgroup>
-          </select>
         </div>
         <div class="combat-target-pills" role="radiogroup" :aria-label="t('combatExtSelectTarget')">
           <span
@@ -322,6 +313,7 @@ async function runAction(actionId: string) {
         class="combat-action-tile"
         :class="actionTone(action.category, action.kind)"
         :disabled="busy || !inActionPhase || !selectedActorReady"
+        :title="!inActionPhase ? t('combatExtActionPhaseOnly') : !selectedActorReady ? t('combatExtNotReadyHint') : action.name"
         @click="runAction(action.id)"
       >
         <div class="combat-tile-top">
@@ -524,11 +516,6 @@ async function runAction(actionId: string) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
-}
-.combat-target-select {
-  max-width: 210px;
-  min-width: 120px;
   font-size: 12px;
 }
 .combat-target-pills {

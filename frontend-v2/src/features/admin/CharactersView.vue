@@ -1203,7 +1203,7 @@ async function onWizardChainCancel() {
           <div class="library-card-copy">
             <h2>{{ c.character_name }}</h2>
             <p class="muted card-rule"><span class="badge" :title="cardRuleLabel(c)">{{ cardRuleLabel(c) }}</span></p>
-            <p class="muted card-identity">{{ c.card_preview?.subtitle || [c.race, c.class].filter(Boolean).join(' · ') }}<span v-if="c.source"> · {{ t('source') }} {{ c.source }}</span></p>
+            <p class="muted card-identity" :title="`${c.card_preview?.subtitle || [c.race, c.class].filter(Boolean).join(' · ')}${c.source ? ' · ' + t('source') + ' ' + c.source : ''}`">{{ c.card_preview?.subtitle || [c.race, c.class].filter(Boolean).join(' · ') }}<span v-if="c.source"> · {{ t('source') }} {{ c.source }}</span></p>
             <div v-if="c.card_preview?.highlights?.length" class="library-card-highlights">
               <span v-for="hl in c.card_preview.highlights" :key="hl.key" class="library-highlight-chip"><small>{{ hl.key.toUpperCase() }}</small> <b>{{ hl.value }}</b></span>
             </div>
@@ -1213,8 +1213,8 @@ async function onWizardChainCancel() {
         <div class="actions library-card-actions">
           <button v-if="isProfessionalCard(c) && professionalLevel(c) < 20" class="primary char-icon-btn" @click="advancementCard = c"><GameGlyph name="crown" :size="13" /><span>{{ t('advancementPolicy') }}</span></button>
           <button class="char-icon-btn" @click="openCardEditor(c)"><GameGlyph name="scroll" :size="13" /><span>{{ isProfessionalCard(c) ? t('advancedCharacterCenter') : t('editCard') }}</span></button>
-          <button class="char-icon-btn" @click="exportSingleCard(c)"><Download :size="13" aria-hidden="true" /><span>{{ t('export') }}</span></button>
-          <button class="danger char-icon-btn" @click="deleteCard(c)"><Trash2 :size="13" aria-hidden="true" /><span>{{ t('delete') }}</span></button>
+          <button class="char-icon-btn" :title="t('export')" :aria-label="t('export')" @click="exportSingleCard(c)"><Download :size="13" aria-hidden="true" /><span>{{ t('export') }}</span></button>
+          <button class="danger char-icon-btn" :title="t('delete')" :aria-label="t('delete')" @click="deleteCard(c)"><Trash2 :size="13" aria-hidden="true" /><span>{{ t('delete') }}</span></button>
         </div>
       </article>
       <p v-if="libraryLoading" role="status">{{ journeyCopy.loading }}</p>

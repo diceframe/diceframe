@@ -392,13 +392,11 @@ function submitLevelUp(attrs: Record<string, number>) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--df-accent) 34%, var(--df-border-soft));
-  background: color-mix(in srgb, var(--df-canvas) 54%, transparent);
-  backdrop-filter: blur(6px);
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--df-accent-strong);
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: .04em;
   white-space: nowrap;

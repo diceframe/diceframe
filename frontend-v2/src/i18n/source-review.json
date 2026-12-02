@@ -2921,7 +2921,9 @@
       "verdict.regular_success": "3d03483da4ec5d40",
       "verdict.hard_success": "312349b52813939f",
       "verdict.extreme_success": "debb8600738c5c80",
-      "verdict.critical_success": "894fa370ee05968b"
+      "verdict.critical_success": "894fa370ee05968b",
+      "combatExtNotReadyHint": "e1720d2634028372",
+      "advancedCharacterCenter": "303ea390958f84b0"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3105,7 +3107,9 @@
       "verdict.regular_success": "3d03483da4ec5d40",
       "verdict.hard_success": "312349b52813939f",
       "verdict.extreme_success": "debb8600738c5c80",
-      "verdict.critical_success": "894fa370ee05968b"
+      "verdict.critical_success": "894fa370ee05968b",
+      "combatExtNotReadyHint": "e1720d2634028372",
+      "advancedCharacterCenter": "303ea390958f84b0"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3289,7 +3293,9 @@
       "verdict.regular_success": "3d03483da4ec5d40",
       "verdict.hard_success": "312349b52813939f",
       "verdict.extreme_success": "debb8600738c5c80",
-      "verdict.critical_success": "894fa370ee05968b"
+      "verdict.critical_success": "894fa370ee05968b",
+      "combatExtNotReadyHint": "e1720d2634028372",
+      "advancedCharacterCenter": "303ea390958f84b0"
     }
   }
 }

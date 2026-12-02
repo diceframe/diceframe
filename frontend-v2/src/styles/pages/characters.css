@@ -595,6 +595,7 @@
 
 .characters-page .character-library-grid {
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  align-items: stretch;
   padding: 14px 0 0;
 }
 
@@ -610,20 +611,50 @@
 .characters-page .library-character-card .character-card-summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  min-height: 200px;
   gap: 10px;
 }
 
 .characters-page .library-character-card .portrait-image {
   width: 100% !important;
-  height: 132px !important;
+  height: 96px !important;
   border-radius: 7px;
 }
 
 .characters-page .library-character-card .portrait-edit-button {
   width: 100%;
   min-width: 0;
-  min-height: 132px;
+  min-height: 96px;
+}
+
+.characters-page .library-character-card .portrait-image.portrait-empty {
+  border-style: solid;
+  background: color-mix(in srgb, var(--df-surface-2) 70%, transparent);
+}
+
+.characters-page .library-character-card .card-identity {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.characters-page .library-character-card .card-bg {
+  max-height: 1.5em;
+  -webkit-line-clamp: 1;
+}
+
+.characters-page .library-character-card .library-card-highlights {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.characters-page .library-character-card .actions button:nth-last-child(-n+2) {
+  flex: 0 0 34px;
+  padding: 4px 0;
+}
+
+.characters-page .library-character-card .actions button:nth-last-child(-n+2) span {
+  display: none;
 }
 
 .characters-page .library-character-card .card-select {

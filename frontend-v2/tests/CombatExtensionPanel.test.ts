@@ -101,7 +101,7 @@ describe('CombatExtensionPanel', () => {
 
     const selects = wrapper.findAll('select')
     await selects[0].setValue('npc:boss')
-    await selects[1].setValue('self')
+    await wrapper.get('.combat-target-pill.is-self').trigger('click')
     await wrapper.get('button').trigger('click')
     await flushPromises()
 
