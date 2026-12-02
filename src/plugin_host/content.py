@@ -22,7 +22,11 @@ from .registry import ContributionRegistry
 from src.localization.messages import t
 
 
-THEME_SCHEMA_VERSION = 2
+LATEST_THEME_SCHEMA_VERSION = 3
+SUPPORTED_THEME_SCHEMA_VERSIONS = frozenset({2, LATEST_THEME_SCHEMA_VERSION})
+MAX_THEME_STYLES = 8
+THEME_V3_TOKEN_NAME_PATTERN = re.compile(r"^--[a-zA-Z0-9][\w-]*$")
+THEME_EXTERNAL_URL_PATTERN = re.compile(r"url\(\s*['\"]?(?:https?:)?//", re.IGNORECASE)
 THEME_TOKEN_NAMES = frozenset({
     "--df-font-title",
     "--df-font-body",
@@ -196,7 +200,8 @@ class PluginContentCatalog:
                 data = json.loads(item.path.read_text(encoding="utf-8"))
                 if not isinstance(data, dict):
                     raise ValueError(t("plugin_host.content.content_resource_not_object", path=item.path))
-                if data.get("schema_version") != THEME_SCHEMA_VERSION:
+                schema_version = data.get("schema_version")
+                if schema_version not in SUPPORTED_THEME_SCHEMA_VERSIONS:
                     self.logger.warning(
                         "Ignoring unsupported plugin theme schema version: %s",
                         item.path,
@@ -207,10 +212,11 @@ class PluginContentCatalog:
                     "id": theme_id,
                     "name": str(data.get("name") or item.title or theme_id),
                     "description": str(data.get("description") or item.description or ""),
-                    "schema_version": THEME_SCHEMA_VERSION,
+                    "schema_version": schema_version,
                     "plugin_id": item.plugin_id,
                     "plugin_name": item.plugin_name,
-                    "tokens": self._sanitize_theme_tokens(data),
+                    "tokens": self._sanitize_theme_tokens(data, schema_version),
+                    "styles": self._theme_style_urls(item, data) if schema_version >= 3 else [],
                 })
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 self.logger.warning("插件主题读取失败: %s", item.path, exc_info=True)
@@ -333,7 +339,9 @@ class PluginContentCatalog:
         raise KeyError(t("plugin_host.content.asset_not_public"))
 
     @staticmethod
-    def _sanitize_theme_tokens(data: dict[str, Any]) -> dict[str, dict[str, str]]:
+    def _sanitize_theme_tokens(
+        data: dict[str, Any], schema_version: int = 2,
+    ) -> dict[str, dict[str, str]]:
         raw = data.get("tokens")
         if not isinstance(raw, dict):
             raw = {}
@@ -345,6 +353,10 @@ class PluginContentCatalog:
             for key, value in values.items():
                 name = str(key).strip()
                 text = str(value).strip()
+                if schema_version >= 3:
+                    if PluginContentCatalog._is_theme_v3_token_valid(name, text):
+                        result[mode][name] = text
+                    continue
                 lowered = text.lower()
                 if name not in THEME_TOKEN_NAMES:
                     continue
@@ -360,6 +372,44 @@ class PluginContentCatalog:
                     continue
                 result[mode][name] = text
         return result
+
+    @staticmethod
+    def _is_theme_v3_token_valid(name: str, value: str) -> bool:
+        """Full-permission theme tokens: any custom property, still not a style injection vector."""
+        if not THEME_V3_TOKEN_NAME_PATTERN.fullmatch(name):
+            return False
+        if not value or len(value) > 300:
+            return False
+        lowered = value.lower()
+        if any(token in lowered for token in ("expression(", "javascript:", "</style", "@import")):
+            return False
+        if THEME_EXTERNAL_URL_PATTERN.search(value):
+            return False
+        return True
+
+    def _theme_style_urls(self, item: Any, data: dict[str, Any]) -> list[str]:
+        """Serve v3 theme stylesheets only when the package declared them as theme assets."""
+        declared = data.get("styles")
+        if not isinstance(declared, list):
+            return []
+        available = {
+            row.relative_path
+            for row in self.registry.list("theme_asset")
+            if row.plugin_id == item.plugin_id
+        }
+        urls: list[str] = []
+        for value in declared[:MAX_THEME_STYLES]:
+            if not isinstance(value, str):
+                continue
+            normalized = value.replace("\\", "/").strip().strip("/")
+            if not normalized or len(normalized) > 200 or not normalized.lower().endswith(".css"):
+                continue
+            if any(part in {"", ".", ".."} for part in normalized.split("/")):
+                continue
+            if normalized not in available:
+                continue
+            urls.append(f"/plugins/assets/{quote(item.plugin_id, safe='')}/{quote(normalized, safe='/')}")
+        return urls
 
     @staticmethod
     def _is_theme_value_valid(name: str, value: str) -> bool:

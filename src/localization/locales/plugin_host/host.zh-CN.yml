@@ -64,6 +64,7 @@
   package_version_index_mismatch: "插件包版本与商店索引不一致，已拒绝安装"
   path_outside: "路径越界"
   permission_required: "%{plugin_type} 插件必须声明 %{required} 权限"
+  permission_theme_style: "注册完整主题样式表与主题资源（可改变全部界面外观）"
   permissions_not_string_array: "permissions 必须是字符串数组"
   permissions_unknown: "未知插件权限：%{unknown}（该权限可能来自更新版本的 DiceFrame，请升级后重试）"
   plugin_exists: "插件 %{plugin_id} 已存在；如需更新请启用覆盖安装"

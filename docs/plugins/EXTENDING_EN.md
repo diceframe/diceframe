@@ -71,6 +71,15 @@ Review each of these owners:
 - manifest, security, lifecycle, and SDK/descriptor behavior tests;
 - frontend metadata and docs only when the type is user-visible.
 
+## G. Themes
+
+1. Use `plugin_type: "theme"`; it is a static plugin with no entrypoint. `contributes.theme` points at one or more theme JSON files; `contributes.themes` is an equivalent alias.
+2. `schema_version: 2` allows `tokens` only (base / dark / light groups of `--df-*` variables) with color, radius, and length validation. Existing themes stay compatible.
+3. `schema_version: 3` is the full theme contract: the manifest must declare the `theme.style` permission, and the theme JSON may additionally list `styles` (relative `.css` paths inside the package, at most 8 files, each no larger than 1 MB). Stylesheets are injected only while the user has the theme selected and may override any app surface.
+4. Assets referenced by the stylesheet (textures, fonts) must be declared with `contributes.theme_assets` globs such as `theme/*.svg`. Allowed formats are `.css`, `.svg`, common bitmaps, and fonts; each file must stay under 2 MB, and only declared assets are served same-origin under `/api/plugins/assets/<plugin_id>/...`.
+5. A full stylesheet shares the main app origin and is therefore trusted code: it can make outbound requests and overlay or disguise controls. The theme capability never includes JavaScript; marketplace distribution still requires artifact-hash review.
+6. See `plugins/examples/tactical-hud-theme/` (v3 full stylesheet) and `plugins/examples/paper-theme/` (v2 token theme).
+
 ## Before Submission
 
 Run the affected plugin pytest suite, `python -m ruff check src/`, `python -m mypy`, and `python scripts/package_plugin.py ...`. Tests should protect descriptors, RPC behavior, permissions, path safety, and compatibility—not helper names or file shape.

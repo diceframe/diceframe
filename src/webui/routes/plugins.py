@@ -385,6 +385,16 @@ async def api_plugin_export(request: web.Request) -> web.Response:
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
+_PLUGIN_ASSET_CONTENT_TYPES = {
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".woff": "font/woff",
+    ".woff2": "font/woff2",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+}
+
+
 async def api_plugin_asset(request: web.Request) -> web.StreamResponse:
     try:
         path = _get_api(request).plugin_asset_path(request.match_info["plugin_id"], request.match_info["path"])
@@ -392,7 +402,11 @@ async def api_plugin_asset(request: web.Request) -> web.StreamResponse:
         return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ValueError as exc:
         return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
-    return web.FileResponse(path)
+    headers = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+    content_type = _PLUGIN_ASSET_CONTENT_TYPES.get(path.suffix.lower())
+    if content_type:
+        headers["Content-Type"] = content_type
+    return web.FileResponse(path, headers=headers)
 
 
 # prebuilt UI 生产路由已撤下：第三方插件 HTML 从应用自身 origin 下发会把 CSP

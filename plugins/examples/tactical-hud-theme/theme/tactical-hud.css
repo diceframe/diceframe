@@ -1,0 +1,189 @@
+/* Tactical HUD — v3 full-stylesheet sample theme.
+   Loaded only while this plugin theme is selected; it may override any app CSS.
+   Palette values come from theme.json tokens so light/dark both stay readable. */
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-image:
+    radial-gradient(circle at 50% -12%, color-mix(in srgb, var(--df-interactive) 14%, transparent), transparent 44%),
+    linear-gradient(180deg, var(--df-canvas-glow), var(--df-canvas) 72%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, .16) 0 1px, transparent 1px 3px);
+  background-attachment: fixed;
+}
+
+body.light {
+  background-image:
+    radial-gradient(circle at 50% -12%, color-mix(in srgb, var(--df-interactive) 12%, transparent), transparent 44%),
+    linear-gradient(180deg, var(--df-canvas-glow), var(--df-canvas) 72%),
+    repeating-linear-gradient(0deg, rgba(12, 37, 48, .05) 0 1px, transparent 1px 3px);
+}
+
+body::before {
+  background-image: url("./hud-grid.svg");
+  background-size: 48px 48px;
+  opacity: .55;
+}
+
+body.light::before {
+  opacity: .32;
+  filter: invert(1) hue-rotate(150deg);
+}
+
+/* ---------- Shell ---------- */
+
+.app-header {
+  border-bottom: 1px solid color-mix(in srgb, var(--df-interactive) 46%, var(--df-border-soft));
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--df-canvas) 80%, transparent),
+    color-mix(in srgb, var(--df-canvas) 94%, transparent));
+  backdrop-filter: blur(10px);
+}
+
+.app-header::after {
+  background: linear-gradient(90deg, transparent, var(--df-accent), transparent);
+  opacity: .7;
+}
+
+.game-sidebar,
+.play-control-rail,
+.play-drawer {
+  border-right: 1px solid color-mix(in srgb, var(--df-interactive) 28%, var(--df-border-soft));
+  background-image: linear-gradient(180deg,
+    color-mix(in srgb, var(--df-surface-2) 88%, transparent),
+    color-mix(in srgb, var(--df-canvas) 92%, transparent));
+}
+
+/* ---------- Panels & cards ---------- */
+
+.panel,
+.settings-pane,
+.card-choice,
+.background-option-card {
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--df-interactive) 38%, var(--df-border-soft));
+  border-radius: 2px;
+  background-image: linear-gradient(180deg,
+    color-mix(in srgb, var(--df-surface-2) 94%, transparent),
+    color-mix(in srgb, var(--df-surface-1) 98%, transparent));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--df-accent) 10%, transparent),
+    inset 0 0 26px color-mix(in srgb, var(--df-interactive) 6%, transparent),
+    0 18px 42px rgba(0, 0, 0, .34);
+}
+
+.panel h2,
+.panel h3,
+.settings-pane h3,
+.settings-pane h4 {
+  letter-spacing: .07em;
+}
+
+.panel h2::before,
+.panel h3::before {
+  content: '';
+  display: inline-block;
+  width: .32rem;
+  height: .86em;
+  margin-right: .5rem;
+  vertical-align: -.06em;
+  background: var(--df-accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--df-accent) 72%, transparent);
+}
+
+.card-choice:hover,
+.background-option-card:hover {
+  border-color: var(--df-interactive);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--df-interactive) 36%, transparent),
+    0 0 22px color-mix(in srgb, var(--df-interactive) 18%, transparent);
+}
+
+.card-choice.active,
+.background-option-card.active {
+  border-color: var(--df-accent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--df-accent) 50%, transparent),
+    0 0 24px color-mix(in srgb, var(--df-accent) 22%, transparent);
+}
+
+/* ---------- Controls ---------- */
+
+button:not([data-df-ui]) {
+  border-radius: 2px;
+  letter-spacing: .055em;
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+}
+
+button:not([data-df-ui]):hover {
+  box-shadow: 0 0 16px color-mix(in srgb, var(--df-interactive) 22%, transparent);
+}
+
+button.primary {
+  background-image: linear-gradient(135deg,
+    color-mix(in srgb, var(--df-interactive) 82%, #000),
+    var(--df-interactive));
+  border-color: var(--df-interactive-strong);
+  color: var(--df-on-accent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--df-interactive) 28%, transparent);
+}
+
+button.primary:hover {
+  box-shadow: 0 0 26px color-mix(in srgb, var(--df-interactive) 42%, transparent);
+}
+
+input:not([data-df-ui]),
+textarea:not([data-df-ui]),
+select:not([data-df-ui]),
+.n-input,
+.n-base-selection {
+  border-radius: 2px;
+}
+
+.tag-badge,
+.badge-active,
+.mode-tabs button {
+  border-radius: 2px;
+  letter-spacing: .04em;
+}
+
+/* ---------- Telemetry accents ---------- */
+
+.hud-stat strong,
+.character .gold,
+.panel h2,
+.panel h3 {
+  text-shadow: 0 0 14px color-mix(in srgb, var(--df-accent) 28%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--df-control-bg) 88%, transparent);
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 0;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--df-interactive) 68%, var(--df-surface-3)),
+    color-mix(in srgb, var(--df-interactive) 32%, var(--df-surface-2)));
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg,
+    var(--df-interactive-strong),
+    var(--df-interactive));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel,
+  .card-choice,
+  button:not([data-df-ui]) {
+    transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease;
+  }
+}

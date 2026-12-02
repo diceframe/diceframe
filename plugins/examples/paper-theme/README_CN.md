@@ -12,4 +12,4 @@ python scripts\package_plugin.py plugins\examples\paper-theme --overwrite
 
 安装并启用后，可以在 WebUI 的“管理 → 插件 → 主题”里选择 `Paper Theme`。
 
-主题插件当前只支持 CSS 变量，不支持脚本、Vue 组件或任意 CSS 文件注入。
+本示例只使用 v2 的 CSS 变量能力。需要完整样式表与主题资源时，请参考 `plugins/examples/tactical-hud-theme/` 的 schema_version 3 契约，并声明 `theme.style` 权限；主题插件仍然不支持脚本或 Vue 组件。

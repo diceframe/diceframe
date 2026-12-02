@@ -71,6 +71,15 @@ python scripts/validate_content_module.py dist/plugins/plugin-id-1.0.0.dfplugin 
 - manifest、security、lifecycle、SDK/descriptor 行为测试；
 - 如果用户会看到该类型，再更新前端 metadata 和文档。
 
+## G. Theme（主题）
+
+1. `plugin_type: "theme"`，静态插件，不需要 entrypoint。`contributes.theme` 指向一个或多个主题 JSON；`contributes.themes` 是等价别名。
+2. `schema_version: 2` 只允许 `tokens`（base / dark / light 三组 `--df-*` 变量），值走颜色、圆角、长度白名单校验；旧主题保持兼容。
+3. `schema_version: 3` 是完整主题契约：manifest 必须声明 `theme.style` 权限，主题 JSON 可额外声明 `styles`（插件包内相对 `.css` 路径，最多 8 个、每个不超过 1 MB）。样式表只在用户选中该主题时注入，可覆盖应用内任意界面。
+4. 样式表引用的纹理、字体等资源用 `contributes.theme_assets` 的 glob 声明（如 `theme/*.svg`）。允许 `.css`、`.svg`、常见位图与字体格式，单文件不超过 2 MB；只有声明过的资源才能通过 `/api/plugins/assets/<plugin_id>/...` 同源访问。
+5. 完整样式表与主应用同源，等价于可信代码：可发起外链请求、遮挡或伪装控件。主题能力不包含 JavaScript；发布到市场仍需按 artifact 哈希审核。
+6. 样板见 `plugins/examples/tactical-hud-theme/`（v3 完整样式表）与 `plugins/examples/paper-theme/`（v2 变量主题）。
+
 ## 提交前
 
 至少运行所改插件域的 pytest、`python -m ruff check src/`、`python -m mypy` 和 `python scripts/package_plugin.py ...`。测试保护 descriptor、RPC、权限、路径安全和兼容行为，不锁死 helper 名称或文件形状。

@@ -2337,7 +2337,7 @@ export interface PluginContribution {
 }
 
 export interface PluginTheme {
-  schema_version: 2
+  schema_version: 2 | 3
   id: string
   name: string
   description?: string
@@ -2348,6 +2348,8 @@ export interface PluginTheme {
     dark?: Record<string, string>
     light?: Record<string, string>
   }
+  /** v3 only: same-origin plugin asset URLs for full stylesheets. */
+  styles?: string[]
 }
 
 export interface PluginThemesResponse {

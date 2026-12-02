@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 from collections.abc import Mapping
 from typing import Any
@@ -19,12 +19,20 @@ from .map_validation import (
     validate_map_image,
     validate_map_references,
 )
+from .policy import effective_plugin_permissions
 from .support import plugin_type_descriptor
 from src.localization.messages import t
 
 _IMAGE_KINDS = frozenset({"portrait_asset", "scene_image_asset", "standing_portrait"}) | MAP_IMAGE_KINDS
 _IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 _AUDIO_SUFFIXES = frozenset({".wav", ".mp3", ".ogg", ".opus", ".flac", ".m4a", ".aac"})
+_THEME_ASSET_SUFFIXES = frozenset({
+    ".css", ".svg", ".png", ".jpg", ".jpeg", ".webp", ".avif",
+    ".woff", ".woff2", ".ttf", ".otf",
+})
+_MAX_THEME_ASSET_BYTES = 2 * 1024 * 1024
+_MAX_THEME_STYLE_BYTES = 1024 * 1024
+_MAX_THEME_STYLES = 8
 _VOICE_ENGINES = frozenset({"openai-compatible", "gpt-sovits", "edge-tts"})
 _NAMESPACED_KINDS = MAP_KINDS | frozenset({"voice_profile", "voice_asset"})
 _V2_CANONICAL_KINDS = frozenset({
@@ -72,6 +80,72 @@ class PluginContribution:
             "title": self.title,
             "description": self.description,
         }
+
+
+def _validate_theme_style_declaration(
+    data: Mapping[str, Any],
+    manifest: Mapping[str, Any],
+    plugin_dir: Path,
+    theme_path: Path,
+) -> None:
+    """v3 themes may ship full stylesheets, but only with an explicit permission."""
+    if data.get("schema_version") != 3:
+        return
+    if "theme.style" not in effective_plugin_permissions(dict(manifest)):
+        raise ValueError(t(
+            "plugin_host.registry.theme_style_permission_required",
+            path=theme_path.relative_to(plugin_dir),
+        ))
+    styles = data.get("styles", [])
+    if not isinstance(styles, list) or len(styles) > _MAX_THEME_STYLES:
+        raise ValueError(t("plugin_host.registry.theme_styles_invalid", path=theme_path.relative_to(plugin_dir)))
+    for value in styles:
+        if not isinstance(value, str):
+            raise ValueError(t("plugin_host.registry.theme_styles_invalid", path=theme_path.relative_to(plugin_dir)))
+        normalized = value.replace("\\", "/").strip().strip("/")
+        candidate = PurePosixPath(normalized)
+        if (
+            not normalized
+            or len(normalized) > 200
+            or not normalized.lower().endswith(".css")
+            or candidate.is_absolute()
+            or any(part in {"", ".", ".."} for part in candidate.parts)
+        ):
+            raise ValueError(t("plugin_host.registry.theme_style_invalid", path=value))
+        target = (plugin_dir / normalized).resolve()
+        _ensure_inside(plugin_dir, target)
+        if target.is_symlink() or not target.is_file():
+            raise ValueError(t("plugin_host.registry.theme_style_missing", path=normalized))
+        if target.stat().st_size > _MAX_THEME_STYLE_BYTES:
+            raise ValueError(t("plugin_host.registry.theme_style_too_large", path=normalized))
+
+
+def _validate_theme_assets_declared(
+    registered: list[PluginContribution],
+) -> None:
+    """Every v3 stylesheet must also be registered as a theme asset, so it is servable."""
+    declared = {
+        item.relative_path for item in registered if item.kind == "theme_asset"
+    }
+    for item in registered:
+        if item.kind != "theme":
+            continue
+        try:
+            data = json.loads(item.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict) or data.get("schema_version") != 3:
+            continue
+        styles = data.get("styles")
+        if not isinstance(styles, list):
+            continue
+        for value in styles:
+            normalized = str(value or "").replace("\\", "/").strip().strip("/")
+            if normalized and normalized not in declared:
+                raise ValueError(t(
+                    "plugin_host.registry.theme_style_not_declared",
+                    path=normalized,
+                ))
 
 
 class ContributionRegistry:
@@ -123,6 +197,8 @@ class ContributionRegistry:
                 validate_map_references(registered, plugin_dir)
             if any(item.kind == "voice_profile" for item in registered):
                 _validate_voice_references(registered, plugin_dir)
+            if any(item.kind == "theme" for item in registered):
+                _validate_theme_assets_declared(registered)
         except Exception:
             self.clear_plugin(plugin_id)
             raise
@@ -226,10 +302,15 @@ def _contribution_from_path(
         raise ValueError(t("plugin_host.registry.image_format_unsupported", label=labels[kind], path=path.relative_to(plugin_dir)))
     if kind == "voice_asset" and path.suffix.lower() not in _AUDIO_SUFFIXES:
         raise ValueError(t("plugin_host.registry.voice_asset_format_unsupported", path=path.relative_to(plugin_dir)))
+    if kind == "theme_asset":
+        if path.suffix.lower() not in _THEME_ASSET_SUFFIXES:
+            raise ValueError(t("plugin_host.registry.theme_asset_format_unsupported", path=path.relative_to(plugin_dir)))
+        if path.stat().st_size > _MAX_THEME_ASSET_BYTES:
+            raise ValueError(t("plugin_host.registry.theme_asset_too_large", path=path.relative_to(plugin_dir)))
     if kind in {"map_icon", "map_scene"}:
         validate_map_image(kind, path, path.relative_to(plugin_dir))
     key = path.stem
-    if kind == "voice_asset":
+    if kind in {"voice_asset", "theme_asset"}:
         key = path.relative_to(plugin_dir).as_posix()
     title = path.stem
     description = ""
@@ -249,6 +330,7 @@ def _contribution_from_path(
         elif kind == "theme":
             key = str(data.get("id") or manifest.get("id") or path.stem)
             title = str(data.get("name") or manifest.get("name") or key)
+            _validate_theme_style_declaration(data, manifest, plugin_dir, path)
         elif kind == "character_template":
             key = str(data.get("id") or data.get("card_id") or path.stem)
             title = str(data.get("character_name") or data.get("name") or key)

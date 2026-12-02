@@ -4,7 +4,10 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn(),
 }))
 
-vi.mock('../src/api/client', () => ({ api: mocks.api }))
+vi.mock('../src/api/client', () => ({
+  api: mocks.api,
+  apiUrl: (path: string) => path,
+}))
 
 describe('useTheme v2', () => {
   beforeEach(() => {
@@ -15,6 +18,7 @@ describe('useTheme v2', () => {
     document.documentElement.removeAttribute('data-skin')
     document.documentElement.removeAttribute('style')
     document.body.className = ''
+    document.head.querySelectorAll('link[data-df-plugin-theme]').forEach(link => link.remove())
   })
 
   it('initializes the v2 mode and built-in skin attributes', async () => {
@@ -89,5 +93,48 @@ describe('useTheme v2', () => {
     theme.clearPluginTheme()
     expect(document.documentElement.style.getPropertyValue('--df-accent')).toBe('')
     expect(document.documentElement.style.getPropertyValue('--df-canvas')).toBe('')
+  })
+
+  it('injects v3 stylesheets and applies unrestricted custom properties', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [
+        {
+          schema_version: 3,
+          id: 'hud-theme',
+          name: 'HUD',
+          plugin_id: 'hud-pack',
+          tokens: { base: { '--hud-glow': '0 0 10px #35d0e8' } },
+          styles: [
+            'https://example.com/unsafe.css',
+            '/plugins/assets/hud-pack/theme/hud.css',
+          ],
+        },
+      ],
+    })
+
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    await theme.loadPluginThemes()
+    theme.applyPluginTheme('hud-theme')
+
+    const links = () => Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[data-df-plugin-theme="hud-theme"]'))
+    expect(theme.pluginThemes.value.map(item => item.id)).toEqual(['hud-theme'])
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('0 0 10px #35d0e8')
+    expect(links()).toHaveLength(1)
+    expect(links()[0].getAttribute('href')).toBe('/plugins/assets/hud-pack/theme/hud.css')
+
+    theme.apply('light')
+    expect(links()).toHaveLength(1)
+
+    theme.suspendPluginTheme()
+    expect(links()).toHaveLength(0)
+
+    theme.restorePluginTheme()
+    expect(links()).toHaveLength(1)
+
+    theme.clearPluginTheme()
+    expect(links()).toHaveLength(0)
+    expect(document.documentElement.style.getPropertyValue('--hud-glow')).toBe('')
   })
 })

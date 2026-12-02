@@ -64,6 +64,7 @@
   package_version_index_mismatch: "The plugin package version does not match the store index; installation was refused"
   path_outside: "The path is outside the allowed directory"
   permission_required: "A %{plugin_type} plugin must declare the %{required} permission"
+  permission_theme_style: "Register full theme stylesheets and theme assets (can change the entire interface appearance)"
   permissions_not_string_array: "permissions must be an array of strings"
   permissions_unknown: "Unknown plugin permissions: %{unknown} (they may come from a newer version of DiceFrame; upgrade and try again)"
   plugin_exists: "Plugin %{plugin_id} already exists; enable overwrite installation to update it"

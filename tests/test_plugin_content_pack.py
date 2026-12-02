@@ -1725,6 +1725,133 @@ async def test_theme_and_map_pack_contributions_are_queryable(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_v3_theme_serves_only_declared_stylesheets_and_assets(tmp_path):
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {
+                "theme": "theme/theme.json",
+                "theme_assets": ["theme/hud.css", "theme/grid.svg"],
+            },
+        },
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "hud.css").write_text("body{color:red}", encoding="utf-8")
+    (theme_dir / "extra.css").write_text("body{color:blue}", encoding="utf-8")
+    (theme_dir / "grid.svg").write_text("<svg/>", encoding="utf-8")
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        "tokens": {
+            "base": {
+                "--hud-glow": "0 0 12px #35d0e8",
+                "--df-canvas": "url(https://example.com/beacon.png)",
+            },
+        },
+        "styles": ["theme/hud.css"],
+    }), encoding="utf-8")
+    host = PluginHost(plugins, tmp_path / "data")
+    host.discover()
+    await host.update_config("hud-theme", {"enabled": True})
+
+    theme = host.list_themes()[0]
+    assert theme["schema_version"] == 3
+    assert theme["tokens"]["base"] == {"--hud-glow": "0 0 12px #35d0e8"}
+    assert theme["styles"] == ["/plugins/assets/hud-theme/theme/hud.css"]
+    assert host.public_asset_path("hud-theme", "theme/hud.css") == (theme_dir / "hud.css").resolve()
+    with pytest.raises(KeyError):
+        host.public_asset_path("hud-theme", "theme/extra.css")
+
+
+def test_v3_theme_requires_style_permission(tmp_path):
+    from src.plugin_host.registry import ContributionRegistry
+
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={"contributes": {"theme": "theme/theme.json"}},
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "hud.css").write_text("body{}", encoding="utf-8")
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        "styles": ["theme/hud.css"],
+    }), encoding="utf-8")
+    manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError, match="theme.style"):
+        ContributionRegistry().register_static_plugin(manifest, plugins / "hud-theme")
+
+
+def test_v3_theme_requires_declared_theme_assets(tmp_path):
+    from src.plugin_host.registry import ContributionRegistry
+
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {"theme": "theme/theme.json", "theme_assets": ["theme/hud.css"]},
+        },
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "hud.css").write_text("body{}", encoding="utf-8")
+    (theme_dir / "extra.css").write_text("body{}", encoding="utf-8")
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        "styles": ["theme/hud.css", "theme/extra.css"],
+    }), encoding="utf-8")
+    manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError):
+        ContributionRegistry().register_static_plugin(manifest, plugins / "hud-theme")
+
+
+def test_v3_theme_rejects_unsafe_style_paths(tmp_path):
+    from src.plugin_host.registry import ContributionRegistry
+
+    plugins = tmp_path / "plugins"
+    write_plugin(
+        plugins,
+        "hud-theme",
+        plugin_type="theme",
+        entrypoint=False,
+        manifest_extra={
+            "permissions": ["theme.tokens", "theme.style"],
+            "contributes": {"theme": "theme/theme.json"},
+        },
+    )
+    theme_dir = plugins / "hud-theme" / "theme"
+    theme_dir.mkdir(parents=True)
+    (theme_dir / "theme.json").write_text(json.dumps({
+        "schema_version": 3,
+        "id": "hud-theme",
+        "name": "HUD",
+        "styles": ["../escape.css"],
+    }), encoding="utf-8")
+    manifest = json.loads((plugins / "hud-theme" / "plugin.json").read_text(encoding="utf-8"))
+    with pytest.raises(ValueError):
+        ContributionRegistry().register_static_plugin(manifest, plugins / "hud-theme")
+
+
+@pytest.mark.asyncio
 async def test_content_pack_maps_are_consumed_by_map_service(tmp_path):
     plugins = tmp_path / "plugins"
     write_plugin(

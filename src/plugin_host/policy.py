@@ -26,6 +26,11 @@ PERMISSION_DETAILS = {
 }
 
 
+# Permission ids whose user-facing description lives in locales/plugin_host/host.<language>.yml.
+PERMISSION_MESSAGE_KEYS = {"theme.style": "plugin_host.host.permission_theme_style"}
+ALL_PERMISSIONS = frozenset(PERMISSION_DETAILS) | frozenset(PERMISSION_MESSAGE_KEYS)
+
+
 def has_entrypoint(manifest: dict[str, Any]) -> bool:
     command = manifest.get("entrypoint")
     return isinstance(command, list) and bool(command)
