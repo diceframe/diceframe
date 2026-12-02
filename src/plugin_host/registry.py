@@ -21,11 +21,8 @@ from .map_validation import (
 )
 from .policy import effective_plugin_permissions
 from .support import plugin_type_descriptor
-from .theme_contract import (
-    theme_stylesheet_references,
-    validate_theme_extensions,
-    validate_theme_svg,
-)
+from .theme_assets import theme_stylesheet_references, validate_theme_svg
+from .theme_contract import validate_theme_extensions
 from src.localization.messages import t
 
 _IMAGE_KINDS = frozenset({"portrait_asset", "scene_image_asset", "standing_portrait"}) | MAP_IMAGE_KINDS
