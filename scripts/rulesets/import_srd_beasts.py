@@ -16,7 +16,7 @@ What it maps, and what it deliberately leaves out:
 * attacks: one or two damage instances plus the four rider kinds (S0-MM3a);
 * actions: Multiattack (``repeat`` / ``combo``) and save-based actions with
   their ``recharge`` / ``per_day`` limits (S0-MM3b/c);
-* traits: eight closed ids (S0-MM3d);
+* traits: nine closed ids (S0-MM3d, S0-MM10C);
 * not mapped: replacement attacks, "any combination", spellcasting actions,
   movement-precondition riders, tiered failures, attach/swallow — each needs a
   primitive the engine does not have yet, and each is registered as a gap
@@ -1118,6 +1118,8 @@ _TRAIT_IDS = {
     "water breathing": "water_breathing",
     "flyby": "flyby",
     "amorphous": "amorphous",
+    # S0-MM10C：群体共享格子 + 不能回血。特质的形状是名字映射，不解析正文。
+    "swarm": "swarm",
 }
 _LEGENDARY_USES_RE = re.compile(r"\((?P<count>\d)/(?:Day|day)")
 #: "…has the Poisoned condition." 后面没有期限词：规则上它没有时限，
@@ -1168,7 +1170,7 @@ def map_reactions(actions: list[dict]) -> list[dict]:
 
 
 def map_traits(record_traits: list[dict]) -> list[dict]:
-    """The eight supported traits, by closed id.
+    """The supported traits, by closed id.
 
     Every other trait in the feed is left out on purpose: a trait the engine
     cannot settle would load and then do nothing, which is worse than a trait

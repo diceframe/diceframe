@@ -1132,3 +1132,26 @@ def test_a_conversion_that_also_resolves_is_left_alone() -> None:
         "desc": "The duelist takes the Disengage action, and each creature within "
                 "5 feet takes 3 (1d6) Slashing damage.",
     }) is None
+# S0-MM10C：Swarm 特质
+# ---------------------------------------------------------------------------
+
+def test_a_swarm_trait_maps_by_name_only() -> None:
+    """特质的形状是名字映射：正文不参与解析，所以也不产生参数。"""
+
+    produced = IMP.map_traits([{
+        "name": "Swarm",
+        "desc": "The swarm can occupy another creature's space and vice versa, and "
+                "the swarm can move through any opening large enough for a Tiny bat. "
+                "The swarm can't regain Hit Points or gain Temporary Hit Points.",
+    }])
+
+    assert produced == [{"id": "swarm"}]
+
+
+def test_a_swarm_trait_does_not_swallow_an_unknown_trait_beside_it() -> None:
+    produced = IMP.map_traits([
+        {"name": "Swarm", "desc": "..."},
+        {"name": "Web Walker", "desc": "The spider ignores movement restrictions."},
+    ])
+
+    assert [row["id"] for row in produced] == ["swarm"]

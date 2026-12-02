@@ -561,7 +561,7 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
 
 
 def _validate_enemy_traits(enemy: dict[str, Any], label: str) -> None:
-    """S0-MM3d: eight closed trait ids, each with only its own parameters."""
+    """S0-MM3d: nine closed trait ids, each with only its own parameters."""
 
     raw = enemy.get("traits")
     if raw is None:
