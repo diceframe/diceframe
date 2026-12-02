@@ -965,6 +965,7 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
 <style scoped>
 .grid-board {
   position: relative;
+  border-radius: 16px;
   border: 1px solid color-mix(in srgb, var(--df-border, #806b46) 62%, rgba(210, 178, 112, .24));
   overflow: hidden;
   background: radial-gradient(circle at 50% 35%, #162230, #0a1017 78%);

@@ -823,6 +823,8 @@ class Dnd2024CombatEngine(
                     # 坐标 authority 只来自 combat state；场景侧 Token 由应用层
                     # 另出投影，前端不得自行合并两份坐标（workplan §6.10）。
                     **(spatial.actor_view(combat, str(target["actor_id"])) if grid else {}),
+                    # S0-GEO2：仅在棋盘模式下投影单位受影响区域列表，供前端高亮环直接消费。
+                    "zones": list(view.get("zones") or []) if grid else [],
                 })
         initiative = list(combat.get("initiative") or [])
         turn_index = int(combat.get("turn_index", 0) or 0)

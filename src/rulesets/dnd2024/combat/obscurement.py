@@ -199,7 +199,9 @@ def zone_applies_to(
         return True
     if side is None:
         side = actor_side(actor_kind(str(actor_id))[0])
-    return side == "party"
+    source_id = str(zone.get("owner_id") or zone.get("caster_id") or "").strip()
+    ally_side = actor_side(actor_kind(source_id)[0]) if source_id else "party"
+    return side == ally_side
 
 
 def affecting_zones(

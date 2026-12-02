@@ -758,20 +758,35 @@ def area_intersects_position(
     if size <= 0:
         raise SpatialError("INVALID_AREA", "area size_ft must be positive")
     raw_origin = area.get("origin_point")
-    if not isinstance(raw_origin, Mapping):
+    if (
+        not isinstance(raw_origin, Mapping)
+        or raw_origin.get("x") is None
+        or raw_origin.get("y") is None
+    ):
         raise SpatialError("MISSING_AREA_ORIGIN", "grid area needs origin_point")
-    ox = float(raw_origin.get("x", 0) or 0) * cell
-    oy = float(raw_origin.get("y", 0) or 0) * cell
+    ox = float(raw_origin["x"]) * cell
+    oy = float(raw_origin["y"]) * cell
     x0, y0, x1, y1 = _footprint_rect(position, cell)
     if shape == "cube":
         half = size / 2.0
         shared = _rect_rect_area(
             ox - half, oy - half, ox + half, oy + half, x0, y0, x1, y1,
         )
-    else:
-        # sphere / cylinder / emanation: a disc.  Height is stored, not judged
-        # (S0-GEO1 D3 -- the board has no levels yet).
-        shared = _circle_rect_area(ox, oy, float(size), x0, y0, x1, y1)
+        return shared > _AREA_TOUCH_EPSILON_FT2
+    if shape == "emanation" and isinstance(area.get("origin_footprint"), Mapping):
+        # D&D 2024 Emanation 从源生物底座边缘向外延伸 size_ft：若显式提供多格
+        # origin_footprint，按两底座矩形之间的最短欧氏距离严格小于 size_ft 判定。
+        ofp = area["origin_footprint"]
+        ow = max(1, int(ofp.get("w", 1) or 1)) * cell
+        oh = max(1, int(ofp.get("h", 1) or 1)) * cell
+        sx0, sy0 = ox - ow / 2.0, oy - oh / 2.0
+        sx1, sy1 = ox + ow / 2.0, oy + oh / 2.0
+        dx = max(0.0, max(sx0 - x1, x0 - sx1))
+        dy = max(0.0, max(sy0 - y1, y0 - sy1))
+        return math.hypot(dx, dy) < float(size) - 1e-9
+    # sphere / cylinder / emanation: a disc.  Height is stored, not judged
+    # (S0-GEO1 D3 -- the board has no levels yet).
+    shared = _circle_rect_area(ox, oy, float(size), x0, y0, x1, y1)
     return shared > _AREA_TOUCH_EPSILON_FT2
 
 
@@ -781,8 +796,8 @@ def _footprint_rect(
     """The token's footprint in feet, as ``x0, y0, x1, y1``."""
 
     footprint = position.get("footprint") or {}
-    width = int(footprint.get("w", 1) or 1)
-    height = int(footprint.get("h", 1) or 1)
+    width = max(1, int(footprint.get("w", 1) or 1))
+    height = max(1, int(footprint.get("h", 1) or 1))
     x = int(position.get("x", 0) or 0)
     y = int(position.get("y", 0) or 0)
     return (x * cell, y * cell, (x + width) * cell, (y + height) * cell)

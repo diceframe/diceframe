@@ -219,6 +219,35 @@ def test_the_actor_view_names_the_zones_that_affect_it(sheet) -> None:
     assert engine._actor_view(instance, combat, ENEMY)["zones"] == ["fog:1"]
     assert engine._actor_view(instance, combat, PLAYER)["zones"] == []
 
+    # 端到端契约回归：发往前端的 gameplay_view().combat.actors 必须透传 zones。
+    projected = engine.gameplay_view(instance)["combat"]["actors"]
+    by_id = {row["actor_id"]: row for row in projected}
+    assert by_id[ENEMY]["zones"] == ["fog:1"]
+    assert by_id[PLAYER]["zones"] == []
+
+
+def test_allies_beneficiary_zone_respects_enemy_caster_side() -> None:
+    combat = {
+        "positions": {"player:gm": 0, "enemy:goblin-1": 0},
+        "zones": {
+            "enemy_ward": {
+                "shape": "sphere", "radius_ft": 20, "origin": 0,
+                "beneficiaries": "allies", "caster_id": "enemy:shaman-1",
+            },
+        },
+    }
+    assert affecting_zones(combat, "enemy:goblin-1") == ["enemy_ward"]
+    assert affecting_zones(combat, "player:gm") == []
+
+
+def test_empty_origin_point_dict_raises_missing_area_origin(sheet) -> None:
+    _, instance, _ = _start(sheet)
+    combat = _combat(instance)
+    zone = {"projection": "grid_2d", "shape": "sphere", "size_ft": 20, "origin_point": {}}
+    with pytest.raises(spatial.SpatialError) as caught:
+        zone_contains(combat, zone, ENEMY)
+    assert caught.value.code == "MISSING_AREA_ORIGIN"
+
 
 def test_a_grid_zone_without_an_origin_raises_instead_of_covering_nobody(
     sheet,
