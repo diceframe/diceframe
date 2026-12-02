@@ -90,6 +90,8 @@ ESPEAK_FILES = (
 )
 
 INSTALL_META = "INSTALL.json"
+#: Chunk size for streaming file hashes; keeps memory flat for the ~175 MB weight file.
+HASH_CHUNK_BYTES = 1024 * 1024
 
 CURATED_KOKORO_VOICES: tuple[tuple[int, str, str], ...] = (
     (57, "zh-CN", "female"),
@@ -184,6 +186,11 @@ class LocalKokoroModelManager:
         self._phase = ""
         self._progress = 0.0
         self._error = ""
+        # Deep SHA-256 verification is expensive (~175 MB), so remember the
+        # last result keyed by the directory's metadata + per-file size/mtime
+        # signature. Polling reuses the result until a file actually changes;
+        # any touch/rewrite invalidates it and forces a re-hash.
+        self._verified_cache: dict[str, tuple[tuple[Any, ...], bool, tuple[str, ...]]] = {}
 
     def model_dir(self, model_id: str = MODEL_ID) -> Path:
         clean = str(model_id or MODEL_ID).strip()
@@ -199,31 +206,143 @@ class LocalKokoroModelManager:
             return {}
         return data if isinstance(data, dict) else {}
 
+    @staticmethod
+    def _file_sha256(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            while True:
+                chunk = handle.read(HASH_CHUNK_BYTES)
+                if not chunk:
+                    break
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    @staticmethod
+    def _signature(directory: Path, wanted: tuple[str, ...]) -> tuple[Any, ...]:
+        """Small identity tuple for one installed tree.
+
+        Metadata mtime plus every file's size/mtime is enough to notice a
+        touch, rewrite or replacement without reading the file bytes.
+        """
+
+        meta_path = directory / INSTALL_META
+        try:
+            meta_mtime = meta_path.stat().st_mtime_ns
+        except OSError:
+            meta_mtime = -1
+        entries: list[tuple[str, int, int]] = []
+        for rel in wanted:
+            try:
+                stat = (directory / rel).stat()
+                entries.append((rel, stat.st_size, stat.st_mtime_ns))
+            except OSError:
+                entries.append((rel, -1, -1))
+        return (str(directory), meta_mtime, tuple(entries), tuple(sorted(PINNED_FILE_SHA256.items())))
+
+    def _verify_file_bytes(
+        self,
+        directory: Path,
+        wanted: tuple[str, ...],
+        signature: tuple[Any, ...],
+    ) -> tuple[bool, list[str]]:
+        """Compare real file bytes against the pinned digests (with cache)."""
+
+        cached = self._verified_cache.get(str(directory))
+        if cached is not None and cached[0] == signature:
+            return cached[1], list(cached[2])
+        mismatched: list[str] = []
+        for rel in wanted:
+            pinned = PINNED_FILE_SHA256.get(rel, "")
+            if not pinned:
+                mismatched.append(rel)
+                continue
+            try:
+                actual = self._file_sha256(directory / rel)
+            except OSError:
+                mismatched.append(rel)
+                continue
+            if actual != pinned:
+                mismatched.append(rel)
+        ok = not mismatched
+        self._verified_cache[str(directory)] = (signature, ok, tuple(mismatched))
+        return ok, mismatched
+
+    def _remember_verified(self, directory: Path) -> None:
+        """Seed the cache after the download path hashed every byte itself."""
+
+        wanted = (*REQUIRED_FILES, *ESPEAK_FILES)
+        self._verified_cache[str(directory)] = (self._signature(directory, wanted), True, ())
+
     def verify_installed(self, model_id: str = MODEL_ID) -> dict[str, Any]:
         directory = self.model_dir(model_id)
+        wanted = (*REQUIRED_FILES, *ESPEAK_FILES)
         meta = self._read_meta(directory)
         missing: list[str] = []
-        for rel in (*REQUIRED_FILES, *ESPEAK_FILES):
-            if not (directory / rel).is_file():
-                missing.append(rel)
-        size_mismatch: list[str] = []
-        recorded_files = meta.get("files") if isinstance(meta.get("files"), dict) else {}
-        for rel, expected in recorded_files.items():
-            target = directory / str(rel)
-            expected_size = int(expected.get("size") if isinstance(expected, dict) else expected or 0)
+        empty: list[str] = []
+        sizes: dict[str, int] = {}
+        for rel in wanted:
+            target = directory / rel
             try:
-                if target.is_file() and expected_size > 0 and target.stat().st_size != expected_size:
-                    size_mismatch.append(str(rel))
+                if not target.is_file():
+                    missing.append(rel)
+                    continue
+                size = target.stat().st_size
             except OSError:
-                size_mismatch.append(str(rel))
+                missing.append(rel)
+                continue
+            sizes[rel] = size
+            if size <= 0:
+                empty.append(rel)
+
+        recorded_files = meta.get("files") if isinstance(meta.get("files"), dict) else {}
+        metadata_complete = bool(recorded_files)
+        size_mismatch: list[str] = []
         hash_mismatch: list[str] = []
-        for rel, pinned in PINNED_FILE_SHA256.items():
-            recorded = recorded_files.get(rel)
-            recorded_sha = str(recorded.get("sha256") if isinstance(recorded, dict) else "").lower()
+        for rel in (*REQUIRED_FILES, *ESPEAK_FILES):
+            recorded = recorded_files.get(rel) if isinstance(recorded_files, dict) else None
+            if isinstance(recorded, dict):
+                raw_size = recorded.get("size")
+                recorded_sha = str(recorded.get("sha256") or "").strip().lower()
+            else:
+                # Legacy INSTALL.json recorded a bare size (or nothing) and no digest.
+                raw_size = recorded
+                recorded_sha = ""
+            try:
+                expected_size = int(raw_size or 0)
+            except (TypeError, ValueError):
+                expected_size = 0
+            if not recorded_sha:
+                metadata_complete = False
+            pinned = PINNED_FILE_SHA256.get(rel, "")
             if recorded_sha and recorded_sha != pinned:
-                hash_mismatch.append(str(rel))
-        installed = not missing and not size_mismatch and not hash_mismatch and bool(meta)
+                hash_mismatch.append(rel)
+            actual_size = sizes.get(rel)
+            if actual_size is not None and expected_size > 0 and actual_size != expected_size:
+                size_mismatch.append(rel)
+
+        # Metadata consistency (sizes + recorded digests) is only a cheap
+        # pre-check. It can never prove the bytes are intact: an empty or
+        # same-length corrupt file passes it. Actual SHA-256 verification runs
+        # whenever the cheap checks pass and is cached by the signature above.
+        verified = False
+        if not (missing or empty or size_mismatch or hash_mismatch):
+            signature = self._signature(directory, wanted)
+            verified, mismatched = self._verify_file_bytes(directory, wanted, signature)
+            if not verified:
+                hash_mismatch.extend(item for item in mismatched if item not in hash_mismatch)
+
+        metadata_state = "missing" if not meta else ("ok" if metadata_complete else "legacy")
+        installed = (
+            not missing
+            and not empty
+            and not size_mismatch
+            and not hash_mismatch
+            and verified
+        )
         runtime = check_local_tts_runtime()
+        installed_bytes = int(meta.get("total_bytes") or 0) if installed else 0
+        if installed and installed_bytes <= 0:
+            installed_bytes = sum(sizes.values())
         return {
             "model_id": MODEL_ID,
             "label": _t("tts.service.local_label"),
@@ -234,10 +353,14 @@ class LocalKokoroModelManager:
             "runtime_detail": runtime.detail,
             "runtime_install_hint": runtime.install_hint,
             "approx_bytes": MODEL_APPROX_BYTES,
-            "installed_bytes": int(meta.get("total_bytes") or 0) if installed else 0,
+            "installed_bytes": installed_bytes,
             "installed_at": str(meta.get("installed_at") or "") if installed else "",
             "source": str(meta.get("source") or f"https://huggingface.co/{MODEL_REPO}"),
+            "verified": installed,
+            "metadata_state": metadata_state,
+            "needs_repair": installed and metadata_state != "ok",
             "missing": missing,
+            "empty": empty,
             "size_mismatch": size_mismatch,
             "hash_mismatch": hash_mismatch,
             "speakers": SPEAKER_COUNT,
@@ -303,6 +426,10 @@ class LocalKokoroModelManager:
                     self._phase = "verifying"
                     with self._dir_lock():
                         self._atomic_replace(staging, target_dir)
+                        # _download_from_source hashed every byte against the
+                        # pinned digests, so the freshly published tree needs
+                        # no second full hash pass.
+                        self._remember_verified(target_dir)
                     self._progress = 1.0
                     self._phase = "installed"
                     return self.verify_installed(MODEL_ID)
@@ -390,6 +517,7 @@ class LocalKokoroModelManager:
             target_dir = self.model_dir(MODEL_ID)
             if target_dir.exists():
                 shutil.rmtree(target_dir)
+            self._verified_cache.pop(str(target_dir), None)
             self._error = ""
             self._phase = ""
             self._progress = 0.0

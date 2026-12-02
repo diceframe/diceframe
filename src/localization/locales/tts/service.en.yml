@@ -17,6 +17,7 @@ en:
   local_runtime_missing: "Optional offline TTS runtime sherpa-onnx is not installed (excluded from default installer to keep size small)"
   local_runtime_install_advice: "%{detail}. Run `%{hint}` and retry, or switch to free Edge TTS / cloud TTS."
   local_model_not_downloaded: "Offline Kokoro voice model is not downloaded yet. Download it from Settings first."
+  local_model_integrity_failed: "Offline Kokoro voice model files failed integrity verification (%{files}). Reinstall the model from Settings."
   local_worker_failed: "Offline voice engine failed to start: %{detail}"
   local_worker_exited: "worker exited unexpectedly"
   local_worker_timeout: "Offline voice engine startup timed out"
