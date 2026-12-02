@@ -759,3 +759,22 @@ C2 之后区域那一段报的 `metamagic cannot modify an area spell` 对 Heigh
 
 venv 已对齐上游 3.11.15（CPython），xdist 3.8.0 + pytest-split 0.11.0 就位，切片一律
 `-n 6 --dist loadfile`，`--basetemp` 用从未创建过的新目录名。
+
+### 8.18 C5 全量回归（2026-12-02，`-n 6 --dist loadfile`）
+
+`pytest tests` → **12438 passed / 4 failed / 12 skipped**（44m32s）。4 条全在 `tests/`
+根目录，且都是既有的本机（Windows）失效，与本次改动无关：
+
+| 用例 | 性质 |
+|---|---|
+| `test_updater.py::test_safe_extract_…beyond_max_path` | Windows MAX_PATH，串行也失败 |
+| `test_runtime_dependencies.py::test_startup_installs_requirements_when_pydantic_ai_is_missing` | Windows 依赖安装路径，串行也失败 |
+| `test_docker_runtime_v1_upgrade.py::test_old_launcher_…` | docker，Linux CI 不复现 |
+| `test_plugin_security.py::test_process_environment_…host_secrets` | **串行单跑通过**，xdist 环境串扰 |
+
+`tests/rulesets` 与 `tests/architecture` 无失败。ruff `check src/ tests/` 干净；`mypy`
+153 文件干净。
+
+**口径提醒**：判定"有没有新增失败"要拿 base 提交跑同一批文件对照。这 4 条在
+2026-11-28 基线上就以同样的形态存在（当时记为 11 failed / 3 errors，多出来的 docker
+launcher 6 条这次被 skip 掉了）。
