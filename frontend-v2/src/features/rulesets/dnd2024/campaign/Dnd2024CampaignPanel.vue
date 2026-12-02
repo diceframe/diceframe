@@ -36,6 +36,7 @@ const error = ref('')
 const notice = ref('')
 const responseComment = ref('')
 const initializedRevision = ref(-1)
+const activeTab = ref<'progress' | 'records' | 'rules'>('progress')
 const agreement = reactive({
   tone: '', difficulty: 'standard', content_rating: 'teen', session_length_minutes: 120,
   pvp_policy: 'consent', lines: '', veils: '', table_rules: '',
@@ -64,6 +65,7 @@ const copy = computed(() => zh.value ? {
   automation: 'AI GM 自动化', automationIntro: '控制 AI GM 何时自动提出检定、队伍决策和战斗请求。规则结果仍由服务器结算。', auto: '自动', assist: '协助', manual: '手动', autoHint: '自动处理高置信度流程', assistHint: '重大推进交给 GM 确认', manualHint: '仅保留规则工具与手动控制',
   quickTitle: '第一次玩？一分钟开始冒险', standardQuickTitle: '快速完成开团设置', quickIntro: '采用推荐的英雄冒险、标准难度、青少年分级和“仅经同意的玩家对抗”，并直接进入第一段教学。以后仍可查看约定。',
   quickStart: '采用推荐设置，立即开始', manualSetup: '手动设置 / 多人开团', multiplayerSteps: '多人开团需要：GM 提出约定 → 每位玩家点同意 → GM 锁定。界面会逐步显示当前该做的按钮。',
+  tabProgress: '进展', tabRecords: '记录', tabRules: '桌规与托管', commitNow: '直接确认写入',
 } : {
   eyebrow: 'New-player care · look here first', title: 'Current adventure', standardEyebrow: 'Advanced rules · Standard mode', standardTitle: 'Current game', refresh: 'Refresh',
   loading: 'Synchronizing campaign state…', sessionZero: 'Session 0 Agreement', sessionIntro: 'Agree on tone, difficulty, safety boundaries, and table rules first. Every revision needs fresh consent from all players.',
@@ -84,6 +86,7 @@ const copy = computed(() => zh.value ? {
   automation: 'AI GM automation', automationIntro: 'Controls when the AI GM proposes checks, party decisions, and combat requests. The server still resolves every rules result.', auto: 'Auto', assist: 'Assist', manual: 'Manual', autoHint: 'Advance high-confidence flows automatically', assistHint: 'Leave major transitions for GM confirmation', manualHint: 'Keep rules tools under manual control',
   quickTitle: 'First game? Start in one minute', standardQuickTitle: 'Quick game setup', quickIntro: 'Use recommended heroic tone, Standard difficulty, Teen rating, and consent-only PvP, then enter the first guided scene. You can review the agreement later.',
   quickStart: 'Use recommendations and start', manualSetup: 'Manual / multiplayer setup', multiplayerSteps: 'Multiplayer setup: the GM proposes → every player accepts → the GM locks. The current required button appears at each step.',
+  tabProgress: 'Progress', tabRecords: 'Records', tabRules: 'Rules & AI', commitNow: 'Commit directly',
 })
 
 const gameplay = computed(() => data.value?.gameplay)
@@ -265,8 +268,12 @@ function respond(response: 'accept' | 'request_changes'): void {
   void submit({ type: 'session_zero.respond', response, comment: responseComment.value })
 }
 
-function proposeRecord(): void {
-  void submit({ type: 'campaign.propose', ...proposal })
+function proposeRecord(autoConfirm = false): void {
+  void submit({
+    type: 'campaign.propose',
+    ...proposal,
+    ...(autoConfirm ? { auto_confirm: true } : {}),
+  })
   proposal.title = ''
   proposal.summary = ''
   proposal.target_id = ''
@@ -313,55 +320,26 @@ onMounted(() => { void load() })
     <p v-if="error" role="alert" class="campaign-error">{{ error }}</p>
 
     <template v-if="campaign && session">
+      <nav class="campaign-tabs" role="tablist" data-testid="campaign-tabs">
+        <button type="button" role="tab" :aria-selected="activeTab === 'progress'" :class="{ active: activeTab === 'progress' }" data-campaign-tab="progress" @click="activeTab = 'progress'">
+          {{ copy.tabProgress }}
+        </button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'records'" :class="{ active: activeTab === 'records' }" data-campaign-tab="records" @click="activeTab = 'records'">
+          {{ copy.tabRecords }}
+          <span v-if="pendingProposals.length" class="campaign-tab-badge">{{ pendingProposals.length }}</span>
+        </button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'rules'" :class="{ active: activeTab === 'rules' }" data-campaign-tab="rules" @click="activeTab = 'rules'">
+          {{ copy.tabRules }}
+        </button>
+      </nav>
+
+      <div v-show="activeTab === 'progress'" class="campaign-tab-pane" data-campaign-pane="progress">
       <section v-if="session.status !== 'locked'" class="campaign-card quick-start-card">
         <span>{{ zh ? '第 1 步' : 'Step 1' }}</span>
         <h3>{{ hasAdventure ? copy.quickTitle : copy.standardQuickTitle }}</h3>
         <p>{{ quickStartAction ? (hasAdventure ? copy.quickIntro : copy.sandboxIntro) : copy.multiplayerSteps }}</p>
         <button v-if="quickStartAction" class="campaign-primary" :disabled="busy" @click="submit({ type: 'session_zero.quick_start' })">{{ copy.quickStart }}</button>
       </section>
-
-      <details :open="session.status !== 'locked' && !quickStartAction" class="campaign-card session-card">
-        <summary><strong>{{ session.status === 'locked' ? copy.sessionZero : copy.manualSetup }}</strong><span>{{ session.status === 'locked' ? copy.locked : copy.pending }} · {{ copy.revision }} {{ session.revision }}</span></summary>
-        <p class="muted">{{ copy.sessionIntro }}</p>
-        <div v-if="isGm" class="agreement-grid">
-          <label>{{ copy.tone }}<select v-model="agreement.tone"><option v-for="value in toneOptions" :key="value" :value="value">{{ enumLabel('tone', value) }}</option></select><small>{{ copy.toneHint }}</small></label>
-          <label>{{ copy.difficulty }}<select v-model="agreement.difficulty"><option v-for="value in ['story', 'standard', 'challenging', 'lethal']" :key="value" :value="value">{{ enumLabel('difficulty', value) }}</option></select><small>{{ copy.difficultyHint }}</small></label>
-          <label>{{ copy.rating }}<select v-model="agreement.content_rating"><option v-for="value in ['family', 'teen', 'mature']" :key="value" :value="value">{{ enumLabel('rating', value) }}</option></select><small>{{ copy.ratingHint }}</small></label>
-          <label>{{ copy.minutes }}<input v-model.number="agreement.session_length_minutes" type="number" min="30" max="480" step="30"></label>
-          <label>{{ copy.pvp }}<select v-model="agreement.pvp_policy"><option v-for="value in ['disabled', 'consent', 'enabled']" :key="value" :value="value">{{ enumLabel('pvp', value) }}</option></select><small>{{ copy.pvpHint }}</small></label>
-          <label class="wide">{{ copy.lines }}<textarea v-model="agreement.lines" rows="2" maxlength="2500" /></label>
-          <label class="wide">{{ copy.veils }}<textarea v-model="agreement.veils" rows="2" maxlength="2500" /></label>
-          <label class="wide">{{ copy.rules }}<textarea v-model="agreement.table_rules" rows="2" maxlength="2500" /></label>
-          <button v-if="action('session_zero.propose')" class="campaign-primary wide" :disabled="busy || !agreement.tone" @click="proposeSession">{{ copy.proposeAgreement }}</button>
-        </div>
-        <div v-if="activeAgreement" class="agreement-preview">
-          <span>{{ enumLabel('tone', activeAgreement.tone) }}</span><span>{{ enumLabel('difficulty', activeAgreement.difficulty) }}</span><span>{{ enumLabel('rating', activeAgreement.content_rating) }}</span><span>{{ activeAgreement.session_length_minutes }} {{ copy.minutesShort }}</span>
-        </div>
-        <div v-if="session.status === 'pending'" class="response-area">
-          <h3>{{ copy.responses }}</h3>
-          <ul><li v-for="(value, uid) in session.responses" :key="uid"><b>{{ uid }}</b> · {{ enumLabel('response', value.response) }} <small>{{ value.comment }}</small></li></ul>
-          <template v-if="action('session_zero.respond')">
-            <input v-model="responseComment" :aria-label="copy.comment" :placeholder="copy.comment" maxlength="500">
-            <div><button class="campaign-primary" :disabled="busy" @click="respond('accept')">{{ copy.accept }}</button><button :disabled="busy" @click="respond('request_changes')">{{ copy.requestChanges }}</button></div>
-          </template>
-          <button v-if="action('session_zero.lock')" class="campaign-primary" :disabled="busy" @click="submit({ type: 'session_zero.lock' })">{{ copy.lock }}</button>
-        </div>
-      </details>
-
-      <details v-if="session.status === 'locked'" class="campaign-card automation-card">
-        <summary><strong>{{ copy.automation }}</strong><span>{{ copy[automationMode as 'auto' | 'assist' | 'manual'] }}</span></summary>
-        <p class="muted">{{ copy.automationIntro }}</p>
-        <div class="automation-options" role="group" :aria-label="copy.automation">
-          <button
-            v-for="mode in (['auto', 'assist', 'manual'] as const)"
-            :key="mode"
-            type="button"
-            :class="{ active: automationMode === mode }"
-            :disabled="busy || !isGm || !automationAction"
-            @click="setAutomationMode(mode)"
-          ><b>{{ copy[mode] }}</b><span>{{ copy[`${mode}Hint` as 'autoHint' | 'assistHint' | 'manualHint'] }}</span></button>
-        </div>
-      </details>
 
       <section v-if="session.status === 'locked' && tutorial?.status !== 'unavailable'" class="campaign-card adventure-card">
         <header><div><h3>{{ copy.tutorial }}</h3><p class="muted">{{ tutorial?.adventure.summary }}</p></div><span>{{ tutorial?.adventure.estimated_minutes }} {{ copy.minutesShort }}</span></header>
@@ -433,8 +411,10 @@ onMounted(() => { void load() })
         <p>{{ zh ? '战斗中的移动、攻击、法术与资源由服务器结算；工具只显示当前合法动作。' : 'Movement, attacks, spells, and resources are resolved by the server; the tool shows only currently legal actions.' }}</p>
         <button class="campaign-primary" @click="emit('navigate', 'combat')">{{ zh ? '打开战斗工具' : 'Open combat tools' }}</button>
       </section>
+      </div>
 
-      <details v-if="session.status === 'locked'" class="campaign-card records-card">
+      <div v-show="activeTab === 'records'" class="campaign-tab-pane" data-campaign-pane="records">
+      <details v-if="session.status === 'locked'" open class="campaign-card records-card">
         <summary><strong>{{ zh ? '可选：战役记录（GM 工具）' : 'Optional: Campaign records (GM tools)' }}</strong><span>{{ copy.records }}</span></summary>
         <p class="muted">{{ copy.recordIntro }}</p>
         <div v-if="isGm && action('campaign.propose')" class="record-form">
@@ -443,7 +423,10 @@ onMounted(() => { void load() })
           <label>{{ copy.recordTitle }}<input v-model="proposal.title" maxlength="120"></label>
           <label>{{ copy.target }}<input v-model="proposal.target_id" maxlength="120"></label>
           <label class="wide">{{ copy.summary }}<textarea v-model="proposal.summary" rows="2" maxlength="1000" /></label>
-          <button class="wide" :disabled="busy || !proposal.title || !proposal.summary" @click="proposeRecord">{{ copy.createProposal }}</button>
+          <div class="record-form-actions wide">
+            <button type="button" class="campaign-primary" data-testid="campaign-record-commit" :disabled="busy || !proposal.title || !proposal.summary" @click="proposeRecord(true)">{{ copy.commitNow }}</button>
+            <button type="button" data-testid="campaign-record-propose" :disabled="busy || !proposal.title || !proposal.summary" @click="proposeRecord(false)">{{ copy.createProposal }}</button>
+          </div>
         </div>
         <div v-if="pendingProposals.length" class="proposal-list">
           <article v-for="item in pendingProposals" :key="item.proposal_id">
@@ -456,7 +439,53 @@ onMounted(() => { void load() })
         </div>
         <p v-else class="muted">{{ copy.noRecords }}</p>
       </details>
+      <p v-else class="muted">{{ copy.sessionIntro }}</p>
+      </div>
 
+      <div v-show="activeTab === 'rules' || (activeTab === 'progress' && session.status !== 'locked')" class="campaign-tab-pane" data-campaign-pane="rules">
+      <details :open="session.status !== 'locked' && !quickStartAction || activeTab === 'rules'" class="campaign-card session-card">
+        <summary><strong>{{ session.status === 'locked' ? copy.sessionZero : copy.manualSetup }}</strong><span>{{ session.status === 'locked' ? copy.locked : copy.pending }} · {{ copy.revision }} {{ session.revision }}</span></summary>
+        <p class="muted">{{ copy.sessionIntro }}</p>
+        <div v-if="isGm" class="agreement-grid">
+          <label>{{ copy.tone }}<select v-model="agreement.tone"><option v-for="value in toneOptions" :key="value" :value="value">{{ enumLabel('tone', value) }}</option></select><small>{{ copy.toneHint }}</small></label>
+          <label>{{ copy.difficulty }}<select v-model="agreement.difficulty"><option v-for="value in ['story', 'standard', 'challenging', 'lethal']" :key="value" :value="value">{{ enumLabel('difficulty', value) }}</option></select><small>{{ copy.difficultyHint }}</small></label>
+          <label>{{ copy.rating }}<select v-model="agreement.content_rating"><option v-for="value in ['family', 'teen', 'mature']" :key="value" :value="value">{{ enumLabel('rating', value) }}</option></select><small>{{ copy.ratingHint }}</small></label>
+          <label>{{ copy.minutes }}<input v-model.number="agreement.session_length_minutes" type="number" min="30" max="480" step="30"></label>
+          <label>{{ copy.pvp }}<select v-model="agreement.pvp_policy"><option v-for="value in ['disabled', 'consent', 'enabled']" :key="value" :value="value">{{ enumLabel('pvp', value) }}</option></select><small>{{ copy.pvpHint }}</small></label>
+          <label class="wide">{{ copy.lines }}<textarea v-model="agreement.lines" rows="2" maxlength="2500" /></label>
+          <label class="wide">{{ copy.veils }}<textarea v-model="agreement.veils" rows="2" maxlength="2500" /></label>
+          <label class="wide">{{ copy.rules }}<textarea v-model="agreement.table_rules" rows="2" maxlength="2500" /></label>
+          <button v-if="action('session_zero.propose')" class="campaign-primary wide" :disabled="busy || !agreement.tone" @click="proposeSession">{{ copy.proposeAgreement }}</button>
+        </div>
+        <div v-if="activeAgreement" class="agreement-preview">
+          <span>{{ enumLabel('tone', activeAgreement.tone) }}</span><span>{{ enumLabel('difficulty', activeAgreement.difficulty) }}</span><span>{{ enumLabel('rating', activeAgreement.content_rating) }}</span><span>{{ activeAgreement.session_length_minutes }} {{ copy.minutesShort }}</span>
+        </div>
+        <div v-if="session.status === 'pending'" class="response-area">
+          <h3>{{ copy.responses }}</h3>
+          <ul><li v-for="(value, uid) in session.responses" :key="uid"><b>{{ uid }}</b> · {{ enumLabel('response', value.response) }} <small>{{ value.comment }}</small></li></ul>
+          <template v-if="action('session_zero.respond')">
+            <input v-model="responseComment" :aria-label="copy.comment" :placeholder="copy.comment" maxlength="500">
+            <div><button class="campaign-primary" :disabled="busy" @click="respond('accept')">{{ copy.accept }}</button><button :disabled="busy" @click="respond('request_changes')">{{ copy.requestChanges }}</button></div>
+          </template>
+          <button v-if="action('session_zero.lock')" class="campaign-primary" :disabled="busy" @click="submit({ type: 'session_zero.lock' })">{{ copy.lock }}</button>
+        </div>
+      </details>
+
+      <details v-if="session.status === 'locked'" open class="campaign-card automation-card">
+        <summary><strong>{{ copy.automation }}</strong><span>{{ copy[automationMode as 'auto' | 'assist' | 'manual'] }}</span></summary>
+        <p class="muted">{{ copy.automationIntro }}</p>
+        <div class="automation-options" role="group" :aria-label="copy.automation">
+          <button
+            v-for="mode in (['auto', 'assist', 'manual'] as const)"
+            :key="mode"
+            type="button"
+            :class="{ active: automationMode === mode }"
+            :disabled="busy || !isGm || !automationAction"
+            @click="setAutomationMode(mode)"
+          ><b>{{ copy[mode] }}</b><span>{{ copy[`${mode}Hint` as 'autoHint' | 'assistHint' | 'manualHint'] }}</span></button>
+        </div>
+      </details>
+      </div>
     </template>
     <p v-if="notice" class="sr-only" aria-live="polite">{{ copy.latest }}: {{ notice }}</p>
   </section>
@@ -464,6 +493,13 @@ onMounted(() => { void load() })
 
 <style scoped>
 .campaign-panel { display: grid; gap: 14px; margin: 14px 0; padding: 16px; border: 1px solid #3f6570; border-radius: 16px; background: linear-gradient(145deg, rgb(16 25 31 / 97%), rgb(22 24 34 / 97%)); color: #edf3f3; box-shadow: 0 18px 48px rgb(0 0 0 / 20%); }
+.campaign-tabs { display: inline-flex; flex-wrap: wrap; gap: 6px; padding: 4px; border: 1px solid #344952; border-radius: 11px; background: rgb(11 18 24 / 75%); justify-self: start; }
+.campaign-tabs button { min-height: 34px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #a9bec2; font-size: 13px; font-weight: 600; cursor: pointer; }
+.campaign-tabs button.active { border-color: #4e9b96; background: #1a3d40; color: #f0f8f7; }
+.campaign-tab-badge { min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 999px; background: #287b78; color: #fff; font-size: 11px; font-weight: 700; }
+.campaign-tab-pane { display: grid; gap: 14px; }
+.record-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.record-form-actions button { flex: 1 1 180px; }
 .campaign-head, .campaign-card > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .binding-note { display: grid; gap: 3px; margin: 12px 0; padding: 10px 12px; border-left: 3px solid #65c9b7; border-radius: 8px; background: rgb(71 176 157 / 11%); }.binding-note span { color: #a9c8c1; font-size: 12px; }.binding-note p { margin: 0; color: #b9ccca; line-height: 1.5; }.binding-note.review { border-left-color: #d5a64f; background: rgb(205 159 72 / 11%); }.binding-note.review span, .binding-note.review p { color: #e5c88b; }
 .shared-context { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid #38545a; border-radius: 10px; background: #101e24; }

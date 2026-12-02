@@ -107,6 +107,12 @@ export function combatCopy(locale: string) {
   gridSceneNotSquare: '当前激活场景不是方格网格，暂不支持 2D 网格战斗',
   gridSceneNoCells: '当前激活场景尚未设置有效画布尺寸与格距',
   gridSceneManage: '配置战术场景',
+  quickModeHint: '开启后普通攻击、戏法、移动与结束回合一键执行，高环法术与资源仍保留确认',
+  quickModeOn: '极速出招：开',
+  quickModeOff: '极速出招',
+  cantripLabel: '戏法',
+  reactionReducedDamage: (name: string, before: number, after: number) => `✓ ${name}：本次伤害 ${before} → ${after}`,
+  reactionReductionDice: (name: string, dice: string) => `✓ ${name}：可掷 ${dice} 减免本次伤害`,
 } : {
   title: 'Combat', authority: 'D&D 5E 2024 · Authoritative resolution', rulesNote: 'Resolution rules',
   conditionTitle: 'Adjudicate a condition', conditionTarget: 'Target', conditionPick: 'Condition',
@@ -214,5 +220,11 @@ export function combatCopy(locale: string) {
   gridSceneNotSquare: 'Active scene is not a square grid; 2D grid combat is unavailable',
   gridSceneNoCells: 'Active scene has no valid canvas size or grid size yet',
   gridSceneManage: 'Configure tactical scene',
+  quickModeHint: 'Execute routine attacks, cantrips, moves, and end-turn in one click while keeping confirmation for leveled spells',
+  quickModeOn: 'Quick: ON',
+  quickModeOff: 'Quick',
+  cantripLabel: 'Cantrip',
+  reactionReducedDamage: (name: string, before: number, after: number) => `✓ ${name}: damage ${before} → ${after}`,
+  reactionReductionDice: (name: string, dice: string) => `✓ ${name}: roll ${dice} to reduce damage`,
   }
 }
