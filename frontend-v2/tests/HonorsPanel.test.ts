@@ -507,4 +507,53 @@ describe('HonorsPanel', () => {
       expect(honorsApiMocks.activateHonorsToken).toHaveBeenCalledWith(next)
     })
   })
+
+  it('renders stargazer star-crest SVG artwork with solaris palette', () => {
+    const stargazer: HonorsBadgeDefinition = {
+      id: 'stargazer',
+      category: 'community',
+      shape: 'star',
+      wall_mode: 'counter',
+      theme: 'solaris',
+      name: { 'zh-CN': '点星人', en: 'Stargazer' },
+      subtitle: { 'zh-CN': 'GitHub Star 纪念章', en: 'GitHub Star Tribute' },
+    }
+    const front = buildBadgeFrontSvg(stargazer, 'zh-CN', 'star-test')
+    const back = buildBadgeBackSvg(stargazer, {
+      holderName: '星界旅人',
+      holderId: 'DF-0042',
+      issuedLabel: '2026-12-01',
+      awardedPrefix: '授予',
+      uid: 'star-test',
+    })
+    const mask = buildBadgeMaskDataUrl(stargazer)
+
+    expect(front).toContain('点星人')
+    expect(front).toContain('#1d356e')
+    expect(front).toContain('150,76 156.8,93.7')
+    expect(back).toContain('DF-0042')
+    expect(mask).toContain('M150%2012%20L196%2039')
+  })
+
+  it('routes stargazer campaign tip to /honors without pre-filling ?code= so the website Star unlock step is preserved', async () => {
+    const starCampaign: HonorsPublicCampaign = {
+      slug: 'github_star',
+      badge_id: 'stargazer',
+      badge_ids: ['stargazer'],
+      code: 'DF-STAR-DICEFRAME',
+      title_zh: '点亮 Star 领点星人勋章',
+      title_en: 'Star on GitHub',
+      summary_zh: '',
+      summary_en: '',
+      expires_at: null,
+    }
+    honorsApiMocks.getHonorsState.mockResolvedValue(stateWith(null))
+    honorsApiMocks.getHonorsWall.mockResolvedValue(wallWith([starCampaign]))
+    const wrapper = mountPanel()
+    await flushPromises()
+    const tipLink = wrapper.find('.honors-campaign-tip a.tip-link')
+    expect(tipLink.exists()).toBe(true)
+    expect(tipLink.attributes('href')).toBe('https://diceframe.com/honors')
+    expect(tipLink.attributes('href')).not.toContain('DF-STAR-DICEFRAME')
+  })
 })
