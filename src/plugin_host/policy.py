@@ -44,6 +44,18 @@ def plugin_risk_level(manifest: dict[str, Any]) -> str:
     return "unsupported-runtime"
 
 
+def plugin_uses_full_styles(manifest: dict[str, Any]) -> bool:
+    """V3 themes gain arbitrary CSS, assets, copy and layout: review-sensitive."""
+    return "theme.style" in effective_plugin_permissions(manifest)
+
+
+def plugin_update_policy(manifest: dict[str, Any]) -> str:
+    """Static V2 token themes may auto-update; full-style themes must notify."""
+    if plugin_risk_level(manifest) != "declarative":
+        return "notify"
+    return "notify" if plugin_uses_full_styles(manifest) else "automatic"
+
+
 def effective_plugin_permissions(manifest: dict[str, Any], schema: dict[str, Any] | None = None) -> list[str]:
     declared = manifest.get("permissions")
     if isinstance(declared, list) and declared:

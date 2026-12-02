@@ -21,6 +21,7 @@ from .map_validation import (
 )
 from .policy import effective_plugin_permissions
 from .support import plugin_type_descriptor
+from .theme_assets import theme_stylesheet_references, validate_theme_svg
 from src.localization.messages import t
 
 _IMAGE_KINDS = frozenset({"portrait_asset", "scene_image_asset", "standing_portrait"}) | MAP_IMAGE_KINDS
@@ -31,8 +32,10 @@ _THEME_ASSET_SUFFIXES = frozenset({
     ".woff", ".woff2", ".ttf", ".otf",
 })
 _MAX_THEME_ASSET_BYTES = 2 * 1024 * 1024
+_MAX_THEME_TOTAL_ASSET_BYTES = 16 * 1024 * 1024
 _MAX_THEME_STYLE_BYTES = 1024 * 1024
 _MAX_THEME_STYLES = 8
+_THEME_STYLE_PERMISSION = "theme.style"
 _VOICE_ENGINES = frozenset({"openai-compatible", "gpt-sovits", "edge-tts"})
 _NAMESPACED_KINDS = MAP_KINDS | frozenset({"voice_profile", "voice_asset"})
 _V2_CANONICAL_KINDS = frozenset({
@@ -82,7 +85,7 @@ class PluginContribution:
         }
 
 
-def _validate_theme_style_declaration(
+def _validate_theme_declaration(
     data: Mapping[str, Any],
     manifest: Mapping[str, Any],
     plugin_dir: Path,
@@ -123,10 +126,19 @@ def _validate_theme_style_declaration(
 def _validate_theme_assets_declared(
     registered: list[PluginContribution],
 ) -> None:
-    """Every v3 stylesheet must also be registered as a theme asset, so it is servable."""
-    declared = {
-        item.relative_path for item in registered if item.kind == "theme_asset"
-    }
+    """Every v3 stylesheet must be a declared theme asset and reference only declared assets."""
+    assets: dict[str, dict[str, PluginContribution]] = {}
+    for item in registered:
+        if item.kind == "theme_asset":
+            assets.setdefault(item.plugin_id, {})[item.relative_path] = item
+    for plugin_id, declared_assets in assets.items():
+        total_bytes = sum(item.path.stat().st_size for item in declared_assets.values())
+        if total_bytes > _MAX_THEME_TOTAL_ASSET_BYTES:
+            raise ValueError(t(
+                "plugin_host.registry.theme_assets_too_large",
+                plugin_id=plugin_id,
+                limit=_MAX_THEME_TOTAL_ASSET_BYTES // (1024 * 1024),
+            ))
     for item in registered:
         if item.kind != "theme":
             continue
@@ -139,13 +151,39 @@ def _validate_theme_assets_declared(
         styles = data.get("styles")
         if not isinstance(styles, list):
             continue
+        available = assets.get(item.plugin_id, {})
         for value in styles:
             normalized = str(value or "").replace("\\", "/").strip().strip("/")
-            if normalized and normalized not in declared:
+            if normalized and normalized not in available:
                 raise ValueError(t(
                     "plugin_host.registry.theme_style_not_declared",
                     path=normalized,
                 ))
+            style_item = available.get(normalized)
+            if style_item is None:
+                continue
+            try:
+                css = style_item.path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                raise ValueError(t(
+                    "plugin_host.registry.theme_style_reference_invalid",
+                    path=normalized,
+                    detail=str(exc),
+                )) from exc
+            references, error = theme_stylesheet_references(css, normalized)
+            if error:
+                raise ValueError(t(
+                    "plugin_host.registry.theme_style_reference_invalid",
+                    path=normalized,
+                    detail=error,
+                ))
+            for reference in references:
+                if reference not in available:
+                    raise ValueError(t(
+                        "plugin_host.registry.theme_style_reference_undeclared",
+                        path=normalized,
+                        reference=reference,
+                    ))
 
 
 class ContributionRegistry:
@@ -307,6 +345,19 @@ def _contribution_from_path(
             raise ValueError(t("plugin_host.registry.theme_asset_format_unsupported", path=path.relative_to(plugin_dir)))
         if path.stat().st_size > _MAX_THEME_ASSET_BYTES:
             raise ValueError(t("plugin_host.registry.theme_asset_too_large", path=path.relative_to(plugin_dir)))
+        if _THEME_STYLE_PERMISSION not in effective_plugin_permissions(dict(manifest)):
+            raise ValueError(t(
+                "plugin_host.registry.theme_asset_permission_required",
+                path=path.relative_to(plugin_dir),
+            ))
+        if path.suffix.lower() == ".svg":
+            svg_error = validate_theme_svg(path)
+            if svg_error:
+                raise ValueError(t(
+                    "plugin_host.registry.theme_asset_svg_unsafe",
+                    path=path.relative_to(plugin_dir),
+                    detail=svg_error,
+                ))
     if kind in {"map_icon", "map_scene"}:
         validate_map_image(kind, path, path.relative_to(plugin_dir))
     key = path.stem
@@ -330,7 +381,7 @@ def _contribution_from_path(
         elif kind == "theme":
             key = str(data.get("id") or manifest.get("id") or path.stem)
             title = str(data.get("name") or manifest.get("name") or key)
-            _validate_theme_style_declaration(data, manifest, plugin_dir, path)
+            _validate_theme_declaration(data, manifest, plugin_dir, path)
         elif kind == "character_template":
             key = str(data.get("id") or data.get("card_id") or path.stem)
             title = str(data.get("character_name") or data.get("name") or key)

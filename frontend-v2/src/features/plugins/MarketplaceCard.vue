@@ -55,6 +55,7 @@ const { t } = useLocale()
       <NTag v-else size="small">{{ t('pluginTrustCommunity') }}</NTag>
       <NTag v-if="item.distribution === 'bundled'" type="success" size="small">{{ t('pluginBundled') }}</NTag>
       <NTag v-else-if="item.risk_level === 'declarative'" type="success" size="small">{{ t('pluginRiskDeclarative') }}</NTag>
+      <NTag v-if="item.permissions?.includes('theme.style')" type="warning" size="small">{{ t('pluginRiskFullTheme') }}</NTag>
       <NTag v-else-if="item.risk_level === 'unrestricted-process'" type="error" size="small">{{ t('pluginRiskProcess') }}</NTag>
       <NTag v-if="item.commit_sha" type="info" size="small">{{ t('pluginSourcePinned') }}</NTag>
       <NTag v-if="item.approved_artifact_sha256" type="success" size="small">{{ t('pluginArtifactApproved') }}</NTag>

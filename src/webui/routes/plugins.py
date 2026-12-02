@@ -393,6 +393,9 @@ _PLUGIN_ASSET_CONTENT_TYPES = {
     ".ttf": "font/ttf",
     ".otf": "font/otf",
 }
+# A theme asset opened directly is a same-origin document. Sandbox it and block
+# every network/active-content capability even if sanitization ever regresses.
+_PLUGIN_ASSET_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox"
 
 
 async def api_plugin_asset(request: web.Request) -> web.StreamResponse:
@@ -406,6 +409,9 @@ async def api_plugin_asset(request: web.Request) -> web.StreamResponse:
     content_type = _PLUGIN_ASSET_CONTENT_TYPES.get(path.suffix.lower())
     if content_type:
         headers["Content-Type"] = content_type
+    if path.suffix.lower() == ".svg":
+        headers["Content-Security-Policy"] = _PLUGIN_ASSET_CSP
+        headers["Cross-Origin-Resource-Policy"] = "same-origin"
     return web.FileResponse(path, headers=headers)
 
 

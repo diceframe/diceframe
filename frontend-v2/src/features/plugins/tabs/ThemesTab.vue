@@ -8,6 +8,7 @@ defineProps<{
   builtinSkins: readonly BuiltinSkin[]
   skin: SkinName
   pluginThemeId: string
+  pluginThemeError: string
   pluginThemes: PluginTheme[]
   themeOptions: { label: string; value: string }[]
   skinNameKeys: Record<SkinName, string>
@@ -62,6 +63,7 @@ const { t } = useLocale()
       <NButton :disabled="!pluginThemeId" @click="clearPluginTheme">{{ t('clear') }}</NButton>
       <NButton @click="loadPluginThemes">{{ t('refresh') }}</NButton>
     </div>
+    <p v-if="pluginThemeError" class="theme-plugin-error" role="status">{{ t('pluginThemeLoadFailed') }}</p>
     <p v-if="selectedThemeDescription()" class="muted">{{ selectedThemeDescription() }}</p>
     <p v-if="!pluginThemes.length" class="muted">{{ t('noEnabledThemePlugins') }}</p>
   </section>
@@ -134,6 +136,10 @@ const { t } = useLocale()
 
 .theme-plugin-panel p {
   margin: 4px 0 0;
+}
+
+.theme-plugin-error {
+  color: var(--df-danger);
 }
 
 .theme-plugin-controls {

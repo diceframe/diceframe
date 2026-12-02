@@ -2930,7 +2930,9 @@
       "honorsCampaignCopyCode": "76293c58814dd2e9",
       "honorsCampaignCopiedCode": "f4de3bfbfaca12e5",
       "honorsCampaignClaimAll": "80d92ebfd02278b8",
-      "honorsCampaignStarGo": "d75c2cb6ee14f6f2"
+      "honorsCampaignStarGo": "d75c2cb6ee14f6f2",
+      "pluginThemeLoadFailed": "0d86b650b87bc3ef",
+      "pluginRiskFullTheme": "2e47f02be7f4671e"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3123,7 +3125,9 @@
       "honorsCampaignCopyCode": "76293c58814dd2e9",
       "honorsCampaignCopiedCode": "f4de3bfbfaca12e5",
       "honorsCampaignClaimAll": "80d92ebfd02278b8",
-      "honorsCampaignStarGo": "d75c2cb6ee14f6f2"
+      "honorsCampaignStarGo": "d75c2cb6ee14f6f2",
+      "pluginThemeLoadFailed": "0d86b650b87bc3ef",
+      "pluginRiskFullTheme": "2e47f02be7f4671e"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3316,7 +3320,9 @@
       "honorsCampaignCopyCode": "76293c58814dd2e9",
       "honorsCampaignCopiedCode": "f4de3bfbfaca12e5",
       "honorsCampaignClaimAll": "80d92ebfd02278b8",
-      "honorsCampaignStarGo": "d75c2cb6ee14f6f2"
+      "honorsCampaignStarGo": "d75c2cb6ee14f6f2",
+      "pluginThemeLoadFailed": "0d86b650b87bc3ef",
+      "pluginRiskFullTheme": "2e47f02be7f4671e"
     }
   }
 }
