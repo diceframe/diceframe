@@ -224,7 +224,6 @@ function submitLevelUp(attrs: Record<string, number>) {
   <section class="panel character" v-if="player">
     <header class="character-panel-head">
       <h2 class="character-status-pill"><GameGlyph name="d20" :size="13" />{{ t('characterStatus') }}</h2>
-      <div v-if="goldText" class="gold character-gold-pill"><GameGlyph name="coin" :size="13" />{{ goldText }}</div>
     </header>
     <div class="character-profile">
       <div class="character-portrait-shell">
@@ -243,6 +242,7 @@ function submitLevelUp(attrs: Record<string, number>) {
           <span v-if="cs.deceased" class="tag tag-deceased">{{ t('unavailable') }}</span>
           <span v-if="statusLabel" class="tag tag-warn">{{ statusLabel }}</span>
         </div>
+        <div v-if="goldText" class="gold character-gold-pill"><GameGlyph name="coin" :size="13" />{{ goldText }}</div>
       </div>
     </div>
     <div class="character-vitals">
@@ -386,6 +386,8 @@ function submitLevelUp(attrs: Record<string, number>) {
   justify-content: space-between;
   gap: 8px;
   min-height: 28px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--df-border-soft);
 }
 .character-status-pill {
   margin: 0;
@@ -492,6 +494,16 @@ function submitLevelUp(attrs: Record<string, number>) {
 .character-title h3 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--df-font-title); font-size: 1.15rem; line-height: 1.25; }
 .character-subtitle { margin: 0; color: var(--df-text-secondary); font-size: 0.76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .character-status-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.character-title .character-gold-pill {
+  justify-self: end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  color: var(--df-warning);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
 .character-vitals { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
 .stat-row {
   --resource-color: var(--df-accent);
