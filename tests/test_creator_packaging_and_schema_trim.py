@@ -75,6 +75,37 @@ def test_creator_validate_emits_structured_fix_diagnostic_for_missing_config_sch
     assert schema_diag["target_path"] == "config.schema.json"
 
 
+def test_creator_validate_blocks_unsafe_config_schema_fix_target(tmp_path: Path) -> None:
+    store = CreatorProjectStore(
+        tmp_path / "creator",
+        package_checker=lambda _payload: ["Missing ../outside.json"],
+    )
+    created = store.create("owner-1", "Unsafe Schema Pack")["project"]
+    store.update(
+        "owner-1",
+        created["id"],
+        expected_revision=created["revision"],
+        files={
+            "plugin.json": json.dumps({
+                "schema_version": 1,
+                "id": "unsafe-pack",
+                "name": "Unsafe Pack",
+                "version": "1.0.0",
+                "plugin_type": "content-pack",
+                "config_schema": "../outside.json",
+            }),
+        },
+        remove=["config.schema.json"],
+    )
+
+    report = store.validate("owner-1", created["id"])
+    assert report["installable"] is False
+    diags = report.get("diagnostics") or []
+    assert diags
+    assert all(d.get("fix_action") != "create_empty_config_schema" for d in diags)
+    assert all(d.get("code") == "package_validation_error" for d in diags)
+
+
 def test_creator_route_trims_unrelated_global_application_tools() -> None:
     tools = [
         AgentTool("navigate", "nav", {"type": "object", "properties": {}}, lambda a, o: {}, domain="application"),

@@ -93,6 +93,43 @@ const aiWidth = ref(readStoredWidth(AI_WIDTH_KEY, DEFAULT_AI_WIDTH, MIN_AI_WIDTH
 const draggingPane = ref<'nav' | 'ai' | null>(null)
 let activePointerCleanup: (() => void) | null = null
 
+function clampPaneWidths() {
+  const bodyWidth = bodyEl.value?.clientWidth ?? 0
+  if (bodyWidth <= 900) return
+  const available = Math.max(MIN_NAV_WIDTH + (aiCollapsed.value ? 44 : MIN_AI_WIDTH), bodyWidth - RAIL_WIDTH - MIN_CENTER_WIDTH - 10)
+  const rightTaken = aiCollapsed.value ? 44 : aiWidth.value
+  if (navWidth.value + rightTaken > available) {
+    if (!aiCollapsed.value) {
+      const nextAi = Math.max(MIN_AI_WIDTH, available - navWidth.value)
+      aiWidth.value = Math.min(MAX_AI_WIDTH, Math.round(nextAi))
+    }
+    const nextRight = aiCollapsed.value ? 44 : aiWidth.value
+    if (navWidth.value + nextRight > available) {
+      navWidth.value = Math.max(MIN_NAV_WIDTH, Math.min(MAX_NAV_WIDTH, Math.round(available - nextRight)))
+    }
+  }
+}
+
+function stepPaneWidth(pane: 'nav' | 'ai', delta: number) {
+  const bodyWidth = bodyEl.value?.clientWidth || window.innerWidth
+  if (pane === 'nav') {
+    const rightTaken = aiCollapsed.value ? 44 : aiWidth.value
+    const maxAllowed = Math.min(MAX_NAV_WIDTH, Math.max(MIN_NAV_WIDTH, bodyWidth - RAIL_WIDTH - rightTaken - MIN_CENTER_WIDTH))
+    navWidth.value = Math.round(Math.max(MIN_NAV_WIDTH, Math.min(maxAllowed, navWidth.value + delta)))
+    persistWidth(NAV_WIDTH_KEY, navWidth.value)
+  } else {
+    const maxAllowed = Math.min(MAX_AI_WIDTH, Math.max(MIN_AI_WIDTH, bodyWidth - RAIL_WIDTH - navWidth.value - MIN_CENTER_WIDTH))
+    aiWidth.value = Math.round(Math.max(MIN_AI_WIDTH, Math.min(maxAllowed, aiWidth.value - delta)))
+    persistWidth(AI_WIDTH_KEY, aiWidth.value)
+  }
+}
+
+function onSplitterKeydown(pane: 'nav' | 'ai', e: KeyboardEvent) {
+  if (e.key === 'ArrowLeft') { e.preventDefault(); stepPaneWidth(pane, -16) }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); stepPaneWidth(pane, 16) }
+  else if (e.key === 'Home') { e.preventDefault(); resetPaneWidth(pane) }
+}
+
 function startPaneResize(pane: 'nav' | 'ai', e: PointerEvent) {
   e.preventDefault()
   activePointerCleanup?.()
@@ -117,10 +154,14 @@ function startPaneResize(pane: 'nav' | 'ai', e: PointerEvent) {
     persistWidth(pane === 'nav' ? NAV_WIDTH_KEY : AI_WIDTH_KEY, pane === 'nav' ? navWidth.value : aiWidth.value)
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    window.removeEventListener('blur', onUp)
     activePointerCleanup = null
   }
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+  window.addEventListener('blur', onUp)
   activePointerCleanup = onUp
 }
 function resetPaneWidth(pane: 'nav' | 'ai') {
@@ -131,8 +172,16 @@ function resetPaneWidth(pane: 'nav' | 'ai') {
     aiWidth.value = DEFAULT_AI_WIDTH
     persistWidth(AI_WIDTH_KEY, DEFAULT_AI_WIDTH)
   }
+  clampPaneWidths()
 }
-onBeforeUnmount(() => activePointerCleanup?.())
+onMounted(() => {
+  clampPaneWidths()
+  window.addEventListener('resize', clampPaneWidths)
+})
+onBeforeUnmount(() => {
+  activePointerCleanup?.()
+  window.removeEventListener('resize', clampPaneWidths)
+})
 
 const filteredGroups = computed(() => {
   const needle = navSearch.value.trim().toLowerCase()
@@ -322,12 +371,13 @@ async function applyDiagnosticFix(diag: CreatorDiagnostic) {
   if (!project.value || projectAction.value) return
   if (diag.fix_action === 'create_empty_config_schema') {
     const targetPath = (diag.target_path || 'config.schema.json').trim() || 'config.schema.json'
-    await saveFileContent(targetPath, JSON.stringify({ type: 'object', properties: {} }, null, 2) + '\n')
+    const ok = await saveFileContent(targetPath, JSON.stringify({ type: 'object', properties: {} }, null, 2) + '\n')
+    if (!ok) return
     validateDiagnostics.value = []
     publishDiagnostics.value = []
     error.value = ''
-    await runValidate()
     if (publishOpen.value) await runPublish()
+    else await runValidate()
   }
 }
 
@@ -402,15 +452,16 @@ async function runPublish() {
 }
 
 // ── Project actions ─────────────────────────────────────────
-async function saveFileContent(path: string, content: string) {
-  if (!project.value || projectAction.value) return
+async function saveFileContent(path: string, content: string): Promise<boolean> {
+  if (!project.value || projectAction.value) return false
   projectAction.value = 'save'
   try {
     const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, files: { [path]: content } })
     project.value = r.project
     if (path.startsWith('manuscript/')) { manuscriptDiff.value = {}; void loadCompile() }
     notice.value = zh.value ? '已保存' : 'Saved'
-  } catch (e) { error.value = String(e) }
+    return true
+  } catch (e) { error.value = String(e); return false }
   finally { projectAction.value = '' }
 }
 
@@ -700,10 +751,15 @@ watch(projectId, load)
         :class="{ active: draggingPane === 'nav' }"
         data-testid="wb-splitter-nav"
         role="separator"
+        tabindex="0"
         aria-orientation="vertical"
+        :aria-valuemin="MIN_NAV_WIDTH"
+        :aria-valuemax="MAX_NAV_WIDTH"
+        :aria-valuenow="navWidth"
         :title="zh ? '拖动调整目录宽度，双击重置' : 'Drag to resize navigation; double-click to reset'"
         @pointerdown="startPaneResize('nav', $event)"
         @dblclick="resetPaneWidth('nav')"
+        @keydown="onSplitterKeydown('nav', $event)"
       />
 
       <main class="wb-center">
@@ -730,10 +786,15 @@ watch(projectId, load)
         :class="{ active: draggingPane === 'ai' }"
         data-testid="wb-splitter-ai"
         role="separator"
+        tabindex="0"
         aria-orientation="vertical"
+        :aria-valuemin="MIN_AI_WIDTH"
+        :aria-valuemax="MAX_AI_WIDTH"
+        :aria-valuenow="aiWidth"
         :title="zh ? '拖动调整 AI 助手宽度，双击重置' : 'Drag to resize AI panel; double-click to reset'"
         @pointerdown="startPaneResize('ai', $event)"
         @dblclick="resetPaneWidth('ai')"
+        @keydown="onSplitterKeydown('ai', $event)"
       />
       <aside v-if="!aiCollapsed" class="wb-ai" :style="{ width: `${aiWidth}px` }" :aria-label="zh ? 'AI 助手' : 'AI assistant'">
         <CreatorAssistantPanel
@@ -799,7 +860,7 @@ watch(projectId, load)
 .wb-life-chip.active { color: var(--df-interactive-strong); border-color: color-mix(in srgb, var(--df-interactive) 42%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 12%, transparent); font-weight: 700; }
 .wb-life-icon { position: relative; font-size: 15px; line-height: 1; }
 .wb-life-label { line-height: 1.1; white-space: nowrap; }
-.wb-life-dot { position: absolute; top: -2px; right: -6px; width: 6px; height: 6px; border-radius: 50%; background: var(--df-border-soft); }
+.wb-life-dot { display: inline-block; position: absolute; top: -2px; right: -6px; width: 6px; height: 6px; border-radius: 50%; background: var(--df-border-soft); }
 .wb-life-chip.is-done .wb-life-dot { background: var(--df-success-strong, #2e7d32); }
 .wb-life-chip.is-opt .wb-life-dot { border: 1px dashed var(--df-text-muted); background: transparent; }
 .wb-life-chip.is-todo .wb-life-dot { background: var(--df-border-soft); }

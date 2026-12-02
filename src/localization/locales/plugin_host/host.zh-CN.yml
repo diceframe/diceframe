@@ -22,6 +22,8 @@
   config_schema_invalid_json: "配置声明文件 %{path} 不是有效 JSON"
   config_schema_missing: "插件包缺少配置声明文件：%{path}（如无需自定义配置，可在根目录添加空的 {\"type\": \"object\", \"properties\": {}}）"
   config_schema_not_object: "配置 Schema 必须是 object"
+  package_file_missing: "插件包缺少必要文件：%{path}"
+  pre_install_check_failed: "安装前校验失败：%{error}"
   default_locale_empty: "default_locale 不能为空"
   docs_missing: "插件说明文档不存在"
   docs_not_provided: "该插件未提供说明文档"

@@ -22,6 +22,8 @@
   config_schema_invalid_json: "The configuration schema file %{path} is not valid JSON"
   config_schema_missing: "The plugin package is missing its configuration schema file: %{path} (if no settings are needed, add {\"type\": \"object\", \"properties\": {}} at the package root)"
   config_schema_not_object: "The configuration schema must be an object"
+  package_file_missing: "Missing required package file: %{path}"
+  pre_install_check_failed: "Pre-install check failed: %{error}"
   default_locale_empty: "default_locale cannot be empty"
   docs_missing: "The plugin documentation does not exist"
   docs_not_provided: "This plugin does not provide documentation"

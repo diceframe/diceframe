@@ -253,7 +253,7 @@ class PluginStorage:
         plugin_type = manifest_validation.plugin_type(manifest)
         if plugin_type not in _PLUGIN_TYPES:
             raise ValueError(t("plugin_host.host.plugin_type_unsupported", plugin_type=plugin_type))
-        rel_schema = str(manifest.get("config_schema") or "config.schema.json").replace("\\", "/").strip()
+        rel_schema = str(manifest.get("config_schema") or "").replace("\\", "/").strip() or "config.schema.json"
         schema_path = (plugin_dir / rel_schema).resolve()
         manifest_validation.ensure_inside(plugin_dir, schema_path)
         if not schema_path.is_file():

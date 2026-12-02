@@ -27,6 +27,7 @@ from typing import Any, Callable, Iterator
 from src.creator.manuscript import (
     CompileResult, adventure_structure, compile_project, is_manuscript_path, manuscript_paths,
 )
+from src.localization.messages import t
 
 
 _PROJECT_ID_RE = re.compile(r"^project-[a-zA-Z0-9_-]{8,48}$")
@@ -853,7 +854,9 @@ class CreatorProjectStore:
         if compile_errors:
             return {"ok": False, "project_id": project["id"], "revision": project["revision"],
                     "digest": project["digest"], "manifest": {}, "errors": compile_errors,
-                    "package_check": None, "installable": False}
+                    "package_check": None,
+                    "diagnostics": [{"code": "compile_error", "message": item} for item in compile_errors],
+                    "installable": False}
         errors: list[str] = []
         manifest: dict[str, Any] = {}
         raw_manifest = files.get("plugin.json")
@@ -880,25 +883,38 @@ class CreatorProjectStore:
         package_check: dict[str, Any] | None = None
         if self._package_checker is not None and not errors:
             plugin_id = str(manifest.get("id") or "").strip()
-            rel_schema = str(manifest.get("config_schema") or "config.schema.json").replace("\\", "/").strip()
+            raw_schema = str(manifest.get("config_schema") or "").replace("\\", "/").strip() or "config.schema.json"
+            safe_schema_path: str | None = None
+            candidate_schema = raw_schema
+            while candidate_schema.startswith("./"):
+                candidate_schema = candidate_schema[2:]
+            if not raw_schema.startswith("/") and ":" not in candidate_schema:
+                try:
+                    safe_schema_path = self._file_path(candidate_schema)
+                except ValueError:
+                    safe_schema_path = None
             try:
                 package_errors = list(self._package_checker(
                     self._package_payload(plugin_id, files)) or [])
             except ValueError as exc:
                 package_errors = [str(exc)]
             except FileNotFoundError as exc:
-                missing_name = Path(str(getattr(exc, "filename", "") or "")).name or rel_schema
-                package_errors = [f"Missing required package file: {missing_name}"]
+                missing_name = Path(str(getattr(exc, "filename", "") or "")).name or raw_schema
+                package_errors = [t("plugin_host.host.package_file_missing", path=missing_name)]
             except Exception as exc:  # noqa: BLE001 - 校验器故障也视为不可安装
-                package_errors = [f"Pre-install check failed: {type(exc).__name__}"]
+                package_errors = [t("plugin_host.host.pre_install_check_failed", error=type(exc).__name__)]
             package_check = {"ok": not package_errors, "errors": package_errors}
             for item in package_errors:
-                if rel_schema and rel_schema not in files and rel_schema in item:
+                if (
+                    safe_schema_path
+                    and safe_schema_path not in files
+                    and (safe_schema_path in item or raw_schema in item)
+                ):
                     diagnostics.append({
                         "code": "plugin_config_schema_missing",
                         "message": item,
                         "fix_action": "create_empty_config_schema",
-                        "target_path": rel_schema,
+                        "target_path": safe_schema_path,
                     })
                 else:
                     diagnostics.append({
