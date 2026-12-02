@@ -18,9 +18,11 @@ import aiohttp
 
 from src.localization.messages import t as _t
 from .local_models import (
+    ESPEAK_FILES,
     LocalKokoroModelManager,
     LocalTtsModelError,
     MODEL_ID,
+    REQUIRED_FILES,
     parse_kokoro_speaker_id,
 )
 
@@ -72,12 +74,30 @@ class LocalKokoroService:
                 if await self._check_health(self._port):
                     return f"http://127.0.0.1:{self._port}", self._worker_token
             status = self.manager.verify_installed(MODEL_ID)
+            # A failed integrity check must block loading the corrupt file even
+            # before the optional runtime is inspected.
+            if not status["installed"]:
+                broken = [
+                    *status["hash_mismatch"],
+                    *status["size_mismatch"],
+                    *status["empty"],
+                ]
+                all_wanted = len(REQUIRED_FILES) + len(ESPEAK_FILES)
+                never_downloaded = (
+                    not broken
+                    and len(status["missing"]) == all_wanted
+                    and status["metadata_state"] == "missing"
+                )
+                if never_downloaded:
+                    raise LocalTtsModelError(_t("tts.service.local_model_not_downloaded"))
+                detail_files = ", ".join(dict.fromkeys((*broken, *status["missing"])))
+                raise LocalTtsModelError(
+                    _t("tts.service.local_model_integrity_failed", files=detail_files or status["model_id"])
+                )
             if not status["runtime_available"]:
                 raise LocalTtsModelError(
                     _t("tts.service.local_runtime_install_advice", detail=status["runtime_detail"], hint=status["runtime_install_hint"])
                 )
-            if not status["installed"]:
-                raise LocalTtsModelError(_t("tts.service.local_model_not_downloaded"))
 
             self.stop_sync()
             port = _find_free_loopback_port()
