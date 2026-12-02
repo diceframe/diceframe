@@ -5,6 +5,7 @@ from src.tts.local_models import (
     ESPEAK_FILES,
     INSTALL_META,
     MODEL_ID,
+    MODEL_REVISION,
     PINNED_FILE_SHA256,
     REQUIRED_FILES,
     LocalKokoroModelManager,
@@ -26,8 +27,10 @@ def _seed(models_dir: Path, sha_overrides: dict[str, str] | None = None) -> Path
 
 
 def test_pins_cover_every_required_file() -> None:
-    for rel in REQUIRED_FILES:
+    for rel in (*REQUIRED_FILES, *ESPEAK_FILES):
         assert len(PINNED_FILE_SHA256[rel]) == 64
+    assert len(MODEL_REVISION) == 40
+    assert all(char in "0123456789abcdef" for char in MODEL_REVISION)
 
 
 def test_verify_flags_pinned_hash_mismatch(tmp_path: Path) -> None:

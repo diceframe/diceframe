@@ -28,6 +28,10 @@ from src.localization.messages import t as _t
 MODEL_ID = "kokoro-int8-multi-lang-v1_1"
 MODEL_LICENSE = "Apache-2.0"
 MODEL_REPO = "csukuangfj/kokoro-int8-multi-lang-v1_1"
+# Pinned Hugging Face commit: the hashes below belong to THIS revision. Requests
+# to every source use it, so an upstream `main` change can never silently break
+# an install that already has a fixed hash list.
+MODEL_REVISION = "1355334be009ccce397060ee639a874137a128fa"
 MODEL_SOURCES = (
     "https://huggingface.co",
     "https://hf-mirror.com",
@@ -58,6 +62,17 @@ PINNED_FILE_SHA256 = {
     "tokens.txt": "931ab2df2400cd65d580a22402024c2347ced8ae9ea300e545144b1aacc48e14",
     "lexicon-us-en.txt": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14",
     "lexicon-zh.txt": "fea060803db3e59193987f1a3436f56917bda09f3b3595b6588e46ae60cebf93",
+    "espeak-ng-data/phondata": "4e0288957874029a8c3c9f41a8f517ad4bf18127046decbdd4b9d1d6807ce3a3",
+    "espeak-ng-data/phondata-manifest": "7b387af0702c7cf0b61f0bead68feded0bd8e1620729b0b252e76acbc30d3813",
+    "espeak-ng-data/phonindex": "3ca7b8fa3b42624e4b0f152707e7a39245fce569aa99ea47c055d9e622fcf0c4",
+    "espeak-ng-data/phontab": "886f3fa402cb0ba73d483aa8ad000af47a6b7cc06293c75a97913fba68a530f6",
+    "espeak-ng-data/intonations": "3f8af65fd3eda9759a10f021d61361c120871f463515229c925995c7f90918cc",
+    "espeak-ng-data/en_dict": "71bd330ba8a2e3e8076e631508208ef49449d6147c17b7bd2b4b1e1468292e35",
+    "espeak-ng-data/cmn_dict": "109aaa7708d3727382acb3ae41d8e2094a7e2bb9f651a81835be22a6f08071fe",
+    "espeak-ng-data/lang/gmw/en": "4605d5330801de3641c6e366d15f129ea1f5ffbce8722642aba01ace07ab9c83",
+    "espeak-ng-data/lang/gmw/en-US": "41534c2a22df5dd4f1052ff9e1a33a3ea7bff5a26b5c02bdad5ba8ddb7524704",
+    "espeak-ng-data/lang/sit/cmn": "a130a38e3b622735c2401cb37f6719f46995e84a133729185cef9a543ec0b072",
+    "espeak-ng-data/lang/sit/cmn-Latn-pinyin": "14c2fc097db280416b688c2bf97de2e5da532c279754020fde7bf6cd624cdd10",
 }
 
 ESPEAK_FILES = (
@@ -274,6 +289,7 @@ class LocalKokoroModelManager:
                     meta = {
                         "model_id": MODEL_ID,
                         "repo": MODEL_REPO,
+                        "revision": MODEL_REVISION,
                         "license": MODEL_LICENSE,
                         "source": f"{base_url.rstrip('/')}/{MODEL_REPO}",
                         "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -317,7 +333,7 @@ class LocalKokoroModelManager:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             for idx, rel in enumerate(files):
                 encoded_rel = "/".join(quote(part, safe="") for part in rel.split("/"))
-                url = f"{base_url.rstrip('/')}/{MODEL_REPO}/resolve/main/{encoded_rel}"
+                url = f"{base_url.rstrip('/')}/{MODEL_REPO}/resolve/{MODEL_REVISION}/{encoded_rel}"
                 dest = staging / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 sha256 = hashlib.sha256()
