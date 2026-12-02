@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from typing import Any
 
 from src.engine.world.contracts import canonical_id, validate_source_ref
@@ -125,6 +127,29 @@ def dedupe_cards(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [seen[signature] for signature in order]
 
 
+_MAX_DISPLAY_NUMBER = 1_000_000
+
+
+def _display_number(value: Any) -> float | None:
+    """Finite, non-bool, reasonably sized number for display; else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or abs(number) > _MAX_DISPLAY_NUMBER:
+        return None
+    return number
+
+
+def _display_int(value: Any) -> int | None:
+    number = _display_number(value)
+    if number is None or not number.is_integer():
+        return None
+    return int(number)
+
+
 def project_card_preview(card: dict[str, Any]) -> dict[str, Any]:
     """Build a lightweight read-only display summary for card gallery views.
 
@@ -138,10 +163,10 @@ def project_card_preview(card: dict[str, Any]) -> dict[str, Any]:
     ruleset_char = card.get("ruleset_character")
     if isinstance(ruleset_char, dict):
         prog = ruleset_char.get("progression")
-        if isinstance(prog, dict) and isinstance(prog.get("level"), (int, float)):
-            level = int(prog["level"])
-    if level is None and isinstance(card.get("level"), (int, float)):
-        level = int(card["level"])
+        if isinstance(prog, dict):
+            level = _display_int(prog.get("level"))
+    if level is None:
+        level = _display_int(card.get("level"))
     if level is not None and level <= 0:
         level = None
 
@@ -165,16 +190,18 @@ def project_card_preview(card: dict[str, Any]) -> dict[str, Any]:
     highlights: list[dict[str, Any]] = []
     if isinstance(ruleset_char, dict):
         derived = ruleset_char.get("derived")
-        if isinstance(derived, dict) and isinstance(derived.get("armor_class"), (int, float)):
-            highlights.append({"key": "ac", "value": int(derived["armor_class"])})
+        if isinstance(derived, dict):
+            armor_class = _display_int(derived.get("armor_class"))
+            if armor_class is not None:
+                highlights.append({"key": "ac", "value": armor_class})
     raw_attrs = card.get("attributes")
     if isinstance(raw_attrs, dict):
         numeric_attrs: list[tuple[str, int | float]] = []
         for attr_key, attr_val in raw_attrs.items():
-            if isinstance(attr_val, bool):
+            number = _display_number(attr_val)
+            if number is None:
                 continue
-            if isinstance(attr_val, (int, float)):
-                numeric_attrs.append((str(attr_key), int(attr_val) if float(attr_val).is_integer() else round(float(attr_val), 1)))
+            numeric_attrs.append((str(attr_key), int(number) if number.is_integer() else round(number, 1)))
         numeric_attrs.sort(key=lambda item: item[1], reverse=True)
         for attr_key, attr_val in numeric_attrs[: max(0, 3 - len(highlights))]:
             highlights.append({"key": attr_key, "value": attr_val})

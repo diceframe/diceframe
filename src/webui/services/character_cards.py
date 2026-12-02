@@ -264,7 +264,11 @@ def list_character_cards(
         )
         if metadata is not None:
             visible["ruleset_runtime"] = metadata
-        visible["card_preview"] = project_card_preview(visible)
+        try:
+            visible["card_preview"] = project_card_preview(visible)
+        except Exception:
+            # One malformed legacy card must not break the whole library listing.
+            pass
         visible_cards.append(visible)
     return {"cards": visible_cards, "total": len(visible_cards)}
 

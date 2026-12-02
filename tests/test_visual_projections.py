@@ -153,3 +153,25 @@ def test_list_games_projects_rule_name_party_preview_and_last_recap() -> None:
     assert row["party_preview"][0]["character_name"] == "Aerin"
     assert row["party_preview"][0]["level"] == 4
     assert row["party_preview"][1]["level"] == 6
+
+
+def test_card_preview_tolerates_bad_numbers_and_shapes() -> None:
+    import json
+
+    card = {
+        "level": True,
+        "identity": "not-a-dict",
+        "attributes": {"str": True, "nan": float("nan"), "inf": float("inf"), "huge": 1e30, "ok": 12},
+        "ruleset_character": {
+            "progression": {"level": float("nan")},
+            "derived": {"armor_class": 1e30},
+        },
+    }
+    preview = project_card_preview(card)
+    assert preview["level"] is None
+    assert [row["key"] for row in preview["highlights"]] == ["ok"]
+    assert preview["subtitle"] == ""
+    json.dumps(preview, allow_nan=False)
+
+    # Wrong container shapes degrade quietly instead of raising.
+    project_card_preview({"identity": "oops", "attributes": [1, 2], "ruleset_character": []})
