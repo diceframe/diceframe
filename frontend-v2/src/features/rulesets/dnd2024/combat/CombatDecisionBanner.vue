@@ -119,17 +119,13 @@ const outcomeSummary = computed<{ tone: 'blocks' | 'warn'; text: string } | null
   if (previewFeature && typeof previewFeature.reduced_damage === 'number') {
     return {
       tone: 'blocks',
-      text: props.zh
-        ? `✓ ${primaryFeature.name}：本次伤害 ${damageAmount} → ${previewFeature.reduced_damage}`
-        : `✓ ${primaryFeature.name}: damage ${damageAmount} → ${previewFeature.reduced_damage}`,
+      text: props.copy.reactionReducedDamage(primaryFeature.name, damageAmount, previewFeature.reduced_damage),
     }
   }
   if (previewFeature?.reduction_dice) {
     return {
       tone: 'blocks',
-      text: props.zh
-        ? `✓ ${primaryFeature.name}：可掷 ${previewFeature.reduction_dice} 减免本次伤害`
-        : `✓ ${primaryFeature.name}: roll ${previewFeature.reduction_dice} to reduce damage`,
+      text: props.copy.reactionReductionDice(primaryFeature.name, previewFeature.reduction_dice),
     }
   }
   return null

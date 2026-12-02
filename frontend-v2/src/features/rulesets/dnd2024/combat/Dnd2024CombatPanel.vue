@@ -1159,9 +1159,9 @@ onMounted(() => {
           :class="{ active: quickMode }"
           data-testid="combat-quick-mode"
           :aria-pressed="quickMode"
-          :title="zh ? '开启后普通攻击、戏法、移动与结束回合一键执行，高环法术与资源仍保留确认' : 'Execute routine attacks, cantrips, moves, and end-turn in one click while keeping confirmation for leveled spells'"
+          :title="copy.quickModeHint"
           @click="toggleQuickMode"
-        >⚡ {{ zh ? (quickMode ? '极速出招：开' : '极速出招') : (quickMode ? 'Quick: ON' : 'Quick') }}</button>
+        >⚡ {{ quickMode ? copy.quickModeOn : copy.quickModeOff }}</button>
         <button :disabled="busy" @click="load()">{{ copy.refresh }}</button>
       </div>
     </header>
@@ -1423,7 +1423,7 @@ onMounted(() => {
                     @click="selectedSpellRef = spellItem.spell_ref"
                   >
                     <strong>{{ spellItem.name }}</strong>
-                    <small>{{ spellItem.level ? `Lv ${spellItem.level}` : (zh ? '戏法' : 'Cantrip') }}</small>
+                    <small>{{ spellItem.level ? `Lv ${spellItem.level}` : copy.cantripLabel }}</small>
                   </button>
                 </div>
                 <label>{{ copy.spell }}
