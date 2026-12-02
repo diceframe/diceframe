@@ -246,7 +246,7 @@ describe('LorebookView perspective inspector', () => {
     expect(book.find('.lore-context-controls [data-testid="book-actions"]').exists()).toBe(true)
     expect(book.find('.lore-context-controls .lore-book-meta').exists()).toBe(true)
     expect(grid.find(':scope > .lore-book-meta').exists()).toBe(false)
-    expect(wrapper.find('.archive-hero .section-kicker').exists()).toBe(true)
+    expect(wrapper.find('.content-page-heading .content-page-heading-kicker').exists()).toBe(true)
     wrapper.unmount()
   })
 

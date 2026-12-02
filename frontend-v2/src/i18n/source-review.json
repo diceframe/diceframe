@@ -2825,7 +2825,15 @@
       "creatorExportLanguages": "70a74907d83137b5",
       "creatorExportLanguagesHint": "10c1a92337e6eeb9",
       "modulesLanguagesUndeclared": "880654cda96314a4",
-      "creatorHeroTitle": "95ac5714533439d0"
+      "creatorHeroTitle": "95ac5714533439d0",
+      "kpQuestionAction": "c8c68523078622ce",
+      "kpQuestionTitle": "c8c68523078622ce",
+      "kpQuestionAsking": "d3dad8b022977df9",
+      "kpQuestionAnswer": "acf08431d4990fad",
+      "kpQuestionPartyBoundary": "1506defbf2c6abb9",
+      "kpQuestionBoundary": "9e7dc4c96d45cfb7",
+      "tableTalkGm": "1c724c5b7c9b2fb9",
+      "headerAllTablesLobby": "7ea85e03d0499972"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -2913,7 +2921,15 @@
       "creatorExportLanguages": "70a74907d83137b5",
       "creatorExportLanguagesHint": "10c1a92337e6eeb9",
       "modulesLanguagesUndeclared": "880654cda96314a4",
-      "creatorHeroTitle": "95ac5714533439d0"
+      "creatorHeroTitle": "95ac5714533439d0",
+      "kpQuestionAction": "c8c68523078622ce",
+      "kpQuestionTitle": "c8c68523078622ce",
+      "kpQuestionAsking": "d3dad8b022977df9",
+      "kpQuestionAnswer": "acf08431d4990fad",
+      "kpQuestionPartyBoundary": "1506defbf2c6abb9",
+      "kpQuestionBoundary": "9e7dc4c96d45cfb7",
+      "tableTalkGm": "1c724c5b7c9b2fb9",
+      "headerAllTablesLobby": "7ea85e03d0499972"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3001,7 +3017,15 @@
       "creatorExportLanguages": "70a74907d83137b5",
       "creatorExportLanguagesHint": "10c1a92337e6eeb9",
       "modulesLanguagesUndeclared": "880654cda96314a4",
-      "creatorHeroTitle": "95ac5714533439d0"
+      "creatorHeroTitle": "95ac5714533439d0",
+      "kpQuestionAction": "c8c68523078622ce",
+      "kpQuestionTitle": "c8c68523078622ce",
+      "kpQuestionAsking": "d3dad8b022977df9",
+      "kpQuestionAnswer": "acf08431d4990fad",
+      "kpQuestionPartyBoundary": "1506defbf2c6abb9",
+      "kpQuestionBoundary": "9e7dc4c96d45cfb7",
+      "tableTalkGm": "1c724c5b7c9b2fb9",
+      "headerAllTablesLobby": "7ea85e03d0499972"
     }
   }
 }
