@@ -8,7 +8,7 @@ import { moduleApi } from '@/api/modules'
 import { pluginApi } from '@/api/plugins'
 import { promptEnableAfterInstall } from '@/features/plugins/installEnable'
 import type { AgentTask } from '@/api/assistant'
-import { creatorCopy } from './copy'
+import { creatorCopy, creatorSyncCopy } from './copy'
 import { detectProjectKind } from './contentOverview'
 import CreatorAssistantPanel from './CreatorAssistantPanel.vue'
 import SubmissionWizard from './SubmissionWizard.vue'
@@ -24,6 +24,7 @@ const router = useRouter()
 const { locale, t } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
 const copy = computed(() => creatorCopy(locale.value))
+const syncCopy = computed(() => creatorSyncCopy(locale.value))
 
 const projectId = computed(() => String(route.params.projectId || ''))
 const initialPrompt = computed(() => String(route.query.prompt || ''))
@@ -515,18 +516,16 @@ watch(projectId, load)
     <p v-else-if="notice" class="wb-notice" role="status">{{ notice }}</p>
     <div v-if="pendingAgentUpdate" class="wb-agent-update" role="status" data-testid="creator-agent-update-banner">
       <span>
-        {{ zh
-          ? `AI 助手已更新工程（r${pendingAgentUpdate.revision}）${pendingAgentUpdate.paths.length ? `：${pendingAgentUpdate.paths.slice(0, 2).join('、')}${pendingAgentUpdate.paths.length > 2 ? ` 等 ${pendingAgentUpdate.paths.length} 个文件` : ''}` : ''}，目录已同步。`
-          : `AI updated project (r${pendingAgentUpdate.revision})${pendingAgentUpdate.paths.length ? `: ${pendingAgentUpdate.paths.slice(0, 2).join(', ')}${pendingAgentUpdate.paths.length > 2 ? ` (+${pendingAgentUpdate.paths.length - 2} more)` : ''}` : ''}. Directory synced.` }}
+        {{ syncCopy.agentUpdatedSummary(pendingAgentUpdate.revision, pendingAgentUpdate.paths) }}
       </span>
       <button v-if="pendingAgentUpdate.paths.length" type="button" class="wb-btn wb-playtest" data-testid="creator-agent-view-changes" @click="openAgentUpdatedPath">
-        {{ zh ? '查看并更新预览' : 'View & refresh preview' }}
+        {{ syncCopy.viewAndRefreshPreview }}
       </button>
       <button type="button" class="wb-btn" data-testid="creator-agent-refresh-preview" @click="refreshActivePreview">
-        {{ zh ? '刷新当前预览' : 'Refresh preview' }}
+        {{ syncCopy.refreshPreview }}
       </button>
       <button type="button" class="wb-btn" @click="pendingAgentUpdate = null">
-        {{ zh ? '知道了' : 'Dismiss' }}
+        {{ syncCopy.dismiss }}
       </button>
     </div>
     <div v-if="loading" class="wb-loading muted">{{ t('modulesLoading') }}</div>

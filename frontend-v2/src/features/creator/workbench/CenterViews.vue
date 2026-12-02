@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
+import { useLocale } from '@/composables/useLocale'
+import { creatorSyncCopy } from '../copy'
 import { computeContentOverview } from '../contentOverview'
 import { manuscriptPaths, parseSections } from '../manuscript/structure'
 import { renderSafeMarkdown } from '@/utils/markdown'
@@ -34,6 +36,8 @@ const emit = defineEmits<{
   'import-files': [files: Record<string, string>]
 }>()
 
+const { locale } = useLocale()
+const syncCopy = computed(() => creatorSyncCopy(locale.value))
 const overview = computed(() => computeContentOverview(props.files, props.kind, props.zh))
 
 // ── Source editor ───────────────────────────────────────────
@@ -457,12 +461,12 @@ watch(() => props.refreshToken, () => {
 
 <template>
   <div v-if="externalUpdatePending" class="cw-external-update" role="status" data-testid="center-external-update">
-    <span>{{ zh ? `当前文件已在后台更新（r${revision}），是否用最新内容刷新预览？` : `Current file updated to r${revision}. Refresh preview with latest content?` }}</span>
+    <span>{{ syncCopy.centerExternalUpdated(revision) }}</span>
     <button type="button" class="cw-btn primary" data-testid="center-reload-latest" @click="syncActiveViewFromFiles(false)">
-      {{ zh ? '刷新预览' : 'Refresh preview' }}
+      {{ syncCopy.refreshPreviewShort }}
     </button>
     <button type="button" class="cw-btn" @click="externalUpdatePending = false">
-      {{ zh ? '保留当前编辑' : 'Keep my edits' }}
+      {{ syncCopy.keepEdits }}
     </button>
   </div>
 

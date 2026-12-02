@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useLocale } from '@/composables/useLocale'
+import { creatorSyncCopy } from '../copy'
 import { renderSafeMarkdown } from '@/utils/markdown'
 import type { ManuscriptDiff } from './diff'
 import { changedHunks } from './diff'
@@ -29,6 +30,7 @@ const emit = defineEmits<{
 
 const { locale } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
+const syncCopy = computed(() => creatorSyncCopy(locale.value))
 
 const paths = computed(() => manuscriptPaths(props.files))
 const selectedPath = ref(paths.value[0] || '')
@@ -219,9 +221,9 @@ function remove(path: string) {
       </div>
 
       <div v-if="editing && externalUpdatePending" class="ms-external-update" role="status" data-testid="manuscript-external-update">
-        <span>{{ zh ? `此稿件已在后台更新（r${revision}），是否用最新内容更新编辑与预览？` : `This manuscript updated to r${revision}. Load latest into editor & preview?` }}</span>
-        <button type="button" class="ms-action primary" data-testid="manuscript-reload-latest" @click="reloadLatestIntoEditor">{{ zh ? '更新预览与内容' : 'Load latest' }}</button>
-        <button type="button" class="ms-action" @click="externalUpdatePending = false">{{ zh ? '保留当前草稿' : 'Keep draft' }}</button>
+        <span>{{ syncCopy.manuscriptExternalUpdated(revision) }}</span>
+        <button type="button" class="ms-action primary" data-testid="manuscript-reload-latest" @click="reloadLatestIntoEditor">{{ syncCopy.loadLatest }}</button>
+        <button type="button" class="ms-action" @click="externalUpdatePending = false">{{ syncCopy.keepDraft }}</button>
       </div>
 
       <div v-if="editing" class="ms-editor-split">
