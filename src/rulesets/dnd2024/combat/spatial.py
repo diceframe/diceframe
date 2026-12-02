@@ -167,8 +167,10 @@ def fits_board(board: Mapping[str, Any], position: Mapping[str, Any]) -> bool:
 
 
 #: 体型占几格。2024 规则里 Tiny/Small/Medium 都是一个 5 尺格，Large 2×2，
-#: Huge 3×3，Gargantuan 4×4。这是 token 的几何事实，与区域形状（谁在锥形里）
-#: 是两条独立的数据：区域投影读的是"哪些格被覆盖"，不读体型。
+#: Huge 3×3，Gargantuan 4×4。这是 token 的几何事实，也是区域判定的右操作数：
+#: "这只单位在不在区域内"问的是形状与**它自己的底座**有没有正面积相交
+#: （S0-GEO2 D4），所以这里算出来的 w/h 会一路走到 `area_intersects_position`。
+#: 在 S0-GEO2 之前，区域投影读的是"哪些格被覆盖"，与体型无关；现在有关了。
 _SIZE_FOOTPRINT = {
     "tiny": 1, "small": 1, "medium": 1,
     "large": 2, "huge": 3, "gargantuan": 4,
