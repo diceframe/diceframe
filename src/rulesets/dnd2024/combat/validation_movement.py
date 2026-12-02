@@ -25,6 +25,8 @@ class CombatValidationMovementMixin:
         _actor_view: Any
         _declared_action: Any
         catalog: Any
+        _distance: Any
+        _spell_target_visible: Any
 
     def _validate_convert_intent(
         self, intent: dict[str, Any], intent_type: str, actor: dict[str, Any],

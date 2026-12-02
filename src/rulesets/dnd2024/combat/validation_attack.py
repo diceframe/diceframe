@@ -36,6 +36,7 @@ class CombatValidationAttackMixin:
         bundle: Any
         _spend_action_resource: Any
         _distance: Any
+        _save_action_space_error: Any
         _feature_character: Any
         _feature_used_this_turn: Any
         attacked_this_turn: Any
