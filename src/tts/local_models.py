@@ -11,7 +11,6 @@ import asyncio
 import hashlib
 import importlib.util
 import json
-import re
 import shutil
 import threading
 import time
@@ -36,7 +35,6 @@ MODEL_SOURCES = (
 MODEL_APPROX_BYTES = 183_000_000
 MAX_SINGLE_FILE_BYTES = 260 * 1024 * 1024
 MAX_TOTAL_DOWNLOAD_BYTES = 320 * 1024 * 1024
-_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$", re.IGNORECASE)
 _MANAGER_LOCKS_GUARD = threading.Lock()
 _MANAGER_LOCKS: dict[str, threading.RLock] = {}
 SAMPLE_RATE = 24000
@@ -49,6 +47,18 @@ REQUIRED_FILES = (
     "lexicon-us-en.txt",
     "lexicon-zh.txt",
 )
+
+# Pinned official SHA-256 of the required files. HuggingFace serves this repo
+# through Xet storage, where the CDN ``ETag`` is a xet/xorb hash rather than the
+# file's SHA-256, so trusting ETag produced a permanent "hash mismatch". Pin the
+# real digests the same way the embedding catalog does and stop trusting ETag.
+PINNED_FILE_SHA256 = {
+    "model.int8.onnx": "05d793700b0b507f760c183c0e39bdd6a97b43d32fdc7bf7b54a5179f1b11222",
+    "voices.bin": "e64a5a581d8c2a350d848f51c3121657cd83aa07ed6109172177345874a7244c",
+    "tokens.txt": "931ab2df2400cd65d580a22402024c2347ced8ae9ea300e545144b1aacc48e14",
+    "lexicon-us-en.txt": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14",
+    "lexicon-zh.txt": "fea060803db3e59193987f1a3436f56917bda09f3b3595b6588e46ae60cebf93",
+}
 
 ESPEAK_FILES = (
     "espeak-ng-data/phondata",
@@ -191,7 +201,13 @@ class LocalKokoroModelManager:
                     size_mismatch.append(str(rel))
             except OSError:
                 size_mismatch.append(str(rel))
-        installed = not missing and not size_mismatch and bool(meta)
+        hash_mismatch: list[str] = []
+        for rel, pinned in PINNED_FILE_SHA256.items():
+            recorded = recorded_files.get(rel)
+            recorded_sha = str(recorded.get("sha256") if isinstance(recorded, dict) else "").lower()
+            if recorded_sha and recorded_sha != pinned:
+                hash_mismatch.append(str(rel))
+        installed = not missing and not size_mismatch and not hash_mismatch and bool(meta)
         runtime = check_local_tts_runtime()
         return {
             "model_id": MODEL_ID,
@@ -208,6 +224,7 @@ class LocalKokoroModelManager:
             "source": str(meta.get("source") or f"https://huggingface.co/{MODEL_REPO}"),
             "missing": missing,
             "size_mismatch": size_mismatch,
+            "hash_mismatch": hash_mismatch,
             "speakers": SPEAKER_COUNT,
             "sample_rate": SAMPLE_RATE,
             "installing": self._installing,
@@ -310,8 +327,10 @@ class LocalKokoroModelManager:
                         raise LocalTtsModelError(
                             _t("tts.service.local_download_http", status=resp.status, file=rel, source=base_url)
                         )
-                    raw_etag = str(resp.headers.get("X-Linked-Etag") or resp.headers.get("ETag") or "").strip().strip('"').strip("W/").strip('"')
-                    expected_sha = raw_etag.lower() if _SHA256_HEX_RE.match(raw_etag) else ""
+                    # Only the pinned digest is authoritative. Mirror/CDN ETags
+                    # (e.g. HuggingFace Xet xorb hashes) are not the file SHA-256,
+                    # so an ETag-based check fails permanently on those sources.
+                    pinned_sha = PINNED_FILE_SHA256.get(rel, "")
                     with dest.open("wb") as handle:
                         async for chunk in resp.content.iter_chunked(128 * 1024):
                             if not chunk:
@@ -325,7 +344,7 @@ class LocalKokoroModelManager:
                 if written <= 0:
                     raise LocalTtsModelError(_t("tts.service.local_download_empty", file=rel))
                 actual_sha = sha256.hexdigest()
-                if expected_sha and actual_sha != expected_sha:
+                if pinned_sha and actual_sha != pinned_sha:
                     raise LocalTtsModelError(_t("tts.service.local_hash_mismatch", file=rel))
                 recorded[rel] = {"size": written, "sha256": actual_sha}
                 self._progress = (idx + 1) / total_files
