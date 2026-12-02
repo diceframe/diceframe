@@ -27,8 +27,8 @@ build that lost coverage (a ratchet: see ``BASELINE_WIRED``).
 from __future__ import annotations
 
 import argparse
+import ast
 import json
-import re
 import sys
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -82,20 +82,46 @@ def _load(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+_GENERIC_PARAMETER_VALUES = frozenset({
+    "action", "bonus_action", "reaction", "free", "none", "self",
+    "short_rest", "long_rest", "turn", "round", "combat",
+    "str", "dex", "con", "int", "wis", "cha",
+})
+
+
+def _extract_code_strings(source_text: str) -> set[str]:
+    """Extract non-docstring string constants via AST so comments/docstrings never fake coverage."""
+    try:
+        tree = ast.parse(source_text)
+    except SyntaxError:
+        return set()
+    docstring_nodes: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if (
+                node.body
+                and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant)
+                and isinstance(node.body[0].value.value, str)
+            ):
+                docstring_nodes.add(id(node.body[0].value))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstring_nodes:
+            val = node.value.strip()
+            if val and len(val) <= 120 and " " not in val:
+                found.add(val)
+    return found
+
+
 @lru_cache(maxsize=1)
 def _quoted_identifiers() -> frozenset[str]:
-    """Every string literal in the ruleset source, once.
+    """Every non-docstring string literal in the ruleset source, once."""
 
-    The survey asks "does anything read this key" a few hundred times; running
-    a regex over the whole tree per question took 30 seconds, building the set
-    of quoted identifiers takes one pass.
-    """
-
-    corpus = "\n".join(
-        path.read_text(encoding="utf-8", errors="ignore")
-        for path in sorted(SOURCE.rglob("*.py"))
-    )
-    return frozenset(re.findall(r'["\']([A-Za-z0-9_.:]+)["\']', corpus))
+    found: set[str] = set()
+    for path in sorted(SOURCE.rglob("*.py")):
+        found.update(_extract_code_strings(path.read_text(encoding="utf-8", errors="ignore")))
+    return frozenset(found)
 
 
 def _mentions(key: str) -> bool:
@@ -129,11 +155,15 @@ def _classify(raw: dict[str, Any]) -> tuple[str, str]:
         return "", "check_modifiers has no reader"
     parameters = raw.get("parameters") or {}
     # 键名是读者，值也可能是读者：`damage_dice_track: "sneak_attack_dice"` 里
-    # 真正被代码引用的是后者。
+    # 真正被代码引用的是后者；但排除高频通用词（如 "action"/"self"）防止误判。
     readers = [
         key for key, value in parameters.items()
         if _mentions(key)
-        or (isinstance(value, str) and _mentions(value))
+        or (
+            isinstance(value, str)
+            and value.lower() not in _GENERIC_PARAMETER_VALUES
+            and _mentions(value)
+        )
     ]
     resource_id = str(raw.get("resource_id") or "")
     if resource_id and _mentions(resource_id):
@@ -218,11 +248,25 @@ def survey() -> dict[str, Any]:
         entry["selectable"] = len(entry["options"]) - len(entry["blocked"])
 
     subclasses: list[dict[str, Any]] = []
-    impl = {str(raw["id"]): raw for raws in by_owner.values() for raw in raws}
+    impl_by_owner = {
+        (owner, str(raw["id"])): raw
+        for owner, raws in by_owner.items()
+        for raw in raws
+    }
+    impl_fallback = {str(raw["id"]): raw for raws in by_owner.values() for raw in raws}
     for class_id, sub in sorted((_load(SUBCLASS_CATALOG).get("subclasses") or {}).items()):
-        for level, ids in sorted((sub.get("feature_ids_by_level") or {}).items()):
+        sub_id = str(sub.get("id") or "")
+        for level, ids in sorted(
+            (sub.get("feature_ids_by_level") or {}).items(),
+            key=lambda item: int(item[0]),
+        ):
             for feature_id in ids:
-                raw = impl.get(str(feature_id))
+                fid = str(feature_id)
+                raw = (
+                    impl_by_owner.get((f"subclass:{sub_id}", fid))
+                    or impl_by_owner.get((f"class:{class_id}", fid))
+                    or impl_fallback.get(fid)
+                )
                 if raw is None:
                     subclasses.append({
                         "subclass": sub.get("id"), "class": class_id,
@@ -234,7 +278,7 @@ def survey() -> dict[str, Any]:
                 if not mechanism:
                     subclasses.append({
                         "subclass": sub.get("id"), "class": class_id,
-                        "level": int(level), "feature": str(feature_id),
+                        "level": int(level), "feature": fid,
                         "mechanism": "", "detail": detail,
                     })
 

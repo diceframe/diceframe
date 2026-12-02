@@ -9,6 +9,7 @@ suite, losing one must.
 
 from __future__ import annotations
 
+from scripts import class_feature_coverage as cov
 from scripts.class_feature_coverage import BASELINE_WIRED, main, survey
 
 
@@ -23,12 +24,35 @@ def test_every_class_reports_a_mechanism_count() -> None:
 
 
 def test_every_gap_says_what_is_missing() -> None:
+    # 直接测分类器本身，保证未来所有缺口都补齐时测试不会自爆。
+    mech_empty, detail_empty = cov._classify({"id": "definitely_unwired_feature_probe"})
+    assert mech_empty == "" and detail_empty
+    mech_res, detail_res = cov._classify({"id": "probe", "resource_id": "nonexistent_resource_xyz"})
+    assert mech_res == "" and "nonexistent_resource_xyz" in detail_res
+    # 注释/docstring 里的字面量不能伪造已接线状态。
+    assert "comment_only_id" not in cov._extract_code_strings('"""comment_only_id"""\n# "comment_only_id"\nx = "real_id"\n')
+    assert "real_id" in cov._extract_code_strings('"""doc"""\nx = "real_id"\n')
+
     data = survey()
     gaps = [gap for entry in data["classes"].values() for gap in entry["gaps"]]
-    assert gaps, "a survey that finds nothing is a survey that stopped working"
     for gap in gaps:
         assert gap["detail"], gap["id"]
         assert gap["level"] >= 1, gap["id"]
+
+
+def test_subclass_gaps_are_sorted_numerically_by_level() -> None:
+    data = survey()
+    by_sub: dict[str, list[int]] = {}
+    for row in data["subclasses"]:
+        by_sub.setdefault(str(row["subclass"]), []).append(int(row["level"]))
+    for sub_id, levels in by_sub.items():
+        assert levels == sorted(levels), sub_id
+
+
+def test_check_fails_when_coverage_drops_below_baseline(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(cov, "BASELINE_WIRED", 10_000)
+    assert main(["--check"]) == 1
+    assert "dropped" in capsys.readouterr().err
 
 
 def test_pool_demand_comes_from_the_progression_track() -> None:
