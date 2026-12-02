@@ -215,3 +215,7 @@ const syncValues: Record<Locale, CreatorSyncCopy> = {
 export function creatorSyncCopy(locale: Locale): CreatorSyncCopy {
   return syncValues[locale] || syncValues.en
 }
+
+export function creatorSyncCopyByZh(isZh: boolean): CreatorSyncCopy {
+  return isZh ? syncValues['zh-CN'] : syncValues.en
+}

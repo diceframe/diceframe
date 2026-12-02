@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
-import { useLocale } from '@/composables/useLocale'
-import { creatorSyncCopy } from '../copy'
+import { creatorSyncCopyByZh } from '../copy'
 import { computeContentOverview } from '../contentOverview'
 import { manuscriptPaths, parseSections } from '../manuscript/structure'
 import { renderSafeMarkdown } from '@/utils/markdown'
@@ -36,8 +35,7 @@ const emit = defineEmits<{
   'import-files': [files: Record<string, string>]
 }>()
 
-const { locale } = useLocale()
-const syncCopy = computed(() => creatorSyncCopy(locale.value))
+const syncCopy = computed(() => creatorSyncCopyByZh(props.zh))
 const overview = computed(() => computeContentOverview(props.files, props.kind, props.zh))
 
 // ── Source editor ───────────────────────────────────────────
