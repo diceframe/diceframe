@@ -1,0 +1,8 @@
+# Built-in map preset copy returned by src/webui/map_presets.py.
+"en":
+  fantasy_name: "Fantasy Region Map"
+  fantasy_description: "A region backdrop for medieval, isekai and classic fantasy adventures."
+  occult_name: "Investigation Town Map"
+  occult_description: "A town backdrop for investigative horror, modern mystery and urban weirdness."
+  cyber_name: "Cyber City Map"
+  cyber_description: "A city backdrop for cyberpunk and near-future urban adventures."

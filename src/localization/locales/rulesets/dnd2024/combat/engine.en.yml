@@ -1,0 +1,5 @@
+# src/rulesets/dnd2024/combat/engine.py 返回给请求方的提示。
+"en":
+  intent_id_conflict: "intent_id was already used for a different request"
+  grid_enrollment_requires_position: "grid combat cannot enroll a player without a bound token position"
+  player_missing: "player does not exist"

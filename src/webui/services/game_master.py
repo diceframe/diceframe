@@ -32,6 +32,9 @@ from src.engine.modules import progression_state
 from src.rules.rule_system import RuleSystem
 from src.rulesets.contracts import CharacterDeathStateRuntime, CharacterRevivalRuntime
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.game_master"
 
 GameKey = tuple[str, ...]
 RecapGenerator = Callable[[Any], Awaitable[dict[str, Any]]]
@@ -212,7 +215,7 @@ def _parse_gm_resource_change(
         raw_delta = match.groupdict().get("delta")
         delta = int(raw_delta) if raw_delta else sign * int(match.group("amount"))
     if delta == 0:
-        return {"error": "修正值不能为 0", "error_code": "delta_zero"}
+        return error_payload(f"{_NS}.delta_zero", code="delta_zero")
 
     target_source = currency_match or match
     user_id, error = _resolve_gm_command_target(
@@ -405,7 +408,7 @@ class GameMasterService:
     async def rollback_round(self, game_key: str) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         async with instance.authoritative_write() as write_entered:
             if not write_entered:
                 return self._rewrite_conflict()
@@ -445,7 +448,7 @@ class GameMasterService:
 
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         if self._dependencies.generate_recap is None:
             return {"ok": False, "error": t("webui.services.game_master.system_not_ready"), "error_code": "game_master_system_not_ready"}
         result = await self._dependencies.generate_recap(instance)
@@ -458,7 +461,7 @@ class GameMasterService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         async with instance.authoritative_write() as write_entered:
             if not write_entered:
                 return self._rewrite_conflict()
@@ -473,7 +476,7 @@ class GameMasterService:
         if mode == "rollback":
             return await self._rollback_round_authority(instance)
         if not command:
-            return {"ok": False, "error": "请输入 GM 指令", "error_code": "gm_command_empty"}
+            return error_payload(f"{_NS}.gm_command_empty", code="gm_command_empty")
 
         rule = self._dependencies.load_rule(instance)
         runtime = None
@@ -535,7 +538,7 @@ class GameMasterService:
         }
             character_sheet = instance.get_character_sheet(revive["uid"])
             if not revive_character(character_sheet, revive["method"]):
-                return {"ok": False, "error": "该角色当前并未死亡", "error_code": "character_not_dead"}
+                return error_payload(f"{_NS}.character_not_dead", code="character_not_dead")
             instance.set_character_sheet(revive["uid"], character_sheet)
             self._sync_revived_character(instance, str(revive["uid"]))
             await self._dependencies.save_instance(instance)
@@ -597,7 +600,7 @@ class GameMasterService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         async with instance.authoritative_write() as write_entered:
             if not write_entered:
                 return self._rewrite_conflict()
@@ -611,7 +614,7 @@ class GameMasterService:
         user_id = (user_id or "").strip()
         text = (text or "").strip()
         if user_id not in instance.players:
-            return {"ok": False, "error": "目标玩家不存在", "error_code": "player_not_found"}
+            return error_payload(f"{_NS}.target_player_missing", code="player_not_found")
         if not text:
             return {"ok": False, "error": t("webui.services.game_master.whisper_required"), "error_code": "game_master_whisper_required"}
         instance.append_private_message(user_id, {

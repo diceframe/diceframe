@@ -1,3 +1,5 @@
 # src/webui/services/game_packages.py 返回给请求方的提示。
 "en":
+  game_not_found: "Game not found"
   read_failed_see_logs: "Reading failed; see the server logs"
+  save_package_missing: "The save file does not exist"

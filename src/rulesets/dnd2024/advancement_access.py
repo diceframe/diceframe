@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 from src.engine import progression
+from src.localization.messages import t
 
 
 XP_THRESHOLDS = (
@@ -85,9 +86,9 @@ def configure(instance: Any, mode: str, authority: str) -> dict[str, Any]:
     normalized_mode = str(mode or "milestone").strip().casefold()
     normalized_authority = str(authority or "ai_gm").strip().casefold()
     if normalized_mode not in VALID_MODES:
-        raise ValueError("升级方式必须是 milestone 或 xp")
+        raise ValueError(t("rulesets.dnd2024.advancement_access.mode_invalid"))
     if normalized_authority not in VALID_AUTHORITIES:
-        raise ValueError("升级发放方必须是 ai_gm 或 gm")
+        raise ValueError(t("rulesets.dnd2024.advancement_access.authority_invalid"))
     state = _state(instance, for_write=True)
     state["mode"] = normalized_mode
     state["authority"] = normalized_authority
@@ -100,11 +101,11 @@ def _history(state: dict[str, Any], event: dict[str, Any]) -> None:
 
 def grant(instance: Any, user_id: str, *, source: str) -> bool:
     if user_id not in instance.players:
-        raise ValueError("角色不存在")
+        raise ValueError(t("rulesets.dnd2024.advancement_access.character_missing"))
     character = instance.get_character_sheet(user_id)
     level = _level(character)
     if level >= 20:
-        raise ValueError("20 级角色不能继续升级")
+        raise ValueError(t("rulesets.dnd2024.advancement_access.max_level"))
     state = _state(instance, for_write=True)
     entitlements = state["entitlements"]
     current = entitlements.get(user_id)
@@ -124,9 +125,9 @@ def grant(instance: Any, user_id: str, *, source: str) -> bool:
 
 def award_xp(instance: Any, user_id: str, amount: int, *, source: str) -> dict[str, Any]:
     if user_id not in instance.players:
-        raise ValueError("角色不存在")
+        raise ValueError(t("rulesets.dnd2024.advancement_access.character_missing"))
     if isinstance(amount, bool) or not 1 <= int(amount) <= 1_000_000:
-        raise ValueError("XP 奖励必须是 1 到 1000000 的整数")
+        raise ValueError(t("rulesets.dnd2024.advancement_access.xp_reward_range"))
     state = _state(instance, for_write=True)
     xp = state["xp"]
     xp[user_id] = max(0, int(xp.get(user_id, 0) or 0)) + int(amount)
@@ -145,7 +146,7 @@ def award_xp(instance: Any, user_id: str, amount: int, *, source: str) -> dict[s
 def require_entitlement(instance: Any, user_id: str, target_level: int) -> dict[str, Any]:
     entitlement = _state(instance)["entitlements"].get(user_id)
     if not isinstance(entitlement, dict) or int(entitlement.get("target_level", 0) or 0) != int(target_level):
-        raise ValueError("本局尚未向该角色发放本级升级资格")
+        raise ValueError(t("rulesets.dnd2024.advancement_access.entitlement_missing"))
     return entitlement
 
 
@@ -235,6 +236,7 @@ def apply_ai_rewards(instance: Any, data: dict[str, Any]) -> list[str]:
     state = _state(instance, for_write=True)
     if state["authority"] != "ai_gm":
         return []
+    language = getattr(instance, "language", "")
     messages: list[str] = []
     if state["mode"] == "milestone":
         requested = data.get("milestone_grants")
@@ -246,7 +248,10 @@ def apply_ai_rewards(instance: Any, data: dict[str, Any]) -> list[str]:
                 continue
             if grant(instance, user_id, source="ai_gm"):
                 name = instance.players[user_id].get("character_name", user_id)
-                messages.append(f"{name}获得了升级资格。")
+                messages.append(t(
+                    "rulesets.dnd2024.advancement_access.entitlement_granted",
+                    language, name=name,
+                ))
     elif state["mode"] == "xp":
         rewards = data.get("xp_rewards")
         for user_id, raw_amount in (rewards.items() if isinstance(rewards, dict) else []):
@@ -255,42 +260,25 @@ def apply_ai_rewards(instance: Any, data: dict[str, Any]) -> list[str]:
             except (TypeError, ValueError):
                 continue
             name = instance.players[str(user_id)].get("character_name", user_id)
-            messages.append(f"{name}获得 {int(raw_amount)} XP（累计 {result['total']}）。")
+            messages.append(t(
+                "rulesets.dnd2024.advancement_access.xp_awarded",
+                language, name=name, amount=int(raw_amount), total=result["total"],
+            ))
             if result["granted"]:
-                messages.append(f"{name}已达到下一级门槛，获得升级资格。")
+                messages.append(t(
+                    "rulesets.dnd2024.advancement_access.entitlement_threshold",
+                    language, name=name,
+                ))
     return messages
 
 
 def prompt_instruction(instance: Any, language: str) -> str:
     state = _state(instance)
-    english = str(language or "").strip().casefold().startswith("en")
     if state["authority"] != "ai_gm":
-        return (
-            "A human GM grants advancement in this game. Do not emit XP or MILESTONE tags."
-            if english
-            else "本局升级资格由真人 GM 发放；不要输出 XP 或 MILESTONE 标签。"
-        )
+        return t("rulesets.dnd2024.advancement_access.prompt_human_gm", language)
     if state["mode"] == "xp":
-        if english:
-            return (
-                "This game uses XP advancement. Only after a concrete objective, quest, or encounter is completed, "
-                "emit XP: <uid>: <positive integer> in the state tag section. Never award fixed XP per round or "
-                "for ordinary conversation. The server grants one advancement entitlement at the threshold."
-            )
-        return (
-            "本局使用 XP 升级。只有在完成明确目标、任务或遭遇后，才在状态标签区按角色输出 "
-            "XP: <uid>: <正整数>；不要按普通对话或每回合固定发 XP，服务器会在达到门槛时发放一次升级资格。"
-        )
-    if english:
-        return (
-            "This game uses milestone advancement. Only after the party completes a major chapter, primary objective, "
-            "or equivalent milestone, emit MILESTONE: all or MILESTONE: <uid> in the state tag section. "
-            "Never grant it repeatedly for ordinary scene progress."
-        )
-    return (
-        "本局使用里程碑升级。只有当队伍完成重要章节、主目标或足以升级的剧情里程碑时，才在状态标签区输出 "
-        "MILESTONE: all（全队）或 MILESTONE: <uid>（单个角色）；不要为普通场景推进重复发放。"
-    )
+        return t("rulesets.dnd2024.advancement_access.prompt_xp", language)
+    return t("rulesets.dnd2024.advancement_access.prompt_milestone", language)
 
 
 def snapshot(instance: Any) -> dict[str, Any]:
@@ -333,7 +321,7 @@ def control(instance: Any, command: dict[str, Any]) -> dict[str, Any]:
                 return {
                     "ok": False,
                     "code": "CHARACTER_NOT_FOUND",
-                    "error": "没有可发放升级资格的角色",
+                    "error": t("rulesets.dnd2024.advancement_access.no_eligible_characters"),
                 }
             for target in targets:
                 grant(instance, target, source="gm")
@@ -342,7 +330,7 @@ def control(instance: Any, command: dict[str, Any]) -> dict[str, Any]:
                 return {
                     "ok": False,
                     "code": "INVALID_ADVANCEMENT_MODE",
-                    "error": "当前不是 XP 升级模式",
+                    "error": t("rulesets.dnd2024.advancement_access.xp_mode_required"),
                 }
             user_id = str(command.get("user_id") or "").strip()
             targets = list(instance.alive_players) if user_id == "all" else [user_id]
@@ -352,7 +340,7 @@ def control(instance: Any, command: dict[str, Any]) -> dict[str, Any]:
                 return {
                     "ok": False,
                     "code": "INVALID_XP_REWARD",
-                    "error": "请填写有效的 XP 奖励",
+                    "error": t("rulesets.dnd2024.advancement_access.xp_amount_invalid"),
                 }
             for target in targets:
                 award_xp(instance, target, amount, source="gm")
@@ -360,7 +348,7 @@ def control(instance: Any, command: dict[str, Any]) -> dict[str, Any]:
             return {
                 "ok": False,
                 "code": "INVALID_ADVANCEMENT_ACTION",
-                "error": "未知升级控制操作",
+                "error": t("rulesets.dnd2024.advancement_access.unknown_action"),
             }
     except ValueError as exc:
         return {

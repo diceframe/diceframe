@@ -1,0 +1,4 @@
+# src/content_modules/sync.py 返回给请求方的提示。
+"zh-CN":
+  plan_stale: "服务器状态在预览后已变化；请检查新的计划"
+  import_failed: "服务器无法导入此条目"

@@ -248,7 +248,8 @@ async def test_marketplace_rejects_a_tampered_approved_artifact():
     result = await marketplace.package_for_plugin("demo-pack")
 
     assert result["ok"] is False
-    assert "approved artifact" in result["error"]
+    assert result["error_code"] == "marketplace_artifact_hash_mismatch"
+    assert result["error"]
 
 
 @pytest.mark.asyncio

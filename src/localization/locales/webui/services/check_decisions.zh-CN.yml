@@ -1,0 +1,9 @@
+# src/webui/services/check_decisions.py 返回给请求方的提示。
+"zh-CN":
+  game_not_found: "游戏不存在"
+  preview_read_only: "当前是房主预览模式，请先开启允许代操作"
+  push_forbidden: "只能由该检定的行动者本人处理孤注一掷，主持人只能告知风险或拒绝申请"
+  push_invalid_or_stale: "检定选择已变化，请刷新后重试"
+  push_invalid_request: "孤注一掷请求格式无效"
+  rewrite_in_progress: "GM 正在重写历史回合，请等待完成后重试"
+  stale_run: "对局已重开，请刷新后重试"

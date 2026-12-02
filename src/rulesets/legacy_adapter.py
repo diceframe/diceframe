@@ -7,6 +7,7 @@ from copy import deepcopy
 from typing import Any
 
 from src.engine.legacy_game_projection import project_legacy_game_context
+from src.localization.messages import t
 from src.rulesets.contracts import RulesetCapabilities
 from src.adventures.graph_v2 import ADVENTURE_GRAPH_FORMAT_V2
 
@@ -71,7 +72,7 @@ class LegacyRulesetAdapter:
         return {
             "ok": False,
             "code": "LEGACY_PIPELINE_REQUIRED",
-            "error": "This rule uses the legacy free-form round pipeline.",
+            "error": t("rulesets.legacy_adapter.legacy_pipeline_required"),
         }
 
     def resolve_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:

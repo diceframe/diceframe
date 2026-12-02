@@ -2,6 +2,7 @@
 "en":
   busy_retry_later: "Generation or rewriting is in progress; try again later"
   different_public_identities: "Different public identities cannot be merged"
+  game_not_found: "Game not found"
   merge_temporary_only: "Only a temporary character can be merged into another character who has already appeared"
   mode_invalid: "The story mode must be prose or dialogue"
   rewriting_wait_and_retry: "The GM is rewriting an earlier round; wait for it to finish and try again"

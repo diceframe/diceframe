@@ -15,6 +15,7 @@ from json import dumps
 from typing import Any
 
 from src.engine.modules import ruleset_runtime
+from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.combat.effect_items import (
     ORDER_EXPLORATION_BUFF,
@@ -691,7 +692,7 @@ class Dnd2024ExplorationEngine:
                 return {
                     "ok": False,
                     "code": "INTENT_ID_CONFLICT",
-                    "error": "intent_id was already used for a different request",
+                    "error": t("rulesets.dnd2024.exploration.engine.intent_id_conflict"),
                 }
             try:
                 replay_batch_id = stable_batch_id(intent, replay_expected)
@@ -702,13 +703,13 @@ class Dnd2024ExplorationEngine:
                 return {
                     "ok": False,
                     "code": "INVALID_INTENT",
-                    "error": "intent must be JSON serializable",
+                    "error": t("rulesets.dnd2024.exploration.engine.intent_not_serializable"),
                 }
             if str(prior.get("batch_id") or "") != replay_batch_id:
                 return {
                     "ok": False,
                     "code": "INTENT_ID_CONFLICT",
-                    "error": "intent_id was already used for a different request",
+                    "error": t("rulesets.dnd2024.exploration.engine.intent_id_conflict"),
                 }
             return {
                 "ok": True,

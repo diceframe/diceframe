@@ -63,6 +63,8 @@ from src.webui.character_sheet_authority import (
 from src.localization.messages import t
 from src.webui.errors import error_payload
 
+_NS = "webui.services.characters"
+
 if TYPE_CHECKING:
     from src.rulesets.registry import RulesetRuntimeRegistry
 
@@ -263,7 +265,7 @@ async def create_payment_proposal(
         dependencies.games.parse_game_key(game_key),
     )
     if inst is None:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     payer_uid = str(payer_uid or "").strip()
     recipient_uid = str(recipient_uid or payer_uid).strip()
     try:
@@ -378,11 +380,11 @@ def creation_bounds_violation(rule: Any, character_sheet: dict[str, Any]) -> dic
     violations = rule.validate_character(character_sheet)
     if not violations:
         return None
-    return {
-        "ok": False,
-        "error_code": "CHARACTER_SHEET_INVALID",
-        "error": "角色卡不符合当前规则：" + "；".join(str(item) for item in violations[:3]),
-    }
+    return error_payload(
+        f"{_NS}.sheet_invalid",
+        code="CHARACTER_SHEET_INVALID",
+        details="；".join(str(item) for item in violations[:3]),
+    )
 
 
 def _clamp_attributes(rule, attributes: Any) -> dict:
@@ -782,7 +784,7 @@ async def update_character(
         dependencies.games.parse_game_key(game_key),
     )
     if not inst:
-        return {"ok": False, "error": "角色不存在", "error_code": "character_not_found"}
+        return error_payload(f"{_NS}.character_not_found", code="character_not_found")
     async with inst.authoritative_write() as write_entered:
         if not write_entered:
             return error_payload("webui.services.characters.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")
@@ -817,7 +819,7 @@ async def adopt_library_card(
         dependencies.games.parse_game_key(game_key),
     )
     if not inst:
-        return {"ok": False, "error": "角色不存在", "error_code": "character_not_found"}
+        return error_payload(f"{_NS}.character_not_found", code="character_not_found")
     instance: GameInstance = inst
     async with instance.authoritative_write() as write_entered:
         if not write_entered:
@@ -870,7 +872,7 @@ async def _update_character_authority(
 ) -> dict[str, Any]:
     inst = instance
     if not inst or user_id not in inst.players:
-        return {"ok": False, "error": "角色不存在", "error_code": "character_not_found"}
+        return error_payload(f"{_NS}.character_not_found", code="character_not_found")
     if _is_rules_aware_game(dependencies, inst):
         return error_payload("webui.services.characters.professional_character_no_legacy_edit", code="RULESET_CHARACTER_OPERATION_REQUIRED")
     # Only player-editable sheet fields; anything else (card metadata, plugin
@@ -1183,7 +1185,7 @@ async def update_npc_portrait(
         dependencies.games.parse_game_key(game_key),
     )
     if not inst:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     async with inst.authoritative_write() as write_entered:
         if not write_entered:
             return error_payload("webui.services.characters.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")
@@ -1279,7 +1281,7 @@ async def update_npc_standing_portrait(
         dependencies.games.parse_game_key(game_key),
     )
     if not inst:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     async with inst.authoritative_write() as write_entered:
         if not write_entered:
             return error_payload("webui.services.characters.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")
@@ -1333,7 +1335,7 @@ async def update_npc_voice(
         dependencies.games.parse_game_key(game_key),
     )
     if not inst:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     async with inst.authoritative_write() as write_entered:
         if not write_entered:
             return error_payload("webui.services.characters.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")
@@ -1382,7 +1384,7 @@ async def resolve_payment(
         dependencies.games.parse_game_key(game_key),
     )
     if inst is None:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     actor_uid = str(session_uid or "")
 
     def grant_reward(sheet: dict[str, Any], reward: dict[str, Any]) -> None:
@@ -1622,7 +1624,7 @@ async def delete_character(
         dependencies.games.parse_game_key(game_key),
     )
     if not inst:
-        return {"ok": False, "error": "角色不存在", "error_code": "character_not_found"}
+        return error_payload(f"{_NS}.character_not_found", code="character_not_found")
     async with inst.authoritative_write() as write_entered:
         if not write_entered:
             return error_payload("webui.services.characters.rewriting_wait_and_retry", code="REWRITE_IN_PROGRESS")
@@ -1646,13 +1648,13 @@ async def _delete_character_authority(
 ) -> dict[str, Any]:
     inst = instance
     if not inst or user_id not in inst.players:
-        return {"ok": False, "error": "角色不存在", "error_code": "character_not_found"}
+        return error_payload(f"{_NS}.character_not_found", code="character_not_found")
     if len(inst.players) <= 1:
         return error_payload("webui.services.characters.keep_at_least_one_character")
     name = inst.players[user_id].get("character_name", user_id)
     removed = await inst.remove_player(user_id)
     if not removed:
-        return {"ok": False, "error": "角色不存在", "error_code": "character_not_found"}
+        return error_payload(f"{_NS}.character_not_found", code="character_not_found")
     cancel_proposals_for_player(inst, user_id)
     inst.clear_private_messages(user_id)
     await dependencies.games.save_instance(inst)
@@ -1669,7 +1671,7 @@ async def create_player(
         dependencies.games.parse_game_key(game_key),
     )
     if not inst:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     inst = cast(GameInstance, inst)
     async with inst.authoritative_write() as write_entered:
         if not write_entered:
@@ -1717,11 +1719,8 @@ def _seat_proof_missing(inst: GameInstance, uid: str, seat_token_uid: str, *, na
     return named or room_access.has_seat_token(inst, uid)
 
 
-_SEAT_PROOF_REQUIRED = {
-    "ok": False,
-    "error_code": "SEAT_TOKEN_REQUIRED",
-    "error": "加入已有席位需要该席位的链接",
-}
+def _seat_proof_required() -> dict[str, Any]:
+    return error_payload(f"{_NS}.seat_token_required", code="SEAT_TOKEN_REQUIRED")
 
 
 async def _create_player_authority(dependencies: CharacterDependencies, inst: GameInstance, character: dict,
@@ -1733,7 +1732,7 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
         and requested_uid in inst.players
         and _seat_proof_missing(inst, requested_uid, seat_token_uid, named=True)
     ):
-        return dict(_SEAT_PROOF_REQUIRED)
+        return _seat_proof_required()
     if requested_uid and requested_uid in inst.players:
         # 已有席位被重新加入：按控制权权威记录这次认领（已经是真人则是普通重连）。
         if _record_seat_claim(inst, requested_uid):
@@ -1753,7 +1752,7 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
             and force_uid in inst.players
             and _seat_proof_missing(inst, force_uid, seat_token_uid, named=False)
         ):
-            return dict(_SEAT_PROOF_REQUIRED)
+            return _seat_proof_required()
         if force_uid in inst.players:
             # 同上：session 身份命中的是已有席位，而不是新建席位。
             if _record_seat_claim(inst, force_uid):

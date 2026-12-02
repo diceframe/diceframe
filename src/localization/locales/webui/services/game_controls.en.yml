@@ -1,8 +1,16 @@
 # src/webui/services/game_controls.py 返回给请求方的提示。
 "en":
+  away_change_busy: "The round is being processed; wait for it to end before changing the away state"
+  away_unknown_player: "This player's state cannot be switched"
+  control_change_busy: "The round is being processed; wait for it to end before changing the control mode"
   control_mode_invalid: "The seat can only be set to AI-controlled or handed back to a human"
+  control_rejected: "This character's control mode cannot be switched"
+  game_not_found: "Game not found"
   game_restarted_refresh_and_retry: "The game was restarted; refresh and try again"
   gm_style_invalid: "Invalid GM narration style setting"
+  health_event_not_found: "Health event not found"
+  player_not_found: "Player not found"
   rewriting_wait_and_retry: "The GM is rewriting an earlier round; wait for it to finish and try again"
   rule_needs_no_dice: "The current rule does not use dice"
   unknown_away_policy: "Unknown away policy: %{policy}"
+  unknown_player: "Player not found"

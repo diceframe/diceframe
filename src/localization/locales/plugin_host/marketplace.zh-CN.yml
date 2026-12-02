@@ -20,3 +20,4 @@
   release_schema_missing: "Release 缺少配置 Schema：%{config_path}"
   release_schema_not_object: "Release 中的配置 Schema 必须是对象"
   snapshot_download_failed: "插件仓库快照下载失败"
+  artifact_hash_mismatch: "已审核的制品哈希不匹配"

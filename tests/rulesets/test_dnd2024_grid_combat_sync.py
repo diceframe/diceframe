@@ -334,7 +334,7 @@ def _fill_scene(instance) -> None:
 def _scene_and_combat(sheet) -> tuple[object, object]:
     engine, instance = _instance(sheet)
     _fill_scene(instance)
-    board, positions = ruleset_gameplay._scene_grid_start(instance)
+    board, positions = ruleset_gameplay._scene_grid_start(instance, RUNTIME)
     assert board["scene_revision"] == tactical_scene.revision(instance)
     resolved = engine.resolve_intent(instance, {
         "intent_id": "start", "type": "combat.start", "expected_version": 0,

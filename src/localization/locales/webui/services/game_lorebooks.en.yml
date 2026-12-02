@@ -1,0 +1,9 @@
+# src/webui/services/game_lorebooks.py 返回给请求方的提示。
+"en":
+  compensation_outcome_uncertain: "compensation outcome is uncertain; manual recovery required"
+  compensation_unconfirmed: "save failed; compensation was not confirmed"
+  game_state_changed: "game state changed; reload and retry"
+  save_failed: "save failed"
+  save_outcome_bindings_uncertain: "save outcome or bindings are uncertain; manual recovery required"
+  save_outcome_uncertain: "game state or bindings changed during save; manual recovery required"
+  selection_stale: "selection approval is stale; preview again"

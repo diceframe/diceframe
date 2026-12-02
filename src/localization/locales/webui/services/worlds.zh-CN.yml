@@ -19,6 +19,8 @@
   import_too_many: "单次导入条目过多（上限 %{max_lorebook_import_entries} 条）"
   language_not_text: "世界语言必须是文本"
   lorebook_missing: "世界书不存在"
+  lorebook_target_missing: "世界书目标不存在"
+  lorebook_target_out_of_scope: "世界书目标不在当前世界/对局范围内"
   metadata_missing: "世界元数据不存在"
   name_empty: "世界书名称不能为空"
   name_not_text: "世界书名称必须是文本"
@@ -36,3 +38,4 @@
   template_save_failed: "世界模板保存失败"
   world_id_invalid: "世界 id 不合法"
   world_id_missing: "缺少世界 id"
+  world_not_found: "世界不存在"

@@ -7,3 +7,4 @@
   message_role_invalid: "消息角色无效"
   messages_count: "messages 必须包含 1 到 20 条消息"
   unauthorized: "未授权"
+  invalid_assistant_request: "助手请求无效"

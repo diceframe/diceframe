@@ -7,6 +7,7 @@ from aiohttp import web
 
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, require_content_owner
+from src.localization.messages import t
 
 
 async def api_lorebooks(request: web.Request) -> web.Response:
@@ -30,7 +31,7 @@ async def api_lorebook_usage(request: web.Request) -> web.Response:
 def _result_response(result: dict) -> web.Response:
     if result.get("ok"):
         return web.json_response(result)
-    error = str(result.get("error") or "Request failed")
+    error = str(result.get("error") or t("webui.routes.lorebooks.request_failed"))
     if result.get("error_code") == "LOREBOOK_IDENTITY_CONFLICT":
         return web.json_response(result, status=409)
     status = 409 if "primary" in error.lower() or "already exists" in error.lower() else (
@@ -149,7 +150,7 @@ async def api_lorebook_import_commit(request: web.Request) -> web.Response:
     if any(field in body for field in _PLAN_FIELDS):
         return web.json_response({
             "ok": False, "error_code": "PLAN_DIGEST_REQUIRED",
-            "error": "source, external_id and decision need a previewed plan_digest",
+            "error": t("webui.routes.lorebooks.plan_fields_need_preview"),
         }, status=400)
     result = _commit_lorebook_import(
         _get_api(request), body["payload"], body.get("binding"), body.get("book_id"),

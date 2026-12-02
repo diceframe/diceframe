@@ -1,0 +1,5 @@
+# src/rulesets/dnd2024/combat/engine.py 返回给请求方的提示。
+"zh-CN":
+  intent_id_conflict: "intent_id 已用于其他请求"
+  grid_enrollment_requires_position: "网格战斗无法在未绑定 Token 位置时让玩家加入"
+  player_missing: "玩家不存在"

@@ -6,6 +6,9 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
+from src.localization.messages import t
+from src.webui.request_language import preferred_language
+
 
 def _origin_from_candidate(candidate: str) -> str | None:
     parsed = urlsplit(candidate)
@@ -77,7 +80,11 @@ async def cors_middleware(request: web.Request, handler) -> web.StreamResponse:
     allowed = bool(origin and origin in request.app.get("cors_origins", frozenset()))
     if request.method == "OPTIONS" and origin:
         if not allowed:
-            return web.json_response({"ok": False, "error": "CORS origin is not allowed"}, status=403)
+            language = preferred_language(request.headers.get("Accept-Language"))
+            return web.json_response(
+                {"ok": False, "error": t("webui.cors.origin_not_allowed", language)},
+                status=403,
+            )
         response: web.StreamResponse = web.Response(status=204)
     else:
         response = await handler(request)

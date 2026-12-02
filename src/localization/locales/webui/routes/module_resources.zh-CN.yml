@@ -1,0 +1,3 @@
+# src/webui/routes/module_resources.py 返回给请求方的提示。
+"zh-CN":
+  invalid_module_resource_request: "模组资源请求无效"

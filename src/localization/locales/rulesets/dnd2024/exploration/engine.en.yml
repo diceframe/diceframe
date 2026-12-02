@@ -1,0 +1,4 @@
+# src/rulesets/dnd2024/exploration/engine.py 返回给请求方的提示。
+"en":
+  intent_id_conflict: "intent_id was already used for a different request"
+  intent_not_serializable: "intent must be JSON serializable"

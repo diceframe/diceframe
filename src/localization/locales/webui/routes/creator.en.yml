@@ -1,6 +1,9 @@
 # Messages returned by src/webui/routes/creator.py.
 en:
-  project_not_found: "Creator project not found or not accessible: %{detail}"
-  playtest_rejected: "Playtest request rejected: %{detail}"
-  playtest_invalid: "Playtest request is invalid: %{detail}"
-  tool_test_rejected: "Tool test request rejected: %{detail}"
+  project_not_found: "Creator project not found or not accessible"
+  playtest_rejected: "Playtest request rejected"
+  playtest_invalid: "Playtest request is invalid"
+  tool_test_rejected: "Tool test request rejected: the tool name or arguments are invalid"
+  request_rejected: "The Creator request was rejected"
+  project_conflict: "The Creator project is busy or changed; reload and retry"
+  version_stale: "The Creator project version changed; reload and retry"

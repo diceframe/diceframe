@@ -15,8 +15,11 @@ from src.engine.modules import run_story, run_finale, skill_growth, session_stat
 from src.engine.participant_view import Viewer
 from src.engine.staged_transaction import StagedGameTransaction, fork_domain_state
 from src.localization.messages import t
+from src.webui.errors import error_payload
 
 logger = logging.getLogger('trpg')
+
+_NS = "webui.services.run_story"
 
 
 @dataclass(frozen=True)
@@ -163,9 +166,9 @@ class RunStoryService:
         from src.engine.run_carry import candidate_from_archive
         delivery_id = body.get('delivery_id')
         if not isinstance(delivery_id, str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', delivery_id):
-            return {'ok': False, 'error': 'invalid carry delivery identity', 'error_code': 'carry_delivery_invalid'}
+            return error_payload(f'{_NS}.carry_delivery_invalid', code='carry_delivery_invalid')
         if self.deps.register_instance is None:
-            return {'ok': False, 'error': 'this transport cannot create a carried game', 'error_code': 'carry_delivery_unsupported'}
+            return error_payload(f'{_NS}.carry_delivery_unsupported', code='carry_delivery_unsupported')
         async with instance.authoritative_write(administrative=True) as entered, instance._lock:
             if not entered or self.deps.get_instance(key) is not instance or instance.state != GameState.ENDED:
                 return {'ok': False, 'error_code': 'STALE_OR_UNSETTLED_RUN'}
@@ -208,9 +211,9 @@ class RunStoryService:
                 return {'ok': True, 'game_key': candidate_key, 'delivery_id': delivery_id}
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:
+            except Exception:
                 logger.exception('Character carry delivery failed; pending delivery can be retried')
-                return {'ok': False, 'error': str(exc), 'error_code': 'CARRY_DELIVERY_FAILED'}
+                return error_payload(f'{_NS}.carry_delivery_failed', code='CARRY_DELIVERY_FAILED')
 
     def export(self, key: str, viewer: Viewer, *, character: bool = False, target_uid: str = '') -> dict:
         instance = self.deps.get_instance(key)

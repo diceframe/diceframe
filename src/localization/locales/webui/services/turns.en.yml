@@ -1,10 +1,17 @@
 # src/webui/services/turns.py 返回给请求方的提示。
 "en":
   action_limit_reached: "This round has reached the action limit (%{max_actions_per_turn})"
+  action_revision_limit: "This round's action has been revised 3 times; wait for other players or the GM to advance"
+  actor_deceased: "The character has died and cannot submit an action"
   advance_gm_only: "Only the GM can advance"
   authoritative_combat_active: "An authoritative combat is in progress; choose a legal action in the professional combat tool"
   check_choice_pending: "The check is finished; resolve the check choice before continuing the narration"
   economy_proposal_pending: "Resolve the pending economy proposal before continuing this game's narration"
+  game_not_found: "Game not found"
+  game_not_found_refresh: "Game not found; refresh the page and start again"
   game_restarted_refresh_and_retry: "The game was restarted; refresh and try again"
+  player_not_in_game: "You have not joined this game; join through the invite link first"
   rewriting_wait_before_action: "The GM is rewriting an earlier round; wait for it to finish before submitting an action"
+  round_processing: "The round is in progress; wait for the next round to begin"
   story_ended: "The story has reached its ending; no more actions can be submitted"
+  unsupported_gameplay: "This client/server does not have the gameplay extension installed: %{mode_id}"

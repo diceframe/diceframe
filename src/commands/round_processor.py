@@ -826,7 +826,7 @@ class RoundProcessor:
             try:
                 director_result = runtime.director_proposal(instance)
             except Exception:
-                logger.exception("D&D Director proposal failed; keeping narrative turn")
+                logger.exception("Ruleset Director proposal failed; keeping narrative turn")
                 director_result = {}
             candidate = director_result.get("proposal") if isinstance(director_result, dict) else {}
             if isinstance(candidate, dict):
@@ -835,15 +835,15 @@ class RoundProcessor:
             try:
                 semantic_proposal = await runtime.plan_director_turn(instance, self.llm_client)
             except Exception:
-                logger.exception("D&D semantic Director planning failed; keeping deterministic proposal")
+                logger.exception("Ruleset semantic Director planning failed; keeping deterministic proposal")
                 semantic_proposal = None
             if isinstance(semantic_proposal, dict):
                 director_proposal_data = semantic_proposal
         if authoritative_combat and explicit_attack:
             data["combat_command"] = "start"
-        # D&D Director may recognize an explicit hostile action even when the
-        # model omitted the legacy combat marker. This only creates the
-        # advisory tool signal; combat.start still validates the encounter.
+        # The ruleset Director may recognize an explicit hostile action even
+        # when the model omitted the legacy combat marker. This only creates
+        # the advisory tool signal; combat.start still validates the encounter.
         if authoritative_combat and not data.get("combat_command"):
             if (
                 director_proposal_data.get("kind") == "combat"
@@ -964,7 +964,7 @@ class RoundProcessor:
                 )
             except (ValueError, KeyError, TypeError):
                 # The advisory encounter request remains visible for GM review.
-                logger.exception("D&D Director automation was rejected; waiting for GM")
+                logger.exception("Ruleset Director automation was rejected; waiting for GM")
         apply_revive_commands(instance, data, runtime)
         # 通用尾部链（成长奖励 → 快捷行动 → 记忆 → 剧情 → 私信）已泛化到
         # narrative_application（GAL 轨道 P5），供链外叙事消费方复用。

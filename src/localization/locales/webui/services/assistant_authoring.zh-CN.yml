@@ -1,3 +1,4 @@
 # src/webui/services/assistant_authoring.py 返回给请求方的提示。
 "zh-CN":
   book_visibility_too_many_entries: "整册 visibility 最多支持 1000 条目，请按条目分批"
+  book_entries_partially_saved: "部分条目未能保存；请在再次规划前检查结果"

@@ -1,5 +1,8 @@
 """通用插件 HTTP API。"""
 from __future__ import annotations
+
+import logging
+
 from aiohttp import web
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.plugin_host.runtime_protocol import PluginInvocationError, PluginProtocolError
@@ -8,6 +11,15 @@ from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.services.modules import ModuleInUse
 from src.localization.messages import t
 from src.webui.viewer import viewer_for
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
+    """Declare the error code at the raise site and keep the exception in the log."""
+
+    logger.warning("plugin route rejected %s: %s", key, exc)
+    return web.json_response(error_payload(key, code=code), status=status)
 
 
 def _module_in_use_response(exc: ModuleInUse) -> web.Response:
@@ -42,13 +54,14 @@ async def api_plugins_rescan(request: web.Request) -> web.Response:
 
 async def api_plugin_detail(request: web.Request) -> web.Response:
     try: return web.json_response(_get_api(request).plugin_detail(request.match_info["plugin_id"]))
-    except KeyError as exc: return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+    except KeyError as exc:
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
 
 async def api_plugin_docs(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).read_plugin_docs(request.match_info["plugin_id"])
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
 
@@ -64,7 +77,7 @@ async def api_plugin_rulebooks(request: web.Request) -> web.Response:
             request.match_info["plugin_id"], viewer_is_gm=_viewer_is_gm(request),
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
 
@@ -75,7 +88,7 @@ async def api_plugin_rulebook(request: web.Request) -> web.Response:
             viewer_is_gm=_viewer_is_gm(request),
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
 
@@ -86,15 +99,20 @@ async def api_game_plugin_rulebooks(request: web.Request) -> web.Response:
     instance = api.get_game_instance(request.match_info["game_key"])
     viewer = viewer_for(request, instance)
     if instance is None:
-        return web.json_response({"ok": False, "error": "GAME_NOT_FOUND", "error_code": "game_not_found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.plugins.game_not_found", code="game_not_found"), status=404
+        )
     if not viewer.is_member:
-        return web.json_response({"ok": False, "error": "GAME_MEMBER_REQUIRED", "error_code": "game_member_required"}, status=403)
+        return web.json_response(
+            error_payload("webui.routes.plugins.game_member_required", code="game_member_required"),
+            status=403,
+        )
     try:
         result = api.list_plugin_rulebooks(
             request.match_info["plugin_id"], viewer_is_gm=viewer.is_gm,
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
 
@@ -103,31 +121,42 @@ async def api_game_plugin_rulebook(request: web.Request) -> web.Response:
     instance = api.get_game_instance(request.match_info["game_key"])
     viewer = viewer_for(request, instance)
     if instance is None:
-        return web.json_response({"ok": False, "error": "GAME_NOT_FOUND", "error_code": "game_not_found"}, status=404)
+        return web.json_response(
+            error_payload("webui.routes.plugins.game_not_found", code="game_not_found"), status=404
+        )
     if not viewer.is_member:
-        return web.json_response({"ok": False, "error": "GAME_MEMBER_REQUIRED", "error_code": "game_member_required"}, status=403)
+        return web.json_response(
+            error_payload("webui.routes.plugins.game_member_required", code="game_member_required"),
+            status=403,
+        )
     try:
         result = api.read_plugin_rulebook(
             request.match_info["plugin_id"], request.match_info["book_id"],
             viewer_is_gm=viewer.is_gm,
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result, status=200 if result.get("ok") else 404)
 
 async def api_plugin_config(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
     try: return web.json_response(await _get_api(request).update_plugin_config(request.match_info["plugin_id"],await request.json()))
-    except KeyError as exc: return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+    except KeyError as exc:
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ModuleInUse as exc: return _module_in_use_response(exc)
-    except ValueError as exc: return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+    except ValueError as exc:
+        return _failure(
+            "webui.routes.plugins.plugin_request_rejected", exc,
+            code="plugin_request_rejected", status=400,
+        )
 
 async def api_plugin_control(request: web.Request) -> web.Response:
     denied=_require_confirmed_request(request)
     if denied is not None: return denied
     try: return web.json_response(await _get_api(request).control_plugin(request.match_info["plugin_id"],request.match_info["action"]))
-    except KeyError as exc: return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+    except KeyError as exc:
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ModuleInUse as exc: return _module_in_use_response(exc)
 
 async def api_plugin_install(request: web.Request) -> web.Response:
@@ -166,7 +195,7 @@ async def api_plugin_install(request: web.Request) -> web.Response:
             return web.json_response({"ok":False,"error":t("webui.routes.plugins.install_dfplugin_only"), "error_code": "route_plugins_install_dfplugin_only"},status=400)
         result = await _get_api(request).install_plugin(payload, overwrite)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 
@@ -210,7 +239,7 @@ async def api_plugin_group_install(request: web.Request) -> web.Response:
             )
         result = await _get_api(request).install_plugin_group(payloads, overwrite)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result, status=200 if result.get("ok") else 400)
 
 async def api_plugin_marketplace(request: web.Request) -> web.Response:
@@ -247,15 +276,15 @@ async def api_plugin_tool_invoke(request: web.Request) -> web.Response:
             context,
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ModuleInUse as exc:
         return _module_in_use_response(exc)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     except PluginInvocationError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_invocation_failed"}, status=422)
+        return _failure("webui.routes.plugins.plugin_invocation_failed", exc, code="plugin_invocation_failed", status=422)
     except PluginProtocolError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_protocol_error"}, status=502)
+        return _failure("webui.routes.plugins.plugin_protocol_error", exc, code="plugin_protocol_error", status=502)
     return web.json_response(result)
 
 async def api_plugin_content(request: web.Request) -> web.Response:
@@ -268,8 +297,15 @@ async def api_plugin_content(request: web.Request) -> web.Response:
         )
         return web.json_response(result)
     except ValueError as exc:
+        logger.warning("plugin content validation failed: %s", exc)
+        detail = str(exc).strip()
         return web.json_response(
-            {"ok": False, "code": "CONTENT_VALIDATION_FAILED", "error_code": "CONTENT_VALIDATION_FAILED", "error": str(exc)},
+            {
+                "ok": False,
+                "code": "CONTENT_VALIDATION_FAILED",
+                "error_code": "CONTENT_VALIDATION_FAILED",
+                "error": detail or t("webui.routes.plugins.content_validation_failed"),
+            },
             status=422,
         )
 
@@ -287,7 +323,7 @@ async def api_plugin_content_import(request: web.Request) -> web.Response:
             body.get("target_book_id", body.get("book_id", "")),
         )
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 async def api_plugin_content_import_all(request: web.Request) -> web.Response:
@@ -301,7 +337,7 @@ async def api_plugin_content_import_all(request: web.Request) -> web.Response:
             body.get("target_book_id", body.get("book_id", "")),
         )
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 async def api_plugin_export(request: web.Request) -> web.Response:
@@ -339,7 +375,7 @@ async def api_plugin_export(request: web.Request) -> web.Response:
               supported_locales=body.get("supported_locales") or [],
           )
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     if not result.get("ok"):
         return web.json_response(result, status=400)
     filename = str(result.get("filename") or "content-pack.dfplugin")
@@ -353,9 +389,9 @@ async def api_plugin_asset(request: web.Request) -> web.StreamResponse:
     try:
         path = _get_api(request).plugin_asset_path(request.match_info["plugin_id"], request.match_info["path"])
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.FileResponse(path)
 
 
@@ -375,7 +411,7 @@ async def api_plugin_marketplace_install(request: web.Request) -> web.Response:
             return web.json_response({"ok":False,"error":t("webui.routes.plugins.plugin_id_missing"), "error_code": "route_plugins_plugin_id_missing"},status=400)
         result = await _get_api(request).install_marketplace_plugin(plugin_id, overwrite)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 async def api_plugin_marketplace_update(request: web.Request) -> web.Response:
@@ -384,11 +420,11 @@ async def api_plugin_marketplace_update(request: web.Request) -> web.Response:
     try:
         result = await _get_api(request).update_marketplace_plugin(request.match_info["plugin_id"])
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ModuleInUse as exc:
         return _module_in_use_response(exc)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 async def api_plugin_mirrors(request: web.Request) -> web.Response:
@@ -400,7 +436,7 @@ async def api_plugin_mirror_add(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).add_plugin_mirror(await request.json())
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 async def api_plugin_mirror_update(request: web.Request) -> web.Response:
@@ -409,9 +445,9 @@ async def api_plugin_mirror_update(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).update_plugin_mirror(request.match_info["mirror_id"], await request.json())
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 async def api_plugin_mirror_delete(request: web.Request) -> web.Response:
@@ -420,7 +456,7 @@ async def api_plugin_mirror_delete(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).delete_plugin_mirror(request.match_info["mirror_id"])
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 async def api_plugin_mirror_test(request: web.Request) -> web.Response:
@@ -433,7 +469,7 @@ async def api_plugin_mirror_test(request: web.Request) -> web.Response:
     try:
         result = await _get_api(request).test_plugin_mirror(str(body.get("mirror_id") or ""))
     except (KeyError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 async def api_plugin_uninstall(request: web.Request) -> web.Response:
@@ -446,11 +482,11 @@ async def api_plugin_uninstall(request: web.Request) -> web.Response:
     try:
         result = await _get_api(request).uninstall_plugin(request.match_info["plugin_id"], bool(body.get("delete_data")))
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     except ModuleInUse as exc:
         return _module_in_use_response(exc)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_request_rejected"}, status=400)
+        return _failure("webui.routes.plugins.plugin_request_rejected", exc, code="plugin_request_rejected", status=400)
     return web.json_response(result,status=200 if result.get("ok") else 400)
 
 async def api_plugin_clear_card_cache(request: web.Request) -> web.Response:
@@ -459,7 +495,7 @@ async def api_plugin_clear_card_cache(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).clear_plugin_card_cache(request.match_info["plugin_id"])
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "plugin_not_found"}, status=404)
+        return _failure("webui.routes.plugins.plugin_not_found", exc, code="plugin_not_found", status=404)
     status = 200 if result.get("ok") else 400
     return web.json_response(result,status=status)
 

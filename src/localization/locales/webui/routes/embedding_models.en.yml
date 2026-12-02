@@ -1,0 +1,7 @@
+# src/webui/routes/embedding_models.py 返回给请求方的提示。
+"en":
+  owner_authentication_required: "Owner authentication is required"
+  invalid_embedding_model: "The embedding model request is invalid"
+  local_embedding_runtime_unavailable: "The local embedding runtime is unavailable"
+  embedding_model_not_ready: "Enable and test an available embedding model first"
+  rebuild_failed: "Embedding index rebuild failed; check the server logs and retry"

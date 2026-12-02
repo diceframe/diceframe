@@ -1,0 +1,3 @@
+# src/creator/worker_jobs.py 写入任务回执的提示。
+"zh-CN":
+  worker_lease_expired: "worker 租约已过期，结果未确认"

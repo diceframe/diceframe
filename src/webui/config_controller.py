@@ -44,6 +44,7 @@ from src.webui.access_password import (
     is_valid_access_password,
     normalize_access_password,
 )
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.pairing import PAIRING_SERVICE_KEY
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
@@ -176,13 +177,22 @@ class ConfigController:
             not isinstance(body, dict) or set(body) != {"expected_revision"}
             or not isinstance(body["expected_revision"], str) or not body["expected_revision"]
         ):
-            return web.json_response({"ok": False, "error": "Expected embedding configuration revision is required"}, status=400)
+            return web.json_response(
+                error_payload(
+                    "webui.config_controller.embedding_revision_required",
+                    code="embedding_revision_required",
+                ),
+                status=400,
+            )
         async with _config_reload_lock(request.app):
             if body["expected_revision"] != self._embedding_config_revision:
-                return web.json_response({
-                    "ok": False, "error_code": "EMBEDDING_SETTINGS_CHANGED",
-                    "error": "Embedding settings changed. Reload and retry.",
-                }, status=409)
+                return web.json_response(
+                    error_payload(
+                        "webui.config_controller.embedding_settings_changed",
+                        code="EMBEDDING_SETTINGS_CHANGED",
+                    ),
+                    status=409,
+                )
             return await self.apply_values(request.app, {
                 "embedding_enabled": True,
                 "embedding_source": "local",
@@ -292,7 +302,14 @@ class ConfigController:
                     str(prepared.state.get("embedding_local_model_id") or ""),
                 )
             except LocalModelError as exc:
-                return web.json_response({"ok": False, "error": str(exc)}, status=422)
+                self.logger.warning("local embedding activation failed: %s", exc)
+                return web.json_response(
+                    error_payload(
+                        "webui.config_controller.local_model_unavailable",
+                        code="local_model_unavailable",
+                    ),
+                    status=422,
+                )
         plugin_host = app.get("plugin_host")
         old_embedding = (
             old_subsystems.memory_store.embedding_client
@@ -731,11 +748,26 @@ class ConfigController:
 
     async def _test_embedding_local(self, request: web.Request, model_id: str = "") -> web.Response:
         model_id = model_id or str(self.dependencies.state.get("embedding_local_model_id") or "").strip()
+        if not model_id:
+            return web.json_response({
+                **error_payload(
+                    "webui.config_controller.local_model_not_selected",
+                    code="local_model_not_selected",
+                ),
+                "source": "local",
+            })
         start = time.time()
         try:
             dimension = await probe_local_embedding(self._embedding_models_dir(request.app), model_id)
         except LocalModelError as exc:
-            return web.json_response({"ok": False, "source": "local", "error": str(exc)})
+            self.logger.warning("local embedding test failed: %s", exc)
+            return web.json_response({
+                **error_payload(
+                    "webui.config_controller.local_model_unavailable",
+                    code="local_model_unavailable",
+                ),
+                "source": "local",
+            })
         return web.json_response({
             "ok": True, "source": "local", "model": model_id,
             "dimension": dimension, "elapsed": round(time.time() - start, 2),

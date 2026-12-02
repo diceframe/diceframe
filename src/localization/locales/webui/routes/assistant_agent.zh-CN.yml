@@ -2,3 +2,9 @@
 "zh-CN":
   agent_run_failed: "DF Agent 执行失败，请重试。"
   agent_run_interrupted: "执行已中断，请检查状态后重试。"
+  agent_rejected: "Agent 拒绝了此次请求"
+  invalid_agent_request: "DF Agent 请求无效"
+  agent_forbidden: "无权使用 DF Agent"
+  agent_session_not_found: "DF Agent 会话不存在"
+  owner_authentication_required: "需要所有者身份验证"
+  model_response_invalid: "模型连续返回无法执行的工具调用，自动纠正后仍未通过校验。已有草稿已保留；可以继续当前任务，或在设置中切换支持工具调用的模型。"

@@ -23,6 +23,9 @@ from src.engine import module_hooks
 
 from src.knowledge.visibility import entry_visible_to_viewer
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.maps"
 
 @dataclass(frozen=True)
 class MapDependencies:
@@ -140,7 +143,7 @@ async def update_map_background(
         dependencies.parse_game_key(game_key)
     )
     if not instance:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     try:
         normalized = dependencies.validate_background_selection(selection)
     except ValueError as exc:
