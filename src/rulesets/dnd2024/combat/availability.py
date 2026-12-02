@@ -43,12 +43,14 @@ from .primitives import (
     SAVE_ACTION_MAX_TARGETS,
     slot_available,
     CombatIntentError,
+    action_available_in_form,
     actor_kind as _actor_kind,
     canonical as _canonical,
     condition_escapes,
     player_actor as _player_actor,
     stand_up_declaration,
 )
+from .validation_move_grant import move_grant_distance
 from .readiness import required_encounter_player_ids
 from .triggered_spells import HIT_SPELL_DECISION, hit_spell_decision
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
@@ -415,9 +417,12 @@ class CombatAvailabilityMixin:
         cleave_row = self._cleave_row(instance, actor, combat, version)
         if cleave_row:
             actions.append(cleave_row)
-        if int(economy.get("action", 0) or 0) > 0 or int(
-            economy.get("attacks_remaining", 0) or 0
-        ) > 0 or int(economy.get("surge_action", 0) or 0) > 0:
+        has_action = (
+            int(economy.get("action", 0) or 0) > 0
+            or int(economy.get("attacks_remaining", 0) or 0) > 0
+            or int(economy.get("surge_action", 0) or 0) > 0
+        )
+        if has_action:
             weapons = self._available_attacks(actor)
             if weapons:
                 actions.append({
@@ -452,104 +457,123 @@ class CombatAvailabilityMixin:
                     "type": "stabilize", "label": "Stabilize", "actor_id": current,
                     "expected_version": version, "targets": adjacent_downed,
                 })
-            if actor["kind"] == "enemy":
-                targets = self._hostile_targets(instance, combat, current)
-                for declaration in actor.get("actions") or []:
-                    if not isinstance(declaration, dict):
+        if actor["kind"] == "enemy":
+            targets = self._hostile_targets(instance, combat, current)
+            for declaration in actor.get("actions") or []:
+                if not isinstance(declaration, dict):
+                    continue
+                kind = str(declaration.get("kind") or "")
+                action_id = str(declaration.get("id") or "")
+                if not action_id or kind not in {
+                    "multiattack", "save_action", "form_change", "grant_move",
+                }:
+                    continue
+                if not action_available_in_form(declaration, actor.get("form")):
+                    continue
+                if kind == "save_action" and not self._action_usage(actor, action_id)["available"]:
+                    continue
+                # S0-MM9A：成本是声明的一部分，按动作/附赠动作各自门禁；主动作已花后
+                # 附赠动作仍必须可见，附赠动作耗尽后则隐藏。
+                action_cost = str(declaration.get("cost") or "action")
+                if action_cost == "bonus_action":
+                    if int(economy.get("bonus_action", 0) or 0) < 1:
                         continue
-                    kind = str(declaration.get("kind") or "")
-                    action_id = str(declaration.get("id") or "")
-                    if not action_id or kind not in {
-                        "multiattack", "save_action", "form_change",
-                    }:
-                        continue
-                    if kind == "save_action" and not self._action_usage(actor, action_id)["available"]:
-                        continue
-                    # S0-MM9A：成本是声明的一部分，附赠动作耗尽后这条动作就不
-                    # 该出现在可选列表里——和 usage 的门禁同一个道理：不能选中
-                    # 之后才被拒。
-                    action_cost = str(declaration.get("cost") or "action")
-                    if (
-                        action_cost == "bonus_action"
-                        and int(economy.get("bonus_action", 0) or 0) < 1
-                    ):
-                        continue
-                    entry: dict[str, Any] = {
-                        "type": "form.change" if kind == "form_change" else kind,
-                        "label": str(declaration.get("name") or action_id),
-                        "actor_id": current,
-                        "expected_version": version,
-                        "action_id": action_id,
-                        "targets": targets,
-                        **({"cost": action_cost} if action_cost != "action" else {}),
+                elif not has_action:
+                    continue
+                entry_type = (
+                    "form.change" if kind == "form_change"
+                    else "move" if kind == "grant_move"
+                    else kind
+                )
+                entry: dict[str, Any] = {
+                    "type": entry_type,
+                    "label": str(declaration.get("name") or action_id),
+                    "actor_id": current,
+                    "expected_version": version,
+                    "action_id": action_id,
+                    "targets": targets,
+                    **({"cost": action_cost} if action_cost != "action" else {}),
+                }
+                if kind == "grant_move":
+                    # 位移动作不是"换个目标"，是"这次 move 用哪个动作买"：
+                    # 界面要知道能走多远、扣多少、会不会引发借机攻击。
+                    granted = move_grant_distance(
+                        declaration, int(economy.get("speed", 0) or 0),
+                    )
+                    entry["targets"] = []
+                    entry["distance_ft"] = granted
+                    entry["provokes"] = declaration.get("provokes", True) is not False
+                    if declaration.get("cost_feet") is not None:
+                        entry["cost_feet"] = int(declaration["cost_feet"])
+                    if declaration.get("toward") is not None:
+                        entry["toward"] = str(declaration["toward"])
+                if kind == "form_change":
+                    # 形态切换没有目标，只有"变成什么"：投影出可选形态与当前
+                    # 形态，界面不该自己去比对 id。
+                    entry["forms"] = [
+                        {
+                            "id": str(row.get("id") or ""),
+                            "size": str(row.get("size") or ""),
+                            **({"speeds": dict(row["speeds"])} if row.get("speeds") else {}),
+                        }
+                        for row in declaration.get("forms") or []
+                        if isinstance(row, dict)
+                    ]
+                    active_form = actor.get("form")
+                    entry["current_form"] = (
+                        str(active_form.get("form_id") or "")
+                        if isinstance(active_form, dict) else ""
+                    )
+                    entry["targets"] = []
+                if kind == "save_action" and declaration.get("area") is not None:
+                    # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，
+                    # 否则它只能照着"一次一个"去发意图。
+                    entry["area"] = dict(declaration["area"])
+                    entry["max_targets"] = SAVE_ACTION_MAX_TARGETS
+                pool = declaration.get("pool")
+                if isinstance(pool, dict):
+                    # 面板要能渲染"从这几把里挑 N 次"，所以把池本身投影出去，
+                    # 而不是让前端从 description 里猜。
+                    names = {
+                        str(item.get("id") or ""): str(item.get("name") or "")
+                        for item in actor.get("attacks") or []
+                        if isinstance(item, dict)
                     }
-                    if kind == "form_change":
-                        # 形态切换没有目标，只有"变成什么"：投影出可选形态与当前
-                        # 形态，界面不该自己去比对 id。
-                        entry["forms"] = [
-                            {
-                                "id": str(row.get("id") or ""),
-                                "size": str(row.get("size") or ""),
-                                **({"speeds": dict(row["speeds"])} if row.get("speeds") else {}),
-                            }
-                            for row in declaration.get("forms") or []
-                            if isinstance(row, dict)
-                        ]
-                        active_form = actor.get("form")
-                        entry["current_form"] = (
-                            str(active_form.get("form_id") or "")
-                            if isinstance(active_form, dict) else ""
+                    entry["pool"] = {
+                        "attacks": [
+                            {"id": attack_id, "name": names.get(attack_id, attack_id)}
+                            for attack_id in pool.get("attacks") or []
+                        ],
+                        "count": int(pool.get("count") or 0),
+                        **({"at_least": pool["at_least"]} if pool.get("at_least") else {}),
+                        **({"at_most": pool["at_most"]} if pool.get("at_most") else {}),
+                    }
+                choices = declaration.get("choice")
+                if isinstance(choices, list):
+                    entry["choice_ids"] = [
+                        str(row.get("label") or "")
+                        for row in choices
+                        if isinstance(row, dict) and str(row.get("label") or "")
+                    ]
+                    # S0-MM8f：分支里若含一个已经用尽的动作（充能/日限），
+                    # 那个分支现在就是不可选的。不投影的话界面会把它列成
+                    # 可选，玩家选了之后才被结算层静默跳过。
+                    blocked = [
+                        str(row.get("label") or "")
+                        for row in choices
+                        if isinstance(row, dict)
+                        and any(
+                            str(part.get("action_id") or "")
+                            and not self._action_usage(
+                                actor, str(part["action_id"]),
+                            )["available"]
+                            for part in row.get("parts") or []
+                            if isinstance(part, dict)
                         )
-                        entry["targets"] = []
-                    if kind == "save_action" and declaration.get("area") is not None:
-                        # S0-MM8e：区域动作能一次点名多个目标，界面要知道这件事，
-                        # 否则它只能照着"一次一个"去发意图。
-                        entry["area"] = dict(declaration["area"])
-                        entry["max_targets"] = SAVE_ACTION_MAX_TARGETS
-                    pool = declaration.get("pool")
-                    if isinstance(pool, dict):
-                        # 面板要能渲染"从这几把里挑 N 次"，所以把池本身投影出去，
-                        # 而不是让前端从 description 里猜。
-                        names = {
-                            str(item.get("id") or ""): str(item.get("name") or "")
-                            for item in actor.get("attacks") or []
-                            if isinstance(item, dict)
-                        }
-                        entry["pool"] = {
-                            "attacks": [
-                                {"id": attack_id, "name": names.get(attack_id, attack_id)}
-                                for attack_id in pool.get("attacks") or []
-                            ],
-                            "count": int(pool.get("count") or 0),
-                            **({"at_least": pool["at_least"]} if pool.get("at_least") else {}),
-                            **({"at_most": pool["at_most"]} if pool.get("at_most") else {}),
-                        }
-                    choices = declaration.get("choice")
-                    if isinstance(choices, list):
-                        entry["choice_ids"] = [
-                            str(row.get("label") or "")
-                            for row in choices
-                            if isinstance(row, dict) and str(row.get("label") or "")
-                        ]
-                        # S0-MM8f：分支里若含一个已经用尽的动作（充能/日限），
-                        # 那个分支现在就是不可选的。不投影的话界面会把它列成
-                        # 可选，玩家选了之后才被结算层静默跳过。
-                        blocked = [
-                            str(row.get("label") or "")
-                            for row in choices
-                            if isinstance(row, dict)
-                            and any(
-                                str(part.get("action_id") or "")
-                                and not self._action_usage(
-                                    actor, str(part["action_id"]),
-                                )["available"]
-                                for part in row.get("parts") or []
-                                if isinstance(part, dict)
-                            )
-                        ]
-                        if blocked:
-                            entry["unavailable_choice_ids"] = blocked
-                    actions.append(entry)
+                    ]
+                    if blocked:
+                        entry["unavailable_choice_ids"] = blocked
+                actions.append(entry)
         spells = self._available_spells(
             instance, actor, economy, hit_spell_decision(combat, current),
         )

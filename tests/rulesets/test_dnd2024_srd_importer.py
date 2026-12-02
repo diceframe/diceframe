@@ -995,3 +995,80 @@ def test_a_parsed_shape_shift_leaves_the_ledger() -> None:
 
     assert [row["kind"] for row in actions] == ["form_change"]
     assert IMP.unmapped(record) == []
+
+
+# ---------------------------------------------------------------------------
+# S0-MM9C：花一个池买来的位移
+# ---------------------------------------------------------------------------
+
+def test_a_pure_move_becomes_a_grant_with_its_form_precondition() -> None:
+    """Prowl 只在 Tiger / Hybrid 形态下可用：形态简称要对上档案声明的 id。"""
+
+    record = _record(actions=[
+        {"name": "Shape-Shift", "action_type": "BONUS_ACTION",
+         "desc": "The weretiger shape-shifts into a Large tiger-humanoid hybrid or "
+                 "a Large tiger, or it returns to its true humanoid form."},
+        {"name": "Prowl (Tiger or Hybrid Form Only)", "action_type": "BONUS_ACTION",
+         "desc": "The weretiger moves up to its Speed without provoking "
+                 "Opportunity Attacks."},
+    ])
+
+    actions = IMP.map_actions(record["actions"], [], "large")
+    prowl = next(row for row in actions if row["kind"] == "grant_move")
+
+    assert prowl["distance"] == {"kind": "speed", "multiplier": 1}
+    assert prowl["provokes"] is False
+    # 顺序不重要（集合语义），但两个 id 都必须对上声明的形态。
+    assert set(prowl["only_in_forms"]) == {"tiger-humanoid-hybrid", "tiger"}
+
+
+def test_a_leap_keeps_both_its_reach_and_its_price() -> None:
+    parsed = IMP.parse_move_grant({
+        "name": "Leap",
+        "desc": "The bulette jumps up to 30 feet by spending 10 feet of movement.",
+    })
+
+    assert parsed["distance"] == {"kind": "fixed", "feet": 30}
+    assert parsed["cost_feet"] == 10
+
+
+def test_a_move_that_also_resolves_stays_a_gap() -> None:
+    """Trampling Charge 一半是位移、一半是"路过谁就结算谁"：目标集合由路径决定。"""
+
+    assert IMP.parse_move_grant({
+        "name": "Trampling Charge",
+        "desc": "The centaur moves up to its Speed without provoking Opportunity "
+                "Attacks and can move through the spaces of Medium or smaller "
+                "creatures. Each creature whose space the centaur enters is "
+                "targeted once by the following effect. Strength Saving Throw: DC 14.",
+    }) is None
+
+
+def test_a_triggered_move_is_not_a_purchased_move() -> None:
+    """Rampage 是"造成伤害之后"的钩子，不是花附赠动作买来的位移。"""
+
+    assert IMP.parse_move_grant({
+        "name": "Rampage",
+        "desc": "Immediately after dealing damage to a creature that was already "
+                "Bloodied, the gnoll moves up to half its Speed, and it can make "
+                "one Bite attack.",
+    }) is None
+
+
+def test_an_environment_limited_move_is_not_parsed() -> None:
+    assert IMP.parse_move_grant({
+        "name": "Bubble Dash",
+        "desc": "While underwater, the seahorse moves up to half its Swim Speed "
+                "without provoking Opportunity Attacks.",
+    }) is None
+
+
+def test_unresolved_only_in_forms_is_removed_without_blocking_later_actions() -> None:
+    actions = [
+        {"kind": "form_change", "forms": [{"id": "tiger-humanoid-hybrid", "size": "large"}]},
+        {"kind": "grant_move", "id": "move-0", "only_in_forms": ["unknown"]},
+        {"kind": "grant_move", "id": "move-1", "only_in_forms": ["hybrid"]},
+    ]
+    IMP.resolve_only_in_forms(actions)
+    assert "only_in_forms" not in actions[1]
+    assert actions[2]["only_in_forms"] == ["tiger-humanoid-hybrid"]

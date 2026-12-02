@@ -802,3 +802,16 @@ def validate_multiattack_pool(
             raise CombatIntentError(
                 f"{label} multiattack pool has an impossible at_least/at_most pair"
             )
+
+
+def action_available_in_form(action: dict[str, Any], form: Any) -> bool:
+    """Whether an action's ``only_in_forms`` matches the actor's current form.
+
+    没声明就是任何形态都能用；当前不在任何形态（真身）时只匹配 `null`。
+    """
+
+    allowed = action.get("only_in_forms")
+    if not allowed:
+        return True
+    current = form.get("form_id") if isinstance(form, dict) else None
+    return str(current or "") in {str(item) for item in allowed}
