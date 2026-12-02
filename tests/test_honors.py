@@ -613,6 +613,38 @@ async def test_wall_proxies_campaigns_in_a_sanitized_shape(tmp_path: Path, monke
 
 
 @pytest.mark.asyncio
+async def test_wall_proxies_codeless_self_claim_campaigns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _private_key, pub_b64 = _generate_keypair()
+    _serve_remote_wall(
+        monkeypatch,
+        {
+            "total": 0,
+            "campaigns": [
+                {
+                    "slug": "self_claim_pioneer",
+                    "badge_id": "pioneer",
+                    "badge_ids": ["pioneer"],
+                    "code": "",
+                    "claim": True,
+                    "title_zh": "先驱者限时领取",
+                    "title_en": "Pioneer Limited-Time Claim",
+                    "summary_zh": "完成人机验证即可直接领取。",
+                    "summary_en": "Pass human check to claim directly.",
+                    "expires_at": 1798761599,
+                },
+                {"slug": "missing-code-not-claim", "badge_id": "pioneer", "code": "", "claim": False},
+            ],
+        },
+    )
+    service = HonorsService(tmp_path, public_key_b64=pub_b64, api_base="https://honors.example")
+    wall = await service.fetch_wall()
+    assert len(wall["campaigns"]) == 1
+    assert wall["campaigns"][0]["slug"] == "self_claim_pioneer"
+    assert wall["campaigns"][0]["claim"] is True
+    assert wall["campaigns"][0]["code"] == ""
+
+
+@pytest.mark.asyncio
 async def test_wall_body_is_read_across_network_segments(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Regression: a bounded ``read(n)`` returned only the first buffered chunk,
     so every real wall response (which arrives in several segments) failed to

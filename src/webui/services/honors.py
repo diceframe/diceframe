@@ -728,21 +728,23 @@ def _sanitize_campaigns(raw: Any) -> list[dict[str, Any]]:
             continue
         slug = _campaign_text(entry.get("slug"), _MAX_CAMPAIGN_KEY_LENGTH)
         code = _campaign_text(entry.get("code"), _MAX_CAMPAIGN_KEY_LENGTH)
+        is_claim = entry.get("claim") is True
         badge_ids = _campaign_badge_ids(entry)
-        if not slug or not code or not badge_ids:
+        if not slug or (not code and not is_claim) or not badge_ids:
             continue
         expires_at = entry.get("expires_at")
-        campaigns.append(
-            {
-                "slug": slug,
-                "badge_id": ",".join(badge_ids),
-                "badge_ids": badge_ids,
-                "code": code,
-                "title_zh": _campaign_text(entry.get("title_zh"), _MAX_CAMPAIGN_TITLE_LENGTH),
-                "title_en": _campaign_text(entry.get("title_en"), _MAX_CAMPAIGN_TITLE_LENGTH),
-                "summary_zh": _campaign_text(entry.get("summary_zh"), _MAX_CAMPAIGN_SUMMARY_LENGTH),
-                "summary_en": _campaign_text(entry.get("summary_en"), _MAX_CAMPAIGN_SUMMARY_LENGTH),
-                "expires_at": expires_at if isinstance(expires_at, int) and not isinstance(expires_at, bool) else None,
-            }
-        )
+        normalized_entry: dict[str, Any] = {
+            "slug": slug,
+            "badge_id": ",".join(badge_ids),
+            "badge_ids": badge_ids,
+            "code": code,
+            "title_zh": _campaign_text(entry.get("title_zh"), _MAX_CAMPAIGN_TITLE_LENGTH),
+            "title_en": _campaign_text(entry.get("title_en"), _MAX_CAMPAIGN_TITLE_LENGTH),
+            "summary_zh": _campaign_text(entry.get("summary_zh"), _MAX_CAMPAIGN_SUMMARY_LENGTH),
+            "summary_en": _campaign_text(entry.get("summary_en"), _MAX_CAMPAIGN_SUMMARY_LENGTH),
+            "expires_at": expires_at if isinstance(expires_at, int) and not isinstance(expires_at, bool) else None,
+        }
+        if is_claim:
+            normalized_entry["claim"] = True
+        campaigns.append(normalized_entry)
     return campaigns

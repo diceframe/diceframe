@@ -2921,7 +2921,16 @@
       "verdict.regular_success": "3d03483da4ec5d40",
       "verdict.hard_success": "312349b52813939f",
       "verdict.extreme_success": "debb8600738c5c80",
-      "verdict.critical_success": "894fa370ee05968b"
+      "verdict.critical_success": "894fa370ee05968b",
+      "honorsOpenWebsiteWall": "a0fa009d8dddee19",
+      "honorsCampaignLiveBadge": "cbabb3133291d67e",
+      "honorsCampaignOngoing": "0cd0f490954a4ee2",
+      "honorsCampaignUntil": "d78a1bbb7f374225",
+      "honorsCampaignCodeLabel": "ea258ec72c5a1295",
+      "honorsCampaignCopyCode": "76293c58814dd2e9",
+      "honorsCampaignCopiedCode": "f4de3bfbfaca12e5",
+      "honorsCampaignClaimAll": "80d92ebfd02278b8",
+      "honorsCampaignStarGo": "d75c2cb6ee14f6f2"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3105,7 +3114,16 @@
       "verdict.regular_success": "3d03483da4ec5d40",
       "verdict.hard_success": "312349b52813939f",
       "verdict.extreme_success": "debb8600738c5c80",
-      "verdict.critical_success": "894fa370ee05968b"
+      "verdict.critical_success": "894fa370ee05968b",
+      "honorsOpenWebsiteWall": "a0fa009d8dddee19",
+      "honorsCampaignLiveBadge": "cbabb3133291d67e",
+      "honorsCampaignOngoing": "0cd0f490954a4ee2",
+      "honorsCampaignUntil": "d78a1bbb7f374225",
+      "honorsCampaignCodeLabel": "ea258ec72c5a1295",
+      "honorsCampaignCopyCode": "76293c58814dd2e9",
+      "honorsCampaignCopiedCode": "f4de3bfbfaca12e5",
+      "honorsCampaignClaimAll": "80d92ebfd02278b8",
+      "honorsCampaignStarGo": "d75c2cb6ee14f6f2"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3289,7 +3307,16 @@
       "verdict.regular_success": "3d03483da4ec5d40",
       "verdict.hard_success": "312349b52813939f",
       "verdict.extreme_success": "debb8600738c5c80",
-      "verdict.critical_success": "894fa370ee05968b"
+      "verdict.critical_success": "894fa370ee05968b",
+      "honorsOpenWebsiteWall": "a0fa009d8dddee19",
+      "honorsCampaignLiveBadge": "cbabb3133291d67e",
+      "honorsCampaignOngoing": "0cd0f490954a4ee2",
+      "honorsCampaignUntil": "d78a1bbb7f374225",
+      "honorsCampaignCodeLabel": "ea258ec72c5a1295",
+      "honorsCampaignCopyCode": "76293c58814dd2e9",
+      "honorsCampaignCopiedCode": "f4de3bfbfaca12e5",
+      "honorsCampaignClaimAll": "80d92ebfd02278b8",
+      "honorsCampaignStarGo": "d75c2cb6ee14f6f2"
     }
   }
 }
