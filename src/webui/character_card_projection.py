@@ -150,6 +150,24 @@ def _display_int(value: Any) -> int | None:
     return int(number)
 
 
+#: A character level is a small ordinal rendered next to a name. Anything above
+#: this bound is corrupt save data (``1e30``, a bad import), not a level the UI
+#: should print, so it is treated as unset instead of shown.
+MAX_DISPLAY_LEVEL = 100
+
+
+def display_level(value: Any) -> int | None:
+    """Validated positive character level for display; ``None`` when unusable.
+
+    Rejects booleans, NaN/±Inf, fractions, strings and out-of-range numbers so
+    no projection can ever print ``true``/``nan``/``1e30`` as a level.
+    """
+    level = _display_int(value)
+    if level is None or not 0 < level <= MAX_DISPLAY_LEVEL:
+        return None
+    return level
+
+
 def project_card_preview(card: dict[str, Any]) -> dict[str, Any]:
     """Build a lightweight read-only display summary for card gallery views.
 
@@ -164,11 +182,9 @@ def project_card_preview(card: dict[str, Any]) -> dict[str, Any]:
     if isinstance(ruleset_char, dict):
         prog = ruleset_char.get("progression")
         if isinstance(prog, dict):
-            level = _display_int(prog.get("level"))
+            level = display_level(prog.get("level"))
     if level is None:
-        level = _display_int(card.get("level"))
-    if level is not None and level <= 0:
-        level = None
+        level = display_level(card.get("level"))
 
     identity = card.get("identity") if isinstance(card.get("identity"), dict) else {}
     parts: list[str] = []
