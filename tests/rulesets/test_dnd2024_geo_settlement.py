@@ -1863,3 +1863,72 @@ def test_a_move_that_enters_nothing_rolls_no_dice() -> None:
 
     assert result["ok"], result
     assert not _of(result["event_batch"]["events"], "check.resolved")
+
+
+# --- S0-GEO4 步 1：dry-run 预览 ------------------------------------------
+#
+# 预览要回答"会罩住谁"，而这件事在本仓只有一个答案（`area_intersects_position`）。
+# 所以它问同一条链：校验、豁免、结算都真跑，只跳过 `apply_batch`。下面钉三件事——
+# 不写盘、同载荷同结果、被拒的意图也不会留下痕迹。
+
+from src.webui.services.ruleset_gameplay import _preview_cast  # noqa: E402
+
+
+def _preview_intent(version: int, **extra: object) -> dict:
+    return {
+        "intent_id": "preview-fireball", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": PLAYER, "spell_ref": "spell:fireball", "slot_level": 3,
+        "target_ids": [], "area_origin": {"x": 5, "y": 5},
+        "expected_version": version, **extra,
+    }
+
+
+def test_a_preview_shows_who_is_inside_and_writes_nothing() -> None:
+    import asyncio
+    from copy import deepcopy
+
+    engine, instance = _combat(grid=True, focus="spell:fireball")
+    before = deepcopy(ruleset_runtime.state(instance))
+
+    result = asyncio.run(_preview_cast(
+        instance, engine, _preview_intent(int(before["version"])),
+    ))
+
+    assert result["ok"] is True and result["preview"] is True
+    events = result["result"]["resolved_event_batches"][0]["events"]
+    # 20 尺球放在 (5,5)：哥布林就在那儿，玩家在 (1,1) 够不着。
+    checked = [event["actor_id"] for event in events
+               if event["type"] == "check.resolved" and event.get("kind") == "saving_throw"]
+    assert checked == [ENEMY]
+    # 一个字节都没写：版本、法术位、HP 全都不变。
+    assert ruleset_runtime.state(instance) == before
+
+
+def test_two_previews_of_the_same_cast_agree_to_the_letter() -> None:
+    import asyncio
+    import json
+
+    engine, instance = _combat(grid=True, focus="spell:fireball")
+    version = int(ruleset_runtime.state(instance)["version"])
+
+    first = asyncio.run(_preview_cast(instance, engine, _preview_intent(version)))
+    second = asyncio.run(_preview_cast(instance, engine, _preview_intent(version)))
+
+    # 骰子按载荷定种：同一个法术放在同一处，两次预览必须一模一样，否则覆盖层
+    # 看起来像在骗人。
+    assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+
+def test_a_refused_preview_leaves_no_trace() -> None:
+    import asyncio
+    from copy import deepcopy
+
+    engine, instance = _combat(grid=True, focus="spell:fireball")
+    before = deepcopy(ruleset_runtime.state(instance))
+    bad = _preview_intent(int(before["version"]), area_origin={"x": 40, "y": 3})
+
+    result = asyncio.run(_preview_cast(instance, engine, bad))
+
+    assert result["ok"] is False and result["preview"] is True
+    assert "board" in str(result["error"]).lower()
+    assert ruleset_runtime.state(instance) == before

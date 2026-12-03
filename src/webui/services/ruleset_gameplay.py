@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import math
 import random
@@ -923,6 +925,59 @@ async def _sync_scene_after_combat_end(
         result["scene_sync"] = sync
 
 
+def _preview_seed(intent: dict[str, Any]) -> int:
+    """同一载荷的预览必须给出同一批骰面，否则覆盖层看起来像在骗人。
+
+    只取**机械字段**：`intent_id` / `expected_version` / `submitted_by` 被排除——
+    客户端每次尝试都会换一个 id，同一个法术放在同一处就是同一次预览。
+    """
+
+    material = {
+        key: value for key, value in intent.items()
+        if key not in {"intent_id", "expected_version", "submitted_by"}
+    }
+    digest = hashlib.sha256(
+        json.dumps(material, sort_keys=True, separators=(",", ":"), default=str)
+        .encode("utf-8")
+    ).digest()
+    return int.from_bytes(digest[:8], "big")
+
+
+async def _preview_cast(
+    instance: Any, runtime: Any, intent: dict[str, Any],
+) -> dict[str, Any]:
+    """在隔离副本上把这次施放算完，只返回事件，不应用、不落盘。
+
+    "这次会罩住谁"在本仓只有一个答案（`area_intersects_position`），所以预览
+    去问同一条链，而不是另算一份几何：校验、豁免、结算全都真的跑，唯一跳过的是
+    最后一步 `apply_batch`。用 `fork_domain_state` 而不是"小心不要写"把这条
+    保证变成结构性的——被解析的对象从来不是活的那个聚合。
+    """
+
+    staged = fork_domain_state(instance)
+    rng = random.Random(_preview_seed(intent))
+    try:
+        result = runtime.resolve_intent(staged, intent, rng)
+    except Exception as exc:  # 运行时的契约是"坏意图是返回值"，这里兜住违约
+        return {**_error("PREVIEW_FAILED", str(exc)), "preview": True}
+    if not result.get("ok"):
+        return {
+            **_error(
+                str(result.get("code") or "INTENT_REJECTED"),
+                str(result.get("error") or "intent was rejected"),
+            ),
+            "preview": True,
+        }
+    return {
+        "ok": True,
+        "preview": True,
+        # 客户端拿它和自己的 version 比：不一致说明这局在预览和确认之间动过，
+        # 那份覆盖集合已经不作数了。
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "result": {"resolved_event_batches": [result["event_batch"]]},
+    }
+
+
 async def submit_intent(
     dependencies: RulesetGameplayDependencies,
     game_key: str,
@@ -972,6 +1027,15 @@ async def submit_intent(
             "RULESET_INTENT_HOOKS_UNAVAILABLE",
             t("webui.services.ruleset_gameplay.runtime_missing_requester_boundary"),
         )
+    if raw_intent.pop("preview", False):
+        # 预览是只读的：问同一条链（否则就是第二套几何），但绝不落盘。
+        # 只对施法有意义——其它意图没有"覆盖谁"可看，接受它只会让客户端以为
+        # 自己预览到了东西。
+        if str(raw_intent.get("type") or "") != "cast_spell":
+            return _error(
+                "PREVIEW_UNSUPPORTED", "only cast_spell can be previewed",
+            )
+        return await _preview_cast(instance, runtime, raw_intent)
     is_sequential_action = str(raw_intent.get("type") or "") == "sequential_action"
 
     async def preflight() -> dict[str, Any] | None:

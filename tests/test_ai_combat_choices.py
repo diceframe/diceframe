@@ -329,3 +329,18 @@ def test_spent_enemy_reaction_does_not_create_an_unresolvable_movement_decision(
     }, SequenceRng([]))
     assert result["ok"] and result.get("pending_decision") is None
     assert runtime.apply_event_batch(inst, result["event_batch"])["applied"]
+
+
+@pytest.mark.asyncio
+async def test_preview_is_refused_for_anything_but_a_cast():
+    """预览只对"覆盖谁"有意义；别的意图接受它会让客户端以为预览到了东西。"""
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    result = await submit_intent(deps, "game", "gm", True, {
+        "type": "end_turn", "intent_id": "preview-end", "actor_id": "player:gm",
+        "expected_version": ruleset_runtime.state(inst)["version"], "preview": True,
+    })
+    assert result["ok"] is False
+    assert result["code"] == "PREVIEW_UNSUPPORTED"
+    assert ruleset_runtime.state(inst) == before
