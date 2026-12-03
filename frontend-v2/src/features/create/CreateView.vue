@@ -1144,13 +1144,14 @@ async function create() {
             </div>
             <div class="create-config-surface">
               <template v-if="mode === 'template'">
-                <div v-if="playMode === 'adventure' && selectedAdventure" class="wide create-module-world" data-testid="create-module-world">
+                <div v-if="playMode === 'adventure' && selectedAdventure" class="create-module-world" data-testid="create-module-world">
                   <span>{{ t('world') }}</span>
                   <b>{{ moduleAdventureWorldName }}</b>
                   <small>{{ moduleAdventureWorldNote }}</small>
                 </div>
                 <template v-else-if="playMode !== 'adventure'">
                   <label><span>{{ t('worldTemplate') }}</span><select v-model="world"><option v-for="w in availableWorlds" :key="worldIdOf(w)" :value="worldIdOf(w)">{{ worldOptionLabel(w) }}</option></select></label>
+                  <label><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
                   <div v-if="availableWorlds.length" class="wide create-world-gallery-block">
                     <button type="button" data-df-ui="button" class="create-world-gallery-toggle create-setup-summary" :aria-expanded="worldGalleryOpen" @click="worldGalleryOpen = !worldGalleryOpen">
                       <span>{{ t('worldTemplate') }}</span>
@@ -1178,7 +1179,7 @@ async function create() {
                     </div>
                   </div>
                 </template>
-                <label><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
+                <label v-if="playMode === 'adventure'"><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
 
               </template>
               <template v-else-if="mode === 'custom'">
