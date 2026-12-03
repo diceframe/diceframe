@@ -562,9 +562,9 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
               </p>
               <p class="model-role-field-hint">{{ t('ttsLocalKokoroHint') }}</p>
               <div v-if="localTtsStatus && !localTtsStatus.runtime_available" class="local-runtime-block">
-                <p class="model-role-field-hint">{{ t('ttsLocalRuntimeHint') }}</p>
+                <p class="model-role-field-hint">{{ localTtsStatus.runtime_installable === false ? localTtsStatus.runtime_detail : t('ttsLocalRuntimeHint') }}</p>
                 <div class="local-model-actions">
-                  <NButton size="small" type="primary" :loading="localTtsBusy === 'runtime'" :disabled="!!localTtsBusy" @click="installLocalTtsRuntime">
+                  <NButton size="small" type="primary" :loading="localTtsBusy === 'runtime'" :disabled="!!localTtsBusy || localTtsStatus.runtime_installable === false" @click="installLocalTtsRuntime">
                     {{ t('ttsLocalRuntimeInstall') }}
                   </NButton>
                 </div>

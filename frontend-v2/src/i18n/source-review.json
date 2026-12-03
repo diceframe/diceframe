@@ -2938,7 +2938,11 @@
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
       "pluginRiskFullTheme": "2e47f02be7f4671e",
-      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e",
+      "ttsLocalRuntimeInstallConfirm": "417d6a3e6c9342bc",
+      "ttsLocalRuntimeInstall": "94deda13992d5f6b",
+      "ttsLocalRuntimeHint": "dac1d6606742fe43",
+      "ttsLocalRuntimeManual": "a1a1044f9c387cd5"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3139,7 +3143,11 @@
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
       "pluginRiskFullTheme": "2e47f02be7f4671e",
-      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e",
+      "ttsLocalRuntimeInstallConfirm": "417d6a3e6c9342bc",
+      "ttsLocalRuntimeInstall": "94deda13992d5f6b",
+      "ttsLocalRuntimeHint": "dac1d6606742fe43",
+      "ttsLocalRuntimeManual": "a1a1044f9c387cd5"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3340,7 +3348,11 @@
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
       "pluginRiskFullTheme": "2e47f02be7f4671e",
-      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e",
+      "ttsLocalRuntimeInstallConfirm": "417d6a3e6c9342bc",
+      "ttsLocalRuntimeInstall": "94deda13992d5f6b",
+      "ttsLocalRuntimeHint": "dac1d6606742fe43",
+      "ttsLocalRuntimeManual": "a1a1044f9c387cd5"
     }
   }
 }

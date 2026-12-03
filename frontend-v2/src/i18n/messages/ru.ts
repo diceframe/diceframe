@@ -2710,7 +2710,7 @@ pluginWorkspaceSubtitle: 'Расширяйте DiceFrame функциями и �
   ttsLocalStatusReady: 'Готово',
   ttsLocalStatusNeedRuntime: 'Нужен рантайм',
   ttsLocalRuntimeInstall: 'Установить офлайн-рантайм',
-  ttsLocalRuntimeInstallConfirm: 'Установит рантайм sherpa-onnx онлайн (он запускает загруженную модель Kokoro). В Docker-версии он автоматически попадёт в рантайм контейнера. Продолжить?',
+  ttsLocalRuntimeInstallConfirm: 'Установит закреплённую версию рантайма sherpa-onnx онлайн (он запускает загруженную модель Kokoro) в отдельный каталог внутри data/, который сохраняется при обновлениях. Системный Python и общие зависимости не изменяются. Продолжить?',
   ttsLocalRuntimeHint: 'Веса модели загружены, но не хватает рантайма sherpa-onnx. Нажмите кнопку выше; ручной pip не нужен.',
   ttsLocalRuntimeManual: 'Ручная установка (для опытных)',
   ttsLocalKokoroSizeHint: '≈ {size} (не входит в установщик)',

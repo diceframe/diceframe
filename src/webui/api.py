@@ -1250,8 +1250,8 @@ class WebAPI:
     def uninstall_local_tts(self) -> dict[str, Any]:
         return self._web_speech.uninstall_local_tts()
 
-    def install_local_tts_runtime(self) -> dict[str, Any]:
-        return self._web_speech.install_local_tts_runtime()
+    async def install_local_tts_runtime(self) -> dict[str, Any]:
+        return await self._web_speech.install_local_tts_runtime()
 
     async def refresh_speech_voices(self) -> dict[str, Any]:
         return await self._web_speech.refresh_remote_voices()

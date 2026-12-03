@@ -9,12 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import importlib.util
 import json
 import os
 import shutil
-import subprocess
-import sys
 import threading
 import time
 import uuid
@@ -26,6 +23,13 @@ from urllib.parse import quote
 import aiohttp
 
 from src.localization.messages import t as _t
+from .runtime_install import (
+    LocalTtsRuntimeError,
+    LocalTtsRuntimeOwner,
+    RuntimeStatus,
+    install_hint,
+    runtime_root,
+)
 
 
 MODEL_ID = "kokoro-int8-multi-lang-v1_1"
@@ -128,64 +132,29 @@ class LocalTtsModelError(RuntimeError):
 
 @dataclass(frozen=True)
 class LocalTtsRuntimeInfo:
+    """Availability of the optional runtime, with the state that produced it."""
+
     available: bool
     detail: str
-    install_hint: str = "pip install sherpa-onnx"
+    install_hint: str = ""
+    state: str = ""
+    version: str = ""
+    origin: str = ""
+    installable: bool = False
+    error: str = ""
 
 
-def check_local_tts_runtime() -> LocalTtsRuntimeInfo:
-    """Check whether optional ``sherpa_onnx`` runtime is installed without importing it."""
-    if importlib.util.find_spec("sherpa_onnx") is not None:
-        return LocalTtsRuntimeInfo(available=True, detail=_t("tts.service.local_runtime_ready"))
+def _runtime_info(status: RuntimeStatus) -> LocalTtsRuntimeInfo:
     return LocalTtsRuntimeInfo(
-        available=False,
-        detail=_t("tts.service.local_runtime_missing"),
+        available=status.available,
+        detail=status.detail,
+        install_hint=status.install_hint or install_hint(),
+        state=status.state,
+        version=status.version,
+        origin=status.origin,
+        installable=status.installable,
+        error=status.error,
     )
-
-
-_RUNTIME_PACKAGE = "sherpa-onnx"
-_runtime_install_lock = threading.Lock()
-_runtime_installing = False
-
-
-def _runtime_install_target() -> Path | None:
-    """Docker managed runtimes keep deps in a vendored site-packages on PYTHONPATH."""
-    if str(os.environ.get("TRPG_INSTALL_MODE") or "").strip() != "docker-managed":
-        return None
-    first = str(os.environ.get("PYTHONPATH") or "").split(os.pathsep)[0].strip()
-    return Path(first) if first else None
-
-
-def install_local_tts_runtime(*, timeout: int = 900) -> dict[str, Any]:
-    """Install the optional sherpa-onnx runtime into the active Python environment.
-
-    For docker-managed installs this targets the vendored site-packages already on
-    PYTHONPATH, so both the API process and the spawned TTS worker can import it.
-    """
-    global _runtime_installing
-    with _runtime_install_lock:
-        if _runtime_installing:
-            raise LocalTtsModelError(_t("tts.service.local_runtime_installing"))
-        _runtime_installing = True
-    try:
-        command = [sys.executable, "-m", "pip", "install", "--no-input", _RUNTIME_PACKAGE]
-        target = _runtime_install_target()
-        if target is not None:
-            command += ["--target", str(target)]
-        try:
-            proc = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
-        except subprocess.TimeoutExpired as exc:
-            raise LocalTtsModelError(_t("tts.service.local_runtime_install_timeout")) from exc
-        if proc.returncode != 0:
-            detail = (proc.stderr or proc.stdout or "").strip()[-400:]
-            raise LocalTtsModelError(_t("tts.service.local_runtime_install_failed", detail=detail))
-        runtime = check_local_tts_runtime()
-        if not runtime.available:
-            raise LocalTtsModelError(_t("tts.service.local_runtime_install_failed", detail="not importable"))
-        return {"ok": True, "runtime_available": True, "runtime_detail": runtime.detail}
-    finally:
-        with _runtime_install_lock:
-            _runtime_installing = False
 
 
 def parse_kokoro_speaker_id(raw_voice: str) -> int:
@@ -227,9 +196,18 @@ def kokoro_voice_catalog() -> list[dict[str, Any]]:
 class LocalKokoroModelManager:
     """Manage on-demand download, verification and deletion of Kokoro weights."""
 
-    def __init__(self, models_dir: Path, *, proxy_url: str = "") -> None:
+    def __init__(
+        self,
+        models_dir: Path,
+        *,
+        proxy_url: str = "",
+        runtime: LocalTtsRuntimeOwner | None = None,
+    ) -> None:
         self.models_dir = Path(models_dir).resolve()
         self.proxy_url = str(proxy_url or "").strip() or None
+        # The runtime lives in its own directory under the data directory; the
+        # model directory only owns the downloaded weights.
+        self.runtime = runtime or LocalTtsRuntimeOwner(runtime_root(self.models_dir))
         self._installing = False
         self._phase = ""
         self._progress = 0.0
@@ -321,7 +299,12 @@ class LocalKokoroModelManager:
         wanted = (*REQUIRED_FILES, *ESPEAK_FILES)
         self._verified_cache[str(directory)] = (self._signature(directory, wanted), True, ())
 
-    def verify_installed(self, model_id: str = MODEL_ID) -> dict[str, Any]:
+    def verify_installed(
+        self,
+        model_id: str = MODEL_ID,
+        *,
+        worker_generation: str = "",
+    ) -> dict[str, Any]:
         directory = self.model_dir(model_id)
         wanted = (*REQUIRED_FILES, *ESPEAK_FILES)
         meta = self._read_meta(directory)
@@ -387,7 +370,9 @@ class LocalKokoroModelManager:
             and not hash_mismatch
             and verified
         )
-        runtime = check_local_tts_runtime()
+        runtime = _runtime_info(
+            self.runtime.status(model_dir=directory, worker_generation=worker_generation)
+        )
         installed_bytes = int(meta.get("total_bytes") or 0) if installed else 0
         if installed and installed_bytes <= 0:
             installed_bytes = sum(sizes.values())
@@ -400,6 +385,11 @@ class LocalKokoroModelManager:
             "runtime_available": runtime.available,
             "runtime_detail": runtime.detail,
             "runtime_install_hint": runtime.install_hint,
+            "runtime_state": runtime.state,
+            "runtime_version": runtime.version,
+            "runtime_origin": runtime.origin,
+            "runtime_installable": runtime.installable,
+            "runtime_error": runtime.error,
             "approx_bytes": MODEL_APPROX_BYTES,
             "installed_bytes": installed_bytes,
             "installed_at": str(meta.get("installed_at") or "") if installed else "",
@@ -426,6 +416,33 @@ class LocalKokoroModelManager:
             if lock is None:
                 lock = _MANAGER_LOCKS[key] = threading.RLock()
             return lock
+
+    def runtime_generation(self) -> str:
+        """Identity of the published runtime, used to detect stale workers."""
+
+        return self.runtime.generation()
+
+    async def install_runtime(self) -> dict[str, Any]:
+        """Install the pinned optional runtime into its dedicated directory.
+
+        The inference probe only runs when the weights themselves are present and
+        verified, otherwise it would report a runtime failure for a missing model.
+        """
+
+        model_dir: Path | None = None
+        try:
+            if self.verify_installed(MODEL_ID)["installed"]:
+                model_dir = self.model_dir(MODEL_ID)
+        except LocalTtsModelError:
+            model_dir = None
+        try:
+            result = await self.runtime.install(model_dir=model_dir)
+        except LocalTtsRuntimeError as exc:
+            raise LocalTtsModelError(str(exc)) from exc
+        return result
+
+    def close(self) -> None:
+        self.runtime.cancel_install_sync()
 
     async def install(self, *, sources: tuple[str, ...] = MODEL_SOURCES) -> dict[str, Any]:
         with self._dir_lock():

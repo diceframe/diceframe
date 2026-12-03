@@ -3513,7 +3513,7 @@ export const en = {
   ttsLocalStatusReady: 'Ready',
   ttsLocalStatusNeedRuntime: 'Runtime needed',
   ttsLocalRuntimeInstall: 'Install offline runtime',
-  ttsLocalRuntimeInstallConfirm: 'This installs the sherpa-onnx runtime online (it drives the downloaded Kokoro model). Docker managed installs place it into the container runtime automatically. Continue?',
+  ttsLocalRuntimeInstallConfirm: 'This installs a pinned sherpa-onnx runtime online (it drives the downloaded Kokoro model) into a dedicated directory under data/, kept across updates. System Python and shared dependencies are not modified. Continue?',
   ttsLocalRuntimeHint: 'Model weights are downloaded, but the sherpa-onnx runtime that runs them is missing. Use the button above; no manual pip needed.',
   ttsLocalRuntimeManual: 'Manual install (advanced)',
   ttsLocalKokoroSizeHint: '~{size} (not bundled in installer)',

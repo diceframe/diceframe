@@ -2873,7 +2873,7 @@ pluginWorkspaceSubtitle: 'DiceFrame の機能とランタイムを拡張しま�
   ttsLocalStatusReady: '利用可能',
   ttsLocalStatusNeedRuntime: 'ランタイム未導入',
   ttsLocalRuntimeInstall: 'オフラインランタイムをインストール',
-  ttsLocalRuntimeInstallConfirm: 'sherpa-onnx ランタイムをオンラインでインストールします（ダウンロード済み Kokoro モデルを駆動）。Docker 管理版はコンテナランタイムへ自動導入します。続行？',
+  ttsLocalRuntimeInstallConfirm: '固定バージョンの sherpa-onnx ランタイムをオンラインでインストールします（ダウンロード済み Kokoro モデルを駆動）。data 配下の専用ディレクトリに入り、更新後も保持されます。システム Python と共有依存は変更しません。続行？',
   ttsLocalRuntimeHint: 'モデルはダウンロード済みですが、実行用の sherpa-onnx ランタイムが未導入です。上のボタンで一键インストールできます。',
   ttsLocalRuntimeManual: '手動インストール（上級）',
   ttsLocalKokoroSizeHint: '約 {size}（インストーラー非同梱）',

@@ -19,6 +19,11 @@ export interface LocalTtsModelStatus {
   runtime_available: boolean
   runtime_detail: string
   runtime_install_hint: string
+  runtime_state?: 'missing' | 'installing' | 'ready' | 'unusable' | 'restart_required' | 'failed'
+  runtime_version?: string
+  runtime_origin?: string
+  runtime_installable?: boolean
+  runtime_error?: string
   approx_bytes: number
   installed_bytes: number
   installed_at: string

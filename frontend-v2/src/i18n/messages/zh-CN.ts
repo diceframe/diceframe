@@ -3511,7 +3511,7 @@ export const zhCN = {
   ttsLocalStatusReady: '已就绪',
   ttsLocalStatusNeedRuntime: '待装运行时',
   ttsLocalRuntimeInstall: '一键安装离线运行时',
-  ttsLocalRuntimeInstallConfirm: '将在线安装 sherpa-onnx 运行时（用于驱动已下载的 Kokoro 模型）。Docker 托管版会自动装入容器运行时。继续？',
+  ttsLocalRuntimeInstallConfirm: '将在线安装固定版本的 sherpa-onnx 运行时（用于驱动已下载的 Kokoro 模型），装到 data 目录的独立运行时目录，升级后保留；不会改动系统 Python 或共享依赖。继续？',
   ttsLocalRuntimeHint: '模型权重已下载，但还缺少运行模型的 sherpa-onnx 运行时。点上方按钮一键安装，无需手动 pip。',
   ttsLocalRuntimeManual: '手动安装（高级）',
   ttsLocalKokoroSizeHint: '约 {size}（不随安装包发布）',

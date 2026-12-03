@@ -2870,7 +2870,7 @@ pluginWorkspaceSubtitle: 'Erweitere DiceFrame um Funktionen und Laufzeitdienste;
   ttsLocalStatusReady: 'Bereit',
   ttsLocalStatusNeedRuntime: 'Laufzeit fehlt',
   ttsLocalRuntimeInstall: 'Offline-Runtime installieren',
-  ttsLocalRuntimeInstallConfirm: 'Installiert die sherpa-onnx-Runtime online (treibt das heruntergeladene Kokoro-Modell). Docker-verwaltete Installationen legen sie automatisch in die Container-Runtime. Fortfahren?',
+  ttsLocalRuntimeInstallConfirm: 'Installiert eine festgelegte sherpa-onnx-Runtime online (treibt das heruntergeladene Kokoro-Modell) in ein eigenes Verzeichnis unter data/, das Updates übersteht. System-Python und gemeinsam genutzte Abhängigkeiten bleiben unverändert. Fortfahren?',
   ttsLocalRuntimeHint: 'Die Modellgewichte sind vorhanden, aber die sherpa-onnx-Runtime fehlt. Nutzen Sie die Schaltfläche oben; kein manuelles pip nötig.',
   ttsLocalRuntimeManual: 'Manuelle Installation (fortgeschritten)',
   ttsLocalKokoroSizeHint: 'ca. {size} (nicht im Installer enthalten)',
