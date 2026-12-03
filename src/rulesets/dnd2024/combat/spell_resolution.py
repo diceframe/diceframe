@@ -49,7 +49,7 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 from . import invocation_effects
 from . import spatial
 from . import spell_overchannel
-from .area_settlement import apply_area_fields, cast_area_events
+from .area_settlement import apply_area_fields, cast_area_events, move_entry_events
 from ..spells.casting import free_cast_resource
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
@@ -1031,12 +1031,17 @@ class CombatSpellResolutionMixin:
                             1 if self._position(combat, target_id)
                             >= self._position(combat, actor_id) else -1
                         )
-                        events.append({
+                        pushed = {
                             "type": "dnd2024.position.changed", "actor_id": target_id,
                             "feet": push_ft, "away_from": actor_id,
                             "distance": direction * push_ft, "forced": True,
                             "source_rider": push_feature,
-                        })
+                        }
+                        events.append(pushed)
+                        # 被推开的人进圈要结算：强制移动与走过来是同一件事。
+                        events.extend(move_entry_events(
+                            self, instance, combat, pushed, rng=rng,
+                        ))
                     # Hunter's Mark 认的是"任意攻击检定命中"，法术攻击也在内：
                     # 独立实例、独立抗性，但只算一次专注豁免。
                     mark_row = self._mark_rider_row(actor, target_id)

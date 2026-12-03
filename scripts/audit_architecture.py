@@ -199,12 +199,15 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.features.validation",
         "src.rulesets.dnd2024.spells.font_of_magic",
     }),
-    # dnd2024: combat engine cluster (27 modules)
+    # dnd2024: combat engine cluster (28 modules)
     # `area_settlement` joined it in S0-GEO1: the settlement engine reads the
     # reducer-owned spatial facts and is called from spell resolution, so it is
     # inside the cluster rather than beside it. `settlement_declarations` and
     # `spell_overchannel` stay out -- they are leaves precisely so that loading
-    # a catalog does not drag the whole engine in.
+    # a catalog does not drag the whole engine in. `pending_movement` (the
+    # resume half of an interrupted move) joined with it: it is the same
+    # position.changed path and belongs beside `area_settlement`, not in
+    # `resolution`.
     frozenset({
         "src.rulesets.dnd2024.combat",
         "src.rulesets.dnd2024.combat.area_settlement",
@@ -219,6 +222,7 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.combat.hit_resolution",
         "src.rulesets.dnd2024.combat.martial_actions",
         "src.rulesets.dnd2024.combat.obscurement",
+        "src.rulesets.dnd2024.combat.pending_movement",
         "src.rulesets.dnd2024.combat.reaction_spells",
         "src.rulesets.dnd2024.combat.reducer",
         "src.rulesets.dnd2024.combat.reducer_spatial",

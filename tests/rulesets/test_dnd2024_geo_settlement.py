@@ -22,7 +22,9 @@ import pytest
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat import spatial
-from src.rulesets.dnd2024.combat.area_settlement import cast_area_events
+from src.rulesets.dnd2024.combat.area_settlement import (
+    SettlementCast, cast_area_events, settle_area_on_create,
+)
 from src.rulesets.dnd2024.combat.reaction_spells import effective_armor_class  # noqa: F401
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
@@ -33,6 +35,7 @@ from dnd2024_monk_common import (
     goblin,
     monk_draft,
     monk_instance,
+    monk_sheet,
     start_combat,
 )
 
@@ -512,12 +515,15 @@ def _grease_combat(*, grid: bool) -> tuple:
 
 
 def _move(engine, instance, *, distance: int | None = None,
-          target_cell: dict | None = None) -> list[dict]:
+          target_cell: dict | None = None,
+          drag_target_id: str | None = None) -> list[dict]:
     intent = {
         "intent_id": f"move:{ruleset_runtime.state(instance)['version']}",
         "type": "move", "submitted_by": "gm", "actor_id": PLAYER,
         "expected_version": ruleset_runtime.state(instance)["version"],
     }
+    if drag_target_id is not None:
+        intent["drag_target_id"] = drag_target_id
     if target_cell is not None:
         intent["target_cell"] = target_cell
     else:
@@ -720,17 +726,22 @@ def test_absent_shared_roll_each_creature_rolls_its_own() -> None:
     # 球心在哥布林的 40，半径 20：把玩家放进 45，两个人都被结算。
     ruleset_runtime.state(instance)["combat"]["positions"][PLAYER] = 45
     zone = _zone(instance)
+    # 一条**持有者边界**只点名持有者本人（S0-GEO1 N01），所以"两个人各掷"要在
+    # 真的会落在所有人身上的触发上验：瞬时区域的 on_create。
     zone["settlements"] = [{
-        "at": "holder_turn_start", "subject": "all", "save": "con",
+        "at": "on_create", "subject": "all", "save": "con",
         "effect_items": [{"damage": {"dice": "2d6", "type": "poison"}}],
     }]
 
-    events = _advance(engine, instance, rolls=[
-        # 每个结算对象"先豁免、再掷自己的伤害"：两人都失败，但骰子不同。
-        1, 2, 3,
-        1, 5, 5,
-    ])
-
+    events = settle_area_on_create(
+        engine, instance, ruleset_runtime.state(instance)["combat"], zone,
+        rng=SequenceRng([
+            # 每个结算对象"先豁免、再掷自己的伤害"：两人都失败，但骰子不同。
+            1, 2, 3,
+            1, 5, 5,
+        ]),
+        settlements=zone["settlements"],
+    )
     damage = _of(events, "resource.changed", resource="hp")
     assert [event["target_id"] for event in damage] == [ENEMY, PLAYER]
     assert [event["rolls"] for event in damage] == [[2, 3], [5, 5]], \
@@ -1117,3 +1128,738 @@ def test_a_placement_on_a_non_area_spell_is_refused_instead_of_ignored() -> None
 
     assert result["ok"] is False, result
     assert "obscuring zones" in str(result["error"])
+
+
+# =========================================================================
+# S0-GEO1 review N01: a holder boundary belongs to the holder
+# =========================================================================
+
+SECOND = "enemy:goblin-2"
+
+
+def _add_enemy(instance, actor_id: str, *, position: int) -> str:
+    """Add one more goblin with its own place on the turn schedule.
+
+    "Only the holder settles" is only observable when somebody else stands in
+    the area at the same moment, so these tests need more than the fixture's
+    single monster.  The creature is added the way combat state really stores
+    it -- an enemy record, an Initiative entry and a turn slot -- so the
+    schedule the engine reads is the schedule the test asserted.
+    """
+
+    combat = ruleset_runtime.state(instance)["combat"]
+    copy = deepcopy(combat["enemies"]["goblin-1"])
+    copy.update({"id": actor_id.split(":")[1], "name": actor_id})
+    combat["enemies"][actor_id.split(":")[1]] = copy
+    combat["initiative"].append(actor_id)
+    combat.setdefault("turn_slots", []).append({
+        "slot_id": f"{actor_id}#1", "actor_id": actor_id,
+        "initiative_total": 0, "kind": "normal",
+    })
+    combat["positions"][actor_id] = position
+    return actor_id
+
+
+def _holder_rules() -> list[dict]:
+    """One start and one end boundary, both "whoever's turn it is"."""
+
+    item = [{"condition": {"code": "poisoned"},
+             "lifetime": {"duration": "target_turn_end"}}]
+    return [
+        {"at": "holder_turn_start", "subject": "all", "save": "con",
+         "effect_items": deepcopy(item)},
+        {"at": "holder_turn_end", "subject": "all", "save": "con",
+         "effect_items": deepcopy(item)},
+    ]
+
+
+def test_a_holder_turn_start_settles_only_the_holder() -> None:
+    """A and B stand in the cloud; only A -- whose turn it is -- saves.
+
+    "A creature that starts its turn in the cloud" is about that creature.  The
+    old driver applied the subject filter to every member, so B saved on A's
+    turn and A's own boundary was indistinguishable from anybody else's.
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    _add_enemy(instance, SECOND, position=45)  # 球心 40、半径 20：两人都在圈里
+    zone = _zone(instance)
+    zone["settlements"] = _holder_rules()
+
+    events = _advance(engine, instance)  # 玩家结束 -> enemy:goblin-1 开始
+
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [ENEMY]
+    settled = _of(events, "dnd2024.zone.settled")
+    assert [event["actor_id"] for event in settled] == [ENEMY]
+    # 记账写在 reducer 的副本上，读它要读落盘后的状态。
+    assert set(_zone(instance)["settled_boundaries"]) == {ENEMY}
+
+
+def test_a_holder_turn_end_settles_only_the_holder() -> None:
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    _add_enemy(instance, SECOND, position=45)
+    zone = _zone(instance)
+    zone["settlements"] = _holder_rules()
+    _advance(engine, instance)  # 敌人的回合开始（start 边界）
+
+    events = _advance(engine, instance)  # 敌人的回合结束（end 边界）
+
+    # 结束回合的同一批次里也会开始下一个回合：只数 end 边界，这个边界上
+    # 只有回合主人自己。
+    assert [event["actor_id"] for event in _of(
+        events, "dnd2024.zone.settled", boundary="holder_turn_end",
+    )] == [ENEMY]
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert ENEMY in [event["actor_id"] for event in checks]
+    recorded = _zone(instance)["settled_boundaries"][ENEMY]
+    assert set(recorded) == {"holder_turn_start", "holder_turn_end"}
+    assert len(set(recorded.values())) == 1, "同一回合的两个边界共用一个回合身份"
+
+
+def test_a_holder_who_is_outside_the_zone_settles_nothing() -> None:
+    """C stands outside: neither C's start nor C's end touches the cloud.
+
+    The caster stays at 0 while the sphere is anchored on the goblin at 40, so
+    the first turn boundary belongs to a holder who is not inside the area.
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    zone = _zone(instance)
+    zone["settlements"] = _holder_rules()
+    assert zone["caster_id"] == PLAYER
+
+    events = _advance(engine, instance)  # 玩家(圈外)结束 -> 敌人(圈内)开始
+
+    settled = [event["actor_id"] for event in _of(events, "dnd2024.zone.settled")]
+    assert PLAYER not in settled, "圈外的人没有可结算的东西"
+    assert settled == [ENEMY]
+    assert [event["actor_id"]
+            for event in _of(events, "check.resolved", kind="saving_throw")] == [ENEMY]
+
+
+def test_the_holder_filter_narrows_before_the_subject_filter() -> None:
+    """``subject: others`` removes the holding caster -- it never widens.
+
+    Filtering the members first and picking a holder second (the old order)
+    settled the whole area at the caster's own boundary.  The trigger has to
+    choose the candidate first; the subject filter may only take it away.
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    _add_enemy(instance, SECOND, position=45)
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["positions"][PLAYER] = 41  # 施法者也在圈里
+    zone = _zone(instance)
+    zone["settlements"] = [{
+        "at": "holder_turn_end", "subject": "others", "save": "con",
+        "effect_items": [{"condition": {"code": "poisoned"},
+                          "lifetime": {"duration": "target_turn_end"}}],
+    }]
+
+    # 玩家是自己的回合主人，但 "others" 不含施法者：这一次边界一个人都不结算。
+    events = _advance(engine, instance)  # 玩家结束（end 边界落在玩家身上）
+    assert not _of(events, "dnd2024.zone.settled")
+    assert not _of(events, "check.resolved", kind="saving_throw")
+
+    # 敌人的回合结束：它是 "others" 里那个人，而且只有它。
+    events = _advance(engine, instance)  # enemy:goblin-1 结束
+    assert [event["actor_id"]
+            for event in _of(events, "dnd2024.zone.settled")] == [ENEMY]
+
+
+def test_the_holder_settlement_is_deterministic_across_two_runs() -> None:
+    """Same state, same dice, same events: the ledger is not a dice source."""
+
+    runs: list[list[dict]] = []
+    for _ in range(2):
+        engine, instance = _combat()
+        _cast(engine, instance, rolls=[])
+        _add_enemy(instance, SECOND, position=45)
+        _zone(instance)["settlements"] = _holder_rules()
+        runs.append(_advance(engine, instance))
+
+    def settlement(events: list[dict]) -> list[tuple[str, str, dict]]:
+        return [
+            (event["type"], str(event.get("actor_id") or ""),
+             {key: value for key, value in event.items() if key == "rolls"})
+            for event in events
+            if event["type"] in {"check.resolved", "dnd2024.zone.settled"}
+        ]
+
+    assert settlement(runs[0]) == settlement(runs[1])
+
+
+# =========================================================================
+# S0-GEO1 review N02: turn identity, boundaries, and one settlement per batch
+# =========================================================================
+
+
+def _enter_rules() -> list[dict]:
+    return [{
+        "at": "enter", "subject": "all", "save": "dex",
+        "effect_items": [{"condition": {"code": "prone"},
+                          "lifetime": {"duration": "until_stand"}}],
+    }]
+
+
+def test_two_declarations_with_the_same_trigger_settle_once() -> None:
+    """Two rules listing ``enter`` are one save, not two.
+
+    The persisted ledger is written when the batch is applied, so within one
+    batch both declarations read a zone that has not recorded the first one.
+    The batch-local staging set is what closes that window.
+    """
+
+    engine, instance = _grease_combat(grid=False)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 34, ENEMY: 40}
+    zone = _zone(instance)
+    zone["settlements"] = [*_enter_rules(), *_enter_rules()]
+
+    events = _move(engine, instance, distance=6)
+
+    assert [event["actor_id"]
+            for event in _of(events, "check.resolved", kind="saving_throw")] == [PLAYER]
+    assert len(_of(events, "dnd2024.zone.settled")) == 1
+
+
+def test_two_turns_in_one_round_each_settle_once() -> None:
+    """A second turn in the same round is a second boundary (Thief's Reflexes).
+
+    Keying the ledger on the round alone reads that second turn as "already
+    settled" and silently drops its save.
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    zone = _zone(instance)
+    zone["settlements"] = _holder_rules()
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["turn_slots"].append({
+        "slot_id": f"{ENEMY}#2", "actor_id": ENEMY,
+        "initiative_total": 0, "kind": "normal",
+    })
+    # 第二个回合也是排程里的一格：Initiative 与 turn_slots 同步。
+    combat["initiative"].append(ENEMY)
+
+    first = _advance(engine, instance)  # 敌人第一回合开始
+    assert [event["actor_id"]
+            for event in _of(first, "check.resolved", kind="saving_throw")] == [ENEMY]
+    # 结束第一回合的同一批次里第二回合就开始了（同一轮，slot 2）。
+    second = _advance(engine, instance)
+
+    assert int(ruleset_runtime.state(instance)["combat"]["round"]) == 1
+    started = _of(second, "dnd2024.zone.settled", boundary="holder_turn_start")
+    assert [event["actor_id"] for event in started] == [ENEMY]
+    turns = _zone(instance)["settled_boundaries"][ENEMY]
+    assert started[0]["turn"] == f"1.2:{ENEMY}#2", started
+    assert turns["holder_turn_start"] == f"1.2:{ENEMY}#2", turns
+    assert turns["holder_turn_end"] == f"1.1:{ENEMY}#1", turns
+
+
+def test_re_entering_the_area_in_the_same_turn_settles_once() -> None:
+    engine, instance = _grease_combat(grid=False)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 34, ENEMY: 40}
+    # 走出去会激起借机攻击；用掉哥布林的反应，这一步才是纯粹的"离开"。
+    ruleset_runtime.state(instance)["combat"]["reactions"][ENEMY] = 0
+
+    _move(engine, instance, distance=6)  # 34 -> 40，进圈
+    _move(engine, instance, distance=-6)  # 40 -> 34，出圈
+    assert ruleset_runtime.state(instance)["combat"]["positions"][PLAYER] == 34
+    again = _move(engine, instance, distance=6)  # 再进一次，同一回合
+
+    assert not _of(again, "check.resolved", kind="saving_throw")
+    zone = _zone(instance)
+    assert zone["settled_boundaries"][PLAYER]["enter"].endswith(".0:player:gm#1")
+
+
+def test_a_cross_round_entry_settles_again() -> None:
+    """A new turn is a new boundary: the second walk into the grease saves."""
+
+    engine, instance = _grease_combat(grid=False)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 34, ENEMY: 40}
+    ruleset_runtime.state(instance)["combat"]["reactions"][ENEMY] = 0
+    _move(engine, instance, distance=6)
+    _move(engine, instance, distance=-6)
+    assert ruleset_runtime.state(instance)["combat"]["positions"][PLAYER] == 34
+    _advance(engine, instance)  # 玩家结束
+    _advance(engine, instance)  # 敌人结束 -> 回到玩家（第 2 轮）
+
+    events = _move(engine, instance, distance=6)
+
+    assert [event["actor_id"]
+            for event in _of(events, "check.resolved", kind="saving_throw")] == [PLAYER]
+    zone = _zone(instance)
+    assert zone["settled_boundaries"][PLAYER]["enter"].startswith("2.")
+
+
+def test_a_legacy_round_snapshot_still_blocks_the_round() -> None:
+    """An old save only knows "settled once this round"; honour it.
+
+    Rewriting an old round number into a turn identity would be a guess, and a
+    guessed turn would settle a creature the old ledger says is done.
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    zone = _zone(instance)
+    zone["settlements"] = _holder_rules()
+    zone["settled"] = {ENEMY: int(ruleset_runtime.state(instance)["combat"]["round"])}
+
+    events = _advance(engine, instance)
+
+    assert not _of(events, "dnd2024.zone.settled", actor_id=ENEMY)
+    assert not _of(events, "check.resolved", kind="saving_throw")
+    assert "settled_boundaries" not in _zone(instance), "旧账本不被改写成新形状"
+
+
+def test_a_boundary_record_takes_over_from_the_legacy_round() -> None:
+    """Once a turn-level record exists the round number is no longer the answer."""
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    zone = _zone(instance)
+    zone["settlements"] = _holder_rules()
+    turn = int(ruleset_runtime.state(instance)["combat"]["round"])
+    zone["settled"] = {ENEMY: turn}
+    zone["settled_boundaries"] = {ENEMY: {"enter": "0.0:earlier"}}
+
+    events = _advance(engine, instance)
+
+    assert [event["actor_id"]
+            for event in _of(events, "check.resolved", kind="saving_throw")] == [ENEMY]
+
+
+def test_a_duplicate_settlement_event_does_not_double_book() -> None:
+    """The ledger is a map keyed by boundary: a replay leaves exactly one entry.
+
+    Two declarations of the same boundary inside one batch, and the whole batch
+    replayed afterwards, must all collapse to the same entry -- the ledger is
+    what makes "once per boundary" survive a snapshot, so it cannot depend on
+    how many times the event was written.
+    """
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    _zone(instance)["settlements"] = _holder_rules()
+    combat = ruleset_runtime.state(instance)["combat"]
+    version = int(ruleset_runtime.state(instance)["version"])
+    event = {
+        "type": "dnd2024.zone.settled", "zone_id": next(iter(combat["zones"])),
+        "actor_id": ENEMY, "round": int(combat["round"]),
+        "settlement_version": 2, "boundary": "holder_turn_start", "turn": "1.0:x",
+    }
+    batch = {
+        "batch_id": "batch_replay", "intent_id": "intent:replay",
+        "expected_version": version, "result_version": version + 1,
+        "events": [deepcopy(event), deepcopy(event)],
+    }
+
+    assert engine.apply_batch(instance, deepcopy(batch))["applied"]
+    zone = _zone(instance)
+    assert zone["settled"] == {ENEMY: int(combat["round"])}
+    assert zone["settled_boundaries"] == {ENEMY: {"holder_turn_start": "1.0:x"}}
+
+    # 同一批次再提交一次：ledger 认出它是重放，状态不动。
+    replay = engine.apply_batch(instance, deepcopy(batch))
+    assert replay["applied"] is False, replay
+    assert _zone(instance)["settled_boundaries"] == {
+        ENEMY: {"holder_turn_start": "1.0:x"},
+    }
+
+
+# =========================================================================
+# S0-GEO1 review N03: the save's damage branch is the cast path's branch
+# =========================================================================
+
+from src.rulesets.dnd2024.spells.metamagic import Plan as MetamagicPlan  # noqa: E402
+
+FIXED_DICE = "7d8"  # 全 4 → 28 点，固定到可以手算
+
+
+def _evasion_combat() -> tuple:
+    """A level-7 monk (Evasion on Dexterity saves) inside a 20-ft sphere."""
+
+    runtime = Dnd2024Runtime()
+    engine, instance = monk_instance(runtime, monk_sheet(runtime, level=7), uid="gm")
+    start_combat(engine, instance, hp=100)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 45, ENEMY: 40}
+    return engine, instance
+
+
+def _settle_area(
+    engine, instance, *, rolls: list[int], half: bool = True,
+    dice: str = FIXED_DICE, subject: str = "chosen",
+    chosen: tuple = (PLAYER,), plan=None, damage_type: str = "fire",
+) -> list[dict]:
+    """One instantaneous area, settled through the real settlement engine."""
+
+    combat = ruleset_runtime.state(instance)["combat"]
+    area = {
+        "shape": "sphere", "size_ft": 20, "origin_mode": "center",
+        "direction_deg": None, "save_dc": 15, "caster_id": ENEMY,
+        "projection": "theater_1d", "origin": 40, "spell_ref": "spell:fireball",
+        "slot_level": 3, "spell_level": 3, "upcast_damage": None,
+        "concentration": False,
+    }
+    settlements = [{
+        "at": "on_create", "subject": subject, "save": "dex",
+        "effect_items": [{"damage": {
+            "dice": dice, "type": damage_type, "half_on_success": half,
+            "shared_roll": True,
+        }}],
+    }]
+    return settle_area_on_create(
+        engine, instance, combat, area, rng=SequenceRng(list(rolls)),
+        settlements=settlements, chosen=list(chosen),
+        cast=SettlementCast(intent={}, plan=plan),
+    )
+
+
+def _hp_hit(events: list[dict], target_id: str) -> int:
+    return sum(
+        int(event["amount"]) for event in events
+        if event["type"] == "resource.changed" and event.get("resource") == "hp"
+        and event["target_id"] == target_id
+    )
+
+
+def _plain_combat() -> tuple:
+    """A creature *without* Evasion, standing in the same 20-ft sphere."""
+
+    engine, instance = _combat()
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 45, ENEMY: 40}
+    return engine, instance
+
+
+def test_a_settled_half_on_success_spell_takes_full_or_half() -> None:
+    engine, instance = _plain_combat()
+
+    failed = _settle_area(engine, instance, rolls=[4] * 7 + [1])
+    passed = _settle_area(engine, instance, rolls=[4] * 7 + [20])
+
+    assert _hp_hit(failed, PLAYER) == 28
+    assert _hp_hit(passed, PLAYER) == 14
+
+
+def test_evasion_takes_nothing_on_a_success_and_half_on_a_failure() -> None:
+    """Evasion rewrites the half-on-success branch, not the other way round.
+
+    The settlement used to read Evasion only inside the "succeeded" branch, so
+    an Evasion creature that *failed* took the full 28 instead of 14.
+    """
+
+    engine, instance = _evasion_combat()
+
+    passed = _settle_area(engine, instance, rolls=[4] * 7 + [20])
+    failed = _settle_area(engine, instance, rolls=[4] * 7 + [1])
+
+    assert _hp_hit(passed, PLAYER) == 0
+    assert not _of(passed, "resource.changed", resource="hp")
+    assert _hp_hit(failed, PLAYER) == 14
+
+
+def test_evasion_ignores_an_effect_that_does_not_allow_half_damage() -> None:
+    engine, instance = _evasion_combat()
+
+    failed = _settle_area(engine, instance, rolls=[4] * 7 + [1], half=False)
+    passed = _settle_area(engine, instance, rolls=[4] * 7 + [20], half=False)
+
+    assert _hp_hit(failed, PLAYER) == 28, "不减半的效果，Evasion 不插手"
+    assert _hp_hit(passed, PLAYER) == 0
+
+
+def test_resistance_is_applied_once_after_the_save_rounds_down() -> None:
+    engine, instance = _evasion_combat()
+    # 27 点：Evasion 半伤 13（向下取整），抗性 6——不是 7，也不是 13。
+    sheet = instance.get_character_sheet("gm")["ruleset_character"]
+    sheet.setdefault("conditions", {})["fire_ward"] = {
+        "source": "test", "resist_damage_types": ["fire"],
+    }
+
+    failed = _settle_area(engine, instance, rolls=[3] * 9 + [1], dice="9d6")
+    passed = _settle_area(engine, instance, rolls=[3] * 9 + [20], dice="9d6")
+
+    assert _hp_hit(failed, PLAYER) == 6, "Evasion 半伤 13 → 抗性 6"
+    assert _hp_hit(passed, PLAYER) == 0
+    hit = _of(failed, "resource.changed", resource="hp")[0]
+    assert hit["resisted"] is True and hit["resistance"] == "fire_ward"
+
+
+def test_careful_spell_protects_only_the_chosen_creature() -> None:
+    """A paid Careful Spell is "auto-success, and zero where a success halves".
+
+    It is a decision of *this casting*, so it rides in with the settlement that
+    happens during the casting rather than being re-derived from the intent.
+    """
+
+    engine, instance = _evasion_combat()
+    plan = MetamagicPlan(
+        applied=("careful_spell",), cost=1, free_used=0,
+        _parameters={"careful_spell": (PLAYER,)},
+    )
+
+    events = _settle_area(
+        engine, instance, rolls=[4] * 7 + [1], subject="all", plan=plan,
+    )
+
+    saves = _of(events, "check.resolved", kind="saving_throw")
+    # 哥布林先结算（id 序），玩家是 Careful 选中者：不掷骰、自动成功。
+    assert [event["actor_id"] for event in saves] == [ENEMY, PLAYER]
+    assert saves[1]["auto_succeeded"] is True
+    assert saves[1]["metamagic"] == "careful_spell"
+    assert saves[1]["rolls"] == []
+    assert _hp_hit(events, PLAYER) == 0
+    assert _hp_hit(events, ENEMY) == 28, "没被选中的人照常豁免失败吃满"
+
+
+def test_careful_spell_is_not_paid_for_by_a_later_settlement() -> None:
+    """A settlement that triggers later has no plan: it protects nobody."""
+
+    engine, instance = _evasion_combat()
+    events = _settle_area(
+        engine, instance, rolls=[4] * 7 + [1], subject="all", plan=None,
+    )
+
+    assert _hp_hit(events, PLAYER) == 14, "Evasion 仍在，Careful 不在"
+
+
+# =========================================================================
+# S0-GEO1 review N04: every path that moves a creature settles the same way
+# =========================================================================
+
+class _NoDice:
+    """An RNG that fails the test if anything asks it for a die."""
+
+    def randint(self, minimum: int, maximum: int) -> int:  # pragma: no cover
+        raise AssertionError(f"no dice expected here ({minimum}-{maximum})")
+
+
+def _decide(engine, instance, decision: dict, *, option: str, rolls=()) -> list[dict]:
+    state = ruleset_runtime.state(instance)
+    result = engine.resolve_intent(instance, {
+        "intent_id": f"decide:{option}", "type": "decision.resolve",
+        "submitted_by": "gm", "decision_id": decision["decision_id"],
+        "option": option, "expected_version": state["version"],
+    }, SequenceRng(list(rolls)))
+    assert result["ok"], result
+    assert engine.apply_batch(instance, result["event_batch"])["applied"]
+    return result["event_batch"]["events"]
+
+
+def _provoking_entry() -> tuple:
+    """Player 52 → 58 walks into the grease at 55..65 while leaving the goblin.
+
+    Grease is cast on the goblin's cell and then moved, so the area sits where
+    the *destination* is while the threat sits next to the start: that is the
+    only theatre layout where a single step both enters an area and provokes an
+    opportunity attack.
+    """
+
+    engine, instance = _grease_combat(grid=False)
+    combat = ruleset_runtime.state(instance)["combat"]
+    _zone(instance)["origin"] = 60
+    combat["positions"] = {PLAYER: 52, ENEMY: 48}
+    return engine, instance
+
+
+def test_declining_the_opportunity_attack_still_settles_the_entry() -> None:
+    engine, instance = _provoking_entry()
+    decision = next(
+        event for event in _move(engine, instance, distance=6)
+        if event["type"] == "dnd2024.decision.pending"
+    )
+    assert decision["kind"] == "opportunity_attack"
+
+    events = _decide(engine, instance, decision, option="decline")
+
+    assert [event["actor_id"]
+            for event in _of(events, "dnd2024.position.changed")] == [PLAYER]
+    assert [event["actor_id"]
+            for event in _of(events, "check.resolved", kind="saving_throw")] == [PLAYER]
+    assert [event["target_id"]
+            for event in _of(events, "condition.applied", condition="prone")] == [PLAYER]
+
+
+def test_resolving_the_opportunity_attack_still_settles_the_entry() -> None:
+    engine, instance = _provoking_entry()
+    decision = next(
+        event for event in _move(engine, instance, distance=6)
+        if event["type"] == "dnd2024.decision.pending"
+    )
+
+    events = _decide(engine, instance, decision, option="resolve", rolls=[15, 4])
+
+    assert _of(events, "dnd2024.reaction.spent", actor_id=ENEMY)
+    assert [event["actor_id"]
+            for event in _of(events, "check.resolved", kind="saving_throw")] == [PLAYER]
+    combat = ruleset_runtime.state(instance)["combat"]
+    assert combat["positions"][PLAYER] == 58
+    assert combat["zones"][next(iter(combat["zones"]))]["settled_boundaries"]
+
+
+def test_an_opportunity_attack_that_drops_the_mover_settles_nothing() -> None:
+    """A move that never happens cannot enter an area.
+
+    The opportunity attack lands before the creature leaves, so a mover taken to
+    0 HP stays where it was: no position change, no area settlement, and the
+    movement it would have spent is not charged either.
+    """
+
+    engine, instance = _provoking_entry()
+    # 法术反应用光了：借机攻击的伤害直接落账，不再开"命中反应"窗口——这一条
+    # 验的是"位移被打断"，不是反应窗口的顺序。
+    ruleset_runtime.state(instance)["combat"]["reactions"][PLAYER] = 0
+    sheet = instance.get_character_sheet("gm")["ruleset_character"]
+    sheet["resources"]["hp"] = 1
+    decision = next(
+        event for event in _move(engine, instance, distance=6)
+        if event["type"] == "dnd2024.decision.pending"
+    )
+
+    events = _decide(engine, instance, decision, option="resolve", rolls=[15, 6])
+
+    assert not _of(events, "dnd2024.position.changed")
+    assert not _of(events, "check.resolved", kind="saving_throw")
+    assert not _of(events, "dnd2024.zone.settled")
+    combat = ruleset_runtime.state(instance)["combat"]
+    assert combat["positions"][PLAYER] == 52
+    assert "settled_boundaries" not in (
+        combat["zones"][next(iter(combat["zones"]))]
+    )
+
+
+def test_a_dragged_creature_settles_the_area_it_is_dragged_into() -> None:
+    """The dragged creature is the one that moved, so it is the one that saves.
+
+    The grappler walks out of the grappled goblin's reach, so the step opens an
+    opportunity-attack window; declining it resumes the *same* move, dragged
+    creature included.  That is the point: the drag is settled by the resumed
+    move, not by a second rule of its own.
+    """
+
+    engine, instance = _grease_combat(grid=False)
+    combat = ruleset_runtime.state(instance)["combat"]
+    _zone(instance)["origin"] = 60  # 55..65
+    combat["positions"] = {PLAYER: 57, ENEMY: 52}
+    combat["grapples"] = {ENEMY: {"by": PLAYER, "dc": 12, "round": 1, "turn_index": 0}}
+
+    decision = next(
+        event for event in _move(engine, instance, distance=6, drag_target_id=ENEMY)
+        if event["type"] == "dnd2024.decision.pending"
+    )
+    assert decision["kind"] == "opportunity_attack"
+    events = _decide(engine, instance, decision, option="decline")
+
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [ENEMY], \
+        "拖人者自己在圈里（57→63），只有被拖者 52→58 进来了"
+    assert [event["target_id"]
+            for event in _of(events, "condition.applied", condition="prone")] == [ENEMY]
+    assert ruleset_runtime.state(instance)["combat"]["positions"] == {
+        PLAYER: 63, ENEMY: 58,
+    }
+
+
+def test_leaving_an_area_settles_nothing() -> None:
+    """Only *entering* is a transition the zone acts on."""
+
+    engine, instance = _grease_combat(grid=False)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 40, ENEMY: 52}
+
+    events = _move(engine, instance, distance=6)  # 40 -> 46，从圈内走到圈外
+
+    assert not _of(events, "check.resolved", kind="saving_throw")
+    assert not _of(events, "condition.applied", condition="prone")
+
+
+def test_a_step_across_the_area_without_stopping_settles_nothing() -> None:
+    """Declared limit: only the two ends of a step are read, not the path.
+
+    A creature whose move starts and finishes outside an area is not settled
+    even when the straight line between the ends crosses it.  Pinning the limit
+    keeps it a known edge, not an accidental one.
+    """
+
+    engine, instance = _grease_combat(grid=False)
+    combat = ruleset_runtime.state(instance)["combat"]
+    _zone(instance)["origin"] = 45  # 半径 5：40..50
+    combat["positions"] = {PLAYER: 30, ENEMY: 140}  # 圈在两步之间，谁也不挨着
+
+    events = _move(engine, instance, distance=25)  # 30 -> 55，跨过 40..50
+
+    assert not _of(events, "check.resolved", kind="saving_throw")
+    assert not _of(events, "dnd2024.zone.settled")
+    assert ruleset_runtime.state(instance)["combat"]["positions"][PLAYER] == 55
+
+
+def test_a_board_step_across_the_cube_without_stopping_settles_nothing() -> None:
+    """The same limit on a board: the destination cell is what is checked."""
+
+    engine, instance = _grease_combat(grid=True)
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["reactions"][ENEMY] = 0
+    combat["spatial_position"][PLAYER] = {"x": 3, "y": 5, "footprint": {"w": 1, "h": 1}}
+
+    events = _move(engine, instance, target_cell={"x": 8, "y": 5})  # 跨过 5..6
+
+    assert not _of(events, "check.resolved", kind="saving_throw")
+    assert not _of(events, "dnd2024.zone.settled")
+
+
+def test_a_forced_push_settles_the_area_it_pushes_into() -> None:
+    """A push is a move: the area does not ask why the creature arrived."""
+
+    engine, instance = _grease_combat(grid=False)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 30, ENEMY: 33}
+    # 施放油腻术花掉了这个回合的动作；推进到玩家的下一个回合再行动。
+    _advance(engine, instance)
+    _advance(engine, instance)
+
+    result = engine.resolve_intent(instance, {
+        "intent_id": "shove-into-grease", "type": "attack", "submitted_by": "gm",
+        "actor_id": PLAYER, "target_id": ENEMY, "weapon_ref": "unarmed_strike",
+        "unarmed_option": "shove", "shove_effect": "push",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+    }, SequenceRng([15, 1]))
+    assert result["ok"], result
+    assert engine.apply_batch(instance, result["event_batch"])["applied"]
+
+    events = result["event_batch"]["events"]
+    moved = _of(events, "dnd2024.position.changed", actor_id=ENEMY)
+    assert moved and moved[0]["forced"] is True
+    assert [event["actor_id"]
+            for event in _of(events, "check.resolved", kind="saving_throw")] == [ENEMY]
+    assert ruleset_runtime.state(instance)["combat"]["positions"][ENEMY] == 38
+
+
+def test_on_a_board_stepping_out_of_the_cube_settles_nothing() -> None:
+    """The board reads the cell the token lands on, in both directions."""
+
+    engine, instance = _grease_combat(grid=True)
+    # 反应已用掉：这一步不再开借机攻击窗口，测的是"离开圈不结算"。
+    ruleset_runtime.state(instance)["combat"]["reactions"][ENEMY] = 0
+    _move(engine, instance, target_cell={"x": 6, "y": 5})  # 先走进去
+    events = _move(engine, instance, target_cell={"x": 7, "y": 5})  # 再走远
+
+    assert not _of(events, "check.resolved", kind="saving_throw")
+
+
+def test_a_move_that_enters_nothing_rolls_no_dice() -> None:
+    """No settlement, no dice: an untouched RNG is what keeps replays aligned."""
+
+    engine, instance = _grease_combat(grid=False)
+    ruleset_runtime.state(instance)["combat"]["positions"] = {PLAYER: 10, ENEMY: 40}
+
+    result = engine.resolve_intent(instance, {
+        "intent_id": "walk-nowhere", "type": "move", "submitted_by": "gm",
+        "actor_id": PLAYER, "distance": 5,
+        "expected_version": ruleset_runtime.state(instance)["version"],
+    }, _NoDice())
+
+    assert result["ok"], result
+    assert not _of(result["event_batch"]["events"], "check.resolved")

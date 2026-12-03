@@ -33,7 +33,10 @@ from ..items.charges import (
     validate_charges_declaration,
 )
 from ..spells.font_of_magic import declaring_class_level
-from .area_settlement import entered_zone_events, zone_settlement_events
+from .area_settlement import (
+    SettlementBoundary, SettlementStaging, move_entry_events, zone_settlement_events,
+)
+from .pending_movement import resume_movement_events
 from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members
 from . import spatial
 from .validation_conversion import authorize_convert_declaration, convert_spend_events
@@ -966,6 +969,8 @@ class CombatResolutionMixin(
                 "threat_actor_ids": [item["actor_id"] for item in adjacent_hostiles],
                 "movement": {
                     "actor_id": actor_id,
+                    # 被拖着的人也属于这一次移动：窗口打开时它同样还没动。
+                    **({"drag_target_id": drag_id} if drag_id else {}),
                     **({"movement_cost": move_cost} if move_cost != geometric_cost else {}),
                     **({"target_cell": target_cell} if grid else {"distance": distance}),
                 },
@@ -977,27 +982,32 @@ class CombatResolutionMixin(
                 *self._grapple_release_events(combat, actor_id, distance, drag_id),
             ]
         events: list[dict[str, Any]] = [*grant_spend_events]
-        events.append({
+        moved = {
             "type": "dnd2024.position.changed", "actor_id": actor_id,
             "distance": 0 if grid else distance,
             "movement_cost": move_cost, "forced": False,
             **({"target_cell": target_cell} if grid else {}),
             **({"move_allowance": True} if covered else {}),
-        })
-        # 走进去就结算：位置已经到那儿，所以排在移动事件之后。
-        events.extend(entered_zone_events(
-            self, instance, combat, actor_id, distance=distance,
-            target_cell=target_cell, rng=rng,
+        }
+        events.append(moved)
+        # 走进去就结算，"到了哪"由这条移动事件决定；同一批次共用 staging。
+        staging = SettlementStaging()
+        events.extend(move_entry_events(
+            self, instance, combat, moved, rng=rng, staging=staging,
         ))
         # Movable：抓人者可以拖着它一起走。跟随时位置事件与抓人者同向同距，
         # 但它自己不花移动力（价格已经算在抓人者身上）。
         if drag_id:
-            events.append({
+            dragged = {
                 "type": "dnd2024.position.changed", "actor_id": drag_id,
                 "distance": 0 if grid else distance,
                 "movement_cost": 0, "forced": True,
                 **({"target_cell": target_cell} if grid else {}),
-            })
+            }
+            events.append(dragged)
+            events.extend(move_entry_events(
+                self, instance, combat, dragged, rng=rng, staging=staging,
+            ))
         events.extend(
             self._grapple_release_events(combat, actor_id, distance, drag_id)
         )
@@ -1635,7 +1645,15 @@ class CombatResolutionMixin(
                 "previous_actor_id": previous_actor,
                 "economy": self._fresh_economy(next_view),
             },
-            *self._turn_start_events(instance, combat, next_view, rng),
+            *self._turn_start_events(
+                instance, combat, next_view, rng,
+                # 这个回合开始属于**下一个**槽：`combat` 手里还是刚结束的那个
+                # 回合，拿它记账会跨轮记错一轮，也会挡住同一轮的第二个回合。
+                boundary=SettlementBoundary(
+                    round=next_round, turn_index=next_index,
+                    slot_id=str(slots[next_index]["slot_id"]),
+                ),
+            ),
         ]
 
     @staticmethod
@@ -1653,6 +1671,7 @@ class CombatResolutionMixin(
     def _turn_start_events(
         self, instance: Any, combat: dict[str, Any],
         actor: dict[str, Any], rng: Any,
+        *, boundary: SettlementBoundary | None = None,
     ) -> list[dict[str, Any]]:
         """Everything a turn beginning does, in registration order.
 
@@ -1660,6 +1679,9 @@ class CombatResolutionMixin(
         Heroic Warrior appends after it.  Every entry point -- the first actor
         of a combat, a normal turn, and a Thief's second turn -- comes through
         here, so no path can grant twice or skip one.
+
+        ``boundary`` is the turn this start belongs to: the beginning turn is not
+        the one in ``combat`` yet, so the schedule mover hands it in.
         """
 
         return [
@@ -1670,7 +1692,7 @@ class CombatResolutionMixin(
             # 区域的结算排在光环之后：它由场上区域发起，不是这个生物的特性。
             *zone_settlement_events(
                 self, instance, combat, "holder_turn_start", rng=rng,
-                holder_id=str(actor["actor_id"]),
+                holder_id=str(actor["actor_id"]), boundary=boundary,
             ),
         ]
 
@@ -1932,31 +1954,9 @@ class CombatResolutionMixin(
                         "reason": "opportunity_attack",
                     }
                     events.extend(opportunity)
-        resumed_cost = movement.get("movement_cost")
-        events.append({
-            "type": "dnd2024.position.changed", "actor_id": movement["actor_id"],
-            **(
-                {
-                    "distance": 0,
-                    "movement_cost": (
-                        int(resumed_cost)
-                        if resumed_cost is not None
-                        else spatial.move_cost_ft(
-                            combat, str(movement["actor_id"]), movement["target_cell"],
-                        )
-                    ),
-                    "target_cell": movement["target_cell"],
-                }
-                if "target_cell" in movement
-                else {
-                    "distance": int(movement["distance"]),
-                    "movement_cost": (
-                        int(resumed_cost)
-                        if resumed_cost is not None
-                        else abs(int(movement["distance"]))
-                    ),
-                }
-            ),
-            "forced": False,
-        })
+        # 借机攻击在自己的回合外落下，移动随后继续：恢复这段位移与一次没被打断
+        # 的移动是同一件事，所以它在 `pending_movement` 里（含"被打倒的人到不了"）。
+        events.extend(resume_movement_events(
+            self, instance, combat, movement, rng, produced=events,
+        ))
         return events

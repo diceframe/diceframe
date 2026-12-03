@@ -30,6 +30,7 @@ from .effect_items import (
     render_effect,
 )
 from .obscurement import GRID_PROJECTION, THEATER_PROJECTION, zone_contains, zone_members
+from .primitives import combat_turn_slots
 from .spell_damage import damage_node_for
 
 #: 词汇在 `settlement_declarations`：目录装载只需要认得这些名字，不该因此
@@ -170,23 +171,108 @@ def _push_direction(
     return 1 if target_position >= caster_position else -1
 
 
+#: 触发词里"持有者边界"那一组：它们的候选人是**这个回合的主人**，不是圈里的
+#: 所有人。区域仍然决定"在不在里面"（几何不变），但边界属于谁的回合就只结算谁。
+HOLDER_TRIGGERS = frozenset({"holder_turn_start", "holder_turn_end"})
+
+#: ``dnd2024.zone.settled`` 的 v2 字段：``boundary`` + ``turn``。没有它们的事件
+#: 是迁移前的形状（只记轮次），读它的人必须仍按"这一轮结算过"理解。
+SETTLEMENT_EVENT_VERSION = 2
+
+
+@dataclass(frozen=True)
+class SettlementBoundary:
+    """Which turn boundary a settlement belongs to, in the engine's own terms.
+
+    A round is too coarse to answer "have we settled this yet": Thief's Reflexes
+    gives one actor two turns inside round one, and "enters the area" plus "ends
+    its turn there" are two different boundaries inside a single turn.  A turn
+    is therefore the authoritative schedule slot -- ``round`` + ``turn_index``
+    (+ ``slot_id`` when the combat has slots) -- never a number re-derived from
+    the round.
+    """
+
+    round: int
+    turn_index: int
+    slot_id: str = ""
+
+    @classmethod
+    def of_combat(cls, combat: dict[str, Any]) -> "SettlementBoundary":
+        """The turn that owns the state we were handed.
+
+        Callers settle at two moments: inside the turn that is ending (its own
+        identity is what ``combat`` holds) and inside the turn that is about to
+        begin (``combat`` still holds the previous one).  The second caller
+        passes the identity explicitly instead of letting us guess.
+        """
+
+        slots = combat_turn_slots(combat)
+        index = int(combat.get("turn_index", 0) or 0)
+        slot_id = ""
+        if 0 <= index < len(slots):
+            slot_id = str(slots[index].get("slot_id") or "")
+        return cls(
+            round=int(combat.get("round", 0) or 0),
+            turn_index=index, slot_id=slot_id,
+        )
+
+    @property
+    def turn(self) -> str:
+        """The opaque turn key written into the settlement ledger."""
+
+        tail = f":{self.slot_id}" if self.slot_id else ""
+        return f"{self.round}.{self.turn_index}{tail}"
+
+
+class SettlementStaging:
+    """What this batch has already settled, before any of it is reduced.
+
+    The persisted ledger is written when the batch is *applied*, so two
+    declarations that share a trigger and an actor inside one batch would both
+    read a zone that has not recorded the first one yet, and the creature would
+    save twice.  This set is that batch's local projection: it claims
+    ``(zone, actor, boundary, turn)`` and never touches live state, so replaying
+    the same batch from a clean snapshot produces the same events.
+    """
+
+    def __init__(self) -> None:
+        self._claimed: set[tuple[str, str, str, str]] = set()
+
+    def claim(self, zone_id: str, actor_id: str, boundary: str, turn: str) -> bool:
+        key = (zone_id, actor_id, boundary, turn)
+        if key in self._claimed:
+            return False
+        self._claimed.add(key)
+        return True
+
+
 def zone_settlement_events(
     engine: Any, instance: Any, combat: dict[str, Any], trigger: str, *,
     rng: Any, holder_id: str = "", zone_ids: Any = None,
+    boundary: SettlementBoundary | None = None,
+    staging: SettlementStaging | None = None,
 ) -> list[dict[str, Any]]:
     """Every settlement this trigger fires, as events.
 
-    ``holder_id`` is the creature whose turn boundary this is.  It decides who
-    the "holder" triggers apply to and nothing else: membership still comes from
-    the zone.
+    ``holder_id`` is the creature whose turn boundary this is.  For the holder
+    triggers it is also the *only* candidate: "a creature that starts its turn
+    in the cloud" is about that creature, and someone else standing in it does
+    not get a save on its neighbour's turn.  ``enter`` is likewise the mover
+    alone.  The zone still decides who is inside, and the rule's ``subject``
+    filter narrows the candidates afterwards -- never widens them.
+
+    ``boundary`` names the turn this settlement belongs to.  It is explicit
+    where the state we were handed belongs to a different turn (the turn that is
+    about to start), and derived from ``combat`` otherwise.
     """
 
     if not isinstance(combat, dict):
         # 开场第一个回合的 turn-start 在战斗状态建立之前跑（combat is None），
         # 那时场上不可能有区域。
         return []
+    place = boundary if boundary is not None else SettlementBoundary.of_combat(combat)
+    batch = staging if staging is not None else SettlementStaging()
     events: list[dict[str, Any]] = []
-    round_index = int(combat.get("round", 0) or 0)
     only = None if zone_ids is None else {str(item) for item in zone_ids}
     for zone_id, zone in sorted((combat.get("zones") or {}).items()):
         if not isinstance(zone, dict) or (only is not None and zone_id not in only):
@@ -194,61 +280,104 @@ def zone_settlement_events(
         rules = zone.get("settlements")
         if not isinstance(rules, list):
             continue
+        candidates = _candidates(combat, zone, trigger, holder_id)
+        if not candidates:
+            continue
         for rule in rules:
             if not isinstance(rule, dict) or str(rule.get("at")) != trigger:
                 continue
-            settled = [
-                actor_id for actor_id in _subjects(
-                    engine, combat, zone, rule, holder_id, trigger,
-                )
-                # "A creature makes this save only once per turn": the same
-                # zone cannot hit the same creature twice at one boundary,
-                # even when two rules list the same trigger.
-                if not _already_settled(zone, actor_id, round_index)
+            subjects = [
+                actor_id
+                for actor_id in _subjects(zone, candidates, rule)
+                if not _settled_before(zone, actor_id, trigger, place)
+                and batch.claim(zone_id, actor_id, trigger, place.turn)
             ]
-            if not settled:
+            if not subjects:
                 continue
             events.extend(
-                _settle_rule(engine, instance, combat, zone, rule, settled, rng),
+                _settle_rule(engine, instance, combat, zone, rule, subjects, rng),
             )
-            for actor_id in settled:
-                events.append({
-                    "type": "dnd2024.zone.settled", "zone_id": zone_id,
-                    "actor_id": actor_id, "round": round_index,
-                })
+            for actor_id in subjects:
+                events.append(_settled_event(zone_id, actor_id, trigger, place))
     return events
 
 
+def _settled_event(
+    zone_id: str, actor_id: str, trigger: str, place: SettlementBoundary,
+) -> dict[str, Any]:
+    """The ledger entry for one boundary."""
+
+    return {
+        "type": "dnd2024.zone.settled", "zone_id": zone_id,
+        "actor_id": actor_id, "round": place.round,
+        "settlement_version": SETTLEMENT_EVENT_VERSION,
+        "boundary": trigger, "turn": place.turn,
+    }
+
+
+def _candidates(
+    combat: dict[str, Any], zone: dict[str, Any], trigger: str, holder_id: str,
+) -> list[str]:
+    """Who this trigger can reach at all, before the rule's subject filter.
+
+    The trigger picks the candidates and the filter narrows them.  Doing it the
+    other way round is how a holder outside the zone still triggered a save for
+    everyone inside, and how the cloud poisoned its occupants on a stranger's
+    turn.  Geometry stays where it was: :func:`obscurement.zone_members`.
+    """
+
+    members = zone_members(combat, zone)
+    if trigger == "enter" or trigger in HOLDER_TRIGGERS:
+        # 进入是移动者本人的事实；持有者边界是"谁的回合"的事实。两者都只有
+        # 一个人，而且必须是**真的在圈里**的那个人。
+        return [actor for actor in members if actor == holder_id]
+    if trigger == "on_create":
+        return members
+    return []
+
+
 def _subjects(
-    engine: Any, combat: dict[str, Any], zone: dict[str, Any],
-    rule: dict[str, Any], holder_id: str, trigger: str,
+    zone: dict[str, Any], candidates: list[str], rule: dict[str, Any],
     chosen: Any = None,
 ) -> list[str]:
-    members = zone_members(combat, zone)
-    if trigger == "enter":
-        # 进入是一次移动造成的事实：只有移动者本人算"进入"，圈里原来的人
-        # 不能因为别人走进来就被再结算一次。
-        members = [actor for actor in members if actor == holder_id]
+    """The candidates the rule's ``subject`` filter keeps."""
+
     subject = str(rule.get("subject") or "all")
     if subject == "others":
         caster = str(zone.get("caster_id") or "")
-        members = [actor for actor in members if actor != caster]
-    elif subject == "chosen":
-        # "of your choice"：客户端报的就是被选中者，与区域成员求交——报一个
+        return [actor for actor in candidates if actor != caster]
+    if subject == "chosen":
+        # "of your choice"：客户端报的就是被选中者，与候选者求交——报一个
         # 区域外的人不会因此被法术影响。
         picked = {str(item) for item in chosen or []}
-        members = [actor for actor in members if actor in picked]
-    elif subject == "designated":
+        return [actor for actor in candidates if actor in picked]
+    if subject == "designated":
         target = str(zone.get("target_id") or "")
-        members = [actor for actor in members if actor == target]
-    return members
+        return [actor for actor in candidates if actor == target]
+    return list(candidates)
 
 
-def _already_settled(zone: dict[str, Any], actor_id: str, round_index: int) -> bool:
+def _settled_before(
+    zone: dict[str, Any], actor_id: str, boundary: str, place: SettlementBoundary,
+) -> bool:
+    """Whether this creature already settled this boundary on this turn.
+
+    New snapshots answer per boundary and per turn.  A snapshot written before
+    the ledger had turn identity only says "settled once this round"; it is
+    honoured for the round it names and takes over as soon as a boundary record
+    exists for that creature (an old round number cannot name a turn, so reading
+    it as one would block the second turn of the same round).
+    """
+
+    log = zone.get("settled_boundaries")
+    if isinstance(log, dict):
+        per_actor = log.get(actor_id)
+        if isinstance(per_actor, dict) and per_actor:
+            return per_actor.get(boundary) == place.turn
     settled = zone.get("settled")
     if not isinstance(settled, dict):
         return False
-    return int(settled.get(actor_id, -1) or -1) == round_index
+    return int(settled.get(actor_id, -1) or -1) == place.round
 
 
 def rule_effects(rule: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
@@ -318,6 +447,9 @@ def _settle_rule(
         # 没人挨着就不掷骰：掷了会白推 rng 的数列，后面每一次掷骰都错位。
         return []
     basis = _damage_basis(engine, instance, combat, zone, cast)
+    # Careful Spell 是**这一次施放**的决定：花掉的点数保护它点名的那几个人。
+    # 读法与施法路径同源（metamagic plan 的同名参数），结算不另立一套判断。
+    careful = _careful_targets(basis.plan)
     events: list[dict[str, Any]] = []
     spent = _EmpoweredSpent()
     # 共享的那些先掷一次：它们与"谁在里面"无关，只与这次施放有关。
@@ -325,9 +457,13 @@ def _settle_rule(
     caster = str(zone.get("caster_id") or "")
     for actor_id in subjects:
         target = engine._actor_view(instance, combat, actor_id)
+        protected = actor_id in careful
         check = engine._saving_throw_check(
             instance, combat, target, actor_id, save, dc, caster, [], rng,
             against_spell=True,
+            # Careful Spell 的选中者直接成功，且不掷骰：让它看起来像"运气好
+            # 的豁免"会让日志与"自动成功"混成一件事。
+            forced_outcome="success" if protected else "",
         )
         events.append(check)
         succeeded = bool(check.get("success"))
@@ -342,6 +478,7 @@ def _settle_rule(
                 # `half_on_success` 的法术在成功豁免时是半伤，跳过就等于零伤。
                 events.extend(_damage_events(
                     engine, instance, applied, target, actor_id, save, succeeded,
+                    careful=protected,
                 ))
             if succeeded:
                 continue
@@ -356,9 +493,25 @@ def _settle_rule(
     return events
 
 
+def _careful_targets(plan: Any) -> frozenset[str]:
+    """The creatures a paid Careful Spell protects, empty when none was paid.
+
+    The metamagic plan is the same object the cast path reads, and the key is
+    the same parameter name.  A settlement that triggered later than the cast
+    has no plan (``SettlementCast`` is only handed to ``on_create``), so it rolls
+    plain and protects nobody -- a declared limit, not a second rule.
+    """
+
+    if plan is None or not hasattr(plan, "has") or not plan.has("careful_spell"):
+        return frozenset()
+    chosen = plan.parameter("careful_spell") or ()
+    return frozenset(str(item) for item in chosen)
+
+
 def entered_zone_events(
     engine: Any, instance: Any, combat: dict[str, Any], actor_id: str, *,
     distance: int, target_cell: dict[str, int] | None, rng: Any,
+    staging: SettlementStaging | None = None,
 ) -> list[dict[str, Any]]:
     """Zones this move walks into, settled at the moment of entry.
 
@@ -393,7 +546,55 @@ def entered_zone_events(
         return []
     return zone_settlement_events(
         engine, instance, preview, "enter", rng=rng,
-        holder_id=actor_id, zone_ids=entered,
+        holder_id=actor_id, zone_ids=entered, staging=staging,
+    )
+
+
+def move_entry_events(
+    engine: Any, instance: Any, combat: dict[str, Any], event: dict[str, Any],
+    *, rng: Any, staging: SettlementStaging | None = None,
+) -> list[dict[str, Any]]:
+    """Settle what one ``dnd2024.position.changed`` event walks into.
+
+    Every walk-speed path that moves a creature builds that event and hands it
+    here: a walked step, the resume of a move whose opportunity-attack window
+    opened, a dragged creature, a push.  One reader for "did this move enter an
+    area" means a zone cannot depend on *why* the creature arrived.
+
+    Not claimed: a granted "rider" move (``_rider_move_events``), a teleport
+    (which this engine treats as not movement at all), and a settlement's own
+    push effect item still emit ``position.changed`` on their own; wiring those
+    would nest a settlement inside a settlement and is left as a known gap.
+
+    ``combat`` is the state before the batch is applied; the event says where the
+    creature ends up.  On a board that is the event's ``target_cell`` (or the
+    cell ``forced_target_cell`` derives), in theater the signed ``position_delta``.
+
+    Declared limit: this reads the two ends of the step, not the cells in
+    between.  On a board a destination that is still inside the area after
+    crossing it is exact, but a creature that steps *through* a five-foot strip
+    in one move is only settled if it stops there.  Theater keeps one coordinate
+    per creature, so a move that starts and ends outside an area never "passes
+    through" it at all.  Full path traversal is not claimed.
+    """
+
+    actor_id = str(event.get("actor_id") or "")
+    if not actor_id or not isinstance(combat, dict):
+        return []
+    if spatial.is_grid(combat):
+        cell = event.get("target_cell")
+        if not isinstance(cell, dict):
+            cell = spatial.forced_target_cell(combat, actor_id, event)
+        if not isinstance(cell, dict):
+            return []
+        return entered_zone_events(
+            engine, instance, combat, actor_id, distance=0,
+            target_cell=cell, rng=rng, staging=staging,
+        )
+    return entered_zone_events(
+        engine, instance, combat, actor_id,
+        distance=spatial.position_delta(combat, event),
+        target_cell=None, rng=rng, staging=staging,
     )
 
 
@@ -417,13 +618,12 @@ def settle_area_on_create(
     rules = [rule for rule in settlements or [] if isinstance(rule, dict)]
     if not any(str(rule.get("at")) == "on_create" for rule in rules):
         return []
+    candidates = _candidates(combat, area, "on_create", "")
     events: list[dict[str, Any]] = []
     for rule in rules:
         if str(rule.get("at")) != "on_create":
             continue
-        subjects = _subjects(
-            engine, combat, area, rule, "", "on_create", chosen,
-        )
+        subjects = _subjects(area, candidates, rule, chosen)
         events.extend(
             _settle_rule(engine, instance, combat, area, rule, subjects, rng, cast),
         )
@@ -640,26 +840,33 @@ def _roll_one(
 
 def _damage_events(
     engine: Any, instance: Any, applied: RolledDamage, target: dict[str, Any],
-    actor_id: str, save_ability: str, succeeded: bool,
+    actor_id: str, save_ability: str, succeeded: bool, *, careful: bool = False,
 ) -> list[dict[str, Any]]:
     """One creature's share of a settled damage roll.
 
-    The order is the cast path's order and matters: the roll is already fixed
-    (whether it was shared with everyone else in the area or rolled for this
-    creature alone, the dice never change here), then the save's half with
-    Evasion rewriting those two branches, then resistance once.
+    The branches are the cast path's branches, in the cast path's order, because
+    the same spell must not deal different numbers depending on whether it
+    landed through a cast or through an area:
+
+    * Evasion rewrites the "half damage on a success" effect itself -- success
+      takes nothing, **failure takes half** -- and is read only for such an
+      effect on its own save ability;
+    * Careful Spell's chosen creature takes nothing where a success would have
+      left it with half;
+    * otherwise a success halves (``half_on_success``) or negates;
+    * resistance applies once, after the save has done its work.
+
+    The roll is already fixed by the time we get here (whether it was shared
+    with everyone in the area or rolled for this creature alone).
     """
 
     damage = applied.amount
-    if succeeded:
-        if not applied.half_on_success:
-            damage = 0
-        elif engine._evasion_applies(target, save_ability):
-            # Evasion 改写的是"允许敏捷豁免半伤"的分支：成功 0、失败半伤，
-            # 之后抗性仍只应用一次。
-            damage = 0
-        else:
-            damage = damage // 2
+    if applied.half_on_success and engine._evasion_applies(target, save_ability):
+        damage = 0 if succeeded else damage // 2
+    elif succeeded and careful:
+        damage = 0
+    elif succeeded:
+        damage = damage // 2 if applied.half_on_success else 0
     damage, resistance = engine._resist_damage(target, damage, applied.damage_type)
     if damage <= 0:
         return []

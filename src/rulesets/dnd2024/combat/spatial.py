@@ -258,6 +258,28 @@ def distance_to_cell(combat: Mapping[str, Any], actor_id: str, cell: Mapping[str
     return distance_ft(board, position_of(combat, actor_id), cell)
 
 
+def position_delta(combat: Mapping[str, Any], event: Mapping[str, Any]) -> int:
+    """How far one ``dnd2024.position.changed`` event moves its actor, signed.
+
+    A forced move says "N feet away from that actor"; turning that into a number
+    needs positions, so the sentence lives here rather than in a caller.  Theater
+    is one-dimensional (a sign); the grid never reads this -- it reads cells.
+
+    ``distance`` is still accepted for events written before ``feet`` /
+    ``away_from`` existed; both are emitted during the transition.
+    """
+
+    feet = event.get("feet")
+    away_from = str(event.get("away_from") or "")
+    if isinstance(feet, int) and not isinstance(feet, bool) and feet and away_from:
+        positions = combat.get("positions") or {}
+        here = int(positions.get(str(event["actor_id"]), 0) or 0)
+        there = int(positions.get(away_from, 0) or 0)
+        # 同格时恒取向 +1：显式规则，不是比较符的副产物。
+        return feet if here >= there else -feet
+    return int(event.get("distance") or 0)
+
+
 def _anchor(position: Mapping[str, Any]) -> tuple[float, float]:
     footprint = position.get("footprint") or {}
     return (
