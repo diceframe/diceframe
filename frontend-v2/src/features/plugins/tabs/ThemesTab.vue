@@ -5,6 +5,7 @@ import type { BuiltinSkin, SkinName } from '@/composables/useTheme'
 defineProps<{
   builtinSkins: readonly BuiltinSkin[]
   skin: SkinName
+  pluginThemeId: string
   skinNameKeys: Record<SkinName, string>
   skinDescriptionKeys: Record<SkinName, string>
   selectBuiltinSkin: (id: SkinName) => void
@@ -25,8 +26,8 @@ const { t } = useLocale()
         :key="item.id"
         type="button"
         class="builtin-theme-card"
-        :class="{ active: skin === item.id }"
-        :aria-pressed="skin === item.id"
+        :class="{ active: skin === item.id && !pluginThemeId }"
+        :aria-pressed="skin === item.id && !pluginThemeId"
         @click="selectBuiltinSkin(item.id)"
       >
         <span class="theme-swatches" aria-hidden="true">

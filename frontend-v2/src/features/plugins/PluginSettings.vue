@@ -33,7 +33,7 @@ import HubDetailModal from './modals/HubDetailModal.vue'
 const { t } = useLocale()
 const settingsStore = useSettingsStore()
 const {
-  skin, builtinSkins, applySkin, loadPluginThemes, clearPluginTheme,
+  skin, builtinSkins, pluginThemeId, applySkin, loadPluginThemes, clearPluginTheme,
 } = useTheme()
 const busy = ref('')
 const surfaceError = ref('')
@@ -283,6 +283,7 @@ onMounted(async () => {
       <ThemesTab
         :builtin-skins="builtinSkins"
         :skin="skin"
+        :plugin-theme-id="pluginThemeId"
         :skin-name-keys="skinNameKeys"
         :skin-description-keys="skinDescriptionKeys"
         :select-builtin-skin="selectBuiltinSkin"
