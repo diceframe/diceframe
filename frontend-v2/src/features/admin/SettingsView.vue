@@ -118,7 +118,33 @@ const releaseNotesText = computed(() =>
   selectReleaseNotes(updateInfo.value?.latest?.body, locale.value).text,
 )
 const releaseNotesHtml = computed(() => renderSafeMarkdown(releaseNotesText.value, { images: false }))
-const { current: themeMode, skin: activeSkin, builtinSkins, apply: applyThemeMode, applySkin } = useTheme()
+const {
+  current: themeMode, skin: activeSkin, builtinSkins, apply: applyThemeMode, applySkin,
+  pluginThemes, pluginThemeId, pluginThemeError, loadPluginThemes, applyPluginTheme, clearPluginTheme,
+} = useTheme()
+const pluginThemeOptions = computed(() => pluginThemes.value.map(theme => ({
+  label: `${theme.name}${theme.plugin_name ? ` · ${theme.plugin_name}` : ''}`,
+  value: theme.id,
+})))
+const pluginThemeListError = ref('')
+const selectedPluginThemeDescription = computed(() =>
+  pluginThemes.value.find(theme => theme.id === pluginThemeId.value)?.description || '')
+async function refreshPluginThemes() {
+  pluginThemeListError.value = ''
+  try {
+    await loadPluginThemes()
+  } catch (error) {
+    pluginThemeListError.value = error instanceof Error ? error.message : String(error)
+  }
+}
+function selectBuiltinSkin(id: typeof activeSkin.value) {
+  clearPluginTheme()
+  applySkin(id)
+}
+function selectPluginTheme(value: string | null) {
+  if (value) applyPluginTheme(value)
+  else clearPluginTheme()
+}
 const standaloneFrontend = isStandaloneFrontend()
 const backendUrl = ref(standaloneFrontend ? currentBackendUrl() : '')
 const {
@@ -687,6 +713,7 @@ const systemStatusItems = computed<SystemStatusItem[]>(() => {
 })
 
 onMounted(() => {
+  void loadPluginThemes()
   void loadAssistantVoiceConfig(true)
   void initializeBackgrounds()
   void (async () => {
@@ -1726,8 +1753,8 @@ function redownloadUpdatePackage() {
                 <button
                   v-for="item in builtinSkins"
                   :key="item.id"
-                  :class="{ active: activeSkin === item.id }"
-                  @click="applySkin(item.id)"
+                  :class="{ active: activeSkin === item.id && !pluginThemeId }"
+                  @click="selectBuiltinSkin(item.id)"
                 >
                   <span class="appearance-swatches" aria-hidden="true"><i v-for="color in item.swatches" :key="color" :style="{ background: color }" /></span>
                   <span><strong>{{ item.name }}</strong><small>{{ item.description }}</small></span>
@@ -1770,10 +1797,28 @@ function redownloadUpdatePackage() {
               </div>
               <p class="appearance-local-note">{{ t('appearanceBackgroundLocalOnly') }}</p>
             </section>
-            <div class="appearance-plugin-callout">
-              <div><strong>{{ t('pluginThemes') }}</strong><p>{{ t('pluginThemesHint') }}</p></div>
-              <RouterLink to="/plugins">{{ t('settingsSectionPlugins') }}</RouterLink>
-            </div>
+            <section class="appearance-plugin-theme-section">
+              <div class="appearance-plugin-theme-copy">
+                <h4><NIcon :component="ColorPaletteOutline" />{{ t('pluginThemes') }}</h4>
+                <p>{{ t('pluginThemesHint') }}</p>
+              </div>
+              <div class="appearance-plugin-theme-controls">
+                <NSelect
+                  :value="pluginThemeId || null"
+                  :options="pluginThemeOptions"
+                  :placeholder="t('selectEnabledThemePlugin')"
+                  clearable
+                  @update:value="selectPluginTheme"
+                />
+                <NButton :disabled="!pluginThemeId" @click="clearPluginTheme">{{ t('clear') }}</NButton>
+                <NButton @click="refreshPluginThemes">{{ t('refresh') }}</NButton>
+                <RouterLink to="/plugins?tab=themes">{{ t('settingsSectionPlugins') }}</RouterLink>
+              </div>
+              <p v-if="selectedPluginThemeDescription" class="appearance-plugin-theme-description">{{ selectedPluginThemeDescription }}</p>
+              <p v-if="!pluginThemes.length" class="appearance-plugin-theme-empty">{{ t('noEnabledThemePlugins') }}</p>
+              <p v-if="pluginThemeError" class="appearance-plugin-theme-error">{{ t('pluginThemeLoadFailed') }}</p>
+              <p v-if="pluginThemeListError" class="appearance-plugin-theme-error">{{ pluginThemeListError }}</p>
+            </section>
           </div>
 
           <div id="settings-security" v-show="section === 'security'" class="settings-pane advanced-settings-pane security-pane">

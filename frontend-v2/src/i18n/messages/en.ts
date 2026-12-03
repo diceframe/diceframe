@@ -612,7 +612,7 @@ export const en = {
   backgroundTooLarge: 'Images must be 8 MB or smaller',
   darkMode: 'Dark',
   lightMode: 'Light',
-  pluginThemesHint: 'Installed v2 themes can be selected from the Plugins section.',
+  pluginThemesHint: 'After installing and enabling a theme plugin, select it here; the choice is stored only in this browser.',
   language: 'Language',
   contentLanguage: 'Content Language',
   chinese: '简体中文',
