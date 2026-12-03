@@ -81,10 +81,7 @@ const stubs = {
 async function pickModuleAdventure(wrapper: ReturnType<typeof mount>) {
   await wrapper.get('.create-play-mode button:nth-of-type(2)').trigger('click')
   await flushPromises()
-  const selects = wrapper.findAll('.create-adventure-select-row select')
-  await selects[0]!.setValue('fu-adventures')
-  await flushPromises()
-  const adventureSelect = wrapper.findAll('.create-adventure-select-row select')[1]!
+  const adventureSelect = wrapper.get('.create-adventure-select-row select')
   await adventureSelect.setValue(JSON.stringify(['plugin', 'fu-adventures', 'press_start']))
   await flushPromises()
   await flushPromises()

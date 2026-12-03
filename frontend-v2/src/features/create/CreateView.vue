@@ -173,7 +173,11 @@ const showAdventurePackages = computed(() => (
 const adventureSelection = useAdventureSelection({ rule: activeRule, world, language: gameLanguage, mode, supported: supportsAdventurePackages, setRule: id => selectRule(id) })
 import { GAL_RULE_ID, galCreateIsConsistent, galLinkageForActiveRule, galLinkageForRule, nonGalFallbackRule } from './galMode'
 
-const { moduleId, playMode, selectedKey: adventureChoice, selectedAdventure, availableModuleAdventures, selectPlayMode, initializeLaunch, issue: adventureIssue } = adventureSelection
+const {
+  moduleId, playMode, selectedKey: adventureChoice, catalogue, selectedAdventure,
+  availableModuleAdventures, selectPlayMode, initializeLaunch, issue: adventureIssue,
+} = adventureSelection
+const worldGalleryOpen = ref(false)
 // 用户最后一次选的非 GAL 规则：从 GAL 切回自由/模组时用它还原，而不是硬写默认值。
 const lastNonGalRule = ref('')
 
@@ -249,6 +253,32 @@ const moduleWorldApplies = computed(() => Boolean(
   && !recommendedWorldInstalled.value,
 ))
 const moduleWorldName = computed(() => selectedAdventure.value?.name || '')
+const recommendedWorldTemplate = computed(() => worlds.value.find(item => worldIdOf(item) === adventureRecommendedWorld.value))
+const moduleAdventureWorldName = computed(() => {
+  if (recommendedWorldInstalled.value && recommendedWorldTemplate.value) return worldOptionLabel(recommendedWorldTemplate.value)
+  if (moduleWorldApplies.value) return moduleWorldName.value
+  return adventureRecommendedWorld.value || t('createAdventureWorldFromPackage')
+})
+const moduleAdventureWorldNote = computed(() => (
+  adventureRecommendedWorld.value && !recommendedWorldInstalled.value
+    ? adventureIssueGuide.value
+    : t('createAdventureWorldFromPackage')
+))
+const adventureGroups = computed(() => {
+  const groups: Array<{ key: string; label: string; items: typeof catalogue.value }> = []
+  const builtin = catalogue.value.filter(item => item.source_kind !== 'plugin')
+  if (builtin.length) groups.push({ key: '', label: t('createAdventureBuiltinGroup'), items: builtin })
+  const grouped = new Map<string, typeof catalogue.value>()
+  for (const item of catalogue.value) {
+    if (item.source_kind !== 'plugin') continue
+    const key = String(item.source_id || '')
+    grouped.set(key, [...(grouped.get(key) || []), item])
+  }
+  for (const [key, items] of grouped) {
+    groups.push({ key, label: modules.value.find(item => item.id === key)?.name || key, items })
+  }
+  return groups
+})
 // 本局真正提交/预览的世界：模组自带世界优先，其余仍走世界模板。
 const effectiveWorldId = computed(() => moduleWorldApplies.value ? moduleWorldId.value : world.value)
 const adventureIssueGuide = computed(() => {
@@ -327,8 +357,12 @@ function recommendationBadge(summary: RuleSummary): string {
 async function chooseAdventure(event: Event): Promise<void> {
   if (!catalogueReady.value) return
   const key = String((event.target as HTMLSelectElement).value || '')
-  const item = availableModuleAdventures.value.find(adventure => adventureKey(adventure) === key)
-  if (item) await initializeLaunch({ module_id: moduleId.value, adventure_id: item.adventure_id }, rules.value, worlds.value)
+  const item = catalogue.value.find(adventure => adventureKey(adventure) === key)
+  if (!item) return
+  await initializeLaunch({
+    module_id: item.source_kind === 'plugin' ? item.source_id || '' : '',
+    adventure_id: item.adventure_id,
+  }, rules.value, worlds.value)
 }
 function adventureDisabled(item: { required_runtime?: unknown; incompatibility_reasons?: string[] }): boolean {
   const reasons = item.incompatibility_reasons || []
@@ -1065,16 +1099,17 @@ async function create() {
                     </button>
                   </div>
                   <div v-if="playMode === 'adventure'" class="create-adventure-select-row">
-                    <select v-if="modules.length" v-model="moduleId" :aria-label="gameDefault('内容包来源（可选）', 'Content package source (optional)', 'Inhaltspaketquelle (optional)', 'コンテンツパックの出所（任意）', 'Источник пакета контента (необязательно)')">
-                      <option value="">{{ gameDefault('不使用内容包（内置冒险）', 'No content package (built-in adventures)', 'Kein Inhaltspaket (integrierte Abenteuer)', 'コンテンツパックなし（内蔵冒険）', 'Без пакета контента (встроенные приключения)') }}</option>
-                      <option v-for="item in modules" :key="item.id" :value="item.id">{{ item.name }}</option>
-                    </select>
-                    <select :aria-label="gameDefault('冒险内容包', 'Adventure content package', 'Abenteuer-Inhaltspaket', '冒険コンテンツパッケージ', 'Пакет приключения')" :value="adventureChoice" :disabled="!catalogueReady" @change="chooseAdventure">
-                      <option value="" disabled>{{ gameDefault('请选择冒险包', 'Choose an adventure package', 'Abenteuerpaket wählen') }}</option>
-                      <option v-for="item in availableModuleAdventures" :key="adventureKey(item)" :value="adventureKey(item)" :disabled="adventureDisabled(item)">
-                        {{ item.name }} · {{ item.estimated_minutes }} {{ gameDefault('分钟', 'min', 'Min.') }}{{ item.compatibility !== 'compatible' ? gameDefault('（需匹配推荐世界）', ' (requires its recommended world)', ' (benötigt die empfohlene Welt)') : '' }}
-                      </option>
-                    </select>
+                    <label>
+                      <span>{{ t('createAdventureChoose') }}</span>
+                      <select :value="adventureChoice" :disabled="!catalogueReady" @change="chooseAdventure">
+                        <option value="" disabled>{{ t('createAdventureChoose') }}</option>
+                        <optgroup v-for="group in adventureGroups" :key="group.key || 'builtin'" :label="group.label">
+                          <option v-for="item in group.items" :key="adventureKey(item)" :value="adventureKey(item)" :disabled="adventureDisabled(item)">
+                            {{ item.name }} · {{ item.estimated_minutes }} {{ gameDefault('分钟', 'min', 'Min.') }}{{ item.compatibility !== 'compatible' ? ' ' + t('createAdventureNeedsWorld') : '' }}
+                          </option>
+                        </optgroup>
+                      </select>
+                    </label>
                     <a class="create-manage-adventures" :href="adventureManagerHref" target="_blank" rel="noopener">{{ t('manageAdventurePackages') }}</a>
                   </div>
             </section>
@@ -1091,35 +1126,39 @@ async function create() {
             </div>
             <div class="create-config-surface">
               <template v-if="mode === 'template'">
-                <label v-if="moduleWorldApplies" class="wide create-module-world" data-testid="create-module-world">
-                  <span>{{ t('worldTemplate') }}</span>
-                  <b>{{ moduleWorldName }}</b>
-                  <small>{{ gameDefault('这个内容包没有世界模板：开局会用模组自带的背景建立这一局的世界，资料册只带模组声明的那一本。', 'This content pack ships no world template: the world for this game is built from the module itself, with only the books the pack declares.', 'Dieses Inhaltspaket enthält keine Weltvorlage: Die Welt entsteht aus dem Modul selbst, mit nur den Büchern, die das Paket deklariert.') }}</small>
-                </label>
-                <template v-else>
+                <div v-if="playMode === 'adventure' && selectedAdventure" class="wide create-module-world" data-testid="create-module-world">
+                  <span>{{ t('world') }}</span>
+                  <b>{{ moduleAdventureWorldName }}</b>
+                  <small>{{ moduleAdventureWorldNote }}</small>
+                </div>
+                <template v-else-if="playMode !== 'adventure'">
                   <label><span>{{ t('worldTemplate') }}</span><select v-model="world"><option v-for="w in availableWorlds" :key="worldIdOf(w)" :value="worldIdOf(w)">{{ worldOptionLabel(w) }}</option></select></label>
-                  <label><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
-                  <div v-if="availableWorlds.length" class="wide create-world-gallery" role="listbox" :aria-label="t('worldTemplate')">
-                    <button
-                      v-for="w in availableWorlds.slice(0, 6)"
-                      :key="worldIdOf(w)"
-                      type="button"
-                      data-df-ui="button"
-                      role="option"
-                      class="create-world-tile"
-                      :class="{ active: world === worldIdOf(w) }"
-                      :aria-selected="world === worldIdOf(w)"
-                      @click="world = worldIdOf(w)"
-                    >
-                      <span class="create-world-tile-art" :style="{ backgroundImage: `url(${ruleSceneUrl(w.default_rule || activeRule)})` }" aria-hidden="true" />
-                      <span class="create-world-tile-copy">
-                        <strong>{{ worldNameOf(w) }}</strong>
-                        <small v-if="w.description">{{ String(w.description).slice(0, 48) }}</small>
-                      </span>
+                  <div v-if="availableWorlds.length" class="wide create-world-gallery-block">
+                    <button type="button" data-df-ui="button" class="create-world-gallery-toggle" :aria-expanded="worldGalleryOpen" @click="worldGalleryOpen = !worldGalleryOpen">
+                      {{ t(worldGalleryOpen ? 'collapseList' : 'expandList') }}
                     </button>
+                    <div v-if="worldGalleryOpen" class="create-world-gallery" role="listbox" :aria-label="t('worldTemplate')">
+                      <button
+                        v-for="w in availableWorlds.slice(0, 6)"
+                        :key="worldIdOf(w)"
+                        type="button"
+                        data-df-ui="button"
+                        role="option"
+                        class="create-world-tile"
+                        :class="{ active: world === worldIdOf(w) }"
+                        :aria-selected="world === worldIdOf(w)"
+                        @click="world = worldIdOf(w)"
+                      >
+                        <span class="create-world-tile-art" :style="{ backgroundImage: `url(${ruleSceneUrl(w.default_rule || activeRule)})` }" aria-hidden="true" />
+                        <span class="create-world-tile-copy">
+                          <strong>{{ worldNameOf(w) }}</strong>
+                          <small v-if="w.description">{{ String(w.description).slice(0, 48) }}</small>
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </template>
-                <label v-if="moduleWorldApplies"><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
+                <label><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
 
               </template>
               <template v-else-if="mode === 'custom'">

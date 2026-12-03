@@ -2937,7 +2937,11 @@
       "sheetProposalBefore": "1788737137ec6d9e",
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
-      "pluginRiskFullTheme": "2e47f02be7f4671e"
+      "pluginRiskFullTheme": "2e47f02be7f4671e",
+      "createAdventureChoose": "963b82a7c35e32cb",
+      "createAdventureBuiltinGroup": "b0c5b571d7910ad2",
+      "createAdventureWorldFromPackage": "9e3e85f6d2d5e676",
+      "createAdventureNeedsWorld": "9620c465967f12b7"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3137,7 +3141,11 @@
       "sheetProposalBefore": "1788737137ec6d9e",
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
-      "pluginRiskFullTheme": "2e47f02be7f4671e"
+      "pluginRiskFullTheme": "2e47f02be7f4671e",
+      "createAdventureChoose": "963b82a7c35e32cb",
+      "createAdventureBuiltinGroup": "b0c5b571d7910ad2",
+      "createAdventureWorldFromPackage": "9e3e85f6d2d5e676",
+      "createAdventureNeedsWorld": "9620c465967f12b7"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3337,7 +3345,11 @@
       "sheetProposalBefore": "1788737137ec6d9e",
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
-      "pluginRiskFullTheme": "2e47f02be7f4671e"
+      "pluginRiskFullTheme": "2e47f02be7f4671e",
+      "createAdventureChoose": "963b82a7c35e32cb",
+      "createAdventureBuiltinGroup": "b0c5b571d7910ad2",
+      "createAdventureWorldFromPackage": "9e3e85f6d2d5e676",
+      "createAdventureNeedsWorld": "9620c465967f12b7"
     }
   }
 }
