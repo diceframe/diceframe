@@ -12,6 +12,7 @@
 - **离线语音运行时**：一键安装 sherpa-onnx 改为异步安装任务，不再阻塞 HTTP/SSE、心跳与停止操作；固定版本与 wheel、staging 健康检查后原子切换，不写活动 site-packages；安装后用 worker 同解释器做有界 import/推理探针；运行时位于 `data/runtime/tts`，Docker/便携版/Windows 路径与持久化明确，无安全路径时失败关闭。（#1028）
 - **音色 UI**：对 Kokoro 等不支持个人音色的引擎隐藏 My Voices 入口，保留内置 speaker 说明。（#1029）
 - **行动面板**：修复“行动面板/行动说明”与右侧工具按钮约 7px 的垂直错位，标题与按钮共用同一中心线。（#1030）
+- **D&D 2024 怪物原文**：动作、攻击、反应与特质现在都带印刷原文，GM 通过独立的 `combat.stat_blocks` 读取（玩家侧不出现）；所有文本行统一受 2000 字符上限约束；Hold Breath / Illumination / Sunlight Sensitivity / Web Walker 只声明记录、不假装结算，目录补充四只此前被拒收的生物。（#1031）
 
 ### 创作工坊
 - **全流程工作台**：竖排流程轨、可拖拽分栏、顶栏收拢与就地子模块编辑；稿件层三态写作、DSL 工具栏、行号 JSON 编辑器与目录树文件管理。（#997、#998、#926）
@@ -73,6 +74,7 @@
 - **Offline speech runtime**: one-click sherpa-onnx install now runs as an async install task and no longer blocks HTTP/SSE, heartbeats or stop actions; pinned version/wheels, staging plus health probe and atomic switch (no active site-packages writes); a bounded import/inference probe runs with the worker interpreter afterwards; the runtime lives in `data/runtime/tts` with explicit Docker/portable/Windows persistence and fail-closed behavior when no safe path exists. (#1028)
 - **Voice UI**: My Voices is hidden for engines that cannot use personal voice profiles (Kokoro and similar), while built-in speaker guidance remains. (#1029)
 - **Composer**: fixed the ~7px vertical offset between 行动面板/行动说明 and the tool buttons; the title and buttons now share one center line. (#1030)
+- **D&D 2024 stat-block text**: actions, attacks, reactions and traits now carry their printed text; the GM reads it from the separate `combat.stat_blocks` projection (never present for players); every text row shares the 2000-character cap; Hold Breath / Illumination / Sunlight Sensitivity / Web Walker are recorded but never pretended to settle, and four previously rejected creatures now enter the catalog. (#1031)
 
 ### Creator studio
 - End-to-end workbench with a vertical flow rail, draggable panes, consolidated top bar and in-place sub-module editing; three-state manuscript writing, DSL toolbar, line-numbered JSON editor and directory-tree file management. (#997, #998, #926)
