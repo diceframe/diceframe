@@ -1,0 +1,4 @@
+# src/webui/services/content_sync.py 返回给请求方的提示。
+"zh-CN":
+  decisions_invalid: "decisions 必须是对象"
+  plan_digest_required: "提交需要预览得到的 plan_digest"

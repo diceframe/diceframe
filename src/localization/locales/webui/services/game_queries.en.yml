@@ -1,0 +1,4 @@
+# src/webui/services/game_queries.py 返回给请求方的提示。
+"en":
+  game_not_found: "Game not found"
+  player_not_found: "Player not found"

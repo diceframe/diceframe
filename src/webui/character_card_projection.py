@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from typing import Any
 
 from src.engine.world.contracts import canonical_id, validate_source_ref
@@ -123,3 +125,110 @@ def dedupe_cards(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
             order.append(signature)
         seen[signature] = card
     return [seen[signature] for signature in order]
+
+
+_MAX_DISPLAY_NUMBER = 1_000_000
+
+
+def _display_number(value: Any) -> float | None:
+    """Finite, non-bool, reasonably sized number for display; else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number) or abs(number) > _MAX_DISPLAY_NUMBER:
+        return None
+    return number
+
+
+def _display_int(value: Any) -> int | None:
+    number = _display_number(value)
+    if number is None or not number.is_integer():
+        return None
+    return int(number)
+
+
+#: A character level is a small ordinal rendered next to a name. Anything above
+#: this bound is corrupt save data (``1e30``, a bad import), not a level the UI
+#: should print, so it is treated as unset instead of shown.
+MAX_DISPLAY_LEVEL = 100
+
+
+def display_level(value: Any) -> int | None:
+    """Validated positive character level for display; ``None`` when unusable.
+
+    Rejects booleans, NaN/±Inf, fractions, strings and out-of-range numbers so
+    no projection can ever print ``true``/``nan``/``1e30`` as a level.
+    """
+    level = _display_int(value)
+    if level is None or not 0 < level <= MAX_DISPLAY_LEVEL:
+        return None
+    return level
+
+
+def project_card_preview(card: dict[str, Any]) -> dict[str, Any]:
+    """Build a lightweight read-only display summary for card gallery views.
+
+    Strictly derives from fields already present on the card without hardcoding
+    any specific ruleset name or inventing missing mechanical values.
+    """
+    if not isinstance(card, dict):
+        return {"level": None, "subtitle": "", "highlights": [], "tagline": ""}
+
+    level: int | None = None
+    ruleset_char = card.get("ruleset_character")
+    if isinstance(ruleset_char, dict):
+        prog = ruleset_char.get("progression")
+        if isinstance(prog, dict):
+            level = display_level(prog.get("level"))
+    if level is None:
+        level = display_level(card.get("level"))
+
+    identity = card.get("identity") if isinstance(card.get("identity"), dict) else {}
+    parts: list[str] = []
+    for raw in (card.get("race"), card.get("class")):
+        text = str(raw or "").strip()
+        if text and text not in parts:
+            parts.append(text)
+    if not parts and identity:
+        for key, val in identity.items():
+            if key == "background":
+                continue
+            text = str(val or "").strip()
+            if text and text not in parts:
+                parts.append(text)
+            if len(parts) >= 2:
+                break
+    subtitle = " · ".join(parts)
+
+    highlights: list[dict[str, Any]] = []
+    if isinstance(ruleset_char, dict):
+        derived = ruleset_char.get("derived")
+        if isinstance(derived, dict):
+            armor_class = _display_int(derived.get("armor_class"))
+            if armor_class is not None:
+                highlights.append({"key": "ac", "value": armor_class})
+    raw_attrs = card.get("attributes")
+    if isinstance(raw_attrs, dict):
+        numeric_attrs: list[tuple[str, int | float]] = []
+        for attr_key, attr_val in raw_attrs.items():
+            number = _display_number(attr_val)
+            if number is None:
+                continue
+            numeric_attrs.append((str(attr_key), int(number) if number.is_integer() else round(number, 1)))
+        numeric_attrs.sort(key=lambda item: item[1], reverse=True)
+        for attr_key, attr_val in numeric_attrs[: max(0, 3 - len(highlights))]:
+            highlights.append({"key": attr_key, "value": attr_val})
+
+    raw_bg = str(card.get("background") or identity.get("background") or "").strip()
+    collapsed_bg = " ".join(raw_bg.split())
+    tagline = collapsed_bg if len(collapsed_bg) <= 84 else f"{collapsed_bg[:83].rstrip()}…"
+
+    return {
+        "level": level,
+        "subtitle": subtitle,
+        "highlights": highlights,
+        "tagline": tagline,
+    }

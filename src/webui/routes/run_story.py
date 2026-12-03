@@ -4,10 +4,20 @@ from __future__ import annotations
 import asyncio
 from contextlib import suppress
 import json
+import logging
 
 from aiohttp import web
 
+from src.localization.messages import t
+from src.webui.errors import error_payload
 from src.webui.viewer import viewer_for
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
+    logger.warning("run-story route rejected %s: %s", key, exc)
+    return web.json_response(error_payload(key, code=code), status=status)
 
 
 def _context(request):
@@ -35,7 +45,14 @@ async def mutate(request: web.Request) -> web.Response:
     try:
         result = await service.mutate(key, viewer, request.match_info['action'], await request.json())
     except ValueError as exc:
-        return web.json_response({'ok': False, 'error_code': 'UNSUPPORTED_RUN_STATE', 'error': str(exc)}, status=409)
+        logger.warning("run-story mutation rejected: %s", exc)
+        return web.json_response(
+            error_payload(
+                'webui.routes.run_story.unsupported_run_state',
+                code='UNSUPPORTED_RUN_STATE',
+            ),
+            status=409,
+        )
     pool = request.app.get('connection_pool')
     if pool and result.get('ok'):
         # Invalidate role-filtered views; never broadcast GM plans/materials.
@@ -49,9 +66,19 @@ async def export(request: web.Request) -> web.Response:
         result = service.export(key, viewer, character=request.query.get('kind') == 'character',
                                 target_uid=request.query.get('uid', ''))
     except PermissionError as exc:
-        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'run_story_forbidden'}, status=403)
+        return _failure(
+            'webui.routes.run_story.run_story_forbidden', exc,
+            code='run_story_forbidden', status=403,
+        )
     except ValueError as exc:
-        return web.json_response({'ok': False, 'error_code': 'UNSUPPORTED_RUN_STATE', 'error': str(exc)}, status=409)
+        logger.warning("run-story export rejected: %s", exc)
+        return web.json_response(
+            error_payload(
+                'webui.routes.run_story.unsupported_run_state',
+                code='UNSUPPORTED_RUN_STATE',
+            ),
+            status=409,
+        )
     return web.Response(body=json.dumps(result, ensure_ascii=False, indent=2).encode(),
                         content_type='application/json', headers={
                             'Content-Disposition': 'attachment; filename="diceframe-run.json"', 'Cache-Control': 'no-store'})
@@ -64,7 +91,10 @@ async def adventure_draft(request: web.Request) -> web.Response:
     try:
         result = await service.prepare_adventure(key, viewer, await request.json())
     except ValueError as exc:
-        return web.json_response({'ok': False, 'error': str(exc), 'error_code': 'run_story_conflict'}, status=409)
+        return _failure(
+            'webui.routes.run_story.run_story_conflict', exc,
+            code='run_story_conflict', status=409,
+        )
     return web.json_response(result, headers={'Cache-Control': 'no-store'})
 
 
@@ -74,7 +104,13 @@ async def generate(request: web.Request) -> web.StreamResponse:
         raise web.HTTPForbidden()
     body = await request.json()
     if not isinstance(body, dict) or body.get('token_consent') is not True:
-        return web.json_response({'ok': False, 'error': 'Confirm token consumption first', 'error_code': 'run_story_token_unconfirmed'}, status=400)
+        return web.json_response(
+            error_payload(
+                'webui.routes.run_story.run_story_token_unconfirmed',
+                code='run_story_token_unconfirmed',
+            ),
+            status=400,
+        )
     response = web.StreamResponse(headers={'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
     await response.prepare(request)
     progress: asyncio.Queue = asyncio.Queue()
@@ -103,10 +139,15 @@ async def generate(request: web.Request) -> web.StreamResponse:
         pass
     except asyncio.CancelledError:
         raise
-    except Exception as exc:
+    except Exception:
+        logger.exception("run-story generation failed")
         if request.transport is not None and not request.transport.is_closing():
             with suppress(ConnectionResetError, BrokenPipeError):
-                await write({'type': 'error', 'error': str(exc), 'error_code': 'run_story_failed'})
+                await write({
+                    'type': 'error',
+                    'error': t('webui.routes.run_story.run_story_failed'),
+                    'error_code': 'run_story_failed',
+                })
     finally:
         if not task.done():
             task.cancel()

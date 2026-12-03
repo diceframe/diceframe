@@ -33,15 +33,15 @@ async def execute(deps: AdventureCommandDependencies, instance: Any, body: dict,
         if not is_gm:
             return {'ok': False, 'code': 'GM_ONLY', 'error': t("webui.services.adventure_commands.dismiss_gm_only"), "error_code": "GM_ONLY"}
         if set(body) != {'type', 'proposal_id'}:
-            return {'ok': False, 'code': 'INVALID_ADVENTURE_COMMAND', "error_code": "INVALID_ADVENTURE_COMMAND", 'error': 'unexpected adventure command field'}
+            return {'ok': False, 'code': 'INVALID_ADVENTURE_COMMAND', "error_code": "INVALID_ADVENTURE_COMMAND", 'error': t("webui.services.adventure_commands.unexpected_command_field")}
         proposal_id = body.get('proposal_id')
         if not isinstance(proposal_id, str) or not proposal_id or len(proposal_id) > 80:
-            return {'ok': False, 'code': 'INVALID_ADVENTURE_COMMAND', "error_code": "INVALID_ADVENTURE_COMMAND", 'error': 'proposal_id must be a non-empty string'}
+            return {'ok': False, 'code': 'INVALID_ADVENTURE_COMMAND', "error_code": "INVALID_ADVENTURE_COMMAND", 'error': t("webui.services.adventure_commands.proposal_id_invalid")}
         async with instance.authoritative_write() as write_entered, instance._lock:
             if not write_entered:
-                return {"ok": False, "error_code": "REWRITE_IN_PROGRESS", "code": "REWRITE_IN_PROGRESS", "error": "historical rewrite is in progress"}
+                return {"ok": False, "error_code": "REWRITE_IN_PROGRESS", "code": "REWRITE_IN_PROGRESS", "error": t("webui.services.adventure_commands.rewrite_in_progress")}
             if deps.get_instance is not None and deps.get_instance(instance.game_key) is not instance:
-                return {"ok": False, "error_code": "STALE_RUN", "code": "STALE_RUN", "error": "game run was replaced"}
+                return {"ok": False, "error_code": "STALE_RUN", "code": "STALE_RUN", "error": t("webui.services.adventure_commands.game_run_replaced")}
             error = deps.admission()
             if error:
                 return error
@@ -51,7 +51,7 @@ async def execute(deps: AdventureCommandDependencies, instance: Any, body: dict,
                 return error
             binding = getattr(instance, 'adventure_binding', None)
             if not isinstance(binding, dict) or binding.get('format') != 'diceframe:adventure-graph-v2':
-                return {'ok': False, 'code': 'ADVENTURE_RUNTIME_UNAVAILABLE', "error_code": "ADVENTURE_RUNTIME_UNAVAILABLE", 'error': 'Adventure v2 runtime is unavailable'}
+                return {'ok': False, 'code': 'ADVENTURE_RUNTIME_UNAVAILABLE', "error_code": "ADVENTURE_RUNTIME_UNAVAILABLE", 'error': t("webui.services.adventure_commands.adventure_v2_runtime_unavailable")}
             before = deepcopy(adventure_runtime_state.progress(instance))
             try:
                 node_id = adventure_runtime_state.dismiss_completion_suggestion(instance, proposal_id)
@@ -66,20 +66,20 @@ async def execute(deps: AdventureCommandDependencies, instance: Any, body: dict,
                 return {'ok': False, 'code': 'ADVENTURE_NODE_FAILED', 'error': t("webui.services.adventure_commands.save_failed_suggestion_restored"), "error_code": "ADVENTURE_NODE_FAILED"}
         return {'ok': True, 'result': {'completion_suggestion_dismissed': {'proposal_id': proposal_id, 'node_id': node_id}}}
     if kind not in {'adventure.node.complete', 'adventure.choice.request'}:
-        return {'ok': False, 'code': 'INVALID_ADVENTURE_COMMAND', "error_code": "INVALID_ADVENTURE_COMMAND", 'error': 'unknown adventure command'}
+        return {'ok': False, 'code': 'INVALID_ADVENTURE_COMMAND', "error_code": "INVALID_ADVENTURE_COMMAND", 'error': t("webui.services.adventure_commands.unknown_command")}
     if set(body) - {'type', 'node_id', 'choice_id'}:
-        return {'ok': False, 'code': 'INVALID_ADVENTURE_COMMAND', "error_code": "INVALID_ADVENTURE_COMMAND", 'error': 'unexpected adventure command field'}
+        return {'ok': False, 'code': 'INVALID_ADVENTURE_COMMAND', "error_code": "INVALID_ADVENTURE_COMMAND", 'error': t("webui.services.adventure_commands.unexpected_command_field")}
     node_id, choice_id = body.get('node_id'), body.get('choice_id', '')
     if not isinstance(node_id, str) or not node_id.strip() or not isinstance(choice_id, str):
-        return {'ok': False, 'code': 'INVALID_ADVENTURE_NODE', "error_code": "INVALID_ADVENTURE_NODE", 'error': 'node_id and choice_id must be strings'}
+        return {'ok': False, 'code': 'INVALID_ADVENTURE_NODE', "error_code": "INVALID_ADVENTURE_NODE", 'error': t("webui.services.adventure_commands.node_choice_invalid")}
     callback = deps.complete if kind == 'adventure.node.complete' else deps.request_choice
     if callback is None:
-        return {'ok': False, 'code': 'ADVENTURE_RUNTIME_UNAVAILABLE', "error_code": "ADVENTURE_RUNTIME_UNAVAILABLE", 'error': 'Adventure runtime is unavailable'}
+        return {'ok': False, 'code': 'ADVENTURE_RUNTIME_UNAVAILABLE', "error_code": "ADVENTURE_RUNTIME_UNAVAILABLE", 'error': t("webui.services.adventure_commands.adventure_runtime_unavailable")}
     async with instance.authoritative_write() as write_entered, instance._lock:
         if not write_entered:
-            return {"ok": False, "error_code": "REWRITE_IN_PROGRESS", "code": "REWRITE_IN_PROGRESS", "error": "historical rewrite is in progress"}
+            return {"ok": False, "error_code": "REWRITE_IN_PROGRESS", "code": "REWRITE_IN_PROGRESS", "error": t("webui.services.adventure_commands.rewrite_in_progress")}
         if deps.get_instance is not None and deps.get_instance(instance.game_key) is not instance:
-            return {"ok": False, "error_code": "STALE_RUN", "code": "STALE_RUN", "error": "game run was replaced"}
+            return {"ok": False, "error_code": "STALE_RUN", "code": "STALE_RUN", "error": t("webui.services.adventure_commands.game_run_replaced")}
         error = deps.admission()
         if error:
             return error

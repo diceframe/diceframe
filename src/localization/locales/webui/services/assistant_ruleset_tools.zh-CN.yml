@@ -1,0 +1,10 @@
+# src/webui/services/assistant_ruleset_tools.py 返回给请求方的提示。
+"zh-CN":
+  cover_gm_only: "只有主持人可以声明掩护"
+  cover_combat_inactive: "只有战斗进行中才能声明掩护"
+  target_not_participant: "%{target} 不是本局中的玩家或敌人"
+  condition_gm_only: "只有主持人可以施加或移除状态"
+  condition_combat_inactive: "状态在战斗中裁定；请先开始战斗"
+  condition_arguments_invalid: "action 必须是 apply 或 remove，且 condition 不能为空"
+  condition_catalog_unavailable: "该规则集没有可供主持人施加的状态"
+  unknown_condition: "%{condition} 不是规则书中的状态"

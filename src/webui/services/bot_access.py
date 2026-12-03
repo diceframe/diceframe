@@ -9,7 +9,9 @@ from typing import Any, Callable, Protocol
 from src.engine.modules import adventure_runtime_state, room_access
 from src.gameplays import contracts as gameplay_contracts
 from src.localization.messages import t
+from src.webui.errors import error_payload
 
+_NS = "webui.services.bot_access"
 
 GameKey = tuple[str, ...]
 
@@ -28,7 +30,7 @@ class BotAccessDependencies:
 async def get_bind_token(dependencies: BotAccessDependencies, game_key: str, rotate: bool = False) -> dict[str, Any]:
     inst = dependencies.registry.get(dependencies.parse_game_key(game_key))
     if not inst:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     if rotate or not room_access.bot_bind_token(inst):
         inst.set_bot_bind_token(secrets.token_urlsafe(18))
         await dependencies.registry.save(inst)
@@ -38,7 +40,7 @@ async def get_bind_token(dependencies: BotAccessDependencies, game_key: str, rot
 async def verify_bind_game(dependencies: BotAccessDependencies, game_key: str, bind_token: str) -> dict[str, Any]:
     inst = dependencies.registry.get(dependencies.parse_game_key(game_key))
     if not inst:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     expected = str(room_access.bot_bind_token(inst) or "")
     if not expected or not secrets.compare_digest(expected, str(bind_token or "")):
         return {"ok": False, "error": t("webui.services.bot_access.bind_token_invalid"), "error_code": "bot_access_bind_token_invalid"}

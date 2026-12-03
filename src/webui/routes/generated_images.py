@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import web
 
 from src.imagegen import IMAGE_PURPOSES, ImageGenerationError, game_image_owner_id
@@ -10,6 +12,8 @@ from src.webui.viewer import viewer_for
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.localization.messages import t
 from src.webui.errors import error_fields, error_payload
+
+logger = logging.getLogger("trpg")
 
 
 def _effective_game_user_id(request: web.Request, instance) -> str:
@@ -72,7 +76,14 @@ async def api_optimize_image_prompt(request: web.Request) -> web.Response:
             language=str(body.get("language") or ""),
         )
     except ImageGenerationError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_generated_image_request"}, status=400)
+        logger.warning("image prompt optimization failed: %s", exc)
+        return web.json_response(
+            error_payload(
+                "webui.routes.generated_images.invalid_generated_image_request",
+                code="invalid_generated_image_request",
+            ),
+            status=400,
+        )
     return web.json_response(result)
 
 
@@ -93,7 +104,13 @@ async def api_generate_image(request: web.Request) -> web.Response:
     if game_key:
         inst = api.get_game_instance(game_key)
         if inst is None:
-            return web.json_response({"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}, status=404)
+            return web.json_response(
+                error_payload(
+                    "webui.routes.generated_images.game_not_found",
+                    code="game_not_found",
+                ),
+                status=404,
+            )
         user_id = _effective_game_user_id(request, inst)
         is_gm = bool(user_id and user_id == inst.gm_uid)
         is_member = bool(is_gm or user_id in inst.players)
@@ -116,7 +133,14 @@ async def api_generate_image(request: web.Request) -> web.Response:
             context=body.get("context") if isinstance(body.get("context"), dict) else {},
         )
     except ImageGenerationError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_generated_image_request"}, status=400)
+        logger.warning("image generation failed: %s", exc)
+        return web.json_response(
+            error_payload(
+                "webui.routes.generated_images.invalid_generated_image_request",
+                code="invalid_generated_image_request",
+            ),
+            status=400,
+        )
     return web.json_response(result)
 
 
@@ -126,7 +150,13 @@ async def api_generated_image_file(request: web.Request) -> web.StreamResponse:
     if game_key:
         inst = api.get_game_instance(game_key)
         if inst is None:
-            return web.json_response({"error": "游戏不存在", "error_code": "game_not_found"}, status=404)
+            return web.json_response(
+                error_fields(
+                    "webui.routes.generated_images.game_not_found",
+                    code="game_not_found",
+                ),
+                status=404,
+            )
         user_id = _effective_game_user_id(request, inst)
         if not user_id or (user_id != inst.gm_uid and user_id not in inst.players):
             return web.json_response(error_fields("webui.routes.generated_images.image_requires_membership"), status=403)
@@ -150,7 +180,13 @@ async def api_game_generated_images(request: web.Request) -> web.Response:
             viewer_is_gm=viewer.is_gm,
         )
     except KeyError:
-        return web.json_response({"error": "游戏不存在", "error_code": "game_not_found"}, status=404)
+        return web.json_response(
+                error_fields(
+                    "webui.routes.generated_images.game_not_found",
+                    code="game_not_found",
+                ),
+                status=404,
+            )
     except PermissionError:
         return web.json_response(error_fields("webui.routes.generated_images.history_requires_membership"), status=403)
     return web.json_response({"images": images})

@@ -22,7 +22,7 @@ from .mirrors import (
     validate_public_http_url,
 )
 from .package_limits import MAX_PLUGIN_PACKAGE_BYTES
-from .policy import effective_plugin_permissions, plugin_risk_level
+from .policy import effective_plugin_permissions, plugin_risk_level, plugin_update_policy
 from .support import (
     marketplace_ruleset_labels,
     normalize_ruleset_label,
@@ -194,6 +194,12 @@ class PluginMarketplace:
         version = str(manifest.get("version") or "").strip()
         if not version:
             raise ValueError(t("plugin_host.marketplace.release_manifest_no_version"))
+        min_app_version = _min_app_version(item, manifest)
+        if needs_core_update(min_app_version):
+            raise ValueError(t(
+                "plugin_host.marketplace.release_requires_newer_app",
+                version=min_app_version,
+            ))
 
         config_path = str(manifest.get("config_schema") or "config.schema.json").strip()
         config_result = await self.mirrors.fetch_raw(owner, repo, commit_sha, config_path)
@@ -214,7 +220,7 @@ class PluginMarketplace:
         if added_permissions or (approved_risk and approved_risk != risk_level):
             details = "、".join(added_permissions) if added_permissions else f"{approved_risk} → {risk_level}"
             raise ValueError(t("plugin_host.marketplace.release_needs_review", details=details))
-        update_policy = "automatic" if risk_level == "declarative" else "notify"
+        update_policy = plugin_update_policy(manifest)
         resolved = dict(item)
         resolved.update({
             "version": version,
@@ -275,7 +281,8 @@ class PluginMarketplace:
             if expected_hash and artifact_hash != expected_hash:
                 return {
                     "ok": False,
-                    "error": "approved artifact hash mismatch",
+                    "error": t("plugin_host.marketplace.artifact_hash_mismatch"),
+                    "error_code": "marketplace_artifact_hash_mismatch",
                     "plugin": item,
                     "source": source,
                     "artifact_hash": artifact_hash,
@@ -439,7 +446,7 @@ def _normalize_market_item(item: Any) -> dict[str, Any] | None:
     support = plugin_type_support(plugin_type)
     distribution = str(item.get("distribution") or "repository")
     risk_level = str(item.get("risk_level") or item.get("riskLevel") or plugin_risk_level(manifest))
-    update_policy = str(item.get("update_policy") or item.get("updatePolicy") or ("automatic" if risk_level == "declarative" else "notify"))
+    update_policy = str(item.get("update_policy") or item.get("updatePolicy") or plugin_update_policy(manifest))
     tags = item.get("tags") if isinstance(item.get("tags"), list) else []
     trust_level = str(item.get("trust_level") or item.get("trustLevel") or "").strip().lower()
     if not trust_level:

@@ -780,7 +780,9 @@ async def test_generation_validates_input_and_maps_service_errors(tmp_path):
         body={"prompt": "harbor", "purpose": "scene"},
     ))
     assert response.status == 400
-    assert json.loads(response.text)["error"] == "upstream down"
+    body = json.loads(response.text)
+    assert body["error_code"] == "invalid_generated_image_request"
+    assert body["error"] and "upstream down" not in body["error"]
 
 
 @pytest.mark.asyncio

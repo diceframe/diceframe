@@ -35,7 +35,7 @@ async def api_get_bind_token(request: web.Request) -> web.Response:
     game_key = request.match_info["game_key"]
     detail = api.game_detail(game_key)
     if not detail:
-        return web.json_response({"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}, status=404)
+        return web.json_response({"ok": False, "error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
     if request.get("user_id", "") != detail.get("gm_uid"):
         return web.json_response({"ok": False, "error": t("webui.routes.bot.bind_token_gm_only"), "error_code": "route_bot_bind_token_gm_only"}, status=403)
     body = await request.json() if request.content_length else {}

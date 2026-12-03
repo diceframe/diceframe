@@ -12,6 +12,9 @@ from src.webui.character_card_projection import dedupe_cards
 from src.webui.ruleset_draft_validation import validate_draft_shape
 from src.rulesets.contracts import LiveAdvancementTransactionRuntime
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.ruleset_advancement"
 
 if TYPE_CHECKING:
     from src.rulesets.registry import RulesetRuntimeRegistry
@@ -133,8 +136,8 @@ def apply(
 # missing one becomes a normal 422 instead of an AttributeError.
 _UPGRADE_METHODS = ("preview_advancement", "apply_advancement")
 _REPAIR_METHODS = ("missing_advancement_choices", "repair_advancement")
-_MISSING_UPGRADE = "该规则尚未提供专业升级流程"
-_MISSING_REPAIR = "该规则尚未提供补齐流程"
+_MISSING_UPGRADE = f"{_NS}.missing_upgrade"
+_MISSING_REPAIR = f"{_NS}.missing_repair"
 
 
 def _card_context(
@@ -164,7 +167,7 @@ def _card_context(
             return cards, index, card, rule, runtime, {
                 "ok": False,
                 "error_code": "RULESET_ADVANCEMENT_UNAVAILABLE",
-                "error": missing_message,
+                "error": t(missing_message),
             }
         return cards, index, card, rule, runtime, None
     return cards, -1, None, None, None, {
@@ -275,7 +278,7 @@ def apply_card(
             "ok": False,
             "error_code": "ADVANCEMENT_NOT_READY",
             "error": "; ".join(str(item) for item in readiness.get("errors") or [])
-            or "character cannot advance at this time",
+            or t(f"{_NS}.not_ready"),
             "revision": revision,
         }
     advanced = runtime.apply_advancement(rule, card, choices)
@@ -345,18 +348,10 @@ def complete_card_choices(
     parsed = validate_draft_shape(body)
     repairs = parsed.get("repairs")
     if not isinstance(repairs, dict):
-        return {
-            "ok": False,
-            "error_code": "INVALID_REPAIRS",
-            "error": "choice repairs must be a JSON object",
-        }
+        return error_payload(f"{_NS}.repairs_not_object", code="INVALID_REPAIRS")
     operation_id = str(parsed.get("operation_id") or "").strip()
     if not operation_id or len(operation_id) > 160:
-        return {
-            "ok": False,
-            "error_code": "INVALID_OPERATION_ID",
-            "error": "补齐操作必须提供有效的 operation_id",
-        }
+        return error_payload(f"{_NS}.repair_operation_id_required", code="INVALID_OPERATION_ID")
     revision = int(card.get("ruleset_revision", 0) or 0)
     operation_log = card.get("ruleset_operation_log")
     operation_log = deepcopy(operation_log) if isinstance(operation_log, list) else []
@@ -383,16 +378,10 @@ def complete_card_choices(
     try:
         expected_revision = int(raw_expected)
     except (TypeError, ValueError):
-        return {
-            "ok": False,
-            "error_code": "INVALID_CHARACTER_REVISION",
-            "error": "补齐操作必须提供有效的 expected_revision",
-        }
+        return error_payload(f"{_NS}.repair_expected_revision_required", code="INVALID_CHARACTER_REVISION")
     if expected_revision != revision:
         return {
-            "ok": False,
-            "error_code": "STALE_CHARACTER_REVISION",
-            "error": "角色卡已在其他位置更新，请刷新后重试",
+            **error_payload(f"{_NS}.card_updated_elsewhere", code="STALE_CHARACTER_REVISION"),
             "revision": revision,
         }
 
@@ -436,13 +425,9 @@ def _live_context(
 ):
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if instance is None:
-        return None, None, None, None, {
-            "ok": False, "error_code": "GAME_NOT_FOUND", "error": "游戏不存在",
-        }
+        return None, None, None, None, error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND")
     if user_id not in instance.players:
-        return instance, None, None, None, {
-            "ok": False, "error_code": "CHARACTER_NOT_FOUND", "error": "角色不存在",
-        }
+        return instance, None, None, None, error_payload(f"{_NS}.character_not_found", code="CHARACTER_NOT_FOUND")
     rule = dependencies.load_rule_for_game(instance)
     if rule is None:
         return instance, None, None, None, {
@@ -472,9 +457,7 @@ def _live_context_for_instance(
     user_id: str,
 ):
     if user_id not in instance.players:
-        return instance, None, None, None, {
-            "ok": False, "error_code": "CHARACTER_NOT_FOUND", "error": "角色不存在",
-        }
+        return instance, None, None, None, error_payload(f"{_NS}.character_not_found", code="CHARACTER_NOT_FOUND")
     rule = dependencies.load_rule_for_game(instance)
     if rule is None:
         return instance, None, None, None, {
@@ -535,7 +518,10 @@ async def apply_live(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在", "error_code": "GAME_NOT_FOUND"}
+        return {
+            **error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"),
+            "code": "GAME_NOT_FOUND",
+        }
     async with instance.authoritative_write() as write_entered:
         if not write_entered:
             return {
@@ -615,7 +601,7 @@ async def _apply_live_authority(
             "ok": False,
             "error_code": "ADVANCEMENT_NOT_READY",
             "error": "; ".join(str(item) for item in readiness.get("errors") or [])
-            or "character cannot advance at this time",
+            or t(f"{_NS}.not_ready"),
             "revision": revision,
         }
     # Live entitlement validation may materialize defaults in ruleset state.
@@ -682,7 +668,10 @@ def live_status(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在", "error_code": "GAME_NOT_FOUND"}
+        return {
+            **error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"),
+            "code": "GAME_NOT_FOUND",
+        }
     rule = dependencies.load_rule_for_game(instance)
     try:
         runtime = dependencies.ruleset_registry.resolve(rule.template) if rule else None
@@ -700,7 +689,10 @@ async def control_live(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在", "error_code": "GAME_NOT_FOUND"}
+        return {
+            **error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"),
+            "code": "GAME_NOT_FOUND",
+        }
     async with instance.authoritative_write() as write_entered:
         if not write_entered:
             return {
@@ -717,7 +709,10 @@ async def _control_live_authority(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "code": "GAME_NOT_FOUND", "error": "游戏不存在", "error_code": "GAME_NOT_FOUND"}
+        return {
+            **error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"),
+            "code": "GAME_NOT_FOUND",
+        }
     rule = dependencies.load_rule_for_game(instance)
     try:
         runtime = dependencies.ruleset_registry.resolve(rule.template) if rule else None

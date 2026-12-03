@@ -2,3 +2,9 @@
 "en":
   agent_run_failed: "DF Agent failed to run; please try again."
   agent_run_interrupted: "The run was interrupted; check the status and try again."
+  agent_rejected: "The agent rejected this request"
+  invalid_agent_request: "The DF Agent request is invalid"
+  agent_forbidden: "You do not have permission to use DF Agent"
+  agent_session_not_found: "The DF Agent session was not found"
+  owner_authentication_required: "Owner authentication is required"
+  model_response_invalid: "The model repeatedly returned invalid tool calls after automatic correction. Existing drafts are retained. Continue the task or choose a model with tool calling support in Settings."

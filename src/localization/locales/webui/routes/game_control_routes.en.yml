@@ -1,7 +1,10 @@
 # src/webui/routes/game_control_routes.py 返回给请求方的提示。
 "en":
   browser_session_unavailable: "The browser session is unavailable"
-  gm_style_invalid: "Invalid GM narration style setting"
-  no_recoverable_host: "The save has no host identity that can be restored"
   game_not_found: "Game not found"
+  gm_only: "GM only"
   gm_or_self_only: "Only the GM or the player themselves can do this"
+  gm_style_invalid: "Invalid GM narration style setting"
+  invalid_seconds: "seconds must be an integer (seconds, 0=disabled)"
+  no_recoverable_host: "The save has no host identity that can be restored"
+  player_not_in_game: "You have not joined this game"

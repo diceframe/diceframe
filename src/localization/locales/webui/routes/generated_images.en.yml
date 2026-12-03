@@ -5,6 +5,8 @@
   generate_body_not_object: "The image generation request must be a JSON object"
   generate_requires_membership: "You have not joined this game, so you cannot generate images"
   generated_image_missing: "The generated image does not exist"
+  invalid_generated_image_request: "The image generation request is invalid"
+  game_not_found: "Game not found"
   history_requires_membership: "You have not joined this game, so you cannot view the generation history"
   image_requires_membership: "You have not joined this game, so you cannot view generated images"
   image_type_gm_only: "Only the GM can generate this type of image"

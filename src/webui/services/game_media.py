@@ -11,6 +11,9 @@ from src.engine.module_state import ModuleStateError
 from src.engine.modules import content_binding
 from src.webui.services._common import _is_safe_world_id, resolve_default_scene_image
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.game_media"
 
 GameKey = tuple[str, ...]
 
@@ -158,7 +161,7 @@ class GameMediaService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if not instance:
-            return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+            return error_payload(f"{_NS}.game_not_found", code="game_not_found")
         try:
             if use_default:
                 rule_id = self._dependencies.resolve_rule_id(instance)

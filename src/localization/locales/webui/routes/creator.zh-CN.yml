@@ -1,6 +1,9 @@
 # src/webui/routes/creator.py 返回给请求方的提示。
 "zh-CN":
-  project_not_found: "Creator 工程不存在或不可访问：%{detail}"
-  playtest_rejected: "试玩请求被拒绝：%{detail}"
-  playtest_invalid: "试玩请求格式无效：%{detail}"
-  tool_test_rejected: "工具测试请求被拒绝：%{detail}"
+  project_not_found: "Creator 工程不存在或不可访问"
+  playtest_rejected: "试玩请求被拒绝"
+  playtest_invalid: "试玩请求格式无效"
+  tool_test_rejected: "工具测试请求被拒绝：工具名或参数无效"
+  request_rejected: "Creator 请求被拒绝"
+  project_conflict: "Creator 工程状态冲突或正忙；请刷新后重试"
+  version_stale: "Creator 工程版本已变化，请刷新后重试"

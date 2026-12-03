@@ -9,9 +9,12 @@ from typing import Any, Callable, Protocol, TypedDict
 from src.content_modules.projection import ContentProjectionService, entries_for_world
 from src.knowledge.projection import Viewer, project_entries
 from src.knowledge.visibility import classify_audience
+from src.webui.errors import error_payload
 
 logger = logging.getLogger("trpg")
 GameKey = tuple[str, ...]
+
+_NS = "webui.services.knowledge"
 
 
 class LorePreviewStore(Protocol):
@@ -49,23 +52,23 @@ def preview(
     """
     viewer = str(viewer or "").strip()
     if not viewer:
-        return _result({"ok": False, "code": "INVALID_VIEWER", "error_code": "INVALID_VIEWER", "error": "视角无效"}, 400)
+        return _result({**error_payload(f"{_NS}.invalid_viewer", code="INVALID_VIEWER"), "code": "INVALID_VIEWER"}, 400)
 
     world = dependencies.lorebook.get_world(world_id) if dependencies.lorebook else None
     if not world:
-        return _result({"ok": False, "code": "WORLD_NOT_FOUND", "error_code": "WORLD_NOT_FOUND", "error": "世界不存在"}, 404)
+        return _result({**error_payload(f"{_NS}.world_not_found", code="WORLD_NOT_FOUND"), "code": "WORLD_NOT_FOUND"}, 404)
 
     if viewer in {"gm", "party"}:
         resolved = Viewer(viewer)
     else:
         if not game_key:
-            return _result({"ok": False, "code": "INVALID_VIEWER", "error_code": "INVALID_VIEWER", "error": "视角无效"}, 400)
+            return _result({**error_payload(f"{_NS}.invalid_viewer", code="INVALID_VIEWER"), "code": "INVALID_VIEWER"}, 400)
         instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
         if not instance:
-            return _result({"ok": False, "code": "GAME_NOT_FOUND", "error_code": "GAME_NOT_FOUND", "error": "游戏不存在"}, 404)
+            return _result({**error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"), "code": "GAME_NOT_FOUND"}, 404)
         player = instance.players.get(viewer)
         if player is None:
-            return _result({"ok": False, "code": "PLAYER_NOT_IN_GAME", "error_code": "PLAYER_NOT_IN_GAME", "error": "未加入本局"}, 403)
+            return _result({**error_payload(f"{_NS}.player_not_in_game", code="PLAYER_NOT_IN_GAME"), "code": "PLAYER_NOT_IN_GAME"}, 403)
         resolved = Viewer("character", viewer, str(player.get("character_name") or viewer))
 
     assert dependencies.lorebook is not None

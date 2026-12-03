@@ -5,6 +5,8 @@
   generate_body_not_object: "生图请求必须是 JSON 对象"
   generate_requires_membership: "未加入本局，无法生成图片"
   generated_image_missing: "生成图片不存在"
+  invalid_generated_image_request: "图片生成请求无效"
+  game_not_found: "游戏不存在"
   history_requires_membership: "未加入本局，无法查看生成历史"
   image_requires_membership: "未加入本局，无法查看生成图片"
   image_type_gm_only: "仅 GM 可生成该类型图片"

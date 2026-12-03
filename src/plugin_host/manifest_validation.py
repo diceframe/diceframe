@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from src.localization.messages import t
 
-from .policy import PERMISSION_DETAILS, effective_plugin_permissions
+from .policy import ALL_PERMISSIONS, effective_plugin_permissions
 from .support import STATIC_PLUGIN_TYPES, plugin_type_descriptor
 
 _PLUGIN_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -256,7 +256,7 @@ def validate_manifest_permissions(manifest: dict[str, Any]) -> None:
         permissions = []
     if not isinstance(permissions, list) or not all(isinstance(item, str) and item.strip() for item in permissions):
         raise ValueError(t("plugin_host.host.permissions_not_string_array"))
-    unknown = sorted({item.strip() for item in permissions} - set(PERMISSION_DETAILS))
+    unknown = sorted({item.strip() for item in permissions} - ALL_PERMISSIONS)
     if unknown:
         raise ValueError(
             t("plugin_host.host.permissions_unknown", unknown=', '.join(unknown))

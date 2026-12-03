@@ -9,48 +9,53 @@ from src.engine import check_decisions
 from src.engine.game_state import GameState
 from src.engine.participant_view import Viewer
 from src.engine.staged_transaction import StagedGameTransaction
+from src.webui.errors import error_payload
+
+_NS = "webui.services.check_decisions"
 
 #: Push operations reserved for the table's Keeper. Every other operation in
 #: ``check_decisions.change`` belongs to the seat that owns the check.
 KEEPER_OPERATIONS = frozenset({"offer", "reject"})
 
 #: Every refusal of this feature carries a message as well as a stable code:
-#: the WebUI must never render a bare status line. ``src/webui/errors.py`` maps
-#: the message to an ``error_code`` so the client can localize it.
-_REFUSALS: dict[str, dict] = {
-    "GAME_NOT_FOUND": {"ok": False, "code": "GAME_NOT_FOUND", "error_code": "GAME_NOT_FOUND", "error": "游戏不存在"},
-    "PREVIEW_READ_ONLY": {
-        "ok": False,
-        "code": "PREVIEW_READ_ONLY", "error_code": "PREVIEW_READ_ONLY",
-        "error": "当前是房主预览模式，请先开启允许代操作",
+#: the WebUI must never render a bare status line. The catalog key is resolved
+#: per request so the message follows the negotiated language, while the stable
+#: code lets the client localize it too.
+_REFUSALS: dict[str, Callable[[], dict]] = {
+    "GAME_NOT_FOUND": lambda: {
+        **error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"),
+        "code": "GAME_NOT_FOUND",
     },
-    "PUSH_FORBIDDEN": {
-        "ok": False,
-        "code": "PUSH_FORBIDDEN", "error_code": "PUSH_FORBIDDEN",
-        "error": "只能由该检定的行动者本人处理孤注一掷，主持人只能告知风险或拒绝申请",
+    "PREVIEW_READ_ONLY": lambda: {
+        **error_payload(f"{_NS}.preview_read_only", code="PREVIEW_READ_ONLY"),
+        "code": "PREVIEW_READ_ONLY",
     },
-    "PUSH_INVALID_REQUEST": {
-        "ok": False,
-        "code": "PUSH_INVALID_REQUEST", "error_code": "PUSH_INVALID_REQUEST",
-        "error": "孤注一掷请求格式无效",
+    "PUSH_FORBIDDEN": lambda: {
+        **error_payload(f"{_NS}.push_forbidden", code="PUSH_FORBIDDEN"),
+        "code": "PUSH_FORBIDDEN",
     },
-    "PUSH_INVALID_OR_STALE": {
-        "ok": False,
-        "code": "PUSH_INVALID_OR_STALE", "error_code": "PUSH_INVALID_OR_STALE",
-        "error": "检定选择已变化，请刷新后重试",
+    "PUSH_INVALID_REQUEST": lambda: {
+        **error_payload(f"{_NS}.push_invalid_request", code="PUSH_INVALID_REQUEST"),
+        "code": "PUSH_INVALID_REQUEST",
     },
-    "REWRITE_IN_PROGRESS": {
-        "ok": False,
-        "code": "REWRITE_IN_PROGRESS", "error_code": "REWRITE_IN_PROGRESS",
-        "error": "GM 正在重写历史回合，请等待完成后重试",
+    "PUSH_INVALID_OR_STALE": lambda: {
+        **error_payload(f"{_NS}.push_invalid_or_stale", code="PUSH_INVALID_OR_STALE"),
+        "code": "PUSH_INVALID_OR_STALE",
     },
-    "STALE_RUN": {"ok": False, "code": "STALE_RUN", "error_code": "STALE_RUN", "error": "对局已重开，请刷新后重试"},
+    "REWRITE_IN_PROGRESS": lambda: {
+        **error_payload(f"{_NS}.rewrite_in_progress", code="REWRITE_IN_PROGRESS"),
+        "code": "REWRITE_IN_PROGRESS",
+    },
+    "STALE_RUN": lambda: {
+        **error_payload(f"{_NS}.stale_run", code="STALE_RUN"),
+        "code": "STALE_RUN",
+    },
 }
 
 
 def refusal(code: str) -> dict:
     """One Push refusal payload; the transport only adds the HTTP status."""
-    return {**_REFUSALS[code]}
+    return _REFUSALS[code]()
 
 
 @dataclass(frozen=True)

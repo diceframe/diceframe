@@ -2,5 +2,12 @@
 "zh-CN":
   body_not_object: "请求体必须是对象"
   card_unavailable: "这张角色卡不可用"
+  forbidden_delete_character: "无权删除他人角色"
+  forbidden_edit_character: "无权修改他人角色卡"
+  forbidden_view_character_card: "无权查看他人角色卡"
+  forbidden_view_rest_options: "无权查看他人角色卡的休息选项"
+  forbidden_view_ritual_options: "无权查看他人角色卡的仪式选项"
+  game_not_found: "游戏不存在"
+  npc_avatar_gm_only: "仅 GM 可修改 NPC 头像"
   npc_portrait_gm_only: "仅 GM 可修改 NPC 立绘"
   npc_voice_gm_only: "仅 GM 可修改 NPC 音色"

@@ -223,8 +223,8 @@ function removeClue(id: string): void {
 .table-clocks-clues > summary { display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-size: .85rem; }
 .table-tool-block { display: grid; gap: .45rem; padding-top: .45rem; border-top: 1px solid var(--df-border-soft); }
 .table-tool-block h4 { margin: 0; font-size: .8rem; color: var(--df-text-secondary); }
-.tool-add-row { display: flex; gap: .35rem; }
-.tool-add-row input { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--df-border-soft); border-radius: 7px; background: var(--df-control-bg); color: var(--df-text); font-size: .8rem; }
+.tool-add-row { display: flex; flex-wrap: wrap; gap: .35rem; }
+.tool-add-row input { flex: 1 1 140px; min-width: 0; padding: 4px 8px; border: 1px solid var(--df-border-soft); border-radius: 7px; background: var(--df-control-bg); color: var(--df-text); font-size: .8rem; }
 .tool-add-row select, .tool-add-row button { padding: 4px 8px; border: 1px solid var(--df-border-soft); border-radius: 7px; background: var(--df-surface-1); color: var(--df-text); cursor: pointer; font-size: .78rem; }
 .clock-list, .clue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
 .clock-item, .clue-item { display: grid; gap: .3rem; padding: .45rem .55rem; border: 1px solid var(--df-border-soft); border-radius: 8px; background: var(--df-surface-1); font-size: .8rem; }

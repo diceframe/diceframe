@@ -1,0 +1,91 @@
+{
+  "schema_version": 3,
+  "id": "tactical-hud-theme",
+  "name": "Tactical HUD",
+  "description": "Full-stylesheet game HUD theme: clipped panels, scanline grid, HUD typography and cyan/amber telemetry accents.",
+  "tokens": {
+    "base": {
+      "--df-font-title": "Bahnschrift, DIN Alternate, Noto Sans SC, Microsoft YaHei, sans-serif",
+      "--df-font-body": "Noto Sans SC, Microsoft YaHei, system-ui, sans-serif",
+      "--df-font-mono": "Cascadia Mono, Consolas, Courier New, monospace",
+      "--df-radius-sm": "0px",
+      "--df-radius-md": "2px",
+      "--df-radius-lg": "4px",
+      "--df-shadow": "0 18px 42px rgba(0, 0, 0, .50)",
+      "--df-shadow-strong": "0 26px 68px rgba(0, 0, 0, .62)"
+    },
+    "dark": {
+      "--df-canvas": "#04070d",
+      "--df-canvas-glow": "#0a1a26",
+      "--df-surface-1": "#081019",
+      "--df-surface-2": "#0c1824",
+      "--df-surface-3": "#122536",
+      "--df-surface-raised": "#17324a",
+      "--df-control-bg": "#050a10",
+      "--df-border": "#1f4f63",
+      "--df-border-soft": "rgba(64, 196, 226, .22)",
+      "--df-focus": "rgba(64, 196, 226, .45)",
+      "--df-accent": "#f2a53d",
+      "--df-accent-strong": "#ffd28a",
+      "--df-interactive": "#35d0e8",
+      "--df-interactive-strong": "#8af3ff",
+      "--df-success": "#45d39b",
+      "--df-success-strong": "#8bf0c6",
+      "--df-warning": "#f2a53d",
+      "--df-danger": "#ff5f6d",
+      "--df-danger-strong": "#ff9aa4",
+      "--df-info": "#7aa7c7",
+      "--df-text": "#e6f6ff",
+      "--df-text-secondary": "#b9d4e2",
+      "--df-text-muted": "#7b9aab",
+      "--df-on-accent": "#05131a",
+      "--df-hover": "rgba(53, 208, 232, .12)"
+    },
+    "light": {
+      "--df-canvas": "#e9f2f4",
+      "--df-canvas-glow": "#f7fbfa",
+      "--df-surface-1": "#f7fbfb",
+      "--df-surface-2": "#eef6f7",
+      "--df-surface-3": "#e2eef1",
+      "--df-surface-raised": "#ffffff",
+      "--df-control-bg": "#ffffff",
+      "--df-border": "#4c7f8f",
+      "--df-border-soft": "rgba(74, 127, 143, .25)",
+      "--df-focus": "rgba(11, 127, 150, .35)",
+      "--df-accent": "#b3611f",
+      "--df-accent-strong": "#8f4a12",
+      "--df-interactive": "#0b7f96",
+      "--df-interactive-strong": "#0a5f72",
+      "--df-success": "#1f8a63",
+      "--df-success-strong": "#146a4b",
+      "--df-warning": "#b3611f",
+      "--df-danger": "#b33442",
+      "--df-danger-strong": "#8f2230",
+      "--df-info": "#3d6f8a",
+      "--df-text": "#0c2530",
+      "--df-text-secondary": "#284a58",
+      "--df-text-muted": "#5b7783",
+      "--df-on-accent": "#f7fbfb",
+      "--df-hover": "rgba(11, 127, 150, .08)"
+    }
+  },
+  "styles": ["theme/tactical-hud.css"],
+  "copy": {
+    "zh-CN": {
+      "overviewTitle": "战术总览",
+      "overviewSubtitle": "接管战役，校准备份，或启动新的战术回合。",
+      "archiveStats": "战术档案"
+    },
+    "en": {
+      "overviewTitle": "Tactical Overview",
+      "overviewSubtitle": "Take over a campaign, align your saves, or open a new tactical round.",
+      "archiveStats": "Tactical archive"
+    }
+  },
+  "layout": [
+    { "region": "overview.guide", "hide": true },
+    { "region": "overview.stats", "order": 1 },
+    { "region": "overview.featured", "order": 2 },
+    { "region": "overview.library", "order": 3 }
+  ]
+}

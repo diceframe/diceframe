@@ -1,0 +1,7 @@
+# src/webui/routes/launcher.py 返回给请求方的提示。
+"en":
+  boot_id_mismatch: "boot_id does not match"
+  link_unavailable: "The launcher handshake is unavailable"
+  nonce_invalid: "Invalid nonce"
+  request_invalid: "Invalid request"
+  signature_invalid: "Invalid signature"

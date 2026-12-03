@@ -1,4 +1,8 @@
 # src/webui/api.py 返回给请求方的提示。
 "en":
+  game_not_found: "Game not found"
   game_restarted_refresh_and_retry: "The game was restarted; refresh and try again"
+  incompatible_ruleset_character: "The character card's ruleset is incompatible with this game; copy or convert the card first"
+  plugin_host_disabled: "The plugin host is not enabled"
+  plugin_host_disabled_package_precheck: "The plugin host is not enabled; the package precheck cannot be completed"
   rewriting_wait_and_retry: "The GM is rewriting an earlier round; wait for it to finish and try again"

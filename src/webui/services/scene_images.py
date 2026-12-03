@@ -9,6 +9,7 @@ import io
 import json
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
 
@@ -44,10 +45,12 @@ BUILTIN_SCENE_IMAGE_PATHS: dict[str, str] = {
 
 # Stable IDs let us add/remove art without changing save references. A keyed
 # selection is derived from the save key, so each new save gets a varied cover
-# while a legacy save remains stable when no key is supplied.
-BUILTIN_SCENE_IMAGE_VARIANTS: dict[str, tuple[str, ...]] = {
+# while a legacy save remains stable when no key is supplied. Keys are the
+# primary built-in scene asset ids (the same ids a rule declares through
+# ``scene_image.id``), not rule ids; visual ownership stays with the asset
+# catalogue instead of the generic ruleset layer.
+_BUILTIN_ASSET_VARIANTS: dict[str, tuple[str, ...]] = {
     "dnd5e": ("dnd5e", "ashen_throne", "moonlit_ruins"),
-    "dnd2024_srd": ("dnd5e", "ashen_throne", "moonlit_ruins"),
     "freeform_fantasy": ("freeform_fantasy", "mountain_city", "dark_fantasy"),
     "freeform_coc": ("freeform_coc", "freeform_coc_harbor", "freeform_coc_town"),
     "freeform_cyberpunk": (
@@ -74,10 +77,42 @@ class SceneImageDependencies:
     plugin_asset_path: Callable[[str, str], Path]
 
 
+@lru_cache(maxsize=64)
+def _read_builtin_rule_template(rule_id: str) -> dict[str, Any]:
+    if not BUILTIN_ID_RE.match(rule_id):
+        return {}
+    rules_dir = (Path(__file__).resolve().parents[3] / "templates" / "rules").resolve()
+    path = (rules_dir / f"{rule_id}.json").resolve()
+    if not path.is_relative_to(rules_dir):
+        return {}
+    try:
+        template = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    return template if isinstance(template, dict) else {}
+
+
+def _declared_builtin_cover(rule_id: str, *, _seen: frozenset[str] = frozenset()) -> str:
+    """The built-in asset a rule template declares, without rule-id branches."""
+
+    rule_id = str(rule_id or "").strip()
+    if not rule_id or rule_id in _seen:
+        return ""
+    template = _read_builtin_rule_template(rule_id)
+    reference = template.get("scene_image") if isinstance(template, dict) else None
+    image_id = str(reference.get("id") or "") if isinstance(reference, dict) else ""
+    if image_id in BUILTIN_SCENE_IMAGE_PATHS:
+        return image_id
+    parent = str(template.get("extends") or "").strip()
+    if parent:
+        return _declared_builtin_cover(parent, _seen=_seen | {rule_id})
+    return ""
+
+
 def builtin_scene_image_ref(rule_id: str = "") -> dict[str, str]:
     image_id = str(rule_id or "").strip()
     if image_id not in BUILTIN_SCENE_IMAGE_PATHS:
-        image_id = "freeform_fantasy"
+        image_id = _declared_builtin_cover(rule_id) or "freeform_fantasy"
     return {"kind": "builtin", "id": image_id}
 
 
@@ -199,10 +234,12 @@ def _select_scene_image(candidates: list[dict[str, str]], selection_key: str = "
 
 
 def builtin_scene_image_candidates(rule_id: str = "") -> list[dict[str, str]]:
-    ids = BUILTIN_SCENE_IMAGE_VARIANTS.get(str(rule_id or "").strip())
+    """Variants for a rule's declared built-in cover, keyed by the asset id."""
+
+    primary = builtin_scene_image_ref(rule_id)
+    ids = _BUILTIN_ASSET_VARIANTS.get(str(primary.get("id") or ""))
     if not ids:
-        normalized = builtin_scene_image_ref(rule_id)
-        return [normalized]
+        return [primary]
     return [builtin_scene_image_ref(image_id) for image_id in ids]
 
 
@@ -227,22 +264,24 @@ def default_scene_image_candidates(
         if candidates:
             # Built-in rules historically declared one ``scene_image``. Treat
             # that legacy declaration as the primary member of the built-in
-            # pool; custom/plugin references remain explicit single choices.
+            # asset pool; custom/plugin references remain explicit single
+            # choices. The pool is keyed by the declared asset id, never by a
+            # concrete rule id.
+            is_custom_or_plugin = bool(
+                rule.get("is_custom")
+                or rule.get("plugin_id")
+                or str(rule.get("source") or "").strip().lower() in {"custom", "plugin"}
+            )
             if (
-                not isinstance(rule.get("scene_images"), list)
+                not is_custom_or_plugin
+                and not isinstance(rule.get("scene_images"), list)
                 and candidates[0].get("kind") == "builtin"
-                and candidates[0].get("id") in BUILTIN_SCENE_IMAGE_VARIANTS.get(
-                    str(rule_id or ""), ()
-                )
-                and (str(rule_id or "") in BUILTIN_SCENE_IMAGE_VARIANTS
-                     or str(rule.get("source_rule_id") or "") in BUILTIN_SCENE_IMAGE_VARIANTS)
+                and candidates[0].get("id") in _BUILTIN_ASSET_VARIANTS
             ):
-                return builtin_scene_image_candidates(
-                    str(rule_id or "") or str(rule.get("source_rule_id") or "")
-                )
+                return builtin_scene_image_candidates(str(candidates[0]["id"]))
             return candidates
         source_rule_id = str(rule.get("source_rule_id") or "")
-        if source_rule_id in BUILTIN_SCENE_IMAGE_VARIANTS:
+        if source_rule_id:
             return builtin_scene_image_candidates(source_rule_id)
     return builtin_scene_image_candidates(rule_id)
 

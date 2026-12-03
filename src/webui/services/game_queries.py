@@ -20,12 +20,16 @@ from src.engine.visibility_rules import manual_roll_visible_to, proposal_visible
 from src.llm.parser import sanitize_narration
 from src.rulesets.contracts import GameDetailProjectionRuntime
 from src.rulesets.registry import RulesetRuntimeRegistry
+from src.webui.character_card_projection import display_level
+from src.webui.errors import error_payload
 from src.webui.services._common import _GAME_KEY_SEP
 from src.webui.services.rest_activity import rest_activity
 from src.webui.ruleset_rest_projection import public_rest_session
 from src.game_profiles.projection import routing_descriptor
 
 logger = logging.getLogger("trpg")
+
+_NS = "webui.services.game_queries"
 
 
 @dataclass(frozen=True)
@@ -63,39 +67,170 @@ def projected_rule_id(
     return rule_id or "freeform_fantasy"
 
 
+def _projected_rule_name(
+    dependencies: GameQueryDependencies,
+    instance: Any,
+) -> str:
+    """Resolve the localized display name declared by the active rule template."""
+    try:
+        rule = dependencies.load_rule_for_game(instance)
+    except Exception:
+        rule = None
+    template = getattr(rule, "template", None) if rule is not None else None
+    if not isinstance(template, dict):
+        return ""
+    lang = normalize_language(getattr(instance, "language", DEFAULT_LANGUAGE))
+    if lang.lower().startswith("zh"):
+        raw = template.get("rule_name") or template.get("name") or template.get("rule_name_en")
+    else:
+        raw = template.get("rule_name_en") or template.get("rule_name") or template.get("name")
+    return str(raw or "").strip()[:64]
+
+
+def _party_preview(instance: Any, *, limit: int = 4) -> list[dict[str, Any]]:
+    """Compact public roster preview for homepage archive cards (no private state)."""
+    players = getattr(instance, "players", None)
+    if not isinstance(players, dict):
+        return []
+    preview: list[dict[str, Any]] = []
+    for uid, raw_player in list(players.items())[:limit]:
+        player = raw_player if isinstance(raw_player, dict) else {}
+        sheet = player.get("character_sheet")
+        sheet_dict = sheet if isinstance(sheet, dict) else {}
+        name = str(
+            player.get("character_name")
+            or sheet_dict.get("character_name")
+            or uid
+        ).strip()
+        portrait = sheet_dict.get("portrait")
+        # A save may hold any JSON value here; only a displayable level survives
+        # (see ``display_level``), and an unusable one omits the field entirely.
+        level_val: int | None = None
+        ruleset_char = sheet_dict.get("ruleset_character")
+        if isinstance(ruleset_char, dict):
+            prog = ruleset_char.get("progression")
+            if isinstance(prog, dict):
+                level_val = display_level(prog.get("level"))
+        if level_val is None:
+            level_val = display_level(sheet_dict.get("level"))
+        item: dict[str, Any] = {
+            "user_id": str(uid),
+            "character_name": name,
+            "portrait": dict(portrait) if isinstance(portrait, dict) and portrait else None,
+        }
+        if level_val is not None:
+            item["level"] = level_val
+        preview.append(item)
+    return preview
+
+
+def _last_public_recap(instance: Any, *, max_chars: int = 120) -> str:
+    """Return a short single-line excerpt of the latest public narration."""
+    log = getattr(instance, "log", None)
+    if not isinstance(log, list):
+        return ""
+    for entry in reversed(log):
+        if not isinstance(entry, dict):
+            continue
+        cleaned = clean_public_narration(entry.get("gm_response", ""))
+        collapsed = " ".join(cleaned.split())
+        if collapsed:
+            return collapsed if len(collapsed) <= max_chars else f"{collapsed[: max_chars - 1].rstrip()}…"
+    return ""
+
+
+def _public_play_mode(instance: Any) -> str:
+    """Play mode for public projections; degrade instead of breaking the list.
+
+    A single legacy/unsupported module state (or a corrupt slot on an old save)
+    must not take the whole archive or detail response down with it.
+    """
+    try:
+        return str(adventure_runtime_state.play_mode(instance) or "free")
+    except Exception:
+        return "free"
+
+
+def _game_summary(dependencies: GameQueryDependencies, instance: Any) -> dict[str, Any]:
+    """Full archive-card row for one save (read-only projection)."""
+    multiplayer = instance.multiplayer_status()
+    return {
+        "game_key": _GAME_KEY_SEP.join(instance.game_key),
+        "world_id": instance.world_id,
+        "world_name": instance.world_name,
+        "rule_id": projected_rule_id(dependencies, instance),
+        "rule_name": _projected_rule_name(dependencies, instance),
+        "gm_title": projected_gm_title(dependencies, instance),
+        "scene_image": dict(module_hooks.read_value(instance, module_hooks.SCENE_IMAGE) or {}),
+        "map_background": dict(module_hooks.read_value(instance, module_hooks.MAP_BACKGROUND) or {}),
+        "group_name": instance.group_name,
+        "state": instance.state.value,
+        "round_number": progression_state.round_value(instance),
+        "player_count": len(instance.players),
+        "max_players": max(1, int(room_access.max_players(instance) or 6)),
+        "party_preview": _party_preview(instance),
+        "last_recap": _last_public_recap(instance),
+        "play_mode": _public_play_mode(instance),
+        "combat_active": module_hooks.combat_view(instance)["combat_active"],
+        "scene": module_hooks.narrative_view(instance)["scene"],
+        "total_llm_calls": session_stats.total_llm_calls(instance),
+        "total_tokens": session_stats.total_tokens(instance),
+        "started_at": session_stats.started_at(instance),
+        "last_activity": session_stats.last_activity(instance),
+        "seed_code": game_config.seed_code(instance),
+        "language": normalize_language(
+            getattr(instance, "language", DEFAULT_LANGUAGE)
+        ),
+        "solo_mode": game_config.solo_mode(instance),
+        "narrative_perspective": module_hooks.narration_preferences(instance)["narrative_perspective"],
+        "gm_uid": instance.gm_uid or "",
+        "ready_count": multiplayer["ready_count"],
+        "alive_count": multiplayer["alive_count"],
+    }
+
+
+def _degraded_game_summary(instance: Any) -> dict[str, Any] | None:
+    """Identity-only row for a save whose full projection raised (F03).
+
+    The save stays listed with the values that could be read safely; every
+    other field is omitted rather than invented, and nothing is written back.
+    """
+    try:
+        game_key = getattr(instance, "game_key", ()) or ()
+        state = getattr(instance, "state", None)
+        row: dict[str, Any] = {
+            "game_key": _GAME_KEY_SEP.join(str(part) for part in game_key),
+            "world_id": getattr(instance, "world_id", None),
+            "world_name": str(getattr(instance, "world_name", "") or ""),
+            "state": str(getattr(state, "value", "") or ""),
+        }
+        players = getattr(instance, "players", None)
+        if isinstance(players, dict):
+            row["player_count"] = len(players)
+        return row
+    except Exception:  # noqa: BLE001 - the fallback must not break the lobby either
+        logger.warning(
+            "对局列表降级条目构建失败，已跳过: %s",
+            getattr(instance, "world_id", ""),
+            exc_info=True,
+        )
+        return None
+
+
 def list_games(dependencies: GameQueryDependencies) -> dict[str, Any]:
     active = []
     for instance in dependencies.list_instances():
-        multiplayer = instance.multiplayer_status()
-        active.append({
-            "game_key": _GAME_KEY_SEP.join(instance.game_key),
-            "world_id": instance.world_id,
-            "world_name": instance.world_name,
-            "rule_id": projected_rule_id(dependencies, instance),
-            "gm_title": projected_gm_title(dependencies, instance),
-            "scene_image": dict(module_hooks.read_value(instance, module_hooks.SCENE_IMAGE) or {}),
-            "map_background": dict(module_hooks.read_value(instance, module_hooks.MAP_BACKGROUND) or {}),
-            "group_name": instance.group_name,
-            "state": instance.state.value,
-            "round_number": progression_state.round_value(instance),
-            "player_count": len(instance.players),
-            "max_players": max(1, int(room_access.max_players(instance) or 6)),
-            "combat_active": module_hooks.combat_view(instance)["combat_active"],
-            "scene": module_hooks.narrative_view(instance)["scene"],
-            "total_llm_calls": session_stats.total_llm_calls(instance),
-            "total_tokens": session_stats.total_tokens(instance),
-            "started_at": session_stats.started_at(instance),
-            "last_activity": session_stats.last_activity(instance),
-            "seed_code": game_config.seed_code(instance),
-            "language": normalize_language(
-                getattr(instance, "language", DEFAULT_LANGUAGE)
-            ),
-            "solo_mode": game_config.solo_mode(instance),
-            "narrative_perspective": module_hooks.narration_preferences(instance)["narrative_perspective"],
-            "gm_uid": instance.gm_uid or "",
-            "ready_count": multiplayer["ready_count"],
-            "alive_count": multiplayer["alive_count"],
-        })
+        try:
+            active.append(_game_summary(dependencies, instance))
+        except Exception:  # noqa: BLE001 - one corrupt save must not empty the lobby (F03)
+            logger.warning(
+                "对局列表投影失败，降级为基础条目: world_id=%s",
+                getattr(instance, "world_id", ""),
+                exc_info=True,
+            )
+            degraded = _degraded_game_summary(instance)
+            if degraded is not None:
+                active.append(degraded)
     active.sort(
         key=lambda game: str(
             game.get("last_activity") or game.get("started_at") or ""
@@ -285,7 +420,7 @@ def game_detail(
         "adventure_binding": dict(
             getattr(instance, "adventure_binding", {}) or {}
         ),
-        "play_mode": str(adventure_runtime_state.play_mode(instance) or "free"),
+        "play_mode": _public_play_mode(instance),
         "game_profile": routing_descriptor(instance),
         "manual_rolls": _public_manual_rolls(instance, viewer_uid),
     }
@@ -431,7 +566,7 @@ def multiplayer_status(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     return {"ok": True, **instance.multiplayer_status()}
 
 
@@ -454,7 +589,7 @@ def private_log(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     return {"ok": True, "messages": _private_log_messages(instance)[-50:]}
 
 
@@ -465,9 +600,9 @@ def private_log_for_user(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     if user_id not in instance.players:
-        return {"ok": False, "error": "玩家不存在", "error_code": "player_not_found"}
+        return error_payload(f"{_NS}.player_not_found", code="player_not_found")
     return {
         "ok": True,
         "messages": _private_log_messages(instance, user_id)[-50:],
@@ -482,7 +617,7 @@ def table_talk(
 
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     exchanges = [
         dict(item)
         for item in module_hooks.read(instance, module_hooks.TABLE_TALK)
@@ -528,5 +663,5 @@ def game_health(
 ) -> dict[str, Any]:
     instance = dependencies.get_instance(dependencies.parse_game_key(game_key))
     if not instance:
-        return {"ok": False, "error": "game not found", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     return health_payload(instance, include_resolved)

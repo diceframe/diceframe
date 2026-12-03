@@ -17,6 +17,9 @@ from src.engine.language import normalize_language
 from src.plugin_host.content import safe_id_part
 from src.rules.loader import RuleBundleLoader
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.content_pack_export"
 
 # 封面随包分发，只在客户端安装后由本机接口读取。导出侧只做字节级校验，
 # 不解码图片（导出接口不该替任意上传承担解码开销和解析器风险）。
@@ -178,7 +181,7 @@ def export_content_pack(
     """
     host = dependencies.plugin_host
     if not host:
-        return {"ok": False, "error": "插件宿主未启用", "error_code": "plugin_host_disabled"}
+        return error_payload(f"{_NS}.plugin_host_disabled", code="plugin_host_disabled")
     plugin_id = (plugin_id or "").strip()
     name = (name or "").strip()
     version = (version or "0.1.0").strip() or "0.1.0"
@@ -217,7 +220,7 @@ def export_content_pack(
         lorebook = dependencies.lorebook
         world = lorebook.get_world(world_id) if lorebook else None
         if not world:
-            return {"ok": False, "error": "世界不存在", "error_code": "world_not_found"}
+            return error_payload(f"{_NS}.world_not_found", code="world_not_found")
         if not language:
             pack_locale = normalize_language(str(world.get("language") or "zh-CN"))
 

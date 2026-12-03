@@ -50,9 +50,12 @@ from src.rulesets.remote_adapter import RemoteRulesetRuntimeAdapter
 from src.llm.seat_policy import SeatRuntime
 from src.webui.services import adventure_commands, hosted_combat, ruleset_transactions
 from src.localization.messages import t
+from src.webui.errors import error_payload
 
 
 logger = logging.getLogger("trpg")
+
+_NS = "webui.services.ruleset_gameplay"
 
 
 def _RNG_UNSET() -> Any:  # pragma: no cover - identity sentinel, never called
@@ -223,7 +226,7 @@ async def _project_batch_memory(
             # Long-term memory is a derived projection of the persisted
             # EventBatch. A projection failure must not roll back or
             # contradict the already-saved authoritative campaign state.
-            logger.exception("D&D chapter-summary memory projection failed")
+            logger.exception("Ruleset chapter-summary memory projection failed")
 
 
 def _context(
@@ -237,7 +240,7 @@ def _context(
         dependencies.parse_game_key(game_key)
     )
     if instance is None:
-        return None, None, None, "", _error("GAME_NOT_FOUND", "游戏不存在")
+        return None, None, None, "", _error("GAME_NOT_FOUND", t("webui.errors.game_not_found"))
     if not requester_id:
         return instance, None, None, "", _error("AUTH_REQUIRED", t("webui.services.ruleset_gameplay.game_session_required"))
     effective_requester = str(instance.gm_uid or "") if requester_is_gm else requester_id
@@ -543,7 +546,10 @@ def _token_actor_id(token: Any) -> str:
     return ""
 
 
-def _scene_grid_start(instance: Any) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+def _scene_grid_start(
+    instance: Any,
+    runtime: Any | None = None,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Take the bound scene's square grid snapshot for an explicit combat.start.
 
     The ruleset never imports the scene package; this application service hands
@@ -600,9 +606,15 @@ def _scene_grid_start(instance: Any) -> tuple[dict[str, Any], dict[str, dict[str
                 "h": max(1, math.ceil(float(size.get("height") or 1))),
             },
         }
+    # The ruleset owns its distance metric; the generic host never names one.
+    # Runtimes that support grid combat must declare it, otherwise the generic
+    # board says "grid" and the runtime's own board contract decides.
+    distance_metric = str(
+        getattr(runtime, "distance_metric", "") or "grid"
+    )
     board = {
         "id": scene_ref, "width": width, "height": height,
-        "cell_size": cell_size, "distance_metric": "dnd2024", "walls": walls,
+        "cell_size": cell_size, "distance_metric": distance_metric, "walls": walls,
         # The revision captured here is the write-back fence: if the scene
         # moves under the combat, the final positions are not written back.
         "scene_revision": tactical_scene.revision(instance),
@@ -624,7 +636,7 @@ def _bind_grid_start_input(runtime: Any, instance: Any, intent: dict[str, Any]) 
     if "grid" not in modes:
         return _error("SPATIAL_MODE_UNAVAILABLE", "this rules runtime does not declare grid combat")
     try:
-        board, positions = _scene_grid_start(instance)
+        board, positions = _scene_grid_start(instance, runtime)
     except _SceneBoardError as exc:
         return _error("TACTICAL_SCENE_BOARD_UNAVAILABLE", str(exc))
     intent["board"] = board
@@ -1090,7 +1102,7 @@ async def resume_authoritative_combat(
     if instance is None:
         return {
             "ok": False, "handled": True, "resumed": False,
-            "error_code": "GAME_NOT_FOUND", "error": "游戏不存在",
+            "error_code": "GAME_NOT_FOUND", "error": t("webui.errors.game_not_found"),
         }
     rule = dependencies.load_rule_for_game(instance)
     if rule is None:
@@ -1167,9 +1179,9 @@ async def resume_authoritative_combat(
     )
     if not resume_outcome.ok:
         return resume_outcome.error or {
-            "ok": False, "handled": True, "resumed": False,
-            "code": "AUTOMATIC_TURN_FAILED", "error_code": "AUTOMATIC_TURN_FAILED",
-            "error": "automatic turn failed",
+            **error_payload(f"{_NS}.automatic_turn_failed", code="AUTOMATIC_TURN_FAILED"),
+            "code": "AUTOMATIC_TURN_FAILED",
+            "handled": True, "resumed": False,
         }
     if not resume_outcome.resumed:
         return {

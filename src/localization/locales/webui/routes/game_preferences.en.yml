@@ -1,0 +1,5 @@
+# src/webui/routes/game_preferences.py 返回给请求方的提示。
+"en":
+  choice_missing: "Choose preferences or apply_defaults"
+  invalid_request: "Invalid preferences request"
+  owner_only: "Owner only"

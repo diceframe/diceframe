@@ -20,8 +20,11 @@ from typing import Any
 from src.content_modules.refs import ContentRefError, parse_content_ref
 from src.engine.modules import content_binding
 from src.lorebook.resolver import BookRef, resolve_active_books
+from src.localization.messages import t
+from src.webui.errors import error_payload
 from src.webui.services._common import is_game_gm
 
+_NS = "webui.services.game_lorebooks"
 MAX_BOOKS = 16
 
 
@@ -454,9 +457,8 @@ class GameLorebookService:
                 )
                 if current_guard != expected_guard:
                     return {
-                        "ok": False, "game_key": game_key,
-                        "error": "selection approval is stale; preview again",
-                        "error_code": "STALE_GUARD",
+                        **error_payload(f"{_NS}.selection_stale", code="STALE_GUARD"),
+                        "game_key": game_key,
                     }
             selected, _selected_ids, _resolved = self._validate_selection(instance, book_ids)
             _rows, _resolved_refs, locked_ids = self._selection_rows(instance)
@@ -476,11 +478,9 @@ class GameLorebookService:
             bindings_before = self._target_bindings(self.deps.store, aliases_before)
             if self._state_fence(instance) != before_fence or self._target_bindings(self.deps.store, aliases_before) != bindings_before:
                 return {
-            "ok": False,
-            "game_key": game_key,
-            "error": "game state changed; reload and retry",
-            "error_code": "game_state_changed",
-        }
+                    **error_payload(f"{_NS}.game_state_changed", code="game_state_changed"),
+                    "game_key": game_key,
+                }
             owner_id = self._owner_id(owner)
             operation_id = uuid.uuid4().hex
             payload: dict[str, Any] = {
@@ -524,9 +524,8 @@ class GameLorebookService:
                 ):
                     self._mark_uncertain(operation_id, owner_id, payload)
                     return {
-                        "ok": False, "game_key": game_key,
-                        "error": "game state or bindings changed during save; manual recovery required",
-                        "error_code": "save_outcome_uncertain",
+                        **error_payload(f"{_NS}.save_outcome_uncertain", code="save_outcome_uncertain"),
+                        "game_key": game_key,
                         "recovery_required": True,
                     }
                 payload["phase"] = "applied"
@@ -553,9 +552,8 @@ class GameLorebookService:
                 ):
                     self._mark_uncertain(operation_id, owner_id, payload)
                     return {
-                        "ok": False, "game_key": game_key,
-                        "error": "save outcome or bindings are uncertain; manual recovery required",
-                        "error_code": "save_outcome_uncertain",
+                        **error_payload(f"{_NS}.save_outcome_bindings_uncertain", code="save_outcome_uncertain"),
+                        "game_key": game_key,
                         "recovery_required": True,
                     }
                 try:
@@ -579,9 +577,8 @@ class GameLorebookService:
                     ):
                         self._mark_uncertain(operation_id, owner_id, payload)
                         return {
-                            "ok": False, "game_key": game_key,
-                            "error": "compensation outcome is uncertain; manual recovery required",
-                            "error_code": "compensation_outcome_uncertain",
+                            **error_payload(f"{_NS}.compensation_outcome_uncertain", code="compensation_outcome_uncertain"),
+                            "game_key": game_key,
                             "recovery_required": True,
                         }
                     payload["phase"] = "undone"
@@ -593,17 +590,16 @@ class GameLorebookService:
                 except BaseException:
                     self._mark_uncertain(operation_id, owner_id, payload)
                     return {
-                        "ok": False, "game_key": game_key,
-                        "error": "save failed; compensation was not confirmed",
-                        "error_code": "compensation_unconfirmed",
+                        **error_payload(f"{_NS}.compensation_unconfirmed", code="compensation_unconfirmed"),
+                        "game_key": game_key,
                         "recovery_required": True,
                     }
                 return {
-            "ok": False,
-            "game_key": game_key,
-            "error": str(exc) or "save failed",
-            "error_code": "game_lorebook_save_failed",
-        }
+                    "ok": False,
+                    "game_key": game_key,
+                    "error": str(exc) or t(f"{_NS}.save_failed"),
+                    "error_code": "game_lorebook_save_failed",
+                }
             return {
                 "ok": True, "game_key": game_key,
                 "world_id": str(getattr(instance, "world_id", "") or ""),

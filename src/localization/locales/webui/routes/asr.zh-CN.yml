@@ -2,3 +2,7 @@
 "zh-CN":
   asr_test_admin_only: "仅管理员可以测试语音识别"
   asr_test_not_on_share_page: "玩家分享页不可使用语音识别测试"
+  asr_transcription_not_found: "语音识别目标不存在"
+  asr_forbidden: "当前身份无权使用语音识别"
+  invalid_asr_request: "语音识别请求无效"
+  owner_authentication_required: "需要所有者身份验证"

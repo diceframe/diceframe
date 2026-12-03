@@ -77,6 +77,8 @@ export interface HonorsPublicCampaign {
   badge_id: string
   badge_ids: string[]
   code: string
+  /** True for codeless self-claim campaigns redeemed directly on /redeem. */
+  claim?: boolean
   title_zh: string
   title_en: string
   summary_zh: string

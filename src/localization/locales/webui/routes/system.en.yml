@@ -2,3 +2,4 @@
 "en":
   admin_session_required: "An administrator session is required"
   transport_not_ready: "The transport layer is not ready"
+  system_resource_not_found: "The requested system resource was not found"

@@ -1,129 +1,115 @@
-# DiceFrame v3.4.0
+# DiceFrame v4.0.0
 
-3.3.3 之后的特性版本：D&D 2024 的武器精通、职业与子职特性、怪物与 DM 工具大面积落地，同时带来本地向量模型开箱可用、规则集专属 AI 工具、多语言检定与错误码、叙事质量闸门，以及一批经济与角色修复。可从 3.3.3 直接升级，无需新增存档迁移。
+3.4.0 之后的特性大版本：创作工坊、跑团体验、全站视觉、D&D 2024 规则、V3 主题与插件商店、国际化与底层可靠性全面升级。可从 3.4.0 直接升级，实例存档 schema 仍为 48；V2 token 主题、旧 .dfplugin、已发布 SDK、外部规则运行时、内容/地图/语音包保持兼容。
 
 ## 中文
 
-### D&D 2024：战斗与武器精通
+### 创作工坊
+- **全流程工作台**：竖排流程轨、可拖拽分栏、顶栏收拢与就地子模块编辑；稿件层三态写作、DSL 工具栏、行号 JSON 编辑器与目录树文件管理。（#997、#998、#926）
+- **无代码与混合项目**：Schema 驱动的可编辑规则表单、内容包同时贡献冒险与规则、Assets 步骤、试玩回路与本地首页；编译结构摘要与沙箱工具测试端点让作者能在工作台内验证产物。（#940、#941、#944、#948、#936）
+- **Agent 与性能**：观察预算、二次方历史成本与重复读取引导修复，打包一键修复与来源/许可保留。（#932、#925、#995）
 
-- **武器精通八条全部生效**：新增 Cleave（命中后的免费第二击）、Nick（额外攻击不占附赠动作）、Push（推开目标）与 Topple（豁免失败倒地）；连同既有的 Graze、Sap、Vex、Slow，八条词条全部实装。推挤方向由服务端按双方位置统一计算。（#895）
-- **诡诈打击六种效果**：淬毒、摔绊、撤步、恍惚、击昏、眩目都按偷袭骰数量扣费；攻击面板可以多选效果，并显示骰池与花费。（#871）
-- **隐匿需要遮蔽或掩护**：Hide 要求重度遮蔽或至少 3/4 掩护；不可用时行动面板直接标出原因，且拒绝不消耗动作。同时新增五项附赠动作特性：Instinctive Pounce、Tactical Shift、Steady Aim、Fleet Step 与 Heightened Focus。（#828）
-- **武僧拨挡攻击 / 拨挡能量**：在反应窗口内减伤；当这次攻击被减到 0（且没有后续伤害段）时，可把伤害掷回攻击者。拨挡能量把减伤范围扩到所有伤害类型。（#881）
-- **猎人防御战术**：Escape the Horde 让借机攻击带劣势，Multiattack Defense 让同一敌人后续攻击带劣势；两者都会在一整批多重攻击中逐击生效。（#876、#891）
-- **修复**：Light 追加攻击按触发它的武器判定；角色自带的感官（如 18 级游侠的盲视）现在参与遮蔽判定。（#875、#870）
+### 跑团体验
+- **Play UX A/B/C**：统一轮询调度与安全窄 SSE、单门顶栏、三组停靠式 GM 工作区、统一弹窗、统一 ScenePanel、内嵌战术板与单一移动抽屉。（#991、#993、#994）
+- **流式与助手**：流式叙事的打字光标只出现在最后一段；助手欢迎气泡支持 7 天稍后提醒与更清晰的操作。（#907、#1021）
 
-### D&D 2024：职业与子职
+### 全站视觉与角色中心
+- **4.0 视觉体系**：图标纹章、游玩侧栏羽化、主页、角色管理、车卡、战斗控制台、创建冒险、内容库与世界资料统一升级。（#1016）
+- **壳层与信息层级**：统一页头、壳层导航、检定结果卡与规则化 GM/DM/KP 称呼。（#996）
+- **角色中心**：英雄横幅、概览页存档/技能分区、休息与法术分离、步骤条与未保存修改保护。（#1001）
+- **战术场景**：战术板、编辑器工作台与网格战斗视觉升级；一键快速战场、玩家/GM 视角分离与缺底图引导。（#976、#1000）
 
-- **野性形态（Wild Shape）**：附赠动作变形，临时生命等于德鲁伊等级，可直接使用形态自带的攻击（命中加值取 stat block），失能、死亡或到期时自动复原；升级时选形态，长休换一个，旧存档可继续读取。（#836、#838）
-- **大地结社**：Land's Aid（区域伤害并治疗）、Nature's Ward（Poisoned 免疫与地形抗性）、Nature's Sanctuary（15 尺立方，给盟友半掩护与抗性）。（#839）
-- **五个跨战斗长时特性**：Intimidating Presence、Dragon Wings、Holy Nimbus、Quivering Palm、Hurl Through Hell，按世界时钟到期；没有生效效果时「结束」不再出现。（#841、#852）
-- **邪术祈唤**：完整的数量、前置、逐级替换与对象绑定，建卡和升级面板可选可换；八项中六项有实际效果（Agonizing Blast、Eldritch Mind、Eldritch Spear、Fiendish Vigor、Repelling Blast、Witch's Sight）。（#892）
-- **专长一致性**：Alert 的先攻加值在建卡与升级重算两条路径上一致；Fleet Step 也能放宽花 Focus 的 Step of the Wind。（#889）
-- **语言与简单授予**：Druidic、Thieves' Cant 与九条新语言进入目录；Divine Order、Primal Order、Deft Explorer 可选；Primal Knowledge 的属性替换、技能加值与熟练授予落到角色卡，保存往返不再丢失这些选择。（#893）
+### D&D 2024
+- **怪物与 GM 工具**：MM8/MM9/MM10 动作池、Multiattack 动作部件、多目标豁免与印刷数值；AI GM 可施加条件并发起属性/技能检定；GM 回合末条件正确跨到目标回合。（#977、#989、#990、#992、#919、#930、#929）
+- **角色规则**：Grappler 三项收益、Dual Wielder 额外攻击、徒手擒抱/推撞、蜂群共享方格、区域按单位判定、专长来源与参数声明、法术持续时间、四项德鲁伊主动能力。（#973、#935、#958、#1010、#1004、#934、#938、#956）
+- **存档动作**：失败豁免可同时造成伤害与擒抱；Constrict 这类动作可声明射程与可见性，独立施放与 Multiattack 共用同一空间校验，旧数据无字段时保持原行为。（#1022）
+- **兼容与地图**：FVTT 数据兼容与原生战术场景 M1–M3；检查/遮蔽与位置模型持续收敛。（#909、#951）
 
-### D&D 2024：法术与施法
+### 主题 V3 与插件商店
+- **全样式表主题**：同包已声明资源白名单、SVG 被动图形校验、CSP sandbox、样式的原子提交与取消、公开页面持续 suspend、安全模式启动、revision 缓存与失败回退。（#1019）
+- **声明式 copy/layout**：宿主白名单文案、核心 overview 区域不可隐藏、严格安装/运行校验与消息语法约束。（#1020）
+- **官方样例与商店**：HUD、像素、漫画、合成波四款样例；商店支持 theme.style、完整样式主题 notify 更新与 4.0.0 最低版本门槛。（#1019、#1020、diceframe-plugins #32）
 
-- **术士**：十个超魔选项（名额、点数与资格按原文）、Innate Sorcery 的开启与适用范围、升级选择与逐级替换；Extended Spell 对 Hex 这类专注法术不再失效。（#847）
-- **仪式与法术书**：Ritual Adept 可无槽仪式施法，法术位耗尽时仪式法术仍在列表；Memorize Spell 支持短休换法术；Evocation Savant 的额外法术进入法术书；盗贼的 Use Magic Device 多 4 个同调位，充能豁免掷 1d6 并记录结果。（#869）
-- **自然恢复**：德鲁伊长休免费施放一次（不耗法术位）、短休换回法术位；短休面板显示每环阶预算与仪式入口。（#868）
+### 国际化
+- **ADR-0015**：错误码在抛出点声明、语言不再改变机制、五语言存档等价测试、社区翻译队列、检定成功等级日德俄译文与审阅记录。（#912、#914、#943–#955、#972、#981、#984、#985、#1012）
+- **反硬编码**：§10.5 规则与前端 i18n 棘轮审计，后端路由异常透传与错误本地化治理。（#1003、#1008）
 
-### D&D 2024：怪物与 DM 工具
+### 可靠性与性能
+- **一致性**：SAVE-01 原子提交、RECEIPT-01 EventBatch 冲突拒绝与探索回放、TX-01 分阶段事务隔离、READ-01 只读投影纯度、GUARD-01 架构不变量守护。（#965、#966、#967、#971、#969）
+- **结构治理**：PLUGIN-01 宿主拆分、DND-01 reducer 按状态所有者拆分、API-01 领域装配、UI-01 play session 生命周期控制器、AGENT-01 助手循环依赖解除。（#979、#978、#975、#982、#974）
+- **性能**：PERF-01 O(1) EventBatch 账本、Creator 按项目存储与原子 CAS、Agent 截断请求不再重复付费、观察与历史成本收敛。（#980、#986、#932）
+- **大厅投影**：队伍等级对 NaN/Inf/bool/超大值安全降级；单局存档投影异常只降级该局，不再拖垮整个存档列表。（#1016 F03）
 
-- **怪物豁免**：按 stat block 六维属性计算，未印出的豁免取裸调整值；CR 0–1 的 135 条生物进入目录，可按类型查找。（#829）
-- **怪物攻击**：多段伤害分别过抗性，命中附带倒地、擒抱、推挤、中毒、魅惑等效果，支持 Multiattack、豁免型动作与充能，以及八种被动特质；被擒抱或倒地可用挣脱与起身（起身花半速移动）。（#835）
-- **GM 状态**：战斗面板可施加或移除 14 条规则书公共状态；来源绑定效应不能手工施加，移除不设限。（#832）
-- **GM 检定**：发起检定时可指定属性或技能，加值取自角色卡真实的技能数值（属性、熟练、专精等均已计入）。（#833）
+### 语音与离线模型
+- **按需离线 Kokoro**：音色预设、试听与本地模型下载/启用。（#1005）
+- **模型完整性**：固定 Hugging Face revision 与 16 个文件 SHA-256，实际字节校验；不再信任 Xet ETag；旧 INSTALL.json 兼容、加载前校验与 mtime/size 缓存。（#1018）
 
-### 平台与体验
-
-- **本地向量模型开箱可用**：Windows x64 便携版/安装版与 Docker linux/amd64 随版本提供锁定哈希的本地推理运行时，设置里的模型卡可直接「下载并启用」，无需自行安装依赖；已下载模型继续放在 `data/models`。发布包体积会相应增大。（#831）
-- **规则集专属 AI 工具**：规则集可以为 AI GM 声明只在自身对局可见、可调用的工具；首个是 D&D 的掩护裁定，会主动列出可选目标，失败时返回可用清单。（#834、#890）
-- **检定与错误码多语言化**：检定成功等级改为语言无关的 code，切换语言不再影响幸运、推骰、SAN 等机制，检定文本按对局语言显示；接口错误在抛错处声明 code，日语/德语/俄语不再拿到无错误码的英文兜底，同时修复「改写进行中」的 409 从未触发的问题。（#882、#896）
-- **叙事质量闸门**：叙事回合落库前校验结构化输出与多人操作权限，允许一次有界修复，第二次不合格即拒绝并保持原有回滚。（#840）
-- **对话不再中途截断**：对话模式下超过 500 字的回复不再被硬裁到 400 字；只在失控长度（中日 1500、英德俄 3600 字符）时按整段封顶。（#842）
-- **角色卡修复**：人物资料在入局后不再退回初始状态，旁白 GM 能看到你写的称谓、外貌、性格、经历、理想、牵绊与弱点；卡库自动存回不再抹掉卡的插件归属与酒馆原始数据。（#873）
-- **经济与商店**：每个对局在创建时锁定自己的货币体系，不再受共享规则模板默认值影响；目标含糊的购买（如「报纸」对「今天的报纸」）改为 fail closed，除非存在明确的免费发放；不可解析的既有经济快照会保留并在读取时报错，而不是静默清空。（#837）
-- **修复**：角色卡生命条在归零或稳定后不再显示满血；休息准入统一读权威生命值，已错位的存档在读取时修正显示字段。（#880）
-
-### 范围与已知限制
-
-- 怪物目录目前覆盖 CR 0–1（135 条）；CR ≥ 2 的生物尚未导入。
-- 野性形态可以使用形态攻击，但形态自身的 Multiattack 与部分特质尚未消费；变形（Polymorph）作为法术效果仍不可用。
-- GM 检定请求目前支持属性/技能，尚不支持豁免检定；AI GM 也还不能主动施加状态或发起检定。
-- 玩家的种族暗视与光照/魔法黑暗模型仍未接线。
+### 荣誉与客户端
+- **荣誉体系**：展示柜与社区墙、Bug Hunter、Stargazer、证书归属与替换审批、战役横幅与客户端荣誉墙入口。（#908、#916、#1002、#1015、#923）
+- **客户端门槛**：移动端最低客户端版本升至 0.7.0。（#1013）
 
 ### 升级说明
-
-- 从 3.3.3 可直接升级，无需新增存档迁移；实例存档 schema 仍为 48。
-- 新增可选存档字段：对局配置的 `currency_label` / `currency_system`，检定记录的 `verdict_code` / `success`；旧存档按既有行为读取，检定 code 由骰值事实重算。
-- 接口错误响应新增 `error_code`；角色、战斗扩展与规则集 Agent 工具从 `code` 改为 `error_code`，路由同时兼容旧拼写。
-- 升级前请备份完整的 `data/`。此前已被旧 bug 截断的回复或被清空的角色资料不会追溯恢复。
+- 可直接从 3.4.0 升级；实例存档 schema 保持 48，无强制迁移。
+- V2 token 主题、旧 .dfplugin、已发布 SDK、外部规则运行时、内容/地图/语音包与公开 HTTP/SSE 保持兼容；V3 全样式主题需要宿主 4.0.0 与 `theme.style` 权限。
+- 商店中的 V3 主题声明 `min_app_version: 4.0.0`，4.0.0 客户端可直接安装；3.4.0 客户端会按最低版本拒绝。
+- 升级前请备份整个 `data/` 目录。
 
 ## English
 
-Feature release after 3.3.3: a large D&D 2024 landing (weapon masteries, class and subclass features, monsters and GM tools), plus out-of-the-box local embedding models, ruleset-scoped AI tools, language-independent checks and error codes, a narrative quality gate, and a batch of economy and character fixes. Direct upgrade from 3.3.3; no new save migration.
+### Creator studio
+- End-to-end workbench with a vertical flow rail, draggable panes, consolidated top bar and in-place sub-module editing; three-state manuscript writing, DSL toolbar, line-numbered JSON editor and directory-tree file management. (#997, #998, #926)
+- Schema-driven editable rule forms, content packs that ship adventure and rules together, an Assets step, a playtest loop and a local home; compiled structure summaries and a sandboxed tool-test endpoint let authors verify builds inside the workbench. (#940, #941, #944, #948, #936)
+- Agent observation budgets, quadratic history cost and repeated-read coaching fixes, plus one-click packaging and source/license preservation. (#932, #925, #995)
 
-### D&D 2024: Combat and weapon mastery
+### Play experience
+- Play UX A/B/C: unified poll scheduler with safe narrow SSE refresh, single-door top bar, three-group docked GM workspace, unified modals, unified ScenePanel, embedded tactical board and a single mobile drawer. (#991, #993, #994)
+- The streaming narration cursor only renders on the last paragraph; the assistant greeting bubble gains a 7-day snooze and clearer actions. (#907, #1021)
 
-- **All eight weapon masteries are live**: Cleave (a free second attack on a hit), Nick (the extra attack no longer costs a Bonus Action), Push (move the target away) and Topple (a failed save knocks it Prone) join Graze, Sap, Vex and Slow. Push direction is computed server-side from both positions. (#895)
-- **All six Cunning Strike effects**: Poison, Trip, Withdraw, Daze, Knock Out and Obscure cost Sneak Attack dice; the attack panel lets you pick several effects and shows the dice pool and cost. (#871)
-- **Hide needs obscurement or cover**: Hide requires Heavy Obscurement or at least three-quarters cover; when unavailable the action list says why and a rejection costs no action. Five Bonus Action features land: Instinctive Pounce, Tactical Shift, Steady Aim, Fleet Step and Heightened Focus. (#828)
-- **Monk Deflect Attacks / Deflect Energy**: reduce damage in a reaction window; if the attack is reduced to 0 (and has no further damage parts), you can throw the damage back at the attacker. Deflect Energy widens the reduction to every damage type. (#881)
-- **Hunter Defensive Tactics**: Escape the Horde imposes Disadvantage on Opportunity Attacks, and Multiattack Defense imposes it on the same creature's later attacks; both apply swing by swing across a full Multiattack batch. (#876, #891)
-- **Fixes**: the Light extra attack is judged by the weapon that enabled it; senses a character actually carries (such as a level-18 Ranger's Blindsight) now reach obscurement resolution. (#875, #870)
+### Visual system and character center
+- The 4.0 visual system covers glyphs and emblems, feathered play sidebar, overview, character management, character creation, combat console, adventure creation, content library and world lore. (#1016)
+- Unified shell navigation, page headers, check-result cards and ruleset-driven GM/DM/KP titles. (#996)
+- Character center overhaul: hero banner, overview save/skill sections, separated rest and spells, steppers and unsaved-change protection. (#1001)
+- Tactical scene upgrades for the board, editor workbench and grid combat; one-click quick battlefields, player/GM view separation and missing-background guidance. (#976, #1000)
 
-### D&D 2024: Classes and subclasses
+### D&D 2024
+- Monster and GM tooling: MM8/MM9/MM10 action pools, Multiattack action parts, multi-target saves and printed numbers; the AI GM can apply conditions and request ability/skill checks; GM turn-end conditions now survive into the target's own turn. (#977, #989, #990, #992, #919, #930, #929)
+- Character rules: Grappler's three benefits, Dual Wielder's extra attack, unarmed Grapple/Shove, swarms sharing a square, area membership judged per unit, feat provenance and parameter declarations, spell durations and four druid actives. (#973, #935, #958, #1010, #1004, #934, #938, #956)
+- Save actions: a failed save can both wound and grapple; actions such as Constrict may declare range and sight, enforced by the same spatial gate for standalone and Multiattack entry points while undeclared legacy data keeps its old behavior. (#1022)
+- FVTT data compatibility and native tactical scene M1–M3, with continued check/obscurement and position-model convergence. (#909, #951)
 
-- **Wild Shape**: transform as a Bonus Action with Temporary HP equal to your Druid level, use the form's own attacks (attack bonus from its stat block), and revert automatically on Incapacitation, death or expiry; choose forms on level-up and swap one on a Long Rest, while legacy saves still load. (#836, #838)
-- **Circle of the Land**: Land's Aid (area damage plus healing), Nature's Ward (Poisoned immunity and terrain resistance) and Nature's Sanctuary (a 15-ft Cube granting allies Half Cover and that resistance). (#839)
-- **Five long-lived features**: Intimidating Presence, Dragon Wings, Holy Nimbus, Quivering Palm and Hurl Through Hell expire on the world clock; "end" no longer appears when nothing is active. (#841, #852)
-- **Eldritch Invocations**: full count, prerequisites, per-level replacement and object binding, selectable and swappable in the character builder and level-up panels; 6 of the 8 options have real effects (Agonizing Blast, Eldritch Mind, Eldritch Spear, Fiendish Vigor, Repelling Blast, Witch's Sight). (#892)
-- **Feat consistency**: Alert's initiative bonus is identical on character creation and level-up recompute, and Fleet Step also relaxes the Focus-priced Step of the Wind. (#889)
-- **Languages and simple grants**: Druidic, Thieves' Cant and nine new languages enter the catalog; Divine Order, Primal Order and Deft Explorer are selectable; Primal Knowledge's ability swap, skill bonus and proficiency grants reach the character sheet, and save round-trips no longer drop these choices. (#893)
+### Theme v3 and plugin store
+- Full-stylesheet themes with same-package declared asset allowlists, passive SVG validation, CSP sandbox, atomic style commit/cancel, persistent suspension on public pages, safe-mode startup, revision cache and failure fallback. (#1019)
+- Declarative copy/layout with host-owned copy allowlists, non-hideable core overview regions and strict install/runtime validation including message syntax. (#1020)
+- Four official samples (HUD, pixel, comic, synthwave); the store accepts `theme.style`, uses notify updates for full-style themes and enforces a 4.0.0 minimum. (#1019, #1020, diceframe-plugins #32)
 
-### D&D 2024: Spells and casting
+### Internationalization
+- ADR-0015: error codes declared at the raise site, language no longer changes mechanics, five-language save-equivalence tests, a community translation queue, and Japanese/German/Russian verdict labels with review records. (#912, #914, #943–#955, #972, #981, #984, #985, #1012)
+- Anti-hardcoding rules (§10.5) with frontend i18n ratchets, plus backend route error passthrough and localization governance. (#1003, #1008)
 
-- **Sorcerer**: all ten Metamagic options (slot limits, costs and eligibility per the rules), Innate Sorcery activation and scope, and level-up selection and replacement; Extended Spell no longer fails on concentration spells such as Hex. (#847)
-- **Rituals and spellbooks**: Ritual Adept casts rituals without a slot (rituals stay listed when slots run out), Memorize Spell swaps spells on a Short Rest, Evocation Savant adds its extra spells to the spellbook, and the Thief's Use Magic Device grants 4 extra attunement slots and rolls d6 charges with the result recorded. (#869)
-- **Natural Recovery**: the Druid casts once for free per Long Rest without a slot and recovers slots on a Short Rest; the Short Rest panel shows the per-level budget and the ritual entry point. (#868)
+### Reliability and performance
+- SAVE-01 atomic commits, RECEIPT-01 EventBatch conflict rejection and exploration replay, TX-01 staged transaction isolation, READ-01 pure read projections and GUARD-01 architecture invariants. (#965, #966, #967, #971, #969)
+- PLUGIN-01 host decomposition, DND-01 reducer split by state owner, API-01 domain assembly, UI-01 play-session lifecycle controllers and AGENT-01 assistant cycle removal. (#979, #978, #975, #982, #974)
+- PERF-01 O(1) EventBatch ledger, per-project Creator storage with atomic CAS, no double payment for truncated tool calls, and bounded agent observations/history cost. (#980, #986, #932)
+- Lobby projection hardening: party levels safely degrade for NaN/Inf/bool/huge values; a single corrupt save degrades its own row instead of failing the whole archive list. (#1016 F03)
 
-### D&D 2024: Monsters and GM tools
+### Voice and offline models
+- On-demand offline Kokoro with voice presets, previews and local model download/enable. (#1005)
+- Pinned Hugging Face revision and 16 per-file SHA-256 values with real byte verification; Xet ETags are no longer trusted, legacy INSTALL.json stays compatible, and files are verified before loading with mtime/size caching. (#1018)
 
-- **Monster saving throws**: computed from the stat block's six abilities, with unprinted saves falling back to the bare modifier; 135 CR 0–1 creatures enter the catalog and can be browsed by type. (#829)
-- **Monster attacks**: multiple damage parts each check resistances; hits carry riders such as Prone, Grapple, Push, Poisoned and Charmed; Multiattack, save-based actions with recharge and eight passive traits are supported; Grappled or Prone targets can escape and stand up (standing costs half speed). (#835)
-- **GM conditions**: apply or remove 14 public rulebook conditions from the combat panel; source-bound effects cannot be applied by hand, while removal is unrestricted. (#832)
-- **GM checks**: check requests can name an ability or skill, and modifiers come from the character sheet's real skill values (ability, proficiency and expertise already included). (#833)
-
-### Platform and experience
-
-- **Local embeddings work out of the box**: Windows x64 portable/installer and Docker linux/amd64 now ship a pinned-hash local inference runtime, so the Settings model card can download and enable a model without installing dependencies; downloaded models stay in `data/models`. Release packages grow accordingly. (#831)
-- **Ruleset-scoped AI tools**: a ruleset can declare AI GM tools visible and callable only in its own games; the first is D&D cover adjudication, which lists available targets and returns a usable list on failure. (#834, #890)
-- **Language-independent checks and error codes**: check success levels are now codes, so switching languages no longer changes luck, push or SAN mechanics, and verdict text renders in the game's language; interface errors declare a code at the raise site, so ja/de/ru clients no longer get an English fallback without a code, and the "rewrite in progress" 409 now actually fires. (#882, #896)
-- **Narrative quality gate**: narration is validated for structured output and multiplayer authority before state is applied; one bounded repair is allowed, and a second rejection fails closed while preserving rollback. (#840)
-- **Dialogue no longer cut mid-sentence**: replies over 500 characters in dialogue mode are no longer hard-trimmed to 400; trimming is paragraph-level and only triggers on runaway length (1500 CJK / 3600 Latin characters). (#842)
-- **Character card fixes**: profile fields no longer reset after a card enters a game, the narrator now receives the title, appearance, personality, history, ideals, bonds and flaws you wrote, and library auto-save no longer wipes a card's plugin provenance or SillyTavern source data. (#873)
-- **Economy and shops**: each game locks its currency system at creation instead of inheriting the shared rule template default; ambiguous purchase targets (such as "newspaper" versus "today's newspaper") fail closed unless an explicit free grant exists; unreadable stored economy snapshots are preserved and rejected on read instead of silently cleared. (#837)
-- **Fixes**: the character sheet no longer shows full HP after a downing blow or a stabilized death save; rest admission reads canonical HP, and already-diverged saves have their display field repaired on load. (#880)
-
-### Scope and known limits
-
-- The monster catalog currently covers CR 0–1 (135 creatures); CR ≥ 2 creatures are not imported yet.
-- Wild Shape can use its form attacks, but the form's own Multiattack and some traits are not consumed yet; Polymorph as a spell effect remains unavailable.
-- GM check requests support abilities and skills, not saving throws yet; the AI GM also cannot apply conditions or initiate checks.
-- The player's racial Darkvision and the light/magical-darkness model are still not wired.
+### Honors and clients
+- Honors showcase and community wall, Bug Hunter, Stargazer, plaque ownership and replacement approval, campaign banner and client honors-wall links. (#908, #916, #1002, #1015, #923)
+- Mobile minimum client version raised to 0.7.0. (#1013)
 
 ### Upgrade notes
-
-- Direct upgrade from 3.3.3 requires no new save migration; the instance save schema remains 48.
-- New optional persisted fields: `currency_label` / `currency_system` in game configuration, and `verdict_code` / `success` on check records; old saves keep existing behavior, and check codes are recomputed from stored dice facts.
-- Error responses gain `error_code`; characters, combat extensions and ruleset agent tools move from `code` to `error_code`, and routes accept both spellings.
-- Back up the entire `data/` directory before upgrading. Replies already truncated or profiles already wiped by the old bugs are not retroactively restored.
+- Direct upgrade from 3.4.0 is supported; the instance save schema stays at 48 with no mandatory migration.
+- V2 token themes, existing .dfplugin packages, the published SDK, external ruleset runtimes, content/map/voice packs and the public HTTP/SSE surface remain compatible. V3 full-style themes require host 4.0.0 and the `theme.style` permission.
+- Store V3 themes declare `min_app_version: 4.0.0`; 4.0.0 clients can install them, while 3.4.0 clients reject them by the minimum-version gate.
+- Back up the entire `data/` directory before upgrading.
 
 ## Downloads
 
-- Windows 安装包 / installer · `DiceFrame-v3.4.0-windows-setup.exe`
-- Windows 便携版 / portable · `DiceFrame-v3.4.0-windows-portable.zip`
-- 源码包 / source package · `DiceFrame-v3.4.0-windows.zip`
-- 托管 Docker 更新包 / managed Docker update · `DiceFrame-v3.4.0-docker-update-linux-amd64.zip`
+- Windows 安装包 / installer · `DiceFrame-v4.0.0-windows-setup.exe`
+- Windows 便携版 / portable · `DiceFrame-v4.0.0-windows-portable.zip`
+- 源码包 / source package · `DiceFrame-v4.0.0-windows.zip`
+- 托管 Docker 更新包 / managed Docker update · `DiceFrame-v4.0.0-docker-update-linux-amd64.zip`
 - 校验和 / checksums · `SHA256SUMS`

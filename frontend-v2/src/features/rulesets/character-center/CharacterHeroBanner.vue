@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { CharacterPortrait } from '@/api/types'
 import PortraitImage from '@/components/PortraitImage.vue'
+import GameGlyph from '@/components/icons/GameGlyph.vue'
 import { characterCenterCopy } from './copy'
 
 const props = defineProps<{
@@ -59,10 +60,10 @@ const hpTone = computed(() => {
 
     <div class="hero-right">
       <div class="hero-quick-stats">
-        <span class="hero-pill"><small>AC</small><b>{{ armorClass }}</b></span>
-        <span class="hero-pill"><small>{{ copy.init }}</small><b>{{ initiative }}</b></span>
-        <span class="hero-pill"><small>{{ copy.speed }}</small><b>{{ speed }}</b></span>
-        <span class="hero-pill"><small>{{ copy.passivePerception }}</small><b>{{ passivePerception }}</b></span>
+        <span class="hero-pill"><GameGlyph name="shield" :size="13" /><small>AC</small><b>{{ armorClass }}</b></span>
+        <span class="hero-pill"><GameGlyph name="hourglass" :size="13" /><small>{{ copy.init }}</small><b>{{ initiative }}</b></span>
+        <span class="hero-pill"><GameGlyph name="boots" :size="13" /><small>{{ copy.speed }}</small><b>{{ speed }}</b></span>
+        <span class="hero-pill"><GameGlyph name="eye" :size="13" /><small>{{ copy.passivePerception }}</small><b>{{ passivePerception }}</b></span>
       </div>
       <button
         v-if="showQuickRest"
@@ -70,7 +71,7 @@ const hpTone = computed(() => {
         class="hero-rest-btn"
         data-testid="hero-go-rest"
         @click="emit('go-rest')"
-      >{{ copy.goRest }}</button>
+      ><GameGlyph name="heal" :size="13" /><span>{{ copy.goRest }}</span></button>
     </div>
   </header>
 </template>

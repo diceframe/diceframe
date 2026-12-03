@@ -8,7 +8,7 @@ from typing import Any
 from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
 from src.rulesets.events import EventBatchError
 
-from .primitives import RELENTLESS_RAGE_DECISION
+from .primitives import trait_ids, RELENTLESS_RAGE_DECISION
 from .primitives import actor_kind as _actor_kind
 from .reducer_common import EventHandler, ReduceContext, canonical_actor_character
 
@@ -93,6 +93,10 @@ def apply_temp_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> Non
     )
 
 
+def _declares_swarm(enemy: dict[str, Any]) -> bool:
+    return "swarm" in trait_ids(enemy.get("traits"))
+
+
 def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
     target_id = str(event["target_id"])
     kind, raw_id = _actor_kind(target_id)
@@ -147,6 +151,13 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
     elif kind == "enemy":
         enemy = snapshot["ruleset_state"]["combat"]["enemies"][raw_id]
         before_hp = int(enemy["hp"])
+        # S0-MM10C：群体"不能恢复生命值"。这条路**是可达的**——圣疗与 Preserve
+        # Life 都不限制阵营，群体是合法目标。所以不能抛错：一次多目标治疗会连同
+        # 队友的那份一起被打回。按既有的 `cannot_regain_hp` 约定落零，并把原因
+        # 写在事件上，事件流里能看出"治疗生效了，只是它不能回血"。
+        if delta > 0 and _declares_swarm(enemy):
+            delta = 0
+            event["blocked_by"] = "cannot_regain_hp"
         enemy["hp"] = max(0, min(int(enemy["max_hp"]), before_hp + delta))
         end_damage_conditions(
             enemy.setdefault("conditions", {}), before_hp, int(enemy["hp"]), event,

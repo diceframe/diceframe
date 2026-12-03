@@ -16,7 +16,7 @@ What it maps, and what it deliberately leaves out:
 * attacks: one or two damage instances plus the four rider kinds (S0-MM3a);
 * actions: Multiattack (``repeat`` / ``combo``) and save-based actions with
   their ``recharge`` / ``per_day`` limits (S0-MM3b/c);
-* traits: eight closed ids (S0-MM3d);
+* traits: nine closed ids (S0-MM3d, S0-MM10C);
 * not mapped: replacement attacks, "any combination", spellcasting actions,
   movement-precondition riders, tiered failures, attach/swallow — each needs a
   primitive the engine does not have yet, and each is registered as a gap
@@ -143,6 +143,9 @@ _RIDER_ON_HIT_RE = re.compile(
     # 与 "...elemental and has the Prone condition."（Air Elemental 的 Whirlwind）
     # 是同一件事，后者只是省了主语。
     r",?\s*and (?:the target )?has the (?P<condition>" + _CONDITION_ALT + r") condition"
+    # S0-MM10B：挣脱难度写在括号里（Constrictor 的 "Grappled condition (escape DC 12)"）。
+    # 少了这一段，整条 rider 匹配失败，条件行就静默变空。
+    r"(?: \(escape DC (?P<escape>\d+)\))?"
     # 期限只认"到它的/它的行动者的下个回合"这一段；分句到此为止。
     # Otyugh 的 Bite 是 "Poisoned condition. Whenever the Poisoned target
     # finishes a Long Rest, …"：不截断的话 `(?P<when>…)` 一路扫到后面那句
@@ -248,9 +251,17 @@ def parse_riders(desc: str) -> list[dict]:
     plain = _RIDER_ON_HIT_RE.search(desc)
     if plain is not None:
         condition = plain.group("condition").lower()
-        rider = {"kind": "prone" if condition == "prone" else "condition"}
-        if condition != "prone":
+        escape = plain.group("escape")
+        # 引擎只允许 `kind:"grapple"` 携带 escape_dc（见 `_validate_rider`）。
+        # 带逃脱难度的 grappled 必须写成擒抱，否则产出的是一条契约非法数据。
+        kind = "grapple" if condition == "grappled" and escape else (
+            "prone" if condition == "prone" else "condition"
+        )
+        rider: dict = {"kind": kind}
+        if condition not in {"prone"} and kind != "grapple":
             rider["condition"] = condition
+        if escape:
+            rider["escape_dc"] = int(escape)
         duration = rider_duration(plain.group("when") or "", plain.group("owner") or "")
         if duration is None:
             return riders
@@ -897,6 +908,18 @@ _SAVE_ACTION_RE = re.compile(
     r"(?P<ability>Strength|Dexterity|Constitution|Intelligence|Wisdom|Charisma) "
     r"Saving Throw: DC (?P<dc>\d+)",
 )
+#: S0-MM10B："one Medium or smaller creature"。约束的是**选谁**，与结果行里的
+#: 同名键（谁吃到效果）不同，所以写在动作级。
+_SAVE_TARGET_SIZE_RE = re.compile(
+    r"\bone (?P<size>Tiny|Small|Medium|Large|Huge|Gargantuan) or smaller creature",
+    re.IGNORECASE,
+)
+#: S0-MM10B 的空间补充：目标句里的 "within N feet" 与 "can see" 是选谁的前提。
+#: 只在明确印着时记录；没写的动作保持无空间声明，行为与旧数据一致（GAP-40）。
+_SAVE_TARGET_RANGE_RE = re.compile(
+    r"\bwithin (?P<range>\d+) feet", re.IGNORECASE,
+)
+_SAVE_TARGET_SIGHT_RE = re.compile(r"\bcan see\b", re.IGNORECASE)
 _SAVE_ROLL_RE = re.compile(
     r"(?P<flat>\d+)?\s*\((?P<count>\d+)d(?P<sides>\d+)(?:\s*\+\s*(?P<bonus>\d+))?\)\s*"
     r"(?P<type>Bludgeoning|Piercing|Slashing|Fire|Cold|Acid|Poison|Necrotic|"
@@ -943,9 +966,11 @@ def parse_save_action(action: dict) -> dict | None:
 
     Only the plain shape is read: a line naming one save DC, one damage roll
     charged on a failure, and either "Half damage" or a second named roll on a
-    success.  Anything that also applies a condition, retries the save, or
-    depends on how badly the save failed needs primitives this slice does not
-    have, so it is left out rather than approximated.
+    success.  A failure that also applies a condition **is** read (S0-MM10B):
+    the condition becomes a second outcome row, which the engine has accepted
+    since S0-EFFECT1 P3.  What still needs primitives we do not have -- a
+    repeated save, a tiered failure ("Second Failure"), a target-type predicate
+    -- is left out rather than approximated.
 
     "Half damage" becomes an explicit, independently rolled pool: the failure's
     dice halved when the count is even (``4d6`` → ``2d6``), and the same pool
@@ -988,6 +1013,16 @@ def parse_save_action(action: dict) -> dict | None:
     area = parse_save_area(text)
     if area is not None:
         action_row["area"] = area
+    head_end = text.find("Failure:") if "Failure:" in text else len(text)
+    target_sentence = text[head.start():head_end]
+    sized = _SAVE_TARGET_SIZE_RE.search(target_sentence)
+    if sized is not None:
+        action_row["max_target_size"] = sized.group("size").lower()
+    ranged = _SAVE_TARGET_RANGE_RE.search(target_sentence)
+    if ranged is not None:
+        action_row["range_ft"] = int(ranged.group("range"))
+    if _SAVE_TARGET_SIGHT_RE.search(target_sentence):
+        action_row["requires_sight"] = True
     # 失败句里若还施加了条件，它必须真的进结果行——只记进缺口账本不算落地。
     extra_rows = _save_action_condition_rows(text)
     if extra_rows:
@@ -1118,6 +1153,8 @@ _TRAIT_IDS = {
     "water breathing": "water_breathing",
     "flyby": "flyby",
     "amorphous": "amorphous",
+    # S0-MM10C：群体共享格子 + 不能回血。特质的形状是名字映射，不解析正文。
+    "swarm": "swarm",
 }
 _LEGENDARY_USES_RE = re.compile(r"\((?P<count>\d)/(?:Day|day)")
 #: "…has the Poisoned condition." 后面没有期限词：规则上它没有时限，
@@ -1168,7 +1205,7 @@ def map_reactions(actions: list[dict]) -> list[dict]:
 
 
 def map_traits(record_traits: list[dict]) -> list[dict]:
-    """The eight supported traits, by closed id.
+    """The supported traits, by closed id.
 
     Every other trait in the feed is left out on purpose: a trait the engine
     cannot settle would load and then do nothing, which is worse than a trait
@@ -1325,6 +1362,11 @@ def _claimed_rider_gap(name: str, desc: str, riders: list[dict], *, exclude: int
     return f"{name} (rider)"
 
 
+#: 引擎里真有 escape 路径的条件（`srd_combat_core.json` 的 conditions 段声明了
+#: ``escape`` 的那些）。有测试拿目录对照这份清单，改一边就会红。
+ESCAPABLE_CONDITIONS = frozenset({"grappled", "restrained"})
+
+
 def _has_engine_fallbacks(riders: list[dict]) -> bool:
     """这些 rider 里有没有必须靠引擎兜底才不泄漏的（无期限 / 挣脱 / 推挤 / 豁免）。
 
@@ -1336,6 +1378,12 @@ def _has_engine_fallbacks(riders: list[dict]) -> bool:
 
     for rider in riders:
         if "save" in rider or rider.get("kind") in {"push", "grapple"}:
+            return True
+        # S0-MM10B：结果行里的效果项没有 ``kind``，它用 ``condition`` 直说。
+        # 挣脱难度就是它的"期限"——但**只有引擎声明了 escape 的条件**才算数：
+        # conditions 注册表里目前只有 grappled / restrained 有这条路径，别的条件
+        # 拿着 escape_dc 会变成永远挂着，账本却把它算作已兑现。
+        if rider.get("escape_dc") and str(rider.get("condition") or "") in ESCAPABLE_CONDITIONS:
             return True
         duration = rider.get("duration")
         if isinstance(duration, str) and duration in RIDER_DURATIONS:

@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import web
 
 from src.tts import SpeechServiceError
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.localization.messages import t
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
+    logger.warning("speech route rejected %s: %s", key, exc)
+    return web.json_response(error_payload(key, code=code), status=status)
 
 
 def _can_see_personal_voices(request: web.Request) -> bool:
@@ -115,7 +125,10 @@ async def api_speech_profile_delete(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).delete_personal_speech_profile(request.match_info["profile_id"])
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc.args[0]), "error_code": "speech_profile_not_found"}, status=404)
+        return _failure(
+            "webui.routes.speech.speech_profile_not_found", exc,
+            code="speech_profile_not_found", status=404,
+        )
     return web.json_response(result)
 
 
@@ -139,9 +152,15 @@ async def _save_profile(request: web.Request, profile_id: str) -> web.Response:
             file_name=str(body.get("file_name") or ""),
         )
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc.args[0]), "error_code": "speech_profile_not_found"}, status=404)
+        return _failure(
+            "webui.routes.speech.speech_profile_not_found", exc,
+            code="speech_profile_not_found", status=404,
+        )
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_speech_request"}, status=400)
+        return _failure(
+            "webui.routes.speech.invalid_speech_request", exc,
+            code="invalid_speech_request", status=400,
+        )
     return web.json_response(result)
 
 
@@ -156,7 +175,13 @@ def _require_tts_admin(request: web.Request) -> web.Response | None:
 
 def _require_owner(request: web.Request) -> web.Response | None:
     if not request.get("owner_authenticated", False) or not request.get("user_id"):
-        return web.json_response({"ok": False, "error": "Owner authentication required", "error_code": "owner_authentication_required"}, status=401)
+        return web.json_response(
+            error_payload(
+                "webui.routes.speech.owner_authentication_required",
+                code="owner_authentication_required",
+            ),
+            status=401,
+        )
     return None
 
 
@@ -189,11 +214,42 @@ async def _synthesize(request: web.Request, game_key: str = "") -> web.Response:
         else:
             audio = await api.test_speech(text, voice, language, speed)
     except KeyError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "speech_profile_not_found"}, status=404)
+        if game_key:
+            return _failure(
+                "webui.routes.speech.game_not_found", exc,
+                code="game_not_found", status=404,
+            )
+        return _failure(
+            "webui.routes.speech.speech_profile_not_found", exc,
+            code="speech_profile_not_found", status=404,
+        )
     except PermissionError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "speech_forbidden"}, status=403)
-    except (SpeechServiceError, ValueError) as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_speech_request"}, status=400)
+        logger.warning("speech request forbidden: %s", exc)
+        detail = str(exc).strip()
+        return web.json_response(
+            {
+                "ok": False,
+                "error": detail or t("webui.routes.speech.speech_forbidden"),
+                "error_code": "speech_forbidden",
+            },
+            status=403,
+        )
+    except SpeechServiceError as exc:
+        logger.warning("speech synthesis rejected: %s", exc)
+        detail = str(exc).strip()
+        return web.json_response(
+            {
+                "ok": False,
+                "error": detail or t("webui.routes.speech.invalid_speech_request"),
+                "error_code": "invalid_speech_request",
+            },
+            status=400,
+        )
+    except ValueError as exc:
+        return _failure(
+            "webui.routes.speech.invalid_speech_request", exc,
+            code="invalid_speech_request", status=400,
+        )
     return web.Response(
         body=audio.body,
         content_type=audio.content_type,

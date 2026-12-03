@@ -334,3 +334,33 @@ def test_channel_adapter_still_requires_entrypoint(tmp_path):
     assert "entrypoint" in bad["error"]
 
 
+
+
+@pytest.mark.asyncio
+async def test_svg_theme_asset_response_is_sandboxed(tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    from src.webui.routes import plugins as plugin_routes
+
+    svg = tmp_path / "grid.svg"
+    svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>', encoding="utf-8")
+    css = tmp_path / "hud.css"
+    css.write_text("body{color:red}", encoding="utf-8")
+    api = SimpleNamespace(plugin_asset_path=lambda _plugin_id, path: svg if path.endswith(".svg") else css)
+    app = web.Application()
+    app["api"] = api
+    app.router.add_get("/api/plugins/assets/{plugin_id}/{path:.*}", plugin_routes.api_plugin_asset)
+
+    async with TestClient(TestServer(app)) as client:
+        svg_response = await client.get("/api/plugins/assets/hud-theme/theme/grid.svg")
+        assert svg_response.status == 200
+        assert svg_response.headers["Content-Type"] == "image/svg+xml"
+        assert svg_response.headers["X-Content-Type-Options"] == "nosniff"
+        csp = svg_response.headers["Content-Security-Policy"]
+        assert "sandbox" in csp and "default-src 'none'" in csp
+        assert svg_response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+
+        css_response = await client.get("/api/plugins/assets/hud-theme/theme/hud.css")
+        assert css_response.status == 200
+        assert "Content-Security-Policy" not in css_response.headers

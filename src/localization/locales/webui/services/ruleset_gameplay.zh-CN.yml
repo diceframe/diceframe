@@ -1,5 +1,6 @@
 # src/webui/services/ruleset_gameplay.py 返回给请求方的提示。
 "zh-CN":
+  automatic_turn_failed: "自动回合失败"
   combat_in_progress: "战斗进行中，无法生成临时遭遇"
   encounter_already_matched: "当前敌情已经匹配到合法遭遇，无需生成临时遭遇"
   game_replaced_refresh: "游戏已替换，请刷新"

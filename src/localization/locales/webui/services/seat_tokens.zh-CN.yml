@@ -1,5 +1,6 @@
 # src/webui/services/seat_tokens.py 返回给请求方的提示。
 "zh-CN":
+  game_not_found: "游戏不存在"
   game_restarted_refresh_and_retry: "对局已重开，请刷新后重试"
   gm_seat_not_shareable: "GM 席位不能通过分享链接接管"
   gm_seat_requires_host_login: "GM 席位需要房主登录"

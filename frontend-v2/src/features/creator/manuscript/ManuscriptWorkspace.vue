@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useLocale } from '@/composables/useLocale'
 import { creatorSyncCopy } from '../copy'
+import { creatorEditorCopy } from '../editorCopy'
 import { renderSafeMarkdown } from '@/utils/markdown'
 import type { ManuscriptDiff } from './diff'
 import { changedHunks } from './diff'
@@ -31,24 +32,71 @@ const emit = defineEmits<{
 const { locale } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
 const syncCopy = computed(() => creatorSyncCopy(locale.value))
+const editorCopy = computed(() => creatorEditorCopy(locale.value))
 
 const paths = computed(() => manuscriptPaths(props.files))
 const selectedPath = ref(paths.value[0] || '')
-const editing = ref(false)
+type ViewMode = 'read' | 'write' | 'split'
+const viewMode = ref<ViewMode>('read')
+const editing = computed({
+  get: () => viewMode.value !== 'read',
+  set: (val: boolean) => { viewMode.value = val ? 'split' : 'read' },
+})
 const draft = ref('')
+const pendingExitRead = ref(false)
+const pendingSavedContent = ref<string | null>(null)
+const editorEl = ref<HTMLTextAreaElement | null>(null)
+const documentEl = ref<HTMLElement | null>(null)
 const editBaseText = ref('')
 const externalUpdatePending = ref(false)
+
+const selectedText = computed(() => props.files[selectedPath.value] || '')
+const isDirty = computed(() => viewMode.value !== 'read' && Boolean(selectedPath.value) && draft.value !== selectedText.value)
+
+function confirmDiscard(): boolean {
+  if (!isDirty.value) return true
+  return window.confirm(editorCopy.value.discardManuscriptLeave)
+}
 
 watch(paths, next => {
   if (!next.includes(selectedPath.value)) selectedPath.value = next[0] || ''
 }, { immediate: true })
 
 watch(selectedPath, () => {
-  editing.value = false
+  pendingExitRead.value = false
+  pendingSavedContent.value = null
+  viewMode.value = 'read'
+  draft.value = selectedText.value
+  editBaseText.value = selectedText.value
   externalUpdatePending.value = false
 })
 watch(() => props.activePath, path => {
-  if (path && paths.value.includes(path)) selectedPath.value = path
+  if (!path || !paths.value.includes(path) || path === selectedPath.value) return
+  if (!confirmDiscard()) {
+    emit('update:activePath', selectedPath.value)
+    return
+  }
+  selectedPath.value = path
+})
+watch(selectedText, next => {
+  if (pendingExitRead.value && pendingSavedContent.value !== null && next === pendingSavedContent.value) {
+    pendingExitRead.value = false
+    pendingSavedContent.value = null
+    draft.value = next
+    viewMode.value = 'read'
+    return
+  }
+  if (viewMode.value === 'read') draft.value = next
+})
+watch(() => props.busy, (busy, prevBusy) => {
+  if (prevBusy && !busy && pendingExitRead.value) {
+    if (pendingSavedContent.value !== null && selectedText.value === pendingSavedContent.value) {
+      viewMode.value = 'read'
+      draft.value = selectedText.value
+    }
+    pendingExitRead.value = false
+    pendingSavedContent.value = null
+  }
 })
 
 const diffEntries = computed(() => Object.values(props.diffs || {})
@@ -92,23 +140,37 @@ const groups = computed(() => {
   return [...map.entries()]
 })
 
-const selectedText = computed(() => props.files[selectedPath.value] || '')
-const sections = computed(() => parseSections(selectedText.value).map(section => ({
+const activeText = computed(() => (viewMode.value === 'read' ? selectedText.value : draft.value))
+const sections = computed(() => parseSections(activeText.value).map(section => ({
   ...section,
-  body: selectedText.value.split('\n').slice(section.start + (section.level ? 1 : 0), section.end + 1).join('\n').trim(),
+  body: activeText.value.split('\n').slice(section.start + (section.level ? 1 : 0), section.end + 1).join('\n').trim(),
 })))
+const outlineItems = computed(() => sections.value.filter(section => section.level >= 2))
 const changedLines = computed(() => (activeDiff.value ? changedHunks(activeDiff.value.lines) : []))
 
 function select(path: string) {
+  if (path === selectedPath.value) return
+  if (isDirty.value && !window.confirm(editorCopy.value.discardManuscriptSwitch)) return
   selectedPath.value = path
   emit('update:activePath', path)
 }
 
+function setMode(mode: ViewMode) {
+  if (mode === 'read' && isDirty.value) {
+    if (!window.confirm(editorCopy.value.discardManuscriptReturnRead)) return
+  }
+  if (viewMode.value === 'read' && mode !== 'read') {
+    draft.value = selectedText.value
+    editBaseText.value = selectedText.value
+    externalUpdatePending.value = false
+  } else if (mode === 'read') {
+    externalUpdatePending.value = false
+  }
+  viewMode.value = mode
+}
+
 function startEditing() {
-  draft.value = selectedText.value
-  editBaseText.value = selectedText.value
-  externalUpdatePending.value = false
-  editing.value = true
+  setMode('split')
 }
 
 function reloadLatestIntoEditor() {
@@ -120,7 +182,7 @@ function reloadLatestIntoEditor() {
 watch([selectedText, () => props.revision], ([nextText]) => {
   if (!editing.value) return
   if (nextText === editBaseText.value) return
-  if (draft.value === editBaseText.value) {
+  if (draft.value === editBaseText.value || draft.value === nextText) {
     draft.value = nextText
     editBaseText.value = nextText
     externalUpdatePending.value = false
@@ -133,18 +195,80 @@ watch(() => props.refreshToken, () => {
   if (editing.value) reloadLatestIntoEditor()
 })
 
-function save() {
-  if (!selectedPath.value) return
-  emit('save', selectedPath.value, draft.value)
+function save(keepEditing = false) {
+  if (!selectedPath.value || props.busy) return
+  if (!keepEditing && draft.value === selectedText.value) {
+    pendingExitRead.value = false
+    pendingSavedContent.value = null
+    editBaseText.value = draft.value
+    externalUpdatePending.value = false
+    viewMode.value = 'read'
+    return
+  }
+  pendingExitRead.value = !keepEditing
+  pendingSavedContent.value = !keepEditing ? draft.value : null
   editBaseText.value = draft.value
   externalUpdatePending.value = false
-  editing.value = false
+  emit('save', selectedPath.value, draft.value)
+}
+
+function onEditorKeydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    save(true)
+  }
+}
+
+const dslSnippets = computed(() => [
+  { id: 'chapter', label: editorCopy.value.snippetChapterLabel, snippet: editorCopy.value.snippetChapterBody },
+  { id: 'scene', label: editorCopy.value.snippetSceneLabel, snippet: editorCopy.value.snippetSceneBody },
+  { id: 'npc', label: '@npc', snippet: editorCopy.value.snippetNpcBody },
+  { id: 'location', label: '@location', snippet: editorCopy.value.snippetLocationBody },
+  { id: 'choice', label: editorCopy.value.snippetChoiceLabel, snippet: editorCopy.value.snippetChoiceBody },
+  {
+    id: 'check',
+    label: editorCopy.value.snippetCheckLabel,
+    snippet: editorCopy.value.snippetCheckBody,
+  },
+])
+
+function insertSnippet(snippet: string) {
+  const el = editorEl.value
+  if (!el) {
+    draft.value += snippet
+    return
+  }
+  const start = el.selectionStart ?? draft.value.length
+  const end = el.selectionEnd ?? start
+  draft.value = draft.value.slice(0, start) + snippet + draft.value.slice(end)
+  requestAnimationFrame(() => {
+    el.focus()
+    const pos = start + snippet.length
+    el.selectionStart = el.selectionEnd = pos
+  })
+}
+
+function jumpToSection(startLine: number, index: number) {
+  if (viewMode.value === 'read') {
+    const target = documentEl.value?.querySelector(`[data-section-index="${index}"]`)
+    if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    return
+  }
+  const el = editorEl.value
+  if (!el) return
+  const lines = draft.value.split('\n')
+  const offset = lines.slice(0, startLine).reduce((sum, line) => sum + line.length + 1, 0)
+  el.focus()
+  el.selectionStart = el.selectionEnd = offset
+  el.scrollTop = Math.max(0, startLine * 22 - 40)
 }
 
 function remove(path: string) {
   if (!window.confirm(zh.value ? `确定删除稿件 ${path}？` : `Delete ${path}?`)) return
   emit('delete', path)
 }
+
+defineExpose({ isDirty, confirmDiscard })
 </script>
 
 <template>
@@ -177,10 +301,16 @@ function remove(path: string) {
     <div class="ms-reader">
       <header class="ms-reader-header">
         <code>{{ selectedPath || '—' }}</code>
-        <span class="muted">{{ selectedText.length }} {{ zh ? '字' : 'chars' }}</span>
+        <span v-if="isDirty" class="ms-dirty" data-testid="ms-dirty-dot">● {{ editorCopy.unsavedBadge }}</span>
+        <span class="muted">{{ activeText.length }} {{ editorCopy.charsUnit }}</span>
         <span v-if="activeDiff" class="ms-diff-badge">
           +{{ activeDiff.added }} −{{ activeDiff.removed }}
         </span>
+        <div v-if="selectedPath" class="ms-mode-group" role="tablist" data-testid="ms-mode-toggle">
+          <button type="button" role="tab" :aria-selected="viewMode === 'write'" :class="['ms-mode-btn', { active: viewMode === 'write' }]" @click="setMode('write')">{{ editorCopy.modeWrite }}</button>
+          <button type="button" role="tab" :aria-selected="viewMode === 'split'" :class="['ms-mode-btn', { active: viewMode === 'split' }]" @click="setMode('split')">{{ editorCopy.modeSplit }}</button>
+          <button type="button" role="tab" :aria-selected="viewMode === 'read'" :class="['ms-mode-btn', { active: viewMode === 'read' }]" @click="setMode('read')">{{ editorCopy.modeRead }}</button>
+        </div>
         <button v-if="typeof undoTo === 'number' && !editing" type="button" class="ms-action undo"
           :title="zh ? `回到 r${undoTo}` : `Back to r${undoTo}`" :disabled="busy" @click="emit('undo')">
           {{ zh ? '撤销本轮' : 'Undo run' }}
@@ -189,10 +319,34 @@ function remove(path: string) {
           {{ zh ? '编辑' : 'Edit' }}
         </button>
         <template v-else-if="editing">
-          <button type="button" class="ms-action" @click="editing = false">{{ zh ? '取消' : 'Cancel' }}</button>
-          <button type="button" class="ms-action primary" :disabled="busy" @click="save">{{ zh ? '保存' : 'Save' }}</button>
+          <button type="button" class="ms-action" @click="setMode('read')">{{ editorCopy.cancelLabel }}</button>
+          <button type="button" class="ms-action primary" :disabled="busy" :title="editorCopy.saveShortcutTitle" @click="save(false)">{{ editorCopy.saveLabel }}</button>
         </template>
       </header>
+
+      <div v-if="editing && selectedPath" class="ms-dsl-toolbar" data-testid="ms-dsl-toolbar">
+        <button
+          v-for="item in dslSnippets"
+          :key="item.id"
+          type="button"
+          class="ms-dsl-btn"
+          :data-dsl="item.id"
+          @click="insertSnippet(item.snippet)"
+        >{{ item.label }}</button>
+        <span class="ms-shortcut-hint">Ctrl+S {{ editorCopy.saveLabel }}</span>
+      </div>
+
+      <div v-if="outlineItems.length && selectedPath" class="ms-outline-bar" data-testid="ms-outline">
+        <span class="ms-outline-label">{{ editorCopy.outlineLabel }}</span>
+        <button
+          v-for="(item, idx) in outlineItems"
+          :key="`${item.start}-${idx}`"
+          type="button"
+          class="ms-outline-chip"
+          :class="{ 'is-scene': item.level >= 3 }"
+          @click="jumpToSection(item.start, sections.indexOf(item))"
+        >{{ item.title }}</button>
+      </div>
 
       <div v-if="diffEntries.length" class="ms-changes">
         <span class="ms-changes-title">{{ zh ? '本轮改动' : 'This run' }}</span>
@@ -226,18 +380,20 @@ function remove(path: string) {
         <button type="button" class="ms-action" @click="externalUpdatePending = false">{{ syncCopy.keepDraft }}</button>
       </div>
 
-      <div v-if="editing" class="ms-editor-split">
+      <div v-if="editing" class="ms-editor-split" :class="{ 'is-write-only': viewMode === 'write' }">
         <textarea
+          ref="editorEl"
           v-model="draft"
           class="ms-editor"
           spellcheck="false"
           :aria-label="zh ? '稿件编辑器' : 'Manuscript editor'"
+          @keydown="onEditorKeydown"
         />
-        <div class="ms-preview" data-testid="manuscript-preview" v-html="renderSafeMarkdown(draft)" />
+        <div v-if="viewMode === 'split'" class="ms-preview" data-testid="manuscript-preview" v-html="renderSafeMarkdown(draft)" />
       </div>
 
-      <div v-else-if="selectedPath" class="ms-document">
-        <section v-for="(section, index) in sections" :key="index" class="ms-section">
+      <div v-else-if="selectedPath" ref="documentEl" class="ms-document">
+        <section v-for="(section, index) in sections" :key="index" :data-section-index="index" class="ms-section">
           <h2 v-if="section.level === 1" class="ms-heading is-title">{{ section.title }}</h2>
           <h3 v-else-if="section.level === 2" class="ms-heading is-chapter">{{ section.title }}</h3>
           <h4 v-else-if="section.level >= 3" class="ms-heading is-scene">{{ section.title }}</h4>
@@ -326,6 +482,21 @@ function remove(path: string) {
 .ms-reader-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; padding: 2rem; text-align: center; color: var(--df-text-muted); font-size: .84rem; }
 
 .ms-editor-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6rem; margin: .9rem; }
+.ms-editor-split.is-write-only { grid-template-columns: minmax(0, 1fr); }
+.ms-dirty { font-size: .72rem; font-weight: 600; color: var(--df-warning, #e0a34a); white-space: nowrap; }
+.ms-mode-group { display: inline-flex; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); overflow: hidden; background: var(--df-surface-2); }
+.ms-mode-btn { padding: .2rem .55rem; border: 0; background: transparent; color: var(--df-text-muted); font: .74rem/1.2 inherit; cursor: pointer; }
+.ms-mode-btn:hover { color: var(--df-text); }
+.ms-mode-btn.active { background: color-mix(in srgb, var(--df-interactive) 18%, var(--df-surface-1)); color: var(--df-interactive-strong); font-weight: 700; }
+.ms-dsl-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .35rem .9rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); }
+.ms-dsl-btn { padding: .18rem .5rem; border: 1px solid var(--df-border-soft); border-radius: 6px; background: var(--df-surface-2); color: var(--df-text-secondary); font: .73rem/1.3 inherit; cursor: pointer; }
+.ms-dsl-btn:hover { border-color: var(--df-interactive); color: var(--df-text); }
+.ms-shortcut-hint { margin-left: auto; font-size: .7rem; color: var(--df-text-muted); }
+.ms-outline-bar { display: flex; align-items: center; gap: .35rem; overflow-x: auto; padding: .3rem .9rem; border-bottom: 1px solid var(--df-border-soft); background: var(--df-surface-1); scrollbar-width: thin; }
+.ms-outline-label { flex: none; font-size: .7rem; color: var(--df-text-muted); }
+.ms-outline-chip { flex: none; padding: .12rem .5rem; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text-secondary); font: .72rem/1.3 inherit; cursor: pointer; white-space: nowrap; }
+.ms-outline-chip.is-scene { opacity: .82; }
+.ms-outline-chip:hover { border-color: var(--df-interactive); color: var(--df-text); }
 .ms-editor { min-height: 0; width: 100%; padding: .8rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: var(--df-surface-2); color: var(--df-text); font: .84rem/1.7 ui-monospace, Consolas, monospace; resize: none; }
 .ms-preview { min-height: 0; overflow-y: auto; padding: .6rem .9rem; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md); background: var(--df-canvas); font-size: .9rem; line-height: 1.8; }
 .ms-preview :deep(h1), .ms-preview :deep(h2), .ms-preview :deep(h3) { margin: .6rem 0 .3rem; line-height: 1.35; }

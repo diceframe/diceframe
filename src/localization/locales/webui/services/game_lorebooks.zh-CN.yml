@@ -1,0 +1,9 @@
+# src/webui/services/game_lorebooks.py 返回给请求方的提示。
+"zh-CN":
+  compensation_outcome_uncertain: "补偿结果不确定，需要手动恢复"
+  compensation_unconfirmed: "保存失败，且未能确认补偿完成"
+  game_state_changed: "对局状态已变化，请刷新后重试"
+  save_failed: "保存失败"
+  save_outcome_bindings_uncertain: "保存结果或绑定状态不确定，需要手动恢复"
+  save_outcome_uncertain: "保存期间对局状态或绑定发生变化，需要手动恢复"
+  selection_stale: "选择批准已过期，请重新预览"

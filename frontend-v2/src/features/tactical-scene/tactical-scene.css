@@ -41,12 +41,12 @@
 
 .tactical-scene-actions {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.tactical-scene-game-picker { display: grid; gap: 3px; color: var(--df-text-muted); font-size: 11px; }
+.tactical-scene-game-picker { display: flex; align-items: center; gap: 6px; color: var(--df-text-muted); font-size: 11px; }
 .tactical-scene-game-picker select {
   min-width: 196px;
   height: 36px;
@@ -101,13 +101,14 @@
 }
 .tactical-scene-import-button:disabled { opacity: .55; cursor: default; }
 .tactical-scene-back-link {
-  border: 1px solid color-mix(in srgb, var(--df-interactive) 44%, var(--df-border-soft));
-  background: color-mix(in srgb, var(--df-interactive) 10%, var(--df-surface-2));
-  color: var(--df-interactive-strong);
+  border: 1px solid var(--df-border-soft);
+  background: transparent;
+  color: var(--df-text-muted);
 }
 .tactical-scene-back-link:hover {
-  border-color: var(--df-interactive);
-  background: color-mix(in srgb, var(--df-interactive) 18%, var(--df-surface-1));
+  border-color: var(--df-accent);
+  background: var(--df-surface-3);
+  color: var(--df-accent-strong);
 }
 
 .tactical-scene-error, .tactical-scene-state {
@@ -117,6 +118,51 @@
   border: 1px solid var(--df-border-soft);
   border-radius: var(--df-radius-md);
   background: var(--df-surface-1);
+}
+.tactical-scene-empty-cta {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.tactical-scene-empty-cta p {
+  margin: 0;
+}
+.tactical-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tactical-missing-bg-guide {
+  max-width: 1560px;
+  margin: 0 auto 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid color-mix(in srgb, var(--df-accent) 42%, var(--df-border-soft));
+  border-radius: var(--df-radius-md);
+  background: color-mix(in srgb, var(--df-accent) 8%, var(--df-surface-1));
+}
+.tactical-missing-bg-copy {
+  display: grid;
+  gap: 4px;
+  max-width: 68ch;
+  font-size: 12px;
+}
+.tactical-missing-bg-copy strong {
+  color: var(--df-text);
+  font-size: 13px;
+}
+.tactical-missing-bg-copy span {
+  color: var(--df-text-muted);
+  line-height: 1.5;
+}
+.tactical-missing-bg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .tactical-scene-error { color: var(--df-danger-strong, var(--df-warning)); }
 .tactical-scene-error button { margin-left: 8px; }

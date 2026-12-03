@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "comic-ink-theme",
+  "name": "Comic Ink Theme",
+  "version": "0.1.0",
+  "description": "A manga/comic-panel theme: bold ink outlines, offset panel shadows, halftone dots and speed lines.",
+  "plugin_type": "theme",
+  "config_schema": "config.schema.json",
+  "capabilities": ["theme.tokens", "theme.style"],
+  "permissions": ["plugin.config", "theme.tokens", "theme.style"],
+  "contributes": {
+    "theme": "theme/theme.json",
+    "theme_assets": ["theme/*.css", "theme/*.svg"]
+  },
+  "docs": "README_CN.md"
+}

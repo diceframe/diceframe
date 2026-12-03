@@ -11,7 +11,8 @@ import { useLocale, type Locale } from '@/composables/useLocale'
 import { UI_LOCALES, uiLocaleLabel } from '@/i18n'
 import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from '@/composables/useToast'
-import { listLocalCards, saveLocalCard } from '@/utils/localCardVault'
+import { listLocalCards, saveLocalCard, type LocalVaultCard } from '@/utils/localCardVault'
+import LocalCardVaultPanel from '@/features/admin/LocalCardVaultPanel.vue'
 import { characterCardNeedsConversion, characterCardRuleName } from '@/utils/characterCards'
 import { joinSkillsPayload } from '@/features/player/joinSkills'
 import { activePeerGameClient } from '@/peer/game/bridge'
@@ -51,6 +52,7 @@ const attrs = ref<RuleAttribute[]>([])
 const attrTotal = ref(0)
 const ruleMeta = ref<RuleMeta>({})
 const cards = ref<CharacterCard[]>([])
+const vaultCards = ref<LocalVaultCard[]>(listLocalCards())
 const rulesetRuntime = ref<RulesetRuntimeMeta | null>(null)
 const professionalInitial = ref<CharacterSheet | undefined>()
 const professionalHostKey = ref(0)
@@ -286,8 +288,15 @@ async function loadGameData() {
     })) as CharacterCard[]
     const serverCards = k.cards || []
     cards.value = [...localVaultCards, ...serverCards]
+    vaultCards.value = listLocalCards()
     sheetReady.value = true
   } catch (e: unknown) { error.value = errorMessage(e) }
+}
+
+function refreshVault() {
+  vaultCards.value = listLocalCards()
+  const nonLocal = cards.value.filter(card => card.source !== 'local_vault')
+  cards.value = [...vaultCards.value.map(card => ({ ...card, source: 'local_vault' })) as CharacterCard[], ...nonLocal]
 }
 
 function saveDraftToLocalVault() {
@@ -309,6 +318,7 @@ function saveDraftToLocalVault() {
     const nonLocal = cards.value.filter(card => card.source !== 'local_vault')
     const localVaultCards = listLocalCards().map(card => ({ ...card, source: 'local_vault' })) as CharacterCard[]
     cards.value = [...localVaultCards, ...nonLocal]
+    vaultCards.value = listLocalCards()
     if (saved) toast.success(t('savedToLocalVault'))
   } catch (cause: unknown) {
     toast.error(errorMessage(cause))
@@ -560,6 +570,11 @@ async function create() {
       <div class="local-vault-save-row">
         <button type="button" class="secondary-btn" @click="saveDraftToLocalVault">{{ t('saveDraftToLocalVault') }}</button>
       </div>
+      <LocalCardVaultPanel
+        :cards="vaultCards"
+        @update:cards="refreshVault"
+        @passport-changed="refreshVault"
+      />
 
       <section class="sheet-section">
         <h3>{{ t('identityStep') }}</h3>

@@ -1,0 +1,3 @@
+# src/webui/routes/content_review.py 返回给请求方的提示。
+"en":
+  invalid_content_review_request: "The content review request is invalid"

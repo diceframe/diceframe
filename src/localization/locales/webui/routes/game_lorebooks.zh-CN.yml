@@ -1,3 +1,5 @@
 # src/webui/routes/game_lorebooks.py 返回给请求方的提示。
 "zh-CN":
   host_only: "只有登录房主可以管理本局资料册"
+  game_lorebooks_forbidden: "无权读取本局的资料册选择"
+  invalid_game_lorebook_request: "本局资料册请求无效"

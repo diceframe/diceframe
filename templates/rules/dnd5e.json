@@ -14,6 +14,9 @@
   "description": "基于龙与地下城第五版SRD风格的轻量辅助规则：12职业、熟练加值、d20检定与简化战斗；适合叙事跑团，不承诺完整RAW复刻。",
   "mechanics": "dnd5e_core",
   "ruleset_level": "assisted",
+  "gm_title": "DM",
+  "map_preset": "fantasy",
+  "level_hp_gain": "class_hit_die",
   "check_mechanic": {
     "critical": {
       "success": null,

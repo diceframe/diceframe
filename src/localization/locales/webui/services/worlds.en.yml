@@ -19,6 +19,8 @@
   import_too_many: "Too many entries in one import (%{max_lorebook_import_entries} at most)"
   language_not_text: "The world language must be text"
   lorebook_missing: "The lorebook does not exist"
+  lorebook_target_missing: "The lorebook target does not exist"
+  lorebook_target_out_of_scope: "The lorebook target is outside the current world/game scope"
   metadata_missing: "The world metadata does not exist"
   name_empty: "The lorebook name cannot be empty"
   name_not_text: "The lorebook name must be text"
@@ -36,3 +38,4 @@
   template_save_failed: "Saving the world template failed"
   world_id_invalid: "Invalid world id"
   world_id_missing: "The world id is missing"
+  world_not_found: "World not found"

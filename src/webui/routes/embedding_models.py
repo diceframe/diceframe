@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from aiohttp import web
 
+from src.localization.messages import t
+from src.webui.errors import error_payload
 from src.webui.routes._common import _require_confirmed_request
 from src.memory.local_embedding import LocalModelError, check_local_embedding_runtime
 from src.memory.model_catalog import LocalModelManager, ModelCatalogError
 from src.network_proxy import effective_proxy_url
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
+    logger.warning("embedding route rejected %s: %s", key, exc)
+    return web.json_response(error_payload(key, code=code), status=status)
 
 
 def _manager(request: web.Request) -> LocalModelManager:
@@ -34,17 +44,32 @@ def _require_confirmed_owner(request: web.Request) -> web.Response | None:
     if denied is not None:
         return denied
     if not request.get("owner_authenticated", False):
-        return web.json_response({"ok": False, "error": "owner authentication required", "error_code": "owner_authentication_required"}, status=403)
+        return web.json_response(
+            error_payload(
+                "webui.routes.embedding_models.owner_authentication_required",
+                code="owner_authentication_required",
+            ),
+            status=403,
+        )
     return None
 
 
 async def api_embedding_models(request: web.Request) -> web.Response:
     if not request.get("owner_authenticated", False):
-        return web.json_response({"ok": False, "error": "owner authentication required", "error_code": "owner_authentication_required"}, status=403)
+        return web.json_response(
+            error_payload(
+                "webui.routes.embedding_models.owner_authentication_required",
+                code="owner_authentication_required",
+            ),
+            status=403,
+        )
     try:
         return web.json_response({"ok": True, "models": await asyncio.to_thread(_manager(request).catalog)})
     except ModelCatalogError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_embedding_model"}, status=422)
+        return _failure(
+            "webui.routes.embedding_models.invalid_embedding_model", exc,
+            code="invalid_embedding_model", status=422,
+        )
 
 
 async def api_embedding_model_install(request: web.Request) -> web.Response:
@@ -54,14 +79,24 @@ async def api_embedding_model_install(request: web.Request) -> web.Response:
     try:
         await asyncio.to_thread(check_local_embedding_runtime)
     except LocalModelError as exc:
+        logger.warning("local embedding runtime unavailable: %s", exc)
         return web.json_response(
-            {"ok": False, "error": str(exc), "code": "LOCAL_EMBEDDING_RUNTIME_UNAVAILABLE", "error_code": "LOCAL_EMBEDDING_RUNTIME_UNAVAILABLE"},
+            {
+                **error_payload(
+                    "webui.routes.embedding_models.local_embedding_runtime_unavailable",
+                    code="LOCAL_EMBEDDING_RUNTIME_UNAVAILABLE",
+                ),
+                "code": "LOCAL_EMBEDDING_RUNTIME_UNAVAILABLE",
+            },
             status=422,
         )
     try:
         result = await _manager(request).install(request.match_info["model_id"])
     except ModelCatalogError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_embedding_model"}, status=422)
+        return _failure(
+            "webui.routes.embedding_models.invalid_embedding_model", exc,
+            code="invalid_embedding_model", status=422,
+        )
     return web.json_response({"ok": True, "model": result})
 
 
@@ -81,7 +116,10 @@ async def api_embedding_model_uninstall(request: web.Request) -> web.Response:
             request.match_info["model_id"], active_model_id=active_model_id,
         )
     except ModelCatalogError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_embedding_model"}, status=422)
+        return _failure(
+            "webui.routes.embedding_models.invalid_embedding_model", exc,
+            code="invalid_embedding_model", status=422,
+        )
     return web.json_response(result)
 
 
@@ -99,7 +137,10 @@ async def api_embedding_catalog_refresh(request: web.Request) -> web.Response:
         url = str((body or {}).get("url") or "").strip()
         result = await _manager(request).refresh_remote_catalog(url)
     except ModelCatalogError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_embedding_model"}, status=422)
+        return _failure(
+            "webui.routes.embedding_models.invalid_embedding_model", exc,
+            code="invalid_embedding_model", status=422,
+        )
     return web.json_response(result)
 
 
@@ -122,8 +163,9 @@ async def _run_rebuild(app: web.Application) -> None:
                     + (f"（{detail}）" if detail else "")
                 )
             return
-    except Exception as exc:
-        app["_embedding_backfill_error"] = f"索引重建失败：{exc}"
+    except Exception:
+        logger.exception("embedding backfill failed")
+        app["_embedding_backfill_error"] = t("webui.routes.embedding_models.rebuild_failed")
 
 
 async def api_embedding_rebuild(request: web.Request) -> web.Response:
@@ -133,7 +175,13 @@ async def api_embedding_rebuild(request: web.Request) -> web.Response:
     subsystems = request.app.get("subsystems")
     store = getattr(subsystems, "memory_store", None)
     if store is None or store.embedding_client is None:
-        return web.json_response({"ok": False, "error": "请先启用并测试一个可用的向量模型", "error_code": "embedding_model_not_ready"}, status=409)
+        return web.json_response(
+            error_payload(
+                "webui.routes.embedding_models.embedding_model_not_ready",
+                code="embedding_model_not_ready",
+            ),
+            status=409,
+        )
     previous = request.app.get("_embedding_backfill_task")
     if previous is not None and not previous.done():
         return web.json_response({"ok": True, "state": "rebuilding"})

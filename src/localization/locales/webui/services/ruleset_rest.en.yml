@@ -16,5 +16,6 @@
   operation_id_reused: "operation_id was already used by another character operation; try again"
   other_rest_pending: "The party is already preparing a different kind of rest; finish or cancel the current rest first"
   rest_type_invalid: "The rest type must be short or long"
+  rest_decision_forbidden: "Only the %{gm_title} can decide a party rest"
   rewriting_wait_and_retry: "The GM is rewriting an earlier round; wait for it to finish and try again"
   rule_missing: "The rule does not exist: %{rule_id}"

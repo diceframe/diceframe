@@ -1,0 +1,6 @@
+# src/webui/services/knowledge.py 返回给请求方的提示。
+"en":
+  game_not_found: "Game not found"
+  invalid_viewer: "Invalid viewer"
+  player_not_in_game: "Not part of this game"
+  world_not_found: "World not found"

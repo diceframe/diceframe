@@ -7,6 +7,7 @@
   "description": "d20 规则模板基类，供具体规则继承",
   "mechanics": "freeform_d20_core",
   "ruleset_level": "assisted",
+  "map_preset": "fantasy",
   "check_mechanic": {
     "dice": "d20",
     "comparison": "roll_plus_modifier_gte_target",

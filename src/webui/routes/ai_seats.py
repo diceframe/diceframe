@@ -3,6 +3,7 @@ from aiohttp import web
 
 from src.webui.routes._common import _get_api
 from src.webui.viewer import viewer_for
+from src.localization.messages import t
 
 
 def _denied(request: web.Request) -> web.Response | None:
@@ -10,7 +11,7 @@ def _denied(request: web.Request) -> web.Response | None:
     if inst is None:
         return web.json_response({"ok": False, "error_code": "game_missing"}, status=404)
     if not viewer_for(request, inst).is_gm:
-        return web.json_response({"ok": False, "error": "GM only", "error_code": "gm_only"}, status=403)
+        return web.json_response({"ok": False, "error": t("webui.errors.gm_only"), "error_code": "gm_only"}, status=403)
     return None
 
 

@@ -1513,3 +1513,30 @@ body.light .archive-page .lore-card {
     padding-bottom: 14px !important;
   }
 }
+
+.lore-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.lore-crumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lore-crumb-item > svg {
+  color: var(--df-accent);
+}
+
+.lore-entry-card {
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+
+.lore-entry-card:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--df-accent) 44%, var(--df-border-soft));
+  box-shadow: var(--df-shadow);
+}

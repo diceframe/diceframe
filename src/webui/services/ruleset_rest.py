@@ -16,6 +16,7 @@ from src.engine.world_state import clock_to_minutes, world_clock
 from src.webui.ruleset_draft_validation import validate_draft_shape
 from src.webui.ruleset_rest_projection import public_rest_session, saved_rest_session
 from src.localization.messages import t
+from src.webui.errors import error_payload
 from src.webui.services.world_time import advance_game_time
 
 if TYPE_CHECKING:
@@ -759,7 +760,18 @@ async def _plan_decision(
     if not operation_id or len(operation_id) > 160:
         return _failure("INVALID_OPERATION_ID", "裁决必须提供有效的 operation_id")
     if not is_gm:
-        return _failure("REST_DECISION_FORBIDDEN", "只有 DM 能裁决队伍休息")
+        try:
+            rule_for_title = dependencies.load_rule_for_game(instance)
+        except Exception:  # noqa: BLE001 - the denial must not depend on rule I/O
+            rule_for_title = None
+        gm_title = str(
+            (getattr(rule_for_title, "template", {}) or {}).get("gm_title") or "GM"
+        )
+        denied = error_payload(
+            "webui.services.ruleset_rest.rest_decision_forbidden",
+            gm_title=gm_title,
+        )
+        return _failure("REST_DECISION_FORBIDDEN", denied["error"])
 
     async with instance._lock:
         session = saved_rest_session(instance)

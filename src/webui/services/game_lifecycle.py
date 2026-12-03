@@ -41,8 +41,11 @@ from src.webui.game_lifecycle_context import (
     resume_created_ai_table,
 )
 from src.localization.messages import t
+from src.webui.errors import error_payload
 
 logger = logging.getLogger("trpg")
+
+_NS = "webui.services.game_lifecycle"
 
 
 def _saved_world_id(
@@ -69,7 +72,7 @@ def delete_game(
     instance = dependencies.registry.get(parsed_key)
     save_dir = dependencies.registry.save_package_state_path(parsed_key).parent
     if not instance and not save_dir.exists():
-        return {"ok": False, "error": "存档目录不存在", "error_code": "save_dir_not_found"}
+        return error_payload(f"{_NS}.save_dir_not_found", code="save_dir_not_found")
     world_id = str(getattr(instance, "world_id", "") or "") or _saved_world_id(
         dependencies, parsed_key
     )
@@ -87,9 +90,12 @@ def delete_game(
                 logger.warning("删除游戏内容绑定失败: %s", binding.get("id"), exc_info=True)
     try:
         shutil.rmtree(save_dir)
-    except Exception as exc:
-        logger.warning("删除存档目录失败: %s", save_dir, exc_info=True)
-        return {"ok": False, "error": t("webui.services.game_lifecycle.delete_save_dir_failed", exc=exc), "error_code": "game_lifecycle_delete_save_dir_failed"}
+    except Exception:
+        logger.exception("删除存档目录失败: %s", save_dir)
+        return error_payload(
+            "webui.services.game_lifecycle.delete_save_dir_failed",
+            code="game_lifecycle_delete_save_dir_failed",
+        )
     dependencies.registry.remove(parsed_key)
     removed_templates = (
         dependencies.cleanup_orphan_game_templates(world_id) if world_id else 0
@@ -225,11 +231,11 @@ async def create_game(
     if not _is_safe_world_id(world_id):
         return {"ok": False, "error": t("webui.services.game_lifecycle.world_id_invalid"), "error_code": "game_lifecycle_world_id_invalid"}
     if source_world_id and not _is_safe_world_id(source_world_id):
-        return {"ok": False, "error": "非法 source_world_id", "error_code": "invalid_world_id"}
+        return error_payload(f"{_NS}.source_world_id_invalid", code="invalid_world_id")
     normalized_book_bindings: list[dict[str, Any]] = []
     if book_bindings is not None:
         if not isinstance(book_bindings, list):
-            return {"ok": False, "error_code": "INVALID_BOOK_BINDINGS", "error": "book_bindings must be a list"}
+            return error_payload(f"{_NS}.book_bindings_not_list", code="INVALID_BOOK_BINDINGS")
         try:
             for raw_binding in book_bindings:
                 if not isinstance(raw_binding, dict):
@@ -524,7 +530,7 @@ async def create_game(
             store = dependencies.lorebook
             if store is None or not hasattr(store, "bind_lorebook"):
                 transaction.rollback()
-                return {"ok": False, "error_code": "BOOK_BINDING_UNAVAILABLE", "error": "canonical lorebook store is unavailable"}
+                return error_payload(f"{_NS}.lorebook_store_unavailable", code="BOOK_BINDING_UNAVAILABLE")
             game_scope = _GAME_KEY_SEP.join(str(part) for part in game_key)
             for item in normalized_book_bindings:
                 ref = item["ref"]
@@ -647,7 +653,7 @@ async def reset_game(
 ) -> dict[str, Any]:
     inst = dependencies.registry.get(dependencies.parse_game_key(game_key))
     if not inst:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     if not dependencies.handler:
         return {"ok": False, "error": t("webui.services.game_lifecycle.system_not_ready"), "error_code": "game_lifecycle_system_not_ready"}
     try:
@@ -671,7 +677,7 @@ async def restart_game(
     """重开世界：保留角色卡，重置剧情/场景。"""
     inst = dependencies.registry.get(dependencies.parse_game_key(game_key))
     if not inst:
-        return {"ok": False, "error": "游戏不存在", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_not_found", code="game_not_found")
     if not dependencies.handler:
         return {"ok": False, "error": t("webui.services.game_lifecycle.system_not_ready"), "error_code": "game_lifecycle_system_not_ready"}
     if not inst.players:

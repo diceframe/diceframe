@@ -17,6 +17,7 @@ from ..features.attack_declarations import (
 from .primitives import (
     CombatIntentError,
     rider_attack_kind,
+    save_action_target_size_error,
     size_at_most_step,
     two_handed_weapon_refs,
     world_minutes,
@@ -35,6 +36,7 @@ class CombatValidationAttackMixin:
         bundle: Any
         _spend_action_resource: Any
         _distance: Any
+        _save_action_space_error: Any
         _feature_character: Any
         _feature_used_this_turn: Any
         attacked_this_turn: Any
@@ -578,7 +580,17 @@ class CombatValidationAttackMixin:
         distance = self._distance(combat, str(actor["actor_id"]), target_id)
         for kind, payload, _count in parts:
             if kind != "attack":
-                # 存档型动作没有射程字段（GAP-40 的剩余项），这里不假装能判。
+                # 存档型动作的选谁前提：体型、以及印在目标句里的距离/可见性。
+                # Multiattack 是另一条入口，只在校验独立 save_action 时判，
+                # 巨蛇就能把界外或看不见的生物缠住（S0-MM10B）。
+                size_error = save_action_target_size_error(payload, target, str(target_id))
+                if size_error:
+                    raise CombatIntentError(f"{size_error} in this Multiattack")
+                space_error = self._save_action_space_error(
+                    instance, combat, payload, actor, target, str(target_id),
+                )
+                if space_error:
+                    raise CombatIntentError(f"{space_error} in this Multiattack")
                 continue
             long_range = int(payload.get("long_range") or payload.get("range", 5))
             if distance > long_range:

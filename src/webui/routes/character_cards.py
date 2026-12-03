@@ -14,6 +14,7 @@ from src.webui.player_passports import PASSPORT_HEADER, PlayerPassportStore, is_
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.webui.character_card_projection import is_plugin_card
 from src.webui.errors import declared_error_code
+from src.localization.messages import t
 
 
 _UNTRUSTED_PASSPORT_CARD_FIELDS = (
@@ -112,7 +113,7 @@ async def api_character_cards(request: web.Request) -> web.Response:
 async def api_game_character_cards(request: web.Request) -> web.Response:
     api = _get_api(request)
     if not api.game_detail(request.match_info["game_key"]):
-        return web.json_response({"error": _t("webui.services.sheet_proposals.game_not_found"), "error_code": "game_not_found"}, status=404)
+        return web.json_response({"error": t("webui.errors.game_not_found"), "error_code": "game_not_found"}, status=404)
     if sees_full_card_library(request):
         return web.json_response(api.list_character_cards())
     passport = _resolve_passport(request)
@@ -305,7 +306,7 @@ async def api_character_card_import_preview(request: web.Request) -> web.Respons
         return web.json_response(
             {
                 "ok": False,
-                "error": "request must be an object",
+                "error": t("webui.routes.character_cards.request_not_an_object"),
                 "error_code": "request_not_an_object",
             },
             status=400,

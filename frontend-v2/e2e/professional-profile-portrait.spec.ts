@@ -7,7 +7,7 @@ test('character profile portraits use one selectable frame on desktop and mobile
     ruleset_character: { build: { level: 1 } },
   }] } }))
   await page.goto('/#/characters?game=web%7Ce2e-room%7Cweb_bot')
-  await page.getByRole('button', { name: '高级角色中心', exact: true }).click()
+  await page.getByRole('button', { name: '打开完整人物志', exact: true }).click()
   const center = page.locator('.professional-character-center')
   await expect(center.getByRole('button', { name: '基础信息', exact: true })).toBeVisible()
   await center.getByRole('button', { name: '人物资料', exact: true }).click()

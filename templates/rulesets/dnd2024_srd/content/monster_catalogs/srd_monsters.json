@@ -3587,6 +3587,9 @@
       "actions": [],
       "traits": [
         {
+          "id": "swarm"
+        },
+        {
           "id": "water_breathing"
         }
       ]
@@ -5163,6 +5166,9 @@
       "traits": [
         {
           "id": "spider_climb"
+        },
+        {
+          "id": "swarm"
         }
       ]
     },
@@ -5764,8 +5770,15 @@
                   "type": "bludgeoning"
                 }
               ]
+            },
+            {
+              "condition": "grappled",
+              "escape_dc": 12
             }
-          ]
+          ],
+          "max_target_size": "medium",
+          "range_ft": 5,
+          "requires_sight": true
         }
       ],
       "traits": []
@@ -7207,7 +7220,11 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
     },
     {
       "id": "swarm-of-rats",
@@ -7261,7 +7278,11 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
     },
     {
       "id": "swarm-of-ravens",
@@ -7315,7 +7336,11 @@
         }
       ],
       "actions": [],
-      "traits": []
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
     },
     {
       "id": "violet-fungus",
@@ -9006,6 +9031,102 @@
       ]
     },
     {
+      "id": "giant-constrictor-snake",
+      "name": "Giant Constrictor Snake",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_giant-constrictor-snake",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "huge",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 12,
+      "hp": 60,
+      "hit_dice": "8d12+8",
+      "speeds": {
+        "walk": 30,
+        "swim": 30
+      },
+      "abilities": {
+        "str": 19,
+        "dex": 14,
+        "con": 12,
+        "int": 1,
+        "wis": 10,
+        "cha": 3
+      },
+      "saving_throws": {},
+      "skills": {
+        "perception": 2
+      },
+      "passive_perception": 12,
+      "languages": [],
+      "senses": {
+        "blindsight": 10
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bite-0",
+          "name": "Bite",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "2d6+4",
+              "type": "piercing"
+            }
+          ],
+          "range": 10,
+          "long_range": 10
+        }
+      ],
+      "actions": [
+        {
+          "id": "save-0",
+          "name": "Constrict",
+          "kind": "save_action",
+          "ability": "str",
+          "dc": 14,
+          "on_fail": [
+            {
+              "damage": [
+                {
+                  "dice": "2d8+4",
+                  "type": "bludgeoning"
+                }
+              ]
+            },
+            {
+              "condition": "grappled",
+              "escape_dc": 14
+            }
+          ],
+          "max_target_size": "large",
+          "range_ft": 10,
+          "requires_sight": true
+        },
+        {
+          "id": "multiattack-0",
+          "name": "Multiattack",
+          "kind": "multiattack",
+          "combo": [
+            {
+              "attack_id": "bite-0",
+              "count": 1
+            },
+            {
+              "action_id": "save-0",
+              "count": 1
+            }
+          ]
+        }
+      ],
+      "traits": []
+    },
+    {
       "id": "giant-elk",
       "name": "Giant Elk",
       "source_ref": "srd-5.2.1:creatures:srd-2024_giant-elk",
@@ -9882,6 +10003,68 @@
       "traits": []
     },
     {
+      "id": "swarm-of-venomous-snakes",
+      "name": "Swarm of Venomous Snakes",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_swarm-of-venomous-snakes",
+      "creature_type": "beast",
+      "subtype": "",
+      "size": "medium",
+      "cr": "2",
+      "xp": 450,
+      "proficiency_bonus": 2,
+      "armor_class": 14,
+      "hp": 36,
+      "hit_dice": "8d8",
+      "speeds": {
+        "walk": 30,
+        "swim": 30
+      },
+      "abilities": {
+        "str": 8,
+        "dex": 18,
+        "con": 11,
+        "int": 1,
+        "wis": 10,
+        "cha": 3
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [],
+      "senses": {
+        "blindsight": 10
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [],
+      "attacks": [
+        {
+          "id": "bites-0",
+          "name": "Bites",
+          "attack_bonus": 6,
+          "damage": [
+            {
+              "dice": "1d8+4",
+              "type": "piercing"
+            },
+            {
+              "dice": "3d6",
+              "type": "poison"
+            }
+          ],
+          "range": 5,
+          "long_range": 5
+        }
+      ],
+      "actions": [],
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
+    },
+    {
       "id": "wererat",
       "name": "Wererat",
       "source_ref": "srd-5.2.1:creatures:srd-2024_wererat",
@@ -10740,6 +10923,85 @@
         }
       ],
       "traits": []
+    },
+    {
+      "id": "swarm-of-crawling-claws",
+      "name": "Swarm of Crawling Claws",
+      "source_ref": "srd-5.2.1:creatures:srd-2024_swarm-of-crawling-claws",
+      "creature_type": "undead",
+      "subtype": "",
+      "size": "medium",
+      "cr": "3",
+      "xp": 700,
+      "proficiency_bonus": 2,
+      "armor_class": 12,
+      "hp": 49,
+      "hit_dice": "11d8",
+      "speeds": {
+        "walk": 30,
+        "climb": 30
+      },
+      "abilities": {
+        "str": 14,
+        "dex": 14,
+        "con": 11,
+        "int": 5,
+        "wis": 10,
+        "cha": 4
+      },
+      "saving_throws": {},
+      "skills": {},
+      "passive_perception": 10,
+      "languages": [
+        "language:common"
+      ],
+      "senses": {
+        "blindsight": 30
+      },
+      "resist_damage_types": [],
+      "immune_damage_types": [],
+      "vulnerable_damage_types": [],
+      "condition_immunities": [
+        "charmed",
+        "exhaustion",
+        "frightened",
+        "grappled",
+        "incapacitated",
+        "paralyzed",
+        "petrified",
+        "poisoned",
+        "prone",
+        "restrained",
+        "stunned"
+      ],
+      "attacks": [
+        {
+          "id": "swarm-of-grasping-hands-0",
+          "name": "Swarm of Grasping Hands",
+          "attack_bonus": 4,
+          "damage": [
+            {
+              "dice": "4d8+2",
+              "type": "necrotic"
+            }
+          ],
+          "range": 5,
+          "long_range": 5,
+          "riders": [
+            {
+              "kind": "prone",
+              "max_target_size": "medium",
+              "duration": "until_stand"
+            }
+          ]
+        }
+      ],
+      "actions": [],
+      "traits": [
+        {
+          "id": "swarm"
+        }
+      ]
     },
     {
       "id": "warrior-veteran",
@@ -12200,9 +12462,6 @@
     "commoner": [
       "Training"
     ],
-    "constrictor-snake": [
-      "Constrict (rider)"
-    ],
     "copper-dragon-wyrmling": [
       "Slowing Breath"
     ],
@@ -12380,21 +12639,8 @@
     "stirge": [
       "Proboscis (rider)"
     ],
-    "swarm-of-bats": [
-      "Swarm"
-    ],
-    "swarm-of-insects": [
-      "Swarm"
-    ],
-    "swarm-of-piranhas": [
-      "Swarm"
-    ],
-    "swarm-of-rats": [
-      "Swarm"
-    ],
     "swarm-of-ravens": [
-      "Cacophony",
-      "Swarm"
+      "Cacophony"
     ],
     "troll-limb": [
       "Regeneration",
@@ -12521,9 +12767,6 @@
     "giant-boar": [
       "Bloodied Fury"
     ],
-    "giant-constrictor-snake": [
-      "Constrict (rider)"
-    ],
     "giant-crocodile": [
       "Hold Breath"
     ],
@@ -12627,7 +12870,6 @@
       "Vile Appearance"
     ],
     "shambling-mound": [
-      "Engulf (rider)",
       "Lightning Absorption"
     ],
     "silver-dragon-wyrmling": [
@@ -12638,12 +12880,6 @@
       "Incubus Form",
       "Multiattack",
       "Shape-Shift (Bonus Action: form)"
-    ],
-    "swarm-of-crawling-claws": [
-      "Swarm"
-    ],
-    "swarm-of-venomous-snakes": [
-      "Swarm"
     ],
     "troll": [
       "Loathsome Limbs (4/Day)",

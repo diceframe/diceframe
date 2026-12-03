@@ -50,7 +50,7 @@ class NpcStateApplier:
                 logger.info("新 NPC 已注册: %s (hp=%d armor=%d)", npc_name, base_hp, base_armor)
         if len(instance.npcs) >= 500:
             logger.warning(
-                "NPC 数量已达 %d，建议 DM 手动清理不再需要的 NPC 数据，"
+                "NPC 数量已达 %d，建议 GM 手动清理不再需要的 NPC 数据，"
                 "或使用 WebUI 角色管理页面删除无用 NPC",
                 len(instance.npcs),
             )

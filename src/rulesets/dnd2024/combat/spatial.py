@@ -136,7 +136,7 @@ def normalize_position(raw: Any, board: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def normalize_positions(
-    raw: Any, board: Mapping[str, Any],
+    raw: Any, board: Mapping[str, Any], *, share: frozenset[str] = frozenset(),
 ) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, Mapping) or not raw:
         raise SpatialError(
@@ -149,7 +149,7 @@ def normalize_positions(
         if not actor:
             raise SpatialError("INVALID_POSITION", "spatial position actor id is empty")
         result[actor] = normalize_position(value, board)
-    _reject_overlaps(result, "GRID_START_OVERLAP")
+    _reject_overlaps(result, "GRID_START_OVERLAP", share)
     return result
 
 
@@ -198,16 +198,26 @@ def occupied_cells(position: Mapping[str, Any]) -> set[tuple[int, int]]:
     }
 
 
-def _reject_overlaps(positions: Mapping[str, Mapping[str, Any]], code: str) -> None:
+def _reject_overlaps(
+    positions: Mapping[str, Mapping[str, Any]], code: str,
+    share: frozenset[str] = frozenset(),
+) -> None:
+    """Two tokens may only share a cell when one of them is a swarm.
+
+    开局的坐标同样是"占据"的一部分：群体和生物同格开局是合法的（它本来就能站在
+    别人身上），而 `combat.started` 的重放会走同一条检查，所以豁免必须在这里，
+    不能只在移动入口。
+    """
+
     claimed: dict[tuple[int, int], str] = {}
     for actor_id in sorted(positions):
         for cell in occupied_cells(positions[actor_id]):
             other = claimed.get(cell)
-            if other is not None:
+            if other is not None and actor_id not in share and other not in share:
                 raise SpatialError(
                     code, f"{other} and {actor_id} occupy the same cell {cell}",
                 )
-            claimed[cell] = actor_id
+            claimed.setdefault(cell, actor_id)
 
 
 def chebyshev(first: Mapping[str, Any], second: Mapping[str, Any]) -> int:
@@ -309,6 +319,48 @@ def move_cost_ft(
     return distance_ft(board, position_of(combat, actor_id), target)
 
 
+def _intent_swarm_ids(payload: Mapping[str, Any]) -> frozenset[str]:
+    """swarm 档案 id，从 `combat.start` 的意图里取（此时 combat 还不存在）。"""
+
+    found: set[str] = set()
+    for enemy in payload.get("enemies") or []:
+        if not isinstance(enemy, Mapping):
+            continue
+        traits = enemy.get("traits") or []
+        if not isinstance(traits, list):
+            continue
+        if _declares_swarm(traits):
+            found.add(f"enemy:{enemy.get('id')}")
+    return frozenset(found)
+
+
+def _declares_swarm(traits: Any) -> bool:
+    if not isinstance(traits, list):
+        return False
+    return any(
+        isinstance(row, Mapping) and str(row.get("id") or "") == "swarm"
+        for row in traits
+    )
+
+
+def swarm_actor_ids(combat: Mapping[str, Any]) -> frozenset[str]:
+    """Actors whose stat block declares the ``swarm`` trait.
+
+    这里重复了一遍 ``primitives.trait_ids`` 的判定，是**故意的**：spatial 是叶子
+    模块，整个文件不 import 任何战斗包内的东西（否则 move/占据与 reducer 会成环）。
+    重复的是三行谓词，不是规则。
+    """
+
+    enemies = combat.get("enemies") or {}
+    if not isinstance(enemies, Mapping):
+        return frozenset()
+    return frozenset(
+        f"enemy:{enemy_id}"
+        for enemy_id, enemy in enemies.items()
+        if isinstance(enemy, Mapping) and _declares_swarm(enemy.get("traits"))
+    )
+
+
 def check_move(
     combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
     *, budget_ft: int, approach_sources: Iterable[str] = (),
@@ -330,14 +382,21 @@ def check_move(
     if chebyshev(start, target) == 0:
         raise SpatialError("GRID_MOVE_NO_DISTANCE", "target cell is the current cell")
     positions = combat.get("spatial_position") or {}
+    # S0-MM10C：群体可以与他人共享格子，而且**双向**——它走进别人的格子、
+    # 别人走进它的格子都成立。原文是 "occupy another creature's space and vice
+    # versa"，所以两条都要放行，只放一条等于只读了一半。
+    sharing = swarm_actor_ids(combat)
+    mover_shares_space = str(actor_id) in sharing
     claimed: dict[tuple[int, int], str] = {}
     for other_id, other in positions.items():
         if str(other_id) == str(actor_id) or not isinstance(other, Mapping):
             continue
+        if str(other_id) in sharing:
+            continue
         for cell in occupied_cells(other):
             claimed[cell] = str(other_id)
     for cell in occupied_cells(target):
-        if cell in claimed:
+        if cell in claimed and not mover_shares_space:
             raise SpatialError(
                 "GRID_MOVE_CELL_OCCUPIED",
                 f"target cell {cell} is occupied by {claimed[cell]}",
@@ -415,7 +474,9 @@ def start_input(
     if "board" not in payload:
         raise SpatialError("INVALID_BOARD", "spatial_positions requires board")
     board = normalize_board(payload.get("board"))
-    positions = normalize_positions(payload.get("spatial_positions"), board)
+    positions = normalize_positions(
+        payload.get("spatial_positions"), board, share=_intent_swarm_ids(payload),
+    )
     return board, positions
 
 
@@ -455,7 +516,9 @@ def apply_started(combat: dict[str, Any], event: Mapping[str, Any]) -> None:
     """
 
     board = normalize_board(event.get("board"))
-    positions = normalize_positions(event.get("spatial_position"), board)
+    positions = normalize_positions(
+        event.get("spatial_position"), board, share=swarm_actor_ids(combat),
+    )
     initiative = [str(actor) for actor in combat.get("initiative") or []]
     missing = sorted(actor for actor in initiative if actor not in positions)
     if missing:
@@ -508,9 +571,15 @@ def _sign(value: int) -> int:
 def _occupied_by_other(
     combat: Mapping[str, Any], actor_id: str, candidate: Mapping[str, Any],
 ) -> bool:
+    sharing = swarm_actor_ids(combat)
+    if str(actor_id) in sharing:
+        # 群体走到哪都不被占格拦住：推挤、传送、寻路读的是同一条判定。
+        return False
     claimed: set[tuple[int, int]] = set()
     for other_id, other in (combat.get("spatial_position") or {}).items():
         if str(other_id) == str(actor_id) or not isinstance(other, Mapping):
+            continue
+        if str(other_id) in sharing:
             continue
         for cell in occupied_cells(other):
             claimed.add(cell)

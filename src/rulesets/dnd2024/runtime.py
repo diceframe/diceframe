@@ -176,6 +176,9 @@ class Dnd2024Runtime:
 
     runtime_id = "core:dnd2024"
     runtime_version = 1
+    # The generic scene-to-board bridge reads this metadata; the D&D 2024 grid
+    # contract is the only owner of its distance metric.
+    distance_metric = combat_spatial.DISTANCE_METRIC
     # 显式 rest option 契约：generic rest service 只转发这里声明的请求字段；
     # 未声明该能力的 ruleset 不会收到 D&D 专属的 attunement / prepared_spells /
     # land_terrain / free_cast / recovery 参数。land_terrain 是 Circle of the Land

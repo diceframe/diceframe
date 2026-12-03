@@ -9,6 +9,7 @@ from copy import deepcopy
 from typing import Any
 
 from src.engine.modules import session_stats
+from src.localization.messages import t
 from src.engine.staged_transaction import (
     StagedGameTransaction,
     snapshot_domain_projection,
@@ -78,20 +79,20 @@ async def plan_and_commit(
                 if prepare_error:
                     return prepare_error
                 if not isinstance(prepared_intent, dict):
-                    return _rejection(None, "INVALID_INTENT_SHAPE", "Invalid prepared intent")
+                    return _rejection(None, "INVALID_INTENT_SHAPE", t("webui.services.hosted_combat.invalid_prepared_intent"))
             initial = runtime.resolve_intent(staged, prepared_intent, rng)
             if not isinstance(initial, dict) or not initial.get("ok"):
-                return _rejection(initial, "INTENT_REJECTED", "Intent rejected")
+                return _rejection(initial, "INTENT_REJECTED", t("webui.services.hosted_combat.intent_rejected"))
             batch = initial.get("event_batch")
             if not isinstance(batch, dict):
-                return {"ok": False, "code": "INVALID_EVENT_BATCH", "error_code": "INVALID_EVENT_BATCH", "error": "Invalid event batch"}
+                return {"ok": False, "code": "INVALID_EVENT_BATCH", "error_code": "INVALID_EVENT_BATCH", "error": t("webui.services.hosted_combat.invalid_event_batch")}
             before_apply = snapshot_domain_projection(staged)
             applied = runtime.apply_event_batch(staged, batch)
             outcome = classify_apply_result(
                 applied, state_changed=snapshot_domain_projection(staged) != before_apply,
             )
             if outcome == "rejected":
-                return _rejection(applied, "INTENT_REJECTED", "Event batch rejected")
+                return _rejection(applied, "INTENT_REJECTED", t("webui.services.hosted_combat.event_batch_rejected"))
             if outcome == "noop":
                 return {
                     "ok": True, "resumed": False, "committed": False, "applied": False,
@@ -132,24 +133,24 @@ async def plan_and_commit(
         session_stats.touch(staged)
     except (ValueError, KeyError, TypeError):
         logger.warning("Hosted combat plan rejected before publication", exc_info=True)
-        return {"ok": False, "code": "AUTOMATIC_TURN_FAILED", "error_code": "AUTOMATIC_TURN_FAILED", "error": "Combat plan rejected; refresh and retry"}
+        return {"ok": False, "code": "AUTOMATIC_TURN_FAILED", "error_code": "AUTOMATIC_TURN_FAILED", "error": t("webui.services.hosted_combat.automatic_turn_failed")}
     # Do not hold any live authority, processing or state lock across model I/O.
     # Gameplay writes are never administrative: ENDED/frozen saves must fail
     # the run_writable() gate rather than being mutated by hosted combat.
     async with instance.authoritative_write() as entered:
         if not entered:
-            return {"ok": False, "code": "AUTOMATIC_PLAN_STALE", "error_code": "AUTOMATIC_PLAN_STALE", "error": "Game is being rewritten; retry later"}
+            return {"ok": False, "code": "AUTOMATIC_PLAN_STALE", "error_code": "AUTOMATIC_PLAN_STALE", "error": t("webui.services.hosted_combat.rewrite_in_progress")}
         async with instance._lock:
             if (
                 instance.run_id != transaction.before.run_id
                 or chooser.admission_check()
             ):
-                return {"ok": False, "code": "AUTOMATIC_PLAN_STALE", "error_code": "AUTOMATIC_PLAN_STALE", "error": "Game or AI configuration changed; refresh and retry"}
+                return {"ok": False, "code": "AUTOMATIC_PLAN_STALE", "error_code": "AUTOMATIC_PLAN_STALE", "error": t("webui.services.hosted_combat.plan_stale")}
             error = await preflight()
             if error:
                 return error
             if not transaction.matches(instance):
-                return {"ok": False, "code": "AUTOMATIC_PLAN_STALE", "error_code": "AUTOMATIC_PLAN_STALE", "error": "Game or AI configuration changed; refresh and retry"}
+                return {"ok": False, "code": "AUTOMATIC_PLAN_STALE", "error_code": "AUTOMATIC_PLAN_STALE", "error": t("webui.services.hosted_combat.plan_stale")}
             transaction.publish(instance, verified=True)
             try:
                 await save(instance)

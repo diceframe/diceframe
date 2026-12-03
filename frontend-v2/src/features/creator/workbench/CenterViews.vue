@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
 import { creatorSyncCopyByZh } from '../copy'
+import { creatorEditorCopyByZh } from '../editorCopy'
 import { computeContentOverview } from '../contentOverview'
 import { manuscriptPaths, parseSections } from '../manuscript/structure'
 import { renderSafeMarkdown } from '@/utils/markdown'
@@ -12,6 +13,7 @@ import type { SchemaDescriptor } from './schema'
 import { appendArrayItem, applyField, cloneJson, getArray, getPath, setArrayItem, setPath } from './schema'
 import { descriptorFromValue } from './derive'
 import SchemaForm from './SchemaForm.vue'
+import CodeSourceEditor from './CodeSourceEditor.vue'
 
 const props = defineProps<{
   files: Record<string, string>
@@ -36,12 +38,19 @@ const emit = defineEmits<{
 }>()
 
 const syncCopy = computed(() => creatorSyncCopyByZh(props.zh))
+const editorCopy = computed(() => creatorEditorCopyByZh(props.zh))
 const overview = computed(() => computeContentOverview(props.files, props.kind, props.zh))
 
 // ── Source editor ───────────────────────────────────────────
 const advanced = ref(false)
 const draft = ref('')
+const sourceDirty = computed(() => advanced.value && Boolean(props.path) && draft.value !== (props.path ? (props.files[props.path] || '') : ''))
 function startAdvanced() { draft.value = props.path ? (props.files[props.path] || '') : ''; advanced.value = true }
+function stopAdvanced() {
+  if (sourceDirty.value && !window.confirm(editorCopy.value.discardSourceReadonly)) return
+  advanced.value = false
+  draft.value = props.path ? (props.files[props.path] || '') : ''
+}
 function saveSource() { if (props.path) emit('save', props.path, draft.value) }
 
 // ── Adventure structure: prefer the compiled graph, fall back to headings ──
@@ -241,7 +250,18 @@ const assetGroups = computed(() => {
 // ── Markdown doc (README / design notes) ────────────────────
 const docEditing = ref(false)
 const docDraft = ref('')
+const docDirty = computed(() => docEditing.value && Boolean(props.path) && docDraft.value !== (props.path ? (props.files[props.path] || '') : ''))
+const hasUnsavedChanges = computed(() => sourceDirty.value || docDirty.value)
+function confirmDiscard(): boolean {
+  if (!hasUnsavedChanges.value) return true
+  return window.confirm(editorCopy.value.discardEditorLeave)
+}
 function startDocEdit() { docDraft.value = props.path ? (props.files[props.path] || '') : ''; docEditing.value = true }
+function stopDocEdit() {
+  if (docDirty.value && !window.confirm(editorCopy.value.discardDocPreview)) return
+  docEditing.value = false
+  docDraft.value = props.path ? (props.files[props.path] || '') : ''
+}
 function saveDoc() { if (props.path) emit('save', props.path, docDraft.value) }
 
 // ── Generic JSON form (pack manifest, locales, other adventure JSON) ──
@@ -455,6 +475,8 @@ watch(
 watch(() => props.refreshToken, () => {
   if (props.path) syncActiveViewFromFiles(false)
 })
+
+defineExpose({ hasUnsavedChanges, confirmDiscard })
 </script>
 
 <template>
@@ -633,13 +655,23 @@ watch(() => props.refreshToken, () => {
 
   <!-- Markdown doc (README / design notes) -->
   <div v-else-if="view === 'doc'" class="cw-body">
-    <div class="cw-head"><strong>{{ path ? path.split('/').pop() : '—' }}</strong><span class="cw-meta">{{ path }}</span><span class="cw-spacer"></span>
+    <div class="cw-head"><strong>{{ path ? path.split('/').pop() : '—' }}</strong><span class="cw-meta">{{ path }}</span>
+      <span v-if="docDirty" class="cw-dirty" data-testid="doc-dirty-dot">● {{ editorCopy.unsavedBadge }}</span>
+      <span class="cw-spacer"></span>
       <button v-if="!docEditing" type="button" class="cw-btn" @click="startDocEdit">{{ zh ? '编辑' : 'Edit' }}</button>
-      <button v-else type="button" class="cw-btn" @click="docEditing = false">{{ zh ? '预览' : 'Preview' }}</button>
-      <button v-if="path" type="button" class="cw-btn" @click="emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <button v-else type="button" class="cw-btn" @click="stopDocEdit">{{ zh ? '预览' : 'Preview' }}</button>
+      <button v-if="path" type="button" class="cw-btn" @click="confirmDiscard() && emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
       <NButton v-if="docEditing" size="small" type="primary" :loading="busy" @click="saveDoc">{{ zh ? '保存' : 'Save' }}</NButton>
     </div>
-    <textarea v-if="docEditing" v-model="docDraft" class="cw-codeedit" spellcheck="false" :aria-label="zh ? 'Markdown 编辑器' : 'Markdown editor'"></textarea>
+    <CodeSourceEditor
+      v-if="docEditing"
+      v-model="docDraft"
+      :path="path"
+      :zh="zh"
+      :busy="busy"
+      :label="editorCopy.markdownEditorLabel"
+      @save="saveDoc"
+    />
     <div v-else class="cw-scroll"><div class="cw-wrap"><div class="cw-prose cw-docpreview safe-markdown" v-html="renderMd(path ? (files[path] || '') : '')"></div></div></div>
   </div>
 
@@ -706,13 +738,23 @@ watch(() => props.refreshToken, () => {
 
   <!-- Source file -->
   <div v-else class="cw-body">
-    <div class="cw-head"><strong>{{ path || '—' }}</strong><span class="cw-spacer"></span>
-      <button v-if="hasStructuredForm" type="button" class="cw-btn" @click="emit('form')">{{ zh ? '返回表格' : 'Back to form' }}</button>
-      <button type="button" class="cw-btn" :class="{ primary: advanced }" @click="advanced ? advanced = false : startAdvanced()">{{ advanced ? (zh ? '只读' : 'Read-only') : (zh ? '高级编辑' : 'Advanced') }}</button>
+    <div class="cw-head"><strong>{{ path || '—' }}</strong>
+      <span v-if="sourceDirty" class="cw-dirty" data-testid="source-dirty-dot">● {{ editorCopy.unsavedBadge }}</span>
+      <span class="cw-spacer"></span>
+      <button v-if="hasStructuredForm" type="button" class="cw-btn" @click="confirmDiscard() && emit('form')">{{ zh ? '返回表格' : 'Back to form' }}</button>
+      <button type="button" class="cw-btn" :class="{ primary: advanced }" @click="advanced ? stopAdvanced() : startAdvanced()">{{ advanced ? (zh ? '只读' : 'Read-only') : (zh ? '高级编辑' : 'Advanced') }}</button>
       <NButton v-if="advanced" size="small" type="primary" :loading="busy" @click="saveSource">{{ zh ? '保存' : 'Save' }}</NButton>
       <button v-if="path" type="button" class="cw-link danger" @click="emit('remove', path)">{{ zh ? '删除' : 'Delete' }}</button>
     </div>
-    <textarea v-if="advanced" v-model="draft" class="cw-codeedit" spellcheck="false" :aria-label="zh ? '源文件编辑器' : 'Source editor'"></textarea>
+    <CodeSourceEditor
+      v-if="advanced"
+      v-model="draft"
+      :path="path"
+      :zh="zh"
+      :busy="busy"
+      :label="editorCopy.sourceEditorLabel"
+      @save="saveSource"
+    />
     <div v-else class="cw-scroll"><pre class="cw-code">{{ path ? (files[path] || '') : '' }}</pre></div>
   </div>
 </template>
@@ -723,6 +765,7 @@ watch(() => props.refreshToken, () => {
 .cw-head strong { font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cw-spacer { flex: 1; }
 .cw-meta { font-size: 11px; color: var(--df-text-muted); }
+.cw-dirty { font-size: 11px; font-weight: 600; color: var(--df-warning, #e0a34a); white-space: nowrap; }
 .cw-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px clamp(14px, 5%, 40px); }
 .cw-wrap { max-width: 680px; margin: 0 auto; display: grid; gap: 14px; }
 .cw-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }

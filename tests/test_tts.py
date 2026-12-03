@@ -470,8 +470,17 @@ async def test_web_speech_preview_uses_fixed_sample_text(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_local_kokoro_config_catalog_and_archetype_resolution(tmp_path, monkeypatch):
+    import hashlib
+
+    from src.tts import local_models
     from src.tts.local_models import ESPEAK_FILES, INSTALL_META, MODEL_ID, REQUIRED_FILES
     from src.tts.providers import _normalize_remote_voice_payload
+
+    # 真实校验会读取文件字节，用小体积 fixture 对应的真实哈希替换官方 pin。
+    fixture = b"kokoro"
+    fixture_sha = hashlib.sha256(fixture).hexdigest()
+    fixture_pins = {rel: fixture_sha for rel in (*REQUIRED_FILES, *ESPEAK_FILES)}
+    monkeypatch.setattr(local_models, "PINNED_FILE_SHA256", fixture_pins)
 
     update = prepare_config_update({"tts_provider": "browser"}, {"tts_provider": "local-kokoro"})
     assert update.error == ""
@@ -493,10 +502,10 @@ async def test_local_kokoro_config_catalog_and_archetype_resolution(tmp_path, mo
     for rel in (*REQUIRED_FILES, *ESPEAK_FILES):
         target = model_dir / rel
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(b"kokoro")
-        files_meta[rel] = {"size": 6, "sha256": "0" * 64}
+        target.write_bytes(fixture)
+        files_meta[rel] = {"size": len(fixture), "sha256": fixture_pins[rel]}
     (model_dir / INSTALL_META).write_text(
-        __import__("json").dumps({"total_bytes": 6 * len(files_meta), "files": files_meta}),
+        __import__("json").dumps({"total_bytes": len(fixture) * len(files_meta), "files": files_meta}),
         encoding="utf-8",
     )
     assert service.local_tts_status()["installed"] is True

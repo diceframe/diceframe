@@ -51,6 +51,27 @@ def size_at_most(size: str, limit: str) -> bool:
     return SIZE_CODES.index(size) <= SIZE_CODES.index(limit)
 
 
+def save_action_target_size_error(
+    action: Mapping[str, Any], target: Mapping[str, Any], target_id: str,
+) -> str:
+    """Return why ``target`` violates the action's ``max_target_size``.
+
+    Empty string means the target is allowed.  Unknown sizes fail closed, but
+    report themselves separately from "too large" so the log names the real
+    cause.  Both the standalone save-action entry and the Multiattack entry use
+    this, so the two never drift apart.
+    """
+    declared = action.get("max_target_size")
+    if declared is None:
+        return ""
+    size = str(target.get("size") or "")
+    if size_at_most(size, str(declared)):
+        return ""
+    if size not in SIZE_CODES:
+        return f"save action target {target_id} has no known size"
+    return f"save action target {target_id} is too large for this action"
+
+
 def slot_available(economy: Mapping[str, Any] | None, slot: str) -> bool:
     """Whether the actor still holds the named action-economy slot.
 
@@ -568,12 +589,14 @@ def rider_condition(rider: Mapping[str, Any]) -> str:
     return ""
 
 
-# S0-MM3d：八个高频被动特质。闭集 id，一个特质一种拼写；参数与 id 一起
+# S0-MM3d：九个高频被动特质。闭集 id，一个特质一种拼写；参数与 id 一起
 # 声明，未知 id 或未知参数都 fail closed —— 加载成功但从不生效的特质，比
 # 拒绝加载更糟。
 TRAIT_IDS = frozenset({
     "magic_resistance", "amphibious", "legendary_resistance", "pack_tactics",
     "spider_climb", "water_breathing", "flyby", "amorphous",
+    # S0-MM10C：群体可以与他人共享格子，双方都行。
+    "swarm",
 })
 # 每个特质允许的参数。空集表示"这个特质就是事实本身"，没有可调的东西。
 TRAIT_PARAMS: dict[str, frozenset[str]] = {
@@ -585,6 +608,7 @@ TRAIT_PARAMS: dict[str, frozenset[str]] = {
     "water_breathing": frozenset(),
     "flyby": frozenset(),
     "amorphous": frozenset(),
+    "swarm": frozenset(),
 }
 # 传奇抗性的默认次数：SRD 的"3/日（巢穴 4/日）"取前一条，巢穴变体属于
 # 巢穴行动，本片不做。

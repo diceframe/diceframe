@@ -2,8 +2,24 @@
 from __future__ import annotations
 
 import json
+import logging
+
 from aiohttp import web
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, require_content_owner
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(exc: BaseException) -> web.Response:
+    logger.warning("module resource request rejected: %s", exc)
+    return web.json_response(
+        error_payload(
+            "webui.routes.module_resources.invalid_module_resource_request",
+            code="invalid_module_resource_request",
+        ),
+        status=400,
+    )
 
 
 async def list_resources(request: web.Request) -> web.Response:
@@ -12,7 +28,7 @@ async def list_resources(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).module_resources(request.match_info["module_id"])
     except (ValueError, TypeError, OSError, KeyError) as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_resource_request"}, status=400)
+        return _failure(exc)
     return web.json_response(result)
 
 
@@ -39,7 +55,7 @@ async def read_or_fork(request: web.Request) -> web.Response:
         else:
             result = api.commit_module_fork(module_id, body)
     except (ValueError, TypeError, OSError, KeyError) as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_resource_request"}, status=400)
+        return _failure(exc)
     return web.json_response(result)
 
 
@@ -52,7 +68,7 @@ async def asset(request: web.Request) -> web.StreamResponse:
             raise ValueError("invalid module asset selector")
         path = _get_api(request).module_resource_asset(request.match_info["module_id"], json.loads(selector))
     except (ValueError, TypeError, OSError, KeyError) as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_resource_request"}, status=400)
+        return _failure(exc)
     return web.FileResponse(path)
 
 

@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import web
 
+from src.webui.errors import error_payload
 from src.webui.services.adventures import MAX_ADVENTURE_PACKAGE_BYTES
 from src.webui.routes._common import require_content_owner
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
+    logger.warning("adventure route rejected %s: %s", key, exc)
+    return web.json_response(
+        error_payload(f"webui.routes.adventures.{key}", code=code), status=status,
+    )
 
 
 def _get_api(request: web.Request):
@@ -37,7 +49,9 @@ async def api_adventure_detail(request: web.Request) -> web.Response:
             request.match_info["adventure_id"], request.query.get("language", ""),
         )
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "adventure_not_found"}, status=404)
+        return _failure(
+            "adventure_not_found", exc, code="adventure_not_found", status=404,
+        )
     return web.json_response(result)
 
 
@@ -53,13 +67,9 @@ async def api_adventure_copy(request: web.Request) -> web.Response:
             str(body.get("language") or ""),
         )
     except (ValueError, PermissionError) as exc:
-        return web.json_response(
-            {
-                "ok": False,
-                "error": str(exc),
-                "error_code": "adventure_request_rejected",
-            },
-            status=_status_for_error(exc),
+        return _failure(
+            "adventure_request_rejected", exc,
+            code="adventure_request_rejected", status=_status_for_error(exc),
         )
     return web.json_response(result, status=201)
 
@@ -75,13 +85,9 @@ async def api_adventure_create(request: web.Request) -> web.Response:
             body, str(body.get("language") or ""),
         )
     except (ValueError, PermissionError) as exc:
-        return web.json_response(
-            {
-                "ok": False,
-                "error": str(exc),
-                "error_code": "adventure_request_rejected",
-            },
-            status=_status_for_error(exc),
+        return _failure(
+            "adventure_request_rejected", exc,
+            code="adventure_request_rejected", status=_status_for_error(exc),
         )
     return web.json_response(result, status=201)
 
@@ -98,13 +104,9 @@ async def api_adventure_update(request: web.Request) -> web.Response:
             str(body.get("language") or ""),
         )
     except (ValueError, PermissionError) as exc:
-        return web.json_response(
-            {
-                "ok": False,
-                "error": str(exc),
-                "error_code": "adventure_request_rejected",
-            },
-            status=_status_for_error(exc),
+        return _failure(
+            "adventure_request_rejected", exc,
+            code="adventure_request_rejected", status=_status_for_error(exc),
         )
     return web.json_response(result)
 
@@ -115,13 +117,9 @@ async def api_adventure_delete(request: web.Request) -> web.Response:
     try:
         result = _get_api(request).delete_adventure(request.match_info["adventure_id"])
     except (ValueError, PermissionError) as exc:
-        return web.json_response(
-            {
-                "ok": False,
-                "error": str(exc),
-                "error_code": "adventure_request_rejected",
-            },
-            status=_status_for_error(exc),
+        return _failure(
+            "adventure_request_rejected", exc,
+            code="adventure_request_rejected", status=_status_for_error(exc),
         )
     return web.json_response(result)
 
@@ -134,7 +132,9 @@ async def api_adventure_export(request: web.Request) -> web.Response:
             request.match_info["adventure_id"],
         )
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "adventure_not_found"}, status=404)
+        return _failure(
+            "adventure_not_found", exc, code="adventure_not_found", status=404,
+        )
     return web.Response(
         body=payload,
         content_type="application/zip",
@@ -147,11 +147,10 @@ async def api_adventure_import(request: web.Request) -> web.Response:
         return denied
     if request.content_type != "multipart/form-data":
         return web.json_response(
-            {
-                "ok": False,
-                "error": "adventure import requires multipart/form-data",
-                "error_code": "adventure_import_multipart_required",
-            },
+            error_payload(
+                "webui.routes.adventures.adventure_import_multipart_required",
+                code="adventure_import_multipart_required",
+            ),
             status=400,
         )
     payload = bytearray()
@@ -173,9 +172,9 @@ async def api_adventure_import(request: web.Request) -> web.Response:
                 payload.extend(chunk)
         result = _get_api(request).import_adventure(bytes(payload), directory_id)
     except ValueError as exc:
-        return web.json_response(
-            {"ok": False, "error": str(exc), "error_code": "adventure_import_failed"},
-            status=400,
+        return _failure(
+            "adventure_import_failed", exc,
+            code="adventure_import_failed", status=400,
         )
     return web.json_response(result, status=201)
 

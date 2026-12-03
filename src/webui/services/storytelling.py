@@ -12,6 +12,9 @@ from src.engine.game_instance import GameState
 from src.engine.modules import storytelling
 from src.engine.story import public_story
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.storytelling"
 
 
 @dataclass(frozen=True)
@@ -50,7 +53,7 @@ class StorytellingService:
     async def set_mode(self, game_key: str, value: Any) -> dict[str, Any]:
         instance = self._instance(game_key)
         if instance is None:
-            return {"ok": False, "error_code": "GAME_NOT_FOUND", "error": "游戏不存在"}
+            return error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND")
         if not isinstance(value, str) or value not in storytelling.MODES:
             return {
                 "ok": False,
@@ -114,7 +117,7 @@ class StorytellingService:
     ) -> dict[str, Any]:
         instance = self._instance(game_key)
         if instance is None:
-            return {"ok": False, "error_code": "GAME_NOT_FOUND", "error": "游戏不存在"}
+            return error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND")
         speaker_key = str(speaker_id or "")
         if storytelling.SPEAKER_ID_RE.fullmatch(speaker_key) is None:
             return {"ok": False, "error_code": "INVALID_SPEAKER_ID", "error": t("webui.services.storytelling.speaker_id_invalid")}
@@ -164,7 +167,7 @@ class StorytellingService:
     async def merge_speakers(self, game_key: str, source: Any, target: Any) -> dict[str, Any]:
         instance = self._instance(game_key)
         if instance is None:
-            return {"ok": False, "error_code": "GAME_NOT_FOUND", "error": "游戏不存在"}
+            return error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND")
         if (not isinstance(source, str) or not isinstance(target, str)
                 or not source.startswith("g_") or source == target
                 or storytelling.SPEAKER_ID_RE.fullmatch(source) is None
@@ -202,7 +205,7 @@ class StorytellingService:
         """Return the bounded public cast from every selected story entry."""
         instance = self._instance(game_key)
         if instance is None:
-            return {"ok": False, "error_code": "GAME_NOT_FOUND", "error": "游戏不存在"}
+            return error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND")
         roster: dict[str, dict[str, Any]] = {}
         order: list[str] = []
         try:

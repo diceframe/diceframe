@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import logging
+
 from aiohttp import web
 
 from src.plugin_host.package_limits import MAX_PLUGIN_PACKAGE_BYTES
 from src.webui.access_control import SEAT_TOKEN_HEADER
+from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
 from src.localization.messages import t
+
+logger = logging.getLogger("trpg")
+
+
+def _failure(key: str, exc: BaseException, *, code: str, status: int) -> web.Response:
+    logger.warning("module route rejected %s: %s", key, exc)
+    return web.json_response(error_payload(key, code=code), status=status)
 
 
 def _viewer_is_gm(request: web.Request) -> bool:
@@ -72,7 +82,8 @@ async def api_module_cover(request: web.Request) -> web.StreamResponse:
     try:
         path = _get_api(request).module_cover_file(request.match_info["module_id"])
     except KeyError as exc:
-        raise web.HTTPNotFound(text=str(exc)) from exc
+        logger.warning("module cover not found: %s", exc)
+        raise web.HTTPNotFound(text=t("webui.routes.modules.cover_not_found")) from exc
     # URL 带版本号，版本不变图就不变，所以可以让浏览器长期缓存。
     return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
@@ -127,7 +138,10 @@ async def api_module_import_preview(request: web.Request) -> web.Response:
             return web.json_response({"ok": False, "error": t("webui.routes.modules.preview_dfplugin_only"), "error_code": "route_modules_preview_dfplugin_only"}, status=400)
         result = _get_api(request).preview_module_import(payload)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_request"}, status=400)
+        return _failure(
+            "webui.routes.modules.invalid_module_request", exc,
+            code="invalid_module_request", status=400,
+        )
     return web.json_response(result, status=200 if result.get("ok") else 400)
 
 
@@ -167,7 +181,16 @@ async def api_module_import(request: web.Request) -> web.Response:
             return web.json_response({"ok": False, "error": t("webui.routes.modules.install_dfplugin_only"), "error_code": "route_modules_install_dfplugin_only"}, status=400)
         result = await _get_api(request).import_module(payload, overwrite)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_request"}, status=400)
+        logger.warning("module import rejected: %s", exc)
+        detail = str(exc).strip()
+        return web.json_response(
+            {
+                "ok": False,
+                "error": detail or t("webui.routes.modules.invalid_module_request"),
+                "error_code": "invalid_module_request",
+            },
+            status=400,
+        )
     return web.json_response(result, status=200 if result.get("ok") else 400)
 
 
@@ -200,7 +223,10 @@ async def api_external_module_preview(request: web.Request) -> web.Response:
             return web.json_response({"ok": False, "error": t("webui.routes.modules.external_metadata_missing"), "error_code": "route_modules_external_metadata_missing"}, status=400)
         result = _get_api(request).preview_external_module_import(payload, filename)
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_request"}, status=400)
+        return _failure(
+            "webui.routes.modules.invalid_module_request", exc,
+            code="invalid_module_request", status=400,
+        )
     return web.json_response(result, status=200 if result.get("ok") else 422)
 
 
@@ -210,13 +236,31 @@ async def api_module_marketplace_install(request: web.Request) -> web.Response:
         return denied
     try:
         body = await request.json()
-        if not isinstance(body, dict):
-            raise ValueError(t("webui.routes.modules.body_must_be_json_object"))
+    except ValueError as exc:
+        return _failure(
+            "webui.routes.modules.body_must_be_json_object", exc,
+            code="invalid_module_request", status=400,
+        )
+    if not isinstance(body, dict):
+        return web.json_response(
+            error_payload("webui.routes.modules.body_must_be_json_object", code="invalid_module_request"),
+            status=400,
+        )
+    try:
         result = await _get_api(request).install_marketplace_module(
             request.match_info["module_id"], bool(body.get("overwrite")),
         )
     except ValueError as exc:
-        return web.json_response({"ok": False, "error": str(exc), "error_code": "invalid_module_request"}, status=400)
+        logger.warning("module marketplace install rejected: %s", exc)
+        detail = str(exc).strip()
+        return web.json_response(
+            {
+                "ok": False,
+                "error": detail or t("webui.routes.modules.invalid_module_request"),
+                "error_code": "invalid_module_request",
+            },
+            status=400,
+        )
     return web.json_response(result, status=200 if result.get("ok") else 400)
 
 

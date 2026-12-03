@@ -30,6 +30,14 @@ const en = {
   toolRuler: 'Measure',
   rulerHint: 'Drag on the board to measure distance',
   cellsUnit: 'cells',
+  quickBattle: 'Quick Battle',
+  quickBattleBusy: 'Creating…',
+  quickBattleEmptyCta: 'Create Quick Battle (auto-place party & enemies)',
+  quickBattleReady: (count: number) => `Quick Battle scene ready (${count} tokens placed)`,
+  missingBgTitle: 'This scene has no background image yet',
+  missingBgHint: 'If imported from FVTT JSON without images, upload a background in the editor, create a separate scene from the game map background, or ask DF Agent to generate a top-down battlemap.',
+  missingBgNewFromMap: 'New scene from map background',
+  missingBgUploadInEditor: 'Upload in editor',
 }
 type Copy = typeof en
 const values: Partial<Record<Locale, Copy>> = {
@@ -64,6 +72,14 @@ const values: Partial<Record<Locale, Copy>> = {
     toolRuler: '测距',
     rulerHint: '在棋盘上拖拽测量距离',
     cellsUnit: '格',
+    quickBattle: '一键快速战场',
+    quickBattleBusy: '创建中…',
+    quickBattleEmptyCta: '一键生成快速战场（自动放置队伍与敌人棋子）',
+    quickBattleReady: (count: number) => `快速战场已创建并激活（自动放置 ${count} 枚棋子）`,
+    missingBgTitle: '当前场景还没有底图（网格画布模式）',
+    missingBgHint: '如果是从 FVTT 仅导入了 JSON，可在场景编辑器直接为当前场景上传底图、用本局地图底图新建场景，或在右下角 DF 助手中让 AI 生成俯视战术地图。',
+    missingBgNewFromMap: '用地图底图新建场景',
+    missingBgUploadInEditor: '打开编辑器上传底图',
   },
 }
 export function tacticalSceneCopy(locale: Locale): Copy { return values[locale] || en }

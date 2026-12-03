@@ -249,14 +249,14 @@ def gameplay_tools(deps: GameplayToolDependencies) -> tuple[AgentTool, ...]:
                 "expected_revision": args["expected_revision"]}
         body.update(_payload(args, {"run_id", "operation_id", "expected_revision"}))
         return await _call(deps.recovery.mutate, args["game_key"], viewer, args["action"], body)
-    tools.append(_tool("mutate_resource_recovery", "Request, approve or claim an authoritative rest or CoC resource recovery",
+    tools.append(_tool("mutate_resource_recovery", "Request, approve or claim an authoritative rest or ruleset resource recovery",
         obj(recovery_props, ("game_key", "run_id", "action", "expected_revision")), recovery_mutate,
         mutation=True, guard=recovery_guard, domain="recovery", effect="write"))
 
     def read_recovery(args: dict, owner: str) -> Any:
         _game, viewer = instance(args, owner)
         return deps.recovery.get(args["game_key"], viewer)
-    tools.append(_tool("get_recovery_status", "Read member-safe CoC recovery sources, receipts and intermissions",
+    tools.append(_tool("get_recovery_status", "Read member-safe ruleset recovery sources, receipts and intermissions",
         obj(game_prop, ("game_key",)), read_recovery, domain="recovery", effect="read"))
 
     if deps.room_preferences is not None:

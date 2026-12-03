@@ -18,6 +18,9 @@ from src.lorebook.activation import DEFAULT_VECTOR_ACTIVATION
 from src.lorebook.exporter import export_lorebook_native, export_lorebook_v3
 from src.lorebook.store import LorebookIdentityConflict
 from src.localization.messages import t
+from src.webui.errors import error_payload
+
+_NS = "webui.services.lorebooks"
 
 #: Canonical defaults for a *newly created* entry. Legacy adapter drafts and the
 #: world-copy / NPC compatibility paths keep their own historical defaults; these
@@ -204,9 +207,9 @@ def _identity_conflict(exc: LorebookIdentityConflict) -> dict[str, Any]:
 def create_lorebook(deps: LorebookDependencies, book: dict[str, Any]) -> dict[str, Any]:
     book = _without_identity(dict(book))
     if not str(book.get("id") or "").strip() or not str(book.get("name") or "").strip():
-        return {"ok": False, "error": "id and name are required", "error_code": "lorebook_id_and_name_required"}
+        return error_payload(f"{_NS}.id_and_name_required", code="lorebook_id_and_name_required")
     if deps.lorebook.get_lorebook(book["id"]):
-        return {"ok": False, "error": "Lorebook already exists", "error_code": "lorebook_exists"}
+        return error_payload(f"{_NS}.lorebook_exists", code="lorebook_exists")
     try:
         deps.lorebook.create_lorebook(book)
     except LorebookIdentityConflict as exc:
@@ -215,7 +218,7 @@ def create_lorebook(deps: LorebookDependencies, book: dict[str, Any]) -> dict[st
 
 def update_lorebook(deps: LorebookDependencies, book_id: str, updates: dict[str, Any]) -> dict[str, Any]:
     if deps.lorebook.get_lorebook(book_id) is None:
-        return {"ok": False, "error": "Lorebook not found", "error_code": "lorebook_not_found"}
+        return error_payload(f"{_NS}.lorebook_not_found", code="lorebook_not_found")
     deps.lorebook.update_lorebook(book_id, _without_identity(dict(updates)))
     return {"ok": True, "book": deps.lorebook.get_lorebook(book_id)}
 
@@ -224,20 +227,20 @@ def delete_lorebook(deps: LorebookDependencies, book_id: str) -> dict[str, Any]:
         deleted = deps.lorebook.delete_lorebook(book_id)
     except ValueError as exc:
         return {"ok": False, "error": str(exc), "error_code": "lorebook_delete_rejected"}
-    return {"ok": deleted, **({} if deleted else {"error": "Lorebook not found", "error_code": "lorebook_not_found"}), "book_id": book_id}
+    return {"ok": deleted, **({} if deleted else error_payload(f"{_NS}.lorebook_not_found", code="lorebook_not_found")), "book_id": book_id}
 
 def list_lorebook_bindings(deps: LorebookDependencies, book_id: str) -> dict[str, Any]:
     if deps.lorebook.get_lorebook(book_id) is None:
-        return {"ok": False, "error": "Lorebook not found", "error_code": "lorebook_not_found", "bindings": []}
+        return {**error_payload(f"{_NS}.lorebook_not_found", code="lorebook_not_found"), "bindings": []}
     return {"ok": True, "bindings": [b for b in deps.lorebook.list_bindings() if b.get("book_id") == book_id]}
 
 def create_lorebook_binding(deps: LorebookDependencies, book_id: str, binding: dict[str, Any]) -> dict[str, Any]:
     if deps.lorebook.get_lorebook(book_id) is None:
-        return {"ok": False, "error": "Lorebook not found", "error_code": "lorebook_not_found"}
+        return error_payload(f"{_NS}.lorebook_not_found", code="lorebook_not_found")
     payload = dict(binding)
     payload["book_id"] = book_id
     if not str(payload.get("id") or "").strip():
-        return {"ok": False, "error": "id is required", "error_code": "binding_id_required"}
+        return error_payload(f"{_NS}.binding_id_required", code="binding_id_required")
     deps.lorebook.bind_lorebook(payload)
     return {"ok": True, "binding": next((b for b in deps.lorebook.list_bindings() if b["id"] == payload["id"]), None)}
 
@@ -247,7 +250,7 @@ def update_lorebook_binding(deps: LorebookDependencies, binding_id: str, updates
     except ValueError as exc:
         return {"ok": False, "error": str(exc), "error_code": "binding_update_rejected"}
     if not changed:
-        return {"ok": False, "error": "Binding not found", "error_code": "binding_not_found"}
+        return error_payload(f"{_NS}.binding_not_found", code="binding_not_found")
     return {"ok": True, "binding": next((b for b in deps.lorebook.list_bindings() if b["id"] == binding_id), None)}
 
 def delete_lorebook_binding(deps: LorebookDependencies, binding_id: str) -> dict[str, Any]:
@@ -255,18 +258,18 @@ def delete_lorebook_binding(deps: LorebookDependencies, binding_id: str) -> dict
         deleted = deps.lorebook.delete_binding(binding_id)
     except ValueError as exc:
         return {"ok": False, "error": str(exc), "error_code": "binding_delete_rejected"}
-    return {"ok": deleted, **({} if deleted else {"error": "Binding not found", "error_code": "binding_not_found"}), "binding_id": binding_id}
+    return {"ok": deleted, **({} if deleted else error_payload(f"{_NS}.binding_not_found", code="binding_not_found")), "binding_id": binding_id}
 
 def list_lorebook_entries(deps: LorebookDependencies, book_id: str) -> dict[str, Any]:
     book = deps.lorebook.get_lorebook(book_id)
     if not book:
-        return {"ok": False, "error": "Lorebook not found", "error_code": "lorebook_not_found", "entries": []}
+        return {**error_payload(f"{_NS}.lorebook_not_found", code="lorebook_not_found"), "entries": []}
     return {"ok": True, "book": book, "entries": deps.lorebook.list_book_entries(book_id)}
 
 def save_lorebook_entry(deps: LorebookDependencies, book_id: str, entry: dict[str, Any]) -> dict[str, Any]:
     book_id = str(book_id or "")
     if deps.lorebook.get_lorebook(book_id) is None:
-        return {"ok": False, "error": "Lorebook not found", "error_code": "book_not_found"}
+        return error_payload(f"{_NS}.lorebook_not_found", code="book_not_found")
     payload = dict(entry)
     payload["book_id"] = book_id
     payload.setdefault("id", f"{book_id}:entry:{time.time_ns()}")
@@ -276,8 +279,8 @@ def save_lorebook_entry(deps: LorebookDependencies, book_id: str, entry: dict[st
         # Ownership isolation: entry.id is a global canonical PK, but it may
         # only be rewritten through the book that actually owns it.
         if not deps.lorebook.update_book_entry(book_id, entry_id, payload):
-            return {"ok": False, "error": "Entry belongs to another lorebook",
-                    "error_code": "entry_book_mismatch", "entry_id": entry_id}
+            return {**error_payload(f"{_NS}.entry_book_mismatch", code="entry_book_mismatch"),
+                    "entry_id": entry_id}
         saved = get_book_entry(book_id, entry_id) if callable(get_book_entry) else deps.lorebook.get_entry(entry_id)
         return {"ok": True, "entry": saved}
     # Canonical new-entry defaults apply on create only. An update must be
@@ -301,18 +304,17 @@ def move_lorebook_entry(
 
     target_book_id = str(target_book_id or "")
     if deps.lorebook.get_lorebook(str(book_id or "")) is None:
-        return {"ok": False, "error": "Lorebook not found", "error_code": "book_not_found"}
+        return error_payload(f"{_NS}.lorebook_not_found", code="book_not_found")
     if not target_book_id or deps.lorebook.get_lorebook(target_book_id) is None:
-        return {"ok": False, "error": "Target lorebook not found",
-                "error_code": "target_book_not_found"}
+        return error_payload(f"{_NS}.target_lorebook_not_found", code="target_book_not_found")
     if not deps.lorebook.move_entry(str(book_id), target_book_id, str(entry_id or "")):
         # Distinguish "no such entry" from "that entry belongs to another
         # book": the second is an ownership conflict, not a 404.
         if deps.lorebook.get_entry(str(entry_id or "")) is not None:
-            return {"ok": False, "error": "Entry belongs to another lorebook",
-                    "error_code": "entry_book_mismatch", "entry_id": str(entry_id)}
-        return {"ok": False, "error": "Entry not found in this lorebook",
-                "error_code": "entry_not_found", "entry_id": str(entry_id)}
+            return {**error_payload(f"{_NS}.entry_book_mismatch", code="entry_book_mismatch"),
+                    "entry_id": str(entry_id)}
+        return {**error_payload(f"{_NS}.entry_not_found", code="entry_not_found"),
+                "entry_id": str(entry_id)}
     return {
         "ok": True, "entry": deps.lorebook.get_entry(str(entry_id)),
         "entry_id": str(entry_id), "book_id": target_book_id,
@@ -323,16 +325,16 @@ def delete_lorebook_entry(deps: LorebookDependencies, book_id: str, entry_id: st
     # entry that lives in book B.
     book_id = str(book_id or "")
     if deps.lorebook.get_lorebook(book_id) is None:
-        return {"ok": False, "error": "Lorebook not found", "error_code": "book_not_found"}
+        return error_payload(f"{_NS}.lorebook_not_found", code="book_not_found")
     if not deps.lorebook.delete_book_entry(book_id, str(entry_id or "")):
-        return {"ok": False, "error": "Entry not found in this lorebook",
-                "error_code": "entry_not_found", "entry_id": entry_id}
+        return {**error_payload(f"{_NS}.entry_not_found", code="entry_not_found"),
+                "entry_id": entry_id}
     return {"ok": True, "entry_id": entry_id}
 
 def export_lorebook(deps: LorebookDependencies, book_id: str) -> dict[str, Any]:
     book = deps.lorebook.get_lorebook(book_id)
     if not book:
-        return {"ok": False, "error": "Lorebook not found", "error_code": "lorebook_not_found"}
+        return error_payload(f"{_NS}.lorebook_not_found", code="lorebook_not_found")
     v3 = export_lorebook_v3(deps.lorebook, book_id)
     return {"ok": True, "format": "lorebook_v3", **v3,
             "native_backup": export_lorebook_native(deps.lorebook, book_id)}
@@ -343,7 +345,7 @@ async def lorebook_activation_preview(deps: LorebookDependencies, payload: dict[
     instance = deps.get_instance(game_key) if game_key else None
     retriever = deps.get_lore_retriever()
     if instance is None or retriever is None:
-        return {"ok": False, "error": "game_key must reference an active game", "error_code": "game_not_found"}
+        return error_payload(f"{_NS}.game_key_inactive", code="game_not_found")
     viewer: Any = payload.get("viewer") if isinstance(payload.get("viewer"), dict) else {}
     viewer_is_gm = bool(viewer.get("is_gm", True))
     viewer_uid = str(viewer.get("uid") or "")
@@ -435,9 +437,9 @@ def _binding_error(binding: Any) -> dict[str, Any] | None:
     if binding is None:
         return None
     if not isinstance(binding, dict):
-        return {"ok": False, "error": "binding must be an object", "error_code": "binding_not_an_object"}
+        return error_payload(f"{_NS}.binding_not_object", code="binding_not_an_object")
     if "scope_kind" not in binding:
-        return {"ok": False, "error": "binding requires a canonical scope_kind", "error_code": "invalid_scope_kind"}
+        return error_payload(f"{_NS}.binding_scope_kind_required", code="invalid_scope_kind")
     try:
         normalize_scope_kind(binding.get("scope_kind"))
     except ValueError as exc:
@@ -458,12 +460,15 @@ def commit_lorebook_import(
     draft = draft_lorebook_import(payload)
     preview_payload = dict(payload)
     if duplicate_policy not in {"update", "duplicate", "skip"}:
-        return {"ok": False, "error": "invalid duplicate policy", "error_code": "invalid_duplicate_policy"}
+        return error_payload(f"{_NS}.invalid_duplicate_policy", code="invalid_duplicate_policy")
     # Changing the explicit conflict choice is part of confirmation. Fence the
     # content and catalog against the originally reviewed plan first.
     current = preview_lorebook_import(deps, preview_payload)
     if (current.get("commit_plan") or {}).get("unresolved_references"):
-        return {"ok": False, "code": "IMPORT_UNRESOLVED_REFERENCES", "error_code": "IMPORT_UNRESOLVED_REFERENCES", "error": "Import has unresolved content references"}
+        return {
+            **error_payload(f"{_NS}.import_unresolved_references", code="IMPORT_UNRESOLVED_REFERENCES"),
+            "code": "IMPORT_UNRESOLVED_REFERENCES",
+        }
     if plan_digest:
         if str(current.get("plan_digest") or "") != str(plan_digest):
             return {"ok": False, "code": "IMPORT_PLAN_STALE", "error": t("webui.services.lorebooks.import_preview_expired"), "error_code": "IMPORT_PLAN_STALE"}
@@ -473,11 +478,7 @@ def commit_lorebook_import(
         return {"ok": True, "skipped": True, "entries": 0, "warnings": list(draft.warnings)}
     if duplicate_policy == "duplicate":
         if book_id:
-            return {
-            "ok": False,
-            "error": "duplicate requires a new book target",
-            "error_code": "duplicate_target_required",
-        }
+            return error_payload(f"{_NS}.duplicate_target_required", code="duplicate_target_required")
         import uuid
         book_id = f"import:copy:{uuid.uuid4().hex}"
     elif matched and not book_id:
@@ -488,11 +489,7 @@ def commit_lorebook_import(
             if (book.get("source_kind"), book.get("source_id"), external) == (ref["source_kind"], ref["source_id"], ref["id"]):
                 candidates.append(str(book["id"]))
         if len(candidates) > 1:
-            return {
-                "ok": False,
-                "error": "multiple matching books; select an explicit existing target",
-                "error_code": "lorebook_target_ambiguous",
-            }
+            return error_payload(f"{_NS}.lorebook_target_ambiguous", code="lorebook_target_ambiguous")
         if candidates:
             book_id = candidates[0]
     # Validate the requested binding before any canonical write so a bad
@@ -528,11 +525,11 @@ def commit_lorebook_plan(deps: LorebookDependencies, body: dict[str, Any]) -> di
     from src.lorebook.import_plan import execute_lorebook_plan, plan_lorebook_import
 
     if not isinstance(body.get("payload"), dict):
-        return {"ok": False, "error": "payload must be an object", "error_code": "invalid_payload"}
+        return error_payload(f"{_NS}.payload_not_object", code="invalid_payload")
     if body.get("book_id"):
         # A plan targets the Book its identity resolves to; importing into an
         # arbitrary Book stays on the legacy route.
-        return {"ok": False, "error": "book_id cannot be combined with a plan",
+        return {"ok": False, "error": t(f"{_NS}.book_id_with_plan"),
                 "error_code": BOOK_ID_NOT_ALLOWED}
     binding = body.get("binding")
     invalid = _binding_error(binding)
@@ -548,7 +545,7 @@ def commit_lorebook_plan(deps: LorebookDependencies, body: dict[str, Any]) -> di
     if str(body.get("plan_digest") or "") != current_digest:
         return {
             "ok": False, "error_code": PLAN_STALE,
-            "error": "the server state changed since the preview; review the new plan",
+            "error": t(f"{_NS}.plan_stale"),
             "preview": preview_lorebook_import(deps, body),
         }
     try:
@@ -560,7 +557,7 @@ def commit_lorebook_plan(deps: LorebookDependencies, body: dict[str, Any]) -> di
             # A binding is applied with the Book it belongs to; an answer
             # that writes nothing must not silently drop it.
             return {"ok": False, "error_code": BINDING_REQUIRES_WRITE,
-                    "error": "a binding can only be applied with update, duplicate or create"}
+                    "error": t(f"{_NS}.binding_requires_write")}
         result = execute_lorebook_plan(deps.lorebook, plan, decision, binding=binding)
     except PlanDecisionError as exc:
         return {"ok": False, "error": str(exc), "error_code": exc.code}

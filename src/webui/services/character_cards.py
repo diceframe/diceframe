@@ -29,6 +29,7 @@ from src.webui.character_card_projection import (
     dedupe_cards,
     has_card_provenance,
     is_plugin_card,
+    project_card_preview,
 )
 from src.localization.messages import t as translate
 from src.webui.errors import error_payload
@@ -263,6 +264,11 @@ def list_character_cards(
         )
         if metadata is not None:
             visible["ruleset_runtime"] = metadata
+        try:
+            visible["card_preview"] = project_card_preview(visible)
+        except Exception:
+            # One malformed legacy card must not break the whole library listing.
+            pass
         visible_cards.append(visible)
     return {"cards": visible_cards, "total": len(visible_cards)}
 

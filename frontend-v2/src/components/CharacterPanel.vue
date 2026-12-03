@@ -8,6 +8,7 @@ import { buildSpecialStats, primaryResourceList } from '@/utils/play'
 import { useLocale } from '@/composables/useLocale'
 import PortraitImage from '@/components/PortraitImage.vue'
 import SidebarRowIcon from '@/components/SidebarRowIcon.vue'
+import GameGlyph, { type GameGlyphName } from '@/components/icons/GameGlyph.vue'
 import Modal from '@/components/ui/Modal.vue'
 import LevelUpDialog from '@/components/admin/LevelUpDialog.vue'
 import GeneratedImageThumbnail from '@/components/common/GeneratedImageThumbnail.vue'
@@ -41,6 +42,46 @@ const hasHp = computed(() => {
   )
 })
 const hpPct = computed(() => Math.max(0, Math.min(100, hp.value.current / Math.max(1, hp.value.max) * 100)))
+const hpToneClass = computed(() => {
+  if (hp.value.max <= 0) return 'hp-tone-healthy'
+  if (hpPct.value <= 25) return 'hp-tone-critical'
+  if (hpPct.value <= 55) return 'hp-tone-warn'
+  return 'hp-tone-healthy'
+})
+const characterLevel = computed<number | null>(() => {
+  const rs = cs.value.ruleset_character as Record<string, unknown> | undefined
+  const prog = rs && typeof rs === 'object' ? (rs.progression as Record<string, unknown> | undefined) : undefined
+  const raw = prog?.level ?? cs.value.level
+  const n = Number(raw)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null
+})
+const characterSubtitle = computed(() => {
+  const parts: string[] = []
+  for (const val of [cs.value.race, cs.value.class]) {
+    const s = String(val || '').trim()
+    if (s && !parts.includes(s)) parts.push(s)
+  }
+  if (!parts.length && cs.value.identity && typeof cs.value.identity === 'object') {
+    for (const [k, v] of Object.entries(cs.value.identity)) {
+      if (k === 'background') continue
+      const s = String(v || '').trim()
+      if (s && !parts.includes(s)) parts.push(s)
+      if (parts.length >= 2) break
+    }
+  }
+  return parts.join(' · ')
+})
+const totalItemCount = computed(() => equipment.value.length + inventory.value.length + keyItems.value.length)
+function resourceGlyph(key: string): GameGlyphName {
+  const normalized = String(key || '').toLowerCase().replace(/[^a-z0-9]+/g, '_')
+  if (normalized === 'hp' || normalized === 'health' || normalized === 'hit_points') return 'heart'
+  if (normalized === 'sanity' || normalized === 'san') return 'eye'
+  if (normalized === 'luck') return 'sparkle'
+  if (normalized === 'qi' || normalized === 'mana' || normalized === 'mp' || normalized === 'magic') return 'spell'
+  if (normalized === 'stamina' || normalized === 'energy' || normalized === 'endurance') return 'boots'
+  if (normalized.includes('shield') || normalized.includes('barrier') || normalized.includes('armor')) return 'shield'
+  return 'd20'
+}
 const gold = computed(() => getCurrencyAmount(cs.value))
 // canonical 金额统一经 formatter（25 美分 → $0.25），无 currency_system 时回退「label 金额」。
 const goldText = computed(() => formatCurrencyAmount(
@@ -149,10 +190,11 @@ function skillTitle(s: string | CharacterSkill): string {
 
 const levelUpPoints = computed(() => Number(cs.value.level_up_points || 0))
 const statusLabel = computed(() => {
-  const s = String(cs.value.status || '')
+  const s = String(cs.value.status || '').trim().toLowerCase()
+  if (!s || s === 'active' || s === 'normal' || s === 'alive') return ''
   if (s === 'downed') return t('statusDowned')
   if (s === 'stable') return t('statusStable')
-  return s
+  return String(cs.value.status || '')
 })
 const deathSaves = computed<{ success: number; failure: number } | null>(() => {
   const ds = cs.value.death_saves
@@ -180,47 +222,54 @@ function submitLevelUp(attrs: Record<string, number>) {
 
 <template>
   <section class="panel character" v-if="player">
-    <header>
-      <h2>{{ t('characterStatus') }}</h2>
+    <header class="character-panel-head">
+      <h2 class="character-status-pill"><GameGlyph name="d20" :size="13" />{{ t('characterStatus') }}</h2>
     </header>
     <div class="character-profile">
       <div class="character-portrait-shell">
         <button v-if="portraitEditable" type="button" class="portrait-edit-button" :title="t('clickToChangeAvatar')" @click="emit('portrait-click')">
-          <PortraitImage :portrait="cs.portrait" :rule-id="String(ruleMeta?.rule_id || '')" :seed="player.user_id" :name="player.character_name" :size="64" />
+          <PortraitImage :portrait="cs.portrait" :rule-id="String(ruleMeta?.rule_id || '')" :seed="player.user_id" :name="player.character_name" :size="72" />
           <span>{{ t('changeAvatar') }}</span>
         </button>
-        <PortraitImage v-else :portrait="cs.portrait" :rule-id="String(ruleMeta?.rule_id || '')" :seed="player.user_id" :name="player.character_name" :size="64" />
+        <PortraitImage v-else :portrait="cs.portrait" :rule-id="String(ruleMeta?.rule_id || '')" :seed="player.user_id" :name="player.character_name" :size="72" />
+        <span v-if="characterLevel" class="character-level-seal">Lv.{{ characterLevel }}</span>
         <HonorBadgePin v-if="showHonorPin" :size="24" clickable instance-id="char" class="character-honor-pin" />
       </div>
       <div class="character-title">
         <h3>{{ player.character_name }}</h3>
-        <span v-if="cs.deceased" class="tag tag-deceased">{{ t('unavailable') }}</span>
-        <span v-if="cs.status" class="tag tag-warn">{{ statusLabel }}</span>
-        <span class="gold">{{ goldText }}</span>
+        <p v-if="characterSubtitle" class="character-subtitle">{{ characterSubtitle }}</p>
+        <div v-if="cs.deceased || statusLabel" class="character-status-tags">
+          <span v-if="cs.deceased" class="tag tag-deceased">{{ t('unavailable') }}</span>
+          <span v-if="statusLabel" class="tag tag-warn">{{ statusLabel }}</span>
+        </div>
+        <div v-if="goldText" class="gold character-gold-pill"><GameGlyph name="coin" :size="13" />{{ goldText }}</div>
       </div>
     </div>
     <div class="character-vitals">
-      <template v-if="hasHp">
-        <div class="hp stat-hp"><span>HP</span><strong>{{ hp.max > 0 ? `${hp.current} / ${hp.max}` : hp.current }}</strong></div>
-        <div v-if="hp.max > 0" class="hpbar stat-hp"><i :style="{ width: hpPct + '%' }" /></div>
-      </template>
+      <div v-if="hasHp" class="stat-row stat-hp-card" :class="hpToneClass">
+        <div class="hp">
+          <span class="stat-label"><GameGlyph name="heart" :size="13" /> HP</span>
+          <strong>{{ hp.max > 0 ? `${hp.current} / ${hp.max}` : hp.current }}</strong>
+        </div>
+        <div v-if="hp.max > 0" class="hpbar"><i :style="{ width: hpPct + '%' }" /></div>
+      </div>
       <div v-if="deathSaves && cs.status === 'downed'" class="stat-row">
-        <div class="stat-head"><span class="stat-label">{{ t('deathSaves') }}</span><strong>{{ deathSaves.success }}✓ / {{ deathSaves.failure }}✗</strong></div>
+        <div class="stat-head"><span class="stat-label"><GameGlyph name="hourglass" :size="13" /> {{ t('deathSaves') }}</span><strong>{{ deathSaves.success }}✓ / {{ deathSaves.failure }}✗</strong></div>
       </div>
 
       <div v-for="s in specials" :key="s.key" class="stat-row" :class="s.color">
-        <div class="stat-head"><span class="stat-label">{{ s.name }}</span><strong>{{ s.current }}{{ s.max ? ' / ' + s.max : '' }}</strong></div>
+        <div class="stat-head"><span class="stat-label"><GameGlyph :name="resourceGlyph(s.key)" :size="13" /> {{ s.name }}</span><strong>{{ s.current }}{{ s.max ? ' / ' + s.max : '' }}</strong></div>
         <div v-if="s.max" class="hpbar"><i :style="{ width: pct(s.current, s.max) + '%' }" /></div>
       </div>
 
       <div v-for="r in primaries" :key="r.key" class="stat-row" :class="resourceColor(r.key)">
-        <div class="stat-head"><span class="stat-label">{{ r.label }}</span><strong>{{ r.max > 0 ? `${r.current} / ${r.max}` : r.current }}</strong></div>
+        <div class="stat-head"><span class="stat-label"><GameGlyph :name="resourceGlyph(r.key)" :size="13" /> {{ r.label }}</span><strong>{{ r.max > 0 ? `${r.current} / ${r.max}` : r.current }}</strong></div>
         <div v-if="r.max > 0" class="hpbar"><i :style="{ width: pct(r.current, r.max) + '%' }" /></div>
       </div>
     </div>
 
     <div v-if="levelUpPoints > 0" class="level-up-notice">
-      <span>{{ t('pointsToAllocate', { points: levelUpPoints }) }}</span>
+      <span class="level-up-copy"><GameGlyph name="crown" :size="14" />{{ t('pointsToAllocate', { points: levelUpPoints }) }}</span>
       <button type="button" class="primary" @click="showLevelUp = true">{{ t('allocateAttributePointsWithCount', { points: levelUpPoints }) }}</button>
     </div>
     <LevelUpDialog
@@ -235,14 +284,14 @@ function submitLevelUp(attrs: Record<string, number>) {
     <div class="chips character-attributes">
       <span v-for="a in attrs" :key="a.key"><small>{{ a.name }}</small> <strong>{{ a.value }}</strong></span>
     </div>
-    <button v-if="showAdvancedCenter" type="button" class="character-center-trigger" @click="emit('open-character-center')">{{ t('advancedCharacterCenter') }}</button>
-    <details class="character-detail-block"><summary><SidebarRowIcon :icon="Zap" />{{ t('skills') }}</summary>
-      <div class="chips">
-        <span v-for="(s, i) in cs.skills || []" :key="'s' + i" :title="skillTitle(s) || undefined">{{ label(s) }}<template v-if="typeof s === 'object' && s.value !== undefined"> {{ s.value }}</template></span>
+    <button v-if="showAdvancedCenter" type="button" class="character-center-trigger" @click="emit('open-character-center')"><GameGlyph name="scroll" :size="15" /><span>{{ t('advancedCharacterCenter') }}</span></button>
+    <details class="character-detail-block"><summary><SidebarRowIcon :icon="Zap" /><span>{{ t('skills') }}</span><small v-if="(cs.skills || []).length" class="detail-count-badge">{{ (cs.skills || []).length }}</small></summary>
+      <div class="chips skill-chips">
+        <span v-for="(s, i) in cs.skills || []" :key="'s' + i" class="skill-chip" :title="skillTitle(s) || undefined">{{ label(s) }}<b v-if="typeof s === 'object' && s.value !== undefined" class="skill-val">{{ s.value }}</b></span>
       </div>
       <button v-if="(cs.skills || []).length" type="button" class="item-view-all" @click="showSkillsModal = true">{{ t('viewAllDetails') }}</button>
     </details>
-    <details class="character-detail-block"><summary><SidebarRowIcon :icon="Backpack" />{{ t('equipmentAndInventory') }}</summary>
+    <details class="character-detail-block"><summary><SidebarRowIcon :icon="Backpack" /><span>{{ t('equipmentAndInventory') }}</span><small v-if="totalItemCount" class="detail-count-badge">{{ totalItemCount }}</small></summary>
       <div class="item-groups">
         <div v-if="equipment.length" class="item-group">
           <span class="item-label item-label-equipment">{{ t('equipment') }}</span>
@@ -331,26 +380,58 @@ function submitLevelUp(attrs: Record<string, number>) {
   background: var(--df-surface-1);
   color: var(--df-text);
 }
-.character > header {
+.character > header.character-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   min-height: 28px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--df-border-soft);
 }
-.character > header h2 {
+.character-status-pill {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--df-accent-strong);
-  font-size: 0.95rem;
+  font-size: 0.78rem;
+  line-height: 1;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 35%);
   letter-spacing: .04em;
+  white-space: nowrap;
+}
+.character-gold-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--df-warning) 38%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-canvas) 54%, transparent);
+  backdrop-filter: blur(6px);
+  color: var(--df-warning);
+  font-size: 0.72rem;
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.character-status-pill :deep(svg), .character-gold-pill :deep(svg) {
+  display: block;
 }
 .character-profile {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
+  align-items: end;
+  gap: 12px;
   padding: 9px;
   border: 1px solid var(--df-border-soft);
-  border-radius: var(--df-radius-sm, 8px);
+  border-radius: var(--df-radius-md, 10px);
   background: var(--df-surface-2, var(--df-surface-1));
 }
 .character-portrait-shell {
@@ -359,49 +440,88 @@ function submitLevelUp(attrs: Record<string, number>) {
   align-self: flex-start;
   flex-shrink: 0;
 }
+.character-level-seal {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  z-index: 3;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--df-accent-strong), var(--df-accent));
+  color: var(--df-on-accent);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
+}
 .character-honor-pin {
   position: absolute;
   right: -6px;
   bottom: -6px;
   z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
   padding: 2px;
   border-radius: 999px;
   background: var(--df-surface-1, #0c1724);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55), 0 0 0 1px color-mix(in srgb, var(--df-accent) 45%, transparent);
 }
+.character-honor-pin :deep(.honor-badge-pin) {
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
 .portrait-edit-button {
   position: relative;
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 64px;
+  width: 72px;
+  height: 72px;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--df-border-soft);
-  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--df-accent) 45%, var(--df-border-soft));
+  border-radius: 11px;
   background: var(--df-control-bg, var(--df-surface-1));
   color: var(--df-text);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, .34);
   cursor: pointer;
 }
-/* 悬浮提示的定位交给 styles/shared.css 的 .portrait-edit-button>span:last-child：
-   那里用 left:50% + translateX(-50%) 居中，并且只在 hover/focus 时显示。
-   这里再写一份 inset/背景会覆盖掉居中规则，把文字挤到头像外面。 */
-.portrait-edit-button:hover { border-color: var(--df-accent); }
-.character-title { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; min-width: 0; }
-.character-title h3 { flex: 1 1 100%; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.12rem; }
-.character-title .gold { margin-left: auto; color: var(--df-warning); font-size: .82rem; font-weight: 700; }
-.character-vitals { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
-.hp, .stat-row {
-  --resource-color: var(--df-accent);
-  min-width: 0;
-  padding: 7px 9px;
-  border: 1px solid var(--df-border-soft);
-  border-radius: var(--df-radius-sm, 8px);
-  background: var(--df-surface-2, var(--df-surface-1));
+.portrait-edit-button:hover { border-color: var(--df-accent-strong); }
+.character-title { display: grid; gap: 4px; min-width: 0; padding-bottom: 2px; }
+.character-title h3 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--df-font-title); font-size: 1.15rem; line-height: 1.25; }
+.character-subtitle { margin: 0; color: var(--df-text-secondary); font-size: 0.76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.character-status-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.character-title .character-gold-pill {
+  justify-self: end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+  color: var(--df-warning);
+  font-size: 0.82rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
-.stat-row,
-.hp.stat-hp { border-color: color-mix(in srgb, var(--resource-color) 42%, var(--df-border-soft)); background: color-mix(in srgb, var(--resource-color) 7%, var(--df-surface-2, var(--df-surface-1))); }
-.stat-row .stat-label, .stat-row .stat-head strong, .hp.stat-hp span, .hp.stat-hp strong { color: color-mix(in srgb, var(--resource-color) 78%, var(--df-text)); }
+.character-vitals { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; }
+.stat-row {
+  --resource-color: var(--df-accent);
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--resource-color) 38%, var(--df-border-soft));
+  border-radius: var(--df-radius-md, 9px);
+  background: color-mix(in srgb, var(--resource-color) 8%, var(--df-surface-2, var(--df-surface-1)));
+}
+.stat-hp-card { grid-column: 1 / -1; }
+.stat-hp-card.hp-tone-healthy { --resource-color: var(--df-success-strong, #58b38e); }
+.stat-hp-card.hp-tone-warn { --resource-color: var(--df-warning, #d39b4d); }
+.stat-hp-card.hp-tone-critical { --resource-color: var(--df-danger-strong, #e17a69); }
+.stat-row .stat-label, .stat-row .stat-head strong, .stat-hp-card .hp strong { color: color-mix(in srgb, var(--resource-color) 76%, var(--df-text)); }
 .stat-hp { --resource-color: #e36b68; }
 .stat-sanity { --resource-color: #b989d6; }
 .stat-luck { --resource-color: #f5c842; }
@@ -411,23 +531,54 @@ function submitLevelUp(attrs: Record<string, number>) {
 .stat-humanity { --resource-color: #5fd38d; }
 .stat-heat { --resource-color: #ff6b6b; }
 .stat-resource { --resource-color: var(--df-interactive); }
-.hp { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.hp span, .stat-label { color: var(--df-text-muted); font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.hp { grid-column: 1 / -1; }
-.hp strong, .stat-head strong { font-size: .9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hpbar { grid-column: 1 / -1; height: 5px; overflow: hidden; border-radius: 999px; background: var(--df-border-soft); }
-.hpbar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--resource-color, var(--df-danger, #c65b5b)) 72%, #fff), var(--resource-color, var(--df-accent))); transition: width .2s ease; }
-.stat-row { grid-column: 1 / -1; }
-.stat-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.character-attributes, .character-specials { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 6px; }
+.hp { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0; border: 0; background: transparent; }
+.stat-label { display: inline-flex; align-items: center; gap: 5px; color: var(--df-text-muted); font-size: .72rem; font-weight: 700; letter-spacing: .04em; }
+.hp strong, .stat-head strong { font-size: .88rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hpbar { grid-column: 1 / -1; height: 6px; overflow: hidden; border-radius: 999px; background: color-mix(in srgb, var(--df-canvas) 55%, var(--df-border-soft)); }
+.hpbar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--resource-color, var(--df-danger, #c65b5b)) 72%, #fff), var(--resource-color, var(--df-accent))); transition: width .24s ease; }
+.stat-row:not(.stat-hp-card) { grid-column: 1 / -1; }
+.stat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.character-attributes, .character-specials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .attribute, .special-stat { padding: 7px 8px; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-sm, 8px); background: var(--df-surface-2, var(--df-surface-1)); }
-.character-attributes > span { display: block; padding: 7px 8px; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-sm, 8px); background: var(--df-surface-2, var(--df-surface-1)); font-size: .8rem; font-weight: 650; }
+.character-attributes > span {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 7px 6px;
+  border: 1px solid var(--df-border-soft);
+  border-radius: var(--df-radius-md, 9px);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--df-surface-3) 42%, var(--df-surface-2)), var(--df-surface-2));
+  font-size: .78rem;
+  font-weight: 650;
+  text-align: center;
+  transition: border-color .16s ease, transform .16s ease;
+}
+.character-attributes > span:hover {
+  border-color: color-mix(in srgb, var(--df-accent) 45%, var(--df-border-soft));
+  transform: translateY(-1px);
+}
+.character-attributes > span small { color: var(--df-text-muted); font-size: .68rem; font-weight: 600; }
+.character-attributes > span strong { font-family: var(--df-font-title); font-size: 1.02rem; font-weight: 750; color: var(--df-accent-strong); font-variant-numeric: tabular-nums; line-height: 1.15; }
 .attribute-name, .special-stat-name { display: block; overflow: hidden; color: var(--df-text-muted); font-size: .7rem; text-overflow: ellipsis; white-space: nowrap; }
 .attribute-value, .special-stat-value { display: block; margin-top: 2px; font-size: 1rem; font-weight: 750; font-variant-numeric: tabular-nums; }
-.character-detail-block { border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-sm, 8px); background: var(--df-surface-2, var(--df-surface-1)); }
-.character-detail-block > summary { padding: 8px 10px; color: var(--df-text); cursor: pointer; font-size: .82rem; font-weight: 700; list-style-position: inside; }
-.character-detail-block > summary::marker { color: var(--df-accent); }
-.character-detail-block > .chips, .character-detail-block > .item-groups { padding: 0 10px 9px; }
+.character-detail-block { border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-md, 9px); background: color-mix(in srgb, var(--df-surface-2, var(--df-surface-1)) 88%, transparent); }
+.character-detail-block > summary { display: flex; align-items: center; gap: 7px; padding: 8px 10px; color: var(--df-text); cursor: pointer; font-size: .8rem; font-weight: 700; list-style: none; }
+.character-detail-block > summary > span { margin-right: auto; }
+.character-detail-block > summary::-webkit-details-marker { display: none; }
+.detail-count-badge { padding: 1px 7px; border-radius: 999px; background: var(--df-surface-3); color: var(--df-text-secondary); font-size: .68rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.character-detail-block > .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0 10px 10px;
+}
+.character-detail-block > .item-groups { padding: 0 10px 10px; }
+.skill-val {
+  color: var(--df-accent-strong);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 .item-groups { display: grid; gap: 8px; }
 .item-group { display: grid; gap: 5px; }
 .item-label { color: var(--df-text-muted); font-size: .69rem; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; }
@@ -440,7 +591,7 @@ function submitLevelUp(attrs: Record<string, number>) {
   max-width: 100%;
   padding: 4px 8px;
   border: 1px solid var(--df-border-soft);
-  border-radius: 5px;
+  border-radius: 6px;
   background: linear-gradient(145deg, color-mix(in srgb, var(--df-surface-3) 58%, transparent), var(--df-surface-1));
   color: var(--df-text-secondary);
   font-size: .76rem;
@@ -451,13 +602,33 @@ function submitLevelUp(attrs: Record<string, number>) {
 }
 .item-more-count { color: var(--df-text-muted); font-size: .72rem; align-self: center; }
 .item-empty { margin: 0; color: var(--df-text-muted); font-size: .78rem; }
-.item-view-all { width: fit-content; padding: 3px 0; border: 0; background: transparent; color: var(--df-accent-strong, var(--df-accent)); font-size: .75rem; cursor: pointer; }
-.item-view-all:hover { text-decoration: underline; }
-.level-up-notice{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 4px;padding:7px 9px;border:1px solid var(--df-border-soft);border-radius:var(--df-radius-sm);background:var(--df-hover)}
-.level-up-notice span{color:var(--df-warning);font-size:12px;line-height:1.3}
-.level-up-notice button{padding:2px 10px;font-size:12px;white-space:nowrap}
-.character-center-trigger{display:flex;align-items:center;justify-content:center;width:100%;min-height:38px;margin:10px 0 4px;padding:7px 10px;border:1px solid var(--df-accent);border-radius:var(--df-radius-sm);background:color-mix(in srgb,var(--df-accent) 12%,transparent);color:var(--df-text);font-weight:700;cursor:pointer}
-.character-center-trigger:hover{background:color-mix(in srgb,var(--df-accent) 22%,transparent)}
+.item-view-all {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 0;
+  margin: 0 10px 10px;
+  padding: 4px 9px;
+  border: 1px solid color-mix(in srgb, var(--df-accent) 28%, var(--df-border-soft));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--df-accent) 10%, transparent);
+  color: var(--df-accent-strong, var(--df-accent));
+  font-size: .74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.item-view-all:hover {
+  border-color: var(--df-accent);
+  background: color-mix(in srgb, var(--df-accent) 18%, transparent);
+}
+.item-groups .item-view-all {
+  margin: 2px 0 0;
+}
+.level-up-notice{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0;padding:8px 10px;border:1px solid color-mix(in srgb,var(--df-warning) 50%,var(--df-border-soft));border-radius:var(--df-radius-md);background:color-mix(in srgb,var(--df-warning) 12%,var(--df-surface-2))}
+.level-up-copy{display:inline-flex;align-items:center;gap:6px;color:var(--df-warning);font-size:12px;font-weight:600;line-height:1.3}
+.level-up-notice button{padding:3px 10px;font-size:12px;white-space:nowrap}
+.character-center-trigger{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:38px;margin:4px 0;padding:8px 12px;border:1px solid color-mix(in srgb,var(--df-accent) 55%,var(--df-border-soft));border-radius:var(--df-radius-md);background:linear-gradient(180deg,color-mix(in srgb,var(--df-accent) 18%,transparent),color-mix(in srgb,var(--df-accent) 7%,transparent));color:var(--df-accent-strong);font-weight:700;cursor:pointer;transition:background .16s ease,border-color .16s ease}
+.character-center-trigger:hover{border-color:var(--df-accent-strong);background:color-mix(in srgb,var(--df-accent) 24%,transparent)}
 .skill-detail-list {
   flex-direction: column;
   align-items: stretch;
