@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .primitives import ACTION_COSTS, SIZE_CODES, CombatIntentError
+from .primitives import ACTION_COSTS, SIZE_CODES, CombatIntentError, validate_statblock_text
 
 #: 位移量的两种写法：速度的整数/一半，或一个固定英尺数。
 DISTANCE_KINDS = ("speed", "fixed")
@@ -18,6 +18,9 @@ DISTANCE_KINDS = ("speed", "fixed")
 
 def validate_grant_move(action: dict[str, Any], label: str) -> None:
     allowed = {"id", "name", "kind", "description", "cost", "distance", "cost_feet", "provokes", "toward", "only_in_forms"}
+    for field in ("name", "description"):
+        if field in action:
+            validate_statblock_text(action[field], f"{label} {field}")
     if set(action) - allowed:
         raise CombatIntentError(f"{label} move grant has unknown field(s)")
     cost = action.get("cost")

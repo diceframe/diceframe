@@ -359,13 +359,12 @@ def parse_prose_attack(action: dict, index: int) -> dict | None:
     profile = {
         "id": f"{slug[:40]}-{index}",
         "name": str(action.get("name") or "Attack"),
-        # S0-MM11A：散文回退同样带原文。
-        "description": description,
         "attack_bonus": int(head.group("bonus")),
         "damage": parts,
         "range": range_ft,
         "long_range": long_range,
     }
+    _put_text(profile, "description", description)
     if extra_ranged is not None:
         profile["ranged"] = extra_ranged
     riders = parse_riders(description)
@@ -418,8 +417,6 @@ def map_attacks(actions: list[dict]) -> list[dict]:
             profile = {
                 "id": f"{slug[:40]}-{index}",
                 "name": str(action.get("name") or "Attack"),
-                # S0-MM11A：这条攻击的原文（含 rider、豁免、附加效果）。
-                "description": description,
                 "attack_bonus": int(raw.get("to_hit_mod") or 0),
                 "damage": parts,
                 "range": reach,
@@ -430,6 +427,7 @@ def map_attacks(actions: list[dict]) -> list[dict]:
                     else int(raw_long or reach)
                 ),
             }
+            _put_text(profile, "description", description)
             if feed_ranged is not None:
                 profile["ranged"] = feed_ranged
             riders = parse_riders(description)
@@ -1149,8 +1147,8 @@ def map_actions(
     # 界面展示都要它；统一在这里补，比在七八个解析分支里各补一次可靠。
     for index, row in by_index.items():
         source = actions[index]
-        row["name"] = str(source.get("name") or "")
-        row["description"] = str(source.get("desc") or "")
+        _put_text(row, "name", source.get("name"))
+        _put_text(row, "description", source.get("desc"))
     return ordered
 
 
@@ -1158,6 +1156,14 @@ def map_actions(
 #: 名单——导入器是独立脚本、不 import 规则集代码，所以这里重复一份，并用测试
 #: 把两者铐住。
 PASSIVE_TRAITS = frozenset({"hold_breath", "illumination", "sunlight_sensitivity", "web_walker"})
+
+
+def _put_text(row: dict, field: str, value: object) -> None:
+    """Only emit printed text when the feed actually printed something."""
+
+    text = str(value).strip() if value is not None else ""
+    if text:
+        row[field] = text
 #: "can hold its breath for 15 minutes"，也有按小时印的（Crocodile 是 "for 1 hour"）。
 _HOLD_BREATH_RE = re.compile(
     r"hold its breath for (?:(?P<minutes>\d+) minute|(?P<hours>\d+) hour)",
@@ -1226,12 +1232,12 @@ def map_reactions(actions: list[dict]) -> list[dict]:
             # 名字叫 Parry 却没印数字（Black Pudding 的 "Parry" 其实是分裂）：
             # 那不是这条反应，映射不了。
             continue
-        produced.append({
+        reaction_row = {
             "id": name.replace(" ", "_"), "kind": kind, "bonus": int(bonus.group("bonus")),
-            # S0-MM11A：印刷名与原文。
-            "name": str(action.get("name") or ""),
-            "description": str(action.get("desc") or ""),
-        })
+        }
+        _put_text(reaction_row, "name", action.get("name"))
+        _put_text(reaction_row, "description", action.get("desc"))
+        produced.append(reaction_row)
     return produced
 
 
@@ -1250,26 +1256,26 @@ def map_traits(record_traits: list[dict]) -> list[dict]:
         trait_id = _TRAIT_IDS.get(name)
         if trait_id is None or trait_id in seen:
             continue
-        seen.add(trait_id)
         row: dict = {"id": trait_id}
         # S0-MM11A：印刷名 + 原文。`settles` 只在被动特质上写，值必须与闭集一致。
-        row["name"] = str(trait.get("name") or "")
-        row["text"] = str(trait.get("desc") or "")
+        _put_text(row, "name", trait.get("name"))
+        _put_text(row, "text", trait.get("desc"))
         if trait_id in PASSIVE_TRAITS:
             row["settles"] = False
         if trait_id == "hold_breath":
             held = _HOLD_BREATH_RE.search(str(trait.get("desc") or ""))
-            # 读不出时长就一条都不写：宁可账本记缺口，也不要一条"能憋气"但
-            # 不知道多久的特质——那个数字恰恰是它的全部内容。
-            if held is not None:
-                # 统一换算成分钟：下游只认一个单位，免得"小时"和"分钟"各写一遍。
-                row["params"] = {"minutes": (
-                    int(held.group("minutes")) if held.group("minutes")
-                    else int(held.group("hours")) * 60
-                )}
+            # 读不出时长就整条不收：一条"能憋气但不知多久"的特质没有内容。
+            if held is None:
+                continue
+            # 统一换算成分钟：下游只认一个单位，免得"小时"和"分钟"各写一遍。
+            row["params"] = {"minutes": (
+                int(held.group("minutes")) if held.group("minutes")
+                else int(held.group("hours")) * 60
+            )}
         if trait_id == "legendary_resistance":
             uses = _LEGENDARY_USES_RE.search(str(trait.get("desc") or ""))
             row["params"] = {"per_day": int(uses.group("count")) if uses else 3}
+        seen.add(trait_id)
         produced.append(row)
     return produced
 

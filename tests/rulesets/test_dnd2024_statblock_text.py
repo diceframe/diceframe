@@ -248,3 +248,101 @@ def test_the_gameplay_view_carries_the_text() -> None:
     # 玩家视角：这条键根本不出现（留个空 dict 也等于告诉玩家这里本该有档案）。
     player_view = engine.gameplay_view(instance, "gm", False)
     assert "stat_blocks" not in player_view["combat"]
+
+
+def _enemy_with_attack(**attack_changes) -> dict:
+    attack = {
+        "id": "bite-0", "name": "Bite", "attack_bonus": 3,
+        "damage": [{"dice": "1d6", "type": "piercing"}], "range": 5,
+    }
+    attack.update(attack_changes)
+    return {
+        "id": "probe-1", "name": "Probe", "hp": 10, "armor_class": 12,
+        "speed": 30, "position": 5, "initiative_modifier": 0, "size": "medium",
+        "abilities": {}, "saving_throws": {}, "attacks": [attack], "actions": [],
+    }
+
+
+def test_attack_text_obeys_the_same_cap() -> None:
+    from src.rulesets.dnd2024.combat.validation import validate_enemy_profiles
+
+    for description in ("x" * 2001, ""):
+        with pytest.raises(CombatIntentError, match="description"):
+            validate_enemy_profiles([_enemy_with_attack(description=description)])
+    with pytest.raises(CombatIntentError, match="name"):
+        validate_enemy_profiles([_enemy_with_attack(name=7)])
+
+
+def test_every_action_kind_obeys_the_same_cap() -> None:
+    from src.rulesets.dnd2024.combat.validation_conversion import validate_convert_action
+    from src.rulesets.dnd2024.combat.validation_forms_enemy import validate_form_change
+    from src.rulesets.dnd2024.combat.validation_move_grant import validate_grant_move
+
+    cases = [
+        (validate_convert_action, {
+            "id": "convert-0", "name": "Nimble", "kind": "convert_action",
+            "grants": ["dash"],
+        }),
+        (validate_form_change, {
+            "id": "form-0", "name": "Shape", "kind": "form_change",
+            "forms": [{"id": "a", "size": "medium"}, {"id": "b", "size": "large"}],
+        }),
+        (validate_grant_move, {
+            "id": "move-0", "name": "Skitter", "kind": "grant_move",
+            "distance": {"kind": "fixed", "feet": 10},
+        }),
+    ]
+    for validate, payload in cases:
+        validate(payload, "probe")
+        for description in ("x" * 2001, ""):
+            with pytest.raises(CombatIntentError, match="description"):
+                validate({**payload, "description": description}, "probe")
+
+
+def test_importer_omits_absent_text_and_drops_breath_without_duration() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "srd_import_text_probe", "scripts/rulesets/import_srd_beasts.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    row: dict = {}
+    module._put_text(row, "description", "   ")
+    assert "description" not in row
+    module._put_text(row, "description", " printed ")
+    assert row["description"] == "printed"
+
+    assert module.map_traits([{
+        "name": "Hold Breath", "desc": "The whale can hold its breath.",
+    }]) == []
+    kept = module.map_traits([{
+        "name": "Hold Breath", "desc": "The whale can hold its breath for 15 minutes.",
+    }])
+    assert kept[0]["params"] == {"minutes": 15}
+
+
+def test_catalog_text_never_exceeds_the_cap() -> None:
+    catalog = _catalog()
+    oversized = [
+        (entry["id"], section, len(text))
+        for entry in catalog.all()
+        for section in ("attacks", "actions", "traits", "reactions")
+        for row in entry.get(section) or []
+        for text in (row.get("description"), row.get("text"), row.get("name"))
+        if isinstance(text, str) and len(text) > primitives.MAX_STATBLOCK_TEXT
+    ]
+
+    assert oversized == []
+
+
+def test_regenerated_catalog_keeps_the_printed_range_gates() -> None:
+    catalog = _catalog()
+    satyr = next(row for row in catalog.all() if row["id"] == "satyr")
+    gladiator = next(row for row in catalog.all() if row["id"] == "gladiator")
+    satyr_save = next(a for a in satyr["actions"] if a["kind"] == "save_action")
+    gladiator_save = next(a for a in gladiator["actions"] if a["kind"] == "save_action")
+
+    assert (satyr_save["range_ft"], satyr_save["requires_sight"]) == (90, True)
+    assert (gladiator_save["range_ft"], gladiator_save["requires_sight"]) == (5, True)

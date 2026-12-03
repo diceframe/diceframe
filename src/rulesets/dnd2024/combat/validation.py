@@ -79,6 +79,7 @@ from .primitives import (
     RIDER_PUSH_MINIMUM_FT,
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
     stand_up_declaration,
+    validate_statblock_text,
     PASSIVE_TRAITS,
     SIZE_CODES,
     TRAIT_IDS,
@@ -508,6 +509,9 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
     """One attack profile: identity, reach, damage instances and riders."""
 
     attack_id = str(attack.get("id") or "")
+    for field in ("name", "description"):
+        if field in attack:
+            validate_statblock_text(attack[field], f"enemy attack {field}")
     attack_bonus = attack.get("attack_bonus")
     normal_range = attack.get("range", 5)
     long_range = attack.get("long_range", normal_range)

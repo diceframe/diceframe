@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .primitives import ACTION_COSTS, CombatIntentError
+from .primitives import ACTION_COSTS, CombatIntentError, validate_statblock_text
 
 #: 可被转换的标准动作。只收无参动词：带参数的（attack / cast_spell）转换了也没法
 #: 表达"换成什么"，所以不在闭集里。
@@ -20,6 +20,9 @@ CONVERTIBLE_ACTIONS = frozenset({"dash", "dodge", "disengage", "hide"})
 
 def validate_convert_action(action: dict[str, Any], label: str) -> None:
     allowed = {"id", "name", "kind", "description", "cost", "grants"}
+    for field in ("name", "description"):
+        if field in action:
+            validate_statblock_text(action[field], f"{label} {field}")
     if set(action) - allowed:
         raise CombatIntentError(f"{label} convert action has unknown field(s)")
     cost = action.get("cost")

@@ -49,8 +49,9 @@ def validate_multiattack_action(
         )
     shape = shapes[0]
     allowed = {"id", "name", "kind", "description", shape}
-    if "description" in action:
-        validate_statblock_text(action["description"], f"{label} description")
+    for field in ("name", "description"):
+        if field in action:
+            validate_statblock_text(action[field], f"{label} {field}")
     if set(action) - allowed:
         raise CombatIntentError(f"{label} multiattack has unknown field(s)")
 
