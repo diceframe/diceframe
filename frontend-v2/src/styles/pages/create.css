@@ -645,9 +645,55 @@
 
 .create-adventure-select-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-items: stretch;
+}
+
+.create-adventure-select-row > label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.create-world-gallery-block {
+  display: grid;
+  gap: 0;
+  border: 1px solid var(--df-border-soft);
+  border-radius: var(--df-radius-sm);
+  background: var(--df-control-bg);
+}
+
+.create-world-gallery-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.create-world-gallery-block .create-world-gallery {
+  margin-top: 0;
+  padding: 12px;
+}
+
+.create-adventure-world-hint {
+  margin: 6px 0 0;
+  color: var(--df-text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.create-adventure-links {
+  margin-top: 6px;
+}
+
+.create-adventure-manage-link {
+  color: var(--df-interactive-strong);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.create-adventure-manage-link:hover {
+  text-decoration: underline;
 }
 
 .narrative-perspective-field, .advancement-policy-field {
