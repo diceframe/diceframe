@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.engine.player_control import is_ai_controlled
@@ -47,6 +48,8 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 )
 from . import invocation_effects
 from . import spatial
+from . import spell_overchannel
+from .area_settlement import apply_area_fields, cast_area_events, move_entry_events
 from ..spells.casting import free_cast_resource
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
@@ -541,16 +544,21 @@ class CombatSpellResolutionMixin:
         return maximize_dice_nodes(node)
 
     def _obscuring_zone_event(
-        self, combat: dict[str, Any], intent: dict[str, Any], effect: dict[str, Any],
-        actor_id: str, spell_ref: str, slot_level: int, target_ids: list[str],
-        spell: dict[str, Any] | None = None, plan: Any = None,
+        self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+        effect: dict[str, Any], actor_id: str, spell_ref: str, slot_level: int,
+        target_ids: list[str], spell: dict[str, Any] | None = None,
+        plan: Any = None, area: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The zone a cast leaves behind: a fact on the battlefield, no targets.
 
         ``origin`` is a coordinate on the same one-dimensional axis positions
         already use, snapshotted at cast time from the first target/caster --
-        that is the whole spatial model this slice gets, and it is enough for
-        "walk in, walk out" without pretending to be a map.
+        that is the whole spatial model the theater projection gets.
+
+        On a board the point comes from ``area`` (``area_from_intent`` already
+        resolved ``area_origin`` and the anchor fallback).  Recomputing it here
+        is how the placement used to disappear for *persistent* zones while
+        staying intact for instantaneous ones.
         """
 
         anchor_id = target_ids[0] if target_ids else actor_id
@@ -559,8 +567,19 @@ class CombatSpellResolutionMixin:
         payload = {
             "type": "dnd2024.zone.created",
             "zone_id": zone_id,
-            "kind": "sphere",
-            "level": str(effect.get("level") or "heavily"),
+            "kind": str(effect.get("shape") or "sphere"),
+            # 遮蔽区给 level；纯结算区不改环境，写 "none" 让遮蔽合并忽略它。
+            "level": str(effect.get("level") or (
+                "heavily" if effect["mode"] == "obscuring_zone" else "none"
+            )),
+            "shape": str(effect.get("shape") or "sphere"),
+            "size_ft": int(effect.get("size_ft") or effect.get("radius_ft") or 0),
+            "settlements": deepcopy(effect.get("settlements") or []),
+            "save_dc": (
+                self._spell_save_dc(
+                    self._actor_view(instance, combat, actor_id), spell or {},
+                ) if effect["mode"] == "area" else 0
+            ),
             "origin": origin,
             "radius_ft": int(effect.get("radius_ft", 0) or 0),
             "magical": bool(effect.get("magical")),
@@ -572,11 +591,22 @@ class CombatSpellResolutionMixin:
                 effect, spell, slot_level, plan,
             ).rounds or 10,
         }
+        if area is not None:
+            apply_area_fields(payload, area)
+        if effect["mode"] == "area":
+            # 落在区域上的结算要知道"几环放的、每升一环多几颗骰"。`slot_level`
+            # 已在上面；法术自己的环阶与升环骰只在区域模式下有意义，所以不写进
+            # 遮蔽区的事件里（那里的读者没有结算）。
+            payload["spell_level"] = int((spell or {}).get("level") or 0)
+            payload["upcast_damage"] = effect.get("upcast_damage")
         if spatial.is_grid(combat):
-            # 二维棋盘上的原点取锚点所在的格；任意点放置要 targeting，留给后续片
-            # （任务书 §6）。拿不到格就不写字段：区域在 grid 下会明确报错，
-            # 而不是退回用一条棋盘上不存在的坐标。
-            point = spatial.zone_origin_point(combat, anchor_id)
+            # 原点问 `area`（它已经处理过 `area_origin` 与"锚在目标"的回落）。
+            # 在这里重算一次会让落点在**持续区域**这条路上被悄悄丢掉：瞬时区域
+            # 走 `settle_area_on_create` 用同一份 area，持续区域却曾经自己另算
+            # ——于是"火球能放到空地、油腻术不能"，同一个字段两种行为。
+            point = (area or {}).get("origin_point")
+            if point is None:
+                point = spatial.zone_origin_point(combat, anchor_id)
             if point is not None:
                 payload["projection"] = "grid_2d"
                 payload["origin_point"] = point
@@ -799,12 +829,26 @@ class CombatSpellResolutionMixin:
         if overchannel:
             cast_event["overchannel"] = True
         events.append(cast_event)
+        if str(effect["mode"]) == "area":
+            events.extend(cast_area_events(
+                self, instance, combat, intent, effect, actor_id, spell, rng,
+                target_ids=target_ids, spell_ref=spell_ref, slot_level=slot_level,
+                plan=metamagic_plan,
+            ))
+            # 区域分支在这里就 return，走不到下面那段收尾：Overchannel 的记账
+            # 必须自己带上，否则"取满生效、使用次数没涨、自伤没掷"。
+            if overchannel:
+                events.extend(spell_overchannel.cost_events(
+                    self, instance, combat, actor, actor_id, spell_ref,
+                    slot_level, rng,
+                ))
+            return events
         if str(effect["mode"]) == "obscuring_zone":
             # 区域法术没有目标结算：落一个区域事实就结束。区域从"目标所在的
             # 那一点"展开并在施放瞬间定死，之后不随生物移动。
             events.append(self._obscuring_zone_event(
-                combat, intent, effect, actor_id, spell_ref, slot_level, target_ids,
-                spell, metamagic_plan,
+                instance, combat, intent, effect, actor_id, spell_ref, slot_level,
+                target_ids, spell, metamagic_plan,
             ))
             return events
         # Lucky's advantage face declares one extra source for the first
@@ -987,12 +1031,17 @@ class CombatSpellResolutionMixin:
                             1 if self._position(combat, target_id)
                             >= self._position(combat, actor_id) else -1
                         )
-                        events.append({
+                        pushed = {
                             "type": "dnd2024.position.changed", "actor_id": target_id,
                             "feet": push_ft, "away_from": actor_id,
                             "distance": direction * push_ft, "forced": True,
                             "source_rider": push_feature,
-                        })
+                        }
+                        events.append(pushed)
+                        # 被推开的人进圈要结算：强制移动与走过来是同一件事。
+                        events.extend(move_entry_events(
+                            self, instance, combat, pushed, rng=rng,
+                        ))
                     # Hunter's Mark 认的是"任意攻击检定命中"，法术攻击也在内：
                     # 独立实例、独立抗性，但只算一次专注豁免。
                     mark_row = self._mark_rider_row(actor, target_id)
@@ -1445,19 +1494,6 @@ class CombatSpellResolutionMixin:
                 for rendered in events[rendered_from:]:
                     if isinstance(rendered, dict) and rendered.get("type") == "condition.applied":
                         stamp_expiry_tier(rendered, applied_duration)
-                # 失能打断专注：目标自己正在专注时，施加失能族要终止其专注，
-                # 由 reducer 级联移除该目标名下的专注 condition。
-                if (self.catalog.conditions.get(condition) or {}).get(
-                    "implies_incapacitated"
-                ) and any(
-                    isinstance(meta, dict)
-                    and str(meta.get("concentration_owner") or "") == str(target_id)
-                    for meta in (target.get("conditions") or {}).values()
-                ):
-                    events.append({
-                        "type": "dnd2024.concentration.ended", "actor_id": target_id,
-                        "reason": "incapacitated",
-                    })
             if succeeded and int(effect.get("push", 0) or 0):
                 direction = 1 if self._position(combat, target_id) >= self._position(combat, actor_id) else -1
                 for item in effect_items:
@@ -1470,49 +1506,10 @@ class CombatSpellResolutionMixin:
         # 使用计数与自伤都落在法术效果之后、胜利判定之前：计数是这次施法的
         # 一部分，自伤是"施法后立即"的代价，二者都不该被战斗结束顺序吞掉。
         if overchannel:
-            character = self._feature_character(actor)
-            before = feature_usage_count(
-                character, OVERCHANNEL_OWNER, OVERCHANNEL_FEATURE_ID,
-                USAGE_SCOPE_LONG_REST,
-            )
-            use_index = before + 1
-            events.append({
-                "type": "dnd2024.feature_usage.changed",
-                "actor_id": actor_id,
-                "owner": OVERCHANNEL_OWNER,
-                "feature_id": OVERCHANNEL_FEATURE_ID,
-                "scope": USAGE_SCOPE_LONG_REST,
-                "spell_ref": spell_ref,
-                "slot_level": slot_level,
-                "before_count": before,
-                "after_count": use_index,
-                "use_index": use_index,
-            })
-            if use_index >= 2:
-                # 第 N 次（N ≥ 2）：每环阶掷 N 个 d12 黯蚀。声明式基数 2 加上
-                # "每再用一次 +1d12"，与 SRD 原文的递增表述一一对应。
-                base = int(self.features.feature_value(
-                    character, OVERCHANNEL_FEATURE_ID, "initial_self_damage_dice", 2,
-                    owner=OVERCHANNEL_OWNER,
-                ) or 0)
-                sides = int(self.features.feature_value(
-                    character, OVERCHANNEL_FEATURE_ID, "self_damage_die", 12,
-                    owner=OVERCHANNEL_OWNER,
-                ) or 0)
-                per_level = base + (use_index - 2)
-                cost_node = formula_node_from_dice_formula(
-                    f"{per_level * slot_level}d{sides}"
-                )
-                cost, cost_rolls = roll_damage_node(cost_node, rng)
-                # 无视抗性与免疫：不走 _resist_damage；临时 HP 仍由 reducer 先吸收。
-                events.append({
-                    "type": "resource.changed", "resource": "hp", "target_id": actor_id,
-                    "delta": -cost, "amount": cost, "damage_type": "necrotic",
-                    "overchannel": True, "overchannel_cost": True,
-                    "ignore_resistance": True, "ignore_immunity": True,
-                    "rolls": cost_rolls,
-                })
-                events.extend(self._concentration_events(instance, combat, actor, cost, rng))
+            events.extend(spell_overchannel.cost_events(
+                self, instance, combat, actor, actor_id, spell_ref,
+                slot_level, rng,
+            ))
         # 提升的祝福打击落在本次施法末：临时 HP 不是"命中后的效果"，它与
         # 目标是否真的掉血无关，所以不挂在任何单个目标的结算链上。
         events.extend(self._cantrip_temp_hp_events(actor, actor_id, spell, effect, intent))

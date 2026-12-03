@@ -1203,6 +1203,18 @@ class CombatViewMixin:
                 }
                 if effect.get("target_scope"):
                     row["target_scope"] = effect["target_scope"]
+                if effect["mode"] == "area":
+                    # 区域法术的"对谁"不由目标列表决定，由几何决定；而几何里有一项
+                    # 施放时才定：贴面立方（"originating from you"）朝哪边展开。
+                    # 不投影出去，面板只能把它当成"选个目标"的普通法术——雷鸣波
+                    # 正是这样一度放不出来。面板据此决定"发目标"还是"发朝向"。
+                    row["shape"] = str(effect.get("shape") or "")
+                    row["origin_mode"] = str(effect.get("origin_mode") or "center")
+                    row["size_ft"] = int(effect.get("size_ft") or 0)
+                    if effect.get("length_ft"):
+                        row["length_ft"] = int(effect["length_ft"])
+                    if effect.get("width_ft"):
+                        row["width_ft"] = int(effect["width_ft"])
                 # Innate Sorcery 的 +1 DC 与攻击优势只对"术士法术"生效，而是否为
                 # 术士法术是法术自身的法表归属，不是施法者属性。投影出来，面板才
                 # 能解释同一角色身上为什么有的法术吃到 +1、有的吃不到。

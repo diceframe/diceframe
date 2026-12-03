@@ -10,6 +10,7 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from .action_adapter import attack_damage_node, average_damage, formula_node_from_dice_formula, roll_damage_node
 from .primitives import CombatIntentError, attack_damage_parts, current_turn_slot as _current_turn_slot
 from .check_modes import HUNTERS_MARK_REF, effective_speed
+from .area_settlement import move_entry_events
 from .effect_items import (
     ORDER_SOURCE_FEATURE,
     ORDER_SOURCE_FEATURE_OPEN_ENDED,
@@ -333,7 +334,7 @@ class CombatAttackRidersMixin:
 
     def _brutal_effect_events(
         self, instance: Any, combat: dict[str, Any], attacker_id: str,
-        target: dict[str, Any], row: dict[str, Any],
+        target: dict[str, Any], row: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
         """Land one Brutal Strike option after its damage.
 
@@ -357,13 +358,18 @@ class CombatAttackRidersMixin:
                 1 if self._position(combat, target_id)
                 >= self._position(combat, attacker_id) else -1
             )
-            events = [{
+            pushed = {
                 "type": "dnd2024.position.changed", "actor_id": target_id,
                 # 过渡期双写：distance 给旧消费者，feet/away_from 是 2D 的输入。
                 "feet": distance, "away_from": attacker_id,
                 "distance": direction * distance, "forced": True,
                 "source_feature": "brutal_strike",
-            }]
+            }
+            events = [pushed]
+            # 被推开的人进圈就要结算：强制移动也是移动（区域不问原因）。
+            events.extend(move_entry_events(
+                self, instance, combat, pushed, rng=rng,
+            ))
             events.extend(self._brutal_follow_move_events(
                 instance, combat, attacker_id, target_id,
                 int(row.get("follow_divisor") or 0),

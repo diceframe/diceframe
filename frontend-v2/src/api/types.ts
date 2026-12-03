@@ -1508,6 +1508,16 @@ export interface RulesetCombatSpell extends JsonObject {
   target_count?: number
   upcast_target_count?: number
   repeat_targets?: boolean
+  /**
+   * Area geometry, present only when `mode` is `area`. `origin_mode: 'face'`
+   * means the area starts on the caster (a cube "originating from you", e.g.
+   * Thunderwave): the player chooses a direction instead of a target.
+   */
+  shape?: string
+  origin_mode?: 'center' | 'face'
+  size_ft?: number
+  length_ft?: number
+  width_ft?: number
   resist_choice?: string[]
   trigger_target_id?: string
   /** The server exposes this only when the spell attack can still spend a Lucky point. */

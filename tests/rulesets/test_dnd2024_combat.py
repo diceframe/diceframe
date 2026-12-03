@@ -1217,9 +1217,12 @@ def test_constitution_save_is_unaffected_by_untrained_armor() -> None:
     _start(engine, instance)
     combat = ruleset_runtime.state(instance)["combat"]
     _seed_companion(instance, _caster_companion(["spell:thunderwave"]))
+    # 雷鸣波是"从施法者身上展开的 15 尺立方"：受术者必须真的站在里面。
+    # 骰序也是区域的：2d8 先掷，然后才是这一次 CON 豁免。
+    combat["positions"] = {"player:gm": 10, "companion:mira": 0}
 
     check = _cast_at_player(
-        engine, instance, combat, "spell:thunderwave", [7, 3, 4], slot_level=1,
+        engine, instance, combat, "spell:thunderwave", [3, 4, 7], slot_level=1,
     )
 
     assert check["ability"] == "con"

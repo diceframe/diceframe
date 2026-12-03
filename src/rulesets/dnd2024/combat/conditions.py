@@ -160,6 +160,19 @@ class CombatConditionsMixin:
                 conditions.setdefault(condition_id, {})
             if not condition_flags(self.catalog.conditions, conditions)["incapacitated"]:
                 continue
+            # 失能即断专注（2024：Concentration ends if you have the Incapacitated
+            # condition）。这条规则属于"获得失能"这件事，不属于某条法术路径：
+            # 写在这里才同时覆盖施法、区域结算、rider 与 GM 裁定。reducer 会级联
+            # 清掉该目标名下的专注状态。
+            if any(
+                isinstance(meta, dict)
+                and str(meta.get("concentration_owner") or "") == actor_id
+                for meta in (view.get("conditions") or {}).values()
+            ):
+                cleanup.append({
+                    "type": "dnd2024.concentration.ended", "actor_id": actor_id,
+                    "reason": "incapacitated",
+                })
             for condition_id, meta in (view.get("conditions") or {}).items():
                 if condition_id in gained:
                     continue

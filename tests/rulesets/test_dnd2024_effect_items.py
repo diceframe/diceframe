@@ -16,7 +16,9 @@ from pathlib import Path
 import pytest
 
 from src.rulesets.dnd2024.combat.effect_items import (
+    DAMAGE_FIELDS,
     EFFECT_FIELDS_V2,
+    EFFECT_PAYLOADS,
     LIFETIME_EXPIRING,
     LIFETIME_INSTANT,
     LIFETIME_MAINTAINED,
@@ -29,6 +31,7 @@ from src.rulesets.dnd2024.combat.effect_items import (
     ORDER_WARDING,
     SPELL_EFFECT_KEYS,
     EffectSource,
+    damage_is_shared,
     duration_of,
     lifetime_of,
     normalize_effect_item,
@@ -333,16 +336,27 @@ def test_mastery_kinds_that_change_settlement_are_not_payloads() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 法术：48 条 / 41 键，全集比对
+# 法术：全集比对。不写"共 N 键"——N 每次登记都会变，守卫比的是集合。
 # ---------------------------------------------------------------------------
 
 
 def test_the_shipped_spell_effects_only_use_declared_keys() -> None:
-    """新增一个没登记的键 = fail closed，而不是悄悄丢掉。"""
+    """新增一个没登记的键 = fail closed，而不是悄悄丢掉。
+
+    "用到了"要算上**结算里的效果项**：`settlements[].effect_items[]` 是同一套
+    v2 item，`thunderwave` 的 10 尺推动就写在那里。只数顶层键会让 `push` 变成
+    "声明了没人用"，而它其实有人读——把守卫读窄不等于守卫更严。
+    """
 
     used: set[str] = set()
     for effect in EFFECTS.values():
         used |= set(effect)
+        for rule in effect.get("settlements") or ():
+            if not isinstance(rule, dict):
+                continue
+            for item in rule.get("effect_items") or ():
+                if isinstance(item, dict):
+                    used |= set(item) & EFFECT_PAYLOADS
     assert used == set(SPELL_EFFECT_KEYS), (
         f"unplaced: {sorted(used - SPELL_EFFECT_KEYS)}, "
         f"declared-but-unused: {sorted(SPELL_EFFECT_KEYS - used)}"
@@ -397,6 +411,8 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "mark_find_skills": "mark",
         "target_scope": "scope",
         "level": "zone", "radius_ft": "zone", "magical": "zone",
+        "shape": "area", "size_ft": "area", "settlements": "area",
+        "origin_mode": "area",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
         "duration_rounds": "lifetime",
@@ -410,11 +426,82 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
     return any(where in item for item in items)
 
 
-def test_a_demanding_spell_keeps_its_meaning() -> None:
-    """挑几条最难的：推挤、条件移除、7 键标记、遮蔽等级。"""
+def test_an_area_spell_normalises_into_one_area_item() -> None:
+    """区域法术的效应写在 `settlements` 里，归一收成一个 `area` 载荷。
 
+    不拆成 condition / damage 项：同一块地的一次豁免同时决定"受伤"和"倒地"，
+    拆开就变成两次独立判定。载荷原样保留，几何键按 `AREA_GEOMETRY_KEYS` 的顺序。
+
+    豁免写在结算层、效应写在 `effect_items` 里：一次结算只有一次豁免，它管的是
+    "这几件事一起过没过"；而 `8d6` 与"倒地"是那一次判定的两个后果，各自成项。
+    """
+
+    _, items = normalize_spell_effect(EFFECTS["fireball"])
+    assert items == [{
+        "area": {
+            "shape": "sphere",
+            "size_ft": 20,
+            "settlements": [{
+                "at": "on_create",
+                "subject": "all",
+                "save": "dex",
+                "effect_items": [{
+                    "damage": {
+                        "dice": "8d6", "type": "fire", "half_on_success": True,
+                        # "each creature … takes 8d6"：一组骰，圈里共用。
+                        "shared_roll": True,
+                    },
+                }],
+            }],
+        },
+    }]
+    validate_effect_item(items[0], "spell fireball")
+
+
+def test_an_area_spells_settlement_condition_is_not_a_condition_item() -> None:
+    """`grease` 的 `prone` 在结算里，不是"无条件落地"的 `condition` 项。
+
+    这一条盯的是"两套词被顺手合并"：把 settlements 里的 `condition` 提到顶格，
+    就会让区域里的目标在进入前先被打上一次倒地。
+    """
+
+    _, items = normalize_spell_effect(EFFECTS["grease"])
+    assert [item for item in items if "condition" in item] == []
+    area = next(item["area"] for item in items if "area" in item)
+    assert [
+        settlement["effect_items"][0]["condition"]["code"]
+        for settlement in area["settlements"]
+    ] == ["prone", "prone"]
+    # 区域能活多久仍是 item 的事：10 轮写在 `lifetime` 上，不是写在结算里。
+    assert next(item["lifetime"] for item in items if "area" in item) == {"rounds": 10}
+
+
+def test_an_area_item_rejects_geometry_it_does_not_know() -> None:
+    """子键闭集：拼错的几何键不能被悄悄接受（它会被读的一方忽略）。"""
+
+    with pytest.raises(CombatIntentError):
+        validate_effect_item(
+            {"area": {"shape": "sphere", "size_ftt": 20, "settlements": [{}]}},
+            "typo",
+        )
+    with pytest.raises(CombatIntentError):
+        validate_effect_item({"area": {"size_ft": 20, "settlements": [{}]}}, "no shape")
+    with pytest.raises(CombatIntentError):
+        validate_effect_item({"area": {"shape": "sphere", "settlements": []}}, "no settlements")
+
+
+def test_a_demanding_spell_keeps_its_meaning() -> None:
+    """挑几条最难的：结算里的推挤、条件移除、7 键标记、遮蔽等级。"""
+
+    # 推挤写在结算的效果项里（区域一次豁免、两件事），所以看的是 area 载荷
+    # 里的 `settlements`，而不是顶层 item——顶层 push 的拼法已经不再有数据用。
     _, items = normalize_spell_effect(EFFECTS["thunderwave"])
-    assert any(item.get("push") == {"feet": 10} for item in items)
+    area = next(item["area"] for item in items if "area" in item)
+    assert area["settlements"][0]["effect_items"] == [
+        {"damage": {"dice": "2d8", "type": "thunder",
+                    "half_on_success": True, "shared_roll": True}},
+        {"push": {"feet": 10}},
+    ]
 
     _, items = normalize_spell_effect(EFFECTS["protection_from_poison"])
     assert any(item.get("remove_condition") == ["poisoned"] for item in items)
@@ -548,7 +635,7 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
     assert set(EFFECT_FIELDS_V2) == {
         "damage", "heal", "temp_hp", "extra_damage", "condition",
         "remove_condition", "push", "teleport", "modifier", "mark",
-        "grant", "zone", "dispel", "revive",
+        "grant", "zone", "dispel", "revive", "area",
         "scope", "gate", "lifetime", "upkeep", "face",
     }
 
@@ -556,6 +643,33 @@ def test_the_v2_field_set_is_the_two_layers_and_nothing_else() -> None:
 def test_duration_of_falls_back_like_before() -> None:
     assert duration_of({"condition": {"code": "prone"}}) == "combat"
     assert duration_of({"lifetime": {"duration": "1_minute"}}) == "1_minute"
+
+
+def test_shared_roll_is_a_damage_payload_field_that_defaults_to_false() -> None:
+    """两种掷法都在词汇里，缺省是"每个目标各掷"。
+
+    `S0SP_EFFECT_ALIGNMENT_CONTRACT` §3：`magic_missile` 的每一发各掷，
+    `fireball` 的 "each creature takes 8d6" 才共享。缺省必须是 false——共享是
+    内容要显式声明的规则事实，不是区域自带的属性。
+    """
+
+    assert "shared_roll" in DAMAGE_FIELDS
+    assert damage_is_shared({"damage": {"dice": "8d6", "type": "fire"}}) is False
+    assert damage_is_shared(
+        {"damage": {"dice": "8d6", "type": "fire", "shared_roll": True}}
+    ) is True
+    # 不是伤害载荷的 item 谈不上共享。
+    assert damage_is_shared({"condition": {"code": "prone"}}) is False
+
+
+def test_shared_roll_must_be_a_boolean() -> None:
+    """`"true"` / `1` 都算写错：两种猜法会给出相反的行为。"""
+
+    for bad in ("true", 1, [True]):
+        with pytest.raises(CombatIntentError):
+            validate_effect_item(
+                {"damage": {"dice": "8d6", "shared_roll": bad}}, "spell test",
+            )
 
 
 def test_an_open_ended_effect_writes_no_duration() -> None:

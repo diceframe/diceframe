@@ -121,10 +121,27 @@ def zone_projection(zone: Mapping[str, Any]) -> str:
 
 
 def _theater_reach_ft(zone: Mapping[str, Any]) -> int:
-    """The one-dimensional reach: a cube's size is its edge, others are radii."""
+    """The one-dimensional reach.
+
+    A cube centred on a point reaches half its edge in every direction; a cube
+    whose origin is on a **face** (``origin_mode: face``, i.e. "originating from
+    you", which is thunderwave) starts at that face and reaches its full edge
+    away from it. Reading ``size // 2`` for both would silently halve the spell:
+    a 15-ft cube would only reach 7 ft, missing the creature at 10 ft that the
+    rules say is inside.
+
+    One dimension still cannot say "only in front", so this is a reach, not a
+    direction: everyone within it is inside, on either side of the caster. That
+    is the same projection limit `sphere` already has, and it is recorded rather
+    than papered over.
+    """
 
     size = zone_size_ft(zone)
-    return size // 2 if zone_shape(zone) == "cube" else size
+    if zone_shape(zone) != "cube":
+        return size
+    if str(zone.get("origin_mode") or "center") == "face":
+        return size
+    return size // 2
 
 
 def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: str) -> bool:
@@ -147,15 +164,17 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
         except spatial.SpatialError:
             # A combatant with no spatial position is not somewhere in the area.
             return False
-        area = {
-            "shape": zone_shape(zone),
-            "size_ft": zone_size_ft(zone),
-            "origin_point": zone.get("origin_point"),
-        }
+        # 形状字段整组带过去（含锥的方向、线的长宽、贴面立方的原点），
+        # 否则区域在事件里是什么形状、读回来是另一个形状。
+        area = spatial.area_geometry(zone)
+        area["shape"] = zone_shape(zone)
+        area["size_ft"] = zone_size_ft(zone)
+        area["origin_point"] = zone.get("origin_point")
         return spatial.area_intersects_position(board, area, position)
-    position = int((combat.get("positions") or {}).get(str(actor_id), 0) or 0)
+    # 一维投影：位置是一条线上的一个数，和格坐标不是同一种东西，名字也不同。
+    flat_position = int((combat.get("positions") or {}).get(str(actor_id), 0) or 0)
     origin = int(zone.get("origin", 0) or 0)
-    return abs(position - origin) <= _theater_reach_ft(zone)
+    return abs(flat_position - origin) <= _theater_reach_ft(zone)
 
 
 def zone_members(

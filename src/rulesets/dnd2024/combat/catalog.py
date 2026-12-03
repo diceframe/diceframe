@@ -11,6 +11,8 @@ from src.rulesets.bundle import LoadedRulesetBundle
 
 from ..items.activation import validate_item_declarations
 from ..character.primitives import ABILITY_IDS
+from .effect_items import EFFECT_PAYLOADS, SPELL_EFFECT_KEYS, validate_effect_item
+from .primitives import CombatIntentError
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -89,6 +91,8 @@ SPELL_MODES = frozenset({
     "stabilize", "reaction_defense", "temp_hp", "teleport", "dispel", "revive",
     # 区域遮蔽：法术自己不定目标伤害，只在场上落一个区域事实。
     "obscuring_zone",
+    # 区域生效：落一个区域事实，并在回合边界对区域内的人结算（S0-GEO1 步 2）。
+    "area",
 })
 DAMAGE_TYPES = frozenset({
     "bludgeoning", "slashing", "piercing", "acid", "cold", "fire", "lightning",
@@ -344,6 +348,8 @@ class Dnd2024CombatCatalog:
                 or not effect.get("condition")
             ):
                 raise CombatCatalogError(f"combat reaction spell is invalid: {spell_id}")
+            if effect["mode"] == "area":
+                cls._validate_area_effect(effect, spell_id)
             if "extra_damage_creature_types" in effect and (
                 not isinstance(effect["extra_damage_creature_types"], list)
                 or any(not isinstance(kind, str) or kind not in {"fiend", "undead"} for kind in effect["extra_damage_creature_types"])
@@ -438,6 +444,104 @@ class Dnd2024CombatCatalog:
             effects=deepcopy(condition_effects),
             labels={str(key): str(value) for key, value in labels.items()},
         )
+
+    #: 区域效果允许的形状：轴对齐四种。锥与线需要旋转求交（S0-GEO1 步 3）。
+    AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation"})
+    #: 结算的键。效果项用 `effect_items` 这个名字：bundle 把该子树交给
+    #: 专属校验器（`manifest.delegated_subtrees`），因为 v2 的
+    #: `condition.code` 里有 `code` 这个在禁止键名单上的字面键。换个名字
+    #: 塞不进去——那不是绕过黑名单，而是绕过它存在的理由。
+    AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "save", "effect_items"})
+    #: 结算里允许出现的载荷：这三个引擎真的会渲染。收了不渲染的载荷，读起来
+    #: 像"支持"，到了桌上什么也不发生——比没有声明更糟。
+    AREA_SETTLEMENT_PAYLOADS = frozenset({"damage", "condition", "push"})
+
+    @classmethod
+    def _validate_area_effect(cls, effect: dict[str, Any], spell_id: str) -> None:
+        """Fail closed on an area the engine would not actually settle.
+
+        A declaration nobody evaluates is worse than no declaration: it reads
+        like support in the content and silently does nothing at the table.
+        """
+
+        from .settlement_declarations import (
+            RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS,
+        )
+
+        # 区域法术在施放路径上**不经过** `normalize_spell_effect`（area 分支在归一
+        # 之前就 return），所以"未登记的键一律拒绝"这条纪律只能在这里守。不守的
+        # 话，一个拼错的顶格键装载期通过、结算时被无视——正是 #905 的形态。
+        unknown = sorted(set(effect) - SPELL_EFFECT_KEYS)
+        if unknown:
+            raise CombatCatalogError(
+                f"combat area effect has unknown field: {spell_id}: {unknown[0]}"
+            )
+        shape = str(effect.get("shape") or "")
+        if shape not in cls.AREA_SHAPES:
+            raise CombatCatalogError(f"combat area shape is invalid: {spell_id}")
+        size = effect.get("size_ft")
+        if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+            raise CombatCatalogError(f"combat area size is invalid: {spell_id}")
+        rules = effect.get("settlements")
+        if not isinstance(rules, list) or not rules:
+            raise CombatCatalogError(f"combat area has no settlements: {spell_id}")
+        for rule in rules:
+            if not isinstance(rule, dict) or set(rule) - cls.AREA_SETTLEMENT_KEYS:
+                raise CombatCatalogError(f"combat area settlement is invalid: {spell_id}")
+            at = str(rule.get("at") or "")
+            if at in RESERVED_TRIGGERS:
+                raise CombatCatalogError(
+                    f"combat area trigger is not implemented: {spell_id}"
+                )
+            if at not in SETTLEMENT_TRIGGERS:
+                raise CombatCatalogError(f"combat area trigger is invalid: {spell_id}")
+            if str(rule.get("subject") or "all") not in SUBJECTS:
+                raise CombatCatalogError(f"combat area subject is invalid: {spell_id}")
+            items = rule.get("effect_items")
+            if not isinstance(items, list) or not items:
+                # 旧形状（扁平 dict，`duration` / `push_ft` / 顶格 `save`）在
+                # S0-GEO1 C 迁到效果项后不再接受：两套词并存就是下一次读错的
+                # 地方，宁可装载期报错也不静默按一半字段结算。
+                # 这一条排在 `save` 之前：形状错了就说形状，不要让读的人去改
+                # 一个其实没问题的豁免属性。
+                raise CombatCatalogError(
+                    f"combat area settlement needs effect_items: {spell_id}"
+                )
+            save = str(rule.get("save") or "")
+            if save not in SAVE_ABILITIES:
+                # 一次结算一次豁免：`thunderwave` 的 8d8 与 10 尺推动共用它。
+                # 豁免属性写在结算层而不是 item 的 `gate` 上，正是因为它管的是
+                # "这几件事一起过没过"，不是某一件。
+                raise CombatCatalogError(f"combat area save is invalid: {spell_id}")
+            for item in items:
+                if not isinstance(item, dict):
+                    raise CombatCatalogError(
+                        f"combat area effect is invalid: {spell_id}"
+                    )
+                try:
+                    validate_effect_item(item, f"combat area {spell_id}")
+                except CombatIntentError as error:
+                    raise CombatCatalogError(str(error)) from None
+                payloads = set(item) & EFFECT_PAYLOADS
+                extra = sorted(payloads - cls.AREA_SETTLEMENT_PAYLOADS)
+                if extra:
+                    raise CombatCatalogError(
+                        f"combat area cannot settle {extra[0]}: {spell_id}"
+                    )
+                damage = item.get("damage")
+                if isinstance(damage, dict) and damage.get("type") is not None:
+                    if str(damage["type"]) not in DAMAGE_TYPES:
+                        raise CombatCatalogError(
+                            f"combat area damage type is invalid: {spell_id}"
+                        )
+                upkeep = item.get("upkeep")
+                repeat = (upkeep or {}).get("repeat_save") if isinstance(upkeep, dict) else None
+                if repeat is not None and str(repeat) not in SAVE_ABILITIES:
+                    # 结算会把它写成 `condition.applied.save_repeat`；拼错的能力名
+                    # 会让条件永远等一个不存在的豁免。
+                    raise CombatCatalogError(
+                        f"combat area repeat save is invalid: {spell_id}"
+                    )
 
     @staticmethod
     def _validated_conditions(raw: Any) -> dict[str, dict[str, Any]]:
