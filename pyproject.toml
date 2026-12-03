@@ -98,6 +98,8 @@ files = [
     "src/rulesets/dnd2024/combat/enemy_forms.py",
     "src/rulesets/dnd2024/combat/validation_traits.py",
     "src/rulesets/dnd2024/combat/validation_forms_enemy.py",
+    "src/rulesets/dnd2024/encounters/budget.py",
+    "src/rulesets/dnd2024/encounters/loading.py",
     "src/rulesets/dnd2024/combat/spell_resolution.py",
     "src/rulesets/dnd2024/combat/availability.py",
     "src/rulesets/dnd2024/combat/targeting.py",
