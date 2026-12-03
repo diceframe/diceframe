@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  battleDistance, battlefieldLayoutFor, buildBattleTokens, lineExtent, lineSlots,
+  areaOverlay, battleDistance, battlefieldLayoutFor, buildBattleTokens, lineExtent, lineSlots,
+  UNTURNED_AREA_SHAPES,
 } from '../src/features/rulesets/dnd2024/combat/hud/battleView'
 import type { RulesetCombatTarget } from '../src/api/types'
 
@@ -95,5 +96,23 @@ describe('combat HUD battle view', () => {
     expect(tokens[1].portrait).toBe(portrait)
     // 没有解析函数时保持 null，HUD 继续用首字母块
     expect(buildBattleTokens([actor('enemy:goblin-1', 5)], '', 'gm')[0].portrait).toBeNull()
+  })
+  it('draws an area template at the span the engine judges', () => {
+    // 2024 里球的 `size_ft` 是半径、立方是边长，引擎两者都以源点为中心
+    // （spatial.area_intersects_position），所以都只是 `size_ft / cell_size`。
+    expect(areaOverlay('sphere', 20, { x: 4.5, y: 4.5 }, 5))
+      .toEqual({ kind: 'circle', cx: 4.5, cy: 4.5, r: 4 })
+    expect(areaOverlay('cube', 10, { x: 3, y: 3 }, 5))
+      .toEqual({ kind: 'rect', x: 2, y: 2, w: 2, h: 2 })
+    // 半格不吸附：G4-3 允许任意浮点，`.5` 与 `.0` 都要能画出来。
+    expect(areaOverlay('sphere', 10, { x: 2, y: 2 }, 5))
+      .toEqual({ kind: 'circle', cx: 2, cy: 2, r: 2 })
+    // 没有尺寸就没有模板（不猜一个默认半径）。
+    expect(areaOverlay('sphere', 0, { x: 1, y: 1 }, 5)).toBeNull()
+  })
+
+  it('only offers placement for shapes whose template does not turn', () => {
+    // 锥与线要朝向，贴面立方的源点在施法者身上——三者都不该出现在落点入口。
+    expect([...UNTURNED_AREA_SHAPES].sort()).toEqual(['cube', 'cylinder', 'emanation', 'sphere'])
   })
 })
