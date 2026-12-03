@@ -5,7 +5,7 @@ import { defaultGamePreferences } from '@/features/game-preferences/model'
 import { useRoute, useRouter } from 'vue-router'
 import { api, errorMessage } from '@/api/client'
 import { accessTokenStorageKey } from '@/api/connection'
-import type { CharacterCard, CharacterCardsResponse, CharacterSheet, GameMutationResponse, GeneratedRuleResponse, GeneratedWorldResponse, GmStyle, RuleDetailResponse, RuleSummary, RuleTemplate, RulesResponse, SceneImageRef, StoryMode, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
+import type { AdventureSummary, CharacterCard, CharacterCardsResponse, CharacterSheet, GameMutationResponse, GeneratedRuleResponse, GeneratedWorldResponse, GmStyle, RuleDetailResponse, RuleSummary, RuleTemplate, RulesResponse, SceneImageRef, StoryMode, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale, type Locale } from '@/composables/useLocale'
@@ -259,11 +259,10 @@ const moduleAdventureWorldName = computed(() => {
   if (moduleWorldApplies.value) return moduleWorldName.value
   return adventureRecommendedWorld.value || t('createAdventureWorldFromPackage')
 })
-const moduleAdventureWorldNote = computed(() => (
-  adventureRecommendedWorld.value && !recommendedWorldInstalled.value
-    ? adventureIssueGuide.value
-    : t('createAdventureWorldFromPackage')
-))
+const moduleAdventureWorldNote = computed(() => {
+  if (adventureRecommendedWorld.value && !recommendedWorldInstalled.value) return adventureIssueGuide.value
+  return moduleWorldApplies.value ? t('createAdventureWorldProvided') : t('createAdventureWorldSpecified')
+})
 const adventureGroups = computed(() => {
   const groups: Array<{ key: string; label: string; items: typeof catalogue.value }> = []
   const builtin = catalogue.value.filter(item => item.source_kind !== 'plugin')
@@ -367,6 +366,22 @@ async function chooseAdventure(event: Event): Promise<void> {
 function adventureDisabled(item: { required_runtime?: unknown; incompatibility_reasons?: string[] }): boolean {
   const reasons = item.incompatibility_reasons || []
   return !item.required_runtime || reasons.some(reason => reason !== 'ruleset_runtime_unavailable' && reason !== 'world_mismatch')
+}
+function adventureOptionNote(item: AdventureSummary): string {
+  const notes: string[] = []
+  const worldId = item.recommended_world_id || ''
+  const installed = worlds.value.find(world => worldIdOf(world) === worldId)
+  if (item.world_policy === 'fixed' && worldId) {
+    notes.push(installed ? `${t('world')}: ${worldNameOf(installed)}` : t('createAdventureNeedsWorld', { world: worldId }))
+  } else if (worldId) {
+    notes.push(t('createAdventureWorldRecommended', { world: installed ? worldNameOf(installed) : worldId }))
+  } else {
+    notes.push(t('createAdventureWorldProvided'))
+  }
+  if (!rules.value.some(rule => adventureMatchesRule(item, rule))) {
+    notes.push(t('createAdventureNeedsRule', { rule: adventureRequirementLabel(item, locale.value) }))
+  }
+  return notes.length ? `（${notes.join('；')}）` : ''
 }
 const confirmationName = computed(() => {
   if (seed.value.trim()) return t('restoreBySeed')
@@ -1105,12 +1120,15 @@ async function create() {
                         <option value="" disabled>{{ t('createAdventureChoose') }}</option>
                         <optgroup v-for="group in adventureGroups" :key="group.key || 'builtin'" :label="group.label">
                           <option v-for="item in group.items" :key="adventureKey(item)" :value="adventureKey(item)" :disabled="adventureDisabled(item)">
-                            {{ item.name }} · {{ item.estimated_minutes }} {{ gameDefault('分钟', 'min', 'Min.') }}{{ item.compatibility !== 'compatible' ? ' ' + t('createAdventureNeedsWorld') : '' }}
+                            {{ item.name }} · {{ item.estimated_minutes }} {{ gameDefault('分钟', 'min', 'Min.') }} {{ adventureOptionNote(item) }}
                           </option>
                         </optgroup>
                       </select>
                     </label>
-                    <a class="create-manage-adventures" :href="adventureManagerHref" target="_blank" rel="noopener">{{ t('manageAdventurePackages') }}</a>
+                  </div>
+                  <p v-if="playMode === 'adventure'" class="create-adventure-world-hint">{{ t('createAdventureWorldHint') }}</p>
+                  <div v-if="playMode === 'adventure'" class="create-adventure-links">
+                    <a class="create-adventure-manage-link" :href="adventureManagerHref" target="_blank" rel="noopener">{{ t('manageAdventurePackages') }} →</a>
                   </div>
             </section>
             <div v-if="selectedAdventure && playMode === 'adventure'" class="create-selected-adventure">
@@ -1134,8 +1152,10 @@ async function create() {
                 <template v-else-if="playMode !== 'adventure'">
                   <label><span>{{ t('worldTemplate') }}</span><select v-model="world"><option v-for="w in availableWorlds" :key="worldIdOf(w)" :value="worldIdOf(w)">{{ worldOptionLabel(w) }}</option></select></label>
                   <div v-if="availableWorlds.length" class="wide create-world-gallery-block">
-                    <button type="button" data-df-ui="button" class="create-world-gallery-toggle" :aria-expanded="worldGalleryOpen" @click="worldGalleryOpen = !worldGalleryOpen">
-                      {{ t(worldGalleryOpen ? 'collapseList' : 'expandList') }}
+                    <button type="button" data-df-ui="button" class="create-world-gallery-toggle create-setup-summary" :aria-expanded="worldGalleryOpen" @click="worldGalleryOpen = !worldGalleryOpen">
+                      <span>{{ t('worldTemplate') }}</span>
+                      <strong>{{ selectedTemplateWorldName }}</strong>
+                      <span class="create-setup-adjust">{{ t(worldGalleryOpen ? 'collapseList' : 'expandList') }} <span aria-hidden="true">⌄</span></span>
                     </button>
                     <div v-if="worldGalleryOpen" class="create-world-gallery" role="listbox" :aria-label="t('worldTemplate')">
                       <button

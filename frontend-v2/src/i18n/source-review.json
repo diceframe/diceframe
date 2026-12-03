@@ -2941,7 +2941,12 @@
       "createAdventureChoose": "963b82a7c35e32cb",
       "createAdventureBuiltinGroup": "b0c5b571d7910ad2",
       "createAdventureWorldFromPackage": "9e3e85f6d2d5e676",
-      "createAdventureNeedsWorld": "9620c465967f12b7"
+      "createAdventureNeedsWorld": "d47b1d6e80d35e46",
+      "createAdventureWorldRecommended": "5e4269e544cfba9c",
+      "createAdventureWorldProvided": "1485528623ba19e9",
+      "createAdventureWorldSpecified": "e120cfec873bcc83",
+      "createAdventureWorldHint": "4507744f6d3ba541",
+      "createAdventureNeedsRule": "5553fd6e6d56d5ea"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3145,7 +3150,12 @@
       "createAdventureChoose": "963b82a7c35e32cb",
       "createAdventureBuiltinGroup": "b0c5b571d7910ad2",
       "createAdventureWorldFromPackage": "9e3e85f6d2d5e676",
-      "createAdventureNeedsWorld": "9620c465967f12b7"
+      "createAdventureNeedsWorld": "d47b1d6e80d35e46",
+      "createAdventureWorldRecommended": "5e4269e544cfba9c",
+      "createAdventureWorldProvided": "1485528623ba19e9",
+      "createAdventureWorldSpecified": "e120cfec873bcc83",
+      "createAdventureWorldHint": "4507744f6d3ba541",
+      "createAdventureNeedsRule": "5553fd6e6d56d5ea"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3349,7 +3359,12 @@
       "createAdventureChoose": "963b82a7c35e32cb",
       "createAdventureBuiltinGroup": "b0c5b571d7910ad2",
       "createAdventureWorldFromPackage": "9e3e85f6d2d5e676",
-      "createAdventureNeedsWorld": "9620c465967f12b7"
+      "createAdventureNeedsWorld": "d47b1d6e80d35e46",
+      "createAdventureWorldRecommended": "5e4269e544cfba9c",
+      "createAdventureWorldProvided": "1485528623ba19e9",
+      "createAdventureWorldSpecified": "e120cfec873bcc83",
+      "createAdventureWorldHint": "4507744f6d3ba541",
+      "createAdventureNeedsRule": "5553fd6e6d56d5ea"
     }
   }
 }
