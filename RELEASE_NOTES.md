@@ -1,8 +1,18 @@
-# DiceFrame v4.0.0
+# DiceFrame v4.0.1
 
-3.4.0 之后的特性大版本：创作工坊、跑团体验、全站视觉、D&D 2024 规则、V3 主题与插件商店、国际化与底层可靠性全面升级。可从 3.4.0 直接升级，实例存档 schema 仍为 48；V2 token 主题、旧 .dfplugin、已发布 SDK、外部规则运行时、内容/地图/语音包保持兼容。
+4.0.1 是 4.0.0 之后的修补版。**本版本完整包含 4.0.0 的所有特性与修复**，所以从 3.4.0 直接升级也能一次获得全部内容；同时补齐区域结算、主题自动应用、冒险来源、离线语音运行时与行动面板对齐等修复。实例存档 schema 仍为 48；V2 token 主题、旧 .dfplugin、已发布 SDK、外部规则运行时、内容/地图/语音包保持兼容。
 
 ## 中文
+
+### 4.0.1 修复与优化
+
+- **区域结算**：区域在自身触发时结算；holder 回合起止只影响 holder 本人（区域外 holder 不结算）；去重按 turn/boundary 而非 round，同批多声明只结算一次；恢复 Evasion（成功 0、失败半伤）与 Careful Spell 零伤语义；直接移动、借机攻击确认/阻止与拖拽共用同一进入结算路径。（#1024）
+- **主题应用与外观**：启用主题插件后的自动应用绑定启动时的 owner 上下文与选择代次，不会从公开页/安全模式恢复主题，也不会覆盖用户期间的选择；禁用多主题插件会正确清理当前主题，保存失败不再沿用乐观状态；外观设置保留内置主题真实选中态、主题描述与本地化错误。（#1025、#1026）
+- **冒险来源**：创建冒险选择器保留完整 `source_kind / source_id / adventure_id`；旧 `module_id + adventure_id` 深链在唯一匹配时仍可用；同名不同来源不再误判，缺少推荐世界时给出可解释状态，插件来源隔离保持。（#1027）
+- **离线语音运行时**：一键安装 sherpa-onnx 改为异步安装任务，不再阻塞 HTTP/SSE、心跳与停止操作；固定版本与 wheel、staging 健康检查后原子切换，不写活动 site-packages；安装后用 worker 同解释器做有界 import/推理探针；运行时位于 `data/runtime/tts`，Docker/便携版/Windows 路径与持久化明确，无安全路径时失败关闭。（#1028）
+- **音色 UI**：对 Kokoro 等不支持个人音色的引擎隐藏 My Voices 入口，保留内置 speaker 说明。（#1029）
+- **行动面板**：修复“行动面板/行动说明”与右侧工具按钮约 7px 的垂直错位，标题与按钮共用同一中心线。（#1030）
+- **D&D 2024 怪物原文**：动作、攻击、反应与特质现在都带印刷原文，GM 通过独立的 `combat.stat_blocks` 读取（玩家侧不出现）；所有文本行统一受 2000 字符上限约束；Hold Breath / Illumination / Sunlight Sensitivity / Web Walker 只声明记录、不假装结算，目录补充四只此前被拒收的生物。（#1031）
 
 ### 创作工坊
 - **全流程工作台**：竖排流程轨、可拖拽分栏、顶栏收拢与就地子模块编辑；稿件层三态写作、DSL 工具栏、行号 JSON 编辑器与目录树文件管理。（#997、#998、#926）
@@ -49,12 +59,22 @@
 - **客户端门槛**：移动端最低客户端版本升至 0.7.0。（#1013）
 
 ### 升级说明
-- 可直接从 3.4.0 升级；实例存档 schema 保持 48，无强制迁移。
+- 可从 3.4.0 或 4.0.0 直接升级；实例存档 schema 保持 48，无强制迁移。
 - V2 token 主题、旧 .dfplugin、已发布 SDK、外部规则运行时、内容/地图/语音包与公开 HTTP/SSE 保持兼容；V3 全样式主题需要宿主 4.0.0 与 `theme.style` 权限。
 - 商店中的 V3 主题声明 `min_app_version: 4.0.0`，4.0.0 客户端可直接安装；3.4.0 客户端会按最低版本拒绝。
 - 升级前请备份整个 `data/` 目录。
 
 ## English
+
+### 4.0.1 fixes and polish
+
+- **Area settlement**: zones settle on their own trigger; holder turn start/end affects only the holder (an outside holder settles nothing); dedup is per turn/boundary instead of round and same-batch declarations settle once; Evasion (0 on success, half on failure) and Careful Spell zero damage are restored; direct movement, opportunity-attack confirm/prevent and drag share one entered-zone path. (#1024)
+- **Themes and appearance**: automatic selection after enabling a theme plugin is bound to the owner context and selection epoch captured at the start, so it cannot restore a theme on public pages/safe mode or overwrite a user choice made meanwhile; disabling a multi-theme plugin clears the selected theme correctly and a failed save no longer keeps the optimistic state; Appearance keeps the real built-in active state, theme description and localized errors. (#1025, #1026)
+- **Adventure sources**: the create-adventure picker preserves the full `source_kind / source_id / adventure_id`; legacy `module_id + adventure_id` deep links still work when unique; same-ID sources are no longer misclassified, a missing recommended world is explainable, and plugin isolation remains. (#1027)
+- **Offline speech runtime**: one-click sherpa-onnx install now runs as an async install task and no longer blocks HTTP/SSE, heartbeats or stop actions; pinned version/wheels, staging plus health probe and atomic switch (no active site-packages writes); a bounded import/inference probe runs with the worker interpreter afterwards; the runtime lives in `data/runtime/tts` with explicit Docker/portable/Windows persistence and fail-closed behavior when no safe path exists. (#1028)
+- **Voice UI**: My Voices is hidden for engines that cannot use personal voice profiles (Kokoro and similar), while built-in speaker guidance remains. (#1029)
+- **Composer**: fixed the ~7px vertical offset between 行动面板/行动说明 and the tool buttons; the title and buttons now share one center line. (#1030)
+- **D&D 2024 stat-block text**: actions, attacks, reactions and traits now carry their printed text; the GM reads it from the separate `combat.stat_blocks` projection (never present for players); every text row shares the 2000-character cap; Hold Breath / Illumination / Sunlight Sensitivity / Web Walker are recorded but never pretended to settle, and four previously rejected creatures now enter the catalog. (#1031)
 
 ### Creator studio
 - End-to-end workbench with a vertical flow rail, draggable panes, consolidated top bar and in-place sub-module editing; three-state manuscript writing, DSL toolbar, line-numbered JSON editor and directory-tree file management. (#997, #998, #926)
@@ -101,15 +121,15 @@
 - Mobile minimum client version raised to 0.7.0. (#1013)
 
 ### Upgrade notes
-- Direct upgrade from 3.4.0 is supported; the instance save schema stays at 48 with no mandatory migration.
+- Direct upgrade from 3.4.0 or 4.0.0 is supported; the instance save schema stays at 48 with no mandatory migration.
 - V2 token themes, existing .dfplugin packages, the published SDK, external ruleset runtimes, content/map/voice packs and the public HTTP/SSE surface remain compatible. V3 full-style themes require host 4.0.0 and the `theme.style` permission.
 - Store V3 themes declare `min_app_version: 4.0.0`; 4.0.0 clients can install them, while 3.4.0 clients reject them by the minimum-version gate.
 - Back up the entire `data/` directory before upgrading.
 
 ## Downloads
 
-- Windows 安装包 / installer · `DiceFrame-v4.0.0-windows-setup.exe`
-- Windows 便携版 / portable · `DiceFrame-v4.0.0-windows-portable.zip`
-- 源码包 / source package · `DiceFrame-v4.0.0-windows.zip`
-- 托管 Docker 更新包 / managed Docker update · `DiceFrame-v4.0.0-docker-update-linux-amd64.zip`
+- Windows 安装包 / installer · `DiceFrame-v4.0.1-windows-setup.exe`
+- Windows 便携版 / portable · `DiceFrame-v4.0.1-windows-portable.zip`
+- 源码包 / source package · `DiceFrame-v4.0.1-windows.zip`
+- 托管 Docker 更新包 / managed Docker update · `DiceFrame-v4.0.1-docker-update-linux-amd64.zip`
 - 校验和 / checksums · `SHA256SUMS`
