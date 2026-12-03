@@ -566,8 +566,10 @@ def test_evasion_ignores_other_abilities_even_when_they_allow_half() -> None:
     engine, instance = _duo_combat(_monk(7), _cleric(1), hp=40)
 
     # thunderwave 是 Constitution 半伤效果：Evasion 只认 Dex，不能插手。
+    # 它是贴面立方（区域结算）：一组 2d8 先掷，然后才是目标的 CON 豁免，
+    # 所以骰序是"伤害、伤害、豁免"。
     events = _direct_cast(
-        engine, instance, "player:gm", "spell:thunderwave", (1, 4, 5),
+        engine, instance, "player:gm", "spell:thunderwave", (4, 5, 1),
         actor_id="player:caster",
     )
     damage = _damage_of(events, "thunder")

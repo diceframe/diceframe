@@ -235,6 +235,7 @@ export function usePluginMarketplace(
         await promptEnableAfterInstall({
           id: installed?.id || item.id,
           name: installed?.name || item.name,
+          plugin_type: installed?.plugin_type || item.plugin_type,
           enabled: installed?.enabled,
         })
       }

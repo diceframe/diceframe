@@ -5,9 +5,11 @@
 
 形状分两层：
 
-* **原子载荷**（14 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
+* **原子载荷**（15 个）：``damage`` ``heal`` ``temp_hp`` ``extra_damage``
   ``condition`` ``remove_condition`` ``push`` ``teleport`` ``modifier`` ``mark``
-  ``grant`` ``zone`` ``dispel`` ``revive``。每个自带闭集。
+  ``grant`` ``zone`` ``dispel`` ``revive`` ``area``。每个自带闭集。
+  ``zone`` 是"留下来的一个遮蔽/几何事实"，``area`` 是"这块地在什么时候对谁结算
+  什么"——雾墙与火球都有形状，但只有后者的形状带逐次结算。
 * **维度**（5 个）：``scope`` ``gate`` ``lifetime`` ``upkeep`` ``face``。
   ``gate`` 回答"落不落地"，``lifetime`` 回答"活多久"，``upkeep`` 回答"谁回来
   问它"，``face`` 回答"属于攻击的哪一面"。
@@ -31,12 +33,20 @@ from dataclasses import dataclass
 from typing import Any
 
 from .primitives import CombatIntentError
+from .spatial import AREA_GEOMETRY_KEYS
 
 # ---------------------------------------------------------------------------
 # 闭集
 # ---------------------------------------------------------------------------
 
-DAMAGE_FIELDS = frozenset({"dice", "type", "type_choice", "half_on_success", "parts"})
+#: ``shared_roll`` 回答"同一句话里的这组伤害骰，对被点名的多个目标算一组还是各算
+#: 一组"（`S0SP_EFFECT_ALIGNMENT_CONTRACT` §3）。**缺省 false＝每个目标各掷**：
+#: `magic_missile` 的每一发、每次单独应用都是各掷；`fireball` 的"each creature
+#: takes 8d6"才是共享。它放在 payload 而不是应用点，因为这是规则事实——放应用点
+#: 会让同一份内容在不同调用方行为不同，而内容作者无从表达。
+DAMAGE_FIELDS = frozenset({
+    "dice", "type", "type_choice", "half_on_success", "parts", "shared_roll",
+})
 HEAL_FIELDS = frozenset({"dice", "add_ability"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
 EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
@@ -54,6 +64,16 @@ MARK_FIELDS = frozenset({
 })
 GRANT_FIELDS = frozenset({"resource", "amount"})
 ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical"})
+#: 区域（AoE）：几何子键与 `settlements` 一起回答"这块地是什么形状、谁在里面、
+#: 什么时候挨什么"。**这不是第二个读取者**：结算引擎读的是目录原文
+#: （`catalog._validate_area_effect` 在装载期把关），本载荷只把同一段声明收进
+#: v2 词汇，使"这条法术有效应"与"子键闭集"两件事在归一处都成立。
+#: 几何子键直接取 `spatial.AREA_GEOMETRY_KEYS`（"哪些字段构成一块区域"只有那
+#: 一个答案），再加 `settlements`——它回答"谁、什么时候、挨什么"，不是几何。
+#: **有序元组是权威**：载荷的键序就是这里的顺序。用 frozenset 直接构造字典会让
+#: 键序随 `PYTHONHASHSEED` 变，而这个仓库把键序当契约（见 ENGINEERING_RULES）。
+AREA_ORDER = (*AREA_GEOMETRY_KEYS, "settlements")
+AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
 REVIVE_FIELDS = frozenset({"hp", "stabilized_only"})
 
@@ -71,6 +91,7 @@ PAYLOAD_FIELDS: dict[str, frozenset[str] | None] = {
     "mark": MARK_FIELDS,
     "grant": GRANT_FIELDS,
     "zone": ZONE_FIELDS,
+    "area": AREA_FIELDS,
     "dispel": DISPEL_FIELDS,
     "revive": REVIVE_FIELDS,
 }
@@ -89,9 +110,14 @@ GATE_FIELDS = frozenset({"save", "size_at_most", "creature_types"})
 #: 它与"缺失 `duration`"不同：缺失是"没声明"，渲染器会补 `"combat"` 这个
 #: 生命周期标记；`open_ended` 是明确的"不要写 `duration`"。
 LIFETIME_FIELDS = frozenset({
-    "tier", "duration", "ends_on", "rounds", "open_ended",
+    "tier", "duration", "ends_on", "rounds", "open_ended", "ends_on_damage",
 })
-UPKEEP_FIELDS = frozenset({"concentration", "repeat_save", "retarget_ft"})
+#: `repeat_fail`：重复豁免**失败**时落什么（升级链）。睡眠术用它：第一次失败
+#: 是失能，第二次失败改成昏迷。形状是效果项列表，与载荷同一套词汇——升级后的
+#: 状态要能带自己的来源、期限与渲染顺序，不能是一个裸状态码。
+UPKEEP_FIELDS = frozenset({
+    "concentration", "repeat_save", "retarget_ft", "repeat_fail",
+})
 SAVE_FIELDS = frozenset({"ability", "dc"})
 
 SCOPE_VALUES = frozenset({"target", "self", "area", "multi"})
@@ -152,6 +178,10 @@ class EffectSource:
     duration_text: str = ""
     save_dc: int | None = None
     resist_types: tuple[str, ...] = ()
+    #: 谁在维护这条效应。平时由 item 的 `upkeep.concentration` 推出来（"这个
+    #: 法术要专注"），但**区域**是例外：专注写在区域上，不在结算的每一项上，
+    #: 所以区域结算自己声明维护者。留空表示"没有维护者"，与"忘了填"无关。
+    concentration_owner: str = ""
     # --- 特性声明 ---
     feature_id: str = ""
     channel_effect: str = ""
@@ -189,6 +219,8 @@ ORDER_SPELL = (
     "type", "target_id", "condition", "duration", "source_actor_id",
     "concentration_owner", "source_spell_ref", "source_spell_level",
     "ends_on", "resist_damage_types", "save_repeat", "expires_after", "escape_dc",
+    # 两个 2026-12 新增的键排在最后：它们是新发射点的键，历史形状不受影响。
+    "ends_on_damage", "repeat_fail",
 )
 
 #: 应用点自己掷过豁免的那些来源（武器精通、`save_action` 结果行）：
@@ -372,6 +404,13 @@ def _check_payload(key: str, value: Any, label: str) -> None:
     if key in {"damage", "extra_damage"}:
         if not str(value.get("dice") or ""):
             raise CombatIntentError(f"{label} effect item {key} needs dice")
+        shared = value.get("shared_roll")
+        if shared is not None and not isinstance(shared, bool):
+            # `"true"` / `1` 都算"写错了"：读的一方要么按布尔分支走，要么按
+            # 存在性判断，两种猜法会给出相反的行为。
+            raise CombatIntentError(
+                f"{label} effect item {key} shared_roll must be a boolean"
+            )
         choice = value.get("type_choice")
         if choice is not None and (
             not isinstance(choice, list) or not choice or "type" in value
@@ -403,6 +442,15 @@ def _check_payload(key: str, value: Any, label: str) -> None:
         # 不是施放程序的一部分——同样一个 20 尺球，是雾还是火墙，差别在效应里。
         if not str(value.get("obscurement") or "") and not _is_int(value.get("radius_ft")):
             raise CombatIntentError(f"{label} effect item zone needs obscurement or radius")
+    if key == "area":
+        # 闭集已在上面查过；这里只查"这条区域说清了没有"。逐次结算的内容由
+        # `catalog._validate_area_effect` 在装载期校验——两处都查同一份数据会
+        # 各自漂移，所以这里不重复它的细则（触发词、豁免属性、效果白名单）。
+        if not str(value.get("shape") or ""):
+            raise CombatIntentError(f"{label} effect item area needs a shape")
+        settlements = value.get("settlements")
+        if not isinstance(settlements, list) or not settlements:
+            raise CombatIntentError(f"{label} effect item area needs settlements")
     if key == "grant" and not str(value.get("resource") or ""):
         raise CombatIntentError(f"{label} effect item grant needs a resource")
 
@@ -435,6 +483,24 @@ def _check_dimension(key: str, value: Any, label: str) -> None:
         tier = value.get("tier")
         if tier is not None and tier not in LIFETIME_TIERS:
             raise CombatIntentError(f"{label} effect item lifetime.tier is invalid")
+        if "ends_on_damage" in value and not isinstance(value["ends_on_damage"], bool):
+            raise CombatIntentError(
+                f"{label} effect item lifetime.ends_on_damage must be a boolean"
+            )
+    if key == "upkeep" and "repeat_fail" in value:
+        # 升级链只在"重复豁免失败"那一刻发生；没有 `repeat_save` 就没有那一刻，
+        # 写了也永远不会触发——这与"声明了没人用"是同一种静默失效。
+        if not value.get("repeat_save"):
+            raise CombatIntentError(
+                f"{label} effect item upkeep.repeat_fail needs repeat_save"
+            )
+        items = value["repeat_fail"]
+        if not isinstance(items, list) or not items:
+            raise CombatIntentError(
+                f"{label} effect item upkeep.repeat_fail must be a non-empty list"
+            )
+        for item in items:
+            validate_effect_item(item, label)
 
 
 def validate_effect_item(item: Any, label: str) -> None:
@@ -479,9 +545,58 @@ def duration_of(item: dict[str, Any], default: str = "combat") -> str:
     return default
 
 
+def area_settles_at_cast(effect: dict[str, Any]) -> bool:
+    """Whether every settlement this area declares fires inside the cast itself.
+
+    Only ``on_create`` settles while the casting is still running -- and only
+    there does the intent exist, which is what Overchannel and the metamagic
+    plan are read from.  A zone that settles later is a battlefield fact: "this
+    casting paid a point for Empowered Spell" is a decision of one casting and
+    nobody stored it, so anything depending on it has to be refused up front
+    rather than accepted and quietly ignored.
+    """
+
+    triggers = [
+        str(rule.get("at")) for rule in effect.get("settlements") or ()
+        if isinstance(rule, dict)
+    ]
+    return bool(triggers) and all(trigger == "on_create" for trigger in triggers)
+
+
+def settlement_damage(effect: dict[str, Any]) -> dict[str, Any] | None:
+    """The damage payload an area's settlements declare, if any deals damage.
+
+    An area spell has no top-level ``damage``: the dice live in the settlement
+    that lands them.  Read it from there rather than from a field the mode
+    never fills.
+    """
+
+    for rule in effect.get("settlements") or ():
+        if not isinstance(rule, dict):
+            continue
+        for item in rule.get("effect_items") or ():
+            if isinstance(item, dict) and isinstance(item.get("damage"), dict):
+                return dict(item["damage"])
+    return None
+
+
 def gate_of(item: dict[str, Any]) -> dict[str, Any]:
     gate = item.get("gate")
     return gate if isinstance(gate, dict) else {}
+
+
+def damage_is_shared(item: dict[str, Any]) -> bool:
+    """这条伤害对被点名的多个目标算一组骰，还是各算一组。
+
+    **缺省 false**（每个目标各掷），只有显式写 ``shared_roll`` 才是共享
+    （`S0SP_EFFECT_ALIGNMENT_CONTRACT` §3）。调用方据此决定"掷一次缓存"还是
+    "每个目标各掷一次"；豁免永远逐目标，共享的只是伤害骰。
+    """
+
+    damage = item.get("damage")
+    if not isinstance(damage, dict):
+        return False
+    return damage.get("shared_roll") is True
 
 
 def _sub_object(item: dict[str, Any], key: str) -> dict[str, Any]:
@@ -763,10 +878,16 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "mark_retarget_range", "mark_find_skills",
     "target_scope",
     "level", "radius_ft", "magical",
+    # 区域法术：几何与逐次结算。几何键只登记**目前有数据写**的那些——
+    # `direction_deg` / `length_ft` / `width_ft` 是锥与线的字段，装运数据里
+    # 还没有一条锥形/线形区域，登记了就是"声明了没人用"，`effect_items`
+    # 的全集守卫会当场报出来。等第一条锥形法术进来时再加。
+    "shape", "size_ft", "settlements", "origin_mode",
 })
 
-#: `spell_effects` 的全部已知键（41）。不属于任何一组的键必须被拒绝，
+#: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，
 #: 而不是像 #905 那样默认丢弃——那一次丢了 30 个键还没人发现。
+#: 不在这里写"共 N 个键"：数字会随每一次登记变陈，而守卫比的是集合本身。
 SPELL_EFFECT_KEYS = (
     SPELL_CASTING_FIELDS | SPELL_LIFETIME_FIELDS | SPELL_GATE_FIELDS | SPELL_PAYLOAD_FIELDS
 )
@@ -893,6 +1014,16 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         if effect.get("mark_find_skills"):
             mark["grants_skills"] = list(effect["mark_find_skills"])
         items.append(_stamp({"mark": mark or {"kind": "marked"}}))
+    if mode == "area":
+        # 区域法术的效应写在 `settlements` 里（谁、什么时候、挨什么），归一不
+        # 拆开它：拆成条件/伤害项会让"同一次豁免一起决定这几件事"这条语义
+        # 散进几个 item，而结算引擎读的仍是目录原文。这里收进一个 `area`
+        # 载荷，只为让这条法术在 v2 里"有效应"且子键受闭集约束。
+        area: dict[str, Any] = {
+            key: effect[key] for key in AREA_ORDER if key in effect
+        }
+        if area:
+            items.append(_stamp({"area": area}))
     if mode == "obscuring_zone":
         # `level` 在本表里只表示遮蔽等级（`fog_cloud` / `darkness` 各一次），
         # 与法术环级无关。半径与"是否魔法"同属这个区域事实，一并收进来。
@@ -1118,13 +1249,22 @@ def _condition_applied(
                 "ability": str(upkeep["repeat_save"]),
                 "dc": int(source.save_dc),
             }
+            if upkeep.get("repeat_fail"):
+                # 升级链随快照一起落地：重复豁免的消费者手上没有 spell，只有
+                # 这条 meta，所以它必须自足。
+                applied["repeat_fail"] = deepcopy(upkeep["repeat_fail"])
     else:
         applied = {
             "type": "condition.applied", "target_id": target_id,
             "condition": code,
             "duration": source.duration_text,
             "source_actor_id": source_actor_id,
-            "concentration_owner": source_actor_id if upkeep.get("concentration") else "",
+            # 维护者优先取来源声明的（区域把专注写在区域上），否则看 item 的
+            # `upkeep`：同一个键，两种填法，不新增第二个字段名。
+            "concentration_owner": (
+                source.concentration_owner
+                or (source_actor_id if upkeep.get("concentration") else "")
+            ),
             # 服务端来源快照：解除魔法只认这两个键，客户端不可声明。
             "source_spell_ref": source.ref,
             "source_spell_level": int(source.level),
@@ -1136,10 +1276,16 @@ def _condition_applied(
                 "ability": str(upkeep["repeat_save"]),
                 "dc": int(source.save_dc),
             }
+            if upkeep.get("repeat_fail"):
+                applied["repeat_fail"] = deepcopy(upkeep["repeat_fail"])
     # `ends_on` 与来源类型无关：法术写"save_success"，Hide 写
     # "attack_roll / spell_cast"——都是"什么会让它结束"。
     if "ends_on" in lifetime:
         applied["ends_on"] = deepcopy(lifetime["ends_on"])
+    if lifetime.get("ends_on_damage"):
+        # "受到伤害就结束"是这条实例自己的到期条件（Turn Undead 也用它）：
+        # reducer 在每次 HP 真下降时按这个标志清掉它，不结束专注。
+        applied["ends_on_damage"] = True
     for key, value in source.extra:
         applied[key] = deepcopy(value)
     if expires_after:

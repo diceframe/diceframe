@@ -2942,7 +2942,22 @@
       "ttsLocalRuntimeInstallConfirm": "417d6a3e6c9342bc",
       "ttsLocalRuntimeInstall": "94deda13992d5f6b",
       "ttsLocalRuntimeHint": "dac1d6606742fe43",
-      "ttsLocalRuntimeManual": "a1a1044f9c387cd5"
+      "ttsLocalRuntimeManual": "a1a1044f9c387cd5",
+      "createAdventureChoose": "963b82a7c35e32cb",
+      "createAdventureBuiltinGroup": "b0c5b571d7910ad2",
+      "createAdventureWorldFromPackage": "9e3e85f6d2d5e676",
+      "createAdventureNeedsWorld": "d47b1d6e80d35e46",
+      "createAdventureWorldRecommended": "5e4269e544cfba9c",
+      "createAdventureWorldProvided": "1485528623ba19e9",
+      "createAdventureWorldSpecified": "e120cfec873bcc83",
+      "createAdventureWorldHint": "4507744f6d3ba541",
+      "createAdventureNeedsRule": "5553fd6e6d56d5ea",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e",
+      "adventureSourceAmbiguous": "8cd0c1235e6f7277",
+      "adventureWorldMissing": "78e5d12b7a65b657",
+      "createAdventureUserGroup": "6157c1b23129eba4",
+      "pluginThemesHint": "5e40410240497412",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3147,7 +3162,22 @@
       "ttsLocalRuntimeInstallConfirm": "417d6a3e6c9342bc",
       "ttsLocalRuntimeInstall": "94deda13992d5f6b",
       "ttsLocalRuntimeHint": "dac1d6606742fe43",
-      "ttsLocalRuntimeManual": "a1a1044f9c387cd5"
+      "ttsLocalRuntimeManual": "a1a1044f9c387cd5",
+      "createAdventureChoose": "963b82a7c35e32cb",
+      "createAdventureBuiltinGroup": "b0c5b571d7910ad2",
+      "createAdventureWorldFromPackage": "9e3e85f6d2d5e676",
+      "createAdventureNeedsWorld": "d47b1d6e80d35e46",
+      "createAdventureWorldRecommended": "5e4269e544cfba9c",
+      "createAdventureWorldProvided": "1485528623ba19e9",
+      "createAdventureWorldSpecified": "e120cfec873bcc83",
+      "createAdventureWorldHint": "4507744f6d3ba541",
+      "createAdventureNeedsRule": "5553fd6e6d56d5ea",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e",
+      "adventureSourceAmbiguous": "8cd0c1235e6f7277",
+      "adventureWorldMissing": "78e5d12b7a65b657",
+      "createAdventureUserGroup": "6157c1b23129eba4",
+      "pluginThemesHint": "5e40410240497412",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3352,7 +3382,22 @@
       "ttsLocalRuntimeInstallConfirm": "417d6a3e6c9342bc",
       "ttsLocalRuntimeInstall": "94deda13992d5f6b",
       "ttsLocalRuntimeHint": "dac1d6606742fe43",
-      "ttsLocalRuntimeManual": "a1a1044f9c387cd5"
+      "ttsLocalRuntimeManual": "a1a1044f9c387cd5",
+      "createAdventureChoose": "963b82a7c35e32cb",
+      "createAdventureBuiltinGroup": "b0c5b571d7910ad2",
+      "createAdventureWorldFromPackage": "9e3e85f6d2d5e676",
+      "createAdventureNeedsWorld": "d47b1d6e80d35e46",
+      "createAdventureWorldRecommended": "5e4269e544cfba9c",
+      "createAdventureWorldProvided": "1485528623ba19e9",
+      "createAdventureWorldSpecified": "e120cfec873bcc83",
+      "createAdventureWorldHint": "4507744f6d3ba541",
+      "createAdventureNeedsRule": "5553fd6e6d56d5ea",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e",
+      "adventureSourceAmbiguous": "8cd0c1235e6f7277",
+      "adventureWorldMissing": "78e5d12b7a65b657",
+      "createAdventureUserGroup": "6157c1b23129eba4",
+      "pluginThemesHint": "5e40410240497412",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     }
   }
 }

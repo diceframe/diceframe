@@ -108,6 +108,7 @@ let pluginStyleGeneration = 0
 const pluginStyleAborters = new Set<AbortController>()
 let pluginContextGeneration = 0
 let pluginThemeRequestGeneration = 0
+let pluginSelectionEpoch = 0
 let pluginThemeListRevision = 0
 let pluginThemeSafeMode = readThemeSafeMode()
 let pluginThemeSuspended = pluginThemeSafeMode
@@ -431,15 +432,15 @@ export function useTheme() {
     applyPluginVars(selectedPluginTheme())
   }
 
-  async function loadPluginThemes() {
+  async function loadPluginThemesResult(): Promise<boolean> {
     const context = pluginContextGeneration
     const request = ++pluginThemeRequestGeneration
     const response = await api<PluginThemesResponse>('/plugins/themes')
     // A public/suspended context or a newer directory request must win.
-    if (context !== pluginContextGeneration || request !== pluginThemeRequestGeneration) return
+    if (context !== pluginContextGeneration || request !== pluginThemeRequestGeneration) return false
     pluginThemeListRevision += 1
     pluginThemes.value = (response.themes || []).filter(theme => theme.schema_version === 2 || theme.schema_version === 3)
-    if (pluginThemeSuspended) return
+    if (pluginThemeSuspended) return false
     const selected = selectedPluginTheme()
     if (selected) {
       applyPluginVars(selected)
@@ -448,10 +449,16 @@ export function useTheme() {
     } else {
       applyPluginVars(undefined)
     }
+    return true
+  }
+
+  async function loadPluginThemes(): Promise<void> {
+    await loadPluginThemesResult()
   }
 
   function applyPluginTheme(id: string | null) {
     const next = id || ''
+    pluginSelectionEpoch += 1
     pluginThemeSafeMode = false
     pluginThemeSuspended = false
     pluginContextGeneration += 1
@@ -462,13 +469,49 @@ export function useTheme() {
   }
 
   function clearPluginTheme() {
+    pluginSelectionEpoch += 1
     pluginThemeSafeMode = false
     pluginThemeId.value = ''
     localStorage.removeItem(PLUGIN_THEME_KEY)
     clearPluginVars()
   }
 
+  /**
+   * Enabling a theme plugin should show that theme immediately, not just list
+   * it. This is an automatic path: it must never leave safe mode, un-suspend a
+   * public page, or overwrite a selection the user made while it was waiting.
+   */
+  async function applyThemesFromPlugin(pluginId: string): Promise<PluginTheme | null> {
+    const id = String(pluginId || '').trim()
+    if (!id) return null
+    if (pluginThemeSuspended || pluginThemeSafeMode) return null
+    const context = pluginContextGeneration
+    const epoch = pluginSelectionEpoch
+    let loaded = false
+    try {
+      loaded = await loadPluginThemesResult()
+    } catch {
+      // Enabling succeeded; a failed directory refresh is not an enable failure.
+      return null
+    }
+    if (
+      !loaded
+      || context !== pluginContextGeneration
+      || epoch !== pluginSelectionEpoch
+      || pluginThemeSuspended
+      || pluginThemeSafeMode
+    ) return null
+    const theme = pluginThemes.value.find(item => item.plugin_id === id)
+    if (!theme) return null
+    pluginSelectionEpoch += 1
+    pluginThemeId.value = theme.id
+    localStorage.setItem(PLUGIN_THEME_KEY, theme.id)
+    applyPluginVars(theme)
+    return theme
+  }
+
   function suspendPluginTheme() {
+    pluginSelectionEpoch += 1
     pluginContextGeneration += 1
     pluginThemeSuspended = true
     clearPluginVars()
@@ -495,6 +538,7 @@ export function useTheme() {
     applySkin,
     loadPluginThemes,
     applyPluginTheme,
+    applyThemesFromPlugin,
     clearPluginTheme,
     suspendPluginTheme,
     restorePluginTheme,

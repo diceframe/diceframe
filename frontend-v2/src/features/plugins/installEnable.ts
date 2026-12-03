@@ -2,11 +2,13 @@ import { errorMessage } from '@/api/client'
 import { pluginApi } from '@/api/plugins'
 import { i18n, type MessageKey } from '@/i18n'
 import { useConfirm } from '@/composables/useConfirm'
+import { useTheme } from '@/composables/useTheme'
 import { useToast } from '@/composables/useToast'
 
 export interface InstalledArtifact {
   id: string
   name?: string
+  plugin_type?: string
   /** Host truth from the install response; `true` means it is already live. */
   enabled?: boolean
 }
@@ -60,6 +62,14 @@ export async function promptEnableAfterInstall(artifact: InstalledArtifact): Pro
   if (started && (started.enabled === false || started.status === 'failed')) {
     notify('error', message('enableAfterInstallFailed', { name }))
     return false
+  }
+  if (artifact.plugin_type === 'theme') {
+    try {
+      await useTheme().applyThemesFromPlugin(id)
+    } catch {
+      // Enabling succeeded; picking the theme is best-effort so a failed
+      // /plugins/themes refresh must not report the enable as failed.
+    }
   }
   notify('success', message('pluginNamedEnabled', { name }))
   return true

@@ -2,35 +2,16 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from src.rulesets.events import EventBatchError
 
 from . import spatial
 from .reducer_common import EventHandler, ReduceContext
-
-
-def position_delta(combat: dict[str, Any], event: dict[str, Any]) -> int:
-    """How far this event moves the actor, in whatever geometry exists.
-
-    A forced move says "N feet away from that actor"; turning that into a
-    number needs positions, and positions belong here.  Theater is
-    one-dimensional (a sign); the grid's two-dimensional interpretation lives
-    in :mod:`spatial` and never reaches this function.
-
-    ``distance`` is still accepted for events written before ``feet`` /
-    ``away_from`` existed; both are emitted during the transition.
-    """
-
-    feet = event.get("feet")
-    away_from = str(event.get("away_from") or "")
-    if isinstance(feet, int) and not isinstance(feet, bool) and feet and away_from:
-        positions = combat.get("positions") or {}
-        here = int(positions.get(str(event["actor_id"]), 0) or 0)
-        there = int(positions.get(away_from, 0) or 0)
-        # 同格时恒取向 +1：显式规则，不是比较符的副产物。
-        return feet if here >= there else -feet
-    return int(event.get("distance") or 0)
+# ``position_delta`` 是几何读法（feet + away_from 与 positions 的关系），所以它
+# 住在 spatial；这里保留原名导出，旧的导入点不必改。
+from .spatial import position_delta
 
 
 def _reduce_movement_granted(
@@ -152,6 +133,14 @@ def _reduce_zone_created(
         ),
         "feature_id": str(event.get("feature_id") or ""),
         "projection": str(event.get("projection") or "theater_1d"),
+        # 结算声明与它的 DC：区域自己就能回答"豁免几"，不必回头找施法者。
+        "settlements": deepcopy(event.get("settlements") or []),
+        "save_dc": int(event.get("save_dc", 0) or 0),
+        # 结算的骰：几环放的、法术自己的环阶、每升一环多几颗骰。这三个数在
+        # 施放时是真的，之后翻目录会把旧区域算成新规则，所以随区域快照。
+        "slot_level": int(event.get("slot_level", 0) or 0),
+        "spell_level": int(event.get("spell_level", 0) or 0),
+        "upcast_damage": event.get("upcast_damage"),
     }
     # 二维棋盘上的原点只在 grid 里出现；缺省不写键，避免给 theater 的
     # 区域添一个永远为 null 的字段（判断“有没有”只有一种答案）。
@@ -160,6 +149,16 @@ def _reduce_zone_created(
         zones[zone_id]["origin_point"] = {
             "x": float(point["x"]), "y": float(point["y"]),
         }
+    # 旋转几何：锥的方向、线的长与宽、贴面立方的原点在哪一面。
+    # 不落盘就等于区域一入库就换了形状——判定下一次会抛
+    # MISSING_AREA_DIRECTION，或者更糟，按默认朝向算出不同答案。
+    for key in ("length_ft", "width_ft"):
+        if event.get(key) is not None:
+            zones[zone_id][key] = int(event[key])
+    if event.get("origin_mode"):
+        zones[zone_id]["origin_mode"] = str(event["origin_mode"])
+    if event.get("direction_deg") is not None:
+        zones[zone_id]["direction_deg"] = float(event["direction_deg"])
 
 
 def _reduce_zone_removed(
@@ -178,6 +177,31 @@ def _reduce_zone_moved(
         raise EventBatchError("zone does not exist")
     zone["origin"] = int(event["origin"])
     # 移动不重建区域、不刷新时长：只改原点。
+
+
+def _reduce_zone_settled(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    # 一次结算的记账："这条区域在这个边界上已经结算过这个生物"。丢事件
+    # 而不记账会让同一个边界重复结算，所以它必须落盘。
+    combat = snapshot["ruleset_state"]["combat"]
+    zone = (combat.get("zones") or {}).get(str(event["zone_id"]))
+    if not isinstance(zone, dict):
+        raise EventBatchError("settled zone does not exist")
+    actor_id = str(event["actor_id"])
+    round_index = int(event.get("round", 0) or 0)
+    # 迁移前的形状只有"这一轮结算过"这一个事实：写它，旧读者（旧存档的
+    # 重放、旧快照的兼容读）才不会被新代码悄悄改掉语义。
+    zone.setdefault("settled", {})[actor_id] = round_index
+    # 边界与回合身份是可选的 v2 字段。带它们的事件把"这一轮"细化成"这个
+    # 回合的这一步"，这正是同一轮里第二个回合（Thief's Reflexes）与"进入 +
+    # 回合结束"两种触发各自结算的依据。不带它们的老事件只写上面那一行，
+    # 不猜一个回合身份出来。
+    boundary = str(event.get("boundary") or "")
+    turn = str(event.get("turn") or "")
+    if boundary and turn:
+        log = zone.setdefault("settled_boundaries", {})
+        log.setdefault(actor_id, {})[boundary] = turn
 
 
 def _reduce_obscurement_declared(
@@ -205,5 +229,6 @@ SPATIAL_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.zone.created": _reduce_zone_created,
     "dnd2024.zone.removed": _reduce_zone_removed,
     "dnd2024.zone.moved": _reduce_zone_moved,
+    "dnd2024.zone.settled": _reduce_zone_settled,
     "dnd2024.obscurement.declared": _reduce_obscurement_declared,
 }

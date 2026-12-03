@@ -266,6 +266,90 @@ def test_careful_spell_makes_a_chosen_ally_succeed_automatically() -> None:
     assert save["rolls"] == []          # 自动成功不掷骰
 
 
+def test_an_area_spell_honours_the_options_it_settles_with() -> None:
+    """`fireball` 在施放里就地结算，所以 Empowered 真的会重掷。
+
+    这条曾经断言"区域一律拒绝超魔"，理由是结算拿不到这次施放的超魔计划。
+    现在计划真的送进了结算：拒绝一条能生效的选项，与接受一条不能生效的选项
+    一样糟——前者让玩家白买了法术，后者让他以为买了。
+    """
+
+    engine, instance = _sorcerer(
+        level=10, known=("empowered_spell",), extra_spells=("spell:fireball",),
+    )
+    result = _cast(engine, instance, {
+        "intent_id": "area-mm-empowered", "type": "cast_spell",
+        "spell_ref": "spell:fireball", "slot_level": 3,
+        "target_ids": ["enemy:goblin-1"],
+        "metamagic": [{"option_id": "empowered_spell", "count": 1}],
+        # 伤害骰先掷（区域只掷一次），重掷紧接着用同一个骰面，之后才是豁免。
+    }, rolls=[1] * 8 + [6] * 8 + [1] * 4)
+    assert result["ok"] is True, result.get("error")
+    events = result["event_batch"]["events"]
+    rerolled = [event for event in events if event["type"] == "dnd2024.metamagic.rerolled"]
+    assert len(rerolled) == 1, "一次施放只重掷一次，不管圈里有几个人"
+    assert rerolled[0]["after"] == [6], "重掷的是最低的那一颗，用的是同一个骰面"
+    damage = next(event for event in events if event.get("resource") == "hp")
+    assert damage["rolls"] == [6, 1, 1, 1, 1, 1, 1, 1]
+
+
+def test_an_area_spell_refuses_the_options_that_need_a_named_target() -> None:
+    """Heightened / Careful 在区域上一律拒绝，而且拒绝发生在扣点之前。
+
+    理由**不是**"结算看不见这份计划"——结算看得见，Empowered 就是靠这一点
+    放行的。真正的理由是它们要指认一个生物：区域里站着谁是结算算出来的，
+    而施放意图命名的是区域的锚点。引擎替玩家挑"这一个劣势""这一个自动成功"，
+    是替他做决定，而且玩家根本没有可以照办的说法。
+
+    目录里的区域法术把豁免写在 settlement 上，所以它们更早就被
+    `metamagic.plan` 以"不强制豁免"挡下；这条盯的是那个共同结果——没扣点、
+    没写 applied。
+    """
+
+    engine, instance = _sorcerer(
+        level=10, known=("heightened_spell", "careful_spell"),
+        extra_spells=("spell:fireball",),
+    )
+    sheet = instance.get_character_sheet("gm")["ruleset_character"]
+    before = int(sheet["resources"]["class"]["sorcery_points"]["current"])
+    for option in ("heightened_spell", "careful_spell"):
+        result = _cast(engine, instance, {
+            "intent_id": f"area-mm-{option}", "type": "cast_spell",
+            "spell_ref": "spell:fireball", "slot_level": 3,
+            "target_ids": ["enemy:goblin-1"],
+            "metamagic": [{"option_id": option, "target": "enemy:goblin-1"}],
+        }, rolls=[1] * 40)
+        assert result["ok"] is False, option
+        assert option.split("_")[0] in result["error"], result["error"]
+    after = int(
+        instance.get_character_sheet("gm")["ruleset_character"]
+        ["resources"]["class"]["sorcery_points"]["current"]
+    )
+    assert after == before, "拒绝必须发生在扣点之前"
+
+
+def test_a_named_target_option_says_why_it_cannot_cross_an_area() -> None:
+    """两条拒绝路径的文案要能分辨：一个说"区域里挑不出人"，一个说"它连豁免都不强制"。
+
+    以前区域那一段统一报 `metamagic cannot modify an area spell`，读的人会以为
+    是"区域不支持超魔"。现在瞬时区域放行 Empowered，Heightened / Careful 的
+    真实理由必须自己说出来——否则下一个人会去查一个不存在的实现缺口。
+    """
+
+    engine, instance = _sorcerer(
+        level=10, known=("careful_spell",), extra_spells=("spell:fireball",),
+    )
+    result = _cast(engine, instance, {
+        "intent_id": "area-mm-careful", "type": "cast_spell",
+        "spell_ref": "spell:fireball", "slot_level": 3,
+        "target_ids": ["enemy:goblin-1"],
+        "metamagic": [{"option_id": "careful_spell", "target": "enemy:goblin-1"}],
+    }, rolls=[1] * 40)
+    assert result["ok"] is False
+    assert "saving throw" in result["error"] or "creature inside an area" in result["error"], \
+        result["error"]
+
+
 def test_heightened_spell_gives_exactly_one_target_disadvantage() -> None:
     engine, instance = _sorcerer(level=10, points=10, known=("heightened_spell",))
     ref, level = _saving_throw_spell(engine, instance)
@@ -878,3 +962,23 @@ def test_innate_sorcery_is_offered_as_a_capability_with_one_price_at_a_time() ->
     empty = offered()
     assert "innate_sorcery" not in empty
     assert "innate_sorcery_from_points" in empty
+
+
+def test_sleep_refuses_empowered_because_it_has_no_damage_to_reroll() -> None:
+    """没有伤害骰的区域不吃 Empowered：付点却没东西可重掷＝什么也没改。
+
+    睡眠术在施放里就地结算（`on_create`），所以"结算看得见这份计划"这一条是
+    满足的；它缺的是**伤害骰**。门槛因此不能只看"瞬时区域"，还要看
+    `settlement_damage` 非空。
+    """
+
+    engine, instance = _sorcerer(level=10, known=("empowered_spell",))
+    result = _cast(engine, instance, {
+        "intent_id": "sleep-empowered", "type": "cast_spell",
+        "spell_ref": "spell:sleep", "slot_level": 1,
+        "target_ids": ["enemy:goblin-1"],
+        "metamagic": [{"option_id": "empowered_spell", "count": 1}],
+    }, rolls=[1] * 4)
+
+    assert result["ok"] is False, result
+    assert "empowered_spell" in str(result["error"])

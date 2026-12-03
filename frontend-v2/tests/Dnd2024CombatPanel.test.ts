@@ -359,6 +359,84 @@ describe('D&D 2024 combat panel', () => {
     wrapper.unmount()
   })
 
+  it('turns a self-originated cube into a direction instead of a target', async () => {
+    const data = response('active') as any
+    data.gameplay.combat.position_mode = 'grid_2d'
+    // 棋盘上两个 token：施法者在 (1,1)，目标在 (2,2)，所以朝向是 45°。
+    data.gameplay.combat.actors = [
+      {
+        actor_id: 'player:gm', kind: 'player', name: 'Guardian', hp: 12, max_hp: 12,
+        position: 0, armor_class: 16, conditions: {},
+        spatial_position: { x: 1, y: 1, footprint: { w: 1, h: 1 } },
+      },
+      {
+        actor_id: 'enemy:goblin-1', kind: 'enemy', name: 'Goblin', hp: 7, max_hp: 7,
+        position: 5, armor_class: 12, conditions: {},
+        spatial_position: { x: 2, y: 2, footprint: { w: 1, h: 1 } },
+      },
+    ]
+    data.available_actions.push({
+      type: 'cast_spell', expected_version: 1, actor_id: 'player:gm',
+      targets: data.gameplay.combat.actors,
+      spells: [{
+        spell_ref: 'spell:thunderwave', name: 'Thunderwave', level: 1, mode: 'area',
+        shape: 'cube', origin_mode: 'face', size_ft: 15,
+        casting_time: 'Action', target_side: 'enemy', target_count: 1,
+        available_slot_levels: [1],
+      }],
+    })
+    mocks.fetch.mockResolvedValue(data)
+    mocks.submit.mockResolvedValue(data)
+    const wrapper = await mountPanel(data)
+    await flushPromises()
+
+    const card = await openTile(wrapper, 'spell')
+    const targetSelect = card.findAll('select').at(-1)!
+    await targetSelect.setValue('enemy:goblin-1')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'cast_spell', spell_ref: 'spell:thunderwave', direction_deg: 45,
+    })
+    // 贴面立方不点名目标：点中的那个生物只用来定朝向。
+    expect(mocks.submit.mock.calls[0][1]).not.toHaveProperty('target_id')
+    expect(mocks.submit.mock.calls[0][1]).not.toHaveProperty('target_ids')
+    wrapper.unmount()
+  })
+
+  it('sends one payload shape for a face cube in theater too', async () => {
+    // 一维里区域按距离判，不需要朝向；但载荷仍带 `direction_deg`，这样服务端
+    // 只有一种读法，面板也只有一条分支。
+    const data = response('active') as any
+    data.available_actions.push({
+      type: 'cast_spell', expected_version: 1, actor_id: 'player:gm',
+      targets: data.gameplay.combat.actors,
+      spells: [{
+        spell_ref: 'spell:thunderwave', name: 'Thunderwave', level: 1, mode: 'area',
+        shape: 'cube', origin_mode: 'face', size_ft: 15,
+        casting_time: 'Action', target_side: 'enemy', target_count: 1,
+        available_slot_levels: [1],
+      }],
+    })
+    mocks.fetch.mockResolvedValue(data)
+    mocks.submit.mockResolvedValue(data)
+    const wrapper = await mountPanel(data)
+    await flushPromises()
+
+    await openTile(wrapper, 'spell')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'cast_spell', spell_ref: 'spell:thunderwave', direction_deg: 0,
+    })
+    expect(mocks.submit.mock.calls[0][1]).not.toHaveProperty('target_id')
+    wrapper.unmount()
+  })
+
   it('projects a self-only spell onto the caster', async () => {
     const data = response('active') as any
     const targets = [

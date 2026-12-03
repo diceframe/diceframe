@@ -5,7 +5,7 @@ import { defaultGamePreferences } from '@/features/game-preferences/model'
 import { useRoute, useRouter } from 'vue-router'
 import { api, errorMessage } from '@/api/client'
 import { accessTokenStorageKey } from '@/api/connection'
-import type { CharacterCard, CharacterCardsResponse, CharacterSheet, GameMutationResponse, GeneratedRuleResponse, GeneratedWorldResponse, GmStyle, RuleDetailResponse, RuleSummary, RuleTemplate, RulesResponse, SceneImageRef, StoryMode, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
+import type { AdventureSummary, CharacterCard, CharacterCardsResponse, CharacterSheet, GameMutationResponse, GeneratedRuleResponse, GeneratedWorldResponse, GmStyle, RuleDetailResponse, RuleSummary, RuleTemplate, RulesResponse, SceneImageRef, StoryMode, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale, type Locale } from '@/composables/useLocale'
@@ -39,7 +39,7 @@ import { mapBackgroundSelection, uploadMapBackground } from '@/api/mapBackground
 import { isLlmConfigReady } from '@/utils/modelConfiguration'
 import { roomPasswordProblem, roomPasswordProblemMessage } from '@/utils/roomPassword'
 import { moduleApi, type ModuleSummary } from '@/api/modules'
-import { adventureKey, useAdventureSelection } from '@/features/create/adventureSelection'
+import { adventureKey, launchTargetFromQuery, useAdventureSelection } from '@/features/create/adventureSelection'
 import { applyLorebookSource, applyStoryMode, type LorebookSource } from '@/features/create/createPayload'
 import { normalizeStoryMode } from '@/features/create/storyMode'
 import { canAdvanceCreateStep, createStepProgress } from '@/features/create/createFlow'
@@ -76,7 +76,12 @@ function canonicalLaunchSource(query: Record<string, unknown>): string {
   const adventure = typeof query.adventure_id === 'string' ? query.adventure_id : ''
   const module = typeof query.module_id === 'string' ? query.module_id : ''
   const selectedWorld = typeof query.world === 'string' ? query.world : ''
-  return JSON.stringify(adventure ? ['adventure', module, adventure] : ['world', selectedWorld || 'direct'])
+  // A deep link that names its exact source belongs to that source only: the
+  // same adventure_id from another source must not inherit this draft.
+  const sourceKind = typeof query.source_kind === 'string' ? query.source_kind.trim() : ''
+  const sourceId = typeof query.source_id === 'string' ? query.source_id.trim() : ''
+  const identity = sourceKind ? [sourceKind, sourceId, adventure] : [module, adventure]
+  return JSON.stringify(adventure ? ['adventure', ...identity] : ['world', selectedWorld || 'direct'])
 }
 const capturedLaunchSource = canonicalLaunchSource(route.query)
 const capturedLaunchSeed = typeof route.query.seed === 'string' ? route.query.seed.trim() : ''
@@ -170,10 +175,15 @@ const showAdventurePackages = computed(() => (
   mode.value === 'template'
   && (supportsAdventurePackages.value || availableModuleAdventures.value.length > 0)
 ))
-const adventureSelection = useAdventureSelection({ rule: activeRule, world, language: gameLanguage, mode, supported: supportsAdventurePackages, setRule: id => selectRule(id) })
+const adventureSelection = useAdventureSelection({ rule: activeRule, world, worlds, language: gameLanguage, mode, supported: supportsAdventurePackages, setRule: id => selectRule(id) })
 import { GAL_RULE_ID, galCreateIsConsistent, galLinkageForActiveRule, galLinkageForRule, nonGalFallbackRule } from './galMode'
 
-const { moduleId, playMode, selectedKey: adventureChoice, selectedAdventure, availableModuleAdventures, selectPlayMode, initializeLaunch, issue: adventureIssue } = adventureSelection
+const {
+  moduleId, playMode, selectedKey: adventureChoice, catalogue, selectedAdventure,
+  availableModuleAdventures, selectPlayMode, selectAdventure, restoreSelection,
+  issue: adventureIssue,
+} = adventureSelection
+const worldGalleryOpen = ref(false)
 // 用户最后一次选的非 GAL 规则：从 GAL 切回自由/模组时用它还原，而不是硬写默认值。
 const lastNonGalRule = ref('')
 
@@ -249,6 +259,47 @@ const moduleWorldApplies = computed(() => Boolean(
   && !recommendedWorldInstalled.value,
 ))
 const moduleWorldName = computed(() => selectedAdventure.value?.name || '')
+const recommendedWorldTemplate = computed(() => worlds.value.find(item => worldIdOf(item) === adventureRecommendedWorld.value))
+// 显示的世界名必须就是本局真正提交的世界（effectiveWorldId），否则在 portable
+// 模式下换成另一个已安装世界后，面板仍显示推荐世界，和存档对不上。
+const moduleAdventureWorldName = computed(() => {
+  if (moduleWorldApplies.value) return moduleWorldName.value
+  if (adventureWorldRequired.value && adventureRecommendedWorld.value && !recommendedWorldInstalled.value) {
+    return adventureRecommendedWorld.value
+  }
+  const installed = worlds.value.find(item => worldIdOf(item) === effectiveWorldId.value)
+  if (installed) return worldOptionLabel(installed)
+  return effectiveWorldId.value || t('createAdventureWorldFromPackage')
+})
+const moduleAdventureWorldNote = computed(() => {
+  if (adventureWorldRequired.value && adventureRecommendedWorld.value && !recommendedWorldInstalled.value) {
+    return t('createAdventureNeedsWorld', { world: adventureRecommendedWorld.value })
+  }
+  if (moduleWorldApplies.value) return t('createAdventureWorldProvided')
+  if (adventureRecommendedWorld.value && recommendedWorldInstalled.value) {
+    return t('createAdventureWorldRecommended', { world: worldNameOf(recommendedWorldTemplate.value || { id: adventureRecommendedWorld.value }) })
+  }
+  return t('createAdventureWorldSpecified')
+})
+const adventureGroups = computed(() => {
+  const groups: Array<{ key: string; label: string; items: typeof catalogue.value }> = []
+  // 内置与用户自建是不同来源：同一个 adventure_id 在两边都存在时，只有分组
+  // 标签能让玩家分清选的是哪一份，所以不能混成一个「内置冒险」组。
+  const builtin = catalogue.value.filter(item => item.source_kind === 'builtin' || (!item.source_kind && !item.custom))
+  if (builtin.length) groups.push({ key: '', label: t('createAdventureBuiltinGroup'), items: builtin })
+  const own = catalogue.value.filter(item => item.source_kind === 'user' || (!item.source_kind && item.custom))
+  if (own.length) groups.push({ key: 'user', label: t('createAdventureUserGroup'), items: own })
+  const grouped = new Map<string, typeof catalogue.value>()
+  for (const item of catalogue.value) {
+    if (item.source_kind !== 'plugin') continue
+    const key = String(item.source_id || '')
+    grouped.set(key, [...(grouped.get(key) || []), item])
+  }
+  for (const [key, items] of grouped) {
+    groups.push({ key, label: modules.value.find(item => item.id === key)?.name || key, items })
+  }
+  return groups
+})
 // 本局真正提交/预览的世界：模组自带世界优先，其余仍走世界模板。
 const effectiveWorldId = computed(() => moduleWorldApplies.value ? moduleWorldId.value : world.value)
 const adventureIssueGuide = computed(() => {
@@ -327,12 +378,31 @@ function recommendationBadge(summary: RuleSummary): string {
 async function chooseAdventure(event: Event): Promise<void> {
   if (!catalogueReady.value) return
   const key = String((event.target as HTMLSelectElement).value || '')
-  const item = availableModuleAdventures.value.find(adventure => adventureKey(adventure) === key)
-  if (item) await initializeLaunch({ module_id: moduleId.value, adventure_id: item.adventure_id }, rules.value, worlds.value)
+  // The option value is the full catalogue identity (source_kind/source_id/
+  // adventure_id): never re-derive a source from a bare adventure_id, or the
+  // same id under another source would launch the wrong package.
+  if (!catalogue.value.some(adventure => adventureKey(adventure) === key)) return
+  await selectAdventure(key, rules.value)
 }
 function adventureDisabled(item: { required_runtime?: unknown; incompatibility_reasons?: string[] }): boolean {
   const reasons = item.incompatibility_reasons || []
   return !item.required_runtime || reasons.some(reason => reason !== 'ruleset_runtime_unavailable' && reason !== 'world_mismatch')
+}
+function adventureOptionNote(item: AdventureSummary): string {
+  const notes: string[] = []
+  const worldId = item.recommended_world_id || ''
+  const installed = worlds.value.find(world => worldIdOf(world) === worldId)
+  if (item.world_policy === 'fixed' && worldId) {
+    notes.push(installed ? `${t('world')}: ${worldNameOf(installed)}` : t('createAdventureNeedsWorld', { world: worldId }))
+  } else if (worldId) {
+    notes.push(t('createAdventureWorldRecommended', { world: installed ? worldNameOf(installed) : worldId }))
+  } else {
+    notes.push(t('createAdventureWorldProvided'))
+  }
+  if (!rules.value.some(rule => adventureMatchesRule(item, rule))) {
+    notes.push(t('createAdventureNeedsRule', { rule: adventureRequirementLabel(item, locale.value) }))
+  }
+  return notes.length ? `（${notes.join('；')}）` : ''
 }
 const confirmationName = computed(() => {
   if (seed.value.trim()) return t('restoreBySeed')
@@ -497,7 +567,7 @@ function restoreDraft(snapshot: CreateDraftSnapshot): void {
   gmStyleFollowWorld.value = snapshot.gmStyleFollowWorld; gmStyle.value = { ...snapshot.gmStyle }
   advancementMode.value = snapshot.advancementMode; advancementAuthority.value = snapshot.advancementAuthority; gameLanguage.value = snapshot.gameLanguage as Locale
   customName.value = snapshot.customName; customDesc.value = snapshot.customDesc; aiPrompt.value = snapshot.aiPrompt; aiRule.value = snapshot.aiRule; aiAutoRule.value = snapshot.aiAutoRule; aiGeneratedRule.value = snapshot.aiGeneratedRule ? JSON.parse(JSON.stringify(snapshot.aiGeneratedRule)) as GeneratedRuleResponse : null
-  loreChoice.value = snapshot.loreChoice; selectedBookIds.value = snapshot.selectedBookIds === undefined ? undefined : [...snapshot.selectedBookIds]; moduleId.value = snapshot.moduleId; playMode.value = snapshot.playMode; adventureChoice.value = snapshot.adventureChoice; seed.value = snapshot.seed
+  loreChoice.value = snapshot.loreChoice; selectedBookIds.value = snapshot.selectedBookIds === undefined ? undefined : [...snapshot.selectedBookIds]; moduleId.value = snapshot.moduleId; playMode.value = snapshot.playMode; restoreSelection(snapshot.adventureChoice); seed.value = snapshot.seed
   characters.value = snapshot.characters.map(character => ensureCharacter(character)); cardControl.value = snapshot.cardControl as CardControlMode[]
   mapBackgroundChoice.value = snapshot.mapBackgroundChoice
   sceneImageFile.value = snapshot.sceneImageFile || null
@@ -704,7 +774,7 @@ onMounted(async () => {
     characters.value = usesProfessionalBuilder.value
       ? []
       : [{ character_name: gameDefault(DEFAULT_ADVENTURER_ZH, 'Adventurer', DEFAULT_ADVENTURER_DE), background: '', identity: {}, attributes: {}, skills: [] }]
-    await adventureSelection.initializeLaunch(route.query, rules.value, worlds.value)
+    await adventureSelection.initializeLaunch(launchTargetFromQuery(route.query as Record<string, unknown>), rules.value)
     // 资源包（无固定剧情）也带 module_id 深链：没有 adventure_id 时开局走自由
     // 模式，但本局仍应能选到这个包声明的资料册。已有冒险的深链由
     // initializeLaunch 自己设置，这里只在两者不一致时补位（避免清掉已选冒险）。
@@ -1065,17 +1135,21 @@ async function create() {
                     </button>
                   </div>
                   <div v-if="playMode === 'adventure'" class="create-adventure-select-row">
-                    <select v-if="modules.length" v-model="moduleId" :aria-label="gameDefault('内容包来源（可选）', 'Content package source (optional)', 'Inhaltspaketquelle (optional)', 'コンテンツパックの出所（任意）', 'Источник пакета контента (необязательно)')">
-                      <option value="">{{ gameDefault('不使用内容包（内置冒险）', 'No content package (built-in adventures)', 'Kein Inhaltspaket (integrierte Abenteuer)', 'コンテンツパックなし（内蔵冒険）', 'Без пакета контента (встроенные приключения)') }}</option>
-                      <option v-for="item in modules" :key="item.id" :value="item.id">{{ item.name }}</option>
-                    </select>
-                    <select :aria-label="gameDefault('冒险内容包', 'Adventure content package', 'Abenteuer-Inhaltspaket', '冒険コンテンツパッケージ', 'Пакет приключения')" :value="adventureChoice" :disabled="!catalogueReady" @change="chooseAdventure">
-                      <option value="" disabled>{{ gameDefault('请选择冒险包', 'Choose an adventure package', 'Abenteuerpaket wählen') }}</option>
-                      <option v-for="item in availableModuleAdventures" :key="adventureKey(item)" :value="adventureKey(item)" :disabled="adventureDisabled(item)">
-                        {{ item.name }} · {{ item.estimated_minutes }} {{ gameDefault('分钟', 'min', 'Min.') }}{{ item.compatibility !== 'compatible' ? gameDefault('（需匹配推荐世界）', ' (requires its recommended world)', ' (benötigt die empfohlene Welt)') : '' }}
-                      </option>
-                    </select>
-                    <a class="create-manage-adventures" :href="adventureManagerHref" target="_blank" rel="noopener">{{ t('manageAdventurePackages') }}</a>
+                    <label>
+                      <span>{{ t('createAdventureChoose') }}</span>
+                      <select :value="adventureChoice" :disabled="!catalogueReady" @change="chooseAdventure">
+                        <option value="" disabled>{{ t('createAdventureChoose') }}</option>
+                        <optgroup v-for="group in adventureGroups" :key="group.key || 'builtin'" :label="group.label">
+                          <option v-for="item in group.items" :key="adventureKey(item)" :value="adventureKey(item)" :disabled="adventureDisabled(item)">
+                            {{ item.name }} · {{ item.estimated_minutes }} {{ gameDefault('分钟', 'min', 'Min.') }} {{ adventureOptionNote(item) }}
+                          </option>
+                        </optgroup>
+                      </select>
+                    </label>
+                  </div>
+                  <p v-if="playMode === 'adventure'" class="create-adventure-world-hint">{{ t('createAdventureWorldHint') }}</p>
+                  <div v-if="playMode === 'adventure'" class="create-adventure-links">
+                    <a class="create-adventure-manage-link" :href="adventureManagerHref" target="_blank" rel="noopener">{{ t('manageAdventurePackages') }} →</a>
                   </div>
             </section>
             <div v-if="selectedAdventure && playMode === 'adventure'" class="create-selected-adventure">
@@ -1091,35 +1165,42 @@ async function create() {
             </div>
             <div class="create-config-surface">
               <template v-if="mode === 'template'">
-                <label v-if="moduleWorldApplies" class="wide create-module-world" data-testid="create-module-world">
-                  <span>{{ t('worldTemplate') }}</span>
-                  <b>{{ moduleWorldName }}</b>
-                  <small>{{ gameDefault('这个内容包没有世界模板：开局会用模组自带的背景建立这一局的世界，资料册只带模组声明的那一本。', 'This content pack ships no world template: the world for this game is built from the module itself, with only the books the pack declares.', 'Dieses Inhaltspaket enthält keine Weltvorlage: Die Welt entsteht aus dem Modul selbst, mit nur den Büchern, die das Paket deklariert.') }}</small>
-                </label>
-                <template v-else>
+                <div v-if="playMode === 'adventure' && selectedAdventure" class="create-module-world" data-testid="create-module-world">
+                  <span>{{ t('world') }}</span>
+                  <b>{{ moduleAdventureWorldName }}</b>
+                  <small>{{ moduleAdventureWorldNote }}</small>
+                </div>
+                <template v-else-if="playMode !== 'adventure'">
                   <label><span>{{ t('worldTemplate') }}</span><select v-model="world"><option v-for="w in availableWorlds" :key="worldIdOf(w)" :value="worldIdOf(w)">{{ worldOptionLabel(w) }}</option></select></label>
                   <label><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
-                  <div v-if="availableWorlds.length" class="wide create-world-gallery" role="listbox" :aria-label="t('worldTemplate')">
-                    <button
-                      v-for="w in availableWorlds.slice(0, 6)"
-                      :key="worldIdOf(w)"
-                      type="button"
-                      data-df-ui="button"
-                      role="option"
-                      class="create-world-tile"
-                      :class="{ active: world === worldIdOf(w) }"
-                      :aria-selected="world === worldIdOf(w)"
-                      @click="world = worldIdOf(w)"
-                    >
-                      <span class="create-world-tile-art" :style="{ backgroundImage: `url(${ruleSceneUrl(w.default_rule || activeRule)})` }" aria-hidden="true" />
-                      <span class="create-world-tile-copy">
-                        <strong>{{ worldNameOf(w) }}</strong>
-                        <small v-if="w.description">{{ String(w.description).slice(0, 48) }}</small>
-                      </span>
+                  <div v-if="availableWorlds.length" class="wide create-world-gallery-block">
+                    <button type="button" data-df-ui="button" class="create-world-gallery-toggle create-setup-summary" :aria-expanded="worldGalleryOpen" @click="worldGalleryOpen = !worldGalleryOpen">
+                      <span>{{ t('worldTemplate') }}</span>
+                      <strong>{{ selectedTemplateWorldName }}</strong>
+                      <span class="create-setup-adjust">{{ t(worldGalleryOpen ? 'collapseList' : 'expandList') }} <span aria-hidden="true">⌄</span></span>
                     </button>
+                    <div v-if="worldGalleryOpen" class="create-world-gallery" role="listbox" :aria-label="t('worldTemplate')">
+                      <button
+                        v-for="w in availableWorlds.slice(0, 6)"
+                        :key="worldIdOf(w)"
+                        type="button"
+                        data-df-ui="button"
+                        role="option"
+                        class="create-world-tile"
+                        :class="{ active: world === worldIdOf(w) }"
+                        :aria-selected="world === worldIdOf(w)"
+                        @click="world = worldIdOf(w)"
+                      >
+                        <span class="create-world-tile-art" :style="{ backgroundImage: `url(${ruleSceneUrl(w.default_rule || activeRule)})` }" aria-hidden="true" />
+                        <span class="create-world-tile-copy">
+                          <strong>{{ worldNameOf(w) }}</strong>
+                          <small v-if="w.description">{{ String(w.description).slice(0, 48) }}</small>
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </template>
-                <label v-if="moduleWorldApplies"><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
+                <label v-if="playMode === 'adventure'"><span>{{ t('adventureName') }}</span><input v-model="name" :placeholder="t('useWorldName')"></label>
 
               </template>
               <template v-else-if="mode === 'custom'">
@@ -1342,7 +1423,7 @@ async function create() {
           <p class="adventure-issue-guide">{{ adventureIssueGuide }}</p>
           <div class="adventure-issue-actions">
             <button v-if="adventureCompatibleRule" type="button" @click="applyAdventureCompatibleRule">{{ gameDefault('使用兼容规则', 'Use compatible rules', 'Kompatible Regeln verwenden') }}</button>
-            <button v-if="adventureRecommendedWorld" type="button" @click="applyAdventureRecommendedWorld">{{ gameDefault('使用推荐世界', 'Use recommended world', 'Empfohlene Welt verwenden') }}</button>
+            <button v-if="adventureRecommendedWorld && recommendedWorldInstalled" type="button" @click="applyAdventureRecommendedWorld">{{ gameDefault('使用推荐世界', 'Use recommended world', 'Empfohlene Welt verwenden') }}</button>
             <button type="button" @click="choosePlayMode('free')">{{ gameDefault('放弃冒险包，继续自由对局', 'Leave package and continue free play', 'Paket verlassen und frei spielen') }}</button>
             <a class="create-manage-adventures" :href="adventureManagerHref" target="_blank" rel="noopener">{{ gameDefault('打开冒险工作台检查来源', 'Open the adventure workbench to check the source', 'Öffne die Abenteuerwerkstatt und prüfe die Quelle') }}</a>
           </div>

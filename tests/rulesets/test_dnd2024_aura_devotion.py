@@ -425,9 +425,18 @@ def test_sleep_is_not_immune_and_its_repeat_save_never_reapplies() -> None:
     assert "blocked_by_aura" not in check
     assert enemy_conditions(engine, instance)["incapacitated"]
 
+    # 第二次豁免失败：不是"维持失能"，而是升级为昏迷（2024 原文），仍然是
+    # 一次替换而不是叠加——所以失能消失、昏迷出现，且各只有一条。
     turned = end_turn(engine, instance, "enemy:goblin-1", rolls=[1])
-    assert not any(event["type"] == "condition.applied" for event in events_of(turned))
-    assert "incapacitated" in enemy_conditions(engine, instance)
+    applied = [event for event in events_of(turned) if event["type"] == "condition.applied"]
+    assert [event["condition"] for event in applied] == ["unconscious"]
+    conditions = enemy_conditions(engine, instance)
+    assert "incapacitated" not in conditions
+    assert "unconscious" in conditions
+
+    # 昏迷没有重复豁免：再过一轮不该又落一次。
+    again = end_turn(engine, instance, "enemy:goblin-1", rolls=[1])
+    assert not any(event["type"] == "condition.applied" for event in events_of(again))
 
 
 def end_turn(engine, instance, actor_id: str, rolls=()) -> dict:

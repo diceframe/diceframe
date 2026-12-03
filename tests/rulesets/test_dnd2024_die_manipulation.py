@@ -616,14 +616,15 @@ def test_overchannel_validation_matrix(cleric17, wizard13, wizard14, runtime) ->
         engine, instance, "spell:fire_bolt", 0, ["enemy:goblin-1"], overchannel=True,
     ) == "maximized casting requires a spell slot of level 1-5"
     assert reject(
-        engine, instance, "spell:thunderwave", 6, ["enemy:goblin-1"], overchannel=True,
+        engine, instance, "spell:thunderwave", 6, [], overchannel=True,
     ) == "maximized casting requires a spell slot of level 1-5"
     assert reject(
-        engine, instance, "spell:thunderwave", 1, ["enemy:goblin-1"], overchannel="yes",
+        engine, instance, "spell:thunderwave", 1, [], overchannel="yes",
     ) == "overchannel must be a boolean"
 
     # No intent parameter → the same spell still casts normally, with real dice.
-    result = cast(engine, instance, "spell:thunderwave", 1, ["enemy:goblin-1"], rolls=[1, 3, 4])
+    # 雷鸣波是区域结算：一组 2d8 先掷（共享），之后才是每个生物的 CON 豁免。
+    result = cast(engine, instance, "spell:thunderwave", 1, [], rolls=[3, 4, 1])
     damage = damage_to(result, "enemy:goblin-1")
     assert damage["amount"] == 7
     assert damage["rolls"] == [3, 4]
@@ -667,7 +668,7 @@ def test_overchannel_maximizes_saving_throw_damage(wizard14, runtime) -> None:
     grant(instance, "spell:thunderwave")
 
     result = cast(
-        engine, instance, "spell:thunderwave", 1, ["enemy:goblin-1"],
+        engine, instance, "spell:thunderwave", 1, [],
         rolls=[1, 5, 6], overchannel=True,
     )
     damage = damage_to(result, "enemy:goblin-1")
@@ -679,7 +680,7 @@ def test_overchannel_maximizes_saving_throw_damage(wizard14, runtime) -> None:
     # 同一天第二次使用：每环阶 2d12 黯蚀。
     prime_overchannel(instance)
     second = cast(
-        engine, instance, "spell:thunderwave", 1, ["enemy:goblin-1"],
+        engine, instance, "spell:thunderwave", 1, [],
         rolls=[20, 5, 6], overchannel=True,
     )
     damage = damage_to(second, "enemy:goblin-1")
@@ -806,7 +807,7 @@ def test_overchannel_cost_triggers_concentration_check(wizard14, runtime) -> Non
 
     prime_overchannel(instance)
     result = cast(
-        engine, instance, "spell:thunderwave", 1, ["enemy:goblin-1"],
+        engine, instance, "spell:thunderwave", 1, [],
         rolls=[10, 6, 5, 10], overchannel=True,
     )
     events = events_of(result)

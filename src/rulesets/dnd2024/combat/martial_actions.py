@@ -24,6 +24,7 @@ from .effect_items import (
     condition_item as _condition_item,
     render_effect,
 )
+from .area_settlement import move_entry_events
 from .primitives import (
     CombatIntentError, ONE_MINUTE_DURATION, ONE_MINUTE_ROUNDS, UNARMED_STRIKE_REF,
     canonical as _canonical, current_turn_slot as _current_turn_slot,
@@ -54,7 +55,10 @@ class CombatMartialActionsMixin:
         _strength_total_replacement: Callable[[dict[str, Any], str, int], tuple[int, dict[str, Any]]]
         _consume_save_markers: Callable[[str, dict[str, Any]], list[dict[str, Any]]]
         _saving_throw_check: Callable[[Any, dict[str, Any], dict[str, Any], str, str, int, str, list[dict[str, Any]], Any], dict[str, Any]]
-        _brutal_effect_events: Callable[[Any, dict[str, Any], str, dict[str, Any], dict[str, Any]], list[dict[str, Any]]]
+        _brutal_effect_events: Callable[
+            [Any, dict[str, Any], str, dict[str, Any], dict[str, Any], Any],
+            list[dict[str, Any]],
+        ]
 
         def _attack_events(
             self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
@@ -386,12 +390,15 @@ class CombatMartialActionsMixin:
             1 if self._position(combat, target_id) >= self._position(combat, actor_id)
             else -1
         )
-        events.append({
+        pushed = {
             "type": "dnd2024.position.changed", "actor_id": target_id,
             "feet": 5, "away_from": actor_id,
             "distance": direction * 5, "forced": True,
             "source_feature": "unarmed_strike",
-        })
+        }
+        events.append(pushed)
+        # 被推的人是真的移动了：它进圈就按它自己的前后位置结算。
+        events.extend(move_entry_events(self, instance, combat, pushed, rng=rng))
         return events
 
     def _committed_punch_and_grab_events(
@@ -475,7 +482,7 @@ class CombatMartialActionsMixin:
         events: list[dict[str, Any]] = [
             event for row in brutal if isinstance(row, dict)
             for event in self._brutal_effect_events(
-                instance, combat, attacker_id, target, row,
+                instance, combat, attacker_id, target, row, rng,
             )
         ]
         if not declarations:
@@ -795,12 +802,14 @@ class CombatMartialActionsMixin:
                 1 if self._position(combat, target_id)
                 >= self._position(combat, attacker_id) else -1
             )
-            events.append({
+            pushed = {
                 "type": "dnd2024.position.changed", "actor_id": target_id,
                 "feet": distance, "away_from": attacker_id,
                 "distance": direction * distance, "forced": True,
                 "source_feature": "open_hand_technique",
-            })
+            }
+            events.append(pushed)
+            events.extend(move_entry_events(self, instance, combat, pushed, rng=rng))
         else:
             condition = str(row.get("topple_condition") or "")
             if condition:

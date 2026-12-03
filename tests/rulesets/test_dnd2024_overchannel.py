@@ -173,7 +173,7 @@ def test_overchannel_gating_matrix(wizard13, wizard14, runtime: Dnd2024Runtime) 
     ) == "maximized casting requires a spell slot of level 1-5"
     # 6th-level slot is outside the declared cap.
     assert reject(
-        engine, instance, "spell:thunderwave", 6, ["enemy:goblin-1"], overchannel=True,
+        engine, instance, "spell:thunderwave", 6, [], overchannel=True,
     ) == "maximized casting requires a spell slot of level 1-5"
     assert usage_count(instance) == 0
 
@@ -328,7 +328,7 @@ def test_first_use_consumes_no_self_damage_dice(wizard14, runtime: Dnd2024Runtim
     grant(instance, "spell:thunderwave")
 
     _result, rng = cast_result(
-        engine, instance, "spell:thunderwave", 1, ["enemy:goblin-1"],
+        engine, instance, "spell:thunderwave", 1, [],
         rolls=[1, 99, 98], overchannel=True,
     )
     # Only the target's save d20 was consumed; the sentinel d12s survived.
@@ -452,7 +452,7 @@ def test_self_damage_drops_the_caster_and_forces_a_concentration_check(
     prime(instance, 1)
 
     result = cast(
-        engine, instance, "spell:thunderwave", 1, ["enemy:goblin-1"],
+        engine, instance, "spell:thunderwave", 1, [],
         rolls=[1, 10, 10, 10], overchannel=True,
     )
     assert overchannel_cost(result)["amount"] == 20
@@ -478,7 +478,7 @@ def test_a_zero_damage_result_still_spends_the_use(wizard14, runtime: Dnd2024Run
 
     # Damage is halved, not zeroed; the use is recorded regardless.
     result = cast(
-        engine, instance, "spell:thunderwave", 1, ["enemy:goblin-1"],
+        engine, instance, "spell:thunderwave", 1, [],
         rolls=[20], overchannel=True,
     )
     assert damage_to(result, "enemy:goblin-1")["amount"] == 8
