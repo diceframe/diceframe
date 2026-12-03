@@ -270,6 +270,7 @@ const spellTargetsValid = computed(() => {
   const ids = selectedSpellTargets.value.filter(Boolean)
   if (!ids.length || ids.length > spellTargetLimit.value) return false
   if (!spell.repeat_targets && new Set(ids).size !== ids.length) return false
+  if (spell.origin_mode === 'face' && facingDegrees(ids[0] || '') === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
   if (spell.mode === 'teleport' && !validTeleportDistance()) return false
   return true
@@ -591,6 +592,32 @@ function distanceTo(targetId: string): number {
   const target = combat.value?.actors.find(actor => actor.actor_id === targetId)
     || attackAction.value?.targets?.find(actor => actor.actor_id === targetId)
   return Math.abs(Number(currentActor.value.position || 0) - Number(target?.position || 0))
+}
+
+/**
+ * Which way a self-originated area points, in degrees (0 = +x).
+ *
+ * A cube "originating from you" starts on the caster and opens along a
+ * direction, so the thing the player picks means "aim that way", not "hit this
+ * creature". The server decides who is inside from the geometry; this only
+ * turns the one thing the panel can collect (a token) into the one thing the
+ * intent needs (an angle).
+ *
+ * `null` means the aim cannot give an angle (no cells, or the aim is the caster
+ * itself) -- the caller must not stage a request the server would reject.
+ */
+function facingDegrees(aimId: string): number | null {
+  if (!aimId) return null
+  const from = currentToken.value?.coord
+  const to = battleTokens.value.find(token => token.id === aimId)?.coord
+  if (!from || !to) return null
+  if (typeof from.y !== 'number' || typeof to.y !== 'number') {
+    // Theater: the area reaches by distance on a line, so no direction is
+    // asked for. Sending 0 keeps one payload shape for both projections.
+    return 0
+  }
+  if (from.x === to.x && from.y === to.y) return null
+  return Math.round((Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI)
 }
 
 function weaponRangeState(weapon: RulesetCombatWeapon, targetId: string) {
@@ -941,7 +968,13 @@ function stageSpell(): void {
     spell_ref: spell.spell_ref, slot_level: selectedSlot.value,
   }
   // 单目标继续用 target_id，多目标才用 target_ids，两者互斥。
-  if (ids.length > 1) payload.target_ids = ids
+  if (spell.origin_mode === 'face') {
+    // 贴面立方（"从你身上展开"）不点名目标：它需要一个朝向。被点中的生物只
+    // 是"朝那边"的意思，谁在范围内仍由服务端按几何决定。
+    const degrees = facingDegrees(ids[0] || '')
+    if (degrees === null) return
+    payload.direction_deg = degrees
+  } else if (ids.length > 1) payload.target_ids = ids
   else payload.target_id = ids[0]
   if (spell.resist_choice?.length) payload.resist_type = selectedResistType.value
   if (spell.mode === 'teleport') payload.teleport_distance = Number(teleportDistance.value)

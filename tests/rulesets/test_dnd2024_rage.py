@@ -436,8 +436,9 @@ def test_raged_barbarian_rolls_strength_saves_with_advantage() -> None:
 def test_other_saving_throws_stay_single_roll_while_raging() -> None:
     engine, instance = _saving_throw_setup()
 
+    # 雷鸣波是区域结算：2d8 先掷，然后才是这一次 CON 豁免，所以豁免吃最后一颗。
     check = _cast_at_barbarian(
-        engine, instance, "spell:thunderwave", [7, 3, 4], slot_level=1,
+        engine, instance, "spell:thunderwave", [3, 4, 7], slot_level=1,
     )
 
     assert check["ability"] == "con"

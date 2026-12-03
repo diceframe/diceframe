@@ -13,6 +13,7 @@ from ..spells.metamagic import MetamagicError
 from ..character.primitives import ability_modifier
 from .primitives import slot_available, CombatIntentError
 from .check_modes import owned_mark, vision_codes
+from .effect_items import area_settles_at_cast, settlement_damage
 from .triggered_spells import free_cast_resource, hit_spell_decision
 from . import spatial
 
@@ -64,6 +65,49 @@ class CombatValidationSpellsMixin:
             )
         except MetamagicError as exc:
             raise CombatIntentError(str(exc)) from None
+        if effect.get("mode") == "area":
+            # 瞬时区域在施放里就地结算：`cast_area_events` 把这次施放的 intent
+            # 与超魔计划一起交给结算，所以 Empowered / Overchannel 真的会发生
+            # （结算用同一棵伤害树、同一个掷骰函数，而且只掷一次）。
+            # 之后才触发的区域不行：区域里存的是战场事实，不是"这次施放付了
+            # 哪些点"，重掷与取满都无从谈起——那种接受才是"扣了点、什么也没改"。
+            settles_at_cast = area_settles_at_cast(effect)
+            # Empowered 重掷的是**伤害骰**。没有伤害的区域（睡眠术：只有一次
+            # 豁免和几件状态）接受它等于"扣了点、什么也没改"——所以除了"在
+            # 施放里结算"，还要"确有害伤"。
+            rerolls_damage = settles_at_cast and settlement_damage(effect) is not None
+            unsupported = [
+                option for option in (
+                    ("heightened_spell", "careful_spell")
+                    if rerolls_damage
+                    else ("empowered_spell", "heightened_spell", "careful_spell")
+                ) if plan.has(option)
+            ]
+            if unsupported:
+                raise CombatIntentError(
+                    "metamagic cannot modify an area spell: "
+                    + ", ".join(unsupported)
+                )
+            # Heightened / Careful 即使区域在施放里结算，仍然拒绝，但理由已经
+            # 不是"结算看不见这份计划"——它看得见（上一条就是靠这个放行
+            # Empowered）。真正的理由是**它们要指认一个生物**：
+            #
+            # * Heightened 让"你指定的那个目标"带劣势豁免；
+            # * Careful 让"你指定的那几个"自动成功。
+            #
+            # 区域里站着谁是结算自己算出来的，施放意图命名的是区域的锚点。
+            # 替玩家挑"这一个劣势""这一个自动成功"是引擎在替他做决定，而且
+            # 玩家无法在意图里表达"我要给圈里第三个生物"——所以不是能力不足，
+            # 是没有可以照办的指令。要放行它们，先得让意图能指名区域内的生物。
+            named = [
+                option for option in ("heightened_spell", "careful_spell")
+                if plan.has(option)
+            ]
+            if named and settles_at_cast:
+                raise CombatIntentError(
+                    "metamagic cannot pick a creature inside an area: "
+                    + ", ".join(named)
+                )
         if plan.has("careful_spell"):
             # 原文：最多等于魅力调整值（至少 1 个）的生物，且必须是本法术的
             # 目标之一——否则 1 点就能让任意多个生物免疫。
@@ -276,7 +320,66 @@ class CombatValidationSpellsMixin:
             # 的槽，槽位仍按原环阶结算。
             required_count += upcast_targets
         has_duplicates = len(set(target_ids)) != len(target_ids)
-        if not target_ids or len(target_ids) > required_count or (
+        # 几何字段只属于"由几何决定覆盖"的法术。别的模式收到它们会被**静默
+        # 忽略**（遮蔽区那条路根本不把 intent 交给几何），而"接受了却没生效"
+        # 正是这个仓库反复要消灭的形态——所以宁可拒绝，并说清还没接。
+        has_point, has_direction = spatial.has_placement_input(intent)
+        if has_point or has_direction:
+            placement_mode = str(effect.get("mode") or "")
+            if placement_mode == "obscuring_zone":
+                raise CombatIntentError(
+                    "point placement is not wired for obscuring zones yet:"
+                    " accept it later, or send no area_origin"
+                )
+            if placement_mode != "area":
+                raise CombatIntentError(
+                    f"only area spells take a placement ({placement_mode} does not)"
+                )
+        if effect.get("mode") == "area":
+            # 区域法术的受影响者由几何决定，所以不再要求 1..N 个目标；但
+            # `target_ids` 仍保留：`subject: chosen`（sleep 的 "of your choice"）
+            # 要的就是"区域内、且被选中"的那几个人。
+            if str(effect.get("origin_mode") or "center") == "face" and target_ids:
+                # 贴面立方的源点就在施法者身上（"originating from you"）。报几个
+                # 目标进来，`area_from_intent` 会拿第一个当锚点，把立方挪到别人
+                # 脚下——同一个法术在两种写法下覆盖不同的人。所以在意图层就拒绝，
+                # 而不是在几何层悄悄改回施法者。
+                raise CombatIntentError(
+                    "a cube that originates from you takes no targets:"
+                    " it is anchored on the caster"
+                )
+            # 放置与朝向都问 `spatial`：几何问题只有一个答案，而且"意图里哪些
+            # 字段是几何、它们的合法域是什么"也该由它回答。这里只负责把它的
+            # 拒绝翻译成意图错误（进 CombatIntentError 才会在扣槽之前报）。
+            #
+            # 贴面立方先判：它的源点**就是**施法者贴面那条边，给落点等于悄悄
+            # 把立方挪走。这条要排在射程/边界之前，否则一个越界的落点会得到
+            # "超出射程"这种让人以为"改近一点就行"的理由。
+            if has_point and str(effect.get("origin_mode") or "center") == "face":
+                raise CombatIntentError(
+                    "a cube that originates from you cannot be placed elsewhere"
+                )
+            try:
+                _point, direction = spatial.require_area_placement(
+                    combat, str(actor["actor_id"]), intent,
+                    int(effect.get("range") or 0),
+                )
+            except spatial.SpatialError as exc:
+                raise CombatIntentError(str(exc)) from None
+            # 需要朝向的是"会转的东西"：贴面立方从一条边展开，锥与线从源点张开。
+            # 居中的球/立方/圆柱不转，给了方向也没意义，所以不要求。
+            turns = (
+                str(effect.get("origin_mode") or "center") == "face"
+                or str(effect.get("shape") or "") in {"cone", "line"}
+            )
+            if turns and direction is None and spatial.is_grid(combat):
+                # 棋盘上不知道朝哪边，区域就覆盖不了任何一格。几何层会抛
+                # MISSING_AREA_DIRECTION，但那是施放之后的内部错误；在这里拒绝
+                # 才能在扣槽之前说清"缺什么"。
+                raise CombatIntentError(
+                    "an area that turns needs direction_deg on a board"
+                )
+        elif not target_ids or len(target_ids) > required_count or (
             has_duplicates and not effect.get("repeat_targets")
         ):
             raise CombatIntentError(f"spell requires 1 to {required_count} unique targets")
@@ -358,9 +461,16 @@ class CombatValidationSpellsMixin:
             # 列表归属来自官方目录的 `class_refs`；学派不是门槛。
             if OVERCHANNEL_SPELL_CLASS not in spell["class_refs"]:
                 raise CombatIntentError("overchannel only applies to Wizard spells")
-            if effect["mode"] not in {"spell_attack", "saving_throw", "automatic_damage"} \
-                    or not effect.get("damage"):
+            if effect["mode"] not in {
+                "spell_attack", "saving_throw", "automatic_damage", "area",
+            } or not (effect.get("damage") or settlement_damage(effect)):
                 raise CombatIntentError("this spell does not deal damage")
+            if effect["mode"] == "area" and not area_settles_at_cast(effect):
+                # 区域只在施放当下掷一次伤害；之后每一次触发掷的是同一个法术
+                # 实例的新一次伤害，而"取满"是那一次施放买的东西。
+                raise CombatIntentError(
+                    "overchannel cannot maximize a zone that settles after the cast"
+                )
             max_slot = int(self.features.feature_value(
                 character, OVERCHANNEL_FEATURE_ID, "maximum_slot_level", 0,
                 owner=OVERCHANNEL_OWNER,

@@ -12,7 +12,9 @@ from ..features.resources import long_effect_active
 from .effect_items import (
     ORDER_APPLICATION,
     ORDER_PLAIN,
+    ORDER_SPELL,
     EffectSource,
+    duration_of,
     normalize_outcome_row,
     render_effect,
 )
@@ -699,6 +701,50 @@ class CombatSavingThrowsMixin:
                     "type": "condition.removed", "target_id": actor_id,
                     "condition": condition_id, "reason": "save_repeat",
                 })
+                continue
+            # 失败可以是"维持"（Hold Person）也可以是"升级"（Sleep：第二次失败
+            # 改为昏迷）。升级项写在 `condition.applied.repeat_fail` 里，用的是
+            # 同一套效果项与同一个渲染器——升级后的状态要带自己的来源与期限。
+            events.extend(self._repeat_fail_events(actor_id, condition_id, meta))
+        return events
+
+    def _repeat_fail_events(
+        self, actor_id: str, condition_id: str, meta: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Apply what a *failed* repeat save turns the condition into.
+
+        The old instance is removed first: an escalation replaces the state, it
+        does not stack a second one on top (Unconscious already implies
+        Incapacitated). Whoever reads the log then sees one ending and one
+        beginning, not two live conditions with different end times.
+        """
+
+        items = meta.get("repeat_fail")
+        if not isinstance(items, list) or not items:
+            return []
+        events: list[dict[str, Any]] = [{
+            "type": "condition.removed", "target_id": actor_id,
+            "condition": condition_id, "reason": "save_repeat",
+        }]
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            # 每项按**自己的** `lifetime` 算期限：升级后的状态通常比原来那条
+            # 活得久（睡眠术：失能到回合结束，昏迷到法术结束）。沿用父条件的
+            # 期限会让它在同一个时刻被清掉——升级了个寂寞。
+            source = EffectSource(
+                order=ORDER_SPELL,
+                ref=str(meta.get("source_spell_ref") or ""),
+                level=int(meta.get("source_spell_level") or 0),
+                save_dc=int((meta.get("save_repeat") or {}).get("dc") or 0) or None,
+                concentration_owner=str(meta.get("concentration_owner") or ""),
+                duration_text=duration_of(item, str(meta.get("duration") or "combat")),
+            )
+            events.extend(render_effect(
+                item, target_id=actor_id,
+                source_actor_id=str(meta.get("source_actor_id") or actor_id),
+                source=source,
+            ))
         return events
 
     def _death_save_events(

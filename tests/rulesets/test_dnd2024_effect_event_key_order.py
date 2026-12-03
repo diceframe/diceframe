@@ -554,3 +554,33 @@ def test_upkeep_fields_land_in_one_event() -> None:
         "concentration_owner", "source_spell_ref", "source_spell_level",
         "save_repeat",
     ]
+
+
+# ---------------------------------------------------------------------------
+# 25. 区域结算落下的条件与施放路径**逐字**同形
+#
+# 结算原来自拼一份 `condition.applied`，于是"同一条状态由法术落下还是由区域
+# 落下"在存档里是两种事件。接上渲染器后键序由 ORDER_SPELL 一份决定；这里用
+# `list(event)` 断言——`dict` 相等对键序无声通过，那正是 S0-EFFECT1 掉过的坑。
+# ---------------------------------------------------------------------------
+
+
+def test_a_settlement_condition_uses_the_cast_order() -> None:
+    """stinking_cloud 落毒：形状与施放侧相同，含来源法术与专注归属。"""
+
+    from test_dnd2024_geo_settlement import ENEMY, PLAYER, _advance, _cast, _combat
+
+    engine, instance = _combat()
+    _cast(engine, instance, rolls=[])
+    events = _advance(engine, instance)
+
+    applied = [
+        event for event in _applied(events)
+        if event.get("target_id") == ENEMY
+    ]
+    assert len(applied) == 1, events
+    assert list(applied[0]) == [
+        "type", "target_id", "condition", "duration", "source_actor_id",
+        "concentration_owner", "source_spell_ref", "source_spell_level",
+    ]
+    assert applied[0]["concentration_owner"] == PLAYER

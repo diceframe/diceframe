@@ -591,7 +591,14 @@ def test_incapacitation_breaks_the_targets_concentration() -> None:
 
 # --- #14 sleep repeats its save at the end of the target's turn ---------
 
-def test_sleep_repeat_save_removes_incapacitated_and_keeps_it_on_a_failure() -> None:
+def test_sleep_repeat_save_ends_it_on_success_and_escalates_on_a_failure() -> None:
+    """第二次豁免：成功解除，失败**升级**为昏迷（2024 原文）。
+
+    旧的期望是"失败就维持失能"，那是把睡眠术当成一个普通的重复豁免法术。
+    原文写的是"失败则失能到它下个回合结束，此时重复豁免；**第二次失败则陷入
+    昏迷直到法术结束**"。所以失败分支不是维持，是替换。
+    """
+
     _runtime, engine, instance = new_combat()
     cast(engine, instance, "spell:sleep", 1, ["enemy:goblin-1"], rolls=[1])
 
@@ -608,7 +615,14 @@ def test_sleep_repeat_save_removes_incapacitated_and_keeps_it_on_a_failure() -> 
     repeat = check_of(result, "saving_throw")
     assert repeat["repeat_save"] is True
     assert repeat["success"] is False
-    assert "incapacitated" in enemy_conditions(instance)
+    # 先撤旧的再上新的：一条状态结束、一条开始，而不是两条并存的失能族。
+    assert event_of(result, "condition.removed", condition="incapacitated")
+    applied = event_of(result, "condition.applied", condition="unconscious")
+    assert applied["duration"] == "concentration"
+    assert applied["source_spell_ref"] == "spell:sleep"
+    conditions = enemy_conditions(instance)
+    assert "incapacitated" not in conditions
+    assert conditions["unconscious"]["concentration_owner"] == "player:gm"
 
 
 # --- #15 incapacitated defenders get no reaction offer ------------------
@@ -658,3 +672,58 @@ def test_automation_ends_the_turn_of_an_incapacitated_enemy(spell_ref, slot, pos
     assert engine._position(combat, "enemy:goblin-1") == position_before
     assert canonical(instance)["resources"]["hp"] == hp_before
     assert enemy_conditions(instance)  # the failed repeat save kept the condition
+
+
+# --- sleep 是区域法术：chosen、受伤即醒、断专注、无伤害不吃 Empowered ---
+
+def test_sleep_only_takes_the_creatures_you_chose_inside_the_sphere() -> None:
+    """5 尺球 + "of your choice"：圈里的可选项由你挑，没挑的、圈外的不受影响。"""
+
+    _runtime, engine, instance = new_combat()
+    combat = ruleset_runtime.state(instance)["combat"]
+    # 术者 0，两个敌人 5 和 40：球锚在第一个被选者身上，半径 5 尺。
+    combat["positions"] = {"player:gm": 0, "enemy:goblin-1": 5, "enemy:goblin-2": 40}
+
+    result = cast(engine, instance, "spell:sleep", 1, ["enemy:goblin-1"], rolls=[1])
+
+    events = events_of(result)
+    applied = [event["target_id"] for event in events if event["type"] == "condition.applied"]
+    assert applied == ["enemy:goblin-1"]
+    checks = [event["actor_id"] for event in events
+              if event["type"] == "check.resolved" and event.get("kind") == "saving_throw"]
+    assert checks == ["enemy:goblin-1"], "圈外的人根本不该掷豁免"
+
+
+def test_sleep_ends_on_the_sleeper_when_it_takes_damage() -> None:
+    """`ends_on_damage`：受伤即醒，而且**不结束施法者的专注**（只结束这一条）。"""
+
+    _runtime, engine, instance = new_combat()
+    cast(engine, instance, "spell:sleep", 1, ["enemy:goblin-1"], rolls=[1])
+    assert "incapacitated" in enemy_conditions(instance)
+
+    # 法师没有近战武器档案，用自动命中的法术造成"真实伤害"即可。
+    result = cast(engine, instance, "spell:magic_missile", 1, ["enemy:goblin-1"],
+                  rolls=[1, 1, 1])
+
+    assert "incapacitated" not in enemy_conditions(instance), "受到伤害就该醒来"
+    assert not any(
+        event["type"] == "dnd2024.concentration.ended"
+        for event in events_of(result)
+    ), "醒的是目标，不是施法者的专注"
+
+
+def test_sleep_ends_when_the_caster_stops_concentrating() -> None:
+    """专注快照：即时区域也要把 `concentration` 带进条件，否则断专注它还挂着。"""
+
+    _runtime, engine, instance = new_combat()
+    cast(engine, instance, "spell:sleep", 1, ["enemy:goblin-1"], rolls=[1])
+    conditions = enemy_conditions(instance)
+    assert conditions["incapacitated"]["concentration_owner"] == "player:gm"
+
+    # 没有"主动结束专注"的意图：再施放一个专注法术，旧的专注按规则终止。
+    result = cast(engine, instance, "spell:hold_person", 2, ["enemy:goblin-1"],
+                  rolls=[20])
+
+    assert event_of(result, "dnd2024.concentration.ended", actor_id="player:gm")
+    assert "incapacitated" not in enemy_conditions(instance), \
+        "断专注后，睡眠术留下的状态要跟着消失"

@@ -8,7 +8,7 @@
 
 基本流程：
 
-1. 进入“管理 → 插件”，打开 `QQ / NapCat` 的插件配置。
+1. 进入“管理 → 扩展中心 → 已安装”，打开 `QQ / NapCat` 的插件配置。
 2. 配置 NapCat 的 WebSocket 地址、端口和 token。
 3. 启用 `QQ / NapCat` 插件。
 4. 在游戏页复制 Bot 绑定命令。
@@ -39,10 +39,12 @@ Bot 会跟随绑定对局的语言显示帮助和主要操作提示；中文与�
 - `@bot 暂离` / `@bot 回来`：临时下线不阻塞回合。
 - `@bot <自然语言行动>`：提交角色行动。
 
-## 插件商店与隐私
+## 扩展中心与隐私
 
-DiceFrame 插件商店可以浏览和安装社区插件。插件由作者通过 GitHub Release 发布；安装和更新都需要用户确认，插件申请运行外部进程或扩大权限时会额外提示风险。本地或私下分享的插件也可以通过 `.dfplugin` 文件安装。
+“管理 → 扩展中心”把已安装插件、市场、内容包资源、主题、工具和声明式 UI 放在同一组页签中。进入“扩展中心 → 市场”可以浏览和安装社区插件。插件由作者通过 GitHub Release 发布；安装和更新都需要用户确认，插件申请运行外部进程或扩大权限时会额外提示风险。本地或私下分享的插件也可以通过 `.dfplugin` 文件安装。
 
-DiceFrame Hub 为插件商店提供审核信息、版本状态和详情。Hub 暂时不可用时，已安装插件和本地游戏不受影响。匿名使用统计默认关闭，可以在“管理 → 设置 → 安全 → DiceFrame Hub 与隐私”中管理。
+3.3.0 起插件与内容统一进入扩展中心；4.0.0 起市场也支持 v3 全样式主题。安装并启用主题插件后，到“管理 → 扩展中心 → 主题”选择；`theme.style` 是高信任权限，市场会单独标注，主题更新只提示、不自动替换。详见[用户手册](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/guide.md#主题与外观)。
+
+DiceFrame Hub 为扩展中心的市场提供审核信息、版本状态和详情。Hub 暂时不可用时，已安装插件和本地游戏不受影响。匿名使用统计默认关闭，可以在“管理 → 设置 → 安全 → DiceFrame Hub 与隐私”中管理。
 
 如果你想开发或发布插件，请阅读[插件开发指南](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-development.md)和[插件索引与审核规则](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-registry.md)。

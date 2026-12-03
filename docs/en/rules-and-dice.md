@@ -9,11 +9,12 @@ This boundary lets D&D, CoC, cyberpunk, wuxia, and custom content packs share on
 | Rule | Resolution | Critical behavior | Advantage and help |
 |---|---|---|---|
 | D&D 5e-inspired Lite | `d20 + modifier >= DC` | Ordinary ability/skill checks do not automatically succeed on a natural 20 or fail on a natural 1 | Roll 2d20 and keep high/low; effective assistance grants advantage |
+| 5E 2024 SRD advanced rules | `d20 + modifier >= DC`, with the character center and authoritative combat | Ordinary ability/skill checks likewise never auto-succeed on 20 or auto-fail on 1; attack rolls follow the 2024 rules | Roll 2d20 and keep high/low; assistance, feats and class abilities are declared by the rules runtime |
 | Freeform d20 (fantasy, cyberpunk, wuxia) | `d20 + modifier >= DC` | Natural 20 is a critical success and natural 1 is a critical failure by default | Roll 2d20 and keep high/low; effective assistance grants advantage |
 | CoC 7e-inspired Investigation | d100 at or below the skill/attribute threshold | 1 is a critical success; fumbles follow the CoC 7e threshold; regular, hard, and extreme success levels are supported | Bonus dice keep the lower final candidate and penalty dice keep the higher one; `00 + 0` is correctly treated as 100 |
 | Freeform narrative | No automatic check | None | None |
 
-The bundled D&D and CoC options are lightweight, natural-language-friendly assisted rules, not complete reproductions of commercial rulebooks. Individual rules and house rules may add further constraints for attacks, spells, and class abilities.
+The 5E 2024 SRD advanced ruleset provides the character center, authoritative combat, spell slots and class resources. D&D 5e-inspired Lite and CoC remain lightweight, natural-language-friendly assisted rules, not complete reproductions of commercial rulebooks. Individual rules and house rules may add further constraints for attacks, spells, and class abilities.
 
 ## When to roll
 

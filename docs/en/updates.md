@@ -2,13 +2,17 @@
 
 [中文](../zh/updates.md) | English
 
-This page explains how to update DiceFrame itself. Plugins are updated separately through the Plugin Store under **Manage → Plugins**.
+This page explains how to update DiceFrame itself. Plugins are updated separately through the Market under **Manage → Extension Hub → Market**.
 
 ## Upgrading existing data
 
 Supported saves and Lorebook databases migrate automatically on load/startup. This integration preserves the modular main contracts; unknown or future variants fail closed. The current save schema is 48 and Lorebook schema is 12; beta.2 and older programs cannot read the upgraded saves. Managed Docker keeps version/data pairs and can restore the older pair; source and portable program rollback alone cannot restore migrated data. Back up the complete `data/`, including updater data snapshots, with the server stopped before upgrading.
 
 Legacy inline AI configuration is not automatically converted. Configure providers and role references in Settings. Some old player links require a fresh seat invitation. See [application updates](updates.md) for the complete upgrade and downgrade procedure.
+
+## 4.0 version gates
+
+4.0.0 upgrades directly from 3.4.0; the instance save schema stays at 48 with no mandatory migration. V2 token themes, existing `.dfplugin` packages, the published SDK, external ruleset runtimes, and content/map/voice packs remain compatible. V3 full-style themes require host 4.0.0 and the `theme.style` permission; store themes that declare `min_app_version: 4.0.0` are rejected by older clients. The minimum mobile client version is 0.7.0.
 
 ## AI configuration contract
 

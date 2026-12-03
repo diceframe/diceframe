@@ -10,6 +10,8 @@ Download the latest `DiceFrame-vX.Y.Z-windows-portable.zip` from [Releases](http
 
 Windows x64 installer and portable releases, and official linux/amd64 Docker releases, include CPU inference for local embeddings. In the embedding card in **Model Routing**, select **DiceFrame local model** and click **Download and enable**. DiceFrame tests inference before switching to the model.
 
+Local Kokoro speech weights (about 180 MB) and the sherpa-onnx runtime are not bundled in installers or images. Under **Manage → Settings → Model Routing**, switch the TTS role to Local Offline Multi-Voice (Kokoro · On-Demand) and download the model first. If Runtime needed appears afterwards, select Install offline runtime. The button works in Windows installer, portable, and managed Docker builds, where the runtime is installed into the container runtime; source installs can instead run `pip install sherpa-onnx` in the matching Python environment as shown in the card. See [Optional voice features](https://github.com/diceframe/diceframe-content/blob/main/docs/en/voice.md) for the full steps.
+
 Windows portable builds can check for and apply updates from the Version Update section under **Manage → Settings → About**.
 
 You can also download the installer, `DiceFrame-vX.Y.Z-windows-setup.exe`. It installs for the current user into `%LOCALAPPDATA%\Programs\DiceFrame` without administrator rights, creates Start menu and desktop shortcuts, and can be removed from **Settings → Apps** (saves and settings are kept by default). On a fresh install it looks for an existing portable copy on the desktop and in Downloads and Documents, and can copy that copy's `data` folder; the portable copy is left untouched. The installed and portable versions are the same program and update the same way; running a newer setup over the installation upgrades it too. The installer is not code-signed, so Windows may show "Windows protected your PC" the first time; choose **More info → Run anyway**.
@@ -72,7 +74,7 @@ See the [standalone WebUI deployment guide](https://diceframe.com/en/docs?doc=st
 
 ## Mobile App
 
-DiceFrame offers a dedicated Android client. Its source lives in the [diceframe-mobile](https://github.com/diceframe/diceframe-mobile) repository and installers are published on its [Releases](https://github.com/diceframe/diceframe-mobile/releases) page; please direct usage questions, feature requests, and contributions there.
+DiceFrame offers a dedicated Android client. Its source lives in the [diceframe-mobile](https://github.com/diceframe/diceframe-mobile) repository and installers are published on its [Releases](https://github.com/diceframe/diceframe-mobile/releases) page; please direct usage questions, feature requests, and contributions there. Since 4.0.0 the minimum client version is 0.7.0, so older clients must upgrade first.
 
 ## Docker
 
@@ -98,8 +100,8 @@ For managed application updates, data retention and rollback, see [application u
 The `latest` image always tracks stable releases. Preview images are published under their explicit version tags and never replace `latest`. To try one, copy the full preview version from GitHub Releases, for example:
 
 ```bash
-docker pull ghcr.io/diceframe/diceframe:2.3.0-beta.2
-# Docker Hub: docker pull falconku/diceframe:2.3.0-beta.2
+docker pull ghcr.io/diceframe/diceframe:4.0.1-beta.1
+# Docker Hub: docker pull falconku/diceframe:4.0.1-beta.1
 ```
 
 See the [Docker deployment guide](https://github.com/diceframe/diceframe-content/blob/main/docs/en/deploy.md) for ports, volumes, secrets, and NapCat networking.

@@ -258,6 +258,28 @@ def distance_to_cell(combat: Mapping[str, Any], actor_id: str, cell: Mapping[str
     return distance_ft(board, position_of(combat, actor_id), cell)
 
 
+def position_delta(combat: Mapping[str, Any], event: Mapping[str, Any]) -> int:
+    """How far one ``dnd2024.position.changed`` event moves its actor, signed.
+
+    A forced move says "N feet away from that actor"; turning that into a number
+    needs positions, so the sentence lives here rather than in a caller.  Theater
+    is one-dimensional (a sign); the grid never reads this -- it reads cells.
+
+    ``distance`` is still accepted for events written before ``feet`` /
+    ``away_from`` existed; both are emitted during the transition.
+    """
+
+    feet = event.get("feet")
+    away_from = str(event.get("away_from") or "")
+    if isinstance(feet, int) and not isinstance(feet, bool) and feet and away_from:
+        positions = combat.get("positions") or {}
+        here = int(positions.get(str(event["actor_id"]), 0) or 0)
+        there = int(positions.get(away_from, 0) or 0)
+        # 同格时恒取向 +1：显式规则，不是比较符的副产物。
+        return feet if here >= there else -feet
+    return int(event.get("distance") or 0)
+
+
 def _anchor(position: Mapping[str, Any]) -> tuple[float, float]:
     footprint = position.get("footprint") or {}
     return (
@@ -783,10 +805,15 @@ def guard_automatic_intent(
 # 有没有正面积相交」，没有覆盖率门槛，也没有格枚举。格只是底座的度量单位
 # （footprint 以格计），不是被判断的对象。
 
-AREA_SHAPES_IMPLEMENTED = frozenset({"sphere", "cube", "cylinder", "emanation"})
-AREA_SHAPES_RESERVED = frozenset({"cone", "line"})
+AREA_SHAPES_IMPLEMENTED = frozenset({
+    "sphere", "cube", "cylinder", "emanation", "cone", "line",
+})
 #: 只挡「零面积相切」，不是阈值：0.01 ft² 的擦碰照样算命中（D5）。
 _AREA_TOUCH_EPSILON_FT2 = 1e-6
+#: 锥的半角：2024 原文「截面上任意一点的直径等于该点到源点的距离」，
+#: 于是半宽 = 距离/2，半角 = atan(0.5) ≈ 26.57°（总角约 53°）。
+#: 不是 45°：45° 会让 15 尺锥从 6 格变成 10 格以上。
+CONE_HALF_ANGLE = math.atan(0.5)
 
 
 def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
@@ -794,6 +821,24 @@ def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
 
     x, y = _anchor(position)
     return {"x": x, "y": y}
+
+
+#: Fields that describe an area's shape.  A zone keeps them flat (that is what
+#: `zone.created` carries and what the reducer stores); the geometry reads them
+#: off one mapping.  Keeping the list here means "which fields make an area an
+#: area" has a single answer -- a field missing from it is a zone that silently
+#: changes shape between the event that created it and the query that reads it.
+AREA_GEOMETRY_KEYS = (
+    "shape", "size_ft", "length_ft", "width_ft", "origin_mode", "direction_deg",
+)
+
+
+def area_geometry(zone: Mapping[str, Any]) -> dict[str, Any]:
+    """The shape fields of a stored zone, as the mapping geometry expects."""
+
+    return {
+        key: zone[key] for key in AREA_GEOMETRY_KEYS if zone.get(key) is not None
+    }
 
 
 def area_intersects_position(
@@ -814,18 +859,17 @@ def area_intersects_position(
     """
 
     shape = str(area.get("shape") or "sphere")
-    if shape in AREA_SHAPES_RESERVED:
-        raise SpatialError(
-            "AREA_SHAPE_UNSUPPORTED", f"area shape needs rotation support: {shape}",
-        )
     if shape not in AREA_SHAPES_IMPLEMENTED:
         raise SpatialError("AREA_SHAPE_UNKNOWN", f"unknown area shape: {shape}")
     cell = int(board.get("cell_size") or DEFAULT_CELL_SIZE_FT)
     if cell <= 0:
         raise SpatialError("INVALID_BOARD", "board.cell_size must be positive")
-    size = int(area.get("size_ft", 0) or 0)
+    # 线的尺寸是长度不是半径/边长：它有自己的两个参数。
+    size = int(
+        (area.get("length_ft") if shape == "line" else area.get("size_ft")) or 0
+    )
     if size <= 0:
-        raise SpatialError("INVALID_AREA", "area size_ft must be positive")
+        raise SpatialError("INVALID_AREA", f"area {shape} needs a positive size")
     raw_origin = area.get("origin_point")
     if (
         not isinstance(raw_origin, Mapping)
@@ -833,9 +877,16 @@ def area_intersects_position(
         or raw_origin.get("y") is None
     ):
         raise SpatialError("MISSING_AREA_ORIGIN", "grid area needs origin_point")
+
     ox = float(raw_origin["x"]) * cell
     oy = float(raw_origin["y"]) * cell
     x0, y0, x1, y1 = _footprint_rect(position, cell)
+    if shape == "cube" and str(area.get("origin_mode") or "center") == "face":
+        # 贴面立方（"originating from you"）：源点在施法者底座上，立方朝
+        # direction 展开。它不是轴对齐矩形，所以走与锥/线同一条求交路径。
+        return _polygon_rect_area(
+            _rotated_shape(area, "cube", ox, oy), x0, y0, x1, y1,
+        ) > _AREA_TOUCH_EPSILON_FT2
     if shape == "cube":
         half = size / 2.0
         shared = _rect_rect_area(
@@ -853,6 +904,10 @@ def area_intersects_position(
         dx = max(0.0, max(sx0 - x1, x0 - sx1))
         dy = max(0.0, max(sy0 - y1, y0 - sy1))
         return math.hypot(dx, dy) < float(size) - 1e-9
+    if shape in {"cone", "line"}:
+        return _polygon_rect_area(
+            _rotated_shape(area, shape, ox, oy), x0, y0, x1, y1,
+        ) > _AREA_TOUCH_EPSILON_FT2
     # sphere / cylinder / emanation: a disc.  Height is stored, not judged
     # (S0-GEO1 D3 -- the board has no levels yet).
     shared = _circle_rect_area(ox, oy, float(size), x0, y0, x1, y1)
@@ -954,3 +1009,261 @@ def zone_origin_point(
         return anchor_point(position_of(combat, str(actor_id)))
     except SpatialError:
         return None
+
+
+def _direction_radians(area: Mapping[str, Any]) -> float:
+    raw = area.get("direction_deg")
+    if raw is None:
+        raise SpatialError(
+            "MISSING_AREA_DIRECTION",
+            # 贴面立方也要方向：源点在面上，立方朝哪边展开只有意图知道。
+            "cone, line and face-origin cube areas need direction_deg",
+        )
+    return math.radians(float(raw))
+
+
+def _rotated_shape(
+    area: Mapping[str, Any], shape: str, ox: float, oy: float,
+) -> list[tuple[float, float]]:
+    """The cone or line as a convex polygon in feet, around ``(ox, oy)``.
+
+    A cone is a triangle: 2024 defines its width at any distance as that
+    distance, so half-width grows at 1:2 and the half-angle is ``atan(0.5)``.
+    A line is a rectangle of ``width_ft`` starting at the origin.
+    """
+
+    angle = _direction_radians(area)
+    ux, uy = math.cos(angle), math.sin(angle)
+    # 法向：逆时针转 90°，用于给线宽和锥底定位。
+    nx, ny = -uy, ux
+    if shape == "cube":
+        size = float(int(area.get("size_ft", 0) or 0))
+        if size <= 0:
+            raise SpatialError("INVALID_AREA", "cube edge must be positive")
+        half = size / 2.0
+        return [
+            (ox - half * nx, oy - half * ny),
+            (ox + size * ux - half * nx, oy + size * uy - half * ny),
+            (ox + size * ux + half * nx, oy + size * uy + half * ny),
+            (ox + half * nx, oy + half * ny),
+        ]
+    if shape == "cone":
+        length = float(int(area.get("size_ft", 0) or 0))
+        if length <= 0:
+            raise SpatialError("INVALID_AREA", "cone length must be positive")
+        half = CONE_HALF_ANGLE
+        left = (math.cos(angle - half), math.sin(angle - half))
+        right = (math.cos(angle + half), math.sin(angle + half))
+        return [
+            (ox, oy),
+            (ox + length * left[0], oy + length * left[1]),
+            (ox + length * right[0], oy + length * right[1]),
+        ]
+    length = float(int(area.get("length_ft", 0) or 0))
+    width = float(int(area.get("width_ft", 0) or 0))
+    if length <= 0 or width <= 0:
+        raise SpatialError("INVALID_AREA", "line needs positive length_ft and width_ft")
+    half_width = width / 2.0
+    far_x, far_y = ox + length * ux, oy + length * uy
+    return [
+        (ox - half_width * nx, oy - half_width * ny),
+        (far_x - half_width * nx, far_y - half_width * ny),
+        (far_x + half_width * nx, far_y + half_width * ny),
+        (ox + half_width * nx, oy + half_width * ny),
+    ]
+
+
+def _polygon_rect_area(
+    points: list[tuple[float, float]],
+    x0: float, y0: float, x1: float, y1: float,
+) -> float:
+    """How much of this convex polygon lies inside a token's footprint.
+
+    The judged object is the unit (S0-GEO2 D4), so a 3x3 creature is one
+    15x15 ft rectangle, not nine cells.  Clipping the polygon to that rectangle
+    answers the same question the axis-aligned shapes ask with
+    ``_rect_rect_area``, and the caller compares it against the same
+    tangent-only epsilon (D5).
+    """
+
+    polygon = _counter_clockwise(points)
+
+    rect = _counter_clockwise([
+        (x0, y0), (x1, y0), (x1, y1), (x0, y1),
+    ])
+    return abs(_polygon_area(_clip_to_convex(rect, polygon)))
+
+
+def _counter_clockwise(
+    points: list[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    if _polygon_area(points) < 0:
+        return list(reversed(points))
+    return list(points)
+
+
+def _polygon_area(points: list[tuple[float, float]]) -> float:
+    """Signed shoelace area; positive when the vertices run counter-clockwise."""
+
+    if len(points) < 3:
+        return 0.0
+    total = 0.0
+    for index, (x, y) in enumerate(points):
+        next_x, next_y = points[(index + 1) % len(points)]
+        total += x * next_y - next_x * y
+    return total / 2.0
+
+
+def _clip_to_convex(
+    subject: list[tuple[float, float]], clip: list[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    """Sutherland-Hodgman: keep the part of ``subject`` inside a convex ``clip``."""
+
+    output = list(subject)
+    for index, (ax, ay) in enumerate(clip):
+        if not output:
+            break
+        bx, by = clip[(index + 1) % len(clip)]
+        edge_x, edge_y = bx - ax, by - ay
+
+        def side(point: tuple[float, float]) -> float:
+            return edge_x * (point[1] - ay) - edge_y * (point[0] - ax)
+
+        current, output = output, []
+        for position, point in enumerate(current):
+            previous = current[position - 1]
+            inside, was_inside = side(point) >= 0, side(previous) >= 0
+            if inside != was_inside:
+                output.append(_edge_intersection(previous, point, ax, ay, bx, by))
+            if inside:
+                output.append(point)
+    return output
+
+
+def _edge_intersection(
+    first: tuple[float, float], second: tuple[float, float],
+    ax: float, ay: float, bx: float, by: float,
+) -> tuple[float, float]:
+    x1, y1 = first
+    x2, y2 = second
+    denom = (x1 - x2) * (ay - by) - (y1 - y2) * (ax - bx)
+    if denom == 0:
+        return second
+    t = ((x1 - ax) * (ay - by) - (y1 - ay) * (ax - bx)) / denom
+    return (x1 + t * (x2 - x1), y1 + t * (y2 - y1))
+
+
+def has_placement_input(payload: Mapping[str, Any]) -> tuple[bool, bool]:
+    """Whether the payload names a point and an angle -- presence, not validity.
+
+    Exists so the combat layer never reads these two keys itself: "which intent
+    fields are geometry" is a fact about this module, and reading them elsewhere
+    is how a second, divergent rule about their legal domain appears.
+    """
+
+    return (
+        payload.get("area_origin") is not None,
+        payload.get("direction_deg") is not None,
+    )
+
+
+def area_placement(
+    payload: Mapping[str, Any],
+) -> tuple[dict[str, float] | None, float | None]:
+    """Read where a cast puts its area, and which way it points.
+
+    The two travel together and belong to the same owner: a point on the board
+    and an angle.  Returning them as plain values keeps the reader of the intent
+    at the boundary, the same way ``require_target_cell`` owns ``target_cell``
+    for moves and teleports.
+
+    This is the **reader**, not the gate: it answers "what did the payload say".
+    ``require_area_placement`` is the gate -- it refuses the intent.  Malformed
+    numbers read as "absent" here rather than raising, because an intent that
+    got this far already passed the gate; a ``float("sw")`` blowing up on the
+    resolution path would be a 500 for a 400.
+    """
+
+    origin = payload.get("area_origin")
+    point = None
+    if isinstance(origin, Mapping) and origin.get("x") is not None and origin.get("y") is not None:
+        raw_x, raw_y = _optional_float(origin.get("x")), _optional_float(origin.get("y"))
+        if raw_x is not None and raw_y is not None:
+            point = {"x": raw_x, "y": raw_y}
+    direction = _optional_float(payload.get("direction_deg"))
+    return point, direction
+
+
+def _optional_float(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError 是 `float(10**400)`：和"不是数字"同一类事——载荷给了
+        # 一个表达不了的值，不是引擎算错了。不接住它就会从 `except SpatialError`
+        # 漏出去变成 500。
+        return None
+    return number if math.isfinite(number) else None
+
+
+def require_area_placement(
+    combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
+    range_ft: int,
+) -> tuple[dict[str, float] | None, float | None]:
+    """Check the point and the angle a cast asked for, or refuse it.
+
+    Four things were unchecked before this existed, and every one of them was
+    reachable: a point outside the board, a point beyond the spell's range (no
+    target list means no per-target range check either), a direction that is not
+    a number, and a grid point on a theater fight where it means nothing.
+
+    The point is optional -- GEO1-D4 keeps the old anchor fallback -- so absence
+    is not an error here.  Range is measured with the same grid distance the rest
+    of the engine uses, from the caster's anchor to the cell containing the point.
+    """
+
+    raw_origin = payload.get("area_origin")
+    point = None
+    if raw_origin is not None:
+        if not is_grid(combat):
+            raise SpatialError(
+                "AREA_ORIGIN_OFF_GRID",
+                "area_origin is a board coordinate; a theater fight has no point to place",
+            )
+        point = area_placement(payload)[0]
+        if point is None:
+            raise SpatialError(
+                "INVALID_AREA_ORIGIN", "area_origin needs finite x and y",
+            )
+        board = combat.get("board") or {}
+        width = int(board.get("width", 0) or 0)
+        height = int(board.get("height", 0) or 0)
+        if width and height and not (
+            0 <= point["x"] <= width and 0 <= point["y"] <= height
+        ):
+            raise SpatialError(
+                "AREA_ORIGIN_OFF_BOARD",
+                f"area_origin ({point['x']}, {point['y']}) is outside the board",
+            )
+        if int(range_ft) > 0:
+            # 距离取**落点所在的格**，与引擎其它射程检查同一口径（`distance_ft`
+            # 按 chebyshev × cell_size）：站在那一格里的生物也在同一距离上。
+            # 所以 `.5` 的格心与 `.0` 的格交点共享一格，判出来的射程相同。
+            # `range_ft <= 0` 表示"不限射程"，那时连施法者有没有格都不该要求。
+            cell = {"x": math.floor(point["x"]), "y": math.floor(point["y"])}
+            feet = distance_to_cell(combat, actor_id, cell)
+            if feet > int(range_ft):
+                raise SpatialError(
+                    "AREA_ORIGIN_OUT_OF_RANGE",
+                    f"area_origin is {feet} ft away; the spell reaches {int(range_ft)} ft",
+                )
+    raw_direction = payload.get("direction_deg")
+    direction = None
+    if raw_direction is not None:
+        direction = _optional_float(raw_direction)
+        if direction is None:
+            raise SpatialError(
+                "INVALID_AREA_DIRECTION", "direction_deg must be a finite number",
+            )
+    return point, direction
