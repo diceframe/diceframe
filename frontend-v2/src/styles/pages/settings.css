@@ -3877,3 +3877,14 @@ button.provider-catalog-row {
   color: var(--df-accent-strong);
   background: color-mix(in srgb, var(--df-accent-strong) 12%, transparent);
 }
+
+.local-runtime-block {
+  display: grid;
+  gap: 8px;
+}
+
+.local-runtime-manual summary {
+  cursor: pointer;
+  color: var(--df-text-muted);
+  font-size: 12px;
+}

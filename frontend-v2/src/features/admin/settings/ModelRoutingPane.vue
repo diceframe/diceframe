@@ -192,13 +192,13 @@ function setTtsProvider(value: string) {
 }
 
 const localTtsStatus = ref<LocalTtsModelStatus | null>(null)
-const localTtsBusy = ref<'loading' | 'install' | 'uninstall' | ''>('')
+const localTtsBusy = ref<'loading' | 'install' | 'uninstall' | 'runtime' | ''>('')
 const localTtsError = ref('')
 const refreshingCloudVoices = ref(false)
 const cloudVoicesFeedback = ref('')
 
 async function loadLocalTtsStatus() {
-  if (localTtsBusy.value === 'install' || localTtsBusy.value === 'uninstall') return
+  if (localTtsBusy.value === 'install' || localTtsBusy.value === 'uninstall' || localTtsBusy.value === 'runtime') return
   localTtsBusy.value = 'loading'
   localTtsError.value = ''
   try {
@@ -217,6 +217,22 @@ async function installLocalTtsModel() {
   localTtsError.value = ''
   try {
     const res = await speechApi.installLocalModel()
+    localTtsStatus.value = res.model
+    emit('tts-voices-changed')
+  } catch (error: unknown) {
+    localTtsError.value = errorMessage(error)
+  } finally {
+    localTtsBusy.value = ''
+  }
+}
+
+async function installLocalTtsRuntime() {
+  if (localTtsBusy.value) return
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('ttsLocalRuntimeInstallConfirm'))) return
+  localTtsBusy.value = 'runtime'
+  localTtsError.value = ''
+  try {
+    const res = await speechApi.installLocalRuntime()
     localTtsStatus.value = res.model
     emit('tts-voices-changed')
   } catch (error: unknown) {
@@ -545,9 +561,18 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
                 <span>{{ localTtsStatus.license }}</span>
               </p>
               <p class="model-role-field-hint">{{ t('ttsLocalKokoroHint') }}</p>
-              <p v-if="localTtsStatus && !localTtsStatus.runtime_available" class="embedding-index-pending">
-                {{ localTtsStatus.runtime_detail }} · <code>{{ localTtsStatus.runtime_install_hint }}</code>
-              </p>
+              <div v-if="localTtsStatus && !localTtsStatus.runtime_available" class="local-runtime-block">
+                <p class="model-role-field-hint">{{ localTtsStatus.runtime_installable === false ? localTtsStatus.runtime_detail : t('ttsLocalRuntimeHint') }}</p>
+                <div class="local-model-actions">
+                  <NButton size="small" type="primary" :loading="localTtsBusy === 'runtime'" :disabled="!!localTtsBusy || localTtsStatus.runtime_installable === false" @click="installLocalTtsRuntime">
+                    {{ t('ttsLocalRuntimeInstall') }}
+                  </NButton>
+                </div>
+                <details class="local-runtime-manual">
+                  <summary>{{ t('ttsLocalRuntimeManual') }}</summary>
+                  <p class="model-role-field-hint">{{ localTtsStatus.runtime_detail }} · <code>{{ localTtsStatus.runtime_install_hint }}</code></p>
+                </details>
+              </div>
               <p v-if="localTtsError" class="embedding-index-feedback is-error" role="alert">{{ localTtsError }}</p>
               <div class="local-model-actions">
                 <NButton size="small" type="primary" :loading="localTtsBusy === 'install'" :disabled="!!localTtsBusy" @click="installLocalTtsModel">

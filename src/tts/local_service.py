@@ -47,9 +47,17 @@ class LocalKokoroService:
         self._proc: subprocess.Popen[Any] | None = None
         self._port: int = 0
         self._worker_token: str = ""
+        self._runtime_generation: str = ""
         self._stderr_tail: deque[str] = deque(maxlen=40)
         self._lock = asyncio.Lock()
         atexit.register(_stop_weak_service, weakref.ref(self))
+
+    def runtime_generation(self) -> str:
+        """Generation of the runtime the live worker was spawned with (empty when idle)."""
+
+        if self._proc is None or self._proc.poll() is not None:
+            return ""
+        return self._runtime_generation
 
     @staticmethod
     def _drain_stderr(stream: Any, tail: deque[str]) -> None:
@@ -103,17 +111,11 @@ class LocalKokoroService:
             port = _find_free_loopback_port()
             worker_token = secrets.token_hex(24)
             model_dir = self.manager.model_dir(MODEL_ID)
-            cmd = [
-                sys.executable,
-                "-m",
-                "src.tts.local_worker",
-                "--model-dir",
-                str(model_dir),
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(port),
-            ]
+            # The runtime directory is injected at sys.path[0] by the bootstrap:
+            # the portable embedded Python ignores PYTHONPATH, and the Docker
+            # managed site-packages is replaced on every update.
+            cmd = self.manager.runtime.worker_command(model_dir, host="127.0.0.1", port=port)
+            generation = self.manager.runtime_generation()
             env = {**os.environ, "DICEFRAME_TTS_WORKER_TOKEN": worker_token}
             popen_kwargs: dict[str, Any] = {
                 "stdout": subprocess.DEVNULL,
@@ -132,6 +134,7 @@ class LocalKokoroService:
                 ).start()
             self._port = port
             self._worker_token = worker_token
+            self._runtime_generation = generation
             deadline = asyncio.get_running_loop().time() + timeout_seconds
             while asyncio.get_running_loop().time() < deadline:
                 if self._proc.poll() is not None:
@@ -197,6 +200,7 @@ class LocalKokoroService:
         self._proc = None
         self._port = 0
         self._worker_token = ""
+        self._runtime_generation = ""
         if proc is None:
             return
         try:

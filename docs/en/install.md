@@ -60,6 +60,14 @@ On first launch, add the endpoint and model catalog under **Manage → Settings 
 
 On Windows, `web_ui.bat` can start the Web UI. It checks Python runtime dependencies and, if `static-v2/` is missing, runs `npm ci` and `npm run build` inside `frontend-v2/` before starting `web_server.py`.
 
+## Offline TTS runtime (optional)
+
+Local Kokoro speech (`local-kokoro`) needs the optional sherpa-onnx runtime in addition to the model weights. Use **Install offline runtime** on the local voice card in **Model Routing → Speech**: a pinned version is installed into `data/runtime/tts/` (`/app/data/runtime/tts` in Docker, inside the data volume, kept across updates), probed, and then switched in atomically. A failed attempt leaves the previous runtime untouched.
+
+- Only that dedicated directory is written; system Python, the bundled Python's `site-packages`, and existing dependencies are never modified.
+- PyPI must be reachable and the running Python needs a usable `pip`. The Windows portable package ships an embedded Python without `pip`, so the button explains the limitation; use Edge TTS, or a source/virtualenv deployment with `pip install sherpa-onnx==1.13.8`.
+- Verified wheels exist for CPython 3.10–3.13 on Windows, macOS and glibc Linux. Other platforms refuse automatic installation instead of building from source.
+
 ## Standalone Web Frontend
 
 If the browser frontend should always use HTTPS while the backend keeps running on a NAS, home machine, or server, build the WebUI separately and deploy it to Cloudflare Pages or another static host:

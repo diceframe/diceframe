@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from aiohttp import web
@@ -264,7 +265,10 @@ async def api_local_tts_status(request: web.Request) -> web.Response:
     denied = _require_tts_admin(request)
     if denied is not None:
         return denied
-    return web.json_response(_get_api(request).local_tts_status())
+    # The first status call after a runtime install/restart probes the runtime in
+    # a child interpreter; keep that off the event loop.
+    status = await asyncio.to_thread(_get_api(request).local_tts_status)
+    return web.json_response(status)
 
 
 async def api_local_tts_install(request: web.Request) -> web.Response:
@@ -293,6 +297,19 @@ async def api_local_tts_uninstall(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+async def api_local_tts_runtime_install(request: web.Request) -> web.Response:
+    denied = _require_tts_admin(request)
+    if denied is None:
+        denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    try:
+        result = await _get_api(request).install_local_tts_runtime()
+    except (SpeechServiceError, ValueError) as exc:
+        return web.json_response({"ok": False, "error": str(exc), "error_code": "local_tts_runtime_install_failed"}, status=422)
+    return web.json_response(result)
+
+
 async def api_refresh_speech_voices(request: web.Request) -> web.Response:
     denied = _require_tts_admin(request)
     if denied is None:
@@ -307,6 +324,7 @@ def register_speech(app: web.Application) -> None:
     app.router.add_post("/api/tts/voices/refresh", api_refresh_speech_voices)
     app.router.add_get("/api/tts/local/status", api_local_tts_status)
     app.router.add_post("/api/tts/local/install", api_local_tts_install)
+    app.router.add_post("/api/tts/local/runtime/install", api_local_tts_runtime_install)
     app.router.add_delete("/api/tts/local/model", api_local_tts_uninstall)
     app.router.add_post("/api/tts/test", api_test_speech)
     app.router.add_post("/api/tts/preview", api_preview_speech)

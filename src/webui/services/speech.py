@@ -405,6 +405,10 @@ class WebSpeechService:
         status = self._dependencies.backend.uninstall_local_tts()
         return {"ok": True, "model": status}
 
+    async def install_local_tts_runtime(self) -> dict[str, Any]:
+        result = await self._dependencies.backend.install_local_tts_runtime()
+        return {"ok": True, **result, "model": self._dependencies.backend.local_tts_status()}
+
     async def refresh_remote_voices(self) -> dict[str, Any]:
         remote = await self._dependencies.backend.refresh_remote_voices()
         catalog = list_voices(self._dependencies)
