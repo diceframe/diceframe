@@ -601,7 +601,8 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
                 <small v-if="cloudVoicesFeedback">{{ cloudVoicesFeedback }}</small>
               </div>
               <label><span>{{ t('ttsCacheSize') }}</span><NInputNumber :value="Number(store.config.tts_cache_mb ?? 256)" :min="16" :max="2048" :step="64" @update:value="setNumber('tts_cache_mb', $event)" /></label>
-              <TtsVoiceProfiles :provider="ttsProvider" @changed="emit('tts-voices-changed')" />
+              <TtsVoiceProfiles v-if="ttsProvider === 'openai-compatible' || ttsProvider === 'gpt-sovits'" :provider="ttsProvider" @changed="emit('tts-voices-changed')" />
+              <p v-else-if="ttsProvider === 'local-kokoro'" class="model-role-field-hint">{{ t('ttsKokoroVoiceHint') }}</p>
               <div class="model-role-actions"><NButton :loading="ttsTesting" :disabled="saving" @click="emit('test-tts')">{{ t('ttsSaveAndTest') }}</NButton></div>
             </template>
         </article>

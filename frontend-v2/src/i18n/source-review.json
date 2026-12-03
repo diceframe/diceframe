@@ -2938,10 +2938,7 @@
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
       "pluginRiskFullTheme": "2e47f02be7f4671e",
-      "ttsLocalRuntimeInstall": "94deda13992d5f6b",
-      "ttsLocalRuntimeInstallConfirm": "33f03d97e1534405",
-      "ttsLocalRuntimeHint": "dac1d6606742fe43",
-      "ttsLocalRuntimeManual": "a1a1044f9c387cd5"
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3142,10 +3139,7 @@
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
       "pluginRiskFullTheme": "2e47f02be7f4671e",
-      "ttsLocalRuntimeInstall": "94deda13992d5f6b",
-      "ttsLocalRuntimeInstallConfirm": "33f03d97e1534405",
-      "ttsLocalRuntimeHint": "dac1d6606742fe43",
-      "ttsLocalRuntimeManual": "a1a1044f9c387cd5"
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3346,10 +3340,7 @@
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
       "pluginRiskFullTheme": "2e47f02be7f4671e",
-      "ttsLocalRuntimeInstall": "94deda13992d5f6b",
-      "ttsLocalRuntimeInstallConfirm": "33f03d97e1534405",
-      "ttsLocalRuntimeHint": "dac1d6606742fe43",
-      "ttsLocalRuntimeManual": "a1a1044f9c387cd5"
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     }
   }
 }
