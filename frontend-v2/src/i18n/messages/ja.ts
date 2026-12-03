@@ -2884,6 +2884,7 @@ pluginWorkspaceSubtitle: 'DiceFrame の機能とランタイムを拡張しま�
   ttsLocalKokoroSizeHint: '約 {size}（インストーラー非同梱）',
   ttsLocalKokoroSpeakersHint: '{count} 話者内蔵',
   ttsLocalKokoroHint: '無料・完全オフラインで複数話者を使い分け可能。必要なときだけローカルデータフォルダにダウンロードでき、いつでも削除できます。',
+  ttsKokoroVoiceHint: 'Kokoro は内蔵の 103 音色を使います。「マイ音色」は不要で、役割の音色マッピングに kokoro:<番号> を指定します。',
   ttsLocalDownloadInstall: 'オフライン音声モデルをダウンロード',
   ttsLocalReinstall: '再ダウンロードして検証',
   ttsLocalUninstall: 'モデルを削除',

@@ -2946,7 +2946,8 @@
       "createAdventureWorldProvided": "1485528623ba19e9",
       "createAdventureWorldSpecified": "e120cfec873bcc83",
       "createAdventureWorldHint": "4507744f6d3ba541",
-      "createAdventureNeedsRule": "5553fd6e6d56d5ea"
+      "createAdventureNeedsRule": "5553fd6e6d56d5ea",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3155,7 +3156,8 @@
       "createAdventureWorldProvided": "1485528623ba19e9",
       "createAdventureWorldSpecified": "e120cfec873bcc83",
       "createAdventureWorldHint": "4507744f6d3ba541",
-      "createAdventureNeedsRule": "5553fd6e6d56d5ea"
+      "createAdventureNeedsRule": "5553fd6e6d56d5ea",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3364,7 +3366,8 @@
       "createAdventureWorldProvided": "1485528623ba19e9",
       "createAdventureWorldSpecified": "e120cfec873bcc83",
       "createAdventureWorldHint": "4507744f6d3ba541",
-      "createAdventureNeedsRule": "5553fd6e6d56d5ea"
+      "createAdventureNeedsRule": "5553fd6e6d56d5ea",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     }
   }
 }

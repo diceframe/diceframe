@@ -2721,6 +2721,7 @@ pluginWorkspaceSubtitle: 'Расширяйте DiceFrame функциями и �
   ttsLocalKokoroSizeHint: '≈ {size} (не входит в установщик)',
   ttsLocalKokoroSpeakersHint: '{count} встроенных голосов',
   ttsLocalKokoroHint: 'Бесплатный полностью локальный синтез с множеством голосов. Скачивается по запросу в каталог данных и легко удаляется.',
+  ttsKokoroVoiceHint: 'Kokoro использует 103 встроенных голоса; «Мои голоса» не нужны. Укажите kokoro:<id> в сопоставлении голосов ролей.',
   ttsLocalDownloadInstall: 'Скачать офлайн-модель речи',
   ttsLocalReinstall: 'Перекачать и проверить',
   ttsLocalUninstall: 'Удалить модель',

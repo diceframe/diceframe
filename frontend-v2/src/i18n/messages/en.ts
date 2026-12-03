@@ -3524,6 +3524,7 @@ export const en = {
   ttsLocalKokoroSizeHint: '~{size} (not bundled in installer)',
   ttsLocalKokoroSpeakersHint: '{count} built-in speakers',
   ttsLocalKokoroHint: 'Free, fully offline multi-speaker TTS. Downloaded on demand to your local data directory and removable anytime.',
+  ttsKokoroVoiceHint: 'Kokoro uses 103 built-in speakers and does not need “My Voices”; set kokoro:<id> in the role voice mapping instead.',
   ttsLocalDownloadInstall: 'Download offline voice model',
   ttsLocalReinstall: 'Re-download & verify',
   ttsLocalUninstall: 'Uninstall model',
