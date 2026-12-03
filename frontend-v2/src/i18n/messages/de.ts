@@ -418,7 +418,7 @@ export const de = {
   backgroundTooLarge: 'Bilder dürfen höchstens 8 MB groß sein',
   darkMode: 'Dunkel',
   lightMode: 'Hell',
-  pluginThemesHint: 'Installierte v2-Themes können im Plugins-Bereich ausgewählt werden.',
+  pluginThemesHint: 'Nach Installation und Aktivierung eines Theme-Plugins können Sie es hier auswählen; die Auswahl wird nur in diesem Browser gespeichert.',
   language: 'Sprache',
   contentLanguage: 'Inhaltssprache',
   chinese: '简体中文',

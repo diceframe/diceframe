@@ -624,7 +624,7 @@ export const zhCN = {
   backgroundTooLarge: '图片不能超过 8 MB',
   darkMode: '深色',
   lightMode: '浅色',
-  pluginThemesHint: '安装的 v2 主题可在插件页面中选择。',
+  pluginThemesHint: '安装并启用主题插件后，可在这里直接选择；选择只保存在当前浏览器。',
   language: '语言',
   contentLanguage: '内容语言',
   chinese: '简体中文',

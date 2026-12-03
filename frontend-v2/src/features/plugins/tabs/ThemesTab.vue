@@ -1,23 +1,14 @@
 <script setup lang="ts">
-import { NButton, NSelect } from 'naive-ui'
 import { useLocale } from '@/composables/useLocale'
 import type { BuiltinSkin, SkinName } from '@/composables/useTheme'
-import type { PluginTheme } from '@/api/types'
 
 defineProps<{
   builtinSkins: readonly BuiltinSkin[]
   skin: SkinName
   pluginThemeId: string
-  pluginThemeError: string
-  pluginThemes: PluginTheme[]
-  themeOptions: { label: string; value: string }[]
   skinNameKeys: Record<SkinName, string>
   skinDescriptionKeys: Record<SkinName, string>
-  loadPluginThemes: () => Promise<void> | void
   selectBuiltinSkin: (id: SkinName) => void
-  selectPluginTheme: (value: string | null) => void
-  clearPluginTheme: () => void
-  selectedThemeDescription: () => string
 }>()
 
 const { t } = useLocale()
@@ -50,22 +41,11 @@ const { t } = useLocale()
   <section class="theme-plugin-panel">
     <div>
       <h3>{{ t('pluginThemes') }}</h3>
-      <p class="muted">{{ t('pluginThemesHelp') }}</p>
+      <p class="muted">{{ t('pluginThemesHint') }}</p>
     </div>
-    <div class="theme-plugin-controls">
-      <NSelect
-        :value="pluginThemeId || null"
-        :options="themeOptions"
-        :placeholder="t('selectEnabledThemePlugin')"
-        clearable
-        @update:value="selectPluginTheme"
-      />
-      <NButton :disabled="!pluginThemeId" @click="clearPluginTheme">{{ t('clear') }}</NButton>
-      <NButton @click="loadPluginThemes">{{ t('refresh') }}</NButton>
+    <div>
+      <RouterLink to="/settings?section=appearance">{{ t('appearanceTitle') }}</RouterLink>
     </div>
-    <p v-if="pluginThemeError" class="theme-plugin-error" role="status">{{ t('pluginThemeLoadFailed') }}</p>
-    <p v-if="selectedThemeDescription()" class="muted">{{ selectedThemeDescription() }}</p>
-    <p v-if="!pluginThemes.length" class="muted">{{ t('noEnabledThemePlugins') }}</p>
   </section>
 </template>
 
@@ -138,24 +118,9 @@ const { t } = useLocale()
   margin: 4px 0 0;
 }
 
-.theme-plugin-error {
-  color: var(--df-danger);
-}
-
-.theme-plugin-controls {
-  display: grid;
-  grid-template-columns: minmax(260px, 1fr) auto auto;
-  gap: 10px;
-  align-items: center;
-}
-
 @media (max-width: 980px) {
   .builtin-theme-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .theme-plugin-controls {
-    grid-template-columns: 1fr;
   }
 }
 

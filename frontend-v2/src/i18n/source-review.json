@@ -2950,7 +2950,9 @@
       "ttsKokoroVoiceHint": "cd463c84e36f1a2e",
       "adventureSourceAmbiguous": "8cd0c1235e6f7277",
       "adventureWorldMissing": "78e5d12b7a65b657",
-      "createAdventureUserGroup": "6157c1b23129eba4"
+      "createAdventureUserGroup": "6157c1b23129eba4",
+      "pluginThemesHint": "5e40410240497412",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3163,7 +3165,9 @@
       "ttsKokoroVoiceHint": "cd463c84e36f1a2e",
       "adventureSourceAmbiguous": "8cd0c1235e6f7277",
       "adventureWorldMissing": "78e5d12b7a65b657",
-      "createAdventureUserGroup": "6157c1b23129eba4"
+      "createAdventureUserGroup": "6157c1b23129eba4",
+      "pluginThemesHint": "5e40410240497412",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3376,7 +3380,9 @@
       "ttsKokoroVoiceHint": "cd463c84e36f1a2e",
       "adventureSourceAmbiguous": "8cd0c1235e6f7277",
       "adventureWorldMissing": "78e5d12b7a65b657",
-      "createAdventureUserGroup": "6157c1b23129eba4"
+      "createAdventureUserGroup": "6157c1b23129eba4",
+      "pluginThemesHint": "5e40410240497412",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     }
   }
 }
