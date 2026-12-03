@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .budget import EncounterBudget, EncounterBudgetError
+from .tables import EncounterTable, EncounterTableError
 
 
 def load_budget(bundle: Any) -> EncounterBudget:
@@ -39,3 +40,19 @@ def load_budget(bundle: Any) -> EncounterBudget:
             f"{len(entities)}"
         )
     return EncounterBudget.from_entity(entities[0])
+
+
+def load_table(bundle: Any, table_id: str) -> EncounterTable:
+    """Any content pack's encounter table, by id.
+
+    Unlike the budget, tables are ordinary content: a module may ship its own,
+    and two packs may each ship their own. There is no "primary only" rule here
+    because a table cannot widen a safety net -- it only decides who shows up,
+    and the budget still prices the result.
+    """
+
+    for entity in bundle.list("encounter_table"):
+        if not isinstance(entity, dict) or str(entity.get("id") or "") != table_id:
+            continue
+        return EncounterTable.from_entity(entity)
+    raise EncounterTableError(f"bundle declares no encounter table {table_id!r}")

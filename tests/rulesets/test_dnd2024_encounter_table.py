@@ -1,0 +1,166 @@
+"""S6：遭遇表——"谁在这里"，按行掷，不算配比。"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from src.rulesets.bundle import RulesetBundleLoader
+from src.rulesets.dnd2024.encounters import (
+    EncounterTableError,
+    load_budget,
+    load_table,
+    roll_notation,
+    sample_encounter,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+TABLE_ID = "srd_wilderness_tables"
+
+
+class SequenceRng:
+    """Deterministic rng: every call pops the next value."""
+
+    def __init__(self, values: list[int]):
+        self.values = list(values)
+        self.calls = 0
+
+    def randint(self, minimum: int, maximum: int) -> int:
+        self.calls += 1
+        value = self.values.pop(0) if self.values else minimum
+        assert minimum <= value <= maximum, (value, minimum, maximum)
+        return value
+
+
+def _bundle():
+    return RulesetBundleLoader(ROOT / "templates" / "rulesets").load("dnd2024_srd", "en")
+
+
+@pytest.fixture(scope="module")
+def shipped():
+    return _bundle()
+
+
+@pytest.fixture(scope="module")
+def table(shipped):
+    return load_table(shipped, TABLE_ID)
+
+
+def _catalog() -> dict[str, dict]:
+    entries: dict[str, dict] = {}
+    for payload in _bundle().list("monster_catalog"):
+        for entry in payload.get("entries") or []:
+            if isinstance(entry, dict) and entry.get("id"):
+                entries[str(entry["id"])] = entry
+    return entries
+
+
+def test_every_row_is_reachable_and_covers_the_whole_d100(table) -> None:
+    rows = table.rows("forest", "1-4")
+    assert rows
+    covered = [roll for row in rows for roll in range(row.low, row.high + 1)]
+    assert sorted(covered) == list(range(1, 101))
+
+
+def test_every_row_names_creatures_that_exist_in_the_catalog(table) -> None:
+    """表里写了目录里没有的怪，就永远掷不出来——这一条最容易悄悄坏掉。"""
+
+    catalog = _catalog()
+    unknown = [
+        (entry.creature, row.low)
+        for row in table.rows("forest", "1-4")
+        for entry in row.entries
+        if entry.creature not in catalog
+    ]
+    assert unknown == []
+
+
+def test_every_row_carries_a_premise(table) -> None:
+    """"为什么它们在这里"是这一层的全部价值；空字符串等于没有。"""
+
+    for row in table.rows("forest", "1-4"):
+        assert row.premise.strip(), row.low
+
+
+def test_dice_notation_is_rolled_not_guessed() -> None:
+    assert roll_notation(SequenceRng([3, 3]), "2d4") == 6
+    assert roll_notation(SequenceRng([1]), "1d4+1") == 2
+    with pytest.raises(EncounterTableError):
+        roll_notation(SequenceRng([1]), "2d")
+
+
+def test_a_roll_lands_in_exactly_one_row(table) -> None:
+    for roll in (1, 50, 78, 100):
+        row = table.row_for("forest", "1-4", roll)
+        assert row.covers(roll)
+
+
+def test_an_overlapping_table_is_refused() -> None:
+    from src.rulesets.dnd2024.encounters.tables import EncounterTable
+
+    payload = {
+        "kind": "encounter_table",
+        "environments": {"forest": {"1-4": [
+            {"roll": [1, 60], "premise": "a", "entries": [{"creature": "wolf", "dice": "1d4"}]},
+            {"roll": [50, 100], "premise": "b", "entries": [{"creature": "wolf", "dice": "1d4"}]},
+        ]}},
+    }
+    with pytest.raises(EncounterTableError):
+        EncounterTable.from_entity(payload)
+
+
+def test_a_table_with_a_hole_is_refused() -> None:
+    from src.rulesets.dnd2024.encounters.tables import EncounterTable
+
+    payload = {
+        "kind": "encounter_table",
+        "environments": {"forest": {"1-4": [
+            {"roll": [1, 50], "premise": "a", "entries": [{"creature": "wolf", "dice": "1d4"}]},
+        ]}},
+    }
+    with pytest.raises(EncounterTableError, match="uncovered"):
+        EncounterTable.from_entity(payload)
+
+
+def test_sampling_returns_a_roster_with_its_premise(shipped, table) -> None:
+    budget = load_budget(shipped)
+    sampled = sample_encounter(
+        table, budget, (3, 3, 3, 3), _catalog(), "forest", "1-4",
+        SequenceRng([7, 3, 3]),   # d100=7（狼群 2d4），两颗骰都出 3 → 6 只
+    )
+    assert sampled.roster == ({"creature_id": "wolf", "count": 6},)
+    assert sampled.premise
+    assert sampled.verdict.difficulty in {"low", "moderate", "high", "beyond"}
+    assert sampled.trimmed is False
+
+
+def test_a_row_is_trimmed_to_the_budget_but_never_below_one(shipped, table) -> None:
+    """十只狼对两个 1 级角色太多：减到预算内，但不能减成零。"""
+
+    budget = load_budget(shipped)
+    sampled = sample_encounter(
+        table, budget, (1, 1), _catalog(), "forest", "1-4",
+        SequenceRng([7, 4, 4]),   # 狼群 2d4 = 8 只
+    )
+    assert sampled.trimmed is True
+    count = sampled.roster[0]["count"]
+    assert 1 <= count < 8
+    assert sampled.verdict.xp <= budget.party_budget((1, 1), "high")
+
+
+def test_a_single_creature_over_budget_is_reported_not_dropped(shipped, table) -> None:
+    """一行只有一只熊、而队伍扛不住：如实报 blocked，不许悄悄换成"没遭遇"。"""
+
+    budget = load_budget(shipped)
+    sampled = sample_encounter(
+        table, budget, (1,), _catalog(), "forest", "1-4",
+        SequenceRng([99]),   # 98-100 = 1 只棕熊
+    )
+    assert len(sampled.roster) == 1
+    assert sampled.verdict.blocked or sampled.verdict.difficulty == "beyond"
+
+
+def test_an_unknown_environment_is_an_error(table) -> None:
+    with pytest.raises(EncounterTableError):
+        table.rows("tundra", "1-4")
