@@ -1,0 +1,265 @@
+{
+  "schema_version": 1,
+  "kind": "encounter_table",
+  "id": "srd_wilderness_tables",
+  "source_ref": "homebrew:composed-from-srd-monsters",
+  "automation_level": "deterministic",
+  "note": "Rows are composed here from SRD 5.2.1 monsters; they are not a reproduction of any publisher's table.",
+  "tiers": [
+    {
+      "id": "1-4",
+      "levels": [
+        1,
+        4
+      ]
+    }
+  ],
+  "environments": {
+    "forest": {
+      "1-4": [
+        {
+          "roll": [
+            1,
+            5
+          ],
+          "premise": "A herd breaks cover and freezes.",
+          "entries": [
+            {
+              "creature": "deer",
+              "dice": "2d6"
+            }
+          ]
+        },
+        {
+          "roll": [
+            6,
+            12
+          ],
+          "premise": "A carcass has dragged them out of the treeline.",
+          "entries": [
+            {
+              "creature": "wolf",
+              "dice": "2d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            13,
+            18
+          ],
+          "premise": "Web-choked hollow strung between two trunks.",
+          "entries": [
+            {
+              "creature": "giant-wolf-spider",
+              "dice": "1d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            19,
+            24
+          ],
+          "premise": "A sow with young: she charges before she counts.",
+          "entries": [
+            {
+              "creature": "boar",
+              "dice": "1d3"
+            }
+          ]
+        },
+        {
+          "roll": [
+            25,
+            30
+          ],
+          "premise": "The canopy empties all at once.",
+          "entries": [
+            {
+              "creature": "swarm-of-bats",
+              "dice": "1d4"
+            },
+            {
+              "creature": "swarm-of-ravens",
+              "dice": "1d2"
+            }
+          ]
+        },
+        {
+          "roll": [
+            31,
+            36
+          ],
+          "premise": "A patrol arguing over a crate that is not theirs.",
+          "entries": [
+            {
+              "creature": "goblin-warrior",
+              "dice": "2d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            37,
+            42
+          ],
+          "premise": "It already has a meal and does not want to share.",
+          "entries": [
+            {
+              "creature": "black-bear",
+              "dice": "1"
+            }
+          ]
+        },
+        {
+          "roll": [
+            43,
+            48
+          ],
+          "premise": "They run in a line, and the line does not stop.",
+          "entries": [
+            {
+              "creature": "axe-beak",
+              "dice": "1d3"
+            }
+          ]
+        },
+        {
+          "roll": [
+            49,
+            54
+          ],
+          "premise": "Small watchers who would rather bargain than bleed.",
+          "entries": [
+            {
+              "creature": "sprite",
+              "dice": "1d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            55,
+            59
+          ],
+          "premise": "Nothing moves, which is the warning.",
+          "entries": [
+            {
+              "creature": "panther",
+              "dice": "1"
+            }
+          ]
+        },
+        {
+          "roll": [
+            60,
+            65
+          ],
+          "premise": "Something heavy shifts in the undergrowth.",
+          "entries": [
+            {
+              "creature": "constrictor-snake",
+              "dice": "1"
+            }
+          ]
+        },
+        {
+          "roll": [
+            66,
+            71
+          ],
+          "premise": "A patch of colour where nothing should grow.",
+          "entries": [
+            {
+              "creature": "violet-fungus",
+              "dice": "1d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            72,
+            77
+          ],
+          "premise": "A hiss from the leaf litter, low and unhurried.",
+          "entries": [
+            {
+              "creature": "giant-venomous-snake",
+              "dice": "1d2"
+            }
+          ]
+        },
+        {
+          "roll": [
+            78,
+            83
+          ],
+          "premise": "Goblins and their wolves, hunting the same trail.",
+          "entries": [
+            {
+              "creature": "goblin-warrior",
+              "dice": "2d4"
+            },
+            {
+              "creature": "wolf",
+              "dice": "1d3"
+            }
+          ]
+        },
+        {
+          "roll": [
+            84,
+            88
+          ],
+          "premise": "It has been following the party for an hour.",
+          "entries": [
+            {
+              "creature": "giant-owl",
+              "dice": "1"
+            }
+          ]
+        },
+        {
+          "roll": [
+            89,
+            93
+          ],
+          "premise": "A shriek, then an answering shriek.",
+          "entries": [
+            {
+              "creature": "shrieker-fungus",
+              "dice": "1d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            94,
+            97
+          ],
+          "premise": "There, then not there, then closer.",
+          "entries": [
+            {
+              "creature": "blink-dog",
+              "dice": "1d2"
+            }
+          ]
+        },
+        {
+          "roll": [
+            98,
+            100
+          ],
+          "premise": "Territory, not hunger.",
+          "entries": [
+            {
+              "creature": "brown-bear",
+              "dice": "1"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

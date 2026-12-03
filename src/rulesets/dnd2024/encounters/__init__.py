@@ -20,7 +20,16 @@ from .budget import (
     roster_xp,
     verdict_of,
 )
-from .loading import load_budget
+from .loading import load_budget, load_table
+from .sampling import SampledEncounter, sample_encounter
+from .tables import (
+    EncounterTable,
+    EncounterTableError,
+    TableEntry,
+    TableRow,
+    roll_notation,
+    sample_row,
+)
 
 __all__ = [
     "DIFFICULTIES",
@@ -33,7 +42,16 @@ __all__ = [
     "difficulty_of",
     "party_budget",
     "party_levels_from_instance",
+    "EncounterTable",
+    "EncounterTableError",
+    "SampledEncounter",
+    "TableEntry",
+    "TableRow",
     "load_budget",
+    "load_table",
+    "roll_notation",
     "roster_xp",
+    "sample_encounter",
+    "sample_row",
     "verdict_of",
 ]
