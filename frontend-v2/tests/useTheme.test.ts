@@ -511,6 +511,26 @@ describe('useTheme v2/v3', () => {
     expect(i18n.global.t('overviewTitle')).toBe(baseline)
   })
 
+  it('applies the first theme contributed by a plugin', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [
+        {
+          schema_version: 3,
+          id: 'hud-theme',
+          name: 'HUD',
+          plugin_id: 'hud-pack',
+        },
+      ],
+    })
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    const applied = await theme.applyThemesFromPlugin('hud-pack')
+    expect(applied?.id).toBe('hud-theme')
+    expect(theme.pluginThemeId.value).toBe('hud-theme')
+    expect(localStorage.getItem('diceframe_plugin_theme_v2')).toBe('hud-theme')
+  })
+
   it('applies declarative copy and whitelisted layout, then restores them', async () => {
     mocks.api.mockResolvedValue({
       ok: true,

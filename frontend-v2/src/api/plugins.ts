@@ -34,6 +34,7 @@ export type PluginInstallResponse = {
   ok: boolean
   id?: string
   name?: string
+  plugin_type?: string
   enabled?: boolean
   error?: string
 }

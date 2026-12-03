@@ -3,6 +3,7 @@ import { errorMessage } from '@/api/client'
 import { pluginApi } from '@/api/plugins'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale } from '@/composables/useLocale'
+import { useTheme } from '@/composables/useTheme'
 import { useToast } from '@/composables/useToast'
 import { promptEnableAfterInstall } from './installEnable'
 import type { MessageKey } from '@/i18n'
@@ -216,6 +217,15 @@ export function useInstalledPlugins(
     if (!plugin.config) plugin.config = {}
     plugin.config.enabled = enabled
     await save(plugin)
+    if (plugin.plugin_type !== 'theme') return
+    const live = plugins.value.find(item => item.id === plugin.id)
+    if (live?.config?.enabled !== enabled) return
+    const theme = useTheme()
+    if (enabled) {
+      await theme.applyThemesFromPlugin(plugin.id)
+    } else if (theme.pluginThemes.value.find(item => item.plugin_id === plugin.id)?.id === theme.pluginThemeId.value) {
+      theme.clearPluginTheme()
+    }
   }
 
   function onPluginFile(event: Event) {
@@ -240,6 +250,7 @@ export function useInstalledPlugins(
       await promptEnableAfterInstall({
         id: installed?.id || '',
         name: installed?.name,
+        plugin_type: installed?.plugin_type,
         enabled: installed?.enabled,
       })
       await refreshSurfaces()

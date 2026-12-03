@@ -468,6 +468,17 @@ export function useTheme() {
     clearPluginVars()
   }
 
+  /** Enabling a theme plugin should show that theme immediately, not just list it. */
+  async function applyThemesFromPlugin(pluginId: string): Promise<PluginTheme | null> {
+    const id = String(pluginId || '').trim()
+    if (!id) return null
+    await loadPluginThemes()
+    const theme = pluginThemes.value.find(item => item.plugin_id === id)
+    if (!theme) return null
+    applyPluginTheme(theme.id)
+    return theme
+  }
+
   function suspendPluginTheme() {
     pluginContextGeneration += 1
     pluginThemeSuspended = true
@@ -495,6 +506,7 @@ export function useTheme() {
     applySkin,
     loadPluginThemes,
     applyPluginTheme,
+    applyThemesFromPlugin,
     clearPluginTheme,
     suspendPluginTheme,
     restorePluginTheme,
