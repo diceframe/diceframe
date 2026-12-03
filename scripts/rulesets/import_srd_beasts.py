@@ -364,6 +364,7 @@ def parse_prose_attack(action: dict, index: int) -> dict | None:
         "range": range_ft,
         "long_range": long_range,
     }
+    _put_text(profile, "description", description)
     if extra_ranged is not None:
         profile["ranged"] = extra_ranged
     riders = parse_riders(description)
@@ -426,6 +427,7 @@ def map_attacks(actions: list[dict]) -> list[dict]:
                     else int(raw_long or reach)
                 ),
             }
+            _put_text(profile, "description", description)
             if feed_ranged is not None:
                 profile["ranged"] = feed_ranged
             riders = parse_riders(description)
@@ -1141,8 +1143,32 @@ def map_actions(
     # 界面按它排列动作。
     ordered = [by_index[index] for index in sorted(by_index)]
     resolve_only_in_forms(ordered)
+    # S0-MM11A：每一行都带印刷名与原文。原文是 stat block 的事实，GM 叙述与
+    # 界面展示都要它；统一在这里补，比在七八个解析分支里各补一次可靠。
+    for index, row in by_index.items():
+        source = actions[index]
+        _put_text(row, "name", source.get("name"))
+        _put_text(row, "description", source.get("desc"))
     return ordered
 
+
+#: S0-MM11A：只声明不结算的特质。与 `combat/primitives.PASSIVE_TRAITS` 同一份
+#: 名单——导入器是独立脚本、不 import 规则集代码，所以这里重复一份，并用测试
+#: 把两者铐住。
+PASSIVE_TRAITS = frozenset({"hold_breath", "illumination", "sunlight_sensitivity", "web_walker"})
+
+
+def _put_text(row: dict, field: str, value: object) -> None:
+    """Only emit printed text when the feed actually printed something."""
+
+    text = str(value).strip() if value is not None else ""
+    if text:
+        row[field] = text
+#: "can hold its breath for 15 minutes"，也有按小时印的（Crocodile 是 "for 1 hour"）。
+_HOLD_BREATH_RE = re.compile(
+    r"hold its breath for (?:(?P<minutes>\d+) minute|(?P<hours>\d+) hour)",
+    re.IGNORECASE,
+)
 
 _TRAIT_IDS = {
     "magic resistance": "magic_resistance",
@@ -1155,6 +1181,14 @@ _TRAIT_IDS = {
     "amorphous": "amorphous",
     # S0-MM10C：群体共享格子 + 不能回血。特质的形状是名字映射，不解析正文。
     "swarm": "swarm",
+    # S0-MM11A：只声明不结算的四个特质。
+    "web walker": "web_walker",
+    # S0-MM11A：只声明不结算的四个特质。
+    "sunlight sensitivity": "sunlight_sensitivity",
+    # S0-MM11A：只声明不结算的四个特质。
+    "illumination": "illumination",
+    # S0-MM11A：只声明不结算的四个特质。
+    "hold breath": "hold_breath",
 }
 _LEGENDARY_USES_RE = re.compile(r"\((?P<count>\d)/(?:Day|day)")
 #: "…has the Poisoned condition." 后面没有期限词：规则上它没有时限，
@@ -1198,9 +1232,12 @@ def map_reactions(actions: list[dict]) -> list[dict]:
             # 名字叫 Parry 却没印数字（Black Pudding 的 "Parry" 其实是分裂）：
             # 那不是这条反应，映射不了。
             continue
-        produced.append({
+        reaction_row = {
             "id": name.replace(" ", "_"), "kind": kind, "bonus": int(bonus.group("bonus")),
-        })
+        }
+        _put_text(reaction_row, "name", action.get("name"))
+        _put_text(reaction_row, "description", action.get("desc"))
+        produced.append(reaction_row)
     return produced
 
 
@@ -1219,11 +1256,26 @@ def map_traits(record_traits: list[dict]) -> list[dict]:
         trait_id = _TRAIT_IDS.get(name)
         if trait_id is None or trait_id in seen:
             continue
-        seen.add(trait_id)
         row: dict = {"id": trait_id}
+        # S0-MM11A：印刷名 + 原文。`settles` 只在被动特质上写，值必须与闭集一致。
+        _put_text(row, "name", trait.get("name"))
+        _put_text(row, "text", trait.get("desc"))
+        if trait_id in PASSIVE_TRAITS:
+            row["settles"] = False
+        if trait_id == "hold_breath":
+            held = _HOLD_BREATH_RE.search(str(trait.get("desc") or ""))
+            # 读不出时长就整条不收：一条"能憋气但不知多久"的特质没有内容。
+            if held is None:
+                continue
+            # 统一换算成分钟：下游只认一个单位，免得"小时"和"分钟"各写一遍。
+            row["params"] = {"minutes": (
+                int(held.group("minutes")) if held.group("minutes")
+                else int(held.group("hours")) * 60
+            )}
         if trait_id == "legendary_resistance":
             uses = _LEGENDARY_USES_RE.search(str(trait.get("desc") or ""))
             row["params"] = {"per_day": int(uses.group("count")) if uses else 3}
+        seen.add(trait_id)
         produced.append(row)
     return produced
 
@@ -1844,8 +1896,12 @@ def unmapped(record: dict) -> list[str]:
             continue
         dropped.append(name)
     for trait in record.get("traits") or []:
-        if not map_traits([trait]):
+        mapped = map_traits([trait])
+        if not mapped:
             dropped.append(str(trait.get("name") or ""))
+            continue
+        if str(mapped[0].get("id") or "") == "hold_breath" and not mapped[0].get("params"):
+            dropped.append(f"{trait.get('name')} (duration)")
             continue
         if str(trait.get("name") or "").strip().lower() == "legendary resistance":
             desc = str(trait.get("desc") or "")

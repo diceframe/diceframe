@@ -56,17 +56,20 @@ def test_every_creature_loads_through_the_combat_contract(catalog) -> None:
     """CR 0–1 across all types, then CR 2+ without a single gap."""
 
     entries = list(catalog.all())
-    # 135 只 CR 0–1（S0-MM2 的全部）+ 36 只 CR 2–4
-    # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10B/MM10C）+ 5 只 CR 5（S0-MM7/MM8a/MM8f）。
+    # 135 只 CR 0–1（S0-MM2 的全部）+ 38 只 CR 2–4
+    # （S0-MM4/MM5/MM6/MM8a/MM8d/MM8f/MM10B/MM10C/MM11A）
+    # + 6 只 CR 5（S0-MM7/MM8a/MM8f/MM11A）。
     # 只收零缺口的条目。
-    assert len(entries) == 176
+    assert len(entries) == 180
     low = [entry for entry in entries if float(cr_value(entry["cr"])) <= 1]
     high = [entry for entry in entries if float(cr_value(entry["cr"])) > 1]
     assert len(low) == 135, "既有 CR 0–1 条目一条都不许少"
     assert high and all(float(cr_value(entry["cr"])) <= 5 for entry in high)
     five = {entry["id"] for entry in high if float(cr_value(entry["cr"])) == 5}
     assert five == {
-        "giant-shark", "gladiator", "hill-giant", "triceratops", "werebear",
+        # S0-MM11A：giant-crocodile 的 Hold Breath 现在作为声明入库。
+        "giant-crocodile", "giant-shark", "gladiator", "hill-giant",
+        "triceratops", "werebear",
     }, five
     kinds = {entry["creature_type"] for entry in entries}
     assert {"beast", "humanoid", "undead", "fiend", "dragon"} <= kinds
@@ -147,8 +150,8 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     传奇动作要新的动作预算，再生/复原要新的维护者。剩下的才轮得到内容。
     """
 
-    assert len(catalog.find(cr_max="5")) == 176
-    assert len(catalog.find(cr_max="4")) == 171
+    assert len(catalog.find(cr_max="5")) == 180
+    assert len(catalog.find(cr_max="4")) == 174
     by_id = {entry["id"]: entry for entry in catalog.all()}
     for monster_id in ("giant-shark", "hill-giant", "triceratops"):
         entry = by_id[monster_id]
@@ -158,9 +161,12 @@ def test_s0mm7_only_admits_cr5_creatures_that_need_nothing_new(catalog) -> None:
     # Gladiator 是 S0-MM8f 解开的：它的 Multiattack 要一个 action part，另外还
     # 带 Parry（S0-MM6 已支持）。
     assert by_id["gladiator"]["cr"] == "5"
-    assert by_id["gladiator"]["reactions"] == [
-        {"id": "parry", "kind": "ac_bonus", "bonus": 3},
-    ]
+    parry = by_id["gladiator"]["reactions"][0]
+    # S0-MM11A：反应也带印刷名与原文（叙述素材），机制字段一字不变。
+    assert {k: parry[k] for k in ("id", "kind", "bonus")} == {
+        "id": "parry", "kind": "ac_bonus", "bonus": 3,
+    }
+    assert parry["name"] == "Parry" and "_Trigger:_" in parry["description"]
     # Otyugh 不在里面：它的 Tentacle Slam 把 Stunned 丢了（S0-MM8 的判定修复
     # 抓到的），收进来就是"招牌是空气"。它在 skipped 里，理由写着。
     assert "otyugh" not in by_id
