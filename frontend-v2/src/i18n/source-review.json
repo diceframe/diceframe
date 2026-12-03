@@ -2938,7 +2938,8 @@
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
       "pluginRiskFullTheme": "2e47f02be7f4671e",
-      "pluginThemesHint": "5e40410240497412"
+      "pluginThemesHint": "5e40410240497412",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3139,7 +3140,8 @@
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
       "pluginRiskFullTheme": "2e47f02be7f4671e",
-      "pluginThemesHint": "5e40410240497412"
+      "pluginThemesHint": "5e40410240497412",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3340,7 +3342,8 @@
       "sheetProposalAfter": "d7b3e01ac0e72549",
       "pluginThemeLoadFailed": "0d86b650b87bc3ef",
       "pluginRiskFullTheme": "2e47f02be7f4671e",
-      "pluginThemesHint": "5e40410240497412"
+      "pluginThemesHint": "5e40410240497412",
+      "ttsKokoroVoiceHint": "cd463c84e36f1a2e"
     }
   }
 }

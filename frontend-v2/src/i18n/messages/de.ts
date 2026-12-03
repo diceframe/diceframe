@@ -2872,6 +2872,7 @@ pluginWorkspaceSubtitle: 'Erweitere DiceFrame um Funktionen und Laufzeitdienste;
   ttsLocalKokoroSizeHint: 'ca. {size} (nicht im Installer enthalten)',
   ttsLocalKokoroSpeakersHint: '{count} integrierte Sprecher',
   ttsLocalKokoroHint: 'Kostenlose Offline-Sprachausgabe mit vielen Rollen. Wird nur bei Bedarf in das Datenverzeichnis geladen und lässt sich jederzeit entfernen.',
+  ttsKokoroVoiceHint: 'Kokoro nutzt 103 integrierte Stimmen; „Meine Stimmen“ ist nicht nötig. Trage kokoro:<id> in der Rollen-Stimmenzuordnung ein.',
   ttsLocalDownloadInstall: 'Offline-Sprachmodell laden',
   ttsLocalReinstall: 'Neu laden & prüfen',
   ttsLocalUninstall: 'Modell entfernen',

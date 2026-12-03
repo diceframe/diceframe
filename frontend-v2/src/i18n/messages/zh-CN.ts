@@ -3513,6 +3513,7 @@ export const zhCN = {
   ttsLocalKokoroSizeHint: '约 {size}（不随安装包发布）',
   ttsLocalKokoroSpeakersHint: '{count} 个内置说话人',
   ttsLocalKokoroHint: '完全离线、免费且多角色音色丰富；首次使用按需下载至本地数据目录，支持随时卸载。',
+  ttsKokoroVoiceHint: 'Kokoro 使用模型内置的 103 个音色，不需要“我的音色”；在角色音色映射里填 kokoro:<编号> 即可。',
   ttsLocalDownloadInstall: '下载离线语音模型',
   ttsLocalReinstall: '重新下载校验',
   ttsLocalUninstall: '卸载模型',
