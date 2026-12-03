@@ -3532,6 +3532,7 @@ export const zhCN = {
   ttsKokoroVoiceHint: 'Kokoro 使用模型内置的 103 个音色，不需要“我的音色”；在角色音色映射里填 kokoro:<编号> 即可。',
   ttsLocalDownloadInstall: '下载离线语音模型',
   ttsLocalReinstall: '重新下载校验',
+  ttsLocalInstallArchive: '从本地 ZIP 安装',
   ttsLocalUninstall: '卸载模型',
   ttsRefreshCloudVoices: '拉取云端音色列表',
   ttsCloudVoicesRefreshed: '已更新云端音色目录（{count} 个远端音色）',

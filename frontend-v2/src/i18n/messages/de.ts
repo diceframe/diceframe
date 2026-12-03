@@ -2891,6 +2891,7 @@ pluginWorkspaceSubtitle: 'Erweitere DiceFrame um Funktionen und Laufzeitdienste;
   ttsKokoroVoiceHint: 'Kokoro nutzt 103 integrierte Stimmen; „Meine Stimmen“ ist nicht nötig. Trage kokoro:<id> in der Rollen-Stimmenzuordnung ein.',
   ttsLocalDownloadInstall: 'Offline-Sprachmodell laden',
   ttsLocalReinstall: 'Neu laden & prüfen',
+  ttsLocalInstallArchive: 'Aus lokalem ZIP installieren',
   ttsLocalUninstall: 'Modell entfernen',
   ttsRefreshCloudVoices: 'Cloud-Stimmenliste abrufen',
   ttsCloudVoicesRefreshed: 'Cloud-Stimmenkatalog aktualisiert ({count} entfernte Stimmen)',

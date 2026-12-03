@@ -2731,6 +2731,7 @@ pluginWorkspaceSubtitle: 'Расширяйте DiceFrame функциями и �
   ttsKokoroVoiceHint: 'Kokoro использует 103 встроенных голоса; «Мои голоса» не нужны. Укажите kokoro:<id> в сопоставлении голосов ролей.',
   ttsLocalDownloadInstall: 'Скачать офлайн-модель речи',
   ttsLocalReinstall: 'Перекачать и проверить',
+  ttsLocalInstallArchive: 'Установить из локального ZIP',
   ttsLocalUninstall: 'Удалить модель',
   ttsRefreshCloudVoices: 'Обновить список облачных голосов',
   ttsCloudVoicesRefreshed: 'Каталог облачных голосов обновлён (получено: {count})',

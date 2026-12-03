@@ -3534,6 +3534,7 @@ export const en = {
   ttsKokoroVoiceHint: 'Kokoro uses 103 built-in speakers and does not need “My Voices”; set kokoro:<id> in the role voice mapping instead.',
   ttsLocalDownloadInstall: 'Download offline voice model',
   ttsLocalReinstall: 'Re-download & verify',
+  ttsLocalInstallArchive: 'Install from local ZIP',
   ttsLocalUninstall: 'Uninstall model',
   ttsRefreshCloudVoices: 'Fetch cloud voice list',
   ttsCloudVoicesRefreshed: 'Cloud voice catalog updated ({count} remote voices)',

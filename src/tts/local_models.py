@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import io
+import stat
+import zipfile
 import json
 import os
 import shutil
@@ -97,6 +100,8 @@ def _validated_sources(raw: Any) -> tuple[str, ...]:
 MODEL_APPROX_BYTES = 183_000_000
 MAX_SINGLE_FILE_BYTES = 260 * 1024 * 1024
 MAX_TOTAL_DOWNLOAD_BYTES = 320 * 1024 * 1024
+MAX_MODEL_ARCHIVE_BYTES = 320 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 512
 _MANAGER_LOCKS_GUARD = threading.Lock()
 _MANAGER_LOCKS: dict[str, threading.RLock] = {}
 SAMPLE_RATE = 24000
@@ -656,6 +661,127 @@ class LocalKokoroModelManager:
                     ) from last_error
                 self._progress = (idx + 1) / total_files
         return recorded, order
+
+    def install_from_zip(self, payload: bytes) -> dict[str, Any]:
+        """Install the official file set from a user-supplied ZIP archive.
+
+        The archive may contain the files at its root or under one package
+        folder. Only the required files are extracted, and every byte is
+        checked against the pinned SHA-256 before the staging tree is
+        published atomically.
+        """
+
+        with self._dir_lock():
+            if self._installing:
+                raise LocalTtsModelError(_t("tts.service.local_installing"))
+            self._installing = True
+        self._phase = "installing"
+        self._progress = 0.0
+        self._error = ""
+        target_dir = self.model_dir(MODEL_ID)
+        self.models_dir.mkdir(parents=True, exist_ok=True)
+        staging = self.models_dir / f".staging-{MODEL_ID}-{uuid.uuid4().hex[:8]}"
+        wanted = (*REQUIRED_FILES, *ESPEAK_FILES)
+        try:
+            if not payload:
+                raise LocalTtsModelError(_t("tts.service.local_archive_empty"))
+            if len(payload) > MAX_MODEL_ARCHIVE_BYTES:
+                raise LocalTtsModelError(
+                    _t("tts.service.local_archive_too_large", max_mb=MAX_MODEL_ARCHIVE_BYTES // (1024 * 1024))
+                )
+            try:
+                archive = zipfile.ZipFile(io.BytesIO(payload))
+            except zipfile.BadZipFile as exc:
+                raise LocalTtsModelError(_t("tts.service.local_archive_invalid")) from exc
+            with archive:
+                infos = [info for info in archive.infolist() if not info.is_dir()]
+                if len(infos) > MAX_ARCHIVE_ENTRIES:
+                    raise LocalTtsModelError(_t("tts.service.local_archive_too_many"))
+                total_size = 0
+                names: dict[str, zipfile.ZipInfo] = {}
+                for info in infos:
+                    name = str(info.filename or "").replace("\\", "/").strip("/")
+                    parts = name.split("/")
+                    if (
+                        not name
+                        or name.startswith("/")
+                        or any(part in {"", ".", ".."} for part in parts)
+                        or info.flag_bits & 0x1
+                        or stat.S_ISLNK(info.external_attr >> 16)
+                    ):
+                        raise LocalTtsModelError(_t("tts.service.local_archive_unsafe", file=info.filename))
+                    total_size += int(info.file_size or 0)
+                    if total_size > MAX_TOTAL_DOWNLOAD_BYTES:
+                        raise LocalTtsModelError(_t("tts.service.local_archive_too_large", max_mb=MAX_TOTAL_DOWNLOAD_BYTES // (1024 * 1024)))
+                    names[name] = info
+                resolved: dict[str, tuple[str, zipfile.ZipInfo]] = {}
+                for rel in wanted:
+                    candidates = [
+                        (name, info) for name, info in names.items()
+                        if name == rel or name.endswith("/" + rel)
+                    ]
+                    if not candidates:
+                        raise LocalTtsModelError(_t("tts.service.local_archive_missing", file=rel))
+                    candidates.sort(key=lambda item: len(item[0]))
+                    if len(candidates) > 1 and len(candidates[0][0]) == len(candidates[1][0]):
+                        raise LocalTtsModelError(_t("tts.service.local_archive_ambiguous", file=rel))
+                    resolved[rel] = candidates[0]
+                staging.mkdir(parents=True, exist_ok=True)
+                recorded: dict[str, dict[str, Any]] = {}
+                for index, rel in enumerate(wanted):
+                    name, info = resolved[rel]
+                    dest = staging / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    digest = hashlib.sha256()
+                    written = 0
+                    with archive.open(info) as source, dest.open("wb") as handle:
+                        while True:
+                            chunk = source.read(128 * 1024)
+                            if not chunk:
+                                break
+                            written += len(chunk)
+                            if written > MAX_SINGLE_FILE_BYTES:
+                                raise LocalTtsModelError(_t("tts.service.local_file_too_large", file=rel))
+                            handle.write(chunk)
+                            digest.update(chunk)
+                    if written <= 0:
+                        raise LocalTtsModelError(_t("tts.service.local_download_empty", file=rel))
+                    actual_sha = digest.hexdigest()
+                    pinned_sha = PINNED_FILE_SHA256.get(rel, "")
+                    if pinned_sha and actual_sha != pinned_sha:
+                        raise LocalTtsModelError(_t("tts.service.local_hash_mismatch", file=rel))
+                    recorded[rel] = {"size": written, "sha256": actual_sha}
+                    self._progress = (index + 1) / max(1, len(wanted))
+            meta = {
+                "model_id": MODEL_ID,
+                "repo": MODEL_REPO,
+                "revision": MODEL_REVISION,
+                "license": MODEL_LICENSE,
+                "source": "local-archive",
+                "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "total_bytes": sum(int(item["size"]) for item in recorded.values()),
+                "files": recorded,
+            }
+            (staging / INSTALL_META).write_text(
+                json.dumps(meta, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            self._phase = "verifying"
+            with self._dir_lock():
+                self._atomic_replace(staging, target_dir)
+                self._remember_verified(target_dir)
+            self._progress = 1.0
+            self._phase = "installed"
+            return self.verify_installed(MODEL_ID)
+        except Exception as exc:
+            self._error = str(exc)
+            self._phase = "failed"
+            raise
+        finally:
+            with self._dir_lock():
+                self._installing = False
+            if staging.exists():
+                shutil.rmtree(staging, ignore_errors=True)
 
     async def _download_file(
         self,
