@@ -1,11 +1,17 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import type { JsonObject, RulesetCombatAction, RulesetGameplayView } from '@/api/types'
 import {
-  battleDistance, gridCellKey, gridReachableCells,
-  type BattleToken, type GridCell,
+  areaOverlay, battleDistance, gridCellKey, gridReachableCells, UNTURNED_AREA_SHAPES,
+  type AreaOverlay, type BattleToken, type GridCell, type GridPoint,
 } from './battleView'
 
 type CombatView = RulesetGameplayView['combat']
+
+/** The shape fields of a spell the panel may place, straight off the projection. */
+export interface PlaceableArea {
+  shape: string
+  size_ft?: number
+}
 
 export interface GridCombatOptions {
   combat: Ref<CombatView | undefined>
@@ -13,6 +19,8 @@ export interface GridCombatOptions {
   tokens: Ref<BattleToken[]>
   currentToken: Ref<BattleToken | null>
   isOwnTurn: Ref<boolean>
+  /** The area the open spell card would place; null when it cannot be placed. */
+  placeable: Ref<PlaceableArea | null>
   selectDockTab: (tab: string) => void
   stage: (payload: JsonObject) => void
   t: (key: string, params?: Record<string, unknown>) => string
@@ -28,7 +36,7 @@ export interface GridCombatOptions {
  * the panel and is untouched here.
  */
 export function useGridCombat(options: GridCombatOptions) {
-  const { combat, moveAction, tokens, currentToken, isOwnTurn, selectDockTab, stage, t, copy } = options
+  const { combat, moveAction, tokens, currentToken, isOwnTurn, placeable: placeableSpell, selectDockTab, stage, t, copy } = options
   const selectedCell = ref<GridCell | null>(null)
 
   const board = computed(() => (
@@ -101,10 +109,65 @@ export function useGridCombat(options: GridCombatOptions) {
   watch(() => combat.value?.current_actor_id, () => reset())
   watch(reachable, () => pruneInvalid())
 
+  // ---- where a cast puts its area (S0-GEO4 step 2) ------------------------
+  //
+  // The same board answers two questions -- "where does this token go" and
+  // "where does this fireball land" -- and they are one click apart, so only one
+  // of them may be armed at a time (§6: 点选与移动打架).
+  const placingOrigin = ref(false)
+  const originPoint = ref<GridPoint | null>(null)
+
+  /** The area this card may place, or null: a board, my turn, an un-turned shape. */
+  const placeable = computed(() => {
+    const area = placeableSpell.value
+    if (!area || !isGrid.value || !isOwnTurn.value) return null
+    return UNTURNED_AREA_SHAPES.has(area.shape) ? area : null
+  })
+  const canPlace = computed(() => Boolean(placeable.value))
+  const placementArmed = computed(() => placingOrigin.value && canPlace.value)
+  /** The template to draw, in cells. Never a membership answer. */
+  const overlay = computed<AreaOverlay | null>(() => {
+    const area = placeable.value
+    const point = originPoint.value
+    if (!area || !point) return null
+    return areaOverlay(area.shape, Number(area.size_ft || 0), point, cellSize.value)
+  })
+
+  function beginPlacement(): void {
+    if (!canPlace.value) return
+    placingOrigin.value = true
+    // 一格只能表达一件事：进入落点就放下移动的目的地。
+    selectedCell.value = null
+  }
+
+  function clearPlacement(): void {
+    placingOrigin.value = false
+    originPoint.value = null
+  }
+
+  /**
+   * Take a point from the board.
+   *
+   * G4-3: any point is legal, and the two the player can actually mean are the
+   * cell centre (`.5`, default) and the grid intersection (`.0`, Shift). The
+   * board hands over the cell; the offset is a placement rule, so it lives here.
+   */
+  function chooseOrigin(cell: GridCell, atIntersection = false): void {
+    if (!placementArmed.value) return
+    originPoint.value = atIntersection
+      ? { x: cell.x, y: cell.y }
+      : { x: cell.x + 0.5, y: cell.y + 0.5 }
+    placingOrigin.value = false
+  }
+
+  watch(placeable, (area) => { if (!area) clearPlacement() })
+
   return reactive({
     selectedCell, board, isGrid, cellSize, canMove, reachable, moveCost,
     dockCost, moveRangeText, moveHint, targetCellLabel,
     cellLabel, chooseCell, stageMove, moveSummary, reset, pruneInvalid,
+    placingOrigin, originPoint, placeable, canPlace, placementArmed, overlay,
+    beginPlacement, clearPlacement, chooseOrigin,
   })
 }
 

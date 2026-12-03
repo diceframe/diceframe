@@ -284,3 +284,49 @@ export function gridReachableCells(
   }
   return reachable
 }
+
+// ---- area templates (S0-GEO4) --------------------------------------------
+//
+// A cast's area is drawn from the server's shape fields, in **cells** — the same
+// unit `area_origin` travels in. This is display only: "who is inside" is
+// answered by the engine (`area_intersects_position`) and read off the preview's
+// event batch, never recomputed here. A template that disagreed with the
+// settlement would be a picture, not a verdict.
+
+/** A point on the board in cells: `.0` is an intersection, `.5` a cell centre. */
+export interface GridPoint {
+  x: number
+  y: number
+}
+
+export type AreaOverlay =
+  | { kind: 'circle'; cx: number; cy: number; r: number }
+  | { kind: 'rect'; x: number; y: number; w: number; h: number }
+
+/**
+ * Shapes whose template does not turn: the origin is its centre.
+ *
+ * Cones and lines are absent on purpose. They need a direction, and there is no
+ * interaction for "pick a point, then a facing" yet (S0-GEO4 §7.2); offering
+ * placement for them would send a cast the server refuses.
+ */
+export const UNTURNED_AREA_SHAPES = new Set(['sphere', 'cylinder', 'emanation', 'cube'])
+
+/**
+ * The template for one cast, or null when the shape cannot be drawn.
+ *
+ * 2024 measures a sphere by radius and a cube by edge length, and the engine
+ * centres both on the origin, so both are plain `size_ft / cell_size` spans.
+ */
+export function areaOverlay(
+  shape: string, sizeFt: number, origin: GridPoint, cellSize: number,
+): AreaOverlay | null {
+  const cell = Math.max(1, Number(cellSize) || 5)
+  const size = Number(sizeFt)
+  if (!Number.isFinite(size) || size <= 0) return null
+  const span = size / cell
+  if (shape === 'cube') {
+    return { kind: 'rect', x: origin.x - span / 2, y: origin.y - span / 2, w: span, h: span }
+  }
+  return { kind: 'circle', cx: origin.x, cy: origin.y, r: span }
+}

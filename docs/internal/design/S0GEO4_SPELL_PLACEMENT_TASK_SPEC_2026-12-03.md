@@ -139,3 +139,56 @@
 `ruleset_gameplay.py` 1213 → 1277 行，未触发棘轮（>1500 才记）。
 
 **未决**：`preview` 还没有进前端类型与 API 文档；步 2/3 落地时一起补。
+
+### 7.2 步 2 落地（2026-12-03）
+
+| 文件 | 改动 |
+|---|---|
+| `combat/hud/battleView.ts` | 新增 `GridPoint` / `AreaOverlay` / `UNTURNED_AREA_SHAPES` / `areaOverlay()`：模板在"格"这一单位里算（`size_ft / cell_size`），与引擎同一口径 |
+| `combat/hud/useGridCombat.ts` | 落点状态：`placingOrigin`、`originPoint`、`placeable`、`overlay`、`beginPlacement`、`chooseOrigin(cell, intersection)`、`clearPlacement`；进入落点时清掉移动目的地 |
+| `combat/hud/GridBoard.vue` | `placement` 层把整块板变成落点目标（`data-place-cell`，与移动的 `data-cell` 不共用），画模板与落点十字；Shift 取格交点 |
+| `combat/hud/Battlefield.vue` | 转发 `placement` / `pickCell`；选完点后层仍保留，模板留在屏幕上 |
+| `combat/hud/SpellPlacement.vue`（新） | 落点那一行（按钮 / 读数 / 三条提示）单独成组件——面板本来就在体积棘轮上，见 §7.3 |
+| `Dnd2024CombatPanel.vue` | 卡片里的"选落点"入口与提示；`stageSpell` 在 `area` + 有落点时发 `area_origin` 且不发 `target_id`（`chosen_subject` 例外）；换法术或离开卡面即清落点 |
+| `combatCopy.ts` / `api/types.ts` | 中英文案；`chosen_subject` 字段 |
+| `view.py` | 投影 `chosen_subject`（`_area_takes_chosen_targets`） |
+
+**四处与任务书不同的实现选择**
+
+1. **落点入口只给"不转的形状"。** 贴面立方（雷鸣波）的源点在你身上，服务端明确拒绝落点；
+   锥与线既要落点又要 `direction_deg`，而"点一格再定方向"的交互还不存在（§3 也已把锥/线
+   数据列为不做）。所以 `UNTURNED_AREA_SHAPES` 只含 sphere / cube / cylinder / emanation：
+   宁可没有入口，也不给一个必然被拒的入口。
+2. **"落点为空时确认不可用"没有照做**，这是本片唯一一处"验收条目按字面不成立"的地方。
+   它与 G4-4 直接冲突：G4-4 决定保留"锚在第一个被选者"，而那个回落恰恰要在没有落点时
+   生效。所以 grid 上没落点的火球仍可确认（球落在点中那只怪的脚下），一旦选了落点就不再
+   发目标。
+3. **`chosen_subject` 由服务端说**。睡眠术与火球都是球，区别只在结算规则写了 `subject: chosen`。
+   前端凭形状分不出来，按法术名硬编码就是第二份规则；所以投影多一个字段，面板据此决定
+   "落点之后还要不要点名"（`metamagic`/`chosen` 的求交仍在服务端）。
+4. **落点层按格渲染，不按像素反算。** 一格一个 `rect`，点击只回答"哪一格"，`.5` / `.0` 的
+   偏移由 hook 施加——G4-3 是放置规则，不是视图规则。代价是 `width × height` 个矩形，收益是
+   测试与无障碍标签都落在具体格上，不需要 jsdom 有真实布局。
+
+**门禁**：`vitest` → 290 files / 2150 passed（抽出组件后全量重跑仍全绿）；`vue-tsc` 通过；
+`eslint --max-warnings 0` 通过；后端 `ruff`、`mypy(156)`、`tests/architecture`（202 passed）通过。
+全量 `pytest tests` 见 §7.3。
+
+**未决**：模板的"范围外不画"没做——棋盘视口的边界本身就是裁剪；锥/线的朝向交互仍缺；
+预览（步 3）还没接，因此落点上的"会罩住谁"目前只有模板、没有名单。
+
+### 7.3 全量与基线对账（2026-12-03）
+
+`pytest tests` → **13033 passed / 6 failed**。六条逐条对过，只有第一条是本片的：
+
+| 失败 | 是不是本片引入 |
+|---|---|
+| `test_known_size_hotspots_do_not_grow` | **是**。`Dnd2024CombatPanel.vue` 1770 → 1876，越过棘轮的 100 行缓冲。修法不是抬基座，而是把落点那一行抽成 `hud/SpellPlacement.vue`：现在 1852 行，回到缓冲内。重跑 `tests/architecture` → **202 passed** |
+| `test_updater::test_safe_extract_writes_and_cleans_paths_beyond_max_path` | 否。本机既有：E: 上的 safe-delete 走回收站时报 `OSError: [Errno 53]` |
+| `test_local_tts_runtime` × 2 | 否。环境：共享 venv 里没有 pip（`No module named pip`），TTS 运行时装包直接抛错 |
+| `test_docker_runtime_v1_upgrade` | 否。本机 docker 基线 |
+| `test_runtime_dependencies::test_startup_installs_requirements_when_pydantic_ai_is_missing` | 否。本机基线（启动装包） |
+
+**这一条值得单说**：体积棘轮是本片唯一一个"只有跑门禁才会现形"的缺陷。功能、类型、接口
+测试全绿，面板多 106 行照样越线——和 §7.1 记的"`fork_domain_state` 而不是不 apply"是同一
+类教训：**先看有没有既有的约束（棘轮、公共入口、语义族），再决定代码往哪写**。

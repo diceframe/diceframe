@@ -57,6 +57,26 @@ def _target_side(mode: str) -> str:
     return "enemy"
 
 
+def _area_takes_chosen_targets(effect: dict[str, Any]) -> bool:
+    """Whether an area spell keeps only the creatures the caster names.
+
+    ``subject: chosen`` (sleep's "of your choice") is the one area that is both
+    bounded by geometry *and* still names its victims.  The client cannot infer
+    this from the shape, and guessing either way is wrong: require targets and
+    fireball has to be aimed at a creature, which is exactly the placement this
+    panel is meant to remove; drop the requirement and nobody is ever named for
+    sleep, so the save covers an empty set.
+    """
+
+    settlements = effect.get("settlements")
+    if not isinstance(settlements, list):
+        return False
+    return any(
+        isinstance(rule, dict) and str(rule.get("subject") or "") == "chosen"
+        for rule in settlements
+    )
+
+
 class CombatViewMixin:
     """Project canonical combat state into presentation-safe actor views."""
 
@@ -1211,6 +1231,11 @@ class CombatViewMixin:
                     row["shape"] = str(effect.get("shape") or "")
                     row["origin_mode"] = str(effect.get("origin_mode") or "center")
                     row["size_ft"] = int(effect.get("size_ft") or 0)
+                    # `subject: chosen`（sleep 的 "of your choice"）是唯一一种
+                    # "区域已经圈定，但还得点名其中几个人"的法术。前端不知道
+                    # 这件事，就只能一律要求选目标（火球被迫点名）或一律不要求
+                    # （睡眠术没人会睡）。这是结算语义，所以由服务端说。
+                    row["chosen_subject"] = _area_takes_chosen_targets(effect)
                     if effect.get("length_ft"):
                         row["length_ft"] = int(effect["length_ft"])
                     if effect.get("width_ft"):

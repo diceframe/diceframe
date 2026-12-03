@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useLocale } from '@/composables/useLocale'
+import { combatCopy } from '../combatCopy'
+import type { GridPoint } from './battleView'
+
+/**
+ * "Pick where the area lands" row for a spell card (S0-GEO4 step 2).
+ *
+ * Only the row: the point itself is taken from the board (`pickCell` →
+ * `useGridCombat.chooseOrigin`), and whether the entry exists at all is the
+ * panel's call (`canPlace` needs a board, my turn and an un-turned shape). Kept
+ * as a component so the combat panel stops growing: it is already at the size
+ * ratchet.
+ */
+defineProps<{
+  canPlace: boolean
+  placing: boolean
+  origin: GridPoint | null
+  /** The spell could be placed, but the fight is one-dimensional (G4-6). */
+  theater: boolean
+  /** `subject: chosen` — the area still names its victims (Sleep). */
+  needsChosen: boolean
+}>()
+const emit = defineEmits<{ toggle: []; clear: [] }>()
+
+const { locale } = useLocale()
+const copy = computed(() => combatCopy(locale.value))
+</script>
+
+<template>
+  <div v-if="canPlace" class="place-row">
+    <button
+      type="button"
+      class="place-toggle"
+      :class="{ active: placing }"
+      data-testid="combat-spell-place"
+      @click="emit('toggle')"
+    >
+      {{ placing ? copy.cancel : copy.placeSpell }}
+    </button>
+    <template v-if="origin">
+      <span class="place-origin" data-testid="combat-spell-origin">
+        {{ copy.placeAt }} ({{ origin.x }}, {{ origin.y }})
+      </span>
+      <button
+        type="button"
+        class="place-toggle"
+        data-testid="combat-spell-place-clear"
+        @click="emit('clear')"
+      >
+        {{ copy.placeClear }}
+      </button>
+    </template>
+  </div>
+  <p v-if="placing" class="dock-hint" data-testid="combat-spell-place-hint">{{ copy.placeHint }}</p>
+  <p v-else-if="theater" class="dock-hint" data-testid="combat-spell-place-theater">{{ copy.placeTheater }}</p>
+  <p v-else-if="origin && needsChosen" class="dock-hint">{{ copy.placeNeedsChosen }}</p>
+</template>
+
+<style scoped>
+/* 一行：进入落点、读回落点、清除落点。棋盘上的点击是唯一的设点方式。 */
+.place-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.place-toggle {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #4a5560;
+  border-radius: 8px;
+  background: rgb(15 24 35 / 90%);
+  color: #c9d6de;
+  font-size: 12px;
+  cursor: pointer;
+}
+.place-toggle:hover { border-color: #e4b75e; color: #ffe5a8; }
+.place-toggle.active { border-color: #e4b75e; background: rgb(60 44 16 / 70%); color: #ffe5a8; }
+.place-origin { color: #e4b75e; font-size: 12px; font-variant-numeric: tabular-nums; }
+.dock-hint { grid-column: 1 / -1; margin: 0; color: #8fa0ac; font-size: 12px; line-height: 1.5; }
+</style>

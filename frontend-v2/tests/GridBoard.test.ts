@@ -64,6 +64,37 @@ afterEach(() => {
 })
 
 describe('GridBoard', () => {
+  it('turns the whole board into a point picker while an area is being placed', async () => {
+    const wrapper = mountBoard({ placement: { armed: true, origin: null, overlay: null } })
+
+    // 落点可以在空地：可落点的格子是整块板，不是"走得到的那几格"。
+    expect(wrapper.findAll('[data-place-cell]')).toHaveLength(100)
+    expect(wrapper.find('[data-place-cell="9,9"]').exists()).toBe(true)
+
+    await wrapper.get('[data-place-cell="4,3"]').trigger('click')
+    // Shift 要的是格交点（`.0`），普通点击是格心（`.5`）；偏移由 hook 施加，
+    // 棋盘只负责"哪一格"。
+    await wrapper.get('[data-place-cell="4,3"]').trigger('click', { shiftKey: true })
+
+    expect(wrapper.emitted('pickCell')).toEqual([
+      [{ x: 4, y: 3 }, false],
+      [{ x: 4, y: 3 }, true],
+    ])
+    wrapper.unmount()
+  })
+
+  it('draws the settled template, not a made-up one', () => {
+    // 20 尺球在 5 尺格上 = 半径 4 格 = 160px；与 engine 的 `size_ft / cell_size`
+    // 同一口径。这里只验证"画出来的尺寸"，不验证"圈里有谁"。
+    const wrapper = mountBoard({
+      placement: { armed: false, origin: { x: 4.5, y: 4.5 }, overlay: { kind: 'circle', cx: 4.5, cy: 4.5, r: 4 } },
+    })
+    expect(wrapper.get('.grid-placement-area circle').attributes('r')).toBe('160')
+    // 落点已选、选择器已关闭时，格子层不再拦截点击（token 仍可点）。
+    expect(wrapper.findAll('[data-place-cell]')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
   it('renders the board, walls and one group per token', () => {
     const wrapper = mountBoard({
       board: board({ walls: [{ x0: 2.5, y0: 0, x1: 2.5, y1: 3 }] }),

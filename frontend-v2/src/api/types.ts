@@ -1518,6 +1518,11 @@ export interface RulesetCombatSpell extends JsonObject {
   size_ft?: number
   length_ft?: number
   width_ft?: number
+  /**
+   * The area only affects creatures the caster names (`subject: chosen`, e.g.
+   * Sleep's "of your choice"). Everything else in the template is affected.
+   */
+  chosen_subject?: boolean
   resist_choice?: string[]
   trigger_target_id?: string
   /** The server exposes this only when the spell attack can still spend a Lucky point. */

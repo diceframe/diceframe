@@ -1932,3 +1932,51 @@ def test_a_refused_preview_leaves_no_trace() -> None:
     assert result["ok"] is False and result["preview"] is True
     assert "board" in str(result["error"]).lower()
     assert ruleset_runtime.state(instance) == before
+
+
+# --- S0-GEO4 步 2：面板要靠投影知道"这个区域还得点名吗" ----------------------
+#
+# 火球与睡眠术都是"球"，区别只在结算规则写了 `subject: all` 还是 `chosen`。
+# 前端凭形状分不出来，也不能靠法术名硬编码——所以这件事必须由服务端说。
+
+def _spell_rows(engine, instance) -> dict[str, dict]:
+    action = next(
+        row for row in engine.available_intents(instance, "gm")
+        if row["type"] == "cast_spell"
+    )
+    return {row["spell_ref"]: row for row in action["spells"]}
+
+
+def test_the_projection_names_which_area_still_needs_chosen_targets() -> None:
+    engine, instance = _combat(grid=True, focus="spell:fireball")
+    fireball = _spell_rows(engine, instance)["spell:fireball"]
+    assert fireball["shape"] == "sphere" and fireball["size_ft"] == 20
+    # 火球罩住谁由几何决定（`subject: all`）：面板不该逼玩家点一个生物。
+    assert fireball["chosen_subject"] is False
+
+    engine, instance = _combat(grid=True, focus="spell:sleep")
+    sleep = _spell_rows(engine, instance)["spell:sleep"]
+    # 睡眠术同样有形状，但只影响"你点名的人"（`subject: chosen`）。
+    assert sleep["shape"] == "sphere" and sleep["size_ft"] == 5
+    assert sleep["chosen_subject"] is True
+
+
+def test_a_fireball_dropped_on_a_point_needs_no_target_at_all() -> None:
+    """面板选落点后发出来的载荷：`area_origin` + **没有** `target_id`。
+
+    这是 S0-GEO4 步 2 与引擎之间的契约。以前火球必须点一只怪（拿它所在格当
+    锚点），所以"放在两个敌人正中"做不到；现在落点自己就是锚点，目标列表留空。
+    """
+
+    engine, instance = _combat(grid=True, focus=FIREBALL)
+    events = _cast(
+        engine, instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[],
+        area_origin={"x": 5.5, "y": 5.5},
+    )
+
+    # 哥布林在 (5,5)、球心在格心：它在圈里，玩家在 (1,1) 不在。
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [ENEMY]
+    # 落点落在格心而不是格交点：几何接受任意浮点，不做吸附。
+    assert _of(events, "zone.created") == []
