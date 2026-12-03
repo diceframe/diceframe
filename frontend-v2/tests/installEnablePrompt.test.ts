@@ -5,6 +5,14 @@ vi.mock('@/api/plugins', () => ({
   pluginApi: { setRunning: vi.fn(async () => ({ ok: true })) },
 }))
 
+const themeMocks = vi.hoisted(() => ({
+  applyThemesFromPlugin: vi.fn(async () => null),
+}))
+
+vi.mock('@/composables/useTheme', () => ({
+  useTheme: () => themeMocks,
+}))
+
 import { pluginApi } from '@/api/plugins'
 import { promptEnableAfterInstall } from '@/features/plugins/installEnable'
 
@@ -38,6 +46,7 @@ beforeEach(() => {
   dialogs.length = 0
   messages.length = 0
   vi.mocked(pluginApi.setRunning).mockClear()
+  themeMocks.applyThemesFromPlugin.mockClear()
 })
 
 describe('promptEnableAfterInstall', () => {
@@ -48,7 +57,20 @@ describe('promptEnableAfterInstall', () => {
     dialogs[0]!.onPositiveClick?.()
     await expect(pending).resolves.toBe(true)
     expect(pluginApi.setRunning).toHaveBeenCalledWith('coc-pack', true)
+    expect(themeMocks.applyThemesFromPlugin).not.toHaveBeenCalled()
     expect(messages.length).toBe(1)
+  })
+
+  it('applies the theme plugin after enabling it', async () => {
+    const pending = promptEnableAfterInstall({
+      id: 'hud-theme',
+      name: 'HUD',
+      plugin_type: 'theme',
+      enabled: false,
+    })
+    dialogs[0]!.onPositiveClick?.()
+    await expect(pending).resolves.toBe(true)
+    expect(themeMocks.applyThemesFromPlugin).toHaveBeenCalledWith('hud-theme')
   })
 
   it('leaves the artifact disabled when the user declines', async () => {

@@ -511,6 +511,26 @@ describe('useTheme v2/v3', () => {
     expect(i18n.global.t('overviewTitle')).toBe(baseline)
   })
 
+  it('applies the first theme contributed by a plugin', async () => {
+    mocks.api.mockResolvedValue({
+      ok: true,
+      themes: [
+        {
+          schema_version: 3,
+          id: 'hud-theme',
+          name: 'HUD',
+          plugin_id: 'hud-pack',
+        },
+      ],
+    })
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    const applied = await theme.applyThemesFromPlugin('hud-pack')
+    expect(applied?.id).toBe('hud-theme')
+    expect(theme.pluginThemeId.value).toBe('hud-theme')
+    expect(localStorage.getItem('diceframe_plugin_theme_v2')).toBe('hud-theme')
+  })
+
   it('applies declarative copy and whitelisted layout, then restores them', async () => {
     mocks.api.mockResolvedValue({
       ok: true,
@@ -624,5 +644,48 @@ describe('useTheme v2/v3', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
 
     expect(theme.pluginThemes.value.map(item => item.id)).toEqual(['new-theme'])
+  })
+  it('does not auto-apply a theme from a directory request that went stale', async () => {
+    const pending = deferred<{ ok: boolean; themes: unknown[] }>()
+    mocks.api.mockImplementationOnce(() => pending.promise)
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    const auto = theme.applyThemesFromPlugin('hud-pack')
+
+    theme.suspendPluginTheme()
+    pending.resolve({
+      ok: true,
+      themes: [{ schema_version: 2, id: 'hud-theme', name: 'HUD', plugin_id: 'hud-pack', tokens: { base: {} } }],
+    })
+
+    await expect(auto).resolves.toBeNull()
+    expect(theme.pluginThemeId.value).toBe('')
+    expect(theme.pluginThemes.value).toEqual([])
+  })
+
+  it('does not overwrite a selection the user made while the enable request was waiting', async () => {
+    const pending = deferred<{ ok: boolean; themes: unknown[] }>()
+    mocks.api.mockImplementationOnce(() => pending.promise)
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+    const auto = theme.applyThemesFromPlugin('hud-pack')
+
+    theme.applyPluginTheme('user-theme')
+    pending.resolve({
+      ok: true,
+      themes: [{ schema_version: 2, id: 'hud-theme', name: 'HUD', plugin_id: 'hud-pack', tokens: { base: {} } }],
+    })
+
+    await expect(auto).resolves.toBeNull()
+    expect(theme.pluginThemeId.value).toBe('user-theme')
+  })
+
+  it('treats a failed directory refresh as best-effort, not an applied theme', async () => {
+    mocks.api.mockRejectedValueOnce(new Error('offline'))
+    const { useTheme } = await import('../src/composables/useTheme')
+    const theme = useTheme()
+
+    await expect(theme.applyThemesFromPlugin('hud-pack')).resolves.toBeNull()
+    expect(theme.pluginThemeId.value).toBe('')
   })
 })
