@@ -22,9 +22,9 @@ Open **Manage → Settings**, then choose a page in the sidebar:
 | Models and AI | **Model API**: save providers and credentials. **Model Routing**: assign providers/models to capabilities; expand Advanced generation settings for sampling and context. |
 | Connection and integrations | Network Proxy, Share Address and Bot API; Backend Connection is available in the standalone frontend. |
 | Security and privacy | Access Password; **Security** includes DiceFrame Hub and privacy. |
-| General | **General**: interface language, speech, DF Agent and maintenance. **Game**: defaults for new games. **Appearance**: theme and backgrounds. **About**: version updates, project links and restart controls. |
+| General | **General**: interface language, speech, DF Agent and maintenance. **Game**: defaults for new games. **Appearance**: theme and backgrounds. **Honors Hall**: community badges. **About**: version updates, project links and restart controls. |
 
-General, Game, Appearance and About are sibling pages, not nested pages.
+General, Game, Appearance, Honors Hall and About are sibling pages, not nested pages.
 Only the active settings pane occupies the content area. Navigation scrolls
 independently on desktop, bounded by the viewport rather than editor length.
 Navigation and the editor have separate surfaces with space between them; on

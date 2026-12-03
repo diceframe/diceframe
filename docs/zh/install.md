@@ -42,8 +42,8 @@ NAS 用户可以在 Docker 管理界面搜索 `diceframe` 拉取镜像，或在 
 `latest` 只跟随正式版。预览版也会发布 Docker 镜像，但不会覆盖 `latest`；需要体验时请从 GitHub Releases 复制完整预览版本号并显式拉取，例如：
 
 ```bash
-docker pull ghcr.io/diceframe/diceframe:2.3.0-beta.2
-# Docker Hub：docker pull falconku/diceframe:2.3.0-beta.2
+docker pull ghcr.io/diceframe/diceframe:4.0.1-beta.1
+# Docker Hub：docker pull falconku/diceframe:4.0.1-beta.1
 ```
 
 如果原先使用 Compose 部署，更新命令必须在存放 `docker-compose.yml` 的部署目录执行：
@@ -67,6 +67,8 @@ docker compose up -d
 可以使用 DeepSeek、硅基流动、OpenAI、Ollama 等服务。只要它提供 OpenAI 兼容接口，就可以在“管理 → 设置 → 模型接口”里配置。
 
 Windows x64 安装版、便携版和官方 Docker linux/amd64 的发布包内含本地向量推理组件。在“管理 → 设置 → 模型配置”的向量模型卡选择“DiceFrame 本地模型”，点击“下载并启用”。系统会先验证模型推理，再切换配置。
+
+本地 Kokoro 离线语音的权重（约 180 MB）和 sherpa-onnx 运行时不随安装包或镜像发布。在“管理 → 设置 → 模型配置”把语音模型切到“本地离线多音色（Kokoro · 按需下载）”，先下载模型；如果随后显示“待装运行时”，点“一键安装离线运行时”。Windows 安装版、便携版和托管 Docker 都可使用该按钮，Docker 托管版会装入容器运行时；源码运行也可以按卡片提示在对应 Python 环境中手动执行 `pip install sherpa-onnx`。详细步骤见[语音功能](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/voice.md)。
 
 先克隆仓库，或解压源码发布包：
 
@@ -103,6 +105,14 @@ http://localhost:18000
 
 Windows 下也可以双击 `web_ui.bat` 启动；它会检查依赖，并在缺少前端构建产物时自动构建。
 
+## 离线语音运行时（可选）
+
+本地 Kokoro 语音（`local-kokoro`）除了模型权重，还需要可选的 sherpa-onnx 运行时。在“模型配置 → 语音”的本地语音卡里点“一键安装离线运行时”即可：系统按平台固定版本安装到 `data/runtime/tts/`（Docker 下即 `/app/data/runtime/tts`，位于数据卷内，升级后保留），先探活再原子切换，失败时保留原有运行时。
+
+- 只安装到上述独立目录，不会改动系统 Python、内置 Python 的 `site-packages` 或已有依赖。
+- 需要网络访问 PyPI，并且当前 Python 有可用的 `pip`；Windows 便携版的内置 Python 不含 `pip`，此时按钮会给出说明，请改用 Edge 在线语音，或改用源码/虚拟环境部署后手动 `pip install sherpa-onnx==1.13.8`。
+- 仅 CPython 3.10–3.13 的 Windows、macOS、glibc Linux 有经过验证的轮子；其它平台会直接拒绝自动安装，而不是编译源码。
+
 ## 独立部署 Web 前端
 
 如果希望让浏览器前端固定使用 HTTPS、而后端继续运行在 NAS、家用电脑或服务器上，可以把 WebUI 单独构建并部署到 Cloudflare Pages 等静态托管：
@@ -119,7 +129,7 @@ npm run build:standalone
 
 ## 移动端 App
 
-DiceFrame 提供独立的 Android 客户端，源码在 [diceframe-mobile](https://github.com/diceframe/diceframe-mobile) 仓库，安装包在 [Releases](https://github.com/diceframe/diceframe-mobile/releases) 页下载；使用问题、需求与贡献也请前往该仓库。
+DiceFrame 提供独立的 Android 客户端，源码在 [diceframe-mobile](https://github.com/diceframe/diceframe-mobile) 仓库，安装包在 [Releases](https://github.com/diceframe/diceframe-mobile/releases) 页下载；使用问题、需求与贡献也请前往该仓库。4.0.0 起最低客户端版本为 0.7.0，旧客户端需要先升级。
 
 ## 数据与隐私
 

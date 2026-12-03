@@ -21,7 +21,11 @@ from .contracts import (
     SpeechRequest,
     VoiceProfile,
 )
-from .local_models import LocalKokoroModelManager, LocalTtsModelError, MODEL_ID as KOKORO_MODEL_ID
+from .local_models import (
+    LocalKokoroModelManager,
+    LocalTtsModelError,
+    MODEL_ID as KOKORO_MODEL_ID,
+)
 from .local_service import LocalKokoroService
 from .providers import (
     EdgeTtsProvider,
@@ -188,7 +192,10 @@ class SpeechService:
         raise SpeechServiceError(f"不支持的 TTS provider：{self.provider_id}")
 
     def local_tts_status(self) -> dict[str, Any]:
-        return self.local_kokoro_manager.verify_installed(KOKORO_MODEL_ID)
+        return self.local_kokoro_manager.verify_installed(
+            KOKORO_MODEL_ID,
+            worker_generation=self.local_kokoro_service.runtime_generation(),
+        )
 
     async def install_local_tts(self) -> dict[str, Any]:
         # 重装替换前先停掉本地 worker，避免 Windows 上占用 model.int8.onnx 导致 rename PermissionError。
@@ -205,8 +212,18 @@ class SpeechService:
         except LocalTtsModelError as exc:
             raise SpeechServiceError(str(exc)) from exc
 
+    async def install_local_tts_runtime(self) -> dict[str, Any]:
+        # A live worker holds the previously published runtime open (on Windows
+        # even the native DLL), so stop it before probing/switching.
+        self.local_kokoro_service.stop_sync()
+        try:
+            return await self.local_kokoro_manager.install_runtime()
+        except LocalTtsModelError as exc:
+            raise SpeechServiceError(str(exc)) from exc
+
     def close(self) -> None:
         self.local_kokoro_service.stop_sync()
+        self.local_kokoro_manager.close()
 
     def cached_remote_voices(self) -> list[dict[str, Any]]:
         return list(self._remote_voices)

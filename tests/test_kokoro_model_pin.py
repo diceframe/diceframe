@@ -13,7 +13,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from src.tts import local_models
+from src.tts import local_models, runtime_install
 from src.tts.local_models import (
     ESPEAK_FILES,
     INSTALL_META,
@@ -274,9 +274,10 @@ async def test_corrupt_model_blocks_worker_start(tmp_path: Path, pins) -> None:
 
 def test_missing_optional_runtime_is_not_model_corruption(tmp_path: Path, pins, monkeypatch) -> None:
     _seed(tmp_path, pins)
-    monkeypatch.setattr(local_models.importlib.util, "find_spec", lambda _name: None)
+    monkeypatch.setattr(runtime_install, "environment_runtime_present", lambda: False)
     report = LocalKokoroModelManager(tmp_path).verify_installed()
     assert report["runtime_available"] is False
+    assert report["runtime_state"] == "missing"
     assert report["ready"] is False
     assert report["installed"] is True
     assert report["verified"] is True
