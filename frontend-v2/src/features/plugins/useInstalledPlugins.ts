@@ -109,9 +109,9 @@ export function useInstalledPlugins(
     return ''
   }
 
-  async function save(plugin: PluginInfo) {
+  async function save(plugin: PluginInfo): Promise<boolean> {
     const validationError = validate(plugin)
-    if (validationError) return toast.error(validationError)
+    if (validationError) { toast.error(validationError); return false }
     busy.value = plugin.id
     try {
       const payload: Record<string, unknown> = {}
@@ -123,8 +123,10 @@ export function useInstalledPlugins(
       await pluginApi.updateConfig(plugin.id, payload)
       toast.success(t('pluginNamedSaved', { name: plugin.name }))
       await load()
+      return true
     } catch (error: unknown) {
       toast.error(errorMessage(error))
+      return false
     } finally {
       busy.value = ''
     }
@@ -216,15 +218,25 @@ export function useInstalledPlugins(
     if (enabled && !(await confirmDependencies(plugin))) return
     if (!plugin.config) plugin.config = {}
     plugin.config.enabled = enabled
-    await save(plugin)
+    const saved = await save(plugin)
+    // The optimistic config mutation is not proof the server accepted it.
+    if (!saved) {
+      await load()
+      return
+    }
     if (plugin.plugin_type !== 'theme') return
     const live = plugins.value.find(item => item.id === plugin.id)
     if (live?.config?.enabled !== enabled) return
     const theme = useTheme()
     if (enabled) {
-      await theme.applyThemesFromPlugin(plugin.id)
-    } else if (theme.pluginThemes.value.find(item => item.plugin_id === plugin.id)?.id === theme.pluginThemeId.value) {
-      theme.clearPluginTheme()
+      try {
+        await theme.applyThemesFromPlugin(plugin.id)
+      } catch {
+        // Enable succeeded; applying the contributed theme is best-effort.
+      }
+    } else {
+      const selected = theme.pluginThemes.value.find(item => item.id === theme.pluginThemeId.value)
+      if (selected?.plugin_id === plugin.id) theme.clearPluginTheme()
     }
   }
 
