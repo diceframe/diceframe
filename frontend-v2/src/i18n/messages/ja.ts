@@ -406,7 +406,7 @@ export const ja = {
   backgroundTooLarge: '画像は 8 MB を超えられません',
   darkMode: 'ダーク',
   lightMode: 'ライト',
-  pluginThemesHint: 'インストールした v2 テーマはプラグインページで選択できます。',
+  pluginThemesHint: 'テーマプラグインをインストールして有効にすると、ここで選択できます。選択はこのブラウザにのみ保存されます。',
   language: '言語',
   contentLanguage: 'コンテンツ言語',
   chinese: '簡体中文',

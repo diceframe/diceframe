@@ -33,8 +33,7 @@ import HubDetailModal from './modals/HubDetailModal.vue'
 const { t } = useLocale()
 const settingsStore = useSettingsStore()
 const {
-  skin, builtinSkins, applySkin,
-  pluginThemes, pluginThemeId, pluginThemeError, loadPluginThemes, applyPluginTheme, clearPluginTheme,
+  skin, builtinSkins, applySkin, loadPluginThemes, clearPluginTheme,
 } = useTheme()
 const busy = ref('')
 const surfaceError = ref('')
@@ -110,23 +109,12 @@ const {
   refreshPluginSurfaces,
   typeFilter,
 )
-const themeOptions = computed(() => pluginThemes.value.map(theme => ({
-  label: `${theme.name}${theme.plugin_name ? ` · ${theme.plugin_name}` : ''}`,
-  value: theme.id,
-})))
 function permissionDescription(p: PluginInfo, permission: string): string {
   return p.permission_details?.find(item => item.id === permission)?.description || permission
 }
 
 // 工具页专用 UI registry：tool_ui 值 -> 渲染组件。未来进程插件声明新的 tool_ui
 // 值并在此注册组件即可获得专用卡，无需改工具页分发逻辑。
-function selectedThemeDescription(): string {
-  const theme = pluginThemes.value.find(item => item.id === pluginThemeId.value)
-  return theme?.description || ''
-}
-function selectPluginTheme(value: string | null) {
-  applyPluginTheme(value)
-}
 function selectBuiltinSkin(value: SkinName) {
   clearPluginTheme()
   applySkin(value)
@@ -295,17 +283,9 @@ onMounted(async () => {
       <ThemesTab
         :builtin-skins="builtinSkins"
         :skin="skin"
-        :plugin-theme-id="pluginThemeId"
-        :plugin-theme-error="pluginThemeError"
-        :plugin-themes="pluginThemes"
-        :theme-options="themeOptions"
         :skin-name-keys="skinNameKeys"
         :skin-description-keys="skinDescriptionKeys"
-        :load-plugin-themes="loadPluginThemes"
         :select-builtin-skin="selectBuiltinSkin"
-        :select-plugin-theme="selectPluginTheme"
-        :clear-plugin-theme="clearPluginTheme"
-        :selected-theme-description="selectedThemeDescription"
       />
     </NTabPane>
 
