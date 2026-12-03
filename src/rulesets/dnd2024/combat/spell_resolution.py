@@ -553,8 +553,12 @@ class CombatSpellResolutionMixin:
 
         ``origin`` is a coordinate on the same one-dimensional axis positions
         already use, snapshotted at cast time from the first target/caster --
-        that is the whole spatial model this slice gets, and it is enough for
-        "walk in, walk out" without pretending to be a map.
+        that is the whole spatial model the theater projection gets.
+
+        On a board the point comes from ``area`` (``area_from_intent`` already
+        resolved ``area_origin`` and the anchor fallback).  Recomputing it here
+        is how the placement used to disappear for *persistent* zones while
+        staying intact for instantaneous ones.
         """
 
         anchor_id = target_ids[0] if target_ids else actor_id
@@ -596,10 +600,13 @@ class CombatSpellResolutionMixin:
             payload["spell_level"] = int((spell or {}).get("level") or 0)
             payload["upcast_damage"] = effect.get("upcast_damage")
         if spatial.is_grid(combat):
-            # 二维棋盘上的原点取锚点所在的格；任意点放置要 targeting，留给后续片
-            # （任务书 §6）。拿不到格就不写字段：区域在 grid 下会明确报错，
-            # 而不是退回用一条棋盘上不存在的坐标。
-            point = spatial.zone_origin_point(combat, anchor_id)
+            # 原点问 `area`（它已经处理过 `area_origin` 与"锚在目标"的回落）。
+            # 在这里重算一次会让落点在**持续区域**这条路上被悄悄丢掉：瞬时区域
+            # 走 `settle_area_on_create` 用同一份 area，持续区域却曾经自己另算
+            # ——于是"火球能放到空地、油腻术不能"，同一个字段两种行为。
+            point = (area or {}).get("origin_point")
+            if point is None:
+                point = spatial.zone_origin_point(combat, anchor_id)
             if point is not None:
                 payload["projection"] = "grid_2d"
                 payload["origin_point"] = point

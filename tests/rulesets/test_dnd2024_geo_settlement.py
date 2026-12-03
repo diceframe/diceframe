@@ -21,6 +21,7 @@ from copy import deepcopy
 import pytest
 
 from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.combat import spatial
 from src.rulesets.dnd2024.combat.area_settlement import cast_area_events
 from src.rulesets.dnd2024.combat.reaction_spells import effective_armor_class  # noqa: F401
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
@@ -905,3 +906,214 @@ def test_the_panel_can_see_how_an_area_spell_is_shaped() -> None:
     )
     fireball = next(item for item in action["spells"] if item["spell_ref"] == FIREBALL)
     assert (fireball["shape"], fireball["origin_mode"]) == ("sphere", "center")
+
+
+# --- S0-GEO3 A：落点与朝向的守门 ------------------------------------------
+#
+# GEO1-D4 让意图能带 `area_origin`，但只到"被读出来"为止：射程、棋盘边界、
+# 方向是不是数字，一概没查；而不带目标列表的区域法术连每目标的射程检查都跳过。
+# 这一组钉住"拒绝发生在扣槽之前"，且拒绝的理由可读。
+
+def test_a_point_on_the_board_decides_where_the_zone_lands() -> None:
+    """落点被采纳：区域不再锚在"你点的那只怪"身上。"""
+
+    engine, instance = _combat(grid=True, focus="spell:grease")
+    _cast(engine, instance, rolls=[], spell_ref="spell:grease", slot_level=1,
+          targets=[], area_origin={"x": 8, "y": 3})
+
+    assert _zone(instance)["origin_point"] == {"x": 8.0, "y": 3.0}
+    assert _zone(instance)["origin_point"] != {"x": 5.0, "y": 5.0}, "不该回落到目标的格"
+
+
+def test_a_point_outside_the_board_is_refused() -> None:
+    engine, instance = _combat(grid=True, focus="spell:grease")
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    with pytest.raises(Exception) as caught:
+        _cast(engine, instance, rolls=[], spell_ref="spell:grease", slot_level=1,
+              targets=[], area_origin={"x": 40, "y": 3})
+
+    assert "off the board" in str(caught.value).lower() or "AREA_ORIGIN_OFF_BOARD" in str(caught.value)
+    assert not combat.get("zones"), "被拒绝的施放不该留下区域"
+
+
+def test_a_point_beyond_the_range_is_refused_before_any_slot_is_spent(
+) -> None:
+    """射程用**落点**判，不靠目标列表——没有目标的区域法术本来就没有那道检查。"""
+
+    engine, instance = _combat(grid=True, focus="spell:grease")
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    with pytest.raises(spatial.SpatialError) as caught:
+        spatial.require_area_placement(
+            combat, PLAYER, {"area_origin": {"x": 8, "y": 3}}, 10,
+        )
+
+    assert caught.value.code == "AREA_ORIGIN_OUT_OF_RANGE"
+    assert "35 ft" in str(caught.value) and "10 ft" in str(caught.value)
+
+
+def test_a_point_is_refused_in_theater_because_it_means_nothing_there(
+) -> None:
+    engine, instance = _combat()  # theater
+    with pytest.raises(spatial.SpatialError) as caught:
+        spatial.require_area_placement(
+            ruleset_runtime.state(instance)["combat"], PLAYER,
+            {"area_origin": {"x": 2, "y": 2}}, 60,
+        )
+    assert caught.value.code == "AREA_ORIGIN_OFF_GRID"
+
+
+def test_a_direction_that_is_not_a_number_is_refused_not_crashed() -> None:
+    """坏值要变成 400 而不是 500：`float("sw")` 曾会直接抛出去。"""
+
+    engine, instance = _combat(grid=True, focus="spell:grease")
+    with pytest.raises(spatial.SpatialError) as caught:
+        spatial.require_area_placement(
+            ruleset_runtime.state(instance)["combat"], PLAYER,
+            {"direction_deg": "sw"}, 60,
+        )
+    assert caught.value.code == "INVALID_AREA_DIRECTION"
+
+    # 读取器本身不再抛：它回答"载荷说了什么"，不承担拒绝。
+    point, direction = spatial.area_placement(
+        {"area_origin": {"x": "nope", "y": 2}, "direction_deg": "sw"},
+    )
+    assert (point, direction) == (None, None)
+
+
+def test_a_face_cube_cannot_be_placed_somewhere_else() -> None:
+    """贴面立方的源点就是你自己；给落点等于把它挪走。
+
+    这条规则属于**意图层**（它问的是"这个法术允许表达什么"），几何层只回答
+    "这个点合法吗"，所以拒绝在这里出现，且发生在扣槽之前。
+    """
+
+    engine, instance = _combat(grid=True, focus="spell:thunderwave")
+    state = ruleset_runtime.state(instance)
+    result = engine.resolve_intent(instance, {
+        "intent_id": "face-with-point", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": PLAYER, "spell_ref": "spell:thunderwave", "slot_level": 1,
+        "target_ids": [], "area_origin": {"x": 2, "y": 1}, "direction_deg": 0,
+        "expected_version": state["version"],
+    }, SequenceRng([]))
+
+    assert result["ok"] is False, result
+    assert "cannot be placed elsewhere" in str(result["error"])
+    assert not state["combat"].get("zones")
+
+
+# --- S0-GEO3 B：自源的三条理由 -------------------------------------------
+
+@pytest.mark.parametrize(
+    ("effect", "expected"),
+    [
+        ({"shape": "cube", "origin_mode": "face"}, "caster"),
+        ({"shape": "sphere", "origin_mode": "self"}, "caster"),
+        ({"shape": "cone"}, "caster"),
+        ({"shape": "line"}, "caster"),
+        ({"shape": "sphere"}, "picked"),
+    ],
+)
+def test_only_shapes_that_start_on_you_are_anchored_on_you(
+    effect: dict, expected: str,
+) -> None:
+    """锥与线的源点在**定义上**就在施法者身上，不看 `origin_mode`。
+
+    这张表就是 `_anchor_actor` 的判据：`face`/`self` 是声明的，`cone`/`line` 是
+    形状自带的事实；居中的球仍是"锚在你点的那个人"。
+    """
+
+    from src.rulesets.dnd2024.combat.area_settlement import _anchor_actor
+
+    area = {"shape": effect.get("shape"), "origin_mode": effect.get("origin_mode")}
+    anchor = _anchor_actor(PLAYER, [ENEMY], area)
+    assert anchor == (PLAYER if expected == "caster" else ENEMY)
+
+
+def test_a_cone_originates_from_the_caster_not_from_its_first_target() -> None:
+    """端到端：合成一条锥，落在盘上时原点是施法者的格心。"""
+
+    from src.rulesets.dnd2024.combat.area_settlement import area_from_intent
+
+    engine, instance = _combat(grid=True, focus="spell:grease")
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    area = area_from_intent(
+        engine, combat,
+        {"shape": "cone", "size_ft": 15, "direction_deg": 0, "settlements": []},
+        {}, PLAYER, [ENEMY],
+    )
+
+    assert area["origin_point"] == spatial.zone_origin_point(combat, PLAYER)
+    assert area["origin_point"] != spatial.zone_origin_point(combat, ENEMY)
+
+
+def test_the_placement_decides_who_the_zone_contains() -> None:
+    """落点不只是"存下来的坐标"：它决定谁在区域里。
+
+    棋盘上玩家在 (1,1)、哥布林在 (5,5)；10 尺立方落在 (8,3) 时够不到它，
+    落在它脚下的格时才有它。同一个法术、同一批目标，只有落点不同。
+    """
+
+    from src.rulesets.dnd2024.combat.obscurement import zone_members
+
+    engine, instance = _combat(grid=True, focus="spell:grease")
+    _cast(engine, instance, rolls=[], spell_ref="spell:grease", slot_level=1,
+          targets=[], area_origin={"x": 8, "y": 3})
+    assert zone_members(ruleset_runtime.state(instance)["combat"], _zone(instance)) == []
+
+    engine, instance = _combat(grid=True, focus="spell:grease")
+    _cast(engine, instance, rolls=[], spell_ref="spell:grease", slot_level=1,
+          targets=[], area_origin={"x": 5, "y": 5})
+    assert zone_members(ruleset_runtime.state(instance)["combat"], _zone(instance)) == [ENEMY]
+
+
+def test_a_half_cell_point_uses_the_cell_it_sits_in() -> None:
+    """`.5` 的格心与 `.0` 的格交点共享一格，射程判出来相同（与移动同口径）。"""
+
+    engine, instance = _combat(grid=True, focus="spell:grease")
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    corner, _ = spatial.require_area_placement(
+        combat, PLAYER, {"area_origin": {"x": 8, "y": 3}}, 35,
+    )
+    centre, _ = spatial.require_area_placement(
+        combat, PLAYER, {"area_origin": {"x": 8.5, "y": 3.5}}, 35,
+    )
+    assert corner == {"x": 8.0, "y": 3.0}
+    assert centre == {"x": 8.5, "y": 3.5}
+    # 两者都在第 8/3 格里：射程按格算，所以都刚好 35 尺、都通过。
+    with pytest.raises(spatial.SpatialError):
+        spatial.require_area_placement(
+            combat, PLAYER, {"area_origin": {"x": 8, "y": 3}}, 30,
+        )
+
+
+def test_a_huge_number_is_refused_not_crashed() -> None:
+    """`float(10**400)` 抛 OverflowError；漏出去就是 500 而不是 400。"""
+
+    engine, instance = _combat(grid=True, focus="spell:grease")
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    with pytest.raises(spatial.SpatialError) as caught:
+        spatial.require_area_placement(
+            combat, PLAYER, {"area_origin": {"x": 10 ** 400, "y": 1}}, 60,
+        )
+    assert caught.value.code == "INVALID_AREA_ORIGIN"
+
+
+def test_a_placement_on_a_non_area_spell_is_refused_instead_of_ignored() -> None:
+    """遮蔽区那条路现在还不接受落点；接受却静默忽略比拒绝更糟。"""
+
+    engine, instance = _combat(grid=True, focus="spell:fog_cloud")
+    state = ruleset_runtime.state(instance)
+    result = engine.resolve_intent(instance, {
+        "intent_id": "fog-with-point", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": PLAYER, "spell_ref": "spell:fog_cloud", "slot_level": 3,
+        "target_ids": [], "area_origin": {"x": 3, "y": 3},
+        "expected_version": state["version"],
+    }, SequenceRng([]))
+
+    assert result["ok"] is False, result
+    assert "obscuring zones" in str(result["error"])

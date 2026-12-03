@@ -1062,6 +1062,20 @@ def _edge_intersection(
     return (x1 + t * (x2 - x1), y1 + t * (y2 - y1))
 
 
+def has_placement_input(payload: Mapping[str, Any]) -> tuple[bool, bool]:
+    """Whether the payload names a point and an angle -- presence, not validity.
+
+    Exists so the combat layer never reads these two keys itself: "which intent
+    fields are geometry" is a fact about this module, and reading them elsewhere
+    is how a second, divergent rule about their legal domain appears.
+    """
+
+    return (
+        payload.get("area_origin") is not None,
+        payload.get("direction_deg") is not None,
+    )
+
+
 def area_placement(
     payload: Mapping[str, Any],
 ) -> tuple[dict[str, float] | None, float | None]:
@@ -1071,12 +1085,94 @@ def area_placement(
     and an angle.  Returning them as plain values keeps the reader of the intent
     at the boundary, the same way ``require_target_cell`` owns ``target_cell``
     for moves and teleports.
+
+    This is the **reader**, not the gate: it answers "what did the payload say".
+    ``require_area_placement`` is the gate -- it refuses the intent.  Malformed
+    numbers read as "absent" here rather than raising, because an intent that
+    got this far already passed the gate; a ``float("sw")`` blowing up on the
+    resolution path would be a 500 for a 400.
     """
 
     origin = payload.get("area_origin")
     point = None
-    if isinstance(origin, Mapping) and "x" in origin and "y" in origin:
-        point = {"x": float(origin["x"]), "y": float(origin["y"])}
+    if isinstance(origin, Mapping) and origin.get("x") is not None and origin.get("y") is not None:
+        raw_x, raw_y = _optional_float(origin.get("x")), _optional_float(origin.get("y"))
+        if raw_x is not None and raw_y is not None:
+            point = {"x": raw_x, "y": raw_y}
+    direction = _optional_float(payload.get("direction_deg"))
+    return point, direction
+
+
+def _optional_float(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError 是 `float(10**400)`：和"不是数字"同一类事——载荷给了
+        # 一个表达不了的值，不是引擎算错了。不接住它就会从 `except SpatialError`
+        # 漏出去变成 500。
+        return None
+    return number if math.isfinite(number) else None
+
+
+def require_area_placement(
+    combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
+    range_ft: int,
+) -> tuple[dict[str, float] | None, float | None]:
+    """Check the point and the angle a cast asked for, or refuse it.
+
+    Four things were unchecked before this existed, and every one of them was
+    reachable: a point outside the board, a point beyond the spell's range (no
+    target list means no per-target range check either), a direction that is not
+    a number, and a grid point on a theater fight where it means nothing.
+
+    The point is optional -- GEO1-D4 keeps the old anchor fallback -- so absence
+    is not an error here.  Range is measured with the same grid distance the rest
+    of the engine uses, from the caster's anchor to the cell containing the point.
+    """
+
+    raw_origin = payload.get("area_origin")
+    point = None
+    if raw_origin is not None:
+        if not is_grid(combat):
+            raise SpatialError(
+                "AREA_ORIGIN_OFF_GRID",
+                "area_origin is a board coordinate; a theater fight has no point to place",
+            )
+        point = area_placement(payload)[0]
+        if point is None:
+            raise SpatialError(
+                "INVALID_AREA_ORIGIN", "area_origin needs finite x and y",
+            )
+        board = combat.get("board") or {}
+        width = int(board.get("width", 0) or 0)
+        height = int(board.get("height", 0) or 0)
+        if width and height and not (
+            0 <= point["x"] <= width and 0 <= point["y"] <= height
+        ):
+            raise SpatialError(
+                "AREA_ORIGIN_OFF_BOARD",
+                f"area_origin ({point['x']}, {point['y']}) is outside the board",
+            )
+        if int(range_ft) > 0:
+            # 距离取**落点所在的格**，与引擎其它射程检查同一口径（`distance_ft`
+            # 按 chebyshev × cell_size）：站在那一格里的生物也在同一距离上。
+            # 所以 `.5` 的格心与 `.0` 的格交点共享一格，判出来的射程相同。
+            # `range_ft <= 0` 表示"不限射程"，那时连施法者有没有格都不该要求。
+            cell = {"x": math.floor(point["x"]), "y": math.floor(point["y"])}
+            feet = distance_to_cell(combat, actor_id, cell)
+            if feet > int(range_ft):
+                raise SpatialError(
+                    "AREA_ORIGIN_OUT_OF_RANGE",
+                    f"area_origin is {feet} ft away; the spell reaches {int(range_ft)} ft",
+                )
     raw_direction = payload.get("direction_deg")
-    direction = None if raw_direction is None else float(raw_direction)
+    direction = None
+    if raw_direction is not None:
+        direction = _optional_float(raw_direction)
+        if direction is None:
+            raise SpatialError(
+                "INVALID_AREA_DIRECTION", "direction_deg must be a finite number",
+            )
     return point, direction

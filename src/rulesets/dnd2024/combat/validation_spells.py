@@ -320,6 +320,21 @@ class CombatValidationSpellsMixin:
             # 的槽，槽位仍按原环阶结算。
             required_count += upcast_targets
         has_duplicates = len(set(target_ids)) != len(target_ids)
+        # 几何字段只属于"由几何决定覆盖"的法术。别的模式收到它们会被**静默
+        # 忽略**（遮蔽区那条路根本不把 intent 交给几何），而"接受了却没生效"
+        # 正是这个仓库反复要消灭的形态——所以宁可拒绝，并说清还没接。
+        has_point, has_direction = spatial.has_placement_input(intent)
+        if has_point or has_direction:
+            placement_mode = str(effect.get("mode") or "")
+            if placement_mode == "obscuring_zone":
+                raise CombatIntentError(
+                    "point placement is not wired for obscuring zones yet:"
+                    " accept it later, or send no area_origin"
+                )
+            if placement_mode != "area":
+                raise CombatIntentError(
+                    f"only area spells take a placement ({placement_mode} does not)"
+                )
         if effect.get("mode") == "area":
             # 区域法术的受影响者由几何决定，所以不再要求 1..N 个目标；但
             # `target_ids` 仍保留：`subject: chosen`（sleep 的 "of your choice"）
@@ -333,19 +348,36 @@ class CombatValidationSpellsMixin:
                     "a cube that originates from you takes no targets:"
                     " it is anchored on the caster"
                 )
-            # 放置与朝向都问 `spatial`，不在这里读 intent 的键：几何问题只有
-            # 一个答案，而且"意图里哪些字段是几何"也该由它回答。
-            _point, direction = spatial.area_placement(intent)
-            if (
+            # 放置与朝向都问 `spatial`：几何问题只有一个答案，而且"意图里哪些
+            # 字段是几何、它们的合法域是什么"也该由它回答。这里只负责把它的
+            # 拒绝翻译成意图错误（进 CombatIntentError 才会在扣槽之前报）。
+            #
+            # 贴面立方先判：它的源点**就是**施法者贴面那条边，给落点等于悄悄
+            # 把立方挪走。这条要排在射程/边界之前，否则一个越界的落点会得到
+            # "超出射程"这种让人以为"改近一点就行"的理由。
+            if has_point and str(effect.get("origin_mode") or "center") == "face":
+                raise CombatIntentError(
+                    "a cube that originates from you cannot be placed elsewhere"
+                )
+            try:
+                _point, direction = spatial.require_area_placement(
+                    combat, str(actor["actor_id"]), intent,
+                    int(effect.get("range") or 0),
+                )
+            except spatial.SpatialError as exc:
+                raise CombatIntentError(str(exc)) from None
+            # 需要朝向的是"会转的东西"：贴面立方从一条边展开，锥与线从源点张开。
+            # 居中的球/立方/圆柱不转，给了方向也没意义，所以不要求。
+            turns = (
                 str(effect.get("origin_mode") or "center") == "face"
-                and direction is None
-                and spatial.is_grid(combat)
-            ):
-                # 棋盘上不知道朝哪边，立方就覆盖不了任何一格。几何层会抛
+                or str(effect.get("shape") or "") in {"cone", "line"}
+            )
+            if turns and direction is None and spatial.is_grid(combat):
+                # 棋盘上不知道朝哪边，区域就覆盖不了任何一格。几何层会抛
                 # MISSING_AREA_DIRECTION，但那是施放之后的内部错误；在这里拒绝
                 # 才能在扣槽之前说清"缺什么"。
                 raise CombatIntentError(
-                    "a cube that originates from you needs direction_deg on a board"
+                    "an area that turns needs direction_deg on a board"
                 )
         elif not target_ids or len(target_ids) > required_count or (
             has_duplicates and not effect.get("repeat_targets")

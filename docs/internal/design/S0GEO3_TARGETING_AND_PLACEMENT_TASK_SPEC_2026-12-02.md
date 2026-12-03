@@ -27,7 +27,7 @@ GEO1-D4 是**半落地**：意图字段被读了（`spatial.area_placement` → 
 | 编号 | 决策 | 依据 |
 |---|---|---|
 | **G3-1** | 落点的**合法域**：棋盘内（`fits_board`）且与施法者距离 ≤ 法术 `range`；`direction_deg` 取任意浮点，`origin_mode: face` 时必填。 | 射程是规则，棋盘点越界是错误输入。GEO1-D2 已定"锥线取任意角"，所以方向不做 8 方向吸附。 |
-| **G3-2** | **自源**统一成 `origin_mode: "self"`（贴面立方、锥、线共用），而不是在代码里写 `shape in {cone, line}` 一类判据。 | 三种形状的源点都在施法者身上（2024：cube "originating from you"、cone 同、line "emanating from you"）。按形状列举会让第四种形状再来一遍。 |
+| **G3-2** | **自源有三种理由，判据写在 `_anchor_actor` 一处**：`origin_mode: face`（源在面上）、`origin_mode: self`（显式"以你为心"）、以及 `shape: cone/line`（**形状自带**的自源事实，不看 `origin_mode`）。~~统一成 `origin_mode: self` 一种写法~~ —— 见 §7 的偏差记录。 | 贴面立方是"声明"的，锥与线是"定义"的（2024：cube "originating from you"、cone 同、line "emanating from you"）。让数据为锥线声明 `self` 等于给它一次写错的机会，而写错不会报错、只会把区域挪到别人脚下。`self` 仍然保留：它表达"以你为心但不转"的形状（例如以自身为中心的球）。 |
 | **G3-3** | **不带 `area_origin` 的施放行为逐字不变**，回落规则保持"锚在第一个被选者"。 | 现网有法术依赖这条回落（火球点敌人）。改它等于改所有已发布的施法路径。 |
 | **G3-4** | 成员判定只有一个实现：预览若存在，必须调 `area_intersects_position`，不得前端重算。 | GEO2-D4 把"谁受影响"定成服务端事实；两条实现必然漂移。 |
 | **G3-5** | **不在本片把 `area_geometry` 提到框架层**。 | 目前只有一个规则集、一个消费者。等到第二个规则集需要区域，再按那时的用例定形状。 |
@@ -101,6 +101,10 @@ GEO1-D4 是**半落地**：意图字段被读了（`spatial.area_placement` → 
 - 摇醒动作（睡眠术的另一条子句，独立动作面）。
 - **S0-GEO1 步 4（可移动区域）**：`anchor: move_action` / `self_driven`、`moonbeam` 那类
   `caster_turn_start` 结算，都还挂着（GEO1 §8.22）。本片只接步 3 的产物，与步 4 无耦合。
+- **遮蔽区（`mode: obscuring_zone`）的落点**：`fog_cloud` / `darkness` 也创建区域，
+  但那条路不把 intent 交给几何，落点会被静默忽略。本片**拒绝**它并说明"还没接"，
+  而不是接受后什么也不做。要接它需要把 `radius_ft` 映射成区域的 `size_ft` 并把
+  `area` 传给 `_obscuring_zone_event`——独立一小片，等有需求时做。
 
 ## 5. 回归基线
 
@@ -120,3 +124,27 @@ GEO1-D4 是**半落地**：意图字段被读了（`spatial.area_placement` → 
 ## 7. 执行记录
 
 （随 PR 补：偏差、未决、只看门禁才现形的缺陷。）
+
+## 8. 执行记录（PR-1，2026-12-03）
+
+**落地范围**：`spatial.require_area_placement`（新）、`area_placement`（改为"只读不拒"）、
+`validation_spells` 的区域分支（改用前者 + 把"需要朝向"扩到锥/线 + 几何字段只许区域法术用）、
+`area_settlement._anchor_actor`（三种自源理由）、`spell_resolution._obscuring_zone_event`
+（grid 分支改用 `area.origin_point`）。用例 11 条。
+
+**偏差**：
+
+1. **G3-2 改为"三种理由、一处判据"**（见 §0.2 表格）。实现按 `face` / `self` / `shape in {cone,line}`
+   三条取并集，而不是让数据为锥线写 `origin_mode: self`。理由：数据写错不会报错，只会把区域
+   锚到 `target_ids[0]`，而这条错误**恰好是本片要修的那一条**——不该留一个"写错就退回原 bug"
+   的口子。
+2. **持续区域的落点此前被丢弃**。`_obscuring_zone_event` 在 grid 分支自己重算
+   `origin_point = zone_origin_point(anchor)`，覆盖了 `apply_area_fields` 带过来的值：
+   于是瞬时区域（火球、雷鸣波）能用落点、持续区域（油腻术）不能，而两者走的是同一个
+   `area_from_intent`。现在统一从 `area` 取。
+3. **射程按"落点所在的格"量**，与移动、位移、传送共用 `distance_ft`（chebyshev×cell_size）。
+   所以 `.5` 的格心与 `.0` 的格交点判出同一射程；这不是宽松，是同一种度量。
+4. **遮蔽区落点改为显式拒绝**（见 §4）。此前是"接受了、什么也没发生"，属于本仓明令要消灭的形态。
+
+**未决（留给维护者或后续片）**：P1–P6 仍未裁定；`fog_cloud` / `darkness` 的落点接入；
+锥/线仍无已发布数据（`catalog.AREA_SHAPES` 未放行），所以 B 的端到端只到 `area_from_intent`。
