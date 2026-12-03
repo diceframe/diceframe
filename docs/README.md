@@ -26,6 +26,7 @@ Start here when developing or using DiceFrame. The source in the checked-out rev
 | Lorebook management | [Guide](LOREBOOK_USER_GUIDE_EN.md) | [指南](LOREBOOK_USER_GUIDE_CN.md) |
 | Adventure creator starter | [Lantern Harbor](../plugins/examples/starter-adventure/README.md) | [灯火港湾](../plugins/examples/starter-adventure/README_zh-CN.md) |
 | User guide | [User guide](https://github.com/diceframe/diceframe-content/blob/main/docs/en/guide.md) | [用户手册](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/guide.md) |
+| Voice features (optional) | [Voice](https://github.com/diceframe/diceframe-content/blob/main/docs/en/voice.md) | [语音](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/voice.md) |
 | Docker deployment | [Docker deployment](https://github.com/diceframe/diceframe-content/blob/main/docs/en/deploy.md) | [Docker 部署](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/deploy.md) |
 | Standalone WebUI | [Standalone WebUI](https://diceframe.com/en/docs?doc=standalone) | [独立部署 WebUI](https://diceframe.com/docs?doc=standalone) |
 | Plugin development | [Plugin development](https://github.com/diceframe/diceframe-content/blob/main/docs/en/plugin-development.md) | [插件开发](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-development.md) |

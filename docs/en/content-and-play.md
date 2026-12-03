@@ -12,28 +12,28 @@ It brings the Web UI, character sheets, lorebooks, dice checks, state changes, c
 
 ### What It Does
 
-- A Web UI organized around Overview, Play, Characters, Content, and Manage. Content contains Content library, World notes, Content packs, and Rules; Manage contains Memory, Logs, Plugins, and Settings. The world gallery, adventure workbench and script import open from the content library.
+- A Web UI organized around Overview, Play, Characters, Content, and Manage. Content contains World lore, Content library, Workshop, Content packages, and Rules; Manage contains Memory, Logs, Extension Hub, and Settings. The world gallery, adventure workbench and script import open from the content library.
 - English and Simplified Chinese core UI and documentation; Japanese, German and Russian community translations with English fallback.
 - Solo and multiplayer play, with invite links, waiting states, away players, GM force-advance, SSE updates, and experimental WebRTC player direct connect through one-time link codes.
-- Layered resolution for D&D 5e-inspired Lite, custom d20, CoC 7e-inspired d100, and no-dice narrative rules, including rule-declared advantage/disadvantage, CoC bonus/penalty dice, HP, gold, items, XP, death, revival, and scene changes.
+- Layered resolution for D&D 5e-inspired Lite, the 5E 2024 SRD advanced ruleset (character center and authoritative combat), custom d20, CoC 7e-inspired d100, and no-dice narrative rules, including rule-declared advantage/disadvantage, CoC bonus/penalty dice, HP, gold, items, XP, death, revival, and scene changes.
 - A compact content library for worlds, lorebooks and adventures; per-game book selection, source tracking and owner-private recovery history.
 - Adventure creation and local script/PDF/Foundry/Fantasy Grounds imports with validation; optional AI organization with progress, cancellation and token consent.
-- Reusable character cards, game-specific characters, AI-hosted seats, check policies and linked CoC Push; D&D 2024 spells and triggered Divine Smite within the declared automation boundary.
+- Reusable character cards, game-specific characters, the character center (profile, build, rest and spells), AI-hosted seats, the local card vault and player passports, check policies and linked CoC Push; D&D 2024 spells and triggered Divine Smite within the declared automation boundary.
 - An owner-only DF Agent for documentation, drafts and reviewed, confirmed application operations.
 - Long-session summaries, with optional embedding-based memory recall.
 - AI-assisted world, rule, character, and lorebook generation.
-- Text-to-speech with a zero-setup system fallback, online or local OpenAI-compatible endpoints, and GPT-SoVITS. Existing service voice IDs and personal reference WAVs work directly; store voice presets are optional.
+- Text-to-speech with a zero-setup system fallback; since 4.0.0 the built-in offline Kokoro can be downloaded on demand in Model Routing, and since 4.0.1 its sherpa-onnx runtime installs in one click, keeping text on the machine. Online or local OpenAI-compatible endpoints, GPT-SoVITS and Edge voices remain available; existing service voice IDs and personal reference WAVs work directly, and Market voice presets are optional.
 - Application updates with side-by-side portable installs, health checks, rollback, and install-specific guidance.
 - Docker support for Linux deployment, with runtime data mounted under `data/`.
 
 ## First Game
 
 1. Open the Web UI.
-2. Switch the app language to English if needed.
-3. Add an AI provider and assign the main model in Settings.
-4. Open **Overview → Create Adventure**, or start from a world or adventure in **Content → Content library**.
-5. Choose Game Language: English.
-6. Pick the English fantasy template, create or import characters, then enter Play.
+2. Add an AI provider and assign the main model in **Manage → Settings**.
+3. Open **Overview → Create Adventure**. The create page has four steps: play mode and world, game settings, party and seats, then confirmation.
+4. Choose Free adventure or Adventure module, then a template, custom or AI world; adjust rules and the game language under the expanded options.
+5. Set solo/multiplayer, difficulty, narrative perspective, story mode and GM style, then assemble or import the party.
+6. Review the confirmation step and enter Play.
 7. Submit actions in natural language.
 8. If an action triggers a check, the system adjudicates and rolls once automatically; the GM narration then resumes.
 
@@ -48,8 +48,8 @@ More player-facing help is in the [DiceFrame user guide](https://github.com/dice
 | Overview | Create an adventure or resume a save. |
 | Play | Current game, actions, party and GM workspace. |
 | Characters | Reusable character card library and this game's characters. |
-| Content | Content library, World notes, Content packs and Rules. |
-| Manage | Memory, Logs, Plugins and Settings. |
+| Content | World lore, Content library, Workshop, Content packages and Rules. |
+| Manage | Memory, Logs, Extension Hub and Settings. |
 
 In **Content → Content library**, use the toolbar for the world gallery, adventure workbench, script import and source management. Worlds and adventures are library tools, not additional top-level navigation tabs. The library's search and content-language filter help narrow its cards. Player invitation pages expose the player's permitted controls rather than all owner workspaces.
 
@@ -111,6 +111,10 @@ The text marker `@choice label -> scene_id` defines a graph connection. Several 
 ## Character cards, invitations and AI seats
 
 **Character card library** stores reusable cards; **This game's characters** manages participants in the active game. Applying a card to a character that has already acted requires GM authority. The reusable card and a character's current game state serve different purposes.
+
+Rules with professional sheets open the character center: Basic information, Profile, Build & growth, Rest & recovery, and Spells for spellcasting classes. Profile fields only change narrative data and never recalculate abilities, equipment, HP or spells; build fields are read-only, and leveling goes through class advancement. Short and long rests roll Hit Dice on the server and settle spell slots and class resources.
+
+Cards can also be saved to the **local card vault**, which lives only in the current browser and can be exported or brought to a seat without uploading. A **player passport** (`dfp_...`) claims your own character when you change devices or rejoin on the same server; it is not vault sync and cannot move cards between servers.
 
 On the play page, use **Invite friends** beneath the party list. Share the actual invitation URL and let the player open it, or paste it into **Join friends** on the homepage. Players do not need to extract or type `web|room|host` from a link. The invitation dialog's **Multiplayer help** button opens the official guide. Invitations and seat credentials follow the server's access policy; a bare legacy player ID is not a credential. If an old link no longer authenticates, the GM should issue a new invitation.
 
@@ -188,6 +192,18 @@ ordinary healing and Long Rest do not revive them. Rejected narrative healing
 does not display a successful HP change; the GM receives a resurrection notice.
 During authoritative combat, narrative HP tags cannot duplicate settlement.
 Combat, rest, saving and reloading read the same ruleset health state.
+
+## Tactical scenes and battle maps
+
+Open this game's tactical scenes from **Scenes → Tactical boards** on the Play page. Zoom, pan and reset the view, and toggle grid, lights, walls, labels and measuring; hex grids are display-only and never executed. **Quick Battle** places the party and encounter tokens and activates the scene.
+
+The host can create scenes, upload backgrounds, place tokens, walls and lights, and adjust grid, darkness, layers and object properties in the scene editor. Unsaved changes can be discarded; if the scene changed elsewhere, reload or explicitly overwrite it. A token must be bound to a player, enemy or companion before it can join grid combat; unimported Foundry actors show only the token's own data, and attributes are never guessed.
+
+The scene page imports Foundry VTT scene JSON (v14 primary, v13 best-effort) and portable scene definitions from content packs or adventures. Preview the conversion report, then create, update, duplicate or skip each item; scripts and macros are never executed, and only the host can import or edit. A scene imported from FVTT JSON alone may have no background: create one from the game's map background, upload a background in the editor, or ask DF Agent for a top-down battlemap.
+
+## Honors and clients
+
+**Manage → Settings → Honors Hall** lights community badges with a `DFB1.` claim code redeemed on the website. The cabinet shows owned badges and lets you set a featured badge to wear on the Play page; one plaque is shown per device, and pasting another plaque's code switches the display while the old code remains reusable. The community honors wall shows event winners and contributors, or this device's records when offline. The minimum mobile client version is 0.7.0; installers are on [diceframe-mobile Releases](https://github.com/diceframe/diceframe-mobile/releases).
 
 ## DF Agent and recovery
 

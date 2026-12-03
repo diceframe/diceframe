@@ -42,8 +42,8 @@ NAS 用户可以在 Docker 管理界面搜索 `diceframe` 拉取镜像，或在 
 `latest` 只跟随正式版。预览版也会发布 Docker 镜像，但不会覆盖 `latest`；需要体验时请从 GitHub Releases 复制完整预览版本号并显式拉取，例如：
 
 ```bash
-docker pull ghcr.io/diceframe/diceframe:2.3.0-beta.2
-# Docker Hub：docker pull falconku/diceframe:2.3.0-beta.2
+docker pull ghcr.io/diceframe/diceframe:4.0.1-beta.1
+# Docker Hub：docker pull falconku/diceframe:4.0.1-beta.1
 ```
 
 如果原先使用 Compose 部署，更新命令必须在存放 `docker-compose.yml` 的部署目录执行：
@@ -67,6 +67,8 @@ docker compose up -d
 可以使用 DeepSeek、硅基流动、OpenAI、Ollama 等服务。只要它提供 OpenAI 兼容接口，就可以在“管理 → 设置 → 模型接口”里配置。
 
 Windows x64 安装版、便携版和官方 Docker linux/amd64 的发布包内含本地向量推理组件。在“管理 → 设置 → 模型配置”的向量模型卡选择“DiceFrame 本地模型”，点击“下载并启用”。系统会先验证模型推理，再切换配置。
+
+本地 Kokoro 离线语音的权重（约 180 MB）和 sherpa-onnx 运行时不随安装包或镜像发布。在“管理 → 设置 → 模型配置”把语音模型切到“本地离线多音色（Kokoro · 按需下载）”，先下载模型；如果随后显示“待装运行时”，点“一键安装离线运行时”。Windows 安装版、便携版和托管 Docker 都可使用该按钮，Docker 托管版会装入容器运行时；源码运行也可以按卡片提示在对应 Python 环境中手动执行 `pip install sherpa-onnx`。详细步骤见[语音功能](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/voice.md)。
 
 先克隆仓库，或解压源码发布包：
 
@@ -119,7 +121,7 @@ npm run build:standalone
 
 ## 移动端 App
 
-DiceFrame 提供独立的 Android 客户端，源码在 [diceframe-mobile](https://github.com/diceframe/diceframe-mobile) 仓库，安装包在 [Releases](https://github.com/diceframe/diceframe-mobile/releases) 页下载；使用问题、需求与贡献也请前往该仓库。
+DiceFrame 提供独立的 Android 客户端，源码在 [diceframe-mobile](https://github.com/diceframe/diceframe-mobile) 仓库，安装包在 [Releases](https://github.com/diceframe/diceframe-mobile/releases) 页下载；使用问题、需求与贡献也请前往该仓库。4.0.0 起最低客户端版本为 0.7.0，旧客户端需要先升级。
 
 ## 数据与隐私
 
