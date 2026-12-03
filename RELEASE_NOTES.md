@@ -54,11 +54,6 @@
 - 商店中的 V3 主题声明 `min_app_version: 4.0.0`，4.0.0 客户端可直接安装；3.4.0 客户端会按最低版本拒绝。
 - 升级前请备份整个 `data/` 目录。
 
-### 已知限制
-- V3 主题的浏览器安全矩阵（SVG 直接打开/嵌入、资源失败、公开页恢复）仍需最终手工验收。
-- 商店 R04/R05（主题包资源自动验收、版本语义边界）为后续独立工单。
-- 四款官方主题不会内置，通过插件商店独立下载。
-
 ## English
 
 ### Creator studio
@@ -110,11 +105,6 @@
 - V2 token themes, existing .dfplugin packages, the published SDK, external ruleset runtimes, content/map/voice packs and the public HTTP/SSE surface remain compatible. V3 full-style themes require host 4.0.0 and the `theme.style` permission.
 - Store V3 themes declare `min_app_version: 4.0.0`; 4.0.0 clients can install them, while 3.4.0 clients reject them by the minimum-version gate.
 - Back up the entire `data/` directory before upgrading.
-
-### Known limits
-- The V3 theme browser security matrix (direct SVG documents/embeds, resource failure, public-page recovery) still needs final manual verification.
-- Store items R04/R05 (automatic theme-pack resource acceptance and version-semantics boundaries) remain follow-up work.
-- The four official themes are not bundled; they are installed from the plugin store.
 
 ## Downloads
 
