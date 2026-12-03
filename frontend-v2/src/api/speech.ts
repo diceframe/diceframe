@@ -54,6 +54,7 @@ export const speechApi = {
   refreshVoices: () => api<TtsVoiceCatalog & { fetched_count?: number }>('/tts/voices/refresh', { method: 'POST', body: '{}' }),
   localStatus: () => api<{ ok: boolean; model: LocalTtsModelStatus }>('/tts/local/status'),
   installLocalModel: () => api<{ ok: boolean; model: LocalTtsModelStatus }>('/tts/local/install', { method: 'POST', body: '{}' }),
+  installLocalRuntime: () => api<{ ok: boolean; model: LocalTtsModelStatus }>('/tts/local/runtime/install', { method: 'POST', body: '{}' }),
   uninstallLocalModel: () => api<{ ok: boolean; model: LocalTtsModelStatus }>('/tts/local/model', { method: 'DELETE' }),
   profiles: () => api<TtsPersonalVoiceProfilesResponse>('/tts/profiles'),
   saveProfile: async (

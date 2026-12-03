@@ -11,7 +11,10 @@ import asyncio
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -138,6 +141,51 @@ def check_local_tts_runtime() -> LocalTtsRuntimeInfo:
         available=False,
         detail=_t("tts.service.local_runtime_missing"),
     )
+
+
+_RUNTIME_PACKAGE = "sherpa-onnx"
+_runtime_install_lock = threading.Lock()
+_runtime_installing = False
+
+
+def _runtime_install_target() -> Path | None:
+    """Docker managed runtimes keep deps in a vendored site-packages on PYTHONPATH."""
+    if str(os.environ.get("TRPG_INSTALL_MODE") or "").strip() != "docker-managed":
+        return None
+    first = str(os.environ.get("PYTHONPATH") or "").split(os.pathsep)[0].strip()
+    return Path(first) if first else None
+
+
+def install_local_tts_runtime(*, timeout: int = 900) -> dict[str, Any]:
+    """Install the optional sherpa-onnx runtime into the active Python environment.
+
+    For docker-managed installs this targets the vendored site-packages already on
+    PYTHONPATH, so both the API process and the spawned TTS worker can import it.
+    """
+    global _runtime_installing
+    with _runtime_install_lock:
+        if _runtime_installing:
+            raise LocalTtsModelError(_t("tts.service.local_runtime_installing"))
+        _runtime_installing = True
+    try:
+        command = [sys.executable, "-m", "pip", "install", "--no-input", _RUNTIME_PACKAGE]
+        target = _runtime_install_target()
+        if target is not None:
+            command += ["--target", str(target)]
+        try:
+            proc = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise LocalTtsModelError(_t("tts.service.local_runtime_install_timeout")) from exc
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip()[-400:]
+            raise LocalTtsModelError(_t("tts.service.local_runtime_install_failed", detail=detail))
+        runtime = check_local_tts_runtime()
+        if not runtime.available:
+            raise LocalTtsModelError(_t("tts.service.local_runtime_install_failed", detail="not importable"))
+        return {"ok": True, "runtime_available": True, "runtime_detail": runtime.detail}
+    finally:
+        with _runtime_install_lock:
+            _runtime_installing = False
 
 
 def parse_kokoro_speaker_id(raw_voice: str) -> int:

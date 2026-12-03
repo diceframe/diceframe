@@ -21,7 +21,12 @@ from .contracts import (
     SpeechRequest,
     VoiceProfile,
 )
-from .local_models import LocalKokoroModelManager, LocalTtsModelError, MODEL_ID as KOKORO_MODEL_ID
+from .local_models import (
+    LocalKokoroModelManager,
+    LocalTtsModelError,
+    MODEL_ID as KOKORO_MODEL_ID,
+    install_local_tts_runtime,
+)
 from .local_service import LocalKokoroService
 from .providers import (
     EdgeTtsProvider,
@@ -202,6 +207,12 @@ class SpeechService:
         self.local_kokoro_service.stop_sync()
         try:
             return self.local_kokoro_manager.uninstall(active_provider=self.provider_id)
+        except LocalTtsModelError as exc:
+            raise SpeechServiceError(str(exc)) from exc
+
+    def install_local_tts_runtime(self) -> dict[str, Any]:
+        try:
+            return install_local_tts_runtime()
         except LocalTtsModelError as exc:
             raise SpeechServiceError(str(exc)) from exc
 
