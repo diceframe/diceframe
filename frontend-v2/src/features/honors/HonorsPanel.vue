@@ -432,18 +432,6 @@ onMounted(async () => {
           </div>
           <div class="head-actions">
             <NButton
-              tag="a"
-              :href="honorsWallUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              size="small"
-              quaternary
-              data-testid="honors-cabinet-website-wall-link"
-            >
-              <template #icon><NIcon :component="OpenOutline" /></template>
-              {{ t('honorsOpenWebsiteWall') }}
-            </NButton>
-            <NButton
               v-if="active?.token"
               size="small"
               quaternary
