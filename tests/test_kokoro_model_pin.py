@@ -372,3 +372,77 @@ async def test_failed_mirrors_do_not_publish_staging(tmp_path: Path, pins) -> No
     assert not (existing / INSTALL_META).exists()
     assert not list(models_dir.glob(".staging-*"))
     assert not list(models_dir.glob(".backup-*"))
+
+def test_manifest_only_accepts_trusted_https_sources() -> None:
+    base = {"schema_version": 1, "model_id": MODEL_ID}
+    accepted = local_models._validated_sources({
+        **base,
+        "sources": [
+            "https://models.diceframe.com/kokoro",
+            "https://hf-mirror.com/",
+        ],
+    })
+    assert accepted[0] == "https://models.diceframe.com/kokoro"
+    assert accepted[1] == "https://hf-mirror.com"
+    assert local_models._validated_sources({**base, "sources": ["http://hf-mirror.com"]}) == ()
+    assert local_models._validated_sources({**base, "sources": ["https://evil.example"]}) == ()
+    assert local_models._validated_sources({**base, "sources": []}) == ()
+    assert local_models._validated_sources({
+        **base, "model_id": "another-model", "sources": ["https://huggingface.co"],
+    }) == ()
+
+
+@pytest.mark.asyncio
+async def test_resolved_sources_use_repository_manifest_then_bootstrap(
+    tmp_path: Path, monkeypatch
+) -> None:
+    manager = LocalKokoroModelManager(tmp_path / "models")
+
+    async def manifest() -> dict:
+        return {
+            "schema_version": 1,
+            "model_id": MODEL_ID,
+            "sources": ["https://models.diceframe.com/kokoro"],
+        }
+
+    monkeypatch.setattr(manager, "_fetch_source_manifest", manifest)
+    sources = await manager._resolve_sources()
+    assert sources[0] == "https://models.diceframe.com/kokoro"
+    assert "https://huggingface.co" in sources
+    assert "https://hf-mirror.com" in sources
+
+    async def unavailable() -> None:
+        return None
+
+    monkeypatch.setattr(manager, "_fetch_source_manifest", unavailable)
+    assert await manager._resolve_sources() == local_models.DEFAULT_MODEL_SOURCES
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_fails_on_one_source_is_fetched_from_the_next(
+    tmp_path: Path, pins
+) -> None:
+    fenced = "espeak-ng-data/phondata"
+    marker = f"/resolve/{MODEL_REVISION}/"
+
+    async def flaky(request: web.Request) -> web.Response:
+        rel = request.match_info["tail"].split(marker, 1)[-1]
+        if rel == fenced:
+            return web.Response(status=503, text="temporarily unavailable")
+        return web.Response(body=FIXTURE_CONTENTS[rel])
+
+    app = web.Application()
+    app.router.add_get("/{tail:.*}", flaky)
+    flaky_server = TestServer(app)
+    good = TestServer(_serve_app(FIXTURE_CONTENTS))
+    await flaky_server.start_server()
+    await good.start_server()
+    try:
+        manager = LocalKokoroModelManager(tmp_path / "models")
+        report = await manager.install(sources=(_base_url(flaky_server), _base_url(good)))
+    finally:
+        await good.close()
+        await flaky_server.close()
+
+    assert report["installed"] is True
+    assert (tmp_path / "models" / MODEL_ID / fenced).read_bytes() == FIXTURE_CONTENTS[fenced]

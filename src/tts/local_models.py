@@ -18,7 +18,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import aiohttp
 
@@ -39,10 +39,61 @@ MODEL_REPO = "csukuangfj/kokoro-int8-multi-lang-v1_1"
 # to every source use it, so an upstream `main` change can never silently break
 # an install that already has a fixed hash list.
 MODEL_REVISION = "1355334be009ccce397060ee639a874137a128fa"
-MODEL_SOURCES = (
-    "https://huggingface.co",
-    "https://hf-mirror.com",
+#: Bootstrap sources bundled with the client. The live list is published in
+#: ``diceframe-models`` and fetched at install time; this file only keeps an
+#: install working when the catalog repository is unreachable.
+_DEFAULT_SOURCES_PATH = Path(__file__).with_name("default_kokoro_sources.json")
+DEFAULT_MODEL_SOURCES = tuple(
+    str(item).strip().rstrip("/")
+    for item in (
+        json.loads(_DEFAULT_SOURCES_PATH.read_text(encoding="utf-8")).get("sources") or []
+    )
+    if isinstance(item, str) and item.strip()
 )
+TTS_SOURCE_MANIFEST_URL = (
+    "https://raw.githubusercontent.com/diceframe/diceframe-models/main/"
+    "tts/kokoro-int8-multi-lang-v1_1.json"
+)
+MAX_SOURCE_MANIFEST_BYTES = 64 * 1024
+MAX_MODEL_SOURCES = 8
+# Backwards-compatible name used by install() and tests.
+MODEL_SOURCES = DEFAULT_MODEL_SOURCES
+
+
+def _trusted_model_source(hostname: str) -> bool:
+    host = str(hostname or "").lower().strip()
+    return bool(host) and (
+        host in {"huggingface.co", "hf-mirror.com", "diceframe.com"}
+        or host.endswith(".huggingface.co")
+        or host.endswith(".hf-mirror.com")
+        or host.endswith(".hf.co")
+        or host.endswith(".diceframe.com")
+    )
+
+
+def _validated_sources(raw: Any) -> tuple[str, ...]:
+    """A manifest may only point at HTTPS model mirrors we trust."""
+
+    if (
+        not isinstance(raw, dict)
+        or raw.get("schema_version") != 1
+        or str(raw.get("model_id") or "") != MODEL_ID
+    ):
+        return ()
+    entries = raw.get("sources")
+    if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_MODEL_SOURCES:
+        return ()
+    result: list[str] = []
+    for item in entries:
+        url = str(item or "").strip().rstrip("/")
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname:
+            return ()
+        if not _trusted_model_source(parsed.hostname):
+            return ()
+        if url and url not in result:
+            result.append(url)
+    return tuple(result)
 MODEL_APPROX_BYTES = 183_000_000
 MAX_SINGLE_FILE_BYTES = 260 * 1024 * 1024
 MAX_TOTAL_DOWNLOAD_BYTES = 320 * 1024 * 1024
@@ -191,6 +242,14 @@ def kokoro_voice_catalog() -> list[dict[str, Any]]:
         }
         for sid, lang, gender in CURATED_KOKORO_VOICES
     ]
+
+
+class _DownloadHTTPError(LocalTtsModelError):
+    """One source answered with an HTTP error; callers decide whether to retry."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = int(status)
 
 
 class LocalKokoroModelManager:
@@ -444,7 +503,7 @@ class LocalKokoroModelManager:
     def close(self) -> None:
         self.runtime.cancel_install_sync()
 
-    async def install(self, *, sources: tuple[str, ...] = MODEL_SOURCES) -> dict[str, Any]:
+    async def install(self, *, sources: tuple[str, ...] | None = None) -> dict[str, Any]:
         with self._dir_lock():
             if self._installing:
                 raise LocalTtsModelError(_t("tts.service.local_installing"))
@@ -463,45 +522,39 @@ class LocalKokoroModelManager:
                 )
         except OSError:
             pass
+        chosen = tuple(sources) if sources else await self._resolve_sources()
+        if not chosen:
+            raise LocalTtsModelError(_t("tts.service.local_download_failed", detail="no model source"))
         staging = self.models_dir / f".staging-{MODEL_ID}-{uuid.uuid4().hex[:8]}"
-        last_error: Exception | None = None
         wanted = (*REQUIRED_FILES, *ESPEAK_FILES)
         try:
-            for base_url in sources:
-                if staging.exists():
-                    shutil.rmtree(staging, ignore_errors=True)
-                staging.mkdir(parents=True, exist_ok=True)
-                try:
-                    files_meta = await self._download_from_source(base_url, wanted, staging)
-                    total_bytes = sum(int(item["size"]) for item in files_meta.values())
-                    meta = {
-                        "model_id": MODEL_ID,
-                        "repo": MODEL_REPO,
-                        "revision": MODEL_REVISION,
-                        "license": MODEL_LICENSE,
-                        "source": f"{base_url.rstrip('/')}/{MODEL_REPO}",
-                        "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                        "total_bytes": total_bytes,
-                        "files": files_meta,
-                    }
-                    (staging / INSTALL_META).write_text(
-                        json.dumps(meta, ensure_ascii=False, indent=2),
-                        encoding="utf-8",
-                    )
-                    self._phase = "verifying"
-                    with self._dir_lock():
-                        self._atomic_replace(staging, target_dir)
-                        # _download_from_source hashed every byte against the
-                        # pinned digests, so the freshly published tree needs
-                        # no second full hash pass.
-                        self._remember_verified(target_dir)
-                    self._progress = 1.0
-                    self._phase = "installed"
-                    return self.verify_installed(MODEL_ID)
-                except Exception as exc:
-                    last_error = exc
-                    continue
-            raise LocalTtsModelError(_t("tts.service.local_download_failed", detail=str(last_error)))
+            staging.mkdir(parents=True, exist_ok=True)
+            files_meta, used = await self._download_files(chosen, wanted, staging)
+            total_bytes = sum(int(item["size"]) for item in files_meta.values())
+            meta = {
+                "model_id": MODEL_ID,
+                "repo": MODEL_REPO,
+                "revision": MODEL_REVISION,
+                "license": MODEL_LICENSE,
+                "source": f"{used[0].rstrip('/')}/{MODEL_REPO}",
+                "sources": list(chosen),
+                "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "total_bytes": total_bytes,
+                "files": files_meta,
+            }
+            (staging / INSTALL_META).write_text(
+                json.dumps(meta, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            self._phase = "verifying"
+            with self._dir_lock():
+                self._atomic_replace(staging, target_dir)
+                # _download_files hashed every byte against the pinned
+                # digests, so the freshly published tree needs no second pass.
+                self._remember_verified(target_dir)
+            self._progress = 1.0
+            self._phase = "installed"
+            return self.verify_installed(MODEL_ID)
         except Exception as exc:
             self._error = str(exc)
             self._phase = "failed"
@@ -512,50 +565,142 @@ class LocalKokoroModelManager:
             if staging.exists():
                 shutil.rmtree(staging, ignore_errors=True)
 
+    async def _fetch_source_manifest(self) -> dict[str, Any] | None:
+        """Read the live source list from diceframe-models; failure is silent."""
+
+        timeout = aiohttp.ClientTimeout(total=15, connect=8)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.get(
+                    TTS_SOURCE_MANIFEST_URL,
+                    proxy=self.proxy_url,
+                    allow_redirects=True,
+                ) as response:
+                    if response.status != 200:
+                        return None
+                    payload = await response.content.read(MAX_SOURCE_MANIFEST_BYTES + 1)
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
+            return None
+        if len(payload) > MAX_SOURCE_MANIFEST_BYTES:
+            return None
+        try:
+            data = json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    async def _resolve_sources(self) -> tuple[str, ...]:
+        """Prefer the repository's list, then append the bundled bootstrap."""
+
+        from_manifest = _validated_sources(await self._fetch_source_manifest())
+        if not from_manifest:
+            return DEFAULT_MODEL_SOURCES
+        merged = list(from_manifest)
+        for default in DEFAULT_MODEL_SOURCES:
+            if default not in merged:
+                merged.append(default)
+        return tuple(merged)
+
+    async def _download_files(
+        self,
+        sources: tuple[str, ...],
+        files: tuple[str, ...],
+        staging: Path,
+    ) -> tuple[dict[str, dict[str, Any]], list[str]]:
+        """Download file by file, so one bad source never re-fetches the rest."""
+
+        timeout = aiohttp.ClientTimeout(total=600, connect=20)
+        recorded: dict[str, dict[str, Any]] = {}
+        order = list(dict.fromkeys(str(item).rstrip("/") for item in sources if str(item).strip()))
+        last_error: Exception | None = None
+        total_files = max(1, len(files))
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            for idx, rel in enumerate(files):
+                dest = staging / rel
+                for base_url in list(order):
+                    completed = False
+                    for attempt in range(2):
+                        try:
+                            recorded[rel] = await self._download_file(session, base_url, rel, dest)
+                            completed = True
+                            break
+                        except _DownloadHTTPError as exc:
+                            last_error = exc
+                            retry = attempt == 0 and (exc.status == 429 or exc.status >= 500)
+                        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+                            last_error = exc
+                            retry = attempt == 0
+                        except Exception as exc:  # hash/size/policy failures: try another source
+                            last_error = exc
+                            retry = False
+                        if not retry:
+                            break
+                        await asyncio.sleep(0.4)
+                    if completed:
+                        total_written = sum(int(item["size"]) for item in recorded.values())
+                        if total_written > MAX_TOTAL_DOWNLOAD_BYTES:
+                            raise LocalTtsModelError(
+                                _t("tts.service.local_file_too_large", file=rel)
+                            )
+                        if order and order[0] != base_url:
+                            order.remove(base_url)
+                            order.insert(0, base_url)
+                        break
+                    try:
+                        dest.unlink()
+                    except OSError:
+                        pass
+                else:
+                    raise LocalTtsModelError(
+                        _t("tts.service.local_download_failed", detail=str(last_error))
+                    ) from last_error
+                self._progress = (idx + 1) / total_files
+        return recorded, order
+
+    async def _download_file(
+        self,
+        session: aiohttp.ClientSession,
+        base_url: str,
+        rel: str,
+        dest: Path,
+    ) -> dict[str, Any]:
+        encoded_rel = "/".join(quote(part, safe="") for part in rel.split("/"))
+        url = f"{base_url.rstrip('/')}/{MODEL_REPO}/resolve/{MODEL_REVISION}/{encoded_rel}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        sha256 = hashlib.sha256()
+        written = 0
+        async with session.get(url, proxy=self.proxy_url, allow_redirects=True) as resp:
+            if resp.status >= 400:
+                raise _DownloadHTTPError(
+                    resp.status,
+                    _t("tts.service.local_download_http", status=resp.status, file=rel, source=base_url),
+                )
+            # Only the pinned digest is authoritative. Mirror/CDN ETags
+            # (e.g. HuggingFace Xet xorb hashes) are not the file SHA-256.
+            pinned_sha = PINNED_FILE_SHA256.get(rel, "")
+            with dest.open("wb") as handle:
+                async for chunk in resp.content.iter_chunked(128 * 1024):
+                    if not chunk:
+                        continue
+                    written += len(chunk)
+                    if written > MAX_SINGLE_FILE_BYTES:
+                        raise LocalTtsModelError(_t("tts.service.local_file_too_large", file=rel))
+                    handle.write(chunk)
+                    sha256.update(chunk)
+        if written <= 0:
+            raise LocalTtsModelError(_t("tts.service.local_download_empty", file=rel))
+        actual_sha = sha256.hexdigest()
+        if pinned_sha and actual_sha != pinned_sha:
+            raise LocalTtsModelError(_t("tts.service.local_hash_mismatch", file=rel))
+        return {"size": written, "sha256": actual_sha}
+
     async def _download_from_source(
         self,
         base_url: str,
         files: tuple[str, ...],
         staging: Path,
     ) -> dict[str, dict[str, Any]]:
-        timeout = aiohttp.ClientTimeout(total=600, connect=20)
-        recorded: dict[str, dict[str, Any]] = {}
-        total_files = max(1, len(files))
-        total_written = 0
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            for idx, rel in enumerate(files):
-                encoded_rel = "/".join(quote(part, safe="") for part in rel.split("/"))
-                url = f"{base_url.rstrip('/')}/{MODEL_REPO}/resolve/{MODEL_REVISION}/{encoded_rel}"
-                dest = staging / rel
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                sha256 = hashlib.sha256()
-                written = 0
-                async with session.get(url, proxy=self.proxy_url, allow_redirects=True) as resp:
-                    if resp.status >= 400:
-                        raise LocalTtsModelError(
-                            _t("tts.service.local_download_http", status=resp.status, file=rel, source=base_url)
-                        )
-                    # Only the pinned digest is authoritative. Mirror/CDN ETags
-                    # (e.g. HuggingFace Xet xorb hashes) are not the file SHA-256,
-                    # so an ETag-based check fails permanently on those sources.
-                    pinned_sha = PINNED_FILE_SHA256.get(rel, "")
-                    with dest.open("wb") as handle:
-                        async for chunk in resp.content.iter_chunked(128 * 1024):
-                            if not chunk:
-                                continue
-                            written += len(chunk)
-                            total_written += len(chunk)
-                            if written > MAX_SINGLE_FILE_BYTES or total_written > MAX_TOTAL_DOWNLOAD_BYTES:
-                                raise LocalTtsModelError(_t("tts.service.local_file_too_large", file=rel))
-                            handle.write(chunk)
-                            sha256.update(chunk)
-                if written <= 0:
-                    raise LocalTtsModelError(_t("tts.service.local_download_empty", file=rel))
-                actual_sha = sha256.hexdigest()
-                if pinned_sha and actual_sha != pinned_sha:
-                    raise LocalTtsModelError(_t("tts.service.local_hash_mismatch", file=rel))
-                recorded[rel] = {"size": written, "sha256": actual_sha}
-                self._progress = (idx + 1) / total_files
+        recorded, _ = await self._download_files((base_url,), files, staging)
         return recorded
 
     def _atomic_replace(self, staging: Path, target_dir: Path) -> None:
