@@ -804,6 +804,29 @@ class Dnd2024CombatEngine(
             "combat": deepcopy(ruleset_runtime.state(instance).get("combat") or {}),
         }
 
+    def _enemy_stat_blocks(
+        self, instance: Any, combat: dict[str, Any],
+    ) -> dict[str, dict[str, Any]]:
+        """GM 视角的敌人 stat block 原文（特质与攻击）。
+
+        只读当前战斗里的敌人，键与 ``actors`` 的 ``actor_id`` 一致。原文是叙述
+        素材：GM 要说"它在做什么"，只能从这里读，不能靠猜。
+        """
+
+        blocks: dict[str, dict[str, Any]] = {}
+        for enemy_id in combat.get("enemies") or {}:
+            actor_id = f"enemy:{enemy_id}"
+            view = self._actor_view(instance, combat, actor_id)
+            # 四段都要：只给 traits 与 attacks 的话，Multiattack、Parry、
+            # 存档动作的原文 GM 仍然读不到——它们才是"它在做什么"的主体。
+            blocks[actor_id] = {
+                "traits": deepcopy(view.get("traits") or []),
+                "attacks": deepcopy(view.get("attacks") or []),
+                "actions": deepcopy(view.get("actions") or []),
+                "reactions": deepcopy(view.get("reactions") or []),
+            }
+        return blocks
+
     def gameplay_view(
         self, instance: Any, viewer_id: str = "", viewer_is_gm: bool = True,
     ) -> dict[str, Any]:
@@ -877,6 +900,13 @@ class Dnd2024CombatEngine(
                 "condition_catalog": (
                     self.catalog.condition_catalog() if viewer_is_gm else []
                 ),
+                # S0-MM11A：敌人的 stat block 原文。**只给 GM**，而且单独成一个
+                # 字段：`actors` 是给所有人看的名单（"名单不是 stat block" 有
+                # 专门的可见性用例守着），把原文塞进名单等于绕过那条契约。
+                # 玩家侧**整条键都不出现**——留一个空字典仍然在告诉玩家"这里
+                # 本来有敌人的档案"，与 `encounter_presets` 同一套做法。
+                **({"stat_blocks": self._enemy_stat_blocks(instance, combat)}
+                   if viewer_is_gm else {}),
                 "actors": actors,
                 # grid 才出现；theater 视图保持原有键集合不变。
                 **(spatial.view(combat) if grid else {}),

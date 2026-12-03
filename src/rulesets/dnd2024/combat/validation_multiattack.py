@@ -19,6 +19,7 @@ from .action_adapter import validate_damage_formula
 from .effect_items import SAVE_ACTION_ROW_FIELDS
 from .primitives import (
     SIZE_CODES,
+    validate_statblock_text,
     ACTION_COSTS,
     MAX_ATTACK_DAMAGE_PARTS,
     MULTIATTACK_MAX_ATTACKS,
@@ -48,6 +49,9 @@ def validate_multiattack_action(
         )
     shape = shapes[0]
     allowed = {"id", "name", "kind", "description", shape}
+    for field in ("name", "description"):
+        if field in action:
+            validate_statblock_text(action[field], f"{label} {field}")
     if set(action) - allowed:
         raise CombatIntentError(f"{label} multiattack has unknown field(s)")
 
@@ -185,6 +189,10 @@ def validate_save_action(action: dict[str, Any], label: str) -> None:
     }
     if set(action) - allowed:
         raise CombatIntentError(f"{label} save action has unknown field(s)")
+    if "description" in action:
+        validate_statblock_text(action["description"], f"{label} description")
+    if "name" in action:
+        validate_statblock_text(action["name"], f"{label} name")
     cost = action.get("cost")
     if cost is not None and cost not in ACTION_COSTS:
         raise CombatIntentError(f"{label} save action cost is invalid")

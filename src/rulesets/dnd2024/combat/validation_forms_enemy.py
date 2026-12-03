@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .primitives import ACTION_COSTS, SIZE_CODES, CombatIntentError
+from .primitives import ACTION_COSTS, SIZE_CODES, CombatIntentError, validate_statblock_text
 
 #: 速度种类。形态可以覆盖其中任意几项，没写的继承 stat block。
 SPEED_KINDS = ("walk", "fly", "swim", "climb", "burrow")
@@ -24,6 +24,9 @@ def validate_form_change(action: dict[str, Any], label: str) -> None:
     """
 
     allowed = {"id", "name", "kind", "description", "forms", "cost"}
+    for field in ("name", "description"):
+        if field in action:
+            validate_statblock_text(action[field], f"{label} {field}")
     if set(action) - allowed:
         raise CombatIntentError(f"{label} form change has unknown field(s)")
     cost = action.get("cost")

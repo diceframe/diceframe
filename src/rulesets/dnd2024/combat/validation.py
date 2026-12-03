@@ -79,6 +79,8 @@ from .primitives import (
     RIDER_PUSH_MINIMUM_FT,
     LEGENDARY_RESISTANCE_DEFAULT_PER_DAY,
     stand_up_declaration,
+    validate_statblock_text,
+    PASSIVE_TRAITS,
     SIZE_CODES,
     TRAIT_IDS,
     TRAIT_PARAMS,
@@ -107,6 +109,7 @@ from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
 from .validation_forms_enemy import validate_form_change
 from .validation_conversion import validate_convert_action
+from .validation_traits import validate_trait_rows
 from .validation_move_grant import move_grant_distance, validate_grant_move
 from .validation_multiattack import validate_multiattack_action, validate_save_action
 
@@ -506,6 +509,9 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
     """One attack profile: identity, reach, damage instances and riders."""
 
     attack_id = str(attack.get("id") or "")
+    for field in ("name", "description"):
+        if field in attack:
+            validate_statblock_text(attack[field], f"enemy attack {field}")
     attack_bonus = attack.get("attack_bonus")
     normal_range = attack.get("range", 5)
     long_range = attack.get("long_range", normal_range)
@@ -561,41 +567,13 @@ def _validate_attack_profile(attack: dict[str, Any], attack_ids: set[str]) -> No
 
 
 def _validate_enemy_traits(enemy: dict[str, Any], label: str) -> None:
-    """S0-MM3d: nine closed trait ids, each with only its own parameters."""
+    """S0-MM3d / S0-MM11A：特质行的契约。实现在 `validation_traits`。
 
-    raw = enemy.get("traits")
-    if raw is None:
-        return
-    if not isinstance(raw, list) or not 0 <= len(raw) <= 20:
-        raise CombatIntentError(f"{label} traits must list 0 to 20 entries")
-    seen: set[str] = set()
-    for row in raw:
-        if not isinstance(row, dict):
-            raise CombatIntentError(f"{label} trait must be an object")
-        if set(row) - {"id", "params"}:
-            raise CombatIntentError(f"{label} trait has unknown field(s)")
-        trait_id = str(row.get("id") or "")
-        if trait_id not in TRAIT_IDS:
-            raise CombatIntentError(f"{label} trait id is not supported: {trait_id!r}")
-        if trait_id in seen:
-            raise CombatIntentError(f"{label} repeats trait {trait_id}")
-        seen.add(trait_id)
-        params = row.get("params")
-        if params is not None and not isinstance(params, dict):
-            raise CombatIntentError(f"{label} trait {trait_id} params must be an object")
-        params = params if isinstance(params, dict) else {}
-        extra = set(params) - TRAIT_PARAMS[trait_id]
-        if extra:
-            raise CombatIntentError(
-                f"{label} trait {trait_id} has unknown parameter(s): "
-                f"{', '.join(sorted(extra))}"
-            )
-        if trait_id == "legendary_resistance":
-            per_day = params.get("per_day", LEGENDARY_RESISTANCE_DEFAULT_PER_DAY)
-            if isinstance(per_day, bool) or not isinstance(per_day, int) or not 1 <= per_day <= 5:
-                raise CombatIntentError(
-                    f"{label} legendary resistance per_day is invalid"
-                )
+    抽出去是为了 volume 棘轮：`validation.py` 已经在 1500 行的线上下，新增语义
+    要开新文件，不能再往这里堆。
+    """
+
+    validate_trait_rows(enemy.get("traits"), label)
 
 
 def _validate_enemy_actions(

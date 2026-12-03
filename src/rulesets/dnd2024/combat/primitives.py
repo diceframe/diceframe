@@ -597,7 +597,40 @@ TRAIT_IDS = frozenset({
     "spider_climb", "water_breathing", "flyby", "amorphous",
     # S0-MM10C：群体可以与他人共享格子，双方都行。
     "swarm",
+    # S0-MM11A：只声明、不结算的特质（见 ``PASSIVE_TRAITS``）。
+    "hold_breath", "illumination", "sunlight_sensitivity", "web_walker",
 })
+#: S0-MM11A：**引擎不结算**的特质。它们是 stat block 上的事实（能憋气多久、
+#: 发光、日光下劣势、无视蛛网），但都需要我们还没有的环境模型——光照、水深、
+#: 开口尺寸。收进来是为了让数据完整、让叙述有素材，不是为了假装它们生效。
+#:
+#: 将来做环境模型时，把这些 id 从这里移走并接上机制；`passive_traits()` 是
+#: 那份待办的机器可读清单，别靠人记。
+PASSIVE_TRAITS = frozenset({
+    "hold_breath", "illumination", "sunlight_sensitivity", "web_walker",
+})
+
+
+#: stat block 原文允许的长度上限。这不是排版限制：原文会进状态、进事件账本、
+#: 进投影，没有上限时一条 2MB 的"描述"能同时撑爆存档与每一次广播。
+MAX_STATBLOCK_TEXT = 2000
+
+
+def validate_statblock_text(value: Any, label: str) -> None:
+    """原文只接受有长度的字符串。空串等于没写，超长等于数据错误。"""
+
+    if not isinstance(value, str):
+        raise CombatIntentError(f"{label} must be a string")
+    if not value.strip():
+        raise CombatIntentError(f"{label} must not be empty")
+    if len(value) > MAX_STATBLOCK_TEXT:
+        raise CombatIntentError(f"{label} is longer than {MAX_STATBLOCK_TEXT} characters")
+
+
+def passive_traits() -> frozenset[str]:
+    """The traits that are recorded but never settled."""
+
+    return PASSIVE_TRAITS
 # 每个特质允许的参数。空集表示"这个特质就是事实本身"，没有可调的东西。
 TRAIT_PARAMS: dict[str, frozenset[str]] = {
     "magic_resistance": frozenset(),
@@ -609,6 +642,10 @@ TRAIT_PARAMS: dict[str, frozenset[str]] = {
     "flyby": frozenset(),
     "amorphous": frozenset(),
     "swarm": frozenset(),
+    "hold_breath": frozenset({"minutes"}),
+    "illumination": frozenset(),
+    "sunlight_sensitivity": frozenset(),
+    "web_walker": frozenset(),
 }
 # 传奇抗性的默认次数：SRD 的"3/日（巢穴 4/日）"取前一条，巢穴变体属于
 # 巢穴行动，本片不做。
@@ -741,8 +778,14 @@ def validate_reactions(raw: Any, label: str) -> None:
         raise CombatIntentError(f"{label} reactions must list exactly 1 entry")
     seen: set[str] = set()
     for row in raw:
-        if not isinstance(row, dict) or set(row) - {"id", "kind", "bonus"}:
+        # S0-MM11A：反应也带印刷名与原文，供叙述与展示。
+        if not isinstance(row, dict) or set(row) - {
+            "id", "kind", "bonus", "name", "description",
+        }:
             raise CombatIntentError(f"{label} reaction entry is invalid")
+        for field in ("name", "description"):
+            if field in row:
+                validate_statblock_text(row[field], f"{label} reaction {field}")
         reaction_id = str(row.get("id") or "")
         if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", reaction_id) or reaction_id in seen:
             raise CombatIntentError(f"{label} reaction id is invalid or duplicated")
