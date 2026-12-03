@@ -154,7 +154,6 @@ def _owner(tmp_path: Path, **kwargs) -> LocalTtsRuntimeOwner:
         ("win32", "ARM64", (3, 12), None, True),
         ("linux", "x86_64", (3, 11), (2, 36), True),
         ("linux", "aarch64", (3, 13), (2, 28), True),
-        ("linux", "x86_64", (3, 12), None, False),  # musl / unknown libc
         ("darwin", "arm64", (3, 11), None, True),
         ("darwin", "x86_64", (3, 10), None, True),
         ("win32", "AMD64", (3, 14), None, False),  # no verified cp314 wheel
@@ -166,6 +165,12 @@ def _owner(tmp_path: Path, **kwargs) -> LocalTtsRuntimeOwner:
 def test_platform_support_matches_verified_wheels(name, machine, version, glibc, expected):
     support = platform_support(platform_name=name, machine=machine, python_version=version, glibc=glibc)
     assert support.supported is expected
+
+
+def test_linux_without_glibc_is_unsupported(monkeypatch):
+    monkeypatch.setattr(runtime_install, "_glibc_version", lambda: None)
+    support = platform_support(platform_name="linux", machine="x86_64", python_version=(3, 12), glibc=None)
+    assert support.supported is False
 
 
 def test_pinned_version_is_exact_and_has_no_upgrade_flag(tmp_path: Path):
