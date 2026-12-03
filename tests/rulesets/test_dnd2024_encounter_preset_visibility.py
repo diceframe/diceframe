@@ -27,7 +27,11 @@ from test_dnd2024_m5_http import (
 from src.engine.modules import ruleset_runtime
 
 _GAME = "/api/games/web%7Cpreset-gm%7Cweb_bot"
-FORBIDDEN_STAT_BLOCK_KEYS = frozenset({"attacks", "abilities", "saving_throws", "attack_bonus"})
+FORBIDDEN_STAT_BLOCK_KEYS = frozenset({
+    "attacks", "abilities", "saving_throws", "attack_bonus",
+    # S0-MM11A：stat block 原文与整块投影也不能出现在玩家载荷里。
+    "stat_blocks", "traits",
+})
 _SEAT = {"X-Test-User": "p1"}
 _GM = {"X-Test-User": "gm"}
 # What access_control sets when the host's P2P bridge relays a guest request

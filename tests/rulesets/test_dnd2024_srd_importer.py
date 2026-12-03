@@ -378,9 +378,13 @@ def test_a_parry_is_imported_with_the_number_it_prints() -> None:
                 "weapon. _Response:_ The knight adds 2 to its AC against that attack.",
     }])
 
-    assert IMP.map_reactions(record["actions"]) == [
+    produced = IMP.map_reactions(record["actions"])
+    assert [{k: row[k] for k in ("id", "kind", "bonus")} for row in produced] == [
         {"id": "parry", "kind": "ac_bonus", "bonus": 2},
     ]
+    # S0-MM11A：反应行也带印刷名与原文。
+    assert produced[0]["name"] == "Parry"
+    assert "adds 2 to its AC" in produced[0]["description"]
     assert IMP.unmapped(record) == []
 
 
@@ -1145,13 +1149,22 @@ def test_a_swarm_trait_maps_by_name_only() -> None:
                 "The swarm can't regain Hit Points or gain Temporary Hit Points.",
     }])
 
-    assert produced == [{"id": "swarm"}]
+    # S0-MM11A：行里还带印刷名与原文——它们是叙述素材。
+    assert {k: produced[0][k] for k in ("id", "name", "text")} == {
+        "id": "swarm", "name": "Swarm", "text": (
+            "The swarm can occupy another creature's space and vice versa, and the "
+            "swarm can move through any opening large enough for a Tiny bat. The "
+            "swarm can't regain Hit Points or gain Temporary Hit Points."
+        ),
+    }
+    assert "settles" not in produced[0]
 
 
 def test_a_swarm_trait_does_not_swallow_an_unknown_trait_beside_it() -> None:
     produced = IMP.map_traits([
         {"name": "Swarm", "desc": "..."},
-        {"name": "Web Walker", "desc": "The spider ignores movement restrictions."},
+        # Death Burst 有机制但没有原语：仍然不映射，且不该影响邻居。
+        {"name": "Death Burst", "desc": "When it dies, it explodes."},
     ])
 
     assert [row["id"] for row in produced] == ["swarm"]

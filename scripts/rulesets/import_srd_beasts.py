@@ -359,6 +359,8 @@ def parse_prose_attack(action: dict, index: int) -> dict | None:
     profile = {
         "id": f"{slug[:40]}-{index}",
         "name": str(action.get("name") or "Attack"),
+        # S0-MM11A：散文回退同样带原文。
+        "description": description,
         "attack_bonus": int(head.group("bonus")),
         "damage": parts,
         "range": range_ft,
@@ -416,6 +418,8 @@ def map_attacks(actions: list[dict]) -> list[dict]:
             profile = {
                 "id": f"{slug[:40]}-{index}",
                 "name": str(action.get("name") or "Attack"),
+                # S0-MM11A：这条攻击的原文（含 rider、豁免、附加效果）。
+                "description": description,
                 "attack_bonus": int(raw.get("to_hit_mod") or 0),
                 "damage": parts,
                 "range": reach,
@@ -1141,8 +1145,24 @@ def map_actions(
     # 界面按它排列动作。
     ordered = [by_index[index] for index in sorted(by_index)]
     resolve_only_in_forms(ordered)
+    # S0-MM11A：每一行都带印刷名与原文。原文是 stat block 的事实，GM 叙述与
+    # 界面展示都要它；统一在这里补，比在七八个解析分支里各补一次可靠。
+    for index, row in by_index.items():
+        source = actions[index]
+        row["name"] = str(source.get("name") or "")
+        row["description"] = str(source.get("desc") or "")
     return ordered
 
+
+#: S0-MM11A：只声明不结算的特质。与 `combat/primitives.PASSIVE_TRAITS` 同一份
+#: 名单——导入器是独立脚本、不 import 规则集代码，所以这里重复一份，并用测试
+#: 把两者铐住。
+PASSIVE_TRAITS = frozenset({"hold_breath", "illumination", "sunlight_sensitivity", "web_walker"})
+#: "can hold its breath for 15 minutes"，也有按小时印的（Crocodile 是 "for 1 hour"）。
+_HOLD_BREATH_RE = re.compile(
+    r"hold its breath for (?:(?P<minutes>\d+) minute|(?P<hours>\d+) hour)",
+    re.IGNORECASE,
+)
 
 _TRAIT_IDS = {
     "magic resistance": "magic_resistance",
@@ -1155,6 +1175,14 @@ _TRAIT_IDS = {
     "amorphous": "amorphous",
     # S0-MM10C：群体共享格子 + 不能回血。特质的形状是名字映射，不解析正文。
     "swarm": "swarm",
+    # S0-MM11A：只声明不结算的四个特质。
+    "web walker": "web_walker",
+    # S0-MM11A：只声明不结算的四个特质。
+    "sunlight sensitivity": "sunlight_sensitivity",
+    # S0-MM11A：只声明不结算的四个特质。
+    "illumination": "illumination",
+    # S0-MM11A：只声明不结算的四个特质。
+    "hold breath": "hold_breath",
 }
 _LEGENDARY_USES_RE = re.compile(r"\((?P<count>\d)/(?:Day|day)")
 #: "…has the Poisoned condition." 后面没有期限词：规则上它没有时限，
@@ -1200,6 +1228,9 @@ def map_reactions(actions: list[dict]) -> list[dict]:
             continue
         produced.append({
             "id": name.replace(" ", "_"), "kind": kind, "bonus": int(bonus.group("bonus")),
+            # S0-MM11A：印刷名与原文。
+            "name": str(action.get("name") or ""),
+            "description": str(action.get("desc") or ""),
         })
     return produced
 
@@ -1221,6 +1252,21 @@ def map_traits(record_traits: list[dict]) -> list[dict]:
             continue
         seen.add(trait_id)
         row: dict = {"id": trait_id}
+        # S0-MM11A：印刷名 + 原文。`settles` 只在被动特质上写，值必须与闭集一致。
+        row["name"] = str(trait.get("name") or "")
+        row["text"] = str(trait.get("desc") or "")
+        if trait_id in PASSIVE_TRAITS:
+            row["settles"] = False
+        if trait_id == "hold_breath":
+            held = _HOLD_BREATH_RE.search(str(trait.get("desc") or ""))
+            # 读不出时长就一条都不写：宁可账本记缺口，也不要一条"能憋气"但
+            # 不知道多久的特质——那个数字恰恰是它的全部内容。
+            if held is not None:
+                # 统一换算成分钟：下游只认一个单位，免得"小时"和"分钟"各写一遍。
+                row["params"] = {"minutes": (
+                    int(held.group("minutes")) if held.group("minutes")
+                    else int(held.group("hours")) * 60
+                )}
         if trait_id == "legendary_resistance":
             uses = _LEGENDARY_USES_RE.search(str(trait.get("desc") or ""))
             row["params"] = {"per_day": int(uses.group("count")) if uses else 3}
@@ -1844,8 +1890,12 @@ def unmapped(record: dict) -> list[str]:
             continue
         dropped.append(name)
     for trait in record.get("traits") or []:
-        if not map_traits([trait]):
+        mapped = map_traits([trait])
+        if not mapped:
             dropped.append(str(trait.get("name") or ""))
+            continue
+        if str(mapped[0].get("id") or "") == "hold_breath" and not mapped[0].get("params"):
+            dropped.append(f"{trait.get('name')} (duration)")
             continue
         if str(trait.get("name") or "").strip().lower() == "legendary resistance":
             desc = str(trait.get("desc") or "")
