@@ -13,8 +13,10 @@ const FIREBALL_AT = (x: number, y: number) => ({
  * second source of truth. Three things have to hold, and all three are about
  * *not* showing an answer that no longer applies.
  */
+type SendIntent = (key: string, intent: Record<string, unknown>) => Promise<SpellPreviewResponse>
+
 function setup(overrides: Partial<{
-  send: (key: string, intent: Record<string, unknown>) => Promise<SpellPreviewResponse>
+  send: SendIntent
   version: number
   enabled: boolean
   delay: number
@@ -22,7 +24,9 @@ function setup(overrides: Partial<{
   const payload = ref<Record<string, unknown> | null>(FIREBALL_AT(5.5, 5.5))
   const version = ref(overrides.version ?? 7)
   const enabled = ref(overrides.enabled ?? true)
-  const send = vi.fn(overrides.send ?? (async () => ({
+  // 显式给 `vi.fn` 签名：不写的话它从"零参默认实现"推断，`calls[0][1]` 就成了
+  // 可选参数，类型检查会在断言里报 possibly undefined（CI 抓到过一次）。
+  const send = vi.fn<SendIntent>(overrides.send ?? (async () => ({
     ok: true, preview: true, version: 7, result: { affected: ['enemy:goblin-1'] },
   })))
   const preview = useSpellPreview({
@@ -50,10 +54,12 @@ describe('spell preview', () => {
     await settle()
     expect(send).toHaveBeenCalledTimes(1)
     // 预览的载荷就是提交的那个，外加 `preview` 与必填的 `expected_version`。
-    expect(send.mock.calls[0]![1]).toMatchObject({
+    const [, sent] = send.mock.calls[0]
+    expect(sent).toMatchObject({
       preview: true, expected_version: 7, area_origin: { x: 5.5, y: 5.5 },
     })
-    expect(typeof send.mock.calls[0]![1].intent_id).toBe('string')
+    // `intent_id` 由组合式函数现生成（同一次预览要能按指纹去重），所以只断言形状。
+    expect(typeof sent.intent_id).toBe('string')
     expect(preview.affected).toEqual(['enemy:goblin-1'])
 
     // 连点几格：只有停下之后那一次算数。
