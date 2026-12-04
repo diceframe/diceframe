@@ -1532,7 +1532,7 @@ onMounted(() => {
                   :can-place="grid.canPlace"
                   :placing="grid.placingOrigin"
                   :origin="grid.originPoint"
-                  :theater="Boolean(gridSpellPlaceable) && !grid.isGrid"
+                  :theater="Boolean(gridSpellPlaceable) && combat.position_mode === 'theater'"
                   :needs-chosen="Boolean(selectedSpell?.chosen_subject)"
                   @toggle="togglePlacement"
                   @clear="grid.clearPlacement()"

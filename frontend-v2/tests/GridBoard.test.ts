@@ -83,15 +83,44 @@ describe('GridBoard', () => {
     wrapper.unmount()
   })
 
-  it('draws the settled template, not a made-up one', () => {
-    // 20 尺球在 5 尺格上 = 半径 4 格 = 160px；与 engine 的 `size_ft / cell_size`
-    // 同一口径。这里只验证"画出来的尺寸"，不验证"圈里有谁"。
+  it('draws the template at the span the cells give it', () => {
+    // 半径 4 格；一格多少 px 从格子本身读，不写死常量——`CELL` 变了这条仍然
+    // 验证"按格换算"，而与 engine 的 `size_ft / cell_size` 同一口径。
+    const wrapper = mountBoard({
+      placement: { armed: true, origin: { x: 4.5, y: 4.5 }, overlay: { kind: 'circle', cx: 4.5, cy: 4.5, r: 4 } },
+    })
+    const cellWidth = Number(wrapper.get('[data-place-cell="0,0"]').attributes('width'))
+    expect(cellWidth).toBeGreaterThan(0)
+    expect(Number(wrapper.get('.grid-placement-area circle').attributes('r'))).toBe(cellWidth * 4)
+    // 落点十字画在格心（`.5` × 格宽），不是格角。
+    expect(wrapper.get('.grid-placement-origin circle').attributes('cx')).toBe(String(cellWidth * 4.5))
+    wrapper.unmount()
+  })
+
+  it('keeps the template on screen after the picker closes', () => {
     const wrapper = mountBoard({
       placement: { armed: false, origin: { x: 4.5, y: 4.5 }, overlay: { kind: 'circle', cx: 4.5, cy: 4.5, r: 4 } },
     })
-    expect(wrapper.get('.grid-placement-area circle').attributes('r')).toBe('160')
     // 落点已选、选择器已关闭时，格子层不再拦截点击（token 仍可点）。
     expect(wrapper.findAll('[data-place-cell]')).toHaveLength(0)
+    expect(wrapper.find('.grid-placement-area circle').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('ignores the click a board drag leaves behind', async () => {
+    // 放大后平移棋盘：松手会带一个 click 落在那一格上。对移动格已经有一段
+    // 时间窗吞掉它，落点不能是例外——否则拖一下棋盘就把球挪走了。
+    const wrapper = mountBoard({ placement: { armed: true, origin: null, overlay: null } })
+    // jsdom 没有 PointerEvent，且 `button` / `clientX` 是只读的：直接构造
+    // MouseEvent 但用指针事件的类型名，监听器按 type 字符串收得到。
+    const svg = wrapper.get('svg').element
+    svg.dispatchEvent(new MouseEvent('pointerdown', { button: 1, clientX: 10, clientY: 10, bubbles: true }))
+    svg.dispatchEvent(new MouseEvent('pointermove', { clientX: 60, clientY: 60, bubbles: true }))
+    svg.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+
+    await wrapper.get('[data-place-cell="4,3"]').trigger('click')
+    expect(wrapper.emitted('pickCell')).toBeUndefined()
     wrapper.unmount()
   })
 

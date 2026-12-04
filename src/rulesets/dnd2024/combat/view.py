@@ -66,13 +66,24 @@ def _area_takes_chosen_targets(effect: dict[str, Any]) -> bool:
     fireball has to be aimed at a creature, which is exactly the placement this
     panel is meant to remove; drop the requirement and nobody is ever named for
     sleep, so the save covers an empty set.
+
+    Two narrowings that matter:
+
+    - only the settlements that fire **at cast time** count.  A
+      ``holder_turn_start: chosen`` rule is the holder's own turn, not a name the
+      caster gives now, and asking for it at cast time would be a prompt with no
+      effect.
+    - ``designated`` needs a name too (``area_settlement._subjects`` reads
+      ``zone.target_id`` for it), so it is the same question as ``chosen``.
     """
 
     settlements = effect.get("settlements")
     if not isinstance(settlements, list):
         return False
     return any(
-        isinstance(rule, dict) and str(rule.get("subject") or "") == "chosen"
+        isinstance(rule, dict)
+        and str(rule.get("at") or "on_create") == "on_create"
+        and str(rule.get("subject") or "") in {"chosen", "designated"}
         for rule in settlements
     )
 

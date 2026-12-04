@@ -312,15 +312,27 @@ export type AreaOverlay =
  */
 export const UNTURNED_AREA_SHAPES = new Set(['sphere', 'cylinder', 'emanation', 'cube'])
 
+/** What the board needs to draw — and to keep drawing — a pending placement. */
+export interface PlacementState {
+  /** The next click picks the point. */
+  armed: boolean
+  /** The point already picked, in cells; the template stays up after the picker closes. */
+  origin: GridPoint | null
+  overlay: AreaOverlay | null
+}
+
 /**
  * The template for one cast, or null when the shape cannot be drawn.
  *
  * 2024 measures a sphere by radius and a cube by edge length, and the engine
  * centres both on the origin, so both are plain `size_ft / cell_size` spans.
+ * A shape outside `UNTURNED_AREA_SHAPES` gets no template: drawing a circle for
+ * a cone would be a picture of something this panel cannot place.
  */
 export function areaOverlay(
   shape: string, sizeFt: number, origin: GridPoint, cellSize: number,
 ): AreaOverlay | null {
+  if (!UNTURNED_AREA_SHAPES.has(shape)) return null
   const cell = Math.max(1, Number(cellSize) || 5)
   const size = Number(sizeFt)
   if (!Number.isFinite(size) || size <= 0) return null

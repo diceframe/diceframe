@@ -95,6 +95,9 @@ export function useGridCombat(options: GridCombatOptions) {
 
   function reset(): void {
     selectedCell.value = null
+    // 落点也属于"这一次点选"：换回合时留着它，下一次施法会带着上一轮的地点。
+    // 面板只在卡面变化时清（`watch(selectedSpellRef)`），兜不到回合切换。
+    clearPlacement()
   }
 
   /** Drop a staged cell once it is no longer reachable; a legal choice survives. */

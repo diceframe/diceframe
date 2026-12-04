@@ -30,6 +30,15 @@ export function friendlyCombatError(cause: unknown, locale: string): string {
   if (outOfRange) {
     return `目标距离为 ${outOfRange[1]} 尺，这个武器最远只能攻击 ${outOfRange[2]} 尺。请换远程武器，或先移动靠近。`
   }
+  // 区域落点的射程按"落点所在的格"算（`spatial.require_area_placement`），
+  // 所以这句话只说"多远 / 最远多少"，不复述几何。
+  const originOutOfRange = message.match(/area_origin is (\d+) ft away; the spell reaches (\d+) ft/i)
+  if (originOutOfRange) {
+    return `落点距离 ${originOutOfRange[1]} 尺，这个法术最远 ${originOutOfRange[2]} 尺。请把落点挪近些。`
+  }
+  if (/area_origin .* outside the board/i.test(message)) {
+    return '落点不在棋盘上，请点棋盘内的格子。'
+  }
   if (/a dead actor cannot act/i.test(message)) return '角色已阵亡，复活后才能行动。'
   if (/not your turn|not this actor's turn|requested actor is not the current actor/i.test(message)) return '现在还没轮到这个角色。请等待当前行动者结束回合。'
   if (/already been spent|action is not available/i.test(message)) return '这个动作资源本回合已经用掉了。请选择仍可用的动作，或结束回合。'

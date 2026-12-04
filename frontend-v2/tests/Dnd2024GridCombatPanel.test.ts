@@ -205,6 +205,25 @@ describe('D&D 2024 grid combat panel', () => {
     wrapper.unmount()
   })
 
+  it('drops the origin when the player switches spell', async () => {
+    const wrapper = await mountPanel(gridResponse(true, [FIREBALL, SLEEP]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    await wrapper.get('[data-place-cell="4,4"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="combat-spell-origin"]').exists()).toBe(true)
+
+    // 换法术就是换一个形状，上一个法术的落点不能跟着走：它可能落在新法术的
+    // 射程外，也可能让玩家以为球已经放在那里了。
+    const cards = wrapper.findAll('.quick-card')
+    expect(cards).toHaveLength(2)
+    await cards[1]!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="combat-spell-origin"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('still names the creatures for an area that only affects the chosen', async () => {
     const wrapper = await mountPanel(gridResponse(true, [SLEEP]))
     await wrapper.get('[data-tile="spell"]').trigger('click')

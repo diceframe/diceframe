@@ -36,7 +36,8 @@
 
 - 意图新增 `"preview": true`（只对 `cast_spell` 有意义；其它类型收到即拒，不静默忽略）。
 - 服务端在 `preview` 时：走完整校验 → `resolve_intent` → **返回 `event_batch` 但不应用**，
-  响应里带 `"preview": true` 与 `expected_version`（供客户端确认版本没漂）。
+  响应里带 `"preview": true` 与 `version`（供客户端确认版本没漂；§7.4 从
+  `expected_version` 改名，避免与入参同名）。
 - 骰子用**一次性确定性 RNG**（同一载荷两次预览给出同一批骰面），否则预览与真正施放的结果
   天然不同，玩家会以为"预览骗人"。
 - 验收：
@@ -177,6 +178,52 @@
 **未决**：模板的"范围外不画"没做——棋盘视口的边界本身就是裁剪；锥/线的朝向交互仍缺；
 预览（步 3）还没接，因此落点上的"会罩住谁"目前只有模板、没有名单。
 
+### 7.4 独立审核（2026-12-04）
+
+步 1/2 各由一名独立审阅者只读复核（不进对话上下文，只看仓库与任务书），逐条核实后
+改了下面这些。**"我自己的用例全绿"再次不够**：S1 是审核者用一个带反击窗口的哥布林
+复现出来的，本片 40 条用例一条都没红。
+
+**步 1（服务端预览）**
+
+| 结论 | 事实 | 改法 |
+|---|---|---|
+| **S1 越权/泄露** | `_preview_cast` 把 `resolve_intent` 的原始 `event_batch` 直接回给客户端，绕过了写路径必过的 `_viewer_result` → `project_intent_result`（dnd2024 = `visibility.public_intent_result`）。非 GM 预览能看到被摘掉的 `dnd2024.decision.pending`（含 `assigned_to`、`threat_actor_ids`、完整施法意图）与 `enemies` 数据块 | 预览同样过 `_viewer_result(runtime, instance, {...}, requester_id, requester_is_gm)`；`_preview_cast` 因此要 requester 两个参数 |
+| **S2 门禁不一致** | 预览分支在 `preflight()` 之前，跳过了 `_intent_write_error`（`STRUCTURED_INTENT_POLICY` = 座位存在 + **不在判定中**）。判定窗口期间预览成功、真实施放被拒 | 预览分支先跑 `_intent_write_error`，拒绝时带 `preview: true`。`require_writable` / `run_writable` 那几道是"能不能写"，只读预览跳过不产生偏差（已核实 `_intent_write_error` 之后没有别的只读语义门） |
+| **S2 与写入不是同一意图** | 写路径在规划阶段跑 `prepare_intent_submission`（非 GM 一律把 `actor_id` 归一成 `player:<自己>`），预览没跑 → 客户端省略 `actor_id` 时预览报"不是你的回合"，真实施放却会接受 | 在 `submit_intent` 的预览分支里做同一次归一（`prepare_intent_submission`），`_preview_cast` 只负责"隔离副本 + 解析 + 投影" |
+| **S3 远程运行时阻塞事件循环** | `RemoteRulesetRuntimeAdapter.resolve_intent` 是同步 IPC，写路径用 `asyncio.to_thread`；预览直接调，会卡住 loop。fork 也没持 `instance._lock`，与 `_response_for_live_instance` / `available_actions` 的既有约定不一致 | 远程分支：锁内 fork + `asyncio.to_thread` 解析；本地分支不加锁（从 fork 到 resolve 无 `await`） |
+| **S3 异常文本外泄** | `except Exception as exc` 把 `str(exc)` 回给客户端，既可能泄露内部细节，又把编程错误伪装成"预览不可用" | 记 `logger.exception`，客户端只收到一句固定文案 |
+| **S3 字段名误导** | 回传的 `expected_version` 是"当前 version"，与入参同名，客户端容易当"我该发的期望版本"复用 | 改名 `version`，并补 `result.applied = false`（同一 handler 的其它响应靠它区分"这次写成了"） |
+| **S3 `chosen_subject` 口径偏窄** | 只看 `subject == "chosen"`，且不看 `at`。`designated` 同样读 `zone.target_id`（`area_settlement._subjects`），未来的 homebrew 会"点了不生效"；`holder_turn_start: chosen` 也会被误判成施放时要点名 | 限定 `at` 缺省或 `on_create`，并把 `designated` 一并算进来（当前 SRD 数据只有 1 条 `chosen`，行为不变） |
+
+**步 2（前端落点）**
+
+| 结论 | 事实 | 改法 |
+|---|---|---|
+| **S2 拖拽误设落点** | `onPlaceClick` 没有 `onCellClick` 那段 `Date.now() - lastDragEnd < 250` 抑制：中键/放大后平移棋盘，松手带出的 click 会把球放到手滑的那一格，并把选择器关掉 | 照抄同一段卫语句 |
+| **S3 无障碍不对等** | 移动格有 `role` / `tabindex` / `@keydown.enter`，落点格没有——同一块棋盘上两套操作方式 | 落点格补同样的三件（Enter 取格心，Shift+Enter 取交点）。棋盘本身 `role="img"` 把子元素对 AT 屏蔽的问题仍在，属棋盘级改造，不在本片 |
+| **S3 模板会画放不下的形状** | `areaOverlay` 对任何非 `cube` 的形状都返回圆，包括它自己注释里排除的锥与线 | 先查 `UNTURNED_AREA_SHAPES`，不在里面返回 `null` |
+| **S3 回合切换留脏** | `reset()` 只清 `selectedCell`；落点靠面板的 `watch(selectedSpellRef)`/`watch(dockMode)` 兜底，兜不到"同一法术跨回合" | `reset()` 里一并 `clearPlacement()` |
+| **S3 提示文案会说谎** | `theater` 用 `!grid.isGrid` 判断，于是"grid 局但服务端没给棋盘"也会显示"一维战场按距离判定" | 改用 `combat.position_mode === 'theater'` |
+| **S3 类型重复** | `Battlefield` / `GridBoard` 各写一份内联的 `{ armed; origin; overlay }` | `battleView.ts` 导出 `PlacementState`，两处共用 |
+| **射程拒绝只有英文** | 服务端 `AREA_ORIGIN_OUT_OF_RANGE` 的文案是英文，`friendlyCombatError` 没有对应项，中文玩家看到一句英文 | 加两条 zh 映射（射程 / 出界）。**没有加前端射程预判**：那会是第二套距离实现，而 `spatial.distance_to_cell` 才是权威 |
+
+**没有改的三条，理由**
+
+1. **预览返回体不复用写路径的信封**（不返回 `gameplay`/`available_actions`）。预览不改变状态，给一份"游戏视图"会让客户端以为它变了；步 3 只需要 `preview` + 事件批次 + `version`。
+2. **`cast_spell` 仍写死在通用 service 里**。同一函数里已有 `sequential_action` 的先例；改成 capability 要新增协议方法，收益不抵一次跨 ruleset 的契约变更。
+3. **`preview` 还没进前端类型与 API 文档**。步 3 接前端时一起补，避免现在写一份没人用的契约。
+
+**新增/改写的用例**
+
+- `test_the_preview_names_the_same_creatures_as_the_real_cast`：预览与真实施放给出同一集合（步 3 的验收，钉住"同一条链"）。
+- `test_the_preview_is_projected_for_the_viewer`：用最小运行时代理证明预览走投影、且带的是真实观看者（S1 的回归网）。
+- 既有三条预览用例改用新签名，并断言 `version` 与 `applied: false`。
+- `GridBoard`：拖拽松手不落点；模板半径从格子宽度换算（不再写死 160）；模板在选点后留在屏幕上。
+- 面板：换法术清掉落点。
+- `CombatSupport.test.ts`（新）：射程 / 出界两条中文映射 + 非中文不翻译。
+- `BattleView.test.ts`：锥与线不返回模板。
+
 ### 7.3 全量与基线对账（2026-12-03）
 
 `pytest tests` → **13033 passed / 6 failed**。六条逐条对过，只有第一条是本片的：
@@ -192,3 +239,17 @@
 **这一条值得单说**：体积棘轮是本片唯一一个"只有跑门禁才会现形"的缺陷。功能、类型、接口
 测试全绿，面板多 106 行照样越线——和 §7.1 记的"`fork_domain_state` 而不是不 apply"是同一
 类教训：**先看有没有既有的约束（棘轮、公共入口、语义族），再决定代码往哪写**。
+
+**这一轮的门禁（2026-12-04）**
+
+- 后端 `pytest tests` → **13037 passed / 4 failed / 12 skipped**。四条全是本机基线，和
+  §7.3 同一批：`test_updater` 的 MAX_PATH（E: 上的回收站 shim 报 `Errno 53`）、
+  `test_local_tts_runtime` ×2（共享 venv 没有 pip，`No module named pip`）、
+  `test_runtime_dependencies` 的启动装包。§7.3 记过的体积棘轮与 docker 两条这轮没红
+  （前者已被 `SpellPlacement.vue` 修掉；docker 这轮被 skip）。
+- `ruff` / `mypy(156)` 通过；`tests/architecture` 含在上面那轮里，202 条全过。
+- 前端 `vitest` → **291 files / 2158 passed**；`vue-tsc`、`eslint --max-warnings 0` 通过。
+
+**这一轮唯一的教训**：预览这条链的"只读"是它唯一显眼的地方，于是所有**读**语义的边界
+（观看者投影、座位、actor 归一）都被"反正不写盘"这句话盖住了。审核者不是靠读文案发现的，
+是靠"如果我是另一个玩家，我能从这条响应里多知道什么"问出来的。以后加只读通道先问这一句。

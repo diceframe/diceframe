@@ -114,5 +114,8 @@ describe('combat HUD battle view', () => {
   it('only offers placement for shapes whose template does not turn', () => {
     // 锥与线要朝向，贴面立方的源点在施法者身上——三者都不该出现在落点入口。
     expect([...UNTURNED_AREA_SHAPES].sort()).toEqual(['cube', 'cylinder', 'emanation', 'sphere'])
+    // 入口没有，模板也不能有：给锥画一个圆就是画了一件放不下的东西。
+    expect(areaOverlay('cone', 15, { x: 1, y: 1 }, 5)).toBeNull()
+    expect(areaOverlay('line', 30, { x: 1, y: 1 }, 5)).toBeNull()
   })
 })

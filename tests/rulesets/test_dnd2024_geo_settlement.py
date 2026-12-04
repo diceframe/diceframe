@@ -1891,7 +1891,7 @@ def test_a_preview_shows_who_is_inside_and_writes_nothing() -> None:
     before = deepcopy(ruleset_runtime.state(instance))
 
     result = asyncio.run(_preview_cast(
-        instance, engine, _preview_intent(int(before["version"])),
+        instance, engine, _preview_intent(int(before["version"])), "gm", True,
     ))
 
     assert result["ok"] is True and result["preview"] is True
@@ -1900,7 +1900,10 @@ def test_a_preview_shows_who_is_inside_and_writes_nothing() -> None:
     checked = [event["actor_id"] for event in events
                if event["type"] == "check.resolved" and event.get("kind") == "saving_throw"]
     assert checked == [ENEMY]
+    # `applied` 明写 False：同一个 handler 的其它响应靠它区分"这次写成了"。
+    assert result["result"]["applied"] is False
     # 一个字节都没写：版本、法术位、HP 全都不变。
+    assert result["version"] == int(before["version"])
     assert ruleset_runtime.state(instance) == before
 
 
@@ -1911,12 +1914,84 @@ def test_two_previews_of_the_same_cast_agree_to_the_letter() -> None:
     engine, instance = _combat(grid=True, focus="spell:fireball")
     version = int(ruleset_runtime.state(instance)["version"])
 
-    first = asyncio.run(_preview_cast(instance, engine, _preview_intent(version)))
-    second = asyncio.run(_preview_cast(instance, engine, _preview_intent(version)))
+    first = asyncio.run(_preview_cast(instance, engine, _preview_intent(version), "gm", True))
+    second = asyncio.run(_preview_cast(instance, engine, _preview_intent(version), "gm", True))
 
     # 骰子按载荷定种：同一个法术放在同一处，两次预览必须一模一样，否则覆盖层
     # 看起来像在骗人。
     assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+
+def test_the_preview_names_the_same_creatures_as_the_real_cast() -> None:
+    """预览与真实施放必须给出同一个集合——这是步 3 的验收，也是预览存在的理由。
+
+    骰面不同没关系（预览的骰子是估的），被罩住的人不能不同：两边走的是同一条
+    `area_intersects_position`，这条用例把"同一条链"钉成可执行的事实。
+    """
+    import asyncio
+
+    origin = {"x": 5.5, "y": 5.5}
+
+    preview_engine, preview_instance = _combat(grid=True, focus=FIREBALL)
+    preview = asyncio.run(_preview_cast(
+        preview_instance, preview_engine,
+        _preview_intent(
+            int(ruleset_runtime.state(preview_instance)["version"]), area_origin=origin,
+        ),
+        "gm", True,
+    ))
+    assert preview["ok"], preview
+
+    cast_engine, cast_instance = _combat(grid=True, focus=FIREBALL)
+    real = _cast(
+        cast_engine, cast_instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[], area_origin=origin,
+    )
+
+    def checked(events: list[dict]) -> list[str]:
+        return [event["actor_id"] for event in events
+                if event["type"] == "check.resolved"
+                and event.get("kind") == "saving_throw"]
+
+    assert checked(preview["result"]["resolved_event_batches"][0]["events"]) == checked(real) == [ENEMY]
+
+
+class _ProjectingRuntime:
+    """最小的运行时代理：只回答"预览有没有按观看者投影"。"""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, bool]] = []
+
+    def resolve_intent(self, instance, intent, rng) -> dict:
+        return {"ok": True, "event_batch": {"events": [
+            {"type": "intent.submitted", "actor_id": PLAYER},
+            # GM-only：`public_event_batch` 会把它整条摘掉。
+            {"type": "dnd2024.decision.pending", "assigned_to": "gm", "kind": "reaction"},
+        ]}}
+
+    def project_intent_result(
+        self, instance, result, viewer_id: str, viewer_is_gm: bool,
+    ) -> dict:
+        self.calls.append((viewer_id, viewer_is_gm))
+        return {"resolved_event_batches": [{"events": [{"type": "projected"}]}]}
+
+
+def test_the_preview_is_projected_for_the_viewer() -> None:
+    """非 GM 拿到的预览必须是投影后的批次。
+
+    写路径从不把原始批次发给非 GM（`visibility.public_intent_result` 摘掉怪物数据
+    块与 GM-only 的决策窗口）；预览若绕过它，就是一个"只看不写"的旁路。
+    """
+    import asyncio
+
+    _engine, instance = _combat(grid=True, focus=FIREBALL)
+    runtime = _ProjectingRuntime()
+
+    result = asyncio.run(_preview_cast(instance, runtime, _preview_intent(1), "alice", False))
+
+    assert result["ok"] is True
+    assert runtime.calls == [("alice", False)]
+    assert result["result"]["resolved_event_batches"] == [{"events": [{"type": "projected"}]}]
 
 
 def test_a_refused_preview_leaves_no_trace() -> None:
@@ -1927,7 +2002,7 @@ def test_a_refused_preview_leaves_no_trace() -> None:
     before = deepcopy(ruleset_runtime.state(instance))
     bad = _preview_intent(int(before["version"]), area_origin={"x": 40, "y": 3})
 
-    result = asyncio.run(_preview_cast(instance, engine, bad))
+    result = asyncio.run(_preview_cast(instance, engine, bad, "gm", True))
 
     assert result["ok"] is False and result["preview"] is True
     assert "board" in str(result["error"]).lower()

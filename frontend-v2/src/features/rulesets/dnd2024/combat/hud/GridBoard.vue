@@ -11,7 +11,7 @@ import { builtinPortraits, resolveBuiltinPortrait } from '@/utils/portraits'
 import { useLocale } from '@/composables/useLocale'
 import {
   battleDistance, gridCellKey,
-  type AreaOverlay, type BattleToken, type GridCell, type GridPoint,
+  type BattleToken, type GridCell, type PlacementState,
 } from './battleView'
 import type { Floater } from './feedback'
 import type { BattlefieldLabels } from './labels'
@@ -38,7 +38,7 @@ const props = defineProps<{
    * Area placement (S0-GEO4 step 2). `armed` means the next click picks the
    * point; a chosen point keeps the template on screen after the picker closes.
    */
-  placement?: { armed: boolean; origin: GridPoint | null; overlay: AreaOverlay | null } | null
+  placement?: PlacementState | null
 }>()
 const emit = defineEmits<{
   selectToken: [id: string]
@@ -407,8 +407,16 @@ const originMark = computed(() => {
 })
 
 function onPlaceClick(e: MouseEvent, cell: GridCell): void {
+  // 平移棋盘后松手会带一个 click（与移动格同一个坑）：那一下是"拖动结束"，
+  // 不是"把球放这儿"。`onCellClick` 用同一段时间窗吞掉它。
+  if (Date.now() - lastDragEnd < 250) return
   // Shift asks for the grid intersection (`.0`); plain click the cell centre
   // (`.5`). Which is a placement rule, so the hook applies the offset.
+  emit('pickCell', { x: cell.x, y: cell.y }, e.shiftKey)
+}
+
+function onPlaceEnter(e: KeyboardEvent, cell: GridCell): void {
+  // 与移动格一样可按：Enter 取格心，Shift+Enter 取交点。
   emit('pickCell', { x: cell.x, y: cell.y }, e.shiftKey)
 }
 
@@ -992,7 +1000,10 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
             :height="CELL"
             :data-place-cell="cell.key"
             :aria-label="cellLabel(cell)"
+            role="button"
+            tabindex="0"
             @click="onPlaceClick($event, cell)"
+            @keydown.enter="onPlaceEnter($event, cell)"
           />
           <g class="grid-placement-area" pointer-events="none">
             <circle
