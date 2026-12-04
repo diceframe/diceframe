@@ -188,7 +188,9 @@ def test_a_preset_is_priced_from_the_expanded_catalog_roster() -> None:
     assert result["would_start"] is True, result
     assert preview["source"] == "preset"
     # 数据标签原样带回，且**不与**算出来的档位做映射（两套词汇表不通译）。
-    assert preview["declared_difficulty"] == "low"
+    # 标签是内容契约的词（story），档位是预算算出来的词（low）：这里恰好
+    # 一个 story / 一个 low，正说明两者没有被互相翻译。
+    assert preview["declared_difficulty"] == "story"
     assert preview["difficulty"] == "low"
     # 骷髅 + 狼经目录解析后各是 cr 1/4（50 XP），共 100。
     assert preview["xp"] == 100
