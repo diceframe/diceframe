@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import random
+from copy import deepcopy
 
 import pytest
 
@@ -216,14 +217,19 @@ def test_previewing_writes_nothing() -> None:
     _armed(runtime, instance)
     enemies = [_enemy("goblin-a", hp=10, cr="1/4", attack_bonus=4)]
     validate_enemy_profiles(enemies)
-    before_state = ruleset_runtime.state(instance)
+    # ``state()`` 交回的是活字典。不复制的话下面比较的是它自己，永远相等——
+    # 真正写没写进去，只有拿一份快照对才有答案。
+    before_state = deepcopy(ruleset_runtime.state(instance))
+    before_version = int(before_state.get("version", 0) or 0)
     before_log = _ledger(instance)
 
     runtime.preview_encounter_start(instance, _intent(enemies), "gm", True)
 
-    assert ruleset_runtime.state(instance) == before_state
+    after_state = ruleset_runtime.state(instance)
+    assert after_state == before_state
+    assert int(after_state.get("version", 0) or 0) == before_version
     assert _ledger(instance) == before_log
-    assert ruleset_runtime.state(instance).get("combat", {}).get("status") != "active"
+    assert after_state.get("combat", {}).get("status") != "active"
 
 
 def test_only_combat_start_is_previewable() -> None:
