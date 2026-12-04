@@ -224,4 +224,28 @@ describe('GridBoard', () => {
     expect(wrapper.get('[data-token="player:a"] image').attributes('href')).toBe('blob:new')
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:old')
   })
+
+  it('rings only the tokens the dry-run named', () => {
+    const wrapper = mountBoard({ previewAffected: ['enemy:b'] })
+
+    // 名单是服务端给的 id：这里只查表画环，不判断谁在几何范围内。
+    expect(wrapper.find('[data-token="enemy:b"] .grid-token-preview-ring').exists()).toBe(true)
+    expect(wrapper.find('[data-token="player:a"] .grid-token-preview-ring').exists()).toBe(false)
+  })
+
+  it('keeps the preview ring distinct from the settled zone ring', () => {
+    const wrapper = mountBoard({
+      tokens: [
+        token('player:a', 0, 0, { zoneIds: ['zone:cloud'] }),
+        token('enemy:b', 5, 5),
+      ],
+      previewAffected: ['enemy:b'],
+    })
+
+    // "已在区域内"（实线蓝）与"预览会命中"（虚线金）是两件事，不能共用一个圈。
+    expect(wrapper.find('[data-token="player:a"] .grid-token-zone-ring').exists()).toBe(true)
+    expect(wrapper.find('[data-token="player:a"] .grid-token-preview-ring').exists()).toBe(false)
+    expect(wrapper.find('[data-token="enemy:b"] .grid-token-preview-ring').exists()).toBe(true)
+    expect(wrapper.find('[data-token="enemy:b"] .grid-token-zone-ring').exists()).toBe(false)
+  })
 })

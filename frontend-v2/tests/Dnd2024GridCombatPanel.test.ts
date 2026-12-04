@@ -6,7 +6,7 @@ import { i18n } from '../src/i18n'
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(), submit: vi.fn(), decide: vi.fn(), plan: vi.fn(), api: vi.fn(),
-  locale: 'en',
+  preview: vi.fn(), locale: 'en',
 }))
 
 vi.mock('../src/api/client', async importOriginal => ({
@@ -16,6 +16,7 @@ vi.mock('../src/api/client', async importOriginal => ({
 vi.mock('../src/features/rulesets/dnd2024/api', () => ({
   fetchRulesetAvailableActions: mocks.fetch,
   submitRulesetIntent: mocks.submit,
+  previewRulesetCast: mocks.preview,
   resolveRulesetDecision: mocks.decide,
   planRulesetTemporaryEncounter: mocks.plan,
 }))
@@ -111,6 +112,9 @@ describe('D&D 2024 grid combat panel', () => {
     vi.clearAllMocks()
     mocks.api.mockRejectedValue(new Error('no portraits'))
     mocks.submit.mockResolvedValue(gridResponse())
+    mocks.preview.mockResolvedValue({
+      ok: true, preview: true, version: 1, result: { affected: ['enemy:goblin-1'] },
+    })
   })
 
   it('renders the grid board instead of the theater track when the server declares grid', async () => {
@@ -253,6 +257,98 @@ describe('D&D 2024 grid combat panel', () => {
     // 被拒的入口。卡片上留一句说明。
     expect(wrapper.find('[data-testid="combat-spell-place"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="combat-spell-place-theater"]').text()).toContain('no origin')
+    wrapper.unmount()
+  })
+
+  // ---- S0-GEO4 step 3: who the cast would touch, before committing -------
+
+  /** 预览有 250ms 防抖：等它越过窗口，再把响应刷回来。 */
+  async function settlePreview(): Promise<void> {
+    await flushPromises()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await flushPromises()
+  }
+
+  it('rings the creatures the dry-run says the area would hit', async () => {
+    const wrapper = await mountPanel(gridResponse(true, [FIREBALL]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    await wrapper.get('[data-place-cell="4,4"]').trigger('click')
+    await settlePreview()
+
+    // 预览走的是提交同一个载荷，只是多一个 `preview`：否则"预览的这次施放"
+    // 和"能提交的那次"就不是同一个意图。
+    expect(mocks.preview).toHaveBeenCalledTimes(1)
+    const intent = mocks.preview.mock.calls[0]![1] as Record<string, unknown>
+    expect(intent.type).toBe('cast_spell')
+    expect(intent.area_origin).toEqual({ x: 4.5, y: 4.5 })
+    expect(intent.preview).toBe(true)
+
+    expect(wrapper.find('[data-token="enemy:goblin-1"] .grid-token-preview-ring').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="combat-spell-preview"]').text()).toContain('Would hit')
+    expect(wrapper.get('[data-testid="combat-spell-preview"]').text()).toContain('Goblin')
+    wrapper.unmount()
+  })
+
+  it('does not ring anyone when the dry-run names nobody', async () => {
+    mocks.preview.mockResolvedValue({ ok: true, preview: true, version: 1, result: { affected: [] } })
+    const wrapper = await mountPanel(gridResponse(true, [FIREBALL]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    await wrapper.get('[data-place-cell="2,2"]').trigger('click')
+    await settlePreview()
+
+    expect(wrapper.find('.grid-token-preview-ring').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="combat-spell-preview-none"]').text()).toContain('Nothing is inside')
+    wrapper.unmount()
+  })
+
+  it('drops a preview computed against a state version the fight has left behind', async () => {
+    mocks.preview.mockResolvedValue({
+      ok: true, preview: true, version: 99, result: { affected: ['enemy:goblin-1'] },
+    })
+    const wrapper = await mountPanel(gridResponse(true, [FIREBALL]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    await wrapper.get('[data-place-cell="4,4"]').trigger('click')
+    await settlePreview()
+
+    // 名单是对旧局面算的：画上去就等于告诉玩家"这一球现在还会罩住它"。
+    expect(wrapper.find('.grid-token-preview-ring').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="combat-spell-preview"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('says why the point would be refused instead of showing an empty area', async () => {
+    mocks.preview.mockRejectedValue(
+      new Error('area_origin is 200 ft away; the spell reaches 150 ft'),
+    )
+    const wrapper = await mountPanel(gridResponse(true, [FIREBALL]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    await wrapper.get('[data-place-cell="9,9"]').trigger('click')
+    await settlePreview()
+
+    expect(wrapper.get('[data-testid="combat-spell-preview-error"]').text()).toContain('200 ft away')
+    expect(wrapper.find('.grid-token-preview-ring').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('clears the ring when the player switches spell', async () => {
+    const wrapper = await mountPanel(gridResponse(true, [FIREBALL, SLEEP]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    await wrapper.get('[data-place-cell="4,4"]').trigger('click')
+    await settlePreview()
+    expect(wrapper.find('.grid-token-preview-ring').exists()).toBe(true)
+
+    const cards = wrapper.findAll('.quick-card')
+    await cards[1]!.trigger('click')
+    await settlePreview()
+
+    // 换法术清掉落点，预览也就没有"这一次"可回答了。
+    expect(wrapper.find('.grid-token-preview-ring').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="combat-spell-preview"]').exists()).toBe(false)
     wrapper.unmount()
   })
 })

@@ -5,15 +5,20 @@ import { combatCopy } from '../combatCopy'
 import type { GridPoint } from './battleView'
 
 /**
- * "Pick where the area lands" row for a spell card (S0-GEO4 step 2).
+ * "Pick where the area lands" row for a spell card (S0-GEO4 step 2), plus the
+ * dry-run's answer (step 3).
  *
  * Only the row: the point itself is taken from the board (`pickCell` →
  * `useGridCombat.chooseOrigin`), and whether the entry exists at all is the
  * panel's call (`canPlace` needs a board, my turn and an un-turned shape). Kept
  * as a component so the combat panel stops growing: it is already at the size
  * ratchet.
+ *
+ * The summary names the creatures the server said would be hit. It shows no
+ * damage or save numbers on purpose: a preview rolls seeded dice, so those
+ * numbers are not what the real cast will roll (§7.1).
  */
-defineProps<{
+const props = defineProps<{
   canPlace: boolean
   placing: boolean
   origin: GridPoint | null
@@ -21,11 +26,18 @@ defineProps<{
   theater: boolean
   /** `subject: chosen` — the area still names its victims (Sleep). */
   needsChosen: boolean
+  /** Display names of the creatures the dry-run named, in server order. */
+  affectedNames: string[]
+  /** A dry-run is in flight; don't say "nobody" while we don't know yet. */
+  previewPending: boolean
+  /** The placement would be rejected (range, off board); the server's words. */
+  previewError: string
 }>()
 const emit = defineEmits<{ toggle: []; clear: [] }>()
 
 const { locale } = useLocale()
 const copy = computed(() => combatCopy(locale.value))
+const affectedText = computed(() => props.affectedNames.join(copy.value.placeListSep))
 </script>
 
 <template>
@@ -56,6 +68,22 @@ const copy = computed(() => combatCopy(locale.value))
   <p v-if="placing" class="dock-hint" data-testid="combat-spell-place-hint">{{ copy.placeHint }}</p>
   <p v-else-if="theater" class="dock-hint" data-testid="combat-spell-place-theater">{{ copy.placeTheater }}</p>
   <p v-else-if="origin && needsChosen" class="dock-hint">{{ copy.placeNeedsChosen }}</p>
+  <template v-if="origin && !placing">
+    <p v-if="previewError" class="dock-hint place-warn" data-testid="combat-spell-preview-error">
+      {{ previewError }}
+    </p>
+    <template v-else-if="affectedNames.length">
+      <p class="place-summary" data-testid="combat-spell-preview">
+        {{ copy.placePreview }}：{{ affectedText }}
+      </p>
+      <p class="dock-hint" data-testid="combat-spell-preview-note">{{ copy.placePreviewNote }}</p>
+    </template>
+    <p
+      v-else-if="!previewPending"
+      class="dock-hint"
+      data-testid="combat-spell-preview-none"
+    >{{ copy.placePreviewNone }}</p>
+  </template>
 </template>
 
 <style scoped>
@@ -80,5 +108,7 @@ const copy = computed(() => combatCopy(locale.value))
 .place-toggle:hover { border-color: #e4b75e; color: #ffe5a8; }
 .place-toggle.active { border-color: #e4b75e; background: rgb(60 44 16 / 70%); color: #ffe5a8; }
 .place-origin { color: #e4b75e; font-size: 12px; font-variant-numeric: tabular-nums; }
+.place-summary { grid-column: 1 / -1; margin: 0; color: #ffe5a8; font-size: 12px; line-height: 1.5; }
+.place-warn { color: #ff9a8a; }
 .dock-hint { grid-column: 1 / -1; margin: 0; color: #8fa0ac; font-size: 12px; line-height: 1.5; }
 </style>

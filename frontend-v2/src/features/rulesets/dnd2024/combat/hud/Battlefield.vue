@@ -27,6 +27,8 @@ const props = defineProps<{
   floaters?: Floater[]
   grid?: GridCombat
   moveActive?: boolean
+  /** Server-named ids the dry-run says this cast would touch (S0-GEO4 step 3). */
+  previewAffected?: string[]
 }>()
 const emit = defineEmits<{
   selectToken: [id: string]
@@ -61,6 +63,7 @@ const placement = computed<PlacementState | null>(() => {
     :labels="labels"
     :floaters="floaters"
     :placement="placement"
+    :preview-affected="previewAffected"
     @select-token="emit('selectToken', $event)"
     @choose-cell="emit('chooseCell', $event)"
     @pick-cell="(cell, atIntersection) => emit('pickCell', cell, atIntersection)"

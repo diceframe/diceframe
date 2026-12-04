@@ -15,6 +15,7 @@ import type {
   RulesetRitualResponse,
   RestDecisionResponse,
   RulesetGameplayResponse,
+  RulesetIntentPreviewResponse,
   RulesetTemporaryEncounterResponse,
   SpellPreparationOptionsResponse,
 } from '@/api/types'
@@ -364,6 +365,19 @@ export function submitRulesetIntent(
   return api<RulesetGameplayResponse>(
     `/games/${encodeURIComponent(gameKey)}/intents`,
     { method: 'POST', body: JSON.stringify(intent) },
+  )
+}
+
+// 施法预览：同一条 `/intents`，只是带上 `preview`，服务端在隔离副本上解析、
+// 不应用、不落盘（S0-GEO4 G4-1）。区域覆盖范围在本仓只有一个答案，所以它是
+// 同一条链上的一个分支，而不是第二个几何入口。
+export function previewRulesetCast(
+  gameKey: string,
+  intent: JsonObject,
+): Promise<RulesetIntentPreviewResponse> {
+  return api<RulesetIntentPreviewResponse>(
+    `/games/${encodeURIComponent(gameKey)}/intents`,
+    { method: 'POST', body: JSON.stringify({ ...intent, preview: true }) },
   )
 }
 

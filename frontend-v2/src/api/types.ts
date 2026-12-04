@@ -1950,6 +1950,29 @@ export interface RulesetGameplayResponse {
   }
 }
 
+/**
+ * A cast the server resolved **without applying** (`preview: true`).
+ *
+ * Deliberately not a `RulesetGameplayResponse`: the state was not touched, so
+ * there is no `gameplay` block to hand back — returning one would suggest the
+ * client should adopt it. `version` is the state version the preview was
+ * computed against; a mismatch means the fight moved and the answer is stale.
+ */
+export interface RulesetIntentPreviewResponse {
+  ok: boolean
+  preview?: boolean
+  version?: number
+  code?: string
+  error?: string
+  result?: {
+    applied?: boolean
+    /** Who this cast would touch, named by the server from the projected batch. */
+    affected?: string[]
+    resolved_event_batches?: JsonObject[]
+    event_batch?: JsonObject
+  }
+}
+
 export interface RulesetBuilderChoicesResponse {
   ok: boolean
   rule_id: string

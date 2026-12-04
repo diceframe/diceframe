@@ -39,6 +39,11 @@ const props = defineProps<{
    * point; a chosen point keeps the template on screen after the picker closes.
    */
   placement?: PlacementState | null
+  /**
+   * Who the dry-run says this cast would touch (step 3), server-named. The ring
+   * is drawn dashed on purpose: it is a prediction, not a settled fact.
+   */
+  previewAffected?: string[]
 }>()
 const emit = defineEmits<{
   selectToken: [id: string]
@@ -450,6 +455,9 @@ function shortName(name: string): string {
 function floatersFor(id: string): Floater[] {
   return (props.floaters || []).filter(item => item.targetId === id)
 }
+
+// 预览名单是服务端给的 id，这里只做"画不画环"的查表，不判断谁该在里面。
+const previewIds = computed(() => new Set(props.previewAffected || []))
 
 // Precompute per-token geometry, sanitised clip ids and derived labels once per
 // render instead of re-running tokenBox()/replace() dozens of times per token
@@ -887,6 +895,13 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
             v-if="item.token.zoneIds.length"
             class="grid-token-zone-ring"
             :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r + 7"
+          />
+
+          <!-- S0-GEO4 step 3: 预览会罩住谁。虚线，因为它是预测而不是结算事实。 -->
+          <circle
+            v-if="previewIds.has(item.token.id)"
+            class="grid-token-preview-ring"
+            :cx="item.box.cx" :cy="item.box.cy" :r="item.box.r + 10"
           />
 
           <!-- Current turn aura + rotating ring -->
@@ -1463,4 +1478,6 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
 }
 /* S0-GEO2：真实受区域影响的单位（服务器按单位层判定算好）。 */
 .grid-token-zone-ring { fill: none; stroke: #8fd0ff; stroke-width: 2; opacity: .9; pointer-events: none; }
+/* 预览环用金色虚线，与"已经在区域内"的蓝实线区分：一个是会发生，一个是已发生。 */
+.grid-token-preview-ring { fill: none; stroke: #e4b75e; stroke-width: 2; stroke-dasharray: 5 4; opacity: .95; pointer-events: none; }
 </style>
