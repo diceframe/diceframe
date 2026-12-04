@@ -27,6 +27,27 @@ TIERS = ("low", "moderate", "high")
 #: leaves open-ended. Naming it is what lets callers refuse instead of guessing.
 DIFFICULTIES = ("low", "moderate", "high", "beyond")
 
+#: What a designer's label is supposed to mean, in budget terms.
+#:
+#: Preset ``difficulty`` is a word someone typed about intent; the tier is what
+#: the numbers say. Keeping the two vocabularies apart is deliberate -- a
+#: preview reports both and never translates one into the other -- but an audit
+#: still needs a stated convention to call a label a lie. That convention is
+#: this table, and only this table: the tier words are not labels, so a preset
+#: written as ``"low"`` is a vocabulary error rather than an accepted alias.
+LABEL_TIERS: Mapping[str, str] = {
+    "story": "low",
+    "standard": "moderate",
+    "challenging": "high",
+    "lethal": "beyond",
+}
+
+
+def tier_for_label(label: str) -> str:
+    """The tier a declared label stands for, or ``""`` for an unknown word."""
+
+    return LABEL_TIERS.get(str(label or "").strip(), "")
+
 #: CR is written as a label ("1/8"), not a number, and 0.125 compares fine.
 _CR_ALIASES = {"0.0": "0", "0.125": "1/8", "0.25": "1/4", "0.5": "1/2"}
 

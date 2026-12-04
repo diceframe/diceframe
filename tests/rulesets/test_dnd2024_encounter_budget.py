@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from src.rulesets.bundle import RulesetBundleLoader
 from src.rulesets.dnd2024.encounters import (
+    LABEL_TIERS,
     EncounterBudgetError,
     creature_xp,
     difficulty_of,
@@ -125,7 +128,13 @@ def test_a_party_carrying_more_than_two_enemies_each_is_warned(budget) -> None:
 
 
 def test_the_shipped_presets_agree_with_their_labels(budget) -> None:
-    """审计的结论要能在用例里复现：标签与实算一致。"""
+    """标签是设计者写的词，档位是算出来的——用一张表把两者对上。
+
+    ``difficulty`` 只认内容契约的四个词（story / standard / challenging /
+    lethal）。把预算词（low / moderate / high）写进这个字段曾经"看起来更准"，
+    实际是合并了两套词表：预览里两个词并列输出，就是为了不让人把标签读成
+    档位。所以这里既查词表归属，也查它声明的那一档确实是算出来的那一档。
+    """
 
     bundle = _bundle()
     catalog = _catalog()
@@ -141,4 +150,25 @@ def test_the_shipped_presets_agree_with_their_labels(budget) -> None:
 
     assert rows, "the SRD bundle must ship training encounters"
     for name, declared, computed in rows:
-        assert declared == computed, name
+        assert declared in LABEL_TIERS, f"{name}: {declared!r} is not a content label"
+        assert computed == LABEL_TIERS[declared], name
+
+
+def test_the_encounter_audit_passes_on_the_shipped_content() -> None:
+    """审计脚本要真的被跑一次：没人执行的检查等于没有检查。
+
+    ``scripts/audit_encounters.py`` 不是 workflow 的一步（改 ``.github/`` 需要
+    另一套权限），所以它由这里代跑。它管的是用例不容易覆盖的两件事：标签与
+    实算档位是否一致，以及预设/遭遇档里的 ``creature`` 是否都指向目录里真实
+    存在的怪。任何一条破了都该让 CI 红。
+    """
+
+    script = ROOT / "scripts" / "audit_encounters.py"
+    completed = subprocess.run(
+        [sys.executable, str(script), "--level", "3", "--strict"],
+        capture_output=True, text=True, cwd=ROOT,
+    )
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0, output
+    assert "unresolved" not in output.lower(), output
+    assert "disagree with their declared difficulty" not in output, output

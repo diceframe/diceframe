@@ -17,8 +17,10 @@ from .budget import (
     difficulty_of,
     normalize_cr,
     party_budget,
+    LABEL_TIERS,
     party_levels_from_instance,
     roster_xp,
+    tier_for_label,
     verdict_of,
 )
 from .gate import EncounterPricing, GateResult, PeerBounds, peer_bounds
@@ -38,6 +40,7 @@ from .tables import (
 
 __all__ = [
     "DIFFICULTIES",
+    "LABEL_TIERS",
     "TIERS",
     "EncounterBudget",
     "EncounterBudgetError",
@@ -70,6 +73,7 @@ __all__ = [
     "roster_xp",
     "sample_encounter",
     "sample_row",
+    "tier_for_label",
     "uses_creature_refs",
     "verdict_of",
 ]
