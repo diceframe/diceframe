@@ -89,6 +89,7 @@ const FIREBALL = {
   spell_ref: 'spell:fireball', name: 'Fireball', level: 3, casting_time: 'Action', range: 150,
   mode: 'area', available_slot_levels: [3], target_side: 'enemy', target_count: 1,
   shape: 'sphere', origin_mode: 'center', size_ft: 20, chosen_subject: false,
+  area_anchor: 'target',
 }
 
 // 同一个形状、同一环阶，唯一的区别是结算规则里的 `subject: chosen`。
@@ -96,6 +97,7 @@ const SLEEP = {
   spell_ref: 'spell:sleep', name: 'Sleep', level: 1, casting_time: 'Action', range: 60,
   mode: 'area', available_slot_levels: [1], target_side: 'enemy', target_count: 1,
   shape: 'sphere', origin_mode: 'center', size_ft: 5, chosen_subject: true,
+  area_anchor: 'target',
 }
 
 async function mountPanel(data: unknown) {
@@ -247,6 +249,29 @@ describe('D&D 2024 grid combat panel', () => {
     wrapper.unmount()
   })
 
+  it('names the creature a point-less cast centers on, and previews that cast', async () => {
+    const wrapper = await mountPanel(gridResponse(true, [FIREBALL]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await settlePreview()
+
+    // G4-4：没有落点也能施放，球落在第一个被选者身上。卡片不说，玩家会以为
+    // 自己放在空地，实际球贴着那只怪。
+    expect(wrapper.get('[data-testid="combat-spell-anchor"]').text()).toContain('Goblin')
+    // 这条回落同样"是一次施放"，所以也预览——步 3 的门槛是"有落点才问"。
+    const intent = mocks.preview.mock.calls.at(-1)![1] as Record<string, unknown>
+    expect(intent.preview).toBe(true)
+    expect(intent.area_origin).toBeUndefined()
+    expect(intent.target_id).toBe('enemy:goblin-1')
+    expect(wrapper.get('[data-testid="combat-spell-preview"]').text()).toContain('Goblin')
+
+    // 选了落点，球心就由落点决定：回落那句话必须消失，否则两种说法同时在场。
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    await wrapper.get('[data-place-cell="4,4"]').trigger('click')
+    await settlePreview()
+    expect(wrapper.find('[data-testid="combat-spell-anchor"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('offers no point picker on the one-dimensional track', async () => {
     const data = gridResponse(true, [FIREBALL]) as any
     data.gameplay.combat.position_mode = 'theater'
@@ -278,8 +303,8 @@ describe('D&D 2024 grid combat panel', () => {
 
     // 预览走的是提交同一个载荷，只是多一个 `preview`：否则"预览的这次施放"
     // 和"能提交的那次"就不是同一个意图。
-    expect(mocks.preview).toHaveBeenCalledTimes(1)
-    const intent = mocks.preview.mock.calls[0]![1] as Record<string, unknown>
+    expect(mocks.preview).toHaveBeenCalled()
+    const intent = mocks.preview.mock.calls.at(-1)![1] as Record<string, unknown>
     expect(intent.type).toBe('cast_spell')
     expect(intent.area_origin).toEqual({ x: 4.5, y: 4.5 })
     expect(intent.preview).toBe(true)
@@ -334,21 +359,25 @@ describe('D&D 2024 grid combat panel', () => {
     wrapper.unmount()
   })
 
-  it('clears the ring when the player switches spell', async () => {
+  it('asks a new question when the player switches spell', async () => {
     const wrapper = await mountPanel(gridResponse(true, [FIREBALL, SLEEP]))
     await wrapper.get('[data-tile="spell"]').trigger('click')
     await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
     await wrapper.get('[data-place-cell="4,4"]').trigger('click')
     await settlePreview()
-    expect(wrapper.find('.grid-token-preview-ring').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="combat-spell-origin"]').exists()).toBe(true)
 
     const cards = wrapper.findAll('.quick-card')
     await cards[1]!.trigger('click')
     await settlePreview()
 
-    // 换法术清掉落点，预览也就没有"这一次"可回答了。
-    expect(wrapper.find('.grid-token-preview-ring').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="combat-spell-preview"]').exists()).toBe(false)
+    // 换法术清掉落点：上一个法术的落点不能跟着走。
+    expect(wrapper.find('[data-testid="combat-spell-origin"]').exists()).toBe(false)
+    // 步 4 之后"没有落点"不等于"没有问题"：回落让新法术同样可预览，所以这里
+    // 要断言换了一条问题，而不是没有答案。
+    const intent = mocks.preview.mock.calls.at(-1)![1] as Record<string, unknown>
+    expect(intent.spell_ref).toBe('spell:sleep')
+    expect(intent.area_origin).toBeUndefined()
     wrapper.unmount()
   })
 })

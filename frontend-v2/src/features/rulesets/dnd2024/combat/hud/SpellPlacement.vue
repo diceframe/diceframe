@@ -26,6 +26,12 @@ const props = defineProps<{
   theater: boolean
   /** `subject: chosen` — the area still names its victims (Sleep). */
   needsChosen: boolean
+  /**
+   * Name of the creature the area will center on **without** a picked point
+   * (G4-4's fallback), or `''` when that fallback does not apply (the server
+   * says so with `area_anchor`, the card does not guess from the shape).
+   */
+  anchorName: string
   /** Display names of the creatures the dry-run named, in server order. */
   affectedNames: string[]
   /** A dry-run is in flight; don't say "nobody" while we don't know yet. */
@@ -38,6 +44,10 @@ const emit = defineEmits<{ toggle: []; clear: [] }>()
 const { locale } = useLocale()
 const copy = computed(() => combatCopy(locale.value))
 const affectedText = computed(() => props.affectedNames.join(copy.value.placeListSep))
+const anchorText = computed(() => copy.value.placeAnchor.replace('{name}', props.anchorName))
+// 没有落点也可能有一次施放可看：回落把区域放在第一个被选者身上时，预览同样
+// 在问"会罩住谁"。判据与面板一致——有落点，或有锚点。
+const hasCast = computed(() => Boolean(props.origin || props.anchorName))
 </script>
 
 <template>
@@ -67,8 +77,9 @@ const affectedText = computed(() => props.affectedNames.join(copy.value.placeLis
   </div>
   <p v-if="placing" class="dock-hint" data-testid="combat-spell-place-hint">{{ copy.placeHint }}</p>
   <p v-else-if="theater" class="dock-hint" data-testid="combat-spell-place-theater">{{ copy.placeTheater }}</p>
+  <p v-else-if="anchorName" class="dock-hint" data-testid="combat-spell-anchor">{{ anchorText }}</p>
   <p v-else-if="origin && needsChosen" class="dock-hint">{{ copy.placeNeedsChosen }}</p>
-  <template v-if="origin && !placing">
+  <template v-if="hasCast && !placing">
     <p v-if="previewError" class="dock-hint place-warn" data-testid="combat-spell-preview-error">
       {{ previewError }}
     </p>

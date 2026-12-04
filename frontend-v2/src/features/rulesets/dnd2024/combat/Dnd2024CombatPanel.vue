@@ -39,7 +39,7 @@ import MoveDock from './hud/MoveDock.vue'
 import SpellPlacement from './hud/SpellPlacement.vue'
 import { battleDistance, buildBattleTokens, UNTURNED_AREA_SHAPES } from './hud/battleView'
 import { useGridCombat, type PlaceableArea } from './hud/useGridCombat'
-import { buildCastPayload } from './hud/spellPayload'
+import { buildCastPayload, fallbackAnchorName } from './hud/spellPayload'
 import { useSpellPreview } from './hud/useSpellPreview'
 import { useCapabilityDock } from './useCapabilityDock'
 import { useCombatPortraits } from './useCombatPortraits'
@@ -528,10 +528,11 @@ const spellCastPayload = computed<JsonObject | null>(() => {
 })
 
 // 步 3：选完落点后问一次"会罩住谁"。名单由服务端从它自己的批次里读，面板只高亮。
-// 没有落点就不问：这时还没有"这一片区域"可看，点名型法术的回落（G4-4）也不需要预览。
+// 步 4：没有落点时回落把区域放在第一个被选者身上，那同样是一次可发的施放，所以
+// "有落点，或能选落点且点了目标"就问；两者都没有等于"球在自己脚下"，那是另一件事。
 const spellPreview = useSpellPreview({
   gameKey: computed(() => props.gameKey),
-  payload: computed(() => (grid.originPoint ? spellCastPayload.value : null)),
+  payload: computed(() => (grid.originPoint || (grid.canPlace && selectedSpellTargets.value.some(Boolean)) ? spellCastPayload.value : null)),
   version: computed(() => Number(gameplay.value?.state_version || 0)),
   enabled: computed(() => !busy.value),
   send: (gameKey, intent) => previewRulesetCast(gameKey, intent),
@@ -1544,6 +1545,7 @@ onMounted(() => {
                   :origin="grid.originPoint"
                   :theater="Boolean(gridSpellPlaceable) && combat.position_mode === 'theater'"
                   :needs-chosen="Boolean(selectedSpell?.chosen_subject)"
+                  :anchor-name="fallbackAnchorName(selectedSpell, selectedSpellTargets, grid.originPoint, grid.canPlace, targetName)"
                   :affected-names="previewNames"
                   :preview-pending="spellPreview.loading"
                   :preview-error="spellPreview.error"

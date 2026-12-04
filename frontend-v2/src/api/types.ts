@@ -1515,6 +1515,13 @@ export interface RulesetCombatSpell extends JsonObject {
    */
   shape?: string
   origin_mode?: 'center' | 'face'
+  /**
+   * Where the area starts when the player picks **no** point (G4-4 keeps the
+   * old "aim at a creature" fallback): `'target'` = the first creature the
+   * player named, `'self'` = the caster (face-origin cube, cone, line). The
+   * server names it because the card cannot tell from the shape alone.
+   */
+  area_anchor?: 'target' | 'self'
   size_ft?: number
   length_ft?: number
   width_ft?: number

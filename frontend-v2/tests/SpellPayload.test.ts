@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildCastPayload } from '../src/features/rulesets/dnd2024/combat/hud/spellPayload'
+import { buildCastPayload, fallbackAnchorName } from '../src/features/rulesets/dnd2024/combat/hud/spellPayload'
 
 /**
  * One builder for both the staged intent and the dry-run (S0-GEO4 step 3).
@@ -92,5 +92,43 @@ describe('cast payload', () => {
       spend_luck: true, overchannel: true,
     })
     expect(payload!.target_id).toBeUndefined()
+  })
+})
+
+/**
+ * G4-4: without a point, the area centers on the first creature the player
+ * named — but only for the shapes whose source is not the caster. Which is
+ * which is the server's `area_anchor`; the card must not re-derive it.
+ */
+const nameOf = (id: string) => ({ 'enemy:goblin-1': 'Goblin', 'enemy:wolf-1': 'Wolf' }[id] ?? id)
+
+describe('the creature a point-less cast centers on', () => {
+  it('names the first target when the server says the area anchors there', () => {
+    const spell = { ...FIREBALL, area_anchor: 'target' }
+    const name = fallbackAnchorName(spell, ['enemy:wolf-1', 'enemy:goblin-1'], null, true, nameOf)
+
+    // "第一个被选者"是按点名顺序，不是按 id 排序：卡片说的就是球落的那只。
+    expect(name).toBe('Wolf')
+  })
+
+  it('says nothing once the player picked a point', () => {
+    const spell = { ...FIREBALL, area_anchor: 'target' }
+    expect(fallbackAnchorName(spell, ['enemy:goblin-1'], { x: 4.5, y: 4.5 }, true, nameOf)).toBe('')
+  })
+
+  it('says nothing for a shape that starts on the caster', () => {
+    const spell = { ...THUNDERWAVE, area_anchor: 'self' }
+    expect(fallbackAnchorName(spell, ['enemy:goblin-1'], null, true, nameOf)).toBe('')
+  })
+
+  it('says nothing off the board or off the player turn', () => {
+    const spell = { ...FIREBALL, area_anchor: 'target' }
+    // 一维战场没有可放的区域，棋盘外的回合也没有可发的意图。
+    expect(fallbackAnchorName(spell, ['enemy:goblin-1'], null, false, nameOf)).toBe('')
+  })
+
+  it('says nothing when no creature was named', () => {
+    const spell = { ...FIREBALL, area_anchor: 'target' }
+    expect(fallbackAnchorName(spell, [''], null, true, nameOf)).toBe('')
   })
 })
