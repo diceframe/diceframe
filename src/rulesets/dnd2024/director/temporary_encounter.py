@@ -130,10 +130,14 @@ def _temporary_prompt(language: str) -> str:
     )
 
 
-def _generation_context(
+def generation_context(
     instance: Any, campaign: dict[str, Any], pricing: EncounterPricing,
 ) -> dict[str, Any]:
-    """生成输入只包含与当前敌情直接相关的信息，不携带整段冒险历史。"""
+    """生成输入只包含与当前敌情直接相关的信息，不携带整段冒险历史。
+
+    两个遭遇规划器（"写一场"与"挑一场"）共用这一份：队伍、场景、最近叙述与
+    敌情理应是同一批事实，否则同一个模型会在两条路径上看到两个队伍。
+    """
 
     players = getattr(instance, "players", {}) or {}
     members: list[dict[str, Any]] = []
@@ -331,7 +335,7 @@ async def plan_temporary_encounter(
         raise ValueError("未配置可用的 AI 服务商")
     language = str(getattr(instance, "language", "") or "")
     context = json.dumps(
-        _generation_context(instance, campaign, pricing),
+        generation_context(instance, campaign, pricing),
         ensure_ascii=False, separators=(",", ":"),
     )
     response = await llm_client.call_tools(
