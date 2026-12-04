@@ -1315,6 +1315,7 @@ async function removeBinding(bindingId: string) {
     <ContentPageHeader
       compact
       data-testid="lorebook-header"
+      guide-id="lorebook"
       kicker="WORLD LORE"
       :title="copy.pageTitle"
       :description="game ? `${t('currentSave')}: ${game}` : t('standaloneLorebookHint')"

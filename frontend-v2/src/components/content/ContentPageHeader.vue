@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useLocale } from '@/composables/useLocale'
+import PageGuide from './PageGuide.vue'
+import type { PageGuideId } from '@/features/onboarding/pageGuideCopy'
 
 const props = defineProps<{
   kicker: string
@@ -9,6 +11,8 @@ const props = defineProps<{
   headingAriaLabel?: string
   compact?: boolean
   alwaysShowKicker?: boolean
+  /** Shows the collapsible "what you can do here" guide for this page. */
+  guideId?: PageGuideId
 }>()
 const { locale } = useLocale()
 // In English the kicker and title are both English and often repeat each other —
@@ -33,11 +37,13 @@ const showKicker = computed(() => Boolean(props.alwaysShowKicker) || locale.valu
       </div>
     </div>
     <div v-if="$slots.actions" class="content-page-heading-actions"><slot name="actions" /></div>
+    <div v-if="guideId" class="content-page-heading-guide"><PageGuide :guide-id="guideId" /></div>
   </header>
 </template>
 
 <style scoped>
-.content-page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; min-width: 0; margin: 0 0 18px; padding: 10px 0 14px; border-bottom: 1px solid var(--df-border-soft); }
+.content-page-heading { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px; min-width: 0; margin: 0 0 18px; padding: 10px 0 14px; border-bottom: 1px solid var(--df-border-soft); }
+.content-page-heading-guide { flex: 1 0 100%; min-width: 0; }
 .content-page-heading.is-compact { margin: 0 0 14px; padding: 6px 0 12px; }
 .content-page-heading-main { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 1 1 auto; }
 .content-page-heading-leading { flex: none; display: inline-flex; align-items: center; padding-top: 2px; }
@@ -49,5 +55,5 @@ const showKicker = computed(() => Boolean(props.alwaysShowKicker) || locale.valu
 .content-page-heading .view-intro { margin: 6px 0 0; max-width: 68ch; color: var(--df-text-muted); font-size: 14px; line-height: 1.55; }
 .content-page-heading .view-intro-compact { font-size: 13px; margin-top: 4px; }
 .content-page-heading-actions { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-@media (max-width: 760px) { .content-page-heading { align-items: stretch; flex-direction: column; gap: 12px; padding-top: 6px; } .content-page-heading-actions { width: 100%; } }
+@media (max-width: 760px) { .content-page-heading { align-items: stretch; flex-direction: column; gap: 12px; padding-top: 6px; } .content-page-heading-actions { width: 100%; } .content-page-heading-guide { flex: 0 0 auto; width: 100%; } }
 </style>

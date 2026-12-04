@@ -2,7 +2,7 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { api, apiBlob, errorMessage } from '@/api/client'
-import type { BatchDeleteGamesResponse, GameMutationResponse, GamesResponse, GameSummary, SceneImageRef } from '@/api/types'
+import type { AppConfig, BatchDeleteGamesResponse, GameMutationResponse, GamesResponse, GameSummary, SceneImageRef } from '@/api/types'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale } from '@/composables/useLocale'
@@ -10,7 +10,7 @@ import { clearCurrentGame, rememberCurrentGame } from '@/stores/gameContext'
 import { NIcon } from 'naive-ui'
 import {
   CompassOutline, EnterOutline, RefreshOutline, DownloadOutline, TrashOutline,
-  LinkOutline, ImageOutline, HelpCircleOutline,
+  LinkOutline, ImageOutline,
   SearchOutline, GridOutline, ListOutline,
 } from '@vicons/ionicons5'
 import PeerConnectModal from '@/features/peer/PeerConnectModal.vue'
@@ -25,10 +25,9 @@ import Card from '@/components/ui/Card.vue'
 import GameGlyph, { type GameGlyphName } from '@/components/icons/GameGlyph.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import GameSceneImageDialog from '@/components/common/GameSceneImageDialog.vue'
-import GettingStartedCard from '@/features/onboarding/GettingStartedCard.vue'
-import { gettingStartedCopy } from '@/features/onboarding/copy'
-import { useGettingStartedGuide } from '@/features/onboarding/useGettingStartedGuide'
+import SetupChecklist from '@/features/onboarding/SetupChecklist.vue'
 import { appTourCopy } from '@/features/onboarding/tourCopy'
+import { isLlmConfigReady } from '@/utils/modelConfiguration'
 import { startAppTour } from '@/features/onboarding/useAppTour'
 
 const router = useRouter()
@@ -40,9 +39,7 @@ const coverTarget = ref<GameSummary | null>(null)
 const toast = useToast()
 const { confirm } = useConfirm()
 const { locale, t } = useLocale()
-const guideCopy = computed(() => gettingStartedCopy(locale.value))
 const tourCopy = computed(() => appTourCopy(locale.value))
-const { guideDismissed, guideCard, guideLauncher, dismissGuide, reopenGuide } = useGettingStartedGuide()
 const overviewCopy = computed(() => {
   const lang = locale.value
   if (lang === 'zh-CN') return { loading: '正在读取存档…', management: '存档管理', actions: '存档操作', selected: '已选择', adventureLibrary: '浏览内容' }
@@ -53,6 +50,9 @@ const overviewCopy = computed(() => {
 })
 
 const games = ref<GameSummary[]>(readOverviewGamesCache())
+const setupConfig = ref<AppConfig | null>(null)
+const setupError = ref('')
+const setupReady = computed(() => isLlmConfigReady(setupConfig.value || {}))
 const peerEntryVisible = ref(false)
 const saveSort = ref<SaveSortMode>('recent')
 const libraryQuery = ref('')
@@ -380,11 +380,24 @@ function onOverviewKeydown(event: KeyboardEvent) {
   }
 }
 
+async function loadSetupConfig(): Promise<void> {
+  try {
+    const config = await api<AppConfig>('/config')
+    if (overviewDisposed) return
+    setupConfig.value = config
+    setupError.value = ''
+  } catch (cause: unknown) {
+    if (overviewDisposed) return
+    setupError.value = errorMessage(cause)
+  }
+}
+
 function activateOverview() {
   if (overviewActive) return
   overviewActive = true
   overviewDisposed = false
   void load()
+  void loadSetupConfig()
   void loadPeerEntryVisibility()
   document.addEventListener('pointerdown', onOverviewPointerDown)
   document.addEventListener('keydown', onOverviewKeydown)
@@ -419,9 +432,6 @@ onBeforeUnmount(deactivateOverview)
           :description="t('overviewSubtitle')"
         >
           <template #title-actions>
-            <button ref="guideLauncher" type="button" class="overview-guide-launcher" data-df-ui="button" data-testid="overview-open-guide" @click="reopenGuide">
-              <NIcon :component="HelpCircleOutline" aria-hidden="true" />{{ guideCopy.reopen }}
-            </button>
             <button type="button" class="overview-guide-launcher" data-df-ui="button" data-testid="overview-start-tour" @click="startAppTour(locale)">
               <NIcon :component="CompassOutline" aria-hidden="true" />{{ tourCopy.replay }}
             </button>
@@ -430,7 +440,7 @@ onBeforeUnmount(deactivateOverview)
             <div class="overview-actions">
               <button data-testid="overview-open-join" class="overview-entry-action peer-launch-button" @click="peerModalOpen = true"><NIcon :component="LinkOutline" />{{ t('friendJoinTitle') }}</button>
               <RouterLink data-testid="overview-adventure-library" class="overview-entry-action content-button" :to="{ name: 'library' }">{{ overviewCopy.adventureLibrary }}</RouterLink>
-              <button data-testid="overview-create-adventure" data-tour="create-game" class="overview-entry-action primary" @click="play('')">{{ t('createAdventure') }}</button>
+              <button data-testid="overview-create-adventure" data-tour="create-game" class="overview-entry-action" :class="{ primary: setupReady }" @click="play('')">{{ t('createAdventure') }}</button>
               <button v-if="error" data-testid="overview-load-retry" type="button" @click="load" :disabled="busy"><NIcon :component="RefreshOutline" />{{ t('retry') }}</button>
               <!-- With no archive yet the library toolbar does not exist, so keep
                    an import entry here as a small empty-state escape hatch. -->
@@ -440,13 +450,14 @@ onBeforeUnmount(deactivateOverview)
           </template>
         </ContentPageHeader>
 
-    <GettingStartedCard
-      v-if="!guideDismissed && !loading && !error"
+    <SetupChecklist
+      v-if="!loading && !error"
+      hide-when-ready
       data-df-theme-region="overview.guide"
-      ref="guideCard"
+      :config="setupConfig"
+      :error="setupError"
       :has-games="games.length > 0"
-      @connect="peerModalOpen = true"
-      @dismiss="dismissGuide"
+      @retry="loadSetupConfig"
     />
 
     <Card v-if="featuredGame" as="section" class="overview-featured" data-testid="overview-featured" data-df-theme-region="overview.featured">

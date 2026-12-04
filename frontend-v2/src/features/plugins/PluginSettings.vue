@@ -179,7 +179,7 @@ onMounted(async () => {
 
 <template>
   <section class="plugin-workspace">
-    <ContentPageHeader compact class="" kicker="EXTENSIONS" :title="t('settingsSectionPlugins')" :description="t('pluginWorkspaceSubtitle')">
+    <ContentPageHeader compact class="" guide-id="plugins" kicker="EXTENSIONS" :title="t('settingsSectionPlugins')" :description="t('pluginWorkspaceSubtitle')">
       <template #actions>
         <div class="plugin-header-actions">
           <NButton size="small" :loading="busy !== ''" @click="refreshPluginSurfaces">{{ t('refresh') }}</NButton>

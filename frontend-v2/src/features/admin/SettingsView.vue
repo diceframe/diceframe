@@ -35,6 +35,7 @@ import { useSpeechModelTest } from '@/features/admin/settings/useSpeechModelTest
 import ProviderModelRow from '@/features/admin/settings/ProviderModelRow.vue'
 import ProviderTestSection from '@/features/admin/settings/ProviderTestSection.vue'
 import HelpButton from '@/components/common/HelpButton.vue'
+import SetupChecklist from '@/features/onboarding/SetupChecklist.vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import { copyToClipboard } from '@/utils/clipboard'
 import { useTheme } from '@/composables/useTheme'
@@ -388,6 +389,15 @@ function selectSettingsSection(id: SettingsSectionId) {
   if (settingsNavNarrow.value) settingsNavOpen.value = false
   // A copied URL or refresh should reopen the section the user is viewing.
   void router.replace({ query: { ...route.query, section: id, focus: undefined } })
+}
+
+function openVoiceSettings(): void {
+  // Voices live on the General pane; jump there and let the route focus logic
+  // highlight the section so the split between model and voice stays traceable.
+  section.value = 'general'
+  if (settingsNavNarrow.value) settingsNavOpen.value = false
+  void router.replace({ query: { ...route.query, section: 'general', focus: 'tts' } })
+  void nextTick(() => document.getElementById('settings-tts')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
 }
 
 async function selectSearchResult(result: SettingsSearchResult) {
@@ -1233,7 +1243,7 @@ function redownloadUpdatePackage() {
   <section class="view settings-page reference-settings-page">
     <p v-if="store.error" class="error-banner">{{ store.error }}</p>
     <div class="settings-overview-grid">
-      <ContentPageHeader compact class="settings-page-heading" kicker="CONTROL ROOM" :title="t('settingsTitle')" :description="t('settingsSubtitle')">
+      <ContentPageHeader compact class="settings-page-heading" guide-id="settings" kicker="CONTROL ROOM" :title="t('settingsTitle')" :description="t('settingsSubtitle')">
         <template #actions>
           <NButton :loading="store.loading" @click="store.load()">{{ t('refresh') }}</NButton>
         </template>
@@ -1254,6 +1264,15 @@ function redownloadUpdatePackage() {
         </section>
       </details>
     </div>
+    <SetupChecklist
+      v-if="store.config"
+      scope="models"
+      compact
+      hide-when-ready
+      :config="store.config"
+      :error="store.error || ''"
+      @retry="store.load()"
+    />
     <div class="settings-layout">
       <aside
         class="settings-nav"
@@ -1429,7 +1448,16 @@ function redownloadUpdatePackage() {
                 <h3>{{ t('aiProviders') }}</h3>
                 <p>{{ t('aiProvidersHint') }}</p>
               </div>
-              <HelpButton :title="t('deepseekHelpTitle')">
+              <HelpButton :title="t('providerFieldHelpTitle')">
+                <h4>{{ t('providerFieldHelpTitle') }}</h4>
+                <ul>
+                  <li><strong>{{ t('providerName') }}</strong>: {{ t('providerFieldNameHelp') }}</li>
+                  <li><strong>Base URL</strong>: {{ t('providerFieldUrlHelp') }}</li>
+                  <li><strong>{{ t('apiFormat') }}</strong>: {{ t('providerFieldFormatHelp') }}</li>
+                  <li><strong>API Key</strong>: {{ t('providerFieldKeyHelp') }}</li>
+                  <li><strong>{{ t('providerModels') }}</strong>: {{ t('providerFieldModelsHelp') }}</li>
+                </ul>
+                <h4>{{ t('deepseekHelpTitle') }}</h4>
                 <h4>{{ t('deepseekHelpStep1Title') }}</h4>
                 <p>{{ t('deepseekHelpStep1TextBefore') }} <a href="https://platform.deepseek.com/" target="_blank" rel="noopener">{{ t('deepseekPlatform') }}</a>{{ t('deepseekHelpStep1TextAfter') }}</p>
                 <h4>{{ t('deepseekHelpStep2Title') }}</h4>
@@ -2155,6 +2183,7 @@ function redownloadUpdatePackage() {
             @test-tts="testTts(saveModelRouting)"
             @test-asr="testAsr(saveModelRouting)"
             @tts-voices-changed="loadTtsVoices"
+            @open-voices="openVoiceSettings"
           />
           </div>
 

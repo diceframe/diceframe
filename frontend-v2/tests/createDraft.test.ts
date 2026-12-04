@@ -3,7 +3,9 @@ import { setAccessToken } from '../src/api/client'
 import {
   clearAllCreateDraftsForTests,
   clearCreateDraft,
+  clearCreateDraftMemoryForTests,
   clearCreateDraftSession,
+  flushCreateDraftPersistence,
   loadCreateDraft,
   saveCreateDraft,
   setCreateDraftSession,
@@ -42,6 +44,31 @@ describe('create draft session', () => {
     expect(loadCreateDraft({ source: 'world:greymoor', seed: 'two' })).toBeNull()
     setCreateDraftSession('token-b')
     expect(loadCreateDraft({ source: 'world:greymoor', seed: 'one' })).toBeNull()
+  })
+
+  it('restores a draft after a reload through sessionStorage without files', () => {
+    setCreateDraftSession('token-a')
+    saveCreateDraft(
+      { source: 'overview:create', seed: '' },
+      snapshot({ name: 'Reload survivor', sceneImageFile: new File(['x'], 'cover.png', { type: 'image/png' }) }),
+    )
+    flushCreateDraftPersistence()
+
+    // Simulate a full page reload: the in-memory cache is gone, storage is not.
+    clearCreateDraftMemoryForTests()
+    const restored = loadCreateDraft({ source: 'overview:create', seed: '' })
+    expect(restored).toMatchObject({ name: 'Reload survivor', step: 3 })
+    expect(restored?.sceneImageFile).toBeNull()
+  })
+
+  it('drops persisted drafts for a previous authenticated session', () => {
+    setCreateDraftSession('token-a')
+    saveCreateDraft({ source: 'overview:create', seed: '' }, snapshot({ name: 'Old session' }))
+    flushCreateDraftPersistence()
+
+    setCreateDraftSession('token-b')
+    clearCreateDraftMemoryForTests()
+    expect(loadCreateDraft({ source: 'overview:create', seed: '' })).toBeNull()
   })
 
   it('clears the active session drafts through the auth lifecycle hook', () => {
