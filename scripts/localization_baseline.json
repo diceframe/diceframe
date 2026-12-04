@@ -9,7 +9,7 @@
     "src/commands": 693,
     "src/compat": 53,
     "src/content": 22,
-    "src/creator": 54,
+    "src/creator": 53,
     "src/docker_launcher": 9,
     "src/engine": 176,
     "src/engine/intent": 6,
@@ -29,13 +29,13 @@
     "src/rules": 51,
     "src/rulesets": 37,
     "src/rulesets/dnd2024": 85,
-    "src/tts": 49,
+    "src/tts": 48,
     "src/web_transport": 40,
     "src/web_transport/certificates": 52,
     "src/webui": 166,
     "src/webui/map_domain": 9,
-    "src/webui/routes": 38,
-    "src/webui/services": 578
+    "src/webui/routes": 37,
+    "src/webui/services": 575
   },
   "mechanics": {
     "src/engine/character_utils.py": 27,
