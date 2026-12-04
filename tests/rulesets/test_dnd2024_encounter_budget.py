@@ -13,6 +13,8 @@ from src.rulesets.dnd2024.encounters import (
     difficulty_of,
     load_budget,
     party_budget,
+    monster_records,
+    resolve_creature_refs,
     roster_xp,
     verdict_of,
 )
@@ -125,15 +127,15 @@ def test_a_party_carrying_more_than_two_enemies_each_is_warned(budget) -> None:
 def test_the_shipped_presets_agree_with_their_labels(budget) -> None:
     """审计的结论要能在用例里复现：标签与实算一致。"""
 
+    bundle = _bundle()
     catalog = _catalog()
+    records = monster_records(bundle)
     rows = []
-    for payload in _bundle().list("encounter_catalog"):
+    for payload in bundle.list("encounter_catalog"):
         for preset in payload.get("presets") or []:
-            roster = [
-                {k: v for k, v in enemy.items() if k != "id"}
-                for enemy in preset.get("enemies") or []
-                if isinstance(enemy, dict)
-            ]
+            # 预设引用目录条目（S1）：计价前必须先解析，否则拿到的是没有 cr 的引用。
+            enemies = resolve_creature_refs(records, preset.get("enemies") or [])
+            roster = [{k: v for k, v in enemy.items() if k != "id"} for enemy in enemies]
             verdict = verdict_of(roster, (3, 3, 3, 3), budget, catalog)
             rows.append((preset["id"], preset["difficulty"], verdict.difficulty))
 

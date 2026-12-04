@@ -29,6 +29,7 @@ from src.rulesets.dnd2024.combat.validation import validate_enemy_profiles
 from src.rulesets.dnd2024.director.temporary_encounter import (
     normalize_temporary_encounter,
 )
+from src.rulesets.dnd2024.encounters import monster_records, resolve_creature_refs
 from src.rulesets.dnd2024.encounters.temporary import validate_final_temporary_enemies
 from src.rulesets.dnd2024.encounters import EncounterPricing
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
@@ -225,11 +226,14 @@ def test_unknown_fields_fail_closed_and_are_all_named() -> None:
 # ---------------------------------------------------------------------------
 
 def test_the_shipped_samples_carry_their_new_facts() -> None:
-    catalog = Dnd2024Runtime().load_bundle(LOCALE).get(
-        "encounter_catalog", "srd_training_encounters",
-    )
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    catalog = bundle.get("encounter_catalog", "srd_training_encounters")
+    # S1：预设不再内联 stat block，机制事实来自目录；解析后的形状才是开战形状。
+    records = monster_records(bundle)
     enemies = [
-        enemy for preset in catalog["presets"] for enemy in preset["enemies"]
+        enemy
+        for preset in catalog["presets"]
+        for enemy in resolve_creature_refs(records, preset["enemies"])
     ]
     validate_enemy_profiles(deepcopy(enemies))
     by_id = {enemy["id"]: enemy for enemy in enemies}

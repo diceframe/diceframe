@@ -23,6 +23,7 @@ from .budget import (
 )
 from .gate import EncounterPricing, GateResult, PeerBounds, peer_bounds
 from .loading import load_budget, load_table, monster_records
+from .refs import EncounterRefError, resolve_creature_refs, uses_creature_refs
 from .sampling import SampledEncounter, sample_encounter
 from .tables import (
     EncounterTable,
@@ -40,6 +41,7 @@ __all__ = [
     "EncounterBudget",
     "EncounterBudgetError",
     "EncounterPricing",
+    "EncounterRefError",
     "GateResult",
     "Guards",
     "PeerBounds",
@@ -59,9 +61,11 @@ __all__ = [
     "load_table",
     "monster_records",
     "peer_bounds",
+    "resolve_creature_refs",
     "roll_notation",
     "roster_xp",
     "sample_encounter",
     "sample_row",
+    "uses_creature_refs",
     "verdict_of",
 ]
