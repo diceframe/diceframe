@@ -230,6 +230,7 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.combat.resolution",
         "src.rulesets.dnd2024.combat.saving_throws",
         "src.rulesets.dnd2024.combat.spell_resolution",
+        "src.rulesets.dnd2024.combat.targeting",
         "src.rulesets.dnd2024.combat.validation",
         "src.rulesets.dnd2024.combat.validation_attack",
         "src.rulesets.dnd2024.combat.validation_choices",

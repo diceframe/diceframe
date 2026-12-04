@@ -48,6 +48,90 @@ class AreaCandidate:
         return len(self.hostiles)
 
 
+def takes_chosen_targets(effect: Mapping[str, Any]) -> bool:
+    """Whether an area spell keeps only the creatures the caster names.
+
+    ``subject: chosen`` (sleep's "of your choice") is the one area that is both
+    bounded by geometry *and* still names its victims.  The client cannot infer
+    this from the shape, and guessing either way is wrong: require targets and
+    fireball has to be aimed at a creature, which is exactly the placement this
+    panel is meant to remove; drop the requirement and nobody is ever named for
+    sleep, so the save covers an empty set.
+
+    Two narrowings that matter:
+
+    - only the settlements that fire **at cast time** count.  A
+      ``holder_turn_start: chosen`` rule is the holder's own turn, not a name the
+      caster gives now, and asking for it at cast time would be a prompt with no
+      effect.
+    - ``designated`` needs a name too (``area_settlement._subjects`` reads
+      ``zone.target_id`` for it), so it is the same question as ``chosen``.
+
+    Lives here because two callers ask it for opposite reasons: the view projects
+    it so a card can require a name, and the automatic ladder skips these spells
+    because their placement is not a degree of freedom -- the anchor *is* the
+    name.  A second copy would let the AI and the panel disagree about which
+    spells those are.
+    """
+
+    settlements = effect.get("settlements")
+    if not isinstance(settlements, list):
+        return False
+    return any(
+        isinstance(rule, Mapping)
+        and str(rule.get("at") or "on_create") == "on_create"
+        and str(rule.get("subject") or "") in {"chosen", "designated"}
+        for rule in settlements
+    )
+
+
+def spell_slot_for(actor: Mapping[str, Any], level: int) -> int | None:
+    """The cheapest slot that can pay for this spell; 0 for a cantrip.
+
+    Shared by every place the ladder casts (healing, area, hosted seats) so
+    "which level does this cost" cannot drift between them -- a second copy is
+    how one rung starts upcasting and another does not.
+    """
+
+    if level == 0:
+        return 0
+    slots = actor.get("slots") or {}
+    return next(
+        (
+            candidate for candidate in sorted(int(key) for key in slots)
+            if int(slots.get(str(candidate), 0) or 0) > 0 and candidate >= level
+        ),
+        None,
+    )
+
+
+def area_sides(
+    targets: Sequence[Mapping[str, Any]], side: str, caster_id: str,
+) -> tuple[list[str], list[str]]:
+    """Split a fight into "enemies with HP" and "everyone on my side".
+
+    ``side`` comes from ``primitives.actor_side`` -- the same discriminator
+    ``_hostile_targets`` uses, so "ally" here and "hostile" there cannot
+    disagree.  The caster is always its own ally: its own footprint is the first
+    thing a self-centred placement must be rejected for, and it is the reason
+    §8.1 measured a caster saving against their own fireball.
+    """
+
+    hostiles: list[str] = []
+    allies: list[str] = []
+    for target in targets:
+        actor_id = str(target.get("actor_id") or "")
+        if not actor_id:
+            continue
+        if str(target.get("side") or "") == side:
+            allies.append(actor_id)
+        elif int(target.get("hp", 0) or 0) > 0:
+            hostiles.append(actor_id)
+    if caster_id not in allies:
+        allies.append(caster_id)
+    return hostiles, allies
+
+
 def area_candidates(
     combat: Mapping[str, Any],
     area: Mapping[str, Any],

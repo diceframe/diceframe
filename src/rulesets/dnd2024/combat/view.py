@@ -43,6 +43,7 @@ from .primitives import (
     player_actor as _player_actor,
     resolve_attack_ref,
 )
+from .targeting import takes_chosen_targets
 
 
 BENEFICIAL_MODES = frozenset({"healing", "buff", "stabilize", "temp_hp", "teleport", "revive"})
@@ -56,37 +57,6 @@ def _target_side(mode: str) -> str:
     if mode == "dispel":
         return "any"
     return "enemy"
-
-
-def _area_takes_chosen_targets(effect: dict[str, Any]) -> bool:
-    """Whether an area spell keeps only the creatures the caster names.
-
-    ``subject: chosen`` (sleep's "of your choice") is the one area that is both
-    bounded by geometry *and* still names its victims.  The client cannot infer
-    this from the shape, and guessing either way is wrong: require targets and
-    fireball has to be aimed at a creature, which is exactly the placement this
-    panel is meant to remove; drop the requirement and nobody is ever named for
-    sleep, so the save covers an empty set.
-
-    Two narrowings that matter:
-
-    - only the settlements that fire **at cast time** count.  A
-      ``holder_turn_start: chosen`` rule is the holder's own turn, not a name the
-      caster gives now, and asking for it at cast time would be a prompt with no
-      effect.
-    - ``designated`` needs a name too (``area_settlement._subjects`` reads
-      ``zone.target_id`` for it), so it is the same question as ``chosen``.
-    """
-
-    settlements = effect.get("settlements")
-    if not isinstance(settlements, list):
-        return False
-    return any(
-        isinstance(rule, dict)
-        and str(rule.get("at") or "on_create") == "on_create"
-        and str(rule.get("subject") or "") in {"chosen", "designated"}
-        for rule in settlements
-    )
 
 
 #: 事件类型 → 它把哪个字段写成"被点名的生物"。
@@ -1307,7 +1277,7 @@ class CombatViewMixin:
                     # "区域已经圈定，但还得点名其中几个人"的法术。前端不知道
                     # 这件事，就只能一律要求选目标（火球被迫点名）或一律不要求
                     # （睡眠术没人会睡）。这是结算语义，所以由服务端说。
-                    row["chosen_subject"] = _area_takes_chosen_targets(effect)
+                    row["chosen_subject"] = takes_chosen_targets(effect)
                     # 没有落点时区域以谁为原点（G4-4 保留的回落：点一只怪就把球
                     # 放它脚下）。前端拿不到这件事——它既不在形状里也不在结算规则
                     # 里，只能靠法术名猜，而猜错的表现是"卡片说落在 A、实际落在 B"。
