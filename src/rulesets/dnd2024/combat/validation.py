@@ -144,7 +144,8 @@ _ENEMY_KEYS = frozenset({
     # S0-MM6：反应容器。规则字段，不是内容缺口标记。
     "reactions",
 })
-# 速度档位：walk 是唯一被移动预算读的一档，其余四档本切片只投影（阶段三接）。
+# 速度档位：walk 与 fly 是移动预算读的两档（地图没有介质，飞行按另一种步行
+# 计入）；swim / climb / burrow 只投影，等地图能表达地形再说。
 
 _HIT_DICE_RE = re.compile(r"^(\d{1,2})d(\d{1,2})(?:[+-]\d{1,3})?$")
 _SPEED_MODES = ("walk", "fly", "swim", "climb", "burrow")

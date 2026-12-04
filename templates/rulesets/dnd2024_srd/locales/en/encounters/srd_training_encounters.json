@@ -10,7 +10,7 @@
         "crypt_pair": {"name": "Crypt Defenders", "description": "A skeleton and wolf guarding a dark crypt together."}
       },
       "profiles": {
-        "goblin_warrior": "Goblin Warrior",
+        "goblin-warrior": "Goblin Warrior",
         "skeleton": "Skeleton",
         "wolf": "Wolf"
       },

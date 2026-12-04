@@ -18,6 +18,7 @@ from src.rulesets.dnd2024.features.resources import (
     feature_usage_count,
 )
 from ..character.attunement import AttunementError, canonical_item_ref
+from . import statblock
 from ..character.primitives import derived_save, derived_skill
 from ..forms import wild_shape_state
 from ..items.activation import (
@@ -188,23 +189,6 @@ def _statblock_derived_checks(
         "skills_declared": declared_skills,
         "passive_perception": peak,
     }
-
-
-def _with_climb_speed(
-    speeds: dict[str, Any], traits: Any,
-) -> dict[str, Any]:
-    """S0-MM3d: Spider Climb means climbing costs no extra movement.
-
-    The engine's only expression of that fact is a climb speed equal to the
-    walking speed, so it is derived here — once, at load — instead of in every
-    reader.  A stat block that prints its own climb speed keeps it.
-    """
-
-    if "spider_climb" not in trait_ids(traits):
-        return speeds
-    if not int(speeds.get("climb", 0) or 0):
-        speeds["climb"] = int(speeds.get("walk", 30) or 30)
-    return speeds
 
 
 class CombatResolutionMixin(
@@ -385,12 +369,21 @@ class CombatResolutionMixin(
             enemy_id = str(raw["id"])
             actor_id = _enemy_actor(enemy_id)
             initiative_roll = int(rng.randint(1, 20))
-            initiative_modifier = int(raw.get("initiative_modifier", 0) or 0)
+            initiative_modifier = statblock.initiative_modifier(raw)
+            speeds = statblock.with_climb_speed(
+                deepcopy(
+                    raw.get("speeds") or {"walk": int(raw.get("speed", 30) or 30)}
+                ),
+                raw.get("traits"),
+            )
             enemy = {
                 "id": enemy_id, "name": str(raw.get("name") or enemy_id),
                 "hp": int(raw["hp"]), "max_hp": int(raw["hp"]),
                 "armor_class": int(raw["armor_class"]),
-                "speed": int(raw.get("speed", 30) or 30),
+                # 目录只给 ``speeds``，不给旧标量 ``speed``；从前这里读
+                # ``raw.get("speed", 30)``，于是狼的 40 被缺省 30 顶掉。
+                # 现在从 ``speeds`` 推导，且飞行按另一种步行计入。
+                "speed": statblock.movement_budget(speeds),
                 "abilities": deepcopy(raw.get("abilities") or {}),
                 "saving_throws": deepcopy(raw.get("saving_throws") or {}),
                 "attacks": [
@@ -410,12 +403,7 @@ class CombatResolutionMixin(
                 # S0-MM1：stat block 的事实必须在开局时一次性落账，否则校验
                 # 通过了、视图读不到——"看起来进去了，实际没生效"。
                 "size": str(raw.get("size") or ""),
-                "speeds": _with_climb_speed(
-                    deepcopy(
-                        raw.get("speeds") or {"walk": int(raw.get("speed", 30) or 30)}
-                    ),
-                    raw.get("traits"),
-                ),
+                "speeds": speeds,
                 "senses": deepcopy(raw.get("senses") or {}),
                 "resist_damage_types": list(raw.get("resist_damage_types") or []),
                 "immune_damage_types": list(raw.get("immune_damage_types") or []),
