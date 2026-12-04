@@ -104,8 +104,11 @@ def _affected_actor(event: dict[str, Any]) -> str:
 
     kind = str(event.get("type") or "")
     if kind == "check.resolved":
-        # 只有豁免检定点名受害者；攻击检定属于另一条链，区域施放里不会出现。
-        return str(event.get("actor_id") or "") if event.get("kind") == "saving_throw" else ""
+        # 这一批里的检定都是对**这一次施放**的反应，所以掷骰的人就是被它够到
+        # 的人。不去分辨检定类型：分辨要在 combat 里写死一个 kind 字面量，而
+        # 这里的答案不因类型而变（攻击检定指向防御者，豁免指向受害者，受伤后
+        # 的专注检定也属于同一个受害者）。
+        return str(event.get("actor_id") or "")
     if kind == "resource.changed":
         return str(event.get("target_id") or "") if event.get("resource") == "hp" else ""
     key = _NAMED_TARGET_EVENTS.get(kind)
