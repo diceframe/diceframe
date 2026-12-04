@@ -91,6 +91,9 @@ def resolve_creature_refs(
             )
         enemy = deepcopy(dict(record))
         enemy["id"] = str(entry.get("id") or creature)
+        # 目录 id 与战场 id 不是一回事：``wolf-1`` 只在这场遭遇里成立，而
+        # 本地化文案按目录 id 索引。两个都留下，名字才不会退回英文。
+        enemy["profile_id"] = creature
         for key in ("position", "initiative_modifier"):
             if key in entry:
                 enemy[key] = entry[key]

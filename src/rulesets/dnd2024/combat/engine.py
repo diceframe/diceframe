@@ -102,6 +102,23 @@ def _death_attunement_events(
     return events, dead_uids
 
 
+def _attack_label(labels: dict[str, Any], attack_id: str) -> str:
+    """文案按攻击的基名索引，而目录按实例给 id 加后缀。
+
+    目录里的攻击是 ``scimitar-0``：后缀区分同一只怪的两把同名武器，不是名字的
+    一部分，所以 ``scimitar`` 这条文案该同时服务 ``-0`` 与 ``-1``。精确命中优先，
+    免得将来真有两套文案时被基名盖掉。
+    """
+
+    exact = labels.get(attack_id)
+    if exact:
+        return str(exact)
+    base, _, suffix = attack_id.rpartition("-")
+    if base and suffix.isdigit():
+        return str(labels.get(base) or "")
+    return ""
+
+
 @dataclass(slots=True)
 class Dnd2024CombatEngine(
     # The three mixins below carry the engine's own availability, condition, and
@@ -964,7 +981,8 @@ class Dnd2024CombatEngine(
                     attack_id = str(attack.get("id") or "")
                     # 目录带来的 name 是权威文案；没有 label 时不能退化成裸 id。
                     attack["name"] = str(
-                        attack_labels.get(attack_id) or attack.get("name") or attack_id
+                        _attack_label(attack_labels, attack_id)
+                        or attack.get("name") or attack_id
                     )
             self._validate_enemies(preset["enemies"])
             result.append(preset)
