@@ -580,7 +580,14 @@ def _combat_setup() -> tuple[Dnd2024Runtime, Dnd2024CombatEngine, GameInstance]:
 def _start_combat(engine: Dnd2024CombatEngine, instance: GameInstance) -> None:
     resolved = engine.resolve_intent(instance, {
         "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
-        "submitted_by": "gm", "enemies": [_goblin()],
+        "submitted_by": "gm",
+        # 这个文件测的是"控制权一变就把这一手走完"，不是"这一手打得死谁"。
+        # 18 hp 的哥布林会被巨剑回合**偶尔**打死（两次命中 2d6+3 合计 ≥18），
+        # 战斗一结束 `status` 变 `ended`、`turn_index` 不再前进，于是
+        # `_current_actor` 停在原地——用例就红了，而路线其实是对的。
+        # 骰子来自未固定的 rng_factory，所以这是偶发；把血拉高让它不可能发生，
+        # 判定就回到被断言的那件事上。
+        "enemies": [{**_goblin(), "hp": 100, "max_hp": 100}],
     }, SequenceRng([20, 1, 2, 3]))
     assert resolved["ok"] is True
     applied = engine.apply_batch(instance, resolved["event_batch"])
