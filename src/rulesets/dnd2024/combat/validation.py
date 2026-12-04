@@ -103,6 +103,7 @@ from .readiness import required_encounter_player_ids
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
 from .triggered_spells import HIT_SPELL_DECISION, free_cast_resource, hit_spell_decision
 from .validation_attack import CombatValidationAttackMixin
+from .validation_encounter import CombatValidationEncounterMixin
 from .validation_spells import CombatValidationSpellsMixin
 from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
@@ -694,6 +695,7 @@ def _validate_statblock_extras(enemy: dict[str, Any], label: str) -> None:
 
 
 class CombatValidationMixin(
+    CombatValidationEncounterMixin,
     CombatValidationAttackMixin,
     CombatValidationSpellsMixin,
     CombatValidationFormsMixin,
@@ -707,18 +709,6 @@ class CombatValidationMixin(
     @staticmethod
     def _validate_enemies(enemies: Any) -> None:
         validate_enemy_profiles(enemies)
-
-    @staticmethod
-    def _validate_temporary_encounter_enemies(instance: Any, enemies: Any) -> None:
-        # 延迟导入：director 层复用本模块的 validate_enemy_profiles，
-        # 顶层导入会形成循环依赖。
-        from src.rulesets.dnd2024.director.temporary_encounter import (
-            validate_final_temporary_enemies,
-        )
-        try:
-            validate_final_temporary_enemies(instance, enemies)
-        except ValueError as exc:
-            raise CombatIntentError(str(exc)) from None
 
     def _validate(self, instance: Any, intent: dict[str, Any]) -> None:
         if not isinstance(intent, dict):
@@ -807,6 +797,10 @@ class CombatValidationMixin(
                 raise CombatIntentError("encounter preset is not available")
             if not preset_id:
                 self._validate_enemies(intent.get("enemies"))
+                self._validate_encounter_budget(
+                    instance, intent.get("enemies"),
+                    requires_pricing=bool(intent.get("temporary_encounter")),
+                )
                 if bool(intent.get("temporary_encounter")):
                     # AI 临时遭遇确认：编辑并展开后的最终 payload 在权威入口
                     # 重走生成期同一套收紧范围与队伍安全上限。该标记只追加
