@@ -23,6 +23,7 @@ from src.rulesets.dnd2024.features.resources import (
 )
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
+from .area_settlement import anchored_on_target
 from .check_modes import marked_target_id, sense_declarations
 from .obscurement import affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
@@ -1307,6 +1308,13 @@ class CombatViewMixin:
                     # 这件事，就只能一律要求选目标（火球被迫点名）或一律不要求
                     # （睡眠术没人会睡）。这是结算语义，所以由服务端说。
                     row["chosen_subject"] = _area_takes_chosen_targets(effect)
+                    # 没有落点时区域以谁为原点（G4-4 保留的回落：点一只怪就把球
+                    # 放它脚下）。前端拿不到这件事——它既不在形状里也不在结算规则
+                    # 里，只能靠法术名猜，而猜错的表现是"卡片说落在 A、实际落在 B"。
+                    # 判据与 `_anchor_actor` 是同一份（`anchored_on_target`）。
+                    row["area_anchor"] = (
+                        "target" if anchored_on_target(effect) else "self"
+                    )
                     if effect.get("length_ft"):
                         row["length_ft"] = int(effect["length_ft"])
                     if effect.get("width_ft"):

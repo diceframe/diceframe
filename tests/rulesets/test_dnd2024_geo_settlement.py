@@ -2121,6 +2121,14 @@ def test_the_projection_names_which_area_still_needs_chosen_targets() -> None:
     assert sleep["shape"] == "sphere" and sleep["size_ft"] == 5
     assert sleep["chosen_subject"] is True
 
+    # G4-4：没有落点时区域以谁为原点，也是服务端的事。球与立方都可能是
+    # `center`，区别在源点——前端凭形状推不出来，卡片上说错就是"说落 A、落 B"。
+    assert fireball["area_anchor"] == "target"
+    assert sleep["area_anchor"] == "target"
+    engine, instance = _combat(grid=True, focus="spell:thunderwave")
+    # 贴面立方（"originating from you"）以施法者为源，就算传了目标也不该挪。
+    assert _spell_rows(engine, instance)["spell:thunderwave"]["area_anchor"] == "self"
+
 
 def test_a_fireball_dropped_on_a_point_needs_no_target_at_all() -> None:
     """面板选落点后发出来的载荷：`area_origin` + **没有** `target_id`。
@@ -2141,3 +2149,55 @@ def test_a_fireball_dropped_on_a_point_needs_no_target_at_all() -> None:
     assert [event["actor_id"] for event in checks] == [ENEMY]
     # 落点落在格心而不是格交点：几何接受任意浮点，不做吸附。
     assert _of(events, "zone.created") == []
+
+
+def _touched(events: list[dict]) -> list[tuple[str, str, object]]:
+    """这次施放"够到了谁、多少"——只看结算里点名与改血的那两件事。"""
+
+    return [
+        (event["type"], str(event.get("actor_id") or event.get("target_id")), event.get("amount"))
+        for event in events
+        if event["type"] in {"check.resolved", "resource.changed"}
+    ]
+
+
+def test_a_cast_without_a_point_anchors_on_the_creature_it_names() -> None:
+    """G4-4：没有落点时的回落仍在——球落在被点名那只怪身上，不是施法者脚下。
+
+    这条能区分两种实现：若锚在施法者，(5,5) 的哥布林在 20 尺球外，一次豁免都
+    不会掷；只有"锚在 `picked[0]`"才会掷在它身上。现网客户端就是"点一只怪施
+    火球"，这条回落是它们不用同时升级的原因。
+    """
+
+    engine, instance = _combat(grid=True, focus=FIREBALL)
+    events = _cast(
+        engine, instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[ENEMY],
+    )
+
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [ENEMY]
+
+
+def test_the_fallback_hits_exactly_what_a_point_on_that_cell_hits() -> None:
+    """回落与落点是**同一条几何**：球心放在被点中那格的格心，结果逐条相同。
+
+    这是 G4-4 的验收。两条路各自算一套几何时，差别会藏在"格心 `.5` 还是格交
+    点 `.0`"这种地方——那正是半格之差能多罩一个人或少罩一个人的地方。
+    """
+
+    engine, instance = _combat(grid=True, focus=FIREBALL)
+    fallback = _cast(
+        engine, instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[ENEMY],
+    )
+
+    engine, instance = _combat(grid=True, focus=FIREBALL)
+    placed = _cast(
+        engine, instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[],
+        area_origin={"x": 5.5, "y": 5.5},
+    )
+
+    assert _touched(fallback) == _touched(placed)
+    assert _touched(fallback), "两边都空的话，这条用例什么也没证明"
