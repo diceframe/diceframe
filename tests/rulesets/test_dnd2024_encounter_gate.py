@@ -169,3 +169,41 @@ def test_a_hand_written_statblock_without_a_cr_is_allowed() -> None:
     runtime.apply_event_batch(instance, resolved["event_batch"])
 
     assert ruleset_runtime.state(instance).get("combat", {}).get("status") == "active"
+
+
+def test_a_declared_xp_cannot_price_a_roster_cheaper_than_its_cr() -> None:
+    """内联档案自带 ``xp`` 时按 CR 定价：否则写个 ``xp: 1`` 就能绕过整道门。
+
+    12 只 CR 1/4 是 600 XP，对两个 1 级角色超过 2× 高档预算（200）。给每只
+    补一个 ``"xp": 1`` 曾经让同一份 roster 以 12 XP 通过——预算门于是变成了
+    "谁写 xp 谁说了算"。
+    """
+
+    runtime, instance = _runtime_instance()
+    honest = [_enemy(f"goblin-{i}", hp=7, cr="1/4") for i in range(12)]
+    refused = _start(runtime, instance, honest)
+    assert refused["ok"] is False
+    assert "2x the high budget" in refused["error"]
+
+    runtime, instance = _runtime_instance()
+    relabelled = [
+        {**_enemy(f"goblin-{i}", hp=7, cr="1/4"), "xp": 1} for i in range(12)
+    ]
+    also_refused = _start(runtime, instance, relabelled)
+    assert also_refused["ok"] is False
+    assert "2x the high budget" in also_refused["error"]
+
+
+def test_an_empty_party_is_a_refusal_not_an_exception() -> None:
+    """没有角色时定价层无法给结论——那是"不能开"，不是引擎崩了。
+
+    从前 ``verdict_of`` 抛的 ``EncounterBudgetError`` 不经过 intent 校验的
+    错误类型，于是裸异常穿出 ``resolve_intent``，上层看到的是 500 而不是
+    一句可读的拒绝。
+    """
+
+    runtime, instance = _runtime_instance()
+    instance.players.clear()
+    result = _start(runtime, instance, [_enemy("ogre", hp=59, cr="2")])
+    assert result["ok"] is False
+    assert "no characters" in result["error"]
