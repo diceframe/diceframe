@@ -143,6 +143,32 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[TableRow, .
     return tuple(sorted(rows, key=lambda row: row.low))
 
 
+_AVERAGE_RE = re.compile(
+    r"^(?P<count>\d{1,2})d(?P<sides>\d{1,3})(?:(?P<sign>[+-])(?P<bonus>\d{1,2}))?$"
+)
+
+
+def average_of(notation: Any) -> float:
+    """Mean of a damage notation; ``0.0`` for anything that is not one.
+
+    Used only to compare a stat block against its peers, so an unreadable
+    notation contributes nothing rather than raising: the guard that matters
+    (the price) has already refused an unpriced creature.
+    """
+
+    match = _AVERAGE_RE.match(str(notation or "").strip())
+    if match is None:
+        return 0.0
+    count = int(match.group("count"))
+    sides = int(match.group("sides"))
+    bonus = int(match.group("bonus") or 0)
+    if match.group("sign") == "-":
+        bonus = -bonus
+    if count < 1 or sides < 2:
+        return 0.0
+    return count * (sides + 1) / 2 + bonus
+
+
 def roll_notation(rng: Any, notation: str) -> int:
     """Roll a ``NdM+K`` notation; the only source of randomness in a sample."""
 

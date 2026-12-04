@@ -56,6 +56,7 @@ from src.rulesets.dnd2024.content.provider import (
     adventure_local_records,
 )
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
+from src.rulesets.dnd2024.encounters import EncounterPricing
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
 )
@@ -1905,7 +1906,11 @@ class Dnd2024Runtime:
         campaign = self._campaign_engine(
             instance, str(getattr(instance, "language", "") or ""),
         ).gameplay_view(instance)
-        return await plan_temporary_encounter(instance, campaign, llm_client)
+        bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
+        return await plan_temporary_encounter(
+            instance, campaign, llm_client,
+            EncounterPricing.for_instance(instance, bundle),
+        )
 
     def filter_narrative_state_update(
         self, instance: Any, update: dict[str, Any],

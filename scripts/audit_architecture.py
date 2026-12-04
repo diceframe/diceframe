@@ -199,7 +199,9 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.features.validation",
         "src.rulesets.dnd2024.spells.font_of_magic",
     }),
-    # dnd2024: combat engine cluster (26 modules)
+    # dnd2024: combat engine cluster (25 modules). ``director.temporary_encounter``
+    # fell out of this SCC when the encounter bounds moved to
+    # ``encounters.temporary``: combat no longer imports the director at all.
     frozenset({
         "src.rulesets.dnd2024.combat",
         "src.rulesets.dnd2024.combat.attack_resolution",
@@ -226,7 +228,6 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.combat.validation_forms",
         "src.rulesets.dnd2024.combat.validation_spells",
         "src.rulesets.dnd2024.combat.view",
-        "src.rulesets.dnd2024.director.temporary_encounter",
     }),
     # dnd2024: combat.catalog <-> items activation/charges (3 modules)
     frozenset({

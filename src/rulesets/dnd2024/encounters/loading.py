@@ -42,6 +42,23 @@ def load_budget(bundle: Any) -> EncounterBudget:
     return EncounterBudget.from_entity(entities[0])
 
 
+def monster_records(bundle: Any) -> dict[str, dict[str, Any]]:
+    """Every catalog creature by id, flattened across packs.
+
+    Pricing needs one mapping, not the loader's per-pack payloads: a roster may
+    name creatures from a module pack and from the primary pack in one fight.
+    """
+
+    records: dict[str, dict[str, Any]] = {}
+    for payload in bundle.list("monster_catalog"):
+        if not isinstance(payload, dict):
+            continue
+        for entry in payload.get("entries") or []:
+            if isinstance(entry, dict) and entry.get("id"):
+                records[str(entry["id"])] = entry
+    return records
+
+
 def load_table(bundle: Any, table_id: str) -> EncounterTable:
     """Any content pack's encounter table, by id.
 

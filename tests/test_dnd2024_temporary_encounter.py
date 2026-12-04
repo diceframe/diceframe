@@ -22,10 +22,13 @@ from src.commands.round_effects import apply_ruleset_combat_signal
 from src.engine.game_instance import GameInstance
 from src.rules.rule_system import RuleSystem
 from src.rulesets.dnd2024.combat.validation import validate_enemy_profiles
+from src.rulesets.dnd2024.encounters import EncounterPricing
 from src.rulesets.dnd2024.director.temporary_encounter import (
     TEMPORARY_ENCOUNTER_TOOL_NAME,
     normalize_temporary_encounter,
     plan_temporary_encounter,
+)
+from src.rulesets.dnd2024.encounters.temporary import (
     validate_temporary_encounter_balance,
 )
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
@@ -45,12 +48,12 @@ _WOLF_RAW = {
     "description": "两只被黑色孢子侵蚀的狼从废墟后冲出。",
     "enemies": [
         {
-            "name": "Corrupted Wolf", "hp": 11, "armor_class": 13,
+            "name": "Corrupted Wolf", "cr": "1/4", "hp": 11, "armor_class": 13,
             "speed": 40, "position": 25, "initiative_modifier": 2,
             "attacks": [{"name": "bite", "attack_bonus": 4, "damage": "1d6+2", "range": 5}],
         },
         {
-            "name": "Corrupted Wolf", "hp": 11, "armor_class": 13,
+            "name": "Corrupted Wolf", "cr": "1/4", "hp": 11, "armor_class": 13,
             "speed": 40, "position": 30,
             "attacks": [{"name": "bite", "attack_bonus": 4, "damage": "1d6+2", "range": 5}],
         },
@@ -124,6 +127,10 @@ def _runtime_instance(
     return runtime, instance
 
 
+def _pricing(runtime: Dnd2024Runtime, instance: GameInstance) -> EncounterPricing:
+    return EncounterPricing.for_instance(instance, runtime.load_bundle("en"))
+
+
 def _submit(
     runtime: Dnd2024Runtime, instance: GameInstance, intent_type: str,
     submitted_by: str = "gm", **fields,
@@ -190,7 +197,7 @@ def test_normalize_dedupes_ids_and_fills_defaults() -> None:
 def test_normalize_rejects_out_of_range_and_non_dice_damage() -> None:
     def enemy(**overrides):
         base = {
-            "name": "wolf", "hp": 11, "armor_class": 13,
+            "name": "wolf", "cr": "1/4", "hp": 11, "armor_class": 13,
             "attacks": [{"name": "bite", "attack_bonus": 4, "damage": "1d6+2"}],
         }
         base.update(overrides)
@@ -212,16 +219,53 @@ def test_normalize_rejects_out_of_range_and_non_dice_damage() -> None:
     )
 
 
-def test_balance_rejects_legal_but_deadly_attack_values() -> None:
+def test_balance_rejects_a_statblock_that_lies_about_its_cr() -> None:
+    """定价只能读到 cr，所以"用 CR 1/8 写一只高威胁怪"必须在这一层拦住。
+
+    旧的 HP/AC 代理抓不到它（hp=10 很小），抓到的反而是合法的低等级强敌；
+    现在先按 cr 定价，再用同 cr 的目录样本核对 stat block 是否自相矛盾。
+    """
+
     runtime, instance = _runtime_instance()
     proposal = normalize_temporary_encounter({
         "title": "过强敌人", "description": "", "enemies": [{
-            "name": "过强敌人", "hp": 10, "armor_class": 14,
+            "name": "过强敌人", "cr": "1/8", "hp": 10, "armor_class": 14,
             "attacks": [{"name": "重击", "attack_bonus": 12, "damage": "4d12+8"}],
         }],
     })
-    with pytest.raises(ValueError, match="普通难度上限"):
-        validate_temporary_encounter_balance(instance, proposal)
+    with pytest.raises(ValueError, match="所报CR"):
+        validate_temporary_encounter_balance(_pricing(runtime, instance), proposal)
+
+
+def test_balance_allows_an_on_tier_creature_that_the_hp_proxy_refused() -> None:
+    """CR 2 的食人魔对 3 级队伍是正常敌人，旧代理按"不超过最低血量 1.5 倍"拒了它。"""
+
+    runtime, instance = _runtime_instance()
+    party = _pricing(runtime, instance)
+    # 队伍换成 4×3 级：旧代理的判据是"敌人 HP 不得超过最低角色血量的 1.5 倍"，
+    # 3 级角色约 28 HP，食人魔 68 HP 会被它拒；按 XP 定价则落在 low。
+    pricing = EncounterPricing(
+        budget=party.budget, levels=(3, 3, 3, 3), catalog=party.catalog,
+    )
+    ogre = normalize_temporary_encounter({"enemies": [{
+        "name": "Ogre", "cr": "2", "hp": 68, "armor_class": 11,
+        "attacks": [{"name": "Greatclub", "attack_bonus": 6, "damage": "2d8+4"}],
+    }]})
+    result = validate_temporary_encounter_balance(pricing, ogre)
+    assert result.blocked is False
+    assert result.verdict is not None and result.verdict.difficulty == "low"
+
+
+def test_balance_refuses_an_unpriced_draft() -> None:
+    """没有 CR 的草稿不许被当成"便宜"放行。"""
+
+    runtime, instance = _runtime_instance()
+    draft = {"enemies": [{
+        "name": "Something", "hp": 20, "armor_class": 12,
+        "attacks": [{"name": "claw", "attack_bonus": 3, "damage": "1d6+1"}],
+    }]}
+    with pytest.raises(ValueError, match="挑战等级"):
+        validate_temporary_encounter_balance(_pricing(runtime, instance), draft)
 
 
 @pytest.mark.asyncio
@@ -231,22 +275,24 @@ async def test_plan_requires_tool_call_and_validates_output() -> None:
         modules={"narrative_notes": {**narrative_notes.fresh(), "scene": "矿井深处"}},
         record_llm_usage=lambda tokens: None,
     )
+    pricing = EncounterPricing.for_instance(instance, Dnd2024Runtime().load_bundle("en"))
     proposal = await plan_temporary_encounter(
-        instance, {}, _FakeLLM(arguments=copy.deepcopy(_WOLF_RAW)),
+        instance, {}, _FakeLLM(arguments=copy.deepcopy(_WOLF_RAW)), pricing,
     )
     assert proposal["title"] == "腐化狼群"
     assert proposal["planner"]["provider"] == "test"
 
     with pytest.raises(ValueError):
-        await plan_temporary_encounter(instance, {}, _FakeLLM(arguments=None))
+        await plan_temporary_encounter(instance, {}, _FakeLLM(arguments=None), pricing)
     with pytest.raises(ValueError):
         await plan_temporary_encounter(
             instance, {},
-            _FakeLLM(arguments={"enemies": [{"name": "x", "hp": 1, "armor_class": 999,
+            _FakeLLM(arguments={"enemies": [{"name": "x", "cr": "1", "hp": 1, "armor_class": 999,
                                              "attacks": [{"name": "a", "attack_bonus": 1, "damage": "1d4"}]}]}),
+            pricing,
         )
     with pytest.raises(RuntimeError):
-        await plan_temporary_encounter(instance, {}, _FakeLLM(error=RuntimeError("llm timeout")))
+        await plan_temporary_encounter(instance, {}, _FakeLLM(error=RuntimeError("llm timeout")), pricing)
 
 
 @pytest.mark.asyncio
@@ -259,7 +305,7 @@ async def test_generation_context_reads_dnd2024_canonical_party_fields() -> None
     })
     llm = _FakeLLM(arguments=copy.deepcopy(_WOLF_RAW))
 
-    await plan_temporary_encounter(instance, {}, llm)
+    await plan_temporary_encounter(instance, {}, llm, _pricing(runtime, instance))
 
     assert len(llm.calls) == 1
     context = json.loads(llm.calls[0][0][1])
@@ -520,13 +566,13 @@ def test_edited_payload_over_party_limit_is_rejected() -> None:
     runtime, instance = _runtime_instance()
     apply_ruleset_combat_signal(instance, {"combat_command": "start"}, runtime)
     enemies = normalize_temporary_encounter(copy.deepcopy(_WOLF_RAW))["enemies"]
-    # 两只狼各 3 只：展开 6 个实例，超过当前队伍的普通难度上限（4）。
+    # 两只狼各 3 只：展开 6 个实例，超过当前队伍的上限（4）。
     expanded = _expand_with_quantity(enemies, 3)
 
     resolved = _resolve_temporary_start(runtime, instance, expanded)
 
     assert resolved["ok"] is False
-    assert "普通难度上限" in str(resolved.get("error") or "")
+    assert "敌人数" in str(resolved.get("error") or "")
     assert ruleset_runtime.state(instance).get("combat", {}).get("status") != "active"
 
 
