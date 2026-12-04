@@ -63,6 +63,8 @@
 
 - 选中落点后（防抖）发一次 dry-run，拿到 `event_batch` → 在棋盘上把**会被影响的 token**
   高亮，并把"预期伤害/豁免"列进卡片的摘要行。
+  （**落地时改了后半句**：摘要行只列名单 + "伤害与豁免在真正施放时掷骰"。预览的骰面是为
+  稳定而定的种，摆出来就是让覆盖层说谎，且与本片 §1 约束 1 冲突。见 §7.5 第 1 条。）
 - 玩家改落点/改法术 → 旧预览作废（按意图指纹去重，不做并发竞态）。
 - 验收：**预览集合 == 真正施放后的事件集合**（同一条用例断言两个集合相等，不允许各自算）。
 
@@ -109,10 +111,6 @@
 | 预览与结算不一致 | 前端自己算成员 | G4-1 的约束 1；步 3 的验收是集合相等 |
 | 预览被当成"免费试错" | 反复预览直到掷出好骰 | 预览用确定性 RNG，同一意图结果固定；真正施放仍走真骰 |
 | 点选与移动打架 | 两套点格状态同时激活 | 面板里二者互斥：进入落点模式时清掉移动选择 |
-
-## 7. 执行记录
-
-（随 PR 补：偏差、未决、只看门禁才现形的缺陷。）
 
 ## 7. 执行记录
 
@@ -176,7 +174,7 @@
 全量 `pytest tests` 见 §7.3。
 
 **未决**：模板的"范围外不画"没做——棋盘视口的边界本身就是裁剪；锥/线的朝向交互仍缺；
-预览（步 3）还没接，因此落点上的"会罩住谁"目前只有模板、没有名单。
+"会罩住谁"已由步 3 接上（§7.5），落点不再只有模板。
 
 ### 7.4 独立审核（2026-12-04）
 
@@ -253,3 +251,89 @@
 **这一轮唯一的教训**：预览这条链的"只读"是它唯一显眼的地方，于是所有**读**语义的边界
 （观看者投影、座位、actor 归一）都被"反正不写盘"这句话盖住了。审核者不是靠读文案发现的，
 是靠"如果我是另一个玩家，我能从这条响应里多知道什么"问出来的。以后加只读通道先问这一句。
+
+### 7.5 步 3 落地（2026-12-04）
+
+| 文件 | 改动 |
+|---|---|
+| `combat/view.py` | `preview_affected()`：从事件批次里读"被点名的生物"，`_NAMED_TARGET_EVENTS` 一张表 + 豁免/伤害两条特例 |
+| `combat/runtime.py` | `project_intent_result` 在 `preview` 标记下补 `affected`；**在投影之后**算 |
+| `webui/services/ruleset_gameplay.py` | `_preview_cast` 把 `preview: True` 交给投影，取回后摘掉标记 |
+| `combat/hud/spellPayload.ts`（新） | `buildCastPayload()`：staged 意图与 dry-run **共用**的载荷构造 |
+| `combat/hud/useSpellPreview.ts`（新） | 防抖 250ms、序号去重、版本核对；只读 `result.affected` |
+| `combat/hud/SpellPlacement.vue` | 摘要行（"会罩住：…"）/ 空名单 / 拒绝原因三种状态 |
+| `combat/hud/GridBoard.vue`、`Battlefield.vue` | `previewAffected` → 金色虚线环，与"已在区域内"的蓝色实线环区分 |
+| `combat/Dnd2024CombatPanel.vue` | `spellCastPayload` 计算属性 + 预览接线；`stageSpell` 缩成 4 行 |
+| `api/types.ts`、`api/rulesets.ts`、`dnd2024/api.ts` | `RulesetIntentPreviewResponse`、`previewRulesetCast` |
+| `combatCopy.ts` | 四条中英文案（含 `placeListSep`，中英分隔符不同） |
+
+**与任务书不同的实现选择**
+
+1. **"预期伤害/豁免列进摘要行"没有照做。** 任务书 §1 步 3 这么写，但它与 §7.1 的
+   "前端只允许用预览里的 actor 集合，不能用里面的伤害数字"直接冲突。按 §7.1 执行：摘要行
+   只列名单，并明写"伤害与豁免在真正施放时掷骰"。预览的骰面是为稳定而定的种，真施放另掷，
+   把那些数字摆出来就是让覆盖层说谎。
+2. **名单由服务端算，前端不认事件类型。** 新增 `result.affected`（只在预览上，写路径不带）。
+   放在前端就要在前端复述"哪些事件算点到名"，那是第二份结算语义；而 `dnd2024` 的面板虽然
+   属于同一个 ruleset，事件词汇一旦新增（本片已经遇到 `condition.applied` 与 `resource.changed`
+   两种形态），第二份定义一定先漏。
+3. **名单在投影之后算。** 先算再投影，会把"这位观看者本来看不到的那些事件"里的人名带出来，
+   与 §7.4 的 S1 是同一种漏：预览不多说一个字，是**从它自己收到的那批事件**里读。
+4. **没有落点就不发预览。** 步 3 写的是"选中落点后（防抖）发一次"，而且这顺带让"换法术 →
+   清落点 → 预览作废"变成结构性的：`spellCastPayload` 在没有落点时就是 `null`，不需要另写
+   一套失效逻辑。
+5. **去重靠序号，不用 AbortController。** §1 明确"按意图指纹去重，不做并发竞态"：在途的旧
+   答案回来时序号已经变了，直接丢；同时核对 `version`——预览是对副本算的，这局在两次询问
+   之间动过，那份名单就不再代表现在的局面。
+6. **预览的拒绝原因直接显示在卡上。** 步 3 没要求，但这是 G4-1 的副作用第一次有用：射程外/
+   出界的落点在被点下的那一刻就说，而不是等到确认之后由提交报错。文案复用 `friendlyCombatError`
+   （§7.4 已补的那两条中文），没有新增前端射程判断。
+7. **`GridBoard` 1466 → 1483 行**，仍在 1500 以下（不是被跟踪的热点）；面板 1852 → **1865**，
+   棘轮上界 1870，剩 5 行。
+
+**门禁（2026-12-04，本条独立一轮）**
+
+- 后端 `pytest tests` → 见 §7.6；本片新增 3 条用例：名单与真实施放一致、写路径不带名单、
+  延迟结算的区域在施放时报空名单。
+- `ruff` / `mypy(156)` 通过；`tests/architecture` 含在全量里。
+- 前端 `vitest` → 见 §7.6；新增 `SpellPreview.test.ts`（7 条：防抖、移动即撤、乱序丢弃、
+  版本漂移、拒绝原因、无可预览、写入中不发）、`SpellPayload.test.ts`（6 条）、
+  `GridBoard.test.ts` +2（只圈名单里的人、与已结算环区分）、面板 +5（圈人、空名单、
+  版本漂移、拒绝原因、换法术清环）。
+- `vue-tsc`、`eslint --max-warnings 0` 通过。
+
+**只有跑门禁才现形的两处**
+
+1. **信封字段**：预览请求少了 `intent_id` 会被服务端判成 `INVALID_INTENT`、少了
+   `expected_version` 判成"must be an integer"——界面上永远只有一句"这次会被拒绝"，而
+   40 条前端用例一条不红（它们 mock 掉的就是那个调用）。现在前端补齐两个字段，并加了一条
+   `submit_intent` 级用例钉住"预览的载荷 = 提交的载荷 + `preview`"。
+2. **耦合基线**：`view.py` 里的 `event.get("kind") == "saving_throw"` 被
+   `test_combat_feature_coupling_matches_shrink_only_baseline` 判成新增的 kind 分支。
+   解法不是登记债务，而是问这个分支为什么在：一批事件里的检定都是对**这一次施放**的反应，
+   掷骰的人就是被够到的人，按类型过滤什么也没买到。删掉后门禁通过（`0397d1e5`）。
+
+**未决**：锥与线的朝向交互仍缺（因此它们仍无落点入口）；预览没有 WebSocket 失效通知——
+这局被别人推动时靠 `version` 核对，名单会清空而不会重算（要等下一次载荷变化）。
+
+### 7.6 步 3 的门禁与基线对账（2026-12-04）
+
+- 后端 `pytest tests`（`-n 5 --dist loadfile`，冻结代码后整轮）→ **13040 passed / 5 failed /
+  12 skipped**，2173s。上一轮基线是 13037 passed / 4 failed，本片新增 3 条用例，数目对得上。
+- 5 条失败逐条对过，全是本机既有基线，没有一条是本片的：
+
+| 失败 | 是否本片引入 |
+|---|---|
+| `test_updater::test_safe_extract_writes_and_cleans_paths_beyond_max_path` | 否。E: 上的回收站 shim 报 `Errno 53` |
+| `test_local_tts_runtime` × 2 | 否。共享 venv 里没有 pip（`No module named pip`） |
+| `test_runtime_dependencies::test_startup_installs_requirements_when_pydantic_ai_is_missing` | 否。启动装包，本机基线 |
+| `test_plugin_security::test_process_environment_does_not_inherit_unrelated_host_secrets` | 否。xdist 环境串扰，**单跑通过**（已验证） |
+
+- `tests/architecture` → 202 passed（跑到过一次耦合基线失败，见 §7.5 的"只有跑门禁才现形"第 2 条）。
+- 前端 `vitest` → **293 files / 2178 tests passed**（上一轮 291 / 2158；新增 2 个文件 20 条用例）。
+- `vue-tsc`、`eslint --max-warnings 0`、`ruff`、`mypy(156)` 全过。
+- 体积：面板 **1865** 行（棘轮上界 1870），`GridBoard.vue` 1483（1500 以下）。
+
+**教训（与 §7.4 同一条，换了形状）**：本轮我先跑全量、再改 `view.py`，等于把那一轮作废；
+第二次又在跑起来之后再提交同一个文件。两次都是"边跑边改"。全量回归只有在**代码冻结之后**
+才有意义——改完再跑，而不是跑着再改。
