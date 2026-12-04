@@ -106,6 +106,7 @@ files = [
     "src/rulesets/dnd2024/combat/validation_encounter.py",
     "src/rulesets/dnd2024/encounters/tables.py",
     "src/rulesets/dnd2024/encounters/sampling.py",
+    "src/rulesets/dnd2024/encounters/preview.py",
     "src/rulesets/dnd2024/combat/spell_resolution.py",
     "src/rulesets/dnd2024/combat/availability.py",
     "src/rulesets/dnd2024/combat/targeting.py",

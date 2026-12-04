@@ -58,6 +58,7 @@ from src.rulesets.dnd2024.content.provider import (
 )
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
 from src.rulesets.dnd2024.encounters import EncounterPricing
+import src.rulesets.dnd2024.encounters.preview as encounter_preview
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
 )
@@ -1405,6 +1406,19 @@ class Dnd2024Runtime:
         campaign = campaign_engine.gameplay_view(instance)
         access = self._encounter_access(instance, campaign, intent)
         return self._combat_engine(instance, access, locale).validate_intent(instance, intent)
+
+    def preview_encounter_start(
+        self, instance: Any, intent: dict[str, Any], requester_id: str,
+        requester_is_gm: bool = False,
+    ) -> dict[str, Any]:
+        """Dry-run ``combat.start``: the same door, not walked through.
+
+        实现放在 ``encounters.preview``：那是"开打前的提问"该在的包，而
+        runtime 只保留这一层委托，免得热点文件继续长（体积棘轮）。
+        """
+        return encounter_preview.preview_encounter_start(
+            self, instance, intent, requester_id, requester_is_gm=requester_is_gm,
+        )
 
     def resolve_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
         locale = str(getattr(instance, "language", "") or "")
