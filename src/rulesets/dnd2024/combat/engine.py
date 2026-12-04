@@ -28,6 +28,11 @@ from src.rulesets.dnd2024.character.reconciliation import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.content.encounter import expand_encounter_enemies
+from src.rulesets.dnd2024.encounters import (
+    monster_records,
+    resolve_creature_refs,
+    uses_creature_refs,
+)
 from src.rulesets.dnd2024.features.combat import spell_slot_count
 from src.rulesets.dnd2024.features.models import SpellSlotCost, TURN_START_TIMING
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
@@ -922,6 +927,9 @@ class Dnd2024CombatEngine(
         )
         result: list[dict[str, Any]] = []
         seen_preset_ids: set[str] = set()
+        # 目录只读一次：``_preset_enemies`` 会对每个预设调用，而 176 条记录的
+        # 映射在这条路径上是稳定数据。
+        creature_records = monster_records(self.bundle)
         for raw in [
             *(catalog.get("presets") or []),
             *self._module_presets(),
@@ -946,7 +954,7 @@ class Dnd2024CombatEngine(
             preset["description"] = str(
                 text.get("description") or preset.get("description") or ""
             )
-            preset["enemies"] = self._preset_enemies(preset)
+            preset["enemies"] = self._preset_enemies(preset, creature_records)
             for enemy in preset["enemies"]:
                 profile_id = str(enemy.pop("profile_id", "") or "")
                 enemy["name"] = str(
@@ -954,23 +962,38 @@ class Dnd2024CombatEngine(
                 )
                 for attack in enemy.get("attacks") or []:
                     attack_id = str(attack.get("id") or "")
-                    attack["name"] = str(attack_labels.get(attack_id) or attack_id)
+                    # 目录带来的 name 是权威文案；没有 label 时不能退化成裸 id。
+                    attack["name"] = str(
+                        attack_labels.get(attack_id) or attack.get("name") or attack_id
+                    )
             self._validate_enemies(preset["enemies"])
             result.append(preset)
         return result
 
-    def _preset_enemies(self, preset: dict[str, Any]) -> list[dict[str, Any]]:
-        """Enemy instances for one preset: module ContentRefs or inline statblocks.
+    def _preset_enemies(
+        self, preset: dict[str, Any], creature_records: dict[str, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Enemy instances for one preset: refs, creature refs, or inline blocks.
 
         FIX-03 §5.3：引用式敌人（``enemies[].ref``）经运行时内容目录解析为
         canonical enemy 实例；内联 statblock（v1 冒险包）原样保留。解析失败
         fail closed —— 绝不用别的怪物顶上。
+
+        ``enemies[].creature`` 是同一件事的另一条来源：它指向**规则集怪物
+        目录**（而不是模块内容目录），供规则集自带的预设使用。内联副本会与
+        目录分叉——自带预设里的狼曾经没有 traits、咬击也没有 prone rider，
+        于是同一只狼在野外遭遇里会绊倒人、在教学遭遇里不会。
         """
 
         enemies = preset.get("enemies")
         if not isinstance(enemies, list):
             return []
         if not any(isinstance(entry, dict) and entry.get("ref") for entry in enemies):
+            if uses_creature_refs(enemies):
+                return resolve_creature_refs(
+                    creature_records, enemies,
+                    label=f"encounter preset {str(preset.get('id') or '')}",
+                )
             return deepcopy(enemies)
         catalog = self.content_catalog
         if catalog is None:
