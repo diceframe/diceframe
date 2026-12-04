@@ -993,9 +993,15 @@ async def _preview_cast(
             "preview": True,
         }
     projected = await _viewer_result(
-        runtime, instance, {"resolved_event_batches": [resolved["event_batch"]]},
+        runtime, instance,
+        # `preview` 让 ruleset 的投影知道这是一次预览：它据此把"会罩住谁"
+        # （`view.preview_affected`）算进结果。写路径不带这个键，所以名单
+        # 只出现在预览上。取回后去掉标记，客户端只看顶层那个 `preview`。
+        {"resolved_event_batches": [resolved["event_batch"]], "preview": True},
         requester_id, requester_is_gm,
     )
+    if isinstance(projected, dict):
+        projected.pop("preview", None)
     return {
         "ok": True,
         "preview": True,

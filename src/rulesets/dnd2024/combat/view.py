@@ -88,6 +88,63 @@ def _area_takes_chosen_targets(effect: dict[str, Any]) -> bool:
     )
 
 
+#: 事件类型 → 它把哪个字段写成"被点名的生物"。
+#:
+#: 这张表是"谁被这次施放影响到"的唯一定义。前端只负责把返回的 id 高亮，不认
+#: 事件类型——认了就是第二份结算语义，而它在每次新增事件类型时都会先漏。
+_NAMED_TARGET_EVENTS: dict[str, str] = {
+    "condition.applied": "target_id",
+    "dnd2024.long_effect.applied": "target_id",
+    "dnd2024.zone.settled": "actor_id",
+}
+
+
+def _affected_actor(event: dict[str, Any]) -> str:
+    """The creature one event lands on, or ``""`` when it lands on nobody."""
+
+    kind = str(event.get("type") or "")
+    if kind == "check.resolved":
+        # 只有豁免检定点名受害者；攻击检定属于另一条链，区域施放里不会出现。
+        return str(event.get("actor_id") or "") if event.get("kind") == "saving_throw" else ""
+    if kind == "resource.changed":
+        return str(event.get("target_id") or "") if event.get("resource") == "hp" else ""
+    key = _NAMED_TARGET_EVENTS.get(kind)
+    return str(event.get(key) or "") if key else ""
+
+
+def preview_affected(result: dict[str, Any]) -> list[str]:
+    """Who this cast would touch, in the order the events name them.
+
+    Read off the batch the preview already computed, never recomputed: the
+    panel highlights exactly what the server named, so a preview cannot promise
+    a different set than the cast it is previewing (the acceptance §1 约束 1).
+
+    Deliberately ids and nothing else.  A preview's dice are seeded so two
+    previews of one payload agree, while the real cast rolls its own — the
+    damage and save numbers in a preview are *not* predictions, and handing
+    them to the HUD would make the overlay lie.
+
+    A zone that settles later (`holder_turn_start`) names nobody here: it is
+    not in the batch yet, and inventing members would promise a hit that has
+    not happened.
+    """
+
+    affected: list[str] = []
+    for key in ("resolved_event_batches", "event_batch"):
+        raw = result.get(key)
+        batches = raw if isinstance(raw, list) else [raw]
+        for batch in batches:
+            if not isinstance(batch, dict):
+                continue
+            for event in batch.get("events") or []:
+                if not isinstance(event, dict):
+                    continue
+                actor = _affected_actor(event)
+                if actor and actor not in affected:
+                    affected.append(actor)
+    return affected
+
+
 class CombatViewMixin:
     """Project canonical combat state into presentation-safe actor views."""
 

@@ -344,3 +344,32 @@ async def test_preview_is_refused_for_anything_but_a_cast():
     assert result["ok"] is False
     assert result["code"] == "PREVIEW_UNSUPPORTED"
     assert ruleset_runtime.state(inst) == before
+
+
+@pytest.mark.asyncio
+async def test_a_preview_needs_the_same_envelope_a_write_does():
+    """预览不是一条更宽松的入口：它仍然是一次意图提交。
+
+    客户端若省掉 `intent_id` / `expected_version`，服务端回错而不是"替它补一个"。
+    这条钉住前端的载荷形状（`提交的载荷 + preview`）——本片就是在这里踩过一次：
+    预览请求少了 `intent_id`，界面上永远只有一句"这次会被拒绝"。
+    """
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    version = ruleset_runtime.state(inst)["version"]
+    bodies = [
+        {  # 少 intent_id
+            "type": "cast_spell", "actor_id": "player:gm", "spell_ref": "spell:fireball",
+            "slot_level": 3, "expected_version": version, "preview": True,
+        },
+        {  # 少 expected_version
+            "type": "cast_spell", "intent_id": "preview-no-version", "actor_id": "player:gm",
+            "spell_ref": "spell:fireball", "slot_level": 3, "preview": True,
+        },
+    ]
+    for body in bodies:
+        result = await submit_intent(deps, "game", "gm", True, body)
+        assert result["ok"] is False, result
+        assert result["preview"] is True
+        assert ruleset_runtime.state(inst) == before

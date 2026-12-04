@@ -1994,6 +1994,92 @@ def test_the_preview_is_projected_for_the_viewer() -> None:
     assert result["result"]["resolved_event_batches"] == [{"events": [{"type": "projected"}]}]
 
 
+def _runtime_combat(*, focus: str = FIREBALL):
+    """A grid combat bound to a real `Dnd2024Runtime`.
+
+    回显名单由 `project_intent_result` 加上，而它只挂在 runtime 上（写路径经 webui
+    调它）。传 engine 进去等于关掉投影，所以这几条用例要自己建一个 runtime。
+    """
+
+    runtime = Dnd2024Runtime()
+    engine, instance = monk_instance(runtime, _sheet(runtime, focus=focus), uid="gm")
+    start_combat(engine, instance, hp=100)
+    _turn_to_grid(engine, instance)
+    return runtime, engine, instance
+
+
+def test_the_preview_names_who_it_would_touch() -> None:
+    """预览回显的名单就是前端要画环的那份，且与真实施放点到名的人一致。
+
+    这是步 3 的验收落在**前端实际读的字段**上：前端只读 `result.affected`，不认
+    事件类型。名单与真实批次用同一个 `preview_affected` 算，所以"两处各算一份"
+    这种漂移在这里就会红。
+    """
+    import asyncio
+
+    from src.rulesets.dnd2024.combat.view import preview_affected
+
+    origin = {"x": 5.5, "y": 5.5}
+    runtime, _engine, instance = _runtime_combat()
+
+    preview = asyncio.run(_preview_cast(
+        instance, runtime,
+        _preview_intent(int(ruleset_runtime.state(instance)["version"]), area_origin=origin),
+        "gm", True,
+    ))
+
+    assert preview["ok"], preview
+    assert preview["result"]["affected"] == [ENEMY]
+
+    cast_engine, cast_instance = _combat(grid=True, focus=FIREBALL)
+    real = _cast(
+        cast_engine, cast_instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[], area_origin=origin,
+    )
+    assert preview_affected({"event_batch": {"events": real}}) == preview["result"]["affected"]
+
+
+def test_only_a_preview_carries_the_affected_list() -> None:
+    """写路径的响应不带"预测名单"。
+
+    施放之后状态本身已经可读，多一份"会罩住谁"只会变成第二个事实来源；名单只在
+    预览上有意义，所以它由 `preview` 标记触发。
+    """
+
+    runtime, engine, instance = _runtime_combat()
+    events = _cast(engine, instance, rolls=[6] * 8 + [1], spell_ref=FIREBALL, slot_level=3, targets=[])
+
+    projected = runtime.project_intent_result(
+        instance, {"event_batch": {"events": events}}, "gm", True,
+    )
+
+    assert "affected" not in projected
+
+
+def test_a_zone_that_settles_later_names_nobody_at_cast_time() -> None:
+    """毒云施放时只落一个区域，名单是空的——它在持有者回合开始才结算。
+
+    名单读的是这一批事件。把"区域里的人"提前算进来，等于承诺一次还没发生的
+    豁免，而这恰好是预览最不该做的事。
+    """
+    import asyncio
+
+    runtime, _engine, instance = _runtime_combat(focus="spell:stinking_cloud")
+
+    preview = asyncio.run(_preview_cast(
+        instance, runtime,
+        {
+            **_preview_intent(int(ruleset_runtime.state(instance)["version"])),
+            "spell_ref": "spell:stinking_cloud", "target_ids": [ENEMY],
+        },
+        "gm", True,
+    ))
+
+    assert preview["ok"], preview
+    assert preview["result"]["affected"] == []
+    assert [event["type"] for event in preview["result"]["resolved_event_batches"][0]["events"]][-1] == "dnd2024.zone.created"
+
+
 def test_a_refused_preview_leaves_no_trace() -> None:
     import asyncio
     from copy import deepcopy
