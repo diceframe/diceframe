@@ -6590,7 +6590,9 @@ AI 席位和检定授权的离席/重开清理由所属模块注册生命周期 
 
 可选的 `speaker_aliases` 由同一模块拥有：GM 明确确认后，可以将重复的临时人物关联到当前公开人物，合并公开投影与头像；不改写原始台词、NPC 或玩家记录，不按同名自动去重。服务层负责当前人物校验、写入锁与保存失败回滚；临时身份关联在新 run 中清除。
 
-`src/engine/story.py` 拥有版本 1 的有序 `story.segments`，`src/commands/story_output.py` 负责模型协议适配。GM 对话模式在原有 `---` 状态标签前输出 NDJSON 旁白/台词；服务端验证后生成普通 `gm_response`，继续供 Bot、记忆、上下文和导出使用。每个 swipe 同步保存对应 story，旧正文不猜测拆分。SSE 在普通文本之外提供经过过滤的 `story_update` 快照，重试清除两种临时展示。公开日志逐层白名单投影，内部 NPC identity 不外发；同名人物不合并，隐藏身份不继承真名头像。
+同一响应内首次开口并登记的 NPC 只保留一个身份：对话解码早于状态标签落地，所以 `story_output.py` 把本响应标签登记的 NPC 交给 `parse_story`。`new:` 新人物恰好是唯一一个使用某个此前未知 NPC 名字的新人物时，直接采用该 NPC 的 `s_` 稳定编号，不另生 `g_` 编号，也不写别名。同名新人物不止一个、NPC 此前已存在或名字不一致时各自保持独立，仍由 GM 明确合并；流式气泡在标签到达前可能短暂显示临时编号，最终快照在写入日志前替换。
+
+`src/engine/story.py` 拥有版本 1 的有序 `story.segments`，`src/commands/story_output.py` 负责模型协议适配。GM 对话模式在原有 `---` 状态标签前输出 NDJSON 旁白/台词；服务端验证后生成普通 `gm_response`，继续供 Bot、记忆、上下文和导出使用。每个 swipe 同步保存对应 story，旧正文不猜测拆分。SSE 在普通文本之外提供经过过滤的 `story_update` 快照，重试清除两种临时展示。公开日志逐层白名单投影，内部 NPC identity 不外发；同名人物不按名字合并（同一响应内首次开口并登记的 NPC 除外），隐藏身份不继承真名头像。
 
 `frontend-v2/src/features/play/story/` 展示旁白卡片、角色气泡和可搜索的完整出场人物头像管理。已有头像复用，缺省使用固定缩写/颜色，不自动生图。`s_` 人物引用通过对局 identity namespace 在新 run 中保持，`g_` 临时人物仅属于原 run。聊天与未来舞台式渲染共享此版本化数据；当前未实现立绘舞台、表情和路线机制。参见 [ADR 0006](adr/0006-structured-story-presentation.md) 和[使用说明](zh/character-dialogue.md)。
 
