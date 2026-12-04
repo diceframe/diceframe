@@ -13,11 +13,17 @@ FOUNDRY = {"_id": "FoundryQuest", "name": "The gate", "_stats": {"coreVersion": 
 FG_XML = b'<root version="4.5"><encounter><category name="Chapter"><id-00001><name type="string">Gate</name><text type="formattedtext"><p>Enter the gate.</p></text></id-00001></category></encounter><npc><id-00001><name type="string">Guard</name><text type="formattedtext"><p>A keeper.</p></text><hp type="number">12</hp></id-00001></npc><item><id-00001><name type="string">Key</name><description type="formattedtext"><p>Brass.</p></description></id-00001></item></root>'
 
 
+# The earliest date a ZIP entry can carry. `writestr` otherwise stamps an entry
+# with the current time, and these bytes double as a parametrize ID: workers
+# that collect a few seconds apart then disagree and pytest-xdist aborts the run.
+_ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+
+
 def fg_package():
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as archive:
-        archive.writestr('definition.xml', '<root><name>Gate module</name><ruleset>5E</ruleset></root>')
-        archive.writestr('db.xml', FG_XML)
+        archive.writestr(zipfile.ZipInfo('definition.xml', _ZIP_EPOCH), '<root><name>Gate module</name><ruleset>5E</ruleset></root>')
+        archive.writestr(zipfile.ZipInfo('db.xml', _ZIP_EPOCH), FG_XML)
     return output.getvalue()
 
 
@@ -34,6 +40,16 @@ def pdf_source(*, blank=False):
         page[NameObject('/Contents')] = writer._add_object(stream)
     output = io.BytesIO(); writer.write(output)
     return output.getvalue()
+
+
+def test_package_bytes_do_not_read_the_clock(monkeypatch):
+    # They double as a parametrize ID: pytest-xdist aborts the whole run when
+    # workers that collect a few seconds apart disagree on one.
+    import time
+    before = fg_package()
+    monkeypatch.setattr(time, 'localtime', lambda *_: (2038, 1, 19, 3, 14, 7, 1, 19, -1))
+    monkeypatch.setattr(time, 'time', lambda: 2 ** 33)
+    assert fg_package() == before
 
 
 def test_pdf_text_layer_is_reviewed_and_scanned_or_invalid_documents_are_rejected():
