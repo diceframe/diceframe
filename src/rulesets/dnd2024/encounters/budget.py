@@ -204,21 +204,28 @@ def cr_value(cr: Any) -> float:
 
 
 def creature_xp(creature: Mapping[str, Any], budget: EncounterBudget) -> int:
-    """Catalog value first, CR table second, ``zero_cr_xp`` for the free ones.
+    """CR table first, a bare ``xp`` second, ``zero_cr_xp`` for the free ones.
 
-    A creature with neither ``xp`` nor a known ``cr`` is an error rather than a
-    zero: pricing it at 0 would quietly make a dragon free.
+    The order matters. A catalog record carries both and they agree, but an
+    inline stat block's ``xp`` is written by whoever wrote the block -- the same
+    caller that wrote its ``hp``. Pricing that first meant a roster could walk
+    through the budget gate by declaring ``"xp": 1`` next to a real CR, which is
+    exactly the "arrived by accident" case the gate exists for. CR is the field
+    the rules price by, so it decides whenever it is usable.
+
+    A creature with neither a known ``cr`` nor a positive ``xp`` is an error
+    rather than a zero: pricing it at 0 would quietly make a dragon free.
     """
 
+    cr = creature.get("cr")
+    if cr is not None and str(cr).strip() != "":
+        return budget.xp_for_cr(cr) or budget.zero_cr_xp
     raw_xp = creature.get("xp")
     if isinstance(raw_xp, int) and not isinstance(raw_xp, bool) and raw_xp > 0:
         return raw_xp
-    cr = creature.get("cr")
-    if cr is None or str(cr).strip() == "":
-        raise EncounterBudgetError(
-            f"creature {creature.get('id') or creature.get('name') or '?'} has no xp or cr"
-        )
-    return budget.xp_for_cr(cr) or budget.zero_cr_xp
+    raise EncounterBudgetError(
+        f"creature {creature.get('id') or creature.get('name') or '?'} has no xp or cr"
+    )
 
 
 # ---------------------------------------------------------------------------

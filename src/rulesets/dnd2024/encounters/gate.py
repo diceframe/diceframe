@@ -169,14 +169,18 @@ class EncounterPricing:
         record = self.catalog.get(str(creature_id)) if creature_id else entry
         if record is None:
             return None
+        try:
+            self.budget.xp_for_cr(record.get("cr"))
+            return record
+        except EncounterBudgetError:
+            pass
+        # 没有可用的 CR 才看 ``xp``。内联 stat block 的 ``xp`` 是写档案的人自己填
+        # 的，和它填的 ``hp`` 一样不可信：两者同时在场时按 CR 定价，否则一只怪
+        # 只要写 ``xp: 1`` 就能绕开整道预算门（实测 12 只 CR 1/4 因此放行）。
         raw_xp = record.get("xp")
         if isinstance(raw_xp, int) and not isinstance(raw_xp, bool) and raw_xp > 0:
             return record
-        try:
-            self.budget.xp_for_cr(record.get("cr"))
-        except EncounterBudgetError:
-            return None
-        return record
+        return None
 
 
 def _positive_int(value: Any) -> int:
