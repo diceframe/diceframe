@@ -60,7 +60,9 @@ def test_the_shipped_wolf_knocks_prone(presets) -> None:
     """这条是分叉的活证据：内联副本的咬击没有 rider，引用之后才有。"""
 
     wolf = next(e for e in presets["crypt_pair"]["enemies"] if e["id"] == "wolf-1")
-    assert {"id": "pack_tactics"} in wolf["traits"]
+    # 只认 id：目录里的 trait 带着 name / text（stat block 的说明文字），
+    # 逐字比较字典会把「文案改了」也算成「机制丢了」。
+    assert "pack_tactics" in {trait["id"] for trait in wolf["traits"]}
     riders = wolf["attacks"][0].get("riders") or []
     assert [rider["kind"] for rider in riders] == ["prone"]
 
