@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from .budget import EncounterBudget, Verdict, creature_xp, verdict_of
-from .tables import EncounterTable, TableRow, sample_row
+from .tables import EncounterTable, EncounterTableError, TableRow, sample_row
 
 
 @dataclass(frozen=True)
@@ -65,7 +65,7 @@ def _trim_to_budget(
     cut = False
     while entries:
         total = sum(
-            creature_xp(catalog[str(entry["creature_id"])], budget) * int(entry["count"])
+            creature_xp(_record(entry, catalog), budget) * int(entry["count"])
             for entry in entries
         )
         if total <= ceiling:
@@ -90,8 +90,21 @@ def _trim_to_budget(
     return entries, cut
 
 
+def _record(
+    entry: Mapping[str, Any], catalog: Mapping[str, Mapping[str, Any]],
+) -> Mapping[str, Any]:
+    creature_id = str(entry["creature_id"])
+    record = catalog.get(creature_id)
+    if record is None:
+        # 装载口（`loading.load_table`）已经拒过一次；走到这里说明这张表没经过它
+        # （直接构造的表、测试夹具）。报"表写错了"，不要让一个裸 KeyError 把它
+        # 说成"引擎崩了"。
+        raise EncounterTableError(f"unknown creature: {creature_id!r}")
+    return record
+
+
 def _xp_of(
     entry: Mapping[str, Any], budget: EncounterBudget,
     catalog: Mapping[str, Mapping[str, Any]],
 ) -> int:
-    return creature_xp(catalog[str(entry["creature_id"])], budget)
+    return creature_xp(_record(entry, catalog), budget)

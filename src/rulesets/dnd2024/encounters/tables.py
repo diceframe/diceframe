@@ -25,6 +25,28 @@ ROLL_MIN = 1
 ROLL_MAX = 100
 
 
+def _dice_parts(notation: str) -> tuple[int, int, int] | None:
+    """One reading of a count notation, as ``(count, sides, bonus)``.
+
+    The loader and the roller share this function on purpose: a notation that
+    loads must roll. ``0d6`` and ``1d1`` have the right shape and roll nothing
+    sensible, so they are refused here rather than the first time their row
+    comes up in play. A bare number is a fixed count.
+    """
+
+    text = str(notation or "").strip()
+    if _FIXED_RE.match(text):
+        return (int(text), 1, 0) if int(text) >= 1 else None
+    match = _DICE_RE.match(text)
+    if match is None:
+        return None
+    count = int(match.group("count"))
+    sides = int(match.group("sides"))
+    if count < 1 or sides < 2:
+        return None
+    return (count, sides, int(match.group("bonus") or 0))
+
+
 class EncounterTableError(ValueError):
     """The table is malformed, or the question asked of it is impossible."""
 
@@ -124,14 +146,21 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[TableRow, .
             if not creature:
                 raise EncounterTableError(f"{environment}/{tier} entry has no creature")
             dice = str(raw_entry.get("dice") or "").strip()
-            if not (_DICE_RE.match(dice) or _FIXED_RE.match(dice)):
+            if _dice_parts(dice) is None:
                 raise EncounterTableError(
                     f"{environment}/{tier} entry dice is invalid: {dice!r}"
                 )
             entries.append(TableEntry(creature=creature, dice=dice))
+        premise = str(raw.get("premise") or "").strip()
+        if not premise:
+            # 一行没有前因，就只是"出现了三只东西"——而这张表存在的理由正是那句话。
+            # 装运表有一条用例盯着；模块带来的表没有，所以这条规则得长在解析里。
+            raise EncounterTableError(
+                f"{environment}/{tier} row {low}-{high} has no premise"
+            )
         rows.append(TableRow(
             low=low, high=high,
-            premise=str(raw.get("premise") or "").strip(),
+            premise=premise,
             entries=tuple(entries),
         ))
     missing = sorted(set(range(ROLL_MIN, ROLL_MAX + 1)) - covered)
@@ -141,6 +170,25 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[TableRow, .
             f"{environment}/{tier} leaves rolls uncovered, first: {missing[0]}"
         )
     return tuple(sorted(rows, key=lambda row: row.low))
+
+
+def creatures(table: EncounterTable) -> tuple[str, ...]:
+    """Every creature id the table can name, rows and authored escalations alike.
+
+    ``load_table`` checks them against the catalog: a name the catalog does not
+    have can never be rolled, and finding that out at the table (as a bare
+    ``KeyError`` in the middle of a turn) is the worst possible moment.
+    """
+
+    names: set[str] = set()
+    for tiers in table.environments.values():
+        for rows in tiers.values():
+            for row in rows:
+                names.update(entry.creature for entry in row.entries)
+                variant = getattr(row, "escalates_to", None)
+                if variant is not None:
+                    names.update(entry.creature for entry in variant.entries)
+    return tuple(sorted(names))
 
 
 _AVERAGE_RE = re.compile(
@@ -173,17 +221,13 @@ def roll_notation(rng: Any, notation: str) -> int:
     """Roll a ``NdM+K`` notation; the only source of randomness in a sample."""
 
     text = str(notation or "").strip()
+    parsed = _dice_parts(text)
+    if parsed is None:
+        raise EncounterTableError(f"not a dice notation: {notation!r}")
+    count, sides, bonus = parsed
     if _FIXED_RE.match(text):
         # 固定只数没有骰子：不消耗随机数，重放时也不会因为"少掷一次"而错位。
-        return int(text)
-    match = _DICE_RE.match(text)
-    if match is None:
-        raise EncounterTableError(f"not a dice notation: {notation!r}")
-    count = int(match.group("count"))
-    sides = int(match.group("sides"))
-    bonus = int(match.group("bonus") or 0)
-    if count < 1 or sides < 2:
-        raise EncounterTableError(f"not a dice notation: {notation!r}")
+        return count
     total = 0
     for _ in range(count):
         total += int(rng.randint(1, sides))
