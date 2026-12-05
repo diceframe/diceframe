@@ -66,7 +66,9 @@
   （**落地时改了后半句**：摘要行只列名单 + "伤害与豁免在真正施放时掷骰"。预览的骰面是为
   稳定而定的种，摆出来就是让覆盖层说谎，且与本片 §1 约束 1 冲突。见 §7.5 第 1 条。）
 - 玩家改落点/改法术 → 旧预览作废（按意图指纹去重，不做并发竞态）。
-- 验收：**预览集合 == 真正施放后的事件集合**（同一条用例断言两个集合相等，不允许各自算）。
+- 验收：**预览点名的 actor 集合 == 真正施放后点名的 actor 集合**（同一条用例断言两个
+  集合相等，不允许各自算）。不是"逐条事件相等"：预览的骰按载荷定种，真施放另掷，
+  所以伤害/豁免的数字本来就不同（§7.1 第 2 条）。
 
 ## 2. 与既有代码的接口
 
@@ -454,7 +456,8 @@ AI 自己算坐标——那会变成 `area_intersects_position` 的第二份实�
 ### 8.5 落地顺序与体积
 
 1. `targeting.py` + 候选函数 + 纯几何用例（**不改变任何 AI 行为**，先看候选表对不对）；
-2. 接确定性阶梯（`availability.py` 加一档调度；该文件 1458 行，棘轮上限 1600）；
+2. 接确定性阶梯（`availability.py` 加一档调度；体积棘轮按"基线 + 100 行缓冲"算，
+   该文件当时 1458 行、尚未登记为热点，越过 1500 才会进基线）；
 3. 改 `hosted_intent_choices` 的 `cast_spell` 循环：从"枚举目标"改成"枚举候选落点"。
 
 新文件必须加进 `pyproject.toml` 的 mypy `files` 清单（逐文件列出，不写就不检查）。
@@ -478,7 +481,7 @@ AI 自己算坐标——那会变成 `area_intersects_position` 的第二份实�
 | `combat/targeting.py`（新） | `area_candidates`（两档候选 + 命中分类 + 排序）、`area_sides`（按 side 分敌我，施法者必为友方）、`choose_area_candidate`（`hostiles ≥ 2 且 allies == 0`）、`takes_chosen_targets`（从 `view.py` 搬来） |
 | `combat/availability.py` | 阶梯新增一档：盟友在治疗之后、敌人在武器攻击之前；`_area_spell_options` / `_safe_area_candidates` / `area_placements` |
 | `combat/view.py` | `chosen_subject` 改读 `targeting.takes_chosen_targets`（判据只剩一份） |
-| `combat/hosted_choices.py` | `cast_spell` 枚举从"目标 × 环阶"改为"候选落点 × 环阶"，无安全落点时退回按目标 |
+| `combat/hosted_choices.py` | `cast_spell` 枚举从"目标 × 环阶"改为"候选落点 × 环阶"；**没有**落点自由度的法术（非区域 / 点名型 / 自源形状）仍退回按目标，`[]`（有自由度但没有安全点）时一个选项都不给 |
 
 **一条与需求原文的偏差（必须先看这一条）**
 
@@ -514,9 +517,10 @@ AI 自己算坐标——那会变成 `area_intersects_position` 的第二份实�
 - `tests/rulesets/test_dnd2024_ai_area_targeting.py`：7 passed（同伴在两敌之间放火球、结算只
   命中两敌、同伴站在圈里则不施放且落到下一档、宿主选项清单里没有罩住自己的点、无安全点则清单
   为空、没有 action 时不吃 AOE、睡眠术返回 `None` 而不是空清单）。
-- 行数：`availability.py` 1556 → **1590**（中途 1599，把 `_spell_slot_for` 移进 `targeting`
-  才腾出来），棘轮上限 1600，**只剩 10 行**。下一片动它之前必须先拆，与面板（1867/1870）是
-  同一条约束。
+- 行数：`availability.py` 1556 → 1591（当时 1590 行，末行无换行），登记为已知热点；
+  棘轮口径是"记录值 + 100 行缓冲"（`FILE_SIZE_SLACK_LINES`），所以上界是 **1691**，
+  不是 1600。**下一片动它之前仍应先拆**——这里写下的"只剩 10 行"是当时按错误口径算的，
+  见 §9。
 
 **两处只有跑架构门禁才现形的东西**
 
@@ -538,3 +542,72 @@ AI 自己算坐标——那会变成 `area_intersects_position` 的第二份实�
   `N + N(N-1)/2` 个候选，敌人数一多，排在前面的法术就会把配额用尽，后面的选项根本没机会出现。
   第一版接受（选项越往后越不可能被选中），但这是一条会随敌人数量恶化的上限。
 - 敌人法术通道（statblock → `spell_refs`/`slots`）仍是缺口，属 S0-MM 系列，不在本片。
+
+## 9. 独立全量审核（2026-12-05）
+
+三名只读审阅者并行：**后端几何与预览**、**前端落点与预览**、**测试/文档/门禁**。范围是
+整片 17 个提交、37 个文件（+3503/−74），不是最后三个提交。审核前门禁全绿：
+`ruff` / `mypy(157)` / `audit_architecture` / `tests/architecture`（202）/ 相关后端用例 /
+`vitest` 62 / `vue-tsc -b --force`。**全绿仍然漏了七条**，下面按改与不改分开记。
+
+### 9.1 改掉的
+
+| 结论 | 事实 | 改法 |
+|---|---|---|
+| **S1 远程预览写收据** | `RemoteRulesetRuntimeAdapter.resolve_intent` 用客户端 `intent_id` 当 `request_id` 写 receipt，并落 `ledger_path`。预览走同一条：一次真实施放只要复用同一个 id 就命中收据，**重放预览在副本上定种算出来的批次**（那些骰不是这局的）；dry run 还往磁盘写账 | 新增 `preview_intent`（`receipt=False`）+ `RuntimeProbeClient.call_sync(receipt=)`：不查账、不记账、一次性 id。用例 `test_a_remote_preview_leaves_no_receipt_and_no_ledger_entry` |
+| **S2 自源形状被当成"有自由度"** | `_area_spell_options` / `area_placements` 只排除锥/线，漏了 `origin_mode: face`（雷鸣波）。`area_candidates` 对 face 返回 `[]`，于是 `area_placements` 返回 `[]`——契约上读作"有落点自由度但没有安全点"，实际是"根本没有落点自由度"。**今天的可观察后果为零**（贴面立方带 `target_ids` 会被 `validation_spells` 拒，托管清单本来也给不出它），但三态被读错一次，下个消费者就会把"该点名"读成"没得选" | 判据改成 `anchored_on_target`（唯一一份），face/self/锥/线一律 `None`。用例 `test_a_face_cube_reports_no_placement_freedom` |
+| **S2 判据其实有两份** | `targeting` 自建 `_SHAPES_NEEDING_A_DIRECTION` / `_SELF_ORIGIN_MODES`，与 `anchored_on_target` 同义——§8.7 第 2 条写的是"判据只剩一份" | 删表改 import；`anchored_on_target` 参数放宽到 `Mapping`，让 `Mapping` 形态的 `effect` 也能直接问 |
+| **S2 尸体永久否决落点** | `area_sides` 把所有同侧生物都算友方，包括已经 `dead` 的：一个死在圈里的同伴会让每个覆盖它的候选永久 unsafe，整场战斗不再放 AOE，且没有报错。**注意**：审阅者的第一版建议是"排除 `hp == 0`"，那是错的——0 HP 的同伴还在死亡豁免里，圈够到他就是一次失败，必须继续算友方。正确的判据是 `dead` 条件 | 只排除 `is_dead`；0 HP 的濒死同伴仍算友方。用例 `test_a_dead_body_is_on_neither_side_but_a_downed_ally_still_counts`、`test_a_downed_ally_in_the_template_still_cancels_the_cast`、`test_a_dead_body_in_the_template_does_not_cancel_the_cast` |
+| **S2 预览会把施法者圈进去** | `check.resolved{kind: attack}` 的 `actor_id` 是**攻击者**，`target_id` 才是防御者；`_affected_actor` 对所有检定都读 `actor_id` | 改成"有 `target_id` 就用它，否则 `actor_id`"——按字段问，不按 kind 分支（分支会被耦合基线判成新的 kind 判据）。用例 `test_an_attack_check_names_the_defender_not_the_attacker` |
+| **S2 版本快照在 await 之后** | 返回的 `version` 是 `await _viewer_result` 之后才从活实例读的；这局在这期间推进一版，客户端的漂移校验就被绕过 | fork 时快照（远程分支在锁内），返回快照值 |
+| **S2 前端在途答案复活金环** | `useSpellPreview` 的序号只在"排新请求"时自增；`payload → null` / `enabled → false` 的早退不递增，在途答案回来时仍算最新 → 卡面已关/正在写入，金色环照样画回来 | 每次 watch 触发即 `++sequence`。用例 +2（关卡面、写入中） |
+| **S3 缺格位炸掉整轮** | `spatial.position_of` 缺格位抛 `SpatialError`，从 `_safe_area_candidates` 穿出，`_validate` 的 try 兜不住，`next_automatic_intent` 一路抛到自动化 | `_safe_area_candidates` 兜住 `SpatialError` → `[]`（这一档跳过），`logger.warning` 留痕 |
+
+### 9.2 没改的，理由
+
+| 结论 | 为什么不改 |
+|---|---|
+| 远程运行时没有 `project_intent_result`，`_viewer_result` 原样返回 → 非 GM 预览可能拿到 GM-only 批次 | **不是本片引入**：写路径走的是同一个 `_viewer_result`，远程写路径今天也这样。预览不该比写路径更严；补它要给远程协议加一个 operation，单独一片 |
+| `[]` 还表示"敌对不足 2" | 是 §8.3 的门槛，不是缺陷；docstring 原文只说"没有安全落点"，已补。托管席位因此拿不到"打单体"的区域选项——这是"敌我同一套"的直接后果，要改先改决策 |
+| `dnd2024.position.changed` / `condition.removed` / 非 hp 的 `resource.changed` 不进名单 | 被推动的生物已被同批的豁免事件点名；另两种不是"被这次施放够到"。加进去只会更宽，不会更准 |
+| `hosted_choices` 的 `limit=48` 可能被落点选项吃满 | §8.7 已登记未决；改配额要先有端到端用例 |
+| 落点层一次渲染 100 个 `tabindex="0"` 格，且父 `svg role="img"` 会屏蔽子元素 | 棋盘级无障碍改造，§7.4 已登记"不在本片" |
+| **贴面立方（雷鸣波）今天没有任何可用入口**：既没有落点（源点在自己身上），按目标又会被 `validation_spells` 拒（"贴面立方不接受目标"） | 与锥/线是同一个缺口——"朝哪边"没有表达面；方向数据与交互一起做，属后续片。§8.2 的"自源形状无落点自由度"只说明它不走这一档，不说明它已经有别的路 |
+| `PREVIEW_UNSUPPORTED` 等错误码没有中文映射 | 从 UI 当前不可达（预览只对落点型法术发起，服务端对它们是接受的）；漏译先记着 |
+
+### 9.3 文档的事实错误（顺带改掉）
+
+- §8.5 与 §8.7 都写"棘轮上限 1600 / 只剩 10 行"：真实口径是**记录值 + 100 行**
+  （`FILE_SIZE_SLACK_LINES`），`availability.py` 登记 1591 → 上界 1691。
+- §8.7 表里"无安全落点时退回按目标"与同节判断 4（`[]` 时一个选项都不给）自相矛盾——表行是第一版遗留。
+- §1 步 3 的验收写"事件集合相等"，实际用例（也只能）比"被点名的 actor 集合"：骰面本就不同。
+- `area_placements` 的 docstring 原写"`[]` = 没有安全落点"，漏了"敌对不足 2"。
+- 面板 `1867/1870` 这条是对的：基线 1770 + 100 缓冲，仍只剩 3 行。
+
+### 9.4 补的回归网（§8.4 缺的那两条 + 一条没网的 S2）
+
+- `test_the_ai_placement_resolves_exactly_like_a_player_at_the_same_point`：AI 的落点与玩家在同一坐标逐条相同（"同链"原来只由"命中两个哥布林"间接证明）。
+- 拒绝路径从 `type != "cast_spell"` 收紧为具体动作（`attack` / `dodge`）：原断言在"回落成 move/dodge/end_turn"时照样绿。
+- `test_a_preview_goes_through_the_seat_gate_like_a_write`：§7.4 的 S2 修法（判定窗口拒绝）原来没有用例，回归时不会红。
+
+### 9.5 门禁（这一轮，2026-12-05）
+
+- `ruff check`（改动文件逐个）→ All checks passed；`mypy` → **157 files, no issues**。
+- `scripts/audit_architecture.py` → 845 modules / 3698 local imports，OK；`tests/architecture` → **202 passed**（339s）。
+- `tests/rulesets/test_dnd2024_geo_targeting.py` + `test_dnd2024_ai_area_targeting.py` → 19 passed；
+  `tests/test_ai_combat_choices.py` → 30 passed；`tests/test_remote_ruleset_adapter.py` → 32 passed；
+  `geo_settlement` 的预览/名单子集 → 8 passed。
+- 前端 `tests/SpellPreview.test.ts` → 9 passed；`vue-tsc -b --force` 通过。
+
+### 9.6 两条教训
+
+1. **"判据只剩一份"是句容易写、难做到的话。** §8.7 写下它的时候，`targeting.py` 里正摆着
+   第二份形状表；两名审阅者各自独立指到同一处。以后在任务书写"只有一个实现"时，应同时
+   写出**唯一那份的路径**，否则它只是一句愿望。
+2. **门禁全绿不等于路径都被走过。** 这一轮漏的七条里，六条是"某条路径不在任何人写的用例里"
+   （远程预览、face 法术、尸体友军、攻击检定、早退作废、版本快照），一条是"文档里的数字没人
+   复核"。审核的价值不在多跑一遍测试，而在跑那些**没有用例覆盖的路径**。
+3. **审阅意见本身也要过一遍规则。** "0 HP 的同伴不该算友方"听起来很顺（打不着了嘛），但
+   它会让 AI 心安理得地把火球丢在濒死的队友身上。正确的线是 `dead` 条件，不是 `hp`。三名
+   审阅者给的是**线索**不是判决：每条都要落到"玩家看到这一幕会怎么说"。已在 §9.1 那一行
+   里把这个反例写下来，免得下一个人再"顺手优化"一次。
