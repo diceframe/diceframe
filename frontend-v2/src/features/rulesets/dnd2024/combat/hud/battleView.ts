@@ -302,15 +302,46 @@ export interface GridPoint {
 export type AreaOverlay =
   | { kind: 'circle'; cx: number; cy: number; r: number }
   | { kind: 'rect'; x: number; y: number; w: number; h: number }
+  | { kind: 'polygon'; points: GridPoint[] }
+
+/**
+ * What a **turned** template needs on top of its size (S0-GEO5).
+ *
+ * The caller passes this only when the server projected `area_aim: 'angle'`; the
+ * table "which shapes turn" is `spatial.needs_direction` on the server, and a
+ * copy here is how the panel starts drawing a template for a cast the server
+ * will refuse.
+ */
+export interface AreaAim {
+  /** Degrees, 0 = +x; y grows downward, the same axes the engine measures in. */
+  degrees: number | null
+  /** `face` = the cube opens from the caster instead of being centred on it. */
+  originMode?: string
+  /** A line is a strip, so its two sizes travel separately. */
+  lengthFt?: number
+  widthFt?: number
+}
+
+/** 2024: a cone's width at any distance equals that distance, so half = atan(.5). */
+const CONE_HALF_ANGLE = Math.atan(0.5)
 
 /**
  * Shapes whose template does not turn: the origin is its centre.
  *
- * Cones and lines are absent on purpose. They need a direction, and there is no
- * interaction for "pick a point, then a facing" yet (S0-GEO4 §7.2); offering
- * placement for them would send a cast the server refuses.
+ * Cones, lines and face-origin cubes are absent: they are drawn through
+ * `AreaAim`, and only when the server said the cast has an angle to choose.
  */
 export const UNTURNED_AREA_SHAPES = new Set(['sphere', 'cylinder', 'emanation', 'cube'])
+
+/** A token's footprint centre in cells (`.5` for a 1×1); `null` in theater. */
+export function tokenAnchor(token: BattleToken | null): GridPoint | null {
+  const coord = token?.coord
+  if (!coord || typeof coord.y !== 'number') return null
+  if (typeof coord.x !== 'number') return null
+  const w = token?.footprint?.w ?? 1
+  const h = token?.footprint?.h ?? 1
+  return { x: coord.x + w / 2, y: coord.y + h / 2 }
+}
 
 /** What the board needs to draw — and to keep drawing — a pending placement. */
 export interface PlacementState {
@@ -322,18 +353,23 @@ export interface PlacementState {
 }
 
 /**
- * The template for one cast, or null when the shape cannot be drawn.
+ * The template for one cast, or null when it cannot be drawn.
  *
  * 2024 measures a sphere by radius and a cube by edge length, and the engine
  * centres both on the origin, so both are plain `size_ft / cell_size` spans.
- * A shape outside `UNTURNED_AREA_SHAPES` gets no template: drawing a circle for
- * a cone would be a picture of something this panel cannot place.
+ * When `aim` is given the shape turns (cone, line, face-origin cube) and the
+ * polygon is built from the same three formulas `spatial._rotated_shape` uses.
+ * Without `aim`, a shape outside `UNTURNED_AREA_SHAPES` gets no template:
+ * drawing a circle for a cone would be a picture of something this panel
+ * cannot place.
  */
 export function areaOverlay(
   shape: string, sizeFt: number, origin: GridPoint, cellSize: number,
+  aim?: AreaAim | null,
 ): AreaOverlay | null {
-  if (!UNTURNED_AREA_SHAPES.has(shape)) return null
   const cell = Math.max(1, Number(cellSize) || 5)
+  if (aim) return turnedOverlay(shape, sizeFt, origin, cell, aim)
+  if (!UNTURNED_AREA_SHAPES.has(shape)) return null
   const size = Number(sizeFt)
   if (!Number.isFinite(size) || size <= 0) return null
   const span = size / cell
@@ -341,4 +377,75 @@ export function areaOverlay(
     return { kind: 'rect', x: origin.x - span / 2, y: origin.y - span / 2, w: span, h: span }
   }
   return { kind: 'circle', cx: origin.x, cy: origin.y, r: span }
+}
+
+/** Cone triangle / line strip / face cube — same geometry as the engine's. */
+function turnedOverlay(
+  shape: string, sizeFt: number, origin: GridPoint, cell: number, aim: AreaAim,
+): AreaOverlay | null {
+  if (aim.degrees === null) return null
+  const degrees = Number(aim.degrees)
+  if (!Number.isFinite(degrees)) return null
+  const rad = (degrees * Math.PI) / 180
+  const ux = Math.cos(rad)
+  const uy = Math.sin(rad)
+  // Normal: rotated 90° counter-clockwise, used for the line's width and the
+  // face cube's two back corners.
+  const nx = -uy
+  const ny = ux
+  const size = Number(sizeFt)
+  if (shape === 'cube' && aim.originMode === 'face') {
+    if (!Number.isFinite(size) || size <= 0) return null
+    const len = size / cell
+    const half = size / 2 / cell
+    const farX = origin.x + len * ux
+    const farY = origin.y + len * uy
+    return {
+      kind: 'polygon',
+      points: [
+        { x: origin.x - half * nx, y: origin.y - half * ny },
+        { x: farX - half * nx, y: farY - half * ny },
+        { x: farX + half * nx, y: farY + half * ny },
+        { x: origin.x + half * nx, y: origin.y + half * ny },
+      ],
+    }
+  }
+  if (shape === 'cone') {
+    if (!Number.isFinite(size) || size <= 0) return null
+    const len = size / cell
+    return {
+      kind: 'polygon',
+      points: [
+        origin,
+        {
+          x: origin.x + len * Math.cos(rad - CONE_HALF_ANGLE),
+          y: origin.y + len * Math.sin(rad - CONE_HALF_ANGLE),
+        },
+        {
+          x: origin.x + len * Math.cos(rad + CONE_HALF_ANGLE),
+          y: origin.y + len * Math.sin(rad + CONE_HALF_ANGLE),
+        },
+      ],
+    }
+  }
+  if (shape === 'line') {
+    const length = Number(aim.lengthFt)
+    const width = Number(aim.widthFt)
+    if (!Number.isFinite(length) || length <= 0) return null
+    if (!Number.isFinite(width) || width <= 0) return null
+    const len = length / cell
+    const half = width / 2 / cell
+    const farX = origin.x + len * ux
+    const farY = origin.y + len * uy
+    return {
+      kind: 'polygon',
+      points: [
+        { x: origin.x - half * nx, y: origin.y - half * ny },
+        { x: farX - half * nx, y: farY - half * ny },
+        { x: farX + half * nx, y: farY + half * ny },
+        { x: origin.x + half * nx, y: origin.y + half * ny },
+      ],
+    }
+  }
+  return null
 }

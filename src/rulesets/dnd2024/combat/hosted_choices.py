@@ -43,9 +43,11 @@ def hosted_intent_choices(engine: Any, instance: Any, uid: str, *, limit: int = 
         elif kind == "cast_spell":
             for spell in action.get("spells", []):
                 for level in spell.get("available_slot_levels", []):
-                    # `None` = 这个法术不走落点（非区域 / 点名型 / 锥线 / theater），
-                    # 照旧按目标枚举；`[]` = 需要落点但没有安全点，**不给任何选项**
-                    # ——退回按目标会让圈回落到锚点，照样罩住友军。
+                    # 三档：`None` = 这个法术没有落点自由度（非区域 / 点名型 /
+                    # `origin_mode: self` 的球），照旧按目标枚举；`[]` = 有自由度
+                    # 但当前没有一个安全选法，**不给任何选项**——退回按目标会让圈
+                    # 回落到锚点，照样罩住友军。非空 = 候选，会转的形状（锥、线、
+                    # 贴面立方）给的就是 `{"direction_deg": …}`。
                     placements = engine.area_placements(
                         instance, str(base["actor_id"]), str(spell["spell_ref"]),
                     )
