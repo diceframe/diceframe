@@ -57,6 +57,7 @@ from .targeting import (
     AreaCandidate,
     area_candidates,
     area_sides,
+    placement_fields,
     ranked_area_candidates,
     spell_slot_for,
     takes_chosen_targets,
@@ -1433,8 +1434,11 @@ class CombatAvailabilityMixin:
         """这个 actor 能落点释放的区域法术（spell_ref, slot_level）。
 
         `subject: chosen` 的法术不在这里：它们的"落点"就是被点名的人，没有可选
-        的自由度（睡眠术走原来的目标锚定）。源点在施法者身上的也不算——贴面立方、
-        锥、线都由 `anchored_on_target` 一次判掉，判据不在这里另写一份。
+        的自由度（睡眠术走原来的目标锚定）。剩下的两种自由度都收：源点在被点名
+        生物身上的给**点**（`anchored_on_target`），源点在施法者身上的给**角**
+        （`spatial.needs_direction`，锥/线/贴面立方）。两者都假的（`origin_mode:
+        self` 的球）没有任何可表达的选择，排除掉——那一档等于“照放不误”，正是
+        §8.1 测到的自伤坑。判据只有 `spatial` 一处，不在这里另写一份。
         """
 
         options: list[tuple[str, int]] = []
@@ -1445,7 +1449,9 @@ class CombatAvailabilityMixin:
                 continue
             if str(effect.get("mode") or "") != "area" or takes_chosen_targets(effect):
                 continue
-            if not anchored_on_target(effect):
+            if not anchored_on_target(effect) and not spatial.needs_direction(effect):
+                # 源点在施法者身上、又不需要朝向（`origin_mode: self` 的球）：既没有
+                # 点也没有角，这一档就是"照放不误"，而那是 §8.1 测到的自伤坑。
                 continue
             slot_level = spell_slot_for(actor, int(spell.get("level") or 0))
             if slot_level is not None:
@@ -1494,7 +1500,7 @@ class CombatAvailabilityMixin:
                     "type": "cast_spell",
                     "spell_ref": spell_ref,
                     "slot_level": slot_level,
-                    "area_origin": dict(chosen.origin),
+                    **placement_fields(chosen),
                 }
                 try:
                     self._validate(instance, intent)
@@ -1510,6 +1516,8 @@ class CombatAvailabilityMixin:
         area = {
             "shape": str(effect.get("shape") or "sphere"),
             "size_ft": int(effect.get("size_ft") or 0),
+            "length_ft": int(effect.get("length_ft") or 0),
+            "width_ft": int(effect.get("width_ft") or 0),
             "origin_mode": str(effect.get("origin_mode") or "center"),
         }
         try:
@@ -1531,14 +1539,15 @@ class CombatAvailabilityMixin:
 
         三种返回值的语义必须分清，调用方靠它决定"还能不能退回按目标施法"：
 
-        - `None`：这个法术没有落点自由度（非区域、`subject: chosen`、源点在施法
-          者身上的形状，或不是棋盘）。调用方照旧按目标枚举。
-        - `[]`：需要落点，但当前**没有**可以用的安全点——可能因为圈里有友军，
-          也可能因为敌对不足 `hostiles ≥ 2` 而这一档根本不值得（§8.3）。两种都
-          不能退回按目标施法：目标会回落到锚点，圈照样罩住友军，等于绕过这里的
+        - `None`：这个法术没有落点自由度（非区域、`subject: chosen`、`origin_mode:
+          self` 的球，或不是棋盘）。调用方照旧按目标枚举。
+        - `[]`：需要落点或朝向，但当前**没有**可以用的安全选项——可能因为圈里有
+          友军，也可能因为敌对不足 `hostiles ≥ 2` 而这一档根本不值得（§8.3）。两种
+          都不能退回按目标施法：目标会回落到锚点，圈照样罩住友军，等于绕过这里的
           安全判定。
-        - 非空：只在这些点里挑，与确定性阶梯共用 `_safe_area_candidates`。谁也罩不住
-          的点不在里面——那是一次合法但没有意义的施放，摆进选项只会占名额。
+        - 非空：只在这些选项里挑，与确定性阶梯共用 `_safe_area_candidates`。谁也罩
+          不住的点不在里面——那是一次合法但没有意义的施放，摆进选项只会占名额。
+          不转的形状给 `area_origin`，会转的形状（锥/线/贴面立方）给 `direction_deg`。
         """
 
         combat = self.read_state(instance)["combat"]
@@ -1547,7 +1556,7 @@ class CombatAvailabilityMixin:
             not isinstance(effect, Mapping)
             or str(effect.get("mode") or "") != "area"
             or takes_chosen_targets(effect)
-            or not anchored_on_target(effect)
+            or not (anchored_on_target(effect) or spatial.needs_direction(effect))
             or not spatial.is_grid(combat)
         ):
             return None
@@ -1558,7 +1567,7 @@ class CombatAvailabilityMixin:
         if len(hostiles) < 2:
             return []
         return [
-            {"area_origin": dict(candidate.origin)}
+            placement_fields(candidate)
             for candidate in self._safe_area_candidates(
                 combat, actor_id, effect, hostiles, allies,
             )

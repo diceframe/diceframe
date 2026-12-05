@@ -15,7 +15,7 @@ from src.engine.player_control import set_control
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui.services.ai_seats import AISeatRuntime
 from src.webui.services.ruleset_gameplay import RulesetGameplayDependencies, resume_authoritative_combat, submit_intent
-from tests.test_ai_player_combat import _setup, _start, _set_turn, _goblin
+from tests.test_ai_player_combat import SequenceRng, _setup, _start, _set_turn, _goblin
 from tests.test_ai_seat_settings import config
 
 
@@ -402,3 +402,82 @@ async def test_a_preview_needs_the_same_envelope_a_write_does():
         assert result["ok"] is False, result
         assert result["preview"] is True
         assert ruleset_runtime.state(inst) == before
+
+
+# --- S0-GEO5: a hosted seat is offered the cone it can aim ------------------
+#
+# `hosted_intent_choices` 只服务 AI 接管的**玩家**席位，所以这里用真实席位
+# （法师预设 + `player:ai1`）而不是叙述型同伴：同伴不走这条函数，用同伴测等于
+# 测另一条路。装运数据里还没有锥，因此把 `burning_hands` 的声明换成锥。
+
+CONE_SPELL = "spell:burning_hands"
+
+
+def _cone_board(engine, inst):
+    """两个哥布林落在锥的 0° 方向，队友在背后 —— 只有安全性说了算的方向可挑。"""
+
+    caster = "player:ai1"
+    started = engine.resolve_intent(inst, {
+        "intent_id": "start-cone", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": [
+            {**_goblin(position=5), "id": "goblin-1"},
+            {**_goblin(position=6), "id": "goblin-2"},
+        ],
+    }, SequenceRng([20, 1, 1, 1, 1]))
+    assert started["ok"] is True, started
+    assert engine.apply_batch(inst, started["event_batch"])["applied"] is True
+    combat = ruleset_runtime.state(inst)["combat"]
+    combat["position_mode"] = "grid"
+    combat["board"] = {
+        "id": "scene:cone", "width": 12, "height": 9, "cell_size": 5,
+        "distance_metric": "dnd2024", "walls": [],
+    }
+    combat["spatial_position"] = {
+        caster: {"x": 3, "y": 4, "footprint": {"w": 1, "h": 1}},
+        "player:gm": {"x": 0, "y": 0, "footprint": {"w": 1, "h": 1}},
+        "enemy:goblin-1": {"x": 5, "y": 5, "footprint": {"w": 1, "h": 1}},
+        "enemy:goblin-2": {"x": 6, "y": 5, "footprint": {"w": 1, "h": 1}},
+    }
+    engine.catalog.spell_effects["burning_hands"] = {
+        "mode": "area", "shape": "cone", "size_ft": 15, "range": 15, "level": 1,
+        "settlements": [{
+            "at": "on_create", "subject": "others", "save": "dex",
+            "effect_items": [{
+                "damage": {"dice": "2d6", "type": "fire", "half_on_success": True},
+            }],
+        }],
+    }
+    _set_turn(engine, inst, caster)
+    return caster
+
+
+def test_a_hosted_seat_is_offered_the_cone_it_can_aim():
+    # 直接调模块函数并传入手里的引擎：`runtime.hosted_intent_choices` 只是一行
+    # 委托（`hosted_intent_choices(self._combat_engine(...), ...)`），而这一刻要
+    # 测的是"自定义的锥声明会不会出现在选项里"——runtime 每次新建引擎，改不到它
+    # 那本目录。
+    from src.rulesets.dnd2024.combat.hosted_choices import hosted_intent_choices
+
+    _runtime, engine, inst = _setup(ai_preset="curious_arcanist")
+    sheet = inst.players["ai1"]["character_sheet"]["ruleset_character"]
+    sheet["spellcasting"]["class"]["prepared_spell_refs"] = [CONE_SPELL]
+    _cone_board(engine, inst)
+
+    choices = hosted_intent_choices(engine, inst, "ai1")
+
+    casts = [row for row in choices if row["type"] == "cast_spell"]
+    # 同一条 `cast_spell` 分支里还有不转的法术（戏法 `ray_of_frost` 就是），它们
+    # 照旧按目标枚举，本来就不该有角度。所以只看锥的那几条。
+    cone_casts = [row for row in casts if row["spell_ref"] == CONE_SPELL]
+    assert cone_casts, [row.get("spell_ref") for row in casts]
+    for row in cone_casts:
+        # 会转的形状只带角度：源点由几何定义在施法者身上，发点位等于凭空多一次
+        # "这个点合法吗"的判断，而它本来没有自由度。
+        assert "direction_deg" in row, row
+        assert "area_origin" not in row, row
+        assert row["direction_deg"] in {0.0, 45.0, 90.0, 135.0, 180.0,
+                                        225.0, 270.0, 315.0}, row
+    # 两个哥布林就在 0° 上：这一档必须出现在选项里，否则模型永远看不到那记
+    # 唯一能一次打中两个的施放。
+    assert 0.0 in {row["direction_deg"] for row in cone_casts}, cone_casts
