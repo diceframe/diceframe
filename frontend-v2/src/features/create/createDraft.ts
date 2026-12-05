@@ -54,19 +54,43 @@ interface StoredDraft {
   snapshot: CreateDraftSnapshot
 }
 
-const drafts = new Map<string, StoredDraft>()
-let sessionNamespace = 'session:0'
-let sessionIdentity = ''
-let sessionGeneration = 0
-
 /**
  * Drafts live in memory for instant route round-trips and in sessionStorage so a
  * reload (restart prompt, manual refresh, dev reload) does not throw away a
  * half-filled wizard. Files cannot be serialized and stay in memory only.
  */
 const STORAGE_KEY = 'diceframe:create-draft:v1'
+/**
+ * Names the drafts of this tab. sessionStorage carries it across reloads and is
+ * never shared with other tabs, so the namespace survives a reload and still
+ * isolates tabs. It holds no identity data: the access token is the user's
+ * password, so nothing derived from it may be persisted.
+ */
+const NAMESPACE_KEY = 'diceframe:create-draft:tab:v1'
 const STORAGE_TTL_MS = 12 * 60 * 60 * 1000
 let persistTimer: ReturnType<typeof setTimeout> | null = null
+
+function readTabNamespace(): string {
+  try {
+    return sessionStorage.getItem(NAMESPACE_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function writeTabNamespace(): string {
+  const next = `tab:${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`
+  try {
+    sessionStorage.setItem(NAMESPACE_KEY, next)
+  } catch {
+    // Storage blocked: the in-memory value still isolates this page load.
+  }
+  return next
+}
+
+const drafts = new Map<string, StoredDraft>()
+let sessionNamespace = readTabNamespace() || writeTabNamespace()
+let sessionIdentity = ''
 
 function readPersistedDrafts(): Record<string, StoredDraft> {
   try {
@@ -126,10 +150,14 @@ export function setCreateDraftSession(identityToken?: string | null): void {
   const previousIdentity = sessionIdentity
   drafts.clear()
   sessionIdentity = nextIdentity
-  sessionNamespace = `session:${++sessionGeneration}`
-  // A real identity switch invalidates everything. The first assignment after a
-  // page load only restores the same token, so persisted drafts must survive it.
-  if (previousIdentity) writePersistedDrafts({})
+  // The first assignment after a page load only restores the same token, so the
+  // tab keeps its namespace and the persisted drafts are reloaded. A later change
+  // is a real identity switch (login, logout, token rotation) and invalidates
+  // everything saved under the previous identity.
+  if (previousIdentity) {
+    sessionNamespace = writeTabNamespace()
+    writePersistedDrafts({})
+  }
 }
 
 function key(source: CreateDraftSource): string {
@@ -172,11 +200,13 @@ export function clearAllCreateDraftsForTests(): void {
   drafts.clear()
   if (persistTimer) clearTimeout(persistTimer)
   persistTimer = null
-  try { sessionStorage.removeItem(STORAGE_KEY) } catch { /* storage blocked */ }
+  try {
+    sessionStorage.removeItem(STORAGE_KEY)
+    sessionStorage.removeItem(NAMESPACE_KEY)
+  } catch { /* storage blocked */ }
+  // Keep the module in the state it has right after a page load.
+  sessionNamespace = writeTabNamespace()
 }
-
-/** Drops the in-memory cache only, keeping the persisted copy for reload tests. */
-export function clearCreateDraftMemoryForTests(): void { drafts.clear() }
 
 /** Auth lifecycle hook: login/token rotation must invalidate all drafts. */
 export function clearCreateDraftsOnAuthChange(): void {
