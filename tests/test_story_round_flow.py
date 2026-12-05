@@ -9,7 +9,7 @@ import pytest
 from src.commands.round_llm import call_llm_with_tag_retry
 from src.engine.game_instance import GameInstance
 from src.engine.modules import storytelling
-from src.engine.story import parse_story, story_text
+from src.engine.story import parse_story, speaker_catalog, story_text
 from src.llm.client import LLMResponse
 from src.webui.services import logs
 
@@ -160,6 +160,34 @@ async def test_round_save_reload_and_swipe_keep_matching_story():
     assert "story" not in restored.log[-1]
     assert await restored.switch_swipe(round_number, 1)
     assert restored.log[-1]["story"] == second
+
+
+@pytest.mark.asyncio
+async def test_npc_debut_and_registration_in_one_streamed_response_share_one_speaker_id():
+    # #1036: the dialogue is decoded before the state tags land, so the first
+    # line of a newly registered NPC used to be published under a guest ID.
+    instance, sink = game(), Sink()
+    debut = json.dumps({"kind": "dialogue", "speaker": "new:assistant", "name": "埃利亚斯·格雷", "text": "您回来了。"},
+                       ensure_ascii=False)
+    response, data = await call_llm_with_tag_retry(
+        Model([debut + "\n---\nNPC:埃利亚斯·格雷:friendly"]), instance, "GM", "context", "narrative", "", 1024,
+        on_delta=sink, on_reset=sink.reset)
+    registration = data["state_update"]["npcs"]["埃利亚斯·格雷"]
+    assert registration == {"name": "埃利亚斯·格雷", "tier": "friendly"}
+    speaker = response.story["segments"][0]["speaker_id"]
+    assert response.narration == "埃利亚斯·格雷：您回来了。" == sink.text
+    # The stream showed the guest ID until the tags arrived; the final beat replaces it.
+    assert sink.resets == 1 and sink.stories[-1] == response.story
+    instance.log.append({"round": 1, "gm_response": response.narration, "story": response.story})
+    instance.npcs["埃利亚斯·格雷"] = {"name": "埃利亚斯·格雷", "character_name": "埃利亚斯·格雷", **registration}
+    roster = speaker_catalog(instance)
+    assert [row["name"] for row in roster.values()] == ["埃利亚斯·格雷"]
+    assert set(roster) == {speaker}
+    followup, _ = await call_llm_with_tag_retry(
+        Model([json.dumps({"kind": "dialogue", "speaker": speaker, "name": "埃利亚斯·格雷", "text": "茶已经沏好。"},
+                          ensure_ascii=False) + "\n---\nNONE"]),
+        instance, "GM", "context", "narrative", "", 1024)
+    assert followup.story["segments"][0]["speaker_id"] == speaker
 
 
 def test_player_log_projects_safe_story_and_avatar_overrides():
