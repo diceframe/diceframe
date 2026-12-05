@@ -43,9 +43,12 @@ class FixedRoll:
 
 
 def _sheet(hp: int, max_hp: int, level: int = 3, *, dead: bool = False) -> dict:
+    # 真实角色卡的存活标记是 ``deceased``。这里原本写 ``conditions.dead``，
+    # 于是"死亡成员不算队友"这条用例跟着实现一起错了——两边都读同一个
+    # 不存在的字段，测试反而给了绿灯。
     sheet: dict = {"hp": hp, "max_hp": max_hp, "level": level}
     if dead:
-        sheet["conditions"] = {"dead": {"duration": "permanent"}}
+        sheet["deceased"] = True
     return sheet
 
 
@@ -64,6 +67,14 @@ def test_a_dead_member_is_not_a_party_member() -> None:
     assert pulse.size == 1
     assert pulse.hp_ratio == 1.0
     assert pulse.levels == (3,)
+
+
+def test_a_wipe_is_not_a_party() -> None:
+    """全灭之后 ``no_party`` 必须拦住闸门：朝一队死人掷遭遇是玩家能看见的错误。"""
+
+    pulse = party_pulse([_sheet(0, 30, dead=True), _sheet(0, 30, dead=True)])
+    assert pulse.size == 0
+    assert pulse.levels == ()
 
 
 def test_missing_max_hp_does_not_manufacture_danger() -> None:
@@ -85,8 +96,27 @@ def test_danger_rises_with_wounds_then_with_a_loss() -> None:
     assert danger_level(healthy, EncounterTrace()) == 0.0
     assert danger_level(healthy, EncounterTrace()) < danger_level(wounded, EncounterTrace())
     assert danger_level(wounded, EncounterTrace()) < danger_level(downed, EncounterTrace())
-    lost = EncounterTrace(last_outcome="retreat")
+    lost = EncounterTrace(last_outcome="party_defeated")
     assert danger_level(downed, EncounterTrace()) < danger_level(downed, lost)
+
+
+@pytest.mark.parametrize("outcome", ["party_defeated", "party_incapacitated"])
+def test_a_lost_fight_raises_the_danger(outcome: str) -> None:
+    """``combat_history.outcome`` 存的是 ``combat.ended`` 的 reason 原文。"""
+
+    healthy = PartyPulse(size=4, hp_ratio=1.0, downed=0, levels=(3,) * 4)
+    assert danger_level(healthy, EncounterTrace(last_outcome=outcome)) > danger_level(
+        healthy, EncounterTrace(),
+    )
+
+
+def test_an_unclear_outcome_is_not_a_loss() -> None:
+    """``gm`` 是"GM 手动结束"，不是胜负：判成损失会让下一场凭空更危险。"""
+
+    healthy = PartyPulse(size=4, hp_ratio=1.0, downed=0, levels=(3,) * 4)
+    assert danger_level(healthy, EncounterTrace(last_outcome="gm")) == danger_level(
+        healthy, EncounterTrace(),
+    )
 
 
 def test_a_quiet_beat_does_not_roll_at_all() -> None:
