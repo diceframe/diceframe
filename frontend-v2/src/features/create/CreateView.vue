@@ -1444,13 +1444,7 @@ async function create() {
         <div v-if="step === 4 && showApiSetupHint" class="notice create-api-hint create-api-hint-confirm" data-testid="create-api-blocked">
           <div>
             <strong>{{ t('apiSetupRequiredTitle') }}</strong>
-            <p>{{ gameDefault(
-              '模型还没配好，现在点「创建并进入」不会成功。先完成这两步；在另一个标签页配好再回来，已填内容会保留。',
-              'The model is not ready, so “Create and enter” will fail. Finish these two steps first; configure in another tab and come back — what you filled in is kept.',
-              'Das Modell ist noch nicht bereit, „Erstellen und betreten“ schlägt fehl. Schließe zuerst diese zwei Schritte ab; richte es in einem anderen Tab ein und komm zurück – deine Eingaben bleiben erhalten.',
-              'モデルが未設定のため「作成して開始」は失敗します。先にこの 2 ステップを完了してください。別タブで設定して戻れば、入力内容は保持されます。',
-              'Модель не готова, «Создать и войти» не сработает. Сначала выполните эти два шага; настройте в другой вкладке и вернитесь — введённое сохранится.',
-            ) }}</p>
+            <p>{{ t('apiSetupBlockedHint') }}</p>
           </div>
           <div class="create-api-hint-actions">
             <button type="button" class="primary" data-testid="create-confirm-open-providers" @click="router.push({ name: 'settings', query: { section: 'api' } })">{{ t('providerAdd') }}</button>

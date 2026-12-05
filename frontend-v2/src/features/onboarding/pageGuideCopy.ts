@@ -39,7 +39,7 @@ const zhCN: PageGuideCopy = {
   label: '本页功能速览',
   pages: {
     characters: [
-      { title: '卡库', text: '跨存档的角色卡，可新建或导入 DND5E、酒馆卡。' },
+      { title: '卡库', text: '跨存档的角色卡，可新建，或用「导入角色卡」「导入酒馆卡」导入。' },
       { title: '当前存档', text: '本局角色与 NPC，可改卡、升级、存入卡库。' },
       { title: '修改申请', text: '玩家提交的改卡会先在这里等待主持人批准。' },
     ],
@@ -94,8 +94,8 @@ const zhCN: PageGuideCopy = {
       { title: '更多页签', text: '内容、主题、工具、界面与镜像来源。' },
     ],
     settings: [
-      { title: '模型接口', text: '「AI 服务商 → 添加服务商」填名称、接口地址（多以 /v1 结尾）、接口格式和 API Key，保存后点「获取模型列表」。' },
-      { title: '模型配置', text: '「主模型」选服务商和对话模型，保存后点「测试连接」，测试通过就能开局。' },
+      { title: '模型接口', text: '「AI 服务商 → 添加服务商」填名称、接口地址（多以 /v1 结尾）、接口格式和 API Key，用「选择模型」挑出要用的模型后保存。' },
+      { title: '模型配置', text: '「主模型」选服务商和对话模型，点「保存模型配置」就能开局；想确认能通，到模型接口页的服务商下方点「测试连接」。' },
       { title: '其它能力', text: '备用模型、向量、语音、生图都可以稍后再配，不影响第一局。' },
     ],
     create: [
@@ -110,7 +110,7 @@ const en: PageGuideCopy = {
   label: 'What you can do here',
   pages: {
     characters: [
-      { title: 'Card library', text: 'Character cards shared across saves; create new ones or import DND5E and tavern cards.' },
+      { title: 'Card library', text: 'Character cards shared across saves; create new ones, or use “Import Character Card” and “Import Tavern Card”.' },
       { title: 'Current save', text: 'This game’s characters and NPCs; edit, level up or save them back to the library.' },
       { title: 'Change requests', text: 'Sheet edits submitted by players wait here for the host to approve.' },
     ],
@@ -165,14 +165,14 @@ const en: PageGuideCopy = {
       { title: 'More tabs', text: 'Content, themes, tools, UI and mirror sources.' },
     ],
     settings: [
-      { title: 'Model interfaces', text: '“AI providers → Add provider”: name it, paste the base URL (usually ending in /v1), pick the API format, enter the key, save, then “Fetch model list”.' },
-      { title: 'Model configuration', text: 'Under “Main model”, pick the provider and a chat model, save, then “Test connection”. If the test passes you can start a game.' },
+      { title: 'Model API', text: '“AI Providers → Add Provider”: name it, paste the base URL (usually ending in /v1), pick the API format, enter the key, then use “Select models” to pick the models you want and save.' },
+      { title: 'Model Routing', text: 'Under “Main model”, pick the provider and a chat model and click “Save routing”; you can then start a game. “Test Connection” sits below the provider on the Model API page.' },
       { title: 'Everything else', text: 'Fallback, embedding, speech and image models can wait; they do not block the first game.' },
     ],
     create: [
       { title: 'Four steps', text: 'World → Game setup → Characters → Confirm; the rail on the left lets you go back.' },
       { title: 'Two play modes', text: 'Free adventure lets the GM drive; adventure modules follow prepared scenes.' },
-      { title: 'Models first', text: 'If it is not ready, add a provider under “Model interfaces”, then pick the main model under “Model configuration”; the setup checklist on Overview tracks progress.' },
+      { title: 'Models first', text: 'If it is not ready, add a provider under “Model API”, then pick the main model under “Model Routing”; the setup checklist on Overview tracks progress.' },
     ],
   },
 }
@@ -181,7 +181,7 @@ const ja: PageGuideCopy = {
   label: 'このページでできること',
   pages: {
     characters: [
-      { title: 'カードライブラリ', text: 'セーブをまたいで使えるキャラクターカード。新規作成や DND5E・タバーンカードの取り込みができます。' },
+      { title: 'カードライブラリ', text: 'セーブをまたいで使えるキャラクターカード。新規作成や「キャラクターカードをインポート」「タバーンカードをインポート」で取り込めます。' },
       { title: '現在のセーブ', text: 'このゲームのキャラクターと NPC。編集・レベルアップ・ライブラリへの保存ができます。' },
       { title: '変更申請', text: 'プレイヤーが提出したシート変更は、ここでホストの承認を待ちます。' },
     ],
@@ -203,7 +203,7 @@ const ja: PageGuideCopy = {
     adventures: [
       { title: '作成と取り込み', text: '手動で作成、.dfadventure の取り込み、AI による下書きができます。' },
       { title: '構造エディタ', text: '冒険パッケージを開き、章・ステップ・遭遇を編集します。' },
-      { title: '脚本とテキスト', text: '脚本の取り込みとテキスト整理は「その他の操作」にあります。' },
+      { title: '脚本とテキスト', text: '脚本の取り込みとテキスト整理は「More actions」にあります。' },
     ],
     modules: [
       { title: 'オンラインマーケット', text: 'コンテンツパックを検索して導入し、まとめて更新できます。' },
@@ -221,7 +221,7 @@ const ja: PageGuideCopy = {
       { title: '新規ゲームで使う', text: '保存後、作成画面でこのルールを選びます。' },
     ],
     memory: [
-      { title: '先にセーブを選ぶ', text: '長期記憶はセーブごとに分かれます。まず総覧でゲームを選びます。' },
+      { title: '先にセーブを選ぶ', text: '長期記憶はセーブごとに分かれます。まず「概要」でゲームを選びます。' },
       { title: '検索', text: 'GM が覚えている内容を実体名やキーワードで探します。' },
       { title: '訂正と削除', text: '誤った項目を直すか、忘れるべき項目を削除します。' },
     ],
@@ -236,14 +236,14 @@ const ja: PageGuideCopy = {
       { title: 'その他のタブ', text: 'コンテンツ・テーマ・ツール・UI・ミラー元。' },
     ],
     settings: [
-      { title: 'モデル接続', text: '「AI サービス → サービスを追加」で名前・接続先（多くは /v1 で終わる）・形式・API キーを入れ、保存後に「モデル一覧を取得」を押します。' },
-      { title: 'モデル設定', text: '「メインモデル」でサービスと対話モデルを選び、保存して「接続テスト」。通ればゲームを始められます。' },
+      { title: 'モデルインターフェース', text: '「AI プロバイダー → プロバイダーを追加」で名前・接続先（多くは /v1 で終わる）・形式・API キーを入れ、「モデルを選択」で使うモデルを選んで保存します。' },
+      { title: 'モデル割り当て', text: '「メインモデル」でプロバイダーと対話モデルを選び、「割り当てを保存」。保存すればゲームを始められます。「接続テスト」はモデルインターフェースのプロバイダーの下にあります。' },
       { title: 'その他', text: '予備モデル・ベクトル・音声・画像は後回しで構いません。最初のゲームを妨げません。' },
     ],
     create: [
       { title: '4 ステップ', text: '世界 → ゲーム設定 → キャラクター → 確認。左の一覧から戻れます。' },
       { title: '2 つの遊び方', text: '自由な冒険は GM が進行し、モジュール冒険は用意された場面に沿います。' },
-      { title: 'モデルの準備', text: '未設定なら「モデル接続」でサービスを追加し、「モデル設定」でメインモデルを選択。総覧の「初期設定」で進捗を確認できます。' },
+      { title: 'モデルの準備', text: '未設定なら「モデルインターフェース」でプロバイダーを追加し、「モデル割り当て」でメインモデルを選択。概要の「初期設定」で進捗を確認できます。' },
     ],
   },
 }
@@ -252,7 +252,7 @@ const de: PageGuideCopy = {
   label: 'Was du hier tun kannst',
   pages: {
     characters: [
-      { title: 'Kartenbibliothek', text: 'Charakterkarten über Spielstände hinweg; neu erstellen oder DND5E- und Tavern-Karten importieren.' },
+      { title: 'Kartenbibliothek', text: 'Charakterkarten über Spielstände hinweg; neu erstellen oder mit „Charakterkarte importieren“ und „Tavern-Karte importieren“ einbinden.' },
       { title: 'Aktueller Spielstand', text: 'Figuren und NSCs dieses Spiels; bearbeiten, aufsteigen oder in die Bibliothek speichern.' },
       { title: 'Änderungsanträge', text: 'Von Spielern eingereichte Bogenänderungen warten hier auf die Freigabe der Spielleitung.' },
     ],
@@ -274,7 +274,7 @@ const de: PageGuideCopy = {
     adventures: [
       { title: 'Erstellen und importieren', text: 'Von Hand bauen, .dfadventure importieren oder zuerst von der KI entwerfen lassen.' },
       { title: 'Struktureditor', text: 'Öffne ein Paket und bearbeite Kapitel, Schritte und Begegnungen.' },
-      { title: 'Skripte und Text', text: 'Skriptimport und Textprüfung liegen unter „Weitere Aktionen“.' },
+      { title: 'Skripte und Text', text: 'Skriptimport und Textprüfung liegen unter „More actions“.' },
     ],
     modules: [
       { title: 'Online-Markt', text: 'Inhaltspakete suchen und installieren, später alle auf einmal aktualisieren.' },
@@ -307,14 +307,14 @@ const de: PageGuideCopy = {
       { title: 'Weitere Tabs', text: 'Inhalte, Themen, Werkzeuge, Oberfläche und Spiegelquellen.' },
     ],
     settings: [
-      { title: 'Modellschnittstellen', text: '„KI-Anbieter → Anbieter hinzufügen“: Name, Basis-URL (meist mit /v1), Format und Schlüssel eintragen, speichern, dann „Modellliste abrufen“.', },
-      { title: 'Modellkonfiguration', text: 'Unter „Hauptmodell“ Anbieter und Chat-Modell wählen, speichern, dann „Verbindung testen“. Läuft der Test, kann das Spiel starten.' },
+      { title: 'Modell-API', text: '„KI-Anbieter → Anbieter hinzufügen“: Name, Basis-URL (meist mit /v1), Format und Schlüssel eintragen, mit „Modelle auswählen“ die gewünschten Modelle wählen, dann speichern.' },
+      { title: 'Modell-Routing', text: 'Unter „Hauptmodell“ Anbieter und Chat-Modell wählen und „Routing speichern“; dann kann das Spiel starten. „Verbindung testen“ findest du unter dem Anbieter bei „Modell-API“.' },
       { title: 'Alles Weitere', text: 'Ausweich-, Embedding-, Sprach- und Bildmodelle können warten und blockieren das erste Spiel nicht.' },
     ],
     create: [
       { title: 'Vier Schritte', text: 'Welt → Spieleinstellungen → Figuren → Bestätigen; links kannst du zurückgehen.' },
       { title: 'Zwei Spielweisen', text: 'Freies Abenteuer führt die Spielleitung; Module folgen vorbereiteten Szenen.' },
-      { title: 'Modelle zuerst', text: 'Wenn nichts eingerichtet ist: Anbieter unter „Modellschnittstellen“ hinzufügen, dann das Hauptmodell unter „Modellkonfiguration“. Die Checkliste auf der Übersicht zeigt den Fortschritt.' },
+      { title: 'Modelle zuerst', text: 'Wenn nichts eingerichtet ist: Anbieter unter „Modell-API“ hinzufügen, dann das Hauptmodell unter „Modell-Routing“. Die Checkliste auf der Übersicht zeigt den Fortschritt.' },
     ],
   },
 }
@@ -323,7 +323,7 @@ const ru: PageGuideCopy = {
   label: 'Что здесь можно сделать',
   pages: {
     characters: [
-      { title: 'Библиотека карт', text: 'Карты персонажей для всех сохранений; создавайте новые или импортируйте DND5E и карты таверны.' },
+      { title: 'Библиотека карт', text: 'Карты персонажей для всех сохранений; создавайте новые или импортируйте через «Импорт карточки персонажа» и «Импортировать карточку Tavern».' },
       { title: 'Текущее сохранение', text: 'Персонажи и NPC этой игры; правка, повышение уровня, сохранение в библиотеку.' },
       { title: 'Заявки на изменение', text: 'Правки листа от игроков ждут здесь одобрения ведущего.' },
     ],
@@ -345,7 +345,7 @@ const ru: PageGuideCopy = {
     adventures: [
       { title: 'Создание и импорт', text: 'Соберите вручную, импортируйте .dfadventure или сначала получите черновик от ИИ.' },
       { title: 'Структурный редактор', text: 'Откройте пакет и правьте главы, шаги и столкновения.' },
-      { title: 'Сценарии и текст', text: 'Импорт сценария и работа с текстом — в «Других действиях».' },
+      { title: 'Сценарии и текст', text: 'Импорт сценария и работа с текстом — в меню «More actions».' },
     ],
     modules: [
       { title: 'Онлайн-маркет', text: 'Ищите и устанавливайте пакеты контента, потом обновляйте все сразу.' },
@@ -363,7 +363,7 @@ const ru: PageGuideCopy = {
       { title: 'В новой игре', text: 'После сохранения выберите эти правила на странице создания.' },
     ],
     memory: [
-      { title: 'Сначала сохранение', text: 'Долгая память ведётся по сохранениям; выберите игру в обзоре.' },
+      { title: 'Сначала сохранение', text: 'Долгая память ведётся по сохранениям; выберите игру в разделе «Обзор».' },
       { title: 'Поиск', text: 'Ищите то, что помнит ведущий, по сущности или ключевому слову.' },
       { title: 'Исправить и забыть', text: 'Исправьте неверные записи или удалите лишние.' },
     ],
@@ -378,14 +378,14 @@ const ru: PageGuideCopy = {
       { title: 'Другие вкладки', text: 'Контент, темы, инструменты, интерфейс и зеркала.' },
     ],
     settings: [
-      { title: 'Интерфейсы моделей', text: '«AI-провайдеры → Добавить провайдера»: имя, базовый URL (обычно с /v1), формат и ключ; сохраните и нажмите «Получить список моделей».' },
-      { title: 'Настройка моделей', text: 'В «Основной модели» выберите провайдера и модель диалога, сохраните и нажмите «Проверить подключение». Если тест прошёл, можно начинать игру.' },
+      { title: 'API моделей', text: '«Провайдеры ИИ → Добавить провайдера»: имя, базовый URL (обычно с /v1), формат и ключ; выберите модели через «Выбрать модели» и сохраните.' },
+      { title: 'Маршрутизация моделей', text: 'В «Основной модели» выберите провайдера и модель диалога и нажмите «Сохранить маршрутизацию»; после этого можно начинать игру. «Проверить подключение» находится под провайдером в разделе «API моделей».' },
       { title: 'Остальное', text: 'Резервные, векторные, голосовые и графические модели можно настроить позже — они не мешают первой игре.' },
     ],
     create: [
       { title: 'Четыре шага', text: 'Мир → Настройки игры → Персонажи → Подтверждение; слева можно вернуться.' },
       { title: 'Два режима', text: 'Свободное приключение ведёт ведущий; модуль идёт по готовым сценам.' },
-      { title: 'Сначала модели', text: 'Если не настроено: добавьте провайдера в «Интерфейсах моделей», затем выберите основную модель в «Настройке моделей». Прогресс виден в списке «Первая настройка» в обзоре.' },
+      { title: 'Сначала модели', text: 'Если не настроено: добавьте провайдера в разделе «API моделей», затем выберите основную модель в «Маршрутизации моделей». Прогресс виден в списке «Первая настройка» в обзоре.' },
     ],
   },
 }

@@ -1,9 +1,22 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { SUPPORTED_LOCALES, i18n } from '../src/i18n'
+import { SUPPORTED_LOCALES, i18n, type Locale } from '../src/i18n'
 import PageGuide from '../src/components/content/PageGuide.vue'
 import ContentPageHeader from '../src/components/content/ContentPageHeader.vue'
 import { pageGuideCopy, type PageGuideId } from '../src/features/onboarding/pageGuideCopy'
+import { setupChecklistCopy } from '../src/features/onboarding/setupChecklistCopy'
+
+/**
+ * Interface labels the guides quote. A reader follows these hints literally, so
+ * each label has to be spelled the way the interface shows it in that language.
+ * Only keys a component really renders belong here: an unused catalog entry
+ * is not something the reader can click.
+ */
+const QUOTED_LABEL_KEYS = [
+  'settingsSectionApi', 'aiProviders', 'providerAdd', 'providerSelectModels', 'providerAddAllModels', 'providerSave',
+  'settingsSectionModels', 'modelRoleMain', 'modelRoutingSave', 'testConnection',
+  'navOverview', 'createAdventure', 'importCharacterCard', 'importTavernCard',
+]
 
 const GUIDE_IDS: PageGuideId[] = [
   'characters',
@@ -51,6 +64,26 @@ describe('page guide', () => {
 
   it('falls back to English for an unknown locale', () => {
     expect(pageGuideCopy('xx')).toBe(pageGuideCopy('en'))
+  })
+
+  it('spells every quoted interface label the way the interface does', () => {
+    for (const rawLocale of SUPPORTED_LOCALES) {
+      const locale = rawLocale as Locale
+      // vue-i18n falls back to English for a missing community key, exactly like the UI does.
+      i18n.global.locale.value = locale
+      const guide = pageGuideCopy(locale)
+      const checklist = setupChecklistCopy(locale)
+      expect(checklist.guest.trim(), locale).not.toBe('')
+      const text = [
+        ...guide.pages.characters, ...guide.pages.settings, ...guide.pages.create,
+        ...Object.values(checklist.steps),
+      ].map(item => Object.values(item).join(' ')).join('\n')
+
+      for (const key of QUOTED_LABEL_KEYS) {
+        const label = i18n.global.t(key)
+        expect(text, `${locale}: the guide must quote the label of ${key}`).toContain(label)
+      }
+    }
   })
 
   it('opens by default and remembers a collapsed page', async () => {
