@@ -962,6 +962,9 @@ async def _preview_cast(
     - `project_intent_result` 按观看者投影。写路径从不把原始批次发给非 GM
       （`visibility.public_intent_result` 会摘掉怪物数据块与 GM-only 的决策窗口），
       预览不投影就等于开了一条绕过它的旁路。
+    - 非 GM **只拿名单**，不拿批次。批次里有每只怪的豁免加值与法术 DC——属性表
+      是 GM 专属的；真实施放后看到它们是花了法术位的，而预览免费、可重复，
+      批次一出服务端就成了一条零成本的侦察通道。前端本来就只读 `result.affected`。
     """
 
     if isinstance(runtime, RemoteRulesetRuntimeAdapter):
@@ -1004,6 +1007,9 @@ async def _preview_cast(
     )
     if isinstance(projected, dict):
         projected.pop("preview", None)
+        if not requester_is_gm:
+            for key in ("resolved_event_batches", "event_batch"):
+                projected.pop(key, None)
     return {
         "ok": True,
         "preview": True,

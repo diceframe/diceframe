@@ -1992,11 +1992,11 @@ class _ProjectingRuntime:
         self, instance, result, viewer_id: str, viewer_is_gm: bool,
     ) -> dict:
         self.calls.append((viewer_id, viewer_is_gm))
-        return {"resolved_event_batches": [{"events": [{"type": "projected"}]}]}
+        return {"resolved_event_batches": [{"events": [{"type": "projected"}]}], "affected": [ENEMY]}
 
 
 def test_the_preview_is_projected_for_the_viewer() -> None:
-    """非 GM 拿到的预览必须是投影后的批次。
+    """非 GM 拿到的预览是投影后的**名单**，而且只有名单。
 
     写路径从不把原始批次发给非 GM（`visibility.public_intent_result` 摘掉怪物数据
     块与 GM-only 的决策窗口）；预览若绕过它，就是一个"只看不写"的旁路。
@@ -2010,7 +2010,7 @@ def test_the_preview_is_projected_for_the_viewer() -> None:
 
     assert result["ok"] is True
     assert runtime.calls == [("alice", False)]
-    assert result["result"]["resolved_event_batches"] == [{"events": [{"type": "projected"}]}]
+    assert result["result"] == {"affected": [ENEMY], "applied": False}
 
 
 def _runtime_combat(*, focus: str = FIREBALL):
@@ -2056,6 +2056,32 @@ def test_the_preview_names_who_it_would_touch() -> None:
         spell_ref=FIREBALL, slot_level=3, targets=[], area_origin=origin,
     )
     assert preview_affected({"event_batch": {"events": real}}) == preview["result"]["affected"]
+
+
+def test_a_player_preview_carries_the_list_and_nothing_else() -> None:
+    """玩家预览拿到的是名单，不是批次。
+
+    豁免事件里带着每只怪的豁免加值与法术 DC。属性表是 GM 专属的（`visibility`）；
+    真实施放后看到它们是花了法术位的，预览却免费、可重复——批次一出服务端，
+    就成了一条零成本的侦察通道。前端本来就只读 `result.affected`。
+    """
+    import asyncio
+    import json
+
+    runtime, _engine, instance = _runtime_combat()
+    intent = _preview_intent(
+        int(ruleset_runtime.state(instance)["version"]), area_origin={"x": 5.5, "y": 5.5},
+    )
+
+    as_player = asyncio.run(_preview_cast(instance, runtime, intent, "alice", False))
+
+    assert as_player["ok"] is True, as_player
+    assert as_player["result"] == {"affected": [ENEMY], "applied": False}
+    assert "modifier" not in json.dumps(as_player)
+
+    # GM 本来就能看到属性表，批次照旧给。
+    as_gm = asyncio.run(_preview_cast(instance, runtime, intent, "gm", True))
+    assert as_gm["result"]["resolved_event_batches"][0]["events"]
 
 
 def test_only_a_preview_carries_the_affected_list() -> None:
