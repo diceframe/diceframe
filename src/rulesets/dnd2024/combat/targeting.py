@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Iterator, Mapping, Sequence
 
 from . import spatial
-from .area_settlement import anchored_on_target
+from .area_settlement import anchored_on_target, spares_caster
 
 #: 会转的形状只有 8 个方向可挑（S0-GEO5 §3 D5）。
 #:
@@ -192,12 +192,14 @@ def area_candidates(
         if caster is None:
             # 没有施法者格位就没有顶点，量不出任何一个角度。这一档跳过，不猜。
             return []
-        # 顶点就在施法者脚下：几何上他自己的格子**总是**与锥/贴面立方相交。把他
-        # 算进"友军"的话，八个方向全都不安全，这一档等于从未存在。规则上也不该
-        # 算：锥与贴面立方"originating from you"不包括源点上的施法者，结算用的
-        # `subject: others` 同样排除他。点族不这样处理——那里"球落在自己脚下"正是
-        # §8.1 要挡的自伤。
-        judged_allies = tuple(ally for ally in allies if ally != caster_id)
+        # 顶点就在施法者脚下：几何上他自己的格子**总是**与锥/贴面立方相交。
+        # 只有当这块区域的**每一条**结算都是 `subject: others`（结算层确实排除
+        # 他，见 `spares_caster`）时才不把他算进"友军"——否则八个方向全都不安全，
+        # 这一档等于从未存在。写成 `subject: all` 的锥会真的打到施法者自己：
+        # 那不是"不是误伤"，是自伤，和点族里"球落在自己脚下"（§8.1）同一类。
+        judged_allies = tuple(
+            ally for ally in allies if ally != caster_id or not spares_caster(area)
+        )
         candidates = [
             _judge(
                 combat, board, area, caster,

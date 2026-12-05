@@ -15,8 +15,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat import spatial
+from src.rulesets.dnd2024.combat.primitives import CombatIntentError
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from dnd2024_monk_common import SequenceRng
@@ -462,7 +465,11 @@ def test_a_cone_that_would_catch_an_ally_is_not_cast() -> None:
 
 
 def test_the_cone_candidates_keep_the_caster_out_of_its_own_apex() -> None:
-    """顶点在施法者脚下：他自己的格子总与锥相交，但这不是"误伤友军"。"""
+    """顶点在施法者脚下：他自己的格子总与锥相交，但这不是"误伤友军"。
+
+    前提是结算层确实排除他——这块区域带着它的结算规则，而且每一条都是
+    `subject: others`。写成 `all` 的锥另有一条用例（不把施法者算作安全）。
+    """
 
     from src.rulesets.dnd2024.combat.targeting import area_candidates
 
@@ -474,7 +481,10 @@ def test_the_cone_candidates_keep_the_caster_out_of_its_own_apex() -> None:
 
     candidates = area_candidates(
         combat,
-        {"shape": "cone", "size_ft": 15, "origin_mode": "center"},
+        {
+            "shape": "cone", "size_ft": 15, "origin_mode": "center",
+            "settlements": [{"at": "on_create", "subject": "others"}],
+        },
         hostiles=["enemy:goblin-1", "enemy:goblin-2"],
         allies=[MIRA, PLAYER],
         caster_id=MIRA,
@@ -516,3 +526,71 @@ def test_the_angle_options_are_intents_the_server_accepts() -> None:
             "type": "cast_spell", "actor_id": MIRA,
             "spell_ref": CONE_SPELL, "slot_level": 1, **placement,
         })
+
+
+def test_a_cone_cannot_take_a_point_that_moves_its_apex() -> None:
+    """锥的顶点就是施法者：给落点等于把它挪走，和贴面立方是同一条拒绝。
+
+    只拦贴面立方会把锥/线漏掉——`area_from_intent` 在棋盘上见到 `area_origin`
+    就用它当源点，一个落点就能把顶点挪到射程内任意一处。
+    """
+
+    engine, instance = _cone_setup(
+        companion_at=(3, 4),
+        goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
+    )
+    version = int(ruleset_runtime.state(instance)["version"])
+    for index, extra in enumerate((
+        # 朝向背对哥布林、落点放在哥布林脚下：没有这条拒绝时顶点会被挪过去。
+        {"direction_deg": 225.0, "area_origin": {"x": 5.0, "y": 5.0}},
+        {"direction_deg": 0.0, "area_origin": {"x": 5.0, "y": 5.0}},
+    )):
+        with pytest.raises(CombatIntentError, match="cannot be placed elsewhere"):
+            engine._validate(instance, {
+                "intent_id": f"cone-with-point-{index}",
+                "expected_version": version,
+                "submitted_by": "gm",
+                "type": "cast_spell", "actor_id": MIRA,
+                "spell_ref": CONE_SPELL, "slot_level": 1, **extra,
+            })
+    # 只有角度、没有落点，照旧合法。
+    engine._validate(instance, {
+        "intent_id": "cone-angle-only",
+        "expected_version": version,
+        "submitted_by": "gm",
+        "type": "cast_spell", "actor_id": MIRA,
+        "spell_ref": CONE_SPELL, "slot_level": 1, "direction_deg": 0.0,
+    })
+
+
+def test_a_cone_declared_subject_all_is_never_aimed() -> None:
+    """`subject: all` 的锥会打到施法者自己：阶梯与托管席都不该把它当成安全的。
+
+    判安全时把施法者从"友军"里去掉，前提是结算层确实排除他——每一条规则都是
+    `subject: others`（`spares_caster`）。目录接受 `all`，所以这个前提得由代码
+    来问，而不是由注释来保证。
+    """
+
+    from src.rulesets.dnd2024.combat.targeting import area_candidates
+
+    engine, instance = _cone_setup(
+        companion_at=(3, 4),
+        goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
+    )
+    effect = engine.catalog.spell_effects[CONE_SPELL.removeprefix("spell:")]
+    effect["settlements"][0]["subject"] = "all"
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    candidates = area_candidates(
+        combat, effect,
+        hostiles=["enemy:goblin-1", "enemy:goblin-2"], allies=[MIRA, PLAYER],
+        caster_id=MIRA,
+    )
+    assert candidates, "八个方向都量得出来"
+    assert not any(candidate.safe for candidate in candidates), (
+        "顶点在施法者脚下，`subject: all` 的锥一定罩住他：没有哪个方向是安全的"
+    )
+    assert engine.area_placements(instance, MIRA, CONE_SPELL) == []
+    intent = engine.next_automatic_intent(instance)
+    assert intent is not None
+    assert intent.get("spell_ref") != CONE_SPELL

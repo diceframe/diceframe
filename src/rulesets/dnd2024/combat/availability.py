@@ -1519,6 +1519,9 @@ class CombatAvailabilityMixin:
             "length_ft": int(effect.get("length_ft") or 0),
             "width_ft": int(effect.get("width_ft") or 0),
             "origin_mode": str(effect.get("origin_mode") or "center"),
+            # 结算规则得跟着走：会转的形状能不能把施法者从"友军"里去掉，问的
+            # 正是它们（`spares_caster`）。只传几何的话，答案永远是"不能"。
+            "settlements": effect.get("settlements") or (),
         }
         try:
             candidates = area_candidates(
