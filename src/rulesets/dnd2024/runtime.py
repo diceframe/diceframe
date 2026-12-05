@@ -1416,11 +1416,8 @@ class Dnd2024Runtime:
         self, instance: Any, intent: dict[str, Any], requester_id: str,
         requester_is_gm: bool = False,
     ) -> dict[str, Any]:
-        """Dry-run ``combat.start``: the same door, not walked through.
-
-        实现放在 ``encounters.preview``：那是"开打前的提问"该在的包，而
-        runtime 只保留这一层委托，免得热点文件继续长（体积棘轮）。
-        """
+        """Dry-run ``combat.start``. The logic, and why it is not here, live in
+        ``encounters.preview``."""
         return encounter_preview.preview_encounter_start(
             self, instance, intent, requester_id, requester_is_gm=requester_is_gm,
         )
@@ -1950,11 +1947,7 @@ class Dnd2024Runtime:
         self, instance: Any, llm_client: Any, environment: str, tier: str,
         *, table_id: str = "srd_wilderness_tables", rng: Any = None,
     ) -> dict[str, Any] | None:
-        """S7：从野外遭遇表掷几条候选，由模型挑一条，服务端暂存并定价。
-
-        只读：不掷游戏的骰池、不写账本、不推进 revision。选出来的是提案，
-        GM 确认后仍走既有的 ``combat.start``。
-        """
+        """S7：掷几条候选由模型挑一条；只读，GM 确认后仍走 ``combat.start``。"""
 
         locale = str(getattr(instance, "language", "") or "")
         campaign = self._campaign_engine(instance, locale).gameplay_view(instance)
