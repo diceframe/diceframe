@@ -367,12 +367,9 @@ class CombatValidationSpellsMixin:
             except spatial.SpatialError as exc:
                 raise CombatIntentError(str(exc)) from None
             # 需要朝向的是"会转的东西"：贴面立方从一条边展开，锥与线从源点张开。
-            # 居中的球/立方/圆柱不转，给了方向也没意义，所以不要求。
-            turns = (
-                str(effect.get("origin_mode") or "center") == "face"
-                or str(effect.get("shape") or "") in {"cone", "line"}
-            )
-            if turns and direction is None and spatial.is_grid(combat):
+            # 居中的球/立方/圆柱不转，给了方向也没意义，所以不要求。这张表只有
+            # `spatial.needs_direction` 一份——面板的 `area_aim` 也读它。
+            if spatial.needs_direction(effect) and direction is None and spatial.is_grid(combat):
                 # 棋盘上不知道朝哪边，区域就覆盖不了任何一格。几何层会抛
                 # MISSING_AREA_DIRECTION，但那是施放之后的内部错误；在这里拒绝
                 # 才能在扣槽之前说清"缺什么"。
