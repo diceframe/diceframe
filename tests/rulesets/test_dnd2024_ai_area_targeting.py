@@ -118,6 +118,39 @@ def test_the_placed_ball_hits_the_goblins_and_nobody_on_our_side() -> None:
     assert MIRA not in saves and PLAYER not in saves
 
 
+def _with_a_far_cluster(engine: Any, instance: Any) -> None:
+    """A 40x40 board with three more goblins clustered far out of fireball range."""
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["board"]["width"] = 40
+    combat["board"]["height"] = 40
+    for gid, (x, y) in {"goblin-3": (36, 36), "goblin-4": (37, 36), "goblin-5": (36, 37)}.items():
+        combat["enemies"][gid] = {**_goblin(position=x), "id": gid}
+        combat["spatial_position"][f"enemy:{gid}"] = {"x": x, "y": y, "footprint": {"w": 1, "h": 1}}
+
+
+def test_an_unreachable_best_point_does_not_skip_the_spell() -> None:
+    """The table knows geometry, not range: its first row can be one the cast refuses.
+
+    Three goblins clustered far away put every 3-hit point first, and all of them
+    are out of fireball range. Validating only that point skipped the whole spell,
+    although the two goblins next to Mira were reachable -- the ladder then fell
+    through to Dodge with a safe 2-hit cast still on the table.
+    """
+
+    engine, instance = _setup()
+    _with_a_far_cluster(engine, instance)
+
+    intent = engine.next_automatic_intent(instance)
+
+    assert intent is not None and intent["type"] == "cast_spell"
+    assert intent["area_origin"] == {"x": 5.5, "y": 5.5}
+    saves = [
+        str(event["actor_id"]) for event in _build(engine, instance, intent)["events"]
+        if event.get("type") == "check.resolved"
+    ]
+    assert sorted(saves) == ["enemy:goblin-1", "enemy:goblin-2"]
+
+
 def test_a_companion_standing_in_the_template_is_not_cast_into() -> None:
     """Mira at (5,4) is 5 ft from the ball's centre: the whole spell is skipped.
 
@@ -155,6 +188,31 @@ def test_the_model_choices_come_from_the_same_safe_table() -> None:
             combat["board"], {**area, "origin_point": row["area_origin"]},
             combat["spatial_position"][MIRA],
         )
+
+
+def test_a_point_that_reaches_nobody_is_not_offered() -> None:
+    """Midpoints between distant enemies can land where no hostile stands.
+
+    Such a point is a legal cast that accomplishes nothing; offered to a hosted
+    seat it only uses up one of the option slots.
+    """
+
+    engine, instance = _setup()
+    _with_a_far_cluster(engine, instance)
+    combat = ruleset_runtime.state(instance)["combat"]
+    area = {"shape": "sphere", "size_ft": 20, "origin_mode": "center"}
+
+    placements = engine.area_placements(instance, MIRA, "spell:fireball")
+
+    assert {"area_origin": {"x": 5.5, "y": 5.5}} in placements
+    for row in placements:
+        assert any(
+            spatial.area_intersects_position(
+                combat["board"], {**area, "origin_point": row["area_origin"]},
+                combat["spatial_position"][f"enemy:{gid}"],
+            )
+            for gid in ("goblin-1", "goblin-2", "goblin-3", "goblin-4", "goblin-5")
+        ), row
 
 
 def test_with_no_safe_point_the_model_gets_no_option() -> None:

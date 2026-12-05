@@ -57,7 +57,7 @@ from .targeting import (
     AreaCandidate,
     area_candidates,
     area_sides,
-    choose_area_candidate,
+    ranked_area_candidates,
     spell_slot_for,
     takes_chosen_targets,
 )
@@ -1303,9 +1303,9 @@ class CombatAvailabilityMixin:
     ) -> dict[str, Any]:
         """AI 己方角色（companion 与 AI 托管 PC）第一阶段确定性自动行动。
 
-        优先级：治疗濒危己方 → 攻击最近敌对目标 → 向目标移动 → Dodge →
-        End Turn。只看这个 actor 自己的角色卡（装备/法术/HP/速度），intent 仍走
-        validate/resolve/apply 同一权威链。
+        优先级：治疗濒危己方 → 安全的区域施法（`_automatic_area_spell`）→ 攻击最近
+        敌对目标 → 向目标移动 → Dodge → End Turn。只看这个 actor 自己的角色卡
+        （装备/法术/HP/速度），intent 仍走 validate/resolve/apply 同一权威链。
         """
         actor_id = base["actor_id"]
         actor = self._actor_view(instance, combat, actor_id)
@@ -1419,7 +1419,12 @@ class CombatAvailabilityMixin:
             effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
             if spell is None or effect is None or str(effect.get("mode")) != "healing":
                 continue
-            slot_level = spell_slot_for(actor, int(spell.get("level") or 0))
+            level = int(spell.get("level") or 0)
+            if level == 0:
+                # 这条阶梯一直只拿法术位治疗。`spell_slot_for` 把戏法记作 0 环，
+                # 共用它之后不该顺带把治疗戏法也纳入自动施放。
+                continue
+            slot_level = spell_slot_for(actor, level)
             if slot_level is not None:
                 options.append((str(spell_ref), slot_level))
         return options
@@ -1475,27 +1480,27 @@ class CombatAvailabilityMixin:
             effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
             if not isinstance(effect, Mapping):
                 continue
-            chosen = choose_area_candidate(
+            # 候选表只知道几何，按"安全、命中多、离施法者近"排好序；射程与行动预算
+            # 要过真校验才知道。排第一的点超出射程不等于这个法术放不了——远处
+            # 一簇敌人会把命中更多的点排在前面，而近处明明有够得着的点。所以逐个
+            # 点试到第一个合法的为止；全部被拒，才轮到下一个法术。拿到一个被拒的
+            # 意图会让整轮自动化回滚（§8.4），所以是"选它之前"校验，不是提交后。
+            for chosen in ranked_area_candidates(
                 self._safe_area_candidates(combat, actor_id, effect, hostiles, allies),
-            )
-            if chosen is None:
-                continue
-            intent = {
-                **base,
-                "intent_id": f"{base['intent_id']}:area",
-                "type": "cast_spell",
-                "spell_ref": spell_ref,
-                "slot_level": slot_level,
-                "area_origin": dict(chosen.origin),
-            }
-            # 候选只知道几何，不知道预算与射程：只剩 `attacks_remaining` 时施法
-            # 会被拒，落点也可能超出法术射程。在"选它"之前过一遍真校验，非法就
-            # 试下一个法术——拿到一个被拒的意图会让整轮自动化回滚（§8.4）。
-            try:
-                self._validate(instance, intent)
-            except CombatIntentError:
-                continue
-            return intent
+            ):
+                intent = {
+                    **base,
+                    "intent_id": f"{base['intent_id']}:area",
+                    "type": "cast_spell",
+                    "spell_ref": spell_ref,
+                    "slot_level": slot_level,
+                    "area_origin": dict(chosen.origin),
+                }
+                try:
+                    self._validate(instance, intent)
+                except CombatIntentError:
+                    continue
+                return intent
         return None
 
     def _safe_area_candidates(
@@ -1532,7 +1537,8 @@ class CombatAvailabilityMixin:
           也可能因为敌对不足 `hostiles ≥ 2` 而这一档根本不值得（§8.3）。两种都
           不能退回按目标施法：目标会回落到锚点，圈照样罩住友军，等于绕过这里的
           安全判定。
-        - 非空：只在这些点里挑，与确定性阶梯共用 `_safe_area_candidates`。
+        - 非空：只在这些点里挑，与确定性阶梯共用 `_safe_area_candidates`。谁也罩不住
+          的点不在里面——那是一次合法但没有意义的施放，摆进选项只会占名额。
         """
 
         combat = self.read_state(instance)["combat"]
@@ -1556,6 +1562,7 @@ class CombatAvailabilityMixin:
             for candidate in self._safe_area_candidates(
                 combat, actor_id, effect, hostiles, allies,
             )
+            if candidate.hostile_hits
         ]
 
     def _land_feature_actions(

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 from . import spatial
 from .area_settlement import anchored_on_target
@@ -199,6 +199,23 @@ def area_candidates(
     return candidates
 
 
+def ranked_area_candidates(
+    candidates: Sequence[AreaCandidate], *, min_hostiles: int = 2,
+) -> Iterator[AreaCandidate]:
+    """Every placement worth a slot, best first.
+
+    The same filter ``choose_area_candidate`` takes the first match from.  A
+    caller that has to clear another gate per placement (range, action budget)
+    walks this instead: the table knows geometry only, so its first entry can
+    be one the ruleset refuses, and the spell still has places left to go.
+    """
+
+    return (
+        candidate for candidate in candidates
+        if candidate.safe and candidate.hostile_hits >= min_hostiles
+    )
+
+
 def choose_area_candidate(
     candidates: Sequence[AreaCandidate], *, min_hostiles: int = 2,
 ) -> AreaCandidate | None:
@@ -211,10 +228,7 @@ def choose_area_candidate(
     measured.
     """
 
-    for candidate in candidates:
-        if candidate.safe and candidate.hostile_hits >= min_hostiles:
-            return candidate
-    return None
+    return next(ranked_area_candidates(candidates, min_hostiles=min_hostiles), None)
 
 
 def _judge(
