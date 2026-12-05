@@ -380,7 +380,7 @@ describe('D&D 2024 combat panel', () => {
       targets: data.gameplay.combat.actors,
       spells: [{
         spell_ref: 'spell:thunderwave', name: 'Thunderwave', level: 1, mode: 'area',
-        shape: 'cube', origin_mode: 'face', size_ft: 15,
+        shape: 'cube', origin_mode: 'face', area_aim: 'angle', size_ft: 15,
         casting_time: 'Action', target_side: 'enemy', target_count: 1,
         available_slot_levels: [1],
       }],
@@ -415,7 +415,7 @@ describe('D&D 2024 combat panel', () => {
       targets: data.gameplay.combat.actors,
       spells: [{
         spell_ref: 'spell:thunderwave', name: 'Thunderwave', level: 1, mode: 'area',
-        shape: 'cube', origin_mode: 'face', size_ft: 15,
+        shape: 'cube', origin_mode: 'face', area_aim: 'angle', size_ft: 15,
         casting_time: 'Action', target_side: 'enemy', target_count: 1,
         available_slot_levels: [1],
       }],

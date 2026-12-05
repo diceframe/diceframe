@@ -17,8 +17,8 @@ const SLEEP = {
   spell_ref: 'spell:sleep', mode: 'area', origin_mode: 'center', chosen_subject: true,
 }
 const THUNDERWAVE = {
-  spell_ref: 'spell:thunderwave', mode: 'area', origin_mode: 'face', chosen_subject: false,
-}
+  spell_ref: 'spell:thunderwave', mode: 'area', origin_mode: 'face', area_aim: 'angle', chosen_subject: false,
+} as const
 const MAGIC_MISSILE = { spell_ref: 'spell:magic_missile', mode: 'single_target' }
 
 function base(overrides: Partial<Parameters<typeof buildCastPayload>[0]> = {}) {
@@ -68,6 +68,16 @@ describe('cast payload', () => {
   it('refuses to build a face-anchored cast with no angle', () => {
     // 没有朝向就没法表达这次施放：宁可 stage 不出来，也不发一个服务器必然拒绝的意图。
     expect(buildCastPayload(base({ spell: THUNDERWAVE, degrees: null }))).toBeNull()
+  })
+
+  it('refuses a turned area that still names its victims', () => {
+    // "角度 + 点名" 今天没有表达面（S0-GEO5 §8.5）。发出去的载荷会悄悄丢掉
+    // `target_ids`，把"只烧这几个人"变成"烧整个锥里的人"——宁可拒绝。
+    const spell = { ...THUNDERWAVE, chosen_subject: true }
+    const payload = buildCastPayload(base({
+      spell, degrees: 90, targets: ['enemy:goblin-1'],
+    }))
+    expect(payload).toBeNull()
   })
 
   it('falls back to the anchor target when no point was picked', () => {

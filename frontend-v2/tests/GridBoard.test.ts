@@ -107,6 +107,24 @@ describe('GridBoard', () => {
     wrapper.unmount()
   })
 
+  it('draws a turned template as a polygon in cells', () => {
+    // 锥是三角形（S0-GEO5）：三个点、按格换算，和 circle/rect 走同一套坐标。
+    const wrapper = mountBoard({
+      placement: {
+        armed: true,
+        origin: { x: 2.5, y: 2.5 },
+        overlay: {
+          kind: 'polygon',
+          points: [{ x: 2, y: 2 }, { x: 5, y: 2.5 }, { x: 2.5, y: 5 }],
+        },
+      },
+    })
+    const cellWidth = Number(wrapper.get('[data-place-cell="0,0"]').attributes('width'))
+    const points = wrapper.get('.grid-placement-area polygon').attributes('points')
+    expect(points).toBe(`${cellWidth * 2},${cellWidth * 2} ${cellWidth * 5},${cellWidth * 2.5} ${cellWidth * 2.5},${cellWidth * 5}`)
+    wrapper.unmount()
+  })
+
   it('ignores the click a board drag leaves behind', async () => {
     // 放大后平移棋盘：松手会带一个 click 落在那一格上。对移动格已经有一段
     // 时间窗吞掉它，落点不能是例外——否则拖一下棋盘就把球挪走了。

@@ -92,6 +92,22 @@ const FIREBALL = {
   area_anchor: 'target',
 }
 
+// 会转的区域（S0-GEO5）：服务端用 `area_aim: 'angle'` 说明这一次点棋盘给的是
+// 朝向而不是落点，源点仍在施法者身上（`area_anchor: 'self'`）。
+const CONE = {
+  spell_ref: 'spell:burning_hands', name: 'Burning Hands', level: 1, casting_time: 'Action',
+  range: 15, mode: 'area', available_slot_levels: [1], target_side: 'enemy', target_count: 1,
+  shape: 'cone', origin_mode: 'center', size_ft: 15, chosen_subject: false,
+  area_anchor: 'self', area_aim: 'angle',
+}
+
+const CUBE_FACE = {
+  spell_ref: 'spell:thunderwave', name: 'Thunderwave', level: 1, casting_time: 'Action',
+  range: 15, mode: 'area', available_slot_levels: [1], target_side: 'enemy', target_count: 1,
+  shape: 'cube', origin_mode: 'face', size_ft: 15, chosen_subject: false,
+  area_anchor: 'self', area_aim: 'angle',
+}
+
 // 同一个形状、同一环阶，唯一的区别是结算规则里的 `subject: chosen`。
 const SLEEP = {
   spell_ref: 'spell:sleep', name: 'Sleep', level: 1, casting_time: 'Action', range: 60,
@@ -378,6 +394,65 @@ describe('D&D 2024 grid combat panel', () => {
     const intent = mocks.preview.mock.calls.at(-1)![1] as Record<string, unknown>
     expect(intent.spell_ref).toBe('spell:sleep')
     expect(intent.area_origin).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  // ---- S0-GEO5: cones and lines are aimed, not placed ---------------------
+
+  it('aims a cone by clicking a cell and sends the angle, not an origin', async () => {
+    const wrapper = await mountPanel(gridResponse(true, [CONE]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+
+    // 会转的法术那一行说的是"选朝向"，不是"选落点"。
+    const place = wrapper.get('[data-testid="combat-spell-place"]')
+    expect(place.text()).toContain('direction')
+
+    await place.trigger('click')
+    // 施法者在 (0,0)，点 (3,0) 的格心：朝向是 0°（+x），模板画成三角形。
+    await wrapper.get('[data-place-cell="3,0"]').trigger('click')
+    await settlePreview()
+    expect(wrapper.findAll('.grid-placement-area polygon')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="combat-spell-origin"]').text()).toContain('Aim')
+
+    await wrapper.get('.dock-confirm').trigger('click')
+    await flushPromises()
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    const payload = mocks.submit.mock.calls[0]![1] as Record<string, unknown>
+    expect(payload.type).toBe('cast_spell')
+    expect(payload.direction_deg).toBe(0)
+    // 锥的顶点在施法者身上：没有落点，也没有被点名的目标。
+    expect(payload.area_origin).toBeUndefined()
+    expect(payload.target_id).toBeUndefined()
+    expect(payload.target_ids).toBeUndefined()
+
+    // 预览问的是同一个问题：角度一样，且同样没有落点。
+    const preview = mocks.preview.mock.calls.at(-1)![1] as Record<string, unknown>
+    expect(preview.direction_deg).toBe(0)
+    expect(preview.area_origin).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('lets a face cube be aimed at empty floor instead of at a creature', async () => {
+    // 贴面立方以前只能"点一个生物当准星"（`facingDegrees`）。棋盘上点一格也应当
+    // 成立——那才允许朝空地放，而空地正是锥/线最常用的方向。
+    const wrapper = await mountPanel(gridResponse(true, [CUBE_FACE]))
+    await wrapper.get('[data-tile="spell"]').trigger('click')
+    await wrapper.get('[data-testid="combat-spell-place"]').trigger('click')
+    await wrapper.get('[data-place-cell="0,3"]').trigger('click')
+    await settlePreview()
+
+    await wrapper.get('.dock-confirm').trigger('click')
+    await flushPromises()
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    const payload = mocks.submit.mock.calls[0]![1] as Record<string, unknown>
+    // 施法者在 (0,0)，点 (0,3) 的格心：+y 方向 90°。
+    expect(payload.direction_deg).toBe(90)
+    expect(payload.area_origin).toBeUndefined()
+    expect(payload.target_ids).toBeUndefined()
     wrapper.unmount()
   })
 })

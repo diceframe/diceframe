@@ -1,9 +1,10 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import type { JsonObject, RulesetCombatAction, RulesetGameplayView } from '@/api/types'
 import {
-  areaOverlay, battleDistance, gridCellKey, gridReachableCells, UNTURNED_AREA_SHAPES,
+  areaOverlay, battleDistance, gridCellKey, gridReachableCells, tokenAnchor, UNTURNED_AREA_SHAPES,
   type AreaOverlay, type BattleToken, type GridCell, type GridPoint,
 } from './battleView'
+import { aimDegrees } from './spellAim'
 
 type CombatView = RulesetGameplayView['combat']
 
@@ -11,6 +12,15 @@ type CombatView = RulesetGameplayView['combat']
 export interface PlaceableArea {
   shape: string
   size_ft?: number
+  length_ft?: number
+  width_ft?: number
+  origin_mode?: string
+  /**
+   * `'angle'` = the click picks a facing (cone, line, face-origin cube); the
+   * source stays on the caster. `'point'` = the click picks where the area
+   * lands. Server projection (`spatial.needs_direction`), never inferred here.
+   */
+  area_aim?: 'point' | 'angle'
 }
 
 export interface GridCombatOptions {
@@ -120,10 +130,21 @@ export function useGridCombat(options: GridCombatOptions) {
   const placingOrigin = ref(false)
   const originPoint = ref<GridPoint | null>(null)
 
-  /** The area this card may place, or null: a board, my turn, an un-turned shape. */
+  /**
+   * The turn a turned area opens from: the caster's footprint centre (S0-GEO5).
+   * `null` in theater, where there is no coordinate to measure an angle from.
+   */
+  const aimFrom = computed<GridPoint | null>(() => tokenAnchor(currentToken.value))
+
+  /**
+   * The area this card may place, or null: a board, my turn, and a shape the
+   * panel can point at. A turned shape (cone / line / face-origin cube) needs a
+   * source token, because the template starts there.
+   */
   const placeable = computed(() => {
     const area = placeableSpell.value
     if (!area || !isGrid.value || !isOwnTurn.value) return null
+    if (area.area_aim === 'angle') return aimFrom.value ? area : null
     return UNTURNED_AREA_SHAPES.has(area.shape) ? area : null
   })
   const canPlace = computed(() => Boolean(placeable.value))
@@ -132,7 +153,18 @@ export function useGridCombat(options: GridCombatOptions) {
   const overlay = computed<AreaOverlay | null>(() => {
     const area = placeable.value
     const point = originPoint.value
+    const from = aimFrom.value
     if (!area || !point) return null
+    if (area.area_aim === 'angle') {
+      if (!from) return null
+      // 点下的那一格是**朝向**：角度从施法者锚点量到它。
+      return areaOverlay(area.shape, Number(area.size_ft || 0), from, cellSize.value, {
+        degrees: aimDegrees(from, point),
+        originMode: area.origin_mode,
+        lengthFt: Number(area.length_ft || 0),
+        widthFt: Number(area.width_ft || 0),
+      })
+    }
     return areaOverlay(area.shape, Number(area.size_ft || 0), point, cellSize.value)
   })
 
@@ -169,7 +201,7 @@ export function useGridCombat(options: GridCombatOptions) {
     selectedCell, board, isGrid, cellSize, canMove, reachable, moveCost,
     dockCost, moveRangeText, moveHint, targetCellLabel,
     cellLabel, chooseCell, stageMove, moveSummary, reset, pruneInvalid,
-    placingOrigin, originPoint, placeable, canPlace, placementArmed, overlay,
+    placingOrigin, originPoint, placeable, canPlace, placementArmed, overlay, aimFrom,
     beginPlacement, clearPlacement, chooseOrigin,
   })
 }
