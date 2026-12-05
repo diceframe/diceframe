@@ -65,6 +65,25 @@ describe('SetupChecklist', () => {
     expect(wrapper.find('[data-testid="setup-checklist"]').exists()).toBe(true)
   })
 
+  it('waits while the configuration is unknown instead of counting it as nothing done', () => {
+    expect(mountChecklist({ config: null, loading: true }).find('[data-testid="setup-checklist"]').exists()).toBe(false)
+    // A failed read is a known state: its error and retry stay reachable.
+    expect(mountChecklist({ config: null, loading: true, error: 'offline' }).find('[role="alert"]').exists()).toBe(true)
+  })
+
+  it('offers invited players the join entry instead of the steps, on a fresh install only', async () => {
+    const fresh = mountChecklist({ config: emptyConfig, hasGames: false })
+    expect(fresh.get('[data-testid="setup-guest"]').text()).toContain('只想加入好友的对局')
+    // The entry is spelled like the overview page's own button, not copied by hand.
+    expect(fresh.get('[data-testid="setup-join"]').text()).toBe('加入好友')
+    await fresh.get('[data-testid="setup-join"]').trigger('click')
+    expect(fresh.emitted('join')).toHaveLength(1)
+
+    // Returning players, and the settings page scope, are not first-run players.
+    expect(mountChecklist({ config: emptyConfig, hasGames: true }).find('[data-testid="setup-guest"]').exists()).toBe(false)
+    expect(mountChecklist({ config: emptyConfig, scope: 'models' }).find('[data-testid="setup-guest"]').exists()).toBe(false)
+  })
+
   it('keeps step three open when a model is ready but no save exists', () => {
     const wrapper = mountChecklist({ config: readyConfig, hasGames: false })
     expect(wrapper.get('[data-testid="setup-step-game"]').classes()).toContain('is-current')

@@ -35,6 +35,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const secrets = ref<SecretInput>({})
   const loading = ref(false)
   const error = ref('')
+  /** A configuration was read at least once, so `config` reflects the backend and not the `{}` default. */
+  const loaded = ref(false)
   let loadSequence = 0
   let lastLoaded: Record<string, unknown> = {}
   const fieldRevisions = new Map<string, number>()
@@ -67,6 +69,7 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     lastLoaded = JSON.parse(JSON.stringify(fresh)) as Record<string, unknown>
     config.value = next as Partial<AppConfig>
+    loaded.value = true
   }
 
   async function load(savedKeys?: string[], revisions = new Map(fieldRevisions)) {
@@ -161,6 +164,7 @@ export const useSettingsStore = defineStore('settings', () => {
       )
     }
     config.value = refreshed
+    loaded.value = true
     lastLoaded = JSON.parse(JSON.stringify(refreshed)) as Record<string, unknown>
     for (const p of providers) secrets.value[providerSecretKey(p.id)] = ''
     return result.warnings || []
@@ -243,7 +247,7 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   return {
-    config, secrets, loading, error, load, saveSection, prepareLocalEmbeddingActivation, saveProviders, isConfigDirty,
+    config, secrets, loading, error, loaded, load, saveSection, prepareLocalEmbeddingActivation, saveProviders, isConfigDirty,
     saveAccessPassword, clearProxy, botToken, test, testProvider, fetchProviderModels, setConfigField,
   }
 })

@@ -1271,6 +1271,7 @@ function redownloadUpdatePackage() {
       hide-when-ready
       :config="store.config"
       :error="store.error || ''"
+      :loading="!store.loaded && !store.error"
       @retry="store.load()"
     />
     <div class="settings-layout">

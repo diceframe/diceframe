@@ -2,11 +2,12 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { api, apiBlob, errorMessage } from '@/api/client'
-import type { AppConfig, BatchDeleteGamesResponse, GameMutationResponse, GamesResponse, GameSummary, SceneImageRef } from '@/api/types'
+import type { BatchDeleteGamesResponse, GameMutationResponse, GamesResponse, GameSummary, SceneImageRef } from '@/api/types'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale } from '@/composables/useLocale'
 import { clearCurrentGame, rememberCurrentGame } from '@/stores/gameContext'
+import { useSettingsStore } from '@/stores/useSettingsStore'
 import { NIcon } from 'naive-ui'
 import {
   CompassOutline, EnterOutline, RefreshOutline, DownloadOutline, TrashOutline,
@@ -50,9 +51,10 @@ const overviewCopy = computed(() => {
 })
 
 const games = ref<GameSummary[]>(readOverviewGamesCache())
-const setupConfig = ref<AppConfig | null>(null)
-const setupError = ref('')
-const setupReady = computed(() => isLlmConfigReady(setupConfig.value || {}))
+// The model configuration comes from the settings store instead of a private read, so
+// the checklist and the create button follow what the settings page last saved.
+const settings = useSettingsStore()
+const setupReady = computed(() => isLlmConfigReady(settings.config))
 const peerEntryVisible = ref(false)
 const saveSort = ref<SaveSortMode>('recent')
 const libraryQuery = ref('')
@@ -380,24 +382,12 @@ function onOverviewKeydown(event: KeyboardEvent) {
   }
 }
 
-async function loadSetupConfig(): Promise<void> {
-  try {
-    const config = await api<AppConfig>('/config')
-    if (overviewDisposed) return
-    setupConfig.value = config
-    setupError.value = ''
-  } catch (cause: unknown) {
-    if (overviewDisposed) return
-    setupError.value = errorMessage(cause)
-  }
-}
-
 function activateOverview() {
   if (overviewActive) return
   overviewActive = true
   overviewDisposed = false
   void load()
-  void loadSetupConfig()
+  void settings.load()
   void loadPeerEntryVisibility()
   document.addEventListener('pointerdown', onOverviewPointerDown)
   document.addEventListener('keydown', onOverviewKeydown)
@@ -454,10 +444,12 @@ onBeforeUnmount(deactivateOverview)
       v-if="!loading && !error"
       hide-when-ready
       data-df-theme-region="overview.guide"
-      :config="setupConfig"
-      :error="setupError"
+      :config="settings.config"
+      :error="settings.error"
+      :loading="!settings.loaded && !settings.error"
       :has-games="games.length > 0"
-      @retry="loadSetupConfig"
+      @retry="settings.load()"
+      @join="peerModalOpen = true"
     />
 
     <Card v-if="featuredGame" as="section" class="overview-featured" data-testid="overview-featured" data-df-theme-region="overview.featured">

@@ -10,9 +10,11 @@ import { setupChecklistCopy } from './setupChecklistCopy'
 
 const props = withDefaults(defineProps<{
   /** Live configuration; the parent owns loading and retries. */
-  config?: AppConfig | null
+  config?: Partial<AppConfig> | null
   /** Backend/projection error, shown instead of steps so retry stays reachable. */
   error?: string
+  /** The configuration is still unknown (first read or a retry), so nothing can be counted yet. */
+  loading?: boolean
   /** The archive already has a save; step 3 is then done. */
   hasGames?: boolean
   /** `models` drops the first-game step; use it on the settings page. */
@@ -23,17 +25,19 @@ const props = withDefaults(defineProps<{
 }>(), {
   config: null,
   error: '',
+  loading: false,
   hasGames: false,
   scope: 'full',
   hideWhenReady: false,
   compact: false,
 })
 
-const emit = defineEmits<{ retry: [] }>()
+// `join` asks the parent to open its "join a friend" entry; only offered in the full scope.
+const emit = defineEmits<{ retry: []; join: [] }>()
 
 type SetupState = 'done' | 'current' | 'todo'
 
-const { locale } = useLocale()
+const { locale, t } = useLocale()
 const copy = computed(() => setupChecklistCopy(locale.value))
 const titleId = `setup-title-${useId()}`
 const stepsId = `setup-steps-${useId()}`
@@ -79,7 +83,8 @@ const progressText = computed(() => copy.value.progress
   .replace('{done}', String(doneCount.value))
   .replace('{total}', String(steps.value.length)))
 const progressPercent = computed(() => Math.round((doneCount.value / steps.value.length) * 100))
-const visible = computed(() => !(props.hideWhenReady && modelReady.value && !props.error))
+// An unread configuration would count as "0 done": wait for it instead of showing a wrong total.
+const visible = computed(() => (props.error ? true : !props.loading && !(props.hideWhenReady && modelReady.value)))
 
 function toggle(): void {
   choice.value = open.value ? 'closed' : 'open'
@@ -127,36 +132,45 @@ function toggle(): void {
       <button type="button" data-df-ui="button" data-testid="setup-retry" @click="emit('retry')">{{ copy.retry }}</button>
     </div>
 
-    <ol v-else v-show="open" :id="stepsId" class="setup-steps">
-      <li
-        v-for="(step, index) in steps"
-        :key="step.id"
-        class="setup-step"
-        :class="`is-${step.state}`"
-        :data-testid="`setup-step-${step.id}`"
-      >
-        <span class="setup-mark" aria-hidden="true">
-          <NIcon v-if="step.state === 'done'" :component="CheckmarkCircleOutline" />
-          <template v-else>{{ index + 1 }}</template>
-        </span>
-        <div class="setup-copy">
-          <div class="setup-copy-head">
-            <strong>{{ step.title }}</strong>
-            <span class="setup-state">{{ copy.states[step.state] }}</span>
-          </div>
-          <p>{{ step.hint }}</p>
-        </div>
-        <RouterLink
-          v-if="step.state !== 'done'"
-          class="setup-action"
-          :to="step.to"
-          :data-testid="`setup-action-${step.id}`"
+    <template v-else>
+      <ol v-show="open" :id="stepsId" class="setup-steps">
+        <li
+          v-for="(step, index) in steps"
+          :key="step.id"
+          class="setup-step"
+          :class="`is-${step.state}`"
+          :data-testid="`setup-step-${step.id}`"
         >
-          {{ step.action }}
-          <NIcon :component="ArrowForwardOutline" aria-hidden="true" />
-        </RouterLink>
-      </li>
-    </ol>
+          <span class="setup-mark" aria-hidden="true">
+            <NIcon v-if="step.state === 'done'" :component="CheckmarkCircleOutline" />
+            <template v-else>{{ index + 1 }}</template>
+          </span>
+          <div class="setup-copy">
+            <div class="setup-copy-head">
+              <strong>{{ step.title }}</strong>
+              <span class="setup-state">{{ copy.states[step.state] }}</span>
+            </div>
+            <p>{{ step.hint }}</p>
+          </div>
+          <RouterLink
+            v-if="step.state !== 'done'"
+            class="setup-action"
+            :to="step.to"
+            :data-testid="`setup-action-${step.id}`"
+          >
+            {{ step.action }}
+            <NIcon :component="ArrowForwardOutline" aria-hidden="true" />
+          </RouterLink>
+        </li>
+      </ol>
+
+      <!-- An invited player needs none of the steps above; say so instead of
+           letting them start configuring a model they will never use. -->
+      <p v-if="scope === 'full' && !hasGames" v-show="open" class="setup-guest" data-testid="setup-guest">
+        {{ copy.guest }}
+        <button type="button" data-df-ui="button" data-testid="setup-join" @click="emit('join')">{{ t('friendJoinTitle') }}</button>
+      </p>
+    </template>
   </section>
 </template>
 
@@ -239,7 +253,10 @@ function toggle(): void {
   white-space: nowrap;
 }
 .setup-action:hover { border-color: var(--df-accent); background: color-mix(in srgb, var(--df-accent) 10%, var(--df-surface-1)); }
-.setup-toggle:focus-visible, .setup-action:focus-visible, .setup-error button:focus-visible { outline: 2px solid var(--df-interactive-strong); outline-offset: 2px; }
+.setup-guest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 0 12px; color: var(--df-text-muted); font-size: 12.5px; line-height: 1.6; }
+.setup-guest button { min-height: 30px; padding: 0 10px; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-sm); color: var(--df-text); background: var(--df-surface-2); font-size: 12px; cursor: pointer; }
+.setup-guest button:hover { border-color: var(--df-interactive); }
+.setup-toggle:focus-visible, .setup-action:focus-visible, .setup-error button:focus-visible, .setup-guest button:focus-visible { outline: 2px solid var(--df-interactive-strong); outline-offset: 2px; }
 .setup-error { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; color: var(--df-text-secondary); font-size: 12.5px; }
 .setup-error button { min-height: 30px; padding: 0 10px; border: 1px solid var(--df-border-soft); border-radius: var(--df-radius-sm); background: var(--df-surface-2); color: var(--df-text); cursor: pointer; }
 @media (max-width: 720px) {
