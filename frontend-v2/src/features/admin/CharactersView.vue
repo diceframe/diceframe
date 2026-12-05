@@ -1021,7 +1021,7 @@ async function onWizardChainCancel() {
 
 <template>
   <section class="view archive-page characters-page">
-    <ContentPageHeader compact class="view-title characters-page-heading" kicker="CHARACTER ROSTER" :title="t('characterManagement')" :description="journeyCopy.description">
+    <ContentPageHeader compact class="view-title characters-page-heading" guide-id="characters" kicker="CHARACTER ROSTER" :title="t('characterManagement')" :description="journeyCopy.description">
       <template #actions>
         <div class="actions character-page-actions">
           <template v-if="activePane === 'library'">

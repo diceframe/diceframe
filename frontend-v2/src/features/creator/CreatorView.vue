@@ -8,6 +8,7 @@ import { creatorCopy } from './copy'
 import type { CreatorCardId, CreatorPackageExportMode } from './copy'
 import ContentTextReviewDialog from '@/features/content-review/ContentTextReviewDialog.vue'
 import CreatorPackageExportDialog from './CreatorPackageExportDialog.vue'
+import PageGuide from '@/components/content/PageGuide.vue'
 import { templateSource } from './templates'
 import type { CreatorTemplateId } from './templates'
 import { creatorApi } from '@/api/creator'
@@ -206,6 +207,8 @@ onMounted(loadProjects)
         </NButton>
       </form>
     </section>
+
+    <PageGuide guide-id="creator" />
 
     <!-- ── 我的作品 ── -->
     <section v-if="projects.length" class="creator-myworks" data-testid="creator-myworks">

@@ -12,6 +12,7 @@ import { useLocale } from '@/composables/useLocale'
 import type { Locale } from '@/i18n'
 import { CONTENT_LANGUAGE_OPTIONS, contentLanguageOf } from '@/utils/contentLanguage'
 import Modal from '@/components/ui/Modal.vue'
+import PageGuide from '@/components/content/PageGuide.vue'
 import { adventureKey } from '@/features/create/adventureSelection'
 import { adventureLaunchTarget, matchingAdventureRules } from './catalogue'
 import { contentHubCopy } from './hubCopy'
@@ -194,6 +195,8 @@ function moduleCount(item: ModuleSummary): number {
         <RouterLink class="content-button" :to="{ name: 'creator' }">{{ copy.openStudio }}</RouterLink>
       </div>
     </header>
+
+    <PageGuide guide-id="library" />
 
     <nav class="library-creation-tools" :aria-label="copy.openStudio">
       <RouterLink :to="{ name: 'adventures' }"><GameGlyph name="map-pin" :size="15" />{{ copy.adventureWorkbench }}</RouterLink>

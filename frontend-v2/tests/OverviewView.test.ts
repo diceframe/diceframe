@@ -1,17 +1,29 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '../src/i18n'
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
+  /** Served for `/config` separately so overview call counts stay about saves. */
+  config: {} as Record<string, unknown>,
+  /** While pending, `/config` does not answer; the settings store is then still "unknown". */
+  configGate: null as Promise<unknown> | null,
+  /** When set, `/config` rejects with it. */
+  configError: null as unknown,
   stopAssistant: vi.fn(),
   getRendezvousConfig: vi.fn(),
   confirm: vi.fn(),
 }))
 
 vi.mock('../src/api/client', () => ({
-  api: mocks.api,
+  api: async (path: string, ...rest: unknown[]) => {
+    if (path !== '/config') return mocks.api(path, ...rest)
+    if (mocks.configGate) await mocks.configGate
+    if (mocks.configError) throw mocks.configError
+    return mocks.config
+  },
   apiBlob: vi.fn(),
   errorMessage: (error: unknown) => String(error),
 }))
@@ -35,6 +47,7 @@ vi.mock('../src/api/sceneImages', async importOriginal => ({
 vi.mock('../src/composables/useBackgroundImages', () => ({ ruleSceneUrl: vi.fn().mockReturnValue('') }))
 
 import OverviewView from '../src/features/overview/OverviewView.vue'
+import PeerConnectModal from '../src/features/peer/PeerConnectModal.vue'
 import { clearOverviewGamesCache } from '../src/features/overview/overviewCache'
 import { resolveGameSceneImageUrl, sceneImageStyle } from '../src/api/sceneImages'
 
@@ -45,13 +58,15 @@ async function render() {
       { path: '/overview', name: 'overview', component: OverviewView },
       { path: '/create', name: 'create', component: { template: '<div />' } },
       { path: '/library', name: 'library', component: { template: '<div />' } },
+      { path: '/settings', name: 'settings', component: { template: '<div />' } },
     ],
   })
   await router.push('/overview')
   const wrapper = mount(OverviewView, {
     attachTo: document.body,
     global: {
-      plugins: [i18n, router],
+      // The model configuration arrives through the settings store, as on the settings page.
+      plugins: [i18n, router, createPinia()],
       stubs: { NIcon: { template: '<span />' }, NDrawer: { template: '<div><slot /></div>' }, NDrawerContent: { template: '<div><slot /></div>' } },
     },
   })
@@ -66,8 +81,10 @@ describe('OverviewView loading recovery', () => {
 
   beforeEach(() => {
     clearOverviewGamesCache()
-    localStorage.removeItem('diceframe:onboarding:dismissed:v1')
-    localStorage.removeItem('diceframe:onboarding:collapsed:v1')
+    mocks.config = { ai_providers: [], llm_provider_ref: '', model: '' }
+    mocks.configGate = null
+    mocks.configError = null
+    localStorage.removeItem('diceframe:onboarding:setup:v1')
     i18n.global.locale.value = 'zh-CN'
     mocks.api.mockReset()
     mocks.confirm.mockReset()
@@ -102,99 +119,78 @@ describe('OverviewView loading recovery', () => {
     wrapper.unmount()
   })
 
-  it('places the beginner entry between the header and the recent adventure', async () => {
+  it('places the setup checklist between the header and the featured save', async () => {
     mocks.api.mockResolvedValue({ games: [{ game_key: 'web|guide|gm', world_name: 'Existing adventure', state: 'ended' }] })
     const wrapper = await render()
     const main = wrapper.get('.overview-main')
     const children = Array.from(main.element.children)
-    const guide = wrapper.get('[data-testid="getting-started-collapsed"]')
-    expect(children.indexOf(guide.element)).toBeGreaterThan(children.indexOf(wrapper.get('.overview-hero').element))
-    expect(children.indexOf(guide.element)).toBeLessThan(children.indexOf(wrapper.get('[data-testid="overview-featured"]').element))
-    expect(mocks.api).toHaveBeenCalledTimes(1)
+    const checklist = wrapper.get('[data-testid="setup-checklist"]')
+    expect(children.indexOf(checklist.element)).toBeGreaterThan(children.indexOf(wrapper.get('.overview-hero').element))
+    expect(children.indexOf(checklist.element)).toBeLessThan(children.indexOf(wrapper.get('[data-testid="overview-featured"]').element))
     wrapper.unmount()
   })
 
-  it('offers an expanded beginner card only after the first archive load succeeds', async () => {
+  it('shows the setup checklist only after the archive load succeeds', async () => {
     let resolve!: (value: unknown) => void
     mocks.api.mockImplementationOnce(() => new Promise(done => { resolve = done }))
     const wrapper = await render()
-    expect(wrapper.find('[data-testid="getting-started-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="setup-checklist"]').exists()).toBe(false)
     resolve({ games: [] })
     await flushPromises()
-    expect(wrapper.find('[data-testid="getting-started-card"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="setup-checklist"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('已完成 0/3')
     expect(wrapper.find('[data-testid="overview-empty"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
-  it('can dismiss and reopen the beginner guide from the title action', async () => {
-    mocks.api.mockResolvedValue({ games: [] })
+  it('drops the checklist once the model is configured', async () => {
+    mocks.config = {
+      ai_providers: [{ id: 'main', base_url: 'http://localhost:8000/v1', api_format: 'openai' }],
+      llm_provider_ref: 'main',
+      model: 'gpt-test',
+    }
+    mocks.api.mockResolvedValue({ games: [{ game_key: 'web|setup|gm', world_name: 'Ready save', state: 'ended' }] })
     const wrapper = await render()
-    const openGuide = wrapper.get('[data-testid="overview-open-guide"]')
-    expect(wrapper.find('[data-testid="getting-started-card"]').exists()).toBe(true)
-    await wrapper.get('[data-testid="getting-started-close"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="getting-started-card"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="getting-started-collapsed"]').exists()).toBe(false)
-    expect(document.activeElement).toBe(openGuide.element)
+    expect(wrapper.find('[data-testid="setup-checklist"]').exists()).toBe(false)
     wrapper.unmount()
-
-    const remounted = await render()
-    expect(remounted.find('[data-testid="getting-started-card"]').exists()).toBe(false)
-    expect(remounted.find('[data-testid="getting-started-collapsed"]').exists()).toBe(false)
-    await remounted.get('[data-testid="overview-open-guide"]').trigger('click')
-    await flushPromises()
-    expect(remounted.find('[data-testid="getting-started-card"]').exists()).toBe(true)
-    expect(remounted.find('[data-testid="getting-started-collapsed"]').exists()).toBe(false)
-    expect(document.activeElement).toBe(remounted.get('[data-testid="getting-started-start"]').element)
-    remounted.unmount()
   })
 
-  it('reopens a dismissed existing-save guide as a full card', async () => {
-    mocks.api.mockResolvedValue({ games: [{ game_key: 'web|guide|saved', world_name: 'Saved adventure', state: 'ended' }] })
-    const wrapper = await render()
-    expect(wrapper.find('[data-testid="getting-started-collapsed"]').exists()).toBe(true)
-    await wrapper.get('[data-testid="getting-started-close"]').trigger('click')
-    expect(wrapper.find('[data-testid="getting-started-collapsed"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="overview-open-guide"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="getting-started-card"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="getting-started-collapsed"]').exists()).toBe(false)
-    expect(document.activeElement).toBe(wrapper.get('[data-testid="getting-started-start"]').element)
-    wrapper.unmount()
-
-    const remounted = await render()
-    expect(remounted.find('[data-testid="getting-started-card"]').exists()).toBe(true)
-    expect(remounted.find('[data-testid="getting-started-collapsed"]').exists()).toBe(false)
-    remounted.unmount()
-  })
-
-  it('honors a reopen request made while the archive is loading', async () => {
-    localStorage.setItem('diceframe:onboarding:dismissed:v1', '1')
+  it('waits for the model configuration instead of showing a checklist with nothing done', async () => {
     let resolve!: (value: unknown) => void
-    mocks.api.mockImplementationOnce(() => new Promise(done => { resolve = done }))
+    mocks.configGate = new Promise(done => { resolve = done })
+    mocks.api.mockResolvedValue({ games: [] })
     const wrapper = await render()
-    await wrapper.get('[data-testid="overview-open-guide"]').trigger('click')
-    expect(wrapper.find('[data-testid="getting-started-card"]').exists()).toBe(false)
-    resolve({ games: [{ game_key: 'web|guide|loading', world_name: 'Loaded adventure', state: 'ended' }] })
+    expect(wrapper.find('[data-testid="overview-empty"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="setup-checklist"]').exists()).toBe(false)
+
+    resolve(null)
     await flushPromises()
-    expect(wrapper.find('[data-testid="getting-started-card"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="getting-started-collapsed"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="setup-checklist"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('已完成 0/3')
     wrapper.unmount()
   })
 
-  it('keeps close and reopen usable when localStorage is unavailable', async () => {
-    const storagePrototype = Object.getPrototypeOf(localStorage) as Storage
-    vi.spyOn(storagePrototype, 'getItem').mockImplementation(() => { throw new Error('storage denied') })
-    vi.spyOn(storagePrototype, 'setItem').mockImplementation(() => { throw new Error('storage denied') })
+  it('keeps the checklist retryable when the model configuration cannot be read', async () => {
+    mocks.configError = new Error('config offline')
     mocks.api.mockResolvedValue({ games: [] })
     const wrapper = await render()
-    await wrapper.get('[data-testid="getting-started-close"]').trigger('click')
-    expect(wrapper.find('[data-testid="getting-started-card"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="getting-started-collapsed"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="overview-open-guide"]').trigger('click')
+    expect(wrapper.get('[data-testid="setup-checklist"] [role="alert"]').text()).toContain('config offline')
+
+    mocks.configError = null
+    await wrapper.get('[data-testid="setup-retry"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="getting-started-card"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="getting-started-collapsed"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="setup-checklist"] [role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('已完成 0/3')
+    wrapper.unmount()
+  })
+
+  it('opens friend joining from the invited-player hint', async () => {
+    mocks.api.mockResolvedValue({ games: [] })
+    const wrapper = await render()
+    expect(wrapper.get('[data-testid="setup-guest"]').text()).toContain('只想加入好友的对局')
+
+    await wrapper.get('[data-testid="setup-join"]').trigger('click')
+    expect(wrapper.findComponent(PeerConnectModal).props('show')).toBe(true)
     wrapper.unmount()
   })
 

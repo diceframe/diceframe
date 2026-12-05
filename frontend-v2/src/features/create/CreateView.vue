@@ -795,7 +795,16 @@ onMounted(async () => {
   }
 })
 
+// Configure in another tab (or another window) and come back without losing the
+// half-filled wizard: re-read the model config whenever this tab regains focus.
+function onWindowFocus() {
+  if (showApiSetupHint.value) void settings.load()
+}
+
+onMounted(() => { window.addEventListener('focus', onWindowFocus) })
+
 onBeforeUnmount(() => {
+  window.removeEventListener('focus', onWindowFocus)
   // Re-check auth/backend scope when leaving so logout, account switch, or
   // standalone endpoint changes cannot make an old in-memory draft eligible.
   setCreateDraftSession(sessionToken())
@@ -1073,7 +1082,7 @@ async function create() {
 
 <template>
   <section class="view create-page reference-create-page" :style="sceneImageStyle(selectedSceneImageUrl)" :aria-busy="!catalogueReady">
-    <ContentPageHeader compact class="create-page-header" kicker="NEW GAME" :title="t('createTitle')">
+    <ContentPageHeader compact class="create-page-header" guide-id="create" kicker="NEW GAME" :title="t('createTitle')">
       <template #leading>
         <button class="create-back" :aria-label="returnLabel" :title="returnLabel" @click="navigateBack">←</button>
       </template>
@@ -1104,7 +1113,10 @@ async function create() {
       <main class="create-stage-panel">
         <div v-if="showApiSetupHint" class="notice create-api-hint">
           <div><strong>{{ t('apiSetupRequiredTitle') }}</strong><p>{{ t('apiSetupRequiredHint') }}</p></div>
-          <button type="button" class="primary" @click="router.push({ name: 'settings' })">{{ t('goToApiSettings') }}</button>
+          <div class="create-api-hint-actions">
+            <button type="button" class="primary" data-testid="create-open-providers" @click="router.push({ name: 'settings', query: { section: 'api' } })">{{ t('providerAdd') }}</button>
+            <button type="button" data-testid="create-open-models" @click="router.push({ name: 'settings', query: { section: 'models' } })">{{ t('modelRoutingTitle') }}</button>
+          </div>
         </div>
 
         <header class="create-stage-head">
@@ -1429,6 +1441,16 @@ async function create() {
           </div>
         </div>
         <p v-if="error" class="error-banner">{{ error }}</p>
+        <div v-if="step === 4 && showApiSetupHint" class="notice create-api-hint create-api-hint-confirm" data-testid="create-api-blocked">
+          <div>
+            <strong>{{ t('apiSetupRequiredTitle') }}</strong>
+            <p>{{ t('apiSetupBlockedHint') }}</p>
+          </div>
+          <div class="create-api-hint-actions">
+            <button type="button" class="primary" data-testid="create-confirm-open-providers" @click="router.push({ name: 'settings', query: { section: 'api' } })">{{ t('providerAdd') }}</button>
+            <button type="button" data-testid="create-confirm-open-models" @click="router.push({ name: 'settings', query: { section: 'models' } })">{{ t('modelRoutingTitle') }}</button>
+          </div>
+        </div>
         <footer class="create-actions"><button @click="navigateBack">{{ t('cancel') }}</button><button v-if="step > 1" @click="prevStep">{{ t('previous') }}</button><button v-if="step < 4" class="primary" :disabled="busy || !canNext()" @click="nextStep">{{ busy && step === 1 ? t('preparing') : t('next') }} →</button><button v-else class="primary" :disabled="busy" @click="create">{{ busy ? t('creating') : t('createAndEnter') }} →</button></footer>
         </fieldset>
       </main>
