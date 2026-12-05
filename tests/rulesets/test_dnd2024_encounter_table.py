@@ -164,3 +164,82 @@ def test_a_single_creature_over_budget_is_reported_not_dropped(shipped, table) -
 def test_an_unknown_environment_is_an_error(table) -> None:
     with pytest.raises(EncounterTableError):
         table.rows("tundra", "1-4")
+
+
+def _one_row_table(**row: object) -> dict:
+    """A one-row table over the whole d100, the smallest legal shape."""
+
+    base = {"roll": [1, 100], "premise": "Something is here.", "entries": [{"creature": "wolf", "dice": "1d4"}]}
+    base.update(row)
+    return {
+        "kind": "encounter_table",
+        "environments": {"forest": {"1-4": [base]}},
+    }
+
+
+@pytest.mark.parametrize("dice", ["0d6", "00d4", "1d1", "0", "00"])
+def test_a_count_that_rolls_nothing_is_refused_at_load(dice: str) -> None:
+    """装载期能过、掷到这一行才报错的写法，等于把一次数据错误推迟到桌上。
+
+    装载与掷骰读的是同一个解析（`_dice_parts`）：能装载的就必须能掷。
+    """
+
+    from src.rulesets.dnd2024.encounters.tables import EncounterTable
+
+    table = _one_row_table()
+    table["environments"]["forest"]["1-4"][0]["entries"] = [{"creature": "wolf", "dice": dice}]
+    with pytest.raises(EncounterTableError, match="dice is invalid"):
+        EncounterTable.from_entity(table)
+    with pytest.raises(EncounterTableError):
+        roll_notation(SequenceRng([1]), dice)
+
+
+def test_a_row_without_a_premise_is_refused() -> None:
+    """装运表有 `test_every_row_carries_a_premise` 盯着；模块的表没有，所以这条
+    规则得长在解析里：空白的和缺失的一样是"没有前因"。"""
+
+    from src.rulesets.dnd2024.encounters.tables import EncounterTable
+
+    with pytest.raises(EncounterTableError, match="premise"):
+        EncounterTable.from_entity(_one_row_table(premise="   "))
+    table = _one_row_table()
+    del table["environments"]["forest"]["1-4"][0]["premise"]
+    with pytest.raises(EncounterTableError, match="premise"):
+        EncounterTable.from_entity(table)
+
+
+class _BundleWithOneTable:
+    """The shipped bundle plus one table, the way a module adds its own."""
+
+    def __init__(self, table: dict) -> None:
+        self._shipped = _bundle()
+        self._table = table
+
+    def list(self, kind: str):
+        if kind == "encounter_table":
+            return [self._table]
+        return self._shipped.list(kind)
+
+
+def test_a_table_naming_a_creature_the_catalog_lacks_is_refused_at_load() -> None:
+    """目录里没有的名字永远掷不出来：在装载口拒，而不是在回合中间抛 KeyError。"""
+
+    table = _one_row_table(entries=[{"creature": "not-in-catalog", "dice": "1d4"}])
+    table["id"] = "module_table"
+    with pytest.raises(EncounterTableError, match="not-in-catalog"):
+        load_table(_BundleWithOneTable(table), "module_table")
+
+
+def test_sampling_an_unknown_creature_is_a_table_error_not_a_key_error(shipped, table) -> None:
+    """绕过装载口直接构造的表：采样时报的仍是"表写错了"，不是引擎崩了。"""
+
+    from src.rulesets.dnd2024.encounters.tables import EncounterTable
+
+    rogue = EncounterTable.from_entity(
+        _one_row_table(entries=[{"creature": "not-in-catalog", "dice": "1d4"}])
+    )
+    with pytest.raises(EncounterTableError, match="unknown creature"):
+        sample_encounter(
+            rogue, load_budget(shipped), (3,), _catalog(), "forest", "1-4",
+            SequenceRng([50, 2]),
+        )
