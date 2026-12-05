@@ -21,12 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from . import spatial
-
-#: 源点在施法者身上的形状：落点不是自由度（贴面立方"从你身上展开"，锥与线的
-#: 源点由规则定义在施法者身上）。锥/线还额外需要一个朝向，而 UI 与 AI 都还没有
-#: 表达"朝哪边"的入口，所以它们连候选也不产生。
-_SHAPES_NEEDING_A_DIRECTION = frozenset({"cone", "line"})
-_SELF_ORIGIN_MODES = frozenset({"face", "self"})
+from .area_settlement import anchored_on_target
 
 
 @dataclass(frozen=True)
@@ -115,13 +110,20 @@ def area_sides(
     disagree.  The caster is always its own ally: its own footprint is the first
     thing a self-centred placement must be rejected for, and it is the reason
     §8.1 measured a caster saving against their own fireball.
+
+    Only a *dead* body is on neither list.  A companion at 0 HP is still an
+    ally: it is in death saves, and a template that reaches it is another failed
+    save (§"damage at 0 HP").  Excluding it would make the ladder happy to bomb
+    a downed teammate -- the exact shape of "stupid AOE" this rung exists to
+    prevent.  ``dead`` is the condition, not ``hp == 0``: the difference between
+    "cannot be hurt any more" and "can be killed".
     """
 
     hostiles: list[str] = []
     allies: list[str] = []
     for target in targets:
         actor_id = str(target.get("actor_id") or "")
-        if not actor_id:
+        if not actor_id or bool(target.get("is_dead")):
             continue
         if str(target.get("side") or "") == side:
             allies.append(actor_id)
@@ -151,15 +153,16 @@ def area_candidates(
       apart", which the first family cannot reach.
 
     ``combat`` must be a grid board; theater has no two-dimensional origin and
-    its casts are judged by distance, so it yields no candidates at all.
+    its casts are judged by distance, so it yields no candidates at all.  A
+    shape whose source is the caster (face/self cube, cone, line) has no degree
+    of freedom to choose either -- that question is already answered once, by
+    ``anchored_on_target``, and asking it again here is how "which spells can be
+    placed" would start disagreeing with "which spells need a name".
     """
 
     if not spatial.is_grid(combat):
         return []
-    shape = str(area.get("shape") or "sphere")
-    if shape in _SHAPES_NEEDING_A_DIRECTION:
-        return []
-    if str(area.get("origin_mode") or "center") in _SELF_ORIGIN_MODES:
+    if not anchored_on_target(area):
         return []
 
     board = combat.get("board") or {}

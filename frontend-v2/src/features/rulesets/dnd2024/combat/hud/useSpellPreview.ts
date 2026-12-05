@@ -91,6 +91,10 @@ export function useSpellPreview(options: SpellPreviewOptions) {
     [payload, version, enabled],
     () => {
       cancel()
+      // 每一次变化都作废在途的那次询问——包括"变没了"这次。序号若只在真正发请求
+      // 时递增，那么把卡面关掉/写入开始时早退的那一路不会递增，在途的旧答案回来
+      // 时仍然算"最新"，于是金色环又被画回一个已经没有落点的卡上。
+      const mine = ++sequence
       // 换落点/换法术/换目标都是另一个问题：旧答案先撤掉。
       clear()
       const intent = payload.value
@@ -102,7 +106,6 @@ export function useSpellPreview(options: SpellPreviewOptions) {
         ...intent, preview: true, intent_id: intentId(), expected_version: version.value,
       }
       loading.value = true
-      const mine = ++sequence
       timer = setTimeout(() => { void run(request, mine) }, delay)
     },
     { immediate: true, deep: true },

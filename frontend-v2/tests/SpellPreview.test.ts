@@ -110,6 +110,45 @@ describe('spell preview', () => {
     vi.useRealTimers()
   })
 
+  it('does not redraw the board with an answer that arrived after the card closed', async () => {
+    vi.useFakeTimers()
+    const pending: Array<(value: SpellPreviewResponse) => void> = []
+    const { payload, preview } = setup({
+      send: () => new Promise<SpellPreviewResponse>(resolve => { pending.push(resolve) }),
+    })
+    await settle()
+    expect(pending).toHaveLength(1)
+
+    // 换法术/离开卡面：这一次变化不排新请求，但必须作废在途的那一次——否则
+    // 答案回来时序号还是"最新"，金色环会画回一个已经没有落点的卡上。
+    payload.value = null
+    await nextTick()
+
+    pending[0]!({ ok: true, version: 7, result: { affected: ['enemy:goblin-1'] } })
+    await nextTick()
+    expect(preview.affected).toEqual([])
+    vi.useRealTimers()
+  })
+
+  it('does not repaint the ring once a write has taken over', async () => {
+    vi.useFakeTimers()
+    const pending: Array<(value: SpellPreviewResponse) => void> = []
+    const { enabled, preview } = setup({
+      send: () => new Promise<SpellPreviewResponse>(resolve => { pending.push(resolve) }),
+    })
+    await settle()
+    expect(pending).toHaveLength(1)
+
+    // 确认施放：预览必须让路，晚到的名单不能盖回正在结算的那一帧。
+    enabled.value = false
+    await nextTick()
+
+    pending[0]!({ ok: true, version: 7, result: { affected: ['enemy:goblin-1'] } })
+    await nextTick()
+    expect(preview.affected).toEqual([])
+    vi.useRealTimers()
+  })
+
   it('throws away a list computed against an older state version', async () => {
     vi.useFakeTimers()
     const { version, preview } = setup({

@@ -970,12 +970,14 @@ async def _preview_cast(
         # 的既有约定一致。
         async with instance._lock:
             staged = fork_domain_state(instance)
+            version = int(ruleset_runtime.state(instance)["version"])
     else:
         staged = fork_domain_state(instance)
+        version = int(ruleset_runtime.state(instance)["version"])
     rng = random.Random(_preview_seed(intent))
     try:
         if isinstance(runtime, RemoteRulesetRuntimeAdapter):
-            resolved = await asyncio.to_thread(runtime.resolve_intent, staged, intent, rng)
+            resolved = await asyncio.to_thread(runtime.preview_intent, staged, intent, rng)
         else:
             resolved = runtime.resolve_intent(staged, intent, rng)
     except Exception:  # 运行时的契约是"坏意图是返回值"，这里兜住违约
@@ -1006,8 +1008,9 @@ async def _preview_cast(
         "ok": True,
         "preview": True,
         # 客户端拿它和自己的 version 比：不一致说明这局在预览和确认之间动过，
-        # 那份覆盖集合已经不作数了。
-        "version": int(ruleset_runtime.state(instance)["version"]),
+        # 那份覆盖集合已经不作数了。它必须是**被预览的那一份**——投影是 `await`，
+        # 等它回来再读活实例，这局可能已经推进了一版，客户端就比不出来了。
+        "version": version,
         # `applied` 明写成 False：同一个 handler 的其它响应靠它区分"这次写成了"。
         "result": {**projected, "applied": False},
     }

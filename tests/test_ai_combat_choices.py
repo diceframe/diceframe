@@ -347,6 +347,35 @@ async def test_preview_is_refused_for_anything_but_a_cast():
 
 
 @pytest.mark.asyncio
+async def test_a_preview_goes_through_the_seat_gate_like_a_write():
+    """预览不是"反正只读所以更宽松"的入口（§7.4 的 S2）。
+
+    写路径在事务之前跑 `_intent_write_error`（座位存在 + 不在判定中）。预览若在
+    它之前分流，就会出现"判定窗口里预览成功、真实施放被拒"；而这两个门都是**读**
+    语义的边界，不是"能不能写"。
+    """
+
+    from src.engine.action_gate import ROUND_PROCESSING
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    version = ruleset_runtime.state(inst)["version"]
+
+    # 判定窗口期间：写路径会拒，预览也拒（而不是先给一份名单）。
+    inst.state = GameState.ACTIVE_JUDGMENT
+    judging = await submit_intent(deps, "game", "gm", True, {
+        "type": "cast_spell", "intent_id": "preview-judging", "actor_id": "player:gm",
+        "spell_ref": "spell:fireball", "slot_level": 3,
+        "expected_version": version, "preview": True,
+    })
+
+    assert judging["ok"] is False
+    assert judging["preview"] is True
+    assert judging["code"] == ROUND_PROCESSING
+    assert ruleset_runtime.state(inst) == before
+
+
+@pytest.mark.asyncio
 async def test_a_preview_needs_the_same_envelope_a_write_does():
     """预览不是一条更宽松的入口：它仍然是一次意图提交。
 

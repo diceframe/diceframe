@@ -142,6 +142,28 @@ def test_a_mixed_size_midpoint_lands_on_a_grid_corner_not_a_third() -> None:
     assert set(chosen.hostiles) == {"enemy:ogre", "enemy:goblin"}
 
 
+def test_a_dead_body_is_on_neither_side_but_a_downed_ally_still_counts() -> None:
+    """``dead`` is the condition that removes a body, not ``hp == 0``.
+
+    A companion at 0 HP is in death saves: a template that reaches it is another
+    failed save, so counting it as an ally is the *safe* reading, not a bug.
+    Only a body carrying the ``dead`` condition can no longer be hurt.
+    """
+
+    hostiles, allies = targeting.area_sides([
+        {"actor_id": "enemy:a", "side": "enemy", "hp": 7},
+        {"actor_id": "enemy:corpse", "side": "enemy", "hp": 0, "is_dead": True},
+        {"actor_id": "companion:downed", "side": "party", "hp": 0},
+        {"actor_id": "player:hero", "side": "party", "hp": 12},
+    ], "party", "player:hero")
+
+    assert hostiles == ["enemy:a"]
+    # 倒地但没死：还在死亡豁免里，圈够到他就是一次失败——仍然算友方。
+    assert allies == ["companion:downed", "player:hero"]
+    # 尸体已经打不着了：它既不是敌人也不是"要保护的友军"。
+    assert "enemy:corpse" not in hostiles + allies
+
+
 def test_the_same_board_always_yields_the_same_order() -> None:
     """The automation ladder must be reproducible (§8.2 sort key)."""
 

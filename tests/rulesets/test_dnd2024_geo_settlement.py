@@ -26,6 +26,7 @@ from src.rulesets.dnd2024.combat.area_settlement import (
     SettlementCast, cast_area_events, settle_area_on_create,
 )
 from src.rulesets.dnd2024.combat.reaction_spells import effective_armor_class  # noqa: F401
+from src.rulesets.dnd2024.combat.view import preview_affected
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
@@ -1905,6 +1906,24 @@ def test_a_preview_shows_who_is_inside_and_writes_nothing() -> None:
     # 一个字节都没写：版本、法术位、HP 全都不变。
     assert result["version"] == int(before["version"])
     assert ruleset_runtime.state(instance) == before
+
+
+def test_an_attack_check_names_the_defender_not_the_attacker() -> None:
+    """`check.resolved{kind: attack}` carries the *attacker* in `actor_id`.
+
+    The defender is `target_id`.  Reading `actor_id` for every check would put a
+    gold ring on the caster the moment a spell attack is previewed -- the number
+    of the board that is definitely not the one being touched.
+    """
+
+    affected = preview_affected({"event_batch": {"events": [
+        {"type": "check.resolved", "kind": "attack",
+         "actor_id": PLAYER, "target_id": ENEMY},
+        # 豁免检定不写 target_id：掷骰的人就是受害者，退回 actor_id。
+        {"type": "check.resolved", "kind": "saving_throw", "actor_id": ENEMY},
+    ]}})
+
+    assert affected == [ENEMY]
 
 
 def test_two_previews_of_the_same_cast_agree_to_the_letter() -> None:

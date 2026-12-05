@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any, Mapping
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.character.attunement import (
@@ -60,10 +61,13 @@ from .targeting import (
     spell_slot_for,
     takes_chosen_targets,
 )
+from .area_settlement import anchored_on_target
 from .readiness import required_encounter_player_ids
 from .triggered_spells import HIT_SPELL_DECISION, hit_spell_decision
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
 from .visibility import public_pending_decisions
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
@@ -1424,8 +1428,8 @@ class CombatAvailabilityMixin:
         """这个 actor 能落点释放的区域法术（spell_ref, slot_level）。
 
         `subject: chosen` 的法术不在这里：它们的"落点"就是被点名的人，没有可选
-        的自由度（睡眠术走原来的目标锚定）。锥与线也不在这里——它们的源点在施法
-        者身上，还缺一个朝向。
+        的自由度（睡眠术走原来的目标锚定）。源点在施法者身上的也不算——贴面立方、
+        锥、线都由 `anchored_on_target` 一次判掉，判据不在这里另写一份。
         """
 
         options: list[tuple[str, int]] = []
@@ -1436,7 +1440,7 @@ class CombatAvailabilityMixin:
                 continue
             if str(effect.get("mode") or "") != "area" or takes_chosen_targets(effect):
                 continue
-            if str(effect.get("shape") or "") in {"cone", "line"}:
+            if not anchored_on_target(effect):
                 continue
             slot_level = spell_slot_for(actor, int(spell.get("level") or 0))
             if slot_level is not None:
@@ -1503,12 +1507,17 @@ class CombatAvailabilityMixin:
             "size_ft": int(effect.get("size_ft") or 0),
             "origin_mode": str(effect.get("origin_mode") or "center"),
         }
-        return [
-            candidate for candidate in area_candidates(
+        try:
+            candidates = area_candidates(
                 combat, area, hostiles=hostiles, allies=allies, caster_id=actor_id,
             )
-            if candidate.safe
-        ]
+        except spatial.SpatialError:
+            # 战斗里有人没有格位（换图、刚入场、数据缺口）：这是"这局没法判"，
+            # 不是"可以照放"。返回空 = 这一档跳过，绝不让它冒成异常——那个异常
+            # 会从 `next_automatic_intent` 一路穿出去，把整轮自动化打断。
+            logger.warning("area candidates skipped: no usable grid position", exc_info=True)
+            return []
+        return [candidate for candidate in candidates if candidate.safe]
 
     def area_placements(
         self, instance: Any, actor_id: str, spell_ref: str,
@@ -1517,10 +1526,12 @@ class CombatAvailabilityMixin:
 
         三种返回值的语义必须分清，调用方靠它决定"还能不能退回按目标施法"：
 
-        - `None`：这个法术没有落点自由度（非区域、`subject: chosen`、锥/线，或
-          不是棋盘）。调用方照旧按目标枚举。
-        - `[]`：需要落点，但当前**没有**安全落点。调用方**不能**退回按目标施法
-          ——目标会回落到锚点，圈照样罩住友军，等于绕过这里的安全判定。
+        - `None`：这个法术没有落点自由度（非区域、`subject: chosen`、源点在施法
+          者身上的形状，或不是棋盘）。调用方照旧按目标枚举。
+        - `[]`：需要落点，但当前**没有**可以用的安全点——可能因为圈里有友军，
+          也可能因为敌对不足 `hostiles ≥ 2` 而这一档根本不值得（§8.3）。两种都
+          不能退回按目标施法：目标会回落到锚点，圈照样罩住友军，等于绕过这里的
+          安全判定。
         - 非空：只在这些点里挑，与确定性阶梯共用 `_safe_area_candidates`。
         """
 
@@ -1530,7 +1541,7 @@ class CombatAvailabilityMixin:
             not isinstance(effect, Mapping)
             or str(effect.get("mode") or "") != "area"
             or takes_chosen_targets(effect)
-            or str(effect.get("shape") or "") in {"cone", "line"}
+            or not anchored_on_target(effect)
             or not spatial.is_grid(combat)
         ):
             return None

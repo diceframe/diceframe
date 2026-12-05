@@ -19,7 +19,7 @@ Three things this module refuses to do:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 from . import spatial
 from .effect_items import (
@@ -676,7 +676,7 @@ def area_from_intent(
     return area
 
 
-def anchored_on_target(area: dict[str, Any]) -> bool:
+def anchored_on_target(area: Mapping[str, Any]) -> bool:
     """这块区域的源点是"第一个被点名的生物"，还是施法者自己。
 
     三种情况源点都在施法者身上，但**理由不同**，所以判据也不同：

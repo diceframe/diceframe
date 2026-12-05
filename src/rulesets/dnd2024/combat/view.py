@@ -75,11 +75,12 @@ def _affected_actor(event: dict[str, Any]) -> str:
 
     kind = str(event.get("type") or "")
     if kind == "check.resolved":
-        # 这一批里的检定都是对**这一次施放**的反应，所以掷骰的人就是被它够到
-        # 的人。不去分辨检定类型：分辨要在 combat 里写死一个 kind 字面量，而
-        # 这里的答案不因类型而变（攻击检定指向防御者，豁免指向受害者，受伤后
-        # 的专注检定也属于同一个受害者）。
-        return str(event.get("actor_id") or "")
+        # 这一批里的检定几乎都是对**这一次施放**的反应，所以掷骰的人通常就是被它
+        # 够到的人。攻击检定是唯一的例外：`actor_id` 是攻击者，被够到的是
+        # `target_id`。按字段问"谁被点名"而不是按 kind 分支——类型分支会被耦合
+        # 基线当成新的 kind 判据，而答案本来就不需要类型：有 `target_id` 就用它，
+        # 没有（豁免、专注、属性检定）就退回掷骰的人。
+        return str(event.get("target_id") or event.get("actor_id") or "")
     if kind == "resource.changed":
         return str(event.get("target_id") or "") if event.get("resource") == "hp" else ""
     key = _NAMED_TARGET_EVENTS.get(kind)

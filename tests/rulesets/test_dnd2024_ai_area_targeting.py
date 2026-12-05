@@ -130,7 +130,8 @@ def test_a_companion_standing_in_the_template_is_not_cast_into() -> None:
     intent = engine.next_automatic_intent(instance)
 
     assert intent is not None
-    assert intent["type"] != "cast_spell"
+    # 落到下一档，而不是空过：`None` 在这里的意思是"换个动作"，武器攻击就是它。
+    assert intent["type"] == "attack"
 
 
 def test_the_model_choices_come_from_the_same_safe_table() -> None:
@@ -179,7 +180,109 @@ def test_no_action_means_no_aoe_even_with_attacks_left() -> None:
     intent = engine.next_automatic_intent(instance)
 
     assert intent is not None
+    # 动作已经花光（只剩 `attacks_remaining`），武器攻击这一档也开不出来，于是
+    # 落到 Dodge——但绝不是 `cast_spell`，也不是 `end_turn` 空过。
+    assert intent["type"] == "dodge"
+
+
+def test_a_downed_ally_in_the_template_still_cancels_the_cast() -> None:
+    """A 0 HP companion is still protected: hitting it is another failed save.
+
+    Dropping it from the ally set would let the ladder bomb a teammate who is
+    one death save from dying — the exact "stupid AOE" this rung exists to stop.
+    """
+
+    engine, instance = _setup()
+    _seed_companion(instance, _companion("downed", "Downed", hp=0))
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["spatial_position"]["companion:downed"] = {
+        "x": 5, "y": 5, "footprint": {"w": 1, "h": 1},
+    }
+
+    intent = engine.next_automatic_intent(instance)
+
+    assert intent is not None
+    # 这里要钉的正是"不放这个圈"；后续档位给什么取决于距离与预算（Mira 在
+    # (0,0) 够不到 25 尺外的哥布林，于是 Dodge），不是本条的主题。
     assert intent["type"] != "cast_spell"
+
+
+def test_a_dead_body_in_the_template_does_not_cancel_the_cast() -> None:
+    """Only the ``dead`` condition removes a body from the ally set.
+
+    A corpse cannot be hurt any more; keeping it in `allies` would make every
+    candidate that covers the tile unsafe for the rest of the fight, with no
+    error and no way to see why.
+    """
+
+    engine, instance = _setup()
+    fallen = _companion("fallen", "Fallen", hp=0)
+    fallen["ruleset_character"]["conditions"] = {"dead": {"source": "test"}}
+    _seed_companion(instance, fallen)
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["spatial_position"]["companion:fallen"] = {
+        "x": 5, "y": 5, "footprint": {"w": 1, "h": 1},
+    }
+
+    intent = engine.next_automatic_intent(instance)
+
+    assert intent is not None
+    assert intent["type"] == "cast_spell"
+    assert intent["area_origin"] == {"x": 5.5, "y": 5.5}
+
+
+def test_the_ai_placement_resolves_exactly_like_a_player_at_the_same_point() -> None:
+    """One geometry, one chain: the AI's point and a player's point are the same cast.
+
+    §8.4 asks for this literally.  Two independent boards are driven — the AI's
+    intent off the ladder, the player's built by hand at the AI's origin — and
+    the event sequence has to match step for step.
+    """
+
+    ai_engine, ai_instance = _setup()
+    ai_intent = ai_engine.next_automatic_intent(ai_instance)
+    assert ai_intent is not None and ai_intent["type"] == "cast_spell"
+    ai_batch = _build(ai_engine, ai_instance, ai_intent)
+
+    player_engine, player_instance = _setup()
+    player_intent = {
+        "intent_id": "player-cast",
+        "type": "cast_spell",
+        "actor_id": MIRA,
+        "spell_ref": ai_intent["spell_ref"],
+        "slot_level": ai_intent["slot_level"],
+        "area_origin": dict(ai_intent["area_origin"]),
+    }
+    player_batch = _build(player_engine, player_instance, player_intent)
+
+    def steps(batch: dict[str, Any]) -> list[tuple[Any, Any, Any]]:
+        return [
+            (event.get("type"), event.get("actor_id"), event.get("kind"))
+            for event in batch["events"]
+        ]
+
+    assert steps(ai_batch) == steps(player_batch)
+
+
+def test_a_face_cube_reports_no_placement_freedom() -> None:
+    """Thunderwave's source is the caster, so it has no point to choose (§8.2).
+
+    ``None`` — not ``[]`` — is what says "this spell does not use placements".
+    ``[]`` means "it does, but nothing is safe right now", and a consumer that
+    reads the three states to decide between "采点" and "点名" would then treat
+    the cube as a spell with unusable placements instead of one that never had
+    any.
+
+    今天这条法术本来就上不了托管清单：贴面立方带 `target_ids` 会被校验拒
+    （`validation_spells`），而它真正缺的是"朝哪边"（与锥/线同一个缺口）。这
+    条用例钉的是三态语义与判据唯一，不是"修好了一个回归"。
+    """
+
+    engine, instance = _setup()
+
+    assert engine.area_placements(instance, MIRA, "spell:thunderwave") is None
+    # 同一个棋盘上的球仍然有落点：这条用例不是因为"整局没有落点"而通过的。
+    assert engine.area_placements(instance, MIRA, "spell:fireball")
 
 
 def test_a_sleep_style_spell_is_left_to_the_old_anchor_path() -> None:
