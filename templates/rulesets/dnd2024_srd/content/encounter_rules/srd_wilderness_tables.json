@@ -41,7 +41,20 @@
               "creature": "wolf",
               "dice": "2d4"
             }
-          ]
+          ],
+          "escalates_to": {
+            "premise": "The pack has a leader now, and it is not a wolf.",
+            "entries": [
+              {
+                "creature": "dire-wolf",
+                "dice": "1"
+              },
+              {
+                "creature": "wolf",
+                "dice": "2d4"
+              }
+            ]
+          }
         },
         {
           "roll": [
@@ -97,7 +110,20 @@
               "creature": "goblin-warrior",
               "dice": "2d4"
             }
-          ]
+          ],
+          "escalates_to": {
+            "premise": "They found someone to give the orders.",
+            "entries": [
+              {
+                "creature": "goblin-boss",
+                "dice": "1"
+              },
+              {
+                "creature": "goblin-warrior",
+                "dice": "2d4"
+              }
+            ]
+          }
         },
         {
           "roll": [
