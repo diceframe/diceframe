@@ -1575,9 +1575,10 @@ class Dnd2024Runtime:
         if not viewer_is_gm:
             # The preset catalog carries full monster stat blocks: GM tooling only.
             view.pop("encounter_presets", None)
-            # 同理：请求里的内联阵容是 stat block，玩家只该看到就绪状态。
+            # 阵容是 stat block；身份 ``wilderness:12:2`` 是元信息（掷表来的、第 2 个选项）。
             if isinstance(view.get("encounter_request"), dict):
                 view["encounter_request"].pop("enemies", None)
+                view["encounter_request"].pop("encounter_instance_id", None)
         director = self.director_proposal(instance, campaign)
         # Gameplay clients need the recommendation, not the Director's
         # bounded copy of every player action. Full context stays LLM-only.
