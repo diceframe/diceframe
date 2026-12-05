@@ -10,6 +10,7 @@ from copy import deepcopy
 
 import pytest
 
+from src.engine import progression
 from src.engine.modules import ruleset_runtime
 from src.rulesets.bundle import RulesetBundleLoader
 from src.rulesets.dnd2024.director.turn import request_enemies
@@ -17,7 +18,14 @@ from src.rulesets.dnd2024.director.wilderness_encounter import (
     WILDERNESS_ENCOUNTER_TOOL_NAME,
 )
 from src.rulesets.dnd2024.director.wilderness_turn import plan_wilderness_turn
-from src.rulesets.dnd2024.encounters import EncounterPricing, load_budget, load_table, monster_records
+from src.rulesets.dnd2024.encounters import (
+    EncounterCandidateError,
+    EncounterPricing,
+    load_budget,
+    load_table,
+    monster_records,
+    roster_signature,
+)
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from tests.rulesets.test_dnd2024_wilderness_encounter import (
@@ -130,13 +138,52 @@ async def test_a_story_bound_scene_never_uses_the_wilderness_table(world) -> Non
 
 @pytest.mark.asyncio
 async def test_a_cooldown_beat_never_calls_the_model(world) -> None:
+    _, instance, _, _ = world
+    for _ in range(4):
+        progression.open_next_round(instance)
     traced = {"combat_history": [{"round": 3, "outcome": "victory",
                                  "signature": [["wolf", 3]]}]}
-    # progression 的回合数在测试里可能仍是 0：冷却要求 last_round > 0 且
-    # current - last < 2，这里直接构造一个必然落在冷却里的回合。
+    # 4 - 3 = 1 < COOLDOWN_ROUNDS(2)：这才是"窗口内"。早先回合数是 0、历史写 3，
+    # 测的是"历史发生在未来"——把 COOLDOWN_ROUNDS 改成 0 或 1 也照样绿。
     proposal, llm = await _plan(world, state=traced)
     assert proposal is None
     assert llm.calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_cooldown_expires_after_the_window(world) -> None:
+    _, instance, _, _ = world
+    for _ in range(5):
+        progression.open_next_round(instance)
+    traced = {"combat_history": [{"round": 3, "outcome": "victory",
+                                 "signature": [["wolf", 3]]}]}
+    # 5 - 3 = 2 == COOLDOWN_ROUNDS：窗口刚好过去，闸门重新掷。
+    proposal, llm = await _plan(world, state=traced)
+    assert proposal is not None
+    assert llm.calls
+
+
+@pytest.mark.asyncio
+async def test_the_turn_hands_the_recent_rosters_to_the_table(world) -> None:
+    """闸门的记忆必须真的传到采样器：漏传的话，同一群鹿会第四次出现。"""
+
+    _, instance, _, _ = world
+    for _ in range(5):
+        progression.open_next_round(instance)
+
+    first, _ = await _plan(world, rng=ScriptedRng(roll=0.0, rolls=[1]))
+    assert first is not None
+    signature = roster_signature(first["enemies"])
+
+    traced = {"combat_history": [
+        {"round": 3, "outcome": "victory",
+         "signature": [list(pair) for pair in signature]},
+    ]}
+    # 同一个 rng 只会掷到同一行；那一行没有 escalates_to，于是被跳过，
+    # 而 rng 不肯给别的值 —— 全表都给不出东西，采样器如实报错。
+    # 如果 turn 漏传 ``avoid``，这里会平静地返回"同一场遭遇"。
+    with pytest.raises(EncounterCandidateError):
+        await _plan(world, state=traced, rng=ScriptedRng(roll=0.0, rolls=[1]))
 
 
 @pytest.mark.asyncio

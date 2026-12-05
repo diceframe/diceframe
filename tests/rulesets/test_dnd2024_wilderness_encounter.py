@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -29,6 +30,7 @@ from src.rulesets.dnd2024.encounters import (
     EncounterPricing,
     EncounterTableError,
     load_table,
+    roster_candidates,
 )
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
@@ -115,8 +117,10 @@ async def test_the_model_chooses_and_the_server_stages_it(world) -> None:
     chosen: list[str] = []
 
     def choose(ids: list[str]) -> dict:
-        chosen.append(ids[0])
-        return {"candidate_id": ids[0]}
+        # 倒数第二项：最后一项永远是"都不合适"，第一项是默认候选。
+        # 挑一个中间项，才能区分"服务端用了模型选的那条"和"服务端用了第一条"。
+        chosen.append(ids[-2])
+        return {"candidate_id": ids[-2]}
 
     proposal = await plan_wilderness_encounter(
         instance, {}, _FakeLLM(choose), pricing, table, "forest", "1-4",
@@ -136,6 +140,19 @@ async def test_the_model_chooses_and_the_server_stages_it(world) -> None:
         for index, enemy in enumerate(enemies, start=1)
     ]
     assert proposal["title"].startswith(f"{len(enemies)} × ")
+
+    # "选谁就暂存谁"不能靠"能过校验、id 连续"来证明——那对任何一条候选都成立。
+    # 必须把种类与只数对回所选候选的 roster，否则实现忽略选择、永远暂存第一条
+    # 也照样绿（S7 审核发现的第一个缺口）。
+    candidates = roster_candidates(
+        table, pricing.budget, pricing.levels, pricing.catalog,
+        "forest", "1-4", CycleRng([1]),
+    )
+    by_id = {candidate.candidate_id: candidate for candidate in candidates}
+    expected = Counter(
+        {pair["creature_id"]: pair["count"] for pair in by_id[chosen[0]].roster}
+    )
+    assert Counter(enemy["profile_id"] for enemy in enemies) == expected
 
 
 @pytest.mark.asyncio
