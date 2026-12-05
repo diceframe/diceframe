@@ -276,3 +276,24 @@ FVTT 那类项目提供的参考实现是**人拖模板**：`MeasuredTemplate` �
 `grep -rn direction_deg src/rulesets/dnd2024/combat/` 里 `area_settlement.py:652` 就在那儿，
 我第一轮没看它。
 
+
+### 8.7 叠到 Eoeoy 的两处修复之上（2026-12-05 18:27）
+
+本片原本基于 `9c3c2973`；写完后 #1038 上又多了两条维护者提交 `67d458b4` / `86e29349`，
+本片因此重放到 `86e29349`。它们都落在本片动过的同一批文件上，其中一条是**语义冲突**，
+不是文本冲突：
+
+| 他的改动 | 与本片的关系 | 解冲突时保留什么 |
+|---|---|---|
+| `67d458b4` 非 GM 预览只拿名单，不拿批次（批次里有每只怪的豁免加值与法术 DC，预览免费可重复，等于零成本侦察） | 与本片无交集（本片没动 `_preview_cast`） | — |
+| `86e29349` 阶梯逐个落点试到第一个合法为止（`ranked_area_candidates`），并让 `area_placements` 不再摆"谁也罩不住"的点 | 阶梯的意图构造在他的循环里写死 `"area_origin": dict(chosen.origin)`；本片要求会转的形状发 `direction_deg` | **保留他的循环，用 `**placement_fields(chosen)` 取代 `area_origin`**。写死 `area_origin` 会让锥拿到一个没有朝向的意图，`validation_spells` 必然拒——候选再多也白搭 |
+
+另外把 `_area_spell_options` 的 docstring 改了：它原先写"锥、线、贴面立方都由
+`anchored_on_target` 一次判掉"，而代码早已是 `anchored_on_target or needs_direction`，
+本片正好是让后一半真正生效的那一步，两句话不能同时留着。
+
+`availability.py` 体积记录随之从 1608 起算（他的基线），本片解得 1617，仍在
+"记录值 + 100" 之内，没动 `file_size_baseline.py`。
+
+复跑：受影响 8 个文件 253 passed；`tests/architecture` 202 passed；`ruff` / `mypy` 干净；
+全量见 §8.8。
