@@ -274,4 +274,60 @@ trigger = rng.random() < chance          # 只有在冷却已过、且不在战�
 上一轮（S7 收尾）全量是 12972 passed / 3 failed；本轮 13019 passed / 2 failed，
 **没有新增失败**（差额里那一条是同机 docker 用例的调度差异）。
 
+### 9.5 独立审核与修复（2026-12-05，三面）
+
+S1–S6 已各自审过，所以本次只审 **S7（3 笔）+ S9（4 笔）**，按三个面独立进行：
+正确性 / 测试质量 / 集成契约。审核只读，不改代码。
+
+**修掉的（9 条）**
+
+| # | 面 | 问题 | 修法 |
+|---|---|---|---|
+| 1 | 正确性 | `party_pulse` 读 `conditions.dead`，而真实角色卡用的是 `deceased`（`engine/character_utils` 唯一写它，卡里没有顶层 `conditions`）→ **死亡过滤从未生效**，全灭队伍 `size>0`，`no_party` 守卫失效，会朝一队死人掷遭遇 | 改读 `deceased`；测试的 `_sheet` 同步改（它原本也写 `conditions.dead`，两边错得一致才给了绿灯），并补「全灭不是队伍」 |
+| 2 | 正确性 | `LOSS_OUTCOMES` 是 `defeat/retreat/fled/routed`，而 `combat_history.outcome` 存的是 `combat.ended` 的 reason 原文，只会是 `victory`/`party_defeated`/`party_incapacitated`/`gm` → **`last_was_loss` 恒为 False**，`0.15*lost` 整条失效 | 改为 `{party_defeated, party_incapacitated}`；`gm` 与 `ended` 不判胜负（宁可少算）；补参数化用例与「语义不明不算损失」 |
+| 3 | 正确性 | `request_enemies` 用 `except Exception`，把编程错误也变成"没有阵容"，会留下既无 preset 又无 enemies 的 pending（永远无法 `combat.start`，还挡住后续触发） | 只捕 `CombatIntentError` 并记日志 |
+| 4 | 测试 | 「选谁就暂存谁」只断言"能过校验、id 连续、title 前缀"——这些对任何一条候选都成立；`choose` 又恰好返回 `ids[0]`，实现忽略选择也照样绿 | 让模型选 `ids[-2]`，重新算候选并断言 `Counter(profile_id)` 与所选 roster 全等 |
+| 5 | 测试 | turn 层的 `avoid` 接线无任何用例；删掉 `avoid=trace.signatures` 也全绿 | 用同一 rng 制造「全表都被 avoid」，断言抛 `EncounterCandidateError`（漏传则平静返回同一场） |
+| 6 | 测试 | cooldown 用例是**假绿**：`current_round=0`、历史 `round=3`，判定的是 `0-3<2`——「历史发生在未来」，不是「窗口内」 | 用 `progression.open_next_round` 推到 4 再断言；另补「窗口刚好过去」 |
+| 7 | 测试 | memory 的 `round >= 0` 分辨不出叙事回合、战斗回合与常量 0 | 推进到 3，断言 `round == 3` |
+| 8 | 集成 | 玩家视图剥了 `enemies`，却保留 `encounter_instance_id`（`wilderness:12:2` 直说"掷表来的、有第 2 个选项"） | 同剥；GM 分支不动，确认按钮仍拿得到 |
+| 9 | 集成 | 面板在 GM 视图下同时显示「野外遭遇」与「剧情遭遇」两段，后者写着"确认敌情后将直接进入先攻"，与前者矛盾 | 后者加 `!narrativeRoster.length` |
+
+**审核确认没问题的**：随机数守卫（所有 `stop` 分支不消耗、`roll=-1.0` 可分）、去重与升级（只升一级、再命中跳过、全表 avoid 抛错）、staging 实例 id 唯一、`plan_wilderness_turn` 只读、`stamp_encounter_round` 不覆盖他人历史、GM/玩家视图分叉（在 `deepcopy` 上剥，不污染状态）、事件键集合与键序未动、7 个测试文件里没有任何 `assert events == [...]` 式的形状断言。
+
+**记录但未修（不属本片）**
+
+- `turn.py` 未把 rng 传下去，生产路径落回 `random.Random()`：「同 seed 同状态」只在测试里成立，可回放没有 seed 线索。
+- `encounter_instance_id` 用候选**序号**（`#2`→`2`）而非完整 `candidate_id`：同一叙事回合内同序号可能撞 id，reducer 就不写第二条历史。
+- auto 模式且**没有真人 GM** 时，pending 无人确认，会永久拦住后续触发——功能可能静默失效。
+- `_sheets` 把空 dict 当成员（hp=0 → downed）。
+- `runtime.plan_wilderness_encounter` 的返回形状与 `wilderness_turn` 的提案不同（前者无 `kind`/`encounter_instance_id`）。
+- `validation_encounter.py:69` 对 unpriced 直接放行，即跳过预算门；S9 的安全性依赖 plan 期那次检查。既有缺口。
+- pending 没有撤销入口（无 `encounter.dismiss`），而 `apply_narrative_combat_signal` 见 pending 直接返回 False——一次没人要的掷骰会静默压掉剧情的自动开战信号。
+
+### 9.6 审核后的门禁
+
+| 项 | 结果 |
+|---|---|
+| `ruff check src/ tests/ scripts/` | All checks passed |
+| `mypy` | 171 source files，无问题 |
+| `tests/architecture` | **202 passed** |
+| `runtime.py` | **2169** 行（基线 2070 + 100，余 1 行） |
+| 前端 | `vue-tsc -b --force` 与 `eslint` 通过 |
+| 定向（`tests/rulesets` + `tests/architecture` + 临时遭遇 + 本地化审计） | **4230 passed / 0 failed**（46:43） |
+| 全量 `pytest tests` | **13025 passed / 2 failed / 12 skipped**（44:21） |
+
+定向比审核前多 6 条（rhythm 4、turn 2），全部是这次补的用例。全量比审核前的
+13019 多 6 条，失败条数不变（2），只是环境敏感用例的调度差异：
+
+- `test_runtime_dependencies::test_startup_installs_requirements_when_pydantic_ai_is_missing`：
+  断言 `pip install` 只调一次，实际多了一条（venv 内无 pip，装包走 uv）；
+- `test_launcher_lifecycle::test_a_running_backend_restart_keeps_the_launcher_alive`：
+  `DiceFrame.exe --browser` 60 秒超时——需要真实启动可执行文件与浏览器，xdist 并发下必然超时。
+
+两条都不碰遭遇系统。上一轮是 `test_updater` 的 MAX_PATH 顶替了 launcher 的位置，
+同属本机基线。
+
+
+
 
