@@ -498,7 +498,10 @@ async function toggleReady(): Promise<void> {
       </button>
       <small v-if="!encounterReadiness?.all_ready">{{ copy.wildernessWaitReady }}</small>
     </div>
-    <div v-if="narrativeCombatPending && !guidedCombatStep" class="story-bridge">
+    <div
+      v-if="narrativeCombatPending && !guidedCombatStep && !narrativeRoster.length"
+      class="story-bridge"
+    >
       <span class="story-bridge-label">{{ copy.storyBridge }}</span>
       <p>{{ copy.narrativeRequest }}</p>
     </div>
