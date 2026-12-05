@@ -329,3 +329,76 @@ def test_spent_enemy_reaction_does_not_create_an_unresolvable_movement_decision(
     }, SequenceRng([]))
     assert result["ok"] and result.get("pending_decision") is None
     assert runtime.apply_event_batch(inst, result["event_batch"])["applied"]
+
+
+@pytest.mark.asyncio
+async def test_preview_is_refused_for_anything_but_a_cast():
+    """预览只对"覆盖谁"有意义；别的意图接受它会让客户端以为预览到了东西。"""
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    result = await submit_intent(deps, "game", "gm", True, {
+        "type": "end_turn", "intent_id": "preview-end", "actor_id": "player:gm",
+        "expected_version": ruleset_runtime.state(inst)["version"], "preview": True,
+    })
+    assert result["ok"] is False
+    assert result["code"] == "PREVIEW_UNSUPPORTED"
+    assert ruleset_runtime.state(inst) == before
+
+
+@pytest.mark.asyncio
+async def test_a_preview_goes_through_the_seat_gate_like_a_write():
+    """预览不是"反正只读所以更宽松"的入口（§7.4 的 S2）。
+
+    写路径在事务之前跑 `_intent_write_error`（座位存在 + 不在判定中）。预览若在
+    它之前分流，就会出现"判定窗口里预览成功、真实施放被拒"；而这两个门都是**读**
+    语义的边界，不是"能不能写"。
+    """
+
+    from src.engine.action_gate import ROUND_PROCESSING
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    version = ruleset_runtime.state(inst)["version"]
+
+    # 判定窗口期间：写路径会拒，预览也拒（而不是先给一份名单）。
+    inst.state = GameState.ACTIVE_JUDGMENT
+    judging = await submit_intent(deps, "game", "gm", True, {
+        "type": "cast_spell", "intent_id": "preview-judging", "actor_id": "player:gm",
+        "spell_ref": "spell:fireball", "slot_level": 3,
+        "expected_version": version, "preview": True,
+    })
+
+    assert judging["ok"] is False
+    assert judging["preview"] is True
+    assert judging["code"] == ROUND_PROCESSING
+    assert ruleset_runtime.state(inst) == before
+
+
+@pytest.mark.asyncio
+async def test_a_preview_needs_the_same_envelope_a_write_does():
+    """预览不是一条更宽松的入口：它仍然是一次意图提交。
+
+    客户端若省掉 `intent_id` / `expected_version`，服务端回错而不是"替它补一个"。
+    这条钉住前端的载荷形状（`提交的载荷 + preview`）——本片就是在这里踩过一次：
+    预览请求少了 `intent_id`，界面上永远只有一句"这次会被拒绝"。
+    """
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    version = ruleset_runtime.state(inst)["version"]
+    bodies = [
+        {  # 少 intent_id
+            "type": "cast_spell", "actor_id": "player:gm", "spell_ref": "spell:fireball",
+            "slot_level": 3, "expected_version": version, "preview": True,
+        },
+        {  # 少 expected_version
+            "type": "cast_spell", "intent_id": "preview-no-version", "actor_id": "player:gm",
+            "spell_ref": "spell:fireball", "slot_level": 3, "preview": True,
+        },
+    ]
+    for body in bodies:
+        result = await submit_intent(deps, "game", "gm", True, body)
+        assert result["ok"] is False, result
+        assert result["preview"] is True
+        assert ruleset_runtime.state(inst) == before

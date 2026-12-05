@@ -1515,9 +1515,21 @@ export interface RulesetCombatSpell extends JsonObject {
    */
   shape?: string
   origin_mode?: 'center' | 'face'
+  /**
+   * Where the area starts when the player picks **no** point (G4-4 keeps the
+   * old "aim at a creature" fallback): `'target'` = the first creature the
+   * player named, `'self'` = the caster (face-origin cube, cone, line). The
+   * server names it because the card cannot tell from the shape alone.
+   */
+  area_anchor?: 'target' | 'self'
   size_ft?: number
   length_ft?: number
   width_ft?: number
+  /**
+   * The area only affects creatures the caster names (`subject: chosen`, e.g.
+   * Sleep's "of your choice"). Everything else in the template is affected.
+   */
+  chosen_subject?: boolean
   resist_choice?: string[]
   trigger_target_id?: string
   /** The server exposes this only when the spell attack can still spend a Lucky point. */
@@ -1942,6 +1954,29 @@ export interface RulesetGameplayResponse {
     pending_decision?: RulesetPendingDecision | null
     automatic_event_batches?: JsonObject[]
     resolved_event_batches?: JsonObject[]
+  }
+}
+
+/**
+ * A cast the server resolved **without applying** (`preview: true`).
+ *
+ * Deliberately not a `RulesetGameplayResponse`: the state was not touched, so
+ * there is no `gameplay` block to hand back — returning one would suggest the
+ * client should adopt it. `version` is the state version the preview was
+ * computed against; a mismatch means the fight moved and the answer is stale.
+ */
+export interface RulesetIntentPreviewResponse {
+  ok: boolean
+  preview?: boolean
+  version?: number
+  code?: string
+  error?: string
+  result?: {
+    applied?: boolean
+    /** Who this cast would touch, named by the server from the projected batch. */
+    affected?: string[]
+    resolved_event_batches?: JsonObject[]
+    event_batch?: JsonObject
   }
 }
 

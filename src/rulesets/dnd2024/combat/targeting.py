@@ -1,0 +1,306 @@
+"""Area placements a server-owned combatant may choose (S0-GEO4 §8).
+
+The AI never names a point on the canvas.  It asks this module for the
+placements worth considering, each already judged against the board with
+``spatial.area_intersects_position`` -- the same function the cast itself uses --
+and labelled with who it would touch.  Two reasons for that shape:
+
+* geometry has exactly one implementation (S0-GEO2 D4/D5).  A second one inside
+  the AI would drift precisely where it matters: the half cell that decides
+  whether one more creature is inside the sphere;
+* "may this placement hurt an ally" is a rules question, not a search problem,
+  so it belongs next to the geometry that answers it, not in a prompt.
+
+This is deliberately not an optimizer; the task book records why (§8.6).
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any, Iterator, Mapping, Sequence
+
+from . import spatial
+from .area_settlement import anchored_on_target
+
+
+@dataclass(frozen=True)
+class AreaCandidate:
+    """One placement, with the creatures the shared geometry put inside it."""
+
+    origin: dict[str, float]
+    hostiles: tuple[str, ...]
+    allies: tuple[str, ...]
+
+    @property
+    def safe(self) -> bool:
+        """Nobody on the caster's own side is inside the template."""
+
+        return not self.allies
+
+    @property
+    def hostile_hits(self) -> int:
+        return len(self.hostiles)
+
+
+def takes_chosen_targets(effect: Mapping[str, Any]) -> bool:
+    """Whether an area spell keeps only the creatures the caster names.
+
+    ``subject: chosen`` (sleep's "of your choice") is the one area that is both
+    bounded by geometry *and* still names its victims.  The client cannot infer
+    this from the shape, and guessing either way is wrong: require targets and
+    fireball has to be aimed at a creature, which is exactly the placement this
+    panel is meant to remove; drop the requirement and nobody is ever named for
+    sleep, so the save covers an empty set.
+
+    Two narrowings that matter:
+
+    - only the settlements that fire **at cast time** count.  A
+      ``holder_turn_start: chosen`` rule is the holder's own turn, not a name the
+      caster gives now, and asking for it at cast time would be a prompt with no
+      effect.
+    - ``designated`` needs a name too (``area_settlement._subjects`` reads
+      ``zone.target_id`` for it), so it is the same question as ``chosen``.
+
+    Lives here because two callers ask it for opposite reasons: the view projects
+    it so a card can require a name, and the automatic ladder skips these spells
+    because their placement is not a degree of freedom -- the anchor *is* the
+    name.  A second copy would let the AI and the panel disagree about which
+    spells those are.
+    """
+
+    settlements = effect.get("settlements")
+    if not isinstance(settlements, list):
+        return False
+    return any(
+        isinstance(rule, Mapping)
+        and str(rule.get("at") or "on_create") == "on_create"
+        and str(rule.get("subject") or "") in {"chosen", "designated"}
+        for rule in settlements
+    )
+
+
+def spell_slot_for(actor: Mapping[str, Any], level: int) -> int | None:
+    """The cheapest slot that can pay for this spell; 0 for a cantrip.
+
+    Shared by every place the ladder casts (healing, area, hosted seats) so
+    "which level does this cost" cannot drift between them -- a second copy is
+    how one rung starts upcasting and another does not.
+    """
+
+    if level == 0:
+        return 0
+    slots = actor.get("slots") or {}
+    return next(
+        (
+            candidate for candidate in sorted(int(key) for key in slots)
+            if int(slots.get(str(candidate), 0) or 0) > 0 and candidate >= level
+        ),
+        None,
+    )
+
+
+def area_sides(
+    targets: Sequence[Mapping[str, Any]], side: str, caster_id: str,
+) -> tuple[list[str], list[str]]:
+    """Split a fight into "enemies with HP" and "everyone on my side".
+
+    ``side`` comes from ``primitives.actor_side`` -- the same discriminator
+    ``_hostile_targets`` uses, so "ally" here and "hostile" there cannot
+    disagree.  The caster is always its own ally: its own footprint is the first
+    thing a self-centred placement must be rejected for, and it is the reason
+    §8.1 measured a caster saving against their own fireball.
+
+    Only a *dead* body is on neither list.  A companion at 0 HP is still an
+    ally: it is in death saves, and a template that reaches it is another failed
+    save (§"damage at 0 HP").  Excluding it would make the ladder happy to bomb
+    a downed teammate -- the exact shape of "stupid AOE" this rung exists to
+    prevent.  ``dead`` is the condition, not ``hp == 0``: the difference between
+    "cannot be hurt any more" and "can be killed".
+    """
+
+    hostiles: list[str] = []
+    allies: list[str] = []
+    for target in targets:
+        actor_id = str(target.get("actor_id") or "")
+        if not actor_id or bool(target.get("is_dead")):
+            continue
+        if str(target.get("side") or "") == side:
+            allies.append(actor_id)
+        elif int(target.get("hp", 0) or 0) > 0:
+            hostiles.append(actor_id)
+    if caster_id not in allies:
+        allies.append(caster_id)
+    return hostiles, allies
+
+
+def area_candidates(
+    combat: Mapping[str, Any],
+    area: Mapping[str, Any],
+    *,
+    hostiles: Sequence[str],
+    allies: Sequence[str],
+    caster_id: str | None = None,
+) -> list[AreaCandidate]:
+    """Placements worth considering, best first.
+
+    Two families, in increasing cost:
+
+    * the centre of every hostile creature's footprint -- this is what a player
+      does most of the time, and it already covers "two goblins standing next to
+      each other";
+    * the midpoint between any two hostiles -- covers "they are one empty cell
+      apart", which the first family cannot reach.
+
+    ``combat`` must be a grid board; theater has no two-dimensional origin and
+    its casts are judged by distance, so it yields no candidates at all.  A
+    shape whose source is the caster (face/self cube, cone, line) has no degree
+    of freedom to choose either -- that question is already answered once, by
+    ``anchored_on_target``, and asking it again here is how "which spells can be
+    placed" would start disagreeing with "which spells need a name".
+    """
+
+    if not spatial.is_grid(combat):
+        return []
+    if not anchored_on_target(area):
+        return []
+
+    board = combat.get("board") or {}
+    centres = [
+        _centre(spatial.position_of(combat, str(actor_id)))
+        for actor_id in hostiles
+    ]
+    points = [*centres, *_midpoints(centres)]
+
+    seen: set[tuple[float, float]] = set()
+    candidates: list[AreaCandidate] = []
+    for point in points:
+        key = _snap_half_pair(point)
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append(
+            _judge(combat, board, area, key, hostiles=hostiles, allies=allies)
+        )
+
+    caster = (
+        _centre(spatial.position_of(combat, caster_id)) if caster_id else None
+    )
+    candidates.sort(
+        key=lambda candidate: (
+            # 会伤友军的整体排到最后：`safe` 是布尔，先于命中数比较。
+            not candidate.safe,
+            -candidate.hostile_hits,
+            _distance(caster, candidate.origin),
+            candidate.origin["x"],
+            candidate.origin["y"],
+        )
+    )
+    return candidates
+
+
+def ranked_area_candidates(
+    candidates: Sequence[AreaCandidate], *, min_hostiles: int = 2,
+) -> Iterator[AreaCandidate]:
+    """Every placement worth a slot, best first.
+
+    The same filter ``choose_area_candidate`` takes the first match from.  A
+    caller that has to clear another gate per placement (range, action budget)
+    walks this instead: the table knows geometry only, so its first entry can
+    be one the ruleset refuses, and the spell still has places left to go.
+    """
+
+    return (
+        candidate for candidate in candidates
+        if candidate.safe and candidate.hostile_hits >= min_hostiles
+    )
+
+
+def choose_area_candidate(
+    candidates: Sequence[AreaCandidate], *, min_hostiles: int = 2,
+) -> AreaCandidate | None:
+    """The first placement that hits enough enemies and no ally.
+
+    ``min_hostiles`` is 2 for AOE (§8.3): a slot spent on one creature is a
+    worse action than the weapon attack the ladder would otherwise take.  No
+    candidate means "do not cast this spell", never "cast it anyway" -- the
+    self-centred fireball is a legal cast, which is exactly the trap §8.1
+    measured.
+    """
+
+    return next(ranked_area_candidates(candidates, min_hostiles=min_hostiles), None)
+
+
+def _judge(
+    combat: Mapping[str, Any],
+    board: Mapping[str, Any],
+    area: Mapping[str, Any],
+    origin: tuple[float, float],
+    *,
+    hostiles: Sequence[str],
+    allies: Sequence[str],
+) -> AreaCandidate:
+    placed = {**area, "origin_point": {"x": origin[0], "y": origin[1]}}
+
+    def inside(actor_id: str) -> bool:
+        return spatial.area_intersects_position(
+            board, placed, spatial.position_of(combat, str(actor_id)),
+        )
+
+    return AreaCandidate(
+        origin={"x": origin[0], "y": origin[1]},
+        hostiles=tuple(str(actor_id) for actor_id in hostiles if inside(actor_id)),
+        allies=tuple(str(actor_id) for actor_id in allies if inside(actor_id)),
+    )
+
+
+def _centre(position: Mapping[str, Any]) -> tuple[float, float]:
+    """The middle of a token's footprint, in cells.
+
+    A 1x1 creature gives ``(x + .5, y + .5)`` -- the cell centre; a 2x2 gives
+    ``(x + 1, y + 1)`` -- a grid intersection.  Both are legal origins (G4-3).
+    """
+
+    footprint = position.get("footprint") or {}
+    width = max(1, int(footprint.get("w", 1) or 1))
+    height = max(1, int(footprint.get("h", 1) or 1))
+    return (
+        float(position.get("x", 0) or 0) + width / 2.0,
+        float(position.get("y", 0) or 0) + height / 2.0,
+    )
+
+
+def _midpoints(
+    centres: Sequence[tuple[float, float]],
+) -> list[tuple[float, float]]:
+    result: list[tuple[float, float]] = []
+    for index, first in enumerate(centres):
+        for second in centres[index + 1:]:
+            result.append((
+                _snap_half((first[0] + second[0]) / 2),
+                _snap_half((first[1] + second[1]) / 2),
+            ))
+    return result
+
+
+def _snap_half_pair(point: tuple[float, float]) -> tuple[float, float]:
+    return (_snap_half(point[0]), _snap_half(point[1]))
+
+
+def _snap_half(value: float) -> float:
+    """Nearest half cell: a footprint centre or a grid corner, never a third.
+
+    Footprint centres of mixed creature sizes do not average to a half cell
+    (a 2x2 centre at 1 and a 1x1 centre at 3.5 give 2.25), and 2.25 is neither
+    shape of placement the rules talk about.
+    """
+
+    return math.floor(value * 2 + 0.5) / 2
+
+
+def _distance(
+    first: tuple[float, float] | None, second: Mapping[str, float],
+) -> float:
+    if first is None:
+        return 0.0
+    return math.hypot(first[0] - second["x"], first[1] - second["y"])

@@ -19,7 +19,7 @@ Three things this module refuses to do:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 from . import spatial
 from .effect_items import (
@@ -676,8 +676,8 @@ def area_from_intent(
     return area
 
 
-def _anchor_actor(actor_id: str, picked: list[str], area: dict[str, Any]) -> str:
-    """这块区域以谁的位置为原点。
+def anchored_on_target(area: Mapping[str, Any]) -> bool:
+    """这块区域的源点是"第一个被点名的生物"，还是施法者自己。
 
     三种情况源点都在施法者身上，但**理由不同**，所以判据也不同：
 
@@ -688,15 +688,29 @@ def _anchor_actor(actor_id: str, picked: list[str], area: dict[str, Any]) -> str
       （"a 15-foot Cone originating from you"、"a line emanating from you"），
       所以不看 ``origin_mode``，也不需要数据记得写它。
 
+    其余形状在**没有落点**时回落到 ``picked[0]``（GEO1-D4 保留的旧行为：
+    点一只怪就把球放在它脚下，现网客户端就是这么施法的）。
+
+    这个判据有两个消费者：`_anchor_actor` 拿它决定原点，`view` 拿它投影成
+    `area_anchor` 让卡片说出"没有落点时区域落在谁身上"。分成两份写就一定会
+    分叉——新增一种以自身为源的形状时，第二份会先漏。
+    """
+
+    if str(area.get("origin_mode") or "center") in {"face", "self"}:
+        return False
+    return str(area.get("shape") or "") not in {"cone", "line"}
+
+
+def _anchor_actor(actor_id: str, picked: list[str], area: dict[str, Any]) -> str:
+    """这块区域以谁的位置为原点。
+
     意图层还会拒绝带目标的贴面立方（`validation_spells`），这里守的是另一条
     路径：直接调 `_spell_events` 的内部调用方，不该因为多传了一个目标就把区域
     挪到别人脚下。锥与线则不拒绝目标——``subject: chosen`` 的锥仍要"选谁中"，
     锚点自源与目标列表可以同时存在。
     """
 
-    if str(area.get("origin_mode") or "center") in {"face", "self"}:
-        return actor_id
-    if str(area.get("shape") or "") in {"cone", "line"}:
+    if not anchored_on_target(area):
         return actor_id
     return picked[0] if picked else actor_id
 

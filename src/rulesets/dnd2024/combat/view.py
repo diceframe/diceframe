@@ -23,6 +23,7 @@ from src.rulesets.dnd2024.features.resources import (
 )
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
+from .area_settlement import anchored_on_target
 from .check_modes import marked_target_id, sense_declarations
 from .obscurement import affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
@@ -42,6 +43,7 @@ from .primitives import (
     player_actor as _player_actor,
     resolve_attack_ref,
 )
+from .targeting import takes_chosen_targets
 
 
 BENEFICIAL_MODES = frozenset({"healing", "buff", "stabilize", "temp_hp", "teleport", "revive"})
@@ -55,6 +57,67 @@ def _target_side(mode: str) -> str:
     if mode == "dispel":
         return "any"
     return "enemy"
+
+
+#: 事件类型 → 它把哪个字段写成"被点名的生物"。
+#:
+#: 这张表是"谁被这次施放影响到"的唯一定义。前端只负责把返回的 id 高亮，不认
+#: 事件类型——认了就是第二份结算语义，而它在每次新增事件类型时都会先漏。
+_NAMED_TARGET_EVENTS: dict[str, str] = {
+    "condition.applied": "target_id",
+    "dnd2024.long_effect.applied": "target_id",
+    "dnd2024.zone.settled": "actor_id",
+}
+
+
+def _affected_actor(event: dict[str, Any]) -> str:
+    """The creature one event lands on, or ``""`` when it lands on nobody."""
+
+    kind = str(event.get("type") or "")
+    if kind == "check.resolved":
+        # 这一批里的检定几乎都是对**这一次施放**的反应，所以掷骰的人通常就是被它
+        # 够到的人。攻击检定是唯一的例外：`actor_id` 是攻击者，被够到的是
+        # `target_id`。按字段问"谁被点名"而不是按 kind 分支——类型分支会被耦合
+        # 基线当成新的 kind 判据，而答案本来就不需要类型：有 `target_id` 就用它，
+        # 没有（豁免、专注、属性检定）就退回掷骰的人。
+        return str(event.get("target_id") or event.get("actor_id") or "")
+    if kind == "resource.changed":
+        return str(event.get("target_id") or "") if event.get("resource") == "hp" else ""
+    key = _NAMED_TARGET_EVENTS.get(kind)
+    return str(event.get(key) or "") if key else ""
+
+
+def preview_affected(result: dict[str, Any]) -> list[str]:
+    """Who this cast would touch, in the order the events name them.
+
+    Read off the batch the preview already computed, never recomputed: the
+    panel highlights exactly what the server named, so a preview cannot promise
+    a different set than the cast it is previewing (the acceptance §1 约束 1).
+
+    Deliberately ids and nothing else.  A preview's dice are seeded so two
+    previews of one payload agree, while the real cast rolls its own — the
+    damage and save numbers in a preview are *not* predictions, and handing
+    them to the HUD would make the overlay lie.
+
+    A zone that settles later (`holder_turn_start`) names nobody here: it is
+    not in the batch yet, and inventing members would promise a hit that has
+    not happened.
+    """
+
+    affected: list[str] = []
+    for key in ("resolved_event_batches", "event_batch"):
+        raw = result.get(key)
+        batches = raw if isinstance(raw, list) else [raw]
+        for batch in batches:
+            if not isinstance(batch, dict):
+                continue
+            for event in batch.get("events") or []:
+                if not isinstance(event, dict):
+                    continue
+                actor = _affected_actor(event)
+                if actor and actor not in affected:
+                    affected.append(actor)
+    return affected
 
 
 class CombatViewMixin:
@@ -1211,6 +1274,18 @@ class CombatViewMixin:
                     row["shape"] = str(effect.get("shape") or "")
                     row["origin_mode"] = str(effect.get("origin_mode") or "center")
                     row["size_ft"] = int(effect.get("size_ft") or 0)
+                    # `subject: chosen`（sleep 的 "of your choice"）是唯一一种
+                    # "区域已经圈定，但还得点名其中几个人"的法术。前端不知道
+                    # 这件事，就只能一律要求选目标（火球被迫点名）或一律不要求
+                    # （睡眠术没人会睡）。这是结算语义，所以由服务端说。
+                    row["chosen_subject"] = takes_chosen_targets(effect)
+                    # 没有落点时区域以谁为原点（G4-4 保留的回落：点一只怪就把球
+                    # 放它脚下）。前端拿不到这件事——它既不在形状里也不在结算规则
+                    # 里，只能靠法术名猜，而猜错的表现是"卡片说落在 A、实际落在 B"。
+                    # 判据与 `_anchor_actor` 是同一份（`anchored_on_target`）。
+                    row["area_anchor"] = (
+                        "target" if anchored_on_target(effect) else "self"
+                    )
                     if effect.get("length_ft"):
                         row["length_ft"] = int(effect["length_ft"])
                     if effect.get("width_ft"):

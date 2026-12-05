@@ -171,17 +171,24 @@ class RuntimeProbeClient:
 
     def call_sync(
         self, raw_request: Any, *, live_state: Any = None,
-        receipt_request: Any = None,
+        receipt_request: Any = None, receipt: bool = True,
     ) -> dict[str, Any]:
-        """Synchronous transport seam for the current runtime protocol."""
+        """Synchronous transport seam for the current runtime protocol.
+
+        ``receipt=False`` is the dry-run seam: the call neither consults nor
+        updates the ledger.  A preview is not a mutation the host should
+        remember -- and remembering it under the client's own ``intent_id``
+        would let a later real cast be served the preview's answer.
+        """
 
         request = normalize_probe_request(raw_request)
         ledger_request = normalize_probe_request(receipt_request) if receipt_request is not None else request
         if ledger_request.request_id != request.request_id:
             raise RuntimeProbeError("runtime receipt request identity mismatch")
-        cached = self.ledger.lookup(ledger_request)
-        if cached is not None:
-            return cached
+        if receipt:
+            cached = self.ledger.lookup(ledger_request)
+            if cached is not None:
+                return cached
         before = deepcopy(live_state)
         try:
             result = self.transport(request.to_dict())
@@ -196,5 +203,6 @@ class RuntimeProbeClient:
         if live_state != before:
             raise RuntimeProbeError("runtime probe mutated live state")
         response = deepcopy(result)
-        self.ledger.record(ledger_request, response)
+        if receipt:
+            self.ledger.record(ledger_request, response)
         return response

@@ -48,6 +48,7 @@ from src.rulesets.dnd2024.campaign import CAMPAIGN_INTENT_TYPES, Dnd2024Campaign
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
 import src.rulesets.dnd2024.combat.visibility as combat_visibility
 from src.rulesets.dnd2024.combat import spatial as combat_spatial
+from src.rulesets.dnd2024.combat import view as combat_view
 from src.rulesets.dnd2024.combat.primitives import current_turn_slot
 from src.rulesets.dnd2024.combat.readiness import required_encounter_player_ids
 from src.rulesets.dnd2024.content.catalog import DndContentCatalog
@@ -520,11 +521,16 @@ class Dnd2024Runtime:
     ) -> dict[str, Any]:
         """Strip monster stat blocks from intent/automation payloads for non-GMs."""
 
-        if viewer_is_gm:
-            return result
-        return combat_visibility.public_intent_result(
+        is_preview = bool(result.get("preview"))
+        projected = result if viewer_is_gm else combat_visibility.public_intent_result(
             result, viewer_id=viewer_id, viewer_is_gm=False,
         )
+        if is_preview:
+            # 预览回显的名单。**在投影之后**算：它读的就是这位观看者拿到的批次，
+            # 于是"圈里有东西"不会比事件本身多说一个字——反过来（先算名单再投影）
+            # 会把被摘掉的那些事件里的人名带出来，和 S1 是同一种漏。
+            projected = {**projected, "affected": combat_view.preview_affected(projected)}
+        return projected
 
     def configure_live_advancement(
         self, instance: Any, mode: str, authority: str,

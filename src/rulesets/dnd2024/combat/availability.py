@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import logging
+from typing import TYPE_CHECKING, Any, Mapping
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.character.attunement import (
     attuned_refs,
@@ -45,16 +46,28 @@ from .primitives import (
     CombatIntentError,
     action_available_in_form,
     actor_kind as _actor_kind,
+    actor_side as _actor_side,
     canonical as _canonical,
     condition_escapes,
     player_actor as _player_actor,
     stand_up_declaration,
 )
 from .validation_move_grant import move_grant_distance
+from .targeting import (
+    AreaCandidate,
+    area_candidates,
+    area_sides,
+    ranked_area_candidates,
+    spell_slot_for,
+    takes_chosen_targets,
+)
+from .area_settlement import anchored_on_target
 from .readiness import required_encounter_player_ids
 from .triggered_spells import HIT_SPELL_DECISION, hit_spell_decision
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
 from .visibility import public_pending_decisions
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
@@ -1181,6 +1194,11 @@ class CombatAvailabilityMixin:
             or int(economy.get("surge_action", 0) or 0) > 0
         )
         if can_act and targets:
+            # 同一个落点判定，对敌人与盟友一视同仁：side 决定谁算"友军"，几何
+            # 决定谁在圈里。敌人若带着区域法术，这里就是它第一次会用它们的地方。
+            area_cast = self._automatic_area_spell(instance, combat, base, actor)
+            if area_cast is not None:
+                return area_cast
             target = targets[0]
             distance = self._distance(combat, actor_id, str(target["actor_id"]))
             attacks = [
@@ -1285,9 +1303,9 @@ class CombatAvailabilityMixin:
     ) -> dict[str, Any]:
         """AI 己方角色（companion 与 AI 托管 PC）第一阶段确定性自动行动。
 
-        优先级：治疗濒危己方 → 攻击最近敌对目标 → 向目标移动 → Dodge →
-        End Turn。只看这个 actor 自己的角色卡（装备/法术/HP/速度），intent 仍走
-        validate/resolve/apply 同一权威链。
+        优先级：治疗濒危己方 → 安全的区域施法（`_automatic_area_spell`）→ 攻击最近
+        敌对目标 → 向目标移动 → Dodge → End Turn。只看这个 actor 自己的角色卡
+        （装备/法术/HP/速度），intent 仍走 validate/resolve/apply 同一权威链。
         """
         actor_id = base["actor_id"]
         actor = self._actor_view(instance, combat, actor_id)
@@ -1319,6 +1337,10 @@ class CombatAvailabilityMixin:
                     "slot_level": slot_level,
                     "target_ids": [str(candidates[0]["actor_id"])],
                 }
+            # 治疗之后、武器之前：一次安全的区域施法通常比一次武器攻击值得。
+            area_cast = self._automatic_area_spell(instance, combat, base, actor)
+            if area_cast is not None:
+                return area_cast
             targets = [
                 target for target in self._hostile_targets(instance, combat, actor_id)
                 if int(target.get("hp", 0) or 0) > 0
@@ -1399,21 +1421,149 @@ class CombatAvailabilityMixin:
                 continue
             level = int(spell.get("level") or 0)
             if level == 0:
-                options.append((spell_ref, 0))
+                # 这条阶梯一直只拿法术位治疗。`spell_slot_for` 把戏法记作 0 环，
+                # 共用它之后不该顺带把治疗戏法也纳入自动施放。
                 continue
-            slot_level = next(
-                (
-                    candidate for candidate in sorted(
-                        int(key) for key in actor.get("slots") or {}
-                    )
-                    if int((actor.get("slots") or {}).get(str(candidate), 0) or 0) > 0
-                    and candidate >= level
-                ),
-                None,
-            )
+            slot_level = spell_slot_for(actor, level)
             if slot_level is not None:
-                options.append((spell_ref, slot_level))
+                options.append((str(spell_ref), slot_level))
         return options
+
+    def _area_spell_options(self, actor: dict[str, Any]) -> list[tuple[str, int]]:
+        """这个 actor 能落点释放的区域法术（spell_ref, slot_level）。
+
+        `subject: chosen` 的法术不在这里：它们的"落点"就是被点名的人，没有可选
+        的自由度（睡眠术走原来的目标锚定）。源点在施法者身上的也不算——贴面立方、
+        锥、线都由 `anchored_on_target` 一次判掉，判据不在这里另写一份。
+        """
+
+        options: list[tuple[str, int]] = []
+        for spell_ref in actor.get("spell_refs") or []:
+            spell = self.spells.get(spell_ref)
+            effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
+            if spell is None or not isinstance(effect, Mapping):
+                continue
+            if str(effect.get("mode") or "") != "area" or takes_chosen_targets(effect):
+                continue
+            if not anchored_on_target(effect):
+                continue
+            slot_level = spell_slot_for(actor, int(spell.get("level") or 0))
+            if slot_level is not None:
+                options.append((str(spell_ref), slot_level))
+        return options
+
+    def _automatic_area_spell(
+        self, instance: Any, combat: dict[str, Any], base: dict[str, Any],
+        actor: dict[str, Any],
+    ) -> dict[str, Any] | None:
+        """一次落点已被共享几何判定为安全的区域施法。
+
+        候选与判定都在 `targeting`：这里只决定"要不要用"和"用哪个法术"。返回
+        `None` 表示换下一档（武器攻击），**不是**"照放不误"——以施法者为中心
+        的火球是合法施放，正是 §8.1 测到的那个坑。
+
+        敌我用 `side` 判，与 `_hostile_targets` 同一口径；施法者自己显式补进
+        `allies`，因为它的自伤是这条规则要挡的第一件事。
+        """
+
+        if not spatial.is_grid(combat):
+            return None
+        actor_id = str(base["actor_id"])
+        hostiles, allies = area_sides(
+            self._all_targets(instance, combat),
+            _actor_side(str(_actor_kind(actor_id)[0])), actor_id,
+        )
+        if len(hostiles) < 2:
+            return None
+
+        for spell_ref, slot_level in self._area_spell_options(actor):
+            effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
+            if not isinstance(effect, Mapping):
+                continue
+            # 候选表只知道几何，按"安全、命中多、离施法者近"排好序；射程与行动预算
+            # 要过真校验才知道。排第一的点超出射程不等于这个法术放不了——远处
+            # 一簇敌人会把命中更多的点排在前面，而近处明明有够得着的点。所以逐个
+            # 点试到第一个合法的为止；全部被拒，才轮到下一个法术。拿到一个被拒的
+            # 意图会让整轮自动化回滚（§8.4），所以是"选它之前"校验，不是提交后。
+            for chosen in ranked_area_candidates(
+                self._safe_area_candidates(combat, actor_id, effect, hostiles, allies),
+            ):
+                intent = {
+                    **base,
+                    "intent_id": f"{base['intent_id']}:area",
+                    "type": "cast_spell",
+                    "spell_ref": spell_ref,
+                    "slot_level": slot_level,
+                    "area_origin": dict(chosen.origin),
+                }
+                try:
+                    self._validate(instance, intent)
+                except CombatIntentError:
+                    continue
+                return intent
+        return None
+
+    def _safe_area_candidates(
+        self, combat: dict[str, Any], actor_id: str, effect: Mapping[str, Any],
+        hostiles: list[str], allies: list[str],
+    ) -> list[AreaCandidate]:
+        area = {
+            "shape": str(effect.get("shape") or "sphere"),
+            "size_ft": int(effect.get("size_ft") or 0),
+            "origin_mode": str(effect.get("origin_mode") or "center"),
+        }
+        try:
+            candidates = area_candidates(
+                combat, area, hostiles=hostiles, allies=allies, caster_id=actor_id,
+            )
+        except spatial.SpatialError:
+            # 战斗里有人没有格位（换图、刚入场、数据缺口）：这是"这局没法判"，
+            # 不是"可以照放"。返回空 = 这一档跳过，绝不让它冒成异常——那个异常
+            # 会从 `next_automatic_intent` 一路穿出去，把整轮自动化打断。
+            logger.warning("area candidates skipped: no usable grid position", exc_info=True)
+            return []
+        return [candidate for candidate in candidates if candidate.safe]
+
+    def area_placements(
+        self, instance: Any, actor_id: str, spell_ref: str,
+    ) -> list[dict[str, Any]] | None:
+        """这个施法者为这个法术可以安全落下的点；`None` 表示它不走落点这条。
+
+        三种返回值的语义必须分清，调用方靠它决定"还能不能退回按目标施法"：
+
+        - `None`：这个法术没有落点自由度（非区域、`subject: chosen`、源点在施法
+          者身上的形状，或不是棋盘）。调用方照旧按目标枚举。
+        - `[]`：需要落点，但当前**没有**可以用的安全点——可能因为圈里有友军，
+          也可能因为敌对不足 `hostiles ≥ 2` 而这一档根本不值得（§8.3）。两种都
+          不能退回按目标施法：目标会回落到锚点，圈照样罩住友军，等于绕过这里的
+          安全判定。
+        - 非空：只在这些点里挑，与确定性阶梯共用 `_safe_area_candidates`。谁也罩不住
+          的点不在里面——那是一次合法但没有意义的施放，摆进选项只会占名额。
+        """
+
+        combat = self.read_state(instance)["combat"]
+        effect = self.catalog.spell_effects.get(str(spell_ref).removeprefix("spell:"))
+        if (
+            not isinstance(effect, Mapping)
+            or str(effect.get("mode") or "") != "area"
+            or takes_chosen_targets(effect)
+            or not anchored_on_target(effect)
+            or not spatial.is_grid(combat)
+        ):
+            return None
+        hostiles, allies = area_sides(
+            self._all_targets(instance, combat),
+            _actor_side(str(_actor_kind(actor_id)[0])), actor_id,
+        )
+        if len(hostiles) < 2:
+            return []
+        return [
+            {"area_origin": dict(candidate.origin)}
+            for candidate in self._safe_area_candidates(
+                combat, actor_id, effect, hostiles, allies,
+            )
+            if candidate.hostile_hits
+        ]
 
     def _land_feature_actions(
         self, instance: Any, combat: dict[str, Any], actor_id: str,

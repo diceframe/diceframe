@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import BattlefieldLine from './BattlefieldLine.vue'
 import BattleTokenCard from './BattleToken.vue'
 import GridBoard from './GridBoard.vue'
-import { battlefieldLayoutFor, type BattleToken } from './battleView'
+import { battlefieldLayoutFor, type BattleToken, type PlacementState } from './battleView'
 import type { GridCombat } from './useGridCombat'
 import type { Floater } from './feedback'
 import type { BattlefieldLabels } from './labels'
@@ -27,15 +27,25 @@ const props = defineProps<{
   floaters?: Floater[]
   grid?: GridCombat
   moveActive?: boolean
+  /** Server-named ids the dry-run says this cast would touch (S0-GEO4 step 3). */
+  previewAffected?: string[]
 }>()
 const emit = defineEmits<{
   selectToken: [id: string]
   choosePosition: [x: number]
   chooseCell: [cell: { x: number; y: number }]
+  pickCell: [cell: { x: number; y: number }, atIntersection: boolean]
 }>()
 
 const layout = computed(() => battlefieldLayoutFor(props.positionMode))
 const showGrid = computed(() => layout.value === 'grid' && Boolean(props.grid?.board))
+// The layer outlives the picker: once a point is chosen the template stays up
+// so the player can see what they aimed at while they confirm.
+const placement = computed<PlacementState | null>(() => {
+  const grid = props.grid
+  if (!grid || (!grid.placementArmed && !grid.originPoint)) return null
+  return { armed: grid.placementArmed, origin: grid.originPoint, overlay: grid.overlay }
+})
 </script>
 
 <template>
@@ -52,8 +62,11 @@ const showGrid = computed(() => layout.value === 'grid' && Boolean(props.grid?.b
     :can-move="grid.canMove"
     :labels="labels"
     :floaters="floaters"
+    :placement="placement"
+    :preview-affected="previewAffected"
     @select-token="emit('selectToken', $event)"
     @choose-cell="emit('chooseCell', $event)"
+    @pick-cell="(cell, atIntersection) => emit('pickCell', cell, atIntersection)"
   />
   <BattlefieldLine
     v-else-if="layout === 'line'"

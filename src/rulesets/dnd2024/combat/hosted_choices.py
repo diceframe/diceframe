@@ -43,8 +43,24 @@ def hosted_intent_choices(engine: Any, instance: Any, uid: str, *, limit: int = 
         elif kind == "cast_spell":
             for spell in action.get("spells", []):
                 for level in spell.get("available_slot_levels", []):
-                    for target in action.get("targets", []):
-                        add(kind, spell_ref=spell["spell_ref"], slot_level=level, target_ids=[target["actor_id"]])
+                    # `None` = 这个法术不走落点（非区域 / 点名型 / 锥线 / theater），
+                    # 照旧按目标枚举；`[]` = 需要落点但没有安全点，**不给任何选项**
+                    # ——退回按目标会让圈回落到锚点，照样罩住友军。
+                    placements = engine.area_placements(
+                        instance, str(base["actor_id"]), str(spell["spell_ref"]),
+                    )
+                    if placements is None:
+                        for target in action.get("targets", []):
+                            add(
+                                kind, spell_ref=spell["spell_ref"],
+                                slot_level=level, target_ids=[target["actor_id"]],
+                            )
+                        continue
+                    for placement in placements:
+                        add(
+                            kind, spell_ref=spell["spell_ref"],
+                            slot_level=level, **placement,
+                        )
         elif kind == "class_capability":
             for target in action.get("targets", [{}]):
                 add(kind, capability_id=action["capability_id"], **({"target_id": target["actor_id"]} if target else {}))
