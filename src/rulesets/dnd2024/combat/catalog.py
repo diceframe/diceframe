@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -496,6 +497,16 @@ class Dnd2024CombatCatalog:
             size = effect.get("size_ft")
             if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
                 raise CombatCatalogError(f"combat area size is invalid: {spell_id}")
+        direction = effect.get("direction_deg")
+        if direction is not None and (
+            isinstance(direction, bool) or not isinstance(direction, (int, float))
+            or not math.isfinite(direction)
+        ):
+            # 声明的默认朝向是一份数据：几何层对它做 `float(raw)`，一个 "north"
+            # 会在结算时抛 ValueError——不是被拒的意图，是 500。棋盘上它不会被
+            # 读到（意图必须自带朝向），所以这条只在一维结算路上才致命，正因如此
+            # 才更要在装载期拦住。
+            raise CombatCatalogError(f"combat area direction_deg is invalid: {spell_id}")
         rules = effect.get("settlements")
         if not isinstance(rules, list) or not rules:
             raise CombatCatalogError(f"combat area has no settlements: {spell_id}")

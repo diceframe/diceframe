@@ -76,3 +76,24 @@ def test_the_declaration_may_carry_a_direction() -> None:
     Dnd2024CombatCatalog._validate_area_effect(
         _area("cone", size_ft=15, direction_deg=0), "burning_hands",
     )
+
+
+@pytest.mark.parametrize("declared", ["north", "90", True, float("inf"), float("nan")])
+def test_a_declared_direction_must_be_a_finite_number(declared: object) -> None:
+    """声明里的朝向是几何层要 ``float()`` 的数据：不是数就在装载期拒掉。
+
+    棋盘上意图必须自带角度，这个声明值不会被读到；正因如此，一个 ``"north"``
+    能一路活到一维结算才抛 ``ValueError``——那不是被拒的意图，是 500。
+    """
+
+    with pytest.raises(CombatCatalogError, match="direction_deg"):
+        Dnd2024CombatCatalog._validate_area_effect(
+            _area("cone", size_ft=15, direction_deg=declared), "burning_hands",
+        )
+
+
+@pytest.mark.parametrize("declared", [90, 90.0, 0, -45, 450])
+def test_a_declared_direction_that_is_a_number_loads(declared: object) -> None:
+    Dnd2024CombatCatalog._validate_area_effect(
+        _area("cone", size_ft=15, direction_deg=declared), "burning_hands",
+    )

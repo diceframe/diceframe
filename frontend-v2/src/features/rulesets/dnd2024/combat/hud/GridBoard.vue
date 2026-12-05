@@ -1159,8 +1159,11 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
 .grid-placement-cell:hover {
   fill: rgba(228, 183, 94, .16);
 }
+/* 三种覆盖形状共用一套样式：漏掉 polygon 时它按 SVG 默认渲染成不透明纯黑，
+   并且压在棋子上面（会转的区域——锥、线、贴面立方——画的就是 polygon）。 */
 .grid-placement-area circle,
-.grid-placement-area rect {
+.grid-placement-area rect,
+.grid-placement-area polygon {
   fill: rgba(238, 142, 52, .2);
   stroke: #f0b45e;
   stroke-width: 2;
