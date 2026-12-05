@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "model_id": "kokoro-int8-multi-lang-v1_1",
+  "sources": [
+    "https://huggingface.co",
+    "https://hf-mirror.com"
+  ]
+}

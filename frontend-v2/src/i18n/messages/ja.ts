@@ -2894,6 +2894,7 @@ pluginWorkspaceSubtitle: 'DiceFrame の機能とランタイムを拡張しま�
   ttsKokoroVoiceHint: 'Kokoro は内蔵の 103 音色を使います。「マイ音色」は不要で、役割の音色マッピングに kokoro:<番号> を指定します。',
   ttsLocalDownloadInstall: 'オフライン音声モデルをダウンロード',
   ttsLocalReinstall: '再ダウンロードして検証',
+  ttsLocalInstallArchive: 'ローカル ZIP からインストール',
   ttsLocalUninstall: 'モデルを削除',
   ttsRefreshCloudVoices: 'クラウド音声一覧を取得',
   ttsCloudVoicesRefreshed: 'クラウド音声一覧を更新しました（リモート {count} 件）',

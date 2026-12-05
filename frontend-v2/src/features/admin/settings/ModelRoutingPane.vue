@@ -192,13 +192,14 @@ function setTtsProvider(value: string) {
 }
 
 const localTtsStatus = ref<LocalTtsModelStatus | null>(null)
-const localTtsBusy = ref<'loading' | 'install' | 'uninstall' | 'runtime' | ''>('')
+const localTtsBusy = ref<'loading' | 'install' | 'archive' | 'uninstall' | 'runtime' | ''>('')
 const localTtsError = ref('')
+const localTtsArchiveInput = ref<HTMLInputElement | null>(null)
 const refreshingCloudVoices = ref(false)
 const cloudVoicesFeedback = ref('')
 
 async function loadLocalTtsStatus() {
-  if (localTtsBusy.value === 'install' || localTtsBusy.value === 'uninstall' || localTtsBusy.value === 'runtime') return
+  if (localTtsBusy.value === 'install' || localTtsBusy.value === 'archive' || localTtsBusy.value === 'uninstall' || localTtsBusy.value === 'runtime') return
   localTtsBusy.value = 'loading'
   localTtsError.value = ''
   try {
@@ -217,6 +218,29 @@ async function installLocalTtsModel() {
   localTtsError.value = ''
   try {
     const res = await speechApi.installLocalModel()
+    localTtsStatus.value = res.model
+    emit('tts-voices-changed')
+  } catch (error: unknown) {
+    localTtsError.value = errorMessage(error)
+  } finally {
+    localTtsBusy.value = ''
+  }
+}
+
+function chooseLocalTtsArchive() {
+  if (localTtsBusy.value) return
+  localTtsArchiveInput.value?.click()
+}
+
+async function installLocalTtsArchive(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || localTtsBusy.value) return
+  localTtsBusy.value = 'archive'
+  localTtsError.value = ''
+  try {
+    const res = await speechApi.installLocalArchive(file)
     localTtsStatus.value = res.model
     emit('tts-voices-changed')
   } catch (error: unknown) {
@@ -578,6 +602,16 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
                 <NButton size="small" type="primary" :loading="localTtsBusy === 'install'" :disabled="!!localTtsBusy" @click="installLocalTtsModel">
                   {{ localTtsStatus?.installed ? t('ttsLocalReinstall') : t('ttsLocalDownloadInstall') }}
                 </NButton>
+                <NButton size="small" :loading="localTtsBusy === 'archive'" :disabled="!!localTtsBusy" @click="chooseLocalTtsArchive">
+                  {{ t('ttsLocalInstallArchive') }}
+                </NButton>
+                <input
+                  ref="localTtsArchiveInput"
+                  type="file"
+                  accept=".zip,application/zip"
+                  class="hidden-file-input"
+                  @change="installLocalTtsArchive"
+                />
                 <NButton v-if="localTtsStatus?.installed" size="small" secondary :loading="localTtsBusy === 'uninstall'" :disabled="!!localTtsBusy" @click="uninstallLocalTtsModel">
                   {{ t('ttsLocalUninstall') }}
                 </NButton>
@@ -684,6 +718,7 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
 .local-model-card-main strong { font-size: .88rem; }
 .local-model-meta { display: flex; flex-wrap: wrap; gap: .6rem; margin: 0; font-size: .76rem; }
 .local-model-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.hidden-file-input { display: none; }
 .local-model-advanced { color: var(--df-text-muted); font-size: .78rem; }
 .local-model-advanced summary { cursor: pointer; }
 .local-model-catalog-refresh { display: flex; gap: .4rem; margin-top: .4rem; }

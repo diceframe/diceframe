@@ -8,6 +8,7 @@ import logging
 from aiohttp import web
 
 from src.tts import SpeechServiceError
+from src.tts.local_models import MAX_MODEL_ARCHIVE_BYTES
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
@@ -284,6 +285,52 @@ async def api_local_tts_install(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+async def api_local_tts_install_archive(request: web.Request) -> web.Response:
+    denied = _require_tts_admin(request)
+    if denied is None:
+        denied = _require_confirmed_request(request)
+    if denied is not None:
+        return denied
+    if request.content_type != "multipart/form-data":
+        return web.json_response(
+            error_payload("webui.routes.speech.archive_zip_required"), status=400,
+        )
+    payload = b""
+    filename = ""
+    try:
+        reader = await request.multipart()
+        async for part in reader:
+            if part.name not in {"file", "archive"}:
+                continue
+            filename = str(part.filename or "").strip()
+            chunks: list[bytes] = []
+            size = 0
+            while True:
+                chunk = await part.read_chunk()
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_MODEL_ARCHIVE_BYTES:
+                    return web.json_response(
+                        error_payload("webui.routes.speech.archive_too_large"), status=413,
+                    )
+                chunks.append(chunk)
+            payload = b"".join(chunks)
+        if not payload:
+            return web.json_response(error_payload("webui.routes.speech.archive_missing"), status=400)
+        if not filename.lower().endswith(".zip"):
+            return web.json_response(
+                error_payload("webui.routes.speech.archive_zip_required"), status=400,
+            )
+        result = await _get_api(request).install_local_tts_from_zip(payload)
+    except (SpeechServiceError, ValueError) as exc:
+        return web.json_response(
+            {"ok": False, "error": str(exc), "error_code": "local_tts_install_failed"},
+            status=422,
+        )
+    return web.json_response(result)
+
+
 async def api_local_tts_uninstall(request: web.Request) -> web.Response:
     denied = _require_tts_admin(request)
     if denied is None:
@@ -324,6 +371,7 @@ def register_speech(app: web.Application) -> None:
     app.router.add_post("/api/tts/voices/refresh", api_refresh_speech_voices)
     app.router.add_get("/api/tts/local/status", api_local_tts_status)
     app.router.add_post("/api/tts/local/install", api_local_tts_install)
+    app.router.add_post("/api/tts/local/install-archive", api_local_tts_install_archive)
     app.router.add_post("/api/tts/local/runtime/install", api_local_tts_runtime_install)
     app.router.add_delete("/api/tts/local/model", api_local_tts_uninstall)
     app.router.add_post("/api/tts/test", api_test_speech)

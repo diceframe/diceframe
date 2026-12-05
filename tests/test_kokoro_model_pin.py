@@ -5,8 +5,11 @@ monkeypatched to their digests so nothing downloads the real 175 MB model.
 """
 
 import hashlib
+import io
 import json
 import os
+import stat
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -372,3 +375,185 @@ async def test_failed_mirrors_do_not_publish_staging(tmp_path: Path, pins) -> No
     assert not (existing / INSTALL_META).exists()
     assert not list(models_dir.glob(".staging-*"))
     assert not list(models_dir.glob(".backup-*"))
+
+def test_manifest_only_accepts_trusted_https_sources() -> None:
+    base = {"schema_version": 1, "model_id": MODEL_ID}
+    accepted = local_models._validated_sources({
+        **base,
+        "sources": [
+            "https://models.diceframe.com/kokoro",
+            "https://hf-mirror.com/",
+        ],
+    })
+    assert accepted[0] == "https://models.diceframe.com/kokoro"
+    assert accepted[1] == "https://hf-mirror.com"
+    assert local_models._validated_sources({**base, "sources": ["http://hf-mirror.com"]}) == ()
+    assert local_models._validated_sources({**base, "sources": ["https://evil.example"]}) == ()
+    assert local_models._validated_sources({**base, "sources": []}) == ()
+    assert local_models._validated_sources({
+        **base, "model_id": "another-model", "sources": ["https://huggingface.co"],
+    }) == ()
+
+
+@pytest.mark.asyncio
+async def test_resolved_sources_use_repository_manifest_then_bootstrap(
+    tmp_path: Path, monkeypatch
+) -> None:
+    manager = LocalKokoroModelManager(tmp_path / "models")
+
+    async def manifest() -> dict:
+        return {
+            "schema_version": 1,
+            "model_id": MODEL_ID,
+            "sources": ["https://models.diceframe.com/kokoro"],
+        }
+
+    monkeypatch.setattr(manager, "_fetch_source_manifest", manifest)
+    sources = await manager._resolve_sources()
+    assert sources[0] == "https://models.diceframe.com/kokoro"
+    assert "https://huggingface.co" in sources
+    assert "https://hf-mirror.com" in sources
+
+    async def unavailable() -> None:
+        return None
+
+    monkeypatch.setattr(manager, "_fetch_source_manifest", unavailable)
+    assert await manager._resolve_sources() == local_models.DEFAULT_MODEL_SOURCES
+
+
+@pytest.mark.asyncio
+async def test_a_file_that_fails_on_one_source_is_fetched_from_the_next(
+    tmp_path: Path, pins
+) -> None:
+    fenced = "espeak-ng-data/phondata"
+    marker = f"/resolve/{MODEL_REVISION}/"
+
+    async def flaky(request: web.Request) -> web.Response:
+        rel = request.match_info["tail"].split(marker, 1)[-1]
+        if rel == fenced:
+            return web.Response(status=503, text="temporarily unavailable")
+        return web.Response(body=FIXTURE_CONTENTS[rel])
+
+    app = web.Application()
+    app.router.add_get("/{tail:.*}", flaky)
+    flaky_server = TestServer(app)
+    good = TestServer(_serve_app(FIXTURE_CONTENTS))
+    await flaky_server.start_server()
+    await good.start_server()
+    try:
+        manager = LocalKokoroModelManager(tmp_path / "models")
+        report = await manager.install(sources=(_base_url(flaky_server), _base_url(good)))
+    finally:
+        await good.close()
+        await flaky_server.close()
+
+    assert report["installed"] is True
+    assert (tmp_path / "models" / MODEL_ID / fenced).read_bytes() == FIXTURE_CONTENTS[fenced]
+
+
+def _archive(files: dict[str, bytes], *, prefix: str = "") -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for rel, data in files.items():
+            archive.writestr(f"{prefix}{rel}", data)
+    return buffer.getvalue()
+
+
+def test_local_zip_install_publishes_verified_model(tmp_path: Path, pins) -> None:
+    models_dir = tmp_path / "models"
+    report = LocalKokoroModelManager(models_dir).install_from_zip(_archive(FIXTURE_CONTENTS))
+
+    assert report["installed"] is True
+    meta = json.loads((models_dir / MODEL_ID / INSTALL_META).read_text(encoding="utf-8"))
+    assert meta["source"] == "local-archive"
+    for rel, data in FIXTURE_CONTENTS.items():
+        assert (models_dir / MODEL_ID / rel).read_bytes() == data
+    assert not list(models_dir.glob(".staging-*"))
+
+
+def test_local_zip_install_accepts_a_single_package_folder(tmp_path: Path, pins) -> None:
+    report = LocalKokoroModelManager(tmp_path / "models").install_from_zip(
+        _archive(FIXTURE_CONTENTS, prefix="kokoro-int8-multi-lang-v1_1/")
+    )
+    assert report["installed"] is True
+
+
+def test_local_zip_rejects_hash_mismatch_and_keeps_previous_install(
+    tmp_path: Path, pins
+) -> None:
+    models_dir = tmp_path / "models"
+    manager = LocalKokoroModelManager(models_dir)
+    _seed(models_dir, pins)
+    assert manager.verify_installed()["installed"] is True
+
+    corrupt = dict(FIXTURE_CONTENTS)
+    corrupt["model.int8.onnx"] = _corrupt(corrupt["model.int8.onnx"])
+    with pytest.raises(LocalTtsModelError):
+        manager.install_from_zip(_archive(corrupt))
+
+    assert manager.verify_installed()["installed"] is True
+    assert (models_dir / MODEL_ID / "model.int8.onnx").read_bytes() == FIXTURE_CONTENTS["model.int8.onnx"]
+    assert not list(models_dir.glob(".staging-*"))
+
+
+def test_local_zip_requires_every_pinned_file(tmp_path: Path, pins) -> None:
+    missing = dict(FIXTURE_CONTENTS)
+    missing.pop(ALL_FILES[-1])
+    with pytest.raises(LocalTtsModelError):
+        LocalKokoroModelManager(tmp_path / "models").install_from_zip(_archive(missing))
+
+
+def test_local_zip_rejects_path_traversal(tmp_path: Path, pins) -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for rel, data in FIXTURE_CONTENTS.items():
+            archive.writestr(rel, data)
+        archive.writestr("../escape.txt", b"nope")
+    with pytest.raises(LocalTtsModelError):
+        LocalKokoroModelManager(tmp_path / "models").install_from_zip(buffer.getvalue())
+
+
+def test_local_zip_rejects_symlink_entries(tmp_path: Path, pins) -> None:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for rel, data in FIXTURE_CONTENTS.items():
+            archive.writestr(rel, data)
+        link = zipfile.ZipInfo("link")
+        link.external_attr = (stat.S_IFLNK | 0o777) << 16
+        archive.writestr(link, "target")
+    with pytest.raises(LocalTtsModelError):
+        LocalKokoroModelManager(tmp_path / "models").install_from_zip(buffer.getvalue())
+
+
+def test_local_zip_rejects_ambiguous_nested_copies(tmp_path: Path, pins) -> None:
+    buffer = io.BytesIO()
+    duplicate = ALL_FILES[0]
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for rel, data in FIXTURE_CONTENTS.items():
+            if rel != duplicate:
+                archive.writestr(rel, data)
+        archive.writestr(f"a/{duplicate}", FIXTURE_CONTENTS[duplicate])
+        archive.writestr(f"b/{duplicate}", FIXTURE_CONTENTS[duplicate])
+    with pytest.raises(LocalTtsModelError):
+        LocalKokoroModelManager(tmp_path / "models").install_from_zip(buffer.getvalue())
+
+
+def test_local_zip_enforces_entry_and_size_limits(tmp_path: Path, pins, monkeypatch) -> None:
+    manager = LocalKokoroModelManager(tmp_path / "models")
+    monkeypatch.setattr(local_models, "MAX_ARCHIVE_ENTRIES", 2)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for index in range(3):
+            archive.writestr(f"junk-{index}.txt", b"x")
+    with pytest.raises(LocalTtsModelError):
+        manager.install_from_zip(buffer.getvalue())
+
+    monkeypatch.setattr(local_models, "MAX_ARCHIVE_ENTRIES", 512)
+    monkeypatch.setattr(local_models, "MAX_MODEL_ARCHIVE_BYTES", 8)
+    with pytest.raises(LocalTtsModelError):
+        manager.install_from_zip(_archive(FIXTURE_CONTENTS))
+
+
+def test_local_zip_rejects_invalid_archive(tmp_path: Path, pins) -> None:
+    with pytest.raises(LocalTtsModelError):
+        LocalKokoroModelManager(tmp_path / "models").install_from_zip(b"not a zip")

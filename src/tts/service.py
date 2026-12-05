@@ -205,6 +205,15 @@ class SpeechService:
         except LocalTtsModelError as exc:
             raise SpeechServiceError(str(exc)) from exc
 
+    async def install_local_tts_from_zip(self, payload: bytes) -> dict[str, Any]:
+        """Install the official file set from a user-supplied ZIP archive."""
+
+        self.local_kokoro_service.stop_sync()
+        try:
+            return await asyncio.to_thread(self.local_kokoro_manager.install_from_zip, payload)
+        except LocalTtsModelError as exc:
+            raise SpeechServiceError(str(exc)) from exc
+
     def uninstall_local_tts(self) -> dict[str, Any]:
         self.local_kokoro_service.stop_sync()
         try:

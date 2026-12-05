@@ -11,3 +11,6 @@
   invalid_speech_request: "语音合成请求无效"
   speech_forbidden: "只能朗读本局公开时间线中的内容"
   owner_authentication_required: "需要所有者身份验证"
+  archive_zip_required: "请上传离线语音模型的 .zip 压缩包"
+  archive_too_large: "模型压缩包体积超出上限"
+  archive_missing: "请求中没有模型压缩包"
