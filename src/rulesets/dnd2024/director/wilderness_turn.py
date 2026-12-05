@@ -16,12 +16,16 @@ answers "can this fight happen", not "should it happen now".
 
 from __future__ import annotations
 
+import logging
 import random
 from copy import deepcopy
 from typing import Any, Mapping, cast
 
 from src.engine import progression
 
+logger = logging.getLogger(__name__)
+
+from ..combat.primitives import CombatIntentError
 from ..combat.validation import validate_enemy_profiles
 from ..encounters import (
     EncounterPricing,
@@ -152,7 +156,14 @@ def request_enemies(
         return {}
     try:
         validate_enemy_profiles(enemies)
-    except Exception:
+    except CombatIntentError:
+        # 只吞契约拒绝。``except Exception`` 会把编程错误也变成"没有阵容"，
+        # 于是留下一条既无 preset 又无 enemies 的 pending 请求——
+        # 它永远无法 ``combat.start``，还会挡住后续每一次触发。
+        logger.warning(
+            "wilderness roster rejected by the profile contract; request left without one",
+            extra={"encounter_instance_id": (proposal or {}).get("encounter_instance_id")},
+        )
         return {}
     payload: dict[str, Any] = {"enemies": deepcopy(enemies)}
     # 身份随请求一起走：没有它，这场战斗结束后不进 ``combat_history``，

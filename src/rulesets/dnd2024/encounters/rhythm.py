@@ -36,7 +36,14 @@ TRACE_DEPTH = 3
 BASE_CHANCE = 0.25
 DANGER_WEIGHT = 0.50
 #: Outcome words that mean the party did not win the last fight.
-LOSS_OUTCOMES = frozenset({"defeat", "retreat", "fled", "routed"})
+#:
+#: ``combat_history.outcome`` 存的是 ``combat.ended`` 的 ``reason`` 原文
+#: （``reducer_turn._reduce_combat_ended``），而那条路径只会写
+#: ``victory`` / ``party_defeated`` / ``party_incapacitated``（以及 GM 手动结束的
+#: ``gm``）。早先这里是 ``defeat/retreat/fled/routed``——四个都不可能出现在数据里，
+#: 于是 ``0.15 * lost`` 恒为 0，"上仗失利更危险"整条规格静默失效。
+#: ``gm`` 与 ``ended`` 不判胜负：宁可少算一次，不可误算一次。
+LOSS_OUTCOMES = frozenset({"party_defeated", "party_incapacitated"})
 
 _INSTANCE_SUFFIX = re.compile(r"-\d+$")
 
@@ -83,8 +90,11 @@ def party_pulse(sheets: Iterable[Mapping[str, Any]]) -> PartyPulse:
 
     alive: list[Mapping[str, Any]] = []
     for sheet in sheets:
-        conditions = sheet.get("conditions")
-        if isinstance(conditions, Mapping) and "dead" in conditions:
+        # 角色卡的存活标记是 ``deceased``（``engine/character_utils`` 唯一写它），
+        # 不是 ``conditions.dead``——真实卡里根本没有顶层 ``conditions``。
+        # 读错字段的后果不是"少剔除一个"：全灭队伍的 ``size`` 仍大于 0，
+        # ``no_party`` 守卫失效，闸门会朝一队死人掷遭遇。
+        if sheet.get("deceased"):
             continue
         alive.append(sheet)
     if not alive:
