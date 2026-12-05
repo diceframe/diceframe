@@ -59,6 +59,7 @@ from src.rulesets.dnd2024.content.provider import (
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
 from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
 import src.rulesets.dnd2024.encounters.preview as encounter_preview
+import src.rulesets.dnd2024.encounters.rhythm as encounter_rhythm
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
 )
@@ -71,6 +72,7 @@ from src.rulesets.dnd2024.director.temporary_encounter import plan_temporary_enc
 from src.rulesets.dnd2024.director.wilderness_encounter import (
     plan_wilderness_encounter,
 )
+from src.rulesets.dnd2024.director.turn import plan_director_fallback, request_enemies
 from src.rulesets.dnd2024.play import (
     EncounterAccess,
     is_public_story_milestone,
@@ -1453,7 +1455,15 @@ class Dnd2024Runtime:
             if result.get("applied"):
                 instance.replace_persisted_state_from(staged)
             return result
-        return self._apply_event_batch_in_place(instance, batch, locale)
+        result = self._apply_event_batch_in_place(instance, batch, locale)
+        if result.get("applied"):
+            # 战斗结束时给刚写下的历史条目补叙事回合：reducer 只认 combat，
+            # 只有这一层同时看得到 progression 与刚落地的事实。
+            encounter_rhythm.stamp_encounter_round(
+                ruleset_runtime.state(instance), batch.get("events") or [],
+                progression.current_round(instance),
+            )
+        return result
 
     def _apply_event_batch_in_place(
         self, instance: Any, batch: dict[str, Any], locale: str,
@@ -1565,6 +1575,9 @@ class Dnd2024Runtime:
         if not viewer_is_gm:
             # The preset catalog carries full monster stat blocks: GM tooling only.
             view.pop("encounter_presets", None)
+            # 同理：请求里的内联阵容是 stat block，玩家只该看到就绪状态。
+            if isinstance(view.get("encounter_request"), dict):
+                view["encounter_request"].pop("enemies", None)
         director = self.director_proposal(instance, campaign)
         # Gameplay clients need the recommendation, not the Director's
         # bounded copy of every player action. Full context stays LLM-only.
@@ -1737,6 +1750,8 @@ class Dnd2024Runtime:
                     except (TypeError, ValueError):
                         confidence = 0.0
                     request["confidence"] = max(0.0, min(1.0, confidence))
+        # 野外遭遇没有 preset：携带服务端已校验的阵容，GM 确认后才能开打。
+        request.update(request_enemies(proposal, preset_id))
         state["encounter_request"] = request
         return True
 
@@ -1909,13 +1924,8 @@ class Dnd2024Runtime:
         choice = await plan_adventure_choice(instance, campaign, llm_client)
         if choice is not None:
             return choice
-        proposal = self.director_proposal(instance, campaign).get("proposal") or {}
-        if proposal.get("kind") != "combat" or proposal.get("encounter_preset_id"):
-            return None
-        access = self._encounter_access(instance, campaign)
-        locale = str(getattr(instance, "language", "") or "")
-        presets = self._combat_engine(instance, access, locale).encounter_presets()
-        return await plan_encounter_preset(instance, proposal, presets, llm_client)
+        state = ruleset_runtime.read_state(instance)
+        return await plan_director_fallback(self, instance, campaign, llm_client, state)
 
     async def plan_temporary_encounter(
         self, instance: Any, llm_client: Any,

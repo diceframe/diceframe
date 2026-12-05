@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import random
-from typing import Any
+from typing import Any, Sequence
 
 from ..combat.validation import validate_enemy_profiles
 from ..encounters import (
@@ -113,6 +113,7 @@ async def plan_wilderness_encounter(
     table_id: str = "",
     rng: Any = None,
     limit: int = DEFAULT_CANDIDATES,
+    avoid: Sequence[Any] = (),
 ) -> dict[str, Any] | None:
     """Roll, ask, stage, price. Returns ``None`` when the model declines the lot."""
 
@@ -121,7 +122,7 @@ async def plan_wilderness_encounter(
     candidates = roster_candidates(
         table, pricing.budget, pricing.levels, pricing.catalog,
         environment, tier, rng if rng is not None else random.Random(),
-        limit=limit,
+        limit=limit, avoid=avoid,
     )
     context = json.dumps(
         _context(instance, campaign, pricing, candidates, environment, tier),
