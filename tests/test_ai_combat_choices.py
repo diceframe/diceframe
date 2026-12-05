@@ -481,3 +481,56 @@ def test_a_hosted_seat_is_offered_the_cone_it_can_aim():
     # 两个哥布林就在 0° 上：这一档必须出现在选项里，否则模型永远看不到那记
     # 唯一能一次打中两个的施放。
     assert 0.0 in {row["direction_deg"] for row in cone_casts}, cone_casts
+
+
+def _thunderwave_board(engine, inst):
+    """同一块棋盘，但**不动目录**：雷鸣波用的是装运数据里那条声明。"""
+
+    caster = "player:ai1"
+    started = engine.resolve_intent(inst, {
+        "intent_id": "start-tw", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": [
+            {**_goblin(position=5), "id": "goblin-1"},
+            {**_goblin(position=6), "id": "goblin-2"},
+        ],
+    }, SequenceRng([20, 1, 1, 1, 1]))
+    assert started["ok"] is True, started
+    assert engine.apply_batch(inst, started["event_batch"])["applied"] is True
+    combat = ruleset_runtime.state(inst)["combat"]
+    combat["position_mode"] = "grid"
+    combat["board"] = {
+        "id": "scene:thunderwave", "width": 12, "height": 9, "cell_size": 5,
+        "distance_metric": "dnd2024", "walls": [],
+    }
+    combat["spatial_position"] = {
+        caster: {"x": 3, "y": 4, "footprint": {"w": 1, "h": 1}},
+        "player:gm": {"x": 0, "y": 0, "footprint": {"w": 1, "h": 1}},
+        "enemy:goblin-1": {"x": 5, "y": 4, "footprint": {"w": 1, "h": 1}},
+        "enemy:goblin-2": {"x": 5, "y": 5, "footprint": {"w": 1, "h": 1}},
+    }
+    _set_turn(engine, inst, caster)
+    return caster
+
+
+def test_the_shipped_face_cube_reaches_the_hosted_seat():
+    # 上一条用的是改写过的锥声明，改的是手里的引擎；这条走**装运数据 + runtime 入口**
+    # ——`runtime` 每次新建引擎、目录从 bundle 重读，所以它同时也是"托管链路真的会
+    # 看到这一档"的证明。GEO4 时雷鸣波在这里被静默丢掉（退回按目标枚举，而贴面立方
+    # 不接受目标），不是结算失败，是从来没有选项。
+    runtime, engine, inst = _setup(ai_preset="curious_arcanist")
+    sheet = inst.players["ai1"]["character_sheet"]["ruleset_character"]
+    sheet["spellcasting"]["class"]["prepared_spell_refs"] = ["spell:thunderwave"]
+    _thunderwave_board(engine, inst)
+
+    choices = runtime.hosted_intent_choices(inst, "ai1")
+
+    rows = [row for row in choices if row.get("spell_ref") == "spell:thunderwave"]
+    assert rows, [row.get("spell_ref") for row in choices if row["type"] == "cast_spell"]
+    for row in rows:
+        assert "direction_deg" in row, row
+        assert "area_origin" not in row, row
+        assert row["direction_deg"] in {0.0, 45.0, 90.0, 135.0, 180.0,
+                                        225.0, 270.0, 315.0}, row
+    # 两个哥布林都在正东那一面：不给这条就等于把唯一一次打中两人的施放藏起来。
+    assert 0.0 in {row["direction_deg"] for row in rows}, rows
