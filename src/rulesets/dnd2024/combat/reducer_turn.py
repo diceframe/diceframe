@@ -5,6 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+import src.rulesets.dnd2024.encounters.rhythm as rhythm
+
 from src.rulesets.events import EventBatchError
 
 from . import spatial
@@ -182,6 +184,14 @@ def _reduce_combat_ended(
                 "encounter_preset_id": str(combat.get("encounter_preset_id") or ""),
                 "origin_step_id": str(combat.get("origin_step_id") or ""),
                 "outcome": combat["outcome"],
+                # S9：节奏闸门要知道"跟谁打的"。签名来自 combat 自己，
+                # 不给 ``combat.started`` 增键——事件形状不因本片变动。
+                # 叙事回合由 runtime 在批次落地后补：reducer 只认 combat，
+                # 不认 progression，编一个回合号就等于编时间。
+                "signature": [
+                    list(pair)
+                    for pair in rhythm.roster_signature(combat.get("enemies"))
+                ],
             })
             del history[:-64]
 
