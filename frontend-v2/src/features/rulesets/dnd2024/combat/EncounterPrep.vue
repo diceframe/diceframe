@@ -139,6 +139,21 @@ const guidedCombatSummary = computed(() => (
   guidedCombatPreset.value || encounterSummary(guidedCombatStep.value?.encounter_preset_id)
 ))
 const narrativeCombatPending = computed(() => gameplay.value?.encounter_request?.status === 'pending')
+// 野外遭遇：服务端掷定并校验过的内联阵容只出现在 GM 视图。玩家视图没有这个
+// 字段，所以"scheduler 能看见的东西"与"玩家能看见的东西"在这里分叉。
+const narrativeRoster = computed<RulesetTemporaryEncounterEnemy[]>(() => {
+  const request = gameplay.value?.encounter_request
+  if (!props.isGm || request?.status !== 'pending') return []
+  return Array.isArray(request.enemies) ? request.enemies : []
+})
+const narrativeRosterSummary = computed<Array<{ name: string; count: number }>>(() => {
+  const counts = new Map<string, number>()
+  for (const enemy of narrativeRoster.value) {
+    const name = String(enemy.name || '').trim() || '?'
+    counts.set(name, (counts.get(name) || 0) + 1)
+  }
+  return [...counts].map(([name, count]) => ({ name, count }))
+})
 const encounterReadiness = computed(() => gameplay.value?.encounter_request?.readiness)
 // 服务端权威模式：story=剧情绑定遭遇，sandbox=自由遭遇，
 // blocked+unprepared=活动冒险包尚未配置专业战斗遭遇。
@@ -417,6 +432,26 @@ async function confirmAiEncounter(): Promise<void> {
   }
 }
 
+// 叙事触发的野外遭遇：阵容已经由服务端掷定并校验，确认只做一件事——
+// 用这份阵容进入现有 combat.start。不打 temporary_encounter 标记：那表示
+// "AI 写的 stat block，请重走收紧校验"，而这里的是目录引用。
+async function confirmNarrativeEncounter(): Promise<void> {
+  const request = gameplay.value?.encounter_request
+  const enemies = narrativeRoster.value
+  if (!request || !enemies.length) return
+  const payload: JsonObject = {
+    intent_id: intentId(), type: 'combat.start',
+    expected_version: gameplay.value?.state_version ?? 0,
+    mode: 'sandbox',
+    enemies,
+  }
+  if (request.encounter_instance_id) {
+    payload.encounter_instance_id = request.encounter_instance_id
+  }
+  if (useGridCombat.value && gridSceneStatus.value.ready) payload.position_mode = 'grid'
+  await props.submit(payload)
+}
+
 async function startCombat(): Promise<void> {
   if (!selectedPreset.value) return
   const payload: JsonObject = {
@@ -446,6 +481,23 @@ async function toggleReady(): Promise<void> {
 <template>
   <section v-if="combat?.status !== 'active'" class="encounter-start">
     <template v-if="combat?.status !== 'ended'">
+    <div v-if="narrativeRoster.length" class="story-bridge wilderness-bridge">
+      <span class="story-bridge-label">{{ copy.wildernessEncounter }}</span>
+      <p>{{ copy.wildernessHint }}</p>
+      <ul class="wilderness-roster">
+        <li v-for="line in narrativeRosterSummary" :key="line.name">
+          {{ line.count }} × {{ line.name }}
+        </li>
+      </ul>
+      <button
+        type="button"
+        :disabled="props.busy || !encounterReadiness?.all_ready"
+        @click="confirmNarrativeEncounter"
+      >
+        {{ copy.wildernessStart }}
+      </button>
+      <small v-if="!encounterReadiness?.all_ready">{{ copy.wildernessWaitReady }}</small>
+    </div>
     <div v-if="narrativeCombatPending && !guidedCombatStep" class="story-bridge">
       <span class="story-bridge-label">{{ copy.storyBridge }}</span>
       <p>{{ copy.narrativeRequest }}</p>
@@ -743,6 +795,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .story-bridge h3, .story-bridge p { margin: 0; }
 .story-bridge p { color: #e3d9c6; line-height: 1.6; }
 .story-bridge aside { padding: 9px 11px; border-left: 3px solid #d5a64f; background: rgb(14 20 24 / 56%); color: #f2e6cf; line-height: 1.55; }
+.wilderness-bridge button { justify-self: start; min-height: 36px; padding: 7px 14px; }
+.wilderness-roster { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 0; list-style: none; }
+.wilderness-roster li { padding: 3px 9px; border: 1px solid #6d5a35; border-radius: 999px; color: #f0d79c; background: rgb(14 20 24 / 42%); font-size: 13px; }
 .guided-preset { display: grid; gap: 5px; padding: 11px 12px; border: 1px solid #a17b3f; border-radius: 10px; background: rgb(91 62 26 / 24%); }.guided-preset span, .guided-preset small { color: #f0c975; font-size: 12px; }.guided-preset strong { font-size: 17px; }.guided-preset p { margin: 0; color: #e3d9c6; line-height: 1.5; }
 .guided-preset.unprepared { border-color: #b0803c; background: rgb(70 48 20 / 34%); }
 .guided-preset.unprepared strong { color: #f4d9a4; }
