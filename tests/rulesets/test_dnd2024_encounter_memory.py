@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from src.engine import progression
 from src.engine.modules import ruleset_runtime
 from src.rulesets.bundle import RulesetBundleLoader
 from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
@@ -81,6 +82,11 @@ async def test_a_finished_wilderness_fight_is_remembered(bundle, table) -> None:
     runtime, instance = _runtime_instance()
     proposal = await _proposal(runtime, instance, table, bundle)
     assert proposal is not None
+    # 推进到第 3 个叙事回合：`stamp_encounter_round` 补的是**叙事**回合，
+    # 而 `combat["round"]` 是另一套（战斗回合，只在战斗快照里存在）。
+    # 回合数留在 0 时，`round >= 0` 这种断言分辨不出补的是哪一套。
+    for _ in range(3):
+        progression.open_next_round(instance)
     _start(runtime, instance, proposal)
     _end(runtime, instance)
 
@@ -90,8 +96,7 @@ async def test_a_finished_wilderness_fight_is_remembered(bundle, table) -> None:
         if item.get("encounter_instance_id") == "wilderness:3:1"
     )
     assert isinstance(entry["outcome"], str) and entry["outcome"]
-    assert "round" in entry
-    assert entry["round"] >= 0
+    assert entry["round"] == 3
     assert entry["signature"]
     assert all(len(pair) == 2 for pair in entry["signature"])
 
