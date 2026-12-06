@@ -323,7 +323,7 @@ watch([ruleId, locale], async ([id]) => {
     if (!schema.ok) throw new Error(schema.error || t('ruleLoadFailed'))
     ruleMeta.value = schema.rule_meta || ruleMeta.value
     ruleAttrs.value = schema.rule_attrs || ruleAttrs.value
-    ruleAttrsTotal.value = Number(schema.rule_attrs_total || ruleAttrsTotal.value)
+    ruleAttrsTotal.value = schema.rule_attrs_total !== undefined ? Number(schema.rule_attrs_total) : ruleAttrsTotal.value
     ruleDetail.value = { skill_pool: schema.skill_pool || [] }
     if (game.value && libraryRuleId.value === id) {
       libraryRuleSchemaSequence++
@@ -375,7 +375,7 @@ watch([libraryRuleId, ruleId, () => String(ruleMeta.value.rule_id || ''), locale
     if (!schema.ok) throw new Error(schema.error || t('ruleLoadFailed'))
     libraryRuleMeta.value = schema.rule_meta || {}
     libraryRuleAttrs.value = schema.rule_attrs || []
-    libraryRuleAttrsTotal.value = Number(schema.rule_attrs_total || 60)
+    libraryRuleAttrsTotal.value = Number(schema.rule_attrs_total ?? 60)
     libraryRuleDetail.value = { skill_pool: schema.skill_pool || [] }
   } catch (e: unknown) {
     if (sequence !== libraryRuleSchemaSequence) return
@@ -448,7 +448,7 @@ async function load() {
       data.value = { ...result, cards: data.value?.cards || [] }
       ruleMeta.value = result.rule_meta || {}
       ruleAttrs.value = result.rule_attrs || []
-      ruleAttrsTotal.value = result.rule_attrs_total || 60
+      ruleAttrsTotal.value = result.rule_attrs_total ?? 60
       ruleId.value = String(ruleMeta.value.rule_id || '')
       if (!libraryRuleId.value) libraryRuleId.value = ruleId.value
     }

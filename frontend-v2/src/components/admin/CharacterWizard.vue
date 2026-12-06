@@ -50,11 +50,14 @@ const aiPrompt = ref('')
 const generating = ref(false)
 
 const attrs = ref<Record<string, number>>({})
+const hasRuleAttrs = computed(() => props.ruleAttrs.length > 0)
 const attrSum = computed(() =>
-  Object.values(attrs.value).reduce((s, v) => s + (parseInt(String(v)) || 0), 0)
+  hasRuleAttrs.value
+    ? props.ruleAttrs.reduce((s, a) => s + (parseInt(String(attrs.value[a.key])) || 0), 0)
+    : 0
 )
 const attrPoints = computed(() => Math.max(props.attrTotal, attrSum.value) - attrSum.value)
-const overLimit = computed(() => attrSum.value > props.attrTotal)
+const overLimit = computed(() => hasRuleAttrs.value && attrSum.value > props.attrTotal)
 const attrHint = computed(() => localizedField<string>(props.ruleMeta, 'attr_hint') || '')
 const diceHint = computed(() =>
   props.ruleMeta?.mechanics === 'dnd5e_core'
@@ -90,10 +93,18 @@ const autoHpValue = computed(() => calcAutoHp(attrs.value, props.ruleMeta))
 watch(
   () => props.ruleAttrs,
   (ras) => {
-    const suggested = suggestedAttributes(ras, props.attrTotal)
-    for (const a of ras) {
-      if (attrs.value[a.key] === undefined) attrs.value[a.key] = suggested[a.key] ?? Math.floor((a.min + a.max) / 2)
+    if (!ras.length) {
+      if (props.ruleMeta) attrs.value = {}
+      return
     }
+    const suggested = suggestedAttributes(ras, props.attrTotal)
+    const next: Record<string, number> = {}
+    for (const a of ras) {
+      next[a.key] = attrs.value[a.key] !== undefined
+        ? Number(attrs.value[a.key]) || 0
+        : (suggested[a.key] ?? Math.floor((a.min + a.max) / 2))
+    }
+    attrs.value = next
   },
   { immediate: true }
 )
@@ -162,14 +173,15 @@ function rollSingleAttr(attr: RuleAttr) {
 }
 
 function rollAllAttrs() {
+  if (!props.ruleAttrs.length) return
   if (hasRollFormulas.value) {
-    const nextAttrs: Record<string, number> = { ...attrs.value }
+    const nextAttrs: Record<string, number> = {}
     for (const a of props.ruleAttrs) {
       const formula = String((a as Record<string, unknown>).roll || '').trim()
       const rolled = formula ? evalDiceFormula(formula) : null
       nextAttrs[a.key] = rolled !== null
         ? Math.min(a.max, Math.max(a.min, rolled))
-        : (nextAttrs[a.key] ?? a.min)
+        : (attrs.value[a.key] ?? a.min)
     }
     attrs.value = nextAttrs
     return
@@ -240,8 +252,18 @@ function applyCharacter(c: CharacterSheet) {
   }
   if (c.attributes) {
     const targetKeys = new Set(props.ruleAttrs.map(attr => attr.key))
-    for (const [k, v] of Object.entries(c.attributes)) {
-      if (!targetKeys.size || targetKeys.has(k)) attrs.value[k] = Number(v) || 0
+    if (targetKeys.size) {
+      const next: Record<string, number> = { ...suggestedAttributes(props.ruleAttrs, props.attrTotal) }
+      for (const [k, v] of Object.entries(c.attributes)) {
+        if (targetKeys.has(k)) next[k] = Number(v) || 0
+      }
+      attrs.value = next
+    } else if (!props.ruleMeta) {
+      const staged: Record<string, number> = {}
+      for (const [k, v] of Object.entries(c.attributes)) staged[k] = Number(v) || 0
+      attrs.value = staged
+    } else {
+      attrs.value = {}
     }
   }
   if (Array.isArray(c.skills) && c.skills.length) skills.value = c.skills.map(skillToDraft)
@@ -301,7 +323,7 @@ function finish() {
     portrait: portrait.value ? { ...portrait.value } : null,
     ...(voiceProfile.value ? { voice_profile: voiceProfile.value } : {}),
     identity,
-    attributes: { ...attrs.value },
+    attributes: hasRuleAttrs.value ? { ...attrs.value } : {},
     skills: skills.value.filter(s => s.name?.trim()).map(skillToPayload),
     equipment: equipment.value.filter(it => String(it.name || '').trim()).map(it => ({
       name: String(it.name).trim(), type: it.type || 'weapon', damage: Number(it.damage) || 0,
@@ -349,24 +371,26 @@ function finish() {
     <div v-else-if="step === 2" class="wizard-pane">
       <p v-if="attrHint" class="form-hint">{{ attrHint }}</p>
       <p v-if="diceHint" class="form-hint">{{ diceHint }}</p>
-      <p class="attr-points" :class="{ over: overLimit }">
-        <GameGlyph name="d20" :size="15" />
-        <span>{{ t('attrTotalRemaining', { sum: attrSum, total: attrTotal, remaining: attrPoints }) }}</span>
-        <span v-if="overLimit" class="warn">{{ t('overLimit') }}</span>
-      </p>
-      <div class="attr-actions">
-        <button type="button" class="primary wizard-icon-btn" data-testid="wizard-roll-attrs" @click="rollAllAttrs"><GameGlyph name="d20" :size="15" /><span>{{ hasRollFormulas ? t('wizardRollByRule') : t('wizardRandomAttrs') }}</span></button>
-        <button type="button" class="wizard-icon-btn" @click="fillSuggested"><GameGlyph name="sparkle" :size="14" /><span>{{ t('fillSuggestedValues') }}</span></button>
-        <button type="button" class="wizard-icon-btn" @click="resetAttrs"><RotateCcw :size="13" aria-hidden="true" /><span>{{ t('reset') }}</span></button>
-      </div>
-      <div class="attr-sliders">
-        <div v-for="a in ruleAttrs" :key="a.key" class="attr-row">
-          <span class="attr-name">{{ attrDisplayName(a) }}</span>
-          <input type="range" :min="a.min" :max="a.max" v-model.number="attrs[a.key]">
-          <input type="number" class="attr-val" :min="a.min" v-model.number="attrs[a.key]">
-          <button v-if="(a as Record<string, unknown>).roll" type="button" class="attr-roll-btn" :title="String((a as Record<string, unknown>).roll)" @click="rollSingleAttr(a)"><GameGlyph name="d20" :size="15" /></button>
+      <template v-if="hasRuleAttrs">
+        <p class="attr-points" :class="{ over: overLimit }">
+          <GameGlyph name="d20" :size="15" />
+          <span>{{ t('attrTotalRemaining', { sum: attrSum, total: attrTotal, remaining: attrPoints }) }}</span>
+          <span v-if="overLimit" class="warn">{{ t('overLimit') }}</span>
+        </p>
+        <div class="attr-actions">
+          <button type="button" class="primary wizard-icon-btn" data-testid="wizard-roll-attrs" @click="rollAllAttrs"><GameGlyph name="d20" :size="15" /><span>{{ hasRollFormulas ? t('wizardRollByRule') : t('wizardRandomAttrs') }}</span></button>
+          <button type="button" class="wizard-icon-btn" @click="fillSuggested"><GameGlyph name="sparkle" :size="14" /><span>{{ t('fillSuggestedValues') }}</span></button>
+          <button type="button" class="wizard-icon-btn" @click="resetAttrs"><RotateCcw :size="13" aria-hidden="true" /><span>{{ t('reset') }}</span></button>
         </div>
-      </div>
+        <div class="attr-sliders">
+          <div v-for="a in ruleAttrs" :key="a.key" class="attr-row">
+            <span class="attr-name">{{ attrDisplayName(a) }}</span>
+            <input type="range" :min="a.min" :max="a.max" v-model.number="attrs[a.key]">
+            <input type="number" class="attr-val" :min="a.min" v-model.number="attrs[a.key]">
+            <button v-if="(a as Record<string, unknown>).roll" type="button" class="attr-roll-btn" :title="String((a as Record<string, unknown>).roll)" @click="rollSingleAttr(a)"><GameGlyph name="d20" :size="15" /></button>
+          </div>
+        </div>
+      </template>
       <p v-if="autoHp && autoHpValue" class="form-hint wizard-hp-hint"><GameGlyph name="heart" :size="14" /><span>{{ t('ruleSuggestedHp') }}: <strong>{{ autoHpValue }}</strong></span></p>
     </div>
 
@@ -389,7 +413,7 @@ function finish() {
       <aside class="wizard-review-card df-ornate-card" data-testid="wizard-review-card">
         <strong class="wizard-review-head"><GameGlyph name="scroll" :size="15" /><span>{{ t('wizardSummaryTitle') }}</span></strong>
         <p>{{ characterName || '—' }}<span v-if="autoHp && autoHpValue"> · HP {{ autoHpValue }}</span> · {{ t('skills') }} {{ skills.filter(s => s.name?.trim()).length }}</p>
-        <div class="wizard-review-attrs">
+        <div v-if="hasRuleAttrs" class="wizard-review-attrs">
           <span v-for="a in ruleAttrs" :key="a.key">{{ attrDisplayName(a) }} <b>{{ attrs[a.key] ?? a.min }}</b></span>
         </div>
       </aside>

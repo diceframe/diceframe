@@ -35,3 +35,80 @@ describe('CharacterWizard equipment damage contract', () => {
     expect(submitted.equipment).toEqual([expect.objectContaining({ damage: 7, damage_dice: '1d8' })])
   })
 })
+
+describe('CharacterWizard attribute rules and edge cases', () => {
+  const stubs = { PortraitPicker: true, SkillEditor: true, HelpButton: true, GeneratedImageThumbnail: true, VoicePicker: true }
+
+  it('does not block attributeless rules when an imported card carries legacy attributes', async () => {
+    const wrapper = mount(CharacterWizard, {
+      global: { plugins: [i18n], stubs },
+      props: {
+        ruleMeta: { rule_id: 'tavern_free', attr_hint: '酒馆模式不需要属性点分配' },
+        ruleAttrs: [],
+        attrTotal: 0,
+        initial: {
+          character_name: '旧卡角色',
+          attributes: { str: 15, dex: 15, con: 15, int: 10, wis: 10, cha: 10 },
+          skills: [],
+        },
+      },
+    })
+    await wrapper.get('.wizard-actions .primary').trigger('click')
+    expect(wrapper.find('.attr-points').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="wizard-roll-attrs"]').exists()).toBe(false)
+    expect(wrapper.get('.wizard-actions .primary').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('.wizard-actions .primary').trigger('click')
+    await wrapper.get('.wizard-actions .primary').trigger('click')
+    await wrapper.get('.wizard-actions .primary').trigger('click')
+    const submitted = wrapper.emitted('submit')?.[0]?.[0] as { attributes: Record<string, number> }
+    expect(submitted.attributes).toEqual({})
+  })
+
+  it('recovers cleanly when ruleAttrs arrive asynchronously and allows random legal distribution', async () => {
+    const wrapper = mount(CharacterWizard, {
+      global: { plugins: [i18n], stubs },
+      props: {
+        ruleMeta: null,
+        ruleAttrs: [],
+        attrTotal: 60,
+        initial: {
+          character_name: '异步规则角色',
+          attributes: { str: 15, dex: 15, con: 15, int: 10, wis: 10, cha: 10, legacy_extra: 99 },
+          skills: [],
+        },
+      },
+    })
+    await wrapper.setProps({
+      ruleMeta: { rule_id: 'dnd5e', attribute_points: 72 },
+      ruleAttrs: [
+        { key: 'str', name: '力量', min: 3, max: 20 },
+        { key: 'dex', name: '敏捷', min: 3, max: 20 },
+        { key: 'con', name: '体质', min: 3, max: 20 },
+        { key: 'int', name: '智力', min: 3, max: 20 },
+        { key: 'wis', name: '感知', min: 3, max: 20 },
+        { key: 'cha', name: '魅力', min: 3, max: 20 },
+      ],
+      attrTotal: 72,
+    })
+
+    // Step 1 -> Step 2
+    await wrapper.get('.wizard-actions .primary').trigger('click')
+    expect(wrapper.findAll('.attr-row')).toHaveLength(6)
+    expect(wrapper.find('.attr-points.over').exists()).toBe(true)
+    expect(wrapper.get('.wizard-actions .primary').attributes('disabled')).toBeDefined()
+
+    // Clicking random legal distribution brings sum within budget and unlocks Next
+    await wrapper.get('[data-testid="wizard-roll-attrs"]').trigger('click')
+    expect(wrapper.find('.attr-points.over').exists()).toBe(false)
+    expect(wrapper.get('.wizard-actions .primary').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('.wizard-actions .primary').trigger('click')
+    await wrapper.get('.wizard-actions .primary').trigger('click')
+    await wrapper.get('.wizard-actions .primary').trigger('click')
+    const submitted = wrapper.emitted('submit')?.[0]?.[0] as { attributes: Record<string, number> }
+    expect(submitted.attributes).not.toHaveProperty('legacy_extra')
+    const sum = Object.values(submitted.attributes).reduce((acc, v) => acc + v, 0)
+    expect(sum).toBeLessThanOrEqual(72)
+  })
+})

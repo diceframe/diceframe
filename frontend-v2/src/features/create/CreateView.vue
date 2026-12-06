@@ -356,7 +356,7 @@ const availableWorlds = computed(() => worlds.value)
 const availableLoreWorlds = computed(() => filterByContentLanguage(loreWorlds.value, gameLanguage.value))
 const ruleAttrs = computed(() => ruleDetail.value?.attributes || [])
 const skillPool = computed(() => ruleDetail.value?.skill_pool || ruleDetail.value?.skills || [])
-const attrTotal = computed(() => ruleDetail.value?.attribute_points || 60)
+const attrTotal = computed(() => ruleDetail.value?.attribute_points ?? 60)
 const selectedTemplateWorldName = computed(() => worldNameOf(worlds.value.find(item => worldIdOf(item) === world.value) || {}))
 const recommendedRulesList = computed(() => recommendedRuleSummaries(activeWorldTemplate.value, rules.value))
 function isProfessionalRule(summary: RuleSummary): boolean {
@@ -645,13 +645,27 @@ function cardNeedsReview(card: CharacterCard): boolean {
     || (usesProfessionalBuilder.value && !professionalCardIsCompatible(card))
 }
 
-watch([activeRule, gameLanguage], async ([id]) => {
-  if (restoringDraft.value) return
-  if (!id) { ruleDetail.value = null; return }
+let ruleDetailSequence = 0
+async function loadRuleDetail(id: string, language: string): Promise<void> {
+  const sequence = ++ruleDetailSequence
+  const targetId = String(id || '').trim()
+  if (!targetId) {
+    ruleDetail.value = null
+    return
+  }
   try {
-    const rd = await api<RuleDetailResponse>(`/rules/${id}?language=${encodeURIComponent(gameLanguage.value)}`)
+    const rd = await api<RuleDetailResponse>(`/rules/${encodeURIComponent(targetId)}?language=${encodeURIComponent(language)}`)
+    if (sequence !== ruleDetailSequence) return
     ruleDetail.value = rd.rule || null
-  } catch { ruleDetail.value = null }
+  } catch {
+    if (sequence !== ruleDetailSequence) return
+    ruleDetail.value = null
+  }
+}
+
+watch([activeRule, gameLanguage], async ([id, language]) => {
+  if (restoringDraft.value) return
+  await loadRuleDetail(id, language)
 }, { immediate: true })
 watch([aiPrompt, aiRule, aiAutoRule], () => { if (!restoringDraft.value) aiGeneratedRule.value = null })
 watch(usesProfessionalBuilder, (enabled) => {
@@ -786,6 +800,9 @@ onMounted(async () => {
       restoreDraft(savedDraft)
       await nextTick()
       restoringDraft.value = false
+      // restoringDraft 期间 activeRule/gameLanguage watcher 会被跳过且不会重放，
+      // 这里必须显式补拉当前规则详情，否则 ruleDetail 会一直停在 null。
+      await loadRuleDetail(activeRule.value, gameLanguage.value)
     }
     void moduleApi.list().then(result => { modules.value = result.modules || [] }).catch(() => {})
     catalogueReady.value = true
@@ -812,6 +829,12 @@ onBeforeUnmount(() => {
   revokeSceneImageUrl(customSceneImageUrl.value)
 })
 
+function openLegacyWizard() {
+  if (activeRule.value && ruleDetail.value?.rule_id !== activeRule.value) {
+    void loadRuleDetail(activeRule.value, gameLanguage.value)
+  }
+  showWizard.value = true
+}
 function openWizard(idx: number | null) {
   editIdx.value = idx
   if (usesProfessionalBuilder.value) {
@@ -831,8 +854,9 @@ function openWizard(idx: number | null) {
       return
     }
     showRulesetBuilder.value = true
+  } else {
+    openLegacyWizard()
   }
-  else showWizard.value = true
 }
 function onWizardSubmit(c: CharacterSheet) {
   const character = ensureCharacter(c)
@@ -871,7 +895,7 @@ function onPickerPick(c: CharacterCard) {
   if (cardNeedsReview(c)) {
     editIdx.value = characters.value.length - 1
     if (usesProfessionalBuilder.value) showRulesetBuilder.value = true
-    else showWizard.value = true
+    else openLegacyWizard()
     toast.info(t('cardRuleConversionReview'))
   } else {
     toast.success(t('addedFromLibrary'))
@@ -896,7 +920,7 @@ async function importCardFile(file: File) {
   if (cardNeedsReview(card)) {
     editIdx.value = characters.value.length - 1
     if (usesProfessionalBuilder.value) showRulesetBuilder.value = true
-    else showWizard.value = true
+    else openLegacyWizard()
     toast.info(t('cardRuleConversionReview'))
   } else if (!r.lorebook) {
     toast.success(t('importedCharacter', { name: card.character_name }))

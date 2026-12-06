@@ -27,8 +27,24 @@ vi.mock('../src/api/client', () => ({ api: vi.fn(async (path: string) => {
   if (path.startsWith('/world-templates')) return { templates: [{ world_id: 'greymoor', world_name: '灰沼', default_rule: 'dnd2024_srd' }] }
   if (path.startsWith('/rules?')) return { rules: [
     { rule_id: 'dnd2024_srd', rule_name: 'D&D', ruleset_runtime: { id: 'core:dnd2024', version: 1, capabilities: { character_builder: 'professional', adventure_formats: ['diceframe:adventure-graph-v2'] } } },
+    { rule_id: 'dnd5e', rule_name: 'D&D 5e 轻量规则' },
     { rule_id: 'gal_narrative', rule_name: 'GAL Narrative Preview' },
   ] }
+  if (path.startsWith('/rules/dnd5e?')) return { ok: true, rule: {
+    rule_id: 'dnd5e',
+    rule_name: 'D&D 5e 轻量规则',
+    attribute_points: 72,
+    attributes: [
+      { key: 'str', name: '力量', min: 3, max: 20 },
+      { key: 'dex', name: '敏捷', min: 3, max: 20 },
+    ],
+  } }
+  if (path.startsWith('/rules/gal_narrative?')) return { ok: true, rule: {
+    rule_id: 'gal_narrative',
+    rule_name: 'GAL Narrative Preview',
+    attribute_points: 0,
+    attributes: [],
+  } }
   if (path === '/worlds') return { worlds: [] }
   if (path.startsWith('/lorebooks?')) return { books: [
     { id: 'world:greymoor', name: '灰沼基础资料', enabled: true, entry_count: 4, bindings: [{ scope_kind: 'world', scope_id: 'greymoor', role: 'primary' }] },
@@ -284,6 +300,48 @@ describe('CreateView draft restoration', () => {
     expect(vm.step).toBe(3)
     expect(vm.showRulesetBuilder).toBe(true)
     expect(mocks.apiPaths).not.toContain('/games/create')
+    wrapper.unmount()
+  })
+
+  it('reloads ruleDetail and attribute schema after restoring a saved draft', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const first = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const vm = first.vm as any
+    vm.selectRule('dnd5e')
+    vm.step = 3
+    vm.characters = [{
+      character_name: '草稿角色',
+      identity: {},
+      attributes: { str: 18, dex: 18 },
+      skills: [],
+    }]
+    await flushPromises()
+    first.unmount()
+
+    mocks.apiPaths.length = 0
+    const second = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const restored = second.vm as any
+    expect(restored.activeRule).toBe('dnd5e')
+    expect(mocks.apiPaths.some(path => path.startsWith('/rules/dnd5e?'))).toBe(true)
+    expect(restored.ruleDetail?.rule_id).toBe('dnd5e')
+    expect(restored.ruleAttrs).toHaveLength(2)
+    expect(restored.attrTotal).toBe(72)
+    second.unmount()
+  })
+
+  it('preserves zero attribute_points for attributeless rules instead of falling back to 60', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const wrapper = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.selectRule('gal_narrative')
+    await flushPromises()
+    expect(vm.ruleAttrs).toEqual([])
+    expect(vm.attrTotal).toBe(0)
     wrapper.unmount()
   })
 })
