@@ -18,16 +18,20 @@ Two layers, and the difference matters:
 
 ``require_statblock_matches_cr`` sits between them: it catches a stat block that
 claims a CR its own numbers contradict, so the price cannot be fooled by a
-relabelled monster.
+relabelled monster. It fails closed. The stat block is written by a model, so a
+CR with no catalog peer to compare against, or damage nobody can read, is
+refused rather than waved through: "could not check" is not "checked out fine".
 """
 
 from __future__ import annotations
 
 from typing import Any, Mapping
 
-from .budget import normalize_cr
+from src.localization.messages import t
+
+from .budget import EncounterBudgetError, cr_value, normalize_cr
 from .gate import EncounterPricing, GateResult, peer_bounds
-from .tables import average_of
+from .tables import attack_mean_damage
 
 #: Above this a proposal is not an encounter, it's a battle line.
 MAX_TEMPORARY_ENEMIES = 12
@@ -63,18 +67,26 @@ def coerce_bounded_int(
     minimum, maximum = bounds
     if value is None:
         if default is None:
-            raise ValueError(f"敌人 {field_name} 数值无效")
+            raise ValueError(t(
+                "rulesets.dnd2024.encounters.temporary.field_invalid", field=field_name,
+            ))
         value = default
     if isinstance(value, bool):
-        raise ValueError(f"敌人 {field_name} 数值无效")
+        raise ValueError(t(
+            "rulesets.dnd2024.encounters.temporary.field_invalid", field=field_name,
+        ))
     try:
         number = int(value)
     except (TypeError, ValueError):
-        raise ValueError(f"敌人 {field_name} 必须是整数") from None
+        raise ValueError(t(
+            "rulesets.dnd2024.encounters.temporary.field_must_be_integer",
+            field=field_name,
+        )) from None
     if not minimum <= number <= maximum:
-        raise ValueError(
-            f"敌人 {field_name} 超出临时遭遇允许范围（{minimum}-{maximum}）",
-        )
+        raise ValueError(t(
+            "rulesets.dnd2024.encounters.temporary.field_out_of_range",
+            field=field_name, minimum=minimum, maximum=maximum,
+        ))
     return number
 
 
@@ -99,7 +111,41 @@ def passthrough_statblock_facts(raw: Mapping[str, Any], target: dict[str, Any]) 
         }
 
 
-def temporary_encounter_budget(pricing: EncounterPricing) -> dict[str, int]:
+def highest_sampled_cr(catalog: Mapping[str, Mapping[str, Any]]) -> float | None:
+    """The highest challenge rating the catalog has a creature for, if any."""
+
+    values: list[float] = []
+    for record in catalog.values():
+        if not isinstance(record, Mapping):
+            continue
+        try:
+            values.append(cr_value(record.get("cr")))
+        except EncounterBudgetError:
+            continue
+    return max(values) if values else None
+
+
+def verifiable_cr_ceiling(pricing: EncounterPricing) -> float:
+    """The highest CR a temporary encounter may claim.
+
+    The party rule (``cr_above_party_max``) says how strong a creature this
+    party may meet. The catalog says how strong a creature the consistency
+    check can still vouch for: with no peer at a CR there is nothing to compare
+    a stat block against, and this path is written by a model. A ceiling nobody
+    can check is not a ceiling, so the model is told the lower of the two --
+    and ``require_statblock_matches_cr`` refuses anything it cannot compare.
+    """
+
+    by_party = (
+        max(int(level) for level in pricing.levels)
+        + pricing.budget.guards.cr_above_party_max
+    )
+    sampled = highest_sampled_cr(pricing.catalog)
+    ceiling = by_party if sampled is None else min(by_party, sampled)
+    return int(ceiling) if float(ceiling).is_integer() else float(ceiling)
+
+
+def temporary_encounter_budget(pricing: EncounterPricing) -> dict[str, float]:
     """The budget this party can meet, in the numbers the model can act on.
 
     These replace the old hit-point and armour-class ceilings, which were a
@@ -114,7 +160,7 @@ def temporary_encounter_budget(pricing: EncounterPricing) -> dict[str, int]:
     return {
         "xp_budget": pricing.budget.party_budget(levels, "moderate"),
         "xp_high": pricing.budget.party_budget(levels, "high"),
-        "max_cr": max(int(level) for level in levels) + pricing.budget.guards.cr_above_party_max,
+        "max_cr": verifiable_cr_ceiling(pricing),
         "max_enemies": min(MAX_TEMPORARY_ENEMIES, max(1, len(levels) * 2)),
     }
 
@@ -127,40 +173,55 @@ def require_statblock_matches_cr(pricing: EncounterPricing, enemy: Mapping[str, 
     writes a 300-hit-point creature and labels it CR 1/8, because the price is
     computed from the label. Peers are our own catalog creatures at that CR, so
     there is no table to transcribe and the bounds widen as the catalog grows.
+
+    Two things this refuses rather than measures. A CR with no peer in the
+    catalog has no bound to compare against. And an attack whose damage cannot
+    be read as a formula has no average -- a flat ``1000``, or a part list
+    flattened into its ``str()``, used to read as ``0.0`` and sail through.
     """
 
-    bounds = peer_bounds(pricing.catalog, enemy.get("cr"))
+    cr = enemy.get("cr")
+    bounds = peer_bounds(pricing.catalog, cr)
     if bounds is None:
-        # 目录里没有这个 CR 的样本就不编造上界：编出来的数字会误杀合法怪物。
-        return
-    label = f"CR {enemy.get('cr')}"
+        # 没有同 CR 的目录样本就没有可比的上界，而"比不了"不等于"合格"。价格只从
+        # cr 这个标签算出来，放行一只没人核对过的怪，正是这道检查要挡的事。
+        raise ValueError(t(
+            "rulesets.dnd2024.encounters.temporary.cr_without_peers",
+            cr=cr, max=verifiable_cr_ceiling(pricing),
+        ))
     hp = int(enemy.get("hp") or 0)
     if hp > bounds.max_hp * CR_TOLERANCE:
-        raise ValueError(
-            f"敌人生命值（{hp}）与所报{label}不符：SRD 同 CR 怪物的最高生命值是 "
-            f"{bounds.max_hp}"
-        )
+        raise ValueError(t(
+            "rulesets.dnd2024.encounters.temporary.cr_hp_mismatch",
+            hp=hp, cr=cr, max=bounds.max_hp,
+        ))
     armor_class = int(enemy.get("armor_class") or 0)
     if armor_class > bounds.max_armor_class + CR_FLAT_TOLERANCE:
-        raise ValueError(
-            f"敌人护甲等级（{armor_class}）与所报{label}不符：SRD 同 CR 怪物的最高护甲是 "
-            f"{bounds.max_armor_class}"
-        )
+        raise ValueError(t(
+            "rulesets.dnd2024.encounters.temporary.cr_ac_mismatch",
+            ac=armor_class, cr=cr, max=bounds.max_armor_class,
+        ))
     for attack in enemy.get("attacks") or []:
         if not isinstance(attack, Mapping):
             continue
         attack_bonus = int(attack.get("attack_bonus") or 0)
         if attack_bonus > bounds.max_attack_bonus + CR_FLAT_TOLERANCE:
-            raise ValueError(
-                f"敌人攻击加值（+{attack_bonus}）与所报{label}不符：SRD 同 CR 怪物的最高加值是 "
-                f"+{bounds.max_attack_bonus}"
-            )
-        average = average_of(attack.get("damage"))
+            raise ValueError(t(
+                "rulesets.dnd2024.encounters.temporary.cr_attack_bonus_mismatch",
+                bonus=attack_bonus, cr=cr, max=bounds.max_attack_bonus,
+            ))
+        average = attack_mean_damage(attack.get("damage"))
+        if average is None:
+            # 读不出平均伤害不是"伤害为 0"：那是一段没人能核对的伤害。
+            raise ValueError(t(
+                "rulesets.dnd2024.encounters.temporary.cr_damage_unreadable",
+                damage=str(attack.get("damage")),
+            ))
         if average > bounds.max_average_damage * CR_TOLERANCE:
-            raise ValueError(
-                f"敌人单次攻击平均伤害（{average:g}）与所报{label}不符：SRD 同 CR 怪物的最高值是 "
-                f"{bounds.max_average_damage:g}"
-            )
+            raise ValueError(t(
+                "rulesets.dnd2024.encounters.temporary.cr_damage_mismatch",
+                average=f"{average:g}", cr=cr, max=f"{bounds.max_average_damage:g}",
+            ))
 
 
 def validate_temporary_encounter_balance(
@@ -177,16 +238,24 @@ def validate_temporary_encounter_balance(
     limits = temporary_encounter_budget(pricing)
     enemies = proposal.get("enemies")
     if not isinstance(enemies, list):
-        raise ValueError("临时遭遇敌人数据无效")
+        raise ValueError(t("rulesets.dnd2024.encounters.temporary.enemies_invalid"))
     if len(enemies) > limits["max_enemies"]:
-        raise ValueError(f"临时遭遇敌人数超过当前队伍的上限（{limits['max_enemies']}）")
+        raise ValueError(t(
+            "rulesets.dnd2024.encounters.temporary.too_many_enemies",
+            max=int(limits["max_enemies"]),
+        ))
     result = pricing.price(enemies)
     if result.unpriced:
-        raise ValueError("敌人缺少可定价的挑战等级：" + "、".join(result.unpriced))
+        raise ValueError(t(
+            "rulesets.dnd2024.encounters.temporary.unpriced",
+            names=t("rulesets.dnd2024.encounters.temporary.names_joiner").join(result.unpriced),
+        ))
     if result.verdict is None:  # pragma: no cover - unreachable with unpriced empty
-        raise ValueError("临时遭遇无法定价")
+        raise ValueError(t("rulesets.dnd2024.encounters.temporary.unpriceable"))
     if result.verdict.blocked:
-        raise ValueError("；".join(result.verdict.reasons))
+        raise ValueError(
+            t("rulesets.dnd2024.encounters.temporary.reasons_joiner").join(result.verdict.reasons)
+        )
     for enemy in enemies:
         if isinstance(enemy, Mapping):
             require_statblock_matches_cr(pricing, enemy)
@@ -205,12 +274,17 @@ def validate_final_temporary_enemies(
     """
 
     if not isinstance(enemies, list) or not 1 <= len(enemies) <= MAX_TEMPORARY_ENEMIES:
-        raise ValueError(f"临时遭遇需要 1 到 {MAX_TEMPORARY_ENEMIES} 个敌人")
+        raise ValueError(t(
+            "rulesets.dnd2024.encounters.temporary.enemy_count_invalid",
+            max=MAX_TEMPORARY_ENEMIES,
+        ))
     checked: list[dict[str, Any]] = []
     for enemy in enemies:
         if not isinstance(enemy, Mapping):
-            raise ValueError("敌人数据无效")
-        label = str(enemy.get("name") or "") or "敌人"
+            raise ValueError(t("rulesets.dnd2024.encounters.temporary.enemy_data_invalid"))
+        label = str(enemy.get("name") or "") or t(
+            "rulesets.dnd2024.encounters.temporary.enemy_fallback_name",
+        )
         profile: dict[str, Any] = {
             "cr": normalize_cr(enemy.get("cr")),
             **{
@@ -223,17 +297,22 @@ def validate_final_temporary_enemies(
         }
         raw_attacks = enemy.get("attacks")
         if not isinstance(raw_attacks, list) or not 1 <= len(raw_attacks) <= 3:
-            raise ValueError(f"敌人 {label} 需要 1 到 3 个攻击")
+            raise ValueError(t(
+                "rulesets.dnd2024.encounters.temporary.enemy_needs_attacks", name=label,
+            ))
         attacks: list[dict[str, Any]] = []
         for raw_attack in raw_attacks:
             if not isinstance(raw_attack, Mapping):
-                raise ValueError(f"敌人 {label} 的攻击数据无效")
+                raise ValueError(t(
+                    "rulesets.dnd2024.encounters.temporary.enemy_attack_data_invalid",
+                    name=label,
+                ))
             attack: dict[str, Any] = {
                 "attack_bonus": coerce_bounded_int(
                     raw_attack.get("attack_bonus"), "attack_bonus",
                     ATTACK_FIELD_BOUNDS["attack_bonus"],
                 ),
-                "damage": str(raw_attack.get("damage") or "").strip()[:40],
+                "damage": _damage_line(raw_attack.get("damage")),
                 "range": coerce_bounded_int(
                     raw_attack.get("range"), "range",
                     ATTACK_FIELD_BOUNDS["range"], ATTACK_FIELD_DEFAULTS["range"],
@@ -249,3 +328,19 @@ def validate_final_temporary_enemies(
         checked.append(profile)
     # 定价与生成期完全同一份实现。
     return validate_temporary_encounter_balance(pricing, {"enemies": checked})
+
+
+def _damage_line(raw: Any) -> Any:
+    """The damage as the stat block wrote it: one formula, or its typed parts.
+
+    ``validate_enemy_profiles`` has already accepted the shape. Flattening a
+    part list into its ``str()`` would hand the consistency check a string
+    nobody can read -- and a multi-part attack is exactly what deserves one.
+    """
+
+    if isinstance(raw, list):
+        return [
+            {"dice": str(part.get("dice") or "")[:40], "type": part.get("type")}
+            for part in raw if isinstance(part, Mapping)
+        ]
+    return str(raw or "").strip()[:40]

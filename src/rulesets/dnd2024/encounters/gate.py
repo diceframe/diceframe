@@ -32,7 +32,7 @@ from .budget import (
     verdict_of,
 )
 from .loading import load_budget, monster_records
-from .tables import average_of
+from .tables import attack_mean_damage
 
 
 @dataclass(frozen=True)
@@ -189,11 +189,13 @@ def _positive_int(value: Any) -> int:
 
 
 def _damage_average(damage: Any) -> float:
-    """Mean damage of one attack; catalog parts are dicts, AI drafts are strings."""
+    """Mean damage of one attack; catalog parts are dicts, AI drafts are strings.
 
-    parts = damage if isinstance(damage, (list, tuple)) else [damage]
-    total = 0.0
-    for part in parts:
-        text = part.get("dice") if isinstance(part, Mapping) else part
-        total += average_of(text)
-    return total
+    An unreadable part contributes nothing here: the bounds describe the
+    catalog, and a catalog line nobody can read widens nothing. Whether an
+    unreadable part may *pass* is the stat block's question, answered by
+    ``require_statblock_matches_cr`` with the strict form of the same reading.
+    """
+
+    mean = attack_mean_damage(damage)
+    return 0.0 if mean is None else mean

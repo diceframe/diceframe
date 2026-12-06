@@ -1,0 +1,12 @@
+# src/rulesets/dnd2024/director/temporary_encounter.py 发给模型的提示与返回给请求方的错误。
+"zh-CN":
+  prompt: "你是 D&D 2024 临时遭遇生成器。根据当前剧情、冒险步骤、敌情与队伍构成，生成一场普通难度、预计持续 2-5 轮的自由战斗（GM 已明确请求临时遭遇）。敌人只能使用战斗引擎完整支持的简单模型：移动、普通攻击、闪避、结束回合；不要生成法术、传奇动作、巢穴动作、复杂被动或新机制。每个敌人都必须给出 SRD 的挑战等级 cr：整场遭遇的难度由各敌人的 XP 之和决定，而 XP 只从 cr 查表得到，所以 cr 是定价依据，不是注释。各敌人 XP 之和不得超过 encounter_budget.xp_budget；单只 cr 不得超过 max_cr。stat block 的数值必须与所报 cr 相符：生命值、护甲等级、攻击加值与单次平均伤害都应落在 SRD 同 cr 怪物的范围内，不要用低 cr 写出一只高威胁的怪物。所有数值必须落在给定范围内，伤害必须是骰子表达式，id 必须唯一。只返回工具调用，不要输出额外文本。"
+  output_invalid: "AI 临时遭遇结构无效"
+  enemy_count_invalid: "临时遭遇需要 1 到 %{max} 个敌人"
+  enemy_data_invalid: "敌人数据无效"
+  enemy_fallback_name: "敌人%{index}"
+  enemy_needs_attacks: "敌人 %{name} 需要 1 到 3 个攻击"
+  enemy_attack_data_invalid: "敌人 %{name} 的攻击数据无效"
+  attack_fallback_name: "攻击%{index}"
+  no_ai_provider: "未配置可用的 AI 服务商"
+  no_valid_structure: "AI 没有返回有效的临时遭遇结构"
