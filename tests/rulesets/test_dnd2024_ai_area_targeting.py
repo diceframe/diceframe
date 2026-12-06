@@ -418,9 +418,12 @@ def test_the_ladder_aims_a_cone_at_two_adjacent_goblins() -> None:
     assert intent["type"] == "cast_spell"
     assert intent["spell_ref"] == CONE_SPELL
     assert intent["actor_id"] == MIRA
-    # 顶点在施法者身上：只有角度，没有落点。
-    assert "area_origin" not in intent
-    assert intent["direction_deg"] == 0.0
+    # 顶点在施法者 footprint 的边中点或角上：角度与顶点一起给（S0-GEO6），
+    # 因为同一角度换一个顶点会命中不同的人。
+    assert "area_origin" in intent
+    # 两个哥布林在东南方向相邻；顶点挪到边界后，正东的锥从自己脚下的东边中点
+    # 出发，扫不到它们，45° 才对。阶梯按命中数排序，所以它给出的就是这个角。
+    assert intent["direction_deg"] == 45.0
     assert "target_ids" not in intent
 
 
@@ -460,15 +463,16 @@ def test_a_cone_that_would_catch_an_ally_is_not_cast() -> None:
     # 安全的方向还在（例如斜着），但没有一个候选把队友算进去。
     for placement in placements:
         assert "direction_deg" in placement
-        assert "area_origin" not in placement
-    assert {"direction_deg": 0.0} not in placements
+        assert "area_origin" in placement
+    assert all(placement["direction_deg"] != 0.0 for placement in placements)
 
 
 def test_the_cone_candidates_keep_the_caster_out_of_its_own_apex() -> None:
-    """顶点在施法者脚下：他自己的格子总与锥相交，但这不是"误伤友军"。
+    """顶点挪到 footprint 边界后，施法者不再被自己的锥罩住（S0-GEO6）。
 
-    前提是结算层确实排除他——这块区域带着它的结算规则，而且每一条都是
-    `subject: others`。写成 `all` 的锥另有一条用例（不把施法者算作安全）。
+    结算层的 `subject: others` 豁免不再参与这条判定：顶点在边界上，几何上就
+    张不开到自己那格。施法者仍留在 `allies` 里——正因为如此，`turn_is_clear`
+    一旦算错，这条会先红。
     """
 
     from src.rulesets.dnd2024.combat.targeting import area_candidates
@@ -491,7 +495,9 @@ def test_the_cone_candidates_keep_the_caster_out_of_its_own_apex() -> None:
     )
 
     assert candidates
-    assert all(candidate.hostile_hits >= 0 for candidate in candidates)
+    # 施法者仍是 allies 的一员；没有一个候选把他算进去，因为顶点不在格心。
+    # 这条就是「几何替代豁免」的守卫：`turn_is_clear` 一旦出错，它会先红。
+    assert all(MIRA not in candidate.allies for candidate in candidates)
     assert any(candidate.safe for candidate in candidates), candidates
     assert any(candidate.direction_deg is not None for candidate in candidates)
 
@@ -514,7 +520,8 @@ def test_the_angle_options_are_intents_the_server_accepts() -> None:
 
     assert placements
     assert all("direction_deg" in placement for placement in placements)
-    assert all("area_origin" not in placement for placement in placements)
+    # S0-GEO6：顶点也是自由度，所以每个选项都带着它，并且要一起过校验。
+    assert all("area_origin" in placement for placement in placements)
     # 信封字段按真实提交补齐（`intent_id` / `expected_version` / `submitted_by`）：
     # 缺一项 `_validate` 会先拒信封，测的就不是"角度能不能被接受"了。
     version = int(ruleset_runtime.state(instance)["version"])
