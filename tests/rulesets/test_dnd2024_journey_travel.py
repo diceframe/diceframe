@@ -1,0 +1,332 @@
+"""J3：赶路是一个动作，不是一句叙述。
+
+守四件事：
+
+1. **起点只认世界真相。** `actor:<uid>.location` 决定从哪出发；没有就拒绝，
+   而不是让客户端声明「我已在城门口」。
+2. **一次 travel 写整个队伍。** 只写发起者会让「队伍在哪」失去单值，
+   随后闸门按一个不存在的位置掷。
+3. **段数按旅行日。** 跨午夜 + 1，短途也有一段；拆成两段短途是两段路。
+4. **失败不留下半次旅行。** 时钟、位置、process、journey 要么都写，要么都不写。
+"""
+
+from __future__ import annotations
+
+import random
+
+import pytest
+
+from src.engine.game_instance import GameInstance
+from src.engine.modules import ruleset_runtime
+from src.engine.travel_graph import parse_network
+from src.engine.world_legality import actor_location_fact_key
+from src.engine.world_state import apply_world_ops, clock_to_minutes, world_clock
+from src.rulesets.dnd2024.exploration.journey import journey_segments
+from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from src.webui.services import ruleset_travel
+
+RUNTIME = Dnd2024Runtime()
+
+
+def _network():
+    """A line with a spur, so "unreachable" and "unknown" stay distinguishable."""
+
+    return parse_network(
+        ["pier", "beacon", "mill", "isle"],
+        [
+            {"from_ref": "pier", "to_ref": "beacon", "miles": 3, "surface": "road"},
+            {"from_ref": "beacon", "to_ref": "mill", "miles": 12, "surface": "road"},
+            {"from_ref": "mill", "to_ref": "isle", "miles": 6, "surface": "trackless"},
+        ],
+        require_connected=False,
+    )
+
+
+def _map(markers=None) -> dict:
+    """What the composition root hands in: topology + markers, nothing else."""
+
+    return {"network": _network(), "markers": markers or {}}
+
+
+def _instance(*uids: str, at: str = "pier") -> GameInstance:
+    instance = GameInstance(
+        game_key=("test", "j3-travel", "bot"),
+        world_id="lantern_harbor",
+        rule_id="dnd2024_srd",
+        gm_uid="gm",
+        language="en",
+    )
+    for uid in uids:
+        instance.players[uid] = {
+            "character_name": uid,
+            "character_sheet": {"ruleset_character": {"build": {"level": 1}}},
+        }
+    ruleset_runtime.replace_binding(instance, {"id": "core:dnd2024"})
+    if at:
+        apply_world_ops(instance, [
+            {"op": "set_fact", "key": actor_location_fact_key(uid), "value": at}
+            for uid in uids
+        ])
+    return instance
+
+
+def _at_clock(instance: GameInstance, total_minutes: int) -> None:
+    """Move the world clock without going through a travel."""
+
+    apply_world_ops(instance, [{"op": "advance_time", "minutes": total_minutes}])
+
+
+def _intent(destination: str = "beacon", **extra):
+    return {
+        "intent_id": "travel-1",
+        "type": "exploration.travel",
+        "submitted_by": "u1",
+        "actor_id": "player:u1",
+        "expected_version": 0,
+        "destination": destination,
+        **extra,
+    }
+
+
+def _travel(instance, **extra):
+    return ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent(**extra), random.Random(0), _map(),
+    )
+
+
+def _location(instance: GameInstance, uid: str) -> str:
+    fact = (instance.world_state.get("facts") or {}).get(actor_location_fact_key(uid)) or {}
+    return str(fact.get("value") or "")
+
+
+# ----------------------------------------------------------------------
+# segments
+# ----------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("start", "minutes", "expected"),
+    [
+        (0, 60, 1),            # 一小时差事也是一段
+        (0, 1439, 1),          # 差一分钟满一天，仍是一段
+        (1320, 240, 2),        # 22:00 走 4 小时，跨一个午夜
+        (480, 2880, 3),        # 08:00 走 48 小时，跨两个午夜
+        (0, 0, 1),             # 原地：仍算一段，由 already_there 拦住
+    ],
+)
+def test_segments_count_travel_days(start: int, minutes: int, expected: int) -> None:
+    assert journey_segments(start, minutes) == expected
+
+
+# ----------------------------------------------------------------------
+# happy path
+# ----------------------------------------------------------------------
+
+def test_one_leg_moves_clock_and_party() -> None:
+    instance = _instance("u1", "u2")
+    before = clock_to_minutes(world_clock(instance.world_state))
+
+    result = _travel(instance)
+
+    assert result["ok"], result
+    assert clock_to_minutes(world_clock(instance.world_state)) == before + 60
+    assert _location(instance, "u1") == "beacon"
+    # 队伍是一起走的：只写发起者会让闸门按一个不存在的位置掷。
+    assert _location(instance, "u2") == "beacon"
+    assert result["journey"]["segments"] == 1
+
+
+def test_crossing_midnight_is_two_segments() -> None:
+    instance = _instance("u1")
+    _at_clock(instance, 1320)
+
+    result = _travel(instance, destination="mill")
+
+    assert result["ok"], result
+    assert result["journey"]["segments"] == 2
+    assert clock_to_minutes(world_clock(instance.world_state)) == 1320 + 300
+
+
+def test_spur_costs_each_surface_separately() -> None:
+    instance = _instance("u1")
+
+    result = _travel(instance, destination="isle")
+
+    assert result["ok"], result
+    # 21 英里：12 官道（240 分）+ 6 无路（240 分）+ 3 官道（60 分）
+    assert clock_to_minutes(world_clock(instance.world_state)) == 540
+    assert result["journey"]["segments"] == 1
+    assert _location(instance, "u1") == "isle"
+
+
+def test_two_day_walk_crosses_three_segments() -> None:
+    # 144 英里官道 normal = 48 小时。时钟一次跳不过一天，
+    # 所以这次推进必须由 advance_game_time 分片完成（它自己按 MAX 切）。
+    network = parse_network(
+        ["pier", "far"],
+        [{"from_ref": "pier", "to_ref": "far", "miles": 144, "surface": "road"}],
+    )
+    instance = _instance("u1")
+
+    result = ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent("far"), random.Random(0), {"network": network},
+    )
+
+    assert result["ok"], result
+    assert clock_to_minutes(world_clock(instance.world_state)) == 2880
+    assert result["journey"]["segments"] == 3
+    assert _location(instance, "u1") == "far"
+
+
+def test_process_is_registered_and_completed() -> None:
+    instance = _instance("u1")
+
+    assert _travel(instance)["ok"]
+
+    processes = instance.world_state.get("processes") or {}
+    process = next(iter(processes.values()))
+    assert process["kind"] == "party_travel"
+    assert process["status"] == "completed"
+    assert process["location"] == "pier"
+    assert process["participants"] == ["u1"]
+
+
+def test_destination_marker_reaches_the_journey() -> None:
+    instance = _instance("u1")
+
+    result = ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent(), random.Random(0), _map({"beacon": "story"}),
+    )
+
+    assert result["ok"], result
+    assert result["journey"]["destination"] == "story"
+    assert ruleset_runtime.state(instance)["journey"]["destination"] == "story"
+
+
+# ----------------------------------------------------------------------
+# refusals
+# ----------------------------------------------------------------------
+
+def test_no_location_fact_is_refused() -> None:
+    instance = _instance("u1", at="")
+
+    result = _travel(instance)
+
+    assert not result["ok"]
+    assert "no_known_location" in result["error"]
+    # 拒绝不能留下痕迹：时钟、位置、process 都不该出现。
+    assert clock_to_minutes(world_clock(instance.world_state)) == 0
+    assert not (instance.world_state.get("processes") or {})
+
+
+def test_unknown_destination_is_refused() -> None:
+    instance = _instance("u1")
+
+    result = _travel(instance, destination="atlantis")
+
+    assert not result["ok"]
+    assert "unknown_location" in result["error"]
+
+
+def test_disconnected_destination_is_no_route() -> None:
+    # 两个节点都在图上，但之间没有边：这是「地图确实没通路」，
+    # 与「目的地根本不存在」必须给出不同的拒绝码。
+    network = parse_network(["pier", "isle"], [], require_connected=False)
+    instance = _instance("u1")
+
+    result = ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent("isle"), random.Random(0),
+        {"network": network},
+    )
+
+    assert not result["ok"]
+    assert "no_route" in result["error"]
+
+
+def test_already_there_is_refused() -> None:
+    instance = _instance("u1")
+
+    result = _travel(instance, destination="pier")
+
+    assert not result["ok"]
+    assert "already_there" in result["error"]
+
+
+def test_boat_has_no_speed_to_invent() -> None:
+    instance = _instance("u1")
+
+    result = _travel(instance, transport="boat")
+
+    assert not result["ok"]
+    assert "transport_unsupported" in result["error"]
+
+
+def test_travel_is_refused_in_combat() -> None:
+    instance = _instance("u1")
+    state = ruleset_runtime.read_state(instance)
+    state["combat"] = {"status": "active"}
+    ruleset_runtime.replace_state(instance, state)
+
+    result = _travel(instance)
+
+    assert not result["ok"]
+    assert "no active combat" in result["error"]
+
+
+def test_missing_map_is_refused() -> None:
+    instance = _instance("u1")
+
+    result = ruleset_travel.commit_travel(instance, RUNTIME, _intent(), random.Random(0), None)
+
+    assert not result["ok"]
+    assert "travel_unavailable" in result["error"]
+
+
+def test_someone_else_cannot_walk_for_you() -> None:
+    instance = _instance("u1", "u2")
+    intent = _intent()
+    intent["submitted_by"] = "u2"
+
+    result = ruleset_travel.commit_travel(instance, RUNTIME, intent, random.Random(0), _map())
+
+    assert not result["ok"]
+    assert "own character" in result["error"]
+
+
+# ----------------------------------------------------------------------
+# replay and rollback
+# ----------------------------------------------------------------------
+
+def test_replay_does_not_walk_twice() -> None:
+    instance = _instance("u1")
+
+    first = _travel(instance)
+    assert first["ok"], first
+    after_first = clock_to_minutes(world_clock(instance.world_state))
+
+    second = _travel(instance)
+
+    assert second["ok"], second
+    assert second.get("replayed") is True
+    assert clock_to_minutes(world_clock(instance.world_state)) == after_first
+    # 账本里只有一次旅行，不是两次。
+    assert len(ruleset_runtime.event_ledger(instance)) == 1
+
+
+def test_failure_leaves_no_half_journey(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance = _instance("u1")
+    before_clock = clock_to_minutes(world_clock(instance.world_state))
+    before_state = ruleset_runtime.state(instance)
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("clock is on fire")
+
+    monkeypatch.setattr(ruleset_travel, "advance_game_time", explode)
+
+    with pytest.raises(RuntimeError):
+        _travel(instance)
+
+    assert clock_to_minutes(world_clock(instance.world_state)) == before_clock
+    assert not (instance.world_state.get("processes") or {})
+    assert _location(instance, "u1") == "pier"
+    assert "journey" not in before_state
+    assert "journey" not in ruleset_runtime.state(instance)

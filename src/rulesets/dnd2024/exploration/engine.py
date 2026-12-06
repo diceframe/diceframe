@@ -12,7 +12,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field
 from json import dumps
-from typing import Any
+from typing import Any, Mapping
 
 from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
@@ -57,6 +57,13 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
     validate_destroy_declaration,
 )
+from src.rulesets.dnd2024.exploration.journey import (
+    TRAVEL_INTENT_TYPE,
+    TravelContext,
+    TravelPlan,
+    TravelRefusal,
+    resolve_travel,
+)
 from src.rulesets.dnd2024.exploration.revive_effects import (
     UNSUPPORTED_MESSAGE,
     is_fully_implemented,
@@ -81,6 +88,7 @@ from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch
 
 EXPLORATION_INTENT_TYPES = frozenset({
     "exploration.cast_spell", "exploration.activate_item", "exploration.roll_treasure",
+    TRAVEL_INTENT_TYPE,
 })
 
 _ITEM_EVENT_FIELDS = {
@@ -135,6 +143,12 @@ class Dnd2024ExplorationEngine:
     bundle: LoadedRulesetBundle
     locale: str = ""
     bundle_validated: bool = False
+    #: The topology, the party's position and the clock -- injected by the
+    #: composition root rather than read here: topology lives in plugin content
+    #: and the position lives in the world.  A plain mapping rather than the
+    #: dataclass because ``src.webui`` must not import a concrete ruleset
+    #: (the fitness baseline for that boundary is empty, by design).
+    travel: Mapping[str, Any] | None = None
     catalog: Dnd2024CombatCatalog = field(init=False)
     spells: Dnd2024SpellCatalog = field(init=False)
     features: Dnd2024ClassFeatureResolver = field(init=False)
@@ -460,12 +474,22 @@ class Dnd2024ExplorationEngine:
         if str(intent.get("type") or "") == "exploration.roll_treasure":
             self._validate_roll_treasure(instance, intent)
             return
+        travelling = str(intent.get("type") or "") == TRAVEL_INTENT_TYPE
         actor_id = str(intent.get("actor_id") or "")
         uid = actor_id.removeprefix("player:")
         if not uid or uid not in instance.players:
-            raise ExplorationIntentError("exploration casting is player-only in this phase")
+            raise ExplorationIntentError(
+                "travel is player-only in this phase" if travelling
+                else "exploration casting is player-only in this phase"
+            )
         if str(intent.get("submitted_by") or "") != uid:
-            raise ExplorationIntentError("a player can only cast for their own character")
+            raise ExplorationIntentError(
+                "a player can only travel for their own character" if travelling
+                else "a player can only cast for their own character"
+            )
+        if travelling:
+            self._validate_travel(instance, intent)
+            return
         actor_id = f"player:{uid}"
         canonical = self._canonical_of(instance, actor_id)
         if not self._casting_eligible(canonical):
@@ -546,6 +570,39 @@ class Dnd2024ExplorationEngine:
                     raise ExplorationIntentError("spell target must be a party member")
             if effect.get("target_scope") == "self" and targets != [actor_id]:
                 raise ExplorationIntentError("this spell can only target the caster")
+
+    def _travel_context(self) -> TravelContext | None:
+        """Translate the injected mapping into the context this module reads.
+
+        ``None`` for anything unusable, so a caller that forgets to inject the
+        map gets ``travel_unavailable`` rather than a walk over an empty graph.
+        """
+
+        raw = self.travel
+        if not isinstance(raw, Mapping):
+            return None
+        network = raw.get("network")
+        if network is None:
+            return None
+        return TravelContext(
+            network=network,
+            origin=str(raw.get("origin") or ""),
+            start_minutes=int(raw.get("start_minutes") or 0),
+            markers=dict(raw.get("markers") or {}),
+        )
+
+    def _validate_travel(self, instance: Any, intent: dict[str, Any]) -> None:
+        """A walk is validated by costing it: there is no cheaper proof.
+
+        The same call runs again in ``resolve_intent``.  Costing twice is
+        deliberate -- a validation that answers a weaker question than the
+        resolver is how a map passes validation and fails at the table.
+        """
+
+        try:
+            resolve_travel(instance, intent, self._travel_context())
+        except TravelRefusal as exc:
+            raise ExplorationIntentError(str(exc)) from None
 
     def _validate_roll_treasure(self, instance: Any, intent: dict[str, Any]) -> None:
         """Rolling a treasure table is a GM settlement action, never a combat intent."""
@@ -749,6 +806,33 @@ class Dnd2024ExplorationEngine:
                 ),
             }
         actor_id = _canonical_actor_id(intent["actor_id"])
+        if str(intent.get("type") or "") == TRAVEL_INTENT_TYPE:
+            expected = int(intent["expected_version"])
+            intent_id = str(intent.get("intent_id") or "")
+            try:
+                plan = resolve_travel(instance, intent, self._travel_context())
+            except TravelRefusal as exc:
+                return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
+            events: list[dict[str, Any]] = [{
+                "type": "intent.submitted", "intent_type": TRAVEL_INTENT_TYPE,
+                "actor_id": plan.actor_id,
+                "submitted_by": str(intent.get("submitted_by") or ""),
+            }, plan.event()]
+            return {
+                "ok": True, "events": events,
+                "event_batch": self._batch(
+                    intent, intent_id, expected, events, TRAVEL_INTENT_TYPE,
+                ),
+                # 给组合根的摘要：它据此推进时钟与位置，而不必认识
+                # ``dnd2024.travel.completed`` 这个具体规则集事件名。
+                "travel": {
+                    "from_ref": plan.origin,
+                    "to_ref": plan.destination,
+                    "minutes": plan.minutes,
+                    "segments": plan.segments,
+                    "destination_marker": plan.marker,
+                },
+            }
         if str(intent.get("type") or "") == "exploration.activate_item":
             expected = int(intent["expected_version"])
             intent_id = str(intent.get("intent_id") or "")
@@ -1058,6 +1142,9 @@ class Dnd2024ExplorationEngine:
         event_type = str(event["type"])
         if event_type in {"intent.submitted", "dnd2024.spell.cast", "dnd2024.spell.narrative"}:
             return
+        if event_type == "dnd2024.travel.completed":
+            self._apply_travel(snapshot, event)
+            return
         if event_type == "dnd2024.character.revived":
             # 探索态没有 combat state，但 P9 的状态语义仍然适用：仅 player、
             # hp 至少 1 且不超上限、清 dead/unconscious/stable/death_saves。
@@ -1268,6 +1355,29 @@ class Dnd2024ExplorationEngine:
             self._conditions(snapshot, str(event["target_id"])).pop(str(event["condition"]), None)
             return
         raise EventBatchError(f"unsupported exploration event type: {event_type}")
+
+    def _apply_travel(self, snapshot: dict[str, Any], event: dict[str, Any]) -> None:
+        """Write the leg the resolver costed.  Never recompute it here.
+
+        ``segments`` depends on the departure time, which is an input to the
+        resolution, not something the reducer can recover from the event.  If
+        the reducer recomputed it, a replay at a different clock would silently
+        disagree with the original receipt.
+        """
+
+        segments = int(event["segments"])
+        if segments < 1:
+            raise EventBatchError("a journey must cross at least one travel day")
+        rolled = int(event.get("rolled", 0) or 0)
+        triggered = int(event.get("triggered", 0) or 0)
+        if not 0 <= triggered <= rolled <= segments:
+            raise EventBatchError("journey counters are inconsistent")
+        snapshot["ruleset_state"]["journey"] = {
+            "segments": segments,
+            "rolled": rolled,
+            "triggered": triggered,
+            "destination": str(event.get("destination_marker") or ""),
+        }
 
     def _companion_canonical(self, snapshot: dict[str, Any], companion_id: str) -> dict[str, Any]:
         companions = snapshot["ruleset_state"].setdefault("party", {}).setdefault("companions", {})

@@ -596,9 +596,12 @@ class Dnd2024Runtime:
             self.load_bundle(locale), adventure.adventure if adventure is not None else None,
         )
 
-    def _exploration_engine(self, locale: str = "") -> Dnd2024ExplorationEngine:
+    def _exploration_engine(
+        self, locale: str = "", travel: Any = None,
+    ) -> Dnd2024ExplorationEngine:
         return Dnd2024ExplorationEngine(
             self.load_bundle(locale), locale=locale, bundle_validated=True,
+            travel=travel,
         )
 
     def _combat_engine(
@@ -1399,13 +1402,15 @@ class Dnd2024Runtime:
             )
         ]
 
-    def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
+    def validate_intent(
+        self, instance: Any, intent: dict[str, Any], *, travel: Any = None,
+    ) -> dict[str, Any]:
         locale = str(getattr(instance, "language", "") or "")
         bundle = self.load_bundle(locale)
         if str(intent.get("type") or "") in CAMPAIGN_INTENT_TYPES:
             return self._campaign_engine(instance, locale).validate_intent(instance, intent)
         if str(intent.get("type") or "") in EXPLORATION_INTENT_TYPES:
-            return self._exploration_engine(locale).validate_intent(instance, intent)
+            return self._exploration_engine(locale, travel).validate_intent(instance, intent)
         campaign_engine = self._campaign_engine(instance, locale)
         campaign = campaign_engine.gameplay_view(instance)
         access = self._encounter_access(instance, campaign, intent)
@@ -1421,13 +1426,15 @@ class Dnd2024Runtime:
             self, instance, intent, requester_id, requester_is_gm=requester_is_gm,
         )
 
-    def resolve_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
+    def resolve_intent(
+        self, instance: Any, intent: dict[str, Any], rng: Any, *, travel: Any = None,
+    ) -> dict[str, Any]:
         locale = str(getattr(instance, "language", "") or "")
         bundle = self.load_bundle(locale)
         if str(intent.get("type") or "") in CAMPAIGN_INTENT_TYPES:
             return self._campaign_engine(instance, locale).resolve_intent(instance, intent, rng)
         if str(intent.get("type") or "") in EXPLORATION_INTENT_TYPES:
-            return self._exploration_engine(locale).resolve_intent(instance, intent, rng)
+            return self._exploration_engine(locale, travel).resolve_intent(instance, intent, rng)
         campaign_engine = self._campaign_engine(instance, locale)
         campaign = campaign_engine.gameplay_view(instance)
         access = self._encounter_access(instance, campaign, intent)

@@ -81,6 +81,9 @@ SAME_DOMAIN_SERVICE_PAIRS: frozenset[tuple[str, str]] = frozenset({
     ("src.webui.services.ruleset_gameplay", "src.webui.services.ruleset_transactions"),
     ("src.webui.services.ruleset_rest", "src.webui.services.world_time"),
     ("src.webui.services.ruleset_ritual", "src.webui.services.world_time"),
+    # 旅行与休息、仪式同属「规则集动作推进世界时钟」这一域：三者都必须走
+    # ``advance_game_time``，否则 Adventure gate 与世界记忆看不到时间流逝。
+    ("src.webui.services.ruleset_travel", "src.webui.services.world_time"),
     ("src.webui.services.game_controls", "src.webui.services.check_decisions"),
     ("src.webui.services.game_preferences", "src.webui.services.check_decisions"),
 })
