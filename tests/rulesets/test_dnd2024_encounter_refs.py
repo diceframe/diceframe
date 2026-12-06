@@ -355,3 +355,27 @@ def test_a_resolved_preset_keeps_its_localized_names() -> None:
     assert enemies["goblin-warrior-1"]["name"] == "哥布林战士"
     assert [a["name"] for a in enemies["goblin-warrior-1"]["attacks"]] == ["弯刀", "短弓"]
     assert enemies["wolf-1"]["attacks"][0]["name"] == "啃咬"
+
+
+# ---- 审核修订 ----
+
+
+def test_a_broken_creature_ref_drops_only_its_own_preset(bundle) -> None:
+    """一个坏掉的引用只该让这一条预设消失。
+
+    `encounter_presets()` 被 `gameplay_view` 对每个观看者调用；让异常穿出去，
+    等于一张表里所有人一起看不到战斗面板。fail closed 仍然成立：查找这一条
+    得到的是"没有"，所以它的 `combat.start` 会被拒，而不是换一只怪顶上。
+    """
+
+    catalog = deepcopy(bundle.get("encounter_catalog", "srd_training_encounters"))
+    catalog["presets"] = [
+        {"id": "broken", "difficulty": "low",
+         "enemies": [{"id": "wolf-1", "creature": "dire-wombat"}]},
+        {"id": "healthy", "difficulty": "low", "enemies": [{"id": "wolf-1", "creature": "wolf"}]},
+    ]
+    engine = Dnd2024CombatEngine(bundle, EncounterAccess.sandbox(), catalog)
+
+    assert [preset["id"] for preset in engine.encounter_presets()] == ["healthy"]
+    assert engine._preset("broken") is None
+    assert engine._preset("healthy") is not None

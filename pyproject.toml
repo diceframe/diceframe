@@ -105,6 +105,7 @@ files = [
     "src/rulesets/dnd2024/encounters/temporary.py",
     "src/rulesets/dnd2024/encounters/refs.py",
     "src/rulesets/dnd2024/combat/validation_encounter.py",
+    "src/rulesets/dnd2024/combat/preset_enemies.py",
     "src/rulesets/dnd2024/encounters/tables.py",
     "src/rulesets/dnd2024/encounters/sampling.py",
     "src/rulesets/dnd2024/encounters/preview.py",

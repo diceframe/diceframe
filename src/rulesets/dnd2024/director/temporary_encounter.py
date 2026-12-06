@@ -13,7 +13,7 @@ import json
 import re
 from typing import Any
 
-
+from src.localization.messages import t
 from src.rulesets.dnd2024.combat.validation import validate_enemy_profiles
 from src.rulesets.dnd2024.encounters import EncounterPricing, normalize_cr
 from src.rulesets.dnd2024.encounters.temporary import (
@@ -99,35 +99,9 @@ TEMPORARY_ENCOUNTER_TOOL: dict[str, Any] = {
 
 
 def _temporary_prompt(language: str) -> str:
-    if str(language or "").lower().startswith("zh"):
-        return (
-            "你是 D&D 2024 临时遭遇生成器。根据当前剧情、冒险步骤、敌情与队伍构成，"
-            "生成一场普通难度、预计持续 2-5 轮的自由战斗（GM 已明确请求临时遭遇）。"
-            "敌人只能使用战斗引擎完整支持的简单模型：移动、普通攻击、闪避、结束回合；"
-            "不要生成法术、传奇动作、巢穴动作、复杂被动或新机制。"
-            "每个敌人都必须给出 SRD 的挑战等级 cr：整场遭遇的难度由各敌人的 XP 之和决定，"
-            "而 XP 只从 cr 查表得到，所以 cr 是定价依据，不是注释。"
-            "各敌人 XP 之和不得超过 encounter_budget.xp_budget；单只 cr 不得超过 max_cr。"
-            "stat block 的数值必须与所报 cr 相符：生命值、护甲等级、攻击加值与单次平均伤害"
-            "都应落在 SRD 同 cr 怪物的范围内，不要用低 cr 写出一只高威胁的怪物。"
-            "所有数值必须落在给定范围内，伤害必须是骰子表达式，id 必须唯一。"
-            "只返回工具调用，不要输出额外文本。"
-        )
-    return (
-        "You are the D&D 2024 temporary encounter generator. Based on the current fiction, "
-        "adventure step, opposition, and party, propose one normal-difficulty free encounter "
-        "expected to last 2-5 rounds (the GM explicitly requested a temporary encounter). Enemies "
-        "must be simple stat blocks the combat engine fully supports: move, attack, dodge, end "
-        "turn — no spells, legendary actions, lair actions, complex passives, or new mechanics. "
-        "Every enemy must state an SRD challenge rating (cr): the difficulty of the encounter is "
-        "the sum of its creatures' XP, and XP is looked up from cr alone, so cr is the price tag "
-        "and not a comment. Keep the total XP within encounter_budget.xp_budget and every "
-        "individual cr at or below max_cr. The stat block must match the cr it claims: hit points, "
-        "armor class, attack bonus and average damage should sit inside the range of SRD creatures "
-        "at that cr — do not write a deadly creature and label it low cr. Keep every value inside "
-        "the given ranges, write damage as dice expressions, and make ids unique. Return only the "
-        "tool call."
-    )
+    """The generator prompt in the game's language: it is sent to the model."""
+
+    return t("rulesets.dnd2024.director.temporary_encounter.prompt", language)
 
 
 def _generation_context(
@@ -264,15 +238,20 @@ def normalize_temporary_encounter(payload: Any) -> dict[str, Any]:
     """把模型输出收敛成合法敌人档案；非法输入抛 ValueError，绝不放行。"""
 
     if not isinstance(payload, dict):
-        raise ValueError("AI 临时遭遇结构无效")
+        raise ValueError(t("rulesets.dnd2024.director.temporary_encounter.output_invalid"))
     raw_enemies = payload.get("enemies")
     if not isinstance(raw_enemies, list) or not 1 <= len(raw_enemies) <= MAX_TEMPORARY_ENEMIES:
-        raise ValueError(f"临时遭遇需要 1 到 {MAX_TEMPORARY_ENEMIES} 个敌人")
+        raise ValueError(t(
+            "rulesets.dnd2024.director.temporary_encounter.enemy_count_invalid",
+            max=MAX_TEMPORARY_ENEMIES,
+        ))
     enemies: list[dict[str, Any]] = []
     for index, raw in enumerate(raw_enemies):
         if not isinstance(raw, dict):
-            raise ValueError("敌人数据无效")
-        name = str(raw.get("name") or "").strip()[:60] or f"敌人{index + 1}"
+            raise ValueError(t("rulesets.dnd2024.director.temporary_encounter.enemy_data_invalid"))
+        name = str(raw.get("name") or "").strip()[:60] or t(
+            "rulesets.dnd2024.director.temporary_encounter.enemy_fallback_name", index=index + 1,
+        )
         # CR 先归一：`"1/4"`、`0.25` 与 `1` 在这里变成同一个键，定价才比得准。
         # 缺 CR 就等于没有价格标签，直接拒绝而不是猜一个。
         enemy: dict[str, Any] = {"id": "", "name": name, "cr": normalize_cr(raw.get("cr"))}
@@ -283,14 +262,22 @@ def normalize_temporary_encounter(payload: Any) -> dict[str, Any]:
             )
         raw_attacks = raw.get("attacks")
         if not isinstance(raw_attacks, list) or not 1 <= len(raw_attacks) <= 3:
-            raise ValueError(f"敌人 {name} 需要 1 到 3 个攻击")
+            raise ValueError(t(
+                "rulesets.dnd2024.director.temporary_encounter.enemy_needs_attacks", name=name,
+            ))
         attacks: list[dict[str, Any]] = []
         for attack_index, raw_attack in enumerate(raw_attacks):
             if not isinstance(raw_attack, dict):
-                raise ValueError(f"敌人 {name} 的攻击数据无效")
+                raise ValueError(t(
+                    "rulesets.dnd2024.director.temporary_encounter.enemy_attack_data_invalid",
+                    name=name,
+                ))
             attack = {
                 "id": "",
-                "name": str(raw_attack.get("name") or "").strip()[:60] or f"攻击{attack_index + 1}",
+                "name": str(raw_attack.get("name") or "").strip()[:60] or t(
+                    "rulesets.dnd2024.director.temporary_encounter.attack_fallback_name",
+                    index=attack_index + 1,
+                ),
                 "attack_bonus": coerce_bounded_int(
                     raw_attack.get("attack_bonus"), "attack_bonus",
                     ATTACK_FIELD_BOUNDS["attack_bonus"],
@@ -328,7 +315,7 @@ async def plan_temporary_encounter(
     """生成一场临时遭遇提案；输出只是 proposal，不落任何权威状态。"""
 
     if not llm_client or not hasattr(llm_client, "call_tools"):
-        raise ValueError("未配置可用的 AI 服务商")
+        raise ValueError(t("rulesets.dnd2024.director.temporary_encounter.no_ai_provider"))
     language = str(getattr(instance, "language", "") or "")
     context = json.dumps(
         _generation_context(instance, campaign, pricing),
@@ -358,4 +345,4 @@ async def plan_temporary_encounter(
             "native_tools": bool(getattr(response, "native_tools", False)),
         }
         return proposal
-    raise ValueError("AI 没有返回有效的临时遭遇结构")
+    raise ValueError(t("rulesets.dnd2024.director.temporary_encounter.no_valid_structure"))
