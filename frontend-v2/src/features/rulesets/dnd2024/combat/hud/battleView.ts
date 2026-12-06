@@ -308,7 +308,7 @@ export type AreaOverlay =
  * What a **turned** template needs on top of its size (S0-GEO5).
  *
  * The caller passes this only when the server projected `area_aim: 'angle'`; the
- * table "which shapes turn" is `spatial.needs_direction` on the server, and a
+ * table "which shapes turn" is `apex.needs_direction` on the server, and a
  * copy here is how the panel starts drawing a template for a cast the server
  * will refuse.
  */
@@ -454,7 +454,7 @@ function turnedOverlay(
  * The eight points a cone or a line may open from, in the engine's own order:
  * the four edge midpoints (N, W, E, S), then the four corners (NW, NE, SW, SE).
  *
- * Mirrors `spatial.footprint_apexes`. `[]` for a token with no grid coordinate,
+ * Mirrors `apex.footprint_apexes`. `[]` for a token with no grid coordinate,
  * which is theater: it has no second dimension to open from.
  */
 export function footprintApexes(token: BattleToken | null): GridPoint[] {
@@ -527,7 +527,7 @@ function coveredCells(points: GridPoint[], token: BattleToken): number {
  * Where the server will open this cone or line from, so the overlay draws the
  * template the cast will actually settle.
  *
- * The rule is `spatial.turn_origin`: among the apexes whose template does not
+ * The rule is `apex.turn_origin`: among the apexes whose template does not
  * cover the caster's own footprint, the one whose bearing is closest to the aim.
  * Without this the overlay would keep drawing from the footprint centre while
  * the server settled from an edge -- 3 of 8 cells apart on a straight aim, 5 on
@@ -547,6 +547,11 @@ export function turnedApex(
   if (!Number.isFinite(radians)) return null
   // The engine's `_AREA_TOUCH_EPSILON_FT2` is 1e-6 ft²; this geometry is in cells.
   const touching = 1e-6 / (cell * cell)
+  // The engine's `apex.TIE_EPSILON_RAD` is 1e-9 rad; a bare `<` would resolve an
+  // exact tie (22.5°, 112.5°, 292.5° and their mirrors) by one ULP, and the two
+  // sides would then pick apexes half a cell apart -- the preview disagreeing with
+  // the damage, which is the one thing this function exists to prevent.
+  const tieEpsilon = 1e-9
   let best: GridPoint | null = null
   let bestDelta = Infinity
   for (const apex of footprintApexes(token)) {
@@ -555,7 +560,7 @@ export function turnedApex(
     if (coveredCells(overlay.points, token) > touching) continue
     const bearing = Math.atan2(apex.y - centre.y, apex.x - centre.x)
     const delta = Math.abs(Math.atan2(Math.sin(bearing - radians), Math.cos(bearing - radians)))
-    if (delta < bestDelta - 1e-9) {
+    if (delta < bestDelta - tieEpsilon) {
       best = apex
       bestDelta = delta
     }

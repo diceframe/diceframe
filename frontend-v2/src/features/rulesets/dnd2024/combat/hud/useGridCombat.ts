@@ -19,7 +19,7 @@ export interface PlaceableArea {
   /**
    * `'angle'` = the click picks a facing (cone, line, face-origin cube); the
    * source stays on the caster. `'point'` = the click picks where the area
-   * lands. Server projection (`spatial.needs_direction`), never inferred here.
+   * lands. Server projection (`apex.needs_direction`), never inferred here.
    */
   area_aim?: 'point' | 'angle'
 }

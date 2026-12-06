@@ -1526,7 +1526,7 @@ export interface RulesetCombatSpell extends JsonObject {
    * What a board click means for this area (S0-GEO5). `'angle'` = the click
    * picks which way the template points, and the cast carries `direction_deg`
    * instead of an origin: cones, lines, and cubes that open from the caster.
-   * The server decides (`spatial.needs_direction`); inferring it from `shape`
+   * The server decides (`apex.needs_direction`); inferring it from `shape`
    * here would be a second copy of that table.
    */
   area_aim?: 'point' | 'angle'

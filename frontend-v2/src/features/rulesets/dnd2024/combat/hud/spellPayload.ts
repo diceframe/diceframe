@@ -10,7 +10,7 @@ export interface CastPayloadSpell {
    * What a board click means for this area (server projection, S0-GEO5):
    * `'angle'` = which way it points (cone, line, face-origin cube), so the cast
    * carries `direction_deg`. The panel does not infer it from `shape` — that
-   * table lives in `spatial.needs_direction` on the server.
+   * table lives in `apex.needs_direction` on the server.
    *
    * A cone's and a line's apex is chosen too, but by the rules: eight points on
    * the caster's footprint, narrowed to the one that does not cover the caster

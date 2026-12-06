@@ -125,6 +125,18 @@ describe('the apex a turned area opens from', () => {
     }
   })
 
+  it('breaks an exact tie the same way the server does', () => {
+    // 22.5° / 337.5° 恰好落在边中点与角的正中间（各偏 22.5°）。服务端的
+    // `apex.TIE_EPSILON_RAD` 让表序第一个（边中点）胜出；这里必须给同一个点，
+    // 否则同一局面预览画半格、结算跳半格——正是本片要消掉的那类分歧。
+    const token = casterToken(4, 4)
+
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 22.5 })).toEqual({ x: 5, y: 4.5 })
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 337.5 })).toEqual({ x: 5, y: 4.5 })
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 112.5 })).toEqual({ x: 4.5, y: 5 })
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 292.5 })).toEqual({ x: 4.5, y: 4 })
+  })
+
   it('keeps a face cube on the footprint centre', () => {
     // 贴面立方的顶点是"哪个面"，不是点；服务端也仍从中心推导。
     const token = casterToken(4, 4)
