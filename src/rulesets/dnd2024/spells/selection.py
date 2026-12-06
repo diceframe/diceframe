@@ -67,7 +67,7 @@ class Dnd2024SpellSelection:
     def __post_init__(self) -> None:
         # 与战斗/探索引擎共用内容快照上的只读投影，避免每个角色页再拷一遍目录。
         self.catalog = projections.spell_catalog(self.bundle)
-        self.progression = Dnd2024ProgressionCatalog.from_bundle(self.bundle)
+        self.progression = projections.progression_catalog(self.bundle)
         self.features = projections.class_features(self.bundle)
 
     def requirements(

@@ -95,6 +95,8 @@ class LoadedRulesetBundle:
         the same object, so mutating it in place would leak across requests.
         Accessors that hand rows to callers must therefore keep copying them
         (``Dnd2024SpellCatalog.get`` / ``condition_definition`` already do).
+        Callers must also not mutate ``self.entities`` in place after caching;
+        use ``dataclasses.replace(bundle, entities=...)`` for modified copies.
         """
 
         cached = self._derived.get(key, _MISSING)

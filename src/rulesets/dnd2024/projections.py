@@ -9,8 +9,10 @@
 分类目录（combat catalog）被战斗和探索共用，重复的 key 字面量迟早会漂移成
 两份互不相干的缓存。
 
-约定：这些对象送出去之后不得就地修改。把行数据交给调用方的访问器必须继续
-返回拷贝（`Dnd2024SpellCatalog.get` / `condition_definition` 已经如此）。
+约定：这些对象送出去之后不得就地修改；也不要对已缓存投影的 bundle 原地改写
+`entities`（测试需要改内容时用 `dataclasses.replace(bundle, ...)` 构造新快照）。
+把行数据交给调用方的访问器必须继续返回拷贝（`Dnd2024SpellCatalog.get` /
+`condition_definition` / `gm_appliable_conditions` 已如此）。
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
+from src.rulesets.dnd2024.progression.catalog import Dnd2024ProgressionCatalog
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 from src.rulesets.dnd2024.treasure import Dnd2024TreasureCatalog
 
@@ -25,6 +28,7 @@ from src.rulesets.dnd2024.treasure import Dnd2024TreasureCatalog
 _COMBAT_CATALOG = "dnd2024.combat_catalog"
 _COMBAT_CATALOG_VALIDATED = "dnd2024.combat_catalog.validated"
 _SPELL_CATALOG = "dnd2024.spell_catalog"
+_PROGRESSION_CATALOG = "dnd2024.progression_catalog"
 _CLASS_FEATURES = "dnd2024.class_features"
 _TREASURE_CATALOG = "dnd2024.treasure_catalog"
 
@@ -48,6 +52,12 @@ def spell_catalog(bundle: LoadedRulesetBundle) -> Dnd2024SpellCatalog:
     )
 
 
+def progression_catalog(bundle: LoadedRulesetBundle) -> Dnd2024ProgressionCatalog:
+    return bundle.derived(
+        _PROGRESSION_CATALOG, lambda: Dnd2024ProgressionCatalog.from_bundle(bundle),
+    )
+
+
 def class_features(bundle: LoadedRulesetBundle) -> Dnd2024ClassFeatureResolver:
     return bundle.derived(
         _CLASS_FEATURES, lambda: Dnd2024ClassFeatureResolver(bundle),
@@ -60,4 +70,10 @@ def treasure_catalog(bundle: LoadedRulesetBundle) -> Dnd2024TreasureCatalog:
     )
 
 
-__all__ = ["class_features", "combat_catalog", "spell_catalog", "treasure_catalog"]
+__all__ = [
+    "class_features",
+    "combat_catalog",
+    "progression_catalog",
+    "spell_catalog",
+    "treasure_catalog",
+]

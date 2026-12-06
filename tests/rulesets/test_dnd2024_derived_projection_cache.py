@@ -9,13 +9,14 @@
 from __future__ import annotations
 
 from copy import deepcopy
-
+from dataclasses import replace
 from pathlib import Path
 
 from src.rulesets.bundle import LoadedRulesetBundle, RulesetBundleLoader
 from src.rulesets.dnd2024.combat.engine import Dnd2024CombatEngine
 from src.rulesets.dnd2024.exploration.engine import Dnd2024ExplorationEngine
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
 
 BUNDLES_DIR = Path(__file__).resolve().parents[2] / "templates" / "rulesets"
@@ -139,6 +140,41 @@ def test_condition_definitions_handed_out_are_copies() -> None:
     again = _combat(bundle).catalog.condition_definition(condition_id)
     assert again is not None
     assert "poisoned_by_test" not in again["effects"]
+
+
+def test_gm_appliable_conditions_handed_out_are_copies() -> None:
+    bundle = _bundle()
+    engine = _combat(bundle)
+    conditions = engine.catalog.gm_appliable_conditions()
+    condition_id = sorted(conditions)[0]
+
+    conditions[condition_id]["mutated_by_test"] = True
+
+    again = _combat(bundle).catalog.gm_appliable_conditions()
+    assert "mutated_by_test" not in again[condition_id]
+
+
+def test_spell_selection_reuses_bundle_projections() -> None:
+    bundle = _bundle()
+    combat = _combat(bundle)
+    first = Dnd2024SpellSelection(bundle)
+    second = Dnd2024SpellSelection(bundle)
+
+    assert first.catalog is combat.spells
+    assert first.features is combat.features
+    assert first.progression is second.progression
+
+
+def test_replace_bundle_starts_with_an_empty_derived_cache() -> None:
+    bundle = _bundle()
+    first = _combat(bundle)
+    cloned = replace(bundle, entities=deepcopy(bundle.entities))
+
+    second = _combat(cloned)
+
+    assert second.catalog is not first.catalog
+    assert second.spells is not first.spells
+    assert second.features is not first.features
 
 
 def test_reused_projection_still_matches_a_fresh_load() -> None:
