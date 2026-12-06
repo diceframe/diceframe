@@ -365,7 +365,7 @@ class CombatValidationSpellsMixin:
             if (
                 has_point
                 and not anchored_on_target(effect)
-                and not apex.needs_corner_apex(effect)
+                and not apex.needs_point_apex(effect)
             ):
                 raise CombatIntentError(
                     "an area that originates from you cannot be placed elsewhere"

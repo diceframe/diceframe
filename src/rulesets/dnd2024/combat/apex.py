@@ -7,8 +7,9 @@ S0-GEO6 把顶点从 footprint 中心挪到了边界：一个锥的 point of ori
    否则候选表和校验层会在决定性的半格上给出不同答案；
 2. `spatial` 已经是体积热点（>1500 行），新逻辑本该进新模块。
 
-依赖只有单向：本模块用 `spatial` 的多边形基元，`spatial` 不在模块级反向导入
-（唯一一处校验调用用函数内导入，理由写在那里）。
+依赖只有单向：本模块用 `spatial` 的多边形基元，`spatial` 不反向导入本模块。
+唯一一处需要「拿一个点名顶点去校验」的调用在 `validation_spells` 里显式发起——
+架构审计把函数内导入也算作一条依赖边，绕不过去（S0-GEO6 §9.3）。
 """
 
 from __future__ import annotations
@@ -26,17 +27,24 @@ from .spatial import (
     _rotated_shape,
 )
 
+# Two apexes count as equally close within this much of one radian (~5.7e-8 deg).
+# It exists so the tie-break is a property of the table: without it the choice at
+# 22.5° flipped with the sign of a rounding error (S0-GEO6 §9.1).
+TIE_EPSILON_RAD = 1e-9
 
-def needs_corner_apex(area: Mapping[str, Any]) -> bool:
+
+def needs_point_apex(area: Mapping[str, Any]) -> bool:
     """Whether this turned area opens from a **point** on the caster's footprint.
 
     A cone's and a line's point of origin is a point ("a 15-foot Cone originating
     from you", "a line emanating from you"), and a point on a square is one of its
-    four corners.  A cube with ``origin_mode: face`` is the other family: it opens
-    from a whole face, so its apex is an edge midpoint.  That difference is why
-    this predicate exists next to ``needs_direction`` -- "does it turn" and "is its
-    apex a corner" are not the same question, and answering the second with the
-    first would put a cube's apex on a corner it does not have.
+    boundary points -- an edge midpoint or a corner, eight in all
+    (``footprint_apexes``).  A cube with ``origin_mode: face`` is the other
+    family: it opens from a whole face, so its apex is that face's midpoint and
+    naming one is not a placement choice.  That difference is why this predicate
+    exists next to ``needs_direction`` -- "does it turn" and "is its apex a point"
+    are not the same question, and answering the second with the first would put a
+    cube's apex on a corner it does not have.
     """
 
     if str(area.get("origin_mode") or "center") == "face":
@@ -62,7 +70,7 @@ def needs_direction(area: Mapping[str, Any]) -> bool:
 
     if str(area.get("origin_mode") or "center") == "face":
         return True
-    return needs_corner_apex(area)
+    return needs_point_apex(area)
 
 
 def footprint_corners(
@@ -70,9 +78,8 @@ def footprint_corners(
 ) -> tuple[tuple[float, float], ...]:
     """The four grid intersections on a token's footprint, in a fixed order.
 
-    NW, NE, SW, SE (y grows downward).  The order is the tie-break: a derivation
-    that stops at the first clear point is deterministic, so the same board and
-    the same angle always pick the same one.  A 1x1 token at (3, 4) gives
+    NW, NE, SW, SE (y grows downward).  The order only settles exact ties (see
+    ``footprint_apexes``): a 1x1 token at (3, 4) gives
     ``(3, 4) (4, 4) (3, 5) (4, 5)``; a 2x2 at (3, 4) gives
     ``(3, 4) (5, 4) (3, 6) (5, 6)``.
 
@@ -121,14 +128,17 @@ def footprint_apexes(
 ) -> tuple[tuple[float, float], ...]:
     """Every legal apex, edge midpoints first.
 
-    The order is a **tie-break**, not a preference: ``turn_origin`` picks the
-    clear apex closest to the aim, and there the bearings are what decide.  What
-    the order settles is the exact tie -- a 45° aim sits midway between a
-    midpoint and a corner -- and the candidate table's enumeration order, which
-    is what makes a deterministic AI ladder deterministic.
+    The order is a **tie-break**, not a preference: ``turn_origin`` keeps the
+    clear apex whose bearing is closest to the aim, and the bearings decide except
+    at an exact tie.  The ties are real -- 22.5°, 112.5°, 292.5° and their mirrors
+    sit precisely between a midpoint and a corner -- and there the first entry
+    wins, which is why the order has to belong to this table rather than to
+    whichever loop happens to read it.
 
-    Eight points, eight directions: thirty-two of the sixty-four pairs survive
-    ``turn_is_clear`` (corners 4x5, midpoints 4x3).
+    Eight points, eight directions.  A 15-ft cone keeps thirty-two of the
+    sixty-four pairs (corners 4x5, midpoints 4x3); a 100-ft line keeps sixteen
+    (corners 4x3, midpoints 4x1), because a strip narrow enough to pass beside the
+    source cell still grazes it from a midpoint in seven of eight directions.
     """
 
     return (*footprint_edge_midpoints(position), *footprint_corners(position))
@@ -170,10 +180,13 @@ def turn_is_clear(
 ) -> bool:
     """Whether this apex/angle pair leaves the source token's own cell untouched.
 
-    With the apex on a corner, the three 45° directions pointing into that
-    corner's quadrant sweep the cell (25% of it); the other five sweep exactly
-    0 ft².  So this is a *geometric* filter, not a table of forbidden angles:
-    the same predicate answers for any footprint size, cell size and shape.
+    The numbers are not one shape's, which is why this is a predicate and not a
+    table.  A 15-ft cone from a corner sweeps three of the eight directions
+    (6.25 / 16.67 / 6.25 ft² -- 25 / 66.7 / 25 percent of a 5-ft cell) and leaves
+    five; from an edge midpoint it sweeps five (1.56 / 7.29 / 12.5 / 7.29 / 1.56)
+    and leaves three.  A 100-ft line seven and five.  Every one of those answers
+    comes out of the same clipped area, so a new footprint size, cell size or
+    shape needs no second table.
     """
 
     return turn_overlap_area(
@@ -207,21 +220,23 @@ def turn_origin(
 
     centre = _footprint_centre(position)
     aim = math.radians(float(direction))
-    clear = [
-        apex for apex in footprint_apexes(position)
-        if turn_is_clear(area, position, apex, direction, cell=cell)
-    ]
-    if not clear:
-        return None
-    # `footprint_apexes` order is the tie-break: two apexes can be equally close
-    # (a 45° aim sits exactly between two of them), and "whichever the loop found
-    # first" has to be a property of the table, not of the caller.
-    return min(
-        clear,
-        key=lambda apex: abs(_angle_delta(
+    # `footprint_apexes` order is the tie-break, and "first" has to be a property
+    # of that table rather than of how the floats happened to land.  Two apexes
+    # are equally close at 22.5°, 112.5°, 292.5° and their mirrors, and a bare
+    # `<` resolves those by one ULP -- asymmetrically, so 22.5° kept the corner
+    # while 337.5° kept the midpoint.  The panel keeps the earlier apex within
+    # this same tolerance, so both sides now land on the same point.
+    best: tuple[float, float] | None = None
+    best_delta = math.inf
+    for apex in footprint_apexes(position):
+        if not turn_is_clear(area, position, apex, direction, cell=cell):
+            continue
+        delta = abs(_angle_delta(
             math.atan2(apex[1] - centre[1], apex[0] - centre[0]), aim,
-        )),
-    )
+        ))
+        if delta < best_delta - TIE_EPSILON_RAD:
+            best, best_delta = apex, delta
+    return best
 
 
 def _footprint_centre(
@@ -259,14 +274,17 @@ def require_turned_apex(
     pair that covers the caster is the self-hit this slice removes.
     """
 
-    if not needs_corner_apex(area):
+    if not needs_point_apex(area):
         # 贴面立方的顶点是“哪个面”，不是落点；它的验证在 `validation_spells` 那一侧。
         return
-    if point is None:
-        # 只给了角度：顶点由几何推导（`turn_origin`），这里没有“这个点合不合法”
-        # 可判。实测漏过这一条：锥/线施放全部 TypeError，因为默认路径正是无点。
-        return
+    # 顶点要么被点名（下面两关），要么由 `turn_origin` 推导。两条路都要施法者的
+    # 格位：没有格位就挑不出顶点，结算会在 `area_from_intent` 抛
+    # `MISSING_AREA_ORIGIN`，而那是 500 不是 400。所以无点时也解析一次，让同一个
+    # `try` 把它转成 `CombatIntentError`。
     position = position_of(combat, str(actor_id))
+    if point is None:
+        # 只给了角度：顶点由几何推导，这里没有“这个点合不合法”可判。
+        return
     apex = (float(point["x"]), float(point["y"]))
     if apex not in footprint_apexes(position):
         raise SpatialError(

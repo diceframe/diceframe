@@ -200,7 +200,7 @@ def area_candidates(
             # 没有施法者格位就没有顶点，量不出任何一个角度。这一档跳过，不猜。
             return []
         position = spatial.position_of(combat, caster_id)
-        if apex.needs_corner_apex(area):
+        if apex.needs_point_apex(area):
             # 顶点在 footprint 的边中点或角上：只有「张不开到自己格子里」的配对
             # 进表。施法者不再单独从"友军"里剔出去——他本来就罩不到，而少这一条
             # 特判正是让 `turn_is_clear` 出错时测试会红（S0-GEO6 D2）。
@@ -251,7 +251,8 @@ def area_candidates(
             _distance(caster, candidate.origin),
             candidate.origin["x"],
             candidate.origin["y"],
-            # 会转的候选共享同一个顶点与距离，角度垫底保证同一局面每次选同一边。
+            # 会转的候选**不再**共享一个顶点：八个边界点的方位与离中心距离都不同，
+            # 所以 x / y / 角度一起才定得住"同一局面每次选同一边"（S0-GEO6 D2）。
             candidate.direction_deg if candidate.direction_deg is not None else 0.0,
         )
     )
@@ -276,21 +277,25 @@ def ranked_area_candidates(
 
 
 def placement_fields(
-    candidate: AreaCandidate, area: Mapping[str, Any] | None = None,
+    candidate: AreaCandidate, area: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Write one candidate into the intent fields it means.
 
     A turned candidate names an **angle**; a cone's or a line's also names its
     **apex**, because the server has eight of them and the choice changes what
-    the template hits.  Passing ``area`` is what distinguishes the two turned
-    families: a face cube must not carry ``area_origin`` (its apex is the face it
-    opens from, and ``validation_spells`` refuses a placed one), so without the
-    effect only the angle is written.  An unturned candidate names the point.
+    the template hits.  ``area`` separates the two turned families: a face cube
+    must not carry ``area_origin`` (its apex is the face it opens from, and
+    ``validation_spells`` refuses a placed one), so it gets only the angle.  An
+    unturned candidate names the point.
+
+    ``area`` is required rather than optional, because the fallback is not a
+    harmless one: a cone that loses its apex leaves the server to derive one, and
+    the derived apex can hit a different set than the option promised.
     """
 
     if candidate.direction_deg is not None:
         fields: dict[str, Any] = {"direction_deg": float(candidate.direction_deg)}
-        if area is not None and apex.needs_corner_apex(area):
+        if apex.needs_point_apex(area):
             fields["area_origin"] = dict(candidate.origin)
         return fields
     return {"area_origin": dict(candidate.origin)}

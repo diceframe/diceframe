@@ -644,14 +644,17 @@ def area_from_intent(
     """
 
     point, direction = spatial.area_placement(payload)
+    # 一个角度、一个来源。payload 没给时才回落到声明上的默认值，而顶点推导必须用
+    # **同一个**值：两边各取一次，会出现"区域朝 A、顶点按 B 挑"的分裂，且
+    # `direction_deg` 是登记在册的合法声明键（`effect_items` 的 AREA_ORDER）。
+    chosen_direction = direction if direction is not None else effect.get("direction_deg")
     area: dict[str, Any] = {
         "shape": str(effect.get("shape") or "sphere"),
         "size_ft": int(effect.get("size_ft") or 0),
         "length_ft": int(effect.get("length_ft") or 0),
         "width_ft": int(effect.get("width_ft") or 0),
         "origin_mode": str(effect.get("origin_mode") or "center"),
-        "direction_deg": direction if direction is not None
-        else effect.get("direction_deg"),
+        "direction_deg": chosen_direction,
         # 由 cast_area_events 填：它拿得到 instance 与法术快照。
         "save_dc": 0,
         "caster_id": actor_id,
@@ -662,7 +665,8 @@ def area_from_intent(
             area["origin_point"] = point
         else:
             point = _derived_origin(
-                combat, _anchor_actor(actor_id, target_ids, area), area, direction,
+                combat, _anchor_actor(actor_id, target_ids, area), area,
+                chosen_direction,
             )
             if point is None:
                 raise spatial.SpatialError(
@@ -684,18 +688,18 @@ def _derived_origin(
     """Where a cast lands when the intent named no point.
 
     A turned area anchored on its caster gets the apex the geometry allows:
-    ``apex.turn_origin`` walks the footprint's edge midpoints and corners and
-    returns the first that does not open through the caster's own cell.  That is
-    the default a player who only chose a direction gets -- and it is why the
-    centre is no longer used, since a centre apex always covers the source cell
-    (S0-GEO6 D1/D3).
+    ``apex.turn_origin`` walks the footprint's eight boundary points and returns
+    the one whose bearing is **closest to the aim** among those that do not open
+    through the caster's own cell.  That is the default a player who only chose a
+    direction gets -- and it is why the centre is no longer used, since a centre
+    apex always covers the source cell (S0-GEO6 D1/D3, §9.1).
 
     Everything else keeps the old fallback: ``zone_origin_point``, the anchor's
     footprint centre.  A ``None`` here is "the board cannot answer", and the
     caller must say so rather than invent a point.
     """
 
-    if direction is not None and apex.needs_corner_apex(area):
+    if direction is not None and apex.needs_point_apex(area):
         try:
             position = spatial.position_of(combat, str(anchor_id))
         except spatial.SpatialError:
