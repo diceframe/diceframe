@@ -314,3 +314,58 @@ async def test_the_runtime_delegate_uses_the_shipped_table() -> None:
     assert proposal is not None
     assert proposal["source"]["table"] == TABLE_ID
     assert proposal["enemies"]
+
+
+# ---- 审核修订：文案进目录 ----
+
+
+def test_the_prompt_follows_the_game_language() -> None:
+    """提示词是发给模型的，所以跟对局语言走；社区语言缺文案时回落英文。"""
+
+    from src.rulesets.dnd2024.director.wilderness_encounter import _prompt
+
+    assert _prompt("zh-CN").startswith("你是")
+    assert _prompt("en").startswith("You are")
+    assert _prompt("ja").startswith("You are")
+    for language in ("zh-CN", "en"):
+        assert "candidate_id" in _prompt(language), language
+
+
+@pytest.mark.asyncio
+async def test_the_model_is_asked_in_the_language_of_the_game(world) -> None:
+    runtime, instance, pricing, table = world
+    llm = _FakeLLM(lambda ids: {"candidate_id": ids[0]})
+
+    await plan_wilderness_encounter(
+        instance, {}, llm, pricing, table, "forest", "1-4", rng=CycleRng([1]),
+    )
+
+    assert llm.calls[0][0].startswith("You are the D&D 2024 wilderness encounter referee")
+
+
+def test_a_refusal_names_the_offence_in_the_request_language() -> None:
+    """拒绝原因是接口提示：请求语言是什么就是什么语言，并且带上出问题的那一项。"""
+
+    from src.localization.messages import reset_request_language, set_request_language
+    from src.rulesets.dnd2024.director.wilderness_encounter import _chosen
+
+    def answer(**arguments):
+        return SimpleNamespace(
+            tool_calls=[{"name": WILDERNESS_ENCOUNTER_TOOL_NAME, "arguments": arguments}],
+        )
+
+    smuggled = answer(candidate_id="forest/1-4#1", enemies=[])
+    invented = answer(candidate_id="forest/1-4#99")
+    token = set_request_language("zh-CN")
+    try:
+        with pytest.raises(ValueError, match="不该有的字段: enemies"):
+            _chosen((), smuggled)
+        with pytest.raises(ValueError, match="不在候选里: forest/1-4#99"):
+            _chosen((), invented)
+        set_request_language("en")
+        with pytest.raises(ValueError, match="may not set: enemies"):
+            _chosen((), smuggled)
+        with pytest.raises(ValueError, match="not among the candidates: forest/1-4#99"):
+            _chosen((), invented)
+    finally:
+        reset_request_language(token)

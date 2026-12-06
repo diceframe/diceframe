@@ -193,3 +193,17 @@ EncounterCandidate(candidate_id, environment, tier, premise, roster, verdict, tr
 - HTTP 端点与面板：`api.py` 3579（基线 3538 + 100）、战斗面板 1867（上界 1870），
   两处都没有余量。要接线就先拆 facade / 抽组件，那是独立的一片；
 - 触发环（S9）、反刷怪、表内容的本地化、其它环境与档位：按计划留在后续。
+
+## 9. 审核修订（2026-12-06）
+
+§8.3 第 2 条记的那次"棘轮上升"在审核后撤掉了：棘轮只往下走，新模块的中文
+字面量没有例外。
+
+- `director/wilderness_encounter.py` 的 7 条中文（一句提示词 + 六条 AI 失败信息）迁入
+  `src/localization/locales/rulesets/dnd2024/director/wilderness_encounter.{zh-CN,en}.yml`。
+  提示词是发给模型的，显式传对局语言；六条拒绝原因是接口提示，按请求语言取。
+  对局语言为空或无法识别时，提示词按 `normalize_language` 的默认语言处理，与游戏内
+  其它文案同一条回退链，而不是像原来 `startswith("zh")` 那样一律当英文；暂停维护的
+  社区语言仍然回落英文。
+- `mechanics` 里该文件的逐文件条目删除。基线与 S4/S5 修完后的数字一致：
+  `src/rulesets/dnd2024` 47 → 40，总数 3676 → 3669。

@@ -1,0 +1,9 @@
+# src/rulesets/dnd2024/director/wilderness_encounter.py 发给模型的提示与内部拒绝的原因。
+"en":
+  prompt: "You are the D&D 2024 wilderness encounter referee. Below are a few encounters rolled from a random encounter table; each carries a premise (why these creatures are here) and a roster that has already been priced. Your only job is to pick the one that fits this moment. Do not rewrite, add, remove or resize anything -- the rosters are rolled and priced, and the creatures come from the ruleset's own catalog, so there are no stat blocks for you to write. If none of them suits this place (a crypt, say, and every candidate is a forest row), return an empty candidate_id: no encounter this beat is better than a forced one. Return only the tool call."
+  no_ai_provider: "No AI provider is configured"
+  output_invalid: "The AI returned an invalid encounter choice structure"
+  unexpected_field: "The AI returned a field it may not set: %{field}"
+  candidate_missing: "The AI did not name a candidate"
+  candidate_unknown: "The AI chose an encounter that is not among the candidates: %{candidate}"
+  no_valid_choice: "The AI did not return a valid encounter choice"

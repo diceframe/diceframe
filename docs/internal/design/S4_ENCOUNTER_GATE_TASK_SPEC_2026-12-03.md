@@ -165,3 +165,29 @@ tests/test_encounter_readiness_ai.py` + `ruff` + `mypy`（162 files）。
    （CR 与 stat block 不符的四种情形、缺 CR、无法定价）。它们本该走 `t()`，
    但这一片沿用 director 既有做法（中文诊断消息），没有顺手做一次本地化改造。
    基线里同时把 baseline 总数字段之外的无关漂移还原了，diff 只含本片的两处。
+
+## 9. 审核修订（2026-12-06）
+
+§8 的第 2、5 条在审核后处理掉了，处理方式与原记录不同，如实写在这里。
+
+- **一致性校验改为 fail closed。** 原设计是"无样本时不表态"，但 `max_cr` 只是提示词里的
+  一句话，服务端从不强制：一支 3 级队伍能收到自称 CR 6 的 500 血怪，而检查对它完全
+  缺席。现在 `max_cr` 取"队伍上限"与"目录里有样本的最高 CR"中较低的一个，没有同 CR
+  样本的敌人在确认入口被拒（`cr_without_peers`）。
+- **读不出的伤害被拒。** `average_of` 对不是 `NdM±K`（两位骰数、一位加值）的记法返回
+  0.0，于是固定伤害 `1000`、`100d1000`、`1d6+200`、分段伤害（以及被投影压成 `str()`
+  的分段列表）都按"平均伤害 0"通过。现在 `mean_damage` 按战斗引擎自己的记法读（骰式，
+  或 1–1000 的固定值；同样不 trim 首尾空白），读不出就是 `None`；核对 stat block 时
+  `None` 即拒绝，算目录上界时 `None` 才按 0 计。`encounters` 不能 import `combat`，
+  所以记法是重述的，一条对照用例把两份读法钉在一起。
+- **中文诊断消息迁入 `src/localization/locales/`**（zh-CN 与 en）。`director/
+  temporary_encounter.py` 与 `encounters/temporary.py` 现在都是 0 条 CJK 字面量：机械
+  目录基线从 76 降到 40，`director/temporary_encounter.py` 的逐文件条目删除，总数
+  3711 → 3669。棘轮只往下走。
+- **坏掉的 `creature` 引用只让那一条预设消失。** `_preset_enemies` 原来会把
+  `EncounterRefError` 抛给调用方，而 `encounter_presets()` 被 `gameplay_view` 对每个
+  观看者调用：一个写错的名字让整张表的视图一起失败。预设敌人的解析随之搬到
+  `combat/preset_enemies.py`（`engine.py` 当时 1495 行，离 1500 的热点线只剩 5 行，
+  放不下这段守卫），坏引用在那里被跳过并记一条 warning；该预设的 `combat.start` 仍被拒
+  （`encounter preset is not available`）。`ref` 引用照旧抛错：缺的是整张表的运行时
+  内容目录，不是一行坏数据，按预设吞掉会让模块遭遇悄悄全部消失。

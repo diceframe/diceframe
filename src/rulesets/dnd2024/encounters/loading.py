@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .budget import EncounterBudget, EncounterBudgetError
-from .tables import EncounterTable, EncounterTableError
+from .tables import EncounterTable, EncounterTableError, creatures
 
 
 def load_budget(bundle: Any) -> EncounterBudget:
@@ -71,5 +71,14 @@ def load_table(bundle: Any, table_id: str) -> EncounterTable:
     for entity in bundle.list("encounter_table"):
         if not isinstance(entity, dict) or str(entity.get("id") or "") != table_id:
             continue
-        return EncounterTable.from_entity(entity)
+        table = EncounterTable.from_entity(entity)
+        # 表能写出的怪，目录里必须真的有。掷到一个不存在的名字是"这张表坏了"，
+        # 该在装载口说清楚，而不是在某个叙事回合中间变成一个 KeyError。
+        unknown = sorted(set(creatures(table)) - set(monster_records(bundle)))
+        if unknown:
+            raise EncounterTableError(
+                f"encounter table {table_id!r} names creatures the catalog does "
+                "not have: " + ", ".join(unknown)
+            )
+        return table
     raise EncounterTableError(f"bundle declares no encounter table {table_id!r}")
