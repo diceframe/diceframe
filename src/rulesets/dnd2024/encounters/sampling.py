@@ -27,6 +27,11 @@ class SampledEncounter:
     #: Whether the budget forced a cut. Not part of equality: two encounters
     #: with the same roster are the same encounter whether or not we trimmed.
     trimmed: bool = field(default=False, compare=False)
+    #: The row could not be trimmed into the budget at all -- a single creature
+    #: that already costs more than the party can meet. Callers must refuse
+    #: these rather than run them; ``verdict.blocked`` answers a different
+    #: question (the hard guards) and is False for a merely expensive bear.
+    over_budget: bool = field(default=False, compare=False)
 
 
 def sample_encounter(
@@ -39,11 +44,12 @@ def sample_encounter(
     rng: Any,
 ) -> SampledEncounter:
     row, roster = sample_row(table, environment, tier, rng)
-    trimmed_roster, cut = _trim_to_budget(roster, budget, levels, catalog)
+    trimmed_roster, cut, over_budget = _trim_to_budget(roster, budget, levels, catalog)
     verdict = verdict_of(trimmed_roster, levels, budget, catalog)
     return SampledEncounter(
         environment=environment, tier=tier, premise=row.premise,
         roster=tuple(trimmed_roster), verdict=verdict, trimmed=cut,
+        over_budget=over_budget,
     )
 
 
@@ -52,42 +58,42 @@ def _trim_to_budget(
     budget: EncounterBudget,
     levels: Sequence[int],
     catalog: Mapping[str, Mapping[str, Any]],
-) -> tuple[list[dict[str, Any]], bool]:
-    """Shave counts until the high-tier budget is met; never remove the last one.
+) -> tuple[list[dict[str, Any]], bool, bool]:
+    """Shave the row's tail until the high-tier budget is met; never end with none.
 
-    Order matters: the row's *last* entries are its "and" clauses (goblins *and
-    their wolves*), so they are the first to go when the party is small. Within
-    one entry we reduce its count, which keeps the row's identity intact.
+    Order matters, and it is about the row's own grammar: the *last* entry is
+    the "and" clause ("goblins **and their wolves**"), so it shrinks first and
+    the creature the row is about survives longest. Choosing by XP instead
+    looked fair and produced "one goblin leading three wolves" whenever the two
+    tied, which is a different encounter, not a smaller one.
+
+    Nothing is ever removed below one: a lone bear stays a bear, and when even
+    that is over budget the row is reported as ``over_budget`` rather than
+    silently turned into no encounter at all.
     """
 
     ceiling = budget.party_budget(levels, "high")
     entries = [dict(entry) for entry in roster]
     cut = False
-    while entries:
-        total = sum(
+
+    def total_xp() -> int:
+        return sum(
             creature_xp(_record(entry, catalog), budget) * int(entry["count"])
             for entry in entries
         )
-        if total <= ceiling:
-            break
-        # Reducing a count keeps more of the row than dropping the entry.
-        reduced = False
-        for entry in sorted(entries, key=lambda e: -_xp_of(e, budget, catalog)):
-            if int(entry["count"]) > 1:
-                entry["count"] = int(entry["count"]) - 1
-                reduced = True
-                cut = True
-                break
-        if reduced:
+
+    while entries and total_xp() > ceiling:
+        last = entries[-1]
+        if int(last["count"]) > 1:
+            last["count"] = int(last["count"]) - 1
+            cut = True
             continue
         if len(entries) > 1:
             entries.pop()
             cut = True
             continue
-        # One creature alone is over budget: leave it to the caller as blocked
-        # rather than silently replacing the encounter with nothing.
         break
-    return entries, cut
+    return entries, cut, bool(entries) and total_xp() > ceiling
 
 
 def _record(
@@ -101,10 +107,3 @@ def _record(
         # 说成"引擎崩了"。
         raise EncounterTableError(f"unknown creature: {creature_id!r}")
     return record
-
-
-def _xp_of(
-    entry: Mapping[str, Any], budget: EncounterBudget,
-    catalog: Mapping[str, Mapping[str, Any]],
-) -> int:
-    return creature_xp(_record(entry, catalog), budget)

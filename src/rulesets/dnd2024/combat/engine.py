@@ -38,6 +38,7 @@ from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch
 
 
 from .effect_items import ORDER_GM, EffectSource, render_effect
+from .statblock import attack_label
 from .availability import CombatAvailabilityMixin
 from .conditions import CombatConditionsMixin
 from .environment import CombatEnvironmentMixin
@@ -998,7 +999,8 @@ class Dnd2024CombatEngine(
                     attack_id = str(attack.get("id") or "")
                     # 目录带来的 name 是权威文案；没有 label 时不能退化成裸 id。
                     attack["name"] = str(
-                        attack_labels.get(attack_id) or attack.get("name") or attack_id
+                        attack_label(attack_labels, attack_id)
+                        or attack.get("name") or attack_id
                     )
             self._validate_enemies(preset["enemies"])
             result.append(preset)

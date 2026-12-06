@@ -21,8 +21,8 @@ if str(ROOT) not in sys.path:
 
 from src.rulesets.bundle import RulesetBundleLoader  # noqa: E402
 from src.rulesets.dnd2024.encounters import (  # noqa: E402
-    DIFFICULTIES,
     load_budget,
+    tier_for_label,
     verdict_of,
 )
 from src.rulesets.dnd2024.monsters.catalog import MonsterCatalog  # noqa: E402
@@ -30,24 +30,6 @@ from src.rulesets.dnd2024.monsters.catalog import MonsterCatalog  # noqa: E402
 #: References that point at nothing. A preset that cannot be resolved can never
 #: start, so this is reported and (under ``--strict``) fails the run.
 UNRESOLVED: list[str] = []
-
-#: The content vocabulary is four labels; the budget vocabulary is four tiers.
-#: ``beyond`` is not a tier a designer writes, it is what the numbers say when
-#: the high budget is exceeded -- so it never matches a label, by design.
-LABEL_TO_TIER = {
-    "story": "low",
-    "standard": "moderate",
-    "challenging": "high",
-    "lethal": "beyond",
-}
-
-
-def expected_tier(label: str) -> str:
-    """Labels may already be budget tiers; accept both vocabularies."""
-
-    if label in DIFFICULTIES:
-        return label
-    return LABEL_TO_TIER.get(label, "")
 
 
 def _bundle():
@@ -141,7 +123,7 @@ def main() -> int:
     print(f"  {'encounter':<28} {'declared':<12} {'computed':<10} {'xp':>7}  verdict")
     mismatches = 0
     for name, declared, computed, xp, blocked in rows:
-        expected = expected_tier(declared)
+        expected = tier_for_label(declared)
         same = expected == computed
         if not same:
             mismatches += 1

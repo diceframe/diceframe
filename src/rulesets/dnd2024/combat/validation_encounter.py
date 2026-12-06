@@ -60,7 +60,12 @@ class CombatValidationEncounterMixin:
 
         if not isinstance(enemies, list) or not enemies:
             return
-        result = self._encounter_pricing(instance).price(enemies)
+        try:
+            result = self._encounter_pricing(instance).price(enemies)
+        except EncounterBudgetError as exc:
+            # 定价层自己的拒绝（空队伍、非法的 roster 形状）也是一句"不能开"，
+            # 不能以裸异常穿出 intent 校验——那不是引擎错误，是输入不合格。
+            raise CombatIntentError(str(exc)) from None
         if result.unpriced:
             if requires_pricing:
                 # AI 生成的遭遇必须能定价：模型给了 stat block 却没给 CR，

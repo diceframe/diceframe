@@ -17,12 +17,15 @@ from .budget import (
     difficulty_of,
     normalize_cr,
     party_budget,
+    LABEL_TIERS,
     party_levels_from_instance,
     roster_xp,
+    tier_for_label,
     verdict_of,
 )
 from .gate import EncounterPricing, GateResult, PeerBounds, peer_bounds
 from .loading import load_budget, load_table, monster_records
+from .preview import EncounterPreview, preview_encounter_start, preview_roster
 from .refs import EncounterRefError, resolve_creature_refs, uses_creature_refs
 from .sampling import SampledEncounter, sample_encounter
 from .tables import (
@@ -37,10 +40,12 @@ from .tables import (
 
 __all__ = [
     "DIFFICULTIES",
+    "LABEL_TIERS",
     "TIERS",
     "EncounterBudget",
     "EncounterBudgetError",
     "EncounterPricing",
+    "EncounterPreview",
     "EncounterRefError",
     "GateResult",
     "Guards",
@@ -61,11 +66,14 @@ __all__ = [
     "load_table",
     "monster_records",
     "peer_bounds",
+    "preview_encounter_start",
+    "preview_roster",
     "resolve_creature_refs",
     "roll_notation",
     "roster_xp",
     "sample_encounter",
     "sample_row",
+    "tier_for_label",
     "uses_creature_refs",
     "verdict_of",
 ]

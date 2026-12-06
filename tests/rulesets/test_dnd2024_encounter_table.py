@@ -158,12 +158,33 @@ def test_a_single_creature_over_budget_is_reported_not_dropped(shipped, table) -
         SequenceRng([99]),   # 98-100 = 1 只棕熊
     )
     assert len(sampled.roster) == 1
-    assert sampled.verdict.blocked or sampled.verdict.difficulty == "beyond"
+    assert sampled.over_budget is True
+    assert sampled.verdict.difficulty == "beyond"
 
 
 def test_an_unknown_environment_is_an_error(table) -> None:
     with pytest.raises(EncounterTableError):
         table.rows("tundra", "1-4")
+
+
+def test_the_and_clause_is_shaved_before_the_creature_the_row_is_about(shipped, table) -> None:
+    """先减 "and their wolves"，再减哥布林——行说的是哥布林。
+
+    按 XP 挑要减的那一项时，两者都是 50 XP，稳定排序先减哥布林，于是滚出
+    "一只哥布林领着三只狼"：那不是这一行变小了，是换了一场遭遇。
+    """
+
+    budget = load_budget(shipped)
+    sampled = sample_encounter(
+        table, budget, (1,), _catalog(), "forest", "1-4",
+        SequenceRng([80, 4, 3]),   # 78-83 = 哥布林 2d4=4 与狼 1d3=3
+    )
+    assert sampled.roster == ({"creature_id": "goblin-warrior", "count": 2},)
+    assert sampled.trimmed is True
+    assert sampled.over_budget is False
+
+
+# ---- 审核修订 ----
 
 
 def _one_row_table(**row: object) -> dict:

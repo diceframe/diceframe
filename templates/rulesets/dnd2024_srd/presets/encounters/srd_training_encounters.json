@@ -8,7 +8,7 @@
   "presets": [
     {
       "id": "goblin_patrol",
-      "difficulty": "low",
+      "difficulty": "story",
       "enemies": [
         {
           "id": "goblin-warrior-1",
@@ -19,7 +19,7 @@
     },
     {
       "id": "crypt_pair",
-      "difficulty": "low",
+      "difficulty": "story",
       "enemies": [
         {
           "id": "skeleton-1",

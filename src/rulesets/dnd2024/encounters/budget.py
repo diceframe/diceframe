@@ -27,6 +27,27 @@ TIERS = ("low", "moderate", "high")
 #: leaves open-ended. Naming it is what lets callers refuse instead of guessing.
 DIFFICULTIES = ("low", "moderate", "high", "beyond")
 
+#: What a designer's label is supposed to mean, in budget terms.
+#:
+#: Preset ``difficulty`` is a word someone typed about intent; the tier is what
+#: the numbers say. Keeping the two vocabularies apart is deliberate -- a
+#: preview reports both and never translates one into the other -- but an audit
+#: still needs a stated convention to call a label a lie. That convention is
+#: this table, and only this table: the tier words are not labels, so a preset
+#: written as ``"low"`` is a vocabulary error rather than an accepted alias.
+LABEL_TIERS: Mapping[str, str] = {
+    "story": "low",
+    "standard": "moderate",
+    "challenging": "high",
+    "lethal": "beyond",
+}
+
+
+def tier_for_label(label: str) -> str:
+    """The tier a declared label stands for, or ``""`` for an unknown word."""
+
+    return LABEL_TIERS.get(str(label or "").strip(), "")
+
 #: CR is written as a label ("1/8"), not a number, and 0.125 compares fine.
 _CR_ALIASES = {"0.0": "0", "0.125": "1/8", "0.25": "1/4", "0.5": "1/2"}
 
@@ -204,21 +225,28 @@ def cr_value(cr: Any) -> float:
 
 
 def creature_xp(creature: Mapping[str, Any], budget: EncounterBudget) -> int:
-    """Catalog value first, CR table second, ``zero_cr_xp`` for the free ones.
+    """CR table first, a bare ``xp`` second, ``zero_cr_xp`` for the free ones.
 
-    A creature with neither ``xp`` nor a known ``cr`` is an error rather than a
-    zero: pricing it at 0 would quietly make a dragon free.
+    The order matters. A catalog record carries both and they agree, but an
+    inline stat block's ``xp`` is written by whoever wrote the block -- the same
+    caller that wrote its ``hp``. Pricing that first meant a roster could walk
+    through the budget gate by declaring ``"xp": 1`` next to a real CR, which is
+    exactly the "arrived by accident" case the gate exists for. CR is the field
+    the rules price by, so it decides whenever it is usable.
+
+    A creature with neither a known ``cr`` nor a positive ``xp`` is an error
+    rather than a zero: pricing it at 0 would quietly make a dragon free.
     """
 
+    cr = creature.get("cr")
+    if cr is not None and str(cr).strip() != "":
+        return budget.xp_for_cr(cr) or budget.zero_cr_xp
     raw_xp = creature.get("xp")
     if isinstance(raw_xp, int) and not isinstance(raw_xp, bool) and raw_xp > 0:
         return raw_xp
-    cr = creature.get("cr")
-    if cr is None or str(cr).strip() == "":
-        raise EncounterBudgetError(
-            f"creature {creature.get('id') or creature.get('name') or '?'} has no xp or cr"
-        )
-    return budget.xp_for_cr(cr) or budget.zero_cr_xp
+    raise EncounterBudgetError(
+        f"creature {creature.get('id') or creature.get('name') or '?'} has no xp or cr"
+    )
 
 
 # ---------------------------------------------------------------------------

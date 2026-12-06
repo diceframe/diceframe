@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import random
 from copy import deepcopy
 from pathlib import Path
 
@@ -15,6 +16,7 @@ import pytest
 
 from src.rulesets.bundle import RulesetBundleLoader
 from src.rulesets.dnd2024.combat.engine import Dnd2024CombatEngine
+from src.rulesets.dnd2024.combat.statblock import movement_budget
 from src.rulesets.dnd2024.combat.validation import validate_enemy_profiles
 from src.rulesets.dnd2024.encounters import (
     EncounterRefError,
@@ -22,6 +24,8 @@ from src.rulesets.dnd2024.encounters import (
     resolve_creature_refs,
 )
 from src.rulesets.dnd2024.play.contracts import EncounterAccess
+from src.engine.modules import ruleset_runtime
+from tests.rulesets.test_dnd2024_encounter_gate import _runtime_instance
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -176,6 +180,184 @@ def _bundle_with_preset(enemy: dict):
     catalog = deepcopy(bundle.get("encounter_catalog", "srd_training_encounters"))
     catalog["presets"] = [{"id": "inline_only", "difficulty": "low", "enemies": [enemy]}]
     return bundle, catalog
+
+
+def _start_preset(runtime, instance, preset_id: str) -> dict:
+    """开一场预设遭遇，返回 ``dnd2024.combat.started`` 事件里的敌人快照。"""
+
+    intent = {
+        "intent_id": f"preset-{preset_id}", "type": "combat.start",
+        "expected_version": int(ruleset_runtime.state(instance).get("version", 0) or 0),
+        "submitted_by": "gm", "encounter_preset_id": preset_id, "enemies": [],
+    }
+    resolved = runtime.resolve_intent(instance, intent, random.Random(7))
+    assert resolved["ok"] is True, resolved.get("error")
+    for event in resolved["event_batch"]["events"]:
+        if event["type"] == "dnd2024.combat.started":
+            return event
+    raise AssertionError("combat.start emitted no started event")
+
+
+def test_a_resolved_preset_keeps_the_catalog_walking_speed() -> None:
+    """引用不能把速度换成缺省 30：狼在目录里是 40，开战后还得是 40。
+
+    目录只给 ``speeds``，不给旧标量 ``speed``；结算层从前读
+    ``raw.get("speed", 30)``，于是 40 被 30 顶掉——同一只狼在野外 40、在
+    教学遭遇 30。``speed`` 是步行速度这一个事实，不能有第二个来源。
+    """
+
+    runtime, instance = _runtime_instance()
+    started = _start_preset(runtime, instance, "crypt_pair")
+    assert started["enemies"]["wolf-1"]["speed"] == 40
+    assert started["enemies"]["wolf-1"]["speeds"]["walk"] == 40
+    assert started["enemies"]["skeleton-1"]["speed"] == 30
+
+
+def _start_sandbox(runtime, instance, enemy: dict, tag: str) -> dict:
+    """以 sandbox 模式开一场单人遭遇，返回 started 事件里的敌人快照。"""
+
+    resolved = runtime.resolve_intent(instance, {
+        "intent_id": f"{tag}-start", "type": "combat.start",
+        "expected_version": int(ruleset_runtime.state(instance).get("version", 0) or 0),
+        "submitted_by": "gm", "mode": "sandbox", "enemies": [enemy],
+    }, random.Random(11))
+    assert resolved["ok"] is True, resolved.get("error")
+    started = next(
+        event for event in resolved["event_batch"]["events"]
+        if event["type"] == "dnd2024.combat.started"
+    )
+    return started["enemies"][enemy["id"]]
+
+
+def test_flight_is_another_kind_of_walking() -> None:
+    """飞行速度生效，只是表现为"另一种步行"：飞得快的单位移动力更高。
+
+    地图没有竖轴，飞行不产生第三种移动，但它确实让这只怪更快——所以预算
+    取 ``max(walk, fly)``。蝙蝠因此拿 30 尺，而不再是把它按在地上当作 5 尺的
+    爬虫（那是把它变慢，不是把飞行变成步行）。
+    """
+
+    runtime, instance = _runtime_instance()
+    bat = {
+        "id": "bat-1", "name": "Bat", "hp": 1, "armor_class": 12,
+        "speeds": {"walk": 5, "fly": 30},
+        "attacks": [{"id": "bite", "attack_bonus": 0, "damage": "1"}],
+    }
+    enemy = _start_sandbox(runtime, instance, bat, "bat")
+    assert enemy["speed"] == 30
+    # 原始速度表照旧完整投影，GM 仍看得见它只能飞。
+    assert enemy["speeds"] == {"walk": 5, "fly": 30}
+
+
+def test_a_flight_speed_slower_than_walking_does_not_lower_the_budget() -> None:
+    """飞得比走得慢时按走的算：预算是上限，不是平均数。"""
+
+    runtime, instance = _runtime_instance()
+    awkward = {
+        "id": "awkward-1", "name": "Awkward", "hp": 5, "armor_class": 12,
+        "speeds": {"walk": 30, "fly": 10},
+        "attacks": [{"id": "slam", "attack_bonus": 0, "damage": "1"}],
+    }
+    assert _start_sandbox(runtime, instance, awkward, "awkward")["speed"] == 30
+
+
+def test_a_creature_that_only_flies_still_moves() -> None:
+    """没有步行速度的怪物不能变成 0：它的飞行就是它的移动。"""
+
+    runtime, instance = _runtime_instance()
+    hovering = {
+        "id": "hover-1", "name": "Hovering", "hp": 5, "armor_class": 12,
+        "speeds": {"fly": 40},
+        "attacks": [{"id": "sting", "attack_bonus": 0, "damage": "1"}],
+    }
+    assert _start_sandbox(runtime, instance, hovering, "hover")["speed"] == 40
+
+
+def test_climb_and_swim_speeds_do_not_raise_the_budget() -> None:
+    """攀爬与游泳暂不表达——否则墙行术会让一只蛇在平地上跑 30 尺。
+
+    它们说的是"这类地形便宜"，而地图还不知道哪一格是墙、是水。把它们算进
+    预算不是补偿，是凭空造出一个规则上不存在的速度。
+    """
+
+    runtime, instance = _runtime_instance()
+    snake = {
+        "id": "snake-1", "name": "Snake", "hp": 5, "armor_class": 12,
+        "speeds": {"walk": 5, "climb": 30, "swim": 30},
+        "attacks": [{"id": "bite", "attack_bonus": 0, "damage": "1"}],
+    }
+    enemy = _start_sandbox(runtime, instance, snake, "snake")
+    assert enemy["speed"] == 5
+    assert enemy["speeds"] == {"walk": 5, "climb": 30, "swim": 30}
+
+
+def test_every_catalog_creature_is_priced_by_walking_or_flying_only() -> None:
+    """目录 176 只怪逐条核：预算 = max(walk, fly)，且从不偏高。
+
+    这条钉的是"以后别改成 ``max(speeds)``"。用真实目录而不是构造样本，因为
+    坑在数据里：39 只飞得比走得快，34 只走得比 15 尺慢，还有只给飞行速度的。
+    """
+
+    from src.rulesets.bundle import RulesetBundleLoader
+
+    bundle = RulesetBundleLoader(ROOT / "templates" / "rulesets").load("dnd2024_srd", "en")
+    records = monster_records(bundle)
+    assert len(records) > 150
+    faster_by_air = 0
+    #: 有怪物的攀爬 / 游泳 / 掘穴超过它的步行与飞行——这些正是会被
+    #: ``max(speeds)`` 误抬的样本。为零就说明这条用例在空转。
+    tempted = 0
+    for creature_id, record in records.items():
+        speeds = record.get("speeds") or {}
+        walk = int(speeds.get("walk", 0) or 0)
+        fly = int(speeds.get("fly", 0) or 0)
+        expected = max(walk, fly)
+        assert movement_budget(speeds) == expected, creature_id
+        if fly > walk:
+            faster_by_air += 1
+        if any(int(speeds.get(mode, 0) or 0) > expected for mode in ("climb", "swim", "burrow")):
+            tempted += 1
+    assert faster_by_air > 10, "目录里飞行更快的怪变少了，这条用例可能已失去意义"
+    assert tempted > 0, "没有一只怪的攀爬/游泳超过步行，这条规则没被数据考到"
+
+
+def test_a_resolved_preset_keeps_the_initiative_modifier_from_dex() -> None:
+    """先攻修正按敏捷派生：骷髅 +3、狼 +2，与旧内联副本逐字相同。
+
+    目录不带 ``initiative_modifier``，从前缺省 0，三只怪的先攻一起掉成 +0。
+    旧值本来就不是手填的，是敏捷的函数——所以派生，而不是要求内容补字段。
+    """
+
+    runtime, instance = _runtime_instance()
+    started = _start_preset(runtime, instance, "crypt_pair")
+    modifiers = {
+        row["actor_id"]: row["modifier"] for row in started["initiative_rolls"]
+        if row.get("kind") == "enemy"
+    }
+    assert modifiers == {"enemy:skeleton-1": 3, "enemy:wolf-1": 2}
+
+
+def test_a_resolved_preset_keeps_its_localized_names() -> None:
+    """名字与攻击名都要留在中文里：引用解析不能把 locale 一起丢掉。
+
+    解析后的记录只有战场 id（``wolf-1``），文案却是按目录 id 索引的；不带
+    ``profile_id`` 就查不到，界面上的狼会变回 "Wolf"。攻击同理：目录按实例
+    给 id 加后缀（``bite-0``），文案按基名（``bite``）索引。
+    """
+
+    bundle = RulesetBundleLoader(ROOT / "templates" / "rulesets").load(
+        "dnd2024_srd", "zh-CN",
+    )
+    engine = Dnd2024CombatEngine(bundle, EncounterAccess.sandbox())
+    enemies = {e["id"]: e for p in engine.encounter_presets() for e in p["enemies"]}
+    assert enemies["wolf-1"]["name"] == "狼"
+    assert enemies["skeleton-1"]["name"] == "骷髅"
+    assert enemies["goblin-warrior-1"]["name"] == "哥布林战士"
+    assert [a["name"] for a in enemies["goblin-warrior-1"]["attacks"]] == ["弯刀", "短弓"]
+    assert enemies["wolf-1"]["attacks"][0]["name"] == "啃咬"
+
+
+# ---- 审核修订 ----
 
 
 def test_a_broken_creature_ref_drops_only_its_own_preset(bundle) -> None:

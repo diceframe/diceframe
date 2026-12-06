@@ -23,6 +23,7 @@ from src.rulesets.dnd2024.features.resources import (
 )
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
+from . import statblock
 from .area_settlement import anchored_on_target
 from .check_modes import marked_target_id, sense_declarations
 from .obscurement import affecting_zones, zone_contains
@@ -240,9 +241,10 @@ class CombatViewMixin:
                 **({"form": deepcopy(form)} if form else {}),
             }
             if form.get("speeds"):
-                # `speed` 是移动结算读的那一个值；形态改了步行速度就得同步，
-                # 否则视图说 20 尺、回合预算还是 30 尺。
-                view["speed"] = int(form["speeds"].get("walk") or view["speed"])
+                # `speed` 是移动结算读的那一个值；形态改了速度就得同步，否则
+                # 视图说 20 尺、回合预算还是 30 尺。口径与敌人生成一致：步行
+                # 与飞行取高者，攀爬/游泳不参与（见 statblock.movement_budget）。
+                view["speed"] = statblock.movement_budget(form["speeds"]) or view["speed"]
             return view, None
         raise CombatIntentError("actor_id is invalid")
 
