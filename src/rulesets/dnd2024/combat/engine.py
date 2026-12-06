@@ -236,6 +236,13 @@ class Dnd2024CombatEngine(
                 "player_id": str(intent.get("submitted_by") or ""),
                 "ready": intent_type == "encounter.ready",
             })
+        elif intent_type == "encounter.dismiss":
+            # Who declined is part of the record; the reducer only needs that it
+            # was declined, against the request that was pending at this version.
+            events.append({
+                "type": "dnd2024.encounter.request.dismissed",
+                "dismissed_by": str(intent.get("submitted_by") or ""),
+            })
         elif intent_type == "combat.start":
             # The catalog is authoritative.  The client may select a preset, but
             # it must never be able to alter the enemy stat block in the event.
@@ -447,8 +454,9 @@ class Dnd2024CombatEngine(
         The rule is not "one free action then close": it is that the window
         belongs to one instant of the turn.  So every intent the engine can
         settle closes it, including the activation itself and ``end_turn`` --
-        an exclusion list only for messages, readiness pings, the start of the
-        combat (which is the intent that *opens* it) and its end.
+        an exclusion list only for messages, readiness pings, a dismissed
+        request, the start of the combat (which is the intent that *opens* it)
+        and its end.
         """
 
         window = (combat.get("economy") or {}).get("turn_start_window")
@@ -457,7 +465,7 @@ class Dnd2024CombatEngine(
         intent_type = str(intent.get("type") or "")
         if intent_type in {
             "combat.start", "combat.end", "combat.message",
-            "encounter.ready", "encounter.unready",
+            "encounter.ready", "encounter.unready", "encounter.dismiss",
         }:
             return []
         return [{

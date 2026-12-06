@@ -299,12 +299,19 @@ class CombatAvailabilityMixin:
         if combat.get("status") != "active":
             actions: list[dict[str, Any]] = []
             request = state.get("encounter_request")
+            # `request` 是那条待确认的请求；没有待确认的就是 None。
+            if isinstance(request, dict) and request.get("status") != "pending":
+                request = None
+            if viewer_is_gm and request is not None:
+                # 撤销入口跟着请求一起出现、一起消失：请求在等 GM 点头，也得让
+                # GM 摇得了头。它不看 can_start——剧情不让开打的那一步，一个
+                # 待确认的请求同样该能被撤掉，否则它会把后面的请求一直堵住。
+                actions.append({
+                    "type": "encounter.dismiss", "label": "Dismiss encounter",
+                    "expected_version": version,
+                })
             required_ids = set(required_encounter_player_ids(instance))
-            if (
-                isinstance(request, dict)
-                and request.get("status") == "pending"
-                and actor_id in required_ids
-            ):
+            if request is not None and actor_id in required_ids:
                 ready_ids = {
                     str(item) for item in request.get("ready_player_ids") or [] if str(item)
                 }

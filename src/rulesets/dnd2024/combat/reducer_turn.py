@@ -39,6 +39,19 @@ def _reduce_encounter_readiness_changed(
     request["ready_player_ids"] = sorted(ready_ids)
 
 
+def _reduce_encounter_request_dismissed(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    state = snapshot["ruleset_state"]
+    request = state.get("encounter_request")
+    if not isinstance(request, dict) or request.get("status") != "pending":
+        raise EventBatchError("encounter dismissal has no pending request")
+    # 与 ``combat.start`` 落地后那次清除同形：请求走了，跟着它记账的就绪名单
+    # 一起走。不留"已撤销"的墓碑——读这个键的地方只认 pending，而"没有请求"
+    # 是每一条读路径本来就要处理的形状。
+    state.pop("encounter_request", None)
+
+
 def _reduce_combat_player_joined(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
@@ -255,6 +268,7 @@ def _reduce_decision_cleared(
 
 TURN_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.encounter.readiness.changed": _reduce_encounter_readiness_changed,
+    "dnd2024.encounter.request.dismissed": _reduce_encounter_request_dismissed,
     "dnd2024.combat.player_joined": _reduce_combat_player_joined,
     "dnd2024.combat.started": _reduce_combat_started,
     "dnd2024.combat.ended": _reduce_combat_ended,

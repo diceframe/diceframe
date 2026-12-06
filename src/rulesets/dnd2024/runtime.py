@@ -1286,8 +1286,8 @@ class Dnd2024Runtime:
         prepared = deepcopy(intent)
         intent_type = str(prepared.get("type") or "")
         if intent_type in {
-            "encounter.ready", "encounter.unready", "combat.start", "combat.end",
-            "combat.message", "decision.resolve",
+            "encounter.ready", "encounter.unready", "encounter.dismiss",
+            "combat.start", "combat.end", "combat.message", "decision.resolve",
         }:
             prepared.pop("actor_id", None)
         elif not requester_is_gm:
