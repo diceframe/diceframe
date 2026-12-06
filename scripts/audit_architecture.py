@@ -207,7 +207,9 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
     # a catalog does not drag the whole engine in. `pending_movement` (the
     # resume half of an interrupted move) joined with it: it is the same
     # position.changed path and belongs beside `area_settlement`, not in
-    # `resolution`.
+    # `resolution`. `director.temporary_encounter` left in S4 when the encounter
+    # bounds moved to `encounters.temporary`: combat no longer imports the
+    # director at all, and the two changes cancel out in the count.
     frozenset({
         "src.rulesets.dnd2024.combat",
         "src.rulesets.dnd2024.combat.area_settlement",
@@ -237,7 +239,6 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.combat.validation_forms",
         "src.rulesets.dnd2024.combat.validation_spells",
         "src.rulesets.dnd2024.combat.view",
-        "src.rulesets.dnd2024.director.temporary_encounter",
     }),
     # dnd2024: combat.catalog <-> items activation/charges (3 modules)
     frozenset({

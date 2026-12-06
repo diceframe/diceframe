@@ -9,7 +9,7 @@
     "src/commands": 693,
     "src/compat": 53,
     "src/content": 22,
-    "src/creator": 54,
+    "src/creator": 53,
     "src/docker_launcher": 9,
     "src/engine": 176,
     "src/engine/intent": 6,
@@ -28,14 +28,14 @@
     "src/plugin_sdk": 24,
     "src/rules": 51,
     "src/rulesets": 37,
-    "src/rulesets/dnd2024": 76,
-    "src/tts": 49,
+    "src/rulesets/dnd2024": 40,
+    "src/tts": 48,
     "src/web_transport": 40,
     "src/web_transport/certificates": 52,
     "src/webui": 166,
     "src/webui/map_domain": 9,
-    "src/webui/routes": 38,
-    "src/webui/services": 578
+    "src/webui/routes": 37,
+    "src/webui/services": 575
   },
   "mechanics": {
     "src/engine/character_utils.py": 27,
@@ -66,7 +66,6 @@
     "src/rulesets/dnd2024/character/reconciliation.py": 3,
     "src/rulesets/dnd2024/director/decision_resolver.py": 3,
     "src/rulesets/dnd2024/director/planner.py": 2,
-    "src/rulesets/dnd2024/director/temporary_encounter.py": 36,
     "src/rulesets/dnd2024/narrative_health.py": 2,
     "src/rulesets/dnd2024/play/timeline.py": 21,
     "src/rulesets/dnd2024/runtime.py": 1,
@@ -76,5 +75,5 @@
     "src/rulesets/sequential_actions.py": 7,
     "src/rulesets/stdio_transport.py": 6
   },
-  "total": 3711
+  "total": 3669
 }

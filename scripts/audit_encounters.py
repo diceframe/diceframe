@@ -27,6 +27,10 @@ from src.rulesets.dnd2024.encounters import (  # noqa: E402
 )
 from src.rulesets.dnd2024.monsters.catalog import MonsterCatalog  # noqa: E402
 
+#: References that point at nothing. A preset that cannot be resolved can never
+#: start, so this is reported and (under ``--strict``) fails the run.
+UNRESOLVED: list[str] = []
+
 #: The content vocabulary is four labels; the budget vocabulary is four tiers.
 #: ``beyond`` is not a tier a designer writes, it is what the numbers say when
 #: the high budget is exceeded -- so it never matches a label, by design.
@@ -60,11 +64,20 @@ def _catalog(bundle) -> dict[str, dict]:
 
 
 def _roster_for(name: str, enemies: list[dict], catalog: dict) -> list[dict]:
-    """Presets inline their enemies; module encounters reference profiles."""
+    """Presets reference the monster catalog or inline a block; modules use profiles."""
 
     roster: list[dict] = []
     for enemy in enemies:
         if not isinstance(enemy, dict):
+            continue
+        if enemy.get("creature"):
+            # {creature: <catalog id>} -> the catalog is the only source of truth.
+            target = str(enemy["creature"])
+            if target in catalog:
+                roster.append({"creature_id": target, "count": 1})
+            else:
+                print(f"  ! {name}: unresolved creature {target!r}")
+                UNRESOLVED.append(f"{name}:{target}")
             continue
         ref = enemy.get("ref")
         if isinstance(ref, dict):
@@ -75,6 +88,7 @@ def _roster_for(name: str, enemies: list[dict], catalog: dict) -> list[dict]:
                 roster.append({"creature_id": target, "count": count})
             else:
                 print(f"  ! {name}: unresolved creature ref {target!r}")
+                UNRESOLVED.append(f"{name}:{target}")
             continue
         if "creature_id" in enemy:
             roster.append(enemy)
@@ -137,7 +151,13 @@ def main() -> int:
         print("  (no encounters in this bundle)")
     if mismatches:
         print(f"\n{mismatches} encounter(s) disagree with their declared difficulty.")
-    return 1 if (args.strict and mismatches) else 0
+    if UNRESOLVED:
+        print(f"\n{len(UNRESOLVED)} unresolved creature reference(s):")
+        for item in UNRESOLVED:
+            print(f"  - {item}")
+    if args.strict and (mismatches or UNRESOLVED):
+        return 1
+    return 0
 
 
 if __name__ == "__main__":

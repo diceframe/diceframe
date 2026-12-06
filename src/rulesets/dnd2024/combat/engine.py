@@ -27,7 +27,7 @@ from src.rulesets.dnd2024.character.reconciliation import (
     merge_live_character_projection,
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
-from src.rulesets.dnd2024.content.encounter import expand_encounter_enemies
+from src.rulesets.dnd2024.encounters import monster_records
 from src.rulesets.dnd2024.features.combat import spell_slot_count
 from src.rulesets.dnd2024.features.models import SpellSlotCost, TURN_START_TIMING
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
@@ -61,6 +61,7 @@ from .primitives import (
     enemy_actor as _enemy_actor,
     player_actor as _player_actor,
 )
+from .preset_enemies import resolve_preset_enemies
 from .reducer import CombatReducerMixin
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
@@ -952,6 +953,9 @@ class Dnd2024CombatEngine(
         )
         result: list[dict[str, Any]] = []
         seen_preset_ids: set[str] = set()
+        # 目录只读一次：``_preset_enemies`` 会对每个预设调用，而 176 条记录的
+        # 映射在这条路径上是稳定数据。
+        creature_records = monster_records(self.bundle)
         for raw in [
             *(catalog.get("presets") or []),
             *self._module_presets(),
@@ -976,7 +980,15 @@ class Dnd2024CombatEngine(
             preset["description"] = str(
                 text.get("description") or preset.get("description") or ""
             )
-            preset["enemies"] = self._preset_enemies(preset)
+            enemies = resolve_preset_enemies(
+                preset, creature_records,
+                content_catalog=self.content_catalog, content_source=self.content_source,
+            )
+            if enemies is None:
+                # 这一条预设的 ``creature`` 引用坏了：它不进目录（见 ``resolve_preset_enemies``），
+                # 所以 ``_preset`` 找不到它、``combat.start`` 会拒；表上的其余一切照常。
+                continue
+            preset["enemies"] = enemies
             for enemy in preset["enemies"]:
                 profile_id = str(enemy.pop("profile_id", "") or "")
                 enemy["name"] = str(
@@ -984,37 +996,13 @@ class Dnd2024CombatEngine(
                 )
                 for attack in enemy.get("attacks") or []:
                     attack_id = str(attack.get("id") or "")
-                    attack["name"] = str(attack_labels.get(attack_id) or attack_id)
+                    # 目录带来的 name 是权威文案；没有 label 时不能退化成裸 id。
+                    attack["name"] = str(
+                        attack_labels.get(attack_id) or attack.get("name") or attack_id
+                    )
             self._validate_enemies(preset["enemies"])
             result.append(preset)
         return result
-
-    def _preset_enemies(self, preset: dict[str, Any]) -> list[dict[str, Any]]:
-        """Enemy instances for one preset: module ContentRefs or inline statblocks.
-
-        FIX-03 §5.3：引用式敌人（``enemies[].ref``）经运行时内容目录解析为
-        canonical enemy 实例；内联 statblock（v1 冒险包）原样保留。解析失败
-        fail closed —— 绝不用别的怪物顶上。
-        """
-
-        enemies = preset.get("enemies")
-        if not isinstance(enemies, list):
-            return []
-        if not any(isinstance(entry, dict) and entry.get("ref") for entry in enemies):
-            return deepcopy(enemies)
-        catalog = self.content_catalog
-        if catalog is None:
-            raise CombatIntentError(
-                "module encounter requires the runtime content catalog"
-            )
-        refs = [entry for entry in enemies if isinstance(entry, dict)]
-        if len(refs) != len(enemies):
-            raise CombatIntentError("encounter enemy entry must be an object")
-        return expand_encounter_enemies(
-            catalog,
-            refs,
-            default_source=str(preset.get("source_ref") or self.content_source or ""),
-        )
 
     def _module_presets(self) -> list[dict[str, Any]]:
         """Encounter presets contributed by the runtime content catalog (§5.3)."""

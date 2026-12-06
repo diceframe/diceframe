@@ -28,8 +28,10 @@ from src.rulesets.dnd2024.combat.primitives import size_at_most
 from src.rulesets.dnd2024.combat.validation import validate_enemy_profiles
 from src.rulesets.dnd2024.director.temporary_encounter import (
     normalize_temporary_encounter,
-    validate_final_temporary_enemies,
 )
+from src.rulesets.dnd2024.encounters import monster_records, resolve_creature_refs
+from src.rulesets.dnd2024.encounters.temporary import validate_final_temporary_enemies
+from src.rulesets.dnd2024.encounters import EncounterPricing
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from test_dnd2024_channel_control import _cleric_sheet, _enemy, _setup, _start
@@ -224,11 +226,14 @@ def test_unknown_fields_fail_closed_and_are_all_named() -> None:
 # ---------------------------------------------------------------------------
 
 def test_the_shipped_samples_carry_their_new_facts() -> None:
-    catalog = Dnd2024Runtime().load_bundle(LOCALE).get(
-        "encounter_catalog", "srd_training_encounters",
-    )
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    catalog = bundle.get("encounter_catalog", "srd_training_encounters")
+    # S1：预设不再内联 stat block，机制事实来自目录；解析后的形状才是开战形状。
+    records = monster_records(bundle)
     enemies = [
-        enemy for preset in catalog["presets"] for enemy in preset["enemies"]
+        enemy
+        for preset in catalog["presets"]
+        for enemy in resolve_creature_refs(records, preset["enemies"])
     ]
     validate_enemy_profiles(deepcopy(enemies))
     by_id = {enemy["id"]: enemy for enemy in enemies}
@@ -262,15 +267,18 @@ def test_the_ai_confirm_path_keeps_the_facts_and_drops_the_noise() -> None:
     **丢弃**（模型总会多写几个键），两者都过同一份 validate_enemy_profiles。
     """
 
-    instance = _setup(_sheet())[1]
-    validate_final_temporary_enemies(instance, [_profile(size="medium", cr="1/4")])
+    engine, instance = _setup(_sheet())
+    pricing = EncounterPricing.for_instance(instance, engine.bundle)
+    # 80 HP / AC 12 的怪物在 CR 2 的样本范围内；CR 1/4 就属于谎报了。
+    validate_final_temporary_enemies(pricing, [_profile(size="medium", cr="2")])
 
     noisy = _profile(size="large", cr="2", traits=["nimble"], xp=450)
-    validate_final_temporary_enemies(instance, [noisy])  # 不因噪声整场拒绝
+    validate_final_temporary_enemies(pricing, [noisy])  # 不因噪声整场拒绝
 
-    # 这一层只挡"数值失控"，形状由 combat.start 的权威校验兜底——所以坏 CR
-    # 在这里静默通过、在真正开战时被拒，两处都不能少。
-    validate_final_temporary_enemies(instance, [_profile(cr="2.5")])
+    # 这一层也拒绝"算不出价"的 CR（`2.5` 不在 XP 表里），因为放行它等于让
+    # 一场遭遇绕过预算；形状问题仍由 combat.start 的权威校验兜底。
+    with pytest.raises(Exception, match="挑战等级"):
+        validate_final_temporary_enemies(pricing, [_profile(cr="2.5")])
     with pytest.raises(Exception):
         validate_enemy_profiles([_profile(cr="2.5")])
 

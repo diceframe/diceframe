@@ -1,0 +1,12 @@
+# src/rulesets/dnd2024/director/temporary_encounter.py 发给模型的提示与返回给请求方的错误。
+"en":
+  prompt: "You are the D&D 2024 temporary encounter generator. Based on the current fiction, adventure step, opposition, and party, propose one normal-difficulty free encounter expected to last 2-5 rounds (the GM explicitly requested a temporary encounter). Enemies must be simple stat blocks the combat engine fully supports: move, attack, dodge, end turn — no spells, legendary actions, lair actions, complex passives, or new mechanics. Every enemy must state an SRD challenge rating (cr): the difficulty of the encounter is the sum of its creatures' XP, and XP is looked up from cr alone, so cr is the price tag and not a comment. Keep the total XP within encounter_budget.xp_budget and every individual cr at or below max_cr. The stat block must match the cr it claims: hit points, armor class, attack bonus and average damage should sit inside the range of SRD creatures at that cr — do not write a deadly creature and label it low cr. Keep every value inside the given ranges, write damage as dice expressions, and make ids unique. Return only the tool call."
+  output_invalid: "The AI returned an invalid temporary encounter structure"
+  enemy_count_invalid: "A temporary encounter needs 1 to %{max} enemies"
+  enemy_data_invalid: "Enemy data is invalid"
+  enemy_fallback_name: "Enemy %{index}"
+  enemy_needs_attacks: "Enemy %{name} needs 1 to 3 attacks"
+  enemy_attack_data_invalid: "Enemy %{name} has invalid attack data"
+  attack_fallback_name: "Attack %{index}"
+  no_ai_provider: "No AI provider is configured"
+  no_valid_structure: "The AI did not return a valid temporary encounter structure"

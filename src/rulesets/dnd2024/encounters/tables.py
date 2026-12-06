@@ -191,6 +191,69 @@ def creatures(table: EncounterTable) -> tuple[str, ...]:
     return tuple(sorted(names))
 
 
+#: One damage formula as the combat engine reads it (``combat/action_adapter.py``):
+#: a dice expression, or a flat amount. This package cannot import the combat
+#: module -- combat validation already imports it -- so the notation is restated
+#: here, and a parity test keeps the two readings the same.
+_FORMULA_DICE_RE = re.compile(r"^(\d{1,3})d(\d{1,4})([+-]\d+)?$")
+_FORMULA_FLAT_RE = re.compile(r"^[1-9]\d{0,3}$")
+
+
+def mean_damage(notation: Any) -> float | None:
+    """Expected value of one damage formula; ``None`` when it is not one.
+
+    Unreadable is a different answer from zero: zero is a creature that hits for
+    nothing, unreadable is damage nobody has priced. The caller decides which
+    ones it may shrug at.
+
+    Read exactly as the engine reads it, whitespace included: the engine's
+    validator does not trim, so neither does this -- a line only one of the two
+    accepts is a stat block the price vouched for and the fight then refused.
+    """
+
+    text = str(notation or "")
+    if _FORMULA_FLAT_RE.fullmatch(text):
+        return float(text) if int(text) <= 1000 else None
+    match = _FORMULA_DICE_RE.fullmatch(text)
+    if match is None:
+        return None
+    count = int(match.group(1))
+    sides = int(match.group(2))
+    if not 1 <= count <= 100 or not 2 <= sides <= 1000:
+        return None
+    return count * (sides + 1) / 2 + int(match.group(3) or 0)
+
+
+def attack_mean_damage(damage: Any) -> float | None:
+    """Mean damage of one attack, or ``None`` when a part is not a formula.
+
+    A stat block writes an attack's damage either as one formula or as one or
+    two typed parts. Every part has to be readable: a part nobody can price is
+    not "no damage", it is damage nobody can vouch for.
+    """
+
+    parts = damage if isinstance(damage, (list, tuple)) else [damage]
+    total = 0.0
+    for part in parts:
+        mean = mean_damage(part.get("dice") if isinstance(part, Mapping) else part)
+        if mean is None:
+            return None
+        total += mean
+    return total
+
+
+def average_of(notation: Any) -> float:
+    """Mean of a damage notation; ``0.0`` for anything that is not one.
+
+    Used only to compare a stat block against its peers, so an unreadable
+    notation contributes nothing rather than raising: the guard that matters
+    (the price) has already refused an unpriced creature.
+    """
+
+    mean = mean_damage(str(notation or "").strip())
+    return 0.0 if mean is None else mean
+
+
 def roll_notation(rng: Any, notation: str) -> int:
     """Roll a ``NdM+K`` notation; the only source of randomness in a sample."""
 
