@@ -3639,6 +3639,10 @@ validate → resolve → events → reducer
 或法术位环阶，合法性仍由战斗方法根据权威状态判定。
 `combat/martial_actions.py` 负责能力授予的连击、自疗与移动，以及武僧命中效果；
 `combat/stealth_actions.py` 供普通躲藏与能力躲藏共用前提和结算。
+`combat/apex.py` 负责会转向的区域从哪里张开：施法者 footprint 边界上的八个点（边中点与角）、
+用裁剪面积判断一个 `(顶点, 方向)` 配对是否张得开到自己格子、施法没有点名顶点时按方位最近的
+推导，以及对点名顶点的校验。它单向依赖 `combat/spatial.py` 的几何基元；反向导入会成
+`apex ↔ spatial` 环——架构审计把函数内的导入也算一条依赖边。
 
 `combat/engine.py` 本身只保留意图入口（校验、结算、批次应用）、投影入口、遭遇预设，
 以及回合、经济与位置的小工具；它自己的三块规则面拆成同级 mixin：
