@@ -115,9 +115,17 @@ def _ensure_loaded() -> None:
 
 
 def reload() -> None:
-    """Re-read every catalog file (tests, or after editing files in development)."""
+    """Re-read every catalog file (tests, or after editing files in development).
 
+    Resets ``_loaded`` before clearing the container so callers entering
+    ``_ensure_loaded()`` during a reload wait on ``_load_lock`` instead of
+    reading a half-populated catalog. Intended for tests/development rather
+    than lock-free production hot-reloading.
+    """
+
+    global _loaded
     with _load_lock:
+        _loaded = False
         for loader in _resource_loader.loaders.values():
             getattr(loader, "memoization_dict", {}).clear()
         _reported_missing.clear()
