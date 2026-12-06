@@ -57,7 +57,7 @@ from src.rulesets.dnd2024.content.provider import (
     adventure_local_records,
 )
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
-from src.rulesets.dnd2024.encounters import EncounterPricing
+from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
 import src.rulesets.dnd2024.encounters.preview as encounter_preview
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
@@ -68,6 +68,9 @@ from src.rulesets.dnd2024.director.planner import (
     plan_encounter_preset,
 )
 from src.rulesets.dnd2024.director.temporary_encounter import plan_temporary_encounter
+from src.rulesets.dnd2024.director.wilderness_encounter import (
+    plan_wilderness_encounter,
+)
 from src.rulesets.dnd2024.play import (
     EncounterAccess,
     is_public_story_milestone,
@@ -1930,6 +1933,26 @@ class Dnd2024Runtime:
         return await plan_temporary_encounter(
             instance, campaign, llm_client,
             EncounterPricing.for_instance(instance, bundle),
+        )
+
+    async def plan_wilderness_encounter(
+        self, instance: Any, llm_client: Any, environment: str, tier: str,
+        *, table_id: str = "srd_wilderness_tables", rng: Any = None,
+    ) -> dict[str, Any] | None:
+        """S7：从野外遭遇表掷几条候选，由模型挑一条，服务端暂存并定价。
+
+        只读：不掷游戏的骰池、不写账本、不推进 revision。选出来的是提案，
+        GM 确认后仍走既有的 ``combat.start``。
+        """
+
+        locale = str(getattr(instance, "language", "") or "")
+        campaign = self._campaign_engine(instance, locale).gameplay_view(instance)
+        bundle = self.load_bundle(locale)
+        return await plan_wilderness_encounter(
+            instance, campaign, llm_client,
+            EncounterPricing.for_instance(instance, bundle),
+            load_table(bundle, table_id), environment, tier,
+            table_id=table_id, rng=rng,
         )
 
     def filter_narrative_state_update(
