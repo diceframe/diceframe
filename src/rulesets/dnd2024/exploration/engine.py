@@ -75,6 +75,7 @@ from src.rulesets.dnd2024.treasure import (
     TreasureTableError,
     canonical_table_ref,
 )
+from src.rulesets.dnd2024 import projections
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
 
 EXPLORATION_INTENT_TYPES = frozenset({
@@ -139,12 +140,14 @@ class Dnd2024ExplorationEngine:
     treasure: Dnd2024TreasureCatalog = field(init=False)
 
     def __post_init__(self) -> None:
-        self.catalog = Dnd2024CombatCatalog.from_bundle(
-            self.bundle, validate_items=not self.bundle_validated,
+        # 与战斗引擎共用内容快照上的只读投影（见
+        # `src/rulesets/dnd2024/projections.py`）。
+        self.catalog = projections.combat_catalog(
+            self.bundle, validated=bool(self.bundle_validated),
         )
-        self.spells = Dnd2024SpellCatalog.from_bundle(self.bundle)
-        self.features = Dnd2024ClassFeatureResolver(self.bundle)
-        self.treasure = Dnd2024TreasureCatalog.from_bundle(self.bundle)
+        self.spells = projections.spell_catalog(self.bundle)
+        self.features = projections.class_features(self.bundle)
+        self.treasure = projections.treasure_catalog(self.bundle)
 
     # ------------------------------------------------------------------
     # state helpers

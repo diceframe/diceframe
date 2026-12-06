@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from src.rulesets.bundle import LoadedRulesetBundle
+from src.rulesets.dnd2024 import projections
 from src.rulesets.dnd2024.features.resolver import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.progression.catalog import Dnd2024ProgressionCatalog
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog, SpellCatalogError
@@ -64,9 +65,10 @@ class Dnd2024SpellSelection:
     _effects: dict[str, dict[str, Any]] | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
-        self.catalog = Dnd2024SpellCatalog.from_bundle(self.bundle)
+        # 与战斗/探索引擎共用内容快照上的只读投影，避免每个角色页再拷一遍目录。
+        self.catalog = projections.spell_catalog(self.bundle)
         self.progression = Dnd2024ProgressionCatalog.from_bundle(self.bundle)
-        self.features = Dnd2024ClassFeatureResolver(self.bundle)
+        self.features = projections.class_features(self.bundle)
 
     def requirements(
         self, class_ref: str, level: int, character: Mapping[str, Any] | None = None,
