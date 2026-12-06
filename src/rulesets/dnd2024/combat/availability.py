@@ -29,7 +29,7 @@ from src.rulesets.dnd2024.items.charges import (
     charges_of,
     validate_charges_declaration,
 )
-from . import spatial
+from . import apex, spatial
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from .check_modes import (
     HUNTERS_MARK_REF,
@@ -1436,7 +1436,7 @@ class CombatAvailabilityMixin:
         `subject: chosen` 的法术不在这里：它们的"落点"就是被点名的人，没有可选
         的自由度（睡眠术走原来的目标锚定）。剩下的两种自由度都收：源点在被点名
         生物身上的给**点**（`anchored_on_target`），源点在施法者身上的给**角**
-        （`spatial.needs_direction`，锥/线/贴面立方）。两者都假的（`origin_mode:
+        （`apex.needs_direction`，锥/线/贴面立方）。两者都假的（`origin_mode:
         self` 的球）没有任何可表达的选择，排除掉——那一档等于“照放不误”，正是
         §8.1 测到的自伤坑。判据只有 `spatial` 一处，不在这里另写一份。
         """
@@ -1449,7 +1449,7 @@ class CombatAvailabilityMixin:
                 continue
             if str(effect.get("mode") or "") != "area" or takes_chosen_targets(effect):
                 continue
-            if not anchored_on_target(effect) and not spatial.needs_direction(effect):
+            if not anchored_on_target(effect) and not apex.needs_direction(effect):
                 # 源点在施法者身上、又不需要朝向（`origin_mode: self` 的球）：既没有
                 # 点也没有角，这一档就是"照放不误"，而那是 §8.1 测到的自伤坑。
                 continue
@@ -1500,7 +1500,7 @@ class CombatAvailabilityMixin:
                     "type": "cast_spell",
                     "spell_ref": spell_ref,
                     "slot_level": slot_level,
-                    **placement_fields(chosen),
+                    **placement_fields(chosen, effect),
                 }
                 try:
                     self._validate(instance, intent)
@@ -1550,7 +1550,9 @@ class CombatAvailabilityMixin:
           安全判定。
         - 非空：只在这些选项里挑，与确定性阶梯共用 `_safe_area_candidates`。谁也罩
           不住的点不在里面——那是一次合法但没有意义的施放，摆进选项只会占名额。
-          不转的形状给 `area_origin`，会转的形状（锥/线/贴面立方）给 `direction_deg`。
+          不转的形状给 `area_origin`；锥与线给 `direction_deg` 加 `area_origin`
+          （顶点是它们真正的自由度，S0-GEO6）；贴面立方只给 `direction_deg`，
+          因为它的顶点是"从哪个面张开"，写一个落点会被校验层拒绝。
         """
 
         combat = self.read_state(instance)["combat"]
@@ -1559,7 +1561,7 @@ class CombatAvailabilityMixin:
             not isinstance(effect, Mapping)
             or str(effect.get("mode") or "") != "area"
             or takes_chosen_targets(effect)
-            or not (anchored_on_target(effect) or spatial.needs_direction(effect))
+            or not (anchored_on_target(effect) or apex.needs_direction(effect))
             or not spatial.is_grid(combat)
         ):
             return None
@@ -1570,7 +1572,7 @@ class CombatAvailabilityMixin:
         if len(hostiles) < 2:
             return []
         return [
-            placement_fields(candidate)
+            placement_fields(candidate, effect)
             for candidate in self._safe_area_candidates(
                 combat, actor_id, effect, hostiles, allies,
             )

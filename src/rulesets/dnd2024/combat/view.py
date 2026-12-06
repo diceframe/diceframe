@@ -24,7 +24,7 @@ from src.rulesets.dnd2024.features.resources import (
 from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_projection
 
 from .area_settlement import anchored_on_target
-from .spatial import needs_direction
+from .apex import needs_direction
 from .check_modes import marked_target_id, sense_declarations
 from .obscurement import affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
@@ -1288,7 +1288,7 @@ class CombatViewMixin:
                         "target" if anchored_on_target(effect) else "self"
                     )
                     # 选了源点之后还要不要一个角：锥、线与贴面立方要，其余不要。
-                    # 判据只有 `spatial.needs_direction` 一份；面板拿它决定"这一次
+                    # 判据只有 `apex.needs_direction` 一份；面板拿它决定"这一次
                     # 点棋盘是选落点还是选方向"，不按 shape 自己再推一遍。
                     row["area_aim"] = "angle" if needs_direction(effect) else "point"
                     if effect.get("length_ft"):

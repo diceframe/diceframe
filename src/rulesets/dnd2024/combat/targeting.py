@@ -20,7 +20,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Iterator, Mapping, Sequence
 
-from . import spatial
+from . import apex, spatial
 from .area_settlement import anchored_on_target, spares_caster
 
 #: 会转的形状只有 8 个方向可挑（S0-GEO5 §3 D5）。
@@ -37,8 +37,11 @@ class AreaCandidate:
 
     ``direction_deg`` is `None` for a shape that does not turn (a centred sphere
     or cube picks a point), and the angle for one that does (cone, line, face
-    cube). The apex of a turned shape is the caster, so ``origin`` is the same
-    for all eight of its candidates -- the angle is the whole choice.
+    cube).  For a cone or a line ``origin`` is the **apex** of that particular
+    candidate -- one of the caster's footprint edge midpoints or corners -- so
+    candidates with the same angle can differ in what they hit.  A face cube
+    still opens from the footprint centre, one apex for all eight angles
+    (S0-GEO6 §6).
     """
 
     origin: dict[str, float]
@@ -164,26 +167,30 @@ def area_candidates(
       hostile's footprint (what a player does most of the time), plus the
       midpoint between any two hostiles (covers "they are one empty cell apart",
       which the first family cannot reach);
-    * a shape that **turns** (cone, line, face cube) gets an **angle**: its apex
-      is the caster, so the only freedom is which way it points. Eight compass
-      directions, each judged by the same geometry.
+    * a shape that **turns** (cone, line, face cube) gets an **angle**.  For a
+      cone or a line the apex is free too: eight points on the caster's footprint
+      (edge midpoints first, then corners), and only the pairs whose template
+      does not open through the caster's own cell survive.  A face cube still
+      opens from the footprint centre, so its eight candidates differ only in
+      angle.
 
     ``combat`` must be a grid board; theater has no two-dimensional origin and
     its casts are judged by distance, so it yields no candidates at all.  A
     shape anchored on the caster that does *not* turn (an `origin_mode: self`
     sphere) has no freedom in either family, so it yields none -- that question
     is answered once by ``anchored_on_target`` and once by
-    ``spatial.needs_direction``, and asking it again here is how "which spells
+    ``apex.needs_direction``, and asking it again here is how "which spells
     can be placed" would start disagreeing with "which spells need a name".
     """
 
     if not spatial.is_grid(combat):
         return []
-    turns = spatial.needs_direction(area)
+    turns = apex.needs_direction(area)
     if not turns and not anchored_on_target(area):
         return []
 
     board = combat.get("board") or {}
+    cell = int(board.get("cell_size") or spatial.DEFAULT_CELL_SIZE_FT)
     caster = (
         _centre(spatial.position_of(combat, caster_id)) if caster_id else None
     )
@@ -192,21 +199,34 @@ def area_candidates(
         if caster is None:
             # 没有施法者格位就没有顶点，量不出任何一个角度。这一档跳过，不猜。
             return []
-        # 顶点就在施法者脚下：几何上他自己的格子**总是**与锥/贴面立方相交。
-        # 只有当这块区域的**每一条**结算都是 `subject: others`（结算层确实排除
-        # 他，见 `spares_caster`）时才不把他算进"友军"——否则八个方向全都不安全，
-        # 这一档等于从未存在。写成 `subject: all` 的锥会真的打到施法者自己：
-        # 那不是"不是误伤"，是自伤，和点族里"球落在自己脚下"（§8.1）同一类。
-        judged_allies = tuple(
-            ally for ally in allies if ally != caster_id or not spares_caster(area)
-        )
-        candidates = [
-            _judge(
-                combat, board, area, caster,
-                hostiles=hostiles, allies=judged_allies, direction=degrees,
+        position = spatial.position_of(combat, caster_id)
+        if apex.needs_corner_apex(area):
+            # 顶点在 footprint 的边中点或角上：只有「张不开到自己格子里」的配对
+            # 进表。施法者不再单独从"友军"里剔出去——他本来就罩不到，而少这一条
+            # 特判正是让 `turn_is_clear` 出错时测试会红（S0-GEO6 D2）。
+            candidates = [
+                _judge(
+                    combat, board, area, point,
+                    hostiles=hostiles, allies=allies, direction=degrees,
+                )
+                for point in apex.footprint_apexes(position)
+                for degrees in AIM_DIRECTIONS
+                if apex.turn_is_clear(area, position, point, degrees, cell=cell)
+            ]
+        else:
+            # 贴面立方仍从 footprint 中心展开（S0-GEO6 §6 未决），几何上罩得住
+            # 自己那格，所以施法者还得从"友军"里剔一次——但只在结算层确实豁免
+            # 他时（`spares_caster`），否则自伤要算进"不安全"。
+            judged_allies = tuple(
+                ally for ally in allies if ally != caster_id or not spares_caster(area)
             )
-            for degrees in AIM_DIRECTIONS
-        ]
+            candidates = [
+                _judge(
+                    combat, board, area, caster,
+                    hostiles=hostiles, allies=judged_allies, direction=degrees,
+                )
+                for degrees in AIM_DIRECTIONS
+            ]
     else:
         centres = [
             _centre(spatial.position_of(combat, str(actor_id)))
@@ -255,17 +275,24 @@ def ranked_area_candidates(
     )
 
 
-def placement_fields(candidate: AreaCandidate) -> dict[str, Any]:
+def placement_fields(
+    candidate: AreaCandidate, area: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Write one candidate into the intent fields it means.
 
-    A turned candidate names an **angle** and leaves the origin to the rules (the
-    caster's own point); an unturned one names the **point**. Both at once would
-    let a caller hint at a source the geometry already fixed, which is the very
-    thing `validation_spells` refuses for a face cube.
+    A turned candidate names an **angle**; a cone's or a line's also names its
+    **apex**, because the server has eight of them and the choice changes what
+    the template hits.  Passing ``area`` is what distinguishes the two turned
+    families: a face cube must not carry ``area_origin`` (its apex is the face it
+    opens from, and ``validation_spells`` refuses a placed one), so without the
+    effect only the angle is written.  An unturned candidate names the point.
     """
 
     if candidate.direction_deg is not None:
-        return {"direction_deg": float(candidate.direction_deg)}
+        fields: dict[str, Any] = {"direction_deg": float(candidate.direction_deg)}
+        if area is not None and apex.needs_corner_apex(area):
+            fields["area_origin"] = dict(candidate.origin)
+        return fields
     return {"area_origin": dict(candidate.origin)}
 
 

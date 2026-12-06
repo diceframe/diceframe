@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from . import spatial
+from . import apex, spatial
 from .effect_items import (
     ORDER_SPELL,
     EffectSource,
@@ -636,10 +636,11 @@ def area_from_intent(
 ) -> dict[str, Any]:
     """A zone-shaped area built from a cast, so it can be settled or stored.
 
-    On a board the origin is a **grid intersection** taken from `area_origin`;
-    without one it falls back to the anchor's cell, which is the old behaviour
-    and is recorded as a limitation.  In theater the origin is the anchor's
-    one-dimensional position.
+    On a board the origin comes from `area_origin` when the intent named one; a
+    cone or a line without one gets an apex derived from its direction (see
+    ``_derived_origin``), and every other shape keeps the anchor's cell as the
+    old fallback.  In theater the origin is the anchor's one-dimensional
+    position.
     """
 
     point, direction = spatial.area_placement(payload)
@@ -660,8 +661,8 @@ def area_from_intent(
         if point is not None:
             area["origin_point"] = point
         else:
-            point = spatial.zone_origin_point(
-                combat, _anchor_actor(actor_id, target_ids, area),
+            point = _derived_origin(
+                combat, _anchor_actor(actor_id, target_ids, area), area, direction,
             )
             if point is None:
                 raise spatial.SpatialError(
@@ -674,6 +675,43 @@ def area_from_intent(
         anchor = _anchor_actor(actor_id, target_ids, area)
         area["origin"] = int((combat.get("positions") or {}).get(anchor, 0) or 0)
     return area
+
+
+def _derived_origin(
+    combat: Mapping[str, Any], anchor_id: str, area: Mapping[str, Any],
+    direction: float | None,
+) -> dict[str, float] | None:
+    """Where a cast lands when the intent named no point.
+
+    A turned area anchored on its caster gets the apex the geometry allows:
+    ``apex.turn_origin`` walks the footprint's edge midpoints and corners and
+    returns the first that does not open through the caster's own cell.  That is
+    the default a player who only chose a direction gets -- and it is why the
+    centre is no longer used, since a centre apex always covers the source cell
+    (S0-GEO6 D1/D3).
+
+    Everything else keeps the old fallback: ``zone_origin_point``, the anchor's
+    footprint centre.  A ``None`` here is "the board cannot answer", and the
+    caller must say so rather than invent a point.
+    """
+
+    if direction is not None and apex.needs_corner_apex(area):
+        try:
+            position = spatial.position_of(combat, str(anchor_id))
+        except spatial.SpatialError:
+            return spatial.zone_origin_point(combat, str(anchor_id))
+        cell = int(
+            (combat.get("board") or {}).get("cell_size")
+            or spatial.DEFAULT_CELL_SIZE_FT
+        )
+        point_at = apex.turn_origin(area, position, direction, cell=cell)
+        if point_at is None:
+            raise spatial.SpatialError(
+                "MISSING_AREA_ORIGIN",
+                "no apex can open in this direction without covering the caster",
+            )
+        return {"x": point_at[0], "y": point_at[1]}
+    return spatial.zone_origin_point(combat, str(anchor_id))
 
 
 def anchored_on_target(area: Mapping[str, Any]) -> bool:
