@@ -37,9 +37,10 @@ import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import MoveDock from './hud/MoveDock.vue'
 import SpellPlacement from './hud/SpellPlacement.vue'
-import { battleDistance, buildBattleTokens, UNTURNED_AREA_SHAPES } from './hud/battleView'
+import { battleDistance, buildBattleTokens, tokenAnchor, UNTURNED_AREA_SHAPES } from './hud/battleView'
 import { useGridCombat, type PlaceableArea } from './hud/useGridCombat'
 import { buildCastPayload, fallbackAnchorName } from './hud/spellPayload'
+import { aimDegrees } from './hud/spellAim'
 import { useSpellPreview } from './hud/useSpellPreview'
 import { useCapabilityDock } from './useCapabilityDock'
 import { useCombatPortraits } from './useCombatPortraits'
@@ -268,17 +269,20 @@ const spellTargetLimit = computed(() => {
   const level = Number(spell?.level ?? 0)
   return base + upcast * Math.max(0, slot - level)
 })
-// 区域法术能不能自己选落点：贴面立方（雷鸣波）的源点就在你身上，服务端明确
-// 拒绝给它落点；锥与线还要一个朝向，而"点一格再定方向"的交互还没做
-// （S0-GEO4 §7.2），所以也只放已实现的"不转的形状"。
+// 区域法术能不能自己选落点：服务端用 `area_aim` 说这一次点棋盘是"选落点"还是
+// "选朝向"。会转的形状（锥 / 线 / 贴面立方）源点在施法者身上，点棋盘给的是角度；
+// 不转的形状要求源点居中，且必须是几何认识的形状（锥线不在那张表里）。
 const gridSpellPlaceable = computed<PlaceableArea | null>(() => {
   const spell = selectedSpell.value
   if (!spell || spell.mode !== 'area') return null
-  if ((spell.origin_mode ?? 'center') !== 'center') return null
+  const aim = spell.area_aim ?? 'point'
   const shape = String(spell.shape || '')
-  return UNTURNED_AREA_SHAPES.has(shape)
-    ? { shape, size_ft: Number(spell.size_ft || 0) }
-    : null
+  if (aim !== 'angle' && (spell.origin_mode ?? 'center') !== 'center') return null
+  if (aim !== 'angle' && !UNTURNED_AREA_SHAPES.has(shape)) return null
+  return {
+    shape, size_ft: Number(spell.size_ft || 0), length_ft: Number(spell.length_ft || 0),
+    width_ft: Number(spell.width_ft || 0), origin_mode: spell.origin_mode, area_aim: aim,
+  }
 })
 const latestEvents = computed(() => {
   const batches = data.value?.result?.resolved_event_batches
@@ -479,14 +483,31 @@ const grid = useGridCombat({
 
 // 区域法术有落点之后还要不要点名？`chosen_subject`（睡眠术的 "of your choice"）
 // 要；火球不要，点名反而会把球锚到那个人脚下。没有落点时才回落到旧写法
-// （G4-4：以第一个被选者所在格为锚点）。
+// （G4-4：以第一个被选者所在格为锚点）。会转的区域（S0-GEO5）要的是朝向：棋盘上
+// 点一格就够了，一维战场仍要点一个生物当准星（那里没有格可点）。
 const spellNeedsTargets = computed(() => {
   const spell = selectedSpell.value
   if (!spell) return false
   if (spell.mode !== 'area') return true
-  if (spell.origin_mode === 'face') return true
   if (spell.chosen_subject) return true
+  if (spell.area_aim === 'angle') return !grid.isGrid
   return !grid.originPoint
+})
+/**
+ * 朝向（S0-GEO5）：会转的区域要一个角度。两种给法归一到这里——棋盘上点一格
+ * （可以朝空地，这是唯一不受生物位置限制的瞄法），或点一个生物（贴面立方一直
+ * 这么用）。一维战场没有坐标、规则也不要角度，返回 0 让载荷保持一种形状。
+ * `null` = 这次瞄准给不出角度，调用方不得提交也不得预览。
+ */
+const spellAimDegrees = computed<number | null>(() => {
+  if (selectedSpell.value?.area_aim !== 'angle') return null
+  const aimId = selectedSpellTargets.value.find(Boolean) || ''
+  const aimed = battleTokens.value.find(token => token.id === aimId) || null
+  const degrees = aimDegrees(grid.aimFrom, grid.originPoint ?? tokenAnchor(aimed))
+  if (degrees !== null) return degrees
+  // 没有坐标可量（一维战场）：区域按距离判覆盖，规则不要朝向。给 0 让载荷保持
+  // 一种形状；已经有施法者坐标却量不出角度，说明这次瞄准不成立，返回 null。
+  return grid.aimFrom === null ? 0 : null
 })
 const spellTargetsValid = computed(() => {
   const spell = selectedSpell.value
@@ -495,7 +516,8 @@ const spellTargetsValid = computed(() => {
   if (ids.length > spellTargetLimit.value) return false
   if (!spell.repeat_targets && new Set(ids).size !== ids.length) return false
   if (spellNeedsTargets.value && !ids.length) return false
-  if (spell.origin_mode === 'face' && facingDegrees(ids[0] || '') === null) return false
+  if (spell.area_aim === 'angle' && spell.chosen_subject) return false
+  if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
   if (spell.resist_choice?.length && !selectedResistType.value) return false
   if (spell.mode === 'teleport' && !validTeleportDistance()) return false
   return true
@@ -519,7 +541,7 @@ const spellCastPayload = computed<JsonObject | null>(() => {
     slotLevel: selectedSlot.value,
     targets: ids,
     origin: grid.originPoint,
-    degrees: facingDegrees(ids[0] || ''),
+    degrees: spellAimDegrees.value,
     resistType: selectedResistType.value,
     teleportDistance: teleportDistance.value,
     spendLuck: declareSpellLuck.value,
@@ -670,32 +692,6 @@ function distanceTo(targetId: string): number {
   const target = combat.value?.actors.find(actor => actor.actor_id === targetId)
     || attackAction.value?.targets?.find(actor => actor.actor_id === targetId)
   return Math.abs(Number(currentActor.value.position || 0) - Number(target?.position || 0))
-}
-
-/**
- * Which way a self-originated area points, in degrees (0 = +x).
- *
- * A cube "originating from you" starts on the caster and opens along a
- * direction, so the thing the player picks means "aim that way", not "hit this
- * creature". The server decides who is inside from the geometry; this only
- * turns the one thing the panel can collect (a token) into the one thing the
- * intent needs (an angle).
- *
- * `null` means the aim cannot give an angle (no cells, or the aim is the caster
- * itself) -- the caller must not stage a request the server would reject.
- */
-function facingDegrees(aimId: string): number | null {
-  if (!aimId) return null
-  const from = currentToken.value?.coord
-  const to = battleTokens.value.find(token => token.id === aimId)?.coord
-  if (!from || !to) return null
-  if (typeof from.y !== 'number' || typeof to.y !== 'number') {
-    // Theater: the area reaches by distance on a line, so no direction is
-    // asked for. Sending 0 keeps one payload shape for both projections.
-    return 0
-  }
-  if (from.x === to.x && from.y === to.y) return null
-  return Math.round((Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI)
 }
 
 function weaponRangeState(weapon: RulesetCombatWeapon, targetId: string) {
@@ -1543,6 +1539,7 @@ onMounted(() => {
                   :can-place="grid.canPlace"
                   :placing="grid.placingOrigin"
                   :origin="grid.originPoint"
+                  :aim-mode="selectedSpell?.area_aim === 'angle'"
                   :theater="Boolean(gridSpellPlaceable) && combat.position_mode === 'theater'"
                   :needs-chosen="Boolean(selectedSpell?.chosen_subject)"
                   :anchor-name="fallbackAnchorName(selectedSpell, selectedSpellTargets, grid.originPoint, grid.canPlace, targetName)"

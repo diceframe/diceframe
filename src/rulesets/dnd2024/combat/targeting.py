@@ -21,16 +21,30 @@ from dataclasses import dataclass
 from typing import Any, Iterator, Mapping, Sequence
 
 from . import spatial
-from .area_settlement import anchored_on_target
+from .area_settlement import anchored_on_target, spares_caster
+
+#: 会转的形状只有 8 个方向可挑（S0-GEO5 §3 D5）。
+#:
+#: 8 而不是 16 或自由角：相邻档位命中同一批人的情况太多（判定是"多边形 ∩ 足迹的
+#: 正面积"），更细的档位唯一的效果是让"同一局面必选同一边"变脆。需要更细是实测
+#: 之后的事，任务书 §6 记着这条未决。
+AIM_DIRECTIONS: tuple[float, ...] = (0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)
 
 
 @dataclass(frozen=True)
 class AreaCandidate:
-    """One placement, with the creatures the shared geometry put inside it."""
+    """One placement, with the creatures the shared geometry put inside it.
+
+    ``direction_deg`` is `None` for a shape that does not turn (a centred sphere
+    or cube picks a point), and the angle for one that does (cone, line, face
+    cube). The apex of a turned shape is the caster, so ``origin`` is the same
+    for all eight of its candidates -- the angle is the whole choice.
+    """
 
     origin: dict[str, float]
     hostiles: tuple[str, ...]
     allies: tuple[str, ...]
+    direction_deg: float | None = None
 
     @property
     def safe(self) -> bool:
@@ -144,48 +158,71 @@ def area_candidates(
 ) -> list[AreaCandidate]:
     """Placements worth considering, best first.
 
-    Two families, in increasing cost:
+    Two families, because two different questions are being asked (S0-GEO5 §3):
 
-    * the centre of every hostile creature's footprint -- this is what a player
-      does most of the time, and it already covers "two goblins standing next to
-      each other";
-    * the midpoint between any two hostiles -- covers "they are one empty cell
-      apart", which the first family cannot reach.
+    * a shape that does **not** turn gets a **point**: the centre of every
+      hostile's footprint (what a player does most of the time), plus the
+      midpoint between any two hostiles (covers "they are one empty cell apart",
+      which the first family cannot reach);
+    * a shape that **turns** (cone, line, face cube) gets an **angle**: its apex
+      is the caster, so the only freedom is which way it points. Eight compass
+      directions, each judged by the same geometry.
 
     ``combat`` must be a grid board; theater has no two-dimensional origin and
     its casts are judged by distance, so it yields no candidates at all.  A
-    shape whose source is the caster (face/self cube, cone, line) has no degree
-    of freedom to choose either -- that question is already answered once, by
-    ``anchored_on_target``, and asking it again here is how "which spells can be
-    placed" would start disagreeing with "which spells need a name".
+    shape anchored on the caster that does *not* turn (an `origin_mode: self`
+    sphere) has no freedom in either family, so it yields none -- that question
+    is answered once by ``anchored_on_target`` and once by
+    ``spatial.needs_direction``, and asking it again here is how "which spells
+    can be placed" would start disagreeing with "which spells need a name".
     """
 
     if not spatial.is_grid(combat):
         return []
-    if not anchored_on_target(area):
+    turns = spatial.needs_direction(area)
+    if not turns and not anchored_on_target(area):
         return []
 
     board = combat.get("board") or {}
-    centres = [
-        _centre(spatial.position_of(combat, str(actor_id)))
-        for actor_id in hostiles
-    ]
-    points = [*centres, *_midpoints(centres)]
-
-    seen: set[tuple[float, float]] = set()
-    candidates: list[AreaCandidate] = []
-    for point in points:
-        key = _snap_half_pair(point)
-        if key in seen:
-            continue
-        seen.add(key)
-        candidates.append(
-            _judge(combat, board, area, key, hostiles=hostiles, allies=allies)
-        )
-
     caster = (
         _centre(spatial.position_of(combat, caster_id)) if caster_id else None
     )
+    candidates: list[AreaCandidate] = []
+    if turns:
+        if caster is None:
+            # 没有施法者格位就没有顶点，量不出任何一个角度。这一档跳过，不猜。
+            return []
+        # 顶点就在施法者脚下：几何上他自己的格子**总是**与锥/贴面立方相交。
+        # 只有当这块区域的**每一条**结算都是 `subject: others`（结算层确实排除
+        # 他，见 `spares_caster`）时才不把他算进"友军"——否则八个方向全都不安全，
+        # 这一档等于从未存在。写成 `subject: all` 的锥会真的打到施法者自己：
+        # 那不是"不是误伤"，是自伤，和点族里"球落在自己脚下"（§8.1）同一类。
+        judged_allies = tuple(
+            ally for ally in allies if ally != caster_id or not spares_caster(area)
+        )
+        candidates = [
+            _judge(
+                combat, board, area, caster,
+                hostiles=hostiles, allies=judged_allies, direction=degrees,
+            )
+            for degrees in AIM_DIRECTIONS
+        ]
+    else:
+        centres = [
+            _centre(spatial.position_of(combat, str(actor_id)))
+            for actor_id in hostiles
+        ]
+        points = [*centres, *_midpoints(centres)]
+        seen: set[tuple[float, float]] = set()
+        for point in points:
+            key = _snap_half_pair(point)
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append(
+                _judge(combat, board, area, key, hostiles=hostiles, allies=allies)
+            )
+
     candidates.sort(
         key=lambda candidate: (
             # 会伤友军的整体排到最后：`safe` 是布尔，先于命中数比较。
@@ -194,6 +231,8 @@ def area_candidates(
             _distance(caster, candidate.origin),
             candidate.origin["x"],
             candidate.origin["y"],
+            # 会转的候选共享同一个顶点与距离，角度垫底保证同一局面每次选同一边。
+            candidate.direction_deg if candidate.direction_deg is not None else 0.0,
         )
     )
     return candidates
@@ -214,6 +253,20 @@ def ranked_area_candidates(
         candidate for candidate in candidates
         if candidate.safe and candidate.hostile_hits >= min_hostiles
     )
+
+
+def placement_fields(candidate: AreaCandidate) -> dict[str, Any]:
+    """Write one candidate into the intent fields it means.
+
+    A turned candidate names an **angle** and leaves the origin to the rules (the
+    caster's own point); an unturned one names the **point**. Both at once would
+    let a caller hint at a source the geometry already fixed, which is the very
+    thing `validation_spells` refuses for a face cube.
+    """
+
+    if candidate.direction_deg is not None:
+        return {"direction_deg": float(candidate.direction_deg)}
+    return {"area_origin": dict(candidate.origin)}
 
 
 def choose_area_candidate(
@@ -239,8 +292,12 @@ def _judge(
     *,
     hostiles: Sequence[str],
     allies: Sequence[str],
+    direction: float | None = None,
 ) -> AreaCandidate:
     placed = {**area, "origin_point": {"x": origin[0], "y": origin[1]}}
+    if direction is not None:
+        # 会转的形状靠这个角度张开；不转的形状多给一个角度没有意义，也从不给。
+        placed["direction_deg"] = direction
 
     def inside(actor_id: str) -> bool:
         return spatial.area_intersects_position(
@@ -251,6 +308,7 @@ def _judge(
         origin={"x": origin[0], "y": origin[1]},
         hostiles=tuple(str(actor_id) for actor_id in hostiles if inside(actor_id)),
         allies=tuple(str(actor_id) for actor_id in allies if inside(actor_id)),
+        direction_deg=direction,
     )
 
 

@@ -6,6 +6,13 @@ export interface CastPayloadSpell {
   spell_ref: string
   mode?: string
   origin_mode?: string
+  /**
+   * What a board click means for this area (server projection, S0-GEO5):
+   * `'angle'` = which way it points (cone, line, face-origin cube), so the cast
+   * carries `direction_deg` and not an origin. The panel does not infer it from
+   * `shape` — that table lives in `spatial.needs_direction` on the server.
+   */
+  area_aim?: 'point' | 'angle'
   /** `subject: chosen` — the area still names its victims (Sleep). */
   chosen_subject?: boolean
   resist_choice?: string[]
@@ -18,7 +25,7 @@ export interface CastPayloadInput {
   /** Targets the player named; empty is legal once an origin is chosen. */
   targets: string[]
   origin: GridPoint | null
-  /** Aim of a face-anchored cube; `null` means this aim yields no angle. */
+  /** Aim of a turned area, in degrees; `null` means this aim yields no angle. */
   degrees: number | null
   resistType: string
   teleportDistance: number | string
@@ -34,8 +41,8 @@ export interface CastPayloadInput {
  * the two could drift and the overlay would preview a cast nobody can send.
  * Everything here is mechanical — the server still validates and settles.
  *
- * `null` means "this is not a cast the panel may send" (no angle for a face
- * cube). Callers must not stage or preview in that case.
+ * `null` means "this is not a cast the panel may send" (no angle for a turned
+ * area). Callers must not stage or preview in that case.
  */
 export function buildCastPayload(input: CastPayloadInput): JsonObject | null {
   const { spell } = input
@@ -47,9 +54,15 @@ export function buildCastPayload(input: CastPayloadInput): JsonObject | null {
     slot_level: input.slotLevel,
   }
   // 单目标继续用 target_id，多目标才用 target_ids，两者互斥。
-  if (spell.origin_mode === 'face') {
-    // 贴面立方（"从你身上展开"）不点名目标：它需要一个朝向。被点中的生物只
-    // 是"朝那边"的意思，谁在范围内仍由服务端按几何决定。
+  if (spell.area_aim === 'angle') {
+    // 会转的区域（锥 / 线 / 贴面立方）：源点由规则定在施法者身上，玩家给的是一个
+    // 方向。既不发落点也不发目标——被点中的生物只是"朝那边"的意思，谁在范围内
+    // 仍由服务端按几何决定；发 `area_origin` 会让服务端多判一次它本没有的自由度。
+    //
+    // "又要朝向又要点名"（`subject: chosen` 的锥/线）今天没有表达面：角度与
+    // `target_ids` 一起发会被服务端按贴面立方那条拒。宁可 stage 不出来，也不发
+    // 一条悄悄丢掉点名的意图——那会把"只烧这几个人"变成"烧整个锥里的人"。
+    if (spell.chosen_subject) return null
     if (input.degrees === null) return null
     payload.direction_deg = input.degrees
   } else if (spell.mode === 'area' && input.origin) {

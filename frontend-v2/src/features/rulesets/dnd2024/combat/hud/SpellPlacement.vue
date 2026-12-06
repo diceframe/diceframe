@@ -22,6 +22,8 @@ const props = defineProps<{
   canPlace: boolean
   placing: boolean
   origin: GridPoint | null
+  /** The click picks a facing, not a landing point (cone, line, face cube). */
+  aimMode: boolean
   /** The spell could be placed, but the fight is one-dimensional (G4-6). */
   theater: boolean
   /** `subject: chosen` — the area still names its victims (Sleep). */
@@ -59,11 +61,11 @@ const hasCast = computed(() => Boolean(props.origin || props.anchorName))
       data-testid="combat-spell-place"
       @click="emit('toggle')"
     >
-      {{ placing ? copy.cancel : copy.placeSpell }}
+      {{ placing ? copy.cancel : (aimMode ? copy.placeAim : copy.placeSpell) }}
     </button>
     <template v-if="origin">
       <span class="place-origin" data-testid="combat-spell-origin">
-        {{ copy.placeAt }} ({{ origin.x }}, {{ origin.y }})
+        {{ aimMode ? copy.placeAimAt : copy.placeAt }} ({{ origin.x }}, {{ origin.y }})
       </span>
       <button
         type="button"
@@ -75,7 +77,7 @@ const hasCast = computed(() => Boolean(props.origin || props.anchorName))
       </button>
     </template>
   </div>
-  <p v-if="placing" class="dock-hint" data-testid="combat-spell-place-hint">{{ copy.placeHint }}</p>
+  <p v-if="placing" class="dock-hint" data-testid="combat-spell-place-hint">{{ aimMode ? copy.placeAimHint : copy.placeHint }}</p>
   <p v-else-if="theater" class="dock-hint" data-testid="combat-spell-place-theater">{{ copy.placeTheater }}</p>
   <p v-else-if="anchorName" class="dock-hint" data-testid="combat-spell-anchor">{{ anchorText }}</p>
   <p v-else-if="origin && needsChosen" class="dock-hint">{{ copy.placeNeedsChosen }}</p>

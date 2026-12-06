@@ -406,6 +406,13 @@ const areaRect = computed(() => {
   const overlay = props.placement?.overlay
   return overlay?.kind === 'rect' ? overlay : null
 })
+const areaPolygon = computed(() => {
+  const overlay = props.placement?.overlay
+  if (overlay?.kind !== 'polygon') return null
+  // `polygon` takes "x,y x,y ..." in the same user units as the other shapes,
+  // which here means cells scaled by CELL.
+  return overlay.points.map(point => `${point.x * CELL},${point.y * CELL}`).join(' ')
+})
 const originMark = computed(() => {
   const point = props.placement?.origin
   return point ? { x: point.x * CELL, y: point.y * CELL } : null
@@ -1034,6 +1041,7 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
               :width="areaRect.w * CELL"
               :height="areaRect.h * CELL"
             />
+            <polygon v-else-if="areaPolygon" :points="areaPolygon" />
           </g>
           <g v-if="originMark" class="grid-placement-origin" pointer-events="none">
             <circle :cx="originMark.x" :cy="originMark.y" r="5" />
@@ -1151,8 +1159,11 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
 .grid-placement-cell:hover {
   fill: rgba(228, 183, 94, .16);
 }
+/* 三种覆盖形状共用一套样式：漏掉 polygon 时它按 SVG 默认渲染成不透明纯黑，
+   并且压在棋子上面（会转的区域——锥、线、贴面立方——画的就是 polygon）。 */
 .grid-placement-area circle,
-.grid-placement-area rect {
+.grid-placement-area rect,
+.grid-placement-area polygon {
   fill: rgba(238, 142, 52, .2);
   stroke: #f0b45e;
   stroke-width: 2;

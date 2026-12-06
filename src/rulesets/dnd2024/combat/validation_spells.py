@@ -13,6 +13,7 @@ from ..spells.metamagic import MetamagicError
 from ..character.primitives import ability_modifier
 from .primitives import slot_available, CombatIntentError
 from .check_modes import owned_mark, vision_codes
+from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
 from .triggered_spells import free_cast_resource, hit_spell_decision
 from . import spatial
@@ -352,12 +353,14 @@ class CombatValidationSpellsMixin:
             # 字段是几何、它们的合法域是什么"也该由它回答。这里只负责把它的
             # 拒绝翻译成意图错误（进 CombatIntentError 才会在扣槽之前报）。
             #
-            # 贴面立方先判：它的源点**就是**施法者贴面那条边，给落点等于悄悄
-            # 把立方挪走。这条要排在射程/边界之前，否则一个越界的落点会得到
-            # "超出射程"这种让人以为"改近一点就行"的理由。
-            if has_point and str(effect.get("origin_mode") or "center") == "face":
+            # 源点在施法者身上的形状先判：贴面立方的源点**就是**施法者贴面那条边，
+            # 锥与线的顶点在定义上就是施法者（`anchored_on_target`）。给落点等于
+            # 悄悄把它挪走，所以只拦贴面立方会把锥/线漏过去。这条要排在射程/边界
+            # 之前，否则一个越界的落点会得到"超出射程"这种让人以为"改近一点就行"
+            # 的理由。
+            if has_point and not anchored_on_target(effect):
                 raise CombatIntentError(
-                    "a cube that originates from you cannot be placed elsewhere"
+                    "an area that originates from you cannot be placed elsewhere"
                 )
             try:
                 _point, direction = spatial.require_area_placement(
@@ -367,12 +370,9 @@ class CombatValidationSpellsMixin:
             except spatial.SpatialError as exc:
                 raise CombatIntentError(str(exc)) from None
             # 需要朝向的是"会转的东西"：贴面立方从一条边展开，锥与线从源点张开。
-            # 居中的球/立方/圆柱不转，给了方向也没意义，所以不要求。
-            turns = (
-                str(effect.get("origin_mode") or "center") == "face"
-                or str(effect.get("shape") or "") in {"cone", "line"}
-            )
-            if turns and direction is None and spatial.is_grid(combat):
+            # 居中的球/立方/圆柱不转，给了方向也没意义，所以不要求。这张表只有
+            # `spatial.needs_direction` 一份——面板的 `area_aim` 也读它。
+            if spatial.needs_direction(effect) and direction is None and spatial.is_grid(combat):
                 # 棋盘上不知道朝哪边，区域就覆盖不了任何一格。几何层会抛
                 # MISSING_AREA_DIRECTION，但那是施放之后的内部错误；在这里拒绝
                 # 才能在扣槽之前说清"缺什么"。
