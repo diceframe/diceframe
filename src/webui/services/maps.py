@@ -96,7 +96,12 @@ def get_map_locations(
 
     current_scene = str(module_hooks.narrative_view(instance)["scene"] or "")
     current_location_id = _append_current_scene(locations, current_scene)
-    automatic_map = public_map_definition(active_definition, assets) or builtin_map_preset(
+    automatic_map = public_map_definition(
+        active_definition,
+        assets,
+        visible_locations=locations,
+        restrict_to_visible=not viewer.is_gm,
+    ) or builtin_map_preset(
         str(instance.world_id or ""),
         _map_rule_id(dependencies, instance),
     )
