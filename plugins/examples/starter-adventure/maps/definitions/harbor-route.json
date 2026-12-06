@@ -19,6 +19,14 @@
       "y": 0
     }
   ],
+  "edges": [
+    {
+      "from_ref": "pier",
+      "to_ref": "beacon",
+      "miles": 3,
+      "surface": "road"
+    }
+  ],
   "default_view": {
     "x": 0,
     "y": 0,

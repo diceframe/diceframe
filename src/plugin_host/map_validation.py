@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 from PIL import Image, UnidentifiedImageError
+from src.engine.travel_graph import TravelGraphError, parse_network
 from src.localization.messages import t
 
 
@@ -112,25 +113,18 @@ def _validate_bands(data: dict, route_group_ids: set[str], relative_path: Path) 
     return band_ids
 
 
-def _validate_edges(data: dict, route_group_ids: set[str], relative_path: Path) -> None:
-    raw_edges = data.get("edges")
-    if raw_edges is None:
+def _validate_edge_groups(raw_edges: Any, route_group_ids: set[str], relative_path: Path) -> None:
+    """Check the renderer-only ``group`` field; topology goes through the parser.
+
+    结构检查（端点、自环、里程、独占性）由 ``parse_network`` 一处负责，这里只看
+    ``group``：它是画布分组标签，不是图的一部分，parser 会原样忽略。
+    """
+
+    if not isinstance(raw_edges, list):
         return
-    if not isinstance(raw_edges, list) or len(raw_edges) > MAX_MAP_EDGES:
-        raise ValueError(t("plugin_host.map_validation.edges_invalid", relative_path=relative_path))
     for edge in raw_edges:
         if not isinstance(edge, dict):
-            raise ValueError(t("plugin_host.map_validation.edge_not_object", relative_path=relative_path))
-        source = edge.get("from")
-        target = edge.get("to")
-        if (
-            not isinstance(source, str)
-            or not isinstance(target, str)
-            or not source.strip()
-            or not target.strip()
-            or source.strip() == target.strip()
-        ):
-            raise ValueError(t("plugin_host.map_validation.edge_endpoints_invalid", relative_path=relative_path))
+            continue
         group = edge.get("group")
         if group is not None:
             if not isinstance(group, str):
@@ -138,6 +132,23 @@ def _validate_edges(data: dict, route_group_ids: set[str], relative_path: Path) 
             group_ref = group.strip()
             if group_ref and group_ref not in route_group_ids:
                 raise ValueError(t("plugin_host.map_validation.edge_group_unknown", relative_path=relative_path))
+
+#: ``TravelGraphError.code`` → 本地化消息键。显式列出来而不是拼字符串：
+#: 这些文案是内容作者能看到的唯一反馈，键名拼错会静默退化成通用提示。
+_EDGE_MESSAGE_KEYS = {
+    "edges_not_array": "edges_not_array",
+    "edges_too_many": "edges_too_many",
+    "edge_not_object": "edge_not_object",
+    "edge_endpoint_missing": "edge_endpoint_missing",
+    "edge_self_loop": "edge_self_loop",
+    "edge_endpoint_unknown": "edge_endpoint_unknown",
+    "edge_miles_invalid": "edge_miles_invalid",
+    "edge_miles_out_of_range": "edge_miles_out_of_range",
+    "edge_surface_invalid": "edge_surface_invalid",
+    "edge_duplicate": "edge_duplicate",
+    "graph_disconnected": "graph_disconnected",
+    "edge_triangle_violated": "edge_triangle_violated",
+}
 
 
 def validate_map_image(kind: str, path: Path, relative_path: Path) -> None:
@@ -209,7 +220,7 @@ def validate_map_definition(data: dict, relative_path: Path) -> None:
             raise ValueError(t("plugin_host.map_validation.layout_style_unsupported", relative_path=relative_path))
     route_group_ids = _validate_route_groups(data, relative_path)
     band_ids = _validate_bands(data, route_group_ids, relative_path)
-    _validate_edges(data, route_group_ids, relative_path)
+    _validate_edge_groups(data.get("edges"), route_group_ids, relative_path)
     value = data.get("worlds")
     if value is not None and (
         not isinstance(value, list)
@@ -224,6 +235,7 @@ def validate_map_definition(data: dict, relative_path: Path) -> None:
     if not isinstance(nodes, list) or len(nodes) > 500:
         raise ValueError(t("plugin_host.map_validation.nodes_invalid", relative_path=relative_path))
     refs: set[str] = set()
+    ordered_refs: list[str] = []
     for node in nodes:
         if not isinstance(node, dict):
             raise ValueError(t("plugin_host.map_validation.node_not_object", relative_path=relative_path))
@@ -231,6 +243,7 @@ def validate_map_definition(data: dict, relative_path: Path) -> None:
         if not location_ref or location_ref in refs:
             raise ValueError(t("plugin_host.map_validation.node_location_ref_invalid", relative_path=relative_path))
         refs.add(location_ref)
+        ordered_refs.append(location_ref)
         has_x = "x" in node
         has_y = "y" in node
         if has_x != has_y:
@@ -276,3 +289,77 @@ def validate_map_definition(data: dict, relative_path: Path) -> None:
             raise ValueError(t("plugin_host.map_validation.zoom_not_number", relative_path=relative_path)) from exc
         if not 0.25 <= zoom <= 8:
             raise ValueError(t("plugin_host.map_validation.zoom_out_of_range", relative_path=relative_path))
+    _validate_edges(data.get("edges"), ordered_refs, relative_path)
+
+
+_NETWORK_EDGE_KEYS = ("from_ref", "to_ref", "miles", "surface")
+
+
+def _edges_are_a_network(raw_edges: Any) -> bool:
+    """Whether this array is a priced road network or a drawing.
+
+    A presentation edge names a pair of places (``from`` / ``to``) so the canvas
+    can draw a line; a network edge also prices it (``from_ref`` / ``to_ref`` /
+    ``miles`` / ``surface``).  One network key decides the whole array: a road
+    that forgot ``to_ref`` must fail as a road, not pass as a drawing with one
+    unreadable key.  A non-list returns ``True`` so the parser produces its own
+    "edges must be an array" message instead of this helper inventing one.
+    """
+
+    if not isinstance(raw_edges, list):
+        return True
+    for edge in raw_edges:
+        if not isinstance(edge, dict):
+            return True  # the parser reports it, with its index
+        if any(key in edge for key in _NETWORK_EDGE_KEYS):
+            return True
+    return False
+
+
+def _validate_presentation_endpoints(raw_edges: list[Any], relative_path: Path) -> None:
+    """The drawing's own two rules: two named ends, and they are not the same.
+
+    A canvas edge is a line between two places; a line from a place to itself
+    draws nothing a player can use, and an edge with one end missing is a typo
+    that would show up as a dangling line nobody can explain later.
+    """
+
+    for edge in raw_edges:
+        source = edge.get("from")
+        target = edge.get("to")
+        if (
+            not isinstance(source, str)
+            or not isinstance(target, str)
+            or not source.strip()
+            or not target.strip()
+            or source.strip() == target.strip()
+        ):
+            raise ValueError(t(
+                "plugin_host.map_validation.edge_endpoints_invalid",
+                relative_path=relative_path,
+            ))
+
+
+def _validate_edges(raw_edges: Any, node_refs: list[str], relative_path: Path) -> None:
+    """Check ``edges`` through the same parser the runtime will use.
+
+    Sharing the parser matters more than it looks: a map that validates here
+    but throws in ``plan_journey`` would only fail at the table, mid-session,
+    in front of players.  ``edges`` absent means "this map has no topology",
+    which is a legal statement, not a missing field.  A presentation-only array
+    is skipped: it has no distance to price, and its endpoints and groups are
+    checked by the canvas validator.
+    """
+
+    if not _edges_are_a_network(raw_edges):
+        _validate_presentation_endpoints(raw_edges, relative_path)
+        return
+    try:
+        parse_network(node_refs, raw_edges)
+    except TravelGraphError as exc:
+        key = _EDGE_MESSAGE_KEYS.get(exc.code, "edges_invalid")
+        raise ValueError(t(
+            f"plugin_host.map_validation.{key}",
+            relative_path=relative_path,
+            **exc.detail,
+        )) from exc
