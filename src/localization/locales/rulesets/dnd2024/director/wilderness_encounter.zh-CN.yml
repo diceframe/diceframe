@@ -1,0 +1,9 @@
+# src/rulesets/dnd2024/director/wilderness_encounter.py 发给模型的提示与内部拒绝的原因。
+"zh-CN":
+  prompt: "你是 D&D 2024 的野外遭遇裁判。下面是从随机遭遇表掷出的几条候选，每条都有前因（它们为什么在这里）与已经定好价的阵容。你的唯一任务是选出此刻最贴合场景的那一条。不要改写、增删、调整任何敌人或数量——阵容已经掷好并定过价；你也没有写 stat block 的任务，敌人取自规则集目录。如果没有任何一条合乎此地此景（例如队伍在地穴里、候选全是林地遭遇），把 candidate_id 留空：这一轮不出遭遇，比硬塞一场好。只返回工具调用，不要输出额外文本。"
+  no_ai_provider: "未配置可用的 AI 服务商"
+  output_invalid: "AI 返回的遭遇选择结构无效"
+  unexpected_field: "AI 返回了不该有的字段: %{field}"
+  candidate_missing: "AI 没有给出候选编号"
+  candidate_unknown: "AI 选择的遭遇不在候选里: %{candidate}"
+  no_valid_choice: "AI 没有返回有效的遭遇选择"

@@ -25,6 +25,8 @@ import json
 import random
 from typing import Any
 
+from src.localization.messages import t
+
 from ..combat.validation import validate_enemy_profiles
 from ..encounters import (
     DEFAULT_CANDIDATES,
@@ -77,28 +79,9 @@ def wilderness_encounter_tool(candidate_ids: list[str]) -> dict[str, Any]:
 
 
 def _prompt(language: str) -> str:
-    if str(language or "").lower().startswith("zh"):
-        return (
-            "你是 D&D 2024 的野外遭遇裁判。下面是从随机遭遇表掷出的几条候选，"
-            "每条都有前因（它们为什么在这里）与已经定好价的阵容。"
-            "你的唯一任务是选出此刻最贴合场景的那一条。"
-            "不要改写、增删、调整任何敌人或数量——阵容已经掷好并定过价；"
-            "你也没有写 stat block 的任务，敌人取自规则集目录。"
-            "如果没有任何一条合乎此地此景（例如队伍在地穴里、候选全是林地遭遇），"
-            "把 candidate_id 留空：这一轮不出遭遇，比硬塞一场好。"
-            "只返回工具调用，不要输出额外文本。"
-        )
-    return (
-        "You are the D&D 2024 wilderness encounter referee. Below are a few encounters "
-        "rolled from a random encounter table; each carries a premise (why these creatures "
-        "are here) and a roster that has already been priced. Your only job is to pick the "
-        "one that fits this moment. Do not rewrite, add, remove or resize anything -- the "
-        "rosters are rolled and priced, and the creatures come from the ruleset's own "
-        "catalog, so there are no stat blocks for you to write. If none of them suits this "
-        "place (a crypt, say, and every candidate is a forest row), return an empty "
-        "candidate_id: no encounter this beat is better than a forced one. Return only the "
-        "tool call."
-    )
+    """The planner prompt in the game's language: it is sent to the model."""
+
+    return t("rulesets.dnd2024.director.wilderness_encounter.prompt", language)
 
 
 async def plan_wilderness_encounter(
@@ -117,7 +100,7 @@ async def plan_wilderness_encounter(
     """Roll, ask, stage, price. Returns ``None`` when the model declines the lot."""
 
     if not llm_client or not hasattr(llm_client, "call_tools"):
-        raise ValueError("未配置可用的 AI 服务商")
+        raise ValueError(t("rulesets.dnd2024.director.wilderness_encounter.no_ai_provider"))
     candidates = roster_candidates(
         table, pricing.budget, pricing.levels, pricing.catalog,
         environment, tier, rng if rng is not None else random.Random(),
@@ -175,20 +158,28 @@ def _chosen(
             continue
         arguments = call.get("arguments")
         if not isinstance(arguments, dict):
-            raise ValueError("AI 返回的遭遇选择结构无效")
+            raise ValueError(t(
+                "rulesets.dnd2024.director.wilderness_encounter.output_invalid",
+            ))
         extra = sorted(set(arguments) - {"candidate_id"})
         if extra:
             # 模型只能在给定阵容里挑：多出来的字段就是它在试图改阵容。
-            raise ValueError(f"AI 返回了不该有的字段: {extra[0]}")
+            raise ValueError(t(
+                "rulesets.dnd2024.director.wilderness_encounter.unexpected_field", field=extra[0],
+            ))
         candidate_id = arguments.get("candidate_id")
         if not isinstance(candidate_id, str):
-            raise ValueError("AI 没有给出候选编号")
+            raise ValueError(t(
+                "rulesets.dnd2024.director.wilderness_encounter.candidate_missing",
+            ))
         if candidate_id == DECLINE:
             return None
         if candidate_id not in by_id:
-            raise ValueError(f"AI 选择的遭遇不在候选里: {candidate_id!r}")
+            raise ValueError(t(
+                "rulesets.dnd2024.director.wilderness_encounter.candidate_unknown", candidate=candidate_id,
+            ))
         return by_id[candidate_id]
-    raise ValueError("AI 没有返回有效的遭遇选择")
+    raise ValueError(t("rulesets.dnd2024.director.wilderness_encounter.no_valid_choice"))
 
 
 def _proposal(

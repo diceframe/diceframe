@@ -28,7 +28,7 @@
     "src/plugin_sdk": 24,
     "src/rules": 51,
     "src/rulesets": 37,
-    "src/rulesets/dnd2024": 47,
+    "src/rulesets/dnd2024": 40,
     "src/tts": 48,
     "src/web_transport": 40,
     "src/web_transport/certificates": 52,
@@ -66,7 +66,6 @@
     "src/rulesets/dnd2024/character/reconciliation.py": 3,
     "src/rulesets/dnd2024/director/decision_resolver.py": 3,
     "src/rulesets/dnd2024/director/planner.py": 2,
-    "src/rulesets/dnd2024/director/wilderness_encounter.py": 7,
     "src/rulesets/dnd2024/narrative_health.py": 2,
     "src/rulesets/dnd2024/play/timeline.py": 21,
     "src/rulesets/dnd2024/runtime.py": 1,
@@ -76,5 +75,5 @@
     "src/rulesets/sequential_actions.py": 7,
     "src/rulesets/stdio_transport.py": 6
   },
-  "total": 3676
+  "total": 3669
 }
