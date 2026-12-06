@@ -1051,7 +1051,11 @@ def test_only_shapes_that_start_on_you_are_anchored_on_you(
 
 
 def test_a_cone_originates_from_the_caster_not_from_its_first_target() -> None:
-    """端到端：合成一条锥，落在盘上时原点是施法者的格心。"""
+    """端到端：合成一条锥，落在盘上时原点是施法者 footprint 的顶点。
+
+    这条守的是「源点跟着施法者走，不跟着第一个目标走」。S0-GEO6 之后顶点是边中点
+    或角，不再是格心；声明里给了 `direction_deg=0`，推导就该按这个方向张开。
+    """
 
     from src.rulesets.dnd2024.combat.area_settlement import area_from_intent
 
@@ -1064,8 +1068,14 @@ def test_a_cone_originates_from_the_caster_not_from_its_first_target() -> None:
         {}, PLAYER, [ENEMY],
     )
 
-    assert area["origin_point"] == spatial.zone_origin_point(combat, PLAYER)
-    assert area["origin_point"] != spatial.zone_origin_point(combat, ENEMY)
+    position = spatial.position_of(combat, PLAYER)
+    origin = (area["origin_point"]["x"], area["origin_point"]["y"])
+    assert origin in apex.footprint_apexes(position)
+    assert apex.turn_overlap_area(
+        {"shape": "cone", "size_ft": 15}, position, origin, 0.0,
+    ) == 0.0
+    enemy = spatial.position_of(combat, ENEMY)
+    assert origin != (enemy["x"], enemy["y"])
 
 
 def test_the_placement_decides_who_the_zone_contains() -> None:

@@ -85,10 +85,45 @@ def test_the_rejected_pairs_really_cover_the_source_cell() -> None:
 
     assert len(clear) == 32
     assert len(covered) == 32
-    # 每一对都真的盖住了一部分格子；其中角上的两个典型量是擦边 6.25 ft²
-    # （一格的 25%）与对角 16.67 ft²。边中点还会出现更小的 1.56 / 7.29。
-    assert all(area > 1e-6 for _, _, area in covered)
-    assert {6.25, 16.67} <= {round(area, 2) for _, _, area in covered}
+    # 面积只有这五档，且它们是几何真值而不是当次运行的快照：一格 25 ft²，
+    # 角沿边 25/4、角对角 50/3、中点擦边 25/16、中点斜切 875/120。
+    assert {round(area, 2) for _, _, area in covered} == {
+        1.56, 6.25, 7.29, 12.5, 16.67,
+    }
+
+
+def test_the_inward_pairs_are_absent_from_the_table() -> None:
+    """朝格内的配对必须在候选表里缺席——这条钉住「过滤」本身。
+
+    只数总数（32）在 `turn_is_clear` 恒真时会变成 64 而红；但那条用例同时被
+    `footprint_apexes` 绑着。这条更直白：顶点在西北角 (3,4) 时，0° / 45° / 90°
+    三个方向会扫进自己那格（面积 6.25 / 16.67 / 6.25），候选表必须一个都不给。
+    """
+
+    from src.rulesets.dnd2024.combat import targeting
+
+    combat = {
+        "position_mode": "grid",
+        "board": {"cell_size": 5, "width": 20, "height": 20},
+        "spatial_position": {
+            "player:hero": _at(3, 4),
+            "enemy:a": _at(8, 4),
+            "enemy:b": _at(8, 5),
+        },
+    }
+    candidates = targeting.area_candidates(
+        combat, CONE, hostiles=["enemy:a", "enemy:b"],
+        allies=["player:hero"], caster_id="player:hero",
+    )
+
+    inward = {
+        (tuple(c.origin.values()), c.direction_deg) for c in candidates
+        if tuple(c.origin.values()) == (3.0, 4.0) and c.direction_deg in (0.0, 45.0, 90.0)
+    }
+    assert inward == set()
+    # 反向确认这三个配对真的会盖住自己那格，否则「缺席」可能只是没生成。
+    for degrees in (0.0, 45.0, 90.0):
+        assert apex.turn_overlap_area(CONE, _at(3, 4), (3.0, 4.0), degrees) > 1e-6
 
 
 def test_the_survival_test_is_geometry_not_a_table() -> None:
@@ -158,7 +193,11 @@ def test_the_derived_apex_is_the_one_sitting_on_the_aim(degrees: float) -> None:
 
 
 def test_the_derived_apex_never_drifts_more_than_the_lattice() -> None:
-    """连续角度下，顶点方位偏离瞄准方向不超过 22.5°（八点方位格的量化上限）。"""
+    """连续角度下，顶点方位偏离瞄准方向不超过 22.5°（八点方位格的量化上限）。
+
+    对照：「枚举序第一个不自交」在同样的 360 个整数角度下平均偏 26.3°、最远
+    63°（一次性测量，没有留在仓库里；这里只钉住现在这条准则的上界）。
+    """
 
     position = _at(3, 4)
     centre = (3.5, 4.5)
@@ -194,13 +233,17 @@ def test_a_two_by_two_caster_derives_from_its_outer_edge() -> None:
 
 
 def test_a_cast_that_names_no_apex_still_keeps_the_caster_out() -> None:
-    """只给方向施放锥：施法者既不在豁免名单里，也不掉血。
+    """只给方向施放锥：顶点落在边界上，施法者既不在名单里，也不掉血。
 
-    这是本片真正的验收点——数据里那条 `subject: others` 还在，但它不再是
-    「因为几何必然自伤」的补救；把 `turn_is_clear` 弄错，这条会先红。
+    这里钉两件事，而且第二件才是本片的验收点。只断言「施法者没掉血」不够：
+    锥不自交之后 `subject: others` 仍然兜得住，几何整个坏掉也照样绿。所以要
+    直接看结算用的 `origin_point` —— 它必须是 footprint 的顶点、不是格心，
+    并且从那里张开 0° 与自身格子的相交面积是 0。
     """
 
-    _, _, resolved, events = _engine_and_cast(
+    from src.rulesets.dnd2024.combat import area_settlement
+
+    engine, instance, resolved, events = _engine_and_cast(
         "spell:cone_of_cold", caster_cell=(4, 4),
         goblin_cells=[(12, 4), (4, 12)],
     )
@@ -210,6 +253,19 @@ def test_a_cast_that_names_no_apex_still_keeps_the_caster_out() -> None:
     assert MIRA not in [row[0] for row in _hit(events)]
     # 正东的哥布林在锥里，正南的不在——顶点换了、形状没换。
     assert set(_saved(events)) == {"enemy:goblin-1"}
+
+    combat = ruleset_runtime.state(instance)["combat"]
+    effect = {"shape": "cone", "size_ft": 60}
+    area = area_settlement.area_from_intent(
+        engine, combat, effect, {"direction_deg": 0.0}, MIRA, [],
+    )
+    position = spatial.position_of(combat, MIRA)
+    origin = (area["origin_point"]["x"], area["origin_point"]["y"])
+
+    assert origin in apex.footprint_apexes(position)
+    centre = spatial.zone_origin_point(combat, MIRA)
+    assert origin != (centre["x"], centre["y"]), "an apex is not the footprint centre"
+    assert apex.turn_overlap_area(effect, position, origin, 0.0) == 0.0
 
 
 def _cast_intent(spell_ref: str, **fields: object) -> dict:
@@ -255,7 +311,7 @@ def test_an_explicit_apex_is_held_to_the_candidate_rules(
 
 
 def test_an_explicit_apex_that_obeys_the_rules_is_accepted() -> None:
-    """合法的顶点要真的能用：西侧角朝西，锥不碰自己，也不越界。"""
+    """合法的顶点要真的能用：东边中点朝东，锥不碰自己，也不越界。"""
 
     engine, instance, _, _ = _engine_and_cast(
         "spell:cone_of_cold", caster_cell=(4, 4),
@@ -291,8 +347,37 @@ def test_placement_fields_names_the_apex_only_where_it_is_a_point() -> None:
 
     face_cube = {"shape": "cube", "size_ft": 15, "origin_mode": "face"}
     assert targeting.placement_fields(candidate, face_cube) == {"direction_deg": 0.0}
-    # 不给 area 时退化成旧的两字段形态，调用方不能靠猜。
-    assert targeting.placement_fields(candidate) == {"direction_deg": 0.0}
+
+
+def test_the_apex_choice_is_the_same_on_both_sides_of_an_exact_tie() -> None:
+    """平手的裁决必须对称。
+
+    22.5° / 337.5° 正好落在边中点与角的正中间（各偏 22.5°），两点都合法。裸的
+    `<` 会由 1 ULP 决定，于是 22.5° 选角、337.5° 选中点——不对称，而且前端那份
+    镜像按表序选，两边差半格。表序第一个是边中点，两侧都必须给它。
+    """
+
+    position = _at(3, 4)
+
+    assert apex.turn_origin(CONE, position, 22.5) == (4.0, 4.5)
+    assert apex.turn_origin(CONE, position, 337.5) == (4.0, 4.5)
+    assert apex.turn_origin(CONE, position, 112.5) == (3.5, 5.0)
+    assert apex.turn_origin(CONE, position, 292.5) == (3.5, 4.0)
+
+
+def test_a_three_by_three_caster_derives_from_its_outer_boundary() -> None:
+    """3×3 的顶点集合是外边界上的八个点，不是内部格线。"""
+
+    position = _at(3, 4, 3, 3)
+
+    for degrees in DIRECTIONS:
+        point = apex.turn_origin(CONE, position, degrees)
+        assert point is not None, degrees
+        assert point in apex.footprint_apexes(position)
+        assert apex.turn_is_clear(CONE, position, point, degrees)
+        # 八个点都在外框上：x ∈ {3, 4.5, 6}、y ∈ {4, 5.5, 7}，且至少一个取极值。
+        assert point[0] in (3.0, 4.5, 6.0) and point[1] in (4.0, 5.5, 7.0)
+        assert point[0] in (3.0, 6.0) or point[1] in (4.0, 7.0)
 
 
 def test_theater_offers_no_apex_because_it_has_no_second_dimension() -> None:

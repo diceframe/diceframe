@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from src.engine.modules import ruleset_runtime
-from src.rulesets.dnd2024.combat import spatial
+from src.rulesets.dnd2024.combat import apex, spatial
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
@@ -418,13 +418,19 @@ def test_the_ladder_aims_a_cone_at_two_adjacent_goblins() -> None:
     assert intent["type"] == "cast_spell"
     assert intent["spell_ref"] == CONE_SPELL
     assert intent["actor_id"] == MIRA
-    # 顶点在施法者 footprint 的边中点或角上：角度与顶点一起给（S0-GEO6），
-    # 因为同一角度换一个顶点会命中不同的人。
+    # 顶点在施法者 footprint 的边界上，与角度一起给（S0-GEO6）：同一角度换一个
+    # 顶点会命中不同的人。这里**不钉具体角度**——0°（东边中点）与 45°（东南角）
+    # 都能同时罩住这两只，阶梯在同分时按顶点 x 排序（3.5 < 4）才给出 45°。钉
+    # `direction_deg == 45.0` 就是钉排序实现，不是钉规则。
     assert "area_origin" in intent
-    # 两个哥布林在东南方向相邻；顶点挪到边界后，正东的锥从自己脚下的东边中点
-    # 出发，扫不到它们，45° 才对。阶梯按命中数排序，所以它给出的就是这个角。
-    assert intent["direction_deg"] == 45.0
     assert "target_ids" not in intent
+    position = {"x": 3, "y": 4, "footprint": {"w": 1, "h": 1}}
+    origin = (intent["area_origin"]["x"], intent["area_origin"]["y"])
+    assert origin in apex.footprint_apexes(position)
+    assert intent["direction_deg"] in (0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)
+    assert apex.turn_overlap_area(
+        {"shape": "cone", "size_ft": 15}, position, origin, intent["direction_deg"],
+    ) == 0.0
 
 
 def test_the_aimed_cone_really_hits_both_goblins() -> None:
