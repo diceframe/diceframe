@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from src.rulesets.bundle import LoadedRulesetBundle
-from src.rulesets.dnd2024 import projections
+import src.rulesets.dnd2024.projections as projections
 from src.rulesets.dnd2024.features.resolver import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.progression.catalog import Dnd2024ProgressionCatalog
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog, SpellCatalogError

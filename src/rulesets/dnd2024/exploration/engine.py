@@ -75,7 +75,7 @@ from src.rulesets.dnd2024.treasure import (
     TreasureTableError,
     canonical_table_ref,
 )
-from src.rulesets.dnd2024 import projections
+import src.rulesets.dnd2024.projections as projections
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
 
 EXPLORATION_INTENT_TYPES = frozenset({
