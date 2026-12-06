@@ -541,11 +541,13 @@ def test_the_angle_options_are_intents_the_server_accepts() -> None:
         })
 
 
-def test_a_cone_cannot_take_a_point_that_moves_its_apex() -> None:
-    """锥的顶点就是施法者：给落点等于把它挪走，和贴面立方是同一条拒绝。
+def test_a_cone_takes_only_its_own_footprint_apex_as_a_point() -> None:
+    """锥的顶点只能是施法者 footprint 的边中点或角，不是射程里的任意一点。
 
-    只拦贴面立方会把锥/线漏掉——`area_from_intent` 在棋盘上见到 `area_origin`
-    就用它当源点，一个落点就能把顶点挪到射程内任意一处。
+    #1042 一律拒绝锥的 `area_origin`——那时顶点固定在格心，一个落点就能把它
+    挪到射程内任意处。顶点改到 footprint 边界后，"指定哪一个顶点"是这块形状
+    真实的自由度（同一角度换一个顶点会命中不同的人），所以拒绝线收窄成两关：
+    不是顶点、以及张得开到自己格子（`apex.require_turned_apex`）。
     """
 
     engine, instance = _cone_setup(
@@ -553,35 +555,39 @@ def test_a_cone_cannot_take_a_point_that_moves_its_apex() -> None:
         goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
     )
     version = int(ruleset_runtime.state(instance)["version"])
-    for index, extra in enumerate((
-        # 朝向背对哥布林、落点放在哥布林脚下：没有这条拒绝时顶点会被挪过去。
-        {"direction_deg": 225.0, "area_origin": {"x": 5.0, "y": 5.0}},
-        {"direction_deg": 0.0, "area_origin": {"x": 5.0, "y": 5.0}},
-    )):
-        with pytest.raises(CombatIntentError, match="cannot be placed elsewhere"):
-            engine._validate(instance, {
-                "intent_id": f"cone-with-point-{index}",
-                "expected_version": version,
-                "submitted_by": "gm",
-                "type": "cast_spell", "actor_id": MIRA,
-                "spell_ref": CONE_SPELL, "slot_level": 1, **extra,
-            })
-    # 只有角度、没有落点，照旧合法。
-    engine._validate(instance, {
-        "intent_id": "cone-angle-only",
-        "expected_version": version,
-        "submitted_by": "gm",
-        "type": "cast_spell", "actor_id": MIRA,
-        "spell_ref": CONE_SPELL, "slot_level": 1, "direction_deg": 0.0,
-    })
+
+    def cast(intent_id: str, **extra: Any) -> dict[str, Any]:
+        return {
+            "intent_id": intent_id,
+            "expected_version": version,
+            "submitted_by": "gm",
+            "type": "cast_spell", "actor_id": MIRA,
+            "spell_ref": CONE_SPELL, "slot_level": 1, **extra,
+        }
+
+    # 哥布林脚下：在射程内，但不是米拉 footprint 的顶点——这就是"挪走源点"。
+    with pytest.raises(CombatIntentError, match="edge midpoint or corner"):
+        engine._validate(instance, cast(
+            "cone-point-off-apex",
+            direction_deg=0.0, area_origin={"x": 5.0, "y": 5.0},
+        ))
+    # 自己的东边中点、朝正东：这是顶点，锥向东张开，合法。
+    engine._validate(instance, cast(
+        "cone-point-on-apex",
+        direction_deg=0.0, area_origin={"x": 4.0, "y": 4.5},
+    ))
+    # 只给角度、不给落点：顶点由服务端推导，照旧合法。
+    engine._validate(instance, cast("cone-angle-only", direction_deg=0.0))
 
 
-def test_a_cone_declared_subject_all_is_never_aimed() -> None:
-    """`subject: all` 的锥会打到施法者自己：阶梯与托管席都不该把它当成安全的。
+def test_a_cone_declared_subject_all_gets_the_same_candidates() -> None:
+    """`subject: all` 不再改变锥的候选表：顶点在边界，源格本来就不在模板里。
 
-    判安全时把施法者从"友军"里去掉，前提是结算层确实排除他——每一条规则都是
-    `subject: others`（`spares_caster`）。目录接受 `all`，所以这个前提得由代码
-    来问，而不是由注释来保证。
+    #1042 在顶点位于格心时，这块区域必须问 `spares_caster`——写成 `all` 就是
+    自伤，八个方向全 unsafe，这一档等于从未存在。顶点移到 footprint 边界后，
+    那个前提在几何上消失了（`turn_is_clear`），所以 `all` 与 `others` 给出同一
+    份候选，施法者都不在任何候选的命中集里。这条钉的是"别再把豁免塞回锥的
+    分支"，不是"几何算得对"——后者由 `test_dnd2024_turned_apex.py` 守。
     """
 
     from src.rulesets.dnd2024.combat.targeting import area_candidates
@@ -591,19 +597,28 @@ def test_a_cone_declared_subject_all_is_never_aimed() -> None:
         goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
     )
     effect = engine.catalog.spell_effects[CONE_SPELL.removeprefix("spell:")]
-    effect["settlements"][0]["subject"] = "all"
     combat = ruleset_runtime.state(instance)["combat"]
 
-    candidates = area_candidates(
-        combat, effect,
-        hostiles=["enemy:goblin-1", "enemy:goblin-2"], allies=[MIRA, PLAYER],
-        caster_id=MIRA,
-    )
-    assert candidates, "八个方向都量得出来"
-    assert not any(candidate.safe for candidate in candidates), (
-        "顶点在施法者脚下，`subject: all` 的锥一定罩住他：没有哪个方向是安全的"
-    )
-    assert engine.area_placements(instance, MIRA, CONE_SPELL) == []
-    intent = engine.next_automatic_intent(instance)
-    assert intent is not None
-    assert intent.get("spell_ref") != CONE_SPELL
+    def candidates_for(subject: str) -> list[tuple[Any, ...]]:
+        effect["settlements"][0]["subject"] = subject
+        found = area_candidates(
+            combat, effect,
+            hostiles=["enemy:goblin-1", "enemy:goblin-2"], allies=[MIRA, PLAYER],
+            caster_id=MIRA,
+        )
+        return [
+            (
+                candidate.origin["x"], candidate.origin["y"],
+                candidate.direction_deg, candidate.hostiles, candidate.allies,
+            )
+            for candidate in found
+        ]
+
+    others = candidates_for("others")
+    always = candidates_for("all")
+
+    assert others, "八个顶点 × 八个方向都量得出来"
+    assert always == others, "结算的 subject 不该改变几何候选"
+    assert all(MIRA not in entry[4] for entry in always)
+    # 留成 `all` 再走托管：安全方向存在，这一档不该整个消失。
+    assert engine.area_placements(instance, MIRA, CONE_SPELL)
