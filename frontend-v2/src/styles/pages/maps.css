@@ -56,7 +56,7 @@
 }
 
 .map-node text {
-  font-size: 4px;
+  font-size: 3.4px;
   fill: var(--df-text);
   pointer-events: none;
 }
@@ -167,7 +167,7 @@
 .map-node text {
   paint-order: stroke;
   stroke: color-mix(in srgb, var(--df-canvas) 88%, transparent);
-  stroke-width: 1.2px;
+  stroke-width: 1.4px;
   stroke-linejoin: round;
 }
 
@@ -669,4 +669,226 @@ button.map-location-list-item {
     padding-top: 10px !important;
     padding-bottom: 14px !important;
   }
+}
+
+/* ---- 地铁式站牌（workspace 弹层）---- */
+.map-band-line {
+  stroke: color-mix(in srgb, var(--df-border) 55%, transparent);
+  stroke-width: .16;
+  stroke-dasharray: 1.2 1.8;
+  opacity: .55;
+}
+
+.map-band-label {
+  fill: #cdbfa6;
+  font-size: 2px;
+  font-weight: 700;
+  letter-spacing: .1px;
+  opacity: .5;
+  pointer-events: none;
+}
+
+.map-route {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-route-underlay {
+  stroke: color-mix(in srgb, var(--df-canvas) 82%, #000);
+  stroke-width: 1.55;
+  opacity: .8;
+}
+
+.map-route-main { stroke: #d8b266; stroke-width: .95; }
+.map-route-castle { stroke: #6fb0a6; stroke-width: .68; }
+.map-route-yard { stroke: #96aa6e; stroke-width: .68; }
+.map-route-town { stroke: #c68a60; stroke-width: .68; }
+
+.map-station {
+  outline: none;
+  cursor: pointer;
+}
+
+.map-station-shadow {
+  fill: rgba(8, 6, 4, .5);
+  pointer-events: none;
+}
+
+.map-station-frame {
+  fill: none;
+  stroke: rgba(8, 6, 4, .7);
+  stroke-width: .55;
+  pointer-events: none;
+}
+
+.map-station-plate {
+  fill: #1f1914;
+  stroke: #b9924a;
+  stroke-width: .26;
+  transition: stroke .16s ease, stroke-width .16s ease;
+}
+
+.map-station-inner {
+  fill: none;
+  stroke: #d8b266;
+  stroke-width: .12;
+  opacity: .6;
+  pointer-events: none;
+}
+
+.map-station-icon-bg {
+  fill: #2b2219;
+  stroke: #b9924a;
+  stroke-width: .16;
+  pointer-events: none;
+}
+
+.map-station-icon,
+.map-station-glyph {
+  pointer-events: none;
+}
+
+.map-station-glyph {
+  fill: #d8b266;
+  font-size: 1.9px;
+  font-weight: 700;
+}
+
+.map-station-name {
+  fill: #f2e7d4;
+  font-size: 2.2px;
+  font-weight: 600;
+  letter-spacing: 0;
+  pointer-events: none;
+}
+
+.map-station-star {
+  fill: #ffd77a;
+  font-size: 1.6px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.map-station:hover .map-station-plate,
+.map-station:focus-visible .map-station-plate,
+.map-station.selected .map-station-plate {
+  stroke: #f0cf86;
+  stroke-width: .42;
+}
+
+.map-station.current .map-station-plate {
+  stroke: #ffd77a;
+  stroke-width: .52;
+}
+
+/* ---- 大图图例（填左侧空场，解释线色）---- */
+.map-legend {
+  position: absolute;
+  left: 20px;
+  top: 20px;
+  z-index: 3;
+  min-width: 118px;
+  padding: 10px 12px 9px;
+  border: 1px solid rgba(216, 178, 102, .22);
+  border-radius: 8px;
+  background: rgba(14, 11, 8, .58);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  color: #cdbfa6;
+  font-size: 10.5px;
+  line-height: 1.65;
+  letter-spacing: .2px;
+}
+
+.map-legend-title {
+  margin-bottom: 3px;
+  color: #e9d7b4;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  opacity: .8;
+}
+
+.map-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.map-legend-line {
+  display: inline-block;
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+
+.map-legend-line.main { background: #d8b266; }
+.map-legend-line.castle { background: #6fb0a6; }
+.map-legend-line.yard { background: #96aa6e; }
+.map-legend-line.town { background: #c68a60; }
+
+.map-legend-star {
+  width: 18px;
+  flex: 0 0 auto;
+  color: #ffd77a;
+  font-size: 9px;
+  text-align: center;
+}
+
+.map-legend-foot {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(216, 178, 102, .14);
+  font-size: 9.5px;
+  opacity: .55;
+}
+
+@media (max-width: 1180px) {
+  .map-legend { display: none; }
+}
+
+/* ---- 场景面板预览：同一套地铁站牌，缩到小图仍可读 ---- */
+.map-graph-preview {
+  height: 100%;
+}
+
+.map-graph-preview .map-viewport,
+.map-graph-preview .map-svg {
+  height: 100%;
+  min-height: 300px;
+}
+
+.map-graph-preview .map-station-plate {
+  stroke-width: .3;
+}
+
+.map-graph-preview .map-station-name.preview {
+  font-size: 3.2px;
+  font-weight: 600;
+}
+
+.map-graph-preview .map-station-star {
+  font-size: 2.2px;
+}
+
+.map-graph-preview .map-band-label {
+  font-size: 2.4px;
+  opacity: .62;
+}
+
+.map-graph-preview .map-route-underlay {
+  stroke-width: 2;
+}
+
+.map-graph-preview .map-route-main {
+  stroke-width: 1.1;
+}
+
+.map-graph-preview .map-route-castle,
+.map-graph-preview .map-route-yard,
+.map-graph-preview .map-route-town {
+  stroke-width: .9;
 }
