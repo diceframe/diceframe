@@ -243,3 +243,44 @@ def test_only_combat_start_is_previewable() -> None:
         runtime.preview_encounter_start(
             instance, {"type": "combat.end"}, "gm", True,
         )
+
+
+def test_a_roster_the_pricer_cannot_read_is_reported_not_raised() -> None:
+    """`count: 0` 过不了门；试算该带回的是"算不出价"，而不是一个 500。
+
+    roster 是客户端数据。校验层已经拒了这次 start，定价层读不了同一份 roster
+    时只该把原因如实带回——"是拒绝还是异常"正是这一片要分清的事。
+    """
+
+    runtime, instance = _runtime_instance()
+    _armed(runtime, instance)
+    enemy = _enemy("thing", hp=10, cr="1/4")
+    enemy["count"] = 0
+
+    result = runtime.preview_encounter_start(instance, _intent([enemy]), "gm", True)
+
+    assert result["would_start"] is False
+    assert result["preview"] is None
+    assert "count" in result["pricing_error"]
+
+
+def test_the_gm_flag_is_not_the_callers_to_assert() -> None:
+    """门口只认 `submitted_by == gm_uid`：顶着别人的 id 自称 GM，读作非 GM。
+
+    预设的阵容与价格只给 GM；一个自报的 `True` 不能成为发它们的理由。
+    """
+
+    runtime, instance = _runtime_instance()
+    _armed(runtime, instance)
+
+    forged = runtime.preview_encounter_start(
+        instance, _intent(encounter_preset_id="goblin_patrol"), "ally", True,
+    )
+    assert forged["would_start"] is False
+    assert forged["preview"] is None
+
+    real = runtime.preview_encounter_start(
+        instance, _intent(encounter_preset_id="goblin_patrol"), "gm", True,
+    )
+    assert real["preview"] is not None
+    assert real["preview"]["source"] == "preset"

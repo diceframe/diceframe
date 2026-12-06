@@ -136,8 +136,19 @@ def preview_encounter_start(
     because the preset catalog is GM-projected and the projection withholds it.
     That is the viewer gate doing the work structurally instead of by
     remembering to check.
+
+    The GM flag is not the caller's to assert on its own. The door authorises
+    a GM act on one fact, ``submitted_by == gm_uid``, so a caller that claims
+    the role under another id is read as a non-GM here: the roster and the
+    price of a preset are GM-only, and this function must not be the place
+    where a flag hands them out. Seat admission itself still belongs to the
+    web layer that calls this.
     """
 
+    if requester_is_gm and (
+        not requester_id or requester_id != str(getattr(instance, "gm_uid", "") or "")
+    ):
+        requester_is_gm = False
     prepared = runtime.prepare_intent_submission(
         deepcopy(dict(intent)), requester_id, requester_is_gm, instance,
     )
@@ -167,14 +178,16 @@ def preview_encounter_start(
     locale = str(getattr(instance, "language", "") or "")
     try:
         pricing = EncounterPricing.for_instance(staged, runtime.load_bundle(locale))
+        payload["preview"] = preview_roster(
+            pricing, roster, source=source, declared_difficulty=declared,
+        ).as_dict()
     except EncounterBudgetError as exc:
-        # 预算表缺失时"算不出价"本身就是要报告的事实：校验层已经因此拒绝了这场
-        # 遭遇（见 ``validation_encounter._encounter_pricing``），这里不再抛第二次。
+        # "算不出价"本身就是要报告的事实，不是一个 500：预算表缺失，或者这份
+        # roster 的形状定价层读不了（空队伍、count 为 0）。校验层已经因为同一件
+        # 事拒了这次 start（见 ``validation_encounter._validate_encounter_budget``），
+        # 这里只是把它如实带回去，不再抛第二次。
+        payload["preview"] = None
         payload["pricing_error"] = str(exc)
-        return payload
-    payload["preview"] = preview_roster(
-        pricing, roster, source=source, declared_difficulty=declared,
-    ).as_dict()
     return payload
 
 
