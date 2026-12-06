@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { aimDegrees } from '../src/features/rulesets/dnd2024/combat/hud/spellAim'
-import { areaOverlay } from '../src/features/rulesets/dnd2024/combat/hud/battleView'
+import { areaOverlay, turnedApex } from '../src/features/rulesets/dnd2024/combat/hud/battleView'
+import type { BattleToken } from '../src/features/rulesets/dnd2024/combat/hud/battleView'
+
+function casterToken(x: number, y: number, w = 1, h = 1): BattleToken {
+  return {
+    id: 'player:hero', name: 'hero', side: 'ally', hp: 10, maxHp: 10, hpRatio: 1,
+    conditions: [], coord: { x, y }, isCurrent: true, isDefeated: false, isDying: false,
+    isOwn: true, footprint: { w, h }, zoneIds: [],
+  }
+}
 
 /**
  * S0-GEO5: a turned area is aimed, not placed.
@@ -71,5 +80,63 @@ describe('turned templates', () => {
     expect(areaOverlay('cone', 15, origin, 5, { degrees: null })).toBeNull()
     expect(areaOverlay('line', 0, origin, 5, { degrees: 0, lengthFt: 30 })).toBeNull()
     expect(areaOverlay('cone', 15, origin, 5, null)).toBeNull()
+  })
+})
+
+/**
+ * S0-GEO6: the overlay starts where the server starts.
+ *
+ * The apex is no longer the footprint centre. If the panel kept drawing from the
+ * centre, the picture and the settlement would differ by 3 cells on a straight
+ * aim and 5 on a diagonal -- the overlay would promise a cell the cast does not
+ * reach, and hide one it does. These cases mirror `spatial.turn_origin`: the
+ * clear apex closest to the aim, midpoints for the axes and corners for the
+ * diagonals.
+ */
+describe('the apex a turned area opens from', () => {
+  it('picks the edge midpoint for a straight aim', () => {
+    const token = casterToken(4, 4)
+
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 0 })).toEqual({ x: 5, y: 4.5 })
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 90 })).toEqual({ x: 4.5, y: 5 })
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 180 })).toEqual({ x: 4, y: 4.5 })
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 270 })).toEqual({ x: 4.5, y: 4 })
+  })
+
+  it('picks the corner for a diagonal aim', () => {
+    const token = casterToken(4, 4)
+
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 45 })).toEqual({ x: 5, y: 5 })
+    expect(turnedApex(token, 'cone', 15, 5, { degrees: 225 })).toEqual({ x: 4, y: 4 })
+  })
+
+  it('opens from the boundary point closest to the aim, at any angle', () => {
+    // 顶点一定落在 footprint 边界上，且方位偏离瞄准方向不超过八点方位格的上限
+    // 22.5°——服务端的 `turn_origin` 用的是同一条准则（全角度实测 11.2° 均值）。
+    const token = casterToken(4, 4)
+    for (let degrees = 0; degrees < 360; degrees += 15) {
+      const apex = turnedApex(token, 'cone', 15, 5, { degrees })
+      expect(apex).not.toBeNull()
+      const onEdge = apex!.x === 4 || apex!.x === 5 || apex!.y === 4 || apex!.y === 5
+      expect(onEdge).toBe(true)
+      const bearing = (Math.atan2(apex!.y - 4.5, apex!.x - 4.5) * 180) / Math.PI
+      const drift = Math.abs(((bearing - degrees + 540) % 360) - 180)
+      expect(drift).toBeLessThanOrEqual(22.5)
+    }
+  })
+
+  it('keeps a face cube on the footprint centre', () => {
+    // 贴面立方的顶点是"哪个面"，不是点；服务端也仍从中心推导。
+    const token = casterToken(4, 4)
+
+    expect(turnedApex(token, 'cube', 15, 5, { degrees: 0, originMode: 'face' }))
+      .toEqual({ x: 4.5, y: 4.5 })
+  })
+
+  it('has no apex in theater, where there is no footprint to open from', () => {
+    const token = { ...casterToken(0, 0), coord: { x: 0 }, footprint: undefined }
+    const theater = { ...token, footprint: undefined } as BattleToken
+
+    expect(turnedApex(theater, 'cone', 15, 5, { degrees: 0 })).toBeNull()
   })
 })
