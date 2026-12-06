@@ -59,7 +59,6 @@ from src.rulesets.dnd2024.content.provider import (
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
 from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
 import src.rulesets.dnd2024.encounters.preview as encounter_preview
-import src.rulesets.dnd2024.encounters.rhythm as encounter_rhythm
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
 )
@@ -1453,13 +1452,6 @@ class Dnd2024Runtime:
                 instance.replace_persisted_state_from(staged)
             return result
         result = self._apply_event_batch_in_place(instance, batch, locale)
-        if result.get("applied"):
-            # 战斗结束时给刚写下的历史条目补叙事回合：reducer 只认 combat，
-            # 只有这一层同时看得到 progression 与刚落地的事实。
-            encounter_rhythm.stamp_encounter_round(
-                ruleset_runtime.state(instance), batch.get("events") or [],
-                progression.current_round(instance),
-            )
         return result
 
     def _apply_event_batch_in_place(

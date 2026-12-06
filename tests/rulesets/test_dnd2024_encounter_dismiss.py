@@ -260,10 +260,14 @@ async def test_a_rolled_encounter_the_gm_does_not_want_can_be_declined(bundle) -
     table = load_table(bundle, TABLE_ID)
     llm = _FakeLLM(lambda ids: {"candidate_id": ids[0]})
 
+    # 闸门的锚是「这一段路」，不是「第几轮」：调用方必须先说明队伍在路上，
+    # 否则一拍酒馆对话本来就不该掷遭遇——这正是把八小时锚点退掉的原因。
+    on_road = {"journey": {"segments": 1}}
+
     async def beat(state: dict):
         return await plan_wilderness_turn(
             instance, {"automation": {"mode": "auto"}}, llm, pricing, table,
-            state=state, rng=ScriptedRng(roll=0.0), table_id=TABLE_ID,
+            state={**on_road, **state}, rng=ScriptedRng(roll=0.0), table_id=TABLE_ID,
         )
 
     proposal = await beat({})

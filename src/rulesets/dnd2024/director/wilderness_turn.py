@@ -1,16 +1,23 @@
-"""The beat decides whether there is an encounter; the model decides which one.
+"""The road decides whether there is an encounter; the model decides which one.
 
 S7 can turn a table row into a staged, priced encounter, but nothing asked it
 *when*. This is that question, and it is answered from three facts and no
 opinions:
 
-* the party's own hit points (``rhythm.party_pulse``);
+* the party's own hit points and exhaustion (``rhythm.party_pulse``);
 * the last few fights ``combat_history`` remembered (``rhythm.encounter_trace``);
-* the narrative round the caller is processing.
+* **the leg being walked** (``rhythm.journey_state``) -- how many travel days
+  this journey crosses and how many already rolled, not the world clock, which
+  also moves while the party sleeps.
 
-The model is called only after the gate has already said yes -- a beat with no
-encounter costs no tokens. And the gate says yes, not "start": the result is a
-proposal for the GM to confirm, because the hard budget door at ``combat.start``
+The anchor is the leg, so the travel flow asks once per travel day and a leg
+shorter than a day still gets its roll. Being asked is free and rolling is not:
+a leg with no segment left answers ``not_yet`` without touching the dice, which
+is what stops twenty tavern beats -- or a three-day rest -- from rolling at all.
+
+The model is called only after the gate has already said yes -- a segment with
+no encounter costs no tokens. And the gate says yes, not "start": the result is
+a proposal for the GM to confirm, because the hard budget door at ``combat.start``
 answers "can this fight happen", not "should it happen now".
 """
 
@@ -21,8 +28,6 @@ import random
 from copy import deepcopy
 from typing import Any, Mapping, cast
 
-from src.engine import progression
-
 logger = logging.getLogger(__name__)
 
 from ..combat.primitives import CombatIntentError
@@ -32,6 +37,7 @@ from ..encounters import (
     EncounterTable,
     party_pulse,
     encounter_trace,
+    journey_state,
     trigger_decision,
 )
 from .wilderness_encounter import plan_wilderness_encounter
@@ -49,10 +55,10 @@ async def plan_wilderness_turn(
     rng: Any = None,
     table_id: str = "",
 ) -> dict[str, Any] | None:
-    """One beat of the wilderness rhythm: gate, roll, ask, stage.
+    """One slice of the wilderness rhythm: gate, roll, ask, stage.
 
-    ``None`` is the normal answer and needs no apology: most beats have no
-    encounter. It is returned before the model is called, so "quiet" is free.
+    ``None`` is the normal answer and needs no apology: most slices of road have
+    no encounter. It is returned before the model is called, so "quiet" is free.
 
     ``state`` arrives from the caller rather than being read here: this module
     must not import the runtime, which imports it (the audit calls that a
@@ -76,10 +82,11 @@ async def plan_wilderness_turn(
     automation = cast("dict[str, Any]", raw_automation) if isinstance(raw_automation, dict) else {}
     mode = str(automation.get("mode") or "")
 
+    journey = journey_state(state)
     pulse = party_pulse(_sheets(instance))
     trace = encounter_trace(state)
     decision = trigger_decision(
-        progression.current_round(instance), pulse, trace, source,
+        journey, pulse, trace, source,
         combat_status=str(combat.get("status") or "none"),
         request_status=str(request.get("status") or ""),
         mode=mode,
@@ -123,15 +130,18 @@ def _as_proposal(
     proposal["mode"] = "auto"
     proposal["confidence"] = 1.0
     proposal["requires_gm_confirmation"] = True
+    # 身份按"这次行程的第几段"命名：同一段路上的两场不会撞号，重放也能对上。
     proposal["encounter_instance_id"] = (
-        f"wilderness:{int(decision.round)}:{index}"
+        f"wilderness:{int(decision.rolled)}:{index}"
     )
     proposal["trigger"] = {
         "reason": decision.reason,
         "danger": decision.danger,
         "chance": decision.chance,
         "roll": decision.roll,
-        "round": decision.round,
+        "segment": decision.rolled,
+        "segments": decision.segments,
+        "triggered": decision.triggered,
         "environment": environment,
         "tier": tier,
     }

@@ -35,15 +35,16 @@ from .loading import load_budget, load_table, monster_records
 from .preview import EncounterPreview, preview_encounter_start, preview_roster
 from .refs import EncounterRefError, resolve_creature_refs, uses_creature_refs
 from .rhythm import (
-    COOLDOWN_ROUNDS,
+    PROTECTED_DESTINATIONS,
     EncounterTrace,
+    JourneyState,
     PartyPulse,
     TriggerDecision,
     danger_level,
     encounter_trace,
+    journey_state,
     party_pulse,
     roster_signature,
-    stamp_encounter_round,
     trigger_decision,
 )
 from .sampling import SampledEncounter, sample_encounter, sample_escalation
@@ -61,7 +62,6 @@ from .tables import (
 )
 
 __all__ = [
-    "COOLDOWN_ROUNDS",
     "DEFAULT_CANDIDATES",
     "DIFFICULTIES",
     "LABEL_TIERS",
@@ -77,8 +77,10 @@ __all__ = [
     "EncounterTrace",
     "GateResult",
     "Guards",
+    "JourneyState",
     "PartyPulse",
     "PeerBounds",
+    "PROTECTED_DESTINATIONS",
     "StagedEncounter",
     "TriggerDecision",
     "Verdict",
@@ -92,7 +94,7 @@ __all__ = [
     "party_levels_from_instance",
     "party_pulse",
     "roster_signature",
-    "stamp_encounter_round",
+    "journey_state",
     "trigger_decision",
     "EncounterTable",
     "EncounterTableError",
