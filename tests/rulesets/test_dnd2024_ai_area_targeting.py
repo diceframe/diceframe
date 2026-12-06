@@ -15,8 +15,11 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat import spatial
+from src.rulesets.dnd2024.combat.primitives import CombatIntentError
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from dnd2024_monk_common import SequenceRng
@@ -322,25 +325,26 @@ def test_the_ai_placement_resolves_exactly_like_a_player_at_the_same_point() -> 
     assert steps(ai_batch) == steps(player_batch)
 
 
-def test_a_face_cube_reports_no_placement_freedom() -> None:
-    """Thunderwave's source is the caster, so it has no point to choose (§8.2).
+def test_a_face_cube_offers_angles_and_no_points() -> None:
+    """Thunderwave's source is the caster, so what it has to choose is an angle.
 
-    ``None`` — not ``[]`` — is what says "this spell does not use placements".
-    ``[]`` means "it does, but nothing is safe right now", and a consumer that
-    reads the three states to decide between "采点" and "点名" would then treat
-    the cube as a spell with unusable placements instead of one that never had
-    any.
-
-    今天这条法术本来就上不了托管清单：贴面立方带 `target_ids` 会被校验拒
-    （`validation_spells`），而它真正缺的是"朝哪边"（与锥/线同一个缺口）。这
-    条用例钉的是三态语义与判据唯一，不是"修好了一个回归"。
+    GEO4 read this as "no placement freedom" and returned ``None``. That was
+    wrong in a way the hosted seat noticed: the spell then fell back to naming a
+    target, which `validation_spells` refuses for a face cube -- the option
+    offered was one the server would reject. The three states still matter, but
+    the third one says "a direction" as well as "a point".
     """
 
     engine, instance = _setup()
 
-    assert engine.area_placements(instance, MIRA, "spell:thunderwave") is None
-    # 同一个棋盘上的球仍然有落点：这条用例不是因为"整局没有落点"而通过的。
-    assert engine.area_placements(instance, MIRA, "spell:fireball")
+    placements = engine.area_placements(instance, MIRA, "spell:thunderwave")
+    assert placements is not None
+    for placement in placements:
+        assert set(placement) == {"direction_deg"}
+        assert placement["direction_deg"] in (0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)
+    # 同一个棋盘上的球仍然给点：这条用例不是因为"整局只剩一种形状"而通过的。
+    ball = engine.area_placements(instance, MIRA, "spell:fireball")
+    assert ball and all("area_origin" in placement for placement in ball)
 
 
 def test_a_sleep_style_spell_is_left_to_the_old_anchor_path() -> None:
@@ -360,3 +364,233 @@ def test_a_sleep_style_spell_is_left_to_the_old_anchor_path() -> None:
     assert engine._area_spell_options(actor) == []
     # `None` 而不是 `[]`：点名型法术没有落点自由度，调用方照旧按目标枚举。
     assert engine.area_placements(instance, MIRA, "spell:sleep") is None
+
+
+# --- S0-GEO5: the ladder aims a cone instead of skipping it ----------------
+#
+# 装运数据里还没有锥，所以这里把 `spell:burning_hands` 的声明换成锥。要证明的
+# 是"会转的区域进了阶梯，而且只在安全方向里挑"，不是几何本身（那由
+# `test_dnd2024_geo_area.py` 与 `test_dnd2024_geo_settlement.py` 盯着）。
+
+CONE_SPELL = "spell:burning_hands"
+
+
+def _as_cone(engine: Any, *, size_ft: int = 15) -> None:
+    engine.catalog.spell_effects[CONE_SPELL.removeprefix("spell:")] = {
+        "mode": "area", "shape": "cone", "size_ft": size_ft, "range": 15, "level": 1,
+        "settlements": [{
+            "at": "on_create", "subject": "others", "save": "dex",
+            "effect_items": [{
+                "damage": {"dice": "2d6", "type": "fire", "half_on_success": True},
+            }],
+        }],
+    }
+
+
+def _cone_setup(*, companion_at: tuple[int, int], goblin_cells: dict[str, tuple[int, int]]):
+    engine, instance = _instance()
+    companion = _companion(
+        "mira", "Mira", hp=30, slots={1: 1}, prepared=[CONE_SPELL],
+    )
+    companion["ruleset_character"]["derived"]["spell_save_dc"] = 13
+    _seed_companion(instance, companion)
+    _start_two_goblins(engine, instance)
+    _to_grid(engine, instance, companion=companion_at)
+    combat = ruleset_runtime.state(instance)["combat"]
+    for actor_id, (x, y) in goblin_cells.items():
+        combat["spatial_position"][actor_id] = {"x": x, "y": y, "footprint": {"w": 1, "h": 1}}
+    _as_cone(engine)
+    _set_turn(engine, instance, MIRA)
+    return engine, instance
+
+
+def test_the_ladder_aims_a_cone_at_two_adjacent_goblins() -> None:
+    """会转的区域不再"整个消失"：它给出一个角度，而不是一个落点。"""
+
+    engine, instance = _cone_setup(
+        companion_at=(3, 4),
+        goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
+    )
+
+    intent = engine.next_automatic_intent(instance)
+
+    assert intent is not None
+    assert intent["type"] == "cast_spell"
+    assert intent["spell_ref"] == CONE_SPELL
+    assert intent["actor_id"] == MIRA
+    # 顶点在施法者身上：只有角度，没有落点。
+    assert "area_origin" not in intent
+    assert intent["direction_deg"] == 0.0
+    assert "target_ids" not in intent
+
+
+def test_the_aimed_cone_really_hits_both_goblins() -> None:
+    """同一条意图走真结算：两个哥布林都进豁免，米拉自己不在名单里。"""
+
+    engine, instance = _cone_setup(
+        companion_at=(3, 4),
+        goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
+    )
+
+    intent = engine.next_automatic_intent(instance)
+    assert intent is not None
+    batch = _build(engine, instance, intent)
+    checks = [
+        event["actor_id"] for event in batch["events"]
+        if event["type"] == "check.resolved" and event.get("kind") == "saving_throw"
+    ]
+    assert sorted(checks) == ["enemy:goblin-1", "enemy:goblin-2"]
+    assert MIRA not in checks
+
+
+def test_a_cone_that_would_catch_an_ally_is_not_cast() -> None:
+    """米拉站的两个哥布林旁边就是队友 → 八个方向都不安全，落到武器攻击。"""
+
+    engine, instance = _cone_setup(
+        companion_at=(3, 4),
+        goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
+    )
+    # 队友（玩家角色）钉在锥的必经方向上：朝 0° 的那条会把他也罩进去。
+    combat = ruleset_runtime.state(instance)["combat"]
+    combat["spatial_position"][PLAYER] = {"x": 5, "y": 4, "footprint": {"w": 1, "h": 1}}
+
+    placements = engine.area_placements(instance, MIRA, CONE_SPELL)
+
+    assert placements is not None
+    # 安全的方向还在（例如斜着），但没有一个候选把队友算进去。
+    for placement in placements:
+        assert "direction_deg" in placement
+        assert "area_origin" not in placement
+    assert {"direction_deg": 0.0} not in placements
+
+
+def test_the_cone_candidates_keep_the_caster_out_of_its_own_apex() -> None:
+    """顶点在施法者脚下：他自己的格子总与锥相交，但这不是"误伤友军"。
+
+    前提是结算层确实排除他——这块区域带着它的结算规则，而且每一条都是
+    `subject: others`。写成 `all` 的锥另有一条用例（不把施法者算作安全）。
+    """
+
+    from src.rulesets.dnd2024.combat.targeting import area_candidates
+
+    engine, instance = _cone_setup(
+        companion_at=(3, 4),
+        goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
+    )
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    candidates = area_candidates(
+        combat,
+        {
+            "shape": "cone", "size_ft": 15, "origin_mode": "center",
+            "settlements": [{"at": "on_create", "subject": "others"}],
+        },
+        hostiles=["enemy:goblin-1", "enemy:goblin-2"],
+        allies=[MIRA, PLAYER],
+        caster_id=MIRA,
+    )
+
+    assert candidates
+    assert all(candidate.hostile_hits >= 0 for candidate in candidates)
+    assert any(candidate.safe for candidate in candidates), candidates
+    assert any(candidate.direction_deg is not None for candidate in candidates)
+
+
+def test_the_angle_options_are_intents_the_server_accepts() -> None:
+    """落点选项的唯一消费者是"把它写进一条意图"，所以直接按意图校验它。
+
+    `hosted_intent_choices` 只服务 AI 接管的**玩家**席位，叙述型同伴不在这条路
+    上；但它与确定性阶梯拿的是同一份 `area_placements`，所以这里守的是共同的上游：
+    每个选项拼成施法意图之后必须过真校验。一个被拒的选项会让模型挑中一次注定失败
+    的意图，而那条被拒的意图会让整轮自动化回滚。
+    """
+
+    engine, instance = _cone_setup(
+        companion_at=(3, 4),
+        goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
+    )
+
+    placements = engine.area_placements(instance, MIRA, CONE_SPELL)
+
+    assert placements
+    assert all("direction_deg" in placement for placement in placements)
+    assert all("area_origin" not in placement for placement in placements)
+    # 信封字段按真实提交补齐（`intent_id` / `expected_version` / `submitted_by`）：
+    # 缺一项 `_validate` 会先拒信封，测的就不是"角度能不能被接受"了。
+    version = int(ruleset_runtime.state(instance)["version"])
+    for index, placement in enumerate(placements):
+        engine._validate(instance, {
+            "intent_id": f"probe-{index}",
+            "expected_version": version,
+            "submitted_by": "gm",
+            "type": "cast_spell", "actor_id": MIRA,
+            "spell_ref": CONE_SPELL, "slot_level": 1, **placement,
+        })
+
+
+def test_a_cone_cannot_take_a_point_that_moves_its_apex() -> None:
+    """锥的顶点就是施法者：给落点等于把它挪走，和贴面立方是同一条拒绝。
+
+    只拦贴面立方会把锥/线漏掉——`area_from_intent` 在棋盘上见到 `area_origin`
+    就用它当源点，一个落点就能把顶点挪到射程内任意一处。
+    """
+
+    engine, instance = _cone_setup(
+        companion_at=(3, 4),
+        goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
+    )
+    version = int(ruleset_runtime.state(instance)["version"])
+    for index, extra in enumerate((
+        # 朝向背对哥布林、落点放在哥布林脚下：没有这条拒绝时顶点会被挪过去。
+        {"direction_deg": 225.0, "area_origin": {"x": 5.0, "y": 5.0}},
+        {"direction_deg": 0.0, "area_origin": {"x": 5.0, "y": 5.0}},
+    )):
+        with pytest.raises(CombatIntentError, match="cannot be placed elsewhere"):
+            engine._validate(instance, {
+                "intent_id": f"cone-with-point-{index}",
+                "expected_version": version,
+                "submitted_by": "gm",
+                "type": "cast_spell", "actor_id": MIRA,
+                "spell_ref": CONE_SPELL, "slot_level": 1, **extra,
+            })
+    # 只有角度、没有落点，照旧合法。
+    engine._validate(instance, {
+        "intent_id": "cone-angle-only",
+        "expected_version": version,
+        "submitted_by": "gm",
+        "type": "cast_spell", "actor_id": MIRA,
+        "spell_ref": CONE_SPELL, "slot_level": 1, "direction_deg": 0.0,
+    })
+
+
+def test_a_cone_declared_subject_all_is_never_aimed() -> None:
+    """`subject: all` 的锥会打到施法者自己：阶梯与托管席都不该把它当成安全的。
+
+    判安全时把施法者从"友军"里去掉，前提是结算层确实排除他——每一条规则都是
+    `subject: others`（`spares_caster`）。目录接受 `all`，所以这个前提得由代码
+    来问，而不是由注释来保证。
+    """
+
+    from src.rulesets.dnd2024.combat.targeting import area_candidates
+
+    engine, instance = _cone_setup(
+        companion_at=(3, 4),
+        goblin_cells={"enemy:goblin-1": (5, 5), "enemy:goblin-2": (6, 5)},
+    )
+    effect = engine.catalog.spell_effects[CONE_SPELL.removeprefix("spell:")]
+    effect["settlements"][0]["subject"] = "all"
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    candidates = area_candidates(
+        combat, effect,
+        hostiles=["enemy:goblin-1", "enemy:goblin-2"], allies=[MIRA, PLAYER],
+        caster_id=MIRA,
+    )
+    assert candidates, "八个方向都量得出来"
+    assert not any(candidate.safe for candidate in candidates), (
+        "顶点在施法者脚下，`subject: all` 的锥一定罩住他：没有哪个方向是安全的"
+    )
+    assert engine.area_placements(instance, MIRA, CONE_SPELL) == []
+    intent = engine.next_automatic_intent(instance)
+    assert intent is not None
+    assert intent.get("spell_ref") != CONE_SPELL

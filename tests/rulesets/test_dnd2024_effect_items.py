@@ -340,6 +340,16 @@ def test_mastery_kinds_that_change_settlement_are_not_payloads() -> None:
 # ---------------------------------------------------------------------------
 
 
+#: 已登记、但装运数据里还没有一条声明用到的键。
+#:
+#: 它们不是死键：`length_ft` / `width_ft` 是线装载校验**要求**的尺寸（没有它们
+#: "线"永远写不进来），`direction_deg` 是 `area_settlement` 建区域时的默认朝向
+#: （`area_settlement:653`：意图没给角度就用声明里这个）。只是第一条锥/线形区域
+#: 还没进装运数据——那是下一片的事。**第一条锥或线数据进来时删掉这个豁免**：
+#: 它是一条会过期的白名单，留着会掩盖真正的"声明了没人用"。
+UNAUTHORED_GEOMETRY_KEYS = frozenset({"direction_deg", "length_ft", "width_ft"})
+
+
 def test_the_shipped_spell_effects_only_use_declared_keys() -> None:
     """新增一个没登记的键 = fail closed，而不是悄悄丢掉。
 
@@ -357,9 +367,10 @@ def test_the_shipped_spell_effects_only_use_declared_keys() -> None:
             for item in rule.get("effect_items") or ():
                 if isinstance(item, dict):
                     used |= set(item) & EFFECT_PAYLOADS
-    assert used == set(SPELL_EFFECT_KEYS), (
+    assert used == set(SPELL_EFFECT_KEYS) - UNAUTHORED_GEOMETRY_KEYS, (
         f"unplaced: {sorted(used - SPELL_EFFECT_KEYS)}, "
-        f"declared-but-unused: {sorted(SPELL_EFFECT_KEYS - used)}"
+        f"declared-but-unused: "
+        f"{sorted(set(SPELL_EFFECT_KEYS) - used - UNAUTHORED_GEOMETRY_KEYS)}"
     )
 
 

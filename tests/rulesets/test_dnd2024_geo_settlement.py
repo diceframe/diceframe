@@ -468,11 +468,18 @@ def test_an_area_key_the_vocabulary_does_not_know_is_refused() -> None:
     assert "unknown field" in _why(bad)
 
 
-def test_a_shape_without_rotation_support_is_refused() -> None:
+def test_a_shape_the_geometry_does_not_know_is_refused() -> None:
+    """S0-GEO5 之后 `cone` / `line` 都能装载了，这条守的是"几何不认识的形状"。
+
+    原文用 `shape="cone"` 当靶子，前提是"锥需要旋转求交，所以装载期拒绝"——那个
+    前提在 S0-GEO1 步 3 就不成立了（`spatial._rotated_shape` 早在算锥与线），
+    S0-GEO5 把声明也放开了。靶子换成几何真的不画的形状，否则这条会一直红。
+    """
+
     bad = _area(
         [{"at": "holder_turn_start", "subject": "all", "save": "dex",
           "effect_items": [{"condition": {"code": "prone"}}]}],
-        shape="cone", size_ft=15,
+        shape="beam", size_ft=15,
     )
     assert "shape is invalid" in _why(bad)
 
@@ -2246,3 +2253,112 @@ def test_the_fallback_hits_exactly_what_a_point_on_that_cell_hits() -> None:
 
     assert _touched(fallback) == _touched(placed)
     assert _touched(fallback), "两边都空的话，这条用例什么也没证明"
+
+
+# --- cones and lines that turn (S0-GEO5) -----------------------------------
+#
+# 装运数据里还没有锥与线，所以这三条把 focus 法术的声明换成锥/线来测。装载能力
+# 本身由 `test_dnd2024_area_declarations.py` 盯着；这里要证明的是"声明之后，
+# 写路径真的按方向结算"——一个装得进、结算不了的形状比装不进更糟。
+
+
+def _as_turning(engine, **over: object) -> None:
+    """把这个局里的 focus 法术换成一条会转的区域（锥或线）。"""
+
+    effect = {
+        "mode": "area",
+        "shape": "cone",
+        "size_ft": 30,
+        "range": 30,
+        "settlements": [{
+            "at": "on_create", "subject": "others", "save": "dex",
+            "effect_items": [{
+                "damage": {"dice": "2d6", "type": "fire", "half_on_success": True},
+            }],
+        }],
+    }
+    effect.update(over)
+    engine.catalog.spell_effects[FOCUS.removeprefix("spell:")] = effect
+
+
+def test_a_cone_without_an_angle_is_refused_before_the_slot_is_spent() -> None:
+    """棋盘上不知道朝哪边，就没有一格被覆盖——在扣槽之前说清缺什么。"""
+
+    engine, instance = _combat(grid=True)
+    _as_turning(engine)
+    before = ruleset_runtime.state(instance)
+
+    result = engine.resolve_intent(instance, {
+        "intent_id": "cone-no-angle", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": PLAYER, "spell_ref": FOCUS, "slot_level": 3, "target_ids": [],
+        "expected_version": before["version"],
+    }, SequenceRng([]))
+
+    assert result["ok"] is False, result
+    assert "direction_deg" in result["error"], result["error"]
+    # 拒绝发生在预算与槽位之前：版本没动，法术位还在。
+    assert ruleset_runtime.state(instance)["version"] == before["version"]
+    assert not ruleset_runtime.state(instance)["combat"].get("zones")
+
+
+def test_a_cone_reaches_along_its_axis_and_not_behind_it() -> None:
+    """同一条锥、同一个施法者，只有角度不同：45° 够到哥布林，225° 什么都够不到。"""
+
+    engine, instance = _combat(grid=True)
+    _as_turning(engine)
+    towards = _cast(
+        engine, instance, rolls=[6, 6], spell_ref=FOCUS, slot_level=3,
+        targets=[], direction_deg=45,
+    )
+
+    engine, instance = _combat(grid=True)
+    _as_turning(engine)
+    away = _cast(
+        engine, instance, rolls=[6, 6], spell_ref=FOCUS, slot_level=3,
+        targets=[], direction_deg=225,
+    )
+
+    assert _touched(towards), "锥指向哥布林时应该有人被结算"
+    assert all(actor == ENEMY for _type, actor, _amount in _touched(towards))
+    assert _touched(away) == []
+
+
+def test_a_line_is_a_strip_not_a_cone() -> None:
+    """30×5 的线沿对角够到哥布林；转向 90° 后它从旁边擦过去。"""
+
+    line = {"shape": "line", "size_ft": None, "length_ft": 30, "width_ft": 5}
+    engine, instance = _combat(grid=True)
+    _as_turning(engine, **line)
+    along = _cast(
+        engine, instance, rolls=[6, 6], spell_ref=FOCUS, slot_level=3,
+        targets=[], direction_deg=45,
+    )
+
+    engine, instance = _combat(grid=True)
+    _as_turning(engine, **line)
+    across = _cast(
+        engine, instance, rolls=[6, 6], spell_ref=FOCUS, slot_level=3,
+        targets=[], direction_deg=135,
+    )
+
+    assert all(actor == ENEMY for _type, actor, _amount in _touched(along))
+    assert _touched(along)
+    assert _touched(across) == []
+
+
+def test_the_angle_never_moves_the_source_off_the_caster() -> None:
+    """锥的顶点是施法者：给一个角度不等于给一个落点。"""
+
+    from src.rulesets.dnd2024.combat.area_settlement import area_from_intent
+
+    engine, instance = _combat(grid=True, focus=FOCUS)
+    _as_turning(engine)
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    area = area_from_intent(
+        engine, combat,
+        {"shape": "cone", "size_ft": 30, "settlements": []},
+        {"direction_deg": 45}, PLAYER, [ENEMY],
+    )
+
+    assert area["origin_point"] == spatial.zone_origin_point(combat, PLAYER)

@@ -878,11 +878,14 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     "mark_retarget_range", "mark_find_skills",
     "target_scope",
     "level", "radius_ft", "magical",
-    # 区域法术：几何与逐次结算。几何键只登记**目前有数据写**的那些——
-    # `direction_deg` / `length_ft` / `width_ft` 是锥与线的字段，装运数据里
-    # 还没有一条锥形/线形区域，登记了就是"声明了没人用"，`effect_items`
-    # 的全集守卫会当场报出来。等第一条锥形法术进来时再加。
+    # 区域法术：几何与逐次结算。几何键只登记**有据可依**的那些。
+    # `length_ft` / `width_ft` 被 `spatial._rotated_shape` 的 line 分支读（线的尺寸
+    # 不是 `size_ft`）；`direction_deg` 是 `area_settlement` 建区域时的**默认朝向**
+    # ——意图给了就用意图的，没给就用声明里这个（`area_settlement:653`）。
+    # 三个键此前不登记（登记了就是"声明了没人用"，被全集守卫当场报出来），现在随
+    # "锥/线可以声明"一起登记。
     "shape", "size_ft", "settlements", "origin_mode",
+    "direction_deg", "length_ft", "width_ft",
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，

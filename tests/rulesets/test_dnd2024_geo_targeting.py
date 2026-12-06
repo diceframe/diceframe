@@ -113,9 +113,30 @@ def test_theater_and_self_origins_produce_no_candidates() -> None:
         )
 
     assert candidates(FIREBALL, "theater") == []
-    assert candidates({**FIREBALL, "origin_mode": "face"}) == []
-    assert candidates({**FIREBALL, "shape": "cone", "size_ft": 15}) == []
-    assert candidates({**FIREBALL, "shape": "line", "size_ft": 30}) == []
+    # `origin_mode: self` 的球：源点在施法者身上又不需要朝向，既没有点也没有角。
+    assert candidates({**FIREBALL, "origin_mode": "self"}) == []
+
+
+def test_a_turned_shape_offers_angles_instead_of_points() -> None:
+    """锥/线/贴面立方只挑方向：顶点在施法者身上，八个罗盘方向各判一次。"""
+
+    combat = _combat(**{"enemy:a": _at(3, 3), "player:hero": _at(1, 1)})
+    cone = targeting.area_candidates(
+        combat, {**FIREBALL, "shape": "cone", "size_ft": 15},
+        hostiles=["enemy:a"], allies=["player:hero"], caster_id="player:hero",
+    )
+
+    assert len(cone) == 8
+    assert {candidate.direction_deg for candidate in cone} == {
+        0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0,
+    }
+    # 顶点是施法者是同一格心，不是被点中的那只怪。
+    assert {tuple(candidate.origin.values()) for candidate in cone} == {(1.5, 1.5)}
+    # 朝哥布林的那一个够到它，背对的那个够不到。
+    towards = [c for c in cone if c.direction_deg == 45.0][0]
+    away = [c for c in cone if c.direction_deg == 225.0][0]
+    assert towards.hostiles == ("enemy:a",)
+    assert away.hostiles == ()
 
 
 def test_a_mixed_size_midpoint_lands_on_a_grid_corner_not_a_third() -> None:

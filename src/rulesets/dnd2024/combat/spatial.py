@@ -1011,6 +1011,27 @@ def zone_origin_point(
         return None
 
 
+def needs_direction(area: Mapping[str, Any]) -> bool:
+    """Whether this area needs an angle in addition to its source point.
+
+    A cube that starts on the caster's face unfolds along a direction, and a cone
+    or a line is defined as opening from a point in a direction.  A centred
+    sphere, cube, cylinder or emanation does not turn, so an angle chosen for one
+    of those means nothing.
+
+    This is the only copy of that table.  ``validation_spells`` refuses an intent
+    that leaves the angle out, ``view`` projects ``area_aim`` so the card stops
+    inferring it from the shape, and the AI's candidate table picks its family
+    from it.  Two copies is how "the panel asks for an aim" and "the server
+    demands one" begin to disagree -- and the disagreement shows up as a cast
+    the player cannot place (S0-GEO5 §3 D1).
+    """
+
+    if str(area.get("origin_mode") or "center") == "face":
+        return True
+    return str(area.get("shape") or "") in {"cone", "line"}
+
+
 def _direction_radians(area: Mapping[str, Any]) -> float:
     raw = area.get("direction_deg")
     if raw is None:

@@ -1522,6 +1522,14 @@ export interface RulesetCombatSpell extends JsonObject {
    * server names it because the card cannot tell from the shape alone.
    */
   area_anchor?: 'target' | 'self'
+  /**
+   * What a board click means for this area (S0-GEO5). `'angle'` = the click
+   * picks which way the template points, and the cast carries `direction_deg`
+   * instead of an origin: cones, lines, and cubes that open from the caster.
+   * The server decides (`spatial.needs_direction`); inferring it from `shape`
+   * here would be a second copy of that table.
+   */
+  area_aim?: 'point' | 'angle'
   size_ft?: number
   length_ft?: number
   width_ft?: number

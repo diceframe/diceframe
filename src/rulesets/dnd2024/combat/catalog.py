@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -445,8 +446,10 @@ class Dnd2024CombatCatalog:
             labels={str(key): str(value) for key, value in labels.items()},
         )
 
-    #: 区域效果允许的形状：轴对齐四种。锥与线需要旋转求交（S0-GEO1 步 3）。
-    AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation"})
+    #: 区域效果允许的形状。锥与线要旋转求交，那个几何在 S0-GEO1 步 3 已经落地
+    #: （`spatial._rotated_shape`），所以这里只是**代码支持什么**的清单，不再
+    #: 代表"还没做"。尺寸按形状分别校验：线是长度 + 宽度，其余是边长/半径。
+    AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation", "cone", "line"})
     #: 结算的键。效果项用 `effect_items` 这个名字：bundle 把该子树交给
     #: 专属校验器（`manifest.delegated_subtrees`），因为 v2 的
     #: `condition.code` 里有 `code` 这个在禁止键名单上的字面键。换个名字
@@ -479,9 +482,31 @@ class Dnd2024CombatCatalog:
         shape = str(effect.get("shape") or "")
         if shape not in cls.AREA_SHAPES:
             raise CombatCatalogError(f"combat area shape is invalid: {spell_id}")
-        size = effect.get("size_ft")
-        if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
-            raise CombatCatalogError(f"combat area size is invalid: {spell_id}")
+        if shape == "line":
+            # 线是两个尺寸：长度与宽度。几何只在这一对都给全时才画得出一条
+            # （`spatial._rotated_shape` 的 line 分支读的正是 `length_ft` /
+            # `width_ft`，不读 `size_ft`），所以在这里就要求齐，而不是等到桌上
+            # 施放时才抛 INVALID_AREA。
+            for key in ("length_ft", "width_ft"):
+                value = effect.get(key)
+                if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                    raise CombatCatalogError(
+                        f"combat area line needs a positive {key}: {spell_id}"
+                    )
+        else:
+            size = effect.get("size_ft")
+            if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+                raise CombatCatalogError(f"combat area size is invalid: {spell_id}")
+        direction = effect.get("direction_deg")
+        if direction is not None and (
+            isinstance(direction, bool) or not isinstance(direction, (int, float))
+            or not math.isfinite(direction)
+        ):
+            # 声明的默认朝向是一份数据：几何层对它做 `float(raw)`，一个 "north"
+            # 会在结算时抛 ValueError——不是被拒的意图，是 500。棋盘上它不会被
+            # 读到（意图必须自带朝向），所以这条只在一维结算路上才致命，正因如此
+            # 才更要在装载期拦住。
+            raise CombatCatalogError(f"combat area direction_deg is invalid: {spell_id}")
         rules = effect.get("settlements")
         if not isinstance(rules, list) or not rules:
             raise CombatCatalogError(f"combat area has no settlements: {spell_id}")
