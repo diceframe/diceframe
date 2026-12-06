@@ -2956,7 +2956,10 @@
       "adventureWorldMissing": "78e5d12b7a65b657",
       "createAdventureUserGroup": "6157c1b23129eba4",
       "pluginThemesHint": "5e40410240497412",
-      "ttsLocalInstallArchive": "62f8f6a9debb2bc8"
+      "ttsLocalInstallArchive": "62f8f6a9debb2bc8",
+      "mapLegendTitle": "4b58c01e2578f5e4",
+      "mapLegendPlaces": "d00ed9c3e1bcb6dc",
+      "mapLegendPlacesAndBands": "095c82b49bbdac58"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3175,7 +3178,10 @@
       "adventureWorldMissing": "78e5d12b7a65b657",
       "createAdventureUserGroup": "6157c1b23129eba4",
       "pluginThemesHint": "5e40410240497412",
-      "ttsLocalInstallArchive": "62f8f6a9debb2bc8"
+      "ttsLocalInstallArchive": "62f8f6a9debb2bc8",
+      "mapLegendTitle": "4b58c01e2578f5e4",
+      "mapLegendPlaces": "d00ed9c3e1bcb6dc",
+      "mapLegendPlacesAndBands": "095c82b49bbdac58"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3394,7 +3400,10 @@
       "adventureWorldMissing": "78e5d12b7a65b657",
       "createAdventureUserGroup": "6157c1b23129eba4",
       "pluginThemesHint": "5e40410240497412",
-      "ttsLocalInstallArchive": "62f8f6a9debb2bc8"
+      "ttsLocalInstallArchive": "62f8f6a9debb2bc8",
+      "mapLegendTitle": "4b58c01e2578f5e4",
+      "mapLegendPlaces": "d00ed9c3e1bcb6dc",
+      "mapLegendPlacesAndBands": "095c82b49bbdac58"
     }
   }
 }

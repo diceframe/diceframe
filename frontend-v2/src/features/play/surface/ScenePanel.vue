@@ -131,7 +131,7 @@ async function applyAsBackground(item: SceneGalleryItem) {
       </div>
 
       <section v-show="selected === 'locations'" class="scene-panel-pane" role="tabpanel">
-        <MapGraph :map="map" :current-scene="currentScene" :show-header="false" @lore-click="emit('lore-click', $event)" />
+        <MapGraph :map="map" :current-scene="currentScene" variant="preview" :show-header="false" @lore-click="emit('lore-click', $event)" />
         <div class="scene-panel-actions">
           <button type="button" data-testid="scene-panel-open-large" @click="emit('open-map')">{{ copy.openLarge }}</button>
           <button v-if="isGm" type="button" data-testid="scene-panel-background" @click="emit('open-background')">{{ copy.background }}</button>

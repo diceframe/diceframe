@@ -632,6 +632,39 @@ export interface PrivateMessage {
   [key: string]: unknown
 }
 
+export type MapRouteTone =
+  | 'primary'
+  | 'secondary'
+  | 'teal'
+  | 'olive'
+  | 'amber'
+  | 'crimson'
+  | 'violet'
+  | 'muted'
+
+export type MapLayoutStyle = 'auto' | 'station' | 'dot'
+
+export interface MapBand {
+  id: string
+  label: string
+  y: number
+  divider_after?: number
+  route_group?: string
+}
+
+export interface MapRouteGroup {
+  id: string
+  label: string
+  tone: MapRouteTone
+  priority?: number
+}
+
+export interface MapEdgeStyle {
+  from: string
+  to: string
+  group?: string
+}
+
 export interface MapLocation {
   id?: string
   name: string
@@ -643,6 +676,10 @@ export interface MapLocation {
   plugin_name?: string
   x?: number
   y?: number
+  short_name?: string
+  glyph?: string
+  hub?: boolean
+  band?: string
   icon_url?: string
   image_url?: string
   [key: string]: unknown
@@ -665,10 +702,14 @@ export interface MapDefinition {
   name: string
   description?: string
   mode: 'graph' | string
+  layout_style?: MapLayoutStyle
   plugin_id?: string
   plugin_name?: string
   background?: MapAsset | null
   default_view?: { x?: number; y?: number; zoom?: number }
+  bands?: MapBand[]
+  route_groups?: MapRouteGroup[]
+  edges?: MapEdgeStyle[]
 }
 
 export interface MapData {

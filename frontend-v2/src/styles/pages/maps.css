@@ -56,7 +56,7 @@
 }
 
 .map-node text {
-  font-size: 4px;
+  font-size: 3.4px;
   fill: var(--df-text);
   pointer-events: none;
 }
@@ -167,7 +167,7 @@
 .map-node text {
   paint-order: stroke;
   stroke: color-mix(in srgb, var(--df-canvas) 88%, transparent);
-  stroke-width: 1.2px;
+  stroke-width: 1.4px;
   stroke-linejoin: round;
 }
 
@@ -669,4 +669,251 @@ button.map-location-list-item {
     padding-top: 10px !important;
     padding-bottom: 14px !important;
   }
+}
+
+/* ---- 通用地铁站牌与正交路由（workspace / preview）---- */
+.map-graph {
+  --df-map-route-primary: var(--df-accent-strong);
+  --df-map-route-secondary: color-mix(in srgb, var(--df-accent) 68%, var(--df-text-muted));
+  --df-map-route-teal: #5ea8a0;
+  --df-map-route-olive: #8ea668;
+  --df-map-route-amber: #c78b59;
+  --df-map-route-crimson: #c46b6b;
+  --df-map-route-violet: #9a82c9;
+  --df-map-route-muted: var(--df-text-muted);
+}
+
+.map-band-line {
+  stroke: color-mix(in srgb, var(--df-border) 55%, transparent);
+  stroke-width: .16;
+  stroke-dasharray: 1.2 1.8;
+  opacity: .55;
+}
+
+.map-band-label {
+  fill: var(--df-text-muted);
+  font-size: 2px;
+  font-weight: 700;
+  letter-spacing: .1px;
+  opacity: .68;
+  pointer-events: none;
+}
+
+.map-route {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.map-route-underlay {
+  stroke: color-mix(in srgb, var(--df-canvas) 84%, #000);
+  stroke-width: 1.55;
+  opacity: .8;
+}
+
+.map-route-tone-primary { stroke: var(--df-map-route-primary); stroke-width: .95; }
+.map-route-tone-secondary { stroke: var(--df-map-route-secondary); stroke-width: .68; }
+.map-route-tone-teal { stroke: var(--df-map-route-teal); stroke-width: .68; }
+.map-route-tone-olive { stroke: var(--df-map-route-olive); stroke-width: .68; }
+.map-route-tone-amber { stroke: var(--df-map-route-amber); stroke-width: .68; }
+.map-route-tone-crimson { stroke: var(--df-map-route-crimson); stroke-width: .68; }
+.map-route-tone-violet { stroke: var(--df-map-route-violet); stroke-width: .68; }
+.map-route-tone-muted { stroke: var(--df-map-route-muted); stroke-width: .62; }
+
+.map-station {
+  outline: none;
+  cursor: pointer;
+}
+
+.map-station-shadow {
+  fill: color-mix(in srgb, var(--df-canvas) 65%, #000);
+  opacity: .5;
+  pointer-events: none;
+}
+
+.map-station-frame {
+  fill: none;
+  stroke: color-mix(in srgb, var(--df-canvas) 75%, #000);
+  stroke-width: .55;
+  pointer-events: none;
+}
+
+.map-station-plate {
+  fill: var(--df-surface-1);
+  stroke: color-mix(in srgb, var(--df-accent) 76%, var(--df-border));
+  stroke-width: .26;
+  transition: stroke .16s ease, stroke-width .16s ease;
+}
+
+.map-station-inner {
+  fill: none;
+  stroke: var(--df-accent-strong);
+  stroke-width: .12;
+  opacity: .6;
+  pointer-events: none;
+}
+
+.map-station-icon-bg {
+  fill: var(--df-surface-2);
+  stroke: color-mix(in srgb, var(--df-accent) 76%, var(--df-border));
+  stroke-width: .16;
+  pointer-events: none;
+}
+
+.map-station-icon,
+.map-station-glyph {
+  pointer-events: none;
+}
+
+.map-station-glyph {
+  fill: var(--df-accent-strong);
+  font-size: 1.9px;
+  font-weight: 700;
+}
+
+.map-station-name {
+  fill: var(--df-text);
+  font-size: 2.2px;
+  font-weight: 600;
+  letter-spacing: 0;
+  pointer-events: none;
+}
+
+.map-station-star {
+  fill: var(--df-accent-strong);
+  font-size: 1.6px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.map-station:hover .map-station-plate,
+.map-station:focus-visible .map-station-plate,
+.map-station.selected .map-station-plate {
+  stroke: var(--df-accent-strong);
+  stroke-width: .42;
+}
+
+.map-station.current .map-station-plate {
+  stroke: var(--df-accent-strong);
+  stroke-width: .52;
+}
+
+/* ---- 声明式图例（仅在地图声明 route_groups 时显示）---- */
+.map-legend {
+  position: absolute;
+  left: 20px;
+  top: 20px;
+  z-index: 3;
+  min-width: 118px;
+  padding: 10px 12px 9px;
+  border: 1px solid color-mix(in srgb, var(--df-border) 62%, transparent);
+  border-radius: var(--df-radius-sm, 8px);
+  background: color-mix(in srgb, var(--df-canvas) 78%, transparent);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  color: var(--df-text-muted);
+  font-size: 10.5px;
+  line-height: 1.65;
+  letter-spacing: .2px;
+}
+
+.map-legend-title {
+  margin-bottom: 3px;
+  color: var(--df-text);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  opacity: .85;
+}
+
+.map-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.map-legend-line {
+  display: inline-block;
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+
+.map-legend-line.tone-primary { background: var(--df-map-route-primary); }
+.map-legend-line.tone-secondary { background: var(--df-map-route-secondary); }
+.map-legend-line.tone-teal { background: var(--df-map-route-teal); }
+.map-legend-line.tone-olive { background: var(--df-map-route-olive); }
+.map-legend-line.tone-amber { background: var(--df-map-route-amber); }
+.map-legend-line.tone-crimson { background: var(--df-map-route-crimson); }
+.map-legend-line.tone-violet { background: var(--df-map-route-violet); }
+.map-legend-line.tone-muted { background: var(--df-map-route-muted); }
+
+.map-legend-star {
+  width: 18px;
+  flex: 0 0 auto;
+  color: var(--df-accent-strong);
+  font-size: 9px;
+  text-align: center;
+}
+
+.map-legend-foot {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid color-mix(in srgb, var(--df-border) 36%, transparent);
+  font-size: 9.5px;
+  opacity: .72;
+}
+
+@media (max-width: 1180px) {
+  .map-legend { display: none; }
+}
+
+/* ---- 场景面板预览：复用通用站牌，缩到小图仍可读 ---- */
+.map-graph-preview {
+  height: 100%;
+}
+
+.map-graph-preview .map-viewport,
+.map-graph-preview .map-svg {
+  height: 100%;
+  min-height: 300px;
+  cursor: default;
+}
+
+.map-graph-preview .map-station-plate {
+  stroke-width: .3;
+}
+
+.map-graph-preview .map-station-name.preview {
+  font-size: 3.1px;
+  font-weight: 600;
+}
+
+.map-graph-preview .map-station-star {
+  font-size: 2.2px;
+}
+
+.map-graph-preview .map-band-label {
+  font-size: 2.4px;
+  opacity: .7;
+}
+
+.map-graph-preview .map-route-underlay {
+  stroke-width: 2;
+}
+
+.map-graph-preview .map-route-tone-primary {
+  stroke-width: 1.1;
+}
+
+.map-graph-preview .map-route-tone-secondary,
+.map-graph-preview .map-route-tone-teal,
+.map-graph-preview .map-route-tone-olive,
+.map-graph-preview .map-route-tone-amber,
+.map-graph-preview .map-route-tone-crimson,
+.map-graph-preview .map-route-tone-violet,
+.map-graph-preview .map-route-tone-muted {
+  stroke-width: .9;
 }
