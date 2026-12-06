@@ -328,6 +328,56 @@ S1–S6 已各自审过，所以本次只审 **S7（3 笔）+ S9（4 笔）**，
 两条都不碰遭遇系统。上一轮是 `test_updater` 的 MAX_PATH 顶替了 launcher 的位置，
 同属本机基线。
 
+## 10. 审核修订（2026-12-06）
 
+§9.5「记录但未修」里关于 pending 的两条，在维护者审核后定了出口：加一条 GM 专属的
+`encounter.dismiss`。实现与边界如实记在这里。
 
+- **语义。** 撤销一次待确认的 `encounter_request`。落地后的状态与 `combat.start`
+  之后同形：请求从状态里移除，随它记账的 `ready_player_ids` 一起走；不留
+  「已撤销」的墓碑——读这个键的地方只认 `pending`，而「没有请求」是每一条读路径
+  本来就要处理的形状。
+- **权限。** 只有 `submitted_by == gm_uid` 能提交，且这项判断先于任何状态判断
+  （不是 GM 的人连「有没有请求」都不必问出来）。没有请求可撤、或战斗已经在进行
+  时拒绝，而不是悄悄成功。
+- **事件。** `dnd2024.encounter.request.dismissed`（`dismissed_by` 记谁撤的），
+  reducer 只核对「确实有一条 pending」，重复投递同一条批次不会二次生效。它不进
+  战报 feed，也不进公开故事时间线：撤销是 GM 的簿记，不是故事里程碑。
+- **入口。** GM 的 `available_actions` 随请求一起给出 `encounter.dismiss`，请求没了
+  入口也没了；它不看 `can_start`——剧情不让开打的那一步，一个撤不掉的请求同样
+  会把后面的请求堵住。玩家的 `encounter.ready / unready` 不受影响。
+- **面板。** 野外遭遇卡片与剧情遭遇卡片各给 GM 一个「取消这场遭遇」
+  （`Decline this encounter`），仅在服务端给出该入口时出现；玩家视图即使投影里
+  混进了这条动作也不画按钮。文案走 `combatCopy.ts`。
+- **契约登记。** `encounter.dismiss` 同时登记进 `INTENT_TYPES` 与
+  `tests/architecture/combat_coupling_baseline.py` 的 `DECLARED_INTENT_TYPES`——
+  新意图类型是新的公开动词，按 GAP-43 必须是一次显式的评审决定。
 
+`encounter.dismiss` 清掉的是请求本身，于是 §9.5 那两条里被堵住的路重新放行：
+叙事信号（`apply_narrative_combat_signal`）、野外闸门（不再停在 `pending`）、
+结局结算的 preflight。
+
+**仍然没做（如实记录）**
+
+- auto 模式且没有真人 GM 时，仍然没有人来确认或撤销：`director_automatic_intent`
+  只自动开打带预设的剧情遭遇，野外提案没有预设。这一条要动的是「谁替 GM 做这个
+  决定」，不属于撤销入口本身。
+- 被撤销的那一场不留痕迹：它没有发生，所以不进 `combat_history`，也就不产生冷却、
+  不进 `avoid`。下一拍闸门照常重新掷，可能掷出同一行。要不要给「GM 刚拒绝过」
+  记一笔，是一个产品决定。
+- 请求挂着时 `apply_narrative_combat_signal` 仍然返回 False：剧情的自动开战信号
+  不会自动顶掉一条野外的 pending 请求。现在 GM 有了出口，但得自己点。
+
+### 10.1 修订后的门禁
+
+| 项 | 结果 |
+|---|---|
+| `ruff check src/ tests/ scripts/` | All checks passed |
+| `mypy` | 174 source files，无问题 |
+| `tests/architecture` | **202 passed** |
+| `runtime.py` | **2168** 行（上限 2170）；`engine.py` 1470、`availability.py` 1627 |
+| 定向（遭遇、野外、剧情、战斗 + 本地化审计） | **486 passed / 0 failed**，含新增 `tests/rulesets/test_dnd2024_encounter_dismiss.py` 9 条 |
+| 前端 | `vue-tsc -b`、`eslint src tests` 通过；`vitest run` 2200 passed / 1 failed |
+
+前端那 1 条是 `tests/useTheme.test.ts` 的首条用例，在与后端回归并发时超时；
+单独跑该文件 21/21 通过，与本次改动无关（它不碰主题）。

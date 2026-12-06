@@ -183,6 +183,8 @@ const unreadyAction = computed(() => action('encounter.unready'))
 const isReady = computed(() => Boolean(
   encounterReadiness.value?.ready_player_ids?.includes(props.actorId),
 ))
+// 撤销入口由服务端随请求一起给出、一起收回（GM 视图独有）；面板只负责画出来。
+const dismissAction = computed(() => action('encounter.dismiss'))
 const requestedCombatPreset = computed(() => {
   const presetId = gameplay.value?.encounter_request?.encounter_preset_id
   return presetId
@@ -476,6 +478,18 @@ async function toggleReady(): Promise<void> {
     expected_version: gameplay.value?.state_version ?? 0,
   })
 }
+
+// GM 不要这场遭遇：撤掉待确认的请求。在这条意图之前它只有一条出路——真的开打；
+// 而请求挂着期间，后来的请求进不来，结局也结算不了。确认与撤销都走服务端的
+// 权威校验，面板不替任何一方做决定。
+async function dismissEncounter(): Promise<void> {
+  if (!dismissAction.value) return
+  await props.submit({
+    intent_id: intentId(),
+    type: 'encounter.dismiss',
+    expected_version: gameplay.value?.state_version ?? 0,
+  })
+}
 </script>
 
 <template>
@@ -489,13 +503,25 @@ async function toggleReady(): Promise<void> {
           {{ line.count }} × {{ line.name }}
         </li>
       </ul>
-      <button
-        type="button"
-        :disabled="props.busy || !encounterReadiness?.all_ready"
-        @click="confirmNarrativeEncounter"
-      >
-        {{ copy.wildernessStart }}
-      </button>
+      <div class="encounter-request-actions">
+        <button
+          type="button"
+          :disabled="props.busy || !encounterReadiness?.all_ready"
+          @click="confirmNarrativeEncounter"
+        >
+          {{ copy.wildernessStart }}
+        </button>
+        <button
+          v-if="isGm && dismissAction"
+          type="button"
+          class="encounter-dismiss"
+          :disabled="props.busy"
+          data-testid="encounter-dismiss"
+          @click="dismissEncounter"
+        >
+          {{ copy.dismissEncounter }}
+        </button>
+      </div>
       <small v-if="!encounterReadiness?.all_ready">{{ copy.wildernessWaitReady }}</small>
     </div>
     <div
@@ -504,6 +530,16 @@ async function toggleReady(): Promise<void> {
     >
       <span class="story-bridge-label">{{ copy.storyBridge }}</span>
       <p>{{ copy.narrativeRequest }}</p>
+      <button
+        v-if="isGm && dismissAction"
+        type="button"
+        class="encounter-dismiss"
+        :disabled="props.busy"
+        data-testid="encounter-dismiss"
+        @click="dismissEncounter"
+      >
+        {{ copy.dismissEncounter }}
+      </button>
     </div>
     <template v-if="guidedCombatStep && combat?.status !== 'ended'">
       <div class="story-bridge">
@@ -799,6 +835,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .story-bridge p { color: #e3d9c6; line-height: 1.6; }
 .story-bridge aside { padding: 9px 11px; border-left: 3px solid #d5a64f; background: rgb(14 20 24 / 56%); color: #f2e6cf; line-height: 1.55; }
 .wilderness-bridge button { justify-self: start; min-height: 36px; padding: 7px 14px; }
+.encounter-request-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.story-bridge .encounter-dismiss { justify-self: start; min-height: 36px; padding: 7px 14px; }
 .wilderness-roster { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 0; list-style: none; }
 .wilderness-roster li { padding: 3px 9px; border: 1px solid #6d5a35; border-radius: 999px; color: #f0d79c; background: rgb(14 20 24 / 42%); font-size: 13px; }
 .guided-preset { display: grid; gap: 5px; padding: 11px 12px; border: 1px solid #a17b3f; border-radius: 10px; background: rgb(91 62 26 / 24%); }.guided-preset span, .guided-preset small { color: #f0c975; font-size: 12px; }.guided-preset strong { font-size: 17px; }.guided-preset p { margin: 0; color: #e3d9c6; line-height: 1.5; }
