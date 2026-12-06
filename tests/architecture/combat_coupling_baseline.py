@@ -422,6 +422,9 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "decision.resolve",
     "disengage",
     "dodge",
+    # The GM declines a requested encounter. Registered together with the
+    # intent: before it, a pending request could only be cleared by fighting.
+    "encounter.dismiss",
     "encounter.ready",
     "encounter.unready",
     "end_turn",

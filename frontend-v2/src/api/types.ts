@@ -1897,9 +1897,12 @@ export interface RulesetGameplayView {
     source?: string
     round?: number
     encounter_preset_id?: string
+    encounter_instance_id?: string
     confidence?: number
     ready_player_ids?: string[]
     readiness?: RulesetEncounterReadiness
+    /** GM 视图：服务端掷定并校验过的内联阵容；玩家视图不带此字段。 */
+    enemies?: RulesetTemporaryEncounterEnemy[]
   } | null
   recent_combat_events?: RulesetCombatEvent[]
   director?: { context?: JsonObject; proposal?: RulesetDirectorProposal }

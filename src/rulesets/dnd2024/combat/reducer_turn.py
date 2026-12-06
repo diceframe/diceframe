@@ -5,6 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+import src.rulesets.dnd2024.encounters.rhythm as rhythm
+
 from src.rulesets.events import EventBatchError
 
 from . import spatial
@@ -35,6 +37,19 @@ def _reduce_encounter_readiness_changed(
     else:
         ready_ids.discard(player_id)
     request["ready_player_ids"] = sorted(ready_ids)
+
+
+def _reduce_encounter_request_dismissed(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    state = snapshot["ruleset_state"]
+    request = state.get("encounter_request")
+    if not isinstance(request, dict) or request.get("status") != "pending":
+        raise EventBatchError("encounter dismissal has no pending request")
+    # 与 ``combat.start`` 落地后那次清除同形：请求走了，跟着它记账的就绪名单
+    # 一起走。不留"已撤销"的墓碑——读这个键的地方只认 pending，而"没有请求"
+    # 是每一条读路径本来就要处理的形状。
+    state.pop("encounter_request", None)
 
 
 def _reduce_combat_player_joined(
@@ -182,6 +197,14 @@ def _reduce_combat_ended(
                 "encounter_preset_id": str(combat.get("encounter_preset_id") or ""),
                 "origin_step_id": str(combat.get("origin_step_id") or ""),
                 "outcome": combat["outcome"],
+                # S9：节奏闸门要知道"跟谁打的"。签名来自 combat 自己，
+                # 不给 ``combat.started`` 增键——事件形状不因本片变动。
+                # 叙事回合由 runtime 在批次落地后补：reducer 只认 combat，
+                # 不认 progression，编一个回合号就等于编时间。
+                "signature": [
+                    list(pair)
+                    for pair in rhythm.roster_signature(combat.get("enemies"))
+                ],
             })
             del history[:-64]
 
@@ -245,6 +268,7 @@ def _reduce_decision_cleared(
 
 TURN_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.encounter.readiness.changed": _reduce_encounter_readiness_changed,
+    "dnd2024.encounter.request.dismissed": _reduce_encounter_request_dismissed,
     "dnd2024.combat.player_joined": _reduce_combat_player_joined,
     "dnd2024.combat.started": _reduce_combat_started,
     "dnd2024.combat.ended": _reduce_combat_ended,

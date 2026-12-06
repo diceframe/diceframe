@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from .budget import EncounterBudget, Verdict
-from .sampling import sample_encounter
+from .sampling import sample_encounter, sample_escalation
 from .tables import EncounterTable
 
 #: How many distinct encounters to put in front of the model. Three is a guess,
@@ -49,6 +49,9 @@ class EncounterCandidate:
     #: Not part of equality: trimming does not change who is in the fight, only
     #: whether the row was shaved to fit -- the same distinction S6 keeps.
     trimmed: bool = field(default=False, compare=False)
+    #: Whether this is the row's authored escalation rather than its first
+    #: form. Also not identity: the roster already differs.
+    escalated: bool = field(default=False, compare=False)
 
     def describe(self, catalog: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
         """What the model is told about this option: names, counts, and price.
@@ -64,6 +67,7 @@ class EncounterCandidate:
             "difficulty": self.verdict.difficulty,
             "xp": self.verdict.xp,
             "trimmed": self.trimmed,
+            "escalated": self.escalated,
         }
 
 
@@ -96,12 +100,21 @@ def roster_candidates(
     *,
     limit: int = DEFAULT_CANDIDATES,
     attempts: int = DEFAULT_ATTEMPTS,
+    avoid: Sequence[tuple[tuple[str, int], ...]] = (),
 ) -> tuple[EncounterCandidate, ...]:
-    """Up to ``limit`` distinct, runnable encounters from one table slice."""
+    """Up to ``limit`` distinct, runnable encounters from one table slice.
+
+    ``avoid`` is the rhythm gate's memory: rosters this party has met lately.
+    A repeated row is offered only in its authored escalation -- "the pack has
+    a leader" -- and never escalated twice; a row with no escalation is skipped.
+    The alternative, meeting the same wolves a fourth time because the dice say
+    so, is the exact thing the anti-grind list exists to stop.
+    """
 
     wanted = max(1, int(limit))
     found: list[EncounterCandidate] = []
     seen: set[tuple[tuple[str, int], ...]] = set()
+    avoided = {_key(signature) for signature in avoid}
     for _ in range(max(1, int(attempts))):
         if len(found) >= wanted:
             break
@@ -110,10 +123,22 @@ def roster_candidates(
         )
         if sampled.over_budget or sampled.verdict.blocked:
             continue
-        signature = tuple(sorted(
-            (str(entry["creature_id"]), int(entry["count"]))
-            for entry in sampled.roster
-        ))
+        signature = _key(_signature(sampled.roster))
+        escalated = False
+        if signature in avoided:
+            if sampled.row is None:
+                continue
+            upgraded = sample_escalation(
+                sampled.row, budget, levels, catalog, environment, tier, rng,
+            )
+            if upgraded is None or upgraded.over_budget or upgraded.verdict.blocked:
+                continue
+            signature = _key(_signature(upgraded.roster))
+            if signature in avoided:
+                # 升级只升一级：连续命中不再套娃，否则会滚成无限生成器。
+                continue
+            sampled = upgraded
+            escalated = True
         # 同样的人同样的只数就是同一场遭遇：前因不同也不重复给，否则模型会在
         # 三条几乎一样的选项里做一个没有意义的选择。
         if signature in seen:
@@ -127,6 +152,7 @@ def roster_candidates(
             roster=sampled.roster,
             verdict=sampled.verdict,
             trimmed=sampled.trimmed,
+            escalated=escalated,
         ))
     if not found:
         # 这一格掷不出任何打得起来的遭遇。如实报错，而不是放宽预算再试。
@@ -134,6 +160,24 @@ def roster_candidates(
             f"{environment}/{tier} offered no encounter this party can meet"
         )
     return tuple(found)
+
+
+def _signature(
+    roster: Sequence[Mapping[str, Any]],
+) -> tuple[tuple[str, int], ...]:
+    return tuple(sorted(
+        (str(entry["creature_id"]), int(entry["count"])) for entry in roster
+    ))
+
+
+def _key(signature: Any) -> tuple[tuple[str, int], ...]:
+    """Accept both the sampler's tuples and the JSON-shaped pairs of a save."""
+
+    return tuple(sorted(
+        (str(pair[0]), int(pair[1]))
+        for pair in signature
+        if isinstance(pair, (list, tuple)) and len(pair) == 2
+    ))
 
 
 __all__ = [
