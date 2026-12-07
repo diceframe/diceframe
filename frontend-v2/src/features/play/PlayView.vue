@@ -71,6 +71,7 @@ import { usePlaySessionLifecycle } from '@/features/play/usePlaySessionLifecycle
 import { usePlayEconomy } from '@/features/play/usePlayEconomy'
 import { usePlaySeatActions } from '@/features/play/usePlaySeatActions'
 import { usePlayTableActions } from '@/features/play/usePlayTableActions'
+import { setGestureTrackingActive } from '@/lib/gestureEntropy'
 
 defineOptions({ name: 'PlayView' })
 
@@ -626,6 +627,11 @@ session.onSessionChange(() => {
   adventureChoiceError.value = ''
 })
 
+// 手势熵：玩家在这里按下，服务端才有"他的手"可参与。passive 监听，不拦事件。
+//
+// 监听挂在 window 上，采样器自己不认识页面边界；而游玩页是被 KeepAlive 保活的，
+// 组件不会卸载。所以进入/离开必须成对调用——少了 `onDeactivated` 那一侧，
+// 玩家在别的工作台里点鼠标也照样在采样。
 // KeepAlive retains the story and drafts; temporary drawers belong to this visit.
 onDeactivated(() => {
   deactivatedOnce = true
@@ -635,6 +641,7 @@ onDeactivated(() => {
   // Stop SSE/polling and abort in-flight session requests for a hidden table.
   session.pause()
   game.disconnect()
+  setGestureTrackingActive(false)
 })
 onActivated(() => {
   // onActivated also fires on the first mount, after onMounted; only resume
@@ -643,11 +650,13 @@ onActivated(() => {
   deactivatedOnce = false
   suspended = false
   requestLoadPlayContext()
+  setGestureTrackingActive(true)
 })
 onMounted(() => {
   requestLoadPlayContext()
   ensureSettingsLoaded()
   window.addEventListener('keydown', onPlayKeydown)
+  setGestureTrackingActive(true)
 })
 watch(
   [() => game.detail.value, () => game.isGm.value, () => route.query.workbench, () => game.currentGame.value],
@@ -696,6 +705,7 @@ watch(showGmThinking, (thinking) => {
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onPlayKeydown)
+  setGestureTrackingActive(false)
 })
 
 function onPlayKeydown(event: KeyboardEvent) {
