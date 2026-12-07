@@ -5,7 +5,7 @@ import { defaultGamePreferences } from '@/features/game-preferences/model'
 import { useRoute, useRouter } from 'vue-router'
 import { api, errorMessage } from '@/api/client'
 import { accessTokenStorageKey } from '@/api/connection'
-import type { AdventureSummary, CharacterCard, CharacterCardsResponse, CharacterSheet, GameMutationResponse, GeneratedRuleResponse, GeneratedWorldResponse, GmStyle, RuleDetailResponse, RuleSummary, RuleTemplate, RulesResponse, SceneImageRef, StoryMode, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
+import type { AdventureSummary, CharacterCard, CharacterCardsResponse, CharacterSheet, GameMutationResponse, GeneratedRuleResponse, GeneratedWorldResponse, GmStyle, RuleSummary, RulesResponse, SceneImageRef, StoryMode, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale, type Locale } from '@/composables/useLocale'
@@ -14,6 +14,7 @@ import CharacterWizard from '@/components/admin/CharacterWizard.vue'
 import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
 import GameGlyph from '@/components/icons/GameGlyph.vue'
 import AdventureLaunchSummary from '@/features/library/AdventureLaunchSummary.vue'
+import { useRuleDetail } from '@/features/create/useRuleDetail'
 import WorldLorebookSummary from '@/features/create/WorldLorebookSummary.vue'
 import { resolveLoreManageTarget } from '@/features/create/loreManageTarget'
 import LorebookSourcePicker from '@/features/create/LorebookSourcePicker.vue'
@@ -152,7 +153,7 @@ const customSceneImageUrl = ref('')
 // but a fresh adventure can receive a different content default.
 const sceneImageSelectionSeed = ref(`create-${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
-const ruleDetail = ref<RuleTemplate | null>(null)
+const { ruleDetail, loadRuleDetail } = useRuleDetail()
 const characters = ref<CreateCharacter[]>([])
 const cards = ref<CharacterCard[]>([])
 const showWizard = ref(false), showRulesetBuilder = ref(false), showPicker = ref(false)
@@ -356,7 +357,7 @@ const availableWorlds = computed(() => worlds.value)
 const availableLoreWorlds = computed(() => filterByContentLanguage(loreWorlds.value, gameLanguage.value))
 const ruleAttrs = computed(() => ruleDetail.value?.attributes || [])
 const skillPool = computed(() => ruleDetail.value?.skill_pool || ruleDetail.value?.skills || [])
-const attrTotal = computed(() => ruleDetail.value?.attribute_points || 60)
+const attrTotal = computed(() => ruleDetail.value?.attribute_points ?? 60)
 const selectedTemplateWorldName = computed(() => worldNameOf(worlds.value.find(item => worldIdOf(item) === world.value) || {}))
 const recommendedRulesList = computed(() => recommendedRuleSummaries(activeWorldTemplate.value, rules.value))
 function isProfessionalRule(summary: RuleSummary): boolean {
@@ -645,13 +646,9 @@ function cardNeedsReview(card: CharacterCard): boolean {
     || (usesProfessionalBuilder.value && !professionalCardIsCompatible(card))
 }
 
-watch([activeRule, gameLanguage], async ([id]) => {
+watch([activeRule, gameLanguage], async ([id, language]) => {
   if (restoringDraft.value) return
-  if (!id) { ruleDetail.value = null; return }
-  try {
-    const rd = await api<RuleDetailResponse>(`/rules/${id}?language=${encodeURIComponent(gameLanguage.value)}`)
-    ruleDetail.value = rd.rule || null
-  } catch { ruleDetail.value = null }
+  await loadRuleDetail(id, language)
 }, { immediate: true })
 watch([aiPrompt, aiRule, aiAutoRule], () => { if (!restoringDraft.value) aiGeneratedRule.value = null })
 watch(usesProfessionalBuilder, (enabled) => {
@@ -790,6 +787,13 @@ onMounted(async () => {
     void moduleApi.list().then(result => { modules.value = result.modules || [] }).catch(() => {})
     catalogueReady.value = true
     draftReady.value = true
+    if (savedDraft) {
+      // restoringDraft 期间 activeRule/gameLanguage watcher 会被跳过且不会重放，
+      // 这里必须显式补拉当前规则详情，否则 ruleDetail 会一直停在 null。
+      // 不等它：`api()` 没有超时，页面就绪不该被一次规则请求挡住；向导打开时
+      // `openLegacyWizard` 发现 ruleDetail 与当前规则不匹配还会再补拉一次。
+      void loadRuleDetail(activeRule.value, gameLanguage.value)
+    }
   } catch (e: unknown) {
     error.value = errorMessage(e)
   }
@@ -812,6 +816,12 @@ onBeforeUnmount(() => {
   revokeSceneImageUrl(customSceneImageUrl.value)
 })
 
+function openLegacyWizard() {
+  if (activeRule.value && ruleDetail.value?.rule_id !== activeRule.value) {
+    void loadRuleDetail(activeRule.value, gameLanguage.value)
+  }
+  showWizard.value = true
+}
 function openWizard(idx: number | null) {
   editIdx.value = idx
   if (usesProfessionalBuilder.value) {
@@ -831,8 +841,9 @@ function openWizard(idx: number | null) {
       return
     }
     showRulesetBuilder.value = true
+  } else {
+    openLegacyWizard()
   }
-  else showWizard.value = true
 }
 function onWizardSubmit(c: CharacterSheet) {
   const character = ensureCharacter(c)
@@ -871,7 +882,7 @@ function onPickerPick(c: CharacterCard) {
   if (cardNeedsReview(c)) {
     editIdx.value = characters.value.length - 1
     if (usesProfessionalBuilder.value) showRulesetBuilder.value = true
-    else showWizard.value = true
+    else openLegacyWizard()
     toast.info(t('cardRuleConversionReview'))
   } else {
     toast.success(t('addedFromLibrary'))
@@ -896,7 +907,7 @@ async function importCardFile(file: File) {
   if (cardNeedsReview(card)) {
     editIdx.value = characters.value.length - 1
     if (usesProfessionalBuilder.value) showRulesetBuilder.value = true
-    else showWizard.value = true
+    else openLegacyWizard()
     toast.info(t('cardRuleConversionReview'))
   } else if (!r.lorebook) {
     toast.success(t('importedCharacter', { name: card.character_name }))

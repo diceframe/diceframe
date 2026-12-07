@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   route: { query: { return_to: 'library', adventure_id: 'core:story', module_id: 'core' } as Record<string, string> },
   router: { push: vi.fn(), resolve: vi.fn(() => ({ href: '/adventures' })) },
   apiPaths: [] as string[],
+  // 置为 true 时规则详情请求永不返回，用来验证页面就绪不被它挡住。
+  hangRuleDetail: false,
+  // 按规则 id 覆盖 /rules/<id> 的响应，用于构造乱序/失败/挂起等时序场景。
+  ruleDetailOverrides: {} as Record<string, () => Promise<unknown>>,
 }))
 
 vi.mock('vue-router', () => ({ useRoute: () => mocks.route, useRouter: () => mocks.router }))
@@ -27,8 +31,30 @@ vi.mock('../src/api/client', () => ({ api: vi.fn(async (path: string) => {
   if (path.startsWith('/world-templates')) return { templates: [{ world_id: 'greymoor', world_name: '灰沼', default_rule: 'dnd2024_srd' }] }
   if (path.startsWith('/rules?')) return { rules: [
     { rule_id: 'dnd2024_srd', rule_name: 'D&D', ruleset_runtime: { id: 'core:dnd2024', version: 1, capabilities: { character_builder: 'professional', adventure_formats: ['diceframe:adventure-graph-v2'] } } },
+    { rule_id: 'dnd5e', rule_name: 'D&D 5e 轻量规则' },
     { rule_id: 'gal_narrative', rule_name: 'GAL Narrative Preview' },
   ] }
+  if (path.startsWith('/rules/') && mocks.hangRuleDetail) return new Promise(() => {})
+  if (path.startsWith('/rules/')) {
+    const ruleId = decodeURIComponent(path.slice('/rules/'.length).split('?')[0])
+    const override = mocks.ruleDetailOverrides[ruleId]
+    if (override) return override()
+  }
+  if (path.startsWith('/rules/dnd5e?')) return { ok: true, rule: {
+    rule_id: 'dnd5e',
+    rule_name: 'D&D 5e 轻量规则',
+    attribute_points: 72,
+    attributes: [
+      { key: 'str', name: '力量', min: 3, max: 20 },
+      { key: 'dex', name: '敏捷', min: 3, max: 20 },
+    ],
+  } }
+  if (path.startsWith('/rules/gal_narrative?')) return { ok: true, rule: {
+    rule_id: 'gal_narrative',
+    rule_name: 'GAL Narrative Preview',
+    attribute_points: 0,
+    attributes: [],
+  } }
   if (path === '/worlds') return { worlds: [] }
   if (path.startsWith('/lorebooks?')) return { books: [
     { id: 'world:greymoor', name: '灰沼基础资料', enabled: true, entry_count: 4, bindings: [{ scope_kind: 'world', scope_id: 'greymoor', role: 'primary' }] },
@@ -46,12 +72,21 @@ const stubs = {
   MapBackgroundPicker: true, RulesetExperienceHost: true, AdventureLaunchSummary: true,
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
 describe('CreateView draft restoration', () => {
   afterEach(() => {
     clearAllCreateDraftsForTests()
     setCreateDraftSession(null)
     mocks.router.push.mockReset()
     mocks.route.query = { return_to: 'library', adventure_id: 'core:story', module_id: 'core' }
+    mocks.hangRuleDetail = false
+    mocks.ruleDetailOverrides = {}
   })
 
   it('keeps GAL in the rule selector without a separate experimental checkbox', async () => {
@@ -284,6 +319,213 @@ describe('CreateView draft restoration', () => {
     expect(vm.step).toBe(3)
     expect(vm.showRulesetBuilder).toBe(true)
     expect(mocks.apiPaths).not.toContain('/games/create')
+    wrapper.unmount()
+  })
+
+  it('reloads ruleDetail and attribute schema after restoring a saved draft', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const first = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const vm = first.vm as any
+    vm.selectRule('dnd5e')
+    vm.step = 3
+    vm.characters = [{
+      character_name: '草稿角色',
+      identity: {},
+      attributes: { str: 18, dex: 18 },
+      skills: [],
+    }]
+    await flushPromises()
+    first.unmount()
+
+    mocks.apiPaths.length = 0
+    const second = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const restored = second.vm as any
+    expect(restored.activeRule).toBe('dnd5e')
+    expect(mocks.apiPaths.some(path => path.startsWith('/rules/dnd5e?'))).toBe(true)
+    expect(restored.ruleDetail?.rule_id).toBe('dnd5e')
+    expect(restored.ruleAttrs).toHaveLength(2)
+    expect(restored.attrTotal).toBe(72)
+    second.unmount()
+  })
+
+  it('keeps the newest rule detail when responses arrive out of order', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const galRequest = deferred<unknown>()
+    const dndRequest = deferred<unknown>()
+    mocks.ruleDetailOverrides.gal_narrative = () => galRequest.promise
+    mocks.ruleDetailOverrides.dnd5e = () => dndRequest.promise
+
+    const wrapper = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.selectRule('gal_narrative')
+    await flushPromises()
+    expect(mocks.apiPaths.some(path => path.startsWith('/rules/gal_narrative?'))).toBe(true)
+
+    // 切到 B 后 B 先返回、A 后返回：A 的迟到响应不能覆盖 B。
+    vm.selectRule('dnd5e')
+    await flushPromises()
+    dndRequest.resolve({ ok: true, rule: { rule_id: 'dnd5e', attributes: [] } })
+    await flushPromises()
+    expect(vm.ruleDetail?.rule_id).toBe('dnd5e')
+
+    galRequest.resolve({ ok: true, rule: { rule_id: 'gal_narrative', attributes: [] } })
+    await flushPromises()
+    expect(vm.ruleDetail?.rule_id).toBe('dnd5e')
+    wrapper.unmount()
+  })
+
+  it('clears stale ruleDetail immediately while the new rule request is in flight', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const wrapper = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.selectRule('dnd5e')
+    await flushPromises()
+    expect(vm.ruleDetail?.rule_id).toBe('dnd5e')
+
+    const galRequest = deferred<unknown>()
+    mocks.ruleDetailOverrides.gal_narrative = () => galRequest.promise
+    vm.selectRule('gal_narrative')
+    await flushPromises()
+
+    // 新规则详情还没到：旧规则的 ruleDetail 必须已被清空，避免向导拿旧 schema
+    // 误判新规则。
+    expect(vm.ruleDetail).toBeNull()
+    expect(mocks.apiPaths.some(path => path.startsWith('/rules/gal_narrative?'))).toBe(true)
+
+    galRequest.resolve({ ok: true, rule: { rule_id: 'gal_narrative', attributes: [] } })
+    await flushPromises()
+    expect(vm.ruleDetail?.rule_id).toBe('gal_narrative')
+    wrapper.unmount()
+  })
+
+  it('reuses an in-flight rule detail request instead of discarding it', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const first = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const vm = first.vm as any
+    vm.selectRule('dnd5e')
+    vm.step = 3
+    vm.characters = [{
+      character_name: '草稿角色',
+      identity: {},
+      attributes: { str: 18, dex: 18 },
+      skills: [],
+    }]
+    await flushPromises()
+    first.unmount()
+
+    const request = deferred<unknown>()
+    let attempts = 0
+    mocks.ruleDetailOverrides.dnd5e = () => { attempts += 1; return request.promise }
+
+    const second = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const restored = second.vm as any
+    expect(attempts).toBe(1)
+
+    // 草稿恢复后的请求仍在路上：此时打开向导必须复用它，不能再发一次把
+    // 它的响应判定为过期。
+    restored.openLegacyWizard()
+    await flushPromises()
+    expect(attempts).toBe(1)
+
+    request.resolve({ ok: true, rule: { rule_id: 'dnd5e', attributes: [] } })
+    await flushPromises()
+    expect(restored.ruleDetail?.rule_id).toBe('dnd5e')
+    second.unmount()
+  })
+
+  it('re-fetches ruleDetail from openLegacyWizard after a restore fetch failure', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const first = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const vm = first.vm as any
+    vm.selectRule('dnd5e')
+    vm.step = 3
+    vm.characters = [{
+      character_name: '草稿角色',
+      identity: {},
+      attributes: { str: 18, dex: 18 },
+      skills: [],
+    }]
+    await flushPromises()
+    first.unmount()
+
+    let attempts = 0
+    mocks.ruleDetailOverrides.dnd5e = () => {
+      attempts += 1
+      if (attempts === 1) return Promise.reject(new Error('rule detail unavailable'))
+      return Promise.resolve({
+        ok: true,
+        rule: {
+          rule_id: 'dnd5e',
+          attribute_points: 72,
+          attributes: [
+            { key: 'str', name: '力量', min: 3, max: 20 },
+            { key: 'dex', name: '敏捷', min: 3, max: 20 },
+          ],
+        },
+      })
+    }
+
+    mocks.apiPaths.length = 0
+    const second = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const restored = second.vm as any
+    expect(restored.activeRule).toBe('dnd5e')
+    expect(attempts).toBe(1)
+    expect(restored.ruleDetail).toBeNull()
+
+    // 恢复时补拉失败不能把向导永久锁在 pending；打开向导应能重新拿到详情。
+    restored.openLegacyWizard()
+    await flushPromises()
+    expect(attempts).toBe(2)
+    expect(restored.ruleDetail?.rule_id).toBe('dnd5e')
+    expect(restored.ruleAttrs).toHaveLength(2)
+    second.unmount()
+  })
+
+  it('does not hold the page behind a rule detail request that never answers', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const first = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    ;(first.vm as any).selectRule('dnd5e')
+    ;(first.vm as any).step = 3
+    await flushPromises()
+    first.unmount()
+
+    // 恢复草稿后要补拉规则详情；`api()` 没有超时，这一次请求可以永远不返回。
+    mocks.hangRuleDetail = true
+    const second = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const restored = second.vm as any
+    expect(restored.activeRule).toBe('dnd5e')
+    expect(restored.ruleDetail).toBeNull()
+    expect(restored.catalogueReady).toBe(true)
+    expect(restored.draftReady).toBe(true)
+    second.unmount()
+  })
+
+  it('preserves zero attribute_points for attributeless rules instead of falling back to 60', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const wrapper = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.selectRule('gal_narrative')
+    await flushPromises()
+    expect(vm.ruleAttrs).toEqual([])
+    expect(vm.attrTotal).toBe(0)
     wrapper.unmount()
   })
 })
