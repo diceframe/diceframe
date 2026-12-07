@@ -438,6 +438,10 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "length_ft": "area", "width_ft": "area",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
+        # S0-SP7：法术活着时还能再用一次的动作。归宿是 upkeep，与专注同层。
+        "repeat": "upkeep",
+        # 自愈由伤害派生：它随一次伤害发生，所以归宿是 damage 项的位置。
+        "heal_self_fraction": "damage",
         "duration_rounds": "lifetime",
         "save": "gate", "target_creature_types": "gate",
     }

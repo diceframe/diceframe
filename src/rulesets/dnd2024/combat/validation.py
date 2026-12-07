@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.content.contracts import CREATURE_TYPES
@@ -708,6 +708,9 @@ class CombatValidationMixin(
 
     __slots__ = ()
 
+    if TYPE_CHECKING:
+        def _declared_capability(self, actor: Any, capability_id: str) -> Any: ...
+
     @staticmethod
     def _validate_enemies(enemies: Any) -> None:
         validate_enemy_profiles(enemies)
@@ -1368,9 +1371,7 @@ class CombatValidationMixin(
                 )
             if not bool(economy.get("fleet_step_available")):
                 raise CombatIntentError("Fleet Step is not available this turn")
-        capability = self.features.declared_capability(
-            self._feature_character(actor), capability_id,
-        )
+        capability = self._declared_capability(actor, capability_id)
         if capability is not None:
             if capability.uses_per_long_rest:
                 used = feature_usage_count(

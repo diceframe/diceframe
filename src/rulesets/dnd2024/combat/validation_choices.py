@@ -17,6 +17,7 @@ class CombatValidationChoicesMixin:
 
     if TYPE_CHECKING:
         _feature_character: Any
+        _declared_capability: Any
         features: Any
         spells: Any
         ABILITY_CHECK_COSTS: Any
@@ -89,9 +90,10 @@ class CombatValidationChoicesMixin:
                 return ""
             return "action"
         if intent_type == "class_capability":
-            capability = self.features.declared_capability(
-                self._feature_character(actor),
-                str(intent.get("capability_id") or ""),
+            # 同一个谓词：法术授予的动作也要能回答"它占哪个三选一槽位"，
+            # 否则 Abjure Foes 的选项对它会静默失效。
+            capability = self._declared_capability(
+                actor, str(intent.get("capability_id") or ""),
             )
             if capability is None:
                 return ""

@@ -15,7 +15,7 @@ from src.rulesets.dnd2024.features.attack_declarations import (
     cunning_strike_options,
     sneak_attack_dice_count,
 )
-from src.rulesets.dnd2024.features import CombatCapabilityView
+from src.rulesets.dnd2024.features import CombatCapabilityView, FeatureCapability
 from src.rulesets.dnd2024.features.resources import resource_state
 from src.rulesets.dnd2024.forms import bootstrap_known_forms
 from src.rulesets.dnd2024.spells.font_of_magic import declaring_class_level
@@ -114,6 +114,15 @@ class CombatAvailabilityMixin:
             self, actor: dict[str, Any], economy: dict[str, Any],
             *, include_unavailable: bool = False,
         ) -> tuple[CombatCapabilityView, ...]: ...
+        # S0-SP7：capability 的第二个来源（法术的专注实例）。投影与校验问
+        # 同一个谓词，所以这两个方法一起声明，不各自去问特性目录。
+        def _declared_capability(
+            self, actor: dict[str, Any], capability_id: str,
+        ) -> FeatureCapability | None: ...
+        def _spell_repeat_views(
+            self, actor: dict[str, Any], economy: dict[str, Any],
+            *, include_unavailable: bool = False,
+        ) -> tuple[CombatCapabilityView, ...]: ...
         @staticmethod
         def _feature_used_this_turn(
             combat: dict[str, Any], actor_id: str, feature_id: str,
@@ -162,16 +171,22 @@ class CombatAvailabilityMixin:
         re-entered while raging, and Sustain Rage is meaningless outside it.
         """
 
-        views = self._feature_combat_capabilities(
-            actor, economy, include_unavailable=include_unavailable,
+        views = (
+            *self._feature_combat_capabilities(
+                actor, economy, include_unavailable=include_unavailable,
+            ),
+            # S0-SP7：法术也是 capability 的一个来源。它随专注实例生灭，
+            # 所以与职业能力进同一张候选表，而不是另开一个面板。
+            *self._spell_repeat_views(
+                actor, economy, include_unavailable=include_unavailable,
+            ),
         )
         if not views:
             return views
-        character = self._feature_character(actor)
         conditions = actor.get("conditions") or {}
         usable: list[CombatCapabilityView] = []
         for view in views:
-            capability = self.features.declared_capability(character, view.id)
+            capability = self._declared_capability(actor, view.id)
             if capability is None:
                 continue
             if (
@@ -662,11 +677,11 @@ class CombatAvailabilityMixin:
                 "actor_id": current,
                 "expected_version": version,
             })
-            if capability.requires_hostile_target:
-                entry["targets"] = self._hostile_targets(instance, combat, current)
-            declared = self.features.declared_capability(
-                self._feature_character(actor), capability.id,
-            )
+            if capability.requires_hostile_target or capability.requires_target:
+                entry["targets"] = self._capability_targets(
+                    capability, instance, combat, current,
+                )
+            declared = self._declared_capability(actor, capability.id)
             # 三条运行时前置：形态、区域、载荷候选。它们都是"提交后会被拒"的
             # 判据，投影层不先问一遍，摆出来就是一条点不动的按钮。
             if declared is not None:
@@ -1094,6 +1109,31 @@ class CombatAvailabilityMixin:
         return [
             target for target in self._all_targets(instance, combat)
             if target.get("side") == "party" and not target.get("is_dead")
+        ]
+
+    def _capability_targets(
+        self, capability: CombatCapabilityView, instance: Any,
+        combat: dict[str, Any], actor_id: str,
+    ) -> list[dict[str, Any]]:
+        """The candidate list a capability row's own target question implies.
+
+        "Needs a hostile target" and "needs a target" are two questions, and
+        the panel answers only the second one: it sends ``target_id`` when the
+        row says a target is needed, picking from the ``targets`` handed to it.
+        A row that asks for a target but gets no list is a button that cannot be
+        pressed, so the two flags must reach two different candidate sets.
+
+        Reach is not filtered here -- the commit check is authoritative, and
+        saying so once keeps this from guessing at a second boundary.
+        """
+
+        if capability.requires_hostile_target:
+            return self._hostile_targets(instance, combat, actor_id)
+        if not capability.requires_target:
+            return []
+        return [
+            target for target in self._all_targets(instance, combat)
+            if target["actor_id"] != actor_id and not target.get("is_dead")
         ]
 
     def next_automatic_intent(self, instance: Any) -> dict[str, Any] | None:

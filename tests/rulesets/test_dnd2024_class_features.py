@@ -298,6 +298,26 @@ def _monk_feature(catalog: dict, feature_id: str) -> dict:
     )
 
 
+def test_a_kind_only_a_spell_may_grant_is_refused_on_a_sheet() -> None:
+    """S0-SP7: ``repeat_spell`` is declared by a concentration instance.
+
+    A sheet that named it would load and then be refused at runtime by the
+    capability predicate -- the ability would exist and never resolve.  The
+    declaration is refused instead, and the message says which way round it is
+    so a future spell-only kind cannot be confused with an unknown one.
+    """
+
+    runtime = Dnd2024Runtime()
+
+    def rewrite(catalog: dict) -> None:
+        _monk_feature(catalog, "martial_arts")["capabilities"][0]["actions"] = [
+            {"kind": "repeat_spell"},
+        ]
+
+    with pytest.raises(ClassFeatureError, match="which only a spell may grant"):
+        Dnd2024ClassFeatureResolver(_mutated_bundle(runtime, rewrite))
+
+
 def _drop_actions(catalog: dict) -> None:
     _monk_feature(catalog, "martial_arts")["capabilities"][0]["actions"] = [
         {"kind": "teleport"},

@@ -18,6 +18,7 @@ Three things this module refuses to do:
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -961,3 +962,73 @@ def _damage_events(
         event["relentless"] = relentless
     return [event]
 
+
+def zone_created_event(
+    engine: Any, instance: Any, combat: dict[str, Any], zone_id: str,
+    effect: dict[str, Any], actor_id: str, spell_ref: str, slot_level: int,
+    target_ids: list[str], spell: dict[str, Any] | None = None,
+    plan: Any = None, area: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The zone a cast leaves behind: a fact on the battlefield, no targets.
+
+    ``origin`` is a coordinate on the same one-dimensional axis positions
+    already use, snapshotted at cast time from the first target/caster --
+    that is the whole spatial model the theater projection gets.
+
+    On a board the point comes from ``area`` (``area_from_intent`` already
+    resolved ``area_origin`` and the anchor fallback).  Recomputing it here
+    is how the placement used to disappear for *persistent* zones while
+    staying intact for instantaneous ones.
+    """
+
+    anchor_id = target_ids[0] if target_ids else actor_id
+    origin = engine._position(combat, anchor_id)
+    payload = {
+        "type": "dnd2024.zone.created",
+        "zone_id": zone_id,
+        "kind": str(effect.get("shape") or "sphere"),
+        # 遮蔽区给 level；纯结算区不改环境，写 "none" 让遮蔽合并忽略它。
+        "level": str(effect.get("level") or (
+            "heavily" if effect["mode"] == "obscuring_zone" else "none"
+        )),
+        "shape": str(effect.get("shape") or "sphere"),
+        "size_ft": int(effect.get("size_ft") or effect.get("radius_ft") or 0),
+        "settlements": deepcopy(effect.get("settlements") or []),
+        "save_dc": (
+            engine._spell_save_dc(
+                engine._actor_view(instance, combat, actor_id), spell or {},
+            ) if effect["mode"] == "area" else 0
+        ),
+        "origin": origin,
+        "radius_ft": int(effect.get("radius_ft", 0) or 0),
+        "magical": bool(effect.get("magical")),
+        "spell_ref": spell_ref,
+        "caster_id": actor_id,
+        # Terrain expires with the zone; only declared zones carry the key.
+        **({"difficult_terrain": True} if effect.get("difficult_terrain") else {}),
+        "concentration": bool(effect.get("concentration")),
+        "slot_level": slot_level,
+        "rounds_left": engine._duration_for(
+            effect, spell, slot_level, plan,
+        ).rounds or 10,
+    }
+    if area is not None:
+        apply_area_fields(payload, area)
+    if effect["mode"] == "area":
+        # 落在区域上的结算要知道"几环放的、每升一环多几颗骰"。`slot_level`
+        # 已在上面；法术自己的环阶与升环骰只在区域模式下有意义，所以不写进
+        # 遮蔽区的事件里（那里的读者没有结算）。
+        payload["spell_level"] = int((spell or {}).get("level") or 0)
+        payload["upcast_damage"] = effect.get("upcast_damage")
+    if spatial.is_grid(combat):
+        # 原点问 `area`（它已经处理过 `area_origin` 与"锚在目标"的回落）。
+        # 在这里重算一次会让落点在**持续区域**这条路上被悄悄丢掉：瞬时区域
+        # 走 `settle_area_on_create` 用同一份 area，持续区域却曾经自己另算
+        # ——于是"火球能放到空地、油腻术不能"，同一个字段两种行为。
+        point = (area or {}).get("origin_point")
+        if point is None:
+            point = spatial.zone_origin_point(combat, anchor_id)
+        if point is not None:
+            payload["projection"] = "grid_2d"
+            payload["origin_point"] = point
+    return payload

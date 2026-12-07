@@ -350,6 +350,11 @@ class Dnd2024CombatCatalog:
             # 而不是等桌上发现"泥地法术不泥"。
             if "difficult_terrain" in effect:
                 cls._validate_difficult_terrain(effect, spell_id)
+            # S0-SP7：法术授予一个重复动作 / 一次按伤害派生的自愈。
+            if "repeat" in effect:
+                cls._validate_repeat(effect, spell_id)
+            if "heal_self_fraction" in effect:
+                cls._validate_heal_self_fraction(effect, spell_id)
             if "extra_damage_creature_types" in effect and (
                 not isinstance(effect["extra_damage_creature_types"], list)
                 or any(not isinstance(kind, str) or kind not in {"fiend", "undead"} for kind in effect["extra_damage_creature_types"])
@@ -602,6 +607,70 @@ class Dnd2024CombatCatalog:
             raise CombatCatalogError(
                 "combat spell difficult_terrain needs a lasting zone, but an "
                 f"on_create settlement settles once and leaves none: {spell_id}"
+            )
+
+    @staticmethod
+    def _validate_repeat(effect: dict[str, Any], spell_id: str) -> None:
+        """A repeat needs a shape the capability channel can charge for.
+
+        Four declarations must all hold, and each fails differently: a price in
+        the closed set, a mode whose result can be repeated (only
+        ``spell_attack`` today -- an area replay or a movable summon is a
+        different primitive), and a concentration instance to live on.  Without
+        the last one the declaration loads and the button never appears, which
+        is the #905 shape: declared, and nobody reads it.
+        """
+
+        repeat = effect["repeat"]
+        if not isinstance(repeat, dict) or set(repeat) != {"cost"}:
+            raise CombatCatalogError(
+                f"combat spell repeat must be {{cost}}: {spell_id}"
+            )
+        if str(repeat.get("cost") or "") not in {"action", "bonus_action"}:
+            raise CombatCatalogError(
+                f"combat spell repeat cost is invalid: {spell_id}"
+            )
+        if str(effect.get("mode") or "") != "spell_attack":
+            raise CombatCatalogError(
+                "combat spell repeat is only implemented for spell_attack: "
+                f"{spell_id}"
+            )
+        if int(effect.get("range") or 0) <= 0:
+            # A repeat without a range has nothing to check the target against:
+            # the reach test would be skipped and any creature on the field
+            # would look attackable.
+            raise CombatCatalogError(
+                "combat spell repeat needs a range to check its target against: "
+                f"{spell_id}"
+            )
+        if not effect.get("concentration"):
+            raise CombatCatalogError(
+                "combat spell repeat needs a concentration instance to live on: "
+                f"{spell_id}"
+            )
+
+    @staticmethod
+    def _validate_heal_self_fraction(effect: dict[str, Any], spell_id: str) -> None:
+        """The caster's share is derived from damage, so damage must exist."""
+
+        value = effect["heal_self_fraction"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise CombatCatalogError(
+                f"combat spell heal_self_fraction must be a number: {spell_id}"
+            )
+        if not 0 < float(value) <= 1:
+            raise CombatCatalogError(
+                f"combat spell heal_self_fraction must be in (0, 1]: {spell_id}"
+            )
+        if not effect.get("damage"):
+            raise CombatCatalogError(
+                "combat spell heal_self_fraction needs damage to derive from: "
+                f"{spell_id}"
+            )
+        if str(effect.get("mode") or "") != "spell_attack":
+            raise CombatCatalogError(
+                "combat spell heal_self_fraction is only implemented for "
+                f"spell_attack: {spell_id}"
             )
 
     @staticmethod

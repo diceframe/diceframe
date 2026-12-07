@@ -202,4 +202,4 @@ pytest tests/architecture -n 4 --dist loadfile --basetemp=E:/pytest-tmp/<新名>
 | 3 | `FeatCatalogError` 不属于任何既有错误契约：`advancement` 抛它的地方外层只捕 `ProgressionCatalogError`，`models` 只捕 `ClassFeatureError` | 两处入口各包一层，转成各自的错误类型 |
 | 可选 | 守卫只匹配双引号 | 单双引号都纳入 |
 | 可选 | 封闭词表把"新目录要改代码"平移成"新 category 要改代码" | 属有意取舍，记录于此：第三方新专长域（如 Dark Gift）需要先加 category，这是 fail-closed 的代价 |
-| 可选 | `feat_slots.__all__` 漏名、`pyproject` 非字母序、测试名仍写 catalog row、GAP-58 指向已删文件、§6.7 与实现冲突 | 均已改 |
+| 可选 | `feat_slots.__all__` 漏名、`pyproject` 非字母序、测试名仍写 catalog row、GAP-71 指向已删文件、§6.7 与实现冲突 | 均已改 |

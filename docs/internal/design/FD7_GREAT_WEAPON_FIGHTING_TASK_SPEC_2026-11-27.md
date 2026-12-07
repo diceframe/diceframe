@@ -31,7 +31,7 @@
 2. 引擎默认值必须是可辩护的参考实现。默认包附伤时，被放大最多的是多骰 build（偷袭、至圣斩、印记），等于系统性地奖励特定流派；所有 DPS 基线与官方模组对照都会随 build 偏移。
 3. 「网团都这么判」是真实需求，但它属于**桌子的解释**，不属于 SRD 事实。把它写成默认值会让「官方 SRD」与「房规」混在同一份内容包里，以后无法对照。
 
-读法 B 登记为 **GAP-58**，不删。它的前置条件不是「多写几行」，而是先把攻击附伤统一到一个 settlement 上下文（见 §3）。
+读法 B 登记为 **GAP-71**，不删。它的前置条件不是「多写几行」，而是先把攻击附伤统一到一个 settlement 上下文（见 §3）。
 
 ### 1.3 不引入 `scope` 参数的原因
 
@@ -40,7 +40,7 @@
 - `attack_dice` 分支在附伤路径接完之前就是「读了一半」的状态，而参数注册表的完整度门禁不允许 deterministic 专长含未读完的参数；
 - 更实际的是半成品风险：主伤害里的 hex / 偷袭会被钳，`hit_riders`、`extra_damage_parts`、至圣斩不会。玩家以为开了房规，实际只开了一半。
 
-作用域等 GAP-58 的前置完成后，再作为独立参数加入。
+作用域等 GAP-71 的前置完成后，再作为独立参数加入。
 
 ## 2. 契约
 
@@ -127,7 +127,7 @@ def roll_damage_node(node, rng, *, die_floor: int = 0, floored_dice: int = 0):
 
 ## 3. 不做什么
 
-- 不覆盖附伤（`hit_riders` / `extra_damage_parts` / `statblock_riders` / 至圣斩独立事件）→ GAP-58；
+- 不覆盖附伤（`hit_riders` / `extra_damage_parts` / `statblock_riders` / 至圣斩独立事件）→ GAP-71；
 - 不复用 `maximize_dice_nodes`：它是「骰节点替换为常量」，语义不同，且会误伤额外骰；
 - 不引入 `scope` 参数（§1.3）；
 - 不改 `archery` / `defense` / `two_weapon_fighting` 的既有机械。
@@ -165,7 +165,7 @@ def roll_damage_node(node, rng, *, die_floor: int = 0, floored_dice: int = 0):
 
 ## 6. 未决
 
-- GAP-58 的作用域扩展（房规）；
+- GAP-71 的作用域扩展（房规）；
 - 前端是否要显示「1→3」：本期只落事件字段，不改面板。
 
 ## 7. 执行记录

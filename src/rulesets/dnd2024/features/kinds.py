@@ -65,6 +65,16 @@ class CapabilityOperations(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
     ) -> list[dict[str, Any]]: ...
 
+    def _repeat_spell_events(
+        self, capability: FeatureCapability, target_id: str, context: KindContext,
+        rng: Any,
+    ) -> list[dict[str, Any]]: ...
+
+    def _validate_repeat_spell_target(
+        self, capability: FeatureCapability, target_id: str, actor_id: str,
+        context: KindContext,
+    ) -> None: ...
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +109,11 @@ class KindHandler:
     ] | None = None
     requires_resource_cost: bool = False
     grants_attack: bool = False
+    # Declarable only from a spell's concentration instance.  A class feature
+    # that named this kind would load fine and then be refused at runtime by
+    # the declaration predicate (which asks the feature catalog first), so the
+    # declaration is refused here instead.
+    spell_only: bool = False
 
 
 def _validate_hide(
@@ -146,10 +161,39 @@ def _resolve_end_long_effect(
     }]
 
 
+def _validate_repeat_spell_target(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> None:
+    # The rules for "another living creature within reach" belong to the
+    # combat engine, which owns distances and actor views; this layer only
+    # forwards so `features` stays free of a combat import.  The target is
+    # named here because reading an intent key is this layer's job -- a combat
+    # module that read it would be recorded as coupling debt.
+    context.operations._validate_repeat_spell_target(
+        capability, str(context.intent.get("target_id") or ""), context.actor_id,
+        context,
+    )
+
+
+def _resolve_repeat_spell(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._repeat_spell_events(
+        capability, str(context.intent.get("target_id") or ""), context, rng,
+    )
+
+
 KIND_HANDLERS: dict[str, KindHandler] = {
     "hide": KindHandler(resolve=_resolve_hide, validate=_validate_hide),
     "steady_aim": KindHandler(resolve=_resolve_steady_aim, validate=_validate_steady_aim),
     "end_long_effect": KindHandler(resolve=_resolve_end_long_effect),
+    # S0-SP7: one more attack with a spell that is still running.  The
+    # capability's grantor is the spell, not a feature, so this kind is also
+    # the only one that may be declared from a concentration instance.
+    "repeat_spell": KindHandler(
+        resolve=_resolve_repeat_spell, validate_available=_validate_repeat_spell_target,
+        spell_only=True,
+    ),
     "dash": KindHandler(resolve=effects.basic_action),
     "dodge": KindHandler(resolve=effects.basic_action),
     "disengage": KindHandler(resolve=effects.basic_action),
