@@ -1870,11 +1870,23 @@ export interface RulesetPartyDecision extends JsonObject {
   total_players: number
 }
 
+export interface RulesetCampaignOption extends JsonObject {
+  key: string
+  kind: 'choice' | 'int' | string
+  value: string | number
+  default: string | number
+  values: (string | number)[]
+  supported: (string | number)[]
+  origin: string
+  degraded: boolean
+}
+
 export interface RulesetCampaignView extends JsonObject {
   automation?: {
     mode: 'auto' | 'assist' | 'manual' | string
     configured_by?: string
   }
+  rules_options?: RulesetCampaignOption[]
   world_binding?: {
     world_id: string
     source?: string
