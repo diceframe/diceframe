@@ -301,6 +301,10 @@ def connected_components(network: TravelNetwork) -> list[tuple[str, ...]]:
 
 
 def _parse_edge(index: int, raw: Any, known: set[str]) -> TravelEdge:
+    # Unknown keys are not an error.  An edge may also carry presentation
+    # fields (``group`` and whatever the map renderer grows next), and this
+    # module must not hold a list of them: the engine prices distance, it does
+    # not know how a road is drawn.
     if not isinstance(raw, Mapping):
         raise TravelGraphError("edge_not_object", index=index)
     from_ref = str(raw.get("from_ref") or "").strip()

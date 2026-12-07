@@ -193,12 +193,16 @@ def _rng() -> Any:
 
 
 def _no_game() -> dict[str, Any]:
-    return {"ok": False, "code": "GAME_NOT_FOUND", "error": "game not found"}
+    return {
+        "ok": False, "code": "GAME_NOT_FOUND", "error_code": "GAME_NOT_FOUND",
+        "error": "game not found",
+    }
 
 
 def _no_runtime() -> dict[str, Any]:
     return {
         "ok": False, "code": "RULESET_RUNTIME_UNAVAILABLE",
+        "error_code": "RULESET_RUNTIME_UNAVAILABLE",
         "error": "ruleset runtime is not available",
     }
 
@@ -267,7 +271,10 @@ def commit_travel(
         return resolved
     leg = resolved.get("travel")
     if not isinstance(leg, Mapping):  # pragma: no cover - resolve always emits it
-        return {"ok": False, "code": "TRAVEL_UNRESOLVED", "error": "travel produced no leg"}
+        return {
+            "ok": False, "code": "TRAVEL_UNRESOLVED", "error_code": "TRAVEL_UNRESOLVED",
+            "error": "travel produced no leg",
+        }
     before_world = deepcopy(getattr(instance, "world_state", None))
     ops = _event_ops(leg)
     if ops:
@@ -317,7 +324,7 @@ def travel_options(
     method = getattr(runtime, "travel_options", None)
     if context is None or not callable(method):
         return {
-            "ok": False, "code": "travel_unavailable",
+            "ok": False, "code": "travel_unavailable", "error_code": "travel_unavailable",
             "destinations": [], "unreachable": [], "request": None,
         }
     result = dict(method(instance, context, transport=transport, pace=pace))
@@ -529,7 +536,9 @@ def _write_travel_request(instance: Any, request: Mapping[str, Any] | None) -> N
 
 
 def _failure(code: str, error: str, **extra: Any) -> dict[str, Any]:
-    return {"ok": False, "code": code, "error": error, **extra}
+    # ``error_code`` 是前端翻译用的稳定码；``code`` 保留是因为既有路由与
+    # 前端面板都在读它。两个都写，是仓库里 error_payload 的既有形状。
+    return {"ok": False, "code": code, "error_code": code, "error": error, **extra}
 
 
 def _write_world(

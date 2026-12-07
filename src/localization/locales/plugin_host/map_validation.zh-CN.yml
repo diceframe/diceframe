@@ -31,6 +31,8 @@
   image_content_extension_mismatch: "%{label}文件内容与扩展名不匹配：%{relative_path}"
   image_dimensions_out_of_range: "%{label}尺寸超出允许范围：%{relative_path}"
   image_unreadable: "无法读取%{label}：%{relative_path}"
+  journey_connection_without_edge: "%{from_ref} 与 %{to_ref} 是相邻的，地图会画出这条路，但 edges 里没有它；玩家会被指向一条走不了的路：%{relative_path}"
+  journey_edge_without_connection: "edges 声明了 %{from_ref} 与 %{to_ref} 之间有条路，但两个地点的 connected_to 没有互相声明；这条路走得过去，但玩家看不见：%{relative_path}"
   label_map_icon: "地图图标"
   label_map_scene: "地图底图"
   layout_style_unsupported: "地图定义 layout_style 仅支持 auto、station 或 dot：%{relative_path}"

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -178,11 +178,117 @@ def validate_map_image(kind: str, path: Path, relative_path: Path) -> None:
         raise ValueError(t("plugin_host.map_validation.image_unreadable", label=label, relative_path=relative_path)) from exc
 
 
+def _location_index(items: Sequence[MapContribution]) -> dict[str, dict[str, Any]]:
+    """``map_location`` id → its JSON, for the cross-contribution checks.
+
+    A location that cannot be re-read here is skipped rather than reported: the
+    per-file pass already produced the real message, and repeating it as a
+    reference error would point the author at the wrong field.
+    """
+
+    locations: dict[str, dict[str, Any]] = {}
+    for item in items:
+        if item.kind != "map_location" or not item.key:
+            continue
+        try:
+            data = json.loads(item.path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            locations[item.key] = data
+    return locations
+
+
+def _connection_tokens(locations: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
+    """token → location id, mirroring ``MapGraph.vue``'s ``nameIdx``.
+
+    ``connected_to`` may name a location by id or by name; the component
+    indexes both and writes ``id`` last, so an id wins a collision.  Mirroring
+    it exactly is the point: a map that draws must also validate.
+    """
+
+    tokens: dict[str, str] = {}
+    for ref, data in locations.items():
+        name = str(data.get("name") or "").strip()
+        if name:
+            tokens[name] = ref
+    for ref in locations:
+        tokens[ref] = ref
+    return tokens
+
+
+def check_journey_connections(
+    definition: Mapping[str, Any],
+    locations: Mapping[str, Mapping[str, Any]],
+    *,
+    relative_path: Path,
+) -> None:
+    """``connected_to`` and ``edges`` must describe the same graph.
+
+    Only checked when the map declares ``edges``: a map without them does not
+    take part in journeying, and its ``connected_to`` is drawing-only.
+
+    Pairs are unordered because both sources are: the component dedupes either
+    direction, and an author may write only one side of a connection.
+    """
+
+    raw_edges = definition.get("edges")
+    if raw_edges is None:
+        return
+    nodes = definition.get("nodes")
+    if not isinstance(nodes, list):
+        return
+    node_refs = [
+        str(node.get("location_ref") or "").strip()
+        for node in nodes
+        if isinstance(node, dict)
+    ]
+    try:
+        network = parse_network(
+            node_refs, raw_edges, require_connected=False, require_triangle=False,
+        )
+    except TravelGraphError:
+        # ``validate_map_definition`` already reported the real problem;
+        # repeating it here would only produce a second, worse message.
+        return
+
+    walkable = {frozenset({edge.from_ref, edge.to_ref}) for edge in network.edges}
+
+    tokens = _connection_tokens(locations)
+    known = set(node_refs)
+    drawn: set[frozenset[str]] = set()
+    for ref in node_refs:
+        raw = locations.get(ref, {}).get("connected_to")
+        if not isinstance(raw, list):
+            continue
+        for token in raw:
+            other = tokens.get(str(token).strip())
+            if other is None or other == ref or other not in known:
+                continue
+            drawn.add(frozenset({ref, other}))
+
+    # A drawn road the party cannot walk is the one a player actually hits: the
+    # panel invites the click.  The invisible option is reported second.
+    for pair in sorted(drawn - walkable, key=lambda pair: tuple(sorted(pair))):
+        left, right = sorted(pair)
+        raise ValueError(t(
+            "plugin_host.map_validation.journey_connection_without_edge",
+            relative_path=relative_path, from_ref=left, to_ref=right,
+        ))
+    for pair in sorted(walkable - drawn, key=lambda pair: tuple(sorted(pair))):
+        left, right = sorted(pair)
+        raise ValueError(t(
+            "plugin_host.map_validation.journey_edge_without_connection",
+            relative_path=relative_path, from_ref=left, to_ref=right,
+        ))
+
+
 def validate_map_references(items: Sequence[MapContribution], plugin_dir: Path) -> None:
     keys_by_kind = {
         kind: {item.key for item in items if item.kind == kind}
         for kind in MAP_IMAGE_KINDS
     }
+    locations = _location_index(items)
     for item in items:
         if item.kind not in {"map_definition", "map_location"}:
             continue
@@ -207,6 +313,10 @@ def validate_map_references(items: Sequence[MapContribution], plugin_dir: Path) 
             if reference and reference not in keys_by_kind[target_kind]:
                 relative_path = item.path.relative_to(plugin_dir)
                 raise ValueError(t("plugin_host.map_validation.reference_missing", relative_path=relative_path, field=field, reference=reference))
+        if item.kind == "map_definition":
+            check_journey_connections(
+                data, locations, relative_path=item.path.relative_to(plugin_dir),
+            )
 
 
 def validate_map_definition(data: dict, relative_path: Path) -> None:

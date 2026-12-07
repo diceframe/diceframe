@@ -498,6 +498,26 @@ async def test_live_options_read_the_map_the_panel_draws() -> None:
 
 
 @pytest.mark.asyncio
+async def test_live_options_are_the_same_for_a_seat_and_the_gm() -> None:
+    """观看者剪枝只作用于「给人看」的投影，不作用于拓扑。
+
+    地图面板会给非 GM 剪掉碰到不可见地点的边。如果哪天有人把 ``is_gm``
+    接进目的地计算，玩家会因为「看不见」而被锁在原地——而且不报错。
+    队伍走的是地理，不是某个人知道的地理。
+    """
+
+    instance = _instance("u1")
+    deps, _ = _deps(instance, _HARBOR)
+
+    # 同一个座位、同一个 uid，只翻 is_gm：这样测到的差异只可能来自那个标志。
+    seat = await ruleset_travel.options_live(deps, "g1", "u1", False)
+    gm = await ruleset_travel.options_live(deps, "g1", "u1", True)
+
+    assert seat["destinations"] == gm["destinations"]
+    assert seat["unreachable"] == gm["unreachable"]
+
+
+@pytest.mark.asyncio
 async def test_live_request_saves_the_waiting_row() -> None:
     instance = _instance("u1")
     deps, saved = _deps(instance, _HARBOR)

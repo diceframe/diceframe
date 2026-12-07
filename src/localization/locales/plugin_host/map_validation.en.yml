@@ -31,6 +31,8 @@
   image_content_extension_mismatch: "%{label} file content does not match its extension: %{relative_path}"
   image_dimensions_out_of_range: "%{label} dimensions are outside the allowed range: %{relative_path}"
   image_unreadable: "%{label} could not be read: %{relative_path}"
+  journey_connection_without_edge: "%{from_ref} and %{to_ref} are connected, so the map draws a road between them, but edges declares none; the party would be offered a road it cannot walk: %{relative_path}"
+  journey_edge_without_connection: "edges declares a road between %{from_ref} and %{to_ref}, but neither location lists the other in connected_to; the road would be walkable but invisible: %{relative_path}"
   label_map_icon: "Map icon"
   label_map_scene: "Map background"
   layout_style_unsupported: "Map definition layout_style must be auto, station, or dot: %{relative_path}"
