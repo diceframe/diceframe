@@ -23,9 +23,12 @@ DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
 #: / `_skill_check_events` / `_saving_throw_check`）。
 CHECK_SURFACES = frozenset({"ability_check", "skill_check", "saving_throw"})
 
-#: `spell_effects.ongoing` 的两种触发点。`bonus_action` / `magic_action` 不在
-#: 这里：那是"授予一个动作"，属 capability，不是自动 tick。
-ONGOING_TRIGGERS = frozenset({"turn_end", "caster_turn_start"})
+#: 类状态效应的到期 tick 触发点。只开"持有者自己的回合结束"：Acid Arrow 的
+#: "at the end of its next turn" 就是这个时刻。施法者回合开始（Phantasmal
+#: Force）是另一条线（GAP-56），需要目标集合，本表暂不接纳。
+#: `bonus_action` / `magic_action` 不在这里：那是"授予一个动作"，属 capability，
+#: 不是自动 tick。
+TICK_TRIGGERS = frozenset({"holder_turn_end"})
 # 固定伤害（例如徒手打击的 1 点基础伤害）：没有骰子，因此重击不翻倍。
 FLAT_DAMAGE_RE = re.compile(r"^[1-9]\d{0,3}$")
 _DICE_PARTS_RE = re.compile(r"^([1-9]\d*)d(4|6|8|10|12|20)(?:\+([1-9]\d*))?$")
@@ -315,36 +318,24 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat spell condition_on_success has no duration: {spell_id}"
                     )
-            ongoing = effect.get("ongoing")
-            if ongoing is not None:
-                if not isinstance(ongoing, dict):
-                    raise CombatCatalogError(
-                        f"combat spell ongoing must be an object: {spell_id}"
-                    )
-                if set(ongoing) - {"trigger", "save_repeat", "damage", "damage_type"}:
-                    raise CombatCatalogError(
-                        f"combat spell ongoing has unknown fields: {spell_id}"
-                    )
-                if str(ongoing.get("trigger") or "") not in ONGOING_TRIGGERS:
-                    raise CombatCatalogError(
-                        f"combat spell ongoing trigger is invalid: {spell_id}"
-                    )
-                repeat = ongoing.get("save_repeat")
-                if repeat is not None and str(repeat) not in ABILITY_IDS:
-                    raise CombatCatalogError(
-                        f"combat spell ongoing save_repeat is invalid: {spell_id}"
-                    )
-                dice = ongoing.get("damage")
-                if dice is not None and not DICE_RE.fullmatch(str(dice)):
-                    raise CombatCatalogError(
-                        f"combat spell ongoing damage is invalid: {spell_id}"
-                    )
-                if repeat is None and dice is None:
-                    raise CombatCatalogError(
-                        f"combat spell ongoing does nothing: {spell_id}"
-                    )
+            # S0-SP5：`ongoing` 已删。它曾是一段只有校验、没有消费方的声明
+            # ——`src` 里零读取、内容里零使用，看起来像"持续伤害已支持"，
+            # 实际什么也不做。持续效应现在归 `condition_effects` 的 `tick`。
             if effect["mode"] == "triggered_damage" and (effect.get("trigger") != "melee_hit" or not effect.get("damage")):
                 raise CombatCatalogError(f"combat spell trigger is invalid: {spell_id}")
+            # S0-SP5：攻击法术未命中时受初始伤害的一半（Acid Arrow 的
+            # "On a miss … half as much of the initial damage only"）。
+            # 只对攻击成立：豁免法术的"半"由 `half_on_success` 表达，两者
+            # 不是同一件事，写错位置会变成"命中反而减半"。
+            if "half_on_miss" in effect:
+                if not isinstance(effect["half_on_miss"], bool):
+                    raise CombatCatalogError(
+                        f"combat spell half_on_miss must be a boolean: {spell_id}"
+                    )
+                if effect["half_on_miss"] and effect["mode"] != "spell_attack":
+                    raise CombatCatalogError(
+                        f"combat spell half_on_miss only applies to attack spells: {spell_id}"
+                    )
             if effect["mode"] == "reaction_defense" and (
                 effect.get("trigger") != "hit_by_attack"
                 or not 1 <= int(effect.get("armor_class_bonus", 0) or 0) <= 10
@@ -600,6 +591,11 @@ class Dnd2024CombatCatalog:
                 "check_modes", "damage_roll_modifier",
                 # S0-MM3e：条件自带"怎么解除"，与"怎么施加"分开声明。
                 "escape", "stand_up",
+                # S0-SP5：法术自造状态的三条新词汇。都是**声明**，消费方
+                # 在生效期读实例元数据，不在读取侧回查目录。
+                # `armor_class_base_min` 替换基础 AC；`armor_class_min` 是
+                # 加值结算之后的最终下限。两者不是同一种机制。
+                "armor_class_base_min", "armor_class_min", "tick",
             }:
                 raise CombatCatalogError(
                     f"combat condition has unknown fields: {condition_id}"
@@ -650,6 +646,75 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition damage_roll_modifier dice is invalid: {condition_id}"
                     )
+            # S0-SP5：AC 下限（Barkskin / Mage Armor）。两者都读作"若更低则
+            # 视为 N"，但作用点不同，混用会算错：
+            # * `armor_class_base_min` 替换**基础 AC**（Mage Armor 的
+            #   "base AC becomes 13 plus Dex"），之后 Shield of Faith / Shield
+            #   的加值照常叠加；
+            # * `armor_class_min` 是**加值之后的最终下限**（Barkskin 的
+            #   "AC cannot be less than 17"），12 + 2 仍是 17，而不是 19。
+            # `plus_dex` 要按目标自己算，所以施加时解析成一个数字写进实例；
+            # 读取方只读实例，不回查目录。
+            for floor_field in ("armor_class_base_min", "armor_class_min"):
+                floor = entry.get(floor_field)
+                if floor is None:
+                    continue
+                if not isinstance(floor, dict) or set(floor) - {"base", "plus_dex"}:
+                    raise CombatCatalogError(
+                        f"combat condition {floor_field} has unknown fields: {condition_id}"
+                    )
+                base = floor.get("base")
+                if isinstance(base, bool) or not isinstance(base, int) or not 1 <= base <= 30:
+                    raise CombatCatalogError(
+                        f"combat condition {floor_field} base is invalid: {condition_id}"
+                    )
+                if "plus_dex" in floor and not isinstance(floor["plus_dex"], bool):
+                    raise CombatCatalogError(
+                        f"combat condition {floor_field} plus_dex is invalid: {condition_id}"
+                    )
+            # S0-SP5：到期 tick（Acid Arrow 的下回合 2d4）。`at` 只开一个值：
+            # 目标自己的回合结束。`caster_turn_start`（Phantasmal Force，GAP-56）
+            # 留位不实现——声明一个没有消费方的值，等于让内容作者写出永远
+            # 不结算的伤害。
+            tick = entry.get("tick")
+            if tick is not None:
+                if not isinstance(tick, dict) or set(tick) - {
+                    "at", "damage", "damage_type", "upcast_damage",
+                }:
+                    raise CombatCatalogError(
+                        f"combat condition tick has unknown fields: {condition_id}"
+                    )
+                if str(tick.get("at") or "") not in TICK_TRIGGERS:
+                    raise CombatCatalogError(
+                        f"combat condition tick at is invalid: {condition_id}"
+                    )
+                if not DICE_RE.fullmatch(str(tick.get("damage") or "")):
+                    raise CombatCatalogError(
+                        f"combat condition tick damage is invalid: {condition_id}"
+                    )
+                if str(tick.get("damage_type") or "") not in DAMAGE_TYPES:
+                    raise CombatCatalogError(
+                        f"combat condition tick damage type is invalid: {condition_id}"
+                    )
+                damage_row = _DICE_PARTS_RE.fullmatch(str(tick.get("damage") or ""))
+                upcast = tick.get("upcast_damage")
+                if upcast is not None:
+                    if not DICE_RE.fullmatch(str(upcast)):
+                        raise CombatCatalogError(
+                            f"combat condition tick upcast_damage is invalid: {condition_id}"
+                        )
+                    upcast_row = _DICE_PARTS_RE.fullmatch(str(upcast))
+                    if (
+                        damage_row is None or upcast_row is None
+                        # 升环骰必须与基础骰同面；不同面会在回合末结算时
+                        # 才由 `spell_formula_node` 拒绝，等于让一个通过加载
+                        # 的效应在打到人身上时突然报错。
+                        or damage_row.group(2) != upcast_row.group(2)
+                    ):
+                        raise CombatCatalogError(
+                            f"combat condition tick upcast_damage die face "
+                            f"does not match damage: {condition_id}"
+                        )
             kind = entry.get("kind")
             if kind is not None and str(kind) not in {"condition", "effect"}:
                 raise CombatCatalogError(
@@ -744,6 +809,9 @@ class Dnd2024CombatCatalog:
                         "auto_fail_saves", "crit_on_hit_within_5", "speed_modifier",
                         "speed_halved", "cannot_attack_source", "cannot_approach_source",
                         "escape", "stand_up",
+                        # S0-SP5：AC 下限与到期 tick 同样是"这条效应声明了机制"，
+                        # 与攻击模式无关，所以走同一条免 `attack_modes` 的快路径。
+                        "armor_class_base_min", "armor_class_min", "tick",
                     )
                 )
             ):

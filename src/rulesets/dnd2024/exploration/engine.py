@@ -39,7 +39,8 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
-from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll
+from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
+from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
 from src.rulesets.dnd2024.items.activation import (
     POTION_ITEM_TYPE,
     ItemActivationError,
@@ -852,7 +853,7 @@ class Dnd2024ExplorationEngine:
                     # 一直带着它，这里以前漏了，同一条法术因此有两种寿命。
                     if effect.get("ends_on"):
                         lifetime["ends_on"] = list(effect["ends_on"])
-                    events.extend(render_effect(
+                    rendered = render_effect(
                         {"condition": {"code": condition}, "lifetime": lifetime},
                         target_id=target_id, source_actor_id=actor_id,
                         source=EffectSource(
@@ -862,7 +863,20 @@ class Dnd2024ExplorationEngine:
                                 actor_id if effect.get("concentration") else "",
                             ),),
                         ),
-                    ))
+                    )
+                    # 与战斗里的施法走同一个盖章：AC 地板、到期分钟这些"对这次
+                    # 施放、这个目标"的事实要写进实例，读实例的那一侧才读得到。
+                    # 少了这一步，赶路时施放的法师护甲到了下一场战斗里什么都不做。
+                    for event in rendered:
+                        if event.get("type") == "condition.applied":
+                            stamp_persistent_effect(
+                                event, self.catalog.effects.get(condition) or {},
+                                self._actor_view(instance, target_id),
+                                lifetime["duration"], slot_level,
+                                now_minute=world_minutes(instance),
+                                spell_level=int(spell["level"]),
+                            )
+                    events.extend(rendered)
         batch = self._batch(intent, intent_id, expected, events)
         return {"ok": True, "events": events, "event_batch": batch}
 

@@ -865,6 +865,10 @@ SPELL_GATE_FIELDS = frozenset({"save", "target_creature_types"})
 #: 回答"造成什么"的字段：进原子载荷（`target_scope` 进 `scope` 维度）。
 SPELL_PAYLOAD_FIELDS = frozenset({
     "damage", "damage_type", "damage_type_choice", "half_on_success",
+    # S0-SP5：未命中的攻击法术仍溅一半**初始**伤害（Acid Arrow）。它不是
+    # "豁免成功减半"（那由 `half_on_success` 表达，且只对豁免成立），
+    # 所以单独一个键：写错位置会变成"命中反而减半"。
+    "half_on_miss",
     "healing", "add_spell_ability",
     "temp_hp",
     "condition", "condition_duration", "condition_on_success",

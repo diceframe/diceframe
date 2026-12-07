@@ -70,6 +70,11 @@ dancing_lights, druidcraft, elementalism, light, mage_hand, mending, message, mi
 
 shillelagh, true_strike, dissonant_whispers, divine_favor, ensnaring_strike, hunter_s_mark, hellish_rebuke, mage_armor, ray_of_sickness, sanctuary, searing_smite, acid_arrow, barkskin, blindness_deafness, blur, dragon_s_breath, flame_blade, heat_metal, invisibility, magic_weapon, mind_spike, mirror_image, ray_of_enfeeblement, scorching_ray, shining_smite, warding_bond, beacon_of_hope, bestow_curse, vampiric_touch, blight, fire_shield, guardian_of_faith, greater_invisibility, phantasmal_killer, vitriolic_sphere, contagion, flame_strike, mislead, seeming, eyebite, harm, disintegrate, finger_of_death, power_word_kill, foresight, phantasmal_force
 
+**已落地（2026-12-06，S0-SP5）**：`mage_armor` / `barkskin`（`armor_class_min` 下限声明）、
+`acid_arrow`（命中 4d4 + 目标回合末 2d4 tick + 未命中只掷初始段的一半）。
+仍未做且已写清理由的：`hellish_rebuke`——它要的是「伤害已经落地」之后才开的反应窗口，
+与 `hit_by_attack` 不是同一时刻（GAP-65）。细节见 `S0SP5_PERSISTENT_EFFECTS_TASK_SPEC_2026-11-30.md`。
+
 ### 位移/变形 move（37）
 
 expeditious_retreat, feather_fall, jump, longstrider, alter_self, enlarge_reduce, levitate, misty_step, spider_climb, blink, fly, gaseous_form, haste, slow, passwall, dimension_door, freedom_of_movement, polymorph, reverse_gravity, tree_stride, telekinesis, wind_walk, move_earth, etherealness, plane_shift, teleport, teleportation_circle, word_of_recall, transport_via_plants, shapechange, true_polymorph, animal_shapes, control_water, control_weather, maze, banishment, astral_projection

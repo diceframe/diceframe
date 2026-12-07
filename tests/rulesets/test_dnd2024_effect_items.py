@@ -406,6 +406,10 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
     payload_of = {
         "damage": "damage", "damage_type": "damage", "half_on_success": "damage",
         "damage_type_choice": "damage",
+        # 未命中溅一半由施放层在未命中之后单独渲染成一个 damage 实例
+        # （`_spell_miss_half_event`），与 `condition_on_success` 同一模式：
+        # 不是 item 的键，但归宿是 item 的位置。
+        "half_on_miss": "damage",
         "healing": "heal", "add_spell_ability": "heal",
         "temp_hp": "temp_hp",
         "condition": "condition", "condition_duration": "condition",

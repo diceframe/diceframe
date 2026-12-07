@@ -1589,6 +1589,11 @@ class CombatResolutionMixin(
         events = []
         if "dead" not in player_conditions.get(previous_actor, ()):
             events = self._save_repeat_events(instance, combat, previous_actor, rng)
+            # 类状态效应的到期 tick（Acid Arrow 的"下回合结束 2d4"）与重复豁免
+            # 读同一个时刻；它需要 rng，所以只能在结算里掷，不能交给 reducer 的静默 pop。
+            events.extend(self._persistent_tick_events(
+                instance, combat, previous_actor, rng, prior_events=events,
+            ))
             # Self-Restoration 与重复豁免读的是同一个时刻：若那条条件已在本次
             # tick 里被豁免掉，选定移除就不再产生第二条事件。
             ender = self._actor_view(instance, combat, previous_actor)
@@ -1626,6 +1631,7 @@ class CombatResolutionMixin(
             # 卓越防御按"一分钟"计时，不是按持有者的回合数：每当局势推进就
             # 用两个上限各查一次，谁先到就结束谁。
             *self._superior_defense_expiry_events(instance, combat, next_round),
+            *self._world_clock_expiry_events(instance, combat),
             {
                 "type": "dnd2024.turn.advanced", "round": next_round,
                 "turn_index": next_index, "actor_id": next_actor,

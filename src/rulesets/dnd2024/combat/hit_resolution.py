@@ -33,6 +33,7 @@ from .action_adapter import (
     reduce_dice_count,
     roll_damage_node,
     roll_damage_node_with_trace,
+    spell_formula_node,
 )
 from .reaction_spells import attack_is_ranged
 from .primitives import (
@@ -812,6 +813,42 @@ class CombatHitResolutionMixin:
                 })
             total += damage
         return events, total
+
+    def _spell_miss_half_event(
+        self, effect: dict[str, Any], spell: dict[str, Any], actor: dict[str, Any],
+        target: dict[str, Any], slot_level: int, rng: Any,
+        *, damage_type: str = "",
+    ) -> dict[str, Any] | None:
+        """A missed attack spell that still splashes for half.
+
+        Acid Arrow: "On a miss, the arrow splashes the target with acid for half
+        as much of the initial damage only." Two things this pins down:
+
+        * only the **initial** segment is rolled -- the delayed ``tick`` is
+          stamped on the hit path alone, so a miss leaves no state behind;
+        * the halving happens on the rolled pool before resistance, which is the
+          same order ``_damage_instance_event(half=True)`` uses.
+        """
+
+        if not effect.get("half_on_miss") or not effect.get("damage"):
+            return None
+        node = spell_formula_node(
+            str(effect["damage"]), effect.get("upcast_damage"), spell, slot_level, actor,
+        )
+        amount, rolls = roll_damage_node(node, rng)
+        kind = str(damage_type or effect.get("damage_type") or "")
+        damage, resistance = self._resist_damage(target, max(0, int(amount)) // 2, kind)
+        if damage <= 0:
+            return None
+        event: dict[str, Any] = {
+            "type": "resource.changed", "resource": "hp",
+            "target_id": str(target["actor_id"]), "delta": -damage, "amount": damage,
+            "damage_type": kind, "critical": False, "rolls": rolls,
+        }
+        if resistance:
+            event["resisted"] = True
+            event["resistance"] = resistance
+        return event
 
     def _damage_instance_event(
         self, dice: str, damage_type: str, target: dict[str, Any],
