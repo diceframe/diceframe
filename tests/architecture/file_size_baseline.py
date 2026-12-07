@@ -44,4 +44,11 @@ SIZE_BASELINE: dict[str, int] = {
     "src/rulesets/dnd2024/features/models.py": 1617,
     "src/rulesets/dnd2024/combat/spell_resolution.py": 1508,
     "src/webui/services/characters.py": 1961,
+    # DiceFrame Worlds (/town) phase 1: the independent runtime UI landed as
+    # large single-purpose modules (store / wizard / HUD / copy). Extraction is
+    # tracked; these entries may not grow further.
+    "frontend-v2/src/features/town/store.ts": 2545,
+    "frontend-v2/src/features/town/copy.ts": 3302,
+    "frontend-v2/src/features/town/components/TownHud.vue": 2749,
+    "frontend-v2/src/features/town/components/NewTownWizardModal.vue": 3177,
 }
