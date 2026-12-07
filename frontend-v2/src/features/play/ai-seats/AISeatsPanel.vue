@@ -18,6 +18,7 @@ const state = ref<AISeatResponse | null>(null), error = ref(''), busy = ref(fals
 const editorOpen = ref(false), editedUid = ref<string | undefined>(), editRevision = ref(0)
 const provider = ref(''), model = ref(''), style = ref<AISeatStyle | ''>('')
 const speechMode = ref<AISeatSpeechMode | ''>(''), customNote = ref('')
+const loadedSpeechMode = ref<AISeatSpeechMode | ''>(''), loadedNote = ref('')
 let epoch = 0
 const base = computed(() => `/games/${encodeURIComponent(props.gameKey)}/ai-seats`)
 const providerRef = computed(() => provider.value || state.value?.defaults.provider_ref || state.value?.application?.provider_ref || '')
@@ -80,19 +81,24 @@ function open(uid?: string) {
   style.value = settings.style || ''
   speechMode.value = settings.speech_mode || ''
   customNote.value = settings.custom_note || ''
+  loadedSpeechMode.value = speechMode.value
+  loadedNote.value = customNote.value.trim()
   editRevision.value = state.value.revision; error.value = ''; editorOpen.value = true
 }
 function resetProvider() { model.value = '' }
 async function save() {
   const current = epoch, url = `${base.value}/${editedUid.value === undefined ? 'defaults' : `seats/${encodeURIComponent(editedUid.value)}`}`
   busy.value = true; error.value = ''
+  const note = customNote.value.trim()
   const settings: AISeatSettings = {
     provider_ref: provider.value || null,
     model: model.value.trim() || null,
     style: style.value || null,
-    speech_mode: speechMode.value || null,
-    custom_note: customNote.value.trim() || null,
   }
+  // The PUT contract omits fields the editor did not change; a cleared note is
+  // still sent (as null) so clearing keeps working.
+  if (speechMode.value !== loadedSpeechMode.value) settings.speech_mode = speechMode.value || null
+  if (note !== loadedNote.value) settings.custom_note = note || null
   try {
     const result = parseAISeatResponse(await api<unknown>(url, { method: 'PUT', body: JSON.stringify({ settings, expected_revision: editRevision.value }) }))
     if (current === epoch) { state.value = result; editorOpen.value = false; emit('changed') }

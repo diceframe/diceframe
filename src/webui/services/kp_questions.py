@@ -221,7 +221,7 @@ async def negotiate(
     if prior_player_turns >= MAX_NEGOTIATION_TURNS:
         return _result({
             "ok": False,
-            "code": "NEGOTIATION_LIMIT_REACHED", "error_code": "NEGOTIATION_LIMIT_REACHED",
+            "code": "negotiation_limit_reached", "error_code": "negotiation_limit_reached",
             "error": t("webui.services.kp_questions.negotiation_limit_reached"),
         }, 400)
     negotiator = dependencies.negotiate_question
@@ -244,7 +244,7 @@ async def negotiate(
         if prior_player_turns == 0 and used_appeals >= MAX_APPEALS_PER_ROUND:
             return _result({
                 "ok": False,
-                "code": "APPEAL_ROUND_LIMIT_REACHED", "error_code": "APPEAL_ROUND_LIMIT_REACHED",
+                "code": "appeal_round_limit_reached", "error_code": "appeal_round_limit_reached",
                 "error": t("webui.services.kp_questions.appeal_round_limit_reached"),
             }, 400)
         snapshot = instance.__class__.from_dict(copy.deepcopy(instance.to_dict()))
@@ -318,7 +318,7 @@ async def negotiate(
                     if round_appeal_count(instance, current_round, actor_uid) >= MAX_APPEALS_PER_ROUND:
                         return _result({
                             "ok": False,
-                            "code": "APPEAL_ROUND_LIMIT_REACHED", "error_code": "APPEAL_ROUND_LIMIT_REACHED",
+                            "code": "appeal_round_limit_reached", "error_code": "appeal_round_limit_reached",
                             "error": t("webui.services.kp_questions.appeal_round_limit_reached"),
                         }, 400)
                     appeals_used_after = increment_round_appeal_count(instance, current_round, actor_uid, 1)
@@ -390,7 +390,7 @@ async def adopt_ruling(
     if not clean_memo:
         return _result({
             "ok": False,
-            "code": "RULING_MEMO_REQUIRED", "error_code": "RULING_MEMO_REQUIRED",
+            "code": "ruling_memo_required", "error_code": "ruling_memo_required",
             "error": t("webui.services.kp_questions.ruling_memo_required"),
         }, 400)
     clean_condition = str(condition or "").strip()[:200]
@@ -438,7 +438,7 @@ async def adopt_ruling(
             if adopted_this_round >= MAX_ADOPTED_RULINGS_PER_ROUND:
                 return _result({
                     "ok": False,
-                    "code": "RULING_ROUND_LIMIT_REACHED", "error_code": "RULING_ROUND_LIMIT_REACHED",
+                    "code": "ruling_round_limit_reached", "error_code": "ruling_round_limit_reached",
                     "error": t("webui.services.kp_questions.ruling_round_limit_reached"),
                 }, 400)
 
@@ -487,7 +487,7 @@ async def adopt_ruling(
         logger.exception("Table-talk ruling adopt failed: game=%s actor=%s", game_key, actor_uid)
         return _result({
             "ok": False,
-            "code": "RULING_SAVE_FAILED", "error_code": "RULING_SAVE_FAILED",
+            "code": "ruling_save_failed", "error_code": "ruling_save_failed",
             "error": t("webui.services.kp_questions.ruling_save_failed"),
         }, 500)
 

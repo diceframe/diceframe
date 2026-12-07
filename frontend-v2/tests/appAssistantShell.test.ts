@@ -37,7 +37,7 @@ function makeRouter() {
   const names = [
     'overview', 'play', 'characters', 'creator', 'library', 'worlds', 'adventures',
     'modules', 'module-detail', 'lorebook', 'rules', 'memory', 'logs', 'plugins', 'settings',
-    'login', 'join', 'peer', 'legal-terms', 'legal-privacy',
+    'login', 'join', 'peer', 'legal-terms', 'legal-privacy', 'town-lobby', 'town-play',
   ]
   return createRouter({
     history: createMemoryHistory(),

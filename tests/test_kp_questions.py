@@ -507,7 +507,7 @@ async def test_negotiate_banter_turn_limits_and_adopt_ruling_into_next_round() -
     over_history = [{"role": "player", "text": f"turn {i}"} for i in range(MAX_NEGOTIATION_TURNS)]
     blocked = await service.negotiate("game", "p1", "再多说一句", over_history)
     assert blocked["status"] == 400
-    assert blocked["payload"]["code"] == "NEGOTIATION_LIMIT_REACHED"
+    assert blocked["payload"]["code"] == "negotiation_limit_reached"
 
     # Appeal #2 (even ruling_stands is published in multiplayer)
     llm.next_stance = "ruling_stands"
@@ -521,7 +521,7 @@ async def test_negotiate_banter_turn_limits_and_adopt_ruling_into_next_round() -
     # Appeal #3 in the same round is hard-blocked on the server
     neg3 = await service.negotiate("game", "p1", "我想再开第三次申诉", [], topic="explain_ruling")
     assert neg3["status"] == 400
-    assert neg3["payload"]["code"] == "APPEAL_ROUND_LIMIT_REACHED"
+    assert neg3["payload"]["code"] == "appeal_round_limit_reached"
 
     # Adopting writes BOTH a one-shot gm_directive AND a transparent party table_talk entry
     adopted = await service.adopt_ruling(
@@ -545,7 +545,7 @@ async def test_negotiate_banter_turn_limits_and_adopt_ruling_into_next_round() -
     assert second["status"] == 200
     third = await service.adopt_ruling("game", "p1", "第三条超限")
     assert third["status"] == 400
-    assert third["payload"]["code"] == "RULING_ROUND_LIMIT_REACHED"
+    assert third["payload"]["code"] == "ruling_round_limit_reached"
 
 
 @pytest.mark.asyncio
