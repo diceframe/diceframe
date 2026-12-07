@@ -27,3 +27,19 @@ def strip_entropy(payload: object) -> object:
         key: value for key, value in payload.items()
         if key not in ENTROPY_KEYS
     }
+
+
+def dice_for(rng: object, actor_id: str) -> object:
+    """The stream that should roll ``actor_id``'s die.
+
+    玩家的流只掷玩家自己的骰。一次 ``resolve_intent`` 里会出现别人的骰——你放雷鸣波，
+    哥布林要豁免；那颗 d20 是 DM 的，不是你的手。让同一条流同时掷两边，等于把
+    "玩家的骰属于玩家"这句承诺换成"玩家参与的每一步都属于玩家"，而后者会让审计
+    把敌人的运气记在玩家账上。
+
+    参数不是承诺式流（普通 ``Random``、测试替身）时原样返回：分流是承诺式流的
+    能力，没有这个能力的流不该被要求实现它。
+    """
+
+    scope = getattr(rng, "for_actor", None)
+    return scope(actor_id) if callable(scope) else rng

@@ -24,6 +24,7 @@ from typing import Any
 import hashlib
 import hmac
 import logging
+import random
 import re
 import secrets
 
@@ -46,10 +47,15 @@ _STATE_VERSION = 1
 
 @dataclass(frozen=True)
 class Provenance:
-    """一批事件的熵来源：谁的手、哪一次的摘要。"""
+    """一批事件的熵来源：谁的手、哪一次的摘要，以及这份熵属于谁。
+
+    ``owner`` 是**判断能不能盖这枚章**的依据：一批事件里混着别人的骰（你放雷鸣波，
+    哥布林掷豁免），那些骰不来自这双手，档案上就不能挂这双手的名字。
+    """
 
     source: str
     digest: str | None = None
+    owner: str = ""
 
 
 SERVER_PROVENANCE = Provenance(DICE_SOURCE_SERVER, None)
@@ -65,9 +71,11 @@ class CommittedRng:
     它不是随机源，是"这一次提交"的身份：同一份身份 + 同一份熵 ⇒ 同一条流。
     """
 
-    __slots__ = ("_counter", "_entropy_digest", "_key")
+    __slots__ = ("_counter", "_entropy_digest", "_key", "_other", "_owner")
 
-    def __init__(self, *, seed: bytes, entropy: bytes, stream: str) -> None:
+    def __init__(
+        self, *, seed: bytes, entropy: bytes, stream: str, owner: str = "",
+    ) -> None:
         if not seed:
             raise ValueError("committed rng needs a non-empty server seed")
         if not entropy:
@@ -80,6 +88,22 @@ class CommittedRng:
         ).digest()
         self._counter = 0
         self._entropy_digest = hashlib.sha256(entropy).hexdigest()
+        # ``owner`` 是这份熵的主人。没有它，这条流就会替桌上的每个人掷骰。
+        self._owner = owner
+        self._other: Any = None
+
+    def for_actor(self, actor_id: str) -> Any:
+        """Roll ``actor_id``'s die.
+
+        我的骰留在我的流上；别人的骰（豁免、被波及的同伴）回到服务端源。一次 intent
+        里这两类骰是混着掷的，所以分流必须在"为谁掷"这一层做，不能靠调用方自觉。
+        """
+
+        if not self._owner or actor_id == self._owner:
+            return self
+        if self._other is None:
+            self._other = random.SystemRandom()
+        return self._other
 
     @property
     def entropy_digest(self) -> str:
@@ -131,7 +155,10 @@ class CommittedRng:
         ``SystemRandom`` 正是因为没有这个方法才在远程 runtime 上直接崩过（P0）。
         """
 
-        return {"v": _STATE_VERSION, "key": self._key.hex(), "counter": self._counter}
+        return {
+            "v": _STATE_VERSION, "key": self._key.hex(),
+            "counter": self._counter, "owner": self._owner,
+        }
 
     def setstate(self, state: dict[str, Any]) -> None:
         """Resume from :meth:`getstate`.
@@ -148,8 +175,13 @@ class CommittedRng:
             raise ValueError("committed rng state has no usable key")
         if not isinstance(counter, int) or isinstance(counter, bool) or counter < 0:
             raise ValueError("committed rng state has no usable counter")
+        owner = state.get("owner")
         self._key = bytes.fromhex(key)
         self._counter = counter
+        # owner 决定这条流还替不替别人掷骰；丢失它只会让分流退回"整条都用玩家流"，
+        # 所以缺省空串而不是报错。
+        self._owner = owner if isinstance(owner, str) else ""
+        self._other = None
 
 
 def parse_intent_entropy(intent: Any) -> tuple[bytes | None, str]:
@@ -243,8 +275,11 @@ def intent_rng(
     stream = intent_stream(instance, intent)
     if entropy is None or not stream:
         return fallback(), SERVER_PROVENANCE
-    rng = CommittedRng(seed=run_seed(instance), entropy=entropy, stream=stream)
-    return rng, Provenance(source, rng.entropy_digest)
+    owner = str(intent.get("actor_id") or "") if isinstance(intent, dict) else ""
+    rng = CommittedRng(
+        seed=run_seed(instance), entropy=entropy, stream=stream, owner=owner,
+    )
+    return rng, Provenance(source, rng.entropy_digest, owner)
 
 
 #: 事件上"这颗骰"的既有写法。``roll_id`` 是一次判定的身份，``rolls`` 是骰面组，
@@ -265,6 +300,11 @@ def stamp_dice_provenance(
 
     "带骰"的判据见 :data:`_DICE_EVENT_KEYS`。``rolls: []``（零骰的治愈、被免疫的
     伤害）也算：那颗骰确实被掷过，只是没剩下点数。
+
+    盖章按事件的 ``actor_id`` 分流：只有主人的骰才挂主人的来源。一次 intent 里混着
+    别人的豁免（``actor_id`` 是那只哥布林），那些骰由服务端流掷出，写上手印会让
+    审计把敌人的运气记在玩家账上。没有 ``actor_id`` 的骰事件（``resource.changed``
+    的伤害）仍算主人的——那是他为自己的动作掷的伤害。
     """
 
     if not isinstance(batch, dict):
@@ -272,10 +312,16 @@ def stamp_dice_provenance(
     events = batch.get("events")
     if not isinstance(events, list):
         return
+    owner = provenance.owner
     for event in events:
         if not isinstance(event, dict):
             continue
         if not any(key in event for key in _DICE_EVENT_KEYS):
+            continue
+        actor_id = event.get("actor_id")
+        if owner and isinstance(actor_id, str) and actor_id and actor_id != owner:
+            event["entropy_source"] = DICE_SOURCE_SERVER
+            event["entropy_digest"] = None
             continue
         event["entropy_source"] = provenance.source
         event["entropy_digest"] = provenance.digest

@@ -209,13 +209,15 @@ async def test_automatic_segment_never_uses_the_player_stream() -> None:
 
 
 @pytest.mark.asyncio
-async def test_other_actors_dice_inside_a_player_action_share_its_stream() -> None:
-    """R-08b 记录一处已知缺口：玩家动作触发的敌方豁免仍来自玩家那条流。
+async def test_other_actors_dice_never_ride_the_players_stream() -> None:
+    """敌人的豁免是他的骰，不是你的。
 
-    ``entropy_source`` 回答的是"这条流从哪来"，不是"谁掷的"。按 actor 分流需要引擎级
-    actor→rng 接缝（46 处 ``rng.randint`` 都没有 actor 上下文），不在本 PR 范围。
-    这条用例存在的意义是：**后人若真的实现了按 actor 分流，它会红**，从而必须回来
-    改文档，而不是让"敌方骰恒为 server"这句话永远停留在任务书里。
+    你放雷鸣波，哥布林掷豁免——那一掷在规则里是 DM 的。R1 的承诺是"玩家的骰属于
+    玩家"，不是"玩家参与的每一步都属于玩家"；同一条流掷两边，等于把敌人的运气记在
+    玩家账上。而且玩家换一份手势熵就换一条流，那条流不该连带决定敌人的豁免。
+
+    上一版这条用例断言的是 ``{"gesture"}``，把缺口写成了正确行为。反向注入（把
+    ``dice_for`` 改成恒返回自己）会让它红。
     """
 
     engine, instance = _instance(wizard=True)
@@ -243,10 +245,54 @@ async def test_other_actors_dice_inside_a_player_action_share_its_stream() -> No
         and str(event.get("actor_id") or "").startswith("enemy:")
     ]
     assert saves, dice
-    assert {event["entropy_source"] for event in saves} == {"gesture"}
-    assert {event["entropy_digest"] for event in saves} == {
-        hashlib.sha256(bytes.fromhex(ENTROPY_HEX)).hexdigest()
+    for event in saves:
+        assert event["entropy_source"] == "server", event
+        assert event["entropy_digest"] is None, event
+
+    # 同一条不变量，换个说法：带 "gesture" 的骰事件，``actor_id`` 只能是提交 intent
+    # 的那个人。伤害事件（``resource.changed``）没有 ``actor_id``，它的 ``target_id``
+    # 是挨打的人而不是掷骰的人，不能拿来做判据。
+    for event in dice:
+        actor_id = event.get("actor_id")
+        if event.get("entropy_source") != "server" and isinstance(actor_id, str) and actor_id:
+            assert actor_id == intent["actor_id"], event
+
+
+@pytest.mark.asyncio
+async def test_a_companion_caught_in_your_spell_rolls_on_the_server_stream() -> None:
+    """被自己人的火球波及，同伴的豁免同样不归你。
+
+    只按 ``enemy:`` 前缀排除是不够的：同伴、召唤物、中立 NPC 都会在玩家的施法里
+    掷骰。判据必须是"这个 actor 是不是提交 intent 的人"，不是"他站在哪一边"。
+    """
+
+    engine, instance = _instance(wizard=True)
+    sheet = instance.get_character_sheet("gm")
+    sheet["ruleset_character"]["spellcasting"]["class"]["prepared_spell_refs"].append(
+        "spell:thunderwave",
+    )
+    _start(engine, instance)
+    runtime = Dnd2024Runtime()
+
+    intent = {
+        "intent_id": "cast-2", "type": "cast_spell",
+        "expected_version": _version(instance), "submitted_by": "gm",
+        "actor_id": "player:gm", "spell_ref": "spell:thunderwave",
+        "slot_level": 1, "targets": [],
+        "entropy": ENTROPY_HEX, "entropy_source": "gesture",
     }
+    outcome = await _submit(instance, runtime, intent, rng_factory=server_rng)
+    assert outcome.ok, outcome.error
+
+    dice = _dice_events(outcome.result["resolved_event_batches"][0])
+    foreign = [
+        event for event in dice
+        if event.get("kind") == "saving_throw"
+        and event.get("actor_id") != intent["actor_id"]
+    ]
+    assert foreign, dice
+    for event in foreign:
+        assert event["entropy_source"] == "server", event
 
 
 @pytest.mark.asyncio

@@ -35,6 +35,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from src.engine.dice_identity import dice_for
 from src.engine.player_control import is_ai_controlled
 from src.engine.world.contracts import clock_minutes
 from src.rulesets.dnd2024.features.attack_declarations import unarmed_option
@@ -1157,6 +1158,8 @@ class CombatCheckWindowsMixin:
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
         intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
+        # 同 ``_reroll_check``：这颗骰的主人是窗口主人。
+        rng = dice_for(rng, str(decision.get("window_owner_id") or ""))
         entry = WINDOW_REGISTRY[str(decision["window_code"])]
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.decision.cleared", "decision_id": decision["decision_id"],
@@ -1346,6 +1349,9 @@ class CombatCheckWindowsMixin:
         old result stops existing as a result, not that the two are added.
         """
 
+        # 窗口骰属于窗口主人，不属于提交这次决策的人。Lucky 改的是"掷骰那个人"
+        # 的骰子；坐在桌边的是谁，都不该让别人的手替他掷。
+        rng = dice_for(rng, str(decision.get("window_owner_id") or ""))
         code = str(decision["window_code"])
         entry = WINDOW_REGISTRY[code]
         mode = str(decision.get("reroll_mode") or "")
@@ -1748,7 +1754,7 @@ class CombatCheckWindowsMixin:
         spent = intent["option"] == "spend"
         if spent:
             owner_id = str(decision["window_owner_id"])
-            die = int(rng.randint(1, int(decision["damage_sides"])))
+            die = int(dice_for(rng, owner_id).randint(1, int(decision["damage_sides"])))
             events.append({
                 "type": "dnd2024.class_resource.spent", "actor_id": owner_id,
                 "resource_id": entry.resource_id,

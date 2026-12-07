@@ -27,8 +27,57 @@ ENTROPY = bytes.fromhex("9f3a" * 16)
 STREAM = "run-7f2:intent-8c1:player:u_1"
 
 
-def _rng(*, entropy: bytes = ENTROPY, stream: str = STREAM) -> CommittedRng:
-    return CommittedRng(seed=SEED, entropy=entropy, stream=stream)
+def _rng(*, entropy: bytes = ENTROPY, stream: str = STREAM, owner: str = "") -> CommittedRng:
+    return CommittedRng(seed=SEED, entropy=entropy, stream=stream, owner=owner)
+
+
+def test_for_actor_keeps_foreign_rolls_off_the_players_stream() -> None:
+    """别人的骰不推进我的流。
+
+    分流不只是标签问题。若哥布林的豁免也消费我的流，我这份熵后面的每一步都会被
+    "我打了谁、他掷了几次豁免"挤动——同一份手印，掷出的骰取决于对手做了几次豁免。
+    那条流就不再是我的。
+    """
+
+    rng = _rng(owner="player:gm")
+    assert rng.for_actor("player:gm") is rng
+    other = rng.for_actor("enemy:goblin-1")
+    assert other is not rng
+    assert not hasattr(other, "entropy_digest"), "别人的骰必须离开承诺式流"
+
+    before = rng.counter
+    for _ in range(5):
+        other.randint(1, 20)
+    assert rng.counter == before, "别人的骰不得消费玩家的流"
+
+    assert rng.randint(1, 20) in range(1, 21)
+    assert rng.counter == before + 1
+
+
+def test_for_actor_shares_one_server_stream_per_intent() -> None:
+    """同一份提交里，所有别人的骰共用一条服务端流，不是每颗骰新建一条。"""
+
+    rng = _rng(owner="player:gm")
+    assert rng.for_actor("enemy:goblin-1") is rng.for_actor("enemy:goblin-2")
+
+
+def test_stamp_marks_foreign_actors_as_server() -> None:
+    """标签层与骰层用同一份判据：``Provenance.owner``。"""
+
+    rng = _rng(owner="player:gm")
+    provenance = dice_commit.Provenance("gesture", rng.entropy_digest, "player:gm")
+    batch = {"events": [
+        {"type": "check.resolved", "actor_id": "player:gm", "rolls": [12]},
+        {"type": "check.resolved", "actor_id": "enemy:goblin-1", "rolls": [7]},
+        {"type": "resource.changed", "resource": "hp", "target_id": "enemy:goblin-1", "rolls": [8]},
+    ]}
+    dice_commit.stamp_dice_provenance(batch, provenance)
+
+    mine, theirs, damage = batch["events"]
+    assert (mine["entropy_source"], mine["entropy_digest"]) == ("gesture", rng.entropy_digest)
+    assert (theirs["entropy_source"], theirs["entropy_digest"]) == ("server", None)
+    # 伤害事件没有 ``actor_id``：那是玩家为自己的动作掷的伤害骰，仍算他的。
+    assert damage["entropy_source"] == "gesture"
 
 
 def test_same_seed_entropy_stream_replays_identical_rolls() -> None:

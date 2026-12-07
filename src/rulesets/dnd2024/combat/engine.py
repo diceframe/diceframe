@@ -648,7 +648,9 @@ class Dnd2024CombatEngine(
         ``rng`` is the entropy source for the initiative roll.  The generic
         ``on_player_join`` hook cannot supply one (``RulesetRuntimeHooks`` fixes
         its signature across rulesets), so it defaults to :func:`server_rng`.
-        A caller that owns entropy for this player may pass it explicitly.
+        A caller that owns entropy for this player may pass it explicitly, and
+        is then responsible for stamping that provenance itself: only the
+        default path is labelled here.
         """
 
         state = self.initialize_state(instance)
@@ -702,6 +704,14 @@ class Dnd2024CombatEngine(
                     "modifier": modifier,
                     "total": roll + modifier,
                     "position": 0,
+                    # 中途加入的席位没有提交过 intent，这颗先攻骰没有主人。这个 hook
+                    # 绕开四个 apply 边界（引擎在 on_player_join 内部自行 apply），
+                    # 所以盖章只能写在这里——只写默认路径，传了自定义 rng 的调用方
+                    # 自己负责标注。
+                    **(
+                        {"entropy_source": "server", "entropy_digest": None}
+                        if rng is None else {}
+                    ),
                 },
             ],
             "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
