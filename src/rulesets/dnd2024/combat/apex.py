@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping
 
-from .spatial import DEFAULT_CELL_SIZE_FT, SpatialError, position_of
+from .spatial import DEFAULT_CELL_SIZE_FT, SpatialError, is_grid, position_of
 # 下划线的基元不是另一份实现：同一个裁剪面积既被这里的
 # `turn_overlap_area` 用，也被 `area_intersects_position` 用。
 from .spatial import (
@@ -272,10 +272,17 @@ def require_turned_apex(
     pair must not open through the caster's own cell (``turn_is_clear``).  A
     point that is not an apex is how "anywhere on the board" creeps back in; a
     pair that covers the caster is the self-hit this slice removes.
+
+    A theater fight has no 2D apex to hold: its casts are judged by reach, so
+    there is nothing to ask and nothing to refuse here.
     """
 
     if not needs_point_apex(area):
         # 贴面立方的顶点是“哪个面”，不是落点；它的验证在 `validation_spells` 那一侧。
+        return
+    if not is_grid(combat):
+        # 剧场没有二维顶点。下面会解析施法者的格位，而一维战斗里根本没有格位：
+        # 不在这里返回的话，锥与线在 theater 模式下都会被判成 INVALID_INTENT。
         return
     # 顶点要么被点名（下面两关），要么由 `turn_origin` 推导。两条路都要施法者的
     # 格位：没有格位就挑不出顶点，结算会在 `area_from_intent` 抛

@@ -20,7 +20,8 @@ What is pinned here:
 
 The theater branch is untouched: a 1D fight has no 2D apex, so it still uses
 ``subject: others`` to keep the caster out.  This slice only downgrades that rule
-from "necessary" to "guard" on a board.
+from "necessary" to "guard" on a board -- and the cast path must leave a theater
+fight alone: it has no grid position to resolve an apex from.
 """
 
 from __future__ import annotations
@@ -390,3 +391,15 @@ def test_theater_offers_no_apex_because_it_has_no_second_dimension() -> None:
         combat, CONE, hostiles=["enemy:a"], allies=["player:hero"],
         caster_id="player:hero",
     ) == []
+
+
+def test_a_theater_cast_is_never_asked_for_an_apex() -> None:
+    """剧场没有格位可解析：这一关必须放行，否则锥与线在剧场里根本施放不出来。"""
+
+    theater = {
+        "position_mode": "theater",
+        "positions": {"player:hero": 1, "enemy:a": 4},
+    }
+
+    for area in (CONE, LINE):
+        apex.require_turned_apex(theater, "player:hero", area, None, 0.0)
