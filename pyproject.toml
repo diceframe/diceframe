@@ -117,6 +117,7 @@ files = [
     "src/rulesets/dnd2024/director/wilderness_turn.py",
     "src/rulesets/dnd2024/director/turn.py",
     "src/rulesets/dnd2024/combat/spell_resolution.py",
+    "src/rulesets/dnd2024/combat/spell_repeat.py",
     "src/rulesets/dnd2024/combat/availability.py",
     "src/rulesets/dnd2024/combat/targeting.py",
     "src/rulesets/dnd2024/combat/apex.py",

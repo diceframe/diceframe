@@ -117,6 +117,9 @@ LIFETIME_FIELDS = frozenset({
 #: 状态要能带自己的来源、期限与渲染顺序，不能是一个裸状态码。
 UPKEEP_FIELDS = frozenset({
     "concentration", "repeat_save", "retarget_ft", "repeat_fail",
+    # S0-SP7：法术活着时还能再用一次的动作（`{cost: action|bonus_action}`）。
+    # 归 upkeep 是因为它回答"谁在维护、维护期间还能做什么"，不产生事件。
+    "repeat",
 })
 SAVE_FIELDS = frozenset({"ability", "dc"})
 
@@ -857,7 +860,7 @@ SPELL_CASTING_FIELDS = frozenset().union(*SPELL_CASTING_SECTIONS.values())
 #: 回答"活多久"的字段。`duration_rounds` 在这里，不在 casting：几轮就是寿命，
 #: 把它放进程只是因为"换算成 duration 词"的代码在那儿——那是换算的位置，
 #: 不是语义的位置。换算仍由 `_duration_for` 负责，item 只带事实。
-SPELL_LIFETIME_FIELDS = frozenset({"save_repeat", "concentration", "duration_rounds"})
+SPELL_LIFETIME_FIELDS = frozenset({"save_repeat", "concentration", "duration_rounds", "repeat"})
 
 #: 回答"凭什么抵抗"的字段：进 `gate` 维度，不进 casting。
 SPELL_GATE_FIELDS = frozenset({"save", "target_creature_types"})
@@ -869,6 +872,10 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # "豁免成功减半"（那由 `half_on_success` 表达，且只对豁免成立），
     # 所以单独一个键：写错位置会变成"命中反而减半"。
     "half_on_miss",
+    # S0-SP7：法术造成伤害时施法者恢复其中一部分（Vampiric Touch 的一半）。
+    # 归 damage 而不是新的 heal 项：恢复量由**实际造成的伤害**派生，不是一次
+    # 独立的治疗掷骰；分成两项就可能算出两个不同的数。
+    "heal_self_fraction",
     "healing", "add_spell_ability",
     "temp_hp",
     "condition", "condition_duration", "condition_on_success",
@@ -944,6 +951,10 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
         upkeep["repeat_save"] = effect["save_repeat"]
     if effect.get("concentration"):
         upkeep["concentration"] = True
+    if effect.get("repeat"):
+        # 形状原样保留（`{cost: ...}`）：消费方是 capability 的第二个来源，
+        # 归一这一步不该替它决定价格合法不合法。
+        upkeep["repeat"] = dict(effect["repeat"])
 
     items: list[dict[str, Any]] = []
 

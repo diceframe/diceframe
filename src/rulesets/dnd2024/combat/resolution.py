@@ -10,7 +10,7 @@ turn and movement events, item activation, and the shared readers they all use.
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.features.resources import (
@@ -202,6 +202,9 @@ class CombatResolutionMixin(
     assembled here so callers keep one ``CombatResolutionMixin`` name."""
 
     __slots__ = ()
+
+    if TYPE_CHECKING:
+        def _declared_capability(self, actor: Any, capability_id: str) -> Any: ...
 
     def _activate_item_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
@@ -1415,9 +1418,7 @@ class CombatResolutionMixin(
         actor_id = str(intent["actor_id"])
         actor = self._actor_view(instance, combat, actor_id)
         capability_id = str(intent.get("capability_id") or "")
-        capability = self.features.declared_capability(
-            self._feature_character(actor), capability_id,
-        )
+        capability = self._declared_capability(actor, capability_id)
         if capability is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("class capability is not available to this actor")
         events: list[dict[str, Any]] = []

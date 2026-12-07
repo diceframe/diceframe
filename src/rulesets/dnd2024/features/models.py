@@ -1344,6 +1344,13 @@ class Dnd2024ClassFeatureCatalog:
             handler = KIND_HANDLERS.get(kind)
             if handler is None:
                 raise ClassFeatureError(f"{capability_id} declares an unknown action kind: {kind!r}")
+            if handler.spell_only:
+                # A spell-granted kind is declared by the spell, not the sheet;
+                # accepting it here would produce an ability no predicate can
+                # ever resolve (GAP-58).
+                raise ClassFeatureError(
+                    f"{capability_id} declares {kind!r}, which only a spell may grant"
+                )
             if handler.requires_resource_cost and not resources:
                 raise ClassFeatureError(f"{capability_id} must declare its price in cost.resources")
             effect_id = str(raw_action.get("effect_id") or "")
@@ -1590,6 +1597,10 @@ class CombatCapabilityView:
     requires_hostile_target: bool
     costs: tuple[CapabilityCostView, ...]
     target_kind: str = "none"
+    # "Needs a target" and "needs a hostile target" are two questions.  A spell
+    # repeat may target any creature, so it answers the first without the
+    # second; the panel only sends a target id when a target is needed at all.
+    requires_target: bool = False
     kind_details: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -1600,7 +1611,7 @@ class CombatCapabilityView:
             "label": self.name,
             "available": self.available,
             "blocked_reason": self.blocked_reason,
-            "requires_target": self.requires_hostile_target,
+            "requires_target": self.requires_target or self.requires_hostile_target,
             "target_kind": self.target_kind,
             "costs": [cost.to_dict() for cost in self.costs],
         }

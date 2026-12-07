@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.engine.player_control import is_ai_controlled
@@ -22,6 +21,7 @@ from .effect_items import (
     render_effect,
 )
 from .spell_damage import damage_node_for
+from .spell_repeat import self_heal_events
 from .action_adapter import (
     double_dice_counts,
     formula_node_from_dice_formula,
@@ -48,7 +48,7 @@ from src.rulesets.dnd2024.features.attack_declarations import (
 from . import invocation_effects
 from . import spatial
 from . import spell_overchannel
-from .area_settlement import apply_area_fields, cast_area_events, move_entry_events
+from .area_settlement import cast_area_events, move_entry_events, zone_created_event
 from ..spells.casting import free_cast_resource
 from .cover import cover_axis
 from .reaction_spells import effective_armor_class
@@ -557,70 +557,14 @@ class CombatSpellResolutionMixin:
         target_ids: list[str], spell: dict[str, Any] | None = None,
         plan: Any = None, area: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """The zone a cast leaves behind: a fact on the battlefield, no targets.
-
-        ``origin`` is a coordinate on the same one-dimensional axis positions
-        already use, snapshotted at cast time from the first target/caster --
-        that is the whole spatial model the theater projection gets.
-
-        On a board the point comes from ``area`` (``area_from_intent`` already
-        resolved ``area_origin`` and the anchor fallback).  Recomputing it here
-        is how the placement used to disappear for *persistent* zones while
-        staying intact for instantaneous ones.
-        """
-
-        anchor_id = target_ids[0] if target_ids else actor_id
-        origin = self._position(combat, anchor_id)
-        zone_id = f"{spell_ref}:{actor_id}:{intent.get('intent_id', '')}"
-        payload = {
-            "type": "dnd2024.zone.created",
-            "zone_id": zone_id,
-            "kind": str(effect.get("shape") or "sphere"),
-            # 遮蔽区给 level；纯结算区不改环境，写 "none" 让遮蔽合并忽略它。
-            "level": str(effect.get("level") or (
-                "heavily" if effect["mode"] == "obscuring_zone" else "none"
-            )),
-            "shape": str(effect.get("shape") or "sphere"),
-            "size_ft": int(effect.get("size_ft") or effect.get("radius_ft") or 0),
-            "settlements": deepcopy(effect.get("settlements") or []),
-            "save_dc": (
-                self._spell_save_dc(
-                    self._actor_view(instance, combat, actor_id), spell or {},
-                ) if effect["mode"] == "area" else 0
-            ),
-            "origin": origin,
-            "radius_ft": int(effect.get("radius_ft", 0) or 0),
-            "magical": bool(effect.get("magical")),
-            "spell_ref": spell_ref,
-            "caster_id": actor_id,
-            # Terrain expires with the zone; only declared zones carry the key.
-            **({"difficult_terrain": True} if effect.get("difficult_terrain") else {}),
-            "concentration": bool(effect.get("concentration")),
-            "slot_level": slot_level,
-            "rounds_left": self._duration_for(
-                effect, spell, slot_level, plan,
-            ).rounds or 10,
-        }
-        if area is not None:
-            apply_area_fields(payload, area)
-        if effect["mode"] == "area":
-            # 落在区域上的结算要知道"几环放的、每升一环多几颗骰"。`slot_level`
-            # 已在上面；法术自己的环阶与升环骰只在区域模式下有意义，所以不写进
-            # 遮蔽区的事件里（那里的读者没有结算）。
-            payload["spell_level"] = int((spell or {}).get("level") or 0)
-            payload["upcast_damage"] = effect.get("upcast_damage")
-        if spatial.is_grid(combat):
-            # 原点问 `area`（它已经处理过 `area_origin` 与"锚在目标"的回落）。
-            # 在这里重算一次会让落点在**持续区域**这条路上被悄悄丢掉：瞬时区域
-            # 走 `settle_area_on_create` 用同一份 area，持续区域却曾经自己另算
-            # ——于是"火球能放到空地、油腻术不能"，同一个字段两种行为。
-            point = (area or {}).get("origin_point")
-            if point is None:
-                point = spatial.zone_origin_point(combat, anchor_id)
-            if point is not None:
-                payload["projection"] = "grid_2d"
-                payload["origin_point"] = point
-        return payload
+        # 造区域事实与结算区域伤害分属两个读者，构造那半在 `area_settlement`。
+        # `intent_id` 在这里读：意图键只在本层读、以参数下传，是本包的一条硬规矩
+        # （`spell_repeat` 就是因为在新模块里读 `target_id` 才被判了新债务）。
+        zone_id = f"{spell_ref}:{actor_id}:{str(intent.get('intent_id') or '')}"
+        return zone_created_event(
+            self, instance, combat, zone_id, effect, actor_id, spell_ref,
+            slot_level, target_ids, spell, plan, area,
+        )
 
     def _spell_source(
         self, effect: dict[str, Any], spell: dict[str, Any], spell_ref: str,
@@ -767,7 +711,15 @@ class CombatSpellResolutionMixin:
 
     def _spell_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
+        *, repeat: bool = False,
     ) -> list[dict[str, Any]]:
+        """Settle one cast.  ``repeat`` is the second attack of a running spell:
+        no slot, no earlier spell ended, no concentration instance started, and
+        nothing reported as cast.  Everything after -- attack roll, damage,
+        the target's concentration check -- is shared, so the paths cannot
+        drift.
+        """
+
         actor_id = str(intent["actor_id"])
         spell_ref = str(intent["spell_ref"])
         # 起源专长授予的法术按专长自己的施法属性结算命中、DC 与治疗加值。
@@ -796,20 +748,21 @@ class CombatSpellResolutionMixin:
         # "已用过"的标记，否则 1 点就能在三束 Magic Missile 上各重掷一次。
         empowered_spent = False
         seeking_spent = False
-        events: list[dict[str, Any]] = metamagic_events + [
-            # 施法本身就会终止"施法即结束"的旧法术（例如隐形术的自重刷）。
-            *self._spell_end_trigger_events(actor, "spell_cast"),
-        ]
+        # 施法本身就会终止"施法即结束"的旧法术（例如隐形术的自重刷）；重做一次不会。
+        ended_spells = [] if repeat else [*self._spell_end_trigger_events(actor, "spell_cast")]
+        events: list[dict[str, Any]] = metamagic_events + ended_spells
         ended_owners = {
             str(event["actor_id"]) for event in events
             if event.get("type") == "dnd2024.concentration.ended"
         }
-        events.extend(self._spell_cost_events(
-            actor, spell, slot_level,
-            quickened=bool(metamagic_plan and metamagic_plan.has("quickened_spell")),
-        ))
+        if not repeat:
+            # 重做一次不花法术位：这一次攻击属于已经付过钱的那次施法。
+            events.extend(self._spell_cost_events(
+                actor, spell, slot_level,
+                quickened=bool(metamagic_plan and metamagic_plan.has("quickened_spell")),
+            ))
 
-        if effect.get("concentration"):
+        if effect.get("concentration") and not repeat:
             if actor.get("concentration") and actor_id not in ended_owners:
                 events.append({
                     "type": "dnd2024.concentration.ended", "actor_id": actor_id,
@@ -838,7 +791,10 @@ class CombatSpellResolutionMixin:
         }
         if overchannel:
             cast_event["overchannel"] = True
-        events.append(cast_event)
+        if not repeat:
+            # 重做一次不是一次施法：世界没有"又放了一个法术"，只有一个已经
+            # 在运行的法术又打了一次。
+            events.append(cast_event)
         if str(effect["mode"]) == "area":
             events.extend(cast_area_events(
                 self, instance, combat, intent, effect, actor_id, spell, rng,
@@ -1028,6 +984,13 @@ class CombatSpellResolutionMixin:
                     if relentless:
                         damage_event["relentless"] = relentless
                     events.append(damage_event)
+                    if effect.get("heal_self_fraction"):
+                        # 自愈由**本次命中的实际伤害**派生：暴击翻倍与抗性都在
+                        # 上面结算完了，这里只取它们的结果；Hunter's Mark 的
+                        # 额外伤害不算，原文说的是这条法术造成的伤害。
+                        events.extend(self_heal_events(
+                            actor, actor_id, damage, effect["heal_self_fraction"], spell_ref,
+                        ))
                     # Repelling Blast：每次命中推一次，距离由玩家声明（校验
                     # 已确认 0-10、绑定这把戏法）。多道射线各自命中就各自推——
                     # 规则说的是"每次命中该戏法"；目标过大则这一次不推。
