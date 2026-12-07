@@ -592,6 +592,9 @@ def test_only_session_stats_owners_assign_fields() -> None:
         # through record_llm_usage.
         (SRC / "llm" / "client.py", "native_result", "total_tokens"),
         (SRC / "llm" / "client.py", "result", "total_tokens"),
+        # LLMClient.call() does the same for the attempts it dropped after an
+        # output truncation and retried with a larger budget.
+        (SRC / "llm" / "client.py", "response", "total_tokens"),
         (SRC / "plugin_host" / "supervisor.py", "runtime", "started_at"),
     }
     violations: list[str] = []

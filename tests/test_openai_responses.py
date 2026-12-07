@@ -259,6 +259,36 @@ async def test_stream_truncation_keeps_existing_caller_retry_contract(monkeypatc
     assert len(session.calls) == 1 and wire.closed
 
 
+def truncated():
+    return {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"},
+            "output": [message("partial")], "usage": {"input_tokens": 490, "output_tokens": 10, "total_tokens": 500}}
+
+
+@pytest.mark.asyncio
+async def test_truncated_reply_is_billed_with_the_retried_one(monkeypatch):
+    monkeypatch.setattr("src.llm.client.BASE_DELAY", 0.0)
+    client, session, _ = client_with(monkeypatch, Response(payload=truncated()),
+                                     Response(payload=completed(message("抵达港口。"))))
+    response = await client.call("system", "actions", max_tokens=1024)
+    assert response.content == "抵达港口。"
+    # The cut-off reply was paid for although only the retried one was kept.
+    assert response.total_tokens == 500 + 42
+    assert [call["json"]["max_output_tokens"] for call in session.calls] == [1024, 2048]
+
+
+@pytest.mark.asyncio
+async def test_stream_truncation_reports_what_was_billed(monkeypatch):
+    events = stream_events(terminal="response.incomplete", reason="max_output_tokens")
+    events[-1]["response"]["usage"] = {"input_tokens": 490, "output_tokens": 10, "total_tokens": 500}
+    client, _, _ = client_with(monkeypatch, Response(events=events))
+    async def receive(_text):
+        pass
+    with pytest.raises(OutputTruncatedError) as truncated_error:
+        await client.call_stream("system", "actions", on_delta=receive)
+    # The usage reaches the caller's retry layer instead of being dropped with the output.
+    assert truncated_error.value.billed_tokens == 500
+
+
 @pytest.mark.asyncio
 async def test_http_failure_before_visible_output_can_use_retained_provider(monkeypatch):
     failed = Response({"error": {"code": "rate_limit_exceeded"}}, status=429)
