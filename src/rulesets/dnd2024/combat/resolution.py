@@ -40,6 +40,7 @@ from .area_settlement import (
 from .pending_movement import resume_movement_events
 from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members
 from . import spatial
+from . import terrain as terrain_rules
 from .validation_conversion import authorize_convert_declaration, convert_spend_events
 from .action_adapter import (
     attack_damage_node,
@@ -918,12 +919,15 @@ class CombatResolutionMixin(
         disengaged = bool(economy.get("disengaged")) or "disengaged" in actor["conditions"]
         # 三种一次性额度（暴击后移动 / Forceful Blow 的跟步 / 诡诈打击的撤步）
         # 形状相同：英尺预算 + 可选的"只能朝某个目标走"。它们共用一个键。
-        covered = self._covered_by_move_allowance(combat, actor_id, distance, economy)
+        drag_id = str(intent.get("drag_target_id") or "")
+        move_cost = distance if grid else abs(distance)
+        if grid:
+            move_cost += terrain_rules.difficult_terrain_extra_ft(combat, actor_id, target_cell)
+        # The allowance covers the paid price; its sign still carries direction.
+        covered = self._covered_by_move_allowance(combat, actor_id, move_cost if distance >= 0 else -move_cost, economy)
         # "without provoking Opportunity Attacks" 是这一段位移自己的性质，
         # 不复用 covered，避免误把已有 move_allowance 清空。
         skips_oa = disengaged or covered or (grant is not None and grant.get("provokes") is False)
-        drag_id = str(intent.get("drag_target_id") or "")
-        move_cost = distance if grid else abs(distance)
         if grant is not None:
             # "jumps up to 30 feet by spending 10 feet of movement"：几何照旧，
             # 扣费按原文。
@@ -1021,29 +1025,29 @@ class CombatResolutionMixin(
         return declared
 
     def _covered_by_move_allowance(
-        self, combat: dict[str, Any], actor_id: str, distance: int,
+        self, combat: dict[str, Any], actor_id: str, cost: int,
         economy: dict[str, Any],
     ) -> bool:
         """Whether this one move is paid for by a provoke-free allowance.
 
-        A target-bound allowance (Forceful Blow) additionally requires the
-        move to point at that creature; walking anywhere else is ordinary
-        movement and still opens the window.  Older saves may still carry
-        ``crit_move`` / ``brutal_move``: they are read here and nowhere else.
+        ``cost`` is the signed price, terrain included; a target-bound
+        allowance (Forceful Blow) also requires the move to point at that
+        creature.  Walking elsewhere is ordinary movement.  Older saves may
+        still carry ``crit_move`` / ``brutal_move``; read here and nowhere else.
         """
 
         allowance = economy.get("move_allowance")
         if isinstance(allowance, dict):
             budget = int(allowance.get("amount", 0) or 0)
             target_id = str(allowance.get("target_id") or "")
-            if not budget or abs(distance) > budget:
+            if not budget or abs(cost) > budget:
                 return False
             if not target_id:
                 return True
             toward = self._position(combat, target_id) - self._position(combat, actor_id)
-            return bool(toward) and (distance > 0) == (toward > 0)
+            return bool(toward) and (cost > 0) == (toward > 0)
         crit = int(economy.get("crit_move", 0) or 0)
-        if crit and abs(distance) <= crit:
+        if crit and abs(cost) <= crit:
             return True
         follow = economy.get("brutal_move")
         if isinstance(follow, dict):
@@ -1054,8 +1058,8 @@ class CombatResolutionMixin(
                 if target_id else 0
             )
             return (
-                bool(budget and toward) and abs(distance) <= budget
-                and (distance > 0) == (toward > 0)
+                bool(budget and toward) and abs(cost) <= budget
+                and (cost > 0) == (toward > 0)
             )
         return False
     @staticmethod

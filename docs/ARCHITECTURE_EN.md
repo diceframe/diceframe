@@ -3719,6 +3719,14 @@ when a cast names no point, and the check applied to one it does name. It depend
 `combat/spatial.py`'s geometry primitives one way only; importing back would make an
 `apex <-> spatial` cycle, because the architecture audit counts function-local imports.
 
+`combat/terrain.py` answers one question: what does this path cost. Difficult terrain is a
+field fact a zone carries (`zones[].difficult_terrain`), but **the price is charged in the
+movement layer** — one foot per foot actually crossed, with no events, no members, and no
+turn-boundary settlement, so it is not a settlement declaration. The map has no vertical
+axis, so "flying" in `statblock.movement_budget` means "faster legs"; the price and the
+budget therefore have to be funded by the same speed. `statblock.movement_mode` derives
+from the same `speeds` map which speed paid for the budget, and only the walking side pays.
+
 `combat/engine.py` itself keeps only the intent surface (validation, resolution, and batch
 application), the projection entry point, encounter presets, and the small turn, economy,
 and position helpers. Its three own rule surfaces are sibling mixins:

@@ -62,6 +62,20 @@ fog_cloud, darkness, flaming_sphere, moonbeam, silence, spike_growth, spiritual_
 
 注：1D 位置区间是 2D zone 的退化形式——阶段三的 zone 管线若按"位置区间"抽象设计，1D/2D 可共用。
 
+**已落地（2026-12-07，S0-TERRAIN1）**：困难地形原语。它是 `zones[].difficult_terrain`
+（区域带上地面价，随区域到期消失），但计价在**移动层**：按经过的格子逐格多收一尺一尺，
+且只对"预算由步行出资"的移动生效。因此这一片点亮的是 `grease` 的**另一半**——此前它只
+声明了 `prone`，而原文第一句就是 "turns it into Difficult Terrain"；地形那半句现在是数据
+里的一行 `difficult_terrain: true`。
+仍未做的：
+
+- `entangle` / `web`：地形那半现在有了，还差挣脱检定收窄（`entangle` 只许 STR(Athletics)）
+  与"离开区域即解除 restrained"的绑定；
+- `sleet_storm`：持续冰面 + 每回合伤害；
+- `spike_growth`：每 5 尺 1d4 的穿刺；
+- `difficult_terrain` 无法在一维战场计价（没有"经过哪些格子"），也不会对**被推**过的
+  单位收钱（那不是它自己的速度）。
+
 ### 战斗外工具（68，叙事层）
 
 dancing_lights, druidcraft, elementalism, light, mage_hand, mending, message, minor_illusion, prestidigitation, thaumaturgy, comprehend_languages, create_or_destroy_water, detect_evil_and_good, detect_magic, detect_poison_and_disease, disguise_self, identify, illusory_script, purify_food_and_drink, speak_with_animals, floating_disk, silent_image, arcane_lock, augury, continual_flame, darkvision, find_traps, knock, locate_animals_or_plants, locate_object, rope_trick, sending, tongues, water_breathing, water_walk, clairvoyance, create_food_and_water, meld_into_stone, speak_with_dead, speak_with_plants, plant_growth, arcane_eye, fabricate, private_sanctum, secret_chest, stone_shape, awaken, commune, commune_with_nature, contact_other_plane, creation, dream, legend_lore, telepathic_bond, heroes_feast, magnificent_mansion, mirage_arcane, project_image, sequester, demiplane, scrying, instant_summons, arcanist_s_magic_aura, detect_thoughts, divination, find_the_path, locate_creature, wish

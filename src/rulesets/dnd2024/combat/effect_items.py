@@ -72,7 +72,7 @@ ZONE_FIELDS = frozenset({"obscurement", "radius_ft", "magical"})
 #: 一个答案），再加 `settlements`——它回答"谁、什么时候、挨什么"，不是几何。
 #: **有序元组是权威**：载荷的键序就是这里的顺序。用 frozenset 直接构造字典会让
 #: 键序随 `PYTHONHASHSEED` 变，而这个仓库把键序当契约（见 ENGINEERING_RULES）。
-AREA_ORDER = (*AREA_GEOMETRY_KEYS, "settlements")
+AREA_ORDER = (*AREA_GEOMETRY_KEYS, "settlements", "difficult_terrain")
 AREA_FIELDS = frozenset(AREA_ORDER)
 DISPEL_FIELDS = frozenset({"max_level", "check_ability"})
 REVIVE_FIELDS = frozenset({"hp", "stabilized_only"})
@@ -890,6 +890,11 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # "锥/线可以声明"一起登记。
     "shape", "size_ft", "settlements", "origin_mode",
     "direction_deg", "length_ft", "width_ft",
+    # S0-TERRAIN1：区域把地面变贵。它不是结算项（不产生事件、不挑成员），
+    # 是给移动层读的场地事实，所以与 `level`（遮蔽）同层，落在 zone 上。
+    # 只对 `area` 模式成立——其它模式在施放路径上会把它当效应项吞掉，
+    # 装载期因此显式拒绝（见 `catalog` 的 half_on_miss 旁）。
+    "difficult_terrain",
 })
 
 #: `spell_effects` 的全部已知键，四组之并。不属于任何一组的键必须被拒绝，

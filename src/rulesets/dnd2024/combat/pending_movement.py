@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import Any
 
 from . import spatial
+from . import terrain as terrain_rules
 from .area_settlement import SettlementStaging, move_entry_events
 
 
@@ -99,7 +100,12 @@ def _move_event(
     elif quoted is not None:
         cost = int(quoted)
     elif isinstance(cell, dict):
-        cost = spatial.move_cost_ft(combat, actor_id, cell)
+        # S0-TERRAIN1：被推过泥地的人没有花自己的速度，所以地面价只加在
+        # 自愿移动上；强制位移仍按直线距离记账。
+        cost = (
+            spatial.move_cost_ft(combat, actor_id, cell) if forced
+            else terrain_rules.move_cost_ft(combat, actor_id, cell)
+        )
     else:
         cost = abs(int(movement.get("distance") or 0))
     event: dict[str, Any] = {

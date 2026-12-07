@@ -125,6 +125,9 @@ def _reduce_zone_created(
         "owner_id": str(event.get("owner_id") or event.get("caster_id") or ""),
         "beneficiaries": str(event.get("beneficiaries") or "all"),
         "half_cover": bool(event.get("half_cover")),
+        # S0-TERRAIN1：这块地面每走一尺多付一尺。移动层读它，结算层不读它
+        # （它不产生事件），所以它和 `level` 一样是场地事实而不是结算声明。
+        "difficult_terrain": bool(event.get("difficult_terrain")),
         "resistance_from_owner": bool(event.get("resistance_from_owner")),
         "expires_at_minute": event.get("expires_at_minute"),
         "expires_at_round": event.get("expires_at_round"),

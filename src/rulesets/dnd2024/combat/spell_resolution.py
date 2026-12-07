@@ -593,6 +593,8 @@ class CombatSpellResolutionMixin:
             "magical": bool(effect.get("magical")),
             "spell_ref": spell_ref,
             "caster_id": actor_id,
+            # Terrain expires with the zone; only declared zones carry the key.
+            **({"difficult_terrain": True} if effect.get("difficult_terrain") else {}),
             "concentration": bool(effect.get("concentration")),
             "slot_level": slot_level,
             "rounds_left": self._duration_for(
