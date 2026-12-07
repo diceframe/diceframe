@@ -36,6 +36,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from contextvars import ContextVar, Token
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,10 @@ FALLBACK_CHAIN = ("en", DEFAULT_LANGUAGE)
 
 _request_language: ContextVar[str] = ContextVar("diceframe_request_language", default="")
 _reported_missing: set[tuple[str, str]] = set()
+#: `t()` 会被请求线程调用（例如 TTS 状态探测跑在 `asyncio.to_thread` 里）。
+#: 首次装载必须串行：两个线程同时进入 `_load_catalogs()` 会各自 `clear()` 全局
+#: translations 容器再灌入目录，读到的是半装载的目录（日志里已出现过这条竞态）。
+_load_lock = threading.RLock()
 _loaded = False
 
 
@@ -102,17 +107,29 @@ def _load_catalogs() -> None:
 
 
 def _ensure_loaded() -> None:
-    if not _loaded:
-        _load_catalogs()
+    if _loaded:
+        return
+    with _load_lock:
+        if not _loaded:
+            _load_catalogs()
 
 
 def reload() -> None:
-    """Re-read every catalog file (tests, or after editing files in development)."""
+    """Re-read every catalog file (tests, or after editing files in development).
 
-    for loader in _resource_loader.loaders.values():
-        getattr(loader, "memoization_dict", {}).clear()
-    _reported_missing.clear()
-    _load_catalogs()
+    Resets ``_loaded`` before clearing the container so callers entering
+    ``_ensure_loaded()`` during a reload wait on ``_load_lock`` instead of
+    reading a half-populated catalog. Intended for tests/development rather
+    than lock-free production hot-reloading.
+    """
+
+    global _loaded
+    with _load_lock:
+        _loaded = False
+        for loader in _resource_loader.loaders.values():
+            getattr(loader, "memoization_dict", {}).clear()
+        _reported_missing.clear()
+        _load_catalogs()
 
 
 def recognized_language(value: object) -> str:
