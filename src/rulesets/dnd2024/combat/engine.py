@@ -14,9 +14,9 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from random import SystemRandom
 from typing import Any
 
+from src.engine.dice_rng import server_rng
 from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
@@ -605,13 +605,20 @@ class Dnd2024CombatEngine(
                 "reason": reason,
             })
         return events
-    def add_player_to_active_combat(self, instance: Any, user_id: str) -> dict[str, Any]:
+    def add_player_to_active_combat(
+        self, instance: Any, user_id: str, *, rng: Any | None = None,
+    ) -> dict[str, Any]:
         """Enroll a newly joined player after the current combat actor.
 
         Membership changes happen outside the combat intent form, but still use
         the same versioned event ledger so stale client intents cannot skip the
         newly added actor.  The caller holds the instance state lock while this
         method runs.
+
+        ``rng`` is the entropy source for the initiative roll.  The generic
+        ``on_player_join`` hook cannot supply one (``RulesetRuntimeHooks`` fixes
+        its signature across rulesets), so it defaults to :func:`server_rng`.
+        A caller that owns entropy for this player may pass it explicitly.
         """
 
         state = self.initialize_state(instance)
@@ -636,7 +643,7 @@ class Dnd2024CombatEngine(
         modifier = self._initiative_modifier(
             canonical, self._initiative_view(instance, str(user_id), canonical),
         )
-        roll = SystemRandom().randint(1, 20)
+        roll = int((rng if rng is not None else server_rng()).randint(1, 20))
         expected_version = int(state.get("version", 0) or 0)
         intent = {
             "intent_id": f"player-join:{expected_version}:{user_id}",

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from src.engine import module_hooks
+from src.engine.dice_rng import server_rng
 
 import logging
-import random
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -1232,7 +1232,7 @@ class Dnd2024Runtime:
             modifier = ability_modifier(
                 int((canonical.get("abilities") or {}).get(ability, 10) or 10)
             )
-        die = int(rng.randint(1, 20)) if rng is not None else random.randint(1, 20)
+        die = int(rng.randint(1, 20)) if rng is not None else server_rng().randint(1, 20)
         dc = int(check["dc"])
         total = die + modifier
         return {
