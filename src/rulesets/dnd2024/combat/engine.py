@@ -34,6 +34,7 @@ from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.features.resources import resource_state
 from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
+import src.rulesets.dnd2024.projections as projections
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
 
 
@@ -134,11 +135,14 @@ class Dnd2024CombatEngine(
     features: Dnd2024ClassFeatureResolver = field(init=False)
 
     def __post_init__(self) -> None:
-        self.catalog = Dnd2024CombatCatalog.from_bundle(
-            self.bundle, validate_items=not self.bundle_validated,
+        # 三个目录只从内容快照派生、构造后只读，因此按 bundle 复用（见
+        # `src/rulesets/dnd2024/projections.py`）：读请求每次重建引擎时不再
+        # 重拷整份实体图。
+        self.catalog = projections.combat_catalog(
+            self.bundle, validated=bool(self.bundle_validated),
         )
-        self.spells = Dnd2024SpellCatalog.from_bundle(self.bundle)
-        self.features = Dnd2024ClassFeatureResolver(self.bundle)
+        self.spells = projections.spell_catalog(self.bundle)
+        self.features = projections.class_features(self.bundle)
 
     def _normalize_combat_state(self, state: dict[str, Any]) -> dict[str, Any]:
         state.setdefault("state_schema_version", 1)

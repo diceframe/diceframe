@@ -136,7 +136,7 @@ class Dnd2024CombatCatalog:
         """
 
         return {
-            condition_id: entry
+            condition_id: deepcopy(entry)
             for condition_id, entry in self.conditions.items()
             if str(entry.get("kind") or "") == "condition"
         }
@@ -176,10 +176,12 @@ class Dnd2024CombatCatalog:
     def condition_catalog(self) -> list[dict[str, Any]]:
         """Every state a GM may hand out, in stable id order."""
 
-        rows = (
-            self.condition_definition(condition_id)
-            for condition_id in sorted(self.gm_appliable_conditions())
+        condition_ids = sorted(
+            condition_id
+            for condition_id, entry in self.conditions.items()
+            if str(entry.get("kind") or "") == "condition"
         )
+        rows = (self.condition_definition(condition_id) for condition_id in condition_ids)
         return [row for row in rows if row is not None]
 
     @classmethod
