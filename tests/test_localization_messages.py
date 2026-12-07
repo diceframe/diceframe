@@ -156,7 +156,7 @@ def test_catalog_initialization_is_thread_safe() -> None:
     # A fresh server can receive several requests before the first catalog load
     # completes. Every request must observe one complete catalog, never the
     # partially-mutated python-i18n globals from another request.
-    with messages._catalog_lock:
+    with messages._load_lock:
         messages._loaded = False
         messages._translations.container.clear()
     try:
