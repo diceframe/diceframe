@@ -5,7 +5,7 @@ import { defaultGamePreferences } from '@/features/game-preferences/model'
 import { useRoute, useRouter } from 'vue-router'
 import { api, errorMessage } from '@/api/client'
 import { accessTokenStorageKey } from '@/api/connection'
-import type { AdventureSummary, CharacterCard, CharacterCardsResponse, CharacterSheet, GameMutationResponse, GeneratedRuleResponse, GeneratedWorldResponse, GmStyle, RuleDetailResponse, RuleSummary, RuleTemplate, RulesResponse, SceneImageRef, StoryMode, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
+import type { AdventureSummary, CharacterCard, CharacterCardsResponse, CharacterSheet, GameMutationResponse, GeneratedRuleResponse, GeneratedWorldResponse, GmStyle, RuleSummary, RulesResponse, SceneImageRef, StoryMode, WorldListResponse, WorldSummary, WorldTemplateSummary, WorldTemplatesResponse } from '@/api/types'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale, type Locale } from '@/composables/useLocale'
@@ -14,6 +14,7 @@ import CharacterWizard from '@/components/admin/CharacterWizard.vue'
 import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
 import GameGlyph from '@/components/icons/GameGlyph.vue'
 import AdventureLaunchSummary from '@/features/library/AdventureLaunchSummary.vue'
+import { useRuleDetail } from '@/features/create/useRuleDetail'
 import WorldLorebookSummary from '@/features/create/WorldLorebookSummary.vue'
 import { resolveLoreManageTarget } from '@/features/create/loreManageTarget'
 import LorebookSourcePicker from '@/features/create/LorebookSourcePicker.vue'
@@ -152,7 +153,7 @@ const customSceneImageUrl = ref('')
 // but a fresh adventure can receive a different content default.
 const sceneImageSelectionSeed = ref(`create-${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
-const ruleDetail = ref<RuleTemplate | null>(null)
+const { ruleDetail, loadRuleDetail } = useRuleDetail()
 const characters = ref<CreateCharacter[]>([])
 const cards = ref<CharacterCard[]>([])
 const showWizard = ref(false), showRulesetBuilder = ref(false), showPicker = ref(false)
@@ -643,53 +644,6 @@ function characterFromCard(card: CharacterCard): CreateCharacter {
 function cardNeedsReview(card: CharacterCard): boolean {
   return characterCardNeedsConversion(card, activeRule.value)
     || (usesProfessionalBuilder.value && !professionalCardIsCompatible(card))
-}
-
-let ruleDetailSequence = 0
-let loadedRuleDetailKey = ''
-let ruleDetailInFlight: { key: string; promise: Promise<void> } | null = null
-
-function ruleDetailKey(id: string, language: string): string {
-  return `${id}\u0000${language}`
-}
-
-async function loadRuleDetail(id: string, language: string): Promise<void> {
-  const targetId = String(id || '').trim()
-  const languageTag = String(language || '').trim()
-  if (!targetId) {
-    ruleDetailSequence += 1
-    ruleDetailInFlight = null
-    loadedRuleDetailKey = ''
-    ruleDetail.value = null
-    return
-  }
-  const key = ruleDetailKey(targetId, languageTag)
-  // 同一 (rule, language) 已有请求在飞时复用，避免 openLegacyWizard 再发一次导致
-  // sequence 前移，把仍在路上的正确响应判成过期。
-  if (ruleDetailInFlight?.key === key) return ruleDetailInFlight.promise
-  // 切规则/语言时先清空旧详情，让向导进入 pending 分支；否则会把上一套规则的
-  // attribute schema 套到新规则的导入角色上，静默清空其属性。
-  if (ruleDetail.value?.rule_id !== targetId || loadedRuleDetailKey !== key) {
-    ruleDetail.value = null
-  }
-  const sequence = ++ruleDetailSequence
-  loadedRuleDetailKey = ''
-  const promise = (async () => {
-    try {
-      const rd = await api<RuleDetailResponse>(`/rules/${encodeURIComponent(targetId)}?language=${encodeURIComponent(languageTag)}`)
-      if (sequence !== ruleDetailSequence) return
-      ruleDetail.value = rd.rule || null
-      loadedRuleDetailKey = key
-    } catch {
-      if (sequence !== ruleDetailSequence) return
-      ruleDetail.value = null
-      loadedRuleDetailKey = ''
-    } finally {
-      if (ruleDetailInFlight?.key === key) ruleDetailInFlight = null
-    }
-  })()
-  ruleDetailInFlight = { key, promise }
-  await promise
 }
 
 watch([activeRule, gameLanguage], async ([id, language]) => {
