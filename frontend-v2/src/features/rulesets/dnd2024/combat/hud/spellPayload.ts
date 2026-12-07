@@ -9,8 +9,13 @@ export interface CastPayloadSpell {
   /**
    * What a board click means for this area (server projection, S0-GEO5):
    * `'angle'` = which way it points (cone, line, face-origin cube), so the cast
-   * carries `direction_deg` and not an origin. The panel does not infer it from
-   * `shape` — that table lives in `spatial.needs_direction` on the server.
+   * carries `direction_deg`. The panel does not infer it from `shape` — that
+   * table lives in `apex.needs_direction` on the server.
+   *
+   * A cone's and a line's apex is chosen too, but by the rules: eight points on
+   * the caster's footprint, narrowed to the one that does not cover the caster
+   * and sits closest to the aim (S0-GEO6). The panel draws that apex and lets
+   * the server derive the same one, rather than sending a point of its own.
    */
   area_aim?: 'point' | 'angle'
   /** `subject: chosen` — the area still names its victims (Sleep). */
@@ -55,9 +60,10 @@ export function buildCastPayload(input: CastPayloadInput): JsonObject | null {
   }
   // 单目标继续用 target_id，多目标才用 target_ids，两者互斥。
   if (spell.area_aim === 'angle') {
-    // 会转的区域（锥 / 线 / 贴面立方）：源点由规则定在施法者身上，玩家给的是一个
-    // 方向。既不发落点也不发目标——被点中的生物只是"朝那边"的意思，谁在范围内
-    // 仍由服务端按几何决定；发 `area_origin` 会让服务端多判一次它本没有的自由度。
+    // 会转的区域（锥 / 线 / 贴面立方）：玩家给的是一个方向，谁在范围内由服务端按
+    // 几何定。发不发**顶点**分两种形状（S0-GEO6）：锥与线的顶点是 footprint 上
+    // 的一个点，服务端会按方向替我们挑一个不自伤的，所以这里可以不发；贴面立方
+    // 的顶点是"从哪个面张开"，发一个落点反而会被校验层拒。
     //
     // "又要朝向又要点名"（`subject: chosen` 的锥/线）今天没有表达面：角度与
     // `target_ids` 一起发会被服务端按贴面立方那条拒。宁可 stage 不出来，也不发

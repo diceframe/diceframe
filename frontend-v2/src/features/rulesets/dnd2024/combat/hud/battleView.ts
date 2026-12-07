@@ -308,7 +308,7 @@ export type AreaOverlay =
  * What a **turned** template needs on top of its size (S0-GEO5).
  *
  * The caller passes this only when the server projected `area_aim: 'angle'`; the
- * table "which shapes turn" is `spatial.needs_direction` on the server, and a
+ * table "which shapes turn" is `apex.needs_direction` on the server, and a
  * copy here is how the panel starts drawing a template for a cast the server
  * will refuse.
  */
@@ -448,4 +448,124 @@ function turnedOverlay(
     }
   }
   return null
+}
+
+/**
+ * The eight points a cone or a line may open from, in the engine's own order:
+ * the four edge midpoints (N, W, E, S), then the four corners (NW, NE, SW, SE).
+ *
+ * Mirrors `apex.footprint_apexes`. `[]` for a token with no grid coordinate,
+ * which is theater: it has no second dimension to open from.
+ */
+export function footprintApexes(token: BattleToken | null): GridPoint[] {
+  const coord = token?.coord
+  if (!coord || typeof coord.x !== 'number' || typeof coord.y !== 'number') return []
+  const x = coord.x
+  const y = coord.y
+  // Clamp malformed footprints the same way the engine's `apex.footprint_apexes`
+  // does (`max(1, ...)`): a 0 must never fold every apex onto the anchor.
+  const w = Math.max(1, Number(token?.footprint?.w) || 1)
+  const h = Math.max(1, Number(token?.footprint?.h) || 1)
+  return [
+    { x: x + w / 2, y },
+    { x, y: y + h / 2 },
+    { x: x + w, y: y + h / 2 },
+    { x: x + w / 2, y: y + h },
+    { x, y },
+    { x: x + w, y },
+    { x, y: y + h },
+    { x: x + w, y: y + h },
+  ]
+}
+
+/** Signed shoelace area of a closed polygon, in cells². */
+function polygonArea(points: GridPoint[]): number {
+  let sum = 0
+  for (let index = 0; index < points.length; index += 1) {
+    const a = points[index]
+    const b = points[(index + 1) % points.length]
+    sum += a.x * b.y - b.x * a.y
+  }
+  return Math.abs(sum) / 2
+}
+
+/** Keep the part of a polygon where `side(p) >= 0`, as the engine's clipper does. */
+function clipSide(points: GridPoint[], side: (p: GridPoint) => number): GridPoint[] {
+  const kept: GridPoint[] = []
+  for (let index = 0; index < points.length; index += 1) {
+    const a = points[index]
+    const b = points[(index + 1) % points.length]
+    const da = side(a)
+    const db = side(b)
+    if (da >= 0) kept.push(a)
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db)
+      kept.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+    }
+  }
+  return kept
+}
+
+/** How much of this polygon covers the token's footprint, in cells². */
+function coveredCells(points: GridPoint[], token: BattleToken): number {
+  const coord = token.coord
+  const y = typeof coord.y === 'number' ? coord.y : 0
+  const w = Math.max(1, Number(token.footprint?.w) || 1)
+  const h = Math.max(1, Number(token.footprint?.h) || 1)
+  let polygon = points
+  for (const side of [
+    (p: GridPoint) => p.x - coord.x,
+    (p: GridPoint) => coord.x + w - p.x,
+    (p: GridPoint) => p.y - y,
+    (p: GridPoint) => y + h - p.y,
+  ]) {
+    polygon = clipSide(polygon, side)
+    if (!polygon.length) return 0
+  }
+  return polygonArea(polygon)
+}
+
+/**
+ * Where the server will open this cone or line from, so the overlay draws the
+ * template the cast will actually settle.
+ *
+ * The rule is `apex.turn_origin`: among the apexes whose template does not
+ * cover the caster's own footprint, the one whose bearing is closest to the aim.
+ * Without this the overlay would keep drawing from the footprint centre while
+ * the server settled from an edge -- 3 of 8 cells apart on a straight aim, 5 on
+ * a diagonal, and the picture would disagree with the damage.
+ *
+ * A face-origin cube keeps the centre: its apex is the face it opens from, not a
+ * point, and the server still derives it that way (S0-GEO6 §6).
+ */
+export function turnedApex(
+  token: BattleToken | null, shape: string, sizeFt: number, cellSize: number, aim: AreaAim,
+): GridPoint | null {
+  if (aim.originMode === 'face') return tokenAnchor(token)
+  const centre = tokenAnchor(token)
+  if (!centre || aim.degrees === null) return null
+  const cell = Math.max(1, Number(cellSize) || 5)
+  const radians = (Number(aim.degrees) * Math.PI) / 180
+  if (!Number.isFinite(radians)) return null
+  // The engine's `_AREA_TOUCH_EPSILON_FT2` is 1e-6 ft²; this geometry is in cells.
+  const touching = 1e-6 / (cell * cell)
+  // The engine's `apex.TIE_EPSILON_RAD` is 1e-9 rad; a bare `<` would resolve an
+  // exact tie (22.5°, 112.5°, 292.5° and their mirrors) by one ULP, and the two
+  // sides would then pick apexes half a cell apart -- the preview disagreeing with
+  // the damage, which is the one thing this function exists to prevent.
+  const tieEpsilon = 1e-9
+  let best: GridPoint | null = null
+  let bestDelta = Infinity
+  for (const apex of footprintApexes(token)) {
+    const overlay = turnedOverlay(shape, sizeFt, apex, cell, aim)
+    if (!overlay || overlay.kind !== 'polygon' || !token) continue
+    if (coveredCells(overlay.points, token) > touching) continue
+    const bearing = Math.atan2(apex.y - centre.y, apex.x - centre.x)
+    const delta = Math.abs(Math.atan2(Math.sin(bearing - radians), Math.cos(bearing - radians)))
+    if (delta < bestDelta - tieEpsilon) {
+      best = apex
+      bestDelta = delta
+    }
+  }
+  return best
 }

@@ -21,7 +21,7 @@ from copy import deepcopy
 import pytest
 
 from src.engine.modules import ruleset_runtime
-from src.rulesets.dnd2024.combat import spatial
+from src.rulesets.dnd2024.combat import apex, spatial
 from src.rulesets.dnd2024.combat.area_settlement import (
     SettlementCast, cast_area_events, settle_area_on_create,
 )
@@ -1051,7 +1051,11 @@ def test_only_shapes_that_start_on_you_are_anchored_on_you(
 
 
 def test_a_cone_originates_from_the_caster_not_from_its_first_target() -> None:
-    """端到端：合成一条锥，落在盘上时原点是施法者的格心。"""
+    """端到端：合成一条锥，落在盘上时原点是施法者 footprint 的顶点。
+
+    这条守的是「源点跟着施法者走，不跟着第一个目标走」。S0-GEO6 之后顶点是边中点
+    或角，不再是格心；声明里给了 `direction_deg=0`，推导就该按这个方向张开。
+    """
 
     from src.rulesets.dnd2024.combat.area_settlement import area_from_intent
 
@@ -1064,8 +1068,14 @@ def test_a_cone_originates_from_the_caster_not_from_its_first_target() -> None:
         {}, PLAYER, [ENEMY],
     )
 
-    assert area["origin_point"] == spatial.zone_origin_point(combat, PLAYER)
-    assert area["origin_point"] != spatial.zone_origin_point(combat, ENEMY)
+    position = spatial.position_of(combat, PLAYER)
+    origin = (area["origin_point"]["x"], area["origin_point"]["y"])
+    assert origin in apex.footprint_apexes(position)
+    assert apex.turn_overlap_area(
+        {"shape": "cone", "size_ft": 15}, position, origin, 0.0,
+    ) == 0.0
+    enemy = spatial.position_of(combat, ENEMY)
+    assert origin != (enemy["x"], enemy["y"])
 
 
 def test_the_placement_decides_who_the_zone_contains() -> None:
@@ -2346,8 +2356,13 @@ def test_a_line_is_a_strip_not_a_cone() -> None:
     assert _touched(across) == []
 
 
-def test_the_angle_never_moves_the_source_off_the_caster() -> None:
-    """锥的顶点是施法者：给一个角度不等于给一个落点。"""
+def test_the_angle_alone_derives_an_apex_on_the_caster() -> None:
+    """锥只给角度时：顶点由方向推导，落在施法者 footprint 的边界上。
+
+    S0-GEO6 之前这里是「顶点恒等于格心」，所以任何一个角度都不移动源点。现在
+    顶点本身就是自由度，但**只给角度**时它仍由几何推导，不是任意点：必须是
+    施法者 footprint 的边中点或角，而且张不开到自己格子里。
+    """
 
     from src.rulesets.dnd2024.combat.area_settlement import area_from_intent
 
@@ -2361,4 +2376,12 @@ def test_the_angle_never_moves_the_source_off_the_caster() -> None:
         {"direction_deg": 45}, PLAYER, [ENEMY],
     )
 
-    assert area["origin_point"] == spatial.zone_origin_point(combat, PLAYER)
+    position = spatial.position_of(combat, PLAYER)
+    point = (area["origin_point"]["x"], area["origin_point"]["y"])
+    assert point in apex.footprint_apexes(position)
+    assert apex.turn_is_clear(
+        {"shape": "cone", "size_ft": 30}, position, point, 45.0,
+    )
+    # 也不再是格心：正东的锥从格心出发必然扫到自己那格。
+    assert point != (spatial.zone_origin_point(combat, PLAYER)["x"],
+                     spatial.zone_origin_point(combat, PLAYER)["y"])

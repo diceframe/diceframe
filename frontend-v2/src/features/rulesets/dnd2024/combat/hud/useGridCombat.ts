@@ -1,7 +1,8 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import type { JsonObject, RulesetCombatAction, RulesetGameplayView } from '@/api/types'
 import {
-  areaOverlay, battleDistance, gridCellKey, gridReachableCells, tokenAnchor, UNTURNED_AREA_SHAPES,
+  areaOverlay, battleDistance, gridCellKey, gridReachableCells, tokenAnchor, turnedApex,
+  UNTURNED_AREA_SHAPES,
   type AreaOverlay, type BattleToken, type GridCell, type GridPoint,
 } from './battleView'
 import { aimDegrees } from './spellAim'
@@ -18,7 +19,7 @@ export interface PlaceableArea {
   /**
    * `'angle'` = the click picks a facing (cone, line, face-origin cube); the
    * source stays on the caster. `'point'` = the click picks where the area
-   * lands. Server projection (`spatial.needs_direction`), never inferred here.
+   * lands. Server projection (`apex.needs_direction`), never inferred here.
    */
   area_aim?: 'point' | 'angle'
 }
@@ -158,12 +159,21 @@ export function useGridCombat(options: GridCombatOptions) {
     if (area.area_aim === 'angle') {
       if (!from) return null
       // 点下的那一格是**朝向**：角度从施法者锚点量到它。
-      return areaOverlay(area.shape, Number(area.size_ft || 0), from, cellSize.value, {
+      const aim = {
         degrees: aimDegrees(from, point),
         originMode: area.origin_mode,
         lengthFt: Number(area.length_ft || 0),
         widthFt: Number(area.width_ft || 0),
-      })
+      }
+      // 顶点不是格心：服务端从 footprint 的边中点/角里挑一个不自伤的（S0-GEO6），
+      // 覆盖层必须画在同一个点上，否则"预览会打到谁"和实际结算差半格。
+      const apex = turnedApex(
+        currentToken.value, area.shape, Number(area.size_ft || 0), cellSize.value, aim,
+      )
+      if (!apex) return null
+      return areaOverlay(
+        area.shape, Number(area.size_ft || 0), apex, cellSize.value, aim,
+      )
     }
     return areaOverlay(area.shape, Number(area.size_ft || 0), point, cellSize.value)
   })

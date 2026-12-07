@@ -26,7 +26,7 @@ from typing import Any
 import pytest
 
 from src.engine.modules import ruleset_runtime
-from src.rulesets.dnd2024.combat import obscurement, spatial
+from src.rulesets.dnd2024.combat import apex, obscurement, spatial
 
 from dnd2024_monk_common import SequenceRng
 
@@ -251,10 +251,10 @@ def test_every_new_area_spell_can_be_placed(spell_ref: str) -> None:
     assert placements, placements
     turned = spell_ref in SELF_EXCLUDING
     for placement in placements:
-        # 只有一个自由度：会转的形状给角度，其余给落点。两个都给等于提示一个
-        # 几何已经定死的源点。
+        # 会转的形状给角度；不转的给落点。S0-GEO6 之后锥与线**还要**给顶点，
+        # 因为顶点是它们真正的自由度（边中点或角，见 `apex.footprint_apexes`）。
         assert ("direction_deg" in placement) is turned, placement
-        assert ("area_origin" in placement) is not turned, placement
+        assert "area_origin" in placement, placement
 
 
 # --- geometry ---------------------------------------------------------------
@@ -509,7 +509,7 @@ def test_the_aim_projection_and_the_geometry_use_one_predicate(spell_ref: str) -
         spell_ref, goblin_cells=[TARGET_CELL], cast=False,
     )
     effect = engine.catalog.spell_effects[spell_ref.removeprefix("spell:")]
-    turned = spatial.needs_direction(effect)
+    turned = apex.needs_direction(effect)
     assert turned is (spell_ref in SELF_EXCLUDING)
     combat = ruleset_runtime.state(instance)["combat"]
     actor = engine._actor_view(instance, combat, MIRA)
