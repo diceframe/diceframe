@@ -2629,6 +2629,18 @@ A level is an **explicit user setting**. It is sent as-is with every request on 
 
 AI seats (`src/webui/services/ai_seats.py`) and the connection test build their own requests and are outside these keys.
 
+### 15.6.1 Prompt Caching
+
+Prompt caching is another automatic default, not a setting. `src/llm/client.py` owns it: every request `LLMClient` sends in the Anthropic Messages format (narration, streaming, tool calls) carries an ephemeral `cache_control` breakpoint on the system prompt once it reaches 1024 characters (`_ANTHROPIC_CACHE_MIN_CHARS`; `system` is then a list of text blocks instead of a plain string), and one on the last tool schema once the serialized schemas reach the same length. Cache-creation and cache-read input tokens count as billed input, so a cache hit still reports its input.
+
+The endpoint decides whether it understands the breakpoint, and `_anthropic_post` negotiates only an explicit rejection:
+
+- A request that carries a breakpoint and is rejected with `400` or `422` is sent once more without breakpoints.
+- The provider is remembered only once the resend is no longer rejected, so a rejection with another cause (an output budget above the model limit, say) never switches caching off for good.
+- Other statuses are left to the ordinary retry ladder, and a request without a breakpoint is never resent.
+
+The connection test builds its own request and carries no breakpoint.
+
 ---
 
 # 16. Stale Fence After an LLM Response
