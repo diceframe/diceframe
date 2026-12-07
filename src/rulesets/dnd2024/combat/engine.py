@@ -14,9 +14,9 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from random import SystemRandom
 from typing import Any
 
+from src.engine.dice_rng import server_rng
 from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
@@ -34,6 +34,7 @@ from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.features.resources import resource_state
 from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
+import src.rulesets.dnd2024.projections as projections
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
 
 
@@ -51,7 +52,7 @@ from .stealth_actions import CombatStealthActionsMixin
 from .martial_actions import CombatMartialActionsMixin
 from .support_actions import CombatSupportActionsMixin
 from .defensive_tactics import CombatDefensiveTacticsMixin
-from .ongoing_effects import CombatOngoingEffectsMixin
+from .ongoing_effects import CombatOngoingEffectsMixin, drop_world_clock_conditions
 from .primitives import (
     TURN_WINDOW_CLOSED_EVENT,
     CombatIntentError,
@@ -134,11 +135,14 @@ class Dnd2024CombatEngine(
     features: Dnd2024ClassFeatureResolver = field(init=False)
 
     def __post_init__(self) -> None:
-        self.catalog = Dnd2024CombatCatalog.from_bundle(
-            self.bundle, validate_items=not self.bundle_validated,
+        # 三个目录只从内容快照派生、构造后只读，因此按 bundle 复用（见
+        # `src/rulesets/dnd2024/projections.py`）：读请求每次重建引擎时不再
+        # 重拷整份实体图。
+        self.catalog = projections.combat_catalog(
+            self.bundle, validated=bool(self.bundle_validated),
         )
-        self.spells = Dnd2024SpellCatalog.from_bundle(self.bundle)
-        self.features = Dnd2024ClassFeatureResolver(self.bundle)
+        self.spells = projections.spell_catalog(self.bundle)
+        self.features = projections.class_features(self.bundle)
 
     def _normalize_combat_state(self, state: dict[str, Any]) -> dict[str, Any]:
         state.setdefault("state_schema_version", 1)
@@ -229,12 +233,41 @@ class Dnd2024CombatEngine(
             "actor_id": str(intent.get("actor_id") or ""),
             "submitted_by": str(intent.get("submitted_by") or ""),
         }]
+        # 世界时钟到期的状态在**结算之前**就要从工作副本上消失：否则攻击/
+        # 开战读到的是已经过期的 AC，而事件流里那条 `condition.removed` 却
+        # 排在同一次 `check.resolved` 前面——日志与快照互相矛盾。这里只改
+        # 隔离副本；真正落地仍靠下面的移除事件，同一意图里新施加的同名状态
+        # 不在到期集合里，不会被误删。end_turn 由回合推进处统一查。
+        expiry_events: list[dict[str, Any]] = []
+        if intent_type != "end_turn":
+            expired = self._world_clock_expired_conditions(instance, combat)
+            if expired:
+                expiry_events = [
+                    {
+                        "type": "condition.removed", "target_id": actor,
+                        "condition": code, "reason": "duration expired",
+                    }
+                    for actor, codes in expired.items()
+                    for code in sorted(codes)
+                ]
+                from src.engine.staged_transaction import fork_domain_state
+
+                instance = fork_domain_state(instance)
+                drop_world_clock_conditions(instance, expired)
+                combat = ruleset_runtime.state(instance)["combat"]
         pending: dict[str, Any] | None = None
         if intent_type in {"encounter.ready", "encounter.unready"}:
             events.append({
                 "type": "dnd2024.encounter.readiness.changed",
                 "player_id": str(intent.get("submitted_by") or ""),
                 "ready": intent_type == "encounter.ready",
+            })
+        elif intent_type == "encounter.dismiss":
+            # Who declined is part of the record; the reducer only needs that it
+            # was declined, against the request that was pending at this version.
+            events.append({
+                "type": "dnd2024.encounter.request.dismissed",
+                "dismissed_by": str(intent.get("submitted_by") or ""),
             })
         elif intent_type == "combat.start":
             # The catalog is authoritative.  The client may select a preset, but
@@ -421,12 +454,14 @@ class Dnd2024CombatEngine(
         events.extend(self._timed_condition_expiry_events(instance, combat))
         events.extend(self._shape_exit_events(instance, combat, events))
         events.extend(self._zone_expiry_events(instance, combat))
-        # 世界时钟驱动的到期：一场在一分钟内结束的战斗会把效果留在身上，
-        # 只要之后还有任何战斗意图或时钟越过那一分钟就会被清掉。end_turn
-        # 由回合推进处统一查两个上限，这里不能重复发同一条移除事件。
+        # 世界时钟驱动的到期：事件排在这一批效果之前，移除的是旧实例，
+        # 同一批里新施加的同名状态不受影响。结算已经在过期后的工作副本上
+        # 完成，所以快照与事件流对得上。end_turn 由回合推进处统一查，这里
+        # 不能重复发同一条移除事件。
+        events[1:1] = expiry_events
+        # 卓越防御有两个上限、其中一轮数只在先攻表存在时才有意义。
         if intent_type != "end_turn" and combat.get("initiative"):
             events.extend(self._superior_defense_expiry_events(instance, combat))
-            events.extend(self._world_clock_expiry_events(instance, combat))
         # S0-MM1：条件免疫是 stat block 事实，拦在"产出侧"一处，覆盖所有生产者。
         events = self._statblock_immunity_events(combat, events)
 
@@ -448,8 +483,9 @@ class Dnd2024CombatEngine(
         The rule is not "one free action then close": it is that the window
         belongs to one instant of the turn.  So every intent the engine can
         settle closes it, including the activation itself and ``end_turn`` --
-        an exclusion list only for messages, readiness pings, the start of the
-        combat (which is the intent that *opens* it) and its end.
+        an exclusion list only for messages, readiness pings, a dismissed
+        request, the start of the combat (which is the intent that *opens* it)
+        and its end.
         """
 
         window = (combat.get("economy") or {}).get("turn_start_window")
@@ -458,7 +494,7 @@ class Dnd2024CombatEngine(
         intent_type = str(intent.get("type") or "")
         if intent_type in {
             "combat.start", "combat.end", "combat.message",
-            "encounter.ready", "encounter.unready",
+            "encounter.ready", "encounter.unready", "encounter.dismiss",
         }:
             return []
         return [{
@@ -598,13 +634,20 @@ class Dnd2024CombatEngine(
                 "reason": reason,
             })
         return events
-    def add_player_to_active_combat(self, instance: Any, user_id: str) -> dict[str, Any]:
+    def add_player_to_active_combat(
+        self, instance: Any, user_id: str, *, rng: Any | None = None,
+    ) -> dict[str, Any]:
         """Enroll a newly joined player after the current combat actor.
 
         Membership changes happen outside the combat intent form, but still use
         the same versioned event ledger so stale client intents cannot skip the
         newly added actor.  The caller holds the instance state lock while this
         method runs.
+
+        ``rng`` is the entropy source for the initiative roll.  The generic
+        ``on_player_join`` hook cannot supply one (``RulesetRuntimeHooks`` fixes
+        its signature across rulesets), so it defaults to :func:`server_rng`.
+        A caller that owns entropy for this player may pass it explicitly.
         """
 
         state = self.initialize_state(instance)
@@ -629,7 +672,7 @@ class Dnd2024CombatEngine(
         modifier = self._initiative_modifier(
             canonical, self._initiative_view(instance, str(user_id), canonical),
         )
-        roll = SystemRandom().randint(1, 20)
+        roll = int((rng if rng is not None else server_rng()).randint(1, 20))
         expected_version = int(state.get("version", 0) or 0)
         intent = {
             "intent_id": f"player-join:{expected_version}:{user_id}",

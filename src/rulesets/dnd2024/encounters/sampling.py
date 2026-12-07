@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from .budget import EncounterBudget, Verdict, creature_xp, verdict_of
-from .tables import EncounterTable, EncounterTableError, TableRow, sample_row
+from .tables import EncounterTable, EncounterTableError, TableRow, roll_entries, sample_row
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,14 @@ class SampledEncounter:
     #: these rather than run them; ``verdict.blocked`` answers a different
     #: question (the hard guards) and is False for a merely expensive bear.
     over_budget: bool = field(default=False, compare=False)
+    #: Which row this came from. Not part of equality: the roster is the
+    #: encounter, the row is provenance -- but S9 needs it to ask whether the
+    #: row can escalate.
+    row: TableRow | None = field(default=None, compare=False, repr=False)
+    #: Whether the roster came from the row's ``escalates_to`` instead of its
+    #: first form. Also not identity: "the pack has a leader" is a different
+    #: roster and already differs in ``roster``.
+    escalated: bool = field(default=False, compare=False)
 
 
 def sample_encounter(
@@ -44,12 +52,64 @@ def sample_encounter(
     rng: Any,
 ) -> SampledEncounter:
     row, roster = sample_row(table, environment, tier, rng)
+    return _priced(
+        row, roster, budget, levels, catalog,
+        environment=environment, tier=tier,
+    )
+
+
+def sample_escalation(
+    row: TableRow,
+    budget: EncounterBudget,
+    levels: Sequence[int],
+    catalog: Mapping[str, Mapping[str, Any]],
+    environment: str,
+    tier: str,
+    rng: Any,
+) -> SampledEncounter | None:
+    """Roll the row's ``escalates_to``; ``None`` when the row does not grow.
+
+    Same trimming and pricing as a first meeting -- an escalated row is not
+    exempt from the budget. The premise falls back to the row's own sentence
+    when the variant does not write one: "the pack is bigger" does not need a
+    second author to say why it is here.
+    """
+
+    variant = row.escalates_to
+    if variant is None:
+        return None
+    roster = roll_entries(variant.entries, rng)
+    if not roster:
+        return None
+    sampled = _priced(
+        row, roster, budget, levels, catalog,
+        environment=environment, tier=tier,
+    )
+    return SampledEncounter(
+        environment=sampled.environment, tier=sampled.tier,
+        premise=variant.premise or sampled.premise,
+        roster=sampled.roster, verdict=sampled.verdict,
+        trimmed=sampled.trimmed, over_budget=sampled.over_budget,
+        row=row, escalated=True,
+    )
+
+
+def _priced(
+    row: TableRow,
+    roster: list[dict[str, Any]],
+    budget: EncounterBudget,
+    levels: Sequence[int],
+    catalog: Mapping[str, Mapping[str, Any]],
+    *,
+    environment: str,
+    tier: str,
+) -> SampledEncounter:
     trimmed_roster, cut, over_budget = _trim_to_budget(roster, budget, levels, catalog)
     verdict = verdict_of(trimmed_roster, levels, budget, catalog)
     return SampledEncounter(
         environment=environment, tier=tier, premise=row.premise,
         roster=tuple(trimmed_roster), verdict=verdict, trimmed=cut,
-        over_budget=over_budget,
+        over_budget=over_budget, row=row,
     )
 
 

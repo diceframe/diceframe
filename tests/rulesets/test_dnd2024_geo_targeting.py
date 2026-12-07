@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.rulesets.dnd2024.combat import targeting
+from src.rulesets.dnd2024.combat import apex, spatial, targeting
 
 FIREBALL = {"shape": "sphere", "size_ft": 20, "origin_mode": "center"}
 
@@ -117,8 +117,12 @@ def test_theater_and_self_origins_produce_no_candidates() -> None:
     assert candidates({**FIREBALL, "origin_mode": "self"}) == []
 
 
-def test_a_turned_shape_offers_angles_instead_of_points() -> None:
-    """锥/线/贴面立方只挑方向：顶点在施法者身上，八个罗盘方向各判一次。"""
+def test_a_cone_offers_an_apex_and_an_angle() -> None:
+    """锥挑的是「顶点 × 方向」：顶点在 footprint 的边中点或角上。
+
+    8 个顶点 × 8 个罗盘方向 = 64 个配对，只有「张不开到自己格子里」的 32 个
+    进表。顶点不再共享格心，所以同一角度的候选可以命中不同的人。
+    """
 
     combat = _combat(**{"enemy:a": _at(3, 3), "player:hero": _at(1, 1)})
     cone = targeting.area_candidates(
@@ -126,17 +130,18 @@ def test_a_turned_shape_offers_angles_instead_of_points() -> None:
         hostiles=["enemy:a"], allies=["player:hero"], caster_id="player:hero",
     )
 
-    assert len(cone) == 8
+    assert len(cone) == 32
     assert {candidate.direction_deg for candidate in cone} == {
         0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0,
     }
-    # 顶点是施法者是同一格心，不是被点中的那只怪。
-    assert {tuple(candidate.origin.values()) for candidate in cone} == {(1.5, 1.5)}
-    # 朝哥布林的那一个够到它，背对的那个够不到。
-    towards = [c for c in cone if c.direction_deg == 45.0][0]
-    away = [c for c in cone if c.direction_deg == 225.0][0]
-    assert towards.hostiles == ("enemy:a",)
-    assert away.hostiles == ()
+    # 顶点是施法者 footprint 的边中点或角，格心 (1.5, 1.5) 不再是候选。
+    legal = set(apex.footprint_apexes(_at(1, 1)))
+    apexes = {(candidate.origin["x"], candidate.origin["y"]) for candidate in cone}
+    assert apexes <= legal
+    assert (1.5, 1.5) not in apexes
+    # 朝哥布林的方向至少有一个顶点够到它，背对的那个谁都不够到。
+    assert any(c.hostiles == ("enemy:a",) for c in cone if c.direction_deg == 45.0)
+    assert all(c.hostiles == () for c in cone if c.direction_deg == 225.0)
 
 
 def test_a_mixed_size_midpoint_lands_on_a_grid_corner_not_a_third() -> None:

@@ -58,11 +58,28 @@ class TableEntry:
 
 
 @dataclass(frozen=True)
+class TableVariant:
+    """What the same row becomes when it comes back a second time.
+
+    The escalation is authored, not derived: which creature makes "the wolves
+    again" into "the pack has a leader" is a content decision, and a sampler
+    that guessed it would be composing encounters by dice -- exactly what this
+    table exists to avoid.
+    """
+
+    premise: str
+    entries: tuple[TableEntry, ...]
+
+
+@dataclass(frozen=True)
 class TableRow:
     low: int
     high: int
     premise: str
     entries: tuple[TableEntry, ...]
+    #: Optional: the row's own escalation. ``None`` means "this row does not
+    #: grow"; a repeated roster is then skipped rather than restatted.
+    escalates_to: TableVariant | None = None
 
     def covers(self, roll: int) -> bool:
         return self.low <= roll <= self.high
@@ -71,6 +88,9 @@ class TableRow:
 @dataclass(frozen=True)
 class EncounterTable:
     environments: Mapping[str, Mapping[str, tuple[TableRow, ...]]]
+    #: Declared level bands, ``(id, low, high)``. Empty for a table that only
+    #: names its tiers; the ids are still parseable as ``"1-4"``.
+    tiers: tuple[tuple[str, int, int], ...] = ()
 
     @classmethod
     def from_entity(cls, payload: Mapping[str, Any]) -> "EncounterTable":
@@ -88,7 +108,10 @@ class EncounterTable:
             for tier, raw_rows in tiers.items():
                 rows_by_tier[str(tier)] = _parse_rows(name, str(tier), raw_rows)
             environments[name] = rows_by_tier
-        return cls(environments=environments)
+        return cls(
+            environments=environments,
+            tiers=_parse_tiers(payload.get("tiers")),
+        )
 
     def rows(self, environment: str, tier: str) -> tuple[TableRow, ...]:
         tiers = self.environments.get(environment)
@@ -108,6 +131,66 @@ class EncounterTable:
         raise EncounterTableError(
             f"roll {roll} falls in no row of {environment}/{tier}"
         )
+
+    def default_environment(self) -> str:
+        """The environment to use when nothing named one.
+
+        A table with one environment has no ambiguity to resolve. Two is a
+        question only the caller can answer (a forest table has no business
+        guessing that this scene is a swamp), so it answers empty.
+        """
+
+        names = tuple(self.environments)
+        return names[0] if len(names) == 1 else ""
+
+    def tier_for_levels(self, levels: Sequence[int]) -> str:
+        """The band a party's average level falls in; ``""`` when none does."""
+
+        usable = [int(level) for level in levels if int(level) > 0]
+        if not usable:
+            return ""
+        average = sum(usable) / len(usable)
+        bands = self.tiers or _tiers_from_ids(self.environments)
+        for tier_id, low, high in bands:
+            if low <= average <= high:
+                return tier_id
+        return ""
+
+
+_TIER_ID_RE = re.compile(r"^(?P<low>\d{1,2})-(?P<high>\d{1,2})$")
+
+
+def _parse_tiers(raw: Any) -> tuple[tuple[str, int, int], ...]:
+    if not isinstance(raw, list):
+        return ()
+    bands: list[tuple[str, int, int]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        tier_id = str(item.get("id") or "").strip()
+        levels = item.get("levels")
+        if (
+            tier_id and isinstance(levels, (list, tuple)) and len(levels) == 2
+            and all(isinstance(v, int) and not isinstance(v, bool) for v in levels)
+        ):
+            bands.append((tier_id, int(levels[0]), int(levels[1])))
+    return tuple(bands)
+
+
+def _tiers_from_ids(
+    environments: Mapping[str, Mapping[str, Any]],
+) -> tuple[tuple[str, int, int], ...]:
+    """Read ``1-4`` style ids as bands when the table does not declare them."""
+
+    bands: list[tuple[str, int, int]] = []
+    for tiers in environments.values():
+        for tier_id in tiers:
+            match = _TIER_ID_RE.match(str(tier_id))
+            if match is not None:
+                bands.append((
+                    str(tier_id), int(match.group("low")), int(match.group("high")),
+                ))
+    return tuple(dict.fromkeys(bands))
 
 
 def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[TableRow, ...]:
@@ -135,22 +218,8 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[TableRow, .
                 f"{environment}/{tier} rolls overlap at {sorted(overlap)[0]}"
             )
         covered.update(range(low, high + 1))
-        raw_entries = raw.get("entries")
-        if not isinstance(raw_entries, list) or not raw_entries:
-            raise EncounterTableError(f"{environment}/{tier} row has no entries")
-        entries: list[TableEntry] = []
-        for raw_entry in raw_entries:
-            if not isinstance(raw_entry, dict):
-                raise EncounterTableError(f"{environment}/{tier} entry must be an object")
-            creature = str(raw_entry.get("creature") or "").strip()
-            if not creature:
-                raise EncounterTableError(f"{environment}/{tier} entry has no creature")
-            dice = str(raw_entry.get("dice") or "").strip()
-            if _dice_parts(dice) is None:
-                raise EncounterTableError(
-                    f"{environment}/{tier} entry dice is invalid: {dice!r}"
-                )
-            entries.append(TableEntry(creature=creature, dice=dice))
+        entries = _parse_entries(environment, tier, raw.get("entries"))
+        variant = _parse_variant(environment, tier, raw.get("escalates_to"))
         premise = str(raw.get("premise") or "").strip()
         if not premise:
             # 一行没有前因，就只是"出现了三只东西"——而这张表存在的理由正是那句话。
@@ -161,7 +230,8 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[TableRow, .
         rows.append(TableRow(
             low=low, high=high,
             premise=premise,
-            entries=tuple(entries),
+            entries=entries,
+            escalates_to=variant,
         ))
     missing = sorted(set(range(ROLL_MIN, ROLL_MAX + 1)) - covered)
     if missing:
@@ -170,6 +240,45 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[TableRow, .
             f"{environment}/{tier} leaves rolls uncovered, first: {missing[0]}"
         )
     return tuple(sorted(rows, key=lambda row: row.low))
+
+
+def _parse_entries(
+    environment: str, tier: str, raw_entries: Any,
+) -> tuple[TableEntry, ...]:
+    if not isinstance(raw_entries, list) or not raw_entries:
+        raise EncounterTableError(f"{environment}/{tier} row has no entries")
+    entries: list[TableEntry] = []
+    for raw_entry in raw_entries:
+        if not isinstance(raw_entry, dict):
+            raise EncounterTableError(f"{environment}/{tier} entry must be an object")
+        creature = str(raw_entry.get("creature") or "").strip()
+        if not creature:
+            raise EncounterTableError(f"{environment}/{tier} entry has no creature")
+        dice = str(raw_entry.get("dice") or "").strip()
+        if _dice_parts(dice) is None:
+            raise EncounterTableError(
+                f"{environment}/{tier} entry dice is invalid: {dice!r}"
+            )
+        entries.append(TableEntry(creature=creature, dice=dice))
+    return tuple(entries)
+
+
+def _parse_variant(
+    environment: str, tier: str, raw: Any,
+) -> TableVariant | None:
+    """An optional escalation; absent is legal, malformed is not."""
+
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise EncounterTableError(
+            f"{environment}/{tier} escalates_to must be an object"
+        )
+    entries = _parse_entries(environment, tier, raw.get("entries"))
+    return TableVariant(
+        premise=str(raw.get("premise") or "").strip(),
+        entries=entries,
+    )
 
 
 def creatures(table: EncounterTable) -> tuple[str, ...]:
@@ -185,7 +294,7 @@ def creatures(table: EncounterTable) -> tuple[str, ...]:
         for rows in tiers.values():
             for row in rows:
                 names.update(entry.creature for entry in row.entries)
-                variant = getattr(row, "escalates_to", None)
+                variant = row.escalates_to
                 if variant is not None:
                     names.update(entry.creature for entry in variant.entries)
     return tuple(sorted(names))
@@ -271,6 +380,17 @@ def roll_notation(rng: Any, notation: str) -> int:
     return max(0, total + bonus)
 
 
+def roll_entries(entries: Sequence[TableEntry], rng: Any) -> list[dict[str, Any]]:
+    """Roll each entry's count into roster lines; a zero count is not there."""
+
+    roster: list[dict[str, Any]] = []
+    for entry in entries:
+        count = roll_notation(rng, entry.dice)
+        if count > 0:
+            roster.append({"creature_id": entry.creature, "count": count})
+    return roster
+
+
 def sample_row(
     table: EncounterTable, environment: str, tier: str, rng: Any,
 ) -> tuple[TableRow, list[dict[str, Any]]]:
@@ -278,11 +398,7 @@ def sample_row(
 
     roll = int(rng.randint(ROLL_MIN, ROLL_MAX))
     row = table.row_for(environment, tier, roll)
-    roster: list[dict[str, Any]] = []
-    for entry in row.entries:
-        count = roll_notation(rng, entry.dice)
-        if count > 0:
-            roster.append({"creature_id": entry.creature, "count": count})
+    roster = roll_entries(row.entries, rng)
     if not roster:
         raise EncounterTableError(f"row {row.low}-{row.high} rolled no creatures")
     return row, roster

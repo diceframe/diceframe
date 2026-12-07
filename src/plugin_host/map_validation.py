@@ -19,6 +19,125 @@ class MapContribution(Protocol):
 
 MAP_KINDS = frozenset({"map_definition", "map_location", "map_icon", "map_scene"})
 MAP_IMAGE_KINDS = frozenset({"map_icon", "map_scene"})
+MAP_ROUTE_TONES = frozenset({
+    "primary", "secondary", "teal", "olive", "amber", "crimson", "violet", "muted",
+})
+MAP_LAYOUT_STYLES = frozenset({"auto", "station", "dot"})
+
+MAX_MAP_BANDS = 12
+MAX_MAP_ROUTE_GROUPS = 8
+MAX_MAP_EDGES = 1000
+MAX_MAP_LABEL_LENGTH = 48
+MAX_MAP_SHORT_NAME_LENGTH = 24
+MAX_MAP_GLYPH_LENGTH = 2
+
+
+def _parse_bounded_coord(value: object, *, relative_path: Path, not_number_key: str, out_of_range_key: str) -> float:
+    if isinstance(value, bool):
+        raise ValueError(t(f"plugin_host.map_validation.{not_number_key}", relative_path=relative_path))
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(t(f"plugin_host.map_validation.{not_number_key}", relative_path=relative_path)) from exc
+    if not (-50 <= number <= 50):
+        raise ValueError(t(f"plugin_host.map_validation.{out_of_range_key}", relative_path=relative_path))
+    return number
+
+
+def _validate_route_groups(data: dict, relative_path: Path) -> set[str]:
+    raw_groups = data.get("route_groups")
+    if raw_groups is None:
+        return set()
+    if not isinstance(raw_groups, list) or len(raw_groups) > MAX_MAP_ROUTE_GROUPS:
+        raise ValueError(t("plugin_host.map_validation.route_groups_invalid", relative_path=relative_path))
+    group_ids: set[str] = set()
+    for group in raw_groups:
+        if not isinstance(group, dict):
+            raise ValueError(t("plugin_host.map_validation.route_group_not_object", relative_path=relative_path))
+        group_id = str(group.get("id") or "").strip()
+        if not group_id or group_id in group_ids:
+            raise ValueError(t("plugin_host.map_validation.route_group_id_invalid", relative_path=relative_path))
+        group_ids.add(group_id)
+        label = group.get("label")
+        if not isinstance(label, str) or not label.strip() or len(label.strip()) > MAX_MAP_LABEL_LENGTH:
+            raise ValueError(t("plugin_host.map_validation.route_group_label_invalid", relative_path=relative_path))
+        tone = str(group.get("tone") or "secondary").strip()
+        if tone not in MAP_ROUTE_TONES:
+            raise ValueError(t("plugin_host.map_validation.route_group_tone_invalid", relative_path=relative_path))
+        priority = group.get("priority")
+        if priority is not None and (isinstance(priority, bool) or not isinstance(priority, int)):
+            raise ValueError(t("plugin_host.map_validation.route_group_priority_invalid", relative_path=relative_path))
+    return group_ids
+
+
+def _validate_bands(data: dict, route_group_ids: set[str], relative_path: Path) -> set[str]:
+    raw_bands = data.get("bands")
+    if raw_bands is None:
+        return set()
+    if not isinstance(raw_bands, list) or len(raw_bands) > MAX_MAP_BANDS:
+        raise ValueError(t("plugin_host.map_validation.bands_invalid", relative_path=relative_path))
+    band_ids: set[str] = set()
+    for band in raw_bands:
+        if not isinstance(band, dict):
+            raise ValueError(t("plugin_host.map_validation.band_not_object", relative_path=relative_path))
+        band_id = str(band.get("id") or "").strip()
+        if not band_id or band_id in band_ids:
+            raise ValueError(t("plugin_host.map_validation.band_id_invalid", relative_path=relative_path))
+        band_ids.add(band_id)
+        label = band.get("label")
+        if not isinstance(label, str) or not label.strip() or len(label.strip()) > MAX_MAP_LABEL_LENGTH:
+            raise ValueError(t("plugin_host.map_validation.band_label_invalid", relative_path=relative_path))
+        if "y" not in band:
+            raise ValueError(t("plugin_host.map_validation.band_y_invalid", relative_path=relative_path))
+        _parse_bounded_coord(
+            band.get("y"),
+            relative_path=relative_path,
+            not_number_key="band_y_invalid",
+            out_of_range_key="band_y_out_of_range",
+        )
+        if band.get("divider_after") is not None:
+            _parse_bounded_coord(
+                band.get("divider_after"),
+                relative_path=relative_path,
+                not_number_key="band_divider_invalid",
+                out_of_range_key="band_divider_out_of_range",
+            )
+        route_group = band.get("route_group")
+        if route_group is not None:
+            if not isinstance(route_group, str):
+                raise ValueError(t("plugin_host.map_validation.band_route_group_invalid", relative_path=relative_path))
+            group_ref = route_group.strip()
+            if group_ref and group_ref not in route_group_ids:
+                raise ValueError(t("plugin_host.map_validation.band_route_group_unknown", relative_path=relative_path))
+    return band_ids
+
+
+def _validate_edges(data: dict, route_group_ids: set[str], relative_path: Path) -> None:
+    raw_edges = data.get("edges")
+    if raw_edges is None:
+        return
+    if not isinstance(raw_edges, list) or len(raw_edges) > MAX_MAP_EDGES:
+        raise ValueError(t("plugin_host.map_validation.edges_invalid", relative_path=relative_path))
+    for edge in raw_edges:
+        if not isinstance(edge, dict):
+            raise ValueError(t("plugin_host.map_validation.edge_not_object", relative_path=relative_path))
+        source = edge.get("from")
+        target = edge.get("to")
+        if (
+            not isinstance(source, str)
+            or not isinstance(target, str)
+            or not source.strip()
+            or not target.strip()
+            or source.strip() == target.strip()
+        ):
+            raise ValueError(t("plugin_host.map_validation.edge_endpoints_invalid", relative_path=relative_path))
+        group = edge.get("group")
+        if group is not None:
+            if not isinstance(group, str):
+                raise ValueError(t("plugin_host.map_validation.edge_group_invalid", relative_path=relative_path))
+            group_ref = group.strip()
+            if group_ref and group_ref not in route_group_ids:
+                raise ValueError(t("plugin_host.map_validation.edge_group_unknown", relative_path=relative_path))
 
 
 def validate_map_image(kind: str, path: Path, relative_path: Path) -> None:
@@ -84,6 +203,13 @@ def validate_map_definition(data: dict, relative_path: Path) -> None:
         raise ValueError(t("plugin_host.map_validation.schema_version_invalid", relative_path=relative_path))
     if str(data.get("mode") or "graph") != "graph":
         raise ValueError(t("plugin_host.map_validation.mode_unsupported", relative_path=relative_path))
+    layout_style = data.get("layout_style")
+    if layout_style is not None:
+        if not isinstance(layout_style, str) or layout_style.strip() not in MAP_LAYOUT_STYLES:
+            raise ValueError(t("plugin_host.map_validation.layout_style_unsupported", relative_path=relative_path))
+    route_group_ids = _validate_route_groups(data, relative_path)
+    band_ids = _validate_bands(data, route_group_ids, relative_path)
+    _validate_edges(data, route_group_ids, relative_path)
     value = data.get("worlds")
     if value is not None and (
         not isinstance(value, list)
@@ -121,6 +247,25 @@ def validate_map_definition(data: dict, relative_path: Path) -> None:
             raise ValueError(t("plugin_host.map_validation.node_icon_invalid", relative_path=relative_path))
         if node.get("image") is not None and not isinstance(node.get("image"), str):
             raise ValueError(t("plugin_host.map_validation.node_image_invalid", relative_path=relative_path))
+        short_name = node.get("short_name")
+        if short_name is not None and (
+            not isinstance(short_name, str) or len(short_name.strip()) > MAX_MAP_SHORT_NAME_LENGTH
+        ):
+            raise ValueError(t("plugin_host.map_validation.node_short_name_invalid", relative_path=relative_path))
+        glyph = node.get("glyph")
+        if glyph is not None and (
+            not isinstance(glyph, str) or len(glyph.strip()) > MAX_MAP_GLYPH_LENGTH
+        ):
+            raise ValueError(t("plugin_host.map_validation.node_glyph_invalid", relative_path=relative_path))
+        if node.get("hub") is not None and not isinstance(node.get("hub"), bool):
+            raise ValueError(t("plugin_host.map_validation.node_hub_invalid", relative_path=relative_path))
+        band = node.get("band")
+        if band is not None:
+            if not isinstance(band, str):
+                raise ValueError(t("plugin_host.map_validation.node_band_invalid", relative_path=relative_path))
+            band_ref = band.strip()
+            if band_ref and band_ref not in band_ids:
+                raise ValueError(t("plugin_host.map_validation.node_band_unknown", relative_path=relative_path))
     default_view = data.get("default_view")
     if default_view is not None:
         if not isinstance(default_view, dict):

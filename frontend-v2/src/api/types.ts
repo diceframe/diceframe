@@ -632,6 +632,39 @@ export interface PrivateMessage {
   [key: string]: unknown
 }
 
+export type MapRouteTone =
+  | 'primary'
+  | 'secondary'
+  | 'teal'
+  | 'olive'
+  | 'amber'
+  | 'crimson'
+  | 'violet'
+  | 'muted'
+
+export type MapLayoutStyle = 'auto' | 'station' | 'dot'
+
+export interface MapBand {
+  id: string
+  label: string
+  y: number
+  divider_after?: number
+  route_group?: string
+}
+
+export interface MapRouteGroup {
+  id: string
+  label: string
+  tone: MapRouteTone
+  priority?: number
+}
+
+export interface MapEdgeStyle {
+  from: string
+  to: string
+  group?: string
+}
+
 export interface MapLocation {
   id?: string
   name: string
@@ -643,6 +676,10 @@ export interface MapLocation {
   plugin_name?: string
   x?: number
   y?: number
+  short_name?: string
+  glyph?: string
+  hub?: boolean
+  band?: string
   icon_url?: string
   image_url?: string
   [key: string]: unknown
@@ -665,10 +702,14 @@ export interface MapDefinition {
   name: string
   description?: string
   mode: 'graph' | string
+  layout_style?: MapLayoutStyle
   plugin_id?: string
   plugin_name?: string
   background?: MapAsset | null
   default_view?: { x?: number; y?: number; zoom?: number }
+  bands?: MapBand[]
+  route_groups?: MapRouteGroup[]
+  edges?: MapEdgeStyle[]
 }
 
 export interface MapData {
@@ -1526,7 +1567,7 @@ export interface RulesetCombatSpell extends JsonObject {
    * What a board click means for this area (S0-GEO5). `'angle'` = the click
    * picks which way the template points, and the cast carries `direction_deg`
    * instead of an origin: cones, lines, and cubes that open from the caster.
-   * The server decides (`spatial.needs_direction`); inferring it from `shape`
+   * The server decides (`apex.needs_direction`); inferring it from `shape`
    * here would be a second copy of that table.
    */
   area_aim?: 'point' | 'angle'
@@ -1897,9 +1938,12 @@ export interface RulesetGameplayView {
     source?: string
     round?: number
     encounter_preset_id?: string
+    encounter_instance_id?: string
     confidence?: number
     ready_player_ids?: string[]
     readiness?: RulesetEncounterReadiness
+    /** GM 视图：服务端掷定并校验过的内联阵容；玩家视图不带此字段。 */
+    enemies?: RulesetTemporaryEncounterEnemy[]
   } | null
   recent_combat_events?: RulesetCombatEvent[]
   director?: { context?: JsonObject; proposal?: RulesetDirectorProposal }

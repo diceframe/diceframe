@@ -3712,6 +3712,13 @@ validate the choice against authoritative state.
 `combat/martial_actions.py` owns granted strikes, self-healing and movement, and Monk hit
 conditions. `combat/stealth_actions.py` shares Hide eligibility and settlement between
 ordinary and capability-granted Hide actions.
+`combat/apex.py` owns where a turned area opens from: the eight boundary points of the
+caster's footprint (edge midpoints and corners), the clipped-area test that keeps a
+`(point, direction)` pair off the caster's own cell, the direction-nearest derivation used
+when a cast names no point, and the check applied to one it does name. It depends on
+`combat/spatial.py`'s geometry primitives one way only; importing back would make an
+`apex <-> spatial` cycle, because the architecture audit counts function-local imports.
+
 `combat/terrain.py` answers one question: what does this path cost. Difficult terrain is a
 field fact a zone carries (`zones[].difficult_terrain`), but **the price is charged in the
 movement layer** — one foot per foot actually crossed, with no events, no members, and no

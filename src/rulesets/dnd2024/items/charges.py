@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
-from random import SystemRandom
 from typing import Any
+
+from src.engine.dice_rng import server_rng
 
 logger = logging.getLogger(__name__)
 
@@ -275,16 +276,22 @@ def initialize_item_state(
 
 def recharge_for_rest(
     canonical: dict[str, Any], bundle: Any, held_refs: Iterable[str], rest: str,
+    *, rng: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Recharge held items whose declaration matches this rest.
 
     Returns audit events and mutates only ``charges.current`` in canonical state.
     One item's unusable state is contained to that item: the rest still finishes
     and the skip shows up as a ``recharge_item.skipped`` event.
+
+    ``rng`` is the entropy source for dice-shaped recharge amounts; it defaults
+    to :func:`server_rng` because the rest service does not own entropy today.
+    One source is resolved for the whole rest, not one per item.
     """
 
     if rest not in {"short", "long"}:
         raise ChargesError("rest must be short or long")
+    source = rng if rng is not None else server_rng()
     equipment = canonical.get("equipment")
     item_state = equipment.get("item_state") if isinstance(equipment, Mapping) else None
     if not isinstance(item_state, dict):
@@ -337,8 +344,7 @@ def recharge_for_rest(
         rolls: list[int] = []
         if isinstance(amount, str):
             count, sides, bonus = _dice_amount(amount)
-            rng = SystemRandom()
-            rolls = [rng.randint(1, sides) for _ in range(count)]
+            rolls = [source.randint(1, sides) for _ in range(count)]
             gained = sum(rolls) + bonus
         else:
             gained = amount

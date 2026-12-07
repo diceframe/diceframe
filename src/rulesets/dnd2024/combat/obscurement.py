@@ -139,8 +139,16 @@ def _theater_reach_ft(zone: Mapping[str, Any]) -> int:
     direction: everyone within it is inside, on either side of the caster. That
     is the same projection limit `sphere` already has, and it is recorded rather
     than papered over.
+
+    A line is measured by its length and carries no ``size_ft`` at all
+    (``area_from_intent`` writes ``length_ft`` / ``width_ft`` for it). Reading
+    the size gave every line a reach of 0: a Lightning Bolt in theater judged
+    only the creatures standing on the caster's own position, and never the
+    enemy in front.
     """
 
+    if zone_shape(zone) == "line":
+        return int(zone.get("length_ft") or 0)
     size = zone_size_ft(zone)
     if zone_shape(zone) != "cube":
         return size

@@ -99,14 +99,18 @@ REACTION_FEATURE_EFFECTS: dict[str, dict[str, Any]] = {
 def effective_armor_class(target: dict[str, Any]) -> int:
     """AC after the defensive spell conditions currently on the target.
 
-    Two different kinds of contribution, and they must not be added together:
+    Three kinds of contribution, applied in the order the rules do:
 
-    * **加值** (``shield_of_faith`` +2, ``shield`` +5) 叠在当前 AC 上；
-    * **下限** (``barkskin`` "AC of 17 if its AC is lower", ``mage_armor``
-      "base AC becomes 13 plus Dex") 取较高者。
+    * **基础 AC 替换** (``mage_armor`` "base AC becomes 13 plus Dex") 先替换
+      基础值，所以 ``shield_of_faith`` +2 与 ``shield`` +5 照常叠加；
+    * **加值** (``shield_of_faith`` +2, ``shield`` +5) 叠在（可能已被替换的）
+      基础 AC 上；
+    * **最终下限** (``barkskin`` "AC cannot be less than 17") 在加值之后取
+      较高者——基础 12 + 圣佑 +2 仍是 17，而不是 19。
 
-    下限在施加时已按目标算成一个数字写进实例（``armor_class_min``），所以
-    这里只读实例、不回查目录——AC 计算是每次攻击都要走的路径，不该有目录查找。
+    下限与基础替换都在施加时按目标算成一个数字写进实例
+    （``armor_class_base_min`` / ``armor_class_min``），所以这里只读实例、不回查
+    目录——AC 计算是每次攻击都要走的路径，不该有目录查找。
     """
 
     conditions = target.get("conditions") or {}
@@ -115,13 +119,22 @@ def effective_armor_class(target: dict[str, Any]) -> int:
     if isinstance(shield, dict):
         bonus += int(shield.get("armor_class_bonus", 0) or 0)
     base = int(target["armor_class"])
+    # Mage Armor replaces the base before any bonus lands.
+    for row in conditions.values():
+        if not isinstance(row, dict):
+            continue
+        floor = row.get("armor_class_base_min")
+        if isinstance(floor, int) and not isinstance(floor, bool) and floor > base:
+            base = floor
+    result = base + bonus
+    # Barkskin floors the *final* AC: bonuses cannot lift the wearer past it.
     for row in conditions.values():
         if not isinstance(row, dict):
             continue
         floor = row.get("armor_class_min")
-        if isinstance(floor, int) and not isinstance(floor, bool) and floor > base:
-            base = floor
-    return base + bonus
+        if isinstance(floor, int) and not isinstance(floor, bool) and floor > result:
+            result = floor
+    return result
 
 
 class CombatReactionSpellsMixin:

@@ -16,7 +16,7 @@ from .check_modes import owned_mark, vision_codes
 from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
 from .triggered_spells import free_cast_resource, hit_spell_decision
-from . import spatial
+from . import apex, spatial
 
 
 class CombatValidationSpellsMixin:
@@ -353,12 +353,20 @@ class CombatValidationSpellsMixin:
             # 字段是几何、它们的合法域是什么"也该由它回答。这里只负责把它的
             # 拒绝翻译成意图错误（进 CombatIntentError 才会在扣槽之前报）。
             #
-            # 源点在施法者身上的形状先判：贴面立方的源点**就是**施法者贴面那条边，
-            # 锥与线的顶点在定义上就是施法者（`anchored_on_target`）。给落点等于
-            # 悄悄把它挪走，所以只拦贴面立方会把锥/线漏过去。这条要排在射程/边界
-            # 之前，否则一个越界的落点会得到"超出射程"这种让人以为"改近一点就行"
-            # 的理由。
-            if has_point and not anchored_on_target(effect):
+            # 源点固定在施法者身上、**没有顶点可选**的形状先判：贴面立方的源点
+            # **就是**施法者贴面那条边，自身居中的球/柱源点是格心。给落点等于
+            # 悄悄把它挪走。这条要排在射程/边界之前，否则一个越界的落点会得到
+            # "超出射程"这种让人以为"改近一点就行"的理由。
+            #
+            # 锥与线是这条例外的**唯一**一族：它们的顶点本来就落在 footprint 的
+            # 边中点或角上，客户端指定具体是哪一个不算挪走源点——
+            # `require_turned_apex` 会把落点锁死到那 8 个顶点，并拒绝张得开到自己
+            # 格子的配对（S0-GEO6 D1）。
+            if (
+                has_point
+                and not anchored_on_target(effect)
+                and not apex.needs_point_apex(effect)
+            ):
                 raise CombatIntentError(
                     "an area that originates from you cannot be placed elsewhere"
                 )
@@ -367,12 +375,19 @@ class CombatValidationSpellsMixin:
                     combat, str(actor["actor_id"]), intent,
                     int(effect.get("range") or 0),
                 )
+                # 转向形状的落点还要过"它是不是施法者 footprint 的顶点、会不会
+                # 张开到自己格子"这两关。放在这里而不是 `spatial` 里，是因为
+                # `apex` 复用 `spatial` 的几何基元——反向导入会成环，而架构审计
+                # 把函数内导入也算进依赖图（S0-GEO6 §4）。
+                apex.require_turned_apex(
+                    combat, str(actor["actor_id"]), effect, _point, direction,
+                )
             except spatial.SpatialError as exc:
                 raise CombatIntentError(str(exc)) from None
             # 需要朝向的是"会转的东西"：贴面立方从一条边展开，锥与线从源点张开。
             # 居中的球/立方/圆柱不转，给了方向也没意义，所以不要求。这张表只有
-            # `spatial.needs_direction` 一份——面板的 `area_aim` 也读它。
-            if spatial.needs_direction(effect) and direction is None and spatial.is_grid(combat):
+            # `apex.needs_direction` 一份——面板的 `area_aim` 也读它。
+            if apex.needs_direction(effect) and direction is None and spatial.is_grid(combat):
                 # 棋盘上不知道朝哪边，区域就覆盖不了任何一格。几何层会抛
                 # MISSING_AREA_DIRECTION，但那是施放之后的内部错误；在这里拒绝
                 # 才能在扣槽之前说清"缺什么"。

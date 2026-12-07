@@ -471,11 +471,17 @@ def test_a_hosted_seat_is_offered_the_cone_it_can_aim():
     # 照旧按目标枚举，本来就不该有角度。所以只看锥的那几条。
     cone_casts = [row for row in casts if row["spell_ref"] == CONE_SPELL]
     assert cone_casts, [row.get("spell_ref") for row in casts]
+    from src.rulesets.dnd2024.combat import apex, spatial
+
+    legal_apexes = set(apex.footprint_apexes(
+        {"x": 3, "y": 4, "footprint": {"w": 1, "h": 1}},
+    ))
     for row in cone_casts:
-        # 会转的形状只带角度：源点由几何定义在施法者身上，发点位等于凭空多一次
-        # "这个点合法吗"的判断，而它本来没有自由度。
+        # 锥有两个自由度：方向与顶点（S0-GEO6）。顶点必须落在施法者 footprint
+        # 的边中点或角上——那正是服务端会接受、几何上也不会罩住他自己的点。
         assert "direction_deg" in row, row
-        assert "area_origin" not in row, row
+        assert "area_origin" in row, row
+        assert (row["area_origin"]["x"], row["area_origin"]["y"]) in legal_apexes, row
         assert row["direction_deg"] in {0.0, 45.0, 90.0, 135.0, 180.0,
                                         225.0, 270.0, 315.0}, row
     # 两个哥布林就在 0° 上：这一档必须出现在选项里，否则模型永远看不到那记

@@ -739,6 +739,17 @@ class CombatValidationMixin(
         combat = state["combat"]
         gm_uid = str(getattr(instance, "gm_uid", "") or "")
         submitted_by = str(intent.get("submitted_by") or "")
+        if intent_type == "encounter.dismiss":
+            # 撤销是 GM 的决定，先于一切状态判断：不是 GM 的人连"有没有请求"
+            # 都不必从这里问出来。
+            if submitted_by != gm_uid:
+                raise CombatIntentError("only the GM can dismiss a requested encounter")
+            if combat.get("status") == "active":
+                raise CombatIntentError("combat is already active")
+            request = state.get("encounter_request")
+            if not isinstance(request, dict) or request.get("status") != "pending":
+                raise CombatIntentError("there is no requested encounter to dismiss")
+            return
         if intent_type in {"encounter.ready", "encounter.unready"}:
             request = state.get("encounter_request")
             if combat.get("status") == "active":

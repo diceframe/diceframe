@@ -342,12 +342,13 @@ def test_mastery_kinds_that_change_settlement_are_not_payloads() -> None:
 
 #: 已登记、但装运数据里还没有一条声明用到的键。
 #:
-#: 它们不是死键：`length_ft` / `width_ft` 是线装载校验**要求**的尺寸（没有它们
-#: "线"永远写不进来），`direction_deg` 是 `area_settlement` 建区域时的默认朝向
-#: （`area_settlement:653`：意图没给角度就用声明里这个）。只是第一条锥/线形区域
-#: 还没进装运数据——那是下一片的事。**第一条锥或线数据进来时删掉这个豁免**：
-#: 它是一条会过期的白名单，留着会掩盖真正的"声明了没人用"。
-UNAUTHORED_GEOMETRY_KEYS = frozenset({"direction_deg", "length_ft", "width_ft"})
+#: `direction_deg` 是 `area_settlement` 建区域时的**默认朝向**（意图没给角度就用
+#: 声明里这个，固定朝向的区域需要它），但今天没有任何一条装运区域把它写死在数据
+#: 里——朝向是每次施放的决定。留这一条是因为它有读取者（`area_settlement`），
+#: 而不是"以后可能有人用"。`length_ft` / `width_ft` 曾在这里（S0-GEO5 时还没有
+#: 线），S0-AOE1 的 `lightning_bolt` 进来后它们变成"有人用"，豁免随之收窄——
+#: 这正是上一版留下的那句"第一条线数据进来时删掉"。
+UNAUTHORED_GEOMETRY_KEYS = frozenset({"direction_deg"})
 
 
 def test_the_shipped_spell_effects_only_use_declared_keys() -> None:
@@ -431,6 +432,10 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # 地面的价格是区域自己的事实（它随区域到期而消失），所以归宿是 area
         # 载荷，不是某个 item：它不产生事件，也就没有 item 可落。
         "difficult_terrain": "area",
+        # 线的两个尺寸也由 `area` 载荷接住（`AREA_ORDER = AREA_GEOMETRY_KEYS +
+        # settlements`）。漏了这两条，"线"的声明会在"每个键都要有归宿"这条
+        # 硬指标上被判成无处安放——`lightning_bolt` 进来时才第一次暴露。
+        "length_ft": "area", "width_ft": "area",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
         "duration_rounds": "lifetime",

@@ -57,6 +57,21 @@ _DICE_TERM_RE = re.compile(r"^(\d+)?d(\d+)(?:(kh|kl)(\d+)?)?$")
 _INT_TERM_RE = re.compile(r"^\d+$")
 
 
+def server_rng() -> random.Random:
+    """进程内规则集可注入 ``rng`` 参数的默认服务端熵入口。
+
+    进程内掷骰的熵只应来自两处：调用方显式注入的 rng，或本函数。
+    规则代码里不要直接构造 ``SystemRandom()`` 或调用模块级 ``random.*``——
+    那会让"这个骰子从哪来"散落在各处，后续接入玩家熵时必然漏掉一处，
+    留下"一部分骰受控、一部分不受控"的裂缝。
+
+    注意：本函数返回无状态的 ``random.SystemRandom()``，不支持 ``getstate()``
+    序列化；需要跨进程传递 RNG 状态的远程 ruleset 适配器应继续使用由
+    OS 熵播种的可序列化 ``random.Random(secrets.randbits(128))``。
+    """
+    return random.SystemRandom()
+
+
 def roll_die(sides: int, *, zero_based: bool = False) -> int:
     """生成一个骰面值；规则层通过此入口取随机值。"""
     if not 2 <= sides <= MAX_DICE_SIDES:
