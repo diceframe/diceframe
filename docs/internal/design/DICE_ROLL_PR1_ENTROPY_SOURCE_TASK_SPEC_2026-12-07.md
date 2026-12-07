@@ -3,7 +3,7 @@
 - 日期：2026-12-07
 - 父任务书：`DICE_ROLL_SOVEREIGNTY_TASK_SPEC_2026-12-07.md` §8 PR-1
 - 分支：`fix/dnd2024-dice-entropy-source`
-- 基座：`origin/main` @ `d204bba83`（#1042 之后）
+- 基座：`origin/main` @ `680737a51`（#1047 之后；rebase 前是 `d204bba83`）
 - 目标：**消灭"模块内自建随机源"这一模式，建立唯一的服务端熵入口，并为可注入留出参数**。
   本 PR **不改变任何掷骰结果的分布**，不引入玩家熵。
 
@@ -72,7 +72,7 @@ src/rulesets/dnd2024/resting/engine.py:707   return recharge_for_rest(character,
 ### 2.3 初版漏了 `resolve_ability_check`（审核修订）
 
 ```
-src/rulesets/dnd2024/runtime.py:1233
+src/rulesets/dnd2024/runtime.py:1235
     die = int(rng.randint(1, 20)) if rng is not None else random.randint(1, 20)
 ```
 
@@ -85,9 +85,27 @@ src/rulesets/dnd2024/runtime.py:1233
 
 ### 2.4 为什么仍然值得单独立 PR
 
-这三处是 dnd2024 内**全部**绕过注入的随机源（AST 守卫已把"全部"变成机器可查）。
-它们存在一天，"所有骰子都走可替换入口"这句话就是假的；PR-2 接入玩家熵时，
+收敛前后，`src/rulesets/dnd2024/` 内对 `random` 的直接调用共四处，只有一处不是骰：
+
+| 位置（基座 `680737a51`） | 是什么 | 处理 |
+|---|---|---|
+| `combat/engine.py:646` | 中途加入战斗的先攻 d20 | 收敛到 `server_rng()` + 可选注入 |
+| `items/charges.py:294` | 长休回充的骰量 | 同上；随机源由逐件改为整次休息一个 |
+| `runtime.py:1235` | 技能/属性检定 d20 | 收敛到 `server_rng()` |
+| `director/wilderness_encounter.py:107`、`wilderness_turn.py:70` | 遭遇候选抽样 | 非骰，列为架构守卫的显式例外 |
+
+这三处骰子路径存在一天，"所有骰子都走可替换入口"这句话就是假的；PR-2 接入玩家熵时，
 必然有人漏掉一处，然后出现"我掷的骰受控、先攻/技能检定不受控"。
+
+### 2.5 本地全绿不等于守卫通过（CI 才发现的）
+
+本分支原先基于 `d204bba83`。`#1047` 之后 main 前进到 `680737a51`，新增了
+`director/wilderness_turn.py:70` 的 `random.Random()`。GitHub 对 PR 跑的是
+**head 与最新 main 的合并结果**，所以架构守卫在 CI 上红了，而本地全量 13272 条全绿。
+
+这不是守卫的缺陷，是分工：本地基座落后时，本地绿只证明"旧 main 上没有违规"。
+rebase 后本地复现了同一条失败（`{'director/wilderness_turn.py': [(70, 'random.Random()')]}`），
+确认能抓住，才把它补进例外。
 
 ---
 
@@ -97,10 +115,11 @@ src/rulesets/dnd2024/runtime.py:1233
 |---|---|
 | `src/engine/dice_rng.py:60` | `roll_die`，直接用模块级 `random.randint` |
 | `src/engine/dice_rng.py:127` | `roll(formula)`，无 rng 参数 |
-| `src/rulesets/dnd2024/combat/engine.py:631` | `roll = SystemRandom().randint(1, 20)`（中途加入先攻） |
-| `src/rulesets/dnd2024/items/charges.py:340` | `rng = SystemRandom()`（长休回充骰量，循环体内） |
-| `src/rulesets/dnd2024/runtime.py:1233` | `random.randint(1, 20)`（技能检定，无注入时） |
-| `src/rulesets/dnd2024/director/wilderness_encounter.py:106` | `random.Random()`（遭遇候选，非骰，例外） |
+| `src/rulesets/dnd2024/combat/engine.py:646` | `SystemRandom().randint(1, 20)`（中途加入先攻） |
+| `src/rulesets/dnd2024/items/charges.py:294` | `source = ...`（长休回充骰量，原为循环体内 `SystemRandom()`） |
+| `src/rulesets/dnd2024/runtime.py:1235` | `server_rng().randint(1, 20)`（技能检定，无注入时） |
+| `src/rulesets/dnd2024/director/wilderness_encounter.py:107` | `random.Random()`（遭遇候选，非骰，例外） |
+| `src/rulesets/dnd2024/director/wilderness_turn.py:70` | `random.Random()`（同上，#1047 引入） |
 | `tests/rulesets/dnd2024_monk_common.py:23` | `SequenceRng`，确定性 `randint` 测试源 |
 
 全仓 `rng` 只被用到 `randint` 一个方法，`roll_die` 那 2 处是模块函数不是对象方法。
@@ -243,8 +262,15 @@ d4 是 1/4。初版 E-04 只用 `SequenceRng([2])` 断言 `rolls == [2]`，把�
 `Call(Attribute(Name("random"), 方法名))`，方法名集合为
 `randint/randrange/randbytes/getrandbits/choice/choices/sample/shuffle/Random`。
 
-例外：`NON_DICE_MODULES = {"director/wilderness_encounter.py"}`，注释说明"遭遇候选不是骰"。
-名单只减不增。
+例外：`NON_DICE_MODULES = {"director/wilderness_encounter.py", "director/wilderness_turn.py"}`，
+注释说明这两个是 director 的遭遇抽样族——滚一行表格、抽候选，不掷 d20，且需要可播种源
+做确定性测试。名单只减不增。
+
+**这个例外名单是 CI 逼出来的（审核后补）**：本分支基于 `d204bba83`，而 `#1047` 之后 main
+前进到 `680737a51` 并新增了 `director/wilderness_turn.py:70` 的 `random.Random()`。
+GitHub 对 PR 跑的是 head 与最新 main 的合并结果，于是守卫在 CI 上先红了一次，
+本地却全绿——**本地基座落后 main 时，本地全绿不构成"守卫通过"的证据**。
+rebase 后本地复现了同一条失败，才补进例外。
 
 **已知盲区**：`__import__("random")`、`getattr(random, "randint")` 这类动态反射不覆盖。
 写进 docstring 而不是假装没有——实测 `__import__` 确实能绕过。
@@ -289,6 +315,7 @@ pytest tests/rulesets/test_dnd2024_item_activation.py tests/rulesets/test_dnd202
 | 风险 | 处置 |
 |---|---|
 | 架构守卫的 `NON_DICE_MODULES` 变成新的杂物间 | 注释写明"只减不增"，且每条要说明为什么不是骰 |
+| 本地基座落后 main 时，本地全量绿不代表守卫通过 | 已在 CI 上实测发生过一次（§2.5）；rebase 后必须重跑架构守卫 |
 | `__import__` / `getattr` 能绕过守卫 | docstring 明示盲区，靠 review；不假装完备 |
 | `recharge_for_rest` 循环内改循环外被误读为行为变化 | commit body 写明 `SystemRandom` 无状态 |
 | `server_rng()` 在无注入时每次构造一个 `SystemRandom` | 构造极轻（无状态），不做缓存——缓存反而会让"每次掷骰用同一对象"成为假设 |

@@ -21,11 +21,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "src" / "rulesets" / "dnd2024"
 
-#: 不产生骰值的随机：遭遇候选抽样要的是一份*可播种*的 ``random.Random`` 以便
-#: 确定性测试，换成系统熵反而是退化。新增一条必须说明为什么这颗随机数不是骰子；
+#: 不产生骰值的随机：director 的遭遇抽样要的是一份*可播种*的 ``random.Random``
+#: 以便确定性测试，换成系统熵反而是退化。新增一条必须说明为什么这颗随机数不是骰子；
 #: 这份名单只减不增。
+#:
+#: ``wilderness_turn`` 是本 PR 之后由 main 引入的（#1047）：它和
+#: ``wilderness_encounter`` 同族，都是"滚一行表格、抽候选"，不掷 d20。
+#: 守卫在 CI 上先红了一次才发现的——这正是它该做的事：每出现一个新的自建
+#: 随机源，都要有人回答一次"这是不是骰子"。
 NON_DICE_MODULES: frozenset[str] = frozenset({
     "director/wilderness_encounter.py",
+    "director/wilderness_turn.py",
 })
 
 #: ``random`` 模块上会产生随机值的方法。
