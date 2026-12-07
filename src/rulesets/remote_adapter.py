@@ -11,6 +11,7 @@ import json
 from copy import deepcopy
 from typing import Any, Callable
 
+from src.engine.dice_identity import strip_entropy
 from src.rulesets.contracts import RulesetCapabilities
 from src.rulesets import remote_event_receipts
 from src.rulesets.runtime_probe import RuntimeProbeClient, RuntimeProbeError, RuntimeProbeLedger
@@ -20,6 +21,18 @@ MAX_EVENT_LEDGER_ROWS = remote_event_receipts.MAX_EVENT_LEDGER_ROWS
 MAX_EVENT_BATCH_ID_LENGTH = remote_event_receipts.MAX_EVENT_BATCH_ID_LENGTH
 MAX_SHEET_BRIDGE_ROWS = 64
 MAX_CHARACTER_SHEET_BYTES = 262_144
+
+
+def _without_entropy(payload: dict[str, Any]) -> dict[str, Any]:
+    """收据身份剔除玩家熵，保留其余字段（实现见 ``dice_commit.strip_entropy``）。
+
+    收据回答的是"问了什么"，不是"哪只手按的"。熵若参与身份，同一个
+    ``intent_id`` 的网络重试会带来不同 digest，而 ledger 对这种情况是
+    **抛错**（``RuntimeProbeLedger.lookup``）而不是幂等重放——一次正常重试
+    就会变成一次失败的行动。
+    """
+
+    return strip_entropy(payload)
 
 
 def _game_scope(instance: Any) -> str:
@@ -273,7 +286,7 @@ class RemoteRulesetRuntimeAdapter:
             request_id=(f"prepare:{_game_scope(instance)}:{intent['intent_id']}"
                         if isinstance(intent.get("intent_id"), str) and intent["intent_id"] else None),
             receipt_payload={
-                "intent": deepcopy(intent),
+                "intent": _without_entropy(intent),
                 "requester_id": requester_id,
                 "requester_is_gm": requester_is_gm,
             },
@@ -296,7 +309,7 @@ class RemoteRulesetRuntimeAdapter:
             request_id=(f"seq-validate:{_game_scope(instance)}:{plan['intent_id']}"
                         if isinstance(plan.get("intent_id"), str) and plan["intent_id"] else None),
             receipt_payload={
-                "plan": deepcopy(plan),
+                "plan": _without_entropy(plan),
                 "requester_id": requester_id,
                 "requester_is_gm": requester_is_gm,
             },
@@ -325,7 +338,7 @@ class RemoteRulesetRuntimeAdapter:
             {"instance": self._instance_dto(instance), "intent": intent, "rng": self._dto(rng, "rng")},
             request_id=(f"intent:{_game_scope(instance)}:{intent['intent_id']}"
                         if isinstance(intent.get("intent_id"), str) and intent["intent_id"] else None),
-            receipt_payload={"intent": deepcopy(intent)},
+            receipt_payload={"intent": _without_entropy(intent)},
         )
 
     def preview_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:

@@ -13,6 +13,12 @@ from hashlib import sha256
 import json
 from typing import Any
 
+from src.engine.dice_commit import (
+    SERVER_PROVENANCE,
+    Provenance,
+    stamp_dice_provenance,
+)
+from src.engine.dice_identity import strip_entropy
 from src.engine.staged_transaction import fork_domain_state, snapshot_domain_projection
 from src.engine.modules import ruleset_runtime
 from src.rulesets.contracts import SequentialActionRuntime
@@ -183,7 +189,10 @@ def normalize_plan(intent: dict[str, Any]) -> dict[str, Any]:
 
 
 def _plan_digest(plan: dict[str, Any]) -> str:
-    payload = json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    # 与 ``stable_batch_id`` 同一个理由：计划摘要也是重试身份，熵不能参与。
+    payload = json.dumps(
+        strip_entropy(plan), ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
     return sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -223,6 +232,8 @@ def execute_sequential_plan(
     requester_id: str,
     requester_is_gm: bool,
     rng: Any,
+    *,
+    provenance: Provenance = SERVER_PROVENANCE,
 ) -> dict[str, Any]:
     """Preflight and execute one plan on a staged aggregate.
 
@@ -299,6 +310,9 @@ def execute_sequential_plan(
                 "steps": [],
             },
         })
+        # 一个计划的每一步都属于同一次提交，所以共用调用方给的来源；在 apply 之前
+        # 写，否则只剩响应副本上有来源、ledger 里没有。
+        stamp_dice_provenance(batch, provenance)
         before_step = snapshot_domain_projection(staged)
         try:
             applied = runtime.apply_event_batch(staged, batch)
