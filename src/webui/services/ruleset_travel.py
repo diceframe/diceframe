@@ -25,6 +25,7 @@ from typing import Any, Callable, Mapping
 from src.engine.world.read import fact_value
 from src.engine.world_legality import actor_location_fact_key
 from src.engine.world_state import (
+    apply_ops_to_state,
     apply_world_ops,
     clock_from_minutes,
     clock_to_minutes,
@@ -88,8 +89,14 @@ def commit_travel(
     if not isinstance(leg, Mapping):  # pragma: no cover - resolve always emits it
         return {"ok": False, "code": "TRAVEL_UNRESOLVED", "error": "travel produced no leg"}
     before_world = deepcopy(getattr(instance, "world_state", None))
+    ops = _event_ops(leg)
+    if ops:
+        # 干跑一次：事件 op 是内容写的，坏内容必须在时钟移动之前被拒绝，
+        # 否则留下"时钟走了、人还在原地"的半程（回滚只还原世界，还原不了
+        # 冒险进度已经跟着推进的那部分）。
+        apply_ops_to_state(getattr(instance, "world_state", None), ops)
     try:
-        _write_world(instance, leg, uid, advance_adventure_world)
+        _write_world(instance, leg, uid, advance_adventure_world, ops)
         applied = runtime.apply_event_batch(instance, resolved["event_batch"])
     except Exception:
         instance.world_state = before_world
@@ -113,17 +120,24 @@ def _write_world(
     leg: Mapping[str, Any],
     uid: str,
     advance_adventure_world: Callable[[Any], Any] | None,
+    ops: list[dict[str, Any]],
 ) -> None:
-    """Start the walk, move the clock, then land the party.
+    """Start the walk, move the clock, land the road's marks, then the party.
 
     Position is written last on purpose: a scheduled event that comes due while
     the party is walking should see them still on the road, not already at the
     destination.
+
+    The road's own incidents are applied after the clock has moved and before
+    the party lands, so the facts they write are true when the party arrives.
+    Their time cost is folded into the single advance: ``advance_game_time`` is
+    the only path that settles what came due, and a raw ``advance_time`` op
+    would move the clock past those events without running them.
     """
 
     origin = str(leg["from_ref"])
     destination = str(leg["to_ref"])
-    minutes = int(leg["minutes"])
+    minutes = int(leg["minutes"]) + int(leg.get("extra_minutes", 0) or 0)
     party = [str(item) for item in getattr(instance, "players", {})]
     start = clock_to_minutes(world_clock(getattr(instance, "world_state", None)))
     apply_world_ops(instance, [{
@@ -139,10 +153,26 @@ def _write_world(
     advance_game_time(
         instance, minutes, advance_adventure_world=advance_adventure_world,
     )
+    if ops:
+        apply_world_ops(instance, ops)
     apply_world_ops(instance, [
         {"op": "set_fact", "key": actor_location_fact_key(member), "value": destination}
         for member in party
     ])
+
+
+def _event_ops(leg: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The world writes the resolver already decided, as plain op dicts.
+
+    This module must not learn what a road event is; it only needs the flat
+    list.  Anything that is not an object is dropped here and would be refused
+    by the write door anyway -- but dropping keeps the dry run honest.
+    """
+
+    raw = leg.get("world_ops")
+    if not isinstance(raw, list):
+        return []
+    return [dict(op) for op in raw if isinstance(op, Mapping)]
 
 
 __all__ = ["PROCESS_KIND", "commit_travel", "travel_context"]

@@ -17,6 +17,10 @@ What it deliberately does not do:
   confirmation, and belongs to the director.  Mixing them here would make "the
   clock moved but nothing rolled" and "something rolled but the clock did not
   move" the same failure.
+* **let an event decide who fights.**  The road-event table is consulted only on
+  segments the gate already called quiet, and its rows carry no creatures: one
+  probability per question.  The event is recorded here and settled by the
+  service that owns the world, not by this module.
 * **trust the client about where the party stands.**  The origin arrives in a
   :class:`TravelContext` that only the composition root can build, and it is
   built from ``actor:<uid>.location``.  An ``origin`` field on the intent is
@@ -36,6 +40,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from src.engine.travel_graph import TravelGraphError, TravelNetwork
+from src.rulesets.dnd2024.encounters.events import EventTable, sample_event_for
 from src.rulesets.dnd2024.encounters.rhythm import (
     EncounterTrace,
     JourneyState,
@@ -116,6 +121,8 @@ class TravelPlan:
         rolled: int = 0,
         triggered: int = 0,
         hit: Mapping[str, Any] | None = None,
+        events: tuple[Mapping[str, Any], ...] = (),
+        extra_minutes: int = 0,
     ) -> dict[str, Any]:
         """The ledger record.  Everything here must replay to the same journey.
 
@@ -123,6 +130,10 @@ class TravelPlan:
         encounter gate once per segment, which the resolver does before this
         record is written.  They travel in the event because the reducer must
         not re-roll: a replay at a different clock would disagree.
+
+        ``events`` are the road's own incidents, each carrying the ops it wrote
+        and the minutes it cost.  They are recorded rather than re-derived for
+        the same reason: a replay cannot roll the table again.
         """
 
         record: dict[str, Any] = {
@@ -140,6 +151,8 @@ class TravelPlan:
             "destination_marker": self.marker,
             "rolled": int(rolled),
             "triggered": int(triggered),
+            "events": [dict(item) for item in events],
+            "extra_minutes": int(extra_minutes),
         }
         if hit is not None:
             record["hit"] = dict(hit)
@@ -232,12 +245,18 @@ class LegRoll:
     the gate (combat, a pending request) leaves it short of ``segments``, and
     the director re-asks later.  ``hit`` is the *earliest* triggered segment,
     kept as a plain mapping because it is written into the event ledger.
+
+    ``events`` are the quiet segments' incidents.  They are not part of
+    ``triggered``: that counter feeds the destination guard, and a ford that
+    cost four hours is not a fight the party already had.
     """
 
     segments: int
     rolled: int
     triggered: int
     hit: Mapping[str, Any] | None = None
+    events: tuple[Mapping[str, Any], ...] = ()
+    extra_minutes: int = 0
 
 
 def roll_leg(
@@ -249,6 +268,7 @@ def roll_leg(
     destination: str = "",
     combat_status: str = "none",
     request_status: str = "",
+    events: EventTable | None = None,
 ) -> LegRoll:
     """Ask the gate once per travel day, in order, and stop when it refuses.
 
@@ -258,6 +278,10 @@ def roll_leg(
     apart is why the loop reads ``decision.roll < 0`` instead of matching
     reason strings: ``stop()`` sets ``roll`` to -1, and a new guard cannot
     silently start counting as "asked".
+
+    A quiet segment then gets one road-event roll.  That is a second question,
+    not a second chance at the first one: the event table has no creatures, so
+    it cannot make a fight more or less likely.
 
     ``mode`` is pinned to ``auto``: automation decides whether an encounter
     starts by itself, not whether a road has one.  The director honours manual
@@ -269,6 +293,8 @@ def roll_leg(
     rolled = 0
     triggered = 0
     hit: dict[str, Any] | None = None
+    collected: list[dict[str, Any]] = []
+    extra_minutes = 0
     for _ in range(total):
         decision = trigger_decision(
             JourneyState(
@@ -284,6 +310,10 @@ def roll_leg(
             break
         rolled += 1
         if not decision.trigger:
+            event = sample_event_for(events, pulse.levels, rng)
+            if event is not None:
+                collected.append(event.record(decision.rolled))
+                extra_minutes += event.minutes
             continue
         triggered += 1
         if hit is None:
@@ -295,7 +325,10 @@ def roll_leg(
                 "roll": float(decision.roll),
                 "reason": str(decision.reason),
             }
-    return LegRoll(segments=total, rolled=rolled, triggered=triggered, hit=hit)
+    return LegRoll(
+        segments=total, rolled=rolled, triggered=triggered, hit=hit,
+        events=tuple(collected), extra_minutes=extra_minutes,
+    )
 
 
 __all__ = [

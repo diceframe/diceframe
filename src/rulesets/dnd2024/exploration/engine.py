@@ -57,6 +57,8 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
     validate_destroy_declaration,
 )
+from src.rulesets.dnd2024.encounters.events import EVENT_TABLE_ID
+from src.rulesets.dnd2024.encounters.loading import load_event_table
 from src.rulesets.dnd2024.encounters.rhythm import encounter_trace, party_pulse
 from src.rulesets.dnd2024.exploration.journey import (
     TRAVEL_INTENT_TYPE,
@@ -643,6 +645,7 @@ class Dnd2024ExplorationEngine:
             destination=plan.marker,
             combat_status=str(combat.get("status") or "none"),
             request_status=str(request.get("status") or ""),
+            events=load_event_table(self.bundle, EVENT_TABLE_ID),
         )
 
     def _validate_roll_treasure(self, instance: Any, intent: dict[str, Any]) -> None:
@@ -859,7 +862,10 @@ class Dnd2024ExplorationEngine:
                 "type": "intent.submitted", "intent_type": TRAVEL_INTENT_TYPE,
                 "actor_id": plan.actor_id,
                 "submitted_by": str(intent.get("submitted_by") or ""),
-            }, plan.event(rolled=leg.rolled, triggered=leg.triggered, hit=leg.hit)]
+            }, plan.event(
+                rolled=leg.rolled, triggered=leg.triggered, hit=leg.hit,
+                events=leg.events, extra_minutes=leg.extra_minutes,
+            )]
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
@@ -867,6 +873,7 @@ class Dnd2024ExplorationEngine:
                 ),
                 # 给组合根的摘要：它据此推进时钟与位置，而不必认识
                 # ``dnd2024.travel.completed`` 这个具体规则集事件名。
+                # ``world_ops`` 是事件已经声明好的世界写，组合根只负责应用。
                 "travel": {
                     "from_ref": plan.origin,
                     "to_ref": plan.destination,
@@ -876,6 +883,11 @@ class Dnd2024ExplorationEngine:
                     "rolled": leg.rolled,
                     "triggered": leg.triggered,
                     "hit": leg.hit,
+                    "events": [dict(item) for item in leg.events],
+                    "extra_minutes": leg.extra_minutes,
+                    "world_ops": [
+                        dict(op) for item in leg.events for op in item.get("ops") or []
+                    ],
                 },
             }
         if str(intent.get("type") or "") == "exploration.activate_item":

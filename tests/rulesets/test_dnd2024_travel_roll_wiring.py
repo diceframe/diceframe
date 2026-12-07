@@ -28,7 +28,12 @@ from tests.rulesets.test_dnd2024_journey_travel import (
 
 
 class _Always:
-    """A gate that always answers the same ``random()`` value."""
+    """A gate that always answers the same ``random()`` value.
+
+    ``randint`` is the road-event roll, which J5 added to quiet segments. These
+    cases are about the gate and the ledger, so the event roll is pinned to the
+    last row (``empty_road``: no time, no writes) instead of being scripted.
+    """
 
     def __init__(self, value: float) -> None:
         self.value = value
@@ -37,6 +42,9 @@ class _Always:
     def random(self) -> float:
         self.calls += 1
         return self.value
+
+    def randint(self, minimum: int, maximum: int) -> int:
+        return maximum
 
 
 def _two_day_network():

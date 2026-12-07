@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "kind": "event_table",
+  "id": "srd_wilderness_events",
+  "source_ref": "homebrew:composed-for-this-project",
+  "automation_level": "deterministic",
+  "note": "Road incidents written for this project. They describe what else is on the road; they never name creatures, so they cannot change how often the party fights.",
+  "tiers": [
+    {
+      "id": "1-4",
+      "levels": [
+        1,
+        4
+      ]
+    }
+  ],
+  "environments": {
+    "forest": {
+      "1-4": [
+        {
+          "roll": [
+            1,
+            10
+          ],
+          "id": "deer_crossing",
+          "premise": "A doe steps out of the fern and stands in the road, deciding whether you are worse than the trees."
+        },
+        {
+          "roll": [
+            11,
+            22
+          ],
+          "id": "ford_washed_out",
+          "premise": "The ford is gone. The water is waist-deep, still rising, and the next crossing is a day upstream.",
+          "minutes": 240,
+          "outcomes": [
+            {
+              "type": "world_op",
+              "op": {
+                "op": "set_fact",
+                "key": "road.ford_washed_out",
+                "value": true
+              }
+            }
+          ]
+        },
+        {
+          "roll": [
+            23,
+            34
+          ],
+          "id": "charcoal_burners",
+          "premise": "A charcoal burner's camp, the fire still warm, the family gone into the trees until you have passed."
+        },
+        {
+          "roll": [
+            35,
+            48
+          ],
+          "id": "roadside_shrine",
+          "premise": "A shrine of the road god stands where two tracks meet, its offering bowl dry and its paint weathered to nothing.",
+          "outcomes": [
+            {
+              "type": "world_op",
+              "op": {
+                "op": "set_fact",
+                "key": "road.shrine_seen",
+                "value": true
+              }
+            }
+          ]
+        },
+        {
+          "roll": [
+            49,
+            62
+          ],
+          "id": "clay_road",
+          "premise": "Rain comes sideways for an hour and turns the track to clay. Everything takes longer than it should.",
+          "minutes": 120
+        },
+        {
+          "roll": [
+            63,
+            76
+          ],
+          "id": "merchant_caravan",
+          "premise": "A merchant caravan bound the other way, mules head-down, drivers watching your hands rather than your faces."
+        },
+        {
+          "roll": [
+            77,
+            88
+          ],
+          "id": "crossroads_gallows",
+          "premise": "A gallows at the crossroads with a man still on it, and nobody has cut him down.",
+          "outcomes": [
+            {
+              "type": "world_op",
+              "op": {
+                "op": "set_fact",
+                "key": "road.gallows_seen",
+                "value": true
+              }
+            }
+          ]
+        },
+        {
+          "roll": [
+            89,
+            100
+          ],
+          "id": "empty_road",
+          "premise": "Nothing but the wind in the tops and the sound of your own boots."
+        }
+      ]
+    }
+  }
+}

@@ -110,7 +110,7 @@ class EncounterTable:
             environments[name] = rows_by_tier
         return cls(
             environments=environments,
-            tiers=_parse_tiers(payload.get("tiers")),
+            tiers=parse_tiers(payload.get("tiers")),
         )
 
     def rows(self, environment: str, tier: str) -> tuple[TableRow, ...]:
@@ -146,21 +146,13 @@ class EncounterTable:
     def tier_for_levels(self, levels: Sequence[int]) -> str:
         """The band a party's average level falls in; ``""`` when none does."""
 
-        usable = [int(level) for level in levels if int(level) > 0]
-        if not usable:
-            return ""
-        average = sum(usable) / len(usable)
-        bands = self.tiers or _tiers_from_ids(self.environments)
-        for tier_id, low, high in bands:
-            if low <= average <= high:
-                return tier_id
-        return ""
+        return tier_of_levels(self.tiers or tiers_from_ids(self.environments), levels)
 
 
 _TIER_ID_RE = re.compile(r"^(?P<low>\d{1,2})-(?P<high>\d{1,2})$")
 
 
-def _parse_tiers(raw: Any) -> tuple[tuple[str, int, int], ...]:
+def parse_tiers(raw: Any) -> tuple[tuple[str, int, int], ...]:
     if not isinstance(raw, list):
         return ()
     bands: list[tuple[str, int, int]] = []
@@ -177,7 +169,7 @@ def _parse_tiers(raw: Any) -> tuple[tuple[str, int, int], ...]:
     return tuple(bands)
 
 
-def _tiers_from_ids(
+def tiers_from_ids(
     environments: Mapping[str, Mapping[str, Any]],
 ) -> tuple[tuple[str, int, int], ...]:
     """Read ``1-4`` style ids as bands when the table does not declare them."""
@@ -191,6 +183,25 @@ def _tiers_from_ids(
                     str(tier_id), int(match.group("low")), int(match.group("high")),
                 ))
     return tuple(dict.fromkeys(bands))
+
+
+def tier_of_levels(
+    bands: Sequence[tuple[str, int, int]], levels: Sequence[int],
+) -> str:
+    """The band a party's average level falls in; ``""`` when none does.
+
+    Shared by every table that bands by level: the encounter table and the road
+    event table must not disagree about what "1-4" means.
+    """
+
+    usable = [int(level) for level in levels if int(level) > 0]
+    if not usable:
+        return ""
+    average = sum(usable) / len(usable)
+    for tier_id, low, high in bands:
+        if low <= average <= high:
+            return tier_id
+    return ""
 
 
 def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[TableRow, ...]:
