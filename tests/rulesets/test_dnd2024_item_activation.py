@@ -662,7 +662,7 @@ def test_long_rest_recharges_at_dawn_and_short_rest_does_not(
         def randint(self, minimum: int, maximum: int) -> int:
             return maximum
 
-    monkeypatch.setattr(charges_module, "SystemRandom", lambda: FixedRandom())
+    monkeypatch.setattr(charges_module, "server_rng", lambda: FixedRandom())
     runtime, sheet = _runtime_sheet()
     _install_item(runtime, _wand(recharge={"on": "dawn", "amount": 1}))
     _install_item(runtime, _wand(
@@ -710,7 +710,7 @@ def test_corrupt_charge_state_is_isolated_and_audited(
         def randint(self, minimum: int, maximum: int) -> int:
             return maximum
 
-    monkeypatch.setattr(charges_module, "SystemRandom", lambda: FixedRandom())
+    monkeypatch.setattr(charges_module, "server_rng", lambda: FixedRandom())
     runtime, sheet = _runtime_sheet()
     _install_item(runtime, _wand(recharge={"on": "dawn", "amount": 1}))
     _install_item(runtime, _wand(
@@ -786,7 +786,7 @@ def test_short_rest_recharges_dice_amount(monkeypatch: pytest.MonkeyPatch) -> No
         def randint(self, minimum: int, maximum: int) -> int:
             return maximum
 
-    monkeypatch.setattr(charges_module, "SystemRandom", lambda: FixedRandom())
+    monkeypatch.setattr(charges_module, "server_rng", lambda: FixedRandom())
     runtime, sheet = _runtime_sheet()
     _install_item(runtime, _wand(recharge={"on": "short_rest", "amount": "1d6+4"}))
     _carry(sheet, {WAND: 1})
