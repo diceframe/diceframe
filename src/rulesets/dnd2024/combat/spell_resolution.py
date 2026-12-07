@@ -593,13 +593,8 @@ class CombatSpellResolutionMixin:
             "magical": bool(effect.get("magical")),
             "spell_ref": spell_ref,
             "caster_id": actor_id,
-            # S0-TERRAIN1：地面变贵是区域自己的事实，随区域生灭——法术到期，
-            # 泥地也跟着消失。只在声明了才写键，缺省不写，避免给每个区域都
-            # 添一个恒为 false 的字段。
-            **(
-                {"difficult_terrain": True}
-                if effect.get("difficult_terrain") else {}
-            ),
+            # Terrain expires with the zone; only declared zones carry the key.
+            **({"difficult_terrain": True} if effect.get("difficult_terrain") else {}),
             "concentration": bool(effect.get("concentration")),
             "slot_level": slot_level,
             "rounds_left": self._duration_for(
