@@ -95,6 +95,13 @@ shillelagh, true_strike, dissonant_whispers, divine_favor, ensnaring_strike, hun
 GAP-66（`blight` 的植物自动失败）、GAP-67（`finger_of_death` 的僵尸）、
 GAP-68（`disintegrate` 的灰飞不可复活）。
 
+**已落地（2026-12-07，S0-SP7）**：`vampiric_touch`。这是本表里第一条「法术授予一个动作」——
+它需要的不是新意图，而是 capability 的第二个来源（专注实例）。同族的三种形状仍未落地，
+各有各的缺件：`call_lightning` / `sunbeam` 要「再放一次区域」；`spiritual_weapon` /
+`arcane_sword` / `flaming_sphere` / `moonbeam` 要「可移动的召唤物」；`heat_metal` 的物件前提
+转 GAP-72、丢弃转 GAP-73（本片不做）。`witch_bolt` 不在 SRD 5.2.1 的 339 条里，属内容包问题。
+细节见 `S0SP7_SPELL_GRANTED_ACTIONS_TASK_SPEC_2026-12-07.md`。
+
 ### 位移/变形 move（37）
 
 expeditious_retreat, feather_fall, jump, longstrider, alter_self, enlarge_reduce, levitate, misty_step, spider_climb, blink, fly, gaseous_form, haste, slow, passwall, dimension_door, freedom_of_movement, polymorph, reverse_gravity, tree_stride, telekinesis, wind_walk, move_earth, etherealness, plane_shift, teleport, teleportation_circle, word_of_recall, transport_via_plants, shapechange, true_polymorph, animal_shapes, control_water, control_weather, maze, banishment, astral_projection
