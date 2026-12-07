@@ -3639,6 +3639,11 @@ validate → resolve → events → reducer
 或法术位环阶，合法性仍由战斗方法根据权威状态判定。
 `combat/martial_actions.py` 负责能力授予的连击、自疗与移动，以及武僧命中效果；
 `combat/stealth_actions.py` 供普通躲藏与能力躲藏共用前提和结算。
+`combat/terrain.py` 只回答一件事：这条路贵多少。困难地形是区域落地的一份场地事实
+（`zones[].difficult_terrain`），但**计价在移动层**——它按经过的格子逐格收钱，不产生
+事件、不挑成员、不按回合结算，所以它不是结算声明。地图没有垂直轴，"飞行"在
+`statblock.movement_budget` 里就是"腿更快"，因此价格与预算必须由同一种速度出资：
+`statblock.movement_mode` 从同一份 `speeds` 推出这笔预算由走还是飞付款，地形价只落在走的那一侧。
 
 `combat/engine.py` 本身只保留意图入口（校验、结算、批次应用）、投影入口、遭遇预设，
 以及回合、经济与位置的小工具；它自己的三块规则面拆成同级 mixin：

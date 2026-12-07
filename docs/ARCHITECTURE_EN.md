@@ -3712,6 +3712,13 @@ validate the choice against authoritative state.
 `combat/martial_actions.py` owns granted strikes, self-healing and movement, and Monk hit
 conditions. `combat/stealth_actions.py` shares Hide eligibility and settlement between
 ordinary and capability-granted Hide actions.
+`combat/terrain.py` answers one question: what does this path cost. Difficult terrain is a
+field fact a zone carries (`zones[].difficult_terrain`), but **the price is charged in the
+movement layer** — one foot per foot actually crossed, with no events, no members, and no
+turn-boundary settlement, so it is not a settlement declaration. The map has no vertical
+axis, so "flying" in `statblock.movement_budget` means "faster legs"; the price and the
+budget therefore have to be funded by the same speed. `statblock.movement_mode` derives
+from the same `speeds` map which speed paid for the budget, and only the walking side pays.
 
 `combat/engine.py` itself keeps only the intent surface (validation, resolution, and batch
 application), the projection entry point, encounter presets, and the small turn, economy,
