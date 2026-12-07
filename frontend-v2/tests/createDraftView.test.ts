@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   route: { query: { return_to: 'library', adventure_id: 'core:story', module_id: 'core' } as Record<string, string> },
   router: { push: vi.fn(), resolve: vi.fn(() => ({ href: '/adventures' })) },
   apiPaths: [] as string[],
+  // 置为 true 时规则详情请求永不返回，用来验证页面就绪不被它挡住。
+  hangRuleDetail: false,
 }))
 
 vi.mock('vue-router', () => ({ useRoute: () => mocks.route, useRouter: () => mocks.router }))
@@ -30,6 +32,7 @@ vi.mock('../src/api/client', () => ({ api: vi.fn(async (path: string) => {
     { rule_id: 'dnd5e', rule_name: 'D&D 5e 轻量规则' },
     { rule_id: 'gal_narrative', rule_name: 'GAL Narrative Preview' },
   ] }
+  if (path.startsWith('/rules/') && mocks.hangRuleDetail) return new Promise(() => {})
   if (path.startsWith('/rules/dnd5e?')) return { ok: true, rule: {
     rule_id: 'dnd5e',
     rule_name: 'D&D 5e 轻量规则',
@@ -68,6 +71,7 @@ describe('CreateView draft restoration', () => {
     setCreateDraftSession(null)
     mocks.router.push.mockReset()
     mocks.route.query = { return_to: 'library', adventure_id: 'core:story', module_id: 'core' }
+    mocks.hangRuleDetail = false
   })
 
   it('keeps GAL in the rule selector without a separate experimental checkbox', async () => {
@@ -329,6 +333,28 @@ describe('CreateView draft restoration', () => {
     expect(restored.ruleDetail?.rule_id).toBe('dnd5e')
     expect(restored.ruleAttrs).toHaveLength(2)
     expect(restored.attrTotal).toBe(72)
+    second.unmount()
+  })
+
+  it('does not hold the page behind a rule detail request that never answers', async () => {
+    mocks.route.query = {}
+    i18n.global.locale.value = 'zh-CN'
+    const first = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    ;(first.vm as any).selectRule('dnd5e')
+    ;(first.vm as any).step = 3
+    await flushPromises()
+    first.unmount()
+
+    // 恢复草稿后要补拉规则详情；`api()` 没有超时，这一次请求可以永远不返回。
+    mocks.hangRuleDetail = true
+    const second = mount(CreateView, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    const restored = second.vm as any
+    expect(restored.activeRule).toBe('dnd5e')
+    expect(restored.ruleDetail).toBeNull()
+    expect(restored.catalogueReady).toBe(true)
+    expect(restored.draftReady).toBe(true)
     second.unmount()
   })
 

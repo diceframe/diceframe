@@ -323,7 +323,9 @@ function finish() {
     portrait: portrait.value ? { ...portrait.value } : null,
     ...(voiceProfile.value ? { voice_profile: voiceProfile.value } : {}),
     identity,
-    attributes: hasRuleAttrs.value ? { ...attrs.value } : {},
+    // 规则详情没到（或加载失败）不等于"规则没有属性"：watcher 用 ruleMeta 区分这两种
+    // 状态，提交时要用同一个判据，否则导入角色的属性会被静默清空。
+    attributes: hasRuleAttrs.value || !props.ruleMeta ? { ...attrs.value } : {},
     skills: skills.value.filter(s => s.name?.trim()).map(skillToPayload),
     equipment: equipment.value.filter(it => String(it.name || '').trim()).map(it => ({
       name: String(it.name).trim(), type: it.type || 'weapon', damage: Number(it.damage) || 0,

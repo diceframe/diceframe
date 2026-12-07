@@ -65,6 +65,24 @@ describe('CharacterWizard attribute rules and edge cases', () => {
     expect(submitted.attributes).toEqual({})
   })
 
+  it('keeps an imported card\'s attributes when the rule schema never arrives', async () => {
+    const attributes = { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }
+    const wrapper = mount(CharacterWizard, {
+      global: { plugins: [i18n], stubs },
+      props: {
+        // 请求失败或还没返回：规则详情是空的，但这不是"规则没有属性"。
+        ruleMeta: null,
+        ruleAttrs: [],
+        attrTotal: 60,
+        initial: { character_name: '旧卡角色', attributes, skills: [] },
+      },
+    })
+    for (let step = 0; step < 4; step += 1) await wrapper.get('.wizard-actions .primary').trigger('click')
+
+    const submitted = wrapper.emitted('submit')?.[0]?.[0] as { attributes: Record<string, number> }
+    expect(submitted.attributes).toEqual(attributes)
+  })
+
   it('recovers cleanly when ruleAttrs arrive asynchronously and allows random legal distribution', async () => {
     const wrapper = mount(CharacterWizard, {
       global: { plugins: [i18n], stubs },

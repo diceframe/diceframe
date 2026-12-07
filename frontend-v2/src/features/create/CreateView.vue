@@ -800,13 +800,17 @@ onMounted(async () => {
       restoreDraft(savedDraft)
       await nextTick()
       restoringDraft.value = false
-      // restoringDraft 期间 activeRule/gameLanguage watcher 会被跳过且不会重放，
-      // 这里必须显式补拉当前规则详情，否则 ruleDetail 会一直停在 null。
-      await loadRuleDetail(activeRule.value, gameLanguage.value)
     }
     void moduleApi.list().then(result => { modules.value = result.modules || [] }).catch(() => {})
     catalogueReady.value = true
     draftReady.value = true
+    if (savedDraft) {
+      // restoringDraft 期间 activeRule/gameLanguage watcher 会被跳过且不会重放，
+      // 这里必须显式补拉当前规则详情，否则 ruleDetail 会一直停在 null。
+      // 不等它：`api()` 没有超时，页面就绪不该被一次规则请求挡住；向导打开时
+      // `openLegacyWizard` 发现 ruleDetail 与当前规则不匹配还会再补拉一次。
+      void loadRuleDetail(activeRule.value, gameLanguage.value)
+    }
   } catch (e: unknown) {
     error.value = errorMessage(e)
   }
