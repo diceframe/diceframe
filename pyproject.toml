@@ -138,6 +138,7 @@ files = [
     "src/rulesets/dnd2024/combat/defensive_tactics.py",
     "src/rulesets/dnd2024/combat/attack_resolution.py",
     "src/rulesets/dnd2024/combat/attack_riders.py",
+    "src/rulesets/dnd2024/combat/check_modes.py",
     "src/rulesets/dnd2024/combat/flanking.py",
     "src/rulesets/dnd2024/combat/saving_throws.py",
     "src/rulesets/dnd2024/combat/validation_attack.py",

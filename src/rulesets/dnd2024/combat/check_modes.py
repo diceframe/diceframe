@@ -2,7 +2,7 @@
 from __future__ import annotations
 from src.engine.modules import ruleset_runtime
 
-from typing import Any
+from typing import Any, Mapping
 
 from src.engine.modules.check_modes import scoped
 
@@ -74,7 +74,7 @@ def damage_roll_penalty(
 
 
 def condition_flags(
-    registry: dict[str, dict[str, Any]], conditions: dict[str, Any],
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Aggregate the registry-declared mechanical flags a condition set carries.
 
@@ -463,8 +463,12 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
     # 预览循环是"每种武器 × 每个目标"一条，逐个读选项会把整份状态拷贝同样多次。
     options = option_values_from_state(state)
     scope = context_id(engine, instance)
-    result = {"kind": "d20_keep_high_low", "scope": "combat_attack", "context_id": scope,
-              "blocked_reason": "", "previews": []}
+    # 显式注解：让 ``previews`` 保持 list 语义。不注解时 mypy 会从
+    # ``[]`` 与其它 str 值联合推断出 ``Sequence[str]``，append 就报错。
+    result: dict[str, Any] = {
+        "kind": "d20_keep_high_low", "scope": "combat_attack", "context_id": scope,
+        "blocked_reason": "", "previews": [],
+    }
     if combat.get("status") != "active":
         result["blocked_reason"] = "combat_required"
         return result
