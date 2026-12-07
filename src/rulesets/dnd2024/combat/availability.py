@@ -1438,7 +1438,7 @@ class CombatAvailabilityMixin:
         生物身上的给**点**（`anchored_on_target`），源点在施法者身上的给**角**
         （`apex.needs_direction`，锥/线/贴面立方）。两者都假的（`origin_mode:
         self` 的球）没有任何可表达的选择，排除掉——那一档等于“照放不误”，正是
-        §8.1 测到的自伤坑。判据只有 `spatial` 一处，不在这里另写一份。
+        §8.1 测到的自伤坑。判据只有 `apex` 一处，不在这里另写一份。
         """
 
         options: list[tuple[str, int]] = []

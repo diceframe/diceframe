@@ -89,7 +89,7 @@ describe('turned templates', () => {
  * The apex is no longer the footprint centre. If the panel kept drawing from the
  * centre, the picture and the settlement would differ by 3 cells on a straight
  * aim and 5 on a diagonal -- the overlay would promise a cell the cast does not
- * reach, and hide one it does. These cases mirror `spatial.turn_origin`: the
+ * reach, and hide one it does. These cases mirror `apex.turn_origin`: the
  * clear apex closest to the aim, midpoints for the axes and corners for the
  * diagonals.
  */

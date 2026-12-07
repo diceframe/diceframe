@@ -462,8 +462,10 @@ export function footprintApexes(token: BattleToken | null): GridPoint[] {
   if (!coord || typeof coord.x !== 'number' || typeof coord.y !== 'number') return []
   const x = coord.x
   const y = coord.y
-  const w = token?.footprint?.w ?? 1
-  const h = token?.footprint?.h ?? 1
+  // Clamp malformed footprints the same way the engine's `apex.footprint_apexes`
+  // does (`max(1, ...)`): a 0 must never fold every apex onto the anchor.
+  const w = Math.max(1, Number(token?.footprint?.w) || 1)
+  const h = Math.max(1, Number(token?.footprint?.h) || 1)
   return [
     { x: x + w / 2, y },
     { x, y: y + h / 2 },
@@ -508,8 +510,8 @@ function clipSide(points: GridPoint[], side: (p: GridPoint) => number): GridPoin
 function coveredCells(points: GridPoint[], token: BattleToken): number {
   const coord = token.coord
   const y = typeof coord.y === 'number' ? coord.y : 0
-  const w = token.footprint?.w ?? 1
-  const h = token.footprint?.h ?? 1
+  const w = Math.max(1, Number(token.footprint?.w) || 1)
+  const h = Math.max(1, Number(token.footprint?.h) || 1)
   let polygon = points
   for (const side of [
     (p: GridPoint) => p.x - coord.x,

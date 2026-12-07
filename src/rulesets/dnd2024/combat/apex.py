@@ -263,7 +263,7 @@ def _angle_delta(a: float, b: float) -> float:
 
 def require_turned_apex(
     combat: Mapping[str, Any], actor_id: str, area: Mapping[str, Any],
-    point: Mapping[str, float], direction: float | None,
+    point: Mapping[str, float] | None, direction: float | None,
 ) -> None:
     """Hold an explicit ``area_origin`` to the candidate table's own rules.
 
