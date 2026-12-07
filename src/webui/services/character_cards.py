@@ -230,6 +230,11 @@ def _to_character_card(character: dict, source: str = "") -> dict[str, Any]:
         value = cs.get(key, character.get(key))
         if isinstance(value, dict):
             card[key] = copy.deepcopy(value)
+    from src.engine.roleplay_profile import normalize_roleplay_profile
+
+    rp_value = normalize_roleplay_profile(cs.get("roleplay_profile", character.get("roleplay_profile")))
+    if rp_value:
+        card["roleplay_profile"] = rp_value
     # 插件导入的卡带来源标记（source_plugin / plugin_content_id），保存时必须透传；
     # 否则卸载清理按 source_plugin 过滤会匹配不到，插件卡成了无法清理的残留。
     for key in ("source_plugin", "plugin_content_id", "raw_sillytavern"):
@@ -515,6 +520,17 @@ def update_character_card(
                 updated.pop("portrait", None)
             elif isinstance(patch["portrait"], dict):
                 updated["portrait"] = patch["portrait"]
+        if "roleplay_profile" in patch:
+            from src.engine.roleplay_profile import validate_roleplay_profile
+
+            try:
+                rp = validate_roleplay_profile(patch["roleplay_profile"])
+            except ValueError as exc:
+                return {"ok": False, "error": str(exc), "error_code": "invalid_roleplay_profile"}
+            if rp is None:
+                updated.pop("roleplay_profile", None)
+            else:
+                updated["roleplay_profile"] = rp
         if expected_owner_scope is not None:
             updated["owner_scope"] = expected_owner_scope
             if len(json.dumps(updated, ensure_ascii=False).encode("utf-8")) > 256 * 1024:

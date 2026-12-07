@@ -12,7 +12,7 @@ import {
 } from '@/utils/localCardVault'
 import LocalCardVaultPanel from './LocalCardVaultPanel.vue'
 import SheetProposalsPanel from './SheetProposalsPanel.vue'
-import type { CharacterCard, CharacterCardsResponse, CharacterItem, CharacterListResponse, CharacterPortrait, CharacterSchemaResponse, CharacterSheet, CharacterSkill, JsonObject, Player, RuleMeta, RulesResponse, RuleSummary, SkillSpec, WorldListResponse, WorldSummary } from '@/api/types'
+import type { CharacterCard, CharacterCardsResponse, CharacterItem, CharacterListResponse, CharacterPortrait, CharacterSchemaResponse, CharacterSheet, CharacterSkill, JsonObject, Player, RoleplayProfile, RuleMeta, RulesResponse, RuleSummary, SkillSpec, WorldListResponse, WorldSummary } from '@/api/types'
 import { readCurrentGame } from '@/stores/gameContext'
 import { importTavernCard } from '@/utils/characterImport'
 import { useToast } from '@/composables/useToast'
@@ -26,6 +26,7 @@ import ItemEditor from '@/components/admin/ItemEditor.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import PortraitPicker from '@/components/admin/PortraitPicker.vue'
 import VoicePicker from '@/components/common/VoicePicker.vue'
+import RoleplayProfileEditor from '@/components/common/RoleplayProfileEditor.vue'
 import RulesetAdvancementHost from '@/features/rulesets/RulesetAdvancementHost.vue'
 import RulesetExperienceHost from '@/features/rulesets/RulesetExperienceHost.vue'
 import RulesetCharacterCenterHost from '@/features/rulesets/RulesetCharacterCenterHost.vue'
@@ -60,6 +61,7 @@ interface CharacterEditForm {
   identityValues: Record<string, string>
   portrait?: CharacterPortrait | null
   voice_profile?: string
+  roleplay_profile?: RoleplayProfile | null
 }
 interface LevelUpState { player: import('@/api/types').Player; levelUpPoints: number }
 interface NpcPortraitEdit { npcId: string; name: string; portrait?: CharacterPortrait | null; voice_profile: string }
@@ -73,6 +75,7 @@ interface CardEditForm {
   gold: number
   goldText: string
   portrait?: CharacterPortrait | null
+  roleplay_profile?: RoleplayProfile | null
   rule_id?: string
 }
 interface CharacterCardPatch extends JsonObject {
@@ -83,6 +86,7 @@ interface CharacterCardPatch extends JsonObject {
   background: string
   gold: number
   portrait?: CharacterPortrait | null
+  roleplay_profile?: JsonObject | null
 }
 interface ProfessionalEditTarget {
   runtimeId: string
@@ -111,6 +115,7 @@ interface UpdateCharacterPayload extends JsonObject {
   key_items?: CharacterItem[]
   portrait?: CharacterPortrait | null
   voice_profile?: string | null
+  roleplay_profile?: JsonObject | null
 }
 
 const toast = useToast()
@@ -666,6 +671,7 @@ function openEdit(p: import('@/api/types').Player) {
     identityValues: Object.fromEntries(fields.map((f: IdentityField) => [f.key, getIdentityValue(cs, f)])),
     portrait: cs.portrait ? { ...cs.portrait } : undefined,
     voice_profile: String((cs as Record<string, unknown>).voice_profile || ''),
+    roleplay_profile: cs.roleplay_profile ? { ...cs.roleplay_profile, speech_styles: [...(cs.roleplay_profile.speech_styles || [])] } : null,
   }
 }
 
@@ -725,6 +731,14 @@ async function saveCharacter() {
       resources: { hp: { current: hpCurrent, max: hpMax, min: 0 } },
       portrait: e.portrait ? { ...e.portrait } : null,
       voice_profile: e.voice_profile ? e.voice_profile : null,
+      roleplay_profile: e.roleplay_profile
+        ? {
+            speech_styles: [...(e.roleplay_profile.speech_styles || [])],
+            catchphrase: e.roleplay_profile.catchphrase || '',
+            social_tendency: e.roleplay_profile.social_tendency || '',
+            sample_lines: e.roleplay_profile.sample_lines || '',
+          }
+        : null,
     }
     e.fields.forEach((f: IdentityField) => setIdentityUpdate(updates, f, e.identityValues[f.key]))
     updates.identity = updates.identity || {}
@@ -851,6 +865,7 @@ function openCardEdit(c: CharacterCard) {
     gold: Number(c.gold ?? 30),
     goldText: currencyAmountToInputText(Number(c.gold ?? 30), ruleMeta.value.currency_system || null),
     portrait: c.portrait ? { ...c.portrait } : undefined,
+    roleplay_profile: c.roleplay_profile ? { ...c.roleplay_profile, speech_styles: [...(c.roleplay_profile.speech_styles || [])] } : null,
     rule_id: c.rule_id,
   }
 }
@@ -885,6 +900,14 @@ async function saveCardEdit() {
       background: e.background.trim(),
       gold: parsedGold,
       portrait: e.portrait ? { ...e.portrait } : null,
+      roleplay_profile: e.roleplay_profile
+        ? {
+            speech_styles: [...(e.roleplay_profile.speech_styles || [])],
+            catchphrase: e.roleplay_profile.catchphrase || '',
+            social_tendency: e.roleplay_profile.social_tendency || '',
+            sample_lines: e.roleplay_profile.sample_lines || '',
+          }
+        : null,
     }
     const r = await api<{ ok?: boolean; error?: string }>(`/character-cards/${encodeURIComponent(e.card_id)}`, { method: 'PUT', body: JSON.stringify(patch) })
     if (!r.ok) throw new Error(r.error || t('saveFailed'))
@@ -1271,6 +1294,7 @@ async function onWizardChainCancel() {
         <label>{{ t('skills') }}</label>
         <SkillEditor v-model="edit.skills" :pool="skillPool" :meta="ruleMeta" :attributes="edit.attributes" />
         <label>{{ t('backgroundStory') }}<textarea rows="3" v-model="edit.background"></textarea></label>
+        <RoleplayProfileEditor v-model="edit.roleplay_profile" compact />
       </section>
       <section class="char-edit-section">
         <h4 class="char-edit-section-title"><GameGlyph name="backpack" :size="14" /><span>{{ t('equipmentAndInventory') }}</span></h4>
@@ -1301,6 +1325,7 @@ async function onWizardChainCancel() {
       <label>{{ t('skills') }}</label>
       <SkillEditor v-model="editCard.skills" :pool="skillPool" :meta="ruleMeta" />
       <label>{{ t('background') }}<textarea rows="4" v-model="editCard.background"></textarea></label>
+      <RoleplayProfileEditor v-model="editCard.roleplay_profile" compact />
       <label>{{ t('initialMoney') }}{{ editableUnitSuffix }}<input type="text" inputmode="decimal" v-model="editCard.goldText" :step="currencyInputStep(ruleMeta.currency_system || null)"></label>
       <template #actions>
         <button @click="editCard = null">{{ t('cancel') }}</button>

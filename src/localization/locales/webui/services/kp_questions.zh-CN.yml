@@ -11,3 +11,8 @@
   question_required: "请输入要询问 GM 的问题"
   run_read_only: "本局已结团或正在准备结团，问答未写入 / This run is read-only"
   visibility_invalid: "询问可见范围无效"
+  negotiation_limit_reached: "本次申诉已达轮次上限，请接受当前裁定或进入下一回合"
+  appeal_round_limit_reached: "本回合申诉次数已达上限（每回合最多 2 次），请先推进当前回合"
+  ruling_memo_required: "没有可采纳的裁决备忘"
+  ruling_round_limit_reached: "本回合已采纳的桌外裁决已达上限，请先推进当前回合"
+  ruling_save_failed: "裁决备忘保存失败，请稍后重试"

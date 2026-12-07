@@ -6,7 +6,7 @@ import Modal from '@/components/ui/Modal.vue'
 import { useLocale } from '@/composables/useLocale'
 import { useScheduledPoll } from '@/composables/usePollScheduler'
 import { aiSeatCopy, aiSeatReason } from './copy'
-import type { AISeatResponse, AISeatSettings, AISeatStyle } from './types'
+import type { AISeatResponse, AISeatSettings, AISeatSpeechMode, AISeatStyle, AISeatView } from './types'
 import { parseAISeatResponse } from './types'
 
 const props = withDefaults(defineProps<{ gameKey: string; runId: string; players: Player[]; isGm: boolean; preview?: boolean; round?: number; active?: boolean; refreshSignal?: string | number }>(), { active: true })
@@ -17,11 +17,23 @@ const visible = computed(() => props.isGm && !props.preview && Boolean(props.gam
 const state = ref<AISeatResponse | null>(null), error = ref(''), busy = ref(false)
 const editorOpen = ref(false), editedUid = ref<string | undefined>(), editRevision = ref(0)
 const provider = ref(''), model = ref(''), style = ref<AISeatStyle | ''>('')
+const speechMode = ref<AISeatSpeechMode | ''>(''), customNote = ref('')
 let epoch = 0
 const base = computed(() => `/games/${encodeURIComponent(props.gameKey)}/ai-seats`)
 const providerRef = computed(() => provider.value || state.value?.defaults.provider_ref || state.value?.application?.provider_ref || '')
 const models = computed(() => state.value?.providers.find(p => p.id === providerRef.value)?.models || [])
+const speechModeChoices = computed<AISeatSpeechMode[]>(() => state.value?.speech_modes?.length ? state.value.speech_modes : ['action_and_dialogue', 'action_only'])
 const editorName = computed(() => editedUid.value === undefined ? copy.value.defaults : props.players.find(p => p.user_id === editedUid.value)?.character_name || editedUid.value)
+function hasRoleplayVoice(seat?: AISeatView): boolean {
+  const rp = seat?.roleplay_profile
+  if (!rp) return false
+  return Boolean(
+    (rp.speech_styles && rp.speech_styles.length > 0)
+    || (rp.catchphrase && rp.catchphrase.trim())
+    || (rp.social_tendency && rp.social_tendency.trim())
+    || (rp.sample_lines && rp.sample_lines.trim()),
+  )
+}
 const attentionCount = computed(() => props.players.reduce((count, player) => {
   if (player.control?.mode !== 'ai') return count
   const seat = state.value?.seats[player.user_id]
@@ -63,14 +75,24 @@ function open(uid?: string) {
   if (!state.value) return
   editedUid.value = uid
   const settings = uid === undefined ? state.value.defaults : state.value.seats[uid]?.settings || {}
-  provider.value = settings.provider_ref || ''; model.value = settings.model || ''; style.value = settings.style || ''
+  provider.value = settings.provider_ref || ''
+  model.value = settings.model || ''
+  style.value = settings.style || ''
+  speechMode.value = settings.speech_mode || ''
+  customNote.value = settings.custom_note || ''
   editRevision.value = state.value.revision; error.value = ''; editorOpen.value = true
 }
 function resetProvider() { model.value = '' }
 async function save() {
   const current = epoch, url = `${base.value}/${editedUid.value === undefined ? 'defaults' : `seats/${encodeURIComponent(editedUid.value)}`}`
   busy.value = true; error.value = ''
-  const settings: AISeatSettings = { provider_ref: provider.value || null, model: model.value.trim() || null, style: style.value || null }
+  const settings: AISeatSettings = {
+    provider_ref: provider.value || null,
+    model: model.value.trim() || null,
+    style: style.value || null,
+    speech_mode: speechMode.value || null,
+    custom_note: customNote.value.trim() || null,
+  }
   try {
     const result = parseAISeatResponse(await api<unknown>(url, { method: 'PUT', body: JSON.stringify({ settings, expected_revision: editRevision.value }) }))
     if (current === epoch) { state.value = result; editorOpen.value = false; emit('changed') }
@@ -98,7 +120,15 @@ async function retry(uid: string) {
       <li v-for="player in players" :key="player.user_id">
         <div class="ai-seat-heading"><strong>{{ player.character_name || player.user_id }}</strong><button :data-testid="`configure-${player.user_id}`" :disabled="busy" @click="open(player.user_id)">{{ copy.configure }}</button></div>
         <template v-if="state.seats[player.user_id]">
-          <p>{{ state.seats[player.user_id]!.provider_name || '—' }} · {{ state.seats[player.user_id]!.model || '—' }} · {{ copy[state.seats[player.user_id]!.style || 'character'] }}</p>
+          <p>
+            {{ state.seats[player.user_id]!.provider_name || '—' }} · {{ state.seats[player.user_id]!.model || '—' }} · {{ copy[state.seats[player.user_id]!.style || 'character'] }} · {{ copy[state.seats[player.user_id]!.speech_mode || 'action_and_dialogue'] }}
+          </p>
+          <p class="hint">
+            {{ hasRoleplayVoice(state.seats[player.user_id]) ? copy.roleplayLinked : copy.roleplayUnset }}
+          </p>
+          <p v-if="state.seats[player.user_id]!.custom_note" class="seat-custom-note">
+            {{ state.seats[player.user_id]!.custom_note }}
+          </p>
           <small>{{ state.seats[player.user_id]!.inherits ? copy.inherited : copy.override }}</small>
           <p v-if="!state.seats[player.user_id]!.ready" class="error" role="status">{{ reason(state.seats[player.user_id]!.reason) }}</p>
           <template v-if="player.control?.mode === 'ai'">
@@ -122,6 +152,8 @@ async function retry(uid: string) {
         <label>{{ copy.provider }}<select v-model="provider" data-testid="provider" @change="resetProvider"><option value="">{{ editedUid === undefined ? copy.inheritApp : copy.inheritGame }}</option><option v-for="item in state?.providers" :key="item.id" :value="item.id">{{ item.name }}</option><option v-if="provider && !state?.providers.some(p => p.id === provider)" :value="provider" disabled>{{ provider }} · {{ copy.unavailable }}</option></select></label>
         <label>{{ copy.model }}<select v-if="models.length" v-model="model" data-testid="model"><option value="">{{ editedUid === undefined ? copy.inheritApp : copy.inheritGame }}</option><option v-for="item in models" :key="item" :value="item">{{ item }}</option><option v-if="model && !models.includes(model)" :value="model" disabled>{{ model }} · {{ copy.unavailable }}</option></select><input v-else v-model="model" data-testid="model" maxlength="160" :placeholder="editedUid === undefined ? copy.inheritApp : copy.inheritGame" /></label>
         <label>{{ copy.style }}<select v-model="style" data-testid="style"><option value="">{{ editedUid === undefined ? copy.inheritApp : copy.inheritGame }}</option><option v-for="item in state?.styles" :key="item" :value="item">{{ copy[item] }}</option></select></label>
+        <label>{{ copy.speechMode }}<select v-model="speechMode" data-testid="speech-mode"><option value="">{{ editedUid === undefined ? copy.inheritApp : copy.inheritGame }}</option><option v-for="item in speechModeChoices" :key="item" :value="item">{{ copy[item] }}</option></select></label>
+        <label>{{ copy.customNote }}<textarea v-model="customNote" data-testid="custom-note" rows="2" maxlength="200" :placeholder="copy.customNotePlaceholder" /><small class="hint">{{ copy.customNoteHint }}</small></label>
         <p class="hint">{{ copy.unchanged }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
         <div class="ai-seat-actions"><button type="submit" data-testid="save" :disabled="busy">{{ copy.save }}</button><button type="button" :disabled="busy" @click="editorOpen = false">{{ copy.cancel }}</button><button type="button" :disabled="busy" @click="open(editedUid)">{{ copy.reload }}</button></div>
@@ -138,8 +170,9 @@ async function retry(uid: string) {
 .ai-seat-list { list-style:none; padding:0; margin:0; }
 .ai-seat-list li { border-top:1px solid var(--border-color, #8883); padding:.8rem 0; }
 .error,[role=alert] { color:var(--error-color, #bd5252); }
+.seat-custom-note { font-size:.84rem; padding:.35rem .55rem; border-left:2px solid var(--df-accent, #d4a656); background:color-mix(in srgb, var(--df-accent, #d4a656) 8%, transparent); border-radius:.25rem; }
 label { display:flex; flex-direction:column; gap:.4rem; margin-bottom:.8rem; }
-select,input { width:100%; min-width:0; padding:.55rem; border-radius:.4rem; }
+select,input,textarea { width:100%; min-width:0; padding:.55rem; border-radius:.4rem; }
 button { padding:.35rem .55rem; white-space:normal; }
 form { max-width:100%; }
 </style>

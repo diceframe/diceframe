@@ -26,6 +26,7 @@ static-v2/assets/
 static-v2/index.html
 static-v2/avatars/
 static-v2/ui/
+static-v2/town-assets/
 src/webui/assistant_knowledge_index.json
 
 # 运行日志

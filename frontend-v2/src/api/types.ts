@@ -88,6 +88,13 @@ export interface CurrencySystem {
   units: CurrencyUnit[]
 }
 
+export interface RoleplayProfile {
+  speech_styles?: string[]
+  catchphrase?: string
+  social_tendency?: string
+  sample_lines?: string
+}
+
 export interface CharacterSheet {
   character_name?: string
   race?: string
@@ -96,6 +103,7 @@ export interface CharacterSheet {
   xp?: number
   level_up_points?: number
   background?: string
+  roleplay_profile?: RoleplayProfile | null
   identity?: CharacterIdentity
   resources?: Record<string, CharacterResource>
   currency?: { amount?: number }
@@ -2005,6 +2013,39 @@ export interface KpQuestionResponse {
   round_number: number
   provider_used?: string
   total_tokens?: number
+}
+
+export type KpNegotiationStance = 'open' | 'ruling_stands' | 'rule_path' | 'clarified'
+
+export interface KpNegotiateResponse {
+  ok: boolean
+  kind: 'kp_negotiation'
+  reply: string
+  stance: KpNegotiationStance
+  ruling_memo: string
+  condition: string
+  turn_number: number
+  max_turns: number
+  turns_remaining: number
+  appeals_used?: number
+  max_appeals?: number
+  is_multiplayer?: boolean
+  visibility?: 'private' | 'party'
+  exchange?: TableTalkExchange | null
+  round_number: number
+  provider_used?: string
+  total_tokens?: number
+}
+
+export interface KpAdoptRulingResponse {
+  ok: boolean
+  kind: 'kp_negotiation_ruling'
+  directive_id: string
+  target_round: number
+  ruling_memo: string
+  condition: string
+  visibility: 'party'
+  exchange?: TableTalkExchange | null
 }
 
 export interface TableTalkExchange {

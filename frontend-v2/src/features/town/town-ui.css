@@ -1,0 +1,741 @@
+/* ==========================================================================
+   DiceFrame Worlds — Dual-Theme Tabletop RPG UI
+   1. Obsidian Brass (深墨鎏金夜色)
+   2. Parchment Daylight (暖羊皮白昼 — Full AAA Walnut-Ink Contrast)
+   ========================================================================== */
+
+:root,
+[data-town-theme='obsidian'] {
+  --tw-obsidian: #0f141e;
+  --tw-obsidian-soft: rgba(17, 23, 35, 0.9);
+  --tw-obsidian-deep: rgba(11, 15, 23, 0.94);
+  --tw-stage-bg: linear-gradient(180deg, rgba(16, 22, 34, 0.98) 0%, rgba(11, 15, 24, 0.99) 100%);
+  --tw-surface-top: rgba(22, 29, 43, 0.95);
+  --tw-surface-bottom: rgba(14, 19, 29, 0.96);
+  --tw-glass-top: rgba(19, 25, 38, 0.92);
+  --tw-glass-bottom: rgba(12, 16, 25, 0.94);
+  --tw-input-bg: rgba(9, 13, 20, 0.85);
+  --tw-surface-card: rgba(20, 27, 40, 0.92);
+  --tw-surface-2: rgba(24, 32, 48, 0.92);
+  --tw-border-soft: rgba(212, 166, 86, 0.28);
+  --tw-ink-strong: #f5efe0;
+  --tw-ink-muted: #c0b6a0;
+  --tw-btn-top: rgba(35, 44, 62, 0.94);
+  --tw-btn-bottom: rgba(22, 28, 42, 0.96);
+  --tw-btn-hover-top: rgba(48, 59, 82, 0.96);
+  --tw-btn-hover-bottom: rgba(28, 36, 52, 0.98);
+  --tw-brass: #d4a656;
+  --tw-brass-bright: #f2cf83;
+  --tw-brass-dim: rgba(212, 166, 86, 0.34);
+  --tw-brass-faint: rgba(212, 166, 86, 0.14);
+  --tw-parchment: #f5efe0;
+  --tw-parchment-muted: #c0b6a0;
+  --tw-parchment-dim: #8a8374;
+  --tw-jade: #34d399;
+  --tw-crimson: #e05a5a;
+  --tw-indigo: #818cf8;
+  --tw-backdrop: rgba(6, 9, 16, 0.68);
+  --tw-bubble-bg: linear-gradient(180deg, rgba(20, 26, 39, 0.96) 0%, rgba(13, 18, 28, 0.97) 100%);
+  --tw-bubble-tail: rgba(14, 19, 30, 0.97);
+  --tw-bubble-text: #fffaf0;
+  --tw-bubble-mind-text: #edd8a8;
+  --tw-shadow-game: 0 14px 36px rgba(4, 7, 14, 0.58), inset 0 1px 0 rgba(242, 207, 131, 0.14);
+  --tw-radius-md: 12px;
+  --tw-radius-lg: 16px;
+}
+
+[data-town-theme='parchment'] {
+  --tw-obsidian: #ede3cf;
+  --tw-obsidian-soft: rgba(250, 244, 232, 0.96);
+  --tw-obsidian-deep: rgba(242, 233, 214, 0.97);
+  --tw-stage-bg: linear-gradient(180deg, #f3e8d2 0%, #e7d8ba 100%);
+  --tw-surface-top: rgba(253, 248, 238, 0.98);
+  --tw-surface-bottom: rgba(243, 233, 214, 0.98);
+  --tw-glass-top: rgba(252, 247, 236, 0.96);
+  --tw-glass-bottom: rgba(242, 232, 212, 0.96);
+  --tw-input-bg: rgba(255, 253, 247, 0.96);
+  --tw-surface-card: rgba(252, 247, 236, 0.98);
+  --tw-surface-2: rgba(245, 236, 218, 0.96);
+  --tw-border-soft: rgba(138, 94, 34, 0.34);
+  --tw-ink-strong: #23190f;
+  --tw-ink-muted: #523e29;
+  --tw-btn-top: rgba(248, 240, 223, 0.98);
+  --tw-btn-bottom: rgba(235, 221, 196, 0.98);
+  --tw-btn-hover-top: rgba(255, 250, 238, 1);
+  --tw-btn-hover-bottom: rgba(242, 229, 204, 1);
+  --tw-brass: #96631c;
+  --tw-brass-bright: #73480e;
+  --tw-brass-dim: rgba(138, 94, 34, 0.38);
+  --tw-brass-faint: rgba(150, 99, 28, 0.13);
+  --tw-parchment: #23190f;
+  --tw-parchment-muted: #523e29;
+  --tw-parchment-dim: #6f583f;
+  --tw-jade: #127854;
+  --tw-crimson: #b82929;
+  --tw-indigo: #433ea8;
+  --tw-backdrop: rgba(44, 32, 18, 0.44);
+  --tw-bubble-bg: linear-gradient(180deg, rgba(255, 252, 244, 0.99) 0%, rgba(246, 237, 219, 0.99) 100%);
+  --tw-bubble-tail: rgba(246, 237, 219, 0.99);
+  --tw-bubble-text: #23190f;
+  --tw-bubble-mind-text: #6b4513;
+  --tw-shadow-game: 0 12px 30px rgba(68, 48, 24, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+.town-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family:
+    'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', system-ui, -apple-system, sans-serif;
+  color: var(--tw-parchment);
+  user-select: none;
+  background: var(--tw-obsidian);
+}
+
+.town-screen h1,
+.town-screen h2,
+.town-screen h3,
+.town-screen h4 {
+  font-family:
+    'Noto Serif SC', 'Songti SC', 'Georgia', 'Times New Roman', serif;
+  color: var(--tw-parchment);
+}
+
+.town-screen p,
+.town-screen label,
+.town-screen input,
+.town-screen textarea,
+.town-screen select {
+  color: var(--tw-parchment);
+}
+
+/* Primary Game Panel Surface */
+.tw-card,
+.tw-rpg-panel {
+  background: linear-gradient(180deg, var(--tw-surface-top) 0%, var(--tw-surface-bottom) 100%);
+  border: 1px solid var(--tw-brass-dim);
+  border-radius: var(--tw-radius-lg);
+  box-shadow: var(--tw-shadow-game);
+  color: var(--tw-parchment);
+  backdrop-filter: blur(14px);
+}
+
+.tw-glass-dark {
+  background: linear-gradient(180deg, var(--tw-glass-top) 0%, var(--tw-glass-bottom) 100%);
+  border: 1px solid var(--tw-brass-dim);
+  box-shadow: var(--tw-shadow-game);
+  color: var(--tw-parchment);
+  backdrop-filter: blur(12px);
+}
+
+.tw-card h2,
+.tw-card h3,
+.tw-card h4 {
+  color: var(--tw-parchment) !important;
+}
+
+.town-screen input[type='text'],
+.town-screen input[type='number'],
+.town-screen input[type='password'],
+.town-screen input:not([type]),
+.town-screen textarea,
+.town-screen select {
+  background: var(--tw-input-bg);
+  border: 1px solid var(--tw-brass-dim);
+  border-radius: 10px;
+  color: var(--tw-parchment);
+  padding: 8px 11px;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.town-screen input:focus,
+.town-screen textarea:focus,
+.town-screen select:focus {
+  border-color: var(--tw-brass-bright);
+  box-shadow: 0 0 0 2px var(--tw-brass-faint);
+}
+
+/* Tactile Tabletop RPG Buttons (strictly uniform box model across <button>, <label>, <a> — overrides shared.css label margin/grid!) */
+.town-btn,
+button.town-btn,
+label.town-btn,
+a.town-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-sizing: border-box;
+  margin: 0 !important;
+  max-width: 100%;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px !important;
+  border-radius: 10px;
+  border: 1px solid var(--tw-brass-dim);
+  background: linear-gradient(180deg, var(--tw-btn-top) 0%, var(--tw-btn-bottom) 100%);
+  color: var(--tw-parchment);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.town-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.town-btn > svg {
+  flex-shrink: 0;
+}
+.town-btn-sm,
+button.town-btn-sm,
+label.town-btn-sm,
+a.town-btn-sm {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px !important;
+  font-size: 11.5px;
+  line-height: 1;
+}
+.town-btn-icon,
+button.town-btn-icon {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 !important;
+  border-radius: 99px;
+}
+.town-btn:hover:not(:disabled),
+button.town-btn:hover:not(:disabled),
+label.town-btn:hover:not(:disabled),
+a.town-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--tw-brass-bright);
+  background: linear-gradient(180deg, var(--tw-btn-hover-top) 0%, var(--tw-btn-hover-bottom) 100%);
+}
+.town-btn:active:not(:disabled) {
+  transform: translateY(0);
+}
+.town-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.town-btn-wood,
+button.town-btn-wood,
+label.town-btn-wood,
+a.town-btn-wood,
+.town-btn-brass,
+button.town-btn-brass,
+label.town-btn-brass,
+a.town-btn-brass,
+.town-btn-wood *,
+.town-btn-brass *,
+label.town-btn-wood *,
+label.town-btn-brass * {
+  color: #fffaf0 !important;
+}
+.town-btn-wood,
+button.town-btn-wood,
+label.town-btn-wood,
+a.town-btn-wood,
+.town-btn-brass,
+button.town-btn-brass,
+label.town-btn-brass,
+a.town-btn-brass {
+  background: linear-gradient(180deg, #b68436 0%, #8b5e21 100%);
+  border-color: rgba(247, 218, 148, 0.72);
+  text-shadow: 0 1px 2px rgba(32, 18, 4, 0.55);
+}
+.town-btn-wood:hover:not(:disabled),
+button.town-btn-wood:hover:not(:disabled),
+label.town-btn-wood:hover:not(:disabled),
+a.town-btn-wood:hover:not(:disabled),
+.town-btn-brass:hover:not(:disabled),
+button.town-btn-brass:hover:not(:disabled),
+label.town-btn-brass:hover:not(:disabled),
+a.town-btn-brass:hover:not(:disabled) {
+  background: linear-gradient(180deg, #c99642 0%, #9c6c28 100%);
+}
+
+.town-btn-green,
+button.town-btn-green,
+label.town-btn-green,
+a.town-btn-green,
+.town-btn-green *,
+label.town-btn-green * {
+  color: #ffffff !important;
+}
+.town-btn-green,
+button.town-btn-green,
+label.town-btn-green,
+a.town-btn-green {
+  background: linear-gradient(180deg, #177d5c 0%, #105b43 100%);
+  border-color: rgba(110, 231, 183, 0.56);
+  text-shadow: 0 1px 2px rgba(6, 36, 26, 0.55);
+}
+.town-btn-green:hover:not(:disabled),
+button.town-btn-green:hover:not(:disabled),
+label.town-btn-green:hover:not(:disabled),
+a.town-btn-green:hover:not(:disabled) {
+  background: linear-gradient(180deg, #1d926c 0%, #146e51 100%);
+}
+
+.town-btn-indigo,
+button.town-btn-indigo,
+label.town-btn-indigo,
+a.town-btn-indigo,
+.town-btn-indigo *,
+label.town-btn-indigo * {
+  color: #ffffff !important;
+}
+.town-btn-indigo,
+button.town-btn-indigo,
+label.town-btn-indigo,
+a.town-btn-indigo {
+  background: linear-gradient(180deg, #544bc4 0%, #3d3599 100%);
+  border-color: rgba(165, 180, 252, 0.55);
+  text-shadow: 0 1px 2px rgba(18, 14, 58, 0.5);
+}
+.town-btn-indigo:hover:not(:disabled),
+button.town-btn-indigo:hover:not(:disabled),
+label.town-btn-indigo:hover:not(:disabled),
+a.town-btn-indigo:hover:not(:disabled) {
+  background: linear-gradient(180deg, #6359d9 0%, #4a41b2 100%);
+}
+
+.town-btn-danger,
+button.town-btn-danger,
+label.town-btn-danger,
+a.town-btn-danger,
+.town-btn-danger *,
+label.town-btn-danger * {
+  color: #ffffff !important;
+}
+.town-btn-danger,
+button.town-btn-danger,
+label.town-btn-danger,
+a.town-btn-danger {
+  background: linear-gradient(180deg, #a83232 0%, #7f2222 100%);
+  border-color: rgba(252, 165, 165, 0.45);
+}
+.town-btn-danger:hover:not(:disabled),
+button.town-btn-danger:hover:not(:disabled),
+label.town-btn-danger:hover:not(:disabled),
+a.town-btn-danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #bf3b3b 0%, #922828 100%);
+}
+
+/* Modal Backdrop */
+.town-overlay-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 320;
+  pointer-events: auto;
+  background: var(--tw-backdrop);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+/* Legacy parchment card container kept theme-aware for DialogueDrawer / BookModal / ContractModal */
+.town-parchment {
+  background: linear-gradient(180deg, var(--tw-surface-top) 0%, var(--tw-surface-bottom) 100%);
+  border: 1.5px solid var(--tw-brass-dim);
+  border-radius: var(--tw-radius-lg);
+  box-shadow: var(--tw-shadow-game);
+  color: var(--tw-parchment);
+  pointer-events: auto;
+}
+
+/* ==========================================================================
+   COMPREHENSIVE PARCHMENT DAYLIGHT OVERRIDES (ALL DRAWERS, MODALS & LOBBY)
+   Guarantees zero pale-on-light or dark-on-dark contrast leaks anywhere!
+   ========================================================================== */
+
+/* 1. World Speech Bubbles & Nameplates */
+[data-town-theme='parchment'] .tw-speech-bubble {
+  background: var(--tw-bubble-bg) !important;
+  color: #23190f !important;
+  border-color: rgba(150, 99, 28, 0.68) !important;
+  box-shadow: 0 10px 24px rgba(68, 48, 24, 0.24) !important;
+}
+[data-town-theme='parchment'] .tw-speech-bubble::after {
+  background: var(--tw-bubble-tail) !important;
+  border-color: rgba(150, 99, 28, 0.68) !important;
+}
+[data-town-theme='parchment'] .tw-bubble-speech {
+  color: #23190f !important;
+}
+[data-town-theme='parchment'] .tw-bubble-mind {
+  background: rgba(150, 99, 28, 0.12) !important;
+  color: #6b4513 !important;
+}
+[data-town-theme='parchment'] .tw-rpg-nameplate {
+  background: rgba(253, 248, 238, 0.96) !important;
+  color: #23190f !important;
+  border-color: rgba(150, 99, 28, 0.58) !important;
+  box-shadow: 0 3px 10px rgba(68, 48, 24, 0.22) !important;
+}
+
+/* 2. Lobby View */
+[data-town-theme='parchment'] .lb-ambient-bg {
+  opacity: 0.16 !important;
+}
+[data-town-theme='parchment'] .lb-vignette {
+  background:
+    radial-gradient(ellipse 80% 55% at 68% 22%, rgba(212, 166, 86, 0.14), transparent 65%),
+    radial-gradient(circle at 50% 30%, rgba(252, 246, 234, 0.68), rgba(235, 222, 198, 0.94)) !important;
+}
+[data-town-theme='parchment'] .lb-top {
+  background: rgba(251, 245, 233, 0.88) !important;
+  border-bottom: 1px solid rgba(150, 99, 28, 0.28) !important;
+}
+[data-town-theme='parchment'] .lb-ghost-btn {
+  background: rgba(255, 252, 245, 0.72) !important;
+  border-color: rgba(150, 99, 28, 0.34) !important;
+  color: #23190f !important;
+}
+[data-town-theme='parchment'] .lb-ghost-btn:hover {
+  background: rgba(150, 99, 28, 0.14) !important;
+  border-color: rgba(150, 99, 28, 0.62) !important;
+}
+[data-town-theme='parchment'] .lb-brand strong,
+[data-town-theme='parchment'] .lb-hero-copy h1,
+[data-town-theme='parchment'] .lb-tab-name-row strong,
+[data-town-theme='parchment'] .lb-saves-title h3,
+[data-town-theme='parchment'] .lb-save-name strong {
+  color: #23190f !important;
+  text-shadow: none !important;
+}
+[data-town-theme='parchment'] .lb-brand-sub,
+[data-town-theme='parchment'] .lb-hero-copy p,
+[data-town-theme='parchment'] .lb-tab-meta small,
+[data-town-theme='parchment'] .lb-stage-hook,
+[data-town-theme='parchment'] .lb-save-meta small,
+[data-town-theme='parchment'] .lb-empty-card p,
+[data-town-theme='parchment'] .lb-join-hint,
+[data-town-theme='parchment'] .lb-icon-del {
+  color: #523e29 !important;
+}
+[data-town-theme='parchment'] .lb-world-tab,
+[data-town-theme='parchment'] .lb-save-card,
+[data-town-theme='parchment'] .lb-empty-card {
+  background: rgba(255, 252, 245, 0.9) !important;
+  border-color: rgba(150, 99, 28, 0.3) !important;
+}
+[data-town-theme='parchment'] .lb-world-tab.active {
+  background: rgba(150, 99, 28, 0.14) !important;
+  border-color: rgba(150, 99, 28, 0.68) !important;
+  box-shadow: 0 6px 18px rgba(84, 58, 24, 0.14) !important;
+}
+[data-town-theme='parchment'] .lb-eyebrow,
+[data-town-theme='parchment'] .lb-count-pill,
+[data-town-theme='parchment'] .lb-theme-tag {
+  background: rgba(150, 99, 28, 0.13) !important;
+  color: #6b4513 !important;
+  border-color: rgba(150, 99, 28, 0.36) !important;
+}
+[data-town-theme='parchment'] .lb-icon-del:hover {
+  color: #991b1b !important;
+  background: rgba(185, 28, 28, 0.12) !important;
+  border-color: rgba(185, 28, 28, 0.32) !important;
+}
+
+/* 3. HUD Crest, Utility Ribbon, Dialogue Stage & Scenario Clues Modal */
+[data-town-theme='parchment'] .tw-crest-name,
+[data-town-theme='parchment'] .tw-jrpg-speaker strong,
+[data-town-theme='parchment'] .tw-jrpg-speech,
+[data-town-theme='parchment'] .tw-util-btn,
+[data-town-theme='parchment'] .tw-util-text-btn,
+[data-town-theme='parchment'] .tw-shield-btn,
+[data-town-theme='parchment'] .tw-icon-gem,
+[data-town-theme='parchment'] .tw-stage-min-btn,
+[data-town-theme='parchment'] .tw-stage-restore,
+[data-town-theme='parchment'] .tw-rail-count,
+[data-town-theme='parchment'] .tw-rail-btn,
+[data-town-theme='parchment'] .tw-fork-mini,
+[data-town-theme='parchment'] .tw-scale-head,
+[data-town-theme='parchment'] .tw-scale-head strong,
+[data-town-theme='parchment'] .tw-scale-chip,
+[data-town-theme='parchment'] .tw-clue-title,
+[data-town-theme='parchment'] .tw-toast {
+  color: #23190f !important;
+}
+[data-town-theme='parchment'] .tw-clock-readout,
+[data-town-theme='parchment'] .tw-stage-action,
+[data-town-theme='parchment'] .tw-jrpg-speech.muted,
+[data-town-theme='parchment'] .tw-loc-stamp,
+[data-town-theme='parchment'] .tw-walk-guide,
+[data-town-theme='parchment'] .tw-tray-tag,
+[data-town-theme='parchment'] .tw-modal-sub,
+[data-town-theme='parchment'] .tw-clue-card p,
+[data-town-theme='parchment'] .tw-phase-pill {
+  color: #523e29 !important;
+}
+[data-town-theme='parchment'] .tw-shield-btn,
+[data-town-theme='parchment'] .tw-icon-gem,
+[data-town-theme='parchment'] .tw-util-btn,
+[data-town-theme='parchment'] .tw-util-text-btn,
+[data-town-theme='parchment'] .tw-stage-min-btn,
+[data-town-theme='parchment'] .tw-rail-btn,
+[data-town-theme='parchment'] .tw-fork-mini,
+[data-town-theme='parchment'] .tw-scale-chip,
+[data-town-theme='parchment'] .tw-phase-pill,
+[data-town-theme='parchment'] .tw-clue-card,
+[data-town-theme='parchment'] .tw-scenario-hook,
+[data-town-theme='parchment'] .tw-listener-chip,
+[data-town-theme='parchment'] .tw-live-chip,
+[data-town-theme='parchment'] .tw-toast {
+  background: rgba(246, 236, 217, 0.94) !important;
+  border-color: rgba(150, 99, 28, 0.36) !important;
+}
+[data-town-theme='parchment'] .tw-listener-chip,
+[data-town-theme='parchment'] .tw-live-chip,
+[data-town-theme='parchment'] .tw-scenario-hook {
+  color: #23190f !important;
+}
+[data-town-theme='parchment'] .tw-icon-gem.active,
+[data-town-theme='parchment'] .tw-scale-chip.active,
+[data-town-theme='parchment'] .tw-codex-trigger.active,
+[data-town-theme='parchment'] .tw-phase-pill.active,
+[data-town-theme='parchment'] .tw-live-chip.live {
+  background: #8b5e21 !important;
+  color: #fffaf0 !important;
+  border-color: #73480e !important;
+}
+[data-town-theme='parchment'] .tw-act-badge,
+[data-town-theme='parchment'] .tw-role-tag,
+[data-town-theme='parchment'] .tw-jrpg-mind,
+[data-town-theme='parchment'] .tw-mind-tag,
+[data-town-theme='parchment'] .tw-restore-chip,
+[data-town-theme='parchment'] .tw-clue-card.unlocked {
+  background: rgba(150, 99, 28, 0.14) !important;
+  color: #6b4513 !important;
+  border-color: rgba(150, 99, 28, 0.42) !important;
+}
+[data-town-theme='parchment'] .tw-clues-section h4 {
+  color: #6b4513 !important;
+}
+[data-town-theme='parchment'] .tw-hotkey,
+[data-town-theme='parchment'] .tw-clue-seal {
+  background: rgba(150, 99, 28, 0.16) !important;
+  color: #6b4513 !important;
+  border-color: rgba(150, 99, 28, 0.42) !important;
+}
+
+/* 4. Right Codex & Character Inspector Drawer */
+[data-town-theme='parchment'] .tw-codex-head {
+  background: rgba(242, 230, 207, 0.96) !important;
+  border-bottom-color: rgba(150, 99, 28, 0.3) !important;
+}
+[data-town-theme='parchment'] .tw-codex-title strong,
+[data-town-theme='parchment'] .tw-roster-top strong,
+[data-town-theme='parchment'] .tw-codex-close,
+[data-town-theme='parchment'] .tw-dtab,
+[data-town-theme='parchment'] .tw-se-line,
+[data-town-theme='parchment'] .tw-dossier-persona,
+[data-town-theme='parchment'] .tw-chronicle-item p,
+[data-town-theme='parchment'] .tw-mem-list,
+[data-town-theme='parchment'] .tw-rel-item,
+[data-town-theme='parchment'] .tw-dir-box label,
+[data-town-theme='parchment'] .tw-need-val {
+  color: #23190f !important;
+}
+[data-town-theme='parchment'] .tw-codex-count,
+[data-town-theme='parchment'] .tw-roster-role,
+[data-town-theme='parchment'] .tw-roster-loc,
+[data-town-theme='parchment'] .tw-se-meta,
+[data-town-theme='parchment'] .tw-need-label,
+[data-town-theme='parchment'] .tw-empty-note {
+  color: #523e29 !important;
+}
+[data-town-theme='parchment'] .tw-roster-card,
+[data-town-theme='parchment'] .tw-chronicle-item,
+[data-town-theme='parchment'] .tw-dossier-persona,
+[data-town-theme='parchment'] .tw-needs-box,
+[data-town-theme='parchment'] .tw-speech-entry,
+[data-town-theme='parchment'] .tw-rel-item,
+[data-town-theme='parchment'] .tw-dir-box,
+[data-town-theme='parchment'] .tw-codex-close,
+[data-town-theme='parchment'] .tw-dtab {
+  background: rgba(255, 252, 245, 0.92) !important;
+  border-color: rgba(150, 99, 28, 0.3) !important;
+}
+[data-town-theme='parchment'] .tw-roster-card.speaking,
+[data-town-theme='parchment'] .tw-dossier-mind,
+[data-town-theme='parchment'] .tw-se-mind {
+  background: rgba(150, 99, 28, 0.13) !important;
+  border-color: rgba(150, 99, 28, 0.45) !important;
+  color: #6b4513 !important;
+}
+[data-town-theme='parchment'] .tw-dossier-mind p,
+[data-town-theme='parchment'] .tw-dm-badge,
+[data-town-theme='parchment'] .tw-ch-day,
+[data-town-theme='parchment'] .tw-codex-section h4,
+[data-town-theme='parchment'] .tw-rel-score,
+[data-town-theme='parchment'] .tw-speak-tag {
+  color: #6b4513 !important;
+}
+[data-town-theme='parchment'] .tw-dtab.active {
+  background: #8b5e21 !important;
+  color: #fffaf0 !important;
+  border-color: #73480e !important;
+}
+[data-town-theme='parchment'] .tw-need-track {
+  background: rgba(150, 99, 28, 0.18) !important;
+}
+
+/* 5. God Director, DF Card Import, Dialogue Drawer & Book Modal */
+[data-town-theme='parchment'] .tw-god-tab,
+[data-town-theme='parchment'] .tw-event-card,
+[data-town-theme='parchment'] .tw-sb-npc-btn,
+[data-town-theme='parchment'] .tw-disguise-chip,
+[data-town-theme='parchment'] .tw-sb-thread,
+[data-town-theme='parchment'] .tw-sb-bubble,
+[data-town-theme='parchment'] .tw-df-card-btn,
+[data-town-theme='parchment'] .tw-skin-chip,
+[data-town-theme='parchment'] .tw-custom-box,
+[data-town-theme='parchment'] .tw-custom-preview,
+[data-town-theme='parchment'] .tw-lore-btn,
+[data-town-theme='parchment'] .dialogue-bubble,
+[data-town-theme='parchment'] .tts-btn,
+[data-town-theme='parchment'] .book-tab,
+[data-town-theme='parchment'] .bag-cell,
+[data-town-theme='parchment'] .df-bridge-box,
+[data-town-theme='parchment'] .resident-card,
+[data-town-theme='parchment'] .market-row,
+[data-town-theme='parchment'] .gazette-item,
+[data-town-theme='parchment'] .system-row {
+  background: rgba(255, 252, 245, 0.94) !important;
+  border-color: rgba(150, 99, 28, 0.32) !important;
+  color: #23190f !important;
+}
+[data-town-theme='parchment'] .tw-god-tab.active,
+[data-town-theme='parchment'] .tw-sb-npc-btn.active,
+[data-town-theme='parchment'] .tw-disguise-chip.active,
+[data-town-theme='parchment'] .tw-df-card-btn.active,
+[data-town-theme='parchment'] .tw-skin-chip.active,
+[data-town-theme='parchment'] .tw-lore-btn.active,
+[data-town-theme='parchment'] .book-tab.active {
+  background: #8b5e21 !important;
+  border-color: #73480e !important;
+  color: #fffaf0 !important;
+}
+[data-town-theme='parchment'] .tw-god-tab.active *,
+[data-town-theme='parchment'] .tw-df-card-btn.active *,
+[data-town-theme='parchment'] .tw-skin-chip.active * {
+  color: #fffaf0 !important;
+}
+[data-town-theme='parchment'] .tw-event-card strong,
+[data-town-theme='parchment'] .tw-df-card-meta strong,
+[data-town-theme='parchment'] .tw-skin-info strong,
+[data-town-theme='parchment'] .tw-df-section h4,
+[data-town-theme='parchment'] .npc-plate strong,
+[data-town-theme='parchment'] .book-content h4 {
+  color: #23190f !important;
+}
+[data-town-theme='parchment'] .tw-god-sub,
+[data-town-theme='parchment'] .tw-event-card span,
+[data-town-theme='parchment'] .tw-sb-intro,
+[data-town-theme='parchment'] .tw-df-sub,
+[data-town-theme='parchment'] .tw-df-empty,
+[data-town-theme='parchment'] .tw-df-card-meta small,
+[data-town-theme='parchment'] .tw-skin-info small,
+[data-town-theme='parchment'] .npc-plate span,
+[data-town-theme='parchment'] .npc-plate small,
+[data-town-theme='parchment'] .resident-desc,
+[data-town-theme='parchment'] .resident-mem,
+[data-town-theme='parchment'] .system-row p {
+  color: #523e29 !important;
+}
+[data-town-theme='parchment'] .tw-sb-mind,
+[data-town-theme='parchment'] .dialogue-ai-tag {
+  background: rgba(150, 99, 28, 0.14) !important;
+  color: #6b4513 !important;
+}
+[data-town-theme='parchment'] .tw-sb-msg.user .tw-sb-bubble,
+[data-town-theme='parchment'] .dialogue-line.is-player .dialogue-bubble {
+  background: rgba(27, 140, 104, 0.14) !important;
+  border-color: rgba(18, 120, 84, 0.38) !important;
+  color: #124231 !important;
+}
+
+/* Additional Dual-Theme Contrast Fixes from Full Branch Review */
+.tw-util-btn.active,
+.tw-util-text-btn.active {
+  background: var(--tw-brass-faint) !important;
+  border-color: var(--tw-brass) !important;
+  color: var(--tw-brass-bright) !important;
+}
+[data-town-theme='obsidian'] .tw-lore-btn {
+  background: var(--tw-input-bg) !important;
+  color: var(--tw-parchment) !important;
+  border-color: var(--tw-brass-dim) !important;
+}
+[data-town-theme='obsidian'] .dialogue-bubble,
+[data-town-theme='obsidian'] .resident-card,
+[data-town-theme='obsidian'] .system-row,
+[data-town-theme='obsidian'] .df-bridge-box {
+  background: var(--tw-input-bg) !important;
+  color: var(--tw-parchment) !important;
+  border-color: var(--tw-brass-dim) !important;
+}
+[data-town-theme='parchment'] .tw-codex-back,
+[data-town-theme='parchment'] .tw-link-btn {
+  background: linear-gradient(180deg, var(--tw-btn-top), var(--tw-btn-bottom)) !important;
+  color: #23190f !important;
+  border-color: var(--tw-brass-dim) !important;
+}
+[data-town-theme='parchment'] .tw-rel-bar {
+  background: rgba(111, 88, 63, 0.2) !important;
+}
+[data-town-theme='parchment'] .tw-sb-disguise-row {
+  color: #523e29 !important;
+}
+[data-town-theme='parchment'] .tw-doom-pill.rising,
+[data-town-theme='parchment'] .ai-pill.warn {
+  color: #9a5204 !important;
+  border-color: rgba(154, 82, 4, 0.5) !important;
+}
+[data-town-theme='parchment'] .tw-keycap {
+  color: #fffaf0 !important;
+}
+[data-town-theme='parchment'] .tw-rpg-nameplate.player {
+  border-color: #127854 !important;
+  color: #0f5c41 !important;
+}
+[data-town-theme='parchment'] .tw-rpg-nameplate.speaking {
+  border-color: #96631c !important;
+  background: #fff7e0 !important;
+}
+
+/* RPG Scrollbars */
+.town-screen ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.town-screen ::-webkit-scrollbar-track {
+  background: var(--tw-brass-faint);
+}
+.town-screen ::-webkit-scrollbar-thumb {
+  background: var(--tw-brass-dim);
+  border-radius: 99px;
+}
+.town-screen ::-webkit-scrollbar-thumb:hover {
+  background: var(--tw-brass);
+}

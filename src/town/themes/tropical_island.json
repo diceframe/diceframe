@@ -1,0 +1,160 @@
+{
+  "id": "tropical_island",
+  "featured": true,
+  "engineMode": "hd21",
+  "worldPackId": "tropical_island",
+  "defaultTopology": "island_ring",
+  "defaultScenarioKind": "battle_royale",
+  "name": "苍澜荒岛",
+  "name_en": "Azure Castaway Isle",
+  "subtitle": "热带海岛求生 · 四日五圈涨潮大逃杀与稀缺物资争夺",
+  "subtitle_en": "Tropical castaway island: 5-ring rising tide battle royale, supply crates, alliances & lone survivor rescue boat",
+  "default_biome": "lakeside",
+  "default_seed": "AZUREISLE-518",
+  "worldWidth": 2752,
+  "worldHeight": 1536,
+  "mapUrl": "/v2-assets/town-assets/worlds/qingyun/background.png",
+  "tmjUrl": "/v2-assets/town-assets/worlds/qingyun/map.tmj",
+  "thumbnailUrl": "/v2-assets/town-assets/worlds/qingyun/thumbnail.jpg",
+  "timeFormat": "fantasy",
+  "startMinutes": 480,
+  "palette": {
+    "grass": "#5d964b",
+    "water": "#249db8",
+    "accent": "#ffdf6b"
+  },
+  "locations": [
+    {
+      "id": "summit_camp",
+      "name": "高地瞭望哨",
+      "description": "孤岛正中地势最高的石台哨屋，涨潮淹没沙滩后最后的干燥避难处。"
+    },
+    {
+      "id": "palm_shelter",
+      "name": "北岸椰林茅棚",
+      "description": "棕榈树下的破旧草棚，藏着几把旧工具与雨水收集罐。"
+    },
+    {
+      "id": "wreck_supply",
+      "name": "沉船补给棚",
+      "description": "海浪每天把木箱冲上岸的浅滩棚屋，压缩干粮与急救包的兵家必争之地。"
+    },
+    {
+      "id": "spring_ruin",
+      "name": "淡水石泉遗迹",
+      "description": "岛上唯一的甘甜淡水泉，所有求生者都不得不在此狭路相逢。"
+    }
+  ],
+  "interactiveObjects": [
+    {
+      "id": "supply_crate",
+      "name": "冲上沙滩的补给木箱",
+      "description": "印着航海徽记的木箱，可能装有短刃、急救包或压缩饼干。",
+      "interactions": ["撬开补给箱搜刮", "在周围布设警戒标记"]
+    },
+    {
+      "id": "signal_pyre",
+      "name": "山顶烽火信号台",
+      "description": "最后一圈涨潮时，救援船将循着火光驶向山顶。",
+      "interactions": ["添柴引燃信号火", "登高眺望潮水线与海面"]
+    }
+  ],
+  "scenario": {
+    "title": "苍澜荒岛 · 潮汐求生局",
+    "hook": "一场风暴将七名身份各异的旅人卷上苍澜孤岛。潮水将在四天内五次猛涨淹没低地，最终只有一人能登上驶来的救援小船！搜刮冲岸木箱、结盟或背叛、争夺武器与急救包，见证谁能笑到最后。",
+    "phases": [
+      "第一圈 · 沙滩登岛搜刮",
+      "第二圈 · 浅滩涨潮逼近",
+      "第三圈 · 补给箱血战",
+      "终圈 · 孤峰登船决胜"
+    ],
+    "phaseIndex": 0,
+    "currentPhase": "第一圈 · 沙滩登岛搜刮",
+    "clues": [
+      {
+        "id": "clue_rescue_note",
+        "title": "防水铁盒里的潮汐表",
+        "detail": "字条写明：第五次涨潮时救援船只会靠岸一刻钟，且仅载最后一名登船者。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_hidden_harpoon",
+        "title": "礁石缝隙藏着一把旧鱼叉",
+        "detail": "北岸礁石下有人提前藏了一把锋利鱼叉与一卷麻绳。",
+        "unlocked": false
+      }
+    ]
+  },
+  "npcs": [
+    {
+      "id": "ti_shen",
+      "name": "沈青霜",
+      "roleTitle": "孤剑客",
+      "personality": "果决冷峻、身手矫健，绝不轻信空口结盟。",
+      "greeting": "潮水涨得比预想还快，趁早往高地抢占有利位置。",
+      "avatarUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_shen/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_shen/spritesheet.png",
+      "accentColor": "#2dd4bf"
+    },
+    {
+      "id": "ti_su",
+      "name": "苏墨尘",
+      "roleTitle": "落魄谋士",
+      "personality": "工于心计、擅长借刀杀人与合纵连横。",
+      "greeting": "孤身一人熬不过五圈涨潮，不如我们暂时结伴？",
+      "avatarUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_su/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_su/spritesheet.png",
+      "accentColor": "#a78bfa"
+    },
+    {
+      "id": "ti_azhu",
+      "name": "阿澜",
+      "roleTitle": "荒岛渔猎手",
+      "personality": "敏捷机警、擅长潜海捕鱼、搜寻物资与制作简易陷阱。",
+      "greeting": "北边礁石刚冲上来一只新木箱，动作快点！",
+      "avatarUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_diver/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_diver/spritesheet.png",
+      "accentColor": "#4ade80"
+    },
+    {
+      "id": "ti_hua",
+      "name": "花满楼",
+      "roleTitle": "豪商掌柜",
+      "personality": "精明老辣、擅长拿稀缺淡水和干粮做交易筹码。",
+      "greeting": "有命花钱才叫买卖，这半瓶淡水换你保我过今晚如何？",
+      "avatarUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_hua/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_hua/spritesheet.png",
+      "accentColor": "#f43f5e"
+    },
+    {
+      "id": "ti_lu",
+      "name": "陆老翁",
+      "roleTitle": "老船工",
+      "personality": "通晓潮汐天象、沉稳隐忍，懂得保存体力。",
+      "greeting": "看浪头颜色就晓得，不出半日东南滩涂就得全淹咯。",
+      "avatarUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_lu/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_lu/spritesheet.png",
+      "accentColor": "#f59e0b"
+    },
+    {
+      "id": "ti_gu",
+      "name": "顾清婉",
+      "roleTitle": "随船女医",
+      "personality": "善良冷静、握有救命草药，常被各方拉拢。",
+      "greeting": "只要不先对我动刀，我可以帮受伤的人包扎。",
+      "avatarUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_gu/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_gu/spritesheet.png",
+      "accentColor": "#f472b6"
+    },
+    {
+      "id": "ti_liu",
+      "name": "柳轻舟",
+      "roleTitle": "落难航海员",
+      "personality": "嘴甜狡猾、擅长见风使舵和趁乱顺手牵羊。",
+      "greeting": "各位大侠先请先请，在下只是去泉边打口水喝……",
+      "avatarUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_liu/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/tropical_island/characters/ti_liu/spritesheet.png",
+      "accentColor": "#818cf8"
+    }
+  ]
+}

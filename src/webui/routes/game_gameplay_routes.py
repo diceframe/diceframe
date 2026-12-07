@@ -191,6 +191,102 @@ async def api_kp_question(request: web.Request) -> web.Response:
     return web.json_response(result["payload"], status=result["status"])
 
 
+async def api_kp_negotiate(request: web.Request) -> web.Response:
+    """Run one bounded out-of-character GM negotiation / banter turn."""
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    if request.get("bot_surface") == "read_only":
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "BOT_READ_ONLY",
+                "error": t("webui.routes.game_gameplay_routes.bot_binding_private_questions_only"),
+            },
+            status=403,
+        )
+    if request.get("player_preview", False) and not request.get("player_delegate", False):
+        return web.json_response(
+            {
+                **error_payload(f"{_NS}.preview_mode_forbidden", code="PREVIEW_MODE_FORBIDDEN"),
+                "code": "PREVIEW_MODE_FORBIDDEN",
+            },
+            status=403,
+        )
+    message = str(body.get("message", "") or "").strip()
+    if len(message) > MAX_ACTION_CHARS:
+        return web.json_response(
+            {
+                "ok": False,
+                "code": "QUESTION_TOO_LONG",
+                "error": t("webui.routes.game_gameplay_routes.question_too_long", max_action_chars=MAX_ACTION_CHARS),
+                "error_code": "QUESTION_TOO_LONG",
+            },
+            status=400,
+        )
+    raw_history = body.get("history")
+    history = raw_history if isinstance(raw_history, list) else []
+    topic = str(body.get("topic", "") or "").strip()
+    result = await api.negotiate_kp_question(
+        game_key,
+        str(request.get("user_id", "") or ""),
+        message,
+        history,
+        topic=topic,
+    )
+    if result["status"] == 200 and result["payload"].get("visibility") == "party":
+        pool = request.app.get("connection_pool")
+        if pool is not None:
+            await pool.broadcast(game_key, {"type": "table_talk_changed"})
+    return web.json_response(result["payload"], status=result["status"])
+
+
+async def api_kp_negotiate_adopt(request: web.Request) -> web.Response:
+    """Adopt a negotiated ruling memo into the next round and share it transparently with the party."""
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    if request.get("bot_surface") == "read_only":
+        return web.json_response(
+            {
+                "ok": False,
+                "error_code": "BOT_READ_ONLY",
+                "error": t("webui.routes.game_gameplay_routes.bot_binding_private_questions_only"),
+            },
+            status=403,
+        )
+    if request.get("player_preview", False) and not request.get("player_delegate", False):
+        return web.json_response(
+            {
+                **error_payload(f"{_NS}.preview_mode_forbidden", code="PREVIEW_MODE_FORBIDDEN"),
+                "code": "PREVIEW_MODE_FORBIDDEN",
+            },
+            status=403,
+        )
+    result = await api.adopt_kp_ruling(
+        game_key,
+        str(request.get("user_id", "") or ""),
+        str(body.get("ruling_memo", "") or ""),
+        condition=str(body.get("condition", "") or ""),
+        summary=str(body.get("summary", "") or ""),
+    )
+    if result["status"] == 200 and result["payload"].get("ok"):
+        pool = request.app.get("connection_pool")
+        if pool is not None:
+            await pool.broadcast(game_key, {"type": "table_talk_changed"})
+    return web.json_response(result["payload"], status=result["status"])
+
+
 def _ruleset_gameplay_status(result: dict) -> int:
     if result.get("ok"):
         return 200

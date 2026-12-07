@@ -5,6 +5,7 @@ import {
   NConfigProvider, NMessageProvider, NDialogProvider, NLoadingBarProvider, NIcon,
   zhCN, enUS, deDE, ruRU, dateZhCN, dateEnUS, dateDeDE, dateRuRU,
 } from 'naive-ui'
+import { PlanetOutline } from '@vicons/ionicons5'
 import { useTheme } from '@/composables/useTheme'
 import { initializeBackgroundImages } from '@/composables/useBackgroundImages'
 import { useLocale } from '@/composables/useLocale'
@@ -73,7 +74,8 @@ const activeKey = computed(() => (route.name as string) ?? '')
 // two primary play surfaces keep the composition focused on the story.
 const focusShell = computed(() => activeKey.value === 'overview' || activeKey.value === 'play')
 const publicRoute = computed(() => isPublicRoute(route))
-const fullscreen = publicRoute
+const townFullscreen = computed(() => activeKey.value === 'town-lobby' || activeKey.value === 'town-play')
+const fullscreen = computed(() => publicRoute.value || townFullscreen.value)
 const workspaceGroup = computed(() => navGroupForRoute(activeKey.value))
 function groupIsActive(groupId: AppNavGroupId) {
   return navGroupForRoute(activeKey.value) === groupId
@@ -187,7 +189,7 @@ watch(publicRoute, (isPublic) => {
               @settled="onStartupUpdateSettled"
             />
             <RouterView v-if="fullscreen" v-slot="{ Component }">
-              <ThemeToggle v-if="activeKey !== 'play'" class="theme-toggle-floating" />
+              <ThemeToggle v-if="activeKey !== 'play' && !townFullscreen" class="theme-toggle-floating" />
               <KeepAlive :include="['PlayView', 'PlayEntry']">
                 <component :is="Component" />
               </KeepAlive>
@@ -231,6 +233,20 @@ watch(publicRoute, (isPublic) => {
                   </nav>
 
                   <div class="app-header-actions">
+                    <RouterLink
+                      :to="{ name: 'town-lobby' }"
+                      class="header-town-entry"
+                      data-tour="nav-town"
+                      :class="{ active: activeKey === 'town-lobby' || activeKey === 'town-play' }"
+                      :title="`${t('navTownWorlds')} (${t('navBetaTag')})`"
+                      :aria-label="`${t('navTownWorlds')} (${t('navBetaTag')})`"
+                    >
+                      <NIcon size="16">
+                        <PlanetOutline />
+                      </NIcon>
+                      <span>{{ t('navTownWorlds') }}</span>
+                    </RouterLink>
+                    <span class="header-actions-divider" aria-hidden="true" />
                     <AnnouncementButton @open="announcementOpen = true" />
                     <AnnouncementPanel v-model:show="announcementOpen" />
                     <!-- owner-only：publicRoute（join / 公开访问 / play?user=）没有顶栏，
@@ -285,6 +301,20 @@ watch(publicRoute, (isPublic) => {
                     />
                   </span>
                   <small>{{ t(group.labelKey) }}</small>
+                </RouterLink>
+                <RouterLink
+                  :to="{ name: 'town-lobby' }"
+                  data-tour="nav-town"
+                  :class="{ active: activeKey === 'town-lobby' || activeKey === 'town-play' }"
+                >
+                  <span class="mobile-nav-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 10.5L12 3l9 7.5" />
+                      <path d="M5 9.5V20h14V9.5" />
+                      <path d="M9.5 20v-6h5v6" />
+                    </svg>
+                  </span>
+                  <small>{{ t('navTownWorlds') }}</small>
                 </RouterLink>
               </nav>
 

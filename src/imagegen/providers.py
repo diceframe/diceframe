@@ -56,8 +56,15 @@ class ImageProvider(ABC):
     async def generate(
         self, prompt: str, *, size: str, quality: str = "",
         reference_images: Sequence[ImageReference] = (),
+        transparent: bool = False,
     ) -> ProviderImage:
         raise NotImplementedError
+
+
+def _is_volcengine_seedream(base_url: str, model: str) -> bool:
+    host = (urlparse(str(base_url or "").strip()).hostname or "").lower()
+    m = str(model or "").strip().lower()
+    return "volces.com" in host or "seedream" in m
 
 
 class OpenAICompatibleImageProvider(ImageProvider):
@@ -67,22 +74,46 @@ class OpenAICompatibleImageProvider(ImageProvider):
     async def generate(
         self, prompt: str, *, size: str, quality: str = "",
         reference_images: Sequence[ImageReference] = (),
+        transparent: bool = False,
     ) -> ProviderImage:
-        if reference_images:
+        is_seedream = _is_volcengine_seedream(self.base_url, self.model)
+        if reference_images and not is_seedream:
             return await self._generate_with_references(
                 prompt, size=size, quality=quality, reference_images=reference_images,
+                transparent=transparent,
             )
         headers = {"Accept": "application/json", "Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        payload = {"model": self.model, "prompt": prompt, "n": 1, "size": size}
-        if quality:
-            payload["quality"] = quality
-        attempts = [
-            {**payload, "response_format": "b64_json"},
-            payload,
-            {key: value for key, value in payload.items() if key != "quality"},
-        ]
+        payload: dict[str, object] = {"model": self.model, "prompt": prompt, "size": size}
+        if is_seedream:
+            payload["output_format"] = "png"
+            payload["stream"] = False
+            payload["watermark"] = False
+            if transparent:
+                payload["background"] = "transparent"
+            if reference_images:
+                encoded_refs = [
+                    f"data:{str(ref.content_type or 'image/png').split(';', 1)[0]};base64,{base64.b64encode(ref.content).decode('ascii')}"
+                    for ref in reference_images
+                ]
+                payload["image"] = encoded_refs[0] if len(encoded_refs) == 1 else encoded_refs
+            attempts = [
+                {**payload, "response_format": "url"},
+                {**payload, "response_format": "b64_json"},
+                {k: v for k, v in payload.items() if k not in {"background", "output_format", "stream"}},
+            ]
+        else:
+            payload["n"] = 1
+            if quality:
+                payload["quality"] = quality
+            if transparent:
+                payload["background"] = "transparent"
+            attempts = [
+                {**payload, "response_format": "b64_json"},
+                payload,
+                {key: value for key, value in payload.items() if key not in {"quality", "background"}},
+            ]
         response_payload: dict | None = None
         last_error = ""
         for index, attempt in enumerate(attempts):
@@ -95,41 +126,22 @@ class OpenAICompatibleImageProvider(ImageProvider):
                     raise
         if response_payload is None:
             raise ImageProviderError(last_error or "图像生成服务没有返回响应")
-        items = response_payload.get("data")
-        if not isinstance(items, list) or not items or not isinstance(items[0], dict):
-            raise ImageProviderError("图像生成服务响应缺少 data 数组")
-        item = items[0]
-        if item.get("b64_json"):
-            try:
-                body = base64.b64decode(str(item["b64_json"]), validate=True)
-            except (ValueError, binascii.Error) as exc:
-                raise ImageProviderError("图像生成服务返回了无效的 Base64 图片") from exc
-            content_type = _image_content_type(body, "image/png")
-        elif item.get("url"):
-            body, content_type = await self._download_image(str(item["url"]), headers)
-        else:
-            raise ImageProviderError("图像生成服务响应中既无 b64_json 也无 url")
-        if not body:
-            raise ImageProviderError("图像生成服务返回了空图片")
-        if len(body) > MAX_IMAGE_BYTES:
-            raise ImageProviderError("生成图片不能超过 20 MB")
-        return ProviderImage(
-            body=body,
-            content_type=content_type,
-            revised_prompt=str(item.get("revised_prompt") or "")[:4000],
-        )
+        return await self._decode_image_response(response_payload, headers)
 
     async def _generate_with_references(
         self, prompt: str, *, size: str, quality: str,
         reference_images: Sequence[ImageReference],
+        transparent: bool = False,
     ) -> ProviderImage:
         fields: list[tuple[str, str]] = [("model", self.model), ("prompt", prompt), ("n", "1"), ("size", size)]
         if quality:
             fields.append(("quality", quality))
+        if transparent:
+            fields.append(("background", "transparent"))
         attempts = [
             [*fields, ("response_format", "b64_json")],
             list(fields),
-            [item for item in fields if item[0] != "quality"],
+            [item for item in fields if item[0] not in {"quality", "background"}],
         ]
         headers = {"Accept": "application/json"}
         if self.api_key:
@@ -270,7 +282,9 @@ class MiniMaxImageProvider(ImageProvider):
     async def generate(
         self, prompt: str, *, size: str, quality: str = "",
         reference_images: Sequence[ImageReference] = (),
+        transparent: bool = False,
     ) -> ProviderImage:
+        del transparent
         if reference_images:
             raise ImageProviderError("当前 MiniMax 图像服务商不支持头像参考图，请关闭该选项后重试")
         if len(prompt) > self.prompt_char_limit:

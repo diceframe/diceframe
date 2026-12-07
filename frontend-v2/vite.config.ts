@@ -20,6 +20,11 @@ export default defineConfig(({ mode }) => {
       // 压低 CSS 目标，让压缩器保持传统 (max-width)/(min-width) 写法。
       cssTarget: 'chrome64',
     },
-    server: { proxy: { '/api': 'http://127.0.0.1:18000' } },
+    server: {
+      proxy: {
+        '/api': 'http://127.0.0.1:18000',
+        '/ws': { target: 'ws://127.0.0.1:18000', ws: true },
+      },
+    },
   }
 })

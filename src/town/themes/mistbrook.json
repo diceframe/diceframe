@@ -1,0 +1,406 @@
+{
+  "id": "mistbrook",
+  "featured": true,
+  "engineMode": "hd21",
+  "worldPackId": "mistbrook",
+  "name": "雾溪镇",
+  "name_en": "Mistbrook Hollow",
+  "subtitle": "秋日边境奇幻村 · 星陨古矿异象与冒险者小镇日常",
+  "subtitle_en": "Autumn frontier RPG village: a glowing starfall meteor in the old mine and cozy tavern intrigue",
+  "default_biome": "valley",
+  "default_seed": "MISTBROOK-402",
+  "worldWidth": 2752,
+  "worldHeight": 1536,
+  "mapUrl": "/v2-assets/town-assets/worlds/mistbrook/background.png",
+  "tmjUrl": "/v2-assets/town-assets/worlds/mistbrook/map.tmj",
+  "thumbnailUrl": "/v2-assets/town-assets/worlds/mistbrook/thumbnail.jpg",
+  "timeFormat": "fantasy",
+  "startMinutes": 540,
+  "palette": {
+    "grass": "#5f7c46",
+    "water": "#2ba8b8",
+    "accent": "#e6b85c"
+  },
+  "locations": [
+    {
+      "id": "main_area",
+      "name": "雾溪木桥与秋叶大道",
+      "description": "跨越碧蓝山溪的暖灯木桥与连接两岸的泥石乡道，秋风卷着金黄落叶飘过溪面。"
+    },
+    {
+      "id": "central_plaza",
+      "name": "古橡泉眼广场",
+      "description": "镇子中央的环形鹅卵石广场，喷泉水声潺潺，百年老橡树枝头挂满了温暖的琉璃灯笼。"
+    },
+    {
+      "id": "blacksmith_forge",
+      "name": "熔炉铁匠铺",
+      "description": "东北山脚的开放式锻炉与铁砧，红发女铁匠艾琳正对着一块会自行发烫的蓝色陨铁发呆。"
+    },
+    {
+      "id": "tavern_yard",
+      "name": "橡木酒馆院落",
+      "description": "梅芙经营的暖光冒险者酒馆，门口木桌上摆着麦酒与炖肉，镇上所有传闻都从这里发酵。"
+    },
+    {
+      "id": "west_farm",
+      "name": "西岸农舍与古井",
+      "description": "河西红瓦农舍、金黄麦田与石井庭院，老麦农布拉姆与草药园花匠克拉拉在此守望丰收。"
+    }
+  ],
+  "interactiveObjects": [
+    {
+      "id": "plaza_fountain",
+      "name": "广场许愿石泉",
+      "description": "泉水清澈见底，昨夜星陨后池底几枚旧铜币竟泛起了微弱的蔚蓝星芒。",
+      "interactions": ["投下一枚铜币倾听回响", "观察池水异常微光"]
+    },
+    {
+      "id": "starfall_mine",
+      "name": "星陨古矿洞口",
+      "description": "铺着矿车铁轨的峭壁坑道口，里面隐约传来风铃般的结晶共鸣声。",
+      "interactions": ["贴近轨道聆听深处回响", "查验矿车旁遗落的星尘碎屑"]
+    },
+    {
+      "id": "timber_bridge",
+      "name": "雾溪暖灯木桥",
+      "description": "四盏锻铁提灯守护的河心木桥，桥下溪流映出整座秋日村落的倒影。",
+      "interactions": ["倚栏看溪鱼逆流", "向路过村民打听矿洞异象"]
+    }
+  ],
+  "scenario": {
+    "title": "雾溪镇 · 星陨古矿之谜",
+    "hook": "昨夜一道青蓝流星坠入东北矿山，矿长奥瑞克清晨在坑道深处挖出了一块能自动点燃冷炉的奇异「星核晶石」！王都神秘特使雷文突然现身集市高价收购，红发铁匠艾琳却发现晶石与广场古橡树的地脉相连，老农布拉姆的麦田甚至一夜抽穗……",
+    "phases": [
+      "清晨 · 矿洞奇光",
+      "上午 · 王都来客的报价",
+      "午后 · 地脉与古树共鸣",
+      "黄昏 · 雾溪镇的抉择"
+    ],
+    "phaseIndex": 0,
+    "currentPhase": "清晨 · 矿洞奇光",
+    "clues": [
+      {
+        "id": "clue_living_ore",
+        "title": "星核晶石能无火自燃锻炉",
+        "detail": "艾琳把碎星石靠近冷灰，锻炉竟瞬间涌出温和不灼手的金蓝火焰，连百年铁砧都发出清鸣。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_royal_seal",
+        "title": "雷文披风内衬绣着王都秘法会徽记",
+        "detail": "梅芙擦桌子时瞥见雷文袖口露出的金线星盘纹章——他根本不是普通宝石商人，而是秘法会密使。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_oak_roots",
+        "title": "古橡树与河底泉眼共享星脉",
+        "detail": "克拉拉与芬恩发现只要星石靠近广场喷泉，老橡树上的草药花苞便齐齐绽放，溪水也更加清冽。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_shared_pact",
+        "title": "镇民决定以「共生灯塔」替代开采",
+        "detail": "众人说服雷文放弃挖走主晶，改与雾溪镇签下地脉研究协约，让星核长留广场古树下守护全镇。",
+        "unlocked": false
+      }
+    ]
+  },
+  "landmark_labels": {
+    "main_area": "雾溪木桥",
+    "central_plaza": "古橡广场",
+    "blacksmith_forge": "熔炉铁匠铺",
+    "tavern_yard": "橡木酒馆",
+    "west_farm": "西岸农舍",
+    "tavern": "橡木酒馆",
+    "smithy": "熔炉铁匠铺"
+  },
+  "item_labels": {},
+  "recipes": [
+    { "id": "rec_bread", "label": "蜂蜜麦饼", "inputs": { "wheat": 2 }, "output_id": "bread", "output_qty": 1, "stamina": 6 },
+    { "id": "rec_ale", "label": "橡木苹果酒", "inputs": { "wheat": 2, "berry": 1 }, "output_id": "ale", "output_qty": 1, "stamina": 8 }
+  ],
+  "quests": [
+    { "id": "q-harvest-first", "title": "初收秋麦", "metric": "harvest_count", "target": 2, "reward_gold": 60, "completed": false }
+  ],
+  "welcome_npc_id": "aelin",
+  "welcome_line": "早安，旅人！昨晚一颗流星砸进了东北矿洞，今早我的铁砧自己唱起了歌——快去广场看看大家都在议论什么吧。",
+  "initial_gazette": [
+    "矿场快讯：奥瑞克在三号矿道发现会发光的蓝金矿脉，已暂时封锁坑道待查。",
+    "酒馆传闻：身着王都刺绣礼服的陌生绅士雷文正四处打听矿石下落。"
+  ],
+  "npcs": [
+    {
+      "id": "aelin",
+      "name": "艾琳",
+      "roleKey": "smith",
+      "roleTitle": "熔炉女铁匠",
+      "accentColor": "#f97316",
+      "hairColor": "#ba3632",
+      "outfitColor": "#3e3c3a",
+      "skinColor": "#f6d6c0",
+      "avatarUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/aelin/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/aelin/spritesheet.png",
+      "pixelX": 2088,
+      "pixelY": 400,
+      "locationId": "blacksmith_forge",
+      "tx": 261,
+      "ty": 50,
+      "homeTx": 261,
+      "homeTy": 50,
+      "workTx": 261,
+      "workTy": 50,
+      "persona": "爽朗炽烈、技艺精湛的红发女铁匠，满围裙炭灰却笑得像朝阳，对稀有金属有近乎本能的直觉与敬畏。",
+      "goal": "弄清星核晶石的真实性质，绝不允许外人为了暴利毁掉矿脉与小镇。",
+      "catchphrase": "好铁要听声音，好人要看眼神！",
+      "needs": { "hunger": 76, "energy": 88, "social": 80, "mood": 84 },
+      "relations": { "maeve": 36, "orik": 42, "clara": 30, "bram": 28, "finn": 24, "raven": -6 }
+    },
+    {
+      "id": "maeve",
+      "name": "梅芙",
+      "roleKey": "innkeeper",
+      "roleTitle": "橡木酒馆老板娘",
+      "accentColor": "#fb7185",
+      "hairColor": "#804a30",
+      "outfitColor": "#882e38",
+      "skinColor": "#f8dac6",
+      "avatarUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/maeve/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/maeve/spritesheet.png",
+      "pixelX": 1768,
+      "pixelY": 496,
+      "locationId": "tavern_yard",
+      "tx": 221,
+      "ty": 62,
+      "homeTx": 221,
+      "homeTy": 62,
+      "workTx": 221,
+      "workTy": 62,
+      "persona": "热情精明、记性极佳的酒馆老板娘，端着木酒杯就能从冒险者醉话里拼出整张王国地图。",
+      "goal": "摸清王都特使雷文的真正底细，确保镇民在谈判中不吃亏。",
+      "catchphrase": "坐下喝杯苹果酒，没有解不开的结。",
+      "needs": { "hunger": 84, "energy": 78, "social": 94, "mood": 86 },
+      "relations": { "aelin": 36, "orik": 30, "clara": 38, "bram": 34, "finn": 32, "raven": 10 }
+    },
+    {
+      "id": "orik",
+      "name": "奥瑞克",
+      "roleKey": "miner",
+      "roleTitle": "星陨矿场矿长",
+      "accentColor": "#fbbf24",
+      "hairColor": "#36261e",
+      "outfitColor": "#585c60",
+      "skinColor": "#e0b08e",
+      "avatarUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/orik/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/orik/spritesheet.png",
+      "pixelX": 2448,
+      "pixelY": 416,
+      "locationId": "blacksmith_forge",
+      "tx": 306,
+      "ty": 52,
+      "homeTx": 306,
+      "homeTy": 52,
+      "workTx": 306,
+      "workTy": 52,
+      "persona": "豪迈厚道、络腮胡子总是沾着石粉的老矿长，戴着锃亮的头灯铁盔，把矿工兄弟的安全看得比黄金还重。",
+      "goal": "确认矿洞星石安全无害后再决定怎么处置，不能贸然动镐。",
+      "catchphrase": "山石有脾气，听懂了再落锤！",
+      "needs": { "hunger": 72, "energy": 82, "social": 74, "mood": 80 },
+      "relations": { "aelin": 42, "maeve": 30, "clara": 26, "bram": 36, "finn": 28, "raven": -4 }
+    },
+    {
+      "id": "clara",
+      "name": "克拉拉",
+      "roleKey": "herbalist",
+      "roleTitle": "草药园花匠",
+      "accentColor": "#f472b6",
+      "hairColor": "#cc9852",
+      "outfitColor": "#b0767a",
+      "skinColor": "#fae0ce",
+      "avatarUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/clara/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/clara/spritesheet.png",
+      "pixelX": 2088,
+      "pixelY": 896,
+      "locationId": "central_plaza",
+      "tx": 261,
+      "ty": 112,
+      "homeTx": 261,
+      "homeTy": 112,
+      "workTx": 261,
+      "workTy": 112,
+      "persona": "发间插满野花、温柔灵巧的草药花匠，能听出植物枯荣与泉水气息的微妙变化。",
+      "goal": "保护古橡树与草药园的自然平衡，不让过度挖掘破坏泉脉。",
+      "catchphrase": "风吹过叶子时，小镇其实在悄悄说话呢。",
+      "needs": { "hunger": 82, "energy": 76, "social": 84, "mood": 90 },
+      "relations": { "aelin": 32, "maeve": 38, "orik": 26, "bram": 40, "finn": 30, "raven": 8 }
+    },
+    {
+      "id": "bram",
+      "name": "布拉姆",
+      "roleKey": "farmer",
+      "roleTitle": "西岸老麦农",
+      "accentColor": "#84cc16",
+      "hairColor": "#d4d2cc",
+      "outfitColor": "#9c8660",
+      "skinColor": "#e4b694",
+      "avatarUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/bram/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/bram/spritesheet.png",
+      "pixelX": 744,
+      "pixelY": 760,
+      "locationId": "west_farm",
+      "tx": 93,
+      "ty": 95,
+      "homeTx": 93,
+      "homeTy": 95,
+      "workTx": 93,
+      "workTy": 95,
+      "persona": "戴着旧草帽、笑容宽厚的银须老农，在雾溪镇种了四十年金麦，最懂看天色与土地的脾性。",
+      "goal": "弄明白为什么今早田里的冬麦一夜金黄饱满，并替村子拿稳长远主意。",
+      "catchphrase": "土地从不欠人，只怕人心太急。",
+      "needs": { "hunger": 86, "energy": 72, "social": 78, "mood": 88 },
+      "relations": { "aelin": 28, "maeve": 34, "orik": 36, "clara": 42, "finn": 38, "raven": 4 }
+    },
+    {
+      "id": "finn",
+      "name": "芬恩",
+      "roleKey": "angler",
+      "roleTitle": "河畔老钓手",
+      "accentColor": "#38bdf8",
+      "hairColor": "#705640",
+      "outfitColor": "#3a5272",
+      "skinColor": "#e8bc9c",
+      "avatarUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/finn/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/finn/spritesheet.png",
+      "pixelX": 1296,
+      "pixelY": 776,
+      "locationId": "main_area",
+      "tx": 162,
+      "ty": 97,
+      "homeTx": 162,
+      "homeTy": 97,
+      "workTx": 162,
+      "workTy": 97,
+      "persona": "戴着别满彩色假饵的深蓝鸭舌帽、慢条斯理又幽默机智的河畔老钓手，整条雾溪的暗流都装在他脑子里。",
+      "goal": "查明昨夜溪水泛蓝光的源头，顺便看看能不能钓到传说中的星鳞鳟鱼。",
+      "catchphrase": "急着收竿的人，永远钓不到大鱼。",
+      "needs": { "hunger": 80, "energy": 80, "social": 76, "mood": 88 },
+      "relations": { "aelin": 24, "maeve": 32, "orik": 28, "clara": 30, "bram": 38, "raven": 6 }
+    },
+    {
+      "id": "raven",
+      "name": "雷文",
+      "roleKey": "envoy",
+      "roleTitle": "王都秘法特使",
+      "accentColor": "#6366f1",
+      "hairColor": "#1e1e24",
+      "outfitColor": "#222e5c",
+      "skinColor": "#f2d4c0",
+      "avatarUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/raven/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/mistbrook/characters/raven/spritesheet.png",
+      "pixelX": 2256,
+      "pixelY": 1008,
+      "locationId": "central_plaza",
+      "tx": 282,
+      "ty": 126,
+      "homeTx": 282,
+      "homeTy": 126,
+      "workTx": 282,
+      "workTy": 126,
+      "persona": "言辞优雅、眼神锐利的王都特使，身着金线刺绣深蓝礼服，初来时带着上位者的精明算计，实则也在寻找稳定的和平能源。",
+      "goal": "带回星陨晶石的研究权限，若能证明地脉共生更有价值，也会尊重小镇意愿。",
+      "catchphrase": "等价交换是王都的礼节，但奇迹值得更高的价码。",
+      "needs": { "hunger": 74, "energy": 84, "social": 72, "mood": 70 },
+      "relations": { "aelin": -6, "maeve": 12, "orik": -4, "clara": 10, "bram": 6, "finn": 8 }
+    }
+  ],
+  "scripted_beats": [
+    {
+      "speakerId": "orik",
+      "listenerId": "aelin",
+      "locationId": "blacksmith_forge",
+      "targetPixelX": 2240,
+      "targetPixelY": 408,
+      "speech": "艾琳，快瞧你炉子里那块蓝碎石！我刚才在三号矿道连火折子都没掏，它自己就照亮了整条铁轨，温润得像春天的阳光！",
+      "innerThought": "干了三十年矿长，从没见过既能暖炉又不伤手的星石，可不能随便卖给外乡人。",
+      "action": "摘下矿盔擦了把汗，指着铁砧上的蓝光碎石",
+      "clueUnlocked": "clue_living_ore",
+      "ambientMoves": [
+        { "npcId": "bram", "pixelX": 1064, "pixelY": 784, "action": "背着手跨上雾溪木桥进镇" },
+        { "npcId": "raven", "pixelX": 1952, "pixelY": 576, "action": "缓步步入橡木酒馆院落打探消息" }
+      ]
+    },
+    {
+      "speakerId": "maeve",
+      "listenerId": "raven",
+      "locationId": "tavern_yard",
+      "targetPixelX": 1848,
+      "targetPixelY": 528,
+      "speech": "雷文先生，您袖口内衬那枚金线星盘，是王都「秘法评议会」的徽记吧？想要我们雾溪镇的星石，可不能只用普通商人的价码来聊哦。",
+      "innerThought": "这位先生举止虽客气，可眼神一直盯着东北山脚的矿洞口，得先把底牌摊在明面上。",
+      "action": "把一杯热苹果酒稳稳放到木桌上，含笑挑眉",
+      "clueUnlocked": "clue_royal_seal",
+      "ambientMoves": [
+        { "npcId": "clara", "pixelX": 2048, "pixelY": 912, "action": "蹲在广场喷泉边观察发亮的池水" },
+        { "npcId": "finn", "pixelX": 1528, "pixelY": 776, "action": "扛着鱼竿过桥走向古橡广场" }
+      ]
+    },
+    {
+      "speakerId": "clara",
+      "listenerId": "finn",
+      "locationId": "central_plaza",
+      "targetPixelX": 2032,
+      "targetPixelY": 864,
+      "speech": "芬恩叔你快看喷泉池底和老橡树！刚才奥瑞克把星石带下山时，古橡树枯了半年的花苞竟全都开了，连溪水都变得清甜发亮！",
+      "innerThought": "如果把主矿脉整个挖空运走，古橡树和西岸的麦田说不定都会枯萎。",
+      "action": "轻捧一捧清泉，指尖沾着微弱的蔚蓝星芒",
+      "clueUnlocked": "clue_oak_roots",
+      "ambientMoves": [
+        { "npcId": "aelin", "pixelX": 2088, "pixelY": 624, "action": "拎着小锻锤从铁匠铺走向广场" },
+        { "npcId": "orik", "pixelX": 2256, "pixelY": 576, "action": "大步跟上艾琳前往广场议事" }
+      ]
+    },
+    {
+      "speakerId": "bram",
+      "listenerId": "raven",
+      "locationId": "central_plaza",
+      "targetPixelX": 1824,
+      "targetPixelY": 792,
+      "speech": "年轻人，西岸的麦子一夜之间饱满得像喝了琼浆，不是因为黄金，是因为地脉活了。您若挖走星石，得到的不过是一块死石头。",
+      "innerThought": "看这王都小伙子眼神动摇了，他不是贪财之辈，只要讲清利害便能谈拢。",
+      "action": "扶着草帽檐，语气平和却字字有分量",
+      "ambientMoves": [
+        { "npcId": "maeve", "pixelX": 1848, "pixelY": 680, "action": "端着酒壶走入广场旁听" },
+        { "npcId": "finn", "pixelX": 1912, "pixelY": 848, "action": "靠在喷泉石沿点头附和" }
+      ]
+    },
+    {
+      "speakerId": "raven",
+      "listenerId": "aelin",
+      "locationId": "central_plaza",
+      "targetPixelX": 1824,
+      "targetPixelY": 712,
+      "speech": "诸位说得有理，是我狭隘了。评议会要的是稳定的地脉能源，而非毁掉一座活生生的奇迹村落。我愿提议签下「共生灯塔协约」——主晶永留雾溪，王都出资修缮矿道与集市。",
+      "innerThought": "能亲眼见证星核与古橡树共生，这趟雾溪之行比带回任何宝石都值千金。",
+      "action": "收起买断契约，郑重向艾琳与全镇居民欠身致意",
+      "clueUnlocked": "clue_shared_pact",
+      "ambientMoves": [
+        { "npcId": "aelin", "pixelX": 1872, "pixelY": 640, "action": "朗声大笑拍了拍奥瑞克肩膀" },
+        { "npcId": "clara", "pixelX": 2120, "pixelY": 824, "action": "笑着把一束野花挂上古橡灯笼" }
+      ]
+    },
+    {
+      "speakerId": "aelin",
+      "listenerId": "maeve",
+      "locationId": "central_plaza",
+      "targetPixelX": 1888,
+      "targetPixelY": 608,
+      "speech": "太棒了！梅芙，今晚橡木酒馆的苹果酒算我和奥瑞克的！就用星火锻炉烤一炉蜂蜜麦饼，庆祝雾溪镇迎来新纪元！",
+      "innerThought": "有这帮靠谱的邻里在，不管天上掉下流星还是巨龙，雾溪镇都会越来越热闹！",
+      "action": "举起铁锤高声欢呼，广场灯笼在秋风里轻轻摇曳",
+      "ambientMoves": [
+        { "npcId": "orik", "pixelX": 2120, "pixelY": 648, "action": "哈哈大笑着走向酒馆木桌" },
+        { "npcId": "bram", "pixelX": 1800, "pixelY": 720, "action": "笑眯眯招呼大家共饮" }
+      ]
+    }
+  ]
+}

@@ -2061,6 +2061,32 @@ class WebAPI:
             game_key, actor_uid, question, visibility,
         )
 
+    async def negotiate_kp_question(
+        self,
+        game_key: str,
+        actor_uid: str,
+        message: str,
+        history: list[dict[str, str]] | None = None,
+        *,
+        topic: str = "",
+    ) -> kp_questions.KPQuestionResult:
+        return await self._kp_questions.negotiate(
+            game_key, actor_uid, message, history, topic=topic,
+        )
+
+    async def adopt_kp_ruling(
+        self,
+        game_key: str,
+        actor_uid: str,
+        ruling_memo: str,
+        *,
+        condition: str = "",
+        summary: str = "",
+    ) -> kp_questions.KPQuestionResult:
+        return await self._kp_questions.adopt_ruling(
+            game_key, actor_uid, ruling_memo, condition=condition, summary=summary,
+        )
+
     async def resolve_luck_and_continue(
         self,
         game_key: str,

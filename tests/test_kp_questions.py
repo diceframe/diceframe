@@ -392,3 +392,200 @@ async def test_party_question_is_not_written_into_a_run_frozen_during_the_answer
     assert result["payload"]["code"] == "RUN_READ_ONLY"
     assert private_channels.table_talk(instance) == []
     assert api._reg.save_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_negotiate_banter_turn_limits_and_adopt_ruling_into_next_round() -> None:
+    import json
+    from src.commands.kp_questions import MAX_NEGOTIATION_TURNS, _parse_negotiation_payload
+    from src.engine import module_hooks
+
+    parsed = _parse_negotiation_payload(
+        json.dumps({
+            "reply": "你角色卡里确实写过三年水手经历，下回合可以改用航海/攀爬类技能，或消耗灵感走规则重掷。",
+            "stance": "rule_path",
+            "ruling_memo": "下回合允许用航海/攀爬背景改用相关技能检定。",
+            "condition": "需在常规行动中正常掷骰或按规则消耗灵感/幸运。",
+        })
+    )
+    assert parsed["stance"] == "rule_path"
+    assert "航海" in parsed["ruling_memo"]
+    assert "规则" in parsed["condition"]
+
+    # Legacy alias normalization & ruling_stands strips ruling_memo
+    legacy_declined = _parse_negotiation_payload(
+        json.dumps({
+            "reply": "已掷出的骰果不能重算，维持原判。",
+            "stance": "declined",
+            "ruling_memo": "不应该被保留的备忘",
+            "condition": "不应保留",
+        })
+    )
+    assert legacy_declined["stance"] == "ruling_stands"
+    assert legacy_declined["ruling_memo"] == ""
+    assert legacy_declined["condition"] == ""
+
+    # Final turn cannot remain open
+    closed = _parse_negotiation_payload(
+        json.dumps({"reply": "本次裁定维持原判。", "stance": "open", "ruling_memo": "", "condition": ""}),
+        is_final_turn=True,
+    )
+    assert closed["stance"] == "ruling_stands"
+
+    instance = _instance()
+    api = _Api(instance)
+
+    class _NegotiateLLM:
+        default = "test"
+
+        def __init__(self) -> None:
+            self.next_stance = "rule_path"
+
+        async def call(self, system_prompt, context, **kwargs):
+            if self.next_stance == "ruling_stands":
+                payload = json.dumps({
+                    "reply": "已结算结果不能更改，本次裁定维持原判。",
+                    "stance": "ruling_stands",
+                    "ruling_memo": "",
+                    "condition": "",
+                })
+            else:
+                payload = json.dumps({
+                    "reply": "水手履历成立，下回合可改用替代技能，但仍按规则结算。",
+                    "stance": "rule_path",
+                    "ruling_memo": "下回合攀爬绳梯允许改用航海相关技能检定。",
+                    "condition": "需正常检定或消耗规则资源，不附赠额外数值加值。",
+                })
+            return SimpleNamespace(narration=payload, content=payload, total_tokens=45, provider_used="test")
+
+    class _NegotiateMatcher:
+        def match_with_recursive(self, *_args, **_kwargs):
+            return [
+                {"id": "pub-1", "name": "全队知识", "content": "公开信息", "visible_to": ["public"]},
+                {"id": "sec-1", "name": "不可泄露", "content": "秘密真相", "visible_to": []},
+            ]
+
+    llm = _NegotiateLLM()
+    responder = KPQuestionResponder(
+        llm, _NegotiateMatcher(), _PromptComposer(), lambda *_args: None, lambda *_args: None,
+    )
+    service = KPQuestionService(KPQuestionDependencies(
+        registry=api._reg,
+        parse_game_key=lambda _game_key: ("web", "questions", "bot"),
+        answer_question=responder.answer,
+        negotiate_question=responder.negotiate,
+    ))
+
+    # Appeal #1 (multiplayer: len(players) == 2 -> auto-published to party table_talk)
+    neg = await service.negotiate("game", "p1", "我以前当过水手，下回合能否改用相关技能？", [], topic="alternate_skill")
+    assert neg["status"] == 200
+    assert neg["payload"]["stance"] == "rule_path"
+    assert neg["payload"]["turn_number"] == 1
+    assert neg["payload"]["turns_remaining"] == MAX_NEGOTIATION_TURNS - 1
+    assert neg["payload"]["appeals_used"] == 1
+    assert neg["payload"]["max_appeals"] == 2
+    assert neg["payload"]["is_multiplayer"] is True
+    assert neg["payload"]["visibility"] == "party"
+    talk_after_first = private_channels.table_talk(instance)
+    assert len(talk_after_first) == 1
+    assert talk_after_first[0]["kind"] == "ruling_appeal"
+    assert talk_after_first[0]["visibility"] == "party"
+
+    # Follow-up turn in the same appeal does NOT consume another appeal slot
+    follow_up = await service.negotiate(
+        "game",
+        "p1",
+        "好的，那具体怎么判定？",
+        [{"role": "player", "text": "我以前当过水手"}, {"role": "gm", "text": "可以"}],
+        topic="alternate_skill",
+    )
+    assert follow_up["status"] == 200
+    assert follow_up["payload"]["appeals_used"] == 1
+    assert follow_up["payload"]["turn_number"] == 2
+
+    # Exceeding MAX_NEGOTIATION_TURNS within an appeal is cleanly rejected
+    over_history = [{"role": "player", "text": f"turn {i}"} for i in range(MAX_NEGOTIATION_TURNS)]
+    blocked = await service.negotiate("game", "p1", "再多说一句", over_history)
+    assert blocked["status"] == 400
+    assert blocked["payload"]["code"] == "NEGOTIATION_LIMIT_REACHED"
+
+    # Appeal #2 (even ruling_stands is published in multiplayer)
+    llm.next_stance = "ruling_stands"
+    neg2 = await service.negotiate("game", "p1", "上次骰子能不能重算？", [], topic="explain_ruling")
+    assert neg2["status"] == 200
+    assert neg2["payload"]["stance"] == "ruling_stands"
+    assert neg2["payload"]["appeals_used"] == 2
+    assert neg2["payload"]["visibility"] == "party"
+    assert len(private_channels.table_talk(instance)) == 3
+
+    # Appeal #3 in the same round is hard-blocked on the server
+    neg3 = await service.negotiate("game", "p1", "我想再开第三次申诉", [], topic="explain_ruling")
+    assert neg3["status"] == 400
+    assert neg3["payload"]["code"] == "APPEAL_ROUND_LIMIT_REACHED"
+
+    # Adopting writes BOTH a one-shot gm_directive AND a transparent party table_talk entry
+    adopted = await service.adopt_ruling(
+        "game",
+        "p1",
+        neg["payload"]["ruling_memo"],
+        condition=neg["payload"]["condition"],
+        summary="水手背景申请替代技能",
+    )
+    assert adopted["status"] == 200
+    assert adopted["payload"]["visibility"] == "party"
+    directives = module_hooks.read(instance, module_hooks.GM_DIRECTIVES)
+    assert len(directives) == 1
+    assert "航海" in directives[0]["text"]
+    assert "规则" in directives[0]["text"]
+    talk = private_channels.table_talk(instance)
+    assert talk[-1]["visibility"] == "party" and talk[-1]["kind"] == "negotiation_ruling"
+
+    # Per-round adoption cap (max 2 per player per round)
+    second = await service.adopt_ruling("game", "p1", "第二条裁决备忘")
+    assert second["status"] == 200
+    third = await service.adopt_ruling("game", "p1", "第三条超限")
+    assert third["status"] == 400
+    assert third["payload"]["code"] == "RULING_ROUND_LIMIT_REACHED"
+
+
+@pytest.mark.asyncio
+async def test_solo_ruling_appeal_stays_private_until_adopted() -> None:
+    import json
+
+    instance = _instance()
+    # Keep only a single player to simulate solo play
+    instance.players = {"p1": instance.players["p1"]}
+    api = _Api(instance)
+
+    class _SoloLLM:
+        default = "test"
+
+        async def call(self, system_prompt, context, **kwargs):
+            payload = json.dumps({
+                "reply": "已按角色卡站位澄清，你在门廊外侧。",
+                "stance": "clarified",
+                "ruling_memo": "澄清：莱拉当前位于门廊外侧而非屋内。",
+                "condition": "",
+            })
+            return SimpleNamespace(narration=payload, content=payload, total_tokens=20, provider_used="test")
+
+    class _MatcherAny:
+        def match_with_recursive(self, *_args, **_kwargs):
+            return []
+
+    responder = KPQuestionResponder(
+        _SoloLLM(), _MatcherAny(), _PromptComposer(), lambda *_args: None, lambda *_args: None,
+    )
+    service = KPQuestionService(KPQuestionDependencies(
+        registry=api._reg,
+        parse_game_key=lambda _game_key: ("web", "questions", "bot"),
+        answer_question=responder.answer,
+        negotiate_question=responder.negotiate,
+    ))
+
+    res = await service.negotiate("game", "p1", "我上一轮明明没进门", [], topic="clarify_fact")
+    assert res["status"] == 200
+    assert res["payload"]["is_multiplayer"] is False
+    assert res["payload"]["visibility"] == "private"
+    assert res["payload"]["stance"] == "clarified"
+    assert private_channels.table_talk(instance) == []

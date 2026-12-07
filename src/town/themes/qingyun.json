@@ -1,0 +1,420 @@
+{
+  "id": "qingyun",
+  "featured": true,
+  "engineMode": "hd21",
+  "worldPackId": "qingyun",
+  "name": "青云渡",
+  "name_en": "Qingyun Ferry",
+  "subtitle": "水墨江湖夜肆 · 铸剑阁剑谱失踪案与运河两岸暗流",
+  "subtitle_en": "Ink-wash riverfront night market: a missing sword manual, lantern-lit intrigue, and martial secrets",
+  "default_biome": "valley",
+  "default_seed": "QINGYUN-771",
+  "worldWidth": 2752,
+  "worldHeight": 1536,
+  "mapUrl": "/v2-assets/town-assets/worlds/qingyun/background.png",
+  "tmjUrl": "/v2-assets/town-assets/worlds/qingyun/map.tmj",
+  "thumbnailUrl": "/v2-assets/town-assets/worlds/qingyun/thumbnail.jpg",
+  "timeFormat": "ancient_chinese",
+  "startMinutes": 1140,
+  "palette": {
+    "grass": "#2c4640",
+    "water": "#2b7a78",
+    "accent": "#e6b85c"
+  },
+  "locations": [
+    {
+      "id": "main_area",
+      "name": "青石拱桥与主街",
+      "description": "横跨翠玉运河的木拱长桥与两岸青石大道，夜灯倒映水面，往来侠客与摊贩络绎不绝。"
+    },
+    {
+      "id": "tea_tavern",
+      "name": "临河茶楼",
+      "description": "花满楼掌柜经营的二层临水茶肆，暖灯高悬，说书人与江湖客常在廊下品茶探听风声。"
+    },
+    {
+      "id": "sword_forge",
+      "name": "铸剑阁（内院）",
+      "description": "炉火昼夜不熄的开放式锻剑庭院，铁砧尚带余温，镇阁秘本《青冥剑谱》昨夜在此不翼而飞。"
+    },
+    {
+      "id": "night_market",
+      "name": "青石夜肆与码头",
+      "description": "运河东南岸灯火通明的夜市摊位与药铺戏馆，小贩叫卖声里藏着黑市交易的暗语。"
+    },
+    {
+      "id": "bamboo_cottage",
+      "name": "竹畔渔舍",
+      "description": "运河西岸翠竹掩映的茅舍院落与梯田渡口，隐士陆老翁常在木栈桥畔夜钓观星。"
+    }
+  ],
+  "interactiveObjects": [
+    {
+      "id": "forge_anvil",
+      "name": "铸剑阁玄铁砧",
+      "description": "还留着炭灰与半枚油纸折角的锻剑铁砧，似乎有人曾匆忙在炉边拓印过什么。",
+      "interactions": ["细查铁砧旁的炭灰痕迹", "轻敲剑胚听音辨材"]
+    },
+    {
+      "id": "ferry_pier",
+      "name": "翠河渡口木栈桥",
+      "description": "系着乌篷小舟的河西木栈桥，潮湿木板上印着一串刚落脚不久的泥靴印。",
+      "interactions": ["俯身查看船缆与泥靴印", "向河心摇灯试探动静"]
+    },
+    {
+      "id": "arch_bridge",
+      "name": "青云木拱桥",
+      "description": "连接河西渔村与河东夜肆的必经要道，桥头灯笼照清了每一个夜行人的衣角。",
+      "interactions": ["凭栏俯瞰两岸灯火", "检查桥栏暗刻的江湖记号"]
+    }
+  ],
+  "scenario": {
+    "title": "青云渡 · 断剑盟约",
+    "hook": "戌时夜雨初歇，铸剑阁镇阁孤本《青冥剑谱》竟在灯火通明的锻炉旁不翼而飞！大师姐沈青霜按剑巡街，临河茶楼掌柜花满楼似笑非笑地泡着新茶，紫衣谋士苏墨尘摇扇听风，西岸竹舍的陆老翁却在渡口木栈桥捡到了半页沾着药香的焦黄纸角……",
+    "phases": [
+      "戌时初 · 炉火失谱",
+      "戌时正 · 桥头暗访",
+      "亥时初 · 渡口迷踪",
+      "亥时正 · 茶楼对质"
+    ],
+    "phaseIndex": 0,
+    "currentPhase": "戌时初 · 炉火失谱",
+    "clues": [
+      {
+        "id": "clue_ash_wax",
+        "title": "铁砧旁的松烟墨与蜡渍",
+        "detail": "沈青霜在铸剑阁铁砧边发现一滴未干的松烟蜡油，寻常铁匠绝不会用文士封笺的蜡印。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_herb_scent",
+        "title": "残页暗含「七叶安神散」药香",
+        "detail": "顾清婉辨出失窃剑谱匣子内壁沾染了极淡的紫苏与安神香粉——那是她昨午卖给茶楼熟客的安眠方。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_pier_boat",
+        "title": "乌篷船缆绳被提前解过半扣",
+        "detail": "阿竹与陆老翁在西岸木栈桥发现小船缆绳被人重新系成了双活结，显然有人打算子时趁雾过河。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_fan_cipher",
+        "title": "水墨折扇夹层藏着半幅剑势图",
+        "detail": "柳轻舟那柄看似风雅的山水折扇骨缝里，竟夹着临摹自《青冥剑谱》的第三式「渡水折锋」！",
+        "unlocked": false
+      }
+    ]
+  },
+  "landmark_labels": {
+    "main_area": "青云拱桥",
+    "tea_tavern": "临河茶楼",
+    "sword_forge": "铸剑阁",
+    "night_market": "青石夜肆",
+    "bamboo_cottage": "竹畔渔舍",
+    "tavern": "临河茶楼",
+    "smithy": "铸剑阁"
+  },
+  "item_labels": {},
+  "recipes": [
+    { "id": "rec_bread", "label": "桂花酥饼", "inputs": { "wheat": 2 }, "output_id": "bread", "output_qty": 1, "stamina": 6 },
+    { "id": "rec_ale", "label": "青梅竹叶青", "inputs": { "wheat": 2, "berry": 1 }, "output_id": "ale", "output_qty": 1, "stamina": 8 }
+  ],
+  "quests": [
+    { "id": "q-harvest-first", "title": "河西稻香", "metric": "harvest_count", "target": 2, "reward_gold": 60, "completed": false }
+  ],
+  "welcome_npc_id": "shen_shuang",
+  "welcome_line": "戌时钟响，铸剑阁却丢了镇阁剑谱。今夜青云渡谁都没法置身事外，诸位且留神桥头与渡口的动静。",
+  "initial_gazette": [
+    "渡口急报：铸剑阁《青冥剑谱》失窃，沈青霜已率门下封锁东岸石街暗访。",
+    "茶肆流言：有人戌时初见一紫衣客在河西木栈桥边徘徊，不知与失窃案有无干系。"
+  ],
+  "npcs": [
+    {
+      "id": "shen_shuang",
+      "name": "沈青霜",
+      "roleKey": "swordswoman",
+      "roleTitle": "铸剑阁大师姐",
+      "accentColor": "#2dd4bf",
+      "hairColor": "#24222a",
+      "outfitColor": "#4e6c6a",
+      "skinColor": "#f4d6c0",
+      "avatarUrl": "/v2-assets/town-assets/worlds/qingyun/characters/shen_shuang/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/qingyun/characters/shen_shuang/spritesheet.png",
+      "pixelX": 2208,
+      "pixelY": 620,
+      "locationId": "sword_forge",
+      "tx": 276,
+      "ty": 77,
+      "homeTx": 276,
+      "homeTy": 77,
+      "workTx": 276,
+      "workTy": 77,
+      "persona": "沉稳冷冽、外冷内热的铸剑阁大师姐，剑眉星目，极重师门信义，对剑谱失窃心急如焚却强自镇定。",
+      "goal": "在子时封渡之前查清盗走《青冥剑谱》的真凶并追回秘本。",
+      "catchphrase": "剑在人在，谱失则阁辱。",
+      "needs": { "hunger": 78, "energy": 84, "social": 60, "mood": 56 },
+      "relations": { "hua_niang": 22, "su_mochen": 15, "gu_qing": 32, "lu_weng": 26, "a_zhu": 28, "liu_shan": -8 }
+    },
+    {
+      "id": "hua_niang",
+      "name": "花满楼",
+      "roleKey": "innkeeper",
+      "roleTitle": "临河茶楼掌柜",
+      "accentColor": "#f87171",
+      "hairColor": "#281e1e",
+      "outfitColor": "#ba3a38",
+      "skinColor": "#f8dece",
+      "avatarUrl": "/v2-assets/town-assets/worlds/qingyun/characters/hua_niang/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/qingyun/characters/hua_niang/spritesheet.png",
+      "pixelX": 1784,
+      "pixelY": 576,
+      "locationId": "tea_tavern",
+      "tx": 223,
+      "ty": 72,
+      "homeTx": 223,
+      "homeTy": 72,
+      "workTx": 223,
+      "workTy": 72,
+      "persona": "八面玲珑、明艳果决的茶楼女掌柜，眼观六路耳听八方，掌握着全渡口一半的隐秘消息，总爱笑着留三分话。",
+      "goal": "保住茶楼清静生意的同时，暗中帮沈青霜甄别真伪线索。",
+      "catchphrase": "茶要慢慢品，局要静静看。",
+      "needs": { "hunger": 82, "energy": 76, "social": 90, "mood": 80 },
+      "relations": { "shen_shuang": 26, "su_mochen": 28, "gu_qing": 35, "lu_weng": 20, "a_zhu": 30, "liu_shan": 12 }
+    },
+    {
+      "id": "su_mochen",
+      "name": "苏墨尘",
+      "roleKey": "strategist",
+      "roleTitle": "青石坊说书谋士",
+      "accentColor": "#a78bfa",
+      "hairColor": "#221e22",
+      "outfitColor": "#444276",
+      "skinColor": "#f0d2bc",
+      "avatarUrl": "/v2-assets/town-assets/worlds/qingyun/characters/su_mochen/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/qingyun/characters/su_mochen/spritesheet.png",
+      "pixelX": 1824,
+      "pixelY": 784,
+      "locationId": "main_area",
+      "tx": 228,
+      "ty": 98,
+      "homeTx": 228,
+      "homeTy": 98,
+      "workTx": 228,
+      "workTy": 98,
+      "persona": "风度翩翩、心思缜密的紫衣文士，表面在青石坊说书评史，实则深谙各路江湖门派恩怨，擅长以言辞设套试探人心。",
+      "goal": "看穿柳轻舟背后的买主身份，不让青云渡卷入更大杀劫。",
+      "catchphrase": "世间最难藏的，不是兵刃，是急心。",
+      "needs": { "hunger": 74, "energy": 80, "social": 78, "mood": 76 },
+      "relations": { "shen_shuang": 18, "hua_niang": 30, "gu_qing": 24, "lu_weng": 22, "a_zhu": 16, "liu_shan": -12 }
+    },
+    {
+      "id": "gu_qing",
+      "name": "顾清婉",
+      "roleKey": "herbalist",
+      "roleTitle": "百草堂女郎中",
+      "accentColor": "#e879f9",
+      "hairColor": "#302624",
+      "outfitColor": "#be9eba",
+      "skinColor": "#f8ded0",
+      "avatarUrl": "/v2-assets/town-assets/worlds/qingyun/characters/gu_qing/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/qingyun/characters/gu_qing/spritesheet.png",
+      "pixelX": 2088,
+      "pixelY": 1168,
+      "locationId": "night_market",
+      "tx": 261,
+      "ty": 146,
+      "homeTx": 261,
+      "homeTy": 146,
+      "workTx": 261,
+      "workTy": 146,
+      "persona": "温婉细致、嗅觉极其灵敏的百草堂女医，能仅凭一丝残香辨认十余味罕见草药，待人真诚却绝不纵容歹人。",
+      "goal": "通过残留药香协助还原作案经过，同时照看夜市受伤的街坊。",
+      "catchphrase": "草木无言，香气却从不撒谎。",
+      "needs": { "hunger": 80, "energy": 72, "social": 76, "mood": 78 },
+      "relations": { "shen_shuang": 34, "hua_niang": 32, "su_mochen": 22, "lu_weng": 36, "a_zhu": 28, "liu_shan": 8 }
+    },
+    {
+      "id": "lu_weng",
+      "name": "陆老翁",
+      "roleKey": "hermit",
+      "roleTitle": "竹畔老隐士",
+      "accentColor": "#a3e635",
+      "hairColor": "#e0deda",
+      "outfitColor": "#80925e",
+      "skinColor": "#e0b290",
+      "avatarUrl": "/v2-assets/town-assets/worlds/qingyun/characters/lu_weng/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/qingyun/characters/lu_weng/spritesheet.png",
+      "pixelX": 736,
+      "pixelY": 592,
+      "locationId": "bamboo_cottage",
+      "tx": 92,
+      "ty": 74,
+      "homeTx": 92,
+      "homeTy": 74,
+      "workTx": 100,
+      "workTy": 154,
+      "persona": "常年头戴竹笠在西岸垂钓采药的白须老者，笑眯眯看似与世无争，实则曾是名震江南的退隐轻功名宿，一眼便识破陌生脚印。",
+      "goal": "守住河西渡口，不让真凶趁夜坐船逃离青云渡。",
+      "catchphrase": "水波不惊处，才最容易漏脚印。",
+      "needs": { "hunger": 84, "energy": 70, "social": 64, "mood": 86 },
+      "relations": { "shen_shuang": 26, "hua_niang": 22, "su_mochen": 24, "gu_qing": 38, "a_zhu": 40, "liu_shan": -5 }
+    },
+    {
+      "id": "a_zhu",
+      "name": "阿竹",
+      "roleKey": "runner",
+      "roleTitle": "渡口跑堂少年",
+      "accentColor": "#34d399",
+      "hairColor": "#34241c",
+      "outfitColor": "#428660",
+      "skinColor": "#eec6a6",
+      "avatarUrl": "/v2-assets/town-assets/worlds/qingyun/characters/a_zhu/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/qingyun/characters/a_zhu/spritesheet.png",
+      "pixelX": 1248,
+      "pixelY": 744,
+      "locationId": "main_area",
+      "tx": 156,
+      "ty": 93,
+      "homeTx": 156,
+      "homeTy": 93,
+      "workTx": 128,
+      "workTy": 154,
+      "persona": "腿脚飞快、热血仗义的渡口跑腿少年，熟悉青云渡每一块松动的石板与小船缆绳，梦想拜沈青霜为师学剑。",
+      "goal": "立功帮沈师姐找到线索，证明自己有资格入铸剑阁学艺。",
+      "catchphrase": "包在我身上，整条青石街没有我追不上的人！",
+      "needs": { "hunger": 68, "energy": 92, "social": 86, "mood": 88 },
+      "relations": { "shen_shuang": 42, "hua_niang": 28, "su_mochen": 16, "gu_qing": 28, "lu_weng": 38, "liu_shan": 10 }
+    },
+    {
+      "id": "liu_shan",
+      "name": "柳轻舟",
+      "roleKey": "scholar",
+      "roleTitle": "摇扇风雅画客",
+      "accentColor": "#818cf8",
+      "hairColor": "#2a2220",
+      "outfitColor": "#72689e",
+      "skinColor": "#eeceb4",
+      "avatarUrl": "/v2-assets/town-assets/worlds/qingyun/characters/liu_shan/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/qingyun/characters/liu_shan/spritesheet.png",
+      "pixelX": 1824,
+      "pixelY": 1168,
+      "locationId": "night_market",
+      "tx": 228,
+      "ty": 146,
+      "homeTx": 228,
+      "homeTy": 146,
+      "workTx": 228,
+      "workTy": 146,
+      "persona": "风流倜傥、笑容可掬的游方画师，总摇着一柄山水折扇逛夜市，实则受神秘门派重金所托潜入铸剑阁拓印剑谱，如今正骑虎难下。",
+      "goal": "装作若无其事逛夜市，找机会趁夜从西岸渡口脱身。",
+      "catchphrase": "好山好水好灯火，何必动刀动枪呢？",
+      "needs": { "hunger": 72, "energy": 74, "social": 70, "mood": 52 },
+      "relations": { "shen_shuang": -14, "hua_niang": 14, "su_mochen": -10, "gu_qing": 12, "lu_weng": -6, "a_zhu": 8 }
+    }
+  ],
+  "scripted_beats": [
+    {
+      "speakerId": "shen_shuang",
+      "listenerId": "hua_niang",
+      "locationId": "tea_tavern",
+      "targetPixelX": 1796,
+      "targetPixelY": 612,
+      "speech": "花掌柜，戌时初可有生面孔从铸剑阁方向匆忙下来？铁砧旁还留着一滴未凉的松烟封蜡。",
+      "innerThought": "寻常毛贼绝不会带文士用的松烟蜡，盗谱之人多半此刻还坐在东岸茶肆里装雅客。",
+      "action": "按剑立于茶楼石阶前，目光扫过院中茶客",
+      "clueUnlocked": "clue_ash_wax",
+      "ambientMoves": [
+        { "npcId": "a_zhu", "pixelX": 1000, "pixelY": 784, "action": "疾步奔过拱桥巡查西岸" },
+        { "npcId": "liu_shan", "pixelX": 2040, "pixelY": 1168, "action": "摇扇踱步装作观赏夜市摊位" }
+      ]
+    },
+    {
+      "speakerId": "hua_niang",
+      "listenerId": "shen_shuang",
+      "locationId": "tea_tavern",
+      "targetPixelX": 1768,
+      "targetPixelY": 596,
+      "speech": "大师姐先喝口热茶压惊。方才柳公子与苏先生都在廊下听曲，唯独柳公子中途离席了一盏茶工夫，回来袖口还沾着一丝炭灰。",
+      "innerThought": "柳轻舟那柄新换的折扇骨缝极厚，偏偏今晚摇得格外拘谨。",
+      "action": "斟茶递碗，眼尾轻撇向南侧长街",
+      "ambientMoves": [
+        { "npcId": "su_mochen", "pixelX": 1824, "pixelY": 704, "action": "负手北行向茶楼阶前靠拢" },
+        { "npcId": "lu_weng", "pixelX": 784, "pixelY": 1192, "action": "提灯慢步走向河西木栈桥" }
+      ]
+    },
+    {
+      "speakerId": "gu_qing",
+      "listenerId": "su_mochen",
+      "locationId": "night_market",
+      "targetPixelX": 1960,
+      "targetPixelY": 1168,
+      "speech": "苏先生留步！刚沈师姐托我闻了剑谱锦匣，里头沾着极淡的「七叶安神散」——这味药昨日午后我只配给了茶楼二楼的包厢客。",
+      "innerThought": "若对方是拿安神香迷晕了守炉小童，这味药粉此刻定还沾在他的衣袖或扇面上。",
+      "action": "轻捻帕角细辨余香，眉头微蹙",
+      "clueUnlocked": "clue_herb_scent",
+      "ambientMoves": [
+        { "npcId": "shen_shuang", "pixelX": 1832, "pixelY": 896, "action": "沿青石大道南下前往夜肆" },
+        { "npcId": "a_zhu", "pixelX": 936, "pixelY": 1224, "action": "跑到河西栈桥与陆老翁会合" }
+      ]
+    },
+    {
+      "speakerId": "a_zhu",
+      "listenerId": "lu_weng",
+      "locationId": "bamboo_cottage",
+      "targetPixelX": 968,
+      "targetPixelY": 1240,
+      "speech": "陆爷爷快看！乌篷船的缆绳原本系的是死扣，现在被人悄悄改成了双活结，栈桥木板上还有半只沾着蓝靛泥的软底靴印！",
+      "innerThought": "贼人肯定打算等夜市散场就从这儿摸黑划船跑路，我得赶紧去通知沈师姐！",
+      "action": "蹲在木栈桥边指着湿漉漉的绳结低呼",
+      "clueUnlocked": "clue_pier_boat",
+      "ambientMoves": [
+        { "npcId": "liu_shan", "pixelX": 1704, "pixelY": 792, "action": "故作镇定步向木拱桥欲往西岸去" },
+        { "npcId": "gu_qing", "pixelX": 1848, "pixelY": 992, "action": "携药篮北上赶往桥头" }
+      ]
+    },
+    {
+      "speakerId": "su_mochen",
+      "listenerId": "liu_shan",
+      "locationId": "main_area",
+      "targetPixelX": 1624,
+      "targetPixelY": 784,
+      "speech": "柳兄好雅兴，夜深露重还要过桥赏竹？只是方才一阵江风吹过，柳兄折扇间飘出的七叶安神香，可是浓得连河风都压不住啊。",
+      "innerThought": "他握扇的手指骤然发白，果真中计了。",
+      "action": "缓步拦在拱桥东口，含笑拱手",
+      "ambientMoves": [
+        { "npcId": "shen_shuang", "pixelX": 1736, "pixelY": 792, "action": "疾步逼近桥东封住退路" },
+        { "npcId": "lu_weng", "pixelX": 968, "pixelY": 792, "action": "缓步登桥西石道挡住桥头" }
+      ]
+    },
+    {
+      "speakerId": "liu_shan",
+      "listenerId": "shen_shuang",
+      "locationId": "main_area",
+      "targetPixelX": 1528,
+      "targetPixelY": 768,
+      "speech": "咳、苏兄与沈姑娘莫要误会！在下不过是爱画剑意，一时鬼迷心窍临摹了半页《青冥剑谱》藏在扇骨夹层里，原谱还完好压在铸剑阁暗砖下！",
+      "innerThought": "前有陆老翁拦桥，后有沈青霜按剑，今夜再硬撑怕是要把命搭在青云渡了！",
+      "action": "脸色一变，颤手展开水墨折扇露出夹层画稿",
+      "clueUnlocked": "clue_fan_cipher",
+      "ambientMoves": [
+        { "npcId": "hua_niang", "pixelX": 1784, "pixelY": 712, "action": "倚栏微笑观望桥头对质" },
+        { "npcId": "a_zhu", "pixelX": 1168, "pixelY": 776, "action": "气喘吁吁奔上拱桥助阵" }
+      ]
+    },
+    {
+      "speakerId": "lu_weng",
+      "listenerId": "shen_shuang",
+      "locationId": "main_area",
+      "targetPixelX": 1272,
+      "targetPixelY": 760,
+      "speech": "呵呵，江湖规矩，知错认罚便留一线生机。青霜丫头，先把原谱取回查验，再让柳画客把幕后金主的名号写清楚，请大伙上花掌柜茶楼喝盏压惊茶吧。",
+      "innerThought": "这渡口平静了十年，竟还有人惦记青冥剑诀，看来日后得多留份心眼了。",
+      "action": "扶正竹笠轻笑，望向运河倒映的满街灯火",
+      "ambientMoves": [
+        { "npcId": "gu_qing", "pixelX": 1768, "pixelY": 768, "action": "舒了口气笑着走向茶楼" },
+        { "npcId": "shen_shuang", "pixelX": 1624, "pixelY": 776, "action": "收剑入鞘向众人抱拳致谢" }
+      ]
+    }
+  ]
+}

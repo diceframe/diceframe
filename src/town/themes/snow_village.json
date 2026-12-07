@@ -1,0 +1,170 @@
+{
+  "id": "snow_village",
+  "featured": true,
+  "engineMode": "hd21",
+  "worldPackId": "snow_village",
+  "defaultTopology": "snow_hollow",
+  "defaultScenarioKind": "werewolf",
+  "name": "月影雪村",
+  "name_en": "Moonshadow Snow Village",
+  "subtitle": "雪山议事木屋村 · 6~7人AI狼人杀串联推演与冬夜迷局",
+  "subtitle_en": "Snowbound alpine timber village built for AI Werewolf council debates, night actions & winter mysteries",
+  "default_biome": "valley",
+  "default_seed": "MOONSHADOW-709",
+  "worldWidth": 2752,
+  "worldHeight": 1536,
+  "mapUrl": "/v2-assets/town-assets/worlds/mistbrook/background.png",
+  "tmjUrl": "/v2-assets/town-assets/worlds/mistbrook/map.tmj",
+  "thumbnailUrl": "/v2-assets/town-assets/worlds/mistbrook/thumbnail.jpg",
+  "timeFormat": "fantasy",
+  "startMinutes": 1020,
+  "palette": {
+    "grass": "#dce6ef",
+    "water": "#37769c",
+    "accent": "#ffcb6b"
+  },
+  "locations": [
+    {
+      "id": "council_hall",
+      "name": "雪松议事厅",
+      "description": "村子正北的石基木构议事厅，傍晚钟响后全村居民齐聚此处轮流发言与投票放逐。"
+    },
+    {
+      "id": "tavern",
+      "name": "暖炉松木酒馆",
+      "description": "壁炉终日烧着干松柴的小酒馆，白天村民们在此私下试探立场与结盟串联。"
+    },
+    {
+      "id": "cabin_north",
+      "name": "一号雪屋",
+      "description": "被厚雪覆盖的北坡木屋，窗纸透出昏黄烛火。"
+    },
+    {
+      "id": "cabin_east",
+      "name": "二号雪屋",
+      "description": "靠松林东侧的木屋，门前雪地上常留着深夜脚步。"
+    },
+    {
+      "id": "smithy",
+      "name": "炉火铁匠棚",
+      "description": "暴风雪中唯一不会结冰的铁匠工坊。"
+    },
+    {
+      "id": "cabin_west",
+      "name": "三号雪屋",
+      "description": "溪畔西侧的僻静木屋，屋檐挂满冰棱。"
+    }
+  ],
+  "interactiveObjects": [
+    {
+      "id": "council_bell",
+      "name": "广场旧铜钟",
+      "description": "日落敲响时，全村人必须前往议事广场公开发言并投票。",
+      "interactions": ["敲响议事铜钟", "查验钟绳上的新雪痕"]
+    },
+    {
+      "id": "snow_footprints",
+      "name": "屋檐下的狼爪雪印",
+      "description": "几道深浅不一的脚印从松林一直延伸到二号雪屋后窗。",
+      "interactions": ["比对脚印步幅", "顺着雪痕追踪方向"]
+    }
+  ],
+  "scenario": {
+    "title": "月影雪村 · 狼影之夜",
+    "hook": "暴雪封山后的第一夜，议事厅铜钟无风自鸣，村外松林传来低沉狼嚎。七位被困雪村的居民之中，已有两人悄然染上狼影——白天各自私下试探拉票，傍晚齐聚广场轮流发言投票，入夜后狼人出击、预言家查验、女巫与守卫暗中博弈！",
+    "phases": [
+      "白昼 · 私下串联试探",
+      "黄昏 · 议事广场投票",
+      "深夜 · 狼影暗夜行动",
+      "黎明 · 雪地验尸揭晓"
+    ],
+    "phaseIndex": 0,
+    "currentPhase": "白昼 · 私下串联试探",
+    "clues": [
+      {
+        "id": "clue_wolf_claw",
+        "title": "议事厅后门留有抓痕与灰毛",
+        "detail": "昨夜有人从后门翻出雪地，门框上刮落了一撮带松香的深灰兽毛。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_silver_vial",
+        "title": "酒馆灶台藏着半瓶草药解毒剂",
+        "detail": "有人偷偷在壁炉灰烬后藏了能救命的银色小药瓶。",
+        "unlocked": false
+      }
+    ]
+  },
+  "npcs": [
+    {
+      "id": "sv_aelin",
+      "name": "艾琳",
+      "roleTitle": "守炉铁匠",
+      "personality": "直爽敏锐、敢于正面质疑可疑发言，极看重不在场证明。",
+      "greeting": "暴雪把山路全封死了，今夜谁都没法置身事外。",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_aelin/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_aelin/spritesheet.png",
+      "accentColor": "#e06c58"
+    },
+    {
+      "id": "sv_raven",
+      "name": "雷文",
+      "roleTitle": "外来记账官",
+      "personality": "冷静缜密、话里有话，总在观察每个人的票型逻辑。",
+      "greeting": "与其慌张，不如先听听每个人昨晚究竟在哪里。",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_raven/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_raven/spritesheet.png",
+      "accentColor": "#60a5fa"
+    },
+    {
+      "id": "sv_maeve",
+      "name": "梅芙",
+      "roleTitle": "雪屋酒馆掌柜",
+      "personality": "八面玲珑、消息灵通，擅长在酒桌边套出真心话。",
+      "greeting": "喝口热麦酒暖暖身子吧——不过说话前可要掂量清楚。",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_maeve/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_maeve/spritesheet.png",
+      "accentColor": "#f472b6"
+    },
+    {
+      "id": "sv_bram",
+      "name": "布拉姆",
+      "roleTitle": "老猎户",
+      "personality": "经验老道、寡言笃定，熟悉雪地脚印与兽类习性。",
+      "greeting": "雪不会撒谎，谁半夜出过门，天亮一看便知。",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_bram/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_bram/spritesheet.png",
+      "accentColor": "#a3e635"
+    },
+    {
+      "id": "sv_clara",
+      "name": "克拉拉",
+      "roleTitle": "采药姑娘",
+      "personality": "温柔细心、直觉极准，总能注意到别人忽略的小细节。",
+      "greeting": "我刚才闻到一股淡淡的苦艾味，不像是普通草药……",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_clara/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_clara/spritesheet.png",
+      "accentColor": "#fbbf24"
+    },
+    {
+      "id": "sv_orik",
+      "name": "奥瑞克",
+      "roleTitle": "矿山巡夜人",
+      "personality": "暴躁仗义、嗓门洪亮，讨厌拐弯抹角的试探。",
+      "greeting": "别绕弯子了！我觉得刚才那个一直不表态的家伙最可疑！",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_orik/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_orik/spritesheet.png",
+      "accentColor": "#fb923c"
+    },
+    {
+      "id": "sv_finn",
+      "name": "芬恩",
+      "roleTitle": "信使青年",
+      "personality": "机灵善辩、胆小却擅长拉盟友自保。",
+      "greeting": "我只是来送信的，正好被大雪困在这里，真不是狼人啊！",
+      "avatarUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_finn/portrait.png",
+      "spriteSheetUrl": "/v2-assets/town-assets/worlds/snow_village/characters/sv_finn/spritesheet.png",
+      "accentColor": "#38bdf8"
+    }
+  ]
+}

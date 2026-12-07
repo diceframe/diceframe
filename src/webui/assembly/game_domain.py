@@ -691,11 +691,15 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     kp_answerer = (
         getattr(handler, "answer_kp_question", None) if handler is not None else None
     )
+    kp_negotiator = (
+        getattr(handler, "negotiate_kp_question", None) if handler is not None else None
+    )
     kp_questions_service = kp_questions.KPQuestionService(
         kp_questions.KPQuestionDependencies(
             registry=deps.registry,
             parse_game_key=_parse_game_key,
             answer_question=kp_answerer if callable(kp_answerer) else None,
+            negotiate_question=kp_negotiator if callable(kp_negotiator) else None,
         )
     )
 

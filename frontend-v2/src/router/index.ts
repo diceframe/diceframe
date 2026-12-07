@@ -25,6 +25,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/dnd5e-import', name: 'dnd5e-import', component: () => import('@/features/dnd5e-import/Dnd5eImportView.vue') },
   { path: '/lorebook', name: 'lorebook', component: () => import('@/features/lorebook/LorebookView.vue') },
   { path: '/worlds', name: 'worlds', component: () => import('@/features/worlds/WorldsView.vue') },
+  { path: '/town', name: 'town-lobby', component: () => import('@/features/town/TownLobbyView.vue') },
+  { path: '/town/play/:worldId', name: 'town-play', component: () => import('@/features/town/TownPlayView.vue') },
   { path: '/adventures', name: 'adventures', component: () => import('@/features/admin/AdventuresView.vue') },
   { path: '/modules', name: 'modules', component: () => import('@/features/modules/ModulesView.vue') },
   { path: '/modules/:moduleId', name: 'module-detail', component: () => import('@/features/modules/ModuleDetailView.vue') },
@@ -61,6 +63,7 @@ type PublicRoute = {
 
 export function isPublicRoute(route: PublicRoute): boolean {
   if (route.name === 'login' || route.name === 'join' || route.name === 'peer' || String(route.name || '').startsWith('legal-')) return true
+  if (route.name === 'town-play' && Boolean(route.query.share)) return true
   return route.name === 'play' && Boolean(route.query.user || route.query.share)
 }
 

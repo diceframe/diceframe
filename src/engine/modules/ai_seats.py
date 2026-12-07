@@ -10,8 +10,13 @@ from src.engine.module_state import ModuleStateSpec, get_module_state, register_
 
 MODULE_NAME = "ai_seats"
 SCHEMA_VERSION = 1
-STYLES = ("character", "concise", "cautious", "bold", "supportive")
-FIELDS = frozenset({"provider_ref", "model", "style"})
+STYLES = ("character", "concise", "cautious", "bold", "supportive", "inquisitive", "dramatic")
+SPEECH_MODES = ("action_and_dialogue", "action_only")
+DEFAULT_SPEECH_MODE = "action_and_dialogue"
+MAX_CUSTOM_NOTE_CHARS = 200
+CORE_FIELDS = frozenset({"provider_ref", "model", "style"})
+OPTIONAL_FIELDS = frozenset({"speech_mode", "custom_note"})
+FIELDS = CORE_FIELDS | OPTIONAL_FIELDS
 
 
 def fresh() -> dict[str, Any]:
@@ -29,7 +34,7 @@ def ensure(raw: Any) -> dict[str, Any]:
 def validate_settings(raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict) or raw.keys() - FIELDS:
         raise ValueError("unsupported AI seat settings fields")
-    result = {key: raw.get(key) for key in FIELDS}
+    result: dict[str, Any] = {key: raw.get(key) for key in CORE_FIELDS}
     for key in ("provider_ref", "model"):
         value = result[key]
         if value is not None:
@@ -40,6 +45,25 @@ def validate_settings(raw: Any) -> dict[str, Any]:
         raise ValueError("invalid provider_ref")
     if result["style"] is not None and result["style"] not in STYLES:
         raise ValueError("invalid AI seat style")
+    if "speech_mode" in raw:
+        sm = raw.get("speech_mode")
+        if sm is not None:
+            if not isinstance(sm, str) or sm not in SPEECH_MODES:
+                raise ValueError("invalid AI seat speech_mode")
+            result["speech_mode"] = sm
+        else:
+            result["speech_mode"] = None
+    if "custom_note" in raw:
+        note = raw.get("custom_note")
+        if note is not None:
+            if not isinstance(note, str):
+                raise ValueError("invalid AI seat custom_note")
+            clean_note = note.strip()
+            if len(clean_note) > MAX_CUSTOM_NOTE_CHARS:
+                raise ValueError("invalid AI seat custom_note")
+            result["custom_note"] = clean_note or None
+        else:
+            result["custom_note"] = None
     return result
 
 
@@ -59,8 +83,13 @@ def effective_settings(instance: Any, uid: str) -> dict[str, Any]:
     slot = settings_state(instance)
     defaults = validate_settings(slot["defaults"])
     seat = validate_settings(slot["seats"].get(uid, {}))
-    effective = {key: seat[key] if seat[key] is not None else defaults[key] for key in FIELDS}
+    effective = {
+        key: seat.get(key) if seat.get(key) is not None else defaults.get(key)
+        for key in FIELDS
+    }
     effective["style"] = effective["style"] or "character"
+    effective["speech_mode"] = effective.get("speech_mode") or DEFAULT_SPEECH_MODE
+    effective["custom_note"] = effective.get("custom_note") or ""
     return effective
 
 
