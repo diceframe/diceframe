@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from .spatial import fits_board, is_grid, position_of
+from .spatial import SpatialError, fits_board, is_grid, position_of, require_target_cell
 from .spatial import move_cost_ft as spatial_move_cost_ft
 from .obscurement import zone_contains_cell
 from .primitives import actor_kind
@@ -26,6 +26,7 @@ from .statblock import movement_mode
 __all__ = [
     "cell_is_difficult",
     "difficult_terrain_extra_ft",
+    "gate_extra_ft",
     "grid_path_cells",
     "move_cost_ft",
     "movement_mode_of",
@@ -187,6 +188,33 @@ def difficult_terrain_extra_ft(
         if _cell_is_difficult_in(zones, combat, cell, footprint)
     )
     return crossed * cell_size * DIFFICULT_TERRAIN_EXTRA_PER_FT
+
+
+def gate_extra_ft(
+    combat: Mapping[str, Any], actor_id: str, intent: Mapping[str, Any],
+) -> int:
+    """Ground price for one move intent, refused before any path is sampled.
+
+    The order matters: the target must be provably inside the board *first*,
+    and only then does the path get sampled.  A far-off coordinate would
+    otherwise be walked cell by cell before anything rejected it.  This lives
+    next to the pricing function so the gate and the event price one intent the
+    same way; ``SpatialError`` is raised unchanged and the caller keeps its own
+    error surface.
+    """
+
+    target_cell = require_target_cell(intent)
+    board = combat.get("board") or {}
+    start = position_of(combat, str(actor_id))
+    footprint = start.get("footprint")
+    if (
+        isinstance(board, Mapping) and "width" in board and "height" in board
+        and not fits_board(board, {**target_cell, "footprint": footprint})
+    ):
+        raise SpatialError(
+            "POSITION_OUT_OF_BOARD", "token does not fit inside the board",
+        )
+    return difficult_terrain_extra_ft(combat, str(actor_id), target_cell)
 
 
 def move_cost_ft(

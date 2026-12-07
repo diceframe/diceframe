@@ -1121,24 +1121,8 @@ class CombatValidationMixin(
                 # S0-TERRAIN1：地面的价格在**门禁**这一侧算，与预算同源——
                 # 同一段路，放行它的数和事件记的数必须是一个数。
                 try:
-                    target_cell = spatial.require_target_cell(intent)
-                    board = combat.get("board") or {}
-                    start = spatial.position_of(combat, str(actor["actor_id"]))
-                    # 先证明目标格在棋盘内，再沿路径采样。否则一个
-                    # 100_000_000 的坐标会让地形价在被拒绝之前先走完一亿格。
-                    if (
-                        isinstance(board, dict) and "width" in board
-                        and "height" in board
-                        and not spatial.fits_board(
-                            board, {**target_cell, "footprint": start.get("footprint")},
-                        )
-                    ):
-                        raise spatial.SpatialError(
-                            "POSITION_OUT_OF_BOARD",
-                            "token does not fit inside the board",
-                        )
-                    ground_ft = terrain_rules.difficult_terrain_extra_ft(
-                        combat, str(actor["actor_id"]), target_cell,
+                    ground_ft = terrain_rules.gate_extra_ft(
+                        combat, str(actor["actor_id"]), intent,
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc

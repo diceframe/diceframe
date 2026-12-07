@@ -37,6 +37,7 @@ import pytest
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat import terrain as terrain_rules
+from src.rulesets.dnd2024.combat.pending_movement import _move_event
 from src.rulesets.dnd2024.combat.catalog import (
     CombatCatalogError,
     Dnd2024CombatCatalog,
@@ -543,3 +544,46 @@ def test_a_grant_without_cost_feet_must_fit_its_distance_after_terrain(
 
     assert resolved["ok"] is False, resolved
     assert "further than the action allows" in str(resolved.get("error")), resolved
+
+
+def test_a_forced_push_through_mud_pays_only_the_distance(sheet) -> None:
+    """被推过泥地的人没有花自己的速度：强制位移按直线价记账。"""
+
+    engine, instance = _combat(sheet, player_cell=(3, 4))
+    _grease(engine, instance)
+    combat = _combat_state(instance)
+    movement = {"target_cell": {"x": 7, "y": 4}}
+
+    voluntary = _move_event(combat, movement, PLAYER)
+    forced = _move_event(combat, movement, PLAYER, forced=True)
+
+    assert voluntary["movement_cost"] == 30
+    assert forced["movement_cost"] == 20
+
+
+def test_a_grant_with_declared_cost_feet_does_not_pay_for_the_ground(
+    sheet,
+) -> None:
+    """跳跃类声明了 cost_feet：几何照旧、扣费按声明，泥地不加价。"""
+
+    engine, instance = _combat(sheet, goblin_cell=(3, 4))
+    _grease(engine, instance)
+    _combat_state(instance)["enemies"]["goblin-1"]["actions"].append({
+        "id": "leap", "name": "Leap", "kind": "grant_move",
+        "cost": "action",
+        "distance": {"kind": "speed", "multiplier": 0.5},
+        "cost_feet": 10,
+        "provokes": False,
+    })
+    _set_turn(engine, instance, GOBLIN)
+    version = int(ruleset_runtime.state(instance)["version"])
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "leap", "type": "move", "expected_version": version,
+        "submitted_by": "gm", "actor_id": GOBLIN, "action_id": "leap",
+        "target_cell": {"x": 6, "y": 4},
+    }, SequenceRng([1]))
+
+    assert resolved["ok"] is True, resolved
+    assert engine.apply_batch(instance, resolved["event_batch"])["applied"] is True
+    assert _charged(resolved["event_batch"]) == 10
