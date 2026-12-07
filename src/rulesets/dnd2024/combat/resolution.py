@@ -40,6 +40,7 @@ from .area_settlement import (
 from .pending_movement import resume_movement_events
 from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members
 from . import spatial
+from . import terrain as terrain_rules
 from .validation_conversion import authorize_convert_declaration, convert_spend_events
 from .action_adapter import (
     attack_damage_node,
@@ -924,6 +925,8 @@ class CombatResolutionMixin(
         skips_oa = disengaged or covered or (grant is not None and grant.get("provokes") is False)
         drag_id = str(intent.get("drag_target_id") or "")
         move_cost = distance if grid else abs(distance)
+        if grid:
+            move_cost += terrain_rules.difficult_terrain_extra_ft(combat, actor_id, target_cell)
         if grant is not None:
             # "jumps up to 30 feet by spending 10 feet of movement"：几何照旧，
             # 扣费按原文。

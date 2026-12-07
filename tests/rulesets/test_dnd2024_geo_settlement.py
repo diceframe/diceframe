@@ -522,6 +522,20 @@ def _grease_combat(*, grid: bool) -> tuple:
     return engine, instance
 
 
+def _room_to_walk(instance, feet: int = 60) -> None:
+    """给格点上的这几条用例足够的移动力。
+
+    它们验的是"落在哪一格才结算"，不是价钱；而油腻术自 S0-TERRAIN1 起本身
+    就是困难地形，横穿它要多付一尺一尺。在这里临时放宽预算，是为了让这条
+    用例仍然只测它自己的那件事——地形价由 `test_dnd2024_difficult_terrain.py`
+    单独钉住。
+    """
+
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    economy["movement"] = feet
+    economy["speed"] = feet
+
+
 def _move(engine, instance, *, distance: int | None = None,
           target_cell: dict | None = None,
           drag_target_id: str | None = None) -> list[dict]:
@@ -572,6 +586,7 @@ def test_on_a_board_stepping_into_the_cube_settles() -> None:
     zone = _zone(instance)
     assert zone["shape"] == "cube" and zone["size_ft"] == 10
     assert zone["origin_point"] == {"x": 5.5, "y": 5.5}
+    _room_to_walk(instance)
 
     events = _move(engine, instance, target_cell={"x": 6, "y": 5})
 
@@ -1812,6 +1827,7 @@ def test_a_board_step_across_the_cube_without_stopping_settles_nothing() -> None
     combat = ruleset_runtime.state(instance)["combat"]
     combat["reactions"][ENEMY] = 0
     combat["spatial_position"][PLAYER] = {"x": 3, "y": 5, "footprint": {"w": 1, "h": 1}}
+    _room_to_walk(instance)
 
     events = _move(engine, instance, target_cell={"x": 8, "y": 5})  # 跨过 5..6
 
@@ -1851,6 +1867,7 @@ def test_on_a_board_stepping_out_of_the_cube_settles_nothing() -> None:
     engine, instance = _grease_combat(grid=True)
     # 反应已用掉：这一步不再开借机攻击窗口，测的是"离开圈不结算"。
     ruleset_runtime.state(instance)["combat"]["reactions"][ENEMY] = 0
+    _room_to_walk(instance)
     _move(engine, instance, target_cell={"x": 6, "y": 5})  # 先走进去
     events = _move(engine, instance, target_cell={"x": 7, "y": 5})  # 再走远
 

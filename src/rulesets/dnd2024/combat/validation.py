@@ -18,6 +18,7 @@ from ..character.attunement import (
 )
 from .action_adapter import validate_damage_formula
 from . import spatial
+from . import terrain as terrain_rules
 from ..features.attack_declarations import (
     BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, SELECTION_KEY,
     STUNNING_STRIKE, declaration_value, selection_error, validate_cunning_strike,
@@ -1117,6 +1118,15 @@ class CombatValidationMixin(
                 else None
             )
             if combat.get("position_mode") == spatial.POSITION_MODE_GRID:
+                # S0-TERRAIN1：地面的价格在**门禁**这一侧算，与预算同源——
+                # 同一段路，放行它的数和事件记的数必须是一个数。
+                try:
+                    ground_ft = terrain_rules.difficult_terrain_extra_ft(
+                        combat, str(actor["actor_id"]),
+                        spatial.require_target_cell(intent),
+                    )
+                except spatial.SpatialError as exc:
+                    raise CombatIntentError(str(exc)) from exc
                 try:
                     moved = spatial.check_move(
                         combat, str(actor["actor_id"]), intent,
@@ -1126,6 +1136,7 @@ class CombatValidationMixin(
                         ),
                         toward_targets=toward_targets,
                         charge_ft=charged,
+                        extra_ft=ground_ft,
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc

@@ -199,7 +199,7 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.features.validation",
         "src.rulesets.dnd2024.spells.font_of_magic",
     }),
-    # dnd2024: combat engine cluster (28 modules)
+    # dnd2024: combat engine cluster (29 modules)
     # `area_settlement` joined it in S0-GEO1: the settlement engine reads the
     # reducer-owned spatial facts and is called from spell resolution, so it is
     # inside the cluster rather than beside it. `settlement_declarations` and
@@ -209,7 +209,12 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
     # position.changed path and belongs beside `area_settlement`, not in
     # `resolution`. `director.temporary_encounter` left in S4 when the encounter
     # bounds moved to `encounters.temporary`: combat no longer imports the
-    # director at all, and the two changes cancel out in the count.
+    # director at all, and the two changes cancel out in the count. `terrain`
+    # joined in S0-TERRAIN1: it asks `obscurement` whether a cell lies inside a
+    # zone, and is itself called from `validation`, `resolution` and
+    # `pending_movement` -- pricing a move happens inside the move pipeline, so
+    # it cannot sit beside it. `spatial` and `statblock` stay out: they are the
+    # leaves it reads the distance and the movement mode from.
     frozenset({
         "src.rulesets.dnd2024.combat",
         "src.rulesets.dnd2024.combat.area_settlement",
@@ -233,6 +238,7 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.combat.saving_throws",
         "src.rulesets.dnd2024.combat.spell_resolution",
         "src.rulesets.dnd2024.combat.targeting",
+        "src.rulesets.dnd2024.combat.terrain",
         "src.rulesets.dnd2024.combat.validation",
         "src.rulesets.dnd2024.combat.validation_attack",
         "src.rulesets.dnd2024.combat.validation_choices",

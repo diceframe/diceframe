@@ -144,6 +144,60 @@ def _theater_reach_ft(zone: Mapping[str, Any]) -> int:
     return size // 2
 
 
+def _zone_area(zone: Mapping[str, Any]) -> dict[str, Any]:
+    """区域的形状字段，组装成几何层认识的那份 mapping。
+
+    形状字段整组带过去（含锥的方向、线的长宽、贴面立方的原点），否则区域在
+    事件里是什么形状、读回来是另一个形状。两个调用方（问一个**生物**、问一个
+    **格子**）共用这一份组装，不各写一次。
+    """
+
+    area = spatial.area_geometry(zone)
+    area["shape"] = zone_shape(zone)
+    area["size_ft"] = zone_size_ft(zone)
+    area["origin_point"] = zone.get("origin_point")
+    return area
+
+
+def _grid_board(combat: Mapping[str, Any]) -> Mapping[str, Any]:
+    board = combat.get("board") or {}
+    if "cell_size" not in board:
+        raise spatial.SpatialError(
+            "INVALID_BOARD", "grid zone is in a combat with no board",
+        )
+    return board
+
+
+def zone_contains_cell(
+    combat: Mapping[str, Any], zone: Mapping[str, Any], cell: tuple[int, int],
+    footprint: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether one grid cell is covered by a zone.
+
+    The cell is asked as a token at that cell, through the same
+    ``area_intersects_position`` every other area question goes through: "is
+    this cell inside" is the same question as "is this creature inside" for a
+    creature that fills one cell, and answering it with a second geometry
+    implementation is how the two answers start disagreeing.
+
+    ``footprint`` asks the same question for a body larger than one cell — a
+    Large creature crossing a muddy slab has mud under it even when its anchor
+    cell is dry.  It is the caller's size, not a second geometry path.
+
+    A one-dimensional zone covers no cells.  It has an origin on a line, not a
+    point on a board; returning a guess here is how a fog cloud ends up covering
+    nobody.
+    """
+
+    if zone_projection(zone) != GRID_PROJECTION:
+        return False
+    size = dict(footprint or {"w": 1, "h": 1})
+    position = {"x": cell[0], "y": cell[1], "footprint": size}
+    return spatial.area_intersects_position(
+        _grid_board(combat), _zone_area(zone), position,
+    )
+
+
 def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: str) -> bool:
     """Whether one actor is inside a zone, under the zone's own projection.
 
@@ -154,23 +208,13 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
     """
 
     if zone_projection(zone) == GRID_PROJECTION:
-        board = combat.get("board") or {}
-        if "cell_size" not in board:
-            raise spatial.SpatialError(
-                "INVALID_BOARD", "grid zone is in a combat with no board",
-            )
+        board = _grid_board(combat)
         try:
             position = spatial.position_of(combat, str(actor_id))
         except spatial.SpatialError:
             # A combatant with no spatial position is not somewhere in the area.
             return False
-        # 形状字段整组带过去（含锥的方向、线的长宽、贴面立方的原点），
-        # 否则区域在事件里是什么形状、读回来是另一个形状。
-        area = spatial.area_geometry(zone)
-        area["shape"] = zone_shape(zone)
-        area["size_ft"] = zone_size_ft(zone)
-        area["origin_point"] = zone.get("origin_point")
-        return spatial.area_intersects_position(board, area, position)
+        return spatial.area_intersects_position(board, _zone_area(zone), position)
     # 一维投影：位置是一条线上的一个数，和格坐标不是同一种东西，名字也不同。
     flat_position = int((combat.get("positions") or {}).get(str(actor_id), 0) or 0)
     origin = int(zone.get("origin", 0) or 0)

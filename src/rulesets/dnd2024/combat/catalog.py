@@ -342,6 +342,12 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(f"combat reaction spell is invalid: {spell_id}")
             if effect["mode"] == "area":
                 cls._validate_area_effect(effect, spell_id)
+            # S0-TERRAIN1：困难地形是区域落在地上的一份场地事实。除 `area`
+            # 之外的模式在施放路径上不经过区域校验，这个键会被归一成效应项
+            # 然后没人读——"声明了没人读"正是 #905 的形态，所以在这里拒绝，
+            # 而不是等桌上发现"泥地法术不泥"。
+            if "difficult_terrain" in effect:
+                cls._validate_difficult_terrain(effect, spell_id)
             if "extra_damage_creature_types" in effect and (
                 not isinstance(effect["extra_damage_creature_types"], list)
                 or any(not isinstance(kind, str) or kind not in {"fiend", "undead"} for kind in effect["extra_damage_creature_types"])
@@ -558,6 +564,43 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat area repeat save is invalid: {spell_id}"
                     )
+
+    @classmethod
+    def _validate_difficult_terrain(
+        cls, effect: dict[str, Any], spell_id: str,
+    ) -> None:
+        """困难地形只能声明在区域上。
+
+        它不是效应项：不产生事件、不挑成员，只有区域才有"这块地"这个概念。
+        把它写在别的模式上，施放路径会把它归一成一个没人读的载荷——声明了却
+        什么也不发生，正是 #905 那次丢键的形态。装载期拒绝，代价最小。
+        """
+
+        value = effect.get("difficult_terrain")
+        if not isinstance(value, bool):
+            raise CombatCatalogError(
+                f"combat spell difficult_terrain must be a boolean: {spell_id}"
+            )
+        if not value:
+            return
+        if str(effect.get("mode") or "") != "area":
+            raise CombatCatalogError(
+                "combat spell difficult_terrain only applies to area spells: "
+                f"{spell_id}"
+            )
+        # 地形随区域生灭，所以它要求这块地**真的会被落下来**。含 `on_create`
+        # 结算的区域是瞬时的（`cast_area_events` 直接结算、不建 zone），写成
+        # 地形就等于声明了一块不存在的地面——装载期通过、施放时无声无息，
+        # 正是 #905 的形态。
+        rules = effect.get("settlements") or []
+        if any(
+            str(rule.get("at") or "") == "on_create"
+            for rule in rules if isinstance(rule, dict)
+        ):
+            raise CombatCatalogError(
+                "combat spell difficult_terrain needs a lasting zone, but an "
+                f"on_create settlement settles once and leaves none: {spell_id}"
+            )
 
     @staticmethod
     def _validated_conditions(raw: Any) -> dict[str, dict[str, Any]]:

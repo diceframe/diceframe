@@ -428,6 +428,9 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "level": "zone", "radius_ft": "zone", "magical": "zone",
         "shape": "area", "size_ft": "area", "settlements": "area",
         "origin_mode": "area",
+        # 地面的价格是区域自己的事实（它随区域到期而消失），所以归宿是 area
+        # 载荷，不是某个 item：它不产生事件，也就没有 item 可落。
+        "difficult_terrain": "area",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
         "duration_rounds": "lifetime",
