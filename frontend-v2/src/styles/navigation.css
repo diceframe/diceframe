@@ -1072,3 +1072,12 @@
     min-height: 44px;
   }
 }
+
+
+@media (max-width: 800px) {
+  /* The mobile bottom bar already carries the Worlds entry; the header must
+     stay narrow enough for 320px phones. */
+  .header-town-entry {
+    display: none;
+  }
+}
