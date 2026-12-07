@@ -487,6 +487,13 @@ class Dnd2024ExplorationEngine:
                 "travel is player-only in this phase" if travelling
                 else "exploration casting is player-only in this phase"
             )
+        if travelling and str(intent.get("submitted_by") or "") == str(
+            getattr(instance, "gm_uid", "") or ""
+        ):
+            # GM 替某个座位走是批准，不是越权：GM 本来就决定谁在什么位置。
+            # 玩家仍然只能替自己——这条对施法也一样，所以只放行 travel。
+            self._validate_travel(instance, intent)
+            return
         if str(intent.get("submitted_by") or "") != uid:
             raise ExplorationIntentError(
                 "a player can only travel for their own character" if travelling

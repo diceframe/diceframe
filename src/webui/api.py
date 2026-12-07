@@ -50,6 +50,7 @@ from src.commands import adventure_effects
 from src.commands.scene_transition import SceneTransitionNarrator
 from src.webui.services import ruleset_characters
 from src.webui.services import ruleset_ritual
+from src.webui.services import ruleset_travel
 from src.webui.services import character_card_import
 from src.webui.services import content_sync
 from src.lorebook.sync import LorebookSyncExporter, LorebookSyncImporter
@@ -3224,6 +3225,30 @@ class WebAPI:
         return await ruleset_rest.resolve_live_party(
             self._live_ruleset_rest_dependencies, game_key, user_id, body,
         )
+
+    @property
+    def _travel_dependencies(self) -> ruleset_travel.TravelDependencies:
+        # Positional on purpose: the service documents what each field is, and
+        # this facade must not restate it in a second place that can drift.
+        return ruleset_travel.TravelDependencies(
+            self._map_dependencies, self._load_rule_for_game, self._ruleset_registry, self._reg.save)
+
+    async def ruleset_travel_options(
+        self, game_key: str, uid: str, is_gm: bool, *, transport: str = "foot", pace: str = "normal",
+    ) -> dict[str, Any]:
+        return await ruleset_travel.options_live(
+            self._travel_dependencies, game_key, uid, is_gm, transport=transport, pace=pace)
+
+    async def ruleset_travel_request(
+        self, game_key: str, uid: str, is_gm: bool, body: dict[str, Any],
+    ) -> dict[str, Any]:
+        return await ruleset_travel.request_live(
+            self._travel_dependencies, game_key, uid, is_gm, body)
+
+    async def ruleset_travel_decide(
+        self, game_key: str, uid: str, body: dict[str, Any],
+    ) -> dict[str, Any]:
+        return await ruleset_travel.decide_live(self._travel_dependencies, game_key, body)
 
     async def ruleset_available_actions(
         self, game_key: str, requester_id: str, requester_is_gm: bool = False,

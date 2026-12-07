@@ -19,9 +19,14 @@ new debt against an empty baseline.  What it needs from the resolution is the
 
 from __future__ import annotations
 
+import random
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
-from typing import Any, Callable, Mapping
+from dataclasses import dataclass
+from typing import Any, Mapping
+from uuid import uuid4
 
+from src.engine.modules import ruleset_runtime
 from src.engine.world.read import fact_value
 from src.engine.world_legality import actor_location_fact_key
 from src.engine.world_state import (
@@ -31,11 +36,186 @@ from src.engine.world_state import (
     clock_to_minutes,
     world_clock,
 )
+from src.webui.map_domain import travel_map
+from src.webui.services import maps
 from src.webui.services.world_time import advance_game_time
 
 #: The process kind recorded for a walk.  A generic word on purpose: the world
 #: stores free-form canonical ids and must not learn a ruleset vocabulary.
 PROCESS_KIND = "party_travel"
+
+#: Where a pending journey waits for a verdict.  A session, not a world fact:
+#: the world has no vocabulary for "somebody asked to go somewhere", and the
+#: rest flow already keeps its own session in the same slot.
+TRAVEL_REQUEST_KEY = "travel_request"
+
+REQUEST_PENDING = "pending"
+REQUEST_REJECTED = "rejected"
+
+
+@dataclass(frozen=True)
+class TravelDependencies:
+    """What the live entry points need from the composition root.
+
+    The facade passes its own objects through rather than this module reaching
+    for them: the map a game is showing and the runtime bound to its save are
+    both facade facts, and duplicating that lookup here would let the panel and
+    the walk disagree about which map they are on.
+    """
+
+    map_dependencies: Any
+    load_rule_for_game: Callable[[Any], Any | None]
+    ruleset_registry: Any
+    save_instance: Callable[[Any], Awaitable[None]]
+
+
+def read_travel_request(instance: Any) -> dict[str, Any] | None:
+    """The waiting journey, or ``None``.  Never repairs or materializes state."""
+
+    raw = ruleset_runtime.read_state(instance).get(TRAVEL_REQUEST_KEY)
+    return dict(raw) if isinstance(raw, Mapping) else None
+
+
+async def options_live(
+    dependencies: TravelDependencies,
+    game_key: str,
+    uid: str,
+    is_gm: bool,
+    *,
+    transport: str = "foot",
+    pace: str = "normal",
+) -> dict[str, Any]:
+    """Read-only journey options for one seat."""
+
+    instance = _instance(dependencies, game_key)
+    if instance is None:
+        return _no_game()
+    runtime = _runtime(dependencies, instance)
+    if runtime is None:
+        return _no_runtime()
+    return travel_options(
+        instance, uid, runtime, _travel_parts(dependencies, instance),
+        transport=transport, pace=pace, is_gm=is_gm,
+    )
+
+
+async def request_live(
+    dependencies: TravelDependencies,
+    game_key: str,
+    uid: str,
+    is_gm: bool,
+    body: Mapping[str, Any],
+) -> dict[str, Any]:
+    """A seat asks to walk; the GM's ask is the verdict, so it executes."""
+
+    instance = _instance(dependencies, game_key)
+    if instance is None:
+        return _no_game()
+    runtime = _runtime(dependencies, instance)
+    if runtime is None:
+        return _no_runtime()
+    blocked = _write_blocked(instance)
+    if blocked is not None:
+        return blocked
+    intent = {
+        **{key: body[key] for key in ("destination", "transport", "pace") if key in body},
+        "type": "exploration.travel",
+        "submitted_by": uid,
+        # GM 提交时是替某个座位执行；不指定就是 GM 自己，而 GM 通常不在
+        # 地图上，那会得到一条诚实的 ``no_known_location``，而不是从第一个
+        # 玩家脚下出发。
+        "actor_id": str(body.get("actor_id") or f"player:{uid}"),
+    }
+    result = request_travel(
+        instance, runtime, intent, _travel_parts(dependencies, instance),
+        _rng(), is_gm=is_gm, operation_id=str(body.get("operation_id") or ""),
+    )
+    await dependencies.save_instance(instance)
+    return result
+
+
+async def decide_live(
+    dependencies: TravelDependencies,
+    game_key: str,
+    body: Mapping[str, Any],
+) -> dict[str, Any]:
+    """GM verdict.  Approval is the only place a journey moves the clock."""
+
+    instance = _instance(dependencies, game_key)
+    if instance is None:
+        return _no_game()
+    runtime = _runtime(dependencies, instance)
+    if runtime is None:
+        return _no_runtime()
+    blocked = _write_blocked(instance)
+    if blocked is not None:
+        return blocked
+    result = decide_travel(
+        instance, runtime, _travel_parts(dependencies, instance),
+        str(body.get("request_id") or ""),
+        bool(body.get("approve")),
+        str(body.get("reason") or ""),
+        _rng(),
+    )
+    await dependencies.save_instance(instance)
+    return result
+
+
+def _instance(dependencies: TravelDependencies, game_key: str) -> Any | None:
+    return dependencies.map_dependencies.get_instance(
+        dependencies.map_dependencies.parse_game_key(game_key)
+    )
+
+
+def _runtime(dependencies: TravelDependencies, instance: Any) -> Any | None:
+    """Resolve the runtime the way rest does -- by the game's rule, not a name."""
+
+    rule = dependencies.load_rule_for_game(instance)
+    if rule is None:
+        return None
+    try:
+        return dependencies.ruleset_registry.resolve(rule.template)
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def _travel_parts(dependencies: TravelDependencies, instance: Any) -> dict[str, Any]:
+    definition = maps.active_map_definition(dependencies.map_dependencies, instance)
+    parts = travel_map.travel_parts(definition)
+    parts["map_name"] = str((definition or {}).get("name") or "")
+    return parts
+
+
+def _rng() -> Any:
+    """A fresh generator per request: a walk is not replayable, and the seed of
+    the last one must not leak into the next."""
+    return random.Random()
+
+
+def _no_game() -> dict[str, Any]:
+    return {"ok": False, "code": "GAME_NOT_FOUND", "error": "game not found"}
+
+
+def _no_runtime() -> dict[str, Any]:
+    return {
+        "ok": False, "code": "RULESET_RUNTIME_UNAVAILABLE",
+        "error": "ruleset runtime is not available",
+    }
+
+
+def _write_blocked(instance: Any) -> dict[str, Any] | None:
+    """Refuse a write this save cannot accept, as a code rather than a 500.
+
+    ``require_writable`` refuses a slot whose schema this build does not read.
+    Letting that surface from deep inside the state write would make an
+    unreadable save look like a bug in the travel flow.
+    """
+
+    try:
+        ruleset_runtime.require_writable(instance)
+    except Exception as exc:  # noqa: BLE001 - 任何写入禁令都该变成同一个码
+        return _failure("RULESET_STATE_UNWRITABLE", str(exc))
+    return None
 
 
 def travel_context(
@@ -115,6 +295,243 @@ def commit_travel(
     }
 
 
+def travel_options(
+    instance: Any,
+    uid: str,
+    runtime: Any,
+    travel: Mapping[str, Any] | None,
+    *,
+    transport: str = "foot",
+    pace: str = "normal",
+    is_gm: bool = False,
+) -> dict[str, Any]:
+    """What the party could walk to, and what is waiting for a verdict.
+
+    Read-only.  The costing comes from the ruleset through an optional runtime
+    method, because "a mile takes twenty minutes" is a ruleset statement and
+    this module may not name a concrete ruleset -- the same shape
+    ``rest_duration_minutes`` already uses.
+    """
+
+    context = travel_context(instance, travel, uid)
+    method = getattr(runtime, "travel_options", None)
+    if context is None or not callable(method):
+        return {
+            "ok": False, "code": "travel_unavailable",
+            "destinations": [], "unreachable": [], "request": None,
+        }
+    result = dict(method(instance, context, transport=transport, pace=pace))
+    result["map_name"] = str((travel or {}).get("map_name") or "")
+    result["request"] = public_travel_request(instance, uid, is_gm)
+    return result
+
+
+def public_travel_request(
+    instance: Any, uid: str, is_gm: bool,
+) -> dict[str, Any] | None:
+    """The waiting journey as this viewer may see it.
+
+    A pending request is public: the party has to coordinate around one clock.
+    A rejection is not -- only the person who asked (and the GM) needs to know
+    their journey was turned down.
+    """
+
+    request = read_travel_request(instance)
+    if request is None:
+        return None
+    status = str(request.get("status") or "")
+    if status == REQUEST_PENDING:
+        return request
+    if status == REQUEST_REJECTED and (
+        is_gm or str(request.get("requested_by") or "") == uid
+    ):
+        return request
+    return None
+
+
+def request_travel(
+    instance: Any,
+    runtime: Any,
+    intent: Mapping[str, Any],
+    travel: Mapping[str, Any] | None,
+    rng: Any,
+    *,
+    is_gm: bool,
+    operation_id: str = "",
+    advance_adventure_world: Callable[[Any], Any] | None = None,
+) -> dict[str, Any]:
+    """Ask to walk.  A player's ask waits; the GM's ask *is* the verdict.
+
+    Nothing is written to the world on the player path -- not the clock, not the
+    position, not the process.  A journey spends the whole party's time, and one
+    seat cannot spend it on everyone's behalf.
+    """
+
+    uid = str(intent.get("actor_id") or "").removeprefix("player:")
+    context = travel_context(instance, travel, uid)
+    if context is None:
+        return _failure("travel_unavailable", "this game has no map to walk on")
+    existing = read_travel_request(instance)
+    if existing is not None and str(existing.get("status")) == REQUEST_PENDING:
+        if str(existing.get("requested_by") or "") != uid:
+            # 一次只有一个待批：否则 GM 批准的是哪一程要靠猜。
+            return {
+                **_failure(
+                    "TRAVEL_REQUEST_PENDING",
+                    "another journey is already waiting for the GM",
+                ),
+                "request": existing,
+            }
+        if operation_id and str(existing.get("operation_id") or "") == operation_id:
+            return {
+                "ok": True, "pending": True, "duplicate": True, "request": existing,
+            }
+    preview = _preview(instance, runtime, context, intent)
+    if not preview.get("ok"):
+        return preview
+    if is_gm:
+        resolved = commit_travel(
+            instance, runtime, _with_version(instance, intent), rng, travel,
+            advance_adventure_world=advance_adventure_world,
+        )
+        if resolved.get("ok"):
+            _write_travel_request(instance, None)
+        return resolved
+    request = {
+        "request_id": str(uuid4()),
+        "operation_id": operation_id,
+        "requested_by": uid,
+        "actor_id": f"player:{uid}",
+        "destination": str(intent.get("destination") or "").strip(),
+        "transport": str(intent.get("transport") or "foot"),
+        "pace": str(intent.get("pace") or "normal"),
+        "status": REQUEST_PENDING,
+        "reason": "",
+        "requested_at": clock_to_minutes(
+            world_clock(getattr(instance, "world_state", None)),
+        ),
+        "preview": preview["destination"],
+    }
+    _write_travel_request(instance, request)
+    return {"ok": True, "pending": True, "request": request}
+
+
+def decide_travel(
+    instance: Any,
+    runtime: Any,
+    travel: Mapping[str, Any] | None,
+    request_id: str,
+    approve: bool,
+    reason: str,
+    rng: Any,
+    *,
+    advance_adventure_world: Callable[[Any], Any] | None = None,
+) -> dict[str, Any]:
+    """The GM's verdict.  Approval is the only place a journey moves the clock.
+
+    The leg is re-costed here rather than replayed from the request: ``segments``
+    counts midnights, and the clock has moved since the ask.  Using the stored
+    number would make a journey asked for in the morning and approved at night
+    roll one segment short.
+    """
+
+    request = read_travel_request(instance)
+    if request is None:
+        return _failure("NO_TRAVEL_REQUEST", "no journey is waiting for a verdict")
+    if request_id and str(request.get("request_id") or "") != request_id:
+        # 两个 GM 同时裁决、或玩家在这期间重新申请过：旧裁决不能落到新申请上。
+        return _failure(
+            "STALE_TRAVEL_REQUEST", "the waiting journey changed; refresh and retry",
+        )
+    if not approve:
+        rejected = {
+            **request, "status": REQUEST_REJECTED, "reason": str(reason or ""),
+        }
+        _write_travel_request(instance, rejected)
+        return {"ok": True, "approved": False, "request": rejected}
+    intent = _with_version(instance, {
+        "intent_id": f"travel:{request.get('request_id') or ''}",
+        "type": "exploration.travel",
+        "submitted_by": str(request.get("requested_by") or ""),
+        "actor_id": str(request.get("actor_id") or ""),
+        "destination": str(request.get("destination") or ""),
+        "transport": str(request.get("transport") or "foot"),
+        "pace": str(request.get("pace") or "normal"),
+    })
+    resolved = commit_travel(
+        instance, runtime, intent, rng, travel,
+        advance_adventure_world=advance_adventure_world,
+    )
+    if resolved.get("ok"):
+        _write_travel_request(instance, None)
+    # 失败时保留申请：GM 能看到拒绝码，玩家可以换个目的地重来。
+    return {**resolved, "approved": bool(resolved.get("ok"))}
+
+
+def _preview(
+    instance: Any,
+    runtime: Any,
+    context: Mapping[str, Any],
+    intent: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Cost one destination, or say precisely why it cannot be walked."""
+
+    destination = str(intent.get("destination") or "").strip()
+    if not destination:
+        return _failure("destination_required", "a journey needs a destination")
+    if destination == str(context.get("origin") or "").strip():
+        return _failure("already_there", "the party is already there")
+    method = getattr(runtime, "travel_options", None)
+    if not callable(method):
+        return _failure("travel_unavailable", "this ruleset cannot cost a journey")
+    listed = method(
+        instance, context,
+        transport=str(intent.get("transport") or "foot"),
+        pace=str(intent.get("pace") or "normal"),
+    )
+    if not listed.get("ok"):
+        return _failure(
+            str(listed.get("code") or "travel_unavailable"),
+            str(listed.get("error") or "the journey cannot be costed"),
+        )
+    for item in listed.get("destinations") or []:
+        if str(item.get("ref") or "") == destination:
+            return {"ok": True, "destination": item}
+    if destination in (listed.get("unreachable") or []):
+        return _failure("no_route", "there is no road to that place")
+    return _failure("unknown_location", "that place is not on this map")
+
+
+def _with_version(instance: Any, intent: Mapping[str, Any]) -> dict[str, Any]:
+    """Fill the two fields the intent ledger needs, without overwriting them."""
+
+    prepared = dict(intent)
+    prepared.setdefault("expected_version", _version(instance))
+    prepared.setdefault("intent_id", f"travel:{uuid4()}")
+    return prepared
+
+
+def _version(instance: Any) -> int:
+    raw = ruleset_runtime.state(instance).get("version")
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _write_travel_request(instance: Any, request: Mapping[str, Any] | None) -> None:
+    ruleset_runtime.require_writable(instance)
+    state = ruleset_runtime.state(instance)
+    if request is None:
+        state.pop(TRAVEL_REQUEST_KEY, None)
+    else:
+        state[TRAVEL_REQUEST_KEY] = dict(request)
+
+
+def _failure(code: str, error: str, **extra: Any) -> dict[str, Any]:
+    return {"ok": False, "code": code, "error": error, **extra}
+
+
 def _write_world(
     instance: Any,
     leg: Mapping[str, Any],
@@ -175,4 +592,20 @@ def _event_ops(leg: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [dict(op) for op in raw if isinstance(op, Mapping)]
 
 
-__all__ = ["PROCESS_KIND", "commit_travel", "travel_context"]
+__all__ = [
+    "PROCESS_KIND",
+    "REQUEST_PENDING",
+    "REQUEST_REJECTED",
+    "TRAVEL_REQUEST_KEY",
+    "TravelDependencies",
+    "commit_travel",
+    "decide_live",
+    "decide_travel",
+    "options_live",
+    "public_travel_request",
+    "read_travel_request",
+    "request_live",
+    "request_travel",
+    "travel_context",
+    "travel_options",
+]

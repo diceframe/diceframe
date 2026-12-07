@@ -41,6 +41,7 @@
   node_hub_invalid: "地图定义节点 hub 必须是布尔值：%{relative_path}"
   node_icon_invalid: "地图定义节点 icon 必须是素材 ID：%{relative_path}"
   node_image_invalid: "地图定义节点 image 必须是素材 ID：%{relative_path}"
+  node_journey_marker_invalid: "地图定义节点 journey_marker 必须是 story 或 safe（当前 %{marker}）：%{relative_path}"
   node_location_ref_invalid: "地图定义节点 location_ref 不能为空或重复：%{relative_path}"
   node_not_object: "地图定义节点必须是对象：%{relative_path}"
   node_short_name_invalid: "地图定义节点 short_name 必须是不超过 24 字的字符串：%{relative_path}"

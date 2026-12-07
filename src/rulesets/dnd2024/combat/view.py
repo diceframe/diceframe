@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from collections.abc import Mapping
 from typing import Any
 from .triggered_spells import free_cast_resource
 
@@ -32,6 +33,7 @@ from .check_windows import LUCKY_RESOURCE
 from .primitives import (
     slot_available,
     world_minutes,
+    current_turn_slot,
     DIVINE_SENSE_CONDITION,
     FEATURE_STATE_KEYS,
     CombatIntentError,
@@ -120,6 +122,33 @@ def preview_affected(result: dict[str, Any]) -> list[str]:
                 if actor and actor not in affected:
                     affected.append(actor)
     return affected
+
+
+def project_combat_view(instance: Any) -> dict[str, Any] | None:
+    """Read-only combat turn view derived from ``ruleset_state["combat"]``.
+
+    Lives here rather than beside the runtime: it reads nothing but the combat
+    slice, and the engine registers it as this runtime's projector.
+    """
+
+    combat = ruleset_runtime.read_state(instance).get("combat")
+    if not isinstance(combat, Mapping):
+        return None
+    active = combat.get("status") == "active"
+    try:
+        turn_index = int(combat.get("turn_index", 0) or 0)
+    except (TypeError, ValueError):
+        turn_index = 0
+    view = {
+        "combat_state": "active" if active else "none",
+        "combat_active": active,
+        "initiative_order": list(combat.get("initiative") or []),
+        "initiative_current": turn_index,
+    }
+    if active:
+        slot = current_turn_slot(combat) if type(combat.get("turn_index")) is int else None
+        view["current_actor_id"] = str(slot["actor_id"]) if slot is not None else ""
+    return view
 
 
 class CombatViewMixin:

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from PIL import Image, UnidentifiedImageError
-from src.engine.travel_graph import TravelGraphError, parse_network
+from src.engine.travel_graph import JOURNEY_MARKERS, TravelGraphError, parse_network
 from src.localization.messages import t
 
 
@@ -279,6 +279,14 @@ def validate_map_definition(data: dict, relative_path: Path) -> None:
             band_ref = band.strip()
             if band_ref and band_ref not in band_ids:
                 raise ValueError(t("plugin_host.map_validation.node_band_unknown", relative_path=relative_path))
+        # ``journey_marker`` 只有两个合法值：它是"到了这里会不会有事"的声明，
+        # 不是自由标签。未知值当没有会让作者以为自己写对了，所以直接拒绝。
+        marker = node.get("journey_marker")
+        if marker is not None and str(marker).strip().casefold() not in JOURNEY_MARKERS:
+            raise ValueError(t(
+                "plugin_host.map_validation.node_journey_marker_invalid",
+                marker=marker, relative_path=relative_path,
+            ))
     default_view = data.get("default_view")
     if default_view is not None:
         if not isinstance(default_view, dict):

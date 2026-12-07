@@ -118,6 +118,7 @@ files = [
     "src/rulesets/dnd2024/encounters/rhythm.py",
     "src/rulesets/dnd2024/encounters/events.py",
     "src/rulesets/dnd2024/exploration/journey.py",
+    "src/rulesets/dnd2024/exploration/travel_options.py",
     "src/rulesets/dnd2024/exploration/travel.py",
     "src/rulesets/dnd2024/director/wilderness_encounter.py",
     "src/rulesets/dnd2024/director/wilderness_turn.py",

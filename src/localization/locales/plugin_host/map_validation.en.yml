@@ -41,6 +41,7 @@
   node_hub_invalid: "A map definition node's hub must be a boolean: %{relative_path}"
   node_icon_invalid: "A map definition node's icon must be an asset ID: %{relative_path}"
   node_image_invalid: "A map definition node's image must be an asset ID: %{relative_path}"
+  node_journey_marker_invalid: "A map definition node's journey_marker must be story or safe (got %{marker}): %{relative_path}"
   node_location_ref_invalid: "A map definition node's location_ref cannot be empty or duplicated: %{relative_path}"
   node_not_object: "A map definition node must be an object: %{relative_path}"
   node_short_name_invalid: "A map definition node's short_name must be a string of at most 24 characters: %{relative_path}"

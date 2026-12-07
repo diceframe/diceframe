@@ -44,6 +44,12 @@ from typing import Any
 
 #: The four ways a road can be.  Anything else is a typo, not a new terrain.
 SURFACES = frozenset({"road", "trail", "water", "trackless"})
+#: How a node may announce itself to a journey.  ``story`` is where the plot
+#: waits, ``safe`` is where nothing should jump the party; both stop the last
+#: segment of an arrival from rolling.  It lives here because it is a statement
+#: about the topology's nodes, and both the content validator and the map
+#: projection need the same two words.
+JOURNEY_MARKERS = frozenset({"story", "safe"})
 #: A single leg longer than this is a missing waypoint, not a road.  A day of
 #: walking is 24 miles; 500 miles is past any plausible single leg, and a longer
 #: one hides the intermediate places encounters are supposed to happen at.

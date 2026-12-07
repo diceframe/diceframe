@@ -761,6 +761,61 @@ export interface MapData {
   [key: string]: unknown
 }
 
+/** One place the party could walk to, already costed by the server. */
+export interface TravelDestination {
+  ref: string
+  miles: number
+  minutes: number
+  /** Travel days this leg spans: midnights crossed + 1. */
+  segments: number
+  surfaces: string[]
+  route: string[]
+  /** `story` / `safe` stop the last segment from rolling; empty means neither. */
+  marker: string
+}
+
+/** A journey waiting for the GM, or one that was turned down. */
+export interface TravelRequestRow {
+  request_id: string
+  operation_id?: string
+  requested_by: string
+  actor_id: string
+  destination: string
+  transport: string
+  pace: string
+  status: 'pending' | 'rejected' | string
+  reason: string
+  requested_at: number
+  /** What the server costed when the ask was made; approval re-costs. */
+  preview?: TravelDestination
+}
+
+export interface TravelOptions {
+  ok: boolean
+  code?: string
+  error?: string
+  origin?: string
+  map_name?: string
+  transport?: string
+  pace?: string
+  transports?: string[]
+  paces?: string[]
+  destinations: TravelDestination[]
+  /** Nodes on the map with no road to them: a fact about the world. */
+  unreachable: string[]
+  request?: TravelRequestRow | null
+}
+
+export interface TravelMutation {
+  ok: boolean
+  code?: string
+  error?: string
+  pending?: boolean
+  duplicate?: boolean
+  approved?: boolean
+  request?: TravelRequestRow
+}
+
 export interface LoreEntry {
   id?: string
   world_id?: string

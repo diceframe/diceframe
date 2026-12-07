@@ -158,3 +158,38 @@ def test_a_water_edge_is_legal_in_the_table() -> None:
         _edge("b", "c", 3),
         _edge("a", "c", 5),
     ]), PATH)
+
+
+# ----------------------------------------------------------------------
+# J6：节点的到达性质（journey_marker）
+# ----------------------------------------------------------------------
+
+def test_a_node_may_declare_a_journey_marker() -> None:
+    nodes = [
+        {"location_ref": "a", "x": 0, "y": 0, "journey_marker": "story"},
+        {"location_ref": "b", "x": 10, "y": 0, "journey_marker": "safe"},
+    ]
+    validate_map_definition(_definition([_edge("a", "b", 3)], nodes), PATH)
+
+
+def test_a_node_without_a_marker_is_fine() -> None:
+    # 没标就是「到这儿有事没事由闸门掷」，与 J1 的「没标记就没有保护」同一条。
+    nodes = [
+        {"location_ref": "a", "x": 0, "y": 0},
+        {"location_ref": "b", "x": 10, "y": 0},
+    ]
+    validate_map_definition(_definition([_edge("a", "b", 3)], nodes), PATH)
+
+
+@pytest.mark.parametrize("marker", ["Story", "STORY", "safe ", "danger", "", 1])
+def test_an_unknown_journey_marker_is_refused(marker: Any) -> None:
+    # 大小写与首尾空格是写法差异，不是新值；其余是作者笔误，必须当场看见。
+    nodes = [
+        {"location_ref": "a", "x": 0, "y": 0, "journey_marker": marker},
+        {"location_ref": "b", "x": 10, "y": 0},
+    ]
+    if marker in {"Story", "STORY", "safe "}:
+        validate_map_definition(_definition([_edge("a", "b", 3)], nodes), PATH)
+        return
+    with pytest.raises(ValueError, match="journey_marker"):
+        validate_map_definition(_definition([_edge("a", "b", 3)], nodes), PATH)

@@ -61,6 +61,7 @@ from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
 import src.rulesets.dnd2024.encounters.preview as encounter_preview
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
+    travel_options as exploration_travel_options,
 )
 from src.rulesets.dnd2024.director import Dnd2024Director
 from src.rulesets.dnd2024.director.planner import (
@@ -600,9 +601,21 @@ class Dnd2024Runtime:
         self, locale: str = "", travel: Any = None,
     ) -> Dnd2024ExplorationEngine:
         return Dnd2024ExplorationEngine(
-            self.load_bundle(locale), locale=locale, bundle_validated=True,
-            travel=travel,
+            self.load_bundle(locale), locale=locale, bundle_validated=True, travel=travel,
         )
+
+    def travel_options(
+        self, instance: Any, travel: Any, *, transport: str = "foot", pace: str = "normal",
+    ) -> dict[str, Any]:
+        """Cost every reachable node without rolling or writing.
+
+        Read-only by construction: the caller hands in a context it built from
+        content and the world clock and gets numbers back.  The generic web
+        layer reaches this through ``getattr``, the way it asks
+        ``rest_duration_minutes`` -- it must not learn a concrete ruleset.
+        """
+
+        return exploration_travel_options(instance, travel, transport=transport, pace=pace)
 
     def _combat_engine(
         self,
@@ -2142,26 +2155,9 @@ class Dnd2024Runtime:
 
 
 def project_combat_view(instance: Any) -> dict[str, Any] | None:
-    """Read-only combat turn view derived from ``ruleset_state["combat"]``."""
+    """Kept as a module-level name for callers that import it from here."""
 
-    combat = ruleset_runtime.read_state(instance).get("combat")
-    if not isinstance(combat, Mapping):
-        return None
-    active = combat.get("status") == "active"
-    try:
-        turn_index = int(combat.get("turn_index", 0) or 0)
-    except (TypeError, ValueError):
-        turn_index = 0
-    view = {
-        "combat_state": "active" if active else "none",
-        "combat_active": active,
-        "initiative_order": list(combat.get("initiative") or []),
-        "initiative_current": turn_index,
-    }
-    if active:
-        slot = current_turn_slot(combat) if type(combat.get("turn_index")) is int else None
-        view["current_actor_id"] = str(slot["actor_id"]) if slot is not None else ""
-    return view
+    return combat_view.project_combat_view(instance)
 
 
 # Registered where the runtime is defined: any code path that can hold this

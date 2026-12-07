@@ -16,7 +16,8 @@
     {
       "location_ref": "beacon",
       "x": 15,
-      "y": 0
+      "y": 0,
+      "journey_marker": "story"
     }
   ],
   "edges": [
