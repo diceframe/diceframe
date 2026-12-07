@@ -821,7 +821,7 @@ export interface TownCopy {
 }
 
 const zhCN: TownCopy = {
-  brandTitle: '世界纪 · 晨雾镇',
+  brandTitle: '世界志 · 晨雾镇',
   brandSubtitle: 'DiceFrame 生态 AI 模拟小镇样板间',
   backToDiceframe: '返回 DiceFrame',
   lobbyContinue: '继续小镇生活',
@@ -1057,7 +1057,7 @@ const zhCN: TownCopy = {
   systemSandboxToggle: '开启房主沙盒造物笔刷',
   systemSandboxDesc: '开启后可直接用笔刷在地图上绘制地表、河流、树木与路灯。',
   systemSoundToggle: '游戏交互音效',
-  systemReturnLobby: '返回世界纪大厅',
+  systemReturnLobby: '返回世界志大厅',
   systemReturnDf: '返回 DiceFrame 主界面',
   systemBrushLabel: '当前造物笔刷',
   brushes: {
@@ -1272,7 +1272,7 @@ const zhCN: TownCopy = {
     lobbyEmptyCtaBtn: '创建你的第一座小镇',
     lobbyAiOnline: 'AI 已就绪',
     lobbyAiOffline: '配置 AI',
-    lobbyBrandV3Title: '世界纪',
+    lobbyBrandV3Title: '世界志',
     lobbyBrandV3Sub: 'DiceFrame Worlds',
     castCountBadge: (n) => `${n} 位居民`,
     castListTitle: '角色列表',
@@ -1312,7 +1312,7 @@ const zhCN: TownCopy = {
     soundOn: '开启',
     soundOff: '静音',
     aiSetupBtn: 'AI 与生图配置',
-    aiSetupTitle: '世界纪 · AI 服务商与生图引导',
+    aiSetupTitle: '世界志 · AI 服务商与生图引导',
     aiSetupSubtitle: '直接复用 DiceFrame 统一服务商目录（ai_providers），无需跳出小镇即可完成配置与连通测试。',
     aiLlmLabel: '文本对话 / 剧本大模型 (LLM)',
     aiImageGenLabel: '美术素材生图接口 (ImageGen)',
@@ -1357,7 +1357,7 @@ const zhCN: TownCopy = {
     interactPromptKey: 'E',
     interactTalkBtn: '交谈',
     interactCheckBtn: '检定',
-    onboardingTitle: '欢迎来到 DiceFrame 世界纪',
+    onboardingTitle: '欢迎来到 DiceFrame 世界志',
     onboardingSteps: [
       '1. 点击下方「化身」进入城镇，用 WASD 漫步并按 [E] 与附近居民交谈或发起检定',
       '2. 在「掷骰检定」中用侦查/洞悉/话术/潜行挖出命运种子隐藏线索，并正式指认真凶',

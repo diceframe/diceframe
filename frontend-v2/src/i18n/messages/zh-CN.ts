@@ -60,7 +60,7 @@ export const zhCN = {
   navAdventures: '冒险包',
   navModules: '内容包',
   navWorlds: '世界',
-  navTownWorlds: '世界纪',
+  navTownWorlds: '世界志',
   navBetaTag: 'Beta',
   navContent: '内容',
   navContentLibrary: '内容库',

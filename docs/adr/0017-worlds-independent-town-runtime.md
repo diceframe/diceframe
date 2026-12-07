@@ -1,4 +1,4 @@
-# ADR-0017：世界纪（Worlds）独立 AI 小镇运行时与生态桥接边界
+# ADR-0017：世界志（Worlds）独立 AI 小镇运行时与生态桥接边界
 
 - 状态：Accepted（本地实现，尚未发布）
 - 日期：2026-12-06
@@ -6,7 +6,7 @@
 
 ## 背景
 
-DiceFrame 现有的核心运行模型围绕 TRPG 回合制会话（`GameInstance`、`src/engine/`、`src/rulesets/` 与 `src/gameplays/`）构建。当引入「世界纪（Diceframe Worlds）」这一 2.5D 连续时间、空间网格移动、离线/在线多主体自治（农耕、垂钓、矿洞、自营店铺、商队逆向竞标、庆典与契约账本）的 AI 模拟小镇玩法时，出现了两条可选架构路径：
+DiceFrame 现有的核心运行模型围绕 TRPG 回合制会话（`GameInstance`、`src/engine/`、`src/rulesets/` 与 `src/gameplays/`）构建。当引入「世界志（Diceframe Worlds）」这一 2.5D 连续时间、空间网格移动、离线/在线多主体自治（农耕、垂钓、矿洞、自营店铺、商队逆向竞标、庆典与契约账本）的 AI 模拟小镇玩法时，出现了两条可选架构路径：
 
 1. 将小镇塞进 `src/gameplays/` 与 `GameInstance` 的回合制事件循环中。
 2. 将小镇作为独立模块 `src/town/`（独立 SQLite WAL 存档、独立权威仿真内核、独立 `/api/town/*` 与 `/ws/town/*` 通道、独立前端全屏游戏外壳 `/town`），仅通过只读桥接与公共服务商配置目录复用地基能力。
