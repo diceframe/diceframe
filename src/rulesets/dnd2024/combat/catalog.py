@@ -23,11 +23,11 @@ DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
 #: / `_skill_check_events` / `_saving_throw_check`）。
 CHECK_SURFACES = frozenset({"ability_check", "skill_check", "saving_throw"})
 
-#: `spell_effects.ongoing` 的两种触发点。`bonus_action` / `magic_action` 不在
-#: 这里：那是"授予一个动作"，属 capability，不是自动 tick。
 #: 类状态效应的到期 tick 触发点。只开"持有者自己的回合结束"：Acid Arrow 的
 #: "at the end of its next turn" 就是这个时刻。施法者回合开始（Phantasmal
 #: Force）是另一条线（GAP-56），需要目标集合，本表暂不接纳。
+#: `bonus_action` / `magic_action` 不在这里：那是"授予一个动作"，属 capability，
+#: 不是自动 tick。
 TICK_TRIGGERS = frozenset({"holder_turn_end"})
 # 固定伤害（例如徒手打击的 1 点基础伤害）：没有骰子，因此重击不翻倍。
 FLAT_DAMAGE_RE = re.compile(r"^[1-9]\d{0,3}$")

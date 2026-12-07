@@ -67,6 +67,71 @@ def _duration_minutes(duration_code: str) -> int:
     return turns // ONE_MINUTE_ROUNDS if turns and turns >= ONE_MINUTE_ROUNDS else 0
 
 
+def stamp_persistent_effect(
+    applied: dict[str, Any], entry: dict[str, Any], target: dict[str, Any],
+    duration_code: str, slot_level: int, *, now_minute: int,
+) -> None:
+    """Put a spell-made state's *facts* on the instance being applied.
+
+    The catalog declares what an effect means; the instance carries what it
+    means **for this target, this cast**. Three facts need resolving now
+    because the reader cannot (or should not) look them up later:
+
+    * ``armor_class_min`` -- ``plus_dex`` depends on whose skin it is, and
+      the AC path runs on every attack, so it must not query the catalog;
+    * ``tick`` -- the dice and the slot level are known at cast time; the
+      handler that runs at the holder's turn end should not have to guess
+      which level the spell was cast at;
+    * ``expires_at_minute`` -- an hour-long buff ends on the world clock,
+      not on a turn counter. Without this it has no ending at all (GAP-59).
+
+    Two Acid Arrows on one target is the reason ``ticks`` is a list: the
+    condition map is keyed by code, so a second application would otherwise
+    overwrite the first one's pending damage.
+
+    Both cast paths call this, combat's spell resolution and exploration's
+    buff branch, because every reader looks at the instance alone. Stamped on
+    one path and not the other, an AC floor works in the fight it was cast in
+    and does nothing in the one after it was cast on the road -- which is how
+    an 8-hour Mage Armor is normally used. ``now_minute`` is the caller's
+    world clock; the two engines read it through different owners.
+    """
+
+    # 到期档位（`expiring` 写轮计数器）与下面的世界时钟是同一件事的两半，
+    # 所以放在这里一起决定，调用点只做一次。
+    stamp_expiry_tier(applied, duration_code)
+    floor = entry.get("armor_class_min")
+    if isinstance(floor, dict):
+        value = int(floor.get("base", 0) or 0)
+        if floor.get("plus_dex"):
+            abilities = target.get("abilities") or {}
+            value += ability_modifier(int(abilities.get("dex", 10) or 10))
+        applied["armor_class_min"] = value
+    tick = entry.get("tick")
+    if isinstance(tick, dict):
+        existing = (target.get("conditions") or {}).get(str(applied["condition"]))
+        pending = list(existing.get("ticks") or []) if isinstance(existing, dict) else []
+        pending.append({
+            "at": str(tick.get("at") or ""),
+            "damage": str(tick.get("damage") or ""),
+            "damage_type": str(tick.get("damage_type") or ""),
+            "upcast_damage": str(tick.get("upcast_damage") or ""),
+            "slot_level": int(slot_level),
+            "source_actor_id": str(applied.get("source_actor_id") or ""),
+        })
+        applied["ticks"] = pending
+    if (
+        not applied.get("concentration_owner")
+        and "turns_remaining" not in applied
+    ):
+        # 分钟与小时都按世界时钟到期。带回合计数器的（一分钟以内）已经
+        # 由 `turns_remaining` 记账，上面那一条把它们排除，免得同一段
+        # 时长有两套时钟。
+        minutes = _duration_minutes(duration_code)
+        if minutes:
+            applied["expires_at_minute"] = now_minute + minutes
+
+
 class CombatOngoingEffectsMixin:
     __slots__ = ()
 
@@ -76,6 +141,7 @@ class CombatOngoingEffectsMixin:
         _logical_minutes: Callable[[Any], int]
         _feature_character: Callable[[dict[str, Any]], dict[str, Any]]
         _actor_view: Callable[[Any, dict[str, Any], str], dict[str, Any]]
+        _combat_actor_ids: Callable[[Any, dict[str, Any]], list[str]]
         _distance: Callable[[dict[str, Any], str, str], int]
         _strength_total_replacement: Callable[[dict[str, Any], str, int], tuple[int, dict[str, Any]]]
         _condition_immunity_blocker: Callable[[Any, dict[str, Any], dict[str, Any], str], dict[str, str] | None]
@@ -296,58 +362,12 @@ class CombatOngoingEffectsMixin:
         self, instance: Any, applied: dict[str, Any], entry: dict[str, Any],
         target: dict[str, Any], duration_code: str, slot_level: int,
     ) -> None:
-        """Put a spell-made state's *facts* on the instance being applied.
+        """The combat cast's stamp: the same facts, against this world clock."""
 
-        The catalog declares what an effect means; the instance carries what it
-        means **for this target, this cast**. Three facts need resolving now
-        because the reader cannot (or should not) look them up later:
-
-        * ``armor_class_min`` -- ``plus_dex`` depends on whose skin it is, and
-          the AC path runs on every attack, so it must not query the catalog;
-        * ``tick`` -- the dice and the slot level are known at cast time; the
-          handler that runs at the holder's turn end should not have to guess
-          which level the spell was cast at;
-        * ``expires_at_minute`` -- an hour-long buff ends on the world clock,
-          not on a turn counter. Without this it has no ending at all (GAP-59).
-
-        Two Acid Arrows on one target is the reason ``ticks`` is a list: the
-        condition map is keyed by code, so a second application would otherwise
-        overwrite the first one's pending damage.
-        """
-
-        # 到期档位（`expiring` 写轮计数器）与下面的世界时钟是同一件事的两半，
-        # 所以放在这里一起决定，调用点只做一次。
-        stamp_expiry_tier(applied, duration_code)
-        floor = entry.get("armor_class_min")
-        if isinstance(floor, dict):
-            value = int(floor.get("base", 0) or 0)
-            if floor.get("plus_dex"):
-                abilities = target.get("abilities") or {}
-                value += ability_modifier(int(abilities.get("dex", 10) or 10))
-            applied["armor_class_min"] = value
-        tick = entry.get("tick")
-        if isinstance(tick, dict):
-            existing = (target.get("conditions") or {}).get(str(applied["condition"]))
-            pending = list(existing.get("ticks") or []) if isinstance(existing, dict) else []
-            pending.append({
-                "at": str(tick.get("at") or ""),
-                "damage": str(tick.get("damage") or ""),
-                "damage_type": str(tick.get("damage_type") or ""),
-                "upcast_damage": str(tick.get("upcast_damage") or ""),
-                "slot_level": int(slot_level),
-                "source_actor_id": str(applied.get("source_actor_id") or ""),
-            })
-            applied["ticks"] = pending
-        if (
-            not applied.get("concentration_owner")
-            and "turns_remaining" not in applied
-        ):
-            # 分钟与小时都按世界时钟到期。带回合计数器的（一分钟以内）已经
-            # 由 `turns_remaining` 记账，上面那一条把它们排除，免得同一段
-            # 时长有两套时钟。
-            minutes = _duration_minutes(duration_code)
-            if minutes:
-                applied["expires_at_minute"] = self._logical_minutes(instance) + minutes
+        stamp_persistent_effect(
+            applied, entry, target, duration_code, slot_level,
+            now_minute=self._logical_minutes(instance),
+        )
 
     def _superior_defense_expiry_events(
         self, instance: Any, combat: dict[str, Any], round_number: int | None = None,
@@ -479,11 +499,18 @@ class CombatOngoingEffectsMixin:
         "1 hour" buffs: no turn counter (they are not measured in rounds), no
         maintainer (no concentration), and `combat.ended` does not clear them
         either -- so without this sweep they have no ending at all (GAP-59).
+
+        The roster is everyone on the battlefield, not ``initiative``: a buff
+        that ran out between two fights has to go in the batch that starts the
+        next one. Gated on the turn order, the sweep first ran one intent later,
+        and that intent -- an attack rolled against the expired floor, or the
+        player recasting the buff -- was resolved with the old instance still
+        in the state.
         """
 
         now = self._logical_minutes(instance)
         events: list[dict[str, Any]] = []
-        for actor_id in combat.get("initiative") or []:
+        for actor_id in self._combat_actor_ids(instance, combat):
             identifier = str(actor_id)
             try:
                 view = self._actor_view(instance, combat, identifier)

@@ -422,11 +422,17 @@ class Dnd2024CombatEngine(
         events.extend(self._shape_exit_events(instance, combat, events))
         events.extend(self._zone_expiry_events(instance, combat))
         # 世界时钟驱动的到期：一场在一分钟内结束的战斗会把效果留在身上，
-        # 只要之后还有任何战斗意图或时钟越过那一分钟就会被清掉。end_turn
-        # 由回合推进处统一查两个上限，这里不能重复发同一条移除事件。
+        # 只要之后还有任何战斗意图或时钟越过那一分钟就会被清掉。它不以
+        # 先攻表为门、也排在效果之前：两场战斗之间到期的增益要在**开战的
+        # 那一批**里移除，否则下一句意图（对着过期 AC 的攻击、或重新施放）
+        # 是带着旧实例结算的；而排在这一批效果之后，"移除"会连带删掉同一
+        # 批里刚重新施放的同名状态。end_turn 由回合推进处统一查，这里不能
+        # 重复发同一条移除事件。
+        if intent_type != "end_turn":
+            events[1:1] = self._world_clock_expiry_events(instance, combat)
+        # 卓越防御有两个上限、其中一轮数只在先攻表存在时才有意义。
         if intent_type != "end_turn" and combat.get("initiative"):
             events.extend(self._superior_defense_expiry_events(instance, combat))
-            events.extend(self._world_clock_expiry_events(instance, combat))
         # S0-MM1：条件免疫是 stat block 事实，拦在"产出侧"一处，覆盖所有生产者。
         events = self._statblock_immunity_events(combat, events)
 

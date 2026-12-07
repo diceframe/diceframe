@@ -1994,7 +1994,7 @@
         "class:druid",
         "class:ranger"
       ],
-      "casting_time": "Bonus Action",
+      "casting_time": "Action",
       "range": "Touch",
       "components": [
         "V",
@@ -2002,8 +2002,8 @@
         "M"
       ],
       "ritual": false,
-      "concentration": false,
-      "duration": "1 hour",
+      "concentration": true,
+      "duration": "Concentration, up to 1 hour",
       "source_ref": "srd-5.2.1:p112:barkskin",
       "material_cost_specified": false,
       "material_consumed": false

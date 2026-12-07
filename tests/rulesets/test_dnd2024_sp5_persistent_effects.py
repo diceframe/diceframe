@@ -18,19 +18,31 @@ never end (GAP-59).
 
 Barkskin is not on the wizard list, so its AC read is exercised by injecting the
 state the application path would write; the *write* path is covered end to end
-by Mage Armor, which differs only in its base value.
+by Mage Armor, which differs only in its base value. Its own cast is pinned
+through a druid: Barkskin is an Action and a concentration spell, which the
+shipped spell row used to deny.
+
+Two paths apply a spell-made state -- combat's spell resolution and
+exploration's buff branch -- and both must stamp the same facts, because every
+reader looks at the instance alone. And the world-clock sweep must not turn on
+the instance it is asked to keep: a buff that ran out between two fights ends
+in the batch that starts the next one, and a recast made in a sweeping intent
+survives it.
 """
 
 from __future__ import annotations
 
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.combat.reaction_spells import effective_armor_class
+from src.rulesets.dnd2024.exploration import Dnd2024ExplorationEngine
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
 from dnd2024_monk_common import (
     SequenceRng,
     advancement_choices,
+    goblin,
     monk_draft,
     monk_instance,
     start_combat,
@@ -364,3 +376,207 @@ def test_an_ac_floor_without_a_base_is_refused() -> None:
                 "armor_class_min": {"plus_dex": True},
             },
         })
+
+
+# --- the second cast path, and the sweep -----------------------------------
+
+
+def _exploration_cast(instance, spell_ref: str, slot_level: int, targets: list[str]) -> None:
+    """Cast through the exploration engine, the way a buff is cast on the road."""
+
+    runtime = Dnd2024Runtime()
+    exploration = Dnd2024ExplorationEngine(runtime.load_bundle("en"), locale="en")
+    result = exploration.resolve_intent(instance, {
+        "intent_id": f"explore:{spell_ref}", "type": "exploration.cast_spell",
+        "submitted_by": "gm", "actor_id": "player:gm", "spell_ref": spell_ref,
+        "slot_level": slot_level, "target_ids": targets,
+        "expected_version": int((ruleset_runtime.state(instance) or {}).get("version", 0) or 0),
+    }, SequenceRng([]))
+    assert result["ok"], result
+    assert exploration.apply_batch(instance, result["event_batch"])["applied"]
+
+
+def _start_fight(engine, instance, *, intent_id: str) -> list[dict]:
+    """Start a fight at whatever version the state has reached."""
+
+    started = engine.resolve_intent(instance, {
+        "intent_id": intent_id, "type": "combat.start", "submitted_by": "gm",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+        "enemies": [goblin(position=5, hp=100)],
+    }, SequenceRng([20, 1]))
+    assert started["ok"], started
+    assert engine.apply_batch(instance, started["event_batch"])["applied"]
+    return started["event_batch"]["events"]
+
+
+def test_a_buff_cast_while_exploring_carries_its_facts_into_combat() -> None:
+    """Mage Armor lasts eight hours and is normally cast while travelling.
+
+    The AC floor lives on the instance and the combat AC read never consults the
+    catalog, so a cast that does not stamp it leaves a condition that does
+    nothing in the fight it was prepared for.
+    """
+
+    runtime = Dnd2024Runtime()
+    engine, instance = monk_instance(
+        runtime, _sheet(runtime, focus="spell:mage_armor"), uid="gm",
+    )
+    instance.world_state = {"clock": {"day": 1, "minute": 0}}
+
+    _exploration_cast(instance, "spell:mage_armor", 1, ["player:gm"])
+
+    _start_fight(engine, instance, intent_id="road-then-fight")
+    view = _view(engine, instance, "player:gm")
+    dex_mod = (int(view["abilities"]["dex"]) - 10) // 2
+    condition = _conditions(engine, instance, "player:gm")["mage_armored"]
+    assert int(condition["armor_class_min"]) == 13 + dex_mod
+    assert int(condition["expires_at_minute"]) == 8 * 60
+    assert effective_armor_class(view) == max(int(view["armor_class"]), 13 + dex_mod)
+
+
+DRUID_PREPARED = [
+    "spell:cure_wounds", "spell:entangle", "spell:faerie_fire", "spell:fog_cloud",
+    "spell:healing_word", "spell:charm_person", "spell:jump", "spell:longstrider",
+    "spell:detect_magic", "spell:goodberry", "spell:animal_friendship",
+]
+
+
+def _druid_choices(runtime: Dnd2024Runtime, level: int) -> dict:
+    selection = Dnd2024SpellSelection(runtime.load_bundle("en"))
+    requirements = selection.requirements("class:druid", level)
+    count = int(requirements["prepared_spell_count"])
+    prepared = list(DRUID_PREPARED[:count])
+    if int(requirements["maximum_spell_level"]) >= 2:
+        prepared[-1] = "spell:barkskin"
+    return {
+        "cantrip_refs": ["spell:guidance", "spell:starry_wisp"][: requirements["cantrip_count"]],
+        "prepared_spell_refs": prepared,
+    }
+
+
+def _druid_sheet(runtime: Dnd2024Runtime) -> dict:
+    """A level 3 druid with Barkskin prepared; the wizard fixture cannot cast it."""
+
+    draft = monk_draft(runtime)
+    draft.update(
+        class_ref="class:druid", class_tool_refs=[],
+        equipment_package_ref="equipment_package:druid_a",
+        ability_method="point_buy",
+        base_abilities={
+            "str": 8, "dex": 14, "con": 14, "int": 8, "wis": 15, "cha": 12,
+        },
+        class_spell_choices=_druid_choices(runtime, 1),
+    )
+    choices = runtime.builder_choices(None, draft)
+    taken = set(draft["species_skill_refs"])
+    draft["class_skill_refs"] = [
+        item["ref"] for item in choices["class_skills"] if item["ref"] not in taken
+    ][: int(choices["class_skill_count"])]
+    sheet = runtime.finalize_character(None, draft)
+    while int(sheet["ruleset_character"]["build"]["level"]) < 3:
+        next_level = int(sheet["ruleset_character"]["build"]["level"]) + 1
+        picks = advancement_choices(runtime.preview_advancement(None, sheet, {}))
+        picks["class_spell_choices"] = _druid_choices(runtime, next_level)
+        preview = runtime.preview_advancement(None, sheet, picks)
+        assert preview["ok"] is True, preview["errors"]
+        sheet = runtime.apply_advancement(None, sheet, picks)
+    return sheet
+
+
+def test_barkskin_is_an_action_and_is_concentrated() -> None:
+    """The rulebook row: Action, Concentration, up to 1 hour.
+
+    The shipped spell row said Bonus Action and no concentration, so the first
+    playable Barkskin would have been strictly better than the spell.
+    """
+
+    runtime = Dnd2024Runtime()
+    bundle = runtime.load_bundle("en")
+    effect = bundle.get("combat_catalog", "srd_combat_core")["spell_effects"]["barkskin"]
+    assert effect["concentration"] is True
+    assert effect["condition_duration"] == "concentration"
+    spell = Dnd2024SpellCatalog.from_bundle(bundle).get("spell:barkskin")
+    assert spell["casting_time"] == "Action"
+    assert spell["concentration"] is True
+
+    engine, instance = monk_instance(runtime, _druid_sheet(runtime), uid="gm")
+    start_combat(engine, instance, hp=100)
+    events = _cast(engine, instance, "spell:barkskin", 2, ["player:gm"])
+
+    assert _of_type(events, "dnd2024.action.spent", resource="action")
+    assert not _of_type(events, "dnd2024.action.spent", resource="bonus_action")
+    condition = _conditions(engine, instance, "player:gm")["barkskinned"]
+    assert condition["concentration_owner"] == "player:gm"
+    # 维护者在，时钟就不该再给一条截止时间：两套结束机制会互相打架。
+    assert "expires_at_minute" not in condition
+
+
+def _expired_mage_armor(deadline: int = 8 * 60) -> dict:
+    return {
+        "type": "condition.applied", "target_id": "player:gm",
+        "condition": "mage_armored", "armor_class_min": 13,
+        "duration": "8_hour", "source_actor_id": "player:gm",
+        "expires_at_minute": deadline,
+    }
+
+
+def test_a_buff_that_ran_out_ends_in_the_batch_that_starts_the_next_fight() -> None:
+    """No turn order exists yet, so nothing has swept it since the deadline passed.
+
+    Gated on the turn order, the sweep only ran one intent into the new fight,
+    and that intent -- here the first attack on the wearer -- was resolved
+    against the floor that had already run out.
+    """
+
+    runtime = Dnd2024Runtime()
+    engine, instance = monk_instance(
+        runtime, _sheet(runtime, focus="spell:mage_armor"), uid="gm",
+    )
+    _inject(engine, instance, [_expired_mage_armor()])
+    instance.world_state = {"clock": {"day": 1, "minute": 8 * 60 + 1}}
+    assert "mage_armored" in _conditions(engine, instance, "player:gm")
+
+    events = _start_fight(engine, instance, intent_id="first-fight")
+    assert _of_type(
+        events, "condition.removed",
+        target_id="player:gm", condition="mage_armored", reason="duration expired",
+    )
+    assert "mage_armored" not in _conditions(engine, instance, "player:gm")
+
+    # 第一句真正的意图不再按过期的地板结算。
+    _turn_to(engine, instance, "enemy:goblin-1")
+    attack = engine.resolve_intent(instance, {
+        "intent_id": "late-attack", "type": "attack", "submitted_by": "gm",
+        "actor_id": "enemy:goblin-1", "target_id": "player:gm",
+        "attack_id": "scimitar",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+    }, SequenceRng([15, 4]))
+    assert attack["ok"], attack
+    check = _of_type(attack["event_batch"]["events"], "check.resolved", kind="attack")
+    assert [event["target"] for event in check] == [
+        int(_view(engine, instance, "player:gm")["armor_class"]),
+    ]
+
+
+def test_recasting_in_the_intent_that_sweeps_the_old_cast_keeps_the_new_one() -> None:
+    _, engine, instance = _combat(focus="spell:mage_armor")
+    _inject(engine, instance, [_expired_mage_armor()])
+    instance.world_state = {"clock": {"day": 1, "minute": 8 * 60 + 1}}
+    slots_before = dict(_view(engine, instance, "player:gm")["slots"])
+
+    events = _cast(engine, instance, "spell:mage_armor", 1, ["player:gm"])
+
+    removed = [
+        index for index, event in enumerate(events)
+        if event["type"] == "condition.removed" and event.get("condition") == "mage_armored"
+    ]
+    applied = [
+        index for index, event in enumerate(events)
+        if event["type"] == "condition.applied" and event.get("condition") == "mage_armored"
+    ]
+    # 旧的先走，新的再来：反过来"移除"会按条件码把刚落地的实例一起删掉。
+    assert removed and applied, events
+    assert max(removed) < min(applied)
+    condition = _conditions(engine, instance, "player:gm")["mage_armored"]
+    assert int(condition["expires_at_minute"]) == 16 * 60 + 1
+    assert _view(engine, instance, "player:gm")["slots"]["1"] == slots_before["1"] - 1
