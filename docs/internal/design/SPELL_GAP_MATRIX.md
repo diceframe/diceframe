@@ -48,6 +48,14 @@
 
 entangle, grease, ice_knife, shatter, fireball, lightning_bolt, fear, hypnotic_pattern, major_image, sleet_storm, cone_of_cold, circle_of_death, chain_lightning, freezing_sphere, fire_storm, prismatic_spray, divine_word, sunburst, meteor_swarm, earthquake, incendiary_cloud, sunbeam
 
+**已落地（2026-12-05，S0-GEO1→GEO5→AOE1 累计）**：fireball, thunderwave（同为立方）、grease,
+shatter, lightning_bolt, cone_of_cold, circle_of_death, freezing_sphere, sunburst。
+仍未做且已逐条写清理由的：`ice_storm`（升环只加一种伤害，需要逐 item 升环骰）、
+`fire_storm` / `meteor_swarm`（一次施放多个区域）、`vitriolic_sphere`（两段结算）、
+`sleet_storm` / `fear` / `hypnotic_pattern` / `major_image` / `entangle` / `ice_knife`
+（不是纯伤害：困难地形 / 条件 / 攻击+范围两段）。细节见 `S0AOE1_AREA_DAMAGE_DATA_TASK_SPEC_2026-12-05.md` §2。
+
+
 ### 持续区域/墙（34，阶段三）
 
 fog_cloud, darkness, flaming_sphere, moonbeam, silence, spike_growth, spiritual_weapon, web, call_lightning, gust_of_wind, spirit_guardians, stinking_cloud, wall_of_fire, black_tentacles, ice_storm, resilient_sphere, cloudkill, insect_plague, wall_of_force, wall_of_stone, blade_barrier, wall_of_ice, wall_of_thorns, antilife_shell, forcecage, storm_of_vengeance, tsunami, prismatic_wall, antimagic_field, holy_aura, aura_of_life, daylight, hallucinatory_terrain, wind_wall
