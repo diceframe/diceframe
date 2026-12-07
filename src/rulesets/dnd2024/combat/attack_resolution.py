@@ -16,10 +16,13 @@ from .effect_items import (
 from .primitives import (
     CombatIntentError,
     attack_damage_parts,
+    rider_attack_kind,
     trait_ids,
     two_handed_weapon_refs,
 )
 from .check_modes import condition_check_bonus_rolls, condition_flags, mode_from_sources
+from .flanking import flanking_bonus_rolls, flanking_source
+from src.rulesets.dnd2024.options import option_values
 from src.rulesets.dnd2024.features.feat_parameters import (
     grapple_with_unarmed_damage,
 )
@@ -170,15 +173,25 @@ class CombatAttackResolutionMixin:
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],
         target: dict[str, Any], range_disadvantage: bool, *,
         ability: str, declared_reckless: bool, spend_luck: bool = False,
-        use_grant: bool = True, opportunity: bool = False,
+        use_grant: bool = True, opportunity: bool = False, melee: bool = False,
+        options: dict[str, str | int] | None = None,
     ) -> dict[str, Any]:
         """Every Advantage/Disadvantage source on a weapon attack roll.
 
         The registry supplies condition-borne sources (including the
         target-side Advantage that Reckless grants to attackers), and this
-        method adds the three code facts that are not conditions: Lucky's
-        declared face, Reckless's *Strength-only* self-Advantage, and
-        untrained armor.
+        method adds the code facts that are not conditions: Lucky's declared
+        face, Reckless's *Strength-only* self-Advantage, untrained armor, and
+        the table rule for Flanking.
+
+        ``melee`` is passed in rather than derived here: this method never sees
+        the weapon, and guessing "is it melee" from ``range_disadvantage``
+        would silently grant Flanking to a bow at point-blank range.
+
+        ``options`` is the already-read rules-option slot.  The caller reads it
+        once for the whole attack (the bonus die below needs the same values);
+        leaving it out costs a full deep copy of the ruleset state, event
+        ledger included, on every attack.
 
         Reckless cannot live in the condition registry because the registry
         cannot say "only Strength rolls": a Dexterity Barbarian would get
@@ -230,6 +243,14 @@ class CombatAttackResolutionMixin:
         extra.extend(
             self._defensive_tactics_sources(
                 combat, actor, target, opportunity=opportunity,
+            )
+        )
+        # 桌规夹击：成立条件是"两个位置事实 + 这一桌开了它"，不是任何一方
+        # 身上的状态，所以注入来源而不是往条件注册表里塞一条隐式条件。
+        extra.extend(
+            flanking_source(
+                self, instance, combat, actor, target, melee=melee,
+                options=options if options is not None else option_values(instance),
             )
         )
         check_mode = attack_mode(
@@ -964,12 +985,19 @@ class CombatAttackResolutionMixin:
         # Lucky's advantage face is declared before the roll: it adds one
         # source and is consumed unconditionally (validation proves the pool).
         spend_luck = bool(intent.get("spend_luck"))
+        # 近战与否由武器家族回答，不看 range 字段：带 thrown 距离的近战武器
+        # range 不是 5，但它仍是 melee_weapon。命中附加骰用的是同一个分类函数，
+        # 所以改这个口径只能改 `rider_attack_kind`，两处才会一起动。
+        melee = rider_attack_kind(weapon) != "ranged_weapon"
+        # 桌规槽一次读到底：同一次攻击要问两次（优势来源、额外骰），而每次都
+        # 是整槽深拷贝（含事件台账）。
+        options = option_values(instance)
         check_mode = self._attack_check_mode(
             instance, combat, actor, target, range_disadvantage,
             ability=ability,
             declared_reckless=declaration["reckless"],
             spend_luck=spend_luck, use_grant=spend_attack_action,
-            opportunity=opportunity,
+            opportunity=opportunity, melee=melee, options=options,
         )
         if declaration["brutal"]:
             # 放弃全部 Advantage：来源仍写进事件留痕，但这一掷只掷一颗 d20。
@@ -980,10 +1008,18 @@ class CombatAttackResolutionMixin:
         first = int(rng.randint(1, 20))
         second = int(rng.randint(1, 20)) if advantage or disadvantage else None
         natural = max(first, second) if advantage and second else min(first, second) if disadvantage and second else first
-        check_bonus_rolls = condition_check_bonus_rolls(
-            self.catalog.conditions,
-            self._effective_conditions(instance, combat, actor), "attack", rng,
-        )
+        check_bonus_rolls = [
+            *condition_check_bonus_rolls(
+                self.catalog.conditions,
+                self._effective_conditions(instance, combat, actor), "attack", rng,
+            ),
+            # 桌规额外骰排在条件骰之后。顺序固定，同 seed 才能复现同一份骰迹；
+            # 夹击是"有盟友在那边"这一个事实，不按盟友数量发骰。
+            *flanking_bonus_rolls(
+                self, instance, combat, actor, target, melee=melee, rng=rng,
+                options=options,
+            ),
+        ]
         check_bonus = sum(row["roll"] for row in check_bonus_rolls)
         # Sundering Blow：另一个生物对该目标的第一次攻击 +5。攻击者本人
         # 不受益，所以这里必须比对施加者；条件本身是唯一的（同一条件下一次
