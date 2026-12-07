@@ -12,16 +12,16 @@ const copy = computed(() => pageGuideCopy(locale.value))
 const guide = computed(() => copy.value.pages[props.guideId])
 const panelId = `page-guide-${useId()}`
 
-// One flag per page: a reader who already knows a workspace should not have to
-// collapse the same panel on every visit.
+// One flag per page: the guide starts collapsed, and a reader who opens a
+// workspace's hints keeps them open on later visits.
 const storageKey = `diceframe:page-guide:v1:${props.guideId}`
 
 function readOpen(): boolean {
   try {
-    return localStorage.getItem(storageKey) !== '0'
+    return localStorage.getItem(storageKey) === '1'
   } catch {
     // Storage can be blocked by browser policy; the guide still works per visit.
-    return true
+    return false
   }
 }
 
