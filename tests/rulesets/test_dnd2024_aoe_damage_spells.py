@@ -7,6 +7,9 @@ What this pins, for each spell added in this slice:
   its axis and not across it, a cone starts on the caster and ends at its
   length, a cylinder stops at its radius;
 * a self-originated cone or line does **not** damage its own caster;
+* in theater (no board) each self-originated area reaches its printed length
+  along the one dimension a line has -- the line's length is `length_ft`, and
+  reading a size it does not have gave it a reach of 0;
 * one shared roll feeds everyone in the area (`shared_roll`), and a successful
   save halves it rather than cancelling it;
 * upcasting adds exactly the dice the spell text names, read from the real
@@ -23,7 +26,7 @@ from typing import Any
 import pytest
 
 from src.engine.modules import ruleset_runtime
-from src.rulesets.dnd2024.combat import apex, spatial
+from src.rulesets.dnd2024.combat import apex, obscurement, spatial
 
 from dnd2024_monk_common import SequenceRng
 
@@ -316,6 +319,81 @@ def test_a_cylinder_stops_at_its_radius() -> None:
     # 斜向一格 = √2 格 ≈ 7 尺，在半径内；五格 ≈ 25 尺，在半径外。
     assert "enemy:goblin-1" in _saved(events)
     assert "enemy:goblin-2" not in _saved(events)
+
+
+# --- theater ----------------------------------------------------------------
+#
+# 没有棋盘的战斗走一维投影：位置是一条线上的一个数，区域是"源点 + 触及"。
+# 这一组钉住每条自源形状在那一维里的触及。线的尺寸是 `length_ft` 而不是
+# `size_ft`——读错一个键，闪电束的触及就是 0。
+
+#: 施法环阶，以及规则书印在法术上的那一把尺子。
+THEATER_REACH: dict[str, tuple[int, int]] = {
+    "spell:lightning_bolt": (3, 100),
+    "spell:cone_of_cold": (5, 60),
+    "spell:thunderwave": (1, 15),
+}
+
+
+def _theater_cast(spell_ref: str, distances: list[int]) -> dict[str, bool]:
+    """Cast in theater (no board), one enemy at each distance; who was judged."""
+
+    slot_level, _ = THEATER_REACH[spell_ref]
+    engine, instance = _instance()
+    companion = _companion(
+        "mira", "Mira", hp=400, slots={slot_level: 1}, prepared=[spell_ref],
+    )
+    companion["ruleset_character"]["derived"]["spell_save_dc"] = SAVE_DC
+    _seed_companion(instance, companion)
+    started = engine.resolve_intent(instance, {
+        "intent_id": "start-theater", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": [
+            {**_goblin(position=distance), "id": f"goblin-{index + 1}"}
+            for index, distance in enumerate(distances)
+        ],
+    }, SequenceRng([20] + [1] * 40))
+    assert started["ok"] is True, started
+    assert engine.apply_batch(instance, started["event_batch"])["applied"] is True
+    _set_turn(engine, instance, MIRA)
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "cast-theater", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": MIRA, "spell_ref": spell_ref, "slot_level": slot_level,
+        "expected_version": int(ruleset_runtime.state(instance)["version"]),
+        "direction_deg": 0.0,
+    }, SequenceRng([1] * 400))
+    assert resolved["ok"] is True, resolved
+    return _saved(resolved["event_batch"]["events"])
+
+
+@pytest.mark.parametrize("spell_ref", sorted(THEATER_REACH))
+def test_a_self_originated_area_in_theater_reaches_its_printed_length(
+    spell_ref: str,
+) -> None:
+    """一维投影是"触及"而不是"方向"：长度以内的都在，多出一步的不在。"""
+
+    _, reach = THEATER_REACH[spell_ref]
+    saved = _theater_cast(spell_ref, [5, reach, reach + 1])
+    assert "enemy:goblin-1" in saved, (spell_ref, saved)
+    assert "enemy:goblin-2" in saved, (spell_ref, saved)
+    assert "enemy:goblin-3" not in saved, (spell_ref, saved)
+
+
+def test_a_line_in_theater_never_judges_its_own_caster() -> None:
+    saved = _theater_cast("spell:lightning_bolt", [5])
+    assert MIRA not in saved
+    # 一维说不出"只往前"：与施法者站在同一位置的队友仍在触及之内。这与球、锥
+    # 是同一个投影限度，记在这里而不是抹平。
+    assert GM in saved
+
+
+def test_a_stored_line_zone_in_theater_is_measured_by_its_length() -> None:
+    combat = {"positions": {"a": 0, "b": 40, "c": 140}}
+    zone = {
+        "shape": "line", "size_ft": 0, "length_ft": 100, "width_ft": 5,
+        "origin": 20, "projection": obscurement.THEATER_PROJECTION,
+    }
+    assert obscurement.zone_members(combat, zone) == ["a", "b"]
 
 
 # --- settlement -------------------------------------------------------------
