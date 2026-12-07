@@ -21,7 +21,8 @@ from src.engine.modules import ruleset_runtime
 from src.engine.travel_graph import parse_network
 from src.engine.world_legality import actor_location_fact_key
 from src.engine.world_state import apply_world_ops, clock_to_minutes, world_clock
-from src.rulesets.dnd2024.exploration.journey import journey_segments
+from src.rulesets.dnd2024.encounters.rhythm import EncounterTrace, PartyPulse
+from src.rulesets.dnd2024.exploration.journey import journey_segments, roll_leg
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.webui.services import ruleset_travel
 
@@ -330,3 +331,103 @@ def test_failure_leaves_no_half_journey(monkeypatch: pytest.MonkeyPatch) -> None
     assert _location(instance, "u1") == "pier"
     assert "journey" not in before_state
     assert "journey" not in ruleset_runtime.state(instance)
+
+
+# ----------------------------------------------------------------------
+# the gate, once per segment (J4)
+# ----------------------------------------------------------------------
+
+class _Scripted:
+    """A gate that answers with a fixed sequence of ``random()`` values.
+
+    Raises when the gate rolls more often than the test scripted: a guard that
+    silently starts consuming randomness is exactly the bug these cases exist
+    to catch.
+    """
+
+    def __init__(self, *values: float) -> None:
+        self._values = list(values)
+        self.calls = 0
+
+    def random(self) -> float:
+        self.calls += 1
+        if not self._values:
+            raise AssertionError("the gate rolled more times than the test scripted")
+        return self._values.pop(0)
+
+
+def _pulse(size: int = 1, hp_ratio: float = 1.0, downed: int = 0) -> PartyPulse:
+    return PartyPulse(size=size, hp_ratio=hp_ratio, downed=downed, levels=(1,) * size)
+
+
+def test_every_segment_gets_one_roll() -> None:
+    rng = _Scripted(0.0, 0.0, 0.0)
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=3)
+
+    assert (result.rolled, result.triggered) == (3, 3)
+    assert rng.calls == 3
+    # 只留最早一段：后面的段没有机会单独开战（任务书 §3.2）。
+    assert result.hit is not None
+    assert result.hit["segment"] == 0
+
+
+def test_a_quiet_road_still_counts_as_asked() -> None:
+    rng = _Scripted(0.99, 0.99)
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=2)
+
+    # 不命中也要推进 rolled，否则下一拍会把同一条路再问一遍。
+    assert (result.rolled, result.triggered, result.hit) == (2, 0, None)
+
+
+def test_a_running_fight_stops_the_gate_before_the_dice() -> None:
+    rng = _Scripted()
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=3, combat_status="active")
+
+    assert (result.rolled, result.triggered, result.hit) == (0, 0, None)
+    assert rng.calls == 0
+
+
+def test_a_pending_request_stops_the_gate_before_the_dice() -> None:
+    rng = _Scripted()
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=3, request_status="pending")
+
+    assert (result.rolled, result.triggered, result.hit) == (0, 0, None)
+    assert rng.calls == 0
+
+
+def test_a_protected_arrival_spares_only_the_last_segment() -> None:
+    rng = _Scripted(0.0)
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=2, destination="story",
+    )
+
+    # 第一段命中 → 最后一段是"到门口"，不再掷。
+    assert (result.rolled, result.triggered) == (1, 1)
+    assert rng.calls == 1
+
+
+def test_a_quiet_walk_to_the_door_still_rolls() -> None:
+    rng = _Scripted(0.99, 0.0)
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=2, destination="story",
+    )
+
+    # 一路无事走到剧情门口，那恰恰是最后一个该掷的地方。
+    assert (result.rolled, result.triggered) == (2, 1)
+    assert result.hit is not None
+    assert result.hit["segment"] == 1
+
+
+def test_no_segments_means_no_road() -> None:
+    rng = _Scripted()
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=0)
+
+    assert (result.rolled, result.triggered, result.hit) == (0, 0, None)
+    assert rng.calls == 0

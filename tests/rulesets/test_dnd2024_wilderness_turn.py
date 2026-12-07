@@ -318,3 +318,110 @@ def test_a_roster_that_breaks_the_contract_is_dropped() -> None:
     assert request_enemies({"enemies": [{"id": "wolf-1"}]}, "") == {}
     assert request_enemies({"enemies": []}, "") == {}
     assert request_enemies(None, "") == {}
+
+
+# ----------------------------------------------------------------------
+# J4: 掷过的段只被"穿衣服"，不再掷
+# ----------------------------------------------------------------------
+
+class _CountingRng:
+    """Counts ``random()`` calls so "did the gate roll" is observable."""
+
+    def __init__(self, roll: float = 0.0) -> None:
+        self.roll = roll
+        self.random_calls = 0
+        self.dice = CycleRng([1])
+
+    def random(self) -> float:
+        self.random_calls += 1
+        return self.roll
+
+    def randint(self, minimum: int, maximum: int) -> int:
+        return self.dice.randint(minimum, maximum)
+
+
+def _rolled_hit(**overrides) -> dict:
+    """The leg as the travel flow leaves it after a hit: fully rolled."""
+
+    overrides.setdefault("segments", 1)
+    overrides.setdefault("rolled", 1)
+    overrides.setdefault("triggered", 1)
+    journey = _journey(**overrides)
+    journey["hit"] = {
+        "segment": 0, "danger": 0.3, "chance": 0.4,
+        "roll": 0.1, "reason": "danger",
+    }
+    return journey
+
+
+@pytest.mark.asyncio
+async def test_a_rolled_hit_is_dressed_without_rolling_again(world) -> None:
+    rng = _CountingRng()
+
+    proposal, llm = await _plan(world, state={"journey": _rolled_hit()}, rng=rng)
+
+    assert proposal is not None
+    # 这是 J4 的核心：答案已经权威，再掷就是"一拍一掷"复发。
+    assert rng.random_calls == 0
+    assert proposal["trigger"]["segment"] == 0
+    assert proposal["trigger"]["reason"] == "danger"
+    assert llm.calls, "a hit must reach the model that picks which encounter"
+
+
+@pytest.mark.asyncio
+async def test_a_hit_waits_for_auto_mode(world) -> None:
+    rng = _CountingRng()
+
+    proposal, llm = await _plan(
+        world, state={"journey": _rolled_hit()},
+        campaign=_campaign(mode="manual"), rng=rng,
+    )
+
+    # 关掉自动化的 GM 明确表示不要被塞遭遇；hit 留着，切回 auto 再用。
+    assert proposal is None
+    assert rng.random_calls == 0
+    assert llm.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_hit_does_not_interrupt_a_running_fight(world) -> None:
+    rng = _CountingRng()
+
+    proposal, _ = await _plan(
+        world,
+        state={"journey": _rolled_hit(), "combat": {"status": "active"}},
+        rng=rng,
+    )
+
+    assert proposal is None
+    assert rng.random_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_hit_waits_for_the_pending_request(world) -> None:
+    rng = _CountingRng()
+
+    proposal, _ = await _plan(
+        world,
+        state={"journey": _rolled_hit(), "encounter_request": {"status": "pending"}},
+        rng=rng,
+    )
+
+    # 一条 pending 请求就是一次问 GM；同一段路不该问第二次。
+    assert proposal is None
+    assert rng.random_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_hit_falls_back_to_the_gate(world) -> None:
+    journey = _journey(segments=1, rolled=0, triggered=0)
+    journey["hit"] = {
+        "segment": "first", "danger": 0.3, "chance": 0.4,
+        "roll": 0.1, "reason": "danger",
+    }
+    rng = _CountingRng(roll=0.0)
+
+    proposal, _ = await _plan(world, state={"journey": journey}, rng=rng)
+
+    assert rng.random_calls == 1, "a hit the server cannot read must not be spent"
+    assert proposal is not None

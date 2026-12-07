@@ -10,10 +10,11 @@ opinions:
   this journey crosses and how many already rolled, not the world clock, which
   also moves while the party sleeps.
 
-The anchor is the leg, so the travel flow asks once per travel day and a leg
-shorter than a day still gets its roll. Being asked is free and rolling is not:
-a leg with no segment left answers ``not_yet`` without touching the dice, which
-is what stops twenty tavern beats -- or a three-day rest -- from rolling at all.
+The anchor is the leg, so the travel flow rolls once per travel day and leaves
+the earliest hit behind for this module to dress. When a hit is there, this
+module does not roll again: the answer is already authoritative, and re-asking
+would turn twenty tavern beats into twenty rolls -- the exact bug J1 removed.
+A leg with no segment left still answers ``not_yet`` without touching the dice.
 
 The model is called only after the gate has already said yes -- a segment with
 no encounter costs no tokens. And the gate says yes, not "start": the result is
@@ -35,6 +36,8 @@ from ..combat.validation import validate_enemy_profiles
 from ..encounters import (
     EncounterPricing,
     EncounterTable,
+    JourneyState,
+    TriggerDecision,
     party_pulse,
     encounter_trace,
     journey_state,
@@ -85,12 +88,14 @@ async def plan_wilderness_turn(
     journey = journey_state(state)
     pulse = party_pulse(_sheets(instance))
     trace = encounter_trace(state)
-    decision = trigger_decision(
-        journey, pulse, trace, source,
-        combat_status=str(combat.get("status") or "none"),
-        request_status=str(request.get("status") or ""),
-        mode=mode,
-    )
+    decision = _spendable_hit(journey, state, mode, combat, request)
+    if decision is None:
+        decision = trigger_decision(
+            journey, pulse, trace, source,
+            combat_status=str(combat.get("status") or "none"),
+            request_status=str(request.get("status") or ""),
+            mode=mode,
+        )
     if not decision.trigger:
         return None
 
@@ -107,6 +112,54 @@ async def plan_wilderness_turn(
     if proposal is None:
         return None
     return _as_proposal(proposal, decision, environment, tier)
+
+
+def _spendable_hit(
+    journey: JourneyState,
+    state: Mapping[str, Any],
+    mode: str,
+    combat: Mapping[str, Any],
+    request: Mapping[str, Any],
+) -> TriggerDecision | None:
+    """The segment the travel flow already rolled, if this beat may spend it.
+
+    Three things must be true, and each has a visible failure if skipped:
+
+    * the mode is ``auto`` -- a GM who turned automation off asked not to be
+      handed encounters, and spending the hit would ignore that;
+    * no fight is running -- the hit belongs to the road, not to the combat it
+      may already have started;
+    * no request is pending -- one pending request is one question to the GM,
+      and a second copy of the same hit would be the same question twice.
+
+    The hit is cleared where the proposal becomes a request
+    (``apply_narrative_combat_signal``), not here: this module must stay
+    read-only, and a hit cleared by a read would vanish on a crash.
+    """
+
+    if mode != "auto":
+        return None
+    if str(combat.get("status") or "none") == "active":
+        return None
+    if str(request.get("status") or "") == "pending":
+        return None
+    raw = state.get("journey")
+    hit = raw.get("hit") if isinstance(raw, Mapping) else None
+    if not isinstance(hit, Mapping):
+        return None
+    segment = hit.get("segment")
+    if isinstance(segment, bool) or not isinstance(segment, int):
+        return None
+    return TriggerDecision(
+        trigger=True,
+        reason=str(hit.get("reason") or "danger"),
+        danger=float(hit.get("danger") or 0.0),
+        chance=float(hit.get("chance") or 0.0),
+        roll=float(hit.get("roll") or 0.0),
+        segments=journey.segments,
+        rolled=segment,
+        triggered=journey.triggered,
+    )
 
 
 def _as_proposal(

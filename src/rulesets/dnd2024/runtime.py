@@ -1750,6 +1750,8 @@ class Dnd2024Runtime:
         # 野外遭遇没有 preset：携带服务端已校验的阵容，GM 确认后才能开打。
         request.update(request_enemies(proposal, preset_id))
         state["encounter_request"] = request
+        if isinstance(state.get("journey"), dict):
+            state["journey"].pop("hit", None)  # 已兑现为请求，别在 GM 拒绝后重问
         return True
 
     def deferred_narrative_check_action_ids(self, instance: Any) -> list[str]:

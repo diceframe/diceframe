@@ -101,8 +101,8 @@ def commit_travel(
         "clock": dict(world_clock(instance.world_state)),
         "journey": {
             "segments": int(leg["segments"]),
-            "rolled": 0,
-            "triggered": 0,
+            "rolled": int(leg.get("rolled", 0) or 0),
+            "triggered": int(leg.get("triggered", 0) or 0),
             "destination": str(leg.get("destination_marker") or ""),
         },
     }

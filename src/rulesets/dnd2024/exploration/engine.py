@@ -57,12 +57,15 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
     validate_destroy_declaration,
 )
+from src.rulesets.dnd2024.encounters.rhythm import encounter_trace, party_pulse
 from src.rulesets.dnd2024.exploration.journey import (
     TRAVEL_INTENT_TYPE,
+    LegRoll,
     TravelContext,
     TravelPlan,
     TravelRefusal,
     resolve_travel,
+    roll_leg,
 )
 from src.rulesets.dnd2024.exploration.revive_effects import (
     UNSUPPORTED_MESSAGE,
@@ -604,6 +607,44 @@ class Dnd2024ExplorationEngine:
         except TravelRefusal as exc:
             raise ExplorationIntentError(str(exc)) from None
 
+    def _sheets(self, instance: Any) -> list[Mapping[str, Any]]:
+        """The character sheets ``party_pulse`` reads, in the same shape the
+        director passes: the flat sheet, with ``ruleset_character`` inside it."""
+
+        sheets: list[Mapping[str, Any]] = []
+        for uid in getattr(instance, "players", {}) or {}:
+            try:
+                sheet = instance.get_character_sheet(uid)
+            except (KeyError, ValueError):
+                continue
+            if isinstance(sheet, Mapping):
+                sheets.append(sheet)
+        return sheets
+
+    def _roll_leg(self, instance: Any, plan: TravelPlan, rng: Any) -> LegRoll:
+        """Ask the encounter gate once per segment, before anything is written.
+
+        The party's pulse is read at departure and reused for the whole walk:
+        travel is atomic, so there is no mid-journey settlement point that
+        could change it (§6.2).  Guards read the state the batch is about to
+        extend, not a copy the caller made.
+        """
+
+        state = self._state(instance)
+        raw_combat = state.get("combat")
+        combat = raw_combat if isinstance(raw_combat, Mapping) else {}
+        raw_request = state.get("encounter_request")
+        request = raw_request if isinstance(raw_request, Mapping) else {}
+        return roll_leg(
+            party_pulse(self._sheets(instance)),
+            encounter_trace(state),
+            rng,
+            segments=plan.segments,
+            destination=plan.marker,
+            combat_status=str(combat.get("status") or "none"),
+            request_status=str(request.get("status") or ""),
+        )
+
     def _validate_roll_treasure(self, instance: Any, intent: dict[str, Any]) -> None:
         """Rolling a treasure table is a GM settlement action, never a combat intent."""
 
@@ -813,11 +854,12 @@ class Dnd2024ExplorationEngine:
                 plan = resolve_travel(instance, intent, self._travel_context())
             except TravelRefusal as exc:
                 return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
+            leg = self._roll_leg(instance, plan, rng)
             events: list[dict[str, Any]] = [{
                 "type": "intent.submitted", "intent_type": TRAVEL_INTENT_TYPE,
                 "actor_id": plan.actor_id,
                 "submitted_by": str(intent.get("submitted_by") or ""),
-            }, plan.event()]
+            }, plan.event(rolled=leg.rolled, triggered=leg.triggered, hit=leg.hit)]
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
@@ -831,6 +873,9 @@ class Dnd2024ExplorationEngine:
                     "minutes": plan.minutes,
                     "segments": plan.segments,
                     "destination_marker": plan.marker,
+                    "rolled": leg.rolled,
+                    "triggered": leg.triggered,
+                    "hit": leg.hit,
                 },
             }
         if str(intent.get("type") or "") == "exploration.activate_item":
@@ -1372,12 +1417,32 @@ class Dnd2024ExplorationEngine:
         triggered = int(event.get("triggered", 0) or 0)
         if not 0 <= triggered <= rolled <= segments:
             raise EventBatchError("journey counters are inconsistent")
-        snapshot["ruleset_state"]["journey"] = {
+        journey: dict[str, Any] = {
             "segments": segments,
             "rolled": rolled,
             "triggered": triggered,
             "destination": str(event.get("destination_marker") or ""),
         }
+        hit = event.get("hit")
+        if isinstance(hit, Mapping):
+            # 形状白名单 + 类型校验：事件可以被外部直接构造，而 director 会
+            # 拿 ``hit`` 重建判定对象，一个字符串 danger 会在叙事回合里抛。
+            segment = hit.get("segment")
+            if isinstance(segment, bool) or not isinstance(segment, int):
+                raise EventBatchError("journey hit segment is invalid")
+            if not 0 <= segment < rolled:
+                raise EventBatchError("journey hit is outside the rolled segments")
+            try:
+                journey["hit"] = {
+                    "segment": segment,
+                    "danger": float(hit.get("danger") or 0.0),
+                    "chance": float(hit.get("chance") or 0.0),
+                    "roll": float(hit.get("roll") or 0.0),
+                    "reason": str(hit.get("reason") or ""),
+                }
+            except (TypeError, ValueError):
+                raise EventBatchError("journey hit numbers are invalid") from None
+        snapshot["ruleset_state"]["journey"] = journey
 
     def _companion_canonical(self, snapshot: dict[str, Any], companion_id: str) -> dict[str, Any]:
         companions = snapshot["ruleset_state"].setdefault("party", {}).setdefault("companions", {})

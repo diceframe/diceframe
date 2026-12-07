@@ -12,9 +12,11 @@ when it arrives.  It still writes nothing.
 
 What it deliberately does not do:
 
-* **roll for encounters.**  A travel that rolls needs a table, a model and a GM
-  confirmation; mixing that in here would make "the clock moved but nothing
-  rolled" and "something rolled but the clock did not move" the same failure.
+* **pick an encounter.**  :func:`roll_leg` asks the gate whether a segment has
+  one, and records the answer; *which* encounter is a table, a model and a GM
+  confirmation, and belongs to the director.  Mixing them here would make "the
+  clock moved but nothing rolled" and "something rolled but the clock did not
+  move" the same failure.
 * **trust the client about where the party stands.**  The origin arrives in a
   :class:`TravelContext` that only the composition root can build, and it is
   built from ``actor:<uid>.location``.  An ``origin`` field on the intent is
@@ -34,6 +36,12 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from src.engine.travel_graph import TravelGraphError, TravelNetwork
+from src.rulesets.dnd2024.encounters.rhythm import (
+    EncounterTrace,
+    JourneyState,
+    PartyPulse,
+    trigger_decision,
+)
 from src.rulesets.dnd2024.exploration.travel import (
     DEFAULT_PACE,
     JourneyPlan,
@@ -102,10 +110,22 @@ class TravelPlan:
     start_minutes: int
     party: tuple[str, ...]
 
-    def event(self) -> dict[str, Any]:
-        """The ledger record.  Everything here must replay to the same journey."""
+    def event(
+        self,
+        *,
+        rolled: int = 0,
+        triggered: int = 0,
+        hit: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """The ledger record.  Everything here must replay to the same journey.
 
-        return {
+        ``rolled`` / ``triggered`` / ``hit`` are the outcome of asking the
+        encounter gate once per segment, which the resolver does before this
+        record is written.  They travel in the event because the reducer must
+        not re-roll: a replay at a different clock would disagree.
+        """
+
+        record: dict[str, Any] = {
             "type": "dnd2024.travel.completed",
             "actor_id": self.actor_id,
             "from_ref": self.origin,
@@ -118,22 +138,12 @@ class TravelPlan:
             "transport": self.transport,
             "pace": self.pace,
             "destination_marker": self.marker,
+            "rolled": int(rolled),
+            "triggered": int(triggered),
         }
-
-    def journey(self) -> dict[str, Any]:
-        """The leg as the encounter gate reads it.
-
-        ``rolled`` and ``triggered`` start at zero because nothing has asked the
-        gate yet: this slice moves the party, it does not roll.  J4 advances
-        them, one segment at a time, as it asks.
-        """
-
-        return {
-            "segments": self.segments,
-            "rolled": 0,
-            "triggered": 0,
-            "destination": self.marker,
-        }
+        if hit is not None:
+            record["hit"] = dict(hit)
+        return record
 
 
 def journey_segments(start_minutes: int, minutes: int) -> int:
@@ -214,13 +224,89 @@ def _plan_of(
     )
 
 
+@dataclass(frozen=True)
+class LegRoll:
+    """What asking the gate once per segment produced.
+
+    ``rolled`` counts segments that actually got a roll -- a guard that stops
+    the gate (combat, a pending request) leaves it short of ``segments``, and
+    the director re-asks later.  ``hit`` is the *earliest* triggered segment,
+    kept as a plain mapping because it is written into the event ledger.
+    """
+
+    segments: int
+    rolled: int
+    triggered: int
+    hit: Mapping[str, Any] | None = None
+
+
+def roll_leg(
+    pulse: PartyPulse,
+    trace: EncounterTrace,
+    rng: Any,
+    *,
+    segments: int,
+    destination: str = "",
+    combat_status: str = "none",
+    request_status: str = "",
+) -> LegRoll:
+    """Ask the gate once per travel day, in order, and stop when it refuses.
+
+    A guard that fires (combat, a pending request, a destination-protected last
+    segment) is *not* an answer to this segment, so ``rolled`` stops short and
+    the director can ask again once the obstruction clears.  Telling the two
+    apart is why the loop reads ``decision.roll < 0`` instead of matching
+    reason strings: ``stop()`` sets ``roll`` to -1, and a new guard cannot
+    silently start counting as "asked".
+
+    ``mode`` is pinned to ``auto``: automation decides whether an encounter
+    starts by itself, not whether a road has one.  The director honours manual
+    mode when it consumes ``hit``.
+    """
+
+    total = max(0, int(segments))
+    marker = str(destination or "").strip().casefold()
+    rolled = 0
+    triggered = 0
+    hit: dict[str, Any] | None = None
+    for _ in range(total):
+        decision = trigger_decision(
+            JourneyState(
+                segments=total, rolled=rolled, triggered=triggered,
+                destination=marker,
+            ),
+            pulse, trace, rng,
+            combat_status=combat_status,
+            request_status=request_status,
+            mode="auto",
+        )
+        if decision.roll < 0:
+            break
+        rolled += 1
+        if not decision.trigger:
+            continue
+        triggered += 1
+        if hit is None:
+            # 只留最早一段：旅行是原子推进的，后面的段没有机会单独开战（§6.1）。
+            hit = {
+                "segment": int(decision.rolled),
+                "danger": float(decision.danger),
+                "chance": float(decision.chance),
+                "roll": float(decision.roll),
+                "reason": str(decision.reason),
+            }
+    return LegRoll(segments=total, rolled=rolled, triggered=triggered, hit=hit)
+
+
 __all__ = [
     "MINUTES_PER_DAY",
     "PROCESS_KIND",
     "TRAVEL_INTENT_TYPE",
+    "LegRoll",
     "TravelContext",
     "TravelPlan",
     "TravelRefusal",
     "journey_segments",
     "resolve_travel",
+    "roll_leg",
 ]
