@@ -86,20 +86,21 @@ describe('page guide', () => {
     }
   })
 
-  it('opens by default and remembers a collapsed page', async () => {
+  it('starts collapsed and remembers an opened page', async () => {
     const first = mountGuide('library')
-    expect(first.find('[data-testid="page-guide-items"]').isVisible()).toBe(true)
+    expect(first.find('[data-testid="page-guide-items"]').isVisible()).toBe(false)
+    expect(first.find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('false')
 
     await first.find('[data-testid="page-guide-toggle"]').trigger('click')
 
-    expect(first.find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('false')
-    expect(localStorage.getItem('diceframe:page-guide:v1:library')).toBe('0')
+    expect(first.find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('true')
+    expect(localStorage.getItem('diceframe:page-guide:v1:library')).toBe('1')
 
     const second = mountGuide('library')
-    expect(second.find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('false')
+    expect(second.find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('true')
 
-    // Collapsing one workspace must not collapse the others.
-    expect(mountGuide('settings').find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('true')
+    // Opening one workspace must not open the others.
+    expect(mountGuide('settings').find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('false')
   })
 
   it('renders inside the shared page header only when asked', () => {
