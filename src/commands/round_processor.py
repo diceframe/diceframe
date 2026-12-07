@@ -589,7 +589,7 @@ class RoundProcessor:
         关机 save_all_active 会落盘。round_number 在调度时快照，避免日志读到被推进的值。
         """
         try:
-            await summarize(instance, self.llm_client, gm_prompt, self.summary_max_tokens)
+            await summarize(instance, self.llm_client, "", self.summary_max_tokens)
         except Exception:
             logger.exception("摘要压缩失败，已跳过 (round=%d)", round_number)
 

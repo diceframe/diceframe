@@ -555,9 +555,14 @@ class LLMClient:
                 "description": function.get("description", ""),
                 "input_schema": function.get("parameters", {"type": "object"}),
             })
+        if (
+            anthropic_tools
+            and len(json.dumps(anthropic_tools, ensure_ascii=False)) >= _ANTHROPIC_CACHE_MIN_CHARS
+        ):
+            anthropic_tools[-1]["cache_control"] = {"type": "ephemeral"}
         body = {
             "model": provider.model_name,
-            "system": system_prompt,
+            "system": _anthropic_system_payload(system_prompt),
             "messages": [{"role": "user", "content": user_message}],
             "temperature": temperature,
             "max_tokens": max_tokens,
@@ -886,7 +891,7 @@ class LLMClient:
         }
         body = {
             "model": provider.model_name,
-            "system": system,
+            "system": _anthropic_system_payload(system),
             "messages": [
                 {"role": "user", "content": user_message},
             ],
@@ -916,7 +921,7 @@ class LLMClient:
                 f"模型未返回最终正文 (stop_reason={data.get('stop_reason') or 'unknown'})"
             )
         usage = data.get("usage", {})
-        total_tokens = int(usage.get("input_tokens", 0) or 0) + int(usage.get("output_tokens", 0) or 0)
+        total_tokens = _anthropic_input_tokens(usage) + int(usage.get("output_tokens", 0) or 0)
         return self._to_response(content, total_tokens, provider.provider_name)
 
     async def _stream_one(
@@ -1054,7 +1059,7 @@ class LLMClient:
         }
         body = {
             "model": provider.model_name,
-            "system": system,
+            "system": _anthropic_system_payload(system),
             "messages": [
                 {"role": "user", "content": user_message},
             ],
@@ -1094,7 +1099,7 @@ class LLMClient:
                 if etype == "message_start":
                     message = chunk.get("message") or {}
                     usage = message.get("usage") or {}
-                    input_tokens = int(usage.get("input_tokens", 0) or 0)
+                    input_tokens = _anthropic_input_tokens(usage)
                 elif etype == "content_block_delta":
                     delta = chunk.get("delta") or {}
                     if delta.get("type") == "text_delta":
@@ -1136,6 +1141,31 @@ class LLMClient:
             is_narration_only=result.is_narration_only,
             provider_used=provider_used,
         )
+
+
+_ANTHROPIC_CACHE_MIN_CHARS = 1024
+
+
+def _anthropic_system_payload(system_prompt: str) -> str | list[dict[str, Any]]:
+    """Attach an ephemeral cache breakpoint to long Anthropic system prompts."""
+    if len(system_prompt) < _ANTHROPIC_CACHE_MIN_CHARS:
+        return system_prompt
+    return [{
+        "type": "text",
+        "text": system_prompt,
+        "cache_control": {"type": "ephemeral"},
+    }]
+
+
+def _anthropic_input_tokens(usage: Any) -> int:
+    """Sum uncached, cache-creation, and cache-read Anthropic input tokens."""
+    if not isinstance(usage, dict):
+        return 0
+    return (
+        int(usage.get("input_tokens", 0) or 0)
+        + int(usage.get("cache_creation_input_tokens", 0) or 0)
+        + int(usage.get("cache_read_input_tokens", 0) or 0)
+    )
 
 
 def _anthropic_messages_url(base_url: str) -> str:

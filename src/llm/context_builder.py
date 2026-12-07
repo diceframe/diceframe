@@ -52,9 +52,49 @@ _BUDGET_ECONOMY = 0.04         # 最近经济决策（权威结果，防叙事�
 
 _INVENTORY_STATE_LIMIT = 20
 _KEY_ITEMS_STATE_LIMIT = 12
+_NPC_FULL_THRESHOLD = 8
+_NPC_COMPACT_FIELDS = ("name", "character_name", "relation", "status", "location")
+_AUTO_RECENT_DETAIL_ROUNDS = 10
+_AUTO_OLDER_KEY_SLIM_ROUNDS = 15
 
 # 段间分隔符（收尾总长检查也按此计算）
 _SEP = "\n\n---\n\n"
+
+
+def _compact_npcs_view(state: dict, *, active_text: str = "") -> None:
+    """Fold inactive historical NPCs into a compact roster so long games stay bounded.
+
+    Always replaces ``state["npcs"]`` with a fresh dict instead of mutating
+    ``instance.npcs`` entries in place. NPCs mentioned in the current scene,
+    recent rounds, or current player message keep their full records; all other
+    registered NPCs keep their name/relation/status so the GM never forgets
+    who exists in the world.
+    """
+    npcs = state.get("npcs")
+    if not isinstance(npcs, dict) or len(npcs) <= _NPC_FULL_THRESHOLD:
+        return
+    haystack = active_text.casefold()
+    compacted: dict[str, Any] = {}
+    for npc_id, record in npcs.items():
+        if not isinstance(record, dict):
+            compacted[npc_id] = record
+            continue
+        names = (
+            str(npc_id or "").strip(),
+            str(record.get("character_name") or "").strip(),
+            str(record.get("name") or "").strip(),
+        )
+        is_active = any(len(n) >= 2 and n.casefold() in haystack for n in names if n)
+        if is_active:
+            compacted[npc_id] = record
+            continue
+        slim = {
+            k: record[k]
+            for k in _NPC_COMPACT_FIELDS
+            if k in record and record[k] not in (None, "", [], {})
+        }
+        compacted[npc_id] = slim or {"name": str(npc_id)}
+    state["npcs"] = compacted
 
 
 def _compact_state_view(state: dict) -> None:
@@ -146,7 +186,13 @@ def _is_key_round(entry: dict) -> bool:
         return True
     return False
 
-def _format_history(log: list[dict], max_chars: int, language: str = "zh-CN") -> str:
+def _format_history(
+    log: list[dict],
+    max_chars: int,
+    language: str = "zh-CN",
+    *,
+    auto_tier: bool = False,
+) -> str:
     MIN_KEEP = 5
     if not log:
         return ""
@@ -154,10 +200,13 @@ def _format_history(log: list[dict], max_chars: int, language: str = "zh-CN") ->
     keep_full = entries[-MIN_KEEP:]
     eligible = entries[:-MIN_KEEP]
 
-    key_rounds: dict[int, int] = {}
-    for i, entry in enumerate(eligible):
-        if _is_key_round(entry):
-            key_rounds[i] = 1
+    if auto_tier and len(eligible) > _AUTO_RECENT_DETAIL_ROUNDS + _AUTO_OLDER_KEY_SLIM_ROUNDS:
+        eligible = eligible[-(_AUTO_RECENT_DETAIL_ROUNDS + _AUTO_OLDER_KEY_SLIM_ROUNDS):]
+
+    recent_cutoff = max(0, len(eligible) - _AUTO_RECENT_DETAIL_ROUNDS) if auto_tier else 0
+    key_rounds: set[int] = {
+        i for i, entry in enumerate(eligible) if _is_key_round(entry)
+    }
 
     selected: dict[int, str] = {}
     used = 0
@@ -199,18 +248,22 @@ def _format_history(log: list[dict], max_chars: int, language: str = "zh-CN") ->
         selected[entry.get("round", len(selected))] = line
         used += len(line)
 
-    for i, entry in enumerate(eligible):
+    # Walk newest-to-oldest so hitting max_chars always drops the oldest rounds
+    # instead of keeping Round 1 and discarding recent history.
+    for i in range(len(eligible) - 1, -1, -1):
         if i not in key_rounds:
             continue
         if used >= max_chars:
             break
-        line = _entry_full(entry)
+        entry = eligible[i]
+        line = _entry_full(entry) if i >= recent_cutoff else _entry_slim(entry)
         used += len(line)
         selected[entry.get("round", len(selected))] = line
 
-    for i, entry in enumerate(eligible):
+    for i in range(len(eligible) - 1, recent_cutoff - 1, -1):
         if i in key_rounds or used >= max_chars:
             continue
+        entry = eligible[i]
         line = _entry_slim(entry)
         used += len(line)
         selected[entry.get("round", len(selected))] = line
@@ -261,6 +314,7 @@ def _shrink_to_window(parts: list[str], sec_idx: dict[str, int], max_total: int)
         ("economy", False),
         ("memory", False),
         ("summary", False),
+        ("plot", False),
         ("manual_rolls", False),
         ("authoritative_events", False),
         ("lorebook", False),
@@ -658,26 +712,16 @@ async def build_context(
     parts: list[str] = []
     sec_idx: dict[str, int] = {}  # 段名 → parts 索引，供超窗收尾收缩使用
     reserved_system_chars = min(len(gm_prompt_filled), budget_system)
+
+    # Assemble stable/slow-changing sections first so prefix prompt caches
+    # remain valid across turns; fast-changing state and current-turn inputs go
+    # at the tail where recency attention is strongest.
     scene_text = format_scene_context(scene_objective_view, language, max_chars=min(4096, max_total // 10))
     if scene_text:
         parts.append(scene_text)
         sec_idx["scene_objectives"] = len(parts) - 1
 
-    # 1. 游戏状态（LLM 精简视图，含属性修正）
-    state = state_view if state_view is not None else instance.to_llm_view()
-    state_json = json.dumps(state, ensure_ascii=False)
-    # 超预算时压缩背包/关键物品为最近条目 + 计数，避免整段丢弃或硬截断 JSON
-    if len(state_json) > budget_state:
-        _compact_state_view(state)
-        state_json = json.dumps(state, ensure_ascii=False)
-    if len(state_json) > budget_state:
-        _drop_narrative_profiles(state)
-        state_json = json.dumps(state, ensure_ascii=False)
-    state_json = _truncate(state_json, budget_state)
-    parts.append(localized_text(language, {"en": "## Game State", "zh-CN": "【游戏状态】", "ja": "## ゲーム状態", "de": "## Spielstatus"}) + f"\n{state_json}")
-    sec_idx["state"] = len(parts) - 1
-
-    # 2. Lorebook 条目（核心 NPC/场景优先）
+    # 1. Lorebook 条目（核心 NPC/场景优先）
     #    投影按 §24/§25：标题声明"相关既有设定"+ 权威/自由度规则，条目带 id/type/tier/
     #    unreliable；matcher 运行时元数据不进 prompt。
     lorebook_text = ""
@@ -718,7 +762,7 @@ async def build_context(
         getattr(instance, "world_id", ""), language, budget_lorebook, injected_ids, trimmed,
     )
 
-    # 3. 摘要 + 关键事实
+    # 2. 摘要 + 关键事实（每 10 轮更新，长段稳定）
     summary = sanitize_narration(module_hooks.narrative_view(instance)["summary"].get("narrative", ""))
     summary_section_parts: list[str] = []
     if summary:
@@ -755,6 +799,39 @@ async def build_context(
         })
         parts.append(f"{heading}\n{confirmed_text}")
         sec_idx["confirmed"] = len(parts) - 1
+
+    # Prepare dynamic tail sections first so we know their exact length before
+    # computing the remaining budget for Conversation History.
+    dynamic_sections: list[tuple[str, str]] = []
+
+    plot_tracker = getattr(instance, "plot_tracker", None)
+    plot_text = plot_tracker.format_for_context() if plot_tracker else ""
+    if plot_text:
+        dynamic_sections.append(("plot", plot_text))
+
+    # 游戏状态（LLM 精简视图，含属性修正；长局折叠历史非活跃 NPC + 紧凑 JSON）
+    state = state_view if state_view is not None else instance.to_llm_view()
+    recent_log = history_entries[-3:] if history_entries else []
+    recent_gm_text = "\n".join(
+        sanitize_narration(entry.get("gm_response", ""))
+        for entry in recent_log
+        if entry.get("gm_response")
+    )
+    active_npc_text = f"{state.get('scene', '')}\n{player_message}\n{recent_gm_text}"
+    _compact_npcs_view(state, active_text=active_npc_text)
+    state_json = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+    # 超预算时压缩背包/关键物品为最近条目 + 计数，避免整段丢弃或硬截断 JSON
+    if len(state_json) > budget_state:
+        _compact_state_view(state)
+        state_json = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+    if len(state_json) > budget_state:
+        _drop_narrative_profiles(state)
+        state_json = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+    state_json = _truncate(state_json, budget_state)
+    dynamic_sections.append((
+        "state",
+        localized_text(language, {"en": "## Game State", "zh-CN": "【游戏状态】", "ja": "## ゲーム状態", "de": "## Spielstatus"}) + f"\n{state_json}",
+    ))
 
     economy = economy_state.state(instance)
     outcomes = economy.get("outcomes", []) if isinstance(economy, dict) else []
@@ -846,8 +923,7 @@ async def build_context(
         economy_text = _truncate(
             json.dumps(recent_economy, ensure_ascii=False), budget_economy,
         )
-        parts.append(f"{heading}\n{economy_text}")
-        sec_idx["economy"] = len(parts) - 1
+        dynamic_sections.append(("economy", f"{heading}\n{economy_text}"))
     if pending_personal_purchase:
         pending_purchase_note = localized_text(language, {
             "en": "Pending personal purchase: not confirmed, not charged, and not owned or usable yet.",
@@ -855,19 +931,13 @@ async def build_context(
             "ja": "保留中の個人購入：未確認・未決済で、アイテムはまだ所有・使用できません。",
             "de": "Ausstehender persönlicher Kauf: noch nicht bestätigt, noch nicht bezahlt, der Gegenstand ist noch nicht im Besitz und nicht nutzbar.",
         })
-        parts.append(pending_purchase_note)
-        sec_idx["economy_pending"] = len(parts) - 1
+        dynamic_sections.append(("economy_pending", pending_purchase_note))
 
-    # 4. 长期记忆召回（召回源：玩家消息 + 最近 3 轮 GM 回复，提高命中率）
+    # 长期记忆召回（召回源：玩家消息 + 最近 3 轮 GM 回复，提高命中率）
     if memory_store:
         try:
             from src.memory.recall import recall_and_format
-            recall_source = player_message
-            recent_log = history_entries[-3:] if history_entries else []
-            for entry in recent_log:
-                gm_resp = sanitize_narration(entry.get("gm_response", ""))
-                if gm_resp:
-                    recall_source += "\n" + gm_resp
+            recall_source = player_message + (f"\n{recent_gm_text}" if recent_gm_text else "")
             # GM context builder：GM 视角可以召回 gm 私密记忆（§7.4）。
             memory_text = await recall_and_format(
                 memory_store, instance.memory_namespace, recall_source, limit=8,
@@ -875,8 +945,7 @@ async def build_context(
             )
             if memory_text:
                 memory_text = _truncate(memory_text, budget_memory)
-                parts.append(memory_text)
-                sec_idx["memory"] = len(parts) - 1
+                dynamic_sections.append(("memory", memory_text))
         except Exception:
             logger.warning("长期记忆召回失败，已降级为无记忆上下文", exc_info=True)
 
@@ -887,18 +956,31 @@ async def build_context(
         language, max_chars=min(3000, max_total // 20), actions=perception_actions,
     )
     if private_perceptions:
-        parts.append(private_perceptions)
-        sec_idx["private_perceptions"] = len(parts) - 1
+        dynamic_sections.append(("private_perceptions", private_perceptions))
 
-    # 5. 计算剩余预算 → 对话历史
-    used_chars = reserved_system_chars + sum(len(p) for p in parts)
+    # 3. 计算剩余预算 → 对话历史（放在稳定前缀之后、本轮易变状态之前）
+    used_chars = (
+        reserved_system_chars
+        + sum(len(p) for p in parts)
+        + sum(len(text) for _, text in dynamic_sections)
+    )
     remaining = max(0, max_total - used_chars - len(player_message) - 200)
     history_budget = min(budget_history_base + max(0, remaining - budget_history_base), max_total // 2)
     history_budget = max(history_budget, budget_history_base)
-    history = _format_history(history_entries, history_budget, language)
+    history = _format_history(
+        history_entries,
+        history_budget,
+        language,
+        auto_tier=not bool(context_recent_rounds),
+    )
     if history:
         parts.append(localized_text(language, {"en": "## Conversation History", "zh-CN": "【对话历史】", "ja": "## 会話履歴", "de": "## Gesprächsverlauf"}) + f"\n{history}")
         sec_idx["history"] = len(parts) - 1
+
+    # 4. 本轮易变状态与辅助事实块
+    for key, text in dynamic_sections:
+        parts.append(text)
+        sec_idx[key] = len(parts) - 1
 
     # 6. 玩家刚说的话（永不参与超窗收缩）
     # 不可信来源标注：玩家发言里仿冒系统/GM 指令的文本一律无效，
@@ -1056,6 +1138,7 @@ async def build_player_safe_context(
     lorebook_budget: int = 0,
     visibility: Literal["private", "party"] = "private",
     scene_objective_view: dict[str, Any] | None = None,
+    context_recent_rounds: int = 0,
 ) -> str:
     """Build a structurally player-safe context for read-only GM questions.
 
@@ -1092,7 +1175,9 @@ async def build_player_safe_context(
         sec_idx["scene_objectives"] = len(parts) - 1
 
     state_json = json.dumps(
-        _player_safe_state(instance, actor_uid, visibility), ensure_ascii=False,
+        _player_safe_state(instance, actor_uid, visibility),
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
     parts.append(
         localized_text(language, {
@@ -1186,7 +1271,15 @@ async def build_player_safe_context(
         budget_history_base + max(0, remaining - budget_history_base),
         max_total // 2,
     )
-    history = _format_history(instance.log or [], history_budget, language)
+    player_history_entries = list(instance.log or [])
+    if context_recent_rounds:
+        player_history_entries = player_history_entries[-context_recent_rounds:]
+    history = _format_history(
+        player_history_entries,
+        history_budget,
+        language,
+        auto_tier=not bool(context_recent_rounds),
+    )
     if history:
         parts.append(localized_text(language, {
             "en": "## Public Conversation History",

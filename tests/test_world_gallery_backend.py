@@ -666,9 +666,15 @@ def test_compose_gm_prompt_order(tmp_path) -> None:
 
     prompt = composer.compose_gm_prompt(instance, rule_appendix="RULE_APPENDIX_MARKER", world_data=world_data)
 
-    # 契约是各 section 都被 materialize 进 prompt；段落顺序属于风格细节，不锁。
-    for section in ("BASE_GM_PROMPT", "RULE_APPENDIX_MARKER", "## GM 叙事风格", "PLOT_MARKER", "## 叙事视角"):
+    # 动态剧情追踪默认由 build_context 注入，以保持 system prompt 稳定命中前缀缓存。
+    for section in ("BASE_GM_PROMPT", "RULE_APPENDIX_MARKER", "## GM 叙事风格", "## 叙事视角"):
         assert section in prompt
+    assert "PLOT_MARKER" not in prompt
+
+    prompt_with_plot = composer.compose_gm_prompt(
+        instance, rule_appendix="RULE_APPENDIX_MARKER", world_data=world_data, include_plot=True,
+    )
+    assert "PLOT_MARKER" in prompt_with_plot
 
 
 def test_compose_gm_prompt_without_world_data_is_unchanged(tmp_path) -> None:

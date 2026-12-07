@@ -18,6 +18,7 @@ from src.engine import module_hooks
 from src.engine.language import localized_text, normalize_language
 from src.engine.health import record_health_event
 from src.engine.modules import narrative_quality_metrics
+from src.engine.world.read import project_visible_state
 from src.rulesets.contracts import NarrativeStatePolicyRuntime
 
 logger = logging.getLogger("trpg")
@@ -170,22 +171,55 @@ def build_narrative_review_state(instance: Any) -> dict[str, Any]:
         for uid, player in (getattr(instance, "players", {}) or {}).items()
         if isinstance(player, dict)
     }
-    npcs = {
-        str(uid): {
-            "name": str(npc.get("character_name") or npc.get("name") or uid),
-            "status": npc.get("status"),
-        }
-        for uid, npc in (getattr(instance, "npcs", {}) or {}).items()
-        if isinstance(npc, dict)
-    }
+    raw_npcs = getattr(instance, "npcs", {}) or {}
+    scene_lower = scene.casefold()
+    npcs: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_npcs, dict):
+        # Prioritize NPCs mentioned in the current scene, then keep up to 12 total
+        # so long-running sessions do not blow up the reviewer packet.
+        ordered_items = sorted(
+            ((str(uid), npc) for uid, npc in raw_npcs.items() if isinstance(npc, dict)),
+            key=lambda item: (
+                0
+                if any(
+                    len(n) >= 2 and n.casefold() in scene_lower
+                    for n in (
+                        item[0],
+                        str(item[1].get("character_name") or "").strip(),
+                        str(item[1].get("name") or "").strip(),
+                    )
+                    if n
+                )
+                else 1
+            ),
+        )
+        for uid, npc in ordered_items[:12]:
+            npcs[uid] = {
+                "name": str(npc.get("character_name") or npc.get("name") or uid),
+                "status": npc.get("status"),
+            }
     plot = getattr(instance, "plot_tracker", None)
-    plot_data = plot.to_dict() if plot is not None and hasattr(plot, "to_dict") else {}
+    plot_summary = (
+        plot.format_for_context()[:1200]
+        if plot is not None and hasattr(plot, "format_for_context")
+        else (plot.to_dict() if plot is not None and hasattr(plot, "to_dict") else {})
+    )
+    visible_world = project_visible_state(instance, viewer_is_gm=False)
+    world_summary: dict[str, Any] = {}
+    if visible_world.get("facts"):
+        world_summary = {
+            "clock": visible_world.get("clock"),
+            "facts": {
+                key: fact.get("value")
+                for key, fact in visible_world["facts"].items()
+            },
+        }
     return {
-        "scene": scene[:2000],
+        "scene": scene[:1200],
         "players": players,
         "npcs": npcs,
-        "world_state": getattr(instance, "world_state", {}) or {},
-        "plot": plot_data,
+        "world_state": world_summary,
+        "plot": plot_summary,
     }
 
 
@@ -224,19 +258,22 @@ async def review_narrative_semantics(
     )
     packet = {
         "language": locale,
-        "current_actions": str(actions_text or "")[:5000],
-        "narration": str(narration or "")[:5000],
-        "state_update": json.dumps(state_update, ensure_ascii=False, default=str)[:4000],
-        "recent_public_narration": str(recent_public_narration or "")[:3000],
-        "canonical_state": json.dumps(canonical_state or {}, ensure_ascii=False, default=str)[:7000],
+        "current_actions": str(actions_text or "")[:2500],
+        "narration": str(narration or "")[:2500],
+        "state_update": json.dumps(state_update, ensure_ascii=False, separators=(",", ":"), default=str)[:2000],
+        "recent_public_narration": str(recent_public_narration or "")[:1800],
+        "canonical_state": json.dumps(canonical_state or {}, ensure_ascii=False, separators=(",", ":"), default=str)[:3000],
     }
     try:
         result = await llm_client.call(
             system_prompt=system_prompt,
-            user_message=json.dumps(packet, ensure_ascii=False, default=str),
+            user_message=json.dumps(packet, ensure_ascii=False, separators=(",", ":"), default=str),
             temperature=0.0,
             max_tokens=max(128, min(int(max_tokens or 256), 512)),
         )
+        billed_tokens = int(getattr(result, "total_tokens", 0) or 0)
+        if billed_tokens > 0 and hasattr(instance, "record_llm_usage"):
+            instance.record_llm_usage(billed_tokens, calls=0)
         raw = str(getattr(result, "content", "") or getattr(result, "narration", "") or "")
         payload = json.loads(raw.strip().strip("`").removeprefix("json").strip())
     except Exception:

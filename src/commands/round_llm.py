@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -11,6 +12,7 @@ from typing import Any
 from src.commands.narrative_application import apply_parsed_data_to_response as _apply_parsed
 from src.commands.narrative_quality import NarrativeQualityError
 from src.commands.round_helpers import should_multi_step, validate_dice_constraint
+from src.engine import module_hooks
 from src.engine.intent.lexicon import intent_matches
 from src.commands.protocol_repair import append_protocol_repair_instruction
 from src.commands.tag_json import safe_parse_json
@@ -403,6 +405,9 @@ async def _compress_long_narration(
             temperature=0.2,
             max_tokens=compression_max_tokens,
         )
+        compressed_tokens = int(getattr(compressed, "total_tokens", 0) or 0)
+        if compressed_tokens > 0 and hasattr(instance, "record_llm_usage"):
+            instance.record_llm_usage(compressed_tokens, calls=0)
     except Exception:
         logger.warning("超长叙事二次压缩失败，按 %d 字硬截断", target, exc_info=True)
         _hard_truncate_narration(response, narration, target)
@@ -444,6 +449,88 @@ async def _compress_long_narration(
     data["quick_actions"] = new_quick_actions
 
 
+_MULTISTEP_SYSTEM_PROMPT = (
+    "You are a concise tabletop RPG situation analyst. "
+    "Analyze only the supplied tactical and narrative snapshot and return compact JSON: "
+    '{"situation":"...","npc_intents":{},"environment":"...","risks":[],"key_details":[]}. '
+    "Keep the entire JSON under 350 characters. Never narrate prose or emit state tags."
+)
+_MULTISTEP_MAX_TOKENS_CAP = 512
+
+
+def _build_multistep_packet(instance: GameInstance, actions_text: str, context: str) -> str:
+    """Build a bounded tactical/narrative snapshot for multi-step analysis.
+
+    Re-sending the full 15k-30k token GM prompt and context only to keep
+    ``analysis_text[:400]`` doubles input cost on every complex turn. This
+    extracts only the live situation needed to assess NPC intents, risks, and
+    immediate environment.
+    """
+    scene = str(module_hooks.narrative_view(instance).get("scene") or "")[:600]
+    players: list[dict[str, Any]] = []
+    for uid, pdata in (getattr(instance, "players", None) or {}).items():
+        if not isinstance(pdata, dict):
+            continue
+        sheet = pdata.get("character_sheet") if isinstance(pdata.get("character_sheet"), dict) else {}
+        row: dict[str, Any] = {
+            "id": str(uid),
+            "name": str(pdata.get("character_name") or uid),
+        }
+        if "hp" in sheet:
+            row["hp"] = sheet.get("hp")
+        if "max_hp" in sheet:
+            row["max_hp"] = sheet.get("max_hp")
+        if sheet.get("deceased"):
+            row["deceased"] = True
+        players.append(row)
+
+    haystack = f"{scene}\n{actions_text}".casefold()
+    active_npcs: list[dict[str, Any]] = []
+    for npc_id, npc in (getattr(instance, "npcs", None) or {}).items():
+        if not isinstance(npc, dict):
+            continue
+        name = str(npc.get("character_name") or npc.get("name") or npc_id).strip()
+        if len(name) >= 2 and name.casefold() in haystack:
+            entry: dict[str, Any] = {"name": name}
+            if npc.get("relation"):
+                entry["relation"] = npc.get("relation")
+            if npc.get("status"):
+                entry["status"] = npc.get("status")
+            active_npcs.append(entry)
+            if len(active_npcs) >= 8:
+                break
+
+    recent_rounds: list[str] = []
+    for log_entry in list(getattr(instance, "log", None) or [])[-2:]:
+        if not isinstance(log_entry, dict):
+            continue
+        gm_resp = sanitize_narration(str(log_entry.get("gm_response") or "")).strip()
+        if gm_resp:
+            recent_rounds.append(f"R{log_entry.get('round', '?')}: {gm_resp[:400]}")
+
+    puzzles = None
+    puzzle_manager = getattr(instance, "puzzle_manager", None)
+    if puzzle_manager is not None and hasattr(puzzle_manager, "to_active_dict"):
+        puzzles = puzzle_manager.to_active_dict() or None
+
+    packet: dict[str, Any] = {
+        "round": progression_state.round_value(instance),
+        "scene": scene,
+        "actions": str(actions_text or "")[:1500],
+    }
+    if players:
+        packet["players"] = players
+    if active_npcs:
+        packet["active_npcs"] = active_npcs
+    if recent_rounds:
+        packet["recent_narration"] = recent_rounds
+    if puzzles:
+        packet["puzzles"] = puzzles
+    if not (scene or players or active_npcs or recent_rounds or puzzles) and context:
+        packet["context_tail"] = context[-2000:]
+    return json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+
+
 async def append_multistep_analysis(
     llm_client: Any,
     instance: GameInstance,
@@ -452,7 +539,7 @@ async def append_multistep_analysis(
     actions_text: str,
     analysis_max_tokens: int,
 ) -> str:
-    """WebUI 多步推理：先分析局势，再把分析摘要追加到上下文。"""
+    """WebUI 多步推理：先基于精简局势快照分析局势，再把分析摘要追加到上下文。"""
     started = time.perf_counter()
     if not should_multi_step(instance, actions_text):
         # 供验收日志证明：本轮没有额外局势分析调用。
@@ -460,13 +547,17 @@ async def append_multistep_analysis(
         return context
 
     try:
-        analyze_context = context + "\n\n请用 JSON 分析当前局势，格式: {\"situation\":\"...\",\"npc_intents\":{},\"environment\":\"...\",\"risks\":[],\"key_details\":[]}"
+        analyze_packet = _build_multistep_packet(instance, actions_text, context)
+        capped_tokens = max(128, min(int(analysis_max_tokens or _MULTISTEP_MAX_TOKENS_CAP), _MULTISTEP_MAX_TOKENS_CAP))
         analyze_res = await llm_client.call(
-            system_prompt=gm_prompt,
-            user_message=analyze_context,
+            system_prompt=_MULTISTEP_SYSTEM_PROMPT,
+            user_message=analyze_packet,
             temperature=0.3,
-            max_tokens=analysis_max_tokens,
+            max_tokens=capped_tokens,
         )
+        billed_tokens = int(getattr(analyze_res, "total_tokens", 0) or 0)
+        if billed_tokens > 0 and hasattr(instance, "record_llm_usage"):
+            instance.record_llm_usage(billed_tokens, calls=0)
         analysis_text = analyze_res.content
         logger.info("局势分析: 完成 (round=%d, len=%d, 耗时=%dms)",
                     progression_state.round_value(instance),
@@ -564,6 +655,11 @@ async def call_llm_with_tag_retry(
     dialogue = read_story_mode(instance) == "dialogue"
     streamed_story = None
     started = time.perf_counter()
+    def _record_discarded_attempt(attempt_response: Any) -> None:
+        billed = int(getattr(attempt_response, "total_tokens", 0) or 0)
+        if billed > 0 and hasattr(instance, "record_llm_usage"):
+            instance.record_llm_usage(billed, calls=0)
+
     while True:
         attempt_started = time.perf_counter()
         retry_context = context
@@ -619,6 +715,7 @@ async def call_llm_with_tag_retry(
         response.language = getattr(instance, "language", "zh-CN")
         malformed_protocol = has_malformed_protocol_leak(response.content)
         if malformed_protocol and not protocol_retry_used:
+            _record_discarded_attempt(response)
             protocol_retry_used = True
             retry_kind = "protocol"
             logger.warning(
@@ -644,6 +741,7 @@ async def call_llm_with_tag_retry(
             except StoryFormatError:
                 if story_retry_used:
                     raise
+                _record_discarded_attempt(response)
                 story_retry_used = True
                 retry_kind = "story"
                 if on_reset:
@@ -687,6 +785,7 @@ async def call_llm_with_tag_retry(
             check_results, narration, language=instance.language,
         )
         if dice_conflict and dice_retry < 1:
+            _record_discarded_attempt(response)
             dice_retry += 1
             retry_kind = "dice"
             logger.warning(
@@ -713,7 +812,9 @@ async def call_llm_with_tag_retry(
             ]
             if quality_issues:
                 if quality_retry_used:
+                    _record_discarded_attempt(response)
                     raise NarrativeQualityError(quality_issues)
+                _record_discarded_attempt(response)
                 quality_retry_used = True
                 retry_kind = "quality"
                 logger.warning(
