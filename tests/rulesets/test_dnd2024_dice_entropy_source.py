@@ -174,6 +174,21 @@ def test_ability_check_uses_the_injected_source(
     assert settled["rolls"] == [11]
 
 
+def test_ability_check_does_not_drop_a_falsy_source(
+    runtime: Dnd2024Runtime, sheet: dict, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _forbid_server_rng(monkeypatch, runtime_module)
+    _, instance = _instance(runtime.load_bundle("en"), deepcopy(sheet))
+    source = _FalsyRng(14)
+
+    settled = runtime.resolve_ability_check(
+        instance, "gm", {"ability": "dex", "dc": 5}, rng=source,
+    )
+
+    assert source.calls == 1
+    assert settled["rolls"] == [14]
+
+
 def test_ability_check_falls_back_to_server_rng(
     runtime: Dnd2024Runtime, sheet: dict, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -252,9 +267,12 @@ def test_recharge_falls_back_to_server_rng(monkeypatch: pytest.MonkeyPatch) -> N
     assert events[0]["rolls"] == [3]
 
 
-def test_recharge_resolves_one_source_for_the_whole_rest() -> None:
-    # Two charged items in one rest must consume one stream in order, not one
-    # fresh source each: per-item sources would still pass every other test.
+def test_recharge_resolves_one_source_for_the_whole_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Two charged items in one rest must resolve server_rng() once and consume
+    # one stream across both items: a per-item server_rng() call inside the loop
+    # would pass every single-item test and injected-rng test, failing only here.
     from test_dnd2024_item_review_remediation import (
         _carry, _install_item, _reconcile, _runtime_sheet, _wand,
     )
@@ -274,11 +292,19 @@ def test_recharge_resolves_one_source_for_the_whole_rest() -> None:
     for ref in (first, second):
         canonical["equipment"]["item_state"][ref]["charges"]["current"] = 0
 
-    source = _SpyRng(1)
+    factory_calls = 0
+    spy = _SpyRng(2)
+
+    def _one_source():
+        nonlocal factory_calls
+        factory_calls += 1
+        return spy
+
+    monkeypatch.setattr(charges_module, "server_rng", _one_source)
     events = recharge_for_rest(
         canonical, recharge_runtime.load_bundle("en"), {first, second}, "long",
-        rng=source,
     )
 
-    assert source.calls == 2
-    assert [event["rolls"] for event in events] == [[1], [1]]
+    assert factory_calls == 1
+    assert spy.calls == 2
+    assert [event["rolls"] for event in events] == [[2], [2]]
