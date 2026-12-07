@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { i18n } from '../src/i18n'
 import MapGraph from '../src/components/play/MapGraph.vue'
@@ -153,5 +153,66 @@ describe('MapGraph', () => {
     const centerX = x + 50
     // 向右拖 → viewBox 显示更左的世界 → 内容在屏幕上右移 → 跟手；centerX 减小
     expect(centerX).toBeLessThan(0)
+  })
+
+  it('预览视野装得下每一块站牌，落点再靠边也不会被裁掉', () => {
+    // 地点自带的坐标会被布局直接采用：把两个地点按对角线摆到世界边缘。
+    const wrapper = mount(MapGraph, {
+      global: { plugins: [i18n] },
+      props: {
+        variant: 'preview',
+        currentScene: 'a',
+        map: {
+          locations: [
+            { id: 'a', name: '北门', x: -46, y: -46, connected_to: ['b'] },
+            { id: 'b', name: '南门', x: 46, y: 46, connected_to: ['a'] },
+            { id: 'c', name: '钟楼', x: 0, y: 0 },
+          ],
+        },
+      },
+    })
+    const svg = wrapper.get('svg[role="img"]')
+    const [x, y, w, h] = svg.attributes('viewBox')!.split(' ').map(Number)
+
+    const plates = wrapper.findAll('.map-station-plate')
+    expect(plates).toHaveLength(3)
+    for (const plate of plates) {
+      const px = Number(plate.attributes('x'))
+      const py = Number(plate.attributes('y'))
+      expect(px).toBeGreaterThanOrEqual(x)
+      expect(px + Number(plate.attributes('width'))).toBeLessThanOrEqual(x + w)
+      expect(py).toBeGreaterThanOrEqual(y)
+      expect(py + Number(plate.attributes('height'))).toBeLessThanOrEqual(y + h)
+    }
+  })
+
+  it('同时挂载的弹层与预览各有自己的图标裁剪 id', () => {
+    const map: MapData = {
+      locations: [
+        { id: 'a', name: '冒险者公会', connected_to: ['b'], icon_url: '/map/guild.webp' },
+        { id: 'b', name: '黑森林', connected_to: ['a'], icon_url: '/map/forest.webp' },
+      ],
+    }
+    // 同一个应用里挂两份，和页面上场景面板预览 + workspace 弹层并存时一样。
+    const Host = defineComponent({
+      setup: () => () => [
+        h(MapGraph, { map, currentScene: 'a', variant: 'workspace' }),
+        h(MapGraph, { map, currentScene: 'a', variant: 'preview' }),
+      ],
+    })
+    const wrapper = mount(Host, { global: { plugins: [i18n] } })
+    const graphs = wrapper.findAllComponents(MapGraph)
+    expect(graphs).toHaveLength(2)
+
+    const idSets = graphs.map(graph => graph.findAll('clipPath').map(node => node.attributes('id')))
+    expect(idSets.map(ids => ids.length)).toEqual([2, 2])
+    expect(idSets[0].some(id => idSets[1].includes(id))).toBe(false)
+    // 每个图标的裁剪都指向自己这张图里定义的那一份。
+    for (const graph of graphs) {
+      const own = new Set(graph.findAll('clipPath').map(node => node.attributes('id')))
+      for (const image of graph.findAll('image.map-station-icon')) {
+        expect(own.has(image.attributes('clip-path')!.slice('url(#'.length, -1))).toBe(true)
+      }
+    }
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import type { MapData, MapLocation } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import { forceLayout, type MapNode } from '@/utils/mapLayout'
@@ -128,6 +128,13 @@ const stations = computed<StationBox[]>(() => nodes.value.map((node) => {
 }))
 
 const stationById = computed(() => new Map(stations.value.map(s => [s.node.id, s])))
+
+// 场景面板的预览和 workspace 弹层会同时挂载在一张页面上，裁剪 id 不能只带序号：
+// 两边各有一个 `#map-station-icon-0`，后出现的图标会被先出现的那份圆裁掉。
+const clipScope = useId()
+function stationClipId(index: number) {
+  return `map-station-icon-${clipScope}-${index}`
+}
 
 const BAND_CENTERS = [-38, -23, -7, 9, 27]
 const BAND_LABELS = [
@@ -415,8 +422,32 @@ function viewportScale(targetZoom = zoom.value) {
   return Math.min(rect.width / nominalSize, rect.height / nominalSize)
 }
 
+// 预览既不平移也不缩放，视野要把每块站牌都装进来。写死的框只装得下一张地图：
+// 站牌落在框外的地点，在小图上直接不见。
+const PREVIEW_PAD = 3
+// 视野的最小边长：只有两三个地点的地图，不该被放大到一块站牌占半个面板。
+const PREVIEW_MIN_EXTENT = 60
+const previewViewBox = computed(() => {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const station of stations.value) {
+    x0 = Math.min(x0, station.x0)
+    y0 = Math.min(y0, station.y0)
+    x1 = Math.max(x1, station.x1)
+    y1 = Math.max(y1, station.y1)
+  }
+  if (!Number.isFinite(x0)) return '-50 -50 100 100'
+  const cx = (x0 + x1) / 2
+  const cy = (y0 + y1) / 2
+  const w = Math.max(x1 - x0 + PREVIEW_PAD * 2, PREVIEW_MIN_EXTENT)
+  const h = Math.max(y1 - y0 + PREVIEW_PAD * 2, PREVIEW_MIN_EXTENT)
+  return `${cx - w / 2} ${cy - h / 2} ${w} ${h}`
+})
+
 const viewBox = computed(() => {
-  if (isPreview.value) return '-50 -42 100 82'
+  if (isPreview.value) return previewViewBox.value
   const w = 100 / zoom.value
   const h = 100 / zoom.value
   return `${centerX.value - w / 2} ${centerY.value - h / 2} ${w} ${h}`
@@ -590,7 +621,7 @@ onBeforeUnmount(() => {
     >
       <template v-if="isStation">
         <defs>
-          <clipPath v-for="(s, i) in stations" :key="'clip' + s.node.id" :id="`map-station-icon-${i}`">
+          <clipPath v-for="(s, i) in stations" :key="'clip' + s.node.id" :id="stationClipId(i)">
             <circle :cx="s.x0 + 3.15" :cy="s.node.y" r="1.7" />
           </clipPath>
         </defs>
@@ -629,7 +660,7 @@ onBeforeUnmount(() => {
               width="3.4"
               height="3.4"
               preserveAspectRatio="xMidYMid slice"
-              :clip-path="`url(#map-station-icon-${i})`"
+              :clip-path="`url(#${stationClipId(i)})`"
               class="map-station-icon"
             />
             <text v-else :x="s.x0 + 3.15" :y="s.node.y + 0.72" text-anchor="middle" class="map-station-glyph">{{ s.glyph }}</text>
