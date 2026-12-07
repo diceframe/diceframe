@@ -340,6 +340,10 @@ async def test_live_profile_update_preserves_canonical_mechanics(
                 "backstory": "Left the academy to protect a frontier town.",
                 "notes": "Prefers non-lethal solutions.",
             },
+            "roleplay_profile": {
+                "speech_styles": ["calm_terse"],
+                "catchphrase": "Steady does it.",
+            },
         },
     )
 
@@ -357,6 +361,17 @@ async def test_live_profile_update_preserves_canonical_mechanics(
         assert canonical[key] == before[key]
     assert sheet["hp"] == canonical["resources"]["hp"]
     assert sheet["attributes"] == canonical["abilities"]
+    assert sheet["roleplay_profile"]["speech_styles"] == ["calm_terse"]
+    assert sheet["roleplay_profile"]["catchphrase"] == "Steady does it."
+
+    cleared = await ruleset_characters.update_live_character_profile(
+        api._ruleset_character_dependencies,
+        "web|character-lifecycle|web_bot",
+        "gm",
+        {"roleplay_profile": None},
+    )
+    assert cleared["ok"] is True
+    assert "roleplay_profile" not in instance.get_character_sheet("gm")
 
 
 def test_raw_card_update_rejects_professional_canonical_overwrite(

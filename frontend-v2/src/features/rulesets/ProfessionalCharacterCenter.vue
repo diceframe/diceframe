@@ -11,11 +11,13 @@ import type {
   RestOptions,
   RestSessionStatus,
   RestSpellOption,
+  RoleplayProfile,
   RitualOption,
   RulesetSpellOption,
   SpellPreparationOptions,
 } from '@/api/types'
 import PortraitPicker from '@/components/admin/PortraitPicker.vue'
+import RoleplayProfileEditor from '@/components/common/RoleplayProfileEditor.vue'
 import CharacterHeroBanner from './character-center/CharacterHeroBanner.vue'
 import CharacterOverviewTab, { type SaveRow, type SkillRow } from './character-center/CharacterOverviewTab.vue'
 import CharacterSpellsTab from './character-center/CharacterSpellsTab.vue'
@@ -461,18 +463,22 @@ const form = reactive<{
   character_name: string
   portrait: CharacterPortrait | null
   profile: Record<string, string>
+  roleplay_profile: RoleplayProfile | null
 }>({
   character_name: '',
   portrait: null,
   profile: {},
+  roleplay_profile: null,
 })
 
 const initialProfileSnapshot = ref('')
+const loadedRoleplayProfile = ref('')
 function profileSnapshot(): string {
   return JSON.stringify({
     character_name: form.character_name,
     portrait: form.portrait,
     profile: form.profile,
+    roleplay_profile: form.roleplay_profile,
   })
 }
 const profileDirty = computed(() => Boolean(initialProfileSnapshot.value) && profileSnapshot() !== initialProfileSnapshot.value)
@@ -495,6 +501,10 @@ watch(
       ['pronouns', 'appearance', 'personality', 'backstory', 'ideals', 'bonds', 'flaws', 'notes']
         .map(k => [k, String(profile[k] || '')]),
     )
+    form.roleplay_profile = character.roleplay_profile
+      ? JSON.parse(JSON.stringify(character.roleplay_profile)) as RoleplayProfile
+      : null
+    loadedRoleplayProfile.value = JSON.stringify(form.roleplay_profile)
     initialProfileSnapshot.value = profileSnapshot()
   },
   { immediate: true, deep: true },
@@ -512,10 +522,11 @@ watch(
 
 function restoreProfileSnapshot(): void {
   try {
-    const saved = JSON.parse(initialProfileSnapshot.value) as { character_name: string; portrait: CharacterPortrait | null; profile: Record<string, string> }
+    const saved = JSON.parse(initialProfileSnapshot.value) as { character_name: string; portrait: CharacterPortrait | null; profile: Record<string, string>; roleplay_profile: RoleplayProfile | null }
     form.character_name = saved.character_name
     form.portrait = saved.portrait
     form.profile = { ...saved.profile }
+    form.roleplay_profile = saved.roleplay_profile ? { ...saved.roleplay_profile } : null
   } catch { /* ignore */ }
 }
 
@@ -781,6 +792,9 @@ async function save(): Promise<void> {
         character_name: form.character_name,
         portrait: form.portrait,
         profile: form.profile,
+        ...(JSON.stringify(form.roleplay_profile) !== loadedRoleplayProfile.value
+          ? { roleplay_profile: form.roleplay_profile }
+          : {}),
       }),
     })
     if (!response.ok) {
@@ -793,6 +807,7 @@ async function save(): Promise<void> {
       throw new Error(response.error || text('保存失败', 'Save failed'))
     }
     initialProfileSnapshot.value = profileSnapshot()
+    loadedRoleplayProfile.value = JSON.stringify(form.roleplay_profile)
     emit('saved', response.character || response.card || props.character, 'profile')
   } catch (cause: unknown) {
     failure.value = errorMessage(cause)
@@ -953,6 +968,7 @@ async function completeRest(): Promise<void> {
         <label>{{ text('弱点', 'Flaws') }}<textarea v-model="form.profile.flaws" rows="2" :placeholder="text('什么会让他做出不理智的选择？', 'What leads them into bad decisions?')"></textarea></label>
         <label>{{ text('仅供自己记录', 'Personal notes') }}<textarea v-model="form.profile.notes" rows="2"></textarea></label>
       </div>
+      <RoleplayProfileEditor v-model="form.roleplay_profile" compact />
       </form>
 
       <div v-else-if="activeTab === 'build'" class="center-panel read-only-panel">
