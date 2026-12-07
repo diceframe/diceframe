@@ -16,6 +16,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.engine.dice_identity import DICE_SOURCE_SERVER, provenance_fields
 from src.engine.dice_rng import server_rng
 from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
@@ -704,13 +705,14 @@ class Dnd2024CombatEngine(
                     "modifier": modifier,
                     "total": roll + modifier,
                     "position": 0,
-                    # 中途加入的席位没有提交过 intent，这颗先攻骰没有主人。这个 hook
-                    # 绕开四个 apply 边界（引擎在 on_player_join 内部自行 apply），
-                    # 所以盖章只能写在这里——只写默认路径，传了自定义 rng 的调用方
-                    # 自己负责标注。
-                    **(
-                        {"entropy_source": "server", "entropy_digest": None}
-                        if rng is None else {}
+                    # 中途加入的席位没有提交过 intent，这颗先攻骰是服务端替他掷的。
+                    # 这个 hook 绕开四个 apply 边界（引擎在 on_player_join 内部自行
+                    # apply），所以盖章只能写在这里。用统一规则而不是写死 ``server``：
+                    # 加入的是人类席位时这颗骰欠那个人的手（``deferred``），
+                    # AI 托管的席位才是 ``server``。
+                    **provenance_fields(
+                        instance, actor_id,
+                        owner="", source=DICE_SOURCE_SERVER, digest=None,
                     ),
                 },
             ],

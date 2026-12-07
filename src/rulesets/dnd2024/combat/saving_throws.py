@@ -556,10 +556,10 @@ class CombatSavingThrowsMixin:
         a success, at the cost of one use).
         """
 
-        # 这颗 d20 属于 ``actor_id``，不属于提交 intent 的人。你放雷鸣波，哥布林掷
-        # 豁免——那一掷在规则里是 DM 的。承诺式流在这里分流：自己的骰留在自己的
-        # 流上，别人的骰回服务端源。
-        rng = dice_for(rng, actor_id)
+        # 这颗 d20 属于掷它的人，不属于提交 intent 的人。你放雷鸣波，哥布林掷
+        # 豁免——那一掷在规则里是主持人的。承诺式流在这里分流：自己的骰留在自己的
+        # 流上，别人的骰走一条独立流（确定性、与你的熵无关）。
+        rng = dice_for(instance, rng, actor_id)
         modifier = int(actor["saving_throws"].get(ability, 0) or 0)
         auto_fail = ability in condition_flags(
             self.catalog.conditions, actor["conditions"],

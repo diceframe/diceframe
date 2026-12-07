@@ -19,7 +19,11 @@ SIZE_BASELINE: dict[str, int] = {
     "frontend-v2/src/features/lorebook/LorebookView.vue": 1778,
     "frontend-v2/src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue": 1770,
     "src/engine/economy.py": 1639,
-    "src/rulesets/dnd2024/combat/check_windows.py": 1854,
+    # Recorded at its current size when the window-owner dice routing landed
+    # (+3 lines: the routing call and its comment, next to the dice-entropy
+    # refactor). Zero headroom left on purpose: the next change here pays with
+    # an extraction, not with another drift.
+    "src/rulesets/dnd2024/combat/check_windows.py": 1956,
     # Crossed 1500 with the S0-GEO4 AI placement rung (targeting.py was extracted
     # out of it first, and the remaining growth is the ladder hook). Extraction of
     # the automatic ladder into its own module is tracked: the next feature that

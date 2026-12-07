@@ -99,7 +99,7 @@ async def plan_and_commit(
             # 判据是账本，不是 ``initial["replayed"]``——远程 runtime 命中收据时
             # 不返回那个键，而重盖章会让内容摘要与账本不符。
             if not is_batch_recorded(staged, batch):
-                stamp_dice_provenance(batch, provenance)
+                stamp_dice_provenance(batch, provenance, instance=staged)
             before_apply = snapshot_domain_projection(staged)
             applied = runtime.apply_event_batch(staged, batch)
             outcome = classify_apply_result(

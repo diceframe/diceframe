@@ -315,7 +315,7 @@ def execute_sequential_plan(
         # 写，否则只剩响应副本上有来源、ledger 里没有。已落账的批次不写：
         # 它带着第一次提交时的那份来源，改写会让内容摘要与账本不符。
         if not is_batch_recorded(staged, batch):
-            stamp_dice_provenance(batch, provenance)
+            stamp_dice_provenance(batch, provenance, instance=staged)
         before_step = snapshot_domain_projection(staged)
         try:
             applied = runtime.apply_event_batch(staged, batch)
