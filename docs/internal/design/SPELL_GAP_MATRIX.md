@@ -75,6 +75,12 @@ shillelagh, true_strike, dissonant_whispers, divine_favor, ensnaring_strike, hun
 仍未做且已写清理由的：`hellish_rebuke`——它要的是「伤害已经落地」之后才开的反应窗口，
 与 `hit_by_attack` 不是同一时刻（GAP-65）。细节见 `S0SP5_PERSISTENT_EFFECTS_TASK_SPEC_2026-11-30.md`。
 
+**已落地（2026-12-07，S0-SP6）**：`blight` / `disintegrate` / `finger_of_death`。
+三条都是「一个目标、一次豁免、一次伤害」，落在现有 `saving_throw` 形状里，**没有新原语**；
+它们也是 6–9 环第一次有机械效果（此前 0/84）。三处原文副作用没有建模，各自登记：
+GAP-66（`blight` 的植物自动失败）、GAP-67（`finger_of_death` 的僵尸）、
+GAP-68（`disintegrate` 的灰飞不可复活）。
+
 ### 位移/变形 move（37）
 
 expeditious_retreat, feather_fall, jump, longstrider, alter_self, enlarge_reduce, levitate, misty_step, spider_climb, blink, fly, gaseous_form, haste, slow, passwall, dimension_door, freedom_of_movement, polymorph, reverse_gravity, tree_stride, telekinesis, wind_walk, move_earth, etherealness, plane_shift, teleport, teleportation_circle, word_of_recall, transport_via_plants, shapechange, true_polymorph, animal_shapes, control_water, control_weather, maze, banishment, astral_projection
