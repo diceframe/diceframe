@@ -21,13 +21,13 @@
 
 | 环 | 法术 | 形状 | 尺寸 | 豁免 | 伤害 | 升环 | 射程 |
 |---|---|---|---|---|---|---|---|
-| 2 | `shatter` | sphere | 10 | dex | 3d8 thunder | +1d8 | 60 ft |
+| 2 | `shatter` | sphere | 10 | con | 3d8 thunder | +1d8 | 60 ft |
 | 3 | `lightning_bolt` | line | 100 × 5 | dex | 8d6 lightning | +1d6 | Self（长度即射程） |
 | 5 | `cone_of_cold` | cone | 60 | con | 8d8 cold | +1d8 | Self |
 | 5 | `flame_strike` | cylinder | 10 | dex | 5d6 fire **+** 5d6 radiant | +1d6（两者都加） | 60 ft |
 | 6 | `circle_of_death` | sphere | 60 | con | 8d8 necrotic | +2d8 | 150 ft |
 | 6 | `freezing_sphere` | sphere | 60 | con | 10d6 cold | +1d6 | 300 ft |
-| 8 | `sunburst` | sphere | 60 | con | 12d6 radiant（失败另加 blinded） | +1d6 | 150 ft |
+| 8 | `sunburst` | sphere | 60 | con | 12d6 radiant（失败另加 blinded） | 无（固定 12d6） | 150 ft |
 
 `flame_strike` 的两个伤害类型写成**同一结算里的两个 `damage` 项**：一次豁免、两项各掷
 （`shared_roll: true`，区域内的怪共享同一组骰）。升环骰"两者都 +1d6"恰好等于
@@ -35,6 +35,12 @@
 
 `sunburst` 的 blinded 只在**失败**时给（成功只有半伤）：条件项默认就是失败分支，
 时长按"目标自己回合末再豁免"写 `upkeep.repeat_save`，与 `sleep` 同一形状。
+
+**次要条款不在本片**：本片是纯伤害数据片，只表达"一次性、单次豁免、成功半伤"。
+以下描述里的附加效果有意不建模：`shatter` 对构装体的豁免劣势、`sunburst` 驱散区域
+内法术造成的魔法黑暗、`freezing_sphere` 的延迟掷球形态与冻结水面（含受困/挣脱）。
+它们需要新的条件或跨回合状态，属于后续独立切片，而不是这里可以顺手塞进 `damage`
+或 `condition` 的东西。
 
 ## 2. 不在本片（逐条写理由，不埋脚注）
 

@@ -71,8 +71,10 @@ DECLARATIONS: dict[str, dict[str, Any]] = {
         "damage": [("10d6", "cold")], "upcast": "1d6", "range": 300, "level": 6,
     },
     "spell:sunburst": {
+        # 8 环法术，但 SRD 5.2.1 的描述**没有** higher-level 条目：9 环槽施放
+        # 仍是固定 12d6 光耀，不升环。
         "shape": "sphere", "size": 60, "save": "con",
-        "damage": [("12d6", "radiant")], "upcast": "1d6", "range": 150, "level": 8,
+        "damage": [("12d6", "radiant")], "range": 150, "level": 8,
     },
 }
 
@@ -206,7 +208,9 @@ def test_the_declaration_matches_the_spell_text(spell_ref: str) -> None:
     else:
         assert effect["size_ft"] == declared["size"]
     assert effect["range"] == declared["range"]
-    assert effect["upcast_damage"] == declared["upcast"]
+    # 没有 higher-level 条目的法术（`sunburst`）不声明 `upcast_damage`；
+    # 两边都用 `.get`，缺席本身也是要钉住的事实。
+    assert effect.get("upcast_damage") == declared.get("upcast")
 
     rule = effect["settlements"][0]
     assert rule["at"] == "on_create"
@@ -437,7 +441,7 @@ def test_flame_strike_deals_both_types_from_one_save() -> None:
     ("spell:cone_of_cold", 9, 12),     # 8d8 + 4×1d8
     ("spell:circle_of_death", 8, 12),  # 8d8 + 2×2d8
     ("spell:freezing_sphere", 7, 11),  # 10d6 + 1×1d6
-    ("spell:sunburst", 9, 13),         # 12d6 + 1×1d6
+    ("spell:sunburst", 9, 12),         # 无 higher-level 条目：9 环槽仍是 12d6
 ])
 def test_upcasting_adds_exactly_the_dice_named(
     spell_ref: str, slot: int, dice: int,
