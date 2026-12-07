@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from typing import Any
 
 from src.engine import module_hooks
@@ -29,6 +29,11 @@ _SEMANTIC_ISSUE_LABELS = {
     "semantic:repeated_previous_turn": "无理由重复上一轮",
     "semantic:unsupported_thread_closure": "没有依据地结束未完成剧情线",
 }
+
+# Trimming order for the reviewer's canonical_state: sections missing here
+# (npcs) are dropped first, then these from the end, so the current scene and
+# the player-visible facts survive a tight packet.
+_REVIEW_STATE_KEEP_ORDER = ("scene", "players", "world_state", "plot")
 
 
 class BufferedNarrativeStream:
@@ -223,12 +228,15 @@ def build_narrative_review_state(instance: Any) -> dict[str, Any]:
     }
 
 
-def _bounded_json(value: Any, cap: int) -> str:
+def _bounded_json(value: Any, cap: int, *, keep_order: Sequence[str] = ()) -> str:
     """Serialize ``value`` as valid JSON within ``cap`` characters.
 
     Hard-slicing serialized JSON hands the reviewer half-cut objects it cannot
-    read. Drop whole top-level entries (largest first) instead, and only fall
-    back to a marked wrapper when one single value alone exceeds the cap.
+    read. Drop whole top-level entries instead: entries missing from
+    ``keep_order`` go first (largest among them first), then the listed ones in
+    reverse ``keep_order``, so the most important section is never dropped
+    merely for being long. Only fall back to a marked wrapper when one single
+    value alone exceeds the cap.
     """
 
     def _dump(item: Any) -> str:
@@ -239,9 +247,14 @@ def _bounded_json(value: Any, cap: int) -> str:
         return text
     if isinstance(value, dict) and value:
         trimmed = dict(value)
+
+        def _drop_rank(key: str) -> tuple[int, int]:
+            if key in keep_order:
+                return len(keep_order) - keep_order.index(key), 0
+            return 0, -len(_dump(trimmed[key]))
+
         while trimmed and len(_dump(trimmed)) > cap:
-            largest = max(trimmed, key=lambda key: len(_dump(trimmed[key])))
-            del trimmed[largest]
+            del trimmed[min(trimmed, key=_drop_rank)]
         result = _dump(trimmed)
         if len(result) <= cap:
             return result
@@ -293,7 +306,9 @@ async def review_narrative_semantics(
         "narration": str(narration or "")[:2500],
         "state_update": _bounded_json(state_update, 2000),
         "recent_public_narration": str(recent_public_narration or "")[:1800],
-        "canonical_state": _bounded_json(canonical_state or {}, 3000),
+        "canonical_state": _bounded_json(
+            canonical_state or {}, 3000, keep_order=_REVIEW_STATE_KEEP_ORDER,
+        ),
     }
     try:
         result = await llm_client.call(
