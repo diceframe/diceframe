@@ -125,12 +125,8 @@ const combatMode = computed(() => String(combat.value?.mode || ''))
 const adventureActive = computed(() => String(
   gameplay.value?.campaign?.tutorial?.status || '',
 ) === 'active')
-// 存档里的桌规取值被本版本回退时，这条规则本场不生效。提示放在规则生效的
-// 地方（战斗界面），否则玩家只会在"我开了夹击却没优势"里打转，而唯一的
-// 线索留在战役设置页。
-const degradedRules = computed(() => (
-  gameplay.value?.campaign?.rules_options ?? []
-).filter(option => option.degraded))
+// 回退提示放在规则生效的地方，否则玩家只能在"我开了夹击却没优势"里打转。
+const degradedRules = computed(() => (gameplay.value?.campaign?.rules_options ?? []).filter(option => option.degraded))
 const attackAction = computed(() => action('attack'))
 // Light 追加攻击是服务端给的一张独立动作行（`type: light_attack`）：规则决定
 // 它花不花附赠动作（Nick 不花），面板只负责把它画出来并按成本分页。
@@ -1264,9 +1260,7 @@ onMounted(() => {
 
     <p v-if="busy && !data" class="combat-state" role="status">{{ copy.loading }}</p>
     <p v-if="error" class="combat-error" role="alert">{{ error }}</p>
-    <p v-if="degradedRules.length" class="combat-rules-degraded" role="status">
-      {{ copy.degradedRules.replace('{count}', String(degradedRules.length)) }}
-    </p>
+    <p v-if="degradedRules.length" class="combat-rules-degraded" role="status">{{ copy.degradedRules.replace('{count}', String(degradedRules.length)) }}</p>
     <CombatLiveBar
       v-if="gameplay"
       :gameplay="gameplay"
