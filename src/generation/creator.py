@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import logging
+import math
 import re
 from dataclasses import asdict
 from functools import lru_cache
@@ -1226,8 +1227,6 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
     data.setdefault("level", 1)
     data.setdefault("xp", 0)
     data.setdefault("deceased", False)
-    for k in attr_keys:
-        data.setdefault("attributes", {}).setdefault(k, 10)
     hp = data.get("hp", 50)
     set_hp(data, hp, max(hp, data.get("max_hp", hp)))
     data.setdefault("skills", [])
@@ -1256,9 +1255,13 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
         normalized: dict[str, int] = {}
         for k in attr_keys:
             try:
-                normalized[k] = _bounded(k, float(attrs.get(k, 10)))
-            except (TypeError, ValueError):
+                parsed = float(attrs.get(k, 10))
+            except (TypeError, ValueError, OverflowError):
                 normalized[k] = bounds.get(k, (10, 10))[0]
+                continue
+            # "inf"/"-inf"/"nan" 能被 float() 接受，但 round() 会抛 OverflowError；
+            # 非有限值一律按 fail-closed 落到规则下限。
+            normalized[k] = _bounded(k, parsed) if math.isfinite(parsed) else bounds.get(k, (3, 18))[0]
         total = sum(normalized.values())
         if total > attr_total and total > 0:
             scale = attr_total / total

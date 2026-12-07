@@ -51,6 +51,9 @@ const generating = ref(false)
 
 const attrs = ref<Record<string, number>>({})
 const hasRuleAttrs = computed(() => props.ruleAttrs.length > 0)
+// 空对象不等于"已加载的无属性规则"：CharactersView 初始值就是 {}，只有真正
+// 拿到规则元数据后才算规则 schema 已就绪。
+const hasRuleMeta = computed(() => Boolean(props.ruleMeta && Object.keys(props.ruleMeta).length))
 const attrSum = computed(() =>
   hasRuleAttrs.value
     ? props.ruleAttrs.reduce((s, a) => s + (parseInt(String(attrs.value[a.key])) || 0), 0)
@@ -91,10 +94,12 @@ const autoHp = computed(() => isAutoHpRule(props.ruleMeta))
 const autoHpValue = computed(() => calcAutoHp(attrs.value, props.ruleMeta))
 
 watch(
-  () => props.ruleAttrs,
-  (ras) => {
+  [() => props.ruleAttrs, hasRuleMeta],
+  ([ras]) => {
     if (!ras.length) {
-      if (props.ruleMeta) attrs.value = {}
+      // ruleAttrs 可能保持同一个空数组引用，但 ruleMeta 从 null 变成已加载
+      // 的无属性规则时必须清掉暂存的导入属性。
+      if (hasRuleMeta.value) attrs.value = {}
       return
     }
     const suggested = suggestedAttributes(ras, props.attrTotal)
@@ -258,7 +263,7 @@ function applyCharacter(c: CharacterSheet) {
         if (targetKeys.has(k)) next[k] = Number(v) || 0
       }
       attrs.value = next
-    } else if (!props.ruleMeta) {
+    } else if (!hasRuleMeta.value) {
       const staged: Record<string, number> = {}
       for (const [k, v] of Object.entries(c.attributes)) staged[k] = Number(v) || 0
       attrs.value = staged
@@ -325,7 +330,7 @@ function finish() {
     identity,
     // 规则详情没到（或加载失败）不等于"规则没有属性"：watcher 用 ruleMeta 区分这两种
     // 状态，提交时要用同一个判据，否则导入角色的属性会被静默清空。
-    attributes: hasRuleAttrs.value || !props.ruleMeta ? { ...attrs.value } : {},
+    attributes: hasRuleAttrs.value || !hasRuleMeta.value ? { ...attrs.value } : {},
     skills: skills.value.filter(s => s.name?.trim()).map(skillToPayload),
     equipment: equipment.value.filter(it => String(it.name || '').trim()).map(it => ({
       name: String(it.name).trim(), type: it.type || 'weapon', damage: Number(it.damage) || 0,

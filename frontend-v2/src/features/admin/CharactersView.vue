@@ -323,7 +323,7 @@ watch([ruleId, locale], async ([id]) => {
     if (!schema.ok) throw new Error(schema.error || t('ruleLoadFailed'))
     ruleMeta.value = schema.rule_meta || ruleMeta.value
     ruleAttrs.value = schema.rule_attrs || ruleAttrs.value
-    ruleAttrsTotal.value = schema.rule_attrs_total !== undefined ? Number(schema.rule_attrs_total) : ruleAttrsTotal.value
+    ruleAttrsTotal.value = schema.rule_attrs_total != null ? Number(schema.rule_attrs_total) : ruleAttrsTotal.value
     ruleDetail.value = { skill_pool: schema.skill_pool || [] }
     if (game.value && libraryRuleId.value === id) {
       libraryRuleSchemaSequence++

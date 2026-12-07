@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import CharacterWizard from '../src/components/admin/CharacterWizard.vue'
 import { i18n } from '../src/i18n'
+import type { RuleAttr } from '../src/utils/ruleSchema'
 
 vi.mock('../src/composables/useToast', () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }),
@@ -79,6 +80,47 @@ describe('CharacterWizard attribute rules and edge cases', () => {
     })
     for (let step = 0; step < 4; step += 1) await wrapper.get('.wizard-actions .primary').trigger('click')
 
+    const submitted = wrapper.emitted('submit')?.[0]?.[0] as { attributes: Record<string, number> }
+    expect(submitted.attributes).toEqual(attributes)
+  })
+
+  it('clears stashed imported attributes when an attributeless rule detail arrives', async () => {
+    // ruleAttrs 保持同一个空数组引用，只有 ruleMeta 从 null 变成已加载的无属性规则。
+    const emptyRuleAttrs: RuleAttr[] = []
+    const wrapper = mount(CharacterWizard, {
+      global: { plugins: [i18n], stubs },
+      props: {
+        ruleMeta: null,
+        ruleAttrs: emptyRuleAttrs,
+        attrTotal: 60,
+        initial: {
+          character_name: '旧卡角色',
+          attributes: { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 },
+          skills: [],
+        },
+      },
+    })
+    await wrapper.setProps({ ruleMeta: { rule_id: 'tavern_free' }, ruleAttrs: emptyRuleAttrs })
+
+    for (let step = 0; step < 4; step += 1) await wrapper.get('.wizard-actions .primary').trigger('click')
+    const submitted = wrapper.emitted('submit')?.[0]?.[0] as { attributes: Record<string, number> }
+    expect(submitted.attributes).toEqual({})
+  })
+
+  it('treats an empty ruleMeta object as not-yet-loaded and preserves imported attributes', async () => {
+    const attributes = { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 }
+    const wrapper = mount(CharacterWizard, {
+      global: { plugins: [i18n], stubs },
+      props: {
+        // CharactersView 的初始值就是 {}，不能当作"已加载的无属性规则"。
+        ruleMeta: {},
+        ruleAttrs: [],
+        attrTotal: 60,
+        initial: { character_name: '旧卡角色', attributes, skills: [] },
+      },
+    })
+
+    for (let step = 0; step < 4; step += 1) await wrapper.get('.wizard-actions .primary').trigger('click')
     const submitted = wrapper.emitted('submit')?.[0]?.[0] as { attributes: Record<string, number> }
     expect(submitted.attributes).toEqual(attributes)
   })
