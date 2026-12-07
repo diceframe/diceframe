@@ -223,6 +223,37 @@ def build_narrative_review_state(instance: Any) -> dict[str, Any]:
     }
 
 
+def _bounded_json(value: Any, cap: int) -> str:
+    """Serialize ``value`` as valid JSON within ``cap`` characters.
+
+    Hard-slicing serialized JSON hands the reviewer half-cut objects it cannot
+    read. Drop whole top-level entries (largest first) instead, and only fall
+    back to a marked wrapper when one single value alone exceeds the cap.
+    """
+
+    def _dump(item: Any) -> str:
+        return json.dumps(item, ensure_ascii=False, separators=(",", ":"), default=str)
+
+    text = _dump(value)
+    if len(text) <= cap:
+        return text
+    if isinstance(value, dict) and value:
+        trimmed = dict(value)
+        while trimmed and len(_dump(trimmed)) > cap:
+            largest = max(trimmed, key=lambda key: len(_dump(trimmed[key])))
+            del trimmed[largest]
+        result = _dump(trimmed)
+        if len(result) <= cap:
+            return result
+    keep = max(0, cap - 48)
+    while keep > 0:
+        wrapped = _dump({"truncated": True, "text": text[:keep]})
+        if len(wrapped) <= cap:
+            return wrapped
+        keep -= max(1, len(wrapped) - cap)
+    return _dump({"truncated": True})
+
+
 async def review_narrative_semantics(
     llm_client: Any,
     instance: Any,
@@ -260,9 +291,9 @@ async def review_narrative_semantics(
         "language": locale,
         "current_actions": str(actions_text or "")[:2500],
         "narration": str(narration or "")[:2500],
-        "state_update": json.dumps(state_update, ensure_ascii=False, separators=(",", ":"), default=str)[:2000],
+        "state_update": _bounded_json(state_update, 2000),
         "recent_public_narration": str(recent_public_narration or "")[:1800],
-        "canonical_state": json.dumps(canonical_state or {}, ensure_ascii=False, separators=(",", ":"), default=str)[:3000],
+        "canonical_state": _bounded_json(canonical_state or {}, 3000),
     }
     try:
         result = await llm_client.call(

@@ -10,6 +10,7 @@ import pytest
 
 from src.commands.check_planner import plan_round_checks
 from src.commands.narrative_quality import (
+    _bounded_json,
     build_narrative_review_state,
     review_narrative_semantics,
 )
@@ -23,7 +24,13 @@ from src.engine.game_instance import GameInstance
 from src.engine.modules import game_config, narrative_notes, progression_state, session_stats
 from src.engine.plot_tracker import PlotTracker
 from src.engine.world_state import apply_world_ops
-from src.llm.client import LLMClient, LLMResponse, LLMToolResponse, ProviderConfig
+from src.llm.client import (
+    LLMClient,
+    LLMResponse,
+    LLMToolResponse,
+    OutputTruncatedError,
+    ProviderConfig,
+)
 from src.llm.context_builder import (
     _compact_npcs_view,
     _estimate_tokens,
@@ -213,16 +220,17 @@ async def test_multistep_analysis_uses_compact_snapshot_and_records_tokens() -> 
     narrative_notes.replace_scene(instance, "石桥上，强盗首领举起战斧。")
     instance.npcs = {"bandit": {"character_name": "强盗首领", "relation": "hostile"}}
     huge_context = "HUGE_HISTORY_MARKER " * 1500
-    huge_gm_prompt = "FULL_GM_PROMPT_MARKER " * 400
 
     result = await append_multistep_analysis(
-        _FakeLLM(), instance, huge_gm_prompt, huge_context, "我拔剑攻击强盗首领！", 4096,
+        _FakeLLM(), instance, huge_context, "我拔剑攻击强盗首领！", 4096,
     )
 
     assert "局势分析（内部参考）" in result
     assert len(captured) == 1
-    assert captured[0]["system_prompt"] == _MULTISTEP_SYSTEM_PROMPT
-    assert "FULL_GM_PROMPT_MARKER" not in captured[0]["system_prompt"]
+    # Compact analyst prompt, pinned to the table language; the GM prompt is
+    # never re-submitted.
+    assert captured[0]["system_prompt"].startswith(_MULTISTEP_SYSTEM_PROMPT)
+    assert "中文" in captured[0]["system_prompt"]
     assert "HUGE_HISTORY_MARKER" not in captured[0]["user_message"]
     assert captured[0]["max_tokens"] <= 512
     assert len(captured[0]["user_message"]) < 2500
@@ -435,3 +443,206 @@ def test_100_round_cumulative_history_tokens_stay_bounded() -> None:
         for r in range(1, 100)
     )
     assert cumulative_after < cumulative_before * 0.55
+
+
+def test_bounded_json_keeps_sections_intact_or_wraps_validly() -> None:
+    canonical = {
+        "scene": "S" * 1500,
+        "players": {"u1": {"character_name": "艾琳"}},
+        "npcs": {f"npc_{i}": {"name": "人" * 100} for i in range(12)},
+        "plot": "P" * 1200,
+        "world_state": {"facts": {"weather": "rain"}},
+    }
+    text = _bounded_json(canonical, 3000)
+    assert len(text) <= 3000
+    parsed = json.loads(text)
+    assert isinstance(parsed, dict)
+    # Whole top-level sections are dropped instead of cutting JSON mid-object.
+    assert all(isinstance(v, (dict, list, str)) for v in parsed.values())
+
+    # A single oversized scalar still yields a parseable wrapper, never half-cut JSON.
+    wrapped = _bounded_json("X" * 5000, 300)
+    assert len(wrapped) <= 300
+    payload = json.loads(wrapped)
+    assert payload["truncated"] is True
+    assert payload["text"].lstrip('"').startswith("XXXX")
+
+
+@pytest.mark.asyncio
+async def test_semantic_review_packet_stays_parseable_when_bounded() -> None:
+    captured: list[str] = []
+
+    class _Reviewer:
+        async def call(self, **kwargs):
+            captured.append(kwargs["user_message"])
+            return SimpleNamespace(content='{"pass":true,"issues":[]}', total_tokens=10)
+
+    instance = GameInstance(game_key=("web", "review-bounded", "bot"))
+    canonical = {
+        "scene": "S" * 1200,
+        "players": {"u1": {"character_name": "艾琳"}},
+        "npcs": {f"npc_{i}": {"name": "人" * 100, "status": "alive"} for i in range(12)},
+        "plot": "P" * 1200,
+        "world_state": {"clock": "dusk", "facts": {"weather": "rain"}},
+    }
+    big_update = {
+        "scene_change": "X" * 4000,
+        "hp": {"u1": 3},
+        "plot_update": {"hooks": ["Y" * 2000]},
+    }
+
+    issues = await review_narrative_semantics(
+        _Reviewer(),
+        instance,
+        actions_text="A" * 5000,
+        narration="N" * 5000,
+        state_update=big_update,
+        canonical_state=canonical,
+    )
+
+    assert issues == []
+    packet = json.loads(captured[0])
+    assert len(packet["canonical_state"]) <= 3000
+    assert len(packet["state_update"]) <= 2000
+    assert isinstance(json.loads(packet["canonical_state"]), dict)
+    assert json.loads(packet["state_update"])["hp"] == {"u1": 3}
+
+
+@pytest.mark.asyncio
+async def test_anthropic_tool_schema_gets_cache_breakpoint(monkeypatch) -> None:
+    captured: list[dict] = []
+
+    class _FakeResp:
+        status = 200
+        headers = {}
+        request_info = None
+        history = ()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def json(self):
+            return {
+                "content": [{"type": "tool_use", "name": "dice_checks", "input": {"checks": []}}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+            }
+
+    class _FakeSession:
+        def post(self, url, **kwargs):
+            captured.append(kwargs["json"])
+            return _FakeResp()
+
+    provider = ProviderConfig("claude", "https://synthetic.invalid", "k", "claude-sonnet", api_format="anthropic")
+    client = LLMClient([provider], "claude")
+
+    async def _session():
+        return _FakeSession()
+
+    monkeypatch.setattr(client, "_get_session", _session)
+    await client._call_tools_anthropic(
+        provider, "S" * 1500, "user", tools=[DICE_CHECKS_TOOL], temperature=0.0, max_tokens=256,
+    )
+
+    body = captured[0]
+    assert body["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert body["tools"][-1]["cache_control"] == {"type": "ephemeral"}
+
+
+@pytest.mark.asyncio
+async def test_anthropic_stream_caching_and_truncated_usage(monkeypatch) -> None:
+    captured: list[dict] = []
+
+    def _lines(stop_reason: str, output_tokens: int) -> list[str]:
+        return [
+            (
+                'data: {"type":"message_start","message":{"usage":'
+                '{"input_tokens":50,"cache_creation_input_tokens":200,'
+                '"cache_read_input_tokens":1800}}}'
+            ),
+            'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"回应。"}}',
+            (
+                'data: {"type":"message_delta","delta":{"stop_reason":"%s"},'
+                '"usage":{"output_tokens":%d}}' % (stop_reason, output_tokens)
+            ),
+        ]
+
+    class _FakeStreamResp:
+        status = 200
+        headers = {}
+        request_info = None
+        history = ()
+
+        def __init__(self, lines):
+            self._lines = lines
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        @property
+        def content(self):
+            async def _iter():
+                for line in self._lines:
+                    yield (line + "\n").encode("utf-8")
+
+            return _iter()
+
+    class _FakeSession:
+        def __init__(self, lines):
+            self._lines = lines
+
+        def post(self, url, **kwargs):
+            captured.append(kwargs["json"])
+            return _FakeStreamResp(self._lines)
+
+    provider = ProviderConfig("claude", "https://synthetic.invalid", "k", "claude-sonnet", api_format="anthropic")
+    client = LLMClient([provider], "claude")
+
+    async def _session_ok():
+        return _FakeSession(_lines("end_turn", 100))
+
+    monkeypatch.setattr(client, "_get_session", _session_ok)
+    content, total, stop = await client._stream_anthropic(provider, "S" * 1500, "user", 0.7, 256)
+    assert content == "回应。"
+    assert stop == "end_turn"
+    assert total == 50 + 200 + 1800 + 100
+    assert captured[0]["system"][0]["cache_control"] == {"type": "ephemeral"}
+
+    async def _session_truncated():
+        return _FakeSession(_lines("max_tokens", 77))
+
+    monkeypatch.setattr(client, "_get_session", _session_truncated)
+    with pytest.raises(OutputTruncatedError) as excinfo:
+        await client._stream_anthropic(provider, "short", "user", 0.7, 256)
+    # Billed tokens of the discarded attempt stay available to the retry layer.
+    assert excinfo.value.billed_tokens == 50 + 200 + 1800 + 77
+    assert captured[1]["system"] == "short"
+
+
+@pytest.mark.asyncio
+async def test_plan_round_checks_keeps_overreach_when_guard_enabled(monkeypatch) -> None:
+    monkeypatch.setenv("TRPG_OVERREACH_GUARD", "1")
+    captured_tools: list[dict] = []
+
+    class _FakeToolLLM:
+        async def call_tools(self, system, user, *, tools, **kwargs):
+            captured_tools.extend(tools)
+            return LLMToolResponse(
+                tool_calls=[{"name": "dice_checks", "arguments": {"checks": []}}],
+                total_tokens=42,
+                provider_used="test",
+            )
+
+    instance = GameInstance(game_key=("web", "planner-overreach", "bot"))
+    instance.players["u1"] = {"character_name": "艾琳", "character_sheet": {"attributes": {"str": 12}}}
+    instance.action_queue = [{"user_id": "u1", "text": "我推门看看。"}]
+
+    await plan_round_checks(instance, None, _FakeToolLLM())
+    props = captured_tools[0]["function"]["parameters"]["properties"]
+    assert "overreach" in props

@@ -9,12 +9,22 @@ from src.engine.modules import game_config
 
 from src.engine import module_hooks
 
+import os
 import re
 
 from src.engine import check_verdict
 from src.engine.game_instance import GameInstance
 from src.engine.intent.lexicon import intent_matches, narration_patterns
 
+
+
+def overreach_guard_enabled() -> bool:
+    """顺带裁判开关：默认关，TRPG_OVERREACH_GUARD=1 启用。
+
+    判定与回合处理的裁判一致；check planner 用它决定是否把 overreach
+    分支保留在工具 schema 里。
+    """
+    return os.environ.get("TRPG_OVERREACH_GUARD", "") == "1"
 
 
 def log_round(item: Any, default: int = -1) -> int:

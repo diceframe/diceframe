@@ -50,7 +50,7 @@ async def test_summary_deferred_when_due():
     proc = _make_processor()
     inst = _make_instance(10)
 
-    task = proc._maybe_schedule_summary(inst, "gm_prompt")
+    task = proc._maybe_schedule_summary(inst)
     assert task is not None
     assert task in proc._pending_summary_tasks
     # 任务已调度但尚未执行：_maybe_schedule_summary 同步返回，未 await LLM
@@ -68,7 +68,7 @@ async def test_no_summary_when_not_due():
     proc = _make_processor()
     inst = _make_instance(5)
 
-    task = proc._maybe_schedule_summary(inst, "gm_prompt")
+    task = proc._maybe_schedule_summary(inst)
     assert task is None
     assert len(proc._pending_summary_tasks) == 0
     assert proc.llm_client.called is False
@@ -82,4 +82,4 @@ async def test_summarize_background_swallows_exception():
     inst = _make_instance(10)
     inst.log = None
 
-    await proc._summarize_background(inst, "gm_prompt", 10)  # 不应抛
+    await proc._summarize_background(inst, 10)  # 不应抛

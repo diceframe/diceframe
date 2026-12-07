@@ -80,10 +80,12 @@ class OutputTruncatedError(ValueError):
 
     即使已经返回部分正文也不能当作完整结果；call() 据此在重试时自动提高
     max_tokens，而不是保存缺少结尾或结构化状态的半截回复。
+    截断的调用同样已计费，``billed_tokens`` 供重试层补记用量（未知时为 0）。
     """
 
-    def __init__(self, finish_reason: str = "length"):
+    def __init__(self, finish_reason: str = "length", *, billed_tokens: int = 0) -> None:
         self.finish_reason = finish_reason
+        self.billed_tokens = int(billed_tokens or 0)
         super().__init__(f"模型未返回最终正文 (finish_reason={finish_reason})")
 
 
@@ -914,14 +916,14 @@ class LLMClient:
             data = await resp.json()
 
         content = _anthropic_text_content(data)
+        usage = data.get("usage", {})
+        total_tokens = _anthropic_input_tokens(usage) + int(usage.get("output_tokens", 0) or 0)
         if data.get("stop_reason") == "max_tokens":
-            raise OutputTruncatedError("max_tokens")
+            raise OutputTruncatedError("max_tokens", billed_tokens=total_tokens)
         if not content.strip():
             raise ValueError(
                 f"模型未返回最终正文 (stop_reason={data.get('stop_reason') or 'unknown'})"
             )
-        usage = data.get("usage", {})
-        total_tokens = _anthropic_input_tokens(usage) + int(usage.get("output_tokens", 0) or 0)
         return self._to_response(content, total_tokens, provider.provider_name)
 
     async def _stream_one(
@@ -1117,7 +1119,7 @@ class LLMClient:
 
         content = "".join(content_parts)
         if stop_reason == "max_tokens":
-            raise OutputTruncatedError("max_tokens")
+            raise OutputTruncatedError("max_tokens", billed_tokens=input_tokens + output_tokens)
         if not content.strip():
             raise ValueError(f"模型未返回最终正文 (stop_reason={stop_reason})")
         total_tokens = input_tokens + output_tokens

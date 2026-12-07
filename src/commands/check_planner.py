@@ -8,7 +8,6 @@ from src.engine import module_hooks
 
 import json
 import logging
-import os
 import re
 import unicodedata
 import uuid
@@ -16,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from src.compat.characters import MAX_SKILL_EFFECT_CHARS
+from src.commands.round_helpers import overreach_guard_enabled
 from src.engine.check_channels import normalize_check_channels
 from src.engine.intent.lexicon import intent_matches, intent_patterns
 from src.engine.checks import (
@@ -855,7 +855,7 @@ async def plan_round_checks(
     has_world_facts = bool(project_visible_state(instance, viewer_is_gm=True).get("facts"))
     active_tool = build_dice_checks_tool(
         dice_system=dice_system,
-        include_overreach=os.environ.get("TRPG_OVERREACH_GUARD", "") == "1",
+        include_overreach=overreach_guard_enabled(),
         include_world_requirements=has_world_facts,
         include_world_time=True,
         include_companions=bool(_companion_roster(instance)),

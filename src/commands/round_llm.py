@@ -19,7 +19,7 @@ from src.commands.tag_json import safe_parse_json
 from src.commands.tag_parser import parse_tag_state
 from src.engine.game_instance import GameInstance
 from src.engine.health import record_health_event
-from src.engine.language import localized_text, normalize_language
+from src.engine.language import gm_language_instruction, localized_text, normalize_language
 from src.engine.modules import progression_state
 from src.engine.story import StoryFormatError, StorySink, StoryStream, read_story_mode
 from src.commands.story_output import bound_story_response, decode_story_response, npc_registrations, story_limit
@@ -534,7 +534,6 @@ def _build_multistep_packet(instance: GameInstance, actions_text: str, context: 
 async def append_multistep_analysis(
     llm_client: Any,
     instance: GameInstance,
-    gm_prompt: str,
     context: str,
     actions_text: str,
     analysis_max_tokens: int,
@@ -550,7 +549,9 @@ async def append_multistep_analysis(
         analyze_packet = _build_multistep_packet(instance, actions_text, context)
         capped_tokens = max(128, min(int(analysis_max_tokens or _MULTISTEP_MAX_TOKENS_CAP), _MULTISTEP_MAX_TOKENS_CAP))
         analyze_res = await llm_client.call(
-            system_prompt=_MULTISTEP_SYSTEM_PROMPT,
+            system_prompt=_MULTISTEP_SYSTEM_PROMPT + "\n\n" + gm_language_instruction(
+                getattr(instance, "language", "zh-CN")
+            ),
             user_message=analyze_packet,
             temperature=0.3,
             max_tokens=capped_tokens,
@@ -599,7 +600,10 @@ async def _call_stream_with_length_retry(
             response.token_budget_initial = narrative_max_tokens
             response.token_budget_used = current_max_tokens
             return response
-        except OutputTruncatedError:
+        except OutputTruncatedError as exc:
+            billed = int(getattr(exc, "billed_tokens", 0) or 0)
+            if billed > 0 and hasattr(instance, "record_llm_usage"):
+                instance.record_llm_usage(billed, calls=0)
             if budget_index + 1 >= len(budgets):
                 logger.warning(
                     "流式输出截断且已达放大上限 (max_tokens=%d, round=%d)",
