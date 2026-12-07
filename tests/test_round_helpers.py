@@ -118,7 +118,7 @@ async def test_multistep_skipped_action_does_not_call_model() -> None:
     llm = _FakeLLM()
     instance = _make_instance(npcs=_five_historical_npcs())
     result = await append_multistep_analysis(
-        llm, instance, "GM", "ctx", "我观察四周，看看有什么线索。", 512
+        llm, instance, "ctx", "我观察四周，看看有什么线索。", 512
     )
     assert llm.calls == 0
     assert result == "ctx"
@@ -131,7 +131,7 @@ async def test_multistep_triggered_action_logs_stage_elapsed(caplog) -> None:
     instance = _make_instance(npcs=_five_historical_npcs())
     with caplog.at_level("INFO", logger="trpg"):
         result = await append_multistep_analysis(
-            llm, instance, "GM", "ctx", "我拔出剑，冲向敌人攻击！", 512
+            llm, instance, "ctx", "我拔出剑，冲向敌人攻击！", 512
         )
     assert llm.calls == 1
     assert "局势分析（内部参考）" in result
