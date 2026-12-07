@@ -21,7 +21,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from . import spatial
+from .spatial import (
+    SpatialError,
+    area_geometry,
+    area_intersects_position,
+    position_of,
+)
 from .primitives import actor_kind, actor_side
 
 #: Ordered, least to most obscuring.
@@ -152,7 +157,7 @@ def _zone_area(zone: Mapping[str, Any]) -> dict[str, Any]:
     **格子**）共用这一份组装，不各写一次。
     """
 
-    area = spatial.area_geometry(zone)
+    area = area_geometry(zone)
     area["shape"] = zone_shape(zone)
     area["size_ft"] = zone_size_ft(zone)
     area["origin_point"] = zone.get("origin_point")
@@ -162,7 +167,7 @@ def _zone_area(zone: Mapping[str, Any]) -> dict[str, Any]:
 def _grid_board(combat: Mapping[str, Any]) -> Mapping[str, Any]:
     board = combat.get("board") or {}
     if "cell_size" not in board:
-        raise spatial.SpatialError(
+        raise SpatialError(
             "INVALID_BOARD", "grid zone is in a combat with no board",
         )
     return board
@@ -193,7 +198,7 @@ def zone_contains_cell(
         return False
     size = dict(footprint or {"w": 1, "h": 1})
     position = {"x": cell[0], "y": cell[1], "footprint": size}
-    return spatial.area_intersects_position(
+    return area_intersects_position(
         _grid_board(combat), _zone_area(zone), position,
     )
 
@@ -210,11 +215,11 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
     if zone_projection(zone) == GRID_PROJECTION:
         board = _grid_board(combat)
         try:
-            position = spatial.position_of(combat, str(actor_id))
-        except spatial.SpatialError:
+            position = position_of(combat, str(actor_id))
+        except SpatialError:
             # A combatant with no spatial position is not somewhere in the area.
             return False
-        return spatial.area_intersects_position(board, _zone_area(zone), position)
+        return area_intersects_position(board, _zone_area(zone), position)
     # 一维投影：位置是一条线上的一个数，和格坐标不是同一种东西，名字也不同。
     flat_position = int((combat.get("positions") or {}).get(str(actor_id), 0) or 0)
     origin = int(zone.get("origin", 0) or 0)

@@ -199,7 +199,7 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
         "src.rulesets.dnd2024.features.validation",
         "src.rulesets.dnd2024.spells.font_of_magic",
     }),
-    # dnd2024: combat engine cluster (29 modules)
+    # dnd2024: combat engine cluster (16 modules)
     # `area_settlement` joined it in S0-GEO1: the settlement engine reads the
     # reducer-owned spatial facts and is called from spell resolution, so it is
     # inside the cluster rather than beside it. `settlement_declarations` and
@@ -209,40 +209,28 @@ IMPORT_CYCLE_ALLOWLIST: frozenset[frozenset[str]] = frozenset({
     # position.changed path and belongs beside `area_settlement`, not in
     # `resolution`. `director.temporary_encounter` left in S4 when the encounter
     # bounds moved to `encounters.temporary`: combat no longer imports the
-    # director at all, and the two changes cancel out in the count. `terrain`
-    # joined in S0-TERRAIN1: it asks `obscurement` whether a cell lies inside a
-    # zone, and is itself called from `validation`, `resolution` and
-    # `pending_movement` -- pricing a move happens inside the move pipeline, so
-    # it cannot sit beside it. `spatial` and `statblock` stay out: they are the
-    # leaves it reads the distance and the movement mode from.
+    # director at all, and the two changes cancel out in the count.
+    # `terrain` and `obscurement` left in the S0-TERRAIN1 review fix: their
+    # ``from . import spatial`` was a false edge to the package root rather than
+    # to the leaf module they actually read. Replacing it with explicit leaf
+    # imports also released the modules whose only route back to the root ran
+    # through `obscurement` (check_modes, environment, saving_throws, ...).
+    # They now sit outside the cycle, alongside `spatial` and `statblock`.
     frozenset({
         "src.rulesets.dnd2024.combat",
         "src.rulesets.dnd2024.combat.area_settlement",
-        "src.rulesets.dnd2024.combat.attack_resolution",
         "src.rulesets.dnd2024.combat.attack_riders",
         "src.rulesets.dnd2024.combat.availability",
-        "src.rulesets.dnd2024.combat.check_modes",
-        "src.rulesets.dnd2024.combat.check_windows",
-        "src.rulesets.dnd2024.combat.conditions",
         "src.rulesets.dnd2024.combat.engine",
-        "src.rulesets.dnd2024.combat.environment",
-        "src.rulesets.dnd2024.combat.hit_resolution",
         "src.rulesets.dnd2024.combat.martial_actions",
-        "src.rulesets.dnd2024.combat.obscurement",
         "src.rulesets.dnd2024.combat.pending_movement",
-        "src.rulesets.dnd2024.combat.reaction_spells",
         "src.rulesets.dnd2024.combat.reducer",
         "src.rulesets.dnd2024.combat.reducer_spatial",
         "src.rulesets.dnd2024.combat.reducer_turn",
         "src.rulesets.dnd2024.combat.resolution",
-        "src.rulesets.dnd2024.combat.saving_throws",
         "src.rulesets.dnd2024.combat.spell_resolution",
         "src.rulesets.dnd2024.combat.targeting",
-        "src.rulesets.dnd2024.combat.terrain",
         "src.rulesets.dnd2024.combat.validation",
-        "src.rulesets.dnd2024.combat.validation_attack",
-        "src.rulesets.dnd2024.combat.validation_choices",
-        "src.rulesets.dnd2024.combat.validation_forms",
         "src.rulesets.dnd2024.combat.validation_spells",
         "src.rulesets.dnd2024.combat.view",
     }),

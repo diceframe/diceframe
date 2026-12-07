@@ -17,7 +17,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from . import spatial
+from .spatial import fits_board, is_grid, position_of
+from .spatial import move_cost_ft as spatial_move_cost_ft
 from .obscurement import zone_contains_cell
 from .primitives import actor_kind
 from .statblock import movement_mode
@@ -40,9 +41,10 @@ def movement_mode_of(combat: Mapping[str, Any], actor_id: str) -> str:
     """Which speed funds this actor's movement, from combat state alone.
 
     Enemies keep their ``speeds`` map in the combat snapshot, so the answer is
-    the same one ``movement_budget`` used.  Everyone else only has a ``speed``
-    integer projected onto the actor view — the number, not the legs that
-    produced it — so a player is priced as walking.  That is correct for every
+    the same one ``movement_budget`` used.  An active form's ``speeds`` are
+    projected over the true form's, the same merge ``view`` performs.  Everyone
+    else only has a ``speed`` integer projected onto the actor view — the
+    number, not the legs that produced it — so a player is priced as walking.  That is correct for every
     character without a fly speed and overpriced for the ones with one; the
     limitation is recorded in the slice report rather than hidden behind a
     guess, because guessing "fly" would spare the mud for everyone.
@@ -53,7 +55,17 @@ def movement_mode_of(combat: Mapping[str, Any], actor_id: str) -> str:
         return "walk"
     enemies = combat.get("enemies") or {}
     enemy = enemies.get(raw_id) if isinstance(enemies, Mapping) else None
-    speeds = enemy.get("speeds") if isinstance(enemy, Mapping) else None
+    if not isinstance(enemy, Mapping):
+        return movement_mode(None)
+    speeds = enemy.get("speeds")
+    form = enemy.get("form")
+    if isinstance(form, Mapping) and isinstance(form.get("speeds"), Mapping):
+        # ``view`` projects the form's speeds over the true form's, because the
+        # legs that fund the budget are the ones currently worn.  Reading the
+        # base speeds here would price a flying shape as a walker.
+        merged = dict(speeds) if isinstance(speeds, Mapping) else {}
+        merged.update(form["speeds"])
+        return movement_mode(merged)
     return movement_mode(speeds)
 
 
@@ -100,6 +112,13 @@ def _difficult_zones(combat: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     ]
 
 
+def _cell_is_difficult_in(
+    zones: list[Mapping[str, Any]], combat: Mapping[str, Any],
+    cell: tuple[int, int], footprint: Mapping[str, Any] | None,
+) -> bool:
+    return any(zone_contains_cell(combat, zone, cell, footprint) for zone in zones)
+
+
 def cell_is_difficult(
     combat: Mapping[str, Any], cell: tuple[int, int],
     footprint: Mapping[str, Any] | None = None,
@@ -116,10 +135,9 @@ def cell_is_difficult(
     anchor is where the token is drawn, not where the body is.
     """
 
-    for zone in _difficult_zones(combat):
-        if zone_contains_cell(combat, zone, cell, footprint):
-            return True
-    return False
+    return _cell_is_difficult_in(
+        _difficult_zones(combat), combat, cell, footprint,
+    )
 
 
 def difficult_terrain_extra_ft(
@@ -140,19 +158,33 @@ def difficult_terrain_extra_ft(
     ground.
     """
 
-    if not spatial.is_grid(combat):
+    # No mud means no path to price.  Checking this before anything else also
+    # short-circuits a malformed far-off target: without it, an empty board
+    # still walks the whole straight line between the mover and the cell.
+    zones = _difficult_zones(combat)
+    if not zones:
+        return 0
+    if not is_grid(combat):
         return 0
     if movement_mode_of(combat, actor_id) != "walk":
         return 0
     board = combat.get("board") or {}
+    if not isinstance(board, Mapping) or "width" not in board or "height" not in board:
+        return 0
     cell_size = int(board.get("cell_size", 0) or 0)
     if cell_size <= 0:
         return 0
-    start = spatial.position_of(combat, str(actor_id))
+    start = position_of(combat, str(actor_id))
     footprint = start.get("footprint") if isinstance(start, Mapping) else None
+    # Defense in depth: the gate rejects an off-board target before calling
+    # here, but this function is also reached from the forced-move path.  A
+    # coordinate such as ``{"x": 100_000_000}`` must not become a path.
+    if not fits_board(board, {**target_cell, "footprint": footprint}):
+        return 0
     cells = grid_path_cells(start, target_cell)
     crossed = sum(
-        1 for cell in cells if cell_is_difficult(combat, cell, footprint)
+        1 for cell in cells
+        if _cell_is_difficult_in(zones, combat, cell, footprint)
     )
     return crossed * cell_size * DIFFICULT_TERRAIN_EXTRA_PER_FT
 
@@ -168,6 +200,6 @@ def move_cost_ft(
     the first day someone adds a fourth kind of ground.
     """
 
-    return spatial.move_cost_ft(combat, actor_id, target_cell) + (
+    return spatial_move_cost_ft(combat, actor_id, target_cell) + (
         difficult_terrain_extra_ft(combat, actor_id, target_cell)
     )

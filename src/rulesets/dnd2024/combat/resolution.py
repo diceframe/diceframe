@@ -919,14 +919,15 @@ class CombatResolutionMixin(
         disengaged = bool(economy.get("disengaged")) or "disengaged" in actor["conditions"]
         # 三种一次性额度（暴击后移动 / Forceful Blow 的跟步 / 诡诈打击的撤步）
         # 形状相同：英尺预算 + 可选的"只能朝某个目标走"。它们共用一个键。
-        covered = self._covered_by_move_allowance(combat, actor_id, distance, economy)
-        # "without provoking Opportunity Attacks" 是这一段位移自己的性质，
-        # 不复用 covered，避免误把已有 move_allowance 清空。
-        skips_oa = disengaged or covered or (grant is not None and grant.get("provokes") is False)
         drag_id = str(intent.get("drag_target_id") or "")
         move_cost = distance if grid else abs(distance)
         if grid:
             move_cost += terrain_rules.difficult_terrain_extra_ft(combat, actor_id, target_cell)
+        # The allowance covers the price actually paid, terrain included.
+        covered = self._covered_by_move_allowance(combat, actor_id, move_cost, economy)
+        # "without provoking Opportunity Attacks" 是这一段位移自己的性质，
+        # 不复用 covered，避免误把已有 move_allowance 清空。
+        skips_oa = disengaged or covered or (grant is not None and grant.get("provokes") is False)
         if grant is not None:
             # "jumps up to 30 feet by spending 10 feet of movement"：几何照旧，
             # 扣费按原文。

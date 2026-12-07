@@ -53,10 +53,12 @@ def movement_mode(speeds: Any) -> str:
     """Which speed actually funds the budget above.
 
     ``movement_budget`` returns ``max(walk, fly)``, so exactly one of the two
-    pays for a turn's movement: flight when it is the faster leg, walking
-    otherwise.  This is the missing half of that decision — and it is a
-    function of the same two numbers, not a new field, because the battle map
-    still has no vertical axis (see ``movement_budget``).
+    pays for a turn's movement: flight when it is at least as fast as walking
+    (a creature with no fly speed flies nowhere), walking otherwise.  Ties go
+    to flight because a creature that *can* fly does not walk through mud.  This
+    is the missing half of that decision — and it is a function of the same two
+    numbers, not a new field, because the battle map still has no vertical axis
+    (see ``movement_budget``).
 
     Difficult terrain charges the walk, and the charge has to be billed against
     the speed that paid the budget: a creature cannot spend fly-speed movement
@@ -67,7 +69,7 @@ def movement_mode(speeds: Any) -> str:
     speeds = speeds if isinstance(speeds, Mapping) else {}
     fly = int(speeds.get("fly", 0) or 0)
     walk = int(speeds.get("walk", 0) or 0)
-    return "fly" if fly > walk else "walk"
+    return "fly" if fly > 0 and fly >= walk else "walk"
 
 
 def initiative_modifier(raw: Mapping[str, Any]) -> int:

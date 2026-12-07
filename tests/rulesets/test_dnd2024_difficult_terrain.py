@@ -36,6 +36,7 @@ from copy import deepcopy
 import pytest
 
 from src.engine.modules import ruleset_runtime
+from src.rulesets.dnd2024.combat import terrain as terrain_rules
 from src.rulesets.dnd2024.combat.catalog import (
     CombatCatalogError,
     Dnd2024CombatCatalog,
@@ -52,6 +53,7 @@ PLAYER = "player:gm"
 MIRA = "companion:mira"
 GOBLIN = "enemy:goblin-1"
 BAT = "enemy:bat-1"
+MEPHIT = "enemy:mephit-1"
 SAVE_DC = 17
 
 BOARD = {
@@ -94,9 +96,23 @@ def _large() -> dict:
     return enemy
 
 
+def _mephit() -> dict:
+    """A mephit: walk 30 and fly 30.  Flight is not faster, only equal."""
+
+    enemy = goblin(position=0)
+    enemy.update({
+        "id": "mephit-1", "name": "Dust Mephit", "hp": 400, "armor_class": 12,
+        "speeds": {"walk": 30, "fly": 30}, "initiative_modifier": 0,
+    })
+    enemy.pop("speed", None)
+    return enemy
+
+
 def _combat(
     sheet: dict, *, player_cell: tuple[int, int] = (3, 3),
     bat_cell: tuple[int, int] = (1, 1), large_cell: tuple[int, int] = (15, 15),
+    goblin_cell: tuple[int, int] = (10, 10),
+    mephit_cell: tuple[int, int] = (10, 16),
     on_board: bool = True,
 ):
     engine, instance = monk_instance(RUNTIME, deepcopy(sheet), uid="gm")
@@ -106,6 +122,7 @@ def _combat(
 
     enemies = [
         {**goblin(position=0), "hp": 400, "max_hp": 400}, _flier(), _large(),
+        _mephit(),
     ]
     intent = {
         "intent_id": "start-terrain", "type": "combat.start",
@@ -118,8 +135,9 @@ def _combat(
         intent["spatial_positions"] = {
             PLAYER: {"x": player_cell[0], "y": player_cell[1]},
             MIRA: {"x": 1, "y": 10},
-            GOBLIN: {"x": 10, "y": 10},
+            GOBLIN: {"x": goblin_cell[0], "y": goblin_cell[1]},
             BAT: {"x": bat_cell[0], "y": bat_cell[1]},
+            MEPHIT: {"x": mephit_cell[0], "y": mephit_cell[1]},
             "enemy:ogre-1": {
                 "x": large_cell[0], "y": large_cell[1],
                 "footprint": {"w": 2, "h": 2},
@@ -403,3 +421,125 @@ def test_grease_declares_the_half_its_text_states() -> None:
     catalog = Dnd2024CombatCatalog.from_bundle(RUNTIME.load_bundle("en"))
 
     assert catalog.spell_effects["grease"]["difficult_terrain"] is True
+
+
+# --- bounds, forms, and action-bought movement ------------------------------
+
+
+def _explode_path(*_args, **_kwargs):
+    raise AssertionError("an off-board target must not be walked cell by cell")
+
+
+def test_a_far_off_board_cell_is_refused_without_difficult_terrain(
+    sheet, monkeypatch,
+) -> None:
+    """一个 100_000_000 的坐标在采样任何路径之前就被拒绝。"""
+
+    engine, instance = _combat(sheet, player_cell=(3, 4))
+    _set_turn(engine, instance, PLAYER)
+    monkeypatch.setattr(terrain_rules, "grid_path_cells", _explode_path)
+
+    resolved = _walk(engine, instance, PLAYER, (100_000_000, 0))
+
+    assert resolved["ok"] is False, resolved
+    assert "POSITION_OUT_OF_BOARD" in str(resolved.get("error")), resolved
+
+
+def test_a_far_off_board_cell_is_refused_with_difficult_terrain(
+    sheet, monkeypatch,
+) -> None:
+    """有泥地也一样：门禁先证明目标格在棋盘内，再算地面价。"""
+
+    engine, instance = _combat(sheet, player_cell=(3, 4))
+    _grease(engine, instance)
+    _set_turn(engine, instance, PLAYER)
+    monkeypatch.setattr(terrain_rules, "grid_path_cells", _explode_path)
+
+    resolved = _walk(engine, instance, PLAYER, (100_000_000, 0))
+
+    assert resolved["ok"] is False, resolved
+    assert "POSITION_OUT_OF_BOARD" in str(resolved.get("error")), resolved
+
+
+def test_no_difficult_zone_never_samples_a_path(sheet, monkeypatch) -> None:
+    """没有泥地就没有路价：空棋盘在采样路径之前就返回 0。"""
+
+    engine, instance = _combat(sheet, player_cell=(3, 4))
+    combat = _combat_state(instance)
+    assert not combat.get("zones")
+    monkeypatch.setattr(terrain_rules, "grid_path_cells", _explode_path)
+
+    assert terrain_rules.difficult_terrain_extra_ft(
+        combat, PLAYER, {"x": 7, "y": 4},
+    ) == 0
+
+
+def test_terrain_does_not_sample_an_off_board_path(sheet, monkeypatch) -> None:
+    """地形自身再防一层：绕过门禁的调用方也拿不到一条一亿步的路径。"""
+
+    engine, instance = _combat(sheet, player_cell=(3, 4))
+    _grease(engine, instance)
+    combat = _combat_state(instance)
+    assert combat.get("zones")
+    monkeypatch.setattr(terrain_rules, "grid_path_cells", _explode_path)
+
+    assert terrain_rules.difficult_terrain_extra_ft(
+        combat, PLAYER, {"x": 100_000_000, "y": 0},
+    ) == 0
+
+
+def test_a_creature_whose_fly_speed_equals_walk_is_priced_as_flying(sheet) -> None:
+    """飞 30、走 30 不是"步行"：预算由飞行出资，泥地不该加价。"""
+
+    assert movement_mode({"walk": 30, "fly": 30}) == "fly"
+    engine, instance = _combat(
+        sheet, player_cell=(1, 1), bat_cell=(1, 6), mephit_cell=(3, 4),
+    )
+    _grease(engine, instance)
+    _set_turn(engine, instance, MEPHIT)
+
+    batch = _walk_ok(engine, instance, MEPHIT, (7, 4))
+
+    assert _charged(batch) == 20
+    assert _combat_state(instance)["economy"]["movement"] == 10
+
+
+def test_an_active_form_funds_the_move_with_its_own_speeds(sheet) -> None:
+    """形态有 speeds 时，脚属于形态而不是原形：飞行形态不付泥地价。"""
+
+    engine, instance = _combat(sheet)
+    _grease(engine, instance)
+    _combat_state(instance)["enemies"]["goblin-1"]["form"] = {
+        "form_id": "flying", "speeds": {"fly": 30},
+    }
+    _set_turn(engine, instance, GOBLIN)
+
+    batch = _walk_ok(engine, instance, GOBLIN, (5, 5))
+
+    assert _charged(batch) == 25, "10→5 是 25 尺路；飞行不付 (5,5) 的泥地价"
+
+
+def test_a_grant_without_cost_feet_must_fit_its_distance_after_terrain(
+    sheet,
+) -> None:
+    """15 尺的额度走 15 尺泥地要付 30 尺：按真实移动力算，不能放行。"""
+
+    engine, instance = _combat(sheet, goblin_cell=(3, 4))
+    _grease(engine, instance)
+    _combat_state(instance)["enemies"]["goblin-1"]["actions"].append({
+        "id": "short-step", "name": "Short Step", "kind": "grant_move",
+        "cost": "action",
+        "distance": {"kind": "speed", "multiplier": 0.5},
+        "provokes": True,
+    })
+    _set_turn(engine, instance, GOBLIN)
+    version = int(ruleset_runtime.state(instance)["version"])
+
+    resolved = engine.resolve_intent(instance, {
+        "intent_id": "short-step", "type": "move", "expected_version": version,
+        "submitted_by": "gm", "actor_id": GOBLIN, "action_id": "short-step",
+        "target_cell": {"x": 6, "y": 4},
+    }, SequenceRng([1]))
+
+    assert resolved["ok"] is False, resolved
+    assert "further than the action allows" in str(resolved.get("error")), resolved

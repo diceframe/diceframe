@@ -1121,9 +1121,24 @@ class CombatValidationMixin(
                 # S0-TERRAIN1：地面的价格在**门禁**这一侧算，与预算同源——
                 # 同一段路，放行它的数和事件记的数必须是一个数。
                 try:
+                    target_cell = spatial.require_target_cell(intent)
+                    board = combat.get("board") or {}
+                    start = spatial.position_of(combat, str(actor["actor_id"]))
+                    # 先证明目标格在棋盘内，再沿路径采样。否则一个
+                    # 100_000_000 的坐标会让地形价在被拒绝之前先走完一亿格。
+                    if (
+                        isinstance(board, dict) and "width" in board
+                        and "height" in board
+                        and not spatial.fits_board(
+                            board, {**target_cell, "footprint": start.get("footprint")},
+                        )
+                    ):
+                        raise spatial.SpatialError(
+                            "POSITION_OUT_OF_BOARD",
+                            "token does not fit inside the board",
+                        )
                     ground_ft = terrain_rules.difficult_terrain_extra_ft(
-                        combat, str(actor["actor_id"]),
-                        spatial.require_target_cell(intent),
+                        combat, str(actor["actor_id"]), target_cell,
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc
@@ -1140,7 +1155,10 @@ class CombatValidationMixin(
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc
-                if allowed is not None and moved > allowed:
+                # 没有 cost_feet 的 grant 用真实移动力付费，所以地面价也计入
+                # 它买下的那段距离：15 尺额度走 15 尺泥地要付 30 尺，超出。
+                actual = moved + (ground_ft if charged is None else 0)
+                if allowed is not None and actual > allowed:
                     raise CombatIntentError(
                         "this move goes further than the action allows"
                     )
