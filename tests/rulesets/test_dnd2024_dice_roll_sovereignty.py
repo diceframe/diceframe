@@ -17,9 +17,14 @@ from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.webui.services.ruleset_gameplay import _automatic_segment
 from src.webui.services.ruleset_transactions import execute_intent_transaction
 
-from test_dnd2024_combat import _instance, _start
+from test_dnd2024_combat import _goblin, _instance, _start
 
 ENTROPY_HEX = "9f3a" * 16
+
+#: 故意**不** import ``dice_commit._DICE_EVENT_KEYS``：用被测实现的常量去筛选被测
+#: 实现写下的字段，等于让"漏掉某个事件形态"在两侧同时静默。先攻骰
+#: （``dnd2024.combat.started`` 的 ``initiative_rolls``）就是这么被漏掉的。
+DICE_EVENT_KEYS = ("roll_id", "rolls", "roll", "initiative_rolls")
 
 
 def _dice_events(batch: Any) -> list[dict[str, Any]]:
@@ -27,7 +32,7 @@ def _dice_events(batch: Any) -> list[dict[str, Any]]:
     return [
         event for event in batch.get("events") or []
         if isinstance(event, dict)
-        and any(key in event for key in dice_commit._DICE_EVENT_KEYS)
+        and any(key in event for key in DICE_EVENT_KEYS)
     ]
 
 
@@ -141,8 +146,14 @@ async def test_same_intent_id_replays_the_same_dice() -> None:
 
 
 @pytest.mark.asyncio
-async def test_rejected_intent_never_touches_the_seed() -> None:
-    """R-07 校验失败发生在造流之前：不写种子、不产生摘要。"""
+async def test_rejected_intent_never_persists_a_seed() -> None:
+    """R-07 被拒的 intent 不会把种子带进存档。
+
+    口径要说准：``intent_rng`` 在 ``resolve_intent`` **之前**调用，所以这一掷的种子
+    已经在事务的 staged 副本里生成过。它没落盘，是因为这次事务根本没 publish——
+    不是"校验发生在造流之前"。这条用例钉的是结果（存档里没有 ``dice``），
+    不是那个容易写错的假设。
+    """
 
     instance, runtime = _combat_ready()
     intent = _attack("attack-bad")
@@ -236,6 +247,57 @@ async def test_other_actors_dice_inside_a_player_action_share_its_stream() -> No
     assert {event["entropy_digest"] for event in saves} == {
         hashlib.sha256(bytes.fromhex(ENTROPY_HEX)).hexdigest()
     }
+
+
+@pytest.mark.asyncio
+async def test_initiative_dice_carry_their_source() -> None:
+    """先攻是整个战役里掷得最多的一颗骰，而 ``dnd2024.combat.started`` 只带
+    ``initiative_rolls``——没有 ``roll_id``/``rolls``/``roll``。
+
+    第一版的事件判据漏了这个形态，于是"每一颗骰都能回答它从哪来"在开局那一刻
+    就是假的。这条用例存在的意义是：判据再被收窄回去，它会红。
+    """
+
+    engine, instance = _instance()
+    intent = {
+        "intent_id": "start-1", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm", "enemies": [_goblin()],
+        "entropy": ENTROPY_HEX, "entropy_source": "gesture",
+    }
+
+    outcome = await _submit(instance, Dnd2024Runtime(), intent, rng_factory=server_rng)
+    assert outcome.ok, outcome.error
+
+    events = outcome.result["resolved_event_batches"][0]["events"]
+    started = [event for event in events if event.get("type") == "dnd2024.combat.started"]
+    assert started, events
+    assert started[0]["initiative_rolls"], started[0]
+    assert started[0]["entropy_source"] == "gesture"
+    assert started[0]["entropy_digest"] == hashlib.sha256(
+        bytes.fromhex(ENTROPY_HEX),
+    ).hexdigest()
+
+
+@pytest.mark.asyncio
+async def test_stamping_asks_the_ledger_not_the_runtime_marker() -> None:
+    """已落账的批次不能再盖章——判据是账本，不是 runtime 的 ``replayed`` 标记。
+
+    远程 ruleset runtime 命中 probe 收据后只回子进程算出的原始批次：那时既没有
+    ``replayed`` 键，也没有来源字段。若据此重新盖章，``apply_event_batch`` 会发现
+    同一个 ``batch_id`` 的内容变了，一次正常的网络重试变成 ``INTENT_REJECTED``。
+    """
+
+    instance, runtime = _combat_ready()
+    intent = _attack("attack-1")
+    intent["expected_version"] = _version(instance)
+    outcome = await _submit(instance, runtime, intent, rng_factory=server_rng)
+    assert outcome.ok, outcome.error
+
+    committed = outcome.result["resolved_event_batches"][0]
+    assert dice_commit.is_batch_recorded(instance, committed) is True
+    assert dice_commit.is_batch_recorded(
+        instance, {**committed, "batch_id": "batch_not_committed_yet"},
+    ) is False
 
 
 @pytest.mark.asyncio

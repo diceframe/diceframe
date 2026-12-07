@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from typing import Any
 
-from src.engine.dice_commit import intent_rng, stamp_dice_provenance
+from src.engine.dice_commit import intent_rng, is_batch_recorded, stamp_dice_provenance
 from src.engine.modules import session_stats
 from src.localization.messages import t
 from src.engine.staged_transaction import (
@@ -96,9 +96,9 @@ async def plan_and_commit(
             if not isinstance(batch, dict):
                 return {"ok": False, "code": "INVALID_EVENT_BATCH", "error_code": "INVALID_EVENT_BATCH", "error": t("webui.services.hosted_combat.invalid_event_batch")}
             # 在 apply 之前写来源：apply 会把事件抄进 ledger，之后再改只改到响应副本。
-            # 重放批次不重盖章——它带着第一次提交的来源，改它既伪造审计，也会让
-            # 内容摘要与 ledger 里那一份对不上。
-            if not initial.get("replayed"):
+            # 判据是账本，不是 ``initial["replayed"]``——远程 runtime 命中收据时
+            # 不返回那个键，而重盖章会让内容摘要与账本不符。
+            if not is_batch_recorded(staged, batch):
                 stamp_dice_provenance(batch, provenance)
             before_apply = snapshot_domain_projection(staged)
             applied = runtime.apply_event_batch(staged, batch)

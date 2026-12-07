@@ -16,6 +16,7 @@ from typing import Any
 from src.engine.dice_commit import (
     SERVER_PROVENANCE,
     Provenance,
+    is_batch_recorded,
     stamp_dice_provenance,
 )
 from src.engine.dice_identity import strip_entropy
@@ -311,8 +312,10 @@ def execute_sequential_plan(
             },
         })
         # 一个计划的每一步都属于同一次提交，所以共用调用方给的来源；在 apply 之前
-        # 写，否则只剩响应副本上有来源、ledger 里没有。
-        stamp_dice_provenance(batch, provenance)
+        # 写，否则只剩响应副本上有来源、ledger 里没有。已落账的批次不写：
+        # 它带着第一次提交时的那份来源，改写会让内容摘要与账本不符。
+        if not is_batch_recorded(staged, batch):
+            stamp_dice_provenance(batch, provenance)
         before_step = snapshot_domain_projection(staged)
         try:
             applied = runtime.apply_event_batch(staged, batch)

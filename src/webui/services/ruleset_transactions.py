@@ -20,7 +20,7 @@ from typing import Any
 import weakref
 
 from src.engine import module_hooks
-from src.engine.dice_commit import intent_rng, stamp_dice_provenance
+from src.engine.dice_commit import intent_rng, is_batch_recorded, stamp_dice_provenance
 from src.engine.modules import session_stats
 from src.engine.staged_transaction import (
     StagedGameTransaction,
@@ -286,9 +286,10 @@ async def execute_intent_transaction(
                     ),
                 )
             # apply 会把事件抄进 ledger：来源必须在这之前写上。
-            # 重放批次**不能**重盖章：它带着第一次提交时的来源，改它等于伪造审计
-            # （"这些骰来自这份新熵"），而且会让内容摘要与 ledger 里那一份不符。
-            if not resolved.get("replayed"):
+            # 判据是**账本**，不是 ``resolved["replayed"]``：远程 runtime 命中收据后
+            # 只回子进程算出的原始批次，那个批次没有 ``replayed`` 键，也没有来源。
+            # 据此重盖章会让内容摘要与账本不符，一次正常重试变成 ``INTENT_REJECTED``。
+            if not is_batch_recorded(staged, batch):
                 stamp_dice_provenance(batch, provenance)
             before_apply = snapshot_domain_projection(staged)
             applied = runtime.apply_event_batch(staged, batch)

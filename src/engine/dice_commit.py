@@ -110,6 +110,13 @@ class CommittedRng:
             # 改变后续整条流，而这个问题本身没有不确定性。
             return low
         bits = 256
+        if span > (1 << bits):
+            # 一块 256 位装不下这个区间时 limit 会算成 0，拒绝采样永不接受、
+            # 在 while 里空转。骰子够不到这里（最大也就 d100），但 randint 是
+            # 公开契约，静默挂死比抛错糟糕得多。
+            raise ValueError(
+                f"range of randint({low}, {high}) is wider than one 256-bit block",
+            )
         limit = (1 << bits) - ((1 << bits) % span)
         while True:
             value = self._block()
@@ -240,11 +247,12 @@ def intent_rng(
     return rng, Provenance(source, rng.entropy_digest)
 
 
-#: 事件上"这颗骰"的三种既有写法。``roll_id`` 是一次判定的身份，``rolls`` 是骰面组，
-#: ``roll`` 是单颗标量——三者都有真实发射点（例如 ``dnd2024.combat.player_joined``
-#: 只带 ``roll``，``resource.changed`` 只带 ``rolls``），漏掉任何一种都会让某类骰
+#: 事件上"这颗骰"的既有写法。``roll_id`` 是一次判定的身份，``rolls`` 是骰面组，
+#: ``roll`` 是单颗标量，``initiative_rolls`` 是开局那一批先攻骰——四者都有真实发射点
+#: （``dnd2024.combat.player_joined`` 只带 ``roll``，``resource.changed`` 只带 ``rolls``，
+#: ``dnd2024.combat.started`` 只带 ``initiative_rolls``），漏掉任何一种都会让某类骰
 #: 在审计里没有来源。
-_DICE_EVENT_KEYS = ("roll_id", "rolls", "roll")
+_DICE_EVENT_KEYS = ("roll_id", "rolls", "roll", "initiative_rolls")
 
 
 def stamp_dice_provenance(
@@ -273,12 +281,30 @@ def stamp_dice_provenance(
         event["entropy_digest"] = provenance.digest
 
 
-def stamp_batches(
-    batches: Any, provenance: Provenance = SERVER_PROVENANCE,
-) -> None:
-    """``stamp_dice_provenance`` over a list, skipping anything that isn't a batch."""
+def is_batch_recorded(instance: Any, batch: Any) -> bool:
+    """Whether this batch already sits in the instance's ledger.
 
-    if not isinstance(batches, list):
-        return
-    for batch in batches:
-        stamp_dice_provenance(batch, provenance)
+    这是"该不该盖章"的**权威**判据，不是 ``resolve_intent`` 返回的 ``replayed`` 标记。
+    远程 runtime 命中 probe 收据后只把子进程算出的原始批次回给宿主，那个批次没有
+    ``replayed`` 键，也没有 ``entropy_source``——如果据此重新盖章，账本里已落账的那份
+    与这次的内容摘要就对不上，``apply_event_batch`` 会判 ``batch_id conflicts with
+    recorded events``。一次正常的网络重试于是变成一次失败的行动。
+
+    账本查不到（新批次）才盖章：它的来源确实还没人写过。
+    """
+
+    if not isinstance(batch, dict):
+        return True
+    batch_id = str(batch.get("batch_id") or "")
+    if not batch_id:
+        # 没有 id 就没有身份可比。``validate_batch`` 要求它存在，走到这里说明
+        # 调用方在 apply 之前问——按"还没落账"处理，让来源照常写上。
+        return False
+    ledger = ruleset_runtime.event_ledger(instance)
+    finder = getattr(ledger, "find_batch", None)
+    if callable(finder):
+        return finder(batch_id) is not None
+    return any(
+        isinstance(item, dict) and str(item.get("batch_id") or "") == batch_id
+        for item in ledger
+    )
