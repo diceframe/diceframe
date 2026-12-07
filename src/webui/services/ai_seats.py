@@ -11,20 +11,50 @@ from src.ai_providers import resolve_provider
 from src.engine import module_hooks
 from src.engine.game_instance import GameState
 from src.engine.modules.ai_seats import (
-    STYLES, configuration_token, effective_settings, record_outcome, restore_settings, settings_state, update_settings, validate_settings,
+    DEFAULT_SPEECH_MODE, SPEECH_MODES, STYLES, configuration_token, effective_settings,
+    record_outcome, restore_settings, settings_state, update_settings, validate_settings,
 )
 from src.engine.player_control import get_control
+from src.engine.roleplay_profile import normalize_roleplay_profile
 from src.llm.client import LLMClient, ProviderConfig
 from src.llm.seat_policy import SeatGeneration
 from src.network_proxy import effective_proxy_url
 
 STYLE_PROMPTS = {
-    "character": "Follow the character's established personality and motives.",
+    "character": "Follow the character's established personality, voice, and motives.",
     "concise": "Be concise: express one concrete attempt in one short sentence.",
     "cautious": "Prefer cautious approaches when consistent with the character and known facts.",
-    "bold": "Prefer bold approaches when consistent with the character and known facts.",
-    "supportive": "Prefer supporting the group when consistent with the character and known facts.",
+    "bold": "Prefer bold, decisive approaches when consistent with the character and known facts.",
+    "supportive": "Prefer supporting and coordinating with teammates when consistent with the character and known facts.",
+    "inquisitive": "Prefer probing details, asking pointed questions, and inspecting surroundings when consistent with the character.",
+    "dramatic": "Lean into expressive roleplay, vivid emotional reactions, and dramatic tension while staying faithful to the character.",
 }
+
+SPEECH_MODE_PROMPTS = {
+    "action_and_dialogue": (
+        "Blend your concrete physical attempt with one brief, natural line of spoken dialogue "
+        "or in-character vocal reaction that reflects how this character actually talks—avoid robotic reports."
+    ),
+    "action_only": (
+        "Describe only the concrete physical attempt cleanly without extra spoken dialogue."
+    ),
+}
+
+
+def _compose_seat_style_prompt(view: dict[str, Any]) -> str:
+    parts: list[str] = []
+    style_text = STYLE_PROMPTS.get(str(view.get("style") or "character"), "")
+    if style_text:
+        parts.append(style_text)
+    speech_mode = str(view.get("speech_mode") or DEFAULT_SPEECH_MODE)
+    if str(view.get("style") or "") != "concise":
+        sm_text = SPEECH_MODE_PROMPTS.get(speech_mode, "")
+        if sm_text:
+            parts.append(sm_text)
+    custom_note = str(view.get("custom_note") or "").strip()
+    if custom_note:
+        parts.append(f"Session-specific roleplay note (tone & behavior only, never alters rules): {custom_note}")
+    return " ".join(parts)
 
 
 class AISeatRuntime:
@@ -64,7 +94,9 @@ class AISeatRuntime:
             reason = "model_not_chat"
         view = {"ready": not reason, "reason": reason, "provider_ref": ref,
                 "provider_name": entry.get("name", ref) if entry else ref,
-                "model": model or "", "style": policy["style"]}
+                "model": model or "", "style": policy["style"],
+                "speech_mode": policy.get("speech_mode") or DEFAULT_SPEECH_MODE,
+                "custom_note": policy.get("custom_note") or ""}
         return view, connection
 
     def validate_selection(self, instance: Any, raw: Any, uid: str | None) -> None:
@@ -127,7 +159,7 @@ class AISeatRuntime:
                     request_timeout_seconds=float(config.get("model_request_timeout_seconds", 120)))
             except (TypeError, ValueError):
                 unavailable_reason = "provider_unconfigured"
-        return SeatGeneration(client, STYLE_PROMPTS.get(view.get("style", "character"), ""),
+        return SeatGeneration(client, _compose_seat_style_prompt(view),
                               unavailable_reason, guard, finish)
 
     def project(self, instance: Any) -> dict[str, Any]:
@@ -153,7 +185,9 @@ class AISeatRuntime:
                 settings = validate_settings(overrides.get(uid, {}))
             except ValueError:
                 settings = {}
+            player_sheet = (instance.players.get(uid) or {}).get("character_sheet") or {}
             seats[uid] = {**view, "settings": settings,
+                "roleplay_profile": normalize_roleplay_profile(player_sheet.get("roleplay_profile")),
                 "inherits": uid not in overrides,
                 "generating": self._generating.get((instance.run_id, uid), 0) > 0,
                 "last_outcome": deepcopy(last), "retry_reason": retry_block(instance, uid)}
@@ -166,6 +200,7 @@ class AISeatRuntime:
             providers.append({"id": entry["id"], "name": entry.get("name", entry["id"]), "models": models})
         return {"ok": True, "revision": revision, "defaults": deepcopy(defaults),
                 "seats": seats, "providers": providers, "styles": list(STYLES),
+                "speech_modes": list(SPEECH_MODES),
                 "application": {"provider_ref": str(self._config_state().get("llm_provider_ref") or ""),
                                 "model": str(self._config_state().get("model") or "")},
                 "combat_policy": "model_choice_with_rules_fallback"}

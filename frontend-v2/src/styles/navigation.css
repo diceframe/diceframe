@@ -210,6 +210,73 @@
   font-size: 17px;
 }
 
+.desktop-nav-divider {
+  width: 1px;
+  height: 16px;
+  align-self: center;
+  margin: 0 6px;
+  background: var(--df-border-soft);
+  opacity: 0.85;
+  flex: 0 0 auto;
+}
+
+.header-town-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--df-border-soft);
+  background: transparent;
+  color: var(--df-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.header-town-entry:hover {
+  color: var(--df-text);
+  border-color: var(--df-border);
+  background: color-mix(in srgb, var(--df-surface-2) 72%, transparent);
+}
+
+.header-town-entry.active {
+  color: var(--df-accent-strong);
+  border-color: color-mix(in srgb, var(--df-accent) 42%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-accent) 10%, transparent);
+}
+
+.header-actions-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--df-border-soft);
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.desktop-nav-link-beta {
+  gap: 5px;
+}
+
+.nav-beta-tag {
+  font-style: normal;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--df-accent-strong);
+  background: color-mix(in srgb, var(--df-accent) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--df-accent) 34%, transparent);
+}
+
 .nav-update-dot {
   width: 7px;
   height: 7px;
@@ -1003,5 +1070,14 @@
 @media (max-width: 800px) {
   .content-workspace[data-workspace="content"] .content-workspace-nav > a, .content-workspace[data-workspace="management"] .content-workspace-nav > a {
     min-height: 44px;
+  }
+}
+
+
+@media (max-width: 800px) {
+  /* The mobile bottom bar already carries the Worlds entry; the header must
+     stay narrow enough for 320px phones. */
+  .header-town-entry {
+    display: none;
   }
 }

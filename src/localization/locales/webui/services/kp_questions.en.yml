@@ -11,3 +11,8 @@
   question_required: "Enter the question for the GM"
   run_read_only: "This run is read-only"
   visibility_invalid: "Invalid visibility for the question"
+  negotiation_limit_reached: "This appeal reached its turn limit; accept the verdict or proceed to the next round"
+  appeal_round_limit_reached: "You have reached this round's appeal limit (max 2 per round); advance the round first"
+  ruling_memo_required: "There is no ruling memo to adopt"
+  ruling_round_limit_reached: "You have already reached the table-talk ruling limit for this round"
+  ruling_save_failed: "Could not save the adopted ruling memo right now; try again later"

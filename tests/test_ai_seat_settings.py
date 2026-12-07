@@ -78,7 +78,13 @@ def test_inheritance_round_trip_and_no_credentials_in_save():
     set_settings(inst, {"provider_ref": "other", "model": "large", "style": "cautious"})
     set_settings(inst, {"style": "bold"}, "a")
     restored = GameInstance.from_dict(copy.deepcopy(inst.to_dict()))
-    assert effective_settings(restored, "a") == {"provider_ref": "other", "model": "large", "style": "bold"}
+    assert effective_settings(restored, "a") == {
+        "provider_ref": "other",
+        "model": "large",
+        "style": "bold",
+        "speech_mode": "action_and_dialogue",
+        "custom_note": "",
+    }
     assert effective_settings(restored, "b")["style"] == "cautious"
     clients = []
     view = runtime(config(), clients).project(restored)
@@ -86,6 +92,52 @@ def test_inheritance_round_trip_and_no_credentials_in_save():
     assert "SECRET-KEY" not in json.dumps(restored.to_dict())
     assert "base_url" not in json.dumps(view)
     assert "api_key" not in json.dumps(view)
+
+
+def test_roleplay_profile_speech_mode_and_custom_note_flow_into_ai_player_prompt():
+    from src.commands.ai_player import build_ai_player_prompt
+    from src.engine.roleplay_profile import validate_roleplay_profile
+
+    inst = table()
+    rp = validate_roleplay_profile({
+        "speech_styles": ["sharp_witted", "爱引经据典"],
+        "catchphrase": "按理来说……",
+        "social_tendency": "嘴硬心软，总替队友兜底",
+        "sample_lines": "“别急着推门——你听见里面齿轮停下的声音了吗？”",
+    })
+    assert rp is not None
+    inst.players["a"]["character_sheet"] = {"background": "钟表匠", "roleplay_profile": rp}
+
+    set_settings(
+        inst,
+        {"style": "inquisitive", "speech_mode": "action_and_dialogue", "custom_note": "这一幕格外警惕机关"},
+        "a",
+    )
+    eff = effective_settings(inst, "a")
+    assert eff["style"] == "inquisitive"
+    assert eff["speech_mode"] == "action_and_dialogue"
+    assert eff["custom_note"] == "这一幕格外警惕机关"
+
+    rt = runtime(config(), [])
+    view = rt.project(inst)
+    assert view["seats"]["a"]["roleplay_profile"] == rp
+    assert "inquisitive" in view["styles"] and "dramatic" in view["styles"]
+    assert view["speech_modes"] == ["action_and_dialogue", "action_only"]
+
+    gen = rt.begin(inst, "a")
+    assert "这一幕格外警惕机关" in gen.style_prompt
+    assert "dialogue" in gen.style_prompt.lower()
+
+    prompt = build_ai_player_prompt(inst, "a")
+    assert "按理来说……" in prompt
+    assert "嘴硬心软" in prompt
+    assert "齿轮停下的声音" in prompt
+
+    # Reject bad speech_mode / oversized custom_note
+    with pytest.raises(ValueError):
+        set_settings(inst, {"speech_mode": "invalid_mode"}, "a")
+    with pytest.raises(ValueError):
+        set_settings(inst, {"custom_note": "x" * 201}, "a")
 
 
 @pytest.mark.parametrize("settings", [

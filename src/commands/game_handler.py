@@ -324,6 +324,20 @@ class GameHandler:
         """Answer table talk without entering the action or round pipeline."""
         return await self._kp_questions.answer(instance, actor_uid, question, visibility)
 
+    async def negotiate_kp_question(
+        self,
+        instance: GameInstance,
+        actor_uid: str,
+        message: str,
+        history: list[dict[str, str]] | None = None,
+        *,
+        topic: str = "",
+    ) -> dict:
+        """Run a bounded table-talk negotiation turn without mutating turn state."""
+        return await self._kp_questions.negotiate(
+            instance, actor_uid, message, history, topic=topic,
+        )
+
     # ---- 重置游戏 ----
 
     async def reset_game(self, instance: GameInstance) -> GameInstance:

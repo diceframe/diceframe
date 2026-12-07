@@ -43,7 +43,7 @@ describe('owner-only pairing entry in the app shell', () => {
     expect(publicBranch).not.toBe('')
     expect(publicBranch).not.toContain('DevicePairing')
     expect(publicBranch).not.toContain('ExperienceNavigation')
-    expect(appSource).toContain('const fullscreen = publicRoute')
+    expect(appSource).toContain('const fullscreen = computed(() => publicRoute.value || townFullscreen.value)')
   })
 
   it('treats join and shared play links as public routes', () => {

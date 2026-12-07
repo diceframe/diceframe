@@ -53,6 +53,7 @@ from src.engine.action_gate import (
 from src.engine.game_instance import GameInstance, GameState
 from src.engine.language import DEFAULT_LANGUAGE, localized_text
 from src.engine.player_control import ai_controlled_players, get_control
+from src.engine.roleplay_profile import format_roleplay_profile_prompt
 from src.engine.modules import room_access
 from src.llm.context_builder import build_player_safe_context
 from src.llm.failure import safe_failure_reason
@@ -205,9 +206,21 @@ def build_ai_player_prompt(instance: GameInstance, uid: str) -> str:
     """System prompt for one AI-hosted seat: a player, never the GM."""
 
     language = getattr(instance, "language", DEFAULT_LANGUAGE)
-    return localized_text(language, _ACTION_PROMPT).format(
+    base = localized_text(language, _ACTION_PROMPT).format(
         name=character_name(instance, uid), uid=uid,
     )
+    sheet = (instance.players.get(uid) or {}).get("character_sheet")
+    rp_block = format_roleplay_profile_prompt(
+        sheet.get("roleplay_profile") if isinstance(sheet, dict) else None
+    )
+    if rp_block:
+        base += (
+            "\n\nCharacter roleplay & speaking voice (from this character's sheet; "
+            "reflect this voice naturally in phrasing and dialogue while obeying every "
+            "constraint above and never altering rules or knowledge boundaries):\n"
+            + rp_block
+        )
+    return base
 
 
 def build_ai_player_request(instance: GameInstance, uid: str) -> str:

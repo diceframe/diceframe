@@ -22,6 +22,8 @@ DF Agent 的统一应用动作目录、动态 descriptor、有限服务端授权
 
 [ADR-0015：后端本地化契约](0015-backend-localization-contract.md) — `Accepted (local implementation; unreleased)`；后端用户可见文本的四条语言轴、身份与 display 分离、渲染边界、错误文案单一 authority，以及 verdict 词表码化。已落地：`check_verdict` code + 渲染边界 + 叙事一致性校验结构化（verdict 阶段一，`modules.checks` 仍 v1）；错误码单一 authority（§4，`error_payload`，`ERROR_CODE_MAP` 冻结，`worlds.py` / `characters.py` 已迁移）；两道 ratchet（§8，`audit_error_codes.py` 与 `audit_localization.py`）。未落地：verdict 阶段二（`verdict_code` 转必需 + `modules.checks` v1→v2 / instance schema 48→49）；剩余约 382 处逐模块错误码迁移。
 
+[ADR-0017：世界志（Worlds）独立 AI 小镇运行时与生态桥接边界](0017-worlds-independent-town-runtime.md) — `Accepted (local implementation; unreleased)`；AI 模拟小镇采用独立 `src/town/` SQLite WAL 运行时、`/town` 全屏游戏外壳与只读 DF 角色卡/世界书桥接，不侵入 TRPG `GameInstance` 与规则集。
+
 以下记录仍是提案：
 
 - [ADR-0005：通用底座、玩法拼装与具体游戏](0005-composable-game-platform.md) — 拆能力部分 `Accepted`（轨道 R 已落地）；组合层部分保持 `Proposed`，触发条件已满足（见 ADR-0010），契约从实现中归纳。

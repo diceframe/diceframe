@@ -46,7 +46,7 @@ PROFILE_FIELDS = frozenset({
     "flaws",
     "notes",
 })
-PROFILE_PATCH_FIELDS = frozenset({"character_name", "portrait", "profile"})
+PROFILE_PATCH_FIELDS = frozenset({"character_name", "portrait", "profile", "roleplay_profile"})
 MAX_CHARACTER_NAME_CHARS = 120
 
 
@@ -307,6 +307,14 @@ def _validate_profile_patch(
         except ValueError as exc:
             raise RulesetCharacterOperationError("INVALID_CHARACTER_PROFILE", str(exc)) from exc
 
+    if "roleplay_profile" in patch:
+        from src.engine.roleplay_profile import validate_roleplay_profile
+
+        try:
+            result["roleplay_profile"] = validate_roleplay_profile(patch.get("roleplay_profile"))
+        except ValueError as exc:
+            raise RulesetCharacterOperationError("invalid_roleplay_profile", str(exc)) from exc
+
     if "profile" in patch:
         raw_profile = patch.get("profile")
         if not isinstance(raw_profile, dict):
@@ -399,6 +407,12 @@ def _apply_profile(
             updated.pop("portrait", None)
         else:
             updated["portrait"] = portrait
+    if "roleplay_profile" in validated:
+        roleplay_profile = validated["roleplay_profile"]
+        if roleplay_profile is None:
+            updated.pop("roleplay_profile", None)
+        else:
+            updated["roleplay_profile"] = roleplay_profile
     return updated, name
 
 

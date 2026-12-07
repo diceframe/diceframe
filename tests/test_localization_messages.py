@@ -6,6 +6,7 @@ import ast
 import asyncio
 import re
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -149,6 +150,24 @@ def test_default_language_keeps_the_original_chinese() -> None:
     assert request_language() == ""
     assert t("webui.errors.game_not_found") == "游戏不存在"
     assert t("webui.errors.game_not_found", "zh-CN") == "游戏不存在"
+
+
+def test_catalog_initialization_is_thread_safe() -> None:
+    # A fresh server can receive several requests before the first catalog load
+    # completes. Every request must observe one complete catalog, never the
+    # partially-mutated python-i18n globals from another request.
+    with messages._load_lock:
+        messages._loaded = False
+        messages._translations.container.clear()
+    try:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            rendered = list(pool.map(
+                lambda _index: t("webui.errors.game_not_found", "en"),
+                range(64),
+            ))
+        assert rendered == ["Game not found"] * 64
+    finally:
+        messages.reload()
 
 
 def test_explicit_language_wins_and_other_locales_fall_back_to_english() -> None:

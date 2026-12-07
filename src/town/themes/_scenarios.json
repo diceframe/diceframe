@@ -1,0 +1,340 @@
+{
+  "slice_of_life": {
+    "title": "悠闲慢生活",
+    "hook": "没有倒计时，也没有凶案与淘汰。伴着晨雾与炊烟逛集市、喝茶听八卦、造几座喜欢的 3D 院落，在四季晴雨与灯火间看居民们自在地过日子。",
+    "phases": [
+      "晨间 · 集市茶香",
+      "午后 · 闲逛串门",
+      "傍晚 · 篝火夜话",
+      "星夜 · 慢享时分"
+    ],
+    "clues": [],
+    "beats": [
+      {
+        "action": "端着一杯刚泡好的热茶靠在木栏边笑起来",
+        "speech": "今天天气真舒服，集市那边刚摆出新鲜烘焙和时令花束，要不要一起去逛两圈？",
+        "innerThought": "难得这么清闲，下午正好去河边晒晒太阳。",
+        "hearsay": "集市今早格外热闹，街坊们都在夸新出炉的点心香。",
+        "mood": "happy"
+      },
+      {
+        "action": "拍了拍长椅旁的空位，招呼路过的熟人坐下",
+        "speech": "听说镇上最近又添了新建筑和好去处，晚上点起灯笼肯定特别好看。",
+        "innerThought": "回头也约上三五好友，晚饭后围着篝火聊聊天吧。",
+        "hearsay": "居民们津津乐道地聊起镇里的新变化和晚间的聚会。",
+        "mood": "happy"
+      },
+      {
+        "action": "望着晚霞和渐次亮起的街灯，轻轻伸了个懒腰",
+        "speech": "忙活了一整天，就盼着这会儿吹吹晚风、听大伙说说新鲜趣事，什么烦心事都抛脑后啦。",
+        "innerThought": "有这样一个安稳热闹的小镇真好。",
+        "hearsay": "暮色降临，广场灯火通明，处处都是轻松的谈笑声。",
+        "mood": "happy"
+      }
+    ]
+  },
+  "mystery": {
+    "title": "密室失窃疑云",
+    "hook": "一场突如其来的失窃案打破了镇上的宁静。关键信物在昨夜不翼而飞，每一位居民都有各自的秘密与动机——通过侦查、洞悉、话术与潜行搜集 4 条线索，当面出示证物击破谎言，在危机倒计时归零前指认真凶！",
+    "phases": [
+      "第一幕 · 案发暗流",
+      "第二幕 · 现场搜证",
+      "第三幕 · 质证交锋",
+      "终幕 · 真相大白"
+    ],
+    "clues": [
+      {
+        "id": "clue_broken_seal",
+        "title": "案发处残留的断裂封蜡",
+        "detail": "角落里落着半枚沾有油墨与松烟的暗红封蜡，说明有人昨夜匆忙拆封过密件。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_muddy_boot",
+        "title": "后门门槛的湿泥脚印",
+        "detail": "一道与镇上寻常鞋底不同的泥印，一直延伸到广场东侧的廊檐下。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_torn_note",
+        "title": "火盆旁未烧尽的残页",
+        "detail": "残纸上隐约写着约定交接的时辰，笔迹明显经过刻意伪装。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_hidden_key",
+        "title": "暗格里的备用铜匙",
+        "detail": "有人提前配了一把能打开内室暗锁的黄铜钥匙，齿痕还带着新锉的亮光。",
+        "unlocked": false
+      }
+    ],
+    "beats": [
+      {
+        "action": "压低声音打量着四周往来的脚步",
+        "speech": "昨夜失窃的东西非同小可，你当时真的老老实实待在屋里没出门？",
+        "innerThought": "这人眼神闪躲，鞋边还沾着河岸的新泥，肯定隐瞒了什么。",
+        "hearsay": "镇上开始互相盘问昨夜的不在场证明。",
+        "clueUnlocked": "clue_broken_seal",
+        "mood": "serious"
+      },
+      {
+        "action": "翻看着手中半截沾灰的纸角",
+        "speech": "门锁根本没有撬痕，除非是熟人拿了备用钥匙，否则绝进不去！",
+        "innerThought": "如果能找到那把备用钥匙，真相就藏不住了。",
+        "hearsay": "有人怀疑失窃案是镇内熟人所为。",
+        "clueUnlocked": "clue_muddy_boot",
+        "mood": "surprised"
+      },
+      {
+        "action": "在长椅旁装作漫不经心地试探",
+        "speech": "别急着把脏水泼我身上，昨晚子时有人往公告栏方向溜过去，我可是瞥见背影了。",
+        "innerThought": "先抛个烟雾弹，看看谁最先沉不住气。",
+        "hearsay": "有人声称昨夜子时见过鬼祟身影经过广场。",
+        "clueUnlocked": "clue_torn_note",
+        "mood": "serious"
+      },
+      {
+        "action": "轻敲桌面，目光锐利地盯着对方",
+        "speech": "时间线对不上了——你说你在酒馆歇脚，可掌柜分明说你半夜出去了一刻钟。",
+        "innerThought": "再逼问一句，或许就能套出真正的动机。",
+        "hearsay": "广场上爆发了一场关于时间线破绽的争执。",
+        "clueUnlocked": "clue_hidden_key",
+        "mood": "serious"
+      }
+    ]
+  },
+  "werewolf": {
+    "title": "狼影议事之夜",
+    "hook": "夜幕降临，镇外传来低沉狼嚎。居民之中已有两人悄然染上狼影——白天各自串联试探、寻找破绽，黄昏全镇投票放逐嫌疑人，入夜后狼人猎杀、预言家查验、女巫与守卫暗中博弈！",
+    "phases": [
+      "白天 · 社交串联试探",
+      "黄昏 · 议事放逐投票",
+      "暗夜 · 狼影出没博弈",
+      "黎明 · 昨夜战报揭晓"
+    ],
+    "clues": [
+      {
+        "id": "clue_ww_claw",
+        "title": "门框上的深灰兽毛与抓痕",
+        "detail": "昨夜有人从后窗翻出，木框上刮落了一撮带寒气的深灰兽毛。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_ww_vial",
+        "title": "灶台暗格里的银色药瓶",
+        "detail": "有人偷偷藏了一瓶能起死回生的草药解毒剂。",
+        "unlocked": false
+      }
+    ],
+    "beats": [
+      {
+        "action": "压低帽檐，悄悄凑近低语",
+        "speech": "今天黄昏投票我打算先保你一轮，但你得告诉我昨晚你到底听见了什么动静。",
+        "innerThought": "先试探一下他的反应，看看是不是在装好人带节奏。",
+        "hearsay": "几位居民正在暗中串联黄昏投票意向。",
+        "clueUnlocked": "clue_ww_claw",
+        "mood": "serious"
+      },
+      {
+        "action": "环顾广场人群，神色凝重",
+        "speech": "别被表面老实的人骗了！刚才有人一直急着转移话题，越急越像狼！",
+        "innerThought": "如果预言家今晚能验一验那位，明天局面就明朗了。",
+        "hearsay": "广场上围绕谁在刻意带节奏展开激烈交锋。",
+        "clueUnlocked": "clue_ww_vial",
+        "mood": "surprised"
+      },
+      {
+        "action": "双手插袖，意味深长地笑了笑",
+        "speech": "晚上风大，守卫最好看紧点，别让狼人把会说话的人全刀光了。",
+        "innerThought": "今晚必须想办法活过暗夜阶段。",
+        "hearsay": "居民们忧心忡忡地议论着今晚的暗夜动向。",
+        "mood": "serious"
+      }
+    ]
+  },
+  "battle_royale": {
+    "title": "五圈涨潮大逃杀",
+    "hook": "四周海潮步步逼近，五圈涨潮将在数日内吞没外围！唯有不断搜刮漂流补给、结盟或交锋淘汰对手，撑到救援船抵达中央高地的最终幸存者才能生还！",
+    "phases": [
+      "第一圈 · 抢滩搜刮补给",
+      "第二圈 · 潮水逼近结盟",
+      "第三圈 · 暗夜抢夺武装",
+      "终圈 · 高地决胜登船"
+    ],
+    "clues": [
+      {
+        "id": "clue_br_flare",
+        "title": "潮线旁的求生信号筒",
+        "detail": "木箱里藏着救援船的接应频率与最终安全圈坐标。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_br_crate",
+        "title": "失事船只的军备补给清单",
+        "detail": "上面记录着鱼叉、短刃与急救包散落的方位。",
+        "unlocked": false
+      }
+    ],
+    "beats": [
+      {
+        "action": "抹了把脸上的潮气，警惕地握紧手中家伙",
+        "speech": "外圈已经涨水了！这只补给箱里的急救包和武器，咱俩是平分还是现在就动手？",
+        "innerThought": "先假装合作拿到补给，等进决赛圈再说。",
+        "hearsay": "有人在外圈岸边为了补给箱险些拔刃相向。",
+        "clueUnlocked": "clue_br_flare",
+        "mood": "serious"
+      },
+      {
+        "action": "指向正在收紧的潮水边界",
+        "speech": "救援船只接最后的生还者，现在孤身一人肯定熬不过下一圈涨潮，要不要暂时结伴？",
+        "innerThought": "结盟可以挡枪，但绝不能把后背完全交给别人。",
+        "hearsay": "几位幸存者正在密谋临时结盟应对下一圈涨潮。",
+        "clueUnlocked": "clue_br_crate",
+        "mood": "surprised"
+      },
+      {
+        "action": "冷眼扫过正在向高地聚集的人影",
+        "speech": "刚才那场交锋已经有人挂彩了，趁他们还没补血，咱们先占住中央高地！",
+        "innerThought": "只要守住制高点，救援船一到胜负已定。",
+        "hearsay": "幸存者们正加速向中央安全区聚拢。",
+        "mood": "serious"
+      }
+    ]
+  },
+  "council_vote": {
+    "title": "全镇议事公投博弈",
+    "hook": "一项关乎全镇命运的重大法案即将表决！三位候选执事各怀主张，你可以在白天四处游说拉票、听取广场演说、洞察每位选民的真实算盘，左右最终公投裁决！",
+    "phases": [
+      "第一阶段 · 白天游说拉票",
+      "第二阶段 · 广场公开演说",
+      "第三阶段 · 公开唱票表决",
+      "第四阶段 · 终局法案裁决"
+    ],
+    "clues": [
+      {
+        "id": "clue_cv_ledger",
+        "title": "候选人暗中许诺的利益清单",
+        "detail": "有人为了拉票，私下向几位大户许诺了减免税赋的条件。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_cv_swing",
+        "title": "摇摆选民的真实顾虑",
+        "detail": "镇上中立派其实最在意过桥税与夜禁是否影响自家生计。",
+        "unlocked": false
+      }
+    ],
+    "beats": [
+      {
+        "action": "热情地握住对方的手低声拉票",
+        "speech": "只要这一票投给我支持的候选人，下个月摊位税和修路费一定替你说话！",
+        "innerThought": "先把关键摇摆票稳住，广场演说时才能占上风。",
+        "hearsay": "候选人阵营正在街巷里紧锣密鼓地私下拉票。",
+        "clueUnlocked": "clue_cv_ledger",
+        "mood": "happy"
+      },
+      {
+        "action": "站在石阶上清了清嗓子，引来众人围观",
+        "speech": "诸位别听那些空头支票！这项议案关系到全镇明年的饭碗，投票前可得掂量清楚！",
+        "innerThought": "刚才那几个人脸色变了，看来我戳中了他们的痛处。",
+        "hearsay": "广场演说引来热议，几位选民开始动摇原本的立场。",
+        "clueUnlocked": "clue_cv_swing",
+        "mood": "serious"
+      },
+      {
+        "action": "皱眉盘算着各方的票数",
+        "speech": "现在两边票数咬得死紧，谁能说服最后那两位中立居民，谁就能拿下执事席位。",
+        "innerThought": "我也得趁唱票前再探探风向，免得站错队。",
+        "hearsay": "公投唱票临近，全镇都在猜测最终胜出者。",
+        "mood": "surprised"
+      }
+    ]
+  },
+  "relic_hunt": {
+    "title": "唯一秘宝争夺战",
+    "hook": "全镇仅此一件的稀世秘宝正秘密藏在某位居民的贴身口袋里！你可以打探风声锁定持有者，选择 80G 交涉换取、暗中潜行顺走，或与其结盟共守秘宝——小心其他野心家也会伺机抢夺！",
+    "phases": [
+      "第一幕 · 秘宝现世风声",
+      "第二幕 · 暗探口袋行踪",
+      "第三幕 · 交涉偷窃与结盟",
+      "终幕 · 秘宝花落谁家"
+    ],
+    "clues": [
+      {
+        "id": "clue_rh_rumor",
+        "title": "古董商留下的秘宝特征",
+        "detail": "那件唯一秘宝用油布裹着，走动时会发出极轻微的金属轻响。",
+        "unlocked": false
+      },
+      {
+        "id": "clue_rh_handover",
+        "title": "暗巷里的秘密接头传闻",
+        "detail": "有人曾出高价想买断秘宝，但持有者似乎更倾向找可信盟友共守。",
+        "unlocked": false
+      }
+    ],
+    "beats": [
+      {
+        "action": "眼珠一转，目光扫过对方的衣袋",
+        "speech": "听说那件唯一的镇宝就在咱们镇上某个人身上——你刚才捂着兜那么紧，藏着什么好东西呢？",
+        "innerThought": "要是真在他身上，今晚得想办法是买还是顺走。",
+        "hearsay": "关于唯一秘宝究竟藏在谁口袋里的传闻越传越烈。",
+        "clueUnlocked": "clue_rh_rumor",
+        "mood": "surprised"
+      },
+      {
+        "action": "警惕地后退半步，按住腰间暗袋",
+        "speech": "少打听不该打听的事！怀璧其罪的道理我懂，没点诚意或者靠谱盟友，谁也别想沾边。",
+        "innerThought": "太多双眼睛盯过来了，得尽快决定和谁结盟。",
+        "hearsay": "秘宝持有者愈发警觉，暗中防范着窃贼与说客。",
+        "clueUnlocked": "clue_rh_handover",
+        "mood": "serious"
+      },
+      {
+        "action": "神秘兮兮地凑近耳边",
+        "speech": "有人正准备花大价钱买断那件秘宝，你要是不趁早出手，很快就要易主了！",
+        "innerThought": "趁他们互相争抢，说不定我还能坐收渔利。",
+        "hearsay": "多位居民正在暗中角逐唯一秘宝的归属。",
+        "mood": "happy"
+      }
+    ]
+  },
+  "_npc_archetypes_zh": [
+    ["林墨", "钟表匠", "痴迷于精密机械，对镇上每一个子夜行人都过目不忘，曾悄悄让钟楼在午夜停摆。", "时间在这里很少真正静止。"],
+    ["沈砚", "测绘师", "熟知全镇暗巷与秘道，常用稀奇茶礼换取街坊隐秘风声。", "每条小巷深处都藏着第二扇门。"],
+    ["柳青", "绘灯师", "会在灯会丝灯上偷偷画下暗号，熟知街坊之间每一笔旧账，却从不提昔日师门。", "别只看灯火，留意灯影后面的东西。"],
+    ["秦霜", "药铺掌柜", "通晓草药解毒与脉象，温声细语却在药柜后藏着两本截然不同的账簿。", "脉象急促的人，多半藏着心事。"],
+    ["周伯安", "古玩商", "走遍南北收集残破传家宝，对任何官方说辞都抱有三分怀疑。", "旧铜器不会撒谎，它记得真正的主人。"],
+    ["唐小满", "传信少年", "跑遍渡口与广场的灵通耳目，风里雨里永远第一个带回镇外消息。", "客官，刚从桥头吹来的风声要不要听？"],
+    ["许清禾", "烘焙娘子", "黎明时总带着温柔笑意烤面包，耳朵却能捕捉酒馆里每一场暗中争执。", "刚出炉的热面包最容易让人松口。"],
+    ["陆守夜", "打更人", "正午补觉、雾起巡桥，见过太多白昼里装作体面的人在深夜奔走。", "越是安静的夜，藏着的声音越响。"],
+    ["苏晚晴", "旧书商", "随身布袋里夹着不知真假的陈年手札，总爱用残页交换别人的秘密。", "纸页泛黄了，但上面的名字不会骗人。"],
+    ["白子瑜", "观星学士", "常在阁楼记录天象与潮汐异常，坚信镇上的异变早有预兆。", "抬头看看云层，风向已经变了。"]
+  ],
+  "_npc_archetypes_en": [
+    ["Lin Mo", "Clockmaker", "Obsessed with precision; secretly stopped the belltower at midnight and remembers every visitor.", "Time rarely stands still here."],
+    ["Rowan", "Cartographer", "Maps forgotten shortcuts and trades rumors for rare tea leaves.", "Every alley hides a second door."],
+    ["Sera", "Lantern Painter", "Paints coded stories onto silk lanterns and knows everyone's old debt.", "Watch the shadows behind the paper glow."],
+    ["Bramwell", "Apothecary", "Speaks softly while keeping two separate ledgers hidden behind the herb jars.", "A bitter brew cures faster than excuses."],
+    ["Kael", "Antiquarian", "Collects broken heirlooms and doubts every official alibi in town.", "Old brass always remembers its owner."],
+    ["Yuna", "Courier", "Always first to hear news from outside the valley; fiercely loyal to friends.", "Rain never slows my boots."],
+    ["Tessa", "Baker", "Warm smile at dawn, sharp ears for every hushed tavern argument.", "Fresh bread loosens tight lips."],
+    ["Orin", "Night Watch", "Sleeps by noon and walks the bridges when fog rolls in.", "Quiet nights are always the loudest."],
+    ["Alden", "Bookseller", "Carries faded ledgers of dubious origin and trades pages for secrets.", "Paper yellows, yet ink never lies."],
+    ["Vesper", "Stargazer", "Logs tidal shifts and omens from the loft, convinced every storm is foretold.", "Look up at the clouds — the wind has turned."]
+  ],
+  "_lore_fallback_zh": [
+    ["地标", ["广场", "地标"], "{topic}的核心聚会地标，黄昏时分各路风声与交易都会在此汇集。"],
+    ["势力", ["商会", "盟约"], "潜伏在{topic}民间的隐秘行会，掌管着陈年账簿与人情往来。"],
+    ["禁忌", ["规矩", "宵禁"], "{topic}的老人常告诫外乡人：子夜钟声敲响后切莫独自踏入暗巷。"],
+    ["传闻", ["秘密", "线索"], "坊间私语称，上一场暴雨来临前有人在{topic}悄悄配过一把备用铜匙。"],
+    ["风物", ["特产", "信物"], "四方商旅跋涉千里，只为求购{topic}独有的手工器物与陈年茶礼。"]
+  ],
+  "_lore_fallback_en": [
+    ["Landmark", ["square", "landmark"], "The central landmark of {topic}, where rumors and bargains gather at dusk."],
+    ["Faction", ["guild", "pact"], "A quiet local circle within {topic} that guards old ledgers and unspoken favors."],
+    ["Taboo", ["rule", "night"], "Locals in {topic} warn strangers never to break the midnight curfew bell."],
+    ["Rumor", ["secret", "clue"], "Whispers say someone in {topic} forged a spare brass key before the last storm."],
+    ["Specialty", ["craft", "relic"], "Merchants travel miles for the signature craft and vintage tea of {topic}."]
+  ]
+}

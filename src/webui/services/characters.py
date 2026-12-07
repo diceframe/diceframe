@@ -973,6 +973,17 @@ async def _update_character_authority(
             cs.pop("voice_profile", None)
         else:
             cs["voice_profile"] = voice
+    if "roleplay_profile" in updates:
+        from src.engine.roleplay_profile import validate_roleplay_profile
+
+        try:
+            rp = validate_roleplay_profile(updates.pop("roleplay_profile"))
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc), "error_code": "invalid_roleplay_profile"}
+        if rp is None:
+            cs.pop("roleplay_profile", None)
+        else:
+            cs["roleplay_profile"] = rp
     explicit_hp_update = (
         "hp" in updates
         or "max_hp" in updates
@@ -1867,6 +1878,21 @@ async def _create_player_authority(dependencies: CharacterDependencies, inst: Ga
         "portrait": character.get("portrait", {}),
         "attr_points_max": total_points,
     }
+    raw_voice = character.get("voice_profile")
+    if raw_voice:
+        try:
+            clean_voice = _validated_voice_profile(raw_voice)
+            if clean_voice:
+                cs["voice_profile"] = clean_voice
+        except ValueError:
+            pass
+    raw_rp = character.get("roleplay_profile")
+    if raw_rp:
+        from src.engine.roleplay_profile import normalize_roleplay_profile
+
+        clean_rp = normalize_roleplay_profile(raw_rp)
+        if clean_rp:
+            cs["roleplay_profile"] = clean_rp
     if professional_character:
         cs["rule_binding"] = deepcopy(character["rule_binding"])
         cs["ruleset_character"] = deepcopy(character["ruleset_character"])

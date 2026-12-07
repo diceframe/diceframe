@@ -55,6 +55,8 @@ from src.webui.routes.game_gameplay_routes import (
     api_story_recap,
     api_gm_private_message,
     api_action,
+    api_kp_negotiate,
+    api_kp_negotiate_adopt,
     api_kp_question,
     _ruleset_gameplay_status,
     _ruleset_requester_is_gm,
@@ -222,6 +224,8 @@ def register_games(app: web.Application) -> None:
     app.router.add_post("/api/games/batch-delete", api_batch_delete_games)
     app.router.add_post("/api/games/{game_key}/action", api_action)
     app.router.add_post("/api/games/{game_key}/kp-question", api_kp_question)
+    app.router.add_post("/api/games/{game_key}/kp-negotiate", api_kp_negotiate)
+    app.router.add_post("/api/games/{game_key}/kp-negotiate/adopt", api_kp_negotiate_adopt)
     app.router.add_get("/api/games/{game_key}/table-talk", api_table_talk)
     app.router.add_get(
         "/api/games/{game_key}/available-actions", api_ruleset_available_actions

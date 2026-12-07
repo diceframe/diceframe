@@ -230,6 +230,21 @@ class WebAccessControl:
         # 本身（一次性 + 短 TTL）与 abuse_guard 的 login 级限流上。
         if request.method == "POST" and request.path == "/api/pairing/claim":
             return await handler(request)
+        if request.method == "GET" and request.path.startswith(
+            (
+                "/api/town/custom-sprites/",
+                "/api/town/custom-portraits/",
+                "/api/town/custom-assets/",
+                "/api/town/custom-maps/",
+                "/api/town/library/files/",
+            )
+        ):
+            return await handler(request)
+        if (
+            (request.path.startswith("/api/town/saves/") or request.path.startswith("/ws/town/"))
+            and (request.query.get("share") or request.headers.get("X-Town-Share"))
+        ):
+            return await handler(request)
         if access_password_configured and request.path.startswith("/api/"):
             if not owner_authenticated:
                 if share_active:

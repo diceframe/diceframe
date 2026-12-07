@@ -62,6 +62,8 @@ from src.webui.routes.security import register_security
 from src.webui.routes.speech import register_speech
 from src.webui.routes.sse import register_sse
 from src.webui.routes.system import register_system
+from src.town.service import TOWN_SERVICE_KEY, TownService
+from src.webui.routes.town import register_town
 from src.webui.routes.tunnel import register_tunnel
 from src.webui.routes.updater import register_updater
 from src.webui.routes.ui_actions import register_ui_actions
@@ -150,6 +152,7 @@ def create_app(dependencies: ApplicationDependencies) -> web.Application:
         dependencies.transport,
     )
     application[HONORS_SERVICE_KEY] = HonorsService(host_data)
+    application[TOWN_SERVICE_KEY] = TownService(dependencies.data_dir, dependencies.config_state)
     register_routes(application, dependencies)
     return application
 
@@ -172,6 +175,7 @@ def register_routes(
     register_legal(application)
     register_assistant(application)
     register_tunnel(application)
+    register_town(application)
     register_system(application)
     register_updater(application)
     register_launcher(application)

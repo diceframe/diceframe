@@ -68,6 +68,31 @@ describe('ProfessionalCharacterCenter', () => {
     wrapper.unmount()
   })
 
+  it('saves the roleplay & speaking style from the profile tab', async () => {
+    const wrapper = mount(ProfessionalCharacterCenter, {
+      props: {
+        character,
+        target: 'card',
+        cardId: 'card-1',
+        ruleId: 'dnd2024_srd',
+        language: 'zh-CN',
+      },
+      global: { stubs: { PortraitPicker: true } },
+    })
+
+    await wrapper.get('.center-tabs button:nth-child(2)').trigger('click')
+    expect(wrapper.find('.rp-editor').exists()).toBe(true)
+    await wrapper.get('.rp-toggle').trigger('click')
+    await wrapper.get('.rp-chip').trigger('click')
+    await wrapper.get('footer .primary').trigger('click')
+    await flushPromises()
+
+    const [path, request] = mocks.api.mock.calls[0]
+    expect(path).toBe('/character-cards/card-1/profile')
+    const body = JSON.parse(request.body)
+    expect(body.roleplay_profile.speech_styles).toContain('calm_terse')
+  })
+
   it('only submits profile fields', async () => {
     const wrapper = mount(ProfessionalCharacterCenter, {
       props: {
