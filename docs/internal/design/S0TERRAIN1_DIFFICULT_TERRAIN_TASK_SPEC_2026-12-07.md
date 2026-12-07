@@ -150,6 +150,8 @@ def movement_mode(speeds) -> str:
 
 ### 8.5 门禁（本机实数）
 
+以下数字是 `44b3658e6`（维护者评审修正之前）的实测；`47a237cec` 之后的现状见 §8.7 末段。
+
 - `ruff check src/ tests/ scripts/` 干净。
 - `mypy` 172 files 干净（`terrain.py` 已加入 `pyproject.toml` 的逐文件清单）。
 - `tests/rulesets/test_dnd2024_difficult_terrain.py` — 14 passed。
@@ -166,13 +168,58 @@ def movement_mode(speeds) -> str:
 **包**的边，而 `combat/__init__` 又把每个子模块都导入一遍，于是任何写 `from . import x` 的子模块
 都落进同一个 SCC；`terrain` 另外还直接问 `obscurement`"这一格在不在区域里"。报错是两条：
 `import cycle: [... terrain ...]` 加上 `stale import cycle allowlist entry (shrink baseline!)`。
-处理按该文件自己的惯例：把成员写进基线，并在注释里记明理由（旁边 `area_settlement` 的加入
-就是这么记的）——不是把 `obscurement` 的几何组装拆出去，换一张"看起来更干净"的依赖图。理由是
-定价发生在移动管线**内部**（`validation` / `resolution` / `pending_movement` 都调它），它本来
-就不该在管线旁边。
+
+> **这一条的处理判断是错的，已由 §8.7 更正。** 当时把成员写进基线并记明理由，理由是"定价发生在
+> 移动管线内部，所以它不该在管线旁边"。真正的成因是**假边**：把 `obscurement` 的
+> `from . import spatial` 换成叶子 import 之后，`obscurement` 与 `terrain` 一起离开了环，连带 11 个
+> "唯一回边经过 `obscurement`"的模块，**29 → 16**。基线不该被加长，该被缩短。
 
 **（4）`resolution.py` 以 1964 行越过体积棘轮。** 基线记 1862、松弛 100，上限 1962；本片加 8 行
 就跨线。这不是"更新基线"——main 上它已经 1950 行，本栈的 #1049–#1057 又加了 6 行，余量本来就
 只剩 12 行。处理：把 `if grid:` 里那段注释移进 `terrain.difficult_terrain_extra_ft` 的 docstring
 （"加价计在授权覆盖之前"本来就是定价函数的语义，不该只在调用点说一遍），调用压成一行，
 落回 1959 行。**下一片只要再动 `resolution.py`，必须先抽取**，余量只剩 3 行。
+
+### 8.7 维护者评审修正（EOEOY，`47a237cec`）
+
+本片合入前，维护者在分支头上叠了一笔 `fix(dnd2024): guard off-board terrain path sampling,
+fly-tie/form speeds, grant_move cost, and false SCC edge`（7 files，+239/−53）。它改对了四处、
+推翻了我上面 §8.6（3）的判断，同时自己带进来两条红。记在这里，因为"新增用例全绿"在这条链上
+第二次没兑现。
+
+**改对的四处（都是"用例全绿但语义没接上"）**
+
+1. **平手算飞。** `movement_mode` 原来是 `fly > walk`；走 30 / 飞 30 的 mephit 因此按步行付泥地价。
+   现在是 `fly > 0 and fly >= walk`——能飞的不走泥地，而预算两种算法都是 30，价格不该跟着"哪种算法"
+   变。用例 `test_a_creature_whose_fly_speed_equals_walk_is_priced_as_flying`。
+2. **形态的脚。** `movement_mode_of` 只读 `enemy["speeds"]`，没读 `form["speeds"]`。`view` 的投影
+   是"形态盖过原形"，我按原形的腿计价，飞行形态被当成步行。
+3. **越界坐标会变成一亿格路径。** `difficult_terrain_extra_ft` 无泥地、非 grid、坏 board、目标格
+   越界时都先返回 0；`validation` 也先 `fits_board` 再采样。他证明这一条的方式值得抄：用例把
+   `grid_path_cells` 换成直接 `AssertionError` 的桩，断言"压根没采样"，而不是断言结果。
+4. **额度校验的两处口径。** `resolution` 的 `_covered_by_move_allowance` 要覆盖**实际付的价**
+   （地形算在内）；`validation` 里没有 `cost_feet` 的 grant 按 `moved + ground_ft` 校验——原来
+   15 尺额度走 15 尺泥地（实付 30）会被放行。
+
+**SCC 的更正（§8.6（3））**
+
+`from . import spatial` 是一条假边：审计把 `from base import alias` 同时记成 `base` 与
+`base.alias`，所以它指向**包根**，而 `combat/__init__` 导入每个子模块。`obscurement` 自己在环里
+也只有这一个原因——我停在"`terrain` 要问 `obscurement`，所以必然在环里"，没有往下查一层。
+换成 `from .spatial import SpatialError, area_geometry, area_intersects_position, position_of`
+之后：`obscurement`、`terrain` 出环，`check_modes` / `environment` / `saving_throws` /
+`attack_resolution` / `check_windows` / `conditions` / `hit_resolution` / `reaction_spells` /
+`validation_attack` / `validation_choices` / `validation_forms` 一起出环，基线 **29 → 16**。
+
+**它自己带进来的两条红（在途，不是本片的结论）**
+
+- `tests/rulesets/test_dnd2024_attack_state.py::test_forceful_follow_move_refuses_the_wrong_direction_and_extra_distance`
+  由绿转红：`44b3658e6` 上该文件 33 passed，`47a237cec` 上 1 failed。根因是把 `move_cost`
+  （无符号）当成 `_covered_by_move_allowance` 的第三个参数传进去，而那个参数是**带符号的
+  `distance`**，函数用它的符号判方向（`(distance > 0) == (toward > 0)`）。theater 上没有 grid，
+  `move_cost = abs(distance)`，符号丢失，朝反方向的位移被判成"朝向目标"→ 不开借机窗口。
+  和 #1049 的 "a line in theater reaches its length, not zero" 是同一个盲点：用例只跑棋盘。
+- `validation.py` 在 **merge ref** 上是 1729 行，上限 1619+100=1719：main 的 1700 加本栈 +29。
+  本片自己贡献 11（1689 → 1700），他这一笔贡献 18（1700 → 1718），main 此后又长了 11。分支本地
+  是 1718（只差 1 行），合到 main 上就超。要么从 `validation.py` 抽一段出去，要么这条 PR 上不了。
+- `resolution.py` 现在是 1960 行（上限 1962）：他的 `covered` 重排净加 1 行，余量从 3 剩 2。
