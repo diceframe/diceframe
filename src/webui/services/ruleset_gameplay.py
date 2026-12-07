@@ -930,11 +930,18 @@ def _preview_seed(intent: dict[str, Any]) -> int:
 
     只取**机械字段**：`intent_id` / `expected_version` / `submitted_by` 被排除——
     客户端每次尝试都会换一个 id，同一个法术放在同一处就是同一次预览。
+
+    `entropy` / `entropy_source` 同样排除，而且理由更硬：熵是手势的指纹，若它参与
+    预览种子，预览就会随每次手势变化——玩家可以反复预览直到看见想要的骰面再提交，
+    "熵能被影响但不能被控制"当场失效。预览永远只用载荷机械字段，与那一次的流无关。
     """
 
     material = {
         key: value for key, value in intent.items()
-        if key not in {"intent_id", "expected_version", "submitted_by"}
+        if key not in {
+            "intent_id", "expected_version", "submitted_by",
+            "entropy", "entropy_source",
+        }
     }
     digest = hashlib.sha256(
         json.dumps(material, sort_keys=True, separators=(",", ":"), default=str)

@@ -10,6 +10,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 from src.engine import progression
+from src.engine.dice_commit import (
+    SERVER_PROVENANCE,
+    is_batch_recorded,
+    stamp_dice_provenance,
+)
 from src.engine.staged_transaction import fork_domain_state
 from src.rulesets.contracts import (
     AutomaticIntentRuntime,
@@ -120,6 +125,12 @@ def _apply_automatic_intent(runtime: Any, instance: Any, intent: dict, rng: Any)
     batch = resolved.get("event_batch")
     if not isinstance(batch, dict):
         raise ValueError("automatic intent returned no event batch")
+    # 自动阶梯是服务端席位：敌人、同伴、AI 托管的玩家席位。这里的骰与任何人的手势
+    # 无关，所以标 server——包括 AI 托管的那半个"玩家"。
+    # 已落账的批次不重写：远程 runtime 命中收据时会回一份没有来源的原始批次，
+    # 改写它会让内容摘要与账本不符。
+    if not is_batch_recorded(instance, batch):
+        stamp_dice_provenance(batch, SERVER_PROVENANCE)
     applied = runtime.apply_event_batch(instance, batch)
     if classify_apply_result(applied) != "applied":
         raise ValueError("automatic intent did not advance state")
@@ -189,6 +200,9 @@ def apply_director_automation(
         batch = resolved.get("event_batch")
         if not isinstance(batch, dict):
             raise ValueError("Director intent returned no event batch")
+        # Director 的提案也是服务端席位，与玩家手势无关。
+        if not is_batch_recorded(staged, batch):
+            stamp_dice_provenance(batch, SERVER_PROVENANCE)
         applied = runtime.apply_event_batch(staged, batch)
         if classify_apply_result(applied) != "applied":
             raise ValueError("Director intent did not advance state")

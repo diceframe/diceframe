@@ -7,6 +7,8 @@ from hashlib import sha256
 from json import dumps
 from typing import Any, Callable
 
+from src.engine.dice_identity import strip_entropy
+
 
 class EventBatchError(ValueError):
     """Raised when an event batch cannot be applied atomically."""
@@ -16,12 +18,19 @@ EventReducer = Callable[[dict[str, Any], dict[str, Any]], None]
 
 
 def stable_batch_id(intent: dict[str, Any], expected_version: int) -> str:
-    """Return one retry-stable identifier without trusting a client batch id."""
+    """Return one retry-stable identifier without trusting a client batch id.
+
+    熵不参与身份。它是"哪只手按的"，不是"问了什么"：若它参与，客户端一次网络重试
+    会带来一份新的熵、算出另一个 ``batch_id``，引擎随即判 ``INTENT_ID_CONFLICT``——
+    一次正常重试变成一次失败的攻击。
+    """
 
     intent_id = str(intent.get("intent_id") or "").strip()
     if not intent_id:
         raise EventBatchError("intent_id is required")
-    payload = dumps(intent, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    payload = dumps(
+        strip_entropy(intent), ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
     digest = sha256(f"{expected_version}:{intent_id}:{payload}".encode()).hexdigest()
     return f"batch_{digest[:32]}"
 

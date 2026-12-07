@@ -20,6 +20,7 @@ from typing import Any
 import weakref
 
 from src.engine import module_hooks
+from src.engine.dice_commit import intent_rng, is_batch_recorded, stamp_dice_provenance
 from src.engine.modules import session_stats
 from src.engine.staged_transaction import (
     StagedGameTransaction,
@@ -188,7 +189,11 @@ async def execute_intent_transaction(
                 and effective_requester in staged.players
                 and not module_hooks.seat_has_acted(staged, effective_requester)
             )
-            rng = rng_factory()
+            # 玩家这一次行动的熵。自动阶梯另起一个服务端源（见下面两处
+            # ``automatic_segment(..., rng_factory())``）：共用一条流会让玩家的熵
+            # 漂到敌人的骰上，而那正是"我一掷，哥布林就暴击"的来路。
+            player_rng, provenance = intent_rng(staged, prepared, rng_factory)
+            rng = player_rng
 
             if is_sequential:
                 if not isinstance(runtime, SequentialActionRuntime):
@@ -201,6 +206,7 @@ async def execute_intent_transaction(
                     )
                 sequential = execute_sequential_plan(
                     staged, runtime, prepared, effective_requester, requester_is_gm, rng,
+                    provenance=provenance,
                 )
                 if not isinstance(sequential, dict) or not sequential.get("ok"):
                     return _PlannedIntent(
@@ -247,7 +253,7 @@ async def execute_intent_transaction(
                         module_hooks.SEAT_ACTED, staged, effective_requester,
                         module_hooks.SEAT_SOURCE_INTENT,
                     )
-                automatic_batches, automatic_results = automatic_segment(runtime, staged, rng)
+                automatic_batches, automatic_results = automatic_segment(runtime, staged, rng_factory())
                 session_stats.touch(staged)
                 return _PlannedIntent(
                     "commit", prepared,
@@ -279,6 +285,12 @@ async def execute_intent_transaction(
                         t("webui.services.ruleset_gameplay.runtime_no_event_batch"),
                     ),
                 )
+            # apply 会把事件抄进 ledger：来源必须在这之前写上。
+            # 判据是**账本**，不是 ``resolved["replayed"]``：远程 runtime 命中收据后
+            # 只回子进程算出的原始批次，那个批次没有 ``replayed`` 键，也没有来源。
+            # 据此重盖章会让内容摘要与账本不符，一次正常重试变成 ``INTENT_REJECTED``。
+            if not is_batch_recorded(staged, batch):
+                stamp_dice_provenance(batch, provenance)
             before_apply = snapshot_domain_projection(staged)
             applied = runtime.apply_event_batch(staged, batch)
             outcome = classify_apply_result(
@@ -329,7 +341,7 @@ async def execute_intent_transaction(
                     module_hooks.SEAT_ACTED, staged, effective_requester,
                     module_hooks.SEAT_SOURCE_INTENT,
                 )
-            automatic_batches, automatic_results = automatic_segment(runtime, staged, rng)
+            automatic_batches, automatic_results = automatic_segment(runtime, staged, rng_factory())
             session_stats.touch(staged)
             resolved_batches = [
                 item for item in (resolved.get("resolved_event_batches") or [batch])

@@ -231,6 +231,16 @@ export interface CheckResult {
   skill?: string
   roll?: number
   rolls?: number[]
+  /**
+   * 这颗骰的熵从哪来：`gesture`/`timing` 是这次提交带上去的手势，
+   * `server` 是服务端源。旧存档与旧事件没有这个字段，按 `server` 读。
+   *
+   * 没有 `manual_attested`：实体骰申报是 R3，服务端当前不接受这个值，
+   * 客户端也不该先于服务端宣告一种它读不懂的来源。
+   */
+  entropy_source?: 'gesture' | 'timing' | 'server'
+  /** 熵的指纹（64 hex）；`server` 时为 null，原值从不落盘。 */
+  entropy_digest?: string | null
   modifier?: number
   modifier_breakdown?: string | null
   total?: number

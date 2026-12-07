@@ -1,4 +1,5 @@
 import { api } from '@/api/client'
+import { sampleGestureEntropy } from '@/lib/gestureEntropy'
 import type {
   JsonObject,
   RulesetAdvancementApplyResponse,
@@ -362,9 +363,15 @@ export function submitRulesetIntent(
   gameKey: string,
   intent: JsonObject,
 ): Promise<RulesetGameplayResponse> {
+  // 熵随确认一次提交，零额外往返。它不参与重试身份（服务端按 intent_id 收据），
+  // 所以重发同一个 intent 只会重放第一次的结果，不会重掷。
+  const gesture = intent.entropy === undefined ? sampleGestureEntropy() : null
+  const body: JsonObject = gesture
+    ? { ...intent, entropy: gesture.entropy, entropy_source: gesture.entropySource }
+    : intent
   return api<RulesetGameplayResponse>(
     `/games/${encodeURIComponent(gameKey)}/intents`,
-    { method: 'POST', body: JSON.stringify(intent) },
+    { method: 'POST', body: JSON.stringify(body) },
   )
 }
 

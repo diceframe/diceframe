@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from typing import Any
 
+from src.engine.dice_commit import intent_rng, is_batch_recorded, stamp_dice_provenance
 from src.engine.modules import session_stats
 from src.localization.messages import t
 from src.engine.staged_transaction import (
@@ -68,7 +69,12 @@ async def plan_and_commit(
         pending = await _next_automatic_intent(runtime, staged)
         if not pending or pending.get("actor_id") != f"player:{resume_uid}":
             return {"ok": True, "resumed": False, "reason": "not_this_seat"}
-    rng = rng_factory() if rng_factory is not None else random.SystemRandom()
+    def _server_rng() -> Any:
+        # 自动阶梯的熵：AI 托管的席位、敌人回合、同伴行动。它与提交者的手势无关，
+        # 所以每次都要一个**新的**服务端源，绝不复用玩家那条流。
+        return rng_factory() if rng_factory is not None else random.SystemRandom()
+
+    rng = _server_rng()
     chooser = HostedCombatChooser(runtime, seats)
     initial, batch, applied = {}, None, {}
     prepared_intent = deepcopy(initial_intent) if initial_intent is not None else None
@@ -80,12 +86,20 @@ async def plan_and_commit(
                     return prepare_error
                 if not isinstance(prepared_intent, dict):
                     return _rejection(None, "INVALID_INTENT_SHAPE", t("webui.services.hosted_combat.invalid_prepared_intent"))
-            initial = runtime.resolve_intent(staged, prepared_intent, rng)
+            # 玩家这一次行动用自己的熵；没有熵（或没有 intent_id）就退回服务端源，
+            # 并在事件上如实标 server。
+            player_rng, provenance = intent_rng(staged, prepared_intent, _server_rng)
+            initial = runtime.resolve_intent(staged, prepared_intent, player_rng)
             if not isinstance(initial, dict) or not initial.get("ok"):
                 return _rejection(initial, "INTENT_REJECTED", t("webui.services.hosted_combat.intent_rejected"))
             batch = initial.get("event_batch")
             if not isinstance(batch, dict):
                 return {"ok": False, "code": "INVALID_EVENT_BATCH", "error_code": "INVALID_EVENT_BATCH", "error": t("webui.services.hosted_combat.invalid_event_batch")}
+            # 在 apply 之前写来源：apply 会把事件抄进 ledger，之后再改只改到响应副本。
+            # 判据是账本，不是 ``initial["replayed"]``——远程 runtime 命中收据时
+            # 不返回那个键，而重盖章会让内容摘要与账本不符。
+            if not is_batch_recorded(staged, batch):
+                stamp_dice_provenance(batch, provenance)
             before_apply = snapshot_domain_projection(staged)
             applied = runtime.apply_event_batch(staged, batch)
             outcome = classify_apply_result(

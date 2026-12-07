@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
+const { sampleGestureEntropyMock } = vi.hoisted(() => ({ sampleGestureEntropyMock: vi.fn() }))
 
 vi.mock('@/api/client', () => ({ api: apiMock }))
+vi.mock('@/lib/gestureEntropy', () => ({ sampleGestureEntropy: sampleGestureEntropyMock }))
 
 import {
   applyLiveCharacterAdvancement,
@@ -14,8 +16,10 @@ import {
   finalizeRulesetBuilderCharacter,
   previewLiveCharacterAdvancement,
   previewRulesetAdvancement,
+  previewRulesetCast,
   resolveLiveCharacterRest,
   resolveRulesetRest,
+  submitRulesetIntent,
   validateRulesetBuilderDraft,
 } from '@/api/rulesets'
 
@@ -133,5 +137,69 @@ describe('ruleset builder API', () => {
       operation_id: 'rest-3',
     })
     expect(JSON.parse(request.body)).not.toHaveProperty('hit_die_rolls')
+  })
+})
+
+describe('intent entropy', () => {
+  beforeEach(() => {
+    apiMock.mockReset()
+    sampleGestureEntropyMock.mockReset()
+  })
+
+  it('ships the sampled gesture with the intent instead of a second round trip', async () => {
+    apiMock.mockResolvedValue({ ok: true })
+    sampleGestureEntropyMock.mockReturnValue({
+      entropy: 'ab'.repeat(32),
+      entropySource: 'gesture',
+    })
+
+    await submitRulesetIntent('web|room|bot', { intent_id: 'i-1', action: 'attack' })
+
+    expect(apiMock.mock.calls[0][0]).toBe('/games/web%7Croom%7Cbot/intents')
+    expect(JSON.parse(apiMock.mock.calls[0][1].body)).toEqual({
+      intent_id: 'i-1',
+      action: 'attack',
+      entropy: 'ab'.repeat(32),
+      entropy_source: 'gesture',
+    })
+  })
+
+  it('never overwrites an entropy the caller already set', async () => {
+    apiMock.mockResolvedValue({ ok: true })
+
+    await submitRulesetIntent('g', {
+      intent_id: 'i-1',
+      entropy: 'cd'.repeat(8),
+      entropy_source: 'manual_attested',
+    })
+
+    expect(sampleGestureEntropyMock).not.toHaveBeenCalled()
+    expect(JSON.parse(apiMock.mock.calls[0][1].body)).toEqual({
+      intent_id: 'i-1',
+      entropy: 'cd'.repeat(8),
+      entropy_source: 'manual_attested',
+    })
+  })
+
+  it('omits both fields when the platform has no CSPRNG', async () => {
+    apiMock.mockResolvedValue({ ok: true })
+    sampleGestureEntropyMock.mockReturnValue(null)
+
+    await submitRulesetIntent('g', { intent_id: 'i-1' })
+
+    const body = JSON.parse(apiMock.mock.calls[0][1].body)
+    expect(body).toEqual({ intent_id: 'i-1' })
+    // 服务端会如实标 `server`。客户端不能替它做一个假声明。
+    expect(body).not.toHaveProperty('entropy')
+    expect(body).not.toHaveProperty('entropy_source')
+  })
+
+  it('leaves the cast preview without entropy so it cannot double as an oracle', async () => {
+    apiMock.mockResolvedValue({ ok: true })
+
+    await previewRulesetCast('g', { action: 'spell', spell: 'fireball' })
+
+    expect(sampleGestureEntropyMock).not.toHaveBeenCalled()
+    expect(JSON.parse(apiMock.mock.calls[0][1].body)).not.toHaveProperty('entropy')
   })
 })
