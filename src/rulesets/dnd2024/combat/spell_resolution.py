@@ -155,6 +155,7 @@ class CombatSpellResolutionMixin:
         def _stamp_persistent_effect(
             self, instance: Any, applied: dict[str, Any], entry: dict[str, Any],
             target: dict[str, Any], duration_code: str, slot_level: int,
+            spell_level: int,
         ) -> None: ...
         def _strength_total_replacement(
             self, target: dict[str, Any], ability: str, total: int,
@@ -1091,7 +1092,28 @@ class CombatSpellResolutionMixin:
                         damage_type=str(intent.get("damage_type") or ""),
                     )
                     if miss is not None:
+                        # 半伤仍是"受到伤害"：专注豁免、Relentless Rage
+                        # 与击倒判定都必须走和其它落点相同的路径，否则
+                        # Acid Arrow 溅射杀死最后一个敌人时战斗不会结束。
+                        relentless = self._relentless_rage_marker(instance, target)
+                        if relentless:
+                            miss["relentless"] = relentless
                         events.append(miss)
+                        miss_damage = int(miss.get("amount", 0) or 0)
+                        events.extend(self._concentration_events(
+                            instance, combat, target, miss_damage, rng,
+                        ))
+                        dealt[target_id] = dealt.get(target_id, 0) + miss_damage
+                        total_dealt = dealt[target_id]
+                        if (
+                            target["kind"] == "enemy"
+                            and target["hp"] - total_dealt <= 0
+                            and target_id not in defeated_targets
+                        ):
+                            defeated_targets.add(target_id)
+                            events.extend(self._enemy_zero_hp_feature_events(
+                                instance, combat, actor_id, target, total_dealt,
+                            ))
                 consumed_events = self._consume_attack_conditions(
                     actor_id, target_id, visible_actor, visible_target,
                 )
@@ -1516,6 +1538,7 @@ class CombatSpellResolutionMixin:
                             instance, rendered,
                             self.catalog.effects.get(str(rendered["condition"])) or {},
                             target, str(rendered.get("duration") or ""), slot_level,
+                            int(spell["level"]),
                         )
             if succeeded and int(effect.get("push", 0) or 0):
                 direction = 1 if self._position(combat, target_id) >= self._position(combat, actor_id) else -1

@@ -4,9 +4,11 @@ One rule, three carriers: a spell's lasting effect is a **state**
 (`condition_effects`, `kind: "effect"`). The catalog declares what it means; the
 instance carries what it means for *this* target and *this* cast.
 
-* `mage_armor` / `barkskin` -- AC **floor**, not a bonus. "AC of 17 if its AC is
-  lower" and "base AC becomes 13 plus Dex" are the same shape: take the higher.
-  Reading either as a bonus would turn Barkskin into AC+17.
+* `mage_armor` -- replaces **base** AC with 13 + Dex, so Shield of Faith (+2)
+  and Shield (+5) still stack on top;
+* `barkskin` -- a **final** AC floor of 17, applied after bonuses. A base 12
+  creature with Shield of Faith has AC 17, not 19. Reading either as a flat
+  bonus would turn Barkskin into AC+17.
 * `acid_arrow` -- 4d4 on hit, then 2d4 at the end of the target's next turn; on
   a miss, half of the initial damage only, with no delayed state.
 
@@ -18,9 +20,9 @@ never end (GAP-59).
 
 Barkskin is not on the wizard list, so its AC read is exercised by injecting the
 state the application path would write; the *write* path is covered end to end
-by Mage Armor, which differs only in its base value. Its own cast is pinned
-through a druid: Barkskin is an Action and a concentration spell, which the
-shipped spell row used to deny.
+by Mage Armor. Its own cast is pinned through a druid: Barkskin is a Bonus
+Action with no concentration, matching SRD 5.2.1, and it runs an hour on the
+world clock.
 
 Two paths apply a spell-made state -- combat's spell resolution and
 exploration's buff branch -- and both must stamp the same facts, because every
@@ -181,7 +183,7 @@ def test_mage_armor_sets_base_ac_to_thirteen_plus_dex() -> None:
     _cast(engine, instance, "spell:mage_armor", 1, ["player:gm"])
 
     condition = _conditions(engine, instance, "player:gm")["mage_armored"]
-    assert int(condition["armor_class_min"]) == 13 + dex_mod
+    assert int(condition["armor_class_base_min"]) == 13 + dex_mod
     assert effective_armor_class(_view(engine, instance, "player:gm")) == max(
         before, 13 + dex_mod,
     )
@@ -209,6 +211,34 @@ def test_barkskin_seventeen_is_a_floor_not_a_bonus() -> None:
     # 高于下限时保持原值：17 是"若更低则视为 17"，不是"加 17"。
     view["armor_class"] = 18
     assert effective_armor_class(view) == 18
+
+
+def test_barkskin_floors_final_ac_while_mage_armor_replaces_the_base() -> None:
+    """The two AC effects apply at different points in the order of operations.
+
+    Barkskin's 17 is checked *after* bonuses, so Shield of Faith raises a base
+    12 to 14 and the floor lifts it to 17 -- not to 19. Mage Armor's 13 + Dex
+    replaces the base, so the same +2 stacks on top of it normally.
+    """
+
+    bark = {
+        "actor_id": "x", "armor_class": 12,
+        "conditions": {"barkskinned": {"armor_class_min": 17}},
+    }
+    assert effective_armor_class(bark) == 17
+    bark["conditions"]["shield_of_faith"] = {}
+    assert effective_armor_class(bark) == 17
+    bark["conditions"]["shield"] = {"armor_class_bonus": 5}
+    assert effective_armor_class(bark) == 19
+
+    mage = {
+        "actor_id": "y", "armor_class": 12,
+        "conditions": {
+            "mage_armored": {"armor_class_base_min": 13},
+            "shield_of_faith": {},
+        },
+    }
+    assert effective_armor_class(mage) == 15
 
 
 def test_an_hour_long_buff_has_a_world_clock_deadline() -> None:
@@ -278,6 +308,78 @@ def test_acid_arrow_miss_halves_the_initial_damage_and_leaves_no_state() -> None
     )
 
 
+def test_acid_arrow_miss_that_kills_the_last_enemy_ends_combat() -> None:
+    """The splash is still damage: it must feed the same defeat accounting.
+
+    Read as a bare event append, the half-on-miss branch left the last enemy at
+    0 HP with no `combat.ended`, so the fight could not finish.
+    """
+
+    runtime = Dnd2024Runtime()
+    engine, instance = monk_instance(
+        runtime, _sheet(runtime, focus="spell:acid_arrow"), uid="gm",
+    )
+    start_combat(engine, instance, hp=1)
+    _turn_to(engine, instance, "player:gm")
+
+    events = _cast(
+        engine, instance, "spell:acid_arrow", 2, ["enemy:goblin-1"],
+        rolls=[1, 4, 4, 4, 4],
+    )
+
+    assert _of_type(events, "dnd2024.combat.ended", reason="victory")
+
+
+def test_acid_arrow_miss_splash_triggers_a_concentration_save() -> None:
+    """Half damage can break concentration even though the attack missed."""
+
+    from src.rulesets.dnd2024.combat.primitives import canonical
+
+    _, engine, instance = _combat(focus="spell:acid_arrow")
+    canonical(instance.get_character_sheet("gm"))["spellcasting"]["class"][
+        "concentration"
+    ] = {"spell_ref": "spell:bless"}
+    combat = ruleset_runtime.state(instance)["combat"]
+    events = engine._spell_events(instance, combat, {
+        "intent_id": "splash-concentration", "type": "cast_spell",
+        "submitted_by": "gm", "actor_id": "player:gm",
+        "spell_ref": "spell:acid_arrow", "slot_level": 2,
+        "target_ids": ["player:gm"],
+    }, SequenceRng([1, 4, 4, 4, 4, 10]))
+
+    check = _of_type(events, "check.resolved", kind="concentration")
+    assert len(check) == 1
+    # 8 damage -> DC max(10, 8 // 2) == 10.
+    assert check[0]["target"] == 10
+
+
+def test_a_persistent_tick_triggers_the_holders_concentration_save() -> None:
+    from src.rulesets.dnd2024.combat.primitives import canonical
+
+    _, engine, instance = _combat(focus="spell:acid_arrow")
+    canonical(instance.get_character_sheet("gm"))["spellcasting"]["class"][
+        "concentration"
+    ] = {"spell_ref": "spell:bless"}
+    _inject(engine, instance, [{
+        "type": "condition.applied", "target_id": "player:gm",
+        "condition": "acid_arrow_acid", "source_actor_id": "player:gm",
+        "source_spell_ref": "spell:acid_arrow",
+        "duration": "target_turn_end",
+        "ticks": [{
+            "at": "holder_turn_end", "damage": "2d4", "damage_type": "acid",
+            "upcast_damage": "1d4", "slot_level": 2, "spell_level": 2,
+            "source_actor_id": "player:gm",
+        }],
+    }])
+
+    events = _end_turn(engine, instance, "player:gm")
+
+    check = _of_type(events, "check.resolved", kind="concentration")
+    assert len(check) == 1
+    # 2 damage (the fixture's rng floor) -> DC max(10, 1) == 10.
+    assert check[0]["target"] == 10
+
+
 def test_a_second_acid_arrow_appends_instead_of_overwriting() -> None:
     """The condition map is keyed by code; a second hit must not replace it.
 
@@ -300,7 +402,8 @@ def test_a_second_acid_arrow_appends_instead_of_overwriting() -> None:
         "source_spell_ref": "spell:acid_arrow",
     }
     engine._stamp_persistent_effect(
-        instance, applied, engine.catalog.effects["acid_arrow_acid"], target, "", 2,
+        instance, applied, engine.catalog.effects["acid_arrow_acid"], target,
+        "", 2, 2,
     )
 
     assert len(applied["ticks"]) == 2
@@ -378,6 +481,49 @@ def test_an_ac_floor_without_a_base_is_refused() -> None:
         })
 
 
+def test_a_tick_with_an_unknown_damage_type_is_refused() -> None:
+    import pytest
+
+    from src.rulesets.dnd2024.combat.catalog import (
+        CombatCatalogError,
+        Dnd2024CombatCatalog,
+    )
+
+    with pytest.raises(CombatCatalogError):
+        Dnd2024CombatCatalog._validated_conditions({
+            "bad": {
+                "kind": "effect", "source_ref": "spell:acid_arrow",
+                "tick": {
+                    "at": "holder_turn_end", "damage": "2d4",
+                    # `sonic` is not a 2024 damage type; without a load-time
+                    # check the resistance path would silently treat it as
+                    # untyped at the holder's turn end.
+                    "damage_type": "sonic",
+                },
+            },
+        })
+
+
+def test_a_tick_upcast_die_must_match_the_base_die() -> None:
+    import pytest
+
+    from src.rulesets.dnd2024.combat.catalog import (
+        CombatCatalogError,
+        Dnd2024CombatCatalog,
+    )
+
+    with pytest.raises(CombatCatalogError):
+        Dnd2024CombatCatalog._validated_conditions({
+            "bad": {
+                "kind": "effect", "source_ref": "spell:acid_arrow",
+                "tick": {
+                    "at": "holder_turn_end", "damage": "2d4",
+                    "damage_type": "acid", "upcast_damage": "1d6",
+                },
+            },
+        })
+
+
 # --- the second cast path, and the sweep -----------------------------------
 
 
@@ -429,7 +575,7 @@ def test_a_buff_cast_while_exploring_carries_its_facts_into_combat() -> None:
     view = _view(engine, instance, "player:gm")
     dex_mod = (int(view["abilities"]["dex"]) - 10) // 2
     condition = _conditions(engine, instance, "player:gm")["mage_armored"]
-    assert int(condition["armor_class_min"]) == 13 + dex_mod
+    assert int(condition["armor_class_base_min"]) == 13 + dex_mod
     assert int(condition["expires_at_minute"]) == 8 * 60
     assert effective_armor_class(view) == max(int(view["armor_class"]), 13 + dex_mod)
 
@@ -483,38 +629,43 @@ def _druid_sheet(runtime: Dnd2024Runtime) -> dict:
     return sheet
 
 
-def test_barkskin_is_an_action_and_is_concentrated() -> None:
-    """The rulebook row: Action, Concentration, up to 1 hour.
+def test_barkskin_is_a_bonus_action_and_needs_no_concentration() -> None:
+    """The rulebook row: Bonus Action, no concentration, 1 hour.
 
-    The shipped spell row said Bonus Action and no concentration, so the first
-    playable Barkskin would have been strictly better than the spell.
+    An earlier correction followed a shipped row that contradicted SRD 5.2.1.
+    This pins the 2024 data: a Bonus Action, a world-clock deadline, and no
+    maintainer, so nothing removes it out from under the caster.
     """
 
     runtime = Dnd2024Runtime()
     bundle = runtime.load_bundle("en")
     effect = bundle.get("combat_catalog", "srd_combat_core")["spell_effects"]["barkskin"]
-    assert effect["concentration"] is True
-    assert effect["condition_duration"] == "concentration"
+    assert not effect.get("concentration")
+    assert effect["condition_duration"] == "1_hour"
     spell = Dnd2024SpellCatalog.from_bundle(bundle).get("spell:barkskin")
-    assert spell["casting_time"] == "Action"
-    assert spell["concentration"] is True
+    assert spell["casting_time"] == "Bonus Action"
+    assert spell["concentration"] is False
+    assert spell["duration"] == "1 hour"
 
     engine, instance = monk_instance(runtime, _druid_sheet(runtime), uid="gm")
     start_combat(engine, instance, hp=100)
     events = _cast(engine, instance, "spell:barkskin", 2, ["player:gm"])
 
-    assert _of_type(events, "dnd2024.action.spent", resource="action")
-    assert not _of_type(events, "dnd2024.action.spent", resource="bonus_action")
+    assert _of_type(events, "dnd2024.action.spent", resource="bonus_action")
+    assert not _of_type(events, "dnd2024.action.spent", resource="action")
     condition = _conditions(engine, instance, "player:gm")["barkskinned"]
-    assert condition["concentration_owner"] == "player:gm"
-    # 维护者在，时钟就不该再给一条截止时间：两套结束机制会互相打架。
-    assert "expires_at_minute" not in condition
+    assert not condition.get("concentration_owner")
+    # 没有维护者，所以这条一小时的状态必须有自己的世界时钟截止时间；
+    # 否则它永远不结束（GAP-59）。
+    assert int(condition["expires_at_minute"]) == 60
 
 
 def _expired_mage_armor(deadline: int = 8 * 60) -> dict:
+    # 14 is 13 + this fixture's Dex modifier (+1): the expired floor would
+    # change the attack roll's target if resolution did not stage the removal.
     return {
         "type": "condition.applied", "target_id": "player:gm",
-        "condition": "mage_armored", "armor_class_min": 13,
+        "condition": "mage_armored", "armor_class_base_min": 14,
         "duration": "8_hour", "source_actor_id": "player:gm",
         "expires_at_minute": deadline,
     }
@@ -556,6 +707,50 @@ def test_a_buff_that_ran_out_ends_in_the_batch_that_starts_the_next_fight() -> N
     assert [event["target"] for event in check] == [
         int(_view(engine, instance, "player:gm")["armor_class"]),
     ]
+
+
+def test_an_attack_in_the_sweeping_intent_rolls_against_post_expiry_ac() -> None:
+    """The removal event must describe the state the roll actually used.
+
+    The old sweep ran after resolution and only inserted an event: the attack
+    still read the expired Mage Armor floor, so the log said "removed" before
+    "check.resolved" while the check's target was the pre-removal AC.
+    """
+
+    runtime = Dnd2024Runtime()
+    engine, instance = monk_instance(
+        runtime, _sheet(runtime, focus="spell:mage_armor"), uid="gm",
+    )
+    start_combat(engine, instance, hp=100)
+    _turn_to(engine, instance, "enemy:goblin-1")
+    _inject(engine, instance, [_expired_mage_armor()])
+    instance.world_state = {"clock": {"day": 1, "minute": 8 * 60 + 1}}
+
+    base_ac = int(_view(engine, instance, "player:gm")["armor_class"])
+    assert base_ac < 14, "the fixture must make the expired floor observable"
+
+    result = engine.resolve_intent(instance, {
+        "intent_id": "sweep-attack", "type": "attack", "submitted_by": "gm",
+        "actor_id": "enemy:goblin-1", "target_id": "player:gm",
+        "attack_id": "scimitar",
+        "expected_version": ruleset_runtime.state(instance)["version"],
+    }, SequenceRng([15, 4]))
+    assert result["ok"], result
+    events = result["event_batch"]["events"]
+
+    check = _of_type(events, "check.resolved", kind="attack")[0]
+    removal = next(
+        index for index, event in enumerate(events)
+        if event["type"] == "condition.removed"
+        and event.get("condition") == "mage_armored"
+    )
+    # Snapshot and event log agree: the roll's target is the post-expiry AC,
+    # and the removal it reports precedes the roll it affected.
+    assert check["target"] == base_ac
+    assert removal < events.index(check)
+
+    assert engine.apply_batch(instance, result["event_batch"])["applied"]
+    assert "mage_armored" not in _conditions(engine, instance, "player:gm")
 
 
 def test_recasting_in_the_intent_that_sweeps_the_old_cast_keeps_the_new_one() -> None:

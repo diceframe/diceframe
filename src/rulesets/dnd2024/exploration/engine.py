@@ -871,6 +871,7 @@ class Dnd2024ExplorationEngine:
                                 self._actor_view(instance, target_id),
                                 lifetime["duration"], slot_level,
                                 now_minute=world_minutes(instance),
+                                spell_level=int(spell["level"]),
                             )
                     events.extend(rendered)
         batch = self._batch(intent, intent_id, expected, events)

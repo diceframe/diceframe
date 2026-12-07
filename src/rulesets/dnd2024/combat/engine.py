@@ -51,7 +51,7 @@ from .stealth_actions import CombatStealthActionsMixin
 from .martial_actions import CombatMartialActionsMixin
 from .support_actions import CombatSupportActionsMixin
 from .defensive_tactics import CombatDefensiveTacticsMixin
-from .ongoing_effects import CombatOngoingEffectsMixin
+from .ongoing_effects import CombatOngoingEffectsMixin, drop_world_clock_conditions
 from .primitives import (
     TURN_WINDOW_CLOSED_EVENT,
     CombatIntentError,
@@ -229,6 +229,28 @@ class Dnd2024CombatEngine(
             "actor_id": str(intent.get("actor_id") or ""),
             "submitted_by": str(intent.get("submitted_by") or ""),
         }]
+        # 世界时钟到期的状态在**结算之前**就要从工作副本上消失：否则攻击/
+        # 开战读到的是已经过期的 AC，而事件流里那条 `condition.removed` 却
+        # 排在同一次 `check.resolved` 前面——日志与快照互相矛盾。这里只改
+        # 隔离副本；真正落地仍靠下面的移除事件，同一意图里新施加的同名状态
+        # 不在到期集合里，不会被误删。end_turn 由回合推进处统一查。
+        expiry_events: list[dict[str, Any]] = []
+        if intent_type != "end_turn":
+            expired = self._world_clock_expired_conditions(instance, combat)
+            if expired:
+                expiry_events = [
+                    {
+                        "type": "condition.removed", "target_id": actor,
+                        "condition": code, "reason": "duration expired",
+                    }
+                    for actor, codes in expired.items()
+                    for code in sorted(codes)
+                ]
+                from src.engine.staged_transaction import fork_domain_state
+
+                instance = fork_domain_state(instance)
+                drop_world_clock_conditions(instance, expired)
+                combat = ruleset_runtime.state(instance)["combat"]
         pending: dict[str, Any] | None = None
         if intent_type in {"encounter.ready", "encounter.unready"}:
             events.append({
@@ -421,15 +443,11 @@ class Dnd2024CombatEngine(
         events.extend(self._timed_condition_expiry_events(instance, combat))
         events.extend(self._shape_exit_events(instance, combat, events))
         events.extend(self._zone_expiry_events(instance, combat))
-        # 世界时钟驱动的到期：一场在一分钟内结束的战斗会把效果留在身上，
-        # 只要之后还有任何战斗意图或时钟越过那一分钟就会被清掉。它不以
-        # 先攻表为门、也排在效果之前：两场战斗之间到期的增益要在**开战的
-        # 那一批**里移除，否则下一句意图（对着过期 AC 的攻击、或重新施放）
-        # 是带着旧实例结算的；而排在这一批效果之后，"移除"会连带删掉同一
-        # 批里刚重新施放的同名状态。end_turn 由回合推进处统一查，这里不能
-        # 重复发同一条移除事件。
-        if intent_type != "end_turn":
-            events[1:1] = self._world_clock_expiry_events(instance, combat)
+        # 世界时钟驱动的到期：事件排在这一批效果之前，移除的是旧实例，
+        # 同一批里新施加的同名状态不受影响。结算已经在过期后的工作副本上
+        # 完成，所以快照与事件流对得上。end_turn 由回合推进处统一查，这里
+        # 不能重复发同一条移除事件。
+        events[1:1] = expiry_events
         # 卓越防御有两个上限、其中一轮数只在先攻表存在时才有意义。
         if intent_type != "end_turn" and combat.get("initiative"):
             events.extend(self._superior_defense_expiry_events(instance, combat))

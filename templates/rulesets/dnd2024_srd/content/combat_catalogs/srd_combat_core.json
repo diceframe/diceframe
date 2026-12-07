@@ -130,7 +130,7 @@
     "hold_person": {"mode": "saving_throw", "save": "wis", "range": 60, "target_count": 1, "upcast_target_count": 1, "condition": "paralyzed", "condition_duration": "concentration", "concentration": true, "save_repeat": "wis", "target_creature_types": ["humanoid"]},
     "scorching_ray": {"mode": "spell_attack", "damage": "2d6", "damage_type": "fire", "range": 120, "target_count": 3, "upcast_target_count": 1, "repeat_targets": true},
     "mage_armor": {"mode": "buff", "range": 5, "target_count": 1, "condition": "mage_armored", "condition_duration": "8_hour"},
-    "barkskin": {"mode": "buff", "range": 5, "target_count": 1, "condition": "barkskinned", "condition_duration": "concentration", "concentration": true},
+    "barkskin": {"mode": "buff", "range": 5, "target_count": 1, "condition": "barkskinned", "condition_duration": "1_hour"},
     "acid_arrow": {"mode": "spell_attack", "damage": "4d4", "upcast_damage": "1d4", "damage_type": "acid", "half_on_miss": true, "range": 90, "condition": "acid_arrow_acid", "condition_duration": "target_turn_end"}
   },
   "conditions": {
@@ -174,7 +174,7 @@
     "staggered_opening": {"kind": "effect", "source_ref": "feature:stunning_strike", "attack_modes": [{"side": "target", "mode": "advantage", "consume_on": "attack_resolved"}]},
     "reckless": {"kind": "effect", "source_ref": "feature:reckless_attack", "attack_modes": [{"side": "target", "mode": "advantage"}]},
     "hamstrung": {"kind": "effect", "source_ref": "feature:brutal_strike", "speed_modifier": -15},
-    "mage_armored": {"kind": "effect", "source_ref": "spell:mage_armor", "armor_class_min": {"base": 13, "plus_dex": true}},
+    "mage_armored": {"kind": "effect", "source_ref": "spell:mage_armor", "armor_class_base_min": {"base": 13, "plus_dex": true}},
     "barkskinned": {"kind": "effect", "source_ref": "spell:barkskin", "armor_class_min": {"base": 17}},
     "acid_arrow_acid": {"kind": "effect", "source_ref": "spell:acid_arrow", "tick": {"at": "holder_turn_end", "damage": "2d4", "damage_type": "acid", "upcast_damage": "1d4"}}
   }

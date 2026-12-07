@@ -589,9 +589,11 @@ class Dnd2024CombatCatalog:
                 "check_modes", "damage_roll_modifier",
                 # S0-MM3e：条件自带"怎么解除"，与"怎么施加"分开声明。
                 "escape", "stand_up",
-                # S0-SP5：法术自造状态的两条新词汇。都是**声明**，消费方
+                # S0-SP5：法术自造状态的三条新词汇。都是**声明**，消费方
                 # 在生效期读实例元数据，不在读取侧回查目录。
-                "armor_class_min", "tick",
+                # `armor_class_base_min` 替换基础 AC；`armor_class_min` 是
+                # 加值结算之后的最终下限。两者不是同一种机制。
+                "armor_class_base_min", "armor_class_min", "tick",
             }:
                 raise CombatCatalogError(
                     f"combat condition has unknown fields: {condition_id}"
@@ -642,24 +644,31 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition damage_roll_modifier dice is invalid: {condition_id}"
                     )
-            # S0-SP5：AC 下限（Barkskin / Mage Armor）。语义是"若更低则视为 N"，
-            # **不是加值**——两者在数据上就不该长得一样，混用会把"设为 17"
-            # 读成"加 17"。`plus_dex` 的下限要按目标自己算，所以施加时解析成
-            # 一个数字写进实例；读取方只读实例，不回查目录。
-            armor_min = entry.get("armor_class_min")
-            if armor_min is not None:
-                if not isinstance(armor_min, dict) or set(armor_min) - {"base", "plus_dex"}:
+            # S0-SP5：AC 下限（Barkskin / Mage Armor）。两者都读作"若更低则
+            # 视为 N"，但作用点不同，混用会算错：
+            # * `armor_class_base_min` 替换**基础 AC**（Mage Armor 的
+            #   "base AC becomes 13 plus Dex"），之后 Shield of Faith / Shield
+            #   的加值照常叠加；
+            # * `armor_class_min` 是**加值之后的最终下限**（Barkskin 的
+            #   "AC cannot be less than 17"），12 + 2 仍是 17，而不是 19。
+            # `plus_dex` 要按目标自己算，所以施加时解析成一个数字写进实例；
+            # 读取方只读实例，不回查目录。
+            for floor_field in ("armor_class_base_min", "armor_class_min"):
+                floor = entry.get(floor_field)
+                if floor is None:
+                    continue
+                if not isinstance(floor, dict) or set(floor) - {"base", "plus_dex"}:
                     raise CombatCatalogError(
-                        f"combat condition armor_class_min has unknown fields: {condition_id}"
+                        f"combat condition {floor_field} has unknown fields: {condition_id}"
                     )
-                base = armor_min.get("base")
+                base = floor.get("base")
                 if isinstance(base, bool) or not isinstance(base, int) or not 1 <= base <= 30:
                     raise CombatCatalogError(
-                        f"combat condition armor_class_min base is invalid: {condition_id}"
+                        f"combat condition {floor_field} base is invalid: {condition_id}"
                     )
-                if "plus_dex" in armor_min and not isinstance(armor_min["plus_dex"], bool):
+                if "plus_dex" in floor and not isinstance(floor["plus_dex"], bool):
                     raise CombatCatalogError(
-                        f"combat condition armor_class_min plus_dex is invalid: {condition_id}"
+                        f"combat condition {floor_field} plus_dex is invalid: {condition_id}"
                     )
             # S0-SP5：到期 tick（Acid Arrow 的下回合 2d4）。`at` 只开一个值：
             # 目标自己的回合结束。`caster_turn_start`（Phantasmal Force，GAP-56）
@@ -681,15 +690,29 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition tick damage is invalid: {condition_id}"
                     )
-                if not str(tick.get("damage_type") or ""):
+                if str(tick.get("damage_type") or "") not in DAMAGE_TYPES:
                     raise CombatCatalogError(
-                        f"combat condition tick names no damage type: {condition_id}"
+                        f"combat condition tick damage type is invalid: {condition_id}"
                     )
+                damage_row = _DICE_PARTS_RE.fullmatch(str(tick.get("damage") or ""))
                 upcast = tick.get("upcast_damage")
-                if upcast is not None and not DICE_RE.fullmatch(str(upcast)):
-                    raise CombatCatalogError(
-                        f"combat condition tick upcast_damage is invalid: {condition_id}"
-                    )
+                if upcast is not None:
+                    if not DICE_RE.fullmatch(str(upcast)):
+                        raise CombatCatalogError(
+                            f"combat condition tick upcast_damage is invalid: {condition_id}"
+                        )
+                    upcast_row = _DICE_PARTS_RE.fullmatch(str(upcast))
+                    if (
+                        damage_row is None or upcast_row is None
+                        # 升环骰必须与基础骰同面；不同面会在回合末结算时
+                        # 才由 `spell_formula_node` 拒绝，等于让一个通过加载
+                        # 的效应在打到人身上时突然报错。
+                        or damage_row.group(2) != upcast_row.group(2)
+                    ):
+                        raise CombatCatalogError(
+                            f"combat condition tick upcast_damage die face "
+                            f"does not match damage: {condition_id}"
+                        )
             kind = entry.get("kind")
             if kind is not None and str(kind) not in {"condition", "effect"}:
                 raise CombatCatalogError(
@@ -786,7 +809,7 @@ class Dnd2024CombatCatalog:
                         "escape", "stand_up",
                         # S0-SP5：AC 下限与到期 tick 同样是"这条效应声明了机制"，
                         # 与攻击模式无关，所以走同一条免 `attack_modes` 的快路径。
-                        "armor_class_min", "tick",
+                        "armor_class_base_min", "armor_class_min", "tick",
                     )
                 )
             ):
