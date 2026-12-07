@@ -129,6 +129,9 @@
     "fire_shield": {"mode": "buff", "range": 5, "target_count": 1, "target_scope": "self", "condition": "fire_shield_resistant", "condition_duration": "10_minute", "resist_choice": ["fire", "cold"]},
     "hold_person": {"mode": "saving_throw", "save": "wis", "range": 60, "target_count": 1, "upcast_target_count": 1, "condition": "paralyzed", "condition_duration": "concentration", "concentration": true, "save_repeat": "wis", "target_creature_types": ["humanoid"]},
     "scorching_ray": {"mode": "spell_attack", "damage": "2d6", "damage_type": "fire", "range": 120, "target_count": 3, "upcast_target_count": 1, "repeat_targets": true},
+    "blight": {"mode": "saving_throw", "save": "con", "damage": "8d8", "upcast_damage": "1d8", "damage_type": "necrotic", "range": 30, "half_on_success": true},
+    "disintegrate": {"mode": "saving_throw", "save": "dex", "damage": "10d6+40", "upcast_damage": "3d6", "damage_type": "force", "range": 60, "half_on_success": false},
+    "finger_of_death": {"mode": "saving_throw", "save": "con", "damage": "7d8+30", "damage_type": "necrotic", "range": 60, "half_on_success": true},
     "mage_armor": {"mode": "buff", "range": 5, "target_count": 1, "condition": "mage_armored", "condition_duration": "8_hour"},
     "barkskin": {"mode": "buff", "range": 5, "target_count": 1, "condition": "barkskinned", "condition_duration": "1_hour"},
     "acid_arrow": {"mode": "spell_attack", "damage": "4d4", "upcast_damage": "1d4", "damage_type": "acid", "half_on_miss": true, "range": 90, "condition": "acid_arrow_acid", "condition_duration": "target_turn_end"}
