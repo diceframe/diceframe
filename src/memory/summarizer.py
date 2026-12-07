@@ -195,12 +195,19 @@ def build_summary_input(instance: GameInstance, last_n_rounds: int = 10) -> str:
     return "\n\n".join(lines)
 
 
+_SUMMARY_SYSTEM_PROMPT = (
+    "You are a tabletop RPG session log summarizer. "
+    "Return only a strict JSON object with keys \"narrative\" and \"key_facts\". "
+    "Never emit Markdown fences, state tags, --- separators, or commentary."
+)
+
+
 def needs_summary(instance: GameInstance, interval: int = 10) -> bool:
     """判断是否需要触发摘要压缩。"""
     return progression_state.round_value(instance) > 0 and progression_state.round_value(instance) % interval == 0
 
 
-async def summarize(instance: GameInstance, llm_client, system_prompt: str,
+async def summarize(instance: GameInstance, llm_client, system_prompt: str = "",
                     max_tokens: int = 1024) -> None:
     """调用 LLM 生成摘要并更新 GameInstance。
 
@@ -232,13 +239,20 @@ async def summarize(instance: GameInstance, llm_client, system_prompt: str,
         })
         prompt = template.format(log_text=log_text)
 
+    effective_system = system_prompt.strip() if isinstance(system_prompt, str) and system_prompt.strip() else _SUMMARY_SYSTEM_PROMPT
     try:
         response = await llm_client.call(
-            system_prompt=system_prompt,
+            system_prompt=effective_system,
             user_message=prompt,
             temperature=0.3,  # 摘要用低温度
             max_tokens=max_tokens,
         )
+        billed_tokens = int(getattr(response, "total_tokens", 0) or 0)
+        if billed_tokens > 0 and hasattr(instance, "record_llm_usage"):
+            try:
+                instance.record_llm_usage(billed_tokens, calls=0)
+            except Exception:
+                logger.debug("Skipping background summary token accounting", exc_info=True)
         # 解析 JSON（复用 generation/creator 的 parse_json）
         from src.generation.creator import parse_json
         data = parse_json(response.content)

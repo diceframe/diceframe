@@ -607,7 +607,7 @@ class GameLifecycle:
             await instance.start_round()
             return ""
 
-        gm_prompt = self.prompt.compose_gm_prompt(instance)
+        gm_prompt = self.prompt.compose_gm_prompt(instance, include_plot=True)
         history_text = "\n".join(
             f"Round {e.get('round','?')}: {sanitize_narration(e.get('gm_response',''))[:100]}"
             for e in recent_log

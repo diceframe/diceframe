@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import random
 import uuid
 from collections.abc import Callable
@@ -70,7 +69,7 @@ from src.commands.round_checks import (
     InvalidCheckPlan,
 )
 from src.commands import round_media
-from src.commands.round_helpers import log_round, should_semantic_review
+from src.commands.round_helpers import log_round, overreach_guard_enabled, should_semantic_review
 from src.commands.state_recap import snapshot_public_player_state
 from src.commands.state_update_applier import discard_unresolved_player_damage
 from src.commands.tag_summary import summarize_tags
@@ -112,11 +111,6 @@ from src.rulesets.automation import apply_director_automation, summarize_automat
 from src.rulesets.narrative_checks import resolver_for
 
 logger = logging.getLogger("trpg")
-
-
-def overreach_guard_enabled() -> bool:
-    """顺带裁判开关：默认关，TRPG_OVERREACH_GUARD=1 启用。"""
-    return os.environ.get("TRPG_OVERREACH_GUARD", "") == "1"
 
 
 def _build_recent_public_narration_context(
@@ -581,7 +575,7 @@ class RoundProcessor:
                 if current is None or current is asyncio.current_task() or current.done():
                     inst._luck_timers.pop(check_id, None)
 
-    async def _summarize_background(self, instance: GameInstance, gm_prompt: Any, round_number: int) -> None:
+    async def _summarize_background(self, instance: GameInstance, round_number: int) -> None:
         """后台执行摘要压缩，不阻塞回合返回。
 
         叙事已在 finish_judgment 推送，用户无需等待摘要。asyncio 单线程下
@@ -589,15 +583,15 @@ class RoundProcessor:
         关机 save_all_active 会落盘。round_number 在调度时快照，避免日志读到被推进的值。
         """
         try:
-            await summarize(instance, self.llm_client, gm_prompt, self.summary_max_tokens)
+            await summarize(instance, self.llm_client, "", self.summary_max_tokens)
         except Exception:
             logger.exception("摘要压缩失败，已跳过 (round=%d)", round_number)
 
-    def _maybe_schedule_summary(self, instance: GameInstance, gm_prompt: Any) -> asyncio.Task | None:
+    def _maybe_schedule_summary(self, instance: GameInstance) -> asyncio.Task | None:
         """若到摘要周期（每 10 回合），调度后台摘要任务并返回；否则返回 None。"""
         if not needs_summary(instance):
             return None
-        task = asyncio.create_task(self._summarize_background(instance, gm_prompt, progression_state.round_value(instance)))
+        task = asyncio.create_task(self._summarize_background(instance, progression_state.round_value(instance)))
         self._pending_summary_tasks.add(task)
         task.add_done_callback(self._pending_summary_tasks.discard)
         return task
@@ -765,7 +759,7 @@ class RoundProcessor:
             authoritative_events_text=pending_combat_events_text)
 
         context = await append_multistep_analysis(
-            self.llm_client, instance, gm_prompt, context, actions_text, self.analysis_max_tokens)
+            self.llm_client, instance, context, actions_text, self.analysis_max_tokens)
         runtime = self._ruleset_runtime(instance)
         allowed_uids = self._allowed_narrative_player_uids(instance)
         semantic_review_enabled = should_semantic_review(instance, actions_text)
@@ -1027,7 +1021,7 @@ class RoundProcessor:
         self._state_applier.tick_madness(instance)
 
         # 摘要压缩较慢（LLM 调用，每 10 回合），延后到后台：叙事已推送，用户无需等待。
-        self._maybe_schedule_summary(instance, gm_prompt)
+        self._maybe_schedule_summary(instance)
         # 场景图生成慢（生图 API 10-60s），同样延后到后台，完成后再推给前端。
         self._maybe_schedule_scene_image(instance, data)
         # 如果 GM 漏了 SCENE_PANEL，自动分镜仍可在后台补一份可编辑草稿。

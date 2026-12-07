@@ -226,8 +226,14 @@ class PromptComposer:
         instance: GameInstance,
         rule_appendix: str = "",
         world_data: dict | None = None,
+        *,
+        include_plot: bool = False,
     ) -> str:
-        """构造系统 prompt：基础 prompt + 规则附录 + 世界 GM 风格 + 剧情追踪 + 多人权限范围。"""
+        """构造稳定的系统 prompt：基础 prompt + 规则附录 + 世界 GM 风格 + 多人权限范围。
+
+        动态剧情状态（plot_tracker）默认由 build_context 放入 user 侧动态区，避免每轮
+        改动破坏 system prompt 的前缀缓存；不走 build_context 的独立调用可传 include_plot=True。
+        """
         language = getattr(instance, "language", DEFAULT_LANGUAGE)
         gm_prompt = self.load_gm_prompt(rule_appendix, language)
         if not self.auto_storyboard:
@@ -243,9 +249,10 @@ class PromptComposer:
         )
         if style_section:
             gm_prompt = gm_prompt + "\n\n" + style_section
-        plot_text = instance.plot_tracker.format_for_context() if instance.plot_tracker else ""
-        if plot_text:
-            gm_prompt = gm_prompt + "\n\n" + plot_text
+        if include_plot:
+            plot_text = instance.plot_tracker.format_for_context() if instance.plot_tracker else ""
+            if plot_text:
+                gm_prompt = gm_prompt + "\n\n" + plot_text
         if len(getattr(instance, "players", {}) or {}) > 1:
             gm_prompt = gm_prompt + "\n\n" + localized_text(language, {
                 "en": (
@@ -399,4 +406,5 @@ class PromptComposer:
             lorebook_budget=world_data.get("lorebook_token_budget", 0) if world_data else 0,
             visibility=visibility,
             scene_objective_view=self.scene_objective_view(instance, viewer_is_gm=False),
+            context_recent_rounds=self.context_recent_rounds,
         )

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from src.compat.characters import MAX_SKILL_EFFECT_CHARS
+from src.commands.round_helpers import overreach_guard_enabled
 from src.engine.check_channels import normalize_check_channels
 from src.engine.intent.lexicon import intent_matches, intent_patterns
 from src.engine.checks import (
@@ -55,7 +56,7 @@ from src.engine.world_legality import (
 )
 from src.engine.world_state import project_visible_state
 from src.llm.parser import sanitize_narration
-from src.llm.tools import DICE_CHECKS_TOOL, DICE_CHECKS_TOOL_NAME
+from src.llm.tools import DICE_CHECKS_TOOL, DICE_CHECKS_TOOL_NAME, build_dice_checks_tool
 from src.rules.rule_system import RuleSystem
 from src.tool_arguments import validate_arguments
 
@@ -849,14 +850,26 @@ async def plan_round_checks(
         return [], {"available": False, "errors": ["tool_call_unavailable"]}
     if not llm_client or not hasattr(llm_client, "call_tools"):
         return _unavailable_plan(instance, rule, "tool_call_unavailable")
-    response = await llm_client.call_tools(
-        _planner_system_prompt(instance, rule),
-        _planner_context(instance, rule),
-        tools=[DICE_CHECKS_TOOL],
-        max_tokens=4096,
-        temperature=0.1,
-    )
     economy_only = bool(rule and str(rule.dice_system).lower() == "none" and not narrative_checks)
+    dice_system = str(rule.dice_system if rule else "d20").lower()
+    has_world_facts = bool(project_visible_state(instance, viewer_is_gm=True).get("facts"))
+    active_tool = build_dice_checks_tool(
+        dice_system=dice_system,
+        include_overreach=overreach_guard_enabled(),
+        include_world_requirements=has_world_facts,
+        include_world_time=True,
+        include_companions=bool(_companion_roster(instance)),
+        include_idea_roll=bool(rule and rule.idea_roll_attribute),
+        include_difficulty_levels=bool(rule and rule.percentile_difficulty_levels),
+        economy_only=economy_only,
+    )
+    response = await llm_client.call_tools(
+        _economy_repair_prompt(instance.language) if economy_only else _planner_system_prompt(instance, rule),
+        _economy_repair_context(instance, rule) if economy_only else _planner_context(instance, rule),
+        tools=[active_tool],
+        max_tokens=2048 if economy_only else 4096,
+        temperature=0.0 if economy_only else 0.1,
+    )
     try:
         arguments = _check_arguments(response)
         raw_checks = [] if economy_only else arguments["checks"]
@@ -976,7 +989,7 @@ async def plan_round_checks(
             repair_response = await llm_client.call_tools(
                 _economy_repair_prompt(instance.language),
                 _economy_repair_context(instance, rule),
-                tools=[DICE_CHECKS_TOOL],
+                tools=[build_dice_checks_tool(economy_only=True)],
                 max_tokens=2048,
                 temperature=0.0,
             )

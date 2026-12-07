@@ -6,6 +6,8 @@ import asyncio
 import json
 import logging
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -74,16 +76,21 @@ _RETRY_BACKOFF: dict[int, float] = {
 
 _RETRYABLE_STATUSES = frozenset(_RETRY_BACKOFF) | {408}  # 408 Timeout 也可重试
 
+# Anthropic 格式端点用 400/422 拒绝请求，且该请求带了 cache_control 时，去掉断点重发一次
+_ANTHROPIC_CACHE_REJECTIONS = frozenset({400, 422})
+
 
 class OutputTruncatedError(ValueError):
     """模型输出被 max_tokens 截断（finish_reason=length / stop_reason=max_tokens）。
 
     即使已经返回部分正文也不能当作完整结果；call() 据此在重试时自动提高
     max_tokens，而不是保存缺少结尾或结构化状态的半截回复。
+    截断的调用同样已计费，``billed_tokens`` 供重试层补记用量（未知时为 0）。
     """
 
-    def __init__(self, finish_reason: str = "length"):
+    def __init__(self, finish_reason: str = "length", *, billed_tokens: int = 0) -> None:
         self.finish_reason = finish_reason
+        self.billed_tokens = int(billed_tokens or 0)
         super().__init__(f"模型未返回最终正文 (finish_reason={finish_reason})")
 
 
@@ -175,6 +182,8 @@ class LLMClient:
         self._native_tool_unsupported: set[str] = set()
         # 强制 tool_choice 被拒但 tool_choice=auto 可用的供应商（如思考模式模型）
         self._native_tool_auto: set[str] = set()
+        # 拒绝 cache_control 的 Anthropic 格式供应商：不带断点的重发成功后才记入
+        self._anthropic_prompt_cache_unsupported: set[str] = set()
         self.generation_options = validate_generation_options({} if generation_options is None else generation_options)
         self._openai_transport = OpenAIChatTransport(self.generation_options)
         self._responses_transport = OpenAIResponsesTransport(self.generation_options)
@@ -182,6 +191,49 @@ class LLMClient:
     def _anthropic_body(self, body: dict[str, Any]) -> dict[str, Any]:
         apply_anthropic_options(body, self.generation_options)
         return body
+
+    @asynccontextmanager
+    async def _anthropic_post(
+        self,
+        provider: ProviderConfig,
+        body: dict[str, Any],
+        *,
+        headers: dict[str, str],
+    ) -> AsyncIterator[aiohttp.ClientResponse]:
+        """POST 到 Anthropic Messages API，端点拒绝 cache_control 时去掉断点重发一次。
+
+        只有请求里确实带了缓存断点时才会重发，且至多一次。重发拿到非 400/422
+        的响应才把该供应商记为不支持 prompt caching，之后的请求直接不带断点；
+        重发仍被拒绝则不记，免得把与缓存无关的 400（如 max_tokens 超限）
+        当成缓存不支持而永久关掉缓存。
+        """
+        plain = _anthropic_uncached_body(body)
+        if plain is not None and provider.provider_name in self._anthropic_prompt_cache_unsupported:
+            body, plain = plain, None
+        attempts = [body] if plain is None else [body, plain]
+        session = await self._get_session()
+        request_kwargs = {"proxy": self.proxy_url} if self.proxy_url else {}
+        for retry, attempt_body in enumerate(attempts):
+            async with observed_post(
+                session,
+                _anthropic_messages_url(provider.base_url),
+                json=self._anthropic_body(attempt_body),
+                headers=headers,
+                negotiation_retry=bool(retry),
+                timeout=self.request_timeout,
+                **request_kwargs,
+            ) as resp:
+                if retry == 0 and len(attempts) == 2 and resp.status in _ANTHROPIC_CACHE_REJECTIONS:
+                    logger.info(
+                        "Anthropic endpoint rejected a request carrying cache_control "
+                        "(provider=%s, HTTP %d); retrying without prompt caching",
+                        provider.provider_name, resp.status,
+                    )
+                    continue
+                if retry and resp.status not in _ANTHROPIC_CACHE_REJECTIONS:
+                    self._anthropic_prompt_cache_unsupported.add(provider.provider_name)
+                yield resp
+                return
 
     async def _get_session(self) -> aiohttp.ClientSession:
         """获取或懒创建复用的 HTTP session。"""
@@ -555,9 +607,14 @@ class LLMClient:
                 "description": function.get("description", ""),
                 "input_schema": function.get("parameters", {"type": "object"}),
             })
+        if (
+            anthropic_tools
+            and len(json.dumps(anthropic_tools, ensure_ascii=False)) >= _ANTHROPIC_CACHE_MIN_CHARS
+        ):
+            anthropic_tools[-1]["cache_control"] = {"type": "ephemeral"}
         body = {
             "model": provider.model_name,
-            "system": system_prompt,
+            "system": _anthropic_system_payload(system_prompt),
             "messages": [{"role": "user", "content": user_message}],
             "temperature": temperature,
             "max_tokens": max_tokens,
@@ -571,15 +628,7 @@ class LLMClient:
             }
         else:
             body["tool_choice"] = {"type": "auto"}
-        session = await self._get_session()
-        request_kwargs = {"proxy": self.proxy_url} if self.proxy_url else {}
-        async with observed_post(session,
-            _anthropic_messages_url(provider.base_url),
-            json=self._anthropic_body(body),
-            headers=headers,
-            timeout=self.request_timeout,
-            **request_kwargs,
-        ) as resp:
+        async with self._anthropic_post(provider, body, headers=headers) as resp:
             if resp.status != 200:
                 error_text = await resp.text()
                 raise aiohttp.ClientResponseError(
@@ -859,7 +908,9 @@ class LLMClient:
         choice = data["choices"][0]
         finish_reason = str(choice.get("finish_reason") or "unknown")
         if finish_reason == "length":
-            raise OutputTruncatedError(finish_reason)
+            raise OutputTruncatedError(
+                finish_reason, billed_tokens=int((data.get("usage") or {}).get("total_tokens") or 0),
+            )
         # 部分代理会把 <think>…</think> 思考混进 content，先清洗再判空
         content = strip_reasoning_from_content(choice["message"].get("content") or "")
         total_tokens = data.get("usage", {}).get("total_tokens", 0)
@@ -874,7 +925,6 @@ class LLMClient:
         max_tokens: int,
         json_mode: bool = False,
     ) -> LLMResponse:
-        url = _anthropic_messages_url(provider.base_url)
         system = system_prompt
         if json_mode:
             system = f"{system_prompt}\n\nReturn only valid JSON. Do not wrap it in Markdown."
@@ -886,7 +936,7 @@ class LLMClient:
         }
         body = {
             "model": provider.model_name,
-            "system": system,
+            "system": _anthropic_system_payload(system),
             "messages": [
                 {"role": "user", "content": user_message},
             ],
@@ -894,11 +944,7 @@ class LLMClient:
         }
         body.update(anthropic_reasoning_parameters(provider))
 
-        session = await self._get_session()
-        request_kwargs = {"proxy": self.proxy_url} if self.proxy_url else {}
-        async with observed_post(session, url, json=self._anthropic_body(body), headers=headers,
-                                timeout=self.request_timeout,
-                                **request_kwargs) as resp:
+        async with self._anthropic_post(provider, body, headers=headers) as resp:
             if resp.status != 200:
                 error_text = await resp.text()
                 raise aiohttp.ClientResponseError(
@@ -909,14 +955,14 @@ class LLMClient:
             data = await resp.json()
 
         content = _anthropic_text_content(data)
+        usage = data.get("usage", {})
+        total_tokens = _anthropic_input_tokens(usage) + int(usage.get("output_tokens", 0) or 0)
         if data.get("stop_reason") == "max_tokens":
-            raise OutputTruncatedError("max_tokens")
+            raise OutputTruncatedError("max_tokens", billed_tokens=total_tokens)
         if not content.strip():
             raise ValueError(
                 f"模型未返回最终正文 (stop_reason={data.get('stop_reason') or 'unknown'})"
             )
-        usage = data.get("usage", {})
-        total_tokens = int(usage.get("input_tokens", 0) or 0) + int(usage.get("output_tokens", 0) or 0)
         return self._to_response(content, total_tokens, provider.provider_name)
 
     async def _stream_one(
@@ -1026,7 +1072,7 @@ class LLMClient:
 
         content = "".join(content_parts)
         if finish_reason == "length":
-            raise OutputTruncatedError(finish_reason)
+            raise OutputTruncatedError(finish_reason, billed_tokens=total_tokens)
         # on_delta 已按原始增量转发（玩家可见内容由上层 _NarrationDeltaFilter 过滤）；
         # 累积正文同样清洗，保证 response.content / GM log 不含思考内容
         content = strip_reasoning_from_content(content)
@@ -1042,7 +1088,6 @@ class LLMClient:
         json_mode: bool = False,
         on_delta=None,
     ) -> tuple[str, int, str]:
-        url = _anthropic_messages_url(provider.base_url)
         system = system_prompt
         if json_mode:
             system = f"{system_prompt}\n\nReturn only valid JSON. Do not wrap it in Markdown."
@@ -1054,7 +1099,7 @@ class LLMClient:
         }
         body = {
             "model": provider.model_name,
-            "system": system,
+            "system": _anthropic_system_payload(system),
             "messages": [
                 {"role": "user", "content": user_message},
             ],
@@ -1063,15 +1108,11 @@ class LLMClient:
         }
         body.update(anthropic_reasoning_parameters(provider))
 
-        session = await self._get_session()
-        request_kwargs = {"proxy": self.proxy_url} if self.proxy_url else {}
         content_parts: list[str] = []
         stop_reason = "end_turn"
         input_tokens = 0
         output_tokens = 0
-        async with session.post(url, json=self._anthropic_body(body), headers=headers,
-                                timeout=self.request_timeout,
-                                **request_kwargs) as resp:
+        async with self._anthropic_post(provider, body, headers=headers) as resp:
             if resp.status != 200:
                 error_text = await resp.text()
                 raise aiohttp.ClientResponseError(
@@ -1094,7 +1135,7 @@ class LLMClient:
                 if etype == "message_start":
                     message = chunk.get("message") or {}
                     usage = message.get("usage") or {}
-                    input_tokens = int(usage.get("input_tokens", 0) or 0)
+                    input_tokens = _anthropic_input_tokens(usage)
                 elif etype == "content_block_delta":
                     delta = chunk.get("delta") or {}
                     if delta.get("type") == "text_delta":
@@ -1112,7 +1153,7 @@ class LLMClient:
 
         content = "".join(content_parts)
         if stop_reason == "max_tokens":
-            raise OutputTruncatedError("max_tokens")
+            raise OutputTruncatedError("max_tokens", billed_tokens=input_tokens + output_tokens)
         if not content.strip():
             raise ValueError(f"模型未返回最终正文 (stop_reason={stop_reason})")
         total_tokens = input_tokens + output_tokens
@@ -1136,6 +1177,55 @@ class LLMClient:
             is_narration_only=result.is_narration_only,
             provider_used=provider_used,
         )
+
+
+_ANTHROPIC_CACHE_MIN_CHARS = 1024
+
+
+def _anthropic_system_payload(system_prompt: str) -> str | list[dict[str, Any]]:
+    """Attach an ephemeral cache breakpoint to long Anthropic system prompts."""
+    if len(system_prompt) < _ANTHROPIC_CACHE_MIN_CHARS:
+        return system_prompt
+    return [{
+        "type": "text",
+        "text": system_prompt,
+        "cache_control": {"type": "ephemeral"},
+    }]
+
+
+def _anthropic_uncached_body(body: dict[str, Any]) -> dict[str, Any] | None:
+    """Copy an Anthropic request body without its cache breakpoints.
+
+    Returns ``None`` when the body carries none, so no retry is needed.
+    """
+    system = body.get("system")
+    tools = body.get("tools")
+    plain = dict(body)
+    if isinstance(system, list):
+        plain["system"] = "".join(
+            str(block.get("text") or "") for block in system if isinstance(block, dict)
+        )
+    if isinstance(tools, list) and any(
+        isinstance(tool, dict) and "cache_control" in tool for tool in tools
+    ):
+        plain["tools"] = [
+            {key: value for key, value in tool.items() if key != "cache_control"}
+            for tool in tools
+        ]
+    if plain == body:
+        return None
+    return plain
+
+
+def _anthropic_input_tokens(usage: Any) -> int:
+    """Sum uncached, cache-creation, and cache-read Anthropic input tokens."""
+    if not isinstance(usage, dict):
+        return 0
+    return (
+        int(usage.get("input_tokens", 0) or 0)
+        + int(usage.get("cache_creation_input_tokens", 0) or 0)
+        + int(usage.get("cache_read_input_tokens", 0) or 0)
+    )
 
 
 def _anthropic_messages_url(base_url: str) -> str:

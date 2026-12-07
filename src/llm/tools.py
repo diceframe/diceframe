@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 
@@ -403,3 +404,68 @@ DICE_CHECKS_TOOL: dict[str, Any] = {
         },
     },
 }
+
+
+def build_dice_checks_tool(
+    *,
+    dice_system: str = "d20",
+    include_overreach: bool = True,
+    include_world_requirements: bool = True,
+    include_world_time: bool = True,
+    include_companions: bool = True,
+    include_idea_roll: bool = True,
+    include_difficulty_levels: bool = True,
+    economy_only: bool = False,
+) -> dict[str, Any]:
+    """Return a minimally sufficient copy of ``DICE_CHECKS_TOOL`` for this turn.
+
+    Omits schema branches that cannot apply to the active ruleset or table state
+    (for example, d100-only fields in a d20 game, ``world_requirements`` when
+    the game has no established world facts, or ``overreach`` when the guard is
+    off). The canonical ``DICE_CHECKS_TOOL`` constant remains intact as the full
+    validation superset.
+    """
+    tool = deepcopy(DICE_CHECKS_TOOL)
+    params = tool["function"]["parameters"]
+    props = params["properties"]
+
+    if economy_only:
+        params["properties"] = {
+            "checks": {
+                "type": "array",
+                "maxItems": 0,
+                "items": {"type": "object"},
+                "description": "Always return an empty array in economy-only mode.",
+            },
+            "economy_actions": props["economy_actions"],
+        }
+        return tool
+
+    if not include_overreach:
+        props.pop("overreach", None)
+    if not include_world_requirements:
+        props.pop("world_requirements", None)
+    if not include_world_time:
+        props.pop("world_time_advance", None)
+
+    check_props = props["checks"]["items"]["properties"]
+    if not include_companions:
+        check_props.pop("actor", None)
+
+    normalized_dice = str(dice_system or "d20").lower()
+    if normalized_dice == "d20":
+        check_props.pop("difficulty", None)
+        check_props.pop("opponent_skill", None)
+    elif normalized_dice == "d100":
+        check_props.pop("target", None)
+        check_props.pop("dc_reason", None)
+        if not include_difficulty_levels:
+            check_props.pop("difficulty", None)
+
+    if not include_idea_roll and "kind" in check_props:
+        check_props["kind"] = {
+            "type": "string",
+            "enum": ["check", "save", "attack"],
+        }
+
+    return tool
