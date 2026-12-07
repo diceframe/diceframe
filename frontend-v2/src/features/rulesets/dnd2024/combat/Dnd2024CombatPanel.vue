@@ -125,6 +125,12 @@ const combatMode = computed(() => String(combat.value?.mode || ''))
 const adventureActive = computed(() => String(
   gameplay.value?.campaign?.tutorial?.status || '',
 ) === 'active')
+// 存档里的桌规取值被本版本回退时，这条规则本场不生效。提示放在规则生效的
+// 地方（战斗界面），否则玩家只会在"我开了夹击却没优势"里打转，而唯一的
+// 线索留在战役设置页。
+const degradedRules = computed(() => (
+  gameplay.value?.campaign?.rules_options ?? []
+).filter(option => option.degraded))
 const attackAction = computed(() => action('attack'))
 // Light 追加攻击是服务端给的一张独立动作行（`type: light_attack`）：规则决定
 // 它花不花附赠动作（Nick 不花），面板只负责把它画出来并按成本分页。
@@ -1258,6 +1264,9 @@ onMounted(() => {
 
     <p v-if="busy && !data" class="combat-state" role="status">{{ copy.loading }}</p>
     <p v-if="error" class="combat-error" role="alert">{{ error }}</p>
+    <p v-if="degradedRules.length" class="combat-rules-degraded" role="status">
+      {{ copy.degradedRules.replace('{count}', String(degradedRules.length)) }}
+    </p>
     <CombatLiveBar
       v-if="gameplay"
       :gameplay="gameplay"
@@ -1782,6 +1791,7 @@ onMounted(() => {
 .combat-rules-note summary { width: max-content; cursor: pointer; color: #d7b873; }
 .combat-rules-note p { margin: 7px 0 0; line-height: 1.5; }
 .combat-error { margin: 0; padding: 9px 11px; border: 1px solid #b85151; border-radius: 9px; background: rgb(115 28 28 / 25%); color: #ffd6d6; }
+.combat-rules-degraded { margin: 0; padding: 8px 11px; border: 1px solid #8a7038; border-radius: 9px; background: rgb(96 76 24 / 28%); color: #f0dcae; font-size: 13px; }
 .combat-header-tools { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
 .combat-quick-toggle, .combat-refresh-btn { min-height: 34px; padding: 0 11px; border: 1px solid #5a6c7a; border-radius: 999px; background: rgb(18 28 38 / 80%); color: #c7d5de; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .combat-quick-toggle.active { border-color: #e4b75e; background: rgb(118 82 24 / 55%); color: #fff0c7; }
