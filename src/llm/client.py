@@ -119,7 +119,7 @@ class LLMResponse:
     memory_delta: dict | None   # 解析出的记忆变更
     info_asymmetry: dict | None  # 解析出的信息不对称
     plot_update: dict | None    # 解析出的剧情推进
-    total_tokens: int           # 实际消耗的 token 数
+    total_tokens: int           # 实际消耗的 token 数（含本次调用中被截断丢弃的尝试）
     is_narration_only: bool     # JSON 解析失败，仅叙事
     provider_used: str          # 实际使用的供应商名称
     token_budget_initial: int = 0  # 本次调用最初配置的最大输出 token
@@ -482,7 +482,7 @@ class LLMClient:
                                               proxy=self.proxy_url, tools=tools)
         except ResponsesIncompleteError as exc:
             if exc.reason == "max_output_tokens":
-                raise OutputTruncatedError(exc.reason) from exc
+                raise OutputTruncatedError(exc.reason, billed_tokens=exc.billed_tokens) from exc
             raise
         if not result.tool_calls or result.content:
             try:
@@ -671,6 +671,9 @@ class LLMClient:
     ) -> LLMResponse:
         """调用 LLM，失败时自动降级到 fallback 模型。
 
+        输出被截断时提高 max_tokens 重试。被截断的尝试同样已计费，其 token
+        累加进返回结果的 ``total_tokens``，与协议修复等上层重试的做法一致。
+
         Args:
             system_prompt: GM 系统提示词
             user_message: 拼接好的上下文
@@ -695,6 +698,7 @@ class LLMClient:
         last_backoff = BASE_DELAY
         retry_budgets = length_retry_budgets(max_tokens)
         current_max_tokens = retry_budgets[0]
+        discarded_tokens = 0
         for attempt_num in range(1, MAX_RETRIES + 1):
             for provider in ordered:
                 try:
@@ -704,9 +708,11 @@ class LLMClient:
                     )
                     response.token_budget_initial = max_tokens
                     response.token_budget_used = current_max_tokens
+                    response.total_tokens += discarded_tokens
                     return response
                 except OutputTruncatedError as exc:
                     last_error = exc
+                    discarded_tokens += exc.billed_tokens
                     logger.warning(
                         "LLM 输出被 max_tokens 截断 (attempt=%d, provider=%s, max_tokens=%d): %s",
                         attempt_num, provider.provider_name, current_max_tokens, exc,

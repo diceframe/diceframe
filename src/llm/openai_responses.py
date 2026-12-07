@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from src.llm.tool_usage import observed_post
+from src.llm.tool_usage import observed_post, reported_usage
 
 logger = logging.getLogger("trpg")
 
@@ -40,8 +40,16 @@ def responses_url(base_url: str, model: str, api_format: str = "openai") -> str 
 
 
 class ResponsesIncompleteError(ValueError):
-    def __init__(self, reason: str):
+    """A Responses call that did not finish.
+
+    ``billed_tokens`` is the usage the provider reported for the unfinished
+    response: an output cut by ``max_output_tokens`` is still billed, and the
+    retry layers account for it through this attribute.
+    """
+
+    def __init__(self, reason: str, *, billed_tokens: int = 0):
         self.reason = reason
+        self.billed_tokens = int(billed_tokens or 0)
         super().__init__(f"OpenAI Responses did not complete: {reason}")
 
 
@@ -127,7 +135,10 @@ def _check_complete(data: dict[str, Any]) -> None:
     if status != "completed":
         reason = (data.get("incomplete_details") or {}).get("reason") if status == "incomplete" else status
         # Never include provider output/arguments in protocol error messages.
-        raise ResponsesIncompleteError(str(reason or "missing completion status"))
+        raise ResponsesIncompleteError(
+            str(reason or "missing completion status"),
+            billed_tokens=int(reported_usage(data)["total_tokens"] or 0),
+        )
     if data.get("error"):
         raise ResponsesIncompleteError("error in completed response")
 
