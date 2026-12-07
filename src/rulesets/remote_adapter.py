@@ -104,6 +104,7 @@ class RemoteRulesetRuntimeAdapter:
         live_state: Any = None,
         request_id: str | None = None,
         receipt_payload: dict[str, Any] | None = None,
+        receipt: bool = True,
     ) -> Any:
         request = {
             "protocol_version": 1,
@@ -118,6 +119,7 @@ class RemoteRulesetRuntimeAdapter:
             receipt_request = {**request, "payload": receipt_payload}
         response = self._probe.call_sync(
             request, live_state=live_state, receipt_request=receipt_request,
+            receipt=receipt,
         )
         if response.get("ok") is False:
             raise RuntimeProbeError(str(response.get("error") or "remote runtime rejected request"))
@@ -324,6 +326,22 @@ class RemoteRulesetRuntimeAdapter:
             request_id=(f"intent:{_game_scope(instance)}:{intent['intent_id']}"
                         if isinstance(intent.get("intent_id"), str) and intent["intent_id"] else None),
             receipt_payload={"intent": deepcopy(intent)},
+        )
+
+    def preview_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
+        """Resolve a dry run: same operation, no receipt.
+
+        预览是"如果我这么做会怎样"，宿主不该因此记住任何东西——包括磁盘上的收据
+        账本。而且预览用的是客户端自己生成的 `intent_id`：若像 `resolve_intent`
+        那样拿它当收据身份，一次真实施放只要复用同一个 id 就会命中收据、**重放
+        预览在副本上用定种骰算出来的批次**（那些数字不是这局的骰）。所以这里既
+        不带 request_id 也不带 receipt——一个一次性 id，一次不查账也不记账的调用。
+        """
+
+        return self._call(
+            "resolve_intent",
+            {"instance": self._instance_dto(instance), "intent": intent, "rng": self._dto(rng, "rng")},
+            receipt=False,
         )
 
     def resolve_narrative_checks(

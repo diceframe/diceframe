@@ -604,22 +604,19 @@ describe('HonorsPanel', () => {
     expect(link.attributes('href')).toBe('https://diceframe.com/redeem')
   })
 
-  it('provides website honors wall links in both the cabinet and community wall headers', async () => {
+  it('provides the website honors wall link only in the community wall header', async () => {
     honorsApiMocks.getHonorsState.mockResolvedValue(stateWith(holder(['pioneer'])))
     const wrapper = mountPanel()
     await flushPromises()
 
-    const cabinetLink = wrapper.find('[data-testid="honors-cabinet-website-wall-link"]')
+    expect(wrapper.find('[data-testid="honors-cabinet-website-wall-link"]').exists()).toBe(false)
     const wallLink = wrapper.find('[data-testid="honors-wall-website-link"]')
-    expect(cabinetLink.exists()).toBe(true)
     expect(wallLink.exists()).toBe(true)
-    expect(cabinetLink.attributes('href')).toBe('https://diceframe.com/honors')
     expect(wallLink.attributes('href')).toBe('https://diceframe.com/honors')
-    expect(cabinetLink.attributes('target')).toBe('_blank')
+    expect(wallLink.attributes('target')).toBe('_blank')
 
     i18n.global.locale.value = 'en'
     await flushPromises()
-    expect(cabinetLink.attributes('href')).toBe('https://diceframe.com/en/honors')
     expect(wallLink.attributes('href')).toBe('https://diceframe.com/en/honors')
   })
 })

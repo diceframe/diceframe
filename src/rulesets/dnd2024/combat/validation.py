@@ -18,6 +18,7 @@ from ..character.attunement import (
 )
 from .action_adapter import validate_damage_formula
 from . import spatial
+from . import terrain as terrain_rules
 from ..features.attack_declarations import (
     BRUTAL_STRIKE, CUNNING_STRIKE_EFFECTS_KEY, LIGHT_EXTRA_ATTACK, SELECTION_KEY,
     STUNNING_STRIKE, declaration_value, selection_error, validate_cunning_strike,
@@ -103,6 +104,7 @@ from .readiness import required_encounter_player_ids
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
 from .triggered_spells import HIT_SPELL_DECISION, free_cast_resource, hit_spell_decision
 from .validation_attack import CombatValidationAttackMixin
+from .validation_encounter import CombatValidationEncounterMixin
 from .validation_spells import CombatValidationSpellsMixin
 from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
@@ -143,7 +145,8 @@ _ENEMY_KEYS = frozenset({
     # S0-MM6：反应容器。规则字段，不是内容缺口标记。
     "reactions",
 })
-# 速度档位：walk 是唯一被移动预算读的一档，其余四档本切片只投影（阶段三接）。
+# 速度档位：walk 与 fly 是移动预算读的两档（地图没有介质，飞行按另一种步行
+# 计入）；swim / climb / burrow 只投影，等地图能表达地形再说。
 
 _HIT_DICE_RE = re.compile(r"^(\d{1,2})d(\d{1,2})(?:[+-]\d{1,3})?$")
 _SPEED_MODES = ("walk", "fly", "swim", "climb", "burrow")
@@ -694,6 +697,7 @@ def _validate_statblock_extras(enemy: dict[str, Any], label: str) -> None:
 
 
 class CombatValidationMixin(
+    CombatValidationEncounterMixin,
     CombatValidationAttackMixin,
     CombatValidationSpellsMixin,
     CombatValidationFormsMixin,
@@ -707,18 +711,6 @@ class CombatValidationMixin(
     @staticmethod
     def _validate_enemies(enemies: Any) -> None:
         validate_enemy_profiles(enemies)
-
-    @staticmethod
-    def _validate_temporary_encounter_enemies(instance: Any, enemies: Any) -> None:
-        # 延迟导入：director 层复用本模块的 validate_enemy_profiles，
-        # 顶层导入会形成循环依赖。
-        from src.rulesets.dnd2024.director.temporary_encounter import (
-            validate_final_temporary_enemies,
-        )
-        try:
-            validate_final_temporary_enemies(instance, enemies)
-        except ValueError as exc:
-            raise CombatIntentError(str(exc)) from None
 
     def _validate(self, instance: Any, intent: dict[str, Any]) -> None:
         if not isinstance(intent, dict):
@@ -747,6 +739,17 @@ class CombatValidationMixin(
         combat = state["combat"]
         gm_uid = str(getattr(instance, "gm_uid", "") or "")
         submitted_by = str(intent.get("submitted_by") or "")
+        if intent_type == "encounter.dismiss":
+            # 撤销是 GM 的决定，先于一切状态判断：不是 GM 的人连"有没有请求"
+            # 都不必从这里问出来。
+            if submitted_by != gm_uid:
+                raise CombatIntentError("only the GM can dismiss a requested encounter")
+            if combat.get("status") == "active":
+                raise CombatIntentError("combat is already active")
+            request = state.get("encounter_request")
+            if not isinstance(request, dict) or request.get("status") != "pending":
+                raise CombatIntentError("there is no requested encounter to dismiss")
+            return
         if intent_type in {"encounter.ready", "encounter.unready"}:
             request = state.get("encounter_request")
             if combat.get("status") == "active":
@@ -807,6 +810,10 @@ class CombatValidationMixin(
                 raise CombatIntentError("encounter preset is not available")
             if not preset_id:
                 self._validate_enemies(intent.get("enemies"))
+                self._validate_encounter_budget(
+                    instance, intent.get("enemies"),
+                    requires_pricing=bool(intent.get("temporary_encounter")),
+                )
                 if bool(intent.get("temporary_encounter")):
                     # AI 临时遭遇确认：编辑并展开后的最终 payload 在权威入口
                     # 重走生成期同一套收紧范围与队伍安全上限。该标记只追加
@@ -1122,6 +1129,14 @@ class CombatValidationMixin(
                 else None
             )
             if combat.get("position_mode") == spatial.POSITION_MODE_GRID:
+                # S0-TERRAIN1：地面的价格在**门禁**这一侧算，与预算同源——
+                # 同一段路，放行它的数和事件记的数必须是一个数。
+                try:
+                    ground_ft = terrain_rules.gate_extra_ft(
+                        combat, str(actor["actor_id"]), intent,
+                    )
+                except spatial.SpatialError as exc:
+                    raise CombatIntentError(str(exc)) from exc
                 try:
                     moved = spatial.check_move(
                         combat, str(actor["actor_id"]), intent,
@@ -1131,10 +1146,14 @@ class CombatValidationMixin(
                         ),
                         toward_targets=toward_targets,
                         charge_ft=charged,
+                        extra_ft=ground_ft,
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc
-                if allowed is not None and moved > allowed:
+                # 没有 cost_feet 的 grant 用真实移动力付费，所以地面价也计入
+                # 它买下的那段距离：15 尺额度走 15 尺泥地要付 30 尺，超出。
+                actual = moved + (ground_ft if charged is None else 0)
+                if allowed is not None and actual > allowed:
                     raise CombatIntentError(
                         "this move goes further than the action allows"
                     )

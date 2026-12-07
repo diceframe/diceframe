@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import math
 import random
@@ -923,6 +925,103 @@ async def _sync_scene_after_combat_end(
         result["scene_sync"] = sync
 
 
+def _preview_seed(intent: dict[str, Any]) -> int:
+    """同一载荷的预览必须给出同一批骰面，否则覆盖层看起来像在骗人。
+
+    只取**机械字段**：`intent_id` / `expected_version` / `submitted_by` 被排除——
+    客户端每次尝试都会换一个 id，同一个法术放在同一处就是同一次预览。
+    """
+
+    material = {
+        key: value for key, value in intent.items()
+        if key not in {"intent_id", "expected_version", "submitted_by"}
+    }
+    digest = hashlib.sha256(
+        json.dumps(material, sort_keys=True, separators=(",", ":"), default=str)
+        .encode("utf-8")
+    ).digest()
+    return int.from_bytes(digest[:8], "big")
+
+
+async def _preview_cast(
+    instance: Any, runtime: Any, intent: dict[str, Any],
+    requester_id: str, requester_is_gm: bool,
+) -> dict[str, Any]:
+    """在隔离副本上把这次施放算完，只返回事件，不应用、不落盘。
+
+    "这次会罩住谁"在本仓只有一个答案（`area_intersects_position`），所以预览
+    去问同一条链，而不是另算一份几何：校验、豁免、结算全都真的跑，唯一跳过的是
+    最后一步 `apply_batch`。用 `fork_domain_state` 而不是"小心不要写"把这条
+    保证变成结构性的——被解析的对象从来不是活的那个聚合。
+
+    预览仍然是"替这个座位出手"的一次询问，所以写入路径的两件事它也照做：
+
+    - actor 归一由调用方先做（`prepare_intent_submission`：非 GM 一律
+      `player:<自己>`）。不做的话，客户端省略 `actor_id` 时预览会以"不是你的回合"
+      拒绝一次真实施放会接受的施法；
+    - `project_intent_result` 按观看者投影。写路径从不把原始批次发给非 GM
+      （`visibility.public_intent_result` 会摘掉怪物数据块与 GM-only 的决策窗口），
+      预览不投影就等于开了一条绕过它的旁路。
+    - 非 GM **只拿名单**，不拿批次。批次里有每只怪的豁免加值与法术 DC——属性表
+      是 GM 专属的；真实施放后看到它们是花了法术位的，而预览免费、可重复，
+      批次一出服务端就成了一条零成本的侦察通道。前端本来就只读 `result.affected`。
+    """
+
+    if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+        # 远程运行时的 resolve 是同步 IPC（写路径用 `asyncio.to_thread` 跑它）；
+        # fork 也要在锁内，与 `_response_for_live_instance` / `available_actions`
+        # 的既有约定一致。
+        async with instance._lock:
+            staged = fork_domain_state(instance)
+            version = int(ruleset_runtime.state(instance)["version"])
+    else:
+        staged = fork_domain_state(instance)
+        version = int(ruleset_runtime.state(instance)["version"])
+    rng = random.Random(_preview_seed(intent))
+    try:
+        if isinstance(runtime, RemoteRulesetRuntimeAdapter):
+            resolved = await asyncio.to_thread(runtime.preview_intent, staged, intent, rng)
+        else:
+            resolved = runtime.resolve_intent(staged, intent, rng)
+    except Exception:  # 运行时的契约是"坏意图是返回值"，这里兜住违约
+        logger.exception("preview resolution raised for %s", intent.get("type"))
+        return {
+            **_error("PREVIEW_FAILED", "the preview could not be computed"),
+            "preview": True,
+        }
+    if not resolved.get("ok"):
+        return {
+            **_error(
+                str(resolved.get("code") or "INTENT_REJECTED"),
+                str(resolved.get("error") or "intent was rejected"),
+            ),
+            "preview": True,
+        }
+    projected = await _viewer_result(
+        runtime, instance,
+        # `preview` 让 ruleset 的投影知道这是一次预览：它据此把"会罩住谁"
+        # （`view.preview_affected`）算进结果。写路径不带这个键，所以名单
+        # 只出现在预览上。取回后去掉标记，客户端只看顶层那个 `preview`。
+        {"resolved_event_batches": [resolved["event_batch"]], "preview": True},
+        requester_id, requester_is_gm,
+    )
+    if isinstance(projected, dict):
+        projected.pop("preview", None)
+        if not requester_is_gm:
+            for key in ("resolved_event_batches", "event_batch"):
+                projected.pop(key, None)
+    return {
+        "ok": True,
+        "preview": True,
+        # 客户端拿它和自己的 version 比：不一致说明这局在预览和确认之间动过，
+        # 那份覆盖集合已经不作数了。它必须是**被预览的那一份**——投影是 `await`，
+        # 等它回来再读活实例，这局可能已经推进了一版，客户端就比不出来了。
+        "version": version,
+        # `applied` 明写成 False：同一个 handler 的其它响应靠它区分"这次写成了"。
+        "result": {**projected, "applied": False},
+    }
+
+
 async def submit_intent(
     dependencies: RulesetGameplayDependencies,
     game_key: str,
@@ -971,6 +1070,33 @@ async def submit_intent(
         return _error(
             "RULESET_INTENT_HOOKS_UNAVAILABLE",
             t("webui.services.ruleset_gameplay.runtime_missing_requester_boundary"),
+        )
+    if raw_intent.pop("preview", False):
+        # 预览是只读的：问同一条链（否则就是第二套几何），但绝不落盘。
+        # 只对施法有意义——其它意图没有"覆盖谁"可看，接受它只会让客户端以为
+        # 自己预览到了东西。
+        if str(raw_intent.get("type") or "") != "cast_spell":
+            return _error(
+                "PREVIEW_UNSUPPORTED", "only cast_spell can be previewed",
+            )
+        # 不写盘，但仍然是"替这个座位出手"的询问：座位与"正在判定中"两道门要和
+        # 写入一致，否则预览会承诺一次必然被拒的施放（`require_writable` 那几道
+        # 关卡是关于"能不能写"，预览跳过它们不产生偏差）。
+        admission = _intent_write_error(instance, requester_id, requester_is_gm)
+        if admission:
+            return {**admission, "preview": True}
+        # 写入路径在规划阶段做同样的归一（`ruleset_transactions`）；预览要预测的
+        # 是**真实施放**会做什么，所以这一步不能省。
+        prepared = runtime.prepare_intent_submission(
+            raw_intent, effective_requester, requester_is_gm, instance,
+        )
+        if not isinstance(prepared, dict):
+            return {
+                **_error("INVALID_INTENT_SHAPE", "runtime returned invalid prepared intent"),
+                "preview": True,
+            }
+        return await _preview_cast(
+            instance, runtime, prepared, effective_requester, requester_is_gm,
         )
     is_sequential_action = str(raw_intent.get("type") or "") == "sequential_action"
 

@@ -6,18 +6,77 @@ import json
 import pytest
 
 from src.engine.game_instance import GameState
+from src.engine.story import speaker_catalog
 from src.llm.client import LLMResponse
 
 pytest_plugins = ["tests.webapi_harness"]
 
+ROSTER_HEADER = "Available NPC speakers (presentation IDs only):\n"
 
-def response(text, speaker="new:innkeeper"):
+
+def response(text, speaker="new:innkeeper", *, name="老板", tags="NONE"):
     content = json.dumps({"kind": "narration", "text": "雨打着窗。"}, ensure_ascii=False) + "\n"
-    content += json.dumps({"kind": "dialogue", "speaker": speaker, "name": "老板", "text": text}, ensure_ascii=False)
-    content += "\n---\nNONE"
+    content += json.dumps({"kind": "dialogue", "speaker": speaker, "name": name, "text": text}, ensure_ascii=False)
+    content += "\n---\n" + tags
     return LLMResponse(content=content, narration=content.split("---")[0],
                        state_update=None, memory_delta=None, info_asymmetry=None,
                        plot_update=None, total_tokens=10, is_narration_only=False, provider_used="fake")
+
+
+def cast(system_prompt, name):
+    """Roster entries the model is offered for one public name."""
+    roster = json.loads(system_prompt.split(ROSTER_HEADER, 1)[1].splitlines()[0])
+    return [row for row in roster if row["name"] == name]
+
+
+@pytest.mark.asyncio
+async def test_npc_introduced_and_registered_by_the_opening_keeps_one_speaker_id(web_api, monkeypatch):
+    # #1036: the opening both introduces and registers the assistant. Later
+    # rounds used to offer the roster two IDs with the same public name, and
+    # the model alternated between them, changing the avatar color mid-game.
+    api, _, registry, model, _ = web_api
+    speaker = ["new:assistant"]
+
+    async def reply(**kwargs):
+        return response("茶已经沏好。", speaker[0], name="埃利亚斯·格雷", tags="NPC:埃利亚斯·格雷:friendly")
+
+    monkeypatch.setattr(model, "call", reply)
+    created = await api.create_game(
+        "template_world", "story-npc-debut", story_mode="dialogue",
+        players=[{"character_name": "玩家", "class": "游侠", "attributes": {"str": 12}}],
+    )
+    assert created["ok"] is True
+    key = created["game_key"]
+    instance = api.get_game_instance(key)
+    assert instance.npcs["埃利亚斯·格雷"]["tier"] == "friendly"
+    speaker[0] = instance.log[0]["story"]["segments"][1]["speaker_id"]
+    assert speaker[0].startswith("s_")
+
+    async def next_turn(**kwargs):
+        assert cast(kwargs["system_prompt"], "埃利亚斯·格雷") == [{"speaker": speaker[0], "name": "埃利亚斯·格雷"}]
+        return response("还有什么吩咐？", speaker[0], name="埃利亚斯·格雷")
+
+    monkeypatch.setattr(model, "call", next_turn)
+    instance.state = GameState.ACTIVE_JUDGMENT
+    instance.action_queue = [{"user_id": next(iter(instance.players)), "text": "打听消息"}]
+    await api._handler.process_round(instance)
+    assert instance.log[-1]["story"]["segments"][1]["speaker_id"] == speaker[0]
+
+    async def rewritten(**kwargs):
+        # The roster must list the assistant exactly once while round 0 is rewritten.
+        assert cast(kwargs["system_prompt"], "埃利亚斯·格雷") == [{"speaker": speaker[0], "name": "埃利亚斯·格雷"}]
+        return response("先坐一会儿。", speaker[0], name="埃利亚斯·格雷")
+
+    monkeypatch.setattr(model, "call", rewritten)
+    assert "先坐一会儿。" in await api._handler.generate_swipe(instance, 0)
+    current = registry.get(instance.game_key)
+    assert [story["segments"][1]["speaker_id"] for story in current.log[0]["swipe_stories"]] == [speaker[0]] * 2
+    await registry.save(current)
+    registry._instances.clear()
+    restored = await registry.load(current.game_key)
+    assert [ref for ref, row in speaker_catalog(restored).items() if row["name"] == "埃利亚斯·格雷"] == [speaker[0]]
+    public = api.get_log(key, include_internal=False)["log"]
+    assert {entry["story"]["segments"][1]["speaker_id"] for entry in public} == {speaker[0]}
 
 
 @pytest.mark.asyncio

@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from src.engine.language import content_locale_candidates
 
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*$")
+#: `derived()` 的缺失哨兵：派生值本身可能是 None，不能拿 None 当未命中。
+_MISSING = object()
 _BUNDLE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_.:-]*$")
 _LANGUAGE_RARITIES = frozenset({"standard", "rare", "secret"})
 
@@ -69,6 +72,14 @@ class LoadedRulesetBundle:
     manifest: RulesetBundleManifest
     locale: str
     entities: dict[str, dict[str, dict[str, Any]]]
+    # 装载完成的内容快照在 `load()` 返回后不再变化，所以由它派生出来的只读视图
+    # （规则自己的 catalog / resolver）可以按 key 复用。没有这层复用，每一次读
+    # 请求都要把整份实体图重新深拷贝一遍：`/check-modes`、`/available-actions`
+    # 这类 2 秒轮询会稳定重建三套 catalog，既是主要 CPU 热点，也是进程异常退出
+    # 时反复落点的那条深拷贝链。
+    _derived: dict[str, Any] = field(
+        init=False, compare=False, repr=False, default_factory=dict,
+    )
 
     def get(self, kind: str, entity_id: str) -> dict[str, Any] | None:
         entity = self.entities.get(kind, {}).get(entity_id)
@@ -76,6 +87,23 @@ class LoadedRulesetBundle:
 
     def list(self, kind: str) -> list[dict[str, Any]]:
         return [deepcopy(item) for item in self.entities.get(kind, {}).values()]
+
+    def derived(self, key: str, factory: Callable[[], Any]) -> Any:
+        """Memoize one read-only projection of this content snapshot.
+
+        The projection must be immutable after construction: every caller gets
+        the same object, so mutating it in place would leak across requests.
+        Accessors that hand rows to callers must therefore keep copying them
+        (``Dnd2024SpellCatalog.get`` / ``condition_definition`` already do).
+        Callers must also not mutate ``self.entities`` in place after caching;
+        use ``dataclasses.replace(bundle, entities=...)`` for modified copies.
+        """
+
+        cached = self._derived.get(key, _MISSING)
+        if cached is _MISSING:
+            cached = factory()
+            self._derived[key] = cached
+        return cached
 
 
 def _validate_language(entity: dict[str, Any], path: Path) -> None:

@@ -11,6 +11,7 @@ import {
 } from '@vicons/ionicons5'
 import {
   fetchRulesetAvailableActions,
+  previewRulesetCast,
   resolveRulesetDecision,
   submitRulesetIntent,
 } from '@/features/rulesets/dnd2024/api'
@@ -35,8 +36,12 @@ import UnarmedStrikeOptions from './UnarmedStrikeOptions.vue'
 import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import MoveDock from './hud/MoveDock.vue'
-import { battleDistance, buildBattleTokens } from './hud/battleView'
-import { useGridCombat } from './hud/useGridCombat'
+import SpellPlacement from './hud/SpellPlacement.vue'
+import { battleDistance, buildBattleTokens, tokenAnchor, UNTURNED_AREA_SHAPES } from './hud/battleView'
+import { useGridCombat, type PlaceableArea } from './hud/useGridCombat'
+import { buildCastPayload, fallbackAnchorName } from './hud/spellPayload'
+import { aimDegrees } from './hud/spellAim'
+import { useSpellPreview } from './hud/useSpellPreview'
 import { useCapabilityDock } from './useCapabilityDock'
 import { useCombatPortraits } from './useCombatPortraits'
 import ConditionAdjudicator, { type AdjudicableCondition } from './hud/ConditionAdjudicator.vue'
@@ -264,16 +269,20 @@ const spellTargetLimit = computed(() => {
   const level = Number(spell?.level ?? 0)
   return base + upcast * Math.max(0, slot - level)
 })
-const spellTargetsValid = computed(() => {
+// 区域法术能不能自己选落点：服务端用 `area_aim` 说这一次点棋盘是"选落点"还是
+// "选朝向"。会转的形状（锥 / 线 / 贴面立方）源点在施法者身上，点棋盘给的是角度；
+// 不转的形状要求源点居中，且必须是几何认识的形状（锥线不在那张表里）。
+const gridSpellPlaceable = computed<PlaceableArea | null>(() => {
   const spell = selectedSpell.value
-  if (!spell) return false
-  const ids = selectedSpellTargets.value.filter(Boolean)
-  if (!ids.length || ids.length > spellTargetLimit.value) return false
-  if (!spell.repeat_targets && new Set(ids).size !== ids.length) return false
-  if (spell.origin_mode === 'face' && facingDegrees(ids[0] || '') === null) return false
-  if (spell.resist_choice?.length && !selectedResistType.value) return false
-  if (spell.mode === 'teleport' && !validTeleportDistance()) return false
-  return true
+  if (!spell || spell.mode !== 'area') return null
+  const aim = spell.area_aim ?? 'point'
+  const shape = String(spell.shape || '')
+  if (aim !== 'angle' && (spell.origin_mode ?? 'center') !== 'center') return null
+  if (aim !== 'angle' && !UNTURNED_AREA_SHAPES.has(shape)) return null
+  return {
+    shape, size_ft: Number(spell.size_ft || 0), length_ft: Number(spell.length_ft || 0),
+    width_ft: Number(spell.width_ft || 0), origin_mode: spell.origin_mode, area_aim: aim,
+  }
 })
 const latestEvents = computed(() => {
   const batches = data.value?.result?.resolved_event_batches
@@ -466,7 +475,97 @@ const dockTargetDistance = computed(() => (
   currentToken.value && dockTargetToken.value ? battleDistance(currentToken.value.coord, dockTargetToken.value.coord, grid.cellSize) : null
 ))
 
-const grid = useGridCombat({ combat, moveAction, tokens: battleTokens, currentToken, isOwnTurn, selectDockTab, stage, copy, t: (key, params) => t(key as never, params as never) })
+const grid = useGridCombat({
+  combat, moveAction, tokens: battleTokens, currentToken, isOwnTurn, selectDockTab, stage, copy,
+  placeable: gridSpellPlaceable,
+  t: (key, params) => t(key as never, params as never),
+})
+
+// 区域法术有落点之后还要不要点名？`chosen_subject`（睡眠术的 "of your choice"）
+// 要；火球不要，点名反而会把球锚到那个人脚下。没有落点时才回落到旧写法
+// （G4-4：以第一个被选者所在格为锚点）。会转的区域（S0-GEO5）要的是朝向：棋盘上
+// 点一格就够了，一维战场仍要点一个生物当准星（那里没有格可点）。
+const spellNeedsTargets = computed(() => {
+  const spell = selectedSpell.value
+  if (!spell) return false
+  if (spell.mode !== 'area') return true
+  if (spell.chosen_subject) return true
+  if (spell.area_aim === 'angle') return !grid.isGrid
+  return !grid.originPoint
+})
+/**
+ * 朝向（S0-GEO5）：会转的区域要一个角度。两种给法归一到这里——棋盘上点一格
+ * （可以朝空地，这是唯一不受生物位置限制的瞄法），或点一个生物（贴面立方一直
+ * 这么用）。一维战场没有坐标、规则也不要角度，返回 0 让载荷保持一种形状。
+ * `null` = 这次瞄准给不出角度，调用方不得提交也不得预览。
+ */
+const spellAimDegrees = computed<number | null>(() => {
+  if (selectedSpell.value?.area_aim !== 'angle') return null
+  const aimId = selectedSpellTargets.value.find(Boolean) || ''
+  const aimed = battleTokens.value.find(token => token.id === aimId) || null
+  const degrees = aimDegrees(grid.aimFrom, grid.originPoint ?? tokenAnchor(aimed))
+  if (degrees !== null) return degrees
+  // 没有坐标可量（一维战场）：区域按距离判覆盖，规则不要朝向。给 0 让载荷保持
+  // 一种形状；已经有施法者坐标却量不出角度，说明这次瞄准不成立，返回 null。
+  return grid.aimFrom === null ? 0 : null
+})
+const spellTargetsValid = computed(() => {
+  const spell = selectedSpell.value
+  if (!spell) return false
+  const ids = selectedSpellTargets.value.filter(Boolean)
+  if (ids.length > spellTargetLimit.value) return false
+  if (!spell.repeat_targets && new Set(ids).size !== ids.length) return false
+  if (spellNeedsTargets.value && !ids.length) return false
+  if (spell.area_aim === 'angle' && spell.chosen_subject) return false
+  if (spell.area_aim === 'angle' && spellAimDegrees.value === null) return false
+  if (spell.resist_choice?.length && !selectedResistType.value) return false
+  if (spell.mode === 'teleport' && !validTeleportDistance()) return false
+  return true
+})
+
+function togglePlacement(): void {
+  if (grid.placingOrigin) grid.clearPlacement()
+  else grid.beginPlacement()
+}
+
+// 这张卡"如果现在提交，会发出去的那个意图"。落点、目标、升环、法术任一变化都会
+// 重算，预览与提交因此永远是同一个载荷；不是可提交的施法时是 null。
+const spellCastPayload = computed<JsonObject | null>(() => {
+  const spell = selectedSpell.value
+  const action = spellAction.value
+  if (dockMode.value !== 'spell' || !spell || !action || !spellTargetsValid.value) return null
+  const ids = selectedSpellTargets.value.filter(Boolean)
+  return buildCastPayload({
+    actorId: String(action.actor_id || ''),
+    spell,
+    slotLevel: selectedSlot.value,
+    targets: ids,
+    origin: grid.originPoint,
+    degrees: spellAimDegrees.value,
+    resistType: selectedResistType.value,
+    teleportDistance: teleportDistance.value,
+    spendLuck: declareSpellLuck.value,
+    overchannel: declareMaximize.value,
+  })
+})
+
+// 步 3：选完落点后问一次"会罩住谁"。名单由服务端从它自己的批次里读，面板只高亮。
+// 步 4：没有落点时回落把区域放在第一个被选者身上，那同样是一次可发的施放，所以
+// "有落点，或能选落点且点了目标"就问；两者都没有等于"球在自己脚下"，那是另一件事。
+const spellPreview = useSpellPreview({
+  gameKey: computed(() => props.gameKey),
+  payload: computed(() => (grid.originPoint || (grid.canPlace && selectedSpellTargets.value.some(Boolean)) ? spellCastPayload.value : null)),
+  version: computed(() => Number(gameplay.value?.state_version || 0)),
+  enabled: computed(() => !busy.value),
+  send: (gameKey, intent) => previewRulesetCast(gameKey, intent),
+  describeError: cause => friendlyCombatError(cause),
+})
+const previewNames = computed(() => spellPreview.affected.map(id => targetName(id)))
+
+// 换法术就是换一个形状，旧落点不再代表这次施法；离开卡面同理——移动与落点
+// 共用同一格，不能带着一个已经看不见的落点回去施法（§6 的同一条理由）。
+watch(selectedSpellRef, () => grid.clearPlacement())
+watch(dockMode, mode => { if (mode !== 'spell') grid.clearPlacement() })
 const dockCost = computed(() => {
   if (dockMode.value === 'attack') return copy.value.action
   if (dockMode.value === 'form') return copy.value.bonus
@@ -484,7 +583,8 @@ const dockCost = computed(() => {
   if (dockMode.value === 'move') return grid.isGrid ? grid.dockCost : `${Math.abs(Number(movementDistance.value || 0))} ${copy.value.feet}`
   return ''
 })
-const dockNeedsTarget = computed(() => dockMode.value === 'attack' || (dockMode.value === 'spell' && spellChoices.value.length > 0)
+const dockNeedsTarget = computed(() => dockMode.value === 'attack'
+  || (dockMode.value === 'spell' && spellChoices.value.length > 0 && spellNeedsTargets.value)
   || (dockMode.value === 'capability' && Boolean(selectedCapability.value?.requires_target))
   || (dockMode.value === 'item' && selectedItem.value?.target === 'ally'))
 const canStageDock = computed(() => {
@@ -592,32 +692,6 @@ function distanceTo(targetId: string): number {
   const target = combat.value?.actors.find(actor => actor.actor_id === targetId)
     || attackAction.value?.targets?.find(actor => actor.actor_id === targetId)
   return Math.abs(Number(currentActor.value.position || 0) - Number(target?.position || 0))
-}
-
-/**
- * Which way a self-originated area points, in degrees (0 = +x).
- *
- * A cube "originating from you" starts on the caster and opens along a
- * direction, so the thing the player picks means "aim that way", not "hit this
- * creature". The server decides who is inside from the geometry; this only
- * turns the one thing the panel can collect (a token) into the one thing the
- * intent needs (an angle).
- *
- * `null` means the aim cannot give an angle (no cells, or the aim is the caster
- * itself) -- the caller must not stage a request the server would reject.
- */
-function facingDegrees(aimId: string): number | null {
-  if (!aimId) return null
-  const from = currentToken.value?.coord
-  const to = battleTokens.value.find(token => token.id === aimId)?.coord
-  if (!from || !to) return null
-  if (typeof from.y !== 'number' || typeof to.y !== 'number') {
-    // Theater: the area reaches by distance on a line, so no direction is
-    // asked for. Sending 0 keeps one payload shape for both projections.
-    return 0
-  }
-  if (from.x === to.x && from.y === to.y) return null
-  return Math.round((Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI)
 }
 
 function weaponRangeState(weapon: RulesetCombatWeapon, targetId: string) {
@@ -960,27 +1034,10 @@ function stageAttack(): void {
 }
 
 function stageSpell(): void {
-  const spell = selectedSpell.value
-  if (!spell || !spellAction.value || !spellTargetsValid.value) return
-  const ids = selectedSpellTargets.value.filter(Boolean)
-  const payload: JsonObject = {
-    type: 'cast_spell', actor_id: spellAction.value.actor_id,
-    spell_ref: spell.spell_ref, slot_level: selectedSlot.value,
-  }
-  // 单目标继续用 target_id，多目标才用 target_ids，两者互斥。
-  if (spell.origin_mode === 'face') {
-    // 贴面立方（"从你身上展开"）不点名目标：它需要一个朝向。被点中的生物只
-    // 是"朝那边"的意思，谁在范围内仍由服务端按几何决定。
-    const degrees = facingDegrees(ids[0] || '')
-    if (degrees === null) return
-    payload.direction_deg = degrees
-  } else if (ids.length > 1) payload.target_ids = ids
-  else payload.target_id = ids[0]
-  if (spell.resist_choice?.length) payload.resist_type = selectedResistType.value
-  if (spell.mode === 'teleport') payload.teleport_distance = Number(teleportDistance.value)
-  if (declareSpellLuck.value) payload.spend_luck = true
-  if (declareMaximize.value) payload.overchannel = true
-  stage(payload)
+  // 预览与真正提交用同一个 builder：两处各拼一份 payload，就会出现"预览的这次
+  // 施放"和"能提交的那次"不是同一个意图（S0-GEO4 步 3 的验收前提）。
+  const payload = spellCastPayload.value
+  if (payload) stage(payload)
 }
 
 function stageExplorationSpell(): void {
@@ -1272,9 +1329,11 @@ onMounted(() => {
               :floaters="floaters"
               :grid="grid"
               :move-active="dockMode === 'move'"
+              :preview-affected="spellPreview.affected"
               @select-token="pickBattleTarget"
               @choose-position="chooseTrackPosition"
               @choose-cell="grid.chooseCell"
+              @pick-cell="(cell, atIntersection) => grid.chooseOrigin(cell, atIntersection)"
             />
             <TargetCard :token="cardToken" :distance="cardDistance" :labels="targetCardLabels" />
           </div>
@@ -1476,7 +1535,21 @@ onMounted(() => {
                     <option v-for="count in spellTargetLimit" :key="count" :value="count">{{ count }}</option>
                   </select>
                 </label>
-                <label v-for="(_entry, index) in selectedSpellTargets" :key="index">
+                <SpellPlacement
+                  :can-place="grid.canPlace"
+                  :placing="grid.placingOrigin"
+                  :origin="grid.originPoint"
+                  :aim-mode="selectedSpell?.area_aim === 'angle'"
+                  :theater="Boolean(gridSpellPlaceable) && combat.position_mode === 'theater'"
+                  :needs-chosen="Boolean(selectedSpell?.chosen_subject)"
+                  :anchor-name="fallbackAnchorName(selectedSpell, selectedSpellTargets, grid.originPoint, grid.canPlace, targetName)"
+                  :affected-names="previewNames"
+                  :preview-pending="spellPreview.loading"
+                  :preview-error="spellPreview.error"
+                  @toggle="togglePlacement"
+                  @clear="grid.clearPlacement()"
+                />
+                <label v-for="(_entry, index) in (spellNeedsTargets ? selectedSpellTargets : [])" :key="index">
                   {{ copy.target }}{{ selectedSpellTargets.length > 1 ? ` ${index + 1}` : '' }}
                   <select v-model="selectedSpellTargets[index]">
                     <option v-for="targetItem in targetsFor(selectedSpell)" :key="targetItem.actor_id" :value="targetItem.actor_id">

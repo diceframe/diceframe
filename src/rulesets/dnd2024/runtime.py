@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from src.engine import module_hooks
+from src.engine.dice_rng import server_rng
 
 import logging
-import random
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -48,6 +48,7 @@ from src.rulesets.dnd2024.campaign import CAMPAIGN_INTENT_TYPES, Dnd2024Campaign
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
 import src.rulesets.dnd2024.combat.visibility as combat_visibility
 from src.rulesets.dnd2024.combat import spatial as combat_spatial
+from src.rulesets.dnd2024.combat import view as combat_view
 from src.rulesets.dnd2024.combat.primitives import current_turn_slot
 from src.rulesets.dnd2024.combat.readiness import required_encounter_player_ids
 from src.rulesets.dnd2024.content.catalog import DndContentCatalog
@@ -56,6 +57,9 @@ from src.rulesets.dnd2024.content.provider import (
     adventure_local_records,
 )
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
+from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
+import src.rulesets.dnd2024.encounters.preview as encounter_preview
+import src.rulesets.dnd2024.encounters.rhythm as encounter_rhythm
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
 )
@@ -65,6 +69,10 @@ from src.rulesets.dnd2024.director.planner import (
     plan_encounter_preset,
 )
 from src.rulesets.dnd2024.director.temporary_encounter import plan_temporary_encounter
+from src.rulesets.dnd2024.director.wilderness_encounter import (
+    plan_wilderness_encounter,
+)
+from src.rulesets.dnd2024.director.turn import plan_director_fallback, request_enemies
 from src.rulesets.dnd2024.play import (
     EncounterAccess,
     is_public_story_milestone,
@@ -520,11 +528,16 @@ class Dnd2024Runtime:
     ) -> dict[str, Any]:
         """Strip monster stat blocks from intent/automation payloads for non-GMs."""
 
-        if viewer_is_gm:
-            return result
-        return combat_visibility.public_intent_result(
+        is_preview = bool(result.get("preview"))
+        projected = result if viewer_is_gm else combat_visibility.public_intent_result(
             result, viewer_id=viewer_id, viewer_is_gm=False,
         )
+        if is_preview:
+            # 预览回显的名单。**在投影之后**算：它读的就是这位观看者拿到的批次，
+            # 于是"圈里有东西"不会比事件本身多说一个字——反过来（先算名单再投影）
+            # 会把被摘掉的那些事件里的人名带出来，和 S1 是同一种漏。
+            projected = {**projected, "affected": combat_view.preview_affected(projected)}
+        return projected
 
     def configure_live_advancement(
         self, instance: Any, mode: str, authority: str,
@@ -1219,7 +1232,7 @@ class Dnd2024Runtime:
             modifier = ability_modifier(
                 int((canonical.get("abilities") or {}).get(ability, 10) or 10)
             )
-        die = int(rng.randint(1, 20)) if rng is not None else random.randint(1, 20)
+        die = int((rng if rng is not None else server_rng()).randint(1, 20))
         dc = int(check["dc"])
         total = die + modifier
         return {
@@ -1273,8 +1286,8 @@ class Dnd2024Runtime:
         prepared = deepcopy(intent)
         intent_type = str(prepared.get("type") or "")
         if intent_type in {
-            "encounter.ready", "encounter.unready", "combat.start", "combat.end",
-            "combat.message", "decision.resolve",
+            "encounter.ready", "encounter.unready", "encounter.dismiss",
+            "combat.start", "combat.end", "combat.message", "decision.resolve",
         }:
             prepared.pop("actor_id", None)
         elif not requester_is_gm:
@@ -1399,6 +1412,16 @@ class Dnd2024Runtime:
         access = self._encounter_access(instance, campaign, intent)
         return self._combat_engine(instance, access, locale).validate_intent(instance, intent)
 
+    def preview_encounter_start(
+        self, instance: Any, intent: dict[str, Any], requester_id: str,
+        requester_is_gm: bool = False,
+    ) -> dict[str, Any]:
+        """Dry-run ``combat.start``. The logic, and why it is not here, live in
+        ``encounters.preview``."""
+        return encounter_preview.preview_encounter_start(
+            self, instance, intent, requester_id, requester_is_gm=requester_is_gm,
+        )
+
     def resolve_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
         locale = str(getattr(instance, "language", "") or "")
         bundle = self.load_bundle(locale)
@@ -1429,7 +1452,15 @@ class Dnd2024Runtime:
             if result.get("applied"):
                 instance.replace_persisted_state_from(staged)
             return result
-        return self._apply_event_batch_in_place(instance, batch, locale)
+        result = self._apply_event_batch_in_place(instance, batch, locale)
+        if result.get("applied"):
+            # 战斗结束时给刚写下的历史条目补叙事回合：reducer 只认 combat，
+            # 只有这一层同时看得到 progression 与刚落地的事实。
+            encounter_rhythm.stamp_encounter_round(
+                ruleset_runtime.state(instance), batch.get("events") or [],
+                progression.current_round(instance),
+            )
+        return result
 
     def _apply_event_batch_in_place(
         self, instance: Any, batch: dict[str, Any], locale: str,
@@ -1541,6 +1572,10 @@ class Dnd2024Runtime:
         if not viewer_is_gm:
             # The preset catalog carries full monster stat blocks: GM tooling only.
             view.pop("encounter_presets", None)
+            # 阵容是 stat block；身份 ``wilderness:12:2`` 是元信息（掷表来的、第 2 个选项）。
+            if isinstance(view.get("encounter_request"), dict):
+                view["encounter_request"].pop("enemies", None)
+                view["encounter_request"].pop("encounter_instance_id", None)
         director = self.director_proposal(instance, campaign)
         # Gameplay clients need the recommendation, not the Director's
         # bounded copy of every player action. Full context stays LLM-only.
@@ -1713,6 +1748,8 @@ class Dnd2024Runtime:
                     except (TypeError, ValueError):
                         confidence = 0.0
                     request["confidence"] = max(0.0, min(1.0, confidence))
+        # 野外遭遇没有 preset：携带服务端已校验的阵容，GM 确认后才能开打。
+        request.update(request_enemies(proposal, preset_id))
         state["encounter_request"] = request
         return True
 
@@ -1885,13 +1922,8 @@ class Dnd2024Runtime:
         choice = await plan_adventure_choice(instance, campaign, llm_client)
         if choice is not None:
             return choice
-        proposal = self.director_proposal(instance, campaign).get("proposal") or {}
-        if proposal.get("kind") != "combat" or proposal.get("encounter_preset_id"):
-            return None
-        access = self._encounter_access(instance, campaign)
-        locale = str(getattr(instance, "language", "") or "")
-        presets = self._combat_engine(instance, access, locale).encounter_presets()
-        return await plan_encounter_preset(instance, proposal, presets, llm_client)
+        state = ruleset_runtime.read_state(instance)
+        return await plan_director_fallback(self, instance, campaign, llm_client, state)
 
     async def plan_temporary_encounter(
         self, instance: Any, llm_client: Any,
@@ -1905,7 +1937,27 @@ class Dnd2024Runtime:
         campaign = self._campaign_engine(
             instance, str(getattr(instance, "language", "") or ""),
         ).gameplay_view(instance)
-        return await plan_temporary_encounter(instance, campaign, llm_client)
+        bundle = self.load_bundle(str(getattr(instance, "language", "") or ""))
+        return await plan_temporary_encounter(
+            instance, campaign, llm_client,
+            EncounterPricing.for_instance(instance, bundle),
+        )
+
+    async def plan_wilderness_encounter(
+        self, instance: Any, llm_client: Any, environment: str, tier: str,
+        *, table_id: str = "srd_wilderness_tables", rng: Any = None,
+    ) -> dict[str, Any] | None:
+        """S7：掷几条候选由模型挑一条；只读，GM 确认后仍走 ``combat.start``。"""
+
+        locale = str(getattr(instance, "language", "") or "")
+        campaign = self._campaign_engine(instance, locale).gameplay_view(instance)
+        bundle = self.load_bundle(locale)
+        return await plan_wilderness_encounter(
+            instance, campaign, llm_client,
+            EncounterPricing.for_instance(instance, bundle),
+            load_table(bundle, table_id), environment, tier,
+            table_id=table_id, rng=rng,
+        )
 
     def filter_narrative_state_update(
         self, instance: Any, update: dict[str, Any],

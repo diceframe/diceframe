@@ -7,6 +7,7 @@ import { clearCurrentGame, readCurrentGame } from '@/stores/gameContext'
 import { parseGMText, type LoreKeywords } from '@/utils/renderer'
 import { useLocale } from '@/composables/useLocale'
 import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
+import PageGuide from '@/components/content/PageGuide.vue'
 
 interface LogViewData extends GameLogResponse { _lore?: LoreKeywords }
 interface LogAction { uid: string; text: string }
@@ -192,6 +193,7 @@ function exportLog() {
       <section>
         <h1>{{ t('gameLogs') }}</h1>
         <p class="muted">{{ t('noAdventureLogsHint') }}</p>
+        <PageGuide guide-id="logs" dense />
         <div class="actions">
           <button class="primary" @click="router.push({ name: 'overview' })">{{ t('viewSaves') }}</button>
         </div>
@@ -218,7 +220,7 @@ function exportLog() {
       </aside>
 
       <main class="logs-document">
-    <ContentPageHeader compact class="view-title logs-document-head" kicker="ACTIVITY LOG" :title="t('gameLogs')" :description="game ? `${gameDetail?.world_name || game} · ${gameDetail?.scene || t('notStarted')}` : t('noAdventureLogsHint')">
+    <ContentPageHeader compact class="view-title logs-document-head" guide-id="logs" kicker="ACTIVITY LOG" :title="t('gameLogs')" :description="game ? `${gameDetail?.world_name || game} · ${gameDetail?.scene || t('notStarted')}` : t('noAdventureLogsHint')">
       <template #actions>
         <div class="actions">
           <button @click="load">{{ t('refresh') }}</button>

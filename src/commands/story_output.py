@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 
+from src.commands.tag_parser import parse_tag_state
 from src.engine.language import normalize_language
 from src.engine.story import StoryFormatError, parse_story, public_story, story_text, trim_story, read_story_mode
 from src.llm.parser import normalize_tag_protocol, sanitize_narration
@@ -23,11 +25,20 @@ def story_limit(language: Any) -> int:
     return STORY_LIMITS.get(normalize_language(language), STORY_LIMITS["zh-CN"])
 
 
+def npc_registrations(data: dict) -> dict[str, Any]:
+    """NPCs a generation's state tags register, by the name the NPC table stores."""
+    state_update = data.get("state_update")
+    npcs = state_update.get("npcs") if isinstance(state_update, dict) else None
+    return npcs if isinstance(npcs, dict) else {}
+
+
 def decode_story_response(instance: Any, response: Any, *, strict: bool = False,
                           round_number: int | None = None, revision: int = 0,
-                          history: list[dict] | None = None) -> None:
+                          history: list[dict] | None = None,
+                          registrations: Mapping[str, Any] | None = None) -> None:
     story = parse_story(instance, response.narration, strict=strict,
-                        round_number=round_number, revision=revision, history=history)
+                        round_number=round_number, revision=revision, history=history,
+                        registrations=registrations)
     story = public_story(instance, story)
     if story is None:
         raise StoryFormatError("Model returned no usable public story content")
@@ -70,8 +81,10 @@ async def ensure_story_response(instance: Any, response: Any, llm_client: Any, *
         response.content = normalize_tag_protocol(response.content)
         response.narration = sanitize_narration(str(response.content).split("---", 1)[0])
         try:
+            # A repair may rewrite the state tags along with the public body.
             decode_story_response(instance, response, strict=attempt == 0,
-                                  round_number=round_number, revision=revision, history=history)
+                                  round_number=round_number, revision=revision, history=history,
+                                  registrations=npc_registrations(parse_tag_state(response.content)))
             return response
         except StoryFormatError:
             if attempt:

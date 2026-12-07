@@ -19,9 +19,9 @@ Three things this module refuses to do:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
-from . import spatial
+from . import apex, spatial
 from .effect_items import (
     ORDER_SPELL,
     EffectSource,
@@ -636,21 +636,25 @@ def area_from_intent(
 ) -> dict[str, Any]:
     """A zone-shaped area built from a cast, so it can be settled or stored.
 
-    On a board the origin is a **grid intersection** taken from `area_origin`;
-    without one it falls back to the anchor's cell, which is the old behaviour
-    and is recorded as a limitation.  In theater the origin is the anchor's
-    one-dimensional position.
+    On a board the origin comes from `area_origin` when the intent named one; a
+    cone or a line without one gets an apex derived from its direction (see
+    ``_derived_origin``), and every other shape keeps the anchor's cell as the
+    old fallback.  In theater the origin is the anchor's one-dimensional
+    position.
     """
 
     point, direction = spatial.area_placement(payload)
+    # 一个角度、一个来源。payload 没给时才回落到声明上的默认值，而顶点推导必须用
+    # **同一个**值：两边各取一次，会出现"区域朝 A、顶点按 B 挑"的分裂，且
+    # `direction_deg` 是登记在册的合法声明键（`effect_items` 的 AREA_ORDER）。
+    chosen_direction = direction if direction is not None else effect.get("direction_deg")
     area: dict[str, Any] = {
         "shape": str(effect.get("shape") or "sphere"),
         "size_ft": int(effect.get("size_ft") or 0),
         "length_ft": int(effect.get("length_ft") or 0),
         "width_ft": int(effect.get("width_ft") or 0),
         "origin_mode": str(effect.get("origin_mode") or "center"),
-        "direction_deg": direction if direction is not None
-        else effect.get("direction_deg"),
+        "direction_deg": chosen_direction,
         # 由 cast_area_events 填：它拿得到 instance 与法术快照。
         "save_dc": 0,
         "caster_id": actor_id,
@@ -660,8 +664,9 @@ def area_from_intent(
         if point is not None:
             area["origin_point"] = point
         else:
-            point = spatial.zone_origin_point(
-                combat, _anchor_actor(actor_id, target_ids, area),
+            point = _derived_origin(
+                combat, _anchor_actor(actor_id, target_ids, area), area,
+                chosen_direction,
             )
             if point is None:
                 raise spatial.SpatialError(
@@ -676,8 +681,45 @@ def area_from_intent(
     return area
 
 
-def _anchor_actor(actor_id: str, picked: list[str], area: dict[str, Any]) -> str:
-    """这块区域以谁的位置为原点。
+def _derived_origin(
+    combat: Mapping[str, Any], anchor_id: str, area: Mapping[str, Any],
+    direction: float | None,
+) -> dict[str, float] | None:
+    """Where a cast lands when the intent named no point.
+
+    A turned area anchored on its caster gets the apex the geometry allows:
+    ``apex.turn_origin`` walks the footprint's eight boundary points and returns
+    the one whose bearing is **closest to the aim** among those that do not open
+    through the caster's own cell.  That is the default a player who only chose a
+    direction gets -- and it is why the centre is no longer used, since a centre
+    apex always covers the source cell (S0-GEO6 D1/D3, §9.1).
+
+    Everything else keeps the old fallback: ``zone_origin_point``, the anchor's
+    footprint centre.  A ``None`` here is "the board cannot answer", and the
+    caller must say so rather than invent a point.
+    """
+
+    if direction is not None and apex.needs_point_apex(area):
+        try:
+            position = spatial.position_of(combat, str(anchor_id))
+        except spatial.SpatialError:
+            return spatial.zone_origin_point(combat, str(anchor_id))
+        cell = int(
+            (combat.get("board") or {}).get("cell_size")
+            or spatial.DEFAULT_CELL_SIZE_FT
+        )
+        point_at = apex.turn_origin(area, position, direction, cell=cell)
+        if point_at is None:
+            raise spatial.SpatialError(
+                "MISSING_AREA_ORIGIN",
+                "no apex can open in this direction without covering the caster",
+            )
+        return {"x": point_at[0], "y": point_at[1]}
+    return spatial.zone_origin_point(combat, str(anchor_id))
+
+
+def anchored_on_target(area: Mapping[str, Any]) -> bool:
+    """这块区域的源点是"第一个被点名的生物"，还是施法者自己。
 
     三种情况源点都在施法者身上，但**理由不同**，所以判据也不同：
 
@@ -688,15 +730,48 @@ def _anchor_actor(actor_id: str, picked: list[str], area: dict[str, Any]) -> str
       （"a 15-foot Cone originating from you"、"a line emanating from you"），
       所以不看 ``origin_mode``，也不需要数据记得写它。
 
+    其余形状在**没有落点**时回落到 ``picked[0]``（GEO1-D4 保留的旧行为：
+    点一只怪就把球放在它脚下，现网客户端就是这么施法的）。
+
+    这个判据有两个消费者：`_anchor_actor` 拿它决定原点，`view` 拿它投影成
+    `area_anchor` 让卡片说出"没有落点时区域落在谁身上"。分成两份写就一定会
+    分叉——新增一种以自身为源的形状时，第二份会先漏。
+    """
+
+    if str(area.get("origin_mode") or "center") in {"face", "self"}:
+        return False
+    return str(area.get("shape") or "") not in {"cone", "line"}
+
+
+def spares_caster(area: Mapping[str, Any]) -> bool:
+    """Whether this area's settlements can never reach its own caster.
+
+    Only ``subject: others`` excludes the caster by construction. ``all``
+    reaches whoever is inside, and ``chosen`` / ``designated`` reach an actor
+    the caster names -- neither is a promise about the caster. This is the one
+    question that decides whether aiming a shape whose apex is the caster
+    forward is self-harm, so it is answered where the subject filter lives.
+    """
+
+    rules = area.get("settlements")
+    if not isinstance(rules, (list, tuple)) or not rules:
+        return False
+    return all(
+        isinstance(rule, Mapping) and str(rule.get("subject") or "all") == "others"
+        for rule in rules
+    )
+
+
+def _anchor_actor(actor_id: str, picked: list[str], area: dict[str, Any]) -> str:
+    """这块区域以谁的位置为原点。
+
     意图层还会拒绝带目标的贴面立方（`validation_spells`），这里守的是另一条
     路径：直接调 `_spell_events` 的内部调用方，不该因为多传了一个目标就把区域
     挪到别人脚下。锥与线则不拒绝目标——``subject: chosen`` 的锥仍要"选谁中"，
     锚点自源与目标列表可以同时存在。
     """
 
-    if str(area.get("origin_mode") or "center") in {"face", "self"}:
-        return actor_id
-    if str(area.get("shape") or "") in {"cone", "line"}:
+    if not anchored_on_target(area):
         return actor_id
     return picked[0] if picked else actor_id
 

@@ -10,7 +10,7 @@
         "crypt_pair": {"name": "地穴伏敌", "description": "一具骷髅与一头狼共同守卫着幽暗地穴。"}
       },
       "profiles": {
-        "goblin_warrior": "哥布林战士",
+        "goblin-warrior": "哥布林战士",
         "skeleton": "骷髅",
         "wolf": "狼"
       },

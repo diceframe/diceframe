@@ -39,7 +39,8 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
-from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll
+from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
+from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
 from src.rulesets.dnd2024.items.activation import (
     POTION_ITEM_TYPE,
     ItemActivationError,
@@ -75,6 +76,7 @@ from src.rulesets.dnd2024.treasure import (
     TreasureTableError,
     canonical_table_ref,
 )
+import src.rulesets.dnd2024.projections as projections
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
 
 EXPLORATION_INTENT_TYPES = frozenset({
@@ -139,12 +141,14 @@ class Dnd2024ExplorationEngine:
     treasure: Dnd2024TreasureCatalog = field(init=False)
 
     def __post_init__(self) -> None:
-        self.catalog = Dnd2024CombatCatalog.from_bundle(
-            self.bundle, validate_items=not self.bundle_validated,
+        # 与战斗引擎共用内容快照上的只读投影（见
+        # `src/rulesets/dnd2024/projections.py`）。
+        self.catalog = projections.combat_catalog(
+            self.bundle, validated=bool(self.bundle_validated),
         )
-        self.spells = Dnd2024SpellCatalog.from_bundle(self.bundle)
-        self.features = Dnd2024ClassFeatureResolver(self.bundle)
-        self.treasure = Dnd2024TreasureCatalog.from_bundle(self.bundle)
+        self.spells = projections.spell_catalog(self.bundle)
+        self.features = projections.class_features(self.bundle)
+        self.treasure = projections.treasure_catalog(self.bundle)
 
     # ------------------------------------------------------------------
     # state helpers
@@ -849,7 +853,7 @@ class Dnd2024ExplorationEngine:
                     # 一直带着它，这里以前漏了，同一条法术因此有两种寿命。
                     if effect.get("ends_on"):
                         lifetime["ends_on"] = list(effect["ends_on"])
-                    events.extend(render_effect(
+                    rendered = render_effect(
                         {"condition": {"code": condition}, "lifetime": lifetime},
                         target_id=target_id, source_actor_id=actor_id,
                         source=EffectSource(
@@ -859,7 +863,20 @@ class Dnd2024ExplorationEngine:
                                 actor_id if effect.get("concentration") else "",
                             ),),
                         ),
-                    ))
+                    )
+                    # 与战斗里的施法走同一个盖章：AC 地板、到期分钟这些"对这次
+                    # 施放、这个目标"的事实要写进实例，读实例的那一侧才读得到。
+                    # 少了这一步，赶路时施放的法师护甲到了下一场战斗里什么都不做。
+                    for event in rendered:
+                        if event.get("type") == "condition.applied":
+                            stamp_persistent_effect(
+                                event, self.catalog.effects.get(condition) or {},
+                                self._actor_view(instance, target_id),
+                                lifetime["duration"], slot_level,
+                                now_minute=world_minutes(instance),
+                                spell_level=int(spell["level"]),
+                            )
+                    events.extend(rendered)
         batch = self._batch(intent, intent_id, expected, events)
         return {"ok": True, "events": events, "event_batch": batch}
 

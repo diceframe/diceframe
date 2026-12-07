@@ -154,4 +154,87 @@ describe('MapGraph', () => {
     // 向右拖 → viewBox 显示更左的世界 → 内容在屏幕上右移 → 跟手；centerX 减小
     expect(centerX).toBeLessThan(0)
   })
+
+  it('workspace 模式下默认使用通用站牌，且无声明时不显示硬编码楼层带或图例', () => {
+    i18n.global.locale.value = 'zh-CN'
+    const wrapper = mount(MapGraph, {
+      global: { plugins: [i18n] },
+      props: { map: baseMap, currentScene: '冒险者公会', variant: 'workspace' },
+    })
+    expect(wrapper.findAll('.map-station')).toHaveLength(3)
+    expect(wrapper.findAll('.map-route').length).toBeGreaterThan(0)
+    expect(wrapper.find('.map-band-guides').exists()).toBe(false)
+    expect(wrapper.find('.map-legend').exists()).toBe(false)
+  })
+
+  it('声明 bands / route_groups / edges 时渲染对应分区带与动态图例', () => {
+    i18n.global.locale.value = 'zh-CN'
+    const declaredMap: MapData = {
+      current_location_id: 'a',
+      active_map: {
+        id: 'plugin:demo:map:tower',
+        name: '法师塔地图',
+        mode: 'graph',
+        layout_style: 'station',
+        route_groups: [
+          { id: 'main', label: '主楼梯', tone: 'primary', priority: 0 },
+          { id: 'wing', label: '塔内房间', tone: 'teal', priority: 1 },
+        ],
+        bands: [
+          { id: 'f2', label: '2F', y: -20, divider_after: 0, route_group: 'wing' },
+          { id: 'f1', label: '1F', y: 20 },
+        ],
+        edges: [
+          { from: 'a', to: 'b', group: 'main' },
+        ],
+      },
+      locations: [
+        { id: 'a', name: '一楼大厅', short_name: '大厅', glyph: '厅', hub: true, band: 'f1', x: 0, y: 20, connected_to: ['b'] },
+        { id: 'b', name: '二楼书房', band: 'f2', x: -18, y: -20, connected_to: ['a', 'c'] },
+        { id: 'c', name: '二楼露台', band: 'f2', x: 18, y: -20, connected_to: ['b'] },
+      ],
+    }
+    const wrapper = mount(MapGraph, {
+      global: { plugins: [i18n] },
+      props: { map: declaredMap, variant: 'workspace' },
+    })
+    expect(wrapper.find('.map-band-guides').text()).toContain('2F')
+    expect(wrapper.find('.map-band-guides').text()).toContain('1F')
+    expect(wrapper.find('.map-legend').exists()).toBe(true)
+    expect(wrapper.find('.map-legend').text()).toContain('主楼梯')
+    expect(wrapper.find('.map-legend').text()).toContain('3 个地点 · 2 分区')
+    expect(wrapper.find('.map-route-tone-primary').exists()).toBe(true)
+    expect(wrapper.find('.map-route-tone-teal').exists()).toBe(true)
+    expect(wrapper.find('.map-station.hub').exists()).toBe(true)
+  })
+
+  it('layout_style 为 dot 时 workspace 回退经典圆点模式，且多实例 clipPath ID 不冲突', () => {
+    i18n.global.locale.value = 'zh-CN'
+    const dotWrapper = mount(MapGraph, {
+      global: { plugins: [i18n] },
+      props: {
+        map: {
+          ...baseMap,
+          active_map: { id: 'demo:dot', name: 'Dot Map', mode: 'graph', layout_style: 'dot' },
+        },
+        variant: 'workspace',
+      },
+    })
+    expect(dotWrapper.findAll('.map-node')).toHaveLength(3)
+    expect(dotWrapper.findAll('.map-station')).toHaveLength(0)
+
+    const previewWrapper = mount(MapGraph, {
+      global: { plugins: [i18n] },
+      props: { map: baseMap, variant: 'preview' },
+    })
+    const workspaceWrapper = mount(MapGraph, {
+      global: { plugins: [i18n] },
+      props: { map: baseMap, variant: 'workspace' },
+    })
+    const previewClip = previewWrapper.get('clipPath').attributes('id')
+    const workspaceClip = workspaceWrapper.get('clipPath').attributes('id')
+    expect(previewClip).toBeTruthy()
+    expect(workspaceClip).toBeTruthy()
+    expect(previewClip).not.toBe(workspaceClip)
+  })
 })

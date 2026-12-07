@@ -380,7 +380,7 @@ describe('D&D 2024 combat panel', () => {
       targets: data.gameplay.combat.actors,
       spells: [{
         spell_ref: 'spell:thunderwave', name: 'Thunderwave', level: 1, mode: 'area',
-        shape: 'cube', origin_mode: 'face', size_ft: 15,
+        shape: 'cube', origin_mode: 'face', area_aim: 'angle', size_ft: 15,
         casting_time: 'Action', target_side: 'enemy', target_count: 1,
         available_slot_levels: [1],
       }],
@@ -415,7 +415,7 @@ describe('D&D 2024 combat panel', () => {
       targets: data.gameplay.combat.actors,
       spells: [{
         spell_ref: 'spell:thunderwave', name: 'Thunderwave', level: 1, mode: 'area',
-        shape: 'cube', origin_mode: 'face', size_ft: 15,
+        shape: 'cube', origin_mode: 'face', area_aim: 'angle', size_ft: 15,
         casting_time: 'Action', target_side: 'enemy', target_count: 1,
         available_slot_levels: [1],
       }],
@@ -1096,6 +1096,90 @@ describe('D&D 2024 combat panel', () => {
     expect(wrapper.text()).toContain('Standard encounter')
     expect(wrapper.find('select').exists()).toBe(false)
     wrapper.unmount()
+  })
+
+  it('lets the GM decline a wilderness encounter the table rolled', async () => {
+    const rolled = response('none') as any
+    rolled.gameplay.encounter_request = {
+      status: 'pending', source: 'narrative', round: 4,
+      encounter_instance_id: 'wilderness:4:1',
+      enemies: [{ id: 'wolf-1', profile_id: 'wolf', name: 'Wolf', hp: 11, armor_class: 13, speed: 40, position: 5, attacks: [] }],
+      ready_player_ids: [],
+      readiness: {
+        ready_player_ids: [], required_player_ids: [], ready_count: 0,
+        required_count: 0, all_ready: true, players: [],
+      },
+    }
+    rolled.available_actions = [
+      { type: 'combat.start', label: 'Start Combat', expected_version: 0, requires: ['enemies'] },
+      { type: 'encounter.dismiss', label: 'Dismiss encounter', expected_version: 0 },
+    ]
+    mocks.fetch.mockResolvedValueOnce(rolled)
+    const wrapper = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Wilderness encounter')
+    const decline = wrapper.get('[data-testid="encounter-dismiss"]')
+    expect(decline.text()).toBe('Decline this encounter')
+    await decline.trigger('click')
+    await flushPromises()
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'encounter.dismiss', expected_version: 0,
+    })
+    // 请求撤销后卡片随之消失，而不是留着一个还能再点的按钮。
+    expect(wrapper.find('[data-testid="encounter-dismiss"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('lets the GM decline an encounter the narrative requested', async () => {
+    const requested = response('none') as any
+    requested.gameplay.encounter_request = { status: 'pending', source: 'narrative', round: 3 }
+    requested.available_actions = [
+      { type: 'combat.start', label: 'Start Combat', expected_version: 0, requires: ['enemies'] },
+      { type: 'encounter.dismiss', label: 'Dismiss encounter', expected_version: 0 },
+    ]
+    mocks.fetch.mockResolvedValueOnce(requested)
+    const wrapper = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('The AI GM detected an engagement')
+    await wrapper.get('.story-bridge [data-testid="encounter-dismiss"]').trigger('click')
+    await flushPromises()
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'encounter.dismiss', expected_version: 0,
+    })
+    wrapper.unmount()
+  })
+
+  it('offers the decline to the GM alone, and only while the server offers it', async () => {
+    // 玩家看得到"剧情要开战"，但撤销是 GM 的决定：即使动作混进了投影也不画按钮。
+    const leaked = response('none') as any
+    leaked.gameplay.encounter_request = { status: 'pending', source: 'narrative', round: 3 }
+    leaked.available_actions = [{ type: 'encounter.dismiss', label: 'Dismiss encounter', expected_version: 0 }]
+    mocks.fetch.mockResolvedValueOnce(leaked)
+    const player = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'ally', isGm: false },
+    })
+    await flushPromises()
+    expect(player.text()).toContain('The AI GM detected an engagement')
+    expect(player.find('[data-testid="encounter-dismiss"]').exists()).toBe(false)
+    player.unmount()
+
+    // 服务端没有给出入口（没有待确认的请求，或运行时不认识这条意图）时同样不画。
+    const offered = response('none') as any
+    offered.gameplay.encounter_request = { status: 'pending', source: 'narrative', round: 3 }
+    mocks.fetch.mockResolvedValueOnce(offered)
+    const gm = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+    expect(gm.text()).toContain('The AI GM detected an engagement')
+    expect(gm.find('[data-testid="encounter-dismiss"]').exists()).toBe(false)
+    gm.unmount()
   })
 
   it('shows a guided story encounter to a player without flagging the absent catalog as broken', async () => {

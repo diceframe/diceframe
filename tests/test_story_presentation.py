@@ -60,6 +60,75 @@ def test_new_speakers_have_stable_distinct_server_ids_and_can_be_reused():
     assert followup["segments"][0]["speaker_id"] == ids[0]
 
 
+def registered(instance: GameInstance, key: str) -> str:
+    """The roster ID an NPC owns once its registration has landed."""
+    instance.npcs.setdefault(key, {"name": key, "character_name": key})
+    return next(ref for ref, row in speaker_catalog(instance, []).items() if row["name"] == key)
+
+
+def test_npc_introduced_and_registered_by_one_response_keeps_a_single_identity():
+    # The opening introduces a new assistant and registers the same person in
+    # one response. That person used to keep the guest ID of the first line
+    # while the roster also offered the NPC ID from the next round on, so one
+    # person had two avatars.
+    instance = game()
+    raw = wire(
+        {"kind": "narration", "text": "门厅里亮着一盏灯。"},
+        {"kind": "dialogue", "speaker": "new:assistant", "name": "埃利亚斯·格雷", "text": "您回来了。"},
+        {"kind": "dialogue", "speaker": "new:assistant", "name": "埃利亚斯·格雷", "text": "茶已经沏好。"},
+    )
+    before = deepcopy(instance.to_dict())
+    story = parse_story(instance, raw, round_number=0,
+                        registrations={"埃利亚斯·格雷": {"name": "埃利亚斯·格雷", "tier": "friendly"}})
+    assert instance.to_dict() == before
+    assert story_text(story) == "门厅里亮着一盏灯。\n\n埃利亚斯·格雷：您回来了。\n\n埃利亚斯·格雷：茶已经沏好。"
+
+    stable = registered(instance, "埃利亚斯·格雷")
+    speakers = {segment["speaker_id"] for segment in story["segments"] if segment["kind"] == "dialogue"}
+    assert speakers == {stable}
+    roster = speaker_catalog(instance, history=[{"round": 0, "story": story}])
+    assert [ref for ref, row in roster.items() if row["name"] == "埃利亚斯·格雷"] == [stable]
+
+
+@pytest.mark.parametrize("case", ["two-new-personas", "two-registrations", "known-npc", "other-name"])
+def test_a_new_persona_stays_a_guest_unless_its_own_response_introduces_the_npc(case):
+    instance = game()
+    rows = [{"kind": "dialogue", "speaker": "new:guard1", "name": "守卫", "text": "站住。"}]
+    registrations = {"守卫": {"name": "守卫", "tier": "neutral"}}
+    if case == "two-new-personas":
+        # new:guard1 and new:guard2 may be two different people who share a name.
+        rows.append({"kind": "dialogue", "speaker": "new:guard2", "name": "守卫", "text": "放他们过去。"})
+    elif case == "two-registrations":
+        # Tags truncate names, so only long names can be shared; still ambiguous.
+        long_name = "卫兵" * 40
+        registrations = {long_name + "甲": {}, long_name + "乙": {}}
+        rows = [{"kind": "dialogue", "speaker": "new:guard1", "name": long_name, "text": "站住。"}]
+    elif case == "known-npc":
+        # A later response naming a known NPC does not prove a new persona is them.
+        instance.npcs["守卫"] = {"name": "守卫", "character_name": "守卫"}
+    else:
+        registrations = {"卫兵队长": {"name": "卫兵队长", "tier": "neutral"}}
+    story = parse_story(instance, wire(*rows), registrations=registrations)
+    guests = {segment["speaker_id"] for segment in story["segments"]}
+    assert all(guest.startswith("g_") for guest in guests)
+    assert registered(instance, "守卫") not in guests
+    assert len(guests) == (2 if case == "two-new-personas" else 1)
+
+
+def test_binding_a_new_persona_never_rewrites_a_returning_same_named_speaker():
+    instance = game()
+    debut = parse_story(instance, wire(
+        {"kind": "dialogue", "speaker": "new:guard1", "name": "守卫", "text": "站住。"}), round_number=2)
+    returning = debut["segments"][0]["speaker_id"]
+    instance.log.append({"round": 2, "story": debut})
+    story = parse_story(instance, wire(
+        {"kind": "dialogue", "speaker": returning, "name": "守卫", "text": "又是你。"},
+        {"kind": "dialogue", "speaker": "new:guard2", "name": "守卫", "text": "跟我来。"}),
+        round_number=5, registrations={"守卫": {"name": "守卫", "tier": "neutral"}})
+
+    assert [segment["speaker_id"] for segment in story["segments"]] == [returning, registered(instance, "守卫")]
+
+
 def test_hidden_identity_does_not_inherit_true_portrait_or_name():
     instance = game()
     ref = next(iter(speaker_catalog(instance)))

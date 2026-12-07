@@ -3712,6 +3712,20 @@ validate the choice against authoritative state.
 `combat/martial_actions.py` owns granted strikes, self-healing and movement, and Monk hit
 conditions. `combat/stealth_actions.py` shares Hide eligibility and settlement between
 ordinary and capability-granted Hide actions.
+`combat/apex.py` owns where a turned area opens from: the eight boundary points of the
+caster's footprint (edge midpoints and corners), the clipped-area test that keeps a
+`(point, direction)` pair off the caster's own cell, the direction-nearest derivation used
+when a cast names no point, and the check applied to one it does name. It depends on
+`combat/spatial.py`'s geometry primitives one way only; importing back would make an
+`apex <-> spatial` cycle, because the architecture audit counts function-local imports.
+
+`combat/terrain.py` answers one question: what does this path cost. Difficult terrain is a
+field fact a zone carries (`zones[].difficult_terrain`), but **the price is charged in the
+movement layer** — one foot per foot actually crossed, with no events, no members, and no
+turn-boundary settlement, so it is not a settlement declaration. The map has no vertical
+axis, so "flying" in `statblock.movement_budget` means "faster legs"; the price and the
+budget therefore have to be funded by the same speed. `statblock.movement_mode` derives
+from the same `speeds` map which speed paid for the budget, and only the walking side pays.
 
 `combat/engine.py` itself keeps only the intent surface (validation, resolution, and batch
 application), the projection entry point, encounter presets, and the small turn, economy,
@@ -6691,7 +6705,9 @@ AI seats and check grants register their cleanup/reset lifecycle hooks in their 
 
 The same module owns optional `speaker_aliases`: after explicit GM confirmation, a duplicate guest can be linked to a current public speaker for story and portrait projection. Original dialogue, NPC and player records remain intact; matching names never trigger automatic deduplication. The service validates active identities, holds the write lock and restores preferences on save failure. Guest identity links are cleared for a new run.
 
-`src/engine/story.py` owns version-1 ordered `story.segments`; `src/commands/story_output.py` adapts model output. Dialogue mode emits narration/dialogue NDJSON before the existing `---` state-tag block. Validated segments generate ordinary `gm_response` text for Bot, memory, context and export. Every swipe retains its matching story; historical prose is not heuristically split. SSE adds sanitized `story_update` snapshots alongside plain text, with retries clearing both provisional views. Public logs whitelist nested fields; internal NPC IDs remain private, same-name actors stay distinct, and concealed personas do not inherit a revealed identity or portrait.
+An NPC that speaks for the first time and is registered by one response keeps a single identity: dialogue is decoded before state tags land, so `story_output.py` passes the NPCs registered by the same response's tags to `parse_story`. When a `new:` persona is the only new persona carrying the name of a previously unknown NPC, it takes that NPC's stable `s_` ID, with no second `g_` ID and no alias. Two new personas sharing a name, a known NPC or a different name stay separate and remain an explicit GM merge; a streamed bubble may show the provisional ID until the tags arrive, and the final snapshot replaces it before the log entry is stored.
+
+`src/engine/story.py` owns version-1 ordered `story.segments`; `src/commands/story_output.py` adapts model output. Dialogue mode emits narration/dialogue NDJSON before the existing `---` state-tag block. Validated segments generate ordinary `gm_response` text for Bot, memory, context and export. Every swipe retains its matching story; historical prose is not heuristically split. SSE adds sanitized `story_update` snapshots alongside plain text, with retries clearing both provisional views. Public logs whitelist nested fields; internal NPC IDs remain private, same-name actors are never merged by name alone (an NPC introduced and registered by one response is the exception above), and concealed personas do not inherit a revealed identity or portrait.
 
 `frontend-v2/src/features/play/story/` renders narrator cards, character bubbles and searchable complete-cast portrait management. Explicit portraits are reused; missing images use stable initials/colors with no automatic image generation. Known `s_` identities carry across new runs through a game identity namespace; guest `g_` identities belong to their original run. Future stage renderers can consume the same versioned data; stage placement, expressions and story-route mechanics are not implemented here. See [ADR 0006](adr/0006-structured-story-presentation.md).
 

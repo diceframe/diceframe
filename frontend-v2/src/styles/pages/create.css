@@ -262,6 +262,19 @@
   margin: 3px 0 0;
 }
 
+.create-api-hint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+  .create-api-hint { flex-direction: column; align-items: stretch; }
+  .create-api-hint-actions { justify-content: stretch; }
+  .create-api-hint-actions button { flex: 1 1 140px; }
+}
+
 .create-stage-head {
   display: flex;
   align-items: center;

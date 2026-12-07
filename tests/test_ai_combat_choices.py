@@ -15,7 +15,7 @@ from src.engine.player_control import set_control
 from src.rulesets.registry import RulesetRuntimeRegistry
 from src.webui.services.ai_seats import AISeatRuntime
 from src.webui.services.ruleset_gameplay import RulesetGameplayDependencies, resume_authoritative_combat, submit_intent
-from tests.test_ai_player_combat import _setup, _start, _set_turn, _goblin
+from tests.test_ai_player_combat import SequenceRng, _setup, _start, _set_turn, _goblin
 from tests.test_ai_seat_settings import config
 
 
@@ -329,3 +329,214 @@ def test_spent_enemy_reaction_does_not_create_an_unresolvable_movement_decision(
     }, SequenceRng([]))
     assert result["ok"] and result.get("pending_decision") is None
     assert runtime.apply_event_batch(inst, result["event_batch"])["applied"]
+
+
+@pytest.mark.asyncio
+async def test_preview_is_refused_for_anything_but_a_cast():
+    """预览只对"覆盖谁"有意义；别的意图接受它会让客户端以为预览到了东西。"""
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    result = await submit_intent(deps, "game", "gm", True, {
+        "type": "end_turn", "intent_id": "preview-end", "actor_id": "player:gm",
+        "expected_version": ruleset_runtime.state(inst)["version"], "preview": True,
+    })
+    assert result["ok"] is False
+    assert result["code"] == "PREVIEW_UNSUPPORTED"
+    assert ruleset_runtime.state(inst) == before
+
+
+@pytest.mark.asyncio
+async def test_a_preview_goes_through_the_seat_gate_like_a_write():
+    """预览不是"反正只读所以更宽松"的入口（§7.4 的 S2）。
+
+    写路径在事务之前跑 `_intent_write_error`（座位存在 + 不在判定中）。预览若在
+    它之前分流，就会出现"判定窗口里预览成功、真实施放被拒"；而这两个门都是**读**
+    语义的边界，不是"能不能写"。
+    """
+
+    from src.engine.action_gate import ROUND_PROCESSING
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    version = ruleset_runtime.state(inst)["version"]
+
+    # 判定窗口期间：写路径会拒，预览也拒（而不是先给一份名单）。
+    inst.state = GameState.ACTIVE_JUDGMENT
+    judging = await submit_intent(deps, "game", "gm", True, {
+        "type": "cast_spell", "intent_id": "preview-judging", "actor_id": "player:gm",
+        "spell_ref": "spell:fireball", "slot_level": 3,
+        "expected_version": version, "preview": True,
+    })
+
+    assert judging["ok"] is False
+    assert judging["preview"] is True
+    assert judging["code"] == ROUND_PROCESSING
+    assert ruleset_runtime.state(inst) == before
+
+
+@pytest.mark.asyncio
+async def test_a_preview_needs_the_same_envelope_a_write_does():
+    """预览不是一条更宽松的入口：它仍然是一次意图提交。
+
+    客户端若省掉 `intent_id` / `expected_version`，服务端回错而不是"替它补一个"。
+    这条钉住前端的载荷形状（`提交的载荷 + preview`）——本片就是在这里踩过一次：
+    预览请求少了 `intent_id`，界面上永远只有一句"这次会被拒绝"。
+    """
+
+    _runtime, inst, deps, _calls, _clients, _saved = setup()
+    before = deepcopy(ruleset_runtime.state(inst))
+    version = ruleset_runtime.state(inst)["version"]
+    bodies = [
+        {  # 少 intent_id
+            "type": "cast_spell", "actor_id": "player:gm", "spell_ref": "spell:fireball",
+            "slot_level": 3, "expected_version": version, "preview": True,
+        },
+        {  # 少 expected_version
+            "type": "cast_spell", "intent_id": "preview-no-version", "actor_id": "player:gm",
+            "spell_ref": "spell:fireball", "slot_level": 3, "preview": True,
+        },
+    ]
+    for body in bodies:
+        result = await submit_intent(deps, "game", "gm", True, body)
+        assert result["ok"] is False, result
+        assert result["preview"] is True
+        assert ruleset_runtime.state(inst) == before
+
+
+# --- S0-GEO5: a hosted seat is offered the cone it can aim ------------------
+#
+# `hosted_intent_choices` 只服务 AI 接管的**玩家**席位，所以这里用真实席位
+# （法师预设 + `player:ai1`）而不是叙述型同伴：同伴不走这条函数，用同伴测等于
+# 测另一条路。装运数据里还没有锥，因此把 `burning_hands` 的声明换成锥。
+
+CONE_SPELL = "spell:burning_hands"
+
+
+def _cone_board(engine, inst):
+    """两个哥布林落在锥的 0° 方向，队友在背后 —— 只有安全性说了算的方向可挑。"""
+
+    caster = "player:ai1"
+    started = engine.resolve_intent(inst, {
+        "intent_id": "start-cone", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": [
+            {**_goblin(position=5), "id": "goblin-1"},
+            {**_goblin(position=6), "id": "goblin-2"},
+        ],
+    }, SequenceRng([20, 1, 1, 1, 1]))
+    assert started["ok"] is True, started
+    assert engine.apply_batch(inst, started["event_batch"])["applied"] is True
+    combat = ruleset_runtime.state(inst)["combat"]
+    combat["position_mode"] = "grid"
+    combat["board"] = {
+        "id": "scene:cone", "width": 12, "height": 9, "cell_size": 5,
+        "distance_metric": "dnd2024", "walls": [],
+    }
+    combat["spatial_position"] = {
+        caster: {"x": 3, "y": 4, "footprint": {"w": 1, "h": 1}},
+        "player:gm": {"x": 0, "y": 0, "footprint": {"w": 1, "h": 1}},
+        "enemy:goblin-1": {"x": 5, "y": 5, "footprint": {"w": 1, "h": 1}},
+        "enemy:goblin-2": {"x": 6, "y": 5, "footprint": {"w": 1, "h": 1}},
+    }
+    engine.catalog.spell_effects["burning_hands"] = {
+        "mode": "area", "shape": "cone", "size_ft": 15, "range": 15, "level": 1,
+        "settlements": [{
+            "at": "on_create", "subject": "others", "save": "dex",
+            "effect_items": [{
+                "damage": {"dice": "2d6", "type": "fire", "half_on_success": True},
+            }],
+        }],
+    }
+    _set_turn(engine, inst, caster)
+    return caster
+
+
+def test_a_hosted_seat_is_offered_the_cone_it_can_aim():
+    # 直接调模块函数并传入手里的引擎：`runtime.hosted_intent_choices` 只是一行
+    # 委托（`hosted_intent_choices(self._combat_engine(...), ...)`），而这一刻要
+    # 测的是"自定义的锥声明会不会出现在选项里"——runtime 每次新建引擎，改不到它
+    # 那本目录。
+    from src.rulesets.dnd2024.combat.hosted_choices import hosted_intent_choices
+
+    _runtime, engine, inst = _setup(ai_preset="curious_arcanist")
+    sheet = inst.players["ai1"]["character_sheet"]["ruleset_character"]
+    sheet["spellcasting"]["class"]["prepared_spell_refs"] = [CONE_SPELL]
+    _cone_board(engine, inst)
+
+    choices = hosted_intent_choices(engine, inst, "ai1")
+
+    casts = [row for row in choices if row["type"] == "cast_spell"]
+    # 同一条 `cast_spell` 分支里还有不转的法术（戏法 `ray_of_frost` 就是），它们
+    # 照旧按目标枚举，本来就不该有角度。所以只看锥的那几条。
+    cone_casts = [row for row in casts if row["spell_ref"] == CONE_SPELL]
+    assert cone_casts, [row.get("spell_ref") for row in casts]
+    from src.rulesets.dnd2024.combat import apex, spatial
+
+    legal_apexes = set(apex.footprint_apexes(
+        {"x": 3, "y": 4, "footprint": {"w": 1, "h": 1}},
+    ))
+    for row in cone_casts:
+        # 锥有两个自由度：方向与顶点（S0-GEO6）。顶点必须落在施法者 footprint
+        # 的边中点或角上——那正是服务端会接受、几何上也不会罩住他自己的点。
+        assert "direction_deg" in row, row
+        assert "area_origin" in row, row
+        assert (row["area_origin"]["x"], row["area_origin"]["y"]) in legal_apexes, row
+        assert row["direction_deg"] in {0.0, 45.0, 90.0, 135.0, 180.0,
+                                        225.0, 270.0, 315.0}, row
+    # 两个哥布林就在 0° 上：这一档必须出现在选项里，否则模型永远看不到那记
+    # 唯一能一次打中两个的施放。
+    assert 0.0 in {row["direction_deg"] for row in cone_casts}, cone_casts
+
+
+def _thunderwave_board(engine, inst):
+    """同一块棋盘，但**不动目录**：雷鸣波用的是装运数据里那条声明。"""
+
+    caster = "player:ai1"
+    started = engine.resolve_intent(inst, {
+        "intent_id": "start-tw", "type": "combat.start", "expected_version": 0,
+        "submitted_by": "gm",
+        "enemies": [
+            {**_goblin(position=5), "id": "goblin-1"},
+            {**_goblin(position=6), "id": "goblin-2"},
+        ],
+    }, SequenceRng([20, 1, 1, 1, 1]))
+    assert started["ok"] is True, started
+    assert engine.apply_batch(inst, started["event_batch"])["applied"] is True
+    combat = ruleset_runtime.state(inst)["combat"]
+    combat["position_mode"] = "grid"
+    combat["board"] = {
+        "id": "scene:thunderwave", "width": 12, "height": 9, "cell_size": 5,
+        "distance_metric": "dnd2024", "walls": [],
+    }
+    combat["spatial_position"] = {
+        caster: {"x": 3, "y": 4, "footprint": {"w": 1, "h": 1}},
+        "player:gm": {"x": 0, "y": 0, "footprint": {"w": 1, "h": 1}},
+        "enemy:goblin-1": {"x": 5, "y": 4, "footprint": {"w": 1, "h": 1}},
+        "enemy:goblin-2": {"x": 5, "y": 5, "footprint": {"w": 1, "h": 1}},
+    }
+    _set_turn(engine, inst, caster)
+    return caster
+
+
+def test_the_shipped_face_cube_reaches_the_hosted_seat():
+    # 上一条用的是改写过的锥声明，改的是手里的引擎；这条走**装运数据 + runtime 入口**
+    # ——`runtime` 每次新建引擎、目录从 bundle 重读，所以它同时也是"托管链路真的会
+    # 看到这一档"的证明。GEO4 时雷鸣波在这里被静默丢掉（退回按目标枚举，而贴面立方
+    # 不接受目标），不是结算失败，是从来没有选项。
+    runtime, engine, inst = _setup(ai_preset="curious_arcanist")
+    sheet = inst.players["ai1"]["character_sheet"]["ruleset_character"]
+    sheet["spellcasting"]["class"]["prepared_spell_refs"] = ["spell:thunderwave"]
+    _thunderwave_board(engine, inst)
+
+    choices = runtime.hosted_intent_choices(inst, "ai1")
+
+    rows = [row for row in choices if row.get("spell_ref") == "spell:thunderwave"]
+    assert rows, [row.get("spell_ref") for row in choices if row["type"] == "cast_spell"]
+    for row in rows:
+        assert "direction_deg" in row, row
+        assert "area_origin" not in row, row
+        assert row["direction_deg"] in {0.0, 45.0, 90.0, 135.0, 180.0,
+                                        225.0, 270.0, 315.0}, row
+    # 两个哥布林都在正东那一面：不给这条就等于把唯一一次打中两人的施放藏起来。
+    assert 0.0 in {row["direction_deg"] for row in rows}, rows

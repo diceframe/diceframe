@@ -36,7 +36,7 @@
 from __future__ import annotations
 
 import logging
-from threading import RLock
+import threading
 from contextvars import ContextVar, Token
 from pathlib import Path
 from typing import Any
@@ -59,8 +59,11 @@ FALLBACK_CHAIN = ("en", DEFAULT_LANGUAGE)
 
 _request_language: ContextVar[str] = ContextVar("diceframe_request_language", default="")
 _reported_missing: set[tuple[str, str]] = set()
+#: `t()` 会被请求线程调用（例如 TTS 状态探测跑在 `asyncio.to_thread` 里）。
+#: 首次装载必须串行：两个线程同时进入 `_load_catalogs()` 会各自 `clear()` 全局
+#: translations 容器再灌入目录，读到的是半装载的目录（日志里已出现过这条竞态）。
+_load_lock = threading.RLock()
 _loaded = False
-_catalog_lock = RLock()
 
 
 def catalog_files() -> list[tuple[str, str, Path]]:
@@ -88,34 +91,40 @@ def _load_catalogs() -> None:
     """
 
     global _loaded
-    with _catalog_lock:
-        if _loaded:
-            return
-        _i18n.set("load_path", [str(LOCALES_DIR)])
-        _i18n.set("file_format", FILE_FORMAT)
-        _i18n.set("filename_format", "{namespace}.{locale}.{format}")
-        _i18n.set("fallback", FALLBACK_CHAIN[0])
-        _i18n.set("skip_locale_root_data", False)
-        _i18n.set("enable_memoization", True)
-        _i18n.set("error_on_missing_translation", False)
-        _i18n.set("error_on_missing_placeholder", False)
-        _translations.container.clear()
-        for _namespace, locale, path in catalog_files():
-            # 库按相对路径里的目录拼出命名空间：webui/services/x.en.yml → webui.services.x
-            _resource_loader.load_translation_file(str(path.relative_to(LOCALES_DIR)), str(LOCALES_DIR), locale)
-        _loaded = True
+    _i18n.set("load_path", [str(LOCALES_DIR)])
+    _i18n.set("file_format", FILE_FORMAT)
+    _i18n.set("filename_format", "{namespace}.{locale}.{format}")
+    _i18n.set("fallback", FALLBACK_CHAIN[0])
+    _i18n.set("skip_locale_root_data", False)
+    _i18n.set("enable_memoization", True)
+    _i18n.set("error_on_missing_translation", False)
+    _i18n.set("error_on_missing_placeholder", False)
+    _translations.container.clear()
+    for _namespace, locale, path in catalog_files():
+        # 库按相对路径里的目录拼出命名空间：webui/services/x.en.yml → webui.services.x
+        _resource_loader.load_translation_file(str(path.relative_to(LOCALES_DIR)), str(LOCALES_DIR), locale)
+    _loaded = True
 
 
 def _ensure_loaded() -> None:
-    if not _loaded:
-        _load_catalogs()
+    if _loaded:
+        return
+    with _load_lock:
+        if not _loaded:
+            _load_catalogs()
 
 
 def reload() -> None:
-    """Re-read every catalog file (tests, or after editing files in development)."""
+    """Re-read every catalog file (tests, or after editing files in development).
 
-    with _catalog_lock:
-        global _loaded
+    Resets ``_loaded`` before clearing the container so callers entering
+    ``_ensure_loaded()`` during a reload wait on ``_load_lock`` instead of
+    reading a half-populated catalog. Intended for tests/development rather
+    than lock-free production hot-reloading.
+    """
+
+    global _loaded
+    with _load_lock:
         _loaded = False
         for loader in _resource_loader.loaders.values():
             getattr(loader, "memoization_dict", {}).clear()
@@ -167,9 +176,8 @@ def _chain(language: object | None) -> list[str]:
 def has(key: str, language: object | None = None) -> bool:
     """Whether ``key`` resolves for ``language`` (including its fallbacks)."""
 
-    with _catalog_lock:
-        _ensure_loaded()
-        return any(_translations.has(key, locale) for locale in _chain(language))
+    _ensure_loaded()
+    return any(_translations.has(key, locale) for locale in _chain(language))
 
 
 def t(key: str, language: object | None = None, /, **params: Any) -> str:
@@ -181,25 +189,23 @@ def t(key: str, language: object | None = None, /, **params: Any) -> str:
     typo is visible instead of silently rendering nothing.
     """
 
-    with _catalog_lock:
-        _ensure_loaded()
-        chain = _chain(language)
-        for locale in chain:
-            if _translations.has(key, locale):
-                return str(_i18n.t(key, locale=locale, **params))
-        marker = (key, chain[0])
-        if marker not in _reported_missing:
-            _reported_missing.add(marker)
-            logger.warning("缺少文案：%s（语言 %s）", key, chain[0])
-        return key
+    _ensure_loaded()
+    chain = _chain(language)
+    for locale in chain:
+        if _translations.has(key, locale):
+            return str(_i18n.t(key, locale=locale, **params))
+    marker = (key, chain[0])
+    if marker not in _reported_missing:
+        _reported_missing.add(marker)
+        logger.warning("缺少文案：%s（语言 %s）", key, chain[0])
+    return key
 
 
 def catalog_keys(locale: str) -> set[str]:
     """Every key defined for one locale (catalog completeness checks)."""
 
-    with _catalog_lock:
-        _ensure_loaded()
-        return set(_translations.container.get(locale, {}))
+    _ensure_loaded()
+    return set(_translations.container.get(locale, {}))
 
 
 __all__ = [

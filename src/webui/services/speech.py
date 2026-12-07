@@ -401,6 +401,10 @@ class WebSpeechService:
         status = await self._dependencies.backend.install_local_tts()
         return {"ok": True, "model": status}
 
+    async def install_local_tts_from_zip(self, payload: bytes) -> dict[str, Any]:
+        status = await self._dependencies.backend.install_local_tts_from_zip(payload)
+        return {"ok": True, "model": status}
+
     def uninstall_local_tts(self) -> dict[str, Any]:
         status = self._dependencies.backend.uninstall_local_tts()
         return {"ok": True, "model": status}

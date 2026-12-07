@@ -70,6 +70,32 @@ target portrait overrides take priority. Invalid or cyclic links fail closed.
 The operation is GM-only, rejects generation/rewrite overlap, and rolls back its
 owner slot if saving fails. Guest links are dropped across run transitions.
 
+## NPC introduced by its own debut
+
+A dialogue is decoded before the state tags of the same response land. When a
+response both gives a new NPC a first line (`new:` handle) and registers that
+NPC (`NPC:` tag), the line used to keep the guest ID while the next roster also
+offered the NPC's stable ID. One person then held two IDs under one public
+name, later responses alternated between them, and the avatar color changed
+mid-game (#1036).
+
+The response itself is the evidence, so the opening, rounds and rewrites
+resolve such a handle to the NPC's stable ID while decoding. All of this must
+hold: the NPC is unknown before this response; exactly one new persona carries
+the NPC's registered name. A streamed beat may show the guest ID until the
+tags arrive; the final beat replaces it before the entry is stored. Nothing is
+aliased, no persisted field is added, and earlier log beats are not touched.
+Histories that already hold both IDs are left alone for the explicit repair.
+
+This is the only place a public name links two identities, and only inside one
+response. Two new personas sharing a name, an NPC that already exists, or a
+guest that a later response registers stay separate; the explicit repair above
+applies to them. A swipe or replay that mints a new handle for an NPC whose
+record already exists is such a later response. NPC admission is not consulted:
+the ID is presentation-only and the authoritative NPC write keeps its own gate,
+so a rejected registration leaves a stable speaker ID without an NPC record,
+which a later registration under the same name simply reuses.
+
 ## Oversized story bounding
 
 The bound is a runaway guard, not a length target. A story is shortened only when

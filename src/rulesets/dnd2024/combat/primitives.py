@@ -318,6 +318,9 @@ def rider_attack_kind(weapon: dict[str, Any]) -> str:
     return "ranged_weapon" if bool(weapon.get("ranged")) else "melee_weapon"
 INTENT_TYPES = frozenset({
     "encounter.ready", "encounter.unready", "combat.start", "combat.end", "combat.message",
+    # GM 撤销一次待确认的遭遇请求。请求只在等 GM 点头；在点头或摇头之前，
+    # 后来的请求进不来，结局也结算不了——摇头得是一条正式的意图。
+    "encounter.dismiss",
     # C2A：GM 声明某个目标当前处于什么掩护等级（剧场模式）。
     "combat.set_cover",
     "combat.set_obscurement",

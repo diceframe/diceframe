@@ -48,11 +48,33 @@
 
 entangle, grease, ice_knife, shatter, fireball, lightning_bolt, fear, hypnotic_pattern, major_image, sleet_storm, cone_of_cold, circle_of_death, chain_lightning, freezing_sphere, fire_storm, prismatic_spray, divine_word, sunburst, meteor_swarm, earthquake, incendiary_cloud, sunbeam
 
+**已落地（2026-12-05，S0-GEO1→GEO5→AOE1 累计）**：fireball, thunderwave（同为立方）、grease,
+shatter, lightning_bolt, cone_of_cold, circle_of_death, freezing_sphere, sunburst。
+仍未做且已逐条写清理由的：`ice_storm`（升环只加一种伤害，需要逐 item 升环骰）、
+`fire_storm` / `meteor_swarm`（一次施放多个区域）、`vitriolic_sphere`（两段结算）、
+`sleet_storm` / `fear` / `hypnotic_pattern` / `major_image` / `entangle` / `ice_knife`
+（不是纯伤害：困难地形 / 条件 / 攻击+范围两段）。细节见 `S0AOE1_AREA_DAMAGE_DATA_TASK_SPEC_2026-12-05.md` §2。
+
+
 ### 持续区域/墙（34，阶段三）
 
 fog_cloud, darkness, flaming_sphere, moonbeam, silence, spike_growth, spiritual_weapon, web, call_lightning, gust_of_wind, spirit_guardians, stinking_cloud, wall_of_fire, black_tentacles, ice_storm, resilient_sphere, cloudkill, insect_plague, wall_of_force, wall_of_stone, blade_barrier, wall_of_ice, wall_of_thorns, antilife_shell, forcecage, storm_of_vengeance, tsunami, prismatic_wall, antimagic_field, holy_aura, aura_of_life, daylight, hallucinatory_terrain, wind_wall
 
 注：1D 位置区间是 2D zone 的退化形式——阶段三的 zone 管线若按"位置区间"抽象设计，1D/2D 可共用。
+
+**已落地（2026-12-07，S0-TERRAIN1）**：困难地形原语。它是 `zones[].difficult_terrain`
+（区域带上地面价，随区域到期消失），但计价在**移动层**：按经过的格子逐格多收一尺一尺，
+且只对"预算由步行出资"的移动生效。因此这一片点亮的是 `grease` 的**另一半**——此前它只
+声明了 `prone`，而原文第一句就是 "turns it into Difficult Terrain"；地形那半句现在是数据
+里的一行 `difficult_terrain: true`。
+仍未做的：
+
+- `entangle` / `web`：地形那半现在有了，还差挣脱检定收窄（`entangle` 只许 STR(Athletics)）
+  与"离开区域即解除 restrained"的绑定；
+- `sleet_storm`：持续冰面 + 每回合伤害；
+- `spike_growth`：每 5 尺 1d4 的穿刺；
+- `difficult_terrain` 无法在一维战场计价（没有"经过哪些格子"），也不会对**被推**过的
+  单位收钱（那不是它自己的速度）。
 
 ### 战斗外工具（68，叙事层）
 
@@ -61,6 +83,17 @@ dancing_lights, druidcraft, elementalism, light, mage_hand, mending, message, mi
 ### 直填桶 single（46；~40 直填 + 例外见 P1/P3/P12）
 
 shillelagh, true_strike, dissonant_whispers, divine_favor, ensnaring_strike, hunter_s_mark, hellish_rebuke, mage_armor, ray_of_sickness, sanctuary, searing_smite, acid_arrow, barkskin, blindness_deafness, blur, dragon_s_breath, flame_blade, heat_metal, invisibility, magic_weapon, mind_spike, mirror_image, ray_of_enfeeblement, scorching_ray, shining_smite, warding_bond, beacon_of_hope, bestow_curse, vampiric_touch, blight, fire_shield, guardian_of_faith, greater_invisibility, phantasmal_killer, vitriolic_sphere, contagion, flame_strike, mislead, seeming, eyebite, harm, disintegrate, finger_of_death, power_word_kill, foresight, phantasmal_force
+
+**已落地（2026-12-06，S0-SP5）**：`mage_armor` / `barkskin`（`armor_class_min` 下限声明）、
+`acid_arrow`（命中 4d4 + 目标回合末 2d4 tick + 未命中只掷初始段的一半）。
+仍未做且已写清理由的：`hellish_rebuke`——它要的是「伤害已经落地」之后才开的反应窗口，
+与 `hit_by_attack` 不是同一时刻（GAP-65）。细节见 `S0SP5_PERSISTENT_EFFECTS_TASK_SPEC_2026-11-30.md`。
+
+**已落地（2026-12-07，S0-SP6）**：`blight` / `disintegrate` / `finger_of_death`。
+三条都是「一个目标、一次豁免、一次伤害」，落在现有 `saving_throw` 形状里，**没有新原语**；
+它们也是 6–9 环第一次有机械效果（此前 0/84）。三处原文副作用没有建模，各自登记：
+GAP-66（`blight` 的植物自动失败）、GAP-67（`finger_of_death` 的僵尸）、
+GAP-68（`disintegrate` 的灰飞不可复活）。
 
 ### 位移/变形 move（37）
 

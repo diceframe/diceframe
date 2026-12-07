@@ -21,11 +21,12 @@ from copy import deepcopy
 import pytest
 
 from src.engine.modules import ruleset_runtime
-from src.rulesets.dnd2024.combat import spatial
+from src.rulesets.dnd2024.combat import apex, spatial
 from src.rulesets.dnd2024.combat.area_settlement import (
     SettlementCast, cast_area_events, settle_area_on_create,
 )
 from src.rulesets.dnd2024.combat.reaction_spells import effective_armor_class  # noqa: F401
+from src.rulesets.dnd2024.combat.view import preview_affected
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 
@@ -467,11 +468,18 @@ def test_an_area_key_the_vocabulary_does_not_know_is_refused() -> None:
     assert "unknown field" in _why(bad)
 
 
-def test_a_shape_without_rotation_support_is_refused() -> None:
+def test_a_shape_the_geometry_does_not_know_is_refused() -> None:
+    """S0-GEO5 之后 `cone` / `line` 都能装载了，这条守的是"几何不认识的形状"。
+
+    原文用 `shape="cone"` 当靶子，前提是"锥需要旋转求交，所以装载期拒绝"——那个
+    前提在 S0-GEO1 步 3 就不成立了（`spatial._rotated_shape` 早在算锥与线），
+    S0-GEO5 把声明也放开了。靶子换成几何真的不画的形状，否则这条会一直红。
+    """
+
     bad = _area(
         [{"at": "holder_turn_start", "subject": "all", "save": "dex",
           "effect_items": [{"condition": {"code": "prone"}}]}],
-        shape="cone", size_ft=15,
+        shape="beam", size_ft=15,
     )
     assert "shape is invalid" in _why(bad)
 
@@ -512,6 +520,20 @@ def _grease_combat(*, grid: bool) -> tuple:
         targets=[ENEMY],
     )
     return engine, instance
+
+
+def _room_to_walk(instance, feet: int = 60) -> None:
+    """给格点上的这几条用例足够的移动力。
+
+    它们验的是"落在哪一格才结算"，不是价钱；而油腻术自 S0-TERRAIN1 起本身
+    就是困难地形，横穿它要多付一尺一尺。在这里临时放宽预算，是为了让这条
+    用例仍然只测它自己的那件事——地形价由 `test_dnd2024_difficult_terrain.py`
+    单独钉住。
+    """
+
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    economy["movement"] = feet
+    economy["speed"] = feet
 
 
 def _move(engine, instance, *, distance: int | None = None,
@@ -564,6 +586,7 @@ def test_on_a_board_stepping_into_the_cube_settles() -> None:
     zone = _zone(instance)
     assert zone["shape"] == "cube" and zone["size_ft"] == 10
     assert zone["origin_point"] == {"x": 5.5, "y": 5.5}
+    _room_to_walk(instance)
 
     events = _move(engine, instance, target_cell={"x": 6, "y": 5})
 
@@ -1043,7 +1066,11 @@ def test_only_shapes_that_start_on_you_are_anchored_on_you(
 
 
 def test_a_cone_originates_from_the_caster_not_from_its_first_target() -> None:
-    """端到端：合成一条锥，落在盘上时原点是施法者的格心。"""
+    """端到端：合成一条锥，落在盘上时原点是施法者 footprint 的顶点。
+
+    这条守的是「源点跟着施法者走，不跟着第一个目标走」。S0-GEO6 之后顶点是边中点
+    或角，不再是格心；声明里给了 `direction_deg=0`，推导就该按这个方向张开。
+    """
 
     from src.rulesets.dnd2024.combat.area_settlement import area_from_intent
 
@@ -1056,8 +1083,14 @@ def test_a_cone_originates_from_the_caster_not_from_its_first_target() -> None:
         {}, PLAYER, [ENEMY],
     )
 
-    assert area["origin_point"] == spatial.zone_origin_point(combat, PLAYER)
-    assert area["origin_point"] != spatial.zone_origin_point(combat, ENEMY)
+    position = spatial.position_of(combat, PLAYER)
+    origin = (area["origin_point"]["x"], area["origin_point"]["y"])
+    assert origin in apex.footprint_apexes(position)
+    assert apex.turn_overlap_area(
+        {"shape": "cone", "size_ft": 15}, position, origin, 0.0,
+    ) == 0.0
+    enemy = spatial.position_of(combat, ENEMY)
+    assert origin != (enemy["x"], enemy["y"])
 
 
 def test_the_placement_decides_who_the_zone_contains() -> None:
@@ -1804,6 +1837,7 @@ def test_a_board_step_across_the_cube_without_stopping_settles_nothing() -> None
     combat = ruleset_runtime.state(instance)["combat"]
     combat["reactions"][ENEMY] = 0
     combat["spatial_position"][PLAYER] = {"x": 3, "y": 5, "footprint": {"w": 1, "h": 1}}
+    _room_to_walk(instance)
 
     events = _move(engine, instance, target_cell={"x": 8, "y": 5})  # 跨过 5..6
 
@@ -1843,6 +1877,7 @@ def test_on_a_board_stepping_out_of_the_cube_settles_nothing() -> None:
     engine, instance = _grease_combat(grid=True)
     # 反应已用掉：这一步不再开借机攻击窗口，测的是"离开圈不结算"。
     ruleset_runtime.state(instance)["combat"]["reactions"][ENEMY] = 0
+    _room_to_walk(instance)
     _move(engine, instance, target_cell={"x": 6, "y": 5})  # 先走进去
     events = _move(engine, instance, target_cell={"x": 7, "y": 5})  # 再走远
 
@@ -1863,3 +1898,507 @@ def test_a_move_that_enters_nothing_rolls_no_dice() -> None:
 
     assert result["ok"], result
     assert not _of(result["event_batch"]["events"], "check.resolved")
+
+
+# --- S0-GEO4 步 1：dry-run 预览 ------------------------------------------
+#
+# 预览要回答"会罩住谁"，而这件事在本仓只有一个答案（`area_intersects_position`）。
+# 所以它问同一条链：校验、豁免、结算都真跑，只跳过 `apply_batch`。下面钉三件事——
+# 不写盘、同载荷同结果、被拒的意图也不会留下痕迹。
+
+from src.webui.services.ruleset_gameplay import _preview_cast  # noqa: E402
+
+
+def _preview_intent(version: int, **extra: object) -> dict:
+    return {
+        "intent_id": "preview-fireball", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": PLAYER, "spell_ref": "spell:fireball", "slot_level": 3,
+        "target_ids": [], "area_origin": {"x": 5, "y": 5},
+        "expected_version": version, **extra,
+    }
+
+
+def test_a_preview_shows_who_is_inside_and_writes_nothing() -> None:
+    import asyncio
+    from copy import deepcopy
+
+    engine, instance = _combat(grid=True, focus="spell:fireball")
+    before = deepcopy(ruleset_runtime.state(instance))
+
+    result = asyncio.run(_preview_cast(
+        instance, engine, _preview_intent(int(before["version"])), "gm", True,
+    ))
+
+    assert result["ok"] is True and result["preview"] is True
+    events = result["result"]["resolved_event_batches"][0]["events"]
+    # 20 尺球放在 (5,5)：哥布林就在那儿，玩家在 (1,1) 够不着。
+    checked = [event["actor_id"] for event in events
+               if event["type"] == "check.resolved" and event.get("kind") == "saving_throw"]
+    assert checked == [ENEMY]
+    # `applied` 明写 False：同一个 handler 的其它响应靠它区分"这次写成了"。
+    assert result["result"]["applied"] is False
+    # 一个字节都没写：版本、法术位、HP 全都不变。
+    assert result["version"] == int(before["version"])
+    assert ruleset_runtime.state(instance) == before
+
+
+def test_an_attack_check_names_the_defender_not_the_attacker() -> None:
+    """`check.resolved{kind: attack}` carries the *attacker* in `actor_id`.
+
+    The defender is `target_id`.  Reading `actor_id` for every check would put a
+    gold ring on the caster the moment a spell attack is previewed -- the number
+    of the board that is definitely not the one being touched.
+    """
+
+    affected = preview_affected({"event_batch": {"events": [
+        {"type": "check.resolved", "kind": "attack",
+         "actor_id": PLAYER, "target_id": ENEMY},
+        # 豁免检定不写 target_id：掷骰的人就是受害者，退回 actor_id。
+        {"type": "check.resolved", "kind": "saving_throw", "actor_id": ENEMY},
+    ]}})
+
+    assert affected == [ENEMY]
+
+
+def test_two_previews_of_the_same_cast_agree_to_the_letter() -> None:
+    import asyncio
+    import json
+
+    engine, instance = _combat(grid=True, focus="spell:fireball")
+    version = int(ruleset_runtime.state(instance)["version"])
+
+    first = asyncio.run(_preview_cast(instance, engine, _preview_intent(version), "gm", True))
+    second = asyncio.run(_preview_cast(instance, engine, _preview_intent(version), "gm", True))
+
+    # 骰子按载荷定种：同一个法术放在同一处，两次预览必须一模一样，否则覆盖层
+    # 看起来像在骗人。
+    assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+
+def test_the_preview_names_the_same_creatures_as_the_real_cast() -> None:
+    """预览与真实施放必须给出同一个集合——这是步 3 的验收，也是预览存在的理由。
+
+    骰面不同没关系（预览的骰子是估的），被罩住的人不能不同：两边走的是同一条
+    `area_intersects_position`，这条用例把"同一条链"钉成可执行的事实。
+    """
+    import asyncio
+
+    origin = {"x": 5.5, "y": 5.5}
+
+    preview_engine, preview_instance = _combat(grid=True, focus=FIREBALL)
+    preview = asyncio.run(_preview_cast(
+        preview_instance, preview_engine,
+        _preview_intent(
+            int(ruleset_runtime.state(preview_instance)["version"]), area_origin=origin,
+        ),
+        "gm", True,
+    ))
+    assert preview["ok"], preview
+
+    cast_engine, cast_instance = _combat(grid=True, focus=FIREBALL)
+    real = _cast(
+        cast_engine, cast_instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[], area_origin=origin,
+    )
+
+    def checked(events: list[dict]) -> list[str]:
+        return [event["actor_id"] for event in events
+                if event["type"] == "check.resolved"
+                and event.get("kind") == "saving_throw"]
+
+    assert checked(preview["result"]["resolved_event_batches"][0]["events"]) == checked(real) == [ENEMY]
+
+
+class _ProjectingRuntime:
+    """最小的运行时代理：只回答"预览有没有按观看者投影"。"""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, bool]] = []
+
+    def resolve_intent(self, instance, intent, rng) -> dict:
+        return {"ok": True, "event_batch": {"events": [
+            {"type": "intent.submitted", "actor_id": PLAYER},
+            # GM-only：`public_event_batch` 会把它整条摘掉。
+            {"type": "dnd2024.decision.pending", "assigned_to": "gm", "kind": "reaction"},
+        ]}}
+
+    def project_intent_result(
+        self, instance, result, viewer_id: str, viewer_is_gm: bool,
+    ) -> dict:
+        self.calls.append((viewer_id, viewer_is_gm))
+        return {"resolved_event_batches": [{"events": [{"type": "projected"}]}], "affected": [ENEMY]}
+
+
+def test_the_preview_is_projected_for_the_viewer() -> None:
+    """非 GM 拿到的预览是投影后的**名单**，而且只有名单。
+
+    写路径从不把原始批次发给非 GM（`visibility.public_intent_result` 摘掉怪物数据
+    块与 GM-only 的决策窗口）；预览若绕过它，就是一个"只看不写"的旁路。
+    """
+    import asyncio
+
+    _engine, instance = _combat(grid=True, focus=FIREBALL)
+    runtime = _ProjectingRuntime()
+
+    result = asyncio.run(_preview_cast(instance, runtime, _preview_intent(1), "alice", False))
+
+    assert result["ok"] is True
+    assert runtime.calls == [("alice", False)]
+    assert result["result"] == {"affected": [ENEMY], "applied": False}
+
+
+def _runtime_combat(*, focus: str = FIREBALL):
+    """A grid combat bound to a real `Dnd2024Runtime`.
+
+    回显名单由 `project_intent_result` 加上，而它只挂在 runtime 上（写路径经 webui
+    调它）。传 engine 进去等于关掉投影，所以这几条用例要自己建一个 runtime。
+    """
+
+    runtime = Dnd2024Runtime()
+    engine, instance = monk_instance(runtime, _sheet(runtime, focus=focus), uid="gm")
+    start_combat(engine, instance, hp=100)
+    _turn_to_grid(engine, instance)
+    return runtime, engine, instance
+
+
+def test_the_preview_names_who_it_would_touch() -> None:
+    """预览回显的名单就是前端要画环的那份，且与真实施放点到名的人一致。
+
+    这是步 3 的验收落在**前端实际读的字段**上：前端只读 `result.affected`，不认
+    事件类型。名单与真实批次用同一个 `preview_affected` 算，所以"两处各算一份"
+    这种漂移在这里就会红。
+    """
+    import asyncio
+
+    from src.rulesets.dnd2024.combat.view import preview_affected
+
+    origin = {"x": 5.5, "y": 5.5}
+    runtime, _engine, instance = _runtime_combat()
+
+    preview = asyncio.run(_preview_cast(
+        instance, runtime,
+        _preview_intent(int(ruleset_runtime.state(instance)["version"]), area_origin=origin),
+        "gm", True,
+    ))
+
+    assert preview["ok"], preview
+    assert preview["result"]["affected"] == [ENEMY]
+
+    cast_engine, cast_instance = _combat(grid=True, focus=FIREBALL)
+    real = _cast(
+        cast_engine, cast_instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[], area_origin=origin,
+    )
+    assert preview_affected({"event_batch": {"events": real}}) == preview["result"]["affected"]
+
+
+def test_a_player_preview_carries_the_list_and_nothing_else() -> None:
+    """玩家预览拿到的是名单，不是批次。
+
+    豁免事件里带着每只怪的豁免加值与法术 DC。属性表是 GM 专属的（`visibility`）；
+    真实施放后看到它们是花了法术位的，预览却免费、可重复——批次一出服务端，
+    就成了一条零成本的侦察通道。前端本来就只读 `result.affected`。
+    """
+    import asyncio
+    import json
+
+    runtime, _engine, instance = _runtime_combat()
+    intent = _preview_intent(
+        int(ruleset_runtime.state(instance)["version"]), area_origin={"x": 5.5, "y": 5.5},
+    )
+
+    as_player = asyncio.run(_preview_cast(instance, runtime, intent, "alice", False))
+
+    assert as_player["ok"] is True, as_player
+    assert as_player["result"] == {"affected": [ENEMY], "applied": False}
+    assert "modifier" not in json.dumps(as_player)
+
+    # GM 本来就能看到属性表，批次照旧给。
+    as_gm = asyncio.run(_preview_cast(instance, runtime, intent, "gm", True))
+    assert as_gm["result"]["resolved_event_batches"][0]["events"]
+
+
+def test_only_a_preview_carries_the_affected_list() -> None:
+    """写路径的响应不带"预测名单"。
+
+    施放之后状态本身已经可读，多一份"会罩住谁"只会变成第二个事实来源；名单只在
+    预览上有意义，所以它由 `preview` 标记触发。
+    """
+
+    runtime, engine, instance = _runtime_combat()
+    events = _cast(engine, instance, rolls=[6] * 8 + [1], spell_ref=FIREBALL, slot_level=3, targets=[])
+
+    projected = runtime.project_intent_result(
+        instance, {"event_batch": {"events": events}}, "gm", True,
+    )
+
+    assert "affected" not in projected
+
+
+def test_a_zone_that_settles_later_names_nobody_at_cast_time() -> None:
+    """毒云施放时只落一个区域，名单是空的——它在持有者回合开始才结算。
+
+    名单读的是这一批事件。把"区域里的人"提前算进来，等于承诺一次还没发生的
+    豁免，而这恰好是预览最不该做的事。
+    """
+    import asyncio
+
+    runtime, _engine, instance = _runtime_combat(focus="spell:stinking_cloud")
+
+    preview = asyncio.run(_preview_cast(
+        instance, runtime,
+        {
+            **_preview_intent(int(ruleset_runtime.state(instance)["version"])),
+            "spell_ref": "spell:stinking_cloud", "target_ids": [ENEMY],
+        },
+        "gm", True,
+    ))
+
+    assert preview["ok"], preview
+    assert preview["result"]["affected"] == []
+    assert [event["type"] for event in preview["result"]["resolved_event_batches"][0]["events"]][-1] == "dnd2024.zone.created"
+
+
+def test_a_refused_preview_leaves_no_trace() -> None:
+    import asyncio
+    from copy import deepcopy
+
+    engine, instance = _combat(grid=True, focus="spell:fireball")
+    before = deepcopy(ruleset_runtime.state(instance))
+    bad = _preview_intent(int(before["version"]), area_origin={"x": 40, "y": 3})
+
+    result = asyncio.run(_preview_cast(instance, engine, bad, "gm", True))
+
+    assert result["ok"] is False and result["preview"] is True
+    assert "board" in str(result["error"]).lower()
+    assert ruleset_runtime.state(instance) == before
+
+
+# --- S0-GEO4 步 2：面板要靠投影知道"这个区域还得点名吗" ----------------------
+#
+# 火球与睡眠术都是"球"，区别只在结算规则写了 `subject: all` 还是 `chosen`。
+# 前端凭形状分不出来，也不能靠法术名硬编码——所以这件事必须由服务端说。
+
+def _spell_rows(engine, instance) -> dict[str, dict]:
+    action = next(
+        row for row in engine.available_intents(instance, "gm")
+        if row["type"] == "cast_spell"
+    )
+    return {row["spell_ref"]: row for row in action["spells"]}
+
+
+def test_the_projection_names_which_area_still_needs_chosen_targets() -> None:
+    engine, instance = _combat(grid=True, focus="spell:fireball")
+    fireball = _spell_rows(engine, instance)["spell:fireball"]
+    assert fireball["shape"] == "sphere" and fireball["size_ft"] == 20
+    # 火球罩住谁由几何决定（`subject: all`）：面板不该逼玩家点一个生物。
+    assert fireball["chosen_subject"] is False
+
+    engine, instance = _combat(grid=True, focus="spell:sleep")
+    sleep = _spell_rows(engine, instance)["spell:sleep"]
+    # 睡眠术同样有形状，但只影响"你点名的人"（`subject: chosen`）。
+    assert sleep["shape"] == "sphere" and sleep["size_ft"] == 5
+    assert sleep["chosen_subject"] is True
+
+    # G4-4：没有落点时区域以谁为原点，也是服务端的事。球与立方都可能是
+    # `center`，区别在源点——前端凭形状推不出来，卡片上说错就是"说落 A、落 B"。
+    assert fireball["area_anchor"] == "target"
+    assert sleep["area_anchor"] == "target"
+    engine, instance = _combat(grid=True, focus="spell:thunderwave")
+    # 贴面立方（"originating from you"）以施法者为源，就算传了目标也不该挪。
+    assert _spell_rows(engine, instance)["spell:thunderwave"]["area_anchor"] == "self"
+
+
+def test_a_fireball_dropped_on_a_point_needs_no_target_at_all() -> None:
+    """面板选落点后发出来的载荷：`area_origin` + **没有** `target_id`。
+
+    这是 S0-GEO4 步 2 与引擎之间的契约。以前火球必须点一只怪（拿它所在格当
+    锚点），所以"放在两个敌人正中"做不到；现在落点自己就是锚点，目标列表留空。
+    """
+
+    engine, instance = _combat(grid=True, focus=FIREBALL)
+    events = _cast(
+        engine, instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[],
+        area_origin={"x": 5.5, "y": 5.5},
+    )
+
+    # 哥布林在 (5,5)、球心在格心：它在圈里，玩家在 (1,1) 不在。
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [ENEMY]
+    # 落点落在格心而不是格交点：几何接受任意浮点，不做吸附。
+    assert _of(events, "zone.created") == []
+
+
+def _touched(events: list[dict]) -> list[tuple[str, str, object]]:
+    """这次施放"够到了谁、多少"——只看结算里点名与改血的那两件事。"""
+
+    return [
+        (event["type"], str(event.get("actor_id") or event.get("target_id")), event.get("amount"))
+        for event in events
+        if event["type"] in {"check.resolved", "resource.changed"}
+    ]
+
+
+def test_a_cast_without_a_point_anchors_on_the_creature_it_names() -> None:
+    """G4-4：没有落点时的回落仍在——球落在被点名那只怪身上，不是施法者脚下。
+
+    这条能区分两种实现：若锚在施法者，(5,5) 的哥布林在 20 尺球外，一次豁免都
+    不会掷；只有"锚在 `picked[0]`"才会掷在它身上。现网客户端就是"点一只怪施
+    火球"，这条回落是它们不用同时升级的原因。
+    """
+
+    engine, instance = _combat(grid=True, focus=FIREBALL)
+    events = _cast(
+        engine, instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[ENEMY],
+    )
+
+    checks = _of(events, "check.resolved", kind="saving_throw")
+    assert [event["actor_id"] for event in checks] == [ENEMY]
+
+
+def test_the_fallback_hits_exactly_what_a_point_on_that_cell_hits() -> None:
+    """回落与落点是**同一条几何**：球心放在被点中那格的格心，结果逐条相同。
+
+    这是 G4-4 的验收。两条路各自算一套几何时，差别会藏在"格心 `.5` 还是格交
+    点 `.0`"这种地方——那正是半格之差能多罩一个人或少罩一个人的地方。
+    """
+
+    engine, instance = _combat(grid=True, focus=FIREBALL)
+    fallback = _cast(
+        engine, instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[ENEMY],
+    )
+
+    engine, instance = _combat(grid=True, focus=FIREBALL)
+    placed = _cast(
+        engine, instance, rolls=[6] * 8 + [1],
+        spell_ref=FIREBALL, slot_level=3, targets=[],
+        area_origin={"x": 5.5, "y": 5.5},
+    )
+
+    assert _touched(fallback) == _touched(placed)
+    assert _touched(fallback), "两边都空的话，这条用例什么也没证明"
+
+
+# --- cones and lines that turn (S0-GEO5) -----------------------------------
+#
+# 装运数据里还没有锥与线，所以这三条把 focus 法术的声明换成锥/线来测。装载能力
+# 本身由 `test_dnd2024_area_declarations.py` 盯着；这里要证明的是"声明之后，
+# 写路径真的按方向结算"——一个装得进、结算不了的形状比装不进更糟。
+
+
+def _as_turning(engine, **over: object) -> None:
+    """把这个局里的 focus 法术换成一条会转的区域（锥或线）。"""
+
+    effect = {
+        "mode": "area",
+        "shape": "cone",
+        "size_ft": 30,
+        "range": 30,
+        "settlements": [{
+            "at": "on_create", "subject": "others", "save": "dex",
+            "effect_items": [{
+                "damage": {"dice": "2d6", "type": "fire", "half_on_success": True},
+            }],
+        }],
+    }
+    effect.update(over)
+    engine.catalog.spell_effects[FOCUS.removeprefix("spell:")] = effect
+
+
+def test_a_cone_without_an_angle_is_refused_before_the_slot_is_spent() -> None:
+    """棋盘上不知道朝哪边，就没有一格被覆盖——在扣槽之前说清缺什么。"""
+
+    engine, instance = _combat(grid=True)
+    _as_turning(engine)
+    before = ruleset_runtime.state(instance)
+
+    result = engine.resolve_intent(instance, {
+        "intent_id": "cone-no-angle", "type": "cast_spell", "submitted_by": "gm",
+        "actor_id": PLAYER, "spell_ref": FOCUS, "slot_level": 3, "target_ids": [],
+        "expected_version": before["version"],
+    }, SequenceRng([]))
+
+    assert result["ok"] is False, result
+    assert "direction_deg" in result["error"], result["error"]
+    # 拒绝发生在预算与槽位之前：版本没动，法术位还在。
+    assert ruleset_runtime.state(instance)["version"] == before["version"]
+    assert not ruleset_runtime.state(instance)["combat"].get("zones")
+
+
+def test_a_cone_reaches_along_its_axis_and_not_behind_it() -> None:
+    """同一条锥、同一个施法者，只有角度不同：45° 够到哥布林，225° 什么都够不到。"""
+
+    engine, instance = _combat(grid=True)
+    _as_turning(engine)
+    towards = _cast(
+        engine, instance, rolls=[6, 6], spell_ref=FOCUS, slot_level=3,
+        targets=[], direction_deg=45,
+    )
+
+    engine, instance = _combat(grid=True)
+    _as_turning(engine)
+    away = _cast(
+        engine, instance, rolls=[6, 6], spell_ref=FOCUS, slot_level=3,
+        targets=[], direction_deg=225,
+    )
+
+    assert _touched(towards), "锥指向哥布林时应该有人被结算"
+    assert all(actor == ENEMY for _type, actor, _amount in _touched(towards))
+    assert _touched(away) == []
+
+
+def test_a_line_is_a_strip_not_a_cone() -> None:
+    """30×5 的线沿对角够到哥布林；转向 90° 后它从旁边擦过去。"""
+
+    line = {"shape": "line", "size_ft": None, "length_ft": 30, "width_ft": 5}
+    engine, instance = _combat(grid=True)
+    _as_turning(engine, **line)
+    along = _cast(
+        engine, instance, rolls=[6, 6], spell_ref=FOCUS, slot_level=3,
+        targets=[], direction_deg=45,
+    )
+
+    engine, instance = _combat(grid=True)
+    _as_turning(engine, **line)
+    across = _cast(
+        engine, instance, rolls=[6, 6], spell_ref=FOCUS, slot_level=3,
+        targets=[], direction_deg=135,
+    )
+
+    assert all(actor == ENEMY for _type, actor, _amount in _touched(along))
+    assert _touched(along)
+    assert _touched(across) == []
+
+
+def test_the_angle_alone_derives_an_apex_on_the_caster() -> None:
+    """锥只给角度时：顶点由方向推导，落在施法者 footprint 的边界上。
+
+    S0-GEO6 之前这里是「顶点恒等于格心」，所以任何一个角度都不移动源点。现在
+    顶点本身就是自由度，但**只给角度**时它仍由几何推导，不是任意点：必须是
+    施法者 footprint 的边中点或角，而且张不开到自己格子里。
+    """
+
+    from src.rulesets.dnd2024.combat.area_settlement import area_from_intent
+
+    engine, instance = _combat(grid=True, focus=FOCUS)
+    _as_turning(engine)
+    combat = ruleset_runtime.state(instance)["combat"]
+
+    area = area_from_intent(
+        engine, combat,
+        {"shape": "cone", "size_ft": 30, "settlements": []},
+        {"direction_deg": 45}, PLAYER, [ENEMY],
+    )
+
+    position = spatial.position_of(combat, PLAYER)
+    point = (area["origin_point"]["x"], area["origin_point"]["y"])
+    assert point in apex.footprint_apexes(position)
+    assert apex.turn_is_clear(
+        {"shape": "cone", "size_ft": 30}, position, point, 45.0,
+    )
+    # 也不再是格心：正东的锥从格心出发必然扫到自己那格。
+    assert point != (spatial.zone_origin_point(combat, PLAYER)["x"],
+                     spatial.zone_origin_point(combat, PLAYER)["y"])

@@ -17,6 +17,7 @@ export {
   resolveRulesetRest,
   resolveRulesetDecision,
   planRulesetTemporaryEncounter,
+  previewRulesetCast,
   submitRulesetIntent,
   validateRulesetBuilderDraft,
 } from '@/api/rulesets'

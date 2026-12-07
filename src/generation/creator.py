@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import logging
+import math
 import re
 from dataclasses import asdict
 from functools import lru_cache
@@ -494,7 +495,7 @@ def _build_character_prompt(rule, language: str = DEFAULT_LANGUAGE) -> str:
         f"{localized_field(a, 'name', language) or a.get('name') or a.get('key')}({a['key']}, {a.get('min',3)}-{a.get('max',18)})"
         for a in rule.attributes
     ) if rule.attributes else localized_text(language, {"en": "none", "zh-CN": "无", "ja": "なし", "de": "keine"})
-    attribute_keys = rule.attribute_keys if rule.attributes else ["str", "dex", "con", "int", "wis", "cha"]
+    attribute_keys = rule.attribute_keys if rule.attributes else []
     attr_keys = ", ".join(f'"{key}"' for key in attribute_keys)
     attrs_example = ", ".join(f'"{key}": 10' for key in attribute_keys)
     classes_desc = ", ".join(localized_field(c, "name", language) or c.get("name") or localized_text(language, {"en": "Adventurer", "zh-CN": "冒险者", "ja": "冒険者", "de": "Abenteurer"}) for c in rule.classes) if rule.classes else localized_text(language, {"en": "Adventurer", "zh-CN": "冒险者", "ja": "冒険者", "de": "Abenteurer"})
@@ -1226,8 +1227,6 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
     data.setdefault("level", 1)
     data.setdefault("xp", 0)
     data.setdefault("deceased", False)
-    for k in attr_keys:
-        data.setdefault("attributes", {}).setdefault(k, 10)
     hp = data.get("hp", 50)
     set_hp(data, hp, max(hp, data.get("max_hp", hp)))
     data.setdefault("skills", [])
@@ -1236,10 +1235,9 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
     data.setdefault("key_items", [])
     data.setdefault("background", "")
 
-    # 后验校验：属性点总和超限则等比压缩
-    attrs = data.get("attributes", {})
-    for k in attr_keys:
-        attrs.setdefault(k, 10)
+    # 后验校验：无属性规则强制清空属性；有属性规则只保留规则键并把总和压回预算内
+    raw_attrs = data.get("attributes")
+    attrs = raw_attrs if isinstance(raw_attrs, dict) else {}
     # 每项属性的上下限以规则为准（CoC 是百分制 15–90），没有规则时才用 3–18。
     bounds = {
         str(spec.get("key")): (int(spec.get("min", 3)), int(spec.get("max", 18)))
@@ -1251,16 +1249,37 @@ async def generate_character(llm_client, prompt: str, game_key: str = "",
         low, high = bounds.get(key, (3, 18))
         return max(low, min(high, round(value)))
 
-    for k in attr_keys:
-        try:
-            attrs[k] = _bounded(k, float(attrs.get(k, 10)))
-        except (TypeError, ValueError):
-            attrs[k] = bounds.get(k, (10, 10))[0]
-    total = sum(attrs.get(k, 10) for k in attr_keys)
-    if total > attr_total:
-        scale = attr_total / total
+    if rule and not attr_keys:
+        attrs = {}
+    else:
+        normalized: dict[str, int] = {}
         for k in attr_keys:
-            attrs[k] = _bounded(k, attrs[k] * scale)
+            try:
+                parsed = float(attrs.get(k, 10))
+            except (TypeError, ValueError, OverflowError):
+                normalized[k] = bounds.get(k, (10, 10))[0]
+                continue
+            # "inf"/"-inf"/"nan" 能被 float() 接受，但 round() 会抛 OverflowError；
+            # 非有限值一律按 fail-closed 落到规则下限。
+            normalized[k] = _bounded(k, parsed) if math.isfinite(parsed) else bounds.get(k, (3, 18))[0]
+        total = sum(normalized.values())
+        if total > attr_total and total > 0:
+            scale = attr_total / total
+            for k in attr_keys:
+                normalized[k] = _bounded(k, normalized[k] * scale)
+            # round() 进位可能仍超出 1~2 点，从当前最高且高于下限的属性逐点扣回预算内
+            overflow = sum(normalized.values()) - attr_total
+            while overflow > 0:
+                reducible = [k for k in attr_keys if normalized[k] > bounds.get(k, (3, 18))[0]]
+                if not reducible:
+                    break
+                reducible.sort(key=lambda k: normalized[k], reverse=True)
+                for k in reducible:
+                    if overflow <= 0:
+                        break
+                    normalized[k] -= 1
+                    overflow -= 1
+        attrs = normalized
     data["attributes"] = attrs
 
     if rule:

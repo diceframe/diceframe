@@ -18,6 +18,7 @@ from src.rulesets.dnd2024.features.resources import (
     feature_usage_count,
 )
 from ..character.attunement import AttunementError, canonical_item_ref
+from . import statblock
 from ..character.primitives import derived_save, derived_skill
 from ..forms import wild_shape_state
 from ..items.activation import (
@@ -39,6 +40,7 @@ from .area_settlement import (
 from .pending_movement import resume_movement_events
 from .obscurement import SANCTUARY_DURATION_ROUNDS, sanctuary_zone_id, zone_contains, zone_members
 from . import spatial
+from . import terrain as terrain_rules
 from .validation_conversion import authorize_convert_declaration, convert_spend_events
 from .action_adapter import (
     attack_damage_node,
@@ -188,23 +190,6 @@ def _statblock_derived_checks(
         "skills_declared": declared_skills,
         "passive_perception": peak,
     }
-
-
-def _with_climb_speed(
-    speeds: dict[str, Any], traits: Any,
-) -> dict[str, Any]:
-    """S0-MM3d: Spider Climb means climbing costs no extra movement.
-
-    The engine's only expression of that fact is a climb speed equal to the
-    walking speed, so it is derived here — once, at load — instead of in every
-    reader.  A stat block that prints its own climb speed keeps it.
-    """
-
-    if "spider_climb" not in trait_ids(traits):
-        return speeds
-    if not int(speeds.get("climb", 0) or 0):
-        speeds["climb"] = int(speeds.get("walk", 30) or 30)
-    return speeds
 
 
 class CombatResolutionMixin(
@@ -385,12 +370,21 @@ class CombatResolutionMixin(
             enemy_id = str(raw["id"])
             actor_id = _enemy_actor(enemy_id)
             initiative_roll = int(rng.randint(1, 20))
-            initiative_modifier = int(raw.get("initiative_modifier", 0) or 0)
+            initiative_modifier = statblock.initiative_modifier(raw)
+            speeds = statblock.with_climb_speed(
+                deepcopy(
+                    raw.get("speeds") or {"walk": int(raw.get("speed", 30) or 30)}
+                ),
+                raw.get("traits"),
+            )
             enemy = {
                 "id": enemy_id, "name": str(raw.get("name") or enemy_id),
                 "hp": int(raw["hp"]), "max_hp": int(raw["hp"]),
                 "armor_class": int(raw["armor_class"]),
-                "speed": int(raw.get("speed", 30) or 30),
+                # 目录只给 ``speeds``，不给旧标量 ``speed``；从前这里读
+                # ``raw.get("speed", 30)``，于是狼的 40 被缺省 30 顶掉。
+                # 现在从 ``speeds`` 推导，且飞行按另一种步行计入。
+                "speed": statblock.movement_budget(speeds),
                 "abilities": deepcopy(raw.get("abilities") or {}),
                 "saving_throws": deepcopy(raw.get("saving_throws") or {}),
                 "attacks": [
@@ -410,12 +404,7 @@ class CombatResolutionMixin(
                 # S0-MM1：stat block 的事实必须在开局时一次性落账，否则校验
                 # 通过了、视图读不到——"看起来进去了，实际没生效"。
                 "size": str(raw.get("size") or ""),
-                "speeds": _with_climb_speed(
-                    deepcopy(
-                        raw.get("speeds") or {"walk": int(raw.get("speed", 30) or 30)}
-                    ),
-                    raw.get("traits"),
-                ),
+                "speeds": speeds,
                 "senses": deepcopy(raw.get("senses") or {}),
                 "resist_damage_types": list(raw.get("resist_damage_types") or []),
                 "immune_damage_types": list(raw.get("immune_damage_types") or []),
@@ -930,12 +919,15 @@ class CombatResolutionMixin(
         disengaged = bool(economy.get("disengaged")) or "disengaged" in actor["conditions"]
         # 三种一次性额度（暴击后移动 / Forceful Blow 的跟步 / 诡诈打击的撤步）
         # 形状相同：英尺预算 + 可选的"只能朝某个目标走"。它们共用一个键。
-        covered = self._covered_by_move_allowance(combat, actor_id, distance, economy)
+        drag_id = str(intent.get("drag_target_id") or "")
+        move_cost = distance if grid else abs(distance)
+        if grid:
+            move_cost += terrain_rules.difficult_terrain_extra_ft(combat, actor_id, target_cell)
+        # The allowance covers the paid price; its sign still carries direction.
+        covered = self._covered_by_move_allowance(combat, actor_id, move_cost if distance >= 0 else -move_cost, economy)
         # "without provoking Opportunity Attacks" 是这一段位移自己的性质，
         # 不复用 covered，避免误把已有 move_allowance 清空。
         skips_oa = disengaged or covered or (grant is not None and grant.get("provokes") is False)
-        drag_id = str(intent.get("drag_target_id") or "")
-        move_cost = distance if grid else abs(distance)
         if grant is not None:
             # "jumps up to 30 feet by spending 10 feet of movement"：几何照旧，
             # 扣费按原文。
@@ -1033,29 +1025,29 @@ class CombatResolutionMixin(
         return declared
 
     def _covered_by_move_allowance(
-        self, combat: dict[str, Any], actor_id: str, distance: int,
+        self, combat: dict[str, Any], actor_id: str, cost: int,
         economy: dict[str, Any],
     ) -> bool:
         """Whether this one move is paid for by a provoke-free allowance.
 
-        A target-bound allowance (Forceful Blow) additionally requires the
-        move to point at that creature; walking anywhere else is ordinary
-        movement and still opens the window.  Older saves may still carry
-        ``crit_move`` / ``brutal_move``: they are read here and nowhere else.
+        ``cost`` is the signed price, terrain included; a target-bound
+        allowance (Forceful Blow) also requires the move to point at that
+        creature.  Walking elsewhere is ordinary movement.  Older saves may
+        still carry ``crit_move`` / ``brutal_move``; read here and nowhere else.
         """
 
         allowance = economy.get("move_allowance")
         if isinstance(allowance, dict):
             budget = int(allowance.get("amount", 0) or 0)
             target_id = str(allowance.get("target_id") or "")
-            if not budget or abs(distance) > budget:
+            if not budget or abs(cost) > budget:
                 return False
             if not target_id:
                 return True
             toward = self._position(combat, target_id) - self._position(combat, actor_id)
-            return bool(toward) and (distance > 0) == (toward > 0)
+            return bool(toward) and (cost > 0) == (toward > 0)
         crit = int(economy.get("crit_move", 0) or 0)
-        if crit and abs(distance) <= crit:
+        if crit and abs(cost) <= crit:
             return True
         follow = economy.get("brutal_move")
         if isinstance(follow, dict):
@@ -1066,8 +1058,8 @@ class CombatResolutionMixin(
                 if target_id else 0
             )
             return (
-                bool(budget and toward) and abs(distance) <= budget
-                and (distance > 0) == (toward > 0)
+                bool(budget and toward) and abs(cost) <= budget
+                and (cost > 0) == (toward > 0)
             )
         return False
     @staticmethod
@@ -1601,6 +1593,11 @@ class CombatResolutionMixin(
         events = []
         if "dead" not in player_conditions.get(previous_actor, ()):
             events = self._save_repeat_events(instance, combat, previous_actor, rng)
+            # 类状态效应的到期 tick（Acid Arrow 的"下回合结束 2d4"）与重复豁免
+            # 读同一个时刻；它需要 rng，所以只能在结算里掷，不能交给 reducer 的静默 pop。
+            events.extend(self._persistent_tick_events(
+                instance, combat, previous_actor, rng, prior_events=events,
+            ))
             # Self-Restoration 与重复豁免读的是同一个时刻：若那条条件已在本次
             # tick 里被豁免掉，选定移除就不再产生第二条事件。
             ender = self._actor_view(instance, combat, previous_actor)
@@ -1638,6 +1635,7 @@ class CombatResolutionMixin(
             # 卓越防御按"一分钟"计时，不是按持有者的回合数：每当局势推进就
             # 用两个上限各查一次，谁先到就结束谁。
             *self._superior_defense_expiry_events(instance, combat, next_round),
+            *self._world_clock_expiry_events(instance, combat),
             {
                 "type": "dnd2024.turn.advanced", "round": next_round,
                 "turn_index": next_index, "actor_id": next_actor,

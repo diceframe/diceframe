@@ -398,6 +398,7 @@ function coverStyle(card: GalleryCard): Record<string, string> {
   <section class="view archive-page worlds-page">
     <ContentPageHeader compact
       class="view-title"
+      guide-id="worlds"
       kicker="WORLD LORE"
       :title="t('navWorlds')"
       :description="copy.intro"

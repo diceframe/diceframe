@@ -68,7 +68,7 @@ docker compose up -d
 
 Windows x64 安装版、便携版和官方 Docker linux/amd64 的发布包内含本地向量推理组件。在“管理 → 设置 → 模型配置”的向量模型卡选择“DiceFrame 本地模型”，点击“下载并启用”。系统会先验证模型推理，再切换配置。
 
-本地 Kokoro 离线语音的权重（约 180 MB）和 sherpa-onnx 运行时不随安装包或镜像发布。在“管理 → 设置 → 模型配置”把语音模型切到“本地离线多音色（Kokoro · 按需下载）”，先下载模型；如果随后显示“待装运行时”，点“一键安装离线运行时”。Windows 安装版、便携版和托管 Docker 都可使用该按钮，Docker 托管版会装入容器运行时；源码运行也可以按卡片提示在对应 Python 环境中手动执行 `pip install sherpa-onnx`。详细步骤见[语音功能](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/voice.md)。
+本地 Kokoro 离线语音的权重（约 180 MB）和 sherpa-onnx 运行时不随安装包或镜像发布。在“管理 → 设置 → 模型配置”把语音模型切到“本地离线多音色（Kokoro · 按需下载）”，先下载模型；如果随后显示“待装运行时”，点“一键安装离线运行时”。Windows 安装版、便携版和托管 Docker 都可使用该按钮，Docker 托管版会装入容器运行时；源码运行也可以按卡片提示在对应 Python 环境中手动执行 `pip install sherpa-onnx`。详细步骤见[语音功能](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/voice.md)。如果网络无法直接下载，也可以把官方模型文件（`model.int8.onnx`、`voices.bin`、`tokens.txt`、`lexicon-us-en.txt`、`lexicon-zh.txt` 和整个 `espeak-ng-data/` 目录）打包成 ZIP，在本地语音卡里点“从本地 ZIP 安装”。文件可放在压缩包根目录或单一子目录下，服务端会先校验固定 SHA-256，再原子替换现有模型。
 
 先克隆仓库，或解压源码发布包：
 

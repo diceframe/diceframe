@@ -89,6 +89,40 @@ def test_remote_ruleset_adapter_can_reuse_receipts_after_restart(tmp_path: Path)
     assert len(calls) == 1
 
 
+def test_a_remote_preview_leaves_no_receipt_and_no_ledger_entry(tmp_path: Path):
+    """A dry run is not something the host should remember (§0 约束 2).
+
+    预览用的是客户端自己的 `intent_id`。若照写路径那样拿它当收据身份，同一 id
+    的真实施放会命中收据，重放预览在副本上定种算出来的批次——骰面不是这局的。
+    """
+
+    calls = []
+
+    def transport(request):
+        calls.append(request)
+        return {"request_id": request["request_id"], "ok": True, "result": {"ok": True}}
+
+    ledger = tmp_path / "remote-receipts.json"
+    runtime = RemoteRulesetRuntimeAdapter(
+        "external:demo", 1, RulesetCapabilities(), transport, ledger_path=ledger,
+    )
+    game = {"game_key": ["g"], "run_id": "r"}
+    intent = {"type": "cast_spell", "intent_id": "client-1"}
+
+    runtime.preview_intent(game, intent, random.Random(1))
+    runtime.preview_intent(game, intent, random.Random(1))
+
+    # 两次预览都真的问了运行时：收据会把第二次变成缓存，而预览不能被缓存。
+    assert len(calls) == 2
+    # 也没有在磁盘上留账。
+    assert not ledger.exists()
+
+    runtime.resolve_intent(game, intent, random.Random(1))
+    # 真实施放仍按 `intent:` 前缀记账，不会命中预览留下的任何东西。
+    assert calls[-1]["request_id"] == "intent:g|r:client-1"
+    assert ledger.exists()
+
+
 def test_remote_mutation_identity_replays_from_ledger_after_adapter_restart(tmp_path: Path):
     calls = []
 

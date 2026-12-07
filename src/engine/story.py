@@ -10,7 +10,7 @@ import copy
 import hashlib
 import json
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Protocol, runtime_checkable
 
 from src.llm.parser import sanitize_narration
@@ -111,21 +111,42 @@ def _segment_text(value: Any) -> str:
     return sanitize_narration(value[:MAX_TEXT]).strip() if isinstance(value, str) else ""
 
 
+def _introduced_npcs(instance: Any, registrations: Mapping[str, Any] | None) -> dict[str, str]:
+    """Stable IDs of the NPCs one generation registers for the first time, by name.
+
+    A state tag registers an NPC under its public name. An NPC known before
+    this generation says nothing about a persona the generation introduces,
+    and two registrations sharing a name leave the speaker ambiguous.
+    """
+    known = getattr(instance, "npcs", {})
+    stable: dict[str, str] = {}
+    for key in registrations or {}:
+        name = str(key)[:80]
+        stable[name] = "" if key in known or name in stable else _opaque(instance, "s", f"npc:{key}")
+    return {name: ref for name, ref in stable.items() if ref}
+
+
 def parse_story(
     instance: Any, text: str, *, round_number: int | None = None,
     revision: int = 0, history: list[dict] | None = None, strict: bool = False,
+    registrations: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Decode model NDJSON; invalid identities fall back to un-attributed text.
 
     New cast handles are scoped to one generation, then replaced with server
     IDs. A later generation must explicitly reuse an ID from its roster.
+    ``registrations`` maps the NPCs this generation's state tags name. A new
+    persona named after exactly one NPC first registered here takes that
+    NPC's stable ID, so one person never enters the roster twice.
     """
     roster = speaker_catalog(instance, history)
+    stable = _introduced_npcs(instance, registrations)
     if round_number is None:
         from src.engine.modules import progression_state
         round_number = progression_state.round_value(instance)
     segments: list[dict[str, Any]] = []
     response_names: dict[str, str] = {}
+    introduced: dict[str, set[str]] = {}
     malformed = False
     source = str(text or "").strip()
     if source.startswith("```"):
@@ -185,6 +206,7 @@ def parse_story(
                     speaker_id = _opaque(instance, "g", f"alias:{round_number}:{revision}:{ref}")
                 else:
                     speaker_id = _opaque(instance, "g", f"new:{round_number}:{revision}:{ref}")
+                    introduced.setdefault(name, set()).add(ref)
                 segment.update(kind="dialogue", speaker_id=speaker_id, speaker_name=name)
                 if candidate and candidate["name"] == name and candidate.get("portrait"):
                     segment["portrait"] = copy.deepcopy(candidate["portrait"])
@@ -198,6 +220,14 @@ def parse_story(
     # Plain historical prose remains one block; do not infer quote ownership.
     if malformed and segments and not structured:
         segments = [{"id": "beat_0", "kind": "narration", "text": _segment_text(source)}]
+    for name, handles in introduced.items():
+        if len(handles) == 1 and name in stable:
+            # Only this generation's new persona moves; a returning speaker
+            # who merely shares the name keeps its own identity.
+            guest = _opaque(instance, "g", f"new:{round_number}:{revision}:{next(iter(handles))}")
+            for segment in segments:
+                if segment.get("speaker_id") == guest:
+                    segment["speaker_id"] = stable[name]
     return {"version": STORY_VERSION, "segments": segments}
 
 

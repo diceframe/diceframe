@@ -387,12 +387,18 @@ def check_move(
     combat: Mapping[str, Any], actor_id: str, payload: Mapping[str, Any],
     *, budget_ft: int, approach_sources: Iterable[str] = (),
     toward_targets: Iterable[str] | None = None,
-    charge_ft: int | None = None,
+    charge_ft: int | None = None, extra_ft: int = 0,
 ) -> int:
     """Validate one grid move and return its cost in feet.
 
     ``payload`` is the move intent.  Reading it here (rather than in the
     combat package hotspots) keeps the new ``target_cell`` field in one owner.
+
+    ``extra_ft`` is what the ground adds on top of the distance (difficult
+    terrain).  It is a parameter rather than a lookup because this module is a
+    leaf and knows nothing about zones; the caller that owns the board's facts
+    computes it.  A declared ``charge_ft`` (a jump, an action that buys
+    distance) does not pay it: the price belongs to feet the mover walked.
     """
 
     target = require_target_cell(payload)
@@ -429,6 +435,10 @@ def check_move(
     # S0-MM9C：一段位移可以"走 30 尺只扣 10 尺"。`charge_ft` 是实际扣费，
     # 几何照旧按真实距离算（借机攻击、穿墙都用真实距离）。
     charged = cost if charge_ft is None else int(charge_ft)
+    if charge_ft is None:
+        # S0-TERRAIN1：地面的代价只加在"走"出来的距离上，声明了扣费的那类
+        # 位移（跳跃）不经过地面，就不该被泥地加价。
+        charged += max(0, int(extra_ft or 0))
     if charged > max(0, int(budget_ft or 0)):
         raise SpatialError(
             "GRID_MOVE_EXCEEDS_SPEED",
@@ -1221,6 +1231,11 @@ def require_area_placement(
     The point is optional -- GEO1-D4 keeps the old anchor fallback -- so absence
     is not an error here.  Range is measured with the same grid distance the rest
     of the engine uses, from the caster's anchor to the cell containing the point.
+
+    A cone's or a line's point has two more rules, and they live in
+    ``apex.require_turned_apex``: the caller checks them right after this returns.
+    They are not checked here because ``apex`` reuses this module's geometry --
+    importing it back would make a cycle the architecture audit rejects.
     """
 
     raw_origin = payload.get("area_origin")

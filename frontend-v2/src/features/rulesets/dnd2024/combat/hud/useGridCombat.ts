@@ -1,11 +1,28 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import type { JsonObject, RulesetCombatAction, RulesetGameplayView } from '@/api/types'
 import {
-  battleDistance, gridCellKey, gridReachableCells,
-  type BattleToken, type GridCell,
+  areaOverlay, battleDistance, gridCellKey, gridReachableCells, tokenAnchor, turnedApex,
+  UNTURNED_AREA_SHAPES,
+  type AreaOverlay, type BattleToken, type GridCell, type GridPoint,
 } from './battleView'
+import { aimDegrees } from './spellAim'
 
 type CombatView = RulesetGameplayView['combat']
+
+/** The shape fields of a spell the panel may place, straight off the projection. */
+export interface PlaceableArea {
+  shape: string
+  size_ft?: number
+  length_ft?: number
+  width_ft?: number
+  origin_mode?: string
+  /**
+   * `'angle'` = the click picks a facing (cone, line, face-origin cube); the
+   * source stays on the caster. `'point'` = the click picks where the area
+   * lands. Server projection (`apex.needs_direction`), never inferred here.
+   */
+  area_aim?: 'point' | 'angle'
+}
 
 export interface GridCombatOptions {
   combat: Ref<CombatView | undefined>
@@ -13,6 +30,8 @@ export interface GridCombatOptions {
   tokens: Ref<BattleToken[]>
   currentToken: Ref<BattleToken | null>
   isOwnTurn: Ref<boolean>
+  /** The area the open spell card would place; null when it cannot be placed. */
+  placeable: Ref<PlaceableArea | null>
   selectDockTab: (tab: string) => void
   stage: (payload: JsonObject) => void
   t: (key: string, params?: Record<string, unknown>) => string
@@ -28,7 +47,7 @@ export interface GridCombatOptions {
  * the panel and is untouched here.
  */
 export function useGridCombat(options: GridCombatOptions) {
-  const { combat, moveAction, tokens, currentToken, isOwnTurn, selectDockTab, stage, t, copy } = options
+  const { combat, moveAction, tokens, currentToken, isOwnTurn, placeable: placeableSpell, selectDockTab, stage, t, copy } = options
   const selectedCell = ref<GridCell | null>(null)
 
   const board = computed(() => (
@@ -87,6 +106,9 @@ export function useGridCombat(options: GridCombatOptions) {
 
   function reset(): void {
     selectedCell.value = null
+    // 落点也属于"这一次点选"：换回合时留着它，下一次施法会带着上一轮的地点。
+    // 面板只在卡面变化时清（`watch(selectedSpellRef)`），兜不到回合切换。
+    clearPlacement()
   }
 
   /** Drop a staged cell once it is no longer reachable; a legal choice survives. */
@@ -101,10 +123,96 @@ export function useGridCombat(options: GridCombatOptions) {
   watch(() => combat.value?.current_actor_id, () => reset())
   watch(reachable, () => pruneInvalid())
 
+  // ---- where a cast puts its area (S0-GEO4 step 2) ------------------------
+  //
+  // The same board answers two questions -- "where does this token go" and
+  // "where does this fireball land" -- and they are one click apart, so only one
+  // of them may be armed at a time (§6: 点选与移动打架).
+  const placingOrigin = ref(false)
+  const originPoint = ref<GridPoint | null>(null)
+
+  /**
+   * The turn a turned area opens from: the caster's footprint centre (S0-GEO5).
+   * `null` in theater, where there is no coordinate to measure an angle from.
+   */
+  const aimFrom = computed<GridPoint | null>(() => tokenAnchor(currentToken.value))
+
+  /**
+   * The area this card may place, or null: a board, my turn, and a shape the
+   * panel can point at. A turned shape (cone / line / face-origin cube) needs a
+   * source token, because the template starts there.
+   */
+  const placeable = computed(() => {
+    const area = placeableSpell.value
+    if (!area || !isGrid.value || !isOwnTurn.value) return null
+    if (area.area_aim === 'angle') return aimFrom.value ? area : null
+    return UNTURNED_AREA_SHAPES.has(area.shape) ? area : null
+  })
+  const canPlace = computed(() => Boolean(placeable.value))
+  const placementArmed = computed(() => placingOrigin.value && canPlace.value)
+  /** The template to draw, in cells. Never a membership answer. */
+  const overlay = computed<AreaOverlay | null>(() => {
+    const area = placeable.value
+    const point = originPoint.value
+    const from = aimFrom.value
+    if (!area || !point) return null
+    if (area.area_aim === 'angle') {
+      if (!from) return null
+      // 点下的那一格是**朝向**：角度从施法者锚点量到它。
+      const aim = {
+        degrees: aimDegrees(from, point),
+        originMode: area.origin_mode,
+        lengthFt: Number(area.length_ft || 0),
+        widthFt: Number(area.width_ft || 0),
+      }
+      // 顶点不是格心：服务端从 footprint 的边中点/角里挑一个不自伤的（S0-GEO6），
+      // 覆盖层必须画在同一个点上，否则"预览会打到谁"和实际结算差半格。
+      const apex = turnedApex(
+        currentToken.value, area.shape, Number(area.size_ft || 0), cellSize.value, aim,
+      )
+      if (!apex) return null
+      return areaOverlay(
+        area.shape, Number(area.size_ft || 0), apex, cellSize.value, aim,
+      )
+    }
+    return areaOverlay(area.shape, Number(area.size_ft || 0), point, cellSize.value)
+  })
+
+  function beginPlacement(): void {
+    if (!canPlace.value) return
+    placingOrigin.value = true
+    // 一格只能表达一件事：进入落点就放下移动的目的地。
+    selectedCell.value = null
+  }
+
+  function clearPlacement(): void {
+    placingOrigin.value = false
+    originPoint.value = null
+  }
+
+  /**
+   * Take a point from the board.
+   *
+   * G4-3: any point is legal, and the two the player can actually mean are the
+   * cell centre (`.5`, default) and the grid intersection (`.0`, Shift). The
+   * board hands over the cell; the offset is a placement rule, so it lives here.
+   */
+  function chooseOrigin(cell: GridCell, atIntersection = false): void {
+    if (!placementArmed.value) return
+    originPoint.value = atIntersection
+      ? { x: cell.x, y: cell.y }
+      : { x: cell.x + 0.5, y: cell.y + 0.5 }
+    placingOrigin.value = false
+  }
+
+  watch(placeable, (area) => { if (!area) clearPlacement() })
+
   return reactive({
     selectedCell, board, isGrid, cellSize, canMove, reachable, moveCost,
     dockCost, moveRangeText, moveHint, targetCellLabel,
     cellLabel, chooseCell, stageMove, moveSummary, reset, pruneInvalid,
+    placingOrigin, originPoint, placeable, canPlace, placementArmed, overlay, aimFrom,
+    beginPlacement, clearPlacement, chooseOrigin,
   })
 }
 

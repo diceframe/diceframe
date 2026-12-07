@@ -13,33 +13,24 @@ import json
 import re
 from typing import Any
 
-
+from src.localization.messages import t
 from src.rulesets.dnd2024.combat.validation import validate_enemy_profiles
+from src.rulesets.dnd2024.encounters import EncounterPricing, normalize_cr
+from src.rulesets.dnd2024.encounters.temporary import (
+    ATTACK_FIELD_BOUNDS,
+    ATTACK_FIELD_DEFAULTS,
+    ENEMY_FIELD_BOUNDS,
+    ENEMY_FIELD_DEFAULTS,
+    MAX_TEMPORARY_ENEMIES,
+    coerce_bounded_int,
+    passthrough_statblock_facts,
+    temporary_encounter_budget,
+    validate_temporary_encounter_balance,
+)
 
 TEMPORARY_ENCOUNTER_TOOL_NAME = "dnd2024_temporary_encounter"
 
-# 临时生成在底层敌人校验（validate_enemy_profiles）之上额外收紧的合理范围：
-# 不做 CR 系统，只防止模型输出明显失控的数值。
-MAX_TEMPORARY_ENEMIES = 12
-_ENEMY_FIELD_BOUNDS: dict[str, tuple[int, int]] = {
-    "hp": (1, 500),
-    "armor_class": (8, 25),
-    "speed": (0, 80),
-    "position": (-1000, 1000),
-    "initiative_modifier": (-5, 10),
-}
-_ATTACK_FIELD_BOUNDS: dict[str, tuple[int, int]] = {
-    "attack_bonus": (-2, 15),
-    "range": (5, 600),
-    "long_range": (5, 600),
-}
-_ENEMY_FIELD_DEFAULTS: dict[str, int] = {
-    "speed": 30, "position": 30, "initiative_modifier": 0,
-}
-_ATTACK_FIELD_DEFAULTS: dict[str, int] = {"range": 5}
-
 _ID_SANITIZE = re.compile(r"[^a-z0-9]+")
-_DAMAGE_RE = re.compile(r"^(\d+)d(\d+)([+-]\d+)?$")
 
 
 TEMPORARY_ENCOUNTER_TOOL: dict[str, Any] = {
@@ -65,6 +56,10 @@ TEMPORARY_ENCOUNTER_TOOL: dict[str, Any] = {
                         "properties": {
                             "id": {"type": "string"},
                             "name": {"type": "string", "maxLength": 60},
+                            # 挑战等级是这场遭遇的**价格标签**：整场的 XP 由它算出来，
+                            # 再由 SRD 的预算表判定能不能开。没有它就定不了价，
+                            # 所以它是必填项而不是可选的注释。
+                            "cr": {"type": "string", "maxLength": 8},
                             "hp": {"type": "integer", "minimum": 1, "maximum": 500},
                             "armor_class": {"type": "integer", "minimum": 8, "maximum": 25},
                             "speed": {"type": "integer", "minimum": 0, "maximum": 80},
@@ -93,7 +88,7 @@ TEMPORARY_ENCOUNTER_TOOL: dict[str, Any] = {
                                 },
                             },
                         },
-                        "required": ["id", "name", "hp", "armor_class", "speed", "attacks"],
+                        "required": ["id", "name", "cr", "hp", "armor_class", "speed", "attacks"],
                     },
                 },
             },
@@ -104,30 +99,19 @@ TEMPORARY_ENCOUNTER_TOOL: dict[str, Any] = {
 
 
 def _temporary_prompt(language: str) -> str:
-    if str(language or "").lower().startswith("zh"):
-        return (
-            "你是 D&D 2024 临时遭遇生成器。根据当前剧情、冒险步骤、敌情与队伍构成，"
-            "生成一场普通难度、预计持续 2-5 轮的自由战斗（GM 已明确请求临时遭遇）。"
-            "敌人只能使用战斗引擎完整支持的简单模型：移动、普通攻击、闪避、结束回合；"
-            "不要生成法术、传奇动作、巢穴动作、复杂被动或新机制。"
-            "不要生成明显能秒杀整个队伍的敌人，也不要使用当前队伍等级明显无法处理的极端数值。"
-            "所有数值必须落在给定范围内，伤害必须是骰子表达式，id 必须唯一。"
-            "只返回工具调用，不要输出额外文本。"
-        )
-    return (
-        "You are the D&D 2024 temporary encounter generator. Based on the current fiction, "
-        "adventure step, opposition, and party, propose one normal-difficulty free encounter "
-        "expected to last 2-5 rounds (the GM explicitly requested a temporary encounter). Enemies "
-        "must be simple stat blocks the combat engine fully supports: move, attack, dodge, end "
-        "turn — no spells, legendary actions, lair actions, complex passives, or new mechanics. "
-        "Never generate enemies that can obviously wipe the party, and avoid extreme values the "
-        "party's level cannot handle. Keep every value inside the given ranges, write damage as "
-        "dice expressions, and make ids unique. Return only the tool call."
-    )
+    """The generator prompt in the game's language: it is sent to the model."""
+
+    return t("rulesets.dnd2024.director.temporary_encounter.prompt", language)
 
 
-def _generation_context(instance: Any, campaign: dict[str, Any]) -> dict[str, Any]:
-    """生成输入只包含与当前敌情直接相关的信息，不携带整段冒险历史。"""
+def generation_context(
+    instance: Any, campaign: dict[str, Any], pricing: EncounterPricing,
+) -> dict[str, Any]:
+    """生成输入只包含与当前敌情直接相关的信息，不携带整段冒险历史。
+
+    两个遭遇规划器（"写一场"与"挑一场"）共用这一份：队伍、场景、最近叙述与
+    敌情理应是同一批事实，否则同一个模型会在两条路径上看到两个队伍。
+    """
 
     players = getattr(instance, "players", {}) or {}
     members: list[dict[str, Any]] = []
@@ -219,102 +203,8 @@ def _generation_context(instance: Any, campaign: dict[str, Any]) -> dict[str, An
             "reason": str(request.get("reason") or "")[:300],
         },
         "party": {"size": len(members), "members": members},
-        "encounter_balance": temporary_encounter_limits(instance),
+        "encounter_budget": temporary_encounter_budget(pricing),
     }
-
-
-def temporary_encounter_limits(instance: Any) -> dict[str, int | float]:
-    """Derive a small, deterministic standard-difficulty budget from the party."""
-
-    players = getattr(instance, "players", {}) or {}
-    max_hps: list[int] = []
-    acs: list[int] = []
-    for player in players.values():
-        sheet = player.get("character_sheet") if isinstance(player, dict) else {}
-        sheet = sheet if isinstance(sheet, dict) else {}
-        canonical = sheet.get("ruleset_character")
-        canonical = canonical if isinstance(canonical, dict) else {}
-        resources = canonical.get("resources") if isinstance(canonical.get("resources"), dict) else {}
-        derived = canonical.get("derived") if isinstance(canonical.get("derived"), dict) else {}
-        max_hp = resources.get("max_hp", canonical.get("max_hp", sheet.get("max_hp", 8)))
-        armor_class = derived.get("armor_class", canonical.get("armor_class", sheet.get("armor_class", 12)))
-        try:
-            max_hps.append(max(1, int(max_hp)))
-        except (TypeError, ValueError):
-            max_hps.append(8)
-        try:
-            acs.append(max(1, int(armor_class)))
-        except (TypeError, ValueError):
-            acs.append(12)
-    party_size = max(1, len(players))
-    total_hp = sum(max_hps) or party_size * 8
-    lowest_hp = min(max_hps) if max_hps else 8
-    average_ac = sum(acs) / len(acs) if acs else 12
-    return {
-        "difficulty": "standard",
-        "max_enemies": min(MAX_TEMPORARY_ENEMIES, max(1, party_size * 2)),
-        "max_total_hp": max(24, int(total_hp * 2.0)),
-        "max_enemy_hp": max(8, int(lowest_hp * 1.5)),
-        "max_armor_class": max(14, int(round(average_ac)) + 3),
-        "max_attack_bonus": max(4, int(round(average_ac)) - 7),
-        "max_attack_average_damage": round(max(6.0, lowest_hp * 0.8), 1),
-    }
-
-
-def validate_temporary_encounter_balance(instance: Any, proposal: dict[str, Any]) -> None:
-    """Reject legal-but-deadly model output before it reaches the GM preview."""
-
-    limits = temporary_encounter_limits(instance)
-    enemies = proposal.get("enemies") if isinstance(proposal, dict) else None
-    if not isinstance(enemies, list):
-        raise ValueError("临时遭遇敌人数据无效")
-    if len(enemies) > int(limits["max_enemies"]):
-        raise ValueError(f"临时遭遇敌人数超过当前队伍的普通难度上限（{limits['max_enemies']}）")
-    total_hp = 0
-    for enemy in enemies:
-        hp = int(enemy.get("hp", 0) or 0)
-        total_hp += hp
-        if hp > int(limits["max_enemy_hp"]):
-            raise ValueError(f"敌人生命值超过当前队伍的普通难度上限（{limits['max_enemy_hp']}）")
-        if int(enemy.get("armor_class", 0) or 0) > int(limits["max_armor_class"]):
-            raise ValueError(f"敌人护甲等级超过当前队伍的普通难度上限（{limits['max_armor_class']}）")
-        for attack in enemy.get("attacks") or []:
-            attack_bonus = int(attack.get("attack_bonus", 0) or 0)
-            if attack_bonus > int(limits["max_attack_bonus"]):
-                raise ValueError(f"敌人攻击加值超过当前队伍的普通难度上限（+{limits['max_attack_bonus']}）")
-            match = _DAMAGE_RE.fullmatch(str(attack.get("damage") or ""))
-            if match is None:
-                continue
-            count, sides = int(match.group(1)), int(match.group(2))
-            modifier = int(match.group(3) or 0)
-            average = count * (sides + 1) / 2 + modifier
-            if average > float(limits["max_attack_average_damage"]):
-                raise ValueError(
-                    f"敌人单次攻击平均伤害超过当前队伍的普通难度上限（{limits['max_attack_average_damage']}）",
-                )
-    if total_hp > int(limits["max_total_hp"]):
-        raise ValueError(f"临时遭遇总生命值超过当前队伍的普通难度上限（{limits['max_total_hp']}）")
-
-
-def _coerce_bounded_int(
-    value: Any, field_name: str, bounds: tuple[int, int], default: int | None = None,
-) -> int:
-    minimum, maximum = bounds
-    if value is None:
-        if default is None:
-            raise ValueError(f"敌人 {field_name} 数值无效")
-        value = default
-    if isinstance(value, bool):
-        raise ValueError(f"敌人 {field_name} 数值无效")
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        raise ValueError(f"敌人 {field_name} 必须是整数") from None
-    if not minimum <= number <= maximum:
-        raise ValueError(
-            f"敌人 {field_name} 超出临时遭遇允许范围（{minimum}-{maximum}）",
-        )
-    return number
 
 
 def _slug(value: str, fallback_index: int) -> str:
@@ -348,129 +238,69 @@ def _assign_unique_ids(enemies: list[dict[str, Any]]) -> None:
             attack_seen.add(candidate)
 
 
-def _passthrough_statblock_facts(raw: dict[str, Any], target: dict[str, Any]) -> None:
-    """模型给得出的 stat block 事实，原样转交给 combat.start 的权威校验。
-
-    S0-MM1 之后敌人契约认识 ``size`` / ``cr`` / ``senses``；模型偶尔会给出它们
-    （"large ogre, CR 2"），过去会在这一层被白名单丢掉，于是 AI 草稿永远没有
-    尺寸与挑战等级。这里只搬不改：形状合不合法由 ``validate_enemy_profiles``
-    决定，本函数不做第二份判断。
-    """
-
-    if isinstance(raw.get("size"), str):
-        target["size"] = raw["size"]
-    cr = raw.get("cr")
-    if isinstance(cr, (str, int)) and not isinstance(cr, bool):
-        target["cr"] = cr
-    senses = raw.get("senses")
-    if isinstance(senses, dict):
-        target["senses"] = {
-            str(kind): value for kind, value in senses.items()
-            if isinstance(value, int) and not isinstance(value, bool)
-        }
-
-
-def validate_final_temporary_enemies(instance: Any, enemies: Any) -> None:
-    """combat.start 确认入口：对 GM 编辑并展开后的最终敌人重走临时遭遇边界。
-
-    服务端不信任 AI 原始预览，也不信任前端的"已校验"标记；id 格式/唯一性、
-    字段类型与伤害公式由 combat.start 现有的 validate_enemy_profiles 负责，
-    这里在其之上复用生成期同一套收紧范围与队伍安全上限。只校验、不改写，
-    任何越界都整场拒绝，绝不部分开战。
-    """
-
-    if not isinstance(enemies, list) or not 1 <= len(enemies) <= MAX_TEMPORARY_ENEMIES:
-        raise ValueError(f"临时遭遇需要 1 到 {MAX_TEMPORARY_ENEMIES} 个敌人")
-    checked: list[dict[str, Any]] = []
-    for enemy in enemies:
-        if not isinstance(enemy, dict):
-            raise ValueError("敌人数据无效")
-        label = str(enemy.get("name") or "") or "敌人"
-        profile: dict[str, Any] = {
-            field_name: _coerce_bounded_int(
-                enemy.get(field_name), field_name, bounds,
-                _ENEMY_FIELD_DEFAULTS.get(field_name),
-            )
-            for field_name, bounds in _ENEMY_FIELD_BOUNDS.items()
-        }
-        raw_attacks = enemy.get("attacks")
-        if not isinstance(raw_attacks, list) or not 1 <= len(raw_attacks) <= 3:
-            raise ValueError(f"敌人 {label} 需要 1 到 3 个攻击")
-        attacks: list[dict[str, Any]] = []
-        for raw_attack in raw_attacks:
-            if not isinstance(raw_attack, dict):
-                raise ValueError(f"敌人 {label} 的攻击数据无效")
-            attack: dict[str, Any] = {
-                "attack_bonus": _coerce_bounded_int(
-                    raw_attack.get("attack_bonus"), "attack_bonus",
-                    _ATTACK_FIELD_BOUNDS["attack_bonus"],
-                ),
-                "damage": str(raw_attack.get("damage") or "").strip()[:40],
-                "range": _coerce_bounded_int(
-                    raw_attack.get("range"), "range",
-                    _ATTACK_FIELD_BOUNDS["range"], _ATTACK_FIELD_DEFAULTS["range"],
-                ),
-            }
-            attack["long_range"] = _coerce_bounded_int(
-                raw_attack.get("long_range"), "long_range",
-                _ATTACK_FIELD_BOUNDS["long_range"], attack["range"],
-            )
-            attacks.append(attack)
-        profile["attacks"] = attacks
-        _passthrough_statblock_facts(enemy, profile)
-        checked.append(profile)
-    # 队伍安全上限与生成期完全同一份实现。
-    validate_temporary_encounter_balance(instance, {"enemies": checked})
-
-
 def normalize_temporary_encounter(payload: Any) -> dict[str, Any]:
     """把模型输出收敛成合法敌人档案；非法输入抛 ValueError，绝不放行。"""
 
     if not isinstance(payload, dict):
-        raise ValueError("AI 临时遭遇结构无效")
+        raise ValueError(t("rulesets.dnd2024.director.temporary_encounter.output_invalid"))
     raw_enemies = payload.get("enemies")
     if not isinstance(raw_enemies, list) or not 1 <= len(raw_enemies) <= MAX_TEMPORARY_ENEMIES:
-        raise ValueError(f"临时遭遇需要 1 到 {MAX_TEMPORARY_ENEMIES} 个敌人")
+        raise ValueError(t(
+            "rulesets.dnd2024.director.temporary_encounter.enemy_count_invalid",
+            max=MAX_TEMPORARY_ENEMIES,
+        ))
     enemies: list[dict[str, Any]] = []
     for index, raw in enumerate(raw_enemies):
         if not isinstance(raw, dict):
-            raise ValueError("敌人数据无效")
-        name = str(raw.get("name") or "").strip()[:60] or f"敌人{index + 1}"
-        enemy: dict[str, Any] = {"id": "", "name": name}
-        for field_name, bounds in _ENEMY_FIELD_BOUNDS.items():
-            enemy[field_name] = _coerce_bounded_int(
+            raise ValueError(t("rulesets.dnd2024.director.temporary_encounter.enemy_data_invalid"))
+        name = str(raw.get("name") or "").strip()[:60] or t(
+            "rulesets.dnd2024.director.temporary_encounter.enemy_fallback_name", index=index + 1,
+        )
+        # CR 先归一：`"1/4"`、`0.25` 与 `1` 在这里变成同一个键，定价才比得准。
+        # 缺 CR 就等于没有价格标签，直接拒绝而不是猜一个。
+        enemy: dict[str, Any] = {"id": "", "name": name, "cr": normalize_cr(raw.get("cr"))}
+        for field_name, bounds in ENEMY_FIELD_BOUNDS.items():
+            enemy[field_name] = coerce_bounded_int(
                 raw.get(field_name), field_name, bounds,
-                _ENEMY_FIELD_DEFAULTS.get(field_name),
+                ENEMY_FIELD_DEFAULTS.get(field_name),
             )
         raw_attacks = raw.get("attacks")
         if not isinstance(raw_attacks, list) or not 1 <= len(raw_attacks) <= 3:
-            raise ValueError(f"敌人 {name} 需要 1 到 3 个攻击")
+            raise ValueError(t(
+                "rulesets.dnd2024.director.temporary_encounter.enemy_needs_attacks", name=name,
+            ))
         attacks: list[dict[str, Any]] = []
         for attack_index, raw_attack in enumerate(raw_attacks):
             if not isinstance(raw_attack, dict):
-                raise ValueError(f"敌人 {name} 的攻击数据无效")
+                raise ValueError(t(
+                    "rulesets.dnd2024.director.temporary_encounter.enemy_attack_data_invalid",
+                    name=name,
+                ))
             attack = {
                 "id": "",
-                "name": str(raw_attack.get("name") or "").strip()[:60] or f"攻击{attack_index + 1}",
-                "attack_bonus": _coerce_bounded_int(
+                "name": str(raw_attack.get("name") or "").strip()[:60] or t(
+                    "rulesets.dnd2024.director.temporary_encounter.attack_fallback_name",
+                    index=attack_index + 1,
+                ),
+                "attack_bonus": coerce_bounded_int(
                     raw_attack.get("attack_bonus"), "attack_bonus",
-                    _ATTACK_FIELD_BOUNDS["attack_bonus"],
+                    ATTACK_FIELD_BOUNDS["attack_bonus"],
                 ),
                 "damage": str(raw_attack.get("damage") or "").strip()[:40],
-                "range": _coerce_bounded_int(
+                "range": coerce_bounded_int(
                     raw_attack.get("range"), "range",
-                    _ATTACK_FIELD_BOUNDS["range"], _ATTACK_FIELD_DEFAULTS["range"],
+                    ATTACK_FIELD_BOUNDS["range"], ATTACK_FIELD_DEFAULTS["range"],
                 ),
             }
-            attack["long_range"] = _coerce_bounded_int(
+            attack["long_range"] = coerce_bounded_int(
                 raw_attack.get("long_range"), "long_range",
-                _ATTACK_FIELD_BOUNDS["long_range"], attack["range"],
+                ATTACK_FIELD_BOUNDS["long_range"], attack["range"],
             )
             if attack["long_range"] < attack["range"]:
                 attack["long_range"] = attack["range"]
             attacks.append(attack)
         enemy["attacks"] = attacks
-        _passthrough_statblock_facts(raw, enemy)
+        passthrough_statblock_facts(raw, enemy)
         enemies.append(enemy)
     _assign_unique_ids(enemies)
     # 与 combat.start / preset loading 完全同一份底层安全边界。
@@ -484,14 +314,15 @@ def normalize_temporary_encounter(payload: Any) -> dict[str, Any]:
 
 async def plan_temporary_encounter(
     instance: Any, campaign: dict[str, Any], llm_client: Any,
+    pricing: EncounterPricing,
 ) -> dict[str, Any]:
     """生成一场临时遭遇提案；输出只是 proposal，不落任何权威状态。"""
 
     if not llm_client or not hasattr(llm_client, "call_tools"):
-        raise ValueError("未配置可用的 AI 服务商")
+        raise ValueError(t("rulesets.dnd2024.director.temporary_encounter.no_ai_provider"))
     language = str(getattr(instance, "language", "") or "")
     context = json.dumps(
-        _generation_context(instance, campaign),
+        generation_context(instance, campaign, pricing),
         ensure_ascii=False, separators=(",", ":"),
     )
     response = await llm_client.call_tools(
@@ -507,11 +338,15 @@ async def plan_temporary_encounter(
             continue
         arguments = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
         proposal = normalize_temporary_encounter(arguments)
-        validate_temporary_encounter_balance(instance, proposal)
-        proposal["balance"] = temporary_encounter_limits(instance)
+        verdict = validate_temporary_encounter_balance(pricing, proposal)
+        proposal["balance"] = {
+            **temporary_encounter_budget(pricing),
+            "difficulty": verdict.verdict.difficulty if verdict.verdict else "",
+            "xp": verdict.verdict.xp if verdict.verdict else 0,
+        }
         proposal["planner"] = {
             "provider": str(getattr(response, "provider_used", "") or ""),
             "native_tools": bool(getattr(response, "native_tools", False)),
         }
         return proposal
-    raise ValueError("AI 没有返回有效的临时遭遇结构")
+    raise ValueError(t("rulesets.dnd2024.director.temporary_encounter.no_valid_structure"))

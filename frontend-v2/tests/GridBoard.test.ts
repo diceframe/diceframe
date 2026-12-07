@@ -64,6 +64,84 @@ afterEach(() => {
 })
 
 describe('GridBoard', () => {
+  it('turns the whole board into a point picker while an area is being placed', async () => {
+    const wrapper = mountBoard({ placement: { armed: true, origin: null, overlay: null } })
+
+    // 落点可以在空地：可落点的格子是整块板，不是"走得到的那几格"。
+    expect(wrapper.findAll('[data-place-cell]')).toHaveLength(100)
+    expect(wrapper.find('[data-place-cell="9,9"]').exists()).toBe(true)
+
+    await wrapper.get('[data-place-cell="4,3"]').trigger('click')
+    // Shift 要的是格交点（`.0`），普通点击是格心（`.5`）；偏移由 hook 施加，
+    // 棋盘只负责"哪一格"。
+    await wrapper.get('[data-place-cell="4,3"]').trigger('click', { shiftKey: true })
+
+    expect(wrapper.emitted('pickCell')).toEqual([
+      [{ x: 4, y: 3 }, false],
+      [{ x: 4, y: 3 }, true],
+    ])
+    wrapper.unmount()
+  })
+
+  it('draws the template at the span the cells give it', () => {
+    // 半径 4 格；一格多少 px 从格子本身读，不写死常量——`CELL` 变了这条仍然
+    // 验证"按格换算"，而与 engine 的 `size_ft / cell_size` 同一口径。
+    const wrapper = mountBoard({
+      placement: { armed: true, origin: { x: 4.5, y: 4.5 }, overlay: { kind: 'circle', cx: 4.5, cy: 4.5, r: 4 } },
+    })
+    const cellWidth = Number(wrapper.get('[data-place-cell="0,0"]').attributes('width'))
+    expect(cellWidth).toBeGreaterThan(0)
+    expect(Number(wrapper.get('.grid-placement-area circle').attributes('r'))).toBe(cellWidth * 4)
+    // 落点十字画在格心（`.5` × 格宽），不是格角。
+    expect(wrapper.get('.grid-placement-origin circle').attributes('cx')).toBe(String(cellWidth * 4.5))
+    wrapper.unmount()
+  })
+
+  it('keeps the template on screen after the picker closes', () => {
+    const wrapper = mountBoard({
+      placement: { armed: false, origin: { x: 4.5, y: 4.5 }, overlay: { kind: 'circle', cx: 4.5, cy: 4.5, r: 4 } },
+    })
+    // 落点已选、选择器已关闭时，格子层不再拦截点击（token 仍可点）。
+    expect(wrapper.findAll('[data-place-cell]')).toHaveLength(0)
+    expect(wrapper.find('.grid-placement-area circle').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('draws a turned template as a polygon in cells', () => {
+    // 锥是三角形（S0-GEO5）：三个点、按格换算，和 circle/rect 走同一套坐标。
+    const wrapper = mountBoard({
+      placement: {
+        armed: true,
+        origin: { x: 2.5, y: 2.5 },
+        overlay: {
+          kind: 'polygon',
+          points: [{ x: 2, y: 2 }, { x: 5, y: 2.5 }, { x: 2.5, y: 5 }],
+        },
+      },
+    })
+    const cellWidth = Number(wrapper.get('[data-place-cell="0,0"]').attributes('width'))
+    const points = wrapper.get('.grid-placement-area polygon').attributes('points')
+    expect(points).toBe(`${cellWidth * 2},${cellWidth * 2} ${cellWidth * 5},${cellWidth * 2.5} ${cellWidth * 2.5},${cellWidth * 5}`)
+    wrapper.unmount()
+  })
+
+  it('ignores the click a board drag leaves behind', async () => {
+    // 放大后平移棋盘：松手会带一个 click 落在那一格上。对移动格已经有一段
+    // 时间窗吞掉它，落点不能是例外——否则拖一下棋盘就把球挪走了。
+    const wrapper = mountBoard({ placement: { armed: true, origin: null, overlay: null } })
+    // jsdom 没有 PointerEvent，且 `button` / `clientX` 是只读的：直接构造
+    // MouseEvent 但用指针事件的类型名，监听器按 type 字符串收得到。
+    const svg = wrapper.get('svg').element
+    svg.dispatchEvent(new MouseEvent('pointerdown', { button: 1, clientX: 10, clientY: 10, bubbles: true }))
+    svg.dispatchEvent(new MouseEvent('pointermove', { clientX: 60, clientY: 60, bubbles: true }))
+    svg.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+    await wrapper.vm.$nextTick()
+
+    await wrapper.get('[data-place-cell="4,3"]').trigger('click')
+    expect(wrapper.emitted('pickCell')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('renders the board, walls and one group per token', () => {
     const wrapper = mountBoard({
       board: board({ walls: [{ x0: 2.5, y0: 0, x1: 2.5, y1: 3 }] }),
@@ -163,5 +241,29 @@ describe('GridBoard', () => {
     await flushPromises()
     expect(wrapper.get('[data-token="player:a"] image').attributes('href')).toBe('blob:new')
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:old')
+  })
+
+  it('rings only the tokens the dry-run named', () => {
+    const wrapper = mountBoard({ previewAffected: ['enemy:b'] })
+
+    // 名单是服务端给的 id：这里只查表画环，不判断谁在几何范围内。
+    expect(wrapper.find('[data-token="enemy:b"] .grid-token-preview-ring').exists()).toBe(true)
+    expect(wrapper.find('[data-token="player:a"] .grid-token-preview-ring').exists()).toBe(false)
+  })
+
+  it('keeps the preview ring distinct from the settled zone ring', () => {
+    const wrapper = mountBoard({
+      tokens: [
+        token('player:a', 0, 0, { zoneIds: ['zone:cloud'] }),
+        token('enemy:b', 5, 5),
+      ],
+      previewAffected: ['enemy:b'],
+    })
+
+    // "已在区域内"（实线蓝）与"预览会命中"（虚线金）是两件事，不能共用一个圈。
+    expect(wrapper.find('[data-token="player:a"] .grid-token-zone-ring').exists()).toBe(true)
+    expect(wrapper.find('[data-token="player:a"] .grid-token-preview-ring').exists()).toBe(false)
+    expect(wrapper.find('[data-token="enemy:b"] .grid-token-preview-ring').exists()).toBe(true)
+    expect(wrapper.find('[data-token="enemy:b"] .grid-token-zone-ring').exists()).toBe(false)
   })
 })

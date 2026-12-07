@@ -38,7 +38,7 @@ COMBAT_CATALOG = (
 GAP_MATRIX = ROOT / "docs/internal/design/SPELL_GAP_MATRIX.md"
 
 #: 已落地的法术条数。只许涨。丢了实现或改了 id 都会让 ``--check`` 变红。
-BASELINE_EFFECTS = 53
+BASELINE_EFFECTS = 62
 
 #: 环阶分档，与玩家实际体验对应：1–3 环是 1–5 级团的主战场。
 TIERS = ("0", "1-3", "4-5", "6-9")
@@ -88,6 +88,12 @@ def _load_buckets() -> dict[str, set[str]]:
         if current is None or not line.strip() or line.lstrip().startswith("注"):
             continue
         if line.startswith(("#", "|", ">")):
+            continue
+        # 清单行是纯 ASCII 的 id 串（``entangle, grease, shatter, …``）。含非 ASCII
+        # 字符的行都是散文：「注：…」「**已落地 …**」以及它们的续行。散文会点名实现
+        # 细节（``armor_class_min``、``tick``、``hit_by_attack``）而不是法术 id，
+        # 按 id 解析就会把这些词判成「矩阵点名了目录里没有的法术」而报错退出。
+        if not line.isascii():
             continue
         buckets[current].update(re.findall(r"\b[a-z][a-z0-9_]{2,}\b", line))
     populated = {name: ids for name, ids in buckets.items() if ids}

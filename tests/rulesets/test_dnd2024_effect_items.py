@@ -340,6 +340,17 @@ def test_mastery_kinds_that_change_settlement_are_not_payloads() -> None:
 # ---------------------------------------------------------------------------
 
 
+#: 已登记、但装运数据里还没有一条声明用到的键。
+#:
+#: `direction_deg` 是 `area_settlement` 建区域时的**默认朝向**（意图没给角度就用
+#: 声明里这个，固定朝向的区域需要它），但今天没有任何一条装运区域把它写死在数据
+#: 里——朝向是每次施放的决定。留这一条是因为它有读取者（`area_settlement`），
+#: 而不是"以后可能有人用"。`length_ft` / `width_ft` 曾在这里（S0-GEO5 时还没有
+#: 线），S0-AOE1 的 `lightning_bolt` 进来后它们变成"有人用"，豁免随之收窄——
+#: 这正是上一版留下的那句"第一条线数据进来时删掉"。
+UNAUTHORED_GEOMETRY_KEYS = frozenset({"direction_deg"})
+
+
 def test_the_shipped_spell_effects_only_use_declared_keys() -> None:
     """新增一个没登记的键 = fail closed，而不是悄悄丢掉。
 
@@ -357,9 +368,10 @@ def test_the_shipped_spell_effects_only_use_declared_keys() -> None:
             for item in rule.get("effect_items") or ():
                 if isinstance(item, dict):
                     used |= set(item) & EFFECT_PAYLOADS
-    assert used == set(SPELL_EFFECT_KEYS), (
+    assert used == set(SPELL_EFFECT_KEYS) - UNAUTHORED_GEOMETRY_KEYS, (
         f"unplaced: {sorted(used - SPELL_EFFECT_KEYS)}, "
-        f"declared-but-unused: {sorted(SPELL_EFFECT_KEYS - used)}"
+        f"declared-but-unused: "
+        f"{sorted(set(SPELL_EFFECT_KEYS) - used - UNAUTHORED_GEOMETRY_KEYS)}"
     )
 
 
@@ -394,6 +406,10 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
     payload_of = {
         "damage": "damage", "damage_type": "damage", "half_on_success": "damage",
         "damage_type_choice": "damage",
+        # 未命中溅一半由施放层在未命中之后单独渲染成一个 damage 实例
+        # （`_spell_miss_half_event`），与 `condition_on_success` 同一模式：
+        # 不是 item 的键，但归宿是 item 的位置。
+        "half_on_miss": "damage",
         "healing": "heal", "add_spell_ability": "heal",
         "temp_hp": "temp_hp",
         "condition": "condition", "condition_duration": "condition",
@@ -413,6 +429,13 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "level": "zone", "radius_ft": "zone", "magical": "zone",
         "shape": "area", "size_ft": "area", "settlements": "area",
         "origin_mode": "area",
+        # 地面的价格是区域自己的事实（它随区域到期而消失），所以归宿是 area
+        # 载荷，不是某个 item：它不产生事件，也就没有 item 可落。
+        "difficult_terrain": "area",
+        # 线的两个尺寸也由 `area` 载荷接住（`AREA_ORDER = AREA_GEOMETRY_KEYS +
+        # settlements`）。漏了这两条，"线"的声明会在"每个键都要有归宿"这条
+        # 硬指标上被判成无处安放——`lightning_bolt` 进来时才第一次暴露。
+        "length_ft": "area", "width_ft": "area",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
         "duration_rounds": "lifetime",

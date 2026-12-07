@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { NButton, NIcon, NInput, NInputNumber, NModal, NSwitch, NTag } from 'naive-ui'
-import { AlertCircleOutline, CheckmarkCircleOutline, CubeOutline, ImageOutline, MicOutline, ServerOutline, SparklesOutline, VolumeHighOutline } from '@vicons/ionicons5'
+import { AlertCircleOutline, CheckmarkCircleOutline, ChevronDownOutline, CubeOutline, ImageOutline, MicOutline, ServerOutline, SparklesOutline, VolumeHighOutline } from '@vicons/ionicons5'
 import { api, errorMessage } from '@/api/client'
 import { speechApi, type LocalTtsModelStatus } from '@/api/speech'
 import HelpButton from '@/components/common/HelpButton.vue'
@@ -36,6 +36,7 @@ const emit = defineEmits<{
   'test-tts': []
   'test-asr': []
   'tts-voices-changed': []
+  'open-voices': []
 }>()
 
 const store = useSettingsStore()
@@ -192,13 +193,14 @@ function setTtsProvider(value: string) {
 }
 
 const localTtsStatus = ref<LocalTtsModelStatus | null>(null)
-const localTtsBusy = ref<'loading' | 'install' | 'uninstall' | 'runtime' | ''>('')
+const localTtsBusy = ref<'loading' | 'install' | 'archive' | 'uninstall' | 'runtime' | ''>('')
 const localTtsError = ref('')
+const localTtsArchiveInput = ref<HTMLInputElement | null>(null)
 const refreshingCloudVoices = ref(false)
 const cloudVoicesFeedback = ref('')
 
 async function loadLocalTtsStatus() {
-  if (localTtsBusy.value === 'install' || localTtsBusy.value === 'uninstall' || localTtsBusy.value === 'runtime') return
+  if (localTtsBusy.value === 'install' || localTtsBusy.value === 'archive' || localTtsBusy.value === 'uninstall' || localTtsBusy.value === 'runtime') return
   localTtsBusy.value = 'loading'
   localTtsError.value = ''
   try {
@@ -217,6 +219,29 @@ async function installLocalTtsModel() {
   localTtsError.value = ''
   try {
     const res = await speechApi.installLocalModel()
+    localTtsStatus.value = res.model
+    emit('tts-voices-changed')
+  } catch (error: unknown) {
+    localTtsError.value = errorMessage(error)
+  } finally {
+    localTtsBusy.value = ''
+  }
+}
+
+function chooseLocalTtsArchive() {
+  if (localTtsBusy.value) return
+  localTtsArchiveInput.value?.click()
+}
+
+async function installLocalTtsArchive(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || localTtsBusy.value) return
+  localTtsBusy.value = 'archive'
+  localTtsError.value = ''
+  try {
+    const res = await speechApi.installLocalArchive(file)
     localTtsStatus.value = res.model
     emit('tts-voices-changed')
   } catch (error: unknown) {
@@ -547,6 +572,10 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
       <div class="model-primary-row">
         <article id="settings-tts-model" class="model-role-card">
             <header><NIcon :component="VolumeHighOutline" /><div><h4>{{ t('modelRoleTts') }}</h4><p>{{ t('modelRoleTtsHint') }}</p></div></header>
+            <p class="model-role-field-hint model-role-crosslink">
+              <span>{{ t('ttsVoiceInGeneralHint') }}</span>
+              <NButton size="tiny" secondary data-testid="tts-open-voices" @click="emit('open-voices')">{{ t('ttsVoiceOpen') }}</NButton>
+            </p>
             <label><span>{{ t('modelRoutingMode') }}</span><select :value="store.config.tts_provider || 'browser'" @change="setTtsProvider(eventValue($event))"><option value="browser">{{ t('ttsProviderBrowser') }}</option><option value="edge-tts">{{ t('ttsProviderEdge') }}</option><option value="local-kokoro">{{ t('ttsProviderLocalKokoro') }}</option><option value="openai-compatible">{{ t('ttsProviderOpenAI') }}</option><option value="gpt-sovits">GPT-SoVITS</option></select></label>
             <div v-if="ttsProvider === 'local-kokoro'" class="local-model-card" data-testid="local-tts-model-card">
               <div class="local-model-card-main">
@@ -578,6 +607,16 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
                 <NButton size="small" type="primary" :loading="localTtsBusy === 'install'" :disabled="!!localTtsBusy" @click="installLocalTtsModel">
                   {{ localTtsStatus?.installed ? t('ttsLocalReinstall') : t('ttsLocalDownloadInstall') }}
                 </NButton>
+                <NButton size="small" :loading="localTtsBusy === 'archive'" :disabled="!!localTtsBusy" @click="chooseLocalTtsArchive">
+                  {{ t('ttsLocalInstallArchive') }}
+                </NButton>
+                <input
+                  ref="localTtsArchiveInput"
+                  type="file"
+                  accept=".zip,application/zip"
+                  class="hidden-file-input"
+                  @change="installLocalTtsArchive"
+                />
                 <NButton v-if="localTtsStatus?.installed" size="small" secondary :loading="localTtsBusy === 'uninstall'" :disabled="!!localTtsBusy" @click="uninstallLocalTtsModel">
                   {{ t('ttsLocalUninstall') }}
                 </NButton>
@@ -619,7 +658,7 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
               <NInput type="textarea" :value="String(store.config.imagegen_style_prefix || '')" :disabled="!store.config.imagegen_enabled" :placeholder="t('imagegenStylePrefixPlaceholder')" :autosize="{ minRows: 3, maxRows: 8 }" @update:value="setString('imagegen_style_prefix', $event)" />
             </div>
             <details class="imagegen-advanced-settings">
-              <summary>{{ t('imagegenAdvancedSettings') }}</summary>
+              <summary><span>{{ t('imagegenAdvancedSettings') }}</span><NIcon :component="ChevronDownOutline" class="imagegen-advanced-chevron" /></summary>
               <div id="settings-imagegen-prompts" class="imagegen-advanced-fields">
                 <label class="model-role-enabled"><span>{{ t('imagegenAutoUseManualPrompt') }}</span><NSwitch :value="!!store.config.imagegen_auto_use_manual_prompt" :disabled="saving || !store.config.imagegen_enabled" @update:value="emit('toggle-and-save', 'imagegen_auto_use_manual_prompt', $event)" /></label>
                 <div class="imagegen-prompt-field"><div class="imagegen-prompt-field-head"><span>{{ t('imagegenManualRules') }}</span><NButton size="tiny" secondary :loading="optimizingField === 'manual_rules'" :disabled="!store.config.imagegen_enabled || !promptFieldValue('manual_rules').trim() || !!optimizingField" @click="optimizePrompt('manual_rules')"><template #icon><NIcon :component="SparklesOutline" /></template>{{ t('imagegenOptimizePrompt') }}</NButton></div><NInput type="textarea" :value="String(store.config.imagegen_manual_rules || '')" :disabled="!store.config.imagegen_enabled" :placeholder="t('imagegenManualRulesPlaceholder')" :autosize="{ minRows: 3, maxRows: 8 }" @update:value="setString('imagegen_manual_rules', $event)" /></div>
@@ -684,6 +723,7 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
 .local-model-card-main strong { font-size: .88rem; }
 .local-model-meta { display: flex; flex-wrap: wrap; gap: .6rem; margin: 0; font-size: .76rem; }
 .local-model-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.hidden-file-input { display: none; }
 .local-model-advanced { color: var(--df-text-muted); font-size: .78rem; }
 .local-model-advanced summary { cursor: pointer; }
 .local-model-catalog-refresh { display: flex; gap: .4rem; margin-top: .4rem; }
@@ -692,8 +732,12 @@ onBeforeUnmount(() => { if (typeof window !== 'undefined') window.removeEventLis
 .imagegen-style-field :deep(.n-input),
 .imagegen-style-field :deep(textarea) { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
 .imagegen-style-field { display: grid; gap: 6px; min-width: 0; }
+.model-role-crosslink { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .imagegen-advanced-settings { margin-top: 4px; border: 1px solid var(--df-border-soft); border-radius: 8px; padding: 8px 10px; }
-.imagegen-advanced-settings > summary { cursor: pointer; color: var(--df-text); font-weight: 700; }
+.imagegen-advanced-settings > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; color: var(--df-text); font-weight: 700; }
+.imagegen-advanced-chevron { color: var(--df-text-muted); transition: transform .18s ease; }
+.imagegen-advanced-settings[open] .imagegen-advanced-chevron { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .imagegen-advanced-chevron { transition: none; } }
 .imagegen-advanced-fields { display: grid; gap: 8px; margin-top: 10px; }
 .imagegen-advanced-fields > label { display: grid; gap: 6px; min-width: 0; }
 .imagegen-advanced-fields :deep(.n-input),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -22,9 +23,12 @@ DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
 #: / `_skill_check_events` / `_saving_throw_check`）。
 CHECK_SURFACES = frozenset({"ability_check", "skill_check", "saving_throw"})
 
-#: `spell_effects.ongoing` 的两种触发点。`bonus_action` / `magic_action` 不在
-#: 这里：那是"授予一个动作"，属 capability，不是自动 tick。
-ONGOING_TRIGGERS = frozenset({"turn_end", "caster_turn_start"})
+#: 类状态效应的到期 tick 触发点。只开"持有者自己的回合结束"：Acid Arrow 的
+#: "at the end of its next turn" 就是这个时刻。施法者回合开始（Phantasmal
+#: Force）是另一条线（GAP-56），需要目标集合，本表暂不接纳。
+#: `bonus_action` / `magic_action` 不在这里：那是"授予一个动作"，属 capability，
+#: 不是自动 tick。
+TICK_TRIGGERS = frozenset({"holder_turn_end"})
 # 固定伤害（例如徒手打击的 1 点基础伤害）：没有骰子，因此重击不翻倍。
 FLAT_DAMAGE_RE = re.compile(r"^[1-9]\d{0,3}$")
 _DICE_PARTS_RE = re.compile(r"^([1-9]\d*)d(4|6|8|10|12|20)(?:\+([1-9]\d*))?$")
@@ -135,7 +139,7 @@ class Dnd2024CombatCatalog:
         """
 
         return {
-            condition_id: entry
+            condition_id: deepcopy(entry)
             for condition_id, entry in self.conditions.items()
             if str(entry.get("kind") or "") == "condition"
         }
@@ -175,10 +179,12 @@ class Dnd2024CombatCatalog:
     def condition_catalog(self) -> list[dict[str, Any]]:
         """Every state a GM may hand out, in stable id order."""
 
-        rows = (
-            self.condition_definition(condition_id)
-            for condition_id in sorted(self.gm_appliable_conditions())
+        condition_ids = sorted(
+            condition_id
+            for condition_id, entry in self.conditions.items()
+            if str(entry.get("kind") or "") == "condition"
         )
+        rows = (self.condition_definition(condition_id) for condition_id in condition_ids)
         return [row for row in rows if row is not None]
 
     @classmethod
@@ -312,36 +318,24 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat spell condition_on_success has no duration: {spell_id}"
                     )
-            ongoing = effect.get("ongoing")
-            if ongoing is not None:
-                if not isinstance(ongoing, dict):
-                    raise CombatCatalogError(
-                        f"combat spell ongoing must be an object: {spell_id}"
-                    )
-                if set(ongoing) - {"trigger", "save_repeat", "damage", "damage_type"}:
-                    raise CombatCatalogError(
-                        f"combat spell ongoing has unknown fields: {spell_id}"
-                    )
-                if str(ongoing.get("trigger") or "") not in ONGOING_TRIGGERS:
-                    raise CombatCatalogError(
-                        f"combat spell ongoing trigger is invalid: {spell_id}"
-                    )
-                repeat = ongoing.get("save_repeat")
-                if repeat is not None and str(repeat) not in ABILITY_IDS:
-                    raise CombatCatalogError(
-                        f"combat spell ongoing save_repeat is invalid: {spell_id}"
-                    )
-                dice = ongoing.get("damage")
-                if dice is not None and not DICE_RE.fullmatch(str(dice)):
-                    raise CombatCatalogError(
-                        f"combat spell ongoing damage is invalid: {spell_id}"
-                    )
-                if repeat is None and dice is None:
-                    raise CombatCatalogError(
-                        f"combat spell ongoing does nothing: {spell_id}"
-                    )
+            # S0-SP5：`ongoing` 已删。它曾是一段只有校验、没有消费方的声明
+            # ——`src` 里零读取、内容里零使用，看起来像"持续伤害已支持"，
+            # 实际什么也不做。持续效应现在归 `condition_effects` 的 `tick`。
             if effect["mode"] == "triggered_damage" and (effect.get("trigger") != "melee_hit" or not effect.get("damage")):
                 raise CombatCatalogError(f"combat spell trigger is invalid: {spell_id}")
+            # S0-SP5：攻击法术未命中时受初始伤害的一半（Acid Arrow 的
+            # "On a miss … half as much of the initial damage only"）。
+            # 只对攻击成立：豁免法术的"半"由 `half_on_success` 表达，两者
+            # 不是同一件事，写错位置会变成"命中反而减半"。
+            if "half_on_miss" in effect:
+                if not isinstance(effect["half_on_miss"], bool):
+                    raise CombatCatalogError(
+                        f"combat spell half_on_miss must be a boolean: {spell_id}"
+                    )
+                if effect["half_on_miss"] and effect["mode"] != "spell_attack":
+                    raise CombatCatalogError(
+                        f"combat spell half_on_miss only applies to attack spells: {spell_id}"
+                    )
             if effect["mode"] == "reaction_defense" and (
                 effect.get("trigger") != "hit_by_attack"
                 or not 1 <= int(effect.get("armor_class_bonus", 0) or 0) <= 10
@@ -350,6 +344,12 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(f"combat reaction spell is invalid: {spell_id}")
             if effect["mode"] == "area":
                 cls._validate_area_effect(effect, spell_id)
+            # S0-TERRAIN1：困难地形是区域落在地上的一份场地事实。除 `area`
+            # 之外的模式在施放路径上不经过区域校验，这个键会被归一成效应项
+            # 然后没人读——"声明了没人读"正是 #905 的形态，所以在这里拒绝，
+            # 而不是等桌上发现"泥地法术不泥"。
+            if "difficult_terrain" in effect:
+                cls._validate_difficult_terrain(effect, spell_id)
             if "extra_damage_creature_types" in effect and (
                 not isinstance(effect["extra_damage_creature_types"], list)
                 or any(not isinstance(kind, str) or kind not in {"fiend", "undead"} for kind in effect["extra_damage_creature_types"])
@@ -445,8 +445,10 @@ class Dnd2024CombatCatalog:
             labels={str(key): str(value) for key, value in labels.items()},
         )
 
-    #: 区域效果允许的形状：轴对齐四种。锥与线需要旋转求交（S0-GEO1 步 3）。
-    AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation"})
+    #: 区域效果允许的形状。锥与线要旋转求交，那个几何在 S0-GEO1 步 3 已经落地
+    #: （`spatial._rotated_shape`），所以这里只是**代码支持什么**的清单，不再
+    #: 代表"还没做"。尺寸按形状分别校验：线是长度 + 宽度，其余是边长/半径。
+    AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation", "cone", "line"})
     #: 结算的键。效果项用 `effect_items` 这个名字：bundle 把该子树交给
     #: 专属校验器（`manifest.delegated_subtrees`），因为 v2 的
     #: `condition.code` 里有 `code` 这个在禁止键名单上的字面键。换个名字
@@ -479,9 +481,31 @@ class Dnd2024CombatCatalog:
         shape = str(effect.get("shape") or "")
         if shape not in cls.AREA_SHAPES:
             raise CombatCatalogError(f"combat area shape is invalid: {spell_id}")
-        size = effect.get("size_ft")
-        if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
-            raise CombatCatalogError(f"combat area size is invalid: {spell_id}")
+        if shape == "line":
+            # 线是两个尺寸：长度与宽度。几何只在这一对都给全时才画得出一条
+            # （`spatial._rotated_shape` 的 line 分支读的正是 `length_ft` /
+            # `width_ft`，不读 `size_ft`），所以在这里就要求齐，而不是等到桌上
+            # 施放时才抛 INVALID_AREA。
+            for key in ("length_ft", "width_ft"):
+                value = effect.get(key)
+                if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                    raise CombatCatalogError(
+                        f"combat area line needs a positive {key}: {spell_id}"
+                    )
+        else:
+            size = effect.get("size_ft")
+            if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+                raise CombatCatalogError(f"combat area size is invalid: {spell_id}")
+        direction = effect.get("direction_deg")
+        if direction is not None and (
+            isinstance(direction, bool) or not isinstance(direction, (int, float))
+            or not math.isfinite(direction)
+        ):
+            # 声明的默认朝向是一份数据：几何层对它做 `float(raw)`，一个 "north"
+            # 会在结算时抛 ValueError——不是被拒的意图，是 500。棋盘上它不会被
+            # 读到（意图必须自带朝向），所以这条只在一维结算路上才致命，正因如此
+            # 才更要在装载期拦住。
+            raise CombatCatalogError(f"combat area direction_deg is invalid: {spell_id}")
         rules = effect.get("settlements")
         if not isinstance(rules, list) or not rules:
             raise CombatCatalogError(f"combat area has no settlements: {spell_id}")
@@ -543,6 +567,43 @@ class Dnd2024CombatCatalog:
                         f"combat area repeat save is invalid: {spell_id}"
                     )
 
+    @classmethod
+    def _validate_difficult_terrain(
+        cls, effect: dict[str, Any], spell_id: str,
+    ) -> None:
+        """困难地形只能声明在区域上。
+
+        它不是效应项：不产生事件、不挑成员，只有区域才有"这块地"这个概念。
+        把它写在别的模式上，施放路径会把它归一成一个没人读的载荷——声明了却
+        什么也不发生，正是 #905 那次丢键的形态。装载期拒绝，代价最小。
+        """
+
+        value = effect.get("difficult_terrain")
+        if not isinstance(value, bool):
+            raise CombatCatalogError(
+                f"combat spell difficult_terrain must be a boolean: {spell_id}"
+            )
+        if not value:
+            return
+        if str(effect.get("mode") or "") != "area":
+            raise CombatCatalogError(
+                "combat spell difficult_terrain only applies to area spells: "
+                f"{spell_id}"
+            )
+        # 地形随区域生灭，所以它要求这块地**真的会被落下来**。含 `on_create`
+        # 结算的区域是瞬时的（`cast_area_events` 直接结算、不建 zone），写成
+        # 地形就等于声明了一块不存在的地面——装载期通过、施放时无声无息，
+        # 正是 #905 的形态。
+        rules = effect.get("settlements") or []
+        if any(
+            str(rule.get("at") or "") == "on_create"
+            for rule in rules if isinstance(rule, dict)
+        ):
+            raise CombatCatalogError(
+                "combat spell difficult_terrain needs a lasting zone, but an "
+                f"on_create settlement settles once and leaves none: {spell_id}"
+            )
+
     @staticmethod
     def _validated_conditions(raw: Any) -> dict[str, dict[str, Any]]:
         """Validate the optional condition -> attack-mode registry.
@@ -573,6 +634,11 @@ class Dnd2024CombatCatalog:
                 "check_modes", "damage_roll_modifier",
                 # S0-MM3e：条件自带"怎么解除"，与"怎么施加"分开声明。
                 "escape", "stand_up",
+                # S0-SP5：法术自造状态的三条新词汇。都是**声明**，消费方
+                # 在生效期读实例元数据，不在读取侧回查目录。
+                # `armor_class_base_min` 替换基础 AC；`armor_class_min` 是
+                # 加值结算之后的最终下限。两者不是同一种机制。
+                "armor_class_base_min", "armor_class_min", "tick",
             }:
                 raise CombatCatalogError(
                     f"combat condition has unknown fields: {condition_id}"
@@ -623,6 +689,75 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition damage_roll_modifier dice is invalid: {condition_id}"
                     )
+            # S0-SP5：AC 下限（Barkskin / Mage Armor）。两者都读作"若更低则
+            # 视为 N"，但作用点不同，混用会算错：
+            # * `armor_class_base_min` 替换**基础 AC**（Mage Armor 的
+            #   "base AC becomes 13 plus Dex"），之后 Shield of Faith / Shield
+            #   的加值照常叠加；
+            # * `armor_class_min` 是**加值之后的最终下限**（Barkskin 的
+            #   "AC cannot be less than 17"），12 + 2 仍是 17，而不是 19。
+            # `plus_dex` 要按目标自己算，所以施加时解析成一个数字写进实例；
+            # 读取方只读实例，不回查目录。
+            for floor_field in ("armor_class_base_min", "armor_class_min"):
+                floor = entry.get(floor_field)
+                if floor is None:
+                    continue
+                if not isinstance(floor, dict) or set(floor) - {"base", "plus_dex"}:
+                    raise CombatCatalogError(
+                        f"combat condition {floor_field} has unknown fields: {condition_id}"
+                    )
+                base = floor.get("base")
+                if isinstance(base, bool) or not isinstance(base, int) or not 1 <= base <= 30:
+                    raise CombatCatalogError(
+                        f"combat condition {floor_field} base is invalid: {condition_id}"
+                    )
+                if "plus_dex" in floor and not isinstance(floor["plus_dex"], bool):
+                    raise CombatCatalogError(
+                        f"combat condition {floor_field} plus_dex is invalid: {condition_id}"
+                    )
+            # S0-SP5：到期 tick（Acid Arrow 的下回合 2d4）。`at` 只开一个值：
+            # 目标自己的回合结束。`caster_turn_start`（Phantasmal Force，GAP-56）
+            # 留位不实现——声明一个没有消费方的值，等于让内容作者写出永远
+            # 不结算的伤害。
+            tick = entry.get("tick")
+            if tick is not None:
+                if not isinstance(tick, dict) or set(tick) - {
+                    "at", "damage", "damage_type", "upcast_damage",
+                }:
+                    raise CombatCatalogError(
+                        f"combat condition tick has unknown fields: {condition_id}"
+                    )
+                if str(tick.get("at") or "") not in TICK_TRIGGERS:
+                    raise CombatCatalogError(
+                        f"combat condition tick at is invalid: {condition_id}"
+                    )
+                if not DICE_RE.fullmatch(str(tick.get("damage") or "")):
+                    raise CombatCatalogError(
+                        f"combat condition tick damage is invalid: {condition_id}"
+                    )
+                if str(tick.get("damage_type") or "") not in DAMAGE_TYPES:
+                    raise CombatCatalogError(
+                        f"combat condition tick damage type is invalid: {condition_id}"
+                    )
+                damage_row = _DICE_PARTS_RE.fullmatch(str(tick.get("damage") or ""))
+                upcast = tick.get("upcast_damage")
+                if upcast is not None:
+                    if not DICE_RE.fullmatch(str(upcast)):
+                        raise CombatCatalogError(
+                            f"combat condition tick upcast_damage is invalid: {condition_id}"
+                        )
+                    upcast_row = _DICE_PARTS_RE.fullmatch(str(upcast))
+                    if (
+                        damage_row is None or upcast_row is None
+                        # 升环骰必须与基础骰同面；不同面会在回合末结算时
+                        # 才由 `spell_formula_node` 拒绝，等于让一个通过加载
+                        # 的效应在打到人身上时突然报错。
+                        or damage_row.group(2) != upcast_row.group(2)
+                    ):
+                        raise CombatCatalogError(
+                            f"combat condition tick upcast_damage die face "
+                            f"does not match damage: {condition_id}"
+                        )
             kind = entry.get("kind")
             if kind is not None and str(kind) not in {"condition", "effect"}:
                 raise CombatCatalogError(
@@ -717,6 +852,9 @@ class Dnd2024CombatCatalog:
                         "auto_fail_saves", "crit_on_hit_within_5", "speed_modifier",
                         "speed_halved", "cannot_attack_source", "cannot_approach_source",
                         "escape", "stand_up",
+                        # S0-SP5：AC 下限与到期 tick 同样是"这条效应声明了机制"，
+                        # 与攻击模式无关，所以走同一条免 `attack_modes` 的快路径。
+                        "armor_class_base_min", "armor_class_min", "tick",
                     )
                 )
             ):

@@ -20,7 +20,7 @@ from src.engine.health import record_health_event
 from src.engine.language import localized_text, normalize_language
 from src.engine.modules import progression_state
 from src.engine.story import StoryFormatError, StorySink, StoryStream, read_story_mode
-from src.commands.story_output import bound_story_response, decode_story_response, story_limit
+from src.commands.story_output import bound_story_response, decode_story_response, npc_registrations, story_limit
 from src.llm.client import OutputTruncatedError, length_retry_budgets
 from src.llm.parser import (
     find_protocol_suffix_start,
@@ -639,7 +639,8 @@ async def call_llm_with_tag_retry(
         if dialogue:
             streamed_story = getattr(response, "story", None) if stream else None
             try:
-                decode_story_response(instance, response, strict=not story_retry_used)
+                decode_story_response(instance, response, strict=not story_retry_used,
+                                      registrations=npc_registrations(data))
             except StoryFormatError:
                 if story_retry_used:
                     raise

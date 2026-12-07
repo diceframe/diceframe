@@ -640,6 +640,39 @@ export interface PrivateMessage {
   [key: string]: unknown
 }
 
+export type MapRouteTone =
+  | 'primary'
+  | 'secondary'
+  | 'teal'
+  | 'olive'
+  | 'amber'
+  | 'crimson'
+  | 'violet'
+  | 'muted'
+
+export type MapLayoutStyle = 'auto' | 'station' | 'dot'
+
+export interface MapBand {
+  id: string
+  label: string
+  y: number
+  divider_after?: number
+  route_group?: string
+}
+
+export interface MapRouteGroup {
+  id: string
+  label: string
+  tone: MapRouteTone
+  priority?: number
+}
+
+export interface MapEdgeStyle {
+  from: string
+  to: string
+  group?: string
+}
+
 export interface MapLocation {
   id?: string
   name: string
@@ -651,6 +684,10 @@ export interface MapLocation {
   plugin_name?: string
   x?: number
   y?: number
+  short_name?: string
+  glyph?: string
+  hub?: boolean
+  band?: string
   icon_url?: string
   image_url?: string
   [key: string]: unknown
@@ -673,10 +710,14 @@ export interface MapDefinition {
   name: string
   description?: string
   mode: 'graph' | string
+  layout_style?: MapLayoutStyle
   plugin_id?: string
   plugin_name?: string
   background?: MapAsset | null
   default_view?: { x?: number; y?: number; zoom?: number }
+  bands?: MapBand[]
+  route_groups?: MapRouteGroup[]
+  edges?: MapEdgeStyle[]
 }
 
 export interface MapData {
@@ -1523,9 +1564,29 @@ export interface RulesetCombatSpell extends JsonObject {
    */
   shape?: string
   origin_mode?: 'center' | 'face'
+  /**
+   * Where the area starts when the player picks **no** point (G4-4 keeps the
+   * old "aim at a creature" fallback): `'target'` = the first creature the
+   * player named, `'self'` = the caster (face-origin cube, cone, line). The
+   * server names it because the card cannot tell from the shape alone.
+   */
+  area_anchor?: 'target' | 'self'
+  /**
+   * What a board click means for this area (S0-GEO5). `'angle'` = the click
+   * picks which way the template points, and the cast carries `direction_deg`
+   * instead of an origin: cones, lines, and cubes that open from the caster.
+   * The server decides (`apex.needs_direction`); inferring it from `shape`
+   * here would be a second copy of that table.
+   */
+  area_aim?: 'point' | 'angle'
   size_ft?: number
   length_ft?: number
   width_ft?: number
+  /**
+   * The area only affects creatures the caster names (`subject: chosen`, e.g.
+   * Sleep's "of your choice"). Everything else in the template is affected.
+   */
+  chosen_subject?: boolean
   resist_choice?: string[]
   trigger_target_id?: string
   /** The server exposes this only when the spell attack can still spend a Lucky point. */
@@ -1885,9 +1946,12 @@ export interface RulesetGameplayView {
     source?: string
     round?: number
     encounter_preset_id?: string
+    encounter_instance_id?: string
     confidence?: number
     ready_player_ids?: string[]
     readiness?: RulesetEncounterReadiness
+    /** GM 视图：服务端掷定并校验过的内联阵容；玩家视图不带此字段。 */
+    enemies?: RulesetTemporaryEncounterEnemy[]
   } | null
   recent_combat_events?: RulesetCombatEvent[]
   director?: { context?: JsonObject; proposal?: RulesetDirectorProposal }
@@ -1950,6 +2014,29 @@ export interface RulesetGameplayResponse {
     pending_decision?: RulesetPendingDecision | null
     automatic_event_batches?: JsonObject[]
     resolved_event_batches?: JsonObject[]
+  }
+}
+
+/**
+ * A cast the server resolved **without applying** (`preview: true`).
+ *
+ * Deliberately not a `RulesetGameplayResponse`: the state was not touched, so
+ * there is no `gameplay` block to hand back — returning one would suggest the
+ * client should adopt it. `version` is the state version the preview was
+ * computed against; a mismatch means the fight moved and the answer is stale.
+ */
+export interface RulesetIntentPreviewResponse {
+  ok: boolean
+  preview?: boolean
+  version?: number
+  code?: string
+  error?: string
+  result?: {
+    applied?: boolean
+    /** Who this cast would touch, named by the server from the projected batch. */
+    affected?: string[]
+    resolved_event_batches?: JsonObject[]
+    event_batch?: JsonObject
   }
 }
 

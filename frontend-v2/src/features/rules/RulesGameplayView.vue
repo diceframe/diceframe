@@ -45,7 +45,7 @@ async function load(): Promise<void> {
 
 <template>
   <div class="view rules-gameplay-view">
-    <ContentPageHeader compact class="view-title rules-gameplay-heading" kicker="RULES & GAMEPLAY" :title="t('rulesGameplayTitle')" :description="t('rulesGameplaySubtitle')">
+    <ContentPageHeader compact class="view-title rules-gameplay-heading" guide-id="rules" kicker="RULES & GAMEPLAY" :title="t('rulesGameplayTitle')" :description="t('rulesGameplaySubtitle')">
       <template #actions>
         <div class="rules-gameplay-tabs" role="tablist">
           <button type="button" role="tab" :aria-selected="activeTab === 'editor'" :class="{ active: activeTab === 'editor' }" @click="activeTab = 'editor'">

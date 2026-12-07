@@ -595,6 +595,7 @@ async function checkRecovery() {
     <div class="modules-topbar">
       <ContentPageHeader compact
         class="modules-heading"
+        guide-id="modules"
         kicker="CONTENT PACKS"
         :title="recoveryAdventure ? library.sourceTitle : library.sources"
         :description="library.sourceIntro"

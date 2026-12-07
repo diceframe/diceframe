@@ -69,6 +69,81 @@ async def test_attribute_over_budget_compressed():
 
 
 @pytest.mark.asyncio
+async def test_attribute_slight_overflow_after_rounding_is_capped():
+    """轻微超限经 round() 进位后仍须严格压回 attribute_points 内。"""
+    from src.rules.rule_system import RuleSystem
+
+    rule = RuleSystem({
+        "rule_id": "test_budget",
+        "rule_name": "测试规则",
+        "attribute_points": 64,
+        "attributes": [
+            {"key": k, "name": k, "min": 3, "max": 18}
+            for k in ("str", "dex", "con", "int", "wis", "cha")
+        ],
+    })
+    c = _char(attrs={"str": 11, "dex": 11, "con": 11, "int": 11, "wis": 11, "cha": 11, "extra": 99})
+    result = await generate_character(_GenLLM(c), "生成角色", rule=rule, language="zh-CN")
+    assert set(result["attributes"].keys()) == {"str", "dex", "con", "int", "wis", "cha"}
+    assert sum(result["attributes"].values()) <= 64
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw_attributes", [None, []])
+async def test_attributed_rule_tolerates_null_or_list_attributes(raw_attributes):
+    """LLM 返回 "attributes": null / [] 时不能崩，应按默认值补齐到合法区间。"""
+    from src.rules.rule_system import RuleSystem
+
+    rule = RuleSystem({
+        "rule_id": "test_attrs_shape",
+        "rule_name": "测试规则",
+        "attribute_points": 64,
+        "attributes": [
+            {"key": k, "name": k, "min": 3, "max": 18}
+            for k in ("str", "dex", "con", "int", "wis", "cha")
+        ],
+    })
+    c = _char()
+    c["attributes"] = raw_attributes
+    result = await generate_character(_GenLLM(c), "生成角色", rule=rule, language="zh-CN")
+
+    attrs = result["attributes"]
+    assert set(attrs) == {"str", "dex", "con", "int", "wis", "cha"}
+    assert all(isinstance(v, int) and 3 <= v <= 18 for v in attrs.values())
+    assert sum(attrs.values()) <= 64
+
+
+@pytest.mark.asyncio
+async def test_non_finite_attribute_values_fall_back_without_overflow():
+    """float("inf"/"-inf"/"nan") 能通过 float()，但 round() 会抛 OverflowError；必须 fail-closed。"""
+    c = _char()
+    c["attributes"] = {"str": "inf", "dex": "-inf", "con": "nan", "int": 10, "wis": 10, "cha": 10}
+    result = await generate_character(_GenLLM(c), "生成角色", language="zh-CN")
+
+    attrs = result["attributes"]
+    for key in ("str", "dex", "con"):
+        assert isinstance(attrs[key], int)
+        assert 3 <= attrs[key] <= 18
+    assert attrs["int"] == 10
+
+
+@pytest.mark.asyncio
+async def test_attributeless_rule_clears_invented_attributes():
+    """无属性规则（如酒馆自由模式）必须清空 LLM 擅自生成的属性，且提示词不注入假属性键。"""
+    from src.generation.creator import _build_character_prompt
+    from src.rules.rule_system import RuleSystem
+
+    tavern = RuleSystem.load("templates/rules/tavern_free.json")
+    prompt = _build_character_prompt(tavern, "zh-CN")
+    assert '"str": 10' not in prompt
+    assert '"attributes": {}' in prompt
+
+    c = _char(attrs={"str": 15, "dex": 15, "con": 15, "int": 10, "wis": 10, "cha": 10})
+    result = await generate_character(_GenLLM(c), "生成酒馆角色", rule=tavern, language="zh-CN")
+    assert result["attributes"] == {}
+
+
+@pytest.mark.asyncio
 async def test_equipment_quality_downgraded_to_common():
     """非 common 装备被降级。"""
     c = _char(equipment=[{"name": "神剑", "type": "weapon", "damage": 8, "quality": "legendary"}])
