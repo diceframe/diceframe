@@ -234,8 +234,9 @@ def test_the_effects_live_in_their_own_section_with_a_named_source():
     catalog = engine.catalog
 
     # 15 条法术/特性/精通产物 + Steady Aim 的速度归零（#829 引入）
-    # + S0-SP5 的三条（mage_armored / barkskinned / acid_arrow_acid）。
-    assert len(catalog.effects) == 19
+    # + S0-SP5 的三条（mage_armored / barkskinned / acid_arrow_acid）
+    # + S0-SP8 的一条（searing_smite_burning，回合开始的 tick）。
+    assert len(catalog.effects) == 20
     for effect_id, entry in catalog.effects.items():
         assert entry["kind"] == "effect"
         assert str(entry.get("source_ref") or ""), effect_id
