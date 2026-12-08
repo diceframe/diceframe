@@ -10,6 +10,9 @@ import { usePlayReactions } from '@/features/play/usePlayReactions'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale, type Locale } from '@/composables/useLocale'
+import { cinemaModeCopy } from '@/features/play/cinema/copy'
+import { useCinemaMode } from '@/features/play/cinema/useCinemaMode'
+import '@/features/play/cinema/cinema.css'
 import { UI_LOCALES, uiLocaleLabel } from '@/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import InviteQrModal from '@/features/play/InviteQrModal.vue'
@@ -85,6 +88,12 @@ const settings = useSettingsStore()
 const toast = useToast()
 const { confirm } = useConfirm()
 const { locale, setLocale, t } = useLocale()
+// 阅读（影院）模式：纯表现层开关，持久化在本地；打开任一侧栏会自动退出。
+const cinemaCopy = computed(() => cinemaModeCopy(locale.value))
+const { enabled: cinemaMode, toggle: toggleCinemaMode } = useCinemaMode()
+function toggleCharacterEntryFromCinema() { cinemaMode.value = false; toggleCharacterEntry() }
+function togglePartyEntryFromCinema() { cinemaMode.value = false; togglePartyEntry() }
+function toggleRailPanelFromCinema() { cinemaMode.value = false; toggleRailPanel() }
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error || t('operationFailed')) }
 function translate(key: string, params?: Record<string, string | number>): string { return t(key as Parameters<typeof t>[0], params) }
@@ -723,7 +732,7 @@ function onPlayKeydown(event: KeyboardEvent) {
   <main
     v-if="game.currentGame.value"
     class="play-page play-page-immersive"
-    :class="{ 'play-workbench-mode': route.query.workbench === '1' }"
+    :class="{ 'play-workbench-mode': route.query.workbench === '1', 'play-cinema': cinemaMode }"
     :style="sceneImageStyle(playSceneImageUrl)"
   >
     <header class="topbar play-hud">
@@ -753,19 +762,20 @@ function onPlayKeydown(event: KeyboardEvent) {
             <option v-for="code in UI_LOCALES" :key="code" :value="code">{{ uiLocaleLabel(code) }}</option>
           </select>
         </label>
-        <button class="play-nav-action" data-testid="play-character-toggle" @click="toggleCharacterEntry">{{ t('characters') }}</button>
+        <button class="play-nav-action" data-testid="play-character-toggle" @click="toggleCharacterEntryFromCinema">{{ t('characters') }}</button>
         <button class="play-nav-action" data-testid="play-scene-toggle" @click="openScenePanel">{{ scenesCopy.title }}</button>
-        <button class="play-nav-action" data-testid="play-party-toggle" @click="togglePartyEntry">{{ workspaceCopy.party }}</button>
+        <button class="play-nav-action" data-testid="play-party-toggle" @click="togglePartyEntryFromCinema">{{ workspaceCopy.party }}</button>
         <button
           v-if="game.isGm.value"
           ref="gmToggle"
           class="play-nav-action play-gm-toggle"
           data-testid="play-gm-toggle"
           :aria-expanded="gmToolsOpen"
-          @click="toggleRailPanel"
+          @click="toggleRailPanelFromCinema"
         >
           {{ workspaceCopy.title }}<span v-if="gmPendingCount" class="gm-task-count">{{ gmPendingCount }}</span>
         </button>
+        <button class="play-nav-action" data-testid="play-cinema-toggle" :aria-pressed="cinemaMode" :title="cinemaCopy.toggle" @click="toggleCinemaMode">{{ cinemaCopy.label }}</button>
         <button class="play-nav-action play-help-action" data-testid="play-help-toggle" :title="t('help')" :aria-label="t('help')" @click="help = true">?</button>
         <ThemeToggle v-if="isPlayer" />
       </div>
