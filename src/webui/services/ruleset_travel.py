@@ -272,7 +272,7 @@ def commit_travel(
     leg = resolved.get("travel")
     if not isinstance(leg, Mapping):  # pragma: no cover - resolve always emits it
         return {
-            "ok": False, "code": "TRAVEL_UNRESOLVED", "error_code": "TRAVEL_UNRESOLVED",
+            "ok": False, "code": "travel_unresolved", "error_code": "travel_unresolved",
             "error": "travel produced no leg",
         }
     before_world = deepcopy(getattr(instance, "world_state", None))
