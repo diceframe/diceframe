@@ -1323,3 +1323,46 @@
     transform: scale(1.025);
   }
 }
+
+
+@media (max-width: 800px) {
+  /* Featured recent card: keep the badge row on one line and give the facts a
+     stable two-column grid instead of a ragged wrap. */
+  .overview-page .overview-featured-badges {
+    gap: 6px;
+  }
+
+  .overview-page .overview-rule-pill {
+    max-width: 62%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .overview-page .overview-featured-copy {
+    gap: 8px;
+  }
+
+  .overview-page .overview-featured-facts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+  }
+
+  .overview-page .overview-party-stack {
+    grid-column: 1 / -1;
+  }
+
+  .overview-page .overview-fact-pill {
+    min-width: 0;
+    align-items: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .overview-page .overview-featured-enter {
+    width: 100%;
+    min-width: 0;
+  }
+}
