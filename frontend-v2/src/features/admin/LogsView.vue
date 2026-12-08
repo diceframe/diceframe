@@ -191,9 +191,8 @@ function exportLog() {
 
     <main v-if="!game" class="empty empty-game">
       <section>
-        <h1>{{ t('gameLogs') }}</h1>
+        <div class="logs-empty-title-row"><h1>{{ t('gameLogs') }}</h1><PageGuide guide-id="logs" dense /></div>
         <p class="muted">{{ t('noAdventureLogsHint') }}</p>
-        <PageGuide guide-id="logs" dense />
         <div class="actions">
           <button class="primary" @click="router.push({ name: 'overview' })">{{ t('viewSaves') }}</button>
         </div>
@@ -311,6 +310,7 @@ function exportLog() {
 </template>
 
 <style scoped>
+.logs-empty-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .logs-document-head { padding-top: 10px !important; padding-bottom: 8px !important; }
 .logs-document-head :deep(h1) { font-size: 28px; }
 </style>
