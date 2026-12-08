@@ -4,16 +4,23 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.engine.contracts import TableTalkExchange
+from src.engine.contracts import TableTalkExchange, TableUtterance
 from src.engine import module_hooks
 from src.engine.module_state import ModuleStateSpec, get_module_state, register_module_state
 
 MODULE_NAME = "private_channels"
 SCHEMA_VERSION = 1
+MAX_UTTERANCES = 200
 
 
 def fresh() -> dict[str, Any]:
-    return {"schema_version": SCHEMA_VERSION, "private_log": {}, "table_talk": [], "appeal_counts": {}}
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "private_log": {},
+        "table_talk": [],
+        "appeal_counts": {},
+        "utterances": [],
+    }
 
 
 def ensure(raw: Any) -> dict[str, Any]:
@@ -27,11 +34,19 @@ def ensure(raw: Any) -> dict[str, Any]:
         raw["table_talk"] = []
     if not isinstance(raw.get("appeal_counts"), dict):
         raw["appeal_counts"] = {}
+    # Additive field: an older save simply has no spoken lines yet. Bumping
+    # SCHEMA_VERSION would make ``ensure`` return the old slot untouched, which
+    # is the opposite of what an additive key needs.
+    if not isinstance(raw.get("utterances"), list):
+        raw["utterances"] = []
     # Preserve the old decode filter and limit without breaking live aliases.
     raw["table_talk"][:] = [
         item for item in raw["table_talk"]
         if isinstance(item, dict) and item.get("visibility") == "party"
     ][-50:]
+    raw["utterances"][:] = [
+        item for item in raw["utterances"] if isinstance(item, dict)
+    ][-MAX_UTTERANCES:]
     return raw
 
 
@@ -55,6 +70,33 @@ def remove_table_talk_exchange(instance: Any, exchange_id: str) -> None:
     """Undo a failed append/save while retaining the existing list object."""
     entries = table_talk(instance)
     entries[:] = [item for item in entries if item.get("id") != exchange_id]
+
+
+def utterances(instance: Any) -> list[TableUtterance]:
+    slot = get_module_state(instance, MODULE_NAME)
+    if not isinstance(slot.get("utterances"), list):
+        slot["utterances"] = []
+    return slot["utterances"]
+
+
+def append_utterance(
+    instance: Any, utterance: TableUtterance, *, limit: int = MAX_UTTERANCES,
+) -> None:
+    """Append one spoken line, keeping the store bounded.
+
+    Speech never touches turn state: callers do not need the round lock, and a
+    line spoken while a round is generating must survive that round's commit.
+    """
+    entries = utterances(instance)
+    entries.append(utterance)
+    if len(entries) > limit:
+        del entries[:-limit]
+
+
+def remove_utterance(instance: Any, utterance_id: str) -> None:
+    """Undo a failed append/save while retaining the existing list object."""
+    entries = utterances(instance)
+    entries[:] = [item for item in entries if item.get("id") != utterance_id]
 
 
 def appeal_counts(instance: Any) -> dict[str, int]:
@@ -85,6 +127,7 @@ def reset(instance: Any) -> None:
     private_log(instance).clear()
     table_talk(instance).clear()
     appeal_counts(instance).clear()
+    utterances(instance).clear()
 
 
 def read_state(instance: Any, kind: str) -> Any:
@@ -92,6 +135,8 @@ def read_state(instance: Any, kind: str) -> Any:
         return private_log(instance)
     if kind == module_hooks.TABLE_TALK:
         return table_talk(instance)
+    if kind == module_hooks.TABLE_SPEECH:
+        return utterances(instance)
     return None
 
 

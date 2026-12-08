@@ -9,6 +9,7 @@
   gm_only: "GM only"
   player_not_in_game: "You have not joined this game"
   preview_mode_forbidden: "This is the host preview mode; enable delegated play first"
+  speech_bot_read_only: "A read-only Bot cannot speak at the table"
   question_too_long: "The question is too long (%{max_action_chars} characters at most)"
   request_error_see_logs: "An error occurred while handling the request; see the server logs"
   whisper_too_long: "The whisper is too long (%{max_action_chars} characters at most)"

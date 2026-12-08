@@ -38,6 +38,7 @@ from src.webui import content_sources, rule_loading
 from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
 from src.webui.services import lorebook_usage
 from src.webui.services import foundry_import as foundry_import_service
+from src.webui.services import table_speech
 from src.webui.services import tactical_scene_read as tactical_scene_read_service
 from src.webui.services import tactical_scene_ops as tactical_scene_ops_service
 from src.webui.services import map_scene_conversion
@@ -444,6 +445,7 @@ class WebAPI:
         self._game_master = game_domain.game_master
         self._game_media = game_domain.game_media
         self._kp_questions = game_domain.kp_questions
+        self._table_speech = game_domain.table_speech
         self.scene_context_provider = game_domain.scene_context_provider
         self._ruleset_gameplay_dependencies = game_domain.ruleset_gameplay_dependencies
         self._hosted_combat_scheduler = game_domain.hosted_combat_scheduler
@@ -2085,6 +2087,23 @@ class WebAPI:
     ) -> kp_questions.KPQuestionResult:
         return await self._kp_questions.adopt_ruling(
             game_key, actor_uid, ruling_memo, condition=condition, summary=summary,
+        )
+
+    async def say_at_table(
+        self,
+        game_key: str,
+        actor_uid: str,
+        text: str,
+        mode: str = "in_character",
+        audience: str = "table",
+    ) -> table_speech.SpeechResult:
+        return await self._table_speech.say(game_key, actor_uid, text, mode, audience)
+
+    async def read_table_speech(
+        self, game_key: str, viewer_uid: str, *, is_gm: bool = False,
+    ) -> table_speech.SpeechResult:
+        return await self._table_speech.list_speech(
+            game_key, viewer_uid, is_gm=is_gm,
         )
 
     async def resolve_luck_and_continue(
