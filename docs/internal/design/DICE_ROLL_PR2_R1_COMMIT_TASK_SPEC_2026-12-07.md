@@ -55,26 +55,59 @@ src/webui/assembly/game_domain.py:624
 
 结论：两条路都要改。只改一条，另一半玩家的骰仍然是服务端的。
 
-### 2.2 `entropy_source` 描述"流的来源"，不是"谁掷的"
+### 2.2 `entropy_source` 描述"流的来源"，**而且这条流只服务它的主人**
 
-父任务书 §3.2 判据 4 要求"敌方骰恒为 `server`"。这条在玩家动作内部做不到：
+父任务书 §3.2 判据 4 要求"敌方骰恒为 `server`"。第一版实现把这条改写成了"按流来源标注"，
+并接受"玩家动作内的敌方豁免骰标 `gesture`"——**这是错的，不是偏差**。
+
+玩家放火球，敌人的豁免由 `resolve_intent` 里同一个 `rng` 掷出：
 
 ```
-src/rulesets/dnd2024/combat/saving_throws.py:347,350
-    first = int(rng.randint(1, 20))
+src/rulesets/dnd2024/combat/saving_throws.py  _saving_throw_check(...)
+    actor_id=敌人，rng=玩家那条流
 ```
 
-玩家放火球，敌人的豁免骰由**同一个 `rng`** 在 `resolve_intent` 里掷出。全仓 46 处
-`rng.randint` 都没有 actor 上下文，要在引擎里按 actor 分流，得先给每次掷骰加一个
-"这颗骰属于谁"的入参——那是另一个量级的改动，且父任务书 §6 明令 `resolution.py` 不新增分支。
+两个后果都不该接受：
 
-所以本 PR 的口径是：**`entropy_source` 回答"这个数字从哪条流来"**。
+1. 审计把敌人的运气记在玩家账上——"每一颗骰都能回答它从哪来"这句在这里是假的；
+2. 玩家换一份手势熵就换一条流，而那条流会连带决定敌人能否豁免。他的动作不该有这份因果，
+   而且"同一份手印掷出的骰取决于对手做了几次豁免"会让玩家流不再是"他的"。
 
-- 自动段（NPC 回合、AI 托管席位、Director）：`server`，与玩家熵无关 —— **判据 4 在这一层成立**；
-- 玩家动作触发的敌方豁免：`gesture`，因为它确实来自该次提交的流。
+正确口径：**`entropy_source` 回答"这颗骰该由谁的手掷"，以及"那个人的手在不在"**。三档，
+判据只有一处：`dice_identity.rightful_roller(instance, actor_id)`，rng 层与标签层共用。
 
-判据 4 的原文改写为："**自动段的骰 `entropy_source` 恒为 `server`**"。玩家动作内的敌方骰
-按流来源标注，并列入 §8 未实现。这一条必须写进 PR 正文，不能让审阅者以为缺口被填上了。
+| 标签 | 含义 | 附带字段 |
+|---|---|---|
+| `gesture` / `timing` | 该掷的人就是提交者 | `entropy_digest` |
+| `deferred` | 该掷的是**另一个能指名的人**，他的手不在这次提交里 | `entropy_owner: player:<uid>` |
+| `server` | 没有可指名的人：AI 托管席位、无人类 GM 的纯 NPC | — |
+
+"另一个人"包括队友，也包括人类 GM：
+
+* 你放雷鸣波、队友掷豁免 ⇒ `deferred`，欠队友；
+* 你放雷鸣波、哥布林掷豁免 ⇒ 这局有**人类 GM**时欠 GM，没有人类 GM 时才是 `server`；
+* 人类 GM 操作哥布林攻击你 ⇒ 攻击骰是 `gesture`（提交的是 GM 本人），你的豁免 `deferred` 欠你。
+
+第一版把这一整类写成 `server`，等于说"没有人该掷它"。多人类桌上这不是措辞问题：
+`deferred` 是 R2 停等要用的排队依据，写成 `server` 那条记录就不存在了。
+
+实现分两层，同源同一个判据：
+
+* rng 层：`CommittedRng.for_actor(rightful)` —— 主人的骰留在主人流上，别人的骰走一条
+  **从同一个种子派生、与客户端熵无关**的独立流（`HMAC(seed, "others"‖stream)`）。
+  不能从 `_key` 派生：`_key` 含客户端熵，那样客户端挑一份熵就连哥布林的豁免一起挑了。
+  `dice_identity.dice_for(instance, rng, actor_id)` 是引擎侧入口，不承诺式流原样返回。
+* 标签层：`Provenance.owner` + `provenance_fields(...)`，`combat/engine.py` 的
+  `player_joined` 也用它（那条路径绕开四个 apply 边界）。没有 `actor_id` 的骰事件
+  （`resource.changed` 的伤害）仍算主人的：那是他为自己的动作掷的伤害。
+
+接入点三处：`saving_throws._saving_throw_check`（所有豁免，含区域、驱散、骑乘效果）、
+`check_windows._reroll_check` / `_finish_check_window` / `_finish_damage_window`（窗口骰
+属于窗口主人，不属于提交决策的人）。自动段的骰**不是**"恒为 `server`"：AI 席位的骰是
+`server`，落在人类席位上的骰是 `deferred`——那正是"这一掷本该等他"的记录，也是 R2 的入口。
+
+**这条不是"可以留给后续"的缺口**：R1 的立论是"玩家的骰属于玩家"，不是"玩家参与的每一步
+都属于玩家"。前者立不住，整片就没有意义。
 
 ### 2.3 `CommittedRng` 必须实现 `getstate()`
 
@@ -243,12 +276,13 @@ class CommittedRng:
 
 ### 4.4 事件溯源
 
-只有两个新字段，不加原值：
+只有三个新字段，不加原值：
 
 | 字段 | 值 |
 |---|---|
-| `entropy_source` | `"gesture"` / `"timing"` / `"server"` |
-| `entropy_digest` | 64 hex，`server` 时为 `None` |
+| `entropy_source` | `"gesture"` / `"timing"` / `"deferred"` / `"server"` |
+| `entropy_digest` | 64 hex；`deferred` / `server` 时为 `None` |
+| `entropy_owner` | 只在 `deferred` 出现：该掷这颗骰的人（`player:<uid>`） |
 
 stamping 在 **apply 之前**（`apply_event_batch` 会把事件抄进 ledger，之后再改只改到响应副本）。
 
@@ -316,8 +350,11 @@ stamping 在 **apply 之前**（`apply_event_batch` 会把事件抄进 ledger，
 | R-05 | 带手势熵的玩家 intent：`check.resolved` 与伤害事件的 `entropy_source == "gesture"`、digest 为 64 hex 且等于 `sha256(entropy)` |
 | R-06 | 同 `intent_id` 连发 3 次（每次不同熵），三次批次逐字相同，`replayed` 为真，ledger 只增 1 批 |
 | R-07 | 非法 intent（无目标）不写 `dice.seed`、不产生 `entropy_digest` |
-| R-08 | 自动段批次 `entropy_source == "server"` 且 `entropy_digest is None`；玩家 rng 与阶梯 rng **不是同一对象**（用 spy 工厂断计数 == 2） |
-| R-08b | 玩家动作内的敌方豁免骰标 `gesture`（记录 §2.2 的偏差，防后人误以为已按 actor 分流） |
+| R-08 | 自动段批次里没有手印：`entropy_source ∈ {"server","deferred"}` 且 `entropy_digest is None`（AI 席位的骰 `server`，落在人类席位上的骰 `deferred`）；玩家 rng 与阶梯 rng **不是同一对象**（用 spy 工厂断计数 == 2） |
+| R-08b | 人类玩家 + 不带卡的人类 GM：哥布林与被波及者的豁免都是 `deferred`，`entropy_owner == "player:<gm_uid>"`；同一局把 `gm_uid` 清空后变成 `server`。不变量：`gesture`/`timing` 事件的 `actor_id` 只能是提交者，`deferred` 事件必须指名另一个人 |
+| R-08c | `CommittedRng.for_actor` 的单元断言：主人的骰推进自己的 counter，别人的骰**不推进**；同一份提交里所有别人的骰共用同一条流；**换一份客户端熵不改变别人的骰**（安全性质：熵是客户端挑的） |
+| R-08d | 标签层与骰层同源：`rightful_roller` 同时决定选哪条流、写哪个标签；没有 `actor_id` 的伤害事件仍算主人的 |
+| R-08e | 中途加入：人类席位 → `deferred` + `entropy_owner`；同一席位托管给 AI → `server` 且无 `entropy_owner` |
 | R-09 | `gameplay_view` 与 intent 响应里都不出现 seed 原值（递归搜 hex 与 `"seed"` 键） |
 | R-10 | 远程 runtime：同 `intent_id` 两次提交、不同熵，不 raise，第二次命中收据（transport 只被调 1 次） |
 | R-11 | 同一 payload 两组不同熵，`_preview_seed` 相同（预览批次逐字相同） |
@@ -350,11 +387,13 @@ stamping 在 **apply 之前**（`apply_event_batch` 会把事件抄进 ledger，
 
 | 风险 | 处置 |
 |---|---|
-| 玩家动作内的敌方骰仍来自玩家流 | §2.2 写明口径；按 actor 分流列入 ADR，不在本 PR |
 | 熵是客户端自述（`gesture` vs `timing` 无法验证） | 标签只用于审计叙述，不参与任何判定；伪造它不改变骰值 |
 | `getstate` 的 JSON 形态是**单向**契约（本仓无消费方） | 往返自测（R-04b）+ 注释说明；远程子进程若需续跑，按 `{"v","key","counter"}` 重建 |
 | 惰性 seed 在事务回滚时会丢 | 可接受：那一轮没有产出任何骰；下次重新生成 |
 | `stream` 里 `actor_id` 在 GM 代掷时等于 GM | R-12 属 PR-3；本 PR 只保证自动段与玩家段分开 |
+| `deferred` 的骰仍由服务端掷出 | 这是 R1 的定义：不打扰、不挂起。R2 会把 `deferred` 换成"停下来等 `entropy_owner` 的手" |
+| 同伴/召唤物没有 `owner_uid`，一律算作 GM 代掷 | 与敌人同一条规则。补一张"同伴归属"表属于宠物系统，不在本片 |
+| 短休的 `spend_hit_die` 仍无来源 | 走 `complete_rest` + operation log，不经 `apply_batch`；休息域的归属契约要先定 |
 
 ---
 
@@ -415,6 +454,77 @@ stamping 在 **apply 之前**（`apply_event_batch` 会把事件抄进 ledger，
 
 | 缺口 | 为什么不在这里修 |
 |---|---|
-| `dnd2024.combat.player_joined`（`roll`）与 `spend_hit_die`（`roll`）绕过四个 apply 边界，事件无来源 | 前者由 `combat/engine.py` 在 `on_player_join` 内部自行 apply，后者走休息服务、事件只进 operation log。两处都要新增盖章点，且 `on_player_join` 的 hook 签名是跨规则集协议。与 PR-1 的"中途加入拿不到玩家熵"是同一个口子，应一起解决 |
+| `spend_hit_die`（`roll`，`resting/engine.py`）绕过四个 apply 边界，事件无来源 | 休息走 `ruleset_rest.py` 的 `complete_rest`，事件只进 `ruleset_operation_log`，不经过 `apply_event_batch`。要在那里盖章得先决定"休息骰属于谁"——短休是玩家自己花的生命骰，和战斗 intent 不是同一类提交。属休息域的契约问题，不在本 PR 里猜 |
 | 远程 runtime 的 `_instance_dto` 会把 `ruleset_state` 整份发给子进程，其中含 `dice.seed` | 剥离它会让远程 runtime 的保存往返丢种子；正确做法是给"实例 DTO"划出 secret 字段，属 ADR 级契约变更。本 PR 只记录："插件可见每局种子，玩家不可见" |
 | `strip_entropy` 是浅层剥离，`plan.steps[i].params.entropy` 仍会进批次身份 | 前端只会写顶层；深层出现是客户端自伤。写成深度剥离会把"身份忽略哪些字段"变成一处需要跟随 schema 演进的规则，收益不抵成本 |
+
+### 9.7 敌方骰曾经挂玩家的手印——这一条第一版写错了，不是"偏差"
+
+第一版把"玩家动作里的敌方豁免标 `gesture`"写成 §2.2 的口径，并配了一条测试
+（`test_other_actors_dice_inside_a_player_action_share_its_stream`）断言它。**那是把一个错误
+固化成契约**：任务书用"R-08b 记录已知缺口"的说法，测试用 `assert {...} == {"gesture"}`
+的写法，两处一起说"这是设计"。
+
+错在哪：
+
+* **方向反了。** `entropy_source` 标在敌人的 d20 上，等于告诉审计"这颗骰来自玩家的手"。
+  缺失来源是数据不全，错标来源是数据说谎——后者更糟，因为审计会据此得出错误结论。
+* **因果也错了。** 玩家换一份手势熵就换一条流，那条流若同时决定敌人能否豁免，玩家的动作
+  就有了它不该有的因果。更隐蔽的是：对手掷了几次豁免会挤动玩家流后面的每一步，同一份
+  手印掷出的骰取决于战况，那条流也就不再"是他的"。
+
+修法（两层，同源同一个 `owner`）：
+
+1. rng 层 `CommittedRng.for_actor(actor_id)`：主人的骰留在主人流上，别人的骰回服务端源，
+   同一份提交里所有别人的骰共用一条新流；`dice_identity.dice_for` 是引擎侧入口。
+2. 标签层 `Provenance.owner`：`stamp_dice_provenance` 按事件 `actor_id` 判，别人的骰标
+   `server` + `digest = None`；没有 `actor_id` 的伤害事件仍算主人的。
+
+接入三处：`saving_throws._saving_throw_check`、`check_windows._reroll_check` /
+`_finish_check_window` / `_finish_damage_window`。另补 `player_joined` 的默认路径标注
+（引擎绕开四个 apply 边界，只能在事件构造处写）。
+
+测试换了断言方向：敌方豁免与"被自己人法术波及的同伴"都必须是 `server`；加一条不变量
+——带非 `server` 来源且带 `actor_id` 的骰事件，`actor_id` 必须等于提交 intent 的人。
+另加两条单元断言：别人的骰**不推进**玩家流的 counter；标签层与骰层用同一个 `owner`。
+
+反向注入各验一层：`for_actor` 恒返回自己 → 只有单元测试红（**集成测试的标签断言抓不到
+骰层的错**，这正是加单元测试的原因）；`stamp` 不看 `owner` → 集成与单元同时红。
+
+
+### 9.8 多人类桌：`server` 曾经把"另一个人"和"没有人"混成一类
+
+第一版只有两档：提交者 / 其余全部。第二版（9.7）把其余全部标成 `server`，并在任务书里
+写成"敌方骰恒为 server"。这个判据在**单人类局**里看起来对，在多人类桌上直接失真：
+
+| 局面 | 第一版标签 | 事实 |
+|---|---|---|
+| 我放雷鸣波，队友掷豁免 | `server` | 那颗骰该由队友掷，他就在桌边 |
+| 我放雷鸣波，哥布林掷豁免，桌边有人类 GM | `server` | 那颗骰该由 GM 掷 |
+| 人类 GM 操作哥布林攻击我，我掷豁免 | 我的标 `server` | 我的豁免该由我掷 |
+| AI 托管我的席位，敌人打过来 | `server` | 对：没有人该掷 |
+
+前三行的共同点是"有一个人该掷，只是他不在这次提交里"。写成 `server` 不是措辞松，而是
+把一条审计事实删掉：`server` 说"没有人该掷它"。而 R2 的停等正是靠这条事实排队的。
+
+修法只有一处判据：`rightful_roller(instance, actor_id)`。
+
+* `player:<uid>`：`uid` 在 `players` 且 `is_human_controlled` ⇒ 这个席位本人；
+  席位被 AI 托管或未认领 ⇒ 空。**不落到 GM 分支**：AI 替谁托管，那一掷就与 GM 无关。
+* 其余（`enemy:` / `companion:` / 未知）：由主持的人代掷 ⇒ 人类 GM 在桌边时是 GM，
+  否则为空。
+
+于是同一个函数同时决定两件事——rng 选哪条流、事件写哪个标签——它们不可能各改一半。
+`stamp_dice_provenance` 与 `combat/engine.py` 的 `player_joined` 共用
+`provenance_fields`，所以绕开四个 apply 边界的那条路径也在同一套判据上。
+
+顺带修掉一个更细的错：人类 GM 代操作敌人时，第一版拿 `intent["actor_id"]`（`enemy:...`）
+当 owner，于是 GM 自己那颗攻击骰被判成"别人的"、标了 `server`。owner 必须取
+`submitter_owner(instance, intent)`——GM 代掷时是 `player:<gm_uid>`。
+
+还有一处安全性质在这轮被明确：别人的流**不能**从含客户端熵的 `_key` 派生。否则客户端
+挑一份熵就能连带挑哥布林的豁免，等于把敌人的运气交回给玩家。改为
+`HMAC(seed, "others"‖stream)`：确定性（重放一致）、与熵无关。
+
+三条反向注入各验一层：`rightful_roller` 不给 GM 返回人 → 三条 `deferred` 用例红；
+AI 席位也返回人 → `server` 两条红；`_other_key` 改从 `_key` 派生 → 熵无关性用例红。

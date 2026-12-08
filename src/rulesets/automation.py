@@ -130,7 +130,7 @@ def _apply_automatic_intent(runtime: Any, instance: Any, intent: dict, rng: Any)
     # 已落账的批次不重写：远程 runtime 命中收据时会回一份没有来源的原始批次，
     # 改写它会让内容摘要与账本不符。
     if not is_batch_recorded(instance, batch):
-        stamp_dice_provenance(batch, SERVER_PROVENANCE)
+        stamp_dice_provenance(batch, SERVER_PROVENANCE, instance=instance)
     applied = runtime.apply_event_batch(instance, batch)
     if classify_apply_result(applied) != "applied":
         raise ValueError("automatic intent did not advance state")
@@ -202,7 +202,7 @@ def apply_director_automation(
             raise ValueError("Director intent returned no event batch")
         # Director 的提案也是服务端席位，与玩家手势无关。
         if not is_batch_recorded(staged, batch):
-            stamp_dice_provenance(batch, SERVER_PROVENANCE)
+            stamp_dice_provenance(batch, SERVER_PROVENANCE, instance=staged)
         applied = runtime.apply_event_batch(staged, batch)
         if classify_apply_result(applied) != "applied":
             raise ValueError("Director intent did not advance state")

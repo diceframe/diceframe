@@ -17,7 +17,7 @@ from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.webui.services.ruleset_gameplay import _automatic_segment
 from src.webui.services.ruleset_transactions import execute_intent_transaction
 
-from test_dnd2024_combat import _goblin, _instance, _start
+from test_dnd2024_combat import _character, _goblin, _instance, _start
 
 ENTROPY_HEX = "9f3a" * 16
 
@@ -56,13 +56,15 @@ async def _submit(
     *,
     rng_factory: Any,
     ladder: bool = True,
+    requester: str = "gm",
+    requester_is_gm: bool = True,
 ) -> Any:
     return await execute_intent_transaction(
         instance,
         runtime,
         intent,
-        effective_requester="gm",
-        requester_is_gm=True,
+        effective_requester=requester,
+        requester_is_gm=requester_is_gm,
         preflight=_no_preflight,
         bind_grid_start=lambda *_args, **_kwargs: None,
         project_public_batch=lambda *_args, **_kwargs: None,
@@ -75,11 +77,18 @@ async def _submit(
     )
 
 
-def _combat_ready() -> tuple[Any, Any]:
-    """An active encounter where the player acts first (``_start`` rolls 20 vs 1)."""
+def _combat_ready(*, gm_uid: str = "gm") -> tuple[Any, Any]:
+    """An active encounter where the player acts first (``_start`` rolls 20 vs 1).
+
+    ``gm_uid`` 默认指向 ``gm`` 这个席位本身（单人测试局的旧形态）。传一个**不是席位**
+    的 uid 就得到"人类玩家 + 不带卡的人类 GM"这种真实桌形：GM 在桌边，但没有角色。
+    """
 
     engine, instance = _instance()
     _start(engine, instance)
+    # 开局那一下（``combat.start``）要求 ``submitted_by == gm_uid``，所以身份在开局后
+    # 才改。这里换的是"谁是 GM"，不是"谁在打"。
+    instance.gm_uid = gm_uid
     return instance, Dnd2024Runtime()
 
 
@@ -204,18 +213,23 @@ async def test_automatic_segment_never_uses_the_player_stream() -> None:
     assert not any(isinstance(rng, dice_commit.CommittedRng) for rng in handed_out)
     for batch in automatic:
         for event in _dice_events(batch):
-            assert event["entropy_source"] == "server"
-            assert event["entropy_digest"] is None
+            # 自动段没有客户端的熵：可能是 ``server``（没人该掷），也可能是
+            # ``deferred``（这一骰本该由某个人的手掷，但那个人没有被问）。
+            # 都不带手印——这才是这条用例要守的东西。
+            assert event["entropy_source"] in {"server", "deferred"}, event
+            assert event["entropy_digest"] is None, event
 
 
 @pytest.mark.asyncio
-async def test_other_actors_dice_inside_a_player_action_share_its_stream() -> None:
-    """R-08b 记录一处已知缺口：玩家动作触发的敌方豁免仍来自玩家那条流。
+async def test_other_actors_dice_never_ride_the_players_stream() -> None:
+    """敌人的豁免是他的骰，不是你的。
 
-    ``entropy_source`` 回答的是"这条流从哪来"，不是"谁掷的"。按 actor 分流需要引擎级
-    actor→rng 接缝（46 处 ``rng.randint`` 都没有 actor 上下文），不在本 PR 范围。
-    这条用例存在的意义是：**后人若真的实现了按 actor 分流，它会红**，从而必须回来
-    改文档，而不是让"敌方骰恒为 server"这句话永远停留在任务书里。
+    你放雷鸣波，哥布林掷豁免——那一掷在规则里是 DM 的。R1 的承诺是"玩家的骰属于
+    玩家"，不是"玩家参与的每一步都属于玩家"；同一条流掷两边，等于把敌人的运气记在
+    玩家账上。而且玩家换一份手势熵就换一条流，那条流不该连带决定敌人的豁免。
+
+    上一版这条用例断言的是 ``{"gesture"}``，把缺口写成了正确行为。反向注入（把
+    ``dice_for`` 改成恒返回自己）会让它红。
     """
 
     engine, instance = _instance(wizard=True)
@@ -224,6 +238,9 @@ async def test_other_actors_dice_inside_a_player_action_share_its_stream() -> No
         "spell:thunderwave",
     )
     _start(engine, instance)
+    # 人类玩家 ``gm`` + 不带卡的人类 GM ``narrator``：桌子上的第二种真实形态。
+    # 开局要求 ``submitted_by == gm_uid``，所以身份在开局之后才换。
+    instance.gm_uid = "narrator"
     runtime = Dnd2024Runtime()
 
     intent = {
@@ -233,7 +250,10 @@ async def test_other_actors_dice_inside_a_player_action_share_its_stream() -> No
         "slot_level": 1, "targets": ["enemy:goblin-1"],
         "entropy": ENTROPY_HEX, "entropy_source": "gesture",
     }
-    outcome = await _submit(instance, runtime, intent, rng_factory=server_rng)
+    outcome = await _submit(
+        instance, runtime, intent, rng_factory=server_rng,
+        requester="gm", requester_is_gm=False,
+    )
     assert outcome.ok, outcome.error
 
     dice = _dice_events(outcome.result["resolved_event_batches"][0])
@@ -243,10 +263,85 @@ async def test_other_actors_dice_inside_a_player_action_share_its_stream() -> No
         and str(event.get("actor_id") or "").startswith("enemy:")
     ]
     assert saves, dice
-    assert {event["entropy_source"] for event in saves} == {"gesture"}
-    assert {event["entropy_digest"] for event in saves} == {
-        hashlib.sha256(bytes.fromhex(ENTROPY_HEX)).hexdigest()
+    for event in saves:
+        # 哥布林由 GM 代掷，于是这颗 d20 欠的是 GM 的手——不是"没有来源"。
+        assert event["entropy_source"] == "deferred", event
+        assert event["entropy_owner"] == "player:narrator", event
+        assert event["entropy_digest"] is None, event
+
+    # 同一条不变量，换个说法：带 ``gesture`` / ``timing`` 的骰事件，``actor_id`` 只能是
+    # 提交 intent 的那个人；带 ``deferred`` 的必须指名另一个人的手。
+    # 伤害事件（``resource.changed``）没有 ``actor_id``，它的 ``target_id`` 是挨打的
+    # 人而不是掷骰的人，不能拿来做判据。
+    for event in dice:
+        source = event.get("entropy_source")
+        actor_id = event.get("actor_id")
+        if source in {"gesture", "timing"} and isinstance(actor_id, str) and actor_id:
+            assert actor_id == intent["actor_id"], event
+        if source == "deferred":
+            assert event["entropy_owner"] == "player:narrator", event
+
+
+@pytest.mark.asyncio
+async def test_dice_outside_the_blasts_owner_go_to_the_person_who_runs_them() -> None:
+    """被波及的第三方，骰子归管它的那个人，不归施法者。
+
+    只按 ``enemy:`` 前缀排除是不够的：同伴、召唤物、中立 NPC 都会在玩家的施法里
+    掷骰。判据是"这个 actor 由谁掷"，不是"他站在哪一边"。
+    """
+
+    engine, instance = _instance(wizard=True)
+    sheet = instance.get_character_sheet("gm")
+    sheet["ruleset_character"]["spellcasting"]["class"]["prepared_spell_refs"].append(
+        "spell:thunderwave",
+    )
+    _start(engine, instance)
+    instance.gm_uid = "narrator"
+    runtime = Dnd2024Runtime()
+
+    intent = {
+        "intent_id": "cast-2", "type": "cast_spell",
+        "expected_version": _version(instance), "submitted_by": "gm",
+        "actor_id": "player:gm", "spell_ref": "spell:thunderwave",
+        "slot_level": 1, "targets": [],
+        "entropy": ENTROPY_HEX, "entropy_source": "gesture",
     }
+    outcome = await _submit(
+        instance, runtime, intent, rng_factory=server_rng,
+        requester="gm", requester_is_gm=False,
+    )
+    assert outcome.ok, outcome.error
+
+    dice = _dice_events(outcome.result["resolved_event_batches"][0])
+    foreign = [
+        event for event in dice
+        if event.get("kind") == "saving_throw"
+        and event.get("actor_id") != intent["actor_id"]
+    ]
+    assert foreign, dice
+    for event in foreign:
+        assert (event["entropy_source"], event["entropy_owner"]) == (
+            "deferred", "player:narrator",
+        ), event
+
+    # 没有人类 GM 的桌：同样的骰没有可指名的人，只能是 server。
+    engine, solo = _instance(wizard=True)
+    solo.get_character_sheet("gm")["ruleset_character"]["spellcasting"]["class"][
+        "prepared_spell_refs"
+    ].append("spell:thunderwave")
+    _start(engine, solo)
+    solo.gm_uid = ""
+    solo_intent = dict(intent, expected_version=_version(solo))
+    solo_outcome = await _submit(
+        solo, Dnd2024Runtime(), solo_intent, rng_factory=server_rng,
+        requester="gm", requester_is_gm=False,
+    )
+    assert solo_outcome.ok, solo_outcome.error
+    solo_dice = _dice_events(solo_outcome.result["resolved_event_batches"][0])
+    assert {
+        event["entropy_source"] for event in solo_dice
+        if event.get("kind") == "saving_throw" and event.get("actor_id") != "player:gm"
+    } == {"server"}
 
 
 @pytest.mark.asyncio
@@ -315,3 +410,49 @@ async def test_seed_never_reaches_the_view() -> None:
     view = runtime.gameplay_view(instance, "gm", True)
     assert seed not in repr(view)
     assert "dice" not in view
+
+
+@pytest.mark.asyncio
+async def test_a_human_joining_midfight_is_owed_their_initiative_die() -> None:
+    """中途加入的人类：那颗先攻骰是服务端替他掷的，欠的是他的手。
+
+    ``on_player_join`` 绕开四个 apply 边界（引擎自己 apply），所以它的标签只能写在
+    事件构造处。这里走的是真实入口，确认那条路径用的是同一套判据而不是写死的
+    ``server``——多人类桌上"没有提交过 intent"不等于"没有人该掷"。
+    """
+
+    engine, instance = _instance()
+    _start(engine, instance)
+    sheet = _character(Dnd2024Runtime(), "stalwart_guardian", "Bob")
+    instance.players["bob"] = {"character_name": "Bob", "character_sheet": sheet}
+
+    joined = engine.add_player_to_active_combat(instance, "bob")
+    assert joined["ok"] is True and joined["changed"] is True
+
+    event = next(
+        event
+        for batch in ruleset_runtime.event_ledger(instance)
+        for event in batch.get("events") or []
+        if event.get("type") == "dnd2024.combat.player_joined"
+    )
+    assert event["entropy_source"] == "deferred", event
+    assert event["entropy_owner"] == "player:bob", event
+    assert event["entropy_digest"] is None
+
+    # 同一个席位移交给 AI 之后，这颗骰就没有可指名的手了。
+    engine2, second = _instance()
+    _start(engine2, second)
+    second.players["carol"] = {
+        "character_name": "Carol",
+        "character_sheet": _character(Dnd2024Runtime(), "stalwart_guardian", "Carol"),
+        "control": {"mode": "ai"},
+    }
+    assert engine2.add_player_to_active_combat(second, "carol")["changed"] is True
+    hosted = next(
+        event
+        for batch in ruleset_runtime.event_ledger(second)
+        for event in batch.get("events") or []
+        if event.get("type") == "dnd2024.combat.player_joined"
+    )
+    assert hosted["entropy_source"] == "server", hosted
+    assert "entropy_owner" not in hosted
