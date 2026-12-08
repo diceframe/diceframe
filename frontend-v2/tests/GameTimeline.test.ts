@@ -227,6 +227,57 @@ describe('GameTimeline',()=>{
     expect(image.attributes('data-game-key')).toBe('web|room|bot')
   })
 
+  it('gives newly arrived content an entrance but keeps the initial render still', async () => {
+    i18n.global.locale.value = 'zh-CN'
+    const wrapper = mount(GameTimeline, {
+      global: { plugins: [i18n] },
+      props: { gameKey: 'arrive', round: 2, players: [{ user_id: 'p1', character_name: '艾琳' }],
+        log: [{ round: 1, gm_response: '旧轮内容。' }], live: [] },
+    })
+    await flushPromises()
+    // 首次渲染携带的历史内容不级联入场。
+    expect(wrapper.findAll('.timeline-arriving')).toHaveLength(0)
+    // jsdom 没有 Element.scrollTo，避免新内容触发的平滑滚动产生 unhandled rejection。
+    const timeline = wrapper.get('.timeline').element as HTMLElement
+    Object.defineProperty(timeline, 'scrollTo', { configurable: true, value: () => {} })
+
+    await wrapper.setProps({
+      log: [
+        { round: 1, gm_response: '旧轮内容。' },
+        { round: 2, actions: [{ user_id: 'p1', text: '我推门进入。' }], gm_response: '门开了。' },
+      ],
+      live: [{ user_id: 'p1', text: '我推门进入。' }],
+    })
+    await flushPromises()
+    const dividers = wrapper.findAll('.round-divider')
+    expect(dividers[0]!.classes()).not.toContain('timeline-arriving')
+    expect(dividers[1]!.classes()).toContain('timeline-arriving')
+    const gmBlocks = wrapper.findAll('.message.gm')
+    expect(gmBlocks[0]!.classes()).not.toContain('timeline-arriving')
+    expect(gmBlocks[1]!.classes()).toContain('timeline-arriving')
+    // 新到场的玩家行动与已发布行动卡也带入场动效。
+    const players = wrapper.findAll('.message.player')
+    expect(players.length).toBeGreaterThanOrEqual(2)
+    for (const card of players) expect(card.classes()).toContain('timeline-arriving')
+    wrapper.unmount()
+  })
+
+  it('does not animate older history revealed in batches', async () => {
+    i18n.global.locale.value = 'zh-CN'
+    const log = Array.from({length: 50}, (_, index) => ({ round: index + 1, gm_response: `第${index + 1}轮叙事` }))
+    const wrapper = mount(GameTimeline, { global: { plugins: [i18n] }, props: { round: 50, players: [], log, live: [] } })
+    await flushPromises()
+    expect(wrapper.findAll('.timeline-arriving')).toHaveLength(0)
+
+    const revealOlder = wrapper.findAll('button').find(button => button.text().includes('再看前'))
+    expect(revealOlder).toBeDefined()
+    await revealOlder!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('第11轮叙事')
+    expect(wrapper.findAll('.timeline-arriving')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
   it('disables only the reveal currently being saved, in history and the current round', async () => {
     i18n.global.locale.value = 'zh-CN'
     const history = { check_id: 'history', actor_uid: 'gm', roll: 45, dice: 'd100' }
