@@ -612,10 +612,11 @@ class Dnd2024CampaignEngine:
             if change is not None:
                 events.append(change)
         elif intent_type == "tutorial.start":
+            adventure = self._require_adventure()
             events.append({
                 "type": "dnd2024.tutorial.started",
-                "adventure_id": self.adventure["id"],
-                "start_step_id": self.adventure["start_step_id"],
+                "adventure_id": adventure["id"],
+                "start_step_id": adventure["start_step_id"],
                 **self._adventure_binding_event(instance),
                 "started_by": submitted_by,
             })
@@ -790,11 +791,22 @@ class Dnd2024CampaignEngine:
         campaign["rules_options"] = rules_options_view(instance)
         return campaign
 
-    def _adventure_binding_event(self, instance: Any) -> dict[str, Any]:
+    def _require_adventure(self) -> dict[str, Any]:
+        """The bound adventure, or the domain error for "there is none".
+
+        ``self.steps`` and ``self.choices`` are derived from ``self.adventure``
+        in ``__init__``, so every path holding a step also holds an adventure.
+        The checker cannot see across two attributes, and the invariant is
+        better stated once here than asserted at each of the six call sites.
+        """
         if self.adventure is None:
             raise CampaignIntentError("no adventure package is bound to this game")
+        return self.adventure
+
+    def _adventure_binding_event(self, instance: Any) -> dict[str, Any]:
+        adventure = self._require_adventure()
         world_id = str(getattr(instance, "world_id", "") or "")
-        recommended = str(self.adventure.get("recommended_world_id") or "")
+        recommended = str(adventure.get("recommended_world_id") or "")
         return {
             "world_id": world_id,
             "recommended_world_id": recommended,
@@ -976,7 +988,7 @@ class Dnd2024CampaignEngine:
         the proposal; an empty participant list therefore needs no response.
         """
 
-        active_humans = getattr(instance, "active_human_players", set())
+        active_humans: set[str] = getattr(instance, "active_human_players", set())
         return sorted(str(uid) for uid in active_humans if str(uid))
 
     @staticmethod
@@ -1060,6 +1072,7 @@ class Dnd2024CampaignEngine:
     def _tutorial_choice_events(
         self, state: dict[str, Any], choice_id: str, submitted_by: str,
     ) -> list[dict[str, Any]]:
+        adventure = self._require_adventure()
         tutorial = state["campaign"]["tutorial"]
         current_step_id = str(tutorial["current_step_id"])
         step = self.steps[current_step_id]
@@ -1073,7 +1086,7 @@ class Dnd2024CampaignEngine:
             "next_step_id": next_step_id,
             "chosen_by": submitted_by,
         }]
-        labels = self.adventure.get("tutorial") or {}
+        labels = adventure.get("tutorial") or {}
         entity_labels = labels.get("entities") if isinstance(labels, dict) else {}
         entity_labels = entity_labels if isinstance(entity_labels, dict) else {}
         for outcome in choice.get("outcomes") or []:
@@ -1104,7 +1117,7 @@ class Dnd2024CampaignEngine:
         if not next_step_id:
             events.append({
                 "type": "dnd2024.tutorial.completed",
-                "adventure_id": self.adventure["id"],
+                "adventure_id": adventure["id"],
                 "completed_by": submitted_by,
             })
         return events
@@ -1112,7 +1125,8 @@ class Dnd2024CampaignEngine:
     def _chapter_summary_event(
         self, tutorial: dict[str, Any], chapter_id: str, current_choice_id: str,
     ) -> dict[str, Any]:
-        labels = self.adventure.get("tutorial") or {}
+        adventure = self._require_adventure()
+        labels = adventure.get("tutorial") or {}
         chapters = labels.get("chapters") if isinstance(labels, dict) else {}
         choices = labels.get("choices") if isinstance(labels, dict) else {}
         chapters = chapters if isinstance(chapters, dict) else {}
@@ -1137,7 +1151,7 @@ class Dnd2024CampaignEngine:
             "choice_ids": choice_ids,
             "summary": value,
             "memory": {
-                "entity": str(self.adventure.get("tutorial", {}).get("name") or self.adventure["id"]),
+                "entity": str(adventure.get("tutorial", {}).get("name") or adventure["id"]),
                 "relation": chapter_name,
                 "value": value,
                 "confidence": 1.0,
@@ -1158,7 +1172,8 @@ class Dnd2024CampaignEngine:
         }
 
     def _step_view(self, step: dict[str, Any]) -> dict[str, Any]:
-        tutorial = self.adventure.get("tutorial") or {}
+        adventure = self._require_adventure()
+        tutorial = adventure.get("tutorial") or {}
         step_labels = tutorial.get("steps") if isinstance(tutorial, dict) else {}
         choice_labels = tutorial.get("choices") if isinstance(tutorial, dict) else {}
         step_labels = step_labels if isinstance(step_labels, dict) else {}
