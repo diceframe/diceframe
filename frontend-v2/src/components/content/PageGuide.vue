@@ -18,6 +18,23 @@ const open = ref(false)
 const query = ref('')
 const root = ref<HTMLElement | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
+const panelStyle = ref<Record<string, string>>({})
+
+function positionPanel(): void {
+  if (!root.value) return
+  const rect = root.value.getBoundingClientRect()
+  const width = Math.min(370, window.innerWidth - 24)
+  const left = Math.min(Math.max(12, rect.right - width), window.innerWidth - width - 12)
+  const top = Math.min(rect.bottom + 8, window.innerHeight - 96)
+  panelStyle.value = {
+    position: 'fixed',
+    top: `${Math.max(8, top)}px`,
+    left: `${Math.max(8, left)}px`,
+    right: 'auto',
+    bottom: 'auto',
+    width: `${width}px`,
+  }
+}
 
 // Page labels reuse the navigation copy, so the search can name where an answer
 // lives without adding per-page translations.
@@ -80,17 +97,33 @@ function onDocPointer(event: PointerEvent): void {
   if (root.value && !root.value.contains(event.target as Node)) open.value = false
 }
 
+function closeOnEscape(event: KeyboardEvent): void {
+  if (event.key === 'Escape') open.value = false
+}
+
 watch(open, async (isOpen) => {
   if (isOpen) {
     document.addEventListener('pointerdown', onDocPointer)
+    window.addEventListener('resize', positionPanel)
+    window.addEventListener('scroll', positionPanel, true)
+    window.addEventListener('keydown', closeOnEscape)
     await nextTick()
+    positionPanel()
     searchInput.value?.focus()
   } else {
     document.removeEventListener('pointerdown', onDocPointer)
+    window.removeEventListener('resize', positionPanel)
+    window.removeEventListener('scroll', positionPanel, true)
+    window.removeEventListener('keydown', closeOnEscape)
   }
 })
 
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocPointer)
+  window.removeEventListener('resize', positionPanel)
+  window.removeEventListener('scroll', positionPanel, true)
+  window.removeEventListener('keydown', closeOnEscape)
+})
 </script>
 
 <template>
@@ -121,6 +154,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
       class="page-guide-panel"
       role="dialog"
       :aria-label="copy.label"
+      :style="panelStyle"
       data-testid="page-guide-panel"
     >
       <div class="page-guide-head">
@@ -189,10 +223,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointer))
 }
 
 .page-guide-panel {
-  position: absolute;
-  z-index: 80;
-  top: calc(100% + 8px);
-  right: 0;
+  position: fixed;
+  z-index: 90;
   display: grid;
   gap: 8px;
   width: min(370px, calc(100vw - 32px));
