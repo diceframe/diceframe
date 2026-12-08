@@ -7,7 +7,9 @@
 }
 
 .play-page.play-page-immersive.play-cinema .play-sidebar-drawer,
-.play-page.play-page-immersive.play-cinema .play-party-dock {
+.play-page.play-page-immersive.play-cinema .play-party-dock,
+/* GM 工作台是第三列；不隐藏它，单列网格会把这条面板甩到叙事下方。 */
+.play-page.play-page-immersive.play-cinema .play-control-rail {
   display: none;
 }
 

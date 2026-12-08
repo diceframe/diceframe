@@ -90,10 +90,7 @@ const { confirm } = useConfirm()
 const { locale, setLocale, t } = useLocale()
 // 阅读（影院）模式：纯表现层开关，持久化在本地；打开任一侧栏会自动退出。
 const cinemaCopy = computed(() => cinemaModeCopy(locale.value))
-const { enabled: cinemaMode, toggle: toggleCinemaMode } = useCinemaMode()
-function toggleCharacterEntryFromCinema() { cinemaMode.value = false; toggleCharacterEntry() }
-function togglePartyEntryFromCinema() { cinemaMode.value = false; togglePartyEntry() }
-function toggleRailPanelFromCinema() { cinemaMode.value = false; toggleRailPanel() }
+const { enabled: cinemaMode, toggle: toggleCinemaMode, exitAnd: exitCinemaAnd } = useCinemaMode()
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error || t('operationFailed')) }
 function translate(key: string, params?: Record<string, string | number>): string { return t(key as Parameters<typeof t>[0], params) }
@@ -762,16 +759,16 @@ function onPlayKeydown(event: KeyboardEvent) {
             <option v-for="code in UI_LOCALES" :key="code" :value="code">{{ uiLocaleLabel(code) }}</option>
           </select>
         </label>
-        <button class="play-nav-action" data-testid="play-character-toggle" @click="toggleCharacterEntryFromCinema">{{ t('characters') }}</button>
+        <button class="play-nav-action" data-testid="play-character-toggle" @click="exitCinemaAnd(toggleCharacterEntry)">{{ t('characters') }}</button>
         <button class="play-nav-action" data-testid="play-scene-toggle" @click="openScenePanel">{{ scenesCopy.title }}</button>
-        <button class="play-nav-action" data-testid="play-party-toggle" @click="togglePartyEntryFromCinema">{{ workspaceCopy.party }}</button>
+        <button class="play-nav-action" data-testid="play-party-toggle" @click="exitCinemaAnd(togglePartyEntry)">{{ workspaceCopy.party }}</button>
         <button
           v-if="game.isGm.value"
           ref="gmToggle"
           class="play-nav-action play-gm-toggle"
           data-testid="play-gm-toggle"
           :aria-expanded="gmToolsOpen"
-          @click="toggleRailPanelFromCinema"
+          @click="exitCinemaAnd(toggleRailPanel)"
         >
           {{ workspaceCopy.title }}<span v-if="gmPendingCount" class="gm-task-count">{{ gmPendingCount }}</span>
         </button>
@@ -1258,7 +1255,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         tabindex="-1"
         :class="{ collapsed: railCollapsed, 'mobile-open': mobileDrawer === 'gm' }"
       >
-        <button class="rail-toggle" @click="toggleRailPanel" :title="mobileDrawer === 'gm' ? t('close') : railCollapsed ? t('expandGmControls') : t('collapseGmControls')">
+        <button class="rail-toggle" @click="exitCinemaAnd(toggleRailPanel)" :title="mobileDrawer === 'gm' ? t('close') : railCollapsed ? t('expandGmControls') : t('collapseGmControls')">
           <NIcon :component="railCollapsed ? ChevronBack : ChevronForward" size="16" />
         </button>
 

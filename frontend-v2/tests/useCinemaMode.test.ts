@@ -20,4 +20,13 @@ describe('useCinemaMode', () => {
     await nextTick()
     expect(localStorage.getItem('df_play_cinema_mode')).toBe('0')
   })
+
+  it('leaves reading mode before running a chrome action', () => {
+    const mode = useCinemaMode()
+    mode.toggle()
+    let opened = false
+    mode.exitAnd(() => { opened = true })
+    expect(opened).toBe(true)
+    expect(mode.enabled.value).toBe(false)
+  })
 })

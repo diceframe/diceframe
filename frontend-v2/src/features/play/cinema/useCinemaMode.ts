@@ -17,5 +17,10 @@ export function useCinemaMode() {
     } catch { /* ignore */ }
   })
   function toggle() { enabled.value = !enabled.value }
-  return { enabled, toggle }
+  /** Leave reading mode before running a chrome action that needs the panels. */
+  function exitAnd(action: () => void) {
+    enabled.value = false
+    action()
+  }
+  return { enabled, toggle, exitAnd }
 }
