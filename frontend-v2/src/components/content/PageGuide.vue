@@ -17,6 +17,7 @@ const panelId = `page-guide-${useId()}`
 const open = ref(false)
 const query = ref('')
 const root = ref<HTMLElement | null>(null)
+const panel = ref<HTMLElement | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
 const panelStyle = ref<Record<string, string>>({})
 
@@ -94,7 +95,10 @@ function toggle(): void {
 }
 
 function onDocPointer(event: PointerEvent): void {
-  if (root.value && !root.value.contains(event.target as Node)) open.value = false
+  if (!open.value) return
+  const target = event.target as Node
+  if (root.value?.contains(target) || panel.value?.contains(target)) return
+  open.value = false
 }
 
 function closeOnEscape(event: KeyboardEvent): void {
@@ -148,37 +152,40 @@ onBeforeUnmount(() => {
     >
       <NIcon :component="InformationCircleOutline" aria-hidden="true" />
     </button>
-    <div
-      v-if="open"
-      :id="panelId"
-      class="page-guide-panel"
-      role="dialog"
-      :aria-label="copy.label"
-      :style="panelStyle"
-      data-testid="page-guide-panel"
-    >
-      <div class="page-guide-head">
-        <strong>{{ copy.label }}</strong>
-      </div>
-      <input
-        ref="searchInput"
-        v-model="query"
-        type="search"
-        class="page-guide-search"
-        :placeholder="copy.searchPlaceholder"
-        :aria-label="copy.searchPlaceholder"
+    <Teleport to="body">
+      <div
+        v-if="open"
+        ref="panel"
+        :id="panelId"
+        class="page-guide-panel"
+        role="dialog"
+        :aria-label="copy.label"
+        :style="panelStyle"
+        data-testid="page-guide-panel"
       >
-      <ul v-if="results.length" class="page-guide-list" data-testid="page-guide-items">
-        <li v-for="item in results" :key="`${item.id}:${item.title}`">
-          <div class="page-guide-item-head">
-            <strong>{{ item.title }}</strong>
-            <em v-if="query.trim()">{{ item.page }}</em>
-          </div>
-          <span>{{ item.text }}</span>
-        </li>
-      </ul>
-      <p v-else class="page-guide-empty">{{ copy.noMatches }}</p>
-    </div>
+        <div class="page-guide-head">
+          <strong>{{ copy.label }}</strong>
+        </div>
+        <input
+          ref="searchInput"
+          v-model="query"
+          type="search"
+          class="page-guide-search"
+          :placeholder="copy.searchPlaceholder"
+          :aria-label="copy.searchPlaceholder"
+        >
+        <ul v-if="results.length" class="page-guide-list" data-testid="page-guide-items">
+          <li v-for="item in results" :key="`${item.id}:${item.title}`">
+            <div class="page-guide-item-head">
+              <strong>{{ item.title }}</strong>
+              <em v-if="query.trim()">{{ item.page }}</em>
+            </div>
+            <span>{{ item.text }}</span>
+          </li>
+        </ul>
+        <p v-else class="page-guide-empty">{{ copy.noMatches }}</p>
+      </div>
+    </Teleport>
   </div>
 </template>
 

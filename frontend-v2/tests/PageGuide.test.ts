@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { DOMWrapper, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { SUPPORTED_LOCALES, i18n, type Locale } from '../src/i18n'
 import PageGuide from '../src/components/content/PageGuide.vue'
@@ -45,6 +45,15 @@ async function openGuide(guideId: PageGuideId) {
   const wrapper = mountGuide(guideId)
   await wrapper.get('[data-testid="page-guide-toggle"]').trigger('click')
   return wrapper
+}
+
+// The popover teleports to <body> so page stacking contexts cannot paint over it.
+function bodyEl(selector: string) {
+  return new DOMWrapper(document.body.querySelector(selector))
+}
+
+function bodyAll(selector: string) {
+  return Array.from(document.body.querySelectorAll(selector)).map(el => new DOMWrapper(el))
 }
 
 describe('page guide', () => {
@@ -96,10 +105,11 @@ describe('page guide', () => {
 
     await wrapper.get('[data-testid="page-guide-toggle"]').trigger('click')
     expect(wrapper.get('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('true')
-    expect(wrapper.findAll('[data-testid="page-guide-items"] li')).toHaveLength(3)
+    expect(bodyAll('[data-testid="page-guide-items"] li')).toHaveLength(3)
 
-    await wrapper.get('[data-testid="page-guide"]').trigger('keydown.esc')
-    expect(wrapper.find('[data-testid="page-guide-panel"]').exists()).toBe(false)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await wrapper.vm.$nextTick()
+    expect(document.body.querySelector('[data-testid="page-guide-panel"]')).toBeNull()
     expect(wrapper.get('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('false')
     wrapper.unmount()
   })
@@ -108,15 +118,15 @@ describe('page guide', () => {
     i18n.global.locale.value = 'zh-CN'
     const wrapper = await openGuide('settings')
 
-    await wrapper.get('.page-guide-search').setValue('导入角色卡')
-    const items = wrapper.findAll('[data-testid="page-guide-items"] li')
+    await bodyEl('.page-guide-search').setValue('导入角色卡')
+    const items = bodyAll('[data-testid="page-guide-items"] li')
     expect(items.length).toBeGreaterThan(0)
     expect(items[0].text()).toContain('卡库')
     expect(items[0].text()).toContain('角色')
 
-    await wrapper.get('.page-guide-search').setValue('不存在的功能')
-    expect(wrapper.find('[data-testid="page-guide-items"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('没有匹配的说明')
+    await bodyEl('.page-guide-search').setValue('不存在的功能')
+    expect(document.body.querySelector('[data-testid="page-guide-items"]')).toBeNull()
+    expect(bodyEl('.page-guide-panel').text()).toContain('没有匹配的说明')
     wrapper.unmount()
   })
 
