@@ -1,0 +1,5 @@
+{
+  "note": "Ratchet: native window.confirm/alert/prompt occurrences per file in frontend-v2/src. Only decrease; use useConfirm instead.",
+  "metric": "native-window-dialog-occurrences",
+  "files": {}
+}

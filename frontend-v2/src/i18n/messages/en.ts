@@ -909,6 +909,7 @@ export const en = {
   luckDecisionSaved: 'Luck decision saved',
   changeAction: 'Change Action',
   actionPlaceholder: 'Describe your action in natural language',
+  actionPlaceholderShortcut: 'Describe your action in natural language ({modifier}+Enter to send)',
   processing: 'Processing',
   action: 'Act',
   actionRecorded: 'Action recorded',

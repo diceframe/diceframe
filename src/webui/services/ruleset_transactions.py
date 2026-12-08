@@ -290,7 +290,7 @@ async def execute_intent_transaction(
             # 只回子进程算出的原始批次，那个批次没有 ``replayed`` 键，也没有来源。
             # 据此重盖章会让内容摘要与账本不符，一次正常重试变成 ``INTENT_REJECTED``。
             if not is_batch_recorded(staged, batch):
-                stamp_dice_provenance(batch, provenance)
+                stamp_dice_provenance(batch, provenance, instance=staged)
             before_apply = snapshot_domain_projection(staged)
             applied = runtime.apply_event_batch(staged, batch)
             outcome = classify_apply_result(

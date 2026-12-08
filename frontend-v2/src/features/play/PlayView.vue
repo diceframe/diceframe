@@ -10,6 +10,9 @@ import { usePlayReactions } from '@/features/play/usePlayReactions'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import { useLocale, type Locale } from '@/composables/useLocale'
+import { cinemaModeCopy } from '@/features/play/cinema/copy'
+import { useCinemaMode } from '@/features/play/cinema/useCinemaMode'
+import '@/features/play/cinema/cinema.css'
 import { UI_LOCALES, uiLocaleLabel } from '@/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import InviteQrModal from '@/features/play/InviteQrModal.vue'
@@ -85,6 +88,9 @@ const settings = useSettingsStore()
 const toast = useToast()
 const { confirm } = useConfirm()
 const { locale, setLocale, t } = useLocale()
+// 阅读（影院）模式：纯表现层开关，持久化在本地；打开任一侧栏会自动退出。
+const cinemaCopy = computed(() => cinemaModeCopy(locale.value))
+const { enabled: cinemaMode, toggle: toggleCinemaMode, exitAnd: exitCinemaAnd } = useCinemaMode()
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error || t('operationFailed')) }
 function translate(key: string, params?: Record<string, string | number>): string { return t(key as Parameters<typeof t>[0], params) }
@@ -125,9 +131,12 @@ const showScenePanel = ref(false)
 const showMapBackgroundEditor = ref(false)
 const showGameLorebooks = ref(false)
 const showCharacterCenter = ref(false)
-const characterCenterHostRef = ref<{ confirmDiscard?: () => boolean } | null>(null)
+const characterCenterHostRef = ref<{ confirmDiscard?: () => Promise<boolean> } | null>(null)
 const characterCenterFocus = ref<'rest'>()
-const closeCharacterCenter = () => { if (characterCenterHostRef.value?.confirmDiscard?.() !== false) showCharacterCenter.value = false }
+const closeCharacterCenter = async () => {
+  if (characterCenterHostRef.value?.confirmDiscard && !(await characterCenterHostRef.value.confirmDiscard())) return
+  showCharacterCenter.value = false
+}
 const showFreeRoll = ref(false)
 
 const checkModeTool = ref<{ open: () => void } | null>(null)
@@ -723,7 +732,7 @@ function onPlayKeydown(event: KeyboardEvent) {
   <main
     v-if="game.currentGame.value"
     class="play-page play-page-immersive"
-    :class="{ 'play-workbench-mode': route.query.workbench === '1' }"
+    :class="{ 'play-workbench-mode': route.query.workbench === '1', 'play-cinema': cinemaMode }"
     :style="sceneImageStyle(playSceneImageUrl)"
   >
     <header class="topbar play-hud">
@@ -753,19 +762,20 @@ function onPlayKeydown(event: KeyboardEvent) {
             <option v-for="code in UI_LOCALES" :key="code" :value="code">{{ uiLocaleLabel(code) }}</option>
           </select>
         </label>
-        <button class="play-nav-action" data-testid="play-character-toggle" @click="toggleCharacterEntry">{{ t('characters') }}</button>
+        <button class="play-nav-action" data-testid="play-character-toggle" @click="exitCinemaAnd(toggleCharacterEntry)">{{ t('characters') }}</button>
         <button class="play-nav-action" data-testid="play-scene-toggle" @click="openScenePanel">{{ scenesCopy.title }}</button>
-        <button class="play-nav-action" data-testid="play-party-toggle" @click="togglePartyEntry">{{ workspaceCopy.party }}</button>
+        <button class="play-nav-action" data-testid="play-party-toggle" @click="exitCinemaAnd(togglePartyEntry)">{{ workspaceCopy.party }}</button>
         <button
           v-if="game.isGm.value"
           ref="gmToggle"
           class="play-nav-action play-gm-toggle"
           data-testid="play-gm-toggle"
           :aria-expanded="gmToolsOpen"
-          @click="toggleRailPanel"
+          @click="exitCinemaAnd(toggleRailPanel)"
         >
           {{ workspaceCopy.title }}<span v-if="gmPendingCount" class="gm-task-count">{{ gmPendingCount }}</span>
         </button>
+        <button class="play-nav-action" data-testid="play-cinema-toggle" :aria-pressed="cinemaMode" :title="cinemaCopy.toggle" @click="toggleCinemaMode">{{ cinemaCopy.label }}</button>
         <button class="play-nav-action play-help-action" data-testid="play-help-toggle" :title="t('help')" :aria-label="t('help')" @click="help = true">?</button>
         <ThemeToggle v-if="isPlayer" />
       </div>
@@ -1248,7 +1258,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         tabindex="-1"
         :class="{ collapsed: railCollapsed, 'mobile-open': mobileDrawer === 'gm' }"
       >
-        <button class="rail-toggle" @click="toggleRailPanel" :title="mobileDrawer === 'gm' ? t('close') : railCollapsed ? t('expandGmControls') : t('collapseGmControls')">
+        <button class="rail-toggle" @click="exitCinemaAnd(toggleRailPanel)" :title="mobileDrawer === 'gm' ? t('close') : railCollapsed ? t('expandGmControls') : t('collapseGmControls')">
           <NIcon :component="railCollapsed ? ChevronBack : ChevronForward" size="16" />
         </button>
 

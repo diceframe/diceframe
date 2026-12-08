@@ -241,14 +241,21 @@ export interface CheckResult {
   rolls?: number[]
   /**
    * 这颗骰的熵从哪来：`gesture`/`timing` 是这次提交带上去的手势，
-   * `server` 是服务端源。旧存档与旧事件没有这个字段，按 `server` 读。
+   * `server` 是没人该掷它（AI 托管席位、无 GM 的 NPC）。旧存档与旧事件
+   * 没有这个字段，按 `server` 读。
+   *
+   * `deferred` 是另一种事实：这颗骰**本该由另一个人掷**，但他的手不在
+   * 这次提交里——队友的豁免、人类 GM 代掷的敌人。它与 `server` 的区别是
+   * 审计事实，不是措辞。
    *
    * 没有 `manual_attested`：实体骰申报是 R3，服务端当前不接受这个值，
    * 客户端也不该先于服务端宣告一种它读不懂的来源。
    */
-  entropy_source?: 'gesture' | 'timing' | 'server'
-  /** 熵的指纹（64 hex）；`server` 时为 null，原值从不落盘。 */
+  entropy_source?: 'gesture' | 'timing' | 'deferred' | 'server'
+  /** 熵的指纹（64 hex）；`deferred`/`server` 时为 null，原值从不落盘。 */
   entropy_digest?: string | null
+  /** 只在 `deferred` 出现：这颗骰该由谁掷（`player:<uid>`）。 */
+  entropy_owner?: string
   modifier?: number
   modifier_breakdown?: string | null
   total?: number

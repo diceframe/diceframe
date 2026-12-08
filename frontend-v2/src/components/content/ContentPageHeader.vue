@@ -26,18 +26,19 @@ const showKicker = computed(() => Boolean(props.alwaysShowKicker) || locale.valu
       <div v-if="$slots.leading" class="content-page-heading-leading"><slot name="leading" /></div>
       <div class="content-page-heading-copy">
         <p v-if="showKicker && kicker" class="eyebrow content-page-heading-kicker">{{ kicker }}</p>
-        <div v-if="$slots['title-actions']" class="content-page-heading-title-row">
-          <h1 :aria-label="headingAriaLabel">{{ title }}</h1>
+        <div class="content-page-heading-title-row">
+          <div class="content-page-heading-title-main">
+            <h1 :aria-label="headingAriaLabel">{{ title }}</h1>
+            <PageGuide v-if="guideId" :guide-id="guideId" />
+          </div>
           <slot name="title-actions" />
         </div>
-        <h1 v-else :aria-label="headingAriaLabel">{{ title }}</h1>
         <p v-if="description && !compact" class="view-intro">{{ description }}</p>
         <p v-else-if="description" class="view-intro view-intro-compact">{{ description }}</p>
         <slot name="meta" />
       </div>
     </div>
     <div v-if="$slots.actions" class="content-page-heading-actions"><slot name="actions" /></div>
-    <div v-if="guideId" class="content-page-heading-guide"><PageGuide :guide-id="guideId" /></div>
   </header>
 </template>
 
@@ -50,6 +51,7 @@ const showKicker = computed(() => Boolean(props.alwaysShowKicker) || locale.valu
 .content-page-heading-copy { min-width: 0; max-width: 760px; }
 .content-page-heading-kicker { margin: 0 0 5px; color: var(--df-interactive-strong); font-size: 10px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; line-height: 1.2; }
 .content-page-heading-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.content-page-heading-title-main { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
 .content-page-heading h1 { margin: 0; font: 700 clamp(26px, 2.8vw, 38px)/1.18 var(--df-font-title); letter-spacing: -.02em; }
 .content-page-heading.is-compact h1 { font-size: clamp(20px, 1.9vw, 26px); line-height: 1.22; }
 .content-page-heading .view-intro { margin: 6px 0 0; max-width: 68ch; color: var(--df-text-muted); font-size: 14px; line-height: 1.55; }

@@ -189,14 +189,17 @@ function moduleCount(item: ModuleSummary): number {
 <template>
   <section class="view content-library content-hub" data-testid="content-library" :aria-busy="loading">
     <header class="library-heading">
-      <div><span class="section-kicker">{{ copy.kicker }}</span><h1>{{ copy.title }}</h1><p>{{ copy.intro }}</p></div>
+      <div>
+        <span class="section-kicker">{{ copy.kicker }}</span>
+        <div class="library-heading-title-row"><h1>{{ copy.title }}</h1><PageGuide guide-id="library" /></div>
+        <p>{{ copy.intro }}</p>
+      </div>
       <div class="library-heading-actions">
         <RouterLink class="content-button content-button-primary" :to="{ name: 'create', query: { return_to: 'library' } }">{{ copy.startFree }}</RouterLink>
         <RouterLink class="content-button" :to="{ name: 'creator' }">{{ copy.openStudio }}</RouterLink>
       </div>
     </header>
 
-    <PageGuide guide-id="library" />
 
     <nav class="library-creation-tools" :aria-label="copy.openStudio">
       <RouterLink :to="{ name: 'adventures' }"><GameGlyph name="map-pin" :size="15" />{{ copy.adventureWorkbench }}</RouterLink>
@@ -268,6 +271,7 @@ function moduleCount(item: ModuleSummary): number {
 
 <style scoped>
 .content-hub { display: grid; gap: 1.25rem; }
+.library-heading-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 /* W6 分区页签条。 */
 .library-tabs { display: flex; flex-wrap: wrap; gap: .45rem; }
 .library-tabs button { padding: .4rem 1rem; border: 1px solid var(--df-border-soft); border-radius: 999px; background: transparent; color: var(--df-text-muted); font-size: .85rem; font-weight: 600; cursor: pointer; }

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { NButton, NIcon, NInput, NInputNumber, NModal, NSwitch, NTag } from 'naive-ui'
 import { AlertCircleOutline, CheckmarkCircleOutline, ChevronDownOutline, CubeOutline, ImageOutline, MicOutline, ServerOutline, SparklesOutline, VolumeHighOutline } from '@vicons/ionicons5'
 import { api, errorMessage } from '@/api/client'
+import { useConfirm } from '@/composables/useConfirm'
 import { speechApi, type LocalTtsModelStatus } from '@/api/speech'
 import HelpButton from '@/components/common/HelpButton.vue'
 import TestResultCard from '@/components/admin/TestResultCard.vue'
@@ -41,6 +42,7 @@ const emit = defineEmits<{
 
 const store = useSettingsStore()
 const { locale, t } = useLocale()
+const { confirm } = useConfirm()
 const providers = computed(() => store.config.ai_providers || [])
 const openAiProviders = computed(() => providers.value.filter(provider => provider.api_format === 'openai'))
 const ttsProvider = computed(() => String(store.config.tts_provider || 'browser'))
@@ -253,7 +255,7 @@ async function installLocalTtsArchive(event: Event) {
 
 async function installLocalTtsRuntime() {
   if (localTtsBusy.value) return
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('ttsLocalRuntimeInstallConfirm'))) return
+  if (!(await confirm({ content: t('ttsLocalRuntimeInstallConfirm') }))) return
   localTtsBusy.value = 'runtime'
   localTtsError.value = ''
   try {
@@ -269,7 +271,7 @@ async function installLocalTtsRuntime() {
 
 async function uninstallLocalTtsModel() {
   if (localTtsBusy.value) return
-  if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(t('ttsLocalUninstall'))) return
+  if (!(await confirm({ content: t('ttsLocalUninstall') }))) return
   localTtsBusy.value = 'uninstall'
   localTtsError.value = ''
   try {

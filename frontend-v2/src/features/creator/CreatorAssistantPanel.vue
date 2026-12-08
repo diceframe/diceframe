@@ -6,6 +6,7 @@ import {
   RefreshOutline, SendOutline, StopCircleOutline, TrashOutline, VolumeHighOutline, VolumeMuteOutline,
 } from '@vicons/ionicons5'
 import { useLocale } from '@/composables/useLocale'
+import { useConfirm } from '@/composables/useConfirm'
 import { useCreatorAssistant } from '@/composables/useCreatorAssistant'
 import { useAssistantAttachments } from '@/composables/useAssistantAttachments'
 import { useAssistantWorkspace } from '@/composables/useAssistantWorkspace'
@@ -148,11 +149,12 @@ async function openConversation(id: string) {
     historyOpen.value = !props.expanded ? false : historyOpen.value
   }
 }
+const { confirm } = useConfirm()
 async function deleteConversation(id: string) {
   const item = conversations.value.find(entry => entry.id === id)
   const label = item?.title || conversationCopy.value.untitled
   const message = locale.value === 'zh-CN' ? `删除会话「${label}」？` : `Delete conversation "${label}"?`
-  if (!window.confirm(message)) return
+  if (!(await confirm({ content: message }))) return
   await conversationsApi.remove(id)
 }
 function startRename(id: string, title: string) {

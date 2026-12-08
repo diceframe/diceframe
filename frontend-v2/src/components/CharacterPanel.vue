@@ -223,7 +223,7 @@ function submitLevelUp(attrs: Record<string, number>) {
 <template>
   <section class="panel character" v-if="player">
     <header class="character-panel-head">
-      <h2 class="character-status-pill"><GameGlyph name="d20" :size="13" />{{ t('characterStatus') }}</h2>
+      <h2 class="character-status-pill">{{ t('characterStatus') }}</h2>
     </header>
     <div class="character-profile">
       <div class="character-portrait-shell">

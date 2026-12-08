@@ -7,9 +7,15 @@ import CodeSourceEditor from '../src/features/creator/workbench/CodeSourceEditor
 import CreatorStudioView from '../src/features/creator/CreatorStudioView.vue'
 import { creatorApi } from '../src/api/creator'
 
+const mocks = vi.hoisted(() => ({ prompt: vi.fn() }))
+vi.mock('../src/composables/usePrompt', () => ({
+  usePrompt: () => ({ prompt: mocks.prompt }),
+}))
+
 describe('PR-4 Creator manual editor upgrade', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    mocks.prompt.mockReset().mockResolvedValue(null)
     i18n.global.locale.value = 'zh-CN'
   })
 
@@ -159,7 +165,7 @@ describe('PR-4 Creator manual editor upgrade', () => {
     await flushPromises()
 
     // Create new manuscript
-    vi.spyOn(window, 'prompt').mockReturnValueOnce('第二章')
+    mocks.prompt.mockResolvedValueOnce('第二章')
     await wrapper.get('[data-testid="wb-new-manuscript"]').trigger('click')
     await flushPromises()
     expect(updateSpy).toHaveBeenCalledWith('project-ed1', expect.objectContaining({
@@ -169,14 +175,14 @@ describe('PR-4 Creator manual editor upgrade', () => {
     expect(createdPath).toMatch(/^manuscript\/02-.*\.md$/)
 
     // Create new NPC via asset menu
-    vi.spyOn(window, 'prompt').mockReturnValueOnce('blacksmith')
+    mocks.prompt.mockResolvedValueOnce('blacksmith')
     await wrapper.get('[data-testid="wb-new-asset-toggle"]').trigger('click')
     await wrapper.get('[data-create="npc"]').trigger('click')
     await flushPromises()
     expect(Object.keys(updateSpy.mock.calls[1][1].files || {})[0]).toBe('content/npcs/blacksmith.json')
 
     // Duplicate NPC name must not overwrite existing file
-    vi.spyOn(window, 'prompt').mockReturnValueOnce('guide')
+    mocks.prompt.mockResolvedValueOnce('guide')
     await wrapper.get('[data-testid="wb-new-asset-toggle"]').trigger('click')
     await wrapper.get('[data-create="npc"]').trigger('click')
     await flushPromises()
@@ -184,7 +190,7 @@ describe('PR-4 Creator manual editor upgrade', () => {
     expect(wrapper.find('.wb-error').text()).toContain('content/npcs/guide.json')
 
     // Rename file via tree row button
-    vi.spyOn(window, 'prompt').mockReturnValueOnce('content/npcs/elder.json')
+    mocks.prompt.mockResolvedValueOnce('content/npcs/elder.json')
     const renameButtons = wrapper.findAll('[data-testid="wb-rename-file"]')
     expect(renameButtons.length).toBeGreaterThan(0)
     await renameButtons[renameButtons.length - 1].trigger('click')

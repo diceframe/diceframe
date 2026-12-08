@@ -30,13 +30,19 @@ export interface PageGuideItem {
 }
 
 export interface PageGuideCopy {
-  /** Toggle label, also the accessible name of the guide region. */
+  /** Accessible label and the help panel's title. */
   label: string
+  /** Search across every page's guide. */
+  searchPlaceholder: string
+  /** Shown when the search matches nothing. */
+  noMatches: string
   pages: Record<PageGuideId, readonly PageGuideItem[]>
 }
 
 const zhCN: PageGuideCopy = {
-  label: '本页功能速览',
+  label: '本页帮助',
+  searchPlaceholder: '搜索全部页面的操作…',
+  noMatches: '没有匹配的说明',
   pages: {
     characters: [
       { title: '卡库', text: '跨存档的角色卡，可新建，或用「导入角色卡」「导入酒馆卡」导入。' },
@@ -107,7 +113,9 @@ const zhCN: PageGuideCopy = {
 }
 
 const en: PageGuideCopy = {
-  label: 'What you can do here',
+  label: 'Page help',
+  searchPlaceholder: 'Search every page’s actions…',
+  noMatches: 'No matching help',
   pages: {
     characters: [
       { title: 'Card library', text: 'Character cards shared across saves; create new ones, or use “Import Character Card” and “Import Tavern Card”.' },
@@ -178,7 +186,9 @@ const en: PageGuideCopy = {
 }
 
 const ja: PageGuideCopy = {
-  label: 'このページでできること',
+  label: 'このページのヘルプ',
+  searchPlaceholder: '全ページの操作を検索…',
+  noMatches: '一致する説明はありません',
   pages: {
     characters: [
       { title: 'カードライブラリ', text: 'セーブをまたいで使えるキャラクターカード。新規作成や「キャラクターカードをインポート」「タバーンカードをインポート」で取り込めます。' },
@@ -249,7 +259,9 @@ const ja: PageGuideCopy = {
 }
 
 const de: PageGuideCopy = {
-  label: 'Was du hier tun kannst',
+  label: 'Hilfe zu dieser Seite',
+  searchPlaceholder: 'Aktionen aller Seiten durchsuchen…',
+  noMatches: 'Keine passende Hilfe',
   pages: {
     characters: [
       { title: 'Kartenbibliothek', text: 'Charakterkarten über Spielstände hinweg; neu erstellen oder mit „Charakterkarte importieren“ und „Tavern-Karte importieren“ einbinden.' },
@@ -320,7 +332,9 @@ const de: PageGuideCopy = {
 }
 
 const ru: PageGuideCopy = {
-  label: 'Что здесь можно сделать',
+  label: 'Помощь по странице',
+  searchPlaceholder: 'Поиск действий по всем страницам…',
+  noMatches: 'Подходящей справки нет',
   pages: {
     characters: [
       { title: 'Библиотека карт', text: 'Карты персонажей для всех сохранений; создавайте новые или импортируйте через «Импорт карточки персонажа» и «Импортировать карточку Tavern».' },

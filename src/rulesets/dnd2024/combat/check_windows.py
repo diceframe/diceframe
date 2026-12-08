@@ -35,6 +35,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from src.engine.dice_identity import dice_for
 from src.engine.player_control import is_ai_controlled
 from src.engine.world.contracts import clock_minutes
 from src.rulesets.dnd2024.features.attack_declarations import unarmed_option
@@ -1157,6 +1158,8 @@ class CombatCheckWindowsMixin:
         self, instance: Any, combat: dict[str, Any], decision: dict[str, Any],
         intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]:
+        # 窗口骰属于窗口主人，不属于提交这次决策的人（Lucky / Cutting Words）。
+        rng = dice_for(instance, rng, str(decision.get("window_owner_id") or ""))
         entry = WINDOW_REGISTRY[str(decision["window_code"])]
         events: list[dict[str, Any]] = [{
             "type": "dnd2024.decision.cleared", "decision_id": decision["decision_id"],
@@ -1748,7 +1751,7 @@ class CombatCheckWindowsMixin:
         spent = intent["option"] == "spend"
         if spent:
             owner_id = str(decision["window_owner_id"])
-            die = int(rng.randint(1, int(decision["damage_sides"])))
+            die = int(dice_for(instance, rng, owner_id).randint(1, int(decision["damage_sides"])))
             events.append({
                 "type": "dnd2024.class_resource.spent", "actor_id": owner_id,
                 "resource_id": entry.resource_id,
