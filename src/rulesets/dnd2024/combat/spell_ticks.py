@@ -1,0 +1,104 @@
+"""Turn-start persistent-effect ticks, owned by the D&D combat authority.
+
+Searing Smite is two payments in one spell: an extra 1d6 Fire on the hit, then
+"at the start of each of its turns ... 1d6 Fire damage and then a Constitution
+saving throw".  The state written on the hit already carries that second
+payment (``ongoing_effects.stamp_persistent_effect``); this module is the edge
+that pays it out.
+
+Two things make the start edge its own place rather than a flag on the end
+edge:
+
+* the order is reversed.  Acid Arrow settles at ``holder_turn_end`` **after**
+the repeat save, so a save that ended it is not paid; Searing Smite settles
+**before** the save, because the text says the target burns and only then gets
+to shake it off.  Sharing one entry point would force one of the two to lie.
+* a turn end belongs to the actor who is leaving; a turn start belongs to the
+one arriving, and every path that arrives (first actor of a combat, a normal
+turn, Thief's second turn) already funnels through
+``resolution._turn_start_events``.  Putting the tick anywhere else means one
+of those paths silently misses it.
+
+The actor's own three registration-order effects (Survivor regen, Heroic
+Warrior, recharge) live here too, as one call: they are three lines whose only
+meaning is their order, and the two files that would otherwise hold them are
+already at the size ratchet.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+
+class CombatSpellTicksMixin:
+    """S0-SP8：持续效果在回合开始那一边的结算。"""
+
+    __slots__ = ()
+
+    if TYPE_CHECKING:
+        # 这三个由 `resolution` / `ongoing_effects` 提供，顺序即语义。
+        def _turn_start_regen_events(self, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
+        def _turn_start_heroic_events(self, actor: dict[str, Any]) -> list[dict[str, Any]]: ...
+        def _turn_start_recharge_events(
+            self, actor: dict[str, Any], rng: Any,
+        ) -> list[dict[str, Any]]: ...
+        def _persistent_tick_events(
+            self, instance: Any, combat: dict[str, Any], actor_id: str, rng: Any,
+            *, prior_events: Any = (), at: str = "holder_turn_end",
+        ) -> list[dict[str, Any]]: ...
+        def _save_repeat_events(
+            self, instance: Any, combat: dict[str, Any], actor_id: str, rng: Any,
+            *, pending: Any = None, at: str = "holder_turn_end",
+        ) -> list[dict[str, Any]]: ...
+
+    def _turn_start_actor_events(
+        self, actor: dict[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]:
+        """这个生物自己的三件回合开始事，按注册顺序。
+
+        Survivor 的再生排第一、Heroic Warrior 排第二、充能在第三——它们
+        各自的用例都锁着位置，合并调用不能改顺序，所以整段一起搬。
+        """
+
+        return [
+            *self._turn_start_regen_events(actor),
+            *self._turn_start_heroic_events(actor),
+            *self._turn_start_recharge_events(actor, rng),
+        ]
+
+    def _turn_start_persistent_events(
+        self, instance: Any, combat: dict[str, Any] | None,
+        actor: dict[str, Any], rng: Any,
+    ) -> list[dict[str, Any]]:
+        """回合开始：先付持续伤害，再做重复豁免。
+
+        顺序是规则原文的（"takes 1d6 Fire damage **and then** makes a
+        Constitution saving throw"），不是实现偏好。反过来会让目标在燃烧
+        之前就有机会逃脱，而两个事件都"存在"——只有位置能区分对错。
+
+        重复豁免可能打开一个投骰窗口并在此处暂停；付款已经落地，续跑的是
+        豁免那一半，所以 `pending` 不带 tick 行。
+        """
+
+        actor_id = str(actor["actor_id"])
+        if combat is None:
+            # 战斗开始的那一刻还没有 combat 聚合：首个角色的回合开始不结算
+            # 持续伤害，与光环同一条理由——`_actor_view` 没有战斗可读。
+            return []
+        events = self._persistent_tick_events(
+            instance, combat, actor_id, rng, at="holder_turn_start",
+        )
+        # tick 可能已经把它打倒了：0 HP 的生物不再掷豁免。伤害只能从刚产出的
+        # 事件里累加——结算阶段状态还没落地，重新取视图读到的仍是旧 HP。
+        dealt = sum(
+            -int(event.get("delta", 0) or 0)
+            for event in events
+            if event.get("type") == "resource.changed"
+            and event.get("target_id") == actor_id
+        )
+        if int(actor.get("hp", 0) or 0) - dealt <= 0:
+            return events
+        events.extend(self._save_repeat_events(
+            instance, combat, actor_id, rng, at="holder_turn_start",
+        ))
+        return events
