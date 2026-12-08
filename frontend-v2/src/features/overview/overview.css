@@ -726,6 +726,13 @@
   box-shadow: var(--df-shadow-strong);
   backdrop-filter: blur(14px);
 }
+/* The tools panel is taller than the card and opens upward; the card's
+   overflow:hidden would slice its top. Only the open card lets it out, and it
+   must paint above the following rows of the grid. */
+.overview-page .game-card:has(.overview-game-tools[open]) {
+  overflow: visible;
+  z-index: 40;
+}
 .overview-page .game-grid.is-list { grid-template-columns: minmax(0, 1fr); }
 .overview-page .game-grid.is-list .game-card { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 190px; }
 .overview-page .game-grid.is-list .game-card > .game-card-art { right: auto; width: 220px; }
