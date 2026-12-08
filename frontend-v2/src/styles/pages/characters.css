@@ -1354,3 +1354,239 @@
   font-size: 0.85rem;
   letter-spacing: .04em;
 }
+
+
+/* Grid cards: the portrait fills the upper half and fades into the card
+   surface, so the name and the action buttons stay readable on the body. */
+.characters-page .character-library-grid.view-grid .library-character-card {
+  overflow: hidden;
+  gap: 0;
+  min-height: 336px;
+  padding: 0;
+}
+
+.characters-page .view-grid .library-character-card .char-portrait-wrap {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 0;
+  display: block;
+  width: auto;
+  height: 150px;
+}
+
+.characters-page .view-grid .library-character-card .portrait-edit-button {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border-radius: 0;
+}
+
+.characters-page .view-grid .library-character-card .portrait-edit-button .portrait-image {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+  border-radius: 0;
+  /* Fade the portrait itself into the card surface: no overlay, so the
+     hover hint and the light theme both stay clean. */
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 54%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 54%, transparent 100%);
+}
+
+.characters-page .view-grid .library-character-card .portrait-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.characters-page .view-grid .library-character-card .character-card-summary {
+  gap: 6px;
+  padding: 0 12px;
+}
+
+.characters-page .view-grid .library-character-card .library-card-copy {
+  position: relative;
+  z-index: 1;
+  padding-top: 132px;
+}
+
+.characters-page .view-grid .library-character-card .actions {
+  position: relative;
+  z-index: 1;
+  margin-top: auto;
+  padding: 10px 12px 12px;
+}
+
+.characters-page .view-grid .library-character-card .card-select {
+  top: 10px;
+  right: 10px;
+}
+
+.characters-page .view-grid .library-character-card .char-card-level-seal {
+  top: 10px;
+  left: 10px;
+}
+
+
+/* Sort control: the native select is wrapped in the page's control box so it
+   matches the search field and the view switch instead of the browser chrome. */
+.characters-page .character-sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--df-border-soft);
+  border-radius: 9px;
+  background: var(--df-control-bg);
+  color: var(--df-text-muted);
+  transition: border-color .16s ease, background-color .16s ease;
+}
+
+.characters-page .character-sort-control:hover {
+  border-color: color-mix(in srgb, var(--df-interactive) 40%, var(--df-border-soft));
+}
+
+.characters-page .character-sort-control:focus-within {
+  border-color: var(--df-interactive);
+  background: color-mix(in srgb, var(--df-interactive) 6%, var(--df-control-bg));
+}
+
+.characters-page .character-sort-control select {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--df-text);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.characters-page .character-sort-control select:focus {
+  outline: none;
+}
+
+.characters-page .character-sort-chevron {
+  flex: none;
+  color: var(--df-text-muted);
+  pointer-events: none;
+}
+
+
+/* Leave the sort control enough room for its label plus the two icons. */
+.characters-page .character-library-toolbar {
+  grid-template-columns: minmax(210px, 1fr) minmax(176px, max-content) auto minmax(280px, auto);
+}
+
+@media (max-width: 1120px) {
+  .characters-page .character-library-toolbar {
+    grid-template-columns: minmax(200px, 1fr) minmax(168px, max-content) auto;
+  }
+}
+
+@media (max-width: 800px) {
+  .characters-page .character-library-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(160px, max-content) auto;
+  }
+}
+
+
+/* List view: one compact row — thumbnail, readable copy, actions on the right. */
+.characters-page .view-list .library-character-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  min-height: 110px;
+}
+
+.characters-page .view-list .library-character-card .character-card-summary {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  column-gap: 14px;
+  align-items: center;
+}
+
+.characters-page .view-list .library-character-card .char-portrait-wrap {
+  grid-row: 1;
+  width: 92px;
+}
+
+.characters-page .view-list .library-character-card .portrait-edit-button {
+  width: 92px;
+}
+
+.characters-page .view-list .library-character-card .portrait-image {
+  width: 92px !important;
+  height: 92px !important;
+  border-radius: 8px !important;
+}
+
+.characters-page .view-list .library-character-card .library-card-copy {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.characters-page .view-list .library-character-card .library-card-copy h2 {
+  min-height: 0;
+  -webkit-line-clamp: 1;
+}
+
+.characters-page .view-list .library-character-card .card-bg {
+  display: none;
+}
+
+.characters-page .view-list .library-character-card .actions {
+  align-self: center;
+  margin: 0;
+}
+
+.characters-page .view-list .library-character-card .card-select {
+  top: 10px;
+  right: 10px;
+}
+
+
+/* Always-visible avatar edit affordance on library cards: a transparent icon
+   button above the copy layer, so it stays clickable and does not box the art. */
+.characters-page .library-character-card .portrait-edit-badge {
+  position: absolute;
+  z-index: 5;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #fff;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .75));
+  cursor: pointer;
+  transition: background-color .16s ease;
+}
+
+.characters-page .library-character-card .portrait-edit-badge:hover,
+.characters-page .library-character-card .portrait-edit-badge:focus-visible {
+  background: rgba(12, 14, 14, .42);
+}
+
+.characters-page .view-grid .library-character-card .portrait-edit-badge {
+  top: 120px;
+  right: 12px;
+}
+
+.characters-page .view-list .library-character-card .portrait-edit-badge {
+  top: 74px;
+  left: 74px;
+}
+
+/* The avatar itself already opens the editor; the hover pill was redundant. */
+.characters-page .library-character-card .portrait-edit-button > span:last-child {
+  display: none;
+}

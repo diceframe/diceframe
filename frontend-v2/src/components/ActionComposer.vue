@@ -334,7 +334,7 @@ onUnmounted(() => {
 .composer-guidance summary:focus-visible { outline: 2px solid var(--df-interactive); outline-offset: 2px; }
 .composer-guidance p { margin: 0 0 8px; line-height: 1.5; overflow-wrap: anywhere; }
 .composer-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
-.quick-actions-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 32px; min-height: 32px; padding: 0 10px; font-size: 12px; line-height: 1; white-space: nowrap; color: var(--df-text-muted); border-color: var(--df-border-soft); background: var(--df-control-bg); }
+.quick-actions-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 12px; line-height: 1; white-space: nowrap; color: var(--df-interactive-strong); border-color: color-mix(in srgb, var(--df-interactive) 36%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 9%, var(--df-control-bg)); }
 .composer { container: action-composer / inline-size; }
 .composer .quick-actions {
   display: flex;

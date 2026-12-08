@@ -53,9 +53,17 @@ const locationIndex = computed(() => new Map(
 const isWorkspace = computed(() => props.variant === 'workspace')
 const isPreview = computed(() => props.variant === 'preview')
 const layoutStyle = computed(() => props.map?.active_map?.layout_style || 'auto')
+// Compatibility: maps that never declared a station presentation keep the
+// classic dot layout in every surface. Station signboards are opt-in, either
+// explicitly (layout_style) or through declared bands / route groups.
+const stationDeclared = computed(() => {
+  const active = props.map?.active_map
+  if (!active) return false
+  return (active.bands?.length ?? 0) > 0 || (active.route_groups?.length ?? 0) > 0
+})
 const isStation = computed(() => (
   layoutStyle.value === 'station'
-  || (layoutStyle.value !== 'dot' && (isWorkspace.value || isPreview.value))
+  || (layoutStyle.value !== 'dot' && stationDeclared.value && (isWorkspace.value || isPreview.value))
 ))
 
 const bands = computed<MapBand[]>(() => props.map?.active_map?.bands || [])

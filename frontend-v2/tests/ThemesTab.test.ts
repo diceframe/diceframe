@@ -35,6 +35,13 @@ describe('plugin themes tab', () => {
     wrapper.unmount()
   })
 
+  it('offers a jump to the theme-filtered marketplace', async () => {
+    const wrapper = mountTab('')
+    await wrapper.get('[data-testid="theme-market-link"]').trigger('click')
+    expect(wrapper.emitted('browse-themes')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('does not show a built-in card as active while a plugin theme applies', () => {
     const wrapper = mountTab('plugin-theme')
     const first = wrapper.findAll('.builtin-theme-card')[0]
