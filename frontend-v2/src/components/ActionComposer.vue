@@ -334,11 +334,27 @@ onUnmounted(() => {
 .composer .composer-head { align-items: center; }
 .composer .composer-title-row { flex: 1; flex-wrap: wrap; align-items: center; }
 .composer .composer-title-row > strong { flex-shrink: 0; white-space: nowrap; }
-.composer-guidance { min-width: 0; color: var(--df-text-muted); font-size: 13px; }
+.composer-guidance { min-width: 0; color: var(--df-text-muted); font-size: 12.5px; }
 .composer-guidance[open] { flex-basis: 100%; }
-.composer-guidance summary { min-height: 30px; padding: 4px; line-height: 20px; cursor: pointer; list-style-position: inside; }
+.composer-guidance summary {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 26px; padding: 2px 10px; margin-left: 2px;
+  border: 1px solid var(--df-border-soft); border-radius: 999px;
+  background: color-mix(in srgb, var(--df-surface-2) 55%, transparent);
+  line-height: 1.2; cursor: pointer; list-style: none;
+}
+.composer-guidance summary::-webkit-details-marker { display: none; }
+.composer-guidance summary::before {
+  content: ''; width: 0; height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform .15s ease;
+}
+.composer-guidance[open] summary::before { transform: rotate(90deg); }
+.composer-guidance summary:hover { color: var(--df-text); border-color: color-mix(in srgb, var(--df-interactive) 45%, var(--df-border-soft)); }
 .composer-guidance summary:focus-visible { outline: 2px solid var(--df-interactive); outline-offset: 2px; }
-.composer-guidance p { margin: 0 0 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.composer-guidance p { margin: 8px 0 8px; line-height: 1.5; overflow-wrap: anywhere; }
 .composer-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
 .quick-actions-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 12px; line-height: 1; white-space: nowrap; color: var(--df-interactive-strong); border-color: color-mix(in srgb, var(--df-interactive) 36%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 9%, var(--df-control-bg)); }
 .composer { container: action-composer / inline-size; }
