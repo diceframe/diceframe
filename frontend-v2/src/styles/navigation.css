@@ -474,8 +474,10 @@
     left: 0;
     right: 0;
     width: 100vw;
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    /* Equal share for every entry: the Worlds link made the fixed 5-column
+       grid wrap onto a second row. */
+    display: flex;
+    align-items: stretch;
     padding: 5px 7px env(safe-area-inset-bottom);
     border-top: 1px solid var(--df-border-soft);
     background: color-mix(in srgb, var(--df-surface-1) 94%, transparent);
@@ -496,6 +498,7 @@
     opacity: .55;
   }
   .mobile-bottom-nav > a {
+    flex: 1 1 0;
     display: grid;
     grid-template-rows: 27px 17px;
     place-items: center;
