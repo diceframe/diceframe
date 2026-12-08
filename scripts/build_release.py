@@ -66,6 +66,7 @@ ROOT_DIRS = [
 ]
 
 FRONTEND_FILES = [
+    ".npmrc",
     "index.html",
     "package-lock.json",
     "package.json",
