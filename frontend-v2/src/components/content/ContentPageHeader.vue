@@ -26,18 +26,17 @@ const showKicker = computed(() => Boolean(props.alwaysShowKicker) || locale.valu
       <div v-if="$slots.leading" class="content-page-heading-leading"><slot name="leading" /></div>
       <div class="content-page-heading-copy">
         <p v-if="showKicker && kicker" class="eyebrow content-page-heading-kicker">{{ kicker }}</p>
-        <div v-if="$slots['title-actions']" class="content-page-heading-title-row">
+        <div class="content-page-heading-title-row">
           <h1 :aria-label="headingAriaLabel">{{ title }}</h1>
           <slot name="title-actions" />
+          <PageGuide v-if="guideId" :guide-id="guideId" />
         </div>
-        <h1 v-else :aria-label="headingAriaLabel">{{ title }}</h1>
         <p v-if="description && !compact" class="view-intro">{{ description }}</p>
         <p v-else-if="description" class="view-intro view-intro-compact">{{ description }}</p>
         <slot name="meta" />
       </div>
     </div>
     <div v-if="$slots.actions" class="content-page-heading-actions"><slot name="actions" /></div>
-    <div v-if="guideId" class="content-page-heading-guide"><PageGuide :guide-id="guideId" /></div>
   </header>
 </template>
 

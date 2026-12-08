@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { SUPPORTED_LOCALES, i18n, type Locale } from '../src/i18n'
 import PageGuide from '../src/components/content/PageGuide.vue'
 import ContentPageHeader from '../src/components/content/ContentPageHeader.vue'
@@ -41,16 +41,19 @@ function mountGuide(guideId: PageGuideId) {
   })
 }
 
-describe('page guide', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    i18n.global.locale.value = 'en'
-  })
+async function openGuide(guideId: PageGuideId) {
+  const wrapper = mountGuide(guideId)
+  await wrapper.get('[data-testid="page-guide-toggle"]').trigger('click')
+  return wrapper
+}
 
+describe('page guide', () => {
   it('describes three controls for every page in every shipped locale', () => {
     for (const locale of SUPPORTED_LOCALES) {
       const copy = pageGuideCopy(locale)
       expect(copy.label.trim()).not.toBe('')
+      expect(copy.searchPlaceholder.trim()).not.toBe('')
+      expect(copy.noMatches.trim()).not.toBe('')
       for (const id of GUIDE_IDS) {
         const items = copy.pages[id]
         expect(items, `${locale}/${id}`).toHaveLength(3)
@@ -86,29 +89,43 @@ describe('page guide', () => {
     }
   })
 
-  it('starts collapsed and remembers an opened page', async () => {
-    const first = mountGuide('library')
-    expect(first.find('[data-testid="page-guide-items"]').isVisible()).toBe(false)
-    expect(first.find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('false')
+  it('opens the page tasks from the help trigger and closes on Escape', async () => {
+    i18n.global.locale.value = 'en'
+    const wrapper = mountGuide('library')
+    expect(wrapper.find('[data-testid="page-guide-panel"]').exists()).toBe(false)
 
-    await first.find('[data-testid="page-guide-toggle"]').trigger('click')
+    await wrapper.get('[data-testid="page-guide-toggle"]').trigger('click')
+    expect(wrapper.get('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.findAll('[data-testid="page-guide-items"] li')).toHaveLength(3)
 
-    expect(first.find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('true')
-    expect(localStorage.getItem('diceframe:page-guide:v1:library')).toBe('1')
-
-    const second = mountGuide('library')
-    expect(second.find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('true')
-
-    // Opening one workspace must not open the others.
-    expect(mountGuide('settings').find('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('false')
+    await wrapper.get('[data-testid="page-guide"]').trigger('keydown.esc')
+    expect(wrapper.find('[data-testid="page-guide-panel"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="page-guide-toggle"]').attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
   })
 
-  it('renders inside the shared page header only when asked', () => {
+  it("searches every workspace's tasks from any page", async () => {
+    i18n.global.locale.value = 'zh-CN'
+    const wrapper = await openGuide('settings')
+
+    await wrapper.get('.page-guide-search').setValue('导入角色卡')
+    const items = wrapper.findAll('[data-testid="page-guide-items"] li')
+    expect(items.length).toBeGreaterThan(0)
+    expect(items[0].text()).toContain('卡库')
+    expect(items[0].text()).toContain('角色')
+
+    await wrapper.get('.page-guide-search').setValue('不存在的功能')
+    expect(wrapper.find('[data-testid="page-guide-items"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('没有匹配的说明')
+    wrapper.unmount()
+  })
+
+  it('renders the trigger inside the shared page header only when asked', () => {
     const withGuide = mount(ContentPageHeader, {
       props: { kicker: 'LIBRARY', title: 'Content', guideId: 'library' },
       global: { plugins: [i18n] },
     })
-    expect(withGuide.find('[data-guide-id="library"]').exists()).toBe(true)
+    expect(withGuide.find('.content-page-heading-title-row [data-guide-id="library"]').exists()).toBe(true)
 
     const withoutGuide = mount(ContentPageHeader, {
       props: { kicker: 'LIBRARY', title: 'Content' },
