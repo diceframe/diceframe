@@ -85,4 +85,31 @@ describe('selectReleaseNotes', () => {
     expect(selectReleaseNotes(aliased, 'zh-CN').language).toBe('zh')
     expect(selectReleaseNotes(aliased, 'de').language).toBe('en')
   })
+
+  it('zh keeps the Chinese part when the language marker is missing', () => {
+    const body = [
+      '# DiceFrame v4.1.0',
+      '',
+      '导语段落。',
+      '',
+      '## 跑团体验',
+      '',
+      '- 中文内容。',
+      '',
+      '## English',
+      '',
+      '### Table experience',
+      '',
+      '- english line.',
+    ].join('\n')
+    const zh = selectReleaseNotes(body, 'zh-CN')
+    expect(zh.language).toBe('zh')
+    expect(zh.text).toContain('跑团体验')
+    expect(zh.text).toContain('中文内容')
+    expect(zh.text).not.toContain('english line')
+    const en = selectReleaseNotes(body, 'en')
+    expect(en.language).toBe('en')
+    expect(en.text).toContain('english line')
+    expect(en.text).not.toContain('中文内容')
+  })
 })
