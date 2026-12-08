@@ -1,5 +1,5 @@
 import { h, ref } from 'vue'
-import { NInput, type DialogOptions, type DialogReactive } from 'naive-ui'
+import { NInput, type DialogOptions } from 'naive-ui'
 import { i18n, type MessageKey } from '@/i18n'
 import { getDialog } from './useNaiveBridge'
 
@@ -25,7 +25,6 @@ export function usePrompt() {
     const api = getDialog()
     return new Promise<string | null>((resolve) => {
       const value = ref(opts.defaultValue || '')
-      let dialog: DialogReactive | undefined
       let settled = false
       const settle = (result: string | null) => {
         if (settled) return
@@ -35,7 +34,7 @@ export function usePrompt() {
       const accept = () => {
         const text = value.value.trim()
         settle(text || null)
-        dialog?.destroy()
+        dialog.destroy()
       }
       const cfg: DialogOptions = {
         title: () => h('div', { class: 'confirm-title' }, opts.title?.trim() || t('confirmTitle')),
@@ -46,6 +45,8 @@ export function usePrompt() {
             autofocus: true,
             'onUpdate:value': (next: string) => { value.value = next },
             onKeydown: (event: KeyboardEvent) => {
+              // 输入法组词时的回车是在选词，不是在确认对话框。
+              if (event.isComposing) return
               if (event.key === 'Enter') {
                 event.preventDefault()
                 accept()
@@ -61,10 +62,9 @@ export function usePrompt() {
         negativeButtonProps: { secondary: true },
         onPositiveClick: () => { accept() },
         onNegativeClick: () => settle(null),
-        onMaskClick: () => settle(null),
         onClose: () => settle(null),
       }
-      dialog = api.warning(cfg)
+      const dialog = api.warning(cfg)
     })
   }
   return { prompt }
