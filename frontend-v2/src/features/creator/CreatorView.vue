@@ -170,7 +170,10 @@ onMounted(loadProjects)
     <section class="creator-hero">
       <div class="creator-hero-copy">
         <p class="creator-hero-kicker">CREATOR STUDIO</p>
-        <h1 class="creator-hero-title">{{ t('creatorHeroTitle') }}</h1>
+        <div class="creator-hero-title-row">
+          <h1 class="creator-hero-title">{{ t('creatorHeroTitle') }}</h1>
+          <PageGuide guide-id="creator" />
+        </div>
         <p class="creator-hero-sub">{{ t('creatorHeroSubtitle') }}</p>
       </div>
       <form class="creator-hero-form" @submit.prevent="startFromHero">
@@ -208,7 +211,6 @@ onMounted(loadProjects)
       </form>
     </section>
 
-    <PageGuide guide-id="creator" />
 
     <!-- ── 我的作品 ── -->
     <section v-if="projects.length" class="creator-myworks" data-testid="creator-myworks">
@@ -289,6 +291,7 @@ onMounted(loadProjects)
 .creator-hero::before { content: ''; position: absolute; inset: 0; background: var(--df-bg-atmosphere-image, none) center/cover; opacity: .07; z-index: 0; pointer-events: none; }
 .creator-hero > * { position: relative; z-index: 1; }
 .creator-hero-kicker { margin: 0 0 .4rem; color: var(--df-interactive-strong); font-size: .7rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+.creator-hero-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .creator-hero-title { margin: 0 0 .4rem; font-family: var(--df-font-title, inherit); font-size: clamp(1.6rem, 3vw, 2.4rem); line-height: 1.18; color: var(--df-accent-strong); }
 .creator-hero-sub { margin: 0; color: var(--df-text-muted); font-size: .92rem; line-height: 1.55; max-width: 54ch; }
 .creator-hero-form { display: grid; gap: .65rem; max-width: 680px; }
