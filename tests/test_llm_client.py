@@ -439,6 +439,127 @@ async def test_length_retry_reports_initial_and_successful_token_budgets(monkeyp
     assert response.token_budget_used == 1024
 
 
+class _UsageResponse(_FakeResponse):
+    def __init__(self, data: dict) -> None:
+        self._data = data
+
+    async def json(self):
+        return self._data
+
+
+class _TruncatingPrimarySession(_FakeSession):
+    """The primary model always hits max_tokens; the fallback completes."""
+
+    def post(self, url, **kwargs):
+        self.calls.append({"url": url, **kwargs})
+        if kwargs["json"]["model"] == "truncating":
+            return _UsageResponse({
+                "choices": [{"finish_reason": "length", "message": {"content": "半截正文"}}],
+                "usage": {"total_tokens": 100},
+            })
+        return _UsageResponse({
+            "choices": [{"finish_reason": "stop", "message": {"content": "完整正文。"}}],
+            "usage": {"total_tokens": 200},
+        })
+
+
+class _UnreportedTruncationSession(_FakeSession):
+    """A truncated reply without a usage block, then a complete one."""
+
+    def post(self, url, **kwargs):
+        self.calls.append({"url": url, **kwargs})
+        if len(self.calls) == 1:
+            return _UsageResponse({
+                "choices": [{"finish_reason": "length", "message": {"content": "半截正文"}}],
+            })
+        return _UsageResponse({
+            "choices": [{"finish_reason": "stop", "message": {"content": "完整正文。"}}],
+            "usage": {"total_tokens": 200},
+        })
+
+
+@pytest.mark.asyncio
+async def test_length_retry_bills_the_truncated_attempts(monkeypatch):
+    """被截断丢弃的尝试已经计费：其 token 累加进成功结果的用量，与协议修复的重试一致。"""
+    session = _LengthThenCompleteSession()
+    provider = ProviderConfig(
+        provider_name="reasoning-model",
+        base_url="https://api.example.com",
+        api_key="test-key",
+        model_name="reasoning-test",
+    )
+    client = LLMClient(providers=[provider], default=provider.provider_name)
+
+    async def fake_get_session():
+        return session
+
+    monkeypatch.setattr(client, "_get_session", fake_get_session)
+    monkeypatch.setattr("src.llm.client.BASE_DELAY", 0.0)
+
+    response = await client.call("system", "user", max_tokens=512)
+
+    # The cut-off attempt reported 512, the accepted one 640.
+    assert response.narration == "完整正文。"
+    assert response.total_tokens == 512 + 640
+
+
+@pytest.mark.asyncio
+async def test_truncated_attempt_on_the_primary_is_billed_with_the_fallback_reply(monkeypatch):
+    session = _TruncatingPrimarySession()
+    providers = [
+        ProviderConfig(
+            provider_name="truncating",
+            base_url="https://a.example",
+            api_key="test-key",
+            model_name="truncating",
+        ),
+        ProviderConfig(
+            provider_name="backup",
+            base_url="https://b.example",
+            api_key="test-key",
+            model_name="complete",
+            fallback=True,
+        ),
+    ]
+    client = LLMClient(providers, "truncating")
+
+    async def fake_get_session():
+        return session
+
+    monkeypatch.setattr(client, "_get_session", fake_get_session)
+    monkeypatch.setattr("src.llm.client.BASE_DELAY", 0.0)
+
+    response = await client.call("system", "user", max_tokens=512)
+
+    assert response.provider_used == "backup"
+    assert response.narration == "完整正文。"
+    # The primary's cut-off reply was paid for although only the fallback's was kept.
+    assert response.total_tokens == 100 + 200
+
+
+@pytest.mark.asyncio
+async def test_truncated_attempt_without_reported_usage_adds_nothing(monkeypatch):
+    session = _UnreportedTruncationSession()
+    provider = ProviderConfig(
+        provider_name="reasoning-model",
+        base_url="https://api.example.com",
+        api_key="test-key",
+        model_name="reasoning-test",
+    )
+    client = LLMClient(providers=[provider], default=provider.provider_name)
+
+    async def fake_get_session():
+        return session
+
+    monkeypatch.setattr(client, "_get_session", fake_get_session)
+    monkeypatch.setattr("src.llm.client.BASE_DELAY", 0.0)
+
+    response = await client.call("system", "user", max_tokens=512)
+
+    # Unreported usage stays unknown; nothing is estimated in its place.
+    assert response.total_tokens == 200
+
+
 @pytest.mark.asyncio
 async def test_call_tools_uses_native_openai_function_calling(monkeypatch):
     session = _ToolOpenAISession()

@@ -2572,6 +2572,18 @@ check_provider_ref      → check_model_reasoning_effort
 
 AI 玩家席位（`src/webui/services/ai_seats.py`）和连接测试自行构造请求，不在这些键的作用范围内。
 
+### 15.6.1 提示词缓存（Prompt Caching）
+
+提示词缓存同样是自动默认值，不是设置项，由 `src/llm/client.py` 负责：`LLMClient` 发出的每条 Anthropic Messages 请求（叙事、流式、工具调用）在系统提示词达到 1024 字符（`_ANTHROPIC_CACHE_MIN_CHARS`）后带一个临时 `cache_control` 断点（此时 `system` 是文本块数组而非纯字符串），工具 schema 序列化后达到同一长度时，最后一个工具 schema 上也带一个。缓存写入与缓存读取的输入 token 都计入已计费输入，命中缓存的请求同样上报其输入。
+
+断点能否被识别由端点决定，`_anthropic_post` 只对明确的拒绝做协商：
+
+- 带断点的请求被 `400` / `422` 拒绝时，去掉断点重发一次。
+- 只有重发不再被拒，才把该供应商记为不支持提示词缓存；其它原因的拒绝（例如输出预算超过模型上限）不会永久关闭缓存。
+- 其它状态码照常走既有重试；不带断点的请求从不重发。
+
+连接测试自行构造请求，不带断点。
+
 ---
 
 # 16. LLM 返回后的 Stale Fence
