@@ -23,7 +23,15 @@ if str(ROOT) not in sys.path:
 
 import scripts.spell_coverage as spell_coverage
 
+# 矩阵是维护者内部文档，不随仓库分发；没有它的检出（如 CI）跳过这两条
+# 「钉住真实文件」的测试。合成矩阵的解析测试不受影响，继续全量运行。
+requires_shipped_matrix = pytest.mark.skipif(
+    not spell_coverage.GAP_MATRIX.exists(),
+    reason="maintainer-internal SPELL_GAP_MATRIX.md is not distributed with this checkout",
+)
 
+
+@requires_shipped_matrix
 def test_the_shipped_matrix_and_catalogs_produce_a_report() -> None:
     report = spell_coverage.build_report()
 
@@ -34,6 +42,7 @@ def test_the_shipped_matrix_and_catalogs_produce_a_report() -> None:
     assert report["totals"]["effects_not_in_catalog"] == []
 
 
+@requires_shipped_matrix
 def test_every_undeclared_spell_has_a_bucket() -> None:
     """矩阵自称"无重复无遗漏"；漏一条，那一条就永远不会出现在排期里。"""
 

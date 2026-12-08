@@ -3,7 +3,7 @@
 - Status: Accepted (local implementation; unreleased)
 - Date: 2026-11-28
 
-> 2026-11-28 维护者授权集成验收角色裁定，按本草案 Decision（ROAD 加法方案）Accept。施工计划见 [FVTT_COMPAT_WORKPLAN.md](../internal/FVTT_COMPAT_WORKPLAN.md) §3.1。依赖本决策的任务（combat-01 等）自此解锁。
+> 2026-11-28 维护者授权集成验收角色裁定，按本草案 Decision（ROAD 加法方案）Accept。施工计划属于维护者内部工作文档。依赖本决策的任务（combat-01 等）自此解锁。
 
 ## Context
 

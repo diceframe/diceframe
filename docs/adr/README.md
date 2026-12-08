@@ -14,9 +14,9 @@ ADR 用来记录“为什么做出一个长期架构决定”，不是所有 PR 
 
 资源恢复 authority 见 [ADR-0012：资源恢复的服务端 authority](0012-resource-recovery-authority.md)（本地实现，尚未发布）。
 
-DF Agent 的统一应用动作目录、动态 descriptor、有限服务端授权与领域 authority 边界见 [ADR-0011：应用动作与 Agent 委托](0011-application-actions-and-agent-delegation.md)（`Accepted`，本地实现，尚未发布）。当前实现范围和剩余边界见 [DF_AGENT_IMPLEMENTATION.md](../internal/design/DF_AGENT_IMPLEMENTATION.md) 与 [DF_AGENT_CAPABILITY_EVOLUTION.md](../internal/design/DF_AGENT_CAPABILITY_EVOLUTION.md)。
+DF Agent 的统一应用动作目录、动态 descriptor、有限服务端授权与领域 authority 边界见 [ADR-0011：应用动作与 Agent 委托](0011-application-actions-and-agent-delegation.md)（`Accepted`，本地实现，尚未发布）。ADR-0011 的行为契约即公开权威边界；更细的实现与演进记录属于维护者内部文档，不随本仓库分发。
 
-[ADR-0010：GAL 作为第一个非跑团玩法](0010-gal-first-non-trpg-gameplay.md) — `Accepted`；gal 立项与八项边界决策（定位、组合式实现、好感度模块、推进模式、节点权威、transport 声明、立绘资产、合规边界）。施工顺序见[轨道 P 计划](../internal/GAL_TRACK_PLAN.md)。
+[ADR-0010：GAL 作为第一个非跑团玩法](0010-gal-first-non-trpg-gameplay.md) — `Accepted`；gal 立项与八项边界决策（定位、组合式实现、好感度模块、推进模式、节点权威、transport 声明、立绘资产、合规边界）。施工顺序记录于维护者内部轨道计划，不随本仓库分发。
 
 [ADR-0013：玩法包边界](0013-gameplay-packages.md) — `Accepted`；gal、经营等玩法独立成 `src/gameplays/<mode>` 包，玩法注册表、回合驱动与 `/play` 视图按玩法分发；修订 ADR-0010 §2 / §4 的落点。
 
@@ -28,7 +28,7 @@ DF Agent 的统一应用动作目录、动态 descriptor、有限服务端授权
 
 - [ADR-0005：通用底座、玩法拼装与具体游戏](0005-composable-game-platform.md) — 拆能力部分 `Accepted`（轨道 R 已落地）；组合层部分保持 `Proposed`，触发条件已满足（见 ADR-0010），契约从实现中归纳。
 
-- [ADR-0016：战术场景与战斗位置归属](0016-tactical-scene-position-authority.md) — `Proposed`；Token 位置按“战斗中 / 非战斗”划分 authority（非战斗归场景槽位，战斗中的参战者归规则集 combat state）；二维坐标采用加法方案（`position_mode: "grid"`、`board`、`spatial_position`），不改旧存档的事件形状；规则集不 import 场景模块。施工计划见 [FVTT_COMPAT_WORKPLAN.md](../internal/FVTT_COMPAT_WORKPLAN.md)。
+- [ADR-0016：战术场景与战斗位置归属](0016-tactical-scene-position-authority.md) — `Proposed`；Token 位置按“战斗中 / 非战斗”划分 authority（非战斗归场景槽位，战斗中的参战者归规则集 combat state）；二维坐标采用加法方案（`position_mode: "grid"`、`board`、`spatial_position`），不改旧存档的事件形状；规则集不 import 场景模块。施工计划属于维护者内部工作文档。
 
 ## 什么时候需要 ADR
 
