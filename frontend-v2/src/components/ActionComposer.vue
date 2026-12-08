@@ -6,6 +6,7 @@ import { MicOutline, StopCircleOutline, CloseOutline, ChevronDownOutline, Chevro
 import { api, ApiError } from '@/api/client'
 import type { ActionSubmitResponse, GameDetail, Player } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
+import { hasFinePointer, primaryModifierLabel } from '@/utils/platformKey'
 import { appendDictated, asrLanguageFor, initializeAsr, useVoiceInput, voiceInputSupported } from '@/utils/asr'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import ActionCheckOptions from '@/features/play/ActionCheckOptions.vue'
@@ -58,6 +59,11 @@ let disposed = false
 
 const own = computed(() => props.detail.multiplayer?.submitted_actions?.find(a => a.user_id === props.userId))
 const hint = computed(() => props.detail.solo_mode ? t('soloHint') : own.value ? t('submittedHint', { count: own.value.revision_count || 1 }) : t('defaultHint'))
+// 桌面端把键盘提交方式写进占位符；触屏设备没有物理键盘，保持原文案。
+const submitModifier = primaryModifierLabel()
+const actionPlaceholder = computed(() => (hasFinePointer()
+  ? t('actionPlaceholderShortcut', { modifier: submitModifier })
+  : t('actionPlaceholder')))
 const defaultQuickActions = computed(() => [
   { text: t('quickObserve'), icon: Eye },
   { text: t('quickExplore'), icon: Compass },
@@ -299,7 +305,7 @@ onUnmounted(() => {
     <div class="composer-row" :class="{ 'has-dictation': micAvailable, 'has-skill': skills.length > 0 }">
       <div class="composer-input" data-testid="composer-input">
         <div class="composer-description">
-          <textarea ref="textarea" v-model="text" :disabled="locked" :placeholder="t('actionPlaceholder')" @keydown.ctrl.enter.prevent="submit()" @keydown.meta.enter.prevent="submit()" />
+          <textarea ref="textarea" v-model="text" :disabled="locked" :placeholder="actionPlaceholder" @keydown.ctrl.enter.prevent="submit()" @keydown.meta.enter.prevent="submit()" />
           <button
             v-if="micAvailable"
             type="button"
@@ -328,11 +334,27 @@ onUnmounted(() => {
 .composer .composer-head { align-items: center; }
 .composer .composer-title-row { flex: 1; flex-wrap: wrap; align-items: center; }
 .composer .composer-title-row > strong { flex-shrink: 0; white-space: nowrap; }
-.composer-guidance { min-width: 0; color: var(--df-text-muted); font-size: 13px; }
+.composer-guidance { min-width: 0; color: var(--df-text-muted); font-size: 12.5px; }
 .composer-guidance[open] { flex-basis: 100%; }
-.composer-guidance summary { min-height: 30px; padding: 4px; line-height: 20px; cursor: pointer; list-style-position: inside; }
+.composer-guidance summary {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 26px; padding: 2px 10px; margin-left: 2px;
+  border: 1px solid var(--df-border-soft); border-radius: 999px;
+  background: color-mix(in srgb, var(--df-surface-2) 55%, transparent);
+  line-height: 1.2; cursor: pointer; list-style: none;
+}
+.composer-guidance summary::-webkit-details-marker { display: none; }
+.composer-guidance summary::before {
+  content: ''; width: 0; height: 0;
+  border-left: 5px solid currentColor;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform .15s ease;
+}
+.composer-guidance[open] summary::before { transform: rotate(90deg); }
+.composer-guidance summary:hover { color: var(--df-text); border-color: color-mix(in srgb, var(--df-interactive) 45%, var(--df-border-soft)); }
 .composer-guidance summary:focus-visible { outline: 2px solid var(--df-interactive); outline-offset: 2px; }
-.composer-guidance p { margin: 0 0 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.composer-guidance p { margin: 8px 0 8px; line-height: 1.5; overflow-wrap: anywhere; }
 .composer-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
 .quick-actions-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 12px; line-height: 1; white-space: nowrap; color: var(--df-interactive-strong); border-color: color-mix(in srgb, var(--df-interactive) 36%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 9%, var(--df-control-bg)); }
 .composer { container: action-composer / inline-size; }
