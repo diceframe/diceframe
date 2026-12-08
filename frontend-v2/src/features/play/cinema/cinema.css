@@ -1,0 +1,56 @@
+/* 阅读（影院）模式：隐藏两侧面板、叙事项居中成书页宽度、HUD 低透明度悬停恢复。
+   所有选择器都限定在 .play-cinema 且比基线规则多一级类，避免影响普通布局。 */
+
+.play-page.play-page-immersive.play-cinema .play-nav-action[data-testid='play-cinema-toggle'] {
+  color: var(--df-accent-strong);
+  border-color: color-mix(in srgb, var(--df-accent-strong) 45%, var(--df-border-soft));
+}
+
+.play-page.play-page-immersive.play-cinema .play-sidebar-drawer,
+.play-page.play-page-immersive.play-cinema .play-party-dock,
+/* GM 工作台是第三列；不隐藏它，单列网格会把这条面板甩到叙事下方。 */
+.play-page.play-page-immersive.play-cinema .play-control-rail {
+  display: none;
+}
+
+@media (min-width: 801px) {
+  .play-page.play-page-immersive.play-cinema .play-layout,
+  .play-page.play-page-immersive.play-cinema .play-layout.no-console,
+  .play-page.play-page-immersive.play-cinema .play-layout.rail-collapsed,
+  .play-page.play-page-immersive.play-cinema .play-layout.gm-tools-open {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'story';
+  }
+}
+
+.play-page.play-page-immersive.play-cinema .play-story-column {
+  width: 100%;
+  max-width: 820px;
+  margin-inline: auto;
+}
+
+.play-page.play-page-immersive.play-cinema .play-main {
+  background: radial-gradient(120% 80% at 50% 0%, transparent 35%, color-mix(in srgb, var(--df-canvas) 55%, transparent));
+}
+
+/* HUD 退到低存在感，悬停或聚焦时恢复；阅读模式的退出按钮仍在其中。 */
+.play-page.play-page-immersive.play-cinema .play-hud {
+  opacity: .4;
+  transition: opacity .25s ease;
+}
+.play-page.play-page-immersive.play-cinema .play-hud:hover,
+.play-page.play-page-immersive.play-cinema .play-hud:focus-within {
+  opacity: 1;
+}
+
+/* 叙事换成书页字体与行距：中文衬线、更松的呼吸感。 */
+.play-page.play-page-immersive.play-cinema .message-copy .chat-gm {
+  font-family: var(--df-font-title);
+  font-size: 17px;
+  line-height: 1.95;
+  letter-spacing: .01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play-page.play-page-immersive.play-cinema .play-hud { transition: none; }
+}
