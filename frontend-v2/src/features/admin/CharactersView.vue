@@ -158,9 +158,9 @@ const wizardChain = ref<{
   targetLevel: number
 } | null>(null)
 const professionalEdit = ref<ProfessionalEditTarget | null>(null)
-const professionalEditHostRef = ref<{ confirmDiscard?: () => boolean } | null>(null)
-function closeProfessionalEdit() {
-  if (professionalEditHostRef.value?.confirmDiscard && !professionalEditHostRef.value.confirmDiscard()) return
+const professionalEditHostRef = ref<{ confirmDiscard?: () => Promise<boolean> } | null>(null)
+async function closeProfessionalEdit() {
+  if (professionalEditHostRef.value?.confirmDiscard && !(await professionalEditHostRef.value.confirmDiscard())) return
   professionalEdit.value = null
 }
 const showWizard = ref(false)

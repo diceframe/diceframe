@@ -5,9 +5,11 @@ import { saveCanonicalDfConfig, testTownAiProvider } from '../api'
 import { townSound } from '../sound'
 import { useTownStore } from '../store'
 import type { TownAiProviderSummary } from '../types'
+import { useConfirm } from '@/composables/useConfirm'
 import TownIcon from './TownIcon.vue'
 
 const store = useTownStore()
+const { confirm } = useConfirm()
 const router = useRouter()
 
 type AiModalTab = 'routing' | 'providers'
@@ -219,7 +221,7 @@ async function handleSaveProvider() {
 async function handleDeleteProvider() {
   const targetId = editingProviderId.value
   if (!targetId || savingProvider.value) return
-  if (!window.confirm(store.copy.v4.aiDeleteProviderConfirm)) return
+  if (!(await confirm({ content: store.copy.v4.aiDeleteProviderConfirm }))) return
   savingProvider.value = true
   testStatus.value = 'none'
   try {

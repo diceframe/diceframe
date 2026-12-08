@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { api, errorMessage } from '@/api/client'
+import { useConfirm } from '@/composables/useConfirm'
 import type {
   CharacterClassFeature,
   CharacterClassResource,
@@ -64,6 +65,7 @@ const busy = ref(false)
 const failure = ref('')
 const zh = computed(() => props.language.toLowerCase().startsWith('zh'))
 const text = (cn: string, en: string) => zh.value ? cn : en
+const { confirm } = useConfirm()
 const canonical = computed<JsonObject>(() => {
   const value = props.character.ruleset_character
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -530,26 +532,26 @@ function restoreProfileSnapshot(): void {
   } catch { /* ignore */ }
 }
 
-function confirmDiscard(): boolean {
+async function confirmDiscard(): Promise<boolean> {
   if (!profileDirty.value) return true
-  if (!window.confirm(text('人物资料有未保存的修改，确定关闭并放弃修改？', 'You have unsaved profile changes. Close without saving?'))) {
+  if (!(await confirm({ content: text('人物资料有未保存的修改，确定关闭并放弃修改？', 'You have unsaved profile changes. Close without saving?') }))) {
     return false
   }
   restoreProfileSnapshot()
   return true
 }
 
-function switchTab(next: Tab): void {
+async function switchTab(next: Tab): Promise<void> {
   if (next === activeTab.value) return
   if (activeTab.value === 'profile' && profileDirty.value) {
-    if (!window.confirm(text('人物资料有未保存的修改，确定离开并放弃修改？', 'You have unsaved profile changes. Leave without saving?'))) return
+    if (!(await confirm({ content: text('人物资料有未保存的修改，确定离开并放弃修改？', 'You have unsaved profile changes. Leave without saving?') }))) return
     restoreProfileSnapshot()
   }
   activeTab.value = next
 }
 
-function handleCancel(): void {
-  if (!confirmDiscard()) return
+async function handleCancel(): Promise<void> {
+  if (!(await confirmDiscard())) return
   emit('cancel')
 }
 

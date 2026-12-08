@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useLocale } from '@/composables/useLocale'
+import { useConfirm } from '@/composables/useConfirm'
 import { creatorSyncCopy } from '../copy'
 import { creatorEditorCopy } from '../editorCopy'
 import { renderSafeMarkdown } from '@/utils/markdown'
@@ -33,6 +34,7 @@ const { locale } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
 const syncCopy = computed(() => creatorSyncCopy(locale.value))
 const editorCopy = computed(() => creatorEditorCopy(locale.value))
+const { confirm } = useConfirm()
 
 const paths = computed(() => manuscriptPaths(props.files))
 const selectedPath = ref(paths.value[0] || '')
@@ -53,9 +55,9 @@ const externalUpdatePending = ref(false)
 const selectedText = computed(() => props.files[selectedPath.value] || '')
 const isDirty = computed(() => viewMode.value !== 'read' && Boolean(selectedPath.value) && draft.value !== selectedText.value)
 
-function confirmDiscard(): boolean {
+async function confirmDiscard(): Promise<boolean> {
   if (!isDirty.value) return true
-  return window.confirm(editorCopy.value.discardManuscriptLeave)
+  return await confirm({ content: editorCopy.value.discardManuscriptLeave })
 }
 
 watch(paths, next => {
@@ -70,9 +72,9 @@ watch(selectedPath, () => {
   editBaseText.value = selectedText.value
   externalUpdatePending.value = false
 })
-watch(() => props.activePath, path => {
+watch(() => props.activePath, async path => {
   if (!path || !paths.value.includes(path) || path === selectedPath.value) return
-  if (!confirmDiscard()) {
+  if (!(await confirmDiscard())) {
     emit('update:activePath', selectedPath.value)
     return
   }
@@ -148,16 +150,16 @@ const sections = computed(() => parseSections(activeText.value).map(section => (
 const outlineItems = computed(() => sections.value.filter(section => section.level >= 2))
 const changedLines = computed(() => (activeDiff.value ? changedHunks(activeDiff.value.lines) : []))
 
-function select(path: string) {
+async function select(path: string) {
   if (path === selectedPath.value) return
-  if (isDirty.value && !window.confirm(editorCopy.value.discardManuscriptSwitch)) return
+  if (isDirty.value && !(await confirm({ content: editorCopy.value.discardManuscriptSwitch }))) return
   selectedPath.value = path
   emit('update:activePath', path)
 }
 
-function setMode(mode: ViewMode) {
+async function setMode(mode: ViewMode) {
   if (mode === 'read' && isDirty.value) {
-    if (!window.confirm(editorCopy.value.discardManuscriptReturnRead)) return
+    if (!(await confirm({ content: editorCopy.value.discardManuscriptReturnRead }))) return
   }
   if (viewMode.value === 'read' && mode !== 'read') {
     draft.value = selectedText.value
@@ -263,8 +265,8 @@ function jumpToSection(startLine: number, index: number) {
   el.scrollTop = Math.max(0, startLine * 22 - 40)
 }
 
-function remove(path: string) {
-  if (!window.confirm(zh.value ? `确定删除稿件 ${path}？` : `Delete ${path}?`)) return
+async function remove(path: string) {
+  if (!(await confirm({ content: zh.value ? `确定删除稿件 ${path}？` : `Delete ${path}?` }))) return
   emit('delete', path)
 }
 

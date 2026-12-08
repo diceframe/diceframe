@@ -4,6 +4,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import { NButton, NIcon } from 'naive-ui'
 import { MapOutline, OptionsOutline, GameControllerOutline, BuildOutline } from '@vicons/ionicons5'
 import { useLocale } from '@/composables/useLocale'
+import { useConfirm } from '@/composables/useConfirm'
 import { creatorCopy } from './copy'
 import type { CreatorCardId, CreatorPackageExportMode } from './copy'
 import ContentTextReviewDialog from '@/features/content-review/ContentTextReviewDialog.vue'
@@ -16,6 +17,7 @@ import type { CreatorProjectSummary } from '@/api/creator'
 
 const { t, locale } = useLocale()
 const copy = computed(() => creatorCopy(locale.value))
+const { confirm } = useConfirm()
 const router = useRouter()
 
 function openStudio(project: CreatorProjectSummary, initialPrompt?: string) {
@@ -131,7 +133,7 @@ function inferKindId(project: CreatorProjectSummary): CreatorTemplateId {
 }
 
 async function deleteProjectFromList(id: string) {
-  if (!window.confirm(copy.value.projectDeleteConfirm)) return
+  if (!(await confirm({ content: copy.value.projectDeleteConfirm }))) return
   try {
     await creatorApi.delete(id)
     projects.value = projects.value.filter(p => p.id !== id)

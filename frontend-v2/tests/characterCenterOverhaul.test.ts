@@ -1,11 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ api: vi.fn() }))
+const mocks = vi.hoisted(() => ({ api: vi.fn(), confirm: vi.fn() }))
 
 vi.mock('../src/api/client', () => ({
   api: mocks.api,
   errorMessage: (cause: unknown) => String((cause as Error)?.message || cause),
+}))
+
+vi.mock('../src/composables/useConfirm', () => ({
+  useConfirm: () => ({ confirm: mocks.confirm }),
 }))
 
 import ProfessionalCharacterCenter from '../src/features/rulesets/ProfessionalCharacterCenter.vue'
@@ -45,6 +49,7 @@ const fighterSheet = {
 describe('PR-7 Professional Character Center overhaul', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    mocks.confirm.mockReset().mockResolvedValue(true)
     mocks.api.mockReset().mockImplementation((path: string) => (
       String(path).endsWith('/rest/options')
         ? Promise.resolve({ ok: true, rest_options: { land_terrain: null, free_cast: [], short_recovery: [] } })
@@ -151,17 +156,18 @@ describe('PR-7 Professional Character Center overhaul', () => {
     expect((wrapper.get('input[required]').element as HTMLInputElement).value).toBe('莱因哈特·改')
     expect(wrapper.find('[data-testid="profile-dirty-dot"]').exists()).toBe(true)
 
-    // Tab switch guard
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false)
+    // Tab switch guard（主题化 useConfirm，不再走原生 window.confirm）
+    mocks.confirm.mockResolvedValueOnce(false)
     await wrapper.get('[data-tab="overview"]').trigger('click')
-    expect(confirmSpy).toHaveBeenCalledOnce()
+    await flushPromises()
+    expect(mocks.confirm).toHaveBeenCalledOnce()
     expect(wrapper.get('[data-tab="profile"]').classes()).toContain('active')
 
     // Exposed confirmDiscard guards Modal close even if rest session moved activeTab
-    confirmSpy.mockReturnValueOnce(false)
-    const vm = wrapper.vm as unknown as { confirmDiscard: () => boolean }
-    expect(vm.confirmDiscard()).toBe(false)
-    confirmSpy.mockReturnValueOnce(true)
-    expect(vm.confirmDiscard()).toBe(true)
+    mocks.confirm.mockResolvedValueOnce(false)
+    const vm = wrapper.vm as unknown as { confirmDiscard: () => Promise<boolean> }
+    expect(await vm.confirmDiscard()).toBe(false)
+    mocks.confirm.mockResolvedValueOnce(true)
+    expect(await vm.confirmDiscard()).toBe(true)
   })
 })
