@@ -51,6 +51,9 @@ dist/
 .codex/
 docs/RELEASE_*.md
 docs/I18N_PLAN_*.md
+# 维护者内部工作区：除边界声明 README 外一律不入库，防止施工计划/设计草案/任务书进入公共仓库
+docs/internal/*
+!docs/internal/README.md
 
 # Local environment / secrets
 .env

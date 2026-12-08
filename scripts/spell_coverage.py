@@ -76,6 +76,13 @@ def _load_buckets() -> dict[str, set[str]]:
     returning an empty bucket would report "nothing missing" for a whole phase.
     """
 
+    if not GAP_MATRIX.exists():
+        raise SystemExit(
+            "SPELL_GAP_MATRIX.md is a maintainer-internal document and is not "
+            "distributed with this repository. Run this script from a maintainer "
+            "checkout that has docs/internal/design/SPELL_GAP_MATRIX.md; see "
+            "docs/internal/README.md for the quarantine boundary."
+        )
     buckets: dict[str, set[str]] = {}
     current: str | None = None
     for line in GAP_MATRIX.read_text(encoding="utf-8").splitlines():

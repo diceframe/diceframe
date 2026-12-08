@@ -92,9 +92,8 @@ Agent 在一次框架运行内累计各 HTTP 尝试实际报告的用量（含�
 - `src/webui/services/assistant_authorization.py`
 - `src/webui/services/assistant_ruleset_tools.py`
 - `src/webui/routes/assistant_agent.py`
-- `docs/internal/design/DF_AGENT_IMPLEMENTATION.md`
-- `docs/internal/design/DF_AGENT_CAPABILITY_EVOLUTION.md`
-- `docs/internal/design/DF_AGENT_DELETE_POLICY.md`
+
+更详细的设计与能力演进记录属于维护者内部工作文档，不随本仓库分发；上述源码入口与本 ADR 的行为契约即公开边界。
 
 本 ADR 不授权发布版本、tag、Release 或对外说明；当前 Accepted 只表示本地代码和文档采用该长期边界。
 
