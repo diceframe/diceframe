@@ -157,10 +157,49 @@ const standaloneManualRolls = computed(() => {
 const liveParagraphs = computed(() => splitNarrationParagraphs(props.liveNarration || ''))
 const recapSignature = computed(() => props.log.flatMap(entry => recaps(entry).map(recap => recap.id || recap.text)).join('|'))
 
+// --- 到场动效（arrival motion）---
+// SSE/轮询刷新按整体替换更新时间线，新内容会“啪”地凭空出现，多人时尤其突兀。
+// 这里只对真实新增的内容做一次入场动效：首轮渲染静默播种（整条历史不级联），
+// “再看前 N 轮”展开的是旧内容，切换 gameKey 也不算新增；动效本体在下方 scoped 样式。
+const arrivalKeys = ref(new Set<string>())
+const knownKeys = new Set<string>()
+let arrivalSeeded = false
+let suppressArrival = false
+const contentKeys = computed<string[]>(() => {
+  const keys: string[] = []
+  for (const item of rounds.value) {
+    keys.push(`round:${item.round}`, `gm:${item.round}`, `sys:${item.round}`)
+    actions(item.entry).forEach((a, ai) => keys.push(`act:${item.round}:${ai}:${a.uid}`))
+    checks(item.entry).forEach(check => keys.push(`check:${check.check_id || `${check.actor_uid}-${check.roll}`}`))
+    manualRollsForRound(item.round).forEach(roll => keys.push(`mr:${roll.id}`))
+    recaps(item.entry).forEach(recap => keys.push(`recap:${recap.id || recap.text}`))
+  }
+  for (const roll of standaloneManualRolls.value) keys.push(`smr:${roll.id}`)
+  for (const a of props.live) keys.push(`live:${a.user_id}:${String(a.text || '')}`)
+  for (const check of activeChecks.value) keys.push(`pending:${check.check_id}`)
+  return keys
+})
+watch(contentKeys, (keys) => {
+  if (!arrivalSeeded) {
+    if (!keys.length) return
+    arrivalSeeded = true
+    for (const key of keys) knownKeys.add(key)
+    arrivalKeys.value = new Set()
+    return
+  }
+  const fresh = keys.filter(key => !knownKeys.has(key))
+  for (const key of keys) knownKeys.add(key)
+  arrivalKeys.value = suppressArrival ? new Set() : new Set(fresh)
+  suppressArrival = false
+}, { immediate: true })
+function isArriving(key: string): boolean { return arrivalKeys.value.has(key) }
+
 async function showEarlier() {
   const el = box.value
   const previousHeight = el?.scrollHeight || 0
   const previousTop = el?.scrollTop || 0
+  // 展开的是更早的历史，不触发到场动效。
+  suppressArrival = true
   visibleRoundCount.value = Math.min(props.log.length, visibleRoundCount.value + ROUND_BATCH_SIZE)
   await nextTick()
   if (el) el.scrollTop = previousTop + el.scrollHeight - previousHeight
@@ -215,13 +254,19 @@ function latest(behavior: ScrollBehavior = 'smooth') {
 function onScroll() { updateScrollState() }
 const lastAutoSpoken = ref('')
 const speakerVoiceCache = new Map<string, string>()
-watch(() => props.gameKey, () => {
+watch(() => props.gameKey, (next, previous) => {
   visibleRoundCount.value = INITIAL_VISIBLE_ROUNDS
   initialized.value = false
   hasNew.value = false
   awayFromBottom.value = false
   speakerVoiceCache.clear()
   lastAutoSpoken.value = ''
+  // 只有真正切换 gameKey 才重置到场动效状态；immediate 的首次运行不吞掉首轮播种。
+  if (previous !== undefined && next !== previous) {
+    arrivalSeeded = false
+    knownKeys.clear()
+    arrivalKeys.value = new Set()
+  }
   void initializeTts()
 }, { immediate: true })
 watch(() => [props.gameKey, props.log.length, liveSignature.value, props.processing, props.liveNarration, recapSignature.value], async (_next, prev) => {
@@ -332,8 +377,8 @@ onBeforeUnmount(() => { ttsStop() })
         <span>{{ t('earlierRoundsHidden', { count: hiddenRoundCount }) }}</span>
       </div>
       <template v-for="item in rounds" :key="item.round">
-        <div class="round-divider" v-if="item.round">{{ t('roundDivider', { round: item.round }) }}</div>
-        <div v-for="(a, ai) in actions(item.entry)" :key="`${item.round}-${ai}-${a.uid}`" class="message player message-with-avatar" :style="{ '--speaker-color': playerColor(a.uid) }">
+        <div class="round-divider" :class="{ 'timeline-arriving': isArriving(`round:${item.round}`) }" v-if="item.round">{{ t('roundDivider', { round: item.round }) }}</div>
+        <div v-for="(a, ai) in actions(item.entry)" :key="`${item.round}-${ai}-${a.uid}`" class="message player message-with-avatar" :class="{ 'timeline-arriving': isArriving(`act:${item.round}:${ai}:${a.uid}`) }" :style="{ '--speaker-color': playerColor(a.uid) }">
           <PortraitImage :portrait="portrait(a.uid)" :rule-id="ruleId" :seed="a.uid" :name="name(a.uid)" :size="48" />
           <div class="message-copy">
             <strong class="message-speaker"><span class="message-speaker-name">{{ name(a.uid) }}</span><HonorBadgePin v-if="honorPinFor(a.uid)" :size="16" :instance-id="`msg-${item.round}`" /><button
@@ -351,6 +396,7 @@ onBeforeUnmount(() => { ttsStop() })
         <CheckRevealCard
           v-for="check in checks(item.entry)"
           :key="check.check_id || `${check.actor_uid}-${check.roll}`"
+          :class="{ 'timeline-arriving': isArriving(`check:${check.check_id || `${check.actor_uid}-${check.roll}`}`) }"
           :check="check"
           :busy="revealBusyIds?.includes(String(check.check_id || ''))"
           :click-mode="clickRevealOn"
@@ -359,7 +405,7 @@ onBeforeUnmount(() => { ttsStop() })
           :revealer-name="revealOf(check) ? name(revealOf(check)!.by) : ''"
           @reveal="check => emit('reveal', check)"
         />
-        <div v-if="item.gm || item.story" class="message gm message-with-avatar">
+        <div v-if="item.gm || item.story" class="message gm message-with-avatar" :class="{ 'timeline-arriving': isArriving(`gm:${item.round}`) }">
           <span class="narrator-avatar" aria-hidden="true">GM</span>
           <div class="message-copy">
           <strong>{{ t('gmRound', { round: item.round }) }}<button
@@ -405,7 +451,7 @@ onBeforeUnmount(() => { ttsStop() })
           <p v-if="swipeError && swipeError.round === item.round && isGm" class="muted">{{ swipeError.message }}</p>
           </div>
         </div>
-        <div v-if="systemChanges(item.entry).length" class="state-card-list system-change-list">
+        <div v-if="systemChanges(item.entry).length" class="state-card-list system-change-list" :class="{ 'timeline-arriving': isArriving(`sys:${item.round}`) }">
           <div v-for="(change, i) in systemChanges(item.entry)" :key="'change' + i" class="state-card" :class="systemChangeClass(change)">
             <span class="state-card-title">
               <NIcon :component="InformationCircleOutline" size="14" />
@@ -414,7 +460,7 @@ onBeforeUnmount(() => { ttsStop() })
             <div class="state-card-body">{{ change }}</div>
           </div>
         </div>
-        <div v-for="roll in manualRollsForRound(item.round)" :key="`manual-roll-${roll.id}`" class="state-card-list manual-roll-timeline-list">
+        <div v-for="roll in manualRollsForRound(item.round)" :key="`manual-roll-${roll.id}`" class="state-card-list manual-roll-timeline-list" :class="{ 'timeline-arriving': isArriving(`mr:${roll.id}`) }">
           <div class="state-card good manual-roll-timeline-card">
             <span class="state-card-title"><NIcon :component="CheckmarkCircleOutline" size="14" />{{ t('manualRollTimeline') }} · {{ manualRollTitle(roll) }}</span>
             <div class="state-card-body manual-roll-totals">
@@ -423,7 +469,7 @@ onBeforeUnmount(() => { ttsStop() })
             </div>
           </div>
         </div>
-        <div v-for="recap in recaps(item.entry)" :key="recap.id || recap.text" class="message story-recap message-with-avatar" data-testid="story-recap-card">
+        <div v-for="recap in recaps(item.entry)" :key="recap.id || recap.text" class="message story-recap message-with-avatar" :class="{ 'timeline-arriving': isArriving(`recap:${recap.id || recap.text}`) }" data-testid="story-recap-card">
           <span class="recap-avatar" aria-hidden="true"><NIcon :component="ReaderOutline" size="19" /></span>
           <div class="message-copy">
             <strong>{{ t('storyRecapTitle') }} <small>{{ recapRange(recap) }}</small></strong>
@@ -431,7 +477,7 @@ onBeforeUnmount(() => { ttsStop() })
           </div>
         </div>
       </template>
-      <div v-for="roll in standaloneManualRolls" :key="`manual-roll-standalone-${roll.id}`" class="state-card-list manual-roll-timeline-list">
+      <div v-for="roll in standaloneManualRolls" :key="`manual-roll-standalone-${roll.id}`" class="state-card-list manual-roll-timeline-list" :class="{ 'timeline-arriving': isArriving(`smr:${roll.id}`) }">
         <div class="state-card good manual-roll-timeline-card">
           <span class="state-card-title"><NIcon :component="CheckmarkCircleOutline" size="14" />{{ t('manualRollTimeline') }} · {{ manualRollTitle(roll) }}</span>
           <div class="state-card-body manual-roll-totals">
@@ -440,7 +486,7 @@ onBeforeUnmount(() => { ttsStop() })
           </div>
         </div>
       </div>
-      <div v-for="a in live" :key="a.user_id" class="message player live message-with-avatar" :style="{ '--speaker-color': playerColor(a.user_id) }">
+      <div v-for="a in live" :key="a.user_id" class="message player live message-with-avatar" :class="{ 'timeline-arriving': isArriving(`live:${a.user_id}:${String(a.text || '')}`) }" :style="{ '--speaker-color': playerColor(a.user_id) }">
         <PortraitImage :portrait="portrait(a.user_id)" :rule-id="ruleId" :seed="a.user_id" :name="name(a.user_id, a.character_name)" :size="48" />
         <div class="message-copy">
           <strong class="message-speaker"><span class="message-speaker-name">{{ name(a.user_id, a.character_name) }}</span><HonorBadgePin v-if="honorPinFor(a.user_id)" :size="16" instance-id="live" /><span class="message-speaker-meta">{{ ` · ${t('published')} · ${a.revision_count || 1}/3` }}</span></strong>
@@ -451,6 +497,7 @@ onBeforeUnmount(() => { ttsStop() })
       <CheckRevealCard
         v-for="check in activeChecks"
         :key="`pending-${check.check_id}`"
+        :class="{ 'timeline-arriving': isArriving(`pending:${check.check_id}`) }"
         :game-key="gameKey"
         :actor-id="currentUserId"
         :is-gm="isGm"
@@ -487,3 +534,11 @@ onBeforeUnmount(() => { ttsStop() })
     >{{ hasNew ? t('newMessages') : t('backToBottom') }} ↓</button>
   </div>
 </template>
+
+<style scoped>
+/* 新到内容的一次性入场：升起 + 淡入。只作用于“到场”那一刻（元素挂载），
+   历史渲染与 reduced-motion 用户保持静默。 */
+.timeline-arriving{animation:timeline-arrive .26s cubic-bezier(.2,.75,.25,1) both}
+@keyframes timeline-arrive{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.timeline-arriving{animation:none}}
+</style>
