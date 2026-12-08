@@ -909,6 +909,7 @@ export const zhCN = {
   luckDecisionSaved: '幸运选择已保存',
   changeAction: '换个行动',
   actionPlaceholder: '用自然语言描述行动',
+  actionPlaceholderShortcut: '用自然语言描述行动（{modifier}+Enter 发送）',
   processing: '处理中',
   action: '行动',
   actionRecorded: '行动已记录',

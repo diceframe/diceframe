@@ -5,6 +5,7 @@ import { ChatbubbleEllipsesOutline, ShieldOutline } from '@vicons/ionicons5'
 import type { RulesetGameplayView } from '@/api/types'
 import { submitRulesetIntent } from '@/api/rulesets'
 import { useLocale } from '@/composables/useLocale'
+import { primaryModifierLabel } from '@/utils/platformKey'
 import { combatComposerCopy } from '@/features/play/surface/copy'
 
 const props = defineProps<{
@@ -14,6 +15,8 @@ const props = defineProps<{
 const emit = defineEmits<{ refresh: []; openCombat: [] }>()
 const { locale } = useLocale()
 const copy = computed(() => combatComposerCopy(locale.value))
+// 说明行桌面端可见（≤700px 隐藏），附带键盘提交方式。
+const shortcutHint = computed(() => copy.value.submitShortcut.replace('{modifier}', primaryModifierLabel()))
 const text = ref('')
 const busy = ref(false)
 const notice = ref('')
@@ -47,7 +50,7 @@ async function submit(): Promise<void> {
       <div><NIcon :component="ChatbubbleEllipsesOutline" /><strong>{{ copy.title }}</strong></div>
       <slot name="tools" />
     </header>
-    <p>{{ copy.hint }}</p>
+    <p>{{ copy.hint }}<span class="composer-shortcut"> · {{ shortcutHint }}</span></p>
     <!-- 宿主级提示条（如房主预览模式）；贴在输入行上方。 -->
     <slot name="before-input" />
     <div class="combat-message-row">
@@ -70,6 +73,7 @@ async function submit(): Promise<void> {
 .combat-message-composer header, .combat-message-composer header > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .combat-message-composer header > div { justify-content: flex-start; color: var(--df-interactive-strong); }
 .combat-message-composer p, .combat-message-composer small { margin: 0; color: var(--df-text-muted); font-size: 12px; }
+.combat-message-composer .composer-shortcut { white-space: nowrap; }
 .combat-message-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; }
 .combat-message-row textarea { min-height: 46px; max-height: 100px; resize: vertical; }
 .combat-message-row button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 44px; }

@@ -6,6 +6,7 @@ import { MicOutline, StopCircleOutline, CloseOutline, ChevronDownOutline, Chevro
 import { api, ApiError } from '@/api/client'
 import type { ActionSubmitResponse, GameDetail, Player } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
+import { hasFinePointer, primaryModifierLabel } from '@/utils/platformKey'
 import { appendDictated, asrLanguageFor, initializeAsr, useVoiceInput, voiceInputSupported } from '@/utils/asr'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import ActionCheckOptions from '@/features/play/ActionCheckOptions.vue'
@@ -58,6 +59,11 @@ let disposed = false
 
 const own = computed(() => props.detail.multiplayer?.submitted_actions?.find(a => a.user_id === props.userId))
 const hint = computed(() => props.detail.solo_mode ? t('soloHint') : own.value ? t('submittedHint', { count: own.value.revision_count || 1 }) : t('defaultHint'))
+// 桌面端把键盘提交方式写进占位符；触屏设备没有物理键盘，保持原文案。
+const submitModifier = primaryModifierLabel()
+const actionPlaceholder = computed(() => (hasFinePointer()
+  ? t('actionPlaceholderShortcut', { modifier: submitModifier })
+  : t('actionPlaceholder')))
 const defaultQuickActions = computed(() => [
   { text: t('quickObserve'), icon: Eye },
   { text: t('quickExplore'), icon: Compass },
@@ -299,7 +305,7 @@ onUnmounted(() => {
     <div class="composer-row" :class="{ 'has-dictation': micAvailable, 'has-skill': skills.length > 0 }">
       <div class="composer-input" data-testid="composer-input">
         <div class="composer-description">
-          <textarea ref="textarea" v-model="text" :disabled="locked" :placeholder="t('actionPlaceholder')" @keydown.ctrl.enter.prevent="submit()" @keydown.meta.enter.prevent="submit()" />
+          <textarea ref="textarea" v-model="text" :disabled="locked" :placeholder="actionPlaceholder" @keydown.ctrl.enter.prevent="submit()" @keydown.meta.enter.prevent="submit()" />
           <button
             v-if="micAvailable"
             type="button"
