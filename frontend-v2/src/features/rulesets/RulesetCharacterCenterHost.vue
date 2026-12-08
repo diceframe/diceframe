@@ -34,12 +34,12 @@ const emit = defineEmits<{
   cancel: []
 }>()
 const component = computed(() => resolveRulesetCharacterCenter(props.runtimeId))
-const innerRef = ref<{ confirmDiscard?: () => boolean } | null>(null)
+const innerRef = ref<{ confirmDiscard?: () => Promise<boolean> } | null>(null)
 function onSaved(character: CharacterSheet, reason?: 'profile' | 'rest'): void {
   emit('saved', character, reason)
 }
-function confirmDiscard(): boolean {
-  return innerRef.value?.confirmDiscard ? innerRef.value.confirmDiscard() : true
+async function confirmDiscard(): Promise<boolean> {
+  return innerRef.value?.confirmDiscard ? await innerRef.value.confirmDiscard() : true
 }
 defineExpose({ confirmDiscard })
 </script>

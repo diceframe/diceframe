@@ -5,12 +5,14 @@ import NewTownWizardModal from './components/NewTownWizardModal.vue'
 import TownAiSetupModal from './components/TownAiSetupModal.vue'
 import TownIcon from './components/TownIcon.vue'
 import { renderHd2dPreviewDataUrl } from './hd2d/hd2dPreview'
+import { useConfirm } from '@/composables/useConfirm'
 import { townSound } from './sound'
 import { useTownStore } from './store'
 import type { TownSaveSummary, TownThemeSummary } from './types'
 import './town-ui.css'
 
 const store = useTownStore()
+const { confirm } = useConfirm()
 const router = useRouter()
 
 type LobbyModal = 'none' | 'create' | 'join'
@@ -150,7 +152,7 @@ function onWizardCreated(townId: string) {
 }
 
 async function handleDelete(id: string) {
-  if (!window.confirm(store.copy.lobbyDeleteConfirm)) return
+  if (!(await confirm({ content: store.copy.lobbyDeleteConfirm }))) return
   townSound.click()
   await store.deleteTown(id)
 }

@@ -164,9 +164,12 @@ test.describe('Lorebook Golden (real chain)', () => {
     // 新建后自动选中：book selector 立即指向它。
     await expect(bookSelect.locator('option', { hasText: 'Golden Extra Book' })).toHaveCount(1)
 
-    page.once('dialog', dialog => dialog.accept('Golden Renamed Book'))
     await bookMenu.locator('summary').click()
     await bookMenu.getByRole('button', { name: '重命名', exact: true }).click()
+    // 重命名现在是主题化输入框，不再是原生 prompt。
+    const renameDialog = page.getByRole('dialog').filter({ has: page.locator('input') })
+    await renameDialog.locator('input').fill('Golden Renamed Book')
+    await renameDialog.getByRole('button', { name: /确定|OK/ }).click()
     await expect(bookSelect.locator('option', { hasText: 'Golden Renamed Book' })).toHaveCount(1)
 
     await bookMenu.locator('summary').click()

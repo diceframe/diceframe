@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton } from 'naive-ui'
 import { useLocale } from '@/composables/useLocale'
+import { useConfirm } from '@/composables/useConfirm'
+import { usePrompt } from '@/composables/usePrompt'
 import { creatorApi, type CreatorAdventureStructure, type CreatorDiagnostic, type CreatorManuscriptReference, type CreatorProject } from '@/api/creator'
 import { moduleApi } from '@/api/modules'
 import { pluginApi } from '@/api/plugins'
@@ -24,6 +26,8 @@ const route = useRoute()
 const router = useRouter()
 const { locale, t } = useLocale()
 const zh = computed(() => locale.value === 'zh-CN')
+const { confirm } = useConfirm()
+const { prompt } = usePrompt()
 const copy = computed(() => creatorCopy(locale.value))
 const syncCopy = computed(() => creatorSyncCopy(locale.value))
 const editorCopy = computed(() => creatorEditorCopy(locale.value))
@@ -196,44 +200,44 @@ const filteredGroups = computed(() => {
     .filter(group => group.items.length)
 })
 
-const manuscriptRef = ref<{ isDirty?: boolean; confirmDiscard: () => boolean } | null>(null)
-const centerRef = ref<{ hasUnsavedChanges?: boolean; confirmDiscard: () => boolean } | null>(null)
+const manuscriptRef = ref<{ isDirty?: boolean; confirmDiscard: () => Promise<boolean> } | null>(null)
+const centerRef = ref<{ hasUnsavedChanges?: boolean; confirmDiscard: () => Promise<boolean> } | null>(null)
 const createMenuWrapEl = ref<HTMLElement | null>(null)
 
-function confirmLeaveCurrentEditor(nextView?: string): boolean {
+async function confirmLeaveCurrentEditor(nextView?: string): Promise<boolean> {
   const currentView = selection.value?.view
   if (currentView === 'manuscript') {
     if (nextView === 'manuscript') return true
-    return manuscriptRef.value ? manuscriptRef.value.confirmDiscard() : true
+    return manuscriptRef.value ? await manuscriptRef.value.confirmDiscard() : true
   }
-  return centerRef.value ? centerRef.value.confirmDiscard() : true
+  return centerRef.value ? await centerRef.value.confirmDiscard() : true
 }
 
-function selectItem(item: NavItem) {
+async function selectItem(item: NavItem) {
   if (selection.value?.id === item.id && selection.value?.path === item.path) {
     navOpen.value = false
     return
   }
-  if (!confirmLeaveCurrentEditor(item.view)) return
+  if (!(await confirmLeaveCurrentEditor(item.view))) return
   selection.value = item
   navOpen.value = false
 }
-function selectPath(path: string, opts?: { force?: boolean }) {
+async function selectPath(path: string, opts?: { force?: boolean }) {
   if (selection.value?.path === path) return
   for (const group of navGroups.value) {
     const found = group.items.find(item => item.path === path)
     if (found) {
-      if (!opts?.force && !confirmLeaveCurrentEditor(found.view)) return
+      if (!opts?.force && !(await confirmLeaveCurrentEditor(found.view))) return
       selection.value = found
       return
     }
   }
-  if (!opts?.force && !confirmLeaveCurrentEditor('source')) return
+  if (!opts?.force && !(await confirmLeaveCurrentEditor('source'))) return
   selection.value = { id: `src:${path}`, label: path, view: 'source', path }
 }
 // Always open the raw source for a path, even when a structured form also maps it.
-function openSource(path: string) {
-  if (!confirmLeaveCurrentEditor('source')) return
+async function openSource(path: string) {
+  if (!(await confirmLeaveCurrentEditor('source'))) return
   selection.value = { id: `src:${path}`, label: path, view: 'source', path }
 }
 // In source view, offer a way back when this path also has a structured form.
@@ -278,15 +282,15 @@ function firstItemByView(views: Array<string>): NavItem | null {
   }
   return null
 }
-function goPhase(key: string) {
+async function goPhase(key: string) {
   if (key === 'pack') { void runValidate(); return }
   if (key === 'assets') {
-    if (!confirmLeaveCurrentEditor('assets')) return
+    if (!(await confirmLeaveCurrentEditor('assets'))) return
     selection.value = { id: 'assets', label: zh.value ? '资产' : 'Assets', view: 'assets' }
     return
   }
   if (key === 'mechanisms') {
-    if (!confirmLeaveCurrentEditor('mechanisms')) return
+    if (!(await confirmLeaveCurrentEditor('mechanisms'))) return
     selection.value = { id: 'mechanisms', label: zh.value ? '机制' : 'Mechanics', view: 'mechanisms' }
     return
   }
@@ -295,7 +299,7 @@ function goPhase(key: string) {
       : ['rule']
   const target = firstItemByView(views)
   if (target) {
-    if (!confirmLeaveCurrentEditor(target.view)) return
+    if (!(await confirmLeaveCurrentEditor(target.view))) return
     selection.value = target
     return
   }
@@ -333,7 +337,7 @@ async function createSub(kind: 'rule' | 'gameplay' | 'toolkit') {
     const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, files })
     project.value = r.project
     notice.value = zh.value ? `已在当前工程添加「${kind === 'rule' ? '规则' : kind === 'gameplay' ? '玩法' : '工具'}」，仍在同一个包里` : 'Added in this project'
-    selectPath(path)
+    void selectPath(path)
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
@@ -508,7 +512,7 @@ async function saveFileContent(path: string, content: string): Promise<boolean> 
 
 async function deleteFile(path: string) {
   if (!project.value || projectAction.value) return
-  if (!window.confirm(zh.value ? `确定删除文件 ${path}？` : `Delete ${path}?`)) return
+  if (!(await confirm({ content: zh.value ? `确定删除文件 ${path}？` : `Delete ${path}?` }))) return
   projectAction.value = 'save'
   try {
     const r = await creatorApi.update(project.value.id, { expected_revision: project.value.revision, remove: [path] })
@@ -542,10 +546,10 @@ async function quickCreateFile(kind: 'manuscript' | 'npc' | 'location' | 'encoun
     encounter: editorCopy.value.defaultEncounterTitle,
     item: editorCopy.value.defaultItemTitle,
   }[kind]
-  const rawName = window.prompt(
-    editorCopy.value.promptNewFileName,
-    defaultTitle,
-  )
+  const rawName = await prompt({
+    title: editorCopy.value.promptNewFileName,
+    defaultValue: defaultTitle,
+  })
   if (!rawName || !rawName.trim()) return
   const title = rawName.trim()
   const slug = sanitizeFileSlug(title) || `${kind}-${Date.now().toString(36).slice(-4)}`
@@ -569,12 +573,12 @@ async function quickCreateFile(kind: 'manuscript' | 'npc' | 'location' | 'encoun
     content = JSON.stringify({ kind, id: slug, name: title, description: '' }, null, 2) + '\n'
   }
   const ok = await saveFileContent(path, content)
-  if (ok) selectPath(path, { force: true })
+  if (ok) void selectPath(path, { force: true })
 }
 
 async function renameFile(oldPath: string) {
   if (!project.value || projectAction.value || oldPath === 'plugin.json') return
-  const nextRaw = window.prompt(editorCopy.value.promptRenamePath, oldPath)
+  const nextRaw = await prompt({ title: editorCopy.value.promptRenamePath, defaultValue: oldPath })
   const nextPath = (nextRaw || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
   if (!nextPath || nextPath === oldPath) return
   if (project.value.files[nextPath] !== undefined) {
@@ -594,14 +598,15 @@ async function renameFile(oldPath: string) {
       manuscriptDiff.value = {}
       void loadCompile()
     }
-    selectPath(nextPath, { force: true })
+    void selectPath(nextPath, { force: true })
     notice.value = editorCopy.value.renamedNotice(nextPath)
   } catch (e) { error.value = String(e) }
   finally { projectAction.value = '' }
 }
 
 async function deleteProject() {
-  if (!project.value || !window.confirm(copy.value.projectDeleteConfirm)) return
+  if (!project.value) return
+  if (!(await confirm({ content: copy.value.projectDeleteConfirm }))) return
   projectAction.value = 'delete'
   try { await creatorApi.delete(project.value.id); router.push({ name: 'creator' }) }
   catch (e) { error.value = String(e) }
@@ -612,10 +617,9 @@ async function installLocal() {
   if (!project.value) return
   menuOpen.value = false
   // Reinstall overwrites the same plugin id; warn that it refreshes any save using it.
-  const ok = window.confirm(zh.value
+  if (!(await confirm({ content: zh.value
     ? '将安装 / 更新本机同 id 的内容包，可能影响正在引用它的存档。继续？'
-    : 'Install/update the local pack (same id). Saves that reference it may see new content. Continue?')
-  if (!ok) return
+    : 'Install/update the local pack (same id). Saves that reference it may see new content. Continue?' }))) return
   try {
     const r = await creatorApi.install(project.value.id, project.value.revision)
     const installed = r.install || {}
@@ -707,7 +711,7 @@ async function undoManuscriptRun() {
   if (!project.value || projectAction.value) return
   const target = project.value.undo?.to_revision
   if (typeof target !== 'number') return
-  if (!window.confirm(zh.value ? `撤销本轮改动，回到 r${target}？` : `Undo this run and go back to r${target}?`)) return
+  if (!(await confirm({ content: zh.value ? `撤销本轮改动，回到 r${target}？` : `Undo this run and go back to r${target}?` }))) return
   projectAction.value = 'save'
   try {
     const r = await creatorApi.undo(project.value.id, project.value.revision, target)
@@ -744,7 +748,7 @@ async function reloadProject(changedPaths: string[] = []) {
 function openAgentUpdatedPath() {
   if (!project.value || !pendingAgentUpdate.value) return
   const target = pendingAgentUpdate.value.paths.find(path => project.value?.files[path] !== undefined)
-  if (target) selectPath(target)
+  if (target) void selectPath(target)
   previewRefreshToken.value += 1
   pendingAgentUpdate.value = null
 }

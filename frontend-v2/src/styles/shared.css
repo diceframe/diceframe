@@ -1013,6 +1013,11 @@ details:not([open])>:not(summary) {
   font-weight: 800;
   color: var(--df-accent-strong);
   letter-spacing: 0;
+  /* Naive 的关闭按钮是绝对定位的方块，标题行至少与它等高，
+     内容（尤其输入框）才不会压到关闭按钮下缘。 */
+  min-height: 38px;
+  display: flex;
+  align-items: center;
 }
 
 .confirm-title.danger {
@@ -1023,6 +1028,7 @@ details:not([open])>:not(summary) {
   line-height: 1.65;
   color: var(--df-text);
   white-space: pre-line;
+  padding-top: 8px;
 }
 
 .security-confirm-dialog {

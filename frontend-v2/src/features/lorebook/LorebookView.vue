@@ -9,6 +9,7 @@ import { readCurrentGame } from '@/stores/gameContext'
 import { activePeerGameClient } from '@/peer/game/bridge'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
+import { usePrompt } from '@/composables/usePrompt'
 import { useLocale, type Locale } from '@/composables/useLocale'
 import type { MessageKey } from '@/i18n'
 import { CONTENT_LANGUAGE_OPTIONS, contentLanguageLabelKey, contentLanguageOf, filterByContentLanguage } from '@/utils/contentLanguage'
@@ -95,6 +96,7 @@ interface LorebookCard { id: string; name: string; language?: string; scope?: st
 
 const toast = useToast()
 const { confirm } = useConfirm()
+const { prompt } = usePrompt()
 const { locale, t } = useLocale()
 const copy = computed(() => lorebookCopy(locale.value))
 const usage = computed(() => usageCopy(locale.value))
@@ -1231,7 +1233,7 @@ async function retryBookBinding() {
 }
 
 async function renameBook(book: LorebookCard) {
-  const name = window.prompt(t('loreBookRenamePrompt'), book.name)
+  const name = await prompt({ title: t('loreBookRenamePrompt'), defaultValue: book.name })
   if (!name || !name.trim() || name.trim() === book.name) return
   busy.value = true
   try {

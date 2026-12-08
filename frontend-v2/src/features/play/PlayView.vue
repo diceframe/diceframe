@@ -125,9 +125,12 @@ const showScenePanel = ref(false)
 const showMapBackgroundEditor = ref(false)
 const showGameLorebooks = ref(false)
 const showCharacterCenter = ref(false)
-const characterCenterHostRef = ref<{ confirmDiscard?: () => boolean } | null>(null)
+const characterCenterHostRef = ref<{ confirmDiscard?: () => Promise<boolean> } | null>(null)
 const characterCenterFocus = ref<'rest'>()
-const closeCharacterCenter = () => { if (characterCenterHostRef.value?.confirmDiscard?.() !== false) showCharacterCenter.value = false }
+const closeCharacterCenter = async () => {
+  if (characterCenterHostRef.value?.confirmDiscard && !(await characterCenterHostRef.value.confirmDiscard())) return
+  showCharacterCenter.value = false
+}
 const showFreeRoll = ref(false)
 
 const checkModeTool = ref<{ open: () => void } | null>(null)

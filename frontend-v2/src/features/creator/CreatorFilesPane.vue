@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { NButton, NInput } from 'naive-ui'
 import { creatorApi, type CreatorProject } from '@/api/creator'
 import { useLocale } from '@/composables/useLocale'
+import { useConfirm } from '@/composables/useConfirm'
 
 const props = defineProps<{
   projectId: string
@@ -15,6 +16,7 @@ const emit = defineEmits<{
 }>()
 
 const { t, locale } = useLocale()
+const { confirm } = useConfirm()
 const projectData = ref<CreatorProject | null>(null)
 const selectedFile = ref('')
 const selectedContent = ref('')
@@ -108,7 +110,7 @@ async function saveFile() {
 
 async function deleteFile(path: string) {
   if (!projectData.value) return
-  if (!window.confirm(locale.value === 'zh-CN' ? `删除 ${path}？` : `Delete ${path}?`)) return
+  if (!(await confirm({ content: locale.value === 'zh-CN' ? `删除 ${path}？` : `Delete ${path}?` }))) return
   try {
     const r = await creatorApi.update(projectData.value.id, {
       expected_revision: projectData.value.revision,

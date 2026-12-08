@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
+import { useConfirm } from '@/composables/useConfirm'
 import { creatorSyncCopyByZh } from '../copy'
 import { creatorEditorCopyByZh } from '../editorCopy'
 import { computeContentOverview } from '../contentOverview'
@@ -40,14 +41,15 @@ const emit = defineEmits<{
 const syncCopy = computed(() => creatorSyncCopyByZh(props.zh))
 const editorCopy = computed(() => creatorEditorCopyByZh(props.zh))
 const overview = computed(() => computeContentOverview(props.files, props.kind, props.zh))
+const { confirm } = useConfirm()
 
 // ── Source editor ───────────────────────────────────────────
 const advanced = ref(false)
 const draft = ref('')
 const sourceDirty = computed(() => advanced.value && Boolean(props.path) && draft.value !== (props.path ? (props.files[props.path] || '') : ''))
 function startAdvanced() { draft.value = props.path ? (props.files[props.path] || '') : ''; advanced.value = true }
-function stopAdvanced() {
-  if (sourceDirty.value && !window.confirm(editorCopy.value.discardSourceReadonly)) return
+async function stopAdvanced() {
+  if (sourceDirty.value && !(await confirm({ content: editorCopy.value.discardSourceReadonly }))) return
   advanced.value = false
   draft.value = props.path ? (props.files[props.path] || '') : ''
 }
@@ -252,13 +254,22 @@ const docEditing = ref(false)
 const docDraft = ref('')
 const docDirty = computed(() => docEditing.value && Boolean(props.path) && docDraft.value !== (props.path ? (props.files[props.path] || '') : ''))
 const hasUnsavedChanges = computed(() => sourceDirty.value || docDirty.value)
-function confirmDiscard(): boolean {
+async function confirmDiscard(): Promise<boolean> {
   if (!hasUnsavedChanges.value) return true
-  return window.confirm(editorCopy.value.discardEditorLeave)
+  return await confirm({ content: editorCopy.value.discardEditorLeave })
+}
+async function editSourceFromDoc() {
+  if (!props.path) return
+  if (!(await confirmDiscard())) return
+  emit('source', props.path)
+}
+async function backToFormFromDoc() {
+  if (!(await confirmDiscard())) return
+  emit('form')
 }
 function startDocEdit() { docDraft.value = props.path ? (props.files[props.path] || '') : ''; docEditing.value = true }
-function stopDocEdit() {
-  if (docDirty.value && !window.confirm(editorCopy.value.discardDocPreview)) return
+async function stopDocEdit() {
+  if (docDirty.value && !(await confirm({ content: editorCopy.value.discardDocPreview }))) return
   docEditing.value = false
   docDraft.value = props.path ? (props.files[props.path] || '') : ''
 }
@@ -660,7 +671,7 @@ defineExpose({ hasUnsavedChanges, confirmDiscard })
       <span class="cw-spacer"></span>
       <button v-if="!docEditing" type="button" class="cw-btn" @click="startDocEdit">{{ zh ? '编辑' : 'Edit' }}</button>
       <button v-else type="button" class="cw-btn" @click="stopDocEdit">{{ zh ? '预览' : 'Preview' }}</button>
-      <button v-if="path" type="button" class="cw-btn" @click="confirmDiscard() && emit('source', path)">{{ zh ? '编辑源码' : 'Edit source' }}</button>
+      <button v-if="path" type="button" class="cw-btn" @click="editSourceFromDoc">{{ zh ? '编辑源码' : 'Edit source' }}</button>
       <NButton v-if="docEditing" size="small" type="primary" :loading="busy" @click="saveDoc">{{ zh ? '保存' : 'Save' }}</NButton>
     </div>
     <CodeSourceEditor
@@ -741,7 +752,7 @@ defineExpose({ hasUnsavedChanges, confirmDiscard })
     <div class="cw-head"><strong>{{ path || '—' }}</strong>
       <span v-if="sourceDirty" class="cw-dirty" data-testid="source-dirty-dot">● {{ editorCopy.unsavedBadge }}</span>
       <span class="cw-spacer"></span>
-      <button v-if="hasStructuredForm" type="button" class="cw-btn" @click="confirmDiscard() && emit('form')">{{ zh ? '返回表格' : 'Back to form' }}</button>
+      <button v-if="hasStructuredForm" type="button" class="cw-btn" @click="backToFormFromDoc">{{ zh ? '返回表格' : 'Back to form' }}</button>
       <button type="button" class="cw-btn" :class="{ primary: advanced }" @click="advanced ? stopAdvanced() : startAdvanced()">{{ advanced ? (zh ? '只读' : 'Read-only') : (zh ? '高级编辑' : 'Advanced') }}</button>
       <NButton v-if="advanced" size="small" type="primary" :loading="busy" @click="saveSource">{{ zh ? '保存' : 'Save' }}</NButton>
       <button v-if="path" type="button" class="cw-link danger" @click="emit('remove', path)">{{ zh ? '删除' : 'Delete' }}</button>
