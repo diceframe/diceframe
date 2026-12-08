@@ -11,6 +11,8 @@ defineProps<{
   selectBuiltinSkin: (id: SkinName) => void
 }>()
 
+const emit = defineEmits<{ 'browse-themes': [] }>()
+
 const { t } = useLocale()
 </script>
 
@@ -45,6 +47,17 @@ const { t } = useLocale()
     </div>
     <div>
       <RouterLink to="/settings?section=appearance">{{ t('appearanceTitle') }}</RouterLink>
+    </div>
+  </section>
+  <section class="theme-plugin-panel theme-market-panel">
+    <div>
+      <h3>{{ t('themeMarketTitle') }}</h3>
+      <p class="muted">{{ t('themeMarketHint') }}</p>
+    </div>
+    <div>
+      <button type="button" class="theme-market-cta" data-testid="theme-market-link" @click="emit('browse-themes')">
+        {{ t('themeMarketCta') }}
+      </button>
     </div>
   </section>
 </template>
@@ -128,5 +141,30 @@ const { t } = useLocale()
   .builtin-theme-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.theme-plugin-panel + .theme-plugin-panel {
+  margin-top: 14px;
+}
+
+.theme-market-panel {
+  border-color: color-mix(in srgb, var(--df-interactive) 34%, var(--df-border-soft));
+}
+
+.theme-market-cta {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--df-interactive) 45%, var(--df-border-soft));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--df-interactive) 9%, var(--df-control-bg));
+  color: var(--df-interactive-strong);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color .16s ease, background-color .16s ease;
+}
+
+.theme-market-cta:hover {
+  border-color: var(--df-interactive);
+  background: color-mix(in srgb, var(--df-interactive) 16%, var(--df-control-bg));
 }
 </style>

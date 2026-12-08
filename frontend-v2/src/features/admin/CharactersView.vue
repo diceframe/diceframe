@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Download, LayoutGrid, List, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
+import { ArrowUpDown, Camera, ChevronDown, Download, LayoutGrid, List, Plus, RefreshCw, TrendingUp, Trash2 } from 'lucide-vue-next'
 import GameGlyph from '@/components/icons/GameGlyph.vue'
 import { api, apiBlob, ApiError, hasAccessToken } from '@/api/client'
 import { sheetProposalsApi, type SheetChangeProposal } from '@/api/sheetProposals'
@@ -1131,7 +1131,7 @@ async function onWizardChainCancel() {
         </div>
         <div class="actions current-character-actions">
           <button class="primary char-icon-btn" @click="openPlayerEditor(p)"><GameGlyph name="scroll" :size="14" /><span>{{ isProfessionalGame() ? t('advancedCharacterCenter') : t('edit') }}</span></button>
-          <button v-if="isProfessionalGame() && p.character_sheet && professionalLevel(p.character_sheet) < 20 && liveAdvancementRow(p.user_id)?.entitled" class="primary char-icon-btn" @click="advancementPlayer = p"><GameGlyph name="crown" :size="14" /><span>{{ t('advancementPolicy') }}</span></button>
+          <button v-if="isProfessionalGame() && p.character_sheet && professionalLevel(p.character_sheet) < 20 && liveAdvancementRow(p.user_id)?.entitled" class="char-icon-btn" @click="advancementPlayer = p"><TrendingUp :size="14" aria-hidden="true" /><span>{{ t('advancementPolicy') }}</span></button>
           <button v-if="!isProfessionalGame() && levelUpPoints(p) > 0" class="primary char-icon-btn" @click="openLevelUp(p)"><GameGlyph name="crown" :size="14" /><span>{{ t('allocateAttributePointsWithCount', { points: levelUpPoints(p) }) }}</span></button>
           <button @click="saveToCard(p)">{{ t('saveToSharedLibrary') }}</button>
           <button @click="savePlayerToLocalVault(p)">{{ t('saveDraftToLocalVault') }}</button>
@@ -1205,7 +1205,14 @@ async function onWizardChainCancel() {
     </Modal>
       <div class="character-library-toolbar">
         <input v-model="characterSearch" type="search" :placeholder="t('characterLibrarySearch')">
-        <select v-model="characterSort"><option value="name">{{ t('characterSortName') }}</option><option value="rule">{{ t('characterSortRule') }}</option></select>
+        <label class="character-sort-control">
+          <ArrowUpDown :size="14" aria-hidden="true" />
+          <select v-model="characterSort" :aria-label="t('characterSortLabel')">
+            <option value="name">{{ t('characterSortName') }}</option>
+            <option value="rule">{{ t('characterSortRule') }}</option>
+          </select>
+          <ChevronDown :size="14" class="character-sort-chevron" aria-hidden="true" />
+        </label>
         <div class="character-view-switch">
           <button type="button" :aria-label="journeyCopy.gridView" :class="{ active: libraryView === 'grid' }" @click="libraryView = 'grid'"><LayoutGrid :size="15" aria-hidden="true" /></button>
           <button type="button" :aria-label="journeyCopy.listView" :class="{ active: libraryView === 'list' }" @click="libraryView = 'list'"><List :size="15" aria-hidden="true" /></button>
@@ -1234,11 +1241,14 @@ async function onWizardChainCancel() {
           </div>
         </div>
         <div class="actions library-card-actions">
-          <button v-if="isProfessionalCard(c) && professionalLevel(c) < 20" class="primary char-icon-btn" @click="advancementCard = c"><GameGlyph name="crown" :size="13" /><span>{{ t('advancementPolicy') }}</span></button>
+          <button v-if="isProfessionalCard(c) && professionalLevel(c) < 20" class="char-icon-btn" @click="advancementCard = c"><TrendingUp :size="13" aria-hidden="true" /><span>{{ t('advancementPolicy') }}</span></button>
           <button class="char-icon-btn" @click="openCardEditor(c)"><GameGlyph name="scroll" :size="13" /><span>{{ isProfessionalCard(c) ? t('advancedCharacterCenter') : t('editCard') }}</span></button>
           <button class="char-icon-btn" :title="t('export')" :aria-label="t('export')" @click="exportSingleCard(c)"><Download :size="13" aria-hidden="true" /><span>{{ t('export') }}</span></button>
           <button class="danger char-icon-btn" :title="t('delete')" :aria-label="t('delete')" @click="deleteCard(c)"><Trash2 :size="13" aria-hidden="true" /><span>{{ t('delete') }}</span></button>
         </div>
+        <button type="button" class="portrait-edit-badge" :title="t('clickToChangeAvatar')" :aria-label="t('clickToChangeAvatar')" @click.stop="openCardEditor(c)">
+          <Camera :size="14" aria-hidden="true" />
+        </button>
       </article>
       <p v-if="libraryLoading" role="status">{{ journeyCopy.loading }}</p>
       <div v-if="!libraryLoading && !libraryError && !filteredCards.length" class="df-empty-state library-empty-state muted">

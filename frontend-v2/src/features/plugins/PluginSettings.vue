@@ -44,6 +44,11 @@ const activeTab = ref('installed')
 const tabNames = new Set(['installed', 'marketplace', 'content', 'themes', 'tools', 'ui', 'mirrors'])
 // 插件类型筛选（已装 + 商店共用同一筛选值）：筛选条由后端类型表驱动
 const typeFilter = ref('')
+
+function openThemeMarket(): void {
+  typeFilter.value = 'theme'
+  activeTab.value = 'marketplace'
+}
 const { pluginTypeFilters, marketTypeFilters, pluginTypeLabel, loadTypes } = usePluginTypes()
 
 // 插件类型 -> 图标映射（商店卡片标题左侧）
@@ -287,6 +292,7 @@ onMounted(async () => {
         :skin-name-keys="skinNameKeys"
         :skin-description-keys="skinDescriptionKeys"
         :select-builtin-skin="selectBuiltinSkin"
+        @browse-themes="openThemeMarket"
       />
     </NTabPane>
 

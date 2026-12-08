@@ -155,16 +155,39 @@ describe('MapGraph', () => {
     expect(centerX).toBeLessThan(0)
   })
 
-  it('workspace 模式下默认使用通用站牌，且无声明时不显示硬编码楼层带或图例', () => {
+  it('未声明站牌呈现的旧地图在所有视图保持经典圆点', () => {
     i18n.global.locale.value = 'zh-CN'
+    for (const variant of ['workspace', 'preview'] as const) {
+      const wrapper = mount(MapGraph, {
+        global: { plugins: [i18n] },
+        props: { map: baseMap, currentScene: '冒险者公会', variant },
+      })
+      expect(wrapper.findAll('.map-node')).toHaveLength(3)
+      expect(wrapper.findAll('.map-station')).toHaveLength(0)
+      expect(wrapper.find('.map-band-guides').exists()).toBe(false)
+      expect(wrapper.find('.map-legend').exists()).toBe(false)
+      wrapper.unmount()
+    }
+  })
+
+  it('auto 模式下声明 bands 即启用站牌与分区带', () => {
+    i18n.global.locale.value = 'zh-CN'
+    const declared: MapData = {
+      ...baseMap,
+      active_map: {
+        id: 'plugin:demo:map:auto',
+        name: '声明地图',
+        mode: 'graph',
+        bands: [{ id: 'f1', label: '1F', y: 0 }],
+      },
+    }
     const wrapper = mount(MapGraph, {
       global: { plugins: [i18n] },
-      props: { map: baseMap, currentScene: '冒险者公会', variant: 'workspace' },
+      props: { map: declared, currentScene: '冒险者公会', variant: 'workspace' },
     })
     expect(wrapper.findAll('.map-station')).toHaveLength(3)
-    expect(wrapper.findAll('.map-route').length).toBeGreaterThan(0)
-    expect(wrapper.find('.map-band-guides').exists()).toBe(false)
-    expect(wrapper.find('.map-legend').exists()).toBe(false)
+    expect(wrapper.find('.map-band-guides').exists()).toBe(true)
+    wrapper.unmount()
   })
 
   it('声明 bands / route_groups / edges 时渲染对应分区带与动态图例', () => {
@@ -223,13 +246,17 @@ describe('MapGraph', () => {
     expect(dotWrapper.findAll('.map-node')).toHaveLength(3)
     expect(dotWrapper.findAll('.map-station')).toHaveLength(0)
 
+    const stationMap: MapData = {
+      ...baseMap,
+      active_map: { id: 'demo:station', name: 'Station Map', mode: 'graph', layout_style: 'station' },
+    }
     const previewWrapper = mount(MapGraph, {
       global: { plugins: [i18n] },
-      props: { map: baseMap, variant: 'preview' },
+      props: { map: stationMap, variant: 'preview' },
     })
     const workspaceWrapper = mount(MapGraph, {
       global: { plugins: [i18n] },
-      props: { map: baseMap, variant: 'workspace' },
+      props: { map: stationMap, variant: 'workspace' },
     })
     const previewClip = previewWrapper.get('clipPath').attributes('id')
     const workspaceClip = workspaceWrapper.get('clipPath').attributes('id')

@@ -3930,3 +3930,39 @@ button.mobile-drawer-trigger:hover {
     height: 220px;
   }
 }
+
+
+/* Composer header: the title and every tool button share one row box. */
+.composer .composer-head {
+  align-items: center;
+  gap: 12px;
+}
+
+.composer .composer-head .composer-title-row {
+  min-height: 34px;
+}
+
+.composer .composer-tools {
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (min-width: 801px) {
+  /* Desktop composer row only: below 801px the ruleset tools become the
+     fixed vertical rail and keep their own 36x48 geometry. */
+  .composer .composer-tools > button,
+  .composer .composer-tools .ruleset-context-tools button {
+    height: 34px;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  .composer .composer-tools .ruleset-context-tools {
+    gap: 8px;
+  }
+}
