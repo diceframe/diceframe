@@ -63,6 +63,7 @@ from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
     travel_options as exploration_travel_options,
 )
+from src.rulesets.dnd2024.exploration.event_tables import journey_content
 from src.rulesets.dnd2024.director import Dnd2024Director
 from src.rulesets.dnd2024.director.planner import (
     plan_adventure_choice,
@@ -598,10 +599,11 @@ class Dnd2024Runtime:
         )
 
     def _exploration_engine(
-        self, locale: str = "", travel: Any = None,
+        self, locale: str = "", travel: Any = None, *, instance: Any = None,
     ) -> Dnd2024ExplorationEngine:
         return Dnd2024ExplorationEngine(
             self.load_bundle(locale), locale=locale, bundle_validated=True, travel=travel,
+            content=journey_content(self, instance) if instance is not None else None,
         )
 
     def travel_options(
@@ -609,10 +611,8 @@ class Dnd2024Runtime:
     ) -> dict[str, Any]:
         """Cost every reachable node without rolling or writing.
 
-        Read-only by construction: the caller hands in a context it built from
-        content and the world clock and gets numbers back.  The generic web
-        layer reaches this through ``getattr``, the way it asks
-        ``rest_duration_minutes`` -- it must not learn a concrete ruleset.
+        Read-only by construction; the generic web layer reaches this through
+        ``getattr``, the way it asks ``rest_duration_minutes``.
         """
 
         return exploration_travel_options(instance, travel, transport=transport, pace=pace)
@@ -1423,7 +1423,8 @@ class Dnd2024Runtime:
         if str(intent.get("type") or "") in CAMPAIGN_INTENT_TYPES:
             return self._campaign_engine(instance, locale).validate_intent(instance, intent)
         if str(intent.get("type") or "") in EXPLORATION_INTENT_TYPES:
-            return self._exploration_engine(locale, travel).validate_intent(instance, intent)
+            engine = self._exploration_engine(locale, travel, instance=instance)
+            return engine.validate_intent(instance, intent)
         campaign_engine = self._campaign_engine(instance, locale)
         campaign = campaign_engine.gameplay_view(instance)
         access = self._encounter_access(instance, campaign, intent)
@@ -1447,7 +1448,8 @@ class Dnd2024Runtime:
         if str(intent.get("type") or "") in CAMPAIGN_INTENT_TYPES:
             return self._campaign_engine(instance, locale).resolve_intent(instance, intent, rng)
         if str(intent.get("type") or "") in EXPLORATION_INTENT_TYPES:
-            return self._exploration_engine(locale, travel).resolve_intent(instance, intent, rng)
+            engine = self._exploration_engine(locale, travel, instance=instance)
+            return engine.resolve_intent(instance, intent, rng)
         campaign_engine = self._campaign_engine(instance, locale)
         campaign = campaign_engine.gameplay_view(instance)
         access = self._encounter_access(instance, campaign, intent)

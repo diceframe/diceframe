@@ -28,6 +28,10 @@
       "surface": "road"
     }
   ],
+  "journey": {
+    "environment": "coastal_road",
+    "event_table_ref": "event_table:harbor_road_events"
+  },
   "default_view": {
     "x": 0,
     "y": 0,

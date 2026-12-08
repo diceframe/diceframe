@@ -169,7 +169,7 @@ def sample_event(
 
 
 def sample_event_for(
-    table: EventTable | None, levels: Sequence[int], rng: Any,
+    table: EventTable | None, levels: Sequence[int], rng: Any, *, environment: str = "",
 ) -> RoadEvent | None:
     """Sample for this party, or ``None`` when nothing can be answered.
 
@@ -178,15 +178,23 @@ def sample_event_for(
     tier the table does not cover answers ``None`` too -- guessing which forest
     this is would be the same mistake the encounter path refuses to make.  The
     gap is caught by a content test, not by failing a journey at the table.
+
+    ``environment`` is the landscape the map declared.  When it is empty the
+    table's single environment is used, which is the pre-J7 behaviour: a table
+    with one landscape has no ambiguity to resolve.  An environment the table
+    does not have is *not* silently replaced by its default -- that would make
+    a mistyped map roll the wrong table's rows for a whole campaign.
     """
 
     if table is None:
         return None
-    environment = table.default_environment()
+    chosen = str(environment or "").strip() or table.default_environment()
     tier = table.tier_for_levels(levels)
-    if not environment or not tier:
+    if not chosen or not tier:
         return None
-    return sample_event(table, environment, tier, rng)
+    if chosen not in table.environments:
+        raise EventTableError(f"event table has no environment: {chosen!r}")
+    return sample_event(table, chosen, tier, rng)
 
 
 def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EventRow, ...]:

@@ -57,9 +57,10 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
     validate_destroy_declaration,
 )
-from src.rulesets.dnd2024.encounters.events import EVENT_TABLE_ID
-from src.rulesets.dnd2024.encounters.loading import load_event_table
-from src.rulesets.dnd2024.encounters.rhythm import encounter_trace, party_pulse
+from src.rulesets.dnd2024.exploration.event_tables import (
+    JourneyContent,
+    roll_leg_for_instance,
+)
 from src.rulesets.dnd2024.exploration.journey import (
     TRAVEL_INTENT_TYPE,
     LegRoll,
@@ -67,7 +68,7 @@ from src.rulesets.dnd2024.exploration.journey import (
     TravelPlan,
     TravelRefusal,
     resolve_travel,
-    roll_leg,
+    travel_context,
 )
 from src.rulesets.dnd2024.exploration.revive_effects import (
     UNSUPPORTED_MESSAGE,
@@ -154,6 +155,12 @@ class Dnd2024ExplorationEngine:
     #: dataclass because ``src.webui`` must not import a concrete ruleset
     #: (the fitness baseline for that boundary is empty, by design).
     travel: Mapping[str, Any] | None = None
+    #: The runtime's content chain, reached lazily: a cast must not pay for a
+    #: catalog it never reads.  ``None`` means "no module content here", and a
+    #: map that claims a module table then gets a refusal instead of the SRD's.
+    #: Only the intent paths pass ``instance``; ``apply_batch`` deliberately does
+    #: not, because it applies events ``resolve_intent`` already chose.
+    content: JourneyContent | None = None
     catalog: Dnd2024CombatCatalog = field(init=False)
     spells: Dnd2024SpellCatalog = field(init=False)
     features: Dnd2024ClassFeatureResolver = field(init=False)
@@ -584,24 +591,9 @@ class Dnd2024ExplorationEngine:
                 raise ExplorationIntentError("this spell can only target the caster")
 
     def _travel_context(self) -> TravelContext | None:
-        """Translate the injected mapping into the context this module reads.
+        """The injected mapping as a context, or ``None`` when unusable."""
 
-        ``None`` for anything unusable, so a caller that forgets to inject the
-        map gets ``travel_unavailable`` rather than a walk over an empty graph.
-        """
-
-        raw = self.travel
-        if not isinstance(raw, Mapping):
-            return None
-        network = raw.get("network")
-        if network is None:
-            return None
-        return TravelContext(
-            network=network,
-            origin=str(raw.get("origin") or ""),
-            start_minutes=int(raw.get("start_minutes") or 0),
-            markers=dict(raw.get("markers") or {}),
-        )
+        return travel_context(self.travel)
 
     def _validate_travel(self, instance: Any, intent: dict[str, Any]) -> None:
         """A walk is validated by costing it: there is no cheaper proof.
@@ -616,43 +608,18 @@ class Dnd2024ExplorationEngine:
         except TravelRefusal as exc:
             raise ExplorationIntentError(str(exc)) from None
 
-    def _sheets(self, instance: Any) -> list[Mapping[str, Any]]:
-        """The character sheets ``party_pulse`` reads, in the same shape the
-        director passes: the flat sheet, with ``ruleset_character`` inside it."""
-
-        sheets: list[Mapping[str, Any]] = []
-        for uid in getattr(instance, "players", {}) or {}:
-            try:
-                sheet = instance.get_character_sheet(uid)
-            except (KeyError, ValueError):
-                continue
-            if isinstance(sheet, Mapping):
-                sheets.append(sheet)
-        return sheets
-
     def _roll_leg(self, instance: Any, plan: TravelPlan, rng: Any) -> LegRoll:
         """Ask the encounter gate once per segment, before anything is written.
 
         The party's pulse is read at departure and reused for the whole walk:
         travel is atomic, so there is no mid-journey settlement point that
-        could change it (§6.2).  Guards read the state the batch is about to
-        extend, not a copy the caller made.
+        could change it (§6.2).  Which table answers, and in which landscape,
+        is decided by the same selector a preview uses.
         """
 
-        state = self._state(instance)
-        raw_combat = state.get("combat")
-        combat = raw_combat if isinstance(raw_combat, Mapping) else {}
-        raw_request = state.get("encounter_request")
-        request = raw_request if isinstance(raw_request, Mapping) else {}
-        return roll_leg(
-            party_pulse(self._sheets(instance)),
-            encounter_trace(state),
-            rng,
-            segments=plan.segments,
-            destination=plan.marker,
-            combat_status=str(combat.get("status") or "none"),
-            request_status=str(request.get("status") or ""),
-            events=load_event_table(self.bundle, EVENT_TABLE_ID),
+        return roll_leg_for_instance(
+            instance, plan, rng,
+            bundle=self.bundle, content=self.content, travel=self.travel,
         )
 
     def _validate_roll_treasure(self, instance: Any, intent: dict[str, Any]) -> None:
@@ -862,9 +829,11 @@ class Dnd2024ExplorationEngine:
             intent_id = str(intent.get("intent_id") or "")
             try:
                 plan = resolve_travel(instance, intent, self._travel_context())
+                # 选表失败（地图指的表不存在 / 环境对不上）也是"这一程走不了"，
+                # 不该让面板收到 500：它和"没有路"是同一类拒绝。
+                leg = self._roll_leg(instance, plan, rng)
             except TravelRefusal as exc:
                 return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
-            leg = self._roll_leg(instance, plan, rng)
             events: list[dict[str, Any]] = [{
                 "type": "intent.submitted", "intent_type": TRAVEL_INTENT_TYPE,
                 "actor_id": plan.actor_id,

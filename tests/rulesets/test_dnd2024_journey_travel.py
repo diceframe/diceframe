@@ -621,7 +621,7 @@ def test_a_bad_event_op_leaves_no_half_journey(
         }]}},
     })
     monkeypatch.setattr(
-        "src.rulesets.dnd2024.exploration.engine.load_event_table",
+        "src.rulesets.dnd2024.exploration.event_tables.load_event_table",
         lambda *_args, **_kwargs: bad,
     )
     instance = _instance("u1")

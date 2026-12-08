@@ -87,6 +87,30 @@ def journey_markers(definition: Mapping[str, Any] | None) -> dict[str, str]:
     return markers
 
 
+def journey_declaration(definition: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The map's ``journey`` block, projected verbatim.
+
+    ``environment`` and ``event_table_ref`` are claims about content, and this
+    layer does not resolve either: the environment is a canonical key the
+    ruleset compares, and the ref is handed to the ruleset's content chain as
+    written (string or object).  Copying without interpreting is what keeps
+    "which table" answered in exactly one place.
+    """
+
+    if not isinstance(definition, Mapping):
+        return {}
+    raw = definition.get("journey")
+    if not isinstance(raw, Mapping):
+        return {}
+    declaration: dict[str, Any] = {}
+    environment = str(raw.get("environment") or "").strip()
+    if environment:
+        declaration["environment"] = environment
+    if raw.get("event_table_ref"):
+        declaration["event_table_ref"] = raw["event_table_ref"]
+    return declaration
+
+
 def travel_parts(definition: Mapping[str, Any] | None) -> dict[str, Any]:
     """The pair a :class:`TravelContext` is built from.
 
@@ -99,12 +123,14 @@ def travel_parts(definition: Mapping[str, Any] | None) -> dict[str, Any]:
     return {
         "network": travel_network(definition),
         "markers": journey_markers(definition),
+        **journey_declaration(definition),
     }
 
 
 __all__ = [
     "EMPTY_NETWORK",
     "JOURNEY_MARKERS",
+    "journey_declaration",
     "journey_markers",
     "node_refs",
     "travel_network",

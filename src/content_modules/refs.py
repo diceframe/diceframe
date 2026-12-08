@@ -48,7 +48,7 @@ CONTENT_KINDS = (
     "world", "lorebook", "adventure", "character_template", "rule", "class",
     # D&D ruleset catalog（§29）
     "monster", "npc_statblock", "item", "spell", "class_extension",
-    "feature", "hazard", "trap", "encounter_profile", "reward",
+    "feature", "hazard", "trap", "encounter_profile", "reward", "event_table",
     "portrait_asset", "scene_image_asset", "standing_portrait",
 )
 

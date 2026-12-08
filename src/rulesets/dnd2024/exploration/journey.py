@@ -89,12 +89,65 @@ class TravelContext:
     ``markers`` maps a location ref to ``"story"`` / ``"safe"``.  It is a
     separate mapping rather than an edge field because it describes the place,
     not the road to it -- and an empty mapping is a legal answer.
+
+    ``environment`` and ``event_table_ref`` are the map's journey declaration
+    (J7).  They are passed through untouched: this module never resolves a
+    content reference, and never guesses which landscape the party is in --
+    ``""`` means "the map did not say", which the selector answers with the
+    table's own single environment.
     """
 
     network: TravelNetwork
     origin: str
     start_minutes: int
     markers: Mapping[str, str] = field(default_factory=dict)
+    environment: str = ""
+    #: The map's claim, passed through verbatim: a ``kind:id`` string or a
+    #: structured ref object.  This module never parses it -- resolving a
+    #: content reference is a runtime question, not a rules question.
+    event_table_ref: Any = ""
+
+
+def travel_context(raw: Any) -> TravelContext | None:
+    """Translate an injected mapping into a context, or ``None`` when unusable.
+
+    ``None`` for anything missing the network, so a caller that forgot to
+    inject the map gets ``travel_unavailable`` rather than a walk over an empty
+    graph.  A plain mapping rather than the dataclass at the boundary because
+    ``src.webui`` must not import a concrete ruleset.
+    """
+
+    if not isinstance(raw, Mapping):
+        return None
+    if raw.get("network") is None:
+        return None
+    return TravelContext(
+        network=raw["network"],
+        origin=str(raw.get("origin") or ""),
+        start_minutes=int(raw.get("start_minutes") or 0),
+        markers=dict(raw.get("markers") or {}),
+        environment=str(raw.get("environment") or ""),
+        event_table_ref=raw.get("event_table_ref") or "",
+    )
+
+
+def party_sheets(instance: Any) -> list[Mapping[str, Any]]:
+    """The character sheets ``party_pulse`` reads, in the director's shape.
+
+    The flat sheet with ``ruleset_character`` inside it, because that is where
+    the live HP lives (see ``party_pulse``).  A player whose sheet cannot be
+    read is skipped rather than counted as healthy.
+    """
+
+    sheets: list[Mapping[str, Any]] = []
+    for uid in getattr(instance, "players", {}) or {}:
+        try:
+            sheet = instance.get_character_sheet(uid)
+        except (KeyError, ValueError):
+            continue
+        if isinstance(sheet, Mapping):
+            sheets.append(sheet)
+    return sheets
 
 
 @dataclass(frozen=True)
@@ -269,6 +322,7 @@ def roll_leg(
     combat_status: str = "none",
     request_status: str = "",
     events: EventTable | None = None,
+    event_environment: str = "",
 ) -> LegRoll:
     """Ask the gate once per travel day, in order, and stop when it refuses.
 
@@ -310,7 +364,9 @@ def roll_leg(
             break
         rolled += 1
         if not decision.trigger:
-            event = sample_event_for(events, pulse.levels, rng)
+            event = sample_event_for(
+                events, pulse.levels, rng, environment=event_environment,
+            )
             if event is not None:
                 collected.append(event.record(decision.rolled))
                 extra_minutes += event.minutes
@@ -340,6 +396,8 @@ __all__ = [
     "TravelPlan",
     "TravelRefusal",
     "journey_segments",
+    "party_sheets",
     "resolve_travel",
     "roll_leg",
+    "travel_context",
 ]

@@ -10,6 +10,17 @@ Its declared dependency is `core:dnd2024` runtime contract 1, not an application
 version. Story and data in this example use the repository's AGPL-3.0 license;
 see the included LICENSE. No third-party story text or art is included.
 
+The map also declares a road event table (`packs/dnd2024/harbor-events.json`, an
+`event_table` record in the dnd2024 catalog), so the walk from the pier to the
+beacon has something to roll on. The table is content, not an encounter: its
+rows only say what happens, and may cost `minutes` or set `road.*` facts. Preview
+a leg without touching a save:
+
+```sh
+python scripts/preview_journey.py plugins/examples/starter-adventure \
+    --from pier --to beacon --levels 3,3,3 --seed 0
+```
+
 From the repository root:
 
 ```sh

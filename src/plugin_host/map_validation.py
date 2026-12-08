@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
@@ -408,6 +409,92 @@ def validate_map_definition(data: dict, relative_path: Path) -> None:
         if not 0.25 <= zoom <= 8:
             raise ValueError(t("plugin_host.map_validation.zoom_out_of_range", relative_path=relative_path))
     _validate_edges(data.get("edges"), ordered_refs, relative_path)
+    _validate_journey(data.get("journey"), relative_path)
+
+
+#: A journey key is a canonical content key, never a display name.
+_JOURNEY_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
+_JOURNEY_REF_KEYS = frozenset({"source", "source_kind", "source_id", "kind", "id", "digest"})
+
+
+def _validate_journey(raw: Any, relative_path: Path) -> None:
+    """The map's ``journey`` block: which landscape, and which table.
+
+    Only the shape is checked here.  Whether the named table exists, and
+    whether it covers the named landscape, needs the content catalog -- a
+    question for the ruleset that owns the reference, not for the generic map
+    validator.  Rejecting a wrong *kind* here is still worth doing: it is the
+    mistake an author makes by hand, and it reads as a typo, not as a missing
+    content pack.
+    """
+
+    if raw is None:
+        return
+    if not isinstance(raw, dict):
+        raise ValueError(t("plugin_host.map_validation.journey_not_object", relative_path=relative_path))
+    extra = sorted(set(raw) - {"environment", "event_table_ref"})
+    if extra:
+        raise ValueError(t(
+            "plugin_host.map_validation.journey_unknown_field",
+            field=extra[0], relative_path=relative_path,
+        ))
+    environment = raw.get("environment")
+    if environment is not None:
+        text = str(environment).strip()
+        if not _JOURNEY_KEY_RE.fullmatch(text):
+            raise ValueError(t(
+                "plugin_host.map_validation.journey_environment_invalid",
+                environment=environment, relative_path=relative_path,
+            ))
+    reference = raw.get("event_table_ref")
+    if reference is None:
+        if not raw:
+            # 一个空的 journey 块什么也没说，却看起来像是配置过了。
+            raise ValueError(t("plugin_host.map_validation.journey_empty", relative_path=relative_path))
+        return
+    _validate_journey_ref(reference, relative_path)
+    if environment is None:
+        # 没有环境的多环境表会静默不采样；引用与土地必须一起声明。
+        raise ValueError(t("plugin_host.map_validation.journey_environment_required", relative_path=relative_path))
+
+
+def _validate_journey_ref(reference: Any, relative_path: Path) -> None:
+    if isinstance(reference, str):
+        kind, _, ref_id = reference.strip().partition(":")
+        if kind != "event_table" or not _JOURNEY_KEY_RE.fullmatch(ref_id):
+            raise ValueError(t(
+                "plugin_host.map_validation.journey_ref_invalid",
+                reference=reference, relative_path=relative_path,
+            ))
+        return
+    if not isinstance(reference, dict):
+        raise ValueError(t(
+            "plugin_host.map_validation.journey_ref_invalid",
+            reference=reference, relative_path=relative_path,
+        ))
+    extra = sorted(set(reference) - _JOURNEY_REF_KEYS)
+    if extra:
+        raise ValueError(t(
+            "plugin_host.map_validation.journey_ref_invalid",
+            reference=reference, relative_path=relative_path,
+        ))
+    if reference.get("kind") != "event_table":
+        raise ValueError(t(
+            "plugin_host.map_validation.journey_ref_invalid",
+            reference=reference, relative_path=relative_path,
+        ))
+    if not _JOURNEY_KEY_RE.fullmatch(str(reference.get("id") or "")):
+        raise ValueError(t(
+            "plugin_host.map_validation.journey_ref_invalid",
+            reference=reference, relative_path=relative_path,
+        ))
+    for field in ("source", "source_kind", "source_id", "digest"):
+        value = reference.get(field)
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise ValueError(t(
+                "plugin_host.map_validation.journey_ref_invalid",
+                reference=reference, relative_path=relative_path,
+            ))
 
 
 _NETWORK_EDGE_KEYS = ("from_ref", "to_ref", "miles", "surface")

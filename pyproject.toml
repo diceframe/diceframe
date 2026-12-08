@@ -25,6 +25,7 @@ follow_imports = "skip"
 check_untyped_defs = true
 files = [
     "scripts/architecture_fitness.py",
+    "scripts/preview_journey.py",
     "src/commands/round_checks.py",
     "src/commands/round_media.py",
     "src/engine/action_gate.py",
@@ -118,6 +119,9 @@ files = [
     "src/rulesets/dnd2024/encounters/rhythm.py",
     "src/rulesets/dnd2024/encounters/events.py",
     "src/rulesets/dnd2024/exploration/journey.py",
+    "src/rulesets/dnd2024/exploration/event_tables.py",
+    "src/rulesets/dnd2024/exploration/journey_preview.py",
+    "src/rulesets/dnd2024/content/journey_authoring.py",
     "src/rulesets/dnd2024/exploration/travel_options.py",
     "src/rulesets/dnd2024/exploration/travel.py",
     "src/rulesets/dnd2024/director/wilderness_encounter.py",
