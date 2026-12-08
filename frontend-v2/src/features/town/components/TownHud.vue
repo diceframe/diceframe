@@ -332,7 +332,7 @@ function goBackLobby() {
 }
 
 function cycleSpeed() {
-  const nextSpeed = store.timeSpeed === 2 ? 1 : 2
+  const nextSpeed = store.timeSpeed === 0.5 ? 1 : store.timeSpeed === 1 ? 2 : 0.5
   store.setSimulationSpeed(nextSpeed)
 }
 
@@ -479,10 +479,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onHotkeys))
           <button
             data-df-ui="town"
             class="tw-icon-gem tw-speed-gem"
-            :class="{ active: store.timeSpeed === 2 }"
+            :class="{ active: store.timeSpeed !== 1 }"
+            :title="store.copy.v2.paceHint(store.timeSpeed)"
             @click="cycleSpeed"
           >
-            {{ store.timeSpeed === 2 ? '2x' : '1x' }}
+            {{ store.timeSpeed }}x
           </button>
 
           <button
@@ -1247,7 +1248,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onHotkeys))
         <span>
           {{
             store.isRunning && !store.replayMode
-              ? store.copy.v4.autoPaceRunning(store.timeSpeed === 2 ? 2 : 1)
+              ? store.copy.v4.autoPaceRunning(store.timeSpeed === 0 ? 1 : store.timeSpeed)
               : store.copy.v4.autoPacePaused
           }}
         </span>

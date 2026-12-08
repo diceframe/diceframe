@@ -563,7 +563,7 @@ function stepActorAlongPath(actor: Hd2dActorInstance, dt: number, speed: number)
 
 function updateNpcsAndPlayer(dt: number) {
   if (!layout || !store.activeTown) return
-  const speedMult = store.timeSpeed === 2 ? 1.85 : 1.0
+  const speedMult = store.timeSpeed === 2 ? 1.85 : store.timeSpeed === 0.5 ? 0.55 : 1.0
   const simRunning = store.timeSpeed > 0 && !store.replayMode
 
   // Companion following: smoothly follow player avatar when set
