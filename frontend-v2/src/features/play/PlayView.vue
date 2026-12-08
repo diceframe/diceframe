@@ -88,8 +88,6 @@ const settings = useSettingsStore()
 const toast = useToast()
 const { confirm } = useConfirm()
 const { locale, setLocale, t } = useLocale()
-// 阅读（影院）模式：纯表现层开关，持久化在本地；打开任一侧栏会自动退出。
-const cinemaCopy = computed(() => cinemaModeCopy(locale.value))
 const { enabled: cinemaMode, toggle: toggleCinemaMode, exitAnd: exitCinemaAnd } = useCinemaMode()
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error || t('operationFailed')) }
@@ -134,8 +132,7 @@ const showCharacterCenter = ref(false)
 const characterCenterHostRef = ref<{ confirmDiscard?: () => Promise<boolean> } | null>(null)
 const characterCenterFocus = ref<'rest'>()
 const closeCharacterCenter = async () => {
-  if (characterCenterHostRef.value?.confirmDiscard && !(await characterCenterHostRef.value.confirmDiscard())) return
-  showCharacterCenter.value = false
+  if (await characterCenterHostRef.value?.confirmDiscard?.() ?? true) showCharacterCenter.value = false
 }
 const showFreeRoll = ref(false)
 
@@ -775,7 +772,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         >
           {{ workspaceCopy.title }}<span v-if="gmPendingCount" class="gm-task-count">{{ gmPendingCount }}</span>
         </button>
-        <button class="play-nav-action" data-testid="play-cinema-toggle" :aria-pressed="cinemaMode" :title="cinemaCopy.toggle" @click="toggleCinemaMode">{{ cinemaCopy.label }}</button>
+        <button class="play-nav-action" data-testid="play-cinema-toggle" :aria-pressed="cinemaMode" :title="cinemaModeCopy(locale).toggle" @click="toggleCinemaMode">{{ cinemaModeCopy(locale).label }}</button>
         <button class="play-nav-action play-help-action" data-testid="play-help-toggle" :title="t('help')" :aria-label="t('help')" @click="help = true">?</button>
         <ThemeToggle v-if="isPlayer" />
       </div>

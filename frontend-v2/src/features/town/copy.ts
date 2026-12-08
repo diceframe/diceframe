@@ -255,6 +255,7 @@ export interface TownCopy {
     playSim: string
     pauseSim: string
     nextBeat: string
+    paceHint: (speed: number) => string
     runningBadge: string
     pausedBadge: string
     worldIntroBtn: string
@@ -1169,6 +1170,7 @@ const zhCN: TownCopy = {
     playSim: '演绎',
     pauseSim: '暂停',
     nextBeat: '下一幕',
+    paceHint: (speed) => `对话与世界节奏 ${speed}x · 点击切换 0.5x / 1x / 2x`,
     runningBadge: '演化中',
     pausedBadge: '已暂停',
     worldIntroBtn: '世界观',
@@ -2408,6 +2410,7 @@ const en: TownCopy = {
     playSim: 'Play',
     pauseSim: 'Pause',
     nextBeat: 'Next Scene',
+    paceHint: (speed) => `Dialogue and world pace ${speed}x · click to cycle 0.5x / 1x / 2x`,
     runningBadge: 'Live',
     pausedBadge: 'Paused',
     worldIntroBtn: 'World Lore',

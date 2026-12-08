@@ -244,7 +244,7 @@ export const useTownStore = defineStore('townPrototype', () => {
   const selectedTool = ref<ToolId>('hoe')
   const buildMode = ref(false)
   const activeBrush = ref<SandboxBrush>('grass')
-  const timeSpeed = ref<0 | 1 | 2>(1)
+  const timeSpeed = ref<0 | 0.5 | 1 | 2>(1)
   const soundEnabled = ref(true)
   const bookOpen = ref(false)
   const trpgFeedOpen = ref(false)
@@ -1346,7 +1346,7 @@ export const useTownStore = defineStore('townPrototype', () => {
     }
 
     // Clear stale bubbles from previous cast, show Turn 1 immediately, then step cleanly through every turn
-    const turnIntervalMs = timeSpeed.value === 2 ? 2000 : 3200
+    const turnIntervalMs = timeSpeed.value === 2 ? 2000 : timeSpeed.value === 0.5 ? 6400 : 3200
     activeBubbleMap.value = {}
     showTurn(0)
     for (let ti = 1; ti < turns.length; ti++) {
@@ -1355,7 +1355,9 @@ export const useTownStore = defineStore('townPrototype', () => {
   }
 
   function currentTickDelayMs(): number {
-    return timeSpeed.value === 2 ? 4600 : 9200
+    if (timeSpeed.value === 2) return 4600
+    if (timeSpeed.value === 0.5) return 18400
+    return 9200
   }
 
   function scheduleNextTick(delayMs?: number) {
@@ -1367,7 +1369,7 @@ export const useTownStore = defineStore('townPrototype', () => {
     }, waitMs)
   }
 
-  function setSimulationSpeed(speed: 1 | 2) {
+  function setSimulationSpeed(speed: 0.5 | 1 | 2) {
     timeSpeed.value = speed
     if (!isRunning.value) {
       isRunning.value = true
