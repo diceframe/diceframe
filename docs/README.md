@@ -93,7 +93,7 @@ When changing navigation, labels, defaults or an operation's prerequisites:
 
 ## Internal notes and history
 
-[Internal maintainer notes](internal/README.md) (`internal/`) hold construction plans, the content-architecture vNext master plan and dated design drafts. They describe local, possibly unreleased work: branch names, PR sequencing and unfinished boundaries there are internal coordination details, not product commitments. Do not link them from user-facing guides, the website or the public documentation repository, and do not present an unmerged feature they describe as available.
+[Internal maintainer notes](internal/README.md) are quarantined from the distributed repository: only the boundary README is tracked, while construction plans, master plans and dated design drafts remain in maintainer checkouts and private channels. They describe local, possibly unreleased work: branch names, PR sequencing and unfinished boundaries there are internal coordination details, not product commitments. Do not link internal documents from user-facing guides, the website or the public documentation repository, and do not present an unmerged feature they describe as available.
 
 [Archived plans and handoffs](archive/README.md) preserve historical decisions and unfinished inventories. Their branch names, PR ordering and test counts are historical. Temporary review reports, local paths, approval drafts and execution logs belong outside the published documentation; report their outcomes in the working conversation.
 
