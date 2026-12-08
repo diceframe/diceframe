@@ -1139,6 +1139,7 @@ export const en = {
   sharedCharacterLibrary: 'Shared Character Library',
   characterLibrarySearch: 'Search names, origins, classes, or rules…',
   characterSortName: 'Sort: Name A–Z',
+  characterSortLabel: 'Sort characters',
   characterSortRule: 'Sort: Rule system',
   characterLibraryNoMatches: 'No character cards match the current search.',
   adoptRequiresGmHint: 'Once this character has acted, only the GM can apply a card to it.',

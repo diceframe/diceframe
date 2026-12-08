@@ -3949,16 +3949,20 @@ button.mobile-drawer-trigger:hover {
   gap: 8px;
 }
 
-.composer .composer-tools > button,
-.composer .composer-tools .ruleset-context-tools button {
-  height: 34px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1;
-}
+@media (min-width: 801px) {
+  /* Desktop composer row only: below 801px the ruleset tools become the
+     fixed vertical rail and keep their own 36x48 geometry. */
+  .composer .composer-tools > button,
+  .composer .composer-tools .ruleset-context-tools button {
+    height: 34px;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1;
+  }
 
-.composer .composer-tools .ruleset-context-tools {
-  gap: 8px;
+  .composer .composer-tools .ruleset-context-tools {
+    gap: 8px;
+  }
 }

@@ -1207,7 +1207,7 @@ async function onWizardChainCancel() {
         <input v-model="characterSearch" type="search" :placeholder="t('characterLibrarySearch')">
         <label class="character-sort-control">
           <ArrowUpDown :size="14" aria-hidden="true" />
-          <select v-model="characterSort">
+          <select v-model="characterSort" :aria-label="t('characterSortLabel')">
             <option value="name">{{ t('characterSortName') }}</option>
             <option value="rule">{{ t('characterSortRule') }}</option>
           </select>

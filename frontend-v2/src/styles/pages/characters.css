@@ -1479,19 +1479,15 @@
 
 
 /* Leave the sort control enough room for its label plus the two icons. */
-.characters-page .character-library-toolbar {
-  grid-template-columns: minmax(210px, 1fr) minmax(176px, max-content) auto minmax(280px, auto);
-}
-
-@media (max-width: 1120px) {
+@media (min-width: 801px) {
   .characters-page .character-library-toolbar {
-    grid-template-columns: minmax(200px, 1fr) minmax(168px, max-content) auto;
+    grid-template-columns: minmax(210px, 1fr) minmax(176px, max-content) auto minmax(280px, auto);
   }
 }
 
-@media (max-width: 800px) {
+@media (min-width: 801px) and (max-width: 1120px) {
   .characters-page .character-library-toolbar {
-    grid-template-columns: minmax(0, 1fr) minmax(160px, max-content) auto;
+    grid-template-columns: minmax(200px, 1fr) minmax(168px, max-content) auto;
   }
 }
 

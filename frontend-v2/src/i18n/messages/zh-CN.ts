@@ -1139,6 +1139,7 @@ export const zhCN = {
   sharedCharacterLibrary: '共享角色卡库',
   characterLibrarySearch: '搜索角色名称、种族、职业或规则…',
   characterSortName: '排序：名称 A–Z',
+  characterSortLabel: '角色排序',
   characterSortRule: '排序：规则系统',
   characterLibraryNoMatches: '没有匹配当前搜索条件的角色卡。',
   adoptRequiresGmHint: '角色行动后只能由 GM 为其套用卡片。',
