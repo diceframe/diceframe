@@ -4468,8 +4468,8 @@ at most 10 entries; builtins, plugin sources and whole primary books are protect
 Named plugin tools require explicit `agent_effect=read_only/mutation/destructive`.
 All three native-process classes require concrete manual approval; unknown effects
 are not registered. The legacy generic entry remains read-only. Declarations do not
-sandbox native processes, and plugin side effects have no generic undo. See
-`docs/internal/design/DF_AGENT_DELETE_POLICY.md` for precise limits.
+sandbox native processes, and plugin side effects have no generic undo. The
+behavior contract described in this section is the authoritative public boundary.
 
 The v4 → v5 → v6 migrations preserve worlds and entry IDs, and create a deterministic
 `world:<id>` primary book for every world. `list_entries(world_id)` remains the
