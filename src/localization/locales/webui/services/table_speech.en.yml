@@ -2,6 +2,7 @@
 "en":
   empty_speech: "Say something before sending"
   game_missing: "This game no longer exists. Refresh and try again"
+  invalid_since: "That timeline cursor is not valid. Reload the spoken lines"
   invalid_speech_audience: "That audience is not valid"
   invalid_speech_mode: "That speech mode is not valid"
   player_not_in_game: "Claim a character in this game before speaking at the table"

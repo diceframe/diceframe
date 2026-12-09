@@ -689,7 +689,12 @@ async def api_say(request: web.Request) -> web.Response:
 
 
 async def api_table_speech(request: web.Request) -> web.Response:
-    """Read the spoken lines this viewer may see, oldest first."""
+    """Read the spoken lines this viewer may see, oldest first.
+
+    ``?since=<cursor>`` asks for an increment only; the cursor comes from a
+    previous response. Whether a given value is a usable cursor is the service's
+    call, not the handler's — the handler passes the raw token through.
+    """
 
     api = _get_api(request)
     game_key = request.match_info["game_key"]
@@ -698,5 +703,7 @@ async def api_table_speech(request: web.Request) -> web.Response:
     is_gm = is_game_gm(
         inst, viewer_uid, bool(request.get("owner_authenticated", False)),
     )
-    result = await api.read_table_speech(game_key, viewer_uid, is_gm=is_gm)
+    result = await api.read_table_speech(
+        game_key, viewer_uid, is_gm=is_gm, since=request.query.get("since"),
+    )
     return web.json_response(result["payload"], status=result["status"])

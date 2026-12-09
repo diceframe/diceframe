@@ -2100,10 +2100,15 @@ class WebAPI:
         return await self._table_speech.say(game_key, actor_uid, text, mode, audience)
 
     async def read_table_speech(
-        self, game_key: str, viewer_uid: str, *, is_gm: bool = False,
+        self,
+        game_key: str,
+        viewer_uid: str,
+        *,
+        is_gm: bool = False,
+        since: str | None = None,
     ) -> table_speech.SpeechResult:
         return await self._table_speech.list_speech(
-            game_key, viewer_uid, is_gm=is_gm,
+            game_key, viewer_uid, is_gm=is_gm, since=since,
         )
 
     async def resolve_luck_and_continue(

@@ -19,6 +19,7 @@ from src.engine.modules import progression_state
 from src.engine.modules.private_channels import (
     append_utterance,
     remove_utterance,
+    speech_cursor,
     utterances,
 )
 from src.webui.errors import error_payload
@@ -139,8 +140,13 @@ async def list_speech(
     viewer_uid: str,
     *,
     is_gm: bool = False,
+    since: str | None = None,
 ) -> SpeechResult:
-    """Read every line this viewer may see, oldest first."""
+    """Read the lines this viewer may see, oldest first, after ``since``.
+
+    ``since`` is the ``cursor`` from a previous response. Passing it turns the
+    read into an increment; omitting it returns the whole retained window.
+    """
     parsed_key = dependencies.parse_game_key(game_key)
     instance = dependencies.registry.get(parsed_key)
     if not instance:
@@ -149,11 +155,31 @@ async def list_speech(
     # have to read what was said at it.
     if viewer_uid not in instance.players and not is_gm:
         return _error("player_not_in_game", 403)
-    visible = [
-        dict(item) for item in utterances(instance)
-        if table_speech.visible_to(item, viewer_uid, is_gm=is_gm)
-    ]
-    return _result({"ok": True, "kind": "table_speech", "utterances": visible})
+    start, code = table_speech.parse_cursor(since)
+    if code:
+        return _error(code, 400)
+    # The cursor and the lines are read under the same gate: reading the counter
+    # first and the list second would report a cursor past a line the filtered
+    # list did not include yet, which is exactly the one line the reader misses.
+    async with instance._lock:
+        entries = [dict(item) for item in utterances(instance)]
+        cursor = speech_cursor(instance)
+    visible, oldest, truncated = table_speech.slice_window(
+        entries, cursor=cursor, since=start, viewer_uid=viewer_uid, is_gm=is_gm,
+    )
+    return _result({
+        "ok": True,
+        "kind": "table_speech",
+        "utterances": visible,
+        # Pass this back as ``since``. It never moves backwards within a run.
+        "cursor": cursor,
+        # Oldest line still retained; below it the table's history is gone, not
+        # hidden from this viewer.
+        "oldest_seq": oldest,
+        # True when ``since`` fell out of the window, so a client replaces its
+        # timeline instead of appending a gap to it.
+        "truncated": truncated,
+    })
 
 
 class TableSpeechService:
@@ -175,8 +201,13 @@ class TableSpeechService:
         )
 
     async def list_speech(
-        self, game_key: str, viewer_uid: str, *, is_gm: bool = False,
+        self,
+        game_key: str,
+        viewer_uid: str,
+        *,
+        is_gm: bool = False,
+        since: str | None = None,
     ) -> SpeechResult:
         return await list_speech(
-            self._dependencies, game_key, viewer_uid, is_gm=is_gm,
+            self._dependencies, game_key, viewer_uid, is_gm=is_gm, since=since,
         )

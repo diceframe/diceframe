@@ -23,11 +23,12 @@ def _reply(response) -> dict:
 class _Request:
     """The slice of aiohttp's request these two handlers actually touch."""
 
-    def __init__(self, api, body=None, *, user_id="p1", **flags) -> None:
+    def __init__(self, api, body=None, *, user_id="p1", query=None, **flags) -> None:
         self.match_info = {"game_key": "web|speech|table"}
         self.app = {"api": api}
         self._body = body if body is not None else {}
         self._user_id = user_id
+        self.query = query or {}
         self._flags = flags
 
     def get(self, key, default=None):
@@ -53,8 +54,10 @@ class _API:
         self.said.append((game_key, actor_uid, text, mode, audience))
         return self.result
 
-    async def read_table_speech(self, game_key, viewer_uid, *, is_gm=False):
-        self.read.append((game_key, viewer_uid, is_gm))
+    async def read_table_speech(
+        self, game_key, viewer_uid, *, is_gm=False, since=None,
+    ):
+        self.read.append((game_key, viewer_uid, is_gm, since))
         return self.result
 
     def get_game_instance(self, _game_key):
@@ -140,3 +143,21 @@ async def test_the_gm_flag_is_decided_by_the_table_not_by_the_caller() -> None:
     await api_table_speech(_Request(api, user_id="p1", is_gm=True))
 
     assert [entry[2] for entry in api.read] == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_the_cursor_reaches_the_service_untouched() -> None:
+    # The handler does not decide what a usable cursor is; it hands the token
+    # over and lets the service refuse it.
+    api = _API()
+    await api_table_speech(_Request(api, query={"since": "41"}))
+
+    assert api.read[-1][3] == "41"
+
+
+@pytest.mark.asyncio
+async def test_without_a_cursor_the_whole_window_is_asked_for() -> None:
+    api = _API()
+    await api_table_speech(_Request(api))
+
+    assert api.read[-1][3] is None

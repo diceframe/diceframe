@@ -18,7 +18,7 @@ independent questions live here and must not be merged:
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 MODE_IN_CHARACTER = "in_character"
 MODE_OUT_OF_CHARACTER = "out_of_character"
@@ -37,6 +37,7 @@ ERR_TOO_LONG = "speech_too_long"
 ERR_INVALID_MODE = "invalid_speech_mode"
 ERR_INVALID_AUDIENCE = "invalid_speech_audience"
 ERR_UNKNOWN_PLAYER = "unknown_audience_player"
+ERR_INVALID_SINCE = "invalid_since"
 
 
 def parse_audience(value: Any) -> tuple[str, str] | None:
@@ -132,3 +133,57 @@ def normalize(
         },
         "",
     )
+
+
+def parse_cursor(value: Any) -> tuple[int, str]:
+    """Read a ``since`` cursor: ``(number, "")`` or ``(0, error_code)``.
+
+    Absent and empty both mean "from the start". Anything that is not a
+    non-negative integer is refused rather than coerced: silently turning
+    ``"later"`` into 0 would replay the whole table on a typo.
+    """
+
+    if value is None:
+        return (0, "")
+    text = str(value).strip()
+    if not text:
+        return (0, "")
+    try:
+        number = int(text, 10)
+    except (TypeError, ValueError):
+        return (0, ERR_INVALID_SINCE)
+    if number < 0:
+        return (0, ERR_INVALID_SINCE)
+    return (number, "")
+
+
+def _sequence_of(utterance: Mapping[str, Any]) -> int:
+    value = utterance.get("seq")
+    return int(value) if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def slice_window(
+    entries: Sequence[Mapping[str, Any]],
+    *,
+    cursor: int,
+    since: int,
+    viewer_uid: str,
+    is_gm: bool = False,
+) -> tuple[list[dict[str, Any]], int, bool]:
+    """Return ``(visible lines after ``since``, oldest_seq, truncated)``.
+
+    ``truncated`` is true when the caller's cursor fell out of the retained
+    window: it is told the answer is not a complete increment, so it can reset
+    instead of appending a hole to its timeline. In that case the whole window
+    is returned, because a partial answer would be worse than a full one.
+    """
+
+    oldest = min((_sequence_of(item) for item in entries), default=cursor) or cursor
+    truncated = since < oldest - 1
+    floor = 0 if truncated else since
+    visible = [
+        dict(item) for item in entries
+        if _sequence_of(item) > floor
+        and visible_to(item, viewer_uid, is_gm=is_gm)
+    ]
+    return (visible, oldest, truncated)

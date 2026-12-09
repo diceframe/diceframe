@@ -289,6 +289,126 @@ async def test_reading_speech_filters_by_audience_not_by_round() -> None:
     assert [item["text"] for item in as_gm] == ["公开的一句。", "只问 GM。"]
 
 
+# --------------------------------------------------------------- timeline cursor
+
+
+@pytest.mark.asyncio
+async def test_every_line_is_numbered_and_the_cursor_follows_the_last_one() -> None:
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+
+    first = await service.say("game", "p1", "一。")
+    second = await service.say("game", "p2", "二。")
+
+    assert first["payload"]["utterance"]["seq"] == 1
+    assert second["payload"]["utterance"]["seq"] == 2
+    read = (await service.list_speech("game", "p1"))["payload"]
+    assert read["cursor"] == 2
+    assert read["oldest_seq"] == 1
+    assert read["truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_an_increment_returns_only_what_follows_the_cursor() -> None:
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+    for text in ("一。", "二。", "三。"):
+        await service.say("game", "p1", text)
+
+    read = (await service.list_speech("game", "p1", since="1"))["payload"]
+
+    assert [item["seq"] for item in read["utterances"]] == [2, 3]
+    assert read["cursor"] == 3
+    assert read["truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_past_the_server_reports_the_server_value() -> None:
+    # The counter did not reach disk (hard kill between a spoken line and that
+    # round's commit), so the client is ahead. It must be told the real cursor
+    # rather than have the gap papered over.
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+    await service.say("game", "p1", "一。")
+    await service.say("game", "p1", "二。")
+
+    read = (await service.list_speech("game", "p1", since="99"))["payload"]
+
+    assert read["utterances"] == []
+    assert read["cursor"] == 2
+    assert read["truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_older_than_the_window_is_flagged_not_silently_shortened() -> None:
+    # Once the window rolls over, a client that asks from 0 would get a timeline
+    # with a hole in the middle. It is told so and gets the whole window.
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+    for index in range(private_channels.MAX_UTTERANCES + 3):
+        await service.say("game", "p1", f"第{index}句。")
+
+    read = (await service.list_speech("game", "p1", since="0"))["payload"]
+
+    assert read["truncated"] is True
+    assert read["oldest_seq"] == 4
+    assert len(read["utterances"]) == private_channels.MAX_UTTERANCES
+    assert read["cursor"] == private_channels.MAX_UTTERANCES + 3
+
+
+@pytest.mark.asyncio
+async def test_a_line_the_viewer_cannot_read_still_moves_the_cursor() -> None:
+    # The cursor is about the timeline, not about what this viewer may see. If a
+    # hidden line did not advance it, every read would rescan the same range.
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+    await service.say("game", "p1", "公开的一句。")
+    await service.say("game", "p1", "只问 GM。", "out_of_character", "gm")
+
+    read = (await service.list_speech("game", "p2", since="1"))["payload"]
+
+    assert read["utterances"] == []
+    assert read["cursor"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_cursor_that_is_not_a_number_is_refused() -> None:
+    # Coercing it to 0 would replay the whole table on a typo.
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+    await service.say("game", "p1", "一。")
+
+    bad = await service.list_speech("game", "p1", since="later")
+    negative = await service.list_speech("game", "p1", since="-1")
+
+    assert bad["status"] == 400
+    assert bad["payload"]["error_code"] == "table_speech_invalid_since"
+    assert negative["status"] == 400
+
+
+@pytest.mark.asyncio
+async def test_the_cursor_survives_a_save_and_load() -> None:
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+    for text in ("一。", "二。", "三。"):
+        await service.say("game", "p1", text)
+
+    restored = GameInstance.from_dict(instance.to_dict())
+    read = (
+        await _service(restored, _Registry(restored)).list_speech("game", "p1", since="2")
+    )["payload"]
+
+    assert [item["seq"] for item in read["utterances"]] == [3]
+    assert read["cursor"] == 3
+
+
 # --------------------------------------------------------------- module store
 
 
