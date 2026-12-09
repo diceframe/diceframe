@@ -81,4 +81,11 @@ Open <http://localhost:18000>, then configure your provider and model in Setting
 | Plugin index and review | [Plugin registry](https://github.com/diceframe/diceframe-content/blob/main/docs/en/plugin-registry.md) | [插件索引与审核](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-registry.md) |
 | Bot Bridge core | [Bot Bridge Core](https://github.com/diceframe/diceframe-content/blob/main/docs/en/bot-bridge-core.md) | [Bot Bridge 核心](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/bot-bridge-core.md) |
 
+## Acknowledgments
+
+- Thanks to every contributor, and to the players whose feedback shaped DiceFrame.
+- Core maintainers and sponsors are honored in the **Special Tribute** section of the [Honors Wall](https://diceframe.com/en/honors).
+- DiceFrame Worlds (`/town`) stands on open-source libraries and genre pioneers — full attribution and the clean-room statement live in [Worlds Credits](docs/town/CREDITS.md).
+- DiceFrame is [AGPL-3.0](LICENSE); bundled third-party plugin assets keep their own LICENSE / NOTICE files.
+
 [Documentation](docs/README.md) · [Website](https://diceframe.com) · [Issues](https://github.com/diceframe/diceframe/issues) · [Contributing](CONTRIBUTING.md) · [AGPL-3.0](LICENSE)
