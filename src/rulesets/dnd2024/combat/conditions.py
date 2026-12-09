@@ -343,27 +343,58 @@ class CombatConditionsMixin:
     ) -> frozenset[str]:
         """Conditions the actor still carries but that have no effect now.
 
-        Only suppression by an aura is modelled, and only for the condition
-        ids some declaration actually immunizes -- asking the aura machinery
-        about a condition nothing can intercept would cost a projection per
-        condition for an answer that is always "no".
+        Two sources, each keeping its own side constraint:
+
+        * **Effect-driven** (S0-SP9): a condition the actor carries declares
+          that another one stops working -- Shining Smite's "can't benefit
+          from Invisible".  This is not tied to ``side``: a spell can land on
+          anyone, and the declaration is the only thing that decides.
+        * **Aura immunity** (the Aura of Devotion work): still party-only,
+          because an emanation that protects allies is not a fact about
+          enemies.  Asking the aura machinery about a condition nothing can
+          intercept would cost a projection per condition for an answer that
+          is always "no".
+
+        Both are merged before intersecting with what the actor actually
+        carries: a condition nobody carries is not "suppressed", it is absent,
+        and the canonical map must keep every entry either way.
+
+        Evaluated **once, from what is carried**: a suppression whose host is
+        itself suppressed still suppresses (no iteration to a fixed point),
+        and a cycle A-suppresses-B / B-suppresses-A simply makes both inert.
+        Neither pattern is in the data; saying so here is cheaper than a
+        resolver nobody needs, and a single pass is what makes the answer
+        independent of dictionary order.
         """
 
-        if str(actor.get("side") or "") != "party":
+        carried = actor.get("conditions") or {}
+        if not carried:
             return frozenset()
-        declared = {
+        inert = {
             code
-            for definition in self.features.catalog.features_by_key.values()
-            for code in (definition.parameters.get("aura_condition_immunities") or [])
+            for host in carried
+            for code in (
+                (self.catalog.conditions.get(host) or {}).get("suppresses_conditions")
+                or ()
+            )
             if isinstance(code, str)
         }
-        present = declared & set((actor.get("conditions") or {}).keys())
-        if not present:
-            return frozenset()
-        return frozenset(
-            code for code in present
-            if self._aura_condition_immunity_source(instance, combat, actor, code) is not None
-        )
+        if str(actor.get("side") or "") == "party":
+            declared = {
+                code
+                for definition in self.features.catalog.features_by_key.values()
+                for code in (definition.parameters.get("aura_condition_immunities") or [])
+                if isinstance(code, str)
+            }
+            present = declared & set(carried.keys())
+            if present:
+                inert |= {
+                    code for code in present
+                    if self._aura_condition_immunity_source(
+                        instance, combat, actor, code,
+                    ) is not None
+                }
+        return frozenset(inert & carried.keys())
 
     def _effective_conditions(
         self, instance: Any, combat: dict[str, Any], actor: dict[str, Any],

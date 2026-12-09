@@ -88,7 +88,10 @@ def stamp_persistent_effect(
       cast time; the handler that runs at the holder's turn end should not
       have to guess which level the spell was cast at;
     * ``expires_at_minute`` -- an hour-long buff ends on the world clock,
-      not on a turn counter. Without this it has no ending at all (GAP-59).
+      not on a turn counter. Without this it has no ending at all (GAP-59);
+    * ``bright_light_radius`` (S0-SP9) -- the declaration's own scale, copied
+      so the event stream can say "this thing is lit" without a second clock
+      to put it out. Reported, never consulted: no rule in the repo reads it.
 
     Two Acid Arrows on one target is the reason ``ticks`` is a list: the
     condition map is keyed by code, so a second application would otherwise
@@ -155,6 +158,13 @@ def stamp_persistent_effect(
         minutes = _duration_minutes(duration_code)
         if minutes:
             applied["expires_at_minute"] = now_minute + minutes
+    radius = entry.get("bright_light_radius")
+    if radius is not None:
+        # S0-SP9：这条状态让它自己发亮。与 Sacred Weapon 同口径——**只报事实、
+        # 不参与判定**：仓库里至今没有一条读光照的规则（遮蔽、视线、黑暗视觉
+        # 都另算），所以写进事件让视图讲清"它在发亮"，而不是发明一套判定。
+        # 贴在 `condition.applied` 上，光就随状态一起消失，不需要第二个时钟。
+        applied["bright_light_radius"] = int(radius)
 
 
 def drop_world_clock_conditions(
