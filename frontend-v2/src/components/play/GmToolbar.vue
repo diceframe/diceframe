@@ -19,6 +19,7 @@ import GameSessionPreferences from '@/features/play/preferences/GameSessionPrefe
 import GameDefaultActions from '@/features/play/preferences/GameDefaultActions.vue'
 import RunStoryPanel from '@/features/play/run-story/RunStoryPanel.vue'
 import RunFinalePanel from '@/features/play/run-story/RunFinalePanel.vue'
+import TravelApprovalCard from '@/features/play/travel/TravelApprovalCard.vue'
 import { pendingPostChecks } from '@/features/play/check-decisions/projection'
 
 const props = defineProps<{ detail: GameDetail; players: Player[]; isGm: boolean; recapBusy?: boolean; manualImageEnabled?: boolean; manualImageBusy?: boolean; needsAttention?: boolean; gameKey?: string; log?: LogEntry[]; ruleId?: string }>()
@@ -163,6 +164,7 @@ function awardXp(userId: string) {
         <slot name="advance" />
         <RunStoryPanel v-if="gameKey" :game-key="gameKey" :revision="`${detail.round_number || 0}:${detail.gm_workspace_revision || ''}:${detail.run_lifecycle?.status}`" @changed="emit('refresh')" />
         <RunFinalePanel v-if="gameKey" :game-key="gameKey" :revision="`${detail.round_number || 0}:${detail.gm_workspace_revision || ''}:${detail.run_lifecycle?.status}`" :is-gm="isGm" @changed="emit('refresh')" />
+        <TravelApprovalCard v-if="gameKey" :game-key="gameKey" :players="players" @changed="emit('refresh')" />
         <div class="gm-group gm-scene-group">
           <button v-if="manualImageEnabled" :disabled="manualImageBusy" @click="emit('generate-current-round')"><NIcon :component="ImageOutline" size="14" /> {{ manualImageBusy ? t('generatingImage') : t('generateRoundImage') }}</button>
           <button @click="emit('scene-image')"><NIcon :component="ImageOutline" size="14" /> {{ t('sceneImageManage') }}</button>
