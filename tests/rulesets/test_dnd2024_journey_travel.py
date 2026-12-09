@@ -18,7 +18,7 @@ import pytest
 
 from src.engine.game_instance import GameInstance
 from src.engine.modules import ruleset_runtime
-from src.engine.travel_graph import parse_network
+from src.engine.travel_graph import MAX_EDGE_ENDPOINT_CHARS, TravelGraphError, parse_network
 from src.engine.world_legality import actor_location_fact_key
 from src.engine.world_state import (
     WorldStateError,
@@ -636,3 +636,31 @@ def test_a_bad_event_op_leaves_no_half_journey(
     assert not (instance.world_state.get("processes") or {})
     assert _location(instance, "u1") == "pier"
     assert "journey" not in ruleset_runtime.state(instance)
+
+
+def test_an_endpoint_too_long_to_remember_is_refused_at_load() -> None:
+    # 走过的路存成一条 ``edge:<a>:<b>`` 世界事实，而事实键最长 120 字符。
+    # 更长的端点名会在第一次旅行写事实时抛，所以装载期就要拒绝——作者此刻
+    # 还能改，玩家撞上时只能看到一个 500。
+    too_long = "x" * (MAX_EDGE_ENDPOINT_CHARS + 1)
+
+    with pytest.raises(TravelGraphError) as exc:
+        parse_network(
+            ["pier", too_long],
+            [{"from_ref": "pier", "to_ref": too_long, "miles": 3, "surface": "road"}],
+        )
+
+    assert exc.value.code == "edge_endpoint_too_long"
+    assert exc.value.detail["limit"] == MAX_EDGE_ENDPOINT_CHARS
+
+
+def test_an_endpoint_at_the_limit_still_parses() -> None:
+    # 上限是"刚好存得下"的那条线，不是"差不多就行"。
+    at_limit = "x" * MAX_EDGE_ENDPOINT_CHARS
+
+    network = parse_network(
+        ["pier", at_limit],
+        [{"from_ref": "pier", "to_ref": at_limit, "miles": 3, "surface": "road"}],
+    )
+
+    assert network.edge_between("pier", at_limit) is not None

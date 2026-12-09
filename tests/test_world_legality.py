@@ -18,8 +18,10 @@ import pytest
 
 from src.commands.check_planner import _planner_context, plan_round_checks
 from src.engine.game_instance import GameInstance, GameState
+from src.engine.travel_graph import MAX_EDGE_ENDPOINT_CHARS
 from src.engine.world_legality import (
     actor_location_fact_key,
+    edge_known_fact_key,
     evaluate_world_requirements,
     passable_fact_key,
 )
@@ -440,3 +442,21 @@ async def test_missing_or_malformed_requirement_output_never_breaks_checks() -> 
         )
         assert metadata["world_requirements"] == []
         assert metadata["errors"] == []
+
+
+def test_a_walked_road_has_one_key_whichever_end_it_is_named_from() -> None:
+    # 一条路是两个地方之间的事，不是一个方向的事：走过 pier→beacon 之后，
+    # beacon→pier 不该再被当成没走过的路，否则同一段路要被"发现"两次。
+    assert edge_known_fact_key("pier", "beacon") == edge_known_fact_key("beacon", "pier")
+    assert edge_known_fact_key("pier", "beacon") == "edge:beacon:pier"
+
+
+def test_the_longest_road_key_still_fits_the_world_state_grammar() -> None:
+    # 端点长度上限不是随手取的数：它由世界事实键的 120 字符预算倒推，
+    # 改成更大的值会让写入在运行时抛，而不是在装载期被拒。
+    key = edge_known_fact_key(
+        "x" * MAX_EDGE_ENDPOINT_CHARS, "y" * MAX_EDGE_ENDPOINT_CHARS,
+    )
+
+    assert len(key) <= 120
+    assert all(character.isalnum() or character in "_.:-" for character in key)

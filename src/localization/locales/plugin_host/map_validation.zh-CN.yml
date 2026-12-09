@@ -14,6 +14,7 @@
   default_view_not_object: "地图定义 default_view 必须是对象：%{relative_path}"
   edge_duplicate: "地图定义 edges[%{index}] 与已有边重复（%{from_ref}—%{to_ref}）；无向边只需写一次：%{relative_path}"
   edge_endpoint_missing: "地图定义 edges[%{index}] 必须同时声明 from_ref 与 to_ref：%{relative_path}"
+  edge_endpoint_too_long: "地图定义 edges[%{index}] 的节点名 %{location} 超过 %{limit} 字符；走过的路会以「两端拼成一个键」的形式记住，更长的名字存不下：%{relative_path}"
   edge_endpoint_unknown: "地图定义 edges[%{index}] 引用了未声明的节点 %{location}：%{relative_path}"
   edge_endpoints_invalid: "地图定义边必须声明两个不同的非空端点 from 与 to：%{relative_path}"
   edge_group_invalid: "地图定义边 group 必须是字符串：%{relative_path}"

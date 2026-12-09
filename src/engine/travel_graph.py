@@ -58,6 +58,10 @@ MAX_EDGE_MILES = 500.0
 #: edges; anything denser is a matrix written by hand, and the triangle check
 #: (one shortest-path search per node) stops being cheap.
 MAX_EDGES = 1500
+#: Longest endpoint the world-state key grammar can hold a pair of.  A walked
+#: road is remembered as one ``edge:<a>:<b>`` fact, and fact keys are capped at
+#: 120 characters by ``[A-Za-z0-9_.:-]``; 5 + 56 + 1 + 56 stays under it.
+MAX_EDGE_ENDPOINT_CHARS = 56
 #: Floating point slop for the triangle comparison.  Equal-length detours pass.
 _EPSILON = 1e-9
 
@@ -317,6 +321,15 @@ def _parse_edge(index: int, raw: Any, known: set[str]) -> TravelEdge:
         raise TravelGraphError("edge_endpoint_unknown", index=index, location=from_ref)
     if to_ref not in known:
         raise TravelGraphError("edge_endpoint_unknown", index=index, location=to_ref)
+    for endpoint in (from_ref, to_ref):
+        # A walked road becomes one world fact keyed by both ends; an endpoint
+        # long enough to blow that key's length budget is a schema mistake the
+        # author has to see now, not a 500 on the first journey.
+        if len(endpoint) > MAX_EDGE_ENDPOINT_CHARS:
+            raise TravelGraphError(
+                "edge_endpoint_too_long", index=index, location=endpoint,
+                limit=MAX_EDGE_ENDPOINT_CHARS,
+            )
     miles = _miles(raw.get("miles"), index)
     surface = str(raw.get("surface") or "").strip()
     if surface not in SURFACES:
@@ -384,6 +397,7 @@ def _rebuild(
 
 
 __all__ = [
+    "MAX_EDGE_ENDPOINT_CHARS",
     "MAX_EDGE_MILES",
     "MAX_EDGES",
     "SURFACES",

@@ -106,6 +106,10 @@ class TravelContext:
     #: structured ref object.  This module never parses it -- resolving a
     #: content reference is a runtime question, not a rules question.
     event_table_ref: Any = ""
+    #: Roads the party has already walked, as unordered ``(a, b)`` pairs with
+    #: ``a < b``.  Empty is a legal answer: nobody has been anywhere yet, and
+    #: the UI answers with an estimate instead of a number it cannot know.
+    known_edges: frozenset[tuple[str, str]] = frozenset()
 
 
 def travel_context(raw: Any) -> TravelContext | None:
@@ -128,7 +132,30 @@ def travel_context(raw: Any) -> TravelContext | None:
         markers=dict(raw.get("markers") or {}),
         environment=str(raw.get("environment") or ""),
         event_table_ref=raw.get("event_table_ref") or "",
+        known_edges=edge_pairs(raw.get("known_edges")),
     )
+
+
+def edge_pairs(raw: Any) -> frozenset[tuple[str, str]]:
+    """Canonical unordered ``(a, b)`` pairs from anything pair-shaped.
+
+    The caller reads the walked roads out of the world state; this side only
+    normalises them, because "a road is the same road both ways" is a fact
+    about roads, not about how they were stored.
+    """
+
+    if not isinstance(raw, (list, tuple, set, frozenset)):
+        return frozenset()
+    pairs: set[tuple[str, str]] = set()
+    for item in raw:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            continue
+        head = str(item[0] or "").strip()
+        tail = str(item[1] or "").strip()
+        if not head or not tail or head == tail:
+            continue
+        pairs.add((head, tail) if head < tail else (tail, head))
+    return frozenset(pairs)
 
 
 def party_sheets(instance: Any) -> list[Mapping[str, Any]]:
@@ -395,6 +422,7 @@ __all__ = [
     "TravelContext",
     "TravelPlan",
     "TravelRefusal",
+    "edge_pairs",
     "journey_segments",
     "party_sheets",
     "resolve_travel",

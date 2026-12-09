@@ -143,6 +143,7 @@ _EDGE_MESSAGE_KEYS = {
     "edge_endpoint_missing": "edge_endpoint_missing",
     "edge_self_loop": "edge_self_loop",
     "edge_endpoint_unknown": "edge_endpoint_unknown",
+    "edge_endpoint_too_long": "edge_endpoint_too_long",
     "edge_miles_invalid": "edge_miles_invalid",
     "edge_miles_out_of_range": "edge_miles_out_of_range",
     "edge_surface_invalid": "edge_surface_invalid",

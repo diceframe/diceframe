@@ -15,8 +15,18 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from src.engine.travel_graph import TravelNetwork
-from src.rulesets.dnd2024.exploration.journey import TravelContext, journey_segments
-from src.rulesets.dnd2024.exploration.travel import DEFAULT_PACE, TravelError, plan_journey
+from src.rulesets.dnd2024.exploration.journey import (
+    MINUTES_PER_DAY,
+    TravelContext,
+    edge_pairs,
+    journey_segments,
+)
+from src.rulesets.dnd2024.exploration.travel import (
+    DEFAULT_PACE,
+    JourneyPlan,
+    TravelError,
+    plan_journey,
+)
 
 #: Transport the option list advertises.  ``boat`` is absent on purpose: the
 #: travel layer refuses it, and offering a choice that always fails is worse
@@ -63,10 +73,16 @@ def travel_options(
         if plan is None:
             unreachable.append(ref)
             continue
+        walked = _every_leg_known(plan, context.known_edges)
         destinations.append({
             "ref": ref,
-            "miles": float(plan.miles),
-            "minutes": int(plan.minutes),
+            # An un-walked road gets no number at all.  Handing out exact
+            # miles and letting the UI decide not to print them would leak the
+            # same answer one field over, and a party that has never been
+            # there cannot know it.
+            "miles": float(plan.miles) if walked else None,
+            "minutes": int(plan.minutes) if walked else None,
+            "estimate": None if walked else _estimate(int(plan.minutes)),
             "segments": journey_segments(context.start_minutes, int(plan.minutes)),
             "surfaces": list(plan.surfaces),
             "route": list(plan.nodes),
@@ -84,6 +100,35 @@ def travel_options(
     }
 
 
+def _every_leg_known(
+    plan: JourneyPlan, known: frozenset[tuple[str, str]],
+) -> bool:
+    """Whether this whole route has been walked before.
+
+    All of it, not most of it: one un-walked leg decides how long the trip
+    takes, so a route that is 90% familiar is exactly as unknown as one the
+    party has never seen.
+    """
+
+    for head, tail in zip(plan.nodes, plan.nodes[1:]):
+        pair = (head, tail) if head < tail else (tail, head)
+        if pair not in known:
+            return False
+    return True
+
+
+def _estimate(minutes: int) -> dict[str, Any]:
+    """A duration coarse enough that it cannot be read as a measurement.
+
+    Hours below a day, days above it: "about 4 hours" and "about 3 days" are
+    both things a person could say about a road they have only heard of.
+    """
+
+    if minutes < MINUTES_PER_DAY:
+        return {"unit": "hour", "value": max(1, round(minutes / 60))}
+    return {"unit": "day", "value": max(1, round(minutes / MINUTES_PER_DAY))}
+
+
 def _context(travel: Mapping[str, Any] | None) -> TravelContext | None:
     if not isinstance(travel, Mapping):
         return None
@@ -96,6 +141,7 @@ def _context(travel: Mapping[str, Any] | None) -> TravelContext | None:
         origin=str(travel.get("origin") or ""),
         start_minutes=int(travel.get("start_minutes") or 0),
         markers=dict(markers) if isinstance(markers, Mapping) else {},
+        known_edges=edge_pairs(travel.get("known_edges")),
     )
 
 

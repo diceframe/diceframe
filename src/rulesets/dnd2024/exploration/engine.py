@@ -853,6 +853,10 @@ class Dnd2024ExplorationEngine:
                 "travel": {
                     "from_ref": plan.origin,
                     "to_ref": plan.destination,
+                    # The places the walk actually visited, in order: the
+                    # composition root remembers each leg as one known road,
+                    # and only the plan knows which roads those were.
+                    "route": list(plan.route),
                     "minutes": plan.minutes,
                     "segments": plan.segments,
                     "destination_marker": plan.marker,

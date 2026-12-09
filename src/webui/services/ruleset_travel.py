@@ -28,7 +28,7 @@ from uuid import uuid4
 
 from src.engine.modules import ruleset_runtime
 from src.engine.world.read import fact_value
-from src.engine.world_legality import actor_location_fact_key
+from src.engine.world_legality import actor_location_fact_key, edge_known_fact_key
 from src.engine.world_state import (
     apply_ops_to_state,
     apply_world_ops,
@@ -243,7 +243,30 @@ def travel_context(
         **travel,
         "origin": str(fact_value(state, actor_location_fact_key(uid)) or "").strip(),
         "start_minutes": clock_to_minutes(world_clock(state)),
+        "known_edges": _known_edges(state, travel),
     }
+
+
+def _known_edges(state: Any, travel: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Roads this party has already walked, read from the world's own memory.
+
+    ``edge:<a>:<b>`` facts are written by :func:`_write_world` and nothing else
+    writes them, so presence is the whole answer.  The network is enumerated
+    rather than the fact keys parsed: a location id that contains ``:`` would
+    otherwise be split in the wrong place, and only the network knows which
+    pairs are real roads in the first place.
+    """
+
+    network = travel.get("network")
+    known: list[tuple[str, str]] = []
+    for edge in getattr(network, "edges", ()):
+        head = str(getattr(edge, "from_ref", "") or "")
+        tail = str(getattr(edge, "to_ref", "") or "")
+        if not head or not tail:
+            continue
+        if fact_value(state, edge_known_fact_key(head, tail)) is True:
+            known.append((head, tail))
+    return known
 
 
 def commit_travel(
@@ -563,6 +586,10 @@ def _write_world(
 
     origin = str(leg["from_ref"])
     destination = str(leg["to_ref"])
+    # A summary written before ``route`` existed still lands the party; it just
+    # cannot teach the world which roads were used, so the direct pair is the
+    # only thing it can honestly claim.
+    route = [str(item) for item in leg.get("route") or ()] or [origin, destination]
     minutes = int(leg["minutes"]) + int(leg.get("extra_minutes", 0) or 0)
     party = [str(item) for item in getattr(instance, "players", {})]
     start = clock_to_minutes(world_clock(getattr(instance, "world_state", None)))
@@ -581,9 +608,19 @@ def _write_world(
     )
     if ops:
         apply_world_ops(instance, ops)
+    # The walked roads are written with the position, not before it: the road
+    # is known once the party has arrived on it, and an interrupted walk
+    # (exception above) leaves neither the position nor the knowledge behind.
+    walked = [
+        {"op": "set_fact", "key": edge_known_fact_key(head, tail), "value": True}
+        for head, tail in zip(route, route[1:])
+    ]
     apply_world_ops(instance, [
-        {"op": "set_fact", "key": actor_location_fact_key(member), "value": destination}
-        for member in party
+        *walked,
+        *[
+            {"op": "set_fact", "key": actor_location_fact_key(member), "value": destination}
+            for member in party
+        ],
     ])
 
 
