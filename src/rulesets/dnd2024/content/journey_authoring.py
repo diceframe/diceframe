@@ -66,7 +66,11 @@ def journey_issues(
             "journey_ref_unresolved", f"{path}:journey.event_table_ref",
             expected="a resolvable event_table reference",
             actual=str(raw_ref),
-            fix=f"declare ruleset_catalogs in plugin.json, or use a table from {default_source}",
+            fix=(
+                f"declare ruleset_catalogs in plugin.json, or use a table from "
+                f"{default_source}; a catalog that failed to load reads here as an "
+                "unresolvable reference too"
+            ),
         )]
     try:
         ref = parse_content_ref(raw_ref, default_source=default_source or "module:unknown")
