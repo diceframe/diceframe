@@ -81,4 +81,11 @@ python web_server.py
 | 插件索引与审核 | [插件索引与审核](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/plugin-registry.md) | [Plugin registry](https://github.com/diceframe/diceframe-content/blob/main/docs/en/plugin-registry.md) |
 | Bot Bridge 核心 | [Bot Bridge 核心](https://github.com/diceframe/diceframe-content/blob/main/docs/zh/bot-bridge-core.md) | [Bot Bridge Core](https://github.com/diceframe/diceframe-content/blob/main/docs/en/bot-bridge-core.md) |
 
+## 致谢
+
+- 感谢每一位贡献者，以及用反馈塑造 DiceFrame 的玩家。
+- 核心维护者与赞助者铭记于[荣誉墙](https://diceframe.com/honors)的「特别致谢」。
+- 世界志（`/town`）站在开源库与前辈作品的肩膀上——完整署名与 clean-room 声明见 [Worlds Credits](docs/town/CREDITS.md)。
+- 本项目以 [AGPL-3.0](LICENSE) 发布；插件内第三方素材保留各自的 LICENSE / NOTICE。
+
 [文档](docs/README.md) · [官网](https://diceframe.com) · [问题反馈](https://github.com/diceframe/diceframe/issues) · [贡献指南](CONTRIBUTING.md) · [AGPL-3.0](LICENSE)
