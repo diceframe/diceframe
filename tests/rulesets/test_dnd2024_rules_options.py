@@ -33,6 +33,7 @@ from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 MODE = "dnd2024.combat.flanking.mode"
 PAYOFF = "dnd2024.combat.flanking.payoff"
 DIE = "dnd2024.combat.flanking.die"
+DIAGONAL = "dnd2024.combat.movement.diagonal"
 
 
 def _character(runtime: Dnd2024Runtime, preset_id: str, name: str) -> dict:
@@ -247,7 +248,7 @@ def test_gameplay_view_exposes_the_rule_set() -> None:
     runtime, instance = _instance()
     view = runtime.gameplay_view(instance, "gm", True)["campaign"]["rules_options"]
     keys = [row["key"] for row in view]
-    assert keys == [MODE, PAYOFF, DIE]
+    assert keys == [MODE, PAYOFF, DIE, DIAGONAL]
     assert all(row["value"] == row["default"] for row in view)
 
 
