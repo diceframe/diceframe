@@ -172,14 +172,28 @@ def slice_window(
 ) -> tuple[list[dict[str, Any]], int, bool]:
     """Return ``(visible lines after ``since``, oldest_seq, truncated)``.
 
-    ``truncated`` is true when the caller's cursor fell out of the retained
-    window: it is told the answer is not a complete increment, so it can reset
-    instead of appending a hole to its timeline. In that case the whole window
-    is returned, because a partial answer would be worse than a full one.
+    ``truncated`` means the cursor cannot be used as a starting point, so the
+    caller must replace its timeline instead of appending to it. There are two
+    independent ways that happens:
+
+    - the cursor fell behind the retained window, so the lines it already read
+      are gone (answered with the whole window, because a partial answer would
+      leave a hole);
+    - the cursor is ahead of the server, because the counter did not survive a
+      restart or a new run began at zero (answered with the window as well, so
+      a stale client does not keep last run's lines forever).
+
+    An empty window is never truncated: nothing was dropped, there is simply
+    nothing to read yet.
     """
 
-    oldest = min((_sequence_of(item) for item in entries), default=cursor) or cursor
-    truncated = since < oldest - 1
+    if not entries:
+        return ([], cursor, False)
+    sequences = [
+        sequence for sequence in (_sequence_of(item) for item in entries) if sequence
+    ]
+    oldest = min(sequences) if sequences else cursor
+    truncated = since > cursor or since < oldest - 1
     floor = 0 if truncated else since
     visible = [
         dict(item) for item in entries

@@ -292,6 +292,26 @@ async def test_reading_speech_filters_by_audience_not_by_round() -> None:
 # --------------------------------------------------------------- timeline cursor
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, (0, "")),
+        ("", (0, "")),
+        ("   ", (0, "")),
+        ("0", (0, "")),
+        ("7", (7, "")),
+        (" 12 ", (12, "")),
+    ],
+)
+def test_a_cursor_is_read_leniently_about_whitespace_only(value, expected) -> None:
+    assert table_speech.parse_cursor(value) == expected
+
+
+@pytest.mark.parametrize("value", ["later", "-1", "1.5", "--3", "12abc"])
+def test_a_cursor_that_is_not_a_non_negative_integer_is_refused(value) -> None:
+    assert table_speech.parse_cursor(value) == (0, table_speech.ERR_INVALID_SINCE)
+
+
 @pytest.mark.asyncio
 async def test_every_line_is_numbered_and_the_cursor_follows_the_last_one() -> None:
     instance = _instance()
@@ -325,10 +345,11 @@ async def test_an_increment_returns_only_what_follows_the_cursor() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_cursor_past_the_server_reports_the_server_value() -> None:
+async def test_a_cursor_ahead_of_the_server_is_told_to_reset() -> None:
     # The counter did not reach disk (hard kill between a spoken line and that
-    # round's commit), so the client is ahead. It must be told the real cursor
-    # rather than have the gap papered over.
+    # round's commit), or a new run started at zero. Either way this client's
+    # timeline belongs to something the server no longer has, so appending to
+    # it would keep last run's lines forever.
     instance = _instance()
     registry = _Registry(instance)
     service = _service(instance, registry)
@@ -337,22 +358,44 @@ async def test_a_cursor_past_the_server_reports_the_server_value() -> None:
 
     read = (await service.list_speech("game", "p1", since="99"))["payload"]
 
-    assert read["utterances"] == []
+    assert read["truncated"] is True
     assert read["cursor"] == 2
+    # The window comes back so the client can rebuild from it rather than from
+    # nothing.
+    assert [item["seq"] for item in read["utterances"]] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_window_is_not_reported_as_truncated() -> None:
+    # Two failed saves advance the counter but leave no line behind. A reader
+    # must not be told to wipe a timeline that never existed.
+    instance = _instance()
+    registry = _Registry(instance)
+    registry.fail_save = True
+    service = _service(instance, registry)
+    assert (await service.say("game", "p1", "一。"))["status"] == 500
+    assert (await service.say("game", "p1", "二。"))["status"] == 500
+
+    read = (await service.list_speech("game", "p1", since="0"))["payload"]
+
+    assert read["utterances"] == []
     assert read["truncated"] is False
+    assert read["cursor"] == 2
+    assert read["oldest_seq"] == 2
 
 
 @pytest.mark.asyncio
 async def test_a_cursor_older_than_the_window_is_flagged_not_silently_shortened() -> None:
-    # Once the window rolls over, a client that asks from 0 would get a timeline
-    # with a hole in the middle. It is told so and gets the whole window.
+    # Once the window rolls over, a client that asks from 1 would get a timeline
+    # with a hole in the middle. It is told so and gets the whole window — not
+    # "everything after 1", which is what a naive filter would return.
     instance = _instance()
     registry = _Registry(instance)
     service = _service(instance, registry)
     for index in range(private_channels.MAX_UTTERANCES + 3):
         await service.say("game", "p1", f"第{index}句。")
 
-    read = (await service.list_speech("game", "p1", since="0"))["payload"]
+    read = (await service.list_speech("game", "p1", since="1"))["payload"]
 
     assert read["truncated"] is True
     assert read["oldest_seq"] == 4
@@ -399,6 +442,11 @@ async def test_the_cursor_survives_a_save_and_load() -> None:
     service = _service(instance, registry)
     for text in ("一。", "二。", "三。"):
         await service.say("game", "p1", text)
+
+    # The counter itself has to be in the save: the surviving lines can only say
+    # "up to 3", not "4 was handed out and then dropped".
+    saved = instance.to_dict()["modules"]["private_channels"]
+    assert saved["next_seq"] == 4
 
     restored = GameInstance.from_dict(instance.to_dict())
     read = (

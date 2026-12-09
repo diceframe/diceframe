@@ -138,6 +138,20 @@ def test_numbers_already_in_order_are_not_rewritten():
     assert repaired["next_seq"] == 10
 
 
+def test_a_missing_number_continues_from_the_highest_one_seen():
+    # The realistic mixed save: numbered lines, then lines written by a binary
+    # that predates numbering. The newcomers continue the sequence in place
+    # instead of pushing every existing number down.
+    slot = {
+        "schema_version": 1, "private_log": {}, "table_talk": [],
+        "utterances": [{"id": "a", "seq": 5}, {"id": "b"}, {"id": "c", "seq": 7}],
+        "next_seq": 8,
+    }
+    repaired = module.ensure(slot)
+    assert [item["seq"] for item in repaired["utterances"]] == [5, 6, 7]
+    assert repaired["next_seq"] == 8
+
+
 def test_a_stored_cursor_behind_its_lines_is_lifted_not_rewound():
     # A gap is harmless; a reused number is not. A stale cursor is corrected
     # upwards so the next line cannot take a number already spoken.

@@ -53,24 +53,36 @@ def _next_sequence_floor(entries: list[Any]) -> int:
 
 
 def _repair_speech_sequence(slot: dict[str, Any], entries: list[Any]) -> None:
-    """Give every stored line a number, in list order, without ever reusing one.
+    """Give every stored line a number without moving the ones already there.
 
-    A2 is additive, so a slot written by A1 has lines but no numbers. Renumbering
-    them 1..n keeps the list order and the reading order the same thing. If the
-    stored numbers are already strictly increasing they are left alone: a client
-    may be holding one of them as a cursor, and renumbering would silently move
-    that cursor to a different line.
+    A2 is additive, so a slot written by A1 (or by an A2 binary that was rolled
+    back to A1 for a while) has lines but no numbers. Those lines are numbered
+    in list order, continuing from the highest number seen so far — renumbering
+    the whole window would move a cursor a client is holding onto a different
+    line.
+
+    Only a store whose surviving numbers are not increasing is renumbered as a
+    whole. The append path cannot produce that; it takes a hand-edited or
+    partly merged save, and such a store cannot be read in list order at all.
     """
 
-    ordered = True
-    previous = 0
+    running = 0
     for item in entries:
-        value = _sequence_of(item.get("seq") if isinstance(item, dict) else None)
-        if not value or value <= previous:
-            ordered = False
+        value = _sequence_of(item.get("seq"))
+        if value:
+            running = max(running, value)
+        else:
+            running += 1
+            item["seq"] = running
+    previous = 0
+    disordered = False
+    for item in entries:
+        value = _sequence_of(item.get("seq"))
+        if value <= previous:
+            disordered = True
             break
         previous = value
-    if not ordered:
+    if disordered:
         for index, item in enumerate(entries, start=1):
             item["seq"] = index
     floor = _next_sequence_floor(entries)
@@ -166,9 +178,11 @@ def append_utterance(
 def speech_cursor(instance: Any) -> int:
     """The highest number handed out so far; 0 when nobody has spoken yet.
 
-    Readers pass this back as ``since``. It never moves backwards, so a client
-    holding an older cursor either catches up or is told it fell out of the
-    window.
+    Readers pass this back as ``since``. Within a live process it only moves
+    forward, so a client holding an older cursor either catches up or is told
+    it fell out of the window. A restart that lost the last line before its
+    round committed can leave it behind a client's cursor; the reader is told
+    to reset rather than have that gap papered over.
     """
 
     slot = get_module_state(instance, MODULE_NAME)
