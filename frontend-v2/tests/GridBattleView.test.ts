@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  battleDistance, battlefieldLayoutFor, buildBattleTokens, gridCellKey,
-  gridReachableCells, gridWallBlocks,
+  battleDistance, battlefieldLayoutFor, buildBattleTokens, diagonalExtraCells, gridCellKey,
+  gridReachableCells, gridWallBlocks, movePriceFt,
 } from '../src/features/rulesets/dnd2024/combat/hud/battleView'
 import type { RulesetCombatTarget, RulesetGridBoard } from '../src/api/types'
 
@@ -105,5 +105,28 @@ describe('grid battle view', () => {
     expect(gridWallBlocks(walls, { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(true)
     expect(gridWallBlocks(walls, { x: 0, y: 0 }, { x: 1, y: 0 })).toBe(false)
     expect(gridWallBlocks([], { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(false)
+  })
+
+  it('prices a diagonal step by the table rule, not by the ruler', () => {
+    // The ruler is unchanged: a diagonal is one cell of distance.
+    expect(battleDistance({ x: 0, y: 0 }, { x: 3, y: 3 }, 5)).toBe(15)
+
+    expect(movePriceFt({ x: 0, y: 0 }, { x: 3, y: 3 }, 5)).toBe(15)
+    expect(movePriceFt({ x: 0, y: 0 }, { x: 3, y: 3 }, 5, { mode: 'steep' })).toBe(30)
+    // alternating: 5 + 10 + 5 for three diagonals.
+    expect(movePriceFt({ x: 0, y: 0 }, { x: 3, y: 3 }, 5, { mode: 'alternating' })).toBe(20)
+    // ... and the turn's third diagonal is the cheap one again.
+    expect(movePriceFt({ x: 0, y: 0 }, { x: 1, y: 1 }, 5, { mode: 'alternating', steps: 2 })).toBe(5)
+    expect(movePriceFt({ x: 0, y: 0 }, { x: 1, y: 1 }, 5, { mode: 'alternating', steps: 1 })).toBe(10)
+    expect(diagonalExtraCells('alternating', 4)).toBe(2)
+  })
+
+  it('highlights by what a move costs when diagonals are surcharged', () => {
+    const tokens = buildBattleTokens([actor('player:a', 0, 0)], 'player:a', 'a')
+    // 15 ft buys three diagonals at 5 ft each, but only two under alternating.
+    expect(gridReachableCells(board(), tokens, 'player:a', 15).has(gridCellKey(3, 3))).toBe(true)
+    const priced = gridReachableCells(board(), tokens, 'player:a', 15, { mode: 'alternating' })
+    expect(priced.has(gridCellKey(2, 2))).toBe(true)
+    expect(priced.has(gridCellKey(3, 3))).toBe(false)
   })
 })

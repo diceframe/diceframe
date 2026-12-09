@@ -152,10 +152,12 @@ const zhLabels: Record<LabelGroup, Record<string, string>> = {
     'dnd2024.combat.flanking.mode': '夹击',
     'dnd2024.combat.flanking.payoff': '夹击收益',
     'dnd2024.combat.flanking.die': '额外骰面数',
+    'dnd2024.combat.movement.diagonal': '斜向移动',
   },
   optionValue: {
     off: '关闭', adjacent_ally: '盟友相邻即可', opposite_sides: '分处两侧',
     advantage: '优势', bonus_die: '额外骰',
+    flat: '每格 5 尺（2024 标准）', alternating: '5-10 尺交替', steep: '每斜格 10 尺',
   },
 }
 const enLabels: Record<LabelGroup, Record<string, string>> = {
@@ -178,10 +180,12 @@ const enLabels: Record<LabelGroup, Record<string, string>> = {
     'dnd2024.combat.flanking.mode': 'Flanking',
     'dnd2024.combat.flanking.payoff': 'Flanking payoff',
     'dnd2024.combat.flanking.die': 'Bonus die',
+    'dnd2024.combat.movement.diagonal': 'Diagonal movement',
   },
   optionValue: {
     off: 'Off', adjacent_ally: 'Adjacent ally', opposite_sides: 'Opposite sides',
     advantage: 'Advantage', bonus_die: 'Bonus die',
+    flat: '5 ft per square (2024)', alternating: '5 / 10 ft alternating', steep: '10 ft per diagonal',
   },
 }
 const tonePresets = [

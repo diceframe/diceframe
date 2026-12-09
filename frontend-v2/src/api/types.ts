@@ -1642,6 +1642,9 @@ export interface RulesetCombatAction extends JsonObject {
   targets?: RulesetCombatTarget[]
   decisions?: RulesetPendingDecision[]
   movement_remaining?: number
+  /** The table's diagonal rule and the turn's diagonal count, quoted with the budget. */
+  diagonal_mode?: string
+  diagonal_steps?: number
   requires?: string[]
   choice_ids?: string[]
   submitted?: Record<string, string>

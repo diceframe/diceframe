@@ -10,8 +10,8 @@ import { columnLabel, hpBarColor, lightConePath, tokenInitials } from '@/feature
 import { builtinPortraits, resolveBuiltinPortrait } from '@/utils/portraits'
 import { useLocale } from '@/composables/useLocale'
 import {
-  battleDistance, gridCellKey,
-  type BattleToken, type GridCell, type PlacementState,
+  gridCellKey, movePriceFt,
+  type BattleToken, type DiagonalRule, type GridCell, type PlacementState,
 } from './battleView'
 import type { Floater } from './feedback'
 import type { BattlefieldLabels } from './labels'
@@ -44,6 +44,8 @@ const props = defineProps<{
    * is drawn dashed on purpose: it is a prediction, not a settled fact.
    */
   previewAffected?: string[]
+  /** The table's diagonal rule: the path label shows what the move costs. */
+  diagonal?: DiagonalRule
 }>()
 const emit = defineEmits<{
   selectToken: [id: string]
@@ -666,7 +668,7 @@ const movePreview = computed(() => {
   const from = tokenBox(acting)
   const to = tokenBox({ ...acting, coord: { x: dest.x, y: dest.y } })
   if (Math.hypot(to.cx - from.cx, to.cy - from.cy) < 2) return null
-  const dist = battleDistance(acting.coord, dest, props.board.cell_size || 5)
+  const dist = movePriceFt(acting.coord, dest, props.board.cell_size || 5, props.diagonal || {})
   return {
     x1: from.cx,
     y1: from.cy,
