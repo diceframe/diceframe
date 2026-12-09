@@ -32,7 +32,11 @@ def snapshot_domain_projection(instance: Any) -> dict:
     modules.pop(room_access.MODULE_NAME, None)
     channels = modules.get(private_channels.MODULE_NAME)
     if isinstance(channels, dict):
+        # Speech is one sub-state, so fencing must drop both halves. Leaving the
+        # cursor in would make one spoken line during planning change the fence
+        # and void the plan the round was about to run.
         channels.pop("utterances", None)
+        channels.pop(private_channels.SPEECH_SEQUENCE_KEY, None)
     result["modules"] = modules
     return result
 

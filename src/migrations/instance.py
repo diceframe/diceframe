@@ -459,6 +459,7 @@ def _migrate_v21_to_v22(payload: dict[str, Any]) -> dict[str, Any]:
             "table_talk": table_talk if isinstance(table_talk, list) else [],
             "appeal_counts": {},
             "utterances": [],
+            "next_seq": 1,
         }
     payload["modules"] = modules
     payload["instance_schema_version"] = 22

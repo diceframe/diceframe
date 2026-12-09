@@ -153,6 +153,10 @@ class TableUtterance(TypedDict, total=False):
     """
 
     id: str
+    # Strictly increasing within a run and never reused, so a reader can hold a
+    # cursor instead of refetching the whole table. Gaps are allowed: an undone
+    # append keeps its number rather than handing it to the next speaker.
+    seq: int
     actor_uid: str
     actor_name: str
     text: str
