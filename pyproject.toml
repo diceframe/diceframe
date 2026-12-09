@@ -26,6 +26,7 @@ check_untyped_defs = true
 files = [
     "scripts/architecture_fitness.py",
     "scripts/preview_journey.py",
+    "scripts/validate_content_module.py",
     "src/commands/round_checks.py",
     "src/commands/round_media.py",
     "src/engine/action_gate.py",
