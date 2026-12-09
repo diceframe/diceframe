@@ -99,6 +99,37 @@ def remove_utterance(instance: Any, utterance_id: str) -> None:
     entries[:] = [item for item in entries if item.get("id") != utterance_id]
 
 
+def capture_speech(instance: Any) -> list[Any] | None:
+    """The live ``utterances`` list object, for ``restore_speech``."""
+    modules = getattr(instance, "modules", None)
+    if not isinstance(modules, dict):
+        return None
+    slot = modules.get(MODULE_NAME)
+    if not isinstance(slot, dict):
+        return None
+    entries = slot.get("utterances")
+    return entries if isinstance(entries, list) else None
+
+
+def restore_speech(instance: Any, captured: list[Any] | None) -> None:
+    """Put back the spoken lines a staged aggregate replaced ``modules`` over.
+
+    A line spoken while the GM is planning belongs to that round's commit, not
+    to the plan: the plan was made without it and must not roll it back. Only
+    this one list is preserved — ``private_log`` and ``table_talk`` stay in the
+    published copy, because those are legitimate planning output.
+    """
+    if captured is None:
+        return
+    modules = getattr(instance, "modules", None)
+    if not isinstance(modules, dict):
+        return
+    slot = modules.get(MODULE_NAME)
+    if not isinstance(slot, dict):
+        return
+    slot["utterances"] = captured
+
+
 def appeal_counts(instance: Any) -> dict[str, int]:
     slot = get_module_state(instance, MODULE_NAME)
     if not isinstance(slot.get("appeal_counts"), dict):
