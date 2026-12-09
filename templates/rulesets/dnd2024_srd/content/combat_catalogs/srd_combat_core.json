@@ -138,6 +138,17 @@
       "save_repeat": "con",
       "save_repeat_at": "holder_turn_start"
     },
+    "shining_smite": {
+      "mode": "triggered_damage",
+      "trigger": "melee_hit",
+      "damage": "2d6",
+      "upcast_damage": "1d6",
+      "damage_type": "radiant",
+      "range": 5,
+      "concentration": true,
+      "condition": "shining_smite_shining",
+      "condition_duration": "concentration"
+    },
     "invisibility": {"mode": "buff", "range": 5, "target_count": 1, "upcast_target_count": 1, "condition": "invisible", "condition_duration": "concentration", "concentration": true, "ends_on": ["attack_roll", "damage_dealt", "spell_cast"]},
     "greater_invisibility": {"mode": "buff", "range": 5, "target_count": 1, "condition": "invisible", "condition_duration": "concentration", "concentration": true},
     "blindness_deafness": {"mode": "saving_throw", "save": "con", "range": 120, "target_count": 1, "upcast_target_count": 1, "condition": {"choices": ["blinded", "deafened"], "picked": 0}, "condition_duration": "1_minute", "save_repeat": "con"},
@@ -200,6 +211,7 @@
     "mage_armored": {"kind": "effect", "source_ref": "spell:mage_armor", "armor_class_base_min": {"base": 13, "plus_dex": true}},
     "barkskinned": {"kind": "effect", "source_ref": "spell:barkskin", "armor_class_min": {"base": 17}},
     "acid_arrow_acid": {"kind": "effect", "source_ref": "spell:acid_arrow", "tick": {"at": "holder_turn_end", "damage": "2d4", "damage_type": "acid", "upcast_damage": "1d4"}},
-    "searing_smite_burning": {"kind": "effect", "source_ref": "spell:searing_smite", "tick": {"at": "holder_turn_start", "damage": "1d6", "damage_type": "fire", "upcast_damage": "1d6", "persist": true}}
+    "searing_smite_burning": {"kind": "effect", "source_ref": "spell:searing_smite", "tick": {"at": "holder_turn_start", "damage": "1d6", "damage_type": "fire", "upcast_damage": "1d6", "persist": true}},
+    "shining_smite_shining": {"kind": "effect", "source_ref": "spell:shining_smite", "attack_modes": [{"side": "target", "mode": "advantage"}], "suppresses_conditions": ["invisible"], "bright_light_radius": 5}
   }
 }

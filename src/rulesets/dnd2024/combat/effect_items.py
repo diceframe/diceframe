@@ -627,6 +627,20 @@ def damage_item(items: list[dict[str, Any]], label: str) -> dict[str, Any]:
     raise CombatIntentError(f"{label} effect has no damage item")
 
 
+def extra_damage_item(items: list[dict[str, Any]], label: str) -> dict[str, Any] | None:
+    """挑出"对特定生物多打一段"的那一个 item，没有就返回 None。
+
+    与 ``damage_item`` 同一理由不写 ``items[0]``：顺序是实现细节。区别是这里
+    缺项**不是错误**——绝大多数法术没有额外伤害段。
+    """
+
+    for item in items:
+        payload = item.get("extra_damage")
+        if isinstance(payload, dict) and payload.get("dice"):
+            return item
+    return None
+
+
 # ---------------------------------------------------------------------------
 # 归一：旧形状 → v2
 # ---------------------------------------------------------------------------

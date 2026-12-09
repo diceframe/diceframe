@@ -106,6 +106,14 @@ DAMAGE_TYPES = frozenset({
     "thunder", "poison", "psychic", "force", "necrotic", "radiant",
 })
 SAVE_ABILITIES = frozenset({"str", "dex", "con", "int", "wis", "cha"})
+#: 生物类型的全集（规则词汇，不是某条法术的适用对象）。怪物目录实测的取值正好
+#: 是这 14 种；`extra_damage_creature_types` 用它做闭集校验。把它写在这里而不是
+#: 写在某个法术的校验分支里：`{"fiend","undead"}` 那种写法是"某条法术打谁"，
+#: 属于数据，不属于引擎。
+CREATURE_TYPES = frozenset({
+    "aberration", "beast", "celestial", "construct", "dragon", "elemental",
+    "fey", "fiend", "giant", "humanoid", "monstrosity", "ooze", "plant", "undead",
+})
 # check_bonus_dice 使用规则语言的语义检定类别，而不是事件 kind 值。
 CHECK_BONUS_KINDS = frozenset({"attack", "saving_throw", "ability_check"})
 CHECK_BONUS_DIE_SIDES = frozenset({4, 6, 8, 10, 12, 20})
@@ -360,7 +368,10 @@ class Dnd2024CombatCatalog:
                 cls._validate_heal_self_fraction(effect, spell_id)
             if "extra_damage_creature_types" in effect and (
                 not isinstance(effect["extra_damage_creature_types"], list)
-                or any(not isinstance(kind, str) or kind not in {"fiend", "undead"} for kind in effect["extra_damage_creature_types"])
+                or any(
+                    not isinstance(kind, str) or kind not in CREATURE_TYPES
+                    for kind in effect["extra_damage_creature_types"]
+                )
             ):
                 raise CombatCatalogError(f"combat spell creature types are invalid: {spell_id}")
             upcast_targets = effect.get("upcast_target_count")
@@ -467,6 +478,7 @@ class Dnd2024CombatCatalog:
         # 所以运行时必须看到合并视图；分表的目的是"谁能被手工施加"。
         conditions = {**states, **condition_effects}
         cls._validate_tick_save_alignment(effects, conditions)
+        cls._validate_suppression_targets(conditions)
         labels = raw.get("labels") or {}
         if not isinstance(labels, dict):
             raise CombatCatalogError("combat catalog labels must be an object")
@@ -738,6 +750,11 @@ class Dnd2024CombatCatalog:
                 # `armor_class_base_min` 替换基础 AC；`armor_class_min` 是
                 # 加值结算之后的最终下限。两者不是同一种机制。
                 "armor_class_base_min", "armor_class_min", "tick",
+                # S0-SP9：法术状态自带的两个事实。`bright_light_radius` 与
+                # Sacred Weapon 同口径——只报事实、不参与判定；加载时盖章写进
+                # `condition.applied`。`suppresses_conditions` 是"条件还在但不
+                # 产生效果"，与免疫（落不下）是两件事，所以不走拦截器。
+                "suppresses_conditions", "bright_light_radius",
             }:
                 raise CombatCatalogError(
                     f"combat condition has unknown fields: {condition_id}"
@@ -864,6 +881,34 @@ class Dnd2024CombatCatalog:
                             f"combat condition tick upcast_damage die face "
                             f"does not match damage: {condition_id}"
                         )
+            # S0-SP9：状态自带的光照半径与"它让谁失去效果"。
+            # `bright_light_radius` 只报事实（与 Sacred Weapon 同口径），所以只
+            # 校验"是一个合理的尺数"；`suppresses_conditions` 的对象是**别的
+            # 条件码**，列自己等于让这条状态一落地就失效——那是写错了，不是
+            # 一种玩法。
+            radius = entry.get("bright_light_radius")
+            if radius is not None and (
+                isinstance(radius, bool) or not isinstance(radius, int)
+                or not 0 < radius <= 120
+            ):
+                raise CombatCatalogError(
+                    f"combat condition bright light radius is invalid: {condition_id}"
+                )
+            suppressed = entry.get("suppresses_conditions")
+            if suppressed is not None:
+                if (
+                    not isinstance(suppressed, list)
+                    or not suppressed
+                    or any(
+                        not isinstance(code, str) or not code or code == condition_id
+                        for code in suppressed
+                    )
+                    or len(set(suppressed)) != len(suppressed)
+                ):
+                    raise CombatCatalogError(
+                        f"combat condition suppresses_conditions is invalid: "
+                        f"{condition_id}"
+                    )
             kind = entry.get("kind")
             if kind is not None and str(kind) not in {"condition", "effect"}:
                 raise CombatCatalogError(
@@ -960,7 +1005,10 @@ class Dnd2024CombatCatalog:
                         "escape", "stand_up",
                         # S0-SP5：AC 下限与到期 tick 同样是"这条效应声明了机制"，
                         # 与攻击模式无关，所以走同一条免 `attack_modes` 的快路径。
+                        # S0-SP9：光照与压制同理——一条只有"它会发亮"或"它让人
+                        # 失去隐形"的效应也是有效应，不该被要求同时声明攻击模式。
                         "armor_class_base_min", "armor_class_min", "tick",
+                        "bright_light_radius", "suppresses_conditions",
                     )
                 )
             ):
@@ -1072,6 +1120,28 @@ class Dnd2024CombatCatalog:
                     f"combat spell tick must persist when its condition also "
                     f"repeats a save: {spell_id}"
                 )
+
+    @staticmethod
+    def _validate_suppression_targets(conditions: dict[str, Any]) -> None:
+        """S0-SP9: a suppression must name a state that exists.
+
+        ``suppresses_conditions: ["invizible"]`` loads, is stored, and then
+        matches nothing -- the caster spends a slot on a sentence that does
+        nothing, and the single entry looks perfectly fine on its own. Only
+        the merged registry can tell a typo from a code, so the check lives
+        here next to the tick/save cross-check and not in the per-entry
+        validator.
+        """
+
+        for condition_id, entry in conditions.items():
+            if not isinstance(entry, dict):
+                continue
+            for code in entry.get("suppresses_conditions") or ():
+                if code not in conditions:
+                    raise CombatCatalogError(
+                        f"combat condition suppresses an unknown condition: "
+                        f"{condition_id} -> {code}"
+                    )
 
     @staticmethod
     def _validate_condition_release(entry: dict[str, Any], condition_id: str) -> None:
