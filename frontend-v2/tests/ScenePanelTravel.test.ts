@@ -1,0 +1,106 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { i18n } from '../src/i18n'
+import type { MapData } from '../src/api/types'
+
+/**
+ * 旅程挂在场景面板里，不挂在地图面板里。
+ *
+ * 出发属于「我现在在哪、接下来去哪」，那是场景面板本来就回答的问题；
+ * 地图是看世界的地方。这里的断言只落两件事：位置对了，以及地图不参与
+ * 旅程时它不占位。
+ */
+const mocks = vi.hoisted(() => ({
+  travelOptions: vi.fn(),
+  requestTravel: vi.fn(),
+  decideTravel: vi.fn(),
+}))
+
+vi.mock('../src/api/travel', () => mocks)
+vi.mock('../src/api/client', () => ({
+  errorMessage: (cause: unknown) => String(cause),
+}))
+vi.mock('../src/composables/useToast', () => ({
+  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }),
+}))
+
+import ScenePanel from '../src/features/play/surface/ScenePanel.vue'
+
+const MAP: MapData = {
+  locations: [
+    { id: 'pier', name: '码头' },
+    { id: 'beacon', name: '灯塔' },
+  ],
+  current_location_id: 'pier',
+}
+
+function makeRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:rest(.*)*', component: { template: '<div />' } }],
+  })
+}
+
+function mountPanel(map: MapData | null) {
+  return mount(ScenePanel, {
+    props: { gameKey: 'g1', map, isGm: false },
+    global: {
+      plugins: [i18n, makeRouter()],
+      stubs: { Teleport: true, MapGraph: true, SceneImageBlock: true },
+    },
+  })
+}
+
+function options(overrides: Record<string, unknown> = {}) {
+  return {
+    ok: true,
+    origin: 'pier',
+    transports: ['foot'],
+    paces: ['normal'],
+    destinations: [
+      {
+        ref: 'beacon', miles: 3, minutes: 60, segments: 1,
+        surfaces: ['road'], route: ['pier', 'beacon'], marker: '',
+      },
+    ],
+    unreachable: [],
+    request: null,
+    ...overrides,
+  }
+}
+
+beforeEach(() => {
+  i18n.global.locale.value = 'zh-CN'
+  mocks.travelOptions.mockReset()
+  mocks.travelOptions.mockResolvedValue(options())
+})
+
+describe('ScenePanel 里的旅程', () => {
+  it('在地点页签里，队伍随时能出发', async () => {
+    const wrapper = mountPanel(MAP)
+    await flushPromises()
+
+    const locations = wrapper.get('[role="tabpanel"]')
+    expect(locations.find('.travel-panel').exists()).toBe(true)
+    expect(locations.text()).toContain('从 码头 出发')
+    expect(mocks.travelOptions).toHaveBeenCalledWith('g1', { transport: 'foot', pace: 'normal' })
+  })
+
+  it('地图不参与旅程时不占位，也不留一句无用的说明', async () => {
+    mocks.travelOptions.mockResolvedValue({ ok: false, code: 'travel_unavailable', destinations: [], unreachable: [] })
+
+    const wrapper = mountPanel(MAP)
+    await flushPromises()
+
+    expect(wrapper.find('.travel-panel').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('这张地图暂不参与旅程')
+  })
+
+  it('没有地点数据时不去问服务端', async () => {
+    mountPanel({ locations: [] } as unknown as MapData)
+    await flushPromises()
+
+    expect(mocks.travelOptions).not.toHaveBeenCalled()
+  })
+})

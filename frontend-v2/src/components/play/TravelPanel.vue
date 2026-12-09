@@ -20,7 +20,14 @@ const props = withDefaults(defineProps<{
   isGm?: boolean
   locations?: MapLocation[]
   currentLocationId?: string
-}>(), { isGm: false, locations: () => [], currentLocationId: '' })
+  /**
+   * Render nothing at all where the panel is one block among others rather
+   * than a destination of its own (the scene panel).  The map workspace keeps
+   * the default: there the panel *is* the section, so "this map does not take
+   * part in journeys" is worth a line.  Anywhere else it is furniture.
+   */
+  hideWhenUnavailable?: boolean
+}>(), { isGm: false, locations: () => [], currentLocationId: '', hideWhenUnavailable: false })
 
 const { t } = useLocale()
 
@@ -45,6 +52,11 @@ const rejection = computed(() => (
 ))
 const transports = computed(() => options.value?.transports || ['foot'])
 const paces = computed(() => options.value?.paces || ['normal'])
+
+// Nothing is known until the server answers, so a panel that hides "no journey
+// here" also hides while it is still asking -- otherwise the placeholder shows
+// up and disappears on maps that never had a journey to offer.
+const visible = computed(() => !props.hideWhenUnavailable || Boolean(options.value?.ok))
 
 function placeName(reference: string): string {
   return names.value.get(reference) || reference
@@ -142,7 +154,7 @@ onMounted(() => { void refresh() })
 </script>
 
 <template>
-  <section class="travel-panel" :aria-label="t('travelTitle')">
+  <section v-if="visible" class="travel-panel" :aria-label="t('travelTitle')">
     <header class="travel-head">
       <h4>{{ t('travelTitle') }}</h4>
       <span v-if="options?.origin" class="travel-origin">

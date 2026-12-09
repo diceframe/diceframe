@@ -88,6 +88,26 @@ describe('TravelPanel', () => {
     expect(wrapper.find('.travel-go').exists()).toBe(false)
   })
 
+  it('挂在不属于它的位置上时，不参与旅程的地图什么都不显示', async () => {
+    // 场景面板里旅程只是其中一块：一句"这张地图暂不参与旅程"在那儿是杂物，
+    // 玩家也没有任何可做的动作。地图面板保留这句话，那里它就是整个区域。
+    mocks.travelOptions.mockResolvedValue({ ok: false, code: 'travel_unavailable', destinations: [], unreachable: [] })
+
+    const wrapper = mountPanel({ hideWhenUnavailable: true })
+    await flushPromises()
+
+    expect(wrapper.find('.travel-panel').exists()).toBe(false)
+    expect(wrapper.text()).toBe('')
+  })
+
+  it('支持旅程的地图照常显示，不会因为可选隐藏而整块消失', async () => {
+    const wrapper = mountPanel({ hideWhenUnavailable: true })
+    await flushPromises()
+
+    expect(wrapper.find('.travel-panel').exists()).toBe(true)
+    expect(wrapper.text()).toContain('60 分钟')
+  })
+
   it('玩家按「申请前往」只提交申请，不期待立刻位移', async () => {
     mocks.requestTravel.mockResolvedValue({ ok: true, pending: true })
     const wrapper = mountPanel()
