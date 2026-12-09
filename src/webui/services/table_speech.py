@@ -68,11 +68,13 @@ async def say(
     if actor_uid not in instance.players:
         return _error("player_not_in_game", 403)
 
+    max_chars = table_speech.MAX_SPEECH_CHARS
     fields, code = table_speech.normalize(
-        text, mode, audience, players=instance.players,
+        text, mode, audience, players=instance.players, max_chars=max_chars,
     )
     if code:
-        return _error(code, 400)
+        # The limit is part of the message, so the client never has to guess it.
+        return _error(code, 400, max_chars=max_chars)
 
     actor = instance.players.get(actor_uid) or {}
 

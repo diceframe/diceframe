@@ -657,10 +657,10 @@ async def api_say(request: web.Request) -> web.Response:
         body = {}
     if not isinstance(body, dict):
         body = {}
-    # A read-only Bot observes; it does not speak at the table. Same stable code
-    # as the other kp-* write routes (`BOT_READ_ONLY`) so clients keep one
-    # branch; only the wording differs, because "bindings may ask privately"
-    # says nothing about speaking.
+    # A read-only Bot observes; it does not speak at the table. The access-control
+    # middleware already rejects this POST (``say`` is not in its read-only
+    # allow-list), so in practice a real bot never reaches these lines; the guard
+    # stays so widening that allow-list cannot silently let one speak.
     if request.get("bot_surface") == "read_only":
         return web.json_response(
             error_payload(f"{_NS}.speech_bot_read_only", code="BOT_READ_ONLY"),

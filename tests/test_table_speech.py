@@ -36,12 +36,15 @@ class _Registry:
     def __init__(self, instance: GameInstance | None) -> None:
         self.instance = instance
         self.save_calls = 0
+        self.fail_save = False
 
     def get(self, _key):
         return self.instance
 
     async def save(self, _instance) -> None:
         self.save_calls += 1
+        if self.fail_save:
+            raise OSError("disk full")
 
 
 def _service(instance: GameInstance, registry: _Registry) -> TableSpeechService:
@@ -206,6 +209,44 @@ async def test_a_finished_run_accepts_no_speech() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_too_long_line_says_how_long_it_may_be() -> None:
+    # The limit is part of the wording, so an unformatted placeholder would show
+    # up verbatim in front of the player.
+    instance = _instance()
+    registry = _Registry(instance)
+    result = await _service(instance, registry).say(
+        "game", "p1", "字" * (table_speech.MAX_SPEECH_CHARS + 1),
+    )
+
+    assert result["status"] == 400
+    assert result["payload"]["error_code"] == "table_speech_speech_too_long"
+    message = result["payload"]["error"]
+    assert "%{" not in message
+    assert str(table_speech.MAX_SPEECH_CHARS) in message
+
+
+@pytest.mark.asyncio
+async def test_a_failed_save_takes_the_line_back_out() -> None:
+    # A line that never reached disk must not linger in memory as if it had, or
+    # the next commit would publish a message the player was told failed.
+    instance = _instance()
+    registry = _Registry(instance)
+    registry.fail_save = True
+    service = _service(instance, registry)
+    entries = private_channels.utterances(instance)
+
+    result = await service.say("game", "p1", "我把信交给他。")
+
+    assert result["status"] == 500
+    assert result["payload"]["error_code"] == "table_speech_save_failed"
+    assert private_channels.utterances(instance) == []
+    # The live list object is reused, so nothing else can hold a stale alias.
+    assert private_channels.utterances(instance) is entries
+    # And the write gate was released rather than left held by the failure.
+    assert not instance._lock.locked()
+
+
+@pytest.mark.asyncio
 async def test_a_player_outside_the_game_cannot_speak() -> None:
     instance = _instance()
     registry = _Registry(instance)
@@ -303,3 +344,17 @@ async def test_a_host_without_a_seat_can_still_read_the_table() -> None:
 
     speak = await service.say("game", "host", "我看一眼。")
     assert speak["status"] == 403
+
+
+@pytest.mark.asyncio
+async def test_a_stranger_cannot_read_the_table() -> None:
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+    await service.say("game", "p1", "门后有脚步声。")
+
+    read = await service.list_speech("game", "p9")
+    assert read["status"] == 403
+    assert read["payload"]["error_code"] == "table_speech_player_not_in_game"
+    assert "utterances" not in read["payload"]
+
