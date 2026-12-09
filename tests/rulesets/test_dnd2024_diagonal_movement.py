@@ -302,6 +302,75 @@ def test_the_automatic_move_stops_before_an_unaffordable_diagonal(sheet) -> None
     assert flat == {"x": 7, "y": 7}, "flat 下同样的预算买到第三格"
 
 
+def test_the_automatic_ladder_pays_a_surcharged_step_to_close_a_short_gap(sheet) -> None:
+    """钱袋是 movement，几何缺口是 goal：5 尺缺口也值得付 10 尺的斜向一步。
+
+    缺口被当成钱袋时，``steep`` 下这一步付不起，阶梯落到 ``dodge`` 并停在那里
+    —— 下一回合缺口还是 5，于是再也不接近。近战 10 尺外正是最常见的开局距离。
+    """
+
+    engine, instance = _combat(sheet, player_cell=(3, 3), goblin_cell=(5, 5))
+    _set_diagonal(instance, "steep")
+    _set_turn(engine, instance, GOBLIN)
+
+    intent = engine.next_automatic_intent(instance)
+    assert intent is not None
+    assert intent["type"] == "move", intent
+    assert intent["target_cell"] == {"x": 4, "y": 4}
+
+    charged = _charged(_walk_ok(engine, instance, GOBLIN, (4, 4)))
+    assert charged == 10
+
+    economy = _combat_state(instance)["economy"]
+    assert economy["movement"] == SPEED - 10
+    assert economy["diagonal_steps"] == 1
+
+
+def test_the_same_gap_costs_the_flat_price_under_the_default(sheet) -> None:
+    """默认档不动：同一局、同一步，还是 5 尺。"""
+
+    engine, instance = _combat(sheet, player_cell=(3, 3), goblin_cell=(5, 5))
+    _set_turn(engine, instance, GOBLIN)
+
+    intent = engine.next_automatic_intent(instance)
+    assert intent is not None
+    assert intent["type"] == "move", intent
+    assert intent["target_cell"] == {"x": 4, "y": 4}
+
+    assert _charged(_walk_ok(engine, instance, GOBLIN, (4, 4))) == 5
+
+
+def test_the_move_action_tells_the_client_what_a_step_costs(sheet) -> None:
+    """投影带上台规与已走斜格数：客户端据此画可达格，不自己数奇偶。
+
+    这两行没有消费者以外的东西：删掉它，后端用例照样全绿，前端会静默按 5 尺
+    画 ``steep`` 的格子——点得进去，服务器拒绝。视角用 GM（``gm``），因为
+    ``available_intents`` 的第二个参数是**看的人**，当前行动者从状态里取。
+    """
+
+    engine, instance = _combat(sheet, player_cell=(3, 3))
+    _set_diagonal(instance, "alternating")
+    _set_turn(engine, instance, PLAYER)
+    _walk_ok(engine, instance, PLAYER, (4, 4))
+
+    move = next(
+        action for action in engine.available_intents(instance, "gm")
+        if action["type"] == "move"
+    )
+    assert move["actor_id"] == PLAYER
+    assert move["diagonal_mode"] == "alternating"
+    assert move["diagonal_steps"] == 1
+    assert move["movement_remaining"] == SPEED - 5
+
+    flat_engine, flat_instance = _combat(sheet, player_cell=(3, 3))
+    flat_move = next(
+        action for action in flat_engine.available_intents(flat_instance, "gm")
+        if action["type"] == "move"
+    )
+    assert flat_move["diagonal_mode"] == "flat"
+    assert flat_move["diagonal_steps"] == 0
+
+
 def test_an_off_board_target_is_never_priced(sheet, monkeypatch) -> None:
     """越界目标不做功：斜向价也要先过落板判定，不采样路径。"""
 

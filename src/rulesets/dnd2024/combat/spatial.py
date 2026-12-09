@@ -735,6 +735,7 @@ def teleport_target_cell(
 def automatic_move_target(
     combat: Mapping[str, Any], actor_id: str, target_id: str, budget_ft: int,
     *, diagonal_mode: str = FLAT, diagonal_taken: int = 0,
+    goal_ft: int | None = None,
 ) -> dict[str, int] | None:
     """A greedy grid step toward ``target_id`` the budget can actually pay for.
 
@@ -747,6 +748,14 @@ def automatic_move_target(
     the walk instead of being taken and refused later.  The old shape — "as many
     steps as ``budget // cell_size``" — silently assumed every step costs one
     cell, which stopped being true the moment diagonals could cost two.
+
+    ``budget_ft`` is the purse and ``goal_ft`` is the geometry.  They are two
+    different numbers and must not be collapsed: a caller that wants "close
+    5 feet" passes ``goal_ft=5`` with its whole remaining movement as the purse,
+    because a diagonal step that closes 5 may cost 10.  Passing the geometry as
+    the purse instead spends the gap as if it were money, which is how a
+    surcharged step stops being affordable at all.  Without ``goal_ft`` the
+    purse alone bounds the walk, which is what the price tests want.
     """
 
     board = combat.get("board") or {}
@@ -754,6 +763,8 @@ def automatic_move_target(
         return None
     cell_size = max(1, int(board.get("cell_size") or 1))
     max_steps = int(budget_ft or 0) // cell_size
+    if goal_ft is not None:
+        max_steps = min(max_steps, int(goal_ft or 0) // cell_size)
     if max_steps <= 0:
         return None
     try:

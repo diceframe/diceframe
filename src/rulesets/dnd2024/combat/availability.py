@@ -1282,7 +1282,7 @@ class CombatAvailabilityMixin:
                         0, self._distance(combat, actor_id, target_id) - desired_range,
                     )
                     cell = spatial.automatic_move_target(
-                        combat, actor_id, target_id, min(movement, needed),
+                        combat, actor_id, target_id, movement, goal_ft=needed,
                         diagonal_mode=diagonal_mode(instance),
                         diagonal_taken=int(economy.get("diagonal_steps", 0) or 0),
                     )
@@ -1438,7 +1438,7 @@ class CombatAvailabilityMixin:
                             0, self._distance(combat, actor_id, target_id) - desired_range,
                         )
                         cell = spatial.automatic_move_target(
-                            combat, actor_id, target_id, min(movement, needed),
+                            combat, actor_id, target_id, movement, goal_ft=needed,
                             diagonal_mode=diagonal_mode(instance),
                             diagonal_taken=int(economy.get("diagonal_steps", 0) or 0),
                         )
