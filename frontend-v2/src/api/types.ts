@@ -761,11 +761,24 @@ export interface MapData {
   [key: string]: unknown
 }
 
+/** A duration the server is willing to state for a road nobody has walked. */
+export interface TravelEstimate {
+  unit: 'hour' | 'day'
+  value: number
+}
+
 /** One place the party could walk to, already costed by the server. */
 export interface TravelDestination {
   ref: string
-  miles: number
-  minutes: number
+  /**
+   * Exact distance and cost, or `null` when part of the route has never been
+   * walked. The server will not hand out a number the party cannot know, so
+   * an un-walked route carries `estimate` instead.
+   */
+  miles: number | null
+  minutes: number | null
+  /** Coarse duration for an un-walked route; `null` once the route is exact. */
+  estimate: TravelEstimate | null
   /** Travel days this leg spans: midnights crossed + 1. */
   segments: number
   surfaces: string[]

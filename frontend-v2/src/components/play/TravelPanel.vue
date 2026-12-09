@@ -66,6 +66,17 @@ function markerLabel(marker: string): string {
   return ''
 }
 
+function costLabel(row: TravelDestination): string {
+  // An un-walked road arrives without a number on purpose: say what can be
+  // said ("about three days") rather than invent a minute count.
+  if (row.minutes !== null) return t('travelMinutes', { minutes: row.minutes })
+  const estimate = row.estimate
+  if (!estimate) return t('travelUnknownCost')
+  return estimate.unit === 'day'
+    ? t('travelEstimateDays', { value: estimate.value })
+    : t('travelEstimateHours', { value: estimate.value })
+}
+
 async function refresh(): Promise<void> {
   if (!props.gameKey) return
   loading.value = true
@@ -170,7 +181,7 @@ onMounted(() => { void refresh() })
               <em v-if="markerLabel(row.marker)" class="travel-marker">{{ markerLabel(row.marker) }}</em>
             </span>
             <span class="travel-row-cost">
-              {{ t('travelMinutes', { minutes: row.minutes }) }}
+              {{ costLabel(row) }}
               <small>{{ t('travelSegments', { count: row.segments }) }}</small>
             </span>
           </button>
