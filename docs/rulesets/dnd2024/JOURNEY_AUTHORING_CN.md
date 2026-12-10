@@ -115,6 +115,40 @@ my-module/                            # 目录名必须等于 plugin.json 的 "i
   而不是事件行。
 - `id` 只能是 `[a-z][a-z0-9_]{0,59}`。
 
+### 3.1 让表自己管节奏（可选）
+
+默认情况下，一段路先由**闸门**掷「这一段有没有遭遇」，安静的一段再掷这张表。
+这是两个问题，所以是两次掷骰。
+
+如果你想让这张表**自己决定**「这一段有没有事」，声明一个周期，并给出一行无事档：
+
+```json
+{
+  "kind": "event_table",
+  "event_id": "graywall_road",
+  "period_minutes": 480,
+  "environments": {
+    "coastal_road": {
+      "1-4": [
+        {"roll": [1, 20], "id": "patrol", "premise": "A patrol blocks the road."},
+        {"roll": [21, 50], "id": "caravan", "premise": "A caravan going the other way."},
+        {"roll": [51, 100], "id": "nothing", "premise": ""}
+      ]
+    }
+  }
+}
+```
+
+- `period_minutes`：1–1440。表声明的是一段路的节奏，超过一天没有意义（段以午夜为界）。
+- `"id": "nothing"`：**无事档**。它可以说空 `premise`（「什么也没发生」不需要编一句），
+  但不许有 `minutes`，也不许有 `outcomes`——那是自相矛盾的行。
+- 两者都成立时，闸门**不再掷概率**，只保留守卫：战斗中、有待批请求、终点保护仍然会拦；
+  每一段只掷这张表一次。
+- 只声明 `period_minutes` 却没有 `nothing` 行，会在装载期被拒绝：让位的前提少一半，
+  闸门照旧掷，你写的「4-6 无事」实际概率会被再乘一次。
+
+不声明 `period_minutes` 时，行为与以前完全一样——无事档只是表里一行安静的叙述。
+
 ---
 
 ## 4. 两个命令
@@ -188,6 +222,7 @@ Agent 在这件事上的正确动作是**停下来问**，不是猜一个映射�
 | 改时间流逝本身 | 只能写 `minutes`，不能写 `advance_time` | 用 `minutes`，让时钟自己走 |
 | 一段路走几天 | 由 `edges` 的 `miles` + 台阶决定 | 调 `miles`，不要在事件里补时长 |
 | 季节性的路（冬季封路） | `surface` 只有 road / trail / water / trackless | 用运行时 fact 表达，等 `surface` 扩展 |
+| 「只在夜里发生」 | 事件行没有 `when` 条件，只有表级 `environments` | 暂时拆表或交给 GM note；时段条件尚未实现 |
 
 写不进去的东西不是失败：**把它作为 GM note 保留，比塞进一个表达不了它的字段里要好。**
 

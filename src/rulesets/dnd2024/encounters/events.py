@@ -41,6 +41,16 @@ from .tables import ROLL_MAX, ROLL_MIN, parse_tiers, tier_of_levels, tiers_from_
 EVENT_TABLE_KIND = "event_table"
 EVENT_TABLE_ID = "srd_wilderness_events"
 
+#: The one id that means "rolled, and nothing happened".  A table that can say
+#: this is a table whose own rows decide how often the road is quiet; that is
+#: what lets it pace a leg instead of the encounter gate (see ``paces_itself``).
+EVENT_QUIET_ID = "nothing"
+
+#: A self-paced table may claim at most one travel day per period.  A leg is cut
+#: at midnight, so a longer period could never cover one; a shorter one would
+#: need a roll schedule the plan does not have.
+MAX_EVENT_PERIOD_MINUTES = 1440
+
 #: An event id is a canonical word, never a display name.
 _EVENT_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
 #: Road events own one fact namespace.  Without this, one content row could
@@ -76,11 +86,35 @@ class EventRow:
     def covers(self, roll: int) -> bool:
         return self.low <= roll <= self.high
 
+    @property
+    def quiet(self) -> bool:
+        """True for the row that says "nothing happened"."""
+
+        return self.event_id == EVENT_QUIET_ID
+
 
 @dataclass(frozen=True)
 class EventTable:
     environments: Mapping[str, Mapping[str, tuple[EventRow, ...]]]
     tiers: tuple[tuple[str, int, int], ...] = ()
+    #: Minutes of road one roll covers.  ``0`` is "not declared": the gate still
+    #: decides whether a segment has a threat and the table only answers what
+    #: else is there.  Declaring it is a claim that this table paces the road.
+    period_minutes: int = 0
+    #: How many rows are the quiet row, counted at load.  Kept as a number so
+    #: ``paces_itself`` does not re-walk every tier on every leg.
+    quiet_rows: int = 0
+
+    def paces_itself(self) -> bool:
+        """Whether the table, not the gate, decides if a segment has a threat.
+
+        Both halves are required on purpose.  A period without a quiet row would
+        claim the pacing and still be unable to say "nothing happened", so the
+        gate would keep rolling underneath it and the two probabilities would
+        multiply -- the exact defect the plan's §4.5 names.
+        """
+
+        return self.period_minutes > 0 and self.quiet_rows > 0
 
     @classmethod
     def from_entity(cls, payload: Mapping[str, Any]) -> "EventTable":
@@ -90,17 +124,22 @@ class EventTable:
         if not isinstance(raw_environments, dict) or not raw_environments:
             raise EventTableError("event table has no environments")
         environments: dict[str, dict[str, tuple[EventRow, ...]]] = {}
+        quiet_rows = 0
         for environment, tiers in raw_environments.items():
             name = str(environment or "").strip()
             if not name or not isinstance(tiers, dict) or not tiers:
                 raise EventTableError(f"environment {environment!r} has no tiers")
             rows_by_tier: dict[str, tuple[EventRow, ...]] = {}
             for tier, raw_rows in tiers.items():
-                rows_by_tier[str(tier)] = _parse_rows(name, str(tier), raw_rows)
+                parsed = _parse_rows(name, str(tier), raw_rows)
+                quiet_rows += sum(1 for row in parsed if row.quiet)
+                rows_by_tier[str(tier)] = parsed
             environments[name] = rows_by_tier
         return cls(
             environments=environments,
             tiers=parse_tiers(payload.get("tiers")),
+            period_minutes=_period_minutes(payload.get("period_minutes")),
+            quiet_rows=quiet_rows,
         )
 
     def rows(self, environment: str, tier: str) -> tuple[EventRow, ...]:
@@ -223,13 +262,23 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EventRow, .
             )
         covered.update(range(low, high + 1))
         where = f"{environment}/{tier} row {low}-{high}"
-        rows.append(EventRow(
+        event_id = _event_id(raw.get("id"), where)
+        quiet = event_id == EVENT_QUIET_ID
+        row = EventRow(
             low=low, high=high,
-            event_id=_event_id(raw.get("id"), where),
-            premise=_premise(raw.get("premise"), where),
+            event_id=event_id,
+            premise=_premise(raw.get("premise"), where, quiet=quiet),
             minutes=_minutes(raw.get("minutes"), where),
             ops=_ops(raw.get("outcomes"), where),
-        ))
+        )
+        if quiet and (row.minutes or row.ops):
+            # "Nothing happened" cannot cost an afternoon or write a fact: the
+            # author has written a contradiction, and the table would silently
+            # pick one half of it.
+            raise EventTableError(
+                f"{where} is the quiet row and may not cost time or write anything"
+            )
+        rows.append(row)
     missing = sorted(set(range(ROLL_MIN, ROLL_MAX + 1)) - covered)
     if missing:
         # 和遭遇表同一条：缺一格就是"掷到这一格什么都没有"，而这一格没人写过。
@@ -246,12 +295,28 @@ def _event_id(value: Any, where: str) -> str:
     return text
 
 
-def _premise(value: Any, where: str) -> str:
+def _premise(value: Any, where: str, *, quiet: bool = False) -> str:
     text = str(value or "").strip()
     if not text:
         # 空 premise 等于没有：这一行就退化成"掷到了，但没人知道掷到了什么"。
+        # 唯一的例外是无事档：它说的本来就是"什么也没发生"，不该被逼着编一句。
+        if quiet:
+            return ""
         raise EventTableError(f"{where} has no premise")
     return text
+
+
+def _period_minutes(value: Any) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise EventTableError("period_minutes must be an integer")
+    # 0 与"没写"同义：规范化后的记录会带默认值，往返一次不能变成非法。
+    if not 0 <= int(value) <= MAX_EVENT_PERIOD_MINUTES:
+        raise EventTableError(
+            f"period_minutes must be 0..{MAX_EVENT_PERIOD_MINUTES}, got {value}"
+        )
+    return int(value)
 
 
 def _minutes(value: Any, where: str) -> int:
@@ -308,9 +373,11 @@ def _fact_op(raw: Mapping[str, Any], where: str) -> dict[str, Any]:
 
 
 __all__ = [
+    "EVENT_QUIET_ID",
     "EVENT_TABLE_ID",
     "EVENT_TABLE_KIND",
     "MAX_EVENT_MINUTES",
+    "MAX_EVENT_PERIOD_MINUTES",
     "EventRow",
     "EventTable",
     "EventTableError",

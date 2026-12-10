@@ -364,6 +364,12 @@ def roll_leg(
     not a second chance at the first one: the event table has no creatures, so
     it cannot make a fight more or less likely.
 
+    A table that paces itself -- it declares ``period_minutes`` and has a row
+    that says nothing happened -- takes the gate's *probability* out of the
+    loop.  The guards still run (combat, a pending request, the destination of
+    the last segment), because those are not questions of frequency; what gives
+    way is the extra roll that would otherwise multiply with the table's own.
+
     ``mode`` is pinned to ``auto``: automation decides whether an encounter
     starts by itself, not whether a road has one.  The director honours manual
     mode when it consumes ``hit``.
@@ -371,6 +377,7 @@ def roll_leg(
 
     total = max(0, int(segments))
     marker = str(destination or "").strip().casefold()
+    self_paced = events is not None and events.paces_itself()
     rolled = 0
     triggered = 0
     hit: dict[str, Any] | None = None
@@ -386,6 +393,7 @@ def roll_leg(
             combat_status=combat_status,
             request_status=request_status,
             mode="auto",
+            self_paced=self_paced,
         )
         if decision.roll < 0:
             break

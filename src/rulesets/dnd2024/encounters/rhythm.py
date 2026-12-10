@@ -288,6 +288,7 @@ def trigger_decision(
     combat_status: str = "none",
     request_status: str = "",
     mode: str = "auto",
+    self_paced: bool = False,
 ) -> TriggerDecision:
     """The whole gate, in one place, in the order the task spec states it.
 
@@ -298,6 +299,12 @@ def trigger_decision(
 
     The destination guard is the only place ``triggered`` matters, and it is
     deliberately asymmetric: it can suppress a roll, never cause one.
+
+    ``self_paced`` is the one exception to the gate owning the probability: a
+    road-event table that declares its own period and can say "nothing happened"
+    decides the frequency itself, so rolling here as well would multiply two
+    probabilities.  Only the probability gives way -- every guard above still
+    runs, which is why the flag is read here and not at the caller.
     """
 
     segments = max(0, int(journey.segments))
@@ -333,6 +340,13 @@ def trigger_decision(
         return stop("manual")
     if pulse.size <= 0:
         return stop("no_party")
+    if self_paced:
+        # 表自己管节奏。到这里守卫已经全部跑过，让位的只是"概率"这一层；
+        # roll 取 0 而不是 -1：这一段确实被问过了，重放时不该被当成"门拦下"。
+        return TriggerDecision(
+            trigger=False, reason="self_paced", danger=0.0, chance=0.0, roll=0.0,
+            segments=segments, rolled=rolled, triggered=triggered,
+        )
     danger = danger_level(pulse, trace)
     chance = round(min(1.0, BASE_CHANCE + DANGER_WEIGHT * danger), 4)
     roll = float(rng.random())

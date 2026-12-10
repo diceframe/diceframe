@@ -23,6 +23,7 @@ from typing import Any
 from src.content_modules.refs import parse_content_ref
 from src.engine.world.contracts import validate_source_ref
 from src.rulesets.dnd2024.encounters.events import (
+    EVENT_QUIET_ID,
     EVENT_TABLE_KIND,
     EventTable,
     EventTableError,
@@ -299,7 +300,7 @@ def validate_event_table(record: Any) -> dict[str, Any]:
 
     if not isinstance(record, dict):
         raise CatalogContractError("event table must be an object")
-    allowed = {"event_id", "name", "source_ref", "environments", "tiers"}
+    allowed = {"event_id", "name", "source_ref", "environments", "tiers", "period_minutes"}
     extra = sorted(set(record) - allowed)
     if extra:
         raise CatalogContractError(f"event table has unknown field: {extra[0]!r}")
@@ -312,17 +313,29 @@ def validate_event_table(record: Any) -> dict[str, Any]:
             "id": event_id,
             "environments": record.get("environments"),
             "tiers": record.get("tiers"),
+            "period_minutes": record.get("period_minutes"),
         })
     except EventTableError as exc:
         raise CatalogContractError(f"event table {event_id}: {exc}") from None
     _validate_event_table_bands(event_id, table)
-    return {
+    if table.period_minutes and not table.quiet_rows:
+        # 声明了周期却没有无事档：让位的前提少一半，闸门照旧掷，两层概率仍然相乘。
+        # 这属于"合法但静默失效"，和波段那两条同一类，只能在装载期抓。
+        raise CatalogContractError(
+            f"event table {event_id} declares period_minutes but has no "
+            f"{EVENT_QUIET_ID!r} row, so the gate would keep rolling"
+        )
+    normalized = {
         "event_id": event_id,
         "name": str(record.get("name") or "").strip(),
         "source_ref": _optional_source_ref(record.get("source_ref"), "event table source_ref"),
         "environments": record.get("environments"),
         "tiers": record.get("tiers") if isinstance(record.get("tiers"), list) else [],
     }
+    if table.period_minutes:
+        # 只在声明了周期时才写回：规范化不该往内容里塞一个作者没写的默认值。
+        normalized["period_minutes"] = table.period_minutes
+    return normalized
 
 
 def _validate_event_table_bands(event_id: str, table: EventTable) -> None:
