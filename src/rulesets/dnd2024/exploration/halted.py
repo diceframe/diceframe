@@ -54,7 +54,47 @@ def validate_halted(
     if ref not in tuple(str(item) for item in route):
         raise HaltedError("journey halt is not on the route")
     left = _count(raw, "remaining_minutes", "remaining minutes")
-    return {"at": at, "at_ref": ref, "remaining_minutes": left}
+    edge = _edge(raw.get("edge"), at_ref=ref, route=route)
+    record = {"at": at, "at_ref": ref, "remaining_minutes": left}
+    if edge is not None:
+        record["edge"] = edge
+    return record
+
+
+def _edge(raw: Any, *, at_ref: str, route: Sequence[str]) -> dict[str, Any] | None:
+    """The miles already walked into one edge, or ``None`` when the stop is on a node.
+
+    The road has to be the one the party was on: ``from`` is the place it stands
+    at and ``to`` the next node of the planned walk.  A progress record naming
+    any other road would let the next journey start partway along a road nobody
+    walked, so it is refused rather than corrected.
+    """
+
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise HaltedError("journey halt edge must be an object")
+    head = str(raw.get("from") or "").strip()
+    tail = str(raw.get("to") or "").strip()
+    if head != at_ref:
+        raise HaltedError("journey halt edge does not start where the party stands")
+    places = [str(item) for item in route]
+    if at_ref not in places:
+        raise HaltedError("journey halt is not on the route")
+    index = places.index(at_ref)
+    if index + 1 >= len(places) or places[index + 1] != tail:
+        raise HaltedError("journey halt edge is not the road ahead")
+    walked = raw.get("walked_miles")
+    if isinstance(walked, bool) or not isinstance(walked, (int, float)):
+        raise HaltedError("journey halt edge miles are invalid")
+    if not walked > 0:
+        raise HaltedError("journey halt edge miles are invalid")
+    return {
+        "from": head,
+        "to": tail,
+        "walked_miles": round(float(walked), 3),
+        "walked_minutes": _count(raw, "walked_minutes", "edge minutes"),
+    }
 
 
 __all__ = ["HaltedError", "validate_halted"]
