@@ -26,11 +26,17 @@ from src.rulesets.dnd2024.combat.catalog import (
     Dnd2024CombatCatalog,
 )
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from src.rulesets.dnd2024.combat.primitives import (
+    attack_kind_matches,
+    rider_attack_kind,
+)
 
 from test_dnd2024_channel_control import (
     MELEE,
+    RANGED,
     _apply,
     _attack,
+    _enemy,
     _intent,
     _paladin_sheet,
     _setup,
@@ -126,21 +132,25 @@ def _rider_rows(events, *, feature: str = "divine_favor") -> list[dict]:
 
 
 def _buff_then_hit(sheet, rolls, *, spell_ref: str = FAVOR, slot_level: int = 1,
-                   resist: str = "", unarmed: bool = False, dice=None):
+                   resist: str = "", unarmed: bool = False, ranged: bool = False,
+                   dice=None, enemies=None):
     """Cast the buff on self, then make one weapon attack and return its events.
 
     ``dice`` is the attack's face list -- d20 first, then the weapon die, then
     one face per extra die.  It is spelled out rather than defaulted in the
     cases that care about the rider's own face, because the rider rolls from
     the same sequence as the weapon.
+
+    ``ranged`` needs a target that is actually out of reach: a thrown weapon at
+    five feet is a melee attack, and the engine classifies it as one.
     """
 
     engine, instance = _setup(sheet)
-    _start(engine, instance)
+    _start(engine, instance, enemies=enemies)
     if resist:
         _combat(instance)["enemies"]["goblin-1"]["resist_damage_types"] = [resist]
     _cast(engine, instance, spell_ref, rolls, slot_level=slot_level)
-    weapon = "unarmed_strike" if unarmed else MELEE
+    weapon = "unarmed_strike" if unarmed else RANGED if ranged else MELEE
     events, _declined = _attack(engine, instance, weapon, dice=dice or ROLLS)
     return engine, instance, events
 
@@ -263,40 +273,71 @@ def test_a_first_level_slot_still_takes_one_target(sheet) -> None:
 
 def test_the_hit_carries_the_weapon_damage_and_one_more_radiant_die(sheet) -> None:
     """Two instances, not one: Radiant resistance must be able to halve the
-    extra die alone while the sword keeps its full damage."""
+    extra die alone while the sword keeps its full damage.
 
-    _engine, _instance, events = _buff_then_hit(sheet, Rolls())
+    The faces are chosen so the two instances cannot be confused: the longsword's
+    die is a 3 and the d4 is a 4, so a rider folded into the weapon row (or a
+    weapon row that grew by one die) changes a number this test reads.
+    """
+
+    dice = [15, 3, 4, 3, 3]
+    _engine, _instance, events = _buff_then_hit(sheet, Rolls(), dice=dice)
 
     riders = _rider_rows(events)
     assert len(riders) == 1
     assert riders[0]["damage_type"] == "radiant"
-    assert riders[0]["amount"] == 3
+    assert riders[0]["amount"] == 4
+    assert riders[0]["rolls"] == [4]
     assert riders[0]["owner_ref"] == FAVOR
     # 武器那一笔必须与**没施法时**逐字相同：这是两个伤害实例，不是把武器
     # 那一笔改大。原先只断言 `feature_id` 是空的，而空值也是"没有键"，
     # 等于什么都没断言——把附伤写进武器实例照样绿。
     slashing = _slashing(events)
     assert slashing, "武器伤害是独立的一笔"
-    _b_engine, _b_instance, baseline_events = _hit_without_the_buff(sheet)
-    assert [row["amount"] for row in slashing] == [
-        row["amount"] for row in _slashing(baseline_events)
-    ]
+    _b_engine, _b_instance, baseline_events = _hit_without_the_buff(sheet, dice)
+    baseline = _slashing(baseline_events)
+    assert [row["amount"] for row in slashing] == [row["amount"] for row in baseline]
+    assert [row["rolls"] for row in slashing] == [row["rolls"] for row in baseline]
     assert "feature_id" not in slashing[0]
 
 
-def test_the_extra_die_is_stamped_not_guessed(sheet) -> None:
-    """The state carries the die, with the slot already folded in.
+def test_the_extra_die_does_not_scale_with_the_slot(sheet) -> None:
+    """Divine Favor has no higher-level entry in either edition.
 
-    A third-level slot is 3d4, and the reader on each hit reads the instance --
-    it has no ``spell`` to look the level up in, so anything else would quietly
-    fall back to 1d4.
+    Casting it from a third-level slot therefore still adds one d4 -- the
+    printed text says "an extra 1d4", full stop.  A declaration that grows the
+    die per slot is a silent over-grant, and the only place to catch it is here.
     """
 
     _engine, _instance, events = _buff_then_hit(sheet, Rolls(), slot_level=3)
-    assert _rider_rows(events)[0]["amount"] == 9
+    assert _rider_rows(events)[0]["amount"] == 3
 
     _engine, _instance, events = _buff_then_hit(sheet, Rolls(), slot_level=1)
     assert _rider_rows(events)[0]["amount"] == 3
+
+
+def test_the_reader_trusts_the_instance_not_the_catalog(sheet) -> None:
+    """The die is copied onto the state at cast time; the reader never looks back.
+
+    Proven by rewriting the catalog *after* the cast: a hit must still roll the
+    die the state was stamped with.  Anything that reads `catalog.effects` on
+    each hit would follow the edit and hand back 2d6 here.
+    """
+
+    engine, instance = _setup(sheet)
+    _start(engine, instance)
+    _cast(engine, instance, FAVOR, Rolls())
+
+    hazard = engine.catalog.effects[FAVORED]["hit_extra_damage"]
+    original = hazard["dice"]
+    hazard["dice"] = "2d6"
+    try:
+        events, _declined = _attack(engine, instance, MELEE, dice=[15, 3, 3, 3, 3])
+    finally:
+        hazard["dice"] = original
+    rider = _rider_rows(events)[0]
+    assert rider["amount"] == 3
+    assert rider["rolls"] == [3]
 
 
 def test_radiant_resistance_only_shrinks_the_extra_die(sheet) -> None:
@@ -307,11 +348,9 @@ def test_radiant_resistance_only_shrinks_the_extra_die(sheet) -> None:
     rider = _rider_rows(events)[0]
     assert rider["amount"] == 2, "4 halved, and only this instance"
     assert rider.get("resisted") is True
-    slashing = [
-        row for row in _of_type(events, "resource.changed")
-        if row.get("damage_type") == "slashing"
-    ]
-    assert slashing and not slashing[0].get("resisted")
+    slashing = _slashing(events)
+    assert slashing and slashing[0]["amount"] == 6, "6 就是这一击的 3 + 3"
+    assert not slashing[0].get("resisted")
 
 
 def test_an_unarmed_strike_gets_nothing(sheet) -> None:
@@ -319,6 +358,60 @@ def test_an_unarmed_strike_gets_nothing(sheet) -> None:
 
     _engine, _instance, events = _buff_then_hit(sheet, Rolls(), unarmed=True)
     assert _rider_rows(events) == []
+
+
+def test_a_thrown_weapon_at_thirty_feet_carries_it_too(sheet) -> None:
+    """Distance does not drop the rider -- and the vocabulary half is unit-tested below.
+
+    The engine classifies a thrown javelin as ``melee_weapon`` (its item dict has
+    `range`/`thrown_range`, not a `ranged` flag), so this case proves "range does
+    not matter", not "the ranged kind works".  Pretending otherwise would be the
+    kind of test that passes for the wrong reason.
+    """
+
+    _engine, _instance, events = _buff_then_hit(
+        sheet, Rolls(), ranged=True, enemies=[_enemy(position=30)],
+    )
+    rider = _rider_rows(events)[0]
+    assert rider["damage_type"] == "radiant"
+    assert rider["amount"] == 3
+    assert [row["damage_type"] for row in _slashing(events)] == [], "远程那一笔是穿刺"
+
+
+def test_the_attack_kind_vocabulary_has_exactly_one_reading() -> None:
+    """"weapon" is a family name: melee *and* ranged, never Unarmed Strike.
+
+    Pinned as a unit because no shipped spell declares `ranged_weapon`, and the
+    only equipped ranged-ish weapon in the fixture (a javelin) classifies as
+    melee -- an integration test cannot reach the case.
+    """
+
+    assert rider_attack_kind({"ranged": True}) == "ranged_weapon"
+    assert rider_attack_kind({"ranged": False}) == "melee_weapon"
+    assert rider_attack_kind({"unarmed": True, "ranged": True}) == "unarmed_strike"
+    assert attack_kind_matches({"weapon"}, "ranged_weapon") is True
+    assert attack_kind_matches({"weapon"}, "melee_weapon") is True
+    assert attack_kind_matches({"weapon"}, "unarmed_strike") is False
+    assert attack_kind_matches({"melee_weapon"}, "ranged_weapon") is False
+    assert attack_kind_matches(set(), "melee_weapon") is False
+
+
+def test_every_hit_in_one_turn_carries_the_die(sheet) -> None:
+    """``once_per_turn`` is False for this rider, and that has to be observable.
+
+    A level-9 Paladin attacks twice per action, so one turn is two rolls.  If the
+    row ever said "once per turn", the second hit would silently lose its d4.
+    """
+
+    engine, instance = _setup(sheet)
+    _start(engine, instance)
+    _cast(engine, instance, FAVOR, Rolls())
+
+    first, _declined = _attack(engine, instance, MELEE, dice=[15, 3, 3, 3])
+    second, _declined = _attack(engine, instance, MELEE, dice=[15, 4, 4, 4])
+
+    assert [row["amount"] for row in _rider_rows(first)] == [3]
+    assert [row["amount"] for row in _rider_rows(second)] == [4]
 
 
 def test_divine_favor_does_not_take_concentration(sheet) -> None:
@@ -358,14 +451,23 @@ def _dash_row(engine, instance) -> dict | None:
 
 def test_casting_it_gives_that_dash_immediately(sheet) -> None:
     """The printed first sentence is "You take the Dash action", and the cast
-    itself spent the Bonus Action -- so this one has to come for free."""
+    itself spent the Bonus Action -- so this one has to come for free.
+
+    Longstrider goes first so the granted amount is not the bare 30: the two
+    slices meet here, and a grant that read `speed` instead of `effective_speed`
+    would still say 30.
+    """
 
     engine, instance = _setup(sheet)
     _start(engine, instance)
+    _cast(engine, instance, STRIDER, Rolls())
+    # 一回合只能花一个法术位，所以 Longstrider 要等到下一回合再放 Retreat。
+    _end_turn(engine, instance, "player:gm", Rolls())
+    _advance_to(engine, instance, "player:gm", Rolls())
     events = _cast(engine, instance, RETREAT, Rolls())
 
     granted = _of_type(events, "dnd2024.movement.granted")
-    assert granted and granted[0]["amount"] == 30
+    assert granted and granted[0]["amount"] == 40
     assert _applied(events, RETREAT_ACTIVE)
 
 
@@ -448,6 +550,8 @@ def test_the_verb_dies_with_the_concentration(sheet) -> None:
         instance, type="dash", action_id=DASH_ID,
     ), Rolls())
     assert resolved["ok"] is False
+    assert resolved["code"] == "INVALID_INTENT"
+    assert resolved["error"] == "this action profile is not available to the actor"
 
 
 def test_an_action_id_nobody_declared_is_still_refused(sheet) -> None:
@@ -463,6 +567,8 @@ def test_an_action_id_nobody_declared_is_still_refused(sheet) -> None:
         instance, type="dash", action_id="made-up-dash",
     ), Rolls())
     assert resolved["ok"] is False
+    assert resolved["code"] == "INVALID_INTENT"
+    assert resolved["error"] == "this action profile is not available to the actor"
 
 
 # ---------------------------------------------------------------------------
@@ -514,19 +620,31 @@ def test_a_granted_verb_cannot_cost_something_else(bundle) -> None:
         ]}})
 
 
-def test_a_hit_extra_upcast_die_must_share_the_base_face(bundle) -> None:
-    """Different faces fail at *cast* time otherwise, outside the error boundary.
+def test_a_hit_extra_die_takes_no_upcast_field(bundle) -> None:
+    """Divine Favor has no higher-level entry, so the field itself is refused.
 
-    ``spell_formula_node`` raises ``CombatIntentError`` while folding the slot in,
-    and that call happens after ``resolve_intent`` has already answered "ok" --
-    so the table sees a traceback instead of a clean refusal.
+    Declaring one would not fail anywhere at cast time -- it would simply add a
+    die per slot, quietly, for every hit.  The load-time key set is the only
+    place that can say "this spell does not scale".
     """
 
-    with pytest.raises(CombatCatalogError, match="upcast_damage die face does not match"):
+    with pytest.raises(CombatCatalogError, match="hit extra damage is invalid"):
         _mutated(bundle, {FAVORED: {"hit_extra_damage": {
-            "dice": "1d4", "upcast_damage": "1d6",
+            "dice": "1d4", "upcast_damage": "1d4",
             "damage_type": "radiant", "attack_kinds": ["weapon"],
         }}})
+
+
+@pytest.mark.parametrize("row", [
+    {"id": "x", "name": 7, "grants": ["dash"], "cost": "bonus_action"},
+    {"id": "", "grants": ["dash"], "cost": "bonus_action"},
+    {"id": 7, "grants": ["dash"], "cost": "bonus_action"},
+])
+def test_a_granted_verb_needs_an_id_and_a_text_label(bundle, row) -> None:
+    """The id is a handle and the name is text a table reads; neither is free-form."""
+
+    with pytest.raises(CombatCatalogError, match="convert action has unknown fields"):
+        _mutated(bundle, {RETREAT_ACTIVE: {"convert_actions": [row]}})
 
 
 def test_a_granted_verb_id_cannot_repeat_inside_one_state(bundle) -> None:
@@ -548,11 +666,21 @@ def test_a_granted_verb_id_cannot_repeat_across_states(bundle) -> None:
         ]}})
 
 
-def test_the_cast_dash_needs_a_single_self_buff(bundle) -> None:
+@pytest.mark.parametrize("field, change", [
+    ("target_count", 2),
+    ("mode", "spell_attack"),
+])
+def test_the_cast_dash_needs_a_single_self_buff(bundle, field, change) -> None:
+    """Two clauses are testable: a dash handed to a multi-target or a non-buff
+    would move people who never cast anything.
+
+    The third clause (`target_scope == "self"`) is unreachable from a catalog --
+    the loader refuses every other scope before this check runs -- so it is a
+    guard for the day other scopes exist, not something a test can pin.
+    """
+
     with pytest.raises(CombatCatalogError, match="cast_dash needs a single self buff"):
-        _mutated(bundle, {}, spells={RETREAT.removeprefix("spell:"): {
-            "target_count": 2,
-        }})
+        _mutated(bundle, {}, spells={RETREAT.removeprefix("spell:"): {field: change}})
 
 
 def test_the_shipped_catalog_carries_the_three_spells(bundle) -> None:
@@ -561,6 +689,11 @@ def test_the_shipped_catalog_carries_the_three_spells(bundle) -> None:
     catalog = Dnd2024CombatCatalog.from_bundle(bundle)
     for spell_id in ("divine_favor", "expeditious_retreat", "longstrider"):
         assert spell_id in catalog.spell_effects
-    assert catalog.effects[FAVORED]["hit_extra_damage"]["dice"] == "1d4"
+    # 计数兜底：覆盖率脚本在本检出缺内部矩阵时会跳过，能在这里钉住"75 条"
+    # 的就只剩这一条。
+    assert len(catalog.spell_effects) == 75
+    assert catalog.effects[FAVORED]["hit_extra_damage"] == {
+        "dice": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"],
+    }
     assert catalog.effects[RETREAT_ACTIVE]["convert_actions"][0]["grants"] == ["dash"]
     assert catalog.effects[STRIDER_ACTIVE]["speed_modifier"] == 10

@@ -1023,35 +1023,16 @@ class Dnd2024CombatCatalog:
             if hit_extra is not None:
                 if (
                     not isinstance(hit_extra, dict)
-                    or set(hit_extra) - {
-                        "dice", "upcast_damage", "damage_type", "attack_kinds",
-                    }
+                    # 没有 `upcast_damage`：Divine Favor 在两个版本里都没有
+                    # higher-level 条目，声明一个"每环多一颗"就等于凭空多给
+                    # 骰。哪天真有会升环的命中附伤，再把这个键连同读者一起加。
+                    or set(hit_extra) - {"dice", "damage_type", "attack_kinds"}
                     or not hit_extra.get("dice")
                     or DICE_RE.fullmatch(str(hit_extra["dice"])) is None
                 ):
                     raise CombatCatalogError(
                         f"combat condition hit extra damage is invalid: {condition_id}"
                     )
-                upcast_extra = hit_extra.get("upcast_damage")
-                if upcast_extra is not None:
-                    if DICE_RE.fullmatch(str(upcast_extra)) is None:
-                        raise CombatCatalogError(
-                            f"combat condition hit extra damage upcast is invalid: {condition_id}"
-                        )
-                    base_row = _DICE_PARTS_RE.fullmatch(str(hit_extra["dice"]))
-                    upcast_row = _DICE_PARTS_RE.fullmatch(str(upcast_extra))
-                    if (
-                        base_row is None or upcast_row is None
-                        # 与 `tick` 同一条：升环骰必须与基础骰同面。不同面会在
-                        # 施放时才由 `spell_formula_node` 拒绝，而那一步不在
-                        # `resolve_intent` 的错误边界内——桌上拿到的是 traceback，
-                        # 不是一句干净的拒绝。
-                        or base_row.group(2) != upcast_row.group(2)
-                    ):
-                        raise CombatCatalogError(
-                            "combat condition hit extra upcast_damage die face does"
-                            f" not match dice: {condition_id}"
-                        )
                 if str(hit_extra.get("damage_type") or "") not in DAMAGE_TYPES:
                     raise CombatCatalogError(
                         f"combat condition hit extra damage type is invalid: {condition_id}"
@@ -1078,7 +1059,12 @@ class Dnd2024CombatCatalog:
                     if (
                         not isinstance(row, dict)
                         or set(row) - {"id", "name", "grants", "cost"}
-                        or not str(row.get("id") or "")
+                        or not isinstance(row.get("id"), str)
+                        or not row["id"]
+                        # 标签是要给人看的字符串；数字或对象会在投影里变成
+                        # `str(...)` 的意外形状，而 stat block 那条同名校验
+                        # 也是按字符串收的。
+                        or ("name" in row and not isinstance(row["name"], str))
                     ):
                         raise CombatCatalogError(
                             "combat condition convert action has unknown fields:"

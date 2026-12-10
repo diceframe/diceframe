@@ -206,9 +206,8 @@ def spell_dice_counts(
     """一条法术骰式在某个槽位下的（骰数、骰面、固定加值）。
 
     升环规则只有这一份：戏法按角色等级放大骰数，其余按槽位与法术环阶的差乘
-    升环骰。``spell_formula_node``（要 AST）与 ``dice_formula_at_level``（要
-    字符串）都从这里取数——两条读者若各算一遍，"3 环的 Divine Favor 是几颗
-    d4"就会出现两个答案。
+    升环骰。``spell_formula_node`` 从这里取数，不自己再算一遍——"3 环的某条
+    法术是几颗骰"只能有一个答案。
     """
 
     match = DICE_RE.fullmatch(base)
@@ -232,21 +231,6 @@ def spell_dice_counts(
         count += extra_count * levels
         bonus += extra_bonus * levels
     return count, sides, bonus
-
-
-def dice_formula_at_level(
-    base: str, upcast: Any, spell_level: int, slot_level: int,
-    actor: dict[str, Any],
-) -> str:
-    """同一份升环规则，产出可以直接存进实例的骰式字符串。
-
-    持续状态把自己的骰式**烤**进实例（盖章时就知道槽位），所以它需要的是
-    ``"3d4"`` 而不是 AST：读取方在每一次命中上跑，不该回头猜当初是几环。
-    """
-
-    count, sides, bonus = spell_dice_counts(base, upcast, spell_level, slot_level, actor)
-    formula = f"{count}d{sides}"
-    return f"{formula}{bonus:+d}" if bonus else formula
 
 
 def spell_formula_node(

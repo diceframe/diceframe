@@ -11,7 +11,6 @@ from ..character.derivation import proficiency_bonus
 from ..features.attack_declarations import SACRED_WEAPON, declaration_value
 from ..features.resources import long_effect_active, resource_state
 from .action_adapter import (
-    dice_formula_at_level,
     formula_node_from_dice_formula,
     roll_damage_node,
     spell_formula_node,
@@ -168,14 +167,13 @@ def stamp_persistent_effect(
         applied["bright_light_radius"] = int(radius)
     hazard = entry.get("hit_extra_damage")
     if isinstance(hazard, dict):
-        # S0-SP10：状态给每一次命中加的骰（Divine Favor）。**骰式在这里就烤
-        # 成字符串**：槽位与法术环阶只有施放当刻知道，而读它的地方是每一次
-        # 攻击命中，那里没有 spell、也不该反推当初用了几环。
+        # S0-SP10：状态给每一次命中加的骰（Divine Favor）。骰式**原样搬进实例**：
+        # 读它的地方是每一次攻击命中，那里没有 spell 可查；而这张状态不随槽位
+        # 变化（Divine Favor 在 2024 与 2014 都没有 higher-level 条目），所以
+        # "烤成字符串"就是照抄声明——升环公式在这里没有位置，别为一个不存在的
+        # 升环留一条没人走的支路。
         applied["hit_extra_damage"] = {
-            "dice": dice_formula_at_level(
-                str(hazard.get("dice") or ""), hazard.get("upcast_damage"),
-                int(spell_level), int(slot_level), target,
-            ),
+            "dice": str(hazard.get("dice") or ""),
             "damage_type": str(hazard.get("damage_type") or ""),
             "attack_kinds": [str(kind) for kind in hazard.get("attack_kinds") or ()],
             # 谁给的：命中抬头的 `owner_ref` 用它，和猎手印记一样是 `spell:` 引用。
