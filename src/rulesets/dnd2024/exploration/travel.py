@@ -20,6 +20,7 @@ the clock; this only answers what the clock should be asked to advance.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 from src.engine.travel_graph import (
@@ -103,6 +104,14 @@ class JourneyPlan:
     march_minutes: int = 0
     node_minutes: tuple[int, ...] = ()
     node_miles: tuple[float, ...] = ()
+    #: Arrival time of every node counted in *marching* minutes, camps excluded.
+    #: ``node_minutes`` alone cannot be turned into miles: a camp inside an edge
+    #: makes the same distance take more elapsed time, so interpolating on it
+    #: would credit the party with miles it never walked.
+    node_march: tuple[int, ...] = ()
+    #: Every camp as ``[start, end)`` in journey minutes, so a stop that lands
+    #: during one resolves to the place the party stopped walking at.
+    camps: tuple[tuple[int, int], ...] = ()
 
     @property
     def hours(self) -> float:
@@ -175,12 +184,20 @@ def plan_journey(
     *,
     transport: str = "foot",
     pace: str = DEFAULT_PACE,
+    resume: Mapping[str, Any] | None = None,
 ) -> JourneyPlan | None:
     """The fastest route, costed.  ``None`` when no route exists.
 
     "Fastest" is measured in minutes, never in miles.  Ten miles of trackless
     country is a longer afternoon than twelve miles of road, and a player who
     asks "how long until we get there" is asking about the afternoon.
+
+    ``resume`` is what is left of a walk that stopped mid-edge:
+    ``{"from", "to", "walked_miles"}``.  When the route's first edge is that
+    same road, it is billed for the miles not yet walked -- a party that fought
+    four and a half miles out of the beacon does not walk those miles twice.
+    A resume naming a different road is ignored, not honoured: from the node the
+    party stands at, the progress toward a road it is not taking buys nothing.
     """
 
     def weight(edge: TravelEdge) -> float:
@@ -199,7 +216,7 @@ def plan_journey(
     if route is None:
         _raise_if_only_the_ground_is_wrong(network, start, destination, transport, pace)
         return None
-    return _plan(route, transport=transport, pace=pace)
+    return _plan(route, transport=transport, pace=pace, resume=resume)
 
 
 def _validate_mode(transport: str, pace: str) -> None:
@@ -230,7 +247,10 @@ def _raise_if_only_the_ground_is_wrong(
         speed_mph(transport, edge.surface, pace)
 
 
-def _plan(route: Route, *, transport: str, pace: str) -> JourneyPlan:
+def _plan(
+    route: Route, *, transport: str, pace: str,
+    resume: Mapping[str, Any] | None = None,
+) -> JourneyPlan:
     """Cost the walk and insert the camps it needs along the way.
 
     Camps are inserted *while walking*, not only between nodes: a single edge can
@@ -240,15 +260,20 @@ def _plan(route: Route, *, transport: str, pace: str) -> JourneyPlan:
     """
 
     edges = tuple(route.edges)
-    costs = tuple(edge_minutes(edge, transport=transport, pace=pace) for edge in edges)
-    walk_total = sum(costs)
+    walked = _resume_discount(route, resume)
     elapsed = 0.0
     marched = 0.0
     since_camp = 0.0
     node_minutes = [0]
     node_miles = [0.0]
+    node_march = [0]
+    camps: list[tuple[int, int]] = []
     miles = 0.0
-    for index, (edge, cost) in enumerate(zip(edges, costs)):
+    for index, edge in enumerate(edges):
+        # A resumed walk starts partway along its first edge, so that edge is
+        # billed for the miles still ahead rather than the whole road.
+        edge_miles = edge.miles - (walked if index == 0 else 0.0)
+        cost = edge_miles / speed_mph(transport, edge.surface, pace) * 60.0
         remaining = cost
         while remaining > 1e-9:
             step = min(remaining, MARCH_MINUTES_PER_DAY - since_camp)
@@ -258,20 +283,58 @@ def _plan(route: Route, *, transport: str, pace: str) -> JourneyPlan:
             remaining -= step
             last_step = remaining <= 1e-9 and index == len(edges) - 1
             if since_camp >= MARCH_MINUTES_PER_DAY - 1e-9 and not last_step:
+                camps.append((int(round(elapsed)), int(round(elapsed + CAMP_MINUTES))))
                 elapsed += CAMP_MINUTES
                 since_camp = 0.0
-        miles += edge.miles
+        miles += edge_miles
         node_minutes.append(int(round(elapsed)))
         node_miles.append(round(miles, 3))
+        node_march.append(int(round(marched)))
     return JourneyPlan(
         nodes=route.nodes,
         miles=round(miles, 3),
         minutes=int(round(elapsed)),
         surfaces=tuple(edge.surface for edge in edges),
-        march_minutes=_whole_minutes(walk_total),
+        march_minutes=_whole_minutes(marched),
         node_minutes=tuple(node_minutes),
         node_miles=tuple(node_miles),
+        node_march=tuple(node_march),
+        camps=tuple(camps),
     )
+
+
+def _resume_discount(route: Route, resume: Mapping[str, Any] | None) -> float:
+    """Miles of the first edge already walked, or ``0.0`` when it does not apply.
+
+    Only the road the party was actually on can be discounted.  A resume naming
+    another road is dropped rather than refused: choosing a different
+    destination is a legal thing to do after a fight, and the progress toward a
+    road nobody is taking buys nothing from the node they stand at.
+
+    A resume that *does* name the first edge but claims an impossible distance
+    is refused -- that is a corrupt receipt, not a change of plan.
+    """
+
+    if not resume:
+        return 0.0
+    nodes = route.nodes
+    if len(nodes) < 2 or len(route.edges) < 1:
+        return 0.0
+    head = str(resume.get("from") or "").strip()
+    tail = str(resume.get("to") or "").strip()
+    if head != nodes[0] or tail != nodes[1]:
+        return 0.0
+    edge = route.edges[0]
+    claimed = resume.get("walked_miles")
+    if claimed is None:
+        raise TravelError("resume_unreadable")
+    try:
+        walked = float(claimed)
+    except (TypeError, ValueError):
+        raise TravelError("resume_unreadable") from None
+    if not math.isfinite(walked) or walked <= 0.0 or walked >= edge.miles:
+        raise TravelError("resume_off_the_edge", walked=walked, miles=edge.miles)
+    return walked
 
 
 def _whole_minutes(value: float) -> int:

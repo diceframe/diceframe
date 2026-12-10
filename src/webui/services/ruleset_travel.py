@@ -244,7 +244,36 @@ def travel_context(
         "origin": str(fact_value(state, actor_location_fact_key(uid)) or "").strip(),
         "start_minutes": clock_to_minutes(world_clock(state)),
         "known_edges": _known_edges(state, travel),
+        "resume": _resume(instance),
     }
+
+
+def _resume(instance: Any) -> dict[str, Any] | None:
+    """What is left of a walk that stopped mid-edge.
+
+    Read from the journey snapshot rather than from the request: how far along a
+    road the party got is a fact about the world, and a client that could claim
+    it could also claim to have walked most of the way for free.  ``None`` after
+    any completed walk, because that snapshot replaces the previous one.
+    """
+
+    journey = ruleset_runtime.state(instance).get("journey")
+    halted = journey.get("halted") if isinstance(journey, Mapping) else None
+    edge = halted.get("edge") if isinstance(halted, Mapping) else None
+    if not isinstance(edge, Mapping):
+        return None
+    head = str(edge.get("from") or "").strip()
+    tail = str(edge.get("to") or "").strip()
+    if not head or not tail:
+        return None
+    claimed = edge.get("walked_miles")
+    if claimed is None:
+        return None
+    try:
+        walked = float(claimed)
+    except (TypeError, ValueError):
+        return None
+    return {"from": head, "to": tail, "walked_miles": walked}
 
 
 def _known_edges(state: Any, travel: Mapping[str, Any]) -> list[tuple[str, str]]:

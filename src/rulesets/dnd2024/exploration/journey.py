@@ -110,6 +110,10 @@ class TravelContext:
     #: ``a < b``.  Empty is a legal answer: nobody has been anywhere yet, and
     #: the UI answers with an estimate instead of a number it cannot know.
     known_edges: frozenset[tuple[str, str]] = frozenset()
+    #: What is left of a walk that stopped mid-edge: ``{"from", "to",
+    #: "walked_miles"}``, or ``None``.  Supplied by the caller that owns the
+    #: journey snapshot; this module only applies it.
+    resume: Mapping[str, Any] | None = None
 
 
 def travel_context(raw: Any) -> TravelContext | None:
@@ -133,6 +137,7 @@ def travel_context(raw: Any) -> TravelContext | None:
         environment=str(raw.get("environment") or ""),
         event_table_ref=raw.get("event_table_ref") or "",
         known_edges=edge_pairs(raw.get("known_edges")),
+        resume=raw.get("resume") if isinstance(raw.get("resume"), Mapping) else None,
     )
 
 
@@ -198,6 +203,12 @@ class TravelPlan:
     #: mid-journey names the last node reached from this, so no place is ever
     #: invented between two real ones.
     node_minutes: tuple[int, ...] = ()
+    #: The same arrivals counted in marching minutes, plus the camps in between.
+    #: Turning a stop minute into "how far along the road" needs both: elapsed
+    #: time includes camps, and miles do not.
+    node_march: tuple[int, ...] = ()
+    node_miles: tuple[float, ...] = ()
+    camps: tuple[tuple[int, int], ...] = ()
 
     def event(
         self,
@@ -252,12 +263,70 @@ class TravelPlan:
             # not yet walked, so it excludes it.
             at = walked + max(0, int(extra_minutes))
             record["minutes"] = at
-            record["halted"] = {
+            halted: dict[str, Any] = {
                 "at": at,
                 "at_ref": str((hit or {}).get("at_ref") or ""),
                 "remaining_minutes": self.minutes - walked,
             }
+            # Where the party is *on* the road, so the next walk can start from
+            # there instead of walking the same miles twice.
+            edge = self.edge_at(walked)
+            if edge is not None:
+                halted["edge"] = edge
+            record["halted"] = halted
         return record
+
+    def edge_at(self, minutes: int) -> dict[str, Any] | None:
+        """How far into which edge the party is, at a stop ``minutes`` in.
+
+        ``None`` when the stop lands on a node -- there is no progress to carry
+        over, and inventing a zero-mile edge would make every halt look like one.
+
+        Miles are interpolated on **marching** minutes, never on elapsed ones:
+        a camp inside an edge makes the same distance take more clock time, and
+        crediting the party with miles it slept through is the bug this exists
+        to avoid.
+        """
+
+        marched = _march_minutes_at(int(minutes), self.camps)
+        nodes = self.route
+        for index in range(len(nodes) - 1):
+            if index >= len(self.node_march) or index + 1 >= len(self.node_march):
+                return None
+            low = float(self.node_march[index])
+            high = float(self.node_march[index + 1])
+            # 严格在两端之间：正好落在节点上是「站在那里」，没有进度可续。
+            if not low < marched < high:
+                continue
+            span = float(self.node_miles[index + 1]) - float(self.node_miles[index])
+            if high <= low or span <= 0.0:
+                return None
+            return {
+                "from": nodes[index],
+                "to": nodes[index + 1],
+                "walked_miles": round(span * (marched - low) / (high - low), 3),
+                "walked_minutes": int(round(marched - low)),
+            }
+        return None
+
+
+def _march_minutes_at(minutes: int, camps: tuple[tuple[int, int], ...]) -> float:
+    """Journey minutes minus the camp time already spent at that point.
+
+    A stop *during* a camp resolves to the minute the party stopped walking, so
+    sleeping does not move it along the road.
+    """
+
+    spent = 0.0
+    for start, end in camps:
+        if minutes >= end:
+            spent += end - start
+        elif minutes > start:
+            spent += minutes - start
+            break
+        else:
+            break
+    return minutes - spent
 
 
 def journey_segments(start_minutes: int, minutes: int) -> int:
@@ -328,6 +397,7 @@ def resolve_travel(
     try:
         plan = plan_journey(
             context.network, origin, destination, transport=transport, pace=pace,
+            resume=context.resume,
         )
     except TravelGraphError as exc:
         # 图上没有这个节点：作者写错，或客户端编了地名。与「有节点但无路」
@@ -365,6 +435,12 @@ def _plan_of(
         start_minutes=start,
         party=party,
         node_minutes=tuple(int(item) for item in getattr(plan, "node_minutes", ()) or ()),
+        node_march=tuple(int(item) for item in getattr(plan, "node_march", ()) or ()),
+        node_miles=tuple(float(item) for item in getattr(plan, "node_miles", ()) or ()),
+        camps=tuple(
+            (int(span[0]), int(span[1]))
+            for span in getattr(plan, "camps", ()) or ()
+        ),
     )
 
 
