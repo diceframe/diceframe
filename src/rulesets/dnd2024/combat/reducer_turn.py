@@ -219,17 +219,9 @@ def _reduce_turn_advanced(
     )
     combat["round"] = int(event["round"])
     combat["turn_index"] = int(event["turn_index"])
-    zones = combat.get("zones") or {}
-    for zone_id, zone in list(zones.items()):
-        rounds = int(zone.get("rounds_left", 0) or 0)
-        if rounds <= 0:
-            continue
-        left = rounds - 1
-        if left <= 0:
-            zones.pop(zone_id, None)
-            combat.setdefault("expired_zones", []).append(zone_id)
-        else:
-            zone["rounds_left"] = left
+    # 区域寿命不在这里扣：`turn.advanced` 每人一次，而时长单位是轮。区域存
+    # `expires_at_round` / `expires_at_minute`，由 `_zone_expiry_events` 到点
+    # 发 `zone.removed`（见 `spells.duration.zone_deadlines`）。
     combat["economy"] = deepcopy(event["economy"])
     # 换回合：整份 economy 被新的替换，``capabilities_used`` 里的
     # "本回合一次"标记随之消失，不需要单独的清理。

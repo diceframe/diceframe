@@ -1418,6 +1418,12 @@ class Dnd2024CombatEngine(
             reason = ""
             round_expires = zone.get("expires_at_round")
             expires = zone.get("expires_at_minute")
+            legacy = zone.get("rounds_left")
+            if round_expires is None and int(legacy or 0) > 0:
+                # 旧存档：区域只记过按回合扣的倒计时，没有绝对时限，也没留下
+                # 它是第几轮放的——锚不到任何一轮。fail closed：这一批结束它，
+                # 而不是让它永生（一个永不消失的油腻术比少活几轮更糟）。
+                round_expires = round_now
             if (
                 isinstance(round_expires, int) and not isinstance(round_expires, bool)
                 and round_now >= round_expires

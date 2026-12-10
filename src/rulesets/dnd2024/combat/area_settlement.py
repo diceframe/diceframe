@@ -983,6 +983,16 @@ def zone_created_event(
 
     anchor_id = target_ids[0] if target_ids else actor_id
     origin = engine._position(combat, anchor_id)
+    # 寿命存成两个绝对时限，不是倒计时：`turn.advanced` 是每人一次，谁在
+    # 那里扣一轮，八人桌的十轮区域就只活一轮多。到点由
+    # `engine._zone_expiry_events` 比对并发 `zone.removed`。
+    from ..spells import duration as spell_duration
+
+    expires_at_round, expires_at_minute = spell_duration.zone_deadlines(
+        engine._duration_for(effect, spell, slot_level, plan),
+        round_now=int(combat.get("round", 0) or 0),
+        minute_now=engine._logical_minutes(instance),
+    )
     payload = {
         "type": "dnd2024.zone.created",
         "zone_id": zone_id,
@@ -1008,9 +1018,8 @@ def zone_created_event(
         **({"difficult_terrain": True} if effect.get("difficult_terrain") else {}),
         "concentration": bool(effect.get("concentration")),
         "slot_level": slot_level,
-        "rounds_left": engine._duration_for(
-            effect, spell, slot_level, plan,
-        ).rounds or 10,
+        "expires_at_round": expires_at_round,
+        "expires_at_minute": expires_at_minute,
     }
     if area is not None:
         apply_area_fields(payload, area)

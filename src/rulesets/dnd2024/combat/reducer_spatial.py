@@ -119,8 +119,6 @@ def _reduce_zone_created(
         "spell_ref": str(event.get("spell_ref") or ""),
         "caster_id": str(event.get("caster_id") or ""),
         "concentration": bool(event.get("concentration")),
-        # 0 = 不按回合递减（Sanctuary 用 expires_at_round / expires_at_minute）；>0 才是按回合。
-        "rounds_left": int(event.get("rounds_left", 10) or 0),
         "ward_type": str(event.get("ward_type") or ""),
         "owner_id": str(event.get("owner_id") or event.get("caster_id") or ""),
         "beneficiaries": str(event.get("beneficiaries") or "all"),

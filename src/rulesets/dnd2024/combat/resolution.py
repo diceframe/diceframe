@@ -1246,7 +1246,6 @@ class CombatResolutionMixin(
             "kind": "sanctuary", "shape": "cube", "size_ft": 15,
             "level": "none", "origin": int(intent.get("origin", 0) or 0),
             "radius_ft": 7, "magical": False, "concentration": False,
-            "rounds_left": 0,
             "owner_id": actor_id, "caster_id": actor_id,
             "beneficiaries": "allies", "half_cover": True,
             "resistance_from_owner": True,
