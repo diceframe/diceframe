@@ -176,6 +176,8 @@ def roll_leg_for_instance(
             segments=plan.segments, destination=plan.marker,
             combat_status=combat_status, request_status=request_status,
             events=chosen.table, event_environment=chosen.environment,
+            start_minutes=plan.start_minutes, total_minutes=plan.minutes,
+            nodes=plan.route, node_minutes=plan.node_minutes,
         )
     except EventTableError as exc:
         # 表在装载期已经验过；走到这里说明环境与表在同一存档里对不上。

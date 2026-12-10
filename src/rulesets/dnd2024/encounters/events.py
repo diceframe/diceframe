@@ -30,7 +30,7 @@ content, and the narrator is the one who makes it worth reading.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
 from src.adventures.outcomes import OutcomeError, validate_outcome
@@ -61,6 +61,16 @@ _FACT_KEY_RE = re.compile(r"^road\.[a-z0-9_]+(?:\.[a-z0-9_]+)*$")
 #: the way, it is a different journey, and it belongs to whoever authored it.
 MAX_EVENT_MINUTES = 1440
 
+#: The only condition a row may declare.  Weather and season have no producer
+#: yet, and accepting the key while ignoring it would let an author write
+#: ``weather: rain`` and silently get the fallback on every roll.
+_WHEN_KEYS = frozenset({"time"})
+_WHEN_TIMES = frozenset({"day", "night"})
+#: What "day" means, in minutes after midnight.  Six to eighteen is the window a
+#: road event can reasonably call daytime; anything outside is night.
+DAY_START_MINUTE = 360
+DAY_END_MINUTE = 1080
+
 #: Ops a row may not name.  Time and scheduled events need the clock, which
 #: content cannot read: a static ``due_at`` would be a date in the past.
 _CLOCK_OPS = frozenset({"advance_time", "schedule_event", "cancel_event", "complete_event"})
@@ -82,9 +92,32 @@ class EventRow:
     premise: str
     minutes: int = 0
     ops: tuple[Mapping[str, Any], ...] = ()
+    #: ``{"time": "night"}`` or empty.  A row with a condition is an *override*
+    #: on the d100 slot it shares with the fallback rows below it, never a
+    #: weighted variant of it: two rows on one number mean "the later one wins
+    #: when its condition holds", not "each is half as likely".
+    when: Mapping[str, str] = field(default_factory=dict)
+    #: Declaration sequence, so "later wins" survives ``rows()`` being sorted by
+    #: roll for readers.  Named ``sequence`` rather than ``order`` because the
+    #: architecture gate reserves ``order=`` at a call site for effect ordering.
+    sequence: int = 0
 
     def covers(self, roll: int) -> bool:
         return self.low <= roll <= self.high
+
+    def matches(self, night: bool | None) -> bool:
+        """Whether this row may be picked at this moment.
+
+        ``night is None`` means "the caller does not know the hour"; an override
+        is then refused and the fallback answers.  Guessing the time would make
+        a content table depend on a number nobody computes.
+        """
+
+        if not self.when:
+            return True
+        if night is None:
+            return False
+        return self.when.get("time") == ("night" if night else "day")
 
     @property
     def quiet(self) -> bool:
@@ -153,13 +186,28 @@ class EventTable:
             )
         return rows
 
-    def row_for(self, environment: str, tier: str, roll: int) -> EventRow:
-        for row in self.rows(environment, tier):
-            if row.covers(int(roll)):
-                return row
-        raise EventTableError(
-            f"roll {roll} falls in no row of {environment}/{tier}"
-        )
+    def row_for(
+        self, environment: str, tier: str, roll: int, night: bool | None = None,
+    ) -> EventRow:
+        """The row this roll names, after overrides.
+
+        Same number, several rows: the last declared one whose condition holds
+        wins.  Load-time validation guarantees a condition-free row exists for
+        every number, so this can only fail on a table that skipped validation
+        (``from_entity``) -- and then it fails loudly instead of returning a
+        silent fallback.
+        """
+
+        candidates = [
+            row for row in self.rows(environment, tier)
+            if row.covers(int(roll)) and row.matches(night)
+        ]
+        if not candidates:
+            raise EventTableError(
+                f"roll {roll} falls in no row of {environment}/{tier} "
+                f"for night={night!r}"
+            )
+        return max(candidates, key=lambda row: row.sequence)
 
     def default_environment(self) -> str:
         """The environment to use when nothing named one; ``""`` when ambiguous."""
@@ -195,12 +243,12 @@ class RoadEvent:
 
 
 def sample_event(
-    table: EventTable, environment: str, tier: str, rng: Any,
+    table: EventTable, environment: str, tier: str, rng: Any, night: bool | None = None,
 ) -> RoadEvent:
     """One d100, one row.  The roll is the only randomness."""
 
     roll = int(rng.randint(ROLL_MIN, ROLL_MAX))
-    row = table.row_for(environment, tier, roll)
+    row = table.row_for(environment, tier, roll, night=night)
     return RoadEvent(
         event_id=row.event_id, premise=row.premise,
         minutes=row.minutes, ops=row.ops,
@@ -208,7 +256,8 @@ def sample_event(
 
 
 def sample_event_for(
-    table: EventTable | None, levels: Sequence[int], rng: Any, *, environment: str = "",
+    table: EventTable | None, levels: Sequence[int], rng: Any, *,
+    environment: str = "", night: bool | None = None,
 ) -> RoadEvent | None:
     """Sample for this party, or ``None`` when nothing can be answered.
 
@@ -233,14 +282,13 @@ def sample_event_for(
         return None
     if chosen not in table.environments:
         raise EventTableError(f"event table has no environment: {chosen!r}")
-    return sample_event(table, chosen, tier, rng)
+    return sample_event(table, chosen, tier, rng, night=night)
 
 
 def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EventRow, ...]:
     if not isinstance(raw_rows, list) or not raw_rows:
         raise EventTableError(f"{environment}/{tier} has no rows")
     rows: list[EventRow] = []
-    covered: set[int] = set()
     for raw in raw_rows:
         if not isinstance(raw, dict):
             raise EventTableError(f"{environment}/{tier} row must be an object")
@@ -255,12 +303,6 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EventRow, .
             raise EventTableError(
                 f"{environment}/{tier} row roll {low}-{high} is outside {ROLL_MIN}-{ROLL_MAX}"
             )
-        overlap = covered.intersection(range(low, high + 1))
-        if overlap:
-            raise EventTableError(
-                f"{environment}/{tier} rolls overlap at {sorted(overlap)[0]}"
-            )
-        covered.update(range(low, high + 1))
         where = f"{environment}/{tier} row {low}-{high}"
         event_id = _event_id(raw.get("id"), where)
         quiet = event_id == EVENT_QUIET_ID
@@ -270,6 +312,8 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EventRow, .
             premise=_premise(raw.get("premise"), where, quiet=quiet),
             minutes=_minutes(raw.get("minutes"), where),
             ops=_ops(raw.get("outcomes"), where),
+            when=_when(raw.get("when"), where),
+            sequence=len(rows),
         )
         if quiet and (row.minutes or row.ops):
             # "Nothing happened" cannot cost an afternoon or write a fact: the
@@ -279,13 +323,82 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EventRow, .
                 f"{where} is the quiet row and may not cost time or write anything"
             )
         rows.append(row)
-    missing = sorted(set(range(ROLL_MIN, ROLL_MAX + 1)) - covered)
-    if missing:
-        # 和遭遇表同一条：缺一格就是"掷到这一格什么都没有"，而这一格没人写过。
-        raise EventTableError(
-            f"{environment}/{tier} leaves rolls uncovered, first: {missing[0]}"
-        )
+    _check_overlaps(environment, tier, rows)
+    _check_fallbacks(environment, tier, rows)
     return tuple(sorted(rows, key=lambda row: row.low))
+
+
+def _check_overlaps(environment: str, tier: str, rows: list[EventRow]) -> None:
+    """Two rows may share a number only when one of them is conditional.
+
+    Two unconditional rows on the same number are not an override, they are a
+    dead row: the later one wins everywhere, so the earlier one can never be
+    rolled and the author's intent is lost in silence.
+    """
+
+    for index, left in enumerate(rows):
+        for right in rows[index + 1:]:
+            if left.when or right.when:
+                continue
+            if max(left.low, right.low) <= min(left.high, right.high):
+                raise EventTableError(
+                    f"{environment}/{tier} rows {left.low}-{left.high} and "
+                    f"{right.low}-{right.high} overlap without a 'when'"
+                )
+
+
+def _check_fallbacks(environment: str, tier: str, rows: list[EventRow]) -> None:
+    """Every number needs at least one condition-free row.
+
+    Otherwise a d100 that lands on an override whose condition does not hold
+    has no answer, and the table would have to guess or fail mid-journey.  This
+    is the whole reason overrides are safe to add at all.
+    """
+
+    for value in range(ROLL_MIN, ROLL_MAX + 1):
+        if not any(row.covers(value) for row in rows):
+            # 和遭遇表同一条：缺一格就是"掷到这一格什么都没有"，而这一格没人写过。
+            raise EventTableError(
+                f"{environment}/{tier} leaves rolls uncovered, first: {value}"
+            )
+    for value in range(ROLL_MIN, ROLL_MAX + 1):
+        if not any(row.covers(value) and not row.when for row in rows):
+            raise EventTableError(
+                f"{environment}/{tier} leaves {value} without a fallback row"
+            )
+
+
+def _when(value: Any, where: str) -> dict[str, str]:
+    """The row's condition, or an empty mapping.
+
+    Unknown keys are refused at load, not ignored: an ignored ``weather`` would
+    make every roll fall back and the author would never see why.
+    """
+
+    if value is None:
+        return {}
+    if not isinstance(value, Mapping):
+        raise EventTableError(f"{where} when must be an object")
+    extra = sorted(str(key) for key in value if key not in _WHEN_KEYS)
+    if extra:
+        raise EventTableError(f"{where} when has an unsupported key: {extra[0]!r}")
+    moment = str(value.get("time") or "").strip()
+    if moment not in _WHEN_TIMES:
+        raise EventTableError(
+            f"{where} when.time must be one of {sorted(_WHEN_TIMES)}, got {moment!r}"
+        )
+    return {"time": moment}
+
+
+def is_night(total_minutes: int) -> bool:
+    """Whether this whole-minute clock reading is night.
+
+    One definition, shared by whoever samples a row, so a content table and the
+    preview cannot disagree about which row is a night row.
+    """
+
+    minute = int(total_minutes) % 1440
+    return not DAY_START_MINUTE <= minute < DAY_END_MINUTE
 
 
 def _event_id(value: Any, where: str) -> str:
@@ -373,6 +486,8 @@ def _fact_op(raw: Mapping[str, Any], where: str) -> dict[str, Any]:
 
 
 __all__ = [
+    "DAY_END_MINUTE",
+    "DAY_START_MINUTE",
     "EVENT_QUIET_ID",
     "EVENT_TABLE_ID",
     "EVENT_TABLE_KIND",
@@ -382,6 +497,7 @@ __all__ = [
     "EventTable",
     "EventTableError",
     "RoadEvent",
+    "is_night",
     "sample_event",
     "sample_event_for",
 ]

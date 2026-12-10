@@ -48,7 +48,7 @@ class _Always:
 
 
 def _two_day_network():
-    """48 hours of road: three travel days, three rolls."""
+    """48 hours of road: six travel days once camps are counted, six rolls."""
 
     return parse_network(
         ["pier", "far"],
@@ -67,15 +67,19 @@ def test_the_walk_records_every_roll() -> None:
     )
 
     assert result["ok"], result
-    assert result["journey"]["segments"] == 3
-    assert result["journey"]["rolled"] == 3
-    assert result["journey"]["triggered"] == 3
-    assert rng.calls == 3
+    # 计划是六段，但第一段就命中：旅程停在那里，后面的段没有发生。
+    assert result["journey"]["segments"] == 6
+    assert result["journey"]["rolled"] == 1
+    assert result["journey"]["triggered"] == 1
+    # 一次闸门 + 一次段内取点。命中之后的段不掷。
+    assert rng.calls == 2
 
     journey = ruleset_runtime.state(instance)["journey"]
-    assert (journey["rolled"], journey["triggered"]) == (3, 3)
+    assert (journey["rolled"], journey["triggered"]) == (1, 1)
     assert journey["hit"]["segment"] == 0
-    assert set(journey["hit"]) == {"segment", "danger", "chance", "roll", "reason"}
+    assert set(journey["hit"]) == {
+        "segment", "danger", "chance", "roll", "reason", "at", "at_ref",
+    }
 
 
 def test_a_quiet_walk_leaves_no_hit() -> None:
@@ -91,7 +95,7 @@ def test_a_quiet_walk_leaves_no_hit() -> None:
     assert result["ok"], result
     journey = ruleset_runtime.state(instance)["journey"]
     # 不命中也要推进 rolled，否则下一拍会把同一条路再问一遍。
-    assert (journey["rolled"], journey["triggered"]) == (3, 0)
+    assert (journey["rolled"], journey["triggered"]) == (6, 0)
     assert "hit" not in journey
 
 

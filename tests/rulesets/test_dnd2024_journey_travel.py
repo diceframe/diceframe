@@ -96,19 +96,21 @@ def _intent(destination: str = "beacon", **extra):
 
 
 class _NoIncidents:
-    """Every segment triggers, so the road never rolls an event.
+    """No segment triggers, so the road is quiet for the whole walk.
 
-    The clock assertions below are exact (``before + 60``), and an event that
-    costs time would make them depend on which row the shipped table rolled.
-    ``randint`` raises on purpose: a test that expects a road event must script
-    one, and a quiet segment arriving here means the gate changed.
+    The clock assertions below are exact (``before + 60``), and a hit would now
+    stop the walk where it happened -- the clock would advance to that minute
+    instead of to the destination.  ``random`` returns 1.0, above any chance the
+    gate can produce, so no segment triggers; ``randint`` answers 89, the
+    ``empty_road`` row of the shipped table, which costs no time and writes no
+    fact.  A test that wants a road incident scripts one.
     """
 
     def random(self) -> float:
-        return 0.0
+        return 1.0
 
     def randint(self, minimum: int, maximum: int) -> int:
-        raise AssertionError("a segment was quiet; script the event roll instead")
+        return 89
 
 
 def _travel(instance, **extra):
@@ -175,14 +177,16 @@ def test_spur_costs_each_surface_separately() -> None:
     result = _travel(instance, destination="isle")
 
     assert result["ok"], result
-    # 21 英里：12 官道（240 分）+ 6 无路（240 分）+ 3 官道（60 分）
-    assert clock_to_minutes(world_clock(instance.world_state)) == 540
-    assert result["journey"]["segments"] == 1
+    # 21 英里：12 官道（240 分）+ 6 无路（240 分）+ 3 官道（60 分）= 540 行军分钟。
+    # 540 分钟是 9 小时，超过一个行军日，所以旅程要插入一次 16 小时营地（960），
+    # 时钟停在 1500，并因此跨过一个午夜成为 2 段。
+    assert clock_to_minutes(world_clock(instance.world_state)) == 1500
+    assert result["journey"]["segments"] == 2
     assert _location(instance, "u1") == "isle"
 
 
-def test_two_day_walk_crosses_three_segments() -> None:
-    # 144 英里官道 normal = 48 小时。时钟一次跳不过一天，
+def test_six_day_walk_crosses_six_segments() -> None:
+    # 144 英里官道 normal = 48 小时行军 = 6 个行军日。时钟一次跳不过一天，
     # 所以这次推进必须由 advance_game_time 分片完成（它自己按 MAX 切）。
     network = parse_network(
         ["pier", "far"],
@@ -195,8 +199,10 @@ def test_two_day_walk_crosses_three_segments() -> None:
     )
 
     assert result["ok"], result
-    assert clock_to_minutes(world_clock(instance.world_state)) == 2880
-    assert result["journey"]["segments"] == 3
+    # 48 小时行军 + 5 次营地 = 7680 分钟旅程。旧口径只推 2880（48 小时），
+    # 于是「六天路程」只跨两个午夜、只掷 3 次——这正是 J9 要修的频率低估。
+    assert clock_to_minutes(world_clock(instance.world_state)) == 7680
+    assert result["journey"]["segments"] == 6
     assert _location(instance, "u1") == "far"
 
 
@@ -382,14 +388,15 @@ def _pulse(size: int = 1, hp_ratio: float = 1.0, downed: int = 0) -> PartyPulse:
     return PartyPulse(size=size, hp_ratio=hp_ratio, downed=downed, levels=(1,) * size)
 
 
-def test_every_segment_gets_one_roll() -> None:
-    rng = _Scripted(0.0, 0.0, 0.0)
+def test_a_hit_stops_the_walk_on_that_segment() -> None:
+    # 只有闸门那一次：这条用例不传行程几何，所以没有段内取点可抽。
+    # 命中后旅程停在那一刻，第二、三段没有发生，既不掷也不采样。
+    rng = _Scripted(0.0)
 
     result = roll_leg(_pulse(), EncounterTrace(), rng, segments=3)
 
-    assert (result.rolled, result.triggered) == (3, 3)
-    assert rng.calls == 3
-    # 只留最早一段：后面的段没有机会单独开战（任务书 §3.2）。
+    assert (result.rolled, result.triggered) == (1, 1)
+    assert rng.calls == 1
     assert result.hit is not None
     assert result.hit["segment"] == 0
 
@@ -536,15 +543,32 @@ def test_a_triggering_segment_rolls_no_event() -> None:
 
 
 def test_each_quiet_segment_rolls_its_own_event() -> None:
+    rng = _Road([0.99, 0.99, 0.99], [11, 60, 11])
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=3, events=_events(),
+    )
+
+    assert (result.rolled, result.triggered) == (3, 0)
+    assert [event["segment"] for event in result.events] == [0, 1, 2]
+    assert [event["id"] for event in result.events] == [
+        "ford_washed_out", "empty_road", "ford_washed_out",
+    ]
+    assert result.extra_minutes == 480
+
+
+def test_a_hit_stops_the_road_events_too() -> None:
+    """停点之后的段不采样：那段路没有走过，它的事件也不该写进账本。"""
+
     rng = _Road([0.99, 0.0, 0.99], [11, 60])
 
     result = roll_leg(
         _pulse(), EncounterTrace(), rng, segments=3, events=_events(),
     )
 
-    assert (result.rolled, result.triggered) == (3, 1)
-    assert [event["segment"] for event in result.events] == [0, 2]
-    assert [event["id"] for event in result.events] == ["ford_washed_out", "empty_road"]
+    assert (result.rolled, result.triggered) == (2, 1)
+    assert [event["segment"] for event in result.events] == [0]
+    assert [event["id"] for event in result.events] == ["ford_washed_out"]
     assert result.extra_minutes == 240
 
 
