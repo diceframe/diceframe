@@ -13,7 +13,8 @@ from src.rulesets.bundle import LoadedRulesetBundle
 from ..items.activation import validate_item_declarations
 from ..character.primitives import ABILITY_IDS
 from .effect_items import EFFECT_PAYLOADS, SPELL_EFFECT_KEYS, validate_effect_item
-from .primitives import CombatIntentError
+from .primitives import ATTACK_KINDS, CombatIntentError
+from .validation_conversion import CONVERTIBLE_ACTIONS
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -275,6 +276,23 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(
                     f"combat spell target scope is invalid: {spell_id}"
                 )
+            # S0-SP10：施放当刻顺带一次 Dash。它只对"我自己"有意义，也只能有
+            # 一个目标——否则一条 buff 会给同一次施放发出好几份移动，而原文
+            # 从头到尾只有一个受益者（你自己）。
+            if "cast_dash" in effect:
+                if not isinstance(effect["cast_dash"], bool):
+                    raise CombatCatalogError(
+                        f"combat spell cast_dash must be a boolean: {spell_id}"
+                    )
+                if effect["cast_dash"] and (
+                    effect.get("mode") != "buff"
+                    or effect.get("target_scope") != "self"
+                    or int(effect.get("target_count", 1) or 1) != 1
+                ):
+                    raise CombatCatalogError(
+                        "combat spell cast_dash needs a single self buff: "
+                        f"{spell_id}"
+                    )
             for dice_field in ("damage", "healing", "upcast_damage", "upcast_healing", "extra_damage"):
                 dice = effect.get(dice_field)
                 if dice is not None and not DICE_RE.fullmatch(str(dice)):
@@ -729,6 +747,11 @@ class Dnd2024CombatCatalog:
         if not isinstance(raw, dict):
             raise CombatCatalogError("combat conditions must be an object")
         result: dict[str, dict[str, Any]] = {}
+        # S0-SP10：授予动词的 `id` 是投影与派发的唯一句柄——`view._granted_action`
+        # 按 id 取**第一个**匹配行。所以 id 必须全局唯一：条件内重复时后一行永远
+        # 发不出去（它照样出现在投影里，点下去报 "this action does not grant ..."），
+        # 跨条件重复则谁赢取决于字典顺序。两种都在加载期拒绝，而不是等桌上发现。
+        granted_ids: set[str] = set()
         for condition_id, entry in raw.items():
             if not isinstance(entry, dict):
                 raise CombatCatalogError(
@@ -755,6 +778,12 @@ class Dnd2024CombatCatalog:
                 # `condition.applied`。`suppresses_conditions` 是"条件还在但不
                 # 产生效果"，与免疫（落不下）是两件事，所以不走拦截器。
                 "suppresses_conditions", "bright_light_radius",
+                # S0-SP10：状态改变一个数或一个动词的两条声明。
+                # `hit_extra_damage` 是"每一次武器命中多一段骰"，骰式在盖章时
+                # 烤进实例（几环已折进去）；`convert_actions` 是"这条状态让你
+                # 用某个池做某个动词"，形状与怪物目录的 `convert_action` 相同，
+                # 但来源是法术而不是 stat block。
+                "hit_extra_damage", "convert_actions",
             }:
                 raise CombatCatalogError(
                     f"combat condition has unknown fields: {condition_id}"
@@ -990,6 +1019,94 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(
                     f"combat condition bonus dice are invalid: {condition_id}"
                 )
+            hit_extra = entry.get("hit_extra_damage")
+            if hit_extra is not None:
+                if (
+                    not isinstance(hit_extra, dict)
+                    or set(hit_extra) - {
+                        "dice", "upcast_damage", "damage_type", "attack_kinds",
+                    }
+                    or not hit_extra.get("dice")
+                    or DICE_RE.fullmatch(str(hit_extra["dice"])) is None
+                ):
+                    raise CombatCatalogError(
+                        f"combat condition hit extra damage is invalid: {condition_id}"
+                    )
+                upcast_extra = hit_extra.get("upcast_damage")
+                if upcast_extra is not None:
+                    if DICE_RE.fullmatch(str(upcast_extra)) is None:
+                        raise CombatCatalogError(
+                            f"combat condition hit extra damage upcast is invalid: {condition_id}"
+                        )
+                    base_row = _DICE_PARTS_RE.fullmatch(str(hit_extra["dice"]))
+                    upcast_row = _DICE_PARTS_RE.fullmatch(str(upcast_extra))
+                    if (
+                        base_row is None or upcast_row is None
+                        # 与 `tick` 同一条：升环骰必须与基础骰同面。不同面会在
+                        # 施放时才由 `spell_formula_node` 拒绝，而那一步不在
+                        # `resolve_intent` 的错误边界内——桌上拿到的是 traceback，
+                        # 不是一句干净的拒绝。
+                        or base_row.group(2) != upcast_row.group(2)
+                    ):
+                        raise CombatCatalogError(
+                            "combat condition hit extra upcast_damage die face does"
+                            f" not match dice: {condition_id}"
+                        )
+                if str(hit_extra.get("damage_type") or "") not in DAMAGE_TYPES:
+                    raise CombatCatalogError(
+                        f"combat condition hit extra damage type is invalid: {condition_id}"
+                    )
+                kinds = hit_extra.get("attack_kinds")
+                if (
+                    not isinstance(kinds, list) or not kinds
+                    or any(
+                        not isinstance(kind, str) or kind not in ATTACK_KINDS
+                        for kind in kinds
+                    )
+                    or len(set(kinds)) != len(kinds)
+                ):
+                    raise CombatCatalogError(
+                        f"combat condition hit extra attack kinds are invalid: {condition_id}"
+                    )
+            granted = entry.get("convert_actions")
+            if granted is not None:
+                if not isinstance(granted, list) or not granted:
+                    raise CombatCatalogError(
+                        f"combat condition convert actions are invalid: {condition_id}"
+                    )
+                for row in granted:
+                    if (
+                        not isinstance(row, dict)
+                        or set(row) - {"id", "name", "grants", "cost"}
+                        or not str(row.get("id") or "")
+                    ):
+                        raise CombatCatalogError(
+                            "combat condition convert action has unknown fields:"
+                            f" {condition_id}"
+                        )
+                    if str(row.get("cost") or "") not in {"action", "bonus_action"}:
+                        raise CombatCatalogError(
+                            f"combat condition convert action cost is invalid: {condition_id}"
+                        )
+                    grant_id = str(row.get("id") or "")
+                    if grant_id in granted_ids:
+                        raise CombatCatalogError(
+                            "combat condition convert action id is duplicated:"
+                            f" {grant_id}"
+                        )
+                    granted_ids.add(grant_id)
+                    verbs = row.get("grants")
+                    if (
+                        not isinstance(verbs, list) or not verbs
+                        or any(
+                            not isinstance(verb, str) or verb not in CONVERTIBLE_ACTIONS
+                            for verb in verbs
+                        )
+                        or len(set(verbs)) != len(verbs)
+                    ):
+                        raise CombatCatalogError(
+                            f"combat condition convert action grants are invalid: {condition_id}"
+                        )
             # A condition may declare resistance, a passive flag, or bonus
             # dice only; if it declares no mechanics and no attack modes the
             # entry is still rejected, matching the P1 rule that every entry
@@ -1009,6 +1126,8 @@ class Dnd2024CombatCatalog:
                         # 失去隐形"的效应也是有效应，不该被要求同时声明攻击模式。
                         "armor_class_base_min", "armor_class_min", "tick",
                         "bright_light_radius", "suppresses_conditions",
+                        # S0-SP10：专给命中附伤 / 授予动词的效应也是有效应。
+                        "hit_extra_damage", "convert_actions",
                     )
                 )
             ):

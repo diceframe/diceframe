@@ -126,6 +126,14 @@
       "damage_type": "radiant",
       "range": 5
     },
+    "divine_favor": {
+      "mode": "buff",
+      "range": 5,
+      "target_count": 1,
+      "target_scope": "self",
+      "condition": "divine_favored",
+      "condition_duration": "1_minute"
+    },
     "searing_smite": {
       "mode": "triggered_damage",
       "trigger": "melee_hit",
@@ -148,6 +156,24 @@
       "concentration": true,
       "condition": "shining_smite_shining",
       "condition_duration": "concentration"
+    },
+    "expeditious_retreat": {
+      "mode": "buff",
+      "range": 5,
+      "target_count": 1,
+      "target_scope": "self",
+      "condition": "expeditious_retreat_active",
+      "condition_duration": "concentration",
+      "concentration": true,
+      "cast_dash": true
+    },
+    "longstrider": {
+      "mode": "buff",
+      "range": 5,
+      "target_count": 1,
+      "upcast_target_count": 1,
+      "condition": "long_strider",
+      "condition_duration": "1_hour"
     },
     "invisibility": {"mode": "buff", "range": 5, "target_count": 1, "upcast_target_count": 1, "condition": "invisible", "condition_duration": "concentration", "concentration": true, "ends_on": ["attack_roll", "damage_dealt", "spell_cast"]},
     "greater_invisibility": {"mode": "buff", "range": 5, "target_count": 1, "condition": "invisible", "condition_duration": "concentration", "concentration": true},
@@ -212,6 +238,9 @@
     "barkskinned": {"kind": "effect", "source_ref": "spell:barkskin", "armor_class_min": {"base": 17}},
     "acid_arrow_acid": {"kind": "effect", "source_ref": "spell:acid_arrow", "tick": {"at": "holder_turn_end", "damage": "2d4", "damage_type": "acid", "upcast_damage": "1d4"}},
     "searing_smite_burning": {"kind": "effect", "source_ref": "spell:searing_smite", "tick": {"at": "holder_turn_start", "damage": "1d6", "damage_type": "fire", "upcast_damage": "1d6", "persist": true}},
-    "shining_smite_shining": {"kind": "effect", "source_ref": "spell:shining_smite", "attack_modes": [{"side": "target", "mode": "advantage"}], "suppresses_conditions": ["invisible"], "bright_light_radius": 5}
+    "shining_smite_shining": {"kind": "effect", "source_ref": "spell:shining_smite", "attack_modes": [{"side": "target", "mode": "advantage"}], "suppresses_conditions": ["invisible"], "bright_light_radius": 5},
+    "divine_favored": {"kind": "effect", "source_ref": "spell:divine_favor", "hit_extra_damage": {"dice": "1d4", "upcast_damage": "1d4", "damage_type": "radiant", "attack_kinds": ["weapon"]}},
+    "expeditious_retreat_active": {"kind": "effect", "source_ref": "spell:expeditious_retreat", "convert_actions": [{"id": "spell_expeditious_retreat_dash", "name": "Dash (Bonus Action)", "grants": ["dash"], "cost": "bonus_action"}]},
+    "long_strider": {"kind": "effect", "source_ref": "spell:longstrider", "speed_modifier": 10}
   }
 }

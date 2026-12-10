@@ -122,6 +122,7 @@ files = [
     "src/rulesets/dnd2024/combat/spell_repeat.py",
     "src/rulesets/dnd2024/combat/spell_ticks.py",
     "src/rulesets/dnd2024/combat/cast_frame.py",
+    "src/rulesets/dnd2024/combat/granted_actions.py",
     "src/rulesets/dnd2024/combat/availability.py",
     "src/rulesets/dnd2024/combat/targeting.py",
     "src/rulesets/dnd2024/combat/apex.py",

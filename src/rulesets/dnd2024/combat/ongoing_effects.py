@@ -11,6 +11,7 @@ from ..character.derivation import proficiency_bonus
 from ..features.attack_declarations import SACRED_WEAPON, declaration_value
 from ..features.resources import long_effect_active, resource_state
 from .action_adapter import (
+    dice_formula_at_level,
     formula_node_from_dice_formula,
     roll_damage_node,
     spell_formula_node,
@@ -165,6 +166,21 @@ def stamp_persistent_effect(
         # 都另算），所以写进事件让视图讲清"它在发亮"，而不是发明一套判定。
         # 贴在 `condition.applied` 上，光就随状态一起消失，不需要第二个时钟。
         applied["bright_light_radius"] = int(radius)
+    hazard = entry.get("hit_extra_damage")
+    if isinstance(hazard, dict):
+        # S0-SP10：状态给每一次命中加的骰（Divine Favor）。**骰式在这里就烤
+        # 成字符串**：槽位与法术环阶只有施放当刻知道，而读它的地方是每一次
+        # 攻击命中，那里没有 spell、也不该反推当初用了几环。
+        applied["hit_extra_damage"] = {
+            "dice": dice_formula_at_level(
+                str(hazard.get("dice") or ""), hazard.get("upcast_damage"),
+                int(spell_level), int(slot_level), target,
+            ),
+            "damage_type": str(hazard.get("damage_type") or ""),
+            "attack_kinds": [str(kind) for kind in hazard.get("attack_kinds") or ()],
+            # 谁给的：命中抬头的 `owner_ref` 用它，和猎手印记一样是 `spell:` 引用。
+            "source_ref": str(entry.get("source_ref") or ""),
+        }
 
 
 def drop_world_clock_conditions(

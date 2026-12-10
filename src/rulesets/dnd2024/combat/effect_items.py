@@ -866,7 +866,9 @@ def normalize_outcome_row(row: dict[str, Any]) -> list[dict[str, Any]]:
 #: **按分区而不是一个大集合**：一个大集合就是垃圾桶，"剩下什么就进 casting"
 #: 正是 #905 丢键的机制。
 SPELL_CASTING_SECTIONS: dict[str, frozenset[str]] = {
-    "procedure": frozenset({"mode", "trigger"}),
+    # S0-SP10：`cast_dash` 是"施放当刻顺带做一次 Dash"，属于施放程序而不是
+    # 效应：它不落在任何目标身上，也不占效应项（Expeditious Retreat 的第一句）。
+    "procedure": frozenset({"mode", "trigger", "cast_dash"}),
     "targeting": frozenset({"range", "target_count", "repeat_targets"}),
     "upcast": frozenset({
         "upcast_damage", "upcast_target_count", "upcast_healing",
