@@ -80,13 +80,19 @@ def _instance(*uids: str, at: str = "pier", walked: bool = True) -> GameInstance
 
 
 class _Quiet:
-    """Every segment triggers, so no road event is rolled and time stays exact."""
+    """A road with no encounter, so the whole walk is walked and time is exact.
+
+    ``random`` answers 1.0, above any chance the gate can produce.  A hit would
+    now stop the walk where it happened (J9), so a fixture that means "arrived"
+    must mean "nothing happened on the way".  ``randint`` answers the last row,
+    ``empty_road``: no time, no writes.
+    """
 
     def random(self) -> float:
-        return 0.0
+        return 1.0
 
     def randint(self, minimum: int, maximum: int) -> int:
-        raise AssertionError("a segment was quiet; script the event roll instead")
+        return maximum
 
 
 def _location(instance: GameInstance, uid: str) -> str:
@@ -633,5 +639,6 @@ def test_a_multi_day_unwalked_road_is_measured_in_days() -> None:
         instance, "u1", RUNTIME, {"network": network, "markers": {}},
     )
 
-    # 200 英里官道 = 4000 分钟，2.78 天；约数说「约 3 天」，不说「4000 分钟」。
-    assert result["destinations"][0]["estimate"] == {"unit": "day", "value": 3}
+    # 200 英里官道 = 4000 分钟行军 = 8 个行军日 + 8 次营地 = 11680 分钟旅程，
+    # 约 8.1 天；约数说「约 8 天」，不说「11680 分钟」。
+    assert result["destinations"][0]["estimate"] == {"unit": "day", "value": 8}

@@ -59,6 +59,15 @@ TRANSPORT_MPH: dict[str, float | None] = {
 #: Transport this slice deliberately refuses rather than invents a speed for.
 UNSUPPORTED_TRANSPORT = frozenset({"boat"})
 
+#: A marching day holds eight hours of walking; the rest is camp.  ``miles``
+#: only ever costs the walk, so ``minutes`` without this would claim a 48-hour
+#: march is two days long -- it crosses two midnights and is six days.
+MARCH_MINUTES_PER_DAY = 480
+#: Camp between two marching days, in minutes: the eight-hour long rest plus the
+#: watches and chores around it.  Camp is time, not recovery -- see the module
+#: docstring of ``exploration/journey.py`` for who owns rest effects.
+CAMP_MINUTES = 960
+
 
 class TravelError(ValueError):
     """A journey that cannot be costed, with a stable machine code."""
@@ -77,16 +86,29 @@ class TravelError(ValueError):
 
 @dataclass(frozen=True)
 class JourneyPlan:
-    """A costed walk: which places, how far, how long."""
+    """A costed walk: which places, how far, how long.
+
+    ``minutes`` is the whole journey -- marching plus the camps it needs -- because
+    that is what the clock is asked to advance and what the segment count is cut
+    from.  ``march_minutes`` is the walking half, which is what "how long on the
+    road" means to a traveller.  ``node_minutes`` is the arrival time of every
+    node, so a stop mid-journey can name the last place the party actually
+    reached without inventing a place.
+    """
 
     nodes: tuple[str, ...]
     miles: float
     minutes: int
     surfaces: tuple[str, ...]
+    march_minutes: int = 0
+    node_minutes: tuple[int, ...] = ()
+    node_miles: tuple[float, ...] = ()
 
     @property
     def hours(self) -> float:
-        return self.minutes / 60.0
+        """Hours actually spent walking, not hours elapsed."""
+
+        return (self.march_minutes or self.minutes) / 60.0
 
 
 def speed_mph(transport: str = "foot", surface: str = "road", pace: str = DEFAULT_PACE) -> float:
@@ -209,13 +231,46 @@ def _raise_if_only_the_ground_is_wrong(
 
 
 def _plan(route: Route, *, transport: str, pace: str) -> JourneyPlan:
-    miles = sum(edge.miles for edge in route.edges)
-    minutes = sum(edge_minutes(edge, transport=transport, pace=pace) for edge in route.edges)
+    """Cost the walk and insert the camps it needs along the way.
+
+    Camps are inserted *while walking*, not only between nodes: a single edge can
+    be twenty hours long, and a march that long needs the same rest as two short
+    ones.  The last leg of the journey is never followed by a camp -- arriving
+    ends the day.
+    """
+
+    edges = tuple(route.edges)
+    costs = tuple(edge_minutes(edge, transport=transport, pace=pace) for edge in edges)
+    walk_total = sum(costs)
+    elapsed = 0.0
+    marched = 0.0
+    since_camp = 0.0
+    node_minutes = [0]
+    node_miles = [0.0]
+    miles = 0.0
+    for index, (edge, cost) in enumerate(zip(edges, costs)):
+        remaining = cost
+        while remaining > 1e-9:
+            step = min(remaining, MARCH_MINUTES_PER_DAY - since_camp)
+            elapsed += step
+            marched += step
+            since_camp += step
+            remaining -= step
+            last_step = remaining <= 1e-9 and index == len(edges) - 1
+            if since_camp >= MARCH_MINUTES_PER_DAY - 1e-9 and not last_step:
+                elapsed += CAMP_MINUTES
+                since_camp = 0.0
+        miles += edge.miles
+        node_minutes.append(int(round(elapsed)))
+        node_miles.append(round(miles, 3))
     return JourneyPlan(
         nodes=route.nodes,
         miles=round(miles, 3),
-        minutes=_whole_minutes(minutes),
-        surfaces=tuple(edge.surface for edge in route.edges),
+        minutes=int(round(elapsed)),
+        surfaces=tuple(edge.surface for edge in edges),
+        march_minutes=_whole_minutes(walk_total),
+        node_minutes=tuple(node_minutes),
+        node_miles=tuple(node_miles),
     )
 
 
@@ -232,7 +287,9 @@ def _whole_minutes(value: float) -> int:
 
 
 __all__ = [
+    "CAMP_MINUTES",
     "DEFAULT_PACE",
+    "MARCH_MINUTES_PER_DAY",
     "SURFACE_FACTOR",
     "TRANSPORT_MPH",
     "TRAVEL_PACE_MPH",

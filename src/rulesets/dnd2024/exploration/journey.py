@@ -37,10 +37,10 @@ What it deliberately does not do:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from src.engine.travel_graph import TravelGraphError, TravelNetwork
-from src.rulesets.dnd2024.encounters.events import EventTable, sample_event_for
+from src.rulesets.dnd2024.encounters.events import EventTable, is_night, sample_event_for
 from src.rulesets.dnd2024.encounters.rhythm import (
     EncounterTrace,
     JourneyState,
@@ -194,6 +194,10 @@ class TravelPlan:
     marker: str
     start_minutes: int
     party: tuple[str, ...]
+    #: Arrival time of every node in ``route``, in journey minutes.  A stop
+    #: mid-journey names the last node reached from this, so no place is ever
+    #: invented between two real ones.
+    node_minutes: tuple[int, ...] = ()
 
     def event(
         self,
@@ -203,6 +207,7 @@ class TravelPlan:
         hit: Mapping[str, Any] | None = None,
         events: tuple[Mapping[str, Any], ...] = (),
         extra_minutes: int = 0,
+        stop: int | None = None,
     ) -> dict[str, Any]:
         """The ledger record.  Everything here must replay to the same journey.
 
@@ -236,20 +241,65 @@ class TravelPlan:
         }
         if hit is not None:
             record["hit"] = dict(hit)
+        if stop is not None:
+            # The clock stops where the incident was, and the party is at the
+            # last place it actually reached.  ``minutes`` becomes the walked
+            # half: a receipt that claimed the whole walk after a fight at noon
+            # of day two would replay the party into the destination.
+            walked = max(0, min(int(stop), self.minutes))
+            # ``extra_minutes`` is road time already spent before the halt, so it
+            # is part of how far the clock moved; ``remaining_minutes`` is road
+            # not yet walked, so it excludes it.
+            at = walked + max(0, int(extra_minutes))
+            record["minutes"] = at
+            record["halted"] = {
+                "at": at,
+                "at_ref": str((hit or {}).get("at_ref") or ""),
+                "remaining_minutes": self.minutes - walked,
+            }
         return record
 
 
 def journey_segments(start_minutes: int, minutes: int) -> int:
-    """How many travel days this walk crosses, midnights + 1.
+    """How many travel days this walk crosses.
 
     A two-hour errand is still one leg: the party is on the road, and a road
     with no roll at all would make short trips free of risk.  Crossing midnight
     starts a new day -- the party slept, ate and walked again.
+
+    Counted as "which days does this span touch", not as "how many midnights did
+    it pass": a walk that ends exactly at midnight ends on that day, it does not
+    open an empty one.  The old `// 1440` difference did open one, so a party
+    that walked exactly 24 hours was rolled for twice.
     """
 
     if minutes <= 0:
         return 1
-    return (start_minutes + minutes) // MINUTES_PER_DAY - start_minutes // MINUTES_PER_DAY + 1
+    first = int(start_minutes) // MINUTES_PER_DAY
+    last = -(-(int(start_minutes) + int(minutes)) // MINUTES_PER_DAY)
+    return max(1, last - first)
+
+
+def segment_bounds(start_minutes: int, minutes: int) -> tuple[tuple[int, int], ...]:
+    """Every travel day as ``[lo, hi)`` minutes from the departure.
+
+    The one definition of where a segment starts and ends.  ``journey_segments``
+    answers the count and this answers the arithmetic, both from the same
+    midnights, so a caller cannot end up with bounds whose number disagrees with
+    the count.  The last segment may be zero-length only when the walk is zero
+    minutes long, which the resolver refuses as ``already_there``.
+    """
+
+    total = journey_segments(start_minutes, minutes)
+    start = int(start_minutes)
+    bounds: list[tuple[int, int]] = []
+    cursor = 0
+    for index in range(total - 1):
+        edge = (start // MINUTES_PER_DAY + index + 1) * MINUTES_PER_DAY - start
+        bounds.append((cursor, edge))
+        cursor = edge
+    bounds.append((cursor, int(minutes)))
+    return tuple(bounds)
 
 
 def resolve_travel(
@@ -314,6 +364,7 @@ def _plan_of(
         marker=marker,
         start_minutes=start,
         party=party,
+        node_minutes=tuple(int(item) for item in getattr(plan, "node_minutes", ()) or ()),
     )
 
 
@@ -339,6 +390,25 @@ class LegRoll:
     extra_minutes: int = 0
 
 
+def stop_ref(nodes: Sequence[str], node_minutes: Sequence[int], at: int) -> str:
+    """The last place the party actually reached by minute ``at``.
+
+    A stop between two nodes names the one behind it, never a new place: the
+    world only holds declared locations, and inventing an "on the road" entity
+    for every fight would pollute the map with places no author wrote.  What is
+    left of the walk is carried by ``halted.remaining_minutes``, not by a fake
+    node.
+    """
+
+    chosen = ""
+    for index, minute in enumerate(node_minutes):
+        if index >= len(nodes):
+            break
+        if int(minute) <= int(at):
+            chosen = str(nodes[index])
+    return chosen
+
+
 def roll_leg(
     pulse: PartyPulse,
     trace: EncounterTrace,
@@ -350,6 +420,10 @@ def roll_leg(
     request_status: str = "",
     events: EventTable | None = None,
     event_environment: str = "",
+    start_minutes: int = 0,
+    total_minutes: int = 0,
+    nodes: Sequence[str] = (),
+    node_minutes: Sequence[int] = (),
 ) -> LegRoll:
     """Ask the gate once per travel day, in order, and stop when it refuses.
 
@@ -364,6 +438,18 @@ def roll_leg(
     not a second chance at the first one: the event table has no creatures, so
     it cannot make a fight more or less likely.
 
+    A table that paces itself -- it declares ``period_minutes`` and has a row
+    that says nothing happened -- takes the gate's *probability* out of the
+    loop.  The guards still run (combat, a pending request, the destination of
+    the last segment), because those are not questions of frequency; what gives
+    way is the extra roll that would otherwise multiply with the table's own.
+
+    A triggered segment also gets *when* in that day: one uniform draw inside the
+    segment's own minutes (``segment_bounds``) decides the moment, and the place
+    is the last node reached by then.  This is a second random quantity, not a
+    second roll of the same question -- frequency is still one answer per travel
+    day, and the walk is not stopped at a fixed point like midnight.
+
     ``mode`` is pinned to ``auto``: automation decides whether an encounter
     starts by itself, not whether a road has one.  The director honours manual
     mode when it consumes ``hit``.
@@ -371,6 +457,8 @@ def roll_leg(
 
     total = max(0, int(segments))
     marker = str(destination or "").strip().casefold()
+    self_paced = events is not None and events.paces_itself()
+    bounds = segment_bounds(start_minutes, int(total_minutes)) if total_minutes > 0 else ()
     rolled = 0
     triggered = 0
     hit: dict[str, Any] | None = None
@@ -386,13 +474,19 @@ def roll_leg(
             combat_status=combat_status,
             request_status=request_status,
             mode="auto",
+            self_paced=self_paced,
         )
         if decision.roll < 0:
             break
         rolled += 1
         if not decision.trigger:
+            index = int(decision.rolled)
+            low = bounds[index][0] if 0 <= index < len(bounds) else 0
             event = sample_event_for(
                 events, pulse.levels, rng, environment=event_environment,
+                # 昼夜按段起点判定：路表事件没有独立时刻（代价已折叠进
+                # ``minutes``），假装知道它发生在段内哪一刻会更假。
+                night=is_night(start_minutes + low) if bounds else None,
             )
             if event is not None:
                 collected.append(event.record(decision.rolled))
@@ -400,14 +494,33 @@ def roll_leg(
             continue
         triggered += 1
         if hit is None:
-            # 只留最早一段：旅行是原子推进的，后面的段没有机会单独开战（§6.1）。
+            index = int(decision.rolled)
+            low, high = bounds[index] if 0 <= index < len(bounds) else (0, 0)
+            span = high - low
+            # 在段内均匀取一刻，且不取段的左端点：``at == low`` 会让旅程停在
+            # 出发那一分钟（时钟不动、process 的 due_at 也不在未来）。段只有
+            # 一分钟长时没有可取的中间点，只能停在段首。
+            if span >= 2:
+                at = low + 1 + min(span - 2, int(float(rng.random()) * (span - 1)))
+            elif int(total_minutes) > low:
+                # 一分钟长的段没有中间点，但停在段首就意味着"刚出发"：
+                # 时钟一分子都不走，`start_process` 的 due_at 也不在未来。
+                at = low + 1
+            else:
+                at = low
             hit = {
-                "segment": int(decision.rolled),
+                "segment": index,
                 "danger": float(decision.danger),
                 "chance": float(decision.chance),
                 "roll": float(decision.roll),
                 "reason": str(decision.reason),
+                "at": at,
+                "at_ref": stop_ref(nodes, node_minutes, at),
             }
+            # 旅程停在那一刻。后面的段没有发生：不掷、不采事件表、不计时，
+            # 否则停点之后的路面代价会并进 ``halted.at`` 与世界写入——那等于
+            # 队伍在原地打了一仗，却把没走过的路也结算了。
+            break
     return LegRoll(
         segments=total, rolled=rolled, triggered=triggered, hit=hit,
         events=tuple(collected), extra_minutes=extra_minutes,
@@ -427,5 +540,7 @@ __all__ = [
     "party_sheets",
     "resolve_travel",
     "roll_leg",
+    "segment_bounds",
+    "stop_ref",
     "travel_context",
 ]
