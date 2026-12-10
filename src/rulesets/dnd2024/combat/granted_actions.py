@@ -55,12 +55,16 @@ def granted_action_rows(
                 continue
             if cost == "action" and action < 1:
                 continue
+            # 标签只在声明没给 `name` 时生成；生成了就必须说清花的是哪个池，
+            # 否则一条花动作的行会被读成附赠动作。声明给了 `name` 就照抄——
+            # 那是写法条的人挑的字。
+            suffix = "" if cost == "action" else " (Bonus Action)"
             for verb in row.get("grants") or []:
                 item: dict[str, Any] = {
                     "type": str(verb),
                     "label": str(
                         row.get("name")
-                        or f"{str(verb).replace('_', ' ').title()} (Bonus Action)"
+                        or f"{str(verb).replace('_', ' ').title()}{suffix}"
                     ),
                     "actor_id": current,
                     "expected_version": version,

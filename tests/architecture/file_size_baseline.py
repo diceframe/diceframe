@@ -28,10 +28,12 @@ SIZE_BASELINE: dict[str, int] = {
     # out of it first, and the remaining growth is the ladder hook). Extraction of
     # the automatic ladder into its own module is tracked: the next feature that
     # needs room here pays with that extraction, not with the 100-line drift.
-    # Re-recorded at 1676 for S0-SP10: the state-granted verb projection was
-    # pulled out into granted_actions.py (an inline copy first pushed this file
-    # past its own ceiling), and only the 7-line call site landed here.
-    "src/rulesets/dnd2024/combat/availability.py": 1676,
+    # Left at 1608 by S0-SP10 on purpose: the state-granted verb projection was
+    # pulled out into granted_actions.py instead of growing this file, and the
+    # 7-line call site still fits under the slack. (The file was already 1669
+    # before that slice -- 61 lines of the drift this comment forbids; re-recording
+    # it as 1676 would have bought a fresh 100.)
+    "src/rulesets/dnd2024/combat/availability.py": 1608,
     "src/rulesets/dnd2024/combat/resolution.py": 1862,
     # Crossed 1500 when the dnd2024 area/spell batch and the dice-entropy
     # refactor merged together (#1053 + #1059, each under the slack on its

@@ -1371,8 +1371,10 @@ class CombatSpellResolutionMixin:
                 if effect.get("cast_dash"):
                     # S0-SP10：原文第一句是"You take the Dash action"。施法本身
                     # 花了附赠动作，所以这一次必须白给——否则规则被吃掉一半。
-                    # 量取施放**当刻**的有效速度：经济预算在回合开始算了一次，
-                    # 状态刚落地的这一刻它还没重算。
+                    # 速度取施放**当刻**的 `effective_speed`。注意此刻新状态还没
+                    # 落进 `conditions`（`condition.applied` 在这之后才发），所以
+                    # 量到的是施放**之前**那份：Expeditious Retreat 自己不改速度，
+                    # 两者相等；哪天有一条状态同时给速度和 Dash，就得先落地再量。
                     events.append({
                         "type": "dnd2024.movement.granted", "actor_id": target_id,
                         "amount": effective_speed(
