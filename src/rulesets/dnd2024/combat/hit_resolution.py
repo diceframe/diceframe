@@ -41,6 +41,7 @@ from .primitives import (
     CombatIntentError,
     actor_kind as _actor_kind,
     attack_damage_parts,
+    attack_kind_matches,
     attack_riders,
     rider_attack_kind,
     rider_condition,
@@ -648,6 +649,10 @@ class CombatHitResolutionMixin:
         mark_rider = self._mark_rider_row(actor, str(intent.get("target_id") or ""))
         if mark_rider is not None:
             declarations.append(mark_rider)
+        # S0-SP10：施法者自己身上的状态也能给每一次命中加骰（Divine Favor）。
+        # 顺序排在印记之后、特性之前：印记是"我标记了谁"，状态是"我此刻
+        # 带着什么"，特性是"我是什么职业"——从具体到一般。
+        declarations.extend(self._state_rider_rows(actor, weapon))
 
         def parameter(feature_id: str, key: str) -> Any:
             return self.features.feature_value(character, feature_id, key, None)
@@ -678,13 +683,7 @@ class CombatHitResolutionMixin:
                 str(value)
                 for value in parameter(feature_id, "attack_kinds") or []
             }
-            if not declared:
-                return False
-            kind = rider_attack_kind(weapon)
-            if kind in declared:
-                return True
-            # "weapon" is the family (melee or ranged), never an Unarmed Strike.
-            return "weapon" in declared and kind != "unarmed_strike"
+            return attack_kind_matches(declared, rider_attack_kind(weapon))
 
         if self.features.has_feature(character, "radiant_strikes") \
                 and qualifies("radiant_strikes"):
@@ -723,6 +722,40 @@ class CombatHitResolutionMixin:
             )
         )
         return declarations
+
+    def _state_rider_rows(
+        self, actor: dict[str, Any], weapon: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """命中附伤来自**施法者自己带着的状态**（Divine Favor）。
+
+        这是第四个来源，和另外三个各回答一个不同的问题：猎手印记住在目标
+        身上（`_mark_rider_row`），特性骑手住在角色卡上（`feature_definition`），
+        frenzy/brutal 住在这一击的意图里（`_attack_state_riders`）——而这条
+        住在施法者当前的 `conditions` 里，随状态消失而消失，不需要第二个时钟。
+
+        骰式是盖章时就烤好的字符串（几环已经折进去了）：这里在每一次攻击上
+        跑，读实例是唯一正确的来源，回查目录就会让"升环的 3d4"退回成 1d4。
+        """
+
+        kind = rider_attack_kind(weapon)
+        rows: list[dict[str, Any]] = []
+        for code, entry in (actor.get("conditions") or {}).items():
+            payload = entry.get("hit_extra_damage") if isinstance(entry, dict) else None
+            if not isinstance(payload, dict) or not payload.get("dice"):
+                continue
+            declared = {str(value) for value in payload.get("attack_kinds") or []}
+            if not attack_kind_matches(declared, kind):
+                continue
+            source = str(payload.get("source_ref") or "")
+            rows.append({
+                "feature_id": source.removeprefix("spell:") or str(code),
+                "owner": source,
+                "source_actor_id": str(actor.get("actor_id") or ""),
+                "dice": str(payload["dice"]),
+                "damage_type": str(payload.get("damage_type") or ""),
+                "once_per_turn": False,
+            })
+        return rows
 
     def _mark_rider_row(self, actor: dict[str, Any], target_id: str) -> dict[str, Any] | None:
         """The Hunter's Mark damage row for one hit, or ``None``.

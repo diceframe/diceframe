@@ -38,7 +38,11 @@ COMBAT_CATALOG = (
 GAP_MATRIX = ROOT / "docs/internal/design/SPELL_GAP_MATRIX.md"
 
 #: 已落地的法术条数。只许涨。丢了实现或改了 id 都会让 ``--check`` 变红。
-BASELINE_EFFECTS = 62
+#:
+#: 每加一条法术，验收时**必须**跟着抬一次（`S0SP_PLAN.md` §3）。建脚本时写的是
+#: 62，之后 SP5/SP7/SP8/SP9 四片都没抬，于是这个棘轮在 72 条实现上仍然只要求
+#: 62 ——丢 10 条也不会红。S0-SP10 一次补齐到 75。
+BASELINE_EFFECTS = 75
 
 #: 环阶分档，与玩家实际体验对应：1–3 环是 1–5 级团的主战场。
 TIERS = ("0", "1-3", "4-5", "6-9")
