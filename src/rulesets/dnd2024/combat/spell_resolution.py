@@ -34,7 +34,9 @@ from .primitives import (
     CombatIntentError,
     actor_kind as _actor_kind,
     enemy_actor as _enemy_actor,
+    world_minutes,
 )
+from .stable_wake import stable_wake
 from .check_modes import (
     HUNTERS_MARK_REF,
     condition_check_bonus_rolls,
@@ -1499,6 +1501,12 @@ class CombatSpellResolutionMixin:
                 # 渲染之后贴——渲染器只认目录声明的通用形状。
                 for rendered in events[rendered_from:]:
                     if isinstance(rendered, dict) and rendered.get("type") == "condition.applied":
+                        if rendered.get("condition") == "stable":
+                            # `Spare the Dying` 的全部内容就是"目标变 stable"，而
+                            # 1d4 小时是这次稳定的结果：骰在施放这一刻掷，玩家当场
+                            # 看到，重放不重掷。渲染层是纯函数、拿不到 rng，所以由
+                            # 这里补——与上面那批"渲染之后贴"的记账同一个位置。
+                            rendered.update(stable_wake(world_minutes(instance), rng))
                         self._stamp_persistent_effect(
                             instance, rendered,
                             self.catalog.effects.get(str(rendered["condition"])) or {},

@@ -65,8 +65,11 @@ UNSUPPORTED_TRANSPORT = frozenset({"boat"})
 #: march is two days long -- it crosses two midnights and is six days.
 MARCH_MINUTES_PER_DAY = 480
 #: Camp between two marching days, in minutes: the eight-hour long rest plus the
-#: watches and chores around it.  Camp is time, not recovery -- see the module
-#: docstring of ``exploration/journey.py`` for who owns rest effects.
+#: watches and chores around it.  Costing a camp is this module's job; *turning a
+#: walked camp into recovery* is not -- that happens in
+#: ``resting/journey_camps.py``, which asks the rest engine, and the composition
+#: root decides when.  Keeping the two apart is what lets a ruleset without a
+#: long rest still walk.
 CAMP_MINUTES = 960
 
 

@@ -450,6 +450,8 @@ class WebAPI:
         self._hosted_combat_scheduler = game_domain.hosted_combat_scheduler
         self._turn_dependencies = game_domain.turn_dependencies
         self._map_dependencies = game_domain.map_dependencies
+        self._after_time_step = game_domain.after_time_step
+        self._plan_camp_rests = game_domain.plan_camp_rests
         self._game_lifecycle = game_domain.game_lifecycle
 
         agent_bundle = assemble_assistant_agent(
@@ -3231,7 +3233,8 @@ class WebAPI:
         # Positional on purpose: the service documents what each field is, and
         # this facade must not restate it in a second place that can drift.
         return ruleset_travel.TravelDependencies(
-            self._map_dependencies, self._load_rule_for_game, self._ruleset_registry, self._reg.save)
+            self._map_dependencies, self._load_rule_for_game, self._ruleset_registry,
+            self._reg.save, self._after_time_step, self._plan_camp_rests)
 
     async def ruleset_travel_options(
         self, game_key: str, uid: str, is_gm: bool, *, transport: str = "foot", pace: str = "normal",

@@ -224,7 +224,14 @@ def _reduce_death_save_resolved(
         character["resources"]["hp"] = int(event["hp"])
         character["conditions"].pop("unconscious", None)
     if event.get("stable"):
-        character["conditions"]["stable"] = {"duration": "until_healed"}
+        stable: dict[str, Any] = {"duration": "until_healed"}
+        wakes_at = event.get("wakes_at")
+        if wakes_at is not None:
+            # 1d4 的骰面与到期时刻一起存。骰面是玩家在日志里看到的那一面，
+            # 到期时刻是结算器唯一要读的数；旧事件没有这两个键，保持旧形状。
+            stable["wakes_at"] = int(wakes_at)
+            stable["wake_roll"] = int(event["wake_roll"])
+        character["conditions"]["stable"] = stable
     if event.get("dead"):
         character["conditions"]["dead"] = {"source": "death_saves"}
         character["conditions"].pop("unconscious", None)

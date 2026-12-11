@@ -79,11 +79,9 @@ SAME_DOMAIN_SERVICE_PAIRS: frozenset[tuple[str, str]] = frozenset({
     ("src.webui.services.resource_recovery", "src.webui.services.recovery_projection"),
     ("src.webui.services.characters", "src.webui.services.standing_portraits"),
     ("src.webui.services.ruleset_gameplay", "src.webui.services.ruleset_transactions"),
-    ("src.webui.services.ruleset_rest", "src.webui.services.world_time"),
-    ("src.webui.services.ruleset_ritual", "src.webui.services.world_time"),
-    # 旅行与休息、仪式同属「规则集动作推进世界时钟」这一域：三者都必须走
-    # ``advance_game_time``，否则 Adventure gate 与世界记忆看不到时间流逝。
-    ("src.webui.services.ruleset_travel", "src.webui.services.world_time"),
+    # 休息 / 仪式 / 旅行三者都必须走 ``advance_game_time``，但它已经下沉到
+    # ``src.engine.world_events``（``commands`` 也要用同一个门，webui 服务不能
+    # 被低层反向依赖），所以这条协作不再是 webui 服务之间的边。
     # 旅行必须选"这一局正在显示的那张图"，而选图逻辑只有 maps 有。复制一份
     # 选择器会让面板画 A 图、队伍走 B 图。
     ("src.webui.services.ruleset_travel", "src.webui.services.maps"),

@@ -57,6 +57,7 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
     validate_destroy_declaration,
 )
+from src.rulesets.dnd2024.exploration.character_events import apply_character_state
 from src.rulesets.dnd2024.exploration.event_tables import (
     JourneyContent,
     roll_leg_for_instance,
@@ -868,6 +869,9 @@ class Dnd2024ExplorationEngine:
                     "triggered": leg.triggered,
                     "hit": leg.hit,
                     "halted": events[1].get("halted"),
+                    # 营地窗口（旅程分钟）：组合根据此把「走完了哪个营地」换成
+                    # 一次长休，而它不必认识 ``CAMP_MINUTES`` 或长休的规则。
+                    "camps": [list(span) for span in plan.camps],
                     "events": [dict(item) for item in leg.events],
                     "extra_minutes": leg.extra_minutes,
                     "world_ops": [
@@ -1190,19 +1194,9 @@ class Dnd2024ExplorationEngine:
         if event_type == "dnd2024.character.revived":
             # 探索态没有 combat state，但 P9 的状态语义仍然适用：仅 player、
             # hp 至少 1 且不超上限、清 dead/unconscious/stable/death_saves。
-            kind, raw_id = str(event["actor_id"]).split(":", 1)
-            if kind != "player" or raw_id not in snapshot["characters"]:
-                raise EventBatchError("revived actor must be an existing player")
-            character = snapshot["characters"][raw_id]
-            resources = character.setdefault("resources", {})
-            maximum = int(resources.get("max_hp", 0) or 0)
-            hp = max(1, int(event.get("hp", 1) or 1))
-            if maximum > 0:
-                hp = min(maximum, hp)
-            resources["hp"] = hp
-            conditions = character.setdefault("conditions", {})
-            for condition in ("dead", "unconscious", "stable", "death_saves"):
-                conditions.pop(condition, None)
+            # 语义唯一，实现也唯一——所以抽成了模块函数，不在 orchestrator 里
+            # 再长一段。
+            apply_character_state(snapshot, event)
             return
         if event_type in {
             "dnd2024.free_cast.spent", "dnd2024.feat_spell.free_cast_spent",

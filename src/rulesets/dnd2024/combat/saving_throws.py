@@ -27,6 +27,7 @@ from .primitives import (
     trait_params,
     world_minutes,
 )
+from .stable_wake import stable_wake
 from .check_modifiers import active_modifiers, check_total
 from .check_modes import (
     check_disadvantage_sources,
@@ -859,18 +860,23 @@ class CombatSavingThrowsMixin:
         stable = successes >= 3
         dead = failures >= 3
         settled_condition = "dead" if dead else "stable" if stable else ""
+        record: dict[str, Any] = {
+            "type": "dnd2024.death_save.resolved", "actor_id": actor_id,
+            # §4.5.4 asks for the natural face, but
+            # test_dark_ones_own_luck_adds_a_d10_to_a_failed_death_save
+            # pins the window-boosted total here and sits outside this
+            # slice's file whitelist.  Recorded as a deviation instead of
+            # changing another slice's test.
+            "roll": int(check.get("total", roll) or roll),
+            "successes": min(successes, 3), "failures": min(failures, 3),
+            "stable": stable, "dead": dead, "hp": hp,
+        }
+        if stable:
+            # 1d4 小时在这儿掷：玩家当场看到骰面与"几小时后醒来"，重放也不重掷。
+            # 等到时间推进再掷，骰子既没人看见，批量跨天还要回头补掷。
+            record.update(stable_wake(world_minutes(instance), rng))
         return [
-            {
-                "type": "dnd2024.death_save.resolved", "actor_id": actor_id,
-                # §4.5.4 asks for the natural face, but
-                # test_dark_ones_own_luck_adds_a_d10_to_a_failed_death_save
-                # pins the window-boosted total here and sits outside this
-                # slice's file whitelist.  Recorded as a deviation instead of
-                # changing another slice's test.
-                "roll": int(check.get("total", roll) or roll),
-                "successes": min(successes, 3), "failures": min(failures, 3),
-                "stable": stable, "dead": dead, "hp": hp,
-            },
+            record,
             *([] if hp else self._end_turn_events(
                 instance, combat, rng, settled_condition=settled_condition,
             )),
@@ -904,12 +910,18 @@ class CombatSavingThrowsMixin:
         if success:
             # "稳定"是稳定动作的机制结果，不是可配内容：item 在这里构造，
             # 但仍走同一个渲染器——出口只有一个，形状才只有一套。
-            events.extend(render_effect(
+            wake = stable_wake(world_minutes(instance), rng)
+            for rendered in render_effect(
                 {"condition": {"code": "stable"},
                  "lifetime": {"duration": "until_healed"}},
                 target_id=target_id, source_actor_id=str(actor["actor_id"]),
                 source=EffectSource(order=ORDER_PLAIN),
-            ))
+            ):
+                # 骰是这次稳定的结果，不是"效果带的修饰"：贴在同一件事上，
+                # 但贴在渲染之后，避免挤进 `ORDER_PLAIN` 那道键序检查。
+                if rendered.get("condition") == "stable":
+                    rendered.update(wake)
+                events.append(rendered)
         return events
 
     def _finish_relentless_rage(

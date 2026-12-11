@@ -281,7 +281,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
             # 而是用错了入口，直接拒绝比静默忽略更安全。
             raise RestError("free cast slots can only be re-chosen during a long rest")
         character = self.sync_resources(payload)
-        self._require_conscious(character, "Short Rest")
+        self._require_conscious(character, "short_rest")
         # Fiend 的抗性改选与其它选择一样先校验再落账：非法类型不能留下
         # 已经恢复的 HP 与槽位。
         fiendish_choice = self._plan_fiendish_resilience(
@@ -371,7 +371,7 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
         wild_shape_forms: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         character = self.sync_resources(payload)
-        self._require_conscious(character, "Long Rest")
+        self._require_conscious(character, "long_rest")
         hunter_plan = self._plan_hunter_options(
             character,
             hunter_options if hunter_options is not None
@@ -1095,10 +1095,22 @@ class Dnd2024RestEngine(RestingRitualsMixin, RestingSpellPreparationMixin):
         self.progression.snapshot(class_ref, level)
         return class_ref, class_id, level
 
-    @staticmethod
-    def _require_conscious(character: dict[str, Any], rest_name: str) -> None:
-        if int(character.get("resources", {}).get("hp", 0) or 0) < 1:
-            raise RestError(f"{rest_name} requires at least 1 HP")
+    def _require_conscious(self, character: dict[str, Any], rest_key: str) -> None:
+        """「至少 N HP 才谈得上休息」的下限来自规则数据，不是引擎常数。
+
+        `srd_recovery.json` 早就声明了 ``minimum_hp: 1``，但引擎把 1 写死在
+        这里、那个字段从未被读过（``grep minimum_hp src/`` 零命中）。数值恰好
+        相同所以一直没人发现，代价是内容层改不动这条规则。
+
+        取不到声明时按 1 处理：宁可用旧口径，也不 fail open 到 0。
+        """
+
+        section = self.rules.get(rest_key)
+        raw = section.get("minimum_hp") if isinstance(section, dict) else None
+        floor = raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else 1
+        if int(character.get("resources", {}).get("hp", 0) or 0) < floor:
+            label = "Short Rest" if rest_key == "short_rest" else "Long Rest"
+            raise RestError(f"{label} requires at least {floor} HP")
 
     @staticmethod
     def _maximum(

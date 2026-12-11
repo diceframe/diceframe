@@ -28,6 +28,7 @@ from uuid import uuid4
 
 from src.engine.modules import ruleset_runtime
 from src.engine.world.read import fact_value
+from src.engine.world_events import advance_game_time
 from src.engine.world_legality import actor_location_fact_key, edge_known_fact_key
 from src.engine.world_state import (
     apply_ops_to_state,
@@ -38,7 +39,6 @@ from src.engine.world_state import (
 )
 from src.webui.map_domain import travel_map
 from src.webui.services import maps
-from src.webui.services.world_time import advance_game_time
 
 #: The process kind recorded for a walk.  A generic word on purpose: the world
 #: stores free-form canonical ids and must not learn a ruleset vocabulary.
@@ -67,6 +67,12 @@ class TravelDependencies:
     load_rule_for_game: Callable[[Any], Any | None]
     ruleset_registry: Any
     save_instance: Callable[[Any], Awaitable[None]]
+    # 时间推进之后的域侧总反应。旅行是唯一一次把时钟推好几天的路径，
+    # 不为它接这一条，营地里的苏醒与门禁都不会发生。
+    after_time_step: Callable[[Any], Any] | None = None
+    #: 「营地走完就承载一次长休」的规划器，由组装层注入具体 ruleset 实现。
+    #: 本模块不认识「长休」这个说法：营地是时间，换成恢复是规则的事。
+    plan_camp_rests: Callable[..., dict[str, Any]] | None = None
 
 
 def read_travel_request(instance: Any) -> dict[str, Any] | None:
@@ -129,6 +135,8 @@ async def request_live(
     result = request_travel(
         instance, runtime, intent, _travel_parts(dependencies, instance),
         _rng(), is_gm=is_gm, operation_id=str(body.get("operation_id") or ""),
+        advance_adventure_world=dependencies.after_time_step,
+        plan_camp_rests=dependencies.plan_camp_rests,
     )
     await dependencies.save_instance(instance)
     return result
@@ -156,6 +164,8 @@ async def decide_live(
         bool(body.get("approve")),
         str(body.get("reason") or ""),
         _rng(),
+        advance_adventure_world=dependencies.after_time_step,
+        plan_camp_rests=dependencies.plan_camp_rests,
     )
     await dependencies.save_instance(instance)
     return result
@@ -306,6 +316,7 @@ def commit_travel(
     travel: Mapping[str, Any] | None,
     *,
     advance_adventure_world: Callable[[Any], Any] | None = None,
+    plan_camp_rests: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Resolve one walk and write it: clock, party position, process, leg.
 
@@ -328,6 +339,10 @@ def commit_travel(
             "error": "travel produced no leg",
         }
     before_world = deepcopy(getattr(instance, "world_state", None))
+    # 营地长休要改 sheet，而回滚只还原世界：两者必须同时快照，否则失败会留下
+    # 「时钟退回去了、人还在营地恢复后的状态」。与休息服务同款 before-image。
+    party = [str(item) for item in getattr(instance, "players", {})]
+    before_sheets = {member: deepcopy(instance.get_character_sheet(member)) for member in party}
     ops = _event_ops(leg)
     if ops:
         # 干跑一次：事件 op 是内容写的，坏内容必须在时钟移动之前被拒绝，
@@ -337,8 +352,16 @@ def commit_travel(
     try:
         _write_world(instance, leg, uid, advance_adventure_world, ops)
         applied = runtime.apply_event_batch(instance, resolved["event_batch"])
+        # 营地结算**必须**在时钟推进之后：倒下的队友是在旅途中间醒来的
+        # （stable 的 1d4 小时），拿推进前的 sheet 判断会把他判成「没醒、
+        # 不能受益长休」，而规则上他在长休开始前早就 HP 1 了。
+        camps = _settle_camps(
+            instance, runtime, leg, str(intent.get("intent_id") or ""), plan_camp_rests,
+        )
     except Exception:
         instance.world_state = before_world
+        for member, sheet in before_sheets.items():
+            instance.set_character_sheet(member, sheet)
         raise
     return {
         **resolved,
@@ -351,7 +374,40 @@ def commit_travel(
             "triggered": int(leg.get("triggered", 0) or 0),
             "destination": str(leg.get("destination_marker") or ""),
             "halted": leg.get("halted"),
+            "camps": camps,
         },
+    }
+
+
+def _settle_camps(
+    instance: Any,
+    runtime: Any,
+    leg: Mapping[str, Any],
+    intent_id: str,
+    planner: Callable[..., dict[str, Any]] | None,
+) -> dict[str, Any]:
+    """营地走完就承载一次长休；这里只做写入，规划全在注入的实现里。
+
+    写入形态与休息服务一致：改 sheet + ``ruleset_operation_log``，不进 ledger。
+    代价是「从 travel.completed 重放不复原营地恢复」，与 J12 §7 第 1 条同款。
+
+    没有注入规划器时回执给空的三段——「这个 ruleset 不做营地恢复」是**答案**，
+    不是「零个营地」；前者不该假装算过一遍。
+    """
+
+    if planner is None:
+        return {"windows": [], "settled": [], "skipped": []}
+    sheets = {
+        str(member): instance.get_character_sheet(str(member))
+        for member in getattr(instance, "players", {})
+    }
+    plan = planner(runtime, sheets, leg, f"travel-camp:{intent_id}")
+    for member, sheet in plan["sheets"].items():
+        instance.set_character_sheet(member, sheet)
+    return {
+        "windows": plan["camps"],
+        "settled": plan["settled"],
+        "skipped": plan["skipped"],
     }
 
 
@@ -419,6 +475,7 @@ def request_travel(
     is_gm: bool,
     operation_id: str = "",
     advance_adventure_world: Callable[[Any], Any] | None = None,
+    plan_camp_rests: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Ask to walk.  A player's ask waits; the GM's ask *is* the verdict.
 
@@ -453,6 +510,7 @@ def request_travel(
         resolved = commit_travel(
             instance, runtime, _with_version(instance, intent), rng, travel,
             advance_adventure_world=advance_adventure_world,
+            plan_camp_rests=plan_camp_rests,
         )
         if resolved.get("ok"):
             _write_travel_request(instance, None)
@@ -486,6 +544,7 @@ def decide_travel(
     rng: Any,
     *,
     advance_adventure_world: Callable[[Any], Any] | None = None,
+    plan_camp_rests: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The GM's verdict.  Approval is the only place a journey moves the clock.
 
@@ -521,6 +580,7 @@ def decide_travel(
     resolved = commit_travel(
         instance, runtime, intent, rng, travel,
         advance_adventure_world=advance_adventure_world,
+        plan_camp_rests=plan_camp_rests,
     )
     if resolved.get("ok"):
         _write_travel_request(instance, None)

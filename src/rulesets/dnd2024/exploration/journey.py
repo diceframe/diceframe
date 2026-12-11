@@ -249,6 +249,10 @@ class TravelPlan:
             "triggered": int(triggered),
             "events": [dict(item) for item in events],
             "extra_minutes": int(extra_minutes),
+            # 营地窗口随事件走：它是这次旅程的几何，重放时不该再按地图算一遍。
+            # 与 ``minutes`` 同一基准（旅程分钟，含营地），所以「哪些营地走完了」
+            # 是一句话的比较，不需要第二个基准。
+            "camps": [list(span) for span in self.camps],
         }
         if hit is not None:
             record["hit"] = dict(hit)
@@ -267,6 +271,11 @@ class TravelPlan:
                 "at": at,
                 "at_ref": str((hit or {}).get("at_ref") or ""),
                 "remaining_minutes": self.minutes - walked,
+                # 纯旅程走了多少分钟（不含路上事件耽误的部分）。``at`` 回答
+                # 「时钟到哪」，这个数回答「走到哪」——两者在 halt 时不同，
+                # 而营地要用后者筛，否则停点被路上事件推后会多算营地。
+                # 注意与 ``edge.walked_minutes``（走进这条边的分钟）不是一个基准。
+                "walked_minutes": walked,
             }
             # Where the party is *on* the road, so the next walk can start from
             # there instead of walking the same miles twice.

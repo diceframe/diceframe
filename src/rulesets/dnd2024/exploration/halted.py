@@ -55,7 +55,20 @@ def validate_halted(
         raise HaltedError("journey halt is not on the route")
     left = _count(raw, "remaining_minutes", "remaining minutes")
     edge = _edge(raw.get("edge"), at_ref=ref, route=route)
-    record = {"at": at, "at_ref": ref, "remaining_minutes": left}
+    # 纯旅程走了多少分钟。旧事件没有这个字段：那时 halt 的时钟只由 ``at``
+    # 表达，没有「路上事件耽误了多少」这层区分，所以退化成 ``at``——与
+    # 当时的语义一致，而不是凭空扣掉一个不存在的 extra。
+    # 与 ``edge.walked_minutes`` 不同基准：那个是走进当前这条边的分钟。
+    walked = (
+        _count(raw, "walked_minutes", "walked minutes")
+        if raw.get("walked_minutes") is not None else at
+    )
+    if walked > at:
+        raise HaltedError("journey halt walked past its own minute")
+    record = {
+        "at": at, "at_ref": ref, "remaining_minutes": left,
+        "walked_minutes": walked,
+    }
     if edge is not None:
         record["edge"] = edge
     return record

@@ -301,6 +301,9 @@ def test_the_halt_lands_in_the_replayed_state() -> None:
     journey = ruleset_runtime.state(instance)["journey"]
     assert journey["halted"] == {
         "at": 150, "at_ref": "beacon", "remaining_minutes": 150,
+        # 纯旅程走了 150 分钟：这次 halt 没有路上事件耽误，所以与 ``at`` 同值。
+        # 有耽误时它才是两者之差，营地按这个数筛（见 J12 §2.4）。
+        "walked_minutes": 150,
         # 边内进度：beacon→mill 的 12 英里里走了 4.5，剩 7.5 英里 = 150 分钟。
         "edge": {
             "from": "beacon", "to": "mill",
