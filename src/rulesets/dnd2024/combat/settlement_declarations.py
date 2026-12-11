@@ -1,14 +1,17 @@
-"""区域结算**声明的词汇**：触发词、保留词、主体。
+"""区域结算**声明的词汇**：触发词、保留词、主体，以及"这块地会不会留下"。
 
 单独一文件是为了让"目录装载"只依赖词汇、不依赖结算引擎：`catalog` 校验一条
 区域声明时问的是"这个触发词认得吗"，而认得的集合不该由 `area_settlement`
 （它会 import `spatial` / `effect_items` / `spell_damage`）来回答。那种依赖会把
 目录的小循环并进战斗主循环，架构审计的"导入循环白名单"当场就会红。
 
-语义仍归 `area_settlement`：这里只放"名字"，不放"什么时候执行"。
+语义仍归 `area_settlement`：这里只放"名字"和"从声明本身就能读出的事实"，不放
+"什么时候执行"。
 """
 
 from __future__ import annotations
+
+from typing import Any, Mapping
 
 #: Triggers that have a call site today.  ``enter`` and the caster-turn
 #: triggers are declared in the spec but rejected at load time until they have
@@ -18,3 +21,35 @@ SETTLEMENT_TRIGGERS = frozenset({
 })
 RESERVED_TRIGGERS = frozenset({"caster_turn_start"})
 SUBJECTS = frozenset({"all", "others", "designated", "chosen"})
+
+#: 结算声明里的"没有豁免"。`wall_of_fire` 的回合末伤害与"进墙首次"都是直接
+#: 吃骰，原文没有 d20。写成"豁免但必定失败"不是同一个意思：那一颗骰会消耗
+#: 熵、在事件流里留下一条从未发生的豁免，并让 Evasion / 幸运去改写一次根本
+#: 没有做的判定。所以这是一个独立的词，不是 `dex` 的一个退化用法。
+NO_SAVE = "none"
+
+
+def forms_a_zone(effect: Mapping[str, Any]) -> bool:
+    """Whether an area declaration leaves a zone behind instead of settling once.
+
+    ``on_create`` on its own is the instantaneous shape (``fireball``): it
+    happens once and stores nothing.  A lasting area says so in one of two ways
+    -- it settles on some later trigger, or it declares a duration.  Wall of Fire
+    is both at once: it burns whoever is inside the moment it appears *and* stays
+    for a minute, so "has an ``on_create``" cannot be the test for "is
+    instantaneous".  That equivalence held only because no shipped spell had both
+    until now.
+
+    Lives here rather than next to either caller: the loader needs it to refuse
+    ``difficult_terrain`` on a zone that never lands, and the cast path needs it
+    to decide what to emit.  Two answers to "does this leave a zone" is how the
+    two would drift apart.
+    """
+
+    rules = effect.get("settlements") or []
+    if any(
+        str(rule.get("at") or "") != "on_create"
+        for rule in rules if isinstance(rule, dict)
+    ):
+        return True
+    return bool(effect.get("duration_rounds") or effect.get("duration"))

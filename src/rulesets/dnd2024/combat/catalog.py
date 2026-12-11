@@ -14,6 +14,10 @@ from ..items.activation import validate_item_declarations
 from ..character.primitives import ABILITY_IDS
 from .effect_items import EFFECT_PAYLOADS, SPELL_EFFECT_KEYS, validate_effect_item
 from .primitives import CombatIntentError
+from .settlement_declarations import (
+    NO_SAVE, RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS, forms_a_zone,
+)
+from .spatial import WALL_SIDES
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -453,12 +457,16 @@ class Dnd2024CombatCatalog:
     #: 区域效果允许的形状。锥与线要旋转求交，那个几何在 S0-GEO1 步 3 已经落地
     #: （`spatial._rotated_shape`），所以这里只是**代码支持什么**的清单，不再
     #: 代表"还没做"。尺寸按形状分别校验：线是长度 + 宽度，其余是边长/半径。
-    AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation", "cone", "line"})
+    AREA_SHAPES = frozenset({
+        "sphere", "cube", "cylinder", "emanation", "cone", "line", "wall",
+    })
     #: 结算的键。效果项用 `effect_items` 这个名字：bundle 把该子树交给
     #: 专属校验器（`manifest.delegated_subtrees`），因为 v2 的
     #: `condition.code` 里有 `code` 这个在禁止键名单上的字面键。换个名字
     #: 塞不进去——那不是绕过黑名单，而是绕过它存在的理由。
-    AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "save", "effect_items"})
+    AREA_SETTLEMENT_KEYS = frozenset({
+        "at", "subject", "save", "effect_items", "wall_side_reach_ft",
+    })
     #: 结算里允许出现的载荷：这三个引擎真的会渲染。收了不渲染的载荷，读起来
     #: 像"支持"，到了桌上什么也不发生——比没有声明更糟。
     AREA_SETTLEMENT_PAYLOADS = frozenset({"damage", "condition", "push"})
@@ -471,10 +479,6 @@ class Dnd2024CombatCatalog:
         like support in the content and silently does nothing at the table.
         """
 
-        from .settlement_declarations import (
-            RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS,
-        )
-
         # 区域法术在施放路径上**不经过** `normalize_spell_effect`（area 分支在归一
         # 之前就 return），所以"未登记的键一律拒绝"这条纪律只能在这里守。不守的
         # 话，一个拼错的顶格键装载期通过、结算时被无视——正是 #905 的形态。
@@ -486,16 +490,16 @@ class Dnd2024CombatCatalog:
         shape = str(effect.get("shape") or "")
         if shape not in cls.AREA_SHAPES:
             raise CombatCatalogError(f"combat area shape is invalid: {spell_id}")
-        if shape == "line":
-            # 线是两个尺寸：长度与宽度。几何只在这一对都给全时才画得出一条
-            # （`spatial._rotated_shape` 的 line 分支读的正是 `length_ft` /
+        if shape in {"line", "wall"}:
+            # 线与墙都是两个尺寸：长度与宽度。几何只在这一对都给全时才画得出来
+            # （`spatial._rotated_shape` 的 line / wall 分支读的正是 `length_ft` /
             # `width_ft`，不读 `size_ft`），所以在这里就要求齐，而不是等到桌上
-            # 施放时才抛 INVALID_AREA。
+            # 施放时才抛 INVALID_AREA。墙的 `width_ft` 是厚度。
             for key in ("length_ft", "width_ft"):
                 value = effect.get(key)
                 if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                     raise CombatCatalogError(
-                        f"combat area line needs a positive {key}: {spell_id}"
+                        f"combat area {shape} needs a positive {key}: {spell_id}"
                     )
         else:
             size = effect.get("size_ft")
@@ -511,6 +515,18 @@ class Dnd2024CombatCatalog:
             # 读到（意图必须自带朝向），所以这条只在一维结算路上才致命，正因如此
             # 才更要在装载期拦住。
             raise CombatCatalogError(f"combat area direction_deg is invalid: {spell_id}")
+        wall_side = effect.get("wall_side")
+        if wall_side is not None:
+            # 「哪一侧」只有墙有。收下一个别的形状永远不读的侧，就是又一次
+            # "声明了但没人读"——它会读起来像支持，到了桌上什么也不发生。
+            if shape != "wall":
+                raise CombatCatalogError(
+                    f"combat area wall_side only applies to a wall: {spell_id}"
+                )
+            if str(wall_side) not in WALL_SIDES:
+                raise CombatCatalogError(
+                    f"combat area wall_side is invalid: {spell_id}"
+                )
         rules = effect.get("settlements")
         if not isinstance(rules, list) or not rules:
             raise CombatCatalogError(f"combat area has no settlements: {spell_id}")
@@ -526,6 +542,24 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(f"combat area trigger is invalid: {spell_id}")
             if str(rule.get("subject") or "all") not in SUBJECTS:
                 raise CombatCatalogError(f"combat area subject is invalid: {spell_id}")
+            reach = rule.get("wall_side_reach_ft")
+            if reach is not None:
+                # 扩出去的那 10 尺挂在哪一侧，是墙说了算。没有墙就没有"那一侧"，
+                # 没有选定侧则扩哪边未定义——两种都必须在装载期拒绝，不能等到
+                # 结算时按缺省去猜。
+                if shape != "wall":
+                    raise CombatCatalogError(
+                        f"combat area side reach needs a wall: {spell_id}"
+                    )
+                if not str(effect.get("wall_side") or ""):
+                    raise CombatCatalogError(
+                        f"combat area side reach needs a wall_side: {spell_id}"
+                    )
+                if isinstance(reach, bool) or not isinstance(reach, int) or reach <= 0:
+                    # bool 是 int 的子类：`True` 会被当成"扩 1 尺"，静默且荒谬。
+                    raise CombatCatalogError(
+                        f"combat area side reach is invalid: {spell_id}"
+                    )
             items = rule.get("effect_items")
             if not isinstance(items, list) or not items:
                 # 旧形状（扁平 dict，`duration` / `push_ft` / 顶格 `save`）在
@@ -537,10 +571,11 @@ class Dnd2024CombatCatalog:
                     f"combat area settlement needs effect_items: {spell_id}"
                 )
             save = str(rule.get("save") or "")
-            if save not in SAVE_ABILITIES:
+            if save not in SAVE_ABILITIES and save != NO_SAVE:
                 # 一次结算一次豁免：`thunderwave` 的 8d8 与 10 尺推动共用它。
                 # 豁免属性写在结算层而不是 item 的 `gate` 上，正是因为它管的是
-                # "这几件事一起过没过"，不是某一件。
+                # "这几件事一起过没过"，不是某一件。``NO_SAVE`` 是"根本没有这次
+                # 判定"（`wall_of_fire` 的回合末与进墙伤害），不是一种豁免。
                 raise CombatCatalogError(f"combat area save is invalid: {spell_id}")
             for item in items:
                 if not isinstance(item, dict):
@@ -595,18 +630,15 @@ class Dnd2024CombatCatalog:
                 "combat spell difficult_terrain only applies to area spells: "
                 f"{spell_id}"
             )
-        # 地形随区域生灭，所以它要求这块地**真的会被落下来**。含 `on_create`
-        # 结算的区域是瞬时的（`cast_area_events` 直接结算、不建 zone），写成
-        # 地形就等于声明了一块不存在的地面——装载期通过、施放时无声无息，
-        # 正是 #905 的形态。
-        rules = effect.get("settlements") or []
-        if any(
-            str(rule.get("at") or "") == "on_create"
-            for rule in rules if isinstance(rule, dict)
-        ):
+        # 地形随区域生灭，所以它要求这块地**真的会被落下来**。瞬时区域
+        # （只有 `on_create`、也没有时长——`fireball` 那种）写完就没了，写成
+        # 地形等于声明一块不存在的地面：装载期通过、施放时无声无息，正是
+        # #905 的形态。判据与 `cast_area_events` 共用 `forms_a_zone`：两处各判
+        # 一次，就是下一次"一边认为会落、一边认为不会"。
+        if not forms_a_zone(effect):
             raise CombatCatalogError(
-                "combat spell difficult_terrain needs a lasting zone, but an "
-                f"on_create settlement settles once and leaves none: {spell_id}"
+                "combat spell difficult_terrain needs a lasting zone: "
+                f"{spell_id}"
             )
 
     @staticmethod
