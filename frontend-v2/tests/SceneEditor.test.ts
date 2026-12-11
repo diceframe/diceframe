@@ -125,6 +125,21 @@ describe('SceneEditor M1 editing flow', () => {
     expect(wrapper.find('[data-testid="editor-wall-preview"]').exists()).toBe(false)
   })
 
+  it('draws a wall that blocks by default', async () => {
+    // 画出来的是墙，不是线。引擎只消费 move / sight，其余两个留给将来。
+    const { wrapper, svg, patches } = await mountEditor()
+    await wrapper.get('[data-testid="editor-tool-wall"]').trigger('click')
+    pointer(svg.element, 'pointerdown', 300, 300)
+    pointer(svg.element, 'pointermove', 500, 300)
+    pointer(svg.element, 'pointerup', 500, 300)
+    await nextTick()
+    await wrapper.get('[data-testid="editor-save"]').trigger('click')
+    await flushPromises()
+
+    const wall = Object.values(patches[0].scene.placeables.walls)[0]
+    expect(wall.restrictions).toEqual({ move: 1, sight: 1, sound: 0, light: 0 })
+  })
+
   it('saves the draft through tactical_scene_update with expected_revision and refreshes state', async () => {
     const { wrapper, svg, patches } = await mountEditor()
     await wrapper.get('[data-testid="editor-tool-token"]').trigger('click')
