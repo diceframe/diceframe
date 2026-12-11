@@ -132,7 +132,9 @@ function drawWall(endpoints: TacticalSceneWallEndpoints) {
     direction: 0,
     door: 0,
     door_state: 0,
-    restrictions: { move: 0, sight: 0, sound: 0, light: 0 },
+    // 画一条线就是一堵实心墙，这是桌上的直觉，也是 FVTT 的 Solid Wall 预设。
+    // `sound` / `light` 仍是 0：引擎里没有传播机制，不替将来的照明系统作答。
+    restrictions: { move: 1, sight: 1, sound: 0, light: 0 },
     external_ids: {},
     flags: {},
     extensions: {},

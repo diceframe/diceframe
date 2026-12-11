@@ -35,14 +35,21 @@ PLACEABLE_COLLECTIONS: Final = (
 #: shared envelope and stay opaque to projections and renderers.
 TYPED_PLACEABLE_COLLECTIONS: Final = ("tokens", "walls", "lights", "notes")
 
-# FVTT wall vocabularies are stored as their original integers. Their meaning
-# (which value is a secret door, which restriction is "limited") is display
-# data in this phase: nothing interprets them until a ruleset capability does,
-# and the enumerations must be confirmed against real samples before that.
+# FVTT wall vocabularies are stored as their original integers. The contract
+# only bounds them; interpreting a value is the ruleset's job.
+#
+# The restriction range is the full FVTT v12 enumeration rather than the 0..3
+# this contract used to assume: `CONST.WALL_SENSE_TYPES` is
+# 0 none / 10 limited / 20 normal / 30 proximity / 40 reverse proximity, and
+# `WallData` uses it for `light`, `sight` and `sound`. A normal solid wall
+# exported from FVTT therefore carries `20`, and a narrower bound here would
+# push it into `extensions` as "unknown" and neutralise it to 0 -- which reads
+# as "does not block" downstream. Bounding to 40 keeps the honest integer and
+# leaves the meaning to the engine (which asks only zero / non-zero).
 WALL_DIRECTION_MAX: Final = 2
 WALL_DOOR_MAX: Final = 2
 WALL_DOOR_STATE_MAX: Final = 2
-WALL_RESTRICTION_MAX: Final = 3
+WALL_RESTRICTION_MAX: Final = 40
 
 # Same canonical identity grammar as WorldState v1: no whitespace, Unicode
 # display names or path separators.
