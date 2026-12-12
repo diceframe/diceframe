@@ -90,7 +90,7 @@ def base(effect: Mapping[str, Any], spell: Mapping[str, Any] | None = None) -> D
     rounds = int(effect.get("duration_rounds", 0) or 0)
     if rounds:
         # 轮是推进单位，上限在 spell 里；两者取长的，并把三单位换算自洽，
-        # 否则 ``rounds_left`` 读 rounds、显示读 hours，会各说各话。
+        # 否则回合时钟读 rounds、世界时钟读 hours，会各说各话。
         if ceiling.total_rounds > rounds:
             return Duration(
                 ceiling.total_rounds, ceiling.minutes, ceiling.hours, raw=ceiling.raw,
@@ -152,6 +152,36 @@ def effective(
             raw=resolved.raw,
         )
     return resolved
+
+
+def zone_deadlines(
+    resolved: Duration, *, round_now: int, minute_now: int,
+) -> tuple[int, int]:
+    """The two absolute deadlines a zone is stored with, in rounds and minutes.
+
+    A zone lives in *rounds*, but ``turn.advanced`` fires once per actor, so a
+    countdown spent there burns a round whenever anyone acts: the ten-round
+    Grease of an eight-creature fight would be gone inside two rounds.  Stamping
+    an absolute round and letting ``engine._zone_expiry_events`` compare it is
+    what makes one round cost exactly one round.
+
+    The minute deadline answers the other half of the same question.  A long
+    rest advances the world clock without advancing a turn, so a zone carrying
+    only a round deadline would never end outside initiative -- the comment on
+    ``_zone_expiry_events`` already asks for both clocks, and spell zones were
+    the ones not writing the second.
+
+    Durations shorter than a minute round *up* on that second clock: ending a
+    zone early would drop a settlement the spell promised.
+    """
+
+    # 解析不出轮数的时长（"until dispelled"）沿用原口径十轮，是另一条待办；
+    # 这里只保证"能算出来的时长都按自己的单位算"。
+    rounds = resolved.total_rounds or 10
+    minutes = resolved.minutes or (
+        (rounds + _ROUNDS_PER_MINUTE - 1) // _ROUNDS_PER_MINUTE
+    )
+    return round_now + rounds, minute_now + minutes
 
 
 def _ceiling(spell: Mapping[str, Any] | None) -> Duration:

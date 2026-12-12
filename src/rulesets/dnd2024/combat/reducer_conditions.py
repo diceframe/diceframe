@@ -235,10 +235,11 @@ def _reduce_concentration_ended(
     combat = snapshot["ruleset_state"]["combat"]
     owner = str(event["actor_id"])
     zones = combat.get("zones") or {}
+    # 专注断裂删区域是状态事实（这条事件已经进了流，重放一致）；不发
+    # `zone.removed`，也不记账到只写不读的 `expired_zones`。
     for zone_id, zone in list(zones.items()):
         if str(zone.get("caster_id") or "") == owner and zone.get("concentration"):
             zones.pop(zone_id, None)
-            combat.setdefault("expired_zones", []).append(zone_id)
     kind, raw_id = _actor_kind(owner)
     if kind in {"player", "companion"}:
         concentration_holder(canonical_actor_character(snapshot, kind, raw_id))[
