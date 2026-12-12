@@ -48,6 +48,7 @@ from . import spatial
 from .check_modes import condition_check_bonus_rolls, condition_flags, effective_speed
 from .check_windows import CombatCheckWindowsMixin
 from .divine_actions import CombatDivineActionsMixin
+from .terrain import reachable_cells
 from . import invocation_effects
 from .stealth_actions import CombatStealthActionsMixin
 from .martial_actions import CombatMartialActionsMixin
@@ -886,6 +887,45 @@ class Dnd2024CombatEngine(
             }
         return blocks
 
+    def _reachable_projection(
+        self, instance: Any, combat: dict[str, Any], actor_id: str,
+    ) -> dict[str, Any]:
+        """The cells the acting token can still walk to this turn, with prices.
+
+        A derived projection: computed per request, never stored, never emitted
+        as an event.  It exists because the client used to approximate it
+        (``battleView.ts::gridReachableCells``) and then treat the approximation
+        as a click gate — so the client refused moves the server accepts.  The
+        server's own answer is the only one that may gate a click.
+
+        Only the acting token gets one: every other token's reachable set is a
+        different turn's question, and paying for a board search per actor per
+        request would buy nothing a client renders.
+        """
+
+        if not actor_id:
+            return {}
+        economy = combat.get("economy") or {}
+        budget = int(economy.get("movement", 0) or 0)
+        if budget <= 0:
+            return {}
+        actor = self._base_actor_view(instance, combat, actor_id)
+        cells = reachable_cells(
+            combat, actor_id,
+            budget_ft=budget,
+            approach_sources=self._restriction_sources(
+                actor.get("conditions") or {}, "cannot_approach_source",
+            ),
+        )
+        if not cells:
+            return {}
+        return {
+            "budget_ft": budget,
+            # 键格式与前端 ``gridCellKey``（``${x},${y}``）一致：这是同一张表
+            # 的两个读者，不是两种坐标语言。
+            "cells": {f"{x},{y}": cost for (x, y), cost in sorted(cells.items())},
+        }
+
     def gameplay_view(
         self, instance: Any, viewer_id: str = "", viewer_is_gm: bool = True,
     ) -> dict[str, Any]:
@@ -925,6 +965,11 @@ class Dnd2024CombatEngine(
         # 首轮第二个 slot 会把光标停在前一个行动者身上。
         current_slot = _current_turn_slot(combat)
         current_actor_id = str(current_slot["actor_id"]) if current_slot else ""
+        # 派生投影，只给"现在轮到谁"：see ``_reachable_projection``。
+        reachable = (
+            self._reachable_projection(instance, combat, current_actor_id)
+            if grid else {}
+        )
         return {
             "state_schema_version": int(state.get("state_schema_version", 1) or 1),
             "state_version": int(state.get("version", 0) or 0),
@@ -969,6 +1014,9 @@ class Dnd2024CombatEngine(
                 "actors": actors,
                 # grid 才出现；theater 视图保持原有键集合不变。
                 **(spatial.view(combat) if grid else {}),
+                # 同一条"grid 才出现"：没有可达格时整条键都不出现，不留空壳
+                # （空对象仍在说"这里本来有东西"）。
+                **({"reachable": reachable} if reachable else {}),
             },
             "encounter_presets": self.encounter_presets(),
             # 权威模式投影：前端据此区分“剧情绑定/剧情未准备/自由遭遇”，

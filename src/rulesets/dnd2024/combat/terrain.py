@@ -15,9 +15,20 @@ notion of what lies between the endpoints.
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+import heapq
+from typing import Any, Iterable, Mapping
 
-from .spatial import SpatialError, fits_board, is_grid, position_of, require_target_cell
+from .spatial import (
+    SpatialError,
+    distance_ft,
+    fits_board,
+    is_grid,
+    occupied_cells,
+    position_of,
+    require_target_cell,
+    swarm_actor_ids,
+    wall_blocks,
+)
 from .spatial import move_cost_ft as spatial_move_cost_ft
 from .obscurement import zone_contains_cell
 from .primitives import actor_kind
@@ -30,6 +41,7 @@ __all__ = [
     "grid_path_cells",
     "move_cost_ft",
     "movement_mode_of",
+    "reachable_cells",
 ]
 
 #: Extra feet per foot crossed, as 2024 states it.  A constant, not a field:
@@ -231,3 +243,149 @@ def move_cost_ft(
     return spatial_move_cost_ft(combat, actor_id, target_cell) + (
         difficult_terrain_extra_ft(combat, actor_id, target_cell)
     )
+
+
+#: The eight cell steps, in a fixed order so a tie is broken the same way twice.
+_STEPS: tuple[tuple[int, int], ...] = (
+    (1, 0), (0, 1), (-1, 0), (0, -1),
+    (1, 1), (1, -1), (-1, 1), (-1, -1),
+)
+
+
+def _cell_position(cell: tuple[int, int], footprint: Any) -> dict[str, Any]:
+    """One cell as a position, carrying the mover's own footprint.
+
+    The footprint matters: ``spatial._anchor`` centres a token on
+    ``x + w/2``, so a wall is crossed at a different place for a Large mover
+    than for a Medium one.  Dropping it here would price and block one creature
+    like another.
+    """
+
+    position: dict[str, Any] = {"x": cell[0], "y": cell[1]}
+    if isinstance(footprint, Mapping):
+        position["footprint"] = footprint
+    return position
+
+
+def reachable_cells(
+    combat: Mapping[str, Any], actor_id: str, *,
+    budget_ft: int, approach_sources: Iterable[str] = (),
+) -> dict[tuple[int, int], int]:
+    """Every cell this actor can actually get to, and what the cheapest route costs.
+
+    This answers a different question than ``move_cost_ft``: that one prices the
+    straight line the gate will charge for one intent, this one asks which
+    cells a *sequence* of legal single-cell moves can reach, and at what price.
+    The difference is not academic — ``spatial.check_move`` blocks a straight
+    segment that crosses a wall, so without this the only legal answers are
+    lines of sight, and a client that draws them refuses moves the server would
+    accept.
+
+    Each step is priced the way the gate prices a one-cell move: ``cell_size``
+    for the step (diagonals too — ``spatial.distance_ft`` is chebyshev, five
+    feet a step) plus ``cell_size`` again when the cell entered is difficult
+    terrain and the mover walks.  Same predicates as the gate, so a cell is
+    reachable exactly when stepping into it would be accepted.
+
+    What this deliberately does **not** reuse is ``check_move`` itself: it
+    prices only from the actor's real position, and a route *around* a wall is
+    the whole point of this function.  Reusing the predicates and the unit
+    price keeps the two answers from drifting; reusing the gate would have
+    meant pretending every intermediate cell is where the token stands.
+
+    The result excludes the starting cell, never enters ``combat``, and is not
+    written to any event: a visibility/reachability set that replays would fork
+    the transcript (see the line contract, §4.5).
+    """
+
+    budget = max(0, int(budget_ft or 0))
+    if budget <= 0 or not is_grid(combat):
+        return {}
+    board = combat.get("board") or {}
+    if not isinstance(board, Mapping) or "width" not in board or "height" not in board:
+        return {}
+    cell_size = int(board.get("cell_size", 0) or 0)
+    if cell_size <= 0:
+        return {}
+    try:
+        start = position_of(combat, str(actor_id))
+    except SpatialError:
+        # A grid actor without a coordinate is a broken state, not an empty
+        # answer to invent.  The caller keeps its own error surface; here the
+        # honest projection is "no cells".
+        return {}
+    footprint = start.get("footprint")
+    start_cell = (int(start.get("x", 0) or 0), int(start.get("y", 0) or 0))
+    positions = combat.get("spatial_position") or {}
+    if not isinstance(positions, Mapping):
+        positions = {}
+    # The same occupancy rule the gate applies: a swarm shares space both ways,
+    # and a swarm therefore claims no cell at all; everyone else owns theirs.
+    sharing = swarm_actor_ids(combat)
+    mover_shares_space = str(actor_id) in sharing
+    claimed: dict[tuple[int, int], str] = {}
+    for other_id, other in positions.items():
+        if str(other_id) == str(actor_id) or not isinstance(other, Mapping):
+            continue
+        if str(other_id) in sharing:
+            continue
+        for cell in occupied_cells(other):
+            claimed[cell] = str(other_id)
+    sources = [
+        str(source_id) for source_id in approach_sources
+        if str(source_id) in positions
+    ]
+    walking = movement_mode_of(combat, str(actor_id)) == "walk"
+    best: dict[tuple[int, int], int] = {start_cell: 0}
+    frontier: list[tuple[int, tuple[int, int]]] = [(0, start_cell)]
+    while frontier:
+        cost, cell = heapq.heappop(frontier)
+        if cost != best.get(cell):
+            continue  # a cheaper route to this cell landed while it sat here
+        here = _cell_position(cell, footprint)
+        for step_x, step_y in _STEPS:
+            target = (cell[0] + step_x, cell[1] + step_y)
+            candidate = _cell_position(target, footprint)
+            if not fits_board(board, candidate):
+                continue
+            if not mover_shares_space and any(
+                occupied in claimed for occupied in occupied_cells(candidate)
+            ):
+                continue
+            if wall_blocks(board, here, candidate):
+                continue
+            if _approaches_source(board, here, candidate, sources, positions):
+                continue
+            step_cost = cell_size
+            if walking and cell_is_difficult(combat, target, footprint):
+                step_cost += cell_size * DIFFICULT_TERRAIN_EXTRA_PER_FT
+            total = cost + step_cost
+            if total > budget:
+                continue
+            if total < best.get(target, budget + 1):
+                best[target] = total
+                heapq.heappush(frontier, (total, target))
+    best.pop(start_cell, None)
+    return best
+
+
+def _approaches_source(
+    board: Mapping[str, Any], here: Mapping[str, Any],
+    candidate: Mapping[str, Any], sources: Iterable[str],
+    positions: Mapping[str, Any],
+) -> bool:
+    """Whether this one step ends closer to a source it must not approach.
+
+    Frightened says "can't move closer", and it is judged per move — the gate
+    refuses the whole intent if its end point is nearer.  A route that walks
+    sideways and then away is therefore legal, which is why the test is on the
+    single step rather than on the start of the route.
+    """
+
+    for source_id in sources:
+        position = positions.get(source_id)
+        if not isinstance(position, Mapping):
+            continue
+        if distance_ft(board, candidate, position) < distance_ft(board, here, position):
+            return True
+    return False
