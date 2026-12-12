@@ -191,7 +191,13 @@ def test_the_preview_charges_what_the_walk_charges() -> None:
         instance,
         [{"op": "set_fact", "key": actor_location_fact_key("u1"), "value": "beacon"}],
     )
-    base = {"network": _line(), "origin": "beacon", "start_minutes": 0, "markers": {}}
+    # 预览只有在整条路都走过时才报分钟数；没走过的路只给约数（`estimate` 是
+    # 「约 3 天」这种说法，四舍五入吃掉了要找的那点差额）。所以这里先把两条
+    # 路标成走过的，让断言落回真正的账上。
+    base = {
+        "network": _line(), "origin": "beacon", "start_minutes": 0, "markers": {},
+        "known_edges": [("pier", "beacon"), ("beacon", "mill")],
+    }
     resume = {"from": "beacon", "to": "mill", "walked_miles": 4.5}
 
     def minutes(travel):
