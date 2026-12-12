@@ -148,13 +148,38 @@ def test_default_paladin_spellbook_stays_visible_before_a_hit() -> None:
     actor = engine._player_view(
         "gm", instance.get_character_sheet("gm")["ruleset_character"]
     )
-    actor["spell_refs"] = ["spell:searing_smite"]
+    # `bane` 至今没有战斗结算，所以它留在列表里、只带一个原因——这一条是
+    # "没自动化的法术不会从法术书里消失"的证据，与下面那条（有结算、只是
+    # 还没到命中）是两种不同的 `blocked_reason`。
+    actor["spell_refs"] = ["spell:bane"]
     assert (
         engine._spell_statuses(
             instance, actor, ruleset_runtime.state(instance)["combat"]["economy"],
         )[0]["blocked_reason"]
         == "not_automated"
     )
+
+
+def test_searing_smite_became_a_hit_spell_in_s0sp8() -> None:
+    """The slice that landed its tick is also what made it castable at all.
+
+    Before it, `searing_smite` fell through to `not_automated`: a paladin saw
+    it in the spellbook and could not cast it.  Now it is a melee-hit spell
+    like Divine Smite -- offered after a hit, refused before one.
+    """
+
+    _runtime, engine, instance = smite_instance()
+    actor = engine._player_view(
+        "gm", instance.get_character_sheet("gm")["ruleset_character"]
+    )
+    actor["spell_refs"] = ["spell:searing_smite"]
+    reason = engine._spell_statuses(
+        instance, actor, ruleset_runtime.state(instance)["combat"]["economy"],
+    )[0]["blocked_reason"]
+    assert reason == "requires_melee_hit"
+    assert engine.catalog.effects_for_source("spell:searing_smite") == [
+        "searing_smite_burning",
+    ]
 
 
 @pytest.mark.parametrize(

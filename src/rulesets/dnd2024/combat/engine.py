@@ -69,6 +69,7 @@ from .reducer import CombatReducerMixin
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_repeat import CombatSpellRepeatMixin
+from .spell_ticks import CombatSpellTicksMixin
 from .hit_resolution import CombatHitResolutionMixin
 from .validation import CombatValidationMixin
 from .view import CombatViewMixin
@@ -108,7 +109,8 @@ class Dnd2024CombatEngine(
     # environment rules alongside the sibling stage mixins.
     CombatAvailabilityMixin, CombatConditionsMixin, CombatEnvironmentMixin,
     CombatValidationMixin, CombatResolutionMixin,
-    CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatHitResolutionMixin,
+    CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatSpellTicksMixin,
+    CombatHitResolutionMixin,
     CombatReducerMixin, CombatViewMixin, CombatTriggeredSpellsMixin,
     CombatReactionSpellsMixin, CombatCheckWindowsMixin, CombatDivineActionsMixin,
     CombatStealthActionsMixin,

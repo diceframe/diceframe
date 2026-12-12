@@ -1,0 +1,89 @@
+"""一次施放的前置段：结束旧法术、付费、开专注、报"发生了这次施放"。
+
+直施与命中触发两条路径共用这一段。它们的下游确实不同——直施结算目标与
+区域，命中触发结算"已经发生的那一击"——但这四段讲的是同一件事，各写一份的
+代价就是补漏：命中触发路径此前**从来没有**发过 `concentration.started`，于是
+一条专注型斩击会把 `concentration_owner` 写给一个从未开始专注的人，破专注时
+也没有人能结束它。
+
+写成**模块级函数**而不是第四个 mixin：它没有自己的状态，只借用引擎已有的
+三件事（结束旧法术、付费、标记时长）。mixin 会让 `CombatSpellResolutionMixin`
+与 `CombatTriggeredSpellsMixin` 各写一份 `if TYPE_CHECKING` 桩，而桩是
+"这个类假定自己有这个方法"的第三份声明——与它要消掉的重复同一个形状。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+
+def cast_frame_events(
+    engine: Any,
+    actor: dict[str, Any],
+    spell: dict[str, Any],
+    spell_ref: str,
+    slot_level: int,
+    effect: dict[str, Any],
+    target_ids: list[str],
+    *,
+    repeat: bool = False,
+    quickened: bool = False,
+    extended: bool = False,
+    overchannel: bool = False,
+    prior_events: Sequence[dict[str, Any]] = (),
+) -> list[dict[str, Any]]:
+    """``prior_events`` 参与"旧专注是否已被结束"的判断：同一次施放不能对
+    同一个所有者发两条 ``concentration.ended``。
+    """
+
+    actor_id = str(actor["actor_id"])
+    events: list[dict[str, Any]] = []
+    # 施法本身就会终止"施法即结束"的旧法术（例如隐形术的自重刷）；
+    # 重做一次不会。
+    if not repeat:
+        events.extend(engine._spell_end_trigger_events(actor, "spell_cast"))
+    ended_owners = {
+        str(event["actor_id"])
+        for event in [*prior_events, *events]
+        if event.get("type") == "dnd2024.concentration.ended"
+    }
+    if not repeat:
+        # 重做一次不花法术位：这一次攻击属于已经付过钱的那次施法。
+        events.extend(engine._spell_cost_events(
+            actor, spell, slot_level, quickened=quickened,
+        ))
+    if effect.get("concentration") and not repeat:
+        if actor.get("concentration") and actor_id not in ended_owners:
+            events.append({
+                "type": "dnd2024.concentration.ended", "actor_id": actor_id,
+                "reason": "new_concentration_spell",
+            })
+        started: dict[str, Any] = {
+            "type": "dnd2024.concentration.started", "actor_id": actor_id,
+            "spell_ref": spell_ref, "target_ids": target_ids,
+        }
+        if extended:
+            # Extended Spell 的"维持专注有优势"跟着这次施放的实例走，
+            # 不是角色的常驻状态：法术结束就该消失。
+            started["extended"] = True
+        if effect.get("marks_target"):
+            # 唯一当前目标与剩余时长随实例一起落地：走这条唯一写入点，
+            # 才能保证"一个施法者同时只有一个标记"是数据形状而非约定。
+            started["mark_target_id"] = target_ids[0]
+            started["mark_expires_hours"] = engine._mark_duration_hours(
+                effect, slot_level,
+            ) * (2 if extended else 1)
+        events.append(started)
+    if not repeat:
+        # 重做一次不是一次施法：世界没有"又放了一个法术"，只有一个已经
+        # 在运行的法术又打了一次。
+        cast_event: dict[str, Any] = {
+            "type": "dnd2024.spell.cast", "actor_id": actor_id,
+            "spell_ref": spell_ref, "slot_level": slot_level,
+            "target_ids": target_ids,
+        }
+        if overchannel:
+            cast_event["overchannel"] = True
+        events.append(cast_event)
+    return events

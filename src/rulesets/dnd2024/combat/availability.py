@@ -40,6 +40,7 @@ from .check_modes import (
 )
 from .check_windows import CHECK_WINDOW_DECISION, DAMAGE_WINDOW_DECISION, LUCKY_RESOURCE
 from .obscurement import LAND_AID_RANGE_FT
+from .granted_actions import granted_action_rows
 from .primitives import (
     SAVE_ACTION_MAX_TARGETS,
     slot_available,
@@ -493,6 +494,12 @@ class CombatAvailabilityMixin:
                     "type": "stabilize", "label": "Stabilize", "actor_id": current,
                     "expected_version": version, "targets": adjacent_downed,
                 })
+        # S0-SP10：状态授予的动词（法术给的附赠动作 Dash）。与 stat block 的
+        # 转换行同形，翻译逻辑在 `granted_actions` 里，因为它不持有引擎状态。
+        actions.extend(granted_action_rows(
+            self.catalog, actor, current=current, version=version, economy=economy,
+            hide_gate=lambda: self.hide_preconditions(instance, combat, current),
+        ))
         if actor["kind"] == "enemy":
             targets = self._hostile_targets(instance, combat, current)
             for declaration in actor.get("actions") or []:

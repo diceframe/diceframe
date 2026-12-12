@@ -199,21 +199,26 @@ def maximize_dice_nodes(node: Mapping[str, Any]) -> dict[str, Any]:
     return walked
 
 
-def spell_formula_node(
-    base: str, upcast: Any, spell: dict[str, Any], slot_level: int,
+def spell_dice_counts(
+    base: str, upcast: Any, spell_level: int, slot_level: int,
     actor: dict[str, Any],
-) -> dict[str, Any]:
-    """目录法术效果 + 升环 → 公式 AST（语义与旧 ``_spell_formula`` 一致）。"""
+) -> tuple[int, int, int]:
+    """一条法术骰式在某个槽位下的（骰数、骰面、固定加值）。
+
+    升环规则只有这一份：戏法按角色等级放大骰数，其余按槽位与法术环阶的差乘
+    升环骰。``spell_formula_node`` 从这里取数，不自己再算一遍——"3 环的某条
+    法术是几颗骰"只能有一个答案。
+    """
 
     match = DICE_RE.fullmatch(base)
     if match is None:
         raise CombatIntentError(f"unsupported spell dice formula: {base}")
     count, sides, bonus = (int(value or 0) for value in match.groups())
-    if int(spell["level"]) == 0:
+    if spell_level == 0:
         level = int(actor.get("build", {}).get("level", 1) or 1)
         multiplier = 4 if level >= 17 else 3 if level >= 11 else 2 if level >= 5 else 1
         count *= multiplier
-    elif upcast and slot_level > int(spell["level"]):
+    elif upcast and slot_level > spell_level:
         extra = DICE_RE.fullmatch(str(upcast))
         if extra is None:
             raise CombatIntentError("upcast dice formula is invalid")
@@ -222,9 +227,21 @@ def spell_formula_node(
         )
         if extra_sides != sides:
             raise CombatIntentError("upcast dice sides must match the base formula")
-        levels = slot_level - int(spell["level"])
+        levels = slot_level - spell_level
         count += extra_count * levels
         bonus += extra_bonus * levels
+    return count, sides, bonus
+
+
+def spell_formula_node(
+    base: str, upcast: Any, spell: dict[str, Any], slot_level: int,
+    actor: dict[str, Any],
+) -> dict[str, Any]:
+    """目录法术效果 + 升环 → 公式 AST（语义与旧 ``_spell_formula`` 一致）。"""
+
+    count, sides, bonus = spell_dice_counts(
+        base, upcast, int(spell["level"]), slot_level, actor,
+    )
     node: dict[str, Any] = {"op": "dice", "formula": f"{count}d{sides}"}
     if bonus:
         node = {"op": "add", "args": [node, {"op": "constant", "value": bonus}]}

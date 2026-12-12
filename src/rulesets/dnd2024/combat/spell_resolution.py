@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.features.resources import (
@@ -20,6 +21,7 @@ from .effect_items import (
     normalize_spell_effect,
     render_effect,
 )
+from .cast_frame import cast_frame_events
 from .spell_damage import damage_node_for
 from .spell_repeat import self_heal_events
 from .action_adapter import (
@@ -39,6 +41,7 @@ from .check_modes import (
     HUNTERS_MARK_REF,
     condition_check_bonus_rolls,
     condition_flags,
+    effective_speed,
     owned_mark,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
@@ -748,53 +751,22 @@ class CombatSpellResolutionMixin:
         # "已用过"的标记，否则 1 点就能在三束 Magic Missile 上各重掷一次。
         empowered_spent = False
         seeking_spent = False
-        # 施法本身就会终止"施法即结束"的旧法术（例如隐形术的自重刷）；重做一次不会。
-        ended_spells = [] if repeat else [*self._spell_end_trigger_events(actor, "spell_cast")]
-        events: list[dict[str, Any]] = metamagic_events + ended_spells
-        ended_owners = {
-            str(event["actor_id"]) for event in events
-            if event.get("type") == "dnd2024.concentration.ended"
-        }
-        if not repeat:
-            # 重做一次不花法术位：这一次攻击属于已经付过钱的那次施法。
-            events.extend(self._spell_cost_events(
-                actor, spell, slot_level,
-                quickened=bool(metamagic_plan and metamagic_plan.has("quickened_spell")),
-            ))
-
-        if effect.get("concentration") and not repeat:
-            if actor.get("concentration") and actor_id not in ended_owners:
-                events.append({
-                    "type": "dnd2024.concentration.ended", "actor_id": actor_id,
-                    "reason": "new_concentration_spell",
-                })
-            started: dict[str, Any] = {
-                "type": "dnd2024.concentration.started", "actor_id": actor_id,
-                "spell_ref": spell_ref, "target_ids": target_ids,
-            }
-            if metamagic_plan is not None and metamagic_plan.has("extended_spell"):
-                # Extended Spell 的"维持专注有优势"跟着这次施放的实例走，
-                # 不是角色的常驻状态：法术结束就该消失。
-                started["extended"] = True
-            if effect.get("marks_target"):
-                # 唯一当前目标与剩余时长随实例一起落地：走这条唯一写入点，
-                # 才能保证"一个施法者同时只有一个标记"是数据形状而非约定。
-                started["mark_target_id"] = target_ids[0]
-                started["mark_expires_hours"] = self._mark_duration_hours(
-                    effect, slot_level,
-                ) * (2 if metamagic_plan is not None
-                     and metamagic_plan.has("extended_spell") else 1)
-            events.append(started)
-        cast_event = {
-            "type": "dnd2024.spell.cast", "actor_id": actor_id, "spell_ref": spell_ref,
-            "slot_level": slot_level, "target_ids": target_ids,
-        }
-        if overchannel:
-            cast_event["overchannel"] = True
-        if not repeat:
-            # 重做一次不是一次施法：世界没有"又放了一个法术"，只有一个已经
-            # 在运行的法术又打了一次。
-            events.append(cast_event)
+        events: list[dict[str, Any]] = [
+            *metamagic_events,
+            *cast_frame_events(
+                self, actor, spell, spell_ref, slot_level, effect, target_ids,
+                repeat=repeat,
+                quickened=bool(
+                    metamagic_plan and metamagic_plan.has("quickened_spell")
+                ),
+                extended=bool(
+                    metamagic_plan is not None
+                    and metamagic_plan.has("extended_spell")
+                ),
+                overchannel=overchannel,
+                prior_events=metamagic_events,
+            ),
+        ]
         if str(effect["mode"]) == "area":
             events.extend(cast_area_events(
                 self, instance, combat, intent, effect, actor_id, spell, rng,
@@ -1396,6 +1368,21 @@ class CombatSpellResolutionMixin:
                 # 标记类法术也走这条分支：它们不造成伤害、不施加条件，只把
                 # "谁是我的目标"写进施法者的专注实例（已在上方落地）。
                 succeeded = True
+                if effect.get("cast_dash"):
+                    # S0-SP10：原文第一句是"You take the Dash action"。施法本身
+                    # 花了附赠动作，所以这一次必须白给——否则规则被吃掉一半。
+                    # 速度取施放**当刻**的 `effective_speed`。注意此刻新状态还没
+                    # 落进 `conditions`（`condition.applied` 在这之后才发），所以
+                    # 量到的是施放**之前**那份：Expeditious Retreat 自己不改速度，
+                    # 两者相等；哪天有一条状态同时给速度和 Dash，就得先落地再量。
+                    events.append({
+                        "type": "dnd2024.movement.granted", "actor_id": target_id,
+                        "amount": effective_speed(
+                            self.catalog.conditions,
+                            target.get("conditions") or {},
+                            int(target.get("speed", 0) or 0),
+                        ),
+                    })
             # S0-SP2：`condition` 可以是字符串，也可以是 {choices, picked} 对象
             # ——二选一的法术（Blindness/Deafness）只能这样表达。
             declared = effect.get("condition")

@@ -1072,6 +1072,38 @@ class CombatViewMixin:
                 # 所以"界面不该显示"和"引擎会拒绝"不可能分叉。
                 return None
             return deepcopy(action)
+        return self._granted_action(actor, action_id)
+
+    def _granted_action(
+        self, actor: dict[str, Any], action_id: str,
+    ) -> dict[str, Any] | None:
+        """一条**状态**授予的动词，长得和 stat block 的 convert_action 一样。
+
+        怪物把"用附赠动作做 Disengage"写在自己的 ``actions`` 里（S0-MM10A）；
+        法术没有那份列表，但它同样可以授权一个动词（Expeditious Retreat 的
+        "附赠动作 Dash"）。两者在解析口汇合，校验与结算因此读同一份答案。
+
+        回落**不**放宽未知 id：只有某个正在携带的状态真的声明了这个 id，
+        这里才返回声明。手上没这条状态时，同一个 id 立刻变得非法——这就是
+        "专注断了，附赠 Dash 也没了"在代码里的样子。
+        """
+
+        if not action_id:
+            return None
+        for code, entry in (actor.get("conditions") or {}).items():
+            if not isinstance(entry, dict):
+                continue
+            declared = self.catalog.effects.get(str(code)) or {}
+            for row in declared.get("convert_actions") or []:
+                if not isinstance(row, dict) or str(row.get("id") or "") != action_id:
+                    continue
+                return {
+                    "id": action_id,
+                    "kind": "convert_action",
+                    "cost": str(row.get("cost") or "action"),
+                    "grants": [str(verb) for verb in row.get("grants") or []],
+                    "source_ref": str(declared.get("source_ref") or ""),
+                }
         return None
 
     def _multiattack_parts(
