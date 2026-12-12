@@ -12,6 +12,14 @@ from typing import Any
 from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
+from src.rulesets.dnd2024.options.validation import (
+    RulesOptionError,
+    apply_option_change,
+    option_change_event,
+    require_gm,
+    validate_option_change,
+)
+from src.rulesets.dnd2024.options.values import rules_options_view
 from src.rulesets.dnd2024.play.contracts import story_encounter_instance_id
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
 
@@ -24,6 +32,9 @@ CAMPAIGN_INTENT_TYPES = frozenset({
     "campaign.propose",
     "campaign.proposal.resolve",
     "automation.set",
+    # 桌规/变体规则：GM 在设置里开或关一条规则。值落 ruleset_state.options，
+    # 不进 capabilities、不建实体，见 options/ 包。
+    "rules.option.set",
     "tutorial.start",
     "tutorial.choose",
     "party_decision.submit",
@@ -372,6 +383,19 @@ class Dnd2024CampaignEngine:
                 "options": sorted(AUTOMATION_MODES),
                 "current": str(campaign["automation"]["mode"]),
             })
+            # 桌规开关与目录一起下发：面板不该为了知道"有哪些值"再要一次请求，
+            # 也不该把值域抄一份在前端（抄的那份一定先过期）。
+            combat = state.get("combat")
+            actions.append({
+                "type": "rules.option.set",
+                "label": "Set table rules",
+                "expected_version": version,
+                "options": deepcopy(rules_options_view(instance)),
+                "locked": (
+                    isinstance(combat, dict)
+                    and str(combat.get("status") or "") == "active"
+                ),
+            })
             actions.append({
                 "type": "campaign.propose",
                 "label": "Propose campaign record",
@@ -575,6 +599,18 @@ class Dnd2024CampaignEngine:
                 "mode": str(intent["mode"]),
                 "configured_by": submitted_by,
             })
+        elif intent_type == "rules.option.set":
+            # 同值写入不产生领域事件：桌子要求的正是它现在的样子，没有要记录的
+            # 变化，也没有要失效的前端缓存。状态版本仍前进一次，因为这条意图
+            # 本身进了账本。
+            change = option_change_event(
+                state,
+                key=str(intent["option_key"]),
+                value=intent["value"],
+                submitted_by=submitted_by,
+            )
+            if change is not None:
+                events.append(change)
         elif intent_type == "tutorial.start":
             events.append({
                 "type": "dnd2024.tutorial.started",
@@ -749,6 +785,9 @@ class Dnd2024CampaignEngine:
         else:
             campaign.pop("party_decision", None)
         campaign["session_zero_defaults"] = self.default_agreement()
+        # 本桌开着的规则是公共事实，不是 GM 的私有状态：玩家看不到它，就只能
+        # 从"为什么这次有优势"里猜，而猜出来的结论通常比真相难听。
+        campaign["rules_options"] = rules_options_view(instance)
         return campaign
 
     def _adventure_binding_event(self, instance: Any) -> dict[str, Any]:
@@ -792,8 +831,12 @@ class Dnd2024CampaignEngine:
         session = state["campaign"]["session_zero"]
         if intent_type in {
             "session_zero.quick_start", "session_zero.propose", "session_zero.lock", "campaign.propose",
-            "campaign.proposal.resolve", "automation.set", "tutorial.start", "party_decision.resolve",
+            "campaign.proposal.resolve", "automation.set",
+            "tutorial.start", "party_decision.resolve",
         } and not is_gm:
+            # 桌规写入不在这一组里：它有 ``RULES_OPTION_GM_ONLY``，见下面的分支。
+            # 前端按 ``RULES_OPTION_*`` 前缀区分"没有权限"和"值不合法"，跟其它
+            # GM 操作共用一句通用文案就分不清了。
             raise CampaignIntentError("only the GM can perform this campaign operation")
         if intent_type == "session_zero.quick_start":
             if not bool(game_config.solo_mode(instance)):
@@ -835,6 +878,19 @@ class Dnd2024CampaignEngine:
                 raise CampaignIntentError("Session 0 must be locked before automation is configured")
             if str(intent.get("mode") or "") not in AUTOMATION_MODES:
                 raise CampaignIntentError("automation mode must be auto, assist, or manual")
+        elif intent_type == "rules.option.set":
+            # 只接受"哪个键、改成什么"：选项的值是这一桌的配置，不需要客户端
+            # 附带任何结算事实。校验、错误码与 revision 都由 options 包负责，
+            # 这里只负责把它接进意图面。
+            try:
+                require_gm(is_gm=is_gm)
+                validate_option_change(
+                    state,
+                    key=str(intent.get("option_key") or ""),
+                    value=intent.get("value"),
+                )
+            except RulesOptionError as exc:
+                raise CampaignIntentError(str(exc)) from exc
         elif intent_type == "tutorial.start":
             if self.adventure is None:
                 raise CampaignIntentError("no adventure package is bound to this game")
@@ -1175,6 +1231,11 @@ class Dnd2024CampaignEngine:
                 "mode": mode,
                 "configured_by": str(event.get("configured_by") or ""),
             }
+            return
+        if event_type == "dnd2024.rules.option_changed":
+            # 选项落在 ruleset_state 顶层，与 combat 平级：它属于"这一局怎么
+            # 结算"，不属于 campaign 的叙事状态，也不属于某次战斗。
+            apply_option_change(snapshot["ruleset_state"], event)
             return
         if event_type == "dnd2024.campaign.proposal_created":
             proposal = {
