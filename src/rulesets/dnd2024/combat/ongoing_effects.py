@@ -88,7 +88,10 @@ def stamp_persistent_effect(
       cast time; the handler that runs at the holder's turn end should not
       have to guess which level the spell was cast at;
     * ``expires_at_minute`` -- an hour-long buff ends on the world clock,
-      not on a turn counter. Without this it has no ending at all (GAP-59).
+      not on a turn counter. Without this it has no ending at all (GAP-59);
+    * ``bright_light_radius`` (S0-SP9) -- the declaration's own scale, copied
+      so the event stream can say "this thing is lit" without a second clock
+      to put it out. Reported, never consulted: no rule in the repo reads it.
 
     Two Acid Arrows on one target is the reason ``ticks`` is a list: the
     condition map is keyed by code, so a second application would otherwise
@@ -129,7 +132,7 @@ def stamp_persistent_effect(
             )
         existing = (target.get("conditions") or {}).get(str(applied["condition"]))
         pending = list(existing.get("ticks") or []) if isinstance(existing, dict) else []
-        pending.append({
+        row = {
             "at": str(tick.get("at") or ""),
             "damage": str(tick.get("damage") or ""),
             "damage_type": str(tick.get("damage_type") or ""),
@@ -138,7 +141,12 @@ def stamp_persistent_effect(
             # 法术环阶与槽位环阶分开记：升环用槽位，戏法判定只看法术本身。
             "spell_level": int(spell_level),
             "source_actor_id": str(applied.get("source_actor_id") or ""),
-        })
+        }
+        if tick.get("persist"):
+            # S0-SP8：付完这一次之后条件还留不留。只在为真时写：`acid_arrow`
+            # 的 tick 行因此仍是七个键，存档形状与行为都不变（缺键 = 付完即删）。
+            row["persist"] = True
+        pending.append(row)
         applied["ticks"] = pending
     if (
         not applied.get("concentration_owner")
@@ -150,6 +158,13 @@ def stamp_persistent_effect(
         minutes = _duration_minutes(duration_code)
         if minutes:
             applied["expires_at_minute"] = now_minute + minutes
+    radius = entry.get("bright_light_radius")
+    if radius is not None:
+        # S0-SP9：这条状态让它自己发亮。与 Sacred Weapon 同口径——**只报事实、
+        # 不参与判定**：仓库里至今没有一条读光照的规则（遮蔽、视线、黑暗视觉
+        # 都另算），所以写进事件让视图讲清"它在发亮"，而不是发明一套判定。
+        # 贴在 `condition.applied` 上，光就随状态一起消失，不需要第二个时钟。
+        applied["bright_light_radius"] = int(radius)
 
 
 def drop_world_clock_conditions(
@@ -497,22 +512,33 @@ class CombatOngoingEffectsMixin:
     def _persistent_tick_events(
         self, instance: Any, combat: dict[str, Any], actor_id: str, rng: Any,
         *, prior_events: Sequence[dict[str, Any]] = (),
+        at: str = "holder_turn_end",
     ) -> list[dict[str, Any]]:
-        """Settle a spell-made state's damage at the holder's turn end.
+        """Settle a spell-made state's damage at one of the holder's two edges.
 
-        Acid Arrow is the carrier: "2d4 Acid damage at the end of its next
-        turn". The state was written when the arrow hit; this is where it pays
-        out. Rolling happens **here**, not in the reducer's expiry sweep: that
-        layer has no rng, and it removes conditions by silent ``pop`` (GAP-60),
-        so a damage roll there would be both non-deterministic and unlogged.
+        Acid Arrow is the carrier for ``holder_turn_end``: "2d4 Acid damage at
+        the end of its next turn".  Searing Smite is the carrier for
+        ``holder_turn_start``: "at the start of each of its turns, the target
+        takes 1d6 Fire damage".  The state was written when the spell landed;
+        this is where it pays out.  Rolling happens **here**, not in the
+        reducer's expiry sweep: that layer has no rng, and it removes
+        conditions by silent ``pop`` (GAP-60), so a damage roll there would be
+        both non-deterministic and unlogged.
 
-        The whole condition is removed after its ticks fire: the state exists
-        only to carry that one payment.
+        ``at`` selects the edge, and a row whose ``at`` differs is skipped --
+        two rows on one condition (a start tick and an end tick) must not both
+        fire at the same moment.
 
-        ``prior_events`` is the same turn-end's earlier output. A repeat save
-        that already removed the condition in this very tick must not be paid
-        as well -- the save that ended it is the reason there is nothing left
-        to damage.
+        Whether the condition survives is the row's ``persist``.  Acid Arrow's
+        condition exists only to carry that one payment, so it is removed after
+        the tick fires; Searing Smite's carries a repeated save and its own
+        ten-round life, so it is kept and the save (run by the caller, after
+        this) decides.  A condition with any surviving row at this edge is kept.
+
+        ``prior_events`` is the same edge's earlier output.  A repeat save that
+        already removed the condition in this very tick must not be paid as
+        well -- the save that ended it is the reason there is nothing left to
+        damage.
         """
 
         skip = {
@@ -538,9 +564,16 @@ class CombatOngoingEffectsMixin:
             ticks = meta.get("ticks")
             if not isinstance(ticks, list) or not ticks:
                 continue
+            # `paid` 与 `keep` 是两个问题：这条条件在这个时点有没有付款、
+            # 付完还留不留。一个开始 tick 的条件在回合结束被读到时，一次
+            # 都没进循环——那不是"付完了，可以删"，是"这个时点不属于它"。
+            paid = False
+            keep = False
             for row in ticks:
-                if not isinstance(row, dict) or row.get("at") != "holder_turn_end":
+                if not isinstance(row, dict) or row.get("at") != at:
                     continue
+                paid = True
+                keep = keep or bool(row.get("persist"))
                 spell_level = row.get("spell_level")
                 if (
                     isinstance(spell_level, bool)
@@ -589,6 +622,13 @@ class CombatOngoingEffectsMixin:
                     events.extend(self._enemy_zero_hp_feature_events(
                         instance, combat, defeat_source, target, total_dealt,
                     ))
+            if not paid:
+                continue
+            if keep:
+                # S0-SP8：这条状态有自己的寿命（`turns_remaining`）和延续方式
+                # （回合开始的豁免）。付完款就删会把"还烧不烧"这个判决一起
+                # 删掉，目标从此既不再受伤也不再有豁免。
+                continue
             events.append({
                 "type": "condition.removed", "target_id": actor_id,
                 "condition": condition_id, "reason": "tick resolved",
