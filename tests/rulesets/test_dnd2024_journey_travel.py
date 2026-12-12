@@ -699,3 +699,142 @@ def test_an_endpoint_at_the_limit_still_parses() -> None:
     )
 
     assert network.edge_between("pier", at_limit) is not None
+
+
+# ----------------------------------------------------------------------
+# a preset owns its segment, and only its segment (S10 §4.5)
+# ----------------------------------------------------------------------
+
+def _preset(at_ref: str = "ridge", *, minutes: int = 0, **raw: object) -> dict:
+    """One Adventure preset waiting at a road node.
+
+    ``at_ref`` is the marker the party walks past; the scene is premise-only
+    because a preset's cast stays in its authored prose (S10 §4.5).
+    """
+
+    return {
+        "occurrence_id": "adventure:lanterns:n_shrine",
+        "source": "adventure:n_shrine",
+        "at_ref": at_ref,
+        "scene": {
+            "id": "n_shrine",
+            "premise": "The shrine waits under the mist.",
+            "present": [],
+            "minutes": minutes,
+            "ops": [],
+        },
+        **raw,
+    }
+
+
+def test_a_preset_segment_asks_the_road_nothing() -> None:
+    rng = _Road([], [])
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=2,
+        table=_scenes(), environment="forest", total_minutes=2880,
+        nodes=("start", "ridge", "end"), node_minutes=(0, 700, 2880),
+        scheduled=(_preset(),),
+    )
+
+    # 预设压住的这一段既不问闸门也不掷 d100：不是"掷了再丢"。
+    assert (rng.gate_calls, rng.event_calls) == (0, 0)
+    assert (result.rolled, result.triggered) == (1, 1)
+    assert result.trigger is None, "a preset is not a random answer, so it has no draw"
+    assert result.halt is not None
+    assert result.halt["at"] == 700
+    assert result.halt["at_ref"] == "ridge"
+
+
+def test_a_preset_opens_the_same_open_scene_a_row_does() -> None:
+    rng = _Road([], [])
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=1,
+        table=_scenes(), environment="forest", total_minutes=600,
+        nodes=("start", "ridge"), node_minutes=(0, 300),
+        scheduled=(_preset(minutes=45),),
+    )
+
+    scene = result.halt["scene"]
+    assert scene["status"] == "open"
+    assert scene["id"] == "n_shrine"
+    assert scene["source"] == "adventure:n_shrine"
+    assert scene["premise"] == "The shrine waits under the mist."
+    assert scene["present"] == []
+    # 场景自身耗时在回执上，停点不结算任何东西。
+    assert result.scene_minutes == 45
+    assert "minutes" not in scene
+
+
+def test_a_preset_on_another_road_silences_nothing() -> None:
+    # 闸门一次、段内取点一次：随机场景会把两处都问到。
+    rng = _Road([0.0, 0.5], [11])
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=1,
+        table=_scenes(), environment="forest", total_minutes=600,
+        nodes=("start", "end"), node_minutes=(0, 600),
+        scheduled=(_preset(),),
+    )
+
+    # 站在别的路上的预设不是这一程的承诺：闸门照问，d100 照掷。
+    assert rng.event_calls == 1
+    assert result.halt["scene"]["id"] == "ford_washed_out"
+
+
+def test_only_the_segment_holding_the_preset_is_spared() -> None:
+    rng = _Road([0.99], [])
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=3,
+        table=_scenes(), environment="forest", total_minutes=4320,
+        nodes=("start", "ridge", "end"), node_minutes=(0, 2000, 4320),
+        scheduled=(_preset(),),
+    )
+
+    # 第一段仍问了一次（安静），第二段才是预设。
+    assert rng.gate_calls == 1
+    assert rng.event_calls == 0
+    assert (result.rolled, result.triggered) == (2, 1)
+    assert result.halt["at"] == 2000
+
+
+def test_an_explicit_segment_needs_no_road_node() -> None:
+    rng = _Road([], [])
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=3,
+        table=_scenes(), environment="forest", total_minutes=4320,
+        nodes=("start", "end"), node_minutes=(0, 4320),
+        scheduled=(_preset(segment=0),),
+    )
+
+    assert (rng.gate_calls, rng.event_calls) == (0, 0)
+    assert (result.rolled, result.triggered) == (1, 1)
+
+
+def test_a_preset_handed_in_with_the_map_reaches_the_stop() -> None:
+    """The seam in one walk: injected parts -> context -> the halt.
+
+    ``scheduled`` rides in the same mapping as the map and the markers, which is
+    the only place the composition root can put it; nothing between here and
+    ``roll_leg`` is allowed to drop it.
+    """
+
+    instance = _instance("u1")
+    rng = _Road([], [])
+
+    result = ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent(destination="mill"), rng,
+        {**_map(), "scheduled": [_preset(at_ref="beacon")]},
+    )
+
+    assert result["ok"] is True
+    assert (rng.gate_calls, rng.event_calls) == (0, 0)
+    journey = ruleset_runtime.state(instance)["journey"]
+    assert journey["halt"]["scene"]["id"] == "n_shrine"
+    assert journey["halt"]["scene"]["status"] == "open"
+    assert journey["halt"]["at_ref"] == "beacon"
+    # 到 "beacon" 就停下，剩下的路还在：停点不是终点。
+    assert journey["halt"]["remaining_minutes"] > 0
