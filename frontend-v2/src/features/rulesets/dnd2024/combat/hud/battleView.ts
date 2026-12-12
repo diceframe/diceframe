@@ -1,4 +1,6 @@
-import type { CharacterPortrait, RulesetCombatTarget, RulesetGridBoard } from '@/api/types'
+import type {
+  CharacterPortrait, RulesetCombatTarget, RulesetGridBoard, RulesetGridWall,
+} from '@/api/types'
 
 /**
  * Presentation model for the combat HUD.
@@ -235,6 +237,20 @@ function segmentsCross(
   return false
 }
 
+/**
+ * Whether this wall stops a walking token.
+ *
+ * The server already decided it: `blocks_movement` is false for a hedge or a
+ * curtain, and `door_state` is `open` while the GM holds a door open. Reading
+ * only the coordinates here would draw a board that disagrees with the engine --
+ * a player could not click through a door the server would happily let them
+ * walk through, and the hint would refuse a move the rules allow.
+ */
+function blocksMovement(wall: RulesetGridWall): boolean {
+  if (wall.blocks_movement === false) return false
+  return wall.door_state !== 'open'
+}
+
 /** Whether the straight anchor-to-anchor segment crosses any blocking wall. */
 export function gridWallBlocks(
   walls: RulesetGridBoard['walls'],
@@ -246,7 +262,10 @@ export function gridWallBlocks(
   const h = footprint?.h ?? 1
   const [ax, ay] = anchorOf({ x: start.x, y: start.y, w, h })
   const [bx, by] = anchorOf({ x: end.x, y: end.y, w, h })
-  return (walls || []).some(wall => segmentsCross(ax, ay, bx, by, wall.x0, wall.y0, wall.x1, wall.y1))
+  return (walls || []).some(wall => (
+    blocksMovement(wall)
+    && segmentsCross(ax, ay, bx, by, wall.x0, wall.y0, wall.x1, wall.y1)
+  ))
 }
 
 /**

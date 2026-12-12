@@ -106,4 +106,24 @@ describe('grid battle view', () => {
     expect(gridWallBlocks(walls, { x: 0, y: 0 }, { x: 1, y: 0 })).toBe(false)
     expect(gridWallBlocks([], { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(false)
   })
+
+  it('walks through an open door and past a wall that does not block movement', () => {
+    // Both walls cross the same segment; the server said one of them is a door
+    // the GM opened and the other does not stop feet at all. A hint that read
+    // only the coordinates would refuse moves the engine accepts.
+    const crossedAt = (extra: Record<string, unknown>) => [{
+      x0: 2.5, y0: -1, x1: 2.5, y1: 1, ...extra,
+    }]
+    expect(gridWallBlocks(crossedAt({ door_state: 'open' }), { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(false)
+    expect(gridWallBlocks(crossedAt({ door_state: 'closed' }), { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(true)
+    expect(gridWallBlocks(crossedAt({ blocks_movement: false }), { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(false)
+    // A board that predates the fields names coordinates alone, and blocks.
+    expect(gridWallBlocks(crossedAt({}), { x: 0, y: 0 }, { x: 3, y: 0 })).toBe(true)
+
+    const open = board({
+      walls: [{ x0: 2.5, y0: -1, x1: 2.5, y1: 1, door_state: 'open' }],
+    })
+    const tokens = buildBattleTokens([actor('player:a', 0, 0)], 'player:a', 'a')
+    expect(gridReachableCells(open, tokens, 'player:a', 30).has(gridCellKey(3, 0))).toBe(true)
+  })
 })

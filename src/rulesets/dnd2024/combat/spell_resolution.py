@@ -109,6 +109,7 @@ class CombatSpellResolutionMixin:
         ) -> list[dict[str, Any]]: ...
         def _cover_record(
             self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
+            *, observer_id: str = "",
         ) -> dict[str, Any]: ...
         def _cover_save_bonus(
             self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
@@ -886,7 +887,9 @@ class CombatSpellResolutionMixin:
                 )
                 # 法术攻击同样对着被掩蔽的 AC：掩蔽是目标的位置事实，不是
                 # 武器攻击的特例。
-                cover = self._cover_record(instance, combat, target)
+                cover = self._cover_record(
+                    instance, combat, target, observer_id=actor_id,
+                )
                 total = roll + bonus + check_bonus + sundering_bonus
                 target_ac = effective_armor_class(target) + int(
                     cover["armor_class_bonus"]

@@ -352,7 +352,10 @@ def test_typed_placeables_require_a_canonical_id():
         ("walls", _wall(door=9), "scene.placeables.walls.wall_1.door"),
         ("walls", _wall(direction=-1), "scene.placeables.walls.wall_1.direction"),
         ("walls", _wall(door_state=3), "scene.placeables.walls.wall_1.door_state"),
-        ("walls", _wall(restrictions={"move": 4, "sight": 1}), "scene.placeables.walls.wall_1.restrictions.move"),
+        # 41 is past the FVTT v12 ceiling (40 = reverse proximity). The old
+        # sample used 4, which was only out of range while the contract
+        # assumed the 0..3 vocabulary.
+        ("walls", _wall(restrictions={"move": 41, "sight": 1}), "scene.placeables.walls.wall_1.restrictions.move"),
         ("walls", _wall(restrictions={"step": 1}), "scene.placeables.walls.wall_1.restrictions"),
         (
             "walls",

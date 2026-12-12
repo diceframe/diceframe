@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { FlameOutline, GitCommitOutline, HandLeftOutline, MagnetOutline, NavigateOutline, PersonAddOutline } from '@vicons/ionicons5'
+import { EnterOutline, FlameOutline, GitCommitOutline, HandLeftOutline, MagnetOutline, NavigateOutline, PersonAddOutline } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
 import type {
   TacticalSceneCollection,
@@ -14,7 +14,7 @@ import { tacticalEditorCopy } from './copy'
 import { tokenDisplayName } from './tokenDisplay'
 import EditorBoard from './EditorBoard.vue'
 import PlaceableInspector from './PlaceableInspector.vue'
-import { useSceneEditor, type PlaceableRef } from './useSceneEditor'
+import { useSceneEditor, WALL_BLOCKS_RESTRICTION, type PlaceableRef } from './useSceneEditor'
 
 const props = defineProps<{ gameKey: string; sceneId: string }>()
 const emit = defineEmits<{
@@ -41,6 +41,7 @@ const toolHint = computed(() => {
   if (editor.tool.value === 'pan') return copy.value.panToolHint
   if (editor.tool.value === 'token') return copy.value.tokenToolHint
   if (editor.tool.value === 'wall') return copy.value.wallToolHint
+  if (editor.tool.value === 'door') return copy.value.doorToolHint
   if (editor.tool.value === 'light') return copy.value.lightToolHint
   return copy.value.selectToolHint
 })
@@ -123,16 +124,24 @@ function placeLight(point: { x: number; y: number }) {
   editor.addPlaceable('lights', document)
 }
 
-function drawWall(endpoints: TacticalSceneWallEndpoints) {
+function drawWall(endpoints: TacticalSceneWallEndpoints, kind: 'wall' | 'door' = 'wall') {
   editor.addPlaceable('walls', {
     schema_version: 1,
     kind: 'wall',
     canonical_id: nextId('wall'),
     endpoints,
     direction: 0,
-    door: 0,
+    // A door is a segment of wall, not a hole in one: while closed it blocks on
+    // the same two channels, and changing door_state is what lets someone
+    // through (the GM does that mid-fight; the player side is not implemented).
+    door: kind === 'door' ? 1 : 0,
     door_state: 0,
-    restrictions: { move: 0, sight: 0, sound: 0, light: 0 },
+    // A drawn line is a solid wall: the table's intuition, and FVTT's normal
+    // sense type (20) rather than an invented 1, so the scene keeps meaning what
+    // it says when it is exported back. `sound` / `light` stay 0 — the engine has
+    // no propagation to read them, and guessing would answer for a lighting
+    // system that does not exist yet.
+    restrictions: { move: WALL_BLOCKS_RESTRICTION, sight: WALL_BLOCKS_RESTRICTION, sound: 0, light: 0 },
     external_ids: {},
     flags: {},
     extensions: {},
@@ -310,6 +319,10 @@ watch(() => props.sceneId, () => {
         <button type="button" :aria-pressed="editor.tool.value === 'wall'" :class="{ active: editor.tool.value === 'wall' }" data-testid="editor-tool-wall" @click="editor.tool.value = 'wall'">
           <NIcon :component="GitCommitOutline" />
           <span>{{ copy.toolWall }}</span>
+        </button>
+        <button type="button" :aria-pressed="editor.tool.value === 'door'" :class="{ active: editor.tool.value === 'door' }" data-testid="editor-tool-door" @click="editor.tool.value = 'door'">
+          <NIcon :component="EnterOutline" />
+          <span>{{ copy.toolDoor }}</span>
         </button>
         <button type="button" :aria-pressed="editor.tool.value === 'light'" :class="{ active: editor.tool.value === 'light' }" data-testid="editor-tool-light" @click="editor.tool.value = 'light'">
           <NIcon :component="FlameOutline" />

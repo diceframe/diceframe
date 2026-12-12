@@ -670,6 +670,7 @@
 .editor-board-svg.editor-tool-token,
 .editor-board-svg.editor-tool-light { cursor: copy; }
 .editor-board-svg.editor-tool-wall { cursor: crosshair; }
+.editor-board-svg.editor-tool-door { cursor: crosshair; }
 
 .editor-sidebar {
   display: flex;

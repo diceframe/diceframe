@@ -11,6 +11,7 @@ from src.rulesets.dnd2024.features.resources import long_effect_active
 
 from .check_modes import condition_flags
 from .cover import cover_row
+from .spatial import door_overrides, first_blocking_wall, is_grid, position_of
 from .obscurement import (
     best_obscurement,
     effective_level,
@@ -229,6 +230,50 @@ def query_saving_throw_aura_bonus(
     return {"bonus": best.pop("bonus"), "sources": [best]}
 
 
+def wall_cover_row(
+    combat: Mapping[str, Any], observer_id: str, target_id: str,
+) -> dict[str, Any] | None:
+    """Total cover, when a sight-blocking wall breaks the line between two actors.
+
+    Cover is a relation, not a property: the same crate protects a goblin from
+    the archer and not from the rogue that walked around it.  A wall is the one
+    cover source the map itself can settle, so answering it needs both ends of
+    the line -- which is why this takes an observer, and why every consumer
+    that could name one does.
+
+    Only ``total`` can come out of a flat map.  Half and three-quarters are
+    "how much of the body the obstacle hides", which a line either crosses or
+    does not, so the geometry is only ever asked the question it can answer.
+    Total is also the top of the ladder, so there is nothing above it to
+    compare against: no merging with the declared or aura sources is needed.
+
+    ``None`` means "no wall decides this", and the caller keeps asking.
+    A grid actor with no position raises instead: that is a broken board, and
+    answering "no cover" for it would be the same fail-open this slice exists
+    to close.
+    """
+
+    if not observer_id or not target_id:
+        return None
+    if not is_grid(combat):
+        # Theater combat has no geometry to stand behind.
+        return None
+    board = combat.get("board")
+    if not isinstance(board, Mapping):
+        return None
+    wall = first_blocking_wall(
+        board,
+        position_of(combat, observer_id),
+        position_of(combat, target_id),
+        channel="sight",
+        doors=door_overrides(combat),
+    )
+    if wall is None:
+        return None
+    wall_id = str(wall.get("id") or "")
+    return cover_row("total", [f"wall:{wall_id}" if wall_id else "wall:segment"])
+
+
 def query_cover_record(
     combat: dict[str, Any],
     target: Mapping[str, Any],
@@ -242,6 +287,10 @@ def query_cover_record(
     Precedence: declared cover > zone cover > Smite of Protection aura > none.
     Takes pre-built aura snapshots instead of querying actor views, so no
     ``cover -> actor_view -> cover`` recursion cycle can occur.
+
+    Walls are not here on purpose: this query has no observer, and cover from a
+    wall is a relation between two creatures.  It is settled one level up, in
+    ``CombatEnvironmentMixin._cover_record``, which knows who is looking.
     """
 
     target_id = str(target.get("actor_id") or "")
@@ -421,11 +470,30 @@ class CombatEnvironmentMixin:
 
     def _cover_record(
         self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
+        *, observer_id: str = "",
     ) -> dict[str, Any]:
-        """The best cover this creature has right now: declared, zone, or aura."""
+        """The best cover this creature has right now.
+
+        ``observer_id`` is who is looking.  Cover is directional, so a caller
+        that knows who is attacking passes it and hears about walls; a caller
+        that does not (``cover_level``, the Hide precondition) keeps the
+        declared/zone/aura answers it has always had.
+
+        Precedence: wall geometry > declared cover > zone cover > Smite of
+        Protection aura > none.  A wall outranks a declaration on purpose: the
+        declaration branch below says no *derived* source may quietly overrule
+        the table, and a wall is not derived, it is the map.  A GM who wants a
+        wall-hidden target to be attackable opens the door or moves the wall --
+        declaring half cover is not a way to shoot through stone.
+        """
 
         target_id = str(target.get("actor_id") or "")
         side = str(target.get("side") or "")
+        wall = wall_cover_row(combat, observer_id, target_id)
+        if wall is not None:
+            # Total is the top of the ladder: nothing below it can improve the
+            # answer, so the auras are not even projected.
+            return wall
         declared = (combat.get("cover") or {}).get(target_id)
         needs_auras = (
             not isinstance(declared, dict)

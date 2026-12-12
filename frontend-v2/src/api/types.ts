@@ -1553,12 +1553,23 @@ export interface RulesetSpatialPosition {
   footprint?: RulesetGridFootprint
 }
 
-/** A blocking wall segment in cell space (anchor-to-anchor straight moves). */
+/**
+ * A wall segment in cell space (anchor-to-anchor straight moves).
+ *
+ * `blocks_movement` and `door_state` are server facts (S0-GEO7): a wall may be
+ * a hedge that stops the eye but not the feet, and a door may stand open. They
+ * are optional because a hand-written board names coordinates alone, and such a
+ * wall blocks -- the same default `normalize_board` applies on the server.
+ * `blocks_sight` is on the wire too but has no consumer here: this board draws
+ * movement, and the engine settles who can see whom.
+ */
 export interface RulesetGridWall {
   x0: number
   y0: number
   x1: number
   y1: number
+  blocks_movement?: boolean
+  door_state?: 'closed' | 'open' | 'locked'
 }
 
 /**

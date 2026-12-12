@@ -24,6 +24,14 @@ from typing import Any, Iterable, Mapping
 POSITION_MODE_GRID = "grid"
 DEFAULT_CELL_SIZE_FT = 5
 DISTANCE_METRIC = "dnd2024"
+#: The three states an FVTT door can be in (``CONST.WALL_DOOR_STATES``). The
+#: words are the normalised form; a board may arrive with the integers.
+DOOR_STATES = frozenset({"closed", "open", "locked"})
+_DOOR_STATE_BY_CODE = {0: "closed", 1: "open", 2: "locked"}
+#: What a wall can be asked to block. ``move`` is a creature walking through,
+#: ``sight`` is a line of vision or of effect. They are independent facts:
+#: Wall of Force stops the first and not the second, Wall of Thorns the reverse.
+WALL_CHANNELS = frozenset({"move", "sight"})
 _MAX_FOOTPRINT = 64
 _NEIGHBORS = tuple(
     (dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)
@@ -80,15 +88,36 @@ def normalize_board(raw: Any) -> dict[str, Any]:
     walls_raw = raw.get("walls") or []
     if not isinstance(walls_raw, list):
         raise SpatialError("INVALID_BOARD", "board.walls must be an array")
-    walls: list[dict[str, float]] = []
+    walls: list[dict[str, Any]] = []
     for index, wall in enumerate(walls_raw):
         if not isinstance(wall, Mapping):
             raise SpatialError("INVALID_BOARD", f"board.walls[{index}] must be an object")
         walls.append({
+            "id": str(wall.get("id") or ""),
             "x0": _finite(wall.get("x0"), "INVALID_BOARD", f"walls[{index}].x0"),
             "y0": _finite(wall.get("y0"), "INVALID_BOARD", f"walls[{index}].y0"),
             "x1": _finite(wall.get("x1"), "INVALID_BOARD", f"walls[{index}].x1"),
             "y1": _finite(wall.get("y1"), "INVALID_BOARD", f"walls[{index}].y1"),
+            # A wall that reached the board has already been decided to be a
+            # wall: a hand-written board names coordinates only, and the scene
+            # route carries every wall the GM placed, blocked or not. So the
+            # default is "blocks", which is what those two routes mean; sight
+            # is a new fact, and a board that predates it must not have it
+            # answered for.
+            "blocks_movement": _board_flag(
+                wall.get("blocks_movement"),
+                f"walls[{index}].blocks_movement", default=True,
+            ),
+            "blocks_sight": _board_flag(
+                wall.get("blocks_sight"),
+                f"walls[{index}].blocks_sight", default=False,
+            ),
+            "door": _board_flag(
+                wall.get("door"), f"walls[{index}].door", default=False,
+            ),
+            "door_state": _board_door_state(
+                wall.get("door_state"), f"walls[{index}].door_state",
+            ),
         })
     return {
         "id": scene_ref,
@@ -113,6 +142,46 @@ def _scene_revision(raw: Mapping[str, Any]) -> dict[str, int]:
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return {"scene_revision": value}
     return {}
+
+
+def _board_flag(value: Any, path: str, *, default: bool) -> bool:
+    """One board boolean, or the default its contract implies.
+
+    ``None`` is "the board predates this field", not "false": a hand-written
+    board and one built by the scene route mean different things by omission,
+    which is why the caller names the default instead of this function picking
+    a safe-sounding one.
+    """
+
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    raise SpatialError("INVALID_BOARD", f"board.{path} must be a boolean")
+
+
+def _board_door_state(value: Any, path: str) -> str:
+    """Normalise a door state to ``closed`` / ``open`` / ``locked``.
+
+    The integers are FVTT's ``CONST.WALL_DOOR_STATES``; a board may already
+    speak the words. An unknown state is refused rather than defaulted: it
+    decides whether the party can walk through a door, and guessing there is
+    the difference between a locked door and an open one.
+    """
+
+    if value is None:
+        return "closed"
+    if isinstance(value, str):
+        if value in DOOR_STATES:
+            return value
+        raise SpatialError("INVALID_BOARD", f"board.{path} is not a door state")
+    if isinstance(value, bool):
+        raise SpatialError("INVALID_BOARD", f"board.{path} must be a door state")
+    if isinstance(value, int):
+        state = _DOOR_STATE_BY_CODE.get(value)
+        if state is not None:
+            return state
+    raise SpatialError("INVALID_BOARD", f"board.{path} must be a door state")
 
 
 def normalize_position(raw: Any, board: Mapping[str, Any]) -> dict[str, Any]:
@@ -320,18 +389,109 @@ def _segments_cross(
     return False
 
 
-def wall_blocks(board: Mapping[str, Any], start: Mapping[str, Any], end: Mapping[str, Any]) -> bool:
-    """Whether the straight segment between two anchors crosses a wall."""
+def wall_blocks(
+    board: Mapping[str, Any], start: Mapping[str, Any], end: Mapping[str, Any],
+    *, channel: str, doors: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether the segment between two anchors is blocked, on one channel.
+
+    ``channel`` is which crossing is being asked about -- ``"move"`` for a
+    creature walking, ``"sight"`` for a line of vision or of effect. It is
+    required rather than defaulted because the two answers are independent
+    facts: an invisible Wall of Force stops movement and not sight, a Wall of
+    Thorns the other way round, and a caller that forgot to say which one it
+    meant would silently get an answer about the wrong one.
+
+    ``doors`` is the in-combat overlay (``combat["doors"]``): the GM opens a
+    door mid-fight, and the board itself is the frozen start-of-combat
+    snapshot. State is allowed to stack on the board; geometry is not, so the
+    overlay maps a wall id to a state and nothing else.
+
+    An open door blocks neither. FVTT sets every restriction of a door to
+    "none" while it is open; that is a fact about the door, not a fifth
+    channel, so it is answered here once instead of in each caller.
+    """
+
+    return first_blocking_wall(
+        board, start, end, channel=channel, doors=doors,
+    ) is not None
+
+
+def first_blocking_wall(
+    board: Mapping[str, Any], start: Mapping[str, Any], end: Mapping[str, Any],
+    *, channel: str, doors: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any] | None:
+    """The wall on this segment that blocks the channel, or ``None``.
+
+    The wall itself, not a boolean, because the callers usually have a second
+    question about *which* one: cover names it in its sources, and a refusal
+    reads differently when it can point at the obstacle.  A segment can cross
+    several walls; the first in board order is the one reported, which is
+    enough for both of those uses and keeps the answer independent of the
+    order walls were saved in.
+    """
 
     ax, ay = _anchor(start)
     bx, by = _anchor(end)
+    overrides = _normalised_doors(doors)
     for wall in board.get("walls") or []:
+        if not _blocks_on_channel(wall, channel, overrides):
+            continue
         if _segments_cross(
             ax, ay, bx, by,
             float(wall["x0"]), float(wall["y0"]), float(wall["x1"]), float(wall["y1"]),
         ):
-            return True
-    return False
+            return wall
+    return None
+
+
+def door_overrides(combat: Mapping[str, Any]) -> dict[str, str]:
+    """The door states changed during this combat, keyed by wall id.
+
+    Only states the rules can name survive: a malformed entry is dropped
+    rather than guessed, which leaves the board's own state in force.
+    """
+
+    return _normalised_doors(combat.get("doors"))
+
+
+def _normalised_doors(raw: Any) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        return {}
+    return {
+        str(wall_id): str(state)
+        for wall_id, state in raw.items()
+        if isinstance(state, str) and state in DOOR_STATES
+    }
+
+
+def _effective_door_state(
+    wall: Mapping[str, Any], doors: Mapping[str, str],
+) -> str:
+    """The state in force: the combat overlay wins over the frozen board."""
+
+    wall_id = str(wall.get("id") or "")
+    if wall_id:
+        state = doors.get(wall_id)
+        if state is not None:
+            return state
+    return str(wall.get("door_state") or "closed")
+
+
+def _blocks_on_channel(
+    wall: Mapping[str, Any], channel: str, doors: Mapping[str, str],
+) -> bool:
+    """Whether this one wall blocks the named channel right now."""
+
+    if channel not in WALL_CHANNELS:
+        raise SpatialError("INVALID_CHANNEL", f"unknown wall channel: {channel}")
+    if wall.get("door") and _effective_door_state(wall, doors) == "open":
+        return False
+    if channel == "move":
+        # 缺省 true：能进 board 的两条路径（手写坐标、场景装配）在到达这里
+        # 之前都已判定过「这是一堵挡路的墙」。
+        return bool(wall.get("blocks_movement", True))
+    return bool(wall.get("blocks_sight", False))
 
 
 def move_cost_ft(
@@ -429,7 +589,9 @@ def check_move(
                 "GRID_MOVE_CELL_OCCUPIED",
                 f"target cell {cell} is occupied by {claimed[cell]}",
             )
-    if wall_blocks(board, start, target):
+    if wall_blocks(
+        board, start, target, channel="move", doors=door_overrides(combat),
+    ):
         raise SpatialError("GRID_MOVE_BLOCKED_BY_WALL", "a wall blocks this move")
     cost = move_cost_ft(combat, actor_id, target)
     # S0-MM9C：一段位移可以"走 30 尺只扣 10 尺"。`charge_ft` 是实际扣费，
@@ -520,9 +682,21 @@ def view(combat: Mapping[str, Any]) -> dict[str, Any]:
     """The grid portion of one gameplay view (board + one authority per actor)."""
 
     board = combat.get("board")
+    overrides = door_overrides(combat)
+    projected = dict(board) if isinstance(board, Mapping) else None
+    if projected is not None and overrides:
+        # The projection answers with the state in force, not the frozen one:
+        # a GM who opened the door must not read "closed" off the board next
+        # to the combat that records the change. Only the walls the overlay
+        # actually names are rewritten, so every other wall keeps its shape.
+        projected["walls"] = [
+            {**wall, "door_state": _effective_door_state(wall, overrides)}
+            if str(wall.get("id") or "") in overrides else wall
+            for wall in projected.get("walls") or []
+        ]
     positions = combat.get("spatial_position") or {}
     return {
-        "board": dict(board) if isinstance(board, Mapping) else None,
+        "board": projected,
         "spatial_position": {
             str(actor): dict(value)
             for actor, value in positions.items()
@@ -657,6 +831,7 @@ def forced_target_cell(
     origin_x = int(current.get("x", 0) or 0)
     origin_y = int(current.get("y", 0) or 0)
     target = {"x": origin_x, "y": origin_y}
+    doors = door_overrides(combat)
     for step in range(1, steps + 1):
         candidate = {
             "x": origin_x + sx * step,
@@ -667,7 +842,9 @@ def forced_target_cell(
             break
         if _occupied_by_other(combat, actor_id, candidate):
             break
-        if wall_blocks(board, current, candidate):
+        if wall_blocks(
+            board, current, candidate, channel="move", doors=doors,
+        ):
             break
         target = {"x": candidate["x"], "y": candidate["y"]}
     return target
@@ -742,6 +919,7 @@ def automatic_move_target(
         return None
     if wall_blocks(
         board, {**start, "footprint": footprint}, {**best, "footprint": footprint},
+        channel="move", doors=door_overrides(combat),
     ):
         # The grid move validator checks the straight start -> target segment;
         # a stepwise path that crosses a wall end-to-end is not a legal move.
@@ -754,6 +932,7 @@ def _greedy_step(
     current: Mapping[str, Any], goal: Mapping[str, Any], footprint: Any,
 ) -> dict[str, int] | None:
     here = chebyshev(current, goal)
+    doors = door_overrides(combat)
     options: list[tuple[int, int, int, int, dict[str, int]]] = []
     for dx, dy in _NEIGHBORS:
         cell = {
@@ -768,7 +947,9 @@ def _greedy_step(
             continue
         if _occupied_by_other(combat, actor_id, cell):
             continue
-        if wall_blocks(board, current, cell):
+        if wall_blocks(
+            board, current, cell, channel="move", doors=doors,
+        ):
             continue
         # Prefer straight over diagonal, then a stable ordering.
         options.append((distance, abs(dx) + abs(dy), dx, dy, {
@@ -831,6 +1012,20 @@ def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
 
     x, y = _anchor(position)
     return {"x": x, "y": y}
+
+
+def point_as_position(point: Mapping[str, Any]) -> dict[str, float]:
+    """A free-standing point (a cell centre) in the shape wall queries take.
+
+    Wall queries are fed ``spatial_position`` entries -- a cell index plus a
+    footprint, whose anchor is *the footprint's centre*.  An area origin is
+    already a centre, so it is wrapped as a 1x1 footprint sitting half a cell
+    back from itself.  The half cell is why this helper exists: written by hand
+    at a call site, a ray quietly starts half a cell off, and no test that only
+    ever uses a 1x1 token centred on the line would notice.
+    """
+
+    return {"x": float(point["x"]) - 0.5, "y": float(point["y"]) - 0.5}
 
 
 #: Fields that describe an area's shape.  A zone keeps them flat (that is what

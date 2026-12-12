@@ -8,3 +8,6 @@
   condition_arguments_invalid: "action must be apply or remove, and condition must not be empty"
   condition_catalog_unavailable: "This ruleset exposes no conditions the GM can hand out"
   unknown_condition: "%{condition} is not a rulebook condition"
+  door_gm_only: "Only the game master can open or close a door"
+  door_combat_inactive: "Doors can only be opened or closed during combat"
+  door_not_found: "%{wall} is not a door on this board"

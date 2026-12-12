@@ -224,6 +224,26 @@ def _reduce_obscurement_declared(
         }
 
 
+def _reduce_door_changed(
+    snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
+) -> None:
+    """Layer one door's new state over the frozen board.
+
+    The board never changes: it is the start-of-combat snapshot, and a replay
+    that rewrote it would depend on the order the GM happened to open doors
+    in. What changes is this overlay, keyed by the wall's own identity.
+    """
+
+    combat = snapshot["ruleset_state"]["combat"]
+    wall_id = str(event.get("wall_id") or "")
+    state = str(event.get("state") or "")
+    if not wall_id or state not in spatial.DOOR_STATES:
+        # 畸形事件不能给出一扇"不存在的门"或一个叫不出的状态；board 就是
+        # 冻结输入，忽略它等于那扇门保持原样。
+        return
+    combat.setdefault("doors", {})[wall_id] = state
+
+
 SPATIAL_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.movement.granted": _reduce_movement_granted,
     "dnd2024.position.changed": _reduce_position_changed,
@@ -234,4 +254,5 @@ SPATIAL_HANDLERS: dict[str, EventHandler] = {
     "dnd2024.zone.moved": _reduce_zone_moved,
     "dnd2024.zone.settled": _reduce_zone_settled,
     "dnd2024.obscurement.declared": _reduce_obscurement_declared,
+    "dnd2024.door.changed": _reduce_door_changed,
 }

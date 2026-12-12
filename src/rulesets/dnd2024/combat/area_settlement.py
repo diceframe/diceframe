@@ -325,16 +325,64 @@ def _candidates(
     other way round is how a holder outside the zone still triggered a save for
     everyone inside, and how the cloud poisoned its occupants on a stranger's
     turn.  Geometry stays where it was: :func:`obscurement.zone_members`.
+
+    Being inside the template and being reachable from its origin are then
+    two different questions, and only the second one decides whether the
+    settlement happens: see :func:`_within_line_of_effect`.
     """
 
     members = zone_members(combat, zone)
     if trigger == "enter" or trigger in HOLDER_TRIGGERS:
         # 进入是移动者本人的事实；持有者边界是"谁的回合"的事实。两者都只有
         # 一个人，而且必须是**真的在圈里**的那个人。
-        return [actor for actor in members if actor == holder_id]
-    if trigger == "on_create":
-        return members
-    return []
+        picked = [actor for actor in members if actor == holder_id]
+    elif trigger == "on_create":
+        picked = members
+    else:
+        return []
+    return _within_line_of_effect(combat, zone, picked)
+
+
+def _within_line_of_effect(
+    combat: dict[str, Any], zone: dict[str, Any], candidates: list[str],
+) -> list[str]:
+    """Who the area's effect can actually reach from its origin.
+
+    XPHB: an effect expands from its origin in straight lines, and a location
+    no unblocked line reaches is not part of the area.  The obstacle that
+    blocks such a line is one that grants Total Cover -- and E2 settled that,
+    in this engine, "blocks sight" *is* "grants Total Cover".  So this asks the
+    sight channel of the same ``first_blocking_wall``, rather than inventing a
+    second obstacle model that would eventually disagree with the first.
+
+    A sphere overlaps the far side of a wall; the effect does not spread there.
+    The line is drawn to the token's centre, the same point cover and range
+    already use: an engine that judged a large creature's edge here but its
+    centre there would answer "hittable but not covered" about one wall.
+
+    Without a board or an origin there is nothing to draw a line with.
+    ``area_intersects_position`` already refuses a grid area that has no
+    origin, so the guard is a guard and not a second rule -- and it leans the
+    same way as the rest of this function: unanswerable is never "nobody is
+    affected".
+    """
+
+    if not candidates or not spatial.is_grid(combat):
+        return candidates
+    board = combat.get("board")
+    origin = zone.get("origin_point")
+    if not isinstance(board, Mapping) or not isinstance(origin, Mapping):
+        return candidates
+    doors = spatial.door_overrides(combat)
+    start = spatial.point_as_position(origin)
+    return [
+        actor_id
+        for actor_id in candidates
+        if spatial.first_blocking_wall(
+            board, start, spatial.position_of(combat, actor_id),
+            channel="sight", doors=doors,
+        ) is None
+    ]
 
 
 def _subjects(
