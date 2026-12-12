@@ -5,7 +5,7 @@
 1. **时钟停在事发那一分钟**，不是目的地。
 2. **位置是最后经过的节点**，不是编造的「路上」地点。
 3. **只记走过的路**：没到过的边不算 known。
-4. **`halted` 只用于呈现**，续行是新的旅行（同一天拆两程各掷一次，是预期行为）。
+4. **`halt` 是一个开放场景**，不是快照；结束它只能靠显式 ``travel.resume``。
 5. **旅程时间含营地**：48 小时行军是六天，不是两天。
 
 这些用例不碰判据（在 ``rhythm`` 与 ``roll_leg`` 的用例里），只碰接线与写入。
@@ -99,7 +99,7 @@ def test_a_hit_stops_the_clock_at_that_minute() -> None:
     result = _walk(instance, "mill", _Scripted([0.0, 0.5]))
 
     assert result["ok"], result
-    halt = result["journey"]["halted"]
+    halt = result["journey"]["halt"]
     assert halt is not None
     assert halt["remaining_minutes"] > 0
     assert _clock(instance) == halt["at"]
@@ -134,16 +134,18 @@ def test_the_leg_still_carries_the_whole_route() -> None:
     assert event["route"] == ["pier", "beacon", "mill"]
     assert event["minutes"] == 150
     assert event["segments"] == 1
-    assert event["hit"]["at"] == 150
-    assert event["hit"]["at_ref"] == "beacon"
+    assert event["halt"]["at"] == 150
+    assert event["halt"]["at_ref"] == "beacon"
+    # 闸门的出处不在停点里：停点是"站在哪"，不是"为什么站住"。
+    assert "trigger" not in event["halt"]
+    assert event["trigger"]["segment"] == 0
 
 
-def test_road_time_spent_before_the_halt_still_counts() -> None:
-    """停在半路时，路上已经耽误的时间也在时钟里。
+def test_the_scene_cost_is_not_charged_at_the_stop() -> None:
+    """停在半路时，时钟只走到事发那一刻；场景自己的耗时留到 resume 再结算。
 
-    段 0 安静但遇上一段烂泥路（内置表 ``clay_road``，120 分钟），段 1 出事停下。
-    时钟 = 事发分钟 + 已经花掉的路面时间；``remaining_minutes`` 只算没走的路，
-    不含那 120 分钟——否则「还剩多久」会为一段已经走完的路重复计价。
+    S10 之前「路上出的事」会在段内悄悄把时钟往前推，于是停点的时间与场景的代价
+    互相污染。现在一次停点只发生一件事：走到那里，站住，等桌面处理。
     """
 
     instance = _instance("u1")
@@ -153,13 +155,14 @@ def test_road_time_spent_before_the_halt_still_counts() -> None:
     result = _walk(instance, "mill", _Scripted([0.99, 0.0, 0.5], d100=[50]))
 
     assert result["ok"], result
-    extra = int(result["travel"]["extra_minutes"])
-    assert extra == 120
-    halt = result["journey"]["halted"]
+    halt = result["journey"]["halt"]
+    # 段 1 内取点：120 + 1 + 0.5×178 ≈ 210 分钟处停下。
+    assert halt["at"] == 210
     assert halt["at_ref"] == "beacon"
-    assert halt["at"] == 210 + extra
     assert halt["remaining_minutes"] == 90
-    assert _clock(instance) == before + 210 + extra
+    # 场景的耗时挂在回执上，没有提前进时钟。
+    assert int(result["travel"]["scene_minutes"]) >= 0
+    assert _clock(instance) == before + 210
 
 
 def test_a_quiet_walk_has_no_halt() -> None:
@@ -168,7 +171,7 @@ def test_a_quiet_walk_has_no_halt() -> None:
     result = _walk(instance, "mill", _Quiet())
 
     assert result["ok"], result
-    assert result["journey"]["halted"] is None
+    assert result["journey"]["halt"] is None
     assert _clock(instance) == 300
     assert _location(instance) == "mill"
     assert _known(instance, "beacon", "mill") is True
@@ -209,7 +212,7 @@ def test_nights_are_counted_as_days() -> None:
 
 
 # ----------------------------------------------------------------------
-# 坏 halted 被拒绝
+# 坏 halt 被拒绝
 # ----------------------------------------------------------------------
 
 
@@ -228,7 +231,9 @@ def test_a_halt_past_the_walk_is_refused() -> None:
     )
     assert resolved["ok"], resolved
     event = _completed(resolved)
-    event["halted"] = {"at": 9999, "at_ref": "beacon", "remaining_minutes": 0}
+    event["halt"] = {
+        **event["halt"], "at": 9999, "at_ref": "beacon", "remaining_minutes": 0,
+    }
 
     with pytest.raises(EventBatchError):
         RUNTIME.apply_event_batch(instance, resolved["event_batch"])
@@ -242,7 +247,9 @@ def test_a_halt_without_a_place_is_refused() -> None:
     )
     assert resolved["ok"], resolved
     event = _completed(resolved)
-    event["halted"] = {"at": 1, "at_ref": "", "remaining_minutes": 299}
+    event["halt"] = {
+        **event["halt"], "at": 1, "at_ref": "", "remaining_minutes": 299,
+    }
 
     with pytest.raises(EventBatchError):
         RUNTIME.apply_event_batch(instance, resolved["event_batch"])
@@ -257,13 +264,15 @@ def test_a_halt_off_the_route_is_refused() -> None:
     assert resolved["ok"], resolved
     event = _completed(resolved)
     # 位置若不在计划路线上，时钟说停在半路、位置却在别处：两份账互相矛盾。
-    event["halted"] = {"at": 150, "at_ref": "isle", "remaining_minutes": 150}
+    event["halt"] = {
+        **event["halt"], "at": 150, "at_ref": "isle", "remaining_minutes": 150,
+    }
 
     with pytest.raises(EventBatchError, match="not on the route"):
         RUNTIME.apply_event_batch(instance, resolved["event_batch"])
 
 
-def test_a_hit_without_a_halt_is_refused() -> None:
+def test_a_halt_without_a_scene_is_refused() -> None:
     instance = _instance("u1")
     resolved = RUNTIME.resolve_intent(
         instance, _intent("mill"), _Scripted([0.0, 0.5]),
@@ -271,24 +280,10 @@ def test_a_hit_without_a_halt_is_refused() -> None:
     )
     assert resolved["ok"], resolved
     event = _completed(resolved)
-    event.pop("halted")
+    event["halt"].pop("scene")
 
-    # 有遭遇却抵达：一份回执里装着两件互斥的事。
-    with pytest.raises(EventBatchError, match="must stop the walk"):
-        RUNTIME.apply_event_batch(instance, resolved["event_batch"])
-
-
-def test_a_halt_before_its_own_hit_is_refused() -> None:
-    instance = _instance("u1")
-    resolved = RUNTIME.resolve_intent(
-        instance, _intent("mill"), _Scripted([0.0, 0.5]),
-        travel={"network": _line(), "origin": "pier", "start_minutes": 0, "markers": {}},
-    )
-    assert resolved["ok"], resolved
-    event = _completed(resolved)
-    event["halted"] = {"at": 10, "at_ref": "beacon", "remaining_minutes": 290}
-
-    with pytest.raises(EventBatchError, match="precedes its own hit"):
+    # 停点必须带着"队伍停在什么场景里"：一个只有分钟和地点的停点是快照，不是场景。
+    with pytest.raises(EventBatchError, match="no scene"):
         RUNTIME.apply_event_batch(instance, resolved["event_batch"])
 
 
@@ -299,11 +294,17 @@ def test_the_halt_lands_in_the_replayed_state() -> None:
 
     assert result["ok"], result
     journey = ruleset_runtime.state(instance)["journey"]
-    assert journey["halted"] == {
-        "at": 150, "at_ref": "beacon", "remaining_minutes": 150,
-        # 边内进度：beacon→mill 的 12 英里里走了 4.5，剩 7.5 英里 = 150 分钟。
-        "edge": {
-            "from": "beacon", "to": "mill",
-            "walked_miles": 4.5, "walked_minutes": 90,
-        },
+    halt = journey["halt"]
+    assert halt["at"] == 150
+    assert halt["at_ref"] == "beacon"
+    assert halt["remaining_minutes"] == 150
+    # 边内进度：beacon→mill 的 12 英里里走了 4.5，剩 7.5 英里 = 150 分钟。
+    assert halt["edge"] == {
+        "from": "beacon", "to": "mill",
+        "walked_miles": 4.5, "walked_minutes": 90,
     }
+    # 场景块只有身份、出处、题眼、在场者与状态：代价与写入在回执上。
+    assert set(halt["scene"]) == {
+        "occurrence_id", "source", "id", "premise", "present", "status",
+    }
+    assert halt["scene"]["status"] == "open"

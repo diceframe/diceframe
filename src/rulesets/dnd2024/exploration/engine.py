@@ -61,7 +61,7 @@ from src.rulesets.dnd2024.exploration.event_tables import (
     JourneyContent,
     roll_leg_for_instance,
 )
-from src.rulesets.dnd2024.exploration.halted import validate_halted
+from src.rulesets.dnd2024.exploration.halted import validate_halt
 from src.rulesets.dnd2024.exploration.journey import (
     TRAVEL_INTENT_TYPE,
     LegRoll,
@@ -835,15 +835,19 @@ class Dnd2024ExplorationEngine:
                 leg = self._roll_leg(instance, plan, rng)
             except TravelRefusal as exc:
                 return {"ok": False, "code": "INVALID_INTENT", "error": str(exc)}
-            # 遭遇把这一程停在事发那一刻：时钟只走到 hit.at，位置只到 at_ref。
-            stop = int(leg.hit["at"]) if isinstance(leg.hit, Mapping) else None
+            halt = dict(leg.halt) if isinstance(leg.halt, Mapping) else None
+            if halt is not None:
+                edge = plan.edge_at(int(halt.get("at", 0) or 0))
+                if edge is not None:
+                    halt["edge"] = edge
             events: list[dict[str, Any]] = [{
                 "type": "intent.submitted", "intent_type": TRAVEL_INTENT_TYPE,
                 "actor_id": plan.actor_id,
                 "submitted_by": str(intent.get("submitted_by") or ""),
             }, plan.event(
-                rolled=leg.rolled, triggered=leg.triggered, hit=leg.hit,
-                events=leg.events, extra_minutes=leg.extra_minutes, stop=stop,
+                rolled=leg.rolled, triggered=leg.triggered, halt=halt,
+                scene_minutes=leg.scene_minutes, world_ops=leg.world_ops,
+                trigger=leg.trigger,
             )]
             return {
                 "ok": True, "events": events,
@@ -860,19 +864,17 @@ class Dnd2024ExplorationEngine:
                     # composition root remembers each leg as one known road,
                     # and only the plan knows which roads those were.
                     "route": list(plan.route),
-                    "minutes": (plan.minutes if stop is None else int(stop))
-                    + int(leg.extra_minutes),
+                    "minutes": int(halt["at"]) if halt is not None else plan.minutes,
                     "segments": plan.segments,
                     "destination_marker": plan.marker,
                     "rolled": leg.rolled,
                     "triggered": leg.triggered,
-                    "hit": leg.hit,
-                    "halted": events[1].get("halted"),
-                    "events": [dict(item) for item in leg.events],
-                    "extra_minutes": leg.extra_minutes,
-                    "world_ops": [
-                        dict(op) for item in leg.events for op in item.get("ops") or []
-                    ],
+                    "halt": halt,
+                    # 场景的代价与事实写入跟着回执走，不塞进 ``halt.scene``：
+                    # 停点只是一个队伍站在里面的地方。
+                    "scene_minutes": int(leg.scene_minutes),
+                    "world_ops": [dict(op) for op in leg.world_ops],
+                    "trigger": dict(leg.trigger) if leg.trigger is not None else None,
                 },
             }
         if str(intent.get("type") or "") == "exploration.activate_item":
@@ -1420,35 +1422,16 @@ class Dnd2024ExplorationEngine:
             "triggered": triggered,
             "destination": str(event.get("destination_marker") or ""),
             # 总是有这个键：读者不必区分"走到终点"与"旧存档没这个字段"。
-            "halted": None,
+            "halt": None,
         }
-        hit = event.get("hit")
-        if isinstance(hit, Mapping):
-            # 形状白名单 + 类型校验：事件可以被外部直接构造，而 director 会
-            # 拿 ``hit`` 重建判定对象，一个字符串 danger 会在叙事回合里抛。
-            segment = hit.get("segment")
-            if isinstance(segment, bool) or not isinstance(segment, int):
-                raise EventBatchError("journey hit segment is invalid")
-            if not 0 <= segment < rolled:
-                raise EventBatchError("journey hit is outside the rolled segments")
-            try:
-                journey["hit"] = {
-                    "segment": segment,
-                    "danger": float(hit.get("danger") or 0.0),
-                    "chance": float(hit.get("chance") or 0.0),
-                    "roll": float(hit.get("roll") or 0.0),
-                    "reason": str(hit.get("reason") or ""),
-                    "at": int(hit.get("at") or 0),
-                    "at_ref": str(hit.get("at_ref") or ""),
-                }
-            except (TypeError, ValueError):
-                raise EventBatchError("journey hit numbers are invalid") from None
-        halted = validate_halted(
-            event.get("halted"), limit=int(event.get("minutes", 0) or 0),
-            route=event.get("route") or (), hit=journey.get("hit"),
+        # 一次停走只有一种形状。随机遭遇与预设遭遇都走这里，二者都不再各带
+        # 一份"判定记录"，所以这里没有第二个分支要互斥。
+        halt = validate_halt(
+            event.get("halt"), limit=int(event.get("minutes", 0) or 0),
+            route=event.get("route") or (),
         )
-        if halted is not None:
-            journey["halted"] = halted
+        if halt is not None:
+            journey["halt"] = halt
         snapshot["ruleset_state"]["journey"] = journey
 
     def _companion_canonical(self, snapshot: dict[str, Any], companion_id: str) -> dict[str, Any]:

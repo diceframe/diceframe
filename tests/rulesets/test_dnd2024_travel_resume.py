@@ -54,7 +54,7 @@ def test_a_halt_records_the_miles_walked_into_the_edge() -> None:
     )
     # 15 英里 = 300 分钟；停在 150 分钟 = beacon（60 分钟）之后又走了 90 分钟，
     # 3 mph 即 4.5 英里。
-    assert event["halted"]["edge"] == {
+    assert event["halt"]["edge"] == {
         "from": "beacon", "to": "mill",
         "walked_miles": 4.5, "walked_minutes": 90,
     }
@@ -132,7 +132,7 @@ def test_a_halt_on_a_node_carries_no_edge() -> None:
     result = _walk(instance, "mill", _Scripted([0.0, 0.199]))
 
     assert result["ok"], result
-    halt = result["journey"]["halted"]
+    halt = result["journey"]["halt"]
     assert halt["at"] == 60
     assert halt["at_ref"] == "beacon"
     assert "edge" not in halt
@@ -154,7 +154,7 @@ def test_a_stop_inside_a_camp_does_not_add_miles() -> None:
         item for item in resolved["event_batch"]["events"]
         if item["type"] == "dnd2024.travel.completed"
     )
-    halt = event["halted"]
+    halt = event["halt"]
     assert halt["at"] == 720
     # 营地不产生里程：行军分钟仍是 480，24 英里，而不是按旅程时间折算的 32.7。
     assert halt["edge"] == {
@@ -184,7 +184,7 @@ def test_a_resume_for_another_road_is_ignored_not_refused() -> None:
 
 
 def test_the_preview_charges_what_the_walk_charges() -> None:
-    """预览不能是第二套账：带 resume 时 mill 从 4 小时变 2 小时。"""
+    """预览不能是第二套账：带 resume 时 mill 只剩没走过的那段路。"""
 
     instance = _instance("u1")
     apply_world_ops(
@@ -194,10 +194,11 @@ def test_the_preview_charges_what_the_walk_charges() -> None:
     base = {"network": _line(), "origin": "beacon", "start_minutes": 0, "markers": {}}
     resume = {"from": "beacon", "to": "mill", "walked_miles": 4.5}
 
-    def hours(travel):
+    def minutes(travel):
         options = travel_options(instance, travel)
         row = next(item for item in options["destinations"] if item["ref"] == "mill")
-        return row["estimate"]["value"]
+        return row["minutes"]
 
-    assert hours(dict(base)) == 4
-    assert hours({**base, "resume": resume}) == 2
+    # 12 英里 = 240 分钟；已走 4.5 英里，只剩 7.5 英里 = 150 分钟。
+    assert minutes(dict(base)) == 240
+    assert minutes({**base, "resume": resume}) == 150

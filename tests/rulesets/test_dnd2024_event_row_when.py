@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 
 from src.rulesets.dnd2024.encounters.events import (
-    EventTable,
+    EncounterTable,
     EventTableError,
     is_night,
     sample_event,
@@ -44,8 +44,8 @@ def _row(roll: tuple[int, int], event_id: str, **extra: object) -> dict:
     return {"roll": list(roll), "id": event_id, "premise": "Something is here.", **extra}
 
 
-def _table(rows: list[dict]) -> EventTable:
-    return EventTable.from_entity({
+def _table(rows: list[dict]) -> EncounterTable:
+    return EncounterTable.from_entity({
         "kind": "event_table",
         "id": "test_events",
         "tiers": [{"id": "1-4", "levels": [1, 4]}],
@@ -182,15 +182,31 @@ def test_is_night_boundaries(minute: int, expected: bool) -> None:
 
 def test_roll_leg_judges_night_by_the_segment_start() -> None:
     rows = [
-        _row((1, 100), "quiet_road"),
-        _row((1, 100), "night_camp", when={"time": "night"}),
+        _row((1, 100), "day_road"),
+        _row((1, 100), "night_road", when={"time": "night"}),
     ]
     table = _table(rows)
-    # 03:00 出发，走一小时：这一段整段都在夜里。
+    # 03:00 出发，走一小时：这一段整段都在夜里，所以覆盖行胜出。
     leg = roll_leg(
-        _pulse(), EncounterTrace(), RecordingRng(d100=[10]),
-        segments=1, events=table, event_environment="forest",
+        _pulse(), EncounterTrace(), RecordingRng(gates=[0.0], d100=[10]),
+        segments=1, table=table, environment="forest",
         start_minutes=180, total_minutes=60, nodes=("a", "b"), node_minutes=(0, 60),
     )
 
-    assert leg.events[0]["id"] == "night_camp"
+    assert leg.halt is not None
+    assert leg.halt["scene"]["id"] == "night_road"
+
+
+def test_the_same_road_by_day_is_the_fallback_row() -> None:
+    rows = [
+        _row((1, 100), "day_road"),
+        _row((1, 100), "night_road", when={"time": "night"}),
+    ]
+    leg = roll_leg(
+        _pulse(), EncounterTrace(), RecordingRng(gates=[0.0], d100=[10]),
+        segments=1, table=_table(rows), environment="forest",
+        start_minutes=600, total_minutes=60, nodes=("a", "b"), node_minutes=(0, 60),
+    )
+
+    assert leg.halt is not None
+    assert leg.halt["scene"]["id"] == "day_road"

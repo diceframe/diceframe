@@ -258,8 +258,8 @@ def _resume(instance: Any) -> dict[str, Any] | None:
     """
 
     journey = ruleset_runtime.state(instance).get("journey")
-    halted = journey.get("halted") if isinstance(journey, Mapping) else None
-    edge = halted.get("edge") if isinstance(halted, Mapping) else None
+    halt = journey.get("halt") if isinstance(journey, Mapping) else None
+    edge = halt.get("edge") if isinstance(halt, Mapping) else None
     if not isinstance(edge, Mapping):
         return None
     head = str(edge.get("from") or "").strip()
@@ -350,7 +350,7 @@ def commit_travel(
             "rolled": int(leg.get("rolled", 0) or 0),
             "triggered": int(leg.get("triggered", 0) or 0),
             "destination": str(leg.get("destination_marker") or ""),
-            "halted": leg.get("halted"),
+            "halt": leg.get("halt"),
         },
     }
 
@@ -624,9 +624,9 @@ def _write_world(
     # place it actually reached, and the roads beyond that are not walked yet.
     # The place is always a node the route already had -- no invented stop.
     landed = destination
-    halted = leg.get("halted")
-    if isinstance(halted, Mapping):
-        at_ref = str(halted.get("at_ref") or "").strip()
+    halt = leg.get("halt")
+    if isinstance(halt, Mapping):
+        at_ref = str(halt.get("at_ref") or "").strip()
         if at_ref and at_ref in route:
             landed = at_ref
             route = route[: route.index(at_ref) + 1]

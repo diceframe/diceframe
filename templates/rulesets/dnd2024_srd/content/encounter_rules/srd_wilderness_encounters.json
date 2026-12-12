@@ -1,0 +1,389 @@
+{
+  "schema_version": 1,
+  "kind": "event_table",
+  "id": "srd_wilderness_encounters",
+  "source_ref": "homebrew:composed-from-srd-monsters",
+  "automation_level": "deterministic",
+  "note": "One d100 is the opening of one scene. A row says what is there to be met -- a herd, a washed-out ford, a gallows -- and never whether it must be fought. Rows with no creatures are scenes too: the road stopping the party is the roll, not the roster.",
+  "tiers": [
+    {
+      "id": "1-4",
+      "levels": [
+        1,
+        4
+      ]
+    }
+  ],
+  "environments": {
+    "forest": {
+      "1-4": [
+        {
+          "roll": [
+            1,
+            4
+          ],
+          "id": "deer_crossing",
+          "premise": "A doe steps out of the fern and stands in the road, deciding whether you are worse than the trees.",
+          "present": [
+            {
+              "creature": "deer",
+              "dice": "2d6"
+            }
+          ]
+        },
+        {
+          "roll": [
+            5,
+            9
+          ],
+          "id": "wolf_carcass",
+          "premise": "A carcass has dragged them out of the treeline, and the herd they were stalking has not gone far.",
+          "present": [
+            {
+              "creature": "wolf",
+              "dice": "2d4"
+            }
+          ],
+          "again": {
+            "premise": "The pack has a leader now, and it is not a wolf.",
+            "present": [
+              {
+                "creature": "dire-wolf",
+                "dice": "1"
+              },
+              {
+                "creature": "wolf",
+                "dice": "2d4"
+              }
+            ]
+          }
+        },
+        {
+          "roll": [
+            10,
+            13
+          ],
+          "id": "web_choked_hollow",
+          "premise": "Web-choked hollow strung between two trunks, and the webs are fresh.",
+          "present": [
+            {
+              "creature": "giant-wolf-spider",
+              "dice": "1d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            14,
+            17
+          ],
+          "id": "sow_and_young",
+          "premise": "A sow with young: she charges before she counts.",
+          "present": [
+            {
+              "creature": "boar",
+              "dice": "1d3"
+            }
+          ]
+        },
+        {
+          "roll": [
+            18,
+            21
+          ],
+          "id": "canopy_empties",
+          "premise": "The canopy empties all at once, and the quiet afterwards is worse.",
+          "present": [
+            {
+              "creature": "swarm-of-bats",
+              "dice": "1d4"
+            },
+            {
+              "creature": "swarm-of-ravens",
+              "dice": "1d2"
+            }
+          ]
+        },
+        {
+          "roll": [
+            22,
+            26
+          ],
+          "id": "goblin_patrol",
+          "premise": "A patrol arguing over a crate that is not theirs.",
+          "present": [
+            {
+              "creature": "goblin-warrior",
+              "dice": "2d4"
+            }
+          ],
+          "again": {
+            "premise": "They found someone to give the orders.",
+            "present": [
+              {
+                "creature": "goblin-boss",
+                "dice": "1"
+              },
+              {
+                "creature": "goblin-warrior",
+                "dice": "2d4"
+              }
+            ]
+          }
+        },
+        {
+          "roll": [
+            27,
+            30
+          ],
+          "id": "bear_at_meal",
+          "premise": "It already has a meal and does not want to share.",
+          "present": [
+            {
+              "creature": "black-bear",
+              "dice": "1"
+            }
+          ]
+        },
+        {
+          "roll": [
+            31,
+            34
+          ],
+          "id": "axe_beak_line",
+          "premise": "They run in a line, and the line does not stop.",
+          "present": [
+            {
+              "creature": "axe-beak",
+              "dice": "1d3"
+            }
+          ]
+        },
+        {
+          "roll": [
+            35,
+            38
+          ],
+          "id": "sprite_bargain",
+          "premise": "Small watchers who would rather bargain than bleed.",
+          "present": [
+            {
+              "creature": "sprite",
+              "dice": "1d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            39,
+            42
+          ],
+          "id": "panther_stillness",
+          "premise": "Nothing moves, which is the warning.",
+          "present": [
+            {
+              "creature": "panther",
+              "dice": "1"
+            }
+          ]
+        },
+        {
+          "roll": [
+            43,
+            46
+          ],
+          "id": "constrictor_undergrowth",
+          "premise": "Something heavy shifts in the undergrowth and stops when you stop.",
+          "present": [
+            {
+              "creature": "constrictor-snake",
+              "dice": "1"
+            }
+          ]
+        },
+        {
+          "roll": [
+            47,
+            50
+          ],
+          "id": "fungus_patch",
+          "premise": "A patch of colour where nothing should grow.",
+          "present": [
+            {
+              "creature": "violet-fungus",
+              "dice": "1d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            51,
+            54
+          ],
+          "id": "venomous_hiss",
+          "premise": "A hiss from the leaf litter, low and unhurried.",
+          "present": [
+            {
+              "creature": "giant-venomous-snake",
+              "dice": "1d2"
+            }
+          ]
+        },
+        {
+          "roll": [
+            55,
+            59
+          ],
+          "id": "goblin_wolf_hunt",
+          "premise": "Goblins and their wolves, hunting the same trail you are on.",
+          "present": [
+            {
+              "creature": "goblin-warrior",
+              "dice": "2d4"
+            },
+            {
+              "creature": "wolf",
+              "dice": "1d3"
+            }
+          ]
+        },
+        {
+          "roll": [
+            60,
+            63
+          ],
+          "id": "silent_owl",
+          "premise": "It has been following the party for an hour and has stopped pretending otherwise.",
+          "present": [
+            {
+              "creature": "giant-owl",
+              "dice": "1"
+            }
+          ]
+        },
+        {
+          "roll": [
+            64,
+            67
+          ],
+          "id": "shrieking_wood",
+          "premise": "A shriek, then an answering shriek from further off.",
+          "present": [
+            {
+              "creature": "shrieker-fungus",
+              "dice": "1d4"
+            }
+          ]
+        },
+        {
+          "roll": [
+            68,
+            70
+          ],
+          "id": "blink_dog",
+          "premise": "There, then not there, then closer.",
+          "present": [
+            {
+              "creature": "blink-dog",
+              "dice": "1d2"
+            }
+          ]
+        },
+        {
+          "roll": [
+            71,
+            74
+          ],
+          "id": "brown_bear_territory",
+          "premise": "Territory, not hunger: it stands up to be counted.",
+          "present": [
+            {
+              "creature": "brown-bear",
+              "dice": "1"
+            }
+          ]
+        },
+        {
+          "roll": [
+            75,
+            79
+          ],
+          "id": "ford_washed_out",
+          "premise": "The ford is gone. The water is waist-deep, still rising, and the next crossing is a day upstream.",
+          "minutes": 240,
+          "outcomes": [
+            {
+              "type": "world_op",
+              "op": {
+                "op": "set_fact",
+                "key": "road.ford_washed_out",
+                "value": true
+              }
+            }
+          ]
+        },
+        {
+          "roll": [
+            80,
+            84
+          ],
+          "id": "charcoal_burners",
+          "premise": "A charcoal burner's camp, the fire still warm, the family gone into the trees until you have passed."
+        },
+        {
+          "roll": [
+            85,
+            88
+          ],
+          "id": "roadside_shrine",
+          "premise": "A shrine of the road god stands where two tracks meet, its offering bowl dry and its paint weathered to nothing.",
+          "outcomes": [
+            {
+              "type": "world_op",
+              "op": {
+                "op": "set_fact",
+                "key": "road.shrine_seen",
+                "value": true
+              }
+            }
+          ]
+        },
+        {
+          "roll": [
+            89,
+            92
+          ],
+          "id": "clay_road",
+          "premise": "Rain comes sideways for an hour and turns the track to clay. Everything takes longer than it should.",
+          "minutes": 120
+        },
+        {
+          "roll": [
+            93,
+            96
+          ],
+          "id": "merchant_caravan",
+          "premise": "A merchant caravan bound the other way, mules head-down, drivers watching your hands rather than your faces."
+        },
+        {
+          "roll": [
+            97,
+            100
+          ],
+          "id": "crossroads_gallows",
+          "premise": "A gallows at the crossroads with a man still on it, and nobody has cut him down.",
+          "outcomes": [
+            {
+              "type": "world_op",
+              "op": {
+                "op": "set_fact",
+                "key": "road.gallows_seen",
+                "value": true
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

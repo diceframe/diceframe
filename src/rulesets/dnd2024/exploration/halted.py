@@ -1,10 +1,14 @@
-"""Where a journey stopped, and what is left of it.
+"""The open scene where a journey stopped.
 
-Both claims -- the minute the clock moved to, and the place the party stands at
--- arrive inside the event ledger, which can be built outside the resolver, so
-they are checked here rather than trusted.  A halt is never an invented
-location: "on the road between two places" is carried by ``remaining_minutes``,
-and the place is always a node the route already passed (``journey.py:stop_ref``).
+A halt is not a snapshot of an event and it is not a second kind of outcome. It
+is the road handing the table over to a scene. The scene may contain creatures,
+a washed-out ford, or nothing but a sentence; all three leave the journey in the
+same place -- stopped at a real node, with the rest of the road still owed.
+
+Everything here arrives inside the event ledger, which can be built outside the
+resolver, so it is checked rather than trusted. A halt is never an invented
+location: "between two places" is carried by ``remaining_minutes`` and ``edge``,
+while ``at_ref`` is always a node the route already passed.
 """
 
 from __future__ import annotations
@@ -25,49 +29,103 @@ def _count(raw: Mapping[str, Any], key: str, what: str) -> int:
     return value
 
 
-def validate_halted(
-    raw: Any, *, limit: int, route: Sequence[str], hit: Any = None,
+def validate_halt(
+    raw: Any, *, limit: int, route: Sequence[str],
 ) -> dict[str, Any] | None:
-    """The halt record, or ``None`` when this journey reached its destination.
+    """The halt record, or ``None`` when the walk reached its destination.
 
     ``limit`` is the receipt's own ``minutes``, already cut down to the walked
-    half; ``route`` is the planned walk; ``hit`` is the incident this same event
-    recorded.  Each pairing is a contradiction, refused rather than repaired: a
-    halt past ``limit`` (stopped early *and* arrived), a halt off ``route``
-    (clock says halfway, place says elsewhere), a ``hit`` with no halt (a fight
-    *and* an arrival), and a halt before its own ``hit`` (a clock going back).
+    half; ``route`` is the planned walk.  A halt past ``limit`` means "stopped
+    early and arrived", a halt off ``route`` means the clock and the place
+    disagree, and both are refused rather than repaired.
+
+    There is no second reason to stop.  A random encounter and a scripted one
+    both stop the walk and both arrive here, so the old "hit and halted are
+    mutually exclusive" check is gone with the two-key shape it guarded.
     """
+
     if raw is None:
-        if hit is not None:
-            raise HaltedError("a journey hit must stop the walk")
         return None
     if not isinstance(raw, Mapping):
         raise HaltedError("journey halt must be an object")
     at = _count(raw, "at", "minute")
     if at > int(limit):
         raise HaltedError("journey halt minute is invalid")
-    if hit is not None and isinstance(hit, Mapping) and at < int(hit.get("at") or 0):
-        raise HaltedError("journey halt precedes its own hit")
     ref = str(raw.get("at_ref") or "").strip()
     if not ref:
         raise HaltedError("journey halt has no place")
     if ref not in tuple(str(item) for item in route):
         raise HaltedError("journey halt is not on the route")
     left = _count(raw, "remaining_minutes", "remaining minutes")
+    if left > 0 and ref == str(route[-1]):
+        # The party cannot be standing at the destination with road still owed.
+        raise HaltedError("journey halt is at the destination with road remaining")
+    walked = _count(raw, "walked_minutes", "walked minutes") if "walked_minutes" in raw else at
+    record: dict[str, Any] = {
+        "at": at,
+        "at_ref": ref,
+        "walked_minutes": walked,
+        "remaining_minutes": left,
+        "destination": str(raw.get("destination") or route[-1]),
+        "scene": _scene(raw.get("scene")),
+    }
     edge = _edge(raw.get("edge"), at_ref=ref, route=route)
-    record = {"at": at, "at_ref": ref, "remaining_minutes": left}
     if edge is not None:
         record["edge"] = edge
     return record
 
 
-def _edge(raw: Any, *, at_ref: str, route: Sequence[str]) -> dict[str, Any] | None:
-    """The miles already walked into one edge, or ``None`` when the stop is on a node.
+def _scene(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, Mapping):
+        raise HaltedError("journey halt has no scene")
+    scene_id = str(raw.get("id") or "").strip()
+    premise = str(raw.get("premise") or "").strip()
+    if not scene_id:
+        raise HaltedError("journey scene has no id")
+    if not premise:
+        raise HaltedError("journey scene has no premise")
+    status = str(raw.get("status") or "open").strip()
+    if status != "open":
+        raise HaltedError("journey scene must arrive open")
+    present = raw.get("present") or []
+    if not isinstance(present, list):
+        raise HaltedError("journey scene present must be an array")
+    lines: list[dict[str, Any]] = []
+    for entry in present:
+        if not isinstance(entry, Mapping):
+            raise HaltedError("journey scene present entry must be an object")
+        creature = str(entry.get("creature_id") or "").strip()
+        count = entry.get("count")
+        if not creature:
+            raise HaltedError("journey scene present entry has no creature")
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+            raise HaltedError("journey scene present count is invalid")
+        lines.append({"creature_id": creature, "count": count})
+    # 场景块只说"这里有什么"。它的耗时与事实写入走回执上的 ``scene_minutes`` /
+    # ``world_ops``：一个停点还没有发生任何事，把代价写进它，等于提前结算了。
+    extra = sorted(
+        key for key in raw
+        if key not in {"id", "premise", "present", "status", "source", "occurrence_id"}
+    )
+    if extra:
+        raise HaltedError(f"journey scene has an unsupported field: {extra[0]!r}")
+    return {
+        "occurrence_id": str(raw.get("occurrence_id") or scene_id),
+        "source": str(raw.get("source") or "random"),
+        "id": scene_id,
+        "premise": premise,
+        "present": lines,
+        "status": "open",
+    }
 
-    The road has to be the one the party was on: ``from`` is the place it stands
-    at and ``to`` the next node of the planned walk.  A progress record naming
-    any other road would let the next journey start partway along a road nobody
-    walked, so it is refused rather than corrected.
+
+def _edge(raw: Any, *, at_ref: str, route: Sequence[str]) -> dict[str, Any] | None:
+    """The miles already walked into one edge, or ``None`` on a node.
+
+    The road has to be the one the party was on: ``from`` is the place it
+    stands at and ``to`` the next node of the planned walk.  A progress record
+    naming any other road would let the next journey start partway along a road
+    nobody walked, so it is refused rather than corrected.
     """
 
     if raw is None:
@@ -97,4 +155,8 @@ def _edge(raw: Any, *, at_ref: str, route: Sequence[str]) -> dict[str, Any] | No
     }
 
 
-__all__ = ["HaltedError", "validate_halted"]
+#: Compatibility name for old call sites; new code names the scene.
+validate_halted = validate_halt
+
+
+__all__ = ["HaltedError", "validate_halt", "validate_halted"]

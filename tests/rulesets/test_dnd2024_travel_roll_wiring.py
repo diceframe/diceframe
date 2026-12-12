@@ -1,13 +1,12 @@
-"""J4：掷在旅行事务里，写进权威状态，由 director 消费。
+"""S10：掷在旅行事务里，写进权威状态，由叙事层读出来。
 
 这一层守的是接线，不是判据（判据在 ``rhythm`` 与 ``roll_leg`` 的用例里）：
 
 1. **一次旅行掷满，结果进事件与状态。** 事件里的 ``rolled`` / ``triggered``
-   不是给人看的摘要，是 reducer 写 ``journey`` 的唯一来源。
-2. **``hit`` 只留最早一段，且形状受控。** 事件可被外部直接构造，一个越界的
-   ``segment`` 或字符串 ``danger`` 不许进权威状态。
-3. **``hit`` 在落成待确认请求时被消费。** 不清的话，GM 拒绝后下一拍会再问
-   同一场。
+   与 ``halt`` 不是给人看的摘要，是 reducer 写 ``journey`` 的唯一来源。
+2. **停点只有一个形状。** 不再有 ``hit`` / ``halted`` 两个键，也没有第二份"判定记录"。
+3. **待确认的请求不关闭场景。** 拒绝开打、打完、什么也没打，队伍都还站在那儿；
+   结束它只能靠显式的 ``travel.resume``。
 """
 
 from __future__ import annotations
@@ -30,9 +29,9 @@ from tests.rulesets.test_dnd2024_journey_travel import (
 class _Always:
     """A gate that always answers the same ``random()`` value.
 
-    ``randint`` is the road-event roll, which J5 added to quiet segments. These
-    cases are about the gate and the ledger, so the event roll is pinned to the
-    last row (``empty_road``: no time, no writes) instead of being scripted.
+    ``randint`` is the single d100. These cases are about the gate and the
+    ledger, so the d100 is pinned to the last row (``crossroads_gallows``: no
+    creatures, no time, one fact) instead of being scripted.
     """
 
     def __init__(self, value: float) -> None:
@@ -56,6 +55,13 @@ def _two_day_network():
     )
 
 
+def _completed(resolved):
+    return next(
+        item for item in resolved["event_batch"]["events"]
+        if item["type"] == "dnd2024.travel.completed"
+    )
+
+
 def test_the_walk_records_every_roll() -> None:
     from src.webui.services import ruleset_travel
 
@@ -71,18 +77,24 @@ def test_the_walk_records_every_roll() -> None:
     assert result["journey"]["segments"] == 6
     assert result["journey"]["rolled"] == 1
     assert result["journey"]["triggered"] == 1
-    # 一次闸门 + 一次段内取点。命中之后的段不掷。
-    assert rng.calls == 2
+    # 一次闸门 + 一次 d100。（段内取点用 ``random()``，与闸门共用计数器。）
+    assert rng.calls >= 2
 
     journey = ruleset_runtime.state(instance)["journey"]
     assert (journey["rolled"], journey["triggered"]) == (1, 1)
-    assert journey["hit"]["segment"] == 0
-    assert set(journey["hit"]) == {
-        "segment", "danger", "chance", "roll", "reason", "at", "at_ref",
+    assert set(journey) == {
+        "segments", "rolled", "triggered", "destination", "halt",
     }
+    halt = journey["halt"]
+    # 停点只说"站在哪、场景是什么"；闸门的出处挂在回执（事件）上。
+    assert set(halt) == {
+        "at", "at_ref", "walked_minutes", "remaining_minutes", "destination",
+        "scene", "edge",
+    }
+    assert result["travel"]["trigger"]["segment"] == 0
 
 
-def test_a_quiet_walk_leaves_no_hit() -> None:
+def test_a_quiet_walk_leaves_no_halt() -> None:
     from src.webui.services import ruleset_travel
 
     instance = _instance("u1")
@@ -96,10 +108,12 @@ def test_a_quiet_walk_leaves_no_hit() -> None:
     journey = ruleset_runtime.state(instance)["journey"]
     # 不命中也要推进 rolled，否则下一拍会把同一条路再问一遍。
     assert (journey["rolled"], journey["triggered"]) == (6, 0)
+    # 键仍在，值是 ``None``：读者不必区分"走到终点"与"旧存档没这个字段"。
+    assert journey["halt"] is None
     assert "hit" not in journey
 
 
-def test_a_hit_outside_the_rolls_is_refused() -> None:
+def test_a_halt_at_the_destination_with_road_left_is_refused() -> None:
     instance = _instance("u1")
     resolved = RUNTIME.resolve_intent(
         instance, _intent("beacon"), _Always(0.0),
@@ -110,20 +124,17 @@ def test_a_hit_outside_the_rolls_is_refused() -> None:
     )
     assert resolved["ok"], resolved
     batch = resolved["event_batch"]
-    event = next(
-        item for item in batch["events"]
-        if item["type"] == "dnd2024.travel.completed"
-    )
-    event["hit"] = {
-        "segment": 99, "danger": 0.3, "chance": 0.4,
-        "roll": 0.1, "reason": "danger",
+    event = _completed(resolved)
+    # 站在终点、却还剩路：两份账互相矛盾，拒绝而不是修补。
+    event["halt"] = {
+        **event["halt"], "at_ref": "beacon", "remaining_minutes": 30,
     }
 
     with pytest.raises(EventBatchError):
         RUNTIME.apply_event_batch(instance, batch)
 
 
-def test_a_hit_with_a_string_number_is_refused() -> None:
+def test_a_halt_with_a_string_minute_is_refused() -> None:
     instance = _instance("u1")
     resolved = RUNTIME.resolve_intent(
         instance, _intent("beacon"), _Always(0.0),
@@ -134,31 +145,28 @@ def test_a_hit_with_a_string_number_is_refused() -> None:
     )
     assert resolved["ok"], resolved
     batch = resolved["event_batch"]
-    event = next(
-        item for item in batch["events"]
-        if item["type"] == "dnd2024.travel.completed"
-    )
-    event["hit"] = {
-        "segment": 0, "danger": "very", "chance": 0.4,
-        "roll": 0.1, "reason": "danger",
-    }
+    event = _completed(resolved)
+    event["halt"] = {**event["halt"], "at": "early"}
 
     with pytest.raises(EventBatchError):
         RUNTIME.apply_event_batch(instance, batch)
 
 
-def test_a_pending_request_spends_the_hit() -> None:
+def test_a_pending_request_does_not_close_the_scene() -> None:
+    """请求只是"问 GM 要不要打"，不是"把队伍从这里放走"。"""
+
     from src.webui.services import ruleset_travel
 
     instance = _instance("u1")
     assert ruleset_travel.commit_travel(
         instance, RUNTIME, _intent("beacon"), _Always(0.0), _map(),
     )["ok"]
-    assert "hit" in ruleset_runtime.state(instance)["journey"]
+    scene = ruleset_runtime.state(instance)["journey"]["halt"]["scene"]
 
     assert RUNTIME.apply_narrative_combat_signal(instance, "start", {})
 
     state = ruleset_runtime.state(instance)
     assert state["encounter_request"]["status"] == "pending"
-    # 请求一旦 pending，这段路的判定就兑现了；留着 hit 会在 GM 拒绝后重问。
-    assert "hit" not in state["journey"]
+    # 停点原封不动：结束场景是 ``travel.resume`` 的事，不归叙事信号。
+    assert state["journey"]["halt"]["scene"] == scene
+    assert state["journey"]["halt"]["scene"]["status"] == "open"

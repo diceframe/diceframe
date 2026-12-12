@@ -1,30 +1,22 @@
-"""What else is on the road: a d100 of things that are not a fight.
+"""One d100 table for what the party runs into on the road.
 
-The encounter table answers "who is here" and every row is a roster, because a
-random encounter is a group of creatures.  That leaves the majority of travel
-days with nothing to say: a full-health party meets something on one day in
-four, and the other three are silence.  Silence is legal (the plan says so), but
-it is not the only thing a road can be.
+A random encounter is not a roster with a story attached.  It is a moment:
+sometimes there are creatures, sometimes there is a ford gone, sometimes there
+is a gallows nobody cut down.  The d100 names the moment; whether a fight
+follows is decided at the table, by the people at it.
 
-This table is the second answer: a ford gone, a shrine, a caravan going the
-other way, rain that turns the track to clay.  It is **rolled separately and
-never instead of** the encounter gate -- the gate answers "is there a threat",
-this answers "what else is there", and rolling both into one d100 would let a
-content row decide how often the party fights.  It is also never shown to the
-model: choosing between "wolves" and "a broken axle" is choosing a frequency,
-and the plan gives the model fiction, not frequencies.
+The row therefore owns three things and nothing else:
 
-What a row may write is deliberately narrow:
+* ``premise`` -- what is here, in prose the narrator can use;
+* ``present`` -- who is here, if anyone.  It is not an enemy list: two deer and
+  two wolves have the same shape, and neither declares hostility;
+* ``minutes`` / ``outcomes`` -- what the moment costs and which ``road.*`` facts
+  it leaves behind.  Content never moves the clock directly.
 
-* ``minutes`` -- time lost, folded into the travel's own clock advance by the
-  service.  Content never writes ``advance_time`` itself: that op moves the
-  clock without settling what came due while it moved.
-* ``outcomes`` -- ``world_op`` declarations in the same shape adventure
-  outcomes already use, restricted to facts in the ``road.`` namespace.  A
-  table row that could write ``actor:<uid>.location`` could teleport the party.
-
-Rows with neither are legal and are the majority: "a doe stands in the road" is
-content, and the narrator is the one who makes it worth reading.
+A row may share its d100 slot with a conditional override (``when: time``).
+The last declared row whose condition holds wins; every number keeps at least
+one unconditional fallback so no roll can fall into silence.  A segment with no
+row at all is the gate's answer, not a content row saying "nothing".
 """
 
 from __future__ import annotations
@@ -35,29 +27,30 @@ from typing import Any, Mapping, Sequence
 
 from src.adventures.outcomes import OutcomeError, validate_outcome
 
-from .tables import ROLL_MAX, ROLL_MIN, parse_tiers, tier_of_levels, tiers_from_ids
+from .tables import (
+    ROLL_MAX,
+    ROLL_MIN,
+    EncounterTableError,
+    TableEntry,
+    _dice_parts,
+    parse_tiers,
+    tier_of_levels,
+    tiers_from_ids,
+)
 
-#: The content entity kind and the id the built-in pack ships.
+#: The content entity kind and the id the built-in pack ships.  ``event_table``
+#: is kept as the entity kind so existing module references keep resolving; the
+#: model, not the file name, is what changed.
 EVENT_TABLE_KIND = "event_table"
-EVENT_TABLE_ID = "srd_wilderness_events"
+EVENT_TABLE_ID = "srd_wilderness_encounters"
 
-#: The one id that means "rolled, and nothing happened".  A table that can say
-#: this is a table whose own rows decide how often the road is quiet; that is
-#: what lets it pace a leg instead of the encounter gate (see ``paces_itself``).
-EVENT_QUIET_ID = "nothing"
-
-#: A self-paced table may claim at most one travel day per period.  A leg is cut
-#: at midnight, so a longer period could never cover one; a shorter one would
-#: need a roll schedule the plan does not have.
-MAX_EVENT_PERIOD_MINUTES = 1440
-
-#: An event id is a canonical word, never a display name.
-_EVENT_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
-#: Road events own one fact namespace.  Without this, one content row could
-#: rewrite ``actor:<uid>.location`` and move the party by table lookup.
+#: An id is a canonical word, never a display name.
+_ROW_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
+#: A road row owns one fact namespace.  Without this, content could rewrite
+#: ``actor:<uid>.location`` and move the party by table lookup.
 _FACT_KEY_RE = re.compile(r"^road\.[a-z0-9_]+(?:\.[a-z0-9_]+)*$")
 
-#: A road event may cost at most one day.  More than that is not an incident on
+#: A road row may cost at most one day.  More than that is not an incident on
 #: the way, it is a different journey, and it belongs to whoever authored it.
 MAX_EVENT_MINUTES = 1440
 
@@ -66,212 +59,244 @@ MAX_EVENT_MINUTES = 1440
 #: ``weather: rain`` and silently get the fallback on every roll.
 _WHEN_KEYS = frozenset({"time"})
 _WHEN_TIMES = frozenset({"day", "night"})
-#: What "day" means, in minutes after midnight.  Six to eighteen is the window a
-#: road event can reasonably call daytime; anything outside is night.
+#: What "day" means, in minutes after midnight.  Six to eighteen is the window
+#: a road row can reasonably call daytime; anything outside is night.
 DAY_START_MINUTE = 360
 DAY_END_MINUTE = 1080
 
 #: Ops a row may not name.  Time and scheduled events need the clock, which
 #: content cannot read: a static ``due_at`` would be a date in the past.
 _CLOCK_OPS = frozenset({"advance_time", "schedule_event", "cancel_event", "complete_event"})
-#: The only ops a road event may carry.  Records (entities, relations,
-#: processes) need world identities, not content ids, and the loader would
-#: reject their ``*_ref`` fields anyway.
+#: The only ops a road row may carry.  Records (entities, relations,
+#: processes) need world identities, not content ids.
 _FACT_OPS = frozenset({"set_fact", "remove_fact"})
 
 
-class EventTableError(ValueError):
-    """The event table is malformed, or a row asks for something it may not do."""
+#: One error type for one table type.  ``EncounterTableError`` is the name the
+#: shared primitives raise; ``EventTableError`` is the name this module used
+#: when a second table still existed, kept so both spellings stay one class.
+EventTableError = EncounterTableError
 
 
 @dataclass(frozen=True)
-class EventRow:
+class EncounterAgain:
+    """What the same row becomes when the party meets it a second time."""
+
+    premise: str
+    present: tuple[TableEntry, ...] = ()
+
+    @property
+    def entries(self) -> tuple[TableEntry, ...]:
+        return self.present
+
+
+@dataclass(frozen=True)
+class EncounterRow:
     low: int
     high: int
-    event_id: str
+    id: str
     premise: str
+    present: tuple[TableEntry, ...] = ()
     minutes: int = 0
-    ops: tuple[Mapping[str, Any], ...] = ()
-    #: ``{"time": "night"}`` or empty.  A row with a condition is an *override*
-    #: on the d100 slot it shares with the fallback rows below it, never a
-    #: weighted variant of it: two rows on one number mean "the later one wins
-    #: when its condition holds", not "each is half as likely".
+    outcomes: tuple[Mapping[str, Any], ...] = ()
+    #: ``{"time": "night"}`` or empty.  This is an override on the d100 slot,
+    #: never a weighted variant: two rows on one number mean "the later one
+    #: wins when its condition holds".
     when: Mapping[str, str] = field(default_factory=dict)
-    #: Declaration sequence, so "later wins" survives ``rows()`` being sorted by
-    #: roll for readers.  Named ``sequence`` rather than ``order`` because the
-    #: architecture gate reserves ``order=`` at a call site for effect ordering.
+    #: Tiers this row is valid in.  Empty means every tier the table declares.
+    tiers: tuple[str, ...] = ()
+    again: EncounterAgain | None = None
+    #: Declaration sequence, so "later wins" survives ``rows()`` sorting.
     sequence: int = 0
+
+    @property
+    def event_id(self) -> str:
+        """Compatibility name for callers written before the unified model."""
+
+        return self.id
+
+    @property
+    def entries(self) -> tuple[TableEntry, ...]:
+        return self.present
+
+    @property
+    def ops(self) -> tuple[Mapping[str, Any], ...]:
+        return self.outcomes
 
     def covers(self, roll: int) -> bool:
         return self.low <= roll <= self.high
 
     def matches(self, night: bool | None) -> bool:
-        """Whether this row may be picked at this moment.
-
-        ``night is None`` means "the caller does not know the hour"; an override
-        is then refused and the fallback answers.  Guessing the time would make
-        a content table depend on a number nobody computes.
-        """
-
         if not self.when:
             return True
         if night is None:
             return False
         return self.when.get("time") == ("night" if night else "day")
 
-    @property
-    def quiet(self) -> bool:
-        """True for the row that says "nothing happened"."""
-
-        return self.event_id == EVENT_QUIET_ID
+    def applies_to(self, tier: str) -> bool:
+        return not self.tiers or tier in self.tiers
 
 
 @dataclass(frozen=True)
-class EventTable:
-    environments: Mapping[str, Mapping[str, tuple[EventRow, ...]]]
+class EncounterTable:
+    environments: Mapping[str, Mapping[str, tuple[EncounterRow, ...]]]
     tiers: tuple[tuple[str, int, int], ...] = ()
-    #: Minutes of road one roll covers.  ``0`` is "not declared": the gate still
-    #: decides whether a segment has a threat and the table only answers what
-    #: else is there.  Declaring it is a claim that this table paces the road.
-    period_minutes: int = 0
-    #: How many rows are the quiet row, counted at load.  Kept as a number so
-    #: ``paces_itself`` does not re-walk every tier on every leg.
-    quiet_rows: int = 0
-
-    def paces_itself(self) -> bool:
-        """Whether the table, not the gate, decides if a segment has a threat.
-
-        Both halves are required on purpose.  A period without a quiet row would
-        claim the pacing and still be unable to say "nothing happened", so the
-        gate would keep rolling underneath it and the two probabilities would
-        multiply -- the exact defect the plan's §4.5 names.
-        """
-
-        return self.period_minutes > 0 and self.quiet_rows > 0
 
     @classmethod
-    def from_entity(cls, payload: Mapping[str, Any]) -> "EventTable":
+    def from_entity(cls, payload: Mapping[str, Any]) -> "EncounterTable":
         if str(payload.get("kind") or "") != EVENT_TABLE_KIND:
-            raise EventTableError("entity is not an event table")
+            raise EncounterTableError("entity is not a road encounter table")
         raw_environments = payload.get("environments")
         if not isinstance(raw_environments, dict) or not raw_environments:
-            raise EventTableError("event table has no environments")
-        environments: dict[str, dict[str, tuple[EventRow, ...]]] = {}
-        quiet_rows = 0
+            raise EncounterTableError("encounter table has no environments")
+        environments: dict[str, dict[str, tuple[EncounterRow, ...]]] = {}
         for environment, tiers in raw_environments.items():
             name = str(environment or "").strip()
             if not name or not isinstance(tiers, dict) or not tiers:
-                raise EventTableError(f"environment {environment!r} has no tiers")
-            rows_by_tier: dict[str, tuple[EventRow, ...]] = {}
+                raise EncounterTableError(f"environment {environment!r} has no tiers")
+            rows_by_tier: dict[str, tuple[EncounterRow, ...]] = {}
             for tier, raw_rows in tiers.items():
-                parsed = _parse_rows(name, str(tier), raw_rows)
-                quiet_rows += sum(1 for row in parsed if row.quiet)
-                rows_by_tier[str(tier)] = parsed
+                rows_by_tier[str(tier)] = _parse_rows(name, str(tier), raw_rows)
             environments[name] = rows_by_tier
-        return cls(
+        table = cls(
             environments=environments,
             tiers=parse_tiers(payload.get("tiers")),
-            period_minutes=_period_minutes(payload.get("period_minutes")),
-            quiet_rows=quiet_rows,
         )
+        table._check_tier_coverage()
+        return table
 
-    def rows(self, environment: str, tier: str) -> tuple[EventRow, ...]:
+    def rows(self, environment: str, tier: str) -> tuple[EncounterRow, ...]:
+        """Every row valid in this environment and tier, sorted by d100."""
+
         tiers = self.environments.get(environment)
         if tiers is None:
-            raise EventTableError(f"unknown environment: {environment!r}")
-        rows = tiers.get(tier)
-        if rows is None:
-            raise EventTableError(
+            raise EncounterTableError(f"unknown environment: {environment!r}")
+        if tier not in tiers:
+            raise EncounterTableError(
                 f"environment {environment!r} has no tier {tier!r}"
             )
-        return rows
+        selected: list[EncounterRow] = []
+        seen: set[int] = set()
+        for slot, rows in tiers.items():
+            for row in rows:
+                if id(row) in seen or not row.applies_to(tier):
+                    continue
+                seen.add(id(row))
+                selected.append(row)
+        return tuple(sorted(selected, key=lambda row: (row.low, row.sequence)))
 
     def row_for(
         self, environment: str, tier: str, roll: int, night: bool | None = None,
-    ) -> EventRow:
-        """The row this roll names, after overrides.
-
-        Same number, several rows: the last declared one whose condition holds
-        wins.  Load-time validation guarantees a condition-free row exists for
-        every number, so this can only fail on a table that skipped validation
-        (``from_entity``) -- and then it fails loudly instead of returning a
-        silent fallback.
-        """
-
+    ) -> EncounterRow:
         candidates = [
             row for row in self.rows(environment, tier)
             if row.covers(int(roll)) and row.matches(night)
         ]
         if not candidates:
-            raise EventTableError(
+            raise EncounterTableError(
                 f"roll {roll} falls in no row of {environment}/{tier} "
                 f"for night={night!r}"
             )
         return max(candidates, key=lambda row: row.sequence)
 
     def default_environment(self) -> str:
-        """The environment to use when nothing named one; ``""`` when ambiguous."""
+        """The environment when nothing named one; ``""`` when ambiguous."""
 
         names = tuple(self.environments)
         return names[0] if len(names) == 1 else ""
 
     def tier_for_levels(self, levels: Sequence[int]) -> str:
-        """The band a party's average level falls in; ``""`` when none does."""
-
         return tier_of_levels(self.tiers or tiers_from_ids(self.environments), levels)
+
+    def _check_tier_coverage(self) -> None:
+        """Every tier a row can be reached in must cover the whole d100."""
+
+        for environment, slots in self.environments.items():
+            tier_names = {
+                tier
+                for rows in slots.values()
+                for row in rows
+                for tier in (row.tiers or tuple(slots))
+            }
+            for tier in tier_names:
+                if tier not in slots:
+                    raise EncounterTableError(
+                        f"{environment}/{tier} has rows but no tier slot"
+                    )
+                _check_fallbacks(environment, tier, list(self.rows(environment, tier)))
 
 
 @dataclass(frozen=True)
-class RoadEvent:
-    """One row as it was rolled: what happened, what it cost, what it wrote."""
+class EncounterScene:
+    """One row as it was rolled: the opening of a scene, not a finished event."""
 
-    event_id: str
+    id: str
     premise: str
+    present: tuple[Mapping[str, Any], ...] = ()
     minutes: int = 0
     ops: tuple[Mapping[str, Any], ...] = ()
+    when: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def event_id(self) -> str:
+        return self.id
+
+    @property
+    def has_present(self) -> bool:
+        return bool(self.present)
 
     def record(self, segment: int) -> dict[str, Any]:
-        """The ledger shape.  It carries the ops so a replay need not re-roll."""
+        """The ledger shape.  It carries the rolled counts, so replay never rerolls."""
 
         return {
-            "id": self.event_id,
+            "id": self.id,
             "premise": self.premise,
+            "present": [dict(item) for item in self.present],
             "minutes": int(self.minutes),
             "segment": int(segment),
             "ops": [dict(op) for op in self.ops],
         }
 
 
-def sample_event(
-    table: EventTable, environment: str, tier: str, rng: Any, night: bool | None = None,
-) -> RoadEvent:
-    """One d100, one row.  The roll is the only randomness."""
+#: Compatibility name for callers written before scenes replaced events.
+RoadEvent = EncounterScene
 
+
+def sample_event(
+    table: EncounterTable, environment: str, tier: str, rng: Any,
+    night: bool | None = None,
+) -> EncounterScene:
+    """One d100, one row, one rolled present list.  The roll is the randomness."""
+
+    return sample_encounter(table, environment, tier, rng, night=night)
+
+
+def sample_encounter(
+    table: EncounterTable, environment: str, tier: str, rng: Any,
+    night: bool | None = None,
+) -> EncounterScene:
     roll = int(rng.randint(ROLL_MIN, ROLL_MAX))
     row = table.row_for(environment, tier, roll, night=night)
-    return RoadEvent(
-        event_id=row.event_id, premise=row.premise,
-        minutes=row.minutes, ops=row.ops,
+    present = _roll_present(row.present, rng)
+    return EncounterScene(
+        id=row.id,
+        premise=row.premise,
+        present=tuple(present),
+        minutes=row.minutes,
+        ops=row.outcomes,
+        when=dict(row.when),
     )
 
 
 def sample_event_for(
-    table: EventTable | None, levels: Sequence[int], rng: Any, *,
+    table: EncounterTable | None, levels: Sequence[int], rng: Any, *,
     environment: str = "", night: bool | None = None,
-) -> RoadEvent | None:
-    """Sample for this party, or ``None`` when nothing can be answered.
+) -> EncounterScene | None:
+    """Sample for this party, or ``None`` when the table cannot answer.
 
-    A missing table is not an error: events are optional content, and a pack
-    that ships only encounters still travels.  An ambiguous environment or a
-    tier the table does not cover answers ``None`` too -- guessing which forest
-    this is would be the same mistake the encounter path refuses to make.  The
-    gap is caught by a content test, not by failing a journey at the table.
-
-    ``environment`` is the landscape the map declared.  When it is empty the
-    table's single environment is used, which is the pre-J7 behaviour: a table
-    with one landscape has no ambiguity to resolve.  An environment the table
-    does not have is *not* silently replaced by its default -- that would make
-    a mistyped map roll the wrong table's rows for a whole campaign.
+    A missing table is legal: the gate may answer quiet for ever.  An ambiguous
+    environment or tier also answers ``None`` rather than guessing which forest
+    the party is in.
     """
 
     if table is None:
@@ -281,14 +306,14 @@ def sample_event_for(
     if not chosen or not tier:
         return None
     if chosen not in table.environments:
-        raise EventTableError(f"event table has no environment: {chosen!r}")
-    return sample_event(table, chosen, tier, rng, night=night)
+        raise EventTableError(f"encounter table has no environment: {chosen!r}")
+    return sample_encounter(table, chosen, tier, rng, night=night)
 
 
-def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EventRow, ...]:
+def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EncounterRow, ...]:
     if not isinstance(raw_rows, list) or not raw_rows:
         raise EventTableError(f"{environment}/{tier} has no rows")
-    rows: list[EventRow] = []
+    rows: list[EncounterRow] = []
     for raw in raw_rows:
         if not isinstance(raw, dict):
             raise EventTableError(f"{environment}/{tier} row must be an object")
@@ -304,38 +329,96 @@ def _parse_rows(environment: str, tier: str, raw_rows: Any) -> tuple[EventRow, .
                 f"{environment}/{tier} row roll {low}-{high} is outside {ROLL_MIN}-{ROLL_MAX}"
             )
         where = f"{environment}/{tier} row {low}-{high}"
-        event_id = _event_id(raw.get("id"), where)
-        quiet = event_id == EVENT_QUIET_ID
-        row = EventRow(
-            low=low, high=high,
-            event_id=event_id,
-            premise=_premise(raw.get("premise"), where, quiet=quiet),
+        tiers = _tiers(raw.get("tiers"), tier, where)
+        rows.append(EncounterRow(
+            low=low,
+            high=high,
+            id=_row_id(raw.get("id"), where),
+            premise=_premise(raw.get("premise"), where),
+            present=_present(raw.get("present", raw.get("entries")), where),
             minutes=_minutes(raw.get("minutes"), where),
-            ops=_ops(raw.get("outcomes"), where),
+            outcomes=_ops(raw.get("outcomes"), where),
             when=_when(raw.get("when"), where),
+            tiers=tiers,
+            again=_again(raw.get("again", raw.get("escalates_to")), where),
             sequence=len(rows),
-        )
-        if quiet and (row.minutes or row.ops):
-            # "Nothing happened" cannot cost an afternoon or write a fact: the
-            # author has written a contradiction, and the table would silently
-            # pick one half of it.
-            raise EventTableError(
-                f"{where} is the quiet row and may not cost time or write anything"
-            )
-        rows.append(row)
+        ))
     _check_overlaps(environment, tier, rows)
     _check_fallbacks(environment, tier, rows)
     return tuple(sorted(rows, key=lambda row: row.low))
 
 
-def _check_overlaps(environment: str, tier: str, rows: list[EventRow]) -> None:
-    """Two rows may share a number only when one of them is conditional.
+def _row_id(value: Any, where: str) -> str:
+    text = str(value or "").strip()
+    if not _ROW_ID_RE.fullmatch(text):
+        raise EventTableError(f"{where} has an invalid id: {text!r}")
+    return text
 
-    Two unconditional rows on the same number are not an override, they are a
-    dead row: the later one wins everywhere, so the earlier one can never be
-    rolled and the author's intent is lost in silence.
-    """
 
+def _premise(value: Any, where: str) -> str:
+    text = str(value or "").strip()
+    if not text:
+        raise EventTableError(f"{where} has no premise")
+    return text
+
+
+def _tiers(value: Any, slot: str, where: str) -> tuple[str, ...]:
+    if value is None:
+        return (slot,)
+    if not isinstance(value, list) or not value:
+        raise EventTableError(f"{where} tiers must be a non-empty array")
+    tiers: list[str] = []
+    for item in value:
+        tier = str(item or "").strip()
+        if not tier:
+            raise EventTableError(f"{where} tiers has an empty entry")
+        tiers.append(tier)
+    return tuple(dict.fromkeys(tiers))
+
+
+def _present(raw: Any, where: str) -> tuple[TableEntry, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise EventTableError(f"{where} present must be an array")
+    present: list[TableEntry] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise EventTableError(f"{where} present entry must be an object")
+        creature = str(entry.get("creature") or "").strip()
+        if not creature:
+            raise EventTableError(f"{where} present entry has no creature")
+        dice = str(entry.get("dice") or "").strip()
+        if _dice_parts(dice) is None:
+            raise EventTableError(f"{where} present dice is invalid: {dice!r}")
+        present.append(TableEntry(creature=creature, dice=dice))
+    return tuple(present)
+
+
+def _again(raw: Any, where: str) -> EncounterAgain | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise EventTableError(f"{where} again must be an object")
+    present = _present(raw.get("present", raw.get("entries")), f"{where} again")
+    premise = str(raw.get("premise") or "").strip()
+    if not premise:
+        raise EventTableError(f"{where} again has no premise")
+    return EncounterAgain(premise=premise, present=present)
+
+
+def _roll_present(entries: Sequence[TableEntry], rng: Any) -> list[dict[str, Any]]:
+    from .tables import roll_notation
+
+    roster: list[dict[str, Any]] = []
+    for entry in entries:
+        count = roll_notation(rng, entry.dice)
+        if count > 0:
+            roster.append({"creature_id": entry.creature, "count": count})
+    return roster
+
+
+def _check_overlaps(environment: str, tier: str, rows: list[EncounterRow]) -> None:
     for index, left in enumerate(rows):
         for right in rows[index + 1:]:
             if left.when or right.when:
@@ -347,21 +430,12 @@ def _check_overlaps(environment: str, tier: str, rows: list[EventRow]) -> None:
                 )
 
 
-def _check_fallbacks(environment: str, tier: str, rows: list[EventRow]) -> None:
-    """Every number needs at least one condition-free row.
-
-    Otherwise a d100 that lands on an override whose condition does not hold
-    has no answer, and the table would have to guess or fail mid-journey.  This
-    is the whole reason overrides are safe to add at all.
-    """
-
+def _check_fallbacks(environment: str, tier: str, rows: Sequence[EncounterRow]) -> None:
     for value in range(ROLL_MIN, ROLL_MAX + 1):
         if not any(row.covers(value) for row in rows):
-            # 和遭遇表同一条：缺一格就是"掷到这一格什么都没有"，而这一格没人写过。
             raise EventTableError(
                 f"{environment}/{tier} leaves rolls uncovered, first: {value}"
             )
-    for value in range(ROLL_MIN, ROLL_MAX + 1):
         if not any(row.covers(value) and not row.when for row in rows):
             raise EventTableError(
                 f"{environment}/{tier} leaves {value} without a fallback row"
@@ -369,12 +443,6 @@ def _check_fallbacks(environment: str, tier: str, rows: list[EventRow]) -> None:
 
 
 def _when(value: Any, where: str) -> dict[str, str]:
-    """The row's condition, or an empty mapping.
-
-    Unknown keys are refused at load, not ignored: an ignored ``weather`` would
-    make every roll fall back and the author would never see why.
-    """
-
     if value is None:
         return {}
     if not isinstance(value, Mapping):
@@ -391,45 +459,8 @@ def _when(value: Any, where: str) -> dict[str, str]:
 
 
 def is_night(total_minutes: int) -> bool:
-    """Whether this whole-minute clock reading is night.
-
-    One definition, shared by whoever samples a row, so a content table and the
-    preview cannot disagree about which row is a night row.
-    """
-
     minute = int(total_minutes) % 1440
     return not DAY_START_MINUTE <= minute < DAY_END_MINUTE
-
-
-def _event_id(value: Any, where: str) -> str:
-    text = str(value or "").strip()
-    if not _EVENT_ID_RE.fullmatch(text):
-        raise EventTableError(f"{where} has an invalid id: {text!r}")
-    return text
-
-
-def _premise(value: Any, where: str, *, quiet: bool = False) -> str:
-    text = str(value or "").strip()
-    if not text:
-        # 空 premise 等于没有：这一行就退化成"掷到了，但没人知道掷到了什么"。
-        # 唯一的例外是无事档：它说的本来就是"什么也没发生"，不该被逼着编一句。
-        if quiet:
-            return ""
-        raise EventTableError(f"{where} has no premise")
-    return text
-
-
-def _period_minutes(value: Any) -> int:
-    if value is None:
-        return 0
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise EventTableError("period_minutes must be an integer")
-    # 0 与"没写"同义：规范化后的记录会带默认值，往返一次不能变成非法。
-    if not 0 <= int(value) <= MAX_EVENT_PERIOD_MINUTES:
-        raise EventTableError(
-            f"period_minutes must be 0..{MAX_EVENT_PERIOD_MINUTES}, got {value}"
-        )
-    return int(value)
 
 
 def _minutes(value: Any, where: str) -> int:
@@ -456,7 +487,6 @@ def _ops(raw: Any, where: str) -> tuple[dict[str, Any], ...]:
         except OutcomeError as exc:
             raise EventTableError(f"{where} outcome #{position + 1}: {exc}") from None
         if outcome["type"] != "world_op":
-            # 发东西要走奖励权威，进度要走冒险权威；一张路边的表两样都不该有。
             raise EventTableError(
                 f"{where} may only write the world, not {outcome['type']!r}"
             )
@@ -471,15 +501,12 @@ def _fact_op(raw: Mapping[str, Any], where: str) -> dict[str, Any]:
             f"{where} may not move the clock; declare minutes instead"
         )
     if name not in _FACT_OPS:
-        raise EventTableError(
-            f"{where} may only set or remove a fact, not {name!r}"
-        )
+        raise EventTableError(f"{where} may only set or remove a fact, not {name!r}")
     key = str(raw.get("key") or "")
     if not _FACT_KEY_RE.fullmatch(key):
         raise EventTableError(f"{where} writes outside the road namespace: {key!r}")
     if name == "set_fact":
         value = raw.get("value")
-        # 早一点拒绝，比走到半路才被写入口拒绝好：那时队伍已经出发了。
         if not isinstance(value, (bool, int, str)):
             raise EventTableError(f"{where} fact value must be a scalar: {key!r}")
     return dict(raw)
@@ -488,16 +515,18 @@ def _fact_op(raw: Mapping[str, Any], where: str) -> dict[str, Any]:
 __all__ = [
     "DAY_END_MINUTE",
     "DAY_START_MINUTE",
-    "EVENT_QUIET_ID",
     "EVENT_TABLE_ID",
     "EVENT_TABLE_KIND",
     "MAX_EVENT_MINUTES",
-    "MAX_EVENT_PERIOD_MINUTES",
-    "EventRow",
-    "EventTable",
+    "EncounterAgain",
+    "EncounterRow",
+    "EncounterScene",
+    "EncounterTable",
+    "EncounterTableError",
     "EventTableError",
     "RoadEvent",
     "is_night",
+    "sample_encounter",
     "sample_event",
     "sample_event_for",
 ]

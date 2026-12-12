@@ -1,11 +1,10 @@
-"""J5：路上的事——一张 d100，写事实与时长，不写时钟也不写怪。
+"""S10：一张 d100 就是一次遭遇的开场，内容侧守四条。
 
-守四件事：
-
-1. **事件行不能开战。** 表里没有 creature 字段；混进候选池等于让模型决定频率。
-2. **事件不能写时钟。** `advance_time` 会绕过到期结算；时长走 `minutes`。
-3. **事件只能写 `road.*` 事实。** 否则一行内容就能改 `actor:<uid>.location`。
-4. **覆盖与遭遇表对齐。** 少一个档位不是"没有事件"，是内容漏了。
+1. **行不判断敌意。** ``present`` 说的是"谁在这里"，鹿和狼同形；开不开打由桌面定。
+2. **行不能写时钟。** ``advance_time`` 会绕过到期结算；时长走 ``minutes``，
+   而且要到 resume 时才结算，不在停点结算。
+3. **行只能写 `road.*` 事实。** 否则一行内容就能改 `actor:<uid>.location`。
+4. **表要铺满抽骰空间，且每格有无条件兜底。** 少一格不是"路上没事"，是内容漏了。
 """
 
 from __future__ import annotations
@@ -18,10 +17,10 @@ from src.rulesets.bundle import RulesetBundleLoader
 from src.rulesets.dnd2024.encounters import (
     EVENT_TABLE_ID,
     MAX_EVENT_MINUTES,
-    EventTable,
+    EncounterTable,
     EventTableError,
     load_event_table,
-    load_table,
+    monster_records,
     sample_event,
 )
 
@@ -46,8 +45,8 @@ def _row(roll: tuple[int, int], **extra) -> dict:
     return {"roll": list(roll), "id": "some_event", "premise": "Something is here.", **extra}
 
 
-def _table(rows: list[dict], *, tiers: list[dict] | None = None) -> EventTable:
-    return EventTable.from_entity({
+def _table(rows: list[dict], *, tiers: list[dict] | None = None) -> EncounterTable:
+    return EncounterTable.from_entity({
         "kind": "event_table",
         "id": "test_events",
         "tiers": tiers if tiers is not None else [{"id": "1-4", "levels": [1, 4]}],
@@ -55,12 +54,12 @@ def _table(rows: list[dict], *, tiers: list[dict] | None = None) -> EventTable:
     })
 
 
-def _two_rows(**first: object) -> EventTable:
+def _two_rows(**first: object) -> EncounterTable:
     """Two rows covering 1-100, so a single edit can be the failing change."""
 
     return _table([
         _row((1, 50), **first),
-        _row((51, 100), id="quiet_road", premise="Nothing at all."),
+        _row((51, 100), id="wind_in_the_tops", premise="Nothing but wind."),
     ])
 
 
@@ -193,15 +192,23 @@ def test_the_shipped_table_covers_every_roll(shipped) -> None:
     assert sorted(covered) == list(range(1, 101))
 
 
-def test_every_environment_has_the_same_tiers_as_the_encounter_table(
-    bundle, shipped,
+def test_the_shipped_rows_keep_their_sentence_and_their_absence(
+    shipped,
 ) -> None:
-    """少一个档位不是"这段路没有事件"，是内容漏了。"""
+    """两种行都要在：有人物的，和只有一句话的。少一种就是把场景又变回遭遇。"""
 
-    encounters = load_table(bundle, "srd_wilderness_tables")
-    for environment, tiers in encounters.environments.items():
-        assert environment in shipped.environments, environment
-        assert set(tiers) == set(shipped.environments[environment]), environment
+    rows = shipped.rows("forest", "1-4")
+    assert any(row.present for row in rows), "no row may bring anyone"
+    assert any(not row.present for row in rows), "every row brings someone"
+
+
+def test_every_shipped_creature_exists_in_the_catalog(bundle, shipped) -> None:
+    """掷到一个目录里没有的名字，是这张表坏了，不是这一场没有敌人。"""
+
+    catalog = monster_records(bundle)
+    for row in shipped.rows("forest", "1-4"):
+        for being in row.present:
+            assert being.creature in catalog, (row.id, being.creature)
 
 
 def test_every_shipped_row_writes_only_road_facts(shipped) -> None:

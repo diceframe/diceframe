@@ -3,7 +3,7 @@
 五件事,每一件都能单独坏掉:
 
 1. **模组事件表进得了目录链。** ``event_table`` 是第五种 catalog kind;
-   d100 覆盖、行 id、minutes、``road.*`` 命名空间全部由 ``EventTable`` 自己检查,
+   d100 覆盖、行 id、minutes、``road.*`` 命名空间全部由 ``EncounterTable`` 自己检查,
    不在这里抄一遍。
 2. **选表只有一个入口。** 地图声明了就用声明的,没声明就用内置表;
    **声明了却拿不到 = 拒绝**,不回退——否则作者会以为自己的表生效了一整场。
@@ -146,7 +146,7 @@ class _Seeded:
 
 
 # ---------------------------------------------------------------------------
-# 1. catalog 契约：第五种 kind 走的是同一套 EventTable 权威
+# 1. catalog 契约：第五种 kind 走的是同一套 EncounterTable 权威
 # ---------------------------------------------------------------------------
 
 
@@ -167,7 +167,7 @@ def test_a_table_that_does_not_cover_d100_is_refused(tmp_path: Path) -> None:
     with pytest.raises(CatalogLoadError) as caught:
         _catalog(tmp_path, holes)
 
-    # 覆盖规则只有一份：错误来自 EventTable 自己的那一句。
+    # 覆盖规则只有一份：错误来自 EncounterTable 自己的那一句。
     assert "uncovered" in str(caught.value)
 
 

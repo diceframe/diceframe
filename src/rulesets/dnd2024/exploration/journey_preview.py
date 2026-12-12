@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from src.rulesets.dnd2024.encounters.events import EVENT_TABLE_ID, EventTable
+from src.rulesets.dnd2024.encounters.events import EVENT_TABLE_ID, EncounterTable
 from src.rulesets.dnd2024.encounters.rhythm import party_pulse
 from src.rulesets.dnd2024.exploration.event_tables import (
     EventTableChoice,
@@ -101,14 +101,20 @@ def _report(
             "pace": plan.pace,
             "marker": plan.marker,
             "start_minutes": plan.start_minutes,
-            "end_minutes": plan.start_minutes + plan.minutes + int(leg.extra_minutes),
+            # 停点让这一程提前结束；场景自己的耗时留到 resume，预览也不提前算它。
+            "end_minutes": (
+                plan.start_minutes + int(leg.halt["at"])
+                if isinstance(leg.halt, Mapping)
+                else plan.start_minutes + plan.minutes
+            ),
         },
         "table": choice.record(),
         "rolled": leg.rolled,
         "triggered": leg.triggered,
-        "hit": leg.hit,
-        "events": [dict(item) for item in leg.events],
-        "extra_minutes": leg.extra_minutes,
+        "halt": leg.halt,
+        "trigger": leg.trigger,
+        "scene_minutes": int(leg.scene_minutes),
+        "world_ops": [dict(op) for op in leg.world_ops],
         "gaps": gaps,
     }
 
@@ -117,11 +123,14 @@ def _gaps(choice: EventTableChoice, levels: tuple[int, ...]) -> list[dict[str, s
     """Everything the report can say "this will not be seen" about."""
 
     gaps: list[dict[str, str]] = []
-    table: EventTable | None = choice.table
+    table: EncounterTable | None = choice.table
     if table is None:
         gaps.append({
             "code": "no_event_table",
-            "message": f"no table answers here; the roads will be quiet (looked for {choice.ref or EVENT_TABLE_ID})",
+            "message": (
+                "no table answers here, so no scene can open "
+                f"(looked for {choice.ref or EVENT_TABLE_ID})"
+            ),
         })
         return gaps
     if not table.tier_for_levels(levels):
@@ -129,7 +138,7 @@ def _gaps(choice: EventTableChoice, levels: tuple[int, ...]) -> list[dict[str, s
             "code": "no_applicable_tier",
             "message": (
                 "no level band covers this party "
-                f"(levels {list(levels)}); no road event can be rolled"
+                f"(levels {list(levels)}); no scene can be opened"
             ),
         })
     return gaps
