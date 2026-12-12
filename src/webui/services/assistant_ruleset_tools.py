@@ -409,7 +409,7 @@ def dnd2024_tools(
         if wall_id not in {row['wall_id'] for row in doors}:
             return {
                 'ok': False,
-                'error_code': 'UNKNOWN_DOOR',
+                'error_code': 'unknown_door',
                 'error': t(
                     "webui.services.assistant_ruleset_tools.door_not_found",
                     wall=repr(wall_id),

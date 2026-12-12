@@ -388,7 +388,7 @@ def _tools(engine, instance, captured: dict) -> dict:
     return {tool.name: tool for tool in dnd2024_tools(deps, "core:dnd2024")}
 
 
-def _tool(engine, instance, captured: dict, **overrides) -> dict:
+def _tool(engine, instance, captured: dict, *, owner: str = "gm", **overrides) -> dict:
     args = {
         "game_key": GAME_KEY,
         "run_id": instance.run_id,
@@ -397,7 +397,7 @@ def _tool(engine, instance, captured: dict, **overrides) -> dict:
         **overrides,
     }
     return asyncio.run(
-        _tools(engine, instance, captured)["set_door"].handler(args, "gm"),
+        _tools(engine, instance, captured)["set_door"].handler(args, owner),
     )
 
 
@@ -424,8 +424,36 @@ def test_the_tool_answers_an_unknown_door_with_the_current_ones(sheet) -> None:
     result = _tool(engine, instance, captured, wall_id="w-nope")
 
     assert result["ok"] is False
-    assert result["error_code"] == "UNKNOWN_DOOR"
+    assert result["error_code"] == "unknown_door"
     assert result["doors"] == [{"wall_id": "w-door", "state": "closed"}]
+    assert captured == {}
+
+
+def test_the_tool_refuses_a_table_that_is_not_the_gm(sheet) -> None:
+    """The refusal happens before an intent exists: a request that never
+    reaches ``resolve_intent`` cannot be remembered as a GM decision."""
+
+    engine, instance = _combat(sheet)
+    instance.players["someone"] = instance.players["gm"]
+    captured: dict[str, Any] = {}
+
+    result = _tool(engine, instance, captured, owner="someone")
+
+    assert result["ok"] is False
+    assert result["error_code"] == "FORBIDDEN"
+    assert captured == {}
+    assert _state(instance)["combat"].get("doors") is None
+
+
+def test_the_tool_refuses_when_no_fight_is_running(sheet) -> None:
+    engine, instance = _combat(sheet)
+    _state(instance)["combat"]["status"] = "ended"
+    captured: dict[str, Any] = {}
+
+    result = _tool(engine, instance, captured)
+
+    assert result["ok"] is False
+    assert result["error_code"] == "COMBAT_NOT_ACTIVE"
     assert captured == {}
 
 
