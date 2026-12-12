@@ -28,7 +28,10 @@ CHECK_SURFACES = frozenset({"ability_check", "skill_check", "saving_throw"})
 #: Force）是另一条线（GAP-56），需要目标集合，本表暂不接纳。
 #: `bonus_action` / `magic_action` 不在这里：那是"授予一个动作"，属 capability，
 #: 不是自动 tick。
-TICK_TRIGGERS = frozenset({"holder_turn_end"})
+#: 到期 tick 与重复豁免共用的两个时点。S0-SP8 加 `holder_turn_start`：
+#: 灼热斩是"目标**回合开始**受伤，然后**再**做体质豁免"，与酸液的
+#: "下回合结束 2d4"不是同一个时刻，也不该共用一个隐式默认。
+TICK_TRIGGERS = frozenset({"holder_turn_end", "holder_turn_start"})
 # 固定伤害（例如徒手打击的 1 点基础伤害）：没有骰子，因此重击不翻倍。
 FLAT_DAMAGE_RE = re.compile(r"^[1-9]\d{0,3}$")
 _DICE_PARTS_RE = re.compile(r"^([1-9]\d*)d(4|6|8|10|12|20)(?:\+([1-9]\d*))?$")
@@ -393,9 +396,35 @@ class Dnd2024CombatCatalog:
                 or any(code not in {"attack_roll", "damage_dealt", "spell_cast"} for code in ends_on)
             ):
                 raise CombatCatalogError(f"combat spell end triggers are invalid: {spell_id}")
+            if effect.get("condition") and not effect.get("condition_duration"):
+                # 没有时长就没有结束路径：状态会永久挂着，带 tick 的还会
+                # 每回合付款。这不是"默认值没填"，是语义上缺了一半。
+                raise CombatCatalogError(
+                    f"combat spell condition needs a duration: {spell_id}"
+                )
             save_repeat = effect.get("save_repeat")
             if save_repeat is not None and save_repeat not in SAVE_ABILITIES:
                 raise CombatCatalogError(f"combat spell repeat save is invalid: {spell_id}")
+            # S0-SP8：重复豁免的时点。缺省是回合结束（既有法术全是这个），
+            # 只有显式声明才改成回合开始（灼热斩"先受伤、再豁免"）。
+            save_repeat_at = effect.get("save_repeat_at")
+            if save_repeat_at is not None:
+                if save_repeat is None:
+                    # 时点属于豁免这条维护方式，没有豁免就没有时点可谈；
+                    # 写了就是一条永远不生效的声明。
+                    raise CombatCatalogError(
+                        f"combat spell repeat save at needs a repeat save: {spell_id}"
+                    )
+                if str(save_repeat_at) not in TICK_TRIGGERS:
+                    raise CombatCatalogError(
+                        f"combat spell repeat save at is invalid: {spell_id}"
+                    )
+                if not effect.get("condition"):
+                    # 重复豁免挂在条件实例上；没有条件，豁免无处记录
+                    # "成功就结束"这件事。
+                    raise CombatCatalogError(
+                        f"combat spell repeat save at needs a condition: {spell_id}"
+                    )
             target_creature_types = effect.get("target_creature_types")
             if target_creature_types is not None and (
                 not isinstance(target_creature_types, list)
@@ -437,6 +466,7 @@ class Dnd2024CombatCatalog:
         # 解释器（condition_flags / attack_modes / resist）只按 flag 取值，
         # 所以运行时必须看到合并视图；分表的目的是"谁能被手工施加"。
         conditions = {**states, **condition_effects}
+        cls._validate_tick_save_alignment(effects, conditions)
         labels = raw.get("labels") or {}
         if not isinstance(labels, dict):
             raise CombatCatalogError("combat catalog labels must be an object")
@@ -784,17 +814,24 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition {floor_field} plus_dex is invalid: {condition_id}"
                     )
-            # S0-SP5：到期 tick（Acid Arrow 的下回合 2d4）。`at` 只开一个值：
-            # 目标自己的回合结束。`caster_turn_start`（Phantasmal Force，GAP-56）
-            # 留位不实现——声明一个没有消费方的值，等于让内容作者写出永远
-            # 不结算的伤害。
+            # S0-SP5：到期 tick（Acid Arrow 的下回合 2d4）。S0-SP8 加了第二个
+            # 时点 `holder_turn_start`（灼热斩）与 `persist`（付完不删条件，
+            # 由条件自己的寿命或重复豁免决定何时结束）。`caster_turn_start`
+            # （Phantasmal Force，GAP-56）仍然留位不实现——声明一个没有消费
+            # 方的值，等于让内容作者写出永远不结算的伤害。
             tick = entry.get("tick")
             if tick is not None:
                 if not isinstance(tick, dict) or set(tick) - {
-                    "at", "damage", "damage_type", "upcast_damage",
+                    "at", "damage", "damage_type", "upcast_damage", "persist",
                 }:
                     raise CombatCatalogError(
                         f"combat condition tick has unknown fields: {condition_id}"
+                    )
+                if "persist" in tick and not isinstance(tick["persist"], bool):
+                    # 字符串 "true" 会被读取方当假值，条件就在第一次 tick 后
+                    # 悄悄消失——一个布尔字段只接受布尔。
+                    raise CombatCatalogError(
+                        f"combat condition tick persist is invalid: {condition_id}"
                     )
                 if str(tick.get("at") or "") not in TICK_TRIGGERS:
                     raise CombatCatalogError(
@@ -985,6 +1022,56 @@ class Dnd2024CombatCatalog:
             Dnd2024CombatCatalog._validate_condition_release(entry, str(condition_id))
             result[str(condition_id)] = deepcopy(entry)
         return result
+
+    @classmethod
+    def _validate_tick_save_alignment(
+        cls, effects: dict[str, Any], conditions: dict[str, Any],
+    ) -> None:
+        """S0-SP8: a repeated save and its tick must name the same moment.
+
+        Searing Smite says "takes 1d6 Fire damage **and then** makes a
+        Constitution saving throw", both at the start of the target's turn.
+        Declared apart, the two halves can disagree -- a spell whose save runs
+        at turn end while its tick runs at turn start rewinds the order the
+        text prints, and the target gets to escape before it burns.  Neither
+        half looks wrong on its own, so the cross-check is the only place that
+        can see it.
+        """
+
+        for spell_id, effect in effects.items():
+            if not isinstance(effect, dict):
+                continue
+            code = effect.get("condition")
+            if not isinstance(code, str):
+                continue
+            tick = (conditions.get(code) or {}).get("tick")
+            if not isinstance(tick, dict):
+                # 有豁免没 tick 是合法的（`blindness_deafness`、`hold_person`）：
+                # 没有付款就没有次序可分叉。
+                continue
+            tick_at = str(tick.get("at") or "")
+            if not effect.get("save_repeat"):
+                continue
+            at = effect.get("save_repeat_at")
+            if not at:
+                # 缺省是回合结束；一条在回合开始付款的条件若把豁免留在
+                # 回合结束，目标会晚一整轮才有机会逃脱，而两半各自都"合法"。
+                raise CombatCatalogError(
+                    f"combat spell repeat save must name its moment beside a "
+                    f"tick: {spell_id}"
+                )
+            if str(at) != tick_at:
+                raise CombatCatalogError(
+                    f"combat spell repeat save and tick disagree on when: "
+                    f"{spell_id}: {at!r} != {tick_at!r}"
+                )
+            if not tick.get("persist"):
+                # tick 付完就删，豁免却还排在同一个时点：条件已经没了，
+                # 这次豁免要么空掷、要么再发一条"移除"。
+                raise CombatCatalogError(
+                    f"combat spell tick must persist when its condition also "
+                    f"repeats a save: {spell_id}"
+                )
 
     @staticmethod
     def _validate_condition_release(entry: dict[str, Any], condition_id: str) -> None:
