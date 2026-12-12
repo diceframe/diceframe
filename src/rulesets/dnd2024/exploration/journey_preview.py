@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from src.rulesets.dnd2024.encounters.events import EVENT_TABLE_ID, EventTable
+from src.rulesets.dnd2024.encounters.events import EVENT_TABLE_ID, EncounterTable
 from src.rulesets.dnd2024.encounters.rhythm import party_pulse
 from src.rulesets.dnd2024.exploration.event_tables import (
     EventTableChoice,
@@ -73,7 +73,7 @@ def preview_journey(
         )
     except TravelRefusal as exc:
         return _failure(exc.code, str(exc), detail=dict(exc.detail))
-    return _report(instance, plan, choice, leg, seed=seed)
+    return _report(instance, plan, choice, leg, context=context, seed=seed)
 
 
 def _report(
@@ -82,10 +82,13 @@ def _report(
     choice: EventTableChoice,
     leg: Any,
     *,
+    context: TravelContext,
     seed: int,
 ) -> dict[str, Any]:
     levels = tuple(party_pulse(party_sheets(instance)).levels)
     gaps = _gaps(choice, levels)
+    scheduled = [dict(item) for item in context.scheduled]
+    gaps.extend(_preset_gaps(scheduled, plan.route))
     return {
         "ok": True,
         "seed": int(seed),
@@ -101,27 +104,65 @@ def _report(
             "pace": plan.pace,
             "marker": plan.marker,
             "start_minutes": plan.start_minutes,
-            "end_minutes": plan.start_minutes + plan.minutes + int(leg.extra_minutes),
+            # 停点让这一程提前结束；场景自己的耗时留到 resume，预览也不提前算它。
+            "end_minutes": (
+                plan.start_minutes + int(leg.halt["at"])
+                if isinstance(leg.halt, Mapping)
+                else plan.start_minutes + plan.minutes
+            ),
         },
         "table": choice.record(),
         "rolled": leg.rolled,
         "triggered": leg.triggered,
-        "hit": leg.hit,
-        "events": [dict(item) for item in leg.events],
-        "extra_minutes": leg.extra_minutes,
+        "halt": leg.halt,
+        "trigger": leg.trigger,
+        "scene_minutes": int(leg.scene_minutes),
+        "world_ops": [dict(op) for op in leg.world_ops],
+        "scheduled": scheduled,
         "gaps": gaps,
     }
+
+
+def _preset_gaps(
+    scheduled: list[dict[str, Any]], route: tuple[str, ...],
+) -> list[dict[str, str]]:
+    """Presets that are scheduled but will never open on the previewed road.
+
+    A preset parks at a marker; if that marker is not a node of this route the
+    segment matcher skips it and the party walks on into random encounters --
+    correct behaviour, and exactly the outcome an author cannot see from the
+    module files.  Naming it here is the difference between "my scene never
+    fires" and "my scene is on the wrong road".
+    """
+
+    gaps: list[dict[str, str]] = []
+    for item in scheduled:
+        if isinstance(item.get("segment"), int):
+            continue  # 显式段号：不依赖路网，永远匹配得到。
+        marker = str(item.get("at_ref") or "").strip()
+        if marker and marker not in route:
+            gaps.append({
+                "code": "preset_off_route",
+                "message": (
+                    f"scheduled preset waits at {marker!r}, which is not on this "
+                    f"route ({', '.join(route)}); it will never open here"
+                ),
+            })
+    return gaps
 
 
 def _gaps(choice: EventTableChoice, levels: tuple[int, ...]) -> list[dict[str, str]]:
     """Everything the report can say "this will not be seen" about."""
 
     gaps: list[dict[str, str]] = []
-    table: EventTable | None = choice.table
+    table: EncounterTable | None = choice.table
     if table is None:
         gaps.append({
             "code": "no_event_table",
-            "message": f"no table answers here; the roads will be quiet (looked for {choice.ref or EVENT_TABLE_ID})",
+            "message": (
+                "no table answers here, so no scene can open "
+                f"(looked for {choice.ref or EVENT_TABLE_ID})"
+            ),
         })
         return gaps
     if not table.tier_for_levels(levels):
@@ -129,7 +170,7 @@ def _gaps(choice: EventTableChoice, levels: tuple[int, ...]) -> list[dict[str, s
             "code": "no_applicable_tier",
             "message": (
                 "no level band covers this party "
-                f"(levels {list(levels)}); no road event can be rolled"
+                f"(levels {list(levels)}); no scene can be opened"
             ),
         })
     return gaps

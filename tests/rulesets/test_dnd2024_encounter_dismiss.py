@@ -22,14 +22,11 @@ from src.engine.modules import ruleset_runtime
 from src.rulesets.bundle import RulesetBundleLoader
 from src.rulesets.dnd2024 import finale
 from src.rulesets.dnd2024.director.wilderness_turn import plan_wilderness_turn
-from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
+from src.rulesets.dnd2024.encounters import EncounterPricing
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
-from tests.rulesets.test_dnd2024_wilderness_encounter import _FakeLLM
-from tests.rulesets.test_dnd2024_wilderness_turn import ScriptedRng
 
 ROOT = Path(__file__).resolve().parents[2]
-TABLE_ID = "srd_wilderness_tables"
 STORY_PROPOSAL = {
     "kind": "combat", "mode": "assist", "confidence": 0.92,
     "encounter_preset_id": "goblin_patrol",
@@ -254,36 +251,52 @@ def test_the_dismiss_payload_carries_no_actor() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_rolled_encounter_the_gm_does_not_want_can_be_declined(bundle) -> None:
+async def test_a_scene_can_be_declined_without_closing_it(bundle) -> None:
+    """撤销的是"这一仗"，不是"这个地方"：停点仍开着，场景还在那里。"""
+
     runtime, instance = _instance()
     pricing = EncounterPricing.for_instance(instance, bundle)
-    table = load_table(bundle, TABLE_ID)
-    llm = _FakeLLM(lambda ids: {"candidate_id": ids[0]})
+    on_road = {
+        "journey": {
+            "segments": 1, "rolled": 1, "triggered": 1,
+            "halt": {
+                "at": 150, "at_ref": "pier", "walked_minutes": 150,
+                "remaining_minutes": 150, "destination": "beacon",
+                "scene": {
+                    "occurrence_id": "random:0:0:wolf_carcass",
+                    "source": "random:wolf_carcass",
+                    "id": "wolf_carcass",
+                    "premise": "A carcass has dragged them out of the treeline.",
+                    "present": [{"creature_id": "wolf", "count": 2}],
+                    "status": "open",
+                },
+            },
+        },
+    }
 
-    # 闸门的锚是「这一段路」，不是「第几轮」：调用方必须先说明队伍在路上，
-    # 否则一拍酒馆对话本来就不该掷遭遇——这正是把八小时锚点退掉的原因。
-    on_road = {"journey": {"segments": 1}}
+    # 停点是世界状态的一部分，不是调用方的局部变量：写进去才谈得上"回撤不改世界"。
+    ruleset_runtime.state(instance)["journey"] = deepcopy(on_road["journey"])
 
     async def beat(state: dict):
-        return await plan_wilderness_turn(
-            instance, {"automation": {"mode": "auto"}}, llm, pricing, table,
-            state={**on_road, **state}, rng=ScriptedRng(roll=0.0), table_id=TABLE_ID,
-        )
+        return await plan_wilderness_turn(instance, pricing, state=state)
 
-    proposal = await beat({})
+    proposal = await beat(on_road)
     assert proposal is not None and proposal["enemies"]
     _request(runtime, instance, proposal)
     pending = deepcopy(ruleset_runtime.read_state(instance))
     assert pending["encounter_request"]["enemies"]
-    # 请求挂着时闸门停在 pending，连模型都不问。
-    llm.calls.clear()
-    assert await beat(pending) is None
-    assert llm.calls == []
+    # 一条 pending 就是一次问 GM；同一场景不该被问第二次。
+    assert runtime.apply_narrative_combat_signal(instance, "start", proposal) is False
 
     _submit(runtime, instance, "encounter.dismiss")
 
     assert runtime.gameplay_view(instance, "gm", True)["encounter_request"] is None
-    # 被撤销的这一场没有发生，所以不进战斗史；下一拍闸门照常重新掷。
+    # 被撤销的这一场没有发生，所以不进战斗史。
     cleared = deepcopy(ruleset_runtime.read_state(instance))
     assert not cleared.get("combat_history")
-    assert await beat(cleared) is not None
+    # 场景没有因此关闭：回撤不得改写世界，续走仍是显式的 ``travel.resume``。
+    assert cleared["journey"]["halt"]["scene"]["status"] == "open"
+    again = await beat(cleared)
+    assert again is not None and again["scene_id"] == proposal["scene_id"]
+    # 撤销之后 GM 可以重新被问一次。
+    assert runtime.apply_narrative_combat_signal(instance, "start", again) is True

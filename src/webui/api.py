@@ -5,6 +5,7 @@ from __future__ import annotations
 from src.engine.modules import adventure_runtime_state, economy_state, game_config
 from src.adventures.outcomes import OutcomeError
 from src.adventures.progress import ChoiceRequired, ProgressError
+from src.adventures.road_schedule import road_scenes_for_save
 from src.assistant_agent_limits import DEFAULT_ASSISTANT_AGENT_MAX_TOKENS, DEFAULT_TASK_MAX_TOKENS
 from src.generation_limits import DEFAULT_TEXT_GEN_MAX_TOKENS
 
@@ -3228,10 +3229,12 @@ class WebAPI:
 
     @property
     def _travel_dependencies(self) -> ruleset_travel.TravelDependencies:
-        # Positional on purpose: the service documents what each field is, and
-        # this facade must not restate it in a second place that can drift.
+        # Positional on purpose: the service documents each field, and this
+        # facade must not restate it in a second place that can drift.
         return ruleset_travel.TravelDependencies(
-            self._map_dependencies, self._load_rule_for_game, self._ruleset_registry, self._reg.save)
+            self._map_dependencies, self._load_rule_for_game, self._ruleset_registry, self._reg.save,
+            lambda instance: road_scenes_for_save(
+                instance, self._adventure_runtime_dependencies.resolve_binding))
 
     async def ruleset_travel_options(
         self, game_key: str, uid: str, is_gm: bool, *, transport: str = "foot", pace: str = "normal",

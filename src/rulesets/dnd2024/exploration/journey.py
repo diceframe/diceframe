@@ -37,10 +37,15 @@ What it deliberately does not do:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 from src.engine.travel_graph import TravelGraphError, TravelNetwork
-from src.rulesets.dnd2024.encounters.events import EventTable, sample_event_for
+from src.rulesets.dnd2024.encounters.events import (
+    EncounterScene,
+    EncounterTable,
+    is_night,
+    sample_encounter,
+)
 from src.rulesets.dnd2024.encounters.rhythm import (
     EncounterTrace,
     JourneyState,
@@ -110,6 +115,15 @@ class TravelContext:
     #: ``a < b``.  Empty is a legal answer: nobody has been anywhere yet, and
     #: the UI answers with an estimate instead of a number it cannot know.
     known_edges: frozenset[tuple[str, str]] = frozenset()
+    #: What is left of a walk that stopped mid-edge: ``{"from", "to",
+    #: "walked_miles"}``, or ``None``.  Supplied by the caller that owns the
+    #: journey snapshot; this module only applies it.
+    resume: Mapping[str, Any] | None = None
+    #: Preset scenes the server has already scheduled on this route.  Each item
+    #: names the road node it waits at (``at_ref``) and carries the authored
+    #: scene.  A segment with one never rolls the random table, before or after
+    #: the preset; other segments are unaffected.
+    scheduled: tuple[Mapping[str, Any], ...] = ()
 
 
 def travel_context(raw: Any) -> TravelContext | None:
@@ -133,6 +147,11 @@ def travel_context(raw: Any) -> TravelContext | None:
         environment=str(raw.get("environment") or ""),
         event_table_ref=raw.get("event_table_ref") or "",
         known_edges=edge_pairs(raw.get("known_edges")),
+        resume=raw.get("resume") if isinstance(raw.get("resume"), Mapping) else None,
+        scheduled=tuple(
+            item for item in raw.get("scheduled") or ()
+            if isinstance(item, Mapping)
+        ),
     )
 
 
@@ -194,26 +213,33 @@ class TravelPlan:
     marker: str
     start_minutes: int
     party: tuple[str, ...]
+    #: Arrival time of every node in ``route``, in journey minutes.  A stop
+    #: mid-journey names the last node reached from this, so no place is ever
+    #: invented between two real ones.
+    node_minutes: tuple[int, ...] = ()
+    #: The same arrivals counted in marching minutes, plus the camps in between.
+    #: Turning a stop minute into "how far along the road" needs both: elapsed
+    #: time includes camps, and miles do not.
+    node_march: tuple[int, ...] = ()
+    node_miles: tuple[float, ...] = ()
+    camps: tuple[tuple[int, int], ...] = ()
 
     def event(
         self,
         *,
         rolled: int = 0,
         triggered: int = 0,
-        hit: Mapping[str, Any] | None = None,
-        events: tuple[Mapping[str, Any], ...] = (),
-        extra_minutes: int = 0,
+        halt: Mapping[str, Any] | None = None,
+        scene_minutes: int = 0,
+        world_ops: Sequence[Mapping[str, Any]] = (),
+        trigger: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """The ledger record.  Everything here must replay to the same journey.
 
-        ``rolled`` / ``triggered`` / ``hit`` are the outcome of asking the
-        encounter gate once per segment, which the resolver does before this
-        record is written.  They travel in the event because the reducer must
-        not re-roll: a replay at a different clock would disagree.
-
-        ``events`` are the road's own incidents, each carrying the ops it wrote
-        and the minutes it cost.  They are recorded rather than re-derived for
-        the same reason: a replay cannot roll the table again.
+        ``rolled`` / ``triggered`` are the gate's own counters.  ``halt`` is the
+        one open scene, if the walk stopped; it carries the rolled premise,
+        present creatures and the road facts it will write.  None of it may be
+        re-derived on replay: a second walk at a different clock would disagree.
         """
 
         record: dict[str, Any] = {
@@ -231,25 +257,111 @@ class TravelPlan:
             "destination_marker": self.marker,
             "rolled": int(rolled),
             "triggered": int(triggered),
-            "events": [dict(item) for item in events],
-            "extra_minutes": int(extra_minutes),
+            "scene_minutes": max(0, int(scene_minutes)),
+            "world_ops": [dict(op) for op in world_ops],
         }
-        if hit is not None:
-            record["hit"] = dict(hit)
+        if trigger is not None:
+            record["trigger"] = dict(trigger)
+        if halt is not None:
+            record["halt"] = dict(halt)
+            # A stop is not an arrival: the clock moved only as far as the
+            # incident, and the rest of the road is still owed.
+            record["minutes"] = int(halt.get("at", 0) or 0)
         return record
+
+    def edge_at(self, minutes: int) -> dict[str, Any] | None:
+        """How far into which edge the party is, at a stop ``minutes`` in.
+
+        ``None`` when the stop lands on a node -- there is no progress to carry
+        over, and inventing a zero-mile edge would make every halt look like one.
+
+        Miles are interpolated on **marching** minutes, never on elapsed ones:
+        a camp inside an edge makes the same distance take more clock time, and
+        crediting the party with miles it slept through is the bug this exists
+        to avoid.
+        """
+
+        marched = _march_minutes_at(int(minutes), self.camps)
+        nodes = self.route
+        for index in range(len(nodes) - 1):
+            if index >= len(self.node_march) or index + 1 >= len(self.node_march):
+                return None
+            low = float(self.node_march[index])
+            high = float(self.node_march[index + 1])
+            # 严格在两端之间：正好落在节点上是「站在那里」，没有进度可续。
+            if not low < marched < high:
+                continue
+            span = float(self.node_miles[index + 1]) - float(self.node_miles[index])
+            if high <= low or span <= 0.0:
+                return None
+            return {
+                "from": nodes[index],
+                "to": nodes[index + 1],
+                "walked_miles": round(span * (marched - low) / (high - low), 3),
+                "walked_minutes": int(round(marched - low)),
+            }
+        return None
+
+
+def _march_minutes_at(minutes: int, camps: tuple[tuple[int, int], ...]) -> float:
+    """Journey minutes minus the camp time already spent at that point.
+
+    A stop *during* a camp resolves to the minute the party stopped walking, so
+    sleeping does not move it along the road.
+    """
+
+    spent = 0.0
+    for start, end in camps:
+        if minutes >= end:
+            spent += end - start
+        elif minutes > start:
+            spent += minutes - start
+            break
+        else:
+            break
+    return minutes - spent
 
 
 def journey_segments(start_minutes: int, minutes: int) -> int:
-    """How many travel days this walk crosses, midnights + 1.
+    """How many travel days this walk crosses.
 
     A two-hour errand is still one leg: the party is on the road, and a road
     with no roll at all would make short trips free of risk.  Crossing midnight
     starts a new day -- the party slept, ate and walked again.
+
+    Counted as "which days does this span touch", not as "how many midnights did
+    it pass": a walk that ends exactly at midnight ends on that day, it does not
+    open an empty one.  The old `// 1440` difference did open one, so a party
+    that walked exactly 24 hours was rolled for twice.
     """
 
     if minutes <= 0:
         return 1
-    return (start_minutes + minutes) // MINUTES_PER_DAY - start_minutes // MINUTES_PER_DAY + 1
+    first = int(start_minutes) // MINUTES_PER_DAY
+    last = -(-(int(start_minutes) + int(minutes)) // MINUTES_PER_DAY)
+    return max(1, last - first)
+
+
+def segment_bounds(start_minutes: int, minutes: int) -> tuple[tuple[int, int], ...]:
+    """Every travel day as ``[lo, hi)`` minutes from the departure.
+
+    The one definition of where a segment starts and ends.  ``journey_segments``
+    answers the count and this answers the arithmetic, both from the same
+    midnights, so a caller cannot end up with bounds whose number disagrees with
+    the count.  The last segment may be zero-length only when the walk is zero
+    minutes long, which the resolver refuses as ``already_there``.
+    """
+
+    total = journey_segments(start_minutes, minutes)
+    start = int(start_minutes)
+    bounds: list[tuple[int, int]] = []
+    cursor = 0
+    for index in range(total - 1):
+        edge = (start // MINUTES_PER_DAY + index + 1) * MINUTES_PER_DAY - start
+        bounds.append((cursor, edge))
+        cursor = edge
+    bounds.append((cursor, int(minutes)))
+    return tuple(bounds)
 
 
 def resolve_travel(
@@ -278,6 +390,7 @@ def resolve_travel(
     try:
         plan = plan_journey(
             context.network, origin, destination, transport=transport, pace=pace,
+            resume=context.resume,
         )
     except TravelGraphError as exc:
         # 图上没有这个节点：作者写错，或客户端编了地名。与「有节点但无路」
@@ -314,29 +427,58 @@ def _plan_of(
         marker=marker,
         start_minutes=start,
         party=party,
+        node_minutes=tuple(int(item) for item in getattr(plan, "node_minutes", ()) or ()),
+        node_march=tuple(int(item) for item in getattr(plan, "node_march", ()) or ()),
+        node_miles=tuple(float(item) for item in getattr(plan, "node_miles", ()) or ()),
+        camps=tuple(
+            (int(span[0]), int(span[1]))
+            for span in getattr(plan, "camps", ()) or ()
+        ),
     )
 
 
 @dataclass(frozen=True)
 class LegRoll:
-    """What asking the gate once per segment produced.
+    """What asking one travel day at a time produced.
 
-    ``rolled`` counts segments that actually got a roll -- a guard that stops
-    the gate (combat, a pending request) leaves it short of ``segments``, and
-    the director re-asks later.  ``hit`` is the *earliest* triggered segment,
-    kept as a plain mapping because it is written into the event ledger.
-
-    ``events`` are the quiet segments' incidents.  They are not part of
-    ``triggered``: that counter feeds the destination guard, and a ford that
-    cost four hours is not a fight the party already had.
+    A stop is an *open scene*, not a snapshot: ``halt`` carries where the party
+    stopped, what the table or module opened, and what is left of the walk.  One
+    encounter is one halt; there is no separate event list and no second roll.
     """
 
     segments: int
     rolled: int
     triggered: int
-    hit: Mapping[str, Any] | None = None
-    events: tuple[Mapping[str, Any], ...] = ()
-    extra_minutes: int = 0
+    halt: Mapping[str, Any] | None = None
+    #: What the scene costs once it is over (``row.minutes``).  Charged when the
+    #: party resumes, not at the stop: the halt is a place they are standing in,
+    #: and the clock has already been billed for the walk that got them there.
+    scene_minutes: int = 0
+    #: The ``road.*`` facts the scene leaves behind.  On the receipt, never in
+    #: ``halt.scene``: a scene block says what is there, not what it writes.
+    world_ops: tuple[Mapping[str, Any], ...] = ()
+    #: Why the gate said yes (danger, chance, the draw).  Provenance for the
+    #: receipt, not part of ``halt``: a halt is where the party stands.  A preset
+    #: has no trigger at all, because nothing was rolled to reach it.
+    trigger: Mapping[str, Any] | None = None
+
+
+def stop_ref(nodes: Sequence[str], node_minutes: Sequence[int], at: int) -> str:
+    """The last place the party actually reached by minute ``at``.
+
+    A stop between two nodes names the one behind it, never a new place: the
+    world only holds declared locations, and inventing an "on the road" entity
+    for every scene would pollute the map with places no author wrote.  What is
+    left of the walk is carried by ``halt.remaining_minutes``.
+    """
+
+    chosen = str(nodes[0]) if nodes else ""
+    for index, minute in enumerate(node_minutes):
+        if index >= len(nodes):
+            break
+        if int(minute) <= int(at):
+            chosen = str(nodes[index])
+    return chosen
 
 
 def roll_leg(
@@ -348,35 +490,53 @@ def roll_leg(
     destination: str = "",
     combat_status: str = "none",
     request_status: str = "",
-    events: EventTable | None = None,
-    event_environment: str = "",
+    table: EncounterTable | None = None,
+    environment: str = "",
+    start_minutes: int = 0,
+    total_minutes: int = 0,
+    nodes: Sequence[str] = (),
+    node_minutes: Sequence[int] = (),
+    scheduled: Sequence[Mapping[str, Any]] = (),
 ) -> LegRoll:
-    """Ask the gate once per travel day, in order, and stop when it refuses.
+    """Walk each travel day in order; the first scene to open ends the walk.
 
-    A guard that fires (combat, a pending request, a destination-protected last
-    segment) is *not* an answer to this segment, so ``rolled`` stops short and
-    the director can ask again once the obstruction clears.  Telling the two
-    apart is why the loop reads ``decision.roll < 0`` instead of matching
-    reason strings: ``stop()`` sets ``roll`` to -1, and a new guard cannot
-    silently start counting as "asked".
-
-    A quiet segment then gets one road-event roll.  That is a second question,
-    not a second chance at the first one: the event table has no creatures, so
-    it cannot make a fight more or less likely.
-
-    ``mode`` is pinned to ``auto``: automation decides whether an encounter
-    starts by itself, not whether a road has one.  The director honours manual
-    mode when it consumes ``hit``.
+    A scheduled preset owns its own segment: that segment consumes no random
+    roll at all, whether the preset is waiting at its start, middle or end.  A
+    segment without a preset asks the gate once.  A quiet segment simply ends;
+    there is no second "what else" table any more.  A triggered segment rolls
+    the one d100 table and opens its row as the scene.  Later segments do not
+    happen, because the party is standing in the scene.
     """
 
     total = max(0, int(segments))
     marker = str(destination or "").strip().casefold()
+    bounds = segment_bounds(start_minutes, int(total_minutes)) if total_minutes > 0 else ()
     rolled = 0
     triggered = 0
-    hit: dict[str, Any] | None = None
-    collected: list[dict[str, Any]] = []
-    extra_minutes = 0
+    halt: dict[str, Any] | None = None
+    scene_minutes = 0
+    world_ops: list[Mapping[str, Any]] = []
+    trigger: Mapping[str, Any] | None = None
     for _ in range(total):
+        index = rolled
+        low, high = bounds[index] if 0 <= index < len(bounds) else (0, max(0, total_minutes))
+        preset = _scheduled_for_segment(
+            scheduled, segment=index, low=low, high=high,
+            nodes=nodes, node_minutes=node_minutes,
+        )
+        if preset is not None:
+            at = _scheduled_minute(
+                preset, low=low, high=high, total=total_minutes,
+                nodes=nodes, node_minutes=node_minutes,
+            )
+            payload, scene_minutes, world_ops = _scheduled_scene(preset, segment=index)
+            halt = _halt_record(
+                at=at, scene=payload,
+                nodes=nodes, node_minutes=node_minutes, total=total_minutes,
+            )
+            rolled += 1
+            triggered += 1
+            break
         decision = trigger_decision(
             JourneyState(
                 segments=total, rolled=rolled, triggered=triggered,
@@ -391,27 +551,178 @@ def roll_leg(
             break
         rolled += 1
         if not decision.trigger:
-            event = sample_event_for(
-                events, pulse.levels, rng, environment=event_environment,
-            )
-            if event is not None:
-                collected.append(event.record(decision.rolled))
-                extra_minutes += event.minutes
             continue
+        opened = _random_scene(
+            table, pulse.levels, rng,
+            environment=environment,
+            night=is_night(start_minutes + low) if bounds else None,
+            start_minutes=start_minutes, segment=index,
+        )
+        if opened is None:
+            # 表无法回答（无表/无环境/无档位）时，这一段不打开场景；GAP 见任务书。
+            continue
+        drawn = {
+            "segment": index,
+            "danger": float(decision.danger),
+            "chance": float(decision.chance),
+            "roll": float(decision.roll),
+            "reason": str(decision.reason),
+        }
+        payload, scene_minutes, world_ops = opened
+        at = _random_minute(rng, low=low, high=high, total=total_minutes)
+        trigger = drawn
+        halt = _halt_record(
+            at=at, scene=payload, nodes=nodes, node_minutes=node_minutes,
+            total=total_minutes,
+        )
         triggered += 1
-        if hit is None:
-            # 只留最早一段：旅行是原子推进的，后面的段没有机会单独开战（§6.1）。
-            hit = {
-                "segment": int(decision.rolled),
-                "danger": float(decision.danger),
-                "chance": float(decision.chance),
-                "roll": float(decision.roll),
-                "reason": str(decision.reason),
-            }
+        break
     return LegRoll(
-        segments=total, rolled=rolled, triggered=triggered, hit=hit,
-        events=tuple(collected), extra_minutes=extra_minutes,
+        segments=total, rolled=rolled, triggered=triggered, halt=halt,
+        scene_minutes=scene_minutes, world_ops=tuple(world_ops),
+        trigger=trigger,
     )
+
+
+def _random_minute(rng: Any, *, low: int, high: int, total: int) -> int:
+    span = high - low
+    if span >= 2:
+        return low + 1 + min(span - 2, int(float(rng.random()) * (span - 1)))
+    if total > low:
+        return low + 1
+    return low
+
+
+def _random_scene(
+    table: EncounterTable | None,
+    levels: Sequence[int],
+    rng: Any,
+    *,
+    environment: str,
+    night: bool | None,
+    start_minutes: int,
+    segment: int,
+) -> tuple[dict[str, Any], int, list[Mapping[str, Any]]] | None:
+    """The open scene, its cost, and the facts it writes.
+
+    Three answers, kept apart on purpose: ``halt.scene`` says what is here, the
+    receipt carries what it costs and what it writes.  Folding the last two into
+    the scene block would make the ledger claim a scene has already happened.
+    """
+
+    if table is None:
+        return None
+    chosen = str(environment or "").strip() or table.default_environment()
+    tier = table.tier_for_levels(levels)
+    if not chosen or not tier or chosen not in table.environments:
+        return None
+    scene: EncounterScene = sample_encounter(
+        table, chosen, tier, rng, night=night,
+    )
+    payload = {
+        "occurrence_id": f"random:{start_minutes}:{segment}:{scene.id}",
+        "source": f"random:{scene.id}",
+        "id": scene.id,
+        "premise": scene.premise,
+        "present": [dict(item) for item in scene.present],
+        "status": "open",
+    }
+    return payload, int(scene.minutes), list(scene.ops)
+
+
+def _scheduled_scene(
+    raw: Mapping[str, Any], *, segment: int,
+) -> tuple[dict[str, Any], int, list[Mapping[str, Any]]]:
+    """A preset as the same three answers a random row gives.
+
+    One shape for both sources is the point of S10: an Adventure node and a
+    forest row differ in where they came from, not in what the ledger records.
+    """
+
+    inner = raw.get("scene")
+    source = inner if isinstance(inner, Mapping) else raw
+    occurrence = str(
+        raw.get("occurrence_id") or source.get("occurrence_id")
+        or f"adventure:{raw.get('id') or source.get('id') or segment}"
+    )
+    present_raw = source.get("present")
+    payload: dict[str, Any] = {
+        "occurrence_id": occurrence,
+        "source": str(raw.get("source") or source.get("source") or "adventure"),
+        "id": str(source.get("id") or raw.get("id") or occurrence),
+        "premise": str(source.get("premise") or ""),
+        "present": [
+            dict(item) for item in present_raw
+            if isinstance(item, Mapping)
+        ] if isinstance(present_raw, (list, tuple)) else [],
+        "status": "open",
+    }
+    raw_ops = source.get("ops") or raw.get("world_ops")
+    ops: list[Mapping[str, Any]] = [
+        dict(op) for op in raw_ops if isinstance(op, Mapping)
+    ] if isinstance(raw_ops, (list, tuple)) else []
+    minutes = source.get("minutes")
+    return payload, max(0, int(minutes) if isinstance(minutes, int) else 0), ops
+
+
+def _scheduled_for_segment(
+    scheduled: Sequence[Mapping[str, Any]], *, segment: int, low: int, high: int,
+    nodes: Sequence[str], node_minutes: Sequence[int],
+) -> Mapping[str, Any] | None:
+    for item in scheduled:
+        explicit = item.get("segment")
+        if isinstance(explicit, int) and not isinstance(explicit, bool):
+            if int(explicit) == segment:
+                return item
+            continue
+        ref = str(item.get("at_ref") or "").strip()
+        if not ref or ref not in nodes:
+            continue
+        position = nodes.index(ref)
+        minute = int(node_minutes[position]) if position < len(node_minutes) else 0
+        # 段首、段中、段尾都算（任务书 §4.5）。整程最后一分钟是唯一例外：
+        # 停在那里会让行程以 ``remaining_minutes: 0`` 收尾，而"到站"是旅程
+        # 完成，不是路上的停点——目的地上的场景属于 Adventure 的开场，不归
+        # 这条路调度。写成 ``[low, high)`` 就把这条边界说清楚了。
+        if low <= minute < high or (segment == 0 and minute <= low):
+            return item
+    return None
+
+
+def _scheduled_minute(
+    raw: Mapping[str, Any], *, low: int, high: int, total: int,
+    nodes: Sequence[str], node_minutes: Sequence[int],
+) -> int:
+    explicit = raw.get("at")
+    if isinstance(explicit, int) and not isinstance(explicit, bool):
+        return max(0, min(int(explicit), total))
+    ref = str(raw.get("at_ref") or "").strip()
+    if ref in nodes:
+        position = nodes.index(ref)
+        if position < len(node_minutes):
+            minute = int(node_minutes[position])
+            if low <= minute < high:
+                return minute
+    return min(low, max(0, total - 1))
+
+
+def _halt_record(
+    *,
+    at: int,
+    scene: Mapping[str, Any],
+    nodes: Sequence[str],
+    node_minutes: Sequence[int],
+    total: int,
+) -> dict[str, Any]:
+    walked = max(0, min(int(at), int(total)))
+    return {
+        "at": walked,
+        "at_ref": stop_ref(nodes, node_minutes, walked),
+        "walked_minutes": walked,
+        "remaining_minutes": max(0, int(total) - walked),
+        "destination": str(nodes[-1]) if nodes else "",
+        "scene": dict(scene),
+    }
 
 
 __all__ = [
@@ -427,5 +738,7 @@ __all__ = [
     "party_sheets",
     "resolve_travel",
     "roll_leg",
+    "segment_bounds",
+    "stop_ref",
     "travel_context",
 ]

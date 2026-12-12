@@ -65,7 +65,10 @@ def travel_options(
         if ref == origin:
             continue
         try:
-            plan = plan_journey(context.network, origin, ref, transport=transport, pace=pace)
+            plan = plan_journey(
+                context.network, origin, ref, transport=transport, pace=pace,
+                resume=context.resume,
+            )
         except TravelError:
             # 未知 transport / pace / surface 是内容或调用方的错，不是"没有路"。
             # 吞掉它会让一张写坏的地图显示成"哪儿都去不了"，作者无从发现。
@@ -142,6 +145,7 @@ def _context(travel: Mapping[str, Any] | None) -> TravelContext | None:
         start_minutes=int(travel.get("start_minutes") or 0),
         markers=dict(markers) if isinstance(markers, Mapping) else {},
         known_edges=edge_pairs(travel.get("known_edges")),
+        resume=travel.get("resume") if isinstance(travel.get("resume"), Mapping) else None,
     )
 
 

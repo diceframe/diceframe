@@ -20,7 +20,7 @@ new debt against an empty baseline.  What it needs from the resolution is the
 from __future__ import annotations
 
 import random
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -67,6 +67,11 @@ class TravelDependencies:
     load_rule_for_game: Callable[[Any], Any | None]
     ruleset_registry: Any
     save_instance: Callable[[Any], Awaitable[None]]
+    #: The scenes the bound Adventure promises on this route, if the facade can
+    #: resolve them.  Injected rather than imported: which package a save is
+    #: bound to is a composition-root fact, and this service must not grow a
+    #: second opinion about it.
+    scheduled_presets: Callable[[Any], Sequence[Mapping[str, Any]]] | None = None
 
 
 def read_travel_request(instance: Any) -> dict[str, Any] | None:
@@ -183,6 +188,16 @@ def _travel_parts(dependencies: TravelDependencies, instance: Any) -> dict[str, 
     definition = maps.active_map_definition(dependencies.map_dependencies, instance)
     parts = travel_map.travel_parts(definition)
     parts["map_name"] = str((definition or {}).get("name") or "")
+    # 预设遭遇和地图一起交出去，理由相同：它决定这一段有没有随机判定，而
+    # ``travel_context`` 只复制不解释。放这里的收益是三处调用（需求、预览、
+    # 提交）看到同一个来源仲裁，不会有"申请时有预设、批准时却掷了骰"。
+    presets = (
+        dependencies.scheduled_presets(instance)
+        if dependencies.scheduled_presets is not None
+        else ()
+    )
+    if presets:
+        parts["scheduled"] = [dict(item) for item in presets]
     return parts
 
 
@@ -244,7 +259,36 @@ def travel_context(
         "origin": str(fact_value(state, actor_location_fact_key(uid)) or "").strip(),
         "start_minutes": clock_to_minutes(world_clock(state)),
         "known_edges": _known_edges(state, travel),
+        "resume": _resume(instance),
     }
+
+
+def _resume(instance: Any) -> dict[str, Any] | None:
+    """What is left of a walk that stopped mid-edge.
+
+    Read from the journey snapshot rather than from the request: how far along a
+    road the party got is a fact about the world, and a client that could claim
+    it could also claim to have walked most of the way for free.  ``None`` after
+    any completed walk, because that snapshot replaces the previous one.
+    """
+
+    journey = ruleset_runtime.state(instance).get("journey")
+    halt = journey.get("halt") if isinstance(journey, Mapping) else None
+    edge = halt.get("edge") if isinstance(halt, Mapping) else None
+    if not isinstance(edge, Mapping):
+        return None
+    head = str(edge.get("from") or "").strip()
+    tail = str(edge.get("to") or "").strip()
+    if not head or not tail:
+        return None
+    claimed = edge.get("walked_miles")
+    if claimed is None:
+        return None
+    try:
+        walked = float(claimed)
+    except (TypeError, ValueError):
+        return None
+    return {"from": head, "to": tail, "walked_miles": walked}
 
 
 def _known_edges(state: Any, travel: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -321,6 +365,7 @@ def commit_travel(
             "rolled": int(leg.get("rolled", 0) or 0),
             "triggered": int(leg.get("triggered", 0) or 0),
             "destination": str(leg.get("destination_marker") or ""),
+            "halt": leg.get("halt"),
         },
     }
 
@@ -590,7 +635,20 @@ def _write_world(
     # cannot teach the world which roads were used, so the direct pair is the
     # only thing it can honestly claim.
     route = [str(item) for item in leg.get("route") or ()] or [origin, destination]
-    minutes = int(leg["minutes"]) + int(leg.get("extra_minutes", 0) or 0)
+    # An incident stops the walk where it happened: the party is at the last
+    # place it actually reached, and the roads beyond that are not walked yet.
+    # The place is always a node the route already had -- no invented stop.
+    landed = destination
+    halt = leg.get("halt")
+    if isinstance(halt, Mapping):
+        at_ref = str(halt.get("at_ref") or "").strip()
+        if at_ref and at_ref in route:
+            landed = at_ref
+            route = route[: route.index(at_ref) + 1]
+    # ``minutes`` already folds in the road incidents' own cost: the resolver
+    # counted them into the receipt, and adding them here again would bill the
+    # party twice for the same ford.
+    minutes = int(leg["minutes"])
     party = [str(item) for item in getattr(instance, "players", {})]
     start = clock_to_minutes(world_clock(getattr(instance, "world_state", None)))
     apply_world_ops(instance, [{
@@ -618,7 +676,7 @@ def _write_world(
     apply_world_ops(instance, [
         *walked,
         *[
-            {"op": "set_fact", "key": actor_location_fact_key(member), "value": destination}
+            {"op": "set_fact", "key": actor_location_fact_key(member), "value": landed}
             for member in party
         ],
     ])

@@ -57,7 +57,7 @@ from src.rulesets.dnd2024.content.provider import (
     adventure_local_records,
 )
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
-from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
+from src.rulesets.dnd2024.encounters import EncounterPricing
 import src.rulesets.dnd2024.encounters.preview as encounter_preview
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
@@ -70,9 +70,6 @@ from src.rulesets.dnd2024.director.planner import (
     plan_encounter_preset,
 )
 from src.rulesets.dnd2024.director.temporary_encounter import plan_temporary_encounter
-from src.rulesets.dnd2024.director.wilderness_encounter import (
-    plan_wilderness_encounter,
-)
 from src.rulesets.dnd2024.director.turn import plan_director_fallback, request_enemies
 from src.rulesets.dnd2024.play import (
     EncounterAccess,
@@ -1765,8 +1762,10 @@ class Dnd2024Runtime:
         # 野外遭遇没有 preset：携带服务端已校验的阵容，GM 确认后才能开打。
         request.update(request_enemies(proposal, preset_id))
         state["encounter_request"] = request
-        if isinstance(state.get("journey"), dict):
-            state["journey"].pop("hit", None)  # 已兑现为请求，别在 GM 拒绝后重问
+        # 不再从 journey 里抹掉停点。停点是一个开放场景，只有显式的
+        # ``travel.resume`` 能结束它：拒绝开打、打完、或什么也没打，队伍都还
+        # 站在那个场景里。抹掉它等于让叙事动作偷偷"结算"了场景，而那条路
+        # 现在归 resume 管，不归这里。
         return True
 
     def deferred_narrative_check_action_ids(self, instance: Any) -> list[str]:
@@ -1961,18 +1960,17 @@ class Dnd2024Runtime:
 
     async def plan_wilderness_encounter(
         self, instance: Any, llm_client: Any, environment: str, tier: str,
-        *, table_id: str = "srd_wilderness_tables", rng: Any = None,
+        *, table_id: str = "", rng: Any = None,
     ) -> dict[str, Any] | None:
-        """S7：掷几条候选由模型挑一条；只读，GM 确认后仍走 ``combat.start``。"""
+        """Retired: the road rolls once, in ``roll_leg``, and the roll is the row.
 
-        locale = str(getattr(instance, "language", "") or "")
-        campaign = self._campaign_engine(instance, locale).gameplay_view(instance)
-        bundle = self.load_bundle(locale)
-        return await plan_wilderness_encounter(
-            instance, campaign, llm_client,
-            EncounterPricing.for_instance(instance, bundle),
-            load_table(bundle, table_id), environment, tier,
-            table_id=table_id, rng=rng,
+        Kept as a named refusal rather than silently returning ``None`` so a
+        stale caller learns the truth instead of believing the road was clear.
+        """
+
+        raise NotImplementedError(
+            "wilderness encounters are rolled by the travel leg; "
+            "read the open scene from the journey halt instead"
         )
 
     def filter_narrative_state_update(

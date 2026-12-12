@@ -35,7 +35,7 @@ from src.rulesets.dnd2024.content.catalog import DndContentCatalog
 from src.rulesets.dnd2024.encounters.events import (
     EVENT_TABLE_ID,
     EVENT_TABLE_KIND,
-    EventTable,
+    EncounterTable,
     EventTableError,
 )
 from src.rulesets.dnd2024.encounters.loading import load_event_table
@@ -86,7 +86,7 @@ class EventTableChoice:
     reader can tell "the map's table is in play" from "the SRD table is".
     """
 
-    table: EventTable | None
+    table: EncounterTable | None
     ref: str = ""
     source: str = ""
     environment: str = ""
@@ -175,7 +175,10 @@ def roll_leg_for_instance(
             party_pulse(party_sheets(instance)), trace, rng,
             segments=plan.segments, destination=plan.marker,
             combat_status=combat_status, request_status=request_status,
-            events=chosen.table, event_environment=chosen.environment,
+            table=chosen.table, environment=chosen.environment,
+            start_minutes=plan.start_minutes, total_minutes=plan.minutes,
+            nodes=plan.route, node_minutes=plan.node_minutes,
+            scheduled=context.scheduled if context is not None else (),
         )
     except EventTableError as exc:
         # 表在装载期已经验过；走到这里说明环境与表在同一存档里对不上。
@@ -203,12 +206,12 @@ def _builtin_choice(bundle: Any, environment: str) -> EventTableChoice:
     )
 
 
-def _table_from_record(record_id: str, record: Mapping[str, Any]) -> EventTable:
+def _table_from_record(record_id: str, record: Mapping[str, Any]) -> EncounterTable:
     payload = dict(record)
     payload["kind"] = EVENT_TABLE_KIND
     payload.setdefault("id", record_id)
     try:
-        return EventTable.from_entity(payload)
+        return EncounterTable.from_entity(payload)
     except EventTableError as exc:
         # 目录装载期已经验过同一份记录；这里只剩"存档里的内容已变"这一种解释。
         raise TravelRefusal(
@@ -217,7 +220,7 @@ def _table_from_record(record_id: str, record: Mapping[str, Any]) -> EventTable:
         ) from None
 
 
-def _require_environment(table: EventTable, environment: str, label: str) -> None:
+def _require_environment(table: EncounterTable, environment: str, label: str) -> None:
     if environment and environment not in table.environments:
         raise TravelRefusal(
             "event_table_environment_missing",

@@ -65,7 +65,7 @@ my-module/                            # 目录名必须等于 plugin.json 的 "i
 
 | 写法 | 结果 |
 |---|---|
-| 不写 `journey` | 完全走旧行为：内置 `srd_wilderness_events` + 它唯一的环境（`forest`） |
+| 不写 `journey` | 完全走旧行为：内置 `srd_wilderness_encounters` + 它唯一的环境（`forest`） |
 | 只写 `environment` | 显式选择**内置表**的某个环境；内置表没有这个环境就是错误 |
 | 两项都写 | 使用你声明的那张表，且只采这个环境 |
 
@@ -89,7 +89,8 @@ my-module/                            # 目录名必须等于 plugin.json 的 "i
   "environments": {
     "coastal_road": {
       "1-4": [
-        {"roll": [1, 40], "id": "gulls_over_the_wall", "premise": "Gulls wheel inland."},
+        {"roll": [1, 40], "id": "gulls_over_the_wall", "premise": "Gulls wheel inland.",
+         "present": [{"creature": "seagull", "dice": "2d6"}]},
         {"roll": [41, 70], "id": "cart_in_the_ditch", "premise": "A salt cart is stuck.",
          "minutes": 180,
          "outcomes": [{"type": "world_op", "op": {
@@ -109,11 +110,19 @@ my-module/                            # 目录名必须等于 plugin.json 的 "i
   缺一格就是「掷到这一格什么都没有」——而这一格没人写过。
 - **`tiers` 与环境的档位必须互相覆盖。** 声明了 `5-10` 却没有对应行，或者写了 `5-10` 的行
   但没有任何等级带能选中它，都会被拒绝（那种行合法，却永远掷不到）。
-- **行只能写三样东西**：`premise`（叙述）、`minutes`（0–1440，耽误的时间）、
-  `outcomes`（只允许 `road.*` 命名空间的 `set_fact` / `remove_fact`）。
-- **行里不许点名生物。** 一张路边表不该决定多久打一次架；「2 只狼」请写进遭遇内容，
-  而不是事件行。
-- `id` 只能是 `[a-z][a-z0-9_]{0,59}`。
+- **一行就是一次遭遇的开场。** `present` 说「谁在这里」，不是说「敌人是谁」：
+  两只鹿和两只狼同形，敌意由桌面决定。空 `present` 也是合法的一行——一场雨、
+  一座空营、一个没人收的绞架都算场景，掷到它队伍一样停下。
+- **`minutes` 是场景的代价，不是路上的小插曲。** 0–1440，在 `travel.resume`
+  时才结算，停点当场不扣时钟。
+- **`outcomes` 只允许 `road.*` 命名空间的 `set_fact` / `remove_fact`。** 写时钟会被拒绝：
+  `advance_time` 会绕过到期结算。
+- **`tiers` 为空表示全档通用**（神社、绞架、冰洞），不必在四个档位各抄一遍；
+  一行也可以同时声明多个档位。
+- **`when`（可选）是覆盖，不是加权。** 同格后者胜；`{"time": "night"}` 只在
+  系统知道这一段的起始时刻时才参与，不知道就落回无条件行。因此每一格必须有无条件行。
+- **`again`（可选）是这一格的第二次**：`{"premise": ..., "present": [...]}`。
+- `id` 只能是 `[a-z][a-z0-9_]{0,59}`，且全表唯一。
 
 ---
 
@@ -143,7 +152,7 @@ python scripts/preview_journey.py my-module --from pier --to beacon --at 22:00 -
 | code | 含义 | 怎么修 |
 |---|---|---|
 | `journey_ref_invalid` | 引用不是 `event_table:<id>`，也不是带 `kind=event_table` 的对象 | 改引用形状 |
-| `journey_ref_kind_invalid` | 引用指向了别的内容类型 | 指向事件表；遭遇表回答的是另一个问题 |
+| `journey_ref_kind_invalid` | 引用指向了别的内容类型 | 指向事件表（`kind: event_table`）；现在只有这一种表 |
 | `journey_ref_unresolved` | 这个来源里没有这张表 | 补表，或改引用 |
 | `journey_table_invalid` | 表存在但过不了契约 | 先看 `errors` 里那条具体行 |
 | `journey_environment_not_covered` | 表没有你声明的环境 | 改环境，或给表加这个地貌 |
@@ -197,7 +206,7 @@ Agent 在这件事上的正确动作是**停下来问**，不是猜一个映射�
 
 1. `validate_content_module.py` 退出码 0；
 2. `preview_journey.py` 至少跑通一段，并确认报告里的 `table.ref` 是你那张表（不是
-   `srd_wilderness_events`）；
+   `srd_wilderness_encounters`）；
 3. 列出假设、损失、未决项——尤其是「这一段原本在模组里怎么写的，我没能保留哪一部分」；
 4. 交草稿，不直接覆盖既有作者内容。
 
