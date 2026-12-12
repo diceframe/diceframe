@@ -2636,4 +2636,39 @@ describe('D&D 2024 combat decisions and declarations', () => {
     expect(attack.text()).toContain('摔绊')
     wrapper.unmount()
   })
+
+  it('explains in combat which table rules the build reverted', async () => {
+    const data = response('active') as any
+    data.gameplay.campaign = {
+      rules_options: [{
+        key: 'dnd2024.combat.flanking.mode', kind: 'choice',
+        value: 'off', default: 'off',
+        values: ['off', 'adjacent_ally', 'opposite_sides'],
+        supported: ['off', 'adjacent_ally'], origin: 'own', degraded: true,
+      }],
+    }
+    const wrapper = await mountPanel(data)
+    await flushPromises()
+    // 提示要出现在规则生效的地方：玩家在战斗里就该知道桌规回退了。
+    const notice = wrapper.get('.combat-rules-degraded')
+    // 本 describe 跑 zh-CN，文案走 combatCopy 的中文分支。
+    expect(notice.text()).toContain('1 条桌规')
+    wrapper.unmount()
+  })
+
+  it('stays quiet when every table rule is honoured', async () => {
+    const data = response('active') as any
+    data.gameplay.campaign = {
+      rules_options: [{
+        key: 'dnd2024.combat.flanking.mode', kind: 'choice',
+        value: 'adjacent_ally', default: 'off',
+        values: ['off', 'adjacent_ally'], supported: ['off', 'adjacent_ally'],
+        origin: 'own', degraded: false,
+      }],
+    }
+    const wrapper = await mountPanel(data)
+    await flushPromises()
+    expect(wrapper.find('.combat-rules-degraded').exists()).toBe(false)
+    wrapper.unmount()
+  })
 })
