@@ -315,6 +315,15 @@ class Dnd2024CombatEngine(
                 "level": str(intent["level"]),
                 "source": "gm",
             })
+        elif intent_type == "combat.set_door":
+            # 门的状态是叠在冻结 board 上的一层：事件只记"哪扇门变成了
+            # 什么"，不重写几何，所以重放不会分叉。
+            events.append({
+                "type": "dnd2024.door.changed",
+                "wall_id": str(intent["wall_id"]),
+                "state": str(intent["state"]),
+                "source": "gm",
+            })
         elif intent_type == "gm_condition":
             # GM 裁定原语：事件形状与法术/特性施加条件完全一致，所以 reducer、
             # 投影与到期逻辑都不需要第二套写法。同一 id 是覆盖写——重复施加

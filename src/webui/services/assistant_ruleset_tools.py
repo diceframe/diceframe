@@ -40,6 +40,10 @@ COVER_LEVELS = ('none', 'half', 'three_quarters', 'total')
 #: boundary, so the list is mirrored and a ruleset-side test holds the two
 #: equal (`tests/rulesets/test_dnd2024_gm_condition_tool.py`).
 CONDITION_DURATIONS = ('combat', 'actor_turn_start', 'target_turn_start', 'target_turn_end')
+#: Door states a GM may set, mirrored from the ruleset's ``DOOR_STATES`` for
+#: the same boundary reason as ``CONDITION_DURATIONS``; a ruleset-side test
+#: holds the two equal.
+DOOR_STATES = ('closed', 'open', 'locked')
 
 RULESET_DOMAIN_PREFIX = 'ruleset-'
 #: `register_source()` and `ApplicationAction.domain` both cap at 40 chars and
@@ -150,6 +154,47 @@ def _set_cover_schema() -> dict:
         'required': ['game_key', 'run_id', 'target_id', 'level'],
         'additionalProperties': False,
     }
+
+
+def _set_door_schema() -> dict:
+    return {
+        'type': 'object',
+        'properties': {
+            'game_key': {'type': 'string', 'maxLength': 200},
+            'run_id': {'type': 'string', 'maxLength': 120},
+            'wall_id': {'type': 'string', 'maxLength': 120},
+            'state': {'type': 'string', 'enum': list(DOOR_STATES)},
+        },
+        'required': ['game_key', 'run_id', 'wall_id', 'state'],
+        'additionalProperties': False,
+    }
+
+
+def _board_doors(combat: dict) -> list[dict]:
+    """Every door on the board, with the state currently in force.
+
+    A door is picked by the identity the scene gave it, never by its four
+    coordinates (a GM who drags an endpoint would silently re-address it).
+    The frozen board and the combat's overlay are two layers of one answer,
+    so they are joined here rather than making the model add them up.
+    """
+
+    board = combat.get('board')
+    walls = board.get('walls') if isinstance(board, dict) else None
+    changed = combat.get('doors')
+    changed = changed if isinstance(changed, dict) else {}
+    rows: list[dict] = []
+    for wall in walls or []:
+        if not isinstance(wall, dict) or not wall.get('door'):
+            continue
+        wall_id = str(wall.get('id') or '')
+        if not wall_id:
+            continue
+        rows.append({
+            'wall_id': wall_id,
+            'state': str(changed.get(wall_id) or wall.get('door_state') or 'closed'),
+        })
+    return rows
 
 
 def _set_condition_schema() -> dict:
@@ -342,6 +387,49 @@ def dnd2024_tools(
             getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
         )
 
+    async def set_door(args: dict, owner: str) -> Any:
+        game, viewer = _game(deps, args, owner)
+        if args['run_id'] != game.run_id:
+            raise ValueError('Run changed; refresh first')
+        if not is_game_gm(game, owner):
+            return {
+                'ok': False,
+                'error_code': 'FORBIDDEN',
+                'error': t("webui.services.assistant_ruleset_tools.door_gm_only"),
+            }
+        combat = _ruleset_state(game).get('combat') or {}
+        if str(combat.get('status') or '') != 'active':
+            return {
+                'ok': False,
+                'error_code': 'COMBAT_NOT_ACTIVE',
+                'error': t("webui.services.assistant_ruleset_tools.door_combat_inactive"),
+            }
+        doors = _board_doors(combat)
+        wall_id = str(args['wall_id'])
+        if wall_id not in {row['wall_id'] for row in doors}:
+            return {
+                'ok': False,
+                'error_code': 'UNKNOWN_DOOR',
+                'error': t(
+                    "webui.services.assistant_ruleset_tools.door_not_found",
+                    wall=repr(wall_id),
+                ),
+                'doors': doors,
+            }
+        intent = {
+            'type': 'combat.set_door',
+            'intent_id': uuid.uuid4().hex,
+            'expected_version': int(_ruleset_state(game).get('version', 0) or 0),
+            'wall_id': wall_id,
+            'state': str(args['state']),
+        }
+        # 与 set_condition 同一条规矩：不写死 True，规则集仍按 submitted_by
+        # 再判一次，授权不该只有一个单点。
+        return await _call(
+            submitter, args['game_key'],
+            getattr(viewer, 'uid', ''), is_game_gm(game, owner), intent,
+        )
+
     return (
         ApplicationAction(
             'set_cover',
@@ -391,6 +479,29 @@ def dnd2024_tools(
                 'target_turn_end clear it at the start or end of that turn. '
                 'action "remove" accepts any condition id, including effects a '
                 'spell or feature put there — that is a cleanup, not a grant.'
+            ),
+        ),
+        ApplicationAction(
+            'set_door',
+            'Open, close, or lock one door on the tactical board',
+            _set_door_schema(),
+            set_door,
+            mutation=True,
+            guard=guard,
+            domain=domain,
+            effect='write',
+            instructions=(
+                'Change the state of one door on the battle map — the same act '
+                'as a GM saying "he pushes the door shut". Only the GM may call '
+                'this, and only while combat is active. '
+                'It costs no action and does not wait for anyone\'s turn. '
+                'wall_id must be one of the wall_id values in '
+                'get_ruleset_available_actions (gameplay.combat.board.walls) where '
+                'that wall is a door; an unknown id comes back with the current '
+                'door list and each door\'s state. '
+                'state is one of: closed (blocks movement and sight), '
+                'open (blocks neither), locked (closed, and the players have no '
+                'way to open it from their side).'
             ),
         ),
     )

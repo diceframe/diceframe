@@ -135,10 +135,12 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "intent_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "level"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "second_target_of"),
+    DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "state"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "submitted_by"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "target_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "text"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "type"),
+    DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "wall_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/engine.py", "intent_switch", "weapon_swap"),
     # GAP-43 D: re-key existing reads moved with martial actions.
     DependencyDebt("src/rulesets/dnd2024/combat/hit_resolution.py", "feature_literal", "feature_value:rage"),
@@ -385,6 +387,10 @@ COMBAT_COUPLING_ALLOWLIST: frozenset[DependencyDebt] = frozenset({
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "target_ids"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_movement.py", "intent_switch", "action_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_movement.py", "intent_switch", "form_id"),
+    # S0-GEO7 E5: 门只有"id + 状态"两个字段，而它必须被读到才能作答。
+    # 登记在这里让债务可见，而不是把它藏进一个通用的 intent 字典。
+    DependencyDebt("src/rulesets/dnd2024/combat/validation_movement.py", "intent_switch", "state"),
+    DependencyDebt("src/rulesets/dnd2024/combat/validation_movement.py", "intent_switch", "wall_id"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation_spells.py", "intent_switch", "teleport_distance"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "temporary_encounter"),
     DependencyDebt("src/rulesets/dnd2024/combat/validation.py", "intent_switch", "text"),
@@ -415,6 +421,7 @@ DECLARED_INTENT_TYPES: frozenset[str] = frozenset({
     "combat.end",
     "combat.message",
     "combat.set_cover",
+    "combat.set_door",
     "combat.set_obscurement",
     "combat.start",
     "dash",

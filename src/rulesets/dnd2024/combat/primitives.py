@@ -324,6 +324,9 @@ INTENT_TYPES = frozenset({
     # C2A：GM 声明某个目标当前处于什么掩护等级（剧场模式）。
     "combat.set_cover",
     "combat.set_obscurement",
+    # S0-GEO7 E5：GM 在战斗中途开关一扇门。门是场地事实而不是谁的回合动作，
+    # 所以它读的是墙的稳定身份（canonical_id），不是坐标。
+    "combat.set_door",
     # G16：GM 裁定原语——施加/移除规则书里的状态。法术/特性/物品自己产生的
     # 效应不在施加范围内，但 GM 可以移除它们（清理动作）。
     "gm_condition",

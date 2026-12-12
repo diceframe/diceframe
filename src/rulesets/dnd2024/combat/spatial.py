@@ -391,7 +391,7 @@ def _segments_cross(
 
 def wall_blocks(
     board: Mapping[str, Any], start: Mapping[str, Any], end: Mapping[str, Any],
-    *, channel: str,
+    *, channel: str, doors: Mapping[str, Any] | None = None,
 ) -> bool:
     """Whether the segment between two anchors is blocked, on one channel.
 
@@ -402,6 +402,11 @@ def wall_blocks(
     Thorns the other way round, and a caller that forgot to say which one it
     meant would silently get an answer about the wrong one.
 
+    ``doors`` is the in-combat overlay (``combat["doors"]``): the GM opens a
+    door mid-fight, and the board itself is the frozen start-of-combat
+    snapshot. State is allowed to stack on the board; geometry is not, so the
+    overlay maps a wall id to a state and nothing else.
+
     An open door blocks neither. FVTT sets every restriction of a door to
     "none" while it is open; that is a fact about the door, not a fifth
     channel, so it is answered here once instead of in each caller.
@@ -409,8 +414,9 @@ def wall_blocks(
 
     ax, ay = _anchor(start)
     bx, by = _anchor(end)
+    overrides = _normalised_doors(doors)
     for wall in board.get("walls") or []:
-        if not _blocks_on_channel(wall, channel):
+        if not _blocks_on_channel(wall, channel, overrides):
             continue
         if _segments_cross(
             ax, ay, bx, by,
@@ -420,12 +426,47 @@ def wall_blocks(
     return False
 
 
-def _blocks_on_channel(wall: Mapping[str, Any], channel: str) -> bool:
+def door_overrides(combat: Mapping[str, Any]) -> dict[str, str]:
+    """The door states changed during this combat, keyed by wall id.
+
+    Only states the rules can name survive: a malformed entry is dropped
+    rather than guessed, which leaves the board's own state in force.
+    """
+
+    return _normalised_doors(combat.get("doors"))
+
+
+def _normalised_doors(raw: Any) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        return {}
+    return {
+        str(wall_id): str(state)
+        for wall_id, state in raw.items()
+        if isinstance(state, str) and state in DOOR_STATES
+    }
+
+
+def _effective_door_state(
+    wall: Mapping[str, Any], doors: Mapping[str, str],
+) -> str:
+    """The state in force: the combat overlay wins over the frozen board."""
+
+    wall_id = str(wall.get("id") or "")
+    if wall_id:
+        state = doors.get(wall_id)
+        if state is not None:
+            return state
+    return str(wall.get("door_state") or "closed")
+
+
+def _blocks_on_channel(
+    wall: Mapping[str, Any], channel: str, doors: Mapping[str, str],
+) -> bool:
     """Whether this one wall blocks the named channel right now."""
 
     if channel not in WALL_CHANNELS:
         raise SpatialError("INVALID_CHANNEL", f"unknown wall channel: {channel}")
-    if wall.get("door") and wall.get("door_state") == "open":
+    if wall.get("door") and _effective_door_state(wall, doors) == "open":
         return False
     if channel == "move":
         # 缺省 true：能进 board 的两条路径（手写坐标、场景装配）在到达这里
@@ -529,7 +570,9 @@ def check_move(
                 "GRID_MOVE_CELL_OCCUPIED",
                 f"target cell {cell} is occupied by {claimed[cell]}",
             )
-    if wall_blocks(board, start, target, channel="move"):
+    if wall_blocks(
+        board, start, target, channel="move", doors=door_overrides(combat),
+    ):
         raise SpatialError("GRID_MOVE_BLOCKED_BY_WALL", "a wall blocks this move")
     cost = move_cost_ft(combat, actor_id, target)
     # S0-MM9C：一段位移可以"走 30 尺只扣 10 尺"。`charge_ft` 是实际扣费，
@@ -620,9 +663,21 @@ def view(combat: Mapping[str, Any]) -> dict[str, Any]:
     """The grid portion of one gameplay view (board + one authority per actor)."""
 
     board = combat.get("board")
+    overrides = door_overrides(combat)
+    projected = dict(board) if isinstance(board, Mapping) else None
+    if projected is not None and overrides:
+        # The projection answers with the state in force, not the frozen one:
+        # a GM who opened the door must not read "closed" off the board next
+        # to the combat that records the change. Only the walls the overlay
+        # actually names are rewritten, so every other wall keeps its shape.
+        projected["walls"] = [
+            {**wall, "door_state": _effective_door_state(wall, overrides)}
+            if str(wall.get("id") or "") in overrides else wall
+            for wall in projected.get("walls") or []
+        ]
     positions = combat.get("spatial_position") or {}
     return {
-        "board": dict(board) if isinstance(board, Mapping) else None,
+        "board": projected,
         "spatial_position": {
             str(actor): dict(value)
             for actor, value in positions.items()
@@ -757,6 +812,7 @@ def forced_target_cell(
     origin_x = int(current.get("x", 0) or 0)
     origin_y = int(current.get("y", 0) or 0)
     target = {"x": origin_x, "y": origin_y}
+    doors = door_overrides(combat)
     for step in range(1, steps + 1):
         candidate = {
             "x": origin_x + sx * step,
@@ -767,7 +823,9 @@ def forced_target_cell(
             break
         if _occupied_by_other(combat, actor_id, candidate):
             break
-        if wall_blocks(board, current, candidate, channel="move"):
+        if wall_blocks(
+            board, current, candidate, channel="move", doors=doors,
+        ):
             break
         target = {"x": candidate["x"], "y": candidate["y"]}
     return target
@@ -842,7 +900,7 @@ def automatic_move_target(
         return None
     if wall_blocks(
         board, {**start, "footprint": footprint}, {**best, "footprint": footprint},
-        channel="move",
+        channel="move", doors=door_overrides(combat),
     ):
         # The grid move validator checks the straight start -> target segment;
         # a stepwise path that crosses a wall end-to-end is not a legal move.
@@ -855,6 +913,7 @@ def _greedy_step(
     current: Mapping[str, Any], goal: Mapping[str, Any], footprint: Any,
 ) -> dict[str, int] | None:
     here = chebyshev(current, goal)
+    doors = door_overrides(combat)
     options: list[tuple[int, int, int, int, dict[str, int]]] = []
     for dx, dy in _NEIGHBORS:
         cell = {
@@ -869,7 +928,9 @@ def _greedy_step(
             continue
         if _occupied_by_other(combat, actor_id, cell):
             continue
-        if wall_blocks(board, current, cell, channel="move"):
+        if wall_blocks(
+            board, current, cell, channel="move", doors=doors,
+        ):
             continue
         # Prefer straight over diagonal, then a stable ordering.
         options.append((distance, abs(dx) + abs(dy), dx, dy, {
