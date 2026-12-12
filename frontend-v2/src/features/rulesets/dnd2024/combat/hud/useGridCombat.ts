@@ -56,15 +56,24 @@ export function useGridCombat(options: GridCombatOptions) {
   const isGrid = computed(() => Boolean(board.value))
   const cellSize = computed(() => Math.max(1, Number(board.value?.cell_size) || 5))
   const canMove = computed(() => isGrid.value && isOwnTurn.value && Boolean(moveAction.value))
-  const reachable = computed<Set<string>>(() => (
-    canMove.value && board.value
-      ? gridReachableCells(
-        board.value, tokens.value,
-        String(combat.value?.current_actor_id || ''),
-        Number(moveAction.value?.movement_remaining || 0),
-      )
-      : new Set<string>()
-  ))
+  const reachable = computed<Set<string>>(() => {
+    if (!canMove.value || !board.value) return new Set<string>()
+    // S0-GEO13: the server's set is the click gate whenever it is present. The
+    // local approximation below refuses legal moves (no path search, no
+    // difficult terrain), and a gate that refuses is worse than a map that
+    // only hints.
+    const fromServer = combat.value?.reachable
+    if (fromServer && Object.keys(fromServer.cells).length > 0) {
+      return new Set(Object.keys(fromServer.cells))
+    }
+    // Fallback only while the server sends nothing (theater-era payloads, or a
+    // grid runtime that does not project the set yet).
+    return gridReachableCells(
+      board.value, tokens.value,
+      String(combat.value?.current_actor_id || ''),
+      Number(moveAction.value?.movement_remaining || 0),
+    )
+  })
   const moveCost = computed(() => {
     const cell = selectedCell.value
     const mover = currentToken.value

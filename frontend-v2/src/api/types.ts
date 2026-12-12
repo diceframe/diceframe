@@ -1924,6 +1924,12 @@ export interface RulesetGameplayView {
     board?: RulesetGridBoard | null
     /** Grid mode only: per-actor authoritative cells keyed by actor_id. */
     spatial_position?: Record<string, RulesetSpatialPosition>
+    /**
+     * Grid mode only, acting token only: the cells it can still walk to, and
+     * what the cheapest route to each costs in feet (S0-GEO13). Absent means
+     * "no answer this turn", never "nothing is reachable".
+     */
+    reachable?: { budget_ft: number; cells: Record<string, number> }
     economy: Record<string, number | boolean | string>
     reactions: Record<string, number>
     pending_decisions: RulesetPendingDecision[]
