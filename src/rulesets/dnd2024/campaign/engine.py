@@ -12,6 +12,14 @@ from typing import Any
 from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
+from src.rulesets.dnd2024.options.validation import (
+    RulesOptionError,
+    apply_option_change,
+    option_change_event,
+    require_gm,
+    validate_option_change,
+)
+from src.rulesets.dnd2024.options.values import rules_options_view
 from src.rulesets.dnd2024.play.contracts import story_encounter_instance_id
 from src.rulesets.events import EventBatchError, apply_event_batch, stable_batch_id
 
@@ -24,6 +32,9 @@ CAMPAIGN_INTENT_TYPES = frozenset({
     "campaign.propose",
     "campaign.proposal.resolve",
     "automation.set",
+    # 桌规/变体规则：GM 在设置里开或关一条规则。值落 ruleset_state.options，
+    # 不进 capabilities、不建实体，见 options/ 包。
+    "rules.option.set",
     "tutorial.start",
     "tutorial.choose",
     "party_decision.submit",
@@ -372,6 +383,19 @@ class Dnd2024CampaignEngine:
                 "options": sorted(AUTOMATION_MODES),
                 "current": str(campaign["automation"]["mode"]),
             })
+            # 桌规开关与目录一起下发：面板不该为了知道"有哪些值"再要一次请求，
+            # 也不该把值域抄一份在前端（抄的那份一定先过期）。
+            combat = state.get("combat")
+            actions.append({
+                "type": "rules.option.set",
+                "label": "Set table rules",
+                "expected_version": version,
+                "options": deepcopy(rules_options_view(instance)),
+                "locked": (
+                    isinstance(combat, dict)
+                    and str(combat.get("status") or "") == "active"
+                ),
+            })
             actions.append({
                 "type": "campaign.propose",
                 "label": "Propose campaign record",
@@ -575,11 +599,24 @@ class Dnd2024CampaignEngine:
                 "mode": str(intent["mode"]),
                 "configured_by": submitted_by,
             })
+        elif intent_type == "rules.option.set":
+            # 同值写入不产生领域事件：桌子要求的正是它现在的样子，没有要记录的
+            # 变化，也没有要失效的前端缓存。状态版本仍前进一次，因为这条意图
+            # 本身进了账本。
+            change = option_change_event(
+                state,
+                key=str(intent["option_key"]),
+                value=intent["value"],
+                submitted_by=submitted_by,
+            )
+            if change is not None:
+                events.append(change)
         elif intent_type == "tutorial.start":
+            adventure = self._require_adventure()
             events.append({
                 "type": "dnd2024.tutorial.started",
-                "adventure_id": self.adventure["id"],
-                "start_step_id": self.adventure["start_step_id"],
+                "adventure_id": adventure["id"],
+                "start_step_id": adventure["start_step_id"],
                 **self._adventure_binding_event(instance),
                 "started_by": submitted_by,
             })
@@ -749,13 +786,27 @@ class Dnd2024CampaignEngine:
         else:
             campaign.pop("party_decision", None)
         campaign["session_zero_defaults"] = self.default_agreement()
+        # 本桌开着的规则是公共事实，不是 GM 的私有状态：玩家看不到它，就只能
+        # 从"为什么这次有优势"里猜，而猜出来的结论通常比真相难听。
+        campaign["rules_options"] = rules_options_view(instance)
         return campaign
 
-    def _adventure_binding_event(self, instance: Any) -> dict[str, Any]:
+    def _require_adventure(self) -> dict[str, Any]:
+        """The bound adventure, or the domain error for "there is none".
+
+        ``self.steps`` and ``self.choices`` are derived from ``self.adventure``
+        in ``__init__``, so every path holding a step also holds an adventure.
+        The checker cannot see across two attributes, and the invariant is
+        better stated once here than asserted at each of the six call sites.
+        """
         if self.adventure is None:
             raise CampaignIntentError("no adventure package is bound to this game")
+        return self.adventure
+
+    def _adventure_binding_event(self, instance: Any) -> dict[str, Any]:
+        adventure = self._require_adventure()
         world_id = str(getattr(instance, "world_id", "") or "")
-        recommended = str(self.adventure.get("recommended_world_id") or "")
+        recommended = str(adventure.get("recommended_world_id") or "")
         return {
             "world_id": world_id,
             "recommended_world_id": recommended,
@@ -792,8 +843,12 @@ class Dnd2024CampaignEngine:
         session = state["campaign"]["session_zero"]
         if intent_type in {
             "session_zero.quick_start", "session_zero.propose", "session_zero.lock", "campaign.propose",
-            "campaign.proposal.resolve", "automation.set", "tutorial.start", "party_decision.resolve",
+            "campaign.proposal.resolve", "automation.set",
+            "tutorial.start", "party_decision.resolve",
         } and not is_gm:
+            # 桌规写入不在这一组里：它有 ``RULES_OPTION_GM_ONLY``，见下面的分支。
+            # 前端按 ``RULES_OPTION_*`` 前缀区分"没有权限"和"值不合法"，跟其它
+            # GM 操作共用一句通用文案就分不清了。
             raise CampaignIntentError("only the GM can perform this campaign operation")
         if intent_type == "session_zero.quick_start":
             if not bool(game_config.solo_mode(instance)):
@@ -835,6 +890,19 @@ class Dnd2024CampaignEngine:
                 raise CampaignIntentError("Session 0 must be locked before automation is configured")
             if str(intent.get("mode") or "") not in AUTOMATION_MODES:
                 raise CampaignIntentError("automation mode must be auto, assist, or manual")
+        elif intent_type == "rules.option.set":
+            # 只接受"哪个键、改成什么"：选项的值是这一桌的配置，不需要客户端
+            # 附带任何结算事实。校验、错误码与 revision 都由 options 包负责，
+            # 这里只负责把它接进意图面。
+            try:
+                require_gm(is_gm=is_gm)
+                validate_option_change(
+                    state,
+                    key=str(intent.get("option_key") or ""),
+                    value=intent.get("value"),
+                )
+            except RulesOptionError as exc:
+                raise CampaignIntentError(str(exc)) from exc
         elif intent_type == "tutorial.start":
             if self.adventure is None:
                 raise CampaignIntentError("no adventure package is bound to this game")
@@ -920,7 +988,7 @@ class Dnd2024CampaignEngine:
         the proposal; an empty participant list therefore needs no response.
         """
 
-        active_humans = getattr(instance, "active_human_players", set())
+        active_humans: set[str] = getattr(instance, "active_human_players", set())
         return sorted(str(uid) for uid in active_humans if str(uid))
 
     @staticmethod
@@ -1004,6 +1072,7 @@ class Dnd2024CampaignEngine:
     def _tutorial_choice_events(
         self, state: dict[str, Any], choice_id: str, submitted_by: str,
     ) -> list[dict[str, Any]]:
+        adventure = self._require_adventure()
         tutorial = state["campaign"]["tutorial"]
         current_step_id = str(tutorial["current_step_id"])
         step = self.steps[current_step_id]
@@ -1017,7 +1086,7 @@ class Dnd2024CampaignEngine:
             "next_step_id": next_step_id,
             "chosen_by": submitted_by,
         }]
-        labels = self.adventure.get("tutorial") or {}
+        labels = adventure.get("tutorial") or {}
         entity_labels = labels.get("entities") if isinstance(labels, dict) else {}
         entity_labels = entity_labels if isinstance(entity_labels, dict) else {}
         for outcome in choice.get("outcomes") or []:
@@ -1048,7 +1117,7 @@ class Dnd2024CampaignEngine:
         if not next_step_id:
             events.append({
                 "type": "dnd2024.tutorial.completed",
-                "adventure_id": self.adventure["id"],
+                "adventure_id": adventure["id"],
                 "completed_by": submitted_by,
             })
         return events
@@ -1056,7 +1125,8 @@ class Dnd2024CampaignEngine:
     def _chapter_summary_event(
         self, tutorial: dict[str, Any], chapter_id: str, current_choice_id: str,
     ) -> dict[str, Any]:
-        labels = self.adventure.get("tutorial") or {}
+        adventure = self._require_adventure()
+        labels = adventure.get("tutorial") or {}
         chapters = labels.get("chapters") if isinstance(labels, dict) else {}
         choices = labels.get("choices") if isinstance(labels, dict) else {}
         chapters = chapters if isinstance(chapters, dict) else {}
@@ -1081,7 +1151,7 @@ class Dnd2024CampaignEngine:
             "choice_ids": choice_ids,
             "summary": value,
             "memory": {
-                "entity": str(self.adventure.get("tutorial", {}).get("name") or self.adventure["id"]),
+                "entity": str(adventure.get("tutorial", {}).get("name") or adventure["id"]),
                 "relation": chapter_name,
                 "value": value,
                 "confidence": 1.0,
@@ -1102,7 +1172,8 @@ class Dnd2024CampaignEngine:
         }
 
     def _step_view(self, step: dict[str, Any]) -> dict[str, Any]:
-        tutorial = self.adventure.get("tutorial") or {}
+        adventure = self._require_adventure()
+        tutorial = adventure.get("tutorial") or {}
         step_labels = tutorial.get("steps") if isinstance(tutorial, dict) else {}
         choice_labels = tutorial.get("choices") if isinstance(tutorial, dict) else {}
         step_labels = step_labels if isinstance(step_labels, dict) else {}
@@ -1175,6 +1246,11 @@ class Dnd2024CampaignEngine:
                 "mode": mode,
                 "configured_by": str(event.get("configured_by") or ""),
             }
+            return
+        if event_type == "dnd2024.rules.option_changed":
+            # 选项落在 ruleset_state 顶层，与 combat 平级：它属于"这一局怎么
+            # 结算"，不属于 campaign 的叙事状态，也不属于某次战斗。
+            apply_option_change(snapshot["ruleset_state"], event)
             return
         if event_type == "dnd2024.campaign.proposal_created":
             proposal = {

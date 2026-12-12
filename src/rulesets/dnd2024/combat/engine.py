@@ -33,6 +33,7 @@ from src.rulesets.dnd2024.features.combat import spell_slot_count
 from src.rulesets.dnd2024.features.models import SpellSlotCost, TURN_START_TIMING
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.features.resources import resource_state
+from src.rulesets.dnd2024.options.values import empty_options_state
 from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 import src.rulesets.dnd2024.projections as projections
@@ -166,6 +167,10 @@ class Dnd2024CombatEngine(
         })
         if not isinstance(state.get("combat_history"), list):
             raise CombatIntentError("combat_history must be an array")
+        # 规则选项（桌规）只存与默认值不同的项，所以缺这个键就是"全部默认"：
+        # 旧存档无需迁移，``state_schema_version`` 也不该因此升版——升版会让
+        # 所有旧档走迁移路径，风险比收益大。
+        state.setdefault("options", empty_options_state())
         return state
 
     def initialize_state(self, instance: Any) -> dict[str, Any]:
