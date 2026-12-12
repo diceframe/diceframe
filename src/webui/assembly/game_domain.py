@@ -46,6 +46,7 @@ from src.webui.services import (
     ruleset_ritual,
     seat_tokens,
     storytelling,
+    table_speech,
     tactical_scene_ops as tactical_scene_ops_service,
     tactical_scene_read as tactical_scene_read_service,
     turns,
@@ -165,6 +166,7 @@ class GameDomainBundle:
     game_master: game_master.GameMasterService
     game_media: game_media.GameMediaService
     kp_questions: kp_questions.KPQuestionService
+    table_speech: table_speech.TableSpeechService
     scene_context_provider: Callable[..., dict[str, Any]]
     ruleset_gameplay_dependencies: ruleset_gameplay.RulesetGameplayDependencies
     hosted_combat_scheduler: HostedCombatScheduler | None
@@ -703,6 +705,13 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         )
     )
 
+    table_speech_service = table_speech.TableSpeechService(
+        table_speech.SpeechDependencies(
+            registry=deps.registry,
+            parse_game_key=_parse_game_key,
+        )
+    )
+
     game_lifecycle_service = game_lifecycle.GameLifecycleService(
         game_lifecycle.GameLifecycleDependencies(
             registry=deps.registry,
@@ -784,6 +793,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         game_master=game_master_service,
         game_media=game_media_service,
         kp_questions=kp_questions_service,
+        table_speech=table_speech_service,
         scene_context_provider=scene_context_provider,
         ruleset_gameplay_dependencies=ruleset_gameplay_deps,
         hosted_combat_scheduler=hosted_combat_scheduler,

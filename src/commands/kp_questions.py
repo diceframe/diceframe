@@ -61,7 +61,11 @@ def build_kp_question_prompt(
     )
     if rule_appendix:
         heading = t("commands.kp_questions.rules_heading", language)
-        prompt = f"{prompt}\n\n{heading}\n{rule_appendix}"
+        # The appendix is a settlement constraint ("do not change HP"), not rules
+        # text. Say so, otherwise the model reads the heading as a rulebook it
+        # was given and answers with invented clause numbers.
+        scope_note = t("commands.kp_questions.rules_scope_note", language)
+        prompt = f"{prompt}\n\n{heading}\n{rule_appendix}\n\n{scope_note}"
     return f"{prompt}\n\n{gm_language_instruction(language)}"
 
 
@@ -189,6 +193,11 @@ class KPQuestionResponder:
             answer = answer[:MAX_KP_ANSWER_CHARS].rstrip() + "…"
         return {
             "answer": answer,
+            # What the answer could actually be grounded in. The score has no
+            # rules corpus, so a rules question lands on "none" — that is the
+            # honest label, not a failure. Callers surface it instead of
+            # letting prose imply authority it does not have.
+            "basis": "lore" if matches else "none",
             "total_tokens": int(getattr(response, "total_tokens", 0) or 0),
             "provider_used": str(getattr(response, "provider_used", "") or ""),
         }
@@ -340,7 +349,11 @@ def build_kp_negotiation_prompt(
     )
     if rule_appendix:
         heading = t("commands.kp_questions.rules_heading", language)
-        prompt = f"{prompt}\n\n{heading}\n{rule_appendix}"
+        # The appendix is a settlement constraint ("do not change HP"), not rules
+        # text. Say so, otherwise the model reads the heading as a rulebook it
+        # was given and answers with invented clause numbers.
+        scope_note = t("commands.kp_questions.rules_scope_note", language)
+        prompt = f"{prompt}\n\n{heading}\n{rule_appendix}\n\n{scope_note}"
     return f"{prompt}\n\n{gm_language_instruction(language)}"
 
 

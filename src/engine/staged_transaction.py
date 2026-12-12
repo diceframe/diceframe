@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from src.engine.modules import room_access
+from src.engine.modules import private_channels, room_access
 
 
 def snapshot_domain_projection(instance: Any) -> dict:
@@ -15,7 +15,10 @@ def snapshot_domain_projection(instance: Any) -> dict:
     including every module slot (such as seat_activity, narrative_notes,
     tactical_scene, progression, session_stats, and ruleset_runtime), while
     excluding ``room_access`` because ``replace_persisted_state`` preserves the
-    live ``room_access`` slot independently of staged commits.
+    live ``room_access`` slot independently of staged commits. Spoken lines are
+    excluded for the same reason: they are appended out of band, between
+    planning and publication, and never feed planning, so a line said while the
+    GM is planning must not fence that plan out.
     """
     result = instance.to_dict()
     # ``to_dict`` is a shallow projection: its nested values still reference the
@@ -27,6 +30,9 @@ def snapshot_domain_projection(instance: Any) -> dict:
     result["log"] = deepcopy(instance.log)
     modules = deepcopy(instance.modules)
     modules.pop(room_access.MODULE_NAME, None)
+    channels = modules.get(private_channels.MODULE_NAME)
+    if isinstance(channels, dict):
+        channels.pop("utterances", None)
     result["modules"] = modules
     return result
 
@@ -53,7 +59,9 @@ def replace_persisted_state(target: Any, source: Any) -> None:
 
     The live aggregate keeps its locks, timers, save counters and other
     process-local state. Room access is committed independently so a staged
-    copy cannot roll back a password change or a newly issued seat link.
+    copy cannot roll back a password change or a newly issued seat link. Spoken
+    lines are likewise appended directly to the live instance, so a copy taken
+    before someone spoke must not publish them away.
     """
 
     if source.game_key != target.game_key or source.run_id != target.run_id:
@@ -65,11 +73,13 @@ def replace_persisted_state(target: Any, source: Any) -> None:
         "round_unpriced_purchase_intents",
     }
     live_room_access = room_access.capture_slot(target)
+    live_speech = private_channels.capture_speech(target)
     for name, value in source.__dict__.items():
         if name.startswith("_") or name in runtime_only:
             continue
         setattr(target, name, deepcopy(value))
     room_access.restore_slot(target, live_room_access)
+    private_channels.restore_speech(target, live_speech)
 
 
 class StagedGameTransaction:
