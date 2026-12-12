@@ -14,7 +14,7 @@ import { tacticalEditorCopy } from './copy'
 import { tokenDisplayName } from './tokenDisplay'
 import EditorBoard from './EditorBoard.vue'
 import PlaceableInspector from './PlaceableInspector.vue'
-import { useSceneEditor, type PlaceableRef } from './useSceneEditor'
+import { useSceneEditor, WALL_BLOCKS_RESTRICTION, type PlaceableRef } from './useSceneEditor'
 
 const props = defineProps<{ gameKey: string; sceneId: string }>()
 const emit = defineEmits<{
@@ -136,9 +136,12 @@ function drawWall(endpoints: TacticalSceneWallEndpoints, kind: 'wall' | 'door' =
     // through (the GM does that mid-fight; the player side is not implemented).
     door: kind === 'door' ? 1 : 0,
     door_state: 0,
-    // 画一条线就是一堵实心墙，这是桌上的直觉，也是 FVTT 的 Solid Wall 预设。
-    // `sound` / `light` 仍是 0：引擎里没有传播机制，不替将来的照明系统作答。
-    restrictions: { move: 1, sight: 1, sound: 0, light: 0 },
+    // A drawn line is a solid wall: the table's intuition, and FVTT's normal
+    // sense type (20) rather than an invented 1, so the scene keeps meaning what
+    // it says when it is exported back. `sound` / `light` stay 0 — the engine has
+    // no propagation to read them, and guessing would answer for a lighting
+    // system that does not exist yet.
+    restrictions: { move: WALL_BLOCKS_RESTRICTION, sight: WALL_BLOCKS_RESTRICTION, sound: 0, light: 0 },
     external_ids: {},
     flags: {},
     extensions: {},

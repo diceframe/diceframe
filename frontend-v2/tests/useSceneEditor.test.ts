@@ -210,12 +210,13 @@ describe('useSceneEditor placeable operations', () => {
     expect(editor.draft.value?.placeables.walls['w1']?.restrictions.move).toBe(20)
 
     editor.setPlaceableField(ref, 'blocks_sight', true)
-    expect(editor.draft.value?.placeables.walls['w1']?.restrictions.sight).toBe(1)
+    // 从 0 打开写的是 normal（20），不是 1——1 不在 FVTT 的值域里。
+    expect(editor.draft.value?.placeables.walls['w1']?.restrictions.sight).toBe(20)
 
     editor.setPlaceableField(ref, 'blocks_movement', false)
     const wall = editor.draft.value?.placeables.walls['w1']
     expect(wall?.restrictions.move).toBe(0)
-    expect(wall?.restrictions.sight).toBe(1)
+    expect(wall?.restrictions.sight).toBe(20)
     // 引擎没有消费者的两个通道不跟着动。
     expect(wall?.restrictions.sound).toBe(0)
     expect(wall?.restrictions.light).toBe(0)

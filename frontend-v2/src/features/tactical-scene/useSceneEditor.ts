@@ -27,6 +27,12 @@ export interface PlaceableRef {
 const UNDO_LIMIT = 50
 const STALE_CODE = 'tactical_scene_stale_revision'
 
+// FVTT v12 `CONST.WALL_SENSE_TYPES`: 0 none / 10 limited / 20 normal / 30-40
+// proximity. The editor's two switches mean "this wall blocks", which is the
+// normal value — not `1`, which is not in the vocabulary at all and would be
+// exported to Foundry as a sense type it cannot name.
+export const WALL_BLOCKS_RESTRICTION = 20
+
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
@@ -244,16 +250,27 @@ export function useSceneEditor(gameKey: Ref<string>, sceneId: Ref<string>) {
       else if (field === 'x1' && number !== null) wall.endpoints.x1 = number
       else if (field === 'y1' && number !== null) wall.endpoints.y1 = number
       else if (field === 'direction' && number !== null) wall.direction = clampInt(number, 0, 2)
-      else if (field === 'door' && number !== null) wall.door = clampInt(number, 0, 2)
+      else if (field === 'door') {
+        if (number === null) return
+        wall.door = clampInt(number, 0, 2)
+        // A wall that is no longer a door cannot stay "open" in secret: the
+        // hidden state is exported as `ds` and would come back the moment the
+        // segment is marked as a door again.
+        if (!wall.door) wall.door_state = 0
+      }
       else if (field === 'door_state' && number !== null) wall.door_state = clampInt(number, 0, 2)
       // The two channels the engine reads are 0 / non-zero (contract value range
       // is 0..40). Ticking a box that is already on must not rewrite an imported
-      // 20 into 1: the flag only floors at 1, clearing it zeroes.
+      // 20 into 1: the flag floors at the normal value, clearing it zeroes.
       else if (field === 'blocks_movement' && typeof value === 'boolean') {
-        wall.restrictions.move = value ? Math.max(1, wall.restrictions.move) : 0
+        wall.restrictions.move = value
+          ? Math.max(WALL_BLOCKS_RESTRICTION, wall.restrictions.move)
+          : 0
       }
       else if (field === 'blocks_sight' && typeof value === 'boolean') {
-        wall.restrictions.sight = value ? Math.max(1, wall.restrictions.sight) : 0
+        wall.restrictions.sight = value
+          ? Math.max(WALL_BLOCKS_RESTRICTION, wall.restrictions.sight)
+          : 0
       }
       return
     }

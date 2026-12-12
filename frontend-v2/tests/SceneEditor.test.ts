@@ -137,7 +137,7 @@ describe('SceneEditor M1 editing flow', () => {
     await flushPromises()
 
     const wall = Object.values(patches[0].scene.placeables.walls)[0]
-    expect(wall.restrictions).toEqual({ move: 1, sight: 1, sound: 0, light: 0 })
+    expect(wall.restrictions).toEqual({ move: 20, sight: 20, sound: 0, light: 0 })
   })
 
   it('draws a closed door segment that still blocks until it is opened', async () => {
@@ -154,7 +154,7 @@ describe('SceneEditor M1 editing flow', () => {
     const wall = Object.values(patches[0].scene.placeables.walls)[0]
     expect(wall.door).toBe(1)
     expect(wall.door_state).toBe(0)
-    expect(wall.restrictions).toEqual({ move: 1, sight: 1, sound: 0, light: 0 })
+    expect(wall.restrictions).toEqual({ move: 20, sight: 20, sound: 0, light: 0 })
     // 只有门才有门状态；普通墙显示它会让 GM 以为这堵墙能开。
     expect(wrapper.find('[data-testid="editor-wall-door-state"]').exists()).toBe(true)
   })
@@ -175,7 +175,48 @@ describe('SceneEditor M1 editing flow', () => {
     const wall = Object.values(patches[0].scene.placeables.walls)[0]
     // 只关了移动：视线仍然是挡的，这正是灌木 / 力场墙那一类墙的写法。
     expect(wall.restrictions.move).toBe(0)
-    expect(wall.restrictions.sight).toBe(1)
+    expect(wall.restrictions.sight).toBe(20)
+  })
+
+  it('keeps the normal value when a channel is cleared and ticked again', async () => {
+    // 一次「关掉再打开」不该把 20 变成别的数：引擎只认零与非零，但场景是要
+    // 导出回 Foundry 的，档位丢了就再也找不回来。
+    const { wrapper, svg, patches } = await mountEditor()
+    await wrapper.get('[data-testid="editor-tool-wall"]').trigger('click')
+    pointer(svg.element, 'pointerdown', 300, 300)
+    pointer(svg.element, 'pointermove', 500, 300)
+    pointer(svg.element, 'pointerup', 500, 300)
+    await nextTick()
+
+    const box = () => wrapper.get('[data-testid="editor-wall-blocks-movement"]')
+    await box().setValue(false)
+    await box().setValue(true)
+    await wrapper.get('[data-testid="editor-save"]').trigger('click')
+    await flushPromises()
+
+    const wall = Object.values(patches[0].scene.placeables.walls)[0]
+    expect(wall.restrictions.move).toBe(20)
+  })
+
+  it('clears a stale door state when the segment stops being a door', async () => {
+    // 藏起来的字段仍然会被导出成 ds，下次标成门就直接以「开着」复活。
+    const { wrapper, svg, patches } = await mountEditor()
+    await wrapper.get('[data-testid="editor-tool-door"]').trigger('click')
+    pointer(svg.element, 'pointerdown', 300, 300)
+    pointer(svg.element, 'pointermove', 500, 300)
+    pointer(svg.element, 'pointerup', 500, 300)
+    await nextTick()
+    await wrapper.get('[data-testid="editor-wall-door-state"]').setValue('1')
+    await wrapper.get('[data-testid="editor-wall-door"]').setValue('0')
+    await nextTick()
+    expect(wrapper.find('[data-testid="editor-wall-door-state"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="editor-save"]').trigger('click')
+    await flushPromises()
+
+    const wall = Object.values(patches[0].scene.placeables.walls)[0]
+    expect(wall.door).toBe(0)
+    expect(wall.door_state).toBe(0)
   })
 
   it('saves the draft through tactical_scene_update with expected_revision and refreshes state', async () => {
