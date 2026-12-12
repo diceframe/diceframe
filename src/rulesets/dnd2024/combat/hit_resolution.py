@@ -385,6 +385,16 @@ class CombatHitResolutionMixin:
         slayer_dice = self._colossus_slayer_dice(instance, combat, actor, target)
         if slayer_dice:
             extra_dice.append(slayer_dice)
+        # 穿戴物品的伤害加值（IT-1）走附加骰的常量通道：重击只翻骰节点，
+        # 常量不翻倍，``rolls`` 也不会凭空多出一颗"骰子"。这里按本次攻击的
+        # ``weapon_ref`` 取，窗口结清的路径读的是同一个视图，所以不会漏。
+        worn_damage_bonus = int(
+            (actor.get("worn") or {}).get("damage_bonus", {}).get(
+                str(weapon.get("weapon_ref") or ""), 0,
+            )
+        )
+        if worn_damage_bonus:
+            extra_dice.append(str(worn_damage_bonus))
         # 主骰与附加骰分开掷：Savage Attacker 只重掷武器自己的骰，若整棵
         # AST 一起掷，重掷会把偷袭 / 印记一起换掉。RNG 顺序与 AST 顺序一致
         # （主骰 → 各附加骰），所以点数序列与合并掷法逐项相同。

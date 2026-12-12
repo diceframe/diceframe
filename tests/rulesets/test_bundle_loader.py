@@ -209,7 +209,8 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # 21 = 7 个起源专长 + 13 个拆出的成长专长 + 双持客
         "feat": 21,
         "equipment_package": 33,
-        "item": 115,
+        # 115 件凡俗物品 + 3 件魔法物品（IT-1 的 +1 护甲 / 盾牌 / 武器载体）
+        "item": 118,
         "tool": 32,
         "quick_character_preset": 6,
     }

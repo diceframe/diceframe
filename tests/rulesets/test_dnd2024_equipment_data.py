@@ -47,6 +47,10 @@ NEW_WEAPONS = (
     "crossbow_hand", "crossbow_heavy", "musket", "pistol",
 )
 
+# 魔法武器与 SRD 凡俗表分开计：它们来自 DMG，不能顶替表中的任何一件，
+# 也不该让"38 件凡俗武器齐了"这条断言失去意义。
+MAGIC_WEAPONS = ("longsword_plus_1",)
+
 VERSATILE = {
     "battleaxe": ("1d8", "1d10"),
     "longsword": ("1d8", "1d10"),
@@ -152,7 +156,7 @@ def test_new_weapon_is_a_usable_catalog_entry(catalog, bundle, weapon_id: str) -
 
 
 def test_the_srd_weapon_table_is_complete(catalog) -> None:
-    assert len(catalog.weapons) == 38
+    assert len(catalog.weapons) == 38 + len(MAGIC_WEAPONS)
     for weapon_id in NEW_WEAPONS:
         assert weapon_id in catalog.weapons
 
@@ -573,7 +577,7 @@ def test_every_weapon_declares_both_hand_properties(bundle) -> None:
     """缺省不是"未知"，而是漏写：每个武器都必须显式声明两个布尔。"""
 
     weapons = Dnd2024CombatCatalog.from_bundle(bundle).weapons
-    assert len(weapons) == 38
+    assert len(weapons) == 38 + len(MAGIC_WEAPONS)
     for weapon_id, weapon in weapons.items():
         assert isinstance(weapon.get("two_handed"), bool), weapon_id
         assert isinstance(weapon.get("loading"), bool), weapon_id

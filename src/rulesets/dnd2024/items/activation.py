@@ -27,6 +27,71 @@ def validate_consumable_declaration(item: Mapping[str, Any]) -> bool:
     return value
 
 
+def validate_worn_declaration(item: Mapping[str, Any]) -> None:
+    """Validate ``item.worn``; fail closed on anything IT-1 cannot run.
+
+    The vocabulary lives in ``items.worn`` next to the only consumer, so the
+    loader and the runtime cannot drift about which modes exist.
+    """
+
+    from .worn import (
+        MAX_WORN_BONUS, MIN_WORN_BONUS, WEAPON_ONLY_MODES, WORN_APPLIES_TO,
+        WORN_MODE_KEYS, WORN_MODES,
+    )
+
+    if not isinstance(item, Mapping):
+        raise ItemActivationError("item must be an object")
+    if "worn" not in item:
+        return
+    rows = item["worn"]
+    if not isinstance(rows, list):
+        raise ItemActivationError("worn must be an array")
+    item_type = str(item.get("item_type") or "")
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        if not isinstance(row, Mapping):
+            raise ItemActivationError(f"worn[{index}] must be an object")
+        mode = row.get("mode")
+        if mode not in WORN_MODES:
+            raise ItemActivationError(f"unknown worn mode: {mode!r}")
+        unknown = sorted(set(row) - WORN_MODE_KEYS[mode])
+        if unknown:
+            raise ItemActivationError(f"unknown worn field: {unknown[0]}")
+        value = row.get("value")
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not MIN_WORN_BONUS <= value <= MAX_WORN_BONUS
+        ):
+            raise ItemActivationError("worn.value must be an integer between 1 and 3")
+        if row.get("applies_to") not in WORN_APPLIES_TO:
+            raise ItemActivationError("worn.applies_to must be this_weapon")
+        if mode in WEAPON_ONLY_MODES and item_type != "weapon":
+            raise ItemActivationError(f"worn mode {mode} is only allowed on a weapon")
+        if mode in seen:
+            raise ItemActivationError(f"duplicate worn mode: {mode}")
+        seen.add(mode)
+
+
+def validate_rarity_declaration(item: Mapping[str, Any]) -> None:
+    """Validate ``item.rarity`` **if it is present**.
+
+    Completeness -- every bundled item declaring one -- is a later slice's
+    policy: it needs the bundle identity to tell an internal pack from an
+    external one, and this boundary only ever sees one item at a time.  A typo
+    in a declaration that *is* written still fails here rather than in a UI
+    filter three layers away.
+    """
+
+    from .worn import ITEM_RARITIES
+
+    if "rarity" not in item:
+        return
+    rarity = item["rarity"]
+    if not isinstance(rarity, str) or rarity not in ITEM_RARITIES:
+        raise ItemActivationError(f"unknown item rarity: {rarity!r}")
+
+
 def validate_item_declarations(bundle: Any) -> None:
     """Validate every bundled item's activation-related declarations.
 
@@ -44,6 +109,9 @@ def validate_item_declarations(bundle: Any) -> None:
         item_id = str(item.get("id") or "<unknown>")
         activation = validate_activation_declaration(item)
         validate_consumable_declaration(item)
+        # 穿戴效果是纯投影：形状写错必须在这里失败，不能等到第一次攻击。
+        validate_worn_declaration(item)
+        validate_rarity_declaration(item)
         maximum = validate_charges_declaration(item)
         recharge = validate_recharge_declaration(item)
         if recharge is not None and recharge["on"] != "none" and maximum is None:
