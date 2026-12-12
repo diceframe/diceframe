@@ -39,7 +39,13 @@ _MAX_OPERATION_LOG = 32
 
 # 参与 canonical 装备投影的物品类型。其余（消耗品、工具包、箭矢…）留在 live
 # inventory，不进入规则投影。
-_PROJECTED_ITEM_TYPES = frozenset({"weapon", "armor", "shield", "focus"})
+_PROJECTED_ITEM_TYPES = frozenset({
+    "weapon", "armor", "shield", "focus",
+    # 戒指与奇物没有自己的装备槽，但它们"穿在身上"这件事和武器护甲一样
+    # 需要被投影：``worn_effects`` 的唯一输入就是 ``equipment_refs``，漏掉
+    # 这两个类型会让写满 ``worn`` 的物品永远不生效。
+    "ring", "wondrous",
+})
 
 # 圣洁武器的绑定状态直接挂在 canonical 上（战斗只读这一个键）。装备协调是
 # 唯一知道"这件物品还在不在身上"的地方，因此"脱手即结束"也在这里做，而不是
@@ -108,6 +114,11 @@ _GENERIC_SLOTS = {
     "armor": "body",
     "shield": "off_hand",
     "focus": "accessory",
+    # 不注解 slot 的后果不是"没有槽位"，而是 generic 层把非武器一律落到
+    # ``body``，挤掉真正的身体护甲。``accessory`` 是已存在的槽位名
+    # （``commands/state_items.EQUIPMENT_SLOTS``），不新增槽位概念。
+    "ring": "accessory",
+    "wondrous": "accessory",
 }
 
 

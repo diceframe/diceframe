@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "ring_of_fire_resistance"
+  },
+  "fields": {
+    "name": "火焰抗性戒指"
+  }
+}

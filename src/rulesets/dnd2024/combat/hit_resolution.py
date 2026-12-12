@@ -186,10 +186,22 @@ class CombatHitResolutionMixin:
         # 取一条就返回，仍然只有一次结算。
         if damage_type in (target.get("immune_damage_types") or ()):
             return 0, "statblock:immune"
+        # IT-2：穿戴效果也在这一处结算。物品免疫必须排在易伤之前——反过来的话
+        # 一条易伤声明就能抵掉免疫，那是印刷版没有的规则。
+        worn = target.get("worn")
+        worn = worn if isinstance(worn, dict) else {}
+        worn_immunity = (worn.get("immunity") or {}).get(damage_type)
+        if worn_immunity:
+            return 0, f"item_immunity:{worn_immunity}"
         if damage_type in (target.get("vulnerable_damage_types") or ()):
             return amount * 2, "statblock:vulnerable"
         if damage_type in (target.get("resist_damage_types") or ()):
             return max(0, amount // 2), "statblock:resist"
+        # 物品抗性与 statblock 三档同层（都是目标自身携带的静态事实），所以排在
+        # 临时 condition 之前；数值上仍然只减半一次。
+        worn_resistance = (worn.get("resistance") or {}).get(damage_type)
+        if worn_resistance:
+            return max(0, amount // 2), f"item_resistance:{worn_resistance}"
         for condition_id, meta in (target.get("conditions") or {}).items():
             types = set((self.catalog.conditions.get(condition_id) or {}).get(
                 "resist_damage_types"

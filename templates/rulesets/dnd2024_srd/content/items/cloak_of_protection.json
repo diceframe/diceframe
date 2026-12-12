@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "cloak_of_protection",
+  "source_ref": "dmg-2024:treasure:cloak-of-protection",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": true,
+  "ac_bonus": 1,
+  "worn": [
+    { "mode": "save_bonus", "value": 1 }
+  ]
+}

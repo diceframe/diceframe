@@ -295,6 +295,19 @@ class CombatConditionsMixin:
         target_id = str(target.get("actor_id") or "")
         if not wanted or not target_id or str(target.get("side") or "") != "party":
             return None
+        # IT-2：穿戴物品的免疫先于特性解析。物品是"带着就生效"的静态事实，
+        # 不需要一张解析得到的角色卡；把它排在特性之后就等于要求"必须先有
+        # 职业特性，物品才管用"。``feature_id`` 落值本身就是 ``item:<id>``
+        # （``worn`` 载荷的键就是 canonical ref），``owner`` 标明来源类型。
+        worn = target.get("worn")
+        granted = (worn if isinstance(worn, dict) else {}).get("condition_immunity")
+        item_ref = granted.get(wanted) if isinstance(granted, dict) else None
+        if item_ref:
+            return {
+                "feature_id": str(item_ref),
+                "owner": "item",
+                "source_actor_id": target_id,
+            }
         character = self._feature_character(target)
         if not character:
             return None

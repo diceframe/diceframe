@@ -11,6 +11,14 @@ Declarations are validated at the bundle load boundary
 this module (never the other way round), so the vocabulary below has exactly
 one owner without an import cycle.  The runtime side still fails closed instead
 of guessing: anything it cannot read as a legal declaration grants nothing.
+
+Two whitelists live here because the consumers cannot be imported back into
+``items/``: ``combat.catalog`` already imports this package, so re-importing its
+``DAMAGE_TYPES`` would close a cycle the architecture audit refuses.  The damage
+list below is therefore a copy, and one test pins it to the catalog's set -- a
+copy with a test is a fact, a copy without one is a rumour.  The condition list
+is *not* copied: it is read from the bundle's own combat catalog, so a pack that
+declares its own states stays authoritative.
 """
 
 from __future__ import annotations
@@ -28,17 +36,36 @@ from ..character.attunement import (
 
 logger = logging.getLogger(__name__)
 
-WORN_MODES = frozenset({"attack_bonus", "damage_bonus"})
+WORN_MODES = frozenset({
+    "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
+    "condition_immunity",
+})
 # 每个 mode 的键集合必须**恰好**匹配：多一个键是写错的内容，不是可选扩展。
 WORN_MODE_KEYS: dict[str, frozenset[str]] = {
-    mode: frozenset({"mode", "value", "applies_to"}) for mode in WORN_MODES
+    "attack_bonus": frozenset({"mode", "value", "applies_to"}),
+    "damage_bonus": frozenset({"mode", "value", "applies_to"}),
+    "save_bonus": frozenset({"mode", "value"}),
+    "resistance": frozenset({"mode", "damage_type"}),
+    "immunity": frozenset({"mode", "damage_type"}),
+    "condition_immunity": frozenset({"mode", "conditions"}),
 }
 WORN_APPLIES_TO = frozenset({"this_weapon"})
-# 本片只有"用这件武器发动攻击"一种作用域；``all_attacks`` 归后续切片，
+# 只有"用这件武器发动攻击"一种作用域；``all_attacks`` 归后续切片，
 # 因此没有把词汇表留成空的兼容位。
 WEAPON_ONLY_MODES = frozenset({"attack_bonus", "damage_bonus"})
+# 需要 ``value`` 的 mode：加值域是 1..3，拒绝 0 与负数（写错而不是"取消"）。
+VALUE_MODES = frozenset({"attack_bonus", "damage_bonus", "save_bonus"})
+# 以"伤害类型"为键的 mode：同一件物品可以写多条不同类型，但同一类型只能一条。
+DAMAGE_TYPE_MODES = frozenset({"resistance", "immunity"})
 MIN_WORN_BONUS = 1
 MAX_WORN_BONUS = 3
+
+#: 与 ``combat.catalog.DAMAGE_TYPES`` 必须逐元素相等（测试钉住）。``items/``
+#: 不能反向 import ``combat/``：``combat/catalog.py`` 模块级 import 本包。
+WORN_DAMAGE_TYPES = frozenset({
+    "bludgeoning", "slashing", "piercing", "acid", "cold", "fire", "lightning",
+    "thunder", "poison", "psychic", "force", "necrotic", "radiant",
+})
 
 # 魔法物品稀有度（DMG 2024）。``none`` 是"无稀有度"的显式写法，``varies``
 # 覆盖"多种稀有度"条目；``artifact`` 是神器，规则书里有 11 条，必须能加载。
@@ -47,18 +74,39 @@ ITEM_RARITIES = frozenset({
     "artifact",
 })
 
+#: ``ac_bonus`` 合法的物品类型。护甲与盾牌各自有自己的派生分支；戒指与奇物
+#: 没有基础 AC，整个 ``ac_bonus`` 就是它们的贡献。其余类型（武器、工具…）
+#: 写这个字段会被 ``derive_armor_class`` 静默忽略，所以加载期就拒绝。
+ARMOR_BONUS_ITEM_TYPES = frozenset({"armor", "shield", "ring", "wondrous"})
+
 
 @dataclass(frozen=True)
 class WornEffects:
-    """Aggregated passive bonuses, keyed by canonical item ref."""
+    """Aggregated passive effects, keyed by canonical item ref.
+
+    The three keyed-by-value maps answer "which source granted this" so the
+    event stream can name it.  Only one source ever wins per key: resistance and
+    immunity do not stack, so a second declaration for the same type must not
+    halve damage twice or add a second immunity.
+    """
 
     attack_bonus: dict[str, int] = field(default_factory=dict)
     damage_bonus: dict[str, int] = field(default_factory=dict)
+    save_bonus: int = 0
+    resistance: dict[str, str] = field(default_factory=dict)
+    immunity: dict[str, str] = field(default_factory=dict)
+    condition_immunity: dict[str, str] = field(default_factory=dict)
 
-    def as_payload(self) -> dict[str, dict[str, int]]:
+    def as_payload(self) -> dict[str, Any]:
+        """All six keys, always -- consumers read ``.get()`` without probing."""
+
         return {
             "attack_bonus": dict(self.attack_bonus),
             "damage_bonus": dict(self.damage_bonus),
+            "save_bonus": self.save_bonus,
+            "resistance": dict(self.resistance),
+            "immunity": dict(self.immunity),
+            "condition_immunity": dict(self.condition_immunity),
         }
 
 
@@ -93,6 +141,10 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     }
     attack: dict[str, int] = {}
     damage: dict[str, int] = {}
+    resistance: dict[str, str] = {}
+    immunity: dict[str, str] = {}
+    condition_immunity: dict[str, str] = {}
+    save_bonus = 0
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
         if not isinstance(item, Mapping):
@@ -113,16 +165,38 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                 continue
             mode = row.get("mode")
             value = row.get("value")
-            if mode not in WORN_MODES:
-                continue
-            if row.get("applies_to") not in WORN_APPLIES_TO:
+            if mode in VALUE_MODES:
                 # 本片只实现 "this_weapon"；更宽的作用域宁可现在不给加值，
                 # 也不能被当成"这件武器"悄悄生效。
-                continue
-            if isinstance(value, bool) or not isinstance(value, int):
-                continue
-            if mode == "attack_bonus":
-                attack[ref] = value
-            else:
-                damage[ref] = value
-    return WornEffects(attack_bonus=attack, damage_bonus=damage)
+                if mode in WEAPON_ONLY_MODES and row.get("applies_to") not in WORN_APPLIES_TO:
+                    continue
+                if isinstance(value, bool) or not isinstance(value, int):
+                    continue
+                if mode == "attack_bonus":
+                    attack[ref] = value
+                elif mode == "damage_bonus":
+                    damage[ref] = value
+                else:
+                    save_bonus += value
+            elif mode in DAMAGE_TYPE_MODES:
+                kind = row.get("damage_type")
+                if not isinstance(kind, str) or kind not in WORN_DAMAGE_TYPES:
+                    continue
+                # 先到先得，与 ``equipment_refs`` 顺序一致；抗性与免疫都不叠加，
+                # 所以这里只需要"取一条"，不需要求和。
+                (immunity if mode == "immunity" else resistance).setdefault(kind, ref)
+            elif mode == "condition_immunity":
+                declared = row.get("conditions")
+                if not isinstance(declared, list):
+                    continue
+                for code in declared:
+                    if isinstance(code, str) and code:
+                        condition_immunity.setdefault(code, ref)
+    return WornEffects(
+        attack_bonus=attack,
+        damage_bonus=damage,
+        save_bonus=save_bonus,
+        resistance=resistance,
+        immunity=immunity,
+        condition_immunity=condition_immunity,
+    )

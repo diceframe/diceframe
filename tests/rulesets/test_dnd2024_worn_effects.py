@@ -34,6 +34,17 @@ CARRIERS = ("chain_mail_plus_1", "shield_plus_1", "longsword_plus_1")
 SWORD = "item:longsword_plus_1"
 PLAIN_SWORD = "item:longsword"
 
+
+def _worn_payload(attack=None, damage=None) -> dict:
+    """六键恒定（IT-2 §3.1）：空值也必须出现，消费点才能只写 ``.get()``。"""
+
+    return {
+        "attack_bonus": dict(attack or {}),
+        "damage_bonus": dict(damage or {}),
+        "save_bonus": 0,
+        "resistance": {}, "immunity": {}, "condition_immunity": {},
+    }
+
 # 盾牌 +1 是"单字段 ac_bonus 含魔法加值"的声明（3 = 普通盾牌 2 + 1）；RAW 里
 # 护甲/盾牌/武器 +1 都不需同调，所以门控本身用补丁包单独验证。
 PLAIN_SHIELD_AC_BONUS = 2
@@ -197,10 +208,7 @@ def _actor(equipment, attuned=()) -> dict:
 def test_worn_effects_keys_are_canonical_refs(bundle) -> None:
     effects = worn_effects(_actor([SWORD]), bundle)
 
-    assert effects.as_payload() == {
-        "attack_bonus": {SWORD: 1},
-        "damage_bonus": {SWORD: 1},
-    }
+    assert effects.as_payload() == _worn_payload({SWORD: 1}, {SWORD: 1})
 
 
 def test_attunable_item_grants_nothing_while_unattuned(bundle) -> None:
@@ -212,14 +220,10 @@ def test_attunable_item_grants_nothing_while_unattuned(bundle) -> None:
         lambda item: item.__setitem__("requires_attunement", True),
     )
 
-    assert worn_effects(_actor([SWORD]), patched).as_payload() == {
-        "attack_bonus": {},
-        "damage_bonus": {},
-    }
-    assert worn_effects(_actor([SWORD], [SWORD]), patched).as_payload() == {
-        "attack_bonus": {SWORD: 1},
-        "damage_bonus": {SWORD: 1},
-    }
+    assert worn_effects(_actor([SWORD]), patched).as_payload() == _worn_payload()
+    assert worn_effects(_actor([SWORD], [SWORD]), patched).as_payload() == (
+        _worn_payload({SWORD: 1}, {SWORD: 1})
+    )
 
 
 def test_legacy_bare_id_is_tolerated_on_both_sides(bundle) -> None:
@@ -237,17 +241,13 @@ def test_legacy_bare_id_is_tolerated_on_both_sides(bundle) -> None:
 
 
 def test_unworn_item_grants_nothing(bundle) -> None:
-    assert worn_effects(_actor([PLAIN_SWORD]), bundle).as_payload() == {
-        "attack_bonus": {},
-        "damage_bonus": {},
-    }
+    assert worn_effects(_actor([PLAIN_SWORD]), bundle).as_payload() == _worn_payload()
 
 
 def test_unknown_item_reference_is_ignored(bundle) -> None:
-    assert worn_effects(_actor(["item:no_such_item"]), bundle).as_payload() == {
-        "attack_bonus": {},
-        "damage_bonus": {},
-    }
+    assert worn_effects(_actor(["item:no_such_item"]), bundle).as_payload() == (
+        _worn_payload()
+    )
 
 
 # --------------------------------------------------------------------------
@@ -415,7 +415,7 @@ def test_actor_view_projects_worn_and_attunement(runtime) -> None:
     view = engine._player_view("gm", character)
 
     assert view["attuned_refs"] == [SWORD]
-    assert view["worn"] == {"attack_bonus": {SWORD: 1}, "damage_bonus": {SWORD: 1}}
+    assert view["worn"] == _worn_payload({SWORD: 1}, {SWORD: 1})
 
 
 def test_shape_filter_clears_worn_effects(runtime) -> None:
@@ -437,7 +437,7 @@ def test_shape_filter_clears_worn_effects(runtime) -> None:
     shaped = engine._shaped_view(view, character)
 
     assert shaped["equipment_refs"] == []
-    assert shaped["worn"] == {"attack_bonus": {}, "damage_bonus": {}}
+    assert shaped["worn"] == _worn_payload()
 
 
 def test_plus_one_sword_adds_attack_and_damage(runtime) -> None:
@@ -511,10 +511,7 @@ def test_attunement_gate_applies_to_the_whole_item(runtime, bundle) -> None:
     unbound = _attack(unbound_engine, unbound_instance, "unbound", SWORD, SequenceRng([15, 8]))
 
     character = unbound_instance.get_character_sheet("gm")["ruleset_character"]
-    assert unbound_engine._player_view("gm", character)["worn"] == {
-        "attack_bonus": {},
-        "damage_bonus": {},
-    }
+    assert unbound_engine._player_view("gm", character)["worn"] == _worn_payload()
     assert _check(unbound)["modifier"] == _check(plain)["modifier"]
     assert _damage(unbound)["amount"] == _damage(plain)["amount"]
 

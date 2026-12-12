@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "periapt_of_proof_against_poison"
+  },
+  "fields": {
+    "name": "辟毒护符"
+  }
+}

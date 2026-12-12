@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 POTION_ITEM_TYPE = "potion"
@@ -27,16 +27,24 @@ def validate_consumable_declaration(item: Mapping[str, Any]) -> bool:
     return value
 
 
-def validate_worn_declaration(item: Mapping[str, Any]) -> None:
-    """Validate ``item.worn``; fail closed on anything IT-1 cannot run.
+def validate_worn_declaration(
+    item: Mapping[str, Any], *, condition_ids: Iterable[str] | None = None,
+) -> None:
+    """Validate ``item.worn``; fail closed on anything the line cannot run.
 
     The vocabulary lives in ``items.worn`` next to the only consumer, so the
-    loader and the runtime cannot drift about which modes exist.
+    loader and the runtime cannot drift about which modes exist.  The damage
+    whitelist travels with that vocabulary; the condition whitelist does **not**
+    -- it comes from the bundle's own combat catalog, because a pack that
+    declares extra states must not have its items rejected by our built-in list.
+    ``None`` means "the pack declares no states at all": nothing is rejected on
+    that axis, which is the only choice that cannot fabricate a rule.
     """
 
     from .worn import (
-        MAX_WORN_BONUS, MIN_WORN_BONUS, WEAPON_ONLY_MODES, WORN_APPLIES_TO,
-        WORN_MODE_KEYS, WORN_MODES,
+        DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, VALUE_MODES,
+        WEAPON_ONLY_MODES, WORN_APPLIES_TO, WORN_DAMAGE_TYPES, WORN_MODE_KEYS,
+        WORN_MODES,
     )
 
     if not isinstance(item, Mapping):
@@ -47,7 +55,12 @@ def validate_worn_declaration(item: Mapping[str, Any]) -> None:
     if not isinstance(rows, list):
         raise ItemActivationError("worn must be an array")
     item_type = str(item.get("item_type") or "")
-    seen: set[str] = set()
+    known_conditions = frozenset(condition_ids) if condition_ids is not None else None
+    # 重复判定按 ``(mode, 判别键)``：一件"免疫火与冰"的物品合法，一件写了两遍
+    # 火焰抗性的物品是数据错误。
+    seen: set[tuple[str, str]] = set()
+    resistant_types: set[str] = set()
+    immune_types: set[str] = set()
     for index, row in enumerate(rows):
         if not isinstance(row, Mapping):
             raise ItemActivationError(f"worn[{index}] must be an object")
@@ -57,20 +70,72 @@ def validate_worn_declaration(item: Mapping[str, Any]) -> None:
         unknown = sorted(set(row) - WORN_MODE_KEYS[mode])
         if unknown:
             raise ItemActivationError(f"unknown worn field: {unknown[0]}")
-        value = row.get("value")
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, int)
-            or not MIN_WORN_BONUS <= value <= MAX_WORN_BONUS
-        ):
-            raise ItemActivationError("worn.value must be an integer between 1 and 3")
-        if row.get("applies_to") not in WORN_APPLIES_TO:
-            raise ItemActivationError("worn.applies_to must be this_weapon")
-        if mode in WEAPON_ONLY_MODES and item_type != "weapon":
-            raise ItemActivationError(f"worn mode {mode} is only allowed on a weapon")
-        if mode in seen:
-            raise ItemActivationError(f"duplicate worn mode: {mode}")
-        seen.add(mode)
+        if mode in VALUE_MODES:
+            value = row.get("value")
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not MIN_WORN_BONUS <= value <= MAX_WORN_BONUS
+            ):
+                raise ItemActivationError("worn.value must be an integer between 1 and 3")
+        if mode in WEAPON_ONLY_MODES:
+            if row.get("applies_to") not in WORN_APPLIES_TO:
+                raise ItemActivationError("worn.applies_to must be this_weapon")
+            if item_type != "weapon":
+                raise ItemActivationError(f"worn mode {mode} is only allowed on a weapon")
+        if mode in DAMAGE_TYPE_MODES:
+            kind = row.get("damage_type")
+            if not isinstance(kind, str) or kind not in WORN_DAMAGE_TYPES:
+                raise ItemActivationError(f"unknown damage type: {kind!r}")
+            (immune_types if mode == "immunity" else resistant_types).add(kind)
+            key = (str(mode), kind)
+        elif mode == "condition_immunity":
+            declared = row.get("conditions")
+            if not isinstance(declared, list) or not declared:
+                raise ItemActivationError("worn.conditions must be a non-empty array")
+            for code in declared:
+                if not isinstance(code, str) or not code:
+                    raise ItemActivationError("worn.conditions must contain strings")
+                if known_conditions is not None and code not in known_conditions:
+                    raise ItemActivationError(f"unknown condition: {code!r}")
+                key = (str(mode), code)
+                if key in seen:
+                    raise ItemActivationError(f"duplicate worn mode: {mode} {code}")
+                seen.add(key)
+            continue
+        else:
+            key = (str(mode), "")
+        if key in seen:
+            raise ItemActivationError(f"duplicate worn mode: {mode} {key[1]}".strip())
+        seen.add(key)
+    # 同一类型既抗性又免疫是数据错误：免疫已经覆盖抗性，多写的一条会被静默
+    # 忽略（判定顺序让免疫先赢），静默比红着拒绝更糟。
+    both = sorted(resistant_types & immune_types)
+    if both:
+        raise ItemActivationError(f"worn declares resistance and immunity for {both[0]}")
+
+
+def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
+    """``item.ac_bonus`` 只对"本身有 AC 概念"的物品类型合法。
+
+    这条校验 IT-1 未决 5 就记下了：``ac_bonus`` 走 ``derive_armor_class``，
+    那里按 ``item_type`` 决定要不要取值，所以一件武器写了 ``ac_bonus`` 会被
+    静默忽略——数据合法、加载通过、永远不生效。加载期拒绝才是能查的那种失败。
+
+    ``ring`` / ``wondrous`` 在本片之前也是"写了不生效"的一类（派生里没有
+    分支），IT-2 补上了累加，因此它们进了允许集合。
+    """
+
+    from .worn import ARMOR_BONUS_ITEM_TYPES
+
+    if "ac_bonus" not in item:
+        return
+    value = item["ac_bonus"]
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ItemActivationError("ac_bonus must be a non-negative integer")
+    item_type = str(item.get("item_type") or "")
+    if item_type not in ARMOR_BONUS_ITEM_TYPES:
+        raise ItemActivationError(f"ac_bonus is not allowed on item_type {item_type!r}")
 
 
 def validate_rarity_declaration(item: Mapping[str, Any]) -> None:
@@ -103,6 +168,19 @@ def validate_item_declarations(bundle: Any) -> None:
     from .charges import ChargesError, validate_charges_declaration
     from .charges import validate_destroy_declaration, validate_recharge_declaration
 
+    # 条件白名单来自内容包自己的战斗目录：包声明了哪些状态，就以哪些为准。
+    # 读不到（没写 conditions 段、或替身 bundle 不实现该 kind）就是 ``None``，
+    # 那一轴不校验——不能用"我们内置表里没有"去否决别人的物品。
+    condition_ids: list[str] | None = None
+    try:
+        catalog = bundle.get("combat_catalog", "srd_combat_core")
+    except Exception:  # pragma: no cover - 只有残缺的 bundle 替身会走到
+        catalog = None
+    if isinstance(catalog, Mapping):
+        declared = catalog.get("conditions")
+        if isinstance(declared, Mapping):
+            condition_ids = [str(code) for code in declared]
+
     for item in bundle.list("item"):
         if not isinstance(item, Mapping):
             raise ItemActivationError("item must be an object")
@@ -110,7 +188,9 @@ def validate_item_declarations(bundle: Any) -> None:
         activation = validate_activation_declaration(item)
         validate_consumable_declaration(item)
         # 穿戴效果是纯投影：形状写错必须在这里失败，不能等到第一次攻击。
-        validate_worn_declaration(item)
+        validate_worn_declaration(item, condition_ids=condition_ids)
+        # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
+        validate_ac_bonus_declaration(item)
         validate_rarity_declaration(item)
         maximum = validate_charges_declaration(item)
         recharge = validate_recharge_declaration(item)

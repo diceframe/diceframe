@@ -641,9 +641,14 @@ class CombatSavingThrowsMixin:
         # 快照里只有 DC 和豁免属性，这两项不随移动变化。
         aura = self._saving_throw_aura_bonus(instance, combat, actor)
         cover = self._cover_save_bonus(instance, combat, actor, ability)
+        # IT-2：穿戴物品的平坦加值。它是独立的一项而不是并进 ``modifier``：
+        # ``modifier`` 是角色卡派生（属性+熟练），把穿戴态塞进去会让"脱下物品
+        # 后 derived 不刷新"成为新 bug。来源追溯走 ``worn`` 投影，不另建列表。
+        worn = actor.get("worn")
+        item_bonus = int((worn if isinstance(worn, dict) else {}).get("save_bonus") or 0)
         total = (
             roll + modifier + check_bonus
-            + int(aura["bonus"]) + int(cover["bonus"])
+            + int(aura["bonus"]) + int(cover["bonus"]) + item_bonus
         )
         total, replacement = self._strength_total_replacement(actor, ability, total)
         legendary = self._legendary_resistance_events(
@@ -669,6 +674,9 @@ class CombatSavingThrowsMixin:
         if int(cover["bonus"]):
             check_event["cover_bonus"] = int(cover["bonus"])
             check_event["cover_sources"] = cover["sources"]
+        # 条件性加键：没有穿戴物品的角色，事件形状与引入本片之前一字不变。
+        if item_bonus:
+            check_event["item_bonus"] = item_bonus
         if save_sources:
             check_event["advantage_mode"] = save_mode
             check_event["advantage_sources"] = save_sources
