@@ -13,6 +13,7 @@ from ..spells.metamagic import MetamagicError
 from ..character.primitives import ability_modifier
 from .primitives import slot_available, CombatIntentError
 from .check_modes import owned_mark, vision_codes
+from .environment import wall_cover_row
 from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
 from .triggered_spells import free_cast_resource, hit_spell_decision
@@ -405,6 +406,11 @@ class CombatValidationSpellsMixin:
             target = self._actor_view(instance, combat, target_id)
             actor_side = str(actor.get("side") or "")
             target_side = str(target.get("side") or "")
+            if wall_cover_row(combat, str(actor["actor_id"]), target_id) is not None:
+                # 墙对攻击与法术是同一条判据：Total Cover 的原文就是"不能被
+                # 直接指定为目标"，而绝大多数法术要求"你能看见的一个生物"。
+                # 区域法术不在这里——它选的是源点，能不能铺过去属于 E3。
+                raise CombatIntentError("a wall blocks the line to that target")
             if effect["mode"] in {
                 "healing", "buff", "stabilize", "temp_hp", "teleport", "revive",
             }:

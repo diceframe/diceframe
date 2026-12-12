@@ -412,6 +412,25 @@ def wall_blocks(
     channel, so it is answered here once instead of in each caller.
     """
 
+    return first_blocking_wall(
+        board, start, end, channel=channel, doors=doors,
+    ) is not None
+
+
+def first_blocking_wall(
+    board: Mapping[str, Any], start: Mapping[str, Any], end: Mapping[str, Any],
+    *, channel: str, doors: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any] | None:
+    """The wall on this segment that blocks the channel, or ``None``.
+
+    The wall itself, not a boolean, because the callers usually have a second
+    question about *which* one: cover names it in its sources, and a refusal
+    reads differently when it can point at the obstacle.  A segment can cross
+    several walls; the first in board order is the one reported, which is
+    enough for both of those uses and keeps the answer independent of the
+    order walls were saved in.
+    """
+
     ax, ay = _anchor(start)
     bx, by = _anchor(end)
     overrides = _normalised_doors(doors)
@@ -422,8 +441,8 @@ def wall_blocks(
             ax, ay, bx, by,
             float(wall["x0"]), float(wall["y0"]), float(wall["x1"]), float(wall["y1"]),
         ):
-            return True
-    return False
+            return wall
+    return None
 
 
 def door_overrides(combat: Mapping[str, Any]) -> dict[str, str]:

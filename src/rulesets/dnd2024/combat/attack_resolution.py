@@ -992,7 +992,9 @@ class CombatAttackResolutionMixin:
         total = natural + attack_bonus + check_bonus + sundering_bonus
         # 掩蔽是位置事实，不是目标身上的状态：同一只生物走出灵光就失去它，
         # 走回来（效果尚未到期）又恢复。查询与光环豁免加值同源。
-        cover = self._cover_record(instance, combat, target)
+        cover = self._cover_record(
+            instance, combat, target, observer_id=actor_id,
+        )
         target_ac = effective_armor_class(target) + int(cover["armor_class_bonus"])
         # 精通重击 / 高效重击只拓宽武器与徒手攻击的重击阈值：取已拥有特性中
         # 最小的阈值，缺省 20。天然 1 的失手判定继续由下方 hit 组合表达。
