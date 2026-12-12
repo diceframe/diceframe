@@ -1,8 +1,10 @@
 """S9：历史与视图。
 
-历史是触发环唯一的"上次什么时候、跟谁"的来源，所以它必须真的在战斗结束时
-写下 `round` 与 `signature`；而内联阵容只属于 GM——玩家看到的仍是叙事与就绪，
-不是三张 stat block。
+历史是触发环唯一的"上次跟谁"的来源，所以它必须真的在战斗结束时写下
+`signature`；而内联阵容只属于 GM——玩家看到的仍是叙事与就绪，不是三张 stat block。
+
+时间不再是历史的输入：冷却随锚点一起搬到了"这一程的第几段"（J1），
+所以这里只钉住"打完了、记住了谁"。
 """
 
 from __future__ import annotations
@@ -12,10 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from src.engine import progression
 from src.engine.modules import ruleset_runtime
 from src.rulesets.bundle import RulesetBundleLoader
-from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
+from src.rulesets.dnd2024.encounters import (
+    EncounterPricing,
+    encounter_trace,
+    load_table,
+)
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 
 from tests.rulesets.test_dnd2024_wilderness_encounter import (
@@ -82,23 +87,19 @@ async def test_a_finished_wilderness_fight_is_remembered(bundle, table) -> None:
     runtime, instance = _runtime_instance()
     proposal = await _proposal(runtime, instance, table, bundle)
     assert proposal is not None
-    # 推进到第 3 个叙事回合：`stamp_encounter_round` 补的是**叙事**回合，
-    # 而 `combat["round"]` 是另一套（战斗回合，只在战斗快照里存在）。
-    # 回合数留在 0 时，`round >= 0` 这种断言分辨不出补的是哪一套。
-    for _ in range(3):
-        progression.open_next_round(instance)
     _start(runtime, instance, proposal)
     _end(runtime, instance)
 
-    history = ruleset_runtime.state(instance).get("combat_history") or []
+    state = ruleset_runtime.state(instance)
     entry = next(
-        item for item in history
+        item for item in (state.get("combat_history") or [])
         if item.get("encounter_instance_id") == "wilderness:3:1"
     )
     assert isinstance(entry["outcome"], str) and entry["outcome"]
-    assert entry["round"] == 3
     assert entry["signature"]
     assert all(len(pair) == 2 for pair in entry["signature"])
+    # 闭环：闸门读得回来。写进去却读不回来，重复判断就是死的。
+    assert encounter_trace(state).signatures
 
 
 @pytest.mark.asyncio

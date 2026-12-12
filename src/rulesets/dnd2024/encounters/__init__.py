@@ -31,19 +31,31 @@ from .candidates import (
     roster_summary,
 )
 from .gate import EncounterPricing, GateResult, PeerBounds, peer_bounds
-from .loading import load_budget, load_table, monster_records
+from .events import (
+    EVENT_TABLE_ID,
+    EVENT_TABLE_KIND,
+    MAX_EVENT_MINUTES,
+    EventRow,
+    EventTable,
+    EventTableError,
+    RoadEvent,
+    sample_event,
+    sample_event_for,
+)
+from .loading import load_budget, load_event_table, load_table, monster_records
 from .preview import EncounterPreview, preview_encounter_start, preview_roster
 from .refs import EncounterRefError, resolve_creature_refs, uses_creature_refs
 from .rhythm import (
-    COOLDOWN_ROUNDS,
+    PROTECTED_DESTINATIONS,
     EncounterTrace,
+    JourneyState,
     PartyPulse,
     TriggerDecision,
     danger_level,
     encounter_trace,
+    journey_state,
     party_pulse,
     roster_signature,
-    stamp_encounter_round,
     trigger_decision,
 )
 from .sampling import SampledEncounter, sample_encounter, sample_escalation
@@ -61,10 +73,12 @@ from .tables import (
 )
 
 __all__ = [
-    "COOLDOWN_ROUNDS",
     "DEFAULT_CANDIDATES",
     "DIFFICULTIES",
+    "EVENT_TABLE_ID",
+    "EVENT_TABLE_KIND",
     "LABEL_TIERS",
+    "MAX_EVENT_MINUTES",
     "TIERS",
     "EncounterBudget",
     "EncounterBudgetError",
@@ -75,10 +89,16 @@ __all__ = [
     "EncounterRefError",
     "EncounterStagingError",
     "EncounterTrace",
+    "EventRow",
+    "EventTable",
+    "EventTableError",
     "GateResult",
     "Guards",
+    "JourneyState",
     "PartyPulse",
     "PeerBounds",
+    "PROTECTED_DESTINATIONS",
+    "RoadEvent",
     "StagedEncounter",
     "TriggerDecision",
     "Verdict",
@@ -87,12 +107,13 @@ __all__ = [
     "danger_level",
     "difficulty_of",
     "encounter_trace",
+    "load_event_table",
     "normalize_cr",
     "party_budget",
     "party_levels_from_instance",
     "party_pulse",
     "roster_signature",
-    "stamp_encounter_round",
+    "journey_state",
     "trigger_decision",
     "EncounterTable",
     "EncounterTableError",
@@ -114,6 +135,8 @@ __all__ = [
     "roster_xp",
     "sample_encounter",
     "sample_escalation",
+    "sample_event",
+    "sample_event_for",
     "sample_row",
     "stage_encounter",
     "tier_for_label",

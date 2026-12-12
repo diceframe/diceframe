@@ -1,0 +1,666 @@
+"""J3：赶路是一个动作，不是一句叙述。
+
+守四件事：
+
+1. **起点只认世界真相。** `actor:<uid>.location` 决定从哪出发；没有就拒绝，
+   而不是让客户端声明「我已在城门口」。
+2. **一次 travel 写整个队伍。** 只写发起者会让「队伍在哪」失去单值，
+   随后闸门按一个不存在的位置掷。
+3. **段数按旅行日。** 跨午夜 + 1，短途也有一段；拆成两段短途是两段路。
+4. **失败不留下半次旅行。** 时钟、位置、process、journey 要么都写，要么都不写。
+"""
+
+from __future__ import annotations
+
+import random
+
+import pytest
+
+from src.engine.game_instance import GameInstance
+from src.engine.modules import ruleset_runtime
+from src.engine.travel_graph import MAX_EDGE_ENDPOINT_CHARS, TravelGraphError, parse_network
+from src.engine.world_legality import actor_location_fact_key
+from src.engine.world_state import (
+    WorldStateError,
+    apply_world_ops,
+    clock_to_minutes,
+    world_clock,
+)
+from src.rulesets.dnd2024.encounters import EventTable
+from src.rulesets.dnd2024.encounters.rhythm import EncounterTrace, PartyPulse
+from src.rulesets.dnd2024.exploration.journey import journey_segments, roll_leg
+from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+from src.webui.services import ruleset_travel
+
+RUNTIME = Dnd2024Runtime()
+
+
+def _network():
+    """A line with a spur, so "unreachable" and "unknown" stay distinguishable."""
+
+    return parse_network(
+        ["pier", "beacon", "mill", "isle"],
+        [
+            {"from_ref": "pier", "to_ref": "beacon", "miles": 3, "surface": "road"},
+            {"from_ref": "beacon", "to_ref": "mill", "miles": 12, "surface": "road"},
+            {"from_ref": "mill", "to_ref": "isle", "miles": 6, "surface": "trackless"},
+        ],
+        require_connected=False,
+    )
+
+
+def _map(markers=None) -> dict:
+    """What the composition root hands in: topology + markers, nothing else."""
+
+    return {"network": _network(), "markers": markers or {}}
+
+
+def _instance(*uids: str, at: str = "pier") -> GameInstance:
+    instance = GameInstance(
+        game_key=("test", "j3-travel", "bot"),
+        world_id="lantern_harbor",
+        rule_id="dnd2024_srd",
+        gm_uid="gm",
+        language="en",
+    )
+    for uid in uids:
+        instance.players[uid] = {
+            "character_name": uid,
+            "character_sheet": {"ruleset_character": {"build": {"level": 1}}},
+        }
+    ruleset_runtime.replace_binding(instance, {"id": "core:dnd2024"})
+    if at:
+        apply_world_ops(instance, [
+            {"op": "set_fact", "key": actor_location_fact_key(uid), "value": at}
+            for uid in uids
+        ])
+    return instance
+
+
+def _at_clock(instance: GameInstance, total_minutes: int) -> None:
+    """Move the world clock without going through a travel."""
+
+    apply_world_ops(instance, [{"op": "advance_time", "minutes": total_minutes}])
+
+
+def _intent(destination: str = "beacon", **extra):
+    return {
+        "intent_id": "travel-1",
+        "type": "exploration.travel",
+        "submitted_by": "u1",
+        "actor_id": "player:u1",
+        "expected_version": 0,
+        "destination": destination,
+        **extra,
+    }
+
+
+class _NoIncidents:
+    """Every segment triggers, so the road never rolls an event.
+
+    The clock assertions below are exact (``before + 60``), and an event that
+    costs time would make them depend on which row the shipped table rolled.
+    ``randint`` raises on purpose: a test that expects a road event must script
+    one, and a quiet segment arriving here means the gate changed.
+    """
+
+    def random(self) -> float:
+        return 0.0
+
+    def randint(self, minimum: int, maximum: int) -> int:
+        raise AssertionError("a segment was quiet; script the event roll instead")
+
+
+def _travel(instance, **extra):
+    return ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent(**extra), _NoIncidents(), _map(),
+    )
+
+
+def _location(instance: GameInstance, uid: str) -> str:
+    fact = (instance.world_state.get("facts") or {}).get(actor_location_fact_key(uid)) or {}
+    return str(fact.get("value") or "")
+
+
+# ----------------------------------------------------------------------
+# segments
+# ----------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("start", "minutes", "expected"),
+    [
+        (0, 60, 1),            # 一小时差事也是一段
+        (0, 1439, 1),          # 差一分钟满一天，仍是一段
+        (1320, 240, 2),        # 22:00 走 4 小时，跨一个午夜
+        (480, 2880, 3),        # 08:00 走 48 小时，跨两个午夜
+        (0, 0, 1),             # 原地：仍算一段，由 already_there 拦住
+    ],
+)
+def test_segments_count_travel_days(start: int, minutes: int, expected: int) -> None:
+    assert journey_segments(start, minutes) == expected
+
+
+# ----------------------------------------------------------------------
+# happy path
+# ----------------------------------------------------------------------
+
+def test_one_leg_moves_clock_and_party() -> None:
+    instance = _instance("u1", "u2")
+    before = clock_to_minutes(world_clock(instance.world_state))
+
+    result = _travel(instance)
+
+    assert result["ok"], result
+    assert clock_to_minutes(world_clock(instance.world_state)) == before + 60
+    assert _location(instance, "u1") == "beacon"
+    # 队伍是一起走的：只写发起者会让闸门按一个不存在的位置掷。
+    assert _location(instance, "u2") == "beacon"
+    assert result["journey"]["segments"] == 1
+
+
+def test_crossing_midnight_is_two_segments() -> None:
+    instance = _instance("u1")
+    _at_clock(instance, 1320)
+
+    result = _travel(instance, destination="mill")
+
+    assert result["ok"], result
+    assert result["journey"]["segments"] == 2
+    assert clock_to_minutes(world_clock(instance.world_state)) == 1320 + 300
+
+
+def test_spur_costs_each_surface_separately() -> None:
+    instance = _instance("u1")
+
+    result = _travel(instance, destination="isle")
+
+    assert result["ok"], result
+    # 21 英里：12 官道（240 分）+ 6 无路（240 分）+ 3 官道（60 分）
+    assert clock_to_minutes(world_clock(instance.world_state)) == 540
+    assert result["journey"]["segments"] == 1
+    assert _location(instance, "u1") == "isle"
+
+
+def test_two_day_walk_crosses_three_segments() -> None:
+    # 144 英里官道 normal = 48 小时。时钟一次跳不过一天，
+    # 所以这次推进必须由 advance_game_time 分片完成（它自己按 MAX 切）。
+    network = parse_network(
+        ["pier", "far"],
+        [{"from_ref": "pier", "to_ref": "far", "miles": 144, "surface": "road"}],
+    )
+    instance = _instance("u1")
+
+    result = ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent("far"), _NoIncidents(), {"network": network},
+    )
+
+    assert result["ok"], result
+    assert clock_to_minutes(world_clock(instance.world_state)) == 2880
+    assert result["journey"]["segments"] == 3
+    assert _location(instance, "u1") == "far"
+
+
+def test_process_is_registered_and_completed() -> None:
+    instance = _instance("u1")
+
+    assert _travel(instance)["ok"]
+
+    processes = instance.world_state.get("processes") or {}
+    process = next(iter(processes.values()))
+    assert process["kind"] == "party_travel"
+    assert process["status"] == "completed"
+    assert process["location"] == "pier"
+    assert process["participants"] == ["u1"]
+
+
+def test_destination_marker_reaches_the_journey() -> None:
+    instance = _instance("u1")
+
+    result = ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent(), _NoIncidents(), _map({"beacon": "story"}),
+    )
+
+    assert result["ok"], result
+    assert result["journey"]["destination"] == "story"
+    assert ruleset_runtime.state(instance)["journey"]["destination"] == "story"
+
+
+# ----------------------------------------------------------------------
+# refusals
+# ----------------------------------------------------------------------
+
+def test_no_location_fact_is_refused() -> None:
+    instance = _instance("u1", at="")
+
+    result = _travel(instance)
+
+    assert not result["ok"]
+    assert "no_known_location" in result["error"]
+    # 拒绝不能留下痕迹：时钟、位置、process 都不该出现。
+    assert clock_to_minutes(world_clock(instance.world_state)) == 0
+    assert not (instance.world_state.get("processes") or {})
+
+
+def test_unknown_destination_is_refused() -> None:
+    instance = _instance("u1")
+
+    result = _travel(instance, destination="atlantis")
+
+    assert not result["ok"]
+    assert "unknown_location" in result["error"]
+
+
+def test_disconnected_destination_is_no_route() -> None:
+    # 两个节点都在图上，但之间没有边：这是「地图确实没通路」，
+    # 与「目的地根本不存在」必须给出不同的拒绝码。
+    network = parse_network(["pier", "isle"], [], require_connected=False)
+    instance = _instance("u1")
+
+    result = ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent("isle"), random.Random(0),
+        {"network": network},
+    )
+
+    assert not result["ok"]
+    assert "no_route" in result["error"]
+
+
+def test_already_there_is_refused() -> None:
+    instance = _instance("u1")
+
+    result = _travel(instance, destination="pier")
+
+    assert not result["ok"]
+    assert "already_there" in result["error"]
+
+
+def test_boat_has_no_speed_to_invent() -> None:
+    instance = _instance("u1")
+
+    result = _travel(instance, transport="boat")
+
+    assert not result["ok"]
+    assert "transport_unsupported" in result["error"]
+
+
+def test_travel_is_refused_in_combat() -> None:
+    instance = _instance("u1")
+    state = ruleset_runtime.read_state(instance)
+    state["combat"] = {"status": "active"}
+    ruleset_runtime.replace_state(instance, state)
+
+    result = _travel(instance)
+
+    assert not result["ok"]
+    assert "no active combat" in result["error"]
+
+
+def test_missing_map_is_refused() -> None:
+    instance = _instance("u1")
+
+    result = ruleset_travel.commit_travel(instance, RUNTIME, _intent(), random.Random(0), None)
+
+    assert not result["ok"]
+    assert "travel_unavailable" in result["error"]
+
+
+def test_someone_else_cannot_walk_for_you() -> None:
+    instance = _instance("u1", "u2")
+    intent = _intent()
+    intent["submitted_by"] = "u2"
+
+    result = ruleset_travel.commit_travel(instance, RUNTIME, intent, random.Random(0), _map())
+
+    assert not result["ok"]
+    assert "own character" in result["error"]
+
+
+# ----------------------------------------------------------------------
+# replay and rollback
+# ----------------------------------------------------------------------
+
+def test_replay_does_not_walk_twice() -> None:
+    instance = _instance("u1")
+
+    first = _travel(instance)
+    assert first["ok"], first
+    after_first = clock_to_minutes(world_clock(instance.world_state))
+
+    second = _travel(instance)
+
+    assert second["ok"], second
+    assert second.get("replayed") is True
+    assert clock_to_minutes(world_clock(instance.world_state)) == after_first
+    # 账本里只有一次旅行，不是两次。
+    assert len(ruleset_runtime.event_ledger(instance)) == 1
+
+
+def test_failure_leaves_no_half_journey(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance = _instance("u1")
+    before_clock = clock_to_minutes(world_clock(instance.world_state))
+    before_state = ruleset_runtime.state(instance)
+
+    def explode(*_args, **_kwargs):
+        raise RuntimeError("clock is on fire")
+
+    monkeypatch.setattr(ruleset_travel, "advance_game_time", explode)
+
+    with pytest.raises(RuntimeError):
+        _travel(instance)
+
+    assert clock_to_minutes(world_clock(instance.world_state)) == before_clock
+    assert not (instance.world_state.get("processes") or {})
+    assert _location(instance, "u1") == "pier"
+    assert "journey" not in before_state
+    assert "journey" not in ruleset_runtime.state(instance)
+
+
+# ----------------------------------------------------------------------
+# the gate, once per segment (J4)
+# ----------------------------------------------------------------------
+
+class _Scripted:
+    """A gate that answers with a fixed sequence of ``random()`` values.
+
+    Raises when the gate rolls more often than the test scripted: a guard that
+    silently starts consuming randomness is exactly the bug these cases exist
+    to catch.
+    """
+
+    def __init__(self, *values: float) -> None:
+        self._values = list(values)
+        self.calls = 0
+
+    def random(self) -> float:
+        self.calls += 1
+        if not self._values:
+            raise AssertionError("the gate rolled more times than the test scripted")
+        return self._values.pop(0)
+
+
+def _pulse(size: int = 1, hp_ratio: float = 1.0, downed: int = 0) -> PartyPulse:
+    return PartyPulse(size=size, hp_ratio=hp_ratio, downed=downed, levels=(1,) * size)
+
+
+def test_every_segment_gets_one_roll() -> None:
+    rng = _Scripted(0.0, 0.0, 0.0)
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=3)
+
+    assert (result.rolled, result.triggered) == (3, 3)
+    assert rng.calls == 3
+    # 只留最早一段：后面的段没有机会单独开战（任务书 §3.2）。
+    assert result.hit is not None
+    assert result.hit["segment"] == 0
+
+
+def test_a_quiet_road_still_counts_as_asked() -> None:
+    rng = _Scripted(0.99, 0.99)
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=2)
+
+    # 不命中也要推进 rolled，否则下一拍会把同一条路再问一遍。
+    assert (result.rolled, result.triggered, result.hit) == (2, 0, None)
+
+
+def test_a_running_fight_stops_the_gate_before_the_dice() -> None:
+    rng = _Scripted()
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=3, combat_status="active")
+
+    assert (result.rolled, result.triggered, result.hit) == (0, 0, None)
+    assert rng.calls == 0
+
+
+def test_a_pending_request_stops_the_gate_before_the_dice() -> None:
+    rng = _Scripted()
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=3, request_status="pending")
+
+    assert (result.rolled, result.triggered, result.hit) == (0, 0, None)
+    assert rng.calls == 0
+
+
+def test_a_protected_arrival_spares_only_the_last_segment() -> None:
+    rng = _Scripted(0.0)
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=2, destination="story",
+    )
+
+    # 第一段命中 → 最后一段是"到门口"，不再掷。
+    assert (result.rolled, result.triggered) == (1, 1)
+    assert rng.calls == 1
+
+
+def test_a_quiet_walk_to_the_door_still_rolls() -> None:
+    rng = _Scripted(0.99, 0.0)
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=2, destination="story",
+    )
+
+    # 一路无事走到剧情门口，那恰恰是最后一个该掷的地方。
+    assert (result.rolled, result.triggered) == (2, 1)
+    assert result.hit is not None
+    assert result.hit["segment"] == 1
+
+
+def test_no_segments_means_no_road() -> None:
+    rng = _Scripted()
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=0)
+
+    assert (result.rolled, result.triggered, result.hit) == (0, 0, None)
+    assert rng.calls == 0
+
+
+# ----------------------------------------------------------------------
+# the road's own incidents (J5)
+# ----------------------------------------------------------------------
+
+class _Road:
+    """Gate rolls and event rolls from separate scripts, counted apart.
+
+    Separate counters are the point: "the gate rolled twice" and "the table
+    rolled twice" are different bugs, and a single call count cannot tell them
+    apart.
+    """
+
+    def __init__(self, gate: list[float], events: list[int] | None = None) -> None:
+        self._gate = list(gate)
+        self._events = list(events or [])
+        self.gate_calls = 0
+        self.event_calls = 0
+
+    def random(self) -> float:
+        self.gate_calls += 1
+        if not self._gate:
+            raise AssertionError("the gate rolled more times than the test scripted")
+        return self._gate.pop(0)
+
+    def randint(self, minimum: int, maximum: int) -> int:
+        self.event_calls += 1
+        if not self._events:
+            raise AssertionError("the road rolled an event the test did not script")
+        return self._events.pop(0)
+
+
+def _events(minutes: int = 240) -> EventTable:
+    return EventTable.from_entity({
+        "kind": "event_table",
+        "id": "test_events",
+        "tiers": [{"id": "1-4", "levels": [1, 4]}],
+        "environments": {"forest": {"1-4": [
+            {
+                "roll": [1, 50],
+                "id": "ford_washed_out",
+                "premise": "The ford is gone.",
+                "minutes": minutes,
+                "outcomes": [{"type": "world_op", "op": {
+                    "op": "set_fact", "key": "road.ford_washed_out", "value": True,
+                }}],
+            },
+            {"roll": [51, 100], "id": "empty_road", "premise": "Nothing but wind."},
+        ]}},
+    })
+
+
+def test_a_quiet_segment_rolls_one_event() -> None:
+    rng = _Road([0.99], [11])
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=1, events=_events(),
+    )
+
+    assert (result.rolled, result.triggered) == (1, 0)
+    assert result.hit is None
+    assert [event["id"] for event in result.events] == ["ford_washed_out"]
+    assert result.extra_minutes == 240
+    # 事件不数进 triggered：终点保护读的是"打过几场"，不是"路上出过几件事"。
+    assert result.triggered == 0
+
+
+def test_a_triggering_segment_rolls_no_event() -> None:
+    rng = _Road([0.0])
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=1, events=_events(),
+    )
+
+    assert result.triggered == 1
+    assert result.events == ()
+    assert result.extra_minutes == 0
+    # 一个概率一个问题：命中段不该再去问"路上还有什么"。
+    assert rng.event_calls == 0
+
+
+def test_each_quiet_segment_rolls_its_own_event() -> None:
+    rng = _Road([0.99, 0.0, 0.99], [11, 60])
+
+    result = roll_leg(
+        _pulse(), EncounterTrace(), rng, segments=3, events=_events(),
+    )
+
+    assert (result.rolled, result.triggered) == (3, 1)
+    assert [event["segment"] for event in result.events] == [0, 2]
+    assert [event["id"] for event in result.events] == ["ford_washed_out", "empty_road"]
+    assert result.extra_minutes == 240
+
+
+def test_without_an_event_table_the_road_is_only_quiet() -> None:
+    rng = _Road([0.99, 0.99])
+
+    result = roll_leg(_pulse(), EncounterTrace(), rng, segments=2, events=None)
+
+    assert (result.rolled, result.triggered) == (2, 0)
+    assert result.events == ()
+    assert rng.event_calls == 0
+
+
+def test_event_minutes_move_the_clock() -> None:
+    instance = _instance("u1")
+    before = clock_to_minutes(world_clock(instance.world_state))
+
+    result = ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent(), _Road([0.99], [11]), _map(),
+    )
+
+    assert result["ok"], result
+    # 3 英里官道 = 60 分钟，再加这一行的时长。时长读回执而不是写死：
+    # 写死会让这条用例变成"内容有没有改"的断言，而不是"时长进没进时钟"。
+    extra = int(result["travel"]["extra_minutes"])
+    assert extra > 0
+    assert clock_to_minutes(world_clock(instance.world_state)) == before + 60 + extra
+    assert _location(instance, "u1") == "beacon"
+
+
+def test_the_event_and_its_writes_reach_the_ledger() -> None:
+    instance = _instance("u1")
+
+    assert ruleset_travel.commit_travel(
+        instance, RUNTIME, _intent(), _Road([0.99], [11]), _map(),
+    )["ok"]
+
+    record = next(
+        event
+        for batch in ruleset_runtime.event_ledger(instance)
+        for event in batch.get("events") or []
+        if event.get("type") == "dnd2024.travel.completed"
+    )
+    incident = record["events"][0]
+    assert incident["id"] and incident["premise"]
+    assert incident["segment"] == 0
+    assert record["extra_minutes"] == incident["minutes"]
+    # 内容声明的那几笔世界写真的落了盘，而且值就是内容写的那个。
+    facts = instance.world_state.get("facts") or {}
+    for op in incident["ops"]:
+        assert facts[op["key"]]["value"] == op["value"]
+
+
+def test_a_bad_event_op_leaves_no_half_journey(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """内容写错时，时钟、位置、process、journey 都不许动。
+
+    坏 op 由写入口在干跑时拒绝，而干跑发生在 ``start_process`` 之前：否则
+    时钟已经走了、冒险进度也跟过了，回滚只能还原世界，还原不了另一半。
+    """
+
+    bad = EventTable.from_entity({
+        "kind": "event_table",
+        "id": "bad_events",
+        "tiers": [{"id": "1-4", "levels": [1, 4]}],
+        "environments": {"forest": {"1-4": [{
+            "roll": [1, 100],
+            "id": "broken",
+            "premise": "Something the world cannot do.",
+            "outcomes": [{"type": "world_op", "op": {
+                "op": "remove_fact", "key": "road.never_written",
+            }}],
+        }]}},
+    })
+    monkeypatch.setattr(
+        "src.rulesets.dnd2024.exploration.event_tables.load_event_table",
+        lambda *_args, **_kwargs: bad,
+    )
+    instance = _instance("u1")
+    before_clock = clock_to_minutes(world_clock(instance.world_state))
+
+    with pytest.raises(WorldStateError):
+        ruleset_travel.commit_travel(
+            instance, RUNTIME, _intent(), _Road([0.99], [50]), _map(),
+        )
+
+    assert clock_to_minutes(world_clock(instance.world_state)) == before_clock
+    assert not (instance.world_state.get("processes") or {})
+    assert _location(instance, "u1") == "pier"
+    assert "journey" not in ruleset_runtime.state(instance)
+
+
+def test_an_endpoint_too_long_to_remember_is_refused_at_load() -> None:
+    # 走过的路存成一条 ``edge:<a>:<b>`` 世界事实，而事实键最长 120 字符。
+    # 更长的端点名会在第一次旅行写事实时抛，所以装载期就要拒绝——作者此刻
+    # 还能改，玩家撞上时只能看到一个 500。
+    too_long = "x" * (MAX_EDGE_ENDPOINT_CHARS + 1)
+
+    with pytest.raises(TravelGraphError) as exc:
+        parse_network(
+            ["pier", too_long],
+            [{"from_ref": "pier", "to_ref": too_long, "miles": 3, "surface": "road"}],
+        )
+
+    assert exc.value.code == "edge_endpoint_too_long"
+    assert exc.value.detail["limit"] == MAX_EDGE_ENDPOINT_CHARS
+
+
+def test_an_endpoint_at_the_limit_still_parses() -> None:
+    # 上限是"刚好存得下"的那条线，不是"差不多就行"。
+    at_limit = "x" * MAX_EDGE_ENDPOINT_CHARS
+
+    network = parse_network(
+        ["pier", at_limit],
+        [{"from_ref": "pier", "to_ref": at_limit, "miles": 3, "surface": "road"}],
+    )
+
+    assert network.edge_between("pier", at_limit) is not None

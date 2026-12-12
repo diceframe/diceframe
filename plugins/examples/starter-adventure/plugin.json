@@ -15,6 +15,9 @@
   "adventure_packages": [
     "adventures/lantern-harbor"
   ],
+  "ruleset_catalogs": [
+    "packs/dnd2024"
+  ],
   "capabilities": [
     "content.world",
     "content.map"

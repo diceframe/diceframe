@@ -299,7 +299,10 @@ def _ruleset_gameplay_status(result: dict) -> int:
         return 409
     if code in {
         "SESSION_ZERO_REQUIRED", "COMBAT_ACTION_REQUIRED", "ROUND_PROCESSING",
-        "REWRITE_IN_PROGRESS", "STALE_RUN",
+        "REWRITE_IN_PROGRESS", "STALE_RUN", "RULESET_STATE_UNWRITABLE",
+        # 旅行申请是"当前这一程"，与上面几条同性质：状态已经不是客户端以为的
+        # 那一个，重试要基于新状态，不是同一条请求。
+        "TRAVEL_REQUEST_PENDING", "NO_TRAVEL_REQUEST", "STALE_TRAVEL_REQUEST",
     }:
         return 409
     if code == "LLM_NOT_CONFIGURED":
@@ -370,6 +373,81 @@ async def api_ruleset_submit_intent(request: web.Request) -> web.Response:
         requester_id,
         requester_is_gm,
         body,
+    )
+    await _broadcast_ruleset_change(request, game_key, result)
+    return web.json_response(result, status=_ruleset_gameplay_status(result))
+
+
+async def api_ruleset_travel_options(request: web.Request) -> web.Response:
+    """Read-only: where this seat could walk, how far, how long."""
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    inst = api.get_game_instance(game_key)
+    if not inst:
+        return web.json_response(
+            error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"), status=404,
+        )
+    result = await api.ruleset_travel_options(
+        game_key,
+        str(request.get("user_id", "") or ""),
+        _ruleset_requester_is_gm(request, inst),
+        transport=str(request.query.get("transport") or "foot"),
+        pace=str(request.query.get("pace") or "normal"),
+    )
+    return web.json_response(result, status=_ruleset_gameplay_status(result))
+
+
+async def api_ruleset_travel_request(request: web.Request) -> web.Response:
+    """A seat asks to walk.  The GM's ask is the verdict, so it executes."""
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    inst = api.get_game_instance(game_key)
+    if not inst:
+        return web.json_response(
+            error_payload(f"{_NS}.game_not_found", code="GAME_NOT_FOUND"), status=404,
+        )
+    if request.get("player_preview", False) and not request.get("player_delegate", False):
+        return web.json_response(
+            {
+                **error_payload(f"{_NS}.preview_mode_forbidden", code="PREVIEW_MODE_FORBIDDEN"),
+                "code": "PREVIEW_MODE_FORBIDDEN",
+            },
+            status=403,
+        )
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    result = await api.ruleset_travel_request(
+        game_key,
+        str(request.get("user_id", "") or ""),
+        _ruleset_requester_is_gm(request, inst),
+        body,
+    )
+    await _broadcast_ruleset_change(request, game_key, result)
+    return web.json_response(result, status=_ruleset_gameplay_status(result))
+
+
+async def api_ruleset_travel_decide(request: web.Request) -> web.Response:
+    """GM verdict.  Approval is the only place a journey moves the clock."""
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    _inst, denied = _gm_only_inst(request, game_key)
+    if denied is not None:
+        return denied
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    result = await api.ruleset_travel_decide(
+        game_key, str(request.get("user_id", "") or ""), body,
     )
     await _broadcast_ruleset_change(request, game_key, result)
     return web.json_response(result, status=_ruleset_gameplay_status(result))
