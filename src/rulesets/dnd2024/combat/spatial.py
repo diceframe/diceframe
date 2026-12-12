@@ -816,8 +816,13 @@ def guard_automatic_intent(
 # （footprint 以格计），不是被判断的对象。
 
 AREA_SHAPES_IMPLEMENTED = frozenset({
-    "sphere", "cube", "cylinder", "emanation", "cone", "line",
+    "sphere", "cube", "cylinder", "emanation", "cone", "line", "wall",
 })
+#: 墙的哪一侧。几何把走向 ``u`` 的法向 ``n = (-uy, ux)`` 当 ``right``——
+#: 网格坐标 y 向下，于是 ``direction_deg = 0`` 时 ``n`` 指南，正是"沿走向前进
+#: 时的右手边"。``left`` 取 ``-n``。这条约定必须与用例逐字对齐：翻一次手性，
+#: 一半的墙会把伤害打到背对施法者的那一侧，而场上没有任何提示。
+WALL_SIDES = frozenset({"left", "right"})
 #: 只挡「零面积相切」，不是阈值：0.01 ft² 的擦碰照样算命中（D5）。
 _AREA_TOUCH_EPSILON_FT2 = 1e-6
 #: 锥的半角：2024 原文「截面上任意一点的直径等于该点到源点的距离」，
@@ -840,6 +845,11 @@ def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
 #: changes shape between the event that created it and the query that reads it.
 AREA_GEOMETRY_KEYS = (
     "shape", "size_ft", "length_ft", "width_ft", "origin_mode", "direction_deg",
+    # S0-GEO6：墙的哪一侧。它是墙的形状事实（一堵墙只有一面热），不是结算
+    # 参数，所以与走向同层。带 ``wall_`` 前缀是因为 ``side`` 在这个仓库里已经
+    # 属于阵营（``actor["side"]`` / `catalog` 的 ``"actor"|"target"``）——同名
+    # 会让读的人以为 ``zone["side"]`` 是"这堵墙属于哪一边"。
+    "wall_side",
 )
 
 
@@ -874,9 +884,9 @@ def area_intersects_position(
     cell = int(board.get("cell_size") or DEFAULT_CELL_SIZE_FT)
     if cell <= 0:
         raise SpatialError("INVALID_BOARD", "board.cell_size must be positive")
-    # 线的尺寸是长度不是半径/边长：它有自己的两个参数。
+    # 线与墙的尺寸是长度不是半径/边长：它们有自己的两个参数。
     size = int(
-        (area.get("length_ft") if shape == "line" else area.get("size_ft")) or 0
+        (area.get("length_ft") if shape in {"line", "wall"} else area.get("size_ft")) or 0
     )
     if size <= 0:
         raise SpatialError("INVALID_AREA", f"area {shape} needs a positive size")
@@ -914,7 +924,7 @@ def area_intersects_position(
         dx = max(0.0, max(sx0 - x1, x0 - sx1))
         dy = max(0.0, max(sy0 - y1, y0 - sy1))
         return math.hypot(dx, dy) < float(size) - 1e-9
-    if shape in {"cone", "line"}:
+    if shape in {"cone", "line", "wall"}:
         return _polygon_rect_area(
             _rotated_shape(area, shape, ox, oy), x0, y0, x1, y1,
         ) > _AREA_TOUCH_EPSILON_FT2
@@ -1035,16 +1045,19 @@ def _direction_radians(area: Mapping[str, Any]) -> float:
 def _rotated_shape(
     area: Mapping[str, Any], shape: str, ox: float, oy: float,
 ) -> list[tuple[float, float]]:
-    """The cone or line as a convex polygon in feet, around ``(ox, oy)``.
+    """The cone, line or wall as a convex polygon in feet, around ``(ox, oy)``.
 
     A cone is a triangle: 2024 defines its width at any distance as that
     distance, so half-width grows at 1:2 and the half-angle is ``atan(0.5)``.
     A line is a rectangle of ``width_ft`` starting at the origin.
+    A wall is the same rectangle **centred** on the origin, optionally widened
+    on one side only (``wall_side`` + ``wall_reach_ft``).
     """
 
     angle = _direction_radians(area)
     ux, uy = math.cos(angle), math.sin(angle)
-    # 法向：逆时针转 90°，用于给线宽和锥底定位。
+    # 法向：逆时针转 90°，用于给线宽和锥底定位。``n`` 同时是墙的 ``right`` 侧
+    # （见 ``WALL_SIDES``）。
     nx, ny = -uy, ux
     if shape == "cube":
         size = float(int(area.get("size_ft", 0) or 0))
@@ -1068,6 +1081,29 @@ def _rotated_shape(
             (ox, oy),
             (ox + length * left[0], oy + length * left[1]),
             (ox + length * right[0], oy + length * right[1]),
+        ]
+    if shape == "wall":
+        length = float(int(area.get("length_ft", 0) or 0))
+        thickness = float(int(area.get("width_ft", 0) or 0))
+        if length <= 0 or thickness <= 0:
+            raise SpatialError(
+                "INVALID_AREA", "wall needs positive length_ft and width_ft",
+            )
+        # 选定侧与"扩多少尺"必须同时在场才扩：只有扩张距离而不知道是哪一侧，
+        # 扩哪边是未定义的（旧存档的墙就没有 ``wall_side``）。缺一侧就只算墙
+        # 本身——少算一次伤害好过打到背对施法者的人。
+        side = str(area.get("wall_side") or "")
+        reach = float(int(area.get("wall_reach_ft", 0) or 0)) if side in WALL_SIDES else 0.0
+        if side == "left":
+            near, far = -(thickness / 2.0 + reach), thickness / 2.0
+        else:
+            near, far = -thickness / 2.0, thickness / 2.0 + reach
+        half = length / 2.0
+        return [
+            (ox + near * nx - half * ux, oy + near * ny - half * uy),
+            (ox + near * nx + half * ux, oy + near * ny + half * uy),
+            (ox + far * nx + half * ux, oy + far * ny + half * uy),
+            (ox + far * nx - half * ux, oy + far * ny - half * uy),
         ]
     length = float(int(area.get("length_ft", 0) or 0))
     width = float(int(area.get("width_ft", 0) or 0))
@@ -1282,3 +1318,50 @@ def require_area_placement(
                 "INVALID_AREA_DIRECTION", "direction_deg must be a finite number",
             )
     return point, direction
+
+
+def area_side(payload: Mapping[str, Any]) -> str | None:
+    """Which side of a wall the cast named, or ``None`` when it named none.
+
+    The reader, not the gate: ``require_area_side`` refuses the intent.  A value
+    outside ``WALL_SIDES`` reads as absent here for the same reason malformed
+    numbers do in ``area_placement`` -- the cast already passed the gate, and
+    turning an impossible side into a 500 on the resolution path is worse than
+    treating it as "not said".
+    """
+
+    raw = payload.get("wall_side")
+    return str(raw) if str(raw) in WALL_SIDES else None
+
+
+def require_area_side(
+    payload: Mapping[str, Any], effect: Mapping[str, Any],
+) -> str | None:
+    """Check the side a cast asked for, or refuse it.
+
+    Two refusals, and both are the #905 shape (a field that is accepted but read
+    by nobody): a spell with no wall taking ``wall_side``, and a wall taking a
+    side that is not one of two.  The second is not pedantry -- an unusable side
+    reads as "no side", and the geometry's fallback for that is the closed wall,
+    so the cast would quietly lose the side it paid for.
+
+    Absence is not an error: a wall declares its own default in content, and a
+    cast that says nothing gets exactly that.
+    """
+
+    raw = payload.get("wall_side")
+    declared = str(effect.get("wall_side") or "")
+    if raw is None:
+        return declared or None
+    side = str(raw)
+    if side not in WALL_SIDES:
+        raise SpatialError(
+            "INVALID_WALL_SIDE", "wall_side must be 'left' or 'right'",
+        )
+    if not declared:
+        raise SpatialError(
+            "WALL_SIDE_NOT_APPLICABLE",
+            "this area is not a wall, so it has no side to choose"
+            f" (shape={effect.get('shape')})",
+        )
+    return side

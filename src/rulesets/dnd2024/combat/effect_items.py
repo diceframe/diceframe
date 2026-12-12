@@ -897,6 +897,10 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # "锥/线可以声明"一起登记。
     "shape", "size_ft", "settlements", "origin_mode",
     "direction_deg", "length_ft", "width_ft",
+    # S0-GEO6：墙的哪一侧热。它随形状一起走（`AREA_ORDER` 从
+    # `spatial.AREA_GEOMETRY_KEYS` 派生，这里只是与其余几何键同层登记），
+    # 装在结算规则上的 `wall_side_reach_ft` 则不是几何——它一条规则一个值。
+    "wall_side",
     # S0-TERRAIN1：区域把地面变贵。它不是结算项（不产生事件、不挑成员），
     # 是给移动层读的场地事实，所以与 `level`（遮蔽）同层，落在 zone 上。
     # 只对 `area` 模式成立——其它模式在施放路径上会把它当效应项吞掉，

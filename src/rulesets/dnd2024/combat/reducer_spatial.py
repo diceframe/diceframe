@@ -162,6 +162,10 @@ def _reduce_zone_created(
         zones[zone_id]["origin_mode"] = str(event["origin_mode"])
     if event.get("direction_deg") is not None:
         zones[zone_id]["direction_deg"] = float(event["direction_deg"])
+    # 墙的哪一侧。不落盘的话区域一入库就丢了正反面——而 `wall_side` 缺失的
+    # 含义是"没选定侧"，几何会就此停止外扩，伤害静默地少算一侧。
+    if event.get("wall_side"):
+        zones[zone_id]["wall_side"] = str(event["wall_side"])
 
 
 def _reduce_zone_removed(

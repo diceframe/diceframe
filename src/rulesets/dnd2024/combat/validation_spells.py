@@ -382,6 +382,10 @@ class CombatValidationSpellsMixin:
                 apex.require_turned_apex(
                     combat, str(actor["actor_id"]), effect, _point, direction,
                 )
+                # 「哪一侧」是墙自己的自由度，与落点、朝向并列，也在这里拒绝：
+                # 一个非墙法术收到侧、或墙收到一个不是 left/right 的值，都要在
+                # 扣槽之前说清，而不是留到结算时按缺省把伤害打到另一面。
+                spatial.require_area_side(intent, effect)
             except spatial.SpatialError as exc:
                 raise CombatIntentError(str(exc)) from None
             # 需要朝向的是"会转的东西"：贴面立方从一条边展开，锥与线从源点张开。
