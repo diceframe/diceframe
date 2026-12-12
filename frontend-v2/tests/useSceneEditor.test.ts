@@ -192,6 +192,35 @@ describe('useSceneEditor placeable operations', () => {
     expect(editor.draft.value?.placeables.tokens['t1']?.hidden).toBe(true)
   })
 
+  it('floors a wall channel instead of rewriting an imported restriction value', async () => {
+    const scene = gmScene()
+    scene.placeables.walls['w1'] = {
+      schema_version: 1, kind: 'wall', canonical_id: 'w1',
+      endpoints: { x0: 0, y0: 0, x1: 100, y1: 0 },
+      direction: 0, door: 0, door_state: 0,
+      // An FVTT v12 export uses 20, not 1; the engine only reads 0 / non-zero.
+      restrictions: { move: 20, sight: 0, sound: 0, light: 0 },
+      external_ids: {}, flags: {}, extensions: {}, provenance: {},
+    }
+    const editor = setup(vi.fn().mockResolvedValue(readResponse(scene, 5)))
+    await editor.load()
+    const ref = { collection: 'walls' as const, id: 'w1' }
+
+    editor.setPlaceableField(ref, 'blocks_movement', true)
+    expect(editor.draft.value?.placeables.walls['w1']?.restrictions.move).toBe(20)
+
+    editor.setPlaceableField(ref, 'blocks_sight', true)
+    expect(editor.draft.value?.placeables.walls['w1']?.restrictions.sight).toBe(1)
+
+    editor.setPlaceableField(ref, 'blocks_movement', false)
+    const wall = editor.draft.value?.placeables.walls['w1']
+    expect(wall?.restrictions.move).toBe(0)
+    expect(wall?.restrictions.sight).toBe(1)
+    // 引擎没有消费者的两个通道不跟着动。
+    expect(wall?.restrictions.sound).toBe(0)
+    expect(wall?.restrictions.light).toBe(0)
+  })
+
   it('reorders layer keys within a collection without inventing a z-order field', async () => {
     const scene = gmScene()
     scene.placeables.tokens['a'] = token('a')
