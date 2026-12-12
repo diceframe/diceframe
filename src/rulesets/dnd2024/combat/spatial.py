@@ -1014,6 +1014,20 @@ def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
     return {"x": x, "y": y}
 
 
+def point_as_position(point: Mapping[str, Any]) -> dict[str, float]:
+    """A free-standing point (a cell centre) in the shape wall queries take.
+
+    Wall queries are fed ``spatial_position`` entries -- a cell index plus a
+    footprint, whose anchor is *the footprint's centre*.  An area origin is
+    already a centre, so it is wrapped as a 1x1 footprint sitting half a cell
+    back from itself.  The half cell is why this helper exists: written by hand
+    at a call site, a ray quietly starts half a cell off, and no test that only
+    ever uses a 1x1 token centred on the line would notice.
+    """
+
+    return {"x": float(point["x"]) - 0.5, "y": float(point["y"]) - 0.5}
+
+
 #: Fields that describe an area's shape.  A zone keeps them flat (that is what
 #: `zone.created` carries and what the reducer stores); the geometry reads them
 #: off one mapping.  Keeping the list here means "which fields make an area an
