@@ -103,12 +103,65 @@ export function buildBattleTokens(
  * Distance in feet between two coordinates; the single place that knows the
  * metric. Grid coords (both carry `y`) use the D&D 2024 Chebyshev rule — every
  * step, diagonals included, costs one cell — while theater stays single-axis.
+ *
+ * This is the **ruler**, and it stays the ruler even when the table prices a
+ * diagonal differently: range, areas, cover and reach are all measured, not
+ * walked. What a move costs is `movePriceFt` below.
  */
 export function battleDistance(from: BattleCoord, to: BattleCoord, cellSize = 5): number {
   if (from.y !== undefined && to.y !== undefined) {
     return Math.max(Math.abs(from.x - to.x), Math.abs(from.y - to.y)) * cellSize
   }
   return Math.abs(from.x - to.x)
+}
+
+/**
+ * The diagonal rule the table plays, as the server projects it on the move
+ * action (`diagonal_mode` / `diagonal_steps`). Both travel with the budget so
+ * the hint can never price a move the server will refuse.
+ */
+export interface DiagonalRule {
+  mode?: string
+  steps?: number
+}
+
+/**
+ * Extra cells `steps` diagonals owe, mirroring `combat/diagonal.py`.
+ *
+ * `steps` is how many diagonals the turn has already crossed, so the first step
+ * of a turn is cheap under `alternating`. The server remains authoritative: this
+ * only decides what to paint as reachable.
+ */
+export function diagonalExtraCells(mode: string | undefined, steps: number, taken = 0): number {
+  if (steps <= 0) return 0
+  if (mode === 'steep') return steps
+  if (mode !== 'alternating') return 0
+  let extra = 0
+  for (let index = 0; index < steps; index += 1) {
+    if ((taken + index) % 2) extra += 1
+  }
+  return extra
+}
+
+/**
+ * What one grid move costs: the ruler's distance plus the diagonal surcharge.
+ *
+ * Deliberately not folded into `battleDistance`: a diagonally measured 10 ft gap
+ * and a 15 ft walk to the cell ten feet away are both true, and the dock has to
+ * say the second while the range labels say the first.
+ */
+export function movePriceFt(
+  from: BattleCoord,
+  to: BattleCoord,
+  cellSize = 5,
+  rule: DiagonalRule = {},
+): number {
+  if (from.y === undefined || to.y === undefined) return Math.abs(to.x - from.x)
+  const dx = Math.abs(to.x - from.x)
+  const dy = Math.abs(to.y - from.y)
+  const diagonals = Math.min(dx, dy)
+  const extra = diagonalExtraCells(rule.mode, diagonals, Math.max(0, Number(rule.steps) || 0))
+  return (Math.max(dx, dy) + extra) * cellSize
 }
 
 // ── single-axis layout ──────────────────────────────────────────────────────
@@ -252,20 +305,25 @@ export function gridWallBlocks(
 /**
  * Cells the acting token may move to within its remaining budget, avoiding
  * occupied footprints and walls. Hint only — the server stays authoritative.
+ *
+ * The budget is spent at `movePriceFt`'s price, not at one cell per step: with
+ * a diagonal variant on, "six cells away" can cost 45 feet, and a radius test
+ * would paint cells the gate then refuses.
  */
 export function gridReachableCells(
   board: RulesetGridBoard,
   tokens: BattleToken[],
   actorId: string,
   movementRemaining: number,
+  diagonal: DiagonalRule = {},
 ): Set<string> {
   const reachable = new Set<string>()
   const mover = tokens.find(token => token.id === actorId)
   if (!mover || mover.coord.y === undefined) return reachable
   const start = placementOf(mover)
   const cellSize = Math.max(1, Number(board.cell_size) || 5)
-  const budgetCells = Math.floor(Math.max(0, movementRemaining) / cellSize)
-  if (budgetCells <= 0) return reachable
+  const budget = Math.max(0, movementRemaining)
+  if (budget < cellSize) return reachable
   const occupied = new Set<string>()
   for (const token of tokens) {
     if (token.id === actorId || token.coord.y === undefined) continue
@@ -275,7 +333,7 @@ export function gridReachableCells(
   for (let x = 0; x + start.w <= board.width; x += 1) {
     for (let y = 0; y + start.h <= board.height; y += 1) {
       if (x === start.x && y === start.y) continue
-      if (Math.max(Math.abs(x - start.x), Math.abs(y - start.y)) > budgetCells) continue
+      if (movePriceFt(start, { x, y }, cellSize, diagonal) > budget) continue
       const target: GridPlacement = { x, y, w: start.w, h: start.h }
       if (footprintCells(target).some(([cx, cy]) => occupied.has(gridCellKey(cx, cy)))) continue
       if (gridWallBlocks(walls, start, target, { w: start.w, h: start.h })) continue

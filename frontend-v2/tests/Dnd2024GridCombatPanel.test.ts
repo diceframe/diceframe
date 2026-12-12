@@ -29,7 +29,9 @@ vi.mock('../src/composables/useLocale', () => ({
 
 import Dnd2024CombatPanel from '../src/features/rulesets/dnd2024/combat/Dnd2024CombatPanel.vue'
 
-function gridResponse(withBoard = true, spells: Array<Record<string, unknown>> = []) {
+function gridResponse(
+  withBoard = true, spells: Array<Record<string, unknown>> = [], diagonal: string | null = null,
+) {
   const board = {
     id: 'scene:chapel', width: 10, height: 10, cell_size: 5, distance_metric: 'dnd2024',
     walls: [{ x0: 4.5, y0: 0, x1: 4.5, y1: 4 }],
@@ -76,6 +78,8 @@ function gridResponse(withBoard = true, spells: Array<Record<string, unknown>> =
     },
     available_actions: [{
       type: 'move', label: 'Move', actor_id: 'player:gm', expected_version: 1, movement_remaining: 30,
+      // The table rule travels with the budget, so the board never guesses it.
+      ...(diagonal ? { diagonal_mode: diagonal, diagonal_steps: 0 } : {}),
     }, {
       type: 'end_turn', label: 'End Turn', actor_id: 'player:gm', expected_version: 1,
     }, ...(spells.length ? [{
@@ -173,6 +177,23 @@ describe('D&D 2024 grid combat panel', () => {
     expect(payload.target_cell).toEqual({ x: 2, y: 0 })
     expect(payload.distance).toBeUndefined()
     wrapper.unmount()
+  })
+
+  it('draws reachable cells by what the move costs, not by the ruler', async () => {
+    // Same board, same budget: the default reaches (5,5) for 25 ft, while a
+    // 10-ft diagonal makes the same five steps cost 50. The two projected
+    // fields are the only difference, so this one case fails both when the
+    // server stops sending them and when the board goes back to a radius.
+    const flat = await mountPanel(gridResponse())
+    expect(flat.find('[data-cell="2,2"]').exists()).toBe(true)
+    expect(flat.find('[data-cell="5,5"]').exists()).toBe(true)
+
+    const steep = await mountPanel(gridResponse(true, [], 'steep'))
+    expect(steep.find('[data-cell="2,2"]').exists()).toBe(true)
+    expect(steep.find('[data-cell="5,5"]').exists()).toBe(false)
+
+    flat.unmount()
+    steep.unmount()
   })
 
   it('does not stage a move when no cell has been chosen', async () => {

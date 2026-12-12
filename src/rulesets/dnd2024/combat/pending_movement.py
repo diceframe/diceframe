@@ -70,7 +70,7 @@ def resume_movement_events(
         hp = int(engine._actor_view(instance, combat, mover_id)["hp"])
         if opportunity_drops_mover(produced, mover_id, hp):
             return []
-    mover = _move_event(combat, movement, mover_id)
+    mover = _move_event(combat, movement, mover_id, instance=instance)
     events: list[dict[str, Any]] = [mover]
     events.extend(move_entry_events(
         engine, instance, combat, mover, rng=rng, staging=staging,
@@ -90,6 +90,7 @@ def resume_movement_events(
 def _move_event(
     combat: dict[str, Any], movement: dict[str, Any], actor_id: str,
     *, forced: bool = False, movement_cost: int | None = None,
+    instance: Any = None,
 ) -> dict[str, Any]:
     """One ``position.changed`` event in the shape the mover was quoted."""
 
@@ -101,10 +102,10 @@ def _move_event(
         cost = int(quoted)
     elif isinstance(cell, dict):
         # S0-TERRAIN1：被推过泥地的人没有花自己的速度，所以地面价只加在
-        # 自愿移动上；强制位移仍按直线距离记账。
+        # 自愿移动上；强制位移仍按直线距离记账。斜向同理。
         cost = (
             spatial.move_cost_ft(combat, actor_id, cell) if forced
-            else terrain_rules.move_cost_ft(combat, actor_id, cell)
+            else terrain_rules.move_cost_ft(combat, actor_id, cell, instance)
         )
     else:
         cost = abs(int(movement.get("distance") or 0))

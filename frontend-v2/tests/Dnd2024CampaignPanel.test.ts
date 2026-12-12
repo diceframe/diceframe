@@ -383,4 +383,75 @@ describe('D&D 2024 campaign panel', () => {
     })
     wrapper.unmount()
   })
+
+  function withTableRules(mode: string, locked = false) {
+    const payload = response('tutorial')
+    const campaign = payload.gameplay.campaign as unknown as Record<string, unknown>
+    campaign.rules_options = [{
+      key: 'dnd2024.combat.flanking.mode', kind: 'choice', value: mode, default: 'off',
+      values: ['off', 'adjacent_ally', 'opposite_sides'], supported: ['off', 'adjacent_ally'],
+      origin: 'own', degraded: false,
+    }, {
+      key: 'dnd2024.combat.flanking.payoff', kind: 'choice', value: 'advantage', default: 'advantage',
+      values: ['advantage', 'bonus_die'], supported: ['advantage', 'bonus_die'],
+      origin: 'own', degraded: false,
+    }, {
+      key: 'dnd2024.combat.flanking.die', kind: 'int', value: 4, default: 4,
+      values: [4, 6, 8], supported: [4, 6, 8], origin: 'own', degraded: false,
+    }]
+    ;(payload.available_actions as unknown as Array<Record<string, unknown>>).push({
+      type: 'rules.option.set', label: 'Set table rules', expected_version: 1, locked,
+    })
+    return payload
+  }
+
+  it('leaves the payoff controls inert while the flanking rule itself is off', async () => {
+    mocks.fetch.mockResolvedValueOnce(withTableRules('off'))
+    const wrapper = mount(Dnd2024CampaignPanel, {
+      props: { gameKey: 'web|campaign|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+
+    const selects = wrapper.findAll('.rules-options select')
+    expect(selects).toHaveLength(3)
+    // 夹击关掉时，收益与骰面不产生任何结算差异：可改就等于谎称改了会生效。
+    expect(selects[0].attributes('disabled')).toBeUndefined()
+    expect(selects[1].attributes('disabled')).toBeDefined()
+    expect(selects[2].attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('enables the payoff controls once flanking is on and sends the die back as a number', async () => {
+    mocks.fetch.mockResolvedValueOnce(withTableRules('adjacent_ally'))
+    const wrapper = mount(Dnd2024CampaignPanel, {
+      props: { gameKey: 'web|campaign|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+
+    const selects = wrapper.findAll('.rules-options select')
+    expect(selects.map(select => select.attributes('disabled'))).toEqual([undefined, undefined, undefined])
+    // <select> 交回来的是字符串；服务端按 int 校验，前端必须先还原。
+    await selects[2].setValue('6')
+    await flushPromises()
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'rules.option.set', option_key: 'dnd2024.combat.flanking.die', value: 6,
+    })
+    wrapper.unmount()
+  })
+
+  it('names table-rule keys and values in Chinese instead of showing the raw key', async () => {
+    mocks.locale = 'zh-CN'
+    mocks.fetch.mockResolvedValueOnce(withTableRules('adjacent_ally'))
+    const wrapper = mount(Dnd2024CampaignPanel, {
+      props: { gameKey: 'web|campaign|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+
+    const text = wrapper.get('.rules-options').text()
+    expect(text).toContain('夹击')
+    expect(text).toContain('夹击收益')
+    expect(text).toContain('盟友相邻即可')
+    expect(text).not.toContain('dnd2024.combat.flanking')
+    wrapper.unmount()
+  })
 })

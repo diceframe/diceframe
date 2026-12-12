@@ -1710,6 +1710,9 @@ export interface RulesetCombatAction extends JsonObject {
   targets?: RulesetCombatTarget[]
   decisions?: RulesetPendingDecision[]
   movement_remaining?: number
+  /** The table's diagonal rule and the turn's diagonal count, quoted with the budget. */
+  diagonal_mode?: string
+  diagonal_steps?: number
   requires?: string[]
   choice_ids?: string[]
   submitted?: Record<string, string>
@@ -1938,11 +1941,23 @@ export interface RulesetPartyDecision extends JsonObject {
   total_players: number
 }
 
+export interface RulesetCampaignOption extends JsonObject {
+  key: string
+  kind: 'choice' | 'int' | string
+  value: string | number
+  default: string | number
+  values: (string | number)[]
+  supported: (string | number)[]
+  origin: string
+  degraded: boolean
+}
+
 export interface RulesetCampaignView extends JsonObject {
   automation?: {
     mode: 'auto' | 'assist' | 'manual' | string
     configured_by?: string
   }
+  rules_options?: RulesetCampaignOption[]
   world_binding?: {
     world_id: string
     source?: string

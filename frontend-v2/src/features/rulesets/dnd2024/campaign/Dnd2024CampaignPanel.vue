@@ -4,6 +4,7 @@ import { fetchRulesetAvailableActions, submitRulesetIntent } from '@/features/ru
 import type {
   JsonObject,
   MapData,
+  RulesetCampaignOption,
   RulesetCampaignProposal,
   RulesetGameplayResponse,
   RulesetSessionZeroAgreement,
@@ -63,6 +64,7 @@ const copy = computed(() => zh.value ? {
   whereAreYou: '当前场景', whereFallback: '当前场景正在读取', sharedContext: '本局共用资料', sharedContextHint: '资料册和地图仍来自 DiceFrame 当前游戏；这里显示的是同一场景，不会另起一套剧情资料。', map: '地图', mapFallback: '尚未设置地图', locationFallback: '当前位置未标记', openMap: '查看地图',
   latest: '最近操作', resolveParty: '结算队伍决定', resolveChoice: 'GM 指定分支', majorityChoice: '按多数意见结算', gmFallback: 'GM 故障兜底', gmFallbackHint: '仅在 AI GM 自动流程无法推进时使用；正常游玩请回到公共行动框。',
   automation: 'AI GM 自动化', automationIntro: '控制 AI GM 何时自动提出检定、队伍决策和战斗请求。规则结果仍由服务器结算。', auto: '自动', assist: '协助', manual: '手动', autoHint: '自动处理高置信度流程', assistHint: '重大推进交给 GM 确认', manualHint: '仅保留规则工具与手动控制',
+  tableRules: '桌规选项', tableRulesIntro: '这些开关只影响本桌的结算口径；保持默认时与标准规则逐字节一致。战斗中不可更改。', tableRulesLocked: '战斗中不可更改桌规：否则“上一轮为什么没有”无法回答。', tableRulesUnsupported: '（未支持）', tableRulesDegraded: '本局曾启用，当前版本已不支持，已回退到默认值', tableRulesDefault: '全部默认',
   quickTitle: '第一次玩？一分钟开始冒险', standardQuickTitle: '快速完成开团设置', quickIntro: '采用推荐的英雄冒险、标准难度、青少年分级和“仅经同意的玩家对抗”，并直接进入第一段教学。以后仍可查看约定。',
   quickStart: '采用推荐设置，立即开始', manualSetup: '手动设置 / 多人开团', multiplayerSteps: '多人开团需要：GM 提出约定 → 每位玩家点同意 → GM 锁定。界面会逐步显示当前该做的按钮。',
   tabProgress: '进展', tabRecords: '记录', tabRules: '桌规与托管', commitNow: '直接确认写入',
@@ -84,6 +86,7 @@ const copy = computed(() => zh.value ? {
   whereAreYou: 'Current scene', whereFallback: 'The current scene is loading', sharedContext: 'Shared game context', sharedContextHint: 'The world book and map still come from this DiceFrame game.', map: 'Map', mapFallback: 'No map is set', locationFallback: 'No current location is marked', openMap: 'Open map',
   latest: 'Latest action', resolveParty: 'Resolve party decision', resolveChoice: 'GM-selected branch', majorityChoice: 'Resolve by majority', gmFallback: 'GM recovery controls', gmFallbackHint: 'Use only when the AI GM automation cannot advance. Normal play belongs in the shared action composer.',
   automation: 'AI GM automation', automationIntro: 'Controls when the AI GM proposes checks, party decisions, and combat requests. The server still resolves every rules result.', auto: 'Auto', assist: 'Assist', manual: 'Manual', autoHint: 'Advance high-confidence flows automatically', assistHint: 'Leave major transitions for GM confirmation', manualHint: 'Keep rules tools under manual control',
+  tableRules: 'Table rules', tableRulesIntro: 'These switches change how this table resolves a roll. With every value at its default the engine behaves exactly like the standard rules. They cannot be changed during combat.', tableRulesLocked: 'Table rules are locked while combat is active — otherwise "why did last turn not have it" has no good answer.', tableRulesUnsupported: ' (unsupported)', tableRulesDegraded: 'Was enabled in this run, no longer supported; fell back to the default.', tableRulesDefault: 'All defaults',
   quickTitle: 'First game? Start in one minute', standardQuickTitle: 'Quick game setup', quickIntro: 'Use recommended heroic tone, Standard difficulty, Teen rating, and consent-only PvP, then enter the first guided scene. You can review the agreement later.',
   quickStart: 'Use recommendations and start', manualSetup: 'Manual / multiplayer setup', multiplayerSteps: 'Multiplayer setup: the GM proposes → every player accepts → the GM locks. The current required button appears at each step.',
   tabProgress: 'Progress', tabRecords: 'Records', tabRules: 'Rules & AI', commitNow: 'Commit directly',
@@ -112,13 +115,23 @@ const entityGroups = computed(() => Object.entries(campaign.value?.entities || {
 const activeAgreement = computed(() => session.value?.pending_agreement || session.value?.agreement)
 const automationMode = computed(() => String(campaign.value?.automation?.mode || 'assist'))
 const automationAction = computed(() => action('automation.set'))
+const rulesOptions = computed<RulesetCampaignOption[]>(() => campaign.value?.rules_options || [])
+const rulesAction = computed(() => action('rules.option.set'))
+const rulesLocked = computed(() => Boolean((rulesAction.value as JsonObject | undefined)?.locked))
+const flankingModeValue = computed(() => String(
+  rulesOptions.value.find(row => row.key === 'dnd2024.combat.flanking.mode')?.value ?? 'off',
+))
+const rulesSummary = computed(() => rulesOptions.value
+  .filter(row => row.value !== row.default)
+  .map(row => `${optionKeyLabel(row.key)}：${optionValueLabel(row.value)}`)
+  .join(' · '))
 const partyDecision = computed(() => campaign.value?.party_decision)
 const partyWindowOpen = computed(() => partyDecision.value?.status === 'open')
 const partyResolveAction = computed(() => action('party_decision.resolve'))
 const partyChoices = computed(() => partyDecision.value?.choices || tutorial.value?.current_step?.choices || [])
 const partyResolveChoice = ref('')
 
-type LabelGroup = 'tone' | 'difficulty' | 'rating' | 'pvp' | 'kind' | 'visibility' | 'status' | 'response' | 'chapter'
+type LabelGroup = 'tone' | 'difficulty' | 'rating' | 'pvp' | 'kind' | 'visibility' | 'status' | 'response' | 'chapter' | 'optionKey' | 'optionValue'
 const zhLabels: Record<LabelGroup, Record<string, string>> = {
   tone: {
     'Heroic adventure with room for humor': '英雄冒险，保留轻松幽默',
@@ -135,6 +148,17 @@ const zhLabels: Record<LabelGroup, Record<string, string>> = {
   status: { pending: '待确认', confirmed: '已确认', rejected: '已拒绝', active: '进行中', completed: '已完成' },
   response: { accept: '同意', request_changes: '请求修改' },
   chapter: { missing_light: '第一章：失踪的路灯', thorn_glade: '第二章：荆棘林地', old_shrine: '第三章：旧圣坛' },
+  optionKey: {
+    'dnd2024.combat.flanking.mode': '夹击',
+    'dnd2024.combat.flanking.payoff': '夹击收益',
+    'dnd2024.combat.flanking.die': '额外骰面数',
+    'dnd2024.combat.movement.diagonal': '斜向移动',
+  },
+  optionValue: {
+    off: '关闭', adjacent_ally: '盟友相邻即可', opposite_sides: '分处两侧',
+    advantage: '优势', bonus_die: '额外骰',
+    flat: '每格 5 尺（2024 标准）', alternating: '5-10 尺交替', steep: '每斜格 10 尺',
+  },
 }
 const enLabels: Record<LabelGroup, Record<string, string>> = {
   tone: {
@@ -152,6 +176,17 @@ const enLabels: Record<LabelGroup, Record<string, string>> = {
   status: { pending: 'Pending', confirmed: 'Confirmed', rejected: 'Rejected', active: 'Active', completed: 'Completed' },
   response: { accept: 'Accepted', request_changes: 'Changes requested' },
   chapter: { missing_light: 'Chapter 1: The Missing Light', thorn_glade: 'Chapter 2: Thorn Glade', old_shrine: 'Chapter 3: The Old Shrine' },
+  optionKey: {
+    'dnd2024.combat.flanking.mode': 'Flanking',
+    'dnd2024.combat.flanking.payoff': 'Flanking payoff',
+    'dnd2024.combat.flanking.die': 'Bonus die',
+    'dnd2024.combat.movement.diagonal': 'Diagonal movement',
+  },
+  optionValue: {
+    off: 'Off', adjacent_ally: 'Adjacent ally', opposite_sides: 'Opposite sides',
+    advantage: 'Advantage', bonus_die: 'Bonus die',
+    flat: '5 ft per square (2024)', alternating: '5 / 10 ft alternating', steep: '10 ft per diagonal',
+  },
 }
 const tonePresets = [
   'Heroic adventure with room for humor',
@@ -289,6 +324,39 @@ function choose(item: RulesetTutorialChoice): void {
 
 function setAutomationMode(mode: 'auto' | 'assist' | 'manual'): void {
   if (mode !== automationMode.value) void submit({ type: 'automation.set', mode })
+}
+
+/** 桌规选项的键名与值名。目录本身不带文案，前端只负责把它们说成人话。 */
+function optionKeyLabel(key: string): string {
+  return enumLabel('optionKey', key)
+}
+
+function optionValueLabel(value: string | number): string {
+  if (typeof value === 'number') return `d${value}`
+  return enumLabel('optionValue', value)
+}
+
+/**
+ * 一行选项是否可改。
+ *
+ * 夹击关掉时，收益与骰面没有任何作用：让它们还能改，等于让人以为改了会生效，
+ * 而实际结算里不会发生任何事。这层置灰只是提前说明；服务端不看它，也不会因为
+ * 它放行任何写入。
+ */
+function rulesRowDisabled(row: RulesetCampaignOption): boolean {
+  if (busy.value || !props.isGm || !rulesAction.value || rulesLocked.value) return true
+  if (row.supported.length <= 1) return true
+  if (!String(row.key).startsWith('dnd2024.combat.flanking.')) return false
+  if (row.key === 'dnd2024.combat.flanking.mode') return false
+  return flankingModeValue.value === 'off'
+}
+
+function setRuleOption(row: RulesetCampaignOption, raw: string): void {
+  // 数值型选项的 <select> 交回来的是字符串，交给服务端之前要还原成整数，
+  // 否则会被类型校验当作非法值拒掉。
+  const value = row.kind === 'int' ? Number(raw) : raw
+  if (value === row.value) return
+  void submit({ type: 'rules.option.set', option_key: row.key, value })
 }
 
 function resolvePartyDecision(): void {
@@ -485,6 +553,30 @@ onMounted(() => { void load() })
           ><b>{{ copy[mode] }}</b><span>{{ copy[`${mode}Hint` as 'autoHint' | 'assistHint' | 'manualHint'] }}</span></button>
         </div>
       </details>
+
+      <details v-if="session.status === 'locked' && rulesOptions.length" open class="campaign-card rules-card">
+        <summary><strong>{{ copy.tableRules }}</strong><span>{{ rulesSummary || copy.tableRulesDefault }}</span></summary>
+        <p class="muted">{{ copy.tableRulesIntro }}</p>
+        <p v-if="rulesLocked" class="muted">{{ copy.tableRulesLocked }}</p>
+        <div class="rules-options">
+          <label v-for="row in rulesOptions" :key="row.key">
+            <span>{{ optionKeyLabel(row.key) }}</span>
+            <select
+              :value="row.value"
+              :disabled="rulesRowDisabled(row)"
+              @change="setRuleOption(row, ($event.target as HTMLSelectElement).value)"
+            >
+              <option
+                v-for="value in row.values"
+                :key="String(value)"
+                :value="value"
+                :disabled="!row.supported.includes(value)"
+              >{{ optionValueLabel(value) }}{{ row.supported.includes(value) ? '' : copy.tableRulesUnsupported }}</option>
+            </select>
+            <small v-if="row.degraded">{{ copy.tableRulesDegraded }}</small>
+          </label>
+        </div>
+      </details>
       </div>
     </template>
     <p v-if="notice" class="sr-only" aria-live="polite">{{ copy.latest }}: {{ notice }}</p>
@@ -554,6 +646,12 @@ textarea { padding-block: 8px; resize: vertical; }
 .automation-options button { min-height: 62px; display: grid; gap: 4px; align-content: center; text-align: left; border: 1px solid #3b555c; border-radius: 7px; background: #101a21; color: #edf3f3; }
 .automation-options button span { color: #a9b9bc; font-size: 11px; line-height: 1.35; }
 .automation-options button.active { border-color: #58aaa5; background: #173237; }
+.rules-options { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.rules-options label { display: grid; gap: 4px; font-size: 13px; }
+.rules-options select { min-height: 34px; padding: 0 8px; border: 1px solid #3f6570; border-radius: 8px; background: #0f1b22; color: #edf3f3; }
+.rules-options select:disabled { opacity: .55; }
+.rules-options small { color: #d5b46a; }
+:global(body.light .campaign-panel .rules-options select) { border-color: #9bbfbe; background: #f7fbfa; color: #183a3a; }
 .proposal-list article, .entity-groups section { display: grid; gap: 7px; padding: 11px; border: 1px solid #3a5058; border-radius: 10px; background: #101a21; }
 .proposal-list span, .entity-groups h4 { color: #82bbb8; font-size: 11px; text-transform: uppercase; }
 .proposal-list div { display: flex; gap: 7px; }

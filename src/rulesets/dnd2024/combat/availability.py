@@ -30,6 +30,7 @@ from src.rulesets.dnd2024.items.charges import (
     validate_charges_declaration,
 )
 from . import apex, spatial
+from .terrain import diagonal_mode
 from .weapon_masteries import WEAPON_MASTERY_FEATURE_ID, cleave_grant, nick_active
 from .check_modes import (
     HUNTERS_MARK_REF,
@@ -714,6 +715,9 @@ class CombatAvailabilityMixin:
             actions.append({
                 "type": "move", "label": "Move", "actor_id": current,
                 "expected_version": version, "movement_remaining": economy["movement"],
+                # 预算与"这个预算买几尺"必须同源：面板据此画可达格，不再自己猜。
+                "diagonal_mode": diagonal_mode(instance),
+                "diagonal_steps": int(economy.get("diagonal_steps", 0) or 0),
             })
         # 挣脱与起身都是"从状态里长出来的动作"：面板不该自己推断能不能用、
         # 需要多少成本，所以两条入口都由注册表 + 实例现算。
@@ -1278,7 +1282,9 @@ class CombatAvailabilityMixin:
                         0, self._distance(combat, actor_id, target_id) - desired_range,
                     )
                     cell = spatial.automatic_move_target(
-                        combat, actor_id, target_id, min(movement, needed),
+                        combat, actor_id, target_id, movement, goal_ft=needed,
+                        diagonal_mode=diagonal_mode(instance),
+                        diagonal_taken=int(economy.get("diagonal_steps", 0) or 0),
                     )
                     if cell is not None:
                         return {
@@ -1432,7 +1438,9 @@ class CombatAvailabilityMixin:
                             0, self._distance(combat, actor_id, target_id) - desired_range,
                         )
                         cell = spatial.automatic_move_target(
-                            combat, actor_id, target_id, min(movement, needed),
+                            combat, actor_id, target_id, movement, goal_ft=needed,
+                            diagonal_mode=diagonal_mode(instance),
+                            diagonal_taken=int(economy.get("diagonal_steps", 0) or 0),
                         )
                         if cell is not None:
                             return {
