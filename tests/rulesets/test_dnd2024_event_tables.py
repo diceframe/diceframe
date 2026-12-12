@@ -364,7 +364,11 @@ def test_a_different_seed_changes_the_dice_not_the_road(tmp_path: Path) -> None:
     first = _preview(_instance(3), travel, seed=1, tmp_path=tmp_path)
     second = _preview(_instance(3), travel, seed=9, tmp_path=tmp_path)
 
-    assert first["route"] == second["route"]
+    # 换 seed 换的是骰子：会不会停、停在哪、因此这一天走到几点。路本身
+    # （经过哪些节点、多少英里、多少分钟行军）不该随 seed 变。
+    assert first["route"]["route"] == second["route"]["route"]
+    assert first["route"]["minutes"] == second["route"]["minutes"]
+    assert first["route"]["surfaces"] == second["route"]["surfaces"]
     assert first["table"] == second["table"]
 
 
@@ -392,21 +396,21 @@ def test_the_declared_landscape_is_the_one_sampled(tmp_path: Path) -> None:
 
     reports = [_preview(_instance(3), travel, seed=seed, tmp_path=tmp_path, record=record)
                for seed in range(12)]
-    quiet = [report for report in reports if report.get("events")]
+    halted = [report for report in reports if report.get("halt")]
 
-    assert quiet, "no seed produced a quiet segment"
-    assert all(item["id"] == "coastal_only" for report in quiet for item in report["events"])
+    assert halted, "no seed stopped the party on the declared landscape"
+    assert all(report["halt"]["scene"]["id"] == "coastal_only" for report in halted)
 
 
-def test_a_quiet_segment_rolls_a_row_from_the_module_table(tmp_path: Path) -> None:
+def test_a_stop_opens_a_row_from_the_module_table(tmp_path: Path) -> None:
     travel = _travel(environment="coastal_road", ref="event_table:harbor_road_events")
 
     reports = [_preview(_instance(3), travel, seed=seed, tmp_path=tmp_path) for seed in range(12)]
-    quiet = [report for report in reports if report["events"]]
+    halted = [report for report in reports if report.get("halt")]
 
-    assert quiet, "no seed produced a quiet segment"
-    for report in quiet:
-        assert report["events"][0]["id"] in {"quiet_road", "broken_axle"}
+    assert halted, "no seed stopped the party on the module road"
+    for report in halted:
+        assert report["halt"]["scene"]["id"] in {"quiet_road", "broken_axle"}
 
 
 def test_the_preview_writes_nothing(tmp_path: Path) -> None:
@@ -435,7 +439,8 @@ def test_a_tier_no_band_covers_is_reported_not_hidden(tmp_path: Path) -> None:
 
     assert report["ok"] is True
     assert [gap["code"] for gap in report["gaps"]] == ["no_applicable_tier"]
-    assert report["events"] == []
+    # 没有可用的档位就没有行可掷：路照走，不伪造一场遭遇。
+    assert report["halt"] is None
 
 
 def test_a_missing_table_is_a_refusal_not_a_quiet_road(tmp_path: Path) -> None:
@@ -490,14 +495,18 @@ def test_the_preview_rolls_the_way_the_gate_does(tmp_path: Path) -> None:
     expected = roll_leg(
         party_pulse(party_sheets(instance)), encounter_trace({}), random.Random(3),
         segments=plan.segments, destination=plan.marker,
-        events=choice.table, event_environment=choice.environment,
+        table=choice.table, environment=choice.environment,
+        start_minutes=plan.start_minutes, total_minutes=plan.minutes,
+        nodes=plan.route, node_minutes=plan.node_minutes,
     )
     report = _preview(instance, travel, seed=3, tmp_path=tmp_path)
 
     assert report["rolled"] == expected.rolled
     assert report["triggered"] == expected.triggered
-    assert report["events"] == [dict(item) for item in expected.events]
-    assert report["extra_minutes"] == expected.extra_minutes
+    assert report["halt"] == expected.halt
+    assert report["scene_minutes"] == expected.scene_minutes
+    assert report["world_ops"] == [dict(op) for op in expected.world_ops]
+    assert report["trigger"] == expected.trigger
 
 
 # ---------------------------------------------------------------------------
@@ -505,28 +514,37 @@ def test_the_preview_rolls_the_way_the_gate_does(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_a_real_walk_rolls_the_module_table(tmp_path: Path) -> None:
-    instance = _instance(3, module=MODULE)
+def test_a_real_walk_opens_a_row_from_the_module_table() -> None:
+    """走真路：停下来的那一场必须来自模组表，而不是内置表。
+
+    闸门是否命中由骰子决定，所以按 seed 找一个真的停下来的走法；一直没停
+    就是这张表根本没被掷到，那是失败，不是"这次路上很安静"。
+    """
+
     RUNTIME.set_module_content_sources(
         lambda _instance: [(SOURCE, {"event_table": {"harbor_road_events": _table()}})]
     )
     try:
-        result = ruleset_travel.commit_travel(
-            instance, RUNTIME, {
-                "type": "exploration.travel", "actor_id": "player:u1",
-                "submitted_by": "u1", "destination": "beacon",
-                "expected_version": 0, "intent_id": "walk-1",
-            },
-            _Seeded(0),
-            _travel(environment="coastal_road", ref="event_table:harbor_road_events"),
-        )
+        for seed in range(20):
+            instance = _instance(3, module=MODULE)
+            result = ruleset_travel.commit_travel(
+                instance, RUNTIME, {
+                    "type": "exploration.travel", "actor_id": "player:u1",
+                    "submitted_by": "u1", "destination": "beacon",
+                    "expected_version": 0, "intent_id": "walk-1",
+                },
+                _Seeded(seed),
+                _travel(environment="coastal_road", ref="event_table:harbor_road_events"),
+            )
+            assert result["ok"] is True, result
+            assert actor_location_fact_key("u1") in (instance.world_state.get("facts") or {})
+            halt = result["travel"]["halt"]
+            if halt is not None:
+                assert halt["scene"]["id"] in {"quiet_road", "broken_axle"}
+                return
     finally:
         RUNTIME.set_module_content_sources(None)
-
-    assert result["ok"] is True
-    rolled = result["travel"]["events"]
-    assert all(item["id"] in {"quiet_road", "broken_axle"} for item in rolled)
-    assert actor_location_fact_key("u1") in (instance.world_state.get("facts") or {})
+    pytest.fail("no seed stopped the party on the module road")
 
 
 def test_a_real_walk_with_a_broken_claim_moves_nothing(tmp_path: Path) -> None:
