@@ -214,6 +214,8 @@ files = [
     "src/webui/services/turns.py",
     "src/webui/services/worlds.py",
     "src/webui/services/ruleset_builder.py",
+    "src/engine/table_speech.py",
+    "src/webui/services/table_speech.py",
 ]
 
 [tool.coverage.run]

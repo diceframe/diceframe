@@ -142,6 +142,31 @@ class TableTalkExchange(TypedDict, total=False):
     visibility: Literal["party"]
 
 
+class TableUtterance(TypedDict, total=False):
+    """One spoken line at the table. Never an action and never a resolution.
+
+    ``mode`` decides whether the line is part of the fiction: in-character lines
+    are things a character said (the GM must be able to hear them, otherwise the
+    next narration contradicts them), out-of-character lines are table talk that
+    never enters narration. ``audience`` only decides which *people* may read
+    the text; it never hides in-character speech from the GM.
+    """
+
+    id: str
+    # Strictly increasing within a run and never reused, so a reader can hold a
+    # cursor instead of refetching the whole table. Gaps are allowed: an undone
+    # append keeps its number rather than handing it to the next speaker.
+    seq: int
+    actor_uid: str
+    actor_name: str
+    text: str
+    mode: Literal["in_character", "out_of_character"]
+    # "table" | "gm" | "player:<uid>"
+    audience: str
+    round: int
+    created_at: str
+
+
 class RoundLogEntry(TypedDict, total=False):
     round: int
     actions: list[ActionRecord]

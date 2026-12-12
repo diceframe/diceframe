@@ -1,0 +1,12 @@
+# src/webui/services/table_speech.py 返回给请求方的提示。
+"zh-CN":
+  empty_speech: "说点什么再发送"
+  game_missing: "游戏不存在，请刷新后重试"
+  invalid_since: "时间线游标无效，请重新加载发言记录"
+  invalid_speech_audience: "发言对象无效"
+  invalid_speech_mode: "发言类型无效"
+  player_not_in_game: "请先认领本局角色，再在桌边发言"
+  run_read_only: "本局已结团或正在准备结团，无法发言"
+  save_failed: "发言暂时无法保存，请稍后重试"
+  speech_too_long: "发言过长（上限 %{max_chars} 字）"
+  unknown_audience_player: "发言对象不在本局中"

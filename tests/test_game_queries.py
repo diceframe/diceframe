@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from src.engine.game_instance import GameInstance, GameRegistry
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
@@ -163,3 +166,33 @@ def test_player_context_projects_server_owned_identity_flags() -> None:
         "delegate": False,
         "user_id": "player-1",
     }
+
+
+@pytest.mark.asyncio
+async def test_the_detail_says_when_a_round_is_being_generated(tmp_path: Path) -> None:
+    # The player should learn "the GM is mid-round" from the detail they already
+    # poll, not from a 409 after they press a button. Speech and a single save
+    # take the same lock briefly; those must not make the badge flicker, so the
+    # field reports a round that is actually in flight.
+    registry = GameRegistry(tmp_path)
+    instance = GameInstance(game_key=("web", "busy", "bot"), world_id="w", rule_id="")
+    registry.register(instance)
+    dependencies = _query_dependencies(registry)
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def generate() -> None:
+        async with instance.track_round_processing():
+            started.set()
+            await release.wait()
+
+    task = asyncio.create_task(generate())
+    try:
+        await started.wait()
+        assert game_detail(dependencies, "web|busy|bot")["processing"] is True
+    finally:
+        release.set()
+        await task
+
+    assert game_detail(dependencies, "web|busy|bot")["processing"] is False
