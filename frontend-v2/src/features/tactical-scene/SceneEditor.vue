@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { FlameOutline, GitCommitOutline, HandLeftOutline, MagnetOutline, NavigateOutline, PersonAddOutline } from '@vicons/ionicons5'
+import { EnterOutline, FlameOutline, GitCommitOutline, HandLeftOutline, MagnetOutline, NavigateOutline, PersonAddOutline } from '@vicons/ionicons5'
 import { NIcon } from 'naive-ui'
 import type {
   TacticalSceneCollection,
@@ -41,6 +41,7 @@ const toolHint = computed(() => {
   if (editor.tool.value === 'pan') return copy.value.panToolHint
   if (editor.tool.value === 'token') return copy.value.tokenToolHint
   if (editor.tool.value === 'wall') return copy.value.wallToolHint
+  if (editor.tool.value === 'door') return copy.value.doorToolHint
   if (editor.tool.value === 'light') return copy.value.lightToolHint
   return copy.value.selectToolHint
 })
@@ -123,14 +124,17 @@ function placeLight(point: { x: number; y: number }) {
   editor.addPlaceable('lights', document)
 }
 
-function drawWall(endpoints: TacticalSceneWallEndpoints) {
+function drawWall(endpoints: TacticalSceneWallEndpoints, kind: 'wall' | 'door' = 'wall') {
   editor.addPlaceable('walls', {
     schema_version: 1,
     kind: 'wall',
     canonical_id: nextId('wall'),
     endpoints,
     direction: 0,
-    door: 0,
+    // A door is a segment of wall, not a hole in one: while closed it blocks on
+    // the same two channels, and changing door_state is what lets someone
+    // through (the GM does that mid-fight; the player side is not implemented).
+    door: kind === 'door' ? 1 : 0,
     door_state: 0,
     // 画一条线就是一堵实心墙，这是桌上的直觉，也是 FVTT 的 Solid Wall 预设。
     // `sound` / `light` 仍是 0：引擎里没有传播机制，不替将来的照明系统作答。
@@ -312,6 +316,10 @@ watch(() => props.sceneId, () => {
         <button type="button" :aria-pressed="editor.tool.value === 'wall'" :class="{ active: editor.tool.value === 'wall' }" data-testid="editor-tool-wall" @click="editor.tool.value = 'wall'">
           <NIcon :component="GitCommitOutline" />
           <span>{{ copy.toolWall }}</span>
+        </button>
+        <button type="button" :aria-pressed="editor.tool.value === 'door'" :class="{ active: editor.tool.value === 'door' }" data-testid="editor-tool-door" @click="editor.tool.value = 'door'">
+          <NIcon :component="EnterOutline" />
+          <span>{{ copy.toolDoor }}</span>
         </button>
         <button type="button" :aria-pressed="editor.tool.value === 'light'" :class="{ active: editor.tool.value === 'light' }" data-testid="editor-tool-light" @click="editor.tool.value = 'light'">
           <NIcon :component="FlameOutline" />

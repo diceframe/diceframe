@@ -17,7 +17,7 @@ import {
 // replays the whole draft through tactical_scene_update with expected_revision.
 // Frozen contract: docs/internal/FVTT_COMPAT_WORKPLAN.md §6.8 / §10.3 F2.
 
-export type EditorTool = 'select' | 'pan' | 'token' | 'wall' | 'light'
+export type EditorTool = 'select' | 'pan' | 'token' | 'wall' | 'door' | 'light'
 
 export interface PlaceableRef {
   collection: TacticalSceneCollection
@@ -246,6 +246,15 @@ export function useSceneEditor(gameKey: Ref<string>, sceneId: Ref<string>) {
       else if (field === 'direction' && number !== null) wall.direction = clampInt(number, 0, 2)
       else if (field === 'door' && number !== null) wall.door = clampInt(number, 0, 2)
       else if (field === 'door_state' && number !== null) wall.door_state = clampInt(number, 0, 2)
+      // The two channels the engine reads are 0 / non-zero (contract value range
+      // is 0..40). Ticking a box that is already on must not rewrite an imported
+      // 20 into 1: the flag only floors at 1, clearing it zeroes.
+      else if (field === 'blocks_movement' && typeof value === 'boolean') {
+        wall.restrictions.move = value ? Math.max(1, wall.restrictions.move) : 0
+      }
+      else if (field === 'blocks_sight' && typeof value === 'boolean') {
+        wall.restrictions.sight = value ? Math.max(1, wall.restrictions.sight) : 0
+      }
       return
     }
     if (ref.collection === 'lights') {
