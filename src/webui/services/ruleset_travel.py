@@ -20,7 +20,7 @@ new debt against an empty baseline.  What it needs from the resolution is the
 from __future__ import annotations
 
 import random
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Mapping
@@ -67,6 +67,11 @@ class TravelDependencies:
     load_rule_for_game: Callable[[Any], Any | None]
     ruleset_registry: Any
     save_instance: Callable[[Any], Awaitable[None]]
+    #: The scenes the bound Adventure promises on this route, if the facade can
+    #: resolve them.  Injected rather than imported: which package a save is
+    #: bound to is a composition-root fact, and this service must not grow a
+    #: second opinion about it.
+    scheduled_presets: Callable[[Any], Sequence[Mapping[str, Any]]] | None = None
 
 
 def read_travel_request(instance: Any) -> dict[str, Any] | None:
@@ -183,6 +188,16 @@ def _travel_parts(dependencies: TravelDependencies, instance: Any) -> dict[str, 
     definition = maps.active_map_definition(dependencies.map_dependencies, instance)
     parts = travel_map.travel_parts(definition)
     parts["map_name"] = str((definition or {}).get("name") or "")
+    # 预设遭遇和地图一起交出去，理由相同：它决定这一段有没有随机判定，而
+    # ``travel_context`` 只复制不解释。放这里的收益是三处调用（需求、预览、
+    # 提交）看到同一个来源仲裁，不会有"申请时有预设、批准时却掷了骰"。
+    presets = (
+        dependencies.scheduled_presets(instance)
+        if dependencies.scheduled_presets is not None
+        else ()
+    )
+    if presets:
+        parts["scheduled"] = [dict(item) for item in presets]
     return parts
 
 

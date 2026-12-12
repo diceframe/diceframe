@@ -680,6 +680,10 @@ def _scheduled_for_segment(
             continue
         position = nodes.index(ref)
         minute = int(node_minutes[position]) if position < len(node_minutes) else 0
+        # 段首、段中、段尾都算（任务书 §4.5）。整程最后一分钟是唯一例外：
+        # 停在那里会让行程以 ``remaining_minutes: 0`` 收尾，而"到站"是旅程
+        # 完成，不是路上的停点——目的地上的场景属于 Adventure 的开场，不归
+        # 这条路调度。写成 ``[low, high)`` 就把这条边界说清楚了。
         if low <= minute < high or (segment == 0 and minute <= low):
             return item
     return None
