@@ -82,16 +82,7 @@ def get_map_locations(
         visibility_hint = "" if locations else "no_visible_locations"
 
     selection = _saved_background_selection(dependencies, instance)
-    definitions = assets.get("maps", [])
-    if selection["kind"] == "plugin":
-        active_definition = select_plugin_map(definitions, selection.get("map_id", ""))
-    else:
-        world = _world_template(dependencies, str(instance.world_id or ""))
-        active_definition = select_map_definition(
-            str(instance.world_id or ""),
-            definitions,
-            str(world.get("default_map") or ""),
-        )
+    active_definition = active_map_definition(dependencies, instance, assets)
     apply_map_presentation(locations, active_definition, assets)
 
     current_scene = str(module_hooks.narrative_view(instance)["scene"] or "")
@@ -328,3 +319,30 @@ def _content_map_assets(
     world_id: str,
 ) -> dict[str, list[dict[str, Any]]]:
     return dependencies.list_map_assets(world_id)
+
+
+def active_map_definition(
+    dependencies: MapDependencies,
+    instance: Any,
+    assets: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any] | None:
+    """The definition this game is currently showing, or ``None``.
+
+    Split out of :func:`get_map_locations` so the travel service selects the
+    same map the panel draws.  Two selectors would eventually disagree -- one
+    picking the saved background map, the other the world default -- and the
+    party would walk a graph nobody can see.
+    """
+
+    if assets is None:
+        assets = _content_map_assets(dependencies, str(instance.world_id or ""))
+    definitions = assets.get("maps", [])
+    selection = _saved_background_selection(dependencies, instance)
+    if selection["kind"] == "plugin":
+        return select_plugin_map(definitions, selection.get("map_id", ""))
+    world = _world_template(dependencies, str(instance.world_id or ""))
+    return select_map_definition(
+        str(instance.world_id or ""),
+        definitions,
+        str(world.get("default_map") or ""),
+    )

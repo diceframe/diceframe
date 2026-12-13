@@ -1385,9 +1385,8 @@ function onPlayKeydown(event: KeyboardEvent) {
       @submit="createPaymentProposal"
     />
     <MapWorkspace
-      v-if="showMap"
-      :map="game.map.value"
-      :current-scene="game.detail.value?.scene"
+      v-if="showMap" :map="game.map.value" :current-scene="game.detail.value?.scene"
+      :game-key="game.currentGame.value || ''" :is-gm="game.isGm.value"
       @close="showMap = false"
     />
     <ScenePanel

@@ -22,6 +22,11 @@ from typing import Any
 
 from src.content_modules.refs import parse_content_ref
 from src.engine.world.contracts import validate_source_ref
+from src.rulesets.dnd2024.encounters.events import (
+    EVENT_TABLE_KIND,
+    EventTable,
+    EventTableError,
+)
 
 # 与 combat.validation 相同的骰式（damage 必须可确定性结算）。
 DAMAGE_DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -30,7 +35,7 @@ ABILITY_SCORES = ("str", "dex", "con", "int", "wis", "cha")
 CREATURE_TYPES = frozenset({"aberration", "beast", "celestial", "construct", "dragon", "elemental", "fey", "fiend", "giant", "humanoid", "monstrosity", "ooze", "plant", "undead"})
 _ABILITY_BOUNDS = (1, 30)
 
-CATALOG_KINDS = ("monster", "npc_statblock", "item", "encounter_profile")
+CATALOG_KINDS = ("monster", "npc_statblock", "item", "encounter_profile", "event_table")
 
 _ENCOUNTER_DIFFICULTIES = ("story", "standard", "challenging", "lethal")
 
@@ -276,6 +281,86 @@ def validate_encounter_profile(record: Any) -> dict[str, Any]:
     }
 
 
+def validate_event_table(record: Any) -> dict[str, Any]:
+    """Validate one module road-event table by building the runtime's own table.
+
+    The rows are checked by ``EventTable.from_entity`` and not by a copy of its
+    rules: coverage (every d100 result must name a row), duplicate rolls,
+    ``minutes`` bounds and the ``road.`` fact namespace all live there, and a
+    second implementation would drift until a table validates here and throws
+    mid-journey.
+
+    Beyond the runtime's own checks this contract refuses one thing the engine
+    would only discover by silence: a declared tier band that no environment
+    carries, or an environment tier no band can ever select.  Either way the
+    rows exist and can never be rolled, which is the "legal but mute" content
+    bug this slice exists to prevent.
+    """
+
+    if not isinstance(record, dict):
+        raise CatalogContractError("event table must be an object")
+    allowed = {"event_id", "name", "source_ref", "environments", "tiers"}
+    extra = sorted(set(record) - allowed)
+    if extra:
+        raise CatalogContractError(f"event table has unknown field: {extra[0]!r}")
+    event_id = _required_text(record.get("event_id"), "event_id", maximum=60)
+    if re.fullmatch(r"[a-z][a-z0-9_]{0,59}", event_id) is None:
+        raise CatalogContractError(f"event_id is invalid: {event_id!r}")
+    try:
+        table = EventTable.from_entity({
+            "kind": EVENT_TABLE_KIND,
+            "id": event_id,
+            "environments": record.get("environments"),
+            "tiers": record.get("tiers"),
+        })
+    except EventTableError as exc:
+        raise CatalogContractError(f"event table {event_id}: {exc}") from None
+    _validate_event_table_bands(event_id, table)
+    return {
+        "event_id": event_id,
+        "name": str(record.get("name") or "").strip(),
+        "source_ref": _optional_source_ref(record.get("source_ref"), "event table source_ref"),
+        "environments": record.get("environments"),
+        "tiers": record.get("tiers") if isinstance(record.get("tiers"), list) else [],
+    }
+
+
+def _validate_event_table_bands(event_id: str, table: EventTable) -> None:
+    """Every declared band must be reachable, and every tier must be declared."""
+
+    bands = table.tiers
+    if not bands:
+        # No declared bands: ``tier_for_levels`` falls back to parsing ids such
+        # as ``"1-4"``, so there is nothing to cross-check.
+        return
+    for tier_id, low, high in bands:
+        if low > high:
+            raise CatalogContractError(
+                f"event table {event_id} tier {tier_id!r} has levels {low}..{high}"
+            )
+    ordered = sorted(bands, key=lambda band: band[1])
+    for (first, _, first_high), (second, second_low, _) in zip(ordered, ordered[1:]):
+        if second_low <= first_high:
+            raise CatalogContractError(
+                f"event table {event_id} tiers {first!r} and {second!r} overlap"
+            )
+    declared = {tier_id for tier_id, _, _ in bands}
+    for environment, tiers in table.environments.items():
+        present = set(tiers)
+        unreachable = sorted(present - declared)
+        if unreachable:
+            raise CatalogContractError(
+                f"event table {event_id} environment {environment!r} declares tier "
+                f"{unreachable[0]!r}, which no level band selects"
+            )
+        missing = sorted(declared - present)
+        if missing:
+            raise CatalogContractError(
+                f"event table {event_id} environment {environment!r} has no rows for "
+                f"declared tier {missing[0]!r}"
+            )
+
+
 __all__ = [
     "ABILITY_SCORES",
     "CATALOG_KINDS",
@@ -283,6 +368,7 @@ __all__ = [
     "CatalogContractError",
     "DAMAGE_DICE_RE",
     "validate_encounter_profile",
+    "validate_event_table",
     "validate_item_record",
     "validate_monster_profile",
     "validate_npc_statblock",

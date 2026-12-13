@@ -752,6 +752,55 @@ def test_countercharm_ignores_other_conditions_and_other_check_kinds(
     assert window is not None and window["window_code"] == "countercharm"
 
 
+def test_a_repeat_save_window_resumes_the_rows_it_had_not_reached(
+    runtime: Dnd2024Runtime, sheets: dict[str, dict],
+) -> None:
+    """The window pauses the loop; the finisher has to pick it up where it stopped.
+
+    Two conditions that repeat a save at the same edge are what makes the pause
+    observable: the loop stops on the first row, the rows it had not reached
+    travel in the settlement, and the finisher re-enters ``_save_repeat_events``
+    with them.  Getting that name wrong raises ``AttributeError``; resumes at
+    the wrong point and the second save silently never happens.
+
+    The two DCs are the discriminator: the first row fails (which is what opens
+    the window at all) and the second succeeds, so the removal proves the
+    resumed row was rolled and honoured rather than skipped.
+    """
+
+    engine, instance = _combat(
+        runtime, {"gm": sheets["fighter2"], "ally": sheets["bard7"]},
+        rolls=[20, 15, 1],
+    )
+    _to_actor(engine, instance, "player:gm")
+    _persist_repeat_save(instance, "gm", "frightened", ability="wis", dc=20)
+    _persist_repeat_save(instance, "gm", "blinded", ability="wis", dc=5)
+    _end_turn(engine, instance, "player:gm")
+    window = _pending(instance)
+    assert window is not None
+    assert window["window_code"] == "countercharm"
+
+    # 3/17 for the Bard's advantage pair (frightened still fails: 17 + 1 < 20),
+    # then one die for the row that was waiting behind it (16 >= 5, succeeds).
+    resolved = _decide(engine, instance, window, "spend", [3, 17, 15], uid="ally")
+    assert resolved["ok"] is True, resolved
+    events = _events(resolved)
+    engine.apply_batch(instance, resolved["event_batch"])
+
+    saves = [
+        row for row in events
+        if row.get("type") == "check.resolved" and row.get("repeat_save") is True
+    ]
+    assert len(saves) == 2
+    removed = [
+        row.get("condition") for row in events
+        if row.get("type") == "condition.removed"
+    ]
+    assert removed == ["blinded"]
+    conditions = _canonical(instance)["conditions"]
+    assert "frightened" in conditions and "blinded" not in conditions
+
+
 # --------------------------------------------------------------------------
 # matrix 12-13: Indomitable
 # --------------------------------------------------------------------------

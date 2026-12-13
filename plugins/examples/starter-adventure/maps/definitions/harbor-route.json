@@ -16,9 +16,22 @@
     {
       "location_ref": "beacon",
       "x": 15,
-      "y": 0
+      "y": 0,
+      "journey_marker": "story"
     }
   ],
+  "edges": [
+    {
+      "from_ref": "pier",
+      "to_ref": "beacon",
+      "miles": 3,
+      "surface": "road"
+    }
+  ],
+  "journey": {
+    "environment": "coastal_road",
+    "event_table_ref": "event_table:harbor_road_events"
+  },
   "default_view": {
     "x": 0,
     "y": 0,

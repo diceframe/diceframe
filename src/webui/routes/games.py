@@ -58,6 +58,8 @@ from src.webui.routes.game_gameplay_routes import (
     api_kp_negotiate,
     api_kp_negotiate_adopt,
     api_kp_question,
+    api_say,
+    api_table_speech,
     _ruleset_gameplay_status,
     _ruleset_requester_is_gm,
     api_ruleset_available_actions,
@@ -65,6 +67,9 @@ from src.webui.routes.game_gameplay_routes import (
     api_combat_action,
     api_combat_scheduler_advance,
     api_ruleset_submit_intent,
+    api_ruleset_travel_decide,
+    api_ruleset_travel_options,
+    api_ruleset_travel_request,
     api_ruleset_resolve_decision,
     api_luck_decision,
     api_check_reveal,
@@ -227,10 +232,22 @@ def register_games(app: web.Application) -> None:
     app.router.add_post("/api/games/{game_key}/kp-negotiate", api_kp_negotiate)
     app.router.add_post("/api/games/{game_key}/kp-negotiate/adopt", api_kp_negotiate_adopt)
     app.router.add_get("/api/games/{game_key}/table-talk", api_table_talk)
+    app.router.add_post("/api/games/{game_key}/say", api_say)
+    app.router.add_get("/api/games/{game_key}/speech", api_table_speech)
     app.router.add_get(
         "/api/games/{game_key}/available-actions", api_ruleset_available_actions
     )
     app.router.add_post("/api/games/{game_key}/intents", api_ruleset_submit_intent)
+    # 旅程：只读选项 → 申请 → GM 裁决。批准是唯一推进世界时钟的地方。
+    app.router.add_get(
+        "/api/games/{game_key}/travel/options", api_ruleset_travel_options
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/travel/request", api_ruleset_travel_request
+    )
+    app.router.add_post(
+        "/api/games/{game_key}/travel/decide", api_ruleset_travel_decide
+    )
     app.router.add_post(
         "/api/games/{game_key}/ruleset/temporary-encounter",
         api_ruleset_temporary_encounter,

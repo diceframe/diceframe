@@ -436,8 +436,14 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         # settlements`）。漏了这两条，"线"的声明会在"每个键都要有归宿"这条
         # 硬指标上被判成无处安放——`lightning_bolt` 进来时才第一次暴露。
         "length_ft": "area", "width_ft": "area",
+        # S0-GEO6：墙的哪一侧热。与长宽同层——它是形状事实，由 `area` 载荷
+        # 带过去（`AREA_GEOMETRY_KEYS` 已登记），不是某个 item 的键。
+        "wall_side": "area",
         "save_repeat": "upkeep",
         "concentration": "upkeep",
+        # S0-SP8：重复豁免的时点。它与 `save_repeat` 同层（维护方式的一部分），
+        # 但**不**与它同键：一条条件可以回合开始付款、回合结束才豁免。
+        "save_repeat_at": "upkeep",
         # S0-SP7：法术活着时还能再用一次的动作。归宿是 upkeep，与专注同层。
         "repeat": "upkeep",
         # 自愈由伤害派生：它随一次伤害发生，所以归宿是 damage 项的位置。

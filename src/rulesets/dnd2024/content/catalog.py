@@ -31,6 +31,7 @@ from src.rulesets.dnd2024.content.contracts import (
     CATALOG_KINDS,
     CatalogContractError,
     validate_encounter_profile,
+    validate_event_table,
     validate_item_record,
     validate_monster_profile,
     validate_npc_statblock,
@@ -41,6 +42,7 @@ _VALIDATORS = {
     "npc_statblock": validate_npc_statblock,
     "item": validate_item_record,
     "encounter_profile": validate_encounter_profile,
+    "event_table": validate_event_table,
 }
 
 _RECORD_ID_FIELDS = {
@@ -48,6 +50,7 @@ _RECORD_ID_FIELDS = {
     "npc_statblock": "statblock_id",
     "item": "item_id",
     "encounter_profile": "encounter_id",
+    "event_table": "event_id",
 }
 
 

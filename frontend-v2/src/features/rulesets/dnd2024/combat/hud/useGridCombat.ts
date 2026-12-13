@@ -1,9 +1,9 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import type { JsonObject, RulesetCombatAction, RulesetGameplayView } from '@/api/types'
 import {
-  areaOverlay, battleDistance, gridCellKey, gridReachableCells, tokenAnchor, turnedApex,
-  UNTURNED_AREA_SHAPES,
-  type AreaOverlay, type BattleToken, type GridCell, type GridPoint,
+  areaOverlay, gridCellKey, gridReachableCells, movePriceFt, tokenAnchor,
+  turnedApex, UNTURNED_AREA_SHAPES,
+  type AreaOverlay, type BattleToken, type DiagonalRule, type GridCell, type GridPoint,
 } from './battleView'
 import { aimDegrees } from './spellAim'
 
@@ -56,14 +56,21 @@ export function useGridCombat(options: GridCombatOptions) {
   const isGrid = computed(() => Boolean(board.value))
   const cellSize = computed(() => Math.max(1, Number(board.value?.cell_size) || 5))
   const canMove = computed(() => isGrid.value && isOwnTurn.value && Boolean(moveAction.value))
+  /**
+   * The diagonal rule and the turn's diagonal count, both read off the move
+   * action: the server quotes them with the budget they price, so the hint and
+   * the gate cannot disagree.
+   */
+  const diagonalRule = computed<DiagonalRule>(() => ({
+    mode: String(moveAction.value?.diagonal_mode || 'flat'),
+    steps: Math.max(0, Number(moveAction.value?.diagonal_steps) || 0),
+  }))
   const reachable = computed<Set<string>>(() => {
     if (!canMove.value || !board.value) return new Set<string>()
-    // S0-GEO13: the server's set is the click gate whenever it is present. The
-    // local approximation below refuses legal moves (no path search, no
-    // difficult terrain), and a gate that refuses is worse than a map that
-    // only hints.
+    // S0-GEO13: the server's set is the click gate whenever it is present,
+    // including an empty set when mud or fear leaves no legal step.
     const fromServer = combat.value?.reachable
-    if (fromServer && Object.keys(fromServer.cells).length > 0) {
+    if (fromServer) {
       return new Set(Object.keys(fromServer.cells))
     }
     // Fallback only while the server sends nothing (theater-era payloads, or a
@@ -72,13 +79,16 @@ export function useGridCombat(options: GridCombatOptions) {
       board.value, tokens.value,
       String(combat.value?.current_actor_id || ''),
       Number(moveAction.value?.movement_remaining || 0),
+      diagonalRule.value,
     )
   })
   const moveCost = computed(() => {
     const cell = selectedCell.value
     const mover = currentToken.value
     if (!cell || !mover || mover.coord.y === undefined) return 0
-    return battleDistance(mover.coord, cell, cellSize.value)
+    const serverCost = combat.value?.reachable?.cells?.[gridCellKey(cell.x, cell.y)]
+    if (typeof serverCost === 'number') return serverCost
+    return movePriceFt(mover.coord, cell, cellSize.value, diagonalRule.value)
   })
   const dockCost = computed(() => `${moveCost.value} ${copy.value.feet}`)
   const moveRangeText = computed(() => (
@@ -217,7 +227,7 @@ export function useGridCombat(options: GridCombatOptions) {
   watch(placeable, (area) => { if (!area) clearPlacement() })
 
   return reactive({
-    selectedCell, board, isGrid, cellSize, canMove, reachable, moveCost,
+    selectedCell, board, isGrid, cellSize, canMove, reachable, moveCost, diagonalRule,
     dockCost, moveRangeText, moveHint, targetCellLabel,
     cellLabel, chooseCell, stageMove, moveSummary, reset, pruneInvalid,
     placingOrigin, originPoint, placeable, canPlace, placementArmed, overlay, aimFrom,

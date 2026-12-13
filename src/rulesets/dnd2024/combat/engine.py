@@ -33,6 +33,7 @@ from src.rulesets.dnd2024.features.combat import spell_slot_count
 from src.rulesets.dnd2024.features.models import SpellSlotCost, TURN_START_TIMING
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver
 from src.rulesets.dnd2024.features.resources import resource_state
+from src.rulesets.dnd2024.options.values import empty_options_state
 from src.rulesets.dnd2024.play.contracts import EncounterAccess
 from src.rulesets.dnd2024.spells.catalog import Dnd2024SpellCatalog
 import src.rulesets.dnd2024.projections as projections
@@ -70,6 +71,7 @@ from .reducer import CombatReducerMixin
 from .resolution import CombatResolutionMixin
 from .spell_resolution import CombatSpellResolutionMixin
 from .spell_repeat import CombatSpellRepeatMixin
+from .turn_start import CombatTurnStartMixin
 from .hit_resolution import CombatHitResolutionMixin
 from .validation import CombatValidationMixin
 from .view import CombatViewMixin
@@ -109,7 +111,8 @@ class Dnd2024CombatEngine(
     # environment rules alongside the sibling stage mixins.
     CombatAvailabilityMixin, CombatConditionsMixin, CombatEnvironmentMixin,
     CombatValidationMixin, CombatResolutionMixin,
-    CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatHitResolutionMixin,
+    CombatSpellResolutionMixin, CombatSpellRepeatMixin, CombatTurnStartMixin,
+    CombatHitResolutionMixin,
     CombatReducerMixin, CombatViewMixin, CombatTriggeredSpellsMixin,
     CombatReactionSpellsMixin, CombatCheckWindowsMixin, CombatDivineActionsMixin,
     CombatStealthActionsMixin,
@@ -167,6 +170,10 @@ class Dnd2024CombatEngine(
         })
         if not isinstance(state.get("combat_history"), list):
             raise CombatIntentError("combat_history must be an array")
+        # 规则选项（桌规）只存与默认值不同的项，所以缺这个键就是"全部默认"：
+        # 旧存档无需迁移，``state_schema_version`` 也不该因此升版——升版会让
+        # 所有旧档走迁移路径，风险比收益大。
+        state.setdefault("options", empty_options_state())
         return state
 
     def initialize_state(self, instance: Any) -> dict[str, Any]:
@@ -1466,6 +1473,12 @@ class Dnd2024CombatEngine(
             reason = ""
             round_expires = zone.get("expires_at_round")
             expires = zone.get("expires_at_minute")
+            legacy = zone.get("rounds_left")
+            if round_expires is None and int(legacy or 0) > 0:
+                # 旧存档：区域只记过按回合扣的倒计时，没有绝对时限，也没留下
+                # 它是第几轮放的——锚不到任何一轮。fail closed：这一批结束它，
+                # 而不是让它永生（一个永不消失的油腻术比少活几轮更糟）。
+                round_expires = round_now
             if (
                 isinstance(round_expires, int) and not isinstance(round_expires, bool)
                 and round_now >= round_expires

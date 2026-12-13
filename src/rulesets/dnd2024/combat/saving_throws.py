@@ -486,9 +486,17 @@ class CombatSavingThrowsMixin:
         return events, event
 
     def _repeat_save_rows(
-        self, actor: dict[str, Any],
+        self, actor: dict[str, Any], *, at: str = "holder_turn_end",
     ) -> list[tuple[str, dict[str, Any]]]:
-        """The conditions that repeat a save at the end of this actor's turn."""
+        """The conditions that repeat a save at one edge of this actor's turn.
+
+        ``at`` defaults to the end: every spell before S0-SP8 puts it there
+        (``blindness_deafness``, ``hold_person``).  Searing Smite is the first
+        that saves at the **start** -- "takes 1d6 Fire damage and then makes a
+        Constitution saving throw" -- and a snapshot written without the key is
+        an end-of-turn save, so old saves keep their behaviour without a
+        migration.
+        """
 
         rows: list[tuple[str, dict[str, Any]]] = []
         for condition_id, meta in (actor.get("conditions") or {}).items():
@@ -496,6 +504,8 @@ class CombatSavingThrowsMixin:
                 continue
             repeat = meta.get("save_repeat")
             if not isinstance(repeat, dict):
+                continue
+            if str(repeat.get("at") or "holder_turn_end") != at:
                 continue
             if not str(repeat.get("ability") or "") or int(repeat.get("dc", 0) or 0) <= 0:
                 continue
@@ -666,13 +676,15 @@ class CombatSavingThrowsMixin:
     def _save_repeat_events(
         self, instance: Any, combat: dict[str, Any], actor_id: str, rng: Any,
         *, pending: list[tuple[str, dict[str, Any]]] | None = None,
+        at: str = "holder_turn_end",
     ) -> list[dict[str, Any]]:
-        """Repeat a condition's save at the end of the target's own turn.
+        """Repeat a condition's save at one edge of the target's own turn.
 
-        Only conditions whose metadata carries a ``save_repeat`` snapshot
-        participate: the ability and DC were frozen when the spell landed. A
-        success removes just this target's condition; it never ends the caster's
-        concentration, so other targets of an upcast spell keep theirs.
+        Only conditions whose metadata carries a ``save_repeat`` snapshot for
+        this ``at`` participate: the ability and DC were frozen when the spell
+        landed. A success removes just this target's condition; it never ends
+        the caster's concentration, so other targets of an upcast spell keep
+        theirs.
 
         A window pauses this loop rather than the whole turn: the rows it has
         not reached yet travel in the settlement, and the window finisher
@@ -680,7 +692,7 @@ class CombatSavingThrowsMixin:
         """
 
         actor = self._actor_view(instance, combat, actor_id)
-        rows = list(pending) if pending is not None else self._repeat_save_rows(actor)
+        rows = list(pending) if pending is not None else self._repeat_save_rows(actor, at=at)
         events: list[dict[str, Any]] = []
         while rows:
             condition_id, meta = rows.pop(0)

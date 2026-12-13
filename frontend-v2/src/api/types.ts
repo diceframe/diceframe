@@ -761,6 +761,74 @@ export interface MapData {
   [key: string]: unknown
 }
 
+/** A duration the server is willing to state for a road nobody has walked. */
+export interface TravelEstimate {
+  unit: 'hour' | 'day'
+  value: number
+}
+
+/** One place the party could walk to, already costed by the server. */
+export interface TravelDestination {
+  ref: string
+  /**
+   * Exact distance and cost, or `null` when part of the route has never been
+   * walked. The server will not hand out a number the party cannot know, so
+   * an un-walked route carries `estimate` instead.
+   */
+  miles: number | null
+  minutes: number | null
+  /** Coarse duration for an un-walked route; `null` once the route is exact. */
+  estimate: TravelEstimate | null
+  /** Travel days this leg spans: midnights crossed + 1. */
+  segments: number
+  surfaces: string[]
+  route: string[]
+  /** `story` / `safe` stop the last segment from rolling; empty means neither. */
+  marker: string
+}
+
+/** A journey waiting for the GM, or one that was turned down. */
+export interface TravelRequestRow {
+  request_id: string
+  operation_id?: string
+  requested_by: string
+  actor_id: string
+  destination: string
+  transport: string
+  pace: string
+  status: 'pending' | 'rejected' | string
+  reason: string
+  requested_at: number
+  /** What the server costed when the ask was made; approval re-costs. */
+  preview?: TravelDestination
+}
+
+export interface TravelOptions {
+  ok: boolean
+  code?: string
+  error?: string
+  origin?: string
+  map_name?: string
+  transport?: string
+  pace?: string
+  transports?: string[]
+  paces?: string[]
+  destinations: TravelDestination[]
+  /** Nodes on the map with no road to them: a fact about the world. */
+  unreachable: string[]
+  request?: TravelRequestRow | null
+}
+
+export interface TravelMutation {
+  ok: boolean
+  code?: string
+  error?: string
+  pending?: boolean
+  duplicate?: boolean
+  approved?: boolean
+  request?: TravelRequestRow
+}
+
 export interface LoreEntry {
   id?: string
   world_id?: string
@@ -1642,6 +1710,9 @@ export interface RulesetCombatAction extends JsonObject {
   targets?: RulesetCombatTarget[]
   decisions?: RulesetPendingDecision[]
   movement_remaining?: number
+  /** The table's diagonal rule and the turn's diagonal count, quoted with the budget. */
+  diagonal_mode?: string
+  diagonal_steps?: number
   requires?: string[]
   choice_ids?: string[]
   submitted?: Record<string, string>
@@ -1870,11 +1941,23 @@ export interface RulesetPartyDecision extends JsonObject {
   total_players: number
 }
 
+export interface RulesetCampaignOption extends JsonObject {
+  key: string
+  kind: 'choice' | 'int' | string
+  value: string | number
+  default: string | number
+  values: (string | number)[]
+  supported: (string | number)[]
+  origin: string
+  degraded: boolean
+}
+
 export interface RulesetCampaignView extends JsonObject {
   automation?: {
     mode: 'auto' | 'assist' | 'manual' | string
     configured_by?: string
   }
+  rules_options?: RulesetCampaignOption[]
   world_binding?: {
     world_id: string
     source?: string
