@@ -1141,7 +1141,7 @@ class CombatValidationMixin(
                 # 同一段路，放行它的数和事件记的数必须是一个数。
                 try:
                     ground_ft = terrain_rules.gate_extra_ft(
-                        combat, str(actor["actor_id"]), intent,
+                        combat, str(actor["actor_id"]), intent, instance,
                     )
                 except spatial.SpatialError as exc:
                     raise CombatIntentError(str(exc)) from exc

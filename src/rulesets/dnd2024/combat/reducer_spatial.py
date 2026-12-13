@@ -31,12 +31,37 @@ def _reduce_movement_granted(
         }
 
 
+def _record_diagonal_steps(
+    combat: dict[str, Any], actor_id: str, event: dict[str, Any],
+) -> None:
+    """Advance the turn's diagonal count for a *chosen* step.
+
+    A forced move is pushed, not walked: it is priced by the ruler, so it must
+    not make the creature's next diagonal dearer.  Neither does a move by
+    somebody other than the acting creature -- ``economy`` belongs to the turn's
+    actor, and a creature acting out of turn starts its own count at zero on its
+    own turn anyway.  Both exclusions are the same rule seen from two sides: the
+    count is "diagonals this creature chose to walk this turn".
+    """
+
+    economy = combat.get("economy")
+    if not isinstance(economy, dict) or event.get("forced"):
+        return
+    if str(economy.get("actor_id") or "") != actor_id:
+        return
+    steps = spatial.moved_diagonal_steps(combat, actor_id, event)
+    if steps:
+        economy["diagonal_steps"] = int(economy.get("diagonal_steps", 0) or 0) + steps
+
+
 def _reduce_position_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     combat = snapshot["ruleset_state"]["combat"]
     actor_id = str(event["actor_id"])
     if spatial.is_grid(combat):
+        # Before the cell moves: the count is read from where the mover stands.
+        _record_diagonal_steps(combat, actor_id, event)
         try:
             spatial.apply_move_event(combat, actor_id, event)
         except spatial.SpatialError as exc:
@@ -119,8 +144,6 @@ def _reduce_zone_created(
         "spell_ref": str(event.get("spell_ref") or ""),
         "caster_id": str(event.get("caster_id") or ""),
         "concentration": bool(event.get("concentration")),
-        # 0 = 不按回合递减（Sanctuary 用 expires_at_round / expires_at_minute）；>0 才是按回合。
-        "rounds_left": int(event.get("rounds_left", 10) or 0),
         "ward_type": str(event.get("ward_type") or ""),
         "owner_id": str(event.get("owner_id") or event.get("caster_id") or ""),
         "beneficiaries": str(event.get("beneficiaries") or "all"),
@@ -162,6 +185,10 @@ def _reduce_zone_created(
         zones[zone_id]["origin_mode"] = str(event["origin_mode"])
     if event.get("direction_deg") is not None:
         zones[zone_id]["direction_deg"] = float(event["direction_deg"])
+    # 墙的哪一侧。不落盘的话区域一入库就丢了正反面——而 `wall_side` 缺失的
+    # 含义是"没选定侧"，几何会就此停止外扩，伤害静默地少算一侧。
+    if event.get("wall_side"):
+        zones[zone_id]["wall_side"] = str(event["wall_side"])
 
 
 def _reduce_zone_removed(

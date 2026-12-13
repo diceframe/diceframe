@@ -252,7 +252,7 @@ internal static partial class DiceFrameLauncher
                 CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(
                     null,
                     Path.Combine(launcherDataDir, "_launcher", "webview2-profile"),
-                    null
+                    PinnedCertificateOptions()
                 );
                 await view.EnsureCoreWebView2Async(environment);
                 CoreWebView2 core = view.CoreWebView2;
@@ -358,6 +358,151 @@ internal static partial class DiceFrameLauncher
             string title = core.DocumentTitle;
             form.Text = string.IsNullOrEmpty(title) ? "DiceFrame" : title;
         };
+    }
+
+    // 让 WebView2 在网络层直接信任本机自签证书（按公钥 SPKI 固定），不再依赖证书错误事件。
+    //
+    // 证书错误事件只在主文档导航上触发，之后的子资源靠 Chromium 记下的「放行」决定通过；
+    // 实测偶发主样式表请求根本没到达服务端（日志里只有一次主文档 pinned OK、同批 JS 正常），
+    // 页面在无样式状态下渲染，刷新才恢复。用 --ignore-certificate-errors-spki-list 把这张
+    // 证书当作有效证书，所有请求（主文档、样式、脚本、SSE）都不再进入证书错误路径。
+    //
+    // 仍然 fail-closed：只有 server.crt 的 SHA-256 与 fingerprint.txt 记录一致时才写入参数；
+    // 任何一步失败都返回 null，退回原有的证书错误事件校验。运行中重签证书时参数里的旧公钥
+    // 不再匹配，同样由证书错误事件按新指纹放行。
+    private static CoreWebView2EnvironmentOptions PinnedCertificateOptions()
+    {
+        try
+        {
+            string spki = PinnedCertificateSpkiHash();
+            if (spki.Length == 0)
+            {
+                return null;
+            }
+            CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions();
+            options.AdditionalBrowserArguments = "--ignore-certificate-errors-spki-list=" + spki;
+            return options;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("Could not pin the local certificate for the app window: " + ex.Message);
+            return null;
+        }
+    }
+
+    // 返回本机自签证书公钥的 base64(SHA-256(SubjectPublicKeyInfo DER))；无法证明就返回空。
+    private static string PinnedCertificateSpkiHash()
+    {
+        string expected = ReadRecordedFingerprint()
+            .Replace(":", "")
+            .Replace("-", "")
+            .ToUpperInvariant();
+        if (expected.Length == 0)
+        {
+            return "";
+        }
+        string certPath = Path.Combine(launcherDataDir, "certs", "self-signed", "server.crt");
+        if (!File.Exists(certPath))
+        {
+            return "";
+        }
+        byte[] der = FirstPemCertificate(File.ReadAllText(certPath, Encoding.ASCII));
+        if (der == null || Sha256Hex(der) != expected)
+        {
+            return "";
+        }
+        byte[] spki = SubjectPublicKeyInfo(der);
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+        {
+            return Convert.ToBase64String(sha.ComputeHash(spki));
+        }
+    }
+
+    private static byte[] FirstPemCertificate(string pem)
+    {
+        const string begin = "-----BEGIN CERTIFICATE-----";
+        const string end = "-----END CERTIFICATE-----";
+        int start = pem.IndexOf(begin, StringComparison.Ordinal);
+        if (start < 0)
+        {
+            return null;
+        }
+        start += begin.Length;
+        int stop = pem.IndexOf(end, start, StringComparison.Ordinal);
+        if (stop < 0)
+        {
+            return null;
+        }
+        return Convert.FromBase64String(pem.Substring(start, stop - start).Trim());
+    }
+
+    // Certificate ::= SEQUENCE { tbsCertificate SEQUENCE { [0] version OPTIONAL, serialNumber,
+    // signature, issuer, validity, subject, subjectPublicKeyInfo, ... }, ... }
+    private static byte[] SubjectPublicKeyInfo(byte[] der)
+    {
+        int contentStart;
+        int contentLength;
+        ExpectDerTag(der, 0, 0x30);
+        DerElementEnd(der, 0, out contentStart, out contentLength);
+        int tbs = contentStart;
+        ExpectDerTag(der, tbs, 0x30);
+        DerElementEnd(der, tbs, out contentStart, out contentLength);
+        int cursor = contentStart;
+        if (cursor < der.Length && der[cursor] == 0xA0)
+        {
+            cursor = DerElementEnd(der, cursor, out contentStart, out contentLength);
+        }
+        for (int field = 0; field < 5; field++)
+        {
+            cursor = DerElementEnd(der, cursor, out contentStart, out contentLength);
+        }
+        ExpectDerTag(der, cursor, 0x30);
+        int spkiEnd = DerElementEnd(der, cursor, out contentStart, out contentLength);
+        byte[] spki = new byte[spkiEnd - cursor];
+        Array.Copy(der, cursor, spki, 0, spki.Length);
+        return spki;
+    }
+
+    private static void ExpectDerTag(byte[] der, int position, byte tag)
+    {
+        if (position >= der.Length || der[position] != tag)
+        {
+            throw new FormatException("unexpected certificate structure");
+        }
+    }
+
+    // 解析一个 DER 元素（单字节 tag），返回其结束位置。
+    private static int DerElementEnd(byte[] der, int position, out int contentStart, out int contentLength)
+    {
+        if (position + 2 > der.Length)
+        {
+            throw new FormatException("truncated certificate");
+        }
+        int lengthByte = der[position + 1];
+        int cursor = position + 2;
+        if (lengthByte < 0x80)
+        {
+            contentLength = lengthByte;
+        }
+        else
+        {
+            int count = lengthByte & 0x7F;
+            if (count == 0 || count > 3 || cursor + count > der.Length)
+            {
+                throw new FormatException("unsupported certificate length");
+            }
+            contentLength = 0;
+            for (int index = 0; index < count; index++)
+            {
+                contentLength = (contentLength << 8) | der[cursor++];
+            }
+        }
+        if (cursor + contentLength > der.Length)
+        {
+            throw new FormatException("truncated certificate");
+        }
+        contentStart = cursor;
+        return cursor + contentLength;
     }
 
     private static async System.Threading.Tasks.Task InjectFirstRunAccessToken(
