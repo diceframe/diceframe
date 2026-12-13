@@ -11,8 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .budget import EncounterBudget, EncounterBudgetError
-from .events import EVENT_TABLE_KIND, EventTable
-from .tables import EncounterTable, EncounterTableError, creatures
+from .events import EVENT_TABLE_KIND, EncounterTable
 
 
 def load_budget(bundle: Any) -> EncounterBudget:
@@ -60,32 +59,7 @@ def monster_records(bundle: Any) -> dict[str, dict[str, Any]]:
     return records
 
 
-def load_table(bundle: Any, table_id: str) -> EncounterTable:
-    """Any content pack's encounter table, by id.
-
-    Unlike the budget, tables are ordinary content: a module may ship its own,
-    and two packs may each ship their own. There is no "primary only" rule here
-    because a table cannot widen a safety net -- it only decides who shows up,
-    and the budget still prices the result.
-    """
-
-    for entity in bundle.list("encounter_table"):
-        if not isinstance(entity, dict) or str(entity.get("id") or "") != table_id:
-            continue
-        table = EncounterTable.from_entity(entity)
-        # 表能写出的怪，目录里必须真的有。掷到一个不存在的名字是"这张表坏了"，
-        # 该在装载口说清楚，而不是在某个叙事回合中间变成一个 KeyError。
-        unknown = sorted(set(creatures(table)) - set(monster_records(bundle)))
-        if unknown:
-            raise EncounterTableError(
-                f"encounter table {table_id!r} names creatures the catalog does "
-                "not have: " + ", ".join(unknown)
-            )
-        return table
-    raise EncounterTableError(f"bundle declares no encounter table {table_id!r}")
-
-
-def load_event_table(bundle: Any, table_id: str) -> EventTable | None:
+def load_event_table(bundle: Any, table_id: str) -> EncounterTable | None:
     """A pack's road-event table, or ``None`` when it ships none.
 
     Unlike an encounter table, this one is optional: a pack that only has
@@ -97,5 +71,5 @@ def load_event_table(bundle: Any, table_id: str) -> EventTable | None:
     for entity in bundle.list(EVENT_TABLE_KIND):
         if not isinstance(entity, dict) or str(entity.get("id") or "") != table_id:
             continue
-        return EventTable.from_entity(entity)
+        return EncounterTable.from_entity(entity)
     return None

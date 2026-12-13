@@ -26,7 +26,7 @@ from src.content_modules.refs import ContentRefError, parse_content_ref
 from src.rulesets.dnd2024.content.catalog import DndContentCatalog
 from src.rulesets.dnd2024.encounters.events import (
     EVENT_TABLE_KIND,
-    EventTable,
+    EncounterTable,
     EventTableError,
 )
 
@@ -46,7 +46,7 @@ def journey_issues(
     catalog: DndContentCatalog | None,
     default_source: str = "",
     path: str = "",
-    builtin: EventTable | None = None,
+    builtin: EncounterTable | None = None,
 ) -> list[dict[str, Any]]:
     """Every way this map's journey claim can be wrong, as located issues."""
 
@@ -107,12 +107,12 @@ def journey_issues(
     return []
 
 
-def _table_of(record_id: str, record: Mapping[str, Any]) -> EventTable | None:
+def _table_of(record_id: str, record: Mapping[str, Any]) -> EncounterTable | None:
     payload = dict(record)
     payload["kind"] = EVENT_TABLE_KIND
     payload.setdefault("id", record_id)
     try:
-        return EventTable.from_entity(payload)
+        return EncounterTable.from_entity(payload)
     except EventTableError:
         return None
 

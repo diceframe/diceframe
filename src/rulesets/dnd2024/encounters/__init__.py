@@ -4,6 +4,11 @@ Turn-by-turn mechanics live in ``combat/``; this package owns the questions that
 are asked *before* a fight exists (is this roster too much for this party?) and
 after it ends. Keeping them apart means the budget can be computed without a
 combat state, and combat never needs to know about XP tables.
+
+There is one table type and one rollout. :mod:`events` owns the d100 row and the
+scene it opens; nothing here samples a second time or offers the model a menu of
+rows to pick from -- the roll already answered "which moment", and asking again
+would make the answer depend on how many times the table was asked.
 """
 
 from .budget import (
@@ -23,26 +28,21 @@ from .budget import (
     tier_for_label,
     verdict_of,
 )
-from .candidates import (
-    DEFAULT_CANDIDATES,
-    EncounterCandidate,
-    EncounterCandidateError,
-    roster_candidates,
-    roster_summary,
-)
-from .gate import EncounterPricing, GateResult, PeerBounds, peer_bounds
 from .events import (
     EVENT_TABLE_ID,
     EVENT_TABLE_KIND,
     MAX_EVENT_MINUTES,
-    EventRow,
-    EventTable,
+    EncounterAgain,
+    EncounterRow,
+    EncounterScene,
+    EncounterTable,
     EventTableError,
-    RoadEvent,
+    sample_encounter,
     sample_event,
     sample_event_for,
 )
-from .loading import load_budget, load_event_table, load_table, monster_records
+from .gate import EncounterPricing, GateResult, PeerBounds, peer_bounds
+from .loading import load_budget, load_event_table, monster_records
 from .preview import EncounterPreview, preview_encounter_start, preview_roster
 from .refs import EncounterRefError, resolve_creature_refs, uses_creature_refs
 from .rhythm import (
@@ -58,48 +58,42 @@ from .rhythm import (
     roster_signature,
     trigger_decision,
 )
-from .sampling import SampledEncounter, sample_encounter, sample_escalation
 from .staging import EncounterStagingError, StagedEncounter, stage_encounter
 from .tables import (
-    EncounterTable,
     EncounterTableError,
     TableEntry,
-    TableRow,
-    TableVariant,
     average_of,
-    roll_entries,
     roll_notation,
-    sample_row,
 )
 
 __all__ = [
-    "DEFAULT_CANDIDATES",
     "DIFFICULTIES",
     "EVENT_TABLE_ID",
     "EVENT_TABLE_KIND",
     "LABEL_TIERS",
     "MAX_EVENT_MINUTES",
+    "PROTECTED_DESTINATIONS",
     "TIERS",
+    "EncounterAgain",
     "EncounterBudget",
     "EncounterBudgetError",
-    "EncounterCandidate",
-    "EncounterCandidateError",
     "EncounterPricing",
     "EncounterPreview",
     "EncounterRefError",
+    "EncounterRow",
+    "EncounterScene",
     "EncounterStagingError",
+    "EncounterTable",
+    "EncounterTableError",
     "EncounterTrace",
-    "EventRow",
-    "EventTable",
     "EventTableError",
     "GateResult",
     "Guards",
     "JourneyState",
     "PartyPulse",
     "PeerBounds",
-    "PROTECTED_DESTINATIONS",
-    "RoadEvent",
     "StagedEncounter",
+    "TableEntry",
     "TriggerDecision",
     "Verdict",
     "average_of",
@@ -107,39 +101,27 @@ __all__ = [
     "danger_level",
     "difficulty_of",
     "encounter_trace",
+    "journey_state",
+    "load_budget",
     "load_event_table",
+    "monster_records",
     "normalize_cr",
     "party_budget",
     "party_levels_from_instance",
     "party_pulse",
-    "roster_signature",
-    "journey_state",
-    "trigger_decision",
-    "EncounterTable",
-    "EncounterTableError",
-    "SampledEncounter",
-    "TableEntry",
-    "TableRow",
-    "TableVariant",
-    "load_budget",
-    "load_table",
-    "monster_records",
     "peer_bounds",
     "preview_encounter_start",
     "preview_roster",
     "resolve_creature_refs",
-    "roll_entries",
     "roll_notation",
-    "roster_candidates",
-    "roster_summary",
+    "roster_signature",
     "roster_xp",
     "sample_encounter",
-    "sample_escalation",
     "sample_event",
     "sample_event_for",
-    "sample_row",
     "stage_encounter",
     "tier_for_label",
+    "trigger_decision",
     "uses_creature_refs",
     "verdict_of",
 ]

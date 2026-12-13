@@ -70,6 +70,17 @@ def actor_location_fact_key(uid: str) -> str:
     return f"actor:{uid}{_ACTOR_LOCATION_SUFFIX}"
 
 
+def edge_known_fact_key(from_ref: str, to_ref: str) -> str:
+    """Canonical fact key marking a road the party has already walked.
+
+    The ends are sorted because a road is undirected: walking there teaches
+    the way back, and two keys for one road would let a party discover it twice.
+    """
+
+    head, tail = sorted((from_ref, to_ref))
+    return f"{_EDGE_KNOWN_PREFIX}{head}:{tail}"
+
+
 def passable_fact_key(location_id: str) -> str:
     """Canonical fact key marking whether a world location can be passed."""
 

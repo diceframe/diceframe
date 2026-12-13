@@ -24,7 +24,7 @@ from src.content_modules.refs import parse_content_ref
 from src.engine.world.contracts import validate_source_ref
 from src.rulesets.dnd2024.encounters.events import (
     EVENT_TABLE_KIND,
-    EventTable,
+    EncounterTable,
     EventTableError,
 )
 
@@ -284,7 +284,7 @@ def validate_encounter_profile(record: Any) -> dict[str, Any]:
 def validate_event_table(record: Any) -> dict[str, Any]:
     """Validate one module road-event table by building the runtime's own table.
 
-    The rows are checked by ``EventTable.from_entity`` and not by a copy of its
+    The rows are checked by ``EncounterTable.from_entity`` and not by a copy of its
     rules: coverage (every d100 result must name a row), duplicate rolls,
     ``minutes`` bounds and the ``road.`` fact namespace all live there, and a
     second implementation would drift until a table validates here and throws
@@ -307,7 +307,7 @@ def validate_event_table(record: Any) -> dict[str, Any]:
     if re.fullmatch(r"[a-z][a-z0-9_]{0,59}", event_id) is None:
         raise CatalogContractError(f"event_id is invalid: {event_id!r}")
     try:
-        table = EventTable.from_entity({
+        table = EncounterTable.from_entity({
             "kind": EVENT_TABLE_KIND,
             "id": event_id,
             "environments": record.get("environments"),
@@ -325,7 +325,7 @@ def validate_event_table(record: Any) -> dict[str, Any]:
     }
 
 
-def _validate_event_table_bands(event_id: str, table: EventTable) -> None:
+def _validate_event_table_bands(event_id: str, table: EncounterTable) -> None:
     """Every declared band must be reachable, and every tier must be declared."""
 
     bands = table.tiers

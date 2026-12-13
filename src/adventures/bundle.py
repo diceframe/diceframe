@@ -260,6 +260,7 @@ class AdventureBundleLoader:
             validate_graph_v2(next(iter(adventures.values())))
         else:
             self._validate_graph(entities)
+        self._validate_scene_markers(entities)
         if manifest.reference_policy == "adventure-local":
             self._validate_local_references(entities)
         # Runtime-specific mechanics validation（母方案 §8/§185/§186，MOD-01）：
@@ -337,6 +338,33 @@ class AdventureBundleLoader:
             supported_locales=parsed_locales,
             reference_policy=reference_policy,
         )
+
+    @staticmethod
+    def _validate_scene_markers(entities: dict[str, dict[str, dict[str, Any]]]) -> None:
+        """A scene's road anchor must be one of its own location's markers.
+
+        ``map_marker_id`` is where the road scheduler parks a preset
+        (``adventures/road_schedule.py``): the marker names the travel node the
+        scene waits at.  A marker its map location never declared would park the
+        scene nowhere, and the scheduler would stay silent about a scene its
+        author believes is placed -- a silent miss is the one failure mode a
+        load-time check can still catch.
+        """
+
+        for scene in entities.get("scene", {}).values():
+            marker = str(scene.get("map_marker_id") or "").strip()
+            if not marker:
+                continue
+            kind, _, identity = str(scene.get("map_location_ref") or "").partition(":")
+            location = entities.get(kind, {}).get(identity) if kind == "map_location" else None
+            declared = location.get("markers") if isinstance(location, dict) else None
+            if not isinstance(declared, list) or marker not in {
+                str(item) for item in declared
+            }:
+                raise AdventureBundleError(
+                    "scene map_marker_id is not declared by its map location: "
+                    f"{scene.get('id')!r} -> {marker!r}"
+                )
 
     @staticmethod
     def _validate_local_references(entities: dict[str, dict[str, dict[str, Any]]]) -> None:
