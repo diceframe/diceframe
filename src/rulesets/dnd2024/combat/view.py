@@ -27,7 +27,7 @@ from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_proje
 from . import statblock
 from .area_settlement import anchored_on_target
 from .apex import needs_direction
-from .check_modes import marked_target_id, sense_declarations
+from .check_modes import marked_target_id, sense_declarations, species_senses
 from .obscurement import affecting_zones, zone_contains
 from .check_windows import LUCKY_RESOURCE
 from .primitives import (
@@ -744,7 +744,10 @@ class CombatViewMixin:
         # S0-F18 §4.2.4：感官是角色自己的属性，必须在 actor view 里。挂在
         # cast_spell 那一行会让"法术用尽 / 不在自己回合"时整条感官消失，
         # 而 Blindsight 30 与能否施法无关。
-        view["senses"] = sense_declarations(self, view)
+        # S0-GEO8：角色的物种也能授予感官（黑暗视觉）。它不来自特性——
+        # `features_for` 只走 by_class——所以必须在这里按 `sources.species_ref`
+        # 查实体补上，否则"精灵在黑暗里看得见"这条规则没有任何东西去实现。
+        view["senses"] = sense_declarations(self, view, declared=species_senses(self, character))
         return view
 
     @staticmethod
