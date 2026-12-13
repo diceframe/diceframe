@@ -687,17 +687,6 @@
         "saving_throw"
       ]
     },
-    "hold_monster": {
-      "level": 5,
-      "resolution": "save",
-      "fields": {
-        "save": "wis",
-        "condition": "paralyzed"
-      },
-      "modes": [
-        "saving_throw"
-      ]
-    },
     "holy_aura": {
       "level": 8,
       "resolution": "save",
