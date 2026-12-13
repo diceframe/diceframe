@@ -21,6 +21,8 @@ import math
 from copy import deepcopy
 from typing import Any, Iterable, Mapping
 
+from .diagonal import FLAT, step_extra_cells
+
 POSITION_MODE_GRID = "grid"
 DEFAULT_CELL_SIZE_FT = 5
 DISTANCE_METRIC = "dnd2024"
@@ -369,7 +371,8 @@ def swarm_actor_ids(combat: Mapping[str, Any]) -> frozenset[str]:
     """Actors whose stat block declares the ``swarm`` trait.
 
     这里重复了一遍 ``primitives.trait_ids`` 的判定，是**故意的**：spatial 是叶子
-    模块，整个文件不 import 任何战斗包内的东西（否则 move/占据与 reducer 会成环）。
+    模块，整个文件不 import 任何带业务依赖的战斗模块（否则 move/占据与 reducer 会成环）。
+    ``diagonal`` 是唯一的例外，因为它是零导入的纯算术，不构成环。
     重复的是三行谓词，不是规则。
     """
 
@@ -596,6 +599,29 @@ def apply_move_event(
         raise SpatialError("GRID_MOVE_SHAPE", "grid movement must carry target_cell")
 
 
+def moved_diagonal_steps(
+    combat: Mapping[str, Any], actor_id: str, event: Mapping[str, Any],
+) -> int:
+    """How many diagonal steps one position event crosses.
+
+    Read off the event's cells rather than off its price, so it stays correct
+    when the move was quoted by an earlier intent — an opportunity-attack window
+    splits one move into two, and the second half must still advance the turn's
+    parity.  An event that names no cell (a forced move written as "N feet away
+    from that actor") crosses no *chosen* diagonal: ``forced_target_cell`` picks
+    one, and charging the variant for a push would be inventing a cost.
+    """
+
+    cell = event.get("target_cell")
+    current = (combat.get("spatial_position") or {}).get(str(actor_id))
+    if not isinstance(cell, Mapping) or not isinstance(current, Mapping):
+        return 0
+    return min(
+        abs(int(cell.get("x", 0) or 0) - int(current.get("x", 0) or 0)),
+        abs(int(cell.get("y", 0) or 0) - int(current.get("y", 0) or 0)),
+    )
+
+
 def _sign(value: int) -> int:
     return (value > 0) - (value < 0)
 
@@ -708,20 +734,38 @@ def teleport_target_cell(
 
 def automatic_move_target(
     combat: Mapping[str, Any], actor_id: str, target_id: str, budget_ft: int,
+    *, diagonal_mode: str = FLAT, diagonal_taken: int = 0,
+    goal_ft: int | None = None,
 ) -> dict[str, int] | None:
-    """A greedy grid step toward ``target_id`` that costs at most ``budget_ft``.
+    """A greedy grid step toward ``target_id`` the budget can actually pay for.
 
     One step per iteration, always reducing Chebyshev distance, never entering
     an occupied cell or crossing a wall.  ``None`` means no legal step exists
-    (or no budget), and the automatic ladder falls back to its next choice.
+    (or no affordable one), and the automatic ladder falls back to its next
+    choice.
+
+    Each step is charged **its own** price, so a step that does not fit stops
+    the walk instead of being taken and refused later.  The old shape — "as many
+    steps as ``budget // cell_size``" — silently assumed every step costs one
+    cell, which stopped being true the moment diagonals could cost two.
+
+    ``budget_ft`` is the purse and ``goal_ft`` is the geometry.  They are two
+    different numbers and must not be collapsed: a caller that wants "close
+    5 feet" passes ``goal_ft=5`` with its whole remaining movement as the purse,
+    because a diagonal step that closes 5 may cost 10.  Passing the geometry as
+    the purse instead spends the gap as if it were money, which is how a
+    surcharged step stops being affordable at all.  Without ``goal_ft`` the
+    purse alone bounds the walk, which is what the price tests want.
     """
 
     board = combat.get("board") or {}
     if not isinstance(board, Mapping) or "cell_size" not in board:
         return None
     cell_size = max(1, int(board.get("cell_size") or 1))
-    budget_cells = int(budget_ft or 0) // cell_size
-    if budget_cells <= 0:
+    max_steps = int(budget_ft or 0) // cell_size
+    if goal_ft is not None:
+        max_steps = min(max_steps, int(goal_ft or 0) // cell_size)
+    if max_steps <= 0:
         return None
     try:
         current = position_of(combat, actor_id)
@@ -731,10 +775,21 @@ def automatic_move_target(
     start = {"x": int(current.get("x", 0) or 0), "y": int(current.get("y", 0) or 0)}
     best = start
     footprint = current.get("footprint") or {"w": 1, "h": 1}
-    for _ in range(budget_cells):
+    remaining = int(budget_ft or 0)
+    diagonals = 0
+    for _ in range(max_steps):
         step = _greedy_step(combat, actor_id, board, best, goal, footprint)
         if step is None:
             break
+        diagonal_step = step["x"] != best["x"] and step["y"] != best["y"]
+        price = cell_size
+        if diagonal_step:
+            price += step_extra_cells(diagonal_mode, diagonal_taken + diagonals) * cell_size
+        if price > remaining:
+            break
+        remaining -= price
+        if diagonal_step:
+            diagonals += 1
         best = step
         if chebyshev(best, goal) == 0:
             break

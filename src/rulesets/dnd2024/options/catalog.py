@@ -21,6 +21,7 @@ from typing import TypedDict
 FLANKING_MODE = "dnd2024.combat.flanking.mode"
 FLANKING_PAYOFF = "dnd2024.combat.flanking.payoff"
 FLANKING_DIE = "dnd2024.combat.flanking.die"
+MOVEMENT_DIAGONAL = "dnd2024.combat.movement.diagonal"
 
 
 class RulesOptionEntry(TypedDict):
@@ -84,6 +85,21 @@ CATALOG: tuple[RulesOptionEntry, ...] = (
         "origin": "own",
         "affects_active_combat": True,
         "label_key": "rules_option.flanking.die",
+    },
+    {
+        "key": MOVEMENT_DIAGONAL,
+        "kind": "choice",
+        "values": ("flat", "alternating", "steep"),
+        "default": "flat",
+        # 第一条改变数字而不是改变判定来源的选项：``flat`` 是 2024 内核（每格
+        # 5 尺），``alternating`` 是 5e DMG 变体（5-10-5-10），``steep`` 每斜格
+        # 10 尺。三条实现都是同一个纯函数的三档取值（``combat/diagonal.py``）。
+        # 不叫 ``double``：那个词在 D&D 里先被读成 Dash，而选项值写进存档就是
+        # 持久契约，改名要处理旧档。
+        "supported": ("flat", "alternating", "steep"),
+        "origin": "own",
+        "affects_active_combat": True,
+        "label_key": "rules_option.movement.diagonal",
     },
 )
 

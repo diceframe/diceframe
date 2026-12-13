@@ -925,7 +925,7 @@ class CombatResolutionMixin(
         drag_id = str(intent.get("drag_target_id") or "")
         move_cost = distance if grid else abs(distance)
         if grid:
-            move_cost += terrain_rules.difficult_terrain_extra_ft(combat, actor_id, target_cell)
+            move_cost = terrain_rules.move_cost_ft(combat, actor_id, target_cell, instance)
         # The allowance covers the paid price; its sign still carries direction.
         covered = self._covered_by_move_allowance(combat, actor_id, move_cost if distance >= 0 else -move_cost, economy)
         # "without provoking Opportunity Attacks" 是这一段位移自己的性质，

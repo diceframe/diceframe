@@ -20,6 +20,7 @@ from .catalog import (
     FLANKING_DIE,
     FLANKING_MODE,
     FLANKING_PAYOFF,
+    MOVEMENT_DIAGONAL,
     OPTIONS_BY_KEY,
     RulesOptionEntry,
 )
@@ -56,6 +57,7 @@ __all__ = [
     "GM_ONLY",
     "INVALID_VALUE",
     "LOCKED_IN_COMBAT",
+    "MOVEMENT_DIAGONAL",
     "OPTIONS_BY_KEY",
     "OPTIONS_SCHEMA_VERSION",
     "RulesOptionEntry",

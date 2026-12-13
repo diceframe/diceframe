@@ -31,12 +31,37 @@ def _reduce_movement_granted(
         }
 
 
+def _record_diagonal_steps(
+    combat: dict[str, Any], actor_id: str, event: dict[str, Any],
+) -> None:
+    """Advance the turn's diagonal count for a *chosen* step.
+
+    A forced move is pushed, not walked: it is priced by the ruler, so it must
+    not make the creature's next diagonal dearer.  Neither does a move by
+    somebody other than the acting creature -- ``economy`` belongs to the turn's
+    actor, and a creature acting out of turn starts its own count at zero on its
+    own turn anyway.  Both exclusions are the same rule seen from two sides: the
+    count is "diagonals this creature chose to walk this turn".
+    """
+
+    economy = combat.get("economy")
+    if not isinstance(economy, dict) or event.get("forced"):
+        return
+    if str(economy.get("actor_id") or "") != actor_id:
+        return
+    steps = spatial.moved_diagonal_steps(combat, actor_id, event)
+    if steps:
+        economy["diagonal_steps"] = int(economy.get("diagonal_steps", 0) or 0) + steps
+
+
 def _reduce_position_changed(
     snapshot: dict[str, Any], event: dict[str, Any], _ctx: ReduceContext,
 ) -> None:
     combat = snapshot["ruleset_state"]["combat"]
     actor_id = str(event["actor_id"])
     if spatial.is_grid(combat):
+        # Before the cell moves: the count is read from where the mover stands.
+        _record_diagonal_steps(combat, actor_id, event)
         try:
             spatial.apply_move_event(combat, actor_id, event)
         except spatial.SpatialError as exc:
