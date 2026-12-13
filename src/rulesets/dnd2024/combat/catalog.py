@@ -18,6 +18,7 @@ from .settlement_declarations import (
     NO_SAVE, RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS, forms_a_zone,
 )
 from .spatial import WALL_SIDES
+from .spell_shapes import SPELL_MODE_SHAPES
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
 
@@ -126,6 +127,26 @@ CHECK_BONUS_DIE_SIDES = frozenset({4, 6, 8, 10, 12, 20})
 
 class CombatCatalogError(ValueError):
     """Raised when compact combat data cannot be used authoritatively."""
+
+
+def _check_mode_shape(effect: dict[str, Any], spell_id: str) -> None:
+    """这条 ``spell_effects`` 的键集合，与它声明的 mode 的形状是否一致。
+
+    两个方向都查，因为它们失败的样子不同：多一个键，是作者把另一族法术的
+    写法抄了过来，结算时会静默忽略；少一个键，是这条法术什么也不做，但装着
+    一副合法样子。前者是 #905 的反面（键在、没人读），后者是"声明了没生效"。
+    """
+
+    mode = str(effect["mode"])
+    shape = SPELL_MODE_SHAPES[mode]
+    unsupported = sorted(set(effect) - shape.keys)
+    if unsupported:
+        raise CombatCatalogError(
+            f"combat spell {unsupported[0]} is not part of the {mode} shape: {spell_id}"
+        )
+    absent = sorted(shape.required - set(effect))
+    if absent:
+        raise CombatCatalogError(f"combat spell {mode} needs {absent[0]}: {spell_id}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +295,11 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(f"combat spell is not in the spell catalog: {spell_id}")
             if effect.get("mode") not in SPELL_MODES:
                 raise CombatCatalogError(f"combat spell mode is invalid: {spell_id}")
+            # 这个 mode 收哪些键、缺哪个键它就不成立——一张表，见
+            # `effect_items.SPELL_MODE_SHAPES`。放在所有逐键校验之前：一条
+            # 串味的声明（`healing` 带 `damage`）在这里就被拒，不会走到后面
+            # 那些"看起来校验过了"的类型检查。
+            _check_mode_shape(effect, spell_id)
             # 本批只支持缺省与 self；显式 null、空串或未来语义都在装载时
             # fail closed，避免未实现的声明在前端伪装成合法约束。
             if "target_scope" in effect and effect["target_scope"] != "self":
@@ -354,25 +380,25 @@ class Dnd2024CombatCatalog:
             # S0-SP5：`ongoing` 已删。它曾是一段只有校验、没有消费方的声明
             # ——`src` 里零读取、内容里零使用，看起来像"持续伤害已支持"，
             # 实际什么也不做。持续效应现在归 `condition_effects` 的 `tick`。
-            if effect["mode"] == "triggered_damage" and (effect.get("trigger") != "melee_hit" or not effect.get("damage")):
+            # `trigger` 与 `damage` 的存在性已由 `SPELL_MODE_SHAPES` 的
+            # `required` 表达；这里只剩"必须是命中触发"这个值域。
+            if effect["mode"] == "triggered_damage" and effect.get("trigger") != "melee_hit":
                 raise CombatCatalogError(f"combat spell trigger is invalid: {spell_id}")
             # S0-SP5：攻击法术未命中时受初始伤害的一半（Acid Arrow 的
             # "On a miss … half as much of the initial damage only"）。
             # 只对攻击成立：豁免法术的"半"由 `half_on_success` 表达，两者
-            # 不是同一件事，写错位置会变成"命中反而减半"。
-            if "half_on_miss" in effect:
-                if not isinstance(effect["half_on_miss"], bool):
-                    raise CombatCatalogError(
-                        f"combat spell half_on_miss must be a boolean: {spell_id}"
-                    )
-                if effect["half_on_miss"] and effect["mode"] != "spell_attack":
-                    raise CombatCatalogError(
-                        f"combat spell half_on_miss only applies to attack spells: {spell_id}"
-                    )
+            # 不是同一件事，写错位置会变成"命中反而减半"。允许它出现的 mode
+            # 由 `SPELL_MODE_SHAPES` 决定（攻击法术表内有这个键，其余没有），
+            # 这里只剩类型。
+            if "half_on_miss" in effect and not isinstance(effect["half_on_miss"], bool):
+                raise CombatCatalogError(
+                    f"combat spell half_on_miss must be a boolean: {spell_id}"
+                )
+            # 三项的存在性由 `required` 表达；这里只剩"必须是挨打触发"与
+            # AC 加值的值域——两者都是值域，不是键的归属。
             if effect["mode"] == "reaction_defense" and (
                 effect.get("trigger") != "hit_by_attack"
                 or not 1 <= int(effect.get("armor_class_bonus", 0) or 0) <= 10
-                or not effect.get("condition")
             ):
                 raise CombatCatalogError(f"combat reaction spell is invalid: {spell_id}")
             if effect["mode"] == "area":
