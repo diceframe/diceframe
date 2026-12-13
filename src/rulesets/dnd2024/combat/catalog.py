@@ -381,6 +381,20 @@ class Dnd2024CombatCatalog:
                 or not 0 < upcast_targets <= 10
             ):
                 raise CombatCatalogError(f"combat spell upcast target count is invalid: {spell_id}")
+            # S0-SP9：法术帧只写**一个**标记（`mark_target_id` 取 `target_ids[0]`）。
+            # 声明了 `marks_target` 却允许多个目标，"标记了谁"就成了一个没人回答
+            # 的问题：帧会静默只记第一个。升环加目标同理——所以目标数必须是那个
+            # 整数 1，且不许有加目标的键。放在 `upcast_target_count` 校验之后，
+            # 这样这里读到的值已经是"要么没有、要么是合法整数"。
+            if effect.get("marks_target"):
+                declared = effect.get("target_count", 1)
+                if (
+                    isinstance(declared, bool) or not isinstance(declared, int)
+                    or declared != 1 or upcast_targets is not None
+                ):
+                    raise CombatCatalogError(
+                        f"combat spell marks exactly one target: {spell_id}"
+                    )
             resist_choice = effect.get("resist_choice")
             if resist_choice is not None and (
                 not isinstance(resist_choice, list)

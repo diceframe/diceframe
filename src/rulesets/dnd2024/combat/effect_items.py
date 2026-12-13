@@ -49,6 +49,11 @@ DAMAGE_FIELDS = frozenset({
 })
 HEAL_FIELDS = frozenset({"dice", "add_ability"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
+#: ``extra_damage`` 的 ``type`` 是法术 ``damage_type`` 在归一那一刻的副本，结算里
+#: **没有读者**：额外那一段并进同一棵伤害树，抗性/免疫按整棵树一个类型定价
+#: （见 `triggered_spells._triggered_spell_events`）。留着是因为效应项要能自述
+#: "这段是什么伤害"；真出现额外段与本体不同型的法术，该拆第二个伤害事件，不是
+#: 在这里给 readers 加分支。
 EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
 CONDITION_FIELDS = frozenset({"code", "escape_dc", "meta"})
 PUSH_FIELDS = frozenset({"feet", "size_at_most"})

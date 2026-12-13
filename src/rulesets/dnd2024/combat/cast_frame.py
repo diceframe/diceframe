@@ -15,11 +15,35 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Protocol
+
+
+class CastFrameEngine(Protocol):
+    """What the frame borrows: end the old spell, pay, and read the mark's hours.
+
+    Declared instead of ``Any`` so this module still states its contract with
+    the engine -- one place, next to the calls that make it.  Not the same thing
+    as the per-mixin stubs the module docstring above rejects: those are each
+    class asserting something about itself, while this names exactly the three
+    methods the frame calls, from the side that calls them.
+    """
+
+    def _spell_end_trigger_events(
+        self, actor: dict[str, Any], trigger: str,
+    ) -> list[dict[str, Any]]: ...
+
+    def _spell_cost_events(
+        self, actor: dict[str, Any], spell: dict[str, Any], slot_level: int,
+        *, spend_action: bool = True, quickened: bool = False,
+    ) -> list[dict[str, Any]]: ...
+
+    def _mark_duration_hours(
+        self, effect: dict[str, Any], slot_level: int,
+    ) -> int: ...
 
 
 def cast_frame_events(
-    engine: Any,
+    engine: CastFrameEngine,
     actor: dict[str, Any],
     spell: dict[str, Any],
     spell_ref: str,
@@ -70,6 +94,9 @@ def cast_frame_events(
         if effect.get("marks_target"):
             # 唯一当前目标与剩余时长随实例一起落地：走这条唯一写入点，
             # 才能保证"一个施法者同时只有一个标记"是数据形状而非约定。
+            # `[0]` 的存在由两道门禁保证：装载期要求 `marks_target` 的法术
+            # `target_count` 恰为 1、升环不加目标（`catalog` 的装载期拒绝），
+            # 施放门禁要求意图给足这么多目标。
             started["mark_target_id"] = target_ids[0]
             started["mark_expires_hours"] = engine._mark_duration_hours(
                 effect, slot_level,

@@ -137,18 +137,20 @@ def _view(engine, instance, actor_id: str) -> dict:
     return engine._actor_view(instance, _combat(instance), actor_id)
 
 
-def _divine_smite_radiant(sheet, *, clear_restriction: bool) -> int:
+def _divine_smite_radiant(bundle, sheet, *, clear_restriction: bool) -> int:
     """Radiant damage of one Divine Smite against an Undead goblin.
 
-    ``clear_restriction`` empties the loaded catalog's type filter -- the
-    object the settlement reads -- rather than the bundle it came from, so
-    what the case measures is the strike and not the loader.
+    ``clear_restriction`` gives the engine a catalog whose type filter is empty.
+    That has to be a *new* catalog, not a mutation of the loaded one: the loaded
+    catalog lives in ``bundle.derived`` and every engine built from this
+    module-scoped bundle shares it, so popping the key would quietly change what
+    every case below this one measures.
     """
 
     engine, instance = _setup(sheet)
     if clear_restriction:
-        engine.catalog.spell_effects["divine_smite"].pop(
-            "extra_damage_creature_types", None,
+        engine.catalog = _mutated(
+            bundle, "divine_smite", {"extra_damage_creature_types": []},
         )
     _start(engine, instance)
     _combat(instance)["enemies"]["goblin-1"]["creature_type"] = "undead"
@@ -492,7 +494,7 @@ def test_a_creature_type_from_the_fourteen_loads(bundle) -> None:
     assert extra["extra_damage"]["vs_creature_types"] == ["beast"]
 
 
-def test_clearing_the_restriction_list_stops_the_extra_die(sheet) -> None:
+def test_clearing_the_restriction_list_stops_the_extra_die(bundle, sheet) -> None:
     """The strike consumes the item, not the declaration beside it.
 
     Against an Undead the smite deals 2d8 + 1d8; with the restriction list
@@ -501,6 +503,22 @@ def test_clearing_the_restriction_list_stops_the_extra_die(sheet) -> None:
     the settlement actually reads it.
     """
 
-    assert _divine_smite_radiant(sheet, clear_restriction=False) == 9
-    assert _divine_smite_radiant(sheet, clear_restriction=True) == 6
+    assert _divine_smite_radiant(bundle, sheet, clear_restriction=False) == 9
+    assert _divine_smite_radiant(bundle, sheet, clear_restriction=True) == 6
+
+
+def test_a_marked_spell_cannot_declare_a_second_target(bundle) -> None:
+    """The frame writes one mark, so the catalogue refuses a spell that asks for
+    two.
+
+    ``concentration.started`` carries ``mark_target_id`` taken from
+    ``target_ids[0]``.  A ``marks_target`` spell that also declared two targets
+    would mark the first and silently drop the rest -- the "loads, stores, does
+    nothing" shape.  Upcast targets count too: the frame writes one mark whether
+    or not the slot widened the list.
+    """
+
+    for changes in ({"target_count": 2}, {"upcast_target_count": 2}):
+        with pytest.raises(CombatCatalogError, match="marks exactly one target"):
+            _mutated(bundle, "hunter_s_mark", changes)
 
