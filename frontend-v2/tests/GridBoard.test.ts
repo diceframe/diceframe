@@ -22,7 +22,7 @@ import type { BattlefieldLabels } from '../src/features/rulesets/dnd2024/combat/
 function token(id: string, x: number, y: number, extra: Partial<BattleToken> = {}): BattleToken {
   return {
     id, name: id, side: id.startsWith('enemy:') ? 'enemy' : 'ally',
-    hp: 10, maxHp: 10, hpRatio: 1, conditions: [],
+    hp: 10, maxHp: 10, hpRatio: 1, tempHp: 0, conditions: [],
     coord: { x, y }, footprint: { w: 1, h: 1 }, zoneIds: [],
     isCurrent: false, isDefeated: false, isDying: false, isOwn: false,
     ...extra,

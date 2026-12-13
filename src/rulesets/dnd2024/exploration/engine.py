@@ -41,11 +41,11 @@ from src.rulesets.dnd2024.character.item_targets import (
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.combat.action_adapter import (
-    formula_node_from_dice_formula,
     heal_ability_modifier_node,
     roll_damage_node,
     spell_formula_node,
 )
+from src.rulesets.dnd2024.combat.activation_effects import activation_effect_events
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available
@@ -54,7 +54,6 @@ from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
-    build_item_healing_event,
     validate_activation_declaration,
     validate_consumable_declaration,
 )
@@ -139,9 +138,9 @@ _SUPPORTED_EFFECT_MODES = frozenset({"healing", "buff"})
 
 #: ``item.activation.effect`` 里探索态**能机械结算**的 mode。与上面的法术
 #: 集合分开：法术的 ``buff`` 靠目录里的 condition 落地，物品没有那套目录，
-#: 所以这两个集合不是同一件事，只是当前恰好长得像。IT-4b 加 ``temp_hp``、
-#: IT-5 加 ``spell`` 时往这里加词，而不是回到 ``item_type`` 判断。
-_SUPPORTED_ACTIVATION_MODES = frozenset({"healing"})
+#: 所以这两个集合不是同一件事，只是当前恰好长得像。IT-5 加 ``spell`` 时往
+#: 这里加词，而不是回到 ``item_type`` 判断。
+_SUPPORTED_ACTIVATION_MODES = frozenset({"healing", "temp_hp"})
 
 
 def _canonical_actor_id(value: Any) -> str:
@@ -251,6 +250,24 @@ class Dnd2024ExplorationEngine:
         canonical = companion.get("ruleset_character")
         return canonical if isinstance(canonical, dict) else {}
 
+    @staticmethod
+    def _effect_target(canonical: dict[str, Any]) -> dict[str, Any]:
+        """Flatten a canonical character into the shape `activation_effect_events` reads.
+
+        Combat hands that factory an actor view, where `hp` / `max_hp` /
+        `conditions` sit at the top level; explorations' canonical character
+        nests the first two under `resources`. One small adapter here beats
+        teaching the factory two shapes -- and beats letting each engine build
+        the effect event on its own, which is how the two paths drifted apart.
+        """
+
+        resources = canonical.get("resources") or {}
+        return {
+            "hp": resources.get("hp", 0),
+            "max_hp": resources.get("max_hp", 0),
+            "conditions": canonical.get("conditions") or {},
+        }
+
     def _party_targets(self, instance: Any) -> list[dict[str, Any]]:
         targets = []
         for uid in instance.players:
@@ -260,6 +277,7 @@ class Dnd2024ExplorationEngine:
                 "actor_id": f"player:{uid}", "side": "party",
                 "hp": int(resources.get("hp", 0) or 0),
                 "max_hp": int(resources.get("max_hp", 0) or 0),
+                "temp_hp": int(resources.get("temp_hp", 0) or 0),
                 "name": str(instance.players[uid].get("character_name") or uid),
             })
         for companion_id, companion in sorted(
@@ -273,6 +291,7 @@ class Dnd2024ExplorationEngine:
                 "actor_id": f"companion:{companion_id}", "side": "party",
                 "hp": int(resources.get("hp", 0) or 0),
                 "max_hp": int(resources.get("max_hp", 0) or 0),
+                "temp_hp": int(resources.get("temp_hp", 0) or 0),
                 "name": str(companion.get("name") or companion_id),
             })
         return targets
@@ -1127,27 +1146,16 @@ class Dnd2024ExplorationEngine:
                 "type": "dnd2024.item.consumed", "actor_id": actor_id,
                 "item_ref": item_ref, "instance_id": instance_id, "amount": 1,
             })
-        node = formula_node_from_dice_formula(declaration["effect"]["healing"])
-        healing, rolls = roll_damage_node(node, rng)
-        healing = max(1, healing)
         # 效果落在 ``target_id`` 身上，成本与扣件永远落在使用者身上。取目标的
         # canonical 而不是使用者：读使用者的话，喂药会把自己治一遍，而队友的
         # 血量从头到尾没被碰过——这正是本片要消掉的那一件事。
         target_id = str(intent.get("target_id") or actor_id)
         canonical = self._canonical_of(instance, target_id)
-        resources = canonical.get("resources", {})
-        before = int(resources.get("hp", 0) or 0)
-        maximum_hp = int(resources.get("max_hp", 0) or 0)
-        conditions = canonical.get("conditions") or {}
-        blocked = "cannot_regain_hp" in conditions
-        events.append(build_item_healing_event(
-            item_ref=item_ref,
-            target_id=target_id,
-            rolls=rolls,
-            healing=healing,
-            hp_before=before,
-            hp_max=maximum_hp,
-            blocked_by="cannot_regain_hp" if blocked else None,
+        # 效果事件与战斗侧同一个工厂：一个 mode 一处分派，不是每边一份。
+        events.extend(activation_effect_events(
+            declaration, item_ref=item_ref, target_id=target_id,
+            source_actor_id=actor_id, target=self._effect_target(canonical),
+            rng=rng,
         ))
         events.append({
             "type": "dnd2024.item.activated", "actor_id": actor_id,
@@ -1464,6 +1472,21 @@ class Dnd2024ExplorationEngine:
         else:
             character = self._companion_canonical(snapshot, raw_id)
         resources = character["resources"]
+        if str(event.get("resource") or "hp") == "temp_hp":
+            # 与 ``combat/reducer_health.py`` 同口径：临时生命值是"血条前面的一层
+            # 缓冲"，不是生命值本身——不碰 hp，也**不碰** unconscious / stable /
+            # death_saves（下面那段会让倒地的角色站起来）。
+            #
+            # 分派是必须的，不是优化：``temp_hp`` 事件同时带 ``delta`` 与
+            # ``amount``（战斗侧两个消费方各读一个键），不分派的话 ``delta`` 会
+            # 被当成回血直接加进 hp——不报错、静默记错账。
+            #
+            # 保留较高者：规则书写"保留原值或新值"，确定性引擎下取低值永远是
+            # 非理性选择，所以把选择权裁决掉。
+            resources["temp_hp"] = max(
+                int(resources.get("temp_hp", 0) or 0), int(event["amount"])
+            )
+            return
         before = int(resources.get("hp", 0) or 0)
         maximum = int(resources.get("max_hp", 0) or 0)
         resources["hp"] = max(0, min(maximum, before + int(event["delta"])))

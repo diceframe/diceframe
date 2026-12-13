@@ -39,7 +39,7 @@ function onTabKey(event: KeyboardEvent, index: number): void {
     <div v-if="own" class="dock-identity">
       <BattleAvatar :name="own.name" :side="own.side" :size="58" :portrait="own.portrait" />
       <strong>{{ own.name }}</strong>
-      <span class="dock-hp">{{ hpLabel }} {{ own.hp }}/{{ own.maxHp }}</span>
+      <span class="dock-hp">{{ hpLabel }} {{ own.hp }}/{{ own.maxHp }}<template v-if="own.tempHp > 0"> +{{ own.tempHp }}</template></span>
       <div class="dock-hp-bar"><i :style="{ width: `${own.hpRatio * 100}%` }" /></div>
       <slot name="identity" />
     </div>

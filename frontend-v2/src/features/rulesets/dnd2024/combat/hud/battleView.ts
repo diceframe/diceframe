@@ -23,6 +23,12 @@ export interface BattleToken {
   hp: number
   maxHp: number
   hpRatio: number
+  /**
+   * Temporary HP in front of `hp` (S0-IT4b). Deliberately not folded into `hp`
+   * and not part of `hpRatio`: the buffer is spent before real damage, and
+   * stretching the bar for it would misreport how close to 0 a character is.
+   */
+  tempHp: number
   armorClass?: number
   conditions: string[]
   coord: BattleCoord
@@ -87,6 +93,7 @@ export function buildBattleTokens(
       hp,
       maxHp: Number(actor.max_hp) || 0,
       hpRatio: Math.max(0, Math.min(1, hp / maxHp)),
+      tempHp: Number(actor.temp_hp) || 0,
       armorClass: actor.armor_class,
       conditions: Object.keys(actor.conditions || {}),
       coord,

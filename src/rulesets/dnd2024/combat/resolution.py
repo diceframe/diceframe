@@ -16,10 +16,10 @@ from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.features.resources import USAGE_SCOPE_LONG_REST, feature_usage_count
 from ..character.item_targets import ItemTargetError, item_definition_id, resolve_owned_item_target
 from . import statblock
+from .activation_effects import activation_effect_events
 from ..forms import wild_shape_state
 from ..items.activation import (
     ItemActivationError,
-    build_item_healing_event,
     validate_activation_declaration,
 )
 from ..items.charges import (
@@ -41,8 +41,6 @@ from .validation_conversion import authorize_convert_declaration, convert_spend_
 from .action_adapter import (
     attack_damage_node,
     average_damage,
-    formula_node_from_dice_formula,
-    roll_damage_node,
 )
 from ..features.resources import long_effect_active, resource_state
 from ..character.derivation import proficiency_bonus
@@ -193,18 +191,9 @@ class CombatResolutionMixin(
                 "item_ref": item_ref, "instance_id": instance_id,
                 "amount": 1,
             })
-        node = formula_node_from_dice_formula(declaration["effect"]["healing"])
-        healing, rolls = roll_damage_node(node, rng)
-        healing = max(1, healing)
-        blocked = "cannot_regain_hp" in (target.get("conditions") or {})
-        events.append(build_item_healing_event(
-            item_ref=item_ref,
-            target_id=target_id,
-            rolls=rolls,
-            healing=healing,
-            hp_before=int(target.get("hp", 0) or 0),
-            hp_max=int(target.get("max_hp", 0) or 0),
-            blocked_by="cannot_regain_hp" if blocked else None,
+        events.extend(activation_effect_events(
+            declaration, item_ref=item_ref, target_id=target_id,
+            source_actor_id=actor_id, target=target, rng=rng,
         ))
         events.append({
             "type": "dnd2024.item.activated",

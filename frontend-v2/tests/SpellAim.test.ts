@@ -6,8 +6,8 @@ import type { BattleToken } from '../src/features/rulesets/dnd2024/combat/hud/ba
 function casterToken(x: number, y: number, w = 1, h = 1): BattleToken {
   return {
     id: 'player:hero', name: 'hero', side: 'ally', hp: 10, maxHp: 10, hpRatio: 1,
-    conditions: [], coord: { x, y }, isCurrent: true, isDefeated: false, isDying: false,
-    isOwn: true, footprint: { w, h }, zoneIds: [],
+    tempHp: 0, conditions: [], coord: { x, y }, isCurrent: true, isDefeated: false,
+    isDying: false, isOwn: true, footprint: { w, h }, zoneIds: [],
   }
 }
 

@@ -9,7 +9,13 @@ POTION_ITEM_TYPE = "potion"
 ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
 ACTIVATION_TARGETS = frozenset({"self", "ally"})
 _ACTIVATION_KEYS = frozenset({"cost", "target", "effect", "charge_cost"})
-_EFFECT_KEYS = frozenset({"mode", "healing"})
+#: ``activation.effect`` 的两轴二选一：``healing`` 恢复 HP，``temp_hp`` 授予
+#: 临时生命值。同一件物品**不许**两轴都给——两个来源都会写一条
+#: ``resource.changed``，读的一侧只能挑一个，另一个静默失效（与
+#: ``combat/effect_items.py`` 对法术 ``temp_hp`` 的「dice 或 flat 二选一」同一条
+#: 纪律）。
+ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp"})
+_EFFECT_KEYS = frozenset({"mode", "healing", "temp_hp"})
 
 
 class ItemActivationError(ValueError):
@@ -279,11 +285,38 @@ def build_item_healing_event(
     return event
 
 
+def build_item_temp_hp_event(
+    *, item_ref: str, target_id: str, amount: int, source_actor_id: str,
+) -> dict[str, Any]:
+    """Build the shared item temporary-HP event for combat and exploration.
+
+    ``delta`` and ``amount`` carry the same number, the way the spell and
+    feature versions already do (``spell_resolution`` / ``hit_resolution``):
+    two reducers read different keys, and equal values mean either one gets the
+    right number regardless of order.  Nothing is rolled here, so ``rolls`` is
+    an empty list rather than an absent key -- a reader should not have to
+    branch on ``in``.
+    """
+
+    return {
+        "type": "resource.changed",
+        "resource": "temp_hp",
+        "target_id": target_id,
+        "delta": amount,
+        "amount": amount,
+        "rolls": [],
+        "source_actor_id": source_actor_id,
+        "item_ref": item_ref,
+    }
+
+
 def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] | None:
     """Validate ``item.activation`` and return a normalised copy.
 
     Items without an activation declaration return ``None``; every declared
     key is whitelisted so content errors fail closed instead of being ignored.
+    Exactly one effect axis comes back, so callers dispatch on ``effect["mode"]``
+    instead of probing for keys.
     """
 
     if not isinstance(item, Mapping):
@@ -308,13 +341,31 @@ def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] |
     unknown = sorted(set(effect) - _EFFECT_KEYS)
     if unknown:
         raise ItemActivationError(f"unknown activation.effect field: {unknown[0]}")
-    if effect.get("mode") != "healing":
-        raise ItemActivationError("activation.effect.mode must be healing")
-    healing = effect.get("healing")
-    from ..combat.catalog import DICE_RE
+    mode = effect.get("mode")
+    if mode not in ACTIVATION_EFFECT_MODES:
+        raise ItemActivationError("activation.effect.mode must be healing or temp_hp")
+    payload_keys = sorted(set(effect) - {"mode"})
+    if payload_keys != [mode]:
+        # 两轴同给、或 mode 与载荷对不上：两种都是"读的一方必须猜"的写法。
+        raise ItemActivationError(
+            "activation.effect must declare exactly one of healing or temp_hp, "
+            f"matching its mode {mode}"
+        )
+    if mode == "healing":
+        healing = effect.get("healing")
+        from ..combat.catalog import DICE_RE
 
-    if not isinstance(healing, str) or DICE_RE.fullmatch(healing) is None:
-        raise ItemActivationError("activation.effect.healing must be a dice formula")
+        if not isinstance(healing, str) or DICE_RE.fullmatch(healing) is None:
+            raise ItemActivationError("activation.effect.healing must be a dice formula")
+        normalised: dict[str, Any] = {"mode": "healing", "healing": healing}
+    else:
+        # 临时生命值不是治疗：0 或负数不是"取消效果"的写法，是数据错误。
+        grant = effect.get("temp_hp")
+        if isinstance(grant, bool) or not isinstance(grant, int) or grant < 1:
+            raise ItemActivationError(
+                "activation.effect.temp_hp must be a positive integer"
+            )
+        normalised = {"mode": "temp_hp", "temp_hp": grant}
     charge_cost = declaration.get("charge_cost")
     if charge_cost is not None and (
         isinstance(charge_cost, bool)
@@ -325,6 +376,6 @@ def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] |
     return {
         "cost": cost,
         "target": target,
-        "effect": {"mode": "healing", "healing": healing},
+        "effect": normalised,
         "charge_cost": charge_cost,
     }
