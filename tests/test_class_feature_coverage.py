@@ -49,6 +49,30 @@ def test_subclass_gaps_are_sorted_numerically_by_level() -> None:
         assert levels == sorted(levels), sub_id
 
 
+def test_every_subclass_grant_resolves() -> None:
+    # 授予表点名了一个目录里没有的 id 时，解析器会静默跳过它：角色升到那一级
+    # 什么都不多。这条钉住"引用必须闭合"，与"有声明但没机制"是两件事。
+    data = survey()
+    assert [row for row in data["subclasses"] if row.get("missing")] == []
+
+
+def test_check_fails_when_a_subclass_grant_has_no_declaration(
+    monkeypatch, capsys,
+) -> None:
+    # 侵入式：给 survey 塞一条悬空引用，确认 --check 真的读这个字段，而不是
+    # 只比较 wired 计数（那个计数对悬空引用完全不敏感）。
+    data = survey()
+    data["subclasses"].append({
+        "subclass": "probe_subclass", "class": "probe",
+        "level": 9, "feature": "probe_feature", "mechanism": "",
+        "detail": "not in the catalog", "missing": True,
+    })
+    monkeypatch.setattr(cov, "survey", lambda: data)
+    assert main(["--check"]) == 1
+    err = capsys.readouterr().err
+    assert "no declaration" in err
+
+
 def test_check_fails_when_coverage_drops_below_baseline(monkeypatch, capsys) -> None:
     monkeypatch.setattr(cov, "BASELINE_WIRED", 10_000)
     assert main(["--check"]) == 1

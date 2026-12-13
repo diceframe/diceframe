@@ -268,10 +268,14 @@ def survey() -> dict[str, Any]:
                     or impl_fallback.get(fid)
                 )
                 if raw is None:
+                    # 引用悬空：授予表点名了这个 id，目录里却没有声明。这不是
+                    # "有声明但没机制"，加载期会直接拒绝——分开标记，因为两者
+                    # 的处置完全不同（补声明 vs 补机制）。
                     subclasses.append({
                         "subclass": sub.get("id"), "class": class_id,
                         "level": int(level), "feature": feature_id,
                         "mechanism": "", "detail": "not in the catalog",
+                        "missing": True,
                     })
                     continue
                 mechanism, detail = _classify(raw)
@@ -327,7 +331,11 @@ def _print_report(data: dict[str, Any]) -> None:
 
     print("\n== 子职缺口 ==")
     for row in data["subclasses"]:
-        print(f"  {row['subclass']:26} L{row['level']:<2} {row['feature']:24} {row['detail']}")
+        mark = "  <-- MISSING" if row.get("missing") else ""
+        print(
+            f"  {row['subclass']:26} L{row['level']:<2} {row['feature']:24}"
+            f" {row['detail']}{mark}"
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -344,6 +352,14 @@ def main(argv: list[str] | None = None) -> int:
         _print_report(data)
 
     if args.check:
+        missing = [row for row in data["subclasses"] if row.get("missing")]
+        if missing:
+            print(
+                f"subclass grants with no declaration: {len(missing)}"
+                " (run without --check for the list)",
+                file=sys.stderr,
+            )
+            return 1
         wired = sum(entry["wired"] for entry in data["classes"].values())
         if wired < BASELINE_WIRED:
             print(
