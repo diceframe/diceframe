@@ -36,13 +36,14 @@ PLAIN_SWORD = "item:longsword"
 
 
 def _worn_payload(attack=None, damage=None) -> dict:
-    """六键恒定（IT-2 §3.1）：空值也必须出现，消费点才能只写 ``.get()``。"""
+    """七键恒定（IT-2 §3.1，IT-3a 加第 7 键）：空值也必须出现，消费点才能只写 ``.get()``。"""
 
     return {
         "attack_bonus": dict(attack or {}),
         "damage_bonus": dict(damage or {}),
         "save_bonus": 0,
         "resistance": {}, "immunity": {}, "condition_immunity": {},
+        "set_ability": {},
     }
 
 # 盾牌 +1 是"单字段 ac_bonus 含魔法加值"的声明（3 = 普通盾牌 2 + 1）；RAW 里

@@ -14,7 +14,7 @@ from ..character.builder import ability_modifier
 from ..character.attunement import attuned_refs
 from ..character.derivation import derive_armor_class
 from ..character.pact_weapon import carried_pact_weapon_ref
-from ..items.worn import worn_effects
+from ..items.worn import effective_abilities, worn_effects
 from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
     merged_refs_for, panel_from_view, restrictions,
@@ -774,6 +774,14 @@ class CombatViewMixin:
         # 穿戴效果只在这里聚合一次（IT-1）：战斗侧的加值消费只读这份投影，
         # 不各自再遍历装备表，否则"同调门控"会被实现两遍。
         view["worn"] = worn_effects(view, self.bundle).as_payload()
+        # 属性设定（IT-3a）：命中、伤害、先攻、法术属性调整值读的都是
+        # ``abilities``，所以这一项必须在视图里替换。豁免与技能不在这里重算
+        # ——它们由 reconcile 用同一份 ``effective_abilities`` 落进 derived，
+        # 视图只拷。替换点留在形态合并**之前**：``_shaped_view`` 之后整体覆盖
+        # ``abilities``，于是变形期间这条效果自然失效（RAW：变形替换属性）。
+        view["abilities"] = effective_abilities(
+            view.get("abilities") or {}, view["worn"].get("set_ability") or {},
+        )
         return view
 
     @staticmethod

@@ -33,12 +33,13 @@ from ..character.attunement import (
     canonical_item_ref,
     requires_attunement,
 )
+from ..character.primitives import ABILITY_IDS
 
 logger = logging.getLogger(__name__)
 
 WORN_MODES = frozenset({
     "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
-    "condition_immunity",
+    "condition_immunity", "set_ability",
 })
 # 每个 mode 的键集合必须**恰好**匹配：多一个键是写错的内容，不是可选扩展。
 WORN_MODE_KEYS: dict[str, frozenset[str]] = {
@@ -48,6 +49,7 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     "resistance": frozenset({"mode", "damage_type"}),
     "immunity": frozenset({"mode", "damage_type"}),
     "condition_immunity": frozenset({"mode", "conditions"}),
+    "set_ability": frozenset({"mode", "ability", "score"}),
 }
 WORN_APPLIES_TO = frozenset({"this_weapon"})
 # 只有"用这件武器发动攻击"一种作用域；``all_attacks`` 归后续切片，
@@ -59,6 +61,13 @@ VALUE_MODES = frozenset({"attack_bonus", "damage_bonus", "save_bonus"})
 DAMAGE_TYPE_MODES = frozenset({"resistance", "immunity"})
 MIN_WORN_BONUS = 1
 MAX_WORN_BONUS = 3
+# ``set_ability`` 的取值域与加值域不同：它写的是**属性值**，不是增量。
+# 上界 30 是 D&D 属性表的硬顶，"变为 31" 在任何官方物品里都不存在。
+MIN_SET_ABILITY = 1
+MAX_SET_ABILITY = 30
+#: 属性词表直接复用 ``character.primitives``——它是叶子模块（不 import 任何
+#: ruleset 子包），所以这里不需要像伤害类型那样再拷一份加一致性测试。
+WORN_ABILITIES = frozenset(ABILITY_IDS)
 
 #: 与 ``combat.catalog.DAMAGE_TYPES`` 必须逐元素相等（测试钉住）。``items/``
 #: 不能反向 import ``combat/``：``combat/catalog.py`` 模块级 import 本包。
@@ -96,9 +105,13 @@ class WornEffects:
     resistance: dict[str, str] = field(default_factory=dict)
     immunity: dict[str, str] = field(default_factory=dict)
     condition_immunity: dict[str, str] = field(default_factory=dict)
+    #: ``ability -> effective score``。与上面三张"值 -> 来源"的表不同，这里
+    #: 只记**参数**：同一个属性只有最高值生效，来源名没有消费者（worn 不产
+    #: 事件），多存一个 ref 只会让"取高"与"先到先得"两套语义并存。
+    set_ability: dict[str, int] = field(default_factory=dict)
 
     def as_payload(self) -> dict[str, Any]:
-        """All six keys, always -- consumers read ``.get()`` without probing."""
+        """All seven keys, always -- consumers read ``.get()`` without probing."""
 
         return {
             "attack_bonus": dict(self.attack_bonus),
@@ -107,6 +120,7 @@ class WornEffects:
             "resistance": dict(self.resistance),
             "immunity": dict(self.immunity),
             "condition_immunity": dict(self.condition_immunity),
+            "set_ability": dict(self.set_ability),
         }
 
 
@@ -144,6 +158,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     resistance: dict[str, str] = {}
     immunity: dict[str, str] = {}
     condition_immunity: dict[str, str] = {}
+    set_ability: dict[str, int] = {}
     save_bonus = 0
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
@@ -192,6 +207,19 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                 for code in declared:
                     if isinstance(code, str) and code:
                         condition_immunity.setdefault(code, ref)
+            elif mode == "set_ability":
+                ability = row.get("ability")
+                score = row.get("score")
+                if not isinstance(ability, str) or ability not in WORN_ABILITIES:
+                    continue
+                if isinstance(score, bool) or not isinstance(score, int):
+                    continue
+                if not MIN_SET_ABILITY <= score <= MAX_SET_ABILITY:
+                    continue
+                # 取高，不取先到先得：RAW 是"变为 X，**原值更高则无效**"，
+                # 等价于 max()。两件同属性物品（护手 19 + 腰带 21）同时穿戴时
+                # 也只有最高的那个生效。
+                set_ability[ability] = max(set_ability.get(ability, 0), score)
     return WornEffects(
         attack_bonus=attack,
         damage_bonus=damage,
@@ -199,4 +227,36 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         resistance=resistance,
         immunity=immunity,
         condition_immunity=condition_immunity,
+        set_ability=set_ability,
     )
+
+
+def effective_abilities(
+    abilities: Mapping[str, Any], set_ability: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """The ability scores an actor actually uses while wearing its items.
+
+    ``set_ability`` declares "this score *becomes* N", so the result is
+    ``max(current, N)`` -- an item that would lower a stronger character is
+    inert by RAW.  A missing score is replaced outright: there is no original
+    value to compare against, and writing N is closer to the declaration than
+    inventing a 10.
+
+    This is the single function behind both consumers: the reconciler passes its
+    result into every ability-derived formula, and the combat view replaces its
+    ``abilities`` with it.  Deriving the number twice would let the sheet and
+    the battlefield disagree about the same gauntlets.
+    """
+
+    merged = dict(abilities)
+    for ability, raw_score in (set_ability or {}).items():
+        if not isinstance(ability, str) or ability not in WORN_ABILITIES:
+            continue
+        if isinstance(raw_score, bool) or not isinstance(raw_score, int):
+            continue
+        current = merged.get(ability)
+        if isinstance(current, bool) or not isinstance(current, int):
+            merged[ability] = raw_score
+        else:
+            merged[ability] = max(current, raw_score)
+    return merged

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "gauntlets_of_ogre_power",
+  "source_ref": "dmg-2024:treasure:gauntlets-of-ogre-power",
+  "automation_level": "deterministic",
+  "item_type": "wondrous",
+  "rarity": "uncommon",
+  "requires_attunement": true,
+  "worn": [
+    { "mode": "set_ability", "ability": "str", "score": 19 }
+  ]
+}

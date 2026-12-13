@@ -42,9 +42,9 @@ def validate_worn_declaration(
     """
 
     from .worn import (
-        DAMAGE_TYPE_MODES, MAX_WORN_BONUS, MIN_WORN_BONUS, VALUE_MODES,
-        WEAPON_ONLY_MODES, WORN_APPLIES_TO, WORN_DAMAGE_TYPES, WORN_MODE_KEYS,
-        WORN_MODES,
+        DAMAGE_TYPE_MODES, MAX_SET_ABILITY, MAX_WORN_BONUS, MIN_SET_ABILITY,
+        MIN_WORN_BONUS, VALUE_MODES, WEAPON_ONLY_MODES, WORN_ABILITIES,
+        WORN_APPLIES_TO, WORN_DAMAGE_TYPES, WORN_MODE_KEYS, WORN_MODES,
     )
 
     if not isinstance(item, Mapping):
@@ -103,6 +103,24 @@ def validate_worn_declaration(
                     raise ItemActivationError(f"duplicate worn mode: {mode} {code}")
                 seen.add(key)
             continue
+        elif mode == "set_ability":
+            # ``score`` 是属性**值**，不是加值：1..30 而不是 1..3。写成 0 或
+            # 31 是数据错误，不是"取消效果"的写法。
+            ability = row.get("ability")
+            if not isinstance(ability, str) or ability not in WORN_ABILITIES:
+                raise ItemActivationError(f"unknown ability: {ability!r}")
+            score = row.get("score")
+            if (
+                isinstance(score, bool)
+                or not isinstance(score, int)
+                or not MIN_SET_ABILITY <= score <= MAX_SET_ABILITY
+            ):
+                raise ItemActivationError(
+                    "worn.score must be an integer between 1 and 30"
+                )
+            # 一件物品对同一属性设定两次是数据错误；不同属性（力 19 + 敏 19）
+            # 是合法的，所以判别键必须带属性名。
+            key = (str(mode), ability)
         else:
             key = (str(mode), "")
         if key in seen:

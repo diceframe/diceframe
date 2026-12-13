@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "en",
+  "target": {
+    "kind": "item",
+    "id": "gauntlets_of_ogre_power"
+  },
+  "fields": {
+    "name": "Gauntlets of Ogre Power"
+  }
+}

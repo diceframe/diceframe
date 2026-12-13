@@ -21,7 +21,13 @@ from .attunement import AttunementError as _AttunementError
 from .attunement import attunement_capacity as _attunement_capacity
 from .attunement import canonical_item_ref as _canonical_item_ref
 from .attunement import requires_attunement as _requires_attunement
-from .primitives import ABILITY_IDS, ability_modifier, proficiency_bonus, ref_id as _ref_id
+from .primitives import (
+    ABILITY_IDS,
+    ability_modifier,
+    derived_save,
+    proficiency_bonus,
+    ref_id as _ref_id,
+)
 
 
 def _item_key(ref: Any) -> str:
@@ -638,6 +644,41 @@ def derive_skill_check(
     }
 
 
+def rederive_skill_values(
+    skill_parts: Mapping[str, Any], abilities: Mapping[str, Any],
+) -> dict[str, int]:
+    """Skill totals after an ability score changed, without re-reading content.
+
+    ``skill_parts`` stores the split that ``derive_skill_check`` produced --
+    which ability the skill reads, and the contribution proficiency owns.  That
+    contribution never depends on the score (it is PB, two times PB, or half
+    PB), so changing an ability is exactly "new modifier + the old
+    contribution": no catalogue lookup, and no second copy of the three-branch
+    rule.
+
+    The equivalence is not assumed: a test recomputes the same skills through
+    ``derive_skill_check`` and requires every value to match.  A row whose
+    ability is missing or malformed is skipped rather than filled with a guess,
+    so a corrupt cell cannot silently reprice every skill on the sheet.
+    """
+
+    values: dict[str, int] = {}
+    for name, part in skill_parts.items():
+        if not isinstance(part, Mapping):
+            continue
+        ability = part.get("ability")
+        contribution = part.get("contribution")
+        if not isinstance(ability, str) or ability not in abilities:
+            continue
+        score = abilities[ability]
+        if isinstance(score, bool) or not isinstance(score, int):
+            continue
+        if isinstance(contribution, bool) or not isinstance(contribution, int):
+            continue
+        values[str(name)] = ability_modifier(score) + contribution
+    return values
+
+
 def derive_jump_distances(
     abilities: Mapping[str, int], *, ability: str = "str",
 ) -> dict[str, Any]:
@@ -918,8 +959,11 @@ class CharacterDerivationMixin:
         if feature_save_refs:
             save_refs = sorted({*save_refs, *feature_save_refs})
         saving_throws = {
-            ability_id: ability_modifier(abilities[ability_id])
-            + (prof if f"ability:{ability_id}" in save_refs else 0)
+            ability_id: derived_save(
+                int(abilities[ability_id]),
+                proficiency_bonus=prof,
+                proficient=f"ability:{ability_id}" in save_refs,
+            )
             for ability_id in ABILITY_IDS
         }
         # 职业表之外还有特性授予的训练（Divine Order: Protector 的重甲、
