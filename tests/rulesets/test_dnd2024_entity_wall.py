@@ -179,17 +179,48 @@ def _bare_board(walls: list[dict[str, Any]]) -> dict[str, Any]:
     })
 
 
-def test_a_board_of_bare_coordinates_still_blocks_movement() -> None:
+def test_a_board_of_bare_coordinates_blocks_both_channels() -> None:
     """Every pre-existing board names four coordinates and nothing else.
 
-    Those boards were written under the "a wall here blocks" reading, so the
-    default answers that reading; sight is a new fact and is not answered for.
+    Those boards were written under the "a wall here blocks" reading, and that
+    reading gave one answer for both channels: before this slice ``wall_blocks``
+    returned True for any wall it crossed, so stone already stopped sight.
+    Answering "does not block" for a missing key would change the rules of every
+    board already sitting in a save -- which the next test pins down.
     """
 
     board = _bare_board([{"x0": 3, "y0": 0, "x1": 3, "y1": 9}])
 
     assert board["walls"][0]["blocks_movement"] is True
-    assert board["walls"][0]["blocks_sight"] is False
+    assert board["walls"][0]["blocks_sight"] is True
+    assert spatial.wall_blocks(
+        board, {"x": 1, "y": 4}, {"x": 5, "y": 4}, channel="sight",
+    )
+
+
+def test_replaying_an_old_start_keeps_the_wall_in_front_of_the_eye() -> None:
+    """``apply_started`` re-normalizes the board on every event reduce.
+
+    An event written before this slice carries four coordinates per wall, so the
+    replay is exactly the "key absent" path.  If that path answered "does not
+    block sight", reloading a save would put an archer's line straight through
+    the stone the fight was written behind -- and nothing would fail.
+    """
+
+    combat: dict[str, Any] = {"initiative": ["player:1"]}
+    spatial.apply_started(combat, {
+        "board": {
+            "id": "scene:old", "width": 10, "height": 10, "cell_size": 5,
+            "walls": [{"x0": 3, "y0": 0, "x1": 3, "y1": 9}],
+        },
+        "spatial_position": {"player:1": {"x": 1, "y": 4}},
+    })
+
+    wall = combat["board"]["walls"][0]
+    assert wall["blocks_sight"] is True
+    assert spatial.wall_blocks(
+        combat["board"], {"x": 1, "y": 4}, {"x": 5, "y": 4}, channel="sight",
+    )
 
 
 def test_the_board_refuses_a_door_state_it_cannot_name() -> None:

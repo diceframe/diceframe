@@ -166,7 +166,12 @@ def _blocks_on_channel(
         return False
     if channel == "move":
         return bool(wall.get("blocks_movement", True))
-    return bool(wall.get("blocks_sight", False))
+    # Sight defaults with movement, not against it: the boards that lack the
+    # key are the ones written before the channel existed, and `wall_blocks`
+    # gave one answer for every wall back then. `apply_started` re-normalises
+    # on every event reduce, so answering "does not block" here would put an
+    # archer's line through stone the moment an old save is reloaded.
+    return bool(wall.get("blocks_sight", True))
 
 
 def point_as_position(point: Mapping[str, Any]) -> dict[str, float]:

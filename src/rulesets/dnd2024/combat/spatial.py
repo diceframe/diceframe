@@ -104,17 +104,25 @@ def normalize_board(raw: Any) -> dict[str, Any]:
             "y1": _finite(wall.get("y1"), "INVALID_BOARD", f"walls[{index}].y1"),
             # A wall that reached the board has already been decided to be a
             # wall: a hand-written board names coordinates only, and the scene
-            # route carries every wall the GM placed, blocked or not. So the
-            # default is "blocks", which is what those two routes mean; sight
-            # is a new fact, and a board that predates it must not have it
-            # answered for.
+            # route carries every wall the GM placed, blocked or not. So both
+            # defaults are "blocks", which is what those two routes mean.
+            #
+            # `blocks_sight` defaults with `blocks_movement`, not against it,
+            # because of the boards that predate the channel: until this slice
+            # `wall_blocks` gave one answer for every wall, so a board naming
+            # four coordinates was blocking sight as well. A missing key is
+            # that old board, and it is replayed by `apply_started` on every
+            # event reduce -- answering "does not block" here would let an
+            # archer shoot through stone the moment an old save is reloaded.
+            # A wall that really stops nothing (Wall of Force, a curtain) says
+            # so, and the scene route always says so explicitly.
             "blocks_movement": _board_flag(
                 wall.get("blocks_movement"),
                 f"walls[{index}].blocks_movement", default=True,
             ),
             "blocks_sight": _board_flag(
                 wall.get("blocks_sight"),
-                f"walls[{index}].blocks_sight", default=False,
+                f"walls[{index}].blocks_sight", default=True,
             ),
             "door": _board_flag(
                 wall.get("door"), f"walls[{index}].door", default=False,
