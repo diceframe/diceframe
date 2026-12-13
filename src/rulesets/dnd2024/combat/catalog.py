@@ -18,7 +18,7 @@ from .settlement_declarations import (
     NO_SAVE, RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS, forms_a_zone,
 )
 from .spatial import WALL_SIDES
-from .spell_shapes import SPELL_MODE_SHAPES
+from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .validation_conversion import CONVERTIBLE_ACTIONS
 
 
@@ -296,10 +296,13 @@ class Dnd2024CombatCatalog:
             if effect.get("mode") not in SPELL_MODES:
                 raise CombatCatalogError(f"combat spell mode is invalid: {spell_id}")
             # 这个 mode 收哪些键、缺哪个键它就不成立——一张表，见
-            # `effect_items.SPELL_MODE_SHAPES`。放在所有逐键校验之前：一条
+            # `spell_shapes.SPELL_MODE_SHAPES`。放在所有逐键校验之前：一条
             # 串味的声明（`healing` 带 `damage`）在这里就被拒，不会走到后面
             # 那些"看起来校验过了"的类型检查。
             _check_mode_shape(effect, spell_id)
+            # 后面每一条校验问的都是形状而不是 mode 名：分辨率、窗口、区域
+            # 种类各是一格，写错在装载期就报，不会静默落到别的分支。
+            shape = shape_of(effect)
             # 本批只支持缺省与 self；显式 null、空串或未来语义都在装载时
             # fail closed，避免未实现的声明在前端伪装成合法约束。
             if "target_scope" in effect and effect["target_scope"] != "self":
@@ -382,7 +385,7 @@ class Dnd2024CombatCatalog:
             # 实际什么也不做。持续效应现在归 `condition_effects` 的 `tick`。
             # `trigger` 与 `damage` 的存在性已由 `SPELL_MODE_SHAPES` 的
             # `required` 表达；这里只剩"必须是命中触发"这个值域。
-            if effect["mode"] == "triggered_damage" and effect.get("trigger") != "melee_hit":
+            if shape.window is Window.ON_HIT and effect.get("trigger") != "melee_hit":
                 raise CombatCatalogError(f"combat spell trigger is invalid: {spell_id}")
             # S0-SP5：攻击法术未命中时受初始伤害的一半（Acid Arrow 的
             # "On a miss … half as much of the initial damage only"）。
@@ -396,12 +399,12 @@ class Dnd2024CombatCatalog:
                 )
             # 三项的存在性由 `required` 表达；这里只剩"必须是挨打触发"与
             # AC 加值的值域——两者都是值域，不是键的归属。
-            if effect["mode"] == "reaction_defense" and (
+            if shape.window is Window.ON_BEING_HIT and (
                 effect.get("trigger") != "hit_by_attack"
                 or not 1 <= int(effect.get("armor_class_bonus", 0) or 0) <= 10
             ):
                 raise CombatCatalogError(f"combat reaction spell is invalid: {spell_id}")
-            if effect["mode"] == "area":
+            if shape.zone is ZoneKind.SETTLED:
                 cls._validate_area_effect(effect, spell_id)
             # S0-TERRAIN1：困难地形是区域落在地上的一份场地事实。除 `area`
             # 之外的模式在施放路径上不经过区域校验，这个键会被归一成效应项
@@ -511,7 +514,9 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(
                     f"combat spell repeat targets flag is invalid: {spell_id}"
                 )
-            if effect["mode"] == "temp_hp" and not isinstance(effect.get("temp_hp"), str):
+            # 公式的类型：`temp_hp` 只出现在 `temp_hp` 这一族（表已经把这条
+            # 键关在那一格里），所以判据是"声明了临时血公式"，不是 mode 名。
+            if "temp_hp" in effect and not isinstance(effect.get("temp_hp"), str):
                 # 公式本身由 spell_formula_node 在结算时 fail closed；这里只锁类型。
                 raise CombatCatalogError(f"combat spell temp HP formula is invalid: {spell_id}")
             upcast_flat = effect.get("upcast_flat")
@@ -725,7 +730,7 @@ class Dnd2024CombatCatalog:
             )
         if not value:
             return
-        if str(effect.get("mode") or "") != "area":
+        if shape_of(effect).zone is not ZoneKind.SETTLED:
             raise CombatCatalogError(
                 "combat spell difficult_terrain only applies to area spells: "
                 f"{spell_id}"
@@ -762,7 +767,7 @@ class Dnd2024CombatCatalog:
             raise CombatCatalogError(
                 f"combat spell repeat cost is invalid: {spell_id}"
             )
-        if str(effect.get("mode") or "") != "spell_attack":
+        if shape_of(effect).resolution is not Resolution.ATTACK:
             raise CombatCatalogError(
                 "combat spell repeat is only implemented for spell_attack: "
                 f"{spell_id}"
@@ -799,7 +804,7 @@ class Dnd2024CombatCatalog:
                 "combat spell heal_self_fraction needs damage to derive from: "
                 f"{spell_id}"
             )
-        if str(effect.get("mode") or "") != "spell_attack":
+        if shape_of(effect).resolution is not Resolution.ATTACK:
             raise CombatCatalogError(
                 "combat spell heal_self_fraction is only implemented for "
                 f"spell_attack: {spell_id}"

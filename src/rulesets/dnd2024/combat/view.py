@@ -26,6 +26,7 @@ from src.rulesets.dnd2024.spells.casting import spell_caster, spellcasting_proje
 
 from . import statblock
 from .area_settlement import anchored_on_target
+from .spell_shapes import SPELL_MODE_SHAPES, Resolution, Window, ZoneKind, shape_of
 from .apex import needs_direction
 from .check_modes import marked_target_id, sense_declarations, species_senses
 from .obscurement import affecting_zones, zone_contains
@@ -50,17 +51,14 @@ from .primitives import (
 from .targeting import takes_chosen_targets
 
 
-BENEFICIAL_MODES = frozenset({"healing", "buff", "stabilize", "temp_hp", "teleport", "revive"})
-
-
 def _target_side(mode: str) -> str:
-    """Server-owned target side for a spell effect, matching validation."""
+    """Server-owned target side for a spell effect, matching validation.
 
-    if mode in BENEFICIAL_MODES:
-        return "ally"
-    if mode == "dispel":
-        return "any"
-    return "enemy"
+    这张分类此前在 `validation_spells` 里还有一份内联副本（"只能对友方"那条
+    检查）；两份都对，但不保证同时改。现在两份都读 `spell_shapes` 的 `side`。
+    """
+
+    return SPELL_MODE_SHAPES[mode].side.value
 
 
 #: 事件类型 → 它把哪个字段写成"被点名的生物"。
@@ -979,11 +977,11 @@ class CombatViewMixin:
                 reason = "not_your_turn"
             elif "rage" in actor["conditions"]:
                 reason = "raging"
-            elif effect["mode"] == "reaction_defense":
+            elif shape_of(effect).window is Window.ON_BEING_HIT:
                 reason = "requires_being_hit"
-            elif effect["mode"] == "triggered_damage" and not trigger:
+            elif shape_of(effect).window is Window.ON_HIT and not trigger:
                 reason = "requires_melee_hit"
-            elif trigger and effect["mode"] != "triggered_damage":
+            elif trigger and shape_of(effect).window is not Window.ON_HIT:
                 reason = "finish_melee_hit"
             elif ref not in available:
                 cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
@@ -1295,9 +1293,11 @@ class CombatViewMixin:
             effect = self.catalog.spell_effects.get(str(ref).removeprefix("spell:"))
             if spell is None or effect is None:
                 continue
-            if effect["mode"] == "triggered_damage" and not trigger:
+            # 这一行的每个 mode 判断都问形状：窗口、区域种类、分辨率各是一格。
+            shape = shape_of(effect)
+            if shape.window is Window.ON_HIT and not trigger:
                 continue
-            if effect["mode"] == "reaction_defense":
+            if shape.window is Window.ON_BEING_HIT:
                 # 只能在被攻击命中时，通过 hit_reaction_spell 决策施放。
                 continue
             cost = "bonus_action" if str(spell["casting_time"]).startswith("Bonus Action") else "action"
@@ -1333,7 +1333,7 @@ class CombatViewMixin:
                 }
                 if effect.get("target_scope"):
                     row["target_scope"] = effect["target_scope"]
-                if effect["mode"] == "area":
+                if shape.zone is ZoneKind.SETTLED:
                     # 区域法术的"对谁"不由目标列表决定，由几何决定；而几何里有一项
                     # 施放时才定：贴面立方（"originating from you"）朝哪边展开。
                     # 不投影出去，面板只能把它当成"选个目标"的普通法术——雷鸣波
@@ -1373,9 +1373,9 @@ class CombatViewMixin:
                     row["range_base"] = int(effect["range"])
                 if effect.get("resist_choice"):
                     row["resist_choice"] = list(effect["resist_choice"])
-                if effect["mode"] == "triggered_damage":
+                if shape.window is Window.ON_HIT:
                     row["trigger_target_id"] = trigger["target_id"]
-                if effect["mode"] == "spell_attack":
+                if shape.resolution is Resolution.ATTACK:
                     # Lucky is a feat resource, so it never appears in the
                     # actor's class-resource rows; ask the same authoritative
                     # pool lookup the attack/death-save declarations use.
@@ -1399,7 +1399,13 @@ class CombatViewMixin:
                 # `class_refs` 里的 Wizard，不是 `school == evocation`。
                 row["overchannel_available"] = bool(
                     max_slot and effect.get("damage")
-                    and effect["mode"] in {"spell_attack", "saving_throw", "automatic_damage"}
+                    # 三格：攻击、豁免、自动伤害。区域不在这里，而
+                    # `validation_spells` 的同类判断要把区域收进来再单独验
+                    # "是否即时结算"——两者问的不是同一个问题：那边问"这条
+                    # 规则能不能用"，这里问"面板要不要显示这个按钮"。
+                    and shape.resolution in {
+                        Resolution.ATTACK, Resolution.SAVE, Resolution.AUTOMATIC,
+                    }
                     and OVERCHANNEL_SPELL_CLASS in spell["class_refs"]
                     and eligible_slots
                 )
