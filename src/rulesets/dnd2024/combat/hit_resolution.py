@@ -733,8 +733,8 @@ class CombatHitResolutionMixin:
         frenzy/brutal 住在这一击的意图里（`_attack_state_riders`）——而这条
         住在施法者当前的 `conditions` 里，随状态消失而消失，不需要第二个时钟。
 
-        骰式是盖章时就烤好的字符串（几环已经折进去了）：这里在每一次攻击上
-        跑，读实例是唯一正确的来源，回查目录就会让"升环的 3d4"退回成 1d4。
+        骰式在盖章时照抄进状态实例：这里在每一次攻击上跑，直接读实例即可，
+        不需要在命中路径回查法术目录。
         """
 
         kind = rider_attack_kind(weapon)
