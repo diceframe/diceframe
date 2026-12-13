@@ -33,6 +33,7 @@ import ActionDock, { type DockTab } from './hud/ActionDock.vue'
 import ActionTile from './hud/ActionTile.vue'
 import Battlefield from './hud/Battlefield.vue'
 import UnarmedStrikeOptions from './UnarmedStrikeOptions.vue'
+import ItemTargetSelect from './ItemTargetSelect.vue'
 import CombatDecisionBanner from './CombatDecisionBanner.vue'
 import CombatTreasurePanel from './CombatTreasurePanel.vue'
 import MoveDock from './hud/MoveDock.vue'
@@ -210,6 +211,8 @@ const treasureResult = ref('')
 const selectedItemKey = ref('')
 const selectedItemTargetId = ref('')
 const explorationItemKey = ref('')
+// 探索态物品目标单开一个 ref：与法术的 explorationTargetId 是两件事。
+const explorationItemTargetId = ref('')
 const itemChoices = computed(() => {
   if (dockTab.value !== 'action' && dockTab.value !== 'bonus') return []
   return (itemAction.value?.items || []).filter(item => (
@@ -436,7 +439,7 @@ const aimedTargetId = computed(() => {
     case 'capability': return selectedCapability.value?.requires_target ? capabilityTargetId.value : ''
     case 'item': return selectedItem.value?.target === 'ally' ? selectedItemTargetId.value : ''
     case 'explore': return explorationTargetId.value
-    case 'explore_item': return ''
+    case 'explore_item': return explorationItem.value?.target === 'ally' ? explorationItemTargetId.value : ''
     default: return ''
   }
 })
@@ -607,7 +610,7 @@ const canStageDock = computed(() => {
     case 'item': return Boolean(selectedItem.value
       && (selectedItem.value.target !== 'ally' || selectedItemTargetId.value))
     case 'explore': return Boolean(explorationSpellRef.value && explorationSlotValid.value)
-    case 'explore_item': return Boolean(explorationItem.value)
+    case 'explore_item': return Boolean(explorationItem.value && (explorationItem.value.target !== 'ally' || explorationItemTargetId.value))
     case 'move': return grid.isGrid ? Boolean(grid.selectedCell) : Boolean(movementDistance.value)
     default: return false
   }
@@ -833,6 +836,9 @@ function resetSelections(): void {
   selectedItemTargetId.value = keepOrFirst(
     selectedItemTargetId.value, itemAction.value?.targets || [],
   )
+  explorationItemTargetId.value = keepOrFirst(
+    explorationItemTargetId.value, explorationItemAction.value?.targets || [],
+  )
   if (!itemChoices.value.some(item => itemDockRef(item) === selectedItemKey.value)) {
     selectedItemKey.value = itemDockRef(itemChoices.value[0])
   }
@@ -887,6 +893,7 @@ function clearGameScopedState(): void {
   selectedSpellRef.value = ''
   selectedItemKey.value = ''
   selectedItemTargetId.value = ''
+  explorationItemTargetId.value = ''
   selectedFormRef.value = ''
   formMode.value = 'assume'
   explorationItemKey.value = ''
@@ -1075,11 +1082,17 @@ function stageExplorationItem(): void {
   const actionPayload = explorationItemAction.value
   const item = explorationItem.value
   if (!actionPayload || !item) return
-  stage({
+  const payload: JsonObject = {
     type: 'exploration.activate_item',
     actor_id: String(actionPayload.actor_id || ''),
     item_ref: itemDockRef(item),
-  })
+  }
+  // 与战斗侧 stageItem 同一条规则：声明 ally 的物品必须带"给谁"。
+  if (item.target === 'ally') {
+    if (!explorationItemTargetId.value) return
+    payload.target_id = explorationItemTargetId.value
+  }
+  stage(payload)
 }
 
 function stageMove(): void {
@@ -1591,13 +1604,7 @@ onMounted(() => {
                     </option>
                   </select>
                 </label>
-                <label v-if="selectedItem?.target === 'ally'">{{ copy.target }}
-                  <select v-model="selectedItemTargetId">
-                    <option v-for="targetItem in itemAction.targets" :key="targetItem.actor_id" :value="targetItem.actor_id">
-                      {{ targetItem.name }} · {{ targetItem.hp }}/{{ targetItem.max_hp }} HP
-                    </option>
-                  </select>
-                </label>
+                <ItemTargetSelect v-if="selectedItem?.target === 'ally'" v-model:target="selectedItemTargetId" :label="copy.target" :targets="itemAction.targets" />
               </template>
             </div>
 
@@ -1682,6 +1689,7 @@ onMounted(() => {
                   </option>
                 </select>
               </label>
+              <ItemTargetSelect v-if="explorationItem?.target === 'ally'" v-model:target="explorationItemTargetId" :label="copy.target" :targets="explorationItemAction.targets" />
             </div>
 
             <MoveDock

@@ -383,27 +383,36 @@ def test_exploration_potion_activation_heals_without_touching_spell_slots() -> N
     assert not any(e["type"] == "counterspell" for e in resolved["events"])
 
 
-def test_exploration_rejects_non_potions_and_non_self_targets() -> None:
+def test_exploration_rejects_non_party_targets() -> None:
+    """The rejection that replaced "only the user" is "not a party member".
+
+    ``item_type`` no longer decides legality (IT-4a): a healing effect is
+    mechanically the same whether it is carried in a vial or a charm.  What
+    still decides it is who the effect lands on -- and an id that is not in
+    the party is refused before ``_canonical_of`` can answer a different
+    question.
+
+    The order matters and mirrors combat: an item that declares ``target:
+    "self"`` is refused for aiming elsewhere at all, so the party check is
+    only reachable for an item that declares ``ally``.
+    """
+
     runtime, sheet = _runtime_sheet()
-    _install_item(runtime, _potion())
-    _install_item(runtime, _wand())
-    _carry(sheet, {POTION: 1, WAND: 1})
+    ally_potion = _potion()
+    ally_potion["id"] = "potion_for_ally"
+    ally_potion["activation"] = {**ally_potion["activation"], "target": "ally"}
+    ally_ref = _install_item(runtime, ally_potion)
+    _carry(sheet, {ally_ref: 1})
     _reconcile(runtime, sheet)
     instance = _instance(sheet)
     engine = Dnd2024ExplorationEngine(runtime.load_bundle("en"), "en")
     sheet["ruleset_character"]["resources"]["hp"] = 5
 
-    with pytest.raises(ExplorationIntentError, match="healing potions"):
-        engine._validate(instance, {
-            "intent_id": "wand-outside", "type": "exploration.activate_item",
-            "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
-            "item_ref": WAND,
-        })
-    with pytest.raises(ExplorationIntentError, match="target the user"):
+    with pytest.raises(ExplorationIntentError, match="party member"):
         engine._validate(instance, {
             "intent_id": "potion-other", "type": "exploration.activate_item",
             "expected_version": 0, "submitted_by": "gm", "actor_id": "player:gm",
-            "target_id": "player:other", "item_ref": POTION,
+            "target_id": "player:other", "item_ref": ally_ref,
         })
 
 

@@ -53,7 +53,6 @@ from src.rulesets.dnd2024.field.eligibility import field_action_eligible
 from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
 from src.rulesets.dnd2024.items.activation import (
-    POTION_ITEM_TYPE,
     ItemActivationError,
     build_item_healing_event,
     validate_activation_declaration,
@@ -137,6 +136,12 @@ _ITEM_EVENT_FIELDS = {
 # 探索态没有敌方 actor；伤害/豁免/法术攻击模式的确定性结算需要敌对目标，
 # 第一阶段不支持——已知但非确定的法术走 narrative 分支（§32）。
 _SUPPORTED_EFFECT_MODES = frozenset({"healing", "buff"})
+
+#: ``item.activation.effect`` 里探索态**能机械结算**的 mode。与上面的法术
+#: 集合分开：法术的 ``buff`` 靠目录里的 condition 落地，物品没有那套目录，
+#: 所以这两个集合不是同一件事，只是当前恰好长得像。IT-4b 加 ``temp_hp``、
+#: IT-5 加 ``spell`` 时往这里加词，而不是回到 ``item_type`` 判断。
+_SUPPORTED_ACTIVATION_MODES = frozenset({"healing"})
 
 
 def _canonical_actor_id(value: Any) -> str:
@@ -417,13 +422,16 @@ class Dnd2024ExplorationEngine:
                 "type": "exploration.activate_item", "label": "Use an item",
                 "expected_version": int(state.get("version", 0) or 0),
                 "actor_id": actor_id, "items": items,
+                # 与法术那条同形：目标列表是前端的选人数据源。物品若声明
+                # ``target: "ally"``，没有它就连"给谁"都无从选起。
+                "targets": self._party_targets(instance),
             })
         return actions
 
     def _available_activation_items(
         self, instance: Any, actor_id: str, canonical: dict[str, Any],
     ) -> list[dict[str, Any]]:
-        """Project legally activatable held potions for the existing action dock."""
+        """Project legally activatable held items for the existing action dock."""
 
         payload = instance.get_character_sheet(actor_id.removeprefix("player:"))
         owned = owned_item_instances(payload, canonical)
@@ -447,9 +455,8 @@ class Dnd2024ExplorationEngine:
                 continue
             if declaration is None:
                 continue
-            if str(item.get("item_type") or "") != POTION_ITEM_TYPE:
-                continue
-            if declaration["target"] != "self":
+            mode = str((declaration.get("effect") or {}).get("mode") or "")
+            if mode not in _SUPPORTED_ACTIVATION_MODES:
                 continue
             if item_requires_attunement(self.bundle, item_ref) and instance_id not in attuned:
                 continue
@@ -723,7 +730,15 @@ class Dnd2024ExplorationEngine:
         self, instance: Any, intent: dict[str, Any], actor_id: str, uid: str,
         canonical: dict[str, Any],
     ) -> None:
-        """Out of combat only self-targeted healing potions are mechanical."""
+        """Validate an out-of-combat item activation against the combat rules.
+
+        The two engines answer the same question differently only where the
+        situation genuinely differs: combat pays action economy and measures
+        distance, exploration does neither.  Target legality is not one of
+        those differences -- a party member who is not dead is a legal target
+        in both places, and this boundary must not be the one that decides
+        healing is a solo activity.
+        """
 
         try:
             base_ref, _embedded = split_target(intent.get("item_ref"))
@@ -741,13 +756,25 @@ class Dnd2024ExplorationEngine:
             raise ExplorationIntentError(str(exc)) from None
         if declaration is None:
             raise ExplorationIntentError("item cannot be activated")
-        if str(item.get("item_type") or "") != POTION_ITEM_TYPE:
-            raise ExplorationIntentError("exploration item use is limited to healing potions")
-        if declaration["target"] != "self":
-            raise ExplorationIntentError("exploration item use can only target the user")
-        target_uid = str(intent.get("target_id") or actor_id).removeprefix("player:")
-        if target_uid != uid:
-            raise ExplorationIntentError("exploration item use can only target the user")
+        # 拦的是"探索层还不认识这个效果"，不是"这不是药水"。物品类型是分类，
+        # 效果 mode 才是机制边界——一件 wondrous 的治疗护符与一瓶药水在结算
+        # 上没有任何区别，按 item_type 拒绝等于让分类决定能不能玩。
+        mode = str((declaration.get("effect") or {}).get("mode") or "")
+        if mode not in _SUPPORTED_ACTIVATION_MODES:
+            raise ExplorationIntentError(
+                "this item has no exploration-safe activation effect"
+            )
+        target_id = str(intent.get("target_id") or actor_id)
+        if declaration["target"] == "self" and target_id != actor_id:
+            raise ExplorationIntentError("this item can only target its user")
+        # 顺序有意义：先确认目标是队伍成员，再看它是不是死的。反过来的话，
+        # 一个不存在的 id 会在 ``_canonical_of`` 里抛"施法目标不存在"，错误
+        # 信息指向施法而不是这次物品使用。
+        party_ids = {target["actor_id"] for target in self._party_targets(instance)}
+        if target_id not in party_ids:
+            raise ExplorationIntentError("item target must be a party member")
+        if "dead" in (self._canonical_of(instance, target_id).get("conditions") or {}):
+            raise ExplorationIntentError("item cannot target a dead actor")
         payload = instance.get_character_sheet(uid)
         # Consumables are taken from the backpack by apply, so only inventory
         # rows are an authoritative consumable stop; equipment refs are not.
@@ -1103,6 +1130,11 @@ class Dnd2024ExplorationEngine:
         node = formula_node_from_dice_formula(declaration["effect"]["healing"])
         healing, rolls = roll_damage_node(node, rng)
         healing = max(1, healing)
+        # 效果落在 ``target_id`` 身上，成本与扣件永远落在使用者身上。取目标的
+        # canonical 而不是使用者：读使用者的话，喂药会把自己治一遍，而队友的
+        # 血量从头到尾没被碰过——这正是本片要消掉的那一件事。
+        target_id = str(intent.get("target_id") or actor_id)
+        canonical = self._canonical_of(instance, target_id)
         resources = canonical.get("resources", {})
         before = int(resources.get("hp", 0) or 0)
         maximum_hp = int(resources.get("max_hp", 0) or 0)
@@ -1110,7 +1142,7 @@ class Dnd2024ExplorationEngine:
         blocked = "cannot_regain_hp" in conditions
         events.append(build_item_healing_event(
             item_ref=item_ref,
-            target_id=actor_id,
+            target_id=target_id,
             rolls=rolls,
             healing=healing,
             hp_before=before,
@@ -1120,7 +1152,7 @@ class Dnd2024ExplorationEngine:
         events.append({
             "type": "dnd2024.item.activated", "actor_id": actor_id,
             "item_ref": item_ref, "instance_id": instance_id,
-            "target_id": actor_id, "cost": declaration["cost"],
+            "target_id": target_id, "cost": declaration["cost"],
         })
         # 与战斗内同一语义、同一事件形状：效果结算完毕后才判定销毁。
         if spent is not None:

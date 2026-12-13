@@ -209,10 +209,11 @@ def test_builtin_dnd2024_inventory_and_locale_presentation_are_complete() -> Non
         # 21 = 7 个起源专长 + 13 个拆出的成长专长 + 双持客
         "feat": 21,
         "equipment_package": 33,
-        # 115 件凡俗物品 + 8 件魔法物品（IT-1 的 +1 护甲/盾牌/武器载体，
+        # 115 件凡俗物品 + 9 件魔法物品（IT-1 的 +1 护甲/盾牌/武器载体，
         # IT-2 的防护斗篷/抗性戒指/辟毒护符，IT-3a 的食人魔力量护手，
-        # IT-3b 的战法师魔杖 +1）
-        "item": 123,
+        # IT-3b 的战法师魔杖 +1，IT-4a 的治疗药水——第一件带 activation 的
+        # 打包物品，此前 123 件里一件都没有）
+        "item": 124,
         "tool": 32,
         "quick_character_preset": 6,
     }
