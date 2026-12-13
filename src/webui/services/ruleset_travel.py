@@ -259,6 +259,11 @@ def travel_context(
 
     A missing position is *not* defaulted: the resolver refuses an empty origin,
     so the failure stays a refusal with a code instead of a walk from nowhere.
+
+    The clock handed over is the *departure* time, so it carries whatever the
+    open scene still owes: a party standing in a scene leaves after paying for
+    it, and the number of travel days a walk crosses is counted from when it
+    actually starts.
     """
 
     if not travel:
@@ -267,7 +272,14 @@ def travel_context(
     return {
         **travel,
         "origin": str(fact_value(state, actor_location_fact_key(uid)) or "").strip(),
-        "start_minutes": clock_to_minutes(world_clock(state)),
+        # 「出发时刻」不是「现在」：停在场景里时，队伍还要先把那个场景的时间花掉
+        # 才能动身。段数按午夜切，起点算晚了会少掷一次——所以欠下的场景时间在
+        # 这里就计入，读钟点的地方（预览、裁决、提交）才会给出同一个答案。
+        # 只是记账，不推进时钟：真扣是在走路提交成功之后（``_settle_open_scene``），
+        # 一次被拒绝的旅程不该让世界老掉。
+        "start_minutes": (
+            clock_to_minutes(world_clock(state)) + _open_scene_minutes(instance)
+        ),
         "known_edges": _known_edges(state, travel),
         "resume": _resume(instance),
     }
@@ -299,6 +311,54 @@ def _resume(instance: Any) -> dict[str, Any] | None:
     except (TypeError, ValueError):
         return None
     return {"from": head, "to": tail, "walked_miles": walked}
+
+
+def _open_scene_minutes(instance: Any) -> int:
+    """The minutes the open scene still owes the clock, read from the snapshot.
+
+    A halt stops the clock at the minute the party got to, so the scene standing
+    there has not been billed yet -- it is a place they are standing in, and the
+    road that brought them there is already paid for.  The bill is settled by
+    the *next* walk out of that scene: see :func:`_settle_open_scene`.
+
+    From the snapshot, never from the request: how long a scene takes is a fact
+    about the content the table opened, and a client that could claim it could
+    also claim the scene was free.
+    """
+
+    journey = ruleset_runtime.state(instance).get("journey")
+    if not isinstance(journey, Mapping):
+        return 0
+    raw = journey.get("scene_minutes", 0)
+    # 写入口（``_apply_travel``）只肯接受非负整数，读到这里还是别的东西，
+    # 说明存档被手改过：不猜，按"没欠"处理，别让一次续走变成 500。
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 0:
+        return 0
+    return int(raw)
+
+
+def _settle_open_scene(
+    instance: Any, minutes: int, advance_adventure_world: Callable[[Any], Any] | None,
+) -> None:
+    """Charge the scene the halt left open, as its own step of the clock.
+
+    Separate from the walk on purpose: the party stands still for those minutes
+    before it starts walking again, so pushing them through the walk's own
+    advance would report a slower road and make ``travel.minutes`` -- the price
+    of the miles -- a lie.  ``advance_game_time`` is still the one door: what
+    came due during the scene comes due here, before the party moves.
+
+    The debt is spent, not marked: the walk that follows replaces the journey
+    snapshot wholesale (``_apply_travel``), so the new leg's own scene cost --
+    usually ``0`` -- is what the next reader sees.  A walk that fails rolls the
+    world back to its before-image, which puts the debt back.
+    """
+
+    if minutes <= 0:
+        return
+    advance_game_time(
+        instance, int(minutes), advance_adventure_world=advance_adventure_world,
+    )
 
 
 def _known_edges(state: Any, travel: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -364,7 +424,11 @@ def commit_travel(
         # 否则留下"时钟走了、人还在原地"的半程（回滚只还原世界，还原不了
         # 冒险进度已经跟着推进的那部分）。
         apply_ops_to_state(getattr(instance, "world_state", None), ops)
+    # 上一个停点欠下的场景时间在这一程开始时补扣。取值放在快照之后、写入之前：
+    # 先读快照不改变世界，扣费失败或走路失败都会连这笔账一起回滚。
+    owed = _open_scene_minutes(instance)
     try:
+        _settle_open_scene(instance, owed, advance_adventure_world)
         _write_world(instance, leg, uid, advance_adventure_world, ops)
         applied = runtime.apply_event_batch(instance, resolved["event_batch"])
         # 营地结算**必须**在时钟推进之后：倒下的队友是在旅途中间醒来的
@@ -383,6 +447,9 @@ def commit_travel(
         "applied": bool(applied.get("applied")),
         "duplicate": bool(applied.get("duplicate")),
         "clock": dict(world_clock(instance.world_state)),
+        # 这一程出发前替上一个停点补扣的场景时间。放在回执顶层而不是 ``journey``
+        # 里：它结算的是**上一程**留下的开放场景，不是这一程的行程字段。
+        "scene_settled": int(owed),
         "journey": {
             "segments": int(leg["segments"]),
             "rolled": int(leg.get("rolled", 0) or 0),

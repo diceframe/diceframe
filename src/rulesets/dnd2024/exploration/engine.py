@@ -1426,6 +1426,21 @@ class Dnd2024ExplorationEngine:
         )
         if halt is not None:
             journey["halt"] = halt
+        # 停点欠下的场景时间。停的那一刻不结算（时钟只走到事发那一分钟），
+        # 所以这笔账必须跟着快照活下来，否则读档就再也补不回来。reducer 只记
+        # 账、不推进时钟：扣费是组合根的事，重放一条事件不该再动一次钟。
+        scene_minutes = event.get("scene_minutes", 0)
+        if (
+            isinstance(scene_minutes, bool)
+            or not isinstance(scene_minutes, int)
+            or scene_minutes < 0
+        ):
+            raise EventBatchError("journey scene minutes are invalid")
+        if halt is None and scene_minutes:
+            # 没有停点就没有场景：一次走到终点的旅程不该欠任何人时间。
+            raise EventBatchError("a completed walk cannot owe scene minutes")
+        # 总是有这个键，理由与 ``halt`` 相同：读者不必区分"没欠"与"旧存档"。
+        journey["scene_minutes"] = int(scene_minutes)
         snapshot["ruleset_state"]["journey"] = journey
 
     def _companion_canonical(self, snapshot: dict[str, Any], companion_id: str) -> dict[str, Any]:
