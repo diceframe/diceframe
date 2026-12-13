@@ -22,6 +22,7 @@ describe('Slice S2 Play shell components', () => {
         gmLabel: '主持',
         showCollapse: true,
         anyPanelOpen: true,
+        showWorkspaceNav: true,
       },
       global: { plugins: [i18n] },
     })
@@ -32,11 +33,19 @@ describe('Slice S2 Play shell components', () => {
     await wrapper.find('[data-testid="play-party-toggle"]').trigger('click')
     expect(wrapper.emitted('toggleParty')).toHaveLength(1)
 
+    await wrapper.find('[data-testid="play-rail-nav-characters"]').trigger('click')
+    await wrapper.find('[data-testid="play-rail-nav-content"]').trigger('click')
+    await wrapper.find('[data-testid="play-rail-nav-management"]').trigger('click')
+    expect(wrapper.emitted('navigateWorkspace')).toEqual([['characters'], ['content'], ['management']])
+
     await wrapper.find('[data-testid="play-dock-mirror-toggle"]').trigger('click')
     expect(wrapper.emitted('toggleDockSide')).toHaveLength(1)
+
+    await wrapper.setProps({ showWorkspaceNav: false })
+    expect(wrapper.find('[data-testid="play-rail-nav-characters"]').exists()).toBe(false)
   })
 
-  it('renders PlayTopHud with projected multi-ruleset turn strip', () => {
+  it('renders PlayTopHud with projected multi-ruleset turn strip', async () => {
     const wrapper = mount(PlayTopHud, {
       props: {
         detail: {
@@ -64,7 +73,7 @@ describe('Slice S2 Play shell components', () => {
         cinemaLabel: '影院',
         cinemaToggleTitle: '切换影院',
       },
-      global: { plugins: [i18n], stubs: { PortraitImage: true, ThemeToggle: true } },
+      global: { plugins: [i18n], stubs: { PortraitImage: true } },
     })
 
     expect(wrapper.find('.df-play-hud__title').text()).toBe('阿卡姆迷雾')
@@ -72,6 +81,10 @@ describe('Slice S2 Play shell components', () => {
     expect(actors).toHaveLength(2)
     expect(actors[0].classes()).toContain('is-active')
     expect(actors[1].classes()).toContain('is-submitted')
+
+    await wrapper.setProps({ isPlayer: true })
+    expect(wrapper.find('[data-testid="play-theme-toggle"]').exists()).toBe(true)
+    expect(wrapper.find('.theme-toggle').exists()).toBe(false)
   })
 
   it('renders ActorSummaryCard with 3 ruleset-agnostic recessed tiles and resource chips', () => {

@@ -5,7 +5,6 @@ import type { GameDetail, Player, RuleMeta, RulesetGameplayView, TableTurnStripI
 import { UI_LOCALES, uiLocaleLabel, type Locale } from '@/i18n'
 import { useLocale } from '@/composables/useLocale'
 import PortraitImage from '@/components/PortraitImage.vue'
-import ThemeToggle from '@/components/ThemeToggle.vue'
 
 const props = defineProps<{
   detail?: GameDetail | null
@@ -185,8 +184,6 @@ function onLocaleSelect(event: Event) {
       >
         <HelpCircle :size="15" />
       </button>
-
-      <ThemeToggle v-if="props.isPlayer" />
     </div>
   </header>
 </template>

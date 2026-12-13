@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronLeft, ChevronRight, PanelLeft, PanelRight } from 'lucide-vue-next'
+import { BookOpen, ChevronLeft, ChevronRight, PanelLeft, PanelRight, SlidersHorizontal, UserRound } from 'lucide-vue-next'
 import { useLocale } from '@/composables/useLocale'
 import MedallionIcon from '@/components/ui/MedallionIcon.vue'
 import type { PlayDockSide } from './types'
+
+export type PlayRailWorkspaceTarget = 'characters' | 'content' | 'management'
 
 const props = defineProps<{
   dockSide: PlayDockSide
@@ -19,6 +21,7 @@ const props = defineProps<{
   gmLabel: string
   showCollapse: boolean
   anyPanelOpen: boolean
+  showWorkspaceNav?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,6 +31,7 @@ const emit = defineEmits<{
   toggleGm: []
   toggleCollapse: []
   toggleDockSide: []
+  navigateWorkspace: [target: PlayRailWorkspaceTarget]
 }>()
 
 const { t } = useLocale()
@@ -130,6 +134,53 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
     </div>
 
     <div class="df-play-rail__footer">
+      <div v-if="props.showWorkspaceNav" class="df-play-rail__shortcuts">
+        <button
+          type="button"
+          class="df-play-rail__item df-play-rail__utility df-play-rail__shortcut"
+          data-df-ui="button"
+          data-testid="play-rail-nav-characters"
+          :title="t('navCharacters')"
+          :aria-label="t('navCharacters')"
+          @click="emit('navigateWorkspace', 'characters')"
+        >
+          <span class="df-play-rail__medallion df-play-rail__medallion--shortcut" aria-hidden="true">
+            <UserRound :size="14" />
+          </span>
+          <span class="df-play-rail__label">{{ t('navCharacters') }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="df-play-rail__item df-play-rail__utility df-play-rail__shortcut"
+          data-df-ui="button"
+          data-testid="play-rail-nav-content"
+          :title="t('navContent')"
+          :aria-label="t('navContent')"
+          @click="emit('navigateWorkspace', 'content')"
+        >
+          <span class="df-play-rail__medallion df-play-rail__medallion--shortcut" aria-hidden="true">
+            <BookOpen :size="14" />
+          </span>
+          <span class="df-play-rail__label">{{ t('navContent') }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="df-play-rail__item df-play-rail__utility df-play-rail__shortcut"
+          data-df-ui="button"
+          data-testid="play-rail-nav-management"
+          :title="t('navManagement')"
+          :aria-label="t('navManagement')"
+          @click="emit('navigateWorkspace', 'management')"
+        >
+          <span class="df-play-rail__medallion df-play-rail__medallion--shortcut" aria-hidden="true">
+            <SlidersHorizontal :size="14" />
+          </span>
+          <span class="df-play-rail__label">{{ t('navManagement') }}</span>
+        </button>
+      </div>
+
       <button
         type="button"
         class="df-play-rail__item df-play-rail__utility"
@@ -160,6 +211,8 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
   height: 100%;
   padding: 10px 4px 12px;
   gap: 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--df-surface-2) 90%, var(--df-canvas)),
@@ -167,6 +220,9 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
   );
   border-right: 1px solid var(--df-border-soft);
   z-index: 6;
+}
+.df-play-rail::-webkit-scrollbar {
+  display: none;
 }
 
 .df-play-rail.is-right {
@@ -204,7 +260,35 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
 .df-play-rail__footer {
   margin-top: auto;
   padding-top: 8px;
+  gap: 6px;
   border-top: 1px solid var(--df-border-soft);
+}
+
+.df-play-rail__shortcuts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--df-border-soft) 72%, transparent);
+}
+
+.df-play-rail__shortcut {
+  padding: 3px 2px;
+  gap: 3px;
+}
+
+.df-play-rail__medallion--shortcut {
+  width: 28px;
+  height: 28px;
+  border: 1px solid color-mix(in srgb, var(--df-border-soft) 90%, transparent);
+  background: color-mix(in srgb, var(--df-surface-2) 72%, transparent);
+}
+
+.df-play-rail__shortcut:hover .df-play-rail__medallion--shortcut {
+  border-color: color-mix(in srgb, var(--df-accent) 56%, var(--df-border-soft));
+  color: var(--df-accent-strong);
 }
 
 .df-play-rail__item {

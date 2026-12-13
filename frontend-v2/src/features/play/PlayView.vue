@@ -19,7 +19,7 @@ import RoomPasswordDialog from '@/features/play/RoomPasswordDialog.vue'
 import GameTimeline from '@/components/GameTimeline.vue'
 import ActionComposer from '@/components/ActionComposer.vue'
 import PlayTopHud from '@/features/play/shell/PlayTopHud.vue'
-import PlayVerticalRail from '@/features/play/shell/PlayVerticalRail.vue'
+import PlayVerticalRail, { type PlayRailWorkspaceTarget } from '@/features/play/shell/PlayVerticalRail.vue'
 import { readPlayDockSide, writePlayDockSide, type PlayDockSide } from '@/features/play/shell/types'
 import { useTheme } from '@/composables/useTheme'
 import RunFinalePanel from '@/features/play/run-story/RunFinalePanel.vue'
@@ -83,6 +83,11 @@ defineOptions({ name: 'PlayView' })
 const route = useRoute(), router = useRouter()
 const isPlayer = computed(() => !!(route.query.user || route.query.share))
 function goBack() { router.push({ name: 'overview' }) }
+function navigateWorkspace(target: PlayRailWorkspaceTarget) {
+  if (target === 'characters') router.push({ name: 'characters' })
+  else if (target === 'content') router.push({ name: 'library' })
+  else router.push({ name: 'settings' })
+}
 
 const game = useGame()
 usePlayReactions(game)
@@ -860,12 +865,14 @@ function onPlayKeydown(event: KeyboardEvent) {
         :gm-label="workspaceCopy.title"
         :show-collapse="characterDocked"
         :any-panel-open="Boolean(desktopDock)"
+        :show-workspace-nav="!isPlayer"
         @toggle-character="exitCinemaAnd(toggleCharacterEntry)"
         @toggle-party="exitCinemaAnd(togglePartyEntry)"
         @open-scene="openScenePanel"
         @toggle-gm="exitCinemaAnd(toggleRailPanel)"
         @toggle-collapse="toggleDesktopCollapse"
         @toggle-dock-side="togglePlayDockSide"
+        @navigate-workspace="navigateWorkspace"
       />
       <aside class="play-sidebar-drawer" data-testid="play-character-dock" :class="{ open: sidebarOpen, docked: characterDocked }" :aria-hidden="!characterDocked && !sidebarOpen" :inert="!characterDocked && !sidebarOpen || undefined">
         <GameSidebar

@@ -545,16 +545,6 @@
   min-width: 0;
 }
 
-.quick-actions {
-  display: flex;
-  gap: 6px;
-  overflow: auto;
-}
-
-.quick-actions button {
-  white-space: nowrap;
-}
-
 .composer-row {
   display: grid;
   grid-template-columns: minmax(0,1fr) 92px;
@@ -1499,12 +1489,6 @@ body.light .round-divider {
   background: radial-gradient(circle at 35% 28%, var(--df-accent-strong), var(--df-accent) 52%, var(--df-surface-2));
 }
 
-.quick-actions button {
-  border-color: color-mix(in srgb, var(--df-interactive) 34%, transparent);
-  color: var(--df-interactive-strong);
-  background: color-mix(in srgb, var(--df-interactive) 8%, var(--df-control-bg));
-}
-
 .composer-row textarea {
   border-color: color-mix(in srgb, var(--df-interactive) 36%, var(--df-border-soft));
   background: var(--df-control-bg);
@@ -2221,7 +2205,7 @@ body.light .play-eyebrow, body.light .play-titleblock p, body.light .game-sideba
   color: var(--df-text-muted);
 }
 
-body.light .play-toolbar button, body.light .play-back, body.light .quick-actions button {
+body.light .play-toolbar button, body.light .play-back {
   border-color: var(--df-border-soft);
   color: var(--df-text-secondary);
   background: var(--df-control-bg);

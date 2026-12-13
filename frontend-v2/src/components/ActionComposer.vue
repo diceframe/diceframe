@@ -364,41 +364,7 @@ onUnmounted(() => {
 .composer-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto; }
 .quick-actions-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 34px; min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 12px; line-height: 1; white-space: nowrap; color: var(--df-interactive-strong); border-color: color-mix(in srgb, var(--df-interactive) 36%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 9%, var(--df-control-bg)); }
 .composer { container: action-composer / inline-size; }
-.composer .quick-actions {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
-  margin-bottom: 8px;
-  padding: 4px;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.composer .quick-actions.is-generated { flex-wrap: wrap; max-height: 176px; }
-.composer .quick-actions::-webkit-scrollbar { width: 6px; height: 6px; }
-.composer .quick-actions button {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 8px 12px;
-  border-radius: 999px;
-  font-size: 14px;
-  line-height: 1.4;
-  text-align: start;
-  white-space: normal;
-}
-.composer .quick-actions button > svg { flex: none; color: currentColor; }
 .quick-action-label { min-width: 0; overflow-wrap: anywhere; }
-.composer .quick-actions button:focus-visible { outline: 2px solid var(--df-interactive); outline-offset: 2px; }
-@container action-composer (max-width: 480px) {
-  .composer .quick-actions:not(.is-generated) { gap: 4px; }
-  .composer .quick-actions:not(.is-generated) button { flex: 1 1 0; justify-content: center; gap: 4px; padding-inline: 4px; font-size: 12px; }
-  .composer .quick-actions.is-generated button { flex-basis: 100%; border-radius: var(--df-radius-md); }
-}
 
 .composer .composer-row {
   grid-template-columns: minmax(0, 1fr);
