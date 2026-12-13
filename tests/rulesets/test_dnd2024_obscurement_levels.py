@@ -232,14 +232,14 @@ def _zones(instance) -> dict:
 def _zone(engine, instance, *, spell_ref="spell:fog_cloud", caster="player:gm",
           origin: int = 0, radius: int = 20, magical: bool = False,
           level: str = "heavily", concentration: bool = True,
-          rounds: int = 10, zone_id: str = "z1") -> None:
+          zone_id: str = "z1") -> None:
     """Write one zone through the real reducer, the way a cast would."""
 
     _inject(engine, instance, [{
         "type": "dnd2024.zone.created", "zone_id": zone_id, "kind": "sphere",
         "level": level, "origin": origin, "radius_ft": radius,
         "magical": magical, "spell_ref": spell_ref, "caster_id": caster,
-        "concentration": concentration, "rounds_left": rounds,
+        "concentration": concentration,
     }])
 
 
@@ -310,19 +310,6 @@ def test_concentration_loss_removes_only_that_casters_zone() -> None:
         "reason": "test",
     }])
     assert set(_zones(instance)) == {"theirs"}
-
-
-def test_a_zone_expires_when_its_rounds_run_out() -> None:
-    engine, instance = _combat()
-    _zone(engine, instance, rounds=1, zone_id="short")
-    _zone(engine, instance, rounds=5, zone_id="long")
-    _inject(engine, instance, [{
-        "type": "dnd2024.turn.advanced", "actor_id": "player:gm",
-        "previous_actor_id": "player:gm", "round": 2, "turn_index": 0,
-        "economy": {},
-    }])
-    assert "short" not in _zones(instance)
-    assert "long" in _zones(instance)
 
 
 def test_darkvision_downgrades_nonmagical_heavy_to_light() -> None:

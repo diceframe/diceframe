@@ -326,6 +326,60 @@ def test_launcher_rechecks_the_self_signed_fingerprint_after_a_live_switch(tmp_p
     assert payload["null_cert"] is False
 
 
+@pytest.mark.skipif(os.name != "nt", reason="启动器只能在 Windows 上用 csc 编译")
+def test_app_window_pins_the_self_signed_spki_only_when_the_fingerprint_matches(tmp_path):
+    """应用窗口用 --ignore-certificate-errors-spki-list 在网络层信任本机自签证书。
+
+    子资源（主样式表）偶发在证书错误路径上丢失、页面无样式渲染；按公钥固定后所有请求都
+    不再进入该路径。必须与 Chromium 的 SPKI 格式一致（base64(SHA-256(SPKI DER))），
+    且只在 server.crt 与 fingerprint.txt 一致时生效（fail-closed）。
+    """
+    import base64
+    import hashlib
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    exe = tmp_path / "DiceFrame.exe"
+    _compile_launcher(exe)
+    data = tmp_path / "data"
+    cert = SelfSignedCertificateProvider(CertificateStore(data)).prepare()
+    (data / "config.json").write_text('{"tls_mode": "self_signed"}', encoding="utf-8")
+    loaded = x509.load_pem_x509_certificate(Path(cert.cert_path).read_bytes())
+    spki_der = loaded.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    expected = base64.b64encode(hashlib.sha256(spki_der).digest()).decode("ascii")
+
+    script = (
+        "$t = [Reflection.Assembly]::LoadFile($env:LAUNCHER_EXE).GetType('DiceFrameLauncher');"
+        "$f = [Reflection.BindingFlags]'NonPublic,Static';"
+        "$t.GetField('launcherDataDir', $f).SetValue($null, $env:DATA_DIR);"
+        "$spki = $t.GetMethod('PinnedCertificateSpkiHash', $f);"
+        "$out = @{ pinned = [string]$spki.Invoke($null, @()) };"
+        "Set-Content -LiteralPath (Join-Path $env:DATA_DIR 'certs/self-signed/fingerprint.txt')"
+        " -Value ('AB:' * 31 + 'AB') -NoNewline;"
+        "$out.mismatch = [string]$spki.Invoke($null, @());"
+        "Set-Content -LiteralPath (Join-Path $env:DATA_DIR 'config.json')"
+        " -Value '{\\\"tls_mode\\\": \\\"off\\\"}' -NoNewline;"
+        "$out.off = [string]$spki.Invoke($null, @());"
+        "$out | ConvertTo-Json -Compress"
+    )
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+        env={**os.environ, "LAUNCHER_EXE": str(exe), "DATA_DIR": str(data)},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    payload = json.loads(result.stdout)
+
+    assert payload["pinned"] == expected
+    # 证书与记录不一致、或不在 self_signed 模式：不写参数，退回证书错误事件校验。
+    assert payload["mismatch"] == ""
+    assert payload["off"] == ""
+
+
 def _serve_config(body: bytes, tls: ssl.SSLContext | None = None) -> tuple[HTTPServer, int]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler 约定的方法名

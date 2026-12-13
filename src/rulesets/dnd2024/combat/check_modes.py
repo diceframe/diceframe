@@ -2,12 +2,15 @@
 from __future__ import annotations
 from src.engine.modules import ruleset_runtime
 
-from typing import Any
+from typing import Any, Mapping
 
 from src.engine.modules.check_modes import scoped
 
 from ..features.feat_parameters import grapple_attack_advantage
+from .flanking import flanking_source
 from .obscurement import SENSE_KINDS
+from .primitives import rider_attack_kind
+from src.rulesets.dnd2024.options import option_values_from_state
 
 
 def context_id(engine: Any, instance: Any) -> str:
@@ -71,7 +74,7 @@ def damage_roll_penalty(
 
 
 def condition_flags(
-    registry: dict[str, dict[str, Any]], conditions: dict[str, Any],
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Aggregate the registry-declared mechanical flags a condition set carries.
 
@@ -455,10 +458,17 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
 
 
 def policy(engine: Any, instance: Any, uid: str) -> dict:
-    combat = ruleset_runtime.read_state(instance).get("combat", {})
+    state = ruleset_runtime.read_state(instance)
+    combat = state.get("combat", {})
+    # 预览循环是"每种武器 × 每个目标"一条，逐个读选项会把整份状态拷贝同样多次。
+    options = option_values_from_state(state)
     scope = context_id(engine, instance)
-    result = {"kind": "d20_keep_high_low", "scope": "combat_attack", "context_id": scope,
-              "blocked_reason": "", "previews": []}
+    # 显式注解：让 ``previews`` 保持 list 语义。不注解时 mypy 会从
+    # ``[]`` 与其它 str 值联合推断出 ``Sequence[str]``，append 就报错。
+    result: dict[str, Any] = {
+        "kind": "d20_keep_high_low", "scope": "combat_attack", "context_id": scope,
+        "blocked_reason": "", "previews": [],
+    }
     if combat.get("status") != "active":
         result["blocked_reason"] = "combat_required"
         return result
@@ -495,8 +505,17 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                     continue
                 profile = engine._declared_attack(actor, intent)
                 distance = engine._distance(combat, actor_id, target["actor_id"])
+                target_view = engine._actor_view(instance, combat, target["actor_id"])
+                # 预览与结算必须问同一个函数：夹击在这里算出来，结算走
+                # ``_attack_check_mode``，两处都调 ``flanking_source``。
+                flanking = flanking_source(
+                    engine, instance, combat, actor, target_view,
+                    melee=rider_attack_kind(profile) != "ranged_weapon",
+                    options=options,
+                )
                 result["previews"].append({"weapon_ref": weapon["weapon_ref"], "target_id": target["actor_id"],
                     "label": f"{weapon.get('name') or weapon['weapon_ref']} → {target.get('name') or target['actor_id']}",
-                    **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]),
-                                  engine.attack_range_disadvantage(profile, distance), combat=combat)})
+                    **attack_mode(engine, instance, actor, target_view,
+                                  engine.attack_range_disadvantage(profile, distance),
+                                  extra_sources=tuple(flanking), combat=combat)})
     return result

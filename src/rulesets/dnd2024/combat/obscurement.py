@@ -149,6 +149,10 @@ def _theater_reach_ft(zone: Mapping[str, Any]) -> int:
 
     if zone_shape(zone) == "line":
         return int(zone.get("length_ft") or 0)
+    if zone_shape(zone) == "wall":
+        # 墙以给出的点为中心展开，所以一维上只认半个身长。一维没有"哪一侧"，
+        # 正反面在这里表达不出来——这是投影的极限，记下来而不是假装算到了。
+        return int(zone.get("length_ft") or 0) // 2
     size = zone_size_ft(zone)
     if zone_shape(zone) != "cube":
         return size
@@ -157,18 +161,24 @@ def _theater_reach_ft(zone: Mapping[str, Any]) -> int:
     return size // 2
 
 
-def _zone_area(zone: Mapping[str, Any]) -> dict[str, Any]:
+def _zone_area(zone: Mapping[str, Any], *, reach_ft: int = 0) -> dict[str, Any]:
     """区域的形状字段，组装成几何层认识的那份 mapping。
 
-    形状字段整组带过去（含锥的方向、线的长宽、贴面立方的原点），否则区域在
+    形状字段整组带过去（含锥的方向、线的长宽、墙的哪一侧），否则区域在
     事件里是什么形状、读回来是另一个形状。两个调用方（问一个**生物**、问一个
     **格子**）共用这一份组装，不各写一次。
+
+    ``reach_ft`` 是**结算规则**要的那块地：墙的选定侧再往外多少尺（"within 10
+    feet of that side"）。它不是区域自己的属性，所以不进 ``area_geometry`` ——
+    同一条墙的 ``enter`` 要墙本身，``holder_turn_end`` 要墙加那 10 尺。
     """
 
     area = area_geometry(zone)
     area["shape"] = zone_shape(zone)
     area["size_ft"] = zone_size_ft(zone)
     area["origin_point"] = zone.get("origin_point")
+    if reach_ft > 0:
+        area["wall_reach_ft"] = int(reach_ft)
     return area
 
 
@@ -211,13 +221,21 @@ def zone_contains_cell(
     )
 
 
-def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: str) -> bool:
+def zone_contains(
+    combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: str, *,
+    reach_ft: int = 0,
+) -> bool:
     """Whether one actor is inside a zone, under the zone's own projection.
 
     ``theater_1d`` keeps the pre-grid model untouched: an origin on a line plus
     a reach.  ``grid_2d`` asks the board instead, so a fog cloud on a tactical
     map is judged by the token's footprint rather than by a coordinate the map
     never used.
+
+    ``reach_ft`` extends the judged ground on the zone's ``wall_side`` (see
+    ``_zone_area``).  A one-dimensional projection has no sides at all, so the
+    reach cannot apply there and two combatants "within 10 feet of that side"
+    are not distinguishable -- that limit is the projection's, not the wall's.
     """
 
     if zone_projection(zone) == GRID_PROJECTION:
@@ -227,7 +245,9 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
         except SpatialError:
             # A combatant with no spatial position is not somewhere in the area.
             return False
-        return area_intersects_position(board, _zone_area(zone), position)
+        return area_intersects_position(
+            board, _zone_area(zone, reach_ft=reach_ft), position,
+        )
     # 一维投影：位置是一条线上的一个数，和格坐标不是同一种东西，名字也不同。
     flat_position = int((combat.get("positions") or {}).get(str(actor_id), 0) or 0)
     origin = int(zone.get("origin", 0) or 0)
@@ -235,7 +255,8 @@ def zone_contains(combat: Mapping[str, Any], zone: Mapping[str, Any], actor_id: 
 
 
 def zone_members(
-    combat: Mapping[str, Any], zone: Mapping[str, Any], predicate=None,
+    combat: Mapping[str, Any], zone: Mapping[str, Any], predicate=None, *,
+    reach_ft: int = 0,
 ) -> list[str]:
     """Who is inside this area, in a stable order.
 
@@ -252,7 +273,7 @@ def zone_members(
     for actor_id in sorted(str(actor) for actor in roster):
         if predicate is not None and not predicate(actor_id):
             continue
-        if zone_contains(combat, zone, actor_id):
+        if zone_contains(combat, zone, actor_id, reach_ft=reach_ft):
             members.append(actor_id)
     return members
 

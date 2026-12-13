@@ -1,9 +1,9 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue'
 import type { JsonObject, RulesetCombatAction, RulesetGameplayView } from '@/api/types'
 import {
-  areaOverlay, battleDistance, gridCellKey, gridReachableCells, tokenAnchor, turnedApex,
-  UNTURNED_AREA_SHAPES,
-  type AreaOverlay, type BattleToken, type GridCell, type GridPoint,
+  areaOverlay, gridCellKey, gridReachableCells, movePriceFt, tokenAnchor,
+  turnedApex, UNTURNED_AREA_SHAPES,
+  type AreaOverlay, type BattleToken, type DiagonalRule, type GridCell, type GridPoint,
 } from './battleView'
 import { aimDegrees } from './spellAim'
 
@@ -56,12 +56,22 @@ export function useGridCombat(options: GridCombatOptions) {
   const isGrid = computed(() => Boolean(board.value))
   const cellSize = computed(() => Math.max(1, Number(board.value?.cell_size) || 5))
   const canMove = computed(() => isGrid.value && isOwnTurn.value && Boolean(moveAction.value))
+  /**
+   * The diagonal rule and the turn's diagonal count, both read off the move
+   * action: the server quotes them with the budget they price, so the hint and
+   * the gate cannot disagree.
+   */
+  const diagonalRule = computed<DiagonalRule>(() => ({
+    mode: String(moveAction.value?.diagonal_mode || 'flat'),
+    steps: Math.max(0, Number(moveAction.value?.diagonal_steps) || 0),
+  }))
   const reachable = computed<Set<string>>(() => (
     canMove.value && board.value
       ? gridReachableCells(
         board.value, tokens.value,
         String(combat.value?.current_actor_id || ''),
         Number(moveAction.value?.movement_remaining || 0),
+        diagonalRule.value,
       )
       : new Set<string>()
   ))
@@ -69,7 +79,7 @@ export function useGridCombat(options: GridCombatOptions) {
     const cell = selectedCell.value
     const mover = currentToken.value
     if (!cell || !mover || mover.coord.y === undefined) return 0
-    return battleDistance(mover.coord, cell, cellSize.value)
+    return movePriceFt(mover.coord, cell, cellSize.value, diagonalRule.value)
   })
   const dockCost = computed(() => `${moveCost.value} ${copy.value.feet}`)
   const moveRangeText = computed(() => (
@@ -208,7 +218,7 @@ export function useGridCombat(options: GridCombatOptions) {
   watch(placeable, (area) => { if (!area) clearPlacement() })
 
   return reactive({
-    selectedCell, board, isGrid, cellSize, canMove, reachable, moveCost,
+    selectedCell, board, isGrid, cellSize, canMove, reachable, moveCost, diagonalRule,
     dockCost, moveRangeText, moveHint, targetCellLabel,
     cellLabel, chooseCell, stageMove, moveSummary, reset, pruneInvalid,
     placingOrigin, originPoint, placeable, canPlace, placementArmed, overlay, aimFrom,

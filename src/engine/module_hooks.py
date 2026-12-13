@@ -105,6 +105,10 @@ AWAY_CONTROL_POLICY = "away_control_policy"  # str | None
 # Live private messages (uid -> list) and public table talk; callers may mutate.
 PRIVATE_LOG = "private_log"  # dict | None
 TABLE_TALK = "table_talk"
+# Spoken lines at the table (role-play and out-of-character); callers may mutate.
+# Distinct from TABLE_TALK: an utterance expects no answer and never enters the
+# turn log, while a table-talk exchange is a persisted question/answer pair.
+TABLE_SPEECH = "table_speech"
 # Read-only combat turn view (combat_state / combat_active / initiative_order /
 # initiative_current); read with ``combat_view``.
 COMBAT_VIEW = "combat_view"  # dict | None

@@ -353,6 +353,10 @@ def game_detail(
         "group_name": instance.group_name,
         "state": instance.state.value,
         "round_number": progression_state.round_value(instance),
+        # 本轮是否正在生成。前端据此先显示「GM 正在结算」，而不是让玩家点下去
+        # 才收到 409——先说清楚比事后解释便宜。只报"真在飞的回合"：一次发言或
+        # 一次存档这样的短暂写锁不算，否则界面会闪。
+        "processing": bool(instance.round_processing_in_flight()),
         "player_count": len(instance.players),
         "scene": module_hooks.narrative_view(instance)["scene"],
         "total_llm_calls": session_stats.total_llm_calls(instance),

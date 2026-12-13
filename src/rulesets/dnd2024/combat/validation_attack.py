@@ -686,6 +686,7 @@ class CombatValidationAttackMixin:
                     ability=self.attack_ability(actor, weapon),
                     declared_reckless=bool(reckless),
                     spend_luck=bool(intent.get("spend_luck")),
+                    melee=rider_attack_kind(weapon) != "ranged_weapon",
                 )
                 if any(
                     str(row.get("mode") or "") == "disadvantage"
