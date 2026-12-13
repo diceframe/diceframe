@@ -895,7 +895,7 @@ class Dnd2024Runtime:
         except (TypeError, ValueError) as exc:
             raise ValueError("professional character level is invalid") from exc
         if level <= 1:
-            rebuilt = builder.normalize_submission(character)["ruleset_character"]
+            rebuilt = builder.normalize_submission(character, keep_pool_records=True)["ruleset_character"]
             spell_choices = build.get("class_spell_choices") if isinstance(build, dict) else None
             try:
                 rebuilt = self._configure_class_spells(bundle, rebuilt, spell_choices)
