@@ -3232,12 +3232,10 @@ class WebAPI:
 
     @property
     def _travel_dependencies(self) -> ruleset_travel.TravelDependencies:
-        # Positional on purpose: the service documents each field, and this
-        # facade must not restate it in a second place that can drift.
+        # Positional on purpose so field docs live solely on TravelDependencies.
         return ruleset_travel.TravelDependencies(
             self._map_dependencies, self._load_rule_for_game, self._ruleset_registry, self._reg.save,
-            lambda instance: road_scenes_for_save(
-                instance, self._adventure_runtime_dependencies.resolve_binding))
+            lambda inst: road_scenes_for_save(inst, self._adventure_runtime_dependencies.resolve_binding))
 
     async def ruleset_travel_options(
         self, game_key: str, uid: str, is_gm: bool, *, transport: str = "foot", pace: str = "normal",
