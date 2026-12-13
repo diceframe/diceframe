@@ -717,3 +717,67 @@ async def api_combat_scheduler_advance(request: web.Request) -> web.Response:
         "REWRITE_IN_PROGRESS", "STALE_RUN",
     } else 400
     return web.json_response(result, status=status)
+
+
+async def api_say(request: web.Request) -> web.Response:
+    """Record one spoken line without resolving, advancing, or consuming anything.
+
+    Speech is not a question: ``kp-question`` reads a snapshot and refuses to
+    start while a round runs (``GAME_PROCESSING``), whereas a line spoken *during*
+    a round is the whole point of this channel. The service therefore never waits
+    on ``_process_lock`` to record the line -- it takes the write gate, appends,
+    and lets the round's own commit publish it. It only queues behind the lock to
+    save a line said when no round is running.
+    """
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, ValueError):
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    # A read-only Bot observes; it does not speak at the table. The access-control
+    # middleware already rejects this POST (``say`` is not in its read-only
+    # allow-list), so in practice a real bot never reaches these lines; the guard
+    # stays so widening that allow-list cannot silently let one speak.
+    if request.get("bot_surface") == "read_only":
+        return web.json_response(
+            error_payload(f"{_NS}.speech_bot_read_only", code="BOT_READ_ONLY"),
+            status=403,
+        )
+    if request.get("player_preview", False) and not request.get(
+        "player_delegate", False
+    ):
+        return web.json_response(
+            error_payload(f"{_NS}.preview_mode_forbidden", code="preview_mode_forbidden"),
+            status=403,
+        )
+    result = await api.say_at_table(
+        game_key,
+        str(request.get("user_id", "") or ""),
+        str(body.get("text", "") or ""),
+        str(body.get("mode", "") or "in_character"),
+        str(body.get("audience", "") or "table"),
+    )
+    # No broadcast yet on purpose. The client's SSE map has no
+    # `table_speech_changed` entry, and an unmapped event type falls back to a
+    # full refresh — every spoken line would refetch the whole game. The
+    # broadcast and its client-side scope entry must land together, in the PR
+    # that actually renders speech.
+    return web.json_response(result["payload"], status=result["status"])
+
+
+async def api_table_speech(request: web.Request) -> web.Response:
+    """Read the spoken lines this viewer may see, oldest first."""
+
+    api = _get_api(request)
+    game_key = request.match_info["game_key"]
+    inst = api.get_game_instance(game_key)
+    viewer_uid = str(request.get("user_id", "") or "")
+    is_gm = is_game_gm(
+        inst, viewer_uid, bool(request.get("owner_authenticated", False)),
+    )
+    result = await api.read_table_speech(game_key, viewer_uid, is_gm=is_gm)
+    return web.json_response(result["payload"], status=result["status"])
