@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#36201c"/>
+      <stop offset="52%" stop-color="#171b28"/>
+      <stop offset="100%" stop-color="#090e16"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#f28b50" stop-opacity="0.48"/>
+      <stop offset="68%" stop-color="#b8502e" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#b8502e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brass" x1="12%" y1="8%" x2="88%" y2="92%">
+      <stop offset="0%" stop-color="#f2d493"/>
+      <stop offset="32%" stop-color="#b88c46"/>
+      <stop offset="68%" stop-color="#7c5a29"/>
+      <stop offset="100%" stop-color="#d8b26a"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="15%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#f4f1e8"/>
+      <stop offset="50%" stop-color="#a8b4c4"/>
+      <stop offset="100%" stop-color="#4e5968"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="20%" y1="10%" x2="80%" y2="90%">
+      <stop offset="0%" stop-color="#7a2c26"/>
+      <stop offset="55%" stop-color="#471819"/>
+      <stop offset="100%" stop-color="#260e12"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="59" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="52" fill="url(#glow)"/>
+  <circle cx="64" cy="64" r="59" stroke="url(#brass)" stroke-width="6"/>
+  <circle cx="64" cy="64" r="53.5" stroke="#2c1f10" stroke-width="2"/>
+  <path d="M64 1 L68 6 L64 11 L60 6 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <path d="M64 117 L68 122 L64 127 L60 122 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <path d="M1 64 L6 60 L11 64 L6 68 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <path d="M117 64 L122 60 L127 64 L122 68 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <!-- Crossed sword behind shield -->
+  <path d="M35 31 L91 87 L85 93 L29 37 Z" fill="url(#steel)" stroke="#252c36" stroke-width="1.8"/>
+  <path d="M93 31 L37 87 L43 93 L99 37 Z" fill="url(#steel)" stroke="#252c36" stroke-width="1.8"/>
+  <path d="M81 95 L97 79 M31 79 L47 95" stroke="#e4be73" stroke-width="4.5" stroke-linecap="round"/>
+  <!-- Heater shield -->
+  <path d="M44 41 H84 V65 C84 81 74 91 64 96 C54 91 44 81 44 65 Z" fill="url(#shield)" stroke="url(#brass)" stroke-width="3.4" stroke-linejoin="round"/>
+  <path d="M64 46 V90 M49 62 H79" stroke="#e6c074" stroke-width="2.4" stroke-opacity="0.82"/>
+  <circle cx="64" cy="62" r="4.5" fill="#f7da96"/>
+  <!-- Embers -->
+  <circle cx="38" cy="52" r="1.8" fill="#ffb86c"/>
+  <circle cx="91" cy="56" r="1.6" fill="#ff9e5c"/>
+  <circle cx="86" cy="40" r="1.3" fill="#ffd98c"/>
+</svg>

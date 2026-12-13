@@ -1,18 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import {
-  ChevronLeft,
-  ChevronRight,
-  Compass,
-  HelpCircle,
-  Palette,
-  PanelLeft,
-  PanelRight,
-  Scale,
-  Shield,
-  Users,
-} from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, PanelLeft, PanelRight } from 'lucide-vue-next'
 import { useLocale } from '@/composables/useLocale'
+import { medallionUrl } from '@/lib/medallions'
 import type { PlayDockSide } from './types'
 
 const props = defineProps<{
@@ -38,8 +28,6 @@ const emit = defineEmits<{
   toggleGm: []
   toggleCollapse: []
   toggleDockSide: []
-  openTheme: []
-  openHelp: []
 }>()
 
 const { t } = useLocale()
@@ -84,7 +72,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
         @click="emit('toggleCharacter')"
       >
         <span class="df-play-rail__medallion" aria-hidden="true">
-          <Shield :size="15" />
+          <img :src="medallionUrl('character')" alt="" class="df-play-rail__medallion-img" width="34" height="34" />
         </span>
         <span class="df-play-rail__label">{{ props.characterLabel }}</span>
       </button>
@@ -100,7 +88,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
         @click="emit('toggleParty')"
       >
         <span class="df-play-rail__medallion" aria-hidden="true">
-          <Users :size="15" />
+          <img :src="medallionUrl('party')" alt="" class="df-play-rail__medallion-img" width="34" height="34" />
         </span>
         <span class="df-play-rail__label">{{ props.partyLabel }}</span>
       </button>
@@ -116,7 +104,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
         @click="emit('openScene')"
       >
         <span class="df-play-rail__medallion" aria-hidden="true">
-          <Compass :size="15" />
+          <img :src="medallionUrl('scene')" alt="" class="df-play-rail__medallion-img" width="34" height="34" />
         </span>
         <span class="df-play-rail__label">{{ props.sceneLabel }}</span>
       </button>
@@ -135,7 +123,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
       >
         <span v-if="props.gmPendingCount" class="df-play-rail__badge">{{ props.gmPendingCount }}</span>
         <span class="df-play-rail__medallion" aria-hidden="true">
-          <Scale :size="15" />
+          <img :src="medallionUrl('gm')" alt="" class="df-play-rail__medallion-img" width="34" height="34" />
         </span>
         <span class="df-play-rail__label">{{ props.gmLabel }}</span>
       </button>
@@ -151,39 +139,11 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
         :aria-label="mirrorTitle"
         @click="emit('toggleDockSide')"
       >
-        <span class="df-play-rail__medallion" aria-hidden="true">
-          <PanelRight v-if="props.dockSide === 'left'" :size="14" />
-          <PanelLeft v-else :size="14" />
+        <span class="df-play-rail__medallion df-play-rail__medallion--utility" aria-hidden="true">
+          <PanelRight v-if="props.dockSide === 'left'" :size="15" />
+          <PanelLeft v-else :size="15" />
         </span>
         <span class="df-play-rail__label">{{ t('playRailMirrorShort') }}</span>
-      </button>
-
-      <button
-        type="button"
-        class="df-play-rail__item df-play-rail__utility"
-        data-df-ui="button"
-        :title="t('openAppearancePanel')"
-        :aria-label="t('openAppearancePanel')"
-        @click="emit('openTheme')"
-      >
-        <span class="df-play-rail__medallion" aria-hidden="true">
-          <Palette :size="14" />
-        </span>
-        <span class="df-play-rail__label">{{ t('playRailThemeLabel') }}</span>
-      </button>
-
-      <button
-        type="button"
-        class="df-play-rail__item df-play-rail__utility"
-        data-df-ui="button"
-        :title="t('help')"
-        :aria-label="t('help')"
-        @click="emit('openHelp')"
-      >
-        <span class="df-play-rail__medallion" aria-hidden="true">
-          <HelpCircle :size="14" />
-        </span>
-        <span class="df-play-rail__label">{{ t('playRailHelpLabel') }}</span>
       </button>
     </div>
   </nav>
@@ -195,14 +155,14 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 64px;
-  min-width: 64px;
+  width: 66px;
+  min-width: 66px;
   height: 100%;
-  padding: 8px 5px;
-  gap: 6px;
+  padding: 10px 5px 12px;
+  gap: 8px;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--df-surface-2) 86%, var(--df-canvas)),
+    color-mix(in srgb, var(--df-surface-2) 90%, var(--df-canvas)),
     color-mix(in srgb, var(--df-surface-1) 96%, var(--df-canvas))
   );
   border-right: 1px solid var(--df-border-soft);
@@ -237,7 +197,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
 }
 
@@ -249,8 +209,8 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
 
 .df-play-rail__item {
   position: relative;
-  width: 54px;
-  padding: 6px 2px 5px;
+  width: 56px;
+  padding: 5px 2px 4px;
   border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
@@ -258,101 +218,128 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   cursor: pointer;
-  transition:
-    background-color var(--df-dur-quick, 180ms) ease,
-    border-color var(--df-dur-quick, 180ms) ease,
-    color var(--df-dur-quick, 180ms) ease,
-    box-shadow var(--df-dur-move, 240ms) ease;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease, transform 0.16s ease;
 }
 
 .df-play-rail__item:hover {
   color: var(--df-text);
-  background: color-mix(in srgb, var(--df-surface-3) 55%, transparent);
+  background: color-mix(in srgb, var(--df-surface-2) 68%, transparent);
+}
+
+.df-play-rail__item:hover .df-play-rail__medallion {
+  transform: scale(1.06);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--df-accent) 44%, transparent));
 }
 
 .df-play-rail__item.is-active {
   color: var(--df-accent-strong);
-  border-color: color-mix(in srgb, var(--df-accent) 62%, var(--df-border-soft));
-  background: radial-gradient(
-    circle at 50% 35%,
+  border-color: color-mix(in srgb, var(--df-accent) 52%, transparent);
+  background: linear-gradient(
+    180deg,
     color-mix(in srgb, var(--df-accent) 18%, var(--df-surface-2)),
-    color-mix(in srgb, var(--df-surface-1) 92%, transparent)
+    color-mix(in srgb, var(--df-accent) 7%, var(--df-surface-1))
   );
-  box-shadow:
-    inset 0 1px 0 rgba(255, 244, 212, 0.18),
-    0 0 16px color-mix(in srgb, var(--df-accent) 22%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.18);
+}
+
+.df-play-rail__item.is-active::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -5px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--df-accent-strong);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--df-accent) 70%, transparent);
+}
+
+.df-play-rail.is-right .df-play-rail__item.is-active::before {
+  left: auto;
+  right: -5px;
+  border-radius: 3px 0 0 3px;
 }
 
 .df-play-rail__medallion {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1.5px solid color-mix(in srgb, var(--df-accent) 34%, var(--df-border-soft));
-  background: radial-gradient(circle at 35% 28%, var(--df-surface-3), var(--df-control-bg) 82%);
-  color: var(--df-text-secondary);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.34);
-  transition: border-color 160ms ease, color 160ms ease, box-shadow 180ms ease;
+  transition: transform 0.18s ease, filter 0.18s ease, box-shadow 0.18s ease;
 }
 
-.df-play-rail__item:hover .df-play-rail__medallion {
-  color: var(--df-accent-strong);
-  border-color: color-mix(in srgb, var(--df-accent) 60%, var(--df-border-soft));
+.df-play-rail__medallion-img {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.42);
 }
 
 .df-play-rail__item.is-active .df-play-rail__medallion {
-  color: var(--df-accent-strong);
-  border-color: var(--df-accent-strong);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--df-accent) 44%, transparent);
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--df-accent) 62%, transparent));
+}
+
+.df-play-rail__medallion--utility {
+  width: 32px;
+  height: 32px;
+  border: 1px solid color-mix(in srgb, var(--df-accent) 36%, var(--df-border-soft));
+  background: radial-gradient(circle at 32% 28%, var(--df-surface-3), var(--df-surface-1));
 }
 
 .df-play-rail__label {
-  max-width: 50px;
+  font-size: 10.5px;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
 }
 
 .df-play-rail__badge {
   position: absolute;
-  top: 3px;
+  top: 2px;
   right: 4px;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--df-danger-strong);
-  color: #fff;
+  background: var(--df-accent);
+  color: var(--df-on-accent);
   font-size: 10px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 0 8px color-mix(in srgb, var(--df-danger-strong) 65%, transparent);
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 @media (max-width: 800px) {
   .df-play-rail {
-    flex-direction: row;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
     width: 100%;
     min-width: 0;
-    height: auto;
-    padding: 5px 8px;
+    height: calc(58px + env(safe-area-inset-bottom));
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+    flex-direction: row;
+    justify-content: space-around;
     border-right: none;
     border-left: none;
-    border-bottom: 1px solid var(--df-border-soft);
-    justify-content: space-between;
-    overflow-x: auto;
+    border-top: 1px solid var(--df-border-soft);
+    z-index: 48;
   }
   .df-play-rail__collapse,
-  .df-play-rail__utility {
+  .df-play-rail__footer {
     display: none;
   }
   .df-play-rail__primary {
@@ -360,23 +347,26 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
     justify-content: space-around;
     gap: 4px;
   }
-  .df-play-rail__footer {
-    display: none;
-  }
   .df-play-rail__item {
-    flex-direction: row;
+    flex: 1 1 0;
     width: auto;
-    padding: 4px 9px 4px 5px;
-    gap: 5px;
-    border-radius: 999px;
+    max-width: 78px;
+    padding: 3px 2px;
+    gap: 2px;
   }
-  .df-play-rail__medallion {
-    width: 24px;
-    height: 24px;
+  .df-play-rail__item.is-active::before {
+    top: -4px;
+    bottom: auto;
+    left: 16px;
+    right: 16px;
+    width: auto;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
   }
-  .df-play-rail__label {
-    max-width: 72px;
-    font-size: 11px;
+  .df-play-rail__medallion,
+  .df-play-rail__medallion-img {
+    width: 28px;
+    height: 28px;
   }
 }
 </style>

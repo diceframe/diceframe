@@ -15,7 +15,7 @@ interface Relation { npc_name?: string; tier?: string }
 interface Decision { title?: string; summary?: string; description?: string; round_number?: number }
 interface PlotTracker { quests?: Record<string, Quest>; relations?: Record<string, Relation>; decisions?: Array<Decision | string> }
 
-const props = defineProps<{ detail: GameDetail; player?: Player; privateMessages: PrivateMessage[]; map?: MapData | null; ruleMeta?: RuleMeta | null; collapsed?: boolean; docked?: boolean; portraitEditable?: boolean; showAdvancedCenter?: boolean }>()
+const props = defineProps<{ detail: GameDetail; player?: Player; privateMessages: PrivateMessage[]; map?: MapData | null; ruleMeta?: RuleMeta | null; collapsed?: boolean; docked?: boolean; hideMap?: boolean; portraitEditable?: boolean; showAdvancedCenter?: boolean }>()
 const emit = defineEmits<{ 'lore-click': [name: string]; 'open-map': []; 'toggle-sidebar': []; 'portrait-click': []; 'allocate-level-up': [attrs: Record<string, number>]; 'open-character-center': [] }>()
 const { locale, t } = useLocale()
 const scenePanelLabel = computed(() => scenePanelCopy(locale.value).title)
@@ -74,7 +74,7 @@ function perceptionKey(m: PrivateMessage | string, i: number) {
       </div>
     </details>
 
-    <details class="panel sidebar-disclosure sidebar-map">
+    <details v-if="!hideMap" class="panel sidebar-disclosure sidebar-map">
       <summary><SidebarRowIcon :icon="MapIcon" /><strong>{{ t('mapTitle') }}</strong></summary>
       <div class="sidebar-disclosure-body">
         <div class="sidebar-map-actions">

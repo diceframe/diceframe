@@ -77,7 +77,7 @@ function displayRuleName() {
         <li
           v-for="player in players"
           :key="player.user_id"
-          class="party-rail__member-slot"
+          class="party-rail__member party-rail__member-slot"
           :style="{ '--party-color': playerColor(player.user_id) }"
         >
           <ActorSummaryCard
@@ -147,20 +147,13 @@ function displayRuleName() {
 .party-rail__section-head > span { color: var(--df-text-muted); font-size: 11px; }
 .party-rail__members { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 .party-rail__members-actions { display: grid; gap: 7px; margin-top: 10px; }
-.party-rail__members-actions :deep(.party-rail__access-actions) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-.party-rail__members-actions :deep(.party-rail__access-actions button) { min-width: 0; padding-inline: 5px; font-size: 12px; }
-.party-rail__members-actions :deep(button) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 36px; border-color: color-mix(in srgb, var(--df-interactive) 72%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 15%, var(--df-surface-1)); color: var(--df-interactive-strong, var(--df-interactive)); }
+.party-rail__members-actions :deep(.party-rail__access-actions) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.party-rail__members-actions :deep(.party-rail__access-actions .party-rail__library) { grid-column: 1 / -1; margin-bottom: 0; border-color: color-mix(in srgb, var(--df-accent) 44%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-accent) 10%, var(--df-surface-1)); color: var(--df-accent-strong); }
+.party-rail__members-actions :deep(.party-rail__access-actions button) { min-width: 0; padding-inline: 6px; font-size: 12px; }
+.party-rail__members-actions :deep(button) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 34px; border-color: color-mix(in srgb, var(--df-interactive) 60%, var(--df-border-soft)); background: color-mix(in srgb, var(--df-interactive) 13%, var(--df-surface-1)); color: var(--df-interactive-strong, var(--df-interactive)); border-radius: var(--df-radius-sm); }
+.party-rail :deep(.party-rail__coop-stack) { display: grid; gap: 8px; min-width: 0; }
 .party-rail__invite-hint { margin: 0 0 8px; color: var(--df-text-muted); font-size: 11px; line-height: 1.45; }
-.party-rail__member { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-width: 0; padding: 7px; border: 1px solid color-mix(in srgb, var(--party-color, var(--df-border-soft)) 28%, transparent); border-radius: var(--df-radius-sm); background: color-mix(in srgb, var(--party-color, var(--df-surface-2)) 7%, var(--df-surface-2)); }
-.party-rail__member .portrait-image { border-color: color-mix(in srgb, var(--party-color, var(--df-border-soft)) 72%, var(--df-border-soft)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--party-color, transparent) 16%, transparent); }
-.party-rail__member.is-self { border-color: color-mix(in srgb, var(--df-interactive) 52%, var(--df-border-soft)); }
-.party-rail__member-copy { display: grid; min-width: 0; gap: 2px; }
-.party-rail__member-copy strong { overflow: hidden; color: var(--party-color, var(--df-text)); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.party-rail__member-copy > span { color: var(--df-text-muted); font-size: 10px; }
-.party-rail__member-copy .party-rail__action-state { color: var(--df-interactive-strong); }
-.party-rail__member-copy .party-rail__action-state.is-ready { color: var(--df-success-strong); }
-.party-rail__member-copy .party-rail__action-state.is-away { color: var(--df-text-muted); }
-.party-rail__resources { display: flex; flex-wrap: wrap; gap: 3px 7px; color: var(--df-text-secondary); font-size: 10px; }
+.party-rail__member-slot { display: block; min-width: 0; }
 .party-rail__presence { width: 7px; height: 7px; border-radius: 50%; background: var(--party-color, var(--df-success-strong)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--party-color, var(--df-success)) 18%, transparent); }
 .party-rail__member-trailing { display: grid; justify-items: center; align-content: center; gap: 6px; }
 .party-rail__empty, .party-rail__recap p { margin: 0; color: var(--df-text-muted); font-size: 12px; line-height: 1.55; }

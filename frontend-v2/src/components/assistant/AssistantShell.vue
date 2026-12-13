@@ -310,6 +310,21 @@ watch(open, (isOpen) => {
 }
 .assistant-shell-pending-badge { position: absolute; top: -2px; right: -2px; display: grid; place-items: center; min-width: 19px; height: 19px; padding: 0 4px; border: 2px solid var(--df-surface-1); border-radius: 999px; color: var(--df-on-accent); background: var(--df-danger-strong, #c94b55); font-size: 10px; font-weight: 800; pointer-events: none; }
 
+/* On desktop play tables, lift the floating assistant above the bottom-right
+   composer Send button so it never obstructs submitting an action. */
+@media (min-width: 801px) {
+  :global(.app-shell-play) .assistant-shell {
+    --assistant-shell-entry-bottom: 108px;
+  }
+
+  :global(.app-shell-play) .assistant-shell-fab {
+    right: 18px;
+    bottom: var(--assistant-shell-entry-bottom);
+    width: 46px;
+    height: 46px;
+  }
+}
+
 /* The owner play surface has a bottom composer on narrow screens. Keep the
    global entry above that operation area while preserving a comfortable tap
    target on the rest of the app. */

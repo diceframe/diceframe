@@ -18,6 +18,7 @@ const props = defineProps<{
   map?: MapData | null
   currentScene?: string
   isGm?: boolean
+  docked?: boolean
 }>()
 const emit = defineEmits<{
   close: []
@@ -126,8 +127,16 @@ async function applyAsBackground(item: SceneGalleryItem) {
 </script>
 
 <template>
-  <Modal :title="copy.title" dialog-class="scene-panel-dialog" @close="emit('close')">
-    <div class="scene-panel" data-testid="scene-panel">
+  <component
+    :is="docked ? 'div' : Modal"
+    v-bind="docked ? { class: 'scene-panel-dock-wrap' } : { title: copy.title, dialogClass: 'scene-panel-dialog' }"
+    @close="emit('close')"
+  >
+    <header v-if="docked" class="scene-panel-dock-head">
+      <strong>{{ copy.title }}</strong>
+      <span v-if="currentScene" class="scene-panel-dock-current">{{ currentScene }}</span>
+    </header>
+    <div class="scene-panel" :class="{ 'is-docked': docked }" data-testid="scene-panel">
       <div class="scene-panel-tabs" role="tablist" :aria-label="copy.title">
         <button v-for="tab in tabs" :key="tab" type="button" role="tab"
           :aria-selected="selected === tab" :class="{ active: selected === tab }"
@@ -185,14 +194,18 @@ async function applyAsBackground(item: SceneGalleryItem) {
         </div>
       </section>
     </div>
-  </Modal>
+  </component>
 </template>
 
 <style scoped>
+.scene-panel-dock-wrap { display: flex; flex-direction: column; gap: 10px; padding: 14px 12px; min-height: 100%; box-sizing: border-box; }
+.scene-panel-dock-head { display: flex; flex-direction: column; gap: 3px; padding-bottom: 8px; border-bottom: 1px solid var(--df-border-soft); }
+.scene-panel-dock-head strong { font-family: var(--df-font-title); font-size: 15px; color: var(--df-accent-strong); letter-spacing: 0.03em; }
+.scene-panel-dock-current { font-size: 12px; color: var(--df-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-panel { display: grid; gap: 12px; min-width: 0; }
 .scene-panel-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 10px; background: var(--df-control-bg); border: 1px solid var(--df-border-soft); }
-.scene-panel-tabs button { min-height: 38px; padding: 6px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--df-text-secondary); font-size: 13px; cursor: pointer; }
-.scene-panel-tabs button.active { background: color-mix(in srgb, var(--df-interactive) 15%, var(--df-surface-1)); color: var(--df-interactive-strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--df-interactive) 40%, transparent); }
+.scene-panel-tabs button { min-height: 36px; padding: 5px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--df-text-secondary); font-size: 12.5px; cursor: pointer; }
+.scene-panel-tabs button.active { background: color-mix(in srgb, var(--df-accent) 18%, var(--df-surface-1)); color: var(--df-accent-strong); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--df-accent) 44%, transparent); }
 .scene-panel-tabs button:not(.active):hover { background: var(--df-hover); color: var(--df-text); }
 .scene-panel-pane { display: grid; gap: 10px; min-width: 0; }
 .scene-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -203,10 +216,11 @@ async function applyAsBackground(item: SceneGalleryItem) {
 .scene-panel-row-copy { display: grid; gap: 2px; min-width: 0; }
 .scene-panel-row-copy strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .scene-panel-row-copy small { color: var(--df-text-muted); font-size: 11px; }
-.scene-panel-open { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 32px; padding: 4px 14px; border-radius: 6px; border: 1px solid var(--df-accent); background: color-mix(in srgb, var(--df-accent) 14%, var(--df-surface-1)); color: var(--df-accent-strong); font-size: 12px; text-decoration: none; }
+.scene-panel-open { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 32px; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--df-accent); background: color-mix(in srgb, var(--df-accent) 14%, var(--df-surface-1)); color: var(--df-accent-strong); font-size: 12px; text-decoration: none; cursor: pointer; }
 .scene-panel-open:hover { background: var(--df-accent); color: var(--df-on-accent); }
 .scene-panel-manage { justify-self: start; color: var(--df-interactive-strong); font-size: 12px; }
 .scene-panel-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; max-height: 58vh; overflow-y: auto; padding: 2px; }
+.scene-panel.is-docked .scene-panel-gallery { grid-template-columns: 1fr; max-height: none; overflow-y: visible; }
 .scene-panel-gallery-item { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--df-border-soft); border-radius: 10px; background: color-mix(in srgb, var(--df-surface-2) 60%, transparent); }
 .scene-panel-gallery-prompt { margin: 0; color: var(--df-text-muted); font-size: 12px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 </style>

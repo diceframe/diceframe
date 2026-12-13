@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#2b2620"/>
+      <stop offset="52%" stop-color="#141e2e"/>
+      <stop offset="100%" stop-color="#09101a"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#ffcf70" stop-opacity="0.48"/>
+      <stop offset="65%" stop-color="#c99645" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#c99645" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brass" x1="12%" y1="8%" x2="88%" y2="92%">
+      <stop offset="0%" stop-color="#f2d493"/>
+      <stop offset="32%" stop-color="#b88c46"/>
+      <stop offset="68%" stop-color="#7c5a29"/>
+      <stop offset="100%" stop-color="#d8b26a"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="20%" y1="15%" x2="80%" y2="85%">
+      <stop offset="0%" stop-color="#ffe7ad"/>
+      <stop offset="50%" stop-color="#cf9e4c"/>
+      <stop offset="100%" stop-color="#8c6228"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="59" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="52" fill="url(#glow)"/>
+  <!-- Outer tarnished brass ring -->
+  <circle cx="64" cy="64" r="59" stroke="url(#brass)" stroke-width="6"/>
+  <circle cx="64" cy="64" r="53.5" stroke="#2c1f10" stroke-width="2"/>
+  <circle cx="64" cy="64" r="51.5" stroke="#e4c27c" stroke-opacity="0.45" stroke-width="1"/>
+  <!-- Cardinal diamond notches -->
+  <path d="M64 1 L68 6 L64 11 L60 6 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <path d="M64 117 L68 122 L64 127 L60 122 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <path d="M1 64 L6 60 L11 64 L6 68 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <path d="M117 64 L122 60 L127 64 L122 68 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <!-- Celestial astrolabe rings -->
+  <circle cx="64" cy="64" r="35" stroke="url(#gold)" stroke-width="3.2" stroke-opacity="0.92"/>
+  <ellipse cx="64" cy="64" rx="35" ry="15" transform="rotate(-28 64 64)" stroke="url(#gold)" stroke-width="2.4" stroke-opacity="0.88"/>
+  <ellipse cx="64" cy="64" rx="35" ry="15" transform="rotate(28 64 64)" stroke="url(#gold)" stroke-width="2.2" stroke-opacity="0.72"/>
+  <circle cx="64" cy="64" r="22" stroke="#d8b26a" stroke-width="1.4" stroke-dasharray="3 4" stroke-opacity="0.65"/>
+  <!-- Center hourglass / crown emblem -->
+  <path d="M53 45 H75 L66 64 L75 83 H53 L62 64 Z" fill="url(#gold)" stroke="#3d2810" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M57 50 H71 L64 61 Z" fill="#ffe8b0" fill-opacity="0.85"/>
+  <path d="M58 79 H70 L64 69 Z" fill="#f5b858" fill-opacity="0.9"/>
+  <circle cx="64" cy="64" r="3.6" fill="#fff3cf"/>
+  <!-- Sparkles -->
+  <circle cx="42" cy="40" r="1.8" fill="#ffe29c"/>
+  <circle cx="88" cy="46" r="1.4" fill="#ffe29c"/>
+  <circle cx="83" cy="86" r="1.6" fill="#f4bd64"/>
+</svg>

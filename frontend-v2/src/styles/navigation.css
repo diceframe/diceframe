@@ -37,6 +37,20 @@
   .app-workspace {
     min-height: calc(100dvh + 1px);
   }
+  .app-shell-play {
+    grid-template-rows: minmax(0, 1fr);
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .app-shell-play .app-header {
+    display: none;
+  }
+  .app-shell-play .app-workspace {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
   .app-shell-focus {
     grid-template-rows: max-content max-content;
     min-height: 100dvh;
@@ -888,6 +902,9 @@
 @media (min-width: 801px) {
   .app-workspace .play-page {
     height: calc(100dvh - 68px);
+  }
+  .app-shell-play .app-workspace .play-page {
+    height: 100dvh;
   }
 }
 

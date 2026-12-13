@@ -34,11 +34,11 @@ describe('GM tools grouped by task', () => {
     expect(wrapper.text()).not.toContain('seat control')
   })
 
-  it('opens each group detail by default so the grouped tools are immediately discoverable', () => {
+  it('keeps secondary settings and media accordions collapsed by default to avoid wall-of-controls overload', () => {
     const wrapper = create()
     const details = wrapper.findAll('details')
     expect(details.length).toBeGreaterThan(0)
-    expect(details.every(detail => (detail.element as HTMLDetailsElement).open)).toBe(true)
+    expect(details.every(detail => !(detail.element as HTMLDetailsElement).open)).toBe(true)
   })
 
   it('can focus a workbench group from a real pending item without remounting the tools', async () => {

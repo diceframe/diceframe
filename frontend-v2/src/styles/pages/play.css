@@ -3421,33 +3421,42 @@ body.light .thinking-message {
     flex: 1 1 0;
     height: auto;
     min-height: 0;
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: 66px minmax(0, 1fr);
     grid-template-areas: 'rail story';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell.dock-open {
-    grid-template-columns: 64px minmax(268px, 304px) minmax(0, 1fr);
+    grid-template-columns: 66px minmax(280px, 320px) minmax(0, 1fr);
+    grid-template-areas: 'rail dock story';
+  }
+  .play-page-immersive .play-layout.play-layout-rail-shell[data-active-dock="scene"] {
+    grid-template-columns: 66px minmax(310px, 360px) minmax(0, 1fr);
     grid-template-areas: 'rail dock story';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell.gm-tools-open {
-    grid-template-columns: 64px minmax(330px, 390px) minmax(0, 1fr);
+    grid-template-columns: 66px minmax(340px, 400px) minmax(0, 1fr);
     grid-template-areas: 'rail dock story';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell[data-dock="right"] {
-    grid-template-columns: minmax(0, 1fr) 64px;
+    grid-template-columns: minmax(0, 1fr) 66px;
     grid-template-areas: 'story rail';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell[data-dock="right"].dock-open {
-    grid-template-columns: minmax(0, 1fr) minmax(268px, 304px) 64px;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 320px) 66px;
+    grid-template-areas: 'story dock rail';
+  }
+  .play-page-immersive .play-layout.play-layout-rail-shell[data-dock="right"][data-active-dock="scene"] {
+    grid-template-columns: minmax(0, 1fr) minmax(310px, 360px) 66px;
     grid-template-areas: 'story dock rail';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell[data-dock="right"].gm-tools-open {
-    grid-template-columns: minmax(0, 1fr) minmax(330px, 390px) 64px;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 400px) 66px;
     grid-template-areas: 'story dock rail';
   }
 
   /* Single dock slot ownership: only the active rail tab occupies grid-area: dock. */
   .play-page-immersive .play-layout-rail-shell .play-sidebar-drawer.docked,
   .play-page-immersive .play-layout-rail-shell .play-party-dock,
+  .play-page-immersive .play-layout-rail-shell .play-scene-dock,
   .play-page-immersive .play-layout-rail-shell .play-control-rail {
     display: none;
     position: static;
@@ -3461,9 +3470,11 @@ body.light .thinking-message {
     overflow: hidden;
     border-left: 0;
     border-right: 1px solid var(--df-border-soft);
+    background: color-mix(in srgb, var(--df-surface-1) 94%, var(--df-canvas));
   }
   .play-page-immersive .play-layout-rail-shell[data-dock="right"] .play-sidebar-drawer.docked,
   .play-page-immersive .play-layout-rail-shell[data-dock="right"] .play-party-dock,
+  .play-page-immersive .play-layout-rail-shell[data-dock="right"] .play-scene-dock,
   .play-page-immersive .play-layout-rail-shell[data-dock="right"] .play-control-rail {
     border-right: 0;
     border-left: 1px solid var(--df-border-soft);
@@ -3474,6 +3485,11 @@ body.light .thinking-message {
   }
   .play-page-immersive .play-layout-rail-shell[data-active-dock="party"] .play-party-dock {
     display: grid;
+  }
+  .play-page-immersive .play-layout-rail-shell[data-active-dock="scene"] .play-scene-dock {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
   }
   .play-page-immersive .play-layout-rail-shell[data-active-dock="gm"] .play-control-rail {
     display: block;
@@ -3541,6 +3557,96 @@ html[data-ornaments="true"] .play-page-immersive .play-story-column::before {
     transparent
   );
   opacity: 0.72;
+}
+
+/* Literary chronicle scroll: borderless serif prose for GM narration,
+   hover-revealed TTS controls, understated player action quotes, and
+   warm brushed-gold primary submit button. */
+html[data-ornaments="true"] .play-page-immersive .play-main .timeline {
+  padding: 18px clamp(14px, 2.4vw, 34px) 22px;
+  gap: 14px;
+}
+
+html[data-ornaments="true"] .play-page-immersive .play-main .round-divider {
+  margin: 8px 0 4px;
+  font-family: var(--df-font-title);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--df-accent-strong) 82%, var(--df-text-muted));
+}
+
+html[data-ornaments="true"] .play-page-immersive .play-main .message.gm {
+  position: relative;
+  border: 0;
+  border-left: 2px solid color-mix(in srgb, var(--df-accent) 42%, transparent);
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--df-surface-1) 48%, transparent),
+    transparent 88%
+  );
+  box-shadow: none;
+  padding: 10px 16px 12px 18px;
+}
+
+html[data-ornaments="true"] .play-page-immersive .play-main .message.gm .message-copy {
+  font-size: 15.5px;
+  line-height: 1.88;
+  color: color-mix(in srgb, var(--df-text) 96%, #f8ebd0);
+}
+
+html[data-ornaments="true"] body.light .play-page-immersive .play-main .message.gm .message-copy {
+  color: var(--df-text);
+}
+
+html[data-ornaments="true"] .play-page-immersive .play-main .message.player {
+  border: 1px solid color-mix(in srgb, var(--speaker-color, var(--df-accent)) 32%, var(--df-border-soft));
+  border-left: 3px solid var(--speaker-color, var(--df-accent));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--df-surface-2) 66%, transparent);
+  padding: 9px 14px;
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  html[data-ornaments="true"] .play-page-immersive .message .tts-button {
+    opacity: 0;
+    transition: opacity 0.16s ease, color 0.16s ease;
+  }
+  html[data-ornaments="true"] .play-page-immersive .message:hover .tts-button,
+  html[data-ornaments="true"] .play-page-immersive .message:focus-within .tts-button,
+  html[data-ornaments="true"] .play-page-immersive .message .tts-button.speaking {
+    opacity: 0.92;
+  }
+}
+
+html[data-ornaments="true"] .play-page-immersive .composer {
+  border-color: color-mix(in srgb, var(--df-accent) 34%, var(--df-border-soft));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--df-surface-2) 86%, var(--df-canvas)),
+    color-mix(in srgb, var(--df-surface-1) 96%, var(--df-canvas))
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 212, 0.12),
+    0 -8px 26px rgba(0, 0, 0, 0.24);
+}
+
+html[data-ornaments="true"] .play-page-immersive .composer .composer-input-actions > button.primary:not(:disabled) {
+  border: 1px solid color-mix(in srgb, var(--df-accent-strong) 78%, #fff);
+  background: linear-gradient(180deg, #e7c47a 0%, #c79a48 56%, #a67a2d 100%);
+  color: #191206;
+  font-family: var(--df-font-title);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.52),
+    0 4px 14px rgba(199, 154, 72, 0.3);
+}
+
+html[data-ornaments="true"] .play-page-immersive .composer .composer-input-actions > button.primary:not(:disabled):hover {
+  filter: brightness(1.07);
 }
 
 @media (max-width: 800px) {

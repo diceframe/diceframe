@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#2c241d"/>
+      <stop offset="52%" stop-color="#141e2e"/>
+      <stop offset="100%" stop-color="#09101a"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#ffd585" stop-opacity="0.44"/>
+      <stop offset="68%" stop-color="#c99645" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#c99645" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brass" x1="12%" y1="8%" x2="88%" y2="92%">
+      <stop offset="0%" stop-color="#f2d493"/>
+      <stop offset="32%" stop-color="#b88c46"/>
+      <stop offset="68%" stop-color="#7c5a29"/>
+      <stop offset="100%" stop-color="#d8b26a"/>
+    </linearGradient>
+    <linearGradient id="parch" x1="15%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#f8ebd0"/>
+      <stop offset="60%" stop-color="#d6ba89"/>
+      <stop offset="100%" stop-color="#9e7f4e"/>
+    </linearGradient>
+    <radialGradient id="wax" cx="40%" cy="35%" r="60%">
+      <stop offset="0%" stop-color="#e36452"/>
+      <stop offset="100%" stop-color="#7c201a"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="64" r="59" fill="url(#bg)"/>
+  <circle cx="64" cy="64" r="52" fill="url(#glow)"/>
+  <circle cx="64" cy="64" r="59" stroke="url(#brass)" stroke-width="6"/>
+  <circle cx="64" cy="64" r="53.5" stroke="#2c1f10" stroke-width="2"/>
+  <path d="M64 1 L68 6 L64 11 L60 6 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <path d="M64 117 L68 122 L64 127 L60 122 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <path d="M1 64 L6 60 L11 64 L6 68 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <path d="M117 64 L122 60 L127 64 L122 68 Z" fill="#f0d08a" stroke="#4a3316" stroke-width="1"/>
+  <!-- Sealed parchment letter -->
+  <rect x="31" y="45" width="58" height="40" rx="5" transform="rotate(-6 60 65)" fill="url(#parch)" stroke="#4c3518" stroke-width="2.2"/>
+  <path d="M33 49 L60 68 L87 44" stroke="#7d5d33" stroke-width="2" fill="none" stroke-linejoin="round"/>
+  <circle cx="61" cy="66" r="9" fill="url(#wax)" stroke="#48120e" stroke-width="1.8"/>
+  <circle cx="61" cy="66" r="4.5" stroke="#f09c88" stroke-width="1.2" stroke-opacity="0.7"/>
+  <!-- Feathered quill -->
+  <path d="M72 78 C84 62, 95 43, 94 28 C82 32, 70 46, 65 65 Z" fill="#f5e6c8" stroke="#533a1b" stroke-width="1.8"/>
+  <path d="M65 86 L92 31" stroke="#c89a4d" stroke-width="2.2" stroke-linecap="round"/>
+</svg>

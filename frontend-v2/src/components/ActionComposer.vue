@@ -10,6 +10,7 @@ import { hasFinePointer, primaryModifierLabel } from '@/utils/platformKey'
 import { appendDictated, asrLanguageFor, initializeAsr, useVoiceInput, voiceInputSupported } from '@/utils/asr'
 import ActionRecoveryBanner from '@/features/play/recovery/ActionRecoveryBanner.vue'
 import ActionCheckOptions from '@/features/play/ActionCheckOptions.vue'
+import ActionHandFan, { type ActionHandItem } from '@/features/play/shell/ActionHandFan.vue'
 import { useActionSkill } from '@/features/play/useActionSkill'
 import { useQuickActionVisibility } from '@/features/play/preferences/useQuickActionVisibility'
 import { gamePreferencesCopy } from '@/features/game-preferences/copy'
@@ -64,15 +65,15 @@ const submitModifier = primaryModifierLabel()
 const actionPlaceholder = computed(() => (hasFinePointer()
   ? t('actionPlaceholderShortcut', { modifier: submitModifier })
   : t('actionPlaceholder')))
-const defaultQuickActions = computed(() => [
-  { text: t('quickObserve'), icon: Eye },
-  { text: t('quickExplore'), icon: Compass },
-  { text: t('quickTalk'), icon: MessageCircle },
-  { text: t('quickPrepareCombat'), icon: Swords },
+const defaultQuickActions = computed<ActionHandItem[]>(() => [
+  { text: t('quickObserve'), icon: Eye, medallion: 'explore' },
+  { text: t('quickExplore'), icon: Compass, medallion: 'scene' },
+  { text: t('quickTalk'), icon: MessageCircle, medallion: 'talk' },
+  { text: t('quickPrepareCombat'), icon: Swords, medallion: 'combat' },
 ].map(action => ({ ...action, text: action.text.toLocaleLowerCase(locale.value) })))
 // Generated suggestions have no semantic action ID: never guess from their order or translated text.
-const quickActions = computed(() => props.detail.quick_actions?.length
-  ? props.detail.quick_actions.map(text => ({ text, icon: ArrowRight }))
+const quickActions = computed<ActionHandItem[]>(() => props.detail.quick_actions?.length
+  ? props.detail.quick_actions.map(text => ({ text, icon: ArrowRight, medallion: 'dice' }))
   : defaultQuickActions.value)
 const locked = computed(() => props.disabled || busy.value || requiresRefresh.value)
 
@@ -278,12 +279,14 @@ onUnmounted(() => {
         <slot name="tools" />
       </div>
     </div>
-    <div v-if="suggestionsVisible" class="quick-actions" :class="{ 'is-generated': detail.quick_actions?.length }" :aria-label="t('quickActions')">
-      <button v-for="(action, index) in quickActions" :key="index" type="button" :disabled="locked" @click="applyQuickAction(action.text)">
-        <component :is="action.icon" :size="16" :stroke-width="1.5" aria-hidden="true" focusable="false" />
-        <span class="quick-action-label">{{ action.text }}</span>
-      </button>
-    </div>
+    <ActionHandFan
+      v-if="suggestionsVisible"
+      :items="quickActions"
+      :generated="Boolean(detail.quick_actions?.length)"
+      :disabled="locked"
+      :aria-label="t('quickActions')"
+      @select="applyQuickAction"
+    />
     <div v-if="dictationError && !dictationErrorDismissed" class="dictation-status error">
       <span class="dictation-error-copy">{{ dictationError }}</span>
       <button type="button" class="dictation-error-close" :aria-label="t('close')" @click="dismissDictationError">

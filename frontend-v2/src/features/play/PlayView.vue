@@ -159,8 +159,8 @@ function togglePlayDockSide() {
 // 移动端只有一个抽屉槽：角色 / 队伍 / GM 互斥；桌面端纵向工具栏同样驱动单一联动停靠槽，
 // 避免左角色栏与右队伍/GM 栏互相挤压，主叙事与战术舞台获得更大空间。
 const mobileDrawer = ref<'' | 'character' | 'party' | 'gm'>('')
-const desktopDock = ref<'' | 'character' | 'party' | 'gm'>('character')
-const lastDesktopDock = ref<'character' | 'party' | 'gm'>('character')
+const desktopDock = ref<'' | 'character' | 'party' | 'scene' | 'gm'>('character')
+const lastDesktopDock = ref<'character' | 'party' | 'scene' | 'gm'>('character')
 const railCollapsed = computed({
   get: () => desktopDock.value !== 'gm',
   set: (collapsed: boolean) => {
@@ -622,6 +622,13 @@ function openMap() {
   showMap.value = true
 }
 function openScenePanel() {
+  if (characterDocked.value) {
+    exitCinemaAnd(() => {
+      desktopDock.value = desktopDock.value === 'scene' ? '' : 'scene'
+      if (desktopDock.value) lastDesktopDock.value = desktopDock.value
+    })
+    return
+  }
   mobileDrawer.value = ''
   showScenePanel.value = true
 }
@@ -844,7 +851,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         :character-open="characterPanelOpen"
         :party-open="partyPanelOpen"
         :gm-open="gmToolsOpen"
-        :scene-open="showScenePanel || boardActive"
+        :scene-open="characterDocked ? (desktopDock === 'scene' || boardActive) : (showScenePanel || boardActive)"
         :is-gm="game.isGm.value"
         :gm-pending-count="gmPendingCount"
         :character-label="t('characters')"
@@ -859,8 +866,6 @@ function onPlayKeydown(event: KeyboardEvent) {
         @toggle-gm="exitCinemaAnd(toggleRailPanel)"
         @toggle-collapse="toggleDesktopCollapse"
         @toggle-dock-side="togglePlayDockSide"
-        @open-theme="openThemePanel"
-        @open-help="help = true"
       />
       <aside class="play-sidebar-drawer" data-testid="play-character-dock" :class="{ open: sidebarOpen, docked: characterDocked }" :aria-hidden="!characterDocked && !sidebarOpen" :inert="!characterDocked && !sidebarOpen || undefined">
         <GameSidebar
@@ -872,6 +877,7 @@ function onPlayKeydown(event: KeyboardEvent) {
           :rule-meta="ruleMeta"
           :collapsed="characterDocked && characterSidebarCollapsed"
           :docked="characterDocked"
+          hide-map
           :portrait-editable="canEditOwnPortrait"
           :show-advanced-center="hasRulesAwareCharacters"
           @lore-click="onLoreClick"
@@ -910,6 +916,28 @@ function onPlayKeydown(event: KeyboardEvent) {
             </details>
           </template>
         </GameSidebar>
+      </aside>
+
+      <aside
+        v-if="characterDocked"
+        class="play-scene-dock"
+        data-testid="play-scene-dock"
+        :aria-hidden="desktopDock !== 'scene'"
+      >
+        <ScenePanel
+          v-if="desktopDock === 'scene'"
+          docked
+          :game-key="game.currentGame.value || ''"
+          :map="game.map.value"
+          :current-scene="game.detail.value?.scene"
+          :is-gm="game.isGm.value"
+          @close="desktopDock = ''"
+          @open-map="openMap()"
+          @open-background="openMapBackgroundEditor()"
+          @open-board="openBoardScene"
+          @background-saved="refreshMapAfterBackground"
+          @lore-click="onLoreClick"
+        />
       </aside>
 
       <KpQuestionDialog
@@ -1275,35 +1303,38 @@ function onPlayKeydown(event: KeyboardEvent) {
           </button>
         </template>
         <template #membersActions>
-          <div v-if="game.isGm.value" class="party-rail__access-actions">
-            <button class="party-rail__invite" data-testid="play-invite-player" type="button" @click="invite">
+          <div class="party-rail__access-actions" :class="{ 'is-gm': game.isGm.value }">
+            <button v-if="game.isGm.value" class="party-rail__invite" data-testid="play-invite-player" type="button" @click="invite">
               <NIcon :component="ShareOutline" size="15" />
               <span>{{ t('invitePlayer') }}</span>
             </button>
-            <button data-testid="play-room-password" type="button" @click="showRoomPassword = true">
+            <button v-if="game.isGm.value" data-testid="play-room-password" type="button" @click="showRoomPassword = true">
               <NIcon :component="KeyOutline" size="15" />
               <span>{{ t('roomPassword') }}</span>
+            </button>
+            <button class="party-rail__library" data-testid="play-character-library" type="button" @click="openCards">
+              <span>{{ t('sharedCharacterLibrary') }}</span>
             </button>
           </div>
         </template>
         <template #actions>
-          <!-- 共享角色卡库只保留这一个入口（队伍动作组），不重复放在顶栏或侧栏。 -->
-          <button class="party-rail__library" data-testid="play-character-library" type="button" @click="openCards">{{ t('sharedCharacterLibrary') }}</button>
-          <PartyActions
-            :game-key="game.currentGame.value" :detail="game.detail.value" :players="game.players.value" :player="game.player.value"
-            :actor-id="actorId" :is-gm="game.isGm.value" :preview="preview" :delegate="delegate"
-            @rest="openCharacterRest"
-          />
-          <RestNotifications
-            :game-key="game.currentGame.value" :run-id="String(game.detail.value.run_id || '')"
-            :actor-id="actorId" :activity="game.detail.value.rest_activity || []"
-            @open-rest="openRestNotice"
-          />
-        <TableClocksAndClues
-          v-if="game.currentGame.value"
-          :game-key="game.currentGame.value"
-          :readonly="preview && !delegate"
-        />
+          <div class="party-rail__coop-stack" data-testid="play-party-coop">
+            <PartyActions
+              :game-key="game.currentGame.value" :detail="game.detail.value" :players="game.players.value" :player="game.player.value"
+              :actor-id="actorId" :is-gm="game.isGm.value" :preview="preview" :delegate="delegate"
+              @rest="openCharacterRest"
+            />
+            <RestNotifications
+              :game-key="game.currentGame.value" :run-id="String(game.detail.value.run_id || '')"
+              :actor-id="actorId" :activity="game.detail.value.rest_activity || []"
+              @open-rest="openRestNotice"
+            />
+            <TableClocksAndClues
+              v-if="game.currentGame.value"
+              :game-key="game.currentGame.value"
+              :readonly="preview && !delegate"
+            />
+          </div>
         </template>
       </PartyRail>
 
@@ -1452,7 +1483,7 @@ function onPlayKeydown(event: KeyboardEvent) {
       @close="showMap = false"
     />
     <ScenePanel
-      v-if="showScenePanel"
+      v-if="!characterDocked && showScenePanel"
       :game-key="game.currentGame.value || ''"
       :map="game.map.value"
       :current-scene="game.detail.value?.scene"

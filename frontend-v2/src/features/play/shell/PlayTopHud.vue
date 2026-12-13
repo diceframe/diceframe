@@ -166,6 +166,7 @@ function onLocaleSelect(event: Event) {
         type="button"
         class="df-medallion df-play-hud__action"
         data-df-ui="button"
+        data-testid="play-theme-toggle"
         :title="t('openAppearancePanel')"
         :aria-label="t('openAppearancePanel')"
         @click="emit('openTheme')"
