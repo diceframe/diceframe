@@ -16,7 +16,7 @@ test('save actions upload a cover, refresh cards and restore the content default
   const originalSource = await card.locator('.game-card-art').getAttribute('style')
   await card.locator('.overview-game-tools > summary').click()
   await card.getByTestId('save-change-cover').click()
-  const dialog = page.getByRole('dialog', { name: '冒险头图', exact: true })
+  const dialog = page.getByRole('dialog', { name: '冒险封面', exact: true })
   await expect(dialog).toContainText(target.world_name)
   await dialog.locator('input[type="file"]').setInputFiles('public/ui/rules/rule-freeform-coc.webp')
   await expect(dialog).toContainText('冒险专属')

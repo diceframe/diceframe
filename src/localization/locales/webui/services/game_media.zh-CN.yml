@@ -1,6 +1,6 @@
 # src/webui/services/game_media.py 返回给请求方的提示。
 "zh-CN":
-  choose_adventure_cover_or_default: "请选择冒险头图或恢复内容默认"
+  choose_adventure_cover_or_default: "请选择冒险封面或恢复内容默认"
   fixed_world_adventure: "当前存档绑定了固定世界冒险；请新建沙盒对局后再切换世界书。"
   game_not_found: "游戏不存在"
   game_restarted_refresh_and_retry: "对局已重开，请刷新后重试"

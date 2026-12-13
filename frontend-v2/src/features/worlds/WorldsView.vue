@@ -55,7 +55,7 @@ const coverTargetId = ref('')
 let lastRouteEditRequest = ''
 let previewContextEpoch = 0
 
-// 用户世界的头图：走创建页同一条 /scene-images 上传 + 模板写回路径
+// 用户世界的封面：走创建页同一条 /scene-images 上传 + 模板写回路径
 function changeCover(card: GalleryCard) {
   coverTargetId.value = card.id
   coverInput.value?.click()

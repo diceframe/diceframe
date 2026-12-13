@@ -94,7 +94,7 @@ usePlayReactions(game)
 const settings = useSettingsStore()
 const toast = useToast()
 const { confirm } = useConfirm()
-const { locale, setLocale, t } = useLocale()
+const { locale, t } = useLocale()
 const { openThemePanel } = useTheme()
 const { enabled: cinemaMode, toggle: toggleCinemaMode, exitAnd: exitCinemaAnd } = useCinemaMode()
 
@@ -820,7 +820,6 @@ function onPlayKeydown(event: KeyboardEvent) {
       @back="goBack"
       @reopen-economy="reopenPendingEconomy"
       @create-character="createCharacterForCurrentGame"
-      @locale-change="setLocale"
       @toggle-cinema="toggleCinemaMode"
       @open-help="help = true"
       @open-theme="openThemePanel"

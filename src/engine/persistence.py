@@ -769,7 +769,7 @@ async def import_save_zip(
             return {"ok": False, "error": t("engine.persistence.cover_import_unsupported")}
         imported = scene_image_importer(scene_image_data)
         if not imported.get("ok") or not imported.get("scene_image"):
-            return {"ok": False, "error": str(imported.get("error") or "冒险头图导入失败")}
+            return {"ok": False, "error": str(imported.get("error") or "冒险封面导入失败")}
         container["scene_image"] = imported["scene_image"]
 
     map_reference = container.get("map_background")

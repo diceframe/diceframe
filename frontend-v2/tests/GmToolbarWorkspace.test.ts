@@ -15,7 +15,7 @@ describe('GM tools grouped by task', () => {
     expect(wrapper.get('.gm-flow-group').isVisible()).toBe(true)
     expect(wrapper.get('.gm-command-group').isVisible()).toBe(false)
     const advance = wrapper.get('[data-section="advance"]')
-    const image = advance.findAll('button').find(item => item.text().includes('冒险头图'))!
+    const image = advance.findAll('button').find(item => item.text().includes('冒险封面'))!
     await image.trigger('click')
     expect(wrapper.emitted('scene-image')).toHaveLength(1)
     await tab('设置').trigger('click')

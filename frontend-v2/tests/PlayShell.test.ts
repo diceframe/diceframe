@@ -77,12 +77,14 @@ describe('Slice S2 Play shell components', () => {
     })
 
     expect(wrapper.find('.df-play-hud__title').text()).toBe('阿卡姆迷雾')
+    expect(wrapper.find('[data-testid="header-locale-picker"]').exists()).toBe(true)
     const actors = wrapper.findAll('.df-play-hud__actor')
     expect(actors).toHaveLength(2)
     expect(actors[0].classes()).toContain('is-active')
     expect(actors[1].classes()).toContain('is-submitted')
 
     await wrapper.setProps({ isPlayer: true })
+    expect(wrapper.find('[data-testid="header-locale-picker"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="play-theme-toggle"]').exists()).toBe(true)
     expect(wrapper.find('.theme-toggle').exists()).toBe(false)
   })

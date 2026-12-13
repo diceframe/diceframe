@@ -9,7 +9,7 @@
   label_map_icon: "地图图标"
   label_map_scene: "地图底图"
   label_portrait_asset: "头像"
-  label_scene_image_asset: "冒险头图"
+  label_scene_image_asset: "冒险封面"
   label_standing_portrait: "立绘"
   plain_id_conflict: "插件 %{kind} plain ID 冲突：%{resource_id}"
   reference_audio_not_wav: "GPT-SoVITS 参考音频必须为 WAV：%{raw}"

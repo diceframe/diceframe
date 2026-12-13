@@ -2,8 +2,8 @@
 import { computed } from 'vue'
 import { ArrowLeft, Film, HelpCircle, Palette } from 'lucide-vue-next'
 import type { GameDetail, Player, RuleMeta, RulesetGameplayView, TableTurnStripItem } from '@/api/types'
-import { UI_LOCALES, uiLocaleLabel, type Locale } from '@/i18n'
 import { useLocale } from '@/composables/useLocale'
+import HeaderLocalePicker from '@/components/navigation/HeaderLocalePicker.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 
 const props = defineProps<{
@@ -28,13 +28,12 @@ const emit = defineEmits<{
   back: []
   reopenEconomy: []
   createCharacter: []
-  localeChange: [locale: Locale]
   toggleCinema: []
   openHelp: []
   openTheme: []
 }>()
 
-const { locale, t } = useLocale()
+const { t } = useLocale()
 
 const turnStrip = computed<TableTurnStripItem[]>(() => {
   const combat = props.gameplay?.combat
@@ -70,10 +69,6 @@ const roundNumber = computed(() => {
   const combatRound = props.gameplay?.combat?.status === 'active' ? props.gameplay.combat.round : 0
   return combatRound || props.detail?.round_number || 0
 })
-
-function onLocaleSelect(event: Event) {
-  emit('localeChange', (event.target as HTMLSelectElement).value as Locale)
-}
 </script>
 
 <template>
@@ -140,12 +135,7 @@ function onLocaleSelect(event: Event) {
       >
         {{ t('createCharacterAndEnter') }}
       </button>
-      <label v-if="props.isPlayer" class="locale-select play-locale-select">
-        <span>{{ t('language') }}</span>
-        <select :value="locale" @change="onLocaleSelect">
-          <option v-for="code in UI_LOCALES" :key="code" :value="code">{{ uiLocaleLabel(code) }}</option>
-        </select>
-      </label>
+      <HeaderLocalePicker />
 
       <button
         type="button"
