@@ -7,6 +7,9 @@
   "size_options": [
     "small"
   ],
+  "senses": {
+    "darkvision": 60
+  },
   "speed": 30,
   "source_ref": "srd-5.2.1:p85:gnome",
   "choice_specs": [

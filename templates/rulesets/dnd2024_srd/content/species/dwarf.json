@@ -7,6 +7,9 @@
   "size_options": [
     "medium"
   ],
+  "senses": {
+    "darkvision": 120
+  },
   "speed": 30,
   "hp_per_level_bonus": 1,
   "source_ref": "srd-5.2.1:p84:dwarf",

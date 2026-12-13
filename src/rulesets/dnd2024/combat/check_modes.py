@@ -2,10 +2,12 @@
 from __future__ import annotations
 from src.engine.modules import ruleset_runtime
 
-from typing import Any, Mapping
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 from src.engine.modules.check_modes import scoped
 
+from ..character.species import sense_rows
 from ..features.feat_parameters import grapple_attack_advantage
 from .flanking import flanking_source
 from .obscurement import SENSE_KINDS
@@ -268,17 +270,43 @@ def marked_target_id(actor: dict) -> str:
     return str(owned_mark(actor).get("mark_target_id") or "")
 
 
-def sense_declarations(engine: Any, observer: dict) -> list[dict[str, Any]]:
+def species_senses(engine: Any, character: Any) -> list[dict[str, Any]]:
+    """The senses this character's species grants, as declaration rows.
+
+    The number lives on the species entity, not on the sheet: the sheet records
+    *which* species (`sources.species_ref`) and keeps its trait refs as bare
+    references, so reading the range from the entity is what makes a corrected
+    entry reach every character grown from it.
+    """
+
+    sources = character.get("sources")
+    ref = str((sources if isinstance(sources, dict) else {}).get("species_ref") or "")
+    if not ref:
+        return []
+    species = engine.bundle.get("species", ref.removeprefix("species:"))
+    return sense_rows(species or {}, source=ref)
+
+
+def sense_declarations(
+    engine: Any, observer: dict, *, declared: Iterable[Mapping[str, Any]] = (),
+) -> list[dict[str, Any]]:
     """Every sense this creature owns, with the range it owns it at.
 
     This half is distance-independent on purpose: Blindsight 30 is a property
     of the creature and is shown as such, while *applying* it to a specific
     attack needs the distance between the two.  Splitting the two is what lets
     the same declaration answer both without a second copy of "30".
+
+    Three sources, one row shape: species (passed in by the caller that holds
+    the character sheet), a monster's stat block, and feature parameters.
+    A view that already carries rows is its own answer — recomputing there
+    would drop whatever species granted, because no feature declares it.
     """
 
-    rows: list[dict[str, Any]] = []
     statblock = observer.get("senses")
+    if isinstance(statblock, (list, tuple)):
+        return [dict(row) for row in statblock if isinstance(row, Mapping)]
+    rows: list[dict[str, Any]] = [dict(row) for row in declared]
     if isinstance(statblock, dict):
         # 怪物的感官来自 stat block，不来自特性声明；两者同一条链、同一条
         # 距离边界，谁先谁后都只影响来源标注，不影响结论。

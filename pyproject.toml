@@ -98,6 +98,7 @@ files = [
     "src/rulesets/dnd2024/binding.py",
     "src/rulesets/dnd2024/character/builder.py",
     "src/rulesets/dnd2024/character/health_display.py",
+    "src/rulesets/dnd2024/character/species.py",
     "src/rulesets/dnd2024/combat/effect_items.py",
     "src/rulesets/dnd2024/combat/statblock.py",
     "src/rulesets/dnd2024/combat/terrain.py",

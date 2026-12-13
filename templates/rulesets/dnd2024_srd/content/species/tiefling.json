@@ -8,6 +8,9 @@
     "small",
     "medium"
   ],
+  "senses": {
+    "darkvision": 60
+  },
   "speed": 30,
   "source_ref": "srd-5.2.1:p86:tiefling",
   "choice_specs": [
