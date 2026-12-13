@@ -112,6 +112,9 @@ class JourneyPlan:
     #: Every camp as ``[start, end)`` in journey minutes, so a stop that lands
     #: during one resolves to the place the party stopped walking at.
     camps: tuple[tuple[int, int], ...] = ()
+    #: Miles already walked into the first edge before this resumed plan began,
+    #: so a second halt on the same edge accumulates progress instead of losing it.
+    resume_walked_miles: float = 0.0
 
     @property
     def hours(self) -> float:
@@ -300,6 +303,7 @@ def _plan(
         node_miles=tuple(node_miles),
         node_march=tuple(node_march),
         camps=tuple(camps),
+        resume_walked_miles=round(walked, 3),
     )
 
 
