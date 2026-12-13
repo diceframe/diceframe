@@ -460,7 +460,7 @@ def game_detail(
             viewer_uid=viewer_uid,
         )
     except Exception:  # noqa: BLE001 - visual HUD summary must never break game_detail
-        logger.warning("构建牌桌摘要投影失败: %s", instance.game_key, exc_info=True)
+        logger.warning("Failed to build table surface projection: %s", instance.game_key, exc_info=True)
     return detail
 
 

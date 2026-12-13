@@ -6,7 +6,9 @@ import { ArrowForwardOutline, CheckmarkCircleOutline } from '@vicons/ionicons5'
 import type { AppConfig } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import { isLlmConfigReady } from '@/utils/modelConfiguration'
+import SetupWizardModal from './SetupWizardModal.vue'
 import { setupChecklistCopy } from './setupChecklistCopy'
+import { setupWizardCopy } from './setupWizardCopy'
 
 const props = withDefaults(defineProps<{
   /** Live configuration; the parent owns loading and retries. */
@@ -39,6 +41,8 @@ type SetupState = 'done' | 'current' | 'todo'
 
 const { locale, t } = useLocale()
 const copy = computed(() => setupChecklistCopy(locale.value))
+const wizardCopy = computed(() => setupWizardCopy(locale.value))
+const wizardOpen = ref(false)
 const titleId = `setup-title-${useId()}`
 const stepsId = `setup-steps-${useId()}`
 
@@ -111,6 +115,16 @@ function toggle(): void {
         <p>{{ copy.subtitle }}</p>
       </div>
       <div v-if="!error" class="setup-meter">
+        <button
+          v-if="!modelReady"
+          type="button"
+          class="setup-wizard-launch"
+          data-df-ui="button"
+          data-testid="setup-wizard-open"
+          @click="wizardOpen = true"
+        >
+          {{ wizardCopy.launch }}
+        </button>
         <span class="setup-progress-text">{{ progressText }}</span>
         <span class="setup-bar" aria-hidden="true"><i :style="{ width: `${progressPercent}%` }" /></span>
         <button
@@ -171,6 +185,12 @@ function toggle(): void {
         <button type="button" data-df-ui="button" data-testid="setup-join" @click="emit('join')">{{ t('friendJoinTitle') }}</button>
       </p>
     </template>
+
+    <SetupWizardModal
+      v-if="wizardOpen"
+      @close="wizardOpen = false"
+      @completed="emit('retry')"
+    />
   </section>
 </template>
 
@@ -205,6 +225,20 @@ function toggle(): void {
   font-size: 12px;
   cursor: pointer;
 }
+.setup-wizard-launch {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: var(--df-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--df-accent-strong) 78%, #fff);
+  background: linear-gradient(180deg, #e7c47a 0%, #c79a48 56%, #a67a2d 100%);
+  color: #191206;
+  font-family: var(--df-font-title);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.45), 0 3px 10px rgba(199, 154, 72, 0.22);
+}
+.setup-wizard-launch:hover { filter: brightness(1.06); }
 .setup-toggle:hover { border-color: var(--df-interactive); color: var(--df-text); }
 .setup-steps { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .setup-step {

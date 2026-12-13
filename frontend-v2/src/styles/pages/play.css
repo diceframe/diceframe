@@ -3421,36 +3421,46 @@ body.light .thinking-message {
     flex: 1 1 0;
     height: auto;
     min-height: 0;
-    grid-template-columns: 66px minmax(0, 1fr);
+    grid-template-columns: 72px minmax(0, 1fr);
     grid-template-areas: 'rail story';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell.dock-open {
-    grid-template-columns: 66px minmax(280px, 320px) minmax(0, 1fr);
+    grid-template-columns: 72px minmax(280px, 320px) minmax(0, 1fr);
     grid-template-areas: 'rail dock story';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell[data-active-dock="scene"] {
-    grid-template-columns: 66px minmax(310px, 360px) minmax(0, 1fr);
+    grid-template-columns: 72px minmax(310px, 360px) minmax(0, 1fr);
     grid-template-areas: 'rail dock story';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell.gm-tools-open {
-    grid-template-columns: 66px minmax(340px, 400px) minmax(0, 1fr);
+    grid-template-columns: 72px minmax(340px, 400px) minmax(0, 1fr);
     grid-template-areas: 'rail dock story';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell[data-dock="right"] {
-    grid-template-columns: minmax(0, 1fr) 66px;
+    grid-template-columns: minmax(0, 1fr) 72px;
     grid-template-areas: 'story rail';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell[data-dock="right"].dock-open {
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 320px) 66px;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 320px) 72px;
     grid-template-areas: 'story dock rail';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell[data-dock="right"][data-active-dock="scene"] {
-    grid-template-columns: minmax(0, 1fr) minmax(310px, 360px) 66px;
+    grid-template-columns: minmax(0, 1fr) minmax(310px, 360px) 72px;
     grid-template-areas: 'story dock rail';
   }
   .play-page-immersive .play-layout.play-layout-rail-shell[data-dock="right"].gm-tools-open {
-    grid-template-columns: minmax(0, 1fr) minmax(340px, 400px) 66px;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 400px) 72px;
     grid-template-areas: 'story dock rail';
+  }
+  /* Lift floating assistant launcher cleanly above the bottom composer on play tables */
+  .app-shell-play .assistant-shell {
+    --assistant-shell-entry-bottom: 164px;
+  }
+  .app-shell-play .assistant-shell-fab {
+    right: 16px;
+    bottom: 164px;
+    width: 44px;
+    height: 44px;
   }
 
   /* Single dock slot ownership: only the active rail tab occupies grid-area: dock. */
@@ -3916,16 +3926,23 @@ button.mobile-drawer-trigger:hover {
   color: var(--df-interactive-strong);
 }
 
-@media (min-width: 801px) {
-  .play-page-immersive .play-layout.character-sidebar-collapsed.gm-tools-open,
-  .play-page-immersive .play-layout.character-sidebar-collapsed.gm-tools-open.rail-collapsed {
-    grid-template-columns: 48px minmax(0, 1fr) minmax(340px, 400px);
-  }
-  /* A previously collapsed party rail must not shrink the docked GM column. */
-  .play-page-immersive .play-layout.gm-tools-open.party-rail-collapsed,
-  .play-page-immersive .play-layout.gm-tools-open.party-rail-collapsed.rail-collapsed {
-    grid-template-columns: minmax(232px, 252px) minmax(0, 1fr) minmax(340px, 400px);
-  }
+/* Retired legacy gm-tools-open three-column overrides (superseded by .play-layout-rail-shell). */
+.play-page-immersive .play-control-rail .gm-toolbar .df-gm-hero-cta {
+  border: 1px solid color-mix(in srgb, var(--df-accent-strong) 78%, #fff);
+  background: linear-gradient(180deg, #e7c47a 0%, #c79a48 56%, #a67a2d 100%);
+  color: #191206;
+  font-family: var(--df-font-title);
+  font-weight: 800;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.52),
+    0 6px 18px rgba(199, 154, 72, 0.28);
+}
+.play-page-immersive .play-control-rail .gm-toolbar .df-gm-hero-cta:hover {
+  filter: brightness(1.07);
+}
+.play-page-immersive .play-control-rail .gm-toolbar .df-gm-round-pill {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 @media (max-width: 800px) {

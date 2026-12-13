@@ -65,12 +65,15 @@ const submitModifier = primaryModifierLabel()
 const actionPlaceholder = computed(() => (hasFinePointer()
   ? t('actionPlaceholderShortcut', { modifier: submitModifier })
   : t('actionPlaceholder')))
-const defaultQuickActions = computed<ActionHandItem[]>(() => [
-  { text: t('quickObserve'), icon: Eye, medallion: 'explore' },
-  { text: t('quickExplore'), icon: Compass, medallion: 'scene' },
-  { text: t('quickTalk'), icon: MessageCircle, medallion: 'talk' },
-  { text: t('quickPrepareCombat'), icon: Swords, medallion: 'combat' },
-].map(action => ({ ...action, text: action.text.toLocaleLowerCase(locale.value) })))
+const defaultQuickActions = computed<ActionHandItem[]>(() => {
+  const base: ActionHandItem[] = [
+    { text: t('quickObserve'), icon: Eye, medallion: 'explore' },
+    { text: t('quickExplore'), icon: Compass, medallion: 'scene' },
+    { text: t('quickTalk'), icon: MessageCircle, medallion: 'talk' },
+    { text: t('quickPrepareCombat'), icon: Swords, medallion: 'combat' },
+  ]
+  return base.map(action => ({ ...action, text: action.text.toLocaleLowerCase(locale.value) }))
+})
 // Generated suggestions have no semantic action ID: never guess from their order or translated text.
 const quickActions = computed<ActionHandItem[]>(() => props.detail.quick_actions?.length
   ? props.detail.quick_actions.map(text => ({ text, icon: ArrowRight, medallion: 'dice' }))
@@ -284,7 +287,7 @@ onUnmounted(() => {
       :items="quickActions"
       :generated="Boolean(detail.quick_actions?.length)"
       :disabled="locked"
-      :aria-label="t('quickActions')"
+      :label="t('quickActions')"
       @select="applyQuickAction"
     />
     <div v-if="dictationError && !dictationErrorDismissed" class="dictation-status error">

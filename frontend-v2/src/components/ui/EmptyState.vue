@@ -6,7 +6,7 @@ withDefaults(
     title: string
     hint?: string
     compact?: boolean
-    medallion?: MedallionId | false
+    medallion?: MedallionId | ''
   }>(),
   {
     hint: '',

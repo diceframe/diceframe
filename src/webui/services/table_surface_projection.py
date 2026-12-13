@@ -82,7 +82,7 @@ def _extract_subtitle(sheet: dict[str, Any]) -> str:
                     parts.append(text)
                 if len(parts) >= 2:
                     break
-    return " · ".join(parts[:2])
+    return " / ".join(parts[:2])
 
 
 def build_actor_summary(

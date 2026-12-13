@@ -68,7 +68,7 @@ def test_actor_summary_projects_derived_and_level_for_structured_ruleset():
     }
     summary = build_actor_summary(player, rule_template, language="en")
     assert summary["level"] == 3
-    assert summary["subtitle"] == "Human · Ranger"
+    assert summary["subtitle"] == "Human / Ranger"
     assert summary["primary_vital"]["current"] == 24
     assert [s["key"] for s in summary["summary_stats"]] == ["ac", "initiative", "passive_perception"]
 

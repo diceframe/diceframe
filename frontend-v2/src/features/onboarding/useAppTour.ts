@@ -49,12 +49,16 @@ function findAnchor(anchor: string, root: ParentNode, visible: (element: Element
   return null
 }
 
-interface TourStepSpec {
+export interface TourStepSpec {
   /** `data-tour` value; omitted for the centered welcome step. */
   anchor?: string
+  /** Optional explicit CSS selector when targeting testids or rails directly. */
+  selector?: string
   title: keyof AppTourCopy
   body: keyof AppTourCopy
   side?: 'top' | 'bottom' | 'left' | 'right'
+  /** Optional hook executed before highlighting this step (e.g. switch vertical rail tabs). */
+  prepare?: () => void | Promise<void>
 }
 
 const stepSpecs: readonly TourStepSpec[] = [
@@ -76,16 +80,22 @@ export function buildAppTourSteps(
   copy: AppTourCopy,
   root: ParentNode = document,
   visible: (element: Element) => boolean = isVisible,
+  specs: readonly TourStepSpec[] = stepSpecs,
 ): DriveStep[] {
   const steps: DriveStep[] = []
-  for (const spec of stepSpecs) {
+  for (const spec of specs) {
     const popover = { title: copy[spec.title], description: copy[spec.body], side: spec.side, align: 'center' as const }
-    if (!spec.anchor) {
-      steps.push({ popover })
+    const onHighlightStarted = spec.prepare ? () => { void spec.prepare?.() } : undefined
+    if (!spec.anchor && !spec.selector) {
+      steps.push({ popover, onHighlightStarted })
       continue
     }
-    const element = findAnchor(spec.anchor, root, visible)
-    if (element) steps.push({ element, popover })
+    const element = spec.selector
+      ? Array.from(root.querySelectorAll(spec.selector)).find(visible) || null
+      : spec.anchor
+        ? findAnchor(spec.anchor, root, visible)
+        : null
+    if (element) steps.push({ element, popover, onHighlightStarted })
   }
   return steps
 }

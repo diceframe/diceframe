@@ -12,7 +12,7 @@ defineProps<{
   items: ActionHandItem[]
   generated?: boolean
   disabled?: boolean
-  ariaLabel: string
+  label?: string
 }>()
 
 const emit = defineEmits<{
@@ -38,7 +38,7 @@ function cardLift(index: number, total: number): string {
   <div
     class="quick-actions df-action-hand"
     :class="{ 'is-generated': generated, 'is-fan': items.length >= 2 && items.length <= 6 }"
-    :aria-label="ariaLabel"
+    :aria-label="label"
     data-testid="action-hand-fan"
   >
     <button

@@ -155,10 +155,10 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 66px;
-  min-width: 66px;
+  width: 72px;
+  min-width: 72px;
   height: 100%;
-  padding: 10px 5px 12px;
+  padding: 10px 4px 12px;
   gap: 8px;
   background: linear-gradient(
     180deg,
@@ -209,7 +209,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
 
 .df-play-rail__item {
   position: relative;
-  width: 56px;
+  width: 62px;
   padding: 5px 2px 4px;
   border-radius: 10px;
   border: 1px solid transparent;
