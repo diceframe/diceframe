@@ -3418,6 +3418,9 @@ body.light .thinking-message {
   .play-page-immersive .play-layout.play-layout-rail-shell,
   .play-page-immersive .play-layout.play-layout-rail-shell.no-console,
   .play-page-immersive .play-layout.play-layout-rail-shell.rail-collapsed {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
     grid-template-columns: 64px minmax(0, 1fr);
     grid-template-areas: 'rail story';
   }
