@@ -8,6 +8,8 @@ F34 的 Pact/Thirsting Blade 才在内容里出现，定义只能用桩。
 
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -16,7 +18,11 @@ from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024 import Dnd2024Runtime
 from src.rulesets.dnd2024.combat.check_modes import vision_codes
 from src.rulesets.dnd2024.features import Dnd2024ClassFeatureResolver, option_pool
-from src.rulesets.dnd2024.features.models import FeatureChoice
+from src.rulesets.dnd2024.features.errors import ClassFeatureError
+from src.rulesets.dnd2024.features.models import (
+    Dnd2024ClassFeatureCatalog,
+    FeatureChoice,
+)
 from src.rulesets.dnd2024.spells.selection import Dnd2024SpellSelection
 from dnd2024_monk_common import SequenceRng, advancement_choices, monk_draft, start_combat
 
@@ -165,6 +171,69 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     catalog = bundle.get("progression_catalog", "srd_classes")
     tracks = catalog["classes"]["warlock"]["tracks"]
     assert tracks["eldritch_invocations"][4] == 5  # 5 级 5 个
+
+
+def test_every_declared_invocation_is_in_the_whitelist() -> None:
+    """声明与白名单必须互为同一批：任何一边多一项都是没人发现的洞。
+
+    白名单多一项 → 正向检查报"引用了未声明的特性"；声明多一项 → 原来什么
+    都不报，玩家在升级面板上永远看不到它（`option_pool` 只遍历白名单），
+    也永远不会有人发现。所以这条断言写成集合相等，不加"至少"。
+    """
+
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    catalog = Dnd2024ClassFeatureCatalog.from_bundle(bundle)
+    parent = catalog.features_by_key[(WARLOCK, POOL)]
+    whitelisted = {ref[len("feature:"):] for ref in parent.choice.enabled_options}
+    declared = {
+        definition.id
+        for definition in catalog.features_by_key.values()
+        if definition.owner == WARLOCK and definition.option_of == POOL
+    }
+
+    assert declared  # 空集相等没有意义：池子被读空时不许这条用例照样绿
+    assert declared == whitelisted
+
+
+def test_an_invocation_left_out_of_the_whitelist_is_rejected() -> None:
+    """把一项从白名单里拿掉，加载必须失败——这是正向检查永远抓不到的方向。"""
+
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    entities = deepcopy(bundle.entities)
+    raw = entities["class_feature_catalog"]["srd_class_features"]
+    parent = next(
+        item for item in raw["classes"]["warlock"]["features"]
+        if item["id"] == POOL
+    )
+    parent["choice"]["enabled_options"] = [
+        ref for ref in parent["choice"]["enabled_options"]
+        if ref != "feature:witch_sight"
+    ]
+
+    with pytest.raises(
+        ClassFeatureError, match="does not list declared option witch_sight",
+    ):
+        Dnd2024ClassFeatureCatalog.from_bundle(replace(bundle, entities=entities))
+
+
+def test_a_new_invocation_must_be_added_to_the_whitelist() -> None:
+    """以后加祈唤的真实走法：声明进目录、白名单没跟着改。
+
+    这条和上一条不是同一件事的两种写法——上一条改白名单，这一条只加声明。
+    声明单独存在时不报错的旧行为，正是这一片要关掉的洞。
+    """
+
+    bundle = Dnd2024Runtime().load_bundle(LOCALE)
+    entities = deepcopy(bundle.entities)
+    raw = entities["class_feature_catalog"]["srd_class_features"]
+    features = raw["classes"]["warlock"]["features"]
+    template = next(item for item in features if item["id"] == "witch_sight")
+    features.append({**deepcopy(template), "id": "future_invocation"})
+
+    with pytest.raises(
+        ClassFeatureError, match="does not list declared option future_invocation",
+    ):
+        Dnd2024ClassFeatureCatalog.from_bundle(replace(bundle, entities=entities))
 
 
 def test_a_level_two_warlock_owes_the_whole_track() -> None:
