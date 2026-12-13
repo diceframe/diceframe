@@ -3452,13 +3452,13 @@ body.light .thinking-message {
     grid-template-columns: minmax(0, 1fr) minmax(340px, 400px) 72px;
     grid-template-areas: 'story dock rail';
   }
-  /* Lift floating assistant launcher cleanly above the bottom composer on play tables */
+  /* Lift floating assistant launcher cleanly above the entire composer bar on play tables */
   .app-shell-play .assistant-shell {
-    --assistant-shell-entry-bottom: 164px;
+    --assistant-shell-entry-bottom: 256px;
   }
   .app-shell-play .assistant-shell-fab {
-    right: 16px;
-    bottom: 164px;
+    right: 18px;
+    bottom: 256px;
     width: 44px;
     height: 44px;
   }
