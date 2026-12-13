@@ -178,6 +178,7 @@ async def ask(
         "advanced": False,
         "action_consumed": False,
         "round_number": progression_state.round_value(snapshot),
+        "basis": str((generated or {}).get("basis") or "none"),
         "provider_used": str((generated or {}).get("provider_used") or ""),
         "total_tokens": int((generated or {}).get("total_tokens", 0) or 0),
     })

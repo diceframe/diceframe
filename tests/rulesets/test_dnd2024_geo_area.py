@@ -58,7 +58,7 @@ def _zone_event(**overrides) -> dict:
         "type": "dnd2024.zone.created", "zone_id": "fog:1", "kind": "sphere",
         "level": "heavily", "origin": 0, "radius_ft": 20, "magical": False,
         "spell_ref": "spell:fog_cloud", "caster_id": PLAYER,
-        "concentration": True, "rounds_left": 10,
+        "concentration": True,
     }
     event.update(overrides)
     return event

@@ -925,7 +925,7 @@ class CombatResolutionMixin(
         drag_id = str(intent.get("drag_target_id") or "")
         move_cost = distance if grid else abs(distance)
         if grid:
-            move_cost += terrain_rules.difficult_terrain_extra_ft(combat, actor_id, target_cell)
+            move_cost = terrain_rules.move_cost_ft(combat, actor_id, target_cell, instance)
         # The allowance covers the paid price; its sign still carries direction.
         covered = self._covered_by_move_allowance(combat, actor_id, move_cost if distance >= 0 else -move_cost, economy)
         # "without provoking Opportunity Attacks" 是这一段位移自己的性质，
@@ -1246,7 +1246,6 @@ class CombatResolutionMixin(
             "kind": "sanctuary", "shape": "cube", "size_ft": 15,
             "level": "none", "origin": int(intent.get("origin", 0) or 0),
             "radius_ft": 7, "magical": False, "concentration": False,
-            "rounds_left": 0,
             "owner_id": actor_id, "caster_id": actor_id,
             "beneficiaries": "allies", "half_cover": True,
             "resistance_from_owner": True,
@@ -1684,11 +1683,10 @@ class CombatResolutionMixin(
         """
 
         return [
-            *self._turn_start_regen_events(actor),
-            *self._turn_start_heroic_events(actor),
-            *self._turn_start_recharge_events(actor, rng),
+            *self._turn_start_actor_events(actor, rng),
             *self._turn_start_aura_damage_events(instance, combat, actor),
-            # 区域的结算排在光环之后：它由场上区域发起，不是这个生物的特性。
+            # 先"这个生物带着什么"（光环、持续效果），再"场上有什么"（区域）。
+            *self._turn_start_persistent_events(instance, combat, actor, rng),
             *zone_settlement_events(
                 self, instance, combat, "holder_turn_start", rng=rng,
                 holder_id=str(actor["actor_id"]), boundary=boundary,
@@ -1882,7 +1880,8 @@ class CombatResolutionMixin(
             if item.get("decision_id") == intent["decision_id"]
         )
         if decision.get("kind") == HIT_SPELL_DECISION:
-            return self._finish_hit_spell(instance, combat, decision, rng)
+            # 拒绝施放只取事件；`[1]` 是"这一击总共多少伤害"，见该方法 docstring。
+            return self._finish_hit_spell(instance, combat, decision, rng)[0]
         if decision.get("kind") == HIT_REACTION_DECISION:
             return self._finish_hit_reaction(instance, combat, decision, intent, rng)
         if decision.get("kind") == COUNTER_SPELL_DECISION:

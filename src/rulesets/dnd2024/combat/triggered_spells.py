@@ -9,7 +9,7 @@ decision. Clients cannot supply the hit, critical, target, or damage context.
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.spells.casting import free_cast_resource, spell_cost_events
@@ -50,6 +50,25 @@ def hit_spell_decision(combat: dict[str, Any], actor_id: str) -> dict[str, Any] 
 
 class CombatTriggeredSpellsMixin:
     __slots__ = ()
+
+    if TYPE_CHECKING:
+        # 由 `conditions` / `spell_resolution` / `ongoing_effects` 一侧提供；
+        # 这里只给 mypy 一个形状，不重复实现。
+        def _condition_immunity_blocker(
+            self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
+            condition_id: str,
+        ) -> dict[str, str] | None: ...
+        def _resist_damage(
+            self, target: dict[str, Any], amount: int, damage_type: str,
+        ) -> tuple[int, str]: ...
+        def _spell_source(
+            self, effect: Any, spell: Any, spell_ref: str, actor: Any,
+            slot_level: int, plan: Any, intent: Any,
+        ) -> Any: ...
+        def _stamp_persistent_effect(
+            self, instance: Any, applied: Any, entry: Any, target: Any,
+            duration_code: str, slot_level: int, spell_level: int,
+        ) -> None: ...
 
     def _hit_spell_offer(
         self, instance, combat, actor, weapon, target_id, damage_event, intent
@@ -108,7 +127,15 @@ class CombatTriggeredSpellsMixin:
 
     def _finish_hit_spell(
         self, instance, combat, decision, rng, extra_damage=None, *, spell_cast=False,
-    ):
+    ) -> tuple[list[dict[str, Any]], int]:
+        """命中落地的一切，外加**这一击总共造成多少**。
+
+        第二个返回值不是给调用方复用事件用的：命中触发法术要判断"目标是否
+        被这一击打死"，而它只看得见自己那一段额外伤害。武器伤害、尾段伤害
+        与法术额外伤害都算在 `total` 里，少算任何一段都会让法术状态的施加
+        条件（"目标还活着吗"）答错。
+        """
+
         target = self._actor_view(instance, combat, decision["target_id"])
         events = [
             {
@@ -159,7 +186,7 @@ class CombatTriggeredSpellsMixin:
         ))
         if self._last_hostile_defeated(combat, target, total):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
-        return events
+        return events, total
 
     def _smite_of_protection_events(
         self, actor: dict[str, Any], spell_ref: str,
@@ -239,6 +266,11 @@ class CombatTriggeredSpellsMixin:
             # 发生在它之后——改从效果项重建会丢掉那一段。
             node = double_dice_counts(node)
         damage, rolls = roll_damage_node(node, rng)
+        # 额外伤害也是伤害：抗性与免疫在**这里**就该生效，否则免疫火焰的
+        # 生物照吃满这一段，而它的 tick 却减半——同一个法术的两段待遇不同。
+        damage, resistance = self._resist_damage(
+            target, max(0, int(damage)), str(effect.get("damage_type") or ""),
+        )
         events = self._spell_cost_events(actor, spell, slot)
         events.append(
             {
@@ -252,25 +284,75 @@ class CombatTriggeredSpellsMixin:
         # 施法已成事实之后才开掩蔽：无论走真槽还是免费施法都到这一步，
         # 而"拒绝命中法术决策"根本不构成一次施放。
         events.extend(self._smite_of_protection_events(actor, intent["spell_ref"]))
-        events.extend(
-            self._finish_hit_spell(
-                instance,
-                combat,
-                decision,
-                rng,
-                {
-                    "type": "resource.changed",
-                    "resource": "hp",
-                    "target_id": decision["target_id"],
-                    "delta": -damage,
-                    "amount": damage,
-                    "damage_type": effect["damage_type"],
-                    "critical": decision["critical"],
-                    "rolls": rolls,
-                },
-                spell_cast=True,
-            ),
+        extra_event: dict[str, Any] = {
+            "type": "resource.changed",
+            "resource": "hp",
+            "target_id": decision["target_id"],
+            "delta": -damage,
+            "amount": damage,
+            "damage_type": effect["damage_type"],
+            "critical": decision["critical"],
+            "rolls": rolls,
+        }
+        if resistance:
+            extra_event["resisted"] = True
+            extra_event["resistance"] = resistance
+        landed, total_dealt = self._finish_hit_spell(
+            instance, combat, decision, rng, extra_event, spell_cast=True,
         )
+        events.extend(landed)
+        # S0-SP8：命中触发法术也可以留下一条持续状态（灼热斩的"还在烧"）。
+        # 位置在伤害之后：原文是"额外 1d6，然后其每个回合开始再 1d6"，状态
+        # 不是伤害的前置条件。
+        #
+        # 两个前提都用**这一击的总和**判断：`total_dealt` 含武器伤害、尾段伤害
+        # 与法术那一段，用自己那 1d6 去扣血会把"武器已经打死"误判成"还活着"，
+        # 尸体上就会挂一条一分钟的燃烧。
+        condition = str(effect.get("condition") or "")
+        if condition and int(target.get("hp", 0) or 0) - total_dealt > 0:
+            blocker = self._condition_immunity_blocker(
+                instance, combat, target, condition,
+            )
+            if blocker is not None:
+                # 免疫的是条件的落地，不是这一击的伤害。没有豁免事件可挂，
+                # 所以用 message 留痕——与 `spell_resolution` 同一句文案。
+                scope = str(blocker.get("scope") or "")
+                events.append({
+                    "type": "dnd2024.combat.message",
+                    "target_id": str(target["actor_id"]),
+                    "text": f"{condition} has no effect on this creature",
+                    "condition": condition,
+                    "blocked_condition": condition,
+                    ("blocked_by_aura" if scope == "aura" else "blocked_by_feature"): {
+                        key: value for key, value in blocker.items() if key != "scope"
+                    },
+                })
+            else:
+                source = self._spell_source(
+                    effect, spell, intent["spell_ref"], actor, slot, None, intent,
+                )
+                for item in normalize_spell_effect(effect)[1]:
+                    if "condition" not in item:
+                        continue
+                    rendered_from = len(events)
+                    events.extend(render_effect(
+                        item, target_id=str(target["actor_id"]),
+                        source_actor_id=str(actor["actor_id"]), source=source,
+                        present_conditions=target.get("conditions") or (),
+                    ))
+                    # 到期时钟（十轮的寿命）与付款骰子都要在渲染之后贴：渲染器
+                    # 只认目录声明的通用形状，"这目标、这一次施放"是这一层的。
+                    for rendered in events[rendered_from:]:
+                        if (
+                            isinstance(rendered, dict)
+                            and rendered.get("type") == "condition.applied"
+                        ):
+                            self._stamp_persistent_effect(
+                                instance, rendered,
+                                self.catalog.effects.get(str(rendered["condition"])) or {},
+                                target, str(rendered.get("duration") or ""), slot,
+                                int(spell["level"]),
+                            )
         return events
 
     def _automatic_hit_spell(self, instance, combat, decision, version):

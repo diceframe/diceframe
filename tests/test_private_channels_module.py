@@ -27,7 +27,7 @@ def test_migration_moves_legacy_values_without_mutating_input():
     assert "private_log" not in migrated and "table_talk" not in migrated
     assert migrated["modules"]["private_channels"] == {
         "schema_version": 1, "private_log": payload["private_log"], "table_talk": payload["table_talk"],
-        "appeal_counts": {},
+        "appeal_counts": {}, "utterances": [],
     }
     assert migrated["modules"]["extension"] == payload["modules"]["extension"]
     assert migrate_game_state_payload(migrated) == migrated
