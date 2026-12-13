@@ -49,6 +49,11 @@ DAMAGE_FIELDS = frozenset({
 })
 HEAL_FIELDS = frozenset({"dice", "add_ability"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
+#: ``extra_damage`` 的 ``type`` 是法术 ``damage_type`` 在归一那一刻的副本，结算里
+#: **没有读者**：额外那一段并进同一棵伤害树，抗性/免疫按整棵树一个类型定价
+#: （见 `triggered_spells._triggered_spell_events`）。留着是因为效应项要能自述
+#: "这段是什么伤害"；真出现额外段与本体不同型的法术，该拆第二个伤害事件，不是
+#: 在这里给 readers 加分支。
 EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
 CONDITION_FIELDS = frozenset({"code", "escape_dc", "meta"})
 PUSH_FIELDS = frozenset({"feet", "size_at_most"})
@@ -625,6 +630,20 @@ def damage_item(items: list[dict[str, Any]], label: str) -> dict[str, Any]:
         if isinstance(payload, dict) and payload.get("dice"):
             return item
     raise CombatIntentError(f"{label} effect has no damage item")
+
+
+def extra_damage_item(items: list[dict[str, Any]], label: str) -> dict[str, Any] | None:
+    """挑出"对特定生物多打一段"的那一个 item，没有就返回 None。
+
+    与 ``damage_item`` 同一理由不写 ``items[0]``：顺序是实现细节。区别是这里
+    缺项**不是错误**——绝大多数法术没有额外伤害段。
+    """
+
+    for item in items:
+        payload = item.get("extra_damage")
+        if isinstance(payload, dict) and payload.get("dice"):
+            return item
+    return None
 
 
 # ---------------------------------------------------------------------------
