@@ -548,6 +548,48 @@ def _token_actor_id(token: Any) -> str:
     return ""
 
 
+def _scene_lights(document: dict[str, Any], cell_px: int) -> list[dict[str, Any]]:
+    """The lights a board carries, in cells and feet.
+
+    Two lights are dropped rather than projected, both because the board is a
+    rules snapshot and not a picture of the editor:
+
+    * ``hidden`` -- the GM has staged the light and not revealed it.  The board
+      is frozen at ``combat.start``, so revealing it later could not reach this
+      fight anyway; letting it light cells now would reveal it early.
+    * zero radius on both rings -- a light that lights nothing is not a fact.
+
+    Radii stay in feet, exactly as the scene holds them.  Positions become
+    cells and keep their fraction: a lamp on a cell boundary is on that
+    boundary, and rounding it would move every distance measured from it.
+    """
+
+    lights: list[dict[str, Any]] = []
+    for key, light in (document["placeables"].get("lights") or {}).items():
+        if light.get("hidden"):
+            continue
+        radius = light.get("radius") or {}
+        bright = float(radius.get("bright") or 0.0)
+        dim = float(radius.get("dim") or 0.0)
+        if bright <= 0.0 and dim <= 0.0:
+            continue
+        anchor = light["position"]
+        lights.append({
+            "id": str(light.get("canonical_id") or key),
+            "x": float(anchor["x"]) / cell_px,
+            "y": float(anchor["y"]) / cell_px,
+            "bright_radius": bright,
+            "dim_radius": dim,
+            # Kept as a fact even though nothing reads it yet: a bullseye
+            # lantern is not a circle, and dropping the angle here would make
+            # that unanswerable where it matters (S0-GEO10).
+            "angle": float(light.get("angle") or 360.0),
+            "provides_vision": bool(light.get("provides_vision")),
+            "blocked_by_walls": bool(light.get("blocked_by_walls")),
+        })
+    return lights
+
+
 def _scene_grid_start(
     instance: Any,
     runtime: Any | None = None,
@@ -598,6 +640,7 @@ def _scene_grid_start(
             # 是「零 = 不挡」，所以归零在这一处发生，引擎往后只认布尔。
             "blocks_movement": int(restrictions.get("move", 0) or 0) != 0,
             "blocks_sight": int(restrictions.get("sight", 0) or 0) != 0,
+            "blocks_light": int(restrictions.get("light", 0) or 0) != 0,
             # 门同样保留原始整数：`door` 是类型（0 无 / 1 门 / 2 暗门），
             # `door_state` 是状态（0 关 / 1 开 / 2 锁）。把它们变成词是
             # `normalize_board` 的事，那一步才知道「开」意味着四通道归零。
@@ -628,6 +671,9 @@ def _scene_grid_start(
     board = {
         "id": scene_ref, "width": width, "height": height,
         "cell_size": cell_size, "distance_metric": distance_metric, "walls": walls,
+        # Lamps travel with the walls: both are scene facts frozen here, and
+        # both are needed by a replay that has no scene to read (S0-GEO9).
+        "lights": _scene_lights(document, cell_px),
         # The revision captured here is the write-back fence: if the scene
         # moves under the combat, the final positions are not written back.
         "scene_revision": tactical_scene.revision(instance),
