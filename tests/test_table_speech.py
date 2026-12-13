@@ -563,3 +563,36 @@ async def test_a_stranger_cannot_read_the_table() -> None:
     assert read["payload"]["error_code"] == "table_speech_player_not_in_game"
     assert "utterances" not in read["payload"]
 
+
+@pytest.mark.asyncio
+async def test_a_stale_cursor_against_an_empty_reset_table_is_truncated() -> None:
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+    await service.say("game", "p1", "上一局的话。")
+    private_channels.reset(instance)
+
+    read = (await service.list_speech("game", "p1", since="5"))["payload"]
+
+    assert read["utterances"] == []
+    assert read["cursor"] == 0
+    assert read["truncated"] is True
+
+
+@pytest.mark.asyncio
+async def test_initial_read_after_failed_first_save_is_not_truncated() -> None:
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+    registry.fail_save = True
+    assert (await service.say("game", "p1", "失败的一句。"))["status"] == 500
+    registry.fail_save = False
+    assert (await service.say("game", "p1", "成功的一句。"))["status"] == 200
+
+    read = (await service.list_speech("game", "p1"))["payload"]
+
+    assert [item["seq"] for item in read["utterances"]] == [2]
+    assert read["oldest_seq"] == 2
+    assert read["truncated"] is False
+
+

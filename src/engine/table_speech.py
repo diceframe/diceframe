@@ -183,17 +183,17 @@ def slice_window(
       restart or a new run began at zero (answered with the window as well, so
       a stale client does not keep last run's lines forever).
 
-    An empty window is never truncated: nothing was dropped, there is simply
-    nothing to read yet.
+    An empty window is only truncated when the client's cursor is ahead of the
+    server (for example, after a table reset or restart).
     """
 
     if not entries:
-        return ([], cursor, False)
+        return ([], cursor, since > cursor)
     sequences = [
         sequence for sequence in (_sequence_of(item) for item in entries) if sequence
     ]
     oldest = min(sequences) if sequences else cursor
-    truncated = since > cursor or since < oldest - 1
+    truncated = since > cursor or (since > 0 and since < oldest - 1)
     floor = 0 if truncated else since
     visible = [
         dict(item) for item in entries
