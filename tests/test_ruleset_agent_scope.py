@@ -207,7 +207,7 @@ def _tool(
     deps: RulesetToolDependencies, name: str, runtime_id: str = "core:dnd2024",
 ):
     tools = {tool.name: tool for tool in dnd2024_tools(deps, runtime_id)}
-    assert set(tools) == {"set_cover", "set_condition"}
+    assert set(tools) == {"set_cover", "set_condition", "set_door"}
     return tools[name]
 
 
@@ -369,7 +369,9 @@ def test_a_runtime_without_a_builder_offers_no_tools(monkeypatch):
     # 只有前者时，legacy 会话会继承 D&D 的工具——而 legacy 一个域覆盖全部
     # 非 D&D 规则，一旦漏出去就是全域泄漏。
     assert WebAPI._ruleset_agent_tools(None, deps, "core:legacy") == ()
-    assert len(WebAPI._ruleset_agent_tools(None, deps, "core:dnd2024")) == 2
+    assert {
+        tool.name for tool in WebAPI._ruleset_agent_tools(None, deps, "core:dnd2024")
+    } == {"set_cover", "set_condition", "set_door"}
 
     # 上面两条只证明输出；这条证明输出是查表来的——把表清空，同一个
     # runtime id 也必须变成"没有工具"，否则表只是摆设。

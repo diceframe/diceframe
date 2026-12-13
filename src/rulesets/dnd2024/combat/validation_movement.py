@@ -14,6 +14,7 @@ from .primitives import (
     slot_available,
     stand_up_declaration,
 )
+from .spatial import DOOR_STATES
 
 
 class CombatValidationMovementMixin:
@@ -279,3 +280,48 @@ class CombatValidationMovementMixin:
         base = max(0, int(actor.get("speed", 0) or 0)) if speed is None else max(0, int(speed))
         fraction = max(1, int(declared.get("fraction") or 2))
         return base // fraction
+
+    def _validate_set_door(
+        self, combat: dict[str, Any], intent: dict[str, Any],
+        submitted_by: str, gm_uid: str,
+    ) -> None:
+        """S0-GEO7 E5：GM 在战斗中途开关一扇门。
+
+        门是场地事实，不是哪个人的回合动作：GM 说"他把门推上了"，不该等谁的
+        动作位。也正因为它换掉的是所有人脚下的几何答案，才只有 GM 能改。
+        客户端提交的是状态枚举，永远不是派生布尔。
+        """
+
+        if submitted_by != gm_uid:
+            raise CombatIntentError("only the GM can open or close a door")
+        wall_id = str(intent.get("wall_id") or "")
+        state = str(intent.get("state") or "")
+        if state not in DOOR_STATES:
+            raise CombatIntentError(
+                f"door state must be one of {sorted(DOOR_STATES)}"
+            )
+        wall = _board_wall(combat, wall_id)
+        if wall is None:
+            raise CombatIntentError("door wall does not exist")
+        if not wall.get("door"):
+            # 一堵实心墙没有"开"这个状态。允许它会被 reducer 记成一条永远
+            # 不生效的事实，而 GM 以为门开了。
+            raise CombatIntentError("wall is not a door")
+
+
+def _board_wall(combat: dict[str, Any], wall_id: str) -> dict[str, Any] | None:
+    """The frozen board's wall with this id, if the board has one.
+
+    The board is the start-of-combat snapshot, and a wall is addressed by the
+    identity the scene gave it -- never by its four coordinates, which a GM
+    who drags an endpoint mid-fight would silently re-address.
+    """
+
+    if not wall_id:
+        return None
+    board = combat.get("board")
+    walls = board.get("walls") if isinstance(board, dict) else None
+    for wall in walls or []:
+        if isinstance(wall, dict) and str(wall.get("id") or "") == wall_id:
+            return wall
+    return None

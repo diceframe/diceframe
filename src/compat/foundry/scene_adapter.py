@@ -676,13 +676,20 @@ def _scene_placeables(
                     report=report,
                 )
             placeables[collection][document["canonical_id"]] = document
-    # Walls and lights are display data until a ruleset capability uses them.
-    for collection, rules in (("walls", "movement and line of sight"), ("lights", "lighting")):
-        if placeables[collection]:
-            report.warn(
-                f"scene.{collection}: converted for display; "
-                f"{rules} rules do not use them in this phase"
-            )
+    # A wall is scene data, not display data: the import carries every channel the
+    # contract has, and whether they block is the ruleset's call. This layer must
+    # not claim either way - it does not know which ruleset will read the scene.
+    # A light is still display-only until lighting lands (obscurement.py defers to it).
+    if placeables["walls"]:
+        report.warn(
+            "scene.walls: imported as scene data; whether a wall blocks movement "
+            "or sight is decided by the ruleset, not by the import"
+        )
+    if placeables["lights"]:
+        report.warn(
+            "scene.lights: converted for display; "
+            "lighting rules do not use them in this phase"
+        )
     return placeables
 
 

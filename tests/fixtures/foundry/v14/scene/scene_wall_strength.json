@@ -1,0 +1,175 @@
+{
+  "_id": "c0c0c0c0c0c0c0c0",
+  "name": "Nave and Its Doors",
+  "navName": "Nave",
+  "width": 1600,
+  "height": 1200,
+  "padding": 0.1,
+  "shiftX": 0,
+  "shiftY": 0,
+  "initial": {
+    "x": 800,
+    "y": 600,
+    "scale": 1
+  },
+  "grid": {
+    "type": 1,
+    "size": 100,
+    "style": "solidLines",
+    "thickness": 1,
+    "color": "#7d7d7d",
+    "alpha": 0.15,
+    "distance": 5,
+    "units": "ft"
+  },
+  "environment": {
+    "darknessLevel": 0,
+    "globalLight": {
+      "enabled": 1
+    }
+  },
+  "fog": {
+    "mode": 0,
+    "colors": {
+      "explored": null,
+      "unexplored": null
+    },
+    "reset": null
+  },
+  "levels": [
+    {
+      "_id": "lvlc000000000001",
+      "name": "Nave",
+      "sort": 0,
+      "background": {
+        "src": "worlds/test/nave.webp",
+        "color": 0,
+        "tint": "#ffffff"
+      },
+      "foreground": {
+        "src": null
+      },
+      "elevation": {
+        "bottom": 0,
+        "top": 0
+      },
+      "textures": {
+        "anchorX": 0.5,
+        "anchorY": 0.5,
+        "scaleX": 1,
+        "scaleY": 1,
+        "fit": "fill"
+      },
+      "fog": {
+        "src": null
+      },
+      "visibility": {
+        "levels": []
+      },
+      "flags": {}
+    }
+  ],
+  "tokens": [],
+  "tiles": [],
+  "walls": [
+    {
+      "_id": "wallNave00000001",
+      "c": [
+        100,
+        100,
+        900,
+        100
+      ],
+      "dir": 0,
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "sound": 20,
+      "light": 20,
+      "flags": {}
+    },
+    {
+      "_id": "wallNave00000002",
+      "c": [
+        100,
+        300,
+        900,
+        300
+      ],
+      "dir": 0,
+      "door": 0,
+      "ds": 0,
+      "move": 0,
+      "sight": 20,
+      "sound": 0,
+      "light": 0,
+      "flags": {}
+    },
+    {
+      "_id": "wallNave00000003",
+      "c": [
+        500,
+        100,
+        500,
+        500
+      ],
+      "dir": 0,
+      "door": 1,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "sound": 20,
+      "light": 20,
+      "flags": {}
+    },
+    {
+      "_id": "wallNave00000004",
+      "c": [
+        900,
+        100,
+        900,
+        500
+      ],
+      "dir": 0,
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "sound": 0,
+      "light": 0,
+      "flags": {}
+    },
+    {
+      "_id": "wallNave00000005",
+      "c": [
+        500,
+        500,
+        900,
+        500
+      ],
+      "dir": 0,
+      "door": 1,
+      "ds": 1,
+      "move": 20,
+      "sight": 20,
+      "sound": 20,
+      "light": 20,
+      "flags": {}
+    }
+  ],
+  "lights": [],
+  "sounds": [],
+  "notes": [],
+  "drawings": [],
+  "templates": [],
+  "regions": [],
+  "sort": 200000,
+  "ownership": {
+    "default": 1
+  },
+  "flags": {},
+  "_stats": {
+    "coreVersion": "14.370"
+  }
+}

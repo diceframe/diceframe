@@ -23,6 +23,7 @@ from .primitives import (
     world_minutes,
 )
 from .check_modes import effective_speed, marked_target_id
+from .environment import wall_cover_row
 from .hands import apply_swap
 
 
@@ -477,6 +478,10 @@ class CombatValidationAttackMixin:
         target_side = str(target.get("side") or "")
         if target_side == actor_side or target["hp"] <= 0:
             raise CombatIntentError("attack target must be a living hostile actor")
+        if wall_cover_row(combat, str(actor["actor_id"]), target_id) is not None:
+            # Total cover is not "+5 AC", it is "cannot be targeted directly";
+            # the ladder in `cover.py` says so and this is that half of it.
+            raise CombatIntentError("a wall blocks the line to that target")
         conditions = self._effective_conditions(instance, combat, actor)
         if target_id in self._restriction_sources(conditions, "cannot_attack_source"):
             raise CombatIntentError(
@@ -561,6 +566,8 @@ class CombatValidationAttackMixin:
         target = self._actor_view(instance, combat, target_id)
         if str(target.get("side") or "") == str(actor.get("side") or "") or target["hp"] <= 0:
             raise CombatIntentError("attack target must be a living hostile actor")
+        if wall_cover_row(combat, str(actor["actor_id"]), target_id) is not None:
+            raise CombatIntentError("a wall blocks the line to that target")
         # 字段闭集：`second_target_of` 是 Horde Breaker 的免费第二击通道，
         # 让它出现在 Multiattack 上等于白送一次动作；其余字段（换手、双手、
         # Lucky）都只属于玩家武器意图。

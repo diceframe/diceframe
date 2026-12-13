@@ -29,7 +29,7 @@ const emit = defineEmits<{
   'clear-selection': []
   'place-token': [point: { x: number; y: number }]
   'place-light': [point: { x: number; y: number }]
-  'draw-wall': [endpoints: TacticalSceneWallEndpoints]
+  'draw-wall': [endpoints: TacticalSceneWallEndpoints, kind: 'wall' | 'door']
   'gesture-begin': []
   'gesture-move': [refs: PlaceableRef[], dx: number, dy: number]
   'gesture-resize': [ref: PlaceableRef, width: number, height: number]
@@ -298,7 +298,9 @@ function onPointerDown(e: PointerEvent) {
     drag = { kind: 'token', startX: e.clientX, startY: e.clientY, moved: false }
   } else if (props.tool === 'light') {
     drag = { kind: 'light', startX: e.clientX, startY: e.clientY, moved: false }
-  } else if (props.tool === 'wall') {
+  } else if (props.tool === 'wall' || props.tool === 'door') {
+    // Same gesture, same geometry: a door is a wall segment that knows it is a
+    // door, so only the emitted kind differs.
     const start = snapPoint(world, 'corner')
     drag = { kind: 'wall', startX: start.x, startY: start.y, currentX: start.x, currentY: start.y }
     wallPreview.value = { x0: start.x, y0: start.y, x1: start.x, y1: start.y }
@@ -461,7 +463,7 @@ function onPointerUp(e: PointerEvent) {
     const preview = wallPreview.value
     wallPreview.value = null
     if (preview && Math.hypot(preview.x1 - preview.x0, preview.y1 - preview.y0) >= MIN_WALL_LENGTH) {
-      emit('draw-wall', preview)
+      emit('draw-wall', preview, props.tool === 'door' ? 'door' : 'wall')
     }
     return
   }

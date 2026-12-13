@@ -1,0 +1,23 @@
+{
+  "source": "synthetic-from-api-schema",
+  "source_type": "scene",
+  "source_version": "v14",
+  "api_reference": [
+    "https://foundryvtt.com/api/v14/interfaces/foundry.documents.types.SceneData.html",
+    "https://foundryvtt.com/api/v14/interfaces/foundry.documents.types.WallData.html",
+    "https://foundryvtt.com/api/v14/classes/foundry.CONST.html"
+  ],
+  "expected_level": "convertible",
+  "expected_issue_levels": [],
+  "expected_warnings": [
+    "scene.walls: imported as scene data; whether a wall blocks movement or sight is decided by the ruleset, not by the import"
+  ],
+  "expected_unknown_fields": [],
+  "preserved_fields": [
+    "_id",
+    "name",
+    "walls"
+  ],
+  "expected_error": null,
+  "notes": "The five walls spell out CONST.WALL_SENSE_TYPES as a real v12 scene carries it: 20 is normal (a solid wall), 0 is none (a hedge that blocks sight but not movement, a wall of force that blocks movement but not sight). Every previous sample used 0/1/2, which is why the old 3 was enough for the contract and the 20 of a real export was silently floored. Wall 5 is a door held open (door 1, ds 1) that still carries 20 in all four channels: opening a door does not rewrite the wall, it changes the state - the premise the door overlay rests on. Field names follow the official WallData interface; no real Foundry export was available to compare against, so this pins the value vocabulary, not the export's own idiosyncrasies."
+}

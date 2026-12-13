@@ -108,8 +108,14 @@ def _engine_and_cast(
     rolls: list[int] | None = None,
     origin: dict[str, float] | None = None,
     cast: bool = True,
+    walls: list[dict[str, Any]] | None = None,
 ) -> tuple[Any, Any, dict[str, Any] | None, list[dict[str, Any]]]:
-    """Set up a board for one area spell, optionally cast it, hand back events."""
+    """Set up a board for one area spell, optionally cast it, hand back events.
+
+    ``walls`` is empty by default: the declaration and geometry cases in this
+    file are about what a template covers, and E3's line-of-effect cases live
+    in ``test_dnd2024_wall_area.py``, which supplies the obstacles.
+    """
 
     engine, instance = _instance()
     level = int(DECLARATIONS[spell_ref]["level"])
@@ -135,7 +141,7 @@ def _engine_and_cast(
     combat["position_mode"] = "grid"
     combat["board"] = {
         "id": "scene:aoe", "width": 30, "height": 24, "cell_size": 5,
-        "distance_metric": "dnd2024", "walls": [],
+        "distance_metric": "dnd2024", "walls": list(walls or []),
     }
     positions = {
         MIRA: caster_cell, GM: gm_cell,
