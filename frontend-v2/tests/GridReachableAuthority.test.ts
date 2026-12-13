@@ -123,4 +123,19 @@ describe('grid reachable authority (S0-GEO13)', () => {
 
     expect(grid.reachable.size).toBe(0)
   })
+
+  it('honours an empty server reachable set instead of falling back to local heuristic', () => {
+    const grid = setup({ budget_ft: 5, cells: {} })
+
+    expect(grid.reachable.size).toBe(0)
+    grid.chooseCell({ x: 3, y: 4 })
+    expect(grid.selectedCell).toBeNull()
+  })
+
+  it('reads moveCost from the server reachable table when present', () => {
+    const grid = setup({ budget_ft: 15, cells: { [BEHIND_THE_WALL]: 15 } })
+
+    grid.chooseCell({ x: 4, y: 5 })
+    expect(grid.moveCost).toBe(15)
+  })
 })

@@ -923,13 +923,13 @@ class Dnd2024CombatEngine(
             approach_sources=self._restriction_sources(
                 actor.get("conditions") or {}, "cannot_approach_source",
             ),
+            instance=instance,
         )
-        if not cells:
-            return {}
         return {
             "budget_ft": budget,
             # 键格式与前端 ``gridCellKey``（``${x},${y}``）一致：这是同一张表
-            # 的两个读者，不是两种坐标语言。
+            # 的两个读者，不是两种坐标语言。空集合也必须返回，否则被泥地或
+            # 恐慌困住的角色会被前端误判成"服务端未投影"而回退到本地近似。
             "cells": {f"{x},{y}": cost for (x, y), cost in sorted(cells.items())},
         }
 
