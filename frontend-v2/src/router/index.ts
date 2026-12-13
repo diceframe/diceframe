@@ -1,3 +1,4 @@
+import { nextTick } from 'vue'
 import {
   createRouter,
   createWebHashHistory,
@@ -81,5 +82,45 @@ export async function requireOwnerAccess(
 }
 
 router.beforeEach((to) => requireOwnerAccess(to))
+
+let finishViewTransition: (() => void) | null = null
+let viewTransitionTimer: ReturnType<typeof setTimeout> | null = null
+
+function settleViewTransition() {
+  if (viewTransitionTimer) {
+    clearTimeout(viewTransitionTimer)
+    viewTransitionTimer = null
+  }
+  const done = finishViewTransition
+  finishViewTransition = null
+  done?.()
+}
+
+router.beforeResolve((to, from) => {
+  settleViewTransition()
+  if (to.name === from.name || !from.name) return
+  if (typeof document === 'undefined' || typeof window === 'undefined') return
+  const doc = document as Document & { startViewTransition?: (cb: () => Promise<void> | void) => unknown }
+  if (typeof doc.startViewTransition !== 'function') return
+  if (document.documentElement.dataset.effects === 'low') return
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+
+  return new Promise<void>((resolveNavigation) => {
+    doc.startViewTransition?.(
+      () => new Promise<void>((resolvePaint) => {
+        finishViewTransition = resolvePaint
+        viewTransitionTimer = setTimeout(settleViewTransition, 350)
+        resolveNavigation()
+      }),
+    )
+  })
+})
+
+router.afterEach(() => {
+  if (!finishViewTransition) return
+  void nextTick(settleViewTransition)
+})
+
+router.onError(settleViewTransition)
 
 export default router

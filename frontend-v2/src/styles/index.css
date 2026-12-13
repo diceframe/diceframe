@@ -1,5 +1,7 @@
 /* Shared foundations, shell, then feature owners. No legacy override entry. */
 @import './shared.css';
+@import './motion.css';
+@import './materials.css';
 @import './navigation.css';
 @import './pages/auth.css';
 @import './pages/overview.css';

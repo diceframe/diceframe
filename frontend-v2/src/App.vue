@@ -12,6 +12,9 @@ import { useLocale } from '@/composables/useLocale'
 import { useUpdateCheck } from '@/composables/useUpdateCheck'
 import { useAnnouncements } from '@/composables/useAnnouncements'
 import ThemeToggle from '@/components/ThemeToggle.vue'
+import ThemePanelButton from '@/components/ThemePanelButton.vue'
+import ThemePanel from '@/components/ThemePanel.vue'
+import TopoBackdrop from '@/components/ui/TopoBackdrop.vue'
 import AnnouncementButton from '@/components/AnnouncementButton.vue'
 import AnnouncementPanel from '@/components/AnnouncementPanel.vue'
 import DevicePairingButton from '@/components/DevicePairingButton.vue'
@@ -182,6 +185,8 @@ watch(publicRoute, (isPublic) => {
       <NMessageProvider>
         <NDialogProvider>
           <NaiveBridge>
+            <TopoBackdrop v-if="!townFullscreen" />
+            <ThemePanel v-if="!townFullscreen" />
             <UpdateReadinessBanner />
             <StartupPrivacyChoice v-if="!publicRoute" @settled="onStartupPrivacySettled" />
             <StartupUpdateCheck
@@ -253,6 +258,7 @@ watch(publicRoute, (isPublic) => {
                          这里再显式挡一次，避免任何公共入口拿到配对能力。 -->
                     <DevicePairingButton v-if="!publicRoute" @open="pairingOpen = true" />
                     <ThemeToggle />
+                    <ThemePanelButton />
                     <HeaderLocalePicker />
                     <HeaderTableSwitcher />
                   </div>

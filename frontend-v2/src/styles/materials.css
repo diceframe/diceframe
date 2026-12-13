@@ -1,0 +1,97 @@
+/* DiceFrame Material Surface Layer (Slice S1).
+   Opt-in through html[data-ornaments="true"] so df_theme=safe and user
+   preferences can toggle crafted surfaces cleanly without breaking plugin
+   themes or --df-* contracts. Reading surfaces stay quiet and high-contrast. */
+
+:root {
+  --df-mat-panel-wash: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--df-surface-2) 74%, var(--df-surface-1)),
+    color-mix(in srgb, var(--df-surface-1) 96%, var(--df-canvas))
+  );
+  --df-mat-control-wash: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--df-surface-3) 82%, var(--df-surface-2)),
+    color-mix(in srgb, var(--df-surface-2) 94%, var(--df-surface-1))
+  );
+  --df-mat-edge: color-mix(in srgb, var(--df-accent) 44%, var(--df-border-soft));
+  --df-mat-highlight: rgba(255, 244, 212, 0.12);
+}
+
+:root[data-mode="light"] {
+  --df-mat-panel-wash: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--df-surface-raised) 92%, var(--df-surface-1)),
+    color-mix(in srgb, var(--df-surface-1) 96%, var(--df-surface-2))
+  );
+  --df-mat-control-wash: linear-gradient(
+    180deg,
+    var(--df-surface-raised),
+    color-mix(in srgb, var(--df-surface-2) 86%, var(--df-surface-1))
+  );
+  --df-mat-edge: color-mix(in srgb, var(--df-accent) 36%, var(--df-border-soft));
+  --df-mat-highlight: rgba(255, 255, 255, 0.72);
+}
+
+/* Subtle top ambient radiance behind workspace content */
+html[data-ornaments="true"] body {
+  background-color: var(--df-canvas);
+  background-image:
+    radial-gradient(ellipse 75% 42% at 50% 0%, color-mix(in srgb, var(--df-accent) 12%, transparent), transparent 72%),
+    linear-gradient(180deg, var(--df-canvas-glow), var(--df-canvas) 68%);
+  background-attachment: fixed;
+}
+
+/* Keep application content above TopoBackdrop canvas */
+.app-shell,
+.n-config-provider > main {
+  position: relative;
+  z-index: 1;
+}
+
+/* Crafted header bar */
+html[data-ornaments="true"] .app-header {
+  border-bottom-color: var(--df-mat-edge);
+  box-shadow:
+    inset 0 1px 0 var(--df-mat-highlight),
+    0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+/* Crafted panel & card bevels (quiet interior, subtle top rim) */
+html[data-ornaments="true"] :is(.panel, .df-card, .setup-checklist) {
+  background-image: var(--df-mat-panel-wash);
+  border-color: var(--df-mat-edge);
+  box-shadow:
+    inset 0 1px 0 var(--df-mat-highlight),
+    0 10px 26px rgba(0, 0, 0, 0.22);
+}
+
+/* Inset tactile finish on standard buttons without overriding semantic danger/success */
+html[data-ornaments="true"] button:not([data-df-ui]):not(.danger):not(.success):not(.primary) {
+  background-image: var(--df-mat-control-wash);
+  border-color: var(--df-mat-edge);
+  box-shadow:
+    inset 0 1px 0 var(--df-mat-highlight),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22),
+    0 2px 6px rgba(0, 0, 0, 0.16);
+}
+
+html[data-ornaments="true"] button:not([data-df-ui]):not(.danger):not(.success):not(.primary):hover:not(:disabled) {
+  border-color: var(--df-accent);
+  box-shadow:
+    inset 0 1px 0 var(--df-mat-highlight),
+    0 0 0 1px color-mix(in srgb, var(--df-accent) 26%, transparent),
+    0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+html[data-ornaments="true"] button.primary:not([data-df-ui]) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.26),
+    0 4px 14px color-mix(in srgb, var(--df-interactive) 32%, rgba(0, 0, 0, 0.3));
+}
+
+@media (forced-colors: active) {
+  html[data-ornaments="true"] .df-topo-backdrop {
+    display: none;
+  }
+}

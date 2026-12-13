@@ -4,6 +4,7 @@ import App from './App.vue'
 import router from './router'
 import { i18n } from './i18n'
 import { installRuntimeRecovery } from './runtimeRecovery'
+import { installMotionKit } from './lib/motion'
 import './styles/tokens.css'
 import './styles/tailwind.css'
 import './styles/index.css'
@@ -31,4 +32,7 @@ installRuntimeRecovery(router)
 // Hash history resolves asynchronously on a direct deep link. Mounting before
 // that point briefly treats /join and player /play links as owner routes and
 // fires authenticated startup requests that can only return 401.
-void router.isReady().then(() => app.mount('#app'))
+void router.isReady().then(() => {
+  app.mount('#app')
+  installMotionKit()
+})

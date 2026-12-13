@@ -1,0 +1,301 @@
+/* DiceFrame Motion Kit & Shared Visual Grammar Primitives (Slice S1).
+   One motion scale across the whole app; honours prefers-reduced-motion and
+   html[data-effects="low"]. */
+
+:root {
+  --df-dur-instant: 90ms;
+  --df-dur-quick: 180ms;
+  --df-dur-move: 260ms;
+  --df-dur-beat: 420ms;
+  --df-dur-scene: 850ms;
+  --df-ease-snap: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --df-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --df-ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --df-ease-drift: cubic-bezier(0.45, 0, 0.55, 1);
+}
+
+@keyframes df-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes df-item-in {
+  from { opacity: 0; transform: translateY(5px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes df-pop-in {
+  0% { opacity: 0; transform: scale(0.84); }
+  65% { opacity: 1; transform: scale(1.04); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes df-count-pop {
+  0% { transform: scale(0.82); opacity: 0.55; }
+  55% { transform: scale(1.18); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes df-flash {
+  0% { background-color: color-mix(in srgb, var(--df-accent) 26%, transparent); }
+  100% { background-color: transparent; }
+}
+
+@keyframes df-reveal-rows {
+  from { grid-template-rows: 0fr; opacity: 0; }
+  to { grid-template-rows: 1fr; opacity: 1; }
+}
+
+@keyframes df-breathe {
+  0%, 100% { opacity: 0.56; }
+  50% { opacity: 1; }
+}
+
+@keyframes df-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes df-ripple {
+  from { opacity: 0.38; transform: translate(-50%, -50%) scale(0); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(2.8); }
+}
+
+/* State-change semantic animations */
+.df-reveal { animation: df-fade-up var(--df-dur-move) var(--df-ease-settle) backwards; }
+.df-reveal-pop { animation: df-pop-in var(--df-dur-quick) var(--df-ease-spring) backwards; }
+.df-live-in { animation: df-item-in var(--df-dur-quick) var(--df-ease-snap) backwards; }
+.df-count-pop { display: inline-block; animation: df-count-pop var(--df-dur-move) var(--df-ease-spring) backwards; }
+.df-flash-changed { animation: df-flash var(--df-dur-scene) var(--df-ease-drift) backwards; }
+.df-breathe { animation: df-breathe 2.4s var(--df-ease-drift) infinite; }
+.df-bar-ease { transition: width 480ms var(--df-ease-snap), background-color 480ms var(--df-ease-snap); }
+
+.df-reveal-height {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: df-reveal-rows var(--df-dur-move) var(--df-ease-settle) backwards;
+}
+.df-reveal-height > * { min-height: 0; min-width: 0; }
+
+/* Staggered list arrival (capped at 10 rows so long lists never queue) */
+.df-stagger > * { animation: df-item-in var(--df-dur-quick) var(--df-ease-snap) backwards; }
+.df-stagger > :nth-child(2) { animation-delay: 32ms; }
+.df-stagger > :nth-child(3) { animation-delay: 64ms; }
+.df-stagger > :nth-child(4) { animation-delay: 96ms; }
+.df-stagger > :nth-child(5) { animation-delay: 128ms; }
+.df-stagger > :nth-child(6) { animation-delay: 160ms; }
+.df-stagger > :nth-child(7) { animation-delay: 192ms; }
+.df-stagger > :nth-child(8) { animation-delay: 224ms; }
+.df-stagger > :nth-child(9) { animation-delay: 256ms; }
+.df-stagger > :nth-child(10) { animation-delay: 288ms; }
+
+/* Travelling spring pill (lib/motion/pill.ts) */
+[data-pill-group][data-pill-ready] > :is([data-on], [aria-pressed="true"], [aria-selected="true"]) {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.df-motion-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition:
+    translate 300ms var(--df-ease-spring),
+    width 260ms var(--df-ease-spring),
+    height 260ms var(--df-ease-spring),
+    opacity 160ms ease;
+}
+
+/* Pointer physics (lib/motion/pointer.ts) */
+.df-motion-card {
+  position: relative;
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+  transition: transform var(--df-dur-move) var(--df-ease-settle), border-color var(--df-dur-quick) var(--df-ease-snap), box-shadow var(--df-dur-move) var(--df-ease-settle);
+}
+.df-motion-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--sheen, 0);
+  background: radial-gradient(
+    circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--df-accent-strong) 18%, transparent),
+    transparent 62%
+  );
+  transition: opacity 220ms ease;
+}
+
+.df-motion-magnet {
+  position: relative;
+  overflow: hidden;
+  transform: translate(var(--mgx, 0px), var(--mgy, 0px));
+  transition: transform 200ms var(--df-ease-settle);
+}
+
+:is(.df-motion-magnet, .df-motion-press)[data-rippling]::before {
+  content: '';
+  position: absolute;
+  left: var(--rpx, 50%);
+  top: var(--rpy, 50%);
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--df-accent-strong) 45%, transparent), transparent 70%);
+  animation: df-ripple 460ms var(--df-ease-settle) forwards;
+}
+
+/* Shared visual grammar primitives: 1px corner L-bracket tile & brushed gold CTA */
+.df-l-tile {
+  position: relative;
+  border: 1px solid var(--df-border-soft);
+  border-radius: var(--df-radius-lg);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--df-surface-2) 66%, var(--df-surface-1)),
+    color-mix(in srgb, var(--df-surface-1) 94%, var(--df-canvas))
+  );
+  transition: border-color var(--df-dur-quick) var(--df-ease-snap), box-shadow var(--df-dur-move) var(--df-ease-settle);
+}
+.df-l-tile:hover {
+  border-color: color-mix(in srgb, var(--df-accent) 62%, var(--df-border-soft));
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28), 0 0 18px color-mix(in srgb, var(--df-accent) 14%, transparent);
+}
+.df-l-tile::before,
+.df-l-tile::after {
+  content: '';
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
+  opacity: 0.52;
+  transition: opacity var(--df-dur-quick) ease;
+}
+.df-l-tile::before {
+  top: 6px;
+  left: 6px;
+  border-top: 1px solid var(--df-accent);
+  border-left: 1px solid var(--df-accent);
+}
+.df-l-tile::after {
+  right: 6px;
+  bottom: 6px;
+  border-right: 1px solid var(--df-accent);
+  border-bottom: 1px solid var(--df-accent);
+}
+.df-l-tile:hover::before,
+.df-l-tile:hover::after {
+  opacity: 0.9;
+}
+
+.df-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--df-accent) 52%, var(--df-border-soft));
+  background: radial-gradient(circle at 35% 28%, var(--df-surface-3), var(--df-control-bg) 80%);
+  color: var(--df-accent-strong);
+  box-shadow: inset 0 1px 2px rgba(255, 244, 212, 0.16), 0 2px 8px rgba(0, 0, 0, 0.34);
+  transition: border-color var(--df-dur-quick) var(--df-ease-snap), box-shadow var(--df-dur-quick) var(--df-ease-snap);
+}
+.df-medallion:hover {
+  border-color: var(--df-accent-strong);
+  box-shadow: inset 0 1px 3px rgba(255, 244, 212, 0.28), 0 0 14px color-mix(in srgb, var(--df-accent) 32%, transparent);
+}
+
+.df-gold-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: var(--df-radius-md);
+  border: 1px solid color-mix(in srgb, var(--df-accent-strong) 82%, #fff);
+  background: linear-gradient(180deg, var(--df-accent-strong), var(--df-accent) 68%, color-mix(in srgb, var(--df-accent) 72%, #241806));
+  color: var(--df-on-accent);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--df-accent) 32%, rgba(0, 0, 0, 0.42));
+}
+.df-gold-cta:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.df-gold-cta:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* Shimmer block for PageSkeleton */
+.df-skeleton-line {
+  border-radius: var(--df-radius-sm);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--df-surface-2) 86%, transparent) 25%,
+    color-mix(in srgb, var(--df-surface-3) 96%, transparent) 50%,
+    color-mix(in srgb, var(--df-surface-2) 86%, transparent) 75%
+  );
+  background-size: 200% 100%;
+  animation: df-shimmer 1.6s infinite linear;
+}
+
+/* Native View Transitions crossfade for route changes */
+::view-transition-old(root) {
+  animation: df-vt-out 150ms var(--df-ease-snap) both;
+}
+::view-transition-new(root) {
+  animation: df-vt-in 210ms var(--df-ease-settle) both;
+}
+@keyframes df-vt-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes df-vt-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Low-effects & Reduced-motion safety */
+html[data-effects="low"] .df-breathe,
+html[data-effects="low"] .df-skeleton-line {
+  animation: none !important;
+  opacity: 1;
+}
+html[data-effects="low"] .df-motion-card {
+  transform: none !important;
+}
+html[data-effects="low"] .df-motion-card::after {
+  opacity: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .df-reveal,
+  .df-reveal-pop,
+  .df-live-in,
+  .df-count-pop,
+  .df-flash-changed,
+  .df-breathe,
+  .df-reveal-height,
+  .df-stagger > *,
+  .df-skeleton-line {
+    animation: none !important;
+  }
+  .df-motion-pill,
+  .df-bar-ease,
+  .df-motion-card,
+  .df-motion-magnet {
+    transition: none !important;
+    transform: none !important;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
+  }
+}

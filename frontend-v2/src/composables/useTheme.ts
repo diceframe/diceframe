@@ -4,10 +4,12 @@ import { api, apiBlob } from '@/api/client'
 import type { PluginTheme, PluginThemesResponse } from '@/api/types'
 import { applyThemeCopyOverrides, clearThemeCopyOverrides } from '@/i18n'
 import { createThemeOverrides, readThemePalette } from '@/styles/theme'
+import { playThemeArrivalPulse, refreshAllPills } from '@/lib/motion'
 import { buildThemeLayoutCss } from './themeLayout'
 
 export type ThemeName = 'dark' | 'light'
 export type SkinName = 'midnight' | 'royal' | 'jade' | 'crimson'
+export type EffectsLevel = 'full' | 'low'
 
 export const DEFAULT_THEME_MODE: ThemeName = 'dark'
 export const DEFAULT_THEME_SKIN: SkinName = 'midnight'
@@ -48,6 +50,8 @@ export const builtinSkins: readonly BuiltinSkin[] = [
 
 const MODE_STORAGE_KEY = 'diceframe_mode_v2'
 const SKIN_STORAGE_KEY = 'diceframe_skin_v2'
+const ORNAMENTS_STORAGE_KEY = 'diceframe_ornaments_v2'
+const EFFECTS_STORAGE_KEY = 'diceframe_effects_v2'
 const PLUGIN_THEME_KEY = 'diceframe_plugin_theme_v2'
 const PLUGIN_THEME_TOKEN_NAMES = new Set([
   '--df-font-title', '--df-font-body', '--df-font-mono',
@@ -73,6 +77,18 @@ function readSkin(): SkinName {
   if (typeof localStorage === 'undefined') return DEFAULT_THEME_SKIN
   const stored = localStorage.getItem(SKIN_STORAGE_KEY)
   return isSkinName(stored) ? stored : DEFAULT_THEME_SKIN
+}
+
+function readOrnaments(safeMode: boolean): boolean {
+  if (safeMode) return false
+  if (typeof localStorage === 'undefined') return true
+  const stored = localStorage.getItem(ORNAMENTS_STORAGE_KEY)
+  return stored === null ? true : stored !== '0'
+}
+
+function readEffects(): EffectsLevel {
+  if (typeof localStorage === 'undefined') return 'full'
+  return localStorage.getItem(EFFECTS_STORAGE_KEY) === 'low' ? 'low' : 'full'
 }
 
 /** Trusted recovery flag: #/overview?df_theme=safe starts without plugin styling. */
@@ -112,6 +128,9 @@ let pluginSelectionEpoch = 0
 let pluginThemeListRevision = 0
 let pluginThemeSafeMode = readThemeSafeMode()
 let pluginThemeSuspended = pluginThemeSafeMode
+const ornaments = ref<boolean>(readOrnaments(pluginThemeSafeMode))
+const effects = ref<EffectsLevel>(readEffects())
+const themePanelOpen = ref(false)
 const themeRevision = ref(0)
 const V3_TOKEN_NAME_PATTERN = /^--[a-zA-Z0-9][\w-]*$/
 const CSS_URL_PATTERN = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi
@@ -122,6 +141,8 @@ function applyThemeAttributes() {
   if (typeof document === 'undefined') return
   document.documentElement.dataset.mode = current.value
   document.documentElement.dataset.skin = skin.value
+  document.documentElement.dataset.ornaments = ornaments.value ? 'true' : 'false'
+  document.documentElement.dataset.effects = effects.value
   document.body.classList.toggle('light', current.value === 'light')
 }
 
@@ -419,6 +440,7 @@ export function useTheme() {
     applyThemeAttributes()
     localStorage.setItem(MODE_STORAGE_KEY, name)
     applyPluginVars(selectedPluginTheme())
+    refreshAllPills()
   }
 
   function toggle() {
@@ -426,11 +448,32 @@ export function useTheme() {
   }
 
   function applySkin(name: SkinName) {
+    const changed = skin.value !== name
     skin.value = name
     applyThemeAttributes()
     localStorage.setItem(SKIN_STORAGE_KEY, name)
     applyPluginVars(selectedPluginTheme())
+    refreshAllPills()
+    if (changed) playThemeArrivalPulse()
   }
+
+  function setOrnaments(enabled: boolean) {
+    ornaments.value = enabled
+    applyThemeAttributes()
+    localStorage.setItem(ORNAMENTS_STORAGE_KEY, enabled ? '1' : '0')
+    refreshAllPills()
+  }
+
+  function setEffects(level: EffectsLevel) {
+    effects.value = level
+    applyThemeAttributes()
+    localStorage.setItem(EFFECTS_STORAGE_KEY, level)
+    refreshAllPills()
+  }
+
+  function openThemePanel() { themePanelOpen.value = true }
+  function closeThemePanel() { themePanelOpen.value = false }
+  function toggleThemePanel() { themePanelOpen.value = !themePanelOpen.value }
 
   async function loadPluginThemesResult(): Promise<boolean> {
     const context = pluginContextGeneration
@@ -527,6 +570,9 @@ export function useTheme() {
   return {
     current,
     skin,
+    ornaments,
+    effects,
+    themePanelOpen,
     builtinSkins,
     naiveTheme,
     overrides,
@@ -536,6 +582,11 @@ export function useTheme() {
     apply,
     toggle,
     applySkin,
+    setOrnaments,
+    setEffects,
+    openThemePanel,
+    closeThemePanel,
+    toggleThemePanel,
     loadPluginThemes,
     applyPluginTheme,
     applyThemesFromPlugin,
