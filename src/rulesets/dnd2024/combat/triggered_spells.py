@@ -13,12 +13,13 @@ from typing import TYPE_CHECKING, Any
 
 from src.engine.player_control import is_ai_controlled
 from src.rulesets.dnd2024.spells.casting import free_cast_resource, spell_cost_events
+from .cast_frame import cast_frame_events
 from .effect_items import (
     ORDER_SMITE_OF_PROTECTION,
     EffectSource,
     render_effect,
 )
-from .effect_items import damage_item, normalize_spell_effect
+from .effect_items import damage_item, extra_damage_item, normalize_spell_effect
 from .spell_damage import damage_node_for
 from .action_adapter import (
     double_dice_counts,
@@ -126,7 +127,7 @@ class CombatTriggeredSpellsMixin:
         return events
 
     def _finish_hit_spell(
-        self, instance, combat, decision, rng, extra_damage=None, *, spell_cast=False,
+        self, instance, combat, decision, rng, extra_damage=None,
     ) -> tuple[list[dict[str, Any]], int]:
         """命中落地的一切，外加**这一击总共造成多少**。
 
@@ -143,12 +144,6 @@ class CombatTriggeredSpellsMixin:
                 "decision_id": decision["decision_id"],
             },
         ]
-        if spell_cast:
-            # 施放命中触发法术（例如至圣斩）也是一条 "spell_cast" 触发；
-            # 在决策清空之后、伤害落地之前结算提前终止。
-            events.extend(self._spell_end_trigger_events(
-                self._actor_view(instance, combat, decision["actor_id"]), "spell_cast",
-            ))
         attacker_id = str(decision.get("actor_id") or "")
         events.extend(self._commit_hit_damage(
             instance, combat, decision["damage_event"], rng,
@@ -255,10 +250,20 @@ class CombatTriggeredSpellsMixin:
             spell=spell, slot_level=slot, actor=actor,
         )
         target = self._actor_view(instance, combat, decision["target_id"])
-        if target.get("creature_type") in effect.get("extra_damage_creature_types", []):
+        # 对某些生物多打一段（至圣斩对邪魔/亡灵）读**效果项**，不读原始声明：
+        # 归一器已经把两个声明键写成 `{dice, type, vs_creature_types}`，结算再
+        # 直读 `effect["extra_damage"]` 就是同一件事的第二份表示——改一处、
+        # 另一处静默失效。
+        extra = extra_damage_item(payload_items, intent["spell_ref"])
+        if extra is not None and str(target.get("creature_type") or "") in (
+            extra["extra_damage"].get("vs_creature_types") or ()
+        ):
             node = {
                 "op": "add",
-                "args": [node, formula_node_from_dice_formula(effect["extra_damage"])],
+                "args": [
+                    node,
+                    formula_node_from_dice_formula(extra["extra_damage"]["dice"]),
+                ],
             }
         if decision["critical"]:
             # 重击翻的是"树里每个骰节点的**骰数**"（固定加值不动，见
@@ -271,15 +276,9 @@ class CombatTriggeredSpellsMixin:
         damage, resistance = self._resist_damage(
             target, max(0, int(damage)), str(effect.get("damage_type") or ""),
         )
-        events = self._spell_cost_events(actor, spell, slot)
-        events.append(
-            {
-                "type": "dnd2024.spell.cast",
-                "actor_id": actor["actor_id"],
-                "spell_ref": intent["spell_ref"],
-                "slot_level": slot,
-                "target_ids": [decision["target_id"]],
-            }
+        events = cast_frame_events(
+            self, actor, spell, intent["spell_ref"], slot, effect,
+            [decision["target_id"]],
         )
         # 施法已成事实之后才开掩蔽：无论走真槽还是免费施法都到这一步，
         # 而"拒绝命中法术决策"根本不构成一次施放。
@@ -297,8 +296,10 @@ class CombatTriggeredSpellsMixin:
         if resistance:
             extra_event["resisted"] = True
             extra_event["resistance"] = resistance
+        # 提前终止（"施法即结束"）不在这里结算：`cast_frame_events` 已经发过
+        # 一次，同一个触发再发一遍会把刚开的专注连同它的状态一起收掉。
         landed, total_dealt = self._finish_hit_spell(
-            instance, combat, decision, rng, extra_event, spell_cast=True,
+            instance, combat, decision, rng, extra_event,
         )
         events.extend(landed)
         # S0-SP8：命中触发法术也可以留下一条持续状态（灼热斩的"还在烧"）。

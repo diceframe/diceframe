@@ -65,20 +65,29 @@ export function useGridCombat(options: GridCombatOptions) {
     mode: String(moveAction.value?.diagonal_mode || 'flat'),
     steps: Math.max(0, Number(moveAction.value?.diagonal_steps) || 0),
   }))
-  const reachable = computed<Set<string>>(() => (
-    canMove.value && board.value
-      ? gridReachableCells(
-        board.value, tokens.value,
-        String(combat.value?.current_actor_id || ''),
-        Number(moveAction.value?.movement_remaining || 0),
-        diagonalRule.value,
-      )
-      : new Set<string>()
-  ))
+  const reachable = computed<Set<string>>(() => {
+    if (!canMove.value || !board.value) return new Set<string>()
+    // S0-GEO13: the server's set is the click gate whenever it is present,
+    // including an empty set when mud or fear leaves no legal step.
+    const fromServer = combat.value?.reachable
+    if (fromServer) {
+      return new Set(Object.keys(fromServer.cells))
+    }
+    // Fallback only while the server sends nothing (theater-era payloads, or a
+    // grid runtime that does not project the set yet).
+    return gridReachableCells(
+      board.value, tokens.value,
+      String(combat.value?.current_actor_id || ''),
+      Number(moveAction.value?.movement_remaining || 0),
+      diagonalRule.value,
+    )
+  })
   const moveCost = computed(() => {
     const cell = selectedCell.value
     const mover = currentToken.value
     if (!cell || !mover || mover.coord.y === undefined) return 0
+    const serverCost = combat.value?.reachable?.cells?.[gridCellKey(cell.x, cell.y)]
+    if (typeof serverCost === 'number') return serverCost
     return movePriceFt(mover.coord, cell, cellSize.value, diagonalRule.value)
   })
   const dockCost = computed(() => `${moveCost.value} ${copy.value.feet}`)
