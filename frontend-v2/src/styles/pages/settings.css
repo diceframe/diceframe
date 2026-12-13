@@ -2094,6 +2094,7 @@ body.light .reference-settings-page .system-status-card {
   cursor: pointer;
   font: inherit;
   text-align: left;
+  text-decoration: none;
   justify-content: stretch;
   justify-items: start;
   align-items: start;
@@ -2121,29 +2122,6 @@ body.light .reference-settings-page .system-status-card {
   color: var(--df-text-muted);
   font-size: 11px;
   line-height: 1.5;
-}
-
-.sponsor-modal {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 4px 4px 8px;
-}
-
-.sponsor-modal img {
-  width: min(260px, 100%);
-  height: auto;
-  padding: 8px;
-  border: 1px solid var(--df-border-soft);
-  border-radius: var(--df-radius-md);
-  background: #fff;
-}
-
-.sponsor-modal p {
-  margin: 0;
-  text-align: left;
-  font-size: 13px;
 }
 
 .reference-settings-page .sponsor-card {

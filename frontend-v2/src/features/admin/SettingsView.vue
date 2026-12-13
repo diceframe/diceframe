@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onMounted, ref, watch, type Component } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { NButton, NInput, NInputNumber, NSelect, NSwitch, NTag, NIcon, NSpin, NProgress, NModal, NCollapse, NCollapseItem } from 'naive-ui'
+import { NButton, NInput, NInputNumber, NSelect, NSwitch, NTag, NIcon, NSpin, NProgress, NCollapse, NCollapseItem } from 'naive-ui'
 import {
   ServerOutline, CubeOutline, CloudDownloadOutline,
   LockClosedOutline, OptionsOutline, InformationCircleOutline, ShareSocialOutline, PeopleOutline,
@@ -74,8 +74,6 @@ type RuntimeLogStatus = {
 const store = useSettingsStore()
 const route = useRoute()
 const router = useRouter()
-const sponsorModalOpen = ref(false)
-const sponsorQrUrl = `${import.meta.env.BASE_URL}sponsor-wechat-qr.png`
 const toast = useToast()
 const { confirm } = useConfirm()
 const { updateInfo, updateChecking, checkForUpdates } = useUpdateCheck()
@@ -2316,18 +2314,12 @@ function redownloadUpdatePackage() {
                   <strong>⭐ {{ t('starOnGithub') }}</strong>
                   <small>{{ t('starOnGithubHint') }}</small>
                 </a>
-                <button class="sponsor-cta" @click="sponsorModalOpen = true">
+                <a class="sponsor-cta" href="https://afdian.com/a/Diceframe" target="_blank" rel="noopener">
                   <strong>{{ t('supportProject') }}</strong>
                   <small>{{ t('supportProjectText') }}</small>
-                </button>
+                </a>
               </div>
             </section>
-            <NModal v-model:show="sponsorModalOpen" preset="card" :title="t('supportProject')" style="max-width: 360px;">
-              <div class="sponsor-modal">
-                <img :src="sponsorQrUrl" :alt="t('wechatSponsorQr')" loading="lazy">
-                <p class="muted">{{ t('supportProjectText') }}</p>
-              </div>
-            </NModal>
           </div>
         </NSpin>
       </div>

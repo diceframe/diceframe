@@ -17,25 +17,12 @@ test('content recovery sits beside AI generation and remains usable', async ({ p
   await expect(page.getByRole('dialog', { name: '内容撤销 / 回收站', exact: true })).toBeVisible()
 })
 
-test('WeChat sponsor image loads from the built frontend assets', async ({ page }, info) => {
+test('Support the Project CTA links to the Afdian sponsor page', async ({ page }) => {
   await page.goto('/#/settings?section=about')
-  await page.locator('.sponsor-cta').click()
-  const modal = page.locator('.sponsor-modal')
-  const image = modal.getByAltText('微信赞助二维码')
-  await expect(modal).toBeVisible()
-  const source = await image.getAttribute('src')
-  expect(source).toBeTruthy()
-  const response = await page.request.get(source!)
-  expect(response.ok()).toBe(true)
-  expect(response.headers()['content-type']).toContain('image/png')
-  await expect.poll(() => image.evaluate(element => {
-    const img = element as HTMLImageElement
-    return img.complete && img.naturalWidth > 0 && img.naturalHeight > 0
-  })).toBe(true)
-  expect(await image.evaluate(element => {
-    const img = element as HTMLImageElement
-    return Math.abs(img.clientWidth / img.clientHeight - img.naturalWidth / img.naturalHeight)
-  })).toBeLessThan(0.02)
+  const sponsor = page.locator('.sponsor-cta')
+  await expect(sponsor).toBeVisible()
+  await expect(sponsor).toHaveAttribute('href', 'https://afdian.com/a/Diceframe')
+  await expect(sponsor).toHaveAttribute('target', '_blank')
+  await expect(sponsor).toHaveAttribute('rel', /noopener/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
-  await modal.screenshot({ path: info.outputPath('wechat-sponsor.png'), scale: 'css' })
 })
