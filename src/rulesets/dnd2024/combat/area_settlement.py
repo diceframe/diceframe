@@ -38,9 +38,11 @@ from .spell_damage import damage_node_for
 #: 依赖整个结算引擎（那会把目录的小循环并进战斗主循环）。这里再导出一次，
 #: 是为了让读结算的人不必跳两个文件。
 from .settlement_declarations import (  # noqa: E402
+    NO_SAVE,
     RESERVED_TRIGGERS,
     SETTLEMENT_TRIGGERS,
     SUBJECTS,
+    forms_a_zone,
 )
 
 
@@ -281,11 +283,14 @@ def zone_settlement_events(
         rules = zone.get("settlements")
         if not isinstance(rules, list):
             continue
-        candidates = _candidates(combat, zone, trigger, holder_id)
-        if not candidates:
-            continue
         for rule in rules:
             if not isinstance(rule, dict) or str(rule.get("at")) != trigger:
+                continue
+            # 候选按**规则**算，不再整 zone 算一次：同一条墙的 `enter` 只认墙内，
+            # 而 `holder_turn_end` 可以在选定侧多要 10 尺（`wall_side_reach_ft`）。
+            # 一个 zone 一块几何回答不了"这条规则要哪块地"。
+            candidates = _candidates(combat, zone, trigger, holder_id, rule)
+            if not candidates:
                 continue
             subjects = [
                 actor_id
@@ -318,16 +323,30 @@ def _settled_event(
 
 def _candidates(
     combat: dict[str, Any], zone: dict[str, Any], trigger: str, holder_id: str,
+    rule: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Who this trigger can reach at all, before the rule's subject filter.
+    """Who this rule can reach at all, before the rule's subject filter.
 
     The trigger picks the candidates and the filter narrows them.  Doing it the
     other way round is how a holder outside the zone still triggered a save for
     everyone inside, and how the cloud poisoned its occupants on a stranger's
     turn.  Geometry stays where it was: :func:`obscurement.zone_members`.
+
+    ``rule`` decides *which* piece of ground counts.  A wall's ``enter`` is the
+    wall itself ("enters the wall"), while the same wall's ``holder_turn_end``
+    reaches ``wall_side_reach_ft`` beyond the chosen side ("within 10 feet of
+    that side or inside the wall").  One membership shared by every rule would
+    make those two the same fact, and the wall would either damage the wrong
+    face or trigger on someone who merely walked past it.
     """
 
-    members = zone_members(combat, zone)
+    reach = 0
+    if isinstance(rule, dict):
+        raw = rule.get("wall_side_reach_ft")
+        # bool 是 int 的子类，`True` 不能当成"扩 1 尺"。
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            reach = max(0, raw)
+    members = zone_members(combat, zone, reach_ft=reach)
     if trigger == "enter" or trigger in HOLDER_TRIGGERS:
         # 进入是移动者本人的事实；持有者边界是"谁的回合"的事实。两者都只有
         # 一个人，而且必须是**真的在圈里**的那个人。
@@ -439,8 +458,11 @@ def _settle_rule(
     save, items = rule_effects(rule)
     if not save:
         raise ValueError("a settlement needs a save before it can be settled")
+    # ``NO_SAVE`` 不是"DC 为 0 的豁免"：原文根本没有这次判定。DC 仍然读出来
+    # （落下的条件、它的重复豁免都要它），只是不拿它判"过没过"。
+    no_save = save == NO_SAVE
     dc = int(zone.get("save_dc") or 0)
-    if dc <= 0:
+    if not no_save and dc <= 0:
         # A zone with no DC cannot answer "did they resist?"; refusing here is
         # better than silently saving with DC 0.
         raise ValueError(f"zone has no save DC: {zone.get('spell_ref') or '?'}")
@@ -458,16 +480,25 @@ def _settle_rule(
     caster = str(zone.get("caster_id") or "")
     for actor_id in subjects:
         target = engine._actor_view(instance, combat, actor_id)
-        protected = actor_id in careful
-        check = engine._saving_throw_check(
-            instance, combat, target, actor_id, save, dc, caster, [], rng,
-            against_spell=True,
-            # Careful Spell 的选中者直接成功，且不掷骰：让它看起来像"运气好
-            # 的豁免"会让日志与"自动成功"混成一件事。
-            forced_outcome="success" if protected else "",
-        )
-        events.append(check)
-        succeeded = bool(check.get("success"))
+        if no_save:
+            # 没有豁免这一关：全伤、条件照落。Careful Spell 也不参与——它保护
+            # 的是"豁免失败"的人，而这里没有会失败的判定；让它把伤害清零等于
+            # 凭空造出一次豁免。
+            protected = False
+            succeeded = False
+            save_ability = ""
+        else:
+            protected = actor_id in careful
+            check = engine._saving_throw_check(
+                instance, combat, target, actor_id, save, dc, caster, [], rng,
+                against_spell=True,
+                # Careful Spell 的选中者直接成功，且不掷骰：让它看起来像"运气好
+                # 的豁免"会让日志与"自动成功"混成一件事。
+                forced_outcome="success" if protected else "",
+            )
+            events.append(check)
+            succeeded = bool(check.get("success"))
+            save_ability = save
         for index, item in enumerate(items):
             applied = shared.get(index)
             if applied is None and _is_damage(item):
@@ -478,8 +509,8 @@ def _settle_rule(
                 # 豁免只否定"条件"与"推动"。伤害不能跟着一起跳过：
                 # `half_on_success` 的法术在成功豁免时是半伤，跳过就等于零伤。
                 events.extend(_damage_events(
-                    engine, instance, applied, target, actor_id, save, succeeded,
-                    careful=protected,
+                    engine, instance, applied, target, actor_id, save_ability,
+                    succeeded, careful=protected,
                 ))
             if succeeded:
                 continue
@@ -649,6 +680,10 @@ def area_from_intent(
     # **同一个**值：两边各取一次，会出现"区域朝 A、顶点按 B 挑"的分裂，且
     # `direction_deg` 是登记在册的合法声明键（`effect_items` 的 AREA_ORDER）。
     chosen_direction = direction if direction is not None else effect.get("direction_deg")
+    # 「哪一侧」与朝向同一条规则：意图给了就用意图的，没给才回落声明。读取器在
+    # `spatial.area_side`（它把非法值读成"没说"而不是抛），拒绝由
+    # `spatial.require_area_side` 在意图层完成——一个来源、一个答案。
+    chosen_side = spatial.area_side(payload) or effect.get("wall_side")
     area: dict[str, Any] = {
         "shape": str(effect.get("shape") or "sphere"),
         "size_ft": int(effect.get("size_ft") or 0),
@@ -656,6 +691,7 @@ def area_from_intent(
         "width_ft": int(effect.get("width_ft") or 0),
         "origin_mode": str(effect.get("origin_mode") or "center"),
         "direction_deg": chosen_direction,
+        "wall_side": str(chosen_side) if chosen_side else None,
         # 由 cast_area_events 填：它拿得到 instance 与法术快照。
         "save_dc": 0,
         "caster_id": actor_id,
@@ -801,22 +837,29 @@ def cast_area_events(
     # 断专注之后它还在——"看着像支持、实际不生效"。
     area["concentration"] = bool(effect.get("concentration"))
     settlements = effect.get("settlements") or []
+    events: list[dict[str, Any]] = []
+    # 先让区域出现，再让它结算：同一次施放里"墙立起来了"在因果上先于"墙烧了
+    # 谁"。两条路的载荷互不依赖（`settle_area_on_create` 读的是 `area`，不读
+    # zones），所以顺序没有副作用，只影响读日志的人。
+    if forms_a_zone(effect):
+        events.append(engine._obscuring_zone_event(
+            instance, combat, payload, effect, actor_id, spell=spell,
+            target_ids=picked, area=area, **zone_kwargs,
+        ))
     if any(str(rule.get("at")) == "on_create"
            for rule in settlements if isinstance(rule, dict)):
-        # 瞬时区域：结算一次，不落盘。它不是"持续到下一回合"，而是这一瞬间
-        # 发生的事实，所以没有实例可存。
-        return settle_area_on_create(
+        # "出现时结算"不等于"只结算这一次"。`wall_of_fire` 在墙出现的一瞬烧
+        # 一次圈里的人，然后墙留下来继续烧；两个都是原文的事实。此前这两条
+        # 分支是 if/else，只因为还没有法术同时需要它们。
+        events.extend(settle_area_on_create(
             engine, instance, combat, area, rng=rng, settlements=settlements,
             chosen=picked,
             cast=SettlementCast(
                 intent=payload if isinstance(payload, dict) else {},
                 plan=zone_kwargs.get("plan"),
             ),
-        )
-    return [engine._obscuring_zone_event(
-        instance, combat, payload, effect, actor_id, spell=spell,
-        target_ids=picked, area=area, **zone_kwargs,
-    )]
+        ))
+    return events
 
 
 def apply_area_fields(payload: dict[str, Any], area: dict[str, Any]) -> None:
@@ -828,6 +871,10 @@ def apply_area_fields(payload: dict[str, Any], area: dict[str, Any]) -> None:
         "origin_mode": area["origin_mode"], "direction_deg": area["direction_deg"],
         "projection": area["projection"], "save_dc": area["save_dc"],
     })
+    # 只有真的选了侧才写进事件：一堵没有选定侧的墙（旧存档、非墙形状）不该在
+    # 事件流里带一个 `wall_side: null`，那会让"这一侧"看起来是被裁定过的。
+    if area.get("wall_side"):
+        payload["wall_side"] = area["wall_side"]
     for key in ("origin_point", "origin"):
         if key in area:
             payload[key] = area[key]
