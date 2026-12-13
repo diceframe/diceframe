@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 WORN_MODES = frozenset({
     "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
-    "condition_immunity", "set_ability",
+    "condition_immunity", "set_ability", "spell_bonus",
 })
 # 每个 mode 的键集合必须**恰好**匹配：多一个键是写错的内容，不是可选扩展。
 WORN_MODE_KEYS: dict[str, frozenset[str]] = {
@@ -50,6 +50,9 @@ WORN_MODE_KEYS: dict[str, frozenset[str]] = {
     "immunity": frozenset({"mode", "damage_type"}),
     "condition_immunity": frozenset({"mode", "conditions"}),
     "set_ability": frozenset({"mode", "ability", "score"}),
+    # 两轴必须都写：``dc: 0`` 是"这件物品不加 DC"的显式声明，不是缺省。
+    # 允许"只写 attack"会让同一张表里出现两种省略约定。
+    "spell_bonus": frozenset({"mode", "attack", "dc"}),
 }
 WORN_APPLIES_TO = frozenset({"this_weapon"})
 # 只有"用这件武器发动攻击"一种作用域；``all_attacks`` 归后续切片，
@@ -68,6 +71,15 @@ MAX_SET_ABILITY = 30
 #: 属性词表直接复用 ``character.primitives``——它是叶子模块（不 import 任何
 #: ruleset 子包），所以这里不需要像伤害类型那样再拷一份加一致性测试。
 WORN_ABILITIES = frozenset(ABILITY_IDS)
+
+#: ``spell_bonus`` 的两根轴，顺序即 ``as_payload`` 里的键序。
+SPELL_BONUS_AXES = ("attack", "dc")
+#: 轴 → 角色卡上的派生键。两轴落在**不同**的 derived 键上，所以它们必须
+#: 分开读、分开判"这个角色有没有这个数"。
+SPELL_BONUS_FIELDS = {
+    "attack": "spell_attack_bonus",
+    "dc": "spell_save_dc",
+}
 
 #: 与 ``combat.catalog.DAMAGE_TYPES`` 必须逐元素相等（测试钉住）。``items/``
 #: 不能反向 import ``combat/``：``combat/catalog.py`` 模块级 import 本包。
@@ -109,9 +121,14 @@ class WornEffects:
     #: 只记**参数**：同一个属性只有最高值生效，来源名没有消费者（worn 不产
     #: 事件），多存一个 ref 只会让"取高"与"先到先得"两套语义并存。
     set_ability: dict[str, int] = field(default_factory=dict)
+    #: ``axis -> bonus``，两轴恒在（``{"attack": 0, "dc": 0}``）。与
+    #: ``save_bonus`` 同类：平坦加值、逐轴求和。
+    spell_bonus: dict[str, int] = field(
+        default_factory=lambda: {axis: 0 for axis in SPELL_BONUS_AXES}
+    )
 
     def as_payload(self) -> dict[str, Any]:
-        """All seven keys, always -- consumers read ``.get()`` without probing."""
+        """All eight keys, always -- consumers read ``.get()`` without probing."""
 
         return {
             "attack_bonus": dict(self.attack_bonus),
@@ -121,6 +138,9 @@ class WornEffects:
             "immunity": dict(self.immunity),
             "condition_immunity": dict(self.condition_immunity),
             "set_ability": dict(self.set_ability),
+            "spell_bonus": {
+                axis: int(self.spell_bonus.get(axis, 0)) for axis in SPELL_BONUS_AXES
+            },
         }
 
 
@@ -159,6 +179,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     immunity: dict[str, str] = {}
     condition_immunity: dict[str, str] = {}
     set_ability: dict[str, int] = {}
+    spell_bonus = {axis: 0 for axis in SPELL_BONUS_AXES}
     save_bonus = 0
     for ref in equipment:
         item = bundle.get("item", ref.removeprefix("item:"))
@@ -220,6 +241,17 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
                 # 等价于 max()。两件同属性物品（护手 19 + 腰带 21）同时穿戴时
                 # 也只有最高的那个生效。
                 set_ability[ability] = max(set_ability.get(ability, 0), score)
+            elif mode == "spell_bonus":
+                # 逐轴求和：两件各 +1 是 +2（与 ``save_bonus`` 同类）。加载期
+                # 已保证两轴都是 0..3 且不全为 0；运行期遇到坏数据只跳过该轴，
+                # 绝不猜一个加值。
+                for axis in SPELL_BONUS_AXES:
+                    amount = row.get(axis)
+                    if isinstance(amount, bool) or not isinstance(amount, int):
+                        continue
+                    if not 0 <= amount <= MAX_WORN_BONUS:
+                        continue
+                    spell_bonus[axis] += amount
     return WornEffects(
         attack_bonus=attack,
         damage_bonus=damage,
@@ -228,6 +260,7 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         immunity=immunity,
         condition_immunity=condition_immunity,
         set_ability=set_ability,
+        spell_bonus=spell_bonus,
     )
 
 
@@ -260,3 +293,39 @@ def effective_abilities(
         else:
             merged[ability] = max(current, raw_score)
     return merged
+
+
+def spell_numbers(
+    character: Mapping[str, Any], worn: Mapping[str, Any] | None,
+) -> dict[str, int]:
+    """The two spell numbers this character casts with right now.
+
+    Returns **absolute** values (``derived`` base + worn bonus), never a delta:
+    the combat view runs this once per projection *and* once more after a shape
+    filters the equipment, so an additive contract would count the wand twice on
+    the second pass.  Absolute values make the second call a replacement, and a
+    shape that drops the equipment falls back to the base with no extra branch.
+
+    A character whose sheet never computed one of these has no such number to
+    raise.  Reading "missing" as zero would let a fighter holding the wand claim
+    a spell attack bonus the rules never gave them -- and
+    ``spell_resolution`` reads that field whenever it rolls a spell attack, so
+    the invented number would be spendable.
+    """
+
+    source = character.get("derived")
+    derived = source if isinstance(source, Mapping) else {}
+    bonus = (worn or {}).get("spell_bonus")
+    granted = bonus if isinstance(bonus, Mapping) else {}
+    numbers: dict[str, int] = {}
+    for axis in SPELL_BONUS_AXES:
+        field = SPELL_BONUS_FIELDS[axis]
+        base = derived.get(field)
+        if isinstance(base, bool) or not isinstance(base, int):
+            numbers[field] = 0
+            continue
+        amount = granted.get(axis, 0)
+        if isinstance(amount, bool) or not isinstance(amount, int):
+            amount = 0
+        numbers[field] = base + amount
+    return numbers

@@ -114,12 +114,13 @@ def _gauntlets(bundle, *, score: int = 19) -> dict:
 
 
 def _empty() -> dict[str, Any]:
-    """Seven keys, always — 消费点靠 ``.get()`` 读，不判存在。"""
+    """Eight keys, always — 消费点靠 ``.get()`` 读，不判存在。"""
 
     return {
         "attack_bonus": {}, "damage_bonus": {}, "save_bonus": 0,
         "resistance": {}, "immunity": {}, "condition_immunity": {},
         "set_ability": {},
+        "spell_bonus": {"attack": 0, "dc": 0},
     }
 
 
@@ -562,7 +563,7 @@ def test_the_view_without_attunement_keeps_the_sheet_score(runtime) -> None:
     assert view["abilities"]["str"] < 19
 
 
-def test_the_worn_payload_carries_all_seven_keys(bundle) -> None:
+def test_the_worn_payload_carries_all_keys(bundle) -> None:
     effects = worn_effects(
         {"equipment_refs": [GAUNT], "attuned_refs": [GAUNT]}, bundle,
     )
@@ -570,5 +571,5 @@ def test_the_worn_payload_carries_all_seven_keys(bundle) -> None:
     assert isinstance(effects, WornEffects)
     assert list(effects.as_payload()) == [
         "attack_bonus", "damage_bonus", "save_bonus", "resistance", "immunity",
-        "condition_immunity", "set_ability",
+        "condition_immunity", "set_ability", "spell_bonus",
     ]

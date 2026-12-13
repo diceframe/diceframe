@@ -60,6 +60,7 @@ from src.rulesets.dnd2024.items.charges import (
     validate_destroy_declaration,
 )
 from src.rulesets.dnd2024.exploration.character_events import apply_character_state
+from src.rulesets.dnd2024.items.worn import spell_numbers, worn_effects
 from src.rulesets.dnd2024.exploration.event_tables import (
     JourneyContent,
     roll_leg_for_instance,
@@ -1118,12 +1119,21 @@ class Dnd2024ExplorationEngine:
         canonical = self._canonical_of(instance, actor_id)
         class_magic = canonical.get("spellcasting", {}).get("class")
         class_magic = class_magic if isinstance(class_magic, dict) else {}
-        derived = canonical.get("derived", {}) if isinstance(canonical.get("derived"), dict) else {}
+        # 脱战施法走的是同一个 ``spell_numbers``：不算 worn 的话，同一个角色
+        # 会在战斗中 +1、在探索里不 +1——同一个数值两个来源，正是本片要消灭
+        # 的形状。``equipment`` 段与同调都在 canonical 上，够 ``worn_effects`` 用。
+        equipment = canonical.get("equipment")
+        worn = worn_effects(
+            {
+                "equipment_refs": list((equipment or {}).get("item_refs") or []),
+                "attuned_refs": sorted(attuned_refs(canonical)),
+            },
+            self.bundle,
+        ).as_payload()
         return {
             "actor_id": actor_id,
             **spellcasting_projection(canonical, self.features),
-            "spell_attack_bonus": int(derived.get("spell_attack_bonus", 0) or 0),
-            "spell_save_dc": int(derived.get("spell_save_dc", 0) or 0),
+            **spell_numbers(canonical, worn),
             "spell_ability": str(class_magic.get("ability") or ""),
             "abilities": deepcopy(canonical.get("abilities") or {}),
         }

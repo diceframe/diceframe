@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "wand_of_the_war_mage_plus_1"
+  },
+  "fields": {
+    "name": "战法师魔杖 +1"
+  }
+}

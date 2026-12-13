@@ -43,8 +43,9 @@ def validate_worn_declaration(
 
     from .worn import (
         DAMAGE_TYPE_MODES, MAX_SET_ABILITY, MAX_WORN_BONUS, MIN_SET_ABILITY,
-        MIN_WORN_BONUS, VALUE_MODES, WEAPON_ONLY_MODES, WORN_ABILITIES,
-        WORN_APPLIES_TO, WORN_DAMAGE_TYPES, WORN_MODE_KEYS, WORN_MODES,
+        MIN_WORN_BONUS, SPELL_BONUS_AXES, VALUE_MODES, WEAPON_ONLY_MODES,
+        WORN_ABILITIES, WORN_APPLIES_TO, WORN_DAMAGE_TYPES, WORN_MODE_KEYS,
+        WORN_MODES,
     )
 
     if not isinstance(item, Mapping):
@@ -121,6 +122,25 @@ def validate_worn_declaration(
             # 一件物品对同一属性设定两次是数据错误；不同属性（力 19 + 敏 19）
             # 是合法的，所以判别键必须带属性名。
             key = (str(mode), ability)
+        elif mode == "spell_bonus":
+            # 两轴都是加值域 0..3：0 表示"这根轴不加"，不是缺省写法。
+            amounts = {}
+            for axis in SPELL_BONUS_AXES:
+                amount = row.get(axis)
+                if (
+                    isinstance(amount, bool)
+                    or not isinstance(amount, int)
+                    or not 0 <= amount <= MAX_WORN_BONUS
+                ):
+                    raise ItemActivationError(
+                        f"worn.{axis} must be an integer between 0 and 3"
+                    )
+                amounts[axis] = amount
+            if not any(amounts.values()):
+                # 两轴都 0 = 写了等于没写。加载期拒绝，比"能加载、永远不生效"好查。
+                raise ItemActivationError("worn.spell_bonus declares no bonus")
+            # 两轴必须写在同一行里，所以一件物品只能有一条：判别键不带轴。
+            key = (str(mode), "")
         else:
             key = (str(mode), "")
         if key in seen:

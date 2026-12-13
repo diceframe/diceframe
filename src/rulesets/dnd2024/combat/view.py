@@ -14,7 +14,7 @@ from ..character.builder import ability_modifier
 from ..character.attunement import attuned_refs
 from ..character.derivation import derive_armor_class
 from ..character.pact_weapon import carried_pact_weapon_ref
-from ..items.worn import effective_abilities, worn_effects
+from ..items.worn import effective_abilities, spell_numbers, worn_effects
 from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
     merged_refs_for, panel_from_view, restrictions,
@@ -484,6 +484,8 @@ class CombatViewMixin:
         # 旧结果就是"变形后仍吃 +1 长剑"。整份重算而不是逐项删，是因为
         # merge / drop 两种携带方式的可见集合不一样。
         view["worn"] = worn_effects(view, self.bundle).as_payload()
+        # 装备被形态过滤后，法术加值要跟着回到基数（绝对值语义）。
+        view.update(spell_numbers(character, view["worn"]))
         return view
 
     def _armor_class_without(
@@ -782,6 +784,11 @@ class CombatViewMixin:
         view["abilities"] = effective_abilities(
             view.get("abilities") or {}, view["worn"].get("set_ability") or {},
         )
+        # 法术加值（IT-3b）：投影的是**绝对值**，不是增量。理由在
+        # ``spell_numbers`` 的 docstring 里——``_shaped_view`` 会在这之后再
+        # 重算一次 worn，增量语义会把魔杖算两遍。九个消费者读的都是这两个
+        # 视图字段，所以这里一处就够，不许各自加。
+        view.update(spell_numbers(character, view["worn"]))
         return view
 
     @staticmethod
