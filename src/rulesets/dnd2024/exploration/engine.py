@@ -145,7 +145,7 @@ _SUPPORTED_EFFECT_MODES = frozenset({"healing", "buff"})
 #: 集合分开：法术的 ``buff`` 靠目录里的 condition 落地，物品没有那套目录，
 #: 所以这两个集合不是同一件事，只是当前恰好长得像。IT-5 加 ``spell`` 时往
 #: 这里加词，而不是回到 ``item_type`` 判断。
-_SUPPORTED_ACTIVATION_MODES = frozenset({"healing", "temp_hp"})
+_SUPPORTED_ACTIVATION_MODES = frozenset({"healing", "temp_hp", "resistance"})
 
 
 def _canonical_actor_id(value: Any) -> str:
@@ -1231,7 +1231,7 @@ class Dnd2024ExplorationEngine:
         events.extend(activation_effect_events(
             declaration, item_ref=item_ref, target_id=target_id,
             source_actor_id=actor_id, target=self._effect_target(canonical),
-            rng=rng,
+            rng=rng, now_minute=world_minutes(instance),
         ))
         events.append({
             "type": "dnd2024.item.activated", "actor_id": actor_id,

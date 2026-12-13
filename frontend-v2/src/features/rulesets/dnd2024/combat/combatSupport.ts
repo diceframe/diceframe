@@ -24,6 +24,9 @@ export function localizedTerm(value: unknown, locale: string): string {
     slowed_10: ['速度降低 10 尺', 'Speed reduced by 10 ft'], next_attack_advantage: ['下次攻击有优势', 'Next attack has advantage'],
     next_attack_disadvantage: ['下次攻击有劣势', 'Next attack has disadvantage'], faerie_fire: ['妖火标记', 'Faerie Fire'],
     shield: ['护盾术（AC +5）', 'Shield (+5 AC)'], cannot_regain_hp: ['无法恢复生命', 'Cannot regain HP'],
+    // IT-4c：抗性药水给的条件码带类型（`resistance_<damage_type>`），这里只做
+    // 中英文；查不到时的回退是 `resistance fire`，不会崩也不会空白。
+    resistance_fire: ['火焰抗性', 'Fire Resistance'],
     hit_reaction_spell: ['被命中反应', 'Reaction when hit'], reaction_defense: ['反应防御', 'Reaction defense'],
   }
   const pair = labels[key]

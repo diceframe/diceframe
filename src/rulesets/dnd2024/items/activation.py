@@ -14,8 +14,18 @@ _ACTIVATION_KEYS = frozenset({"cost", "target", "effect", "charge_cost"})
 #: ``resource.changed``，读的一侧只能挑一个，另一个静默失效（与
 #: ``combat/effect_items.py`` 对法术 ``temp_hp`` 的「dice 或 flat 二选一」同一条
 #: 纪律）。
-ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp"})
-_EFFECT_KEYS = frozenset({"mode", "healing", "temp_hp"})
+ACTIVATION_EFFECT_MODES = frozenset({"healing", "temp_hp", "resistance"})
+_EFFECT_KEYS = frozenset({
+    "mode", "healing", "temp_hp", "resistance", "duration_minutes",
+})
+#: 每个 mode 的**载荷键闭集**。``resistance`` 是第一个两键的 mode：抗什么与抗
+#: 多久必须一起给——只给一个，读的一方就得替数据编一个默认值，而"默认抗 1 小时"
+#: 或"默认抗火焰"都不是数据里写过的事。
+_EFFECT_PAYLOAD_KEYS: dict[str, frozenset[str]] = {
+    "healing": frozenset({"healing"}),
+    "temp_hp": frozenset({"temp_hp"}),
+    "resistance": frozenset({"resistance", "duration_minutes"}),
+}
 
 
 class ItemActivationError(ValueError):
@@ -310,6 +320,46 @@ def build_item_temp_hp_event(
     }
 
 
+def build_item_resistance_event(
+    *,
+    item_ref: str,
+    target_id: str,
+    damage_type: str,
+    minutes: int,
+    now_minute: int,
+    source_actor_id: str,
+) -> dict[str, Any]:
+    """Build the shared item timed-resistance event for combat and exploration.
+
+    这条事件落在**条件**通道上，不是因为抗性是状态，而是因为
+    ``hit_resolution._resist_damage`` 已经读条件 meta 的 ``resist_damage_types``：
+    加第六个抗性来源会打破"只减半一次"的单点判定，而写 meta 不需要改消费方
+    任何一行。
+
+    四个被写进 meta 的事实，各有原因：
+
+    * ``condition`` 带类型（``resistance_fire``）：条件表按码键控，火抗与冰抗
+      必须能共存；同一码再施加一次就是刷新时长，这正好是"再喝一瓶不叠加"。
+    * ``resist_damage_types`` 是**列表**：消费者 ``set(...)`` 读它，多类型抗性
+      （"除力场外全部"）走的就是同一个键。
+    * ``expires_at_minute`` 是**绝对分钟**（世界时钟）：写成相对时长的话，
+      "从哪一刻开始算"会变成第二个问题，而到期清扫只想要一个数。
+    * 不写 ``turns_remaining``：那是回合计数器，1 小时不该有回合数
+      （``stamp_persistent_effect`` 只对 ≤1 分钟写它）。
+    """
+
+    return {
+        "type": "condition.applied",
+        "target_id": target_id,
+        "condition": f"resistance_{damage_type}",
+        "duration_minutes": minutes,
+        "expires_at_minute": now_minute + minutes,
+        "resist_damage_types": [damage_type],
+        "source_actor_id": source_actor_id,
+        "item_ref": item_ref,
+    }
+
+
 def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] | None:
     """Validate ``item.activation`` and return a normalised copy.
 
@@ -343,13 +393,15 @@ def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] |
         raise ItemActivationError(f"unknown activation.effect field: {unknown[0]}")
     mode = effect.get("mode")
     if mode not in ACTIVATION_EFFECT_MODES:
-        raise ItemActivationError("activation.effect.mode must be healing or temp_hp")
-    payload_keys = sorted(set(effect) - {"mode"})
-    if payload_keys != [mode]:
+        raise ItemActivationError(
+            "activation.effect.mode must be healing, temp_hp or resistance"
+        )
+    payload_keys = frozenset(set(effect) - {"mode"})
+    if payload_keys != _EFFECT_PAYLOAD_KEYS[mode]:
         # 两轴同给、或 mode 与载荷对不上：两种都是"读的一方必须猜"的写法。
         raise ItemActivationError(
-            "activation.effect must declare exactly one of healing or temp_hp, "
-            f"matching its mode {mode}"
+            "activation.effect must declare exactly the payload of its mode "
+            f"{mode}: {sorted(_EFFECT_PAYLOAD_KEYS[mode])}"
         )
     if mode == "healing":
         healing = effect.get("healing")
@@ -358,6 +410,24 @@ def validate_activation_declaration(item: Mapping[str, Any]) -> dict[str, Any] |
         if not isinstance(healing, str) or DICE_RE.fullmatch(healing) is None:
             raise ItemActivationError("activation.effect.healing must be a dice formula")
         normalised: dict[str, Any] = {"mode": "healing", "healing": healing}
+    elif mode == "resistance":
+        from ..combat.catalog import DAMAGE_TYPES
+
+        damage_type = effect.get("resistance")
+        if damage_type not in DAMAGE_TYPES:
+            raise ItemActivationError(
+                "activation.effect.resistance must be a damage type"
+            )
+        minutes = effect.get("duration_minutes")
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or minutes < 1:
+            raise ItemActivationError(
+                "activation.effect.duration_minutes must be a positive integer"
+            )
+        normalised = {
+            "mode": "resistance",
+            "resistance": damage_type,
+            "duration_minutes": minutes,
+        }
     else:
         # 临时生命值不是治疗：0 或负数不是"取消效果"的写法，是数据错误。
         grant = effect.get("temp_hp")
