@@ -232,15 +232,16 @@ def test_every_shipped_spell_gets_a_shape_from_the_loaded_catalog() -> None:
     assert resolutions == set(Resolution)
 
 
-#: 任务书写死的"settlements 13 条"。点名而不是数数：换掉其中一条也是回归。
+#: 区域法术点名表。任务书写"settlements 13 条"，main 的 S0-GEO6 把墙带进了
+#: 第 14 条（`wall_of_fire`）。点名而不是数数：换掉其中一条也是回归。
 SETTLING_ZONES = {
     "circle_of_death", "cone_of_cold", "faerie_fire", "fireball", "flame_strike",
     "freezing_sphere", "grease", "lightning_bolt", "shatter", "sleep",
-    "stinking_cloud", "sunburst", "thunderwave",
+    "stinking_cloud", "sunburst", "thunderwave", "wall_of_fire",
 }
 
 
-def test_the_thirteen_settling_zones_are_still_the_thirteen() -> None:
+def test_the_settling_zones_are_still_the_settling_zones() -> None:
     """收口不得让一条区域法术换路（§5.4 停止条件 1 的数据侧）。
 
     行为本身由 `test_dnd2024_geo_area.py` / `test_dnd2024_aoe_damage_spells.py`
@@ -269,6 +270,10 @@ def test_the_thirteen_settling_zones_are_still_the_thirteen() -> None:
 #: 读表——`spell_shapes` 反向 import 了它的 `AREA_ORDER`，会成环；但这是次要
 #: 理由，主因是四格本来就回答不了这个问题。）
 #:
+#: `catalog.py` 的唯一一处是 main 的 `cast_dash` 校验（S0-SP10）：它要求
+#: "只挂在 `buff` 上、且是单个自我目标"。`buff` 在 `AUTOMATIC` 那一格里与
+#: `healing` / `dispel` 同格，四格判不出来，所以它和上面几族是同一类。
+#:
 #: `availability` / `reaction_spells` / `triggered_spells` / `check_modes`
 #: 在 ACC-5 的白名单之外，本片没动，所以按现值钉住而不是记成 0。
 PINNED_MODE_LITERALS = {
@@ -278,6 +283,7 @@ PINNED_MODE_LITERALS = {
     "availability.py": 5,
     "reaction_spells.py": 2,
     "triggered_spells.py": 2,
+    "catalog.py": 1,
     "check_modes.py": 1,
 }
 

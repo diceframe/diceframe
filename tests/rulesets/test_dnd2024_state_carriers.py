@@ -666,11 +666,15 @@ def test_a_granted_verb_id_cannot_repeat_across_states(bundle) -> None:
         ]}})
 
 
-@pytest.mark.parametrize("field, change", [
-    ("target_count", 2),
-    ("mode", "spell_attack"),
+@pytest.mark.parametrize(("field", "change", "match"), [
+    ("target_count", 2, "cast_dash needs a single self buff"),
+    # `spell_attack` 现在由形状表先拦下来：`cast_dash` 只登记在 `buff` 那一格
+    # （`spell_shapes.SPELL_MODE_SHAPES`）。main 这条校验里的 `mode != "buff"`
+    # 分支因此不再可达——不是它错了，是更早的一道守卫说了同样的话，只是措辞
+    # 不同。两项都留着：一份守卫被另一份遮住，不等于可以删掉它。
+    ("mode", "spell_attack", "cast_dash is not part of the spell_attack shape"),
 ])
-def test_the_cast_dash_needs_a_single_self_buff(bundle, field, change) -> None:
+def test_the_cast_dash_needs_a_single_self_buff(bundle, field, change, match) -> None:
     """Two clauses are testable: a dash handed to a multi-target or a non-buff
     would move people who never cast anything.
 
@@ -679,7 +683,7 @@ def test_the_cast_dash_needs_a_single_self_buff(bundle, field, change) -> None:
     guard for the day other scopes exist, not something a test can pin.
     """
 
-    with pytest.raises(CombatCatalogError, match="cast_dash needs a single self buff"):
+    with pytest.raises(CombatCatalogError, match=match):
         _mutated(bundle, {}, spells={RETREAT.removeprefix("spell:"): {field: change}})
 
 

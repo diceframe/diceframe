@@ -1417,7 +1417,7 @@ class CombatSpellResolutionMixin:
                 effect, spell, slot_level, metamagic_plan,
             ).as_condition_text()
             condition_applies = (
-                # 这一行必须点名 mode：`Automatic` 那一格装的是十个 mode
+                # 这一行必须点名 mode：`Automatic` 那一格装的是十一个 mode
                 # （`automatic_damage` 与 `healing`、`buff`、`triggered_damage`
                 # 同格），resolution 分不出"命中即挂条件"与"治疗不挂条件"。
                 # 下一行能写 `Resolution.SAVE`，是因为 `save` 那一格只有

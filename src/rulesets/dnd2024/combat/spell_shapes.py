@@ -209,6 +209,10 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
             "duration_rounds", "ends_on", "removes_conditions",
             "resist_choice", "armor_class_bonus", "upcast_target_count",
             "save_repeat", "save_repeat_at",
+            # S0-SP10（main 上的 `procedure` 组）："施放当刻顺带做一次 Dash"。
+            # 它不落在任何目标身上，所以是程序不是载荷；但声明它的法术
+            # （Expeditious Retreat）就是一条自我增益，归在 `buff` 这一格。
+            "cast_dash",
         }),
         required=frozenset({"condition"}),
     ),
@@ -238,6 +242,9 @@ SPELL_MODE_SHAPES: dict[str, ModeShape] = {
             "extra_damage", "extra_damage_creature_types", "upcast_damage",
             "condition", "condition_duration", "save_repeat", "save_repeat_at",
             "target_creature_types",
+            # Shining Smite 是"命中触发 + 专注"：触发窗口说的是*什么时候*
+            # 结算，专注说的是*之后还活多久*，两者不冲突。
+            "concentration",
         }),
         required=frozenset({"trigger", "damage"}),
     ),
