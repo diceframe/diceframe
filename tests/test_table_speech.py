@@ -8,6 +8,8 @@ not reach a reader the speaker did not address.
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from src.engine import table_speech
@@ -184,16 +186,51 @@ async def test_saying_something_advances_nothing_and_consumes_nothing() -> None:
 async def test_speech_during_a_round_is_kept_in_memory_not_on_disk() -> None:
     # A round in flight must not be dragged onto disk mid-judgment. The line is
     # still recorded, and that round's own commit persists it.
+    #
+    # The predicate is "a round task is in flight", not "the lock is taken": a
+    # save or another line also takes that lock, and neither of them will ever
+    # publish what was said while they held it.
     instance = _instance()
     registry = _Registry(instance)
     service = _service(instance, registry)
 
-    async with instance._process_lock:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def generating() -> None:
+        async with instance.track_round_processing():
+            started.set()
+            await release.wait()
+
+    round_task = asyncio.create_task(generating())
+    try:
+        await started.wait()
         result = await service.say("game", "p1", "等等，先别扣血。")
+    finally:
+        release.set()
+        await round_task
 
     assert result["status"] == 200
     assert registry.save_calls == 0
     assert private_channels.utterances(instance)[-1]["text"] == "等等，先别扣血。"
+
+
+@pytest.mark.asyncio
+async def test_a_line_spoken_as_the_round_lands_is_still_saved() -> None:
+    # The other half of that decision, and the reason it is made *after* the
+    # append: a round that finished while this request was queued has already
+    # committed, so its commit did not carry this line and nothing else will.
+    instance = _instance()
+    registry = _Registry(instance)
+    service = _service(instance, registry)
+
+    async with instance.track_round_processing():
+        pass  # a round arrives and commits before the line is spoken
+
+    result = await service.say("game", "p1", "门已经开了。")
+
+    assert result["status"] == 200
+    assert registry.save_calls == 1
 
 @pytest.mark.asyncio
 async def test_a_finished_run_accepts_no_speech() -> None:

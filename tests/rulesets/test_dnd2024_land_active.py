@@ -374,7 +374,7 @@ def _stored_spell_zone(owner_id: str) -> dict:
     return {
         "kind": "sphere", "shape": "sphere", "size_ft": 20, "level": "heavily",
         "origin": 0, "radius_ft": 20, "owner_id": owner_id, "caster_id": owner_id,
-        "rounds_left": 10, "expires_at_minute": None,
+        "expires_at_minute": None,
     }
 
 

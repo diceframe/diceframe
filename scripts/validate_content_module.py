@@ -167,6 +167,7 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
         "ok": True,
         "errors": [],
         "warnings": [],
+        "issues": [],
         "adventures": [],
         "catalogs": [],
     }
@@ -231,7 +232,74 @@ def validate_module(plugin_dir: Path) -> dict[str, Any]:
     if runtime.ruleset_catalogs_root is None:
         report["warnings"].append("no ruleset_catalogs declared")
 
+    # 4) 旅程声明：地图指的那张表存在吗、覆盖它说的环境吗。
+    #    这是跨内容检查，单文件校验看不见（表在 packs/ 里，地图在 maps/ 里）。
+    issues = journey_issues_for_module(plugin_dir, dict(runtime.manifest))
+    report["issues"].extend(issues)
+    if issues:
+        report["ok"] = False
+        errors.extend(issue["message"] for issue in issues)
+
     return report
+
+
+def journey_issues_for_module(
+    plugin_dir: Path, manifest: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Journey claims of every map definition, checked against this module's tables.
+
+    Only the module's own catalogs are searched: a ``journey`` block is a claim
+    about this pack's content, and resolving it against the SRD would make a
+    typo look like a working reference.
+    """
+
+    from src.rulesets.dnd2024.content.catalog import DndContentCatalog, load_catalog_dir
+    from src.rulesets.dnd2024.content.journey_authoring import journey_issues
+
+    declared = manifest.get("ruleset_catalogs")
+    sources = []
+    for value in declared if isinstance(declared, list) else []:
+        directory = (plugin_dir / str(value)).resolve()
+        if plugin_dir.resolve() not in directory.parents:
+            continue
+        try:
+            sources.append(load_catalog_dir(directory, source_label=f"module:{manifest.get('id')}"))
+        except Exception:  # noqa: BLE001 - 坏 catalog 已由安装校验报告过
+            continue
+    patterns = (manifest.get("contributes") or {}).get("map_definitions") or []
+    maps: list[Path] = []
+    for pattern in patterns if isinstance(patterns, list) else []:
+        maps.extend(sorted(plugin_dir.glob(str(pattern))))
+    if not maps:
+        return []
+    catalog = DndContentCatalog(sources) if sources else None
+    issues: list[dict[str, Any]] = []
+    for path in maps:
+        try:
+            definition = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        issues.extend(journey_issues(
+            definition,
+            catalog=catalog,
+            default_source=f"module:{manifest.get('id')}",
+            path=path.relative_to(plugin_dir).as_posix(),
+            builtin=builtin_event_table(),
+        ))
+    return issues
+
+
+def builtin_event_table() -> Any:
+    """The ruleset's own road table, for maps that name only an environment."""
+
+    from src.rulesets.dnd2024.encounters.events import EVENT_TABLE_ID
+    from src.rulesets.dnd2024.encounters.loading import load_event_table
+    from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+
+    try:
+        return load_event_table(Dnd2024Runtime().load_bundle("en"), EVENT_TABLE_ID)
+    except Exception:  # noqa: BLE001 - 规则包不可用时按"没有内置表"处理
+        return None
 
 
 _LICENSE_FILES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
@@ -269,6 +337,7 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
         "ok": False,
         "errors": [],
         "warnings": [],
+        "issues": [],
         "adventures": [],
         "catalogs": [],
     }
@@ -298,7 +367,7 @@ def validate_package_archive(archive_path: Path, *, extract_to: Path | None = No
                 module_dir = Path(scratch) / plugin_id
                 shutil.copytree(directory, module_dir)
             result = validate_module(module_dir)
-            for key in ("ok", "errors", "warnings", "adventures", "catalogs"):
+            for key in ("ok", "errors", "warnings", "issues", "adventures", "catalogs"):
                 report[key] = result[key]
             report["package"].update(_package_summary(module_dir, manifest))
             if result["ok"] and extract_to is not None:
@@ -349,6 +418,8 @@ def main() -> int:
             print(f"  adventure: {adventure['adventure_id']} ({adventure['format']})")
         for catalog in report["catalogs"]:
             print(f"  catalog: {catalog['directory']} ({catalog['records']} records)")
+        for issue in report.get("issues", []):
+            print(f"  issue: {issue['code']} at {issue['path']} (fix: {issue['fix']})")
     return 0 if report["ok"] else 1
 
 

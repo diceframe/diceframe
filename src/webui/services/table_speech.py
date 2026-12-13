@@ -94,29 +94,38 @@ async def say(
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    # A line spoken while a round is generating must not be dropped, but it also
-    # must not drag the half-built round onto disk: persist it through that
-    # round's own commit instead of saving here. The only loss window is a hard
-    # kill between the two, which is cheaper than a mid-judgment save.
-    if instance._process_lock.locked():
-        async with instance.authoritative_write() as entered, instance._lock:
-            if not entered:
-                return _error("run_read_only", 409)
-            utterance = build()
-            append_utterance(instance, utterance)
-    else:
+    async with instance.authoritative_write() as entered, instance._lock:
+        if not entered:
+            return _error("run_read_only", 409)
+        utterance = build()
+        append_utterance(instance, utterance)
+        # A line spoken while a round is generating must not be dropped, but it
+        # must not drag the half-built round onto disk either: that round's own
+        # commit publishes whatever is in the list when it lands.  Deciding this
+        # *after* the append, and on "a round task is in flight" rather than
+        # "the lock is taken", is what makes the answer true:
+        #
+        # * a round that committed while this request was queued has already
+        #   published this line -- but it committed *before* the append, so
+        #   nobody will publish it again, and it must be saved here;
+        # * a round still in flight will commit later and carry the line with it;
+        # * any other holder (a save, another line, a recap) never publishes,
+        #   so waiting on ``_process_lock.locked()`` would strand the line.
+        persist_now = not instance.round_processing_in_flight()
+
+    if persist_now:
         try:
-            async with instance.authoritative_write() as entered, instance._process_lock, instance._lock:
-                if not entered:
-                    return _error("run_read_only", 409)
-                utterance = build()
-                append_utterance(instance, utterance)
-                try:
-                    await dependencies.registry.save(instance)
-                except Exception:
+            # The save stays outside ``instance._lock`` on purpose: it writes the
+            # whole aggregate and copies the previous one, and ``persistence.save``
+            # documents that no call site may hold the state lock across it.
+            async with instance.authoritative_write() as writable, instance._process_lock:
+                if not writable:
                     remove_utterance(instance, utterance["id"])
-                    raise
+                    return _error("run_read_only", 409)
+                await dependencies.registry.save(instance)
         except Exception:
+            # A line that never reached disk must not linger as if it had.
+            remove_utterance(instance, utterance["id"])
             logger.exception(
                 "Table speech save failed: game=%s actor=%s", game_key, actor_uid,
             )

@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from .budget import EncounterBudget, EncounterBudgetError
+from .events import EVENT_TABLE_KIND, EventTable
 from .tables import EncounterTable, EncounterTableError, creatures
 
 
@@ -82,3 +83,19 @@ def load_table(bundle: Any, table_id: str) -> EncounterTable:
             )
         return table
     raise EncounterTableError(f"bundle declares no encounter table {table_id!r}")
+
+
+def load_event_table(bundle: Any, table_id: str) -> EventTable | None:
+    """A pack's road-event table, or ``None`` when it ships none.
+
+    Unlike an encounter table, this one is optional: a pack that only has
+    monsters still travels, it just has quiet roads.  An absent table is a
+    content choice; a table that is present and malformed raises, because that
+    is a defect and silently dropping it would hide it for a whole campaign.
+    """
+
+    for entity in bundle.list(EVENT_TABLE_KIND):
+        if not isinstance(entity, dict) or str(entity.get("id") or "") != table_id:
+            continue
+        return EventTable.from_entity(entity)
+    return None

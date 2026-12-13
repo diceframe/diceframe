@@ -92,6 +92,7 @@ service 之间互相 import 形成环
 | D&D Campaign / Session 0 | `src/rulesets/dnd2024/campaign/` | EventBatch / reducer | D&D Ruleset State |
 | D&D 角色 | `src/rulesets/dnd2024/character/` | ruleset character lifecycle | `ruleset_character` |
 | D&D 休息 | `src/webui/services/ruleset_rest.py` | D&D resting domain | D&D Runtime |
+| 旅程（赶路 / 路上事件） | `src/webui/services/ruleset_travel.py` | `src/rulesets/dnd2024/exploration/`（`travel` / `travel_options` / `event_tables`） | D&D Ruleset State（`state["journey"]`）+ WorldState 时钟 |
 | 恢复 / 休整、治疗、剧情奖励、幕间 Luck | `src/webui/services/resource_recovery.py` | `src/engine/modules/resource_recovery.py`、`src/rulesets/resource_recovery.py`、`src/webui/services/recovery_projection.py` | 角色资源、WorldState 时钟与一次性恢复 ledger |
 | D&D 升级 | `src/webui/services/ruleset_advancement.py` | progression / character reconciliation | D&D Runtime |
 | Ruleset capability | `src/rulesets/contracts.py` | `registry.py` | Runtime capability contract |

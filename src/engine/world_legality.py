@@ -61,6 +61,7 @@ BLOCK_CODES = ("ACTION_LOCATION_MISMATCH", "ROUTE_IMPASSABLE")
 _ACTOR_LOCATION_SUFFIX = ".location"
 _LOCATION_PREFIX = "location:"
 _PASSABLE_SUFFIX = ".passable"
+_EDGE_KNOWN_PREFIX = "edge:"
 
 
 def actor_location_fact_key(uid: str) -> str:
@@ -73,6 +74,21 @@ def passable_fact_key(location_id: str) -> str:
     """Canonical fact key marking whether a world location can be passed."""
 
     return f"{_LOCATION_PREFIX}{location_id}{_PASSABLE_SUFFIX}"
+
+
+def edge_known_fact_key(from_ref: str, to_ref: str) -> str:
+    """Canonical fact key marking a road the party has already walked.
+
+    A road is undirected, so the ends are sorted: walking ``a -> b`` teaches
+    the same thing as walking ``b -> a``, and two keys for one road would let
+    the party "discover" it twice.
+
+    ``:`` separates the ends because the world-state key grammar allows only
+    ``[A-Za-z0-9_.:-]`` -- ``|`` or ``/`` would be rejected at write time.
+    """
+
+    head, tail = sorted((from_ref, to_ref))
+    return f"{_EDGE_KNOWN_PREFIX}{head}:{tail}"
 
 
 def evaluate_world_requirements(

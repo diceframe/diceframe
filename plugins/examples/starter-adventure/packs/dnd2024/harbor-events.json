@@ -1,0 +1,92 @@
+{
+  "kind": "event_table",
+  "event_id": "harbor_road_events",
+  "name": "Road out of Lantern Harbor",
+  "source_ref": "module:starter-adventure",
+  "tiers": [
+    {
+      "id": "1-4",
+      "levels": [
+        1,
+        4
+      ]
+    }
+  ],
+  "environments": {
+    "coastal_road": {
+      "1-4": [
+        {
+          "roll": [
+            1,
+            12
+          ],
+          "id": "gulls_over_the_wall",
+          "premise": "Gulls lift off the harbor wall all at once and wheel inland, complaining about something you cannot see."
+        },
+        {
+          "roll": [
+            13,
+            28
+          ],
+          "id": "cart_in_the_ditch",
+          "premise": "A salt cart has slid into the ditch, its axle cracked. The driver is unhurt and furious, and the road is half blocked.",
+          "minutes": 180,
+          "outcomes": [
+            {
+              "type": "world_op",
+              "op": {
+                "op": "set_fact",
+                "key": "road.cart_in_the_ditch",
+                "value": true
+              }
+            }
+          ]
+        },
+        {
+          "roll": [
+            29,
+            44
+          ],
+          "id": "pilgrims_going_the_other_way",
+          "premise": "Three pilgrims walk the other way with their shoes in their hands. They nod, and one of them says the beacon is still lit."
+        },
+        {
+          "roll": [
+            45,
+            60
+          ],
+          "id": "tide_across_the_causeway",
+          "premise": "The tide is higher than the road was built for. You wait for it to turn, watching the water climb the stones.",
+          "minutes": 60
+        },
+        {
+          "roll": [
+            61,
+            80
+          ],
+          "id": "rope_and_bell",
+          "premise": "A bell on a rope hangs across the road, put there to warn of fog. Nobody has rung it in a long time.",
+          "outcomes": [
+            {
+              "type": "world_op",
+              "op": {
+                "op": "set_fact",
+                "key": "road.fog_bell_seen",
+                "value": true
+              }
+            }
+          ]
+        },
+        {
+          "roll": [
+            81,
+            100
+          ],
+          "id": "wreck_smell_on_the_wind",
+          "premise": "The wind turns and brings the smell of a wreck: tar, rope, and something older. The road bends toward the rocks.",
+          "minutes": 120
+        }
+      ]
+    }
+  }
+}

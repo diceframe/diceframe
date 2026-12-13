@@ -167,6 +167,8 @@ onBeforeUnmount(() => {
       embedded
       :map="map"
       :current-scene="currentScene"
+      :game-key="gameKey"
+      :is-gm="isGm"
       @close="backToPlay"
     />
   </main>

@@ -21,6 +21,8 @@ import math
 from copy import deepcopy
 from typing import Any, Iterable, Mapping
 
+from .diagonal import FLAT, step_extra_cells
+
 POSITION_MODE_GRID = "grid"
 DEFAULT_CELL_SIZE_FT = 5
 DISTANCE_METRIC = "dnd2024"
@@ -369,7 +371,8 @@ def swarm_actor_ids(combat: Mapping[str, Any]) -> frozenset[str]:
     """Actors whose stat block declares the ``swarm`` trait.
 
     这里重复了一遍 ``primitives.trait_ids`` 的判定，是**故意的**：spatial 是叶子
-    模块，整个文件不 import 任何战斗包内的东西（否则 move/占据与 reducer 会成环）。
+    模块，整个文件不 import 任何带业务依赖的战斗模块（否则 move/占据与 reducer 会成环）。
+    ``diagonal`` 是唯一的例外，因为它是零导入的纯算术，不构成环。
     重复的是三行谓词，不是规则。
     """
 
@@ -596,6 +599,29 @@ def apply_move_event(
         raise SpatialError("GRID_MOVE_SHAPE", "grid movement must carry target_cell")
 
 
+def moved_diagonal_steps(
+    combat: Mapping[str, Any], actor_id: str, event: Mapping[str, Any],
+) -> int:
+    """How many diagonal steps one position event crosses.
+
+    Read off the event's cells rather than off its price, so it stays correct
+    when the move was quoted by an earlier intent — an opportunity-attack window
+    splits one move into two, and the second half must still advance the turn's
+    parity.  An event that names no cell (a forced move written as "N feet away
+    from that actor") crosses no *chosen* diagonal: ``forced_target_cell`` picks
+    one, and charging the variant for a push would be inventing a cost.
+    """
+
+    cell = event.get("target_cell")
+    current = (combat.get("spatial_position") or {}).get(str(actor_id))
+    if not isinstance(cell, Mapping) or not isinstance(current, Mapping):
+        return 0
+    return min(
+        abs(int(cell.get("x", 0) or 0) - int(current.get("x", 0) or 0)),
+        abs(int(cell.get("y", 0) or 0) - int(current.get("y", 0) or 0)),
+    )
+
+
 def _sign(value: int) -> int:
     return (value > 0) - (value < 0)
 
@@ -708,20 +734,38 @@ def teleport_target_cell(
 
 def automatic_move_target(
     combat: Mapping[str, Any], actor_id: str, target_id: str, budget_ft: int,
+    *, diagonal_mode: str = FLAT, diagonal_taken: int = 0,
+    goal_ft: int | None = None,
 ) -> dict[str, int] | None:
-    """A greedy grid step toward ``target_id`` that costs at most ``budget_ft``.
+    """A greedy grid step toward ``target_id`` the budget can actually pay for.
 
     One step per iteration, always reducing Chebyshev distance, never entering
     an occupied cell or crossing a wall.  ``None`` means no legal step exists
-    (or no budget), and the automatic ladder falls back to its next choice.
+    (or no affordable one), and the automatic ladder falls back to its next
+    choice.
+
+    Each step is charged **its own** price, so a step that does not fit stops
+    the walk instead of being taken and refused later.  The old shape — "as many
+    steps as ``budget // cell_size``" — silently assumed every step costs one
+    cell, which stopped being true the moment diagonals could cost two.
+
+    ``budget_ft`` is the purse and ``goal_ft`` is the geometry.  They are two
+    different numbers and must not be collapsed: a caller that wants "close
+    5 feet" passes ``goal_ft=5`` with its whole remaining movement as the purse,
+    because a diagonal step that closes 5 may cost 10.  Passing the geometry as
+    the purse instead spends the gap as if it were money, which is how a
+    surcharged step stops being affordable at all.  Without ``goal_ft`` the
+    purse alone bounds the walk, which is what the price tests want.
     """
 
     board = combat.get("board") or {}
     if not isinstance(board, Mapping) or "cell_size" not in board:
         return None
     cell_size = max(1, int(board.get("cell_size") or 1))
-    budget_cells = int(budget_ft or 0) // cell_size
-    if budget_cells <= 0:
+    max_steps = int(budget_ft or 0) // cell_size
+    if goal_ft is not None:
+        max_steps = min(max_steps, int(goal_ft or 0) // cell_size)
+    if max_steps <= 0:
         return None
     try:
         current = position_of(combat, actor_id)
@@ -731,10 +775,21 @@ def automatic_move_target(
     start = {"x": int(current.get("x", 0) or 0), "y": int(current.get("y", 0) or 0)}
     best = start
     footprint = current.get("footprint") or {"w": 1, "h": 1}
-    for _ in range(budget_cells):
+    remaining = int(budget_ft or 0)
+    diagonals = 0
+    for _ in range(max_steps):
         step = _greedy_step(combat, actor_id, board, best, goal, footprint)
         if step is None:
             break
+        diagonal_step = step["x"] != best["x"] and step["y"] != best["y"]
+        price = cell_size
+        if diagonal_step:
+            price += step_extra_cells(diagonal_mode, diagonal_taken + diagonals) * cell_size
+        if price > remaining:
+            break
+        remaining -= price
+        if diagonal_step:
+            diagonals += 1
         best = step
         if chebyshev(best, goal) == 0:
             break
@@ -816,8 +871,13 @@ def guard_automatic_intent(
 # （footprint 以格计），不是被判断的对象。
 
 AREA_SHAPES_IMPLEMENTED = frozenset({
-    "sphere", "cube", "cylinder", "emanation", "cone", "line",
+    "sphere", "cube", "cylinder", "emanation", "cone", "line", "wall",
 })
+#: 墙的哪一侧。几何把走向 ``u`` 的法向 ``n = (-uy, ux)`` 当 ``right``——
+#: 网格坐标 y 向下，于是 ``direction_deg = 0`` 时 ``n`` 指南，正是"沿走向前进
+#: 时的右手边"。``left`` 取 ``-n``。这条约定必须与用例逐字对齐：翻一次手性，
+#: 一半的墙会把伤害打到背对施法者的那一侧，而场上没有任何提示。
+WALL_SIDES = frozenset({"left", "right"})
 #: 只挡「零面积相切」，不是阈值：0.01 ft² 的擦碰照样算命中（D5）。
 _AREA_TOUCH_EPSILON_FT2 = 1e-6
 #: 锥的半角：2024 原文「截面上任意一点的直径等于该点到源点的距离」，
@@ -840,6 +900,11 @@ def anchor_point(position: Mapping[str, Any]) -> dict[str, float]:
 #: changes shape between the event that created it and the query that reads it.
 AREA_GEOMETRY_KEYS = (
     "shape", "size_ft", "length_ft", "width_ft", "origin_mode", "direction_deg",
+    # S0-GEO6：墙的哪一侧。它是墙的形状事实（一堵墙只有一面热），不是结算
+    # 参数，所以与走向同层。带 ``wall_`` 前缀是因为 ``side`` 在这个仓库里已经
+    # 属于阵营（``actor["side"]`` / `catalog` 的 ``"actor"|"target"``）——同名
+    # 会让读的人以为 ``zone["side"]`` 是"这堵墙属于哪一边"。
+    "wall_side",
 )
 
 
@@ -874,9 +939,9 @@ def area_intersects_position(
     cell = int(board.get("cell_size") or DEFAULT_CELL_SIZE_FT)
     if cell <= 0:
         raise SpatialError("INVALID_BOARD", "board.cell_size must be positive")
-    # 线的尺寸是长度不是半径/边长：它有自己的两个参数。
+    # 线与墙的尺寸是长度不是半径/边长：它们有自己的两个参数。
     size = int(
-        (area.get("length_ft") if shape == "line" else area.get("size_ft")) or 0
+        (area.get("length_ft") if shape in {"line", "wall"} else area.get("size_ft")) or 0
     )
     if size <= 0:
         raise SpatialError("INVALID_AREA", f"area {shape} needs a positive size")
@@ -914,7 +979,7 @@ def area_intersects_position(
         dx = max(0.0, max(sx0 - x1, x0 - sx1))
         dy = max(0.0, max(sy0 - y1, y0 - sy1))
         return math.hypot(dx, dy) < float(size) - 1e-9
-    if shape in {"cone", "line"}:
+    if shape in {"cone", "line", "wall"}:
         return _polygon_rect_area(
             _rotated_shape(area, shape, ox, oy), x0, y0, x1, y1,
         ) > _AREA_TOUCH_EPSILON_FT2
@@ -1035,16 +1100,19 @@ def _direction_radians(area: Mapping[str, Any]) -> float:
 def _rotated_shape(
     area: Mapping[str, Any], shape: str, ox: float, oy: float,
 ) -> list[tuple[float, float]]:
-    """The cone or line as a convex polygon in feet, around ``(ox, oy)``.
+    """The cone, line or wall as a convex polygon in feet, around ``(ox, oy)``.
 
     A cone is a triangle: 2024 defines its width at any distance as that
     distance, so half-width grows at 1:2 and the half-angle is ``atan(0.5)``.
     A line is a rectangle of ``width_ft`` starting at the origin.
+    A wall is the same rectangle **centred** on the origin, optionally widened
+    on one side only (``wall_side`` + ``wall_reach_ft``).
     """
 
     angle = _direction_radians(area)
     ux, uy = math.cos(angle), math.sin(angle)
-    # 法向：逆时针转 90°，用于给线宽和锥底定位。
+    # 法向：逆时针转 90°，用于给线宽和锥底定位。``n`` 同时是墙的 ``right`` 侧
+    # （见 ``WALL_SIDES``）。
     nx, ny = -uy, ux
     if shape == "cube":
         size = float(int(area.get("size_ft", 0) or 0))
@@ -1068,6 +1136,29 @@ def _rotated_shape(
             (ox, oy),
             (ox + length * left[0], oy + length * left[1]),
             (ox + length * right[0], oy + length * right[1]),
+        ]
+    if shape == "wall":
+        length = float(int(area.get("length_ft", 0) or 0))
+        thickness = float(int(area.get("width_ft", 0) or 0))
+        if length <= 0 or thickness <= 0:
+            raise SpatialError(
+                "INVALID_AREA", "wall needs positive length_ft and width_ft",
+            )
+        # 选定侧与"扩多少尺"必须同时在场才扩：只有扩张距离而不知道是哪一侧，
+        # 扩哪边是未定义的（旧存档的墙就没有 ``wall_side``）。缺一侧就只算墙
+        # 本身——少算一次伤害好过打到背对施法者的人。
+        side = str(area.get("wall_side") or "")
+        reach = float(int(area.get("wall_reach_ft", 0) or 0)) if side in WALL_SIDES else 0.0
+        if side == "left":
+            near, far = -(thickness / 2.0 + reach), thickness / 2.0
+        else:
+            near, far = -thickness / 2.0, thickness / 2.0 + reach
+        half = length / 2.0
+        return [
+            (ox + near * nx - half * ux, oy + near * ny - half * uy),
+            (ox + near * nx + half * ux, oy + near * ny + half * uy),
+            (ox + far * nx + half * ux, oy + far * ny + half * uy),
+            (ox + far * nx - half * ux, oy + far * ny - half * uy),
         ]
     length = float(int(area.get("length_ft", 0) or 0))
     width = float(int(area.get("width_ft", 0) or 0))
@@ -1282,3 +1373,50 @@ def require_area_placement(
                 "INVALID_AREA_DIRECTION", "direction_deg must be a finite number",
             )
     return point, direction
+
+
+def area_side(payload: Mapping[str, Any]) -> str | None:
+    """Which side of a wall the cast named, or ``None`` when it named none.
+
+    The reader, not the gate: ``require_area_side`` refuses the intent.  A value
+    outside ``WALL_SIDES`` reads as absent here for the same reason malformed
+    numbers do in ``area_placement`` -- the cast already passed the gate, and
+    turning an impossible side into a 500 on the resolution path is worse than
+    treating it as "not said".
+    """
+
+    raw = payload.get("wall_side")
+    return str(raw) if str(raw) in WALL_SIDES else None
+
+
+def require_area_side(
+    payload: Mapping[str, Any], effect: Mapping[str, Any],
+) -> str | None:
+    """Check the side a cast asked for, or refuse it.
+
+    Two refusals, and both are the #905 shape (a field that is accepted but read
+    by nobody): a spell with no wall taking ``wall_side``, and a wall taking a
+    side that is not one of two.  The second is not pedantry -- an unusable side
+    reads as "no side", and the geometry's fallback for that is the closed wall,
+    so the cast would quietly lose the side it paid for.
+
+    Absence is not an error: a wall declares its own default in content, and a
+    cast that says nothing gets exactly that.
+    """
+
+    raw = payload.get("wall_side")
+    declared = str(effect.get("wall_side") or "")
+    if raw is None:
+        return declared or None
+    side = str(raw)
+    if side not in WALL_SIDES:
+        raise SpatialError(
+            "INVALID_WALL_SIDE", "wall_side must be 'left' or 'right'",
+        )
+    if not declared:
+        raise SpatialError(
+            "WALL_SIDE_NOT_APPLICABLE",
+            "this area is not a wall, so it has no side to choose"
+            f" (shape={effect.get('shape')})",
+        )
+    return side

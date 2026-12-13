@@ -91,6 +91,7 @@ All of these can appear to work in the short term, but they create a second auth
 | D&D Campaign / Session 0 | `src/rulesets/dnd2024/campaign/` | EventBatch / reducer | D&D Ruleset State |
 | D&D characters | `src/rulesets/dnd2024/character/` | ruleset character lifecycle | `ruleset_character` |
 | D&D rest | `src/webui/services/ruleset_rest.py` | D&D resting domain | D&D Runtime |
+| Journey (travel / road events) | `src/webui/services/ruleset_travel.py` | `src/rulesets/dnd2024/exploration/` (`travel` / `travel_options` / `event_tables`) | D&D Ruleset State (`state["journey"]`) + WorldState clock |
 | Recovery / rest, treatment, story rewards, intermission Luck | `src/webui/services/resource_recovery.py` | `src/engine/modules/resource_recovery.py`, `src/rulesets/resource_recovery.py`, `src/webui/services/recovery_projection.py` | Character resources, WorldState clock and one-use recovery ledger |
 | D&D advancement | `src/webui/services/ruleset_advancement.py` | progression / character reconciliation | D&D Runtime |
 | Ruleset capability | `src/rulesets/contracts.py` | `registry.py` | Runtime capability contract |

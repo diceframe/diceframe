@@ -10,6 +10,7 @@ import { useToast } from '@/composables/useToast'
 import Modal from '@/components/ui/Modal.vue'
 import MapGraph from '@/components/play/MapGraph.vue'
 import SceneImageBlock from '@/components/play/SceneImageBlock.vue'
+import TravelPanel from '@/components/play/TravelPanel.vue'
 import { scenePanelCopy } from './copy'
 
 const props = defineProps<{
@@ -31,6 +32,11 @@ const { locale, t } = useLocale()
 const toast = useToast()
 const router = useRouter()
 const copy = computed(() => scenePanelCopy(locale.value))
+// The scene panel is where a party decides where it goes next, so the journey
+// belongs here rather than behind the map.  Departure is about where you stand
+// right now, and this panel is the one that already answers that.
+const mapLocations = computed(() => props.map?.locations || [])
+const mapCurrentLocationId = computed(() => props.map?.current_location_id || '')
 
 const tabs = ['locations', 'tactical', 'gallery'] as const
 type Tab = typeof tabs[number]
@@ -136,6 +142,14 @@ async function applyAsBackground(item: SceneGalleryItem) {
           <button type="button" data-testid="scene-panel-open-large" @click="emit('open-map')">{{ copy.openLarge }}</button>
           <button v-if="isGm" type="button" data-testid="scene-panel-background" @click="emit('open-background')">{{ copy.background }}</button>
         </div>
+        <TravelPanel
+          v-if="gameKey && mapLocations.length"
+          :game-key="gameKey"
+          :is-gm="isGm"
+          :locations="mapLocations"
+          :current-location-id="mapCurrentLocationId"
+          hide-when-unavailable
+        />
       </section>
 
       <section v-show="selected === 'tactical'" class="scene-panel-pane" role="tabpanel">

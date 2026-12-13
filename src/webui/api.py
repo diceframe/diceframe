@@ -38,7 +38,6 @@ from src.webui import content_sources, rule_loading
 from src.webui.services import adventures, character_cards, characters, content_pack_maps, game_queries, generation, kp_questions, lorebooks, maps, turns, worlds, rules, ruleset_advancement, ruleset_builder, ruleset_gameplay, ruleset_rest, plugins, modules, tunnel, assistant, legal
 from src.webui.services import lorebook_usage
 from src.webui.services import foundry_import as foundry_import_service
-from src.webui.services import table_speech
 from src.webui.services import tactical_scene_read as tactical_scene_read_service
 from src.webui.services import tactical_scene_ops as tactical_scene_ops_service
 from src.webui.services import map_scene_conversion
@@ -51,6 +50,7 @@ from src.commands import adventure_effects
 from src.commands.scene_transition import SceneTransitionNarrator
 from src.webui.services import ruleset_characters
 from src.webui.services import ruleset_ritual
+from src.webui.services import ruleset_travel
 from src.webui.services import character_card_import
 from src.webui.services import content_sync
 from src.lorebook.sync import LorebookSyncExporter, LorebookSyncImporter
@@ -445,7 +445,9 @@ class WebAPI:
         self._game_master = game_domain.game_master
         self._game_media = game_domain.game_media
         self._kp_questions = game_domain.kp_questions
-        self._table_speech = game_domain.table_speech
+        # Bound, not wrapped: pure forwards, same shape as `run_story` below.
+        self.say_at_table = game_domain.table_speech.say
+        self.read_table_speech = game_domain.table_speech.list_speech
         self.scene_context_provider = game_domain.scene_context_provider
         self._ruleset_gameplay_dependencies = game_domain.ruleset_gameplay_dependencies
         self._hosted_combat_scheduler = game_domain.hosted_combat_scheduler
@@ -2089,28 +2091,6 @@ class WebAPI:
             game_key, actor_uid, ruling_memo, condition=condition, summary=summary,
         )
 
-    async def say_at_table(
-        self,
-        game_key: str,
-        actor_uid: str,
-        text: str,
-        mode: str = "in_character",
-        audience: str = "table",
-    ) -> table_speech.SpeechResult:
-        return await self._table_speech.say(game_key, actor_uid, text, mode, audience)
-
-    async def read_table_speech(
-        self,
-        game_key: str,
-        viewer_uid: str,
-        *,
-        is_gm: bool = False,
-        since: str | None = None,
-    ) -> table_speech.SpeechResult:
-        return await self._table_speech.list_speech(
-            game_key, viewer_uid, is_gm=is_gm, since=since,
-        )
-
     async def resolve_luck_and_continue(
         self,
         game_key: str,
@@ -3248,6 +3228,30 @@ class WebAPI:
         return await ruleset_rest.resolve_live_party(
             self._live_ruleset_rest_dependencies, game_key, user_id, body,
         )
+
+    @property
+    def _travel_dependencies(self) -> ruleset_travel.TravelDependencies:
+        # Positional on purpose: the service documents what each field is, and
+        # this facade must not restate it in a second place that can drift.
+        return ruleset_travel.TravelDependencies(
+            self._map_dependencies, self._load_rule_for_game, self._ruleset_registry, self._reg.save)
+
+    async def ruleset_travel_options(
+        self, game_key: str, uid: str, is_gm: bool, *, transport: str = "foot", pace: str = "normal",
+    ) -> dict[str, Any]:
+        return await ruleset_travel.options_live(
+            self._travel_dependencies, game_key, uid, is_gm, transport=transport, pace=pace)
+
+    async def ruleset_travel_request(
+        self, game_key: str, uid: str, is_gm: bool, body: dict[str, Any],
+    ) -> dict[str, Any]:
+        return await ruleset_travel.request_live(
+            self._travel_dependencies, game_key, uid, is_gm, body)
+
+    async def ruleset_travel_decide(
+        self, game_key: str, uid: str, body: dict[str, Any],
+    ) -> dict[str, Any]:
+        return await ruleset_travel.decide_live(self._travel_dependencies, game_key, body)
 
     async def ruleset_available_actions(
         self, game_key: str, requester_id: str, requester_is_gm: bool = False,

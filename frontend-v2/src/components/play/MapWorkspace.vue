@@ -5,8 +5,15 @@ import { CloseOutline, MapOutline, SearchOutline } from '@vicons/ionicons5'
 import type { MapData, MapLocation } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
 import MapGraph from './MapGraph.vue'
+import TravelPanel from './TravelPanel.vue'
 
-const props = withDefaults(defineProps<{ map?: MapData | null; currentScene?: string; embedded?: boolean }>(), { embedded: false })
+const props = withDefaults(defineProps<{
+  map?: MapData | null
+  currentScene?: string
+  embedded?: boolean
+  gameKey?: string
+  isGm?: boolean
+}>(), { embedded: false, gameKey: '', isGm: false })
 const emit = defineEmits<{ close: [] }>()
 const { t } = useLocale()
 
@@ -160,6 +167,16 @@ watch(
                 <div class="map-location-chips muted"><span v-for="keyword in selectedLocation.keywords" :key="keyword">{{ keyword }}</span></div>
               </div>
             </article>
+
+            <!-- 旅程：选点、看时长、申请。没有 gameKey 时不渲染——地图可以
+                 只被当作一张图看，那时候没有可走的时钟。 -->
+            <TravelPanel
+              v-if="gameKey"
+              :game-key="gameKey"
+              :is-gm="isGm"
+              :locations="locations"
+              :current-location-id="map?.current_location_id || ''"
+            />
           </aside>
         </div>
       </section>

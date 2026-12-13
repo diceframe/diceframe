@@ -1,16 +1,24 @@
-"""The beat decides whether there is an encounter; the model decides which one.
+"""The road decides whether there is an encounter; the model decides which one.
 
 S7 can turn a table row into a staged, priced encounter, but nothing asked it
 *when*. This is that question, and it is answered from three facts and no
 opinions:
 
-* the party's own hit points (``rhythm.party_pulse``);
+* the party's own hit points and exhaustion (``rhythm.party_pulse``);
 * the last few fights ``combat_history`` remembered (``rhythm.encounter_trace``);
-* the narrative round the caller is processing.
+* **the leg being walked** (``rhythm.journey_state``) -- how many travel days
+  this journey crosses and how many already rolled, not the world clock, which
+  also moves while the party sleeps.
 
-The model is called only after the gate has already said yes -- a beat with no
-encounter costs no tokens. And the gate says yes, not "start": the result is a
-proposal for the GM to confirm, because the hard budget door at ``combat.start``
+The anchor is the leg, so the travel flow rolls once per travel day and leaves
+the earliest hit behind for this module to dress. When a hit is there, this
+module does not roll again: the answer is already authoritative, and re-asking
+would turn twenty tavern beats into twenty rolls -- the exact bug J1 removed.
+A leg with no segment left still answers ``not_yet`` without touching the dice.
+
+The model is called only after the gate has already said yes -- a segment with
+no encounter costs no tokens. And the gate says yes, not "start": the result is
+a proposal for the GM to confirm, because the hard budget door at ``combat.start``
 answers "can this fight happen", not "should it happen now".
 """
 
@@ -21,8 +29,6 @@ import random
 from copy import deepcopy
 from typing import Any, Mapping, cast
 
-from src.engine import progression
-
 logger = logging.getLogger(__name__)
 
 from ..combat.primitives import CombatIntentError
@@ -30,8 +36,11 @@ from ..combat.validation import validate_enemy_profiles
 from ..encounters import (
     EncounterPricing,
     EncounterTable,
+    JourneyState,
+    TriggerDecision,
     party_pulse,
     encounter_trace,
+    journey_state,
     trigger_decision,
 )
 from .wilderness_encounter import plan_wilderness_encounter
@@ -49,10 +58,10 @@ async def plan_wilderness_turn(
     rng: Any = None,
     table_id: str = "",
 ) -> dict[str, Any] | None:
-    """One beat of the wilderness rhythm: gate, roll, ask, stage.
+    """One slice of the wilderness rhythm: gate, roll, ask, stage.
 
-    ``None`` is the normal answer and needs no apology: most beats have no
-    encounter. It is returned before the model is called, so "quiet" is free.
+    ``None`` is the normal answer and needs no apology: most slices of road have
+    no encounter. It is returned before the model is called, so "quiet" is free.
 
     ``state`` arrives from the caller rather than being read here: this module
     must not import the runtime, which imports it (the audit calls that a
@@ -76,14 +85,17 @@ async def plan_wilderness_turn(
     automation = cast("dict[str, Any]", raw_automation) if isinstance(raw_automation, dict) else {}
     mode = str(automation.get("mode") or "")
 
+    journey = journey_state(state)
     pulse = party_pulse(_sheets(instance))
     trace = encounter_trace(state)
-    decision = trigger_decision(
-        progression.current_round(instance), pulse, trace, source,
-        combat_status=str(combat.get("status") or "none"),
-        request_status=str(request.get("status") or ""),
-        mode=mode,
-    )
+    decision = _spendable_hit(journey, state, mode, combat, request)
+    if decision is None:
+        decision = trigger_decision(
+            journey, pulse, trace, source,
+            combat_status=str(combat.get("status") or "none"),
+            request_status=str(request.get("status") or ""),
+            mode=mode,
+        )
     if not decision.trigger:
         return None
 
@@ -100,6 +112,54 @@ async def plan_wilderness_turn(
     if proposal is None:
         return None
     return _as_proposal(proposal, decision, environment, tier)
+
+
+def _spendable_hit(
+    journey: JourneyState,
+    state: Mapping[str, Any],
+    mode: str,
+    combat: Mapping[str, Any],
+    request: Mapping[str, Any],
+) -> TriggerDecision | None:
+    """The segment the travel flow already rolled, if this beat may spend it.
+
+    Three things must be true, and each has a visible failure if skipped:
+
+    * the mode is ``auto`` -- a GM who turned automation off asked not to be
+      handed encounters, and spending the hit would ignore that;
+    * no fight is running -- the hit belongs to the road, not to the combat it
+      may already have started;
+    * no request is pending -- one pending request is one question to the GM,
+      and a second copy of the same hit would be the same question twice.
+
+    The hit is cleared where the proposal becomes a request
+    (``apply_narrative_combat_signal``), not here: this module must stay
+    read-only, and a hit cleared by a read would vanish on a crash.
+    """
+
+    if mode != "auto":
+        return None
+    if str(combat.get("status") or "none") == "active":
+        return None
+    if str(request.get("status") or "") == "pending":
+        return None
+    raw = state.get("journey")
+    hit = raw.get("hit") if isinstance(raw, Mapping) else None
+    if not isinstance(hit, Mapping):
+        return None
+    segment = hit.get("segment")
+    if isinstance(segment, bool) or not isinstance(segment, int):
+        return None
+    return TriggerDecision(
+        trigger=True,
+        reason=str(hit.get("reason") or "danger"),
+        danger=float(hit.get("danger") or 0.0),
+        chance=float(hit.get("chance") or 0.0),
+        roll=float(hit.get("roll") or 0.0),
+        segments=journey.segments,
+        rolled=segment,
+        triggered=journey.triggered,
+    )
 
 
 def _as_proposal(
@@ -123,15 +183,18 @@ def _as_proposal(
     proposal["mode"] = "auto"
     proposal["confidence"] = 1.0
     proposal["requires_gm_confirmation"] = True
+    # 身份按"这次行程的第几段"命名：同一段路上的两场不会撞号，重放也能对上。
     proposal["encounter_instance_id"] = (
-        f"wilderness:{int(decision.round)}:{index}"
+        f"wilderness:{int(decision.rolled)}:{index}"
     )
     proposal["trigger"] = {
         "reason": decision.reason,
         "danger": decision.danger,
         "chance": decision.chance,
         "roll": decision.roll,
-        "round": decision.round,
+        "segment": decision.rolled,
+        "segments": decision.segments,
+        "triggered": decision.triggered,
         "environment": environment,
         "tier": tier,
     }

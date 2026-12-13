@@ -1731,8 +1731,9 @@ class CombatCheckWindowsMixin:
             })
         remaining = [tuple(row) for row in settlement.get("remaining") or []]
         if remaining:
+            # `_save_repeat_events`，不是不存在的 `_repeat_save_events`。
             events.extend(
-                self._repeat_save_events(
+                self._save_repeat_events(
                     instance, combat, actor_id, rng, pending=remaining,
                 )
             )

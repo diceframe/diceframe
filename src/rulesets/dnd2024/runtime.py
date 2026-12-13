@@ -59,10 +59,11 @@ from src.rulesets.dnd2024.content.provider import (
 from src.rulesets.dnd2024.content.rewards import reward_intents_from_outcome
 from src.rulesets.dnd2024.encounters import EncounterPricing, load_table
 import src.rulesets.dnd2024.encounters.preview as encounter_preview
-import src.rulesets.dnd2024.encounters.rhythm as encounter_rhythm
 from src.rulesets.dnd2024.exploration import (
     EXPLORATION_INTENT_TYPES, Dnd2024ExplorationEngine,
+    travel_options as exploration_travel_options,
 )
+from src.rulesets.dnd2024.exploration.event_tables import journey_content
 from src.rulesets.dnd2024.director import Dnd2024Director
 from src.rulesets.dnd2024.director.planner import (
     plan_adventure_choice,
@@ -597,10 +598,24 @@ class Dnd2024Runtime:
             self.load_bundle(locale), adventure.adventure if adventure is not None else None,
         )
 
-    def _exploration_engine(self, locale: str = "") -> Dnd2024ExplorationEngine:
+    def _exploration_engine(
+        self, locale: str = "", travel: Any = None, *, instance: Any = None,
+    ) -> Dnd2024ExplorationEngine:
         return Dnd2024ExplorationEngine(
-            self.load_bundle(locale), locale=locale, bundle_validated=True,
+            self.load_bundle(locale), locale=locale, bundle_validated=True, travel=travel,
+            content=journey_content(self, instance) if instance is not None else None,
         )
+
+    def travel_options(
+        self, instance: Any, travel: Any, *, transport: str = "foot", pace: str = "normal",
+    ) -> dict[str, Any]:
+        """Cost every reachable node without rolling or writing.
+
+        Read-only by construction; the generic web layer reaches this through
+        ``getattr``, the way it asks ``rest_duration_minutes``.
+        """
+
+        return exploration_travel_options(instance, travel, transport=transport, pace=pace)
 
     def _combat_engine(
         self,
@@ -1400,13 +1415,16 @@ class Dnd2024Runtime:
             )
         ]
 
-    def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
+    def validate_intent(
+        self, instance: Any, intent: dict[str, Any], *, travel: Any = None,
+    ) -> dict[str, Any]:
         locale = str(getattr(instance, "language", "") or "")
         bundle = self.load_bundle(locale)
         if str(intent.get("type") or "") in CAMPAIGN_INTENT_TYPES:
             return self._campaign_engine(instance, locale).validate_intent(instance, intent)
         if str(intent.get("type") or "") in EXPLORATION_INTENT_TYPES:
-            return self._exploration_engine(locale).validate_intent(instance, intent)
+            engine = self._exploration_engine(locale, travel, instance=instance)
+            return engine.validate_intent(instance, intent)
         campaign_engine = self._campaign_engine(instance, locale)
         campaign = campaign_engine.gameplay_view(instance)
         access = self._encounter_access(instance, campaign, intent)
@@ -1422,13 +1440,16 @@ class Dnd2024Runtime:
             self, instance, intent, requester_id, requester_is_gm=requester_is_gm,
         )
 
-    def resolve_intent(self, instance: Any, intent: dict[str, Any], rng: Any) -> dict[str, Any]:
+    def resolve_intent(
+        self, instance: Any, intent: dict[str, Any], rng: Any, *, travel: Any = None,
+    ) -> dict[str, Any]:
         locale = str(getattr(instance, "language", "") or "")
         bundle = self.load_bundle(locale)
         if str(intent.get("type") or "") in CAMPAIGN_INTENT_TYPES:
             return self._campaign_engine(instance, locale).resolve_intent(instance, intent, rng)
         if str(intent.get("type") or "") in EXPLORATION_INTENT_TYPES:
-            return self._exploration_engine(locale).resolve_intent(instance, intent, rng)
+            engine = self._exploration_engine(locale, travel, instance=instance)
+            return engine.resolve_intent(instance, intent, rng)
         campaign_engine = self._campaign_engine(instance, locale)
         campaign = campaign_engine.gameplay_view(instance)
         access = self._encounter_access(instance, campaign, intent)
@@ -1453,13 +1474,6 @@ class Dnd2024Runtime:
                 instance.replace_persisted_state_from(staged)
             return result
         result = self._apply_event_batch_in_place(instance, batch, locale)
-        if result.get("applied"):
-            # 战斗结束时给刚写下的历史条目补叙事回合：reducer 只认 combat，
-            # 只有这一层同时看得到 progression 与刚落地的事实。
-            encounter_rhythm.stamp_encounter_round(
-                ruleset_runtime.state(instance), batch.get("events") or [],
-                progression.current_round(instance),
-            )
         return result
 
     def _apply_event_batch_in_place(
@@ -1751,6 +1765,8 @@ class Dnd2024Runtime:
         # 野外遭遇没有 preset：携带服务端已校验的阵容，GM 确认后才能开打。
         request.update(request_enemies(proposal, preset_id))
         state["encounter_request"] = request
+        if isinstance(state.get("journey"), dict):
+            state["journey"].pop("hit", None)  # 已兑现为请求，别在 GM 拒绝后重问
         return True
 
     def deferred_narrative_check_action_ids(self, instance: Any) -> list[str]:
@@ -2141,26 +2157,9 @@ class Dnd2024Runtime:
 
 
 def project_combat_view(instance: Any) -> dict[str, Any] | None:
-    """Read-only combat turn view derived from ``ruleset_state["combat"]``."""
+    """Kept as a module-level name for callers that import it from here."""
 
-    combat = ruleset_runtime.read_state(instance).get("combat")
-    if not isinstance(combat, Mapping):
-        return None
-    active = combat.get("status") == "active"
-    try:
-        turn_index = int(combat.get("turn_index", 0) or 0)
-    except (TypeError, ValueError):
-        turn_index = 0
-    view = {
-        "combat_state": "active" if active else "none",
-        "combat_active": active,
-        "initiative_order": list(combat.get("initiative") or []),
-        "initiative_current": turn_index,
-    }
-    if active:
-        slot = current_turn_slot(combat) if type(combat.get("turn_index")) is int else None
-        view["current_actor_id"] = str(slot["actor_id"]) if slot is not None else ""
-    return view
+    return combat_view.project_combat_view(instance)
 
 
 # Registered where the runtime is defined: any code path that can hold this

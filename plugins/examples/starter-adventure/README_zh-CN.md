@@ -8,6 +8,15 @@
 版本 1 是规则运行时契约号，不是应用版本号。示例故事和数据沿用本仓库的
 AGPL-3.0 许可证，全文见 LICENSE；没有第三方剧本文字或图片。
 
+地图还声明了一张路上事件表（`packs/dnd2024/harbor-events.json`，dnd2024 目录里的
+`event_table` 记录），所以从码头走到灯塔有东西可掷。它是内容，不是遭遇：表里的行只
+描述发生了什么，最多花掉 `minutes` 或写 `road.*` 事实。不碰存档就能预演一段：
+
+```sh
+python scripts/preview_journey.py plugins/examples/starter-adventure \
+    --from pier --to beacon --levels 3,3,3 --seed 0
+```
+
 在主仓库根目录执行：
 
 ```sh
