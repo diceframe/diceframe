@@ -11,6 +11,7 @@ const {
   skin,
   ornaments,
   effects,
+  iconStyle,
   themePanelOpen,
   builtinSkins,
   pluginThemes,
@@ -19,6 +20,7 @@ const {
   applySkin,
   setOrnaments,
   setEffects,
+  setIconStyle,
   applyPluginTheme,
   clearPluginTheme,
   closeThemePanel,
@@ -133,6 +135,34 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               </span>
               <strong class="df-theme-panel__skin-name">{{ item.label }}</strong>
               <span class="df-theme-panel__skin-desc">{{ item.desc }}</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="df-theme-panel__group">
+          <span class="df-theme-panel__label">{{ t('appearanceIconStyleLabel') }}</span>
+          <div class="df-theme-panel__mode-row" data-pill-group role="group" :aria-label="t('appearanceIconStyleLabel')">
+            <button
+              type="button"
+              class="df-theme-panel__mode-btn"
+              data-df-ui="button"
+              data-testid="icon-style-etched"
+              :data-on="iconStyle === 'etched' ? '' : undefined"
+              :aria-pressed="iconStyle === 'etched'"
+              @click="setIconStyle('etched')"
+            >
+              <span>{{ t('appearanceIconStyleEtched') }}</span>
+            </button>
+            <button
+              type="button"
+              class="df-theme-panel__mode-btn"
+              data-df-ui="button"
+              data-testid="icon-style-painterly"
+              :data-on="iconStyle === 'painterly' ? '' : undefined"
+              :aria-pressed="iconStyle === 'painterly'"
+              @click="setIconStyle('painterly')"
+            >
+              <span>{{ t('appearanceIconStylePainterly') }}</span>
             </button>
           </div>
         </section>

@@ -1323,12 +1323,16 @@ function onPlayKeydown(event: KeyboardEvent) {
               :game-key="game.currentGame.value" :detail="game.detail.value" :players="game.players.value" :player="game.player.value"
               :actor-id="actorId" :is-gm="game.isGm.value" :preview="preview" :delegate="delegate"
               @rest="openCharacterRest"
-            />
-            <RestNotifications
-              :game-key="game.currentGame.value" :run-id="String(game.detail.value.run_id || '')"
-              :actor-id="actorId" :activity="game.detail.value.rest_activity || []"
-              @open-rest="openRestNotice"
-            />
+            >
+              <template #rest-notices="{ restAvailable }">
+                <RestNotifications
+                  :game-key="game.currentGame.value" :run-id="String(game.detail.value.run_id || '')"
+                  :actor-id="actorId" :activity="game.detail.value.rest_activity || []"
+                  :hide-when-empty="!restAvailable"
+                  @open-rest="openRestNotice"
+                />
+              </template>
+            </PartyActions>
             <TableClocksAndClues
               v-if="game.currentGame.value"
               :game-key="game.currentGame.value"

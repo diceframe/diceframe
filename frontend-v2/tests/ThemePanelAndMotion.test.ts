@@ -26,8 +26,12 @@ describe('Slice S1 UI foundations', () => {
 
     theme.setOrnaments(false)
     theme.setEffects('low')
+    theme.setIconStyle('painterly')
     expect(document.documentElement.dataset.ornaments).toBe('false')
     expect(document.documentElement.dataset.effects).toBe('low')
+    expect(document.documentElement.dataset.iconStyle).toBe('painterly')
+    theme.setIconStyle('etched')
+    expect(document.documentElement.dataset.iconStyle).toBe('etched')
   })
 
   it('opens non-modal ThemePanel and switches skins live', async () => {

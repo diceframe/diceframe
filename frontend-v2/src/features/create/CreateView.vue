@@ -12,6 +12,7 @@ import { useLocale, type Locale } from '@/composables/useLocale'
 import { i18n, SUPPORTED_LOCALES, localeChain, normalizeLocale } from '@/i18n'
 import CharacterWizard from '@/components/admin/CharacterWizard.vue'
 import ContentPageHeader from '@/components/content/ContentPageHeader.vue'
+import DiamondStepper from '@/components/ui/DiamondStepper.vue'
 import GameGlyph from '@/components/icons/GameGlyph.vue'
 import AdventureLaunchSummary from '@/features/library/AdventureLaunchSummary.vue'
 import { useRuleDetail } from '@/features/create/useRuleDetail'
@@ -1128,6 +1129,15 @@ async function create() {
             <button type="button" class="primary" data-testid="create-open-providers" @click="router.push({ name: 'settings', query: { section: 'api' } })">{{ t('providerAdd') }}</button>
             <button type="button" data-testid="create-open-models" @click="router.push({ name: 'settings', query: { section: 'models' } })">{{ t('modelRoutingTitle') }}</button>
           </div>
+        </div>
+
+        <div class="create-mobile-stepper">
+          <DiamondStepper
+            :steps="stepProgress.map(item => ({ id: String(item.number), label: t(item.key) }))"
+            :active-index="step - 1"
+            clickable
+            @select="(idx) => { const target = (idx + 1) as Step; if (target < step) step = target }"
+          />
         </div>
 
         <header class="create-stage-head">

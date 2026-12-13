@@ -3037,7 +3037,10 @@
       "playRailExpandTitle": "868efb4a3f0cd39f",
       "playRailThemeLabel": "aab875d8cfcfe712",
       "playRailHelpLabel": "352719d86112de9a",
-      "playTurnStripAria": "b8b929a7f07c5b3c"
+      "playTurnStripAria": "b8b929a7f07c5b3c",
+      "appearanceIconStyleLabel": "892568d43dd4d522",
+      "appearanceIconStyleEtched": "9c7290da0e93ff75",
+      "appearanceIconStylePainterly": "41e8a031a3b31384"
     },
     "de": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3337,7 +3340,10 @@
       "playRailExpandTitle": "868efb4a3f0cd39f",
       "playRailThemeLabel": "aab875d8cfcfe712",
       "playRailHelpLabel": "352719d86112de9a",
-      "playTurnStripAria": "b8b929a7f07c5b3c"
+      "playTurnStripAria": "b8b929a7f07c5b3c",
+      "appearanceIconStyleLabel": "892568d43dd4d522",
+      "appearanceIconStyleEtched": "9c7290da0e93ff75",
+      "appearanceIconStylePainterly": "41e8a031a3b31384"
     },
     "ru": {
       "modulesFilterProfile": "d2223afb7d6b100d",
@@ -3637,7 +3643,10 @@
       "playRailExpandTitle": "868efb4a3f0cd39f",
       "playRailThemeLabel": "aab875d8cfcfe712",
       "playRailHelpLabel": "352719d86112de9a",
-      "playTurnStripAria": "b8b929a7f07c5b3c"
+      "playTurnStripAria": "b8b929a7f07c5b3c",
+      "appearanceIconStyleLabel": "892568d43dd4d522",
+      "appearanceIconStyleEtched": "9c7290da0e93ff75",
+      "appearanceIconStylePainterly": "41e8a031a3b31384"
     }
   }
 }

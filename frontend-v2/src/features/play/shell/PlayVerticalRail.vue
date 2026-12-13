@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { ChevronLeft, ChevronRight, PanelLeft, PanelRight } from 'lucide-vue-next'
 import { useLocale } from '@/composables/useLocale'
-import { medallionUrl } from '@/lib/medallions'
+import MedallionIcon from '@/components/ui/MedallionIcon.vue'
 import type { PlayDockSide } from './types'
 
 const props = defineProps<{
@@ -72,7 +72,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
         @click="emit('toggleCharacter')"
       >
         <span class="df-play-rail__medallion" aria-hidden="true">
-          <img :src="medallionUrl('character')" alt="" class="df-play-rail__medallion-img" width="34" height="34" />
+          <MedallionIcon name="character" :size="36" :active="props.characterOpen" />
         </span>
         <span class="df-play-rail__label">{{ props.characterLabel }}</span>
       </button>
@@ -88,7 +88,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
         @click="emit('toggleParty')"
       >
         <span class="df-play-rail__medallion" aria-hidden="true">
-          <img :src="medallionUrl('party')" alt="" class="df-play-rail__medallion-img" width="34" height="34" />
+          <MedallionIcon name="party" :size="36" :active="props.partyOpen" />
         </span>
         <span class="df-play-rail__label">{{ props.partyLabel }}</span>
       </button>
@@ -104,7 +104,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
         @click="emit('openScene')"
       >
         <span class="df-play-rail__medallion" aria-hidden="true">
-          <img :src="medallionUrl('scene')" alt="" class="df-play-rail__medallion-img" width="34" height="34" />
+          <MedallionIcon name="scene" :size="36" :active="props.sceneOpen" />
         </span>
         <span class="df-play-rail__label">{{ props.sceneLabel }}</span>
       </button>
@@ -123,7 +123,7 @@ const mirrorTitle = computed(() => (props.dockSide === 'left' ? t('playRailDockR
       >
         <span v-if="props.gmPendingCount" class="df-play-rail__badge">{{ props.gmPendingCount }}</span>
         <span class="df-play-rail__medallion" aria-hidden="true">
-          <img :src="medallionUrl('gm')" alt="" class="df-play-rail__medallion-img" width="34" height="34" />
+          <MedallionIcon name="gm" :size="36" :active="props.gmOpen" />
         </span>
         <span class="df-play-rail__label">{{ props.gmLabel }}</span>
       </button>

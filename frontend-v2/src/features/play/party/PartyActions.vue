@@ -19,11 +19,12 @@ const restAvailable = computed(() => Boolean(
   && hasRulesetRestCenter(props.detail.ruleset_runtime.id),
 ))
 const rest = computed(() => props.detail.rest_session)
+const hasRestActivity = computed(() => Array.isArray(props.detail.rest_activity) && props.detail.rest_activity.length > 0)
 const restSubmitted = computed(() => rest.value?.participants.some(row => row.user_id === props.actorId && row.status === 'submitted'))
 </script>
 
 <template>
-  <section v-show="restAvailable || rollsAvailable" class="party-actions" data-testid="party-actions" :aria-label="t('partyActions')">
+  <section v-show="restAvailable || rollsAvailable || hasRestActivity" class="party-actions" data-testid="party-actions" :aria-label="t('partyActions')">
     <h3>{{ t('partyActions') }}</h3>
     <div v-if="restAvailable" class="party-actions__rest">
       <p v-if="rest?.active" class="party-actions__progress" role="status">
@@ -32,6 +33,7 @@ const restSubmitted = computed(() => rest.value?.participants.some(row => row.us
       </p>
       <button type="button" data-testid="party-rest" @click="emit('rest')">{{ rest?.active ? restSubmitted ? t('viewPartyRest') : t('joinPartyRest') : t('partyRest') }}</button>
     </div>
+    <slot name="rest-notices" :rest-available="restAvailable" />
     <ManualRollsPanel
       :game-key="gameKey" :run-id="String(detail.run_id || '')" :actor-id="actorId" :is-gm="isGm"
       :preview="preview" :delegate="delegate" :players="players"

@@ -1710,3 +1710,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.create-mobile-stepper {
+  display: none;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 900px) {
+  .create-mobile-stepper {
+    display: block;
+  }
+}

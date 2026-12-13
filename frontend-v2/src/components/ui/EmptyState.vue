@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { medallionUrl, type MedallionId } from '@/lib/medallions'
+import type { MedallionId } from '@/lib/medallions'
+import MedallionIcon from './MedallionIcon.vue'
 
 withDefaults(
   defineProps<{
@@ -22,7 +23,7 @@ withDefaults(
       <slot name="illustration" />
     </div>
     <div v-else-if="medallion" class="df-empty-state__art df-empty-state__medallion" aria-hidden="true">
-      <img :src="medallionUrl(medallion)" alt="" width="64" height="64" />
+      <MedallionIcon :name="medallion" :size="compact ? 44 : 64" />
     </div>
     <h3 class="df-empty-state__title">{{ title }}</h3>
     <p v-if="hint" class="df-empty-state__hint">{{ hint }}</p>

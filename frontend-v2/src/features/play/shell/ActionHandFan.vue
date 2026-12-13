@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { medallionUrl, type MedallionId } from '@/lib/medallions'
+import type { MedallionId } from '@/lib/medallions'
+import MedallionIcon from '@/components/ui/MedallionIcon.vue'
 
 export interface ActionHandItem {
   text: string
@@ -52,14 +53,7 @@ function cardLift(index: number, total: number): string {
       @click="emit('select', action.text)"
     >
       <span class="df-hand-card__icon" aria-hidden="true">
-        <img
-          v-if="action.medallion"
-          :src="medallionUrl(action.medallion)"
-          alt=""
-          width="24"
-          height="24"
-          class="df-hand-card__medallion"
-        />
+        <MedallionIcon v-if="action.medallion" :name="action.medallion" :size="24" />
         <component v-else-if="action.icon" :is="action.icon" :size="15" :stroke-width="1.6" />
       </span>
       <span class="quick-action-label df-hand-card__label">{{ action.text }}</span>

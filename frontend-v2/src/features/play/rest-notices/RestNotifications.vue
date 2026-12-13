@@ -6,7 +6,7 @@ import { restKindText, restNoticesCopy, restSeparator, restStatusText } from './
 import type { RestActivity } from '@/api/types'
 import { useRestNotices } from './useRestNotices'
 
-const props = defineProps<{ gameKey: string; runId: string; actorId: string; activity: RestActivity[] }>()
+const props = defineProps<{ gameKey: string; runId: string; actorId: string; activity: RestActivity[]; hideWhenEmpty?: boolean }>()
 const emit = defineEmits<{ 'open-rest': [kind: RestActivity['kind']] }>()
 const { locale } = useLocale()
 const copy = computed(() => restNoticesCopy(locale.value))
@@ -43,7 +43,7 @@ function view(kind: RestActivity['kind']) {
 </script>
 
 <template>
-  <section class="rest-notices" :aria-label="copy.title">
+  <section v-if="!hideWhenEmpty || props.activity.length > 0" class="rest-notices" :aria-label="copy.title">
     <button type="button" class="rest-notices-open" data-testid="rest-notices-open" @click="state.openHistory">
       <span>{{ copy.open }}</span>
       <span v-if="actors.length" class="rest-notices-actors">{{ actors.join(restSeparator(locale)) }}</span>

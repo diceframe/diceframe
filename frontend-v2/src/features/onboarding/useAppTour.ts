@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { DriveStep } from 'driver.js'
-import { appTourCopy, type AppTourCopy } from './tourCopy'
+import { appTourCopy, playTourCopy, type AppTourCopy } from './tourCopy'
 
 const seenKey = 'diceframe:onboarding:tour:v1'
 /** Gives startup dialogs that settle in the same tick time to open before the tour checks again. */
@@ -121,6 +121,55 @@ export async function startAppTour(locale: string): Promise<boolean> {
       nextBtnText: copy.next,
       prevBtnText: copy.prev,
       doneBtnText: copy.done,
+      popoverClass: 'df-tour-popover',
+      allowClose: true,
+      disableActiveInteraction: true,
+      animate: !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+      onDestroyed: () => { running.value = false },
+    })
+    tour.drive()
+    return true
+  } catch {
+    running.value = false
+    return false
+  }
+}
+
+export async function startPlayTour(locale: string): Promise<boolean> {
+  if (running.value) return false
+  running.value = true
+  try {
+    const [{ driver }] = await Promise.all([import('driver.js'), import('./tour.css')])
+    const appCopy = appTourCopy(locale)
+    const pCopy = playTourCopy(locale)
+    const candidates: Array<{ selector: string; title: string; description: string; side?: 'top' | 'bottom' | 'left' | 'right' }> = [
+      { selector: '[data-testid="play-vertical-rail"]', title: pCopy.railTitle, description: pCopy.railBody, side: 'right' },
+      { selector: '[data-testid="play-top-hud"]', title: pCopy.hudTitle, description: pCopy.hudBody, side: 'bottom' },
+      { selector: '[data-testid="timeline"]', title: pCopy.timelineTitle, description: pCopy.timelineBody, side: 'top' },
+      { selector: '[data-testid="composer-input"]', title: pCopy.composerTitle, description: pCopy.composerBody, side: 'top' },
+      { selector: '[data-testid="play-dock-mirror-toggle"]', title: pCopy.mirrorTitle, description: pCopy.mirrorBody, side: 'right' },
+    ]
+    const steps: DriveStep[] = []
+    for (const item of candidates) {
+      const element = Array.from(document.querySelectorAll(item.selector)).find(isVisible)
+      if (element) {
+        steps.push({
+          element,
+          popover: { title: item.title, description: item.description, side: item.side, align: 'center' },
+        })
+      }
+    }
+    if (!steps.length) {
+      running.value = false
+      return false
+    }
+    const tour = driver({
+      steps,
+      showProgress: true,
+      progressText: appCopy.progress,
+      nextBtnText: appCopy.next,
+      prevBtnText: appCopy.prev,
+      doneBtnText: appCopy.done,
       popoverClass: 'df-tour-popover',
       allowClose: true,
       disableActiveInteraction: true,

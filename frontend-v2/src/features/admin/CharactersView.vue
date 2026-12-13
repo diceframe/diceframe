@@ -1241,10 +1241,10 @@ async function onWizardChainCancel() {
           </div>
         </div>
         <div class="actions library-card-actions">
-          <button v-if="isProfessionalCard(c) && professionalLevel(c) < 20" class="char-icon-btn" @click="advancementCard = c"><TrendingUp :size="13" aria-hidden="true" /><span>{{ t('advancementPolicy') }}</span></button>
-          <button class="char-icon-btn" @click="openCardEditor(c)"><GameGlyph name="scroll" :size="13" /><span>{{ isProfessionalCard(c) ? t('advancedCharacterCenter') : t('editCard') }}</span></button>
-          <button class="char-icon-btn" :title="t('export')" :aria-label="t('export')" @click="exportSingleCard(c)"><Download :size="13" aria-hidden="true" /><span>{{ t('export') }}</span></button>
-          <button class="danger char-icon-btn" :title="t('delete')" :aria-label="t('delete')" @click="deleteCard(c)"><Trash2 :size="13" aria-hidden="true" /><span>{{ t('delete') }}</span></button>
+          <button v-if="isProfessionalCard(c) && professionalLevel(c) < 20" class="char-icon-btn char-upgrade-btn" @click="advancementCard = c"><TrendingUp :size="13" aria-hidden="true" /><span>{{ t('advancementPolicy') }}</span></button>
+          <button class="char-icon-btn char-primary-btn" @click="openCardEditor(c)"><GameGlyph name="scroll" :size="13" /><span>{{ isProfessionalCard(c) ? t('advancedCharacterCenter') : t('editCard') }}</span></button>
+          <button class="char-icon-btn char-tool-btn" :title="t('export')" :aria-label="t('export')" @click="exportSingleCard(c)"><Download :size="13" aria-hidden="true" /><span>{{ t('export') }}</span></button>
+          <button class="danger char-icon-btn char-tool-btn" :title="t('delete')" :aria-label="t('delete')" @click="deleteCard(c)"><Trash2 :size="13" aria-hidden="true" /><span>{{ t('delete') }}</span></button>
         </div>
         <button type="button" class="portrait-edit-badge" :title="t('clickToChangeAvatar')" :aria-label="t('clickToChangeAvatar')" @click.stop="openCardEditor(c)">
           <Camera :size="14" aria-hidden="true" />

@@ -2,6 +2,8 @@
 import { computed, ref } from 'vue'
 import type { RuleMeta } from '@/api/types'
 import { useLocale } from '@/composables/useLocale'
+import { playTourCopy } from '@/features/onboarding/tourCopy'
+import { startPlayTour } from '@/features/onboarding/useAppTour'
 
 type HelpTab = 'current' | 'action' | 'checks' | 'combat' | 'party'
 
@@ -20,8 +22,13 @@ const props = withDefaults(defineProps<{
   campaignStatus: '',
   multiplayer: false,
 })
-defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: [] }>()
 const { locale } = useLocale()
+const tourLabel = computed(() => playTourCopy(locale.value).launch)
+function launchPlayTour() {
+  emit('close')
+  setTimeout(() => { void startPlayTour(locale.value) }, 80)
+}
 const zh = computed(() => locale.value.startsWith('zh'))
 const activeTab = ref<HelpTab>('current')
 
@@ -55,7 +62,10 @@ const combatStatusLabel = computed(() => {
     <section class="dialog play-help-dialog" role="dialog" aria-modal="true" :aria-label="title">
       <header>
         <h2>{{ title }}</h2>
-        <button :title="text('关闭', 'Close')" :aria-label="text('关闭', 'Close')" @click="$emit('close')">×</button>
+        <div class="play-help-head-actions">
+          <button type="button" class="play-help-tour-btn" data-testid="play-help-tour" @click="launchPlayTour">{{ tourLabel }}</button>
+          <button :title="text('关闭', 'Close')" :aria-label="text('关闭', 'Close')" @click="$emit('close')">×</button>
+        </div>
       </header>
       <nav class="play-help-tabs" :aria-label="text('帮助主题', 'Help topics')">
         <button
@@ -107,6 +117,8 @@ const combatStatusLabel = computed(() => {
 
 <style scoped>
 .play-help-dialog{width:min(680px,100%)}
+.play-help-head-actions{display:inline-flex;align-items:center;gap:8px}
+.play-help-tour-btn{border:1px solid color-mix(in srgb,var(--df-accent) 48%,var(--df-border-soft));background:color-mix(in srgb,var(--df-accent) 12%,var(--df-surface-2));color:var(--df-accent-strong);padding:4px 10px;border-radius:6px;font-size:12px;cursor:pointer}
 .play-help-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px;border-bottom:1px solid var(--df-border-soft);padding-bottom:8px}
 .play-help-tabs button{border:1px solid var(--df-border-soft);background:var(--df-surface-1);color:var(--df-text-muted);padding:7px 10px;border-radius:6px;cursor:pointer}
 .play-help-tabs button.active{border-color:var(--df-accent);color:var(--df-accent-strong);background:color-mix(in srgb,var(--df-accent) 10%,var(--df-surface-1))}

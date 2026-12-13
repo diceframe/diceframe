@@ -1359,9 +1359,11 @@
 /* Grid cards: the portrait fills the upper half and fades into the card
    surface, so the name and the action buttons stay readable on the body. */
 .characters-page .character-library-grid.view-grid .library-character-card {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   gap: 0;
-  min-height: 336px;
+  min-height: 368px;
   padding: 0;
 }
 
@@ -1414,6 +1416,84 @@
   z-index: 1;
   margin-top: auto;
   padding: 10px 12px 12px;
+}
+
+/* Keep every card footer aligned on one clean grid row: [ Primary CTA | Export | Delete ],
+   with optional level-up spanning cleanly above it so Delete never wraps to an orphan line. */
+.characters-page .view-grid .library-character-card .actions.library-card-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px 36px;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.characters-page .view-grid .library-character-card .actions.library-card-actions .char-upgrade-btn {
+  grid-column: 1 / -1;
+  min-height: 34px;
+  border-color: color-mix(in srgb, var(--df-accent) 48%, var(--df-border-soft));
+  background: color-mix(in srgb, var(--df-accent) 12%, var(--df-surface-2));
+  color: var(--df-accent-strong);
+}
+
+.characters-page .view-grid .library-character-card .actions.library-card-actions .char-primary-btn {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.characters-page .view-grid .library-character-card .actions.library-card-actions .char-primary-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.characters-page .view-grid .library-character-card .actions.library-card-actions .char-tool-btn {
+  width: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  justify-content: center;
+}
+
+.characters-page .view-grid .library-character-card .actions.library-card-actions .char-tool-btn > span {
+  display: none;
+}
+
+.characters-page .view-grid .library-character-card .portrait-edit-button .portrait-image {
+  background: radial-gradient(
+    ellipse 75% 70% at 50% 38%,
+    color-mix(in srgb, var(--df-accent) 14%, var(--df-surface-3)),
+    color-mix(in srgb, var(--df-surface-1) 92%, var(--df-canvas))
+  );
+  font-family: var(--df-font-title);
+  font-size: 28px;
+  letter-spacing: 0.08em;
+  color: color-mix(in srgb, var(--df-accent-strong) 76%, var(--df-text-muted));
+}
+
+.characters-page .view-grid .library-character-card .library-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.characters-page .view-grid .library-character-card .library-card-copy h2 {
+  font-size: 18px;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.characters-page .view-grid .library-character-card .card-bg {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 1.45em;
 }
 
 .characters-page .view-grid .library-character-card .card-select {

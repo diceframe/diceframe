@@ -105,3 +105,89 @@ const values: Record<Locale, AppTourCopy> = {
 export function appTourCopy(locale: string): AppTourCopy {
   return values[(locale in values ? locale : 'en') as Locale]
 }
+
+export interface PlayTourCopy {
+  launch: string
+  railTitle: string
+  railBody: string
+  hudTitle: string
+  hudBody: string
+  timelineTitle: string
+  timelineBody: string
+  composerTitle: string
+  composerBody: string
+  mirrorTitle: string
+  mirrorBody: string
+}
+
+const playValues: Record<Locale, PlayTourCopy> = {
+  'zh-CN': {
+    launch: '牌桌导览',
+    railTitle: '纵向工具栏',
+    railBody: '一键切换角色状态、队伍协作、停靠场景与主持工作台；点顶部箭头可随时折叠留出全宽阅读区。',
+    hudTitle: '牌桌状态栏',
+    hudBody: '显示当前回合与行动队列，右侧可直接切换沉浸阅读模式、外观主题与帮助中心。',
+    timelineTitle: '主叙事卷轴',
+    timelineBody: '所有行动、检定与剧情记录汇聚于此；悬停段落可呼出语音朗读按钮。',
+    composerTitle: '行动面板与快捷手牌',
+    composerBody: '直接用自然语言描述你想做的事，或展开快捷建议卡一键填入。',
+    mirrorTitle: '左右停靠镜像',
+    mirrorBody: '点这里可以把纵向工具栏和停靠面板瞬间镜像到右侧，贴合你的阅读习惯。',
+  },
+  en: {
+    launch: 'Table tour',
+    railTitle: 'Vertical Tool Rail',
+    railBody: 'Switch between Character, Party, docked Scene, and Host controls. Use the top chevron to collapse anytime.',
+    hudTitle: 'Table HUD',
+    hudBody: 'Shows the current round and turn portraits, plus Reading mode, Appearance drawer, and Help.',
+    timelineTitle: 'Chronicle Scroll',
+    timelineBody: 'All actions, checks, and narration live here. Hover any entry to reveal voice narration.',
+    composerTitle: 'Action Composer & Hand',
+    composerBody: 'Describe your intent in natural language, or click a suggested action card to prefill.',
+    mirrorTitle: 'Mirror Dock Side',
+    mirrorBody: 'Flip the rail and docked panel between left and right sides in one click.',
+  },
+  ja: {
+    launch: 'テーブル案内',
+    railTitle: '縦型ツールレール',
+    railBody: 'キャラクター、パーティ、シーン、GMツールをワンクリックで切り替えられます。',
+    hudTitle: 'テーブル HUD',
+    hudBody: 'ラウンドと行動順ポートレート、読書モード・外観パネル・ヘルプをまとめて操作できます。',
+    timelineTitle: '物語スクロール',
+    timelineBody: '行動・判定・ナレーションがここに記録されます。ホバーで音声読み上げボタンが表示されます。',
+    composerTitle: '行動入力とクイックカード',
+    composerBody: '自然な文章で行動を書くか、提案カードをクリックして入力できます。',
+    mirrorTitle: '左右ドック反転',
+    mirrorBody: 'ツールレールとパネルを左・右どちら側にも瞬時に切り替えられます。',
+  },
+  de: {
+    launch: 'Tisch-Tour',
+    railTitle: 'Vertikale Werkzeugleiste',
+    railBody: 'Wechsle zwischen Figur, Gruppe, angedockter Szene und Spielleitung. Oben lässt sich das Panel jederzeit einklappen.',
+    hudTitle: 'Tisch-HUD',
+    hudBody: 'Zeigt Runde, Zugreihenfolge sowie Lesemodus, Erscheinungsbild und Hilfe.',
+    timelineTitle: 'Chronik-Verlauf',
+    timelineBody: 'Hier erscheinen alle Aktionen, Proben und Erzählungen. Fahre über einen Absatz für die Vorlesefunktion.',
+    composerTitle: 'Aktionsfeld & Aktionskarten',
+    composerBody: 'Beschreibe deine Handlung frei oder klicke eine vorgeschlagene Aktionskarte an.',
+    mirrorTitle: 'Seite spiegeln',
+    mirrorBody: 'Spiegele Leiste und Dock mit einem Klick zwischen linker und rechter Seite.',
+  },
+  ru: {
+    launch: 'Тур по столу',
+    railTitle: 'Вертикальная панель',
+    railBody: 'Переключайтесь между персонажем, группой, сценой и пультом ведущего. Стрелка сверху сворачивает панель.',
+    hudTitle: 'Верхняя панель стола',
+    hudBody: 'Показывает раунд, очередь ходов, режим чтения, оформление и справку.',
+    timelineTitle: 'Хроника приключения',
+    timelineBody: 'Здесь собираются действия, проверки и повествование. Наведите курсор для озвучки.',
+    composerTitle: 'Поле действий и карты',
+    composerBody: 'Опишите действие свободным текстом или выберите карту подсказки.',
+    mirrorTitle: 'Отразить панель',
+    mirrorBody: 'Переносите вертикальную панель и док между левой и правой стороной в один клик.',
+  },
+}
+
+export function playTourCopy(locale: string): PlayTourCopy {
+  return playValues[(locale in playValues ? locale : 'en') as Locale]
+}

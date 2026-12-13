@@ -10,6 +10,7 @@ import { buildThemeLayoutCss } from './themeLayout'
 export type ThemeName = 'dark' | 'light'
 export type SkinName = 'midnight' | 'royal' | 'jade' | 'crimson'
 export type EffectsLevel = 'full' | 'low'
+export type IconStyle = 'etched' | 'painterly'
 
 export const DEFAULT_THEME_MODE: ThemeName = 'dark'
 export const DEFAULT_THEME_SKIN: SkinName = 'midnight'
@@ -52,6 +53,7 @@ const MODE_STORAGE_KEY = 'diceframe_mode_v2'
 const SKIN_STORAGE_KEY = 'diceframe_skin_v2'
 const ORNAMENTS_STORAGE_KEY = 'diceframe_ornaments_v2'
 const EFFECTS_STORAGE_KEY = 'diceframe_effects_v2'
+const ICON_STYLE_STORAGE_KEY = 'diceframe_icon_style_v2'
 const PLUGIN_THEME_KEY = 'diceframe_plugin_theme_v2'
 const PLUGIN_THEME_TOKEN_NAMES = new Set([
   '--df-font-title', '--df-font-body', '--df-font-mono',
@@ -89,6 +91,11 @@ function readOrnaments(safeMode: boolean): boolean {
 function readEffects(): EffectsLevel {
   if (typeof localStorage === 'undefined') return 'full'
   return localStorage.getItem(EFFECTS_STORAGE_KEY) === 'low' ? 'low' : 'full'
+}
+
+function readIconStyle(): IconStyle {
+  if (typeof localStorage === 'undefined') return 'etched'
+  return localStorage.getItem(ICON_STYLE_STORAGE_KEY) === 'painterly' ? 'painterly' : 'etched'
 }
 
 /** Trusted recovery flag: #/overview?df_theme=safe starts without plugin styling. */
@@ -130,6 +137,7 @@ let pluginThemeSafeMode = readThemeSafeMode()
 let pluginThemeSuspended = pluginThemeSafeMode
 const ornaments = ref<boolean>(readOrnaments(pluginThemeSafeMode))
 const effects = ref<EffectsLevel>(readEffects())
+const iconStyle = ref<IconStyle>(readIconStyle())
 const themePanelOpen = ref(false)
 const themeRevision = ref(0)
 const V3_TOKEN_NAME_PATTERN = /^--[a-zA-Z0-9][\w-]*$/
@@ -143,6 +151,7 @@ function applyThemeAttributes() {
   document.documentElement.dataset.skin = skin.value
   document.documentElement.dataset.ornaments = ornaments.value ? 'true' : 'false'
   document.documentElement.dataset.effects = effects.value
+  document.documentElement.dataset.iconStyle = iconStyle.value
   document.body.classList.toggle('light', current.value === 'light')
 }
 
@@ -471,6 +480,13 @@ export function useTheme() {
     refreshAllPills()
   }
 
+  function setIconStyle(style: IconStyle) {
+    iconStyle.value = style
+    applyThemeAttributes()
+    localStorage.setItem(ICON_STYLE_STORAGE_KEY, style)
+    refreshAllPills()
+  }
+
   function openThemePanel() { themePanelOpen.value = true }
   function closeThemePanel() { themePanelOpen.value = false }
   function toggleThemePanel() { themePanelOpen.value = !themePanelOpen.value }
@@ -572,6 +588,7 @@ export function useTheme() {
     skin,
     ornaments,
     effects,
+    iconStyle,
     themePanelOpen,
     builtinSkins,
     naiveTheme,
@@ -584,6 +601,7 @@ export function useTheme() {
     applySkin,
     setOrnaments,
     setEffects,
+    setIconStyle,
     openThemePanel,
     closeThemePanel,
     toggleThemePanel,
