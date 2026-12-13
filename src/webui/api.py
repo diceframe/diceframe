@@ -3233,8 +3233,8 @@ class WebAPI:
         # facade must not restate it in a second place that can drift.
         return ruleset_travel.TravelDependencies(
             self._map_dependencies, self._load_rule_for_game, self._ruleset_registry, self._reg.save,
-            lambda instance: road_scenes_for_save(
-                instance, self._adventure_runtime_dependencies.resolve_binding))
+            lambda i: road_scenes_for_save(i, self._adventure_runtime_dependencies.resolve_binding),
+            self._game_domain.after_time_step, self._game_domain.plan_camp_rests)
 
     async def ruleset_travel_options(
         self, game_key: str, uid: str, is_gm: bool, *, transport: str = "foot", pace: str = "normal",
