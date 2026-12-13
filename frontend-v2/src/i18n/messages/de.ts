@@ -3046,4 +3046,13 @@ pluginWorkspaceSubtitle: 'Erweitere DiceFrame um Funktionen und Laufzeitdienste;
   appearanceLowEffectsToggle: 'Wenig Effekte / Energiesparmodus',
   appearancePluginThemesLabel: 'Installierte Plugin-Themes',
   appearanceResetBuiltin: 'Integrierten Skin nutzen',
+  playRailAriaLabel: 'Vertikale Tisch-Werkzeugleiste',
+  playRailDockLeft: 'Werkzeugleiste nach links',
+  playRailDockRight: 'Werkzeugleiste nach rechts',
+  playRailMirrorShort: 'Seite',
+  playRailCollapseTitle: 'Werkzeugpanel einklappen',
+  playRailExpandTitle: 'Werkzeugpanel ausklappen',
+  playRailThemeLabel: 'Design',
+  playRailHelpLabel: 'Hilfe',
+  playTurnStripAria: 'Runden- und Teilnehmerleiste',
 } as const

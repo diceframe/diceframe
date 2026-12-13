@@ -3049,4 +3049,13 @@ pluginWorkspaceSubtitle: 'DiceFrame の機能とランタイムを拡張しま�
   appearanceLowEffectsToggle: '低エフェクト / 省電力モード',
   appearancePluginThemesLabel: '導入済みプラグインテーマ',
   appearanceResetBuiltin: '内蔵スキンに戻す',
+  playRailAriaLabel: 'テーブル縦ツールバー',
+  playRailDockLeft: 'ツールバーを左へ移動',
+  playRailDockRight: 'ツールバーを右へ移動',
+  playRailMirrorShort: '左右',
+  playRailCollapseTitle: 'ツールパネルを閉じる',
+  playRailExpandTitle: 'ツールパネルを開く',
+  playRailThemeLabel: '外観',
+  playRailHelpLabel: 'ヘルプ',
+  playTurnStripAria: 'ラウンドと参加者ポートレート',
 } as const

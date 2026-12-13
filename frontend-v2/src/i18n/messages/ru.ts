@@ -2886,4 +2886,13 @@ pluginWorkspaceSubtitle: 'Расширяйте DiceFrame функциями и �
   appearanceLowEffectsToggle: 'Минимум эффектов / экономия заряда',
   appearancePluginThemesLabel: 'Темы из плагинов',
   appearanceResetBuiltin: 'Вернуть встроенную тему',
+  playRailAriaLabel: 'Вертикальная панель стола',
+  playRailDockLeft: 'Переместить панель влево',
+  playRailDockRight: 'Переместить панель вправо',
+  playRailMirrorShort: 'Край',
+  playRailCollapseTitle: 'Свернуть панель инструментов',
+  playRailExpandTitle: 'Развернуть панель инструментов',
+  playRailThemeLabel: 'Тема',
+  playRailHelpLabel: 'Справка',
+  playTurnStripAria: 'Полоса раунда и участников',
 } as const

@@ -575,7 +575,51 @@ export interface GameDetail {
     content_version?: string
     state_schema_version?: number
   }
+  table_surface?: TableSurfaceProjection
   [key: string]: unknown
+}
+
+export interface TableTurnStripItem {
+  id: string
+  name: string
+  portrait?: CharacterPortrait | null
+  kind: 'player' | 'npc' | string
+  state: 'active' | 'submitted' | 'needs_roll' | 'waiting' | 'away' | 'ai' | 'unclaimed' | string
+  is_self?: boolean
+}
+
+export interface TableActorVital {
+  key: string
+  label: string
+  current: number
+  max: number
+  tone?: string
+}
+
+export interface TableActorStatTile {
+  key: string
+  label: string
+  value: string
+}
+
+export interface TableActorResourceChip {
+  key: string
+  label: string
+  current: number
+  max: number
+}
+
+export interface TableActorSummary {
+  subtitle?: string
+  level?: number
+  primary_vital?: TableActorVital | null
+  summary_stats: TableActorStatTile[]
+  resource_chips: TableActorResourceChip[]
+}
+
+export interface TableSurfaceProjection {
+  turn_strip: TableTurnStripItem[]
+  actor_summaries: Record<string, TableActorSummary>
 }
 
 export interface ManualRollTimelineEntry {

@@ -24,6 +24,7 @@ from src.webui.character_card_projection import display_level
 from src.webui.errors import error_payload
 from src.webui.services._common import _GAME_KEY_SEP
 from src.webui.services.rest_activity import rest_activity
+from src.webui.services.table_surface_projection import table_surface_projection
 from src.webui.ruleset_rest_projection import public_rest_session
 from src.game_profiles.projection import routing_descriptor
 
@@ -448,6 +449,18 @@ def game_detail(
         detail["ruleset_runtime"] = binding
         if isinstance(runtime, GameDetailProjectionRuntime):
             detail.update(runtime.game_detail_projection(instance))
+    try:
+        loaded_rule = dependencies.load_rule_for_game(instance)
+        rule_template = getattr(loaded_rule, "template", None) if loaded_rule is not None else None
+        detail["table_surface"] = table_surface_projection(
+            instance,
+            rule_template if isinstance(rule_template, dict) else None,
+            combat_extension=detail.get("combat_extension"),
+            multiplayer=detail.get("multiplayer"),
+            viewer_uid=viewer_uid,
+        )
+    except Exception:  # noqa: BLE001 - visual HUD summary must never break game_detail
+        logger.warning("构建牌桌摘要投影失败: %s", instance.game_key, exc_info=True)
     return detail
 
 

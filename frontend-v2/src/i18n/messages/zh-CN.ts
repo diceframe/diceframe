@@ -3701,4 +3701,13 @@ export const zhCN = {
   appearanceLowEffectsToggle: '低特效 / 省电模式',
   appearancePluginThemesLabel: '已安装插件主题',
   appearanceResetBuiltin: '恢复内置皮肤',
+  playRailAriaLabel: '牌桌纵向工具栏',
+  playRailDockLeft: '工具栏切至左侧',
+  playRailDockRight: '工具栏切至右侧',
+  playRailMirrorShort: '镜像',
+  playRailCollapseTitle: '收起工具面板',
+  playRailExpandTitle: '展开工具面板',
+  playRailThemeLabel: '外观',
+  playRailHelpLabel: '帮助',
+  playTurnStripAria: '回合与成员头像条',
 } as const

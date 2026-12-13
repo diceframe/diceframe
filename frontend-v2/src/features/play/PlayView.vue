@@ -9,17 +9,19 @@ import { useGame } from '@/composables/useGame'
 import { usePlayReactions } from '@/features/play/usePlayReactions'
 import { useToast } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
-import { useLocale, type Locale } from '@/composables/useLocale'
+import { useLocale } from '@/composables/useLocale'
 import { cinemaModeCopy } from '@/features/play/cinema/copy'
 import { useCinemaMode } from '@/features/play/cinema/useCinemaMode'
 import '@/features/play/cinema/cinema.css'
-import { UI_LOCALES, uiLocaleLabel } from '@/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import InviteQrModal from '@/features/play/InviteQrModal.vue'
 import RoomPasswordDialog from '@/features/play/RoomPasswordDialog.vue'
 import GameTimeline from '@/components/GameTimeline.vue'
-import ThemeToggle from '@/components/ThemeToggle.vue'
 import ActionComposer from '@/components/ActionComposer.vue'
+import PlayTopHud from '@/features/play/shell/PlayTopHud.vue'
+import PlayVerticalRail from '@/features/play/shell/PlayVerticalRail.vue'
+import { readPlayDockSide, writePlayDockSide, type PlayDockSide } from '@/features/play/shell/types'
+import { useTheme } from '@/composables/useTheme'
 import RunFinalePanel from '@/features/play/run-story/RunFinalePanel.vue'
 import DirectorProposalCard from '@/components/play/DirectorProposalCard.vue'
 import CombatMessageComposer from '@/components/play/CombatMessageComposer.vue'
@@ -88,12 +90,12 @@ const settings = useSettingsStore()
 const toast = useToast()
 const { confirm } = useConfirm()
 const { locale, setLocale, t } = useLocale()
+const { openThemePanel } = useTheme()
 const { enabled: cinemaMode, toggle: toggleCinemaMode, exitAnd: exitCinemaAnd } = useCinemaMode()
 
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error || t('operationFailed')) }
 function translate(key: string, params?: Record<string, string | number>): string { return t(key as Parameters<typeof t>[0], params) }
 function joinNames(names: string[]) { return names.filter(Boolean).join(t('listSeparator')) }
-function onLocaleChange(event: Event) { setLocale((event.target as HTMLSelectElement).value as Locale) }
 async function ensureSettingsLoaded() {
   if (!Object.keys(settings.config).length && !settings.loading) {
     await settings.load().catch(() => undefined)
@@ -149,16 +151,61 @@ const economyCard = ref<InstanceType<typeof EconomyProposalCard> | null>(null)
 const workbenchOpenedForGame = ref('')
 
 const characterDocked = useDesktopDock()
-// 移动端只有一个抽屉槽：角色 / 队伍 / GM 互斥；桌面停靠列与折叠旗标与此状态无关。
+const playDockSide = ref<PlayDockSide>(readPlayDockSide())
+function togglePlayDockSide() {
+  playDockSide.value = playDockSide.value === 'left' ? 'right' : 'left'
+  writePlayDockSide(playDockSide.value)
+}
+// 移动端只有一个抽屉槽：角色 / 队伍 / GM 互斥；桌面端纵向工具栏同样驱动单一联动停靠槽，
+// 避免左角色栏与右队伍/GM 栏互相挤压，主叙事与战术舞台获得更大空间。
 const mobileDrawer = ref<'' | 'character' | 'party' | 'gm'>('')
-const railCollapsed = ref(true)
-// Desktop keeps the character and party rails in the three-column layout, but
-// both rails still need an explicit collapse affordance. Mobile uses the
-// drawer state instead, so these flags only affect the docked presentation.
-const characterSidebarCollapsed = ref(false)
-const partyRailCollapsed = ref(false)
+const desktopDock = ref<'' | 'character' | 'party' | 'gm'>('character')
+const lastDesktopDock = ref<'character' | 'party' | 'gm'>('character')
+const railCollapsed = computed({
+  get: () => desktopDock.value !== 'gm',
+  set: (collapsed: boolean) => {
+    if (collapsed) {
+      if (desktopDock.value === 'gm') desktopDock.value = ''
+    } else {
+      lastDesktopDock.value = 'gm'
+      desktopDock.value = 'gm'
+    }
+  },
+})
+const characterSidebarCollapsed = computed({
+  get: () => desktopDock.value !== 'character',
+  set: (collapsed: boolean) => {
+    if (collapsed) {
+      if (desktopDock.value === 'character') desktopDock.value = ''
+    } else {
+      lastDesktopDock.value = 'character'
+      desktopDock.value = 'character'
+    }
+  },
+})
+const partyRailCollapsed = computed({
+  get: () => desktopDock.value !== 'party',
+  set: (collapsed: boolean) => {
+    if (collapsed) {
+      if (desktopDock.value === 'party') desktopDock.value = ''
+    } else {
+      lastDesktopDock.value = 'party'
+      desktopDock.value = 'party'
+    }
+  },
+})
 const sidebarOpen = computed(() => !characterDocked.value && mobileDrawer.value === 'character')
-const gmToolsOpen = computed(() => characterDocked.value ? !railCollapsed.value : mobileDrawer.value === 'gm')
+const gmToolsOpen = computed(() => characterDocked.value ? desktopDock.value === 'gm' : mobileDrawer.value === 'gm')
+const characterPanelOpen = computed(() => characterDocked.value ? desktopDock.value === 'character' : mobileDrawer.value === 'character')
+const partyPanelOpen = computed(() => characterDocked.value ? desktopDock.value === 'party' : mobileDrawer.value === 'party')
+function toggleDesktopCollapse() {
+  if (desktopDock.value) {
+    lastDesktopDock.value = desktopDock.value
+    desktopDock.value = ''
+  } else {
+    desktopDock.value = lastDesktopDock.value || 'character'
+  }
+}
 const detailNpcs = computed<Array<Record<string, unknown>>>(() => game.npcs?.value ?? [])
 const gmDrawer = ref<HTMLElement | null>(null)
 const { trapTab: trapDrawerTab } = usePlayDrawerFocus(gmToolsOpen, gmDrawer)
@@ -526,14 +573,21 @@ function toggleCharacterSidebar() {
 }
 function togglePartyRail() { partyRailCollapsed.value = !partyRailCollapsed.value }
 function toggleCharacterEntry() {
-  if (characterDocked.value) toggleCharacterSidebar()
-  else if (mobileDrawer.value === 'character') mobileDrawer.value = ''
+  if (characterDocked.value) {
+    desktopDock.value = desktopDock.value === 'character' ? '' : 'character'
+    if (desktopDock.value) lastDesktopDock.value = desktopDock.value
+  } else if (mobileDrawer.value === 'character') mobileDrawer.value = ''
   else openSidebar()
 }
-function togglePartyEntry() { if (characterDocked.value) togglePartyRail(); else toggleMobileDrawer('party') }
+function togglePartyEntry() {
+  if (characterDocked.value) {
+    desktopDock.value = desktopDock.value === 'party' ? '' : 'party'
+    if (desktopDock.value) lastDesktopDock.value = desktopDock.value
+  } else toggleMobileDrawer('party')
+}
 function closeControls() {
   mobileDrawer.value = ''
-  railCollapsed.value = true
+  if (desktopDock.value === 'gm') desktopDock.value = ''
   void nextTick(() => gmToggle.value?.focus())
 }
 function focusActionRecovery() {
@@ -549,7 +603,10 @@ async function refreshActionRecovery(token?: string) {
     if (token) recoveryRefreshToken.value = token
   }
 }
-function toggleRail() { railCollapsed.value = !railCollapsed.value }
+function toggleRail() {
+  desktopDock.value = desktopDock.value === 'gm' ? '' : 'gm'
+  if (desktopDock.value) lastDesktopDock.value = desktopDock.value
+}
 function toggleRailPanel() { if (!characterDocked.value) toggleMobileDrawer('gm'); else toggleRail() }
 function openMobileDrawer(drawer: 'character' | 'party' | 'gm') {
   if (drawer === 'character') { openSidebar(); return }
@@ -732,51 +789,30 @@ function onPlayKeydown(event: KeyboardEvent) {
     :class="{ 'play-workbench-mode': route.query.workbench === '1', 'play-cinema': cinemaMode }"
     :style="sceneImageStyle(playSceneImageUrl)"
   >
-    <header class="topbar play-hud">
-      <div class="play-hud-main">
-        <button v-if="!isPlayer" class="icon play-back" :title="t('backToOverview')" @click="goBack">←</button>
-        <div class="play-titleblock">
-          <span class="play-eyebrow">{{ roleLabel }} · {{ tableMode }}</span>
-          <h1>{{ game.detail.value?.world_name || 'DiceFrame' }}</h1>
-        </div>
-      </div>
-      <div class="toolbar play-toolbar">
-        <span v-if="game.loading.value" class="busy">{{ t('updating') }}</span>
-        <!-- 结算入口不作 GM 门控：任何持有待确认账单的玩家都能重新打开它。 -->
-        <button
-          v-if="pendingEconomyCount && !pendingPay"
-          class="play-economy-pending"
-          @click="reopenPendingEconomy"
-        >{{ t('economyPendingAction', { count: pendingEconomyCount }) }}</button>
-        <button
-          v-if="game.isGm.value && !game.players.value.length"
-          class="play-economy-pending"
-          @click="createCharacterForCurrentGame"
-        >{{ t('createCharacterAndEnter') }}</button>
-        <label v-if="isPlayer" class="locale-select play-locale-select">
-          <span>{{ t('language') }}</span>
-          <select :value="locale" @change="onLocaleChange">
-            <option v-for="code in UI_LOCALES" :key="code" :value="code">{{ uiLocaleLabel(code) }}</option>
-          </select>
-        </label>
-        <button class="play-nav-action" data-testid="play-character-toggle" @click="exitCinemaAnd(toggleCharacterEntry)">{{ t('characters') }}</button>
-        <button class="play-nav-action" data-testid="play-scene-toggle" @click="openScenePanel">{{ scenesCopy.title }}</button>
-        <button class="play-nav-action" data-testid="play-party-toggle" @click="exitCinemaAnd(togglePartyEntry)">{{ workspaceCopy.party }}</button>
-        <button
-          v-if="game.isGm.value"
-          ref="gmToggle"
-          class="play-nav-action play-gm-toggle"
-          data-testid="play-gm-toggle"
-          :aria-expanded="gmToolsOpen"
-          @click="exitCinemaAnd(toggleRailPanel)"
-        >
-          {{ workspaceCopy.title }}<span v-if="gmPendingCount" class="gm-task-count">{{ gmPendingCount }}</span>
-        </button>
-        <button class="play-nav-action" data-testid="play-cinema-toggle" :aria-pressed="cinemaMode" :title="cinemaModeCopy(locale).toggle" @click="toggleCinemaMode">{{ cinemaModeCopy(locale).label }}</button>
-        <button class="play-nav-action play-help-action" data-testid="play-help-toggle" :title="t('help')" :aria-label="t('help')" @click="help = true">?</button>
-        <ThemeToggle v-if="isPlayer" />
-      </div>
-    </header>
+    <PlayTopHud
+      :detail="game.detail.value"
+      :players="game.players.value"
+      :rule-meta="ruleMeta"
+      :gameplay="rulesetGameplay"
+      :actor-id="actorId"
+      :is-player="isPlayer"
+      :is-gm="game.isGm.value"
+      :loading="game.loading.value"
+      :role-label="roleLabel"
+      :table-mode="tableMode"
+      :pending-economy-count="pendingEconomyCount"
+      :has-pending-pay="Boolean(pendingPay)"
+      :cinema-mode="cinemaMode"
+      :cinema-label="cinemaModeCopy(locale).label"
+      :cinema-toggle-title="cinemaModeCopy(locale).toggle"
+      @back="goBack"
+      @reopen-economy="reopenPendingEconomy"
+      @create-character="createCharacterForCurrentGame"
+      @locale-change="setLocale"
+      @toggle-cinema="toggleCinemaMode"
+      @open-help="help = true"
+      @open-theme="openThemePanel"
+    />
 
     <div v-if="game.error.value" class="error-banner" :role="game.accessClosed.value ? 'alert' : undefined">
       {{ game.error.value }}
@@ -791,15 +827,41 @@ function onPlayKeydown(event: KeyboardEvent) {
 
     <div
       v-if="game.detail.value"
-      class="play-layout"
+      class="play-layout play-layout-rail-shell"
+      :data-dock="playDockSide"
+      :data-active-dock="characterDocked ? desktopDock : ''"
       :class="{
         'no-console': !game.isGm.value && game.detail.value.solo_mode !== false,
         'rail-collapsed': railCollapsed,
         'character-sidebar-collapsed': characterSidebarCollapsed,
         'party-rail-collapsed': partyRailCollapsed,
         'gm-tools-open': characterDocked && gmToolsOpen,
+        'dock-open': characterDocked && Boolean(desktopDock),
       }"
     >
+      <PlayVerticalRail
+        :dock-side="playDockSide"
+        :character-open="characterPanelOpen"
+        :party-open="partyPanelOpen"
+        :gm-open="gmToolsOpen"
+        :scene-open="showScenePanel || boardActive"
+        :is-gm="game.isGm.value"
+        :gm-pending-count="gmPendingCount"
+        :character-label="t('characters')"
+        :party-label="workspaceCopy.party"
+        :scene-label="scenesCopy.title"
+        :gm-label="workspaceCopy.title"
+        :show-collapse="characterDocked"
+        :any-panel-open="Boolean(desktopDock)"
+        @toggle-character="exitCinemaAnd(toggleCharacterEntry)"
+        @toggle-party="exitCinemaAnd(togglePartyEntry)"
+        @open-scene="openScenePanel"
+        @toggle-gm="exitCinemaAnd(toggleRailPanel)"
+        @toggle-collapse="toggleDesktopCollapse"
+        @toggle-dock-side="togglePlayDockSide"
+        @open-theme="openThemePanel"
+        @open-help="help = true"
+      />
       <aside class="play-sidebar-drawer" data-testid="play-character-dock" :class="{ open: sidebarOpen, docked: characterDocked }" :aria-hidden="!characterDocked && !sidebarOpen" :inert="!characterDocked && !sidebarOpen || undefined">
         <GameSidebar
           :class="{ 'mobile-open': sidebarOpen }"

@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { GameDetail, Player, RuleMeta } from '@/api/types'
-import { primaryResourceList, buildSpecialStats } from '@/utils/play'
 import { playerColor } from '@/utils/play'
 import { useLocale } from '@/composables/useLocale'
-import PortraitImage from '@/components/PortraitImage.vue'
+import ActorSummaryCard from '@/features/play/shell/ActorSummaryCard.vue'
 import PartyMemberMenu from './PartyMemberMenu.vue'
 import { partyRailCopy } from './copy'
 
@@ -44,12 +43,14 @@ function controlLabel(player: Player): string {
   return localCopy.value.human
 }
 
-function playerResources(player: Player) {
-  const sheet = player.character_sheet || {}
-  return [
-    ...primaryResourceList(sheet, props.ruleMeta),
-    ...buildSpecialStats(sheet, props.ruleMeta?.rule_special_stats),
-  ].slice(0, 2)
+function memberStatusTone(player: Player): 'ready' | 'away' | 'default' {
+  if (away.value.has(player.user_id)) return 'away'
+  if (submitted.value.has(player.user_id) && !submitted.value.get(player.user_id)?.dice_pending) return 'ready'
+  return 'default'
+}
+
+function actorSummaryFor(player: Player) {
+  return props.detail.table_surface?.actor_summaries?.[player.user_id] || null
 }
 
 function displayRuleName() {
@@ -73,25 +74,32 @@ function displayRuleName() {
     <section class="party-rail__section">
       <div class="party-rail__section-head"><h3>{{ localCopy.members }}</h3><span>{{ players.length }}</span></div>
       <ul v-if="players.length" class="party-rail__members">
-        <li v-for="player in players" :key="player.user_id" class="party-rail__member" :class="{ 'is-self': player.user_id === currentUserId }" :style="{ '--party-color': playerColor(player.user_id) }">
-          <PortraitImage :portrait="player.character_sheet?.portrait" :rule-id="ruleMeta?.rule_id" :seed="player.user_id" :name="player.character_name" :size="34" />
-          <div class="party-rail__member-copy">
-            <strong>{{ player.character_name || player.user_id }}</strong>
-            <span>{{ controlLabel(player) }}</span>
-            <span v-if="detail.solo_mode === false || hostingUid === player.user_id" class="party-rail__action-state" :class="{ 'is-ready': submitted.has(player.user_id) && !submitted.get(player.user_id)?.dice_pending, 'is-away': away.has(player.user_id) }">{{ actionLabel(player) }}</span>
-            <div v-if="playerResources(player).length" class="party-rail__resources">
-              <span v-for="resource in playerResources(player)" :key="resource.key">{{ 'label' in resource ? resource.label : resource.name }} {{ resource.current }}<template v-if="resource.max">/{{ resource.max }}</template></span>
-            </div>
-          </div>
-          <div class="party-rail__member-trailing">
-            <i class="party-rail__presence" :title="controlLabel(player)" aria-hidden="true" />
-            <PartyMemberMenu
-              :player="player" :is-gm="Boolean(isGm)" :current-user-id="currentUserId" :gm-uid="detail.gm_uid"
-              :member-count="players.length" :away="away.has(player.user_id)" :busy="Boolean(linkBusyUid || hostingUid)"
-              @copy-link="emit('copy-link', $event)" @edit="emit('edit', $event)" @kick="emit('kick', $event)"
-              @set-away="(uid, value) => emit('set-away', uid, value)" @set-control="(uid, mode) => emit('set-control', uid, mode)"
-            />
-          </div>
+        <li
+          v-for="player in players"
+          :key="player.user_id"
+          class="party-rail__member-slot"
+          :style="{ '--party-color': playerColor(player.user_id) }"
+        >
+          <ActorSummaryCard
+            :player="player"
+            :summary="actorSummaryFor(player)"
+            :rule-meta="ruleMeta"
+            :is-self="player.user_id === currentUserId"
+            :status-label="detail.solo_mode === false || hostingUid === player.user_id ? actionLabel(player) : controlLabel(player)"
+            :status-tone="memberStatusTone(player)"
+          >
+            <template #trailing>
+              <div class="party-rail__member-trailing">
+                <i class="party-rail__presence" :title="controlLabel(player)" aria-hidden="true" />
+                <PartyMemberMenu
+                  :player="player" :is-gm="Boolean(isGm)" :current-user-id="currentUserId" :gm-uid="detail.gm_uid"
+                  :member-count="players.length" :away="away.has(player.user_id)" :busy="Boolean(linkBusyUid || hostingUid)"
+                  @copy-link="emit('copy-link', $event)" @edit="emit('edit', $event)" @kick="emit('kick', $event)"
+                  @set-away="(uid, value) => emit('set-away', uid, value)" @set-control="(uid, mode) => emit('set-control', uid, mode)"
+                />
+              </div>
+            </template>
+          </ActorSummaryCard>
         </li>
       </ul>
       <p v-else class="party-rail__empty">{{ t('none') }}</p>

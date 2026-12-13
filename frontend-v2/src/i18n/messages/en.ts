@@ -3703,4 +3703,13 @@ export const en = {
   appearanceLowEffectsToggle: 'Low effects / battery saver',
   appearancePluginThemesLabel: 'Installed Plugin Themes',
   appearanceResetBuiltin: 'Use built-in skin',
+  playRailAriaLabel: 'Table vertical tool rail',
+  playRailDockLeft: 'Move tool rail to left',
+  playRailDockRight: 'Move tool rail to right',
+  playRailMirrorShort: 'Side',
+  playRailCollapseTitle: 'Collapse tool panel',
+  playRailExpandTitle: 'Expand tool panel',
+  playRailThemeLabel: 'Theme',
+  playRailHelpLabel: 'Help',
+  playTurnStripAria: 'Round and participant portrait strip',
 } as const
