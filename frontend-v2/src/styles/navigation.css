@@ -105,10 +105,10 @@
   display: flex;
   align-items: center;
   gap: 18px;
-  width: min(1680px, 100%);
+  width: min(var(--df-page-max, 2160px), 100%);
   min-height: 58px;
   margin: 0 auto;
-  padding: 0 clamp(16px, 3.8vw, 64px);
+  padding: 0 var(--df-page-gutter, clamp(16px, 2.8vw, 48px));
 }
 
 .app-brand {
@@ -652,7 +652,7 @@
   grid-template-columns: clamp(76px, 6.25vw, 84px) minmax(0, 1fr);
   min-height: calc(100dvh - 68px);
   background: radial-gradient(circle at 0 0, color-mix(in srgb, var(--df-accent) 8%, transparent), transparent 28%),
-    var(--df-canvas);
+    color-mix(in srgb, var(--df-canvas) 40%, transparent);
 }
 
 .content-workspace-rail {
@@ -892,7 +892,7 @@
 }
 
 .app-workspace {
-  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--df-canvas) 28%, transparent) 62%, color-mix(in srgb, var(--df-canvas) 66%, transparent));
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--df-canvas) 12%, transparent) 68%, color-mix(in srgb, var(--df-canvas) 28%, transparent));
 }
 
 @media (max-width: 800px) {

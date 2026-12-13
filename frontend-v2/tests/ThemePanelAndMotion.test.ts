@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it, beforeEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { i18n } from '../src/i18n'
@@ -72,5 +74,13 @@ describe('Slice S1 UI foundations', () => {
     expect(wrapper.text()).toContain('Empty')
     expect(wrapper.text()).toContain('Nothing here')
     expect(wrapper.find('button').text()).toBe('Create')
+  })
+
+  it('preserves --df-bg-atmosphere-image in materials.css for both dark and light modes', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/materials.css'), 'utf-8')
+    const darkBlock = css.match(/html\[data-ornaments="true"\]\s+body\s*\{[\s\S]*?\}/)?.[0] || ''
+    const lightBlock = css.match(/html\[data-ornaments="true"\]\s+body\.light\s*\{[\s\S]*?\}/)?.[0] || ''
+    expect(darkBlock).toContain('var(--df-bg-atmosphere-image)')
+    expect(lightBlock).toContain('var(--df-bg-atmosphere-image)')
   })
 })

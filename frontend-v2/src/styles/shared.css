@@ -2169,7 +2169,7 @@ details:not([open])>:not(summary) {
 }
 
 .archive-page {
-  max-width: 1180px;
+  max-width: var(--df-page-max);
 }
 
 .archive-hero {
@@ -2810,12 +2810,10 @@ html, body, #app {
 }
 
 :root {
-  @undefined;
-  --df-page-gutter: clamp(16px, 2.5vw, 34px);
+  --df-page-gutter: clamp(16px, 2.8vw, 48px);
   --df-page-top: clamp(32px, 3vw, 40px);
   --df-page-top-mobile: 20px;
-  @undefined;
-  --df-page-max: 1560px;
+  --df-page-max: 2160px;
 }
 
 body {
@@ -3057,16 +3055,25 @@ input:focus, textarea:focus, select:focus {
 
 body {
   background-color: var(--df-canvas);
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--df-canvas-glow) 78%, transparent), var(--df-canvas) 96%),
+  background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--df-canvas-glow) 52%, transparent),
+      color-mix(in srgb, var(--df-canvas) 82%, transparent) 100%
+    ),
     radial-gradient(circle at 48% -10%, color-mix(in srgb, var(--df-interactive) 12%, transparent), transparent 42%),
     var(--df-bg-atmosphere-image);
   background-repeat: no-repeat;
   background-position: center top;
   background-size: cover;
+  background-attachment: fixed;
 }
 
 body.light {
-  background-image: linear-gradient(180deg, color-mix(in srgb, var(--df-canvas-glow) 92%, transparent), color-mix(in srgb, var(--df-canvas) 96%, transparent)),
+  background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--df-canvas-glow) 68%, transparent),
+      color-mix(in srgb, var(--df-canvas) 86%, transparent) 100%
+    ),
     radial-gradient(circle at 48% -10%, color-mix(in srgb, var(--df-interactive) 10%, transparent), transparent 42%),
     var(--df-bg-atmosphere-image);
 }

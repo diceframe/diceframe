@@ -33,13 +33,34 @@
   --df-mat-highlight: rgba(255, 255, 255, 0.72);
 }
 
-/* Subtle top ambient radiance behind workspace content */
+/* Subtle top ambient radiance layered over the global atmosphere image */
 html[data-ornaments="true"] body {
   background-color: var(--df-canvas);
   background-image:
-    radial-gradient(ellipse 75% 42% at 50% 0%, color-mix(in srgb, var(--df-accent) 12%, transparent), transparent 72%),
-    linear-gradient(180deg, var(--df-canvas-glow), var(--df-canvas) 68%);
+    radial-gradient(ellipse 75% 42% at 50% 0%, color-mix(in srgb, var(--df-accent) 11%, transparent), transparent 68%),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--df-canvas-glow) 44%, transparent) 0%,
+      color-mix(in srgb, var(--df-canvas) 66%, transparent) 54%,
+      color-mix(in srgb, var(--df-canvas) 82%, transparent) 100%
+    ),
+    var(--df-bg-atmosphere-image);
+  background-repeat: no-repeat;
+  background-position: center top;
+  background-size: cover;
   background-attachment: fixed;
+}
+
+html[data-ornaments="true"] body.light {
+  background-image:
+    radial-gradient(ellipse 75% 42% at 50% 0%, color-mix(in srgb, var(--df-accent) 9%, transparent), transparent 68%),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--df-canvas-glow) 60%, transparent) 0%,
+      color-mix(in srgb, var(--df-canvas) 74%, transparent) 56%,
+      color-mix(in srgb, var(--df-canvas) 86%, transparent) 100%
+    ),
+    var(--df-bg-atmosphere-image);
 }
 
 /* Keep application content above TopoBackdrop canvas */

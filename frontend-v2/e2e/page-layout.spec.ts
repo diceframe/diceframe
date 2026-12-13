@@ -62,9 +62,9 @@ test('section pages keep a shared wide frame and heading start on desktop', asyn
   const geometry: Geometry[] = []
   for (const descriptor of sectionPages) geometry.push(await collectGeometry(page, descriptor))
 
-  const expectedWidth = 1560
+  const expectedWidth = 1920
   const expectedLeft = (1920 - expectedWidth) / 2
-  const expectedGutter = 34
+  const expectedGutter = 48
   expect(maxDelta(geometry.map(item => item.frame.x))).toBeLessThanOrEqual(1)
   expect(maxDelta(geometry.map(item => item.frame.width))).toBeLessThanOrEqual(1)
   for (const item of geometry) {
