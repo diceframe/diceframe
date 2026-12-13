@@ -4,16 +4,89 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.engine.contracts import TableTalkExchange
+from src.engine.contracts import TableTalkExchange, TableUtterance
 from src.engine import module_hooks
 from src.engine.module_state import ModuleStateSpec, get_module_state, register_module_state
 
 MODULE_NAME = "private_channels"
 SCHEMA_VERSION = 1
+MAX_UTTERANCES = 200
+
+# Speech ordering lives inside the same slot as the lines themselves. It is a
+# cursor, not a count: numbers are handed out once and never reused, so a reader
+# that saw sequence N can always ask for "everything after N" and never miss a
+# line to a reissued number.
+SPEECH_SEQUENCE_KEY = "next_seq"
 
 
 def fresh() -> dict[str, Any]:
-    return {"schema_version": SCHEMA_VERSION, "private_log": {}, "table_talk": [], "appeal_counts": {}}
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "private_log": {},
+        "table_talk": [],
+        "appeal_counts": {},
+        "utterances": [],
+        SPEECH_SEQUENCE_KEY: 1,
+    }
+
+
+def _is_sequence(value: Any) -> bool:
+    """A usable sequence number: a positive int, and not a bool."""
+
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _sequence_of(value: Any) -> int:
+    """The stored number, or 0 when it is missing or unusable."""
+
+    return int(value) if _is_sequence(value) else 0
+
+
+def _next_sequence_floor(entries: list[Any]) -> int:
+    """One past the highest number already spoken, or 1 when there is none."""
+
+    highest = 0
+    for item in entries:
+        if isinstance(item, dict):
+            highest = max(highest, _sequence_of(item.get("seq")))
+    return highest + 1
+
+
+def _repair_speech_sequence(slot: dict[str, Any], entries: list[Any]) -> None:
+    """Give every stored line a number without moving the ones already there.
+
+    A2 is additive, so a slot written by A1 (or by an A2 binary that was rolled
+    back to A1 for a while) has lines but no numbers. Those lines are numbered
+    in list order, continuing from the highest number seen so far — renumbering
+    the whole window would move a cursor a client is holding onto a different
+    line.
+
+    Only a store whose surviving numbers are not increasing is renumbered as a
+    whole. The append path cannot produce that; it takes a hand-edited or
+    partly merged save, and such a store cannot be read in list order at all.
+    """
+
+    running = 0
+    for item in entries:
+        value = _sequence_of(item.get("seq"))
+        if value:
+            running = max(running, value)
+        else:
+            running += 1
+            item["seq"] = running
+    previous = 0
+    disordered = False
+    for item in entries:
+        value = _sequence_of(item.get("seq"))
+        if value <= previous:
+            disordered = True
+            break
+        previous = value
+    if disordered:
+        for index, item in enumerate(entries, start=1):
+            item["seq"] = index
+    floor = _next_sequence_floor(entries)
+    slot[SPEECH_SEQUENCE_KEY] = max(_sequence_of(slot.get(SPEECH_SEQUENCE_KEY)), floor)
 
 
 def ensure(raw: Any) -> dict[str, Any]:
@@ -27,11 +100,23 @@ def ensure(raw: Any) -> dict[str, Any]:
         raw["table_talk"] = []
     if not isinstance(raw.get("appeal_counts"), dict):
         raw["appeal_counts"] = {}
+    # Additive field: an older save simply has no spoken lines yet. Bumping
+    # SCHEMA_VERSION would make ``ensure`` return the old slot untouched, which
+    # is the opposite of what an additive key needs.
+    if not isinstance(raw.get("utterances"), list):
+        raw["utterances"] = []
     # Preserve the old decode filter and limit without breaking live aliases.
     raw["table_talk"][:] = [
         item for item in raw["table_talk"]
         if isinstance(item, dict) and item.get("visibility") == "party"
     ][-50:]
+    raw["utterances"][:] = [
+        item for item in raw["utterances"] if isinstance(item, dict)
+    ]
+    # Number before trimming: trimming first would restart the window at 1 and
+    # invalidate any cursor a client is already holding.
+    _repair_speech_sequence(raw, raw["utterances"])
+    raw["utterances"][:] = raw["utterances"][-MAX_UTTERANCES:]
     return raw
 
 
@@ -55,6 +140,118 @@ def remove_table_talk_exchange(instance: Any, exchange_id: str) -> None:
     """Undo a failed append/save while retaining the existing list object."""
     entries = table_talk(instance)
     entries[:] = [item for item in entries if item.get("id") != exchange_id]
+
+
+def utterances(instance: Any) -> list[TableUtterance]:
+    slot = get_module_state(instance, MODULE_NAME)
+    if not isinstance(slot.get("utterances"), list):
+        slot["utterances"] = []
+    return slot["utterances"]
+
+
+def append_utterance(
+    instance: Any, utterance: TableUtterance, *, limit: int = MAX_UTTERANCES,
+) -> int:
+    """Append one spoken line under the next free number; return that number.
+
+    Speech never touches turn state: callers do not need the round lock, and a
+    line spoken while a round is generating must survive that round's commit.
+
+    The number is taken from the slot's cursor and the cursor advances past it.
+    It is *not* ``max(seq) + 1``: if a save fails the line is removed again, and
+    a number taken from the surviving lines would then be handed out twice —
+    which is the one failure a cursor cannot recover from.
+    """
+
+    slot = get_module_state(instance, MODULE_NAME)
+    entries = utterances(instance)
+    floor = _next_sequence_floor(entries)
+    sequence = max(floor, _sequence_of(slot.get(SPEECH_SEQUENCE_KEY)))
+    utterance["seq"] = sequence
+    slot[SPEECH_SEQUENCE_KEY] = sequence + 1
+    entries.append(utterance)
+    if len(entries) > limit:
+        del entries[:-limit]
+    return sequence
+
+
+def speech_cursor(instance: Any) -> int:
+    """The highest number handed out so far; 0 when nobody has spoken yet.
+
+    Readers pass this back as ``since``. Within a live process it only moves
+    forward, so a client holding an older cursor either catches up or is told
+    it fell out of the window. A restart that lost the last line before its
+    round committed can leave it behind a client's cursor; the reader is told
+    to reset rather than have that gap papered over.
+    """
+
+    slot = get_module_state(instance, MODULE_NAME)
+    floor = _next_sequence_floor(utterances(instance))
+    return max(_sequence_of(slot.get(SPEECH_SEQUENCE_KEY)), floor) - 1
+
+
+def remove_utterance(instance: Any, utterance_id: str) -> None:
+    """Undo a failed append/save while retaining the existing list object.
+
+    The sequence number is deliberately not given back: no reader can be told a
+    line never existed once it may have been read, and reusing the number would
+    hide the next line from anyone holding that cursor.
+    """
+
+    entries = utterances(instance)
+    entries[:] = [item for item in entries if item.get("id") != utterance_id]
+
+
+def capture_speech(instance: Any) -> dict[str, Any] | None:
+    """The live speech sub-state (list object plus cursor), for ``restore_speech``.
+
+    Both halves travel together because they are one thing: restoring the lines
+    without the cursor makes the next line reuse a number, and restoring the
+    cursor without the lines makes a reader skip past lines it never saw.
+    """
+
+    modules = getattr(instance, "modules", None)
+    if not isinstance(modules, dict):
+        return None
+    slot = modules.get(MODULE_NAME)
+    if not isinstance(slot, dict):
+        return None
+    entries = slot.get("utterances")
+    if not isinstance(entries, list):
+        return None
+    return {"utterances": entries, SPEECH_SEQUENCE_KEY: slot.get(SPEECH_SEQUENCE_KEY)}
+
+
+def restore_speech(instance: Any, captured: dict[str, Any] | None) -> None:
+    """Put back the spoken lines a staged aggregate replaced ``modules`` over.
+
+    A line spoken while the GM is planning belongs to that round's commit, not
+    to the plan: the plan was made without it and must not roll it back. Only
+    this sub-state is preserved — ``private_log`` and ``table_talk`` stay in the
+    published copy, because those are legitimate planning output.
+
+    The cursor keeps the higher of the two values. Publishing a copy taken
+    before someone spoke must not wind the counter back, or the next line would
+    take a number a reader has already moved past.
+    """
+
+    if not isinstance(captured, dict):
+        return
+    modules = getattr(instance, "modules", None)
+    if not isinstance(modules, dict):
+        return
+    slot = modules.get(MODULE_NAME)
+    if not isinstance(slot, dict):
+        return
+    entries = captured.get("utterances")
+    if isinstance(entries, list):
+        slot["utterances"] = entries
+    best = max(
+        _sequence_of(slot.get(SPEECH_SEQUENCE_KEY)),
+        _sequence_of(captured.get(SPEECH_SEQUENCE_KEY)),
+        _next_sequence_floor(slot.get("utterances") or []),
+    )
+    slot[SPEECH_SEQUENCE_KEY] = best
 
 
 def appeal_counts(instance: Any) -> dict[str, int]:
@@ -85,6 +282,9 @@ def reset(instance: Any) -> None:
     private_log(instance).clear()
     table_talk(instance).clear()
     appeal_counts(instance).clear()
+    utterances(instance).clear()
+    # A reset starts a new table, so the timeline starts over with it.
+    get_module_state(instance, MODULE_NAME)[SPEECH_SEQUENCE_KEY] = 1
 
 
 def read_state(instance: Any, kind: str) -> Any:
@@ -92,6 +292,8 @@ def read_state(instance: Any, kind: str) -> Any:
         return private_log(instance)
     if kind == module_hooks.TABLE_TALK:
         return table_talk(instance)
+    if kind == module_hooks.TABLE_SPEECH:
+        return utterances(instance)
     return None
 
 

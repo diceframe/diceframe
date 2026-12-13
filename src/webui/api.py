@@ -446,6 +446,9 @@ class WebAPI:
         self._game_master = game_domain.game_master
         self._game_media = game_domain.game_media
         self._kp_questions = game_domain.kp_questions
+        # Bound, not wrapped: pure forwards, same shape as `run_story` below.
+        self.say_at_table = game_domain.table_speech.say
+        self.read_table_speech = game_domain.table_speech.list_speech
         self.scene_context_provider = game_domain.scene_context_provider
         self._ruleset_gameplay_dependencies = game_domain.ruleset_gameplay_dependencies
         self._hosted_combat_scheduler = game_domain.hosted_combat_scheduler

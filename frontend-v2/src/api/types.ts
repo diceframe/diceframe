@@ -1710,6 +1710,9 @@ export interface RulesetCombatAction extends JsonObject {
   targets?: RulesetCombatTarget[]
   decisions?: RulesetPendingDecision[]
   movement_remaining?: number
+  /** The table's diagonal rule and the turn's diagonal count, quoted with the budget. */
+  diagonal_mode?: string
+  diagonal_steps?: number
   requires?: string[]
   choice_ids?: string[]
   submitted?: Record<string, string>
@@ -1938,11 +1941,23 @@ export interface RulesetPartyDecision extends JsonObject {
   total_players: number
 }
 
+export interface RulesetCampaignOption extends JsonObject {
+  key: string
+  kind: 'choice' | 'int' | string
+  value: string | number
+  default: string | number
+  values: (string | number)[]
+  supported: (string | number)[]
+  origin: string
+  degraded: boolean
+}
+
 export interface RulesetCampaignView extends JsonObject {
   automation?: {
     mode: 'auto' | 'assist' | 'manual' | string
     configured_by?: string
   }
+  rules_options?: RulesetCampaignOption[]
   world_binding?: {
     world_id: string
     source?: string
@@ -1992,6 +2007,12 @@ export interface RulesetGameplayView {
     board?: RulesetGridBoard | null
     /** Grid mode only: per-actor authoritative cells keyed by actor_id. */
     spatial_position?: Record<string, RulesetSpatialPosition>
+    /**
+     * Grid mode only, acting token only: the cells it can still walk to, and
+     * what the cheapest route to each costs in feet (S0-GEO13). Absent means
+     * "no answer this turn", never "nothing is reachable".
+     */
+    reachable?: { budget_ft: number; cells: Record<string, number> }
     economy: Record<string, number | boolean | string>
     reactions: Record<string, number>
     pending_decisions: RulesetPendingDecision[]

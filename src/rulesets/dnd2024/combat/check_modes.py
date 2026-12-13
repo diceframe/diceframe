@@ -2,12 +2,17 @@
 from __future__ import annotations
 from src.engine.modules import ruleset_runtime
 
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from src.engine.modules.check_modes import scoped
 
+from ..character.species import sense_rows
 from ..features.feat_parameters import grapple_attack_advantage
+from .flanking import flanking_source
 from .obscurement import SENSE_KINDS
+from .primitives import rider_attack_kind
+from src.rulesets.dnd2024.options import option_values_from_state
 
 
 def context_id(engine: Any, instance: Any) -> str:
@@ -71,7 +76,7 @@ def damage_roll_penalty(
 
 
 def condition_flags(
-    registry: dict[str, dict[str, Any]], conditions: dict[str, Any],
+    registry: Mapping[str, dict[str, Any]], conditions: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Aggregate the registry-declared mechanical flags a condition set carries.
 
@@ -265,17 +270,43 @@ def marked_target_id(actor: dict) -> str:
     return str(owned_mark(actor).get("mark_target_id") or "")
 
 
-def sense_declarations(engine: Any, observer: dict) -> list[dict[str, Any]]:
+def species_senses(engine: Any, character: Any) -> list[dict[str, Any]]:
+    """The senses this character's species grants, as declaration rows.
+
+    The number lives on the species entity, not on the sheet: the sheet records
+    *which* species (`sources.species_ref`) and keeps its trait refs as bare
+    references, so reading the range from the entity is what makes a corrected
+    entry reach every character grown from it.
+    """
+
+    sources = character.get("sources")
+    ref = str((sources if isinstance(sources, dict) else {}).get("species_ref") or "")
+    if not ref:
+        return []
+    species = engine.bundle.get("species", ref.removeprefix("species:"))
+    return sense_rows(species or {}, source=ref)
+
+
+def sense_declarations(
+    engine: Any, observer: dict, *, declared: Iterable[Mapping[str, Any]] = (),
+) -> list[dict[str, Any]]:
     """Every sense this creature owns, with the range it owns it at.
 
     This half is distance-independent on purpose: Blindsight 30 is a property
     of the creature and is shown as such, while *applying* it to a specific
     attack needs the distance between the two.  Splitting the two is what lets
     the same declaration answer both without a second copy of "30".
+
+    Three sources, one row shape: species (passed in by the caller that holds
+    the character sheet), a monster's stat block, and feature parameters.
+    A view that already carries rows is its own answer — recomputing there
+    would drop whatever species granted, because no feature declares it.
     """
 
-    rows: list[dict[str, Any]] = []
     statblock = observer.get("senses")
+    if isinstance(statblock, (list, tuple)):
+        return [dict(row) for row in statblock if isinstance(row, Mapping)]
+    rows: list[dict[str, Any]] = [dict(row) for row in declared]
     if isinstance(statblock, dict):
         # 怪物的感官来自 stat block，不来自特性声明；两者同一条链、同一条
         # 距离边界，谁先谁后都只影响来源标注，不影响结论。
@@ -455,10 +486,17 @@ def attack_mode(engine: Any, instance: Any, actor: dict, target: dict,
 
 
 def policy(engine: Any, instance: Any, uid: str) -> dict:
-    combat = ruleset_runtime.read_state(instance).get("combat", {})
+    state = ruleset_runtime.read_state(instance)
+    combat = state.get("combat", {})
+    # 预览循环是"每种武器 × 每个目标"一条，逐个读选项会把整份状态拷贝同样多次。
+    options = option_values_from_state(state)
     scope = context_id(engine, instance)
-    result = {"kind": "d20_keep_high_low", "scope": "combat_attack", "context_id": scope,
-              "blocked_reason": "", "previews": []}
+    # 显式注解：让 ``previews`` 保持 list 语义。不注解时 mypy 会从
+    # ``[]`` 与其它 str 值联合推断出 ``Sequence[str]``，append 就报错。
+    result: dict[str, Any] = {
+        "kind": "d20_keep_high_low", "scope": "combat_attack", "context_id": scope,
+        "blocked_reason": "", "previews": [],
+    }
     if combat.get("status") != "active":
         result["blocked_reason"] = "combat_required"
         return result
@@ -495,8 +533,17 @@ def policy(engine: Any, instance: Any, uid: str) -> dict:
                     continue
                 profile = engine._declared_attack(actor, intent)
                 distance = engine._distance(combat, actor_id, target["actor_id"])
+                target_view = engine._actor_view(instance, combat, target["actor_id"])
+                # 预览与结算必须问同一个函数：夹击在这里算出来，结算走
+                # ``_attack_check_mode``，两处都调 ``flanking_source``。
+                flanking = flanking_source(
+                    engine, instance, combat, actor, target_view,
+                    melee=rider_attack_kind(profile) != "ranged_weapon",
+                    options=options,
+                )
                 result["previews"].append({"weapon_ref": weapon["weapon_ref"], "target_id": target["actor_id"],
                     "label": f"{weapon.get('name') or weapon['weapon_ref']} → {target.get('name') or target['actor_id']}",
-                    **attack_mode(engine, instance, actor, engine._actor_view(instance, combat, target["actor_id"]),
-                                  engine.attack_range_disadvantage(profile, distance), combat=combat)})
+                    **attack_mode(engine, instance, actor, target_view,
+                                  engine.attack_range_disadvantage(profile, distance),
+                                  extra_sources=tuple(flanking), combat=combat)})
     return result

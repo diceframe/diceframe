@@ -49,6 +49,11 @@ DAMAGE_FIELDS = frozenset({
 })
 HEAL_FIELDS = frozenset({"dice", "add_ability"})
 TEMP_HP_FIELDS = frozenset({"dice", "flat"})
+#: ``extra_damage`` 的 ``type`` 是法术 ``damage_type`` 在归一那一刻的副本，结算里
+#: **没有读者**：额外那一段并进同一棵伤害树，抗性/免疫按整棵树一个类型定价
+#: （见 `triggered_spells._triggered_spell_events`）。留着是因为效应项要能自述
+#: "这段是什么伤害"；真出现额外段与本体不同型的法术，该拆第二个伤害事件，不是
+#: 在这里给 readers 加分支。
 EXTRA_DAMAGE_FIELDS = frozenset({"dice", "type", "vs_creature_types"})
 CONDITION_FIELDS = frozenset({"code", "escape_dc", "meta"})
 PUSH_FIELDS = frozenset({"feet", "size_at_most"})
@@ -117,6 +122,10 @@ LIFETIME_FIELDS = frozenset({
 #: 状态要能带自己的来源、期限与渲染顺序，不能是一个裸状态码。
 UPKEEP_FIELDS = frozenset({
     "concentration", "repeat_save", "retarget_ft", "repeat_fail",
+    # S0-SP8：重复豁免的时点（`holder_turn_end` 缺省 / `holder_turn_start`）。
+    # 与 `repeat_save` 成对，所以同在 upkeep；效应层的对应键 `save_repeat_at`
+    # 与 `save_repeat` 一起在 `SPELL_LIFETIME_FIELDS`（寿命链的另一段）。
+    "repeat_save_at",
     # S0-SP7：法术活着时还能再用一次的动作（`{cost: action|bonus_action}`）。
     # 归 upkeep 是因为它回答"谁在维护、维护期间还能做什么"，不产生事件。
     "repeat",
@@ -623,6 +632,20 @@ def damage_item(items: list[dict[str, Any]], label: str) -> dict[str, Any]:
     raise CombatIntentError(f"{label} effect has no damage item")
 
 
+def extra_damage_item(items: list[dict[str, Any]], label: str) -> dict[str, Any] | None:
+    """挑出"对特定生物多打一段"的那一个 item，没有就返回 None。
+
+    与 ``damage_item`` 同一理由不写 ``items[0]``：顺序是实现细节。区别是这里
+    缺项**不是错误**——绝大多数法术没有额外伤害段。
+    """
+
+    for item in items:
+        payload = item.get("extra_damage")
+        if isinstance(payload, dict) and payload.get("dice"):
+            return item
+    return None
+
+
 # ---------------------------------------------------------------------------
 # 归一：旧形状 → v2
 # ---------------------------------------------------------------------------
@@ -860,7 +883,12 @@ SPELL_CASTING_FIELDS = frozenset().union(*SPELL_CASTING_SECTIONS.values())
 #: 回答"活多久"的字段。`duration_rounds` 在这里，不在 casting：几轮就是寿命，
 #: 把它放进程只是因为"换算成 duration 词"的代码在那儿——那是换算的位置，
 #: 不是语义的位置。换算仍由 `_duration_for` 负责，item 只带事实。
-SPELL_LIFETIME_FIELDS = frozenset({"save_repeat", "concentration", "duration_rounds", "repeat"})
+SPELL_LIFETIME_FIELDS = frozenset({
+    "save_repeat", "concentration", "duration_rounds", "repeat",
+    # S0-SP8：豁免在哪个时点重掷。与 `save_repeat` 同层——它回答"多久"这条
+    # 维护链的其中一段，不产生存载荷。
+    "save_repeat_at",
+})
 
 #: 回答"凭什么抵抗"的字段：进 `gate` 维度，不进 casting。
 SPELL_GATE_FIELDS = frozenset({"save", "target_creature_types"})
@@ -897,6 +925,10 @@ SPELL_PAYLOAD_FIELDS = frozenset({
     # "锥/线可以声明"一起登记。
     "shape", "size_ft", "settlements", "origin_mode",
     "direction_deg", "length_ft", "width_ft",
+    # S0-GEO6：墙的哪一侧热。它随形状一起走（`AREA_ORDER` 从
+    # `spatial.AREA_GEOMETRY_KEYS` 派生，这里只是与其余几何键同层登记），
+    # 装在结算规则上的 `wall_side_reach_ft` 则不是几何——它一条规则一个值。
+    "wall_side",
     # S0-TERRAIN1：区域把地面变贵。它不是结算项（不产生事件、不挑成员），
     # 是给移动层读的场地事实，所以与 `level`（遮蔽）同层，落在 zone 上。
     # 只对 `area` 模式成立——其它模式在施放路径上会把它当效应项吞掉，
@@ -949,6 +981,8 @@ def normalize_spell_effect(effect: dict[str, Any]) -> tuple[dict[str, Any], list
     upkeep: dict[str, Any] = {}
     if effect.get("save_repeat"):
         upkeep["repeat_save"] = effect["save_repeat"]
+    if effect.get("save_repeat_at"):
+        upkeep["repeat_save_at"] = str(effect["save_repeat_at"])
     if effect.get("concentration"):
         upkeep["concentration"] = True
     if effect.get("repeat"):
@@ -1272,6 +1306,12 @@ def _condition_applied(
                 "ability": str(upkeep["repeat_save"]),
                 "dc": int(source.save_dc),
             }
+            if upkeep.get("repeat_save_at"):
+                # S0-SP8：豁免在哪一边。只在**显式声明**时写，缺省仍是回合
+                # 结束——既有法术的事件形状逐字不变（`blindness_deafness`
+                # 不声明这个键，存档里也不会凭空多一行）。读取方按
+                # "缺失即 holder_turn_end" 处理旧存档。
+                applied["save_repeat"]["at"] = str(upkeep["repeat_save_at"])
             if upkeep.get("repeat_fail"):
                 # 升级链随快照一起落地：重复豁免的消费者手上没有 spell，只有
                 # 这条 meta，所以它必须自足。
@@ -1299,6 +1339,9 @@ def _condition_applied(
                 "ability": str(upkeep["repeat_save"]),
                 "dc": int(source.save_dc),
             }
+            if upkeep.get("repeat_save_at"):
+                # 同上：只在显式声明时写，缺省即回合结束。
+                applied["save_repeat"]["at"] = str(upkeep["repeat_save_at"])
             if upkeep.get("repeat_fail"):
                 applied["repeat_fail"] = deepcopy(upkeep["repeat_fail"])
     # `ends_on` 与来源类型无关：法术写"save_success"，Hide 写

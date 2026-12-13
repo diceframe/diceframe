@@ -32,7 +32,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.engine.game_instance import GameInstance, GameState
-from src.engine.modules import narrative_notes, room_access, ruleset_runtime, seat_activity
+from src.engine.modules import narrative_notes, private_channels, room_access, ruleset_runtime, seat_activity
 from src.engine.staged_transaction import StagedGameTransaction
 from src.rules.rule_system import RuleSystem
 from src.rulesets.contracts import RulesetCapabilities
@@ -966,6 +966,56 @@ def test_staged_transaction_excludes_room_access_from_diff_and_preserves_concurr
     assert room_access.verify_seat_token(instance, token_alice) == "alice"
     assert room_access.verify_seat_token(instance, token_bob) == "bob"
     assert room_access.verify_room_token(instance, room_token) is True
+
+
+def test_a_line_spoken_while_the_gm_plans_neither_fences_the_plan_nor_is_lost():
+    # The whole point of the speech channel is that players talk *during* a
+    # round. A spoken line changes no mechanics, so it must not invalidate the
+    # checks the GM is planning, and the round's own commit must still persist
+    # it.
+    instance = _make_remote_instance()
+    tx = StagedGameTransaction(instance)
+    assert tx.has_changes() is False
+    assert tx.matches(instance) is True
+
+    private_channels.append_utterance(instance, {
+        "id": "u1", "actor_uid": "alice", "actor_name": "Alice",
+        "text": "门后有脚步声。", "mode": "in_character", "audience": "table",
+        "round": 1, "created_at": "2026-12-08T00:00:00+00:00",
+    })
+    # The line advanced the timeline cursor too; that must not fence the plan
+    # either, or speaking during planning voids the round's checks.
+    assert private_channels.speech_cursor(instance) == 1
+    ruleset_runtime.state(tx.staged)["version"] = 3
+    assert tx.has_changes() is True
+    assert tx.matches(instance) is True
+
+    tx.publish(instance)
+    assert ruleset_runtime.state(instance)["version"] == 3
+    assert [item["id"] for item in private_channels.utterances(instance)] == ["u1"]
+    # And the published copy did not wind the cursor back behind that line.
+    assert private_channels.speech_cursor(instance) == 1
+    assert private_channels.append_utterance(instance, {
+        "id": "u2", "actor_uid": "bob", "actor_name": "Bob",
+        "text": "我也听见了。", "mode": "in_character", "audience": "table",
+        "round": 1, "created_at": "2026-12-08T00:00:01+00:00",
+    }) == 2
+
+
+def test_a_rolled_back_transaction_keeps_the_line_someone_spoke_meanwhile():
+    instance = _make_remote_instance()
+    tx = StagedGameTransaction(instance)
+    ruleset_runtime.state(tx.staged)["version"] = 3
+    private_channels.append_utterance(instance, {
+        "id": "u1", "actor_uid": "alice", "actor_name": "Alice",
+        "text": "等等。", "mode": "out_of_character", "audience": "table",
+        "round": 1, "created_at": "2026-12-08T00:00:00+00:00",
+    })
+
+    tx.rollback(instance)
+    assert ruleset_runtime.state(instance)["version"] != 3
+    assert [item["id"] for item in private_channels.utterances(instance)] == ["u1"]
+
 
 
 @pytest.mark.asyncio

@@ -64,6 +64,7 @@ const placement = computed<PlacementState | null>(() => {
     :floaters="floaters"
     :placement="placement"
     :preview-affected="previewAffected"
+    :diagonal="grid.diagonalRule"
     @select-token="emit('selectToken', $event)"
     @choose-cell="emit('chooseCell', $event)"
     @pick-cell="(cell, atIntersection) => emit('pickCell', cell, atIntersection)"

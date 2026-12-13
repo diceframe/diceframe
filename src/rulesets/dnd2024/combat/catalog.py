@@ -14,6 +14,10 @@ from ..items.activation import validate_item_declarations
 from ..character.primitives import ABILITY_IDS
 from .effect_items import EFFECT_PAYLOADS, SPELL_EFFECT_KEYS, validate_effect_item
 from .primitives import CombatIntentError
+from .settlement_declarations import (
+    NO_SAVE, RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS, forms_a_zone,
+)
+from .spatial import WALL_SIDES
 
 
 DICE_RE = re.compile(r"^[1-9]\d*d(?:4|6|8|10|12|20)(?:\+[1-9]\d*)?$")
@@ -28,7 +32,10 @@ CHECK_SURFACES = frozenset({"ability_check", "skill_check", "saving_throw"})
 #: Force）是另一条线（GAP-56），需要目标集合，本表暂不接纳。
 #: `bonus_action` / `magic_action` 不在这里：那是"授予一个动作"，属 capability，
 #: 不是自动 tick。
-TICK_TRIGGERS = frozenset({"holder_turn_end"})
+#: 到期 tick 与重复豁免共用的两个时点。S0-SP8 加 `holder_turn_start`：
+#: 灼热斩是"目标**回合开始**受伤，然后**再**做体质豁免"，与酸液的
+#: "下回合结束 2d4"不是同一个时刻，也不该共用一个隐式默认。
+TICK_TRIGGERS = frozenset({"holder_turn_end", "holder_turn_start"})
 # 固定伤害（例如徒手打击的 1 点基础伤害）：没有骰子，因此重击不翻倍。
 FLAT_DAMAGE_RE = re.compile(r"^[1-9]\d{0,3}$")
 _DICE_PARTS_RE = re.compile(r"^([1-9]\d*)d(4|6|8|10|12|20)(?:\+([1-9]\d*))?$")
@@ -103,6 +110,14 @@ DAMAGE_TYPES = frozenset({
     "thunder", "poison", "psychic", "force", "necrotic", "radiant",
 })
 SAVE_ABILITIES = frozenset({"str", "dex", "con", "int", "wis", "cha"})
+#: 生物类型的全集（规则词汇，不是某条法术的适用对象）。怪物目录实测的取值正好
+#: 是这 14 种；`extra_damage_creature_types` 用它做闭集校验。把它写在这里而不是
+#: 写在某个法术的校验分支里：`{"fiend","undead"}` 那种写法是"某条法术打谁"，
+#: 属于数据，不属于引擎。
+CREATURE_TYPES = frozenset({
+    "aberration", "beast", "celestial", "construct", "dragon", "elemental",
+    "fey", "fiend", "giant", "humanoid", "monstrosity", "ooze", "plant", "undead",
+})
 # check_bonus_dice 使用规则语言的语义检定类别，而不是事件 kind 值。
 CHECK_BONUS_KINDS = frozenset({"attack", "saving_throw", "ability_check"})
 CHECK_BONUS_DIE_SIDES = frozenset({4, 6, 8, 10, 12, 20})
@@ -357,7 +372,10 @@ class Dnd2024CombatCatalog:
                 cls._validate_heal_self_fraction(effect, spell_id)
             if "extra_damage_creature_types" in effect and (
                 not isinstance(effect["extra_damage_creature_types"], list)
-                or any(not isinstance(kind, str) or kind not in {"fiend", "undead"} for kind in effect["extra_damage_creature_types"])
+                or any(
+                    not isinstance(kind, str) or kind not in CREATURE_TYPES
+                    for kind in effect["extra_damage_creature_types"]
+                )
             ):
                 raise CombatCatalogError(f"combat spell creature types are invalid: {spell_id}")
             upcast_targets = effect.get("upcast_target_count")
@@ -367,6 +385,20 @@ class Dnd2024CombatCatalog:
                 or not 0 < upcast_targets <= 10
             ):
                 raise CombatCatalogError(f"combat spell upcast target count is invalid: {spell_id}")
+            # S0-SP9：法术帧只写**一个**标记（`mark_target_id` 取 `target_ids[0]`）。
+            # 声明了 `marks_target` 却允许多个目标，"标记了谁"就成了一个没人回答
+            # 的问题：帧会静默只记第一个。升环加目标同理——所以目标数必须是那个
+            # 整数 1，且不许有加目标的键。放在 `upcast_target_count` 校验之后，
+            # 这样这里读到的值已经是"要么没有、要么是合法整数"。
+            if effect.get("marks_target"):
+                declared = effect.get("target_count", 1)
+                if (
+                    isinstance(declared, bool) or not isinstance(declared, int)
+                    or declared != 1 or upcast_targets is not None
+                ):
+                    raise CombatCatalogError(
+                        f"combat spell marks exactly one target: {spell_id}"
+                    )
             resist_choice = effect.get("resist_choice")
             if resist_choice is not None and (
                 not isinstance(resist_choice, list)
@@ -393,9 +425,35 @@ class Dnd2024CombatCatalog:
                 or any(code not in {"attack_roll", "damage_dealt", "spell_cast"} for code in ends_on)
             ):
                 raise CombatCatalogError(f"combat spell end triggers are invalid: {spell_id}")
+            if effect.get("condition") and not effect.get("condition_duration"):
+                # 没有时长就没有结束路径：状态会永久挂着，带 tick 的还会
+                # 每回合付款。这不是"默认值没填"，是语义上缺了一半。
+                raise CombatCatalogError(
+                    f"combat spell condition needs a duration: {spell_id}"
+                )
             save_repeat = effect.get("save_repeat")
             if save_repeat is not None and save_repeat not in SAVE_ABILITIES:
                 raise CombatCatalogError(f"combat spell repeat save is invalid: {spell_id}")
+            # S0-SP8：重复豁免的时点。缺省是回合结束（既有法术全是这个），
+            # 只有显式声明才改成回合开始（灼热斩"先受伤、再豁免"）。
+            save_repeat_at = effect.get("save_repeat_at")
+            if save_repeat_at is not None:
+                if save_repeat is None:
+                    # 时点属于豁免这条维护方式，没有豁免就没有时点可谈；
+                    # 写了就是一条永远不生效的声明。
+                    raise CombatCatalogError(
+                        f"combat spell repeat save at needs a repeat save: {spell_id}"
+                    )
+                if str(save_repeat_at) not in TICK_TRIGGERS:
+                    raise CombatCatalogError(
+                        f"combat spell repeat save at is invalid: {spell_id}"
+                    )
+                if not effect.get("condition"):
+                    # 重复豁免挂在条件实例上；没有条件，豁免无处记录
+                    # "成功就结束"这件事。
+                    raise CombatCatalogError(
+                        f"combat spell repeat save at needs a condition: {spell_id}"
+                    )
             target_creature_types = effect.get("target_creature_types")
             if target_creature_types is not None and (
                 not isinstance(target_creature_types, list)
@@ -437,6 +495,8 @@ class Dnd2024CombatCatalog:
         # 解释器（condition_flags / attack_modes / resist）只按 flag 取值，
         # 所以运行时必须看到合并视图；分表的目的是"谁能被手工施加"。
         conditions = {**states, **condition_effects}
+        cls._validate_tick_save_alignment(effects, conditions)
+        cls._validate_suppression_targets(conditions)
         labels = raw.get("labels") or {}
         if not isinstance(labels, dict):
             raise CombatCatalogError("combat catalog labels must be an object")
@@ -453,12 +513,16 @@ class Dnd2024CombatCatalog:
     #: 区域效果允许的形状。锥与线要旋转求交，那个几何在 S0-GEO1 步 3 已经落地
     #: （`spatial._rotated_shape`），所以这里只是**代码支持什么**的清单，不再
     #: 代表"还没做"。尺寸按形状分别校验：线是长度 + 宽度，其余是边长/半径。
-    AREA_SHAPES = frozenset({"sphere", "cube", "cylinder", "emanation", "cone", "line"})
+    AREA_SHAPES = frozenset({
+        "sphere", "cube", "cylinder", "emanation", "cone", "line", "wall",
+    })
     #: 结算的键。效果项用 `effect_items` 这个名字：bundle 把该子树交给
     #: 专属校验器（`manifest.delegated_subtrees`），因为 v2 的
     #: `condition.code` 里有 `code` 这个在禁止键名单上的字面键。换个名字
     #: 塞不进去——那不是绕过黑名单，而是绕过它存在的理由。
-    AREA_SETTLEMENT_KEYS = frozenset({"at", "subject", "save", "effect_items"})
+    AREA_SETTLEMENT_KEYS = frozenset({
+        "at", "subject", "save", "effect_items", "wall_side_reach_ft",
+    })
     #: 结算里允许出现的载荷：这三个引擎真的会渲染。收了不渲染的载荷，读起来
     #: 像"支持"，到了桌上什么也不发生——比没有声明更糟。
     AREA_SETTLEMENT_PAYLOADS = frozenset({"damage", "condition", "push"})
@@ -471,10 +535,6 @@ class Dnd2024CombatCatalog:
         like support in the content and silently does nothing at the table.
         """
 
-        from .settlement_declarations import (
-            RESERVED_TRIGGERS, SETTLEMENT_TRIGGERS, SUBJECTS,
-        )
-
         # 区域法术在施放路径上**不经过** `normalize_spell_effect`（area 分支在归一
         # 之前就 return），所以"未登记的键一律拒绝"这条纪律只能在这里守。不守的
         # 话，一个拼错的顶格键装载期通过、结算时被无视——正是 #905 的形态。
@@ -486,16 +546,16 @@ class Dnd2024CombatCatalog:
         shape = str(effect.get("shape") or "")
         if shape not in cls.AREA_SHAPES:
             raise CombatCatalogError(f"combat area shape is invalid: {spell_id}")
-        if shape == "line":
-            # 线是两个尺寸：长度与宽度。几何只在这一对都给全时才画得出一条
-            # （`spatial._rotated_shape` 的 line 分支读的正是 `length_ft` /
+        if shape in {"line", "wall"}:
+            # 线与墙都是两个尺寸：长度与宽度。几何只在这一对都给全时才画得出来
+            # （`spatial._rotated_shape` 的 line / wall 分支读的正是 `length_ft` /
             # `width_ft`，不读 `size_ft`），所以在这里就要求齐，而不是等到桌上
-            # 施放时才抛 INVALID_AREA。
+            # 施放时才抛 INVALID_AREA。墙的 `width_ft` 是厚度。
             for key in ("length_ft", "width_ft"):
                 value = effect.get(key)
                 if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                     raise CombatCatalogError(
-                        f"combat area line needs a positive {key}: {spell_id}"
+                        f"combat area {shape} needs a positive {key}: {spell_id}"
                     )
         else:
             size = effect.get("size_ft")
@@ -511,6 +571,18 @@ class Dnd2024CombatCatalog:
             # 读到（意图必须自带朝向），所以这条只在一维结算路上才致命，正因如此
             # 才更要在装载期拦住。
             raise CombatCatalogError(f"combat area direction_deg is invalid: {spell_id}")
+        wall_side = effect.get("wall_side")
+        if wall_side is not None:
+            # 「哪一侧」只有墙有。收下一个别的形状永远不读的侧，就是又一次
+            # "声明了但没人读"——它会读起来像支持，到了桌上什么也不发生。
+            if shape != "wall":
+                raise CombatCatalogError(
+                    f"combat area wall_side only applies to a wall: {spell_id}"
+                )
+            if str(wall_side) not in WALL_SIDES:
+                raise CombatCatalogError(
+                    f"combat area wall_side is invalid: {spell_id}"
+                )
         rules = effect.get("settlements")
         if not isinstance(rules, list) or not rules:
             raise CombatCatalogError(f"combat area has no settlements: {spell_id}")
@@ -526,6 +598,24 @@ class Dnd2024CombatCatalog:
                 raise CombatCatalogError(f"combat area trigger is invalid: {spell_id}")
             if str(rule.get("subject") or "all") not in SUBJECTS:
                 raise CombatCatalogError(f"combat area subject is invalid: {spell_id}")
+            reach = rule.get("wall_side_reach_ft")
+            if reach is not None:
+                # 扩出去的那 10 尺挂在哪一侧，是墙说了算。没有墙就没有"那一侧"，
+                # 没有选定侧则扩哪边未定义——两种都必须在装载期拒绝，不能等到
+                # 结算时按缺省去猜。
+                if shape != "wall":
+                    raise CombatCatalogError(
+                        f"combat area side reach needs a wall: {spell_id}"
+                    )
+                if not str(effect.get("wall_side") or ""):
+                    raise CombatCatalogError(
+                        f"combat area side reach needs a wall_side: {spell_id}"
+                    )
+                if isinstance(reach, bool) or not isinstance(reach, int) or reach <= 0:
+                    # bool 是 int 的子类：`True` 会被当成"扩 1 尺"，静默且荒谬。
+                    raise CombatCatalogError(
+                        f"combat area side reach is invalid: {spell_id}"
+                    )
             items = rule.get("effect_items")
             if not isinstance(items, list) or not items:
                 # 旧形状（扁平 dict，`duration` / `push_ft` / 顶格 `save`）在
@@ -537,10 +627,11 @@ class Dnd2024CombatCatalog:
                     f"combat area settlement needs effect_items: {spell_id}"
                 )
             save = str(rule.get("save") or "")
-            if save not in SAVE_ABILITIES:
+            if save not in SAVE_ABILITIES and save != NO_SAVE:
                 # 一次结算一次豁免：`thunderwave` 的 8d8 与 10 尺推动共用它。
                 # 豁免属性写在结算层而不是 item 的 `gate` 上，正是因为它管的是
-                # "这几件事一起过没过"，不是某一件。
+                # "这几件事一起过没过"，不是某一件。``NO_SAVE`` 是"根本没有这次
+                # 判定"（`wall_of_fire` 的回合末与进墙伤害），不是一种豁免。
                 raise CombatCatalogError(f"combat area save is invalid: {spell_id}")
             for item in items:
                 if not isinstance(item, dict):
@@ -595,18 +686,15 @@ class Dnd2024CombatCatalog:
                 "combat spell difficult_terrain only applies to area spells: "
                 f"{spell_id}"
             )
-        # 地形随区域生灭，所以它要求这块地**真的会被落下来**。含 `on_create`
-        # 结算的区域是瞬时的（`cast_area_events` 直接结算、不建 zone），写成
-        # 地形就等于声明了一块不存在的地面——装载期通过、施放时无声无息，
-        # 正是 #905 的形态。
-        rules = effect.get("settlements") or []
-        if any(
-            str(rule.get("at") or "") == "on_create"
-            for rule in rules if isinstance(rule, dict)
-        ):
+        # 地形随区域生灭，所以它要求这块地**真的会被落下来**。瞬时区域
+        # （只有 `on_create`、也没有时长——`fireball` 那种）写完就没了，写成
+        # 地形等于声明一块不存在的地面：装载期通过、施放时无声无息，正是
+        # #905 的形态。判据与 `cast_area_events` 共用 `forms_a_zone`：两处各判
+        # 一次，就是下一次"一边认为会落、一边认为不会"。
+        if not forms_a_zone(effect):
             raise CombatCatalogError(
-                "combat spell difficult_terrain needs a lasting zone, but an "
-                f"on_create settlement settles once and leaves none: {spell_id}"
+                "combat spell difficult_terrain needs a lasting zone: "
+                f"{spell_id}"
             )
 
     @staticmethod
@@ -708,6 +796,11 @@ class Dnd2024CombatCatalog:
                 # `armor_class_base_min` 替换基础 AC；`armor_class_min` 是
                 # 加值结算之后的最终下限。两者不是同一种机制。
                 "armor_class_base_min", "armor_class_min", "tick",
+                # S0-SP9：法术状态自带的两个事实。`bright_light_radius` 与
+                # Sacred Weapon 同口径——只报事实、不参与判定；加载时盖章写进
+                # `condition.applied`。`suppresses_conditions` 是"条件还在但不
+                # 产生效果"，与免疫（落不下）是两件事，所以不走拦截器。
+                "suppresses_conditions", "bright_light_radius",
             }:
                 raise CombatCatalogError(
                     f"combat condition has unknown fields: {condition_id}"
@@ -784,17 +877,24 @@ class Dnd2024CombatCatalog:
                     raise CombatCatalogError(
                         f"combat condition {floor_field} plus_dex is invalid: {condition_id}"
                     )
-            # S0-SP5：到期 tick（Acid Arrow 的下回合 2d4）。`at` 只开一个值：
-            # 目标自己的回合结束。`caster_turn_start`（Phantasmal Force，GAP-56）
-            # 留位不实现——声明一个没有消费方的值，等于让内容作者写出永远
-            # 不结算的伤害。
+            # S0-SP5：到期 tick（Acid Arrow 的下回合 2d4）。S0-SP8 加了第二个
+            # 时点 `holder_turn_start`（灼热斩）与 `persist`（付完不删条件，
+            # 由条件自己的寿命或重复豁免决定何时结束）。`caster_turn_start`
+            # （Phantasmal Force，GAP-56）仍然留位不实现——声明一个没有消费
+            # 方的值，等于让内容作者写出永远不结算的伤害。
             tick = entry.get("tick")
             if tick is not None:
                 if not isinstance(tick, dict) or set(tick) - {
-                    "at", "damage", "damage_type", "upcast_damage",
+                    "at", "damage", "damage_type", "upcast_damage", "persist",
                 }:
                     raise CombatCatalogError(
                         f"combat condition tick has unknown fields: {condition_id}"
+                    )
+                if "persist" in tick and not isinstance(tick["persist"], bool):
+                    # 字符串 "true" 会被读取方当假值，条件就在第一次 tick 后
+                    # 悄悄消失——一个布尔字段只接受布尔。
+                    raise CombatCatalogError(
+                        f"combat condition tick persist is invalid: {condition_id}"
                     )
                 if str(tick.get("at") or "") not in TICK_TRIGGERS:
                     raise CombatCatalogError(
@@ -827,6 +927,34 @@ class Dnd2024CombatCatalog:
                             f"combat condition tick upcast_damage die face "
                             f"does not match damage: {condition_id}"
                         )
+            # S0-SP9：状态自带的光照半径与"它让谁失去效果"。
+            # `bright_light_radius` 只报事实（与 Sacred Weapon 同口径），所以只
+            # 校验"是一个合理的尺数"；`suppresses_conditions` 的对象是**别的
+            # 条件码**，列自己等于让这条状态一落地就失效——那是写错了，不是
+            # 一种玩法。
+            radius = entry.get("bright_light_radius")
+            if radius is not None and (
+                isinstance(radius, bool) or not isinstance(radius, int)
+                or not 0 < radius <= 120
+            ):
+                raise CombatCatalogError(
+                    f"combat condition bright light radius is invalid: {condition_id}"
+                )
+            suppressed = entry.get("suppresses_conditions")
+            if suppressed is not None:
+                if (
+                    not isinstance(suppressed, list)
+                    or not suppressed
+                    or any(
+                        not isinstance(code, str) or not code or code == condition_id
+                        for code in suppressed
+                    )
+                    or len(set(suppressed)) != len(suppressed)
+                ):
+                    raise CombatCatalogError(
+                        f"combat condition suppresses_conditions is invalid: "
+                        f"{condition_id}"
+                    )
             kind = entry.get("kind")
             if kind is not None and str(kind) not in {"condition", "effect"}:
                 raise CombatCatalogError(
@@ -923,7 +1051,10 @@ class Dnd2024CombatCatalog:
                         "escape", "stand_up",
                         # S0-SP5：AC 下限与到期 tick 同样是"这条效应声明了机制"，
                         # 与攻击模式无关，所以走同一条免 `attack_modes` 的快路径。
+                        # S0-SP9：光照与压制同理——一条只有"它会发亮"或"它让人
+                        # 失去隐形"的效应也是有效应，不该被要求同时声明攻击模式。
                         "armor_class_base_min", "armor_class_min", "tick",
+                        "bright_light_radius", "suppresses_conditions",
                     )
                 )
             ):
@@ -985,6 +1116,78 @@ class Dnd2024CombatCatalog:
             Dnd2024CombatCatalog._validate_condition_release(entry, str(condition_id))
             result[str(condition_id)] = deepcopy(entry)
         return result
+
+    @classmethod
+    def _validate_tick_save_alignment(
+        cls, effects: dict[str, Any], conditions: dict[str, Any],
+    ) -> None:
+        """S0-SP8: a repeated save and its tick must name the same moment.
+
+        Searing Smite says "takes 1d6 Fire damage **and then** makes a
+        Constitution saving throw", both at the start of the target's turn.
+        Declared apart, the two halves can disagree -- a spell whose save runs
+        at turn end while its tick runs at turn start rewinds the order the
+        text prints, and the target gets to escape before it burns.  Neither
+        half looks wrong on its own, so the cross-check is the only place that
+        can see it.
+        """
+
+        for spell_id, effect in effects.items():
+            if not isinstance(effect, dict):
+                continue
+            code = effect.get("condition")
+            if not isinstance(code, str):
+                continue
+            tick = (conditions.get(code) or {}).get("tick")
+            if not isinstance(tick, dict):
+                # 有豁免没 tick 是合法的（`blindness_deafness`、`hold_person`）：
+                # 没有付款就没有次序可分叉。
+                continue
+            tick_at = str(tick.get("at") or "")
+            if not effect.get("save_repeat"):
+                continue
+            at = effect.get("save_repeat_at")
+            if not at:
+                # 缺省是回合结束；一条在回合开始付款的条件若把豁免留在
+                # 回合结束，目标会晚一整轮才有机会逃脱，而两半各自都"合法"。
+                raise CombatCatalogError(
+                    f"combat spell repeat save must name its moment beside a "
+                    f"tick: {spell_id}"
+                )
+            if str(at) != tick_at:
+                raise CombatCatalogError(
+                    f"combat spell repeat save and tick disagree on when: "
+                    f"{spell_id}: {at!r} != {tick_at!r}"
+                )
+            if not tick.get("persist"):
+                # tick 付完就删，豁免却还排在同一个时点：条件已经没了，
+                # 这次豁免要么空掷、要么再发一条"移除"。
+                raise CombatCatalogError(
+                    f"combat spell tick must persist when its condition also "
+                    f"repeats a save: {spell_id}"
+                )
+
+    @staticmethod
+    def _validate_suppression_targets(conditions: dict[str, Any]) -> None:
+        """S0-SP9: a suppression must name a state that exists.
+
+        ``suppresses_conditions: ["invizible"]`` loads, is stored, and then
+        matches nothing -- the caster spends a slot on a sentence that does
+        nothing, and the single entry looks perfectly fine on its own. Only
+        the merged registry can tell a typo from a code, so the check lives
+        here next to the tick/save cross-check and not in the per-entry
+        validator.
+        """
+
+        for condition_id, entry in conditions.items():
+            if not isinstance(entry, dict):
+                continue
+            for code in entry.get("suppresses_conditions") or ():
+                if code not in conditions:
+                    raise CombatCatalogError(
+                        f"combat condition suppresses an unknown condition: "
+                        f"{condition_id} -> {code}"
+                    )
 
     @staticmethod
     def _validate_condition_release(entry: dict[str, Any], condition_id: str) -> None:
