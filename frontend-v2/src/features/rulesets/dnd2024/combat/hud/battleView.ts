@@ -301,6 +301,7 @@ function segmentsCross(
  */
 function blocksMovement(wall: RulesetGridWall): boolean {
   if (wall.blocks_movement === false) return false
+  if (wall.door === false) return true
   return wall.door_state !== 'open'
 }
 

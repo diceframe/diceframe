@@ -1569,6 +1569,7 @@ export interface RulesetGridWall {
   x1: number
   y1: number
   blocks_movement?: boolean
+  door?: boolean
   door_state?: 'closed' | 'open' | 'locked'
 }
 
