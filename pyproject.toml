@@ -177,6 +177,7 @@ files = [
     "src/rulesets/dnd2024/features/kinds.py",
     "src/rulesets/dnd2024/features/declarations.py",
     "src/rulesets/dnd2024/features/errors.py",
+    "src/rulesets/dnd2024/features/grant_integrity.py",
     "src/rulesets/dnd2024/features/models.py",
     "src/rulesets/dnd2024/features/option_pool.py",
     "src/rulesets/dnd2024/features/parameter_registry.py",
