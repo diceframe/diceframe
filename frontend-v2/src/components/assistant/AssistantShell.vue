@@ -324,13 +324,5 @@ watch(open, (isOpen) => {
     width: 50px;
     height: 50px;
   }
-
-  :global(.app-shell-play) .assistant-shell-fab {
-    bottom: calc(92px + env(safe-area-inset-bottom));
-  }
-
-  :global(.app-shell-play) .assistant-shell {
-    --assistant-shell-entry-bottom: calc(92px + env(safe-area-inset-bottom));
-  }
 }
 </style>

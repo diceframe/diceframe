@@ -87,24 +87,7 @@ html[data-ornaments="true"] :is(.panel, .df-card, .setup-checklist) {
     0 10px 26px rgba(0, 0, 0, 0.22);
 }
 
-/* Inset tactile finish on standard buttons without overriding semantic danger/success */
-html[data-ornaments="true"] button:not([data-df-ui]):not(.danger):not(.success):not(.primary) {
-  background-image: var(--df-mat-control-wash);
-  border-color: var(--df-mat-edge);
-  box-shadow:
-    inset 0 1px 0 var(--df-mat-highlight),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.22),
-    0 2px 6px rgba(0, 0, 0, 0.16);
-}
-
-html[data-ornaments="true"] button:not([data-df-ui]):not(.danger):not(.success):not(.primary):hover:not(:disabled) {
-  border-color: var(--df-accent);
-  box-shadow:
-    inset 0 1px 0 var(--df-mat-highlight),
-    0 0 0 1px color-mix(in srgb, var(--df-accent) 26%, transparent),
-    0 4px 12px rgba(0, 0, 0, 0.22);
-}
-
+/* Keep primary action CTAs subtly luminous without overriding nav, icon, or floating mascot buttons */
 html[data-ornaments="true"] button.primary:not([data-df-ui]) {
   box-shadow:
     inset 0 1px 0 rgba(255, 250, 232, 0.26),
