@@ -15,6 +15,7 @@ from json import dumps
 from typing import Any, Mapping
 
 from src.engine.modules import ruleset_runtime
+from src.engine.staged_transaction import fork_domain_state
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.combat.effect_items import (
@@ -49,8 +50,12 @@ from src.rulesets.dnd2024.combat.activation_effects import activation_effect_eve
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available
+from src.rulesets.dnd2024.combat.ongoing_effects import (
+    drop_world_clock_conditions,
+    stamp_persistent_effect,
+    world_clock_expired_codes,
+)
 from src.rulesets.dnd2024.field.eligibility import field_action_eligible
-from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
@@ -295,6 +300,28 @@ class Dnd2024ExplorationEngine:
                 "name": str(companion.get("name") or companion_id),
             })
         return targets
+
+    def _expired_party_conditions(self, instance: Any) -> dict[str, set[str]]:
+        """World-clock states that have run out for the party, as of now.
+
+        脱战没有回合，只有世界时钟：``expires_at_minute`` 是绝对分钟，
+        ``world_minutes`` 是唯一读法，判定本身在 ``world_clock_expired_codes``
+        （与战斗共用）。敌人不在枚举里——探索态没有敌人槽，进战斗后由战斗侧
+        自己的清扫负责。
+        """
+
+        now = world_minutes(instance)
+        expired: dict[str, set[str]] = {}
+        for target in self._party_targets(instance):
+            actor_id = str(target["actor_id"])
+            try:
+                canonical = self._canonical_of(instance, actor_id)
+            except ExplorationIntentError:  # pragma: no cover - came from the party
+                continue
+            codes = world_clock_expired_codes(canonical.get("conditions"), now)
+            if codes:
+                expired[actor_id] = codes
+        return expired
 
     def _spell_refs(self, canonical: dict[str, Any]) -> list[str]:
         return spellcasting_projection(canonical, self.features)["spell_refs"]
@@ -823,6 +850,12 @@ class Dnd2024ExplorationEngine:
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
+        """Resolve one exploration intent: replay, settle expiry, then the branch.
+
+        三步的顺序是契约（见 ``_settle_expiry_then_resolve``）：重放先于一切，
+        清扫先于校验。
+        """
+
         # Replay before validation: a genuine retry of an applied intent must
         # return the original receipt (no RNG, no stale-version error), while
         # a reused intent_id with any different content is a hard conflict.
@@ -867,6 +900,49 @@ class Dnd2024ExplorationEngine:
                 "event_batch": deepcopy(prior),
                 "replayed": True,
             }
+        return self._settle_expiry_then_resolve(instance, intent, rng)
+
+    def _settle_expiry_then_resolve(
+        self, instance: Any, intent: dict[str, Any], rng: Any,
+    ) -> dict[str, Any]:
+        """Settle world-clock expiry, then validate and resolve.
+
+        The order is the contract: sweep after replay (a retry of an applied
+        intent must not emit ``condition.removed`` a second time) and before
+        validation or any branch (what expired and what this intent can see
+        must be one state, not two). The sweep only edits a fork; the removal
+        lands through the ``condition.removed`` events below, which is the same
+        split combat makes with ``events[1:1] = expiry_events``.
+        """
+
+        sweep: list[dict[str, Any]] = []
+        expired = self._expired_party_conditions(instance)
+        working = instance
+        if expired:
+            sweep = [
+                {
+                    "type": "condition.removed", "target_id": actor_id,
+                    "condition": code, "reason": "duration expired",
+                }
+                for actor_id, codes in sorted(expired.items())
+                for code in sorted(codes)
+            ]
+            working = fork_domain_state(instance)
+            drop_world_clock_conditions(working, expired)
+        result = self._resolve_validated(working, intent, rng)
+        if sweep and result.get("ok"):
+            events = list(result.get("events") or [])
+            # 紧跟 ``intent.submitted``：与战斗侧 ``events[1:1]`` 逐字同口径。
+            events[1:1] = sweep
+            result["events"] = events
+            batch = result.get("event_batch")
+            if isinstance(batch, dict):
+                batch["events"] = list(events)
+        return result
+
+    def _resolve_validated(
+        self, instance: Any, intent: dict[str, Any], rng: Any,
+    ) -> dict[str, Any]:
         try:
             self._validate(instance, intent)
         except ExplorationIntentError as exc:
