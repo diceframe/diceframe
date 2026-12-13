@@ -37,6 +37,7 @@ from .diagonal import ALTERNATING, FLAT, extra_cells, step_extra_cells
 from .spatial import (
     SpatialError,
     distance_ft,
+    door_overrides,
     fits_board,
     is_grid,
     occupied_cells,
@@ -456,6 +457,7 @@ def reachable_cells(
         if str(source_id) in positions
     ]
     walking = movement_mode_of(combat, str(actor_id)) == "walk"
+    doors = door_overrides(combat)
     mode = diagonal_mode(instance)
     start_parity = (diagonal_taken(combat) % 2) if mode == ALTERNATING else 0
     start_state = (start_cell, start_parity)
@@ -475,7 +477,7 @@ def reachable_cells(
                 occupied in claimed for occupied in occupied_cells(candidate)
             ):
                 continue
-            if wall_blocks(board, here, candidate):
+            if wall_blocks(board, here, candidate, channel="move", doors=doors):
                 continue
             if _approaches_source(board, here, candidate, sources, positions):
                 continue
