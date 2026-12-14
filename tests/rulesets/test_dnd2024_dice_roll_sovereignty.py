@@ -77,15 +77,28 @@ async def _submit(
     )
 
 
-def _combat_ready(*, gm_uid: str = "gm") -> tuple[Any, Any]:
+def _combat_ready(
+    *, gm_uid: str = "gm", enemy_hp: int = 200,
+) -> tuple[Any, Any]:
     """An active encounter where the player acts first (``_start`` rolls 20 vs 1).
 
     ``gm_uid`` 默认指向 ``gm`` 这个席位本身（单人测试局的旧形态）。传一个**不是席位**
     的 uid 就得到"人类玩家 + 不带卡的人类 GM"这种真实桌形：GM 在桌边，但没有角色。
+
+    ``enemy_hp`` 默认把开局那个 goblin 垫厚。它只有 18 点血，而本文件的玩家拿巨剑：
+    一次暴击（4d6+3）就能把它打空，战斗当场"胜利结束"，后面每一步 intent 都变成
+    ``combat is not active``。扔的是 ``SystemRandom``（真随机，见 ``server_rng``），
+    所以这不是偶发的环境问题，而是用例本身有约百分之几的几率因为**打死了靶子**而红。
+    这几条用例测的是骰流归属与事务语义，不测关卡难度；靶子留着一口气才测得到。
     """
 
     engine, instance = _instance()
     _start(engine, instance)
+    # 同上：这几条用例要的是"玩家回合还开着"，不是"这一击能不能致命"。
+    goblin = ruleset_runtime.state(instance)["combat"]["enemies"].get("goblin-1")
+    if isinstance(goblin, dict):
+        goblin["hp"] = enemy_hp
+        goblin["max_hp"] = enemy_hp
     # 开局那一下（``combat.start``）要求 ``submitted_by == gm_uid``，所以身份在开局后
     # 才改。这里换的是"谁是 GM"，不是"谁在打"。
     instance.gm_uid = gm_uid
