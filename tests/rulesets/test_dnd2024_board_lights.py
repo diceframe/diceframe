@@ -179,17 +179,19 @@ def test_a_lamp_that_lights_nothing_is_not_a_fact(sheet) -> None:
     assert [light["id"] for light in board["lights"]] == ["light:torch"]
 
 
-def test_a_direction_is_carried_not_interpreted(sheet) -> None:
+@pytest.mark.parametrize("angle", [0.0, 90.0])
+def test_a_direction_is_carried_not_interpreted(sheet, angle: float) -> None:
     """A bullseye lantern is not a circle; the board records the angle.
 
     Nothing reads it in this slice, and that is the point: dropping it here
     would make the question unanswerable exactly where it matters (GEO10),
-    since a replay has no scene left to ask.
+    since a replay has no scene left to ask.  ``0`` is a direction, not
+    "missing" -- defaulting it to a full circle would light the wrong arc.
     """
 
-    board = _board(sheet, lights=(_light("light:bullseye", angle=90.0),))
+    board = _board(sheet, lights=(_light("light:bullseye", angle=angle),))
 
-    assert board["lights"][0]["angle"] == 90.0
+    assert board["lights"][0]["angle"] == angle
 
 
 def test_the_carried_flags_survive_the_projection(sheet) -> None:
@@ -312,7 +314,9 @@ def test_replaying_a_start_with_lights_keeps_them() -> None:
     ([{**_board_light(), "bright_radius_ft": 20.0}], "unknown key"),
     ([{**_board_light(), "provides_vision": 1}], "non-boolean flag"),
     ([{**_board_light(), "angle": 400.0}], "impossible angle"),
+    ([_board_light(canonical_id="")], "empty id"),
     ({"light:torch": _board_light()}, "not an array"),
+    ([_board_light(), _board_light()], "duplicate id"),
 ])
 def test_the_board_refuses_a_light_it_cannot_read(lights: Any, reason: str) -> None:
     with pytest.raises(spatial.SpatialError) as raised:

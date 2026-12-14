@@ -48,14 +48,23 @@ def normalize_lights(raw: Any) -> list[dict[str, Any]]:
     if not isinstance(raw, list):
         _fail("board.lights must be an array")
     lights: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
     for index, light in enumerate(raw):
         if not isinstance(light, Mapping):
             _fail(f"lights[{index}] must be an object")
         unknown = sorted(str(key) for key in light if key not in LIGHT_FIELDS)
         if unknown:
             _fail(f"lights[{index}] has unknown fields: {', '.join(unknown)}")
+        # Identity, not decoration: two lights sharing an id would make the
+        # board's lamp list ambiguous as soon as GEO10 addresses lights by id.
+        light_id = light.get("id")
+        if not isinstance(light_id, str) or not light_id.strip():
+            _fail(f"lights[{index}].id must be a non-empty string")
+        if light_id in seen_ids:
+            _fail(f"lights[{index}].id duplicates {light_id!r}")
+        seen_ids.add(light_id)
         lights.append({
-            "id": str(light.get("id") or ""),
+            "id": light_id,
             "x": _finite(light.get("x"), f"lights[{index}].x"),
             "y": _finite(light.get("y"), f"lights[{index}].y"),
             "bright_radius": _non_negative(

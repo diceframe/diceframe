@@ -574,6 +574,7 @@ def _scene_lights(document: dict[str, Any], cell_px: int) -> list[dict[str, Any]
         if bright <= 0.0 and dim <= 0.0:
             continue
         anchor = light["position"]
+        raw_angle = light.get("angle")
         lights.append({
             "id": str(light.get("canonical_id") or key),
             "x": float(anchor["x"]) / cell_px,
@@ -582,8 +583,9 @@ def _scene_lights(document: dict[str, Any], cell_px: int) -> list[dict[str, Any]
             "dim_radius": dim,
             # Kept as a fact even though nothing reads it yet: a bullseye
             # lantern is not a circle, and dropping the angle here would make
-            # that unanswerable where it matters (S0-GEO10).
-            "angle": float(light.get("angle") or 360.0),
+            # that unanswerable where it matters (S0-GEO10).  Only a missing
+            # angle means a full circle -- an explicit 0 is a direction too.
+            "angle": 360.0 if raw_angle is None else float(raw_angle),
             "provides_vision": bool(light.get("provides_vision")),
             "blocked_by_walls": bool(light.get("blocked_by_walls")),
         })
