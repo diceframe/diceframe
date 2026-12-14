@@ -415,6 +415,18 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "truesight_range_ft": ("int",),
     # 免槽施法表是通用机制，不是祈唤专属；池的选项允许声明它。
     "free_cast_slots": ("str_list",),
+    # 特性授予的、**不在 339 条法术目录里**的"法术"（Eldritch Smite 是祈唤，
+    # 不是法术记录）。`always_prepared` 是 F32 已有的"特性把法术放进列表"机制；
+    # 后面六个键是它唯一的法术记录来源：共享施法管线按它们造一行再查。
+    # 缺一个就装载期炸（`spells/catalog.py::feature_spell_rows`），不猜默认值——
+    # 默认 `level` 错了，`(L+1)d8` 会静默算成别的骰数。
+    "always_prepared": ("str_list",),
+    "spell_casting_time": ("str",),
+    "spell_level": ("int",),
+    "spell_school": ("str",),
+    "spell_range": ("str",),
+    "spell_components": ("str_list",),
+    "spell_duration": ("str",),
 }
 
 #: Parameter keys that stand for "this option *is* the effect".  Combat finds the
