@@ -1399,10 +1399,14 @@ class CombatViewMixin:
                 # `class_refs` 里的 Wizard，不是 `school == evocation`。
                 row["overchannel_available"] = bool(
                     max_slot and effect.get("damage")
-                    # 三格：攻击、豁免、自动伤害。区域不在这里，而
-                    # `validation_spells` 的同类判断要把区域收进来再单独验
-                    # "是否即时结算"——两者问的不是同一个问题：那边问"这条
-                    # 规则能不能用"，这里问"面板要不要显示这个按钮"。
+                    # 三格：攻击、豁免、自动。`AUTOMATIC` 那一格装 11 个 mode，
+                    # 其中只有 `automatic_damage` 与 `triggered_damage` 带
+                    # `damage`，所以这里实际收进来的是这两族——比 main 按 mode
+                    # 名点名时多出触发型（今天不可达：三条触发法术都是 paladin，
+                    # 而下面认的是 Wizard）。区域不在这里，而 `validation_spells`
+                    # 的同类判断要把区域收进来再单独验"是否即时结算"——两者问的
+                    # 不是同一个问题：那边问"这条规则能不能用"，这里问"面板要不要
+                    # 显示这个按钮"。
                     and shape.resolution in {
                         Resolution.ATTACK, Resolution.SAVE, Resolution.AUTOMATIC,
                     }

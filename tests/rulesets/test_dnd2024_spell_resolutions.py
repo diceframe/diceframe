@@ -259,7 +259,13 @@ def test_the_settling_zones_are_still_the_settling_zones() -> None:
     assert settling == SETTLING_ZONES
 
 
-#: 还没迁到形状读取的分派点，**按文件钉住**，只许减。
+#: 还没迁到形状读取的分派点，**按相对路径钉住**，只许减。
+#:
+#: 作用域是 `src/rulesets/dnd2024/**`，不是只 `combat/*.py`。ACC-5 迁走的 45 处
+#: 大多在 `combat/`，可同一个问题在 `spells/metamagic.py`、`features/option_pool.py`、
+#: `exploration/engine.py`、`items/activation.py` 里也还在问。只守 `combat/` 的话，
+#: "只许减"对它们不成立：下一个人在 `option_pool.py` 里再写一句
+#: `mode == "spell_attack"` 不会让任何东西变红。所以建表时一并钉上。
 #:
 #: 留下的都是"载荷族"而不是"分辨率"：`healing` / `temp_hp` / `dispel` /
 #: `revive` / `stabilize` / `teleport` 各有自己的载荷键（或干脆住在施放上下文
@@ -276,18 +282,39 @@ def test_the_settling_zones_are_still_the_settling_zones() -> None:
 #:
 #: `availability` / `reaction_spells` / `triggered_spells` / `check_modes`
 #: 在 ACC-5 的白名单之外，本片没动，所以按现值钉住而不是记成 0。
+#:
+#: `combat/` 之外的四份同样是按现值钉住，理由各不相同：
+#:
+#: * `spells/metamagic.py` 那两处问的是"这次施法有没有豁免 / 攻击检定"
+#:   （`_saves` / `_attack_roll`），与已钉的 `availability.py` 是同一个问题；
+#:   该迁的正是它们，但同样在白名单之外。
+#: * `features/option_pool.py` 的 `!= "spell_attack"` 同上：戏法筛选里的攻击判定。
+#: * `exploration/engine.py` 的两处（`healing` / `buff`）是探索施法的载荷分派，
+#:   与 `spell_resolution.py` 那十处同族——四格回答不了"该生成哪种载荷"。
+#: * `items/activation.py` 是道具激活的**装载期校验**（`mode must be healing`），
+#:   问的不是法术分派，只是恰好用了同一个词。
 PINNED_MODE_LITERALS = {
-    "spell_resolution.py": 10,
-    "effect_items.py": 6,
-    "validation_spells.py": 6,
-    "availability.py": 5,
-    "reaction_spells.py": 2,
-    "triggered_spells.py": 2,
-    "catalog.py": 1,
-    "check_modes.py": 1,
+    "combat/spell_resolution.py": 10,
+    "combat/effect_items.py": 6,
+    "combat/validation_spells.py": 6,
+    "combat/availability.py": 5,
+    "combat/reaction_spells.py": 2,
+    "combat/triggered_spells.py": 2,
+    "combat/catalog.py": 1,
+    "combat/check_modes.py": 1,
+    "spells/metamagic.py": 2,
+    "exploration/engine.py": 2,
+    "features/option_pool.py": 1,
+    "items/activation.py": 1,
 }
 
-COMBAT_ROOT = pathlib.Path("src/rulesets/dnd2024/combat")
+RULESET_ROOT = pathlib.Path("src/rulesets/dnd2024")
+
+
+def _pin_key(path: pathlib.Path) -> str:
+    """钉子按相对路径命名：ruleset 里叫 `engine.py` 的文件不止一个。"""
+
+    return path.relative_to(RULESET_ROOT).as_posix()
 
 
 def _mode_literal_sites(path: pathlib.Path) -> int:
@@ -314,7 +341,7 @@ def _mode_literal_sites(path: pathlib.Path) -> int:
     return count
 
 
-def test_no_combat_module_grows_a_new_mode_name_comparison() -> None:
+def test_no_ruleset_module_grows_a_new_mode_name_comparison() -> None:
     """收缩型棘轮：分派点只许减，不许加。
 
     加一处意味着"新行为绕开了表"——那正是 ACC-5 要消灭的形态。要加就先改
@@ -323,24 +350,25 @@ def test_no_combat_module_grows_a_new_mode_name_comparison() -> None:
     """
 
     grown = {}
-    for path in sorted(COMBAT_ROOT.glob("*.py")):
-        pinned = PINNED_MODE_LITERALS.get(path.name, 0)
+    for path in sorted(RULESET_ROOT.rglob("*.py")):
+        key = _pin_key(path)
+        pinned = PINNED_MODE_LITERALS.get(key, 0)
         actual = _mode_literal_sites(path)
         if actual > pinned:
-            grown[path.name] = (pinned, actual)
+            grown[key] = (pinned, actual)
     assert not grown, f"mode-name comparisons grew: {grown}"
 
 
 def test_the_pinned_files_still_exist_and_still_have_what_was_pinned() -> None:
     """钉子要么指着一个还在的文件，要么就说明它已经被迁走了。
 
-    少了这条，删掉一个文件会让它的钉子永远成立（`glob` 找不到 → 不增长 →
+    少了这条，删掉一个文件会让它的钉子永远成立（`rglob` 找不到 → 不增长 →
     绿），而那正是"棘轮看起来还在、其实已经空了"。
     """
 
-    present = {path.name for path in COMBAT_ROOT.glob("*.py")}
+    present = {_pin_key(path) for path in RULESET_ROOT.rglob("*.py")}
     missing = set(PINNED_MODE_LITERALS) - present
     assert not missing, f"pinned files are gone: {missing}"
     for name, pinned in PINNED_MODE_LITERALS.items():
-        actual = _mode_literal_sites(COMBAT_ROOT / name)
+        actual = _mode_literal_sites(RULESET_ROOT / name)
         assert actual <= pinned
