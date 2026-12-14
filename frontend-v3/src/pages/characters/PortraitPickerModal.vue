@@ -42,8 +42,8 @@ const PRESET_PACKS = computed(() => [
 
 const presetPortraits = computed(() =>
   [1, 2, 3, 4].map(n => ({
-    id: `${presetPack.value}_${presetStyle.value}_${n}`,
-    url: `/v2-assets/avatars/v3/${presetPack.value}/${presetStyle.value}-${n}.jpg`,
+    id: `${presetPack.value}:${(presetStyle.value === 'anime' ? 4 : 0) + n - 1}`,
+    url: `./avatars/v3/${presetPack.value}/${presetStyle.value}-${n}.jpg`,
   })),
 )
 
