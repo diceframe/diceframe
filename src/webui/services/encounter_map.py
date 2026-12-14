@@ -24,7 +24,7 @@ a reload cannot produce two copies of one ambush.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -431,6 +431,7 @@ def compile_scene(
             "dnd2024": {
                 "board_terrain": {
                     "difficult": [list(cell) for cell in geometry.get("difficult") or []],
+                    **_obscured_flag(geometry.get("obscured")),
                 },
                 "wilderness_variant": {
                     "terrain": str(geometry.get("terrain") or ""),
@@ -444,6 +445,28 @@ def compile_scene(
         return dict(decode_tactical_scene_document(document))
     except TacticalSceneContractError as exc:
         raise EncounterMapError(CODE_SCENE_INVALID, f"{exc.code}: {exc.detail}") from exc
+
+
+def _obscured_flag(raw: Any) -> dict[str, Any]:
+    """The obscurement block to store in ``flags``, or nothing at all.
+
+    Absent rather than ``{}`` for a map that marks none -- the same claim
+    ``board.terrain`` makes, one layer up.  A level whose cell list is empty is
+    dropped for the same reason: writing ``"lightly": []`` says "this map has
+    no lightly obscured ground", which is not what a map that never mentioned
+    the level said.
+    """
+
+    if not isinstance(raw, Mapping):
+        return {}
+    block: dict[str, list[list[Any]]] = {}
+    for level, cells in raw.items():
+        if not isinstance(cells, Iterable) or isinstance(cells, (str, bytes)):
+            continue
+        points = [list(cell) for cell in cells]
+        if points:
+            block[str(level)] = points
+    return {"obscured": block} if block else {}
 
 
 def _wall_document(wall: Mapping[str, Any]) -> dict[str, Any]:

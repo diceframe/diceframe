@@ -29,6 +29,10 @@
   "water": [
     { "cells": [[11, 17], [12, 17], [13, 17], [12, 18]], "depth": "shallow" }
   ],
+  "obscured": [
+    [19, 3, "heavily"], [20, 3, "heavily"], [19, 4, "heavily"], [20, 4, "heavily"],
+    [10, 12, "lightly"], [11, 12, "lightly"]
+  ],
   "darkness": 0.0,
   "spawns": {
     "party": [[1, 10], [1, 11], [1, 12], [1, 13], [2, 10], [2, 11], [2, 12], [2, 13]],

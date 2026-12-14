@@ -107,6 +107,11 @@ def test_compiled_shipped_map_carries_pixel_walls_and_terrain_flags() -> None:
     # Shallow water is difficult ground; deep water would not be merged.
     assert (11, 17) in difficult
     assert (8, 6) in difficult
+    obscured = flags["board_terrain"]["obscured"]
+    assert {tuple(cell) for cell in obscured["heavily"]} == {
+        (19, 3), (20, 3), (19, 4), (20, 4),
+    }
+    assert {tuple(cell) for cell in obscured["lightly"]} == {(10, 12), (11, 12)}
     assert flags["wilderness_variant"]["terrain"] == "forest"
     assert flags["wilderness_variant"]["map_id"] == "forest_clearing"
     assert flags["wilderness_variant"]["occurrence_id"] == "random:120:0:forest_wolves"
@@ -115,6 +120,15 @@ def test_compiled_shipped_map_carries_pixel_walls_and_terrain_flags() -> None:
     assert background["asset_id"] == "forest_clearing"
     assert background["source_path"] == "/v2-assets/ui/maps/wilderness/forest_clearing.webp"
     assert background["mime"] == "image/webp"
+
+
+def test_a_map_with_no_obscurement_writes_no_obscured_key() -> None:
+    scene = compile_scene(_geometry(), scene_id="wild.forest.plain")
+
+    # Absence, not ``{"heavily": []}``: a board that never mentioned
+    # obscurement and a board that answered "clear everywhere" are different
+    # claims, and only the first one replays like a save written before it.
+    assert "obscured" not in scene["flags"]["dnd2024"]["board_terrain"]
 
 
 def test_compiled_walls_translate_every_door_kind_and_per_channel_blocking() -> None:
@@ -581,3 +595,11 @@ def test_a_compiled_map_is_accepted_as_an_explicit_battle_board() -> None:
     # 森林墙进了 board，而且困难格也在（M3 的投影）。
     assert len(board["walls"]) >= 4
     assert {tuple(cell) for cell in board["terrain"]["difficult"]}
+    # M5：遮蔽也是同一趟搬运 —— 编译器写进 flags 的等级，开战时原样落到棋盘，
+    # 一格都不许改名（board 的读取方按等级分组问「这一格是什么」）。
+    assert {tuple(cell) for cell in board["terrain"]["obscured"]["heavily"]} == {
+        (19, 3), (20, 3), (19, 4), (20, 4),
+    }
+    assert {tuple(cell) for cell in board["terrain"]["obscured"]["lightly"]} == {
+        (10, 12), (11, 12),
+    }

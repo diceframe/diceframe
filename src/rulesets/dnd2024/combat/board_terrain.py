@@ -14,6 +14,20 @@ a zone carries an area in feet and a projection, while a board's cells are
 already the answer, and turning one into the other would invent a geometry the
 map never had.
 
+The same block also carries **static obscurement**, and it is here for the same
+reason: a fog bank drawn on the map is a mark, not a zone.  The two facts stay
+separate -- a bog costs movement and hides nothing, a fog bank hides and costs
+nothing -- so they are two readers over one block, not one reader over a merged
+set.
+
+Two jobs live here and they are not the same job.  ``normalize_terrain`` is the
+**contract**: it runs once, in ``spatial.normalize_board``, and refuses anything
+malformed, because a snapshot that lies about its own shape cannot be replayed.
+The readers below it are deliberately **lenient** -- they answer "none" for
+whatever they cannot parse, so a board that reached them already survived the
+contract and a second refusal would only turn a stray cell into an unstartable
+combat.
+
 Nothing here imports a scene package.  The board arrives as plain data that
 ``spatial.normalize_board`` already accepted, and a ruleset that knew what a
 scene document was would have the dependency pointing the wrong way.
@@ -23,33 +37,109 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Iterator, Mapping
 
+from .spatial_walls import SpatialError
+
 __all__ = [
     "board_cell_is_difficult",
+    "board_cell_obscurement",
     "board_difficult_cells",
+    "board_obscured_cells",
     "footprint_cells",
+    "normalize_terrain",
 ]
 
+#: The two levels a board may mark, least to most obscuring.  ``none`` is
+#: absent on purpose: a board never writes "this cell is clear", it simply does
+#: not mention the cell.  Same ladder as ``obscurement.OBSCUREMENT_LEVELS``
+#: without the floor -- that tuple cannot be imported here without inverting the
+#: dependency, since ``obscurement`` reads the board.
+OBSCURED_LEVELS: tuple[str, ...] = ("lightly", "heavily")
 
-def board_difficult_cells(board: Mapping[str, Any]) -> frozenset[tuple[int, int]]:
-    """The cells this board itself makes difficult.
 
-    Empty for a board with no terrain: every board that predates the layer, and
-    every theater board, has to replay exactly as it did.  A missing layer is
-    not a malformed one, so it answers "none", not an error.
+def _cell_int(value: Any, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise SpatialError("INVALID_BOARD", f"{label} must be an integer >= 0")
+    return value
+
+
+def _cell_pairs(raw: Any, label: str) -> list[list[int]]:
+    """A stored cell list, refused loudly rather than repaired."""
+
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise SpatialError("INVALID_BOARD", f"{label} must be an array")
+    cells: list[list[int]] = []
+    for index, cell in enumerate(raw):
+        if not isinstance(cell, (list, tuple)) or len(cell) != 2:
+            raise SpatialError("INVALID_BOARD", f"{label}[{index}] must be a cell")
+        cells.append([
+            _cell_int(cell[0], f"{label}[{index}][0]"),
+            _cell_int(cell[1], f"{label}[{index}][1]"),
+        ])
+    return cells
+
+
+def _obscured_block(raw: Any) -> dict[str, list[list[int]]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise SpatialError("INVALID_BOARD", "board.terrain.obscured must be an object")
+    unknown = sorted(set(raw) - set(OBSCURED_LEVELS))
+    if unknown:
+        # Refused, not ignored: dropping it would turn "heavily obscured" into
+        # clear air, the one direction a player cannot see from the table.
+        raise SpatialError(
+            "INVALID_BOARD",
+            f"board.terrain.obscured has unknown level: {unknown[0]!r}",
+        )
+    settled: dict[str, list[list[int]]] = {}
+    for level in OBSCURED_LEVELS:
+        cells = _cell_pairs(raw.get(level), f"board.terrain.obscured.{level}")
+        if cells:
+            settled[level] = cells
+    return settled
+
+
+def normalize_terrain(raw: Any) -> dict[str, Any]:
+    """Settle a board's terrain block, or ``{}`` when the board has none.
+
+    Optional by design: every board written before this layer existed has no
+    terrain, and a theater board has none either, so a missing block answers
+    "no terrain" and replays unchanged.  A block that *is* present is a claim
+    about the map and is checked -- a bad cell here would otherwise be dropped
+    one layer down, silently turning a bog into flat ground.
+
+    A level with no cells is dropped; an empty block is dropped entirely.  Both
+    are absences, and ``{}`` must keep meaning "this board never asked".
+    """
+
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise SpatialError("INVALID_BOARD", "board.terrain must be an object")
+    difficult = _cell_pairs(raw.get("difficult"), "board.terrain.difficult")
+    obscured = _obscured_block(raw.get("obscured"))
+    block: dict[str, Any] = {}
+    if difficult:
+        block["difficult"] = difficult
+    if obscured:
+        block["obscured"] = obscured
+    return block
+
+
+def _cell_set(raw: Any) -> frozenset[tuple[int, int]]:
+    """Whole cells from whatever a board block held, dropping what is not one.
 
     A cell that is not a pair of integers is dropped rather than repaired.  The
     shape is settled once, in ``normalize_board``; a second repair path here
     would be a second answer to what a cell is.
     """
 
-    terrain = board.get("terrain")
-    if not isinstance(terrain, Mapping):
-        return frozenset()
-    cells = terrain.get("difficult")
-    if not isinstance(cells, Iterable) or isinstance(cells, (str, bytes)):
+    if not isinstance(raw, Iterable) or isinstance(raw, (str, bytes)):
         return frozenset()
     parsed: set[tuple[int, int]] = set()
-    for cell in cells:
+    for cell in raw:
         if not isinstance(cell, Iterable) or isinstance(cell, (str, bytes)):
             continue
         pair = list(cell)
@@ -61,6 +151,58 @@ def board_difficult_cells(board: Mapping[str, Any]) -> frozenset[tuple[int, int]
         if isinstance(x, int) and isinstance(y, int):
             parsed.add((x, y))
     return frozenset(parsed)
+
+
+def board_difficult_cells(board: Mapping[str, Any]) -> frozenset[tuple[int, int]]:
+    """The cells this board itself makes difficult.
+
+    Empty for a board with no terrain: every board that predates the layer, and
+    every theater board, has to replay exactly as it did.  A missing layer is
+    not a malformed one, so it answers "none", not an error.
+    """
+
+    terrain = board.get("terrain")
+    if not isinstance(terrain, Mapping):
+        return frozenset()
+    return _cell_set(terrain.get("difficult"))
+
+
+def board_obscured_cells(
+    board: Mapping[str, Any], level: str,
+) -> frozenset[tuple[int, int]]:
+    """The cells this board marks with one obscurement level.
+
+    Missing is "none", same as difficult ground: a map that never mentioned
+    obscurement is not a map that answered "clear air".
+    """
+
+    terrain = board.get("terrain")
+    if not isinstance(terrain, Mapping):
+        return frozenset()
+    block = terrain.get("obscured")
+    if not isinstance(block, Mapping):
+        return frozenset()
+    return _cell_set(block.get(level))
+
+
+def board_cell_obscurement(
+    board: Mapping[str, Any], cell: tuple[int, int],
+    footprint: Mapping[str, Any] | None = None,
+) -> str:
+    """The heaviest static obscurement the map puts on a body at ``cell``.
+
+    Heaviest wins across the footprint, matching the zone rule: a Large
+    creature whose anchor cell sits beside the fog is still standing in fog,
+    and half a body in fog is a body an archer cannot make out.  ``none`` for a
+    board that marks nothing, which is every theater board.
+    """
+
+    occupied = list(footprint_cells(cell, footprint))
+    for level in ("heavily", "lightly"):
+        cells = board_obscured_cells(board, level)
+        if cells and any(marked in cells for marked in occupied):
+            return level
+    return "none"
 
 
 def footprint_cells(

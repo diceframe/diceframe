@@ -5,26 +5,50 @@ import type { RulesetGridBoard } from '@/api/types'
 const props = defineProps<{ board: RulesetGridBoard; cellSize: number }>()
 
 /**
- * The map's own difficult ground, drawn under everything else.
+ * The ground the map itself marks, drawn under everything else.
  *
  * Display only: the price of crossing a bog is settled by the engine, and this
  * list is the server's board projection, never a client guess. What drawing it
  * buys is a player who can see the swamp before stepping into it — unmarked,
  * those cells look like lawn and the extra five feet per step reads as a bug.
  *
+ * Heavy obscurement is drawn for the opposite reason: nothing about the board
+ * changes when you stand in fog, and a player who cannot see the fog behind a
+ * token has no way to guess why the archer suddenly has disadvantage. Light
+ * obscurement is deliberately not drawn — it costs one disadvantage on sight
+ * Perception and would put a tint over half the outdoor maps, teaching players
+ * to ignore the tint that matters.
+ *
  * It is a component of its own because `GridBoard` sits at the size hotspot
  * line: a layer added there would have to pay for itself with an extraction
- * anyway, and terrain is the first thing that will grow (water, deep water).
+ * anyway, and terrain is the first thing that will grow (deep water, lights).
  */
-const cells = computed(() => (props.board.terrain?.difficult || []).map(
+const cellsOf = (raw?: Array<[number, number]>) => (raw || []).map(
   ([x, y]) => ({ x, y, key: `${x},${y}` }),
-))
+)
+
+const fog = computed(() => cellsOf(props.board.terrain?.obscured?.heavily))
+const bog = computed(() => cellsOf(props.board.terrain?.difficult))
 </script>
 
 <template>
-  <g v-if="cells.length" class="grid-terrain" pointer-events="none">
+  <g
+    v-if="fog.length || bog.length"
+    class="grid-terrain"
+    pointer-events="none"
+  >
     <rect
-      v-for="cell in cells"
+      v-for="cell in fog"
+      :key="`fog-${cell.key}`"
+      class="grid-cell-obscured"
+      :x="cell.x * cellSize + 1"
+      :y="cell.y * cellSize + 1"
+      :width="cellSize - 2"
+      :height="cellSize - 2"
+      rx="4"
+    />
+    <rect
+      v-for="cell in bog"
       :key="`bog-${cell.key}`"
       class="grid-cell-difficult"
       :x="cell.x * cellSize + 2"
@@ -37,6 +61,14 @@ const cells = computed(() => (props.board.terrain?.difficult || []).map(
 </template>
 
 <style scoped>
+/* Cold and flat: fog is something you look *through*, so it must not read as
+   an object standing on the ground the way the warm bog outline does. */
+.grid-cell-obscured {
+  fill: rgb(176 192 208 / 30%);
+  stroke: rgb(120 140 160 / 35%);
+  stroke-width: 1;
+}
+
 .grid-cell-difficult {
   fill: rgb(96 74 42 / 42%);
   stroke: rgb(158 124 70 / 55%);

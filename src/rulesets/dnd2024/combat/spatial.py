@@ -22,6 +22,7 @@ from copy import deepcopy
 from typing import Any, Iterable, Mapping
 
 from .diagonal import FLAT, step_extra_cells
+from .board_terrain import normalize_terrain
 from .spatial_walls import (
     DOOR_STATES,
     WALL_CHANNELS,
@@ -70,41 +71,6 @@ def _finite(value: Any, code: str, label: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise SpatialError(code, f"{label} must be a finite number")
     return float(value)
-
-
-def _board_terrain(raw: Any) -> dict[str, Any]:
-    """The map's own difficult ground, settled to whole cells.
-
-    Optional by design: every board written before this layer existed has no
-    terrain, and a theater board has none either, so a missing block answers
-    "no terrain" and replays unchanged.  A block that is present is a claim
-    about the map and is checked -- a bad cell here would otherwise be dropped
-    one layer down, silently turning a bog into flat ground.
-    """
-
-    if raw is None:
-        return {}
-    if not isinstance(raw, Mapping):
-        raise SpatialError("INVALID_BOARD", "board.terrain must be an object")
-    cells_raw = raw.get("difficult") or []
-    if not isinstance(cells_raw, list):
-        raise SpatialError(
-            "INVALID_BOARD", "board.terrain.difficult must be an array",
-        )
-    difficult: list[list[int]] = []
-    for index, cell in enumerate(cells_raw):
-        if not isinstance(cell, (list, tuple)) or len(cell) != 2:
-            raise SpatialError(
-                "INVALID_BOARD",
-                f"board.terrain.difficult[{index}] must be a cell",
-            )
-        difficult.append([
-            _cell_int(cell[0], "INVALID_BOARD", f"board.terrain.difficult[{index}][0]"),
-            _cell_int(cell[1], "INVALID_BOARD", f"board.terrain.difficult[{index}][1]"),
-        ])
-    if not difficult:
-        return {}
-    return {"difficult": difficult}
 
 
 def normalize_board(raw: Any) -> dict[str, Any]:
@@ -166,7 +132,7 @@ def normalize_board(raw: Any) -> dict[str, Any]:
                 wall.get("door_state"), f"walls[{index}].door_state",
             ),
         })
-    terrain = _board_terrain(raw.get("terrain"))
+    terrain = normalize_terrain(raw.get("terrain"))
     return {
         "id": scene_ref,
         "width": width,

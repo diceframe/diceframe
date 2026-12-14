@@ -117,6 +117,12 @@ def expand_scene_geometry(definition: Mapping[str, Any]) -> dict[str, Any]:
     belongs to the application layer (``rulesets`` never imports the scene
     package).  ``difficult`` stays in cell coordinates on purpose -- the board
     carries cells, not pixels.
+
+    ``obscured`` is grouped by level rather than kept as the definition's
+    ``[x, y, level]`` triples, because every reader asks "what is this cell",
+    never "which cell is this entry".  A cell named twice keeps the heavier
+    level: a bush inside a fog bank is still the fog that decides what an
+    observer can make out.
     """
 
     cells = definition["cells"]
@@ -147,11 +153,38 @@ def expand_scene_geometry(definition: Mapping[str, Any]) -> dict[str, Any]:
         "dimensions": {"width": width * pixels, "height": height * pixels},
         "walls": walls,
         "difficult": _unique_cells(difficult),
+        "obscured": _obscured_by_level(definition.get("obscured")),
         "spawns": {
             "party": [list(map(int, cell)) for cell in spawns.get("party") or []],
             "enemy": [list(map(int, cell)) for cell in spawns.get("enemy") or []],
         },
     }
+
+
+def _obscured_by_level(raw: Any) -> dict[str, list[list[int]]]:
+    """Group the definition's ``[x, y, level]`` triples by level, heaviest wins.
+
+    Empty levels are dropped rather than emitted as ``[]``: a level with no
+    cells is not a claim that the map has none, it is the same absence as a map
+    that never mentioned the level.  Ordering is by cell so two expansions of
+    one definition produce byte-identical geometry.
+    """
+
+    chosen: dict[tuple[int, int], str] = {}
+    for entry in raw or []:
+        if not isinstance(entry, (list, tuple)) or len(entry) != 3:
+            continue
+        x, y, level = entry
+        if str(level) not in _OBSCURED_LEVELS:
+            continue
+        cell = (int(x), int(y))
+        if chosen.get(cell) == "heavily":
+            continue
+        chosen[cell] = str(level)
+    grouped: dict[str, list[list[int]]] = {}
+    for (x, y), level in sorted(chosen.items()):
+        grouped.setdefault(level, []).append([x, y])
+    return grouped
 
 
 def choose_variant(

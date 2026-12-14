@@ -170,3 +170,32 @@ def test_geometry_expands_cells_to_pixels_and_folds_shallow_water_in() -> None:
     # the board does not carry the same cell twice.
     assert geometry["difficult"] == [[8, 7], [9, 7], [6, 10]]
     assert geometry["spawns"]["party"] == [[1, 1], [1, 2]]
+
+
+def test_geometry_groups_obscurement_by_level_and_the_heavier_cell_wins() -> None:
+    row = _definition(obscured=[
+        # Heavy first, then light on the same cell: last-write-wins would give
+        # "lightly" here, so the order in the file must not decide the answer.
+        [2, 3, "heavily"],
+        [2, 3, "lightly"],
+        [4, 5, "lightly"],
+        [1, 1, "heavily"],
+    ])
+
+    geometry = expand_scene_geometry(row)
+
+    # One entry per cell, and a cell named twice keeps the heavier level: a
+    # bush inside a fog bank is still the fog an observer has to look through.
+    assert geometry["obscured"] == {
+        "heavily": [[1, 1], [2, 3]],
+        "lightly": [[4, 5]],
+    }
+
+
+def test_a_map_that_marks_no_obscurement_carries_no_levels() -> None:
+    geometry = expand_scene_geometry(_definition())
+
+    # Empty, not ``{"heavily": [], "lightly": []}``: a level with no cells is
+    # the same absence as a map that never mentioned the level, and writing it
+    # out would claim the map answered "clear here".
+    assert geometry["obscured"] == {}
