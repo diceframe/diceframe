@@ -55,7 +55,7 @@ FILE_LINE_RATCHET: dict[str, int] = {
     "pages/play/TacticalBoardPanel.vue": 917,
     "pages/plugins/PluginsPage.vue": 658,
     "pages/settings/ExperiencePanes.vue": 611,
-    "pages/settings/InfraPanes.vue": 886,
+    "pages/settings/InfraPanes.vue": 730,
     "pages/settings/ModelsPane.vue": 533,
     "pages/workspace/ContentPages.vue": 694,
     "peer/game/bridge.ts": 638,

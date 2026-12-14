@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ArrowUpCircle, Check, X } from 'lucide-vue-next'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfButton from '@/components/ui/DfButton.vue'
-import DfInput from '@/components/ui/DfInput.vue'
+import CharacterSheetForm, { type CharacterFormDraft, type RuleAttrSpec } from '@/components/character/CharacterSheetForm.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
 import type { PlayerSeat } from '@/api/types'
@@ -14,35 +14,73 @@ const props = defineProps<{
   open: boolean
   gameKey: string
   player: PlayerSeat | null
+  ruleId?: string
 }>()
 
 const emit = defineEmits<{ close: []; refresh: [] }>()
 const { t } = useAppLocale()
 const toast = useToastStore()
 
-const name = ref('')
-const race = ref('')
-const cls = ref('')
-const level = ref(1)
-const hp = ref(10)
-const maxHp = ref(10)
-const background = ref('')
-const saving = ref(false)
+const draft = ref<CharacterFormDraft>({
+  character_name: '',
+  race: '',
+  class: '',
+  level: 1,
+  hp: 10,
+  max_hp: 10,
+  background: '',
+  portrait: null,
+  attributes: {},
+  skills: [],
+})
 
+const saving = ref(false)
 const advPreview = ref<Record<string, unknown> | null>(null)
 const advBusy = ref(false)
 const proposals = ref<Array<Record<string, unknown>>>([])
 
+const isAuthoritative = computed(() =>
+  Boolean((props.player?.character_sheet as Record<string, unknown> | undefined)?.ruleset_character),
+)
+
+const ruleAttrSpecs = computed<RuleAttrSpec[]>(() =>
+  Object.keys(draft.value.attributes || {}).map(k => ({ key: k, min: 1, max: 100 })),
+)
+
+const advSummaryRows = computed<Array<{ label: string; value: string }>>(() => {
+  const p = advPreview.value
+  if (!p) return []
+  const rows: Array<{ label: string; value: string }> = []
+  if (p.current_level !== undefined || p.next_level !== undefined) {
+    rows.push({ label: t('levelLabel'), value: `${p.current_level ?? '?'} → ${p.next_level ?? '?'}` })
+  }
+  if (p.summary) rows.push({ label: t('overview'), value: String(p.summary) })
+  if (p.reason) rows.push({ label: t('ruleset'), value: String(p.reason) })
+  if (p.eligible !== undefined) rows.push({ label: t('status'), value: p.eligible ? t('ready') : t('waiting') })
+  return rows
+})
+
 function syncFromPlayer() {
   const p = props.player
   if (!p) return
-  name.value = p.character_name || ''
-  race.value = String(p.character_sheet?.race || '')
-  cls.value = String(p.character_sheet?.class || '')
-  level.value = Number(p.character_sheet?.level || 1)
-  hp.value = Number(p.character_sheet?.hp ?? 10)
-  maxHp.value = Number(p.character_sheet?.max_hp ?? 10)
-  background.value = String(p.character_sheet?.background || '')
+  const sheet = p.character_sheet || {}
+  const rawSkills = Array.isArray(sheet.skills) ? sheet.skills : []
+  draft.value = {
+    character_name: p.character_name || '',
+    race: String(sheet.race || ''),
+    class: String(sheet.class || ''),
+    level: Number(sheet.level || 1),
+    hp: Number(sheet.hp ?? 10),
+    max_hp: Number(sheet.max_hp ?? 10),
+    background: String(sheet.background || ''),
+    portrait: sheet.portrait || null,
+    attributes: sheet.attributes ? { ...sheet.attributes } : {},
+    skills: rawSkills.map(s =>
+      typeof s === 'string'
+        ? { name: s, value: '' }
+        : { name: String(s.name || ''), value: s.value ?? '', effect: String(s.effect || '') },
+    ),
+  }
   advPreview.value = null
 }
 
@@ -60,20 +98,25 @@ async function saveSheet() {
   if (!props.player) return
   saving.value = true
   try {
-    const isAuthoritative = Boolean((props.player.character_sheet as Record<string, unknown> | undefined)?.ruleset_character)
-    if (isAuthoritative) {
+    if (isAuthoritative.value) {
       await gamesApi.updateCharacterProfile(props.gameKey, props.player.user_id, {
-        character_name: name.value.trim(),
+        character_name: draft.value.character_name.trim(),
+        portrait: draft.value.portrait,
       })
     } else {
       await gamesApi.updateCharacter(props.gameKey, props.player.user_id, {
-        character_name: name.value.trim(),
-        race: race.value.trim(),
-        class: cls.value.trim(),
-        level: Number(level.value) || 1,
-        hp: Number(hp.value) || 0,
-        max_hp: Number(maxHp.value) || 1,
-        background: background.value.trim(),
+        character_name: draft.value.character_name.trim(),
+        race: draft.value.race.trim(),
+        class: draft.value.class.trim(),
+        level: Number(draft.value.level) || 1,
+        hp: Number(draft.value.hp) || 0,
+        max_hp: Number(draft.value.max_hp) || 1,
+        background: draft.value.background.trim(),
+        portrait: draft.value.portrait,
+        attributes: Object.keys(draft.value.attributes).length ? draft.value.attributes : undefined,
+        skills: draft.value.skills
+          .filter(s => s.name.trim())
+          .map(s => ({ name: s.name.trim(), value: s.value === '' ? 0 : Number(s.value), ...(s.effect?.trim() ? { effect: s.effect.trim() } : {}) })),
       })
     }
     toast.success(t('characterSaved'))
@@ -133,51 +176,32 @@ watch(() => props.open, (v) => {
 
 <template>
   <DfModal :open="open" :title="t('editCharacterSheet')" width="max-w-xl" @close="emit('close')">
-    <div class="space-y-5">
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        <div class="space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('characterName') }}</label>
-          <DfInput v-model="name" />
-        </div>
-        <div class="space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('levelLabel') }}</label>
-          <DfInput v-model.number="level" type="number" />
-        </div>
-        <div class="space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('race') }}</label>
-          <DfInput v-model="race" />
-        </div>
-        <div class="space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('characterClass') }}</label>
-          <DfInput v-model="cls" />
-        </div>
-        <div class="space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">HP</label>
-          <DfInput v-model.number="hp" type="number" />
-        </div>
-        <div class="space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('maxHpLabel') }}</label>
-          <DfInput v-model.number="maxHp" type="number" />
-        </div>
-        <div class="sm:col-span-2 space-y-1">
-          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('background') }}</label>
-          <textarea v-model="background" rows="3" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]" />
-        </div>
-      </div>
+    <div class="space-y-5 max-h-[70vh] overflow-y-auto pr-1">
+      <CharacterSheetForm
+        v-model="draft"
+        :mode="isAuthoritative ? 'play-authoritative' : 'play-free'"
+        :rule-id="ruleId"
+        :rule-attributes="ruleAttrSpecs"
+      />
 
-      <!-- Character Advancement / Level-Up -->
+      <!-- Character Advancement / Level-Up (Structured Preview) -->
       <div class="pt-3 border-t border-[var(--border-subtle)] space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <strong class="text-xs font-semibold text-[var(--accent-strong)] inline-flex items-center gap-1.5">
-            <ArrowUpCircle class="h-4 w-4" />
-            {{ t('levelUpPreview') }}
+            <ArrowUpCircle class="h-4 w-4" />{{ t('levelUpPreview') }}
           </strong>
           <div class="flex items-center gap-2">
             <DfButton size="xs" variant="outline" :loading="advBusy" @click="previewLevelUp">{{ t('levelUpPreview') }}</DfButton>
             <DfButton v-if="advPreview" size="xs" variant="primary" :loading="advBusy" @click="applyLevelUp">{{ t('applyLevelUp') }}</DfButton>
           </div>
         </div>
-        <pre v-if="advPreview" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-[11px] font-mono text-[var(--text-secondary)] overflow-x-auto max-h-40">{{ JSON.stringify(advPreview, null, 2) }}</pre>
+        <div v-if="advPreview" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 space-y-1.5 text-xs">
+          <div v-for="row in advSummaryRows" :key="row.label" class="flex items-center justify-between gap-2">
+            <span class="text-[var(--text-muted)]">{{ row.label }}</span>
+            <strong class="text-[var(--text-primary)]">{{ row.value }}</strong>
+          </div>
+          <p v-if="!advSummaryRows.length" class="text-[var(--text-secondary)]">{{ t('ready') }}</p>
+        </div>
       </div>
 
       <!-- Pending Sheet Proposals -->

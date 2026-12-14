@@ -80,3 +80,37 @@ python -m pytest tests/test_static_cache_policy.py tests/test_v3_preview_routes.
 2. **后端契约核对**：列出涉及的接口路径及核对过的后端 route 文件。
 3. **实测证据**：说明实际跑过哪些按钮/写接口（不要只写“编译通过”），UI 改动附明暗模式截图。
 4. **未覆盖边界**：诚实注明需要真实 AI Key / 外网的未测路径。
+
+---
+
+## 五、防重复造轮子：共享域组件唯一归属表
+
+多人并行迭代时，**禁止**在不同页面复制粘贴第二套同类交互组件；必须直接复用下列唯一归属实现，如需增强则在源组件内通过 props/slot 扩展：
+
+| 共享能力 | 唯一归属组件 / 模块 | 禁止行为 |
+|---|---|---|
+| 角色头像显示 | `src/components/PortraitImage.vue` | 禁止在对话气泡、侧边栏、入桌页手写首字母圆圈或重复拼接 `/avatars/` URL |
+| 角色头像上传/预设/AI生成 | `src/pages/characters/PortraitPickerModal.vue` | 禁止在游玩页、受邀页、角色页各写一套上传/预设弹窗 |
+| 角色卡基础/属性/技能表单 | `src/components/character/CharacterSheetForm.vue` | 禁止在 `JoinPage` 和 `PlayCharacterModal` 各自重写属性/技能/背景表单 |
+| 区块标题 + 跳转编辑按钮 | `src/components/ui/DfSectionLink.vue` | 禁止在页面内手写不同字号/边框的跳转小按钮 |
+| 权威规则建卡发现与终结 | `src/features/rulesets/builderHelper.ts` | 禁止硬编码 `dnd5e` / `5e_2024` 建卡分支或手造 `ruleset_character` |
+| 软件与前端热更新双轨状态 | `src/stores/useUpdateStore.ts` + `src/components/shell/UpdatePromptModal.vue` | 禁止在单个设置页私自维护孤立的 `updateInfo` 副本 |
+| 荣誉勋章 SVG/图鉴渲染 | `src/features/honors/badgeArtwork.ts` + `src/pages/settings/HonorsPane.vue` | 禁止用普通图标替代勋章图鉴或直接把 `LocalizedText` 对象插值到模板 |
+
+### 三类角色卡编辑的严格边界（必须分清）
+1. **受邀入桌建角（`JoinPage.vue`，`mode="join"`）**：
+   - 未进局前先过房间密码门槛（`has_room_password && !getRoomToken`）；带 `?seat=` 令牌优先恢复老席位；
+   - 支持共享角色卡加载 + 权威规则预设快建（`discoverRuleBuilder` / `finalizeAuthoritativeCharacter`） + 自由规则完整表单（复用 `CharacterSheetForm`）。
+2. **局内角色编辑（`PlayCharacterModal.vue`）**：
+   - **权威规则角色（`mode="play-authoritative"`）**：仅允许通过 `PATCH /api/games/{gk}/characters/{uid}/profile` 修改展示信息（姓名、头像），机械字段（属性/HP/职业/等级/背景）严禁直改，由权威进阶与提案通道结算；
+   - **自由规则角色（`mode="play-free"`）**：通过 `PUT /api/games/{gk}/characters/{uid}` 完整编辑基础信息、属性、技能与背景。
+3. **全局共享角色库（`CharactersPage.vue`）**：管理跨战役角色卡 CRUD 与本地保险箱，同样复用 `PortraitPickerModal` 与 `builderHelper`。
+
+---
+
+## 六、后端契约核实铁律（禁止猜测字段）
+
+写任何前端接口调用或数据展示前，**必须先打开对应后端 `src/webui/routes/*.py` 与 `src/webui/services/*.py` 核实真实请求/响应结构**：
+- 严禁猜测返回字段（如 `HonorsStateResponse.catalog` 才是全量勋章、`name/description` 是 `LocalizedText` 字典而非字符串）；
+- 严禁凭印象拼装写接口体（如 `book_bindings` 必须传规范 `ref: { source_kind, source_id, kind: 'lorebook', id, digest }`；`POST /api/system/update/download` 的 `kind` 在 query string 而非 body）；
+- 禁止在前端通过 `<pre>{{ JSON.stringify(...) }}</pre>` 直接向用户倾倒后端原始调试 JSON。

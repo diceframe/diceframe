@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Copy, Download, ExternalLink, Eye, Globe, Heart, Lock, Plus, QrCode, RefreshCw, Star, Trash2, Trophy, Zap } from 'lucide-vue-next'
+import { Copy, Download, Eye, Globe, Heart, Lock, Plus, QrCode, RefreshCw, Star, Trash2, Zap } from 'lucide-vue-next'
 import BrandLogo from '@/components/BrandLogo.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
-import DfModal from '@/components/ui/DfModal.vue'
 import DfQrCode from '@/components/common/DfQrCode.vue'
 import AppUpdateCard from './AppUpdateCard.vue'
+import HonorsPane from './HonorsPane.vue'
 import UiBundleCard from './UiBundleCard.vue'
 import { configApi, pluginsApi, systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
@@ -61,35 +61,6 @@ const pairingQrValue = computed(() => {
   return `${base}/#/login?pair=${encodeURIComponent(pairingCode.value)}`
 })
 
-// Honors, 3D Badge Inspector & Community Wall
-const honorToken = ref('')
-const honorsState = ref<Record<string, unknown> | null>(null)
-const honorsWall = ref<Array<Record<string, unknown>>>([])
-const wallSearch = ref('')
-const showHonorsInPlay = ref(localStorage.getItem('df_v3_show_honors_in_play') !== '0')
-const inspectingBadge = ref<Record<string, unknown> | null>(null)
-const badgeTilt = ref({ x: 0, y: 0 })
-const badgeFlipped = ref(false)
-
-function toggleShowHonorsInPlay(v: boolean) {
-  showHonorsInPlay.value = v
-  try { localStorage.setItem('df_v3_show_honors_in_play', v ? '1' : '0') } catch { /* ignore */ }
-}
-
-function onBadgeMouseMove(e: MouseEvent) {
-  const el = e.currentTarget as HTMLElement
-  const rect = el.getBoundingClientRect()
-  const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2
-  const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2
-  badgeTilt.value = { x: Math.round(-ny * 18), y: Math.round(nx * 18) }
-}
-
-const filteredHonorsWall = computed(() => {
-  const q = wallSearch.value.trim().toLowerCase()
-  if (!q) return honorsWall.value
-  return honorsWall.value.filter(entry => JSON.stringify(entry).toLowerCase().includes(q))
-})
-
 // About & Updates & Logs
 const runtimeLogs = ref<{ retention_days: number; file_count: number; total_bytes: number } | null>(null)
 
@@ -98,22 +69,6 @@ const pagedLoginHistory = computed(() => {
   return loginHistory.value.slice(start, start + 10)
 })
 const loginTotalPages = computed(() => Math.max(1, Math.ceil(loginHistory.value.length / 10)))
-
-const honorBadges = computed(() => {
-  const st = honorsState.value
-  if (!st) return []
-  const active = (st.active && typeof st.active === 'object' ? st.active : null) as Record<string, unknown> | null
-  const catalog = Array.isArray(st.catalog) ? (st.catalog as Array<Record<string, unknown>>) : []
-  const raw = active?.badges || st.badges || st.unlocked_badges || (st.plaque as Record<string, unknown> | undefined)?.badges || []
-  if (!Array.isArray(raw)) return []
-  return raw.map((b) => {
-    if (typeof b === 'string') {
-      const cat = catalog.find(c => String(c.id || c.badge_id) === b)
-      return cat ? { id: b, name: cat.name || cat.title || b, description: cat.description || '' } : { id: b, name: b }
-    }
-    return b as Record<string, unknown>
-  })
-})
 
 function clearPairingTimer() {
   if (pairingTimer) {
@@ -150,15 +105,6 @@ async function loadSubData() {
         }
       }
       if (!pairingSelectedUrl.value) pairingSelectedUrl.value = window.location.origin
-    } catch { /* ignore */ }
-  } else if (props.section === 'honors') {
-    try {
-      const [st, wall] = await Promise.allSettled([systemApi.honorsState(), systemApi.honorsWall({ page: 1, limit: 48 })])
-      if (st.status === 'fulfilled') honorsState.value = st.value
-      if (wall.status === 'fulfilled') {
-        const raw = wall.value.items || wall.value.entries || wall.value.holders || wall.value.wall || []
-        honorsWall.value = Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : []
-      }
     } catch { /* ignore */ }
   } else if (props.section === 'about') {
     try {
@@ -373,27 +319,6 @@ async function revokeAllDevices() {
     await loadSubData()
     toast.success(t('deleted'))
   } catch (err) { toast.error(errorMessage(err)) }
-}
-
-async function activateHonor() {
-  if (!honorToken.value.trim()) return
-  busy.value = true
-  try {
-    honorsState.value = await systemApi.honorsActivate(honorToken.value.trim())
-    honorToken.value = ''
-    toast.success(t('activateHonor'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
-}
-
-async function clearHonors() {
-  const ok = await toast.confirm({ title: t('delete'), content: t('honorsCabinetTitle'), danger: true })
-  if (!ok) return
-  busy.value = true
-  try {
-    await systemApi.honorsClear()
-    honorsState.value = await systemApi.honorsState().catch(() => null)
-    toast.success(t('deleted'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
 async function clearLogs() {
@@ -687,89 +612,8 @@ onUnmounted(clearPairingTimer)
     </section>
   </div>
 
-  <!-- HONORS WALL & ACTIVATION (Renders Real Plaque & Badges) -->
-  <div v-else-if="section === 'honors'" class="space-y-4">
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-6 text-center space-y-4">
-      <Trophy class="h-8 w-8 mx-auto text-[var(--accent-strong)]" />
-      <h3 class="df-display text-lg font-bold text-[var(--text-primary)]">{{ t('honorsCabinetTitle') }}</h3>
-      <p class="text-xs text-[var(--text-muted)] max-w-md mx-auto">{{ t('honorsCabinetSubtitle') }}</p>
-      <div class="flex flex-wrap items-center justify-center gap-2 max-w-md mx-auto pt-1">
-        <DfInput v-model="honorToken" :placeholder="t('honorCodePlaceholder')" class="flex-1 min-w-[200px]" @keydown.enter.prevent="activateHonor" />
-        <DfButton size="md" variant="primary" :loading="busy" :disabled="!honorToken.trim()" @click="activateHonor">{{ t('activateHonor') }}</DfButton>
-      </div>
-      <div class="flex items-center justify-center gap-2 pt-1">
-        <a
-          href="https://diceframe.com/honors"
-          target="_blank"
-          rel="noopener"
-          class="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent-strong)]"
-        >
-          <span>{{ t('honorsOpenWebsiteWall') }}</span>
-          <ExternalLink class="h-3.5 w-3.5" />
-        </a>
-        <DfButton v-if="honorsState?.active || honorBadges.length" size="xs" variant="danger" :loading="busy" @click="clearHonors">{{ t('delete') }}</DfButton>
-      </div>
-    </section>
-
-    <section v-if="honorBadges.length" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h4 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('honorsCabinetTitle') }} ({{ honorBadges.length }})</h4>
-        <label class="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-          <span>{{ t('showHonorsInPlay') }}</span>
-          <DfSwitch :model-value="showHonorsInPlay" @update:model-value="toggleShowHonorsInPlay" />
-        </label>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-        <button
-          v-for="(b, idx) in honorBadges"
-          :key="idx"
-          type="button"
-          class="text-left rounded-xl border border-[var(--accent-border)]/60 bg-[var(--bg-surface-2)] hover:border-[var(--accent-strong)] p-3.5 space-y-1 transition-all cursor-pointer"
-          @click="inspectingBadge = typeof b === 'string' ? { name: b } : (b as Record<string, unknown>); badgeFlipped = false; badgeTilt = { x: 0, y: 0 }"
-        >
-          <strong class="block text-xs font-bold text-[var(--accent-strong)]">
-            {{ typeof b === 'string' ? b : String((b as Record<string, unknown>).name || (b as Record<string, unknown>).id || '') }}
-          </strong>
-          <p v-if="typeof b === 'object' && (b as Record<string, unknown>).description" class="text-[11px] text-[var(--text-muted)]">
-            {{ (b as Record<string, unknown>).description }}
-          </p>
-        </button>
-      </div>
-    </section>
-
-    <!-- Community Honors Wall -->
-    <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h4 class="text-sm font-semibold text-[var(--text-primary)]">{{ t('honorsWallTitle') }} ({{ filteredHonorsWall.length }})</h4>
-        <DfInput v-model="wallSearch" :placeholder="t('search')" class="w-56" />
-      </div>
-      <p v-if="!filteredHonorsWall.length" class="text-xs text-[var(--text-muted)] py-4 text-center">{{ t('none') }}</p>
-      <div v-else class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto">
-        <article v-for="(entry, i) in filteredHonorsWall.slice(0, 48)" :key="i" class="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-xs">
-          <strong class="block text-[var(--text-primary)] truncate">{{ entry.display_name || entry.name || entry.handle || `#${i + 1}` }}</strong>
-          <small class="text-[11px] text-[var(--accent-strong)]">{{ entry.tier || entry.title || entry.badge || '' }}</small>
-        </article>
-      </div>
-    </section>
-
-    <!-- Interactive 3D Tilt & Flip Badge Inspector Modal -->
-    <DfModal :open="Boolean(inspectingBadge)" :title="String(inspectingBadge?.name || inspectingBadge?.id || t('honorsBadgeDefaultTitle'))" width="max-w-sm" @close="inspectingBadge = null">
-      <div v-if="inspectingBadge" class="py-4 flex flex-col items-center gap-4">
-        <div
-          class="w-56 h-72 rounded-2xl border-2 border-[var(--accent-strong)] bg-gradient-to-br from-[var(--bg-surface-2)] via-[var(--bg-surface-1)] to-[var(--bg-canvas)] p-5 flex flex-col items-center justify-center text-center gap-3 shadow-2xl cursor-pointer transition-transform duration-150"
-          :style="{ transform: `perspective(900px) rotateX(${badgeTilt.x}deg) rotateY(${badgeFlipped ? 180 + badgeTilt.y : badgeTilt.y}deg)` }"
-          @mousemove="onBadgeMouseMove"
-          @mouseleave="badgeTilt = { x: 0, y: 0 }"
-          @click="badgeFlipped = !badgeFlipped"
-        >
-          <Trophy class="h-12 w-12 text-[var(--accent-strong)]" />
-          <strong class="df-display text-lg font-bold text-[var(--text-primary)]">{{ inspectingBadge.name || inspectingBadge.id }}</strong>
-          <p class="text-xs text-[var(--text-secondary)]">{{ badgeFlipped ? (inspectingBadge.granted_at || t('honorsPlaqueDefaultSubtitle')) : (inspectingBadge.description || t('honorsCabinetSubtitle')) }}</p>
-        </div>
-        <p class="text-[11px] text-[var(--text-muted)]">{{ t('honorsFlipHint') }}</p>
-      </div>
-    </DfModal>
-  </div>
+  <!-- HONORS CABINET & COMMUNITY WALL -->
+  <HonorsPane v-else-if="section === 'honors'" />
 
   <!-- ABOUT DICEFRAME + UPDATES + ROLLBACK + LOGS -->
   <div v-else class="space-y-4">

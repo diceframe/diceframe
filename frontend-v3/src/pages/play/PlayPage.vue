@@ -1084,7 +1084,7 @@ onBeforeUnmount(() => {
 
     <PlayCharacterModal
       :open="Boolean(editingPlayer)"
-      :game-key="gameKey"
+      :game-key="gameKey" :rule-id="String(game?.rule_id || '')"
       :player="editingPlayer"
       @close="editingPlayer = null"
       @refresh="loadGame"

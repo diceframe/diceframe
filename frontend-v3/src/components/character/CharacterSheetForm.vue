@@ -1,0 +1,255 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { ChevronDown, ChevronUp, Info, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
+import PortraitPickerModal from '@/pages/characters/PortraitPickerModal.vue'
+import type { CharacterPortrait } from '@/api/types'
+import { useAppLocale } from '@/lib/i18n'
+import { localizeAttrKey } from '@/lib/ruleDisplay'
+
+export interface RuleAttrSpec {
+  key: string
+  name?: string
+  min?: number
+  max?: number
+}
+
+export interface CharacterSkillDraft {
+  name: string
+  value: string | number
+  effect?: string
+}
+
+export interface CharacterFormDraft {
+  character_name: string
+  race: string
+  class: string
+  level: number
+  hp: string | number
+  max_hp: string | number
+  background: string
+  portrait: CharacterPortrait | null
+  attributes: Record<string, number>
+  skills: CharacterSkillDraft[]
+}
+
+const props = defineProps<{
+  modelValue: CharacterFormDraft
+  mode: 'join' | 'play-free' | 'play-authoritative'
+  ruleId?: string
+  ruleAttributes?: RuleAttrSpec[]
+  attributeBudget?: number
+}>()
+
+const { t } = useAppLocale()
+const portraitModalOpen = ref(false)
+const openSkillEffects = ref<Record<number, boolean>>({})
+
+const isAuthoritativePlay = computed(() => props.mode === 'play-authoritative')
+const showLevelAndMaxHp = computed(() => props.mode === 'play-free')
+const attrList = computed<RuleAttrSpec[]>(() => props.ruleAttributes || [])
+const attrSum = computed(() =>
+  attrList.value.reduce((acc, a) => acc + (Number(props.modelValue.attributes[a.key]) || 0), 0),
+)
+const attrOverLimit = computed(() => Boolean(props.attributeBudget && attrSum.value > props.attributeBudget))
+
+function fillSuggestedAttributes() {
+  const list = attrList.value
+  if (!list.length) return
+  const budget = props.attributeBudget || 0
+  const avg = budget > 0 ? Math.floor(budget / list.length) : 0
+  const next: Record<string, number> = { ...props.modelValue.attributes }
+  for (const attr of list) {
+    const min = Number(attr.min ?? 1)
+    const max = Number(attr.max ?? 20)
+    const mid = avg > 0 ? Math.min(max, Math.max(min, avg)) : Math.round((min + max) / 2)
+    next[attr.key] = mid
+  }
+  props.modelValue.attributes = next
+}
+
+function addSkill() {
+  props.modelValue.skills.push({ name: '', value: '' })
+}
+
+function removeSkill(idx: number) {
+  props.modelValue.skills.splice(idx, 1)
+}
+</script>
+
+<template>
+  <div class="space-y-4">
+    <!-- Authoritative Boundary Notice (Play Mode Only) -->
+    <div
+      v-if="isAuthoritativePlay"
+      class="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/40 px-3.5 py-2.5 flex items-start gap-2 text-xs text-[var(--text-secondary)]"
+    >
+      <Info class="h-4 w-4 text-[var(--accent-strong)] shrink-0 mt-0.5" />
+      <span>{{ t('authoritativeProfileOnlyHint') }}</span>
+    </div>
+
+    <!-- Portrait + Core Identity -->
+    <div class="flex flex-col sm:flex-row items-start gap-4">
+      <button
+        type="button"
+        class="group relative shrink-0 rounded-full cursor-pointer focus:outline-none"
+        :title="t('changeAvatar')"
+        @click="portraitModalOpen = true"
+      >
+        <PortraitImage
+          :portrait="modelValue.portrait"
+          :rule-id="ruleId"
+          :seed="modelValue.character_name || 'hero'"
+          :name="modelValue.character_name"
+          :size="68"
+          class="ring-2 ring-[var(--accent-border)] group-hover:ring-[var(--accent-strong)] transition-all"
+        />
+        <span class="absolute -bottom-1 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] text-[10px] font-medium text-[var(--accent-strong)] whitespace-nowrap shadow">
+          {{ t('changeAvatar') }}
+        </span>
+      </button>
+
+      <div class="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="space-y-1" :class="isAuthoritativePlay ? 'sm:col-span-2' : ''">
+          <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('characterName') }}</label>
+          <DfInput v-model="modelValue.character_name" :placeholder="t('characterNamePlaceholder')" />
+        </div>
+
+        <template v-if="!isAuthoritativePlay">
+          <div v-if="showLevelAndMaxHp" class="space-y-1">
+            <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('levelLabel') }}</label>
+            <DfInput v-model.number="modelValue.level" type="number" />
+          </div>
+          <div v-else class="space-y-1">
+            <label class="text-xs font-semibold text-[var(--text-secondary)]">HP</label>
+            <DfInput v-model="modelValue.hp" type="number" :placeholder="t('leaveBlankAuto')" />
+          </div>
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('originIdentity') }}</label>
+            <DfInput v-model="modelValue.race" />
+          </div>
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('classRole') }}</label>
+            <DfInput v-model="modelValue.class" />
+          </div>
+          <template v-if="showLevelAndMaxHp">
+            <div class="space-y-1">
+              <label class="text-xs font-semibold text-[var(--text-secondary)]">HP</label>
+              <DfInput v-model.number="modelValue.hp" type="number" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('maxHpLabel') }}</label>
+              <DfInput v-model.number="modelValue.max_hp" type="number" />
+            </div>
+          </template>
+        </template>
+      </div>
+    </div>
+
+    <template v-if="!isAuthoritativePlay">
+      <!-- Dynamic Rule Attributes -->
+      <section v-if="attrList.length" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <strong class="font-semibold text-[var(--text-primary)]">{{ t('attributes') }}</strong>
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-[11px]" :class="attrOverLimit ? 'text-[var(--warning)] font-semibold' : 'text-[var(--text-muted)]'">
+              {{ t('attrSum') }} {{ attrSum }}<template v-if="attributeBudget"> / {{ attributeBudget }}</template>
+            </span>
+            <DfButton size="xs" variant="outline" @click="fillSuggestedAttributes">
+              <Sparkles class="h-3 w-3" /><span>{{ t('fillSuggestedValues') }}</span>
+            </DfButton>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div v-for="attr in attrList" :key="attr.key" class="flex items-center gap-2 text-xs">
+            <span class="w-16 shrink-0 font-medium text-[var(--text-secondary)] truncate">
+              {{ attr.name || localizeAttrKey(attr.key, t) }}
+            </span>
+            <input
+              v-model.number="modelValue.attributes[attr.key]"
+              type="range"
+              :min="attr.min ?? 1"
+              :max="attr.max ?? 20"
+              class="flex-1 accent-[var(--accent)]"
+            />
+            <input
+              v-model.number="modelValue.attributes[attr.key]"
+              type="number"
+              class="h-7 w-14 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-center font-mono text-xs text-[var(--text-primary)] outline-none"
+            />
+          </div>
+        </div>
+      </section>
+
+      <!-- Skills List -->
+      <section class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/50 p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <strong class="text-xs font-semibold text-[var(--text-primary)]">{{ t('skills') }}</strong>
+          <DfButton size="xs" variant="outline" @click="addSkill">
+            <Plus class="h-3 w-3" /><span>{{ t('addSkill') }}</span>
+          </DfButton>
+        </div>
+        <div v-if="modelValue.skills.length" class="space-y-2">
+          <div v-for="(sk, idx) in modelValue.skills" :key="idx" class="space-y-1.5">
+            <div class="flex items-center gap-1.5">
+              <DfInput v-model="sk.name" :placeholder="t('skillName')" class="flex-1" />
+              <input
+                v-model="sk.value"
+                type="number"
+                :placeholder="t('numericValue')"
+                class="h-9 w-20 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs text-[var(--text-primary)] outline-none"
+              />
+              <button
+                type="button"
+                class="h-9 px-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent-strong)] inline-flex items-center gap-0.5 cursor-pointer"
+                :title="t('skillEffect')"
+                @click="openSkillEffects[idx] = !openSkillEffects[idx]"
+              >
+                <ChevronUp v-if="openSkillEffects[idx]" class="h-3.5 w-3.5" />
+                <ChevronDown v-else class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                class="h-9 w-8 rounded-xl grid place-items-center text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+                @click="removeSkill(idx)"
+              >
+                <Trash2 class="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <textarea
+              v-if="openSkillEffects[idx]"
+              v-model="sk.effect"
+              rows="2"
+              maxlength="500"
+              :placeholder="t('skillEffectPlaceholder')"
+              class="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-2 text-xs text-[var(--text-primary)] outline-none"
+            />
+          </div>
+        </div>
+      </section>
+
+      <!-- Background Story -->
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-xs">
+          <label class="font-semibold text-[var(--text-secondary)]">{{ t('background') }} ({{ t('optional') }})</label>
+          <span class="font-mono text-[11px] text-[var(--text-muted)]">{{ modelValue.background.length }} / 8000</span>
+        </div>
+        <textarea
+          v-model="modelValue.background"
+          rows="3"
+          maxlength="8000"
+          class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-border)]"
+        />
+      </div>
+    </template>
+
+    <PortraitPickerModal
+      :open="portraitModalOpen"
+      :character-name="modelValue.character_name"
+      @close="portraitModalOpen = false"
+      @select="modelValue.portrait = $event; portraitModalOpen = false"
+    />
+  </div>
+</template>
