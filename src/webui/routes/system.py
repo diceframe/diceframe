@@ -11,6 +11,7 @@ from src.web_transport.local_addresses import reachable_host_candidates
 from src.webui.errors import error_payload
 from src.webui.routes._common import _get_api, _require_confirmed_request
 from src.webui.routes.auth import ACCESS_PASSWORD_CONFIGURED_KEY
+from src.webui.ui_preferences_store import read_ui_preferences, write_ui_preferences
 from src.localization.messages import t
 
 logger = logging.getLogger("trpg")
@@ -92,9 +93,45 @@ async def api_network_addresses(request: web.Request) -> web.Response:
     )
 
 
+async def api_ui_preferences_get(request: web.Request) -> web.Response:
+    api = _get_api(request)
+    prefs = read_ui_preferences(api.data_dir)
+    return web.json_response({"ok": True, "preferences": prefs}, headers={"Cache-Control": "no-store"})
+
+
+async def api_ui_preferences_update(request: web.Request) -> web.Response:
+    owner_allowed = not request.get(ACCESS_PASSWORD_CONFIGURED_KEY, False) or bool(
+        request.get("owner_authenticated", False)
+    )
+    if not owner_allowed:
+        return web.json_response(
+            {
+                "ok": False,
+                "error": t("webui.routes.system.admin_session_required"),
+                "error_code": "route_system_admin_session_required",
+            },
+            status=403,
+        )
+    try:
+        body = await request.json()
+    except (ValueError, TypeError):
+        body = None
+    payload = body.get("preferences") if isinstance(body, dict) and "preferences" in body else body
+    try:
+        updated = write_ui_preferences(_get_api(request).data_dir, payload)
+    except ValueError as exc:
+        return web.json_response(
+            {"ok": False, "error": str(exc), "error_code": "invalid_ui_preferences"},
+            status=400,
+        )
+    return web.json_response({"ok": True, "preferences": updated}, headers={"Cache-Control": "no-store"})
+
+
 def register_system(app: web.Application) -> None:
     app.router.add_get("/api/system/network", api_network_addresses)
     app.router.add_get("/api/system/update-check", api_update_check)
     app.router.add_get("/api/system/runtime-logs", api_runtime_log_status)
     app.router.add_get("/api/system/runtime-logs/export", api_export_runtime_logs)
     app.router.add_post("/api/system/runtime-logs/clear", api_clear_runtime_logs)
+    app.router.add_get("/api/system/ui-preferences", api_ui_preferences_get)
+    app.router.add_post("/api/system/ui-preferences", api_ui_preferences_update)

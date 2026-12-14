@@ -20,11 +20,25 @@ from src.localization.messages import t
 logger = logging.getLogger("trpg")
 
 GITHUB_API = "https://api.github.com"
+UI_RELEASE_TAG_PREFIX = "ui-v"
 _VERSION_RE = re.compile(
     r"^\s*[vV]?(\d+)(?:\.(\d+))?(?:\.(\d+))?"
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\s*$"
 )
+
+
+def is_ui_release(release: dict[str, Any]) -> bool:
+    """Return True if a GitHub release tag belongs to standalone UI bundles (`ui-v*`)."""
+    tag = str(release.get("tag_name") or "").strip().lower()
+    return tag.startswith(UI_RELEASE_TAG_PREFIX)
+
+
+def strip_ui_tag_prefix(tag: str) -> str:
+    raw = str(tag or "").strip()
+    if raw.lower().startswith(UI_RELEASE_TAG_PREFIX):
+        return raw[len(UI_RELEASE_TAG_PREFIX):].lstrip("vV")
+    return raw.lstrip("vV")
 
 
 class NoReleaseError(RuntimeError):
@@ -178,11 +192,44 @@ async def check_updates(
     }
 
 
-async def _fetch_release(repo: str, include_prerelease: bool, proxy_url: str = "") -> dict[str, Any]:
-    endpoint = f"{GITHUB_API}/repos/{repo}/releases"
-    if not include_prerelease:
-        endpoint += "/latest"
+def _select_app_release(releases: list[Any], include_prerelease: bool) -> dict[str, Any]:
+    """Select the newest non-draft app release, strictly excluding `ui-v*` UI bundle releases."""
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft"):
+            continue
+        if is_ui_release(release):
+            continue
+        if not include_prerelease and release.get("prerelease"):
+            continue
+        return release
+    raise NoReleaseError(t("webui.services.system.no_public_release"))
 
+
+def _select_ui_release(
+    releases: list[Any],
+    include_prerelease: bool,
+    *,
+    require_ui_prefix: bool,
+) -> dict[str, Any]:
+    """Select the newest non-draft UI bundle release (`ui-v*` in monorepo or any tag in dedicated UI repo)."""
+    for release in releases:
+        if not isinstance(release, dict) or release.get("draft"):
+            continue
+        if require_ui_prefix and not is_ui_release(release):
+            continue
+        if not include_prerelease and release.get("prerelease"):
+            continue
+        assets = release.get("assets")
+        if isinstance(assets, list) and any(
+            isinstance(a, dict) and str(a.get("name") or "").lower().endswith(".zip")
+            for a in assets
+        ):
+            return release
+    raise NoReleaseError(t("webui.services.system.no_public_release"))
+
+
+async def _fetch_release_list(repo: str, proxy_url: str = "") -> list[dict[str, Any]]:
+    endpoint = f"{GITHUB_API}/repos/{repo}/releases?per_page=25"
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "DiceFrame update checker",
@@ -197,14 +244,14 @@ async def _fetch_release(repo: str, include_prerelease: bool, proxy_url: str = "
             if resp.status >= 400:
                 message = data.get("message") if isinstance(data, dict) else await resp.text()
                 raise RuntimeError(t("webui.services.system.github_http_error", status=resp.status, message=message))
-            if not include_prerelease:
-                return data
             if not isinstance(data, list):
                 raise RuntimeError(t("webui.services.system.release_format_invalid"))
-            for release in data:
-                if isinstance(release, dict) and not release.get("draft"):
-                    return release
-    raise RuntimeError(t("webui.services.system.no_release_available"))
+            return data
+
+
+async def _fetch_release(repo: str, include_prerelease: bool, proxy_url: str = "") -> dict[str, Any]:
+    releases = await _fetch_release_list(repo, proxy_url)
+    return _select_app_release(releases, include_prerelease)
 
 
 async def _fetch_release_with_mirrors(
@@ -213,9 +260,7 @@ async def _fetch_release_with_mirrors(
     include_prerelease: bool,
     proxy_url: str = "",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    api_path = f"/repos/{repo}/releases"
-    if not include_prerelease:
-        api_path += "/latest"
+    api_path = f"/repos/{repo}/releases?per_page=25"
     if mirrors is not None:
         result = await mirrors.fetch_github_api(api_path, official_first=True)
         if result.ok and isinstance(result.data, str):
@@ -224,11 +269,48 @@ async def _fetch_release_with_mirrors(
                 source = result.to_dict()
                 source.pop("data", None)
                 return data, {"mode": "mirror", **source}
+            except NoReleaseError:
+                raise
             except Exception as exc:
                 logger.warning("镜像源返回的 Release 数据无法解析，回退 GitHub API：%s", exc)
-        logger.warning("通过镜像源检查更新失败，回退 GitHub API：%s", result.error)
+        else:
+            logger.warning("通过镜像源检查更新失败，回退 GitHub API：%s", result.error)
     release = await _fetch_release(repo, include_prerelease, proxy_url)
     return release, {"mode": "github-api", "mirror_name": "GitHub API"}
+
+
+async def fetch_ui_release_with_mirrors(
+    mirrors: Any | None,
+    repo: str,
+    include_prerelease: bool,
+    *,
+    proxy_url: str = "",
+    require_ui_prefix: bool = True,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Fetch the latest UI bundle release via mirrors with GitHub API fallback."""
+    import json
+
+    api_path = f"/repos/{repo}/releases?per_page=25"
+    if mirrors is not None:
+        result = await mirrors.fetch_github_api(api_path, official_first=True)
+        if result.ok and isinstance(result.data, str):
+            try:
+                parsed = json.loads(result.data)
+                if isinstance(parsed, dict) and parsed.get("message") == "Not Found":
+                    raise NoReleaseError(t("webui.services.system.no_public_release"))
+                if not isinstance(parsed, list):
+                    raise RuntimeError(t("webui.services.system.release_format_invalid"))
+                selected = _select_ui_release(parsed, include_prerelease, require_ui_prefix=require_ui_prefix)
+                source = result.to_dict()
+                source.pop("data", None)
+                return selected, {"mode": "mirror", **source}
+            except NoReleaseError:
+                raise
+            except Exception as exc:
+                logger.warning("Failed to parse mirrored UI release payload; falling back to GitHub API: %s", exc)
+    releases = await _fetch_release_list(repo, proxy_url)
+    selected = _select_ui_release(releases, include_prerelease, require_ui_prefix=require_ui_prefix)
+    return selected, {"mode": "github-api", "mirror_name": "GitHub API"}
 
 
 async def _parse_release_payload(payload: str, include_prerelease: bool) -> dict[str, Any]:
@@ -237,16 +319,13 @@ async def _parse_release_payload(payload: str, include_prerelease: bool) -> dict
     data = json.loads(payload)
     if isinstance(data, dict) and data.get("message") == "Not Found":
         raise NoReleaseError(t("webui.services.system.no_public_release"))
-    if not include_prerelease:
-        if not isinstance(data, dict):
-            raise RuntimeError(t("webui.services.system.release_format_invalid"))
+    if isinstance(data, dict):
+        if is_ui_release(data) or data.get("draft"):
+            raise NoReleaseError(t("webui.services.system.no_public_release"))
         return data
     if not isinstance(data, list):
         raise RuntimeError(t("webui.services.system.release_format_invalid"))
-    for release in data:
-        if isinstance(release, dict) and not release.get("draft"):
-            return release
-    raise RuntimeError(t("webui.services.system.no_release_available"))
+    return _select_app_release(data, include_prerelease)
 
 
 def _install_hint(repo: str) -> dict[str, str]:

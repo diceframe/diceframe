@@ -1,0 +1,289 @@
+"""Tests for decoupled Frontend UI Bundle hot-update and local-edit protection."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+from pathlib import Path
+import zipfile
+
+from aiohttp import FormData, web
+from aiohttp.test_utils import TestClient, TestServer
+import pytest
+
+from src.webui.routes.pages import register_pages
+from src.webui.routes.ui_bundles import UI_BUNDLE_MANAGER_KEY, register_ui_bundles
+from src.webui.services.ui_bundles import UI_API_CONTRACT_VERSION, UiBundleManager
+
+
+def _make_bundle_zip(
+    bundle_id: str,
+    version: str,
+    *,
+    index_html: str = "<!doctype html><title>Bundle</title>",
+    api_contract_version: int = UI_API_CONTRACT_VERSION,
+    extra_files: dict[str, bytes] | None = None,
+    tamper_checksum: bool = False,
+) -> bytes:
+    files: dict[str, bytes] = {
+        "index.html": index_html.encode("utf-8"),
+        "assets/app-123.js": b"console.log('ok');",
+        "ui-manifest.json": json.dumps({
+            "id": bundle_id,
+            "version": version,
+            "api_contract_version": api_contract_version,
+        }).encode("utf-8"),
+    }
+    if extra_files:
+        files.update(extra_files)
+    sums = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
+    if tamper_checksum:
+        sums["index.html"] = "0" * 64
+    files["sha256sums.json"] = json.dumps(sums).encode("utf-8")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel, content in files.items():
+            zf.writestr(rel, content)
+    return buf.getvalue()
+
+
+async def _make_client(tmp_path: Path) -> tuple[TestClient, UiBundleManager, Path]:
+    builtin_v2 = tmp_path / "static-v2"
+    builtin_v3 = tmp_path / "static-v3"
+    (builtin_v3 / "assets").mkdir(parents=True)
+    builtin_v2.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<!doctype html><title>Builtin V3</title>", encoding="utf-8")
+    (builtin_v3 / "assets" / "index-builtin.js").write_text("window.__v='builtin';", encoding="utf-8")
+
+    data_dir = tmp_path / "data"
+    manager = UiBundleManager(data_dir, builtin_v3)
+
+    app = web.Application()
+    app["static_v2_dir"] = builtin_v2
+    app[UI_BUNDLE_MANAGER_KEY] = manager
+    register_pages(app)
+    register_ui_bundles(app)
+
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    return client, manager, builtin_v3
+
+
+@pytest.mark.asyncio
+async def test_hot_install_and_serve_without_restart(tmp_path: Path) -> None:
+    client, _mgr, _builtin = await _make_client(tmp_path)
+    try:
+        # Initially serves builtin static-v3
+        r0 = await client.get("/v3-preview/")
+        assert r0.status == 200
+        assert "Builtin V3" in await r0.text()
+
+        # Upload bundle 3.1.0
+        form = FormData()
+        form.add_field("file", _make_bundle_zip("ui-3.1.0", "3.1.0", index_html="<title>Hot 3.1.0</title>"), filename="ui-3.1.0.zip")
+        r_install = await client.post("/api/system/ui-bundle/install", data=form, headers={"X-TRPG-Confirm": "true"})
+        assert r_install.status == 200
+        payload = await r_install.json()
+        assert payload["ok"] is True
+        assert payload["active_id"] == "ui-3.1.0"
+
+        # Immediately serves new bundle on next request (zero restart!)
+        r1 = await client.get("/v3-preview/")
+        assert r1.status == 200
+        assert "Hot 3.1.0" in await r1.text()
+
+        # Rollback restores builtin cleanly
+        r_rb = await client.post("/api/system/ui-bundle/rollback", headers={"X-TRPG-Confirm": "true"})
+        assert r_rb.status == 200
+        r2 = await client.get("/v3-preview/")
+        assert "Builtin V3" in await r2.text()
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_local_ai_modification_detected_and_backed_up(tmp_path: Path) -> None:
+    client, manager, _builtin = await _make_client(tmp_path)
+    try:
+        # Install clean 3.1.0
+        form1 = FormData()
+        form1.add_field("file", _make_bundle_zip("ui-3.1.0", "3.1.0", index_html="<title>Clean 3.1.0</title>"), filename="ui-3.1.0.zip")
+        assert (await client.post("/api/system/ui-bundle/install", data=form1, headers={"X-TRPG-Confirm": "true"})).status == 200
+
+        # Simulate user / AI editing the active bundle locally
+        active_index = manager.resolve_active_dir() / "index.html"
+        active_index.write_text("<title>My AI Custom UI</title>", encoding="utf-8")
+        (manager.resolve_active_dir() / "custom-ai-notes.txt").write_text("tweaked", encoding="utf-8")
+
+        # Status must report dirty modifications
+        st = await (await client.get("/api/system/ui-bundle/status")).json()
+        assert st["modification_check"]["dirty"] is True
+        assert "index.html" in st["modification_check"]["modified_files"]
+        assert "custom-ai-notes.txt" in st["modification_check"]["added_files"]
+
+        # Installing 3.2.0 without on_conflict MUST fail closed with 409
+        form2 = FormData()
+        form2.add_field("file", _make_bundle_zip("ui-3.2.0", "3.2.0", index_html="<title>Official 3.2.0</title>"), filename="ui-3.2.0.zip")
+        r_conflict = await client.post("/api/system/ui-bundle/install", data=form2, headers={"X-TRPG-Confirm": "true"})
+        assert r_conflict.status == 409
+        conflict_data = await r_conflict.json()
+        assert conflict_data["error_code"] == "LOCAL_MODIFICATIONS_DETECTED"
+        assert "index.html" in conflict_data["modification_check"]["modified_files"]
+
+        # Installing with on_conflict=backup_and_replace snapshots custom UI & activates 3.2.0
+        form3 = FormData()
+        form3.add_field("on_conflict", "backup_and_replace")
+        form3.add_field("file", _make_bundle_zip("ui-3.2.0", "3.2.0", index_html="<title>Official 3.2.0</title>"), filename="ui-3.2.0.zip")
+        r_ok = await client.post("/api/system/ui-bundle/install", data=form3, headers={"X-TRPG-Confirm": "true"})
+        assert r_ok.status == 200
+        ok_data = await r_ok.json()
+        backup_id = ok_data["backup_id"]
+        assert backup_id and backup_id.startswith("custom-backup-")
+        assert "Official 3.2.0" in await (await client.get("/v3-preview/")).text()
+
+        # User can switch right back to their AI-customized backup!
+        r_back = await client.post(
+            "/api/system/ui-bundle/activate",
+            json={"bundle_id": backup_id},
+            headers={"X-TRPG-Confirm": "true"},
+        )
+        assert r_back.status == 200
+        assert "My AI Custom UI" in await (await client.get("/v3-preview/")).text()
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_rejects_incompatible_contract_and_path_traversal(tmp_path: Path) -> None:
+    client, _mgr, _builtin = await _make_client(tmp_path)
+    try:
+        # Incompatible API contract version -> 409
+        form_bad_ver = FormData()
+        form_bad_ver.add_field(
+            "file",
+            _make_bundle_zip("ui-9.0.0", "9.0.0", api_contract_version=UI_API_CONTRACT_VERSION + 5),
+            filename="ui-9.0.0.zip",
+        )
+        r_ver = await client.post("/api/system/ui-bundle/install", data=form_bad_ver, headers={"X-TRPG-Confirm": "true"})
+        assert r_ver.status == 409
+        assert (await r_ver.json())["error_code"] == "INCOMPATIBLE_API_CONTRACT"
+
+        # Path traversal entry -> 400
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("../escape.txt", "evil")
+            zf.writestr("index.html", "hi")
+        form_evil = FormData()
+        form_evil.add_field("file", buf.getvalue(), filename="evil.zip")
+        r_evil = await client.post("/api/system/ui-bundle/install", data=form_evil, headers={"X-TRPG-Confirm": "true"})
+        assert r_evil.status == 400
+        assert (await r_evil.json())["error_code"] == "UNSAFE_ARCHIVE_ENTRY"
+
+        # Tampered checksum -> 400
+        form_tamper = FormData()
+        form_tamper.add_field("file", _make_bundle_zip("ui-tamper", "1.0.0", tamper_checksum=True), filename="tamper.zip")
+        r_tamper = await client.post("/api/system/ui-bundle/install", data=form_tamper, headers={"X-TRPG-Confirm": "true"})
+        assert r_tamper.status == 400
+        assert (await r_tamper.json())["error_code"] == "CHECKSUM_MISMATCH"
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_remote_ui_check_download_and_conflict_staging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    from types import SimpleNamespace
+    from src.webui.routes.ui_bundles import UI_BUNDLE_REMOTE_KEY
+    from src.webui.services.system import NoReleaseError, is_newer_version
+    from src.webui.services.ui_bundles import UiBundleRemoteUpdater
+
+    builtin_v2 = tmp_path / "static-v2"
+    builtin_v3 = tmp_path / "static-v3"
+    builtin_v2.mkdir(parents=True)
+    builtin_v3.mkdir(parents=True)
+    (builtin_v3 / "index.html").write_text("<title>Builtin</title>", encoding="utf-8")
+
+    manager = UiBundleManager(tmp_path / "data", builtin_v3)
+    zip_320 = _make_bundle_zip("ui-3.2.0", "3.2.0", index_html="<title>Remote 3.2.0</title>")
+
+    async def fake_fetch_ui(mirrors, repo, include_prerelease, *, proxy_url="", require_ui_prefix=True):
+        return (
+            {
+                "tag_name": "ui-v3.2.0",
+                "name": "UI v3.2.0",
+                "body": "- Crisp update",
+                "html_url": "https://github.com/diceframe/diceframe/releases/tag/ui-v3.2.0",
+                "published_at": "2026-12-14T00:00:00Z",
+                "prerelease": False,
+                "assets": [
+                    {
+                        "name": "DiceFrame-ui-v3.2.0.zip",
+                        "browser_download_url": "https://example.invalid/DiceFrame-ui-v3.2.0.zip",
+                        "size": len(zip_320),
+                    }
+                ],
+            },
+            {"mode": "mirror", "mirror_name": "TestMirror"},
+        )
+
+    class FakeMirrors:
+        async def download_to_file(self, url, dest, *, max_bytes, on_progress=None, resolve=False):
+            Path(dest).write_bytes(zip_320)
+            if on_progress:
+                on_progress(len(zip_320), len(zip_320))
+            return SimpleNamespace(ok=True, mirror_name="TestMirror", error="")
+
+    remote = UiBundleRemoteUpdater(
+        manager,
+        config_state=lambda: {"update_channel": "stable"},
+        fetch_release=fake_fetch_ui,
+        is_newer=is_newer_version,
+        no_release_error_type=NoReleaseError,
+        mirrors=lambda: FakeMirrors(),
+    )
+
+    app = web.Application()
+    app["static_v2_dir"] = builtin_v2
+    app[UI_BUNDLE_MANAGER_KEY] = manager
+    app[UI_BUNDLE_REMOTE_KEY] = remote
+    register_pages(app)
+    register_ui_bundles(app)
+
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    try:
+        # Install 3.1.0 then locally modify it so remote 3.2.0 triggers conflict staging
+        manager.install_zip(_make_bundle_zip("ui-3.1.0", "3.1.0", index_html="<title>Local 3.1.0</title>"))
+        (manager.resolve_active_dir() / "index.html").write_text("<title>AI Edited 3.1.0</title>", encoding="utf-8")
+
+        chk = await (await client.get("/api/system/ui-bundle/check")).json()
+        assert chk["ok"] is True
+        assert chk["update_available"] is True
+        assert chk["latest_version"] == "3.2.0"
+        assert chk["has_local_modifications"] is True
+
+        dl = await (await client.post("/api/system/ui-bundle/download", json={}, headers={"X-TRPG-Confirm": "true"})).json()
+        assert dl["ok"] is True
+
+        # Wait briefly for background download task to hit conflict state
+        for _ in range(30):
+            st = await (await client.get("/api/system/ui-bundle/status")).json()
+            if st["remote_download"]["state"] in {"conflict", "done", "failed"}:
+                break
+            await asyncio.sleep(0.05)
+
+        assert st["remote_download"]["state"] == "conflict"
+        assert st["remote_download"]["needs_conflict_confirm"] is True
+
+        # Confirm backup & apply staged without redownloading
+        applied = await (
+            await client.post("/api/system/ui-bundle/apply-staged", json={"on_conflict": "backup_and_replace"}, headers={"X-TRPG-Confirm": "true"})
+        ).json()
+        assert applied["ok"] is True
+        assert applied["active_id"] == "ui-3.2.0"
+        assert applied["backup_id"] and applied["backup_id"].startswith("custom-backup-")
+        assert "Remote 3.2.0" in await (await client.get("/v3-preview/")).text()
+    finally:
+        await client.close()

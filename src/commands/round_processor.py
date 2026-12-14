@@ -945,6 +945,8 @@ class RoundProcessor:
         instance.set_state_update_recap(response.state_update)
 
         apply_confirmed_items(instance, data)
+        from src.engine.modules import table_chronicle
+        table_chronicle.consume_director_steer(instance)
         apply_puzzle_updates(instance, data)
         combat_requested = apply_ruleset_combat_signal(
             instance, data, runtime, director_proposal_data,

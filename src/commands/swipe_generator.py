@@ -68,7 +68,14 @@ class SwipeGenerator:
     def set_scene_image_hook(self, hook) -> None:
         self._scene_image_hook = hook
 
-    async def generate(self, instance: GameInstance, round_num: int) -> str | None:
+    async def generate(
+        self,
+        instance: GameInstance,
+        round_num: int,
+        *,
+        guidance: str = "",
+        temp_offset: float = 0.0,
+    ) -> str | None:
         """Run the complete historical rewrite under the shared process barrier."""
 
         if instance._process_lock.locked():
@@ -89,7 +96,9 @@ class SwipeGenerator:
                 before.log = deepcopy(instance.log)
                 staged = type(instance).from_dict(deepcopy(instance.to_dict()))
                 staged.log = deepcopy(instance.log)
-                narration, scene_payload = await self._generate_locked(staged, round_num)
+                narration, scene_payload = await self._generate_locked(
+                    staged, round_num, guidance=guidance, temp_offset=temp_offset,
+                )
                 if narration is None:
                     return None
                 if self.get_instance:
@@ -118,7 +127,12 @@ class SwipeGenerator:
                 return narration
 
     async def _generate_locked(
-        self, instance: GameInstance, round_num: int,
+        self,
+        instance: GameInstance,
+        round_num: int,
+        *,
+        guidance: str = "",
+        temp_offset: float = 0.0,
     ) -> tuple[str | None, dict[str, Any] | None]:
         """为指定轮生成一个新 swipe（最多 5 个）。"""
         target_entry = None
@@ -224,10 +238,22 @@ class SwipeGenerator:
             authoritative_events_text=pending_combat_events_text,
         )
 
+        guidance_clean = str(guidance or "").strip()[:240]
+        if guidance_clean:
+            context = (
+                f"{context}\n\n---\n\n"
+                "## One-Shot Narration Style Guidance (This Take Only)\n"
+                "Rewrite the narration of this exact outcome with the following style note "
+                "without changing any dice rolls, mechanical outcomes, or state changes:\n"
+                f"{guidance_clean}"
+            )
+        clamped_offset = max(0.0, min(0.5, float(temp_offset or 0.0)))
+        temperature = min(1.3, 0.9 + clamped_offset)
+
         response = await self.llm_client.call(
             system_prompt=gm_prompt,
             user_message=context,
-            temperature=0.9,
+            temperature=temperature,
             max_tokens=self.narrative_max_tokens,
         )
         response = await repair_malformed_protocol_response(
@@ -236,7 +262,7 @@ class SwipeGenerator:
             system_prompt=gm_prompt,
             user_message=context,
             language=instance.language,
-            temperature=0.9,
+            temperature=temperature,
             max_tokens=self.narrative_max_tokens,
         )
         response.content = normalize_tag_protocol(response.content)
@@ -350,3 +376,112 @@ class SwipeGenerator:
         logger.info("Swipe 生成: round=%d swipe=%d/%d", round_num,
                     len(swipes) + 1, len(swipes) + 1)
         return narration, scene_payload
+
+    async def continue_narration(self, instance: GameInstance, round_num: int) -> str | None:
+        """Extend the latest GM narration in place without advancing round, checks, or state."""
+        if instance._process_lock.locked():
+            return None
+        async with instance._process_lock:
+            if not instance.log:
+                return None
+            target_entry = None
+            for entry in reversed(instance.log):
+                if int(entry.get("round", 0) or 0) == int(round_num):
+                    target_entry = entry
+                    break
+            if target_entry is None or target_entry is not instance.log[-1]:
+                return None
+            existing = str(target_entry.get("gm_response") or "").strip()
+            if not existing:
+                return None
+            rule_ctx = self.prompt.load_swipe_rule_context(instance, self.load_world_template)
+            gm_prompt = self.prompt.compose_gm_prompt(
+                instance, rule_ctx.rule_appendix, world_data=rule_ctx.world_data,
+            )
+            prompt_user = (
+                "Continue the following GM narration seamlessly from where it stopped. "
+                "Write only the continuation prose (1-2 concise paragraphs). "
+                "Do not repeat earlier sentences, do not advance to a new turn, "
+                "do not ask for new dice rolls, and do not output state tags.\n\n"
+                f"{existing}"
+            )
+            response = await self.llm_client.call(
+                system_prompt=gm_prompt,
+                user_message=prompt_user,
+                temperature=0.85,
+                max_tokens=max(240, min(600, int(self.narrative_max_tokens or 600))),
+            )
+            addition = str(getattr(response, "content", "") or "")
+            if "---" in addition:
+                addition = addition.split("---", 1)[0]
+            addition = sanitize_narration(addition).strip()
+            if not addition:
+                return existing
+            merged = f"{existing}\n\n{addition}"
+            target_entry["gm_response"] = merged
+            swipes = target_entry.get("swipes")
+            if isinstance(swipes, list) and swipes:
+                cur_idx = int(target_entry.get("current_swipe") or 0)
+                if 0 <= cur_idx < len(swipes):
+                    swipes[cur_idx] = merged
+            if self.save_instance is not None:
+                await self.save_instance(instance)
+            return merged
+
+    async def edit_narration(self, instance: GameInstance, round_num: int, text: str) -> str | None:
+        """Edit the GM narration text for a round without altering rolls or authoritative state."""
+        cleaned = str(text or "").strip()
+        if not cleaned or instance._process_lock.locked():
+            return None
+        async with instance._process_lock:
+            target_entry = None
+            for entry in reversed(instance.log):
+                if int(entry.get("round", 0) or 0) == int(round_num):
+                    target_entry = entry
+                    break
+            if target_entry is None:
+                return None
+            cleaned = sanitize_narration(cleaned)
+            target_entry["gm_response"] = cleaned
+            swipes = target_entry.get("swipes")
+            if isinstance(swipes, list) and swipes:
+                cur_idx = int(target_entry.get("current_swipe") or 0)
+                if 0 <= cur_idx < len(swipes):
+                    swipes[cur_idx] = cleaned
+            if self.save_instance is not None:
+                await self.save_instance(instance)
+            return cleaned
+
+    async def draft_party_backstory(self, instance: GameInstance, current: str = "") -> str:
+        """Synthesize a concise shared party backstory draft from existing characters (not persisted)."""
+        lines: list[str] = []
+        for player in (instance.players or {}).values():
+            name = str(getattr(player, "character_name", "") or "").strip()
+            sheet = getattr(player, "character_sheet", None) or {}
+            if not isinstance(sheet, dict):
+                sheet = {}
+            bg = str(sheet.get("background") or sheet.get("backstory") or sheet.get("bio") or "").strip()
+            role = " / ".join(
+                str(sheet.get(k) or "").strip()
+                for k in ("race", "class", "occupation")
+                if str(sheet.get(k) or "").strip()
+            )
+            if name:
+                lines.append(f"- {name}" + (f" ({role})" if role else "") + (f": {bg[:240]}" if bg else ""))
+        if not lines:
+            return str(current or "").strip()
+        lang_hint = "Write in Simplified Chinese." if str(instance.language or "").startswith("zh") else f"Write in language: {instance.language or 'en'}."
+        prompt = (
+            f"Draft a concise shared party backstory (2-4 sentences, <= 220 words) explaining how these "
+            f"characters met and why they travel together. {lang_hint} Return only the draft text.\n\n"
+            + "\n".join(lines)
+        )
+        if str(current or "").strip():
+            prompt += f"\n\nExisting notes to incorporate:\n{str(current).strip()[:300]}"
+        response = await self.llm_client.call(
+            system_prompt="You are a concise tabletop RPG co-writer.",
+            user_message=prompt,
+            temperature=0.8,
+            max_tokens=400,
+        )
+        return sanitize_narration(str(getattr(response, "content", "") or "")).strip()[:800]
