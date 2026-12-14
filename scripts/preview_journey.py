@@ -178,9 +178,24 @@ def _print(report: dict[str, Any]) -> None:
         f"  table: {table['ref']} ({table['source'] or 'built-in'}) "
         f"environment={table['environment']}"
     )
+    composed = report.get("composed") or {}
+    if composed:
+        print(
+            f"  composed: environment={composed['environment']} "
+            f"layers={' -> '.join(composed['layers'])}"
+        )
+        for row in composed["rows"]:
+            low, high = row["roll"]
+            moment = f" ({row['when']['time']})" if row.get("when") else ""
+            print(
+                f"    {row['tier']} {low:>3}-{high:<3} {row['layer']:<6} "
+                f"{row['id']}{moment}"
+            )
     print(f"  gate: rolled={report['rolled']} triggered={report['triggered']}")
-    for event in report["events"]:
-        print(f"    segment {event['segment']}: {event['id']} -- {event['premise'][:70]}")
+    halt = report.get("halt")
+    if halt:
+        scene = halt.get("scene") or {}
+        print(f"  halt: {scene.get('id', '?')} -- {str(scene.get('premise') or '')[:70]}")
     for gap in report["gaps"]:
         print(f"  gap: {gap['code']}: {gap['message']}")
 

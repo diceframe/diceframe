@@ -28,7 +28,17 @@ from .budget import (
     tier_for_label,
     verdict_of,
 )
+from .composition import (
+    ComposedRow,
+    ComposedTable,
+    TableLayer,
+    builtin_covers,
+    builtin_environments,
+    compose_journey_table,
+    compose_table,
+)
 from .events import (
+    DEFAULT_ENVIRONMENT,
     EVENT_TABLE_ID,
     EVENT_TABLE_KIND,
     MAX_EVENT_MINUTES,
@@ -68,12 +78,15 @@ from .tables import (
 
 __all__ = [
     "DIFFICULTIES",
+    "DEFAULT_ENVIRONMENT",
     "EVENT_TABLE_ID",
     "EVENT_TABLE_KIND",
     "LABEL_TIERS",
     "MAX_EVENT_MINUTES",
     "PROTECTED_DESTINATIONS",
     "TIERS",
+    "ComposedRow",
+    "ComposedTable",
     "EncounterAgain",
     "EncounterBudget",
     "EncounterBudgetError",
@@ -94,9 +107,14 @@ __all__ = [
     "PeerBounds",
     "StagedEncounter",
     "TableEntry",
+    "TableLayer",
     "TriggerDecision",
     "Verdict",
     "average_of",
+    "builtin_covers",
+    "builtin_environments",
+    "compose_journey_table",
+    "compose_table",
     "creature_xp",
     "danger_level",
     "difficulty_of",

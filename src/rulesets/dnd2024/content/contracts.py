@@ -285,10 +285,12 @@ def validate_event_table(record: Any) -> dict[str, Any]:
     """Validate one module road-event table by building the runtime's own table.
 
     The rows are checked by ``EncounterTable.from_entity`` and not by a copy of its
-    rules: coverage (every d100 result must name a row), duplicate rolls,
-    ``minutes`` bounds and the ``road.`` fact namespace all live there, and a
-    second implementation would drift until a table validates here and throws
-    mid-journey.
+    rules: overlapping unconditional rolls, ``minutes`` bounds and the ``road.``
+    fact namespace all live there, and a second implementation would drift until
+    a table validates here and throws mid-journey.  One source table is a layer
+    and may leave d100 slots for a lower layer (the ruleset's ``default``
+    environment); coverage of all 1..100 is checked on the *composed* table by
+    the journey validator and selector, where the layers are known.
 
     Beyond the runtime's own checks this contract refuses one thing the engine
     would only discover by silence: a declared tier band that no environment

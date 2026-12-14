@@ -66,18 +66,41 @@ def test_a_reference_to_a_table_nobody_ships_is_an_issue(tmp_path: Path) -> None
     assert "missing_table" in report["issues"][0]["actual"]
 
 
-def test_a_table_with_a_hole_in_d100_blocks_the_module(tmp_path: Path) -> None:
+def test_a_module_table_may_leave_rolls_for_the_common_layer(tmp_path: Path) -> None:
+    """单张来源表可以不满：第 12 格由内核 default 层填，不阻止模组。"""
+
     module = _copy(tmp_path)
     path = module / "packs" / "dnd2024" / "harbor-events.json"
     record = json.loads(path.read_text(encoding="utf-8"))
     rows = record["environments"]["coastal_road"]["1-4"]
-    rows[0]["roll"] = [1, 11]  # 12 格没人写
+    rows[0]["roll"] = [1, 11]  # 12 格模组没写，留给 common
+    path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    report = validate_module(module)
+
+    assert report["ok"] is True, report
+    assert report["issues"] == []
+
+
+def test_a_tier_the_stack_cannot_cover_is_a_journey_issue(tmp_path: Path) -> None:
+    """模组加了内核没有的 5-10 档却只写一行：合成后不满，校验必须拒绝。"""
+
+    module = _copy(tmp_path)
+    path = module / "packs" / "dnd2024" / "harbor-events.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["tiers"].append({"id": "5-10", "levels": [5, 10]})
+    record["environments"]["coastal_road"]["5-10"] = [
+        {"roll": [1, 10], "id": "high_road_only", "premise": "A troll on the bridge."},
+    ]
     path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
 
     report = validate_module(module)
 
     assert report["ok"] is False
-    assert any("uncovered" in error for error in report["errors"])
+    issue = report["issues"][0]
+    assert issue["code"] == "journey_table_incomplete"
+    assert issue["path"] == "maps/definitions/harbor-route.json:journey.event_table_ref"
+    assert "uncovered" in issue["actual"]
 
 
 def _args(module: Path, **overrides) -> argparse.Namespace:
@@ -98,6 +121,17 @@ def test_the_preview_runs_the_reference_module() -> None:
     assert report["route"]["miles"] == 3.0
     assert report["table"]["ref"] == "event_table:harbor_road_events"
     assert report["table"]["environment"] == "coastal_road"
+
+
+def test_the_preview_prints_the_compiled_table(capsys) -> None:
+    from scripts.preview_journey import _print
+
+    _print(build_report(_args(REFERENCE)))
+
+    output = capsys.readouterr().out
+    assert "[OK]" in output
+    assert "composed: environment=coastal_road layers=common -> module" in output
+    assert "module gulls_over_the_wall" in output
 
 
 def test_the_preview_is_reproducible_and_honours_the_clock() -> None:
@@ -130,12 +164,13 @@ def test_the_preview_refuses_a_table_that_does_not_load(tmp_path: Path) -> None:
     module = _copy(tmp_path)
     path = module / "packs" / "dnd2024" / "harbor-events.json"
     record = json.loads(path.read_text(encoding="utf-8"))
-    record["environments"]["coastal_road"]["1-4"][0]["roll"] = [1, 11]
+    rows = record["environments"]["coastal_road"]["1-4"]
+    rows[0]["roll"] = [1, 20]  # 无条件行重叠：同一层里没有 when 的两行占同一格
     path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
 
     report = build_report(_args(module))
 
     assert report["ok"] is False
     assert report["code"] == "catalog_invalid"
-    assert "uncovered" in report["error"]
+    assert "overlap" in report["error"]
     assert report["module"] == "starter-adventure"
