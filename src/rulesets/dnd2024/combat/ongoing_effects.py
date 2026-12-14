@@ -180,6 +180,20 @@ def stamp_persistent_effect(
         # 都另算），所以写进事件让视图讲清"它在发亮"，而不是发明一套判定。
         # 贴在 `condition.applied` 上，光就随状态一起消失，不需要第二个时钟。
         applied["bright_light_radius"] = int(radius)
+    hazard = entry.get("hit_extra_damage")
+    if isinstance(hazard, dict):
+        # S0-SP10：状态给每一次命中加的骰（Divine Favor）。骰式**原样搬进实例**：
+        # 读它的地方是每一次攻击命中，那里没有 spell 可查；而这张状态不随槽位
+        # 变化（Divine Favor 在 2024 与 2014 都没有 higher-level 条目），所以
+        # "烤成字符串"就是照抄声明——升环公式在这里没有位置，别为一个不存在的
+        # 升环留一条没人走的支路。
+        applied["hit_extra_damage"] = {
+            "dice": str(hazard.get("dice") or ""),
+            "damage_type": str(hazard.get("damage_type") or ""),
+            "attack_kinds": [str(kind) for kind in hazard.get("attack_kinds") or ()],
+            # 谁给的：命中抬头的 `owner_ref` 用它，和猎手印记一样是 `spell:` 引用。
+            "source_ref": str(entry.get("source_ref") or ""),
+        }
 
 
 def drop_world_clock_conditions(

@@ -132,14 +132,20 @@ function pickLightPreset(color: string) {
               <option :value="2">{{ copy.doorSecret }}</option>
             </select>
           </label>
-          <label>{{ copy.doorState }}
-            <select :value="wall.door_state" data-testid="editor-wall-door-state" @change="setNumber('door_state', $event)">
-              <option :value="0">{{ copy.doorClosed }}</option>
-              <option :value="1">{{ copy.doorOpen }}</option>
-              <option :value="2">{{ copy.doorLocked }}</option>
-            </select>
-          </label>
         </div>
+        <!-- The engine reads exactly two channels off a wall; sound and light
+             have no consumer yet and are left unwritten. -->
+        <div class="editor-check-row">
+          <label class="editor-check"><input type="checkbox" :checked="wall.restrictions.move > 0" data-testid="editor-wall-blocks-movement" @change="setChecked('blocks_movement', $event)"> {{ copy.wallBlocksMovement }}</label>
+          <label class="editor-check"><input type="checkbox" :checked="wall.restrictions.sight > 0" data-testid="editor-wall-blocks-sight" @change="setChecked('blocks_sight', $event)"> {{ copy.wallBlocksSight }}</label>
+        </div>
+        <label v-if="wall.door > 0" class="editor-field-block">{{ copy.doorState }}
+          <select :value="wall.door_state" data-testid="editor-wall-door-state" @change="setNumber('door_state', $event)">
+            <option :value="0">{{ copy.doorClosed }}</option>
+            <option :value="1">{{ copy.doorOpen }}</option>
+            <option :value="2">{{ copy.doorLocked }}</option>
+          </select>
+        </label>
       </template>
 
       <template v-else-if="light">

@@ -208,3 +208,31 @@ def test_the_preview_charges_what_the_walk_charges() -> None:
     # 12 英里 = 240 分钟；已走 4.5 英里，只剩 7.5 英里 = 150 分钟。
     assert minutes(dict(base)) == 240
     assert minutes({**base, "resume": resume}) == 150
+
+
+def test_a_second_halt_on_the_same_edge_accumulates_walked_miles() -> None:
+    """同一条边上续行后再次中途停走，必须累加前一段已走里程，不能覆盖归零。"""
+
+    from src.rulesets.dnd2024.exploration.journey import TravelPlan
+
+    plan = plan_journey(
+        _line(), "beacon", "mill",
+        resume={"from": "beacon", "to": "mill", "walked_miles": 4.5},
+    )
+    assert plan is not None
+    # 剩 7.5 英里 = 150 分钟（3 mph）；再走 60 分钟 = 3.0 英里，累计 7.5 英里。
+    travel_plan = TravelPlan(
+        actor_id="player:u1", origin="beacon", destination="mill",
+        route=plan.nodes, surfaces=plan.surfaces, miles=plan.miles,
+        minutes=plan.minutes, segments=1, transport="foot", pace="normal",
+        marker="mill", start_minutes=0, party=("u1",),
+        node_minutes=plan.node_minutes, node_march=plan.node_march,
+        node_miles=plan.node_miles, camps=plan.camps,
+        resume_walked_miles=plan.resume_walked_miles,
+    )
+    edge = travel_plan.edge_at(60)
+    assert edge == {
+        "from": "beacon", "to": "mill",
+        "walked_miles": 7.5, "walked_minutes": 60,
+    }
+

@@ -14,7 +14,7 @@
     "degraded_display"
   ],
   "expected_warnings": [
-    "scene.walls: converted for display; movement and line of sight rules do not use them in this phase",
+    "scene.walls: imported as scene data; whether a wall blocks movement or sight is decided by the ruleset, not by the import",
     "scene.lights: converted for display; lighting rules do not use them in this phase"
   ],
   "expected_unknown_fields": [

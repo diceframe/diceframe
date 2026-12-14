@@ -772,9 +772,8 @@ def _write_world(
         if at_ref and at_ref in route:
             landed = at_ref
             route = route[: route.index(at_ref) + 1]
-    # ``minutes`` already folds in the road incidents' own cost: the resolver
-    # counted them into the receipt, and adding them here again would bill the
-    # party twice for the same ford.
+    # ``minutes`` is the walked portion billed by the resolver (truncated to
+    # ``halt["at"]`` when stopped; scene cost is settled when the party resumes).
     minutes = int(leg["minutes"])
     party = [str(item) for item in getattr(instance, "players", {})]
     start = clock_to_minutes(world_clock(getattr(instance, "world_state", None)))

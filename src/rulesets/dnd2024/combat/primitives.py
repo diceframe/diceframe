@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 
@@ -316,6 +316,34 @@ def rider_attack_kind(weapon: dict[str, Any]) -> str:
     if bool(weapon.get("unarmed")):
         return "unarmed_strike"
     return "ranged_weapon" if bool(weapon.get("ranged")) else "melee_weapon"
+
+
+#: 一条"命中附伤"声明可以点名的攻击种类。取值就是 `rider_attack_kind` 能返回的
+#: 三种，再加上家族名 `weapon`（近战与远程都算，徒手不算）。
+#:
+#: 与 `features/validation.py` 的 `_RIDER_ATTACK_KINDS` 同一个词汇表，但**没有**
+#: 合并成一份：那份属于特性目录，特性包不 import combat 包，反向引入会多一条
+#: 依赖边去换一个四元组。合并留给"特性目录与战斗目录共用词汇"的那一片。
+ATTACK_KINDS = frozenset({
+    "weapon", "melee_weapon", "ranged_weapon", "unarmed_strike",
+})
+
+
+def attack_kind_matches(declared: Collection[str], kind: str) -> bool:
+    """这次攻击是否落在声明的种类里（四条命中附伤共用一条判据）。
+
+    ``weapon`` 是家族名而不是某一种武器：它覆盖近战与远程，但**不**覆盖徒手
+    ——"attacks with weapons" 在规则里从不包括 Unarmed Strike。声明为空表示
+    这条附伤没有任何一次命中成立，所以是 ``False`` 而不是"全匹配"。
+    """
+
+    if not declared:
+        return False
+    if kind in declared:
+        return True
+    return "weapon" in declared and kind != "unarmed_strike"
+
+
 INTENT_TYPES = frozenset({
     "encounter.ready", "encounter.unready", "combat.start", "combat.end", "combat.message",
     # GM 撤销一次待确认的遭遇请求。请求只在等 GM 点头；在点头或摇头之前，
@@ -324,6 +352,9 @@ INTENT_TYPES = frozenset({
     # C2A：GM 声明某个目标当前处于什么掩护等级（剧场模式）。
     "combat.set_cover",
     "combat.set_obscurement",
+    # S0-GEO7 E5：GM 在战斗中途开关一扇门。门是场地事实而不是谁的回合动作，
+    # 所以它读的是墙的稳定身份（canonical_id），不是坐标。
+    "combat.set_door",
     # G16：GM 裁定原语——施加/移除规则书里的状态。法术/特性/物品自己产生的
     # 效应不在施加范围内，但 GM 可以移除它们（清理动作）。
     "gm_condition",

@@ -8,3 +8,6 @@
   condition_arguments_invalid: "action 必须是 apply 或 remove，且 condition 不能为空"
   condition_catalog_unavailable: "该规则集没有可供主持人施加的状态"
   unknown_condition: "%{condition} 不是规则书中的状态"
+  door_gm_only: "只有主持人可以开关门"
+  door_combat_inactive: "只有在战斗中才能开关门"
+  door_not_found: "%{wall} 不是本局棋盘上的一扇门"

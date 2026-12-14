@@ -882,6 +882,11 @@ class CombatValidationMixin(
             else:
                 raise CombatIntentError("obscurement target must be a combat actor")
             return
+        if intent_type == "combat.set_door":
+            # 门是场地事实而不是谁的回合动作，所以校验住在移动 mixin：
+            # 它改的是"能不能走过去"的答案。
+            self._validate_set_door(combat, intent, submitted_by, gm_uid)
+            return
         if intent_type == "gm_condition":
             # 状态是规则书事实，所以只有 GM 能裁定；客户端提交的是状态 id
             # 与动作，永远不是"这个状态会做什么"（那由 catalog 解释器回答）。

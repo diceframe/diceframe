@@ -400,6 +400,75 @@ def test_typed_placeables_use_diceframe_names_and_keep_the_rest_as_residual() ->
     assert report.level is ConversionLevel.DEGRADED_DISPLAY
 
 
+def test_a_v12_wall_keeps_the_strength_foundry_means() -> None:
+    """``CONST.WALL_SENSE_TYPES``: 20 is "normal", and it has to survive import.
+
+    Every earlier sample spelled the channels as 0 / 1 / 2, which is why the
+    contract could cap them at 3 without anyone noticing: a real v12 export says
+    20, was judged outside the known range, and was neutralised to 0 -- so every
+    wall in every imported scene quietly stopped blocking. This fixture pins the
+    value vocabulary rather than the field names (no real export was available
+    to compare those against).
+    """
+
+    raw = _load_json(FIXTURES / "v14" / "scene" / "scene_wall_strength.json")
+    document, report = import_scene(raw, source_version="v14")
+    walls = document["placeables"]["walls"]
+
+    assert _by_external_id(walls, "wallNave00000001")["restrictions"] == {
+        "move": 20, "sight": 20, "sound": 20, "light": 20,
+    }
+    # A hedge blocks sight only; a wall of force blocks movement only. The two
+    # channels have to arrive separately or neither material can be expressed.
+    assert _by_external_id(walls, "wallNave00000002")["restrictions"] == {
+        "move": 0, "sight": 20, "sound": 0, "light": 0,
+    }
+    assert _by_external_id(walls, "wallNave00000004")["restrictions"] == {
+        "move": 20, "sight": 0, "sound": 0, "light": 0,
+    }
+
+    # A door keeps all four channels whether it stands open or shut: opening is a
+    # state, not a rewrite of the wall. The combat overlay rests on exactly this.
+    shut = _by_external_id(walls, "wallNave00000003")
+    assert (shut["door"], shut["door_state"]) == (1, 0)
+    assert shut["restrictions"]["move"] == 20
+    held = _by_external_id(walls, "wallNave00000005")
+    assert (held["door"], held["door_state"]) == (1, 1)
+    assert held["restrictions"]["move"] == 20
+
+    # A normal wall is not an unknown value: nothing about it may be degraded.
+    assert report.level is ConversionLevel.CONVERTIBLE
+    assert [issue.path for issue in report.issues if "restrictions" in issue.path] == []
+
+
+def test_the_import_does_not_claim_what_the_ruleset_decides() -> None:
+    """The compat layer does not know which ruleset will read the scene.
+
+    It used to warn that walls were display data and that movement and sight
+    rules ignored them -- true before a wall could block, false afterwards, and
+    shown to whoever imported a scene. A wall now arrives as scene data; whether
+    it blocks is the ruleset's answer, so this layer must not answer at all.
+    """
+
+    raw = _load_json(FIXTURES / "v14" / "scene" / "scene_wall_strength.json")
+    _document, report = import_scene(raw, source_version="v14")
+
+    wall_warnings = [w for w in report.warnings if w.startswith("scene.walls")]
+    assert len(wall_warnings) == 1
+    assert "decided by the ruleset" in wall_warnings[0]
+    assert "do not use them" not in wall_warnings[0]
+
+    # A scene with neither walls nor lights has nothing to say about either.
+    _empty, empty_report = import_scene(
+        _load_json(FIXTURES / "v14" / "scene" / "scene_minimal.json"),
+        source_version="v14",
+    )
+    assert [
+        w for w in empty_report.warnings
+        if w.startswith(("scene.walls", "scene.lights"))
+    ] == []
+
+
 def test_unknown_wall_vocabulary_is_preserved_and_never_interpreted() -> None:
     _raw, document, report = _typed_placeables_fixture("v14")
 
@@ -577,3 +646,54 @@ def test_scene_entity_is_an_adventure_entity_envelope() -> None:
     assert entity["name"] == "Plaza"
     assert entity["spec"] == PORTABLE_SCENE_SCHEMA
     assert entity["tactical_scene"] == document
+
+
+def test_a_normal_wall_level_from_v12_is_kept_not_neutralised() -> None:
+    """FVTT restricts walls with 0/10/20/30/40, not with 0..3.
+
+    ``20`` is "normal" -- an ordinary solid wall, the value every real export
+    carries. Bounding at 3 judged it outside the known range, moved it to
+    ``extensions`` and returned 0, and 0 is what downstream reads as "this
+    wall does not block": the stone wall survived the import only as scenery.
+    """
+
+    raw = deepcopy(_load_json(FIXTURES / "v14" / "scene" / "scene_core.json"))
+    raw["walls"] = [{
+        "_id": "wallSolid0000001", "c": [0, 0, 1200, 0], "dir": 0,
+        "door": 0, "ds": 0, "move": 20, "sight": 20, "sound": 20, "light": 20,
+        "threshold": {"light": 0, "sight": 0, "sound": 0, "attenuation": False},
+    }]
+
+    document, report = import_scene(raw, source_version="v14")
+
+    wall = _by_external_id(document["placeables"]["walls"], "wallSolid0000001")
+    assert wall["restrictions"] == {
+        "move": 20, "sight": 20, "sound": 20, "light": 20,
+    }
+    # `threshold` is still opaque and stays in extensions; the four restriction
+    # levels are what must not be reinterpreted as "unknown".
+    assert not {"move", "sight", "sound", "light"} & set(wall["extensions"])
+    degraded = {
+        issue.path for issue in report.issues
+        if issue.level is ConversionLevel.DEGRADED_DISPLAY
+    }
+    assert not {
+        path for path in degraded
+        if path.rsplit(".", 1)[-1] in {"move", "sight", "sound", "light"}
+    }
+
+
+def test_a_zero_wall_level_is_still_not_blocking() -> None:
+    """Widening the bound must not turn "none" into a blocking wall."""
+
+    raw = deepcopy(_load_json(FIXTURES / "v14" / "scene" / "scene_core.json"))
+    raw["walls"] = [{
+        "_id": "wallOpen00000001", "c": [0, 0, 1200, 0], "dir": 0,
+        "door": 0, "ds": 0, "move": 0, "sight": 0, "sound": 0, "light": 0,
+        "threshold": {"light": 0, "sight": 0, "sound": 0, "attenuation": False},
+    }]
+
+    document, _report = import_scene(raw, source_version="v14")
+
+    wall = _by_external_id(document["placeables"]["walls"], "wallOpen00000001")
+    assert wall["restrictions"] == {"move": 0, "sight": 0, "sound": 0, "light": 0}

@@ -581,17 +581,28 @@ def _scene_grid_start(
         raise _SceneBoardError("the bound scene has no complete grid cells")
     distance = float(grid.get("distance") or 0.0)
     cell_size = int(round(distance)) if distance > 0 else 5
-    walls: list[dict[str, float]] = []
-    for wall in (document["placeables"].get("walls") or {}).values():
+    walls: list[dict[str, Any]] = []
+    for key, wall in (document["placeables"].get("walls") or {}).items():
         restrictions = wall.get("restrictions") or {}
-        if int(restrictions.get("move", 0) or 0) == 0:
-            continue
         endpoints = wall.get("endpoints") or {}
         walls.append({
+            # The wall's stable identity, not its coordinates: a GM can drag an
+            # endpoint mid-campaign, and a door state must survive that.
+            "id": str(wall.get("canonical_id") or key),
             "x0": float(endpoints["x0"]) / cell_px,
             "y0": float(endpoints["y0"]) / cell_px,
             "x1": float(endpoints["x1"]) / cell_px,
             "y1": float(endpoints["y1"]) / cell_px,
+            # 装配层不解释墙的语义，只回答「零不零」。FVTT 把 restriction 存成
+            # 0/10/20/30/40（v12）或 0/1/2（早期导出），两套语汇唯一的共同点
+            # 是「零 = 不挡」，所以归零在这一处发生，引擎往后只认布尔。
+            "blocks_movement": int(restrictions.get("move", 0) or 0) != 0,
+            "blocks_sight": int(restrictions.get("sight", 0) or 0) != 0,
+            # 门同样保留原始整数：`door` 是类型（0 无 / 1 门 / 2 暗门），
+            # `door_state` 是状态（0 关 / 1 开 / 2 锁）。把它们变成词是
+            # `normalize_board` 的事，那一步才知道「开」意味着四通道归零。
+            "door": int(wall.get("door", 0) or 0) != 0,
+            "door_state": int(wall.get("door_state", 0) or 0),
         })
     positions: dict[str, dict[str, Any]] = {}
     for token in (document["placeables"].get("tokens") or {}).values():

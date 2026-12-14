@@ -43,6 +43,7 @@ from .check_modes import (
     HUNTERS_MARK_REF,
     condition_check_bonus_rolls,
     condition_flags,
+    effective_speed,
     owned_mark,
 )
 from src.rulesets.dnd2024.features.attack_declarations import (
@@ -113,6 +114,7 @@ class CombatSpellResolutionMixin:
         ) -> list[dict[str, Any]]: ...
         def _cover_record(
             self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
+            *, observer_id: str = "",
         ) -> dict[str, Any]: ...
         def _cover_save_bonus(
             self, instance: Any, combat: dict[str, Any], target: dict[str, Any],
@@ -859,7 +861,9 @@ class CombatSpellResolutionMixin:
                 )
                 # 法术攻击同样对着被掩蔽的 AC：掩蔽是目标的位置事实，不是
                 # 武器攻击的特例。
-                cover = self._cover_record(instance, combat, target)
+                cover = self._cover_record(
+                    instance, combat, target, observer_id=actor_id,
+                )
                 total = roll + bonus + check_bonus + sundering_bonus
                 target_ac = effective_armor_class(target) + int(
                     cover["armor_class_bonus"]
@@ -1369,6 +1373,21 @@ class CombatSpellResolutionMixin:
                 # 标记类法术也走这条分支：它们不造成伤害、不施加条件，只把
                 # "谁是我的目标"写进施法者的专注实例（已在上方落地）。
                 succeeded = True
+                if effect.get("cast_dash"):
+                    # S0-SP10：原文第一句是"You take the Dash action"。施法本身
+                    # 花了附赠动作，所以这一次必须白给——否则规则被吃掉一半。
+                    # 速度取施放**当刻**的 `effective_speed`。注意此刻新状态还没
+                    # 落进 `conditions`（`condition.applied` 在这之后才发），所以
+                    # 量到的是施放**之前**那份：Expeditious Retreat 自己不改速度，
+                    # 两者相等；哪天有一条状态同时给速度和 Dash，就得先落地再量。
+                    events.append({
+                        "type": "dnd2024.movement.granted", "actor_id": target_id,
+                        "amount": effective_speed(
+                            self.catalog.conditions,
+                            target.get("conditions") or {},
+                            int(target.get("speed", 0) or 0),
+                        ),
+                    })
             # S0-SP2：`condition` 可以是字符串，也可以是 {choices, picked} 对象
             # ——二选一的法术（Blindness/Deafness）只能这样表达。
             declared = effect.get("condition")

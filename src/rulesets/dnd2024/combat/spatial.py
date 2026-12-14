@@ -22,6 +22,24 @@ from copy import deepcopy
 from typing import Any, Iterable, Mapping
 
 from .diagonal import FLAT, step_extra_cells
+from .spatial_walls import (
+    DOOR_STATES,
+    WALL_CHANNELS,
+    SpatialError,
+    _anchor,
+    _blocks_on_channel,
+    _board_door_state,
+    _board_flag,
+    _effective_door_state,
+    _normalised_doors,
+    _on_segment,
+    _orientation,
+    _segments_cross,
+    door_overrides,
+    first_blocking_wall,
+    point_as_position,
+    wall_blocks,
+)
 
 POSITION_MODE_GRID = "grid"
 DEFAULT_CELL_SIZE_FT = 5
@@ -30,14 +48,6 @@ _MAX_FOOTPRINT = 64
 _NEIGHBORS = tuple(
     (dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)
 )
-
-
-class SpatialError(ValueError):
-    """A grid move or board input was refused; ``code`` is stable."""
-
-    def __init__(self, code: str, message: str) -> None:
-        super().__init__(f"{code}: {message}")
-        self.code = code
 
 
 def is_grid(combat: Mapping[str, Any]) -> bool:
@@ -82,15 +92,44 @@ def normalize_board(raw: Any) -> dict[str, Any]:
     walls_raw = raw.get("walls") or []
     if not isinstance(walls_raw, list):
         raise SpatialError("INVALID_BOARD", "board.walls must be an array")
-    walls: list[dict[str, float]] = []
+    walls: list[dict[str, Any]] = []
     for index, wall in enumerate(walls_raw):
         if not isinstance(wall, Mapping):
             raise SpatialError("INVALID_BOARD", f"board.walls[{index}] must be an object")
         walls.append({
+            "id": str(wall.get("id") or ""),
             "x0": _finite(wall.get("x0"), "INVALID_BOARD", f"walls[{index}].x0"),
             "y0": _finite(wall.get("y0"), "INVALID_BOARD", f"walls[{index}].y0"),
             "x1": _finite(wall.get("x1"), "INVALID_BOARD", f"walls[{index}].x1"),
             "y1": _finite(wall.get("y1"), "INVALID_BOARD", f"walls[{index}].y1"),
+            # A wall that reached the board has already been decided to be a
+            # wall: a hand-written board names coordinates only, and the scene
+            # route carries every wall the GM placed, blocked or not. So both
+            # defaults are "blocks", which is what those two routes mean.
+            #
+            # `blocks_sight` defaults with `blocks_movement`, not against it,
+            # because of the boards that predate the channel: until this slice
+            # `wall_blocks` gave one answer for every wall, so a board naming
+            # four coordinates was blocking sight as well. A missing key is
+            # that old board, and it is replayed by `apply_started` on every
+            # event reduce -- answering "does not block" here would let an
+            # archer shoot through stone the moment an old save is reloaded.
+            # A wall that really stops nothing (Wall of Force, a curtain) says
+            # so, and the scene route always says so explicitly.
+            "blocks_movement": _board_flag(
+                wall.get("blocks_movement"),
+                f"walls[{index}].blocks_movement", default=True,
+            ),
+            "blocks_sight": _board_flag(
+                wall.get("blocks_sight"),
+                f"walls[{index}].blocks_sight", default=True,
+            ),
+            "door": _board_flag(
+                wall.get("door"), f"walls[{index}].door", default=False,
+            ),
+            "door_state": _board_door_state(
+                wall.get("door_state"), f"walls[{index}].door_state",
+            ),
         })
     return {
         "id": scene_ref,
@@ -282,60 +321,6 @@ def position_delta(combat: Mapping[str, Any], event: Mapping[str, Any]) -> int:
     return int(event.get("distance") or 0)
 
 
-def _anchor(position: Mapping[str, Any]) -> tuple[float, float]:
-    footprint = position.get("footprint") or {}
-    return (
-        float(position.get("x", 0) or 0) + float(footprint.get("w", 1) or 1) / 2.0,
-        float(position.get("y", 0) or 0) + float(footprint.get("h", 1) or 1) / 2.0,
-    )
-
-
-def _orientation(ax: float, ay: float, bx: float, by: float, cx: float, cy: float) -> float:
-    return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-
-
-def _on_segment(ax: float, ay: float, bx: float, by: float, cx: float, cy: float) -> bool:
-    return (
-        min(ax, bx) <= cx <= max(ax, bx)
-        and min(ay, by) <= cy <= max(ay, by)
-    )
-
-
-def _segments_cross(
-    ax: float, ay: float, bx: float, by: float,
-    cx: float, cy: float, dx: float, dy: float,
-) -> bool:
-    o1 = _orientation(ax, ay, bx, by, cx, cy)
-    o2 = _orientation(ax, ay, bx, by, dx, dy)
-    o3 = _orientation(cx, cy, dx, dy, ax, ay)
-    o4 = _orientation(cx, cy, dx, dy, bx, by)
-    if (o1 > 0) != (o2 > 0) and (o3 > 0) != (o4 > 0):
-        return True
-    if o1 == 0 and _on_segment(ax, ay, bx, by, cx, cy):
-        return True
-    if o2 == 0 and _on_segment(ax, ay, bx, by, dx, dy):
-        return True
-    if o3 == 0 and _on_segment(cx, cy, dx, dy, ax, ay):
-        return True
-    if o4 == 0 and _on_segment(cx, cy, dx, dy, bx, by):
-        return True
-    return False
-
-
-def wall_blocks(board: Mapping[str, Any], start: Mapping[str, Any], end: Mapping[str, Any]) -> bool:
-    """Whether the straight segment between two anchors crosses a wall."""
-
-    ax, ay = _anchor(start)
-    bx, by = _anchor(end)
-    for wall in board.get("walls") or []:
-        if _segments_cross(
-            ax, ay, bx, by,
-            float(wall["x0"]), float(wall["y0"]), float(wall["x1"]), float(wall["y1"]),
-        ):
-            return True
-    return False
-
-
 def move_cost_ft(
     combat: Mapping[str, Any], actor_id: str, target: Mapping[str, Any],
 ) -> int:
@@ -432,7 +417,9 @@ def check_move(
                 "GRID_MOVE_CELL_OCCUPIED",
                 f"target cell {cell} is occupied by {claimed[cell]}",
             )
-    if wall_blocks(board, start, target):
+    if wall_blocks(
+        board, start, target, channel="move", doors=door_overrides(combat),
+    ):
         raise SpatialError("GRID_MOVE_BLOCKED_BY_WALL", "a wall blocks this move")
     cost = move_cost_ft(combat, actor_id, target)
     # S0-MM9C：一段位移可以"走 30 尺只扣 10 尺"。`charge_ft` 是实际扣费，
@@ -523,9 +510,21 @@ def view(combat: Mapping[str, Any]) -> dict[str, Any]:
     """The grid portion of one gameplay view (board + one authority per actor)."""
 
     board = combat.get("board")
+    overrides = door_overrides(combat)
+    projected = dict(board) if isinstance(board, Mapping) else None
+    if projected is not None and overrides:
+        # The projection answers with the state in force, not the frozen one:
+        # a GM who opened the door must not read "closed" off the board next
+        # to the combat that records the change. Only the walls the overlay
+        # actually names are rewritten, so every other wall keeps its shape.
+        projected["walls"] = [
+            {**wall, "door_state": _effective_door_state(wall, overrides)}
+            if str(wall.get("id") or "") in overrides else wall
+            for wall in projected.get("walls") or []
+        ]
     positions = combat.get("spatial_position") or {}
     return {
-        "board": dict(board) if isinstance(board, Mapping) else None,
+        "board": projected,
         "spatial_position": {
             str(actor): dict(value)
             for actor, value in positions.items()
@@ -683,6 +682,7 @@ def forced_target_cell(
     origin_x = int(current.get("x", 0) or 0)
     origin_y = int(current.get("y", 0) or 0)
     target = {"x": origin_x, "y": origin_y}
+    doors = door_overrides(combat)
     for step in range(1, steps + 1):
         candidate = {
             "x": origin_x + sx * step,
@@ -693,7 +693,9 @@ def forced_target_cell(
             break
         if _occupied_by_other(combat, actor_id, candidate):
             break
-        if wall_blocks(board, current, candidate):
+        if wall_blocks(
+            board, current, candidate, channel="move", doors=doors,
+        ):
             break
         target = {"x": candidate["x"], "y": candidate["y"]}
     return target
@@ -797,6 +799,7 @@ def automatic_move_target(
         return None
     if wall_blocks(
         board, {**start, "footprint": footprint}, {**best, "footprint": footprint},
+        channel="move", doors=door_overrides(combat),
     ):
         # The grid move validator checks the straight start -> target segment;
         # a stepwise path that crosses a wall end-to-end is not a legal move.
@@ -809,6 +812,7 @@ def _greedy_step(
     current: Mapping[str, Any], goal: Mapping[str, Any], footprint: Any,
 ) -> dict[str, int] | None:
     here = chebyshev(current, goal)
+    doors = door_overrides(combat)
     options: list[tuple[int, int, int, int, dict[str, int]]] = []
     for dx, dy in _NEIGHBORS:
         cell = {
@@ -823,7 +827,9 @@ def _greedy_step(
             continue
         if _occupied_by_other(combat, actor_id, cell):
             continue
-        if wall_blocks(board, current, cell):
+        if wall_blocks(
+            board, current, cell, channel="move", doors=doors,
+        ):
             continue
         # Prefer straight over diagonal, then a stable ordering.
         options.append((distance, abs(dx) + abs(dy), dx, dy, {

@@ -139,7 +139,7 @@ def test_a_wall_is_stepped_around_rather_than_only_shot_through() -> None:
 
     combat = _combat_with({PLAYER: _at(4, 4)}, walls=[_short_wall()])
 
-    assert spatial.wall_blocks(combat["board"], _at(4, 4), _at(4, 5)) is True
+    assert spatial.wall_blocks(combat["board"], _at(4, 4), _at(4, 5), channel="move") is True
 
     tight = reachable_cells(combat, PLAYER, budget_ft=10)
     loose = reachable_cells(combat, PLAYER, budget_ft=15)

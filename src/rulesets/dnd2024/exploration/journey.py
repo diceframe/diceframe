@@ -223,6 +223,7 @@ class TravelPlan:
     node_march: tuple[int, ...] = ()
     node_miles: tuple[float, ...] = ()
     camps: tuple[tuple[int, int], ...] = ()
+    resume_walked_miles: float = 0.0
 
     def event(
         self,
@@ -298,10 +299,11 @@ class TravelPlan:
             span = float(self.node_miles[index + 1]) - float(self.node_miles[index])
             if high <= low or span <= 0.0:
                 return None
+            prior = float(self.resume_walked_miles) if index == 0 else 0.0
             return {
                 "from": nodes[index],
                 "to": nodes[index + 1],
-                "walked_miles": round(span * (marched - low) / (high - low), 3),
+                "walked_miles": round(prior + span * (marched - low) / (high - low), 3),
                 "walked_minutes": int(round(marched - low)),
             }
         return None
@@ -438,6 +440,7 @@ def _plan_of(
             (int(span[0]), int(span[1]))
             for span in getattr(plan, "camps", ()) or ()
         ),
+        resume_walked_miles=float(getattr(plan, "resume_walked_miles", 0.0) or 0.0),
     )
 
 
