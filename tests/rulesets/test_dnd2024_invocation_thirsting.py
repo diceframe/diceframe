@@ -242,6 +242,22 @@ def test_without_a_bond_the_warlock_still_attacks_once(
     assert core._refusal(refused) == "the Attack action is no longer available"
 
 
+def test_the_bond_alone_does_not_buy_the_second_attack(
+    runtime: Dnd2024Runtime,
+) -> None:
+    # 绑定与次数是两件事。这里 5 级、带着 Pact of the Blade、武器也绑上了，
+    # 但记录里没有 Thirsting Blade：动作仍只付一次，而 `pact_weapon` 照样为真。
+    # 少了这条，代码"读绑定"还是"读声明"两种写法都能过前四条。
+    engine, instance = _warlock(runtime, SWORD, features=(PACT,))
+    engine.apply_batch(instance, _bind(engine, instance, SWORD)["event_batch"])
+
+    first = _hit(engine, instance, SWORD)
+    assert first["attacks_per_action"] == 1
+    assert "pact_attacks_per_action" not in first
+    assert first["pact_weapon"] is True
+    assert _budget(instance) == (0, 0)
+
+
 # --------------------------------------------------------------------------
 # 5-6: Devouring Blade is three, and it is never four
 
