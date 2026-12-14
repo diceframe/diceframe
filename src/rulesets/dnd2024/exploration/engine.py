@@ -31,6 +31,7 @@ from src.rulesets.dnd2024.character.attunement import (
 )
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.character.health_display import sync_health_display
+from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
 from src.rulesets.dnd2024.combat.action_adapter import (
     formula_node_from_dice_formula,
     heal_ability_modifier_node,
@@ -1359,6 +1360,8 @@ class Dnd2024ExplorationEngine:
                         attunement["refs"] = [
                             ref for ref in bound if ref != destroyed_ref
                         ]
+                # 与战斗侧同一落账：物品没了，契约刃绑定也不能留下。
+                clear_pact_weapon(canonical)
                 return
             if event_type != "dnd2024.item.charge_spent":
                 # 数量扣减由 apply_batch 通过 live backpack 权威接口落账。

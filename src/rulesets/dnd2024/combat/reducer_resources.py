@@ -101,6 +101,10 @@ def _reduce_item_event(
                 attunement["refs"] = [
                     ref for ref in bound if ref != destroyed_ref
                 ]
+        # 同调名单会让位，契约刃也要：只清 item_refs 不清绑定的话，同一 ref
+        # 重新入装时 `_end_dropped_pact_weapon` 见 ref 还在 carried 里就返回空，
+        # 绑定会不带附赠动作复活（reducer_health 的死亡/复活同理）。
+        clear_pact_weapon(character)
         return
     if event_type != "dnd2024.item.charge_spent":
         # 数量扣减由 apply_batch 通过 live backpack 权威接口落账；

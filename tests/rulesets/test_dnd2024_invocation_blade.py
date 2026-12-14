@@ -433,3 +433,53 @@ def test_the_bond_survives_reprojection_and_a_save_load_round_trip(
 
     loaded = json.loads(json.dumps(reprojected))
     assert pact_weapon_ref(loaded["ruleset_character"]) == SWORD
+
+
+def test_destroying_the_weapon_ends_the_bond_in_combat(
+    runtime: Dnd2024Runtime,
+) -> None:
+    """A destroyed weapon is gone, and so is the bond that named it.
+
+    Only clearing ``item_refs`` is not enough: ``_end_dropped_pact_weapon``
+    treats "ref still carried" as the proof the bond survives, so a weapon
+    that was destroyed and then acquired again would come back bound without
+    ever spending the Bonus Action again.
+    """
+
+    engine, instance = _warlock(runtime, SWORD)
+    engine.apply_batch(instance, _bind(engine, instance, SWORD)["event_batch"])
+    assert pact_weapon_ref(_canonical(instance)) == SWORD
+
+    _apply_events(instance, engine, [{
+        "type": "dnd2024.item.destroyed", "actor_id": "player:gm", "item_ref": SWORD,
+    }])
+    assert pact_weapon_ref(_canonical(instance)) == ""
+
+    _carry(instance, runtime, SWORD)
+    assert pact_weapon_ref(_canonical(instance)) == ""
+
+
+def test_destroying_the_weapon_ends_the_bond_in_exploration(
+    runtime: Dnd2024Runtime,
+) -> None:
+    from src.rulesets.dnd2024.exploration.engine import Dnd2024ExplorationEngine
+
+    engine, instance = _warlock(runtime, SWORD)
+    engine.apply_batch(instance, _bind(engine, instance, SWORD)["event_batch"])
+    assert pact_weapon_ref(_canonical(instance)) == SWORD
+
+    explore = Dnd2024ExplorationEngine(runtime.load_bundle(LOCALE), LOCALE)
+    version = ruleset_runtime.state(instance)["version"]
+    applied = explore.apply_batch(instance, {
+        "batch_id": f"batch_{uuid.uuid4().hex[:12]}",
+        "intent_id": f"intent_{uuid.uuid4().hex[:12]}",
+        "expected_version": version,
+        "result_version": version + 1,
+        "events": [{
+            "type": "dnd2024.item.destroyed",
+            "actor_id": "player:gm",
+            "item_ref": SWORD,
+        }],
+    })
+    assert applied["applied"] is True, applied
+    assert pact_weapon_ref(_canonical(instance)) == ""
