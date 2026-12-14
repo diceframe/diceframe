@@ -3091,12 +3091,14 @@
             "enabled_options": [
               "feature:agonizing_blast",
               "feature:devil_s_sight",
+              "feature:devouring_blade",
               "feature:eldritch_mind",
               "feature:eldritch_spear",
               "feature:fiendish_vigor",
               "feature:lessons_of_the_first_ones",
               "feature:pact_of_the_blade",
               "feature:repelling_blast",
+              "feature:thirsting_blade",
               "feature:witch_sight"
             ]
           }
@@ -3214,6 +3216,36 @@
               ]
             }
           ]
+        },
+        {
+          "id": "thirsting_blade",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p74:thirsting-blade",
+          "summary": "Prerequisite: Level 5+ Warlock, Pact of the Blade Invocation. You gain the Extra Attack feature for your pact weapon only. With that feature, you can attack twice with the weapon instead of once when you take the Attack action on your turn.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "invocation_requires_invocations": [
+              "feature:pact_of_the_blade"
+            ],
+            "pact_weapon_attacks": 2
+          }
+        },
+        {
+          "id": "devouring_blade",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 12,
+          "source_ref": "srd-5.2.1:p72:devouring-blade",
+          "summary": "Prerequisite: Level 12+ Warlock, Thirsting Blade Invocation. The Extra Attack of your Thirsting Blade invocation confers two extra attacks rather than one.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "invocation_requires_invocations": [
+              "feature:thirsting_blade"
+            ],
+            "pact_weapon_attacks": 3
+          }
         },
         {
           "id": "repelling_blast",

@@ -381,6 +381,9 @@ LIGHT_EXTRA_ATTACK = AttackDeclaration("light_extra_attack", "light_extra_attack
 #: 属于特性目录，伤害类型字段属于攻击意图，两边都由这里说一次。
 PACT_OF_THE_BLADE = "pact_of_the_blade"
 PACT_WEAPON_DAMAGE_KEY = "pact_weapon_damage"
+#: 契约武器的攻击次数参数（Thirsting 2 / Devouring 3）。它不是 ``attacks_per_action``：
+#: 那个键说的是"任何武器"，这个键说的是"只有绑定武器"。读取方是 `attack_budget`。
+PACT_WEAPON_ATTACKS_KEY = "pact_weapon_attacks"
 
 ATTACK_DECLARATIONS = {
     row.id: row

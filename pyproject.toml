@@ -139,6 +139,7 @@ files = [
     "src/rulesets/dnd2024/combat/availability.py",
     "src/rulesets/dnd2024/combat/targeting.py",
     "src/rulesets/dnd2024/combat/apex.py",
+    "src/rulesets/dnd2024/combat/attack_budget.py",
     "src/rulesets/dnd2024/combat/conditions.py",
     "src/rulesets/dnd2024/combat/environment.py",
     "src/rulesets/dnd2024/combat/divine_actions.py",

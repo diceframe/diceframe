@@ -51,7 +51,11 @@ class CombatMartialActionsMixin:
         _feature_character: Callable[[dict[str, Any]], dict[str, Any]]
         _feature_used_this_turn: Callable[[dict[str, Any], str, str], bool]
         _reduce_event: Callable[[dict[str, Any], dict[str, Any]], None]
-        _validate_attack: Callable[[Any, dict[str, Any], dict[str, Any], dict[str, Any]], None]
+
+        def _validate_attack(
+            self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
+            actor: dict[str, Any], *, spends_attack_action: bool = True,
+        ) -> None: ...
         _strength_total_replacement: Callable[[dict[str, Any], str, int], tuple[int, dict[str, Any]]]
         _consume_save_markers: Callable[[str, dict[str, Any]], list[dict[str, Any]]]
         _saving_throw_check: Callable[[Any, dict[str, Any], dict[str, Any], str, str, int, str, list[dict[str, Any]], Any], dict[str, Any]]
@@ -94,7 +98,7 @@ class CombatMartialActionsMixin:
                 "unarmed_damage_type", "rider_damage_type",
             ) if key in intent},
             **granted_strike_selection(intent),
-        }, rider_actor)
+        }, rider_actor, spends_attack_action=False)
 
     def _capability_unarmed_strike_events(
         self, instance: Any, intent: dict[str, Any], actor: dict[str, Any],
@@ -130,7 +134,10 @@ class CombatMartialActionsMixin:
                 > int(weapon.get("long_range") or weapon.get("range", 5))
             ):
                 break
-            self._validate_attack(staged, current_combat, strike_intent, current_actor)
+            self._validate_attack(
+                staged, current_combat, strike_intent, current_actor,
+                spends_attack_action=False,
+            )
             if intent.get("open_hand_choice"):
                 strike_intent["open_hand_choice"] = intent["open_hand_choice"]
             pending = self._attack_events(

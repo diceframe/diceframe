@@ -1432,6 +1432,9 @@ class CombatAvailabilityMixin:
                 ]
                 weapons.sort(key=lambda weapon: (
                     distance > int(weapon.get("range", 5) or 5),
+                    # 契约武器优先：Thirsting 的额外攻击只能由它支付，先打别的
+                    # 武器会把这份额度作废（托管席位于是只剩 end_turn）。
+                    not weapon.get("pact_weapon"),
                     str(weapon.get("weapon_ref") or weapon.get("id") or ""),
                 ))
                 if weapons:
