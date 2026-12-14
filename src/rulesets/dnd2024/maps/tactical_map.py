@@ -17,10 +17,14 @@ standing inside a tree.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Final
+import zlib
 
 from src.rulesets.bundle import LOCALE_FIELDS
+
+from ..combat.primitives import SIZE_CODES
+from ..combat.spatial import footprint_for_size
 
 #: One cell is 80 px on the background picture.  Fixed rather than declared per
 #: map: the whole set is produced against one canvas grid, and a per-map value
@@ -30,6 +34,13 @@ CELL_FEET: Final = 5
 SIZE_CELLS: Final[dict[str, tuple[int, int]]] = {
     "standard": (24, 24),
     "wide": (30, 30),
+}
+
+#: Side length in cells for each creature size, derived from the combat
+#: package rather than restated: the map places tokens and the board later
+#: occupies them, and two tables would let a Large wolf sit in one cell.
+SIZE_FOOTPRINT: Final[dict[str, int]] = {
+    code: int(footprint_for_size(code)["w"]) for code in SIZE_CODES
 }
 
 _DEFINITION_FIELDS = frozenset({
@@ -45,6 +56,12 @@ _WATER_FIELDS = frozenset({"cells", "depth"})
 _DOORS = frozenset({"none", "door", "secret", "open"})
 _OBSCURED_LEVELS = frozenset({"lightly", "heavily"})
 _WATER_DEPTHS = frozenset({"shallow", "deep"})
+_MIME_BY_SUFFIX: Final = {
+    "webp": "image/webp",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+}
 
 
 class TacticalMapDeclarationError(ValueError):
@@ -135,6 +152,69 @@ def expand_scene_geometry(definition: Mapping[str, Any]) -> dict[str, Any]:
             "enemy": [list(map(int, cell)) for cell in spawns.get("enemy") or []],
         },
     }
+
+
+def choose_variant(
+    definitions: Sequence[Mapping[str, Any]], occurrence_id: str,
+) -> Mapping[str, Any] | None:
+    """The definition one encounter uses, or ``None`` when the terrain has none.
+
+    Hashed, not random: the same encounter must show the same picture after a
+    reconnect, a reload or a replay.  ``zlib.crc32`` is stable across processes
+    and ``PYTHONHASHSEED``, and ordering by ``id`` means a reshuffled bundle
+    cannot change the choice.
+    """
+
+    rows = sorted(
+        (row for row in definitions if isinstance(row, Mapping)),
+        key=lambda row: str(row.get("id") or ""),
+    )
+    if not rows:
+        return None
+    if len(rows) == 1:
+        return rows[0]
+    digest = zlib.crc32(str(occurrence_id or "").encode("utf-8")) & 0xFFFFFFFF
+    return rows[digest % len(rows)]
+
+
+def wilderness_map_scene(
+    definition: Mapping[str, Any], *, occurrence_id: str = "",
+) -> dict[str, Any]:
+    """Everything the application layer needs to build one encounter scene.
+
+    Plain JSON-compatible data, because this crosses the runtime boundary: the
+    ruleset owns what the terrain looks like and how big it is, and never sees
+    the scene document that is built from it.  Walls keep their neutral
+    vocabulary (``move``/``sight`` booleans, a door *kind*) and the far side
+    turns those into Foundry's numeric enum.
+    """
+
+    geometry = expand_scene_geometry(definition)
+    source_path = str(definition.get("background") or "")
+    return {
+        **geometry,
+        "map_id": str(definition.get("id") or ""),
+        "terrain": str(definition.get("terrain") or ""),
+        "display_name": str(definition.get("name") or definition.get("id") or ""),
+        "occurrence_id": str(occurrence_id or ""),
+        "darkness": float(definition.get("darkness") or 0.0),
+        "background": {
+            "source_path": source_path,
+            "asset_id": _asset_id(source_path),
+            "mime": _MIME_BY_SUFFIX.get(_suffix(source_path), "image/webp"),
+        },
+        "size_footprint": dict(SIZE_FOOTPRINT),
+    }
+
+
+def _suffix(path: str) -> str:
+    name = path.rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[-1].lower() if "." in name else ""
+
+
+def _asset_id(path: str) -> str:
+    name = path.rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[0] if "." in name else name
 
 
 def _unique_cells(cells: list[list[int]]) -> list[list[int]]:
@@ -447,8 +527,11 @@ __all__ = [
     "CELL_FEET",
     "CELL_PIXELS",
     "SIZE_CELLS",
+    "SIZE_FOOTPRINT",
     "TacticalMapDeclarationError",
+    "choose_variant",
     "expand_scene_geometry",
     "tactical_map_rows",
     "validate_tactical_maps",
+    "wilderness_map_scene",
 ]

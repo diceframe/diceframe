@@ -208,6 +208,7 @@ files = [
     "src/webui/services/character_cards.py",
     "src/webui/services/characters.py",
     "src/webui/services/content_pack_maps.py",
+    "src/webui/services/encounter_map.py",
     "src/webui/services/game_queries.py",
     "src/webui/services/room_password.py",
     "src/webui/services/generation.py",
