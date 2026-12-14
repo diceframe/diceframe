@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "kind": "tactical_map",
+  "id": "forest_clearing",
+  "source_ref": "homebrew:wilderness-map-set",
+  "automation_level": "deterministic",
+  "terrain": "forest",
+  "name": "Forest Clearing",
+  "size": "standard",
+  "cells": { "width": 24, "height": 24, "pixels": 80, "feet": 5 },
+  "background": "/v2-assets/ui/maps/wilderness/forest_clearing.webp",
+  "region": { "x": 0, "y": 0, "width": 24, "height": 24 },
+  "walls": [
+    { "id": "edge_n", "from": [0, 0], "to": [24, 0], "move": true, "sight": true, "door": "none" },
+    { "id": "edge_s", "from": [0, 24], "to": [24, 24], "move": true, "sight": true, "door": "none" },
+    { "id": "edge_w", "from": [0, 0], "to": [0, 24], "move": true, "sight": true, "door": "none" },
+    { "id": "edge_e", "from": [24, 0], "to": [24, 24], "move": true, "sight": true, "door": "none" },
+    { "id": "trunks_west_north", "from": [6, 1], "to": [6, 10], "move": true, "sight": true, "door": "none" },
+    { "id": "trunks_west_south", "from": [6, 15], "to": [6, 23], "move": true, "sight": true, "door": "none" },
+    { "id": "trunks_mid_north", "from": [12, 2], "to": [12, 9], "move": true, "sight": true, "door": "none" },
+    { "id": "trunks_mid_south", "from": [13, 16], "to": [13, 23], "move": true, "sight": true, "door": "none" },
+    { "id": "boulder_east", "from": [17, 5], "to": [17, 11], "move": true, "sight": true, "door": "none" }
+  ],
+  "difficult": [
+    [8, 6], [9, 6], [9, 7], [10, 7],
+    [15, 10], [15, 11], [16, 11],
+    [3, 3], [4, 3]
+  ],
+  "water": [
+    { "cells": [[11, 17], [12, 17], [13, 17], [12, 18]], "depth": "shallow" }
+  ],
+  "darkness": 0.0,
+  "spawns": {
+    "party": [[1, 10], [1, 11], [1, 12], [1, 13], [2, 10], [2, 11], [2, 12], [2, 13]],
+    "enemy": [[21, 10], [21, 11], [21, 12], [21, 13], [22, 10], [22, 11], [22, 12], [22, 13]]
+  }
+}

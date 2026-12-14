@@ -497,9 +497,11 @@ class Dnd2024Runtime:
             )
         from .character.species import validate_species_declarations
         from .items.activation import validate_item_declarations
+        from .maps.tactical_map import validate_tactical_maps
         from .treasure import validate_treasure_tables
 
         validate_item_declarations(bundle)
+        validate_tactical_maps(bundle)
         validate_treasure_tables(bundle)
         validate_species_declarations(bundle)
         _validate_class_feature_effects(bundle)
