@@ -6,7 +6,11 @@ from typing import Any
 
 from src.rulesets.events import EventBatchError
 
-from .attack_budget import open_attack_budget, spend_attack_budget
+from .attack_budget import (
+    open_attack_budget,
+    spend_attack_budget,
+    starts_new_attack_budget,
+)
 from .reducer_common import EventHandler, ReduceContext
 
 # 只有行动经济池可以被特性追加；其余 economy 字段（actor_id/speed/...）不是资源。
@@ -152,7 +156,7 @@ def _reduce_attack_spent(
         entry["cleave"] = True
     if free:
         pass
-    elif resource == "bonus_action" or int(economy.get("attacks_remaining", 0) or 0) <= 0:
+    elif resource == "bonus_action" or starts_new_attack_budget(economy, resource):
         if int(economy.get(resource, 0) or 0) < 1:
             raise EventBatchError(
                 "Bonus Action is already spent"
@@ -161,8 +165,11 @@ def _reduce_attack_spent(
             )
         economy[resource] -= 1
         if resource != "bonus_action":
-            # 支付选择由 resolution 的单一入口决定：普通 action 先用完，
-            # 只有它耗尽时 Action Surge 的 surge_action 才支付攻击。
+            # 支付选择由 resolution 的单一入口决定：Action Surge 的
+            # surge_action 优先，普通 action 才轮到。一笔不是 ``action``
+            # 的付款（即 surge_action）开的是**新的** Attack action 额度，
+            # 不能接着花上一个 action 剩下的次数——否则 surge_action 不扣、
+            # 新额度不开，契约武器还会少打一下。
             # 开额度同时回答"其中多少只能用契约武器花"（Thirsting/Devouring）：
             # 两个计数一起落下，否则第一击之后那份额度就再也认不出来。
             spent_from = open_attack_budget(

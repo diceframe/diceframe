@@ -22,7 +22,7 @@ from .primitives import (
     two_handed_weapon_refs,
     world_minutes,
 )
-from .attack_budget import spend_attack_budget
+from .attack_budget import spend_attack_budget, starts_new_attack_budget
 from .check_modes import effective_speed, marked_target_id
 from .environment import wall_cover_row
 from .hands import apply_swap
@@ -191,10 +191,12 @@ class CombatValidationAttackMixin:
         ):
             return
         economy = combat.get("economy") or {}
-        if (
-            int(economy.get("action", 0) or 0) > 0
-            or int(economy.get("surge_action", 0) or 0) > 0
-        ):
+        # 与 reducer_economy 同一判据：这一次攻击开新额度，当且仅当它不由
+        # ``action`` 付款（Action Surge 先花 surge_action；Bonus Action 的
+        # 攻击不在这份预算里），或者上一个 Attack action 的额度已经用完。
+        # 只看 ``action > 0 or surge_action > 0`` 会把"surge_action 还在、
+        # 旧额度也还在"误判成必开新额度，而 reducer 那里会去扣旧额度。
+        if starts_new_attack_budget(economy, self._spend_action_resource(combat)):
             return
         if spend_attack_budget(economy, pact_weapon=False) is None:
             raise CombatIntentError(

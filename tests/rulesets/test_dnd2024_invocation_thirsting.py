@@ -438,3 +438,73 @@ def test_the_three_blades_have_names_in_both_locales(
             assert catalog["labels"][feature_id] == names[index]
             # 回落成 id 就说明这条根本没进词表，而不是译名不同。
             assert catalog["labels"][feature_id] != feature_id
+
+
+def test_action_surge_opens_a_new_budget_instead_of_spending_the_pact_one(
+    runtime: Dnd2024Runtime,
+) -> None:
+    """The two readers must agree when Action Surge and old attacks coexist.
+
+    A Warlock who attacked once with the bonded weapon still has one attack
+    left in the action, and it is bonded-weapon only.  Spending Action Surge
+    then attacking with another weapon is legal: the surge pays for a *new*
+    Attack action.  Checking only "is there an action pool" let validation pass
+    while the reducer spent the old bonded-only allowance and raised; it also
+    left ``surge_action`` unspent.
+    """
+
+    engine, instance = _warlock(runtime, SWORD, DAGGER)
+    engine.apply_batch(instance, _bind(engine, instance, SWORD)["event_batch"])
+    _hit(engine, instance, SWORD)
+    assert _budget(instance) == (1, 1)
+
+    economy = ruleset_runtime.state(instance)["combat"]["economy"]
+    # Action Surge 已经付过：它留下的池子就在这里，等价于能力已结算。
+    economy["surge_action"] = 1
+
+    resolved = _attack(engine, instance, DAGGER)
+    assert resolved["ok"] is True, resolved
+    cost = _cost(resolved)
+    assert cost["resource"] == "surge_action"
+    applied = engine.apply_batch(instance, resolved["event_batch"])
+    assert applied["applied"] is True, applied
+    assert ruleset_runtime.state(instance)["combat"]["economy"]["surge_action"] == 0
+    assert _budget(instance) == (0, 0)
+
+
+def test_a_granted_unarmed_strike_validates_without_the_action_budget(
+    runtime: Dnd2024Runtime,
+) -> None:
+    """The granted-strike validation path must pass ``spends_attack_action=False``.
+
+    ``test_a_granted_strike_is_not_paid_from_the_action_budget`` calls
+    ``_validate_attack`` directly with the flag; it never exercised
+    ``_validate_capability_unarmed_strike``, the function that actually has to
+    pass it.  With the action's remainder bonded-weapon only, a granted
+    unarmed strike (Monk's Bonus Unarmed Strike / Flurry) must still validate:
+    it spends the Bonus Action, not the Attack action.
+    """
+
+    from src.rulesets.dnd2024.features.models import (
+        CapabilityAction,
+        CapabilityCost,
+        FeatureCapability,
+    )
+
+    engine, instance = _warlock(runtime, SWORD)
+    engine.apply_batch(instance, _bind(engine, instance, SWORD)["event_batch"])
+    _hit(engine, instance, SWORD)
+    assert _budget(instance) == (1, 1)
+
+    combat = ruleset_runtime.state(instance)["combat"]
+    actor = engine._actor_view(instance, combat, "player:gm")
+    capability = FeatureCapability(
+        id="bonus_unarmed_strike",
+        feature_id="feature:martial_arts",
+        cost=CapabilityCost(slot="bonus_action"),
+        requires_hostile_target=True,
+        actions=(CapabilityAction(kind="unarmed_strike", count=1),),
+    )
+    engine._validate_capability_unarmed_strike(
+        instance, combat, {}, actor, capability, GOBLIN,
+    )

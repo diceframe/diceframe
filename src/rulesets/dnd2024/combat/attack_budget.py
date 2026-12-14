@@ -72,6 +72,20 @@ def attack_budget(
     return pact, pact - total
 
 
+def starts_new_attack_budget(
+    economy: Mapping[str, Any], resource: str,
+) -> bool:
+    """Whether an attack paid with this pool opens a fresh Attack action budget.
+
+    True unless ``action`` is paying and the previous Attack action still has
+    attacks left.  ``surge_action`` is a separate action (Action Surge), so it
+    always opens a new budget instead of spending the old one's remainder --
+    even when that remainder is still there (and bonded-weapon only).
+    """
+
+    return str(resource) != "action" or int(economy.get("attacks_remaining", 0) or 0) <= 0
+
+
 def open_attack_budget(
     total: int, pact_only: int, *, pact_weapon: bool,
 ) -> tuple[int, int]:
