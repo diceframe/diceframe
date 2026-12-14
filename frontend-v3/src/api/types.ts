@@ -478,8 +478,8 @@ export interface LorebookCard {
   primary?: boolean
   enabled?: boolean
   entry_count?: number
-  scope?: string
-  language?: string
+  scope?: string; language?: string
+  ref?: { source_kind: string; source_id: string; kind: string; id: string; digest?: string }
 }
 
 export interface LoreEntry {
