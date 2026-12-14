@@ -22,7 +22,7 @@ export function characterCenterCopy(zh: boolean) {
     spellsLockedNote: zh
       ? '法术位会在战斗、休息与升级时由规则引擎更新，不需要手工计算。'
       : 'Spell slots are updated automatically by combat, rest, and advancement rules.',
-    spellAbility: zh ? '施法关键属性' : 'Spellcasting ability',
+    spellAbility: zh ? '施法属性' : 'Spellcasting ability',
     spellAttack: zh ? '法术攻击' : 'Spell attack',
     spellSaveDc: zh ? '法术豁免 DC' : 'Spell save DC',
     spellSlots: zh ? '法术位' : 'Spell slots',
