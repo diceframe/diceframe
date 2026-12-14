@@ -1295,7 +1295,7 @@ class CombatHitResolutionMixin:
 
         event = deepcopy(damage_event)
         feature_use = event.pop("feature_use", None)
-        # 一次命中可以同时消耗两项额度（例如潜行 + 巨兽杀手），所以除了单条
+        # 一次命中可以同时消耗两项额度（例如潜行 + 巨像屠夫），所以除了单条
         # 的 feature_use 之外还要接受一组。
         extra_feature_uses = event.pop("feature_uses", None)
         mastery_effects = event.pop("mastery_effects", None)

@@ -147,7 +147,7 @@ def _reduce_condition_applied(
     }
     if str(event["condition"]) in {"incapacitated", "dead"}:
         # 抓人者失去行动能力就等于松手：Movable 是"抓人者带着它走"，
-        # 没有抓人者就没有这条规则。被擒抱者的条件与账本一起清掉，
+        # 没有抓人者就没有这条规则。受擒者的条件与账本一起清掉，
         # 否则它会永远挂着一个没人抓的 grappled。
         release_grapples_of(
             snapshot, combat, str(event["target_id"]), ctx.conditions_of,

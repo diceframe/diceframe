@@ -407,7 +407,7 @@ def test_the_labels_exist_in_both_locales() -> None:
     for locale, expected in (
         ("en", {"mindless_rage": "Mindless Rage", "self_restoration": "Self-Restoration",
                 "aura_of_courage": "Aura of Courage"}),
-        ("zh-CN", {"mindless_rage": "无智狂怒", "self_restoration": "自我恢复",
+        ("zh-CN", {"mindless_rage": "无我狂暴", "self_restoration": "返本还元",
                    "aura_of_courage": "勇气灵光"}),
     ):
         path = (

@@ -679,7 +679,7 @@ class CombatAvailabilityMixin:
                 "targets": self._party_targets(instance, combat),
             })
         # 职业特性提供的战斗能力（v1: Monk 的附赠徒手打击 / 疾风连击 /
-        # 坚守防御 / 疾风步）。服务端只暴露当前真实可用的 capability，因此
+        # 坚强防御 / 疾步如风）。服务端只暴露当前真实可用的 capability，因此
         # 不会出现空的「附赠动作」入口；按钮自带成本与目标要求。
         #
         # 失能者一条都不给：校验层把 class_capability 整体算作"动作"，摆出来

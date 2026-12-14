@@ -74,7 +74,7 @@ def test_a_wounded_target_takes_the_extra_die() -> None:
     }, "the option is not owned, so nothing below would be testing the rider"
 
     events = _attack(engine, instance, rolls=(15, 7, 6))
-    # longbow 1d8 + 巨兽杀手 1d8 = 两枚骰
+    # longbow 1d8 + 巨像屠夫 1d8 = 两枚骰
     assert _dice_count(events) == 2
     used = [event for event in events if event.get("type") == "dnd2024.feature.used"]
     assert [event["feature_id"] for event in used] == ["colossus_slayer"]
