@@ -535,3 +535,49 @@ def test_rosters_read_the_save_the_request_and_nothing_from_a_live_fight() -> No
     assert rosters["companions"] == []
     assert [entry["actor_id"] for entry in rosters["enemies"]] == ["enemy:wolf_1", "enemy:wolf_2"]
     assert [entry["size"] for entry in rosters["enemies"]] == ["medium", "medium"]
+
+
+# ---- the seam between this slice and `combat.start` -----------------------
+#
+# M4 让 `combat.start` 能显式点名 board。它认场景的方式是读 flags，所以这里
+# 用**编译器产出的真场景**验证一次：两片对同一个键的理解必须字面一致，手写
+# payload 猜不出来。
+
+
+def test_a_compiled_map_is_accepted_as_an_explicit_battle_board() -> None:
+    from src.rulesets.dnd2024.runtime import Dnd2024Runtime
+    from src.webui.services import ruleset_gameplay
+
+    definitions = _shipped_definitions()
+    definition = next(row for row in definitions if row["id"] == "forest_clearing")
+    geometry = wilderness_map_scene(definition, occurrence_id="random:120:0:forest_wolves")
+    scene = compile_scene(geometry, scene_id="wild.forest.c0ffee01")
+
+    instance = GameInstance(
+        game_key=("test", "encounter-map", "bot"),
+        world_id="default_fantasy",
+        rule_id="dnd2024_srd",
+        gm_uid="gm",
+        language="en",
+    )
+    tactical_scene.apply_op(
+        instance, {"kind": "tactical_scene_create", "scene": scene},
+        expected_revision=0,
+    )
+    # 不设 active：这正是「遭遇图不必接管 active」的前提。
+    assert not tactical_scene.active_scene_ref(instance)
+
+    intent = {
+        "type": "combat.start",
+        "position_mode": "grid",
+        "scene_ref": "wild.forest.c0ffee01",
+    }
+    error = ruleset_gameplay._bind_grid_start_input(Dnd2024Runtime(), instance, intent)
+
+    assert error is None, error
+    board = intent["board"]
+    assert board["id"] == "wild.forest.c0ffee01"
+    assert board["width"] == 24 and board["height"] == 24
+    # 森林墙进了 board，而且困难格也在（M3 的投影）。
+    assert len(board["walls"]) >= 4
+    assert {tuple(cell) for cell in board["terrain"]["difficult"]}

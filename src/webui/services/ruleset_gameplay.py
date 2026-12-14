@@ -580,14 +580,23 @@ def _scene_difficult_cells(document: Mapping[str, Any]) -> list[list[int]]:
 def _scene_grid_start(
     instance: Any,
     runtime: Any | None = None,
+    *,
+    scene_ref: str = "",
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Take the bound scene's square grid snapshot for an explicit combat.start.
 
     The ruleset never imports the scene package; this application service hands
     the grid over as plain data.  Pixels are converted to cells here.
+
+    ``scene_ref`` names the board explicitly, which is how an encounter map is
+    used without ever making it active.  An unknown ref is an error rather than
+    a fall back to the active scene: a caller that asked for a board and got a
+    different one has no way to notice, and the fight would start on the map
+    the party was exploring.
     """
 
-    scene_ref = tactical_scene.active_scene_ref(instance)
+    if not scene_ref:
+        scene_ref = tactical_scene.active_scene_ref(instance)
     if not isinstance(scene_ref, str) or not scene_ref:
         raise _SceneBoardError("no active Tactical Scene is bound")
     raw = tactical_scene.scenes(instance).get(scene_ref)
@@ -681,13 +690,41 @@ def _bind_grid_start_input(runtime: Any, instance: Any, intent: dict[str, Any]) 
     modes = getattr(getattr(runtime, "capabilities", None), "combat_spatial_modes", ())
     if "grid" not in modes:
         return _error("SPATIAL_MODE_UNAVAILABLE", "this rules runtime does not declare grid combat")
+    requested = str(intent.pop("scene_ref", "") or "").strip()
+    if requested and not _encounter_map_scene(instance, requested):
+        # The ref only chooses which board to read; the board itself still comes
+        # from the scene.  Refusing anything without the wilderness flag keeps a
+        # client from opening a scene the encounter compiler never built.
+        return _error(
+            "TACTICAL_SCENE_BOARD_UNAVAILABLE",
+            t("webui.services.ruleset_gameplay.scene_ref_not_an_encounter_map"),
+        )
     try:
-        board, positions = _scene_grid_start(instance, runtime)
+        board, positions = _scene_grid_start(instance, runtime, scene_ref=requested)
     except _SceneBoardError as exc:
         return _error("TACTICAL_SCENE_BOARD_UNAVAILABLE", str(exc))
     intent["board"] = board
     intent["spatial_positions"] = positions
     return None
+
+
+def _encounter_map_scene(instance: Any, scene_ref: str) -> bool:
+    """Whether ``scene_ref`` is an encounter map this game owns.
+
+    Two conditions, both already recorded by the compiler: the scene exists in
+    this instance, and it was built from a wilderness map definition.  A scene
+    the GM authored by hand is not one of these, so it can only be started the
+    old way, through ``active_scene_ref``.
+    """
+
+    raw = tactical_scene.scenes(instance).get(scene_ref)
+    if not isinstance(raw, dict):
+        return False
+    flags = raw.get("flags") or {}
+    block = flags.get("dnd2024") if isinstance(flags, dict) else None
+    if not isinstance(block, dict):
+        return False
+    return isinstance(block.get("wilderness_variant"), dict)
 
 
 def _ended_grid_combat(instance: Any) -> dict[str, Any] | None:
