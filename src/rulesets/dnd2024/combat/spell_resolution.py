@@ -718,13 +718,19 @@ class CombatSpellResolutionMixin:
 
     def _spell_events(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], rng: Any,
-        *, repeat: bool = False,
+        *, repeat: bool = False, pay_cost: bool = True,
     ) -> list[dict[str, Any]]:
         """Settle one cast.  ``repeat`` is the second attack of a running spell:
         no slot, no earlier spell ended, no concentration instance started, and
         nothing reported as cast.  Everything after -- attack roll, damage,
         the target's concentration check -- is shared, so the paths cannot
         drift.
+
+        ``pay_cost`` is ``False`` when somebody else already paid: an item
+        activation spends the action and its own charge before calling in, so
+        the cast itself must not spend a second action or a spell slot.  Only
+        the cost block is skipped -- ``slot_level`` keeps its meaning (the item
+        casts at the spell's own level), and every downstream rule still runs.
         """
 
         actor_id = str(intent["actor_id"])
@@ -776,6 +782,7 @@ class CombatSpellResolutionMixin:
                 ),
                 overchannel=overchannel,
                 prior_events=metamagic_events,
+                pay_cost=pay_cost,
             ),
         ]
         if shape.zone is ZoneKind.SETTLED:

@@ -1,6 +1,27 @@
 // Pure helpers shared by the combat panel and its encounter-prep section.
 
+// Pure helpers shared by the combat panel and its encounter-prep section.
+
 import type { JsonObject, RulesetActivatableItem } from '@/api/types'
+
+// A wand's `creature` target asks for any creature inside the spell's own range;
+// `ally` asks for a party member within touch.  Both must send a target_id: the
+// server falls back to the caster when none arrives, which would make a wand of
+// magic missiles shoot its owner.
+export function itemTakesTarget(
+  item: { target?: string } | null | undefined,
+): boolean {
+  return item?.target === 'ally' || item?.target === 'creature'
+}
+
+// One dock row carries one target list, so `ally` items narrow it back to the
+// party -- a healing potion must never offer an enemy as a choice.
+export function itemTargetsFor<T extends { side?: string }>(
+  targets: T[] | null | undefined, item: { target?: string } | null | undefined,
+): T[] {
+  const all = targets || []
+  return item?.target === 'creature' ? all : all.filter(target => target.side === 'party')
+}
 
 /** Item activation option key and payload ref; addressed targets stay distinct. */
 export function itemDockRef(item: RulesetActivatableItem | null | undefined): string {
@@ -11,19 +32,19 @@ export function itemDockRef(item: RulesetActivatableItem | null | undefined): st
 export function itemTargetReady(
   item: RulesetActivatableItem | null | undefined, targetId: string,
 ): boolean {
-  return Boolean(item && (item.target !== 'ally' || targetId))
+  return Boolean(item && (!itemTakesTarget(item) || targetId))
 }
 
-/** Out-of-combat item payload; the ally-target rule matches the combat dock's. */
+/** Out-of-combat item payload; the target rule matches the combat dock's. */
 export function explorationItemPayload(
   item: RulesetActivatableItem | null | undefined, actorId: unknown,
   itemRef: string, targetId: string,
 ): JsonObject | null {
   if (!itemTargetReady(item, targetId)) return null
-  const ally = item?.target === 'ally'
+  const takesTarget = itemTakesTarget(item)
   return {
     type: 'exploration.activate_item', actor_id: String(actorId || ''),
-    item_ref: itemRef, ...(ally ? { target_id: targetId } : {}),
+    item_ref: itemRef, ...(takesTarget ? { target_id: targetId } : {}),
   }
 }
 

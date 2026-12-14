@@ -17,6 +17,7 @@ from src.rulesets.dnd2024.features.resources import USAGE_SCOPE_LONG_REST, featu
 from ..character.item_targets import ItemTargetError, item_definition_id, resolve_owned_item_target
 from . import statblock
 from .activation_effects import activation_effect_events
+from .item_cast import item_cast_events
 from ..forms import wild_shape_state
 from ..items.activation import (
     ItemActivationError,
@@ -134,7 +135,9 @@ class CombatResolutionMixin(
         if not isinstance(item, dict):  # pragma: no cover - validation guards this
             raise CombatIntentError("item is not defined in the active bundle")
         try:
-            declaration = validate_activation_declaration(item)
+            declaration = validate_activation_declaration(
+                item, spell_effects=self.catalog.spell_effects,
+            )
             maximum = validate_charges_declaration(item)
         except (ItemActivationError, ChargesError) as exc:  # pragma: no cover
             raise CombatIntentError(str(exc)) from None
@@ -190,11 +193,16 @@ class CombatResolutionMixin(
                 "item_ref": item_ref, "instance_id": instance_id,
                 "amount": 1,
             })
-        events.extend(activation_effect_events(
-            declaration, item_ref=item_ref, target_id=target_id,
-            source_actor_id=actor_id, target=target, rng=rng,
-            now_minute=world_minutes(instance),
-        ))
+        if declaration["effect"]["mode"] == "spell":
+            events.extend(item_cast_events(
+                self, instance, combat, actor_id, declaration["effect"], target_id, rng,
+            ))
+        else:
+            events.extend(activation_effect_events(
+                declaration, item_ref=item_ref, target_id=target_id,
+                source_actor_id=actor_id, target=target, rng=rng,
+                now_minute=world_minutes(instance),
+            ))
         events.append({
             "type": "dnd2024.item.activated",
             "actor_id": actor_id,

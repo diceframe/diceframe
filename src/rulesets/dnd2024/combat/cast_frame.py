@@ -56,9 +56,14 @@ def cast_frame_events(
     extended: bool = False,
     overchannel: bool = False,
     prior_events: Sequence[dict[str, Any]] = (),
+    pay_cost: bool = True,
 ) -> list[dict[str, Any]]:
     """``prior_events`` 参与"旧专注是否已被结束"的判断：同一次施放不能对
     同一个所有者发两条 ``concentration.ended``。
+
+    ``pay_cost`` 为 ``False`` 时只跳过付费这一段：物品激活已经花掉了动作和
+    它自己的充能，法术不该再收第二遍。``slot_level`` 的含义不变（物品按法术
+    自身等级施放），专注、cast 事件与所有下游规则照常运行。
     """
 
     actor_id = str(actor["actor_id"])
@@ -72,8 +77,9 @@ def cast_frame_events(
         for event in [*prior_events, *events]
         if event.get("type") == "dnd2024.concentration.ended"
     }
-    if not repeat:
+    if not repeat and pay_cost:
         # 重做一次不花法术位：这一次攻击属于已经付过钱的那次施法。
+        # 物品激活同理：动作与充能由激活自己付，法术不再付第二遍。
         events.extend(engine._spell_cost_events(
             actor, spell, slot_level, quickened=quickened,
         ))

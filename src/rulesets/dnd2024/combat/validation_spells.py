@@ -69,6 +69,23 @@ class CombatValidationSpellsMixin:
             return "spell target is not active"
         return None
 
+    def _validate_item_spell_target(
+        self, combat: dict[str, Any], actor_id: str, target_id: str,
+        declaration: dict[str, Any],
+    ) -> None:
+        """An item casting a spell reaches as far as the spell, not as a hand.
+
+        射程来自法术自己的目录条目：魔杖 120 尺打敌人与药水 5 尺够队友是**两个
+        数**，共用一个就会让其中一个撒谎。没有整数 ``range`` 的法术不能远程瞄准
+        ——fail closed，而不是替数据编一个射程。
+        """
+
+        automation = self.catalog.spell_effects[str(declaration["effect"]["spell"])]
+        maximum = automation.get("range")
+        if not isinstance(maximum, int) or isinstance(maximum, bool):
+            raise CombatIntentError("this spell declares no range")
+        self._require_range(combat, actor_id, target_id, maximum)
+
     def _validate_metamagic(
         self, intent: dict[str, Any], actor: dict[str, Any],
         spell: dict[str, Any], effect: dict[str, Any], combat: dict[str, Any],

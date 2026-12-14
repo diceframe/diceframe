@@ -41,6 +41,8 @@ def project_item_activation_rows(
     canonical: Mapping[str, Any],
     economy: Mapping[str, Any],
     form_item_mode: Callable[[str], str],
+    *,
+    spell_effects: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Return one dock row per carried instance the actor may activate now."""
 
@@ -59,7 +61,9 @@ def project_item_activation_rows(
         if not isinstance(item, dict):
             continue
         try:
-            declaration = validate_activation_declaration(item)
+            declaration = validate_activation_declaration(
+                item, spell_effects=spell_effects,
+            )
             validate_consumable_declaration(item)
             maximum = validate_charges_declaration(item)
         except (ItemActivationError, ChargesError):

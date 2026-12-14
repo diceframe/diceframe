@@ -98,10 +98,14 @@ function itemResponse() {
       { item_ref: 'item:potion_of_healing', name: 'Potion of Healing', cost: 'action', target: 'self' },
       { item_ref: 'item:wand_of_healing', name: 'Wand of Healing', cost: 'bonus_action', target: 'ally' },
     ],
+    // ``side`` 是服务端每行都发的字段（``combat/view.py::_all_targets``）：
+    // 面板用它把 ``creature`` 物品的候选表收窄回队友，"ally 物品不提供敌人"。
     targets: [{
-      actor_id: 'player:gm', kind: 'player', name: 'Guardian', hp: 8, max_hp: 12, position: 0,
+      actor_id: 'player:gm', kind: 'player', side: 'party', name: 'Guardian',
+      hp: 8, max_hp: 12, position: 0,
     }, {
-      actor_id: 'player:ally', kind: 'player', name: 'Briar', hp: 0, max_hp: 12, position: 0,
+      actor_id: 'player:ally', kind: 'player', side: 'party', name: 'Briar',
+      hp: 0, max_hp: 12, position: 0,
     }],
   })
   return result

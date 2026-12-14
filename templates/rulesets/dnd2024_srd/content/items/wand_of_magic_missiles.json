@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "wand_of_magic_missiles",
+  "source_ref": "dmg-2024:treasure:wand-of-magic-missiles",
+  "automation_level": "deterministic",
+  "item_type": "wand",
+  "rarity": "uncommon",
+  "consumable": false,
+  "charges": { "max": 7 },
+  "recharge": { "on": "dawn", "amount": "1d6+1" },
+  "activation": {
+    "cost": "action",
+    "target": "creature",
+    "charge_cost": 1,
+    "effect": { "mode": "spell", "spell": "magic_missile" }
+  }
+}

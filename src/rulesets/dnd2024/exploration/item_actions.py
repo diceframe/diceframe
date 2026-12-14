@@ -31,6 +31,7 @@ from src.rulesets.dnd2024.character.item_targets import (
     target_for_instance,
 )
 from src.rulesets.dnd2024.combat.activation_effects import activation_effect_events
+from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.primitives import world_minutes
 from src.rulesets.dnd2024.items.activation import (
     ItemActivationError,
@@ -75,6 +76,7 @@ class ItemActionEngine(Protocol):
     """
 
     bundle: LoadedRulesetBundle
+    catalog: Dnd2024CombatCatalog
     features: Any
 
     def _canonical_of(self, instance: Any, actor_id: str) -> dict[str, Any]: ...
@@ -105,7 +107,9 @@ def available_activation_items(
         if not isinstance(item, dict):
             continue
         try:
-            declaration = validate_activation_declaration(item)
+            declaration = validate_activation_declaration(
+                item, spell_effects=engine.catalog.spell_effects,
+            )
             validate_consumable_declaration(item)
             maximum = validate_charges_declaration(item)
         except (ItemActivationError, ChargesError):
@@ -159,7 +163,9 @@ def validate_item_activation(
     if not isinstance(item, dict):
         raise ExplorationIntentError("item is not defined in the active bundle")
     try:
-        declaration = validate_activation_declaration(item)
+        declaration = validate_activation_declaration(
+            item, spell_effects=engine.catalog.spell_effects,
+        )
         validate_consumable_declaration(item)
         maximum = validate_charges_declaration(item)
         validate_destroy_declaration(item)
@@ -231,7 +237,9 @@ def item_activation_events(
     except ItemTargetError as exc:  # pragma: no cover - validation guards this
         raise ExplorationIntentError(str(exc)) from None
     item = engine.bundle.get("item", item_definition_id(item_ref))
-    declaration = validate_activation_declaration(item)
+    declaration = validate_activation_declaration(
+        item, spell_effects=engine.catalog.spell_effects,
+    )
     if declaration is None:  # pragma: no cover - validation guards this
         raise ExplorationIntentError("item cannot be activated")
     maximum = validate_charges_declaration(item)

@@ -1578,7 +1578,9 @@ class CombatValidationMixin(
                 "that item was dropped when you shape-shifted"
             )
         try:
-            declaration = validate_activation_declaration(item)
+            declaration = validate_activation_declaration(
+                item, spell_effects=self.catalog.spell_effects,
+            )
             maximum = validate_charges_declaration(item)
             consumable = validate_consumable_declaration(item)
             # 销毁判定在全部效果之后才掷骰；声明有误要在这里拒绝，
@@ -1635,17 +1637,15 @@ class CombatValidationMixin(
         if declaration["target"] == "self" and target_id != actor["actor_id"]:
             raise CombatIntentError("this item can only target its user")
         target = self._actor_view(instance, combat, target_id)
+        if "dead" in (target.get("conditions") or {}):
+            raise CombatIntentError("item cannot target a dead actor")
+        if declaration["target"] == "creature":
+            self._validate_item_spell_target(combat, actor["actor_id"], target_id, declaration)
+            return
         if target["kind"] not in {"player", "companion"}:
             raise CombatIntentError("item targets a party member or the user")
         if str(target.get("side") or "") != str(actor.get("side") or ""):
             raise CombatIntentError("item targets a party member or the user")
-        if "dead" in (target.get("conditions") or {}):
-            raise CombatIntentError("item cannot target a dead actor")
-        # Using an item on an ally is a touch-range action: the user must be
-        # within 5 feet.  Self-use has no separate distance check.
-        if target_id != actor["actor_id"]:
-            distance = self._distance(combat, actor["actor_id"], target_id)
-            if distance > 5:
-                raise CombatIntentError(
-                    f"ally is out of item range ({distance} > 5 feet)"
-                )
+        distance = self._distance(combat, actor["actor_id"], target_id)
+        if distance > 5:
+            raise CombatIntentError(f"ally is out of item range ({distance} > 5 feet)")
