@@ -427,6 +427,7 @@ class WebAPI:
         self._game_query_dependencies = game_domain.game_query_dependencies
         self._tactical_scene_read_dependencies = game_domain.tactical_scene_read_dependencies
         self._tactical_scene_ops_dependencies = game_domain.tactical_scene_ops_dependencies
+        self.encounter_map_dependencies = game_domain.encounter_map_dependencies
         self._foundry_import_dependencies = game_domain.foundry_import_dependencies
         self._character_dependencies = game_domain.character_dependencies
         self._storytelling = game_domain.storytelling

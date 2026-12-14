@@ -207,6 +207,26 @@ def wilderness_map_scene(
     }
 
 
+def wilderness_geometry(
+    bundle: Any, *, terrain: str, occurrence_id: str,
+) -> dict[str, Any] | None:
+    """Pick the variant this encounter rolls and expand it, in one call.
+
+    Two of the three steps were already public (``tactical_map_rows`` and
+    ``choose_variant``), but calling them in that order is not obvious and the
+    order is the contract: rows first, then the hash, then expansion.  Callers
+    outside the ruleset would otherwise each write the sequence, and one of
+    them would eventually narrow by terrain *after* choosing.
+    """
+
+    definition = choose_variant(
+        tactical_map_rows(bundle, terrain=terrain), occurrence_id,
+    )
+    if definition is None:
+        return None
+    return wilderness_map_scene(definition, occurrence_id=occurrence_id)
+
+
 def _suffix(path: str) -> str:
     name = path.rsplit("/", 1)[-1]
     return name.rsplit(".", 1)[-1].lower() if "." in name else ""
@@ -533,5 +553,6 @@ __all__ = [
     "expand_scene_geometry",
     "tactical_map_rows",
     "validate_tactical_maps",
+    "wilderness_geometry",
     "wilderness_map_scene",
 ]

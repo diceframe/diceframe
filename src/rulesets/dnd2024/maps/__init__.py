@@ -10,6 +10,7 @@ from .tactical_map import (
     expand_scene_geometry,
     tactical_map_rows,
     validate_tactical_maps,
+    wilderness_geometry,
     wilderness_map_scene,
 )
 
@@ -23,5 +24,6 @@ __all__ = [
     "expand_scene_geometry",
     "tactical_map_rows",
     "validate_tactical_maps",
+    "wilderness_geometry",
     "wilderness_map_scene",
 ]

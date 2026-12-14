@@ -14,6 +14,7 @@ from typing import Any
 
 from src.adventures.scene_context import AdventureSceneContext
 from src.commands.hosted_combat import HostedCombatScheduler
+from src.engine.modules import ruleset_runtime
 from src.game_preferences import validate_preferences
 from src.game_profiles.service import ProfileDependencies, ProfileService
 from src.gameplays.builtin import DEFAULT_GAMEPLAYS
@@ -27,6 +28,7 @@ from src.webui.services import (
     character_cards,
     characters,
     check_reveals,
+    encounter_map as encounter_map_service,
     foundry_import as foundry_import_service,
     game_controls,
     game_lifecycle,
@@ -147,6 +149,7 @@ class GameDomainBundle:
     game_query_dependencies: game_queries.GameQueryDependencies
     tactical_scene_read_dependencies: tactical_scene_read_service.TacticalSceneReadDependencies
     tactical_scene_ops_dependencies: tactical_scene_ops_service.TacticalSceneOpDependencies
+    encounter_map_dependencies: encounter_map_service.EncounterMapDependencies
     foundry_import_dependencies: foundry_import_service.FoundryImportDependencies
     character_dependencies: characters.CharacterDependencies
     storytelling: storytelling.StorytellingService
@@ -173,6 +176,34 @@ class GameDomainBundle:
     turn_dependencies: turns.TurnDependencies
     map_dependencies: maps.MapDependencies
     game_lifecycle: game_lifecycle.GameLifecycleService
+
+
+def wilderness_geometry_for(
+    instance: Any, terrain: str, occurrence_id: str, locale: str,
+    *, get_runtime: Callable[[Any], Any],
+) -> dict[str, Any] | None:
+    """Ruleset geometry for one encounter, or ``None`` when it has no map.
+
+    This is the only place that may know dnd2024 ships its maps inside a ruleset
+    bundle: the encounter-map service is generic, so it receives the answer as a
+    callable instead of importing a concrete ruleset.  The sequence rows ->
+    variant -> geometry stays on the ruleset side (``wilderness_geometry``), so
+    narrowing by terrain cannot drift away from hashing the variant.
+
+    ``get_runtime`` is a parameter rather than a closure of convenience: it is
+    the one seam this function needs from the application, and passing it in
+    keeps the function testable without assembling a whole WebAPI.
+    """
+
+    from src.rulesets.dnd2024.maps.tactical_map import wilderness_geometry
+
+    runtime = get_runtime(instance)
+    load_bundle = getattr(runtime, "load_bundle", None)
+    if not callable(load_bundle):
+        return None
+    language = str(locale or getattr(instance, "language", "") or "")
+    bundle = load_bundle(language)
+    return wilderness_geometry(bundle, terrain=terrain, occurrence_id=occurrence_id)
 
 
 def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
@@ -327,6 +358,32 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
     tactical_scene_ops_deps = tactical_scene_ops_service.TacticalSceneOpDependencies(
         get_instance=get_game_instance,
         save_instance=deps.registry.save,
+    )
+
+    def _wilderness_map(
+        instance: Any, terrain: str, occurrence_id: str, locale: str,
+    ) -> dict[str, Any] | None:
+        return wilderness_geometry_for(
+            instance, terrain, occurrence_id, locale,
+            get_runtime=load_runtime_for_game,
+        )
+
+    def _encounter_request(instance: Any) -> dict[str, Any] | None:
+        """The pending wilderness encounter, or ``None``.
+
+        Read from the ruleset slot rather than through a combat view: this scene
+        is what the fight starts *from*, so the fight does not exist yet.
+        """
+
+        state = ruleset_runtime.read_state(instance)
+        request = state.get("encounter_request") if isinstance(state, dict) else None
+        return request if isinstance(request, dict) else None
+
+    encounter_map_deps = encounter_map_service.EncounterMapDependencies(
+        get_instance=get_game_instance,
+        save_instance=deps.registry.save,
+        wilderness_map=_wilderness_map,
+        encounter_request=_encounter_request,
     )
     foundry_import_deps = foundry_import_service.FoundryImportDependencies(
         get_instance=get_game_instance,
@@ -774,6 +831,7 @@ def assemble_game_domain(deps: GameDomainDependencies) -> GameDomainBundle:
         game_query_dependencies=game_query_deps,
         tactical_scene_read_dependencies=tactical_scene_read_deps,
         tactical_scene_ops_dependencies=tactical_scene_ops_deps,
+        encounter_map_dependencies=encounter_map_deps,
         foundry_import_dependencies=foundry_import_deps,
         character_dependencies=character_deps,
         storytelling=storytelling_service,
