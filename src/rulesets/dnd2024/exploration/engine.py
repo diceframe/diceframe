@@ -42,6 +42,7 @@ from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
 from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
+from src.rulesets.dnd2024.combat.spell_shapes import Window, shape_of
 from src.rulesets.dnd2024.items.activation import (
     POTION_ITEM_TYPE,
     ItemActivationError,
@@ -347,6 +348,13 @@ class Dnd2024ExplorationEngine:
         for spell_ref in casting["spell_refs"]:
             spell = self.spells.get(spell_ref)
             if spell is None:
+                continue
+            effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
+            if effect is not None and shape_of(effect).window is not Window.CAST:
+                # 命中触发（Eldritch Smite）与防御式（Shield）法术在探索态没有
+                # 施放窗口：提交侧本来就会被 `_SUPPORTED_EFFECT_MODES` 拒绝，
+                # 列出来只是"面板说能放、引擎拒绝"。判据走形状表的窗口格，
+                # 不在这里新添一处 mode 名字比较。
                 continue
             ritual = spell_ref in ritual_refs
             available_slots = (

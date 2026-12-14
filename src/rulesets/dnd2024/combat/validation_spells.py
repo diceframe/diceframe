@@ -231,6 +231,25 @@ class CombatValidationSpellsMixin:
                 f"this invocation can push at most {cap} feet"
             )
 
+    def _validate_optional_condition(
+        self, intent: dict[str, Any], effect: dict[str, Any],
+    ) -> None:
+        """Eldritch Smite's Prone is optional; the flag exists only for it.
+
+        Default is "do not apply": the casting UI has no switch yet, and
+        defaulting to knocking the target down would decide for the player.
+        Sending the flag for a spell that declares no optional condition is
+        refused instead of being accepted and ignored.
+        """
+
+        raw = intent.get("spell_apply_condition")
+        if raw is None:
+            return
+        if not isinstance(raw, bool):
+            raise CombatIntentError("spell_apply_condition must be a boolean")
+        if not effect.get("condition_optional"):
+            raise CombatIntentError("this spell has no optional condition")
+
     def _validate_spell(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any],
         actor: dict[str, Any], economy: dict[str, Any],
@@ -414,6 +433,7 @@ class CombatValidationSpellsMixin:
         if shape.window is Window.ON_HIT and target_ids != [trigger["target_id"]]:
             raise CombatIntentError("this spell must target the creature hit by the melee attack")
         self._validate_repelling_blast(actor, intent, spell_ref, effect)
+        self._validate_optional_condition(intent, effect)
         for target_id in target_ids:
             target = self._actor_view(instance, combat, target_id)
             actor_side = str(actor.get("side") or "")

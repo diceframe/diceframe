@@ -146,7 +146,7 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     choice = parent.choice
     assert choice.count_track == POOL
     assert choice.replace_per_level == 1
-    assert len(choice.enabled_options) == 11
+    assert len(choice.enabled_options) == 12
     levels = {
         ref[len("feature:"):]: resolver.catalog.features_by_key[
             (WARLOCK, ref[len("feature:"):])
@@ -163,8 +163,9 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
         if key not in {"eldritch_mind", "pact_of_the_blade"}
     } == {
         "agonizing_blast": 2, "devil_s_sight": 2, "devouring_blade": 12,
-        "eldritch_spear": 2, "fiendish_vigor": 2, "lessons_of_the_first_ones": 2,
-        "repelling_blast": 2, "thirsting_blade": 5, "witch_sight": 15,
+        "eldritch_smite": 5, "eldritch_spear": 2, "fiendish_vigor": 2,
+        "lessons_of_the_first_ones": 2, "repelling_blast": 2,
+        "thirsting_blade": 5, "witch_sight": 15,
     }
 
     catalog = bundle.get("progression_catalog", "srd_classes")
@@ -847,9 +848,9 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
     )
     assert plan.requirement is not None
     # 两把伤害戏法：agonizing×2、spear×1、repelling×2，加上 mind、vigor、
-    # pact_of_the_blade = 8。选项行有 11 条，可填的组合仍只有 8 个——lessons
-    # 是 guided，Thirsting（5 级）与 Devouring（12 级）在这一级被等级挡住。
-    assert len(definition.choice.enabled_options) == 11
+    # pact_of_the_blade = 8。选项行有 12 条，可填的组合仍只有 8 个——lessons
+    # 是 guided，Thirsting/Smite（5 级）与 Devouring（12 级）在这一级被等级挡住。
+    assert len(definition.choice.enabled_options) == 12
     assert plan.requirement["count"] == 8
     assert plan.requirement["shortfall"] == 0
 
