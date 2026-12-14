@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from src.engine.dice_identity import dice_for
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from ..features.resources import long_effect_active
+from ..items.worn import worn_save_bonus
 from .effect_items import (
     ORDER_APPLICATION,
     ORDER_PLAIN,
@@ -644,8 +645,7 @@ class CombatSavingThrowsMixin:
         # IT-2：穿戴物品的平坦加值。它是独立的一项而不是并进 ``modifier``：
         # ``modifier`` 是角色卡派生（属性+熟练），把穿戴态塞进去会让"脱下物品
         # 后 derived 不刷新"成为新 bug。来源追溯走 ``worn`` 投影，不另建列表。
-        worn = actor.get("worn")
-        item_bonus = int((worn if isinstance(worn, dict) else {}).get("save_bonus") or 0)
+        item_bonus = worn_save_bonus(actor)
         total = (
             roll + modifier + check_bonus
             + int(aura["bonus"]) + int(cover["bonus"]) + item_bonus
@@ -805,11 +805,12 @@ class CombatSavingThrowsMixin:
         # rather than folded into ``modifier`` so the event still shows a bare
         # d20 plus separately-attributable sources.
         aura = self._saving_throw_aura_bonus(instance, combat, actor)
+        item_bonus = worn_save_bonus(actor)
         modifier = (
             int(actor["proficiency_bonus"])
             if self.features.saving_throw_proficiency_all(character) else 0
         )
-        total = roll + modifier + check_bonus + int(aura["bonus"])
+        total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
         check_event = {
             "type": "check.resolved", "kind": "death_save", "actor_id": actor_id,
             "rolls": [value for value in (first, second) if value is not None],
@@ -822,6 +823,8 @@ class CombatSavingThrowsMixin:
             "success": roll != 1 and (roll >= crit_threshold or total >= 10),
             "roll_id": f"death_save:{actor_id}:1",
         }
+        if item_bonus:
+            check_event["item_bonus"] = item_bonus
         if advantage_sources:
             check_event["advantage_mode"] = "advantage"
             check_event["advantage_sources"] = [
@@ -985,7 +988,8 @@ class CombatSavingThrowsMixin:
         )
         bonus = sum(row["roll"] for row in bonus_rolls)
         aura = self._saving_throw_aura_bonus(instance, combat, actor)
-        total = natural + modifier + bonus + int(aura["bonus"])
+        item_bonus = worn_save_bonus(actor)
+        total = natural + modifier + bonus + int(aura["bonus"]) + item_bonus
         success = total >= dc
         check: dict[str, Any] = {
             "type": "check.resolved", "kind": "saving_throw", "actor_id": actor_id,
@@ -997,6 +1001,8 @@ class CombatSavingThrowsMixin:
             "total": total, "target": dc, "success": success,
             "feature_id": "relentless_rage", "trigger": "zero_hp",
         }
+        if item_bonus:
+            check["item_bonus"] = item_bonus
         if sources:
             check["advantage_mode"] = mode
             check["advantage_sources"] = sources

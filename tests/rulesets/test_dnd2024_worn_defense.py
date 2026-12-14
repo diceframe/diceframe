@@ -307,6 +307,8 @@ def test_three_defense_carriers_load(bundle) -> None:
 
     for item_id in CARRIERS:
         assert bundle.get("item", item_id) is not None
+    # SRD：抗性戒指需要同调；这条写错会让门控永远测不到。
+    assert bundle.get("item", "ring_of_fire_resistance")["requires_attunement"] is True
     # 斗篷两个通道：顶层 AC + worn 的豁免加值。
     cloak = bundle.get("item", "cloak_of_protection")
     assert cloak["ac_bonus"] == CLOAK_AC_BONUS
@@ -330,8 +332,15 @@ def test_payload_always_carries_six_keys(bundle) -> None:
     assert worn_effects(_actor([]), bundle).as_payload() == _empty()
 
 
+def test_a_duplicated_ref_counts_once(bundle) -> None:
+    """同一 ref 在装备清单里出现两次，不能把一件物品的加值结算两遍。"""
+
+    payload = worn_effects(_actor([CLOAK, CLOAK], [CLOAK]), bundle).as_payload()
+    assert payload["save_bonus"] == 1
+
+
 def test_ring_grants_resistance_named_by_canonical_ref(bundle) -> None:
-    payload = worn_effects(_actor([RING]), bundle).as_payload()
+    payload = worn_effects(_actor([RING], [RING]), bundle).as_payload()
 
     assert payload == {**_empty(), "resistance": {"fire": RING}}
 
@@ -364,7 +373,7 @@ def test_save_bonus_is_a_flat_sum_across_items(bundle) -> None:
         ]),
     })
 
-    payload = worn_effects(_actor([CLOAK, RING], [CLOAK]), patched).as_payload()
+    payload = worn_effects(_actor([CLOAK, RING], [CLOAK, RING]), patched).as_payload()
 
     assert payload["save_bonus"] == 3
 
@@ -386,8 +395,8 @@ def test_first_declaration_wins_for_the_same_damage_type(bundle) -> None:
         ]),
     })
 
-    first = worn_effects(_actor([CLOAK, RING], [CLOAK]), patched).as_payload()
-    second = worn_effects(_actor([RING, CLOAK], [CLOAK]), patched).as_payload()
+    first = worn_effects(_actor([CLOAK, RING], [CLOAK, RING]), patched).as_payload()
+    second = worn_effects(_actor([RING, CLOAK], [CLOAK, RING]), patched).as_payload()
 
     assert first["resistance"] == {"fire": CLOAK}
     assert second["resistance"] == {"fire": RING}
@@ -515,7 +524,7 @@ def _player_hp(events: list[dict]) -> dict:
 
 
 def test_item_resistance_halves_once_and_names_its_source(runtime, bundle) -> None:
-    engine, instance = _combat_instance(runtime, [_equip(RING)])
+    engine, instance = _combat_instance(runtime, [_equip(RING)], attuned=(RING,))
     target = _view(engine, instance)
 
     assert engine._resist_damage(target, 8, "fire") == (
@@ -524,7 +533,7 @@ def test_item_resistance_halves_once_and_names_its_source(runtime, bundle) -> No
 
 
 def test_other_damage_types_are_untouched(runtime) -> None:
-    engine, instance = _combat_instance(runtime, [_equip(RING)])
+    engine, instance = _combat_instance(runtime, [_equip(RING)], attuned=(RING,))
     target = _view(engine, instance)
 
     assert engine._resist_damage(target, 8, "slashing") == (8, "")
@@ -554,7 +563,7 @@ def test_item_immunity_outranks_vulnerability(runtime) -> None:
 def test_item_resistance_does_not_stack_with_a_condition(runtime) -> None:
     """物品抗性与临时条件抗性同层：数值上仍只减半一次。"""
 
-    engine, instance = _combat_instance(runtime, [_equip(RING)])
+    engine, instance = _combat_instance(runtime, [_equip(RING)], attuned=(RING,))
     target = _view(engine, instance)
     target["conditions"] = {"raging": {"resist_damage_types": ["fire"]}}
 
@@ -563,13 +572,10 @@ def test_item_resistance_does_not_stack_with_a_condition(runtime) -> None:
     )
 
 
-def test_attunement_gate_covers_resistance(runtime, bundle) -> None:
-    attunable = _patched(bundle, {
-        "ring_of_fire_resistance": lambda item: item.__setitem__(
-            "requires_attunement", True,
-        ),
-    })
-    engine, instance = _combat_instance(runtime, [_equip(RING)], bundle=attunable)
+def test_attunement_gate_covers_resistance(runtime) -> None:
+    """口径取自真实数据（SRD 里这枚戒指需要同调），不是运行时补丁。"""
+
+    engine, instance = _combat_instance(runtime, [_equip(RING)])
 
     assert engine._resist_damage(_view(engine, instance), 8, "fire") == (8, "")
 
@@ -577,7 +583,9 @@ def test_attunement_gate_covers_resistance(runtime, bundle) -> None:
 def test_fire_damage_event_carries_the_item_source(runtime, bundle) -> None:
     """端到端：装备行经 reconcile 进 ``equipment_refs``，伤害事件才认这件物品。"""
 
-    engine, instance = _combat_instance(runtime, [_equip(RING)], damage_type="fire")
+    engine, instance = _combat_instance(
+        runtime, [_equip(RING)], attuned=(RING,), damage_type="fire",
+    )
 
     events = _enemy_attack(engine, instance, SequenceRng([15, 4]))
 
@@ -701,7 +709,7 @@ def test_shape_change_clears_every_worn_mode(runtime) -> None:
 
     engine, instance = _combat_instance(
         runtime, [_equip(CLOAK), _equip(RING), _equip(PERIAPT)],
-        attuned=(CLOAK, PERIAPT), damage_type="fire",
+        attuned=(CLOAK, PERIAPT, RING), damage_type="fire",
     )
     character = instance.get_character_sheet("gm")["ruleset_character"]
     view = engine._player_view("gm", character)
@@ -727,7 +735,7 @@ def test_shape_change_clears_every_worn_mode(runtime) -> None:
 def test_all_three_carriers_work_side_by_side(runtime) -> None:
     engine, instance = _combat_instance(
         runtime, [_equip(CLOAK), _equip(RING), _equip(PERIAPT)],
-        attuned=(CLOAK, PERIAPT), damage_type="fire",
+        attuned=(CLOAK, PERIAPT, RING), damage_type="fire",
         riders=[{"kind": "condition", "condition": "poisoned"}],
         extra_attacks=(("dagger", "poison"),),
     )
@@ -807,3 +815,123 @@ def test_combat_does_not_mutate_the_sheet(runtime) -> None:
     assert after["derived"] == before["derived"]
     assert after["equipment"] == before["equipment"]
     assert after["attunement"] == before["attunement"]
+
+
+def test_accessory_items_can_be_worn_together(runtime) -> None:
+    """戒指、奇物与法器共用通用饰物槽，但同槽不该互相挤掉。
+
+    5e 允许同时佩戴多枚戒指与多件奇物；``equip_owned_item`` 的"同槽顶掉
+    旧件"只适用于武器/护甲/盾牌这类唯一的槽位。
+    """
+
+    from src.commands.state_items import equip_owned_item
+
+    bundle = runtime.load_bundle("en")
+    choices = runtime.builder_choices(None, {"locale": "en"})
+    preset = next(
+        item for item in choices["quick_presets"] if item["id"] == "stalwart_guardian"
+    )
+    sheet = runtime.finalize_character(
+        None, {**preset["draft"], "locale": "en", "name": "Accessory Hero"},
+    )
+    sheet["equipment"] = []
+    sheet["inventory"] = [
+        {"name": ref.removeprefix("item:"), "item_ref": ref, "qty": 1}
+        for ref in (CLOAK, RING, PERIAPT)
+    ]
+    reconciler = Dnd2024CharacterStateReconciler(bundle)
+    reconciler.prepare_owned_rows(sheet)
+    for ref in (CLOAK, RING, PERIAPT):
+        assert equip_owned_item(
+            sheet, ref.removeprefix("item:"), item_ref=ref,
+        ) is True
+
+    assert [row.get("item_ref") for row in sheet["equipment"]] == [
+        CLOAK, RING, PERIAPT,
+    ]
+    sheet["ruleset_character"]["attunement"] = {"refs": [CLOAK, RING, PERIAPT]}
+    reconciler.reconcile(sheet, frozenset({"equipment"}))
+    canonical = sheet["ruleset_character"]
+    assert canonical["equipment"]["item_refs"] == [CLOAK, RING, PERIAPT]
+    payload = worn_effects(
+        {
+            "equipment_refs": canonical["equipment"]["item_refs"],
+            "attuned_refs": canonical["attunement"]["refs"],
+        },
+        bundle,
+    ).as_payload()
+    assert payload["resistance"] == {"fire": RING}
+    assert payload["immunity"] == {"poison": PERIAPT}
+    assert payload["save_bonus"] == 1
+
+
+def test_cloak_covers_death_saves_and_concentration_and_relentless_rage(
+    runtime,
+) -> None:
+    """斗篷的"全部豁免 +1"不能只覆盖普通豁免这一条路。"""
+
+    def death(equipment, attuned):
+        engine, instance = _combat_instance(runtime, equipment, attuned=attuned)
+        combat = ruleset_runtime.state(instance)["combat"]
+        events = engine._death_save_events(
+            instance, combat, {"actor_id": "player:gm"}, SequenceRng([9]),
+        )
+        return next(event for event in events if event.get("kind") == "death_save")
+
+    plain_death = death([], ())
+    cloak_death = death([_equip(CLOAK)], (CLOAK,))
+    assert plain_death["success"] is False
+    assert cloak_death["item_bonus"] == 1
+    assert cloak_death["success"] is True
+
+    def concentration(equipment, attuned, roll):
+        engine, instance = _combat_instance(runtime, equipment, attuned=attuned)
+        combat = ruleset_runtime.state(instance)["combat"]
+        target = _view(engine, instance)
+        target["concentration"] = {"spell_ref": "spell:bless"}
+        events = engine._concentration_events(
+            instance, combat, target, 20, SequenceRng([roll]),
+        )
+        return events[0]
+
+    conc_probe = concentration([], (), 1)
+    # 「差 1 失败、多 1 成功」的 roll：按事件自报的调整值反推，不猜预设的 Con。
+    conc_roll = 10 - conc_probe["modifier"] - conc_probe["check_bonus"] - conc_probe["aura_bonus"] - 1
+    assert 1 <= conc_roll <= 20
+    plain_conc = concentration([], (), conc_roll)
+    cloak_conc = concentration([_equip(CLOAK)], (CLOAK,), conc_roll)
+    assert plain_conc["success"] is False
+    assert cloak_conc["item_bonus"] == 1
+    assert cloak_conc["success"] is True
+
+    def rage(equipment, attuned, roll):
+        engine, instance = _combat_instance(runtime, equipment, attuned=attuned)
+        combat = ruleset_runtime.state(instance)["combat"]
+        events = engine._finish_relentless_rage(
+            instance, combat,
+            {
+                "decision_id": "decision:relentless",
+                "actor_id": "player:gm",
+                "damage_event": {
+                    "type": "resource.changed", "resource": "hp",
+                    "target_id": "player:gm", "delta": -20, "amount": 20,
+                },
+                "dc": 10, "hp_amount": 12,
+            },
+            {"option": "use"},
+            SequenceRng([roll]),
+        )
+        return next(
+            event for event in events
+            if event.get("type") == "check.resolved"
+            and event.get("feature_id") == "relentless_rage"
+        )
+
+    rage_probe = rage([], (), 1)
+    rage_roll = 10 - rage_probe["modifier"] - rage_probe["check_bonus"] - rage_probe["aura_bonus"] - 1
+    assert 1 <= rage_roll <= 20
+    plain_rage = rage([], (), rage_roll)
+    cloak_rage = rage([_equip(CLOAK)], (CLOAK,), rage_roll)
+    assert plain_rage["success"] is False
+    assert cloak_rage["item_bonus"] == 1
+    assert cloak_rage["success"] is True

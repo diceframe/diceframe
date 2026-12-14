@@ -163,10 +163,12 @@ def _canonical_ref(value: Any) -> str:
 def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
     """Every passive effect the actor currently wears, in one pass."""
 
-    equipment = [
+    # 同一 ref 重复出现（旧存档 / 两条装备行同 ref）不应让加值翻倍：
+    # 「这件物品穿在身上」是一次事实，按 ref 去重后每件只结算一次。
+    equipment = list(dict.fromkeys(
         ref for ref in (_canonical_ref(raw) for raw in actor.get("equipment_refs") or [])
         if ref
-    ]
+    ))
     if not equipment:
         return WornEffects()
     attuned = {
@@ -262,6 +264,19 @@ def worn_effects(actor: Mapping[str, Any], bundle: Any) -> WornEffects:
         set_ability=set_ability,
         spell_bonus=spell_bonus,
     )
+
+
+def worn_save_bonus(actor: Mapping[str, Any] | None) -> int:
+    """The flat bonus worn items add to every saving throw (0 when none).
+
+    One reader for the ordinary save, death saves, Relentless Rage's save and
+    the Concentration save, so a cloak can never apply to three of them and be
+    forgotten on the fourth.
+    """
+
+    worn = (actor or {}).get("worn")
+    bonus = worn.get("save_bonus") if isinstance(worn, Mapping) else None
+    return int(bonus) if isinstance(bonus, int) and not isinstance(bonus, bool) else 0
 
 
 def effective_abilities(

@@ -23,6 +23,7 @@ from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import attuned_refs
 from src.rulesets.dnd2024.character.pact_weapon import pact_weapon_ref
+from src.rulesets.dnd2024.items.worn import worn_save_bonus
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
@@ -1374,7 +1375,8 @@ class Dnd2024CombatEngine(
         # 光环在受伤结算的这一刻求值：Shield、Uncanny Dodge、Divine Smite
         # 都先改完伤害再来这里，所以四个入口拿到的都是同一份位置与条件。
         aura = self._saving_throw_aura_bonus(instance, combat, target)
-        total = roll + modifier + check_bonus + int(aura["bonus"])
+        item_bonus = worn_save_bonus(target)
+        total = roll + modifier + check_bonus + int(aura["bonus"]) + item_bonus
         success = total >= dc
         events: list[dict[str, Any]] = [{
             "type": "check.resolved", "kind": "concentration", "actor_id": target["actor_id"],
@@ -1383,6 +1385,7 @@ class Dnd2024CombatEngine(
             **({"advantage_sources": advantage_sources} if advantage_sources else {}),
             "check_bonus": check_bonus, "check_bonus_rolls": check_bonus_rolls,
             "aura_bonus": int(aura["bonus"]), "aura_sources": aura["sources"],
+            **({"item_bonus": item_bonus} if item_bonus else {}),
             "total": total, "target": dc, "success": success,
             "roll_id": f"concentration:{target['actor_id']}:1",
         }]

@@ -586,7 +586,10 @@ def equip_owned_item(
     entry = _finalize_equipment_entry(entry, name, slot, custom_damage, rule)
     target_slot = str(entry.get("slot") or "")
     equipment = character_sheet.setdefault("equipment", [])
-    if target_slot:
+    # ``accessory`` 是通用饰物槽（戒指 / 奇物 / 法器都落在这里），
+    # 5e 允许同时佩戴多枚戒指与多件奇物，所以它不像武器/护甲槽那样"同槽
+    # 顶掉旧件"。其他槽仍然一件。
+    if target_slot and target_slot != "accessory":
         previous = next(
             (
                 item for item in equipment
