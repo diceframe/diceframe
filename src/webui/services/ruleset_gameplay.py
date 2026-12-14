@@ -580,6 +580,9 @@ def _scene_board_terrain(document: Mapping[str, Any]) -> dict[str, Any]:
         }
         if levels:
             terrain["obscured"] = levels
+    deep_water = _int_cells(block.get("deep_water"))
+    if deep_water:
+        terrain["deep_water"] = deep_water
     return terrain
 
 

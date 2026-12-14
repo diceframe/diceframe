@@ -56,6 +56,27 @@ describe('GridTerrainLayer', () => {
       .toEqual(['grid-cell-obscured', 'grid-cell-difficult'])
   })
 
+  it('draws deep water so a walker sees the pond before paying double', () => {
+    const wrapper = render({ deep_water: [[4, 7]] })
+
+    const pond = wrapper.findAll('rect.grid-cell-deep-water')
+    expect(pond).toHaveLength(1)
+    expect(pond[0].attributes('x')).toBe(String(4 * CELL + 1))
+    expect(pond[0].attributes('y')).toBe(String(7 * CELL + 1))
+    // The board itself is unchanged: only the server decides what it costs.
+    expect(wrapper.findAll('rect.grid-cell-difficult')).toHaveLength(0)
+  })
+
+  it('keeps the pond under the ground drawn on top of it', () => {
+    const wrapper = render({
+      deep_water: [[2, 2]], difficult: [[2, 2]], obscured: { heavily: [[2, 2]] },
+    })
+
+    const rects = wrapper.findAll('g.grid-terrain rect')
+    expect(rects.map((rect) => rect.classes()[0]))
+      .toEqual(['grid-cell-deep-water', 'grid-cell-obscured', 'grid-cell-difficult'])
+  })
+
   it('never swallows a click meant for the grid beneath it', () => {
     const wrapper = render({ obscured: { heavily: [[5, 6]] } })
 

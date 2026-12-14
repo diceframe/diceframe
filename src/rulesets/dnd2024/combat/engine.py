@@ -1178,6 +1178,10 @@ class Dnd2024CombatEngine(
         economy = {
             "actor_id": actor["actor_id"], "action": 1, "bonus_action": 1,
             "reaction": 1, "movement": speed, "speed": speed,
+            # 深水要问"这个人会不会游泳"，而回合经济已经是这只生物本回合
+            # 那份快照（``speed`` 就在旁边）。放在这里而不是新开一份状态：
+            # 同一回合的同一只生物，速度与游泳速度必须一起换、一起消失。
+            "swim_speed": max(0, int(actor.get("swim_speed", 0) or 0)),
             "attacks_remaining": 0, "disengaged": False,
         }
         # 回合开始窗口属于这个回合，因此随经济预算一起生成、一起消失。

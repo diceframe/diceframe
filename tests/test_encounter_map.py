@@ -104,8 +104,11 @@ def test_compiled_shipped_map_carries_pixel_walls_and_terrain_flags() -> None:
 
     flags = scene["flags"]["dnd2024"]
     difficult = {tuple(cell) for cell in flags["board_terrain"]["difficult"]}
-    # Shallow water is difficult ground; deep water would not be merged.
+    # Shallow water is difficult ground; the deep centre is its own list,
+    # because its price depends on whether the mover can swim.
     assert (11, 17) in difficult
+    assert (12, 18) not in difficult
+    assert [list(cell) for cell in flags["board_terrain"]["deep_water"]] == [[12, 18]]
     assert (8, 6) in difficult
     obscured = flags["board_terrain"]["obscured"]
     assert {tuple(cell) for cell in obscured["heavily"]} == {
@@ -129,6 +132,15 @@ def test_a_map_with_no_obscurement_writes_no_obscured_key() -> None:
     # obscurement and a board that answered "clear everywhere" are different
     # claims, and only the first one replays like a save written before it.
     assert "obscured" not in scene["flags"]["dnd2024"]["board_terrain"]
+
+
+def test_a_map_with_no_deep_water_writes_no_deep_water_key() -> None:
+    scene = compile_scene(_geometry(), scene_id="wild.forest.dry")
+
+    # Same claim as the obscurement block, one field over: ``[]`` would say
+    # "this map has no lake", and a map that never mentioned water said
+    # nothing at all.
+    assert "deep_water" not in scene["flags"]["dnd2024"]["board_terrain"]
 
 
 def test_compiled_walls_translate_every_door_kind_and_per_channel_blocking() -> None:
@@ -603,3 +615,7 @@ def test_a_compiled_map_is_accepted_as_an_explicit_battle_board() -> None:
     assert {tuple(cell) for cell in board["terrain"]["obscured"]["lightly"]} == {
         (10, 12), (11, 12),
     }
+    # M6a：深水也走同一条搬运。它不是困难格（会连会游泳的人一起收钱），
+    # 也不是墙（会连会游泳的人一起挡住）——棋盘只记录"这一格很深"。
+    assert {tuple(cell) for cell in board["terrain"]["deep_water"]} == {(12, 18)}
+    assert (12, 18) not in {tuple(cell) for cell in board["terrain"]["difficult"]}

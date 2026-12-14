@@ -165,10 +165,12 @@ def test_geometry_expands_cells_to_pixels_and_folds_shallow_water_in() -> None:
         "id": "w1", "x1": 240, "y1": 0, "x2": 240, "y2": 480,
         "move": True, "sight": False, "door": "none",
     }]
-    # Shallow water is difficult ground; deep water is not, because the swimmer
-    # rules that would make it passable do not exist yet. Repeats collapse so
+    # Shallow water is difficult ground; deep water is its own list, because
+    # its price depends on who is crossing it -- a swimmer crosses for free, so
+    # folding it into ``difficult`` would charge the shark. Repeats collapse so
     # the board does not carry the same cell twice.
     assert geometry["difficult"] == [[8, 7], [9, 7], [6, 10]]
+    assert geometry["deep_water"] == [[7, 10]]
     assert geometry["spawns"]["party"] == [[1, 1], [1, 2]]
 
 

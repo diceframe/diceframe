@@ -432,6 +432,7 @@ def compile_scene(
                 "board_terrain": {
                     "difficult": [list(cell) for cell in geometry.get("difficult") or []],
                     **_obscured_flag(geometry.get("obscured")),
+                    **_deep_water_flag(geometry.get("deep_water")),
                 },
                 "wilderness_variant": {
                     "terrain": str(geometry.get("terrain") or ""),
@@ -445,6 +446,22 @@ def compile_scene(
         return dict(decode_tactical_scene_document(document))
     except TacticalSceneContractError as exc:
         raise EncounterMapError(CODE_SCENE_INVALID, f"{exc.code}: {exc.detail}") from exc
+
+
+def _deep_water_flag(raw: Any) -> dict[str, Any]:
+    """The deep-water list to store in ``flags``, or nothing at all.
+
+    Absent rather than ``[]`` for a map with no lake, for the same reason the
+    obscurement block is absent: an empty list is a claim ("this map has no deep
+    water"), and a map that never mentioned water made no such claim.  Shallow
+    water is not here at all -- it was folded into ``difficult`` upstream,
+    because on the board the two cost a walker exactly the same.
+    """
+
+    if not isinstance(raw, Iterable) or isinstance(raw, (str, bytes)):
+        return {}
+    points = [list(cell) for cell in raw]
+    return {"deep_water": points} if points else {}
 
 
 def _obscured_flag(raw: Any) -> dict[str, Any]:

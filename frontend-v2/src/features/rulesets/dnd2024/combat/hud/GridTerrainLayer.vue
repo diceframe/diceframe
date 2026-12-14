@@ -29,14 +29,27 @@ const cellsOf = (raw?: Array<[number, number]>) => (raw || []).map(
 
 const fog = computed(() => cellsOf(props.board.terrain?.obscured?.heavily))
 const bog = computed(() => cellsOf(props.board.terrain?.difficult))
+const pond = computed(() => cellsOf(props.board.terrain?.deep_water))
 </script>
 
 <template>
   <g
-    v-if="fog.length || bog.length"
+    v-if="fog.length || bog.length || pond.length"
     class="grid-terrain"
     pointer-events="none"
   >
+    <!-- Drawn first so it sits under the bog and the fog: water is ground, and
+         a cell can be both wet and overgrown. -->
+    <rect
+      v-for="cell in pond"
+      :key="`pond-${cell.key}`"
+      class="grid-cell-deep-water"
+      :x="cell.x * cellSize + 1"
+      :y="cell.y * cellSize + 1"
+      :width="cellSize - 2"
+      :height="cellSize - 2"
+      rx="3"
+    />
     <rect
       v-for="cell in fog"
       :key="`fog-${cell.key}`"
@@ -66,6 +79,16 @@ const bog = computed(() => cellsOf(props.board.terrain?.difficult))
 .grid-cell-obscured {
   fill: rgb(176 192 208 / 30%);
   stroke: rgb(120 140 160 / 35%);
+  stroke-width: 1;
+}
+
+/* Deep water is the one mark that costs nothing to some movers: a swimmer
+   crosses it at full speed. It is drawn anyway, because a walker who cannot see
+   the pond pays double for a step that looked like lawn -- the same reason the
+   bog is drawn, with the price decided by the server either way. */
+.grid-cell-deep-water {
+  fill: rgb(58 118 158 / 46%);
+  stroke: rgb(96 164 204 / 60%);
   stroke-width: 1;
 }
 

@@ -20,6 +20,16 @@ separate -- a bog costs movement and hides nothing, a fog bank hides and costs
 nothing -- so they are two readers over one block, not one reader over a merged
 set.
 
+**Deep water** is the third mark and the third reader.  It is not a wall, which
+is the shape the first draft reached for: a wall is an unconditional fact about
+a cell, and it would stop the shark with a swim speed as firmly as the farmer
+without one -- the exact scene the rule exists for.  So the board only records
+"this cell is deep"; whether entering it costs extra is a question about the
+mover, asked in ``terrain`` where the mover's speeds are known.  Shallow water
+is folded into ``difficult`` by the compiler and never appears here: on the
+board the two are the same price to a walker, and a separate shallow list would
+be a second answer to the same question.
+
 Two jobs live here and they are not the same job.  ``normalize_terrain`` is the
 **contract**: it runs once, in ``spatial.normalize_board``, and refuses anything
 malformed, because a snapshot that lies about its own shape cannot be replayed.
@@ -42,7 +52,9 @@ from .spatial_walls import SpatialError
 __all__ = [
     "board_cell_is_difficult",
     "board_cell_obscurement",
+    "board_deep_water_cells",
     "board_difficult_cells",
+    "board_in_deep_water",
     "board_obscured_cells",
     "footprint_cells",
     "normalize_terrain",
@@ -120,11 +132,14 @@ def normalize_terrain(raw: Any) -> dict[str, Any]:
         raise SpatialError("INVALID_BOARD", "board.terrain must be an object")
     difficult = _cell_pairs(raw.get("difficult"), "board.terrain.difficult")
     obscured = _obscured_block(raw.get("obscured"))
+    deep_water = _cell_pairs(raw.get("deep_water"), "board.terrain.deep_water")
     block: dict[str, Any] = {}
     if difficult:
         block["difficult"] = difficult
     if obscured:
         block["obscured"] = obscured
+    if deep_water:
+        block["deep_water"] = deep_water
     return block
 
 
@@ -203,6 +218,37 @@ def board_cell_obscurement(
         if cells and any(marked in cells for marked in occupied):
             return level
     return "none"
+
+
+def board_deep_water_cells(board: Mapping[str, Any]) -> frozenset[tuple[int, int]]:
+    """The cells this board marks as deep water.
+
+    Missing is "no deep water", same as the other two marks: a map that never
+    mentioned a lake is not a map that answered "dry land here".
+    """
+
+    terrain = board.get("terrain")
+    if not isinstance(terrain, Mapping):
+        return frozenset()
+    return _cell_set(terrain.get("deep_water"))
+
+
+def board_in_deep_water(
+    board: Mapping[str, Any], cell: tuple[int, int],
+    footprint: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether a body at ``cell`` stands in water deep enough to cost extra.
+
+    Any overlap counts, the same rule as bog and fog: a horse half in the lake
+    is swimming, and the anchor cell is where the token is drawn.  This answers
+    only "is the ground deep" -- whether that costs anything is the mover's
+    question, answered in ``terrain``, because a shark pays nothing.
+    """
+
+    cells = board_deep_water_cells(board)
+    if not cells:
+        return False
+    return any(marked in cells for marked in footprint_cells(cell, footprint))
 
 
 def footprint_cells(

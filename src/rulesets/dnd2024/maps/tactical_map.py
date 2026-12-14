@@ -123,6 +123,14 @@ def expand_scene_geometry(definition: Mapping[str, Any]) -> dict[str, Any]:
     never "which cell is this entry".  A cell named twice keeps the heavier
     level: a bush inside a fog bank is still the fog that decides what an
     observer can make out.
+
+    ``water`` splits by depth, and the split is not cosmetic.  Shallow water is
+    difficult ground to everyone, so it joins ``difficult`` here and the board
+    never learns it was wet; deep water is cheap for a swimmer and expensive for
+    everyone else, so it stays its own list and the *mover's* speed decides the
+    price.  Folding deep water into ``difficult`` would charge the shark, and
+    turning it into a wall would stop the shark -- both are the same mistake in
+    opposite directions.
     """
 
     cells = definition["cells"]
@@ -144,9 +152,14 @@ def expand_scene_geometry(definition: Mapping[str, Any]) -> dict[str, Any]:
             "door": str(wall.get("door", "none")),
         })
     difficult = [list(map(int, cell)) for cell in definition.get("difficult") or []]
+    deep_water: list[list[int]] = []
     for water in definition.get("water") or []:
-        if str(water.get("depth") or "") == "shallow":
-            difficult.extend(list(map(int, cell)) for cell in water.get("cells") or [])
+        wet = [list(map(int, cell)) for cell in water.get("cells") or []]
+        depth = str(water.get("depth") or "")
+        if depth == "shallow":
+            difficult.extend(wet)
+        elif depth == "deep":
+            deep_water.extend(wet)
     spawns = definition.get("spawns") or {}
     return {
         "cells": {"width": width, "height": height, "pixels": pixels, "feet": int(cells["feet"])},
@@ -154,6 +167,7 @@ def expand_scene_geometry(definition: Mapping[str, Any]) -> dict[str, Any]:
         "walls": walls,
         "difficult": _unique_cells(difficult),
         "obscured": _obscured_by_level(definition.get("obscured")),
+        "deep_water": _unique_cells(deep_water),
         "spawns": {
             "party": [list(map(int, cell)) for cell in spawns.get("party") or []],
             "enemy": [list(map(int, cell)) for cell in spawns.get("enemy") or []],

@@ -145,6 +145,18 @@ describe('grid battle view', () => {
     expect(gridReachableCells(marked, tokens, 'player:a', 20).has(gridCellKey(3, 0))).toBe(true)
   })
 
+  it("prices the map's own lake on the fallback reachable set", () => {
+    const tokens = buildBattleTokens([actor('player:a', 0, 0)], 'player:a', 'a')
+    const lake = board({ terrain: { deep_water: [[3, 0]] } })
+
+    // Same arithmetic as the bog, and the same direction of error: the hint
+    // charges one cell for the water even to a swimmer, so it may hide a cell
+    // they could use. Fewer is safe -- the server's own set gates the click.
+    expect(gridReachableCells(board(), tokens, 'player:a', 15).has(gridCellKey(3, 0))).toBe(true)
+    expect(gridReachableCells(lake, tokens, 'player:a', 15).has(gridCellKey(3, 0))).toBe(false)
+    expect(gridReachableCells(lake, tokens, 'player:a', 20).has(gridCellKey(3, 0))).toBe(true)
+  })
+
   it('prices a diagonal step by the table rule, not by the ruler', () => {    // The ruler is unchanged: a diagonal is one cell of distance.
     expect(battleDistance({ x: 0, y: 0 }, { x: 3, y: 3 }, 5)).toBe(15)
 

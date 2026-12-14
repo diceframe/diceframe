@@ -145,8 +145,8 @@ _ENEMY_KEYS = frozenset({
     # S0-MM6：反应容器。规则字段，不是内容缺口标记。
     "reactions",
 })
-# 速度档位：walk 与 fly 是移动预算读的两档（地图没有介质，飞行按另一种步行
-# 计入）；swim / climb / burrow 只投影，等地图能表达地形再说。
+# 速度档位：walk / fly 是移动预算读的两档（地图没有介质，飞行按另一种步行）；
+# swim 现在有消费者（深水按会不会游泳加价，见 terrain.deep_water_extra_ft），climb / burrow 仍只投影。
 
 _HIT_DICE_RE = re.compile(r"^(\d{1,2})d(\d{1,2})(?:[+-]\d{1,3})?$")
 _SPEED_MODES = ("walk", "fly", "swim", "climb", "burrow")
