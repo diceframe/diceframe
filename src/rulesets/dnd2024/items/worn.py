@@ -30,6 +30,7 @@ from typing import Any
 
 from ..character.attunement import (
     AttunementError,
+    attuned_refs,
     canonical_item_ref,
     requires_attunement,
 )
@@ -308,6 +309,66 @@ def effective_abilities(
         else:
             merged[ability] = max(current, raw_score)
     return merged
+
+
+def apply_worn_projection(
+    view: dict[str, Any], character: Mapping[str, Any], bundle: Any,
+) -> dict[str, Any]:
+    """Write the whole worn projection into a freshly built combat view.
+
+    One call site for three facts that must move together: worn effects are
+    aggregated exactly once (IT-1), ``set_ability`` replaces the ability scores
+    every combat formula reads (IT-3a), and the two spell numbers are absolute
+    values rather than deltas (IT-3b).  It runs before the shape merge: a shape
+    overwrites ``abilities`` and filters the equipment, so both effects fall
+    away during a transformation by construction.
+    """
+
+    # 同调绑定是 canonical 上的事实：视图里不带这一项，"需同调"的
+    # 穿戴效果就无法判断自己到底生效没有。
+    view["attuned_refs"] = sorted(attuned_refs(character))
+    view["worn"] = worn_effects(view, bundle).as_payload()
+    view["abilities"] = effective_abilities(
+        view.get("abilities") or {}, view["worn"].get("set_ability") or {},
+    )
+    view.update(spell_numbers(character, view["worn"]))
+    return view
+
+
+def worn_projection_fields(
+    character: Mapping[str, Any], bundle: Any,
+) -> dict[str, Any]:
+    """Canonical-side worn facts an out-of-combat view must carry.
+
+    Exploration builds its view from ``ruleset_character`` rather than an actor
+    view, so it cannot call ``apply_worn_projection``: there is no ``view`` to
+    project onto yet.  Reading the equipment and attunement facts here keeps the
+    owner in ``items/`` and avoids a second copy in ``exploration/engine.py``.
+    """
+    equipment = character.get("equipment")
+    refs = equipment.get("item_refs") if isinstance(equipment, Mapping) else None
+    return worn_effects(
+        {"equipment_refs": list(refs or []), "attuned_refs": sorted(attuned_refs(character))},
+        bundle,
+    ).as_payload()
+
+
+def refresh_worn_after_shape(
+    view: dict[str, Any], character: Mapping[str, Any], bundle: Any,
+) -> dict[str, Any]:
+    """Recompute the worn projection after a shape filters the equipment.
+
+    A shape that drops an item must also drop its bonus; the two spell numbers
+    are absolute, so a replacement here cannot double-count the wand.
+    """
+    view["worn"] = worn_effects(view, bundle).as_payload()
+    view.update(spell_numbers(character, view["worn"]))
+    return view
+
+
+def spell_numbers_of(character: Mapping[str, Any], bundle: Any) -> dict[str, int]:
+    """Absolute spell numbers including what this character currently wears."""
+    return spell_numbers(character, worn_projection_fields(character, bundle))
 
 
 def spell_numbers(

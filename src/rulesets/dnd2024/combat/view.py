@@ -11,10 +11,9 @@ from .triggered_spells import free_cast_resource
 from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.features import CombatCapabilityView
 from ..character.builder import ability_modifier
-from ..character.attunement import attuned_refs
 from ..character.derivation import derive_armor_class
 from ..character.pact_weapon import carried_pact_weapon_ref
-from ..items.worn import effective_abilities, spell_numbers, worn_effects
+from ..items.worn import apply_worn_projection, refresh_worn_after_shape
 from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
     merged_refs_for, panel_from_view, restrictions,
@@ -480,13 +479,7 @@ class CombatViewMixin:
             view["spell_grants"] = []
             view["free_cast_slots"] = []
             view["slots"] = {}
-        # 上面刚清掉形态内不再穿戴的装备，穿戴效果必须跟着重算：留着
-        # 旧结果就是"变形后仍吃 +1 长剑"。整份重算而不是逐项删，是因为
-        # merge / drop 两种携带方式的可见集合不一样。
-        view["worn"] = worn_effects(view, self.bundle).as_payload()
-        # 装备被形态过滤后，法术加值要跟着回到基数（绝对值语义）。
-        view.update(spell_numbers(character, view["worn"]))
-        return view
+        return refresh_worn_after_shape(view, character, self.bundle)
 
     def _armor_class_without(
         self, character: dict[str, Any], merged_refs: list[str],
@@ -689,9 +682,6 @@ class CombatViewMixin:
                 if self.features.has_feature(character, PACT_OF_THE_BLADE)
                 else ""
             ),
-            # 同调绑定是 canonical 上的事实：视图里不带这一项，"需同调"的
-            # 穿戴效果就无法判断自己到底生效没有。
-            "attuned_refs": sorted(attuned_refs(character)),
             "spell_refs": casting["spell_refs"],
             "class_spell_refs": casting["class_spell_refs"],
             "slots": deepcopy(class_magic.get("slots_current") or {}),
@@ -773,23 +763,7 @@ class CombatViewMixin:
         # `features_for` 只走 by_class——所以必须在这里按 `sources.species_ref`
         # 查实体补上，否则"精灵在黑暗里看得见"这条规则没有任何东西去实现。
         view["senses"] = sense_declarations(self, view, declared=species_senses(self, character))
-        # 穿戴效果只在这里聚合一次（IT-1）：战斗侧的加值消费只读这份投影，
-        # 不各自再遍历装备表，否则"同调门控"会被实现两遍。
-        view["worn"] = worn_effects(view, self.bundle).as_payload()
-        # 属性设定（IT-3a）：命中、伤害、先攻、法术属性调整值读的都是
-        # ``abilities``，所以这一项必须在视图里替换。豁免与技能不在这里重算
-        # ——它们由 reconcile 用同一份 ``effective_abilities`` 落进 derived，
-        # 视图只拷。替换点留在形态合并**之前**：``_shaped_view`` 之后整体覆盖
-        # ``abilities``，于是变形期间这条效果自然失效（RAW：变形替换属性）。
-        view["abilities"] = effective_abilities(
-            view.get("abilities") or {}, view["worn"].get("set_ability") or {},
-        )
-        # 法术加值（IT-3b）：投影的是**绝对值**，不是增量。理由在
-        # ``spell_numbers`` 的 docstring 里——``_shaped_view`` 会在这之后再
-        # 重算一次 worn，增量语义会把魔杖算两遍。九个消费者读的都是这两个
-        # 视图字段，所以这里一处就够，不许各自加。
-        view.update(spell_numbers(character, view["worn"]))
-        return view
+        return apply_worn_projection(view, character, self.bundle)
 
     @staticmethod
     def _spell_caster(actor: dict[str, Any], spell_ref: str) -> dict[str, Any]:

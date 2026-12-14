@@ -44,6 +44,16 @@ class CombatSavingThrowsMixin:
     """Saving throws, ability checks, death saves and the resource/repeat-save handling around them."""
 
     __slots__ = ()
+
+    def _concentration_item_bonus(self, actor: dict[str, Any]) -> int:
+        """The worn bonus on a concentration save; fourth path behind one reader.
+
+        The ordinary save, death save and Relentless Rage save already read
+        ``worn_save_bonus``.  Keeping the fourth path here means the concentration
+        handler can stay in the engine without a second ``items.worn`` import.
+        """
+
+        return worn_save_bonus(actor)
     # S0-EFFECT1 P3：唯一应用点定义在 hit_resolution 的 mixin 上，这里声明给
     # 类型检查器；运行时同一个引擎实例上就有。
     _apply_effect_items: Any
