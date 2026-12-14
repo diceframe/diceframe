@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory, type RouteLocationNormalized, type RouteRecordRaw } from 'vue-router'
-import { checkOwnerAccess } from '@/api/client'
+import { checkOwnerAccess, getSeatToken, getRoomToken } from '@/api/client'
+import { activePeerGameClient } from '@/peer/game/bridge'
 
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/overview' },
@@ -40,7 +41,12 @@ export const router = createRouter({
 
 function isPublic(to: RouteLocationNormalized): boolean {
   if (to.meta.public) return true
-  if (to.name === 'play' && Boolean(to.query.user || to.query.share)) return true
+  if (to.name === 'play') {
+    if (to.query.share) return true
+    const gameKey = String(to.query.game || '')
+    if (to.query.peer === '1' && activePeerGameClient()) return true
+    if (gameKey && (getSeatToken(gameKey) || getRoomToken(gameKey))) return true
+  }
   if (to.name === 'town-play' && Boolean(to.query.share)) return true
   return false
 }
@@ -53,3 +59,12 @@ router.beforeEach(async (to) => {
   }
   return true
 })
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('df:auth-expired', () => {
+    const current = router.currentRoute.value
+    if (!isPublic(current) && current.name !== 'login') {
+      void router.replace({ name: 'login', query: { redirect: current.fullPath } })
+    }
+  })
+}

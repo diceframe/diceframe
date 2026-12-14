@@ -1,20 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  ArrowLeft,
-  DoorOpen,
-  FileJson,
-  Flame,
-  Layers,
-  MapPin,
-  Plus,
-  Redo2,
-  RefreshCw,
-  Trash2,
-  Undo2,
-  Upload,
-} from 'lucide-vue-next'
+import { ArrowLeft, DoorOpen, FileJson, Flame, Layers, MapPin, Plus, Redo2, RefreshCw, Trash2, Undo2, Upload } from 'lucide-vue-next'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
@@ -68,18 +55,23 @@ const currentGridType = computed(() => {
   return String(g?.type || 'square')
 })
 
-const tokenOptions = computed(() => {
-  const list = Array.isArray(rawScene.value.tokens) ? (rawScene.value.tokens as Array<Record<string, unknown>>) : []
-  return list.map(tk => ({ value: String(tk.id || ''), label: String(tk.name || tk.id || '') }))
-})
+const placeables = computed(() => (activeScene.value?.placeables || {}) as Record<string, Record<string, Record<string, unknown>> | undefined>)
+
+const tokenOptions = computed(() =>
+  Object.entries(placeables.value.tokens || {}).map(([id, tk]) => ({
+    value: String(tk.canonical_id || id),
+    label: String((tk.display as Record<string, unknown> | undefined)?.name || tk.name || id),
+  })),
+)
 
 function layerCount(layer: string): number {
-  const val = rawScene.value[layer]
-  if (Array.isArray(val)) return val.length
-  if (layer === 'doors' && Array.isArray(rawScene.value.walls)) {
-    return (rawScene.value.walls as Array<Record<string, unknown>>).filter(w => Number(w.door || 0) > 0).length
+  if (layer === 'background') return activeScene.value?.background ? 1 : 0
+  if (layer === 'grid') return activeScene.value?.grid ? 1 : 0
+  if (layer === 'doors') {
+    return Object.values(placeables.value.walls || {}).filter(w => Number(w.door || 0) > 0).length
   }
-  return val ? 1 : 0
+  const bucket = placeables.value[layer]
+  return bucket && typeof bucket === 'object' ? Object.keys(bucket).length : 0
 }
 
 async function loadGamesAndScenes() {
@@ -115,14 +107,14 @@ async function loadScenes(targetId?: string) {
   }
 }
 
+function snapshotScene(): Record<string, unknown> {
+  return { grid: activeScene.value?.grid, environment: activeScene.value?.environment, display_name: activeScene.value?.display_name }
+}
+
 async function applyScenePatch(patch: Record<string, unknown>, recordUndo = true) {
   if (!gameKey.value || !activeScene.value || busy.value) return
   if (recordUndo) {
-    undoStack.value.push({
-      grid: rawScene.value.grid,
-      darkness: rawScene.value.darkness,
-      name: rawScene.value.name,
-    })
+    undoStack.value.push(snapshotScene())
     redoStack.value = []
   }
   busy.value = true
@@ -140,15 +132,68 @@ async function applyScenePatch(patch: Record<string, unknown>, recordUndo = true
 async function handleUndo() {
   const prev = undoStack.value.pop()
   if (!prev || !activeScene.value) return
-  redoStack.value.push({ grid: rawScene.value.grid, darkness: rawScene.value.darkness, name: rawScene.value.name })
+  redoStack.value.push(snapshotScene())
   await applyScenePatch(prev, false)
 }
 
 async function handleRedo() {
   const next = redoStack.value.pop()
   if (!next || !activeScene.value) return
-  undoStack.value.push({ grid: rawScene.value.grid, darkness: rawScene.value.darkness, name: rawScene.value.name })
+  undoStack.value.push(snapshotScene())
   await applyScenePatch(next, false)
+}
+
+async function runBoardOp(fn: () => Promise<unknown>, reloadId?: string) {
+  busy.value = true
+  try {
+    const res = await fn()
+    if (res && typeof res === 'object' && typeof (res as Record<string, unknown>).revision === 'number') {
+      revision.value = Number((res as Record<string, unknown>).revision)
+    }
+    await loadScenes(reloadId ?? activeScene.value?.canonical_id)
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function onBoardAddToken(p: { name: string; disposition: 'friendly' | 'neutral' | 'hostile' }) {
+  if (!activeScene.value) return
+  const ox = activeScene.value.dimensions?.offset_x || 0
+  const oy = activeScene.value.dimensions?.offset_y || 0
+  const cell = activeScene.value.grid?.size || 100
+  await runBoardOp(() => catalogApi.addTacticalToken(gameKey.value, activeScene.value!.canonical_id, {
+    ...p,
+    position: { x: ox + cell * 2, y: oy + cell * 2 },
+    size: { width: 1, height: 1 },
+  }, revision.value))
+}
+
+async function onBoardAddEncounter(p: { name: string; count: number; challenge_rating: string }) {
+  if (!activeScene.value) return
+  busy.value = true
+  try {
+    const ox = activeScene.value.dimensions?.offset_x || 0
+    const oy = activeScene.value.dimensions?.offset_y || 0
+    const cell = activeScene.value.grid?.size || 100
+    for (let i = 0; i < p.count; i++) {
+      const res = await catalogApi.addTacticalToken(gameKey.value, activeScene.value.canonical_id, {
+        name: p.count > 1 ? `${p.name} #${i + 1}` : p.name,
+        disposition: 'hostile',
+        position: { x: ox + cell * (2 + (i % 5)), y: oy + cell * (2 + Math.floor(i / 5)) },
+        size: { width: 1, height: 1 },
+      }, revision.value)
+      if (res && typeof (res as Record<string, unknown>).revision === 'number') {
+        revision.value = Number((res as Record<string, unknown>).revision)
+      }
+    }
+    await loadScenes(activeScene.value.canonical_id)
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    busy.value = false
+  }
 }
 
 async function changeGridType(nextType: string) {
@@ -313,18 +358,18 @@ onMounted(() => void loadGamesAndScenes())
           :scenes="scenes"
           :game-key="gameKey"
           :creating="busy"
-          @quick-battle="async () => { await catalogApi.quickBattleScene(gameKey); await loadScenes() }"
-          @select-scene="async (id) => { await catalogApi.activateTacticalScene(gameKey, id, revision); await loadScenes(id) }"
-          @import-scene="async (file) => { const def = JSON.parse(await file.text()); await catalogApi.importTacticalScene(gameKey, def); await loadScenes() }"
-          @delete-scene="async (id) => { await catalogApi.deleteTacticalScene(gameKey, id, revision); await loadScenes() }"
-          @move-token="async (tid, x, y) => { if (!activeScene) return; await catalogApi.updateTacticalToken(gameKey, activeScene.canonical_id, tid, { position: { x, y } }, revision); await loadScenes(activeScene.canonical_id) }"
-          @update-token="async (tid, p) => { if (!activeScene) return; await catalogApi.updateTacticalToken(gameKey, activeScene.canonical_id, tid, p, revision); await loadScenes(activeScene.canonical_id) }"
-          @add-token="async (p) => { if (!activeScene) return; await catalogApi.addTacticalToken(gameKey, activeScene.canonical_id, p, revision); await loadScenes(activeScene.canonical_id) }"
-          @delete-token="async (tid) => { if (!activeScene) return; await catalogApi.deleteTacticalToken(gameKey, activeScene.canonical_id, tid, revision); await loadScenes(activeScene.canonical_id) }"
-          @add-wall="async (p) => { if (!activeScene) return; await catalogApi.addTacticalWall(gameKey, activeScene.canonical_id, p, revision); await loadScenes(activeScene.canonical_id) }"
-          @add-light="async (p) => { if (!activeScene) return; await catalogApi.addTacticalLight(gameKey, activeScene.canonical_id, p, revision); await loadScenes(activeScene.canonical_id) }"
+          @quick-battle="runBoardOp(() => catalogApi.quickBattleScene(gameKey), '')"
+          @select-scene="(id) => runBoardOp(() => catalogApi.activateTacticalScene(gameKey, id, revision), id)"
+          @import-scene="async (file) => runBoardOp(async () => catalogApi.importTacticalScene(gameKey, JSON.parse(await file.text())), '')"
+          @delete-scene="(id) => runBoardOp(() => catalogApi.deleteTacticalScene(gameKey, id, revision), '')"
+          @move-token="(tid, x, y) => activeScene && runBoardOp(() => catalogApi.updateTacticalToken(gameKey, activeScene!.canonical_id, tid, { position: { x, y } }, revision))"
+          @update-token="(tid, p) => activeScene && runBoardOp(() => catalogApi.updateTacticalToken(gameKey, activeScene!.canonical_id, tid, p, revision))"
+          @add-token="onBoardAddToken"
+          @delete-token="(tid) => activeScene && runBoardOp(() => catalogApi.deleteTacticalToken(gameKey, activeScene!.canonical_id, tid, revision))"
+          @add-wall="(p) => activeScene && runBoardOp(() => catalogApi.addTacticalWall(gameKey, activeScene!.canonical_id, p, revision))"
+          @add-light="(p) => activeScene && runBoardOp(() => catalogApi.addTacticalLight(gameKey, activeScene!.canonical_id, p, revision))"
           @update-scene="applyScenePatch"
-          @add-encounter="async (p) => { if (!activeScene) return; for (let i = 0; i < p.count; i++) await catalogApi.addTacticalToken(gameKey, activeScene.canonical_id, { name: `${p.name} #${i + 1}`, disposition: 'hostile' }, revision); await loadScenes(activeScene.canonical_id) }"
+          @add-encounter="onBoardAddEncounter"
           @close="router.push({ name: 'play', query: { game: gameKey } })"
         />
       </div>
@@ -359,7 +404,7 @@ onMounted(() => void loadGamesAndScenes())
             <div class="flex-1">
               <DfSelect
                 :model-value="String(newDoorKind)"
-                :options="[{ value: '1', label: 'Door (Normal)' }, { value: '2', label: 'Door (Secret)' }]"
+                :options="[{ value: '1', label: t('tacticalDoorNormal') }, { value: '2', label: t('tacticalDoorSecret') }]"
                 @update:model-value="(v) => { newDoorKind = Number(v) }"
               />
             </div>
@@ -441,7 +486,10 @@ onMounted(() => void loadGamesAndScenes())
           placeholder="{ ... }"
           class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs font-mono"
         />
-        <pre v-if="importPreview" class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)] p-3 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-52">{{ JSON.stringify(importPreview, null, 2) }}</pre>
+        <details v-if="importPreview" class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-surface-2)] p-3">
+          <summary class="text-[11px] font-medium text-[var(--accent-strong)] cursor-pointer">{{ t('viewRawJson') }}</summary>
+          <pre class="mt-2 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-48">{{ JSON.stringify(importPreview, null, 2) }}</pre>
+        </details>
       </div>
     </DfModal>
   </DfPageShell>

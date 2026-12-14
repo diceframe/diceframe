@@ -149,6 +149,7 @@ async function unlockRoomPassword() {
     roomPassword.value = ''
     needRoomPassword.value = false
     await loadRoom()
+    if (seatToken.value.trim() && !needRoomPassword.value) await joinTable()
   } catch (err) {
     errMsg.value = errorMessage(err)
   } finally {
@@ -192,9 +193,16 @@ async function joinTable() {
     const effectiveSeat = seatToken.value.trim() || getSeatToken(key)
     if (effectiveSeat && (seatToken.value.trim() || !draft.value.character_name.trim())) {
       storeSeatToken(key, effectiveSeat)
-      const res = await gamesApi.claimSeatToken(key, effectiveSeat)
-      userId = String(res.user_id || '')
-      if (res.seat_token) storeSeatToken(key, res.seat_token)
+      try {
+        const res = await gamesApi.claimSeatToken(key, effectiveSeat)
+        userId = String(res.user_id || '')
+        if (res.seat_token) storeSeatToken(key, res.seat_token)
+      } catch (claimErr) {
+        seatToken.value = ''
+        storeSeatToken(key, '')
+        showManualSeatInput.value = true
+        throw claimErr
+      }
     } else {
       const matchedCard = selectedCardId.value
         ? sharedCards.value.find(c => String(c.card_id || c.id) === selectedCardId.value)
@@ -269,7 +277,7 @@ onMounted(async () => {
     <div class="pointer-events-none absolute inset-0" style="background: linear-gradient(180deg, rgba(8,11,19,0.58) 0%, rgba(8,11,19,0.92) 100%);" />
 
     <!-- Top Join HUD Bar -->
-    <header class="relative z-10 h-14 px-5 border-b border-white/10 bg-black/35 backdrop-blur-md flex items-center justify-between gap-3">
+    <header class="df-on-media relative z-10 h-14 px-5 border-b border-white/10 bg-black/45 backdrop-blur-md flex items-center justify-between gap-3">
       <div class="flex items-center gap-3 min-w-0">
         <BrandLogo :size="28" />
         <span v-if="game?.world_name" class="text-xs text-slate-300 truncate hidden sm:inline">· {{ game.world_name }}</span>

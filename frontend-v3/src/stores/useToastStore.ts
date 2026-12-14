@@ -35,6 +35,11 @@ export const useToastStore = defineStore('toast', () => {
   }
 
   function confirm(opts: Omit<ConfirmRequest, 'resolve'>): Promise<boolean> {
+    if (confirmReq.value) {
+      const prev = confirmReq.value
+      confirmReq.value = null
+      prev.resolve(false)
+    }
     return new Promise((resolve) => {
       confirmReq.value = { ...opts, resolve }
     })

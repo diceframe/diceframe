@@ -1,33 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import {
-  BookMarked,
-  Brain,
-  ChevronDown,
-  Coins,
-  Eye,
-  FastForward,
-  Heart,
-  Image,
-  ImagePlus,
-  Map,
-  Pin,
-  Plus,
-  RotateCcw,
-  ScrollText,
-  Share2,
-  Shield,
-  Sparkles,
-  SplitSquareHorizontal,
-  Trash2,
-  Users,
-  Wrench,
-} from 'lucide-vue-next'
+import { BookMarked, Brain, ChevronDown, Coins, Eye, FastForward, Heart, Image, ImagePlus, Map, Pin, Plus, RotateCcw, ScrollText, Share2, Shield, Sparkles, SplitSquareHorizontal, Trash2, Users, Wrench } from 'lucide-vue-next'
 import DfImageLightbox from '@/components/common/DfImageLightbox.vue'
 import PortraitImage from '@/components/PortraitImage.vue'
 import MapGraphPanel from './MapGraphPanel.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { GameDetail, PlayerSeat, PrivateMessage, TacticalSceneProjection } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeAttrKey } from '@/lib/ruleDisplay'
@@ -156,11 +135,25 @@ function submitQuickPin() {
   quickPinText.value = ''
 }
 
+function openGalleryImage(img: { asset_id: string; prompt?: string }) {
+  const url = galleryBlobUrls.value[img.asset_id]
+  if (url) { lightboxSrc.value = url; lightboxAlt.value = img.prompt || img.asset_id }
+}
+const galleryBlobUrls = ref<Record<string, string>>({})
+
 async function loadGallery() {
   if (!props.gameKey) return
   try {
     const res = await gamesApi.generatedImages(props.gameKey)
     galleryImages.value = res.images || []
+    for (const img of galleryImages.value) {
+      if (!img.asset_id || galleryBlobUrls.value[img.asset_id]) continue
+      void resolveAuthBlobUrl(`/generated-images/${encodeURIComponent(img.asset_id)}`)
+        .then((url) => {
+          galleryBlobUrls.value = { ...galleryBlobUrls.value, [img.asset_id]: url }
+        })
+        .catch(() => {})
+    }
   } catch { /* ignore */ }
 }
 
@@ -199,7 +192,7 @@ watch(
             :key="p.user_id"
             type="button"
             class="shrink-0 h-7 px-2.5 rounded-lg border text-[11px] font-medium cursor-pointer"
-            :class="selectedSeatIndex === idx
+            :class="activePlayer?.user_id === p.user_id
               ? 'border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-strong)]'
               : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
             @click="selectedSeatIndex = idx; emit('select-user', p.user_id)"
@@ -427,7 +420,7 @@ watch(
             <div v-if="openAccordion.pins" class="px-3 pb-3 pt-2 border-t border-[var(--border-subtle)] space-y-2">
               <div v-if="pinCap > 0" class="space-y-1">
                 <div class="flex items-center justify-between text-[10.5px] font-mono text-[var(--text-muted)]">
-                  <span>Tokens</span>
+                  <span>{{ t('tokenUsage') }}</span>
                   <span>{{ pinTokens }} / {{ pinCap }} ({{ pinPercent }}%)</span>
                 </div>
                 <div class="h-1.5 rounded-full bg-[var(--bg-canvas)] overflow-hidden">
@@ -491,7 +484,7 @@ watch(
         </span>
         <button
           type="button"
-          class="h-7 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer"
+          class="hidden lg:inline-flex h-7 px-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center gap-1 cursor-pointer"
           @click="emit('toggle-party-split')"
         >
           <SplitSquareHorizontal class="h-3.5 w-3.5" />
@@ -604,7 +597,7 @@ watch(
             >
               <div class="min-w-0">
                 <strong class="block text-xs text-[var(--text-primary)] truncate">{{ sc.display_name || sc.canonical_id }}</strong>
-                <span class="text-[10.5px] font-mono text-[var(--text-muted)]">{{ Object.keys(sc.placeables?.tokens || {}).length }} tokens</span>
+                <span class="text-[10.5px] font-mono text-[var(--text-muted)]">{{ Object.keys(sc.placeables?.tokens || {}).length }}</span>
               </div>
               <button
                 type="button"
@@ -646,10 +639,11 @@ watch(
               :key="img.asset_id"
               type="button"
               class="group relative aspect-video rounded-xl overflow-hidden border border-[var(--border-subtle)] hover:border-[var(--accent-border)] bg-[var(--bg-surface-2)] cursor-pointer"
-              @click="lightboxSrc = `/api/games/${encodeURIComponent(gameKey)}/assets/${encodeURIComponent(img.asset_id)}`; lightboxAlt = img.prompt || img.asset_id"
+              @click="openGalleryImage(img)"
             >
               <img
-                :src="`/api/games/${encodeURIComponent(gameKey)}/assets/${encodeURIComponent(img.asset_id)}`"
+                v-if="galleryBlobUrls[img.asset_id]"
+                :src="galleryBlobUrls[img.asset_id]"
                 :alt="img.prompt || img.asset_id"
                 class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
               />
@@ -662,7 +656,7 @@ watch(
         </template>
 
         <div v-if="npcs.length" class="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-          <h4 class="text-xs font-semibold text-[var(--text-secondary)]">NPC ({{ npcs.length }})</h4>
+          <h4 class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('loreTypeNpc') }} ({{ npcs.length }})</h4>
           <div
             v-for="(npc, i) in npcs"
             :key="String(npc.id || i)"

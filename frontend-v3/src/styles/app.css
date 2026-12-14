@@ -1,13 +1,9 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
-/* ============================================================================
-   DiceFrame v3 — Multi-Genre Flagship Tabletop Design System
-   Engineered as: Clean Tokenized Skeleton × Swappable Ornate Luxury Layer.
-   Works seamlessly across Fantasy, Cosmic Horror, Cyberpunk, Wuxia, & Custom Skins.
-   Zero legacy bare-tag pollution.
-   ============================================================================ */
-
+/* DiceFrame v3 — Multi-Genre Flagship Tabletop Design System */
 :root {
+  color-scheme: dark;
   --bg-canvas: #070a12;
   --bg-surface-1: #0f1523;
   --bg-surface-2: #161f33;
@@ -64,6 +60,7 @@
 }
 
 html.light {
+  color-scheme: light;
   --bg-canvas: #f4f1ea;
   --bg-surface-1: #fcfbf7;
   --bg-surface-2: #f2eee4;
@@ -472,7 +469,7 @@ html.light .df-on-media .df-medallion {
 }
 
 html.light .df-hero-frame {
-  border-color: rgba(184, 122, 34, 0.26);
+  border-color: var(--accent-border);
   box-shadow:
     0 8px 24px -12px rgba(45, 34, 18, 0.10),
     0 1px 3px rgba(45, 34, 18, 0.05),
@@ -720,7 +717,9 @@ select {
 /* Guarantee dark-artwork containers (.df-on-media) keep crisp contrast in Light mode */
 html.light .df-on-media {
   --glass-bg: rgba(15, 21, 35, 0.72);
-  --bg-surface-2: rgba(22, 31, 51, 0.78);
+  --bg-surface-1: rgba(12, 18, 32, 0.92);
+  --bg-surface-2: rgba(22, 31, 51, 0.82);
+  --bg-elevated: rgba(16, 24, 42, 0.96);
   --bg-hover: rgba(255, 255, 255, 0.14);
   --border-subtle: rgba(255, 255, 255, 0.16);
   --border-default: rgba(255, 255, 255, 0.24);

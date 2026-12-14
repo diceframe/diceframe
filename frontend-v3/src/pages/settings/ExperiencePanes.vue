@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Image as ImageIcon, Mic, Moon, Plus, RotateCcw, Square, Sun, Trash2, Upload, Volume2 } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
@@ -12,7 +12,7 @@ import { type BackgroundSlot, useThemeState } from '@/lib/theme'
 import { useSettingsStore } from '@/stores/useSettingsStore'
 import { useToastStore } from '@/stores/useToastStore'
 
-defineProps<{
+const props = defineProps<{
   section: 'game' | 'general' | 'appearance'
 }>()
 
@@ -52,9 +52,22 @@ function updateTtsRate(val: number) {
 
 const saving = ref(false)
 const testingVoice = ref(false)
+const testingAsr = ref(false)
 const recordingAsr = ref(false)
 let mediaRecorder: MediaRecorder | null = null
+let activeStream: MediaStream | null = null
 let audioChunks: Blob[] = []
+let asrAborted = false
+
+function stopAsrRecording() {
+  asrAborted = true
+  recordingAsr.value = false
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    try { mediaRecorder.stop() } catch { /* ignore */ }
+  }
+  activeStream?.getTracks().forEach(tr => tr.stop())
+  activeStream = null
+}
 
 function gameDefault(key: string, fallback: unknown) {
   return store.config.game_defaults?.[key] ?? fallback
@@ -83,15 +96,19 @@ async function saveGameDefaults() {
 
 async function previewTtsVoice() {
   testingVoice.value = true
+  let url = ''
   try {
     const res = await configApi.ttsPreview(String(store.config.tts_default_voice || ''))
     const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
+    url = URL.createObjectURL(blob)
     const audio = new Audio(url)
     audio.playbackRate = ttsRate.value
-    audio.onended = () => URL.revokeObjectURL(url)
+    const cleanup = () => { if (url) { URL.revokeObjectURL(url); url = '' } }
+    audio.onended = cleanup
+    audio.onerror = cleanup
     await audio.play()
   } catch (err) {
+    if (url) URL.revokeObjectURL(url)
     toast.error(errorMessage(err))
   } finally {
     testingVoice.value = false
@@ -100,27 +117,32 @@ async function previewTtsVoice() {
 
 async function toggleAsrRecordTest() {
   if (recordingAsr.value && mediaRecorder) {
+    asrAborted = false
     mediaRecorder.stop()
     recordingAsr.value = false
     return
   }
   try {
+    asrAborted = false
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    activeStream = stream
     audioChunks = []
     mediaRecorder = new MediaRecorder(stream)
     mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunks.push(e.data) }
     mediaRecorder.onstop = async () => {
       stream.getTracks().forEach(tr => tr.stop())
-      testingVoice.value = true
+      activeStream = null
+      if (asrAborted || !audioChunks.length) return
+      testingAsr.value = true
       try {
-        const blob = new Blob(audioChunks, { type: 'audio/webm' })
+        const blob = new Blob(audioChunks, { type: mediaRecorder?.mimeType || 'audio/webm' })
         const res = await configApi.asrTest(blob)
         if (res.ok !== false) toast.success(res.text || res.message || t('testSucceeded'))
         else toast.error(res.error || t('testFailed'))
       } catch (err) {
         toast.error(errorMessage(err))
       } finally {
-        testingVoice.value = false
+        testingAsr.value = false
       }
     }
     mediaRecorder.start()
@@ -160,98 +182,61 @@ async function onBgPick(slot: BackgroundSlot, e: Event) {
 }
 
 async function loadVoiceProfiles() {
-  try {
-    const res = await configApi.ttsProfiles()
-    voiceProfiles.value = Array.isArray(res.profiles) ? res.profiles : []
-  } catch {
-    voiceProfiles.value = []
-  }
+  try { const res = await configApi.ttsProfiles(); voiceProfiles.value = Array.isArray(res.profiles) ? res.profiles : [] } catch { voiceProfiles.value = [] }
 }
-
 async function addVoiceProfile() {
   if (!newProfileName.value.trim()) return
   profileBusy.value = true
   try {
-    await configApi.createTtsProfile({
-      name: newProfileName.value.trim(),
-      label: newProfileName.value.trim(),
-      voice: newProfileVoice.value.trim() || String(store.config.tts_default_voice || ''),
-    })
-    newProfileName.value = ''
-    newProfileVoice.value = ''
-    await loadVoiceProfiles()
-    toast.success(t('settingsSaved'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    profileBusy.value = false
-  }
+    await configApi.createTtsProfile({ name: newProfileName.value.trim(), label: newProfileName.value.trim(), voice: newProfileVoice.value.trim() || String(store.config.tts_default_voice || '') })
+    newProfileName.value = ''; newProfileVoice.value = ''; await loadVoiceProfiles(); toast.success(t('settingsSaved'))
+  } catch (err) { toast.error(errorMessage(err)) } finally { profileBusy.value = false }
 }
-
 async function removeVoiceProfile(id: string) {
   if (!id) return
   profileBusy.value = true
-  try {
-    await configApi.deleteTtsProfile(id)
-    await loadVoiceProfiles()
-    toast.success(t('deleted'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    profileBusy.value = false
-  }
+  try { await configApi.deleteTtsProfile(id); await loadVoiceProfiles(); toast.success(t('deleted')) } catch (err) { toast.error(errorMessage(err)) } finally { profileBusy.value = false }
 }
-
 async function refreshLocalTts() {
-  try {
-    localTtsStatus.value = await configApi.ttsLocalStatus()
-  } catch {
-    localTtsStatus.value = null
-  }
+  try { localTtsStatus.value = await configApi.ttsLocalStatus() } catch { localTtsStatus.value = null }
 }
-
 async function runLocalTtsOp(op: 'runtime' | 'model' | 'uninstall') {
+  if (op === 'uninstall' && !(await toast.confirm({ title: t('delete'), content: t('ttsLocalUninstall'), danger: true }))) return
   localTtsBusy.value = true
   try {
     if (op === 'runtime') await configApi.ttsLocalInstallRuntime()
     else if (op === 'model') await configApi.ttsLocalInstallModel()
     else await configApi.ttsLocalUninstallModel()
-    toast.success(t('settingsSaved'))
-    await refreshLocalTts()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    localTtsBusy.value = false
-  }
+    toast.success(t('settingsSaved')); await refreshLocalTts()
+  } catch (err) { toast.error(errorMessage(err)) } finally { localTtsBusy.value = false }
 }
-
 async function uploadLocalTtsArchive(ev: Event) {
   const f = (ev.target as HTMLInputElement).files?.[0]
   if (!f) return
   localTtsBusy.value = true
   try {
-    const form = new FormData()
-    form.append('file', f)
-    await configApi.ttsLocalInstallArchive(form)
-    toast.success(t('importSuccess'))
-    await refreshLocalTts()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    localTtsBusy.value = false
-    ;(ev.target as HTMLInputElement).value = ''
-  }
+    const form = new FormData(); form.append('file', f)
+    await configApi.ttsLocalInstallArchive(form); toast.success(t('importSuccess')); await refreshLocalTts()
+  } catch (err) { toast.error(errorMessage(err)) } finally { localTtsBusy.value = false; (ev.target as HTMLInputElement).value = '' }
 }
 
-onMounted(async () => {
-  try {
-    const res = await configApi.ttsVoices()
-    voiceChoices.value = (res.voices || []).map(v => String(v.id || v.name || '')).filter(Boolean)
-  } catch { /* ignore */ }
-  await loadVoiceProfiles()
-  void refreshLocalTts()
-  void pluginsApi.themes().then(r => { pluginThemes.value = r.themes || [] }).catch(() => {})
+async function loadSectionData() {
+  if (props.section === 'general') {
+    if (!voiceChoices.value.length) {
+      configApi.ttsVoices().then(res => { voiceChoices.value = (res.voices || []).map(v => String(v.id || v.name || '')).filter(Boolean) }).catch(() => {})
+    }
+    void loadVoiceProfiles()
+    void refreshLocalTts()
+  } else if (props.section === 'appearance' && !pluginThemes.value.length) {
+    void pluginsApi.themes().then(r => { pluginThemes.value = r.themes || [] }).catch(() => {})
+  }
+}
+watch(() => props.section, (next, prev) => {
+  if (prev === 'general') stopAsrRecording()
+  void loadSectionData()
 })
+onMounted(() => void loadSectionData())
+onBeforeUnmount(stopAsrRecording)
 </script>
 
 <template>

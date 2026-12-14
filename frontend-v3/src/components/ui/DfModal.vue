@@ -1,30 +1,80 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, watch } from 'vue'
 import { X } from 'lucide-vue-next'
 
-withDefaults(defineProps<{
+const SIZE_CLASSES: Record<string, string> = {
+  sm: 'max-w-sm',
+  md: 'max-w-lg',
+  lg: 'max-w-2xl',
+  xl: 'max-w-4xl',
+  '2xl': 'max-w-5xl',
+}
+
+const props = withDefaults(defineProps<{
   open: boolean
   title?: string
   subtitle?: string
   width?: string
+  size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
 }>(), {
   title: '',
   subtitle: '',
-  width: 'max-w-lg',
+  width: '',
+  size: 'md',
 })
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{
+  close: []
+  'update:open': [value: boolean]
+}>()
+
+function closeModal() {
+  emit('update:open', false)
+  emit('close')
+}
+
+const isCssLength = computed(() => Boolean(props.width && !props.width.startsWith('max-w-')))
+const widthClass = computed(() => {
+  if (props.width && props.width.startsWith('max-w-')) return props.width
+  return SIZE_CLASSES[props.size] || 'max-w-lg'
+})
+const widthStyle = computed(() => (isCssLength.value ? { maxWidth: props.width } : undefined))
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && props.open) {
+    e.stopPropagation()
+    closeModal()
+  }
+}
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (typeof window === 'undefined') return
+    if (isOpen) window.addEventListener('keydown', onKeydown)
+    else window.removeEventListener('keydown', onKeydown)
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') window.removeEventListener('keydown', onKeydown)
+})
 </script>
 
 <template>
   <Teleport to="body">
     <div
       v-if="open"
+      role="dialog"
+      aria-modal="true"
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/32 dark:bg-black/54 p-4"
-      @mousedown.self="emit('close')"
+      @mousedown.self="closeModal"
     >
       <div
         class="df-liquid-glass w-full rounded-2xl overflow-hidden flex flex-col max-h-[88vh]"
-        :class="width"
+        :class="widthClass"
+        :style="widthStyle"
       >
         <header v-if="title" class="flex items-start justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-subtle)]">
           <div class="min-w-0">
@@ -34,7 +84,7 @@ const emit = defineEmits<{ close: [] }>()
           <button
             type="button"
             class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-            @click="emit('close')"
+            @click="closeModal"
           >
             <X class="h-4 w-4" />
           </button>

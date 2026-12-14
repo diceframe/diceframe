@@ -166,8 +166,32 @@ async function onSubmit() {
   }
 }
 
-onMounted(() => {
-  if (standalone && serverUrl.value) void connectServer()
+async function claimPairingFromQuery() {
+  const pairCode = typeof route.query.pair === 'string' ? route.query.pair.trim() : ''
+  if (!pairCode) return
+  busy.value = true
+  error.value = ''
+  try {
+    const res = await api<{ ok?: boolean; device_token?: string; error?: string }>('/pairing/claim', {
+      method: 'POST',
+      body: JSON.stringify({ code: pairCode, label: navigator.userAgent.slice(0, 60) }),
+    })
+    if (!res.device_token) throw new Error(res.error || t('validationFailed'))
+    setAccessToken(res.device_token)
+    const nextQuery = { ...route.query }
+    delete nextQuery.pair
+    await router.replace({ name: 'login', query: nextQuery })
+    await navigateAfterLogin()
+  } catch (err) {
+    error.value = errorMessage(err) || t('validationFailed')
+  } finally {
+    busy.value = false
+  }
+}
+
+onMounted(async () => {
+  if (standalone && serverUrl.value) await connectServer()
+  await claimPairingFromQuery()
 })
 </script>
 

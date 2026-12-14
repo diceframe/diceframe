@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ChevronDown,
   ChevronUp,
@@ -58,6 +58,24 @@ const draft = ref('')
 const selectedSkill = ref('')
 const showSuggestions = ref(true)
 const toolsOpen = ref(false)
+const toolsRef = ref<HTMLElement | null>(null)
+
+function onDocClick(e: MouseEvent) {
+  if (toolsOpen.value && toolsRef.value && !toolsRef.value.contains(e.target as Node)) {
+    toolsOpen.value = false
+  }
+}
+function onDocKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && toolsOpen.value) toolsOpen.value = false
+}
+onMounted(() => {
+  document.addEventListener('mousedown', onDocClick)
+  document.addEventListener('keydown', onDocKey)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', onDocClick)
+  document.removeEventListener('keydown', onDocKey)
+})
 
 const voice = useVoiceInput((transcript) => {
   draft.value = draft.value.trim() ? `${draft.value.trim()} ${transcript}` : transcript
@@ -237,7 +255,7 @@ function onKeydown(e: KeyboardEvent) {
             <span>{{ t('directorSteer') }}</span>
           </button>
 
-          <div class="relative">
+          <div ref="toolsRef" class="relative">
             <button
               type="button"
               class="h-8 px-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-border)] inline-flex items-center gap-1 cursor-pointer"

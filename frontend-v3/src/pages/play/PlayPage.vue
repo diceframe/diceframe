@@ -1,25 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  ArrowLeft,
-  Compass,
-  Dices,
-  Maximize2,
-  Minimize2,
-  Moon,
-  PanelLeft,
-  PanelRight,
-  RefreshCw,
-  Sliders,
-  Sun,
-  Swords,
-  User,
-  Users,
-  Wrench,
-  X,
-} from 'lucide-vue-next'
+import { ArrowLeft, Compass, Dices, Maximize2, Minimize2, Moon, PanelLeft, PanelRight, RefreshCw, Sliders, Sun, Swords, User, Users, Wrench, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
+import PortraitImage from '@/components/PortraitImage.vue'
 import PlayCharacterModal from './PlayCharacterModal.vue'
 import PlayChronicle from './PlayChronicle.vue'
 import PlayComposer from './PlayComposer.vue'
@@ -32,10 +16,10 @@ import RulesetPlayDrawer from '@/features/rulesets/RulesetPlayDrawer.vue'
 import PlayCombatLiveBar from '@/features/rulesets/PlayCombatLiveBar.vue'
 import PlayDeepPanelsModal from '@/features/play-panels/PlayDeepPanelsModal.vue'
 import { playDeepApi, rulesetsApi, type JsonRecord } from '@/features/rulesets/api'
-import { buildApiUrl } from '@/api/client'
 import { catalogApi, gamesApi } from '@/api/endpoints'
 import { errorMessage, getCurrentGameKey, openGameEventSource, setCurrentGameKey } from '@/api/client'
-import { builtinSceneImageUrl, resolveGameSceneImageUrl } from '@/api/sceneImages'
+import { builtinSceneImageUrl, resolveAuthBlobUrl, resolveGameSceneImageUrl } from '@/api/sceneImages'
+import { activePeerGameClient } from '@/peer/game/bridge'
 import type { GameDetail, LogEntry, PlayerSeat, PrivateMessage, RuleSummary, TacticalSceneProjection } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { getSavedPlayUserId, resolveRuleTitleById, setSavedPlayUserId } from '@/lib/ruleDisplay'
@@ -58,6 +42,8 @@ const players = ref<PlayerSeat[]>([])
 const activeUserId = ref('')
 const npcs = ref<Array<Record<string, unknown>>>([])
 const gameLog = ref<LogEntry[]>([])
+const checkReveals = ref<Record<string, unknown>>({})
+const logDiceRevealMode = ref('')
 const privateMessages = ref<PrivateMessage[]>([])
 const sceneBackdropUrl = ref(previews.atmosphere)
 const loading = ref(false)
@@ -98,6 +84,13 @@ const editingPlayer = ref<PlayerSeat | null>(null)
 const speakingKey = ref('')
 let activeAudio: HTMLAudioElement | null = null
 let activeAudioUrl = ''
+let loadEpoch = 0
+let speakEpoch = 0
+let streamEpoch = 0
+let cleanupResize: (() => void) | null = null
+let unsubPeer: (() => void) | null = null
+let sseReconnectTimer: number | null = null
+let sseRetryCount = 0
 
 const gmTitle = computed(() => game.value?.gm_title || 'GM')
 const ruleDisplayName = computed(() => resolveRuleTitleById(game.value?.rule_id, rulesList.value, locale.value, game.value?.rule_name))
@@ -122,22 +115,25 @@ async function loadGame() {
     privateMessages.value = []
     return
   }
-  setCurrentGameKey(gameKey.value)
+  const epoch = ++loadEpoch
+  const targetKey = gameKey.value
+  setCurrentGameKey(targetKey)
   loading.value = true
   loadError.value = ''
   try {
     const [d, chars, lg, pl, rls] = await Promise.all([
-      gamesApi.detail(gameKey.value),
-      gamesApi.characters(gameKey.value).catch(() => ({ players: [], npcs: [] })),
-      gamesApi.log(gameKey.value).catch(() => ({ log: [] })),
-      gamesApi.privateLog(gameKey.value).catch(() => ({ messages: [], private_log: [], entries: [] })),
+      gamesApi.detail(targetKey),
+      gamesApi.characters(targetKey).catch(() => ({ players: [], npcs: [] })),
+      gamesApi.log(targetKey).catch(() => ({ log: [], check_reveals: {}, dice_reveal_mode: undefined })),
+      gamesApi.privateLog(targetKey).catch(() => ({ messages: [], private_log: [], entries: [] })),
       rulesList.value.length ? Promise.resolve({ rules: rulesList.value }) : catalogApi.rules().catch(() => ({ rules: [] })),
     ])
+    if (epoch !== loadEpoch) return
     game.value = d
     rulesList.value = rls.rules || []
     players.value = chars.players || []
     const queryUid = String(route.query.user || '')
-    const savedUid = getSavedPlayUserId(gameKey.value)
+    const savedUid = getSavedPlayUserId(targetKey)
     const resolvedUid = [queryUid, savedUid, activeUserId.value]
       .find(uid => uid && players.value.some(p => p.user_id === uid))
       || players.value.find(p => p.control?.mode !== 'ai')?.user_id
@@ -145,45 +141,49 @@ async function loadGame() {
       || ''
     if (resolvedUid) {
       activeUserId.value = resolvedUid
-      setSavedPlayUserId(gameKey.value, resolvedUid)
+      setSavedPlayUserId(targetKey, resolvedUid)
     }
     npcs.value = chars.npcs || []
     gameLog.value = lg.log || []
+    checkReveals.value = lg.check_reveals || {}
+    logDiceRevealMode.value = String(lg.dice_reveal_mode || '')
     privateMessages.value = pl.messages || pl.private_log || pl.entries || []
     sceneBackdropUrl.value = await resolveGameSceneImageUrl(
-      gameKey.value,
+      targetKey,
       d.rule_id || '',
       d.scene_image ?? null,
     ).catch(() => builtinSceneImageUrl(d.scene_image?.id, d.rule_id || ''))
-    void playDeepApi.gameImages(gameKey.value).then((res) => {
+    void playDeepApi.gameImages(targetKey).then(async (res) => {
+      if (epoch !== loadEpoch) return
       const items = res.images || res.items || []
       const grouped: Record<number, string[]> = {}
       for (const item of items) {
         const rn = Number(item.round_number ?? item.round ?? 0)
         const assetId = String(item.asset_id || item.id || '')
-        const url = String(item.url || (assetId ? buildApiUrl(`/generated-images/${encodeURIComponent(assetId)}`) : ''))
-        if (rn > 0 && url) {
-          grouped[rn] = [...(grouped[rn] || []), url]
-        }
+        if (rn <= 0 || !assetId) continue
+        const url = await resolveAuthBlobUrl(`/generated-images/${encodeURIComponent(assetId)}`).catch(() => '')
+        if (url && epoch === loadEpoch) grouped[rn] = [...(grouped[rn] || []), url]
       }
-      roundImages.value = grouped
+      if (epoch === loadEpoch) roundImages.value = grouped
     }).catch(() => {})
-    if (!route.query.user && !route.query.share) {
-      void playDeepApi.claimGm(gameKey.value).catch(() => {})
+    if (!route.query.user && !route.query.share && !activePeerGameClient()) {
+      void playDeepApi.claimGm(targetKey).catch(() => {})
     }
-    void rulesetsApi.availableActions(gameKey.value)
+    void rulesetsApi.availableActions(targetKey)
       .then((res) => {
+        if (epoch !== loadEpoch) return
         const gp = (res.gameplay && typeof res.gameplay === 'object' ? res.gameplay : res) as JsonRecord
         rulesetGameplay.value = gp?.combat ? gp : null
       })
       .catch(() => {
-        rulesetGameplay.value = null
+        if (epoch === loadEpoch) rulesetGameplay.value = null
       })
   } catch (err) {
+    if (epoch !== loadEpoch) return
     loadError.value = errorMessage(err)
     game.value = null
   } finally {
-    loading.value = false
+    if (epoch === loadEpoch) loading.value = false
   }
 }
 
@@ -341,18 +341,25 @@ async function handleDeleteToken(tokenId: string) {
 async function handleAddEncounter(payload: { name: string; count: number; challenge_rating: string }) {
   if (!gameKey.value) return
   try {
-    const creatures = Array.from({ length: payload.count }, (_, i) => ({
-      id: `enemy_${Date.now().toString(36)}_${i + 1}`,
-      name: payload.count > 1 ? `${payload.name} #${i + 1}` : payload.name,
-      challenge_rating: payload.challenge_rating || '1/2',
-    }))
-    await gamesApi.temporaryEncounter(gameKey.value, { creatures })
+    if (!activeScene.value) { await catalogApi.quickBattleScene(gameKey.value); await loadTacticalScene() }
+    if (activeScene.value) {
+      const ox = activeScene.value.dimensions?.offset_x || 0
+      const oy = activeScene.value.dimensions?.offset_y || 0
+      const cell = activeScene.value.grid?.size || 100
+      for (let i = 0; i < payload.count; i++) {
+        const res = await catalogApi.addTacticalToken(gameKey.value, activeScene.value.canonical_id, {
+          name: payload.count > 1 ? `${payload.name} #${i + 1}` : payload.name,
+          disposition: 'hostile',
+          position: { x: ox + cell * (2 + (i % 5)), y: oy + cell * (2 + Math.floor(i / 5)) },
+          size: { width: 1, height: 1 },
+        })
+        if (res && typeof (res as Record<string, unknown>).revision === 'number') activeSceneRevision.value = Number((res as Record<string, unknown>).revision)
+      }
+      await loadTacticalScene(activeScene.value.canonical_id)
+    }
     toast.success(t('addEncounter'))
     await loadGame()
-    if (boardOpen.value) await loadTacticalScene()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  }
+  } catch (err) { toast.error(errorMessage(err)) }
 }
 
 async function submitAction(text: string, selectedSkill?: string) {
@@ -531,17 +538,21 @@ function stopAudio() {
 
 async function handleSpeak(key: string, text: string) {
   if (speakingKey.value === key) {
+    speakEpoch += 1
     stopAudio()
     return
   }
   if (!gameKey.value || !text.trim()) return
+  const epoch = ++speakEpoch
   stopAudio()
   speakingKey.value = key
   try {
     const res = await gamesApi.speech(gameKey.value, text.slice(0, 1200))
+    if (epoch !== speakEpoch) return
     const ct = res.headers.get('content-type') || ''
     if (ct.includes('audio')) {
       const blob = await res.blob()
+      if (epoch !== speakEpoch) return
       activeAudioUrl = URL.createObjectURL(blob)
       activeAudio = new Audio(activeAudioUrl)
       activeAudio.onended = stopAudio
@@ -551,6 +562,7 @@ async function handleSpeak(key: string, text: string) {
     }
     if (!browserSpeak(text.slice(0, 1200), stopAudio)) stopAudio()
   } catch {
+    if (epoch !== speakEpoch) return
     if (!browserSpeak(text.slice(0, 1200), stopAudio)) stopAudio()
   }
 }
@@ -582,6 +594,7 @@ async function handleGenerateSceneArt() {
 // Smooth Drag Resizer for Sidebar
 let resizing = false
 function startResize(e: PointerEvent) {
+  cleanupResize?.()
   resizing = true
   const startX = e.clientX
   const startW = dockWidth.value
@@ -594,96 +607,87 @@ function startResize(e: PointerEvent) {
     resizing = false
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    cleanupResize = null
   }
+  cleanupResize = onUp
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
 }
 
-// Live SSE Stream Subscription
+// Live SSE / Peer Stream Subscription
 let eventSource: EventSource | null = null
 let sseRefreshTimer: number | null = null
 
 function closeStream() {
-  if (sseRefreshTimer) {
-    window.clearTimeout(sseRefreshTimer)
-    sseRefreshTimer = null
-  }
-  if (eventSource) {
-    eventSource.close()
-    eventSource = null
-  }
+  streamEpoch += 1
+  if (sseRefreshTimer) { window.clearTimeout(sseRefreshTimer); sseRefreshTimer = null }
+  if (sseReconnectTimer) { window.clearTimeout(sseReconnectTimer); sseReconnectTimer = null }
+  if (unsubPeer) { unsubPeer(); unsubPeer = null }
+  if (eventSource) { eventSource.close(); eventSource = null }
 }
 
 async function connectStream() {
   closeStream()
+  const epoch = streamEpoch
   if (!gameKey.value) return
+  const scheduleRefresh = () => {
+    if (epoch !== streamEpoch) return
+    liveNarration.value = ''
+    if (sseRefreshTimer) window.clearTimeout(sseRefreshTimer)
+    sseRefreshTimer = window.setTimeout(() => {
+      if (epoch !== streamEpoch) return
+      void loadGame()
+      if (boardOpen.value) void loadTacticalScene()
+    }, 320)
+  }
+  const peerClient = activePeerGameClient()
+  if (peerClient && peerClient.handlesGamePath(`/games/${encodeURIComponent(gameKey.value)}`)) {
+    sseDisconnected.value = false
+    unsubPeer = peerClient.subscribe(scheduleRefresh)
+    return
+  }
   try {
     const es = await openGameEventSource(gameKey.value)
+    if (epoch !== streamEpoch) { es.close(); return }
     eventSource = es
     sseDisconnected.value = false
-    const scheduleRefresh = () => {
-      liveNarration.value = ''
-      if (sseRefreshTimer) window.clearTimeout(sseRefreshTimer)
-      sseRefreshTimer = window.setTimeout(() => {
-        void loadGame()
-        if (boardOpen.value) void loadTacticalScene()
-      }, 320)
+    sseRetryCount = 0
+    es.onopen = () => { sseDisconnected.value = false; sseRetryCount = 0 }
+    es.onerror = () => {
+      if (epoch !== streamEpoch) return
+      sseDisconnected.value = true
+      es.close()
+      eventSource = null
+      const delay = Math.min(15000, 1500 * Math.pow(2, sseRetryCount++))
+      sseReconnectTimer = window.setTimeout(() => {
+        if (epoch === streamEpoch) void connectStream()
+      }, delay)
     }
-    es.onopen = () => { sseDisconnected.value = false }
-    es.onerror = () => { sseDisconnected.value = true }
     es.onmessage = (ev) => {
       try {
         const data = JSON.parse(ev.data || '{}') as Record<string, unknown>
-        if (data.type === 'narration_delta' && typeof data.delta === 'string') {
-          liveNarration.value += data.delta
-          return
-        }
-        if (data.type === 'narration_reset') {
-          liveNarration.value = ''
-          return
-        }
+        if (data.type === 'baseline' || data.type === 'heartbeat') return
+        if (data.type === 'narration_delta' && typeof data.delta === 'string') { liveNarration.value += data.delta; return }
+        if (data.type === 'narration_reset') { liveNarration.value = ''; return }
       } catch { /* fallback refresh */ }
       scheduleRefresh()
     }
-    es.addEventListener('narration_delta', (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data || '{}') as Record<string, unknown>
-        if (typeof data.delta === 'string') liveNarration.value += data.delta
-      } catch { /* ignore */ }
-    })
+    es.addEventListener('narration_delta', (ev) => { try { const d = JSON.parse((ev as MessageEvent).data || '{}') as Record<string, unknown>; if (typeof d.delta === 'string') liveNarration.value += d.delta } catch { /* ignore */ } })
     es.addEventListener('narration_reset', () => { liveNarration.value = '' })
     es.addEventListener('update', scheduleRefresh)
     es.addEventListener('round', scheduleRefresh)
     es.addEventListener('tactical_scene', scheduleRefresh)
   } catch { /* ignore */ }
 }
-
-watch(gameKey, () => {
-  void loadGame().then(() => {
-    if (game.value) void connectStream()
-  })
-})
-
-onMounted(() => {
-  setGestureTrackingActive(true)
-  void loadGame().then(() => {
-    if (game.value) {
-      void connectStream()
-      void loadTacticalScene()
-    }
-  })
-})
-
-onBeforeUnmount(() => {
-  setGestureTrackingActive(false)
-  resizing = false
-  closeStream()
-  stopAudio()
-})
+watch(gameKey, () => { void loadGame().then(() => { if (game.value) void connectStream() }) })
+onMounted(() => { setGestureTrackingActive(true); void loadGame().then(() => { if (game.value) { void connectStream(); void loadTacticalScene() } }) })
+onBeforeUnmount(() => { setGestureTrackingActive(false); cleanupResize?.(); speakEpoch += 1; closeStream(); stopAudio() })
 </script>
 
 <template>
-  <div class="relative h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+  <div class="relative h-[100dvh] w-full flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
     <!-- Immersive Scene Atmospheric Backdrop -->
     <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div
@@ -728,9 +732,14 @@ onBeforeUnmount(() => {
               ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-400'
               : 'border-[var(--border-subtle)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
         >
-          <span class="h-5 w-5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent-border)]/70 grid place-items-center text-[10px] font-bold text-[var(--accent-strong)] shrink-0">
-            {{ (item.name || '?').slice(0, 1) }}
-          </span>
+          <PortraitImage
+            :portrait="players.find(p => p.user_id === item.id || p.character_name === item.name)?.character_sheet?.portrait"
+            :rule-id="game?.rule_id"
+            :seed="item.id || item.name"
+            :name="item.name"
+            :size="20"
+            class="shrink-0"
+          />
           <span class="truncate max-w-[76px]">{{ item.name }}</span>
         </span>
       </div>
@@ -843,58 +852,28 @@ onBeforeUnmount(() => {
           </button>
         </nav>
 
-        <!-- Mobile Slide-Over Sidebar Drawer (< md) -->
-        <div v-if="mobileDrawerOpen && game" class="md:hidden fixed inset-0 z-40 flex">
-          <div class="fixed inset-0 bg-black/60" @click="mobileDrawerOpen = false" />
-          <aside class="relative z-10 w-[84vw] max-w-[340px] h-full flex flex-col bg-[var(--bg-surface-1)] border-r border-[var(--border-subtle)] shadow-2xl">
-            <div class="h-11 px-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
-              <strong class="text-xs font-bold text-[var(--accent-strong)]">{{ game.world_name || gameKey }}</strong>
-              <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)]" @click="mobileDrawerOpen = false">
-                <X class="h-4 w-4" />
-              </button>
-            </div>
-            <PlaySidebar
-              :game="game"
-              :players="players"
-              :npcs="npcs"
-              :private-messages="privateMessages"
-              :scenes="scenesList"
-              :active-scene-id="activeScene?.canonical_id"
-              :scene-backdrop-url="sceneBackdropUrl"
-              :active-user-id="activeUserId"
-              :game-key="gameKey"
-              :active-tab="activeTab"
-              :party-split-opposite="false"
-              :busy="submitting"
-              @open-board="mobileDrawerOpen = false; toggleBoard()"
-              @select-scene="mobileDrawerOpen = false; boardOpen = true; handleSelectScene($event)"
-              @select-user="selectPlayUser"
-              @open-map-page="router.push({ name: 'map', query: { game: gameKey } })"
-              @traveled="loadGame"
-              @open-edit-char="mobileDrawerOpen = false; editingPlayer = $event"
-              @toggle-party-split="partySplitOpposite = !partySplitOpposite"
-              @toggle-pause="togglePause"
-              @advance-round="handleAdvanceRound"
-              @rollback-round="handleRollbackRound"
-              @open-recap="mobileDrawerOpen = false; recapModalOpen = true"
-              @open-invite="mobileDrawerOpen = false; inviteModalOpen = true"
-              @generate-scene-art="handleGenerateSceneArt"
-              @open-memory="router.push({ name: 'memory', query: { game: gameKey } })"
-              @open-lorebook="router.push({ name: 'lorebook', query: { game: gameKey } })"
-              @open-characters="router.push({ name: 'characters', query: { game: gameKey } })"
-              @jump-round="mobileDrawerOpen = false; chronicleRef?.scrollToRound?.($event)"
-              @add-pin="handlePin"
-              @delete-pin="handleDeletePin"
-            />
-          </aside>
-        </div>
-
+        <!-- Single Responsive PlaySidebar (mobile slide-over + desktop docked) -->
+        <div
+          v-if="mobileDrawerOpen && game"
+          class="md:hidden fixed inset-0 z-30 bg-black/60"
+          @click="mobileDrawerOpen = false"
+        />
         <aside
-          v-if="sidebarOpen && game"
-          class="hidden md:flex shrink-0 flex-col min-h-0 bg-[var(--glass-bg)] backdrop-blur-xl border-[var(--border-subtle)]"
-          :class="dockSide === 'left' ? 'border-r' : 'border-l'"
-          :style="{ width: `${dockWidth}px` }"
+          v-if="(sidebarOpen || mobileDrawerOpen) && game"
+          class="min-h-0 flex-col bg-[var(--glass-bg)] backdrop-blur-xl border-[var(--border-subtle)]"
+          :class="[
+            mobileDrawerOpen ? 'fixed inset-y-0 left-0 z-40 flex w-[84vw] max-w-[340px] bg-[var(--bg-surface-1)] border-r shadow-2xl md:static md:z-auto md:w-auto md:max-w-none md:shadow-none md:bg-[var(--glass-bg)]' : 'hidden md:flex',
+            sidebarOpen ? 'md:flex' : 'md:hidden',
+            dockSide === 'left' ? 'md:border-r' : 'md:border-l',
+          ]"
+          :style="sidebarOpen ? { width: `${dockWidth}px` } : undefined"
         >
+          <div class="md:hidden h-11 px-3.5 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
+            <strong class="text-xs font-bold text-[var(--accent-strong)] truncate">{{ game.world_name || gameKey }}</strong>
+            <button type="button" class="h-7 w-7 rounded-lg grid place-items-center text-[var(--text-muted)]" @click="mobileDrawerOpen = false">
+              <X class="h-4 w-4" />
+            </button>
+          </div>
           <PlaySidebar
             :game="game"
             :players="players"
@@ -908,23 +887,23 @@ onBeforeUnmount(() => {
             :active-tab="activeTab"
             :party-split-opposite="partySplitOpposite"
             :busy="submitting"
-            @open-board="toggleBoard"
-            @select-scene="boardOpen = true; handleSelectScene($event)"
+            @open-board="mobileDrawerOpen = false; toggleBoard()"
+            @select-scene="mobileDrawerOpen = false; boardOpen = true; handleSelectScene($event)"
             @select-user="selectPlayUser"
             @open-map-page="router.push({ name: 'map', query: { game: gameKey } })"
             @traveled="loadGame"
-            @open-edit-char="editingPlayer = $event"
+            @open-edit-char="mobileDrawerOpen = false; editingPlayer = $event"
             @toggle-party-split="partySplitOpposite = !partySplitOpposite"
             @toggle-pause="togglePause"
             @advance-round="handleAdvanceRound"
             @rollback-round="handleRollbackRound"
-            @open-recap="recapModalOpen = true"
-            @open-invite="inviteModalOpen = true"
+            @open-recap="mobileDrawerOpen = false; recapModalOpen = true"
+            @open-invite="mobileDrawerOpen = false; inviteModalOpen = true"
             @generate-scene-art="handleGenerateSceneArt"
             @open-memory="router.push({ name: 'memory', query: { game: gameKey } })"
             @open-lorebook="router.push({ name: 'lorebook', query: { game: gameKey } })"
             @open-characters="router.push({ name: 'characters', query: { game: gameKey } })"
-            @jump-round="chronicleRef?.scrollToRound?.($event)"
+            @jump-round="mobileDrawerOpen = false; chronicleRef?.scrollToRound?.($event)"
             @add-pin="handlePin"
             @delete-pin="handleDeletePin"
           />
@@ -976,7 +955,8 @@ onBeforeUnmount(() => {
               :compact="boardOpen"
               :busy="submitting"
               :speaking-key="speakingKey"
-              :dice-reveal-mode="String((game as unknown as Record<string, unknown>)?.dice_reveal_mode || '')"
+              :dice-reveal-mode="logDiceRevealMode || String((game as unknown as Record<string, unknown>)?.dice_reveal_mode || '')"
+              :check-reveals="checkReveals"
               :live-narration="liveNarration"
               :round-images="roundImages"
               @reroll="handleReroll"

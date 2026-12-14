@@ -149,6 +149,8 @@ async function activateBundle(bundleId: string) {
 }
 
 async function rollbackBundle() {
+  const ok = await toast.confirm({ title: t('rollback'), content: t('rollbackConfirmBody'), danger: true })
+  if (!ok) return
   busy.value = true
   try {
     updateStore.uiStatus = await systemApi.uiBundleRollback()
@@ -330,7 +332,7 @@ watch(() => route.query.focus, () => {
             v-if="b.active"
             class="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-strong)] text-[10.5px] font-semibold"
           >
-            Active
+            {{ t('activeStatus') }}
           </span>
         </div>
         <DfButton v-if="!b.active" size="xs" variant="outline" :loading="busy" @click="activateBundle(b.id)">

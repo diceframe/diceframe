@@ -73,7 +73,7 @@ const pairingAddresses = ref<Array<{ url: string; label?: string }>>([])
 const pairingSelectedUrl = ref('')
 const pairingBusy = ref(false)
 
-const aiReady = computed(() => Boolean(settingsStore.config.llm_provider_ref && settingsStore.config.model))
+const aiReady = computed(() => settingsStore.hasConfiguredProvider)
 const recentGames = computed(() => gamesStore.games.slice(0, 10))
 const pairingQrValue = computed(() => {
   if (!pairingCode.value) return ''
@@ -114,6 +114,7 @@ async function openAnnouncements() {
 }
 
 async function openQuickPairing() {
+  pairingCode.value = ''
   pairingModalOpen.value = true
   pairingBusy.value = true
   try {
@@ -212,6 +213,8 @@ watch(() => route.fullPath, () => {
   mobileOpen.value = false
 })
 
+watch(() => route.fullPath, () => { switcherOpen.value = false; mobileOpen.value = false })
+watch(locale, () => { void fetchAnnouncement(false) })
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   if (!gamesStore.games.length) void gamesStore.load()

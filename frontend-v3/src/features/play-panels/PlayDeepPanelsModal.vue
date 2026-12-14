@@ -1,23 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import {
-  Activity,
-  BookMarked,
-  Coins,
-  Compass,
-  Download,
-  HeartPulse,
-  Image as ImageIcon,
-  RefreshCw,
-  ScrollText,
-  Sliders,
-  Sparkles,
-  Users,
-} from 'lucide-vue-next'
+import { Activity, BookMarked, Coins, Compass, Download, HeartPulse, Image as ImageIcon, RefreshCw, ScrollText, Sliders, Sparkles, Users } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { errorMessage } from '@/api/client'
+import { downloadResponse } from '@/lib/browser'
 import type { GameDetail, PlayerSeat } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -44,11 +32,11 @@ const activeTab = ref<'economy' | 'adventure' | 'runStory' | 'recovery' | 'media
 const loading = ref(false)
 const busy = ref(false)
 
-// Economy state
-const payTargetUid = ref('')
+const payPayerUid = ref('')
+const payRecipientUid = ref('')
 const payReason = ref('')
 const payAmount = ref(10)
-const payCurrency = ref('')
+const rewardResourceKey = ref('')
 
 // Adventure & Run Story
 const adventureData = ref<JsonRecord | null>(null)
@@ -75,12 +63,12 @@ const awayPolicyDraft = ref('pause')
 const rawGame = computed(() => (props.game || {}) as unknown as JsonRecord)
 
 const pendingPayments = computed<JsonRecord[]>(() => {
-  const list = rawGame.value.pending_payments || rawGame.value.payments
+  const list = rawGame.value.economy_proposals || rawGame.value.pending_payments || rawGame.value.payments
   return Array.isArray(list) ? (list as JsonRecord[]) : []
 })
 
 const playerOptions = computed(() =>
-  props.players.map(p => ({ value: p.user_id, label: p.character_name || p.name || p.user_id })),
+  props.players.map(p => ({ value: p.user_id, label: String(p.character_name || p.name || p.user_id) })),
 )
 
 const speakersList = computed<JsonRecord[]>(() => {
@@ -133,7 +121,8 @@ async function loadTab() {
   if (!props.gameKey) return
   loading.value = true
   try {
-    if (!payTargetUid.value) payTargetUid.value = props.activeUserId || props.players[0]?.user_id || ''
+    if (!payPayerUid.value) payPayerUid.value = props.activeUserId || props.players[0]?.user_id || ''
+    if (!payRecipientUid.value) payRecipientUid.value = props.players.find(p => p.user_id !== payPayerUid.value)?.user_id || payPayerUid.value
     if (activeTab.value === 'adventure') {
       adventureData.value = await playDeepApi.adventure(props.gameKey).catch(() => null)
     } else if (activeTab.value === 'runStory') {
@@ -163,7 +152,7 @@ async function loadTab() {
       gmStyleDraft.value = typeof gmOverride === 'object' && gmOverride !== null
         ? String((gmOverride as JsonRecord).custom_instructions || '')
         : String(rawGame.value.gm_style || '')
-      const rp = rawGame.value.reward_policy as JsonRecord | undefined
+      const rp = (rawGame.value.economy_reward_policy || rawGame.value.reward_policy) as JsonRecord | undefined
       if (rp?.mode === 'auto_small_cash' || rp?.mode === 'gm_confirm') rewardPolicyDraft.value = String(rp.mode)
       const ap = String(rawGame.value.away_control_policy || '')
       if (ap === 'pause' || ap === 'ai_takeover') awayPolicyDraft.value = ap
@@ -192,8 +181,8 @@ async function submitPayment() {
   if (!payReason.value.trim()) return
   await runOp(() =>
     playDeepApi.createPayment(props.gameKey, {
-      payer_uid: payTargetUid.value,
-      recipient_uid: payTargetUid.value,
+      payer_uid: payPayerUid.value,
+      recipient_uid: payRecipientUid.value || payPayerUid.value,
       source: 'gm_manual',
       amount: Number(payAmount.value) || 0,
       reason: payReason.value.trim(),
@@ -231,13 +220,7 @@ async function chooseAdventureBranch(choiceId: string) {
 async function exportRunStory() {
   try {
     const res = await playDeepApi.runStoryExport(props.gameKey)
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${props.gameKey}-story.md`
-    a.click()
-    URL.revokeObjectURL(url)
+    await downloadResponse(res, `${props.gameKey}-story.md`)
   } catch (err) {
     toast.error(errorMessage(err))
   }
@@ -254,10 +237,12 @@ async function mergeSpeakers() {
 }
 
 watch(() => props.open, (isOpen) => {
-  if (isOpen) {
-    if (props.initialTab) activeTab.value = props.initialTab
-    void loadTab()
+  if (!isOpen) return
+  if (props.initialTab && activeTab.value !== props.initialTab) {
+    activeTab.value = props.initialTab
+    return
   }
+  void loadTab()
 })
 watch(activeTab, () => {
   if (props.open) void loadTab()
@@ -299,18 +284,13 @@ watch(activeTab, () => {
         <div class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-4 space-y-3">
           <div class="text-xs font-semibold text-[var(--text-primary)]">{{ t('paymentCreateTitle') }}</div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <DfSelect v-model="payTargetUid" :options="playerOptions" />
+            <DfSelect v-model="payPayerUid" :options="playerOptions" />
+            <DfSelect v-model="payRecipientUid" :options="playerOptions" />
             <input
               v-model.number="payAmount"
               type="number"
               :placeholder="t('paymentAmountPlaceholder')"
               class="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 text-xs font-mono"
-            >
-            <input
-              v-model="payCurrency"
-              type="text"
-              :placeholder="t('paymentCurrencyPlaceholder')"
-              class="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-3 text-xs"
             >
           </div>
           <div class="flex gap-2">
@@ -363,7 +343,10 @@ watch(activeTab, () => {
               {{ t('adventureChooseBranch') }}: {{ ch.label || ch.title || ch.id }}
             </DfButton>
           </div>
-          <pre class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-64">{{ JSON.stringify(adventureData, null, 2) }}</pre>
+          <details class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5">
+            <summary class="text-[11px] font-medium text-[var(--text-muted)] cursor-pointer">{{ t('viewRawJson') }}</summary>
+            <pre class="mt-2 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-56">{{ JSON.stringify(adventureData, null, 2) }}</pre>
+          </details>
         </div>
         <div v-else class="py-8 text-center text-xs text-[var(--text-muted)]">{{ t('noData') }}</div>
       </div>
@@ -393,7 +376,10 @@ watch(activeTab, () => {
             <span>{{ t('runStoryExport') }}</span>
           </DfButton>
         </div>
-        <pre v-if="runStoryData" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-72">{{ JSON.stringify(runStoryData, null, 2) }}</pre>
+        <details v-if="runStoryData" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5">
+          <summary class="text-[11px] font-medium text-[var(--text-muted)] cursor-pointer">{{ t('viewRawJson') }}</summary>
+          <pre class="mt-2 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-64">{{ JSON.stringify(runStoryData, null, 2) }}</pre>
+        </details>
         <div v-else class="py-8 text-center text-xs text-[var(--text-muted)]">{{ t('noData') }}</div>
       </div>
 
@@ -427,11 +413,13 @@ watch(activeTab, () => {
             >
               {{ t('recoveryClaim') }}
             </DfButton>
+            <input v-model="rewardResourceKey" type="text" :placeholder="t('resourceKeyPlaceholder')" class="h-7 w-28 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] px-2 text-xs font-mono">
             <DfButton
               size="xs"
               variant="outline"
               :loading="busy"
-              @click="runOp(() => playDeepApi.recoveryMutate(gameKey, 'reward', { ...recoveryMeta(), actor_uid: activeUserId, resource_key: 'sanity', resource_delta: 1, reason: recReason.trim() || 'GM reward' }))"
+              :disabled="!rewardResourceKey.trim()"
+              @click="runOp(() => playDeepApi.recoveryMutate(gameKey, 'reward', { ...recoveryMeta(), actor_uid: activeUserId, resource_key: rewardResourceKey.trim(), resource_delta: 1, reason: recReason.trim() || t('recoveryReward') }))"
             >
               {{ t('recoveryReward') }}
             </DfButton>
@@ -464,7 +452,10 @@ watch(activeTab, () => {
               <DfButton size="xs" variant="ghost" :loading="busy" @click="runOp(() => playDeepApi.checkModeSeat(gameKey, p.user_id, 'clear', checkModePayloadFor(p.user_id)))">{{ t('checkModeClear') }}</DfButton>
             </div>
           </div>
-          <pre v-if="checkModesData" class="rounded-lg bg-[var(--bg-surface-1)] p-2 text-[10.5px] font-mono text-[var(--text-muted)] overflow-auto max-h-32">{{ JSON.stringify(checkModesData, null, 2) }}</pre>
+          <details v-if="checkModesData" class="rounded-lg bg-[var(--bg-surface-1)] p-2">
+            <summary class="text-[10.5px] text-[var(--text-muted)] cursor-pointer">{{ t('viewRawJson') }}</summary>
+            <pre class="mt-1.5 text-[10.5px] font-mono text-[var(--text-muted)] overflow-auto max-h-28">{{ JSON.stringify(checkModesData, null, 2) }}</pre>
+          </details>
         </div>
       </div>
 
@@ -503,7 +494,10 @@ watch(activeTab, () => {
               <span>{{ t('storyboardGenerateRound') }}</span>
             </DfButton>
           </div>
-          <pre v-if="storyboardData" class="rounded-lg bg-[var(--bg-surface-1)] p-2.5 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-48">{{ JSON.stringify(storyboardData, null, 2) }}</pre>
+          <details v-if="storyboardData" class="rounded-lg bg-[var(--bg-surface-1)] p-2">
+            <summary class="text-[11px] text-[var(--text-muted)] cursor-pointer">{{ t('viewRawJson') }}</summary>
+            <pre class="mt-1.5 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-40">{{ JSON.stringify(storyboardData, null, 2) }}</pre>
+          </details>
         </div>
       </div>
 
@@ -543,7 +537,7 @@ watch(activeTab, () => {
                 <label class="text-[11px] text-[var(--text-muted)]">{{ t('roomRewardPolicy') }}</label>
                 <DfSelect
                   v-model="rewardPolicyDraft"
-                  :options="[{ value: 'auto_small_cash', label: 'auto_small_cash' }, { value: 'gm_confirm', label: 'gm_confirm' }]"
+                  :options="[{ value: 'auto_small_cash', label: t('rewardPolicyAutoSmall') }, { value: 'gm_confirm', label: t('rewardPolicyGmConfirm') }]"
                   @update:model-value="(v) => runOp(() => playDeepApi.setRewardPolicy(gameKey, { mode: String(v) }))"
                 />
               </div>
@@ -551,7 +545,7 @@ watch(activeTab, () => {
                 <label class="text-[11px] text-[var(--text-muted)]">{{ t('roomAwayPolicy') }}</label>
                 <DfSelect
                   v-model="awayPolicyDraft"
-                  :options="[{ value: 'pause', label: 'pause' }, { value: 'ai_takeover', label: 'ai_takeover' }]"
+                  :options="[{ value: 'pause', label: t('awayPolicyPause') }, { value: 'ai_takeover', label: t('awayPolicyAiTakeover') }]"
                   @update:model-value="(v) => runOp(() => playDeepApi.setAwayPolicy(gameKey, { away_control_policy: String(v) }))"
                 />
               </div>
@@ -575,11 +569,14 @@ watch(activeTab, () => {
             <div class="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2">
               <span class="text-xs font-semibold text-[var(--text-primary)]">{{ t('roomTravelTitle') }}</span>
               <div class="flex gap-1.5">
-                <DfButton size="xs" variant="primary" :loading="busy" @click="runOp(() => playDeepApi.travelDecide(gameKey, true))">{{ t('approve') }}</DfButton>
-                <DfButton size="xs" variant="danger" :loading="busy" @click="runOp(() => playDeepApi.travelDecide(gameKey, false))">{{ t('reject') }}</DfButton>
+                <DfButton size="xs" variant="primary" :loading="busy" @click="runOp(() => playDeepApi.travelDecide(gameKey, true, { request_id: String((travelData?.pending as JsonRecord | undefined)?.request_id || travelData?.request_id || '') }))">{{ t('approve') }}</DfButton>
+                <DfButton size="xs" variant="danger" :loading="busy" @click="runOp(() => playDeepApi.travelDecide(gameKey, false, { request_id: String((travelData?.pending as JsonRecord | undefined)?.request_id || travelData?.request_id || '') }))">{{ t('reject') }}</DfButton>
               </div>
             </div>
-            <pre v-if="travelData" class="rounded-lg bg-[var(--bg-surface-1)] p-2 text-[10.5px] font-mono text-[var(--text-muted)] overflow-auto max-h-24">{{ JSON.stringify(travelData, null, 2) }}</pre>
+            <details v-if="travelData" class="rounded-lg bg-[var(--bg-surface-1)] p-2">
+              <summary class="text-[10.5px] text-[var(--text-muted)] cursor-pointer">{{ t('viewRawJson') }}</summary>
+              <pre class="mt-1.5 text-[10.5px] font-mono text-[var(--text-muted)] overflow-auto max-h-24">{{ JSON.stringify(travelData, null, 2) }}</pre>
+            </details>
           </div>
         </div>
       </div>

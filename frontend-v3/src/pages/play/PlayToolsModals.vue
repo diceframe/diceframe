@@ -14,16 +14,7 @@ import { renderMarkdown } from '@/lib/markdown'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
-interface RollResultEntry {
-  id: number
-  formula: string
-  reason: string
-  rolls: number[]
-  sides: number
-  total: number
-  outcome: DiceSoundOutcome
-  visibility: 'party' | 'private'
-}
+interface RollResultEntry { id: number; formula: string; reason: string; rolls: number[]; sides: number; total: number; outcome: DiceSoundOutcome; visibility: 'party' | 'private' }
 
 const props = defineProps<{
   gameKey: string
@@ -58,6 +49,8 @@ const rollBusy = ref(false)
 const latestRoll = ref<RollResultEntry | null>(null)
 const rollHistory = ref<RollResultEntry[]>([])
 const pendingRolls = ref<Array<{ id: string; label?: string; formula?: string; skill?: string; reason?: string; status?: string }>>([])
+
+watch(() => props.gameKey, () => { latestRoll.value = null; rollHistory.value = []; pendingRolls.value = []; askGmAnswer.value = ''; recapText.value = '' })
 
 const DIE_FACES = [4, 6, 8, 10, 12, 20, 100] as const
 

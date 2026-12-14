@@ -1,27 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import {
-  CheckCircle2,
-  ChevronRight,
-  Compass,
-  FileUp,
-  Layers,
-  Maximize2,
-  Mic,
-  Minimize2,
-  PanelRight,
-  Plus,
-  RotateCcw,
-  Search,
-  Send,
-  ShieldCheck,
-  Square,
-  Trash2,
-  Volume2,
-  Wrench,
-  X,
-} from 'lucide-vue-next'
+import { CheckCircle2, ChevronRight, Compass, FileUp, Layers, Maximize2, Mic, Minimize2, PanelRight, Plus, RotateCcw, Search, Send, ShieldCheck, Square, Trash2, Volume2, Wrench, X } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import AssistantOrbAvatar, { type AssistantAvatarMood } from './AssistantOrbAvatar.vue'
@@ -235,27 +215,31 @@ async function scrollBottom() {
   if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight
 }
 
-function applyAgentEvent(msg: UiMessage, event: string, payload: Record<string, unknown>) {
-  if (event === 'session' && typeof payload.session_id === 'string' && activeThread.value) {
-    activeThread.value.sessionId = payload.session_id
+function applyAgentEvent(thread: StoredThread, msg: UiMessage, event: string, payload: Record<string, unknown>) {
+  if (event === 'session' && typeof payload.session_id === 'string') {
+    thread.sessionId = payload.session_id
     persistThreads()
   } else if (event === 'status') {
-    statusText.value = String(payload.message || payload.status || '')
+    if (activeThreadId.value === thread.id) statusText.value = String(payload.message || payload.status || '')
   } else if (event === 'authorization') {
-    authorization.value = (payload.authorization as AgentAuthorization | null) ?? null
+    if (activeThreadId.value === thread.id) authorization.value = (payload.authorization as AgentAuthorization | null) ?? null
   } else if (event === 'task') {
-    taskState.value = (payload.task as AgentTaskState | null) ?? (payload as unknown as AgentTaskState)
+    if (activeThreadId.value === thread.id) taskState.value = (payload.task as AgentTaskState | null) ?? (payload as unknown as AgentTaskState)
   } else if (event === 'approval') {
-    pendingApproval.value = (payload.approval as AgentApproval | null) ?? (payload as unknown as AgentApproval)
-    showWorkspace.value = true
-    workspaceTab.value = 'task'
+    if (activeThreadId.value === thread.id) {
+      pendingApproval.value = (payload.approval as AgentApproval | null) ?? (payload as unknown as AgentApproval)
+      showWorkspace.value = true
+      workspaceTab.value = 'task'
+    }
   } else if (event === 'draft') {
-    activeDraftId.value = String(payload.draft_id || 'draft')
-    const rev = (payload.review as AgentDraftReview | undefined) || (payload as unknown as AgentDraftReview)
-    activeDraftReview.value = rev
-    draftEditText.value = typeof rev.draft === 'string' ? rev.draft : JSON.stringify(rev.draft ?? rev, null, 2)
-    showWorkspace.value = true
-    workspaceTab.value = 'task'
+    if (activeThreadId.value === thread.id) {
+      activeDraftId.value = String(payload.draft_id || 'draft')
+      const rev = (payload.review as AgentDraftReview | undefined) || (payload as unknown as AgentDraftReview)
+      activeDraftReview.value = rev
+      draftEditText.value = typeof rev.draft === 'string' ? rev.draft : JSON.stringify(rev.draft ?? rev, null, 2)
+      showWorkspace.value = true
+      workspaceTab.value = 'task'
+    }
   } else if (event === 'navigate' && typeof payload.route === 'string') {
     const target = payload.route.startsWith('/') ? payload.route : `/${payload.route}`
     msg.navigateTo = target
@@ -327,7 +311,7 @@ async function sendPrompt(overrideText?: string) {
           replyMsg.content = ''
         },
         onAgentEvent: (ev, payload) => {
-          applyAgentEvent(replyMsg, ev, payload)
+          applyAgentEvent(th, replyMsg, ev, payload)
           void scrollBottom()
         },
       },
@@ -405,7 +389,7 @@ async function handleApproval(kind: 'approve' | 'reject' | 'resume') {
   try {
     const handlers = {
       onDelta: (d: string) => { logMsg.content += d; void scrollBottom() },
-      onAgentEvent: (ev: string, p: Record<string, unknown>) => applyAgentEvent(logMsg, ev, p),
+      onAgentEvent: (ev: string, p: Record<string, unknown>) => applyAgentEvent(th, logMsg, ev, p),
       onConfirmResult: (res: { ok: boolean; pending?: AgentApproval | null; navigation?: { route: string }; error?: string }) => {
         pendingApproval.value = res.pending ?? null
         if (res.navigation?.route) logMsg.navigateTo = res.navigation.route
@@ -461,25 +445,24 @@ async function handleServerAttach(e: Event) {
   }
 }
 
-async function toggleSpeakMsg(msg: UiMessage) {
-  if (speakingId.value === msg.id) {
-    stopBrowserSpeak()
-    if (activeAudio) { activeAudio.pause(); activeAudio = null }
-    speakingId.value = ''
-    return
-  }
+let activeAudioUrl = ''
+function stopAgentAudio() {
   stopBrowserSpeak()
   if (activeAudio) { activeAudio.pause(); activeAudio = null }
+  if (activeAudioUrl) { URL.revokeObjectURL(activeAudioUrl); activeAudioUrl = '' }
+  speakingId.value = ''
+}
+
+async function toggleSpeakMsg(msg: UiMessage) {
+  if (speakingId.value === msg.id) { stopAgentAudio(); return }
+  stopAgentAudio()
   speakingId.value = msg.id
   try {
     const blob = await speakAssistantText(msg.content.slice(0, 1800), locale.value)
-    const url = URL.createObjectURL(blob)
-    activeAudio = new Audio(url)
-    activeAudio.onended = () => {
-      URL.revokeObjectURL(url)
-      speakingId.value = ''
-      activeAudio = null
-    }
+    activeAudioUrl = URL.createObjectURL(blob)
+    activeAudio = new Audio(activeAudioUrl)
+    activeAudio.onended = stopAgentAudio
+    activeAudio.onerror = stopAgentAudio
     await activeAudio.play()
   } catch {
     browserSpeak(msg.content.slice(0, 1200), () => { speakingId.value = '' })
@@ -501,6 +484,7 @@ function onLauncherClick(e: MouseEvent) {
   open.value = !open.value
 }
 
+watch(voice.error, (msg) => { if (msg) toast.error(msg) })
 watch(activeThreadId, () => { void restoreServerSession() })
 watch(open, (v) => {
   if (v) {
@@ -510,9 +494,10 @@ watch(open, (v) => {
   }
 })
 
-onMounted(() => {
-  initThreads()
-  void restoreServerSession()
+onMounted(() => { initThreads() })
+onBeforeUnmount(() => {
+  abortController.value?.abort()
+  stopAgentAudio()
 })
 </script>
 

@@ -39,6 +39,7 @@ export function useVoiceInput(onTranscript: (text: string) => void) {
   let chunks: Blob[] = []
   let timer: number | null = null
   let recognition: { stop: () => void } | null = null
+  let aborted = false
 
   function cleanupTimer() {
     if (timer) {
@@ -113,15 +114,17 @@ export function useVoiceInput(onTranscript: (text: string) => void) {
       recorder.onstop = async () => {
         stream.getTracks().forEach(tr => tr.stop())
         cleanupTimer()
-        if (!chunks.length) return
+        if (aborted || !chunks.length) return
         transcribing.value = true
         try {
-          const blob = new Blob(chunks, { type: 'audio/webm' })
+          const mimeType = recorder?.mimeType || 'audio/webm'
+          const blob = new Blob(chunks, { type: mimeType })
           const res = await configApi.asrTest(blob)
+          if (aborted) return
           if (res.text) onTranscript(res.text)
           else if (res.error) error.value = res.error
         } catch (err) {
-          error.value = err instanceof Error ? err.message : 'ASR failed'
+          if (!aborted) error.value = err instanceof Error ? err.message : 'ASR failed'
         } finally {
           transcribing.value = false
         }
@@ -135,9 +138,14 @@ export function useVoiceInput(onTranscript: (text: string) => void) {
   }
 
   onBeforeUnmount(() => {
+    aborted = true
     cleanupTimer()
-    if (recorder && recorder.state !== 'inactive') recorder.stop()
-    if (recognition) recognition.stop()
+    if (recorder && recorder.state !== 'inactive') {
+      try { recorder.stop() } catch { /* ignore */ }
+    }
+    if (recognition) {
+      try { recognition.stop() } catch { /* ignore */ }
+    }
   })
 
   return { recording, transcribing, seconds, error, toggle }

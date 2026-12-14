@@ -225,3 +225,107 @@ export function buildBadgeBackSvg(
   const uid = options.uid
   return `<svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg" class="w-full h-full"><defs><linearGradient id="brim-${uid}" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${palette.metalLight}"/><stop offset="50%" stop-color="${palette.metalMid}"/><stop offset="100%" stop-color="${palette.metalDeep}"/></linearGradient><radialGradient id="bmetal-${uid}" cx="35%" cy="30%" r="75%"><stop offset="0%" stop-color="#352a1d"/><stop offset="55%" stop-color="#1d160f"/><stop offset="100%" stop-color="#0f0b07"/></radialGradient><linearGradient id="btext-${uid}" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="${palette.metalLight}"/><stop offset="100%" stop-color="${palette.metalMid}"/></linearGradient></defs><path d="${outer}" fill="url(#brim-${uid})"/><path d="${inner}" fill="url(#bmetal-${uid})"/><circle cx="150" cy="150" r="88" fill="none" stroke="${palette.metalMid}" stroke-opacity="0.42" stroke-width="1.2"/><g text-anchor="middle" fill="url(#btext-${uid})"><text x="150" y="98" font-size="9.5" letter-spacing="2.8" opacity="0.72" font-family="ui-monospace,monospace">DICEFRAME HONORS</text><line x1="104" y1="110" x2="196" y2="110" stroke="${palette.metalMid}" stroke-opacity="0.4" stroke-width="1"/><text x="150" y="136" font-size="11" opacity="0.76">${escapeXml(options.awardedPrefix)}</text><text x="150" y="167" font-size="22" font-weight="700" letter-spacing="2">${escapeXml(options.holderName)}</text><text x="150" y="194" font-size="12.5" letter-spacing="2.2" font-family="ui-monospace,monospace" opacity="0.92">${escapeXml(options.holderId)}</text><line x1="114" y1="208" x2="186" y2="208" stroke="${palette.metalMid}" stroke-opacity="0.34" stroke-width="1"/><text x="150" y="226" font-size="9.5" letter-spacing="1.8" opacity="0.62" font-family="ui-monospace,monospace">${escapeXml(options.issuedLabel)}</text></g></svg>`
 }
+
+export function buildBadgeMaskDataUrl(badge: HonorsBadgeDefinition): string {
+  const customMask = badge.mask_url || badge.image_url
+  if (customMask) return `url("${customMask.replace(/"/g, '%22')}")`
+  const svg = `<svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg"><path d="${shapePath(badge.shape)}" fill="#ffffff"/></svg>`
+  return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`
+}
+
+export async function exportHonorCardPng(params: {
+  badge: HonorsBadgeDefinition
+  locale: string
+  holderName: string
+  holderId: string
+  issuedDate: string
+  awardedPrefix: string
+}): Promise<Blob> {
+  const width = 960
+  const height = 540
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D context unavailable')
+
+  const bg = ctx.createRadialGradient(width * 0.28, height * 0.48, 30, width * 0.5, height * 0.5, width * 0.72)
+  bg.addColorStop(0, '#1e2c3d')
+  bg.addColorStop(0.55, '#111924')
+  bg.addColorStop(1, '#090e15')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, width, height)
+
+  ctx.strokeStyle = 'rgba(216, 173, 82, 0.36)'
+  ctx.lineWidth = 2
+  ctx.strokeRect(24, 24, width - 48, height - 48)
+  ctx.strokeStyle = '#d8ad52'
+  ctx.lineWidth = 3
+  const b = 26
+  const corners: [number, number, number, number][] = [
+    [24, 24, 1, 1], [width - 24, 24, -1, 1], [width - 24, height - 24, -1, -1], [24, height - 24, 1, -1],
+  ]
+  for (const [cx, cy, dx, dy] of corners) {
+    ctx.beginPath()
+    ctx.moveTo(cx + dx * b, cy)
+    ctx.lineTo(cx, cy)
+    ctx.lineTo(cx, cy + dy * b)
+    ctx.stroke()
+  }
+
+  const svgMarkup = buildBadgeFrontSvg(params.badge, params.locale, 'export', false)
+  const imgSrc = params.badge.image_url || `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`
+  await new Promise<void>((resolve, reject) => {
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      ctx.save()
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)'
+      ctx.shadowBlur = 32
+      ctx.shadowOffsetY = 14
+      ctx.drawImage(img, 86, 110, 320, 320)
+      ctx.restore()
+      resolve()
+    }
+    img.onerror = () => reject(new Error('Badge export failed'))
+    img.src = imgSrc
+  })
+
+  const title = resolveLocalizedText(params.badge.name, params.locale, params.badge.id)
+  const subtitle = resolveLocalizedText(params.badge.subtitle, params.locale, '')
+  const craft = resolveLocalizedText(params.badge.craft, params.locale, '')
+  ctx.fillStyle = '#c7a362'
+  ctx.font = '600 15px Consolas, monospace'
+  ctx.fillText('DICEFRAME · COMMEMORATIVE HONOR', 456, 132)
+  ctx.fillStyle = '#f5e2b5'
+  ctx.font = '700 40px "Noto Serif SC", "Songti SC", Georgia, serif'
+  ctx.fillText(title, 456, 192)
+  if (subtitle) {
+    ctx.fillStyle = '#cfd4ca'
+    ctx.font = '500 20px "Noto Sans SC", system-ui, sans-serif'
+    ctx.fillText(subtitle, 456, 232)
+  }
+  ctx.strokeStyle = 'rgba(216, 173, 82, 0.35)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(456, 260)
+  ctx.lineTo(886, 260)
+  ctx.stroke()
+  ctx.fillStyle = '#9aa6a0'
+  ctx.font = '500 16px "Noto Sans SC", system-ui, sans-serif'
+  ctx.fillText(params.awardedPrefix, 456, 302)
+  ctx.fillStyle = '#f0eee5'
+  ctx.font = '700 34px "Noto Serif SC", "Songti SC", Georgia, serif'
+  ctx.fillText(params.holderName, 456, 352)
+  ctx.fillStyle = '#d8ad52'
+  ctx.font = '600 19px Consolas, monospace'
+  ctx.fillText(`NO. ${params.holderId}   ·   ${params.issuedDate}`, 456, 396)
+  if (craft) {
+    ctx.fillStyle = '#8d9994'
+    ctx.font = '400 15px "Noto Sans SC", system-ui, sans-serif'
+    ctx.fillText(craft, 456, 444)
+  }
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('Empty PNG'))), 'image/png')
+  })
+}

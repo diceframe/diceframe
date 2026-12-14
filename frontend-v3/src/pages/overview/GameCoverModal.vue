@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { ImagePlus, RotateCcw } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfModal from '@/components/ui/DfModal.vue'
@@ -26,6 +26,14 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const draftFile = ref<File | null>(null)
 const localPreview = ref('')
 const busy = ref(false)
+
+function clearDraft() {
+  draftFile.value = null
+  if (localPreview.value.startsWith('blob:')) URL.revokeObjectURL(localPreview.value)
+  localPreview.value = ''
+}
+watch(() => props.game?.game_key, () => { clearDraft() })
+onBeforeUnmount(clearDraft)
 
 function onPick(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]

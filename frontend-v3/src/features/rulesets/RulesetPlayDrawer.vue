@@ -504,10 +504,10 @@ watch(() => props.open, (isOpen) => {
               <div class="flex flex-wrap items-center gap-2 text-xs">
                 <Swords class="h-4 w-4 text-[var(--accent-strong)]" />
                 <strong class="text-[var(--text-primary)]">{{ t('roundLabel', { round: Number(combat?.round || 1) }) }}</strong>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-mono" :class="economy.action ? 'bg-emerald-500/15 text-emerald-400' : 'bg-[var(--bg-surface-1)] text-[var(--text-muted)]'">
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-mono" :class="economy.action ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--bg-surface-1)] text-[var(--text-muted)]'">
                   {{ t('combatActionEcon') }} {{ economy.action ? '1' : '0' }}
                 </span>
-                <span class="px-2 py-0.5 rounded-full text-[11px] font-mono" :class="economy.bonus_action ? 'bg-emerald-500/15 text-emerald-400' : 'bg-[var(--bg-surface-1)] text-[var(--text-muted)]'">
+                <span class="px-2 py-0.5 rounded-full text-[11px] font-mono" :class="economy.bonus_action ? 'bg-[var(--success-soft)] text-[var(--success)]' : 'bg-[var(--bg-surface-1)] text-[var(--text-muted)]'">
                   {{ t('combatBonusEcon') }} {{ economy.bonus_action ? '1' : '0' }}
                 </span>
                 <span class="px-2 py-0.5 rounded-full bg-[var(--bg-surface-1)] text-[11px] font-mono text-[var(--accent-strong)]">
@@ -552,7 +552,7 @@ watch(() => props.open, (isOpen) => {
                 <div v-if="unit.max_hp" class="h-1.5 rounded-full bg-[var(--bg-surface-3)] overflow-hidden">
                   <div
                     class="h-full rounded-full transition-all"
-                    :class="unit.kind === 'enemy' ? 'bg-rose-400' : 'bg-emerald-400'"
+                    :class="unit.kind === 'enemy' ? 'bg-[var(--danger)]' : 'bg-[var(--success)]'"
                     :style="{ width: `${Math.max(0, Math.min(100, (Number(unit.hp || 0) / Math.max(1, Number(unit.max_hp))) * 100))}%` }"
                   />
                 </div>
@@ -563,7 +563,7 @@ watch(() => props.open, (isOpen) => {
                   <span
                     v-for="(cond, cIdx) in (Array.isArray(unit.conditions) ? unit.conditions : []).slice(0, 3)"
                     :key="cIdx"
-                    class="px-1.5 py-0.5 rounded bg-rose-500/15 text-[10px] text-rose-300"
+                    class="px-1.5 py-0.5 rounded bg-[var(--danger-soft)] text-[10px] text-[var(--danger)]"
                   >
                     {{ typeof cond === 'string' ? cond : String((cond as JsonRecord).name || (cond as JsonRecord).id || '') }}
                   </span>

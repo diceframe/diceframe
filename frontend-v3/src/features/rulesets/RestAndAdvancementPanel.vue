@@ -30,7 +30,7 @@ const spellOptions = ref<JsonRecord | null>(null)
 const advPreview = ref<JsonRecord | null>(null)
 
 const playerOptions = computed(() =>
-  props.players.map(p => ({ value: p.user_id, label: p.character_name || p.name || p.user_id })),
+  props.players.map(p => ({ value: p.user_id, label: String(p.character_name || p.name || p.user_id) })),
 )
 
 const activePlayer = computed(() =>
@@ -120,9 +120,11 @@ async function submitRest(kind: 'short' | 'long') {
   busy.value = true
   try {
     const rev = Number(restOptions.value?.revision ?? restOptions.value?.expected_revision ?? 0)
+    const rawHd = resources.value.hit_dice
+    const dieKey: string = (rawHd && typeof rawHd === 'object' ? Object.keys(rawHd as Record<string, unknown>)[0] : '') || 'd8'
     await rulesetsApi.submitRest(props.gameKey, targetUid.value, {
       rest: kind,
-      hit_dice: kind === 'short' && hitDiceCount.value > 0 ? { default: hitDiceCount.value } : {},
+      hit_dice: kind === 'short' && hitDiceCount.value > 0 ? { [dieKey]: hitDiceCount.value } : {},
       expected_revision: rev,
       operation_id: `rest-${Date.now()}`,
     })
@@ -222,7 +224,7 @@ watch(targetUid, () => { advPreview.value = null; void loadData() })
             {{ [sheet.race, sheet.class].filter(Boolean).join(' · ') }}
           </span>
           <span v-if="maxHpVal > 0" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono">
-            <Heart class="h-3 w-3 text-rose-400" />
+            <Heart class="h-3 w-3 text-[var(--danger)]" />
             <span>{{ hpVal }}/{{ maxHpVal }}</span>
           </span>
           <span v-if="acVal !== undefined" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--bg-surface-1)] border border-[var(--border-subtle)] font-mono">
@@ -323,7 +325,7 @@ watch(targetUid, () => { advPreview.value = null; void loadData() })
         <div v-if="advSummary" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/70 p-3 space-y-2 text-xs">
           <div class="flex items-center justify-between gap-2">
             <strong class="text-[var(--text-primary)]">Lv.{{ advSummary.targetLevel }}</strong>
-            <span v-if="advSummary.hpGain" class="font-mono text-emerald-400">+{{ advSummary.hpGain }} HP</span>
+            <span v-if="advSummary.hpGain" class="font-mono text-[var(--success)]">+{{ advSummary.hpGain }} HP</span>
           </div>
           <div v-if="advSummary.gainedFeatures.length" class="flex flex-wrap gap-1.5">
             <span

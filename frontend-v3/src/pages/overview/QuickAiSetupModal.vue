@@ -89,10 +89,11 @@ function pickPreset(p: Preset) {
   testResult.value = null
 }
 
-// Auto-detect provider when user pastes a recognized cloud API key
+// Auto-detect provider when user pastes a recognized cloud API key (never overwrite custom URLs)
 watch(apiKey, (val) => {
   const trimmed = val.trim()
-  if (tab.value !== 'cloud' || !trimmed) return
+  if (tab.value !== 'cloud' || !trimmed || isCustom.value) return
+  if (currentPreset.value && baseUrl.value.trim() && baseUrl.value.trim() !== currentPreset.value.baseUrl) return
   if (trimmed.startsWith('sk-ant-') && selectedId.value !== 'anthropic') {
     const p = CLOUD_PRESETS.find(item => item.id === 'anthropic')
     if (p) pickPreset(p)

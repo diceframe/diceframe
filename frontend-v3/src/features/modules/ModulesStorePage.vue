@@ -97,7 +97,9 @@ async function loadAll() {
       modulesFeatureApi.marketplace(),
     ])
     if (ins.status === 'fulfilled') installed.value = ins.value.modules || []
+    else toast.error(errorMessage(ins.reason))
     if (mkt.status === 'fulfilled') market.value = mkt.value.modules || mkt.value.items || []
+    else toast.error(errorMessage(mkt.reason))
     if (!market.value.length && installed.value.length) activeTab.value = 'installed'
   } finally {
     loading.value = false
@@ -131,10 +133,10 @@ async function updateAll() {
   if (!targets.length) return
   busyId.value = '__all__'
   try {
-    for (const item of targets) {
-      await modulesFeatureApi.update(item.id).catch(() => null)
-    }
-    toast.success(t('settingsSaved'))
+    const results = await Promise.allSettled(targets.map(item => modulesFeatureApi.update(item.id)))
+    const failed = results.filter(r => r.status === 'rejected').length
+    if (failed) toast.warning(`${results.length - failed}/${results.length}`)
+    else toast.success(t('settingsSaved'))
     await loadAll()
   } finally {
     busyId.value = ''
@@ -206,13 +208,11 @@ async function previewCompendium() {
   }
 }
 
-async function commitCompendium() {
-  if (!compendiumPreview.value) return
+function closeCompendiumPreview() {
   compendiumOpen.value = false
   compendiumPreview.value = null
   compendiumFile.value = null
   compendiumText.value = ''
-  toast.success(t('settingsSaved'))
 }
 
 onMounted(loadAll)
@@ -413,7 +413,7 @@ onMounted(loadAll)
     <!-- Local 2-Step Package Import Modal -->
     <DfModal :open="importOpen" :title="t('modImportPreviewTitle')" width="max-w-md" @close="importOpen = false">
       <div class="space-y-3 text-xs">
-        <input type="file" accept=".dfplugin,.zip" @change="onPickPackage" />
+        <input type="file" accept=".dfplugin" @change="onPickPackage" />
         <div v-if="importPreview?.blockers?.length" class="rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-soft)] p-3 space-y-1 text-[var(--danger)]">
           <strong>{{ t('modBlockersTitle') }}</strong>
           <ul class="list-disc pl-4 space-y-0.5"><li v-for="(b, i) in importPreview.blockers" :key="i">{{ b }}</li></ul>
@@ -439,12 +439,14 @@ onMounted(loadAll)
           rows="5"
           class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 font-mono text-[11px] outline-none"
         />
-        <pre v-if="compendiumPreview" class="max-h-40 overflow-auto rounded-xl border border-[var(--accent-border)] bg-[var(--bg-canvas)]/70 p-2.5 font-mono text-[10.5px] text-[var(--text-secondary)]">{{ JSON.stringify(compendiumPreview, null, 2) }}</pre>
+        <details v-if="compendiumPreview" open class="rounded-xl border border-[var(--accent-border)] bg-[var(--bg-canvas)]/70 p-2.5">
+          <summary class="text-[11px] font-medium text-[var(--accent-strong)] cursor-pointer">{{ t('viewRawJson') }}</summary>
+          <pre class="mt-2 max-h-40 overflow-auto font-mono text-[10.5px] text-[var(--text-secondary)]">{{ JSON.stringify(compendiumPreview, null, 2) }}</pre>
+        </details>
       </div>
       <template #footer>
-        <DfButton variant="ghost" @click="compendiumOpen = false">{{ t('cancel') }}</DfButton>
-        <DfButton variant="outline" :loading="compendiumBusy" :disabled="!compendiumText.trim()" @click="previewCompendium">{{ t('loreImportPreview') }}</DfButton>
-        <DfButton variant="primary" :loading="compendiumBusy" :disabled="!compendiumPreview" @click="commitCompendium">{{ t('confirm') }}</DfButton>
+        <DfButton variant="ghost" @click="closeCompendiumPreview">{{ t('close') }}</DfButton>
+        <DfButton variant="primary" :loading="compendiumBusy" :disabled="!compendiumText.trim()" @click="previewCompendium">{{ t('loreImportPreview') }}</DfButton>
       </template>
     </DfModal>
   </DfPageShell>

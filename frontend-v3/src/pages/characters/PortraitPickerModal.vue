@@ -6,7 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import { charactersApi, generationApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
-import { fileToBase64 } from '@/api/sceneImages'
+import { fileToBase64, resolveAuthBlobUrl } from '@/api/sceneImages'
 import type { CharacterPortrait } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -27,18 +27,18 @@ const toast = useToastStore()
 const aiPrompt = ref('')
 const busy = ref(false)
 const uploadInput = ref<HTMLInputElement | null>(null)
-const userAvatars = ref<Array<{ asset_id: string; url: string; file_name?: string }>>([])
+const userAvatars = ref<Array<{ asset_id: string; url: string; displayUrl: string; file_name?: string }>>([])
 const presetPack = ref<'dnd5e' | 'freeform_fantasy' | 'freeform_wuxia' | 'freeform_coc' | 'freeform_cyberpunk' | 'tavern_free'>('dnd5e')
 const presetStyle = ref<'anime' | 'realistic'>('anime')
 
-const PRESET_PACKS = [
-  { id: 'dnd5e', label: 'Fantasy RPG' },
-  { id: 'freeform_fantasy', label: 'High Fantasy' },
-  { id: 'freeform_wuxia', label: 'Wuxia' },
-  { id: 'freeform_coc', label: 'Mystery' },
-  { id: 'freeform_cyberpunk', label: 'Cyberpunk' },
-  { id: 'tavern_free', label: 'Tavern' },
-] as const
+const PRESET_PACKS = computed(() => [
+  { id: 'dnd5e' as const, label: t('portraitPackFantasyRpg') },
+  { id: 'freeform_fantasy' as const, label: t('portraitPackHighFantasy') },
+  { id: 'freeform_wuxia' as const, label: t('portraitPackWuxia') },
+  { id: 'freeform_coc' as const, label: t('portraitPackMystery') },
+  { id: 'freeform_cyberpunk' as const, label: t('portraitPackCyberpunk') },
+  { id: 'tavern_free' as const, label: t('portraitPackTavern') },
+])
 
 const presetPortraits = computed(() =>
   [1, 2, 3, 4].map(n => ({
@@ -54,8 +54,14 @@ async function loadUserAvatars() {
     userAvatars.value = raw.map(a => ({
       asset_id: a.asset_id,
       url: a.url || `/api/avatars/${encodeURIComponent(a.asset_id)}`,
+      displayUrl: '',
       file_name: a.file_name,
     }))
+    for (const av of userAvatars.value) {
+      void resolveAuthBlobUrl(`/avatars/${encodeURIComponent(av.asset_id)}`)
+        .then((blobUrl) => { av.displayUrl = blobUrl })
+        .catch(() => { av.displayUrl = av.url })
+    }
   } catch {
     userAvatars.value = []
   }
@@ -153,7 +159,7 @@ watch(() => props.open, (isOpen) => {
               class="w-full h-full cursor-pointer"
               @click="emit('select', { kind: 'upload', asset_id: av.asset_id, url: av.url }); emit('close')"
             >
-              <img :src="av.url" :alt="av.file_name || av.asset_id" class="w-full h-full object-cover" />
+              <img v-if="av.displayUrl" :src="av.displayUrl" :alt="av.file_name || av.asset_id" class="w-full h-full object-cover" />
             </button>
             <button
               type="button"

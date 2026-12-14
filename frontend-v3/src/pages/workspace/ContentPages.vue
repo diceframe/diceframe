@@ -1,27 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import {
-  ArrowRight,
-  BookOpen,
-  Compass,
-  Copy,
-  Download,
-  Edit3,
-  Globe,
-  Hammer,
-  Package,
-  Play,
-  Plus,
-  RefreshCw,
-  ScrollText,
-  Search,
-  Shield,
-  Sparkles,
-  Trash2,
-  Upload,
-  Users,
-} from 'lucide-vue-next'
+import { ArrowRight, BookOpen, Compass, Copy, Download, Edit3, Globe, Hammer, Package, Play, Plus, RefreshCw, ScrollText, Search, Shield, Sparkles, Trash2, Upload, Users } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
@@ -30,6 +10,7 @@ import DfSelect from '@/components/ui/DfSelect.vue'
 import AdventureScriptImportModal from '@/features/adventures/AdventureScriptImportModal.vue'
 import { catalogApi, lorebookApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { downloadResponse } from '@/lib/browser'
 import type { LorebookCard, RuleSummary, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { resolveRuleDescription, resolveRuleTitle } from '@/lib/ruleDisplay'
@@ -158,34 +139,42 @@ const filteredModules = computed(() => {
 async function load() {
   loading.value = true
   try {
-    const [wTpl, wCustom, r, g, a, m, lb] = await Promise.allSettled([
-      catalogApi.worlds(),
-      lorebookApi.worlds(),
-      catalogApi.rules(),
-      catalogApi.gameplays(),
-      catalogApi.adventures(),
-      catalogApi.modules(),
-      lorebookApi.books(undefined, true),
+    const m = props.mode
+    const needWorlds = m === 'library' || m === 'worlds'
+    const needRules = m === 'rules'
+    const needAdv = m === 'library' || m === 'adventures'
+    const needMod = m === 'library' || m === 'modules'
+    const needLb = m === 'library'
+    const [wTpl, wCustom, r, g, a, mod, lb] = await Promise.allSettled([
+      needWorlds ? catalogApi.worlds() : Promise.resolve(null),
+      needWorlds ? lorebookApi.worlds() : Promise.resolve(null),
+      needRules ? catalogApi.rules() : Promise.resolve(null),
+      needRules ? catalogApi.gameplays() : Promise.resolve(null),
+      needAdv ? catalogApi.adventures() : Promise.resolve(null),
+      needMod ? catalogApi.modules() : Promise.resolve(null),
+      needLb ? lorebookApi.books(undefined, true) : Promise.resolve(null),
     ])
-    const mergedWorlds = new Map<string, WorldSummary>()
-    if (wTpl.status === 'fulfilled') {
-      for (const item of wTpl.value.templates || wTpl.value.worlds || []) {
-        const k = String(item.id || item.world_id || '')
-        if (k) mergedWorlds.set(k, item)
+    if (needWorlds) {
+      const mergedWorlds = new Map<string, WorldSummary>()
+      if (wTpl.status === 'fulfilled' && wTpl.value) {
+        for (const item of wTpl.value.templates || wTpl.value.worlds || []) {
+          const k = String(item.id || item.world_id || '')
+          if (k) mergedWorlds.set(k, item)
+        }
       }
-    }
-    if (wCustom.status === 'fulfilled') {
-      for (const item of wCustom.value.worlds || wCustom.value.templates || []) {
-        const k = String(item.id || item.world_id || '')
-        if (k && !mergedWorlds.has(k)) mergedWorlds.set(k, item)
+      if (wCustom.status === 'fulfilled' && wCustom.value) {
+        for (const item of wCustom.value.worlds || wCustom.value.templates || []) {
+          const k = String(item.id || item.world_id || '')
+          if (k && !mergedWorlds.has(k)) mergedWorlds.set(k, item)
+        }
       }
+      worlds.value = Array.from(mergedWorlds.values())
     }
-    worlds.value = Array.from(mergedWorlds.values())
-    if (r.status === 'fulfilled') rules.value = r.value.rules || []
-    if (g.status === 'fulfilled') gameplays.value = g.value.gameplays || []
-    if (a.status === 'fulfilled') adventures.value = a.value.adventures || []
-    if (m.status === 'fulfilled') modules.value = m.value.modules || []
-    if (lb.status === 'fulfilled') lorebooks.value = lb.value.books || lb.value.lorebooks || []
+    if (r.status === 'fulfilled' && r.value) rules.value = r.value.rules || []
+    if (g.status === 'fulfilled' && g.value) gameplays.value = g.value.gameplays || []
+    if (a.status === 'fulfilled' && a.value) adventures.value = a.value.adventures || []
+    if (mod.status === 'fulfilled' && mod.value) modules.value = mod.value.modules || []
+    if (lb.status === 'fulfilled' && lb.value) lorebooks.value = lb.value.books || lb.value.lorebooks || []
   } finally {
     loading.value = false
   }
@@ -224,21 +213,11 @@ async function saveWorld() {
 }
 
 async function cloneWorld(id: string) {
-  try {
-    await lorebookApi.cloneWorld(id)
-    toast.success(t('settingsSaved'))
-    await load()
-  } catch (err) { toast.error(errorMessage(err)) }
+  try { await lorebookApi.cloneWorld(id); toast.success(t('settingsSaved')); await load() } catch (err) { toast.error(errorMessage(err)) }
 }
-
 async function deleteWorld(id: string, name: string) {
-  const ok = await toast.confirm({ title: t('delete'), content: name, danger: true })
-  if (!ok) return
-  try {
-    await lorebookApi.deleteWorld(id)
-    toast.success(t('deleted'))
-    await load()
-  } catch (err) { toast.error(errorMessage(err)) }
+  if (!(await toast.confirm({ title: t('delete'), content: name, danger: true }))) return
+  try { await lorebookApi.deleteWorld(id); toast.success(t('deleted')); await load() } catch (err) { toast.error(errorMessage(err)) }
 }
 
 // Adventures Structured Editor
@@ -279,11 +258,19 @@ async function aiDraftAdventure() {
   } catch (err) { toast.error(errorMessage(err)) } finally { advAiBusy.value = false }
 }
 
+function tryParseJsonField(raw: string): unknown {
+  const s = raw.trim()
+  if (!s) return undefined
+  try { return JSON.parse(s) } catch { return s }
+}
+
 async function saveAdventure() {
   if (!advDraft.value.title.trim() && advEditTab.value !== 'json') return
   saving.value = true
   try {
     const slug = `adv_${Date.now().toString(36)}`
+    const actsParsed = tryParseJsonField(advDraft.value.acts)
+    const encParsed = tryParseJsonField(advDraft.value.encounters)
     const payload = advEditTab.value === 'json'
       ? (JSON.parse(advDraft.value.rawJson || '{}') as Record<string, unknown>)
       : {
@@ -292,6 +279,8 @@ async function saveAdventure() {
           summary: advDraft.value.description.trim(),
           description: advDraft.value.description.trim(),
           opening_prompt: advDraft.value.opening_prompt.trim(),
+          ...(actsParsed !== undefined ? { acts: actsParsed } : {}),
+          ...(encParsed !== undefined ? { encounters: encParsed } : {}),
           language: locale.value,
         }
     if (advDraft.value.id) await catalogApi.updateAdventure(advDraft.value.id, payload)
@@ -313,13 +302,7 @@ async function copyAdv(id: string) {
 async function exportAdv(id: string, name: string) {
   try {
     const res = await catalogApi.exportAdventure(id)
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${name || id}.dfadventure.zip`
-    a.click()
-    URL.revokeObjectURL(url)
+    await downloadResponse(res, `${name || id}.dfadventure.zip`)
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
@@ -357,7 +340,11 @@ async function handleImportModule(e: Event) {
   } catch (err) { toast.error(errorMessage(err)) } finally { ;(e.target as HTMLInputElement).value = '' }
 }
 
-// Visual Rule Template Editor
+function formatRuleAttrs(raw: unknown): string {
+  if (!Array.isArray(raw)) return 'STR, DEX, CON, INT, WIS, CHA'
+  return raw.map(a => (typeof a === 'string' ? a : String((a as Record<string, unknown>)?.key || (a as Record<string, unknown>)?.id || (a as Record<string, unknown>)?.name || ''))).filter(Boolean).join(', ')
+}
+
 function openRuleModal(r?: RuleSummary) {
   ruleJsonMode.value = false
   const rec = (r || {}) as Record<string, unknown>
@@ -369,7 +356,7 @@ function openRuleModal(r?: RuleSummary) {
     gm_title: String(r?.gm_title || 'GM'),
     dice_mechanic: String(r?.dice || r?.mechanics || rec.dice_mechanic || '1d20'),
     currency_name: String(r?.currency_name || rec.currency_name || t('currencyGold')),
-    attributes_csv: Array.isArray(rec.attributes) ? rec.attributes.join(', ') : 'STR, DEX, CON, INT, WIS, CHA',
+    attributes_csv: formatRuleAttrs(rec.attributes),
     system_prompt: String(rec.system_prompt || ''),
     rawJson: JSON.stringify(r || {}, null, 2),
   }
@@ -390,6 +377,17 @@ function toggleRuleJsonMode() {
       attributes: ruleDraft.value.attributes_csv.split(/[,，]/).map(s => s.trim()).filter(Boolean),
       system_prompt: ruleDraft.value.system_prompt,
     }, null, 2)
+  } else {
+    try {
+      const parsed = JSON.parse(ruleDraft.value.rawJson || '{}') as Record<string, unknown>
+      if (parsed.name || parsed.rule_name) ruleDraft.value.name = String(parsed.name || parsed.rule_name)
+      if (parsed.description !== undefined) ruleDraft.value.description = String(parsed.description || '')
+      if (parsed.gm_title !== undefined) ruleDraft.value.gm_title = String(parsed.gm_title || 'GM')
+      if (parsed.dice_mechanic !== undefined) ruleDraft.value.dice_mechanic = String(parsed.dice_mechanic || '')
+      if (parsed.currency_name !== undefined) ruleDraft.value.currency_name = String(parsed.currency_name || '')
+      if (Array.isArray(parsed.attributes)) ruleDraft.value.attributes_csv = formatRuleAttrs(parsed.attributes)
+      if (parsed.system_prompt !== undefined) ruleDraft.value.system_prompt = String(parsed.system_prompt || '')
+    } catch { /* keep form draft */ }
   }
   ruleJsonMode.value = !ruleJsonMode.value
 }

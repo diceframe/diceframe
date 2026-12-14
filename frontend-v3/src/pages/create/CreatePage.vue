@@ -117,7 +117,7 @@ const activeWorldDesc = computed({
   },
 })
 
-const aiConfigured = computed(() => Boolean(settingsStore.config.llm_provider_ref && settingsStore.config.model))
+const aiConfigured = computed(() => settingsStore.hasConfiguredProvider)
 const selectedRule = computed(() => rules.value.find(r => r.rule_id === selectedRuleId.value) || null)
 const selectedAdventure = computed(() => adventures.value.find(a => String(a.id || a.adventure_id) === selectedAdventureId.value) || null)
 const supportsAdvancement = computed(() => {
@@ -148,11 +148,10 @@ async function syncRuleBuilder() {
     return
   }
   ruleBuilder.value = await discoverRuleBuilder(selectedRuleId.value, gameLanguage.value)
-  if (ruleBuilder.value.quickPresets.length) {
-    const defPreset = ruleBuilder.value.quickPresets[0].id
-    for (const seat of party.value) {
-      if (!seat.preset_id) seat.preset_id = defPreset
-    }
+  const validPresetIds = new Set(ruleBuilder.value.quickPresets.map(p => p.id))
+  const defPreset = ruleBuilder.value.quickPresets[0]?.id || ''
+  for (const seat of party.value) {
+    if (!seat.preset_id || !validPresetIds.has(seat.preset_id)) seat.preset_id = defPreset || undefined
   }
 }
 

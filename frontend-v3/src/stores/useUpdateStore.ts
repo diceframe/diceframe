@@ -79,6 +79,10 @@ export const useUpdateStore = defineStore('update', () => {
 
   let appPollTimer: ReturnType<typeof setTimeout> | null = null
   let uiPollTimer: ReturnType<typeof setTimeout> | null = null
+  let appPollErrors = 0
+  let uiPollErrors = 0
+  let appCheckInFlight: Promise<AppUpdateInfo | null> | null = null
+  let uiCheckInFlight: Promise<UiRemoteCheckInfo | null> | null = null
 
   const appLatestVersion = computed(() =>
     String(appCheck.value?.latest?.version || appCheck.value?.latest_version || ''),
@@ -135,54 +139,78 @@ export const useUpdateStore = defineStore('update', () => {
 
   function scheduleAppPoll() {
     if (appPollTimer) { clearTimeout(appPollTimer); appPollTimer = null }
-    if (isAppBusy.value) {
+    if (isAppBusy.value && appPollErrors < 5) {
       appPollTimer = setTimeout(() => { void refreshAppStatus() }, 1200)
     }
   }
 
   function scheduleUiPoll() {
     if (uiPollTimer) { clearTimeout(uiPollTimer); uiPollTimer = null }
-    if (isUiBusy.value) {
+    if (isUiBusy.value && uiPollErrors < 5) {
       uiPollTimer = setTimeout(() => { void refreshUiStatus() }, 1000)
     }
   }
 
   async function refreshAppStatus() {
+    const wasBusy = isAppBusy.value
     try {
       appStatus.value = await systemApi.updateStatus() as AppDownloadState
-    } catch { /* ignore transient poll failure */ }
+      appPollErrors = 0
+      if (wasBusy && !isAppBusy.value && appStatus.value?.state === 'done') {
+        void checkAppUpdate(true)
+      }
+    } catch {
+      appPollErrors += 1
+    }
     scheduleAppPoll()
   }
 
   async function refreshUiStatus() {
+    const wasBusy = isUiBusy.value
     try {
       uiStatus.value = await systemApi.uiBundleStatus()
-    } catch { /* ignore transient poll failure */ }
+      uiPollErrors = 0
+      if (wasBusy && !isUiBusy.value && uiRemoteDownload.value.state === 'done') {
+        void checkUiUpdate()
+      }
+    } catch {
+      uiPollErrors += 1
+    }
     scheduleUiPoll()
   }
 
   async function checkAppUpdate(force = false) {
-    if (checkingApp.value) return appCheck.value
+    if (appCheckInFlight && !force) return appCheckInFlight
     checkingApp.value = true
-    try {
-      appCheck.value = await systemApi.updateCheck(force) as AppUpdateInfo
-      await refreshAppStatus()
-      return appCheck.value
-    } finally {
-      checkingApp.value = false
-    }
+    const req = (async () => {
+      try {
+        appCheck.value = await systemApi.updateCheck(force) as AppUpdateInfo
+        await refreshAppStatus()
+        return appCheck.value
+      } finally {
+        checkingApp.value = false
+        appCheckInFlight = null
+      }
+    })()
+    appCheckInFlight = req
+    return req
   }
 
   async function checkUiUpdate() {
-    if (checkingUi.value) return uiCheck.value
+    if (uiCheckInFlight) return uiCheckInFlight
     checkingUi.value = true
-    try {
-      uiCheck.value = await systemApi.uiBundleCheck() as UiRemoteCheckInfo
-      await refreshUiStatus()
-      return uiCheck.value
-    } finally {
-      checkingUi.value = false
-    }
+    const req = (async () => {
+      try {
+        uiCheck.value = await systemApi.uiBundleCheck() as UiRemoteCheckInfo
+        await refreshUiStatus()
+        return uiCheck.value
+      } finally {
+        checkingUi.value = false
+        uiCheckInFlight = null
+      }
+    })()
+    uiCheckInFlight = req
+    return req
   }
 
   async function checkAllOnce() {

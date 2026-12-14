@@ -12,6 +12,7 @@ import HonorsPane from './HonorsPane.vue'
 import UiBundleCard from './UiBundleCard.vue'
 import { configApi, pluginsApi, systemApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { copyToClipboard, downloadResponse } from '@/lib/browser'
 import type { MirrorSource } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useSettingsStore } from '@/stores/useSettingsStore'
@@ -95,7 +96,10 @@ async function loadSubData() {
         systemApi.securityStatus(),
         systemApi.networkAddresses(),
       ])
-      if (hist.status === 'fulfilled') loginHistory.value = hist.value.entries || []
+      if (hist.status === 'fulfilled') {
+        loginHistory.value = hist.value.entries || []
+        loginPage.value = 1
+      }
       if (dev.status === 'fulfilled') devices.value = dev.value.devices || []
       if (sec.status === 'fulfilled') securityTransport.value = sec.value
       if (net.status === 'fulfilled') {
@@ -226,8 +230,7 @@ async function regenerateToken() {
 async function copyToken() {
   if (!botToken.value) await revealToken()
   if (!botToken.value) return
-  await navigator.clipboard.writeText(botToken.value)
-  toast.success(t('botApiTokenCopied'))
+  if (await copyToClipboard(botToken.value)) toast.success(t('botApiTokenCopied'))
 }
 
 async function savePassword() {
@@ -334,13 +337,7 @@ async function clearLogs() {
 async function exportLogs() {
   try {
     const res = await systemApi.exportRuntimeLogs()
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'DiceFrame-runtime-logs.zip'
-    a.click()
-    URL.revokeObjectURL(url)
+    await downloadResponse(res, 'DiceFrame-runtime-logs.zip')
   } catch (err) { toast.error(errorMessage(err)) }
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AlertTriangle,
@@ -64,6 +64,7 @@ async function load() {
       modulesFeatureApi.listResources(moduleId.value),
     ])
     if (d.status === 'fulfilled') detail.value = d.value.module || null
+    else toast.error(errorMessage(d.reason))
     if (c.status === 'fulfilled') {
       compatibility.value = { blockers: c.value.blockers || [], warnings: c.value.warnings || [] }
     }

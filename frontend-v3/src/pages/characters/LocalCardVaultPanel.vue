@@ -5,6 +5,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import { charactersApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { copyToClipboard, downloadBlob } from '@/lib/browser'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
 
@@ -75,12 +76,7 @@ function removeCard(id: string) {
 
 function exportVault() {
   const blob = new Blob([JSON.stringify({ version: 1, cards: cards.value }, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'diceframe-local-vault.json'
-  a.click()
-  URL.revokeObjectURL(url)
+  downloadBlob(blob, 'diceframe-local-vault.json')
 }
 
 async function importVault(e: Event) {
@@ -88,21 +84,23 @@ async function importVault(e: Event) {
   if (!file) return
   try {
     const text = await file.text()
-    const parsed = JSON.parse(text) as { cards?: LocalCard[] } | LocalCard[]
-    const incoming = Array.isArray(parsed) ? parsed : Array.isArray(parsed.cards) ? parsed.cards : []
+    const parsed = JSON.parse(text) as { cards?: unknown[] } | unknown[]
+    const rawIncoming = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.cards) ? parsed.cards : []
+    const incoming = rawIncoming.filter((c): c is Partial<LocalCard> => Boolean(c && typeof c === 'object'))
+    if (!incoming.length) throw new Error(t('invalidJsonFile'))
     cards.value = [...incoming.map((c, i) => ({
-      id: c.id || `local_${Date.now().toString(36)}_${i}`,
-      character_name: c.character_name || 'Adventurer',
-      race: c.race,
-      class: c.class,
-      rule_id: c.rule_id,
-      background: c.background,
-      updated_at: c.updated_at || new Date().toISOString(),
+      id: typeof c.id === 'string' && c.id ? c.id : `local_${Date.now().toString(36)}_${i}`,
+      character_name: typeof c.character_name === 'string' && c.character_name.trim() ? c.character_name.trim() : t('player'),
+      race: typeof c.race === 'string' ? c.race : undefined,
+      class: typeof c.class === 'string' ? c.class : undefined,
+      rule_id: typeof c.rule_id === 'string' ? c.rule_id : undefined,
+      background: typeof c.background === 'string' ? c.background : undefined,
+      updated_at: typeof c.updated_at === 'string' ? c.updated_at : new Date().toISOString(),
     })), ...cards.value]
     saveVault()
     toast.success(t('importSuccess'))
   } catch {
-    toast.error('Invalid JSON')
+    toast.error(t('invalidJsonFile'))
   } finally {
     ;(e.target as HTMLInputElement).value = ''
   }
@@ -129,8 +127,7 @@ async function issuePassport() {
 
 async function copyPassport() {
   if (!passport.value) return
-  await navigator.clipboard.writeText(JSON.stringify(passport.value))
-  toast.success(t('copied'))
+  if (await copyToClipboard(JSON.stringify(passport.value))) toast.success(t('copied'))
 }
 
 function clearPassport() {

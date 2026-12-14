@@ -29,6 +29,13 @@ const surfaces = computed<Record<string, unknown>[]>(() => {
 })
 
 const serialized = computed(() => JSON.stringify(props.projection?.view ?? {}, null, 2))
+const summaryEntries = computed(() => {
+  const view = props.projection?.view
+  if (!view || typeof view !== 'object') return []
+  return Object.entries(view as Record<string, unknown>)
+    .filter(([, v]) => v !== null && v !== undefined && typeof v !== 'object')
+    .slice(0, 12)
+})
 
 function surfaceRoot(surface: Record<string, unknown>): Record<string, unknown> | null {
   return surface.root && typeof surface.root === 'object'
@@ -87,7 +94,18 @@ async function runAction(payload: { name: string; arguments: Record<string, unkn
             <GameplayDeclarativeNode v-if="surfaceRoot(surface)" :node="surfaceRoot(surface)!" @action="runAction" />
           </section>
         </div>
-        <pre v-else class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-4 text-xs font-mono text-[var(--text-secondary)] overflow-auto max-h-[65vh]">{{ serialized }}</pre>
+        <div v-else class="space-y-3">
+          <div v-if="summaryEntries.length" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <div v-for="[k, v] in summaryEntries" :key="k" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3">
+              <div class="text-[11px] text-[var(--text-muted)] truncate">{{ k }}</div>
+              <div class="text-sm font-semibold text-[var(--text-primary)] truncate mt-0.5">{{ v }}</div>
+            </div>
+          </div>
+          <details class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3">
+            <summary class="text-xs font-medium text-[var(--text-muted)] cursor-pointer">{{ t('viewRawJson') }}</summary>
+            <pre class="mt-2 text-xs font-mono text-[var(--text-secondary)] overflow-auto max-h-[55vh]">{{ serialized }}</pre>
+          </details>
+        </div>
       </template>
 
       <div v-else class="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface-1)] p-8 text-center space-y-4">

@@ -81,9 +81,13 @@ function addProvider(preset?: ProviderPreset) {
   testMsg.value = null
 }
 
-function removeActive() {
+async function removeActive() {
   if (!activeProvider.value) return
-  const idx = drafts.value.findIndex(p => p.id === activeProvider.value?.id)
+  const target = activeProvider.value
+  const ok = await toast.confirm({ title: t('delete'), content: target.name || target.id, danger: true })
+  if (!ok) return
+  delete secrets.value[target.id]
+  const idx = drafts.value.findIndex(p => p.id === target.id)
   if (idx >= 0) drafts.value.splice(idx, 1)
   activeId.value = drafts.value[0]?.id || ''
 }
@@ -162,8 +166,12 @@ async function saveAll(setAsMain = false) {
       if (key.trim()) patch[`ai_provider_key_${id}`] = key.trim()
     }
     if (setAsMain && activeProvider.value) {
+      if (!activeProvider.value.models.length) {
+        toast.warning(t('modelRoutingChooseModel'))
+        return
+      }
       patch.llm_provider_ref = activeProvider.value.id
-      if (activeProvider.value.models[0]) patch.model = activeProvider.value.models[0]
+      patch.model = activeProvider.value.models[0]
     }
     await store.savePatch(patch)
     secrets.value = {}

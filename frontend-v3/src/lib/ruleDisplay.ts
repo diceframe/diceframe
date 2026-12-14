@@ -15,7 +15,7 @@ export function resolveRuleTitle(
   fallbackId = '',
 ): string {
   if (!rule) return fallbackId
-  const isEn = locale.startsWith('en')
+  const isEn = !locale.toLowerCase().startsWith('zh')
   const candidates = isEn
     ? [rule.rule_name_en, rule.display_name, rule.rule_name, rule.name, rule.rule_id]
     : [rule.rule_name, rule.display_name, rule.name, rule.rule_name_en, rule.rule_id]
@@ -30,7 +30,7 @@ export function resolveRuleDescription(
   locale: string,
 ): string {
   if (!rule) return ''
-  const isEn = locale.startsWith('en')
+  const isEn = !locale.toLowerCase().startsWith('zh')
   const candidates = isEn
     ? [rule.description_en, rule.description]
     : [rule.description, rule.description_en]

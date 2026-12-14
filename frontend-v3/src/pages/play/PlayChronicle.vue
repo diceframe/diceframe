@@ -1,23 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import {
-  ArrowDown,
-  BookmarkPlus,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Dices,
-  FastForward,
-  Pencil,
-  Pin,
-  RotateCcw,
-  Sparkles,
-  Volume2,
-  VolumeX,
-} from 'lucide-vue-next'
+import { ArrowDown, BookmarkPlus, ChevronDown, ChevronLeft, ChevronRight, Copy, Dices, FastForward, Pencil, Pin, RotateCcw, Sparkles, Volume2, VolumeX } from 'lucide-vue-next'
 import PortraitImage from '@/components/PortraitImage.vue'
 import type { CharacterPortrait, CheckResult, LogEntry, PlayerSeat } from '@/api/types'
+import { copyToClipboard } from '@/lib/browser'
 import { renderMarkdown } from '@/lib/markdown'
 import { stripNarrativeTags } from '@/lib/ruleDisplay'
 import { useAppLocale } from '@/lib/i18n'
@@ -33,6 +19,7 @@ const props = defineProps<{
   busy?: boolean
   speakingKey?: string
   diceRevealMode?: string
+  checkReveals?: Record<string, unknown>
   liveNarration?: string
   roundImages?: Record<number, string[]>
 }>()
@@ -62,7 +49,19 @@ const editingText = ref('')
 const expandedCheck = ref<Record<string, boolean>>({})
 let capturedSelection = ''
 
-const GUIDED_PRESETS = ['更紧张刺激', '更多角色对话', '更简短紧凑', '更多感官细节']
+const guidedPresets = computed(() => [
+  t('guidedPresetTense'),
+  t('guidedPresetDialogue'),
+  t('guidedPresetConcise'),
+  t('guidedPresetSensory'),
+])
+
+function isCheckUnrevealed(chk: CheckResult): boolean {
+  if (props.diceRevealMode !== 'click' || !chk.check_id) return false
+  if ((chk as unknown as Record<string, unknown>).revealed === false) return true
+  if (props.checkReveals && chk.check_id in props.checkReveals) return !props.checkReveals[chk.check_id]
+  return !props.checkReveals?.[chk.check_id]
+}
 
 const hiddenCount = computed(() => Math.max(0, props.log.length - visibleCount.value))
 const visibleLog = computed(() => (hiddenCount.value > 0 ? props.log.slice(-visibleCount.value) : props.log))
@@ -199,10 +198,7 @@ function factPassage(fullText: string, round: number) {
 }
 
 async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast.success(t('copied'))
-  } catch { /* ignore */ }
+  if (await copyToClipboard(text)) toast.success(t('copied'))
 }
 
 function submitGuidedReroll(round: number) {
@@ -230,10 +226,10 @@ function saveEdit(round: number) {
 
 function checkToneClass(c: CheckResult): string {
   const code = String(c.verdict_code || '').toLowerCase()
-  if (c.is_critical || code.includes('critical_success')) return 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
-  if (c.is_fumble || code.includes('fumble') || code.includes('critical_failure')) return 'border-rose-400/60 bg-rose-500/15 text-rose-300'
-  if (code.includes('success')) return 'border-emerald-400/35 bg-emerald-500/10 text-[var(--text-primary)]'
-  if (code.includes('fail')) return 'border-amber-400/40 bg-amber-500/10 text-[var(--text-primary)]'
+  if (c.is_critical || code.includes('critical_success')) return 'border-[var(--success)]/60 bg-[var(--success-soft)] text-[var(--success)]'
+  if (c.is_fumble || code.includes('fumble') || code.includes('critical_failure')) return 'border-[var(--danger)]/60 bg-[var(--danger-soft)] text-[var(--danger)]'
+  if (code.includes('success')) return 'border-[var(--success)]/35 bg-[var(--success-soft)] text-[var(--text-primary)]'
+  if (code.includes('fail')) return 'border-[var(--warning)]/40 bg-[var(--warning-soft)] text-[var(--text-primary)]'
   return 'border-[var(--accent-border)]/60 bg-[var(--bg-surface-2)] text-[var(--text-secondary)]'
 }
 
@@ -312,7 +308,7 @@ watch(() => props.log.length, async () => {
               </div>
               <div class="inline-flex items-center gap-2 font-mono">
                 <button
-                  v-if="diceRevealMode === 'click' && chk.check_id && (chk as unknown as Record<string, unknown>).revealed === false"
+                  v-if="isCheckUnrevealed(chk)"
                   type="button"
                   class="h-6 px-2.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[11px] font-sans font-semibold text-[var(--accent-strong)] cursor-pointer hover:brightness-110"
                   @click="emit('reveal-check', String(chk.check_id))"
@@ -336,7 +332,7 @@ watch(() => props.log.length, async () => {
               </div>
             </div>
 
-            <div v-if="expandedCheck[`${roundNum(entry, idx)}-${cIdx}`]" class="pt-1.5 border-t border-white/10 text-[11px] space-y-1 opacity-90 font-mono">
+            <div v-if="expandedCheck[`${roundNum(entry, idx)}-${cIdx}`]" class="pt-1.5 border-t border-[var(--border-subtle)] text-[11px] space-y-1 opacity-90 font-mono">
               <div v-if="chk.rolls?.length">Rolls: [{{ chk.rolls.join(', ') }}] <span v-if="chk.modifier"> {{ chk.modifier >= 0 ? `+${chk.modifier}` : chk.modifier }}</span></div>
               <div v-if="chk.percentile_dice">d100: [{{ chk.percentile_dice.candidates.join(', ') }}] → {{ chk.percentile_dice.candidates[chk.percentile_dice.taken_index] }}</div>
               <div v-if="chk.modifier_breakdown">{{ chk.modifier_breakdown }}</div>
@@ -446,7 +442,7 @@ watch(() => props.log.length, async () => {
           >
             <div class="flex flex-wrap gap-1.5">
               <button
-                v-for="preset in GUIDED_PRESETS"
+                v-for="preset in guidedPresets"
                 :key="preset"
                 type="button"
                 class="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--accent-strong)] cursor-pointer"
@@ -513,7 +509,8 @@ watch(() => props.log.length, async () => {
                   class="h-6 w-6 rounded grid place-items-center text-[var(--text-muted)] hover:text-[var(--accent-strong)] cursor-pointer"
                   @click="emit('speak', `seg-${seg.id}`, seg.text)"
                 >
-                  <Volume2 class="h-3 w-3" />
+                  <VolumeX v-if="speakingKey === `seg-${seg.id}`" class="h-3 w-3 text-[var(--accent-strong)]" />
+                  <Volume2 v-else class="h-3 w-3" />
                 </button>
               </div>
               <div class="df-prose" v-html="renderMarkdown(seg.text)" />

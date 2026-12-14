@@ -9,6 +9,7 @@ import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { gamesApi, systemApi } from '@/api/endpoints'
 import { errorMessage, getCurrentGameKey } from '@/api/client'
+import { downloadBlob } from '@/lib/browser'
 import type { LogEntry, MemoryEntry, PrivateMessage } from '@/api/types'
 import { renderMarkdown } from '@/lib/markdown'
 import { stripNarrativeTags } from '@/lib/ruleDisplay'
@@ -154,14 +155,10 @@ function exportGameLogsJson() {
     private_whispers: whispers.value,
   }
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${gameKey.value || 'game'}-logs.json`
-  a.click()
-  URL.revokeObjectURL(url)
+  downloadBlob(blob, `${gameKey.value || 'game'}-logs.json`)
 }
 
+watch(logPageSize, () => { logPage.value = 1 })
 watch(() => [props.mode, props.document, gameKey.value, memPage.value, logPage.value, logPageSize.value], load)
 onMounted(load)
 </script>

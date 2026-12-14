@@ -28,7 +28,7 @@ import PortraitPickerModal from './PortraitPickerModal.vue'
 import { catalogApi, charactersApi, gamesApi, generationApi } from '@/api/endpoints'
 import { discoverRuleBuilder, finalizeAuthoritativeCharacter, type RuleBuilderDiscovery } from '@/features/rulesets/builderHelper'
 import { errorMessage, getCurrentGameKey } from '@/api/client'
-import { fileToBase64 } from '@/api/sceneImages'
+import { downloadResponse, fileToRawBase64 } from '@/lib/browser'
 import type { CharacterCard, CharacterPortrait, PlayerSeat, RuleSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { localizeAttrKey, resolveRuleTitle, resolveRuleTitleById } from '@/lib/ruleDisplay'
@@ -249,13 +249,7 @@ async function batchExportSelected() {
   if (!selectedIds.value.length) return
   try {
     const res = await charactersApi.exportCards(selectedIds.value)
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `diceframe-cards-${selectedIds.value.length}.json`
-    a.click()
-    URL.revokeObjectURL(url)
+    await downloadResponse(res, `diceframe-cards-${selectedIds.value.length}.json`)
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
@@ -263,12 +257,12 @@ async function batchDeleteSelected() {
   if (!selectedIds.value.length) return
   const ok = await toast.confirm({ title: t('deleteSelected'), content: `${selectedIds.value.length}`, danger: true })
   if (!ok) return
-  for (const id of selectedIds.value) {
-    await charactersApi.deleteCard(id).catch(() => null)
-  }
+  const results = await Promise.allSettled(selectedIds.value.map(id => charactersApi.deleteCard(id)))
+  const failed = results.filter(r => r.status === 'rejected').length
   selectedIds.value = []
   batchMode.value = false
-  toast.success(t('deleted'))
+  if (failed) toast.warning(`${results.length - failed}/${results.length}`)
+  else toast.success(t('deleted'))
   await loadAll()
 }
 
@@ -373,7 +367,7 @@ async function saveCard() {
       if (isAuthoritative) {
         await charactersApi.updateCardProfile(id, {
           character_name: editing.value.character_name.trim(),
-          ...(editingPortrait.value ? { portrait: editingPortrait.value } : {}),
+          portrait: editingPortrait.value,
         })
       } else {
         await charactersApi.updateCard(id, basePayload)
@@ -434,13 +428,7 @@ async function deleteCard(c: CharacterCard) {
 async function exportCard(c: CharacterCard) {
   try {
     const res = await charactersApi.exportCards([cardId(c)])
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${c.character_name || 'character'}.json`
-    a.click()
-    URL.revokeObjectURL(url)
+    await downloadResponse(res, `${c.character_name || 'character'}.json`)
   } catch (err) {
     toast.error(errorMessage(err))
   }
@@ -450,7 +438,7 @@ async function submitImportModal() {
   if (!importFile.value) return
   importing.value = true
   try {
-    const fileData = await fileToBase64(importFile.value)
+    const fileData = await fileToRawBase64(importFile.value)
     await charactersApi.importCards({
       file_name: importFile.value.name,
       file_data: fileData,

@@ -1,23 +1,5 @@
 import { api, apiBlob, setAccessToken } from './client'
-import type {
-  AppConfig,
-  CharacterCard,
-  GameDetail,
-  GameSummary,
-  LogEntry,
-  LoreEntry,
-  LorebookCard,
-  MarketplaceItem,
-  MemoryEntry,
-  MirrorSource,
-  PlayerSeat,
-  PluginInfo,
-  PrivateMessage,
-  RuleSummary,
-  SceneImageRef,
-  TacticalSceneProjection,
-  WorldSummary,
-} from './types'
+import type { AppConfig, CharacterCard, GameDetail, GameSummary, LogEntry, LoreEntry, LorebookCard, MarketplaceItem, MemoryEntry, MirrorSource, PlayerSeat, PluginInfo, PrivateMessage, RuleSummary, SceneImageRef, TacticalSceneProjection, WorldSummary } from './types'
 
 export const assistantApi = {
   chat: (messages: Array<{ role: string; content: string }>, gameKey = '') =>
@@ -350,6 +332,10 @@ export const gamesApi = {
       method: 'POST',
       body: JSON.stringify({ text }),
     }),
+  tableSpeech: (gameKey: string) =>
+    api<{ lines?: Array<{ id?: string; speaker?: string; speaker_name?: string; user_id?: string; text?: string; at?: string; created_at?: string }>; entries?: Array<{ id?: string; speaker?: string; text?: string; at?: string }> }>(
+      `/games/${encodeURIComponent(gameKey)}/speech`,
+    ),
   tableTalk: (gameKey: string) =>
     api<{ exchanges?: Array<{ id?: string; speaker?: string; user_id?: string; text?: string; reply?: string; at?: string }>; messages?: Array<{ id?: string; speaker?: string; text?: string; at?: string }> }>(
       `/games/${encodeURIComponent(gameKey)}/table-talk`,
@@ -386,17 +372,24 @@ export const gamesApi = {
       body: '{}',
     }),
   characterSpells: (gameKey: string, userId: string) =>
-    api<{ spells?: Array<Record<string, unknown>>; slots?: Record<string, unknown>; prepared?: Array<Record<string, unknown>> }>(
+    api<Record<string, unknown>>(
       `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/spells`,
     ),
   restOptions: (gameKey: string, userId: string) =>
-    api<{ options?: Record<string, unknown>; short_rest?: boolean; long_rest?: boolean }>(
+    api<Record<string, unknown>>(
       `/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/rest/options`,
     ),
-  requestRest: (gameKey: string, userId: string, kind: 'short' | 'long') =>
+  requestRest: (gameKey: string, userId: string, kind: 'short' | 'long', expectedRevision = 0) =>
     api<Record<string, unknown>>(`/games/${encodeURIComponent(gameKey)}/character/${encodeURIComponent(userId)}/rest`, {
       method: 'POST',
-      body: JSON.stringify({ kind, rest_type: kind, confirm_elapsed_time: true }),
+      body: JSON.stringify({
+        rest: kind,
+        kind,
+        rest_type: kind,
+        expected_revision: expectedRevision,
+        operation_id: `rest_${Date.now().toString(36)}`,
+        confirm_elapsed_time: true,
+      }),
     }),
   preferencesGet: (gameKey: string) =>
     api<{ ok?: boolean; preferences?: Record<string, unknown>; defaults?: Record<string, unknown>; push_supported?: boolean }>(`/games/${encodeURIComponent(gameKey)}/preferences`),

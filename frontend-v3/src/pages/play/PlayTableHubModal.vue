@@ -6,6 +6,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import { gamesApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { copyToClipboard } from '@/lib/browser'
 import type { GameDetail, PlayerSeat, PrivateMessage } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { useToastStore } from '@/stores/useToastStore'
@@ -65,7 +66,17 @@ async function runGmCommand() {
   }
 }
 
+const gmTitle = computed(() => String((props.game?.rule_meta as Record<string, unknown> | undefined)?.gm_title || t('gmRole')))
 const primaryUserId = computed(() => props.players?.[0]?.user_id || '')
+
+function syncAwayStates() {
+  const next: Record<string, boolean> = {}
+  for (const p of props.players || []) {
+    const rec = p as unknown as Record<string, unknown>
+    next[p.user_id] = Boolean(rec.away || rec.is_away || (p.control as Record<string, unknown> | undefined)?.away)
+  }
+  awayStates.value = next
+}
 
 async function loadTabData() {
   if (!props.gameKey || !props.open) return
@@ -74,8 +85,7 @@ async function loadTabData() {
     if (activeTab.value === 'combat') {
       const res = await gamesApi.availableActions(props.gameKey) as Record<string, unknown>
       const gp = (res.gameplay && typeof res.gameplay === 'object' ? res.gameplay : {}) as Record<string, unknown>
-      const combat = (gp.combat && typeof gp.combat === 'object' ? gp.combat : res.combat || null) as Record<string, unknown> | null
-      combatState.value = combat
+      combatState.value = (gp.combat && typeof gp.combat === 'object' ? gp.combat : res.combat || null) as Record<string, unknown> | null
       const rawActs = Array.isArray(res.actions)
         ? res.actions
         : Array.isArray((res.available_actions as Record<string, unknown> | undefined)?.combat)
@@ -83,13 +93,24 @@ async function loadTabData() {
           : []
       availableActions.value = rawActs as Array<{ id?: string; label?: string; kind?: string; description?: string }>
     } else if (activeTab.value === 'rest' && primaryUserId.value) {
-      const sp = await gamesApi.characterSpells(props.gameKey, primaryUserId.value).catch(() => ({ spells: [], slots: {}, prepared: [] }))
-      spells.value = sp.spells || sp.prepared || []
-      spellSlots.value = sp.slots || {}
+      const sp = await gamesApi.characterSpells(props.gameKey, primaryUserId.value).catch(() => ({} as Record<string, unknown>))
+      const rawList = Array.isArray(sp.spells) ? sp.spells : Array.isArray(sp.prepared) ? sp.prepared : []
+      const cantrips = Array.isArray(sp.cantrips) ? sp.cantrips.map((x: unknown) => typeof x === 'string' ? { name: x, level: 0 } : x as Record<string, unknown>) : []
+      const leveled = Array.isArray(sp.leveled_spells) ? sp.leveled_spells.map((x: unknown) => typeof x === 'string' ? { name: x } : x as Record<string, unknown>) : []
+      spells.value = rawList.length ? (rawList as Array<Record<string, unknown>>) : [...cantrips, ...leveled]
+      spellSlots.value = (sp.slots && typeof sp.slots === 'object' ? sp.slots : {}) as Record<string, unknown>
     } else if (activeTab.value === 'talk') {
       if (!privateRecipient.value && primaryUserId.value) privateRecipient.value = primaryUserId.value
-      const [tt, pl] = await Promise.allSettled([gamesApi.tableTalk(props.gameKey), gamesApi.privateLog(props.gameKey)])
-      if (tt.status === 'fulfilled') talkMessages.value = tt.value.exchanges || tt.value.messages || []
+      const [sp, tt, pl] = await Promise.allSettled([
+        gamesApi.tableSpeech(props.gameKey),
+        gamesApi.tableTalk(props.gameKey),
+        gamesApi.privateLog(props.gameKey),
+      ])
+      const speechLines = sp.status === 'fulfilled'
+        ? (sp.value.lines || sp.value.entries || []).map(x => ({ id: x.id, speaker: (x as Record<string, unknown>).speaker_name as string || x.speaker, text: x.text, at: x.at }))
+        : []
+      const talkLines = tt.status === 'fulfilled' ? (tt.value.exchanges || tt.value.messages || []) : []
+      talkMessages.value = speechLines.length ? speechLines : talkLines
       if (pl.status === 'fulfilled') privateEntries.value = pl.value.messages || pl.value.private_log || pl.value.entries || []
     } else if (activeTab.value === 'travel') {
       if (!travelSupported.value) {
@@ -99,6 +120,7 @@ async function loadTabData() {
         travelOptions.value = tr.options || (tr as unknown as { destinations?: Array<Record<string, unknown>> }).destinations || []
       }
     } else if (activeTab.value === 'seats') {
+      syncAwayStates()
       const bs = await gamesApi.partyBackstoryGet(props.gameKey).catch(() => ({ backstory: '', text: '' }))
       partyBackstory.value = bs.backstory || bs.text || props.game?.table_chronicle?.party_backstory?.text || ''
     } else if (activeTab.value === 'prefs') {
@@ -114,102 +136,41 @@ async function loadTabData() {
 
 async function runCombatAction(actionId: string) {
   busy.value = true
-  try {
-    await gamesApi.combatAction(props.gameKey, { action_id: actionId, action: actionId })
-    toast.success(t('actAction'))
-    emit('refresh')
-    await loadTabData()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
+  try { await gamesApi.combatAction(props.gameKey, { action_id: actionId, action: actionId }); toast.success(t('actAction')); emit('refresh'); await loadTabData() } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
-
 async function advanceCombat() {
   busy.value = true
-  try {
-    await gamesApi.combatAdvance(props.gameKey)
-    emit('refresh')
-    await loadTabData()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
+  try { await gamesApi.combatAdvance(props.gameKey); emit('refresh'); await loadTabData() } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
-
 async function doRest(kind: 'short' | 'long') {
   if (!primaryUserId.value) return
   busy.value = true
   try {
-    await gamesApi.requestRest(props.gameKey, primaryUserId.value, kind)
-    toast.success(kind === 'short' ? t('shortRest') : t('longRest'))
-    emit('refresh')
-    await loadTabData()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
+    const opts = await gamesApi.restOptions(props.gameKey, primaryUserId.value).catch(() => ({} as Record<string, unknown>))
+    await gamesApi.requestRest(props.gameKey, primaryUserId.value, kind, Number(opts.revision ?? opts.expected_revision ?? 0))
+    toast.success(kind === 'short' ? t('shortRest') : t('longRest')); emit('refresh'); await loadTabData()
+  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
-
 async function sendTableTalk() {
   if (!talkDraft.value.trim()) return
   busy.value = true
-  try {
-    await gamesApi.say(props.gameKey, talkDraft.value.trim())
-    talkDraft.value = ''
-    await loadTabData()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
+  try { await gamesApi.say(props.gameKey, talkDraft.value.trim()); talkDraft.value = ''; await loadTabData() } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
-
 async function sendPrivateMsg() {
   if (!privateDraft.value.trim()) return
   busy.value = true
   try {
-    await gamesApi.privateMessage(props.gameKey, {
-      text: privateDraft.value.trim(),
-      user_id: privateRecipient.value || primaryUserId.value || undefined,
-    })
-    privateDraft.value = ''
-    await loadTabData()
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
+    await gamesApi.privateMessage(props.gameKey, { text: privateDraft.value.trim(), user_id: privateRecipient.value || primaryUserId.value || undefined })
+    privateDraft.value = ''; await loadTabData()
+  } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
-
 async function toggleAway(userId: string) {
-  const nextAway = !awayStates.value[userId]
-  busy.value = true
-  try {
-    await gamesApi.setPlayerAway(props.gameKey, userId, nextAway)
-    awayStates.value = { ...awayStates.value, [userId]: nextAway }
-    emit('refresh')
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
+  const nextAway = !awayStates.value[userId]; busy.value = true
+  try { await gamesApi.setPlayerAway(props.gameKey, userId, nextAway); awayStates.value = { ...awayStates.value, [userId]: nextAway }; emit('refresh') } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
-
 async function toggleAiControl(p: PlayerSeat) {
-  const nextMode = p.control?.mode === 'ai' ? 'human' : 'ai'
-  busy.value = true
-  try {
-    await gamesApi.setPlayerControl(props.gameKey, p.user_id, nextMode)
-    emit('refresh')
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    busy.value = false
-  }
+  const nextMode = p.control?.mode === 'ai' ? 'human' : 'ai'; busy.value = true
+  try { await gamesApi.setPlayerControl(props.gameKey, p.user_id, nextMode); emit('refresh') } catch (err) { toast.error(errorMessage(err)) } finally { busy.value = false }
 }
 
 async function copySeatLink(userId: string) {
@@ -219,8 +180,7 @@ async function copySeatLink(userId: string) {
     const url = token
       ? `${window.location.origin}/#/join?game=${encodeURIComponent(props.gameKey)}&seat=${encodeURIComponent(token)}`
       : `${window.location.origin}/#/join?game=${encodeURIComponent(props.gameKey)}`
-    await navigator.clipboard.writeText(url)
-    toast.success(t('copied'))
+    if (await copyToClipboard(url)) toast.success(t('copied'))
   } catch (err) {
     toast.error(errorMessage(err))
   }
@@ -270,12 +230,14 @@ async function savePreferences() {
 }
 
 watch(() => props.open, (v) => {
-  if (v) {
-    if (props.initialTab) activeTab.value = props.initialTab
-    void loadTabData()
+  if (!v) return
+  if (props.initialTab && activeTab.value !== props.initialTab) {
+    activeTab.value = props.initialTab
+    return
   }
+  void loadTabData()
 })
-watch(activeTab, () => { void loadTabData() })
+watch(activeTab, () => { if (props.open) void loadTabData() })
 </script>
 
 <template>
@@ -396,7 +358,7 @@ watch(activeTab, () => { void loadTabData() })
           <div class="h-48 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)]/60 p-3 space-y-2">
             <p v-if="!privateEntries.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
             <div v-for="(m, i) in privateEntries" :key="m.id || i" class="text-xs">
-              <strong class="text-[var(--info)]">{{ m.character_name || m.speaker || 'GM' }}: </strong>
+              <strong class="text-[var(--info)]">{{ m.character_name || m.speaker || gmTitle }}: </strong>
               <span class="text-[var(--text-primary)]">{{ m.text }}</span>
             </div>
           </div>
@@ -428,10 +390,10 @@ watch(activeTab, () => { void loadTabData() })
               </DfButton>
               <DfButton size="xs" :variant="p.control?.mode === 'ai' ? 'accent-soft' : 'outline'" :loading="busy" @click="toggleAiControl(p)">
                 <Bot class="h-3.5 w-3.5" />
-                <span>{{ p.control?.mode === 'ai' ? 'AI' : 'Human' }}</span>
+                <span>{{ p.control?.mode === 'ai' ? t('aiSeat') : t('humanSeat') }}</span>
               </DfButton>
               <DfButton size="xs" :variant="awayStates[p.user_id] ? 'primary' : 'outline'" :loading="busy" @click="toggleAway(p.user_id)">
-                <span>{{ awayStates[p.user_id] ? t('resume') : 'AFK' }}</span>
+                <span>{{ awayStates[p.user_id] ? t('resume') : t('seatAway') }}</span>
               </DfButton>
             </div>
           </div>
@@ -458,7 +420,7 @@ watch(activeTab, () => { void loadTabData() })
           >
             <strong class="block text-sm font-semibold text-[var(--text-primary)]">{{ opt.name || opt.ref || opt.destination || opt.id }}</strong>
             <p v-if="opt.description || opt.miles" class="text-xs text-[var(--text-muted)] mt-1 line-clamp-2">
-              {{ opt.description || (opt.miles ? `${opt.miles} mi` : '') }}
+              {{ opt.description || (opt.miles ? `${opt.miles}` : '') }}
             </p>
           </button>
         </div>

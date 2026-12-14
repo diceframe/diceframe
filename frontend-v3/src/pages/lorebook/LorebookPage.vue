@@ -25,6 +25,7 @@ import DfPageShell from '@/components/ui/DfPageShell.vue'
 import DfSwitch from '@/components/ui/DfSwitch.vue'
 import { lorebookApi } from '@/api/endpoints'
 import { errorMessage } from '@/api/client'
+import { downloadResponse } from '@/lib/browser'
 import type { LoreEntry, LorebookCard, WorldSummary } from '@/api/types'
 import { useAppLocale } from '@/lib/i18n'
 import { loreTypeLabel, normalizeLoreType } from '@/lib/ruleDisplay'
@@ -140,10 +141,24 @@ const filteredEntries = computed(() => {
   })
 })
 
+let loadSeq = 0
+
+async function loadBooksForWorld() {
+  const seq = ++loadSeq
+  const bRes = await lorebookApi.books(selectedWorldId.value || undefined)
+  if (seq !== loadSeq) return
+  books.value = bRes.books || bRes.lorebooks || []
+  const nextBookId = books.value.some(b => b.id === selectedBookId.value) ? selectedBookId.value : (books.value[0]?.id || '')
+  selectedBookId.value = nextBookId
+  await loadEntries()
+}
+
 async function loadWorldsAndBooks() {
+  const seq = ++loadSeq
   loading.value = true
   try {
     const wRes = await lorebookApi.worlds()
+    if (seq !== loadSeq) return
     worlds.value = wRes.templates || wRes.worlds || []
     const queryWorld = String(route.query.world || gamesStore.activeGame?.world_id || '')
     const pool = visibleWorlds.value.length ? visibleWorlds.value : worlds.value
@@ -153,16 +168,11 @@ async function loadWorldsAndBooks() {
         ? String(preferred.id || preferred.world_id)
         : String(pool[0]?.id || pool[0]?.world_id || '')
     }
-    const bRes = await lorebookApi.books(selectedWorldId.value || undefined)
-    books.value = bRes.books || bRes.lorebooks || []
-    if (!books.value.some(b => b.id === selectedBookId.value)) {
-      selectedBookId.value = books.value[0]?.id || ''
-    }
-    await loadEntries()
+    await loadBooksForWorld()
   } catch (err) {
     toast.error(errorMessage(err))
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -410,24 +420,25 @@ async function createBook() {
       enabled: true,
     })
     if (selectedWorldId.value) {
-      await lorebookApi.addBinding(bookId, {
-        scope_kind: 'world',
-        scope_id: selectedWorldId.value,
-      }).catch(() => {})
+      try {
+        await lorebookApi.addBinding(bookId, { scope_kind: 'world', scope_id: selectedWorldId.value })
+      } catch (bindErr) {
+        toast.warning(errorMessage(bindErr))
+      }
     }
     newBookName.value = ''
     createBookOpen.value = false
     selectedBookId.value = bookId
     toast.success(t('settingsSaved'))
-    await loadWorldsAndBooks()
+    await loadBooksForWorld()
   } catch (err) { toast.error(errorMessage(err)) } finally { saving.value = false }
 }
 
 async function deleteCurrentBook() {
   if (!selectedBookId.value) return
   const b = currentBook.value as unknown as Record<string, unknown> | null
-  if (b?.is_primary) {
-    toast.error('Primary world lorebook cannot be deleted')
+  if (b?.is_primary || b?.primary) {
+    toast.error(t('primaryLorebookDeleteForbidden'))
     return
   }
   const ok = await toast.confirm({ title: t('deleteLorebook'), content: String(b?.name || selectedBookId.value), danger: true })
@@ -436,7 +447,7 @@ async function deleteCurrentBook() {
     await lorebookApi.deleteBook(selectedBookId.value)
     selectedBookId.value = ''
     toast.success(t('deleted'))
-    await loadWorldsAndBooks()
+    await loadBooksForWorld()
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
@@ -444,13 +455,7 @@ async function exportCurrentBook() {
   if (!selectedBookId.value) return
   try {
     const res = await lorebookApi.exportBook(selectedBookId.value)
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${selectedBookId.value}.json`
-    a.click()
-    URL.revokeObjectURL(url)
+    await downloadResponse(res, `${selectedBookId.value}.json`)
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
@@ -462,15 +467,9 @@ async function handleImportBookSelect(e: Event) {
     const raw = JSON.parse(await file.text()) as Record<string, unknown>
     importParsedPayload.value = raw
     const binding = selectedWorldId.value ? { scope_kind: 'world', scope_id: selectedWorldId.value } : undefined
-    const preview = await lorebookApi.importPreview({ payload: raw, ...(binding ? { binding } : {}) }).catch(() => null)
-    if (preview) {
-      importPreviewData.value = preview
-      importPreviewOpen.value = true
-    } else {
-      await lorebookApi.importBook({ payload: raw, ...(binding ? { binding } : {}), duplicate_policy: 'update' })
-      toast.success(t('importSuccess'))
-      await loadWorldsAndBooks()
-    }
+    const preview = await lorebookApi.importPreview({ payload: raw, ...(binding ? { binding } : {}) })
+    importPreviewData.value = preview
+    importPreviewOpen.value = true
   } catch (err) { toast.error(errorMessage(err)) } finally { ;(e.target as HTMLInputElement).value = '' }
 }
 
@@ -525,7 +524,7 @@ async function runActivationPreview() {
 }
 
 watch(contentLang, () => { selectedWorldId.value = ''; void loadWorldsAndBooks() })
-watch(selectedWorldId, () => { void loadWorldsAndBooks() })
+watch(selectedWorldId, () => { void loadBooksForWorld() })
 watch(selectedBookId, () => { editing.value = null; void loadEntries() })
 onMounted(loadWorldsAndBooks)
 </script>

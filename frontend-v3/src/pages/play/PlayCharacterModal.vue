@@ -145,7 +145,11 @@ async function applyLevelUp() {
   if (!props.player) return
   advBusy.value = true
   try {
-    await gamesApi.advancementApply(props.gameKey, props.player.user_id)
+    const rev = Number(advPreview.value?.revision ?? advPreview.value?.expected_revision ?? 0)
+    await gamesApi.advancementApply(props.gameKey, props.player.user_id, {
+      expected_revision: rev,
+      operation_id: `adv_${Date.now().toString(36)}`,
+    })
     toast.success(t('applyLevelUp'))
     advPreview.value = null
     emit('refresh')
@@ -192,7 +196,7 @@ watch(() => props.open, (v) => {
           </strong>
           <div class="flex items-center gap-2">
             <DfButton size="xs" variant="outline" :loading="advBusy" @click="previewLevelUp">{{ t('levelUpPreview') }}</DfButton>
-            <DfButton v-if="advPreview" size="xs" variant="primary" :loading="advBusy" @click="applyLevelUp">{{ t('applyLevelUp') }}</DfButton>
+            <DfButton v-if="advPreview" size="xs" variant="primary" :loading="advBusy" :disabled="advPreview.eligible === false" @click="applyLevelUp">{{ t('applyLevelUp') }}</DfButton>
           </div>
         </div>
         <div v-if="advPreview" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 space-y-1.5 text-xs">

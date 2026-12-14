@@ -1,4 +1,5 @@
 import { i18n } from '@/lib/i18n'
+import { activePeerGameClient } from '@/peer/game/bridge'
 
 const ACCESS_TOKEN_KEY = 'trpg_access_token'
 const CURRENT_GAME_KEY = 'trpg_current_game'
@@ -73,7 +74,14 @@ export function hasAccessToken(): boolean {
   return Boolean(getAccessToken())
 }
 
+let ownerCheckCache: { status: 'allowed' | 'login-required' | 'unavailable'; at: number } | null = null
+
+export function invalidateOwnerAccessCache(): void {
+  ownerCheckCache = null
+}
+
 export function setAccessToken(token: string): void {
+  invalidateOwnerAccessCache()
   try {
     const key = accessTokenStorageKey()
     if (token) localStorage.setItem(key, token)
@@ -143,9 +151,9 @@ export function errorMessage(err: unknown): string {
     const localized = i18n.global.t(`apiErrors.${err.code}`)
     if (localized && localized !== `apiErrors.${err.code}`) return String(localized)
   }
-  if (err instanceof Error) return err.message
-  if (typeof err === 'string') return err
-  return 'Request failed'
+  if (err instanceof Error && err.message) return err.message
+  if (typeof err === 'string' && err) return err
+  return String(i18n.global.t('requestFailed'))
 }
 
 function extractGameKeyFromPath(path: string): string {
@@ -190,7 +198,20 @@ async function parseError(res: Response): Promise<ApiError> {
   return new ApiError(msg, res.status, code)
 }
 
+function handleUnauthorized(url: string): void {
+  if (url.includes('/api/config') || url.includes('/api/login') || url.includes('/api/pairing/claim')) return
+  clearAccessToken()
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('df:auth-expired'))
+  }
+}
+
 export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+  const peerClient = activePeerGameClient()
+  if (peerClient && peerClient.handlesGamePath(path)) {
+    const peerResult = await peerClient.tryApi<T>(path, init)
+    if (peerResult.handled) return peerResult.value as T
+  }
   const url = buildApiUrl(path)
   const isRaw = init.body instanceof FormData || init.body instanceof Blob
   const method = init.method || 'GET'
@@ -199,9 +220,7 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
     credentials: 'include',
     headers: authHeaders(init.headers, !isRaw && init.body !== undefined, method, path),
   })
-  if (res.status === 401 && !url.includes('/api/config')) {
-    clearAccessToken()
-  }
+  if (res.status === 401) handleUnauthorized(url)
   if (!res.ok) throw await parseError(res)
   if (res.status === 204) return {} as T
   return (await res.json()) as T
@@ -216,6 +235,7 @@ export async function apiBlob(path: string, init: RequestInit = {}): Promise<Res
     credentials: 'include',
     headers: authHeaders(init.headers, !isRaw && init.body !== undefined, method, path),
   })
+  if (res.status === 401) handleUnauthorized(url)
   if (!res.ok) throw await parseError(res)
   return res
 }
@@ -231,14 +251,18 @@ export async function validateAccessToken(password: string): Promise<void> {
   if (!res.ok) throw await parseError(res)
 }
 
-export async function checkOwnerAccess(): Promise<'allowed' | 'login-required' | 'unavailable'> {
+export async function checkOwnerAccess(force = false): Promise<'allowed' | 'login-required' | 'unavailable'> {
+  if (!force && ownerCheckCache && ownerCheckCache.status === 'allowed' && Date.now() - ownerCheckCache.at < 8000) {
+    return ownerCheckCache.status
+  }
   try {
     const res = await fetch(buildApiUrl('/me'), {
       headers: authHeaders(undefined, false, 'GET'),
       credentials: 'include',
     })
-    if (res.status === 401) return 'login-required'
-    return res.ok ? 'allowed' : 'unavailable'
+    const status = res.status === 401 ? 'login-required' : (res.ok ? 'allowed' : 'unavailable')
+    ownerCheckCache = { status, at: Date.now() }
+    return status
   } catch {
     return 'unavailable'
   }

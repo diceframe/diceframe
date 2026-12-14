@@ -3,12 +3,19 @@ import { computed } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import { cn } from '@/lib/cn'
 
+export interface DfSelectOption {
+  value: string | number
+  label: string
+  disabled?: boolean
+}
+
 const model = defineModel<string | number>({ default: '' })
 
 const props = withDefaults(defineProps<{
   size?: 'xs' | 'sm' | 'md'
   disabled?: boolean
   ariaLabel?: string
+  options?: DfSelectOption[]
   class?: string
 }>(), {
   size: 'sm',
@@ -27,7 +34,17 @@ const selectClass = computed(() => cn(
 <template>
   <div class="relative inline-flex items-center w-full">
     <select v-model="model" :disabled="disabled" :aria-label="ariaLabel" :class="selectClass">
-      <slot />
+      <template v-if="options && options.length">
+        <option
+          v-for="opt in options"
+          :key="String(opt.value)"
+          :value="opt.value"
+          :disabled="opt.disabled"
+        >
+          {{ opt.label }}
+        </option>
+      </template>
+      <slot v-else />
     </select>
     <ChevronDown class="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" />
   </div>

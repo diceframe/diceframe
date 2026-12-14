@@ -1,25 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import {
-  BookOpen,
-  CloudDownload,
-  ExternalLink,
-  Globe,
-  Heart,
-  Package,
-  Palette,
-  Play,
-  Puzzle,
-  RefreshCw,
-  Search,
-  Settings2,
-  Shield,
-  Star,
-  Trash2,
-  Upload,
-  Wrench,
-} from 'lucide-vue-next'
+import { BookOpen, CloudDownload, ExternalLink, Globe, Heart, Package, Palette, Play, Puzzle, RefreshCw, Search, Settings2, Shield, Star, Trash2, Upload, Wrench } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfModal from '@/components/ui/DfModal.vue'
@@ -153,19 +135,11 @@ async function loadAll() {
 
 async function restartPlugin(p: PluginInfo) {
   busyId.value = p.id
-  try {
-    await pluginsApi.restartPlugin(p.id)
-    toast.success(t('settingsSaved'))
-    await loadAll()
-  } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
+  try { await pluginsApi.restartPlugin(p.id); toast.success(t('settingsSaved')); await loadAll() } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
-
 async function clearPluginCardCache(p: PluginInfo) {
   busyId.value = p.id
-  try {
-    await pluginsApi.clearCardCache(p.id)
-    toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
+  try { await pluginsApi.clearCardCache(p.id); toast.success(t('settingsSaved')) } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
 
 async function importAllPluginContent() {
@@ -217,25 +191,40 @@ async function openConfig(p: PluginInfo) {
   } catch (err) { toast.error(errorMessage(err)) }
 }
 
-async function saveConfig() {
+const configSaving = ref(false)
+function toggleConfigRawMode() {
   if (!configModal.value) return
-  try {
-    const payload = configModal.value.rawMode
-      ? (JSON.parse(configModal.value.rawJson || '{}') as Record<string, unknown>)
-      : configModal.value.values
-    await pluginsApi.updateConfig(configModal.value.id, payload)
-    configModal.value = null
-    toast.success(t('settingsSaved'))
-  } catch (err) { toast.error(errorMessage(err)) }
+  if (!configModal.value.rawMode) {
+    configModal.value.rawJson = JSON.stringify(configModal.value.values, null, 2); configModal.value.rawMode = true
+  } else {
+    try {
+      const parsed = JSON.parse(configModal.value.rawJson || '{}')
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) configModal.value.values = parsed as Record<string, unknown>
+      configModal.value.rawMode = false
+    } catch (err) { toast.error(errorMessage(err)) }
+  }
 }
-
+async function saveConfig() {
+  if (!configModal.value || configSaving.value) return
+  configSaving.value = true
+  try {
+    let payload: Record<string, unknown>
+    if (configModal.value.rawMode) payload = JSON.parse(configModal.value.rawJson || '{}') as Record<string, unknown>
+    else {
+      payload = { ...configModal.value.values }
+      for (const f of configModal.value.schemaFields) {
+        const v = payload[f.key]
+        if ((f.type === 'number' || f.type === 'integer') && typeof v === 'string' && v.trim() !== '') {
+          const n = Number(v); if (Number.isFinite(n)) payload[f.key] = f.type === 'integer' ? Math.trunc(n) : n
+        } else if ((f.type === 'array' || f.type === 'object') && typeof v === 'string' && v.trim()) payload[f.key] = JSON.parse(v)
+      }
+    }
+    await pluginsApi.updateConfig(configModal.value.id, payload); configModal.value = null; toast.success(t('settingsSaved'))
+  } catch (err) { toast.error(errorMessage(err)) } finally { configSaving.value = false }
+}
 async function updatePlugin(p: PluginInfo) {
   busyId.value = p.id
-  try {
-    await pluginsApi.updatePlugin(p.id)
-    toast.success(t('settingsSaved'))
-    await loadAll()
-  } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
+  try { await pluginsApi.updatePlugin(p.id); toast.success(t('settingsSaved')); await loadAll() } catch (err) { toast.error(errorMessage(err)) } finally { busyId.value = '' }
 }
 
 async function submitLocalInstall() {
@@ -610,7 +599,7 @@ onMounted(loadAll)
     <DfModal :open="Boolean(configModal)" :title="`${configModal?.name || ''} · ${t('pluginConfig')}`" width="max-w-lg" @close="configModal = null">
       <div v-if="configModal" class="space-y-3 text-xs">
         <div class="flex justify-end">
-          <button type="button" class="text-[11px] text-[var(--accent-strong)] underline cursor-pointer" @click="configModal.rawMode = !configModal.rawMode">
+          <button type="button" class="text-[11px] text-[var(--accent-strong)] underline cursor-pointer" @click="toggleConfigRawMode">
             {{ configModal.rawMode ? t('pluginFormView') : t('pluginJsonView') }}
           </button>
         </div>
@@ -628,7 +617,11 @@ onMounted(loadAll)
             </template>
             <template v-else>
               <label>{{ f.label }}</label>
-              <DfInput :type="f.sensitive ? 'password' : 'text'" :model-value="String(configModal.values[f.key] ?? '')" @update:model-value="configModal.values[f.key] = $event" />
+              <DfInput
+                :type="f.sensitive ? 'password' : (f.type === 'number' || f.type === 'integer' ? 'number' : 'text')"
+                :model-value="typeof configModal.values[f.key] === 'object' && configModal.values[f.key] !== null ? JSON.stringify(configModal.values[f.key]) : String(configModal.values[f.key] ?? '')"
+                @update:model-value="configModal.values[f.key] = $event"
+              />
             </template>
           </div>
         </template>
@@ -636,7 +629,7 @@ onMounted(loadAll)
       </div>
       <template #footer>
         <DfButton variant="ghost" @click="configModal = null">{{ t('cancel') }}</DfButton>
-        <DfButton variant="primary" @click="saveConfig">{{ t('saveAction') }}</DfButton>
+        <DfButton variant="primary" :loading="configSaving" @click="saveConfig">{{ t('saveAction') }}</DfButton>
       </template>
     </DfModal>
 

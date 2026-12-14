@@ -137,10 +137,17 @@ async function toggleControl() {
             <div v-for="(val, k) in state.clocks" :key="k" class="space-y-1">
               <div class="flex items-center justify-between text-xs">
                 <span class="text-[var(--text-primary)]">{{ k }}</span>
-                <span class="font-mono text-[var(--accent-strong)]">{{ val }} / 4</span>
+                <span class="font-mono text-[var(--accent-strong)]">
+                  {{ typeof val === 'object' && val !== null ? `${(val as Record<string, unknown>).value ?? (val as Record<string, unknown>).current ?? 0} / ${(val as Record<string, unknown>).max ?? 4}` : val }}
+                </span>
               </div>
               <div class="h-2 rounded-full bg-[var(--bg-surface-3)] overflow-hidden">
-                <div class="h-full bg-[var(--accent)] rounded-full transition-all" :style="{ width: `${Math.min(100, (Number(val) / 4) * 100)}%` }" />
+                <div
+                  class="h-full bg-[var(--accent)] rounded-full transition-all"
+                  :style="{
+                    width: `${Math.min(100, ((typeof val === 'object' && val !== null ? Number((val as Record<string, unknown>).value ?? (val as Record<string, unknown>).current ?? 0) : Number(val)) / (typeof val === 'object' && val !== null ? Number((val as Record<string, unknown>).max || 4) : 4)) * 100)}%`,
+                  }"
+                />
               </div>
             </div>
           </div>
@@ -212,11 +219,11 @@ async function toggleControl() {
               </router-link>
             </div>
             <div v-if="actor.health !== undefined" class="flex items-center gap-1.5 font-mono text-[var(--text-secondary)]">
-              <Shield class="h-3.5 w-3.5 text-emerald-400" />
-              <span>HP {{ actor.health }} / 5</span>
+              <Shield class="h-3.5 w-3.5 text-[var(--success)]" />
+              <span>HP {{ actor.health }}{{ (actor as Record<string, unknown>).max_health ? ` / ${(actor as Record<string, unknown>).max_health}` : '' }}</span>
             </div>
             <div v-if="actor.stress !== undefined" class="font-mono text-[var(--text-secondary)]">
-              Stress {{ actor.stress }} / 9 · Harm {{ actor.harm ?? 0 }} / 3
+              Stress {{ actor.stress }} · Harm {{ actor.harm ?? 0 }}
             </div>
             <div v-if="actor.stats && Object.keys(actor.stats).length" class="flex flex-wrap gap-1.5">
               <span v-for="(v, k) in actor.stats" :key="k" class="px-2 py-0.5 rounded bg-[var(--bg-surface-3)] font-mono text-[11px]">

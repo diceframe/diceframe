@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { Check, CheckCircle2, Cpu, Database, Image, Mic, RefreshCw, Sliders, Sparkles, Volume2, Zap } from 'lucide-vue-next'
 import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
@@ -70,53 +70,26 @@ const modelSummaryCards = computed(() => {
 })
 
 async function loadEmbeddingModels() {
-  try {
-    const res = await configApi.embeddingModels()
-    embeddingModels.value = res.models || store.config.embedding_model_catalog || []
-  } catch {
-    embeddingModels.value = store.config.embedding_model_catalog || []
-  }
+  try { embeddingModels.value = (await configApi.embeddingModels()).models || store.config.embedding_model_catalog || [] } catch { embeddingModels.value = store.config.embedding_model_catalog || [] }
 }
-
 async function installOrActivateEmb(m: Record<string, unknown>) {
-  const id = String(m.id || m.model_id || '')
-  if (!id) return
+  const id = String(m.id || m.model_id || ''); if (!id) return
   embBusy.value = true
   try {
-    if (m.installed) await configApi.activateEmbedding(id)
-    else await configApi.installEmbedding(id)
-    await loadEmbeddingModels()
-    toast.success(t('settingsSaved'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    embBusy.value = false
-  }
+    if (m.installed) await configApi.activateEmbedding(id); else await configApi.installEmbedding(id)
+    await loadEmbeddingModels(); toast.success(t('settingsSaved'))
+  } catch (err) { toast.error(errorMessage(err)) } finally { embBusy.value = false }
 }
-
 async function testEmbedding() {
   embBusy.value = true
   try {
     const res = await configApi.test('embedding')
-    if (res.ok) toast.success(res.message || t('testSucceeded'))
-    else toast.error(res.error || res.message || t('testFailed'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    embBusy.value = false
-  }
+    if (res.ok) toast.success(res.message || t('testSucceeded')); else toast.error(res.error || res.message || t('testFailed'))
+  } catch (err) { toast.error(errorMessage(err)) } finally { embBusy.value = false }
 }
-
 async function rebuildEmbedding() {
   embBusy.value = true
-  try {
-    await configApi.rebuildEmbedding()
-    toast.success(t('rebuildVectorIndex'))
-  } catch (err) {
-    toast.error(errorMessage(err))
-  } finally {
-    embBusy.value = false
-  }
+  try { await configApi.rebuildEmbedding(); toast.success(t('rebuildVectorIndex')) } catch (err) { toast.error(errorMessage(err)) } finally { embBusy.value = false }
 }
 
 onMounted(() => { void loadEmbeddingModels() })
@@ -136,6 +109,17 @@ function setGenOpt(key: 'temperature' | 'top_p' | 'frequency_penalty' | 'presenc
   if (!store.config.llm_generation_options) store.config.llm_generation_options = {}
   store.config.llm_generation_options[key] = raw.trim() === '' ? null : Number(raw)
 }
+
+function optNum(val: unknown): number | undefined {
+  if (val === '' || val === null || val === undefined) return undefined
+  const n = Number(val)
+  return Number.isFinite(n) ? n : undefined
+}
+
+watch(() => store.config.llm_provider_ref, (next) => {
+  const list = modelsFor(next)
+  if (next && list.length && store.config.model && !list.includes(store.config.model)) store.config.model = list[0]!
+})
 
 async function save() {
   saving.value = true
@@ -161,7 +145,7 @@ async function save() {
       embedding_source: c.embedding_source || 'external',
       embedding_provider_ref: c.embedding_provider_ref || '',
       embedding_model: c.embedding_model || '',
-      embedding_max_input: Number(c.embedding_max_input || 0) || undefined,
+      embedding_max_input: optNum(c.embedding_max_input),
       imagegen_enabled: Boolean(c.imagegen_enabled),
       imagegen_provider_ref: c.imagegen_provider_ref || '',
       imagegen_model: c.imagegen_model || '',
@@ -176,14 +160,14 @@ async function save() {
       asr_provider_ref: c.asr_provider_ref || '',
       asr_model: c.asr_model || '',
       llm_generation_options: c.llm_generation_options || {},
-      context_recent_rounds: Number(c.context_recent_rounds || 0) || undefined,
-      model_request_timeout_seconds: Number(c.model_request_timeout_seconds || 0) || undefined,
-      narrative_max_tokens: Number(c.narrative_max_tokens || 0) || undefined,
-      character_gen_max_tokens: Number(c.character_gen_max_tokens || 0) || undefined,
-      summary_max_tokens: Number(c.summary_max_tokens || 0) || undefined,
-      brief_max_tokens: Number(c.brief_max_tokens || 0) || undefined,
-      analysis_max_tokens: Number(c.analysis_max_tokens || 0) || undefined,
-      text_gen_max_tokens: Number(c.text_gen_max_tokens || 0) || undefined,
+      context_recent_rounds: optNum(c.context_recent_rounds),
+      model_request_timeout_seconds: optNum(c.model_request_timeout_seconds),
+      narrative_max_tokens: optNum(c.narrative_max_tokens),
+      character_gen_max_tokens: optNum(c.character_gen_max_tokens),
+      summary_max_tokens: optNum(c.summary_max_tokens),
+      brief_max_tokens: optNum(c.brief_max_tokens),
+      analysis_max_tokens: optNum(c.analysis_max_tokens),
+      text_gen_max_tokens: optNum(c.text_gen_max_tokens),
     })
     toast.success(t('settingsSaved'))
   } catch (err) {

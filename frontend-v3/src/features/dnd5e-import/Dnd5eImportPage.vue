@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ArrowLeft, CheckCircle2, FileJson, Sparkles, Upload } from 'lucide-vue-next'
 import DfPageShell from '@/components/ui/DfPageShell.vue'
@@ -20,7 +20,13 @@ const gameKey = ref(getCurrentGameKey() || '')
 const actorJsonText = ref('')
 const choicesJsonText = ref('{}')
 const preview = ref<Record<string, unknown> | null>(null)
+const parseError = ref('')
 const busy = ref(false)
+
+watch([actorJsonText, choicesJsonText, gameKey], () => {
+  preview.value = null
+  parseError.value = ''
+})
 
 const gameOptions = computed(() =>
   games.value.map(g => ({ value: g.game_key, label: `${g.world_name || g.game_key} (R${g.round_number || 1})` })),
@@ -46,6 +52,7 @@ async function runPreview() {
   if (!gameKey.value || !actorJsonText.value.trim() || busy.value) return
   busy.value = true
   try {
+    parseError.value = ''
     const actor = JSON.parse(actorJsonText.value)
     const selections = JSON.parse(choicesJsonText.value || '{}')
     preview.value = await catalogApi.dnd5eImportPreview(gameKey.value, {
@@ -55,7 +62,8 @@ async function runPreview() {
     })
     toast.success(t('dnd5eImportPreviewBtn'))
   } catch (err) {
-    toast.error(errorMessage(err))
+    parseError.value = errorMessage(err)
+    toast.error(parseError.value)
   } finally {
     busy.value = false
   }
@@ -132,6 +140,7 @@ onMounted(() => void loadGames())
           />
         </div>
 
+        <p v-if="parseError" class="rounded-lg border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">{{ parseError }}</p>
         <div class="flex flex-wrap gap-2">
           <DfButton size="sm" variant="outline" :loading="busy" @click="runPreview">
             <Sparkles class="h-3.5 w-3.5" />
@@ -146,7 +155,10 @@ onMounted(() => void loadGames())
 
       <section class="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-5 space-y-3">
         <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--accent-strong)]">{{ t('dnd5eReportTitle') }}</h2>
-        <pre v-if="preview" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3.5 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-[60vh]">{{ JSON.stringify(preview, null, 2) }}</pre>
+        <details v-if="preview" open class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3">
+          <summary class="text-xs font-medium text-[var(--accent-strong)] cursor-pointer">{{ t('viewRawJson') }}</summary>
+          <pre class="mt-2 text-[11px] font-mono text-[var(--text-secondary)] overflow-auto max-h-[55vh]">{{ JSON.stringify(preview, null, 2) }}</pre>
+        </details>
         <div v-else class="h-64 grid place-items-center text-xs text-[var(--text-muted)]">{{ t('noData') }}</div>
       </section>
     </div>

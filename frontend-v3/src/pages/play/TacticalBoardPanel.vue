@@ -413,49 +413,32 @@ function onWheel(e: WheelEvent) {
   zoom.value = Math.max(0.15, Math.min(4, zoom.value * factor))
 }
 
+const pendingTimers = new Set<number>()
+function scheduleTimer(fn: () => void, ms: number) {
+  const id = window.setTimeout(() => { pendingTimers.delete(id); fn() }, ms)
+  pendingTimers.add(id)
+}
 function onDblClick(e: MouseEvent) {
   if (rulerActive.value) return
-  const pt = toWorld(e.clientX, e.clientY)
-  const id = ++pingId
+  const pt = toWorld(e.clientX, e.clientY); const id = ++pingId
   pings.value = [...pings.value.slice(-3), { id, x: pt.x, y: pt.y }]
-  window.setTimeout(() => {
-    pings.value = pings.value.filter(p => p.id !== id)
-  }, 1500)
+  scheduleTimer(() => { pings.value = pings.value.filter(p => p.id !== id) }, 1500)
 }
-
 function submitAddToken() {
   if (!newTokenName.value.trim()) return
   emit('add-token', { name: newTokenName.value.trim(), disposition: newTokenDisp.value })
-  newTokenName.value = ''
-  addTokenOpen.value = false
+  newTokenName.value = ''; addTokenOpen.value = false
 }
-
 function submitEncounter() {
   if (!encName.value.trim()) return
   emit('add-encounter', { name: encName.value.trim(), count: Math.max(1, Number(encCount.value) || 1), challenge_rating: encCr.value.trim() || '1/2' })
-  encName.value = ''
-  encounterOpen.value = false
+  encName.value = ''; encounterOpen.value = false
 }
-
-watch(() => props.scene?.canonical_id, () => {
-  ruler.value = null
-  localTokenPos.value = {}
-  selectedTokenId.value = ''
-  window.setTimeout(fitView, 30)
-})
-
-watch(() => props.scene?.placeables?.tokens, () => {
-  if (!draggingTokenId.value) localTokenPos.value = {}
-})
-
-onMounted(() => {
-  fitView()
-  svgEl.value?.addEventListener('wheel', onWheel, { passive: false })
-})
-
-onBeforeUnmount(() => {
-  svgEl.value?.removeEventListener('wheel', onWheel)
-})
+watch(() => props.scene?.canonical_id, () => { ruler.value = null; localTokenPos.value = {}; selectedTokenId.value = ''; scheduleTimer(fitView, 30) })
+watch(() => props.scene?.placeables?.tokens, () => { if (!draggingTokenId.value) localTokenPos.value = {} })
+watch(svgEl, (el, prev) => { prev?.removeEventListener('wheel', onWheel); el?.addEventListener('wheel', onWheel, { passive: false }) })
+onMounted(fitView)
+onBeforeUnmount(() => { svgEl.value?.removeEventListener('wheel', onWheel); for (const id of pendingTimers) window.clearTimeout(id); pendingTimers.clear() })
 </script>
 
 <template>
@@ -816,7 +799,7 @@ onBeforeUnmount(() => {
       <!-- Token Inspector Popover -->
       <div
         v-if="inspectorOpen && selectedTokenRaw"
-        class="absolute top-3 right-3.5 z-20 w-60 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface-1)]/95 p-3.5 shadow-2xl space-y-2.5 text-xs"
+        class="df-on-media absolute top-3 right-3.5 z-20 w-60 rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface-1)]/95 p-3.5 shadow-2xl space-y-2.5 text-xs text-[var(--text-primary)]"
       >
         <div class="flex items-center justify-between">
           <strong class="text-[var(--accent-strong)] truncate">{{ selectedTokenRaw.display?.name || selectedTokenRaw.name || selectedTokenId }}</strong>

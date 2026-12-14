@@ -56,10 +56,11 @@ async function createFromHeroPrompt() {
   try {
     await catalogApi.createCreatorProject({
       name: quickPrompt.value.trim().slice(0, 48),
-      title: quickPrompt.value.trim().slice(0, 48),
-      kind: quickKind.value,
-      description: quickPrompt.value.trim(),
-      prompt: quickPrompt.value.trim(),
+      source: {
+        kind: quickKind.value,
+        description: quickPrompt.value.trim(),
+        prompt: quickPrompt.value.trim(),
+      },
     })
     quickPrompt.value = ''
     toast.success(t('settingsSaved'))
@@ -77,9 +78,10 @@ async function createProject() {
   try {
     await catalogApi.createCreatorProject({
       name: title.value.trim(),
-      title: title.value.trim(),
-      kind: kind.value,
-      description: description.value.trim(),
+      source: {
+        kind: kind.value,
+        description: description.value.trim(),
+      },
     })
     title.value = ''
     description.value = ''

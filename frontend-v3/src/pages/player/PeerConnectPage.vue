@@ -7,6 +7,7 @@ import DfButton from '@/components/ui/DfButton.vue'
 import DfInput from '@/components/ui/DfInput.vue'
 import DfSelect from '@/components/ui/DfSelect.vue'
 import { api, errorMessage } from '@/api/client'
+import { copyToClipboard } from '@/lib/browser'
 import { catalogApi, gamesApi } from '@/api/endpoints'
 import type { GameSummary, RendezvousRoomResponse } from '@/api/types'
 import {
@@ -92,8 +93,10 @@ async function createHostRoom() {
   }
   creating.value = true
   try {
+    const clampedCount = Math.max(1, Math.min(8, Math.trunc(Number(peerCount.value) || 3)))
+    peerCount.value = clampedCount
     const stunUrls = stunUrlsForPreset(stunPreset.value, customStun.value)
-    const raw = (await catalogApi.createRendezvousRoom(peerCount.value)) as unknown as RendezvousRoomResponse
+    const raw = (await catalogApi.createRendezvousRoom(clampedCount)) as unknown as RendezvousRoomResponse
     activeRoomCode.value = raw.room_code || ''
     invites.value = raw.invitations?.length
       ? encodePeerInvites(raw, stunUrls, selectedGameKey.value)
@@ -155,17 +158,14 @@ async function joinAsGuest() {
 }
 
 function disconnectPeer() {
-  peerSession.stop()
+  peerSession.reset()
   invites.value = []
   activeRoomCode.value = ''
   toast.info(t('peerDisconnect'))
 }
 
 async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    toast.success(t('copied'))
-  } catch { /* ignore */ }
+  if (await copyToClipboard(text)) toast.success(t('copied'))
 }
 
 async function copyAllInvites() {

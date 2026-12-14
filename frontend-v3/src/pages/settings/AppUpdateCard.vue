@@ -32,8 +32,19 @@ const isFailed = computed(() => appState.value === 'failed')
 
 async function checkUpdates() {
   try {
-    await updateStore.checkAppUpdate(true)
-    toast.success(t('checkUpdate'))
+    const res = await updateStore.checkAppUpdate(true)
+    if (res && res.ok === false) toast.error(String(res.error || t('error')))
+    else toast.success(t('checkUpdate'))
+  } catch (err) {
+    toast.error(errorMessage(err))
+  }
+}
+
+async function onChannelChange(nextChannel: string) {
+  settingsStore.config.update_channel = nextChannel
+  try {
+    await settingsStore.savePatch({ update_channel: nextChannel })
+    toast.success(t('settingsSaved'))
   } catch (err) {
     toast.error(errorMessage(err))
   }
@@ -52,6 +63,10 @@ async function startDownload() {
 }
 
 async function applyAction(kind: 'apply' | 'rollback') {
+  if (kind === 'rollback') {
+    const ok = await toast.confirm({ title: t('rollbackAction'), content: t('rollbackConfirmBody'), danger: true })
+    if (!ok) return
+  }
   actionBusy.value = true
   try {
     const res = kind === 'apply' ? await systemApi.updateApply() : await systemApi.updateRollback()
@@ -117,7 +132,7 @@ watch(() => route.query.focus, () => {
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <div class="w-28">
-          <DfSelect v-model="settingsStore.config.update_channel" size="xs">
+          <DfSelect :model-value="settingsStore.config.update_channel || 'stable'" size="xs" @update:model-value="onChannelChange(String($event))">
             <option value="stable">{{ t('updateChannelStable') }}</option>
             <option value="preview">{{ t('updateChannelPreview') }}</option>
           </DfSelect>
@@ -141,7 +156,13 @@ watch(() => route.query.focus, () => {
         >
           <CheckCircle2 class="h-3.5 w-3.5" /><span>{{ t('apply') }}</span>
         </DfButton>
-        <DfButton size="xs" variant="outline" :loading="actionBusy" @click="applyAction('rollback')">
+        <DfButton
+          v-if="updateStore.appStatus?.rollback?.available !== false"
+          size="xs"
+          variant="outline"
+          :loading="actionBusy"
+          @click="applyAction('rollback')"
+        >
           <RotateCcw class="h-3.5 w-3.5" /><span>{{ t('rollbackAction') }}</span>
         </DfButton>
         <DfButton size="xs" variant="danger" @click="restartApp">

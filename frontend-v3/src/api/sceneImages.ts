@@ -1,4 +1,5 @@
 import { api, apiBlob } from '@/api/client'
+import { fileToRawBase64 } from '@/lib/browser'
 import type { SceneImageRef } from '@/api/types'
 
 export const MAX_SCENE_IMAGE_BYTES = 8 * 1024 * 1024
@@ -37,6 +38,7 @@ export function builtinSceneImageUrl(id?: string | null, fallbackRuleId = ''): s
 }
 
 const GAME_SCENE_CACHE_LIMIT = 48
+const GENERIC_ASSET_CACHE_LIMIT = 80
 interface CacheEntry {
   signature: string
   url: string
@@ -44,7 +46,8 @@ interface CacheEntry {
 }
 const gameSceneCache = new Map<string, CacheEntry>()
 const gameScenePending = new Map<string, Promise<string>>()
-const genericAssetCache = new Map<string, string>()
+const genericAssetCache = new Map<string, { url: string; touchedAt: number }>()
+const genericAssetPending = new Map<string, Promise<string>>()
 
 export function revokeSceneImageUrl(url: string): void {
   if (url.startsWith('blob:')) URL.revokeObjectURL(url)
@@ -63,12 +66,35 @@ function encodeAssetPath(path: string): string {
   return path.split('/').filter(Boolean).map(encodeURIComponent).join('/')
 }
 
+function evictGenericAssetCache() {
+  while (genericAssetCache.size > GENERIC_ASSET_CACHE_LIMIT) {
+    const oldest = [...genericAssetCache.entries()].sort(([, a], [, b]) => a.touchedAt - b.touchedAt)[0]
+    if (!oldest) return
+    genericAssetCache.delete(oldest[0])
+    revokeSceneImageUrl(oldest[1].url)
+  }
+}
+
 export async function resolveAuthBlobUrl(apiPath: string): Promise<string> {
-  if (genericAssetCache.has(apiPath)) return genericAssetCache.get(apiPath)!
-  const res = await apiBlob(apiPath)
-  const url = URL.createObjectURL(await res.blob())
-  genericAssetCache.set(apiPath, url)
-  return url
+  const cached = genericAssetCache.get(apiPath)
+  if (cached) {
+    cached.touchedAt = Date.now()
+    return cached.url
+  }
+  const pending = genericAssetPending.get(apiPath)
+  if (pending) return pending
+  const req = apiBlob(apiPath)
+    .then(async (res) => {
+      const url = URL.createObjectURL(await res.blob())
+      genericAssetCache.set(apiPath, { url, touchedAt: Date.now() })
+      evictGenericAssetCache()
+      return url
+    })
+    .finally(() => {
+      genericAssetPending.delete(apiPath)
+    })
+  genericAssetPending.set(apiPath, req)
+  return req
 }
 
 export async function resolveSceneImageUrl(reference: SceneImageRef | null | undefined, fallbackRuleId = ''): Promise<string> {
@@ -142,14 +168,7 @@ export async function fileToBase64(file: File): Promise<string> {
   if (file.size > MAX_SCENE_IMAGE_BYTES) {
     throw new Error('Image exceeds 8MB limit')
   }
-  const buffer = await file.arrayBuffer()
-  const bytes = new Uint8Array(buffer)
-  let binary = ''
-  const chunkSize = 0x8000
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize))
-  }
-  return btoa(binary)
+  return fileToRawBase64(file, MAX_SCENE_IMAGE_BYTES)
 }
 
 export async function uploadSceneImage(file: File): Promise<SceneImageRef> {

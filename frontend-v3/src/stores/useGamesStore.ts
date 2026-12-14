@@ -19,8 +19,9 @@ export const useGamesStore = defineStore('games', () => {
     try {
       const res = await gamesApi.list()
       games.value = res.games || []
-      if (!currentGameKey.value && games.value.length) {
-        selectGame(games.value[0].game_key)
+      const exists = games.value.some(g => g.game_key === currentGameKey.value)
+      if (!exists) {
+        selectGame(games.value[0]?.game_key || '')
       }
     } catch (err) {
       error.value = errorMessage(err)
