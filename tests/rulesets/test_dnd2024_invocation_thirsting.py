@@ -413,3 +413,28 @@ def test_devouring_blade_needs_thirsting_blade(runtime: Dnd2024Runtime) -> None:
 
     with_thirsting = _pool_reasons(runtime, level=12, owned=(PACT, THIRSTING))
     assert with_thirsting["feature:devouring_blade"] == []
+
+
+def test_the_three_blades_have_names_in_both_locales(
+    runtime: Dnd2024Runtime,
+) -> None:
+    """F34a/F34b 新加的三个 id 一度没有任何 label。
+
+    `labels.get(key, key)` 会把缺失回落成蛇形 id，于是选祈唤的面板上原本显示的是
+    `pact_of_the_blade` 而不是「刃之魔契」——中英两套词表同时缺，不是中文翻译缺口。
+    这条测试钉住三个 id 在 content（英文兜底）与两套 locale 里都有名字。
+    """
+    expected = {
+        "pact_of_the_blade": ("Pact of the Blade", "刃之魔契"),
+        "thirsting_blade": ("Thirsting Blade", "饥渴魔刃"),
+        "devouring_blade": ("Devouring Blade", "灭世魔刃"),
+    }
+    for locale in ("en", "zh-CN"):
+        catalog = runtime.load_bundle(locale).get(
+            "class_feature_catalog", "srd_class_features",
+        )
+        index = 1 if locale == "zh-CN" else 0
+        for feature_id, names in expected.items():
+            assert catalog["labels"][feature_id] == names[index]
+            # 回落成 id 就说明这条根本没进词表，而不是译名不同。
+            assert catalog["labels"][feature_id] != feature_id
