@@ -370,11 +370,25 @@ def _token_document(
 # ---- compilation ----------------------------------------------------------
 
 
+def _request_night(request: Mapping[str, Any]) -> bool | None:
+    """The night the request carries, or ``None`` when it never recorded one.
+
+    A request written before M6b has no such key, and a hand-built one could
+    carry anything; both read as "no clock was captured", which draws daylight.
+    Coercing ``"false"`` or ``0`` to a boolean here would invent a time of day
+    out of a truthiness test, so anything that is not a real boolean is dropped.
+    """
+
+    night = request.get("night")
+    return night if isinstance(night, bool) else None
+
+
 def compile_scene(
     geometry: Mapping[str, Any],
     *,
     scene_id: str,
     tokens: Mapping[str, Any] | None = None,
+    night: bool | None = None,
 ) -> dict[str, Any]:
     """Build the scene document one map geometry describes, and validate it.
 
@@ -382,6 +396,12 @@ def compile_scene(
     in cells because the board carries cells.  The result goes through
     ``decode_tactical_scene_document`` before it is returned, so an invalid map
     fails at compile time instead of at the table.
+
+    ``night`` is the darkness this scene starts with, and it comes from the
+    stop the encounter was rolled at -- not from the map.  A map does not know
+    what time it is; the field it used to carry was a constant that only ever
+    reached a CSS opacity.  ``None`` means the stop recorded no clock, and the
+    scene opens in daylight, which is what every pre-M6b save draws.
     """
 
     cells = geometry["cells"]
@@ -414,7 +434,10 @@ def compile_scene(
             "distance": float(cells["feet"]),
         },
         "environment": {
-            "darkness": float(geometry.get("darkness") or 0.0),
+            # 天色跟着停点走：掷出来是夜就是夜。地图定义里那个 ``darkness``
+            # 不参与这里——它是 GM 手动调场景时的初始氛围值，不是地形事实，
+            # 更不是"这张图永远 0.0"那种自认的时间。
+            "darkness": 1.0 if night else 0.0,
             "global_illumination": False,
             "fog": {"exploration": False, "reset_policy": ""},
             "weather": "",
@@ -629,7 +652,10 @@ async def prepare_encounter_map(
                 CODE_SPAWN_TOO_SMALL,
                 f"{len(placement['overflow'])} actor(s) do not fit the spawn areas",
             )
-        document = compile_scene(geometry, scene_id=scene_id, tokens=placement["tokens"])
+        document = compile_scene(
+            geometry, scene_id=scene_id, tokens=placement["tokens"],
+            night=_request_night(request),
+        )
     except EncounterMapError as exc:
         return _error(exc.code)
 

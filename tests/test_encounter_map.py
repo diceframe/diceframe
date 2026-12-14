@@ -125,6 +125,41 @@ def test_compiled_shipped_map_carries_pixel_walls_and_terrain_flags() -> None:
     assert background["mime"] == "image/webp"
 
 
+def test_compiled_scene_draws_the_night_it_is_given() -> None:
+    """The scene opens at the hour the encounter was rolled at.
+
+    ``None`` is a stop that recorded no clock, and it draws daylight: that is
+    what every save written before M6b replays as, and what a request that
+    never carried a night asks for.
+    """
+
+    night = compile_scene(_geometry(), scene_id="wild.forest.night", night=True)
+    day = compile_scene(_geometry(), scene_id="wild.forest.day", night=False)
+    unknown = compile_scene(_geometry(), scene_id="wild.forest.unknown")
+
+    assert night["environment"]["darkness"] == 1.0
+    assert day["environment"]["darkness"] == 0.0
+    assert unknown["environment"]["darkness"] == 0.0
+
+
+def test_the_map_definition_no_longer_decides_the_darkness() -> None:
+    """A map's own ``darkness`` is a mood value, not a clock.
+
+    Before M6b it was copied straight into the scene, which made the two
+    shipped maps permanently 0.0 -- a constant wearing a clock's clothes.  It
+    stays a declaration (a GM editing a scene starts from it), but the stop
+    owns the time.
+    """
+
+    geometry = _geometry(darkness=0.9)
+
+    day = compile_scene(geometry, scene_id="wild.forest.dim", night=False)
+    night = compile_scene(geometry, scene_id="wild.forest.lit", night=True)
+
+    assert day["environment"]["darkness"] == 0.0
+    assert night["environment"]["darkness"] == 1.0
+
+
 def test_a_map_with_no_obscurement_writes_no_obscured_key() -> None:
     scene = compile_scene(_geometry(), scene_id="wild.forest.plain")
 
@@ -386,6 +421,51 @@ async def test_prepare_creates_one_scene_and_a_retry_is_idempotent() -> None:
     assert second["idempotent"] is True
     assert saved == [True]  # no second write
     assert list(tactical_scene.scenes(instance)) == [first["scene_id"]]
+
+
+@pytest.mark.asyncio
+async def test_prepare_puts_the_night_the_request_carries_into_the_scene() -> None:
+    """The whole hand-off, from the request to the stored document.
+
+    Everything between ``roll_leg`` and this scene is tested one hop at a time
+    elsewhere; this is the one place that says the hops are actually connected.
+    """
+
+    instance = _instance()
+    pending = _request()
+    pending["night"] = True
+    deps, _saved, _source = _dependencies(
+        instance, pending=pending, geometry=_geometry(),
+    )
+
+    result = await prepare_encounter_map(deps, "web|map|bot", Viewer("gm", "gm-1"))
+
+    assert result["ok"] is True
+    stored = tactical_scene.scenes(instance)[result["scene_id"]]
+    assert stored["environment"]["darkness"] == 1.0
+
+
+@pytest.mark.asyncio
+async def test_prepare_ignores_a_night_that_is_not_a_boolean() -> None:
+    """A hand-written request must not become "night" through truthiness.
+
+    ``"yes"`` is a plausible thing for an importer to write, and it would put
+    a dark veil over a scene nobody rolled at night.  The key is either a real
+    boolean or it says nothing.
+    """
+
+    instance = _instance()
+    pending = _request()
+    pending["night"] = "yes"
+    deps, _saved, _source = _dependencies(
+        instance, pending=pending, geometry=_geometry(),
+    )
+
+    result = await prepare_encounter_map(deps, "web|map|bot", Viewer("gm", "gm-1"))
+
+    assert result["ok"] is True
+    stored = tactical_scene.scenes(instance)[result["scene_id"]]
+    assert stored["environment"]["darkness"] == 0.0
 
 
 @pytest.mark.asyncio

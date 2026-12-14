@@ -106,7 +106,8 @@ def _scene(raw: Any) -> dict[str, Any]:
     extra = sorted(
         key for key in raw
         if key not in {
-            "id", "premise", "present", "status", "source", "occurrence_id", "terrain",
+            "id", "premise", "present", "status", "source", "occurrence_id",
+            "terrain", "night",
         }
     )
     if extra:
@@ -115,6 +116,10 @@ def _scene(raw: Any) -> dict[str, Any]:
     if terrain is not None and not isinstance(terrain, str):
         # 地形是表名，不是自由文本：它是遇战编排选图的键。
         raise HaltedError("journey scene terrain must be a string")
+    night = raw.get("night")
+    if night is not None and not isinstance(night, bool):
+        # 天色是掷出来那一刻的结论，只有"是夜/不是夜"两种答案。
+        raise HaltedError("journey scene night must be a boolean")
     scene: dict[str, Any] = {
         "occurrence_id": str(raw.get("occurrence_id") or scene_id),
         "source": str(raw.get("source") or "random"),
@@ -123,6 +128,10 @@ def _scene(raw: Any) -> dict[str, Any]:
         "present": lines,
         # 空串是"这张表没说地形"，与旧存档读回来的缺失同一个答案。
         "terrain": str(terrain or ""),
+        # 缺键是"这个停点没记过天色"（M6b 之前的存档），不是白昼。补成
+        # ``False`` 会让读档凭空多出一条"当时是白天"的结论，而那条结论
+        # 恰恰是这一层不该造的：钟点在掷出时就定了，事后算不出来。
+        "night": night,
         "status": "open",
     }
     return scene

@@ -244,6 +244,10 @@ def wilderness_map_scene(
         "terrain": str(definition.get("terrain") or ""),
         "display_name": str(definition.get("name") or definition.get("id") or ""),
         "occurrence_id": str(occurrence_id or ""),
+        # 这张图自带的底噪，纯视觉、且只在地图上停留：编译场景时不再读它
+        # （见 ``compile_scene``，那里的 darkness 来自掷出来的夜色）。留着
+        # 字段是为了 GM 手动调场景时有个起点，也为了导入的图带过来的值不
+        # 至于被判成未知键；但它不是"这张图几点打"的答案——地图不知道几点。
         "darkness": float(definition.get("darkness") or 0.0),
         "background": {
             "source_path": source_path,

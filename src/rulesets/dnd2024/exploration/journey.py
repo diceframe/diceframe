@@ -632,6 +632,12 @@ def _random_scene(
         # 开战要摆哪张图、哪几格是泥，都从它派生。读回去要跟着停点走，
         # 所以记在这里而不是另起一个"当前地形"的全局。
         "terrain": chosen,
+        # 掷这一行时的天色。钟点只在掷出这一刻是真的：本模块开头那句
+        # "a second walk at a different clock would disagree" 说的就是它——
+        # 换一个钟点重放，昼夜会变，遭遇表都可能换一张。所以天色跟着停点
+        # 记下来，开战时读这个值，不读"现在几点"。``None`` 是这一次没有
+        # 钟点区间可算（整程 0 分钟），与老存档读回来的缺失是同一个答案。
+        "night": night,
         "status": "open",
     }
     return payload, int(scene.minutes), list(scene.ops)
