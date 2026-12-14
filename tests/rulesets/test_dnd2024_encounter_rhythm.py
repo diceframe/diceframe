@@ -24,6 +24,7 @@ from src.rulesets.dnd2024.encounters import (
     roster_signature,
     trigger_decision,
 )
+from src.rulesets.dnd2024.encounters.rhythm import BASE_CHANCE, DANGER_WEIGHT
 
 
 class NoRandom:
@@ -298,7 +299,29 @@ def test_a_wounded_party_has_a_better_chance_than_a_healthy_one() -> None:
         _journey(), PartyPulse(4, 0.2, 2, (3, 3, 3, 3)), EncounterTrace(), random.Random(1),
     )
     assert wounded.chance > healthy.chance
-    assert healthy.chance == pytest.approx(0.25)
+    assert healthy.chance == pytest.approx(BASE_CHANCE)
+
+
+def test_the_gate_chance_keeps_the_old_scene_rate_not_the_old_cell_rate() -> None:
+    """S10 §6 验收 32：新概率的标定目标是旧「有真场景」的频率。
+
+    旧 24 行表铺 100 格，``clay_road``（89–92）那 4 格只有雨、没有决定也没有
+    线索，命中它时闸门仍记作「这段有戏」。S10 删掉它后 100 格全是真场景；
+    若沿用旧的 0.25 / 0.75，真场景率会从 0.24 / 0.72 悄悄涨到 0.25 / 0.75。
+    标定把整条曲线乘以旧表的场景密度 96/100，所以每段期望的真场景数不变。
+    """
+
+    old_base, old_weight = 0.25, 0.50
+    old_scene_share = 96 / 100  # 24 rows over 100 rolls; clay_road 89-92 was texture
+    assert BASE_CHANCE == pytest.approx(old_base * old_scene_share)
+    assert DANGER_WEIGHT == pytest.approx(old_weight * old_scene_share)
+    for danger in (0.0, 0.25, 0.5, 1.0):
+        old_scene_rate = min(1.0, old_base + old_weight * danger) * old_scene_share
+        new_scene_rate = min(1.0, BASE_CHANCE + DANGER_WEIGHT * danger)
+        assert new_scene_rate == pytest.approx(old_scene_rate)
+    # 不是旧曲线：直接沿用 0.25 就是把质地格也算成有戏的旧口径。
+    assert BASE_CHANCE < old_base
+    assert BASE_CHANCE + DANGER_WEIGHT == pytest.approx(0.72)
 
 
 def test_journey_state_clamps_a_half_written_row() -> None:
