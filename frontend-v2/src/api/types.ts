@@ -1751,10 +1751,10 @@ export interface RulesetCombatAction extends JsonObject {
 
 /** One payload kind, the intent field that carries it, and its legal values. */
 export interface RulesetCapabilityPayload extends JsonObject {
-  kind: 'form' | 'slot_level' | 'uses'
+  kind: 'form' | 'slot_level' | 'uses' | 'item'
   /** Intent key for the chosen value (e.g. `form_ref`); the server owns it. */
   field: string
-  options: Array<{ ref: string; name: string; cr: string }> | number[]
+  options: Array<{ ref: string; name: string; cr: string }> | number[] | string[]
 }
 
 /**
