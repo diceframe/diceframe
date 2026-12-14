@@ -107,7 +107,6 @@
     "call_lightning": "zone",
     "calm_emotions": "control",
     "chain_lightning": "area_geometry",
-    "charm_monster": "control",
     "clairvoyance": "narrative",
     "clone": "life",
     "cloudkill": "zone",
@@ -234,7 +233,6 @@
     "major_image": "area_geometry",
     "mass_cure_wounds": "life",
     "mass_heal": "life",
-    "mass_healing_word": "life",
     "mass_suggestion": "control",
     "maze": "movement",
     "meld_into_stone": "narrative",
@@ -253,7 +251,6 @@
     "pass_without_trace": "ability_check",
     "passwall": "movement",
     "phantasmal_force": "direct_fill",
-    "phantasmal_killer": "direct_fill",
     "phantom_steed": "summon",
     "planar_ally": "summon",
     "planar_binding": "trigger",
@@ -396,9 +393,6 @@
       "multi_target_loop"
     ],
     "mass_heal": [
-      "multi_target_loop"
-    ],
-    "mass_healing_word": [
       "multi_target_loop"
     ],
     "meteor_swarm": [
