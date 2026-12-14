@@ -7,14 +7,14 @@ from typing import Any
 
 def item_cast_events(
     settler: Any, instance: Any, combat: dict[str, Any], actor_id: str,
-    effect: dict[str, Any], target_id: str, rng: Any,
+    entry: dict[str, Any], target_id: str, rng: Any,
 ) -> list[dict[str, Any]]:
     """One item casting one spell: the spell's own events, paid once.
 
     合成的 intent 是**最小**的：不带施法者的超魔法、强效、幸运点——那些属于
-    "角色在施法"，这一次是物品在施法。``slot_level`` 也故意不写：
-    ``_spell_events`` 缺省取法术自己的环阶，这正是 RAW 的物品施法，也是本片
-    不做升环的唯一写法（多写一个数就是免费升环）。
+    "角色在施法"，这一次是物品在施法。``slot_level`` 只在数据**声明了**才写：
+    法杖的"火球术（七环版本）"就是它付的那一环；没声明时才用法术自身环阶。
+    写死一个数会让"以几环放"变成代码里的常量，而不是物品的声明。
 
     分派留在 ``resolution`` 那一层而不是 ``activation_effect_events``：那个
     工厂拿不到 combat、也不该拿（法术结算归引擎），脱战侧对同一个 mode 直接
@@ -24,11 +24,16 @@ def item_cast_events(
     独立成模块只为 ``spell_resolution.py`` 的体积棘轮，逻辑仍只有这一处。
     """
 
-    return settler._spell_events(instance, combat, {
+    intent: dict[str, Any] = {
         "type": "cast_spell",
         "actor_id": actor_id,
         # 数据写的是目录条目的裸 id，intent 里的施法者身份是 ``spell:<id>``；
         # 命名空间的补全只在这里发生一次。
-        "spell_ref": f"spell:{effect['spell']}",
+        "spell_ref": f"spell:{entry['spell']}",
         "target_ids": [target_id],
-    }, rng, pay_cost=False)
+    }
+    declared = entry.get("slot_level")
+    if isinstance(declared, int) and not isinstance(declared, bool):
+        # 不新增 intent 键分支（fitness 的 intent_switch 只看字面量下标）。
+        intent = {**intent, "slot_level": declared}
+    return settler._spell_events(instance, combat, intent, rng, pay_cost=False)

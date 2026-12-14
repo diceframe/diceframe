@@ -1878,6 +1878,18 @@ export interface RulesetActivatableItem {
   name: string
   cost: string
   target: string
+  /** Spells this item can cast **right now** (IT-5b); absent for single-effect items. */
+  spells?: RulesetItemSpell[]
+  /** Declared spells that cannot be cast yet: no automation, no item placement, … */
+  spells_pending?: number
+}
+
+/** One castable spell on one item: the item prices it, the spell owns the reach. */
+export interface RulesetItemSpell {
+  spell: string
+  name: string
+  charge_cost: number
+  slot_level: number
 }
 
 export interface RulesetTreasureTable {

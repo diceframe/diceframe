@@ -481,7 +481,7 @@ def test_invalid_activation_declarations_fail_closed() -> None:
 
     cases = [
         (lambda a: a.__setitem__("cost", "reaction"), "cost must be action"),
-        (lambda a: a.__setitem__("target", "enemy"), "target must be self, ally or creature"),
+        (lambda a: a.__setitem__("target", "enemy"), "target must be self or ally"),
         (lambda a: a["effect"].__setitem__("mode", "damage"), "mode must be healing"),
         (lambda a: a["effect"].__setitem__("mode", ["healing"]), "mode must be healing"),
         (lambda a: a.__setitem__(

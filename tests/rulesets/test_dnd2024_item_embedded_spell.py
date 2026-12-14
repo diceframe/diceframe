@@ -1,4 +1,4 @@
-"""IT-5：物品代替角色施放法术（魔法飞弹魔杖）。
+"""IT-5 / IT-5b：物品代替角色施放法术（魔法飞弹魔杖）。
 
 四条要证明的事，对应四个不同的"能出错的地方"：
 
@@ -6,10 +6,10 @@
    第二遍（没有第二条 ``action.spent``、没有 ``spell.slot_spent``）；
 2. **形状** ：事件序列与 ``spell.cast`` 的键序逐字固定，法术排在
    ``item.activated`` 之前（效果在前、激活收尾在后，与其余三个 mode 一致）；
-3. **目标轴** ：``creature`` 只给 ``spell`` 用，射程取法术自己的 ``range``
-   而不是物品的触碰 5 尺；
+3. **目标轴** ：目标与射程来自**这一条法术**，不是物品的触碰 5 尺；物品数据
+   里不许再写 ``target``（写了就是第二份射程，必然漂）；
 4. **闭合面** ：没有机制的法术在**点击之前**被拒（结算按**下标**读
-   ``spell_effects``），脱战侧压根不提供这个 mode。
+   ``spell_effects``），脱战侧压根不提供这类物品。
 """
 
 from __future__ import annotations
@@ -77,8 +77,8 @@ def _wand(item_id: str = "wand_of_magic_missiles", **overrides: object) -> dict:
         "charges": {"max": 7},
         "recharge": {"on": "dawn", "amount": "1d6+1"},
         "activation": {
-            "cost": "action", "target": "creature", "charge_cost": 1,
-            "effect": {"mode": "spell", "spell": "magic_missile"},
+            "cost": "action",
+            "spells": [{"spell": "magic_missile", "charge_cost": 1}],
         },
     }
     item.update(overrides)
@@ -226,13 +226,14 @@ def _to_hero_turn(combat: Dnd2024CombatEngine, instance: GameInstance) -> None:
 def _activate(
     combat: Dnd2024CombatEngine, instance: GameInstance, *,
     target: str = "enemy:goblin-1", item_ref: str = WAND,
-    intent_id: str = "wand-1", rng: SequenceRng | None = None,
+    spell: str = "magic_missile", intent_id: str = "wand-1",
+    rng: SequenceRng | None = None,
 ) -> dict:
     return combat.resolve_intent(instance, {
         "intent_id": intent_id, "type": "activate_item",
         "expected_version": int(ruleset_runtime.state(instance)["version"]),
         "submitted_by": "gm", "actor_id": "player:gm",
-        "target_id": target, "item_ref": item_ref,
+        "target_id": target, "item_ref": item_ref, "spell": spell,
     }, rng or SequenceRng([1, 2, 3]))
 
 
@@ -325,7 +326,10 @@ def test_the_declared_charge_cost_is_charged_not_a_hardcoded_one() -> None:
     entities = runtime.load_bundle("en").entities
     entities["item"]["test_wand_heavy"] = _wand(
         "test_wand_heavy",
-        activation={**_wand()["activation"], "charge_cost": 2},
+        activation={
+            "cost": "action",
+            "spells": [{"spell": "magic_missile", "charge_cost": 2}],
+        },
     )
     _carry(runtime, instance, "gm", {HEAVY: 1})
     combat = _in_combat(runtime, instance)
@@ -382,8 +386,8 @@ def test_a_target_beyond_the_spells_range_is_refused() -> None:
     assert "120" in str(refused["error"])
 
 
-def test_the_dock_offers_enemy_targets_only_because_the_wand_needs_them() -> None:
-    """``creature`` 的物品要有一份含敌人的候选表，否则前端无从选。"""
+def test_the_dock_offers_enemy_targets_only_because_the_item_needs_them() -> None:
+    """法术物品要有一份含敌人的候选表，否则前端无从选。"""
 
     runtime, instance = _party()
     _carry(runtime, instance, "gm", {WAND: 1})
@@ -396,64 +400,85 @@ def test_the_dock_offers_enemy_targets_only_because_the_wand_needs_them() -> Non
 
     assert {row["target"] for row in dock["items"]} == {"creature"}
     assert "enemy:goblin-1" in {row["actor_id"] for row in dock["targets"]}
+    assert [row["spell"] for row in dock["items"][0]["spells"]] == ["magic_missile"]
 
 
-def test_only_a_spell_may_name_a_creature() -> None:
-    """其余三个 mode 声明 ``creature`` 一律拒：治疗药水不许治敌人。"""
+def test_a_potion_may_not_target_a_creature() -> None:
+    """单效果物品的目标轴只有 self / ally：治疗药水不许治敌人。"""
 
     item = _potion()
     item["activation"]["target"] = "creature"
 
     with pytest.raises(ItemActivationError) as caught:
         validate_activation_declaration(item)
-    assert "only for spell activation" in str(caught.value)
+    assert "must be self or ally" in str(caught.value)
+
+
+def test_a_spell_item_may_not_declare_an_item_target() -> None:
+    """目标与射程由每条法术自述：物品写 ``target`` 就是把射程抄成第二份。"""
+
+    item = _wand()
+    item["activation"]["target"] = "creature"
+
+    with pytest.raises(ItemActivationError) as caught:
+        validate_activation_declaration(item)
+    assert "decided by each spell" in str(caught.value)
 
 
 @pytest.mark.parametrize(
-    ("effect", "reason"),
+    ("entry", "reason"),
     [
         # 裸 id 之外的写法都不是目录键：带 ``spell:`` 前缀会查不到。
-        ({"mode": "spell", "spell": "spell:magic_missile"}, "must name a spell id"),
-        ({"mode": "spell", "spell": ""}, "must name a spell id"),
-        # 与 mode 不匹配的载荷：两轴同给也一样拒。
-        ({"mode": "spell", "spell": "magic_missile", "healing": "1d4"}, "payload"),
+        ({"spell": "spell:magic_missile", "charge_cost": 1}, "must name a spell id"),
+        ({"spell": "", "charge_cost": 1}, "must name a spell id"),
+        # 价格必须显式写：缺省成 1 或 0 都是替数据编一个价。
+        ({"spell": "magic_missile"}, "charge_cost must be a non-negative integer"),
+        ({"spell": "magic_missile", "charge_cost": -1}, "non-negative"),
+        ({"spell": "magic_missile", "charge_cost": 1, "effect": {}}, "unknown"),
     ],
 )
-def test_a_malformed_spell_payload_is_refused(effect: dict, reason: str) -> None:
+def test_a_malformed_spell_entry_is_refused(entry: dict, reason: str) -> None:
     item = _wand()
-    item["activation"]["effect"] = effect
+    item["activation"]["spells"] = [entry]
 
     with pytest.raises(ItemActivationError) as caught:
         validate_activation_declaration(item)
     assert reason in str(caught.value)
 
 
+def test_effect_and_spells_cannot_be_declared_together() -> None:
+    """两个来源都会写事件，读的一侧只能挑一个，另一个静默失效。"""
+
+    item = _wand()
+    item["activation"]["effect"] = {"mode": "healing", "healing": "2d4+2"}
+
+    with pytest.raises(ItemActivationError) as caught:
+        validate_activation_declaration(item)
+    assert "declares effect and spells" in str(caught.value)
+
+
 def test_a_spell_without_an_effect_is_refused_before_it_can_be_clicked() -> None:
     """结算按下标读 ``spell_effects``：没有机制的法术必须在激活前挡。
 
-    三层，缺一层就是一条"放行到点下去才炸"的路：加载期整包拒、动作坞不列、
-    直接提交也拒。动作坞那层最容易被漏——它是一条 ``continue``，删掉照样
-    能跑，只有"列出来了吗"能看见。
+    两条入口都要挡：动作坞不列（``spells`` 里没有它、``spells_pending`` 计数），
+    直接提交也拒。动作坞那层最容易被漏——它是一条 ``continue``，删掉照样能跑。
     """
 
     runtime, instance = _party()
-    _carry(runtime, instance, "gm", {WAND: 1})
-    combat = _in_combat(runtime, instance)
-
-    # 目录已经建好了才注入：这一条断的是"就算它进了包，也点不到"。
     bundle = runtime.load_bundle("en")
     bundle.entities["item"]["test_wand_unmapped"] = _wand(
         "test_wand_unmapped",
-        activation={**_wand()["activation"], "effect": {
-            "mode": "spell", "spell": "light",
-        }},
+        activation={
+            "cost": "action",
+            "spells": [{"spell": "light", "charge_cost": 1}],
+        },
     )
     _carry(runtime, instance, "gm", {UNMAPPED: 1})
+    combat = _in_combat(runtime, instance)
     assert "light" not in combat.catalog.spell_effects, "本用例的前提：light 没有机制"
 
     # 加载期**不**按效应表拒绝：`light` 是合法的法术 id，而"有没有机制"要由
-    # 带完整表的结算入口判。拿加载期的部分表去判，会把合法物品判死（大量用例
-    # 的 `catalog_bundle` 只塞一条效应）。
+    # 带完整表的结算入口判。
     validate_item_declarations(bundle)
 
     dock_rows = [
@@ -461,10 +486,9 @@ def test_a_spell_without_an_effect_is_refused_before_it_can_be_clicked() -> None
         if action["type"] == "activate_item"
     ]
     assert dock_rows == []
-    # 坞是投影，校验才是权威：直接提交必须给出同一条理由。
-    refused = _activate(combat, instance, item_ref=UNMAPPED)
+    refused = _activate(combat, instance, item_ref=UNMAPPED, spell="light")
     assert refused["ok"] is False, refused
-    assert "must name an automated spell" in str(refused["error"])
+    assert "not automated" in str(refused["error"])
 
 
 def test_a_typo_spell_id_is_refused_at_load() -> None:
@@ -474,29 +498,15 @@ def test_a_typo_spell_id_is_refused_at_load() -> None:
     bundle = runtime.load_bundle("en")
     bundle.entities["item"]["test_wand_typo"] = _wand(
         "test_wand_typo",
-        activation={**_wand()["activation"], "effect": {
-            "mode": "spell", "spell": "magic_missle",
-        }},
+        activation={
+            "cost": "action",
+            "spells": [{"spell": "magic_missle", "charge_cost": 1}],
+        },
     )
 
     with pytest.raises(ItemActivationError) as caught:
         validate_item_declarations(bundle)
-    assert "must name a spell in the bundle" in str(caught.value)
-
-
-def test_a_spell_that_needs_placement_is_refused() -> None:
-    """区域法术没有原点：合成出来的 intent 会让火球落在施法者脚下。"""
-
-    runtime = Dnd2024Runtime()
-    spell_effects = runtime.load_bundle("en").get(
-        "combat_catalog", "srd_combat_core",
-    )["spell_effects"]
-    item = _wand()
-    item["activation"]["effect"] = {"mode": "spell", "spell": "fireball"}
-
-    with pytest.raises(ItemActivationError) as caught:
-        validate_activation_declaration(item, spell_effects=spell_effects)
-    assert "cannot place" in str(caught.value)
+    assert "is not in the bundle" in str(caught.value)
 
 
 def test_the_wand_has_no_exploration_activation() -> None:
@@ -517,6 +527,7 @@ def test_the_wand_has_no_exploration_activation() -> None:
         "intent_id": "wand-out-of-combat", "type": "exploration.activate_item",
         "expected_version": version, "submitted_by": "gm",
         "actor_id": "player:gm", "target_id": "player:gm", "item_ref": WAND,
+        "spell": "magic_missile",
     }, SequenceRng([]))
     assert refused["ok"] is False, refused
     assert "no exploration-safe activation effect" in str(refused["error"])
@@ -563,7 +574,7 @@ def test_a_long_rest_rolls_the_wand_back_up() -> None:
 
 
 def test_the_packaged_wand_declares_seven_charges_of_magic_missile() -> None:
-    """数据文件本身：非普通、非消耗、7 充能、黎明 1d6+1、动作、打任何生物。"""
+    """数据文件本身：非普通、非消耗、7 充能、黎明 1d6+1、动作、一条法术一次充能。"""
 
     runtime = Dnd2024Runtime()
     bundle = runtime.load_bundle("en")
@@ -572,18 +583,14 @@ def test_the_packaged_wand_declares_seven_charges_of_magic_missile() -> None:
     assert item["consumable"] is False
     assert item["charges"] == {"max": 7}
     assert item["recharge"] == {"on": "dawn", "amount": "1d6+1"}
-    declaration = validate_activation_declaration(
-        item, spell_effects=bundle.get(
-            "combat_catalog", "srd_combat_core",
-        )["spell_effects"],
-    )
+    declaration = validate_activation_declaration(item)
     assert declaration == {
         "cost": "action",
         "target": "creature",
-        "charge_cost": 1,
-        "effect": {"mode": "spell", "spell": "magic_missile"},
+        "spells": [{"spell": "magic_missile", "charge_cost": 1}],
+        "charge_cost": None,
     }
-    assert deepcopy(item["activation"]["effect"]) == declaration["effect"]
+    assert deepcopy(item["activation"]["spells"]) == declaration["spells"]
 
 def test_the_field_engine_offers_no_spell_item_and_refuses_one() -> None:
     """``activate_item`` 脱战走的字段引擎同样不能放法术：不列表、直接交也拒。"""
@@ -671,14 +678,16 @@ def test_a_beneficial_item_spell_requires_an_allied_target() -> None:
     combat = _in_combat(runtime, instance)
     runtime.load_bundle("en").entities["item"]["test_wand_cure"] = _wand(
         "test_wand_cure",
-        activation={**_wand()["activation"], "effect": {
-            "mode": "spell", "spell": "cure_wounds",
-        }},
+        activation={
+            **_wand()["activation"],
+            "spells": [{"spell": "cure_wounds", "charge_cost": 1}],
+        },
     )
     _carry(runtime, instance, "gm", {"item:test_wand_cure": 1})
 
     refused = _activate(
         combat, instance, item_ref="item:test_wand_cure", target="enemy:goblin-1",
+        spell="cure_wounds",
     )
 
     assert refused["ok"] is False, refused
@@ -693,15 +702,16 @@ def test_an_item_healing_spell_survives_a_caster_without_a_spell_ability() -> No
     combat = _in_combat(runtime, instance)
     runtime.load_bundle("en").entities["item"]["test_wand_cure"] = _wand(
         "test_wand_cure",
-        activation={**_wand()["activation"], "effect": {
-            "mode": "spell", "spell": "cure_wounds",
-        }},
+        activation={
+            **_wand()["activation"],
+            "spells": [{"spell": "cure_wounds", "charge_cost": 1}],
+        },
     )
     _carry(runtime, instance, "gm", {"item:test_wand_cure": 1})
 
     result = _activate(
         combat, instance, item_ref="item:test_wand_cure", target="player:ally",
-        rng=SequenceRng([4, 4]),
+        spell="cure_wounds", rng=SequenceRng([4, 4]),
     )
 
     _applied(combat, instance, result)

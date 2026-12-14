@@ -389,9 +389,10 @@ class Dnd2024FieldMixin:
                 FIELD_ACTION_UNSUPPORTED,
                 "reaction activations are not available out of combat",
             )
-        if declaration is not None and str(
-            (declaration.get("effect") or {}).get("mode") or ""
-        ) == "spell":
+        if declaration is not None and (
+            declaration.get("spells")
+            or str((declaration.get("effect") or {}).get("mode") or "") == "spell"
+        ):
             # 物品施法走战斗结算（目标规则、掩体、先攻内的动作经济）；脱战
             # 这条路径没有战斗引擎的目标校验，不能在这里悄悄放出一发法术。
             raise _FieldRefusal(

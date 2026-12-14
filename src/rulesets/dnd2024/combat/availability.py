@@ -915,6 +915,7 @@ class CombatAvailabilityMixin:
                 instance, actor["actor_id"], item_ref,
             ),
             spell_effects=self.catalog.spell_effects,
+            spell_catalog=self.spells,
         )
 
     def _light_extra_attack_rows(

@@ -32,6 +32,7 @@ from ..items.charges import (
     charges_of,
     validate_charges_declaration,
 )
+from .availability_items import build_item_row
 from .primitives import slot_available
 
 
@@ -43,6 +44,7 @@ def project_item_activation_rows(
     form_item_mode: Callable[[str], str],
     *,
     spell_effects: Mapping[str, Any] | None = None,
+    spell_catalog: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Return one dock row per carried instance the actor may activate now."""
 
@@ -51,7 +53,8 @@ def project_item_activation_rows(
     attuned_base = attuned_refs(canonical)
     items: list[dict[str, Any]] = []
     for entry in sorted(owned, key=lambda row: (row["item_ref"], row["instance_id"])):
-        if int(entry.get("qty", 0) or 0) < 1:
+        count = int(entry.get("qty", 0) or 0)
+        if count < 1:
             continue
         item_ref = str(entry["item_ref"])
         instance_id = str(entry.get("instance_id") or "")
@@ -61,9 +64,7 @@ def project_item_activation_rows(
         if not isinstance(item, dict):
             continue
         try:
-            declaration = validate_activation_declaration(
-                item, spell_effects=spell_effects,
-            )
+            declaration = validate_activation_declaration(item)
             validate_consumable_declaration(item)
             maximum = validate_charges_declaration(item)
         except (ItemActivationError, ChargesError):
@@ -77,21 +78,17 @@ def project_item_activation_rows(
             instance_id in attuned_inst if instance_id else item_ref in attuned_base
         ):
             continue
-        charge_cost = declaration.get("charge_cost")
-        if maximum is not None:
-            if charge_cost is None:
-                continue
-            current = charges_of(canonical, instance_id or item_ref)
-            if current is None or current < int(charge_cost):
-                continue
-        elif charge_cost is not None:
-            continue
-        items.append({
-            "item_ref": item_ref,
-            "instance_id": instance_id,
-            "item_target": target_for_instance(item_ref, instance_id),
-            "name": str(item.get("name") or item_ref),
-            "cost": cost,
-            "target": declaration["target"],
-        })
+        row = build_item_row(
+            item=item, item_ref=item_ref, instance_id=instance_id,
+            item_target=target_for_instance(item_ref, instance_id),
+            cost=cost, declaration=declaration, maximum=maximum,
+            current=(
+                charges_of(canonical, instance_id or item_ref)
+                if maximum else None
+            ),
+            count=count, spell_effects=spell_effects or {},
+            spell_catalog=spell_catalog or {},
+        )
+        if row is not None:
+            items.append(row)
     return items

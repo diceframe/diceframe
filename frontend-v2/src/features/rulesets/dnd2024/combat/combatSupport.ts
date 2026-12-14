@@ -46,6 +46,49 @@ export function explorationItemPayload(
   }
 }
 
+export type ItemSpellRow = {
+  spell: string
+  name?: string
+  charge_cost: number
+  slot_level?: number
+}
+
+// Which spells this item can cast *right now*: the server already dropped the
+// ones without automation, the ones an item cannot place, and the ones this
+// many charges cannot pay for, and counted them in `spells_pending`.
+export function itemSpells(
+  item: { spells?: ItemSpellRow[] } | null | undefined,
+): ItemSpellRow[] {
+  return item?.spells || []
+}
+
+export function itemSpellFor(
+  item: { spells?: ItemSpellRow[] } | null | undefined, ref: string | null | undefined,
+): ItemSpellRow | null {
+  return itemSpells(item).find(row => row.spell === ref) || null
+}
+
+// The payload both engines expect.  `spell` is only sent when there is one: a
+// potion that received `spell` would look like it could choose, and the server
+// refuses that on purpose.
+export function itemActivationPayload(input: {
+  type: string
+  actorId: string
+  itemRef: string
+  needsTarget: boolean
+  targetId?: string | null
+  spell?: string | null
+}): Record<string, unknown> | null {
+  if (!input.itemRef) return null
+  if (input.needsTarget && !input.targetId) return null
+  const payload: Record<string, unknown> = {
+    type: input.type, actor_id: input.actorId, item_ref: input.itemRef,
+  }
+  if (input.spell) payload.spell = input.spell
+  if (input.needsTarget && input.targetId) payload.target_id = input.targetId
+  return payload
+}
+
 export function localizedTerm(value: unknown, locale: string): string {
   const raw = String(value || '')
   const key = raw.trim().toLowerCase().replace(/[\s-]+/g, '_')

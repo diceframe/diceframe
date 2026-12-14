@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "staff_of_the_magi",
+  "source_ref": "dmg-2024:treasure:staff-of-the-magi",
+  "automation_level": "guided",
+  "item_type": "staff",
+  "rarity": "legendary",
+  "requires_attunement": true,
+  "charges": { "max": 50 },
+  "recharge": { "on": "dawn", "amount": "4d6+2" },
+  "activation": {
+    "cost": "action",
+    "spells": [
+      { "spell": "arcane_lock", "charge_cost": 0 },
+      { "spell": "detect_magic", "charge_cost": 0 },
+      { "spell": "enlarge_reduce", "charge_cost": 0 },
+      { "spell": "light", "charge_cost": 0 },
+      { "spell": "mage_hand", "charge_cost": 0 },
+      { "spell": "protection_from_evil_and_good", "charge_cost": 0 },
+      { "spell": "flaming_sphere", "charge_cost": 2 },
+      { "spell": "invisibility", "charge_cost": 2 },
+      { "spell": "knock", "charge_cost": 2 },
+      { "spell": "web", "charge_cost": 2 },
+      { "spell": "dispel_magic", "charge_cost": 3 },
+      { "spell": "ice_storm", "charge_cost": 4 },
+      { "spell": "wall_of_fire", "charge_cost": 4 },
+      { "spell": "passwall", "charge_cost": 5 },
+      { "spell": "telekinesis", "charge_cost": 5 },
+      { "spell": "conjure_elemental", "charge_cost": 7 },
+      { "spell": "fireball", "charge_cost": 7, "slot_level": 7 },
+      { "spell": "lightning_bolt", "charge_cost": 7, "slot_level": 7 },
+      { "spell": "plane_shift", "charge_cost": 7 }
+    ]
+  }
+}

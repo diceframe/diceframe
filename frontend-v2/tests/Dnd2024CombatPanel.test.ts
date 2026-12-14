@@ -123,6 +123,31 @@ function explorationItemResponse() {
   return result
 }
 
+function spellItemResponse() {
+  const result = response('active') as any
+  result.available_actions.push({
+    type: 'activate_item', label: 'Use an item', actor_id: 'player:gm', expected_version: 1,
+    items: [{
+      item_ref: 'item:staff_of_the_magi', name: 'Staff of the Magi', cost: 'action',
+      target: 'creature',
+      // 服务端只投影"现在能点"的两条；其余 17 条按条数进入 `spells_pending`。
+      spells: [
+        { spell: 'invisibility', name: 'Invisibility', charge_cost: 2, slot_level: 2 },
+        { spell: 'dispel_magic', name: 'Dispel Magic', charge_cost: 3, slot_level: 3 },
+      ],
+      spells_pending: 17,
+    }],
+    targets: [{
+      actor_id: 'player:gm', kind: 'player', side: 'party', name: 'Guardian',
+      hp: 8, max_hp: 12, position: 0,
+    }, {
+      actor_id: 'player:ally', kind: 'player', side: 'party', name: 'Briar',
+      hp: 12, max_hp: 12, position: 5,
+    }],
+  })
+  return result
+}
+
 function explorationResponse(availableSlotLevels: number[] = [1, 2]) {
   const result = response('active') as any
   result.available_actions = [{
@@ -754,6 +779,38 @@ describe('D&D 2024 combat panel', () => {
     await unavailableCard.find('select').setValue('spell:cure_wounds')
     expect(unavailable.get('.dock-confirm').attributes('disabled')).toBeDefined()
     unavailable.unmount()
+  })
+
+  it('submits the chosen spell for a staff and states how many are still pending', async () => {
+    mocks.fetch.mockResolvedValue(spellItemResponse())
+    const wrapper = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+    const card = await openTile(wrapper, 'item')
+    // 三个下拉：物品、落点、法术。少一个就说明"选不了法术"或"选不了目标"。
+    const selects = card.findAll('select')
+    expect(selects).toHaveLength(3)
+    const options = selects[2]!.findAll('option')
+    expect(options).toHaveLength(2)
+    expect(options[1]!.text()).toContain('Dispel Magic')
+    expect(options[1]!.text()).toContain('charges')
+    // 只投影了 2 条、却还剩 17 条：这件事必须写在界面上，否则法杖看起来
+    // 只有两个法术，与实物不符。
+    expect(card.text()).toContain('17')
+    expect(card.text()).toContain('not automated yet')
+
+    await selects[2]!.setValue('dispel_magic')
+    await selects[1]!.setValue('player:ally')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'activate_item', actor_id: 'player:gm',
+      item_ref: 'item:staff_of_the_magi', spell: 'dispel_magic', target_id: 'player:ally',
+    })
+    wrapper.unmount()
   })
 
   it('submits a self item using only the server-declared ref', async () => {

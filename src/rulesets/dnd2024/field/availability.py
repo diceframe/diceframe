@@ -29,12 +29,14 @@ def _item_field_allowed(engine: Any, item_ref: Any) -> bool:
     if not isinstance(item, dict):
         return False
     try:
-        declaration = validate_activation_declaration(
-            item, spell_effects=engine.catalog.spell_effects,
-        )
+        declaration = validate_activation_declaration(item)
     except ItemActivationError:
         return False
     if declaration is None or str(declaration.get("cost") or "") == "reaction":
+        return False
+    if declaration.get("spells"):
+        # 物品施法走战斗结算（目标规则、掩体、先攻内的动作经济）；脱战
+        # 这条路径没有战斗引擎的目标校验，不能在这里悄悄放出一发法术。
         return False
     return str((declaration.get("effect") or {}).get("mode") or "") != "spell"
 
