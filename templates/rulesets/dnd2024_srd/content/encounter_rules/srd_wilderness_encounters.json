@@ -23,7 +23,7 @@
             4
           ],
           "id": "deer_crossing",
-          "premise": "A doe steps out of the fern and stands in the road, deciding whether you are worse than the trees.",
+          "premise": "A doe steps out of the fern and stands in the road, deciding whether you are worse than the trees. The rest of the herd is still in cover behind her and the wind is in your face, so they have not winded you yet. Wave them off and they go; go in for one and you are hunting, which costs the afternoon and teaches the wood that this road is worth watching (Survival DC 12 to get within bowshot of the herd).",
           "present": [
             {
               "creature": "deer",
@@ -34,10 +34,10 @@
         {
           "roll": [
             5,
-            9
+            10
           ],
           "id": "wolf_carcass",
-          "premise": "A carcass has dragged them out of the treeline, and the herd they were stalking has not gone far.",
+          "premise": "A carcass has dragged them out of the treeline, and the herd they were stalking has not gone far. The kill is two days old and they are still working it, heads down and spread out along the draw. A wide detour costs an hour of walking; come down on them now and you get the first round, but the pack is between you and the trail.",
           "present": [
             {
               "creature": "wolf",
@@ -45,7 +45,7 @@
             }
           ],
           "again": {
-            "premise": "The pack has a leader now, and it is not a wolf.",
+            "premise": "The pack has a leader now, and it is not a wolf. It came down out of the high ground for the carcass and stayed for the road.",
             "present": [
               {
                 "creature": "dire-wolf",
@@ -60,11 +60,11 @@
         },
         {
           "roll": [
-            10,
-            13
+            11,
+            14
           ],
           "id": "web_choked_hollow",
-          "premise": "Web-choked hollow strung between two trunks, and the webs are fresh.",
+          "premise": "Web-choked hollow strung between two trunks, and the webs are fresh. Strands at knee height are thick enough to hold a person, and something behind the curtain is moving without any hurry at all. Read the anchor lines and you can go over the hollow's lip above the webbing (Survival DC 13); cut straight through and the nest comes down on you from both trunks.",
           "present": [
             {
               "creature": "giant-wolf-spider",
@@ -74,11 +74,11 @@
         },
         {
           "roll": [
-            14,
-            17
+            15,
+            18
           ],
           "id": "sow_and_young",
-          "premise": "A sow with young: she charges before she counts.",
+          "premise": "A sow with young: she charges before she counts. The young are between her and the water and she has already decided what you are, so the next few steps are the ones that matter. Back out of her line and you lose ten minutes of road; stand your ground and she commits, and the sounder behind her commits with her.",
           "present": [
             {
               "creature": "boar",
@@ -88,11 +88,11 @@
         },
         {
           "roll": [
-            18,
-            21
+            19,
+            22
           ],
           "id": "canopy_empties",
-          "premise": "The canopy empties all at once, and the quiet afterwards is worse.",
+          "premise": "The canopy empties all at once -- birds up, then bats, then nothing, and the quiet afterwards is worse. Whatever moved them is low and ahead of you, and the game trail bends through exactly where the noise stopped. Circle wide and pay for it in road, or walk in with your eyes up and let them come.",
           "present": [
             {
               "creature": "swarm-of-bats",
@@ -106,11 +106,11 @@
         },
         {
           "roll": [
-            22,
-            26
+            23,
+            28
           ],
           "id": "goblin_patrol",
-          "premise": "A patrol arguing over a crate that is not theirs.",
+          "premise": "A patrol arguing over a crate that is not theirs. They are all talking at once over the one crate, and the argument has run long enough that nobody is watching the road behind it. Their tracks lead back the way you came, to a cart that stopped without unloading. Slip past on the downhill side, or walk in and take the crate's side of the argument.",
           "present": [
             {
               "creature": "goblin-warrior",
@@ -118,7 +118,7 @@
             }
           ],
           "again": {
-            "premise": "They found someone to give the orders.",
+            "premise": "They found someone to give the orders. The crate is open now and the argument is over what to do with what was in it.",
             "present": [
               {
                 "creature": "goblin-boss",
@@ -133,11 +133,11 @@
         },
         {
           "roll": [
-            27,
-            30
+            29,
+            32
           ],
           "id": "bear_at_meal",
-          "premise": "It already has a meal and does not want to share.",
+          "premise": "It already has a meal and does not want to share. The kill is a day old and half eaten, and the bear is lying between it and the water where the trail has to pass. Give it the trail and lose half an hour going around; take the trail and it stands up to see how serious you are.",
           "present": [
             {
               "creature": "black-bear",
@@ -147,11 +147,11 @@
         },
         {
           "roll": [
-            31,
-            34
+            33,
+            36
           ],
           "id": "axe_beak_line",
-          "premise": "They run in a line, and the line does not stop.",
+          "premise": "They run in a line, and the line does not stop. The whole line at a dead sprint down the game trail, and they will not break for a person standing in it. Get off the trail or be knocked off it; the line only turns for something larger than the birds in it (Nature DC 11 to read the trail they are running and step to the right side).",
           "present": [
             {
               "creature": "axe-beak",
@@ -161,11 +161,11 @@
         },
         {
           "roll": [
-            35,
-            38
+            37,
+            40
           ],
           "id": "sprite_bargain",
-          "premise": "Small watchers who would rather bargain than bleed.",
+          "premise": "Small watchers who would rather bargain than bleed. They keep to the fern line and all speak at once, offering passage for something small: a coin, a name, a promise not to look up. Refuse and they follow you for the rest of the day -- out of sight, and generous with anything that happens to be true.",
           "present": [
             {
               "creature": "sprite",
@@ -175,11 +175,11 @@
         },
         {
           "roll": [
-            39,
-            42
+            41,
+            44
           ],
           "id": "panther_stillness",
-          "premise": "Nothing moves, which is the warning.",
+          "premise": "Nothing moves, which is the warning. No birds, no insects, and the light through the leaves has not shifted in a while. It is above the trail on a limb it has used before, and it will hold until you are under it: walk through slowly and it watches you go, run and it drops.",
           "present": [
             {
               "creature": "panther",
@@ -189,11 +189,11 @@
         },
         {
           "roll": [
-            43,
-            46
+            45,
+            48
           ],
           "id": "constrictor_undergrowth",
-          "premise": "Something heavy shifts in the undergrowth and stops when you stop.",
+          "premise": "Something heavy shifts in the undergrowth and stops when you stop. It matches you twice, then does not, and each time it is closer to the trail's edge. Keep the same rhythm and it takes you at the bend where the brush is thickest; break the pattern and it has to come out into the open, where it is slow.",
           "present": [
             {
               "creature": "constrictor-snake",
@@ -203,11 +203,11 @@
         },
         {
           "roll": [
-            47,
-            50
+            49,
+            52
           ],
           "id": "fungus_patch",
-          "premise": "A patch of colour where nothing should grow.",
+          "premise": "A patch of colour where nothing should grow. The spores hang in air that has not moved all morning, and the ground inside the patch is bare to the root. Around it is a quarter hour of extra road; through it is one breath for every stride you take there (Constitution DC 12 to hold your breath across, or cough blood for the rest of the day).",
           "present": [
             {
               "creature": "violet-fungus",
@@ -217,11 +217,11 @@
         },
         {
           "roll": [
-            51,
-            54
+            53,
+            56
           ],
           "id": "venomous_hiss",
-          "premise": "A hiss from the leaf litter, low and unhurried.",
+          "premise": "A hiss from the leaf litter, low and unhurried. One, maybe two of them, already half-coiled between the roots where the litter is deepest, and they strike at whatever comes within a stride. The far edge of the trail is the cheap way past; the near edge is where the litter is, and the litter is where they are.",
           "present": [
             {
               "creature": "giant-venomous-snake",
@@ -231,11 +231,11 @@
         },
         {
           "roll": [
-            55,
-            59
+            57,
+            62
           ],
           "id": "goblin_wolf_hunt",
-          "premise": "Goblins and their wolves, hunting the same trail you are on.",
+          "premise": "Goblins and their wolves, hunting the same trail you are on. Their sign is a day old and going your way, and the wolves range ahead of the goblins rather than behind them, which means whatever they are hunting is between you and them. Keep off the trail and you may pass for a corpse; get ahead of them and you are the hunt.",
           "present": [
             {
               "creature": "goblin-warrior",
@@ -249,11 +249,11 @@
         },
         {
           "roll": [
-            60,
-            63
+            63,
+            66
           ],
           "id": "silent_owl",
-          "premise": "It has been following the party for an hour and has stopped pretending otherwise.",
+          "premise": "It has been following the party for an hour and has stopped pretending otherwise. It moves when you move and settles when you stop, always a little nearer, and it has not once gone for the mice in the fern. Either something sent it, or something is using it to keep the road counted.",
           "present": [
             {
               "creature": "giant-owl",
@@ -263,11 +263,11 @@
         },
         {
           "roll": [
-            64,
-            67
+            67,
+            70
           ],
           "id": "shrieking_wood",
-          "premise": "A shriek, then an answering shriek from further off.",
+          "premise": "A shriek, then an answering shriek from further off. The patch is waist-high and the colour of old bone, and the answers run in a line away from the road rather than toward it. Follow them and they mark a trail for whatever else is listening; go around and the shrieking follows you along the treeline for a mile.",
           "present": [
             {
               "creature": "shrieker-fungus",
@@ -277,11 +277,11 @@
         },
         {
           "roll": [
-            68,
-            70
+            71,
+            73
           ],
           "id": "blink_dog",
-          "premise": "There, then not there, then closer.",
+          "premise": "There, then not there, then closer. It comes in jumps you can almost see, and each jump costs it nothing. It is not hunting yet, it is deciding whether the pack is worth calling: stand still in the open and it circles, break for the treeline and it commits.",
           "present": [
             {
               "creature": "blink-dog",
@@ -291,11 +291,11 @@
         },
         {
           "roll": [
-            71,
-            74
+            74,
+            77
           ],
           "id": "brown_bear_territory",
-          "premise": "Territory, not hunger: it stands up to be counted.",
+          "premise": "Territory, not hunger: it stands up to be counted. The claw marks on the nearest trunk are at your own height and this is the third marked trunk in a mile. Back out the way you came and lose the afternoon, or go on and be in its ground until the far ridge.",
           "present": [
             {
               "creature": "brown-bear",
@@ -305,11 +305,11 @@
         },
         {
           "roll": [
-            75,
-            79
+            78,
+            83
           ],
           "id": "ford_washed_out",
-          "premise": "The ford is gone. The water is waist-deep, still rising, and the next crossing is a day upstream.",
+          "premise": "The ford is gone. The water is waist-deep, still rising, and the next crossing is a day upstream. The old track runs into it on both banks, so this is the road and the road is under water: wait for it to drop and lose the day, or take it roped and pay for it in cold, wet gear and whatever the mules were carrying (Athletics DC 13 to cross with a line, and everything that goes in stays wet).",
           "minutes": 240,
           "outcomes": [
             {
@@ -324,19 +324,19 @@
         },
         {
           "roll": [
-            80,
-            84
+            84,
+            88
           ],
           "id": "charcoal_burners",
-          "premise": "A charcoal burner's camp, the fire still warm, the family gone into the trees until you have passed."
+          "premise": "A charcoal burner's camp, the fire still warm, the family gone into the trees until you have passed. The clamp is still smoking, the cart is loaded, and there is a dog somewhere in the trees that has not decided about you. Wait them out and lose an hour, or leave something by the fire and go on with the dog watching you leave."
         },
         {
           "roll": [
-            85,
-            88
+            89,
+            92
           ],
           "id": "roadside_shrine",
-          "premise": "A shrine of the road god stands where two tracks meet, its offering bowl dry and its paint weathered to nothing.",
+          "premise": "A shrine of the road god stands where two tracks meet, its offering bowl dry and its paint weathered to nothing. Both tracks are rutted and both have been used this week, and the shrine's stone is newer than the road it stands on. Leave an offering and the crossing is marked as met; take from the bowl and the road remembers your face.",
           "outcomes": [
             {
               "type": "world_op",
@@ -350,20 +350,11 @@
         },
         {
           "roll": [
-            89,
-            92
-          ],
-          "id": "clay_road",
-          "premise": "Rain comes sideways for an hour and turns the track to clay. Everything takes longer than it should.",
-          "minutes": 120
-        },
-        {
-          "roll": [
             93,
             96
           ],
           "id": "merchant_caravan",
-          "premise": "A merchant caravan bound the other way, mules head-down, drivers watching your hands rather than your faces."
+          "premise": "A merchant caravan bound the other way, mules head-down, drivers watching your hands rather than your faces. Six wagons, a guarded tone, and a price list that starts high because they have decided you are the reason the road is bad. They will trade, and for the right coin they will tell you what is on the road ahead and which of it is worth believing."
         },
         {
           "roll": [
@@ -371,7 +362,7 @@
             100
           ],
           "id": "crossroads_gallows",
-          "premise": "A gallows at the crossroads with a man still on it, and nobody has cut him down.",
+          "premise": "A gallows at the crossroads with a man still on it, and nobody has cut him down. The rope is new, the man is not, and the birds have had a week with him while the roads stayed empty. Cut him down and the crossroads has a story by nightfall; leave him and the road has a warning that was not meant for him.",
           "outcomes": [
             {
               "type": "world_op",
