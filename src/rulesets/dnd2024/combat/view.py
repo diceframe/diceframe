@@ -11,10 +11,12 @@ from src.engine.modules import ruleset_runtime
 from src.rulesets.dnd2024.features import CombatCapabilityView
 from ..character.builder import ability_modifier
 from ..character.derivation import derive_armor_class
+from ..character.pact_weapon import carried_pact_weapon_ref
 from ..forms import (
     FormState, FormStateError, StatPanel, assume_form, inactive_refs_for,
     merged_refs_for, panel_from_view, restrictions,
 )
+from src.rulesets.dnd2024.features.attack_declarations import PACT_OF_THE_BLADE
 from src.rulesets.dnd2024.features.combat import martial_arts_profile
 from src.rulesets.dnd2024.features.resources import (
     OVERCHANNEL_FEATURE_ID,
@@ -665,6 +667,15 @@ class CombatViewMixin:
                 character.get("proficiencies", {}).get("weapon_category_refs") or []
             ),
             "equipment_refs": list(character.get("equipment", {}).get("item_refs") or []),
+            # Pact of the Blade 的绑定是角色卡事实（`ruleset_character.pact_weapon`）。
+            # 投影的是"还在装备清单里"的那个 ref：卖出或丢弃之后 Cha、熟练与
+            # 类型选择必须同时消失，而不是等下一次协调才发现。同一个判断里也
+            # 要求特性还在——升级时换掉这条祈唤，残留的绑定不该继续生效。
+            "pact_weapon_ref": (
+                carried_pact_weapon_ref(character)
+                if self.features.has_feature(character, PACT_OF_THE_BLADE)
+                else ""
+            ),
             "spell_refs": casting["spell_refs"],
             "class_spell_refs": casting["class_spell_refs"],
             "slots": deepcopy(class_magic.get("slots_current") or {}),
@@ -873,6 +884,7 @@ class CombatViewMixin:
         benefitting = {
             str(ref) for ref in actor.get("martial_arts_weapon_refs") or []
         }
+        bonded = str(actor.get("pact_weapon_ref") or "")
         result = []
         for ref in actor["equipment_refs"]:
             weapon_id = str(ref).removeprefix("item:")
@@ -891,6 +903,16 @@ class CombatViewMixin:
                         damage_die=str(actor.get("martial_arts_die") or ""),
                         ability_choice=actor.get("unarmed_ability_choice") or (),
                     )
+                if bonded and str(ref) == bonded:
+                    # 契约刃：魅力**可以**替代力量/敏捷，不是必须。V1 与 Martial
+                    # Arts 同一条口径——给出候选项，由 `attack_ability()` 取修正
+                    # 值最高者；因为 Cha 不会比 Str/Dex 更差，这等价于"用魅力"，
+                    # 却不需要在意图里加一个开关，也不会让客户端传 modifier 进来。
+                    profile = {
+                        **profile,
+                        "ability_choice": ["str", "dex", "cha"],
+                        "pact_weapon": True,
+                    }
                 result.append(profile)
         unarmed = self._unarmed_strike(actor)
         if unarmed is not None:

@@ -377,6 +377,11 @@ BRUTAL_STRIKE = AttackDeclaration("brutal_strike", "brutal_strike")
 SACRED_WEAPON = AttackDeclaration("sacred_weapon", "activate_sacred_weapon")
 LIGHT_EXTRA_ATTACK = AttackDeclaration("light_extra_attack", "light_extra_attack")
 
+#: Pact of the Blade 的两处词汇。战斗层只认这两个名字，不写字符串：特性 id
+#: 属于特性目录，伤害类型字段属于攻击意图，两边都由这里说一次。
+PACT_OF_THE_BLADE = "pact_of_the_blade"
+PACT_WEAPON_DAMAGE_KEY = "pact_weapon_damage"
+
 ATTACK_DECLARATIONS = {
     row.id: row
     for row in (

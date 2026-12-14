@@ -199,6 +199,11 @@ KIND_HANDLERS: dict[str, KindHandler] = {
     "disengage": KindHandler(resolve=effects.basic_action),
     "temp_hp": KindHandler(resolve=effects.temp_hp),
     "invisible": KindHandler(resolve=effects.invisible),
+    # F34a：绑定一把已经拥有的近战武器。合法性由武器本身与角色持有清单回答，
+    # 所以校验挂在 handler 上，而不是在 capability 声明里写四种拒绝理由。
+    "bind_pact_weapon": KindHandler(
+        resolve=effects.bind_pact_weapon, validate=effects.validate_pact_weapon_bind,
+    ),
     "resistance_all": KindHandler(resolve=effects.resistance_all),
     "quivering_palm_end": KindHandler(
         resolve=effects.quivering_palm_end, validate=effects.validate_quivering_palm_end,

@@ -57,6 +57,7 @@ class CombatValidationAttackMixin:
         ) -> None:
             ...
         _validate_sacred_weapon: Any
+        _validate_pact_weapon_damage: Any
         _declared_action: Any
         _multiattack_parts: Any
         _attack_check_mode: Any
@@ -519,6 +520,7 @@ class CombatValidationAttackMixin:
         self._validate_loading(combat, actor, intent, weapon)
         self._validate_lucky_spend(instance, intent, actor)
         self._validate_sacred_weapon(intent, actor, weapon, combat)
+        self._validate_pact_weapon_damage(intent, actor, weapon)
         distance = self._distance(combat, actor["actor_id"], target_id)
         normal_range = int(weapon.get("thrown_range") or weapon.get("range", 5))
         long_range = int(weapon.get("long_range") or normal_range)

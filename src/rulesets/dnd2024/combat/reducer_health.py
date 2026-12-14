@@ -6,6 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
+from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
 from src.rulesets.events import EventBatchError
 
 from .primitives import trait_ids, RELENTLESS_RAGE_DECISION
@@ -144,6 +145,7 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
                     conditions["dead"] = {"source": "damage_at_zero_hp"}
                     conditions.pop("unconscious", None)
                     clear_attunement_on_death(character)
+                    clear_pact_weapon(character)
         elif delta > 0:
             conditions.pop("unconscious", None)
             conditions.pop("stable", None)
@@ -228,8 +230,9 @@ def _reduce_death_save_resolved(
     if event.get("dead"):
         character["conditions"]["dead"] = {"source": "death_saves"}
         character["conditions"].pop("unconscious", None)
-        # 死亡终止全部同调；复活不会把绑定还回来。
+        # 死亡终止全部同调与契约刃绑定；复活不会把它们还回来。
         clear_attunement_on_death(character)
+        clear_pact_weapon(character)
 
 
 HEALTH_HANDLERS: dict[str, EventHandler] = {
