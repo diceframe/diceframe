@@ -51,8 +51,14 @@ SOURCE = ROOT / "src/rulesets/dnd2024"
 #: 带机制的条目数。只许涨：删特性或改 id 都要显式下调这一行。
 BASELINE_WIRED = 137
 
-#: 声明了但引擎不认的机制（``invocation_effect_status`` != complete）。
-BLOCKING_STATUS = {"guided": "effect_not_implemented"}
+#: 声明了但引擎不认的机制（``invocation_effect_status`` != complete）。两种状态
+#: 在运行时是同一句话：`option_pool._option_reasons` 对 guided 与 not_automated
+#: 都返回 ``effect_not_implemented``。账本若只认 guided，就会把"面板拒绝"的选项
+#: 记成"可选"，供需表于是好看而失真。
+BLOCKING_STATUS = {
+    "guided": "effect_not_implemented",
+    "not_automated": "effect_not_implemented",
+}
 
 
 @dataclass(frozen=True)

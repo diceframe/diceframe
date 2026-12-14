@@ -146,24 +146,27 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     choice = parent.choice
     assert choice.count_track == POOL
     assert choice.replace_per_level == 1
-    assert len(choice.enabled_options) == 9
+    assert len(choice.enabled_options) == 17
     levels = {
         ref[len("feature:"):]: resolver.catalog.features_by_key[
             (WARLOCK, ref[len("feature:"):])
         ].minimum_level
         for ref in choice.enabled_options
     }
-    # SRD 只给 Eldritch Mind 与 Armor of Shadows 之外的四项写了 "Level 2+
-    # Warlock"，Witch Sight 是 15 级；这两条原文没有前置行，1 级就能选。
+    # SRD 只有 Eldritch Mind 与 Armor of Shadows 没写 "Prerequisite" 行，1 级
+    # 就能选；其余按原文（Witch Sight 15 级，Visions 9 级，Whispers 7 级）。
     assert levels["eldritch_mind"] == 1
     assert levels["armor_of_shadows"] == 1
     assert {
         key: value for key, value in levels.items()
         if key not in {"eldritch_mind", "armor_of_shadows"}
     } == {
-        "agonizing_blast": 2, "devil_s_sight": 2, "eldritch_spear": 2,
-        "fiendish_vigor": 2, "lessons_of_the_first_ones": 2,
-        "repelling_blast": 2, "witch_sight": 15,
+        "agonizing_blast": 2, "ascendant_step": 5, "devil_s_sight": 2,
+        "eldritch_spear": 2, "fiendish_vigor": 2, "lessons_of_the_first_ones": 2,
+        "mask_of_many_faces": 2, "master_of_myriad_forms": 5, "misty_visions": 2,
+        "one_with_shadows": 5, "otherworldly_leap": 2, "repelling_blast": 2,
+        "visions_of_distant_realms": 9, "whispers_of_the_grave": 7,
+        "witch_sight": 15,
     }
 
     catalog = bundle.get("progression_catalog", "srd_classes")
@@ -847,7 +850,9 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
     assert plan.requirement is not None
     # 两把伤害戏法：agonizing×2、spear×1、repelling×2，加上 mind、vigor、
     # armor of shadows = 8；witch_sight 要大 15 级，这一刻不算。15 级要 9 个，
-    # 所以容量把 count 压到 8、shortfall 记 1。
+    # 所以容量把 count 压到 8、shortfall 记 1。八条待法术本体的祈唤是
+    # not_automated，不可选，也不进这个容量——否则池子会显得"填得满"。
+
     assert plan.requirement["count"] == 8
     assert plan.requirement["shortfall"] == 1
 
