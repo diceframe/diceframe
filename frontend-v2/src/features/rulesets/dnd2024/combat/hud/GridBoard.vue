@@ -9,6 +9,7 @@ import { useSceneAssetUrl } from '@/features/tactical-scene/useSceneAssetUrl'
 import { columnLabel, hpBarColor, lightConePath, tokenInitials } from '@/features/tactical-scene/boardVisuals'
 import { builtinPortraits, resolveBuiltinPortrait } from '@/utils/portraits'
 import { useLocale } from '@/composables/useLocale'
+import GridTerrainLayer from './GridTerrainLayer.vue'
 import {
   gridCellKey, movePriceFt,
   type BattleToken, type DiagonalRule, type GridCell, type PlacementState,
@@ -802,6 +803,7 @@ const darkCutGradId = computed(() => `gb-dark-cut-${uid}`)
         <!-- Two-tier tactical grid lines + edge coordinates -->
         <path class="grid-lines" :d="minorGridPath" vector-effect="non-scaling-stroke" />
         <path class="grid-lines-major" :d="majorGridPath" vector-effect="non-scaling-stroke" />
+        <GridTerrainLayer :board="board" :cell-size="CELL" />
         <g class="grid-coords" pointer-events="none">
           <text v-for="col in coordCols" :key="`gc-${col.label}`" :x="col.x" y="9" text-anchor="middle">{{ col.label }}</text>
           <text v-for="row in coordRows" :key="`gr-${row.label}`" x="7" :y="row.y + 3" text-anchor="middle">{{ row.label }}</text>

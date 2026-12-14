@@ -12,7 +12,7 @@ import secrets
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 from src.webui.ruleset_draft_validation import validate_draft_shape
 from src.adventures import binding_matches
@@ -548,6 +548,35 @@ def _token_actor_id(token: Any) -> str:
     return ""
 
 
+def _scene_difficult_cells(document: Mapping[str, Any]) -> list[list[int]]:
+    """The map's difficult cells, as the scene recorded them.
+
+    They live in ``flags`` because that is where a scene says something only
+    one ruleset understands; the host does not interpret them, it only moves
+    them into the board the ruleset reads.  Cells that are not a pair of
+    integers are dropped here rather than refused: the ruleset already
+    validates whatever reaches its board, and a hand-edited scene that names a
+    stray cell should not make the whole combat unstartable.
+
+    Empty for every scene that predates the layer, which is what keeps old
+    saves replaying unchanged.
+    """
+
+    flags = document.get("flags") or {}
+    block = (flags.get("dnd2024") or {}).get("board_terrain") or {}
+    raw = block.get("difficult") if isinstance(block, Mapping) else None
+    if not isinstance(raw, list):
+        return []
+    cells: list[list[int]] = []
+    for cell in raw:
+        if not isinstance(cell, (list, tuple)) or len(cell) != 2:
+            continue
+        x, y = cell
+        if isinstance(x, int) and isinstance(y, int):
+            cells.append([x, y])
+    return cells
+
+
 def _scene_grid_start(
     instance: Any,
     runtime: Any | None = None,
@@ -625,9 +654,13 @@ def _scene_grid_start(
     distance_metric = str(
         getattr(runtime, "distance_metric", "") or "grid"
     )
+    difficult = _scene_difficult_cells(document)
     board = {
         "id": scene_ref, "width": width, "height": height,
         "cell_size": cell_size, "distance_metric": distance_metric, "walls": walls,
+        # Only a scene that marks difficult ground carries a terrain block;
+        # absence is "this map has none", which is every board that predates it.
+        **({"terrain": {"difficult": difficult}} if difficult else {}),
         # The revision captured here is the write-back fence: if the scene
         # moves under the combat, the final positions are not written back.
         "scene_revision": tactical_scene.revision(instance),

@@ -33,6 +33,7 @@ from typing import Any, Iterable, Mapping
 
 from src.rulesets.dnd2024.options import option_value
 
+from .board_terrain import board_difficult_cells, footprint_cells
 from .diagonal import ALTERNATING, FLAT, extra_cells, step_extra_cells
 from .spatial import (
     SpatialError,
@@ -237,24 +238,54 @@ def _cell_is_difficult_in(
     return any(zone_contains_cell(combat, zone, cell, footprint) for zone in zones)
 
 
+def _difficult_marks(combat: Mapping[str, Any]) -> frozenset[tuple[int, int]]:
+    """The cells this board itself marks difficult, parsed once per question."""
+
+    board = combat.get("board")
+    return board_difficult_cells(board) if isinstance(board, Mapping) else frozenset()
+
+
+def _cell_is_difficult(
+    zones: list[Mapping[str, Any]], marked: frozenset[tuple[int, int]],
+    combat: Mapping[str, Any], cell: tuple[int, int],
+    footprint: Mapping[str, Any] | None,
+) -> bool:
+    """One answer for "is this cell difficult", from both sources.
+
+    The two sources are checked here and nowhere else so the gate, the priced
+    event and the reachable set cannot each know about a different subset of
+    the ground.  ``marked`` is passed in already parsed because the walkers
+    below ask this once per candidate cell.
+    """
+
+    if _cell_is_difficult_in(zones, combat, cell, footprint):
+        return True
+    return any(spot in marked for spot in footprint_cells(cell, footprint))
+
+
 def cell_is_difficult(
     combat: Mapping[str, Any], cell: tuple[int, int],
     footprint: Mapping[str, Any] | None = None,
 ) -> bool:
-    """Whether one grid cell is covered by a difficult-terrain zone.
+    """Whether one grid cell is difficult ground, however it became difficult.
 
-    The cell is asked through ``obscurement.zone_contains_cell``, which asks the
-    same geometry every other "is this inside" question asks.  Any positive
-    overlap counts, so a cell half under a greased floor is difficult: the
-    creature walked through the mud that is in it.
+    Two things make ground expensive and they are not alternatives: a spell's
+    mud sits in a ``difficult_terrain`` zone and disappears with the spell,
+    while a map's bog is a set of cells the scene carries and stays until the
+    GM edits it.  A mover pays for both, so this asks both.
+
+    For a zone, the cell is asked through ``obscurement.zone_contains_cell``,
+    which asks the same geometry every other "is this inside" question asks.
+    Any positive overlap counts, so a cell half under a greased floor is
+    difficult: the creature walked through the mud that is in it.
 
     ``footprint`` is the mover's own size.  A Large creature crossing a muddy
     slab still walks through it when its anchor cell happens to be dry — the
     anchor is where the token is drawn, not where the body is.
     """
 
-    return _cell_is_difficult_in(
-        _difficult_zones(combat), combat, cell, footprint,
+    return _cell_is_difficult(
+        _difficult_zones(combat), _difficult_marks(combat), combat, cell, footprint,
     )
 
 
@@ -285,8 +316,11 @@ def difficult_terrain_extra_ft(
     # No mud means no path to price.  Checking this before anything else also
     # short-circuits a malformed far-off target: without it, an empty board
     # still walks the whole straight line between the mover and the cell.
+    # "Mud" is either source: a spell's zone or the map's own marks.  Asking
+    # only the zones would price a swamp at zero whenever nobody had cast on it.
     zones = _difficult_zones(combat)
-    if not zones:
+    marked = _difficult_marks(combat)
+    if not zones and not marked:
         return 0
     if not is_grid(combat):
         return 0
@@ -311,7 +345,7 @@ def difficult_terrain_extra_ft(
     diagonals = _diagonal_steps(start, target_cell)
     extra = 0
     for index, cell in enumerate(cells):
-        if not _cell_is_difficult_in(zones, combat, cell, footprint):
+        if not _cell_is_difficult(zones, marked, combat, cell, footprint):
             continue
         step = cell_size
         if index < diagonals:
@@ -458,6 +492,10 @@ def reachable_cells(
     ]
     walking = movement_mode_of(combat, str(actor_id)) == "walk"
     doors = door_overrides(combat)
+    # Parsed once, not once per candidate cell: this loop asks "is it
+    # difficult" for every neighbour it expands.
+    zones = _difficult_zones(combat) if walking else []
+    marked = _difficult_marks(combat) if walking else frozenset()
     mode = diagonal_mode(instance)
     start_parity = (diagonal_taken(combat) % 2) if mode == ALTERNATING else 0
     start_state = (start_cell, start_parity)
@@ -489,7 +527,9 @@ def reachable_cells(
                 if mode == ALTERNATING:
                     next_parity = (parity + 1) % 2
             step_cost = step_base
-            if walking and cell_is_difficult(combat, target, footprint):
+            if walking and _cell_is_difficult(
+                zones, marked, combat, target, footprint,
+            ):
                 step_cost += step_base * DIFFICULT_TERRAIN_EXTRA_PER_FT
             total = cost + step_cost
             if total > budget:

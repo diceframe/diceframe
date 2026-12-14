@@ -1584,6 +1584,12 @@ export interface RulesetGridBoard {
   cell_size: number
   distance_metric: string
   walls?: RulesetGridWall[]
+  /**
+   * The map's own difficult ground, in whole cells (S0-TERRAIN2). Absent on
+   * every board that predates the layer; the client must treat absence as
+   * "none", never as "unknown".
+   */
+  terrain?: { difficult?: Array<[number, number]> }
   scene_revision?: number
 }
 

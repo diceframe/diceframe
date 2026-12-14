@@ -72,6 +72,41 @@ def _finite(value: Any, code: str, label: str) -> float:
     return float(value)
 
 
+def _board_terrain(raw: Any) -> dict[str, Any]:
+    """The map's own difficult ground, settled to whole cells.
+
+    Optional by design: every board written before this layer existed has no
+    terrain, and a theater board has none either, so a missing block answers
+    "no terrain" and replays unchanged.  A block that is present is a claim
+    about the map and is checked -- a bad cell here would otherwise be dropped
+    one layer down, silently turning a bog into flat ground.
+    """
+
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise SpatialError("INVALID_BOARD", "board.terrain must be an object")
+    cells_raw = raw.get("difficult") or []
+    if not isinstance(cells_raw, list):
+        raise SpatialError(
+            "INVALID_BOARD", "board.terrain.difficult must be an array",
+        )
+    difficult: list[list[int]] = []
+    for index, cell in enumerate(cells_raw):
+        if not isinstance(cell, (list, tuple)) or len(cell) != 2:
+            raise SpatialError(
+                "INVALID_BOARD",
+                f"board.terrain.difficult[{index}] must be a cell",
+            )
+        difficult.append([
+            _cell_int(cell[0], "INVALID_BOARD", f"board.terrain.difficult[{index}][0]"),
+            _cell_int(cell[1], "INVALID_BOARD", f"board.terrain.difficult[{index}][1]"),
+        ])
+    if not difficult:
+        return {}
+    return {"difficult": difficult}
+
+
 def normalize_board(raw: Any) -> dict[str, Any]:
     """Validate the frozen board snapshot and return a normalized copy."""
 
@@ -131,6 +166,7 @@ def normalize_board(raw: Any) -> dict[str, Any]:
                 wall.get("door_state"), f"walls[{index}].door_state",
             ),
         })
+    terrain = _board_terrain(raw.get("terrain"))
     return {
         "id": scene_ref,
         "width": width,
@@ -138,6 +174,10 @@ def normalize_board(raw: Any) -> dict[str, Any]:
         "cell_size": cell_size,
         "distance_metric": metric,
         "walls": walls,
+        # Only maps that carry difficult ground get a block at all: an empty
+        # dict would make every board look like it answered "none", which is a
+        # different claim from "this board predates the question".
+        **({"terrain": terrain} if terrain else {}),
         **_scene_revision(raw),
     }
 
