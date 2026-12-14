@@ -105,18 +105,27 @@ def _scene(raw: Any) -> dict[str, Any]:
     # ``world_ops``：一个停点还没有发生任何事，把代价写进它，等于提前结算了。
     extra = sorted(
         key for key in raw
-        if key not in {"id", "premise", "present", "status", "source", "occurrence_id"}
+        if key not in {
+            "id", "premise", "present", "status", "source", "occurrence_id", "terrain",
+        }
     )
     if extra:
         raise HaltedError(f"journey scene has an unsupported field: {extra[0]!r}")
-    return {
+    terrain = raw.get("terrain")
+    if terrain is not None and not isinstance(terrain, str):
+        # 地形是表名，不是自由文本：它是遇战编排选图的键。
+        raise HaltedError("journey scene terrain must be a string")
+    scene: dict[str, Any] = {
         "occurrence_id": str(raw.get("occurrence_id") or scene_id),
         "source": str(raw.get("source") or "random"),
         "id": scene_id,
         "premise": premise,
         "present": lines,
+        # 空串是"这张表没说地形"，与旧存档读回来的缺失同一个答案。
+        "terrain": str(terrain or ""),
         "status": "open",
     }
+    return scene
 
 
 def _edge(raw: Any, *, at_ref: str, route: Sequence[str]) -> dict[str, Any] | None:
