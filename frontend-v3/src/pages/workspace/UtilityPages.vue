@@ -1,0 +1,363 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Brain, Download, Edit3, FileText, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
+import DfButton from '@/components/ui/DfButton.vue'
+import DfInput from '@/components/ui/DfInput.vue'
+import DfModal from '@/components/ui/DfModal.vue'
+import DfPageShell from '@/components/ui/DfPageShell.vue'
+import DfSelect from '@/components/ui/DfSelect.vue'
+import { gamesApi, systemApi } from '@/api/endpoints'
+import { errorMessage, getCurrentGameKey } from '@/api/client'
+import type { LogEntry, MemoryEntry, PrivateMessage } from '@/api/types'
+import { renderMarkdown } from '@/lib/markdown'
+import { stripNarrativeTags } from '@/lib/ruleDisplay'
+import { useAppLocale } from '@/lib/i18n'
+import { useToastStore } from '@/stores/useToastStore'
+
+const props = defineProps<{ mode: 'memory' | 'logs' | 'legal'; document?: 'terms' | 'privacy' }>()
+const route = useRoute()
+const router = useRouter()
+const { t } = useAppLocale()
+const toast = useToastStore()
+
+const loading = ref(false)
+const saving = ref(false)
+
+// Memory Vault state
+const memories = ref<MemoryEntry[]>([])
+const memTotal = ref(0)
+const memSearch = ref('')
+const memPage = ref(1)
+const MEM_LIMIT = 30
+const editingMem = ref<{ id: string; entity: string; relation: string; value: string; confidence: number } | null>(null)
+
+// Real Game Logs state (/logs)
+const logTab = ref<'dialogue' | 'processing' | 'health'>('dialogue')
+const logEntries = ref<LogEntry[]>([])
+const logTotal = ref(0)
+const logPage = ref(1)
+const logPageSize = ref(20)
+const healthEvents = ref<Array<Record<string, unknown>>>([])
+const whispers = ref<PrivateMessage[]>([])
+
+// Legal state
+const legalTitle = ref('')
+const legalContent = ref('')
+
+const gameKey = computed(() => String(route.query.game || getCurrentGameKey() || ''))
+const memTotalPages = computed(() => Math.max(1, Math.ceil(memTotal.value / MEM_LIMIT)))
+const logTotalPages = computed(() => Math.max(1, Math.ceil(logTotal.value / logPageSize.value)))
+
+async function load() {
+  loading.value = true
+  try {
+    if (props.mode === 'memory') {
+      if (!gameKey.value) {
+        memories.value = []
+        memTotal.value = 0
+        return
+      }
+      const res = await gamesApi.memories(gameKey.value, {
+        keyword: memSearch.value.trim() || undefined,
+        limit: MEM_LIMIT,
+        offset: (memPage.value - 1) * MEM_LIMIT,
+      })
+      const list = res.memories || res.entries || []
+      memories.value = list
+      memTotal.value = Number(res.total ?? list.length)
+    } else if (props.mode === 'logs') {
+      if (!gameKey.value) {
+        logEntries.value = []
+        healthEvents.value = []
+        whispers.value = []
+        return
+      }
+      const [lg, hl, pl] = await Promise.allSettled([
+        gamesApi.log(gameKey.value, logPage.value, logPageSize.value),
+        gamesApi.health(gameKey.value, true),
+        gamesApi.privateLog(gameKey.value),
+      ])
+      if (lg.status === 'fulfilled') {
+        logEntries.value = lg.value.log || []
+        logTotal.value = Number(lg.value.total ?? logEntries.value.length)
+      }
+      if (hl.status === 'fulfilled') healthEvents.value = hl.value.events || []
+      if (pl.status === 'fulfilled') whispers.value = pl.value.messages || pl.value.private_log || pl.value.entries || []
+    } else if (props.mode === 'legal') {
+      const doc = props.document || 'terms'
+      const res = await systemApi.legal(doc)
+      legalTitle.value = res.title || doc.toUpperCase()
+      legalContent.value = res.markdown || res.content || ''
+    }
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    loading.value = false
+  }
+}
+
+function openEditMemory(m: MemoryEntry) {
+  if (!m.id) return
+  editingMem.value = {
+    id: m.id,
+    entity: String(m.entity || m.title || ''),
+    relation: String(m.relation || ''),
+    value: String(m.value || m.content || m.text || m.summary || ''),
+    confidence: Number(m.confidence ?? 0.8),
+  }
+}
+
+async function saveMemoryEdit() {
+  if (!editingMem.value || !gameKey.value) return
+  saving.value = true
+  try {
+    await gamesApi.updateMemory(gameKey.value, editingMem.value.id, {
+      entity: editingMem.value.entity.trim(),
+      relation: editingMem.value.relation.trim(),
+      value: editingMem.value.value.trim(),
+      confidence: Math.max(0, Math.min(1, Number(editingMem.value.confidence) || 0)),
+    })
+    editingMem.value = null
+    toast.success(t('settingsSaved'))
+    await load()
+  } catch (err) {
+    toast.error(errorMessage(err))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function deleteMemory(m: MemoryEntry) {
+  if (!gameKey.value || !m.id) return
+  const ok = await toast.confirm({
+    title: t('delete'),
+    content: String(m.entity || m.value || m.content || m.id).slice(0, 120),
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await gamesApi.deleteMemory(gameKey.value, m.id)
+    toast.success(t('deleted'))
+    await load()
+  } catch (err) {
+    toast.error(errorMessage(err))
+  }
+}
+
+function exportGameLogsJson() {
+  const payload = {
+    game_key: gameKey.value,
+    exported_at: new Date().toISOString(),
+    log: logEntries.value,
+    health_events: healthEvents.value,
+    private_whispers: whispers.value,
+  }
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${gameKey.value || 'game'}-logs.json`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+watch(() => [props.mode, props.document, gameKey.value, memPage.value, logPage.value, logPageSize.value], load)
+onMounted(load)
+</script>
+
+<template>
+  <DfPageShell
+    :narrow="mode === 'legal'"
+    :eyebrow="mode === 'memory' ? 'MEMORY VAULT' : mode === 'logs' ? 'SESSION ARCHIVE' : 'LEGAL'"
+    :title="mode === 'memory' ? t('memoryVault') : mode === 'logs' ? t('gameDialogueLogs') : legalTitle || 'Legal'"
+    :subtitle="gameKey && mode !== 'legal' ? gameKey : ''"
+  >
+    <template #actions>
+      <DfButton v-if="mode === 'logs' && gameKey" size="sm" variant="primary" @click="exportGameLogsJson">
+        <Download class="h-4 w-4" />
+        <span>{{ t('export') }} JSON</span>
+      </DfButton>
+      <DfButton size="sm" :loading="loading" @click="load"><RefreshCw class="h-4 w-4" /><span>{{ t('refresh') }}</span></DfButton>
+    </template>
+
+    <!-- MEMORY VAULT (with Search, Pagination, Edit Modal & Confirm Delete) -->
+    <template v-if="mode === 'memory'">
+      <div v-if="!gameKey" class="df-glass-panel rounded-2xl py-16 px-6 text-center space-y-3">
+        <Brain class="h-8 w-8 mx-auto text-[var(--accent-strong)]" />
+        <p class="text-sm font-semibold text-[var(--text-primary)]">{{ t('chooseSavePrompt') }}</p>
+        <DfButton size="sm" variant="primary" @click="router.push('/overview')">{{ t('backToOverview') }}</DfButton>
+      </div>
+      <template v-else>
+        <div class="df-glass-panel rounded-xl p-3 flex flex-wrap items-center gap-2">
+          <div class="relative flex-1 min-w-[200px]">
+            <Search class="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              v-model="memSearch"
+              type="search"
+              :placeholder="`${t('search')}…`"
+              class="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] pl-8 pr-3 text-xs text-[var(--text-primary)] outline-none"
+              @keydown.enter.prevent="memPage = 1; load()"
+            />
+          </div>
+          <DfButton size="xs" variant="primary" @click="memPage = 1; load()">{{ t('search') }}</DfButton>
+          <DfButton v-if="memSearch" size="xs" variant="ghost" @click="memSearch = ''; memPage = 1; load()">{{ t('clearSearch') }}</DfButton>
+        </div>
+
+        <div v-if="!memories.length" class="df-glass-panel rounded-2xl py-16 px-6 text-center space-y-2">
+          <Brain class="h-8 w-8 mx-auto text-[var(--accent-strong)]" />
+          <p class="text-sm font-semibold text-[var(--text-primary)]">{{ t('memoryVault') }}</p>
+          <p class="text-xs text-[var(--text-muted)] max-w-md mx-auto leading-relaxed">{{ t('memoryEmptyHint') }}</p>
+        </div>
+        <div v-else class="space-y-2.5">
+          <article v-for="(m, idx) in memories" :key="m.id || idx" class="df-glass-panel rounded-xl p-4 flex items-start justify-between gap-4">
+            <div class="space-y-1.5 min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2 text-[11px]">
+                <strong v-if="m.entity || m.title" class="text-xs font-bold text-[var(--text-primary)]">{{ m.entity || m.title }}</strong>
+                <span v-if="m.relation" class="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent-strong)] font-medium">{{ m.relation }}</span>
+                <span
+                  v-if="m.confidence !== undefined"
+                  class="px-2 py-0.5 rounded font-mono"
+                  :class="Number(m.confidence) < 0.5 ? 'bg-[var(--warning-soft)] text-[var(--warning)]' : 'bg-[var(--bg-surface-2)] text-[var(--text-muted)]'"
+                >
+                  {{ Math.round(Number(m.confidence) * 100) }}%
+                </span>
+                <span v-if="m.round" class="font-mono text-[var(--text-muted)]">R{{ m.round }}</span>
+              </div>
+              <p class="text-[13.5px] text-[var(--text-secondary)] leading-relaxed">{{ m.value || m.content || m.text || m.summary }}</p>
+            </div>
+            <div v-if="m.id" class="flex items-center gap-1 shrink-0">
+              <DfButton size="icon" variant="outline" @click="openEditMemory(m)"><Edit3 class="h-3.5 w-3.5" /></DfButton>
+              <DfButton size="icon" variant="danger" @click="deleteMemory(m)"><Trash2 class="h-3.5 w-3.5" /></DfButton>
+            </div>
+          </article>
+
+          <div v-if="memTotalPages > 1" class="flex items-center justify-between pt-2 text-xs text-[var(--text-muted)]">
+            <span>{{ memTotal }}</span>
+            <div class="flex items-center gap-2">
+              <DfButton size="xs" :disabled="memPage <= 1" @click="memPage--">←</DfButton>
+              <span class="font-mono">{{ memPage }} / {{ memTotalPages }}</span>
+              <DfButton size="xs" :disabled="memPage >= memTotalPages" @click="memPage++">→</DfButton>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <DfModal :open="Boolean(editingMem)" :title="t('editMemory')" width="max-w-lg" @close="editingMem = null">
+        <div v-if="editingMem" class="space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('memoryEntity') }}</label>
+              <DfInput v-model="editingMem.entity" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('memoryRelation') }}</label>
+              <DfInput v-model="editingMem.relation" />
+            </div>
+          </div>
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('memoryValue') }}</label>
+            <textarea v-model="editingMem.value" rows="4" class="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-3 text-xs text-[var(--text-primary)] outline-none" />
+          </div>
+          <div class="space-y-1">
+            <label class="text-xs font-semibold text-[var(--text-secondary)]">{{ t('memoryConfidence') }} ({{ Math.round(editingMem.confidence * 100) }}%)</label>
+            <input v-model.number="editingMem.confidence" type="range" min="0" max="1" step="0.05" class="w-full accent-[var(--accent)]" />
+          </div>
+        </div>
+        <template #footer>
+          <DfButton variant="ghost" @click="editingMem = null">{{ t('cancel') }}</DfButton>
+          <DfButton variant="primary" :loading="saving" @click="saveMemoryEdit">{{ t('saveAction') }}</DfButton>
+        </template>
+      </DfModal>
+    </template>
+
+    <!-- REAL GAME DIALOGUE, PROCESSING & HEALTH LOGS -->
+    <template v-else-if="mode === 'logs'">
+      <div v-if="!gameKey" class="df-glass-panel rounded-2xl py-16 px-6 text-center space-y-3">
+        <FileText class="h-8 w-8 mx-auto text-[var(--accent-strong)]" />
+        <p class="text-sm font-semibold text-[var(--text-primary)]">{{ t('chooseSavePrompt') }}</p>
+        <DfButton size="sm" variant="primary" @click="router.push('/overview')">{{ t('backToOverview') }}</DfButton>
+      </div>
+      <template v-else>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-1 gap-1">
+            <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="logTab === 'dialogue' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="logTab = 'dialogue'">{{ t('gameDialogueLogs') }} ({{ logEntries.length }})</button>
+            <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="logTab === 'processing' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="logTab = 'processing'">{{ t('gameProcessingLogs') }}</button>
+            <button type="button" class="h-8 px-3 rounded-lg text-xs font-semibold cursor-pointer" :class="logTab === 'health' ? 'bg-[var(--bg-active)] text-[var(--accent-strong)]' : 'text-[var(--text-secondary)]'" @click="logTab = 'health'">{{ t('gameHealthAndWhispers') }} ({{ healthEvents.length + whispers.length }})</button>
+          </div>
+          <div class="w-32">
+            <DfSelect v-model="logPageSize" size="xs">
+              <option :value="10">{{ t('logsPerPage', { n: 10 }) }}</option>
+              <option :value="20">{{ t('logsPerPage', { n: 20 }) }}</option>
+              <option :value="50">{{ t('logsPerPage', { n: 50 }) }}</option>
+            </DfSelect>
+          </div>
+        </div>
+
+        <div v-if="logTab === 'dialogue'" class="space-y-3">
+          <p v-if="!logEntries.length" class="df-glass-panel rounded-2xl py-12 text-center text-xs text-[var(--text-muted)]">{{ t('noResults') }}</p>
+          <article v-for="(entry, i) in logEntries" :key="entry.round || i" class="df-glass-panel rounded-xl p-4 space-y-2.5">
+            <div class="flex items-center justify-between text-xs font-mono text-[var(--accent-strong)]">
+              <div class="flex items-center gap-2">
+                <span>{{ t('roundLabel', { round: entry.round ?? i + 1 }) }}</span>
+                <span v-if="entry.gm_response" class="px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[10.5px] font-sans font-semibold">{{ t('gmWorkbench') }}</span>
+              </div>
+              <span v-if="entry.swipes?.length" class="text-[var(--text-muted)]">{{ entry.swipes.length }}</span>
+            </div>
+            <div v-if="(entry as Record<string, unknown>).player_actions && Array.isArray((entry as Record<string, unknown>).player_actions)" class="space-y-1.5 pb-2 border-b border-[var(--border-subtle)]">
+              <div
+                v-for="(act, ai) in ((entry as Record<string, unknown>).player_actions as Array<Record<string, unknown>>)"
+                :key="ai"
+                class="rounded-lg bg-[var(--bg-surface-2)]/80 px-3 py-2 text-xs"
+              >
+                <strong class="text-[var(--accent-strong)] mr-1.5">{{ act.character_name || act.player || act.user_id || t('player') }}:</strong>
+                <span class="text-[var(--text-primary)]">{{ act.action || act.text || act.content }}</span>
+              </div>
+            </div>
+            <div v-if="entry.gm_response" class="df-prose text-xs" v-html="renderMarkdown(stripNarrativeTags(entry.gm_response))" />
+            <div v-if="entry.state_changes?.length" class="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--border-subtle)]">
+              <span v-for="(sc, k) in entry.state_changes" :key="k" class="px-2 py-0.5 rounded bg-[var(--bg-surface-2)] text-[11px] text-[var(--text-secondary)]">{{ sc }}</span>
+            </div>
+          </article>
+        </div>
+
+        <div v-else-if="logTab === 'processing'" class="space-y-2 font-mono text-xs">
+          <div v-for="(entry, i) in [...logEntries].reverse()" :key="entry.round || i" class="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-1)] p-3 space-y-1">
+            <div class="text-[var(--accent-strong)] font-bold">R{{ entry.round ?? i + 1 }}</div>
+            <pre class="text-[11px] text-[var(--text-secondary)] overflow-auto">{{ JSON.stringify(entry.tags_summary || { state_changes: entry.state_changes?.length || 0 }, null, 2) }}</pre>
+          </div>
+        </div>
+
+        <div v-else class="space-y-4">
+          <div class="df-glass-panel rounded-xl p-4 space-y-2">
+            <h3 class="text-xs font-bold text-[var(--accent-strong)]">{{ t('healthEventsLabel') }} ({{ healthEvents.length }})</h3>
+            <p v-if="!healthEvents.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
+            <div v-for="(ev, i) in healthEvents.slice(0, 15)" :key="String(ev.id || i)" class="rounded-lg bg-[var(--bg-surface-2)] p-2.5 text-xs space-y-0.5">
+              <strong class="text-[var(--text-primary)]">{{ ev.title || ev.code }}</strong>
+              <p class="text-[var(--text-muted)]">{{ ev.message }}</p>
+            </div>
+          </div>
+          <div class="df-glass-panel rounded-xl p-4 space-y-2">
+            <h3 class="text-xs font-bold text-[var(--info)]">{{ t('privateNotesTitle') }} ({{ whispers.length }})</h3>
+            <p v-if="!whispers.length" class="text-xs text-[var(--text-muted)]">{{ t('none') }}</p>
+            <div v-for="(w, i) in whispers.slice(-10)" :key="i" class="rounded-lg bg-[var(--bg-surface-2)] p-2.5 text-xs">
+              <strong class="text-[var(--info)]">{{ w.character_name || w.speaker || 'GM' }}: </strong>
+              <span class="text-[var(--text-secondary)]">{{ w.text }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="logTotalPages > 1" class="flex items-center justify-end gap-2 text-xs text-[var(--text-muted)]">
+          <DfButton size="xs" :disabled="logPage <= 1" @click="logPage--">←</DfButton>
+          <span class="font-mono">{{ logPage }} / {{ logTotalPages }}</span>
+          <DfButton size="xs" :disabled="logPage >= logTotalPages" @click="logPage++">→</DfButton>
+        </div>
+      </template>
+    </template>
+
+    <!-- Legal Markdown -->
+    <template v-else>
+      <div class="df-glass-panel rounded-2xl p-6 md:p-8 df-prose" v-html="renderMarkdown(legalContent)" />
+    </template>
+  </DfPageShell>
+</template>

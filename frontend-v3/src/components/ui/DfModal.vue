@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import { X } from 'lucide-vue-next'
+
+withDefaults(defineProps<{
+  open: boolean
+  title?: string
+  subtitle?: string
+  width?: string
+}>(), {
+  title: '',
+  subtitle: '',
+  width: 'max-w-lg',
+})
+
+const emit = defineEmits<{ close: [] }>()
+</script>
+
+<template>
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/32 dark:bg-black/54 p-4"
+      @mousedown.self="emit('close')"
+    >
+      <div
+        class="df-liquid-glass w-full rounded-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        :class="width"
+      >
+        <header v-if="title" class="flex items-start justify-between gap-3 px-5 py-3.5 border-b border-[var(--border-subtle)]">
+          <div class="min-w-0">
+            <h3 class="text-[15px] font-semibold text-[var(--text-primary)] truncate">{{ title }}</h3>
+            <p v-if="subtitle" class="text-xs text-[var(--text-muted)] mt-0.5">{{ subtitle }}</p>
+          </div>
+          <button
+            type="button"
+            class="h-7 w-7 rounded-md grid place-items-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            @click="emit('close')"
+          >
+            <X class="h-4 w-4" />
+          </button>
+        </header>
+        <div class="p-5 overflow-y-auto flex-1 min-h-0">
+          <slot />
+        </div>
+        <footer v-if="$slots.footer" class="flex items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40">
+          <slot name="footer" />
+        </footer>
+      </div>
+    </div>
+  </Teleport>
+</template>

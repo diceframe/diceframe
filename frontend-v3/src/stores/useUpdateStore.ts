@@ -1,0 +1,248 @@
+import { computed, ref } from 'vue'
+import { defineStore } from 'pinia'
+import { systemApi } from '@/api/endpoints'
+
+export interface AppUpdateInfo {
+  ok?: boolean
+  current_version?: string
+  update_available?: boolean
+  channel?: string
+  latest?: {
+    version?: string
+    tag_name?: string
+    name?: string
+    body?: string
+    html_url?: string
+  }
+  latest_version?: string
+  release_notes?: string
+  release_url?: string
+  error?: string
+}
+
+export interface AppDownloadState {
+  state?: 'idle' | 'downloading' | 'verifying' | 'staged' | 'applying' | 'restarting' | 'done' | 'failed' | 'rolled-back'
+  version?: string
+  kind?: 'source' | 'portable' | 'docker'
+  downloaded_bytes?: number
+  total_bytes?: number
+  mirror_used?: string
+  error?: string
+  current_version?: string
+  self_update?: { supported?: boolean; mode?: 'source' | 'portable' | 'docker'; reason?: string; hint?: string }
+  rollback?: { available?: boolean; target_version?: string }
+}
+
+export interface UiRemoteCheckInfo {
+  ok?: boolean
+  current_version?: string
+  latest_version?: string
+  tag_name?: string
+  release_name?: string
+  release_notes?: string
+  release_url?: string
+  asset_name?: string
+  asset_size?: number
+  update_available?: boolean
+  no_release?: boolean
+  has_local_modifications?: boolean
+  error?: string
+}
+
+export interface UiRemoteDownloadState {
+  state?: 'idle' | 'downloading' | 'verifying' | 'conflict' | 'done' | 'failed'
+  version?: string
+  downloaded_bytes?: number
+  total_bytes?: number
+  mirror_used?: string
+  installed_id?: string
+  backup_id?: string | null
+  needs_conflict_confirm?: boolean
+  modification_report?: { modified_files?: string[]; added_files?: string[]; removed_files?: string[] } | null
+  error?: string
+}
+
+const NOTIFIED_KEY = 'df_v3_update_notified_fingerprint'
+const ACTIVE_APP_STATES = new Set(['downloading', 'verifying', 'applying', 'restarting'])
+const ACTIVE_UI_STATES = new Set(['downloading', 'verifying'])
+
+export const useUpdateStore = defineStore('update', () => {
+  const appCheck = ref<AppUpdateInfo | null>(null)
+  const appStatus = ref<AppDownloadState | null>(null)
+  const uiCheck = ref<UiRemoteCheckInfo | null>(null)
+  const uiStatus = ref<Record<string, unknown> | null>(null)
+
+  const checkingApp = ref(false)
+  const checkingUi = ref(false)
+  const initialChecked = ref(false)
+  const promptDismissed = ref(false)
+
+  let appPollTimer: ReturnType<typeof setTimeout> | null = null
+  let uiPollTimer: ReturnType<typeof setTimeout> | null = null
+
+  const appLatestVersion = computed(() =>
+    String(appCheck.value?.latest?.version || appCheck.value?.latest_version || ''),
+  )
+  const appReleaseNotes = computed(() =>
+    String(appCheck.value?.latest?.body || appCheck.value?.release_notes || ''),
+  )
+  const hasAppUpdate = computed(() => Boolean(appCheck.value?.ok && appCheck.value.update_available))
+  const hasUiUpdate = computed(() => Boolean(uiCheck.value?.ok && uiCheck.value.update_available))
+  const hasAnyUpdate = computed(() => hasAppUpdate.value || hasUiUpdate.value)
+
+  const uiRemoteDownload = computed<UiRemoteDownloadState>(() => {
+    const raw = uiStatus.value?.remote_download
+    return (raw && typeof raw === 'object' ? raw : { state: 'idle' }) as UiRemoteDownloadState
+  })
+
+  const isAppBusy = computed(() => ACTIVE_APP_STATES.has(String(appStatus.value?.state || 'idle')))
+  const isUiBusy = computed(() => ACTIVE_UI_STATES.has(String(uiRemoteDownload.value.state || 'idle')))
+
+  const appDownloadPercent = computed(() => {
+    const total = Number(appStatus.value?.total_bytes || 0)
+    const done = Number(appStatus.value?.downloaded_bytes || 0)
+    return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
+  })
+
+  const uiDownloadPercent = computed(() => {
+    const total = Number(uiRemoteDownload.value.total_bytes || 0)
+    const done = Number(uiRemoteDownload.value.downloaded_bytes || 0)
+    return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
+  })
+
+  const availableFingerprint = computed(() => {
+    const parts: string[] = []
+    if (hasAppUpdate.value && appLatestVersion.value) parts.push(`app:${appLatestVersion.value}`)
+    if (hasUiUpdate.value && uiCheck.value?.latest_version) parts.push(`ui:${uiCheck.value.latest_version}`)
+    return parts.join('|')
+  })
+
+  const shouldShowPrompt = computed(() => {
+    if (promptDismissed.value || !availableFingerprint.value) return false
+    try {
+      return localStorage.getItem(NOTIFIED_KEY) !== availableFingerprint.value
+    } catch {
+      return true
+    }
+  })
+
+  function markPromptNotified() {
+    promptDismissed.value = true
+    try {
+      if (availableFingerprint.value) localStorage.setItem(NOTIFIED_KEY, availableFingerprint.value)
+    } catch { /* ignore */ }
+  }
+
+  function scheduleAppPoll() {
+    if (appPollTimer) { clearTimeout(appPollTimer); appPollTimer = null }
+    if (isAppBusy.value) {
+      appPollTimer = setTimeout(() => { void refreshAppStatus() }, 1200)
+    }
+  }
+
+  function scheduleUiPoll() {
+    if (uiPollTimer) { clearTimeout(uiPollTimer); uiPollTimer = null }
+    if (isUiBusy.value) {
+      uiPollTimer = setTimeout(() => { void refreshUiStatus() }, 1000)
+    }
+  }
+
+  async function refreshAppStatus() {
+    try {
+      appStatus.value = await systemApi.updateStatus() as AppDownloadState
+    } catch { /* ignore transient poll failure */ }
+    scheduleAppPoll()
+  }
+
+  async function refreshUiStatus() {
+    try {
+      uiStatus.value = await systemApi.uiBundleStatus()
+    } catch { /* ignore transient poll failure */ }
+    scheduleUiPoll()
+  }
+
+  async function checkAppUpdate(force = false) {
+    if (checkingApp.value) return appCheck.value
+    checkingApp.value = true
+    try {
+      appCheck.value = await systemApi.updateCheck(force) as AppUpdateInfo
+      await refreshAppStatus()
+      return appCheck.value
+    } finally {
+      checkingApp.value = false
+    }
+  }
+
+  async function checkUiUpdate() {
+    if (checkingUi.value) return uiCheck.value
+    checkingUi.value = true
+    try {
+      uiCheck.value = await systemApi.uiBundleCheck() as UiRemoteCheckInfo
+      await refreshUiStatus()
+      return uiCheck.value
+    } finally {
+      checkingUi.value = false
+    }
+  }
+
+  async function checkAllOnce() {
+    if (initialChecked.value) return
+    initialChecked.value = true
+    await Promise.race([
+      Promise.allSettled([checkAppUpdate(false), checkUiUpdate()]),
+      new Promise(resolve => setTimeout(resolve, 6000)),
+    ])
+  }
+
+  async function startAppDownload(explicitKind?: 'source' | 'portable' | 'docker') {
+    if (isAppBusy.value) return { ok: true, already_running: true }
+    if (!appStatus.value) await refreshAppStatus()
+    const supported = appStatus.value?.self_update
+    const kind = explicitKind || (supported?.supported && supported.mode ? supported.mode : 'source')
+    const res = await systemApi.updateDownload(kind)
+    await refreshAppStatus()
+    return res
+  }
+
+  async function startUiDownload(onConflict: 'prompt' | 'backup_and_replace' = 'prompt') {
+    if (isUiBusy.value) return { ok: true, already_running: true }
+    const res = await systemApi.uiBundleDownload(onConflict)
+    await refreshUiStatus()
+    return res
+  }
+
+  async function applyStagedUi(onConflict: 'backup_and_replace' | 'force' = 'backup_and_replace') {
+    const res = await systemApi.uiBundleApplyStaged(onConflict)
+    await refreshUiStatus()
+    return res
+  }
+
+  return {
+    appCheck,
+    appStatus,
+    uiCheck,
+    uiStatus,
+    checkingApp,
+    checkingUi,
+    appLatestVersion,
+    appReleaseNotes,
+    hasAppUpdate,
+    hasUiUpdate,
+    hasAnyUpdate,
+    uiRemoteDownload,
+    isAppBusy,
+    isUiBusy,
+    appDownloadPercent,
+    uiDownloadPercent,
+    shouldShowPrompt,
+    markPromptNotified,
+    refreshAppStatus,
+    refreshUiStatus,
+    checkAppUpdate,
+    checkUiUpdate,
+    checkAllOnce,
+    startAppDownload,
+    startUiDownload,
+    applyStagedUi,
+  }
+})

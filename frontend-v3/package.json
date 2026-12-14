@@ -1,0 +1,40 @@
+{
+  "name": "diceframe-frontend-v3",
+  "private": true,
+  "version": "3.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5179 --host 127.0.0.1",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "audit:ui": "python ../scripts/audit_v3_design_system.py",
+    "preview": "vite preview --port 5179"
+  },
+  "dependencies": {
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "dompurify": "^3.4.13",
+    "grid-engine": "^2.55.1",
+    "lucide-vue-next": "^1.0.0",
+    "marked": "^18.0.9",
+    "phaser": "^4.2.1",
+    "pinia": "^3.0.4",
+    "qrcode-generator": "^2.0.4",
+    "reka-ui": "^2.11.0",
+    "tailwind-merge": "^3.0.0",
+    "three": "^0.187.0",
+    "vue": "3.5.44",
+    "vue-i18n": "^11.4.6",
+    "vue-router": "5.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/node": "^22.0.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-vue": "6.0.7",
+    "tailwindcss": "^4.3.3",
+    "typescript": "5.7.3",
+    "vite": "8.1.6",
+    "vue-tsc": "2.2.0"
+  }
+}

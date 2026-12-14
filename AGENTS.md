@@ -11,6 +11,9 @@
    - [docs/ENGINEERING_RULES.md](docs/ENGINEERING_RULES.md) 的 Testing 章节（§15）
 4. 涉及已有重大架构决策时：
    - [docs/adr/](docs/adr/)
+5. 涉及 `frontend-v3/` 多人协同开发、UI 规范或前端热更新包时：
+   - [docs/FRONTEND_V3_COLLABORATION_SPEC.md](docs/FRONTEND_V3_COLLABORATION_SPEC.md)
+   - [docs/adr/0018-frontend-bundle-hot-update.md](docs/adr/0018-frontend-bundle-hot-update.md)
 
 关键原则：
 
