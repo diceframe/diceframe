@@ -1090,7 +1090,7 @@ class CombatHitResolutionMixin:
             feature_id,
             target_id=str(target["actor_id"]),
             source_actor_id=attacker_id,
-            # "until the end of your next turn" 里的 your 是邪术师：归属是
+            # "until the end of your next turn" 里的 your 是魔契师：归属是
             # 施法者，不是被失能的目标自己。
             order=ORDER_HURL_THROUGH_HELL,
             extra=(("banishment", "guided"),),

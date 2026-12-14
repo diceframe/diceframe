@@ -104,8 +104,8 @@
       "dragon_wings": "龙翼",
       "druid_subclass": "德鲁伊子职",
       "druidic": "德鲁伊语",
-      "eldritch_invocations": "邪术祈唤",
-      "eldritch_master": "邪术大师",
+      "eldritch_invocations": "魔能祈唤",
+      "eldritch_master": "魔能掌控",
       "elemental_affinity": "元素亲和",
       "elemental_fury": "元素狂怒",
       "elusive": "飘忽不定",
@@ -230,7 +230,7 @@
       "tireless": "不倦",
       "uncanny_metabolism": "奇异代谢",
       "use_magic_device": "使用魔法装置",
-      "warlock_subclass": "邪术师子职",
+      "warlock_subclass": "魔契师子职",
       "wholeness_of_body": "身心完满",
       "wild_companion": "野性伙伴",
       "wild_resurgence": "野性复苏",
@@ -253,12 +253,12 @@
       "cunning_strike.obscure": "眩目",
       "agonizing_blast": "苦痛冲击",
       "devil_s_sight": "魔鬼视界",
-      "eldritch_mind": "邪术心智",
-      "eldritch_spear": "邪术长矛",
+      "eldritch_mind": "魔能意志",
+      "eldritch_spear": "魔能长枪",
       "fiendish_vigor": "邪魔活力",
       "lessons_of_the_first_ones": "原初者之训",
       "repelling_blast": "斥退冲击",
-      "witch_sight": "女巫视界"
+      "witch_sight": "巫术视界"
     }
   }
 }
