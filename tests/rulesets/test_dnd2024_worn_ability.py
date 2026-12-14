@@ -500,6 +500,41 @@ def test_the_companion_path_recomputes_ability_derived(runtime, bundle) -> None:
     assert Dnd2024CharacterStateReconciler(bundle).reconcile_canonical(character) is None
 
 
+def test_the_canonical_skill_cache_follows_the_gauntlets(runtime, bundle) -> None:
+    """技能消费方读 ``proficiencies.skill_values``，不是 ``derived`` 那份快照。
+
+    两条协调路径都要写这份 canonical 缓存，也要把它纳入幂等短路：只看
+    ``derived`` 会让"摘下护手"被判成已是最新，力量技能永远停在 19 的值。
+    """
+
+    bare, bare_character = _sheet(runtime)
+    _reconcile(bare, bundle)
+    base = bare_character["proficiencies"]["skill_values"][ATHLETICS]
+
+    sheet, character = _sheet(runtime, equipment=[_equip(GAUNT)], attuned=(GAUNT,))
+    _reconcile(sheet, bundle)
+    lifted = base + _delta(int(character["abilities"]["str"]))
+    assert character["proficiencies"]["skill_values"][ATHLETICS] == lifted
+
+    sheet["equipment"] = []
+    assert _reconcile(sheet, bundle) is not None
+    assert character["proficiencies"]["skill_values"][ATHLETICS] == base
+
+    # 同伴路径（``reconcile_canonical``）独立走一遍同样的写回。
+    companion, companion_character = _sheet(runtime, attuned=(GAUNT,))
+    _reconcile(companion, bundle)
+    companion_character["equipment"]["item_refs"] = [GAUNT]
+    reconciler = Dnd2024CharacterStateReconciler(bundle)
+    assert reconciler.reconcile_canonical(companion_character) is not None
+    assert companion_character["proficiencies"]["skill_values"][ATHLETICS] == (
+        base + _delta(int(companion_character["abilities"]["str"]))
+    )
+    assert reconciler.reconcile_canonical(companion_character) is None
+    assert companion_character["proficiencies"]["skill_values"][ATHLETICS] == (
+        base + _delta(int(companion_character["abilities"]["str"]))
+    )
+
+
 def test_strength_nineteen_removes_a_heavy_armor_speed_penalty(runtime, bundle) -> None:
     """连带效应：``derive_armor_training_state`` 也读 ``str``。
 

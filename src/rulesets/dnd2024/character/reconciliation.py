@@ -605,7 +605,12 @@ class Dnd2024CharacterStateReconciler:
         previous_training = derived.get("armor_training")
         previous_speed = derived.get("speed")
         previous_saves = derived.get("saving_throws")
-        previous_skills = derived.get("skill_values")
+        proficiencies_state = canonical.get("proficiencies")
+        previous_skills = (
+            proficiencies_state.get("skill_values")
+            if isinstance(proficiencies_state, dict) else None
+        )
+        previous_derived_skills = derived.get("skill_values")
         previous_passive = derived.get("passive_perception")
         previous_attuned = list(derived.get("attuned_refs") or [])
         previous_slots = derived.get("attunement_slots")
@@ -631,7 +636,16 @@ class Dnd2024CharacterStateReconciler:
             # 但 AC / 训练 / 速度都不变）若漏比，就会被判成"已是最新"，
             # 摘下手套后豁免与技能永远不恢复。
             and (saving_throws is None or previous_saves == saving_throws)
-            and (skill_values is None or previous_skills == skill_values)
+            # ``proficiencies.skill_values`` 是消费方读的权威缓存（视图、
+            # 运行时、检定规划器），``derived`` 只是附带快照；两者都要与
+            # 新值一致才算"已是最新"，否则摘下手套后不会恢复旧值。
+            and (
+                skill_values is None
+                or (
+                    previous_skills == skill_values
+                    and previous_derived_skills == skill_values
+                )
+            )
             and (
                 passive_perception is None
                 or previous_passive == passive_perception
@@ -662,6 +676,12 @@ class Dnd2024CharacterStateReconciler:
             derived["saving_throws"] = saving_throws
         if skill_values is not None:
             derived["skill_values"] = skill_values
+            proficiencies_state = canonical.get("proficiencies")
+            if isinstance(proficiencies_state, dict):
+                # 技能消费者（视图/运行时/检定规划）读的是这份 canonical
+                # 缓存，不是 ``derived.skill_values``；只写 derived 会让
+                # "戴上力量护手后力量技能仍用旧值"。
+                proficiencies_state["skill_values"] = skill_values
         if passive_perception is not None:
             derived["passive_perception"] = passive_perception
         if speed is not None:
@@ -784,7 +804,14 @@ class Dnd2024CharacterStateReconciler:
             )
             and (
                 skill_values is None
-                or derived.get("skill_values") == skill_values
+                or (
+                    derived.get("skill_values") == skill_values
+                    and (
+                        (canonical.get("proficiencies") or {}).get("skill_values")
+                        == skill_values
+                        if isinstance(canonical.get("proficiencies"), dict) else True
+                    )
+                )
             )
             and (
                 passive_perception is None
@@ -807,6 +834,9 @@ class Dnd2024CharacterStateReconciler:
             derived["saving_throws"] = saving_throws
         if skill_values is not None:
             derived["skill_values"] = skill_values
+            proficiencies_state = canonical.get("proficiencies")
+            if isinstance(proficiencies_state, dict):
+                proficiencies_state["skill_values"] = skill_values
         if passive_perception is not None:
             derived["passive_perception"] = passive_perception
         if speed is not None:
