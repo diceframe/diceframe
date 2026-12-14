@@ -90,6 +90,13 @@ from src.rulesets.dnd2024.exploration.journey import (
     travel_context,
     travel_journey_record,
 )
+from src.rulesets.dnd2024.exploration.errors import ExplorationIntentError
+from src.rulesets.dnd2024.exploration.item_actions import (
+    available_activation_items,
+    canonical_actor_id,
+    item_activation_events,
+    validate_item_activation,
+)
 from src.rulesets.dnd2024.exploration.revive_effects import (
     UNSUPPORTED_MESSAGE,
     is_fully_implemented,
@@ -140,28 +147,6 @@ _ITEM_EVENT_FIELDS = {
 # 探索态没有敌方 actor；伤害/豁免/法术攻击模式的确定性结算需要敌对目标，
 # 第一阶段不支持——已知但非确定的法术走 narrative 分支（§32）。
 _SUPPORTED_EFFECT_MODES = frozenset({"healing", "buff"})
-
-#: ``item.activation.effect`` 里探索态**能机械结算**的 mode。与上面的法术
-#: 集合分开：法术的 ``buff`` 靠目录里的 condition 落地，物品没有那套目录，
-#: 所以这两个集合不是同一件事，只是当前恰好长得像。IT-5 加 ``spell`` 时往
-#: 这里加词，而不是回到 ``item_type`` 判断。
-_SUPPORTED_ACTIVATION_MODES = frozenset({"healing", "temp_hp", "resistance"})
-
-
-def _canonical_actor_id(value: Any) -> str:
-    """Event/ledger identity is always ``player:<uid>``.
-
-    The gameplay response boundary hands intents a bare uid; emitting that in
-    events would make the reducer's ``player:<uid>`` consumption match fail.
-    """
-
-    raw = str(value or "")
-    return raw if raw.startswith("player:") else f"player:{raw}"
-
-
-class ExplorationIntentError(ValueError):
-    """Raised when an exploration intent is structurally or rules invalid."""
-
 
 def _ritual_flag(intent: Any) -> bool:
     """``ritual`` must be a real boolean, not a truthy string.
@@ -462,7 +447,7 @@ class Dnd2024ExplorationEngine:
                 "actor_id": actor_id, "spells": spells,
                 "targets": self._party_targets(instance),
             })
-        items = self._available_activation_items(instance, actor_id, canonical)
+        items = available_activation_items(self, instance, actor_id, canonical)
         if items:
             actions.append({
                 "type": "exploration.activate_item", "label": "Use an item",
@@ -473,57 +458,6 @@ class Dnd2024ExplorationEngine:
                 "targets": self._party_targets(instance),
             })
         return actions
-
-    def _available_activation_items(
-        self, instance: Any, actor_id: str, canonical: dict[str, Any],
-    ) -> list[dict[str, Any]]:
-        """Project legally activatable held items for the existing action dock."""
-
-        payload = instance.get_character_sheet(actor_id.removeprefix("player:"))
-        owned = owned_item_instances(payload, canonical)
-        attuned = attuned_instances(canonical)
-        items: list[dict[str, Any]] = []
-        for entry in sorted(
-            owned, key=lambda row: (str(row["item_ref"]), str(row["instance_id"])),
-        ):
-            if int(entry.get("qty", 0) or 0) < 1 or entry.get("container") != "inventory":
-                continue
-            item_ref = str(entry["item_ref"])
-            instance_id = str(entry.get("instance_id") or "")
-            item = self.bundle.get("item", item_definition_id(item_ref))
-            if not isinstance(item, dict):
-                continue
-            try:
-                declaration = validate_activation_declaration(item)
-                validate_consumable_declaration(item)
-                maximum = validate_charges_declaration(item)
-            except (ItemActivationError, ChargesError):
-                continue
-            if declaration is None:
-                continue
-            mode = str((declaration.get("effect") or {}).get("mode") or "")
-            if mode not in _SUPPORTED_ACTIVATION_MODES:
-                continue
-            if item_requires_attunement(self.bundle, item_ref) and instance_id not in attuned:
-                continue
-            charge_cost = declaration.get("charge_cost")
-            if maximum is not None:
-                if charge_cost is None:
-                    continue
-                current = charges_of(canonical, instance_id)
-                if current is None or current < int(charge_cost):
-                    continue
-            elif charge_cost is not None:
-                continue
-            items.append({
-                "item_ref": item_ref,
-                "instance_id": instance_id,
-                "item_target": target_for_instance(item_ref, instance_id),
-                "name": str(item.get("name") or item_ref),
-                "cost": declaration["cost"],
-                "target": declaration["target"],
-            })
-        return items
 
     def validate_intent(self, instance: Any, intent: dict[str, Any]) -> dict[str, Any]:
         try:
@@ -595,7 +529,7 @@ class Dnd2024ExplorationEngine:
                 "the spellcaster cannot cast while dead, at 0 HP, or incapacitated"
             )
         if str(intent.get("type") or "") == "exploration.activate_item":
-            self._validate_activate_item(instance, intent, actor_id, uid, canonical)
+            validate_item_activation(self, instance, intent, actor_id, uid, canonical)
             return
         spell_ref = str(intent.get("spell_ref") or "")
         spell = self.spells.get(spell_ref)
@@ -772,81 +706,6 @@ class Dnd2024ExplorationEngine:
             current = canonical_table_ref(nested)
         raise ExplorationIntentError("treasure table nesting exceeds 8 levels")
 
-    def _validate_activate_item(
-        self, instance: Any, intent: dict[str, Any], actor_id: str, uid: str,
-        canonical: dict[str, Any],
-    ) -> None:
-        """Validate an out-of-combat item activation against the combat rules.
-
-        The two engines answer the same question differently only where the
-        situation genuinely differs: combat pays action economy and measures
-        distance, exploration does neither.  Target legality is not one of
-        those differences -- a party member who is not dead is a legal target
-        in both places, and this boundary must not be the one that decides
-        healing is a solo activity.
-        """
-
-        try:
-            base_ref, _embedded = split_target(intent.get("item_ref"))
-        except ItemTargetError as exc:
-            raise ExplorationIntentError(str(exc)) from None
-        item = self.bundle.get("item", item_definition_id(base_ref))
-        if not isinstance(item, dict):
-            raise ExplorationIntentError("item is not defined in the active bundle")
-        try:
-            declaration = validate_activation_declaration(item)
-            validate_consumable_declaration(item)
-            maximum = validate_charges_declaration(item)
-            validate_destroy_declaration(item)
-        except (ItemActivationError, ChargesError) as exc:
-            raise ExplorationIntentError(str(exc)) from None
-        if declaration is None:
-            raise ExplorationIntentError("item cannot be activated")
-        # 拦的是"探索层还不认识这个效果"，不是"这不是药水"。物品类型是分类，
-        # 效果 mode 才是机制边界——一件 wondrous 的治疗护符与一瓶药水在结算
-        # 上没有任何区别，按 item_type 拒绝等于让分类决定能不能玩。
-        mode = str((declaration.get("effect") or {}).get("mode") or "")
-        if mode not in _SUPPORTED_ACTIVATION_MODES:
-            raise ExplorationIntentError(
-                "this item has no exploration-safe activation effect"
-            )
-        target_id = str(intent.get("target_id") or actor_id)
-        if declaration["target"] == "self" and target_id != actor_id:
-            raise ExplorationIntentError("this item can only target its user")
-        # 顺序有意义：先确认目标是队伍成员，再看它是不是死的。反过来的话，
-        # 一个不存在的 id 会在 ``_canonical_of`` 里抛"施法目标不存在"，错误
-        # 信息指向施法而不是这次物品使用。
-        party_ids = {target["actor_id"] for target in self._party_targets(instance)}
-        if target_id not in party_ids:
-            raise ExplorationIntentError("item target must be a party member")
-        if "dead" in (self._canonical_of(instance, target_id).get("conditions") or {}):
-            raise ExplorationIntentError("item cannot target a dead actor")
-        payload = instance.get_character_sheet(uid)
-        # Consumables are taken from the backpack by apply, so only inventory
-        # rows are an authoritative consumable stop; equipment refs are not.
-        try:
-            instance_id, item_ref = resolve_owned_item_target(
-                payload, canonical, intent.get("item_ref"), inventory_only=True,
-            )
-        except ItemTargetError as exc:
-            raise ExplorationIntentError(str(exc)) from None
-        if (
-            item_requires_attunement(self.bundle, item_ref)
-            and instance_id not in attuned_instances(canonical)
-        ):
-            raise ExplorationIntentError("item requires attunement")
-        charge_cost = declaration.get("charge_cost")
-        if maximum is not None:
-            if charge_cost is None:
-                raise ExplorationIntentError("charged item activation requires charge_cost")
-            current = charges_of(canonical, instance_id)
-            if current is None:
-                raise ExplorationIntentError("item charges are not initialized")
-            if current < int(charge_cost):
-                raise ExplorationIntentError("not enough charges")
-        elif charge_cost is not None:
-            raise ExplorationIntentError("item has no charges")
-
     def resolve_intent(
         self, instance: Any, intent: dict[str, Any], rng: Any,
     ) -> dict[str, Any]:
@@ -972,7 +831,7 @@ class Dnd2024ExplorationEngine:
             }
         if str(intent.get("type") or "") == TRAVEL_RESUME_INTENT_TYPE:
             return resume_travel(instance, intent, travel_context(self.travel), rng, self._roll_leg, self._batch)
-        actor_id = _canonical_actor_id(intent["actor_id"])
+        actor_id = canonical_actor_id(intent["actor_id"])
         if str(intent.get("type") or "") == TRAVEL_INTENT_TYPE:
             expected = int(intent["expected_version"])
             intent_id = str(intent.get("intent_id") or "")
@@ -1035,7 +894,7 @@ class Dnd2024ExplorationEngine:
                 "type": "intent.submitted", "intent_type": "exploration.activate_item",
                 "actor_id": actor_id, "submitted_by": str(intent.get("submitted_by") or ""),
             }]
-            events.extend(self._activate_item_events(instance, intent, rng))
+            events.extend(item_activation_events(self, instance, intent, rng))
             return {
                 "ok": True, "events": events,
                 "event_batch": self._batch(
@@ -1173,85 +1032,6 @@ class Dnd2024ExplorationEngine:
             "events": events,
             "source_ref": "srd-5.2.1:p24-p27:playing-the-game",
         }
-
-    def _activate_item_events(
-        self, instance: Any, intent: dict[str, Any], rng: Any,
-    ) -> list[dict[str, Any]]:
-        actor_id = _canonical_actor_id(intent["actor_id"])
-        canonical = self._canonical_of(instance, actor_id)
-        payload = instance.get_character_sheet(actor_id.removeprefix("player:"))
-        try:
-            instance_id, item_ref = resolve_owned_item_target(
-                payload, canonical, intent.get("item_ref"), inventory_only=True,
-            )
-        except ItemTargetError as exc:  # pragma: no cover - validation guards this
-            raise ExplorationIntentError(str(exc)) from None
-        item = self.bundle.get("item", item_definition_id(item_ref))
-        declaration = validate_activation_declaration(item)
-        if declaration is None:  # pragma: no cover - validation guards this
-            raise ExplorationIntentError("item cannot be activated")
-        maximum = validate_charges_declaration(item)
-        events: list[dict[str, Any]] = []
-        charge_cost = declaration.get("charge_cost")
-        # 与战斗内同一判定：免收时本次实际扣 0，事件与销毁检查都读这个值。
-        spent: int | None = None
-        if maximum is not None and charge_cost is not None:
-            declared = int(charge_cost)
-            spent = declared
-            waiver = charge_waiver_roll(canonical, self.features, rng)
-            if waiver is not None:
-                roll, threshold = waiver
-                waived = roll >= threshold
-                if waived:
-                    spent = 0
-                # 与战斗内同一骰迹：掷了就记，1–5 也要能看见。
-                events.append({
-                    "type": "dnd2024.item.charge_roll", "actor_id": actor_id,
-                    "item_ref": item_ref, "instance_id": instance_id,
-                    "declared": declared, "roll": roll,
-                    "threshold": threshold, "waived": waived,
-                })
-            if spent:
-                events.append({
-                    "type": "dnd2024.item.charge_spent", "actor_id": actor_id,
-                    "item_ref": item_ref, "instance_id": instance_id,
-                    "amount": spent,
-                })
-        if validate_consumable_declaration(item):
-            events.append({
-                "type": "dnd2024.item.consumed", "actor_id": actor_id,
-                "item_ref": item_ref, "instance_id": instance_id, "amount": 1,
-            })
-        # 效果落在 ``target_id`` 身上，成本与扣件永远落在使用者身上。取目标的
-        # canonical 而不是使用者：读使用者的话，喂药会把自己治一遍，而队友的
-        # 血量从头到尾没被碰过——这正是本片要消掉的那一件事。
-        target_id = str(intent.get("target_id") or actor_id)
-        canonical = self._canonical_of(instance, target_id)
-        # 效果事件与战斗侧同一个工厂：一个 mode 一处分派，不是每边一份。
-        events.extend(activation_effect_events(
-            declaration, item_ref=item_ref, target_id=target_id,
-            source_actor_id=actor_id, target=self._effect_target(canonical),
-            rng=rng, now_minute=world_minutes(instance),
-        ))
-        events.append({
-            "type": "dnd2024.item.activated", "actor_id": actor_id,
-            "item_ref": item_ref, "instance_id": instance_id,
-            "target_id": target_id, "cost": declaration["cost"],
-        })
-        # 与战斗内同一语义、同一事件形状：效果结算完毕后才判定销毁。
-        if spent is not None:
-            current = charges_of(canonical, instance_id)
-            if current is not None:
-                remaining = current - spent
-                events.extend(destroy_check_events(
-                    item,
-                    actor_id=actor_id,
-                    item_ref=item_ref,
-                    instance_id=instance_id,
-                    remaining_charges=remaining if remaining >= 0 else None,
-                    rng=rng,
-                ))
-        return events
 
     def _actor_view(self, instance: Any, actor_id: str) -> dict[str, Any]:
         """探索态施法者的最小施法视图（spell_formula_node 需要的形状）。"""

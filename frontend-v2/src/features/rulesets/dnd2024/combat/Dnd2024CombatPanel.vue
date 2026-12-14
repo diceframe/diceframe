@@ -211,8 +211,7 @@ const treasureResult = ref('')
 const selectedItemKey = ref('')
 const selectedItemTargetId = ref('')
 const explorationItemKey = ref('')
-// 探索态物品目标单开一个 ref：与法术的 explorationTargetId 是两件事。
-const explorationItemTargetId = ref('')
+const explorationItemTargetId = ref('')  // 与法术的 explorationTargetId 是两件事
 const itemChoices = computed(() => {
   if (dockTab.value !== 'action' && dockTab.value !== 'bonus') return []
   return (itemAction.value?.items || []).filter(item => (
@@ -1082,17 +1081,13 @@ function stageExplorationItem(): void {
   const actionPayload = explorationItemAction.value
   const item = explorationItem.value
   if (!actionPayload || !item) return
-  const payload: JsonObject = {
-    type: 'exploration.activate_item',
-    actor_id: String(actionPayload.actor_id || ''),
-    item_ref: itemDockRef(item),
-  }
+  const ally = item.target === 'ally'
   // 与战斗侧 stageItem 同一条规则：声明 ally 的物品必须带"给谁"。
-  if (item.target === 'ally') {
-    if (!explorationItemTargetId.value) return
-    payload.target_id = explorationItemTargetId.value
-  }
-  stage(payload)
+  if (ally && !explorationItemTargetId.value) return
+  stage({
+    type: 'exploration.activate_item', actor_id: String(actionPayload.actor_id || ''),
+    item_ref: itemDockRef(item), ...(ally ? { target_id: explorationItemTargetId.value } : {}),
+  })
 }
 
 function stageMove(): void {

@@ -20,7 +20,7 @@ type CombatView = RulesetGameplayView['combat']
 function token(id: string, x: number, y: number, isCurrent = false): BattleToken {
   return {
     id, name: id, side: isCurrent ? 'ally' : 'enemy',
-    hp: 10, maxHp: 10, hpRatio: 1,
+    hp: 10, maxHp: 10, hpRatio: 1, tempHp: 0,
     conditions: [], coord: { x, y },
     isCurrent, isDefeated: false, isDying: false, isOwn: isCurrent,
     zoneIds: [],
