@@ -41,7 +41,7 @@ _MAX_OPERATION_LOG = 32
 # inventory，不进入规则投影。
 _PROJECTED_ITEM_TYPES = frozenset({"weapon", "armor", "shield", "focus"})
 
-# 神圣武器的绑定状态直接挂在 canonical 上（战斗只读这一个键）。装备协调是
+# 圣洁武器的绑定状态直接挂在 canonical 上（战斗只读这一个键）。装备协调是
 # 唯一知道"这件物品还在不在身上"的地方，因此"脱手即结束"也在这里做，而不是
 # 等下一次战斗回合去猜。
 SACRED_WEAPON_CONDITION = "sacred_weapon"
@@ -473,7 +473,7 @@ class Dnd2024CharacterStateReconciler:
         self._annotate_live_rows(equipment)
         self._annotate_live_rows(inventory)
         item_refs = self._project_equipped_refs(equipment, warnings)
-        # 脱手结束神圣武器：读的是刚投影出来的携带清单，不是上一层写的旧值，
+        # 脱手结束圣洁武器：读的是刚投影出来的携带清单，不是上一层写的旧值，
         # 所以"卖出/卸下/转移"任何一条路径都在同一次协调里结束它。
         ended_bindings = _end_dropped_weapon_bindings(canonical, item_refs)
         # 契约刃同样按 ref 记账：卖出、丢弃、转移、卸下都在这一处收敛。

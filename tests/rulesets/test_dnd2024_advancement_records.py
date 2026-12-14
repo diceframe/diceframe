@@ -192,7 +192,7 @@ def test_a_plain_ability_increase_is_not_recorded_as_a_feat() -> None:
 
 
 def test_an_epic_boon_lands_in_its_own_slot() -> None:
-    """矩阵 4：19 级的史诗恩惠记 ``epic_boon_ref``，不是 ``feat_ref``。"""
+    """矩阵 4：19 级的传奇恩惠记 ``epic_boon_ref``，不是 ``feat_ref``。"""
 
     runtime, character = _quick_character()
     engine = _engine(runtime)

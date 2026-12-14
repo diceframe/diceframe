@@ -776,7 +776,7 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         )
         errors.extend(choice_errors)
         requirements.extend(choice_requirements)
-        # 按职业表累加名额的选项池（邪术祈唤）：它不在 `_plan_feature_choices`
+        # 按职业表累加名额的选项池（魔能祈唤）：它不在 `_plan_feature_choices`
         # 里，因为那条路径只处理"本级新获得的特性"，而池子每一级都可能再给
         # 一个新名额。
         preview_spellcasting = deepcopy(character.get("spellcasting") or {})

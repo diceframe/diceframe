@@ -1511,7 +1511,7 @@ class Dnd2024ClassFeatureResolver:
         class_id, level = state
         wanted = str(resource_id or "")
         # 职业特性与起源专长共用 ``resources.class`` 存储；窗口资源（幸运点、
-        # 诗人激励、黑暗强运）正是通过这两条拥有路径被战斗投影消费的。特性未
+        # 吟游诗人激励、黑暗强运）正是通过这两条拥有路径被战斗投影消费的。特性未
         # 显式声明 resource_id 时仍按职业声明兜底，保持旧角色投影不丢资源。
         declaration = self._owned_resource_declaration(character, wanted)
         owner = next(

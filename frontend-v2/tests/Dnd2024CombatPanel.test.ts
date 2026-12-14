@@ -2447,7 +2447,7 @@ describe('D&D 2024 combat decisions and declarations', () => {
   it('renders a damage window with its held damage and submits decline', async () => {
     const data = response('active') as any
     data.gameplay.combat.actors[0].class_resources = [
-      { id: 'bardic_inspiration', name: '诗人激励', current: 2, maximum: 3 },
+      { id: 'bardic_inspiration', name: '吟游诗人激励', current: 2, maximum: 3 },
     ]
     const decision = {
       decision_id: 'damage-window:cutting_words_damage:intent:player:gm', kind: 'damage_window',
@@ -2464,7 +2464,7 @@ describe('D&D 2024 combat decisions and declarations', () => {
     expect(card.text()).toContain('伤害结果窗口')
     expect(card.text()).toContain('语出惊人 · 伤害')
     expect(card.text()).toContain('12')
-    expect(card.text()).toContain('诗人激励 2 / 3')
+    expect(card.text()).toContain('吟游诗人激励 2 / 3')
     expect(card.text()).toContain('d8')
     const decline = card.findAll('button').find(item => item.text() === '放弃')!
     await decline.trigger('click')

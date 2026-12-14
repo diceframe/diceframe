@@ -578,7 +578,7 @@ const referenceLabels: Record<string, [string, string]> = {
   dragonborn: ['龙裔', 'Dragonborn'], gnome: ['侏儒', 'Gnome'], goliath: ['歌利亚', 'Goliath'], orc: ['兽人', 'Orc'], tiefling: ['提夫林', 'Tiefling'],
   soldier: ['士兵', 'Soldier'], acolyte: ['侍僧', 'Acolyte'], artisan: ['工匠', 'Artisan'], charlatan: ['江湖骗子', 'Charlatan'],
   criminal: ['罪犯', 'Criminal'], entertainer: ['艺人', 'Entertainer'], farmer: ['农夫', 'Farmer'], guard: ['卫兵', 'Guard'],
-  guide: ['向导', 'Guide'], hermit: ['隐士', 'Hermit'], merchant: ['商人', 'Merchant'], noble: ['贵族', 'Noble'], sage: ['贤者', 'Sage'], sailor: ['水手', 'Sailor'], scribe: ['抄写员', 'Scribe'], wayfarer: ['漂泊者', 'Wayfarer'],
+  guide: ['向导', 'Guide'], hermit: ['隐士', 'Hermit'], merchant: ['商人', 'Merchant'], noble: ['贵族', 'Noble'], sage: ['智者', 'Sage'], sailor: ['水手', 'Sailor'], scribe: ['抄写员', 'Scribe'], wayfarer: ['漂泊者', 'Wayfarer'],
   small: ['小型', 'Small'], medium: ['中型', 'Medium'],
   barbarian: ['野蛮人', 'Barbarian'], bard: ['吟游诗人', 'Bard'], cleric: ['牧师', 'Cleric'], druid: ['德鲁伊', 'Druid'],
   fighter: ['战士', 'Fighter'], monk: ['武僧', 'Monk'], paladin: ['圣武士', 'Paladin'], ranger: ['游侠', 'Ranger'],

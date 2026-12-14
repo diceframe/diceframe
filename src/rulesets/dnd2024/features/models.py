@@ -407,6 +407,10 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     # Pact of the Blade：绑定武器可以改成的伤害类型闭集。放参数而不是引擎
     # 常量——面板与校验读同一份声明，将来加一种类型不必改两处。
     "pact_weapon_damage_types": ("str_list",),
+    # 契约武器在 Attack action 里的攻击次数（Thirsting 2、Devouring 3）。
+    # 不复用 ``attacks_per_action``：那个键属于职业 Extra Attack，"任何武器都
+    # 这么多次"；本键的语义是"只有契约武器这么多次"，两者不能共用一个读点。
+    "pact_weapon_attacks": ("int",),
     # 感官参数跟 Feral Senses 同一个契约：``<code>_range_ft`` 必须是正数。
     "truesight_range_ft": ("int",),
     # 免槽施法表是通用机制，不是祈唤专属；池的选项允许声明它。

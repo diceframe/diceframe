@@ -952,7 +952,7 @@ class CombatAttackResolutionMixin:
                     # 两用武器双手持用换用更大的骰式；validation 已保证只有声明
                     # damage_two_handed 的武器才允许声明该意图。
                     damage_formula = str(weapon.get("damage_two_handed") or damage_formula)
-                # 神圣武器只祝福被绑定的那一把：加值是攻击检定上的独立加成，
+                # 圣洁武器只祝福被绑定的那一把：加值是攻击检定上的独立加成，
                 # 不改属性、不改熟练，也不波及同名的另一把武器。
                 sacred_bonus = self._sacred_weapon_bonus(
                     actor, str(weapon.get("weapon_ref") or ""),
@@ -1132,7 +1132,7 @@ class CombatAttackResolutionMixin:
             # 否则事件里再也看不出这一掷吃过破甲一击。
             check_event["sundering_bonus"] = sundering_bonus
         if sacred_bonus:
-            # 神圣武器是真实攻击加值（已计入 modifier），这里只留一份可审计的
+            # 圣洁武器是真实攻击加值（已计入 modifier），这里只留一份可审计的
             # 来源，让日志看得出这一掷里有多少来自被祝福的武器。
             check_event["sacred_weapon_bonus"] = sacred_bonus
         if int(cover["armor_class_bonus"]):

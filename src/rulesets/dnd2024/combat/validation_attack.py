@@ -22,6 +22,7 @@ from .primitives import (
     two_handed_weapon_refs,
     world_minutes,
 )
+from .attack_budget import spend_attack_budget, starts_new_attack_budget
 from .check_modes import effective_speed, marked_target_id
 from .environment import wall_cover_row
 from .hands import apply_swap
@@ -157,6 +158,50 @@ class CombatValidationAttackMixin:
             if item.get("item_type") == "shield":
                 return True
         return False
+
+    def _validate_pact_attack_budget(
+        self, combat: dict[str, Any], actor: dict[str, Any], intent: dict[str, Any],
+        weapon: dict[str, Any],
+    ) -> None:
+        """Thirsting Blade's extra attacks may only be paid with the pact weapon.
+
+        "You gain the Extra Attack feature for your pact weapon only": once the
+        bonded weapon has opened this action's budget, the attacks left in it
+        belong to that weapon, and switching to another one would spend them on
+        a weapon the invocation never covered.
+
+        Only attacks that pay the Attack action are checked -- an opportunity
+        attack, a granted strike and the bonus-action Light attack are not part
+        of this budget at all, which is what ``spends_attack_action`` says.  The
+        three attack intents that are also not the Attack action's own attacks
+        (the Light extra attack, Cleave, Horde Breaker's second attack) are named
+        here so a fourth one cannot silently inherit the restriction.
+
+        An attack made with a non-pact weapon while the action is still unspent
+        opens a *new* budget and gets the class table's number, so there is
+        nothing to refuse: the restriction exists only inside an open budget.
+        """
+
+        if actor["kind"] not in {"player", "companion"} or weapon.get("pact_weapon"):
+            return
+        if (
+            declaration_value(intent, LIGHT_EXTRA_ATTACK)
+            or intent.get("cleave_from")
+            or intent.get("second_target_of")
+        ):
+            return
+        economy = combat.get("economy") or {}
+        # 与 reducer_economy 同一判据：这一次攻击开新额度，当且仅当它不由
+        # ``action`` 付款（Action Surge 先花 surge_action；Bonus Action 的
+        # 攻击不在这份预算里），或者上一个 Attack action 的额度已经用完。
+        # 只看 ``action > 0 or surge_action > 0`` 会把"surge_action 还在、
+        # 旧额度也还在"误判成必开新额度，而 reducer 那里会去扣旧额度。
+        if starts_new_attack_budget(economy, self._spend_action_resource(combat)):
+            return
+        if spend_attack_budget(economy, pact_weapon=False) is None:
+            raise CombatIntentError(
+                "the attacks left in this action are for your pact weapon only"
+            )
 
     def _validate_loading(
         self, combat: dict[str, Any], actor: dict[str, Any], intent: dict[str, Any],
@@ -467,6 +512,7 @@ class CombatValidationAttackMixin:
 
     def _validate_attack(
         self, instance: Any, combat: dict[str, Any], intent: dict[str, Any], actor: dict[str, Any],
+        *, spends_attack_action: bool = True,
     ) -> None:
         character = self._feature_character(actor)
         error = validate_uses(self.features, character, intent, "attack")
@@ -521,6 +567,8 @@ class CombatValidationAttackMixin:
         self._validate_lucky_spend(instance, intent, actor)
         self._validate_sacred_weapon(intent, actor, weapon, combat)
         self._validate_pact_weapon_damage(intent, actor, weapon)
+        if spends_attack_action:
+            self._validate_pact_attack_budget(combat, actor, intent, weapon)
         distance = self._distance(combat, actor["actor_id"], target_id)
         normal_range = int(weapon.get("thrown_range") or weapon.get("range", 5))
         long_range = int(weapon.get("long_range") or normal_range)

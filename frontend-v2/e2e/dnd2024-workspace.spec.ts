@@ -457,10 +457,10 @@ test('guided creation enforces proficiency limits and enters the saved game even
   for (const skill of ['察觉', '求生']) {
     await expect(speciesSkills.locator('label').filter({ hasText: skill }).locator('input')).toBeDisabled()
   }
-  await speciesSkills.locator('label').filter({ hasText: '杂技' }).locator('input').check()
+  await speciesSkills.locator('label').filter({ hasText: '特技' }).locator('input').check()
   await expect(speciesSkills.locator('input:not(:checked):not(:disabled)')).toHaveCount(0)
 
-  await chooseBuilderCard(page, '物种专长', '警觉', true)
+  await chooseBuilderCard(page, '物种专长', '警戒', true)
   await fieldset(page, '体型').locator('label').filter({ hasText: '中型' }).locator('input').check()
   await fieldset(page, '职业起始装备').locator('[data-choice-ref="equipment_package:fighter_a"]').click()
   await fieldset(page, '背景起始装备').locator('[data-choice-ref="equipment_package:soldier_a"]').click()

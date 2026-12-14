@@ -186,8 +186,8 @@ def test_feature_labels_follow_the_bundle_locale() -> None:
         "monks_focus": "武僧专注",
         "uncanny_metabolism": "奇异代谢",
         "flurry_of_blows": "疾风连击",
-        "patient_defense": "坚守防御",
-        "step_of_the_wind": "疾风步",
+        "patient_defense": "坚强防御",
+        "step_of_the_wind": "疾步如风",
     }
 
 
