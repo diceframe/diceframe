@@ -56,7 +56,7 @@ import { combatCopy } from './combatCopy'
 import { cleaveIntent, lightExtraIntent, lightRowsForTab, remainingAttacks } from './grantedAttacks'
 import {
   friendlyCombatError as friendlyCombatErrorFor, intentId, itemActivationPayload,
-  itemDockRef, itemSpellFor, itemSpells, itemTargetReady, itemTargetsFor, itemTakesTarget,
+  itemDockRef, itemSpellFor, itemSpellKey, itemSpells, itemTargetReady, itemTargetsFor, itemTakesTarget,
   localizedTerm as localizedTermFor,
 } from './combatSupport'
 import EncounterPrep from './EncounterPrep.vue'
@@ -653,7 +653,7 @@ function stageDock(): void {
   else if (dockMode.value === 'spell') stageSpell()
   else if (dockMode.value === 'item') stageItemAction('activate_item', itemAction.value,
     selectedItem.value, selectedItemTargetId.value,
-    itemSpells(selectedItem.value).length ? selectedItemSpellRef.value : '')
+    itemSpellFor(selectedItem.value, selectedItemSpellRef.value))
   else if (dockMode.value === 'capability' && selectedCapability.value) stageCapability(selectedCapability.value)
   else if (dockMode.value === 'explore') stageExplorationSpell()
   else if (dockMode.value === 'explore_item') stageItemAction('exploration.activate_item',
@@ -837,7 +837,7 @@ function resetSelections(): void {
     selectedItemKey.value = itemDockRef(itemChoices.value[0])
   }
   if (!itemSpellFor(selectedItem.value, selectedItemSpellRef.value)) {
-    selectedItemSpellRef.value = itemSpells(selectedItem.value)[0]?.spell || ''
+    selectedItemSpellRef.value = itemSpells(selectedItem.value).map(itemSpellKey)[0] || ''
   }
   if (!explorationItemAction.value?.items?.some(
     item => itemDockRef(item) === explorationItemKey.value,
@@ -1065,12 +1065,13 @@ function stageExplorationSpell(): void {
 function stageItemAction(
   type: string, actionPayload: { actor_id?: string } | null | undefined,
   item: RulesetActivatableItem | null | undefined,
-  targetId: string, spell = '',
+  targetId: string, spell: { spell: string; slot_level?: number } | null = null,
 ): void {
   if (!actionPayload || !item) return
   const payload = itemActivationPayload({
     type, actorId: String(actionPayload.actor_id || ''),
-    itemRef: itemDockRef(item), needsTarget: itemTakesTarget(item), targetId, spell,
+    itemRef: itemDockRef(item), needsTarget: itemTakesTarget(item), targetId,
+    spell: spell?.spell, slotLevel: spell?.slot_level,
   })
   if (payload) stage(payload)
 }
@@ -1585,7 +1586,7 @@ onMounted(() => {
                   </select>
                 </label>
                 <ItemTargetSelect v-if="itemTakesTarget(selectedItem)" v-model:target="selectedItemTargetId" :label="copy.target" :targets="itemTargetsFor(itemAction.targets, selectedItem)" />
-                <ItemSpellSelect v-if="itemSpells(selectedItem).length" v-model:spell="selectedItemSpellRef" :label="copy.spell" :unit="copy.charges" :spells="itemSpells(selectedItem)" />
+                <ItemSpellSelect v-if="itemSpells(selectedItem).length" v-model:spell="selectedItemSpellRef" :label="copy.spell" :unit="copy.charges" :level-unit="copy.levelUnit" :spells="itemSpells(selectedItem)" />
                 <p v-if="selectedItem?.spells_pending" class="dock-hint">{{ selectedItem.spells_pending }} {{ copy.pendingSpells }}</p>
               </template>
             </div>

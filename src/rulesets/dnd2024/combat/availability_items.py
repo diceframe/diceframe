@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ..items.activation_spells import entry_slot_level, spell_is_offered
+from ..items.activation_spells import spell_is_offered
 
 
 def build_item_spell_row(
@@ -44,12 +44,18 @@ def build_item_spell_row(
         ):
             continue
         spell = spell_catalog.get(f"spell:{spell_id}")
-        offered.append({
+        row: dict[str, Any] = {
             "spell": spell_id,
             "name": str((spell or {}).get("name") or spell_id),
             "charge_cost": charge,
-            "slot_level": entry_slot_level(entry, spell),
-        })
+        }
+        # 只透出**数据声明的**环阶：它是玩家要选的那一档（治愈法杖的疗伤术
+        # 按环卖四个价）。没声明就不给键——前端发回一个"法术自己的环阶"会被
+        # 选择函数当成挑档，而数据里并没有那一档。
+        declared = entry.get("slot_level")
+        if isinstance(declared, int) and not isinstance(declared, bool):
+            row["slot_level"] = declared
+        offered.append(row)
     if not offered:
         return None
     return {

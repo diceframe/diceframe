@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "item",
+  "id": "staff_of_healing",
+  "source_ref": "dmg-2024:treasure:staff-of-healing",
+  "automation_level": "guided",
+  "item_type": "staff",
+  "rarity": "rare",
+  "requires_attunement": true,
+  "charges": { "max": 10 },
+  "recharge": { "on": "dawn", "amount": "1d6+4" },
+  "destroy_on_empty": { "die": "1d20", "threshold": 1 },
+  "activation": {
+    "cost": "action",
+    "spells": [
+      { "spell": "cure_wounds", "charge_cost": 1, "slot_level": 1 },
+      { "spell": "cure_wounds", "charge_cost": 2, "slot_level": 2 },
+      { "spell": "cure_wounds", "charge_cost": 3, "slot_level": 3 },
+      { "spell": "cure_wounds", "charge_cost": 4, "slot_level": 4 },
+      { "spell": "lesser_restoration", "charge_cost": 2 },
+      { "spell": "mass_cure_wounds", "charge_cost": 5 }
+    ]
+  }
+}

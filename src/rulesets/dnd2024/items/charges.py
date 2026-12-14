@@ -93,6 +93,26 @@ def validate_recharge_declaration(item: Mapping[str, Any]) -> dict[str, Any] | N
     return {"on": trigger, "amount": amount}
 
 
+def recharge_upper_bound(declaration: Mapping[str, Any]) -> int | None:
+    """The most charges one recharge of this declaration can restore.
+
+    ``None`` when the declaration restores nothing (``on: "none"``).  Dice need
+    the ceiling, because "regains 1d6+4" on a 4-charge item is not a generous
+    recharge -- it is a declaration that cannot happen at the table.  Clamping
+    it silently would hide the data error behind a full pool on every rest.
+    """
+
+    amount = declaration.get("amount")
+    if isinstance(amount, bool):
+        return None
+    if isinstance(amount, int):
+        return amount
+    if not isinstance(amount, str):
+        return None
+    count, sides, bonus = _dice_amount(amount)
+    return count * sides + bonus
+
+
 def item_charges_max(item: Mapping[str, Any]) -> int | None:
     """Declared maximum charges, or ``None`` when the item has none."""
 

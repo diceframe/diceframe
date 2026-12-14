@@ -50,7 +50,16 @@ export type ItemSpellRow = {
   spell: string
   name?: string
   charge_cost: number
+  // Only present when the item sells this spell at a chosen level: a staff of
+  // healing lists cure wounds four times, one price per level.  A single-tier
+  // spell has no level here, so the selector cannot invent one.
   slot_level?: number
+}
+
+// The selection is (spell, tier), not a spell id: two rows can name the same
+// spell, and picking the wrong one silently undercharges the item.
+export function itemSpellKey(row: { spell: string; slot_level?: number }): string {
+  return `${row.spell}@${row.slot_level ?? 0}`
 }
 
 // Which spells this item can cast *right now*: the server already dropped the
@@ -65,12 +74,13 @@ export function itemSpells(
 export function itemSpellFor(
   item: { spells?: ItemSpellRow[] } | null | undefined, ref: string | null | undefined,
 ): ItemSpellRow | null {
-  return itemSpells(item).find(row => row.spell === ref) || null
+  return itemSpells(item).find(row => itemSpellKey(row) === ref) || null
 }
 
 // The payload both engines expect.  `spell` is only sent when there is one: a
 // potion that received `spell` would look like it could choose, and the server
-// refuses that on purpose.
+// refuses that on purpose.  `slot_level` goes with it for the same reason --
+// the tier is what the price was quoted for.
 export function itemActivationPayload(input: {
   type: string
   actorId: string
@@ -78,6 +88,7 @@ export function itemActivationPayload(input: {
   needsTarget: boolean
   targetId?: string | null
   spell?: string | null
+  slotLevel?: number | null
 }): Record<string, unknown> | null {
   if (!input.itemRef) return null
   if (input.needsTarget && !input.targetId) return null
@@ -85,6 +96,7 @@ export function itemActivationPayload(input: {
     type: input.type, actor_id: input.actorId, item_ref: input.itemRef,
   }
   if (input.spell) payload.spell = input.spell
+  if (input.slotLevel) payload.slot_level = input.slotLevel
   if (input.needsTarget && input.targetId) payload.target_id = input.targetId
   return payload
 }

@@ -40,7 +40,7 @@ def normalise_spell_entries(
 
     if not isinstance(rows, list) or not rows:
         raise ItemActivationError("activation.spells must be a non-empty array")
-    seen: set[str] = set()
+    seen: set[tuple[str, int | None]] = set()
     entries: list[dict[str, Any]] = []
     for index, row in enumerate(rows):
         if not isinstance(row, Mapping):
@@ -57,10 +57,6 @@ def normalise_spell_entries(
             raise ItemActivationError(
                 f"activation.spells[{index}].spell is not in the bundle"
             )
-        if spell in seen:
-            # 同一法术两条不同价格 = 读的一方必须挑一个，而"哪条赢"没有依据。
-            raise ItemActivationError(f"activation.spells lists {spell} twice")
-        seen.add(spell)
         charge = row.get("charge_cost")
         if isinstance(charge, bool) or not isinstance(charge, int) or charge < 0:
             raise ItemActivationError(
@@ -88,36 +84,44 @@ def normalise_spell_entries(
                         f"activation.spells[{index}].slot_level is below the spell's own level"
                     )
             entry["slot_level"] = level
+        # 唯一键是**法术与环阶**，不是法术：治愈法杖的疗伤术按环卖四个价，
+        # 同一法术同一环两条才是歧义（读的一侧要挑一个，且没有依据）。
+        key = (spell, entry.get("slot_level"))
+        if key in seen:
+            raise ItemActivationError(
+                f"activation.spells lists {spell} twice at the same level"
+            )
+        seen.add(key)
         entries.append(entry)
     return entries
 
 
 def select_spell_entry(
     entries: Iterable[Mapping[str, Any]], spell_id: str,
+    slot_level: int | None = None,
 ) -> dict[str, Any]:
-    """Return the declared entry for ``spell_id``; refuse anything else.
+    """Return the declared entry for ``spell_id`` (and tier); refuse anything else.
 
     "任意法术都能放"是这一片最容易出的错：拒的是**没有声明过**的法术，而不是
     "施法者不会"——物品的能力边界就在数据里。
+
+    ``slot_level`` 为 ``None`` 时，只接受"这个法术只有一档"：一根按环卖四个价
+    的法杖，替玩家挑最低档就是让他少付充能，而少付是静默的。
     """
 
-    for entry in entries:
-        if str(entry["spell"]) == spell_id:
-            return dict(entry)
-    raise ItemActivationError("that spell is not on this item's list")
-
-
-def entry_slot_level(
-    entry: Mapping[str, Any], spell: Mapping[str, Any] | None,
-) -> int:
-    """The level this entry casts at: declared, else the spell's own level."""
-
-    declared = entry.get("slot_level")
-    if isinstance(declared, int) and not isinstance(declared, bool):
-        return declared
-    if isinstance(spell, Mapping):
-        return int(spell.get("level") or 0)
-    return 0
+    rows = [dict(entry) for entry in entries if str(entry["spell"]) == spell_id]
+    if not rows:
+        raise ItemActivationError("that spell is not on this item's list")
+    if slot_level is None:
+        if len(rows) > 1:
+            raise ItemActivationError(
+                "this item casts that spell at several levels; name one"
+            )
+        return rows[0]
+    for entry in rows:
+        if entry.get("slot_level") == slot_level:
+            return entry
+    raise ItemActivationError("this item does not cast that spell at that level")
 
 
 def resolve_item_activation(
@@ -144,7 +148,11 @@ def resolve_item_activation(
     spell_id = str(intent.get("spell") or "")
     if not spell_id:
         raise ItemActivationError("this item casts spells; name one")
-    entry = select_spell_entry(spells, spell_id)
+    requested = intent.get("slot_level")
+    if isinstance(requested, bool) or not isinstance(requested, int):
+        # 单档物品的 intent 不必带环阶；带了个非整数则是客户端在猜。
+        requested = None
+    entry = select_spell_entry(spells, spell_id, requested)
     if not spell_is_offered(spell_effects.get(spell_id)):
         raise ItemActivationError("that spell is not automated for item activation")
     return entry, int(entry["charge_cost"])

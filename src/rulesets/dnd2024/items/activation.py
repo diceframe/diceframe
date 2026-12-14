@@ -221,7 +221,7 @@ def validate_item_declarations(bundle: Any) -> None:
     fail here instead of surfacing on first activation or rest.
     """
 
-    from .charges import ChargesError, validate_charges_declaration
+    from .charges import ChargesError, recharge_upper_bound, validate_charges_declaration
     from .charges import validate_destroy_declaration, validate_recharge_declaration
 
     # 条件白名单来自内容包自己的战斗目录：包声明了哪些状态，就以哪些为准。
@@ -272,6 +272,15 @@ def validate_item_declarations(bundle: Any) -> None:
         recharge = validate_recharge_declaration(item)
         if recharge is not None and recharge["on"] != "none" and maximum is None:
             raise ChargesError(f"item {item_id} declares recharge without charges")
+        if recharge is not None and maximum is not None:
+            # 恢复量的上界不得超过池子：`1d6+4` 写在 4 充能的物品上不是"慷慨"，
+            # 是一条在桌上不可能发生的声明。运行期会 `min(maximum, ...)` 把越界
+            # 部分悄悄吃掉，于是数据错到"每次长休都满"也永远不报。
+            upper = recharge_upper_bound(recharge)
+            if upper is not None and upper > maximum:
+                raise ChargesError(
+                    f"item {item_id} recharges more charges than it can hold"
+                )
         # 销毁判定只在「激活恰好耗尽充能」时触发：没有充能的声明永远不会生效，
         # 写错的声明也必须在加载时拒绝，而不是等到激活时才抛出。
         if validate_destroy_declaration(item) is not None and maximum is None:

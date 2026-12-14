@@ -131,9 +131,10 @@ function spellItemResponse() {
       item_ref: 'item:staff_of_the_magi', name: 'Staff of the Magi', cost: 'action',
       target: 'creature',
       // 服务端只投影"现在能点"的两条；其余 17 条按条数进入 `spells_pending`。
+      // 与服务端投影同形：只有数据声明的档位才带 `slot_level`，这两条没有。
       spells: [
-        { spell: 'invisibility', name: 'Invisibility', charge_cost: 2, slot_level: 2 },
-        { spell: 'dispel_magic', name: 'Dispel Magic', charge_cost: 3, slot_level: 3 },
+        { spell: 'invisibility', name: 'Invisibility', charge_cost: 2 },
+        { spell: 'dispel_magic', name: 'Dispel Magic', charge_cost: 3 },
       ],
       spells_pending: 17,
     }],
@@ -145,6 +146,20 @@ function spellItemResponse() {
       hp: 12, max_hp: 12, position: 5,
     }],
   })
+  return result
+}
+
+function tieredStaffResponse() {
+  const result = spellItemResponse() as any
+  const action = result.available_actions.find((row: any) => row.type === 'activate_item')
+  action.items = [{
+    item_ref: 'item:staff_of_healing', name: 'Staff of Healing', cost: 'action',
+    target: 'creature',
+    spells: [1, 2, 3, 4].map(level => ({
+      spell: 'cure_wounds', name: 'Cure Wounds', charge_cost: level, slot_level: level,
+    })),
+    spells_pending: 2,
+  }]
   return result
 }
 
@@ -800,7 +815,7 @@ describe('D&D 2024 combat panel', () => {
     expect(card.text()).toContain('17')
     expect(card.text()).toContain('not automated yet')
 
-    await selects[2]!.setValue('dispel_magic')
+    await selects[2]!.setValue('dispel_magic@0')
     await selects[1]!.setValue('player:ally')
     await stageFromDock(wrapper)
     await wrapper.get('.confirm-card .combat-primary').trigger('click')
@@ -809,6 +824,31 @@ describe('D&D 2024 combat panel', () => {
     expect(mocks.submit.mock.calls[0][1]).toMatchObject({
       type: 'activate_item', actor_id: 'player:gm',
       item_ref: 'item:staff_of_the_magi', spell: 'dispel_magic', target_id: 'player:ally',
+    })
+    wrapper.unmount()
+  })
+
+  it('submits the chosen tier for a staff that prices a spell by level', async () => {
+    mocks.fetch.mockResolvedValue(tieredStaffResponse())
+    const wrapper = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|gm', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+    const card = await openTile(wrapper, 'item')
+    const options = card.findAll('select')[2]!.findAll('option')
+    // 同一个法术四条：四行必须各自可辨，否则玩家点不到"四环那一发"。
+    expect(options).toHaveLength(4)
+    expect(options[3]!.text()).toContain('4 lvl')
+    expect(options[3]!.text()).toContain('4 charges')
+
+    await card.findAll('select')[2]!.setValue('cure_wounds@4')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'activate_item', item_ref: 'item:staff_of_healing',
+      spell: 'cure_wounds', slot_level: 4, target_id: 'player:gm',
     })
     wrapper.unmount()
   })

@@ -1,0 +1,11 @@
+{
+  "locale_schema_version": 1,
+  "locale": "zh-CN",
+  "target": {
+    "kind": "item",
+    "id": "staff_of_healing"
+  },
+  "fields": {
+    "name": "治愈法杖"
+  }
+}
