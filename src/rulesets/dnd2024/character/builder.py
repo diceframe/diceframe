@@ -1010,6 +1010,8 @@ class Dnd2024CharacterBuilder(CharacterValidationMixin, CharacterDerivationMixin
                 "type": item.get("item_type", "item"),
                 "qty": int(grant.get("quantity", 1) or 1),
                 "item_ref": item_ref,
+                "rarity": str(item.get("rarity") or "none"),
+                "requires_attunement": bool(item.get("requires_attunement", False)),
             }
             if item.get("damage"):
                 row["damage_dice"] = item["damage"]

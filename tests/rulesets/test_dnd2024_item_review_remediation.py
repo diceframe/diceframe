@@ -58,7 +58,7 @@ def _potion(*, consumable: object = True) -> dict:
     definition = {
         "schema_version": 1, "kind": "item", "id": "potion_of_healing",
         "source_ref": "test:item:potion_of_healing", "automation_level": "deterministic",
-        "item_type": "potion",
+        "item_type": "potion", "rarity": "common",
         "activation": {
             "cost": "action", "target": "self",
             "effect": {"mode": "healing", "healing": "2d4+2"},
@@ -73,7 +73,7 @@ def _ally_potion() -> dict:
     return {
         "schema_version": 1, "kind": "item", "id": "potion_of_allies",
         "source_ref": "test:item:potion_of_allies", "automation_level": "deterministic",
-        "item_type": "potion", "consumable": True,
+        "item_type": "potion", "rarity": "common", "consumable": True,
         "activation": {
             "cost": "action", "target": "ally",
             "effect": {"mode": "healing", "healing": "2d4+2"},
@@ -85,7 +85,8 @@ def _wand(*, recharge: dict | None = None, item_id: str = "wand_of_healing") -> 
     definition = {
         "schema_version": 1, "kind": "item", "id": item_id,
         "source_ref": f"test:item:{item_id}", "automation_level": "deterministic",
-        "item_type": "wand", "consumable": False, "charges": {"max": 3},
+        "item_type": "wand", "rarity": "uncommon", "consumable": False,
+        "charges": {"max": 3},
         "activation": {
             "cost": "bonus_action", "target": "self", "charge_cost": 1,
             "effect": {"mode": "healing", "healing": "1d6+1"},
@@ -199,7 +200,7 @@ _INVALID_ITEMS = [
         {
             "schema_version": 1, "kind": "item", "id": "bad_recharge",
             "source_ref": "test:item:bad_recharge", "automation_level": "deterministic",
-            "item_type": "wand", "charges": {"max": 3},
+            "item_type": "wand", "rarity": "none", "charges": {"max": 3},
             "recharge": {"on": "sunrise", "amount": 1},
         },
         "on must be", id="unknown-recharge-trigger",
@@ -208,7 +209,7 @@ _INVALID_ITEMS = [
         {
             "schema_version": 1, "kind": "item", "id": "bad_activation",
             "source_ref": "test:item:bad_activation", "automation_level": "deterministic",
-            "item_type": "potion",
+            "item_type": "potion", "rarity": "none",
             "activation": {
                 "cost": "reaction", "target": "self",
                 "effect": {"mode": "healing", "healing": "1d4"},
@@ -220,7 +221,7 @@ _INVALID_ITEMS = [
         {
             "schema_version": 1, "kind": "item", "id": "bad_consumable",
             "source_ref": "test:item:bad_consumable", "automation_level": "deterministic",
-            "item_type": "potion", "consumable": "false",
+            "item_type": "potion", "rarity": "none", "consumable": "false",
         },
         "consumable must be a boolean", id="non-bool-consumable",
     ),
@@ -228,7 +229,7 @@ _INVALID_ITEMS = [
         {
             "schema_version": 1, "kind": "item", "id": "bad_charges",
             "source_ref": "test:item:bad_charges", "automation_level": "deterministic",
-            "item_type": "wand", "charges": {"max": 0},
+            "item_type": "wand", "rarity": "none", "charges": {"max": 0},
         },
         "max must be", id="invalid-charges",
     ),

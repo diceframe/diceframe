@@ -461,6 +461,14 @@ class Dnd2024CharacterStateReconciler:
         if slot and str(row.get("slot") or "") != slot:
             row["slot"] = slot
             changed = True
+        rarity = str(item.get("rarity") or "none")
+        if row.get("rarity") != rarity:
+            row["rarity"] = rarity
+            changed = True
+        requires_attunement = bool(item.get("requires_attunement", False))
+        if row.get("requires_attunement") is not requires_attunement:
+            row["requires_attunement"] = requires_attunement
+            changed = True
         return changed
 
     def prepare_owned_rows(

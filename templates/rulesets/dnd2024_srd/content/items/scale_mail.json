@@ -4,6 +4,7 @@
   "id": "scale_mail",
   "source_ref": "srd-5.2.1:p92:equipment",
   "automation_level": "deterministic",
+  "rarity": "none",
   "item_type": "armor",
   "category": "medium",
   "stealth_disadvantage": true,

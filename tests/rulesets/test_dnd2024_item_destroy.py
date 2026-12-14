@@ -69,7 +69,8 @@ def _wand(
     definition = {
         "schema_version": 1, "kind": "item", "id": item_id,
         "source_ref": f"test:item:{item_id}", "automation_level": "deterministic",
-        "item_type": "wand", "consumable": False, "charges": {"max": charges},
+        "item_type": "wand", "rarity": "uncommon", "consumable": False,
+        "charges": {"max": charges},
         "activation": {
             "cost": "bonus_action", "target": "self", "charge_cost": 1,
             "effect": {"mode": "healing", "healing": "1d6+1"},
@@ -88,7 +89,8 @@ def _charged_potion(*, item_id: str = "charged_destroy_potion") -> dict:
     return {
         "schema_version": 1, "kind": "item", "id": item_id,
         "source_ref": f"test:item:{item_id}", "automation_level": "deterministic",
-        "item_type": "potion", "consumable": True, "charges": {"max": 1},
+        "item_type": "potion", "rarity": "common", "consumable": True,
+        "charges": {"max": 1},
         "activation": {
             "cost": "action", "target": "self", "charge_cost": 1,
             "effect": {"mode": "healing", "healing": "2d4+2"},

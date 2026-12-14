@@ -4,5 +4,6 @@
   "id": "occult_book",
   "source_ref": "srd-5.2.1:p95:equipment",
   "automation_level": "reference",
+  "rarity": "none",
   "item_type": "book"
 }

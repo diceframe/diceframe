@@ -4,5 +4,6 @@
   "id": "calligraphers_supplies",
   "source_ref": "srd-5.2.1:p93:equipment",
   "automation_level": "deterministic",
+  "rarity": "none",
   "item_type": "tool"
 }

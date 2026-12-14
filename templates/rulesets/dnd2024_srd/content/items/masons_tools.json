@@ -4,5 +4,6 @@
   "id": "masons_tools",
   "source_ref": "srd-5.2.1:equipment:tools",
   "automation_level": "reference",
+  "rarity": "none",
   "item_type": "tool"
 }

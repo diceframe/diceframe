@@ -4,6 +4,7 @@
   "id": "padded",
   "source_ref": "srd-5.2.1:p92:equipment",
   "automation_level": "deterministic",
+  "rarity": "none",
   "item_type": "armor",
   "category": "light",
   "stealth_disadvantage": true,

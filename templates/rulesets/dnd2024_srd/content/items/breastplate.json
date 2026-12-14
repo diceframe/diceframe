@@ -4,6 +4,7 @@
   "id": "breastplate",
   "source_ref": "srd-5.2.1:p92:equipment",
   "automation_level": "deterministic",
+  "rarity": "none",
   "item_type": "armor",
   "category": "medium",
   "ac_base": 14,

@@ -126,3 +126,111 @@ describe('CharacterPanel portrait editing', () => {
     wrapper.unmount()
   })
 })
+
+describe('CharacterPanel magic item rarity and attunement', () => {
+  const sheet = {
+    attributes: {}, skills: [],
+    equipment: [
+      { name: 'Chain Mail +1', item_ref: 'item:chain_mail_plus_1', type: 'armor', rarity: 'rare', requires_attunement: false },
+      { name: 'Staff of Healing', item_ref: 'item:staff_of_healing', type: 'staff', rarity: 'rare', requires_attunement: true },
+      { name: 'Ring of Fire Resistance', item_ref: 'item:ring_of_fire_resistance', type: 'ring', rarity: 'rare', requires_attunement: true },
+      { name: 'Gauntlets of Ogre Power', item_ref: 'item:gauntlets_of_ogre_power', type: 'wondrous', rarity: 'uncommon', requires_attunement: true },
+    ],
+    inventory: [
+      { name: 'Longsword', item_ref: 'item:longsword', type: 'weapon', rarity: 'none', requires_attunement: false },
+      { name: 'Potion of Healing', item_ref: 'item:potion_of_healing', type: 'potion' },
+    ],
+    attunement: {
+      refs: ['item:staff_of_healing'],
+      capacity: 3,
+      pending: ['item:ring_of_fire_resistance'],
+    },
+  }
+  const player = { user_id: 'player-magic', character_name: '法术装备', character_sheet: sheet }
+  const ruleMeta = { rule_id: 'dnd2024_srd' }
+
+  function chipFor(wrapper: ReturnType<typeof mount>, text: string) {
+    return wrapper.findAll('.item-chip').find(chip => chip.text().includes(text))
+  }
+  function detailRow(name: string) {
+    return Array.from(document.body.querySelectorAll('.item-detail-row'))
+      .find(row => row.querySelector('.item-detail-name')?.textContent?.includes(name))
+  }
+
+  it('marks magic item chips with a rarity class and a localized title', () => {
+    i18n.global.locale.value = 'zh-CN'
+    const wrapper = mount(CharacterPanel, {
+      global: { plugins: [i18n] }, props: { player, ruleMeta },
+    })
+
+    const chain = chipFor(wrapper, 'Chain Mail +1')
+    expect(chain?.classes()).toContain('rarity-rare')
+    expect(chain?.attributes('title')).toBe('稀有')
+
+    const staff = chipFor(wrapper, 'Staff of Healing')
+    expect(staff?.classes()).toContain('rarity-rare')
+    expect(staff?.attributes('title')).toContain('稀有')
+    expect(staff?.attributes('title')).toContain('已同调')
+
+    const sword = chipFor(wrapper, 'Longsword')
+    expect(sword?.classes().some(name => name.startsWith('rarity-'))).toBe(false)
+    expect(sword?.attributes('title')).toBeUndefined()
+
+    const potion = chipFor(wrapper, 'Potion of Healing')
+    expect(potion?.classes().some(name => name.startsWith('rarity-'))).toBe(false)
+    expect(potion?.attributes('title')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('shows rarity and attunement tags in the item details modal', async () => {
+    i18n.global.locale.value = 'zh-CN'
+    const wrapper = mount(CharacterPanel, {
+      global: { plugins: [i18n] }, props: { player, ruleMeta },
+    })
+    await wrapper.get('.item-view-all').trigger('click')
+
+    const chain = detailRow('Chain Mail +1')
+    expect(chain?.querySelector('.item-rarity-tag')?.textContent).toBe('稀有')
+    expect(chain?.querySelector('.item-attunement-tag')).toBeNull()
+
+    const staff = detailRow('Staff of Healing')
+    expect(staff?.querySelector('.item-rarity-tag')?.textContent).toBe('稀有')
+    expect(staff?.querySelector('.item-attunement-tag')?.textContent).toBe('已同调')
+    expect(staff?.querySelector('.item-attunement-tag')?.classList.contains('attunement-attuned')).toBe(true)
+
+    const ring = detailRow('Ring of Fire Resistance')
+    expect(ring?.querySelector('.item-attunement-tag')?.textContent).toBe('待同调')
+    expect(ring?.querySelector('.item-attunement-tag')?.classList.contains('attunement-pending')).toBe(true)
+
+    const gauntlets = detailRow('Gauntlets of Ogre Power')
+    expect(gauntlets?.querySelector('.item-rarity-tag')?.textContent).toBe('非普通')
+    expect(gauntlets?.querySelector('.item-attunement-tag')?.textContent).toBe('需同调')
+    expect(gauntlets?.querySelector('.item-attunement-tag')?.classList.contains('attunement-required')).toBe(true)
+
+    const sword = detailRow('Longsword')
+    expect(sword?.querySelector('.item-rarity-tag')).toBeNull()
+    expect(sword?.querySelector('.item-attunement-tag')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('prefers attuned over pending when a ref is in both lists', async () => {
+    i18n.global.locale.value = 'zh-CN'
+    const both = {
+      ...sheet,
+      attunement: {
+        refs: ['item:staff_of_healing'],
+        capacity: 3,
+        pending: ['item:staff_of_healing'],
+      },
+    }
+    const wrapper = mount(CharacterPanel, {
+      global: { plugins: [i18n] },
+      props: { player: { ...player, character_sheet: both }, ruleMeta },
+    })
+    await wrapper.get('.item-view-all').trigger('click')
+
+    const staff = detailRow('Staff of Healing')
+    expect(staff?.querySelector('.item-attunement-tag')?.textContent).toBe('已同调')
+    wrapper.unmount()
+  })
+})

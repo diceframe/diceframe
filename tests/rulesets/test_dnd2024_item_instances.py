@@ -63,7 +63,8 @@ def _wand_definition() -> dict:
         "schema_version": 1, "kind": "item", "id": "wand_of_healing",
         "source_ref": "test:item:wand_of_healing",
         "automation_level": "deterministic",
-        "item_type": "wand", "consumable": False, "charges": {"max": 3},
+        "item_type": "wand", "rarity": "uncommon", "consumable": False,
+        "charges": {"max": 3},
         "activation": {
             "cost": "bonus_action", "target": "self", "charge_cost": 1,
             "effect": {"mode": "healing", "healing": "1d6+1"},
@@ -77,7 +78,7 @@ def _amulet_definition() -> dict:
         "name": "Duplicated Amulet",
         "source_ref": "test:item:duplicated_amulet",
         "automation_level": "deterministic",
-        "item_type": "armor", "category": "medium",
+        "item_type": "armor", "rarity": "uncommon", "category": "medium",
         "ac_base": 13, "use_dex": True, "dex_cap": 2,
         "ac_bonus": 1, "requires_attunement": True,
     }

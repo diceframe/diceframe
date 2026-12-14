@@ -6,6 +6,7 @@
   "automation_level": "guided",
   "item_type": "staff",
   "rarity": "rare",
+  "guided_choice": "player: at cast time, resolve lesser restoration and mass cure wounds by hand",
   "requires_attunement": true,
   "charges": { "max": 10 },
   "recharge": { "on": "dawn", "amount": "1d6+4" },

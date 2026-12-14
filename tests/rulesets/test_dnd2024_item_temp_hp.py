@@ -60,6 +60,7 @@ def _heroism() -> dict:
         "schema_version": 1, "kind": "item", "id": "potion_of_heroism",
         "source_ref": "test:item:potion_of_heroism", "automation_level": "guided",
         "item_type": "potion", "rarity": "rare", "consumable": True,
+        "guided_choice": "player: after drinking, track the 1-hour Bless by hand",
         "activation": {
             "cost": "bonus_action", "target": "ally",
             "effect": {"mode": "temp_hp", "temp_hp": 10},

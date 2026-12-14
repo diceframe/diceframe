@@ -11,6 +11,7 @@ canonical AC、可用武器跟随当前装备、非法状态不被放大、本�
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -697,3 +698,62 @@ def test_a_sheet_without_canonical_state_is_left_alone(runtime) -> None:
     assert runtime.reconcile_character_state(
         instance, "p1", frozenset({"equipment"}),
     ) is None
+
+
+# --------------------------------------------------------------------------
+# IT-7: live rows carry rarity / requires_attunement for display
+# --------------------------------------------------------------------------
+
+IT7_ITEM_FACTS = {
+    "item:chain_mail_plus_1": ("rare", False),
+    "item:staff_of_healing": ("rare", True),
+    "item:longsword": ("none", False),
+}
+
+
+def test_projection_carries_item_rarity_and_requires_attunement(runtime) -> None:
+    game = _Game(runtime)
+    character = json.loads(json.dumps(game.canonical, ensure_ascii=False))
+    for item_ref in IT7_ITEM_FACTS:
+        character["equipment"]["item_grants"].append({
+            "item_ref": item_ref, "quantity": 1,
+        })
+
+    sheet = runtime.project_legacy_character(character)
+
+    rows = {
+        str(row.get("item_ref")): row
+        for field in ("equipment", "inventory")
+        for row in (sheet.get(field) or [])
+    }
+    for item_ref, (rarity, requires) in IT7_ITEM_FACTS.items():
+        assert rows[item_ref]["rarity"] == rarity
+        assert rows[item_ref]["requires_attunement"] is requires
+
+
+def test_reconciliation_annotates_old_rows_with_rarity_and_requires_attunement(
+    runtime,
+) -> None:
+    game = _Game(runtime)
+    game.strip()
+    game.sheet["equipment"] = []
+    game.sheet["inventory"] = [
+        {
+            "name": item_ref.split(":", 1)[1].replace("_", " ").title(),
+            "item_ref": item_ref, "qty": 1,
+        }
+        for item_ref in IT7_ITEM_FACTS
+    ]
+
+    runtime.reconcile_character_state(
+        game.instance, "p1", frozenset({"equipment"}),
+    )
+
+    rows = {
+        str(row.get("item_ref")): row
+        for field in ("equipment", "inventory")
+        for row in (game.sheet.get(field) or [])
+    }
+    for item_ref, (rarity, requires) in IT7_ITEM_FACTS.items():
+        assert rows[item_ref]["rarity"] == rarity
+        assert rows[item_ref]["requires_attunement"] is requires

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
 from typing import Any
 
 from .errors import ItemActivationError
+
+logger = logging.getLogger(__name__)
 
 POTION_ITEM_TYPE = "potion"
 ACTIVATION_COSTS = frozenset({"action", "bonus_action"})
@@ -197,11 +200,10 @@ def validate_ac_bonus_declaration(item: Mapping[str, Any]) -> None:
 def validate_rarity_declaration(item: Mapping[str, Any]) -> None:
     """Validate ``item.rarity`` **if it is present**.
 
-    Completeness -- every bundled item declaring one -- is a later slice's
-    policy: it needs the bundle identity to tell an internal pack from an
-    external one, and this boundary only ever sees one item at a time.  A typo
-    in a declaration that *is* written still fails here rather than in a UI
-    filter three layers away.
+    A typo in a declaration that *is* written fails here rather than in a UI
+    filter three layers away.  Whether an item must *have* one is the bundle's
+    policy and lives in :func:`validate_item_completeness`, which is the only
+    place that sees the bundle identity.
     """
 
     from .worn import ITEM_RARITIES
@@ -211,6 +213,71 @@ def validate_rarity_declaration(item: Mapping[str, Any]) -> None:
     rarity = item["rarity"]
     if not isinstance(rarity, str) or rarity not in ITEM_RARITIES:
         raise ItemActivationError(f"unknown item rarity: {rarity!r}")
+
+
+#: 第一方内容包（``core:dnd2024-srd`` 等）的 ``bundle_id`` 前缀。内置包必须
+#: 写全声明，外部包允许省略、按 warning 处理（§5.4）。
+_INTERNAL_BUNDLE_PREFIX = "core:"
+
+
+def _is_internal_bundle(bundle: Any) -> bool:
+    """Whether the bundle is a first-party pack (strict completeness policy)."""
+
+    manifest = getattr(bundle, "manifest", None)
+    bundle_id = str(getattr(manifest, "bundle_id", "") or "")
+    return bundle_id.startswith(_INTERNAL_BUNDLE_PREFIX)
+
+
+def validate_item_completeness(item: Mapping[str, Any], *, strict: bool) -> None:
+    """Enforce the §5.4 completeness policy for one item.
+
+    A first-party bundle must declare ``rarity`` on every item, and every magic
+    item (``rarity != "none"``) must also declare how it works: a non-empty
+    ``worn`` list, an ``activation`` block, the legacy top-level ``ac_bonus``
+    channel, or ``automation_level: "reference"``.  ``guided`` items must say
+    who handles the remainder in ``guided_choice``; the field is refused on any
+    other tier because a stale note lies about what the engine does.
+
+    Shape errors always raise, whoever shipped the bundle.  A missing
+    declaration on an external bundle is logged as a warning instead, so a
+    third-party pack that predates this policy stays loadable.
+    """
+
+    item_id = str(item.get("id") or "<unknown>")
+    validate_rarity_declaration(item)
+    problems: list[str] = []
+    if "rarity" not in item:
+        problems.append("missing rarity")
+    automation = str(item.get("automation_level") or "")
+    rarity = item.get("rarity")
+    if isinstance(rarity, str) and rarity != "none":
+        has_channel = (
+            bool(item.get("worn"))
+            or item.get("activation") is not None
+            or "ac_bonus" in item
+            or automation == "reference"
+        )
+        if not has_channel:
+            problems.append(
+                "magic item declares no worn, activation, ac_bonus, or reference"
+            )
+    if automation == "guided":
+        if "guided_choice" not in item:
+            problems.append("guided item is missing guided_choice")
+        elif not isinstance(item["guided_choice"], str) or not item["guided_choice"].strip():
+            raise ItemActivationError(
+                f"item {item_id} guided_choice must be a non-empty string"
+            )
+    elif "guided_choice" in item:
+        raise ItemActivationError(
+            f"item {item_id} declares guided_choice without automation_level guided"
+        )
+    if not problems:
+        return
+    message = f"item {item_id} " + "; ".join(problems)
+    if strict:
+        raise ItemActivationError(message)
+    logger.warning("D&D2024 item completeness warning: %s", message)
 
 
 def validate_item_declarations(bundle: Any) -> None:
@@ -255,6 +322,7 @@ def validate_item_declarations(bundle: Any) -> None:
             if isinstance(row, Mapping) and isinstance(row.get("id"), str)
         }
 
+    strict = _is_internal_bundle(bundle)
     for item in bundle.list("item"):
         if not isinstance(item, Mapping):
             raise ItemActivationError("item must be an object")
@@ -267,7 +335,7 @@ def validate_item_declarations(bundle: Any) -> None:
         validate_worn_declaration(item, condition_ids=condition_ids)
         # IT-1 未决 5：``ac_bonus`` 走派生，写错类型会被静默忽略。
         validate_ac_bonus_declaration(item)
-        validate_rarity_declaration(item)
+        validate_item_completeness(item, strict=strict)
         maximum = validate_charges_declaration(item)
         recharge = validate_recharge_declaration(item)
         if recharge is not None and recharge["on"] != "none" and maximum is None:
