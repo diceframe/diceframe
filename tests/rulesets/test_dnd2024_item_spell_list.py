@@ -227,12 +227,18 @@ def test_an_unplaceable_spell_is_counted_not_offered() -> None:
     assert offered == ["invisibility", "dispel_magic"]
     assert "fireball" not in offered
     assert "lightning_bolt" not in offered
-    # 19 条里只有 2 条现在能放；其余都算"还没自动化"（下一条给精确口径）。
-    assert row["spells_pending"] == 17
+    assert "wall_of_fire" not in offered
+    # 能放的那几条之外全算 pending（下一条给"为什么"的精确口径）。
+    assert row["spells_pending"] == len(DECLARED) - len(offered)
 
 
 def test_a_spell_without_an_effect_is_counted_not_offered() -> None:
-    """没有机制的法术（15 条）与放不了的区域法术（2 条）一起进 pending。"""
+    """没有机制的法术与放不了的区域法术一起进 pending。
+
+    口径按集合算，不写死条数：法术线补一条 effect，这条法术就从前一组挪到
+    后一组（或直接进 offered），而物品数据一个字节没动——这正是解耦要证明
+    的事，钉死总数只会证明"那一天的法术线"。
+    """
 
     runtime, instance = _party()
     _staff_ready(runtime, instance)
@@ -241,16 +247,16 @@ def test_a_spell_without_an_effect_is_counted_not_offered() -> None:
     row = _item_dock(combat, instance, STAFF)
     assert row is not None
     catalogue = combat.catalog.spell_effects
+    offered = [entry["spell"] for entry in row["spells"]]
     without_effect = [name for name in DECLARED if name not in catalogue]
     unplaceable = [
-        name for name in ("fireball", "lightning_bolt")
-        if str(catalogue[name]["mode"]) in {"area", "obscuring_zone", "triggered_damage"}
+        name for name in DECLARED
+        if name in catalogue
+        and str(catalogue[name]["mode"]) in {"area", "obscuring_zone", "triggered_damage"}
     ]
-    assert len(without_effect) == 15
-    assert sorted(without_effect + unplaceable) == sorted(
-        set(DECLARED) - {entry["spell"] for entry in row["spells"]},
-    )
-    assert row["spells_pending"] == 17
+    assert unplaceable, "这条用例要靠至少一个放不了的区域法术才有意义"
+    assert sorted(without_effect + unplaceable) == sorted(set(DECLARED) - set(offered))
+    assert row["spells_pending"] == len(without_effect) + len(unplaceable)
 
 
 def test_the_same_item_offers_itself_once_the_spell_is_automated() -> None:
