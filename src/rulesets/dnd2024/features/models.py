@@ -399,6 +399,7 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "invocation_requires_invocations": ("str_list",),
     "invocation_concentration_advantage": ("bool",),
     "invocation_free_cast_maximized": ("bool",),
+    "invocation_free_cast_self_only": ("bool",),
     # 感官参数跟 Feral Senses 同一个契约：``<code>_range_ft`` 必须是正数。
     "truesight_range_ft": ("int",),
     # 免槽施法表是通用机制，不是祈唤专属；池的选项允许声明它。

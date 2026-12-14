@@ -39,6 +39,7 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
+from src.rulesets.dnd2024.combat.invocation_effects import free_cast_targets_caster_only, spell_slot_route
 from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
 from src.rulesets.dnd2024.items.activation import (
@@ -534,6 +535,8 @@ class Dnd2024ExplorationEngine:
         class_magic = canonical.get("spellcasting", {}).get("class")
         class_magic = class_magic if isinstance(class_magic, dict) else {}
         slots = class_magic.get("slots_current") or {}
+        casting = spellcasting_projection(canonical, self.features)
+        paid = None
         if ritual:
             # 仪式不花槽，也就没有"槽够不够"这一问；`_validate_ritual` 已经
             # 确认了它与免费施法资源无关。
@@ -542,8 +545,8 @@ class Dnd2024ExplorationEngine:
             if slot_level != 0:
                 raise ExplorationIntentError("a cantrip does not use a spell slot")
         elif slot_level == 0:
-            casting = spellcasting_projection(canonical, self.features)
-            if free_cast_resource(casting, spell_ref, int(spell["level"])) is None:
+            paid = free_cast_resource(casting, spell_ref, int(spell["level"]))
+            if paid is None:
                 raise ExplorationIntentError("the free spell cast is not available")
         else:
             if slot_level < spell["level"]:
@@ -551,9 +554,20 @@ class Dnd2024ExplorationEngine:
             if int(slots.get(str(slot_level), 0) or 0) < 1 \
                     and int(font_slots(canonical).get(str(slot_level), 0) or 0) < 1:
                 raise ExplorationIntentError("the selected spell slot is not available")
+            # 免槽行让法术"可以施放"，不等于学会了它（Armor of Shadows 的免槽
+            # Mage Armor 只能免费放），同一个判据在战斗入口也要用。
+            if not spell_slot_route(casting, spell_ref):
+                raise ExplorationIntentError("this spell has no spell-slot route")
         effect = self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))
         target_values = intent.get("target_ids")
         targets = [str(item) for item in (target_values or []) if str(item)]
+        # 自限挂在**支付这次施法的**免槽行上，不挂在法术效果上：同一个
+        # Mage Armor 用槽施放时仍然可以给盟友，效果行两边共用。
+        if free_cast_targets_caster_only(
+            self.features, canonical, casting, slot_level, spell_ref, paid,
+            targets, actor_id,
+        ):
+            raise ExplorationIntentError("this free cast can only target the caster")
         revive = revive_definition(spell_ref)
         if revive is not None:
             # 复活家族：语义表存在即走 revive 管线；任何未实现语义整体拒绝，

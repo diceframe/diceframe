@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from collections.abc import Mapping
 from typing import Any
+from .invocation_effects import free_cast_scope, spell_slot_route
 from .triggered_spells import free_cast_resource
 
 from src.engine.modules import ruleset_runtime
@@ -1307,7 +1308,13 @@ class CombatViewMixin:
                 int(level) for level, count in actor["slots"].items()
                 if int(count) > 0 and int(level) >= int(spell["level"]) and not economy.get("slot_spell_cast")
             ] if spell["level"] > 0 else [0]
-            if spell["level"] > 0 and not economy.get("slot_spell_cast"):
+            slot_route = spell_slot_route(actor, ref)
+            if spell["level"] > 0 and not slot_route:
+                # 免槽行让法术"可以施放"，但它**不是**法术位路径（Armor of
+                # Shadows 的 Mage Armor 只能免费放）。列出一个服务端会拒的槽
+                # 比不列更糟：玩家点了才知道不行。
+                available_slots = []
+            if spell["level"] > 0 and slot_route and not economy.get("slot_spell_cast"):
                 # 临时槽在普通槽表之外，但施法时它是真槽：不并进来，玩家就
                 # 看得到"我造了个槽"却选不了它。
                 for level, count in (actor.get("font_slots") or {}).items():
@@ -1333,6 +1340,16 @@ class CombatViewMixin:
                 }
                 if effect.get("target_scope"):
                     row["target_scope"] = effect["target_scope"]
+                elif not spell_slot_route(actor, ref):
+                    # 这个法术对这名角色没有别的施放路径，只有免槽行：每一行都
+                    # 自限时，面板就不该把盟友列成候选（Armor of Shadows）。
+                    # 反过来说，法术本身没被改动——法师的 Mage Armor 仍可给盟友。
+                    scope = free_cast_scope(
+                        self.features, self._feature_character(actor),
+                        list(actor.get("free_cast_slots") or ()), ref,
+                    )
+                    if scope:
+                        row["target_scope"] = scope
                 if effect["mode"] == "area":
                     # 区域法术的"对谁"不由目标列表决定，由几何决定；而几何里有一项
                     # 施放时才定：贴面立方（"originating from you"）朝哪边展开。

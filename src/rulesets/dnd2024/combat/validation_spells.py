@@ -17,6 +17,7 @@ from .environment import wall_cover_row
 from .area_settlement import anchored_on_target
 from .effect_items import area_settles_at_cast, settlement_damage
 from .triggered_spells import free_cast_resource, hit_spell_decision
+from .invocation_effects import free_cast_targets_caster_only, spell_slot_route
 from . import apex, spatial
 
 
@@ -304,11 +305,25 @@ class CombatValidationSpellsMixin:
             if slot_level != 0 and int(actor["slots"].get(str(slot_level), 0) or 0) < 1 \
                     and int((actor.get("font_slots") or {}).get(str(slot_level), 0) or 0) < 1:
                 raise CombatIntentError("the selected spell slot is not available")
+            if slot_level != 0 and not spell_slot_route(actor, spell_ref):
+                # 免槽行让法术"可以施放"，不等于学会了它：Armor of Shadows 给
+                # 的 Mage Armor 只能免费放，Mystic Arcanum 的环阶也不许用契约槽。
+                raise CombatIntentError("this spell has no spell-slot route")
         raw_targets = intent.get("target_ids")
         target_values = raw_targets if isinstance(raw_targets, list) else [intent.get("target_id")]
         target_ids: list[str] = [
             str(item or "") for item in target_values if str(item or "")
         ]
+        if slot_level == 0 and target_ids:
+            # 自限挂在**支付这次施法的**免槽行上（Armor of Shadows 的 "on
+            # yourself"），不挂在法术效果上：同一个 Mage Armor 用槽施放时仍然
+            # 可以给盟友，而效果行是两边共用的。
+            if free_cast_targets_caster_only(
+                self.features, self._feature_character(actor), actor, slot_level,
+                spell_ref, free_cast_resource(actor, spell_ref, int(spell["level"])),
+                target_ids, str(actor["actor_id"]),
+            ):
+                raise CombatIntentError("this free cast can only target the caster")
         required_count = int(effect.get("target_count", 1) or 1)
         upcast_targets = int(effect.get("upcast_target_count", 0) or 0)
         if not upcast_targets and bool(effect.get("upcast_target_bonus")):

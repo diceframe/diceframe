@@ -3090,6 +3090,7 @@
             "replace_per_level": 1,
             "enabled_options": [
               "feature:agonizing_blast",
+              "feature:armor_of_shadows",
               "feature:devil_s_sight",
               "feature:eldritch_mind",
               "feature:eldritch_spear",
@@ -3113,6 +3114,21 @@
             "invocation_binds": "known_cantrip",
             "invocation_cantrip_deals_damage": true,
             "invocation_damage_bonus_ability": "cha"
+          }
+        },
+        {
+          "id": "armor_of_shadows",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 1,
+          "source_ref": "srd-5.2.1:p72:armor-of-shadows",
+          "summary": "You can cast Mage Armor on yourself without expending a spell slot.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "free_cast_slots": [
+              "armor_of_shadows:1:unlimited:0:spell:mage_armor"
+            ],
+            "invocation_free_cast_self_only": true
           }
         },
         {
