@@ -132,6 +132,9 @@ class CombatAvailabilityMixin:
         def _form_item_mode(
             self, instance: Any, actor_id: str, item_ref: str,
         ) -> str: ...
+        def _bondable_refs(
+            self, instance: Any, actor: dict[str, Any],
+        ) -> list[str]: ...
         def _hostile_targets(
             self, instance: Any, combat: dict[str, Any], actor_id: str,
         ) -> list[dict[str, Any]]: ...
@@ -259,6 +262,15 @@ class CombatAvailabilityMixin:
             )
             return (
                 {"kind": kind, "field": field, "options": levels} if levels else None
+            )
+        if kind == "item":
+            # Pact of the Blade：候选是"你已经拥有、能当契约刃"的那几把。
+            # 面板拿不到这件知识而不该自己算——它不是"装备里所有武器"，
+            # 远程武器与同款两件都在排除之列。
+            bondable = self._bondable_refs(instance, actor)
+            return (
+                {"kind": kind, "field": field, "options": bondable}
+                if bondable else None
             )
         if kind == "uses":
             character = self._capability_character(instance, actor)

@@ -3095,6 +3095,7 @@
               "feature:eldritch_spear",
               "feature:fiendish_vigor",
               "feature:lessons_of_the_first_ones",
+              "feature:pact_of_the_blade",
               "feature:repelling_blast",
               "feature:witch_sight"
             ]
@@ -3183,6 +3184,36 @@
             "invocation_repeatable": true,
             "invocation_binds": "origin_feat"
           }
+        },
+        {
+          "id": "pact_of_the_blade",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 1,
+          "source_ref": "srd-5.2.1:p74:pact-of-the-blade",
+          "summary": "As a Bonus Action, you can conjure a pact weapon in your hand, or create a bond with a magic weapon you touch; you can't bond with a magic weapon if someone else is attuned to it or another Warlock is bonded with it. Until the bond ends, you have proficiency with the weapon, and you can use it as a Spellcasting Focus. Whenever you attack with the bonded weapon, you can use your Charisma modifier for the attack and damage rolls instead of using Strength or Dexterity, and you can cause the weapon to deal Necrotic, Psychic, or Radiant damage or its normal damage type. Your bond with the weapon ends if you use this feature's Bonus Action again, if the weapon is more than 5 feet away from you for 1 minute or more, or if you die.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "pact_weapon_damage_types": [
+              "necrotic",
+              "psychic",
+              "radiant"
+            ]
+          },
+          "capabilities": [
+            {
+              "id": "pact_weapon_bind",
+              "cost": {
+                "bonus_action": 1
+              },
+              "payload_kind": "item",
+              "actions": [
+                {
+                  "kind": "bind_pact_weapon"
+                }
+              ]
+            }
+          ]
         },
         {
           "id": "repelling_blast",

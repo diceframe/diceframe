@@ -73,6 +73,15 @@ class EffectOperations(Protocol):
         actor: dict[str, Any], capability: FeatureCapability, intent: dict[str, Any], rng: Any,
     ) -> list[dict[str, Any]]: ...
 
+    def _validate_pact_weapon_bind(
+        self, payload_field: str, instance: Any, actor: dict[str, Any],
+        intent: dict[str, Any],
+    ) -> str: ...
+
+    def _pact_weapon_bind_events(
+        self, payload_field: str, actor: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]: ...
+
 
 def basic_action(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
@@ -92,6 +101,24 @@ def invisible(
     capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
 ) -> list[dict[str, Any]]:
     return context.operations._self_invisible_events(context.actor, capability.feature_id)
+
+
+def validate_pact_weapon_bind(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext,
+) -> str:
+    """The weapon itself decides; the declaration only says "bond one"."""
+
+    return context.operations._validate_pact_weapon_bind(
+        capability.payload_field, context.instance, context.actor, context.intent,
+    )
+
+
+def bind_pact_weapon(
+    capability: FeatureCapability, action: CapabilityAction, context: KindContext, rng: Any,
+) -> list[dict[str, Any]]:
+    return context.operations._pact_weapon_bind_events(
+        capability.payload_field, context.actor, context.intent,
+    )
 
 
 def resistance_all(

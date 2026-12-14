@@ -22,6 +22,7 @@ from src.engine.modules import ruleset_runtime
 from src.localization.messages import t
 from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.attunement import attuned_refs
+from src.rulesets.dnd2024.character.pact_weapon import pact_weapon_ref
 from src.rulesets.dnd2024.character.health_display import sync_health_display
 from src.rulesets.dnd2024.character.reconciliation import (
     Dnd2024CharacterStateReconciler,
@@ -102,6 +103,14 @@ def _death_attunement_events(
             {"type": "unattune_item", "item_ref": ref, "reason": "death"}
             for ref in lost
         )
+        # 契约刃同样在死亡时结束。reducer 已经把状态清掉了，这条只是补进
+        # ledger：没有它，日志里查不到"为什么这一击不再用魅力"。
+        if pact_weapon_ref(previous) and not pact_weapon_ref(canonical):
+            events.append({
+                "type": "dnd2024.pact_weapon.ended",
+                "actor_id": _player_actor(uid),
+                "reason": "death",
+            })
     return events, dead_uids
 
 

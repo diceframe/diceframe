@@ -146,17 +146,21 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     choice = parent.choice
     assert choice.count_track == POOL
     assert choice.replace_per_level == 1
-    assert len(choice.enabled_options) == 8
+    assert len(choice.enabled_options) == 9
     levels = {
         ref[len("feature:"):]: resolver.catalog.features_by_key[
             (WARLOCK, ref[len("feature:"):])
         ].minimum_level
         for ref in choice.enabled_options
     }
-    # SRD 只给 Eldritch Mind 之外的四项写了 "Level 2+ Warlock"，Witch Sight 是
-    # 15 级；Eldritch Mind 原文没有前置行，1 级就能选。
+    # SRD 只给 Eldritch Mind 与 Pact of the Blade 之外的四项写了 "Level 2+
+    # Warlock"，Witch Sight 是 15 级；这两条原文没有前置行，1 级就能选。
     assert levels["eldritch_mind"] == 1
-    assert {key: value for key, value in levels.items() if key != "eldritch_mind"} == {
+    assert levels["pact_of_the_blade"] == 1
+    assert {
+        key: value for key, value in levels.items()
+        if key not in {"eldritch_mind", "pact_of_the_blade"}
+    } == {
         "agonizing_blast": 2, "devil_s_sight": 2, "eldritch_spear": 2,
         "fiendish_vigor": 2, "lessons_of_the_first_ones": 2,
         "repelling_blast": 2, "witch_sight": 15,
@@ -744,8 +748,9 @@ def test_the_builder_offers_the_level_one_slot() -> None:
     assert slot["count"] == 1
     assert slot["total"] == 1
     available = {row["value"] for row in slot["options"] if row["available"]}
-    # 1 级只有 Eldritch Mind（原文无前置）；其余六项是 2 级，Witch Sight 15 级。
-    assert available == {"feature:eldritch_mind"}
+    # 1 级只有 Eldritch Mind 与 Pact of the Blade（原文都无前置）；其余六项
+    # 是 2 级，Witch Sight 15 级。
+    assert available == {"feature:eldritch_mind", "feature:pact_of_the_blade"}
 
 
 def test_a_level_one_build_cannot_take_a_level_two_option() -> None:
@@ -840,10 +845,12 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
         spell_effects=combat.get("spell_effects") or {},
     )
     assert plan.requirement is not None
-    # 两把伤害戏法：agonizing×2、spear×1、repelling×2、mind、vigor = 7。
-    # 12 级要 8 个、1 级已选 0 个，所以容量把 count 压到 7、shortfall 记 1。
-    assert plan.requirement["count"] == 7
-    assert plan.requirement["shortfall"] == 1
+    # 两把伤害戏法：agonizing×2、spear×1、repelling×2，加上 mind、vigor、
+    # pact_of_the_blade = 8。选项行有 9 条，可填的组合只有 8 个——lessons 是
+    # guided，不占容量。12 级要 8 个，正好填满。
+    assert len(definition.choice.enabled_options) == 9
+    assert plan.requirement["count"] == 8
+    assert plan.requirement["shortfall"] == 0
 
 
 def test_two_options_granted_together_may_depend_on_each_other() -> None:
