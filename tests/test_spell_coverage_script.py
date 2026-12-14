@@ -84,6 +84,10 @@ def _ledger(**overrides: object) -> dict[str, object]:
         (_ledger(spells=None), "has no spells map"),
         (_ledger(overrides=[]), "overrides must be an object"),
         (
+            _ledger(buckets={"direct_fill": "直填", "zone": {"missing_primitives": ["zone_cells"]}}),
+            "bucket 'direct_fill' must be an object",
+        ),
+        (
             _ledger(
                 buckets={
                     "direct_fill": {"label": "直填", "missing_primitives": []},
@@ -131,6 +135,68 @@ def test_a_ledger_it_cannot_vouch_for_is_refused(
 
     with pytest.raises(SystemExit, match=message):
         spell_coverage._load_gap()  # noqa: SLF001 - the loader is the unit here
+
+
+def test_a_missing_ledger_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A checkout without the ledger is not a checkout with zero gaps."""
+
+    monkeypatch.setattr(spell_coverage, "GAP_LEDGER", tmp_path / "missing.json")
+
+    with pytest.raises(SystemExit, match="is missing"):
+        spell_coverage._load_gap()  # noqa: SLF001
+
+
+def test_a_ledger_that_is_not_json_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "spell_gap.json"
+    path.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(spell_coverage, "GAP_LEDGER", path)
+
+    with pytest.raises(SystemExit, match="not valid JSON"):
+        spell_coverage._load_gap()  # noqa: SLF001
+
+
+def test_a_ledger_whose_root_is_not_an_object_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "spell_gap.json"
+    path.write_text("[]", encoding="utf-8")
+    monkeypatch.setattr(spell_coverage, "GAP_LEDGER", path)
+
+    with pytest.raises(SystemExit, match="must be an object"):
+        spell_coverage._load_gap()  # noqa: SLF001
+
+
+def test_a_landed_spell_still_in_the_ledger_is_reported_as_unsettled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A landed spell left in the ledger lies about what it still lacks.
+
+    The coverage totals stay right (a landed spell never appears among the
+    gaps), so without this reporting branch nothing except the direct
+    intersection test would notice the stale row.
+    """
+
+    path = tmp_path / "spell_gap.json"
+    path.write_text(
+        json.dumps(_ledger(spells={"fireball": "zone"}), ensure_ascii=False),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(spell_coverage, "GAP_LEDGER", path)
+
+    report = spell_coverage.build_report()
+
+    assert report["unsettled"] == ["fireball"]
+    assert all(
+        "fireball" not in ids
+        for buckets in report["missing"].values()
+        for ids in buckets.values()
+    )
+    spell_coverage.print_report(report)
+    assert "未销账（已有机械效果但账本还记着）：fireball" in capsys.readouterr().out
 
 
 def test_the_primitive_vocabulary_is_closed() -> None:
