@@ -56,7 +56,7 @@ import { combatCopy } from './combatCopy'
 import { cleaveIntent, lightExtraIntent, lightRowsForTab, remainingAttacks } from './grantedAttacks'
 import {
   friendlyCombatError as friendlyCombatErrorFor, intentId, itemActivationPayload,
-  itemDockRef, itemSpellFor, itemSpellKey, itemSpells, itemTargetReady, itemTargetsFor, itemTakesTarget,
+  itemDockRef, itemReadyToStage, itemSpellFor, itemSpellKey, itemSpells, itemTargetsFor, itemTakesTarget,
   localizedTerm as localizedTermFor,
 } from './combatSupport'
 import EncounterPrep from './EncounterPrep.vue'
@@ -611,10 +611,9 @@ const canStageDock = computed(() => {
     case 'capability': return Boolean(selectedCapability.value
       && (!selectedCapability.value.requires_target || capabilityTargetId.value)
       && (!selectedCapability.value.payload || capabilityPayloadChoice.value !== ''))
-    case 'item': return Boolean(itemTargetReady(selectedItem.value, selectedItemTargetId.value)
-      && (!itemSpells(selectedItem.value).length || itemSpellFor(selectedItem.value, selectedItemSpellRef.value)))
+    case 'item': return itemReadyToStage(selectedItem.value, selectedItemTargetId.value, selectedItemSpellRef.value)
     case 'explore': return Boolean(explorationSpellRef.value && explorationSlotValid.value)
-    case 'explore_item': return itemTargetReady(explorationItem.value, explorationItemTargetId.value)
+    case 'explore_item': return itemReadyToStage(explorationItem.value, explorationItemTargetId.value, null)
     case 'move': return grid.isGrid ? Boolean(grid.selectedCell) : Boolean(movementDistance.value)
     default: return false
   }

@@ -77,6 +77,21 @@ export function itemSpellFor(
   return itemSpells(item).find(row => itemSpellKey(row) === ref) || null
 }
 
+// Whether the dock may stage this item right now: an item whose target matters
+// must have one, and an item that sells spells must have picked a row.  Lives
+// here rather than in the panel so the two engines' "can I use this" question
+// has one answer -- `itemActivationPayload` enforces the same two rules, and a
+// panel that judged them separately would light the button for a wand with no
+// target chosen.
+export function itemReadyToStage(
+  item: { target?: string; spells?: ItemSpellRow[] } | null | undefined,
+  targetId: string | null | undefined, spellRef: string | null | undefined,
+): boolean {
+  if (!item) return false
+  if (itemTakesTarget(item) && !targetId) return false
+  return !itemSpells(item).length || Boolean(itemSpellFor(item, spellRef))
+}
+
 // The payload both engines expect.  `spell` is only sent when there is one: a
 // potion that received `spell` would look like it could choose, and the server
 // refuses that on purpose.  `slot_level` goes with it for the same reason --
