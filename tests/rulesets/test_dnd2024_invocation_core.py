@@ -755,6 +755,61 @@ def test_a_level_one_invocation_survives_save_and_reload() -> None:
     assert record["granted_level"] == 1
 
 
+def test_a_level_one_pick_survives_level_up_and_reload() -> None:
+    """1 级的祈唤要跟着卡升到 2 级再存读一次，不能一升级就变成打不开的卡。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    preview, choices = _plan(runtime, sheet, picks=[
+        {"ref": "feature:agonizing_blast", "object_ref": "spell:eldritch_blast"},
+        "feature:fiendish_vigor",
+    ])
+    assert preview["ok"] is True, preview["errors"]
+    advanced = runtime.apply_advancement(None, sheet, choices)
+    before = _pool_record(advanced["ruleset_character"])
+    assert len(before["selected_refs"]) == 3
+    assert "feature:eldritch_mind" in before["selected_refs"]
+
+    for _ in range(2):
+        advanced = runtime.normalize_character_submission(None, advanced)
+    after = _pool_record(advanced["ruleset_character"])
+    assert after["selected_refs"] == before["selected_refs"]
+    assert after["granted_level"] == 2
+    resolver = Dnd2024ClassFeatureResolver(runtime.load_bundle(LOCALE))
+    owned = {definition.id for definition in resolver.features_for(advanced["ruleset_character"])}
+    assert {"agonizing_blast", "eldritch_mind", "fiendish_vigor"} <= owned
+
+
+def test_a_first_level_up_replacement_survives_reload() -> None:
+    """2 级换掉 1 级选的那条：重放时换人已折进完整集合，不该再要求"你拥有它"才能换。"""
+
+    runtime, sheet = _level_one_sheet(picks=["feature:eldritch_mind"])
+    preview, choices = _plan(
+        runtime, sheet,
+        picks=[
+            {"ref": "feature:agonizing_blast", "object_ref": "spell:eldritch_blast"},
+            "feature:fiendish_vigor",
+        ],
+        replace={
+            "drop": "feature:eldritch_mind",
+            "add": {
+                "ref": "feature:eldritch_spear",
+                "object_ref": "spell:eldritch_blast",
+            },
+        },
+    )
+    assert preview["ok"] is True, preview["errors"]
+    advanced = runtime.apply_advancement(None, sheet, choices)
+    before = _pool_record(advanced["ruleset_character"])
+    assert len(before["selected_refs"]) == 3
+    assert "feature:eldritch_mind" not in before["selected_refs"]
+
+    for _ in range(2):
+        advanced = runtime.normalize_character_submission(None, advanced)
+    after = _pool_record(advanced["ruleset_character"])
+    assert after["selected_refs"] == before["selected_refs"]
+    assert "feature:eldritch_mind" not in after["selected_refs"]
+
+
 def test_a_level_one_sheet_cannot_smuggle_a_level_two_option() -> None:
     """记录搬回来时要照旧按 1 级校验，不能因为"重建"就收下 2 级的祈唤。"""
 

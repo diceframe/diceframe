@@ -1039,6 +1039,69 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
             return {}, errors
         return {"feat_ref": feat_ref, "drop": drop, "add": add, "field": field}, []
 
+    def _first_level_pool_choices(
+        self,
+        character: Mapping[str, Any],
+        preview: Mapping[str, Any],
+        choices: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Fold the level-1 creation pool picks into the first history entry.
+
+        The replay rebuilds level 1 without pool records (a level-1 card only
+        owns them through ``features.feature_choices``), so the first level-up
+        has to record the whole owned set, not only its own picks: otherwise a
+        reloaded level-2 card starts from zero owned and is asked for one pick
+        more than the track grants.
+        """
+
+        if preview.get("from_level") != 1:
+            return choices
+        pool_keys = {
+            (item.owner, item.id, item.choice.id)
+            for item in self._feature_resolver.features_for(character)
+            if item.choice is not None and item.choice.count_track
+        }
+        if not pool_keys:
+            return choices
+
+        def key_of(row: Mapping[str, Any]) -> tuple[str, str, str]:
+            return (
+                str(row.get("owner") or ""),
+                str(row.get("feature_id") or ""),
+                str(row.get("choice_id") or ""),
+            )
+
+        records: dict[tuple[str, str, str], Mapping[str, Any]] = {}
+        feature_state = character.get("features")
+        if isinstance(feature_state, Mapping):
+            for row in feature_state.get("feature_choices") or []:
+                if isinstance(row, Mapping) and key_of(row) in pool_keys:
+                    records[key_of(row)] = row
+        for row in (preview.get("diff") or {}).get("feature_pool_records") or []:
+            if isinstance(row, Mapping) and key_of(row) in pool_keys:
+                records[key_of(row)] = row
+        entries = [
+            deepcopy(row)
+            for row in choices.get("feature_choices") or []
+            if isinstance(row, Mapping) and key_of(row) not in pool_keys
+        ]
+        for key in sorted(pool_keys):
+            record = records.get(key)
+            if record is None:
+                continue
+            entries.append({
+                "owner": key[0],
+                "feature_id": key[1],
+                "choice_id": key[2],
+                "selected_refs": deepcopy(record.get("selected_refs") or []),
+            })
+        if entries:
+            choices["feature_choices"] = entries
+        # The folded set already reflects any replacement done on this level;
+        # replaying the swap against an empty owned list would refuse it.
+        choices.pop("feature_choice_replace", None)
+        return choices
+
     def apply_next_level(
         self,
         payload: dict[str, Any],
@@ -1181,7 +1244,9 @@ class Dnd2024AdvancementEngine(AdvancementChoicesMixin):
         history.append({
             "from_level": preview["from_level"],
             "to_level": target_level,
-            "choices": deepcopy(preview["choices"]),
+            "choices": self._first_level_pool_choices(
+                original, preview, deepcopy(preview["choices"]),
+            ),
             "diff": deepcopy(preview["diff"]),
             "source_ref": preview["source_ref"],
         })
