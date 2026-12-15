@@ -260,6 +260,10 @@ class TravelPlan:
             "triggered": int(triggered),
             "scene_minutes": max(0, int(scene_minutes)),
             "world_ops": [dict(op) for op in world_ops],
+            # 营地窗口随回执走：它是这次旅程的几何，重放时不该再按地图算一遍。
+            # 与 ``minutes`` 同一基准（旅程分钟，含营地），所以「哪些营地走完」
+            # 只是一句话的比较，不需要第二个基准。
+            "camps": [list(span) for span in self.camps],
         }
         if trigger is not None:
             record["trigger"] = dict(trigger)

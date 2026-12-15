@@ -6,6 +6,7 @@ from copy import deepcopy
 from typing import Any
 
 from src.rulesets.dnd2024.character.attunement import clear_attunement_on_death
+from src.rulesets.dnd2024.character.pact_weapon import clear_pact_weapon
 from src.rulesets.events import EventBatchError
 
 from .primitives import trait_ids, RELENTLESS_RAGE_DECISION
@@ -144,6 +145,7 @@ def apply_hp_change(snapshot: dict[str, Any], event: dict[str, Any]) -> None:
                     conditions["dead"] = {"source": "damage_at_zero_hp"}
                     conditions.pop("unconscious", None)
                     clear_attunement_on_death(character)
+                    clear_pact_weapon(character)
         elif delta > 0:
             conditions.pop("unconscious", None)
             conditions.pop("stable", None)
@@ -224,12 +226,20 @@ def _reduce_death_save_resolved(
         character["resources"]["hp"] = int(event["hp"])
         character["conditions"].pop("unconscious", None)
     if event.get("stable"):
-        character["conditions"]["stable"] = {"duration": "until_healed"}
+        stable: dict[str, Any] = {"duration": "until_healed"}
+        wakes_at = event.get("wakes_at")
+        if wakes_at is not None:
+            # 1d4 的骰面与到期时刻一起存。骰面是玩家在日志里看到的那一面，
+            # 到期时刻是结算器唯一要读的数；旧事件没有这两个键，保持旧形状。
+            stable["wakes_at"] = int(wakes_at)
+            stable["wake_roll"] = int(event["wake_roll"])
+        character["conditions"]["stable"] = stable
     if event.get("dead"):
         character["conditions"]["dead"] = {"source": "death_saves"}
         character["conditions"].pop("unconscious", None)
-        # 死亡终止全部同调；复活不会把绑定还回来。
+        # 死亡终止全部同调与契约刃绑定；复活不会把它们还回来。
         clear_attunement_on_death(character)
+        clear_pact_weapon(character)
 
 
 HEALTH_HANDLERS: dict[str, EventHandler] = {

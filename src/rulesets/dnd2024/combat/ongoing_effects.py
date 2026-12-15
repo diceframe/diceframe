@@ -7,8 +7,14 @@ from typing import TYPE_CHECKING, Any
 from src.engine.modules import ruleset_runtime
 
 from ..character.builder import ability_modifier
+from ..character.attunement import owned_ref_counts
 from ..character.derivation import proficiency_bonus
-from ..features.attack_declarations import SACRED_WEAPON, declaration_value
+from ..features.attack_declarations import (
+    PACT_OF_THE_BLADE,
+    PACT_WEAPON_DAMAGE_KEY,
+    SACRED_WEAPON,
+    declaration_value,
+)
 from ..features.resources import long_effect_active, resource_state
 from .action_adapter import (
     formula_node_from_dice_formula,
@@ -38,6 +44,7 @@ from .primitives import (
     WORLD_CLOCK_DURATIONS,
     CombatIntentError,
     actor_kind as _actor_kind,
+    canonical as _canonical,
     duration_turns,
     stamp_expiry_tier,
     world_minutes,
@@ -245,6 +252,7 @@ class CombatOngoingEffectsMixin:
     if TYPE_CHECKING:
         # Implemented by the shared combat authority and view mixins.
         features: Dnd2024ClassFeatureResolver
+        catalog: Any
         _logical_minutes: Callable[[Any], int]
         _feature_character: Callable[[dict[str, Any]], dict[str, Any]]
         _actor_view: Callable[[Any, dict[str, Any], str], dict[str, Any]]
@@ -1001,6 +1009,120 @@ class CombatOngoingEffectsMixin:
                 extra=(("channel_effect", "intimidating_presence"),),
             ))
         return events
+
+    # ---- Pact of the Blade -------------------------------------------------
+    #
+    # The bond names one carried ref.  Everything below re-derives that from
+    # the sheet instead of trusting the panel: the candidate list is a
+    # convenience, and a client that submits a ref it was never offered must be
+    # refused for the same reason the panel hid it.
+
+    def _bondable_refs(self, instance: Any, actor: dict[str, Any]) -> list[str]:
+        """Every ref this actor may bond right now, in equipment order.
+
+        A pact weapon is a Simple or Martial *Melee* weapon the character owns
+        exactly once.  The last clause is attunement's boundary, not a new one:
+        the live layer cannot tell two copies of one ref apart, so a character
+        holding two longswords may bond neither.
+        """
+
+        kind, raw_id = _actor_kind(str(actor["actor_id"]))
+        if kind != "player" or raw_id not in (getattr(instance, "players", {}) or {}):
+            return []
+        sheet = instance.get_character_sheet(raw_id)
+        canonical = _canonical(sheet)
+        counts = owned_ref_counts(sheet)
+        refs: list[str] = []
+        for raw in (canonical.get("equipment") or {}).get("item_refs") or []:
+            ref = str(raw)
+            weapon = self.catalog.weapons.get(ref.removeprefix("item:"))
+            if weapon is None or bool(weapon.get("ranged")):
+                continue
+            if str(weapon.get("category") or "") not in {"simple", "martial"}:
+                continue
+            if int(counts.get(ref, 0) or 0) != 1:
+                continue
+            refs.append(ref)
+        return refs
+
+    def _validate_pact_weapon_bind(
+        self, payload_field: str, instance: Any, actor: dict[str, Any],
+        intent: dict[str, Any],
+    ) -> str:
+        """Why this weapon cannot become the pact weapon, or ``""``.
+
+        The two rules the SRD states about the weapon itself come first: a
+        longbow refused as "not owned exactly once" would name the wrong
+        problem.  Carrying comes before counting, because a ref that is not in
+        the equipment list at all would otherwise be reported as zero copies --
+        true, but not the reason.
+        """
+
+        ref = str(intent.get(payload_field) or "")
+        if not ref.startswith("item:"):
+            return "a pact weapon must be a simple or martial weapon"
+        weapon = self.catalog.weapons.get(ref.removeprefix("item:"))
+        if weapon is None:
+            return "a pact weapon must be a simple or martial weapon"
+        if bool(weapon.get("ranged")):
+            return "a pact weapon must be a melee weapon"
+        if str(weapon.get("category") or "") not in {"simple", "martial"}:
+            return "a pact weapon must be a simple or martial weapon"
+        kind, raw_id = _actor_kind(str(actor["actor_id"]))
+        if kind != "player" or raw_id not in (getattr(instance, "players", {}) or {}):
+            return "a pact weapon must be a weapon you own exactly once"
+        sheet = instance.get_character_sheet(raw_id)
+        equipped = {
+            str(row)
+            for row in (_canonical(sheet).get("equipment") or {}).get("item_refs") or []
+        }
+        if ref not in equipped:
+            return "the pact weapon is not in your equipment"
+        if int(owned_ref_counts(sheet).get(ref, 0) or 0) != 1:
+            return "a pact weapon must be a weapon you own exactly once"
+        return ""
+
+    def _pact_weapon_bind_events(
+        self, payload_field: str, actor: dict[str, Any], intent: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """Record the bond.  Re-binding is the SRD's own way to end the old one."""
+
+        return [{
+            "type": "dnd2024.pact_weapon.bound",
+            "actor_id": str(actor["actor_id"]),
+            "item_ref": str(intent[payload_field]),
+        }]
+
+    def _validate_pact_weapon_damage(
+        self, intent: dict[str, Any], actor: dict[str, Any], weapon: dict[str, Any],
+    ) -> None:
+        """The three-way damage choice applies to the bonded weapon only.
+
+        Declared per attack rather than stored: the SRD gives the choice
+        "whenever you attack with the bonded weapon", so nothing about "this
+        weapon deals Psychic" may survive into the next swing.  The closed set
+        comes from the declaration, not from the engine -- the same field tells
+        the panel what to offer.
+        """
+
+        choice = intent.get(PACT_WEAPON_DAMAGE_KEY)
+        if choice is None:
+            return
+        if not weapon.get("pact_weapon"):
+            raise CombatIntentError("this attack does not use the pact weapon")
+        character = self._feature_character(actor)
+        allowed = [
+            str(value) for value in (
+                self.features.feature_value(
+                    character, PACT_OF_THE_BLADE, "pact_weapon_damage_types",
+                    ["necrotic", "psychic", "radiant"],
+                ) or []
+            )
+        ]
+        if str(choice) not in allowed:
+            raise CombatIntentError(
+                "the declared pact weapon damage type is not available"
+            )
 
     def _validate_sacred_weapon(
         self, intent: dict[str, Any], actor: dict[str, Any],

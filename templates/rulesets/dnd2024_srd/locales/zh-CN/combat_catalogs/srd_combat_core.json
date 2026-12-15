@@ -18,7 +18,7 @@
       "condition.deafened.summary": "听不见：依赖听觉的检定无法进行。",
       "condition.frightened": "恐慌",
       "condition.frightened.summary": "自己的攻击有劣势，且不能主动靠近恐惧来源。",
-      "condition.grappled": "被擒",
+      "condition.grappled": "受擒",
       "condition.grappled.summary": "速度降为 0。",
       "condition.incapacitated": "失能",
       "condition.incapacitated.summary": "无法行动，也无法执行反应。",

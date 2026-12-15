@@ -165,7 +165,7 @@ def _reduce_combat_ended(
         conditions = character.get("conditions") or {}
         for condition_id in [
             key for key, value in conditions.items()
-            # 持久狂怒是"10 分钟"而不是"到战斗结束"：结束一场战斗
+            # 持久狂暴是"10 分钟"而不是"到战斗结束"：结束一场战斗
             # 不在官方提前结束条件里，仍在期限内的它必须留下来。
             if not (
                 isinstance(value, dict)
