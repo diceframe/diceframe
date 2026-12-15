@@ -306,32 +306,83 @@ describe('D&D 2024 combat panel', () => {
     wrapper.unmount()
   })
 
-  it('offers the free use and exact hit target while a melee-hit decision is pending', async () => {
+  it('renders hit trigger rows with their picks and submits the chosen trigger', async () => {
     mocks.locale = 'zh-CN'
     const data = response('active') as any
-    const decision = { decision_id: 'hit:1', kind: 'melee_hit_spell', assigned_to: 'gm', options: ['decline'] }
+    const decision = {
+      decision_id: 'hit:1', kind: 'hit_trigger', assigned_to: 'gm', options: ['choice', 'done'],
+      triggers: [
+        {
+          trigger_id: 'feature:lifedrinker', source: 'feature', feature_id: 'feature:lifedrinker',
+          cost: { slot: '', resources: [], timing: '' }, damage_dice: '1d6',
+          damage_types: ['necrotic', 'psychic'], once_per_turn: true,
+          condition: { code: 'poisoned', optional: true },
+          heal: { die: 'hit_die', add_ability: 'constitution', minimum: 1 }, hit_die: 'd10', hit_dice_available: 2,
+        },
+        {
+          trigger_id: 'spell:divine_smite', source: 'spell', spell_ref: 'spell:divine_smite', name: '至圣斩',
+          cost: { slot: 'bonus_action', resources: [{ spell_slot: 'choice', available_levels: [0, 1] }], timing: '' },
+          casting_time: 'Bonus Action', level: 1, damage_type: 'radiant', available_slot_levels: [0, 1], default_slot_level: 0,
+        },
+      ],
+    }
     data.gameplay.combat.pending_decisions = [decision]
-    const targets = data.gameplay.combat.actors
-    data.available_actions = [
-      { type: 'decision.resolve', expected_version: 1, decisions: [decision] },
-      { type: 'cast_spell', expected_version: 1, actor_id: 'player:gm', targets: [...targets, { ...targets[1], actor_id: 'enemy:other', name: 'Other' }], spells: [
-        { spell_ref: 'spell:divine_smite', name: '至圣斩', level: 1, mode: 'triggered_damage', casting_time: 'Bonus Action', available_slot_levels: [0, 1], trigger_target_id: 'enemy:goblin-1' },
-      ] },
-    ]
+    data.available_actions = [{ type: 'decision.resolve', expected_version: 1, decisions: [decision] }]
     mocks.fetch.mockResolvedValue(data)
     const wrapper = mount(Dnd2024CombatPanel, { props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true } })
     await flushPromises()
-    expect(wrapper.get('.decision-card').text()).toContain('不追加法术，结算攻击')
-    expect(wrapper.get('.decision-card').findAll('button')).toHaveLength(1)
-    const card = wrapper.get('[data-testid=combat-spell-card]')
-    expect(card.text()).toContain('免费施放（长休恢复）')
-    expect(card.findAll('select').at(-1)?.findAll('option')).toHaveLength(1)
-    await stageFromDock(wrapper)
-    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    const card = wrapper.get('.decision-card')
+    expect(card.text()).toContain('命中后触发')
+    expect(wrapper.find('.action-dock').exists()).toBe(false)
+    const featureRow = card.get('[data-trigger-id="feature:lifedrinker"]')
+    expect(featureRow.text()).toContain('1d6')
+    expect(featureRow.findAll('select')).toHaveLength(1)
+    expect((featureRow.get('select').element as HTMLSelectElement).value).toBe('necrotic')
+    const boxes = featureRow.findAll('input[type="checkbox"]')
+    expect(boxes).toHaveLength(2)
+    await featureRow.get('select').setValue('psychic')
+    await boxes[0].setValue(true)
+    await boxes[1].setValue(true)
+    await featureRow.get('button.combat-primary').trigger('click')
     await flushPromises()
-    expect(mocks.submit).toHaveBeenCalledOnce()
-    expect(mocks.submit.mock.calls[0][1]).toMatchObject({ type: 'cast_spell', spell_ref: 'spell:divine_smite', actor_id: 'player:gm', target_id: 'enemy:goblin-1', slot_level: 0 })
-    expect(mocks.submit.mock.calls[0][1]).not.toHaveProperty('damage')
+    expect(mocks.decide).toHaveBeenCalledOnce()
+    expect(mocks.decide.mock.calls[0][2]).toMatchObject({
+      option: 'choice',
+      trigger: { trigger_id: 'feature:lifedrinker', damage_type: 'psychic', condition: true, heal: true },
+    })
+    expect(mocks.decide.mock.calls[0][2].trigger).not.toHaveProperty('slot_level')
+    wrapper.unmount()
+  })
+
+  it('lets a slot-costing trigger pick a slot level and resolves the window without a trigger', async () => {
+    mocks.locale = 'zh-CN'
+    const data = response('active') as any
+    const decision = {
+      decision_id: 'hit:1', kind: 'hit_trigger', assigned_to: 'gm', options: ['choice', 'done'],
+      triggers: [{
+        trigger_id: 'spell:divine_smite', source: 'spell', spell_ref: 'spell:divine_smite', name: '至圣斩',
+        cost: { slot: 'bonus_action', resources: [{ spell_slot: 'choice', available_levels: [0, 1] }], timing: '' },
+        casting_time: 'Bonus Action', level: 1, damage_type: 'radiant', available_slot_levels: [0, 1], default_slot_level: 0,
+      }],
+    }
+    data.gameplay.combat.pending_decisions = [decision]
+    data.available_actions = [{ type: 'decision.resolve', expected_version: 1, decisions: [decision] }]
+    mocks.fetch.mockResolvedValue(data)
+    const wrapper = mount(Dnd2024CombatPanel, { props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true } })
+    await flushPromises()
+    const card = wrapper.get('.decision-card')
+    const spellRow = card.get('[data-trigger-id="spell:divine_smite"]')
+    expect(spellRow.text()).toContain('至圣斩')
+    const select = spellRow.get('select')
+    expect(select.findAll('option').map(option => option.text())).toEqual(['免费', '1'])
+    expect((select.element as HTMLSelectElement).value).toBe('0')
+    await select.setValue('1')
+    await spellRow.get('button.combat-primary').trigger('click')
+    await flushPromises()
+    expect(mocks.decide.mock.calls[0][2]).toMatchObject({
+      option: 'choice', trigger: { trigger_id: 'spell:divine_smite', slot_level: 1 },
+    })
+    expect(mocks.decide.mock.calls[0][2].trigger).not.toHaveProperty('damage_type')
     wrapper.unmount()
   })
 
@@ -1642,9 +1693,17 @@ describe('D&D 2024 combat panel', () => {
     wrapper.unmount()
   })
 
-  it('floats the deferred hit damage once the melee-hit decision is declined', async () => {
+  it('floats the deferred hit damage once the hit trigger window is resolved without a trigger', async () => {
+    mocks.locale = 'zh-CN'
     const data = response('active') as any
-    const decision = { decision_id: 'hit:1', kind: 'melee_hit_spell', assigned_to: 'gm', options: ['decline'] }
+    const decision = {
+      decision_id: 'hit:1', kind: 'hit_trigger', assigned_to: 'gm', options: ['choice', 'done'],
+      triggers: [{
+        trigger_id: 'spell:divine_smite', source: 'spell', spell_ref: 'spell:divine_smite', name: '至圣斩',
+        cost: { slot: '', resources: [], timing: '' }, casting_time: 'Bonus Action', level: 1,
+        damage_type: 'radiant', available_slot_levels: [1], default_slot_level: 1,
+      }],
+    }
     data.gameplay.combat.pending_decisions = [decision]
     data.available_actions = [{ type: 'decision.resolve', expected_version: 1, decisions: [decision] }, ...data.available_actions]
     mocks.fetch.mockResolvedValue(data)
@@ -1656,12 +1715,15 @@ describe('D&D 2024 combat panel', () => {
     })
     const wrapper = mount(Dnd2024CombatPanel, { props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true } })
     await flushPromises()
-    expect(wrapper.get('#dock-tab-bonus').attributes('aria-selected')).toBe('true')
-
-    await wrapper.get('.decision-card button').trigger('click')
+    expect(wrapper.find('.action-dock').exists()).toBe(false)
+    const done = wrapper.get('.decision-card').findAll('button').at(-1)!
+    expect(done.text()).toBe('不选用，结算攻击')
+    await done.trigger('click')
     await flushPromises()
 
     expect(mocks.decide).toHaveBeenCalledOnce()
+    expect(mocks.decide.mock.calls[0][2]).toMatchObject({ option: 'done' })
+    expect(mocks.decide.mock.calls[0][2]).not.toHaveProperty('trigger')
     expect(wrapper.get('.battle-token[data-actor-id="enemy:goblin-1"] .floater').text()).toBe('-6')
     expect(wrapper.get('#dock-tab-action').attributes('aria-selected')).toBe('true')
     wrapper.unmount()
