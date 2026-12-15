@@ -32,6 +32,7 @@ from .primitives import (
     SMITE_OF_PROTECTION_DURATION,
     CombatIntentError,
     actor_kind,
+    size_at_most,
 )
 
 
@@ -95,6 +96,10 @@ class CombatTriggeredSpellsMixin:
             "options": ["decline"],
             "damage_event": deepcopy(damage_event),
             "critical": bool(damage_event.get("critical")),
+            # F34c：Eldritch Smite 只在契约武器命中后出现。这是服务端事实，
+            # 不进 `_PUBLIC_DECISION_FIELDS`——客户端没有可写的口子，窗口本身
+            # 就是唯一的入口（见 `_available_spells` 的同一个判据）。
+            "pact_weapon": bool(weapon.get("pact_weapon")),
         }
         choices = [
             row
@@ -310,6 +315,17 @@ class CombatTriggeredSpellsMixin:
         # 与法术那一段，用自己那 1d6 去扣血会把"武器已经打死"误判成"还活着"，
         # 尸体上就会挂一条一分钟的燃烧。
         condition = str(effect.get("condition") or "")
+        if effect.get("condition_optional") and not intent.get("spell_apply_condition"):
+            # "you can give" 是可选：不选就不落。前端本片没有开关，默认不施加，
+            # 由 GM/API 显式声明——替玩家默认倒地比不倒地更偏离原文。
+            condition = ""
+        size_limit = str(effect.get("condition_size_at_most") or "")
+        if condition and size_limit and not size_at_most(
+            str(target.get("size") or ""), size_limit,
+        ):
+            # Gargantuan 只是不倒地，伤害照常；没有 size 的目标按未知处理
+            # （`size_at_most` 的既有语义：未知一律 False）。
+            condition = ""
         if condition and int(target.get("hp", 0) or 0) - total_dealt > 0:
             blocker = self._condition_immunity_blocker(
                 instance, combat, target, condition,

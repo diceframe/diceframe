@@ -413,6 +413,10 @@ def _item_covers(field: str, items: list[dict], effect: dict) -> bool:
         "healing": "heal", "add_spell_ability": "heal",
         "temp_hp": "temp_hp",
         "condition": "condition", "condition_duration": "condition",
+        # F34c：Eldritch Smite 的可选与体型上限只改条件那一项，归宿仍是
+        # condition 项的位置（读取在触发尾段，不贴到 item 上）。
+        "condition_optional": "condition",
+        "condition_size_at_most": "condition",
         # 成功豁免分支由施放层在成功之后单独渲染成同一个 condition 载荷。
         "condition_on_success": "condition",
         "ends_on": "condition",

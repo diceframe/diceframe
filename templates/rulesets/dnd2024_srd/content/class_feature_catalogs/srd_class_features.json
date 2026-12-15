@@ -103,6 +103,7 @@
     "druidic": "Druidic",
     "eldritch_invocations": "Eldritch Invocations",
     "eldritch_master": "Eldritch Master",
+    "eldritch_smite": "Eldritch Smite",
     "elemental_affinity": "Elemental Affinity",
     "elemental_fury": "Elemental Fury",
     "elusive": "Elusive",
@@ -3119,6 +3120,7 @@
               "feature:devil_s_sight",
               "feature:devouring_blade",
               "feature:eldritch_mind",
+              "feature:eldritch_smite",
               "feature:eldritch_spear",
               "feature:fiendish_vigor",
               "feature:lessons_of_the_first_ones",
@@ -3295,6 +3297,29 @@
           "parameters": {
             "invocation_effect_status": "complete",
             "invocation_concentration_advantage": true
+          }
+        },
+        {
+          "id": "eldritch_smite",
+          "owner": "class:warlock",
+          "option_of": "eldritch_invocations",
+          "minimum_level": 5,
+          "source_ref": "srd-5.2.1:p72:eldritch-smite",
+          "summary": "Prerequisite: Level 5+ Warlock, Pact of the Blade Invocation. Once per turn when you hit a creature with your pact weapon, you can expend a Pact Magic spell slot to deal an extra 1d8 Force damage to the target, plus another 1d8 per level of the spell slot, and you can give the target the Prone condition if it is Huge or smaller.",
+          "parameters": {
+            "invocation_effect_status": "complete",
+            "invocation_requires_invocations": [
+              "feature:pact_of_the_blade"
+            ],
+            "always_prepared": [
+              "5:spell:eldritch_smite"
+            ],
+            "spell_casting_time": "Bonus Action, which you take immediately after hitting a creature with your Pact Weapon",
+            "spell_level": 1,
+            "spell_school": "evocation",
+            "spell_range": "Self",
+            "spell_components": [],
+            "spell_duration": "Instantaneous"
           }
         },
         {

@@ -40,7 +40,7 @@ from src.rulesets.dnd2024.combat.action_adapter import (
 )
 from src.rulesets.dnd2024.combat.catalog import Dnd2024CombatCatalog
 from src.rulesets.dnd2024.combat.check_modes import condition_flags
-from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal
+from src.rulesets.dnd2024.combat.invocation_effects import cast_route_refusal, exploration_spell_available
 from src.rulesets.dnd2024.combat.ongoing_effects import stamp_persistent_effect
 from src.rulesets.dnd2024.combat.primitives import CombatIntentError, roll, world_minutes
 from src.rulesets.dnd2024.items.activation import (
@@ -348,7 +348,7 @@ class Dnd2024ExplorationEngine:
         ritual_refs = set(self._ritual_spell_refs(canonical))
         for spell_ref in casting["spell_refs"]:
             spell = self.spells.get(spell_ref)
-            if spell is None:
+            if spell is None or not exploration_spell_available(self.catalog.spell_effects.get(spell_ref.removeprefix("spell:"))):
                 continue
             ritual = spell_ref in ritual_refs
             available_slots = (

@@ -16,6 +16,37 @@ from typing import Any, Mapping
 
 from src.rulesets.dnd2024.character.builder import ability_modifier
 from src.rulesets.dnd2024.combat.primitives import size_at_most
+from src.rulesets.dnd2024.combat.spell_shapes import Window, shape_of
+
+
+def hit_spell_window_open(effect: Mapping[str, Any], trigger: Mapping[str, Any] | None) -> bool:
+    """Whether a hit-triggered spell has a cast path in this window.
+
+    ``view`` and ``validation_spells`` both ask this of the same effect row; one
+    answer keeps the panel's offer list and the server's refusal in step.  A
+    ``pact_weapon_only`` row (Eldritch Smite) needs the server-side marker on the
+    decision, never a client-declared field.
+    """
+    shape = shape_of(effect)
+    if shape.window is Window.ON_HIT and not trigger:
+        return False
+    if shape.window is Window.ON_BEING_HIT:
+        return False
+    if effect.get("pact_weapon_only") and not (trigger or {}).get("pact_weapon"):
+        return False
+    return True
+
+
+def exploration_spell_available(effect: Mapping[str, Any] | None) -> bool:
+    """Only cast-window spells belong in the exploration offer list.
+
+    A hit trigger (Eldritch Smite) or a reaction (Shield) has no window on the
+    travel screen -- the submit side would refuse it anyway.  The answer comes
+    from the shape table's window cell, never a second mode-name comparison.
+    A row with no effect entry is left to the caller's own handling.
+    """
+    return effect is None or shape_of(effect).window is Window.CAST
+
 
 def _class_level(
     features: Any, character: Mapping[str, Any] | None, owner_class_ref: str,
