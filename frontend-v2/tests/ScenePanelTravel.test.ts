@@ -42,9 +42,9 @@ function makeRouter() {
   })
 }
 
-function mountPanel(map: MapData | null) {
+function mountPanel(map: MapData | null, extra: Record<string, unknown> = {}) {
   return mount(ScenePanel, {
-    props: { gameKey: 'g1', map, isGm: false },
+    props: { gameKey: 'g1', map, isGm: false, ...extra },
     global: {
       plugins: [i18n, makeRouter()],
       stubs: { Teleport: true, MapGraph: true, SceneImageBlock: true },
@@ -102,5 +102,32 @@ describe('ScenePanel 里的旅程', () => {
     await flushPromises()
 
     expect(mocks.travelOptions).not.toHaveBeenCalled()
+  })
+
+  it('有开放场景时，卡片排在地点页签的旅程之前', async () => {
+    const wrapper = mountPanel(MAP, {
+      isGm: true,
+      scene: {
+        occurrence_id: 'random:0:0:wolf_carcass', source: 'random:wolf_carcass', id: 'wolf_carcass',
+        premise: 'A carcass has dragged them out of the treeline.', status: 'open',
+        present: [{ creature_id: 'wolf', count: 2, name: 'Wolf' }],
+        at_ref: 'beacon', at: 150, remaining_minutes: 150, destination: 'mill',
+      },
+    })
+    await flushPromises()
+
+    const pane = wrapper.get('[role="tabpanel"]')
+    const card = pane.find('[data-testid="scene-card"]')
+    expect(card.exists()).toBe(true)
+    expect(card.text()).toContain('A carcass has dragged them out of the treeline.')
+    // 卡片在旅程面板之前：队伍先读眼前这一场，再选去哪。
+    expect(pane.html().indexOf('scene-card')).toBeLessThan(pane.html().indexOf('travel-panel'))
+  })
+
+  it('没有开放场景时不渲染卡片', async () => {
+    const wrapper = mountPanel(MAP)
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="scene-card"]').exists()).toBe(false)
   })
 })

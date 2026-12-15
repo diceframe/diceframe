@@ -55,6 +55,7 @@ from .gate import EncounterPricing, GateResult, PeerBounds, peer_bounds
 from .loading import load_budget, load_event_table, monster_records
 from .preview import EncounterPreview, preview_encounter_start, preview_roster
 from .refs import EncounterRefError, resolve_creature_refs, uses_creature_refs
+from .scene_view import open_scene, scene_card, stage_scene
 from .rhythm import (
     PROTECTED_DESTINATIONS,
     EncounterTrace,
@@ -124,6 +125,7 @@ __all__ = [
     "load_event_table",
     "monster_records",
     "normalize_cr",
+    "open_scene",
     "party_budget",
     "party_levels_from_instance",
     "party_pulse",
@@ -137,7 +139,9 @@ __all__ = [
     "sample_encounter",
     "sample_event",
     "sample_event_for",
+    "scene_card",
     "stage_encounter",
+    "stage_scene",
     "tier_for_label",
     "trigger_decision",
     "uses_creature_refs",
