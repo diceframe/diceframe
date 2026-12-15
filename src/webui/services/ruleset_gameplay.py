@@ -108,7 +108,7 @@ class RulesetGameplayDependencies:
     #   同 intent 重试命中同一收据，不重算也不产生"新骰面"。
     # 需要确定性回放的部署可显式注入 rng_factory。
     rng_factory: Callable[[], Any] = _RNG_UNSET
-    # 共享世界时钟推进钩子；与 rest/ritual/travel 使用同一接缝。
+    # 共享世界时钟推进钩子；与 rest/ritual/travel 同一接缝。
     advance_adventure_world: Callable[[Any], Any] | None = None
 
     def __post_init__(self) -> None:
@@ -444,10 +444,7 @@ async def plan_temporary_encounter(
         request = view_data.get("encounter_request")
         if isinstance(combat, dict) and combat.get("status") == "active":
             return _error("COMBAT_ACTIVE", t("webui.services.ruleset_gameplay.combat_in_progress"))
-        request_pending = (
-            isinstance(request, dict)
-            and str(request.get("status") or "") == "pending"
-        )
+        request_pending = isinstance(request, dict) and request.get("status") == "pending"
         # 标准自由对局没有叙事层 encounter_request；GM 从战斗工具
         # 明确点击 AI 生成时，sandbox capability 本身就是授权条件。
         # 活动冒险的未准备状态仍必须有待处理敌情，不能静默绕过剧情门槛。

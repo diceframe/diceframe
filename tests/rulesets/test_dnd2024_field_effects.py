@@ -17,7 +17,7 @@ import test_dnd2024_field_actions as field
 from src.rulesets.dnd2024.runtime import Dnd2024Runtime
 from src.rulesets.events import stable_batch_id
 from src.webui.services import ruleset_transactions
-from src.webui.services.world_time import advance_game_time
+from src.engine.world_events import advance_game_time
 
 
 @pytest.fixture(scope="module")

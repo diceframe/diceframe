@@ -336,6 +336,7 @@ async def execute_intent_transaction(
                 )
 
             time_fields: dict[str, int] = {}
+            minutes = 0
             if "time_cost_seconds" in resolved:
                 seconds = resolved.get("time_cost_seconds")
                 cost = (
