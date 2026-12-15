@@ -469,6 +469,9 @@ def test_the_halt_lands_in_the_replayed_state() -> None:
         "night", "status",
     }
     assert halt["scene"]["status"] == "open"
-    assert halt["scene"]["terrain"] == "forest"
+    # 这张地图没声明 journey.environment，所以骰子落在内核的 common(default)
+    # 层：渡口这一行现在由 default 层提供，场景记下的是掷出它的那一层。
+    # 分层合成之前该表只有一个 forest 环境，默认值才是 forest。
+    assert halt["scene"]["terrain"] == "default"
     # 02:30 落在夜间（06:00 之前），掷出的天色必须跟着停点落到投影里。
     assert halt["scene"]["night"] is True
