@@ -46,6 +46,7 @@ from src.rulesets.dnd2024.character.reconciliation import (
 from src.rulesets.dnd2024.narrative_profile import narrative_profile_excerpt
 from src.rulesets.dnd2024.campaign import CAMPAIGN_INTENT_TYPES, Dnd2024CampaignEngine
 from src.rulesets.dnd2024.combat import Dnd2024CombatEngine
+from src.rulesets.dnd2024.field.engine import Dnd2024FieldEngine
 import src.rulesets.dnd2024.combat.visibility as combat_visibility
 from src.rulesets.dnd2024.combat import spatial as combat_spatial
 from src.rulesets.dnd2024.combat import view as combat_view
@@ -645,13 +646,13 @@ class Dnd2024Runtime:
         )
         bundle = self.load_bundle(locale)
         if access is None:
-            return Dnd2024CombatEngine(
+            return Dnd2024FieldEngine(
                 bundle, encounter_catalog=catalog,
                 content_catalog=content_catalog, content_source=content_source,
                 bundle_validated=True, locale_loader=self.load_bundle,
                 supported_locales=tuple(bundle.manifest.supported_locales),
             )
-        return Dnd2024CombatEngine(
+        return Dnd2024FieldEngine(
             bundle, access, catalog,
             content_catalog=content_catalog, content_source=content_source,
             bundle_validated=True, locale_loader=self.load_bundle,

@@ -108,6 +108,8 @@ class RulesetGameplayDependencies:
     #   同 intent 重试命中同一收据，不重算也不产生"新骰面"。
     # 需要确定性回放的部署可显式注入 rng_factory。
     rng_factory: Callable[[], Any] = _RNG_UNSET
+    # 共享世界时钟推进钩子；与 rest/ritual/travel 使用同一接缝。
+    advance_adventure_world: Callable[[Any], Any] | None = None
 
     def __post_init__(self) -> None:
         if self.rng_factory is _RNG_UNSET:
@@ -1344,6 +1346,7 @@ async def submit_intent(
         save_instance=dependencies.save_instance,
         rng_factory=dependencies.rng_factory,
         is_combat_active=lambda target: _active_combat(target) is not None,
+        advance_adventure_world=dependencies.advance_adventure_world,
     )
     if not outcome.ok:
         return outcome.error or _error("INTENT_REJECTED", "intent was rejected")

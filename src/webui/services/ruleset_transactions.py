@@ -32,6 +32,7 @@ from src.rulesets.contracts import SequentialActionRuntime
 from src.rulesets.apply_result import classify_apply_result
 from src.rulesets.remote_adapter import RemoteRulesetRuntimeAdapter
 from src.rulesets.sequential_actions import execute_sequential_plan
+from src.engine.world_events import advance_game_time
 
 logger = logging.getLogger("trpg")
 
@@ -145,6 +146,7 @@ async def execute_intent_transaction(
     save_instance: Callable[[Any], Awaitable[None]],
     rng_factory: Callable[[], Any],
     is_combat_active: Callable[[Any], bool],
+    advance_adventure_world: Callable[[Any], Any] | None = None,
 ) -> IntentTransactionOutcome:
     """Plan a structured or sequential intent on an isolated clone and commit atomically."""
 
@@ -333,6 +335,27 @@ async def execute_intent_transaction(
                     },
                 )
 
+            time_fields: dict[str, int] = {}
+            if "time_cost_seconds" in resolved:
+                seconds = resolved.get("time_cost_seconds")
+                cost = (
+                    int(seconds)
+                    if isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0
+                    else 0
+                )
+                # Below a full minute the world clock does not move; longer
+                # actions round up to whole minutes.
+                minutes = (cost + 59) // 60 if cost >= 60 else 0
+                if minutes:
+                    advance_game_time(
+                        staged, minutes,
+                        advance_adventure_world=advance_adventure_world,
+                    )
+                time_fields = {
+                    "time_cost_seconds": cost,
+                    "time_advanced_minutes": minutes,
+                }
+
             project_public_batch(runtime, staged, batch, applied)
             if marks_seat:
                 # A player-side intent applied for its own seat: the seat has
@@ -358,6 +381,7 @@ async def execute_intent_transaction(
                     "automatic_event_batches": automatic_batches,
                     "automatic_results": automatic_results,
                     "resolved_event_batches": [batch, *automatic_batches],
+                    **time_fields,
                 },
                 applied=True,
                 memory_batches=tuple([*resolved_batches, *automatic_batches]),
