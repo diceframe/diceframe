@@ -6,6 +6,8 @@ import re
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from ..timeunits import ROUNDS_PER_MINUTE, duration_turns
+
 
 DICE_RE = re.compile(r"^(\d+)d(\d+)([+-]\d+)?$")
 # 徒手打击的 canonical 攻击引用：它是每个 player-like actor 的天然攻击能力，
@@ -147,60 +149,17 @@ INTIMIDATING_PRESENCE_DURATION = "intimidating_presence"
 #: 不复用 ``INTIMIDATING_PRESENCE_DURATION``：那个名字是特性的名字，不是
 #: 时长的名字，借用会让"哪条特性给的"与"持续多久"混成一个键。
 ONE_MINUTE_DURATION = "one_minute"
-#: 一分钟在回合制里是十个自己的回合（与 ``ongoing_effects`` 的 ``minutes * 10``
-#: 同口径），不是十轮——被震慑之类错过的回合不该白送时长。
-ONE_MINUTE_ROUNDS = 10
-#: 码 → 轮数。**这是唯一一张表**：条件记账（``TURNS_SCOPED_DURATIONS``）、
-#: 法术时长（``spells.duration``）都从这里读，不再各解析一遍。
+#: 一分钟在回合制里是十个自己的回合（比值见 ``timeunits.ROUNDS_PER_MINUTE``），
+#: 不是十轮——被震慑之类错过的回合不该白送时长。
+#: 比值只在 ``timeunits`` 定义一次，这里保留旧名字。
+ONE_MINUTE_ROUNDS = ROUNDS_PER_MINUTE
+#: 码 → 轮数。**唯一一张表在 ``timeunits.duration_turns``**：条件记账
+#: （``TURNS_SCOPED_DURATIONS``）、法术时长（``spells.duration``）都从那里读，
+#: 不再各解析一遍。这里保留同名再导出，旧导入路径不变。
 #:
 #: 为什么同一件事有两种拼写：特性目录写 ``one_minute``，法术目录写 ``1_minute``，
 #: 两处都早于这张表。把它们统一成一套要改事件字面（``charm_person`` 的
 #: ``1_hour`` 已经进了用例断言），所以表认两套，写出的仍是内容里那一个。
-_ROUNDS_PER_MINUTE = 10
-_ROUNDS_PER_HOUR = 600
-#: 带数字的 ``n_unit`` 形态，以及目录里 ``"Concentration, up to 1 hour"``
-#: 这类散文。按单位词找、按数字取值：``up to 10 minutes`` 是 100 轮，
-#: ``3 rounds`` 是 3 轮。没有单位词就是"由事件结束"，不是长度。
-_UNIT_RE = re.compile(r"(?<![a-z])(round|minute|min|hour|hr)s?(?![a-z])")
-
-
-def duration_turns(code: str) -> int | None:
-    """How many of the holder's turns a duration code covers.
-
-    ``None`` means "not a length" -- ``concentration``, ``caster_next_turn_end``
-    and friends say *what* ends an effect, not how long it runs.  Callers must
-    treat ``None`` as "no turn counter", never as "zero turns": a counter of 0
-    reads to the expiry sweep as "already over", which is how a condition with
-    a missing deadline would vanish on the turn it was applied.
-
-    Two spellings of one fact are both accepted (``one_minute`` from the feature
-    catalogue, ``1_minute`` from the spell catalogue) because collapsing them
-    would rewrite event text that clients and tests already read.
-    """
-
-    text = str(code or "").strip().lower().replace(" ", "_")
-    if not text:
-        return None
-    if text in _WORDED_DURATIONS:
-        return _WORDED_DURATIONS[text]
-    match = _UNIT_RE.search(text)
-    if not match:
-        return None
-    digits = "".join(ch for ch in text[: match.start()] if ch.isdigit())
-    count = int(digits) if digits else 1
-    unit = match.group(1)
-    if unit == "round":
-        return count
-    if unit in {"minute", "min"}:
-        return count * _ROUNDS_PER_MINUTE
-    return count * _ROUNDS_PER_HOUR
-
-
-_WORDED_DURATIONS: dict[str, int] = {
-    "one_round": 1,
-    "one_minute": ONE_MINUTE_ROUNDS,
-    "one_hour": _ROUNDS_PER_HOUR,
-}
 #: 按回合推进、由条件自己的计数器到期的时长。它是 ``duration_turns`` 的
 #: **子集**：``target_turn_start`` 这类也按回合结束，但由 reducer 的
 #: ``_TURN_SCOPED_DURATIONS`` 处理，不进这张表。
