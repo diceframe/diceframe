@@ -372,7 +372,7 @@ async function chooseAdventureBranch(choiceId: string) {
   adventureChoiceBusy.value = false
 }
 
-type RulesetTool = 'campaign' | 'combat'
+type RulesetTool = 'campaign' | 'combat' | 'field'
 const activeRulesetTool = ref<RulesetTool | ''>('')
 const { gameplay: rulesetGameplay, availableActions: rulesetAvailableActions, refresh: refreshRulesetGameplay } = useRulesetGameplay({
   gameKey: game.currentGame,
@@ -416,16 +416,13 @@ const hasRulesetActionCapability = computed(() => {
 // 自由规则可能只开启 combat_extension：此时 tools 栏也必须出现，否则「战斗动作」没有入口。
 // 同理，仅声明顺序检定/组合技能的非战斗规则（SK-01）与全员可用的自由掷骰也需要工具栏承载入口。
 const hasComposerTools = computed(() => hasProfessionalTools.value || canAskKp.value || canFreeRoll.value || hasCombatExtension.value || hasRulesetActionCapability.value)
-const rulesetToolCopy = computed(() => (
-  resolveRulesetPlayExtension(String(game.detail.value?.ruleset_runtime?.id || ''))
-    ?.copy(String(locale.value))
-  || { menu: 'Ruleset tools', campaign: 'Campaign', combat: 'Combat', title: 'Ruleset tools' }
-))
+const rulesetToolCopy = computed(() => resolveRulesetPlayExtension(String(game.detail.value?.ruleset_runtime?.id || ''))?.copy(String(locale.value)) || { menu: 'Ruleset tools', campaign: 'Campaign', combat: 'Combat', field: 'Field actions', title: 'Ruleset tools' })
+const hasFieldActions = computed(() => rulesetCombatStatus.value !== 'active' && rulesetAvailableActions.value.some(a => ['cast_spell', 'class_capability', 'activate_item'].includes(String(a.type || ''))))
 function openRulesetTool(tool: RulesetTool): void { activeRulesetTool.value = tool }
 function navigateRulesetTool(tool: RulesetTool): void {
-  if (tool === 'campaign' ? hasCampaignGuidance.value : hasAuthoritativeCombat.value) {
-    activeRulesetTool.value = tool
-  }
+  const allowed = tool === 'field' ? hasFieldActions.value
+    : tool === 'campaign' ? hasCampaignGuidance.value : hasAuthoritativeCombat.value
+  if (allowed) activeRulesetTool.value = tool
 }
 
 let previousEncounterPhase = ''
@@ -929,6 +926,7 @@ function onPlayKeydown(event: KeyboardEvent) {
         :active-tool="activeRulesetTool"
         :has-campaign="hasCampaignGuidance"
         :has-combat="hasAuthoritativeCombat"
+        :has-field="hasFieldActions"
         :game-key="game.currentGame.value"
         :actor-id="actorId"
         :character-name="game.player.value?.character_name || ''"
@@ -1126,6 +1124,7 @@ function onPlayKeydown(event: KeyboardEvent) {
               :campaign-label="rulesetToolCopy.campaign"
               :has-authoritative-combat="hasAuthoritativeCombat"
               :combat-label="rulesetToolCopy.combat"
+              :has-field-actions="hasFieldActions" :field-label="rulesetToolCopy.field"
               @open-free-roll="showFreeRoll = true"
               @open-kp-question="showKpQuestion = true"
               @refresh-game="game.refresh(true)"
@@ -1174,6 +1173,7 @@ function onPlayKeydown(event: KeyboardEvent) {
               :campaign-label="rulesetToolCopy.campaign"
               :has-authoritative-combat="hasAuthoritativeCombat"
               :combat-label="rulesetToolCopy.combat"
+              :has-field-actions="hasFieldActions" :field-label="rulesetToolCopy.field"
               @open-free-roll="showFreeRoll = true"
               @open-kp-question="showKpQuestion = true"
               @refresh-game="game.refresh(true)"

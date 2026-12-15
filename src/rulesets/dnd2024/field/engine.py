@@ -47,6 +47,7 @@ from ..items.activation import ItemActivationError, validate_activation_declarat
 from ..spells.casting import free_cast_resource, spell_caster, spell_cost_events
 from ..spells.feat_spells import concentration_holder
 from ..timeunits import SECONDS_PER_ROUND, casting_time_to_seconds
+from .availability import field_available_intents
 from .eligibility import field_action_eligible
 from .expiry import (
     field_expiry_events,
@@ -218,6 +219,13 @@ class Dnd2024FieldMixin:
     @staticmethod
     def _field_combat_active(state: dict[str, Any]) -> bool:
         return str((state.get("combat") or {}).get("status") or "") == "active"
+
+    def available_intents(self, instance: Any, actor_id: str) -> list[dict[str, Any]]:
+        state = self.read_state(instance)
+        actions = super().available_intents(instance, actor_id)
+        if self._field_combat_active(state):
+            return actions
+        return [*actions, *field_available_intents(self, instance, actor_id)]
 
     def _field_capability_table(self) -> dict[str, Any]:
         cached = self._field_capabilities

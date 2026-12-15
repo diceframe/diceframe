@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, withDefaults } from 'vue'
 import { NIcon } from 'naive-ui'
-import { BookOutline, ChatbubbleEllipsesOutline, DiceOutline, ShieldOutline } from '@vicons/ionicons5'
+import { BookOutline, ChatbubbleEllipsesOutline, DiceOutline, ShieldOutline, SparklesOutline } from '@vicons/ionicons5'
 import type { GameDetail, RulesetCombatAction } from '@/api/types'
 import CombatActionsTool from '@/components/play/CombatActionsTool.vue'
 import { useLocale } from '@/composables/useLocale'
 import SequentialActionComposer from '@/features/play/SequentialActionComposer.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   visible: boolean
   menuLabel: string
   canFreeRoll: boolean
@@ -24,14 +24,19 @@ const props = defineProps<{
   campaignLabel: string
   hasAuthoritativeCombat: boolean
   combatLabel: string
-}>()
+  hasFieldActions?: boolean
+  fieldLabel?: string
+}>(), {
+  hasFieldActions: false,
+  fieldLabel: '',
+})
 
 defineEmits<{
   'open-free-roll': []
   'open-kp-question': []
   'refresh-game': []
   'refresh-ruleset': []
-  'open-ruleset-tool': [tool: 'campaign' | 'combat']
+  'open-ruleset-tool': [tool: 'campaign' | 'combat' | 'field']
 }>()
 
 const { t } = useLocale()
@@ -91,5 +96,14 @@ const gmTitle = computed(() => (props.detail?.gm_title || '').trim() || 'GM')
       :aria-label="combatLabel"
       @click="$emit('open-ruleset-tool', 'combat')"
     ><NIcon :component="ShieldOutline" /><span>{{ combatLabel }}</span></button>
+    <button
+      v-if="hasFieldActions"
+      class="field-tool-trigger"
+      data-testid="dnd5e-field-tool"
+      type="button"
+      :title="fieldLabel"
+      :aria-label="fieldLabel"
+      @click="$emit('open-ruleset-tool', 'field')"
+    ><NIcon :component="SparklesOutline" /><span>{{ fieldLabel }}</span></button>
   </div>
 </template>

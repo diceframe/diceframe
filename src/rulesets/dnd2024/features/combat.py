@@ -327,6 +327,7 @@ def combat_capabilities(
                 available=not blocked,
                 blocked_reason=blocked,
                 requires_hostile_target=capability.requires_hostile_target,
+                requires_target=capability.target_kind == "creature",
                 costs=_cost_views(catalog, capability, context, definitions),
                 target_kind=capability.target_kind,
             )
