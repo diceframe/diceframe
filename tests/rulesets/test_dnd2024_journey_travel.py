@@ -592,8 +592,9 @@ def test_the_scene_minutes_ride_on_the_receipt() -> None:
     instance = _instance("u1")
     before = clock_to_minutes(world_clock(instance.world_state))
 
+    # 80 是内置表里 ``ford_washed_out`` 那一格（78–83），这张表里唯一带 ``minutes`` 的行。
     result = ruleset_travel.commit_travel(
-        instance, RUNTIME, _intent(), _Road([0.0, 0.5], [77]), _map(),
+        instance, RUNTIME, _intent(), _Road([0.0, 0.5], [80]), _map(),
     )
 
     assert result["ok"], result
@@ -612,7 +613,7 @@ def test_the_scene_and_its_writes_reach_the_ledger() -> None:
     instance = _instance("u1")
 
     assert ruleset_travel.commit_travel(
-        instance, RUNTIME, _intent(), _Road([0.0, 0.5], [77]), _map(),
+        instance, RUNTIME, _intent(), _Road([0.0, 0.5], [80]), _map(),
     )["ok"]
 
     record = next(
