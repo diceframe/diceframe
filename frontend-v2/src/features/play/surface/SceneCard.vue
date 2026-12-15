@@ -53,6 +53,9 @@ const checkTargets = ref<string[]>([])
 const checkError = ref('')
 
 const difficulty = computed(() => (props.isGm ? props.scene.difficulty || null : null))
+const warningNames = computed(() => (props.scene.warning?.cues || [])
+  .map(cue => `${cue.count} × ${cue.name}`)
+  .join(' · '))
 const blocked = computed(() => Boolean(difficulty.value?.blocked))
 const unpricedNames = computed(() => difficulty.value?.unpriced || [])
 const canFight = computed(() => props.isGm
@@ -227,6 +230,15 @@ async function sendCheck(): Promise<void> {
 
     <p class="scene-card-premise">{{ scene.premise }}</p>
 
+    <p
+      v-if="scene.warning"
+      class="scene-card-warning"
+      data-testid="scene-card-warning"
+      role="note"
+    >
+      {{ t('sceneCardWarning', { names: warningNames }) }}
+    </p>
+
     <template v-if="scene.present.length">
       <h5>{{ t('sceneCardPresent') }}</h5>
       <ul class="scene-card-present" data-testid="scene-card-present">
@@ -384,6 +396,16 @@ async function sendCheck(): Promise<void> {
   margin: 0;
   font-size: 0.85rem;
   line-height: 1.55;
+}
+.scene-card-warning {
+  margin: 0;
+  padding: 6px 8px;
+  border-left: 3px solid var(--df-warning);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--df-warning) 10%, var(--df-surface-2));
+  color: var(--df-text-primary);
+  font-size: 0.82rem;
+  line-height: 1.5;
 }
 .scene-card-present {
   display: flex;

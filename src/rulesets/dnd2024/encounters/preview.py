@@ -37,6 +37,17 @@ from .gate import EncounterPricing
 
 #: The only intent this module will dry-run. See ``preview_encounter_start``.
 PREVIEWABLE_INTENT = "combat.start"
+#: The spend tiers the table treats as overwhelming. ``blocked`` is the hard
+#: refusal; these two are the top of the price scale. The warning shown to
+#: players and the constraint handed to the GM narrator both read this one
+#: predicate rather than inventing a second threshold.
+HIGH_RISK_TIERS = frozenset({"high", "beyond"})
+
+
+def is_high_risk_difficulty(difficulty: str, *, blocked: bool = False) -> bool:
+    """Whether a priced roster has crossed from ordinary into overwhelming."""
+
+    return bool(blocked) or str(difficulty or "") in HIGH_RISK_TIERS
 
 
 @dataclass(frozen=True)
@@ -65,6 +76,14 @@ class EncounterPreview:
     @property
     def xp(self) -> int:
         return 0 if self.verdict is None else self.verdict.xp
+
+    @property
+    def high_risk(self) -> bool:
+        """Overwhelming or blocked; an unpriced roster is not called either way."""
+
+        return self.verdict is not None and is_high_risk_difficulty(
+            self.difficulty, blocked=self.blocked,
+        )
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -241,8 +260,10 @@ def _summarise(entry: Mapping[str, Any]) -> dict[str, Any]:
 
 
 __all__ = [
+    "HIGH_RISK_TIERS",
     "PREVIEWABLE_INTENT",
     "EncounterPreview",
+    "is_high_risk_difficulty",
     "preview_encounter_start",
     "preview_roster",
 ]
