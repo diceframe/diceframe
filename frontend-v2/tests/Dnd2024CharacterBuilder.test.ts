@@ -222,7 +222,7 @@ describe('D&D 2024 professional character builder', () => {
         class_skill_count: 1,
         species_skills: [
           { ref: 'skill:perception', id: 'perception', name: '察觉' },
-          { ref: 'skill:acrobatics', id: 'acrobatics', name: '杂技' },
+          { ref: 'skill:acrobatics', id: 'acrobatics', name: '特技' },
         ],
         species_skill_count: 1,
       },

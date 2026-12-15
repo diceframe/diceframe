@@ -23,6 +23,7 @@ from .effect_items import (
 )
 from .cast_frame import cast_frame_events
 from .spell_damage import damage_node_for
+from .spell_shapes import Resolution, Window, ZoneKind, shape_of
 from .spell_repeat import self_heal_events
 from .action_adapter import (
     double_dice_counts,
@@ -36,7 +37,9 @@ from .primitives import (
     CombatIntentError,
     actor_kind as _actor_kind,
     enemy_actor as _enemy_actor,
+    world_minutes,
 )
+from .stable_wake import stable_wake
 from .check_modes import (
     HUNTERS_MARK_REF,
     condition_check_bonus_rolls,
@@ -732,7 +735,10 @@ class CombatSpellResolutionMixin:
         if spell is None:  # pragma: no cover - validation guards this
             raise CombatIntentError("spell is missing")
         effect = self.catalog.spell_effects[spell_ref.removeprefix("spell:")]
-        if effect["mode"] == "triggered_damage":
+        # 形状在装载期就定了（`catalog.from_bundle` → `_check_mode_shape`），
+        # 所以这里读表而不是比字符串：分派错了不会"落到下一个分支"。
+        shape = shape_of(effect)
+        if shape.window is Window.ON_HIT:
             return self._triggered_spell_events(instance, combat, intent, rng)
         if intent.get("retarget_mark"):
             # 转移标记不是再施一次法：它是同一个法术实例换了个目标，所以
@@ -768,7 +774,7 @@ class CombatSpellResolutionMixin:
                 prior_events=metamagic_events,
             ),
         ]
-        if str(effect["mode"]) == "area":
+        if shape.zone is ZoneKind.SETTLED:
             events.extend(cast_area_events(
                 self, instance, combat, intent, effect, actor_id, spell, rng,
                 target_ids=target_ids, spell_ref=spell_ref, slot_level=slot_level,
@@ -782,7 +788,7 @@ class CombatSpellResolutionMixin:
                     slot_level, rng,
                 ))
             return events
-        if str(effect["mode"]) == "obscuring_zone":
+        if shape.zone is ZoneKind.OBSCURING:
             # 区域法术没有目标结算：落一个区域事实就结束。区域从"目标所在的
             # 那一点"展开并在施放瞬间定死，之后不随生物移动。
             events.append(self._obscuring_zone_event(
@@ -792,7 +798,7 @@ class CombatSpellResolutionMixin:
             return events
         # Lucky's advantage face declares one extra source for the first
         # spell attack roll of this cast; validation proves the pool.
-        spend_luck = bool(intent.get("spend_luck")) and str(effect["mode"]) == "spell_attack"
+        spend_luck = bool(intent.get("spend_luck")) and shape.resolution is Resolution.ATTACK
         if spend_luck:
             events.append({
                 "type": "dnd2024.class_resource.spent", "actor_id": actor_id,
@@ -820,7 +826,10 @@ class CombatSpellResolutionMixin:
             succeeded = False
             # 光环免疫拦截要把来源写回本次豁免事件；非 saving_throw 路径为 None。
             save_check_index: int | None = None
-            if mode == "spell_attack":
+            # 前两格按分辨率分派（彼此互斥、且各只对应一个 mode）；后面那些
+            # `elif mode == ...` 是载荷族——它们的参数住在施放上下文里，
+            # 不是"怎么定结果"的另一种答案，所以继续按名字分派。
+            if shape.resolution is Resolution.ATTACK:
                 from .check_modes import attack_mode
 
                 visible_actor = _without_consumed_conditions(actor, consumed_conditions)
@@ -1062,7 +1071,7 @@ class CombatSpellResolutionMixin:
                     for event in consumed_events
                 )
                 events.extend(consumed_events)
-            elif mode == "saving_throw":
+            elif shape.resolution is Resolution.SAVE:
                 save_ability = str(effect["save"])
                 spell_dc = self._spell_save_dc(actor, spell)
                 base_dc = int(actor.get("spell_save_dc", 0) or 0)
@@ -1351,12 +1360,23 @@ class CombatSpellResolutionMixin:
                         dispelled_owners.add(owner)
             elif mode == "stabilize":
                 # Spare the Dying 的落点是"稳定"，与稳定动作同一支形状。
-                events.extend(render_effect(
+                # 1d4 小时是「这次稳定」的结果：骰在变成 stable 这一刻掷，
+                # 玩家当场看到，重放也不重掷；渲染层是纯函数、拿不到 rng，
+                # 所以在渲染之后贴——与稳定动作（`_stabilize_events`）同款，
+                # 不挤进 `ORDER_PLAIN` 那道键序检查。
+                wake = stable_wake(world_minutes(instance), rng)
+                for rendered in render_effect(
                     {"condition": {"code": "stable"},
                      "lifetime": {"duration": "until_healed"}},
                     target_id=target_id, source_actor_id=actor_id,
                     source=EffectSource(order=ORDER_PLAIN),
-                ))
+                ):
+                    if (
+                        rendered.get("type") == "condition.applied"
+                        and rendered.get("condition") == "stable"
+                    ):
+                        rendered.update(wake)
+                    events.append(rendered)
                 succeeded = True
             elif mode == "revive":
                 # 复活不是治疗：不经过 healing 管线、不发 resource.changed。
@@ -1399,7 +1419,8 @@ class CombatSpellResolutionMixin:
             # 攻击劣势"）。成功分支的条件与失败分支不是同一个，时长也不同。
             success_condition = effect.get("condition_on_success")
             success_applies = (
-                mode == "saving_throw" and succeeded and isinstance(success_condition, dict)
+                shape.resolution is Resolution.SAVE
+                and succeeded and isinstance(success_condition, dict)
             )
             applied_success = success_condition if isinstance(success_condition, dict) else {}
             if success_applies:
@@ -1409,8 +1430,13 @@ class CombatSpellResolutionMixin:
                 effect, spell, slot_level, metamagic_plan,
             ).as_condition_text()
             condition_applies = (
+                # 这一行必须点名 mode：`Automatic` 那一格装的是十一个 mode
+                # （`automatic_damage` 与 `healing`、`buff`、`triggered_damage`
+                # 同格），resolution 分不出"命中即挂条件"与"治疗不挂条件"。
+                # 下一行能写 `Resolution.SAVE`，是因为 `save` 那一格只有
+                # `saving_throw` 一个 mode。四格是收敛，不是替代。
                 (mode in {"spell_attack", "automatic_damage"} and succeeded)
-                or (mode == "saving_throw" and not succeeded)
+                or (shape.resolution is Resolution.SAVE and not succeeded)
                 or success_applies
                 or mode in {"buff", "debuff"}
             )

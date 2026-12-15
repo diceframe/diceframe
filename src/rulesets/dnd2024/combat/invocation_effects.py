@@ -221,6 +221,30 @@ def free_cast_targets_caster_only(
     )
 
 
+def cast_route_refusal(
+    features: Any, character: Mapping[str, Any] | None,
+    casting: Mapping[str, Any], slot_level: int, spell_ref: str,
+    paid: Mapping[str, Any] | None, targets: list[str], actor_id: str,
+) -> str:
+    """Why this cast has no legal route or target, or "" when it is legal.
+
+    Shared by combat and exploration so the two entry points cannot drift: a
+    slot cast needs a real slot route (a free-cast row is not one), and a free
+    cast limited to the caster may not name anyone else.
+    """
+
+    if int(slot_level or 0) != 0:
+        return "" if spell_slot_route(casting, spell_ref) else (
+            "this spell has no spell-slot route"
+        )
+    if free_cast_targets_caster_only(
+        features, character, casting, slot_level, spell_ref, paid,
+        targets, actor_id,
+    ):
+        return "this free cast can only target the caster"
+    return ""
+
+
 def spell_slot_route(casting: Mapping[str, Any], spell_ref: str) -> bool:
     """Whether a spell slot is a legal way to cast ``spell_ref``.
 

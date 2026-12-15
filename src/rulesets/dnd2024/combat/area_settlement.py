@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from . import apex, spatial
+from .spell_shapes import ZoneKind, shape_of
 from .effect_items import (
     ORDER_SPELL,
     EffectSource,
@@ -1077,6 +1078,7 @@ def zone_created_event(
     """
 
     anchor_id = target_ids[0] if target_ids else actor_id
+    shape = shape_of(effect)
     origin = engine._position(combat, anchor_id)
     # 寿命存成两个绝对时限，不是倒计时：`turn.advanced` 是每人一次，谁在
     # 那里扣一轮，八人桌的十轮区域就只活一轮多。到点由
@@ -1094,7 +1096,7 @@ def zone_created_event(
         "kind": str(effect.get("shape") or "sphere"),
         # 遮蔽区给 level；纯结算区不改环境，写 "none" 让遮蔽合并忽略它。
         "level": str(effect.get("level") or (
-            "heavily" if effect["mode"] == "obscuring_zone" else "none"
+            "heavily" if shape.zone is ZoneKind.OBSCURING else "none"
         )),
         "shape": str(effect.get("shape") or "sphere"),
         "size_ft": int(effect.get("size_ft") or effect.get("radius_ft") or 0),
@@ -1102,7 +1104,7 @@ def zone_created_event(
         "save_dc": (
             engine._spell_save_dc(
                 engine._actor_view(instance, combat, actor_id), spell or {},
-            ) if effect["mode"] == "area" else 0
+            ) if shape.zone is ZoneKind.SETTLED else 0
         ),
         "origin": origin,
         "radius_ft": int(effect.get("radius_ft", 0) or 0),
@@ -1118,7 +1120,7 @@ def zone_created_event(
     }
     if area is not None:
         apply_area_fields(payload, area)
-    if effect["mode"] == "area":
+    if shape.zone is ZoneKind.SETTLED:
         # 落在区域上的结算要知道"几环放的、每升一环多几颗骰"。`slot_level`
         # 已在上面；法术自己的环阶与升环骰只在区域模式下有意义，所以不写进
         # 遮蔽区的事件里（那里的读者没有结算）。

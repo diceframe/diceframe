@@ -1635,8 +1635,8 @@ onMounted(() => {
                   <option v-for="row in capabilityPayloadOptions()" :key="String(row)" :value="row">{{ row }}</option>
                 </select>
               </label>
-              <label v-else-if="selectedCapability?.payload?.kind === 'uses'">{{ copy.uses }}
-                <select v-model.number="capabilityPayloadChoice" data-testid="capability-payload-uses">
+              <label v-else-if="selectedCapability?.payload?.kind === 'uses' || selectedCapability?.payload?.kind === 'item'">{{ selectedCapability?.payload?.kind === 'item' ? copy.chooseWeapon : copy.uses }}
+                <select v-model="capabilityPayloadChoice" :data-testid="selectedCapability?.payload?.kind === 'item' ? 'capability-payload-item' : 'capability-payload-uses'">
                   <option v-for="row in capabilityPayloadOptions()" :key="String(row)" :value="row">{{ row }}</option>
                 </select>
               </label>

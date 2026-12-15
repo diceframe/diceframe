@@ -57,7 +57,7 @@ def test_focus_never_goes_below_zero() -> None:
     engine, instance = monk_instance(runtime, monk_sheet(runtime, level=2))
     start_combat(engine, instance)
 
-    # 2 点专注：先用疾风连击花掉 1 点，再用带专注的坚守防御花掉第 2 点。
+    # 2 点专注：先用疾风连击花掉 1 点，再用带专注的坚强防御花掉第 2 点。
     engine.apply_batch(instance, engine.resolve_intent(
         instance,
         capability_intent(engine, instance, "flurry_of_blows", intent_id="f-1"),

@@ -7,11 +7,10 @@ from dataclasses import dataclass
 import logging
 from typing import Any, Awaitable, Callable
 
-from src.engine.modules import progression_state, resource_recovery as recovery
+from src.engine.modules import resource_recovery as recovery
 from src.engine.participant_view import Viewer
 from src.engine.staged_transaction import StagedGameTransaction
-from src.engine.world_events import MAX_ADVANCE_MINUTES, advance_world_time
-from src.engine.world.memory_projection import queue_world_memory
+from src.engine.world_events import advance_game_time
 from src.engine.world_state import clock_to_minutes, world_clock
 from src.rulesets.resource_recovery import managed_resources, policy, requirements, reward_delta, skill_value
 from src.webui.services.recovery_projection import blockers, eligibility, intermissions, project, public_receipt
@@ -224,7 +223,7 @@ class RecoveryService:
             recovery.reject_source(instance, identity, authorizer)
             return {'source_ids': [identity]}
         minutes = 0
-        events = []
+        events: list[dict[str, Any]] = []
         if action == 'approve':
             if source['status'] != 'pending' or source['kind'] not in {'overnight', 'therapy'}:
                 raise ValueError('Only a pending rest or treatment request can be approved')
@@ -236,16 +235,14 @@ class RecoveryService:
             recovery.approve_source(instance, identity, authorizer)
             duration = requirements(rule, source['kind'])['duration']
             minutes = max(0, duration - (tick - source['started_tick']))
-            remaining = minutes
-            while remaining:
-                step = min(remaining, MAX_ADVANCE_MINUTES)
-                outcome = advance_world_time(instance, step, source_round=progression_state.round_value(instance))
-                if self.deps.advance_adventure_world is not None:
-                    self.deps.advance_adventure_world(instance)
-                queue_world_memory(instance, outcome.get('events') or [],
-                                   round_number=progression_state.round_value(instance))
-                events.append(outcome)
-                remaining -= step
+            # 结算一个来源花掉的时间，和休息、仪式、旅行花掉时间走同一个门：
+            # 世界到期事件、Adventure 门禁、世界记忆与角色侧到期语义必须一起走，
+            # 否则「等了一夜」在服务侧是过了时间、在世界侧还没过。
+            advance_game_time(
+                instance, minutes,
+                advance_adventure_world=self.deps.advance_adventure_world,
+                outcomes=events,
+            )
         elif source['status'] != 'approved' or source['kind'] not in {'reward', 'luck'}:
             raise ValueError('This source is not an approved, unclaimed reward or Luck opportunity')
         recovery.settle(instance, rule, identity, operation)

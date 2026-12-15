@@ -267,7 +267,7 @@ def test_cantrips_are_counted_separately_from_prepared_spells() -> None:
 
 
 def test_epic_boons_are_audited_at_nineteen() -> None:
-    """矩阵 16：19 级的史诗恩惠也是必选项，不是只有 ASI 要查。"""
+    """矩阵 16：19 级的传奇恩惠也是必选项，不是只有 ASI 要查。"""
 
     runtime, character = _quick_character()
     engine = _engine(runtime)
