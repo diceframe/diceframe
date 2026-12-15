@@ -917,6 +917,22 @@ def _validate_feature_choices(
                     raise ClassFeatureError(
                         f"{definition.id}.choice references an undeclared feature: {ref}"
                     )
+            # 反方向：声明了 `option_of` 却没进白名单的选项，玩家永远看不到它，
+            # 也不报错——上面那个循环只问"白名单里的每一项都存在"，不问"存在的
+            # 每一项都在白名单里"。空白名单不必短路：`feature_option` 的空清单在
+            # 解析阶段就被拒绝（`enabled_options must be a non-empty array`）。
+            whitelisted = {ref[len("feature:"):] for ref in choice.enabled_options}
+            unlisted = sorted(
+                other.id for other in features
+                if other.owner == definition.owner
+                and other.option_of == definition.id
+                and other.id not in whitelisted
+            )
+            if unlisted:
+                raise ClassFeatureError(
+                    f"{definition.id} does not list declared option "
+                    f"{unlisted[0]} in choice.enabled_options"
+                )
             if choice.count_track:
                 _validate_option_pool(definition, choice, features, bundle)
             continue
