@@ -489,7 +489,6 @@ class Dnd2024FieldMixin:
             )
         ):
             raise CombatIntentError(f"spell requires 1 to {required_count} unique targets")
-        mode = str(effect.get("mode") or "")
         actor_side = str(actor.get("side") or "")
         for target_id in target_ids:
             target = self._actor_view(instance, combat, target_id)
@@ -501,15 +500,9 @@ class Dnd2024FieldMixin:
                 raise CombatIntentError("dead targets require a resurrection effect")
             if effect.get("target_scope") == "self" and target_id != actor_id:
                 raise CombatIntentError("this spell can only target the caster")
-            conditions = target.get("conditions") or {}
-            if mode == "stabilize" and (
-                target.get("kind") != "player"
-                or int(target.get("hp", 0) or 0) > 0
-                or "stable" in conditions
-            ):
-                raise CombatIntentError("this spell requires a dying ally at 0 HP")
-            if int(target.get("hp", 0) or 0) <= 0 and mode not in {"healing", "stabilize"}:
-                raise CombatIntentError("spell target is not active")
+            refusal = self._downed_target_refusal(effect, target)
+            if refusal is not None:
+                raise CombatIntentError(refusal)
             allowed_types = effect.get("target_creature_types")
             if allowed_types and str(target.get("creature_type") or "") not in allowed_types:
                 raise CombatIntentError("the spell target's creature type is not eligible")

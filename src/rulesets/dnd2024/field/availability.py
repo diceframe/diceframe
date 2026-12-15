@@ -51,6 +51,20 @@ def _actor_ref(actor_id: str, instance: Any) -> str:
     return f"player:{actor_id.removeprefix('player:')}"
 
 
+def _has_canonical_state(instance: Any, uid: str) -> bool:
+    """Legacy sheets without canonical state are skipped instead of raising.
+
+    A pure read projection must not crash on an un-migrated save; the same
+    rule as ``combat.primitives.canonical`` without its exception.
+    """
+
+    sheet = instance.get_character_sheet(uid)
+    return isinstance(sheet, dict) and (
+        isinstance(sheet.get("ruleset_character"), dict)
+        or bool(sheet.get("rule_binding"))
+    )
+
+
 def _spell_slot_levels(
     actor: dict[str, Any], spell_ref: str, spell: dict[str, Any],
 ) -> list[int]:
@@ -165,6 +179,8 @@ def field_available_intents(
     version = int(state["version"])
     actor_ref = _actor_ref(actor_id, instance)
     if not actor_ref.startswith("player:") or actor_ref.removeprefix("player:") not in instance.players:
+        return []
+    if not all(_has_canonical_state(instance, uid) for uid in instance.players):
         return []
     actor = engine._actor_view(instance, combat, actor_ref)
     canonical = engine._canonical_for_actor(instance, actor_ref)
