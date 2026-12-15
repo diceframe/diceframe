@@ -176,7 +176,7 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     choice = parent.choice
     assert choice.count_track == POOL
     assert choice.replace_per_level == 1
-    assert len(choice.enabled_options) == 21
+    assert len(choice.enabled_options) == 22
     levels = {
         ref[len("feature:"):]: resolver.catalog.features_by_key[
             (WARLOCK, ref[len("feature:"):])
@@ -195,7 +195,7 @@ def test_the_pool_is_declared_against_the_warlock_track() -> None:
     } == {
         "agonizing_blast": 2, "ascendant_step": 5, "devil_s_sight": 2,
         "devouring_blade": 12, "eldritch_smite": 5, "eldritch_spear": 2,
-        "fiendish_vigor": 2, "lessons_of_the_first_ones": 2,
+        "fiendish_vigor": 2, "lessons_of_the_first_ones": 2, "lifedrinker": 9,
         "mask_of_many_faces": 2, "master_of_myriad_forms": 5,
         "misty_visions": 2, "one_with_shadows": 5, "otherworldly_leap": 2,
         "repelling_blast": 2, "thirsting_blade": 5,
@@ -1059,11 +1059,11 @@ def test_the_capacity_counts_picks_not_option_rows() -> None:
     # 两把伤害戏法：agonizing×2、spear×1、repelling×2，加上 mind、vigor、
     # armor of shadows、pact of the blade = 9；witch_sight 要大 15 级，这一刻
     # 不算。八条待法术本体的祈唤是 not_automated，Devil's Sight 与 Lessons
-    # 是 guided，都不可选，也不进这个容量；Thirsting / Eldritch Smite（5 级）
-    # 与 Devouring（12 级）被等级挡住。总需求设为 10（超过当前内容能填的 9
-    # 次），容量把 count 压到 9、shortfall 记 1——若按选项行数（21）算，
-    # count 会是 10。
-    assert len(definition.choice.enabled_options) == 21
+    # 是 guided，都不可选，也不进这个容量；Thirsting / Eldritch Smite（5 级）、
+    # Lifedrinker（9 级）与 Devouring（12 级）被等级挡住。总需求设为 10（超过
+    # 当前内容能填的 9 次），容量把 count 压到 9、shortfall 记 1——若按选项
+    # 行数（22）算，count 会是 10。
+    assert len(definition.choice.enabled_options) == 22
     assert plan.requirement["count"] == 9
     assert plan.requirement["shortfall"] == 1
 

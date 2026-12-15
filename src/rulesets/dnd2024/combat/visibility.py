@@ -45,6 +45,27 @@ _PUBLIC_DAMAGE_FIELDS = frozenset({
 _CONCEALED_DAMAGE_FIELDS = frozenset({
     "type", "target_id", "damage_type", "critical",
 })
+#: S0-F34d：命中选项窗口的候选行只投影"玩家要做决定"的那部分：哪条特性、
+#: 什么骰型/伤害类型、要不要花 Hit Die。行内的其它键（owner 等内部标记）
+#: 一律不出去，与 `_PUBLIC_DAMAGE_FIELDS` 同一形状（白名单裁剪）。
+_PUBLIC_HIT_CHOICE_FEATURE_FIELDS = frozenset({
+    "feature_id", "damage_dice", "damage_types", "once_per_turn",
+    "heal", "heal_minimum", "hit_die", "hit_dice_available",
+})
+
+
+def _public_hit_choice_features(features: Any) -> Any:
+    if not isinstance(features, list):
+        return features
+    return [
+        {
+            key: deepcopy(row[key])
+            for key in _PUBLIC_HIT_CHOICE_FEATURE_FIELDS
+            if key in row
+        }
+        if isinstance(row, dict) else deepcopy(row)
+        for row in features
+    ]
 
 
 def public_enemy(enemy: Any) -> Any:
@@ -106,6 +127,10 @@ def public_pending_decision(
             # Nested decisions are authoritative continuation state; the owner
             # resolves only the current window and must not receive the chain.
             continue
+        elif key == "features" and str(decision.get("kind") or "") == "hit_choice":
+            # 命中选项的候选行按声明裁剪：只留玩家做决定要看的字段，不把
+            # 行内内部标记（owner 等）投影给非 GM。
+            projected[key] = _public_hit_choice_features(decision[key])
         else:
             projected[key] = deepcopy(decision[key])
     return projected

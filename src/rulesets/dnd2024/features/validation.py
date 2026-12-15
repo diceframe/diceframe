@@ -25,41 +25,8 @@ from .models import (
     FeatureCapability,
 )
 from .resources import FEATURE_USAGE_SCOPES, Dnd2024ClassResourceCatalog
+from .rider_contract import RIDER_ATTACK_KINDS, RIDER_PARAMETER_KEYS, validate_hit_choice_rider
 
-
-#: 命中 rider 声明允许的参数键。每个键都必须被消费，缺键则加载期拒绝：一个
-#: 写得像"已实现"、实际没有任何代码读取的参数，比不写更危险。
-_RIDER_PARAMETER_KEYS: dict[str, frozenset[str]] = {
-    "stunning_strike": frozenset({
-        "once_per_turn", "focus_cost", "save_ability",
-        "on_fail_condition", "on_success_condition", "condition_duration",
-        "on_success_attack_condition",
-    }),
-    "empowered_strikes": frozenset({"unarmed_damage_type_choices"}),
-    "open_hand_technique": frozenset({
-        "flurry_hit_choices", "addle_condition", "push_distance_ft",
-        "push_save_ability", "topple_save_ability", "topple_condition",
-    }),
-    "radiant_strikes": frozenset({
-        "extra_damage", "extra_damage_type", "attack_kinds",
-    }),
-    "divine_strike": frozenset({
-        "damage_dice", "damage_types", "once_per_turn", "attack_kinds",
-    }),
-    "primal_strike": frozenset({
-        "damage_dice", "damage_types", "once_per_turn", "attack_kinds",
-    }),
-    "potent_spellcasting": frozenset({"cantrip_source_class", "ability"}),
-    "improved_blessed_strikes": frozenset({
-        "divine_strike_dice", "temp_hp_ability_multiplier", "temp_hp_range_ft",
-    }),
-    "improved_elemental_fury": frozenset({
-        "primal_strike_dice", "range_bonus_ft", "range_minimum_ft",
-    }),
-}
-#: 声明"这次攻击算哪一类"的闭集。``weapon`` 是任意武器攻击（近战或远程），
-#: ``melee_weapon`` 是近战武器，``beast_form`` 是荒野形态的野兽攻击。
-_RIDER_ATTACK_KINDS = frozenset({"weapon", "melee_weapon", "unarmed_strike", "beast_form"})
 _OPEN_HAND_CHOICES = frozenset({"addle", "push", "topple"})
 _RIDER_CONDITION_DURATIONS = frozenset({"attacker_next_turn_start", "target_turn_start"})
 
@@ -837,7 +804,7 @@ def validate_hit_rider_parameters(definition: ClassFeatureDefinition) -> None:
     are load-time errors rather than silent no-ops.
     """
 
-    expected = _RIDER_PARAMETER_KEYS.get(definition.id)
+    expected = RIDER_PARAMETER_KEYS.get(definition.id)
     if expected is None:
         return
     # 延迟导入：``combat.catalog`` 经物品声明回到 character 包，模块级导入
@@ -854,8 +821,11 @@ def validate_hit_rider_parameters(definition: ClassFeatureDefinition) -> None:
             f"{definition.id} does not support {', '.join(unknown)}"
         )
     # A separate next-attack effect is optional for declarations that only
-    # grant a persistent success condition.
+    # grant a persistent success condition; invocation options also carry the
+    # pool's own status/precondition keys, which the pool reader defaults.
     optional = {"on_success_attack_condition"} if definition.id == "stunning_strike" else set()
+    if definition.option_of:
+        optional |= {"invocation_effect_status", "invocation_requires_invocations"}
     missing = sorted(expected - set(parameters) - optional)
     if missing:
         raise ClassFeatureError(
@@ -927,12 +897,14 @@ def validate_hit_rider_parameters(definition: ClassFeatureDefinition) -> None:
     elif feature_id == "radiant_strikes":
         dice("extra_damage")
         one_of("extra_damage_type", DAMAGE_TYPES)
-        id_list("attack_kinds", _RIDER_ATTACK_KINDS)
-    elif feature_id in {"divine_strike", "primal_strike"}:
+        id_list("attack_kinds", RIDER_ATTACK_KINDS)
+    elif feature_id in {"divine_strike", "primal_strike", "lifedrinker"}:
         dice("damage_dice")
         id_list("damage_types", DAMAGE_TYPES)
         flag("once_per_turn")
-        id_list("attack_kinds", _RIDER_ATTACK_KINDS)
+        id_list("attack_kinds", RIDER_ATTACK_KINDS)
+        if feature_id == "lifedrinker":
+            validate_hit_choice_rider(feature_id, parameters)
     elif feature_id == "potent_spellcasting":
         value = parameters["cantrip_source_class"]
         if not isinstance(value, str) or not value.startswith("class:"):

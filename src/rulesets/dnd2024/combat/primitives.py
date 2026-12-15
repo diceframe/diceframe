@@ -325,23 +325,69 @@ def rider_attack_kind(weapon: dict[str, Any]) -> str:
 #: 合并成一份：那份属于特性目录，特性包不 import combat 包，反向引入会多一条
 #: 依赖边去换一个四元组。合并留给"特性目录与战斗目录共用词汇"的那一片。
 ATTACK_KINDS = frozenset({
-    "weapon", "melee_weapon", "ranged_weapon", "unarmed_strike",
+    "weapon", "melee_weapon", "ranged_weapon", "unarmed_strike", "pact_weapon",
 })
 
 
-def attack_kind_matches(declared: Collection[str], kind: str) -> bool:
+def attack_kind_matches(
+    declared: Collection[str], kind: str, *, pact_weapon: bool = False,
+) -> bool:
     """这次攻击是否落在声明的种类里（四条命中附伤共用一条判据）。
 
     ``weapon`` 是家族名而不是某一种武器：它覆盖近战与远程，但**不**覆盖徒手
     ——"attacks with weapons" 在规则里从不包括 Unarmed Strike。声明为空表示
     这条附伤没有任何一次命中成立，所以是 ``False`` 而不是"全匹配"。
+
+    ``pact_weapon`` 是通用的攻击类别（Pact of the Blade 的当前契约武器）：
+    它只由调用方传入的 ``pact_weapon`` 事实回答，不从 ``kind`` 推断——契约
+    武器本身仍是一把近战或远程武器。
     """
 
     if not declared:
         return False
     if kind in declared:
         return True
+    if pact_weapon and "pact_weapon" in declared:
+        return True
     return "weapon" in declared and kind != "unarmed_strike"
+
+
+def rider_declarations(
+    features: Any, character: Mapping[str, Any], weapon: Mapping[str, Any],
+    *, timing: str | None = None,
+) -> list[tuple[Any, dict[str, Any]]]:
+    """Owned rider-family declarations that this weapon attack qualifies for.
+
+    One reader for both rider timings so validation and resolution can never
+    disagree about *which* features a hit may use:
+
+    - ``timing="attack_intent"``: riders chosen on the attack intent
+      (``rider_damage_type``), the pre-existing Divine/Primal Strike path;
+    - ``timing="window"``: riders chosen in the post-hit choice window;
+    - ``timing=None``: both, each with its contract (``rider_declaration``
+      from ``features.models``) beside its definition.
+
+    The contract read through ``_rider_contract`` keeps the declaration shape
+    and the qualification rule in one place; combat never names a feature id.
+    """
+
+    from src.rulesets.dnd2024.features.rider_contract import rider_declaration
+
+    kind = rider_attack_kind(dict(weapon))
+    pact_weapon = bool(weapon.get("pact_weapon"))
+    rows: list[tuple[Any, dict[str, Any]]] = []
+    for definition in features.features_for(character):
+        contract = rider_declaration(definition.parameters)
+        if contract is None:
+            continue
+        if timing is not None and contract["timing"] != timing:
+            continue
+        if not attack_kind_matches(
+            contract["attack_kinds"], kind, pact_weapon=pact_weapon,
+        ):
+            continue
+        rows.append((definition, contract))
+    return rows
 
 
 INTENT_TYPES = frozenset({

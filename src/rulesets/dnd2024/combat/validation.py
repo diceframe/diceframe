@@ -68,7 +68,6 @@ from .primitives import (
     slot_available,
     CONDITION_CODES,
     GM_CONDITION_DURATIONS,
-    INITIATIVE_CHOICES,
     INTENT_TYPES,
     MAX_ATTACK_DAMAGE_PARTS,
     MAX_ATTACK_RIDERS,
@@ -101,6 +100,7 @@ from .check_windows import (
     LUCKY_RESOURCE,
 )
 from .readiness import required_encounter_player_ids
+from .hit_choices import HIT_CHOICE_DECISION
 from .reaction_spells import COUNTER_SPELL_DECISION, HIT_REACTION_DECISION
 from .triggered_spells import HIT_SPELL_DECISION, free_cast_resource, hit_spell_decision
 from .validation_attack import CombatValidationAttackMixin
@@ -109,6 +109,7 @@ from .validation_spells import CombatValidationSpellsMixin
 from .validation_forms import CombatValidationFormsMixin
 from .validation_choices import CombatValidationChoicesMixin
 from .validation_movement import CombatValidationMovementMixin
+from .validation_setup import CombatValidationSetupMixin
 from .validation_forms_enemy import validate_form_change
 from .validation_conversion import validate_convert_action
 from .validation_traits import validate_trait_rows
@@ -124,6 +125,7 @@ _TURN_DECISION_ERRORS = {
     DAMAGE_WINDOW_DECISION: "resolve the pending check window first",
     RELENTLESS_RAGE_DECISION: "resolve the relentless rage decision first",
     SAVAGE_ATTACKER_DECISION: "resolve the savage attacker decision first",
+    HIT_CHOICE_DECISION: "resolve the hit choice decision first",
 }
 
 
@@ -703,6 +705,7 @@ class CombatValidationMixin(
     CombatValidationFormsMixin,
     CombatValidationChoicesMixin,
     CombatValidationMovementMixin,
+    CombatValidationSetupMixin,
 ):
     """Validate combat declarations; composes the five validation mixins."""
 
@@ -968,13 +971,16 @@ class CombatValidationMixin(
                         "only the assigned actor can resolve this survival decision"
                     )
                 return
-            if decision.get("kind") in {HIT_SPELL_DECISION, HIT_REACTION_DECISION}:
+            if decision.get("kind") in {HIT_SPELL_DECISION, HIT_REACTION_DECISION, HIT_CHOICE_DECISION}:
                 kind, raw_id = _actor_kind(str(decision.get("actor_id") or ""))
                 expected_owner = gm_uid if kind == "companion" or (kind == "player" and is_ai_controlled(instance, raw_id)) else decision.get("assigned_to")
                 if submitted_by != expected_owner:
                     raise CombatIntentError("only the assigned actor can resolve this spell decision")
                 if decision.get("kind") == HIT_REACTION_DECISION:
                     self._validate_hit_reaction(instance, combat, decision, intent)
+                    return
+                if decision.get("kind") == HIT_CHOICE_DECISION:
+                    self._validate_hit_choice(instance, combat, decision, intent)
                     return
             elif submitted_by != str(decision.get("assigned_to") or gm_uid):
                 raise CombatIntentError("only the assigned GM can resolve this reaction")
@@ -1648,72 +1654,3 @@ class CombatValidationMixin(
                 raise CombatIntentError(
                     f"ally is out of item range ({distance} > 5 feet)"
                 )
-
-    def _validate_initiative_choices(self, instance: Any, intent: dict[str, Any]) -> None:
-        """Validate the Initiative-time declarations before any dice are rolled.
-
-        A declaration is a yes/no for an optional feature.  It cannot name
-        another player, cannot spell out an amount, and cannot be made when the
-        feature is missing or its Long Rest charge is already spent -- all three
-        would otherwise turn into a free resource on the next replay.
-        """
-
-        raw = intent.get("initiative_choices")
-        if raw is None:
-            return
-        if not isinstance(raw, dict):
-            raise CombatIntentError("initiative choices must be an object")
-        for actor_id, entry in raw.items():
-            actor = str(actor_id)
-            kind, raw_id = _actor_kind(actor)
-            if kind != "player" or raw_id not in instance.players:
-                raise CombatIntentError("initiative choices can only name a player")
-            if not isinstance(entry, dict):
-                raise CombatIntentError("an initiative choice entry must be an object")
-            unknown = sorted(set(entry) - INITIATIVE_CHOICES)
-            if unknown:
-                raise CombatIntentError(f"unknown initiative choice: {unknown[0]}")
-            for value in entry.values():
-                if value is not True and value is not False:
-                    raise CombatIntentError("initiative choices only accept true or false")
-            character = _canonical(instance.get_character_sheet(raw_id))
-            for choice in sorted(INITIATIVE_CHOICES):
-                if entry.get(choice) is not True:
-                    continue
-                if not self.features.has_feature(character, choice):
-                    raise CombatIntentError(f"this character cannot use {choice}")
-                if int(resource_state(character, choice).get("current", 0) or 0) < 1:
-                    raise CombatIntentError(f"{choice} is already spent")
-
-    @staticmethod
-    def _validate_player_positions(instance: Any, positions: Any) -> None:
-        if positions is None:
-            return
-        if not isinstance(positions, dict) or len(positions) > len(instance.players):
-            raise CombatIntentError("player_positions must map current players to positions")
-        for uid, value in positions.items():
-            if uid not in instance.players:
-                raise CombatIntentError("player_positions contains an unknown player")
-            if isinstance(value, bool) or not isinstance(value, int) or not -10000 <= value <= 10000:
-                raise CombatIntentError("player position is invalid")
-
-    @staticmethod
-    def _validate_mounted_players(instance: Any, mounted_player_ids: Any) -> None:
-        """骑乘声明只接受在场玩家 id。
-
-        骑乘目前只回答一个问题："骑枪是否还需要两只手"。因此它按遭遇声明、
-        随遭遇结束，不做持久化；未知或重复的 id 一律拒绝，避免客户端用列表
-        长度或花式 id 绕过边界。
-        """
-
-        if mounted_player_ids is None:
-            return
-        if not isinstance(mounted_player_ids, list):
-            raise CombatIntentError("mounted_player_ids must be an array")
-        seen: set[str] = set()
-        for uid in mounted_player_ids:
-            if not isinstance(uid, str) or not uid or uid not in instance.players:
-                raise CombatIntentError("mounted_player_ids contains an unknown player")
-            if uid in seen:
-                raise CombatIntentError("mounted_player_ids contains a duplicate")
-            seen.add(uid)

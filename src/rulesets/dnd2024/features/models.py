@@ -23,6 +23,10 @@ from src.rulesets.bundle import LoadedRulesetBundle
 from src.rulesets.dnd2024.character.primitives import ABILITY_IDS
 from src.rulesets.dnd2024.features.declarations import parse_effect_items
 from src.rulesets.dnd2024.features.errors import ClassFeatureError
+from src.rulesets.dnd2024.features.rider_contract import (  # noqa: F401 - re-exported
+    hit_choice_heal_contract,
+    rider_declaration,
+)
 from src.rulesets.dnd2024.features.feat_slots import (
     advancement_feat_categories, advancement_feat_vocabulary,
     fill_advancement_feat_options,
@@ -167,6 +171,11 @@ def _require_scalar(value: Any, field_name: str) -> Any:
         for item in value:
             _require_scalar(item, field_name)
         return list(value)
+    if isinstance(value, dict):
+        return {
+            str(key): _require_scalar(item, field_name)
+            for key, item in value.items()
+        }
     if isinstance(value, bool) or isinstance(value, int) or isinstance(value, float):
         return value
     if isinstance(value, str):
@@ -428,6 +437,16 @@ INVOCATION_PARAMETER_KINDS: dict[str, tuple[str, ...]] = {
     "spell_range": ("str",),
     "spell_components": ("str_list",),
     "spell_duration": ("str",),
+    "damage_dice": ("str",),
+    "damage_types": ("str_list",),
+    "once_per_turn": ("bool",),
+    "attack_kinds": ("str_list",),
+    # 命中附伤的选择时机：``window`` 是命中后的决策窗口（每回合一次三选一，
+    # 由 ``hit_choice`` 决策收口），声明了它就绝不能被攻击意图的
+    # ``rider_damage_type`` 提前声明——那会绕过窗口和每回合限制。不写表示旧的
+    # "攻击意图里 rider_damage_type 自选"（Divine Strike / Primal Strike）。
+    "hit_choice_mode": ("str",),
+    "hit_choice_heal": ("dict",),
 }
 
 #: Parameter keys that stand for "this option *is* the effect".  Combat finds the
@@ -781,6 +800,8 @@ def _validate_option_parameters(option: ClassFeatureDefinition) -> None:
         if "str_list" in kinds and isinstance(value, list) and all(
             isinstance(item, str) for item in value
         ):
+            continue
+        if "dict" in kinds and isinstance(value, dict):
             continue
         raise ClassFeatureError(
             f"{option.id}.parameters.{key} must be {kinds[0]}"
