@@ -21,3 +21,4 @@
   temporary_encounter_gm_only: "只有 GM 可以生成临时遭遇"
   temporary_encounter_invalid: "无法生成合法的临时遭遇，你仍可以手动选择自由遭遇"
   temporary_encounter_unsupported: "当前规则不支持 AI 临时遭遇"
+  scene_ref_not_an_encounter_map: "指定的场景不是本局的遭遇地图"

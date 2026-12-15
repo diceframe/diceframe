@@ -361,10 +361,13 @@ def test_matrix_01_every_carrier_appears_at_its_own_level(
         character = _warlock(runtime, level)
         owned = {row["slot_id"] for row in resolver.free_cast_slots(character)}
         want = {slot for unlock, slot in expected if level >= unlock}
-        # S0-F32 的 Fiendish Vigor 也是一个免槽施法载体（False Life）。它属于
-        # 祈唤，不由本切片的等级表授予，所以只在角色真的选了它时才算进来。
-        if "fiendish_vigor" in {row.id for row in resolver.features_for(character)}:
-            want.add("fiendish_vigor")
+        # S0-F32 的 Fiendish Vigor 与 S0-INV 的 Armor of Shadows 也是免槽施法
+        # 载体（False Life / Mage Armor）。它们属于祈唤，不由本切片的等级表
+        # 授予，所以只在角色真的选了它时才算进来。
+        owned_features = {row.id for row in resolver.features_for(character)}
+        for carrier in ("fiendish_vigor", "armor_of_shadows"):
+            if carrier in owned_features:
+                want.add(carrier)
         assert owned == want, level
     wizard = {
         17: set(),

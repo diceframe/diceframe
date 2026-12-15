@@ -260,6 +260,10 @@ class TravelPlan:
             "triggered": int(triggered),
             "scene_minutes": max(0, int(scene_minutes)),
             "world_ops": [dict(op) for op in world_ops],
+            # 营地窗口随回执走：它是这次旅程的几何，重放时不该再按地图算一遍。
+            # 与 ``minutes`` 同一基准（旅程分钟，含营地），所以「哪些营地走完」
+            # 只是一句话的比较，不需要第二个基准。
+            "camps": [list(span) for span in self.camps],
         }
         if trigger is not None:
             record["trigger"] = dict(trigger)
@@ -628,6 +632,16 @@ def _random_scene(
         "id": scene.id,
         "premise": scene.premise,
         "present": [dict(item) for item in scene.present],
+        # 这一行掷在哪张表上，就记在场景里。地形不是渲染提示而是战斗事实：
+        # 开战要摆哪张图、哪几格是泥，都从它派生。读回去要跟着停点走，
+        # 所以记在这里而不是另起一个"当前地形"的全局。
+        "terrain": chosen,
+        # 掷这一行时的天色。钟点只在掷出这一刻是真的：本模块开头那句
+        # "a second walk at a different clock would disagree" 说的就是它——
+        # 换一个钟点重放，昼夜会变，遭遇表都可能换一张。所以天色跟着停点
+        # 记下来，开战时读这个值，不读"现在几点"。``None`` 是这一次没有
+        # 钟点区间可算（整程 0 分钟），与老存档读回来的缺失是同一个答案。
+        "night": night,
         "status": "open",
     }
     return payload, int(scene.minutes), list(scene.ops)
@@ -658,6 +672,11 @@ def _scheduled_scene(
             dict(item) for item in present_raw
             if isinstance(item, Mapping)
         ] if isinstance(present_raw, (list, tuple)) else [],
+        # 冒险节点可以自带地形；没有就留空串，交给遇战编排走降级（剧院图）。
+        # 用空串而不是 None：旧存档读回来也是空串，两者必须是同一个答案。
+        # 先读内层再读外层：节点写成 `{"terrain": …, "scene": {…}}`（地形描述
+        # 的是停在哪，不是场景里发生了什么）和写在 `scene` 里，都是作者会写的样子。
+        "terrain": str(source.get("terrain") or raw.get("terrain") or ""),
         "status": "open",
     }
     raw_ops = source.get("ops") or raw.get("world_ops")

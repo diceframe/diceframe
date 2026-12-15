@@ -1,0 +1,453 @@
+{
+  "schema_version": 1,
+  "kind": "spell_gap",
+  "id": "srd_spell_gap",
+  "source_ref": "srd-5.2.1",
+  "automation_level": "reference",
+  "buckets": {
+    "direct_fill": {
+      "label": "直填",
+      "missing_primitives": []
+    },
+    "area_geometry": {
+      "label": "几何 AoE",
+      "missing_primitives": [
+        "multi_area",
+        "two_stage"
+      ]
+    },
+    "zone": {
+      "label": "持续区域·墙",
+      "missing_primitives": [
+        "zone_cells"
+      ]
+    },
+    "narrative": {
+      "label": "战斗外工具",
+      "missing_primitives": [
+        "narrative"
+      ]
+    },
+    "movement": {
+      "label": "位移·变形",
+      "missing_primitives": [
+        "position_speed",
+        "form_override"
+      ]
+    },
+    "control": {
+      "label": "心灵控制",
+      "missing_primitives": [
+        "condition_gate",
+        "turn_takeover"
+      ]
+    },
+    "summon": {
+      "label": "召唤",
+      "missing_primitives": [
+        "summon"
+      ]
+    },
+    "life": {
+      "label": "治疗·复活",
+      "missing_primitives": [
+        "hp_pool",
+        "revive"
+      ]
+    },
+    "counter": {
+      "label": "反制·防护",
+      "missing_primitives": [
+        "dispel",
+        "damage_type_resist"
+      ]
+    },
+    "trigger": {
+      "label": "延时触发",
+      "missing_primitives": [
+        "trigger_model"
+      ]
+    },
+    "ability_check": {
+      "label": "属性检定",
+      "missing_primitives": [
+        "ability_check"
+      ]
+    }
+  },
+  "spells": {
+    "aid": "life",
+    "alarm": "trigger",
+    "alter_self": "movement",
+    "animal_friendship": "control",
+    "animal_messenger": "summon",
+    "animal_shapes": "movement",
+    "animate_dead": "summon",
+    "animate_objects": "summon",
+    "antilife_shell": "zone",
+    "antimagic_field": "zone",
+    "antipathy_sympathy": "control",
+    "arcane_eye": "narrative",
+    "arcane_hand": "summon",
+    "arcane_lock": "narrative",
+    "arcane_sword": "summon",
+    "arcanist_s_magic_aura": "narrative",
+    "astral_projection": "movement",
+    "augury": "narrative",
+    "aura_of_life": "zone",
+    "awaken": "narrative",
+    "bane": "ability_check",
+    "banishment": "movement",
+    "beacon_of_hope": "direct_fill",
+    "befuddlement": "control",
+    "bestow_curse": "direct_fill",
+    "black_tentacles": "zone",
+    "blade_barrier": "zone",
+    "blink": "movement",
+    "call_lightning": "zone",
+    "calm_emotions": "control",
+    "chain_lightning": "area_geometry",
+    "charm_monster": "control",
+    "clairvoyance": "narrative",
+    "clone": "life",
+    "cloudkill": "zone",
+    "command": "control",
+    "commune": "narrative",
+    "commune_with_nature": "narrative",
+    "comprehend_languages": "narrative",
+    "compulsion": "control",
+    "confusion": "control",
+    "conjure_animals": "summon",
+    "conjure_celestial": "summon",
+    "conjure_elemental": "summon",
+    "conjure_fey": "summon",
+    "conjure_minor_elementals": "summon",
+    "conjure_woodland_beings": "summon",
+    "contact_other_plane": "narrative",
+    "contagion": "direct_fill",
+    "contingency": "trigger",
+    "continual_flame": "narrative",
+    "control_water": "movement",
+    "control_weather": "movement",
+    "counterspell": "counter",
+    "create_food_and_water": "narrative",
+    "create_or_destroy_water": "narrative",
+    "create_undead": "summon",
+    "creation": "narrative",
+    "dancing_lights": "narrative",
+    "darkvision": "narrative",
+    "daylight": "zone",
+    "death_ward": "life",
+    "delayed_blast_fireball": "trigger",
+    "demiplane": "narrative",
+    "detect_evil_and_good": "narrative",
+    "detect_magic": "narrative",
+    "detect_poison_and_disease": "narrative",
+    "detect_thoughts": "narrative",
+    "dimension_door": "movement",
+    "disguise_self": "narrative",
+    "dispel_evil_and_good": "counter",
+    "divination": "narrative",
+    "divine_word": "area_geometry",
+    "dominate_beast": "control",
+    "dominate_monster": "control",
+    "dominate_person": "control",
+    "dragon_s_breath": "direct_fill",
+    "dream": "narrative",
+    "druidcraft": "narrative",
+    "earthquake": "area_geometry",
+    "elementalism": "narrative",
+    "enhance_ability": "ability_check",
+    "enlarge_reduce": "movement",
+    "ensnaring_strike": "direct_fill",
+    "entangle": "area_geometry",
+    "enthrall": "control",
+    "etherealness": "movement",
+    "eyebite": "direct_fill",
+    "fabricate": "narrative",
+    "faithful_hound": "summon",
+    "fear": "area_geometry",
+    "feather_fall": "movement",
+    "find_familiar": "summon",
+    "find_steed": "summon",
+    "find_the_path": "narrative",
+    "find_traps": "narrative",
+    "fire_storm": "area_geometry",
+    "flame_blade": "direct_fill",
+    "flaming_sphere": "zone",
+    "flesh_to_stone": "control",
+    "floating_disk": "narrative",
+    "fly": "movement",
+    "forbiddance": "trigger",
+    "forcecage": "zone",
+    "foresight": "direct_fill",
+    "freedom_of_movement": "movement",
+    "gaseous_form": "movement",
+    "gate": "summon",
+    "geas": "control",
+    "gentle_repose": "life",
+    "giant_insect": "summon",
+    "glibness": "ability_check",
+    "globe_of_invulnerability": "counter",
+    "glyph_of_warding": "trigger",
+    "goodberry": "life",
+    "greater_restoration": "counter",
+    "guardian_of_faith": "direct_fill",
+    "guards_and_wards": "trigger",
+    "guidance": "ability_check",
+    "gust_of_wind": "zone",
+    "hallow": "trigger",
+    "hallucinatory_terrain": "zone",
+    "harm": "direct_fill",
+    "haste": "movement",
+    "heal": "life",
+    "heat_metal": "direct_fill",
+    "hellish_rebuke": "direct_fill",
+    "heroes_feast": "narrative",
+    "hideous_laughter": "control",
+    "hold_monster": "control",
+    "holy_aura": "zone",
+    "hypnotic_pattern": "area_geometry",
+    "ice_knife": "area_geometry",
+    "ice_storm": "zone",
+    "identify": "narrative",
+    "illusory_script": "narrative",
+    "imprisonment": "control",
+    "incendiary_cloud": "area_geometry",
+    "insect_plague": "zone",
+    "instant_summons": "narrative",
+    "irresistible_dance": "control",
+    "jump": "movement",
+    "knock": "narrative",
+    "legend_lore": "narrative",
+    "lesser_restoration": "counter",
+    "levitate": "movement",
+    "light": "narrative",
+    "locate_animals_or_plants": "narrative",
+    "locate_creature": "narrative",
+    "locate_object": "narrative",
+    "mage_hand": "narrative",
+    "magic_circle": "counter",
+    "magic_jar": "life",
+    "magic_mouth": "trigger",
+    "magic_weapon": "direct_fill",
+    "magnificent_mansion": "narrative",
+    "major_image": "area_geometry",
+    "mass_cure_wounds": "life",
+    "mass_heal": "life",
+    "mass_healing_word": "life",
+    "mass_suggestion": "control",
+    "maze": "movement",
+    "meld_into_stone": "narrative",
+    "mending": "narrative",
+    "message": "narrative",
+    "meteor_swarm": "area_geometry",
+    "mind_blank": "counter",
+    "minor_illusion": "narrative",
+    "mirage_arcane": "narrative",
+    "mirror_image": "direct_fill",
+    "mislead": "direct_fill",
+    "modify_memory": "control",
+    "moonbeam": "zone",
+    "move_earth": "movement",
+    "nondetection": "counter",
+    "pass_without_trace": "ability_check",
+    "passwall": "movement",
+    "phantasmal_force": "direct_fill",
+    "phantasmal_killer": "direct_fill",
+    "phantom_steed": "summon",
+    "planar_ally": "summon",
+    "planar_binding": "trigger",
+    "plane_shift": "movement",
+    "plant_growth": "narrative",
+    "polymorph": "movement",
+    "power_word_heal": "life",
+    "power_word_kill": "direct_fill",
+    "power_word_stun": "control",
+    "prayer_of_healing": "life",
+    "prestidigitation": "narrative",
+    "prismatic_spray": "area_geometry",
+    "prismatic_wall": "zone",
+    "private_sanctum": "narrative",
+    "programmed_illusion": "trigger",
+    "project_image": "narrative",
+    "protection_from_evil_and_good": "counter",
+    "purify_food_and_drink": "narrative",
+    "raise_dead": "life",
+    "regenerate": "life",
+    "reincarnate": "life",
+    "remove_curse": "counter",
+    "resilient_sphere": "zone",
+    "resistance": "ability_check",
+    "resurrection": "life",
+    "reverse_gravity": "movement",
+    "rope_trick": "narrative",
+    "sanctuary": "direct_fill",
+    "scrying": "narrative",
+    "secret_chest": "narrative",
+    "seeming": "direct_fill",
+    "sending": "narrative",
+    "sequester": "narrative",
+    "shapechange": "movement",
+    "shillelagh": "direct_fill",
+    "silence": "zone",
+    "silent_image": "narrative",
+    "simulacrum": "summon",
+    "sleet_storm": "area_geometry",
+    "slow": "movement",
+    "speak_with_animals": "narrative",
+    "speak_with_dead": "narrative",
+    "speak_with_plants": "narrative",
+    "spider_climb": "movement",
+    "spike_growth": "zone",
+    "spirit_guardians": "zone",
+    "spiritual_weapon": "zone",
+    "stone_shape": "narrative",
+    "storm_of_vengeance": "zone",
+    "suggestion": "control",
+    "summon_dragon": "summon",
+    "sunbeam": "area_geometry",
+    "symbol": "trigger",
+    "telekinesis": "movement",
+    "telepathic_bond": "narrative",
+    "teleport": "movement",
+    "teleportation_circle": "movement",
+    "thaumaturgy": "narrative",
+    "time_stop": "trigger",
+    "tiny_hut": "summon",
+    "tongues": "narrative",
+    "transport_via_plants": "movement",
+    "tree_stride": "movement",
+    "true_polymorph": "movement",
+    "true_resurrection": "life",
+    "true_seeing": "counter",
+    "true_strike": "direct_fill",
+    "tsunami": "zone",
+    "unseen_servant": "summon",
+    "vitriolic_sphere": "direct_fill",
+    "wall_of_force": "zone",
+    "wall_of_ice": "zone",
+    "wall_of_stone": "zone",
+    "wall_of_thorns": "zone",
+    "warding_bond": "direct_fill",
+    "water_breathing": "narrative",
+    "water_walk": "narrative",
+    "web": "zone",
+    "weird": "control",
+    "wind_walk": "movement",
+    "wind_wall": "zone",
+    "wish": "narrative",
+    "word_of_recall": "movement",
+    "zone_of_truth": "control"
+  },
+  "overrides": {
+    "arcane_hand": [
+      "movable_summons"
+    ],
+    "arcane_sword": [
+      "movable_summons"
+    ],
+    "astral_projection": [
+      "narrative"
+    ],
+    "call_lightning": [
+      "recall_area"
+    ],
+    "counterspell": [
+      "reaction_cast"
+    ],
+    "dragon_s_breath": [
+      "action_grant"
+    ],
+    "ensnaring_strike": [
+      "condition_gate",
+      "escape_check"
+    ],
+    "entangle": [
+      "zone_cells",
+      "escape_check"
+    ],
+    "etherealness": [
+      "narrative"
+    ],
+    "fire_storm": [
+      "multi_area"
+    ],
+    "flaming_sphere": [
+      "movable_summons"
+    ],
+    "gate": [
+      "narrative"
+    ],
+    "glyph_of_warding": [
+      "zone_cells",
+      "trigger_model"
+    ],
+    "heat_metal": [
+      "object_premise"
+    ],
+    "hellish_rebuke": [
+      "reaction_cast"
+    ],
+    "ice_storm": [
+      "zone_cells",
+      "per_item_upcast"
+    ],
+    "mass_cure_wounds": [
+      "multi_target_loop"
+    ],
+    "mass_heal": [
+      "multi_target_loop"
+    ],
+    "mass_healing_word": [
+      "multi_target_loop"
+    ],
+    "meteor_swarm": [
+      "multi_area"
+    ],
+    "mirror_image": [
+      "attack_sources"
+    ],
+    "mislead": [
+      "attack_sources"
+    ],
+    "moonbeam": [
+      "movable_summons"
+    ],
+    "plane_shift": [
+      "narrative"
+    ],
+    "prayer_of_healing": [
+      "multi_target_loop"
+    ],
+    "sanctuary": [
+      "attack_sources"
+    ],
+    "seeming": [
+      "attack_sources"
+    ],
+    "sleet_storm": [
+      "zone_cells"
+    ],
+    "spiritual_weapon": [
+      "movable_summons"
+    ],
+    "sunbeam": [
+      "recall_area"
+    ],
+    "symbol": [
+      "zone_cells",
+      "trigger_model"
+    ],
+    "time_stop": [
+      "extra_turn"
+    ],
+    "vitriolic_sphere": [
+      "two_stage"
+    ],
+    "web": [
+      "zone_cells",
+      "escape_check"
+    ]
+  }
+}

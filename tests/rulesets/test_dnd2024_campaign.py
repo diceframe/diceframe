@@ -248,6 +248,8 @@ def test_free_play_narrative_signal_wakes_and_can_start_authoritative_combat() -
     assert gameplay["encounter_request"] == {
         "status": "pending", "source": "narrative", "round": 0,
         "ready_player_ids": [],
+        # 无地形也要显式给空串：遇战编排靠"键在"判断这份请求说不说得出地形。
+        "terrain": "",
         "readiness": {
             "ready_player_ids": [], "required_player_ids": [],
             "ready_count": 0, "required_count": 0, "all_ready": True,
@@ -283,6 +285,9 @@ def test_free_play_request_persists_only_a_valid_catalog_recommendation() -> Non
         "status": "pending", "source": "narrative", "round": 0,
         "encounter_preset_id": "goblin_patrol", "confidence": 0.92,
         "ready_player_ids": [],
+        # 地形是请求的一部分，哪怕这次没有：空串就是"没指定"，遇战编排
+        # 据此降级到剧院图。键在不在必须稳定，读的人不该写 `.get` 兜底。
+        "terrain": "",
         "readiness": {
             "ready_player_ids": [], "required_player_ids": [],
             "ready_count": 0, "required_count": 0, "all_ready": True,

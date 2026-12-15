@@ -211,10 +211,11 @@ def test_a_preset_request_does_not_also_carry_a_roster(bundle) -> None:
     catalog = monster_records(bundle)
     wolf = dict(catalog["wolf"])
     wolf["id"] = "wolf-1"
-    assert request_enemies({"enemies": [wolf]}, "goblin_patrol") == {}
+    # 地形仍然写：preset 请求也可以摆在树林里。空串是"这份提案没说地形"。
+    assert request_enemies({"enemies": [wolf]}, "goblin_patrol") == {"terrain": ""}
 
 
 def test_a_roster_that_breaks_the_contract_is_dropped() -> None:
-    assert request_enemies({"enemies": [{"id": "wolf-1"}]}, "") == {}
-    assert request_enemies({"enemies": []}, "") == {}
-    assert request_enemies(None, "") == {}
+    assert request_enemies({"enemies": [{"id": "wolf-1"}]}, "") == {"terrain": ""}
+    assert request_enemies({"enemies": []}, "") == {"terrain": ""}
+    assert request_enemies(None, "") == {"terrain": ""}

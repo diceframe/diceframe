@@ -1,16 +1,23 @@
 """How much of the SRD spell list can the engine actually resolve.
 
-`docs/internal/design/SPELL_GAP_MATRIX.md` classifies the spells that have no
-mechanics into buckets, and says which phase each bucket belongs to.  It is a
-*classification*, not a progress report -- and a hand-written progress report
-rots: the slice table still showed MM3 as "implemented, unmerged" months after
-`#835` landed, and F25 as "blocked" after `#830`/`#836` merged.
+Two catalogs say what exists and what resolves; a shipped ledger
+(``content/spell_catalogs/spell_gap.json``) says which bucket every *unresolved*
+spell belongs to and which effect primitives it is still waiting on.
 
-So coverage is computed, not written down.  Two inputs, one output:
+That classification used to live in a maintainer-internal markdown file, so the
+numbers only existed on the maintainer's machine: CI skipped the tests that read
+it and the "single source of truth" was really "single machine".  The ledger now
+ships next to the spell catalog, which also means a typo in it fails every bundle
+load instead of only the coverage run.
+
+This is a *classification*, not a progress report -- and a hand-written progress
+report rots: the slice table still showed MM3 as "implemented, unmerged" months
+after ``#835`` landed, and F25 as "blocked" after ``#830``/``#836`` merged.  So
+coverage is computed, not written down.  Three inputs, one output:
 
 - the spell catalog (id, level) -- what exists;
-- `spell_effects` in the combat catalog -- what the engine can resolve;
-- the gap matrix -- which bucket a missing spell belongs to, hence its phase.
+- ``spell_effects`` in the combat catalog -- what the engine can resolve;
+- the gap ledger -- which bucket a missing spell belongs to, hence its phase.
 
 A class feature may also grant a "spell" that is not one of the 339 (Eldritch
 Smite is an invocation): its `spell_effects` row is legitimate and its id is
@@ -27,7 +34,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,7 +50,9 @@ FEATURE_CATALOG = (
     ROOT / "templates/rulesets/dnd2024_srd/content/class_feature_catalogs"
     "/srd_class_features.json"
 )
-GAP_MATRIX = ROOT / "docs/internal/design/SPELL_GAP_MATRIX.md"
+GAP_LEDGER = (
+    ROOT / "templates/rulesets/dnd2024_srd/content/spell_catalogs/spell_gap.json"
+)
 
 #: 已落地的法术条数。只许涨。丢了实现或改了 id 都会让 ``--check`` 变红。
 #:
@@ -52,6 +60,37 @@ GAP_MATRIX = ROOT / "docs/internal/design/SPELL_GAP_MATRIX.md"
 #: 62，之后 SP5/SP7/SP8/SP9 四片都没抬，于是这个棘轮在 72 条实现上仍然只要求
 #: 62 ——丢 10 条也不会红。S0-SP10 一次补齐到 75。
 BASELINE_EFFECTS = 77
+
+#: 缺口账本能写的原语，**闭集**。名字取自缺口矩阵的 P1–P13 与
+#: ``S0SP_ACCELERATION_TASK_SPEC`` §1.3 的「它真正缺什么」一列；账本里出现别的
+#: 名字是账本写错了，不是这份词汇表该长。
+GAP_PRIMITIVES = (
+    "ability_check",
+    "action_grant",
+    "attack_sources",
+    "condition_gate",
+    "damage_type_resist",
+    "dispel",
+    "escape_check",
+    "extra_turn",
+    "form_override",
+    "hp_pool",
+    "movable_summons",
+    "multi_area",
+    "multi_target_loop",
+    "narrative",
+    "object_premise",
+    "per_item_upcast",
+    "position_speed",
+    "reaction_cast",
+    "recall_area",
+    "revive",
+    "summon",
+    "trigger_model",
+    "turn_takeover",
+    "two_stage",
+    "zone_cells",
+)
 
 #: 环阶分档，与玩家实际体验对应：1–3 环是 1–5 级团的主战场。
 TIERS = ("0", "1-3", "4-5", "6-9")
@@ -62,6 +101,23 @@ class Spell:
     id: str
     name: str
     level: int
+
+
+@dataclass(frozen=True)
+class GapLedger:
+    """Which bucket each unresolved spell sits in, and what that bucket lacks.
+
+    ``overrides`` 是矩阵在散文里点名的例外：同一个桶里的法术缺的不是同一件东西
+    （`ice_storm` 在区域桶里还缺逐 item 升环），所以它们单独带一份原语表。
+    """
+
+    bucket_of: dict[str, str]
+    labels: dict[str, str]
+    defaults: dict[str, tuple[str, ...]]
+    overrides: dict[str, tuple[str, ...]]
+
+    def primitives(self, spell_id: str) -> tuple[str, ...]:
+        return self.overrides.get(spell_id) or self.defaults[self.bucket_of[spell_id]]
 
 
 def _load_spells() -> list[Spell]:
@@ -100,47 +156,78 @@ def _load_feature_spell_ids() -> set[str]:
     return ids
 
 
-def _load_buckets() -> dict[str, set[str]]:
-    """Bucket name -> spell ids, parsed from the gap matrix's lists.
+def _primitives(values: Any, where: str) -> tuple[str, ...]:
+    if not isinstance(values, list) or any(not isinstance(v, str) for v in values):
+        raise SystemExit(f"spell gap ledger {where}: missing_primitives must be a string array")
+    unknown = [value for value in values if value not in GAP_PRIMITIVES]
+    if unknown:
+        raise SystemExit(
+            f"spell gap ledger {where}: unknown primitive {unknown[0]!r}; "
+            "the vocabulary is closed, see GAP_PRIMITIVES",
+        )
+    return tuple(values)
 
-    The matrix is the only place the classification lives, so it is parsed
-    rather than duplicated.  A heading without a list is an error: silently
-    returning an empty bucket would report "nothing missing" for a whole phase.
+
+def _load_gap() -> GapLedger:
+    """Read the shipped ledger, refusing anything it cannot vouch for.
+
+    Every failure mode here used to be a silent one across a phase boundary: a
+    missing bucket reported "nothing missing" for a whole tier, and a typo'd
+    bucket name emptied a slice's roster without a word.
     """
 
-    if not GAP_MATRIX.exists():
-        raise SystemExit(
-            "SPELL_GAP_MATRIX.md is a maintainer-internal document and is not "
-            "distributed with this repository. Run this script from a maintainer "
-            "checkout that has docs/internal/design/SPELL_GAP_MATRIX.md; see "
-            "docs/internal/README.md for the quarantine boundary."
+    if not GAP_LEDGER.is_file():
+        raise SystemExit(f"spell gap ledger is missing: {GAP_LEDGER}")
+    try:
+        data = json.loads(GAP_LEDGER.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"spell gap ledger is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SystemExit("spell gap ledger must be an object")
+
+    raw_buckets = data.get("buckets")
+    raw_spells = data.get("spells")
+    # 缺省可以是「没有例外」，但写成一个空数组就不是缺省了——那是形状错。
+    raw_overrides = data.get("overrides", {})
+    if not isinstance(raw_buckets, dict) or not raw_buckets:
+        raise SystemExit("spell gap ledger declares no buckets")
+    if not isinstance(raw_spells, dict):
+        raise SystemExit("spell gap ledger has no spells map")
+    if not isinstance(raw_overrides, dict):
+        raise SystemExit("spell gap ledger overrides must be an object")
+
+    labels: dict[str, str] = {}
+    defaults: dict[str, tuple[str, ...]] = {}
+    for slug, entry in raw_buckets.items():
+        if not isinstance(entry, dict):
+            raise SystemExit(f"spell gap ledger bucket {slug!r} must be an object")
+        labels[slug] = str(entry.get("label") or slug)
+        defaults[slug] = _primitives(
+            entry.get("missing_primitives"), f"bucket {slug!r}",
         )
-    buckets: dict[str, set[str]] = {}
-    current: str | None = None
-    for line in GAP_MATRIX.read_text(encoding="utf-8").splitlines():
-        heading = re.match(r"^### (.+)$", line)
-        if heading:
-            # ``直填桶 single（46；...）`` -> ``直填桶 single``
-            current = heading.group(1).split("（", 1)[0].strip()
-            buckets[current] = set()
-            continue
-        if current is None or not line.strip() or line.lstrip().startswith("注"):
-            continue
-        if line.startswith(("#", "|", ">")):
-            continue
-        # 清单行是纯 ASCII 的 id 串（``entangle, grease, shatter, …``）。含非 ASCII
-        # 字符的行都是散文：「注：…」「**已落地 …**」以及它们的续行。散文会点名实现
-        # 细节（``armor_class_min``、``tick``、``hit_by_attack``）而不是法术 id，
-        # 按 id 解析就会把这些词判成「矩阵点名了目录里没有的法术」而报错退出。
-        if not line.isascii():
-            continue
-        buckets[current].update(re.findall(r"\b[a-z][a-z0-9_]{2,}\b", line))
-    populated = {name: ids for name, ids in buckets.items() if ids}
-    if not populated:
+    if not any(defaults.values()):
         raise SystemExit(
-            "no buckets parsed from SPELL_GAP_MATRIX.md; the document shape changed",
+            "spell gap ledger declares no primitive for any bucket; every gap "
+            "would read as 'only needs numbers'",
         )
-    return populated
+
+    bucket_of: dict[str, str] = {}
+    for spell_id, slug in raw_spells.items():
+        if not isinstance(slug, str) or slug not in defaults:
+            raise SystemExit(
+                f"spell gap ledger puts {spell_id!r} in an undeclared bucket: {slug!r}",
+            )
+        bucket_of[str(spell_id)] = slug
+
+    overrides: dict[str, tuple[str, ...]] = {}
+    for spell_id, values in raw_overrides.items():
+        if spell_id not in bucket_of:
+            raise SystemExit(
+                "spell gap ledger overrides a spell it does not classify: "
+                f"{spell_id}",
+            )
+        overrides[str(spell_id)] = _primitives(values, f"override {spell_id!r}")
+    return GapLedger(bucket_of, labels, defaults, overrides)
 
 
 def _tier(level: int) -> str:
@@ -157,23 +244,19 @@ def build_report() -> dict[str, Any]:
     spells = _load_spells()
     done = _load_effects()
     catalog_ids = {spell.id for spell in spells}
+    ledger = _load_gap()
+
+    # 账本里的 id 必须都在目录里；否则账本与目录已经漂移，覆盖率会算错。
+    stray = sorted(set(ledger.bucket_of) - catalog_ids)
+
     # 特性授予的"法术"（Eldritch Smite）不是目录法术，但它的效果是真实的实现；
     # 不并进来，反向漂移检查会把它误报成"有人改了 id 却只改了一处"。
     known = catalog_ids | _load_feature_spell_ids()
-    buckets = _load_buckets()
-
-    # 桶分类里的 id 必须都在目录里；否则矩阵与目录已经漂移，覆盖率会算错。
-    stray = sorted({sid for ids in buckets.values() for sid in ids} - catalog_ids)
     if stray:
         raise SystemExit(
-            "SPELL_GAP_MATRIX.md names spells the catalog does not have: "
+            "spell gap ledger names spells the catalog does not have: "
             + ", ".join(stray[:5]),
         )
-
-    bucket_of: dict[str, str] = {}
-    for name, ids in buckets.items():
-        for sid in ids:
-            bucket_of.setdefault(sid, name)
 
     by_tier: dict[str, dict[str, int]] = {
         tier: {"total": 0, "done": 0} for tier in TIERS
@@ -181,6 +264,8 @@ def build_report() -> dict[str, Any]:
     missing: dict[str, dict[str, list[str]]] = {
         tier: {} for tier in TIERS
     }
+    bucket_counts = dict.fromkeys(ledger.defaults, 0)
+    primitives: dict[str, int] = {}
     unclassified: list[str] = []
     for spell in spells:
         tier = _tier(spell.level)
@@ -188,11 +273,16 @@ def build_report() -> dict[str, Any]:
         if spell.id in done:
             by_tier[tier]["done"] += 1
             continue
-        bucket = bucket_of.get(spell.id)
-        if bucket is None:
+        slug = ledger.bucket_of.get(spell.id)
+        if slug is None:
             unclassified.append(f"{spell.id} (L{spell.level})")
             continue
-        missing[tier].setdefault(bucket, []).append(f"{spell.id} (L{spell.level})")
+        bucket_counts[slug] += 1
+        missing[tier].setdefault(ledger.labels[slug], []).append(
+            f"{spell.id} (L{spell.level})",
+        )
+        for primitive in ledger.primitives(spell.id):
+            primitives[primitive] = primitives.get(primitive, 0) + 1
 
     for tier in TIERS:
         for spell_ids in missing[tier].values():
@@ -207,7 +297,11 @@ def build_report() -> dict[str, Any]:
         "by_tier": by_tier,
         "missing": missing,
         "unclassified": sorted(unclassified),
-        "buckets": {name: len(ids) for name, ids in buckets.items()},
+        "buckets": bucket_counts,
+        "primitives": dict(sorted(primitives.items(), key=lambda kv: (-kv[1], kv[0]))),
+        # 已在账本里、却已经有机械效果的法术：说明这一条落地后没有销账。
+        # 它不是覆盖率错误（已落地的不会进缺口清单），但会让「它缺什么」说谎。
+        "unsettled": sorted(set(ledger.bucket_of) & done),
     }
 
 
@@ -245,8 +339,19 @@ def print_report(report: dict[str, Any]) -> None:
             print("    " + ", ".join(ids))
 
     if report["unclassified"]:
-        print("\n== 未分类（矩阵里没有，也不是叙事层以外的已知桶）==")
+        print("\n== 未分类（账本里没有，也不是已实现）==")
         print("  " + ", ".join(report["unclassified"]))
+
+    if report["primitives"]:
+        print("\n== 缺口按原语 ==")
+        for primitive, count in report["primitives"].items():
+            print(f"  {primitive:<18} {count}")
+
+    if report["unsettled"]:
+        print(
+            "\n未销账（已有机械效果但账本还记着）："
+            + ", ".join(report["unsettled"]),
+        )
 
 
 def main(argv: list[str] | None = None) -> int:

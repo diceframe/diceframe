@@ -37,7 +37,9 @@ from .primitives import (
     CombatIntentError,
     actor_kind as _actor_kind,
     enemy_actor as _enemy_actor,
+    world_minutes,
 )
+from .stable_wake import stable_wake
 from .check_modes import (
     HUNTERS_MARK_REF,
     condition_check_bonus_rolls,
@@ -188,9 +190,11 @@ class CombatSpellResolutionMixin:
         cascade removes every condition the owner had applied (to all targets).
         Conditions with no owner are removed individually.
 
-        ``damage_dealt`` is a declared trigger code without its own call site:
-        every damage in the engine originates from an attack roll or a spell
-        cast, and both of those already trigger first.
+        ``damage_dealt`` has exactly one call site, and it can only ever be a
+        turn-boundary payout (see ``ongoing_effects._damage_dealt_end_events``):
+        an attack roll and a spell cast both fire inside the batch that
+        produces their damage, so a state they end is already gone before that
+        damage lands.
         """
 
         events: list[dict[str, Any]] = []
@@ -1358,12 +1362,23 @@ class CombatSpellResolutionMixin:
                         dispelled_owners.add(owner)
             elif mode == "stabilize":
                 # Spare the Dying 的落点是"稳定"，与稳定动作同一支形状。
-                events.extend(render_effect(
+                # 1d4 小时是「这次稳定」的结果：骰在变成 stable 这一刻掷，
+                # 玩家当场看到，重放也不重掷；渲染层是纯函数、拿不到 rng，
+                # 所以在渲染之后贴——与稳定动作（`_stabilize_events`）同款，
+                # 不挤进 `ORDER_PLAIN` 那道键序检查。
+                wake = stable_wake(world_minutes(instance), rng)
+                for rendered in render_effect(
                     {"condition": {"code": "stable"},
                      "lifetime": {"duration": "until_healed"}},
                     target_id=target_id, source_actor_id=actor_id,
                     source=EffectSource(order=ORDER_PLAIN),
-                ))
+                ):
+                    if (
+                        rendered.get("type") == "condition.applied"
+                        and rendered.get("condition") == "stable"
+                    ):
+                        rendered.update(wake)
+                    events.append(rendered)
                 succeeded = True
             elif mode == "revive":
                 # 复活不是治疗：不经过 healing 管线、不发 resource.changed。

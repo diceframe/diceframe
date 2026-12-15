@@ -749,6 +749,54 @@ export function createQuickBattleTacticalScene(
   )
 }
 
+// Encounter maps are built on demand from a pending wilderness encounter.  The
+// three "no map" answers (no request, no terrain, no map for that terrain) come
+// back as refusals, not as an empty success: the caller has to say "there is no
+// map" out loud instead of drawing an empty board.
+export const ENCOUNTER_MAP_ERROR_CODES = [
+  'tactical_map_no_pending_encounter',
+  'tactical_map_terrain_missing',
+  'tactical_map_not_found',
+  'tactical_map_spawn_too_small',
+  'tactical_map_scene_conflict',
+  'tactical_map_scene_invalid',
+  'tactical_map_actor_invalid',
+  'encounter_map_unconfirmed',
+] as const
+
+export type EncounterMapErrorCode = (typeof ENCOUNTER_MAP_ERROR_CODES)[number]
+
+export interface EncounterMapPrepareResponse {
+  ok: true
+  scene_id: string
+  variant: string
+  token_count: number
+  /** Whether the map took over the table's active scene (and recorded the one it displaced). */
+  activated: boolean
+  /** A retry that found the scene it built last time; nothing was written. */
+  idempotent: boolean
+  scene: TacticalSceneDocument
+}
+
+// `activate` is false by default: the fight starts right after, and the board is
+// addressed by `scene_ref`, so the party's exploration scene is never taken
+// away.  Pass true only for a standoff the table must see beforehand.
+export function prepareEncounterMap(
+  gameKey: string,
+  options: { activate?: boolean } = {},
+): Promise<EncounterMapPrepareResponse> {
+  return api<EncounterMapPrepareResponse>(
+    `/games/${encodeURIComponent(gameKey)}/encounter-map/prepare`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        confirm: true,
+        ...(options.activate ? { activate: true } : {}),
+      }),
+    },
+  )
+}
+
 export function importPortableScene(
   gameKey: string,
   definition: unknown,

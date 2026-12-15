@@ -264,6 +264,7 @@ class CombatOngoingEffectsMixin:
         _rider_move_events: Callable[[dict[str, Any], dict[str, Any], str, dict[str, Any]], list[dict[str, Any]]]
         _saving_throw_check: Callable[[Any, dict[str, Any], dict[str, Any], str, str, int, str, list[dict[str, Any]], Any], dict[str, Any]]
         _resist_damage: Callable[[dict[str, Any], int, str], tuple[int, str]]
+        _spell_end_trigger_events: Callable[[dict[str, Any], str], list[dict[str, Any]]]
         _concentration_events: Callable[
             [Any, dict[str, Any], dict[str, Any], int, Any], list[dict[str, Any]]
         ]
@@ -593,6 +594,10 @@ class CombatOngoingEffectsMixin:
         total_dealt = 0
         defeat_source = ""
         defeated = False
+        # 谁在这次结算里真的把伤害打了出去。同一批只记一次：两条 tick 由
+        # 同一个人付，答案只能是"他打了伤害"这一个事实，不能变成两条
+        # `concentration.ended`。
+        dealt_by: set[str] = set()
         for condition_id, meta in list((target.get("conditions") or {}).items()):
             if not isinstance(meta, dict):
                 continue
@@ -648,8 +653,19 @@ class CombatOngoingEffectsMixin:
                 events.extend(self._concentration_events(
                     instance, combat, target, damage, rng,
                 ))
+                # `damage_dealt` 的调用点。攻击检定与施法各自的批次里已经先
+                # 触发过一次（`attack_roll` / `spell_cast`），只有回合边界上
+                # 的持续伤害是"没有攻击、也没有施法"的伤害：它由几个回合前
+                # 施放的效应在别人回合的边界上付出来。付款人不是当前行动者，
+                # 是写下这条 tick 的人。
+                dealer_id = str(row.get("source_actor_id") or "")
+                if dealer_id and dealer_id not in dealt_by:
+                    dealt_by.add(dealer_id)
+                    events.extend(
+                        self._damage_dealt_end_events(instance, combat, dealer_id),
+                    )
                 total_dealt += damage
-                defeat_source = str(row.get("source_actor_id") or "")
+                defeat_source = dealer_id
                 if (
                     target.get("kind") == "enemy"
                     and int(target.get("hp", 0) or 0) - total_dealt <= 0
@@ -673,6 +689,27 @@ class CombatOngoingEffectsMixin:
         if defeated and self._last_hostile_defeated(combat, target, total_dealt):
             events.append({"type": "dnd2024.combat.ended", "reason": "victory"})
         return events
+
+    def _damage_dealt_end_events(
+        self, instance: Any, combat: dict[str, Any], dealer_id: str,
+    ) -> list[dict[str, Any]]:
+        """The ``damage_dealt`` call site: this creature has just dealt damage.
+
+        Only a persistent tick needs it: an attack roll and a spell cast already
+        fire inside the batch that produces their damage, so a weapon hit or a
+        cast never reaches here.  A payout on someone else's turn boundary has
+        neither behind it, and it is the first point that can say who dealt it.
+
+        The view is the dealer's *pre-resolution* one for the same reason the
+        other codes read it there: a state this very payout stamped must not be
+        ended by the damage of the payout that stamped it.
+        """
+
+        try:
+            view = self._actor_view(instance, combat, dealer_id)
+        except CombatIntentError:
+            return []
+        return self._spell_end_trigger_events(view, "damage_dealt")
 
     def _world_clock_expired_conditions(
         self, instance: Any, combat: dict[str, Any],
