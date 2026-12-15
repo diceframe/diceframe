@@ -748,6 +748,60 @@ describe('D&D 2024 combat panel', () => {
     wrapper.unmount()
   })
 
+  it('keeps two instances of one item as distinct options and submits the addressed target', async () => {
+    const result = itemResponse()
+    const activate: any = result.available_actions.find((action: any) => action.type === 'activate_item')
+    activate.items = [1, 2].map(index => ({
+      item_ref: 'item:potion_of_healing',
+      item_target: `item:potion_of_healing@inst-${index}`,
+      instance_id: `inst-${index}`,
+      name: `Potion of Healing ${index}`,
+      cost: 'action', target: 'self',
+    }))
+    mocks.fetch.mockResolvedValue(result)
+    const wrapper = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+    const card = await openTile(wrapper, 'item')
+    expect(card.findAll('select')[0]!.findAll('option').map(option => option.attributes('value')))
+      .toEqual(['item:potion_of_healing@inst-1', 'item:potion_of_healing@inst-2'])
+    await card.findAll('select')[0]!.setValue('item:potion_of_healing@inst-2')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'activate_item', actor_id: 'player:gm',
+      item_ref: 'item:potion_of_healing@inst-2',
+    })
+    wrapper.unmount()
+  })
+
+  it('submits an addressed exploration item from the existing dock', async () => {
+    const result = explorationItemResponse()
+    const activate: any = result.available_actions.find(
+      (action: any) => action.type === 'exploration.activate_item',
+    )
+    activate.items = [{
+      item_ref: 'item:potion_of_healing', item_target: 'item:potion_of_healing@inst-3',
+      instance_id: 'inst-3', name: 'Potion of Healing', cost: 'action', target: 'self',
+    }]
+    mocks.fetch.mockResolvedValue(result)
+    const wrapper = mount(Dnd2024CombatPanel, {
+      props: { gameKey: 'web|combat|bot', actorId: 'gm', isGm: true },
+    })
+    await flushPromises()
+    await openTile(wrapper, 'explore_item')
+    await stageFromDock(wrapper)
+    await wrapper.get('.confirm-card .combat-primary').trigger('click')
+    await flushPromises()
+    expect(mocks.submit.mock.calls[0][1]).toMatchObject({
+      type: 'exploration.activate_item', actor_id: 'player:gm',
+      item_ref: 'item:potion_of_healing@inst-3',
+    })
+    wrapper.unmount()
+  })
+
   it('submits an exploration item from the existing action dock', async () => {
     mocks.fetch.mockResolvedValue(explorationItemResponse())
     const wrapper = mount(Dnd2024CombatPanel, {

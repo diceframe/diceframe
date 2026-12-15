@@ -1629,6 +1629,8 @@ export interface RulesetCapabilityCost {
 export interface RulesetCombatWeapon extends JsonObject {
   id: string
   name?: string
+  /** Per-instance weapon profile; null for unarmed strikes. */
+  instance_id?: string | null
   weapon_ref?: string
   attack_id?: string
   damage: string
@@ -1777,6 +1779,9 @@ export interface RulesetCunningStrikeMenu extends JsonObject {
 
 export interface RulesetActivatableItem {
   item_ref: string
+  /** Instance-scoped addressing, submitted through the existing item_ref field. */
+  item_target?: string
+  instance_id?: string | null
   name: string
   cost: string
   target: string

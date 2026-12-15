@@ -52,7 +52,7 @@ import { useFeedback } from './hud/useFeedback'
 import { combatCopy } from './combatCopy'
 import { cleaveIntent, lightExtraIntent, lightRowsForTab, remainingAttacks } from './grantedAttacks'
 import {
-  friendlyCombatError as friendlyCombatErrorFor, intentId, localizedTerm as localizedTermFor,
+  friendlyCombatError as friendlyCombatErrorFor, intentId, itemDockRef, localizedTerm as localizedTermFor,
 } from './combatSupport'
 import EncounterPrep from './EncounterPrep.vue'
 import SpellAvailability from './SpellAvailability.vue'
@@ -206,9 +206,9 @@ const treasureAction = computed(() => action('exploration.roll_treasure'))
 const treasureTables = computed(() => treasureAction.value?.tables || [])
 const treasureTableRef = ref('')
 const treasureResult = ref('')
-const selectedItemRef = ref('')
+const selectedItemKey = ref('')
 const selectedItemTargetId = ref('')
-const explorationItemRef = ref('')
+const explorationItemKey = ref('')
 const itemChoices = computed(() => {
   if (dockTab.value !== 'action' && dockTab.value !== 'bonus') return []
   return (itemAction.value?.items || []).filter(item => (
@@ -216,10 +216,10 @@ const itemChoices = computed(() => {
   ))
 })
 const selectedItem = computed(() => (itemAction.value?.items || []).find(
-  item => item.item_ref === selectedItemRef.value,
+  item => itemDockRef(item) === selectedItemKey.value,
 ))
 const explorationItem = computed(() => (explorationItemAction.value?.items || []).find(
-  item => item.item_ref === explorationItemRef.value,
+  item => itemDockRef(item) === explorationItemKey.value,
 ))
 const moveAction = computed(() => action('move'))
 const pendingDecision = computed(() => (
@@ -330,7 +330,7 @@ const stagedSummary = computed(() => {
   if (type === 'cast_spell') return `${copy.value.cast} · ${selectedSpell.value?.name || payload.spell_ref} → ${target}`
   if (type === 'activate_item' || type === 'exploration.activate_item') {
     const item = (itemAction.value?.items || explorationItemAction.value?.items || []).find(
-      entry => entry.item_ref === payload.item_ref,
+      entry => itemDockRef(entry) === String(payload.item_ref || ''),
     )
     const aimed = payload.target_id ? ` → ${target}` : ''
     return `${copy.value.activateItem} · ${item?.name || payload.item_ref}${aimed}`
@@ -629,12 +629,12 @@ function openDockMode(mode: DockMode, keepOpen = false): void {
     explorationSpellRef.value = explorationAction.value?.spells?.[0]?.spell_ref || ''
   }
   if (dockMode.value === 'item' && !itemChoices.value.some(
-    item => item.item_ref === selectedItemRef.value,
+    item => itemDockRef(item) === selectedItemKey.value,
   )) {
-    selectedItemRef.value = itemChoices.value[0]?.item_ref || ''
+    selectedItemKey.value = itemDockRef(itemChoices.value[0])
   }
   if (dockMode.value === 'explore_item' && !explorationItem.value) {
-    explorationItemRef.value = explorationItemAction.value?.items?.[0]?.item_ref || ''
+    explorationItemKey.value = itemDockRef(explorationItemAction.value?.items?.[0])
   }
 }
 
@@ -832,13 +832,13 @@ function resetSelections(): void {
   selectedItemTargetId.value = keepOrFirst(
     selectedItemTargetId.value, itemAction.value?.targets || [],
   )
-  if (!itemChoices.value.some(item => item.item_ref === selectedItemRef.value)) {
-    selectedItemRef.value = itemChoices.value[0]?.item_ref || ''
+  if (!itemChoices.value.some(item => itemDockRef(item) === selectedItemKey.value)) {
+    selectedItemKey.value = itemDockRef(itemChoices.value[0])
   }
   if (!explorationItemAction.value?.items?.some(
-    item => item.item_ref === explorationItemRef.value,
+    item => itemDockRef(item) === explorationItemKey.value,
   )) {
-    explorationItemRef.value = explorationItemAction.value?.items?.[0]?.item_ref || ''
+    explorationItemKey.value = itemDockRef(explorationItemAction.value?.items?.[0])
   }
   syncFormChoice()
   // 恢复原形入口消失后（已经变回来了），下次打开卡片从「变形」开始。
@@ -884,11 +884,11 @@ function clearGameScopedState(): void {
   notice.value = ''
   selectedWeaponId.value = ''
   selectedSpellRef.value = ''
-  selectedItemRef.value = ''
+  selectedItemKey.value = ''
   selectedItemTargetId.value = ''
   selectedFormRef.value = ''
   formMode.value = 'assume'
-  explorationItemRef.value = ''
+  explorationItemKey.value = ''
   treasureTableRef.value = ''
   treasureResult.value = ''
   selectedSlot.value = 0
@@ -1061,7 +1061,7 @@ function stageItem(): void {
   const item = selectedItem.value
   if (!actionPayload || !item) return
   const payload: JsonObject = {
-    type: 'activate_item', actor_id: actionPayload.actor_id, item_ref: item.item_ref,
+    type: 'activate_item', actor_id: actionPayload.actor_id, item_ref: itemDockRef(item),
   }
   if (item.target === 'ally') {
     if (!selectedItemTargetId.value) return
@@ -1077,7 +1077,7 @@ function stageExplorationItem(): void {
   stage({
     type: 'exploration.activate_item',
     actor_id: String(actionPayload.actor_id || ''),
-    item_ref: item.item_ref,
+    item_ref: itemDockRef(item),
   })
 }
 
@@ -1584,8 +1584,8 @@ onMounted(() => {
             <div v-if="dockMode === 'item'" class="mode-panel" data-mode="item" data-testid="combat-item-card">
               <template v-if="itemAction && itemChoices.length">
                 <label>{{ copy.item }}
-                  <select v-model="selectedItemRef">
-                    <option v-for="itemEntry in itemChoices" :key="itemEntry.item_ref" :value="itemEntry.item_ref">
+                  <select v-model="selectedItemKey">
+                    <option v-for="itemEntry in itemChoices" :key="itemDockRef(itemEntry)" :value="itemDockRef(itemEntry)">
                       {{ itemEntry.name }} · {{ itemEntry.cost === 'bonus_action' ? copy.bonus : copy.action }}
                     </option>
                   </select>
@@ -1675,8 +1675,8 @@ onMounted(() => {
 
             <div v-if="dockMode === 'explore_item' && explorationItemAction" class="mode-panel" data-mode="explore_item" data-testid="exploration-item-card">
               <label>{{ copy.item }}
-                <select v-model="explorationItemRef">
-                  <option v-for="itemEntry in explorationItemAction.items" :key="itemEntry.item_ref" :value="itemEntry.item_ref">
+                <select v-model="explorationItemKey">
+                  <option v-for="itemEntry in explorationItemAction.items" :key="itemDockRef(itemEntry)" :value="itemDockRef(itemEntry)">
                     {{ itemEntry.name }}
                   </option>
                 </select>
